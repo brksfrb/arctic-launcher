@@ -154,6 +154,7 @@ impl ArcticApp {
                         folder: world.folder.clone(),
                         name: world.name.clone(),
                         select: Some((!instance.is_default()).then(|| instance.id.clone())),
+                        shown: false,
                     });
                 }
             });

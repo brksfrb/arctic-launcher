@@ -26,6 +26,9 @@ pub struct WorldConfirm {
     pub name: String,
     /// Select this instance first (`Some(None)` = the default one); `None` = the selected one stays.
     pub select: Option<Option<String>>,
+    /// Drawn at least once: Enter only counts from the next frame, so the Enter that activated a
+    /// focused tile can't also answer the question.
+    pub shown: bool,
 }
 
 #[derive(Default)]
@@ -112,6 +115,7 @@ impl ArcticApp {
                 folder,
                 name,
                 select: None,
+                shown: false,
             });
         }
     }
@@ -147,7 +151,10 @@ impl ArcticApp {
                     }
                 });
             });
-        yes |= ctx.input(|i| i.key_pressed(egui::Key::Enter));
+        yes |= world.shown && ctx.input(|i| i.key_pressed(egui::Key::Enter));
+        if let Some(open) = &mut self.world_confirm {
+            open.shown = true;
+        }
         if yes {
             self.world_confirm = None;
             if let Some(instance) = world.select {
