@@ -1,5 +1,8 @@
 //! Shared Modrinth preview. A modal leaves the browser and its scroll state mounted.
-use std::sync::mpsc::{self, Receiver};
+use std::{
+    collections::HashMap,
+    sync::mpsc::{self, Receiver},
+};
 
 use arctic_core::instances::Instance;
 use arctic_core::mods::{self, ProjectDetail, ProjectHit, packs::PackKind};
@@ -21,9 +24,38 @@ pub struct Preview {
     detail: Option<DetailResult>,
     markdown: CommonMarkCache,
     enlarged: Option<String>,
+    context: egui::Context,
+    gallery: HashMap<String, IconState>,
+    body: String,
+    html: HashMap<String, String>,
+}
+
+impl Drop for Preview {
+    fn drop(&mut self) {
+        for state in self.gallery.values() {
+            if let IconState::Ready(uri) = state {
+                self.context.forget_image(uri);
+            }
+        }
+    }
 }
 
 impl Preview {
+    pub(super) fn gallery_result(&mut self, url: String, result: Result<Vec<u8>, String>) {
+        if !self.gallery.contains_key(&url) {
+            return;
+        }
+        let state = match result {
+            Ok(bytes) => {
+                let uri = format!("bytes://gallery/{}", super::icon_texture_uri(&url));
+                self.context.include_bytes(uri.clone(), bytes);
+                IconState::Ready(uri)
+            }
+            Err(_) => IconState::Failed,
+        };
+        self.gallery.insert(url, state);
+    }
+
     fn for_instance(self, instance_id: &str) -> Option<Self> {
         (self.instance_id == instance_id).then_some(self)
     }
@@ -97,6 +129,10 @@ impl ArcticApp {
             detail: None,
             markdown: CommonMarkCache::default(),
             enlarged: None,
+            context: ctx.clone(),
+            gallery: HashMap::new(),
+            body: String::new(),
+            html: HashMap::new(),
         });
     }
 
@@ -140,7 +176,20 @@ impl ArcticApp {
         };
         if preview.detail.is_none() {
             match preview.receiver.try_recv() {
-                Ok(result) => preview.detail = Some(result),
+                Ok(result) => {
+                    if let Ok(detail) = &result {
+                        preview.body = prepare_description(&detail.body, &mut preview.markdown);
+                        preview.html = Parser::new_ext(&preview.body, parser_options())
+                            .filter_map(|event| match event {
+                                Event::Html(html) | Event::InlineHtml(html) => {
+                                    Some((html.to_string(), html_text(&html)))
+                                }
+                                _ => None,
+                            })
+                            .collect();
+                    }
+                    preview.detail = Some(result);
+                }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     preview.detail = Some(Err("Project request stopped. Please retry.".into()))
                 }
@@ -260,7 +309,10 @@ impl ArcticApp {
                             }
                             for image in &detail.gallery {
                                 let url = image.raw_url.as_deref().unwrap_or(&image.url);
-                                if self.preview_image(ui, url, 360.0).clicked() {
+                                if self
+                                    .preview_image(ui, &mut preview.gallery, url, 360.0)
+                                    .clicked()
+                                {
                                     preview.enlarged = Some(url.to_owned());
                                 }
                                 if let Some(title) = &image.title {
@@ -278,13 +330,18 @@ impl ArcticApp {
                             ui.label(detail.loaders.join(", "));
                             ui.separator();
                             ui.heading("About this project");
-                            let body = prepare_description(&detail.body, &mut preview.markdown);
                             let render_html = |ui: &mut egui::Ui, html: &str| {
-                                ui.label(html_text(html));
+                                ui.label(
+                                    preview
+                                        .html
+                                        .get(html)
+                                        .map(String::as_str)
+                                        .unwrap_or_default(),
+                                );
                             };
                             CommonMarkViewer::new()
                                 .render_html_fn(Some(&render_html))
-                                .show(ui, &mut preview.markdown, &body);
+                                .show(ui, &mut preview.markdown, &preview.body);
                         }
                     });
             });
@@ -296,7 +353,12 @@ impl ArcticApp {
                     if ui.button("Back to preview · Esc").clicked() {
                         preview.enlarged = None;
                     }
-                    self.preview_image(ui, &url, (ctx.content_rect().height() - 150.0).max(200.0));
+                    self.preview_image(
+                        ui,
+                        &mut preview.gallery,
+                        &url,
+                        (ctx.content_rect().height() - 150.0).max(200.0),
+                    );
                 });
         }
         if !close {
@@ -304,7 +366,13 @@ impl ArcticApp {
         }
     }
 
-    fn preview_image(&mut self, ui: &mut egui::Ui, url: &str, height: f32) -> egui::Response {
+    fn preview_image(
+        &mut self,
+        ui: &mut egui::Ui,
+        gallery: &mut HashMap<String, IconState>,
+        url: &str,
+        height: f32,
+    ) -> egui::Response {
         let size = egui::vec2(ui.available_width(), height);
         let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
         if !ui.is_rect_visible(rect) {
@@ -314,7 +382,7 @@ impl ArcticApp {
             ui.put(rect, egui::Label::new("Image URL unavailable"));
             return response;
         }
-        match self.inst.icons.get(url).cloned() {
+        match gallery.get(url).cloned() {
             Some(IconState::Ready(uri)) => ui
                 .put(
                     rect,
@@ -330,7 +398,7 @@ impl ArcticApp {
             }
             state => {
                 if state.is_none() {
-                    self.inst.icons.insert(url.to_owned(), IconState::Loading);
+                    gallery.insert(url.to_owned(), IconState::Loading);
                     self.tasks.mod_gallery_image(url.to_owned());
                 }
                 ui.put(rect, egui::Spinner::new());
@@ -344,8 +412,7 @@ impl ArcticApp {
 mod tests {
     use super::*;
 
-    #[test]
-    fn preview_cannot_move_to_another_instance_after_navigation() {
+    fn preview_fixture() -> Preview {
         let (_, receiver) = mpsc::channel();
         let preview = Preview {
             instance_id: "instance-a".into(),
@@ -364,8 +431,35 @@ mod tests {
             detail: None,
             markdown: CommonMarkCache::default(),
             enlarged: None,
+            context: egui::Context::default(),
+            gallery: HashMap::new(),
+            body: String::new(),
+            html: HashMap::new(),
         };
-        let preview = preview.for_instance("instance-a").unwrap();
+        preview
+    }
+
+    #[test]
+    fn gallery_cache_is_released_on_drop_and_reopening_can_reload() {
+        let mut preview = preview_fixture();
+        let ctx = preview.context.clone();
+        let url = "https://example.com/screenshot.png".to_owned();
+        preview.gallery.insert(url.clone(), IconState::Loading);
+        preview.gallery_result(url.clone(), Ok(vec![1, 2, 3]));
+        let IconState::Ready(uri) = preview.gallery.get(&url).unwrap() else {
+            panic!("image not ready")
+        };
+        let uri = uri.clone();
+        assert!(ctx.try_load_bytes(&uri).is_ok());
+        drop(preview);
+        assert!(ctx.try_load_bytes(&uri).is_err());
+        let reopened = preview_fixture();
+        assert!(!reopened.gallery.contains_key(&url));
+    }
+
+    #[test]
+    fn preview_cannot_move_to_another_instance_after_navigation() {
+        let preview = preview_fixture().for_instance("instance-a").unwrap();
         assert!(preview.for_instance("instance-b").is_none());
     }
 
