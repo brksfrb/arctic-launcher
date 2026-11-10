@@ -1009,6 +1009,25 @@ final class WorldTest {
 		float turned = Math.abs(net.minecraft.util.Mth.wrapDegrees(yaw - Compat.yRot(mc.player)));
 		boolean ok = turned > 45 && Math.abs(net.minecraft.util.Mth.wrapDegrees(camYaw - yaw)) < 0.5f
 				&& Math.abs(camPitch - pitch) < 0.5f;
+		//#if MC >= 1.14 && MC < 1.15
+		// 1.14 name tags turn by these two angles.
+		float tagYaw = mc.getEntityRenderDispatcher().playerRotY;
+		ok &= Math.abs(net.minecraft.util.Mth.wrapDegrees(tagYaw - yaw)) < 0.5f;
+		//#endif
+		//#if MC >= 1.17 && MC < 1.21.2
+		// 1.17-1.21.1 name tags and text displays turn by the dispatcher's orientation: the conjugate of the camera's.
+		{
+			//#if MC >= 1.19.3
+			org.joml.Quaternionf o = mc.getEntityRenderDispatcher().cameraOrientation();
+			org.joml.Quaternionf r = cam.rotation();
+			ok &= Math.abs(o.x + r.x) < 1e-3f && Math.abs(o.y + r.y) < 1e-3f && Math.abs(o.z + r.z) < 1e-3f && Math.abs(o.w - r.w) < 1e-3f;
+			//#else
+			com.mojang.math.Quaternion o = mc.getEntityRenderDispatcher().cameraOrientation();
+			com.mojang.math.Quaternion r = cam.rotation();
+			ok &= Math.abs(o.i() + r.i()) < 1e-3f && Math.abs(o.j() + r.j()) < 1e-3f && Math.abs(o.k() + r.k()) < 1e-3f && Math.abs(o.r() - r.r()) < 1e-3f;
+			//#endif
+		}
+		//#endif
 		if (ok) {
 			ArcticMod.LOG.info("worldtest: freelook billboards OK (camera turned {} deg from the player)", turned);
 			System.out.println("worldtest: freelook billboards OK (camera turned " + turned + " deg from the player)");
