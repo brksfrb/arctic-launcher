@@ -114,20 +114,19 @@ public final class SmoothFont {
 				&& "default".equals(fontName.getPath());
 	}
 
-	/** The default font's providers, with Inter first when Fancy is on. */
+	/** Atlas pictures first, then Inter when Fancy is on, then the default font's providers. */
 	public static <T> List<T> withInter(List<T> providers, java.util.function.Function<GlyphProvider, T> wrap) {
-		providers = EmoteFont.prepend(providers, wrap);
-		if (!on()) {
-			return providers;
+		if (on()) {
+			GlyphProvider inter = create();
+			if (inter != null) {
+				List<T> out = new ArrayList<>(providers.size() + 1);
+				out.add(wrap.apply(inter));
+				out.addAll(providers);
+				providers = out;
+			}
 		}
-		GlyphProvider inter = create();
-		if (inter == null) {
-			return providers;
-		}
-		List<T> out = new ArrayList<>(providers.size() + 1);
-		out.add(wrap.apply(inter));
-		out.addAll(providers);
-		return out;
+		// Inter also defines private-use glyphs. Atlas pictures must take priority over those.
+		return EmoteFont.prepend(providers, wrap);
 	}
 
 	//#if MC >= 1.20.5

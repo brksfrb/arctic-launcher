@@ -116,6 +116,57 @@ final class ChatCopyTest {
 			throw new AssertionError("body server hover changed after toggles");
 	}
 
+	//#if MC >= 1.21.11
+	/** Inspect the selected glyph, since a competing font can have the same advance as an emote. */
+	private static void checkEmoteGlyphs(Minecraft mc) {
+		try {
+			java.lang.reflect.Method selectedGlyph = null;
+			for (java.lang.reflect.Method method : net.minecraft.client.gui.Font.class.getDeclaredMethods()) {
+				Class<?>[] parameters = method.getParameterTypes();
+				if (!java.lang.reflect.Modifier.isStatic(method.getModifiers())
+						&& method.getReturnType() == net.minecraft.client.gui.font.glyphs.BakedGlyph.class
+						&& parameters.length == 2 && parameters[0] == int.class && parameters[1] == Style.class) {
+					if (selectedGlyph != null) throw new AssertionError("ambiguous selected glyph method");
+					selectedGlyph = method;
+				}
+			}
+			if (selectedGlyph == null) throw new AssertionError("selected glyph method missing");
+			selectedGlyph.setAccessible(true);
+			Object atlasTexture = mc.getTextureManager().getTexture(GfxImpl.asset("emotes")).getTextureView();
+			if (atlasTexture == null) throw new AssertionError("atlas texture view missing");
+			for (com.arcticlauncher.client.feature.EmoteAtlas.Emote emote : com.arcticlauncher.client.feature.EmoteAtlas.all()) {
+				net.minecraft.client.gui.font.glyphs.BakedGlyph actual =
+						(net.minecraft.client.gui.font.glyphs.BakedGlyph) selectedGlyph.invoke(mc.font, (int) emote.glyph(), Style.EMPTY);
+				net.minecraft.client.gui.font.glyphs.BakedGlyph expected = EmoteFont.baked(emote);
+				if (actual == null || actual.getClass() != expected.getClass())
+					throw new AssertionError(emote.shortcode() + " selected a different glyph class");
+				if (actual.info().getAdvance() != com.arcticlauncher.client.feature.EmoteAtlas.ADVANCE)
+					throw new AssertionError(emote.shortcode() + " selected glyph advance " + actual.info().getAdvance());
+				int geometryFields = 0, textureFields = 0;
+				for (java.lang.reflect.Field field : expected.getClass().getDeclaredFields()) {
+					if (java.lang.reflect.Modifier.isStatic(field.getModifiers())) continue;
+					if (field.getType() == float.class) {
+						field.setAccessible(true);
+						if (Float.compare(field.getFloat(actual), field.getFloat(expected)) != 0)
+							throw new AssertionError(emote.shortcode() + " selected different UV/geometry: " + field.getName());
+						geometryFields++;
+					} else if (field.getType().isInstance(atlasTexture)) {
+						field.setAccessible(true);
+						if (field.get(expected) != atlasTexture || field.get(actual) != atlasTexture)
+							throw new AssertionError(emote.shortcode() + " selected a different texture view");
+						textureFields++;
+					}
+				}
+				if (geometryFields != 8 || textureFields != 1)
+					throw new AssertionError("incomplete glyph inspection: " + geometryFields + " geometry, " + textureFields + " texture fields");
+			}
+			log.println("PASS all 64 selected baked glyphs use the approved atlas texture, UVs, geometry and 10px advance");
+		} catch (ReflectiveOperationException error) {
+			throw new AssertionError("selected atlas glyph inspection failed", error);
+		}
+	}
+	//#endif
+
 	private static void emoteMessages() {
 		try { log = ChatCopyProof.log(VERSION); }
 		catch (Exception error) { throw new RuntimeException(error); }
@@ -136,8 +187,15 @@ final class ChatCopyTest {
 		add(com.arcticlauncher.client.feature.EmoteProof.WRAP);
 		add(Compat.literal("Split :s").append(Compat.literal("ob: styled")));
 		//#if MC >= 1.16
-		net.minecraft.network.chat.FormattedText layout = EmoteComponents.layout(Compat.literal(":sob:"));
-		if (layout.getString().length() != 1 || mc.font.width(layout) != 10) throw new AssertionError("sprite metrics " + mc.font.width(layout));
+		for (com.arcticlauncher.client.feature.EmoteAtlas.Emote emote : com.arcticlauncher.client.feature.EmoteAtlas.all()) {
+			net.minecraft.network.chat.FormattedText layout = EmoteComponents.layout(Compat.literal(emote.shortcode()));
+			if (layout.getString().length() != 1 || mc.font.width(layout) != 10)
+				throw new AssertionError(emote.shortcode() + " sprite metrics " + mc.font.width(layout));
+		}
+		log.println("PASS all 64 atlas glyphs retain 10px metrics with Fancy=" + ArcticClient.config().fancy);
+		//#endif
+		//#if MC >= 1.21.11
+		checkEmoteGlyphs(mc);
 		//#endif
 		ArcticClient.platform().sendChat(com.arcticlauncher.client.feature.QuickMessages.fillTyped(":sob:"));
 		log.println("PASS shortcode layout is one 10px glyph; sent literal :sob: to offline integrated server");
@@ -167,7 +225,17 @@ final class ChatCopyTest {
 	}
 
 	private static void phase(int phase) {
-		if (Boolean.getBoolean("arctic.emoteProof")) { emoteMessages(); return; }
+		if (Boolean.getBoolean("arctic.emoteProof")) {
+			ArcticClient.config().fancy = !Boolean.getBoolean("arctic.emotePixelFont");
+			com.arcticlauncher.client.gfx.Draw.fancy = ArcticClient.config().fancy;
+			//#if MC >= 26.1
+			ArcticPacks.setSmoothFont(ArcticClient.config().fancy);
+			//#else
+			SmoothFont.changed();
+			//#endif
+			later(4, ChatCopyTest::emoteMessages);
+			return;
+		}
 		try { if (log == null) log = ChatCopyProof.log(VERSION); }
 		catch (Exception error) { throw new RuntimeException(error); }
 		//#if MC >= 1.16
