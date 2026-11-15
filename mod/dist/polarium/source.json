@@ -1,0 +1,12 @@
+{
+  "repository": "https://github.com/brksfrb/polarium",
+  "branch": "perf/block-entities",
+  "commit": "60eda1b92f0fcc614d8c75b3197b29ab8b126289",
+  "jars": {
+    "1.21.11": "bed5e55a9ab55d912ae4cc700b66c7f4e98fa40eeb3d5c48a1f508342d538fb1",
+    "26.1.2": "939968b60302685b048a1c01440d8bb20db6d2abd261c504db4024a0f512ad3e",
+    "26.2": "d7a7cbe6bf1c74bdb886f66922d6b9e3bbc630641e7d156aba4dcc8972259923",
+    "26.3": "dc0de22972c3fadf4cd417bca67facbe5e0e7247af8a4d8e3fb88e567cf4329c",
+    "1.8.9": "0adf5bc86ccc101f7dbc72dc609fe6eef0da764859fadaa42c27efd24ae56cea"
+  }
+}
