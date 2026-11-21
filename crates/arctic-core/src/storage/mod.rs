@@ -222,6 +222,15 @@ pub fn load_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
 /// while the new contents don't, which leaves an empty file), and the previous good copy is kept as
 /// `<file>.bak`.
 pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    save_json_impl(path, value, false)
+}
+
+/// Save secrets with owner-only permissions, including temporary files and backups.
+pub(crate) fn save_private_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    save_json_impl(path, value, true)
+}
+
+fn save_json_impl<T: Serialize>(path: &Path, value: &T, private: bool) -> Result<()> {
     use std::io::Write;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).at(parent)?;
@@ -239,13 +248,31 @@ pub fn save_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
         ));
         PathBuf::from(name)
     };
+    let create = |path: &Path| -> std::io::Result<fs::File> {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+            if private {
+                options.mode(0o600);
+                if path.exists() {
+                    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+                }
+            }
+        }
+        #[cfg(not(unix))]
+        let _ = private;
+        options.open(path)
+    };
     let bytes = serde_json::to_vec_pretty(value)?;
     if let Ok(old) = fs::read(path)
         && serde_json::from_slice::<serde::de::IgnoredAny>(&old).is_ok()
+        && let Ok(mut backup) = create(&backup_path(path))
     {
-        let _ = fs::write(backup_path(path), old);
+        let _ = backup.write_all(&old);
     }
-    let mut file = fs::File::create(&tmp).at(&tmp)?;
+    let mut file = create(&tmp).at(&tmp)?;
     file.write_all(&bytes).at(&tmp)?;
     file.sync_all().at(&tmp)?;
     drop(file);

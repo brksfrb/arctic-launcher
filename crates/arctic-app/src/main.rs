@@ -64,6 +64,7 @@ const DEFAULT_WINDOW: [f32; 2] = [1180.0, 720.0];
 const ICON_SIZE: u32 = 64;
 
 fn main() -> eframe::Result {
+    arctic_core::device::warm();
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--video-tool") {
         std::process::exit(video_encoder::run_tool(&args[1..]));

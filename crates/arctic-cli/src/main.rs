@@ -17,6 +17,7 @@ use crate::commands::Ctx;
 use crate::output::Out;
 
 fn main() {
+    arctic_core::device::warm();
     let cli = Cli::parse();
     if cli.verbose {
         log::set_logger(&STDERR_LOGGER).ok();

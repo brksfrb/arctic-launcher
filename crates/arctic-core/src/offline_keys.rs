@@ -2,8 +2,8 @@
 //!
 //! A key is the only proof that an offline name is yours: lose it and the server refuses the name as
 //! "used by another Arctic player" until a recovery code or a moderator frees it. So a key, once made, is
-//! never destroyed. Every key lives in `cosmetics.json` and also in two ledgers that only ever grow (one in
-//! the profile folder, one in the data folder, so deleting or resetting either place keeps it), and
+//! never destroyed. Every key lives in `cosmetics.json` and also in ledgers that only ever grow (one in
+//! the profile folder, one in the data folder, and one outside launcher data), and
 //! `cosmetics.json` gets the key back from them if it ever lacks it.
 
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::storage::{DataDirs, load_json, save_json};
+use crate::storage::{DataDirs, load_json};
 use crate::{Error, Result};
 
 const FILE: &str = "offline-keys.json";
@@ -35,7 +35,29 @@ struct Account {
 /// folder is the data folder.
 const KEYS_DIR: &str = ".keys";
 
-/// Where the ledgers are: the profile folder, the data folder and its `.keys` folder (each once).
+/// A copy independent of launcher data and profile deletion.
+#[cfg(not(test))]
+fn persistent_place(_dirs: &DataDirs) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let folder = dirs::data_local_dir().map(|p| p.join("ArcticKeys"));
+    #[cfg(target_os = "macos")]
+    let folder = dirs::home_dir().map(|p| p.join("Library/Application Support/ArcticKeys"));
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let folder = dirs::state_dir().map(|p| p.join("arctic-keys"));
+    #[cfg(not(any(unix, windows)))]
+    let folder: Option<PathBuf> = None;
+    folder.map(|p| p.join(FILE))
+}
+
+// Keep unit tests isolated from the user's real keys and from each other.
+#[cfg(test)]
+fn persistent_place(dirs: &DataDirs) -> Option<PathBuf> {
+    dirs.root()
+        .parent()
+        .map(|p| p.join("arctic-keys").join(FILE))
+}
+
+/// The profile, data and `.keys` ledgers, plus the independent persistent copy (each once).
 fn places(dirs: &DataDirs) -> Vec<PathBuf> {
     let mut places = Vec::new();
     for place in [
@@ -46,6 +68,11 @@ fn places(dirs: &DataDirs) -> Vec<PathBuf> {
         if !places.contains(&place) {
             places.push(place);
         }
+    }
+    if let Some(place) = persistent_place(dirs)
+        && !places.contains(&place)
+    {
+        places.push(place);
     }
     places
 }
@@ -111,6 +138,11 @@ pub fn stored_files(dirs: &DataDirs) -> Vec<PathBuf> {
         dirs.root().join(KEYS_DIR),
         dirs.profile_root().to_path_buf(),
     ];
+    if let Some(place) = persistent_place(dirs)
+        && let Some(parent) = place.parent()
+    {
+        folders.push(parent.to_path_buf());
+    }
     let profiles = dirs.profiles_dir();
     for entry in std::fs::read_dir(&profiles).into_iter().flatten().flatten() {
         let path = entry.path();
@@ -161,7 +193,7 @@ pub fn remember(dirs: &DataDirs, uuid: &str, name: &str, key: &str) -> Result<()
         account.name = name.to_owned();
         account.keys.retain(|k| k != key);
         account.keys.push(key.to_owned());
-        match save_json(&place, &ledger) {
+        match crate::storage::save_private_json(&place, &ledger) {
             Ok(()) => saved = true,
             Err(e) => {
                 log::warn!("couldn't save the offline key to {}: {e}", place.display());
@@ -184,6 +216,30 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(dir.path().join("data"));
         (dir, dirs)
+    }
+
+    #[test]
+    fn persistent_copy_restores_after_data_deletion() {
+        let (_dir, dirs) = dirs();
+        remember(&dirs, "survivor", "Alex", "first").unwrap();
+        remember(&dirs, "survivor", "Alex", "second").unwrap();
+        let external = persistent_place(&dirs).unwrap();
+        assert!(!external.starts_with(dirs.root()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for path in [&external, &external.with_extension("json.bak")] {
+                assert_eq!(
+                    std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+            }
+        }
+        std::fs::remove_dir_all(dirs.root()).unwrap();
+        assert_eq!(recall(&dirs, "survivor").as_deref(), Some("second"));
+        assert_eq!(history(&dirs, "survivor"), ["second", "first"]);
+        remember(&dirs, "survivor", "Alex", "second").unwrap();
+        assert!(dirs.root().join(FILE).is_file());
     }
 
     #[test]

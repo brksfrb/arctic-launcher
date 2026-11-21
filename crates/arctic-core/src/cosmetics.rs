@@ -981,14 +981,14 @@ fn recover_offline_locked(
     }
     let key =
         uuid::Uuid::new_v4().simple().to_string() + &uuid::Uuid::new_v4().simple().to_string();
-    let mut resp = agent()
-        .post(&format!("{base}/v1/profile/recover"))
-        .config()
-        .http_status_as_error(false)
-        .build()
-        .send_json(
-            serde_json::json!({ "code": code.trim(), "name": account.username, "key": key }),
-        )?;
+    let mut resp =
+        crate::device::offline_request(agent().post(&format!("{base}/v1/profile/recover")))
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .send_json(
+                serde_json::json!({ "code": code.trim(), "name": account.username, "key": key }),
+            )?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(Error::Other(server_error(&mut resp, status)));
@@ -1091,8 +1091,7 @@ fn sign_in_microsoft(base: &str, access_token: &str, uuid: &str, name: &str) -> 
 
 #[cfg(any(feature = "offline-accounts", test))]
 fn sign_in_offline(base: &str, name: &str, key: &str) -> Result<Session> {
-    let mut resp = agent()
-        .post(&format!("{base}/v1/auth/offline"))
+    let mut resp = crate::device::offline_request(agent().post(&format!("{base}/v1/auth/offline")))
         .config()
         .http_status_as_error(false)
         .build()
@@ -1321,6 +1320,7 @@ mod tests {
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap_or(0);
                 let (mut length, mut auth) = (0usize, String::new());
+                let mut device = None;
                 loop {
                     let mut header = String::new();
                     if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
@@ -1330,6 +1330,9 @@ mod tests {
                     if let Some(v) = lower.strip_prefix("content-length:") {
                         length = v.trim().parse().unwrap_or(0);
                     }
+                    if let Some(value) = lower.strip_prefix("x-arctic-device:") {
+                        device = Some(value.trim().to_owned());
+                    }
                     if lower.starts_with("authorization:") {
                         auth = header["authorization:".len()..].trim().to_owned();
                     }
@@ -1337,6 +1340,7 @@ mod tests {
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).ok();
                 let (status, reply) = if line.starts_with("POST /v1/auth/offline") {
+                    assert_eq!(device, crate::device::hint());
                     let sent: serde_json::Value = serde_json::from_slice(&body).unwrap();
                     let mut seen = seen.lock().unwrap();
                     seen.push(sent["key"].as_str().unwrap_or("").to_owned());
@@ -1349,6 +1353,7 @@ mod tests {
                         ),
                     )
                 } else if line.starts_with("GET /v1/look") {
+                    assert!(device.is_none());
                     if auth.len() <= "Bearer ".len() || refuse.iter().any(|t| auth.ends_with(t)) {
                         (401, "{}".to_owned())
                     } else {

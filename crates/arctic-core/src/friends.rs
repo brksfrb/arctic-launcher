@@ -263,12 +263,12 @@ pub fn discord_unlink(base: &str, token: &str) -> Result<()> {
 
 /// Start a Discord login that brings an offline account to a new key (`key`, made on this PC).
 pub fn discord_restore_start(base: &str, name: &str, key: &str) -> Result<DiscordLogin> {
-    let mut resp = agent()
-        .post(&format!("{base}/v1/discord/restore"))
-        .config()
-        .http_status_as_error(false)
-        .build()
-        .send_json(json!({ "name": name, "key": key }))?;
+    let mut resp =
+        crate::device::offline_request(agent().post(&format!("{base}/v1/discord/restore")))
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .send_json(json!({ "name": name, "key": key }))?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         return Err(Error::Other(server_error(&mut resp, status)));
