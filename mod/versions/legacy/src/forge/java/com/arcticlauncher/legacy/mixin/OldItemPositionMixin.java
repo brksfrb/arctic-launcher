@@ -80,13 +80,28 @@ abstract class OldItemPositionMixin {
 		ItemStack stack = arctic$stack;
 		BakedModel model = arctic$model;
 		boolean first = mode == ModelTransformation.Mode.FIRST_PERSON && config.oldItemPosition;
-		boolean third = mode == ModelTransformation.Mode.THIRD_PERSON && config.oldThirdPerson && LegacyHooks.heldLayerActive;
-		if ((!first && !third) || stack == null || model == null || model.hasDepth() || model.isBuiltin()
-				|| stack.getItem() instanceof BlockItem) {
+		boolean third = mode == ModelTransformation.Mode.THIRD_PERSON && config.oldThirdPerson && LegacyHooks.heldLayerActive
+				&& arctic$entity instanceof PlayerEntity;
+		if ((!first && !third) || stack == null || model == null || model.isBuiltin()
+				|| (model.hasDepth() && !(third && stack.getItem() instanceof BlockItem))
+				|| (!third && stack.getItem() instanceof BlockItem)) {
 			return mode;
 		}
 		Item item = stack.getItem();
 		if (third) {
+			// preRenderGuiItemModel doubles flat items before the camera transform;
+			// HeldItemRenderer doubles depth models instead. Undo that BEFORE the
+			// 1.7 translations, not just at the final geometry conversion.
+			GlStateManager.scale(0.5f, 0.5f, 0.5f);
+			if (item instanceof BlockItem && model.hasDepth()) {
+				// RenderPlayer 1.7.10's 3D block branch. The final 2 cancels
+				// RenderItem's geometry-only half scale (blocks are already centered).
+				GlStateManager.translate(0f, 0.1875f, -0.3125f);
+				GlStateManager.rotate(20f, 1f, 0f, 0f);
+				GlStateManager.rotate(45f, 0f, 1f, 0f);
+				GlStateManager.scale(-0.75f, -0.75f, 0.75f);
+				return ModelTransformation.Mode.NONE;
+			}
 			// The bow's and the tools' turns flip the item (a negative size); other items' don't.
 			if (item == Items.BOW || item.isHandheld()) {
 				GlStateManager.cullFace(1028);

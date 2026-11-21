@@ -24,7 +24,8 @@ final class LegacyFitTest {
 	private LegacyFitTest() {}
 
 	static boolean requested() {
-		return "fit".equals(System.getProperty("arctic.selftest"));
+		return "fit".equals(System.getProperty("arctic.selftest"))
+				|| "thirdperson".equals(System.getProperty("arctic.selftest"));
 	}
 
 	static void start() {
@@ -33,6 +34,10 @@ final class LegacyFitTest {
 	}
 
 	private static void script() {
+		if ("thirdperson".equals(System.getProperty("arctic.selftest"))) {
+			thirdPersonItems();
+			return;
+		}
 		TIMER.scheduleAtFixedRate(() -> ArcticClient.looks().tryOn(Arrays.asList("glasses_3d", pet), fits), 0, 200, TimeUnit.MILLISECONDS);
 		at(1, () -> {
 			MinecraftClient mc = MinecraftClient.getInstance();
@@ -55,6 +60,39 @@ final class LegacyFitTest {
 			ArcticLegacy.LOG.info("fittest: done");
 			MinecraftClient.getInstance().scheduleStop();
 		});
+	}
+
+	/** Run each revision with -Darctic.selftest=thirdperson -Darctic.thirdperson.revision=before|after. */
+	private static void thirdPersonItems() {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		ArcticClient.config().oldThirdPerson = true;
+		mc.options.perspective = 2;
+		mc.player.inventory.selectedSlot = 0;
+		LegacyWorldTest.command("tp @p 0 250 0 0 0");
+		LegacyWorldTest.command("setblock 0 249 0 stone");
+		LegacyWorldTest.command("time set 6000");
+		String[] items = {"bow", "diamond_sword", "stone", "diamond_pickaxe", "apple"};
+		for (int i = 0; i < items.length; i++) {
+			final String item = items[i];
+			at(2 + i * 4, () -> LegacyWorldTest.command("replaceitem entity @p slot.hotbar.0 " + item));
+			at(4 + i * 4, () -> thirdPersonShot(item));
+		}
+		at(23, () -> mc.scheduleStop());
+	}
+
+	private static void thirdPersonShot(String item) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		String name = System.getProperty("arctic.thirdperson.revision", "after") + "-" + item + ".png";
+		net.minecraft.client.util.ScreenshotUtils.saveScreenshot(mc.runDirectory, name, mc.width, mc.height, mc.getFramebuffer());
+		java.nio.file.Path output = java.nio.file.Paths.get(System.getProperty("arctic.thirdperson.output", "/home/claude/legacy-3p-test"));
+		try {
+			java.nio.file.Files.createDirectories(output);
+			java.nio.file.Files.move(new java.io.File(new java.io.File(mc.runDirectory, "screenshots"), name).toPath(),
+					output.resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			ArcticLegacy.LOG.info("thirdperson: screenshot {}", output.resolve(name));
+		} catch (java.io.IOException e) {
+			ArcticLegacy.LOG.error("thirdperson: could not save screenshot " + name, e);
+		}
 	}
 
 	private static void at(int seconds, Runnable r) {
