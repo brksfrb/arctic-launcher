@@ -11,6 +11,7 @@ use crate::app::ArcticApp;
 use crate::art::icons::Icon;
 use crate::theme;
 use crate::toasts::Kind;
+use crate::ui::quick_tips::Target;
 use crate::widgets;
 
 const PAGE_SIZE: usize = 20;
@@ -26,7 +27,7 @@ impl ArcticApp {
             return;
         }
         ui.add_space(8.0);
-        crate::widgets::row(ui, |ui| {
+        let header = crate::widgets::row(ui, |ui| {
             ui.vertical(|ui| {
                 widgets::page_header(ui, p, "Modpacks", "Search modpacks on Modrinth");
             });
@@ -43,6 +44,8 @@ impl ArcticApp {
                 }
             });
         });
+        self.quick_tips
+            .reveal_target(Target::Modpacks, &header.response);
         if self.inst.search.instance.as_deref() != Some(SEARCH_OWNER) {
             self.inst.search.instance = Some(SEARCH_OWNER.to_owned());
             self.inst.search.text.clear();

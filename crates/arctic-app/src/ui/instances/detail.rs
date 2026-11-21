@@ -9,6 +9,7 @@ use crate::app::{ArcticApp, Tab};
 use crate::art::icons::Icon;
 use crate::theme::{self, Palette};
 use crate::toasts::Kind;
+use crate::ui::quick_tips::Target;
 use crate::widgets;
 
 const MAX_MEMORY_MB: u32 = 32 * 1024;
@@ -82,7 +83,7 @@ impl ArcticApp {
         });
         ui.add_space(12.0);
         let modded = instance.loader.kind().is_some();
-        ui.horizontal(|ui| {
+        let tabs = ui.horizontal(|ui| {
             if modded {
                 ui.selectable_value(&mut self.inst.page, InstancePage::Mods, "Mods");
                 ui.selectable_value(&mut self.inst.page, InstancePage::Browse, "Browse mods");
@@ -94,6 +95,8 @@ impl ArcticApp {
             }
             ui.selectable_value(&mut self.inst.page, InstancePage::Settings, "Settings");
         });
+        self.quick_tips
+            .reveal_target(Target::Instance(self.inst.page), &tabs.response);
         ui.add_space(10.0);
         // A mod dropped on any other tab is added too, and the Mods tab opens to show it.
         if modded
@@ -193,10 +196,8 @@ impl ArcticApp {
         });
         self.java_card(ui, instance);
         let response = ui.scope(|ui| self.game_folder_card(ui, instance));
-        if self.quick_tips.instance_section == Some("Game folder") {
-            ui.scroll_to_rect(response.response.rect, Some(egui::Align::Min));
-            self.quick_tips.instance_section = None;
-        }
+        self.quick_tips
+            .reveal_target(Target::InstanceSetting("Game folder"), &response.response);
         self.arctic_mod_card(ui, instance);
         self.performance_card(ui, instance);
         self.extras_card(ui, instance);

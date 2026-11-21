@@ -30,6 +30,7 @@ use crate::app::ArcticApp;
 use crate::art::icons::Icon;
 use crate::tasks::{Event, ProgressSnapshot};
 use crate::toasts::Kind;
+use crate::ui::quick_tips::Target;
 use crate::widgets;
 
 const CARD: [f32; 2] = [260.0, 104.0];
@@ -283,7 +284,7 @@ impl ArcticApp {
         let ctx = ui.ctx().clone();
         self.trash_dialog(&ctx);
         let p = self.palette();
-        crate::widgets::row(ui, |ui| {
+        let header = crate::widgets::row(ui, |ui| {
             ui.vertical(|ui| {
                 widgets::page_header(
                     ui,
@@ -322,6 +323,8 @@ impl ArcticApp {
                 }
             });
         });
+        self.quick_tips
+            .reveal_target(Target::Instances, &header.response);
         self.modpacks_banner(ui);
         let mut all = vec![self.instance.clone()];
         all.extend(self.custom_instances.iter().cloned());

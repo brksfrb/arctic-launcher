@@ -14,6 +14,7 @@ use crate::art::icons::{self, Icon};
 use crate::art::lerp_color;
 use crate::motion::{format_bytes, format_duration};
 use crate::runs::{Run, RunState};
+use crate::ui::quick_tips::Target;
 use crate::widgets::{self, PlayState};
 
 const PLAY_SIZE: [f32; 2] = [300.0, 62.0];
@@ -112,7 +113,9 @@ impl ArcticApp {
         self.launch_status(ui);
         self.other_runs(ui);
         self.worlds_section(ui);
-        self.servers_section(ui);
+        let servers = ui.scope(|ui| self.servers_section(ui));
+        self.quick_tips
+            .reveal_target(Target::Tab(Tab::Play), &servers.response);
         self.discover_dialog(&ui.ctx().clone());
     }
 

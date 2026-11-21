@@ -43,6 +43,12 @@ pub struct FriendsUi {
     restore_code: String,
 }
 
+impl FriendsUi {
+    pub(super) fn has_loaded(&self) -> bool {
+        self.view.is_some()
+    }
+}
+
 impl ArcticApp {
     /// Keep friends fresh, even on other tabs (invites, launcher presence).
     pub(crate) fn friends_tick(&mut self, now: f64, page_open: bool) {

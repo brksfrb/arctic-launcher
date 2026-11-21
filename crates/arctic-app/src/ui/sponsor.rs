@@ -9,6 +9,7 @@ use crate::app::ArcticApp;
 use crate::art::flash;
 use crate::art::icons::Icon;
 use crate::theme;
+use crate::theme::Palette;
 use crate::widgets;
 
 const NAME: &str = "Flash Hosting";
@@ -24,43 +25,7 @@ impl ArcticApp {
         if !self.settings.show_sponsor {
             return;
         }
-        // A short window: the menu comes first, so the row goes instead of painting over About.
-        if ui.available_height() < SIDEBAR_ROW + SIDEBAR_GAP {
-            return;
-        }
-        let p = self.palette();
-        let (rect, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), SIDEBAR_ROW), Sense::click());
-        let hovered = response.hovered();
-        if hovered {
-            ui.painter()
-                .rect_filled(rect, 8.0, p.text.gamma_multiply(0.06));
-        }
-        let mark = egui::Rect::from_center_size(
-            egui::pos2(rect.left() + 20.0, rect.center().y),
-            vec2(18.0, 18.0),
-        );
-        flash::mark(ui.painter(), mark);
-        let text = if hovered { p.text } else { p.muted };
-        ui.painter().text(
-            egui::pos2(rect.left() + 36.0, rect.center().y - 6.5),
-            egui::Align2::LEFT_CENTER,
-            "Supported by",
-            egui::FontId::proportional(9.5),
-            p.muted,
-        );
-        ui.painter().text(
-            egui::pos2(rect.left() + 36.0, rect.center().y + 5.5),
-            egui::Align2::LEFT_CENTER,
-            NAME,
-            egui::FontId::proportional(12.5),
-            text,
-        );
-        if response
-            .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text(format!("{PITCH} {URL}"))
-            .clicked()
-        {
+        if sidebar_row(ui, self.palette()).clicked() {
             ui.ctx().open_url(egui::OpenUrl::new_tab(URL));
         }
     }
@@ -129,4 +94,42 @@ impl ArcticApp {
             });
         });
     }
+}
+
+/// Natural row height plus the spacing reserved in the sidebar.
+pub(super) fn sidebar_height(ui: &egui::Ui) -> f32 {
+    SIDEBAR_ROW + SIDEBAR_GAP.max(ui.spacing().item_spacing.y)
+}
+
+pub(super) fn sidebar_row(ui: &mut egui::Ui, p: &Palette) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), SIDEBAR_ROW), Sense::click());
+    let hovered = response.hovered();
+    if hovered {
+        ui.painter()
+            .rect_filled(rect, 8.0, p.text.gamma_multiply(0.06));
+    }
+    let mark = egui::Rect::from_center_size(
+        egui::pos2(rect.left() + 20.0, rect.center().y),
+        vec2(18.0, 18.0),
+    );
+    flash::mark(ui.painter(), mark);
+    let text = if hovered { p.text } else { p.muted };
+    ui.painter().text(
+        egui::pos2(rect.left() + 36.0, rect.center().y - 6.5),
+        egui::Align2::LEFT_CENTER,
+        "Supported by",
+        egui::FontId::proportional(9.5),
+        p.muted,
+    );
+    ui.painter().text(
+        egui::pos2(rect.left() + 36.0, rect.center().y + 5.5),
+        egui::Align2::LEFT_CENTER,
+        NAME,
+        egui::FontId::proportional(12.5),
+        text,
+    );
+    response
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(format!("{PITCH} {URL}"))
 }

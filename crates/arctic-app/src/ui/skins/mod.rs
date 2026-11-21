@@ -208,7 +208,7 @@ impl ArcticApp {
     }
 
     /// Load the library the first time the tab opens (per profile).
-    fn ensure_skin_library(&mut self) {
+    pub(super) fn ensure_skin_library(&mut self) {
         let dir = self.skins_dir();
         if self.skins.loaded_for.as_ref() == Some(&dir) {
             return;

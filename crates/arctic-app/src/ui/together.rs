@@ -4,10 +4,11 @@
 use arctic_share::{LanWorld, SessionId, Share, ShareEvent};
 use eframe::egui::{self, RichText};
 
-use crate::app::ArcticApp;
+use crate::app::{ArcticApp, Tab};
 use crate::art::icons::Icon;
 use crate::theme::{self, Palette};
 use crate::toasts::Kind;
+use crate::ui::quick_tips::Target;
 use crate::widgets;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -72,15 +73,24 @@ impl ArcticApp {
 
     pub(crate) fn together_tab(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        widgets::page_header(ui, p, "Friends", "");
-        self.friends_card(ui);
+        let friends = ui.scope(|ui| {
+            widgets::page_header(ui, p, "Friends", "");
+            self.friends_card(ui);
+        });
+        self.quick_tips
+            .reveal_target(Target::Tab(Tab::Together), &friends.response);
         ui.add_space(16.0);
-        ui.label(
+        let together = ui.label(
             RichText::new("Play together")
                 .size(18.0)
                 .strong()
                 .color(p.text),
         );
+        // The initial friends result can move this heading down after layout.
+        if self.accounts.active().is_none() || self.friends.has_loaded() {
+            self.quick_tips
+                .reveal_target(Target::PlayTogether, &together);
+        }
         ui.label(
             RichText::new("Invite friends into your world. No server and no port forwarding.")
                 .color(p.muted),

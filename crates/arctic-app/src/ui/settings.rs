@@ -39,10 +39,15 @@ pub(super) fn open_section(title: &'static str) {
     SCROLL_TO.with(|s| s.set(Some(title)));
 }
 
+pub(super) fn clear_tip_target() {
+    SCROLL_TO.with(|s| s.set(None));
+}
+
 /// Which group a section belongs to.
 fn group_of(title: &str) -> usize {
     match title {
         "Freeze animated capes and cosmetics"
+        | "Boost FPS with performance mods"
         | "Appearance"
         | "Arctic Client"
         | "Launching"
@@ -65,7 +70,9 @@ impl ArcticApp {
                 }
             }
         });
-        GROUP.with(|g| g.set(group));
+        if GROUP.with(|g| g.replace(group)) != group {
+            SCROLL_TO.with(|s| s.set(None));
+        }
         ui.add_space(8.0);
         let mut performance = self.instance.performance;
         let mut choose_picture = false;
@@ -118,10 +125,11 @@ impl ArcticApp {
             }
             let freeze = ui.checkbox(&mut s.reduce_cape_motion, "Freeze animated capes and cosmetics")
                 .on_hover_text("Animated capes and sculpted cosmetics stand still here. Only your own view changes; what you and others wear stays as chosen.");
-            if SCROLL_TO.with(|s| s.get()) == Some("Freeze animated capes and cosmetics") {
-                freeze.scroll_to_me(Some(egui::Align::Center));
-                SCROLL_TO.with(|s| s.set(None));
-            }
+            reveal_target(
+                "Freeze animated capes and cosmetics",
+                &freeze,
+                egui::Align::Center,
+            );
             ui.checkbox(&mut s.intro, "Intro animation on start");
             ui.checkbox(&mut s.start_maximized, "Start the launcher maximized");
             if cfg!(windows) {
@@ -165,10 +173,15 @@ impl ArcticApp {
                 ui.add_space(6.0);
                 super::client_style::fancy_toggle(ui, s);
             });
-            ui.checkbox(&mut performance, "Boost FPS with performance mods")
+            let boost = ui.checkbox(&mut performance, "Boost FPS with performance mods")
                 .on_hover_text(
                     "Vanilla: adds Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, Particle Core, BadOptimizations, ModernFix and Polarium. Other instances have their own switch.",
                 );
+            reveal_target(
+                "Boost FPS with performance mods",
+                &boost,
+                egui::Align::Center,
+            );
         });
 
         section(ui, p, "Launching", |ui| {
@@ -440,11 +453,17 @@ fn section(ui: &mut egui::Ui, p: &Palette, title: &str, body: impl FnOnce(&mut e
         ui.add_space(6.0);
         body(ui);
     });
+    reveal_target(title, &response.response, egui::Align::Min);
+    ui.add_space(14.0);
+}
+
+/// Resolve a tip against the widget laid out in this pass, in egui's logical coordinates.
+/// Never retain a rectangle across resize, text reflow, or display scale changes.
+fn reveal_target(title: &str, response: &egui::Response, align: egui::Align) {
     if SCROLL_TO.with(|s| s.get()) == Some(title) {
-        ui.scroll_to_rect(response.response.rect, Some(egui::Align::Min));
+        response.scroll_to_me(Some(align));
         SCROLL_TO.with(|s| s.set(None));
     }
-    ui.add_space(14.0);
 }
 
 fn memory_slider(ui: &mut egui::Ui, label: &str, value: &mut u32, min: u32, max: u32) {
@@ -573,6 +592,7 @@ mod tests {
             ("Storage", 3),
             ("Appearance", 0),
             ("Arctic Client", 0),
+            ("Boost FPS with performance mods", 0),
             ("Voice chat", 2),
             ("Freeze animated capes and cosmetics", 0),
         ] {
@@ -582,5 +602,131 @@ mod tests {
             assert_eq!(SCROLL_TO.with(|s| s.get()), Some(section));
         }
         SCROLL_TO.with(|s| s.set(None));
+    }
+
+    /// Exercise the production section and control reveal paths inside a real scroll area.
+    /// The body before the target changes height/width between clicks, as it does after
+    /// resizing, switching monitors, or changing interface size.
+    struct Layout {
+        view: egui::Rect,
+        target: egui::Rect,
+        offset: f32,
+    }
+
+    fn target_frame(
+        ctx: &egui::Context,
+        size: egui::Vec2,
+        native_scale: f32,
+        preceding_height: f32,
+        control: bool,
+    ) -> Layout {
+        let mut raw = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        raw.viewports
+            .get_mut(&egui::ViewportId::ROOT)
+            .unwrap()
+            .native_pixels_per_point = Some(native_scale);
+        let mut layout = Layout {
+            view: egui::Rect::NOTHING,
+            target: egui::Rect::NOTHING,
+            offset: 0.0,
+        };
+        let mut output = ctx.run_ui(raw, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                let scroll = egui::ScrollArea::vertical()
+                    .id_salt("settings_target_test")
+                    .show(ui, |ui| {
+                        // A different control must not consume a pending reveal.
+                        let wrong = ui.button("Other setting");
+                        reveal_target("Other setting", &wrong, egui::Align::Center);
+                        ui.add_space(preceding_height);
+                        let p = theme::palette(ThemeMode::Default);
+                        if control {
+                            section(ui, p, "Arctic Client", |ui| {
+                                ui.add_space(140.0);
+                                let mut enabled = false;
+                                let response =
+                                    ui.checkbox(&mut enabled, "Boost FPS with performance mods");
+                                layout.target = response.rect;
+                                reveal_target(
+                                    "Boost FPS with performance mods",
+                                    &response,
+                                    egui::Align::Center,
+                                );
+                                ui.add_space(240.0);
+                            });
+                        } else {
+                            section(ui, p, "Storage", |ui| {
+                                layout.target = ui.button("Move Arctic…").rect;
+                                ui.label("Choose where Arctic keeps its files.");
+                            });
+                        }
+                        ui.add_space(700.0);
+                    });
+                layout.view = scroll.inner_rect;
+                layout.offset = scroll.state.offset.y;
+            });
+        });
+        output.textures_delta.clear();
+        layout
+    }
+
+    #[test]
+    fn quick_tip_reveals_current_section_or_control_after_resize_and_scale() {
+        for control in [false, true] {
+            let ctx = egui::Context::default();
+            ctx.style_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+            for (size, native_scale, zoom, preceding_height) in [
+                (vec2(900.0, 620.0), 1.0, 1.0, 800.0),
+                (vec2(600.0, 420.0), 2.0, 1.5, 1200.0),
+                (vec2(1100.0, 760.0), 1.5, 0.8, 600.0),
+            ] {
+                ctx.set_zoom_factor(zoom);
+                // Settle the new viewport before clicking another tip.
+                for _ in 0..3 {
+                    target_frame(&ctx, size, native_scale, preceding_height, control);
+                }
+                open_section(if control {
+                    "Boost FPS with performance mods"
+                } else {
+                    "Storage"
+                });
+                let mut layout = target_frame(&ctx, size, native_scale, preceding_height, control);
+                for _ in 0..3 {
+                    layout = target_frame(&ctx, size, native_scale, preceding_height, control);
+                }
+                assert!(
+                    layout.view.contains_rect(layout.target),
+                    "target {:?} outside viewport {:?}",
+                    layout.target,
+                    layout.view
+                );
+                assert!(
+                    layout.offset > 0.0,
+                    "tip must scroll past preceding content"
+                );
+                assert_eq!(SCROLL_TO.with(|s| s.get()), None);
+                // A consumed request must not keep fighting normal navigation/scrolling.
+                let offset = layout.offset;
+                assert_eq!(
+                    target_frame(&ctx, size, native_scale, preceding_height, control).offset,
+                    offset
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn quick_tip_request_is_not_consumed_by_a_different_settings_group() {
+        let ctx = egui::Context::default();
+        open_section("Storage");
+        GROUP.with(|g| g.set(0));
+        target_frame(&ctx, vec2(900.0, 620.0), 1.0, 800.0, true);
+        assert_eq!(SCROLL_TO.with(|s| s.get()), Some("Storage"));
+        GROUP.with(|g| g.set(3));
+        target_frame(&ctx, vec2(900.0, 620.0), 1.0, 800.0, false);
+        assert_eq!(SCROLL_TO.with(|s| s.get()), None);
     }
 }
