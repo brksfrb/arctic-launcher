@@ -92,6 +92,7 @@
 		"MinecraftClientResizeInvoker"<% if (!mc18) { %>,
 		"BossBarHudMixin"<% } %><% if (mc18) { %>,
 		"SignUpdateMixin",
+		"GuiSlotSmoothScrollMixin",
 		"ScreenKeyEventMixin"<% } %><% if (achievements) { %>,
 		"AchievementNotificationAccess"<% } else { %>,
 		"ToastsAccess"<% } %>
