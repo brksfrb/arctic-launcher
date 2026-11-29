@@ -76,6 +76,14 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
         format!("-Dorg.lwjgl.opengl.libname={}", lib("libglfw.so")),
         format!("-Dorg.lwjgl.freetype.libname={}", lib("libfreetype.so")),
         format!("-Dorg.lwjgl.openal.libname={}", lib("libopenal.so")),
+        // No Vulkan loader for LWJGL, on purpose. Minecraft 26.x logs a warning when it can't
+        // find libvulkan.so.1 and stays on OpenGL (Zink does use the phone's Vulkan driver, but
+        // inside Mesa). If LWJGL could open a loader, Minecraft would also insist on the
+        // shaderc, spvc and vma natives, and our GLFW has no Vulkan surface support anyway.
+        // LWJGL compares its natives' SHA-1 with the one in the Mojang (x86_64) natives jar and
+        // warns "Incompatible Java and native library versions"; ours are built from the same
+        // sources but can never hash the same.
+        "-Dorg.lwjgl.util.NoHashChecks=true".into(),
         "-Dorg.lwjgl.system.allocator=system".into(),
         // Android forbids exec'ing files from app storage, so the JDK's jspawnhelper can't
         // run; FORK execs the target program directly.
@@ -86,6 +94,14 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
 
     let mut out = String::new();
     push_line(&mut out, &runtime.java_home.display().to_string())?;
+    // A desktop launch runs `java` with the game directory as its working directory. The
+    // :game process starts in `/`, where mods' relative `config/` and log4j's `logs/` can't
+    // be written, so the runtime changes into the game directory before it creates the VM.
+    if let Some(i) = game.iter().position(|a| a == "--gameDir") {
+        if let Some(dir) = game.get(i + 1) {
+            push_line(&mut out, &format!("--cwd {dir}"))?;
+        }
+    }
     push_line(
         &mut out,
         &format!(
@@ -168,6 +184,9 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines[0], "/data/rt/jdk");
         assert!(lines.contains(&"--env GALLIUM_DRIVER=zink"));
+        assert!(lines.contains(&"--cwd /data/game dir"));
+        assert!(!lines.iter().any(|l| l.contains("vulkan")));
+        assert!(lines.contains(&"-Dorg.lwjgl.util.NoHashChecks=true"));
         assert!(lines.contains(&"-Djava.class.path=/a.jar:/b.jar"));
         assert!(lines.contains(&"--add-opens=java.base/java.lang=ALL-UNNAMED"));
         assert!(lines.contains(&"-Djava.library.path=/data/rt/natives"));

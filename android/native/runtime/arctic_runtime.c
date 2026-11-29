@@ -4,7 +4,9 @@
 //
 // The launch is described by a text file that arctic-core writes (crates/arctic-android):
 //   line 1:  java home (directory with lib/server/libjvm.so and lib/modules)
-//   then:    JVM options, one per line ("--env NAME=VALUE" lines set environment variables)
+//   then:    JVM options, one per line ("--env NAME=VALUE" lines set environment variables,
+//            "--cwd DIR" changes the working directory: mods' relative config/ and log4j's
+//            logs/ resolve against it, as with a desktop `java` launched in the game dir)
 //   "--main" then the main class
 //   then:    game arguments, one per line
 // Lines are taken verbatim (arguments may contain spaces); there is no quoting.
@@ -13,6 +15,7 @@
 
 #include <android/log.h>
 #include <dlfcn.h>
+#include <errno.h>
 #include <stdarg.h>
 #include <fcntl.h>
 #include <jni.h>
@@ -70,6 +73,11 @@ static int read_launch(const char *path, Launch *l) {
         char *s = dup_line(line, (size_t)n);
         if (stage == 0) { l->java_home = s; stage = 1; continue; }
         if (stage == 1 && !strcmp(s, "--main")) { free(s); stage = 2; continue; }
+        if (stage == 1 && !strncmp(s, "--cwd ", 6)) {
+            if (chdir(s + 6) != 0) LOG("chdir %s failed: %s", s + 6, strerror(errno));
+            free(s);
+            continue;
+        }
         if (stage == 1 && !strncmp(s, "--env ", 6)) {  // --env NAME=VALUE, for Mesa
             char *eq = strchr(s + 6, '=');
             if (eq) { *eq = 0; setenv(s + 6, eq + 1, 1); }
@@ -93,9 +101,17 @@ static int read_launch(const char *path, Launch *l) {
     return 0;
 }
 
+static arctic_exit_cb exit_cb;  // ends the process (the app's :game process); NULL in the test harness
+
+// The VM calls this from System.exit() and fatal errors, and expects it not to return. If it
+// did, HotSpot would go on to libc exit(), whose static destructors destroy mutexes (Mesa's,
+// the app's own) while the UI and GPU threads are still running; the next lock on one aborts
+// the process ("FORTIFY: pthread_mutex_lock called on a destroyed mutex"), so a normal game
+// exit would look like a crash. The app's callback ends the process with _exit() instead.
 static void JNICALL on_exit_hook(jint code) {
     exit_code = code;
     LOG("JVM exit(%d)", code);
+    if (exit_cb) exit_cb(code);
 }
 
 static int run_launch(Launch *l) {
@@ -166,6 +182,7 @@ int arctic_runtime_start(const char *launch_file, const char *log_file, arctic_e
     Job *job = calloc(1, sizeof *job);
     if (read_launch(launch_file, &job->l) != 0) { free(job); return -1; }
     job->done = done;
+    exit_cb = done;
     redirect_output(log_file);
     // HotSpot doesn't run Java code on a process's primordial thread; give the game's main
     // thread its own large stack like the java launcher does.

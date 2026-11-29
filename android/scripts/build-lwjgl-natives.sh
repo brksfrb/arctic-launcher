@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# LWJGL 3.3.3 natives for Android arm64, compiled from LWJGL's official sources with the NDK.
-# Minecraft 1.19-1.21.x use LWJGL 3.3.x. Its Java jars still come from Mojang at runtime;
-# only the .so files are ours.
+# LWJGL 3.4.1 natives for Android arm64, compiled from LWJGL's official sources with the NDK.
+# Minecraft 26.x uses LWJGL 3.4.1 (26.2: lwjgl-*-3.4.1.jar). The native library must come from
+# the same LWJGL version as the Java jars: 3.4 added JNI functions (for example
+# LibFFI.ffi_get_closure_size) that a 3.3.x liblwjgl.so lacks. The Java jars still come from
+# Mojang at runtime; only the .so files are ours. 1.21.x (LWJGL 3.3.3) needs the 3.3.3 build:
+# set LWJGL_TAG/LWJGL_COMMIT/LIBFFI_* below to it (git history has the pins).
 #   build-lwjgl-natives.sh <work-dir> <out-dir>
 source "$(dirname "$0")/common.sh"
 WORK=$(realpath -m "$1"); OUT=$(realpath -m "$2"); mkdir -p "$WORK" "$OUT"
 
-LWJGL_TAG=3.3.3
-LWJGL_COMMIT=f0ec1437a6149dae00eaa27c47268e5e4efb129f
-LIBFFI_VER=3.4.8
-LIBFFI_SHA=bc9842a18898bfacb0ed1252c4febcc7e78fa139fd27fdc7a3e30d9d9356119b
+LWJGL_TAG=3.4.1
+LWJGL_COMMIT=b800ccffab14396fc529ddb6c931b7c5c5226763   # the tag is annotated: this is the commit
+# LWJGL 3.4.0+ links libffi 3.5.2 (doc/notes/3.4.0.md); 3.5 added ffi_get_closure_size().
+LIBFFI_VER=3.5.2
+LIBFFI_SHA=f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc
 FREETYPE_VER=2.13.2
 FREETYPE_SHA=12991c4e55c506dd7f9b765933e62fd2be2e06d421505d7950a132e4f1bb484d
 

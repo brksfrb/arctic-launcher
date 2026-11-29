@@ -68,6 +68,11 @@ pub fn prepare(
         .map(PathBuf::from)
         .unwrap_or_else(|| plan.game_dir.clone());
     std::fs::create_dir_all(&runtime.tmp_dir).map_err(|e| e.to_string())?;
+    // The game runs with this as its working directory (see the launch file's `--cwd`).
+    for sub in ["config", "logs"] {
+        let d = plan.game_dir.join(sub);
+        std::fs::create_dir_all(&d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
     let launch_file = launch_file::write(&plan.args, runtime, &dir)?;
     Ok(Prepared {
         launch_file,

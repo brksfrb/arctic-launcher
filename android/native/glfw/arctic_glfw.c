@@ -185,6 +185,10 @@ typedef void (*charfun)(void *, unsigned int);
 typedef void (*charmodsfun)(void *, unsigned int, int);
 typedef void (*buttonfun)(void *, int, int, int);
 typedef void (*dropfun)(void *, int, const char **);
+// IME composition (GLFW 3.4 + preedit, bound by LWJGL 3.4.x; Minecraft 26.x sets all of them).
+typedef void (*preeditfun)(void *, int, unsigned int *, int, int *, int, int);
+typedef void (*imestatusfun)(void *);
+typedef void (*preeditcandfun)(void *, int, int, int, int);
 
 typedef struct { int width, height, redBits, greenBits, blueBits, refreshRate; } VidMode;
 
@@ -211,6 +215,9 @@ typedef struct Window {
     buttonfun button_cb;
     win2d cursor_cb, scroll_cb;
     dropfun drop_cb;
+    preeditfun preedit_cb;
+    imestatusfun imestatus_cb;
+    preeditcandfun preeditcand_cb;
 } Window;
 
 static struct {
@@ -607,6 +614,25 @@ SETCB(glfwSetCursorPosCallback, cursor_cb, win2d)
 SETCB(glfwSetCursorEnterCallback, enter_cb, win1i)
 SETCB(glfwSetScrollCallback, scroll_cb, win2d)
 SETCB(glfwSetDropCallback, drop_cb, dropfun)
+SETCB(glfwSetPreeditCallback, preedit_cb, preeditfun)
+SETCB(glfwSetIMEStatusCallback, imestatus_cb, imestatusfun)
+SETCB(glfwSetPreeditCandidateCallback, preeditcand_cb, preeditcandfun)
+// No IME composition on Android yet (soft-keyboard text arrives as characters): the callbacks
+// are accepted and never called, and there is no candidate list or caret rectangle.
+API void glfwSetPreeditCursorRectangle(void *win, int x, int y, int w, int h) { (void)win; (void)x; (void)y; (void)w; (void)h; }
+API void glfwGetPreeditCursorRectangle(void *win, int *x, int *y, int *w, int *h) {
+    (void)win;
+    if (x) *x = 0;
+    if (y) *y = 0;
+    if (w) *w = 0;
+    if (h) *h = 0;
+}
+API void glfwResetPreeditText(void *win) { (void)win; }
+API unsigned int *glfwGetPreeditCandidate(void *win, int index, int *text_count) {
+    (void)win; (void)index;
+    if (text_count) *text_count = 0;
+    return NULL;
+}
 
 // ---- Events -----------------------------------------------------------------------------------
 // The surface changed size (rotation, split screen) or the render scale changed: resize the
