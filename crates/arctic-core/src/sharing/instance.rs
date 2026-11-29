@@ -80,7 +80,13 @@ impl InstancePack {
         let performance = mods::performance::installed_files(&game_dir);
         let mut shared = Vec::new();
         let mut left_out = Vec::new();
-        for file in mods::list(&mods_dir, &index)? {
+        // The Arctic instance runs none of the player's mods, so it shares none.
+        let listed = if instance.is_default() {
+            Vec::new()
+        } else {
+            mods::list(&mods_dir, &index)?
+        };
+        for file in listed {
             match file.tracked {
                 Some(m) => shared.push(SharedMod {
                     project: m.project_id,
@@ -206,6 +212,10 @@ impl InstancePack {
         let game_dir = instance.game_dir(dirs);
         if let Some(client) = &self.client {
             ClientPart::check(Part::All, client)?.apply(&game_dir)?;
+        }
+        if instance.is_default() {
+            // Client settings only: the Arctic instance takes no mods.
+            return Ok(ExactReport::default());
         }
         let (Some(kind), Some(version)) = (self.loader.kind(), instance.version.as_deref()) else {
             return Ok(ExactReport::default());

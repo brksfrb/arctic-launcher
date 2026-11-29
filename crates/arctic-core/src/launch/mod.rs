@@ -898,6 +898,10 @@ impl LoaderSide<'_> {
                 vanilla.id
             );
         }
+        // The built-in Arctic instance runs no mods of the player's: they stay, set aside.
+        if req.instance.is_default() {
+            crate::mods::builtin::disable_user_mods(game_dir)?;
+        }
         arctic_mod::sync_cached(
             &game_dir.join("mods"),
             &vanilla.id,
