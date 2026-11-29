@@ -353,9 +353,13 @@ fn finish_install(
     progress: Progress,
 ) -> Result<()> {
     record(current, mods, mods_dir)?.save(index)?;
-    let removed = duplicates::remove_leftovers(mods_dir, mods);
+    let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
+    let removed = duplicates::remove_leftovers(mods_dir, &backup, mods);
     if !removed.is_empty() {
-        removed.forget_in(index)?;
+        // The jars are already moved: a failed index write must not turn the install into an error.
+        if let Err(e) = removed.forget_in(index, mods_dir) {
+            log::warn!("mod index after removing duplicates: {e}");
+        }
         progress(ProgressInfo::stage(&removed.notice()));
     }
     Ok(())

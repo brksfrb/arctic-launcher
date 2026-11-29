@@ -3,8 +3,9 @@
 //! out; before a launch any remaining duplicate is settled or reported.
 //!
 //! Nothing is deleted: a removed jar is moved to
-//! `mods/.arctic-removed/<timestamp>/` (the last few batches are kept), and
-//! `.jar.disabled` files are never touched.
+//! `<instance folder>/arctic-removed-mods/<timestamp>/` (the last few batches
+//! are kept), outside `mods/` so no loader can scan it, and `.jar.disabled`
+//! files are never touched.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -15,10 +16,11 @@ use serde_json::Value;
 use super::index::ModIndex;
 use super::{InstalledMod, files, identify};
 use crate::error::IoContext;
+use crate::loaders::LoaderKind;
 use crate::{Error, Result};
 
-/// Folder (inside `mods/`) that holds jars Arctic took out.
-const BACKUP_DIR: &str = ".arctic-removed";
+/// Folder (inside the instance folder, not `mods/`) that holds jars Arctic took out.
+const BACKUP_DIR: &str = "arctic-removed-mods";
 /// How many removal batches stay in [`BACKUP_DIR`].
 const KEEP_BATCHES: usize = 5;
 
@@ -26,6 +28,21 @@ const FABRIC: u8 = 1;
 const QUILT: u8 = 2;
 const FORGE: u8 = 4;
 const NEOFORGE: u8 = 8;
+
+/// Where an instance's removed jars go.
+pub fn backup_root(instance_dir: &Path) -> PathBuf {
+    instance_dir.join(BACKUP_DIR)
+}
+
+/// The descriptors a loader reads (Legacy Fabric is `Fabric` and reads the same).
+fn loader_mask(kind: LoaderKind) -> u8 {
+    match kind {
+        LoaderKind::Fabric => FABRIC,
+        LoaderKind::Quilt => QUILT | FABRIC,
+        LoaderKind::Forge => FORGE,
+        LoaderKind::NeoForge => NEOFORGE | FORGE,
+    }
+}
 
 /// What a jar says about itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -347,13 +364,20 @@ impl Removed {
         }
     }
 
-    /// Drop the removed files from the mod index.
-    pub fn forget_in(&self, index: &Path) -> Result<()> {
-        if self.is_empty() {
+    /// Drop the removed files from the mod index, except those the
+    /// `primary_mods` folder (the one the index describes) still has: a
+    /// shared game copy may have lost a jar its primary keeps.
+    pub fn forget_in(&self, index: &Path, primary_mods: &Path) -> Result<()> {
+        let gone: Vec<&String> = self
+            .files
+            .iter()
+            .filter(|n| !primary_mods.join(n).exists())
+            .collect();
+        if gone.is_empty() {
             return Ok(());
         }
         let mut current = ModIndex::load(index)?;
-        for name in &self.files {
+        for name in gone {
             current = current.without_file(name);
         }
         current.save(index)
@@ -362,11 +386,10 @@ impl Removed {
 
 /// Move `names` (plain jar names in `mods_dir`) into a fresh backup batch.
 /// All or nothing: when one move fails the earlier ones are put back.
-fn move_to_backup(mods_dir: &Path, names: &[String]) -> Result<Removed> {
+fn move_to_backup(mods_dir: &Path, root: &Path, names: &[String]) -> Result<Removed> {
     if names.is_empty() {
         return Ok(Removed::default());
     }
-    let root = mods_dir.join(BACKUP_DIR);
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
     let mut batch = root.join(&stamp);
     for n in 1.. {
@@ -386,7 +409,12 @@ fn move_into(mods_dir: &Path, batch: &Path, names: &[String]) -> Result<Removed>
         let (from, to) = (mods_dir.join(name), batch.join(name));
         if let Err(e) = fs::rename(&from, &to) {
             for done in moved.into_iter().rev() {
-                let _ = fs::rename(batch.join(done), mods_dir.join(done));
+                if let Err(undo) = fs::rename(batch.join(done), mods_dir.join(done)) {
+                    log::warn!(
+                        "could not put {done} back from {}: {undo}; it stays in the backup folder",
+                        batch.display()
+                    );
+                }
             }
             let _ = fs::remove_dir(batch);
             return Err(Error::io(from, e));
@@ -421,7 +449,11 @@ fn prune_batches(root: &Path) {
 /// After `installed` was put in `mods_dir`: take every other enabled jar of
 /// the same mods (same ids, same loader) out of the folder. Jars without a
 /// readable description, `.disabled` files and everything else stay.
-pub(super) fn remove_leftovers(mods_dir: &Path, installed: &[InstalledMod]) -> Removed {
+pub(super) fn remove_leftovers(
+    mods_dir: &Path,
+    backup_root: &Path,
+    installed: &[InstalledMod],
+) -> Removed {
     let jars = scan(mods_dir);
     let keep: HashSet<&str> = installed.iter().map(|m| m.file_name.as_str()).collect();
     let kept: Vec<&Meta> = jars
@@ -438,7 +470,7 @@ pub(super) fn remove_leftovers(mods_dir: &Path, installed: &[InstalledMod]) -> R
         })
         .map(|j| j.name.clone())
         .collect();
-    match move_to_backup(mods_dir, &doomed) {
+    match move_to_backup(mods_dir, backup_root, &doomed) {
         Ok(removed) => {
             removed.log("after an install");
             removed
@@ -450,14 +482,23 @@ pub(super) fn remove_leftovers(mods_dir: &Path, installed: &[InstalledMod]) -> R
     }
 }
 
-/// Before a launch: look for enabled jars of one mod (same id, same loader).
+/// Before a launch: look for enabled jars of one mod (same id, same loader),
+/// among the jars `loader` reads; other loaders' jars are ignored.
 /// Of two or more that are clearly different versions of the same Minecraft
 /// the newest stays and the others are moved to the backup folder; identical
 /// copies keep one. Anything else is an error that names the files, since
 /// which one to keep is the player's call. Plan first, then apply: nothing
 /// moves when any group is unclear, and a failed move is undone.
-pub fn resolve_before_launch(mods_dir: &Path) -> Result<Removed> {
-    let jars = scan(mods_dir);
+pub fn resolve_before_launch(
+    mods_dir: &Path,
+    backup_root: &Path,
+    loader: LoaderKind,
+) -> Result<Removed> {
+    let mask = loader_mask(loader);
+    let jars: Vec<Jar> = scan(mods_dir)
+        .into_iter()
+        .filter(|j| j.meta.loaders & mask != 0)
+        .collect();
     let mut by_id: BTreeMap<(&str, u8), Vec<&Jar>> = BTreeMap::new();
     for jar in &jars {
         for id in &jar.meta.ids {
@@ -480,7 +521,7 @@ pub fn resolve_before_launch(mods_dir: &Path) -> Result<Removed> {
     if blocked.is_empty() {
         let mut names: Vec<String> = losers.iter().map(|n| (*n).to_owned()).collect();
         names.sort();
-        return match move_to_backup(mods_dir, &names) {
+        return match move_to_backup(mods_dir, backup_root, &names) {
             Ok(removed) => {
                 removed.log("before launch, kept the newer copy");
                 Ok(removed)
@@ -611,14 +652,12 @@ mod tests {
         let mut v: Vec<String> = fs::read_dir(dir)
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
-            .filter(|n| n != BACKUP_DIR)
             .collect();
         v.sort();
         v
     }
 
-    fn backed_up(dir: &Path) -> Vec<String> {
-        let root = dir.join(BACKUP_DIR);
+    fn backed_up(root: &Path) -> Vec<String> {
         let mut v = Vec::new();
         for batch in fs::read_dir(root).into_iter().flatten().flatten() {
             for f in fs::read_dir(batch.path()).unwrap().flatten() {
@@ -632,47 +671,52 @@ mod tests {
     #[test]
     fn install_moves_old_and_hand_added_jars_to_backup_but_not_disabled_ones() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar(d, "sodium-1.jar", "sodium", "1.0.0");
         jar(d, "sodium (1).jar", "sodium", "0.9.0");
         jar(d, "sodium-old.jar.disabled", "sodium", "0.5.0");
         jar(d, "sodium-2.jar", "sodium", "2.0.0");
         jar(d, "lithium-1.jar", "lithium", "1.0.0");
-        let removed = remove_leftovers(d, &[installed("p-sodium", "sodium-2.jar")]);
+        let removed = remove_leftovers(d, &bk, &[installed("p-sodium", "sodium-2.jar")]);
         assert_eq!(removed.files, ["sodium (1).jar", "sodium-1.jar"]);
         assert_eq!(
             names(d),
             ["lithium-1.jar", "sodium-2.jar", "sodium-old.jar.disabled"]
         );
-        assert_eq!(backed_up(d), ["sodium (1).jar", "sodium-1.jar"]);
-        assert!(removed.backup.starts_with(d.join(BACKUP_DIR)));
+        assert_eq!(backed_up(&bk), ["sodium (1).jar", "sodium-1.jar"]);
+        assert!(removed.backup.starts_with(bk));
         assert!(removed.notice().contains("sodium-1.jar"));
     }
 
     #[test]
     fn install_leaves_other_mods_unreadable_jars_and_other_loaders_alone() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar(d, "a-2.jar", "a", "2");
         jar(d, "b-2.jar", "b", "2");
         jar(d, "c.jar", "c", "1");
         forge_jar(d, "a-forge.jar", "a", "1"); // same id, other loader
         fs::write(d.join("mystery.jar"), b"not a zip").unwrap();
         let batch = [installed("pa", "a-2.jar"), installed("pb", "b-2.jar")];
-        assert!(remove_leftovers(d, &batch).is_empty());
+        assert!(remove_leftovers(d, &bk, &batch).is_empty());
         assert_eq!(
             names(d),
             ["a-2.jar", "a-forge.jar", "b-2.jar", "c.jar", "mystery.jar"]
         );
-        assert!(!d.join(BACKUP_DIR).exists());
+        assert!(!bk.exists());
     }
 
     #[test]
     fn finish_install_prunes_the_index_and_keeps_other_entries() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
-        let meta_dir = tempfile::tempdir().unwrap();
-        let index = meta_dir.path().join("mods.json");
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
+        let index = dir.path().join("mods.json");
         jar(d, "old.jar", "m", "1");
         jar(d, "new.jar", "m", "2");
         jar(d, "other.jar", "o", "1");
@@ -696,22 +740,25 @@ mod tests {
         assert!(saved.by_file("new.jar").is_some());
         assert!(saved.by_file("other.jar").is_some());
         assert_eq!(names(d), ["new.jar", "other.jar"]);
+        assert_eq!(backed_up(&bk), ["old.jar"], "backup sits next to the index");
         assert!(seen.lock().unwrap().iter().any(|s| s.contains("old.jar")));
     }
 
     #[test]
     fn launch_keeps_the_clearly_newer_copy_and_backs_up_the_rest() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar(d, "fabric-api-0.100.jar", "fabric-api", "0.100.0+1.21");
         jar(d, "fabric-api-0.141.jar", "fabric-api", "0.141.3+1.21");
         jar(d, "fabric-api-0.50.jar", "fabric-api", "0.50.0+1.21");
         jar(d, "other.jar", "other", "0.1");
-        let removed = resolve_before_launch(d).unwrap();
+        let removed = resolve_before_launch(d, &bk, LoaderKind::Fabric).unwrap();
         assert_eq!(removed.files.len(), 2);
         assert_eq!(names(d), ["fabric-api-0.141.jar", "other.jar"]);
         assert_eq!(
-            backed_up(d),
+            backed_up(&bk),
             ["fabric-api-0.100.jar", "fabric-api-0.50.jar"]
         );
     }
@@ -719,24 +766,34 @@ mod tests {
     #[test]
     fn launch_ignores_disabled_copies_and_different_mods() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar(d, "a.jar", "a", "1");
         jar(d, "a-old.jar.disabled", "a", "0.5");
         jar(d, "b.jar", "b", "1");
-        assert!(resolve_before_launch(d).unwrap().is_empty());
+        assert!(
+            resolve_before_launch(d, &bk, LoaderKind::Fabric)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(names(d), ["a-old.jar.disabled", "a.jar", "b.jar"]);
     }
 
     #[test]
     fn launch_blocks_on_same_version_or_unreadable_versions_and_names_the_files() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar(d, "x.jar", "x", "1.0.0");
         jar(d, "x (1).jar", "x", "1.0.0+other-build"); // equal, different bytes
         jar(d, "y-a.jar", "y", "nightly");
         jar(d, "y-b.jar", "y", "1.0");
         jar(d, "z.jar", "z", "1");
-        let err = resolve_before_launch(d).unwrap_err().to_string();
+        let err = resolve_before_launch(d, &bk, LoaderKind::Fabric)
+            .unwrap_err()
+            .to_string();
         for file in ["x.jar", "x (1).jar", "y-a.jar", "y-b.jar"] {
             assert!(err.contains(file), "{err}");
         }
@@ -747,10 +804,12 @@ mod tests {
     #[test]
     fn launch_collapses_byte_identical_copies() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar(d, "m.jar", "m", "1.0.0");
         fs::copy(d.join("m.jar"), d.join("m (1).jar")).unwrap();
-        resolve_before_launch(d).unwrap();
+        resolve_before_launch(d, &bk, LoaderKind::Fabric).unwrap();
         assert_eq!(names(d).len(), 1);
     }
 
@@ -762,31 +821,41 @@ mod tests {
             ("2.0.0+1.21.1", "1.0.0+1.20.4"),
         ] {
             let dir = tempfile::tempdir().unwrap();
-            let d = dir.path();
+            let d = &dir.path().join("mods");
+            fs::create_dir(d).unwrap();
+            let bk = dir.path().join(BACKUP_DIR);
             jar(d, "new.jar", "m", a);
             jar(d, "old.jar", "m", b);
-            let err = resolve_before_launch(d).unwrap_err().to_string();
+            let err = resolve_before_launch(d, &bk, LoaderKind::Fabric)
+                .unwrap_err()
+                .to_string();
             assert!(err.contains("new.jar") && err.contains("old.jar"), "{err}");
             assert_eq!(names(d), ["new.jar", "old.jar"], "{a} vs {b}");
         }
         // Same tag on both sides is fine: the newer one wins.
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar(d, "new.jar", "m", "1.20.1-9.0");
         jar(d, "old.jar", "m", "1.20.1-8.0");
-        resolve_before_launch(d).unwrap();
+        resolve_before_launch(d, &bk, LoaderKind::Fabric).unwrap();
         assert_eq!(names(d), ["new.jar"]);
     }
 
     #[test]
     fn launch_blocks_when_the_declared_minecraft_differs_or_is_known_on_one_side() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar_mc(d, "a2.jar", "a", "2.0", ">=1.20.4");
         jar_mc(d, "a1.jar", "a", "1.0", "1.20.1");
         jar(d, "b2.jar", "b", "2.0");
         jar_mc(d, "b1.jar", "b", "1.0", "1.20.1");
-        let err = resolve_before_launch(d).unwrap_err().to_string();
+        let err = resolve_before_launch(d, &bk, LoaderKind::Fabric)
+            .unwrap_err()
+            .to_string();
         for f in ["a2.jar", "a1.jar", "b2.jar", "b1.jar"] {
             assert!(err.contains(f), "{err}");
         }
@@ -794,23 +863,89 @@ mod tests {
     }
 
     #[test]
+    fn launch_only_looks_at_jars_of_the_instances_loader() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
+        forge_jar(d, "f-1.jar", "f", "1.0");
+        forge_jar(d, "f-1b.jar", "f", "1.0");
+        jar(d, "a-1.jar", "a", "1.0");
+        jar(d, "a-2.jar", "a", "2.0");
+        // Fabric (and Legacy Fabric) ignore the Forge pair; Forge does not.
+        let removed = resolve_before_launch(d, &bk, LoaderKind::Fabric).unwrap();
+        assert_eq!(removed.files, ["a-1.jar"]);
+        assert!(removed.backup.starts_with(&bk));
+        let forge = resolve_before_launch(d, &bk, LoaderKind::Forge).unwrap();
+        assert_eq!(
+            forge.files.len(),
+            1,
+            "the identical Forge copy is collapsed: {forge:?}"
+        );
+    }
+
+    #[test]
+    fn nothing_is_backed_up_inside_the_mods_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
+        jar(d, "a-1.jar", "a", "1.0");
+        jar(d, "a-2.jar", "a", "2.0");
+        resolve_before_launch(d, &bk, LoaderKind::Quilt).unwrap();
+        assert_eq!(names(d), ["a-2.jar"]);
+        assert_eq!(backed_up(&bk), ["a-1.jar"]);
+    }
+
+    #[test]
+    fn a_game_copy_keeps_index_entries_the_primary_folder_still_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let (primary, copy) = (dir.path().join("primary"), dir.path().join("copy"));
+        fs::create_dir_all(&primary).unwrap();
+        fs::create_dir_all(&copy).unwrap();
+        let index = dir.path().join("mods.json");
+        ModIndex::default()
+            .with(installed("a", "a-1.jar"))
+            .with(installed("b", "b-1.jar"))
+            .save(&index)
+            .unwrap();
+        jar(&primary, "a-1.jar", "a", "1.0"); // the primary still has it
+        let removed = Removed {
+            files: vec!["a-1.jar".into(), "b-1.jar".into()],
+            backup: dir.path().join(BACKUP_DIR),
+        };
+        removed.forget_in(&index, &primary).unwrap();
+        let saved = ModIndex::load(&index).unwrap();
+        assert!(saved.by_file("a-1.jar").is_some());
+        assert!(saved.by_file("b-1.jar").is_none());
+    }
+
+    #[test]
     fn launch_never_pairs_a_forge_jar_with_a_fabric_jar_of_one_id() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar(d, "m-fabric.jar", "m", "1.0");
         forge_jar(d, "m-forge.jar", "m", "2.0");
-        assert!(resolve_before_launch(d).unwrap().is_empty());
+        assert!(
+            resolve_before_launch(d, &bk, LoaderKind::Fabric)
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(names(d), ["m-fabric.jar", "m-forge.jar"]);
     }
 
     #[test]
     fn a_failed_move_undoes_the_earlier_ones() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar(d, "a-1.jar", "a", "1.0");
         jar(d, "b-1.jar", "b", "1.0");
         // The second target name is taken by a folder: that move fails.
-        let batch = d.join(BACKUP_DIR).join("20200101-000000");
+        let batch = bk.join("20200101-000000");
         fs::create_dir_all(batch.join("b-1.jar")).unwrap();
         fs::write(batch.join("b-1.jar").join("x"), b"x").unwrap();
         let names_in = vec!["a-1.jar".to_owned(), "b-1.jar".to_owned()];
@@ -822,14 +957,18 @@ mod tests {
     #[test]
     fn launch_failed_move_says_so_instead_of_cant_tell_which_to_keep() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         jar(d, "a-1.jar", "a", "1.0");
         jar(d, "a-2.jar", "a", "2.0");
         jar(d, "b-1.jar", "b", "1.0");
         jar(d, "b-2.jar", "b", "2.0");
         // A file where the backup folder should be: nothing can be moved.
-        fs::write(d.join(BACKUP_DIR), b"in the way").unwrap();
-        let text = resolve_before_launch(d).unwrap_err().to_string();
+        fs::write(&bk, b"in the way").unwrap();
+        let text = resolve_before_launch(d, &bk, LoaderKind::Fabric)
+            .unwrap_err()
+            .to_string();
         assert!(!text.contains("can't tell which to keep"), "{text}");
         assert!(text.contains("could not move"), "{text}");
         assert!(
@@ -844,7 +983,9 @@ mod tests {
     #[test]
     fn mcmod_info_gives_1_8_9_forge_jars_an_identity() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         let info = |version: &str| {
             format!(
                 "\u{feff}[{{\"modid\":\"oldmod\",\"name\":\"Old\",\"version\":\"{version}\",\"mcversion\":\"1.8.9\"}}]"
@@ -856,7 +997,7 @@ mod tests {
         assert_eq!(meta.ids, ["oldmod"]);
         assert_eq!(meta.loaders, FORGE);
         assert_eq!(meta.mc.as_deref(), Some("1.8.9"));
-        let removed = resolve_before_launch(d).unwrap();
+        let removed = resolve_before_launch(d, &bk, LoaderKind::Forge).unwrap();
         assert_eq!(removed.files, ["oldmod-1.jar"]);
         // The `modList` form works too.
         zip_with(
@@ -873,7 +1014,9 @@ mod tests {
     #[test]
     fn mods_toml_reads_every_mod_id_and_the_minecraft_range() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         let toml = r#"
 modLoader="javafml"
 [[mods]]
@@ -896,7 +1039,9 @@ versionRange="[1.20.1,1.21)"
         assert_eq!(meta.mc.as_deref(), Some("[1.20.1,1.21)"));
         // A jar that shares only one of the ids is not interchangeable: it blocks.
         forge_jar(d, "first-only.jar", "second", "10");
-        let err = resolve_before_launch(d).unwrap_err().to_string();
+        let err = resolve_before_launch(d, &bk, LoaderKind::Forge)
+            .unwrap_err()
+            .to_string();
         assert!(
             err.contains("multi.jar") && err.contains("first-only.jar"),
             "{err}"
@@ -906,18 +1051,19 @@ versionRange="[1.20.1,1.21)"
     #[test]
     fn old_backups_are_pruned_to_the_last_few_batches() {
         let dir = tempfile::tempdir().unwrap();
-        let d = dir.path();
-        let root = d.join(BACKUP_DIR);
+        let d = &dir.path().join("mods");
+        fs::create_dir(d).unwrap();
+        let bk = dir.path().join(BACKUP_DIR);
         for n in 1..=7 {
-            fs::create_dir_all(root.join(format!("20200101-00000{n}"))).unwrap();
+            fs::create_dir_all(bk.join(format!("20200101-00000{n}"))).unwrap();
         }
         jar(d, "a-1.jar", "a", "1");
         jar(d, "a-2.jar", "a", "2");
-        resolve_before_launch(d).unwrap();
-        let batches = fs::read_dir(&root).unwrap().count();
+        resolve_before_launch(d, &bk, LoaderKind::Fabric).unwrap();
+        let batches = fs::read_dir(&bk).unwrap().count();
         assert_eq!(batches, KEEP_BATCHES);
-        assert!(!root.join("20200101-000001").exists());
-        assert_eq!(backed_up(d), ["a-1.jar"]);
+        assert!(!bk.join("20200101-000001").exists());
+        assert_eq!(backed_up(&bk), ["a-1.jar"]);
     }
 
     #[test]
