@@ -1,0 +1,20 @@
+diff --git a/src/hotspot/share/classfile/classLoader.cpp b/src/hotspot/share/classfile/classLoader.cpp
+index 26792f9e1..d677b2053 100644
+--- a/src/hotspot/share/classfile/classLoader.cpp
++++ b/src/hotspot/share/classfile/classLoader.cpp
+@@ -83,6 +83,15 @@
+ 
+ #include <ctype.h>
+ 
++#ifdef __BIONIC__
++// The Android static build references libjimage directly. Weak, so that a dynamic libjvm.so
++// still loads (bionic resolves every symbol at dlopen) and finds libjimage at runtime instead.
++#pragma weak JIMAGE_Open
++#pragma weak JIMAGE_Close
++#pragma weak JIMAGE_FindResource
++#pragma weak JIMAGE_GetResource
++#endif
++
+ // Entry point in java.dll for path canonicalization
+ 
+ typedef int (*canonicalize_fn_t)(const char *orig, char *out, int len);

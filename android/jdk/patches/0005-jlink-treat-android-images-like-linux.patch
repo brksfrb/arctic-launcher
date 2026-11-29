@@ -1,0 +1,15 @@
+diff --git a/src/jdk.jlink/share/classes/jdk/tools/jlink/internal/Platform.java b/src/jdk.jlink/share/classes/jdk/tools/jlink/internal/Platform.java
+index 95faccbba..3d32fcf8c 100644
+--- a/src/jdk.jlink/share/classes/jdk/tools/jlink/internal/Platform.java
++++ b/src/jdk.jlink/share/classes/jdk/tools/jlink/internal/Platform.java
+@@ -47,6 +47,10 @@ public static Platform parsePlatform(String platformString) {
+             throw new IllegalArgumentException("platformString missing delimiter: " + platformString);
+         }
+         osName = platformString.substring(0, index);
++        // Android images are laid out like Linux ones (ELF, lib/*.so).
++        if (osName.equals("android")) {
++            osName = "linux";
++        }
+         OperatingSystem os = OperatingSystem.valueOf(osName.toUpperCase(Locale.ROOT));
+ 
+         archName = platformString.substring(index + 1);
