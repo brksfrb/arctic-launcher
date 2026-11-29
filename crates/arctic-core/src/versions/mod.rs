@@ -66,9 +66,6 @@ impl VersionManifest {
     /// Fetch the manifest, caching it; fall back to the cache when offline.
     pub fn fetch(dirs: &DataDirs) -> Result<Self> {
         let cache = dirs.meta().join(MANIFEST_CACHE);
-        if crate::net::offline::is_offline() {
-            return load_json(&cache)?.ok_or(Error::NeedsInternet);
-        }
         match get_json::<Self>(MANIFEST_URL).or_else(|err| {
             log::warn!("primary version manifest fetch failed, trying Mojang fallback: {err}");
             get_json::<Self>(MANIFEST_FALLBACK_URL)
@@ -81,15 +78,21 @@ impl VersionManifest {
             }
             Err(net_err) => {
                 log::warn!("version manifest fetch failed, using cache: {net_err}");
-                load_json(&cache)?.ok_or(net_err)
+                load_json(&cache)?.ok_or_else(|| {
+                    if crate::net::offline::is_refused(&net_err) {
+                        Error::NeedsInternet
+                    } else {
+                        net_err
+                    }
+                })
             }
         }
     }
 
     /// A launch can use already installed metadata when the catalog is unavailable.
     pub fn fetch_for_launch(dirs: &DataDirs) -> Result<Self> {
-        // Offline (a quick check): the saved list, or what is installed, at once.
-        crate::net::offline::detect_for(dirs);
+        // A recent answer is reused. Offline, the saved list or what is installed is used at once.
+        crate::net::offline::detect_recent(dirs);
         Self::fetch(dirs).or_else(|err| Self::from_installed(dirs).ok_or(err))
     }
 

@@ -499,13 +499,15 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
     // A quick check first: without a connection every network step is refused at once, so the
     // launch uses what is on disk and never waits on timeouts.
     crate::net::offline::detect_recent(req.dirs);
+    // An "offline" answer ends with this launch's preparation.
+    let _scope = crate::net::offline::Scope;
     prepare_files(req, game_dir, progress).map_err(needs_internet_once)
 }
 
 /// Without a connection, a launch that stopped on a refused request is missing a file that was
 /// never downloaded: say so, instead of a network error.
 fn needs_internet_once(e: Error) -> Error {
-    if crate::net::offline::is_offline() && e.chain().contains(crate::net::offline::REFUSED) {
+    if crate::net::offline::is_refused(&e) {
         Error::NeedsInternet
     } else {
         e

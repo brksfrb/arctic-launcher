@@ -31,7 +31,7 @@ class HttpOfflineTest {
 	}
 
 	@Test
-	void backoffDoublesAndIsCapped() throws Exception {
+	void backoffIsShortAndCapped() throws Exception {
 		URL api = new URL("https://api.example.invalid/");
 		for (int i = 0; i < 20; i++) {
 			Http.noteFailure(api, new ConnectException("refused"), T0);
@@ -41,10 +41,11 @@ class HttpOfflineTest {
 	}
 
 	@Test
-	void aSuccessEndsTheBackoff() throws Exception {
+	void aSuccessEndsEveryBackoff() throws Exception {
 		URL api = new URL("https://api.example.invalid/");
+		URL other = new URL("https://other.example.invalid/");
 		Http.noteFailure(api, new ConnectException("refused"), T0);
-		Http.noteSuccess(api);
+		Http.noteSuccess(other);
 		assertDoesNotThrow(() -> Http.checkReachable(api, T0 + 1));
 	}
 
@@ -55,6 +56,8 @@ class HttpOfflineTest {
 		Http.noteFailure(api, new IOException("HTTP 500"), T0);
 		assertDoesNotThrow(() -> Http.checkReachable(api, T0 + 1));
 		Http.noteFailure(api, new SocketTimeoutException("connect timed out"), T0);
+		assertDoesNotThrow(() -> Http.checkReachable(api, T0 + 1));
+		Http.noteFailure(api, new ConnectException("refused"), T0);
 		assertThrows(Http.Unreachable.class, () -> Http.checkReachable(api, T0 + 1));
 	}
 

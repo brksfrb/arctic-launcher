@@ -192,6 +192,10 @@ impl Resolver for FallbackResolver {
         let system_error = match DefaultResolver::default().resolve(uri, config, timeout) {
             Ok(addrs) => {
                 if let Some(authority) = uri.authority() {
+                    if !super::offline::is_local_host(authority.host()) {
+                        // A name was found: there is a connection after all.
+                        super::offline::note_success();
+                    }
                     let found: Vec<IpAddr> = addrs.iter().map(SocketAddr::ip).collect();
                     self.remember(authority.host(), &found);
                 }

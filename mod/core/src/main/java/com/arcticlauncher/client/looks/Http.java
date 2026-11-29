@@ -13,11 +13,9 @@ public final class Http {
 	private static final int CONNECT_MS = 8000;
 	private static final int READ_MS = 10000;
 	private static final int MAX_BYTES = 4 * 1024 * 1024;
-	/** A server that cannot be connected to is left alone for this long, doubling per failure up to the maximum. */
-	static final long DOWN_BASE_MS = 15000;
-	static final long DOWN_MAX_MS = 5 * 60000;
-	/** Shorter than {@link #CONNECT_MS}: a server that does not answer a connection in this time is not coming. */
-	private static final int REMOTE_CONNECT_MS = 4000;
+	/** A server that refused or could not be found is left alone briefly, doubling per failure up to a low maximum. */
+	static final long DOWN_BASE_MS = 2000;
+	static final long DOWN_MAX_MS = 6000;
 
 	/** Through the user's proxy when one is set. */
 	private static volatile java.net.Proxy proxy = java.net.Proxy.NO_PROXY;
@@ -64,11 +62,10 @@ public final class Http {
 		}
 	}
 
-	/** True for a failure to reach the host at all (not a slow answer, not an HTTP error). */
+	/** True for a failure to reach the host at all (DNS or connect failure; never a timeout, a slow link, or an HTTP error). */
 	static boolean noConnection(IOException e) {
 		return e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException
-				|| e instanceof java.net.NoRouteToHostException
-				|| (e instanceof java.net.SocketTimeoutException && String.valueOf(e.getMessage()).toLowerCase().contains("connect"));
+				|| e instanceof java.net.NoRouteToHostException;
 	}
 
 	static void noteFailure(URL u, IOException e, long now) {
@@ -80,9 +77,10 @@ public final class Http {
 		DOWN.put(u.getHost(), new long[] {now + Math.min(DOWN_MAX_MS, DOWN_BASE_MS << failures), failures});
 	}
 
+	/** Any success means the connection works: every back-off ends. */
 	static void noteSuccess(URL u) {
-		if (!DOWN.isEmpty()) {
-			DOWN.remove(u.getHost());
+		if (!DOWN.isEmpty() && !local(u)) {
+			DOWN.clear();
 		}
 	}
 
@@ -148,7 +146,7 @@ public final class Http {
 		}
 		boolean done = false;
 		try {
-			c.setConnectTimeout(REMOTE_CONNECT_MS);
+			c.setConnectTimeout(CONNECT_MS);
 			c.setReadTimeout(READ_MS);
 			c.setRequestProperty("User-Agent", "arctic-client/1");
 			int status;
@@ -214,7 +212,7 @@ public final class Http {
 		trust(c);
 		try {
 			c.setRequestMethod(method);
-			c.setConnectTimeout(local(target) ? connectMillis : Math.min(connectMillis, REMOTE_CONNECT_MS));
+			c.setConnectTimeout(connectMillis);
 			c.setReadTimeout(readMillis);
 			c.setRequestProperty("User-Agent", "arctic-client/1");
 			if (token != null) {

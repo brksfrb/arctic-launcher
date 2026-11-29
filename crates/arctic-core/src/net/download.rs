@@ -739,7 +739,7 @@ pub(super) fn request_error(e: ureq::Error) -> Error {
 
 /// A request the launcher refused because there is no connection: trying again changes nothing.
 fn is_refused_offline(e: &Error) -> bool {
-    super::offline::is_offline() && e.chain().contains(super::offline::REFUSED)
+    super::offline::is_refused(e)
 }
 
 fn transfer_error(e: ureq::Error) -> Error {
