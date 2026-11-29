@@ -67,7 +67,8 @@ public final class PersistentChat {
 	private final Writer writer = new Writer();
 	private final Cursor chatCursor = new Cursor(CHAT);
 	private final Cursor sentCursor = new Cursor(SENT);
-	private boolean restored;
+	/** Set under {@link #readLock} (clear, end of a replay) and read by the background reader and the writers, hence volatile. */
+	private volatile boolean restored;
 	private volatile boolean restoring;
 	private volatile long restoringTime;
 	private String lastSent;
@@ -486,12 +487,13 @@ public final class PersistentChat {
 			sentCursor.stop();
 			oldestDay = null;
 			start = null;
+			pending = null;
+			pendingSent = null;
+			// The replay is over: nothing saved before the clear may come back, and later lines are saved at once.
+			// Set before the lock is released: a read that was waiting for it then sees restored and opens no cursors.
+			restored = true;
 		}
-		pending = null;
-		pendingSent = null;
 		lastSent = null;
-		// The replay is over: nothing saved before the clear may come back, and later lines are saved at once.
-		restored = true;
 		synchronized (earlyLock) {
 			early.clear();
 			earlyBytes = 0;

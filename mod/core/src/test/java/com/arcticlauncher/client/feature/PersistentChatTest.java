@@ -707,6 +707,25 @@ class PersistentChatTest {
 		assertEquals(1, reads.get());
 	}
 
+	@Test void aClearThatLandsBeforeABackgroundReadChecksItsGuardLeavesTheReadWithNothingToDo() throws Exception {
+		PersistentChat next = withSavedLines(3);
+		java.util.concurrent.atomic.AtomicBoolean cleared = new java.util.concurrent.atomic.AtomicBoolean();
+		// The read holds the read lock when the hook runs; the clear (same thread) lands before the read's own guard.
+		next.beforeRead = () -> { if (cleared.compareAndSet(false, true)) next.clear(); };
+		next.readAhead();
+		Thread.sleep(300);
+		assertTrue(cleared.get());
+		Field start = PersistentChat.class.getDeclaredField("start");
+		start.setAccessible(true);
+		assertNull(start.get(next), "the read must not hand over lines cleared meanwhile");
+		Field restored = PersistentChat.class.getDeclaredField("restored");
+		assertTrue(java.lang.reflect.Modifier.isVolatile(restored.getModifiers()));
+		View v = new View();
+		next.restore(v);
+		assertEquals(new ArrayList<String>(), real(v.messages));
+		assertFalse(next.hasSaved());
+	}
+
 	private static final class CountDownLatchHolder {
 		final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
 	}
