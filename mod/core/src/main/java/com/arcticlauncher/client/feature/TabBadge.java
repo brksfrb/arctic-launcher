@@ -71,25 +71,26 @@ public final class TabBadge {
 
 	/**
 	 * For a row whose own profile is not an Arctic player: the Arctic player whose name is a whole word of the
-	 * row's visible {@code text} (formatting codes allowed), or null. Rows with no such name, like blank filler
+	 * row's visible {@code text} (formatting codes allowed), or null. Rows with no profile id are never matched. Rows with no such name, like blank filler
 	 * slots, never match, and neither do rows that name two different Arctic players (which one is not knowable).
 	 * The answer is kept for the row for half a second ({@link #cachedByText}). Known gap: a real player whose
 	 * nickname is another Arctic player's name, shown through a plugin that hides the profile's own name, is badged.
 	 */
 	public static UUID byText(UUID rowId, String rowName, CharSequence text) {
-		UUID wearer = byText(rowName, text, GATE);
-		if (rowId != null) {
-			if (rows.size() >= 1024) {
-				rows.clear();
-			}
-			Row row = rows.get(rowId);
-			if (row == null) {
-				row = new Row();
-				rows.put(rowId, row);
-			}
-			row.at = System.currentTimeMillis();
-			row.wearer = wearer;
+		if (rowId == null) {
+			return null;
 		}
+		UUID wearer = byText(rowName, text, GATE);
+		if (rows.size() >= 1024) {
+			rows.clear();
+		}
+		Row row = rows.get(rowId);
+		if (row == null) {
+			row = new Row();
+			rows.put(rowId, row);
+		}
+		row.at = System.currentTimeMillis();
+		row.wearer = wearer;
 		return wearer;
 	}
 
