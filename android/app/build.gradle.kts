@@ -1,0 +1,42 @@
+// The Arctic Launcher APK. Native parts come from android/scripts (see docs/android-plan.md):
+// build/jniLibs (our JNI libraries + libc++_shared.so) and build/runtime-assets (runtime.zip:
+// the JDK, LWJGL natives, our GLFW and Mesa), both made by scripts/package-runtime.sh.
+plugins {
+    id("com.android.application")
+}
+
+android {
+    namespace = "com.arcticlauncher.android"
+    compileSdk = 36
+    ndkVersion = "29.0.14206865"
+
+    defaultConfig {
+        applicationId = "com.arcticlauncher.android"
+        // openjdk/mobile targets Android 12L's bionic (thr_current); see the plan.
+        minSdk = 32
+        targetSdk = 36
+        versionCode = 1
+        versionName = "0.1.0-dev"
+        ndk { abiFilters += "arm64-v8a" }
+    }
+
+    buildTypes {
+        release { isMinifyEnabled = false }
+    }
+
+    sourceSets["main"].jniLibs.directories.add(rootProject.file("build/jniLibs").path)
+    sourceSets["main"].assets.directories.add(rootProject.file("build/runtime-assets").path)
+
+    androidResources {
+        // runtime.zip is already compressed.
+        noCompress += "zip"
+    }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+}
+
+dependencies {
+    // Must match the rustls-platform-verifier-android crate in Cargo.lock (0.2.0).
+    implementation("org.rustls:rustls-platform-verifier:0.2.0")
+}
