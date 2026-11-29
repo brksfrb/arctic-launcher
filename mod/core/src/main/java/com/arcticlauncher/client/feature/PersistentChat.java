@@ -142,8 +142,48 @@ public final class PersistentChat {
 	private volatile boolean cursorsOpen;
 	private volatile boolean reading;
 	/** Lines still to hand to the chat, oldest first (null: the hand-over has not begun). */
-	private List<Entry> pending;
+	private volatile List<Entry> pending;
 	private List<String> pendingSent;
+	/** Lines that arrived before the cursors were open: appended once they are, so they lie past the cursors and are never replayed. */
+	private final Object earlyLock = new Object();
+	private final List<Early> early = new ArrayList<Early>();
+	private static final int MAX_EARLY = 20_000;
+
+	private static final class Early {
+		final String kind;
+		final long time;
+		final JsonObject record;
+
+		Early(String kind, long time, JsonObject record) {
+			this.kind = kind;
+			this.time = time;
+			this.record = record;
+		}
+	}
+
+	/** Save a record now, or queue it while the cursors are not open yet (the start read has not got that far). */
+	private void submit(String kind, long time, JsonObject record) {
+		synchronized (earlyLock) {
+			if (!(restored || cursorsOpen)) {
+				if (early.size() < MAX_EARLY) {
+					early.add(new Early(kind, time, record));
+				}
+				return;
+			}
+		}
+		writer.append(kind, time, record);
+	}
+
+	/** The cursors are open (or reading gave up): everything queued so far goes to disk, before any later line. */
+	private void openCursors() {
+		synchronized (earlyLock) {
+			cursorsOpen = true;
+			for (Early e : early) {
+				writer.append(e.kind, e.time, e.record);
+			}
+			early.clear();
+		}
+	}
 
 	/**
 	 * Read the start pages from disk now, on a background thread (at startup): the first frame in a world
@@ -154,7 +194,7 @@ public final class PersistentChat {
 	}
 
 	private void beginRead() {
-		if (reading || start != null || restored) {
+		if (reading || start != null || restored || pending != null) {
 			return;
 		}
 		reading = true;
@@ -177,7 +217,7 @@ public final class PersistentChat {
 	/** The disk half of {@link #restore}: the last sent lines and the last page of chat. */
 	private void readStart() {
 		synchronized (readLock) {
-			if (start != null || restored || !enabled()) {
+			if (start != null || restored || pending != null || !enabled()) {
 				return;
 			}
 			try {
@@ -190,7 +230,7 @@ public final class PersistentChat {
 			try {
 				chatCursor.open(root);
 				sentCursor.open(root);
-				cursorsOpen = true;
+				openCursors();
 				for (Entry e : sentCursor.older(SENT_START_PAGE)) {
 					sent.add(e.text);
 				}
@@ -198,6 +238,8 @@ public final class PersistentChat {
 			} catch (Exception e) {
 				log("Could not read chat history: " + e);
 			}
+			// Even if reading failed: queued lines must still be saved.
+			openCursors();
 			start = new Start(sent, messages);
 		}
 	}
@@ -369,7 +411,25 @@ public final class PersistentChat {
 	 * Saved chat returns to the HUD on demand when the player scrolls up.
 	 */
 	public synchronized void resetAfterGameClear() {
-		if (restored) {
+		if (!restored && enabled()) {
+			// The chat was cleared before (or while) the saved lines were handed back: they must not return
+			// into the empty chat. Drop what is left of the replay and end it; waits only for a page read in flight.
+			synchronized (readLock) {
+				start = null;
+				pending = null;
+				pendingSent = null;
+				restored = true;
+				if (restoreNanos < 0) {
+					restoreNanos = 0;
+				}
+			}
+			openCursors();
+			writer.drain();
+			chatCursor.open(root);
+			sentCursor.open(root);
+			oldestDay = null;
+			loaded = 0;
+		} else if (restored) {
 			writer.drain();
 			chatCursor.open(root);
 			sentCursor.open(root);
@@ -390,6 +450,9 @@ public final class PersistentChat {
 		pending = null;
 		pendingSent = null;
 		lastSent = null;
+		synchronized (earlyLock) {
+			early.clear();
+		}
 		writer.drain();
 		int removed = 0;
 		File[] files = root.listFiles();
@@ -427,7 +490,7 @@ public final class PersistentChat {
 			o.addProperty("s", server);
 		}
 		o.addProperty("m", cap(formatted));
-		writer.append(CHAT, now, o);
+		submit(CHAT, now, o);
 	}
 
 	public void sent(String text) {
@@ -444,7 +507,7 @@ public final class PersistentChat {
 		long now = System.currentTimeMillis();
 		o.addProperty("t", now);
 		o.addProperty("m", cap(text));
-		writer.append(SENT, now, o);
+		submit(SENT, now, o);
 	}
 
 	/** Block until everything queued so far is on disk. */
@@ -453,7 +516,7 @@ public final class PersistentChat {
 	}
 
 	private synchronized boolean ready(String text) {
-		return enabled() && !restoring && (restored || cursorsOpen) && text != null;
+		return enabled() && !restoring && text != null;
 	}
 
 	private static String cap(String text) {

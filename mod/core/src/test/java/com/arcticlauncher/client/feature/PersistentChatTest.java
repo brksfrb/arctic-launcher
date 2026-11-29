@@ -519,4 +519,107 @@ class PersistentChatTest {
 		assertTrue(real(view.messages).contains("old"));
 		assertFalse(real(view.messages).contains("while reading"));
 	}
+
+	private PersistentChat withSavedLines(int count) throws Exception {
+		PersistentChat first = open();
+		first.restore(new View());
+		for (int i = 0; i < count; i++) first.message("old " + i);
+		first.sent("/old-sent");
+		first.flush();
+		return open();
+	}
+
+	private static void awaitStart(PersistentChat h) throws Exception {
+		java.lang.reflect.Field f = PersistentChat.class.getDeclaredField("start");
+		f.setAccessible(true);
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (f.get(h) == null && System.currentTimeMillis() < deadline) Thread.sleep(5);
+		assertNotNull(f.get(h));
+	}
+
+	@Test void linesArrivingBeforeTheCursorsOpenAreSavedAndNotReplayed() throws Exception {
+		PersistentChat next = withSavedLines(3);
+		// Nothing has been read yet: the cursors are not open.
+		next.message("early chat");
+		next.sent("/early-sent");
+		next.restoreStep(new View());
+		awaitStart(next);
+		View view = new View();
+		while (next.restoreStep(view)) { /* until done */ }
+		assertFalse(real(view.messages).contains("early chat"));
+		assertFalse(view.sent.contains("/early-sent"));
+		next.flush();
+		View after = new View();
+		open().restore(after);
+		assertEquals(java.util.Arrays.asList("old 0", "old 1", "old 2", "early chat"), real(after.messages));
+		assertEquals(java.util.Arrays.asList("/old-sent", "/early-sent"), after.sent);
+	}
+
+	@Test void clearDropsLinesQueuedBeforeTheCursorsOpened() throws Exception {
+		PersistentChat dropped = withSavedLines(1);
+		dropped.message("before clear");
+		assertTrue(dropped.clear() > 0);
+		dropped.restore(new View());
+		dropped.flush();
+		View none = new View();
+		open().restore(none);
+		assertFalse(real(none.messages).contains("before clear"));
+	}
+
+	@Test void aClearDuringReplayStopsItAndNothingOldReturns() throws Exception {
+		PersistentChat next = withSavedLines(PersistentChat.START_PAGE + 50);
+		View view = new View();
+		
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (view.messages.isEmpty() && System.currentTimeMillis() < deadline) {
+			next.restoreStep(view);
+			Thread.sleep(5);
+		}
+		int handed = view.messages.size();
+		assertTrue(handed > 0 && handed <= PersistentChat.REPLAY_BATCH);
+		next.resetAfterGameClear();
+		assertFalse(next.restoreStep(view));
+		assertEquals(handed, view.messages.size());
+		// Saved chat is still on disk and pages in on demand, from the newest line.
+		assertTrue(next.hasOlder());
+		assertEquals("old " + (PersistentChat.START_PAGE + 49), texts(next.olderMessages(1)).get(0));
+		// New lines are still saved.
+		next.message("after clear");
+		next.flush();
+		View again = new View();
+		open().restore(again);
+		assertTrue(real(again.messages).contains("after clear"));
+	}
+
+	@Test void aClearBeforeTheReplayBeginsDropsTheStartRead() throws Exception {
+		PersistentChat next = withSavedLines(5);
+		next.readAhead();
+		awaitStart(next);
+		next.resetAfterGameClear();
+		View view = new View();
+		assertFalse(next.restoreStep(view));
+		assertTrue(view.messages.isEmpty());
+		assertTrue(view.sent.isEmpty());
+	}
+
+	@Test void aSecondReadAheadMidReplayDoesNotDuplicateLines() throws Exception {
+		PersistentChat next = withSavedLines(PersistentChat.START_PAGE + 50);
+		View view = new View();
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (view.messages.isEmpty() && System.currentTimeMillis() < deadline) {
+			next.restoreStep(view);
+			Thread.sleep(5);
+		}
+		// Mid-replay: more is pending.
+		next.readAhead();
+		Thread.sleep(200);
+		java.lang.reflect.Field f = PersistentChat.class.getDeclaredField("start");
+		f.setAccessible(true);
+		assertNull(f.get(next));
+		while (next.restoreStep(view)) { /* until done */ }
+		View direct = new View();
+		open().restore(direct);
+		assertEquals(direct.messages.size(), view.messages.size());
+		assertEquals(direct.sent, view.sent);
+	}
 }
