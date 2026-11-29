@@ -165,6 +165,15 @@ public final class Badge {
 
 	/** Whether {@code player} gets the badge in the player list ({@code tab}) or on their name tag. */
 	public static boolean show(boolean tab, UUID player) {
+		return allowed(tab, player) && ArcticClient.looks().isArctic(player);
+	}
+
+	/** Like {@link #show} but from the cache only: never queues a lookup. */
+	public static boolean showCached(boolean tab, UUID player) {
+		return allowed(tab, player) && ArcticClient.looks().peekArctic(player);
+	}
+
+	private static boolean allowed(boolean tab, UUID player) {
 		ClientConfig config = ArcticClient.config();
 		if (config == null || player == null || ArcticClient.looks() == null) {
 			return false;
@@ -178,6 +187,6 @@ public final class Badge {
 				return false;
 			}
 		}
-		return ArcticClient.looks().isArctic(player);
+		return true;
 	}
 }
