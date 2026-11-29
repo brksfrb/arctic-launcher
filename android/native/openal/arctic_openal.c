@@ -297,9 +297,27 @@ static void *null_mixer(void *arg) {
     return NULL;
 }
 
-static void start_output(void) {
+// AAudio is opened on its own thread: opening talks to the audio server, which can take long
+// (or, without one, never answer), and alcCreateContext runs on the game's render thread.
+// Until the stream runs, the silent mixer keeps sources moving.
+static int output_generation;  // bumped by each start/stop, under `lock`
+static pthread_mutex_t null_lock = PTHREAD_MUTEX_INITIALIZER;  // starts/stops the silent mixer
+
+static void stop_null_mixer(void) {
+    pthread_mutex_lock(&null_lock);
+    if (null_running) {
+        null_running = 0;
+        pthread_join(null_thread, NULL);
+    }
+    pthread_mutex_unlock(&null_lock);
+}
+
+static void *open_aaudio(void *arg) {
+    int generation = (int)(intptr_t)arg;
     AAudioStreamBuilder *b;
-    if (AAudio_createStreamBuilder(&b) == AAUDIO_OK) {
+    AAudioStream *s = NULL;
+    aaudio_result_t r = AAudio_createStreamBuilder(&b);
+    if (r == AAUDIO_OK) {
         AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
         AAudioStreamBuilder_setChannelCount(b, 2);
         AAudioStreamBuilder_setSampleRate(b, OUT_RATE);
@@ -307,23 +325,60 @@ static void start_output(void) {
         AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_GAME);
         AAudioStreamBuilder_setContentType(b, AAUDIO_CONTENT_TYPE_SONIFICATION);
         AAudioStreamBuilder_setDataCallback(b, on_audio, NULL);
-        aaudio_result_t r = AAudioStreamBuilder_openStream(b, &stream);
+        r = AAudioStreamBuilder_openStream(b, &s);
         AAudioStreamBuilder_delete(b);
-        if (r == AAUDIO_OK && AAudioStream_getSampleRate(stream) == OUT_RATE &&
-            AAudioStream_requestStart(stream) == AAUDIO_OK) {
-            LOG("AAudio output at %d Hz", OUT_RATE);
-            return;
-        }
-        if (stream) { AAudioStream_close(stream); stream = NULL; }
-        LOG("AAudio unavailable (%s); sound is silent", AAudio_convertResultToText(r));
     }
+    if (r != AAUDIO_OK || !s || AAudioStream_getSampleRate(s) != OUT_RATE) {
+        LOG("AAudio unavailable (%s); sound stays silent", AAudio_convertResultToText(r));
+        if (s) AAudioStream_close(s);
+        return NULL;
+    }
+    pthread_mutex_lock(&lock);
+    int current = generation == output_generation;
+    pthread_mutex_unlock(&lock);
+    if (!current) {  // the context went away meanwhile
+        AAudioStream_close(s);
+        return NULL;
+    }
+    // Hand over from the silent mixer to the stream.
+    stop_null_mixer();
+    pthread_mutex_lock(&lock);
+    current = generation == output_generation;
+    if (current) stream = s;
+    pthread_mutex_unlock(&lock);
+    if (!current || AAudioStream_requestStart(s) != AAUDIO_OK) {
+        pthread_mutex_lock(&lock);
+        if (stream == s) stream = NULL;
+        pthread_mutex_unlock(&lock);
+        AAudioStream_close(s);
+        LOG("AAudio stream didn't start; sound stays silent");
+        return NULL;
+    }
+    LOG("AAudio output at %d Hz", OUT_RATE);
+    return NULL;
+}
+
+static void start_output(void) {
+    pthread_mutex_lock(&lock);
+    int generation = ++output_generation;
+    pthread_mutex_unlock(&lock);
+    pthread_mutex_lock(&null_lock);
     null_running = 1;
     pthread_create(&null_thread, NULL, null_mixer, NULL);
+    pthread_mutex_unlock(&null_lock);
+    if (getenv("ARCTIC_AL_SILENT")) return;  // tests without an audio server
+    pthread_t opener;
+    if (pthread_create(&opener, NULL, open_aaudio, (void *)(intptr_t)generation) == 0) pthread_detach(opener);
 }
 
 static void stop_output(void) {
-    if (stream) { AAudioStream_requestStop(stream); AAudioStream_close(stream); stream = NULL; }
-    if (null_running) { null_running = 0; pthread_join(null_thread, NULL); }
+    pthread_mutex_lock(&lock);
+    output_generation++;
+    AAudioStream *s = stream;
+    stream = NULL;
+    pthread_mutex_unlock(&lock);
+    if (s) { AAudioStream_requestStop(s); AAudioStream_close(s); }
+    stop_null_mixer();
 }
 
 // ---- ALC ------------------------------------------------------------------------------------
