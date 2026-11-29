@@ -195,6 +195,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return java.util.Collections.emptyList();
 	}
 
+	/** Every player the game knows by name from the server's list, listed or hidden, plus you; empty outside a world. */
+	default java.util.Map<java.util.UUID, String> knownPlayers() {
+		return java.util.Collections.emptyMap();
+	}
+
 	/** Run on the game's main thread. */
 	default void runOnGameThread(Runnable r) {
 		r.run();

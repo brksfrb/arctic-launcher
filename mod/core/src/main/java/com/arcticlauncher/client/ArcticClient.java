@@ -467,6 +467,7 @@ public final class ArcticClient {
 			if (looks != null && ++lookPrefetchTicks >= 5) {
 				lookPrefetchTicks = 0;
 				looks.expect(platform.onlinePlayerIds());
+				looks.expect(platform.knownPlayers().keySet());
 			}
 			features.tick(screenOpen);
 			stopEmoteWhenMoving();
