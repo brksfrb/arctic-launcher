@@ -66,7 +66,8 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
     let game: Vec<String> = iter.cloned().collect();
 
     let natives = &runtime.natives;
-    let lib = |name: &str| natives.join(name).display().to_string();
+    // Paths inside the launch file are Android paths: always `/`, whatever the host builds it.
+    let lib = |name: &str| format!("{}/{name}", natives.display());
     opts.extend([
         format!("-Djava.library.path={}", natives.display()),
         format!("-Dorg.lwjgl.librarypath={}", natives.display()),
@@ -99,8 +100,8 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
     push_line(
         &mut out,
         &format!(
-            "--env MESA_SHADER_CACHE_DIR={}",
-            runtime.tmp_dir.join("mesa").display()
+            "--env MESA_SHADER_CACHE_DIR={}/mesa",
+            runtime.tmp_dir.display()
         ),
     )?;
     for o in &opts {
