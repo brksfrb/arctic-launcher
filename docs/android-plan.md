@@ -63,8 +63,8 @@ the app's own files directory is allowed.
 | 26.1+ | 25 | 3.3+ core | Same path. Needs Java 25+, which our JDK (mobile `master`, feature 28-ea) meets. |
 
 Our JDK is openjdk/mobile `master`, an **early-access JDK 28**, because that is where the
-Android port lives. Minecraft and Fabric run on it (1.21.11 got to its loading screen in the
-test harness). For releases, the plan is to port the six small patches plus the mobile
+Android port lives. Minecraft and Fabric run on it (1.21.11 reached the Arctic title screen in
+the test harness). For releases, the plan is to port the six small patches plus the mobile
 project's Android build changes to **jdk25u** (the current LTS, which 26.x requires anyway).
 | 1.13 to 1.16.5 | 8 (runs on 17+) | 2.1+ / 3.2 | Vanilla and Fabric run on new Java. LWJGL 3.2.x natives (a second build at that tag). |
 | 1.8.9 to 1.12.2 | 8 | legacy GL 1.x-2.1 | LWJGL **2**: no Android natives exist. We'd need our own LWJGL-2 API jar (Display/Keyboard/Mouse over our GLFW + LWJGL 3 GL bindings). Legacy Fabric (Polarium 1.8.9) runs on Java 17+. **Forge 1.8.9 (LaunchWrapper) needs Java 8**, which has no Android port. Arctic Client 1.8.9 on Forge would need either a Java 8 bionic port (jdk8u, a large patch set) or Arctic Client on Legacy Fabric. Burak decides. |
@@ -215,7 +215,7 @@ the bionic libc/linker and system libraries from Google's own Android 15 arm64 s
 |---|---|---|
 | OpenJDK 28-ea for Android (HotSpot server, C1/C2) | `arctic_run_test` (our JNI launcher) under qemu, on the trimmed runtime that ships | Java runs, JIT active, TLS classes load |
 | Mesa EGL + our GLFW | GL test under qemu (softpipe) | GL 3.3 core context and the expected pixel color |
-| **Minecraft 1.21.11 + Fabric 0.20.1 + Arctic Client + Sodium/Lithium/etc.** | launch file from arctic-core's real `launch::prepare`, run under qemu with softpipe | Fabric, mixins and the Arctic agent load; the window and GL come up ("OpenGL Renderer: softpipe, 3.3 Core, Mesa 26.3.1"); our OpenAL starts; the Mojang loading screen renders (frame dumped). The title screen was not reached within the session: softpipe under qemu takes seconds per frame. |
+| **Minecraft 1.21.11 + Fabric 0.20.1 + Arctic Client + Sodium/Lithium/etc.** | launch file from arctic-core's real `launch::prepare`, run under qemu with softpipe | Fabric, mixins and the Arctic agent load; the window and GL come up ("OpenGL Renderer: softpipe, 3.3 Core, Mesa 26.3.1"); our OpenAL starts; resources load and the **Arctic Client title screen renders** (frame 20 dumped, about 10 minutes after start under emulation). A world was not entered: softpipe under qemu takes seconds per frame. |
 | `libarctic_android.so` (arm64) through JNI | Java harness under qemu with our JVM | `init`, `account`, `addOffline` and `versions` (from cache) work. `prepare` writes the same launch plan as the desktop code. Network can't be tested under qemu (no Android DNS daemon, no ART for the certificate verifier). |
 | APK | `apksigner verify`, `zipalign -c -P 16`, `aapt2 dump badging`, dexdump | Valid. All `.so` files use 16 KB pages (Android 15+). |
 | Our OpenAL | C test under qemu | Context opens in 4 ms even though AAudio never answers there; a 0.5 s buffer stops at 0.52 s; a 3-buffer stream is processed and unqueued correctly |
