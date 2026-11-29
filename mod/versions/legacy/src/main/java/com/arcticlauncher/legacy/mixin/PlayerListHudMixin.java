@@ -29,7 +29,11 @@ abstract class PlayerListHudMixin {
 		java.util.UUID wearer = com.arcticlauncher.client.feature.TabBadge.byProfile(entry.getProfile().getId());
 		if (wearer == null && com.arcticlauncher.client.feature.TabBadge.fallbackPossible()) {
 			// Custom tab lists show the real name in the display name or team, on a made-up profile.
-			wearer = com.arcticlauncher.client.feature.TabBadge.byText(entry.getProfile().getName(), cir.getReturnValue());
+			java.util.UUID rowId = entry.getProfile().getId();
+			wearer = com.arcticlauncher.client.feature.TabBadge.cachedByText(rowId);
+			if (wearer == com.arcticlauncher.client.feature.TabBadge.UNKNOWN) {
+				wearer = com.arcticlauncher.client.feature.TabBadge.byText(rowId, entry.getProfile().getName(), cir.getReturnValue());
+			}
 		}
 		if (wearer != null) {
 			cir.setReturnValue(com.arcticlauncher.client.feature.Badge.mark(true, wearer) + cir.getReturnValue());

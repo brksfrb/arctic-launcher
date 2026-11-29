@@ -4,6 +4,7 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.looks.Looks;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -21,6 +22,8 @@ public final class TabBadge {
 	private static Object builtFor;
 	private static final List<UUID> ids = new ArrayList<UUID>();
 	private static final List<String> names = new ArrayList<String>();
+	private static final Map<UUID, String> known = new HashMap<UUID, String>();
+	private static final Map<UUID, Row> rows = new HashMap<UUID, Row>();
 
 	private TabBadge() {}
 
@@ -39,12 +42,58 @@ public final class TabBadge {
 		return !names.isEmpty();
 	}
 
+	/** Decides whether an Arctic player may be badged (the settings gate), from the cache only. */
+	interface Gate {
+		boolean show(UUID id);
+	}
+
+	private static final Gate GATE = new Gate() {
+		@Override
+		public boolean show(UUID id) {
+			return Badge.showCached(true, id);
+		}
+	};
+
+	/** Returned by {@link #cachedByText} when the row has no fresh answer. */
+	public static final UUID UNKNOWN = new UUID(0, 0);
+
+	private static final class Row {
+		long at;
+		UUID wearer;
+	}
+
+	/** The last {@link #byText} answer for this row if it is under half a second old, else {@link #UNKNOWN}. Allocation free. */
+	public static UUID cachedByText(UUID rowId) {
+		Row row = rowId == null ? null : rows.get(rowId);
+		long now = System.currentTimeMillis();
+		return row != null && now >= row.at && now - row.at < REFRESH_MS ? row.wearer : UNKNOWN;
+	}
+
 	/**
 	 * For a row whose own profile is not an Arctic player: the Arctic player whose name is a whole word of the
-	 * row's visible {@code text} (formatting codes allowed), or null. Rows with no such name, like blank
-	 * filler slots, never match.
+	 * row's visible {@code text} (formatting codes allowed), or null. Rows with no such name, like blank filler
+	 * slots, never match, and neither do rows that name two different Arctic players (which one is not knowable).
+	 * The answer is kept for the row for half a second ({@link #cachedByText}). Known gap: a real player whose
+	 * nickname is another Arctic player's name, shown through a plugin that hides the profile's own name, is badged.
 	 */
-	public static UUID byText(String rowName, CharSequence text) {
+	public static UUID byText(UUID rowId, String rowName, CharSequence text) {
+		UUID wearer = byText(rowName, text, GATE);
+		if (rowId != null) {
+			if (rows.size() >= 1024) {
+				rows.clear();
+			}
+			Row row = rows.get(rowId);
+			if (row == null) {
+				row = new Row();
+				rows.put(rowId, row);
+			}
+			row.at = System.currentTimeMillis();
+			row.wearer = wearer;
+		}
+		return wearer;
+	}
+
+	static UUID byText(String rowName, CharSequence text, Gate gate) {
 		if (names.isEmpty() || text == null) {
 			return null;
 		}
@@ -56,17 +105,31 @@ public final class TabBadge {
 		if (at < 0) {
 			return null;
 		}
+		String first = names.get(at);
+		for (int i = at + 1; i < names.size(); i++) {
+			if (!names.get(i).equalsIgnoreCase(first) && containsToken(text, names.get(i))) {
+				return null;
+			}
+		}
 		UUID id = ids.get(at);
-		return Badge.show(true, id) ? id : null;
+		return gate.show(id) ? id : null;
 	}
 
-	/** Everyone on Arctic whose name the game knows (listed or not, and you), rebuilt at most twice a second. */
+	/** Test hook: the Arctic players known by name. */
+	static void setKnown(List<UUID> knownIds, List<String> knownNames) {
+		ids.clear();
+		names.clear();
+		ids.addAll(knownIds);
+		names.addAll(knownNames);
+		builtFor = null;
+	}
+
+	/** Everyone on Arctic whose name the game knows (listed or not, and you), by the cache alone, rebuilt at most twice a second. */
 	private static void refresh(Looks looks) {
 		long now = System.currentTimeMillis();
 		Platform platform = ArcticClient.platform();
 		if (platform == null) {
-			ids.clear();
-			names.clear();
+			reset();
 			return;
 		}
 		if (builtFor == platform && now - builtAt < REFRESH_MS && now >= builtAt) {
@@ -76,12 +139,12 @@ public final class TabBadge {
 		builtFor = platform;
 		ids.clear();
 		names.clear();
-		Map<UUID, String> known = platform.knownPlayers();
+		platform.knownPlayers(known);
 		for (Map.Entry<UUID, String> e : known.entrySet()) {
 			if (ids.size() >= MAX_NAMES) {
 				break;
 			}
-			if (e.getValue() != null && validName(e.getValue()) && looks.isArctic(e.getKey())) {
+			if (e.getValue() != null && validName(e.getValue()) && looks.peekArctic(e.getKey())) {
 				ids.add(e.getKey());
 				names.add(e.getValue());
 			}
@@ -91,8 +154,12 @@ public final class TabBadge {
 	/** Forget the cached set (leaving a world). */
 	public static void reset() {
 		builtFor = null;
-		ids.clear();
-		names.clear();
+		if (!ids.isEmpty() || !names.isEmpty() || !rows.isEmpty() || !known.isEmpty()) {
+			ids.clear();
+			names.clear();
+			rows.clear();
+			known.clear();
+		}
 	}
 
 	/** A Minecraft username: 1-16 letters, digits and underscores. */

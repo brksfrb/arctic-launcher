@@ -1553,12 +1553,12 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
-	public java.util.Map<UUID, String> knownPlayers() {
+	public void knownPlayers(java.util.Map<UUID, String> known) {
+		known.clear();
 		ClientPacketListener connection = mc().getConnection();
 		if (connection == null) {
-			return java.util.Collections.emptyMap();
+			return;
 		}
-		java.util.Map<UUID, String> known = new java.util.HashMap<UUID, String>();
 		// All entries, not only the listed ones: tab list plugins hide the real players and show stand-ins.
 		for (net.minecraft.client.multiplayer.PlayerInfo info : connection.getOnlinePlayers()) {
 			UUID id = Compat.profileId(info.getProfile());
@@ -1570,7 +1570,6 @@ final class FabricPlatform implements Platform {
 		if (self != null) {
 			known.put(self, playerName());
 		}
-		return known;
 	}
 
 	@Override

@@ -1239,11 +1239,11 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
-	public java.util.Map<UUID, String> knownPlayers() {
+	public void knownPlayers(java.util.Map<UUID, String> known) {
+		known.clear();
 		if (mc().getNetworkHandler() == null) {
-			return java.util.Collections.emptyMap();
+			return;
 		}
-		java.util.Map<UUID, String> known = new java.util.HashMap<UUID, String>();
 		for (PlayerListEntry entry : mc().getNetworkHandler().getPlayerList()) {
 			if (entry.getProfile() != null && entry.getProfile().getId() != null) {
 				known.put(entry.getProfile().getId(), entry.getProfile().getName());
@@ -1253,7 +1253,6 @@ public final class LegacyPlatform implements Platform {
 		if (self != null) {
 			known.put(self, playerName());
 		}
-		return known;
 	}
 
 	@Override

@@ -74,7 +74,12 @@ abstract class PlayerTabOverlayMixin {
 		com.mojang.authlib.GameProfile row = info.getProfile();
 		java.util.UUID wearer = com.arcticlauncher.client.feature.TabBadge.byProfile(Compat.profileId(row));
 		if (wearer == null && com.arcticlauncher.client.feature.TabBadge.fallbackPossible()) {
-			wearer = com.arcticlauncher.client.feature.TabBadge.byText(Compat.profileName(row), cir.getReturnValue().getString());
+			// Built at most twice a second per row, not every frame.
+			java.util.UUID rowId = Compat.profileId(row);
+			wearer = com.arcticlauncher.client.feature.TabBadge.cachedByText(rowId);
+			if (wearer == com.arcticlauncher.client.feature.TabBadge.UNKNOWN) {
+				wearer = com.arcticlauncher.client.feature.TabBadge.byText(rowId, Compat.profileName(row), cir.getReturnValue().getString());
+			}
 		}
 		if (wearer != null) {
 			cir.setReturnValue(Compat.empty().append(Compat.arcticBadgeWithGap(wearer, true)).append(cir.getReturnValue()));
