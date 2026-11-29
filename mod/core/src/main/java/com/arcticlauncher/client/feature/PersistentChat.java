@@ -449,19 +449,19 @@ public final class PersistentChat {
 	/**
 	 * After a game clear, restart chat and sent paging at the newest saved entries, including this session.
 	 * Saved chat returns to the HUD on demand when the player scrolls up.
+	 *
+	 * <p>A clear before the replay has begun (the game clears chat at startup and on joining, before the
+	 * first frame with the HUD) changes nothing: the chat was empty and the saved lines are still to come.
+	 * A clear while the replay is under way ends it: what is left must not return into the cleared chat.
 	 */
 	public synchronized void resetAfterGameClear() {
-		if (!restored && enabled()) {
-			// The chat was cleared before (or while) the saved lines were handed back: they must not return
-			// into the empty chat. Drop what is left of the replay and end it; waits only for a page read in flight.
+		if (!restored && pending != null && enabled()) {
+			// Drop what is left of the replay and end it; waits only for a page read in flight.
 			synchronized (readLock) {
 				start = null;
 				pending = null;
 				pendingSent = null;
 				restored = true;
-				if (restoreNanos < 0) {
-					restoreNanos = 0;
-				}
 			}
 			openCursors();
 			writer.drain();

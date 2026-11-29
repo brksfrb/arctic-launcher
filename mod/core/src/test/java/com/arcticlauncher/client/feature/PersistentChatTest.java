@@ -591,15 +591,19 @@ class PersistentChatTest {
 		assertTrue(real(again.messages).contains("after clear"));
 	}
 
-	@Test void aClearBeforeTheReplayBeginsDropsTheStartRead() throws Exception {
+	@Test void aClearBeforeTheReplayBeginsLeavesTheReplayAlone() throws Exception {
+		// The game clears chat at startup and on joining, before the first frame with the HUD: the saved
+		// lines must still come back afterwards.
 		PersistentChat next = withSavedLines(5);
+		next.resetAfterGameClear();
 		next.readAhead();
 		awaitStart(next);
 		next.resetAfterGameClear();
 		View view = new View();
-		assertFalse(next.restoreStep(view));
-		assertTrue(view.messages.isEmpty());
-		assertTrue(view.sent.isEmpty());
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (next.restoreStep(view) && System.currentTimeMillis() < deadline) Thread.sleep(5);
+		assertEquals(5, real(view.messages).size());
+		assertEquals(java.util.Arrays.asList("/old-sent"), view.sent);
 	}
 
 	@Test void aSecondReadAheadMidReplayDoesNotDuplicateLines() throws Exception {
