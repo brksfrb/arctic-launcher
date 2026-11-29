@@ -710,7 +710,7 @@ pub(crate) fn fetch_text(url: &str, limit: u64, policy: &Policy) -> Result<Optio
             Err(e) => {
                 let e = metadata_error(url, e);
                 log::warn!("download attempt {attempt} failed: {e}");
-                if attempt >= policy.attempts {
+                if attempt >= policy.attempts || is_refused_offline(&e) {
                     return Err(e);
                 }
                 let delay = policy.delays.get(attempt as usize - 1);
@@ -735,6 +735,11 @@ pub(super) fn request_error(e: ureq::Error) -> Error {
         ureq::Error::RequireHttpsOnly(_) => Error::Http("HTTPS required".into()),
         e => e.into(),
     }
+}
+
+/// A request the launcher refused because there is no connection: trying again changes nothing.
+fn is_refused_offline(e: &Error) -> bool {
+    super::offline::is_offline() && e.chain().contains(super::offline::REFUSED)
 }
 
 fn transfer_error(e: ureq::Error) -> Error {
@@ -900,7 +905,7 @@ fn retry_job(
             job.file_name(),
             host(job.source())
         );
-        if attempt >= policy.attempts || is_not_found(&e) {
+        if attempt >= policy.attempts || is_not_found(&e) || is_refused_offline(&e) {
             return Err(match e {
                 Error::Http(_) => interruption.unwrap_or(e),
                 _ => e,
@@ -1612,7 +1617,7 @@ fn fetch_chunk(chunks: &Chunks, i: usize, tx: &std::sync::mpsc::Sender<ChunkNews
                             return false;
                         }
                     }
-                    if attempt >= ATTEMPTS || is_not_found(&e) {
+                    if attempt >= ATTEMPTS || is_not_found(&e) || is_refused_offline(&e) {
                         state.done = true;
                         let _ = tx.send(ChunkNews::Failed(e));
                         return false;

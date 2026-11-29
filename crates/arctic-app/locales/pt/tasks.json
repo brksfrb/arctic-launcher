@@ -190,5 +190,9 @@
   "tasks.malware_disable_failed": "Não foi possível desativar o mod",
   "tasks.malware_dismiss_failed": "Não foi possível lembrar este aviso",
   "tasks.malware_launch": "Iniciar",
-  "tasks.malware_launch_anyway": "Iniciar mesmo assim"
+  "tasks.malware_launch_anyway": "Iniciar mesmo assim",
+  "tasks.offline": "Offline",
+  "tasks.offline_launch_hint": "Iniciando com os arquivos salvos. Servidores online não vão te aceitar até você voltar a ficar online.",
+  "tasks.offline_using_saved_files": "Offline: usando arquivos salvos",
+  "tasks.needs_internet_once": "Sem conexão com a internet, e esta versão ainda não foi baixada. Conecte-se uma vez para baixá-la; depois ela inicia offline."
 }

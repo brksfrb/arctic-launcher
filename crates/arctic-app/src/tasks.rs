@@ -100,6 +100,8 @@ pub(crate) struct ModMalwareWarning {
 pub enum Event {
     /// A file dialog never appeared (no desktop portal or zenity on Linux).
     PickerMissing,
+    /// A launch starts without internet, from the files already saved.
+    OfflineLaunch,
     Manifest(Outcome<VersionManifest>),
     /// Preparing a launch (id, progress).
     LaunchProgress(LaunchId, ProgressSnapshot),
@@ -549,6 +551,9 @@ impl Tasks {
                     t.send(Event::LaunchCancelled(id));
                     return;
                 }
+                Err(arctic_core::Error::NeedsInternet) => {
+                    Err(t!("tasks.needs_internet_once").into())
+                }
                 Err(arctic_core::Error::GameWorkingDirectory { path, source }) => Err(tf!(
                     "tasks.could_not_open_game_working_folder",
                     path = path.display(),
@@ -581,7 +586,13 @@ impl Tasks {
             snapshot.percent = Some(percent);
             self.send(Event::LaunchProgress(id, snapshot));
         };
-        if account.needs_refresh(now_secs()) {
+        // A quick check before anything waits on the network: offline, the saved login and
+        // files are used as they are.
+        let offline = arctic_core::net::offline::detect_recent(&self.dirs);
+        if offline {
+            progress(ProgressInfo::stage(t!("tasks.offline_using_saved_files")));
+            self.send(Event::OfflineLaunch);
+        } else if account.needs_refresh(now_secs()) {
             progress(ProgressInfo::stage(t!("tasks.refreshing_microsoft_login")));
         }
         let account = self.fresh_account(account)?;
@@ -1050,19 +1061,26 @@ impl Tasks {
 
     pub fn check_update(&self, channel: UpdateChannel) {
         self.run(move |t| {
-            t.send(Event::UpdateChecked(
-                update::check(channel).map_err(|e| e.to_string()),
-            ));
+            t.send(Event::UpdateChecked(t.update_check(channel)));
         });
+    }
+
+    /// An update check; offline it finds nothing, without an error.
+    fn update_check(
+        &self,
+        channel: UpdateChannel,
+    ) -> std::result::Result<Option<UpdateInfo>, String> {
+        if arctic_core::net::offline::detect_recent(&self.dirs) {
+            return Ok(None);
+        }
+        update::check(channel).map_err(|e| e.to_string())
     }
 
     /// [`Self::check_update`] after `delay` (at start: once the window is up).
     pub fn check_update_after(&self, channel: UpdateChannel, delay: std::time::Duration) {
         self.run(move |t| {
             std::thread::sleep(delay);
-            t.send(Event::UpdateChecked(
-                update::check(channel).map_err(|e| e.to_string()),
-            ));
+            t.send(Event::UpdateChecked(t.update_check(channel)));
         });
     }
 

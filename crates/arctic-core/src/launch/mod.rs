@@ -450,6 +450,10 @@ fn finish_assets_later(dirs: &DataDirs, index_name: String, later: Vec<DownloadJ
         files::mark_assets_verified(dirs, &index_name);
         return;
     }
+    if crate::net::offline::is_offline() {
+        // Left for the next start with a connection (they are not marked as checked).
+        return;
+    }
     let dirs = dirs.clone();
     std::thread::spawn(
         move || match download_all("Music and languages", later, &|_| {}) {
@@ -492,6 +496,47 @@ impl WatchedLaunch {
 }
 
 fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
+    // A quick check first: without a connection every network step is refused at once, so the
+    // launch uses what is on disk and never waits on timeouts.
+    crate::net::offline::detect_recent(req.dirs);
+    prepare_files(req, game_dir, progress).map_err(needs_internet_once)
+}
+
+/// Without a connection, a launch that stopped on a refused request is missing a file that was
+/// never downloaded: say so, instead of a network error.
+fn needs_internet_once(e: Error) -> Error {
+    if crate::net::offline::is_offline() && e.chain().contains(crate::net::offline::REFUSED) {
+        Error::NeedsInternet
+    } else {
+        e
+    }
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_request_while_offline_becomes_the_connect_once_message() {
+        let _guard = crate::net::offline::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        crate::net::offline::set_offline(true);
+        let refused =
+            crate::net::get_json::<serde_json::Value>("https://example.com/a.json").unwrap_err();
+        let missing = needs_internet_once(refused);
+        let other = needs_internet_once(Error::Other("disk full".into()));
+        crate::net::offline::set_offline(false);
+        assert!(matches!(missing, Error::NeedsInternet), "{missing}");
+        assert!(missing.to_string().contains("Connect to the internet once"));
+        // Other failures keep their own message, and online nothing is rewritten.
+        assert_eq!(other.to_string(), "disk full");
+        let online = needs_internet_once(Error::Http(crate::net::offline::REFUSED.into()));
+        assert!(matches!(online, Error::Http(_)));
+    }
+}
+
+fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
     // "Play with Arctic Client" is off in Settings: the game starts as if the instance had no client
     // (the mod is taken out of its mods folder, no client flags or login sharing).
     if !req.settings.play_with_client && req.instance.arctic_mod {
@@ -507,7 +552,7 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
             copy: req.copy,
             quick_play: req.quick_play.clone(),
         };
-        return prepare_in(&without_client, game_dir, progress);
+        return prepare_files(&without_client, game_dir, progress);
     }
     // "Gentle launch": few downloads at a time, and the game starts behind other programs.
     crate::net::set_gentle(req.settings.gentle_launch);
@@ -1248,6 +1293,10 @@ fn share_cosmetics_session(
         }
     };
     write(None);
+    if crate::net::offline::is_offline() {
+        log::info!("Arctic cosmetics skipped: offline");
+        return;
+    }
     let token = crate::cosmetics::token_for(dirs, &base, account)
         .inspect_err(|e| log::info!("Arctic cosmetics unavailable: {e}"))
         .ok();

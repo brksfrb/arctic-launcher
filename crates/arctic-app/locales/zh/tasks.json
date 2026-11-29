@@ -190,5 +190,9 @@
   "tasks.malware_disable_failed": "无法禁用模组",
   "tasks.malware_dismiss_failed": "无法记住此警告",
   "tasks.malware_launch": "启动",
-  "tasks.malware_launch_anyway": "仍要启动"
+  "tasks.malware_launch_anyway": "仍要启动",
+  "tasks.offline": "离线",
+  "tasks.offline_launch_hint": "正在使用已保存的文件启动。恢复联网之前，无法加入在线服务器。",
+  "tasks.offline_using_saved_files": "离线：使用已保存的文件",
+  "tasks.needs_internet_once": "没有网络连接，且此版本尚未下载。请联网一次完成下载，之后即可离线启动。"
 }

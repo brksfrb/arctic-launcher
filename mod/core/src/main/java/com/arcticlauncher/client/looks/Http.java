@@ -13,6 +13,11 @@ public final class Http {
 	private static final int CONNECT_MS = 8000;
 	private static final int READ_MS = 10000;
 	private static final int MAX_BYTES = 4 * 1024 * 1024;
+	/** A server that cannot be connected to is left alone for this long, doubling per failure up to the maximum. */
+	static final long DOWN_BASE_MS = 15000;
+	static final long DOWN_MAX_MS = 5 * 60000;
+	/** Shorter than {@link #CONNECT_MS}: a server that does not answer a connection in this time is not coming. */
+	private static final int REMOTE_CONNECT_MS = 4000;
 
 	/** Through the user's proxy when one is set. */
 	private static volatile java.net.Proxy proxy = java.net.Proxy.NO_PROXY;
@@ -28,6 +33,62 @@ public final class Http {
 			super(message);
 			this.status = status;
 		}
+	}
+
+	/** The request was not sent: this server could not be connected to a moment ago (no internet, say). */
+	public static final class Unreachable extends IOException {
+		private static final long serialVersionUID = 1L;
+
+		Unreachable(String message) {
+			super(message);
+		}
+	}
+
+	/** Host to {untilMillis, failures}. */
+	private static final java.util.concurrent.ConcurrentHashMap<String, long[]> DOWN = new java.util.concurrent.ConcurrentHashMap<String, long[]>();
+
+	/** This PC (the launcher's bridge) is never held back: it is not the internet. */
+	private static boolean local(URL u) {
+		String h = u.getHost();
+		return "127.0.0.1".equals(h) || "localhost".equals(h) || "[::1]".equals(h);
+	}
+
+	/** Refuses at once while the host is in its back-off, so a missing connection costs no waiting and no repeated errors. */
+	static void checkReachable(URL u, long now) throws IOException {
+		if (local(u)) {
+			return;
+		}
+		long[] state = DOWN.get(u.getHost());
+		if (state != null && now < state[0]) {
+			throw new Unreachable(u.getHost() + " is unreachable (no connection); trying again in " + ((state[0] - now + 999) / 1000) + " s");
+		}
+	}
+
+	/** True for a failure to reach the host at all (not a slow answer, not an HTTP error). */
+	static boolean noConnection(IOException e) {
+		return e instanceof java.net.UnknownHostException || e instanceof java.net.ConnectException
+				|| e instanceof java.net.NoRouteToHostException
+				|| (e instanceof java.net.SocketTimeoutException && String.valueOf(e.getMessage()).toLowerCase().contains("connect"));
+	}
+
+	static void noteFailure(URL u, IOException e, long now) {
+		if (local(u) || !noConnection(e)) {
+			return;
+		}
+		long[] old = DOWN.get(u.getHost());
+		int failures = old == null ? 0 : (int) Math.min(old[1] + 1, 10);
+		DOWN.put(u.getHost(), new long[] {now + Math.min(DOWN_MAX_MS, DOWN_BASE_MS << failures), failures});
+	}
+
+	static void noteSuccess(URL u) {
+		if (!DOWN.isEmpty()) {
+			DOWN.remove(u.getHost());
+		}
+	}
+
+	/** Forget every back-off (a test, or the connection came back). */
+	static void resetBackoff() {
+		DOWN.clear();
 	}
 
 	/** Send requests through this proxy (null = directly). */
@@ -75,7 +136,9 @@ public final class Http {
 	 */
 	@SuppressWarnings("deprecation")
 	public static String downloadTo(String url, java.io.File file, long maxBytes) throws IOException {
-		HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection(proxy);
+		URL target = new URL(url);
+		checkReachable(target, System.currentTimeMillis());
+		HttpURLConnection c = (HttpURLConnection) target.openConnection(proxy);
 		trust(c);
 		java.security.MessageDigest sha1;
 		try {
@@ -85,10 +148,17 @@ public final class Http {
 		}
 		boolean done = false;
 		try {
-			c.setConnectTimeout(CONNECT_MS);
+			c.setConnectTimeout(REMOTE_CONNECT_MS);
 			c.setReadTimeout(READ_MS);
 			c.setRequestProperty("User-Agent", "arctic-client/1");
-			int status = c.getResponseCode();
+			int status;
+			try {
+				status = c.getResponseCode();
+			} catch (IOException e) {
+				noteFailure(target, e, System.currentTimeMillis());
+				throw e;
+			}
+			noteSuccess(target);
 			if (status / 100 != 2) {
 				throw new IOException("HTTP " + status);
 			}
@@ -139,27 +209,35 @@ public final class Http {
 			int connectMillis, int readMillis) throws IOException {
 		// This PC (the launcher's bridge) is never reached through the proxy.
 		java.net.Proxy route = "127.0.0.1".equals(target.getHost()) ? java.net.Proxy.NO_PROXY : proxy;
+		checkReachable(target, System.currentTimeMillis());
 		HttpURLConnection c = (HttpURLConnection) target.openConnection(route);
 		trust(c);
 		try {
 			c.setRequestMethod(method);
-			c.setConnectTimeout(connectMillis);
+			c.setConnectTimeout(local(target) ? connectMillis : Math.min(connectMillis, REMOTE_CONNECT_MS));
 			c.setReadTimeout(readMillis);
 			c.setRequestProperty("User-Agent", "arctic-client/1");
 			if (token != null) {
 				c.setRequestProperty("Authorization", "Bearer " + token);
 			}
-			if (body != null) {
-				c.setDoOutput(true);
-				c.setRequestProperty("Content-Type", contentType);
-				OutputStream out = c.getOutputStream();
-				try {
-					out.write(body);
-				} finally {
-					out.close();
+			int status;
+			try {
+				if (body != null) {
+					c.setDoOutput(true);
+					c.setRequestProperty("Content-Type", contentType);
+					OutputStream out = c.getOutputStream();
+					try {
+						out.write(body);
+					} finally {
+						out.close();
+					}
 				}
+				status = c.getResponseCode();
+			} catch (IOException e) {
+				noteFailure(target, e, System.currentTimeMillis());
+				throw e;
 			}
-			int status = c.getResponseCode();
+			noteSuccess(target);
 			if (status / 100 != 2) {
 				throw new Failed(status, errorOf(c, status));
 			}

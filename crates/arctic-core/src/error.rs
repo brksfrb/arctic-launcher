@@ -40,6 +40,12 @@ pub enum Error {
     #[error("{0}")]
     NotConfigured(String),
 
+    /// Offline, and something this launch needs is not on disk yet.
+    #[error(
+        "No internet connection, and this version isn't downloaded yet. Connect to the internet once to download it; after that it launches offline."
+    )]
+    NeedsInternet,
+
     #[error("offline accounts have no session to refresh")]
     OfflineSessionRefresh,
 

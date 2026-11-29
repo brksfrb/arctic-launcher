@@ -66,6 +66,9 @@ impl VersionManifest {
     /// Fetch the manifest, caching it; fall back to the cache when offline.
     pub fn fetch(dirs: &DataDirs) -> Result<Self> {
         let cache = dirs.meta().join(MANIFEST_CACHE);
+        if crate::net::offline::is_offline() {
+            return load_json(&cache)?.ok_or(Error::NeedsInternet);
+        }
         match get_json::<Self>(MANIFEST_URL).or_else(|err| {
             log::warn!("primary version manifest fetch failed, trying Mojang fallback: {err}");
             get_json::<Self>(MANIFEST_FALLBACK_URL)
@@ -85,6 +88,8 @@ impl VersionManifest {
 
     /// A launch can use already installed metadata when the catalog is unavailable.
     pub fn fetch_for_launch(dirs: &DataDirs) -> Result<Self> {
+        // Offline (a quick check): the saved list, or what is installed, at once.
+        crate::net::offline::detect_for(dirs);
         Self::fetch(dirs).or_else(|err| Self::from_installed(dirs).ok_or(err))
     }
 
@@ -267,6 +272,57 @@ mod tests {
         std::fs::write(&path, b"damaged").unwrap();
         assert!(load_version(&dirs, entry, &|_| {}).is_err());
         assert_eq!(std::fs::read(path).unwrap(), b"damaged");
+    }
+
+    #[test]
+    fn offline_the_saved_manifest_is_used_without_a_request() {
+        let _guard = crate::net::offline::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path());
+        crate::net::offline::set_offline(true);
+        // Nothing saved: the message says an internet connection is needed once.
+        let none = VersionManifest::fetch(&dirs);
+        assert!(matches!(none, Err(Error::NeedsInternet)));
+        let manifest = VersionManifest {
+            latest: Latest {
+                release: "1.21".into(),
+                snapshot: String::new(),
+            },
+            versions: Vec::new(),
+        };
+        std::fs::create_dir_all(dirs.meta()).unwrap();
+        save_json(&dirs.meta().join(MANIFEST_CACHE), &manifest).unwrap();
+        let started = std::time::Instant::now();
+        let got = VersionManifest::fetch(&dirs);
+        crate::net::offline::set_offline(false);
+        assert_eq!(got.unwrap().latest.release, "1.21");
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    #[test]
+    fn offline_without_a_saved_manifest_installed_versions_still_launch() {
+        let _guard = crate::net::offline::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path());
+        let version_dir = dirs.version_dir("1.8.9");
+        std::fs::create_dir_all(&version_dir).unwrap();
+        std::fs::write(
+            version_dir.join("1.8.9.json"),
+            br#"{"id":"1.8.9","type":"release","releaseTime":"2015-12-09","mainClass":"Main"}"#,
+        )
+        .unwrap();
+        mark_installed(&dirs, "1.8.9").unwrap();
+        crate::net::offline::set_offline(true);
+        let manifest = VersionManifest::fetch(&dirs)
+            .or_else(|e| VersionManifest::from_installed(&dirs).ok_or(e));
+        crate::net::offline::set_offline(false);
+        let manifest = manifest.unwrap();
+        let entry = manifest.find("1.8.9").unwrap();
+        assert_eq!(load_version(&dirs, entry, &|_| {}).unwrap().id, "1.8.9");
     }
 
     #[test]

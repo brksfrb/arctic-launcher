@@ -252,11 +252,30 @@ fn refresh_session_with(
     if force && !account.is_microsoft() {
         return Err(crate::Error::OfflineSessionRefresh);
     }
+    if !force && crate::net::offline::is_offline() {
+        return Ok((cached_session(account, now_secs()), false));
+    }
     if force || account.needs_refresh(now_secs()) {
         return Ok((refresh(account)?, true));
     }
     Ok((account.clone(), false))
 }
+
+/// What a launch without internet uses: the signed-in account's saved name and UUID. A token
+/// that has run out is replaced by a placeholder (singleplayer works, servers refuse the join).
+/// The result is for this launch only: it is never saved over the real session.
+fn cached_session(account: &Account, now: u64) -> Account {
+    let mut account = account.clone();
+    if account.needs_refresh(now)
+        && let AccountKind::Microsoft(session) = &mut account.kind
+    {
+        session.access_token = Secret::new(OFFLINE_PLACEHOLDER_TOKEN);
+    }
+    account
+}
+
+/// The access token of a launch whose saved one has expired and cannot be renewed.
+pub const OFFLINE_PLACEHOLDER_TOKEN: &str = "0";
 
 pub fn now_secs() -> u64 {
     SystemTime::now()
@@ -363,6 +382,35 @@ mod tests {
         assert!(acc.needs_refresh(1_000 - 60));
         assert!(!acc.needs_refresh(0));
         assert!(!offline::create("Alex").unwrap().needs_refresh(u64::MAX / 2));
+    }
+
+    #[test]
+    fn offline_launch_keeps_the_saved_profile_and_never_refreshes() {
+        let _guard = crate::net::offline::TEST_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let expired = ms("uuid", 100);
+        crate::net::offline::set_offline(true);
+        let (used, changed) =
+            refresh_session_with(&expired, false, |_| panic!("no refresh offline")).unwrap();
+        crate::net::offline::set_offline(false);
+        assert!(!changed);
+        assert_eq!(
+            (used.username.as_str(), used.uuid.as_str()),
+            ("Steve", "uuid")
+        );
+        let AccountKind::Microsoft(s) = &used.kind else {
+            panic!("microsoft")
+        };
+        assert_eq!(s.access_token.reveal().as_str(), OFFLINE_PLACEHOLDER_TOKEN);
+        // The saved token is kept while it is still good.
+        let valid = ms("uuid", u64::MAX / 2);
+        assert_eq!(cached_session(&valid, now_secs()), valid);
+        // Forcing a refresh (a server refused the session) is still attempted.
+        crate::net::offline::set_offline(true);
+        let forced = refresh_session_with(&valid, true, |_| Err(crate::Error::NeedsInternet));
+        crate::net::offline::set_offline(false);
+        assert!(forced.is_err());
     }
 
     #[test]

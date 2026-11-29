@@ -149,6 +149,10 @@ pub fn prefetch_fabric_loaders(
     instances: &[Instance],
     default_game: Option<&str>,
 ) {
+    // Nothing to look up without a connection: the saved choice stays.
+    if crate::net::offline::detect_recent(dirs) {
+        return;
+    }
     for game in games(instances, default_game) {
         let deadline = Instant::now() + PREFETCH_TIMEOUT;
         let result = refresh(
