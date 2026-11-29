@@ -1,0 +1,197 @@
+//! The launch file the Android runtime reads (android/native/runtime/arctic_runtime.c):
+//! environment, JVM options, main class and game arguments, one per line.
+//!
+//! A desktop launch runs `java <args>`. On Android the JVM is created in-process through
+//! `JNI_CreateJavaVM`, which takes VM options only, so this does what the `java` launcher
+//! would: split the main class from the options and turn launcher-only forms (`-cp x`,
+//! `--add-opens x`) into options the VM accepts.
+
+use std::path::{Path, PathBuf};
+
+/// Where the app unpacked its runtime.
+#[derive(Debug, Clone)]
+pub struct Runtime {
+    /// The JDK (`lib/server/libjvm.so`, `lib/modules`).
+    pub java_home: PathBuf,
+    /// Our LWJGL natives, `libglfw.so` and `libfreetype.so`.
+    pub natives: PathBuf,
+    /// The game's temporary files.
+    pub tmp_dir: PathBuf,
+    /// Mesa's Gallium driver: `zink` (Vulkan, real phones) or `softpipe` (tests).
+    pub gallium_driver: String,
+}
+
+/// Launcher options whose value is the next argument.
+const TWO_PART: [&str; 12] = [
+    "-cp",
+    "-classpath",
+    "--class-path",
+    "-p",
+    "--module-path",
+    "--upgrade-module-path",
+    "--add-modules",
+    "--limit-modules",
+    "--add-opens",
+    "--add-exports",
+    "--add-reads",
+    "--patch-module",
+];
+
+/// Turns the desktop command line (everything after `java`) into the launch file's text.
+pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String> {
+    let mut opts: Vec<String> = Vec::new();
+    let mut iter = args.iter();
+    let mut main = None;
+    while let Some(arg) = iter.next() {
+        if let Some(&name) = TWO_PART.iter().find(|&&n| n == arg) {
+            let value = iter
+                .next()
+                .ok_or_else(|| format!("{name} without a value"))?;
+            opts.push(match name {
+                "-cp" | "-classpath" | "--class-path" => format!("-Djava.class.path={value}"),
+                "-p" | "--module-path" => format!("--module-path={value}"),
+                _ => format!("{name}={value}"),
+            });
+        } else if arg.starts_with('-') {
+            if arg.starts_with("-Djava.library.path=") {
+                continue; // desktop natives; ours are set below
+            }
+            opts.push(arg.clone());
+        } else {
+            main = Some(arg.clone());
+            break;
+        }
+    }
+    let main = main.ok_or("no main class in the command line")?;
+    let game: Vec<String> = iter.cloned().collect();
+
+    let natives = &runtime.natives;
+    let lib = |name: &str| natives.join(name).display().to_string();
+    opts.extend([
+        format!("-Djava.library.path={}", natives.display()),
+        format!("-Dorg.lwjgl.librarypath={}", natives.display()),
+        format!("-Dorg.lwjgl.glfw.libname={}", lib("libglfw.so")),
+        // Our GLFW also answers LWJGL's glXGetProcAddress lookups (through Mesa's EGL).
+        format!("-Dorg.lwjgl.opengl.libname={}", lib("libglfw.so")),
+        format!("-Dorg.lwjgl.freetype.libname={}", lib("libfreetype.so")),
+        format!("-Dorg.lwjgl.openal.libname={}", lib("libopenal.so")),
+        "-Dorg.lwjgl.system.allocator=system".into(),
+        // Android forbids exec'ing files from app storage, so the JDK's jspawnhelper can't
+        // run; FORK execs the target program directly.
+        "-Djdk.lang.Process.launchMechanism=FORK".into(),
+        "--enable-native-access=ALL-UNNAMED".into(),
+        format!("-Djava.io.tmpdir={}", runtime.tmp_dir.display()),
+    ]);
+
+    let mut out = String::new();
+    push_line(&mut out, &runtime.java_home.display().to_string())?;
+    push_line(
+        &mut out,
+        &format!(
+            "--env MESA_LOADER_DRIVER_OVERRIDE={}",
+            runtime.gallium_driver
+        ),
+    )?;
+    push_line(
+        &mut out,
+        &format!("--env GALLIUM_DRIVER={}", runtime.gallium_driver),
+    )?;
+    push_line(
+        &mut out,
+        &format!(
+            "--env MESA_SHADER_CACHE_DIR={}",
+            runtime.tmp_dir.join("mesa").display()
+        ),
+    )?;
+    for o in &opts {
+        push_line(&mut out, o)?;
+    }
+    push_line(&mut out, "--main")?;
+    push_line(&mut out, &main)?;
+    for a in &game {
+        push_line(&mut out, a)?;
+    }
+    Ok(out)
+}
+
+fn push_line(out: &mut String, line: &str) -> Result<(), String> {
+    if line.contains('\n') {
+        return Err(format!("argument with a line break: {line:?}"));
+    }
+    out.push_str(line);
+    out.push('\n');
+    Ok(())
+}
+
+/// Writes the launch file next to the game log and returns its path.
+pub fn write(args: &[String], runtime: &Runtime, dir: &Path) -> Result<PathBuf, String> {
+    let text = launch_file(args, runtime)?;
+    let path = dir.join("android-launch.txt");
+    std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runtime() -> Runtime {
+        Runtime {
+            java_home: "/data/rt/jdk".into(),
+            natives: "/data/rt/natives".into(),
+            tmp_dir: "/data/tmp".into(),
+            gallium_driver: "zink".into(),
+        }
+    }
+
+    fn strings(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn splits_options_main_class_and_game_arguments() {
+        let args = strings(&[
+            "-Xmx2G",
+            "-Djava.library.path=/desktop/natives",
+            "-cp",
+            "/a.jar:/b.jar",
+            "--add-opens",
+            "java.base/java.lang=ALL-UNNAMED",
+            "net.fabricmc.loader.impl.launch.knot.KnotClient",
+            "--username",
+            "Steve",
+            "--gameDir",
+            "/data/game dir",
+        ]);
+        let text = launch_file(&args, &runtime()).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines[0], "/data/rt/jdk");
+        assert!(lines.contains(&"--env GALLIUM_DRIVER=zink"));
+        assert!(lines.contains(&"-Djava.class.path=/a.jar:/b.jar"));
+        assert!(lines.contains(&"--add-opens=java.base/java.lang=ALL-UNNAMED"));
+        assert!(lines.contains(&"-Djava.library.path=/data/rt/natives"));
+        assert!(!lines.contains(&"-Djava.library.path=/desktop/natives"));
+        assert!(lines.contains(&"-Dorg.lwjgl.glfw.libname=/data/rt/natives/libglfw.so"));
+        let main = lines.iter().position(|l| *l == "--main").unwrap();
+        assert_eq!(
+            lines[main + 1],
+            "net.fabricmc.loader.impl.launch.knot.KnotClient"
+        );
+        assert_eq!(
+            &lines[main + 2..],
+            ["--username", "Steve", "--gameDir", "/data/game dir"]
+        );
+    }
+
+    #[test]
+    fn rejects_a_command_line_without_main_class() {
+        assert!(launch_file(&strings(&["-Xmx1G", "-cp", "/a.jar"]), &runtime()).is_err());
+        assert!(launch_file(&strings(&["-cp"]), &runtime()).is_err());
+    }
+
+    #[test]
+    fn rejects_line_breaks_inside_arguments() {
+        let args = strings(&["Main", "--title", "two\nlines"]);
+        assert!(launch_file(&args, &runtime()).is_err());
+    }
+}
