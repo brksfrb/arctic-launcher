@@ -799,6 +799,24 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             vanilla.clone()
         }
     };
+    // Two jars of one mod stop Fabric/Forge at startup: settle them now, or say which files.
+    if let Some((kind, _)) = &loader {
+        let instance_dir = req.dirs.instance_dir(&req.instance.id);
+        let removed = crate::mods::duplicates::resolve_before_launch(
+            &game_dir.join("mods"),
+            &crate::mods::duplicates::backup_root(&instance_dir),
+            *kind,
+        )?;
+        if !removed.is_empty() {
+            // The index describes the primary folder: a shared game copy never drops entries the primary still has.
+            let index = crate::mods::index_path(&instance_dir);
+            let primary_mods = req.instance.game_dir(req.dirs).join("mods");
+            if let Err(e) = removed.forget_in(&index, &primary_mods) {
+                log::warn!("mod index after removing duplicates: {e}");
+            }
+            progress(ProgressInfo::stage(&removed.notice()));
+        }
+    }
     // The Arctic sign-in (a network round trip) runs while the game files are checked.
     let session = share_session.then(|| start_cosmetics_session(req, game_dir));
     let mut installation = match installed {
