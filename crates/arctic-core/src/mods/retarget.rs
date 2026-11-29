@@ -54,14 +54,18 @@ pub fn check(
     let listed = files::list(mods_dir, &tracked)?;
     progress(ProgressInfo::stage("Looking for new versions"));
     let loaders = modrinth::compatible_loaders(loader, game_version);
+    let offline = crate::net::offline::context();
     let found: Vec<Result<Option<String>>> = std::thread::scope(|s| {
         let handles: Vec<_> = listed
             .iter()
             .map(|file| {
                 let loaders = &loaders;
-                s.spawn(move || match &file.tracked {
-                    Some(m) => newest(&m.project_id, loaders, game_version),
-                    None => Ok(None),
+                s.spawn(move || {
+                    let _offline = offline.enter();
+                    match &file.tracked {
+                        Some(m) => newest(&m.project_id, loaders, game_version),
+                        None => Ok(None),
+                    }
                 })
             })
             .collect();

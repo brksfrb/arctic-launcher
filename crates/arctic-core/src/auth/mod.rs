@@ -238,25 +238,56 @@ pub fn ensure_fresh(dirs: &DataDirs, account: &Account) -> Result<(Account, bool
 
 /// Ensure freshness, or mint a new Microsoft token after a server rejected the session.
 pub fn refresh_session(dirs: &DataDirs, account: &Account, force: bool) -> Result<(Account, bool)> {
-    refresh_session_with(account, force, |account| {
-        let cfg = microsoft::MsaConfig::load(dirs)?;
-        microsoft::refresh(&cfg, account)
-    })
+    refresh_session_with(
+        account,
+        force,
+        |account| {
+            let cfg = microsoft::MsaConfig::load(dirs)?;
+            microsoft::refresh(&cfg, account)
+        },
+        || crate::net::offline::detect_recent(dirs),
+    )
 }
 
 fn refresh_session_with(
     account: &Account,
     force: bool,
     refresh: impl FnOnce(&Account) -> Result<Account>,
+    confirm_offline: impl FnOnce() -> bool,
 ) -> Result<(Account, bool)> {
     if force && !account.is_microsoft() {
         return Err(crate::Error::OfflineSessionRefresh);
     }
     if force || account.needs_refresh(now_secs()) {
-        return Ok((refresh(account)?, true));
+        // The normal path always goes first. The saved session stands in only when the refresh
+        // failed to reach the network at all AND every connectivity probe agrees there is none.
+        return match refresh(account) {
+            Ok(fresh) => Ok((fresh, true)),
+            Err(e) if !force && e.is_connect_failure() && confirm_offline() => {
+                log::info!("login refresh skipped, no connection: {e}");
+                Ok((cached_session(account, now_secs()), false))
+            }
+            Err(e) => Err(e),
+        };
     }
     Ok((account.clone(), false))
 }
+
+/// What a launch without internet uses: the signed-in account's saved name and UUID. A token
+/// that has run out is replaced by a placeholder (singleplayer works, servers refuse the join).
+/// The result is for this launch only: it is never saved over the real session.
+fn cached_session(account: &Account, now: u64) -> Account {
+    let mut account = account.clone();
+    if let AccountKind::Microsoft(session) = &mut account.kind
+        && session.expires_at <= now
+    {
+        session.access_token = Secret::new(OFFLINE_PLACEHOLDER_TOKEN);
+    }
+    account
+}
+
+/// The access token of a launch whose saved one has expired and cannot be renewed.
+pub const OFFLINE_PLACEHOLDER_TOKEN: &str = "0";
 
 pub fn now_secs() -> u64 {
     SystemTime::now()
@@ -366,20 +397,79 @@ mod tests {
     }
 
     #[test]
+    fn the_refresh_is_tried_first_and_the_placeholder_needs_a_real_network_failure() {
+        let expired = ms("uuid", 100);
+        let net_down = || {
+            Err(crate::Error::Http(
+                "io: failed to lookup address information".into(),
+            ))
+        };
+        // The refresh really failed on the network and every probe agrees: saved profile, placeholder.
+        let (used, changed) =
+            refresh_session_with(&expired, false, |_| net_down(), || true).unwrap();
+        assert!(!changed);
+        assert_eq!(
+            (used.username.as_str(), used.uuid.as_str()),
+            ("Steve", "uuid")
+        );
+        let AccountKind::Microsoft(s) = &used.kind else {
+            panic!("microsoft")
+        };
+        assert_eq!(s.access_token.reveal().as_str(), OFFLINE_PLACEHOLDER_TOKEN);
+        // A probe that finds a connection: the failure is reported, no placeholder.
+        assert!(refresh_session_with(&expired, false, |_| net_down(), || false).is_err());
+        // A timeout (slow link) or a server answer is not a network failure.
+        let slow = refresh_session_with(
+            &expired,
+            false,
+            |_| Err(crate::Error::Http("timeout: global".into())),
+            || panic!("not asked"),
+        );
+        assert!(slow.is_err());
+        let rejected = refresh_session_with(
+            &expired,
+            false,
+            |_| Err(crate::Error::Auth("invalid_grant".into())),
+            || panic!("not asked"),
+        );
+        assert!(rejected.is_err());
+        // Online, the refresh is used as normal and the saved token is replaced.
+        let (fresh, changed) = refresh_session_with(
+            &expired,
+            false,
+            |_| Ok(ms("uuid", now_secs() + 7200)),
+            || panic!("not asked"),
+        )
+        .unwrap();
+        assert!(changed && !fresh.needs_refresh(now_secs()));
+        // A token that is still good is kept as it is.
+        let valid = ms("uuid", u64::MAX / 2);
+        assert_eq!(cached_session(&valid, now_secs()), valid);
+        // Forcing a refresh (a server refused the session) never falls back.
+        let forced = refresh_session_with(&valid, true, |_| net_down(), || true);
+        assert!(forced.is_err());
+    }
+
+    #[test]
     fn force_refresh_requests_a_new_token_before_the_refresh_window() {
         let account = ms("u", now_secs() + 3600);
         let (_, changed) =
-            refresh_session_with(&account, false, |_| panic!("already fresh")).unwrap();
+            refresh_session_with(&account, false, |_| panic!("already fresh"), || false).unwrap();
         assert!(!changed);
-        let (fresh, changed) = refresh_session_with(&account, true, |account| {
-            assert_eq!(account.uuid, "u");
-            Ok(ms("u", now_secs() + 7200))
-        })
+        let (fresh, changed) = refresh_session_with(
+            &account,
+            true,
+            |account| {
+                assert_eq!(account.uuid, "u");
+                Ok(ms("u", now_secs() + 7200))
+            },
+            || false,
+        )
         .unwrap();
         assert!(changed && fresh.minecraft_refresh_at() > account.minecraft_refresh_at());
         let offline = offline::create("Alex").unwrap();
         assert!(matches!(
-            refresh_session_with(&offline, true, |_| panic!("offline account")),
+            refresh_session_with(&offline, true, |_| panic!("offline account"), || false),
             Err(crate::Error::OfflineSessionRefresh)
         ));
     }

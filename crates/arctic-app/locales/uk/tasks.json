@@ -192,5 +192,9 @@
   "tasks.malware_disable_failed": "Не вдалося вимкнути мод",
   "tasks.malware_dismiss_failed": "Не вдалося запам’ятати це попередження",
   "tasks.malware_launch": "Запустити",
-  "tasks.malware_launch_anyway": "Усе одно запустити"
+  "tasks.malware_launch_anyway": "Усе одно запустити",
+  "tasks.offline": "Не в мережі",
+  "tasks.offline_launch_hint": "Запуск зі збережених файлів. Онлайн-сервери не приймуть вас, доки ви не підключитеся до інтернету.",
+  "tasks.offline_using_saved_files": "Немає мережі: використовуються збережені файли",
+  "tasks.needs_internet_once": "Немає підключення до інтернету, а ця версія ще не завантажена. Підключіться один раз, щоб завантажити її; після цього вона запускається і без мережі."
 }

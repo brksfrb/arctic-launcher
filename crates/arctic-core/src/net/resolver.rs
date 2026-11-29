@@ -181,9 +181,21 @@ impl Resolver for FallbackResolver {
         config: &Config,
         timeout: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        // No connection was found at the start of this launch: fail now, not after the timeouts.
+        if super::offline::is_offline()
+            && !uri
+                .authority()
+                .is_some_and(|a| super::offline::is_local_host(a.host()))
+        {
+            return Err(ureq::Error::Io(super::offline::refused()));
+        }
         let system_error = match DefaultResolver::default().resolve(uri, config, timeout) {
             Ok(addrs) => {
                 if let Some(authority) = uri.authority() {
+                    if !super::offline::is_local_host(authority.host()) {
+                        // A name was found: there is a connection after all.
+                        super::offline::note_success();
+                    }
                     let found: Vec<IpAddr> = addrs.iter().map(SocketAddr::ip).collect();
                     self.remember(authority.host(), &found);
                 }

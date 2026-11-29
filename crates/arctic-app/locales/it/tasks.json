@@ -190,5 +190,9 @@
   "tasks.malware_disable_failed": "Impossibile disattivare la mod",
   "tasks.malware_dismiss_failed": "Impossibile ricordare questo avviso",
   "tasks.malware_launch": "Avvia",
-  "tasks.malware_launch_anyway": "Avvia comunque"
+  "tasks.malware_launch_anyway": "Avvia comunque",
+  "tasks.offline": "Offline",
+  "tasks.offline_launch_hint": "Avvio con i file salvati. I server online non ti accetteranno finché non torni online.",
+  "tasks.offline_using_saved_files": "Offline: uso dei file salvati",
+  "tasks.needs_internet_once": "Nessuna connessione a internet e questa versione non è ancora scaricata. Connettiti una volta per scaricarla; poi si avvia anche offline."
 }
