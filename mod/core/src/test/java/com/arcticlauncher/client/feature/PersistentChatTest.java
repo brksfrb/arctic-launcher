@@ -444,4 +444,79 @@ class PersistentChatTest {
 		off.restore(none);
 		assertTrue(none.messages.isEmpty());
 	}
+	@Test void restoreStepHandsOverInBatchesNewestFirstWithoutWaitingForTheRead() throws Exception {
+		PersistentChat first = open();
+		first.restore(new View());
+		int total = PersistentChat.START_PAGE + 50;
+		for (int i = 0; i < total; i++) first.message("line " + i);
+		first.sent("/one");
+		first.flush();
+		View direct = new View();
+		open().restore(direct);
+
+		PersistentChat next = open();
+		View view = new View();
+		int steps = 0;
+		long deadline = System.currentTimeMillis() + 10_000;
+		boolean more = true;
+		while (more) {
+			int before = view.messages.size();
+			more = next.restoreStep(view);
+			assertTrue(view.messages.size() - before <= PersistentChat.REPLAY_BATCH);
+			if (view.messages.size() > before) steps++;
+			assertTrue(System.currentTimeMillis() < deadline);
+		}
+		// START_PAGE lines + the session divider, in batches.
+		assertEquals(2, steps);
+		assertFalse(next.restoreStep(view));
+		// Batches arrive newest first: the first one ends with the session divider.
+		List<String> batches = view.messages;
+		assertEquals(direct.sent, view.sent);
+		assertEquals(direct.messages.size(), batches.size());
+		List<String> rebuilt = new java.util.ArrayList<String>(batches.subList(PersistentChat.REPLAY_BATCH, batches.size()));
+		rebuilt.addAll(batches.subList(0, PersistentChat.REPLAY_BATCH));
+		assertEquals(direct.messages, rebuilt);
+		assertFalse(next.restoring());
+		assertTrue(next.hasOlder());
+	}
+
+	@Test void restoreStepDoesNotBlockWhileTheStartPageIsStillBeingRead() throws Exception {
+		PersistentChat first = open();
+		first.restore(new View());
+		first.message("old");
+		first.flush();
+		PersistentChat next = open();
+		java.lang.reflect.Field f = PersistentChat.class.getDeclaredField("readLock");
+		f.setAccessible(true);
+		Object lock = f.get(next);
+		View view = new View();
+		final boolean[] more = new boolean[1];
+		Thread holder = new Thread(() -> {
+			synchronized (lock) {
+				// The start read holds this lock; the render thread's calls must not wait for it.
+				try {
+					Thread t = new Thread(() -> {
+						more[0] = next.restoreStep(view);
+						next.message("while reading");
+						next.restoring();
+						next.restoringTime();
+					});
+					t.start();
+					t.join(5000);
+					assertFalse(t.isAlive());
+				} catch (InterruptedException e) {
+					throw new RuntimeException(e);
+				}
+			}
+		});
+		holder.start();
+		holder.join(10_000);
+		assertTrue(more[0]);
+		assertTrue(view.messages.isEmpty());
+		// Once the read finishes the next frame hands the lines over.
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (next.restoreStep(view) && System.currentTimeMillis() < deadline) Thread.sleep(5);
+		assertTrue(real(view.messages).contains("old"));
+		assertFalse(real(view.messages).contains("while reading"));
+	}
 }

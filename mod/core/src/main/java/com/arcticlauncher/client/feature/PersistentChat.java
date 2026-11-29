@@ -40,6 +40,8 @@ import com.arcticlauncher.client.Lang;
 public final class PersistentChat {
 	/** Lines restored into the chat at startup (the rest is paged in when scrolling past the top). */
 	public static final int START_PAGE = 300;
+	/** Saved lines handed to the chat per frame while restoring, so a long start page never stalls a frame. */
+	public static final int REPLAY_BATCH = 200;
 	/** Sent messages restored into the up-arrow history at startup. */
 	public static final int SENT_START_PAGE = 200;
 	/**
@@ -66,8 +68,8 @@ public final class PersistentChat {
 	private final Cursor chatCursor = new Cursor(CHAT);
 	private final Cursor sentCursor = new Cursor(SENT);
 	private boolean restored;
-	private boolean restoring;
-	private long restoringTime;
+	private volatile boolean restoring;
+	private volatile long restoringTime;
 	private String lastSent;
 	private long restoreNanos = -1;
 	private int loaded;
@@ -121,22 +123,50 @@ public final class PersistentChat {
 		return ArcticClient.config() != null && ArcticClient.config().chatPersistent;
 	}
 
+	/** What the start read found: the last sent lines and the last page of chat (with date lines). */
+	private static final class Start {
+		final List<String> sent;
+		final List<Entry> messages;
+
+		Start(List<String> sent, List<Entry> messages) {
+			this.sent = sent;
+			this.messages = messages;
+		}
+	}
+
+	/** Held while the start page is read from disk (and by whatever else moves the cursors); never by the render thread's hot path. */
+	private final Object readLock = new Object();
 	/** The start pages, read ahead of {@link #restore} (null: not read yet). */
-	private List<String> startSent;
-	private List<Entry> startMessages;
+	private volatile Start start;
+	/** Set once the cursors are open: lines saved from then on lie past them, so they are never replayed. */
+	private volatile boolean cursorsOpen;
+	private volatile boolean reading;
+	/** Lines still to hand to the chat, oldest first (null: the hand-over has not begun). */
+	private List<Entry> pending;
+	private List<String> pendingSent;
 
 	/**
 	 * Read the start pages from disk now, on a background thread (at startup): the first frame in a world
 	 * then only hands them to the chat instead of also waiting on the disk. The same lines either way.
 	 */
 	public void readAhead() {
+		beginRead();
+	}
+
+	private void beginRead() {
+		if (reading || start != null || restored) {
+			return;
+		}
+		reading = true;
 		Thread t = new Thread(new Runnable() {
 			@Override
 			public void run() {
-				synchronized (PersistentChat.this) {
-					if (!restored && startMessages == null && enabled()) {
-						readStart();
-					}
+				try {
+					readStart();
+				} catch (RuntimeException e) {
+					log("Could not read chat history: " + e);
+				} finally {
+					reading = false;
 				}
 			}
 		}, "arctic-chat-history-read");
@@ -146,60 +176,112 @@ public final class PersistentChat {
 
 	/** The disk half of {@link #restore}: the last sent lines and the last page of chat. */
 	private void readStart() {
-		try {
-			migrateLegacy();
-		} catch (Exception e) {
-			log("Could not migrate old chat history (left untouched): " + e);
-		}
-		List<String> sent = new ArrayList<String>();
-		List<Entry> messages = new ArrayList<Entry>();
-		try {
-			chatCursor.open(root);
-			sentCursor.open(root);
-			for (Entry e : sentCursor.older(SENT_START_PAGE)) {
-				sent.add(e.text);
+		synchronized (readLock) {
+			if (start != null || restored || !enabled()) {
+				return;
 			}
-			lastSent = sent.isEmpty() ? null : sent.get(sent.size() - 1);
-			messages = withDays(chatCursor.older(START_PAGE));
-			loaded = messages.size();
-		} catch (Exception e) {
-			log("Could not read chat history: " + e);
+			try {
+				migrateLegacy();
+			} catch (Exception e) {
+				log("Could not migrate old chat history (left untouched): " + e);
+			}
+			List<String> sent = new ArrayList<String>();
+			List<Entry> messages = new ArrayList<Entry>();
+			try {
+				chatCursor.open(root);
+				sentCursor.open(root);
+				cursorsOpen = true;
+				for (Entry e : sentCursor.older(SENT_START_PAGE)) {
+					sent.add(e.text);
+				}
+				messages = withDays(chatCursor.older(START_PAGE));
+			} catch (Exception e) {
+				log("Could not read chat history: " + e);
+			}
+			start = new Start(sent, messages);
 		}
-		startSent = sent;
-		startMessages = messages;
 	}
 
-	/** Called once the chat HUD is usable, before new lines are added. */
+	/**
+	 * Called once the chat HUD is usable, before new lines are added: hands everything over at once, reading
+	 * the disk on the calling thread if needed. The game uses {@link #restoreStep} instead.
+	 */
 	public synchronized void restore(View view) {
 		if (restored || !enabled()) {
 			return;
 		}
-		restored = true;
-		long began = System.nanoTime();
-		if (startMessages == null) {
-			readStart();
+		readStart();
+		while (restoreStep(view, Integer.MAX_VALUE)) {
+			// Until everything is handed over.
 		}
-		List<String> sent = startSent;
-		List<Entry> messages = startMessages;
-		startSent = null;
-		startMessages = null;
+	}
+
+	/**
+	 * One slice of the restore, for the render thread: never reads the disk or waits for a read. While the
+	 * start page is still being read (in the background) it does nothing. Then it hands over the sent lines
+	 * and the newest {@link #REPLAY_BATCH} chat lines, and each further call the next older batch.
+	 * Lines added to the chat meanwhile stay newer: each batch is older than everything before it, so the
+	 * caller puts a batch at the old end of the chat (as it does for a page scrolled in from disk).
+	 *
+	 * @return true while more is left (call again next frame)
+	 */
+	public boolean restoreStep(View view) {
+		return restoreStep(view, REPLAY_BATCH);
+	}
+
+	private synchronized boolean restoreStep(View view, int batchSize) {
+		if (restored || !enabled()) {
+			return false;
+		}
+		if (pending == null) {
+			Start s = start;
+			if (s == null) {
+				beginRead();
+				return true;
+			}
+			start = null;
+			if (lastSent == null && !s.sent.isEmpty()) {
+				lastSent = s.sent.get(s.sent.size() - 1);
+			}
+			loaded = s.messages.size();
+			pendingSent = s.sent;
+			pending = new ArrayList<Entry>(s.messages);
+			if (!pending.isEmpty()) {
+				pending.add(new Entry(0, null, Lang.t("hud.8_previous_session"), true));
+			}
+			restoreNanos = 0;
+		}
+		long began = System.nanoTime();
 		restoring = true;
 		try {
-			for (String text : sent) {
+			for (String text : pendingSent) {
 				view.sent(text);
 			}
-			replay(messages, view);
-			if (!messages.isEmpty()) {
-				replay(Collections.singletonList(new Entry(0, null, Lang.t("hud.8_previous_session"), true)), view);
+			pendingSent = Collections.emptyList();
+			int from = (int) Math.max(0L, (long) pending.size() - batchSize);
+			List<Entry> batch = new ArrayList<Entry>(pending.subList(from, pending.size()));
+			pending.subList(from, pending.size()).clear();
+			for (Entry e : batch) {
+				restoringTime = e.separator ? 0 : e.time;
+				view.message(e.text, restoringTime);
 			}
 		} catch (RuntimeException e) {
+			pending.clear();
 			chatCursor.stop();
 			sentCursor.stop();
 			log("Could not restore saved chat into the HUD: " + e);
 		} finally {
+			restoringTime = 0;
 			restoring = false;
-			restoreNanos = System.nanoTime() - began;
+			restoreNanos += System.nanoTime() - began;
 		}
+		if (pending.isEmpty()) {
+			pending = null;
+			pendingSent = null;
+			restored = true;
+			return false;
+		}
+		return true;
 	}
 
 	/** How long {@link #restore} took (reading the start page and handing it over), in ms; -1 before it ran. */
@@ -221,12 +303,12 @@ public final class PersistentChat {
 		}
 	}
 
-	public synchronized boolean restoring() {
+	public boolean restoring() {
 		return restoring;
 	}
 
 	/** While restoring: when the line being re-added was originally received (epoch ms; 0 = unknown). */
-	public synchronized long restoringTime() {
+	public long restoringTime() {
 		return restoringTime;
 	}
 
@@ -298,9 +380,15 @@ public final class PersistentChat {
 
 	/** Delete all saved chat and sent history. Returns the number of files removed. */
 	public synchronized int clear() {
-		chatCursor.stop();
-		sentCursor.stop();
-		oldestDay = null;
+		synchronized (readLock) {
+			// Not while the start page is being read; what was read (or half handed over) is dropped.
+			chatCursor.stop();
+			sentCursor.stop();
+			oldestDay = null;
+			start = null;
+		}
+		pending = null;
+		pendingSent = null;
 		lastSent = null;
 		writer.drain();
 		int removed = 0;
@@ -365,7 +453,7 @@ public final class PersistentChat {
 	}
 
 	private synchronized boolean ready(String text) {
-		return enabled() && !restoring && restored && text != null;
+		return enabled() && !restoring && (restored || cursorsOpen) && text != null;
 	}
 
 	private static String cap(String text) {
