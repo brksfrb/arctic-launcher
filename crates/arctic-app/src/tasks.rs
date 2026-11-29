@@ -316,6 +316,19 @@ pub struct StartAt {
     pub bridge: Option<arctic_core::bridge::BridgeInfo>,
 }
 
+/// A background update check that could not reach the network finds nothing, quietly.
+fn quiet_offline(
+    result: arctic_core::Result<Option<UpdateInfo>>,
+) -> std::result::Result<Option<UpdateInfo>, String> {
+    match result {
+        Err(e) if e.is_connect_failure() => {
+            log::info!("update check skipped, no connection: {e}");
+            Ok(None)
+        }
+        other => other.map_err(|e| e.to_string()),
+    }
+}
+
 impl Tasks {
     pub fn new(tx: Sender<Event>, ctx: egui::Context, dirs: DataDirs) -> Self {
         Self {
@@ -587,9 +600,10 @@ impl Tasks {
             self.send(Event::LaunchProgress(id, snapshot));
         };
         // A quick check before anything waits on the network: offline, the saved login and
-        // files are used as they are.
-        let offline = arctic_core::net::offline::detect_recent(&self.dirs);
-        if offline {
+        // files are used as they are. Only this launch's requests are affected, until it is
+        // prepared.
+        let offline = arctic_core::net::offline::OfflineLaunch::begin(&self.dirs);
+        if offline.is_offline() {
             progress(ProgressInfo::stage(t!("tasks.offline_using_saved_files")));
             self.send(Event::OfflineLaunch);
         } else if account.needs_refresh(now_secs()) {
@@ -607,6 +621,7 @@ impl Tasks {
             quick_play: start.quick_play,
         };
         let prepared = launch::prepare_watched(&req, &progress)?;
+        drop(offline);
         if settings.check_mods_for_malware {
             progress(ProgressInfo::stage(t!("tasks.checking_mods_for_malware")));
             let mods = prepared.plan.game_dir.join("mods");
@@ -1061,26 +1076,18 @@ impl Tasks {
 
     pub fn check_update(&self, channel: UpdateChannel) {
         self.run(move |t| {
-            t.send(Event::UpdateChecked(t.update_check(channel)));
+            t.send(Event::UpdateChecked(
+                update::check(channel).map_err(|e| e.to_string()),
+            ));
         });
     }
 
-    /// An update check; offline it finds nothing, without an error.
-    fn update_check(
-        &self,
-        channel: UpdateChannel,
-    ) -> std::result::Result<Option<UpdateInfo>, String> {
-        if arctic_core::net::offline::detect_recent(&self.dirs) {
-            return Ok(None);
-        }
-        update::check(channel).map_err(|e| e.to_string())
-    }
-
-    /// [`Self::check_update`] after `delay` (at start: once the window is up).
+    /// [`Self::check_update`] after `delay` (at start: once the window is up). Nobody asked for
+    /// this one, so failing to reach the network finds nothing instead of showing an error.
     pub fn check_update_after(&self, channel: UpdateChannel, delay: std::time::Duration) {
         self.run(move |t| {
             std::thread::sleep(delay);
-            t.send(Event::UpdateChecked(t.update_check(channel)));
+            t.send(Event::UpdateChecked(quiet_offline(update::check(channel))));
         });
     }
 

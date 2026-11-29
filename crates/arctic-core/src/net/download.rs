@@ -550,10 +550,12 @@ fn download_batch(
                 log::logger().flush();
             }
         });
+        let offline = super::offline::context();
         for worker in 0..worker_count {
             let (queue, first_error, pending, limits) = (&queue, &first_error, &pending, &limits);
             let active = active.clone();
             scope.spawn(move || {
+                let _offline = offline.enter();
                 let _active = active;
                 loop {
                     if first_error.lock().map(|e| e.is_some()).unwrap_or(true) {
@@ -1446,10 +1448,12 @@ fn download_segmented(
         limits: limits.clone(),
     });
     let (tx, rx) = std::sync::mpsc::channel::<ChunkNews>();
+    let offline = super::offline::context();
     let mut workers: Vec<_> = (0..connections().min(chunks.list.len()))
         .map(|_| {
             let (chunks, tx) = (chunks.clone(), tx.clone());
             std::thread::spawn(move || {
+                let _offline = offline.enter();
                 loop {
                     let i = chunks.next.fetch_add(1, Ordering::Relaxed);
                     if i >= chunks.list.len() || !fetch_chunk(&chunks, i, &tx) {
@@ -1556,7 +1560,9 @@ fn hedge_stalled(
                 host(chunks.job.source())
             );
             let (chunks, tx) = (chunks.clone(), tx.clone());
+            let offline = super::offline::context();
             return Some(std::thread::spawn(move || {
+                let _offline = offline.enter();
                 let _hedge = hedge;
                 if let Err(Segmented::Failed(e)) = fetch_once(&chunks, i, &tx, false) {
                     let job = &chunks.job;

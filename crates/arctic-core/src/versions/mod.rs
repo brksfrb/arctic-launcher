@@ -91,8 +91,6 @@ impl VersionManifest {
 
     /// A launch can use already installed metadata when the catalog is unavailable.
     pub fn fetch_for_launch(dirs: &DataDirs) -> Result<Self> {
-        // A recent answer is reused. Offline, the saved list or what is installed is used at once.
-        crate::net::offline::detect_recent(dirs);
         Self::fetch(dirs).or_else(|err| Self::from_installed(dirs).ok_or(err))
     }
 
@@ -279,12 +277,9 @@ mod tests {
 
     #[test]
     fn offline_the_saved_manifest_is_used_without_a_request() {
-        let _guard = crate::net::offline::TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(dir.path());
-        crate::net::offline::set_offline(true);
+        let offline = crate::net::offline::assume_offline();
         // Nothing saved: the message says an internet connection is needed once.
         let none = VersionManifest::fetch(&dirs);
         assert!(matches!(none, Err(Error::NeedsInternet)));
@@ -297,18 +292,13 @@ mod tests {
         };
         std::fs::create_dir_all(dirs.meta()).unwrap();
         save_json(&dirs.meta().join(MANIFEST_CACHE), &manifest).unwrap();
-        let started = std::time::Instant::now();
         let got = VersionManifest::fetch(&dirs);
-        crate::net::offline::set_offline(false);
+        drop(offline);
         assert_eq!(got.unwrap().latest.release, "1.21");
-        assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 
     #[test]
     fn offline_without_a_saved_manifest_installed_versions_still_launch() {
-        let _guard = crate::net::offline::TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
         let dir = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(dir.path());
         let version_dir = dirs.version_dir("1.8.9");
@@ -319,10 +309,10 @@ mod tests {
         )
         .unwrap();
         mark_installed(&dirs, "1.8.9").unwrap();
-        crate::net::offline::set_offline(true);
+        let offline = crate::net::offline::assume_offline();
         let manifest = VersionManifest::fetch(&dirs)
             .or_else(|e| VersionManifest::from_installed(&dirs).ok_or(e));
-        crate::net::offline::set_offline(false);
+        drop(offline);
         let manifest = manifest.unwrap();
         let entry = manifest.find("1.8.9").unwrap();
         assert_eq!(load_version(&dirs, entry, &|_| {}).unwrap().id, "1.8.9");

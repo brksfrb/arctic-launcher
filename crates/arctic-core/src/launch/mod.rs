@@ -14,6 +14,8 @@ mod language;
 pub mod logparse;
 #[cfg(any(windows, test))]
 mod named_runtime;
+#[cfg(test)]
+mod offline_launch_tests;
 mod priority;
 pub mod process;
 pub mod progress;
@@ -351,23 +353,27 @@ fn install_with_repair(
 
     progress(ProgressInfo::stage("Checking files"));
     let java_override = java_override.filter(|p| p.is_file());
+    let offline = crate::net::offline::context();
     let (runtime, assets) = std::thread::scope(|scope| {
-        let runtime = scope.spawn(|| match &java_override {
-            Some(path) => java::managed_runtime(dirs, path)
-                .map(|runtime| {
-                    let name = runtime.file_name().unwrap().to_string_lossy();
-                    let intel = cfg!(target_os = "macos")
-                        .then(|| name.strip_suffix("-x64"))
-                        .flatten();
-                    java::plan_runtime_for(dirs, intel.unwrap_or(&name), intel.is_some())
-                })
-                .transpose(),
-            None => java::plan_runtime_for(
-                dirs,
-                java::component_for(&version),
-                crate::versions::rules::needs_rosetta(&version),
-            )
-            .map(Some),
+        let runtime = scope.spawn(|| {
+            let _offline = offline.enter();
+            match &java_override {
+                Some(path) => java::managed_runtime(dirs, path)
+                    .map(|runtime| {
+                        let name = runtime.file_name().unwrap().to_string_lossy();
+                        let intel = cfg!(target_os = "macos")
+                            .then(|| name.strip_suffix("-x64"))
+                            .flatten();
+                        java::plan_runtime_for(dirs, intel.unwrap_or(&name), intel.is_some())
+                    })
+                    .transpose(),
+                None => java::plan_runtime_for(
+                    dirs,
+                    java::component_for(&version),
+                    crate::versions::rules::needs_rosetta(&version),
+                )
+                .map(Some),
+            }
         });
         let assets = files::plan_assets(dirs, &version, game_dir);
         let runtime = runtime
@@ -496,11 +502,10 @@ impl WatchedLaunch {
 }
 
 fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
-    // A quick check first: without a connection every network step is refused at once, so the
-    // launch uses what is on disk and never waits on timeouts.
-    crate::net::offline::detect_recent(req.dirs);
-    // An "offline" answer ends with this launch's preparation.
-    let _scope = crate::net::offline::Scope;
+    // A quick check first: without a connection every network step of this launch is refused at
+    // once, so it uses what is on disk and never waits on timeouts. The answer belongs to this
+    // launch alone and ends with its preparation.
+    let _offline = crate::net::offline::OfflineLaunch::begin(req.dirs);
     prepare_files(req, game_dir, progress).map_err(needs_internet_once)
 }
 
@@ -520,15 +525,12 @@ mod offline_tests {
 
     #[test]
     fn a_refused_request_while_offline_becomes_the_connect_once_message() {
-        let _guard = crate::net::offline::TEST_LOCK
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        crate::net::offline::set_offline(true);
+        let offline = crate::net::offline::assume_offline();
         let refused =
             crate::net::get_json::<serde_json::Value>("https://example.com/a.json").unwrap_err();
         let missing = needs_internet_once(refused);
         let other = needs_internet_once(Error::Other("disk full".into()));
-        crate::net::offline::set_offline(false);
+        drop(offline);
         assert!(matches!(missing, Error::NeedsInternet), "{missing}");
         assert!(missing.to_string().contains("Connect to the internet once"));
         // Other failures keep their own message, and online nothing is rewritten.
@@ -660,8 +662,10 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
         (install_vanilla(&mut timer), loader, None)
     } else {
         let held = HeldProgress::new(progress);
+        let offline = crate::net::offline::context();
         std::thread::scope(|scope| {
             let alongside = scope.spawn(|| {
+                let _offline = offline.enter();
                 let mut timer = StepTimer::new();
                 let loader = side.pick_loader();
                 timer.step("pick loader");
@@ -676,7 +680,10 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                         let prefetch = |profile: &VersionJson| {
                             if fabric {
                                 let profile = profile.clone();
-                                let fetch = scope.spawn(move || side.prefetch_libraries(&profile));
+                                let fetch = scope.spawn(move || {
+                                    let _offline = offline.enter();
+                                    side.prefetch_libraries(&profile)
+                                });
                                 prefetching.set(Some(fetch));
                             }
                         };
@@ -1243,7 +1250,9 @@ fn start_cosmetics_session(req: &LaunchRequest, game_dir: &Path) -> std::sync::m
     let bridge = req.bridge.cloned();
     let quick_play = req.quick_play.clone();
     let game_dir = game_dir.to_path_buf();
+    let offline = crate::net::offline::context();
     std::thread::spawn(move || {
+        let _offline = offline.enter();
         share_cosmetics_session(
             &dirs,
             &account,

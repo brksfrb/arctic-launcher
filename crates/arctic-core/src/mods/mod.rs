@@ -468,12 +468,14 @@ fn plan_many(
         game_version,
         loader_name: loader.label(),
     };
+    let offline = crate::net::offline::context();
     let results: Vec<(String, Result<Vec<Planned>>)> = std::thread::scope(|s| {
         let handles: Vec<_> = projects
             .iter()
             .map(|project| {
                 let loaders = &loaders;
                 s.spawn(move || {
+                    let _offline = offline.enter();
                     let source = resolve::Modrinth {
                         loaders,
                         game_version,

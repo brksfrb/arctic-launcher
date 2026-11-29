@@ -1,27 +1,36 @@
 //! Knowing that there is no internet, so a launch from files already on disk never waits on a
 //! network step.
 //!
-//! The launcher always tries the normal path first. [`detect`] is only consulted after a
-//! request failed or right before a launch, and it answers "offline" only when EVERY probe fails
-//! definitively (a failed name lookup, or "network unreachable"). A probe that connects, is
-//! refused by a host that answered, or merely times out (a captive portal, a slow link) means
-//! online. The "offline" answer is short-lived and scoped to the launch that found it (see
-//! [`Scope`]): it ends when that launch's preparation ends, after [`OFFLINE_FOR`], and on any
-//! successful request. While it holds, the HTTP client refuses non-local requests at once (see
-//! `resolver`), so each network step falls back to its cache instead of waiting out timeouts.
+//! The launcher always tries the normal path first. [`detect`] is only consulted right before a
+//! launch, or after a login refresh failed to reach the network, and it answers "offline" only
+//! when two checks agree:
+//! 1. EVERY quick probe fails definitively (a failed name lookup, or "network unreachable"). A
+//!    probe that connects, is refused by a host that answered, or merely times out (a captive
+//!    portal, a slow link) means online.
+//! 2. The real endpoints a launch needs (Mojang's version list and login, Arctic's server) also
+//!    fail to connect through the launcher's own HTTP client, with its DNS fallbacks and proxy.
+//!    A network that only filters DNS or rejects the public probe addresses still reaches them,
+//!    so it is never taken for offline.
+//!
+//! The answer never turns into a process-wide refusal. A launch that found it holds an
+//! [`OfflineLaunch`]: only that launch's thread (and the workers it hands its [`Context`] to)
+//! refuse non-local requests at once (see `resolver`), so each of its network steps falls back
+//! to its cache instead of waiting out timeouts. Logins, Modrinth, skins, update checks and other
+//! launches keep using the network normally. The remembered answer is dropped when the launch
+//! that used it ends, and on any successful lookup, so a retry checks again.
 
+use std::cell::Cell;
 use std::io;
+use std::marker::PhantomData;
 use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::{Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 /// How long one connection attempt may take.
 const CONNECT: Duration = Duration::from_millis(1500);
-/// The longest the whole check takes (a name lookup that hangs cannot hold it longer, and such a
-/// check counts as online).
+/// The longest each of the two checks takes (a name lookup that hangs cannot hold it longer, and
+/// such a check counts as online).
 const BUDGET: Duration = Duration::from_millis(2500);
-/// The longest an "offline" answer holds: a safety net, in case nothing else clears it.
-const OFFLINE_FOR: Duration = Duration::from_secs(30);
 
 /// Hosts that answer when the machine is online: Mojang's own (a lookup and a connection), then
 /// public addresses (no lookup, for a machine whose DNS alone is broken).
@@ -32,45 +41,137 @@ const TARGETS: [&str; 4] = [
     "8.8.8.8:443",
 ];
 
-/// An answer this recent is not asked for again (the app checks just before a launch starts).
+/// What a launch needs, asked through the real HTTP client: any HTTP answer at all means online.
+const ENDPOINTS: [&str; 3] = [
+    crate::versions::MANIFEST_URL,
+    "https://api.minecraftservices.com/",
+    crate::cosmetics::DEFAULT_URL,
+];
+
+/// An answer this recent is not asked for again (the app checks just before a launch starts,
+/// and the launch itself right after).
 const FRESH_FOR: Duration = Duration::from_secs(10);
 
-static OFFLINE_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
-static CHECKED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// The last [`detect`] answer (true: offline) and when it was found. Only a cache of the check:
+/// nothing is refused because of it.
+static LAST: Memory = Memory(Mutex::new(None));
 
-/// True while the last [`detect`] found no connection and nothing has cleared that since.
-pub fn is_offline() -> bool {
-    let mut since = OFFLINE_SINCE.lock().unwrap_or_else(PoisonError::into_inner);
-    match *since {
-        Some(at) if at.elapsed() < OFFLINE_FOR => true,
-        Some(_) => {
-            *since = None;
-            false
+struct Memory(Mutex<Option<(Instant, bool)>>);
+
+impl Memory {
+    fn get(&self) -> Option<(Instant, bool)> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set(&self, answer: Option<(Instant, bool)>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = answer;
+    }
+
+    /// The remembered answer while fresh, else `check()`.
+    fn recent_or(&self, check: impl FnOnce() -> bool) -> bool {
+        match self.get() {
+            Some((at, offline)) if at.elapsed() < FRESH_FOR => offline,
+            _ => check(),
         }
-        None => false,
+    }
+
+    /// Drop a remembered "offline"; true when there was one.
+    fn forget_offline(&self) -> bool {
+        let mut last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let was = matches!(*last, Some((_, true)));
+        if was {
+            *last = None;
+        }
+        was
     }
 }
 
-/// Force the state (a test, or a caller that learned it another way).
-pub fn set_offline(offline: bool) {
-    *OFFLINE_SINCE.lock().unwrap_or_else(PoisonError::into_inner) = offline.then(Instant::now);
+thread_local! {
+    /// True on a thread working for a launch that found no connection.
+    static HERE: Cell<bool> = const { Cell::new(false) };
 }
 
-/// A request got through: the connection works, so any "offline" answer ends.
-pub fn note_success() {
-    let mut since = OFFLINE_SINCE.lock().unwrap_or_else(PoisonError::into_inner);
-    if since.take().is_some() {
-        log::info!("internet connection is back");
+/// True when this thread works for a launch that is running without a connection.
+pub fn is_offline() -> bool {
+    HERE.with(Cell::get)
+}
+
+/// Whether the current thread works for an offline launch, to hand to the threads it starts.
+#[derive(Clone, Copy, Debug)]
+pub struct Context(bool);
+
+/// This thread's [`Context`]; a worker thread calls [`Context::enter`] with it.
+pub fn context() -> Context {
+    Context(is_offline())
+}
+
+impl Context {
+    /// Work for the same launch on this thread until the guard is dropped.
+    #[must_use]
+    pub fn enter(self) -> Entered {
+        let prev = HERE.with(|here| here.replace(self.0));
+        Entered {
+            prev,
+            _thread: PhantomData,
+        }
     }
 }
 
-/// Ends the "offline" answer when dropped: held for the length of one launch's preparation, so
-/// the answer never outlives the launch that found it.
-pub struct Scope;
+/// Restores the thread's previous [`Context`] when dropped.
+pub struct Entered {
+    prev: bool,
+    // Bound to the thread that entered.
+    _thread: PhantomData<*const ()>,
+}
 
-impl Drop for Scope {
+impl Drop for Entered {
     fn drop(&mut self) {
-        set_offline(false);
+        HERE.with(|here| here.set(self.prev));
+    }
+}
+
+/// One launch's view of the connection, held for its preparation. When offline, this thread's
+/// requests (and its workers') are refused at once; nothing else in the process is affected.
+pub struct OfflineLaunch {
+    offline: bool,
+    _entered: Entered,
+}
+
+impl OfflineLaunch {
+    /// Check the connection (reusing an answer from the last few seconds) and scope the answer
+    /// to this launch.
+    pub fn begin(dirs: &crate::storage::DataDirs) -> Self {
+        let offline = detect_recent(dirs);
+        Self::with(offline)
+    }
+
+    fn with(offline: bool) -> Self {
+        // An enclosing offline launch on this thread stays offline.
+        let offline = offline || is_offline();
+        Self {
+            offline,
+            _entered: Context(offline).enter(),
+        }
+    }
+
+    pub fn is_offline(&self) -> bool {
+        self.offline
+    }
+}
+
+impl Drop for OfflineLaunch {
+    fn drop(&mut self) {
+        // A retry right after this launch checks again instead of reusing the answer.
+        if self.offline {
+            LAST.forget_offline();
+        }
+    }
+}
+
+/// A non-local name was looked up: the connection works, so a remembered "offline" is dropped.
+pub fn note_success() {
+    if LAST.forget_offline() {
+        log::info!("internet connection is back");
     }
 }
 
@@ -85,22 +186,39 @@ pub(crate) enum Probe {
     Unsure,
 }
 
-/// Check the connection and remember the answer; true when offline. Takes at most [`BUDGET`].
-/// `via` is the proxy's `host:port` when traffic goes through one: that is what has to be
-/// reachable, not the internet directly.
+/// Check the connection and remember the answer; true when offline. Takes at most twice
+/// [`BUDGET`]. `via` is the proxy's `host:port` when traffic goes through one: that is what has
+/// to be reachable, not the internet directly.
 pub fn detect(via: Option<&str>) -> bool {
     let targets: Vec<String> = match via {
         Some(proxy) => vec![proxy.to_owned()],
         None => TARGETS.iter().map(|t| (*t).to_owned()).collect(),
     };
-    // The answer replaces the old one in one step: nothing sees a half-way "online".
-    let offline = all_down(&targets, CONNECT, BUDGET);
-    set_offline(offline);
-    *CHECKED_AT.lock().unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+    let endpoints: Vec<String> = ENDPOINTS.iter().map(|e| (*e).to_owned()).collect();
+    let offline = offline_by(
+        &targets,
+        &endpoints,
+        BUDGET,
+        |target| probe(target, CONNECT),
+        |url| endpoint(url, BUDGET),
+    );
+    LAST.set(Some((Instant::now(), offline)));
     if offline {
         log::info!("no internet connection: launching from files on disk");
     }
     offline
+}
+
+/// True only when every probe target AND every endpoint fail definitively. The endpoints are
+/// asked only once all probes failed.
+pub(crate) fn offline_by(
+    targets: &[String],
+    endpoints: &[String],
+    budget: Duration,
+    probe: impl Fn(&str) -> Probe + Send + Sync + Clone + 'static,
+    endpoint: impl Fn(&str) -> Probe + Send + Sync + Clone + 'static,
+) -> bool {
+    all_down(targets, budget, probe) && all_down(endpoints, budget, endpoint)
 }
 
 /// [`detect`] for this profile's proxy settings.
@@ -110,18 +228,16 @@ pub fn detect_for(dirs: &crate::storage::DataDirs) -> bool {
 }
 
 /// [`detect_for`], unless that was done within the last few seconds; returns whether offline.
-/// Once the recent answer has expired the connection is checked again, so an old "offline"
-/// never carries over.
+#[cfg(not(test))]
 pub fn detect_recent(dirs: &crate::storage::DataDirs) -> bool {
-    let fresh = CHECKED_AT
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .is_some_and(|at| at.elapsed() < FRESH_FOR);
-    if fresh {
-        is_offline()
-    } else {
-        detect_for(dirs)
-    }
+    LAST.recent_or(|| detect_for(dirs))
+}
+
+/// Unit tests never probe the real network: they say what the check finds (see
+/// [`assume_offline`]).
+#[cfg(test)]
+pub fn detect_recent(_dirs: &crate::storage::DataDirs) -> bool {
+    TEST_ANSWER.with(Cell::get)
 }
 
 /// The proxy to check instead of the internet: the launcher's own setting, else one from the
@@ -134,20 +250,25 @@ pub fn proxy_address(settings: Option<&crate::proxy::ProxySettings>) -> Option<S
     Some(format!("{}:{}", env.host(), env.port()))
 }
 
-/// True only when EVERY `host:port` target fails definitively within `budget`. One that
-/// connects, or one still waiting when the budget is spent, means online.
-pub(crate) fn all_down(targets: &[String], connect: Duration, budget: Duration) -> bool {
+/// True only when EVERY item is [`Probe::Down`] within `budget`. One that answers, one that is
+/// unsure, or one still waiting when the budget is spent means online. Each runs on a thread of
+/// its own, outside any launch's [`Context`].
+pub(crate) fn all_down(
+    items: &[String],
+    budget: Duration,
+    check: impl Fn(&str) -> Probe + Send + Sync + Clone + 'static,
+) -> bool {
     let (tx, rx) = mpsc::channel();
-    for target in targets {
-        let (tx, target) = (tx.clone(), target.clone());
+    for item in items {
+        let (tx, item, check) = (tx.clone(), item.clone(), check.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(probe(&target, connect));
+            let _ = tx.send(check(&item));
         });
     }
     drop(tx);
     let deadline = Instant::now() + budget;
     let mut down = 0;
-    while down < targets.len() {
+    while down < items.len() {
         let Some(left) = deadline.checked_duration_since(Instant::now()) else {
             return false;
         };
@@ -156,7 +277,7 @@ pub(crate) fn all_down(targets: &[String], connect: Duration, budget: Duration) 
             Ok(Probe::Up | Probe::Unsure) | Err(_) => return false,
         }
     }
-    !targets.is_empty()
+    !items.is_empty()
 }
 
 fn probe(target: &str, connect: Duration) -> Probe {
@@ -181,6 +302,30 @@ fn probe(target: &str, connect: Duration) -> Probe {
     result
 }
 
+/// One endpoint asked through the launcher's HTTP client (its DNS fallbacks, remembered
+/// addresses and proxy). Any HTTP status is an answer.
+fn endpoint(url: &str, budget: Duration) -> Probe {
+    let result = super::agent()
+        .head(url)
+        .config()
+        .timeout_global(Some(budget))
+        .build()
+        .call();
+    match result {
+        Ok(_) | Err(ureq::Error::StatusCode(_)) => Probe::Up,
+        Err(e) => endpoint_failure(&crate::Error::from(e)),
+    }
+}
+
+/// How to read a failed endpoint request: only failing to reach the host at all is "down".
+fn endpoint_failure(e: &crate::Error) -> Probe {
+    if e.is_connect_failure() {
+        Probe::Down
+    } else {
+        Probe::Unsure
+    }
+}
+
 /// How to read a failed connect: only "no route" kinds are proof of no network. A refusal means
 /// a host answered; a timeout (or anything unfamiliar) proves nothing.
 fn connect_failure(e: &io::Error) -> Probe {
@@ -200,7 +345,7 @@ pub(crate) fn refused() -> io::Error {
     io::Error::new(io::ErrorKind::NetworkUnreachable, REFUSED)
 }
 
-/// True for an error that is a request refused for lack of a connection.
+/// True for an error that is a request this offline launch refused.
 pub(crate) fn is_refused(e: &crate::Error) -> bool {
     is_offline() && e.chain().contains(REFUSED)
 }
@@ -214,65 +359,113 @@ pub(crate) fn is_local_host(host: &str) -> bool {
             .is_ok_and(|ip| ip.is_loopback())
 }
 
-/// Serializes tests that change the process-wide state.
 #[cfg(test)]
-pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
+thread_local! {
+    static TEST_ANSWER: Cell<bool> = const { Cell::new(false) };
+}
+
+/// In a unit test: make [`detect_recent`] on this thread find `offline`, and run this thread as
+/// an offline launch's while the guard lives.
+#[cfg(test)]
+pub(crate) fn assume_offline() -> Entered {
+    TEST_ANSWER.with(|answer| answer.set(true));
+    Context(true).enter()
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn bad_name() -> String {
-        "not a host:1".to_owned()
+    fn names(items: &[&str]) -> Vec<String> {
+        items.iter().map(|i| (*i).to_owned()).collect()
+    }
+
+    /// A fake check: "up", "down" or "unsure" by name; "hang" never answers.
+    fn fake(item: &str) -> Probe {
+        match item {
+            "up" => Probe::Up,
+            "down" => Probe::Down,
+            "unsure" => Probe::Unsure,
+            _ => loop {
+                std::thread::park();
+            },
+        }
+    }
+
+    const LONG: Duration = Duration::from_secs(60);
+
+    #[test]
+    fn offline_only_when_every_probe_and_every_endpoint_fail() {
+        let down = names(&["down", "down", "down"]);
+        assert!(offline_by(&down, &down, LONG, fake, fake));
+        // One probe answers: online, and the endpoints are not even asked.
+        let asked = Arc::new(AtomicUsize::new(0));
+        let counted = {
+            let asked = asked.clone();
+            move |item: &str| {
+                asked.fetch_add(1, Ordering::Relaxed);
+                fake(item)
+            }
+        };
+        assert!(!offline_by(
+            &names(&["down", "up"]),
+            &down,
+            LONG,
+            fake,
+            counted
+        ));
+        assert_eq!(asked.load(Ordering::Relaxed), 0);
+        // Every probe failed (DNS filtered, ICMP rejects) but a real endpoint answers: online.
+        assert!(!offline_by(
+            &down,
+            &names(&["down", "up", "down"]),
+            LONG,
+            fake,
+            fake
+        ));
+        assert!(!offline_by(
+            &down,
+            &names(&["down", "unsure"]),
+            LONG,
+            fake,
+            fake
+        ));
+        // Nothing to ask proves nothing.
+        assert!(!offline_by(&[], &down, LONG, fake, fake));
     }
 
     #[test]
-    fn one_reachable_target_means_online() {
+    fn an_unsure_or_silent_target_is_never_proof_of_offline() {
+        assert!(!all_down(&names(&["down", "unsure"]), LONG, fake));
+        // A check that never answers runs out of budget: online.
+        assert!(!all_down(
+            &names(&["down", "hang"]),
+            Duration::from_millis(50),
+            fake
+        ));
+    }
+
+    #[test]
+    fn a_local_listener_is_up_and_failed_endpoints_read_conservatively() {
+        // Loopback only: no outside network.
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let target = listener.local_addr().unwrap().to_string();
-        assert!(!all_down(
-            &[bad_name(), target],
-            Duration::from_millis(500),
-            Duration::from_secs(2),
-        ));
-    }
-
-    #[test]
-    fn only_failed_lookups_everywhere_is_offline_and_quick() {
-        let started = Instant::now();
-        assert!(all_down(
-            &[bad_name(), "also not a host:2".to_owned()],
-            Duration::from_millis(500),
-            Duration::from_secs(2),
-        ));
-        assert!(started.elapsed() < Duration::from_secs(2));
-    }
-
-    #[test]
-    fn a_host_that_refuses_the_connection_is_online() {
-        // Something answered (with a refusal): that is a working network.
-        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-        let target = closed.local_addr().unwrap().to_string();
-        drop(closed);
-        assert!(!all_down(
-            &[target, bad_name()],
-            Duration::from_millis(500),
-            Duration::from_secs(2),
-        ));
-    }
-
-    #[test]
-    fn a_slow_or_silent_target_is_never_proof_of_offline() {
-        // 192.0.2.0/24 is reserved for documentation: connecting just hangs (or fails at once).
-        let started = Instant::now();
-        let offline = all_down(
-            &["192.0.2.1:443".to_owned(), bad_name()],
-            Duration::from_secs(30),
-            Duration::from_millis(300),
+        assert_eq!(probe(&target, Duration::from_secs(5)), Probe::Up);
+        let http = |m: &str| endpoint_failure(&crate::Error::Http(m.into()));
+        assert_eq!(
+            http("io: failed to lookup address information"),
+            Probe::Down
         );
-        assert!(!offline);
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(
+            http("io: Network is unreachable (os error 101)"),
+            Probe::Down
+        );
+        assert_eq!(http(REFUSED), Probe::Down);
+        assert_eq!(http("timeout: global"), Probe::Unsure);
+        assert_eq!(http("tls: bad certificate"), Probe::Unsure);
     }
 
     #[test]
@@ -288,54 +481,73 @@ mod tests {
     }
 
     #[test]
-    fn offline_state_is_cleared_by_success_scope_and_expiry() {
-        let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        set_offline(true);
-        assert!(is_offline());
-        note_success();
-        assert!(!is_offline());
-        set_offline(true);
-        drop(Scope);
-        assert!(!is_offline());
-        // Past its lifetime the answer is gone on its own.
-        *OFFLINE_SINCE.lock().unwrap() =
-            Some(Instant::now() - OFFLINE_FOR - Duration::from_secs(1));
-        assert!(!is_offline());
-    }
-
-    #[test]
-    fn detect_replaces_the_answer_without_a_false_gap() {
-        let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let up = listener.local_addr().unwrap().to_string();
-        set_offline(true);
-        // Another thread watching during the check never sees "online" while the answer is "offline".
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let seen_online = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let watcher = {
-            let (stop, seen) = (stop.clone(), seen_online.clone());
+    fn the_offline_answer_belongs_to_one_launch_thread() {
+        let launch = OfflineLaunch::with(true);
+        assert!(launch.is_offline() && is_offline());
+        // A worker handed the launch's context is offline too; any other thread is not.
+        let ctx = context();
+        assert!(
             std::thread::spawn(move || {
-                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-                    if !is_offline() {
-                        seen.store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                }
+                let _entered = ctx.enter();
+                is_offline()
             })
-        };
-        assert!(detect(Some(&bad_name())));
-        stop.store(true, std::sync::atomic::Ordering::Relaxed);
-        watcher.join().unwrap();
-        assert!(!seen_online.load(std::sync::atomic::Ordering::Relaxed));
+            .join()
+            .unwrap()
+        );
+        assert!(!std::thread::spawn(is_offline).join().unwrap());
+        // A second launch on another thread finds the network and ends without touching this one.
+        std::thread::spawn(|| {
+            let other = OfflineLaunch::with(false);
+            assert!(!other.is_offline() && !is_offline());
+        })
+        .join()
+        .unwrap();
         assert!(is_offline());
-        assert!(!detect(Some(&up)));
+        // A nested launch on the same thread stays offline and leaves it so.
+        drop(OfflineLaunch::with(false));
+        assert!(is_offline());
+        drop(launch);
         assert!(!is_offline());
     }
 
     #[test]
-    fn requests_are_refused_at_once_while_offline() {
-        let _guard = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
-        set_offline(true);
-        let started = Instant::now();
+    fn the_remembered_answer_is_reused_briefly_and_dropped_by_a_working_lookup() {
+        let memory = Memory(Mutex::new(None));
+        let checked = std::cell::Cell::new(0);
+        let check = || {
+            checked.set(checked.get() + 1);
+            false
+        };
+        // Fresh: reused without a new check.
+        memory.set(Some((Instant::now(), true)));
+        assert!(memory.recent_or(check));
+        assert_eq!(checked.get(), 0);
+        // Dropped (the launch ended, or a lookup worked): a retry checks again at once.
+        assert!(memory.forget_offline());
+        assert!(!memory.recent_or(check));
+        assert_eq!(checked.get(), 1);
+        // A remembered "online" is not dropped, an old answer is not reused.
+        memory.set(Some((Instant::now(), false)));
+        assert!(!memory.forget_offline());
+        memory.set(Some((
+            Instant::now() - FRESH_FOR - Duration::from_secs(1),
+            true,
+        )));
+        assert!(!memory.recent_or(check));
+        assert_eq!(checked.get(), 2);
+    }
+
+    #[test]
+    fn an_offline_launch_ending_drops_the_global_answer() {
+        // Other tests only ever clear the global answer, so this stays true however they run.
+        LAST.set(Some((Instant::now(), true)));
+        drop(OfflineLaunch::with(true));
+        assert!(LAST.get().is_none());
+    }
+
+    #[test]
+    fn requests_are_refused_at_once_on_an_offline_launch_thread() {
+        let _offline = assume_offline();
         let json = crate::net::get_json::<serde_json::Value>("https://piston-meta.mojang.com/x");
         let download = crate::net::download_all(
             "t",
@@ -349,16 +561,11 @@ mod tests {
             }],
             &|_| {},
         );
-        set_offline(false);
         let text = json.unwrap_err().chain();
         assert!(text.contains(REFUSED), "{text}");
-        assert!(download.is_err());
-        // Neither waited on a connect timeout or a retry delay.
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "{:?}",
-            started.elapsed()
-        );
+        // The download workers were handed the launch's context: refused too, not tried.
+        let text = download.unwrap_err().chain();
+        assert!(text.contains(REFUSED), "{text}");
     }
 
     #[test]
