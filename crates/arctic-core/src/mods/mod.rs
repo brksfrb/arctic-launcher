@@ -9,6 +9,7 @@
 pub mod builtin;
 pub mod datapack;
 pub mod discovery;
+pub mod duplicates;
 mod exact;
 mod files;
 mod identify;
@@ -339,6 +340,7 @@ fn install_selected(
     download_all("Downloading mods", jobs, progress)?;
     let updated = record(&current, &mods, mods_dir)?;
     updated.save(index)?;
+    duplicates::remove_leftovers(mods_dir, &mods);
     Ok(mods)
 }
 
@@ -367,6 +369,7 @@ pub fn install_many(
     let mods = with_project_info(mods);
     download_all("Downloading mods", jobs, progress)?;
     record(&current, &mods, mods_dir)?.save(index)?;
+    duplicates::remove_leftovers(mods_dir, &mods);
     Ok((mods, failed))
 }
 
