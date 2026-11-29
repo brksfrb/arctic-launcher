@@ -73,8 +73,10 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 				public void message(String text, long time) {
 					chat.addMessage(new net.minecraft.text.LiteralText(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(text)));
 				}
-				public void sent(String text) {
-					chat.getMessageHistory().add(text);
+				public void sent(String text, int index) {
+					// Lines sent before the saved ones arrived are newer: the saved ones go in at the old end.
+					java.util.List<String> recent = chat.getMessageHistory();
+					recent.add(Math.min(index, recent.size()), text);
 				}
 			});
 		} finally {
@@ -109,7 +111,7 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 				public void message(String text, long time) {
 					chat.addMessage(new net.minecraft.text.LiteralText(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(text)));
 				}
-				public void sent(String text) {}
+				public void sent(String text, int index) {}
 			});
 			java.util.Collections.rotate(messages, -(messages.size() - messagesBefore));
 			java.util.Collections.rotate(visibleMessages, -(visibleMessages.size() - linesBefore));

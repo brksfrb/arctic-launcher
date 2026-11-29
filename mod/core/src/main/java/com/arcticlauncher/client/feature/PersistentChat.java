@@ -96,7 +96,12 @@ public final class PersistentChat {
 		/** time &lt;= 0: no time known (a separator): show no timestamp. */
 		void message(String formatted, long time);
 
-		void sent(String text);
+		/**
+		 * A saved sent line for the up-arrow history. Called oldest first; {@code index} counts from 0 and is where
+		 * the line goes from the OLD end of the history: sends made before the saved ones arrived are newer and must
+		 * stay at the end ({@code history.add(index, text)}).
+		 */
+		void sent(String text, int index);
 	}
 
 	public interface Hud {
@@ -140,14 +145,20 @@ public final class PersistentChat {
 	private volatile Start start;
 	/** Set once the cursors are open: lines saved from then on lie past them, so they are never replayed. */
 	private volatile boolean cursorsOpen;
-	private volatile boolean reading;
+	private final java.util.concurrent.atomic.AtomicBoolean reading = new java.util.concurrent.atomic.AtomicBoolean();
 	/** Lines still to hand to the chat, oldest first (null: the hand-over has not begun). */
 	private volatile List<Entry> pending;
 	private List<String> pendingSent;
 	/** Lines that arrived before the cursors were open: appended once they are, so they lie past the cursors and are never replayed. */
 	private final Object earlyLock = new Object();
 	private final List<Early> early = new ArrayList<Early>();
-	private static final int MAX_EARLY = 20_000;
+	/** Bound on the queued early records, by size (a record's text is up to {@link #MAX_TEXT} chars). */
+	static final int MAX_EARLY_BYTES = 8 * 1024 * 1024;
+	int maxEarlyBytes = MAX_EARLY_BYTES;
+	/** Test hook: runs at the start of the disk read. */
+	volatile Runnable beforeRead;
+	private long earlyBytes;
+	private int earlyDropped;
 
 	private static final class Early {
 		final String kind;
@@ -165,8 +176,15 @@ public final class PersistentChat {
 	private void submit(String kind, long time, JsonObject record) {
 		synchronized (earlyLock) {
 			if (!(restored || cursorsOpen)) {
-				if (early.size() < MAX_EARLY) {
+				// Characters are two bytes in memory; the rest is the record's own overhead.
+				long size = 2L * record.get("m").getAsString().length() + 128;
+				if (earlyBytes + size <= maxEarlyBytes) {
 					early.add(new Early(kind, time, record));
+					earlyBytes += size;
+				} else {
+					if (earlyDropped++ == 0) {
+						log("Chat history: too many lines arrived before the saved history was read; dropping new ones from the archive");
+					}
 				}
 				return;
 			}
@@ -182,6 +200,11 @@ public final class PersistentChat {
 				writer.append(e.kind, e.time, e.record);
 			}
 			early.clear();
+			earlyBytes = 0;
+			if (earlyDropped > 0) {
+				log("Chat history: " + earlyDropped + " lines were not archived (queue full while reading)");
+				earlyDropped = 0;
+			}
 		}
 	}
 
@@ -194,19 +217,19 @@ public final class PersistentChat {
 	}
 
 	private void beginRead() {
-		if (reading || start != null || restored || pending != null) {
+		if (start != null || restored || pending != null || !reading.compareAndSet(false, true)) {
 			return;
 		}
-		reading = true;
 		Thread t = new Thread(new Runnable() {
 			@Override
 			public void run() {
 				try {
 					readStart();
-				} catch (RuntimeException e) {
+				} catch (Throwable e) {
 					log("Could not read chat history: " + e);
+					giveUpReading();
 				} finally {
-					reading = false;
+					reading.set(false);
 				}
 			}
 		}, "arctic-chat-history-read");
@@ -214,9 +237,23 @@ public final class PersistentChat {
 		t.start();
 	}
 
+	/** The read failed unexpectedly: save what was queued and hand over nothing, instead of retrying every frame. */
+	private void giveUpReading() {
+		synchronized (readLock) {
+			openCursors();
+			if (start == null && pending == null && !restored) {
+				start = new Start(new ArrayList<String>(), new ArrayList<Entry>());
+			}
+		}
+	}
+
 	/** The disk half of {@link #restore}: the last sent lines and the last page of chat. */
 	private void readStart() {
 		synchronized (readLock) {
+			Runnable hook = beforeRead;
+			if (hook != null) {
+				hook.run();
+			}
 			if (start != null || restored || pending != null || !enabled()) {
 				return;
 			}
@@ -281,23 +318,26 @@ public final class PersistentChat {
 				beginRead();
 				return true;
 			}
-			start = null;
 			if (lastSent == null && !s.sent.isEmpty()) {
 				lastSent = s.sent.get(s.sent.size() - 1);
 			}
 			loaded = s.messages.size();
 			pendingSent = s.sent;
-			pending = new ArrayList<Entry>(s.messages);
-			if (!pending.isEmpty()) {
-				pending.add(new Entry(0, null, Lang.t("hud.8_previous_session"), true));
+			List<Entry> list = new ArrayList<Entry>(s.messages);
+			if (!list.isEmpty()) {
+				list.add(new Entry(0, null, Lang.t("hud.8_previous_session"), true));
 			}
+			// pending before start is cleared: a read-ahead on another thread always sees one of them set.
+			pending = list;
+			start = null;
 			restoreNanos = 0;
 		}
 		long began = System.nanoTime();
 		restoring = true;
 		try {
+			int index = 0;
 			for (String text : pendingSent) {
-				view.sent(text);
+				view.sent(text, index++);
 			}
 			pendingSent = Collections.emptyList();
 			int from = (int) Math.max(0L, (long) pending.size() - batchSize);
@@ -450,8 +490,12 @@ public final class PersistentChat {
 		pending = null;
 		pendingSent = null;
 		lastSent = null;
+		// The replay is over: nothing saved before the clear may come back, and later lines are saved at once.
+		restored = true;
 		synchronized (earlyLock) {
 			early.clear();
+			earlyBytes = 0;
+			earlyDropped = 0;
 		}
 		writer.drain();
 		int removed = 0;

@@ -90,10 +90,12 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 				public void message(String text, long time) {
 					arctic$add(com.arcticlauncher.mod.ChatHistoryText.decode(text));
 				}
-				public void sent(String text) {
+				public void sent(String text, int index) {
 					// Populate up-arrow history directly: newer games also write command history
-					// from addRecentChat, which must not run while restoring.
-					chat.getRecentChat().add(text);
+					// from addRecentChat, which must not run while restoring. Lines sent before the saved
+					// ones arrived are newer, so the saved ones go in at the old end.
+					java.util.List<String> recent = chat.getRecentChat();
+					recent.add(Math.min(index, recent.size()), text);
 				}
 			});
 		} finally {
@@ -131,7 +133,7 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 				public void message(String text, long time) {
 					arctic$add(com.arcticlauncher.mod.ChatHistoryText.decode(text));
 				}
-				public void sent(String text) {}
+				public void sent(String text, int index) {}
 			});
 			java.util.Collections.rotate(allMessages, -(allMessages.size() - messagesBefore));
 			java.util.Collections.rotate((List) trimmedMessages, -(trimmedMessages.size() - linesBefore));
