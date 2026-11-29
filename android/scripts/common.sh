@@ -5,7 +5,7 @@ set -euo pipefail
 : "${ANDROID_HOME:?set ANDROID_HOME to the Android SDK}"
 NDK_VERSION=29.0.14206865
 NDK="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/$NDK_VERSION}"
-API=32
+API=29
 TRIPLE=aarch64-linux-android
 TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64"
 CC="$TC/bin/$TRIPLE$API-clang"

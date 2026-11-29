@@ -12,8 +12,8 @@ android {
 
     defaultConfig {
         applicationId = "com.arcticlauncher.android"
-        // openjdk/mobile targets Android 12L's bionic (thr_current); see the plan.
-        minSdk = 32
+        // Android 10. Every native lib is checked against the NDK API 29 stubs; see the plan.
+        minSdk = 29
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0-dev"

@@ -128,9 +128,13 @@ crates/arctic-android/        Rust cdylib (JNI) over arctic-core: accounts, inst
 - **Storage**: `DataDirs` points at `Context.getFilesDir()/arctic` (private, no storage
   permission). Sharing worlds, screenshots and mods with the user goes through the Storage
   Access Framework (later).
-- **Minimum Android version**: API 32 (Android 12L), because openjdk/mobile targets that
-  bionic (it uses `thr_current`). Going lower (API 26-31) needs more bionic patches in the
-  JDK. That's possible later.
+- **Minimum Android version**: API 29 (Android 10). Every native lib is built against the NDK
+  API 29 stubs, and none has an undefined symbol above API 29 (checked with `llvm-nm -D`
+  against the NDK's API 29 `libc.so` etc.). The JDK's `Thread::_thr_current` is HotSpot's own
+  TLS, not a bionic symbol, so it doesn't limit the API level. Weak optional symbols
+  (`copy_file_range`, `collector_func_load`) are null on older Android and unused. libffi in
+  `liblwjgl.so` falls back to its non-memfd closure path, since `memfd_create` is API 30.
+  Not run on API 29-31 yet: only the symbol check was done; the qemu harness uses Android 15.
 - **ABI**: `arm64-v8a` only. Every phone that can run this has a 64-bit ARM CPU.
 
 ## Non-permissive pieces (Burak decides)
@@ -205,7 +209,7 @@ run end to end as one script yet. The others ran exactly as committed.
 ## v0 status (first session, 2026-11-29)
 
 Built on ovh1: `/home/claude/android-out/arctic-debug.apk` (debug-signed, arm64-v8a,
-minSdk 32, 64 MB: the runtime zip is 42 MB, JDK 114 MB unpacked).
+minSdk 29, 55 MB: the runtime zip is 42 MB, JDK 114 MB unpacked).
 
 **There is no arm64 phone or KVM on ovh1, so nothing here has run on a real device.** We
 verified it with a harness instead: `qemu-aarch64` user mode runs our arm64 binaries against
@@ -228,8 +232,7 @@ the bionic libc/linker and system libraries from Google's own Android 15 arm64 s
    Vulkan driver, AAudio sound, and touch controls. Expect fixes.
 2. Performance: zero-copy presentation (Zink → `AHardwareBuffer` → SurfaceControl) in place
    of the `glReadPixels` copy. Then tune the render scale and Sodium settings for phones.
-3. JDK: port to jdk25u for releases (above). Lower minSdk below 32 if Burak wants older
-   phones (more bionic patches).
+3. JDK: port to jdk25u for releases (above). Test on an Android 10/11 phone (minSdk is 29).
 4. Narrator/JNA: Minecraft's narrator fails to load on Android (desktop JNA natives). That's
    harmless, but an Android `libjnidispatch` (JNA is Apache-2.0) would let mods that use
    JNA work.
