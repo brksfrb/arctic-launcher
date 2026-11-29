@@ -6,6 +6,7 @@
 //! too (untracked). Disabled mods are renamed to `*.jar.disabled`, which is
 //! what loaders ignore.
 
+pub mod builtin;
 pub mod datapack;
 pub mod discovery;
 mod exact;
