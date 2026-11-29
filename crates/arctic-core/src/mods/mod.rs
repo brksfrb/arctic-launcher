@@ -338,10 +338,27 @@ fn install_selected(
     let mods = with_project_info(mods);
 
     download_all("Downloading mods", jobs, progress)?;
-    let updated = record(&current, &mods, mods_dir)?;
-    updated.save(index)?;
-    duplicates::remove_leftovers(mods_dir, &mods);
+    finish_install(&current, &mods, mods_dir, index, progress)?;
     Ok(mods)
+}
+
+/// After the downloads: record the mods in the index, then move other copies
+/// of the same mods (old versions, hand-added jars) to the backup folder and
+/// drop them from the index too.
+fn finish_install(
+    current: &ModIndex,
+    mods: &[InstalledMod],
+    mods_dir: &Path,
+    index: &Path,
+    progress: Progress,
+) -> Result<()> {
+    record(current, mods, mods_dir)?.save(index)?;
+    let removed = duplicates::remove_leftovers(mods_dir, mods);
+    if !removed.is_empty() {
+        removed.forget_in(index)?;
+        progress(ProgressInfo::stage(&removed.notice()));
+    }
+    Ok(())
 }
 
 /// A project that couldn't be installed, and why.
@@ -368,8 +385,7 @@ pub fn install_many(
     let (mods, jobs) = prepare(&plan, mods_dir)?;
     let mods = with_project_info(mods);
     download_all("Downloading mods", jobs, progress)?;
-    record(&current, &mods, mods_dir)?.save(index)?;
-    duplicates::remove_leftovers(mods_dir, &mods);
+    finish_install(&current, &mods, mods_dir, index, progress)?;
     Ok((mods, failed))
 }
 

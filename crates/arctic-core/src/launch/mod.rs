@@ -747,7 +747,14 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
     };
     // Two jars of one mod stop Fabric/Forge at startup: settle them now, or say which files.
     if loader.is_some() {
-        crate::mods::duplicates::resolve_before_launch(&game_dir.join("mods"))?;
+        let removed = crate::mods::duplicates::resolve_before_launch(&game_dir.join("mods"))?;
+        if !removed.is_empty() {
+            let index = crate::mods::index_path(&req.dirs.instance_dir(&req.instance.id));
+            if let Err(e) = removed.forget_in(&index) {
+                log::warn!("mod index after removing duplicates: {e}");
+            }
+            progress(ProgressInfo::stage(&removed.notice()));
+        }
     }
     // The Arctic sign-in (a network round trip) runs while the game files are checked.
     let session = share_session.then(|| start_cosmetics_session(req, game_dir));
