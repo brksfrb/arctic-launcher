@@ -58,6 +58,10 @@ final class SelfTest {
 		//#endif
 		//#endif
 		//#if DEV
+		if ("hudcard".equals(System.getProperty("arctic.selftest"))) {
+			HudCardTest.start();
+			return;
+		}
 		if ("chat-history".equals(System.getProperty("arctic.selftest"))) {
 			ChatHistoryProof.start();
 			return;
