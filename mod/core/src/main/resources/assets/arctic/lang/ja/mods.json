@@ -827,5 +827,9 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arcticメニューを開閉するキーです。",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraftの操作設定のArcticにも表示されます。Escで初期のキーに戻ります。",
   "mods.recent": "最近",
-  "mods.armor_hider_detail": "自分の視点では非表示です。"
+  "mods.armor_hider_detail": "自分の視点では非表示です。",
+  "mods.alignment": "文字の配置",
+  "mods.left": "左",
+  "mods.center": "中央",
+  "mods.right": "右"
 }

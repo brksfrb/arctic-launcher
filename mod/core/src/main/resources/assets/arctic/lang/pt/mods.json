@@ -827,5 +827,9 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "A tecla que abre e fecha o menu do Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Também nos Controles do Minecraft, em Arctic. Esc restaura a tecla padrão.",
   "mods.recent": "Recentes",
-  "mods.armor_hider_detail": "Oculto da sua visão."
+  "mods.armor_hider_detail": "Oculto da sua visão.",
+  "mods.alignment": "Alinhamento do texto",
+  "mods.left": "Esquerda",
+  "mods.center": "Centro",
+  "mods.right": "Direita"
 }

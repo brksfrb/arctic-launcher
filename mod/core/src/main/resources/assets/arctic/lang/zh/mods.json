@@ -827,5 +827,9 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "打开和关闭 Arctic 菜单的按键。",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "也可在 Minecraft 的控制设置中的 Arctic 分类里修改。按 Esc 恢复默认按键。",
   "mods.recent": "最近",
-  "mods.armor_hider_detail": "在你的视角中隐藏。"
+  "mods.armor_hider_detail": "在你的视角中隐藏。",
+  "mods.alignment": "文字对齐",
+  "mods.left": "左",
+  "mods.center": "居中",
+  "mods.right": "右"
 }

@@ -827,5 +827,9 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Клавиша, которая открывает и закрывает меню Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Также в управлении Minecraft, в разделе Arctic. Esc возвращает клавишу по умолчанию.",
   "mods.recent": "Недавние",
-  "mods.armor_hider_detail": "Скрыто из вашего вида."
+  "mods.armor_hider_detail": "Скрыто из вашего вида.",
+  "mods.alignment": "Выравнивание текста",
+  "mods.left": "Слева",
+  "mods.center": "По центру",
+  "mods.right": "Справа"
 }

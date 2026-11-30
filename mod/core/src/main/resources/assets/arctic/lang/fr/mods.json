@@ -827,5 +827,9 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "La touche qui ouvre et ferme le menu Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Aussi dans les Commandes de Minecraft, sous Arctic. Échap rétablit la touche par défaut.",
   "mods.recent": "Récents",
-  "mods.armor_hider_detail": "Masqué de votre vue."
+  "mods.armor_hider_detail": "Masqué de votre vue.",
+  "mods.alignment": "Alignement du texte",
+  "mods.left": "Gauche",
+  "mods.center": "Centre",
+  "mods.right": "Droite"
 }

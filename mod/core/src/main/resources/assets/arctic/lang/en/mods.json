@@ -827,5 +827,9 @@
   "mods.enchant_value.piercing": "Passes through up to {0} targets",
   "mods.menu_key": "Menu Key",
   "mods.which_key_opens_and_closes_the_arctic_menu": "The key that opens and closes the Arctic menu.",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Also in Minecraft's Controls, under Arctic. Esc restores the default key."
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Also in Minecraft's Controls, under Arctic. Esc restores the default key.",
+  "mods.alignment": "Text alignment",
+  "mods.left": "Left",
+  "mods.center": "Center",
+  "mods.right": "Right"
 }
