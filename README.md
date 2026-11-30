@@ -7,7 +7,7 @@
 <p align="center">
   A Minecraft launcher with the Arctic Client built in.<br>
   The launcher runs every release, with mod loaders, mods, modpacks, accounts, servers and friends.<br>
-  The client adds 128 built-in mods, including 53 HUD widgets, plus Polarium, replays, cosmetics and voice.
+  The client adds 128 built-in mods, including 53 HUD widgets (52 on 1.8.9), plus Polarium, replays, cosmetics and voice.
 </p>
 
 <p align="center">
@@ -58,7 +58,7 @@ Press Right Shift in game for the client menu. The client is on by default for V
 
 ### Client mods
 
-The Mods screen on current versions lists **128 built-in mods, including 53 HUD widgets**: every tile `ModCatalog` shows there. 1.8.9 also has 1.7 Animations, which is not in that 128. A version with no hook for a mod leaves that tile off, so an older version can show fewer. The names below are those tiles, in the category the screen uses.
+The Mods screen on current versions lists **128 built-in mods, including 53 HUD widgets** (52 on 1.8.9, see below): every tile `ModCatalog` shows there. 1.8.9 also has 1.7 Animations, which is not in that 128. A version with no hook for a mod leaves that tile off, so an older version can show fewer. The names below are those tiles, in the category the screen uses.
 
 **Combat (6).** Combat Feedback (hit marker, hit and kill sounds, low-health warning), Attack Range Indicator, Hitboxes, Hit Color, TNT Timer, Low Durability.
 
@@ -86,7 +86,7 @@ Those groups are 75 tiles. With the 53 HUD widgets, that is 128.
 
 ### HUD widgets
 
-These **53 HUD widgets** are part of the 128. Minimap, Cooldowns, Horse stats, Scoreboard and Boss bar are the ones a version can omit. Four looks, named Arctic, Clean, Minimal and Rainbow, apply to every widget at once. Widgets line up on their own and snap when you move them. The server scoreboard and boss bar move, resize and hide the same way.
+There are **53 HUD widgets**, all part of the 128. 1.8.9 has no Cooldowns widget, so it has 52. Four looks, named Arctic, Clean, Minimal and Rainbow, apply to every widget at once. Widgets line up on their own and snap when you move them. The server scoreboard and boss bar move, resize and hide the same way.
 
 **Performance (13).** FPS, Ping, TPS, Frame time, 1% low, CPU, PC CPU, PC RAM, Alloc, GPU, VRAM, Memory, Entities.
 
