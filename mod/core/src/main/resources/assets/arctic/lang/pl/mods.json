@@ -76,7 +76,7 @@
   "mods.block_mode.timed_note": "Pierwsze kliknięcie jest blokowane przez ustalony czas, potem kliknięcia przechodzą. Zmiana lub naprawa przedmiotu uzbraja blokadę ponownie.",
   "mods.block_outline": "Obrys bloku",
   "mods.block_using_low_items": "Blokuj użycie przy niskiej wytrzymałości",
-  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Zablokowane machnięcia i kliknięcia są anulowane u ciebie, zanim dotrą do serwera. Zbroja daje tylko ostrzeżenie, nigdy blokady.",
+  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Zablokowane machnięcia i kliknięcia są anulowane u ciebie, zanim dotrą do serwera, zgodnie z trybem blokady powyżej. Zbroja daje tylko ostrzeżenie, nigdy blokady.",
   "mods.blur": "Rozmycie",
   "mods.blur.high": "Wysokie",
   "mods.blur.low": "Niskie",

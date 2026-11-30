@@ -76,7 +76,7 @@
   "mods.block_mode.timed_note": "첫 클릭을 설정한 시간 동안 차단한 뒤 클릭을 통과시킵니다. 아이템을 바꾸거나 수리하면 다시 작동합니다.",
   "mods.block_outline": "블록 외곽선",
   "mods.block_using_low_items": "내구도 낮으면 사용 차단",
-  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "차단된 휘두르기와 클릭은 서버에 도달하기 전에 내 쪽에서 취소됩니다. 갑옷은 경고만 하고 차단하지 않습니다.",
+  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "차단된 휘두르기와 클릭은 위의 차단 모드에 따라 서버에 도달하기 전에 내 쪽에서 취소됩니다. 갑옷은 경고만 하고 차단하지 않습니다.",
   "mods.blur": "흐림",
   "mods.blur.high": "높음",
   "mods.blur.low": "낮음",

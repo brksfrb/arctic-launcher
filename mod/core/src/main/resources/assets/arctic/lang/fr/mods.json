@@ -76,7 +76,7 @@
   "mods.block_mode.timed_note": "Le premier clic est bloqué pendant la durée choisie, puis les clics passent. Changer ou réparer l'objet réarme le blocage.",
   "mods.block_outline": "Contour de bloc",
   "mods.block_using_low_items": "Bloquer l'usage si usé",
-  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Les coups et clics bloqués sont annulés chez vous avant d'atteindre le serveur. L'armure ne fait que prévenir, jamais bloquer.",
+  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Les coups et clics bloqués sont annulés chez vous avant d'atteindre le serveur, selon le mode de blocage ci-dessus. L'armure ne fait que prévenir, jamais bloquer.",
   "mods.blur": "Flou",
   "mods.blur.high": "Élevé",
   "mods.blur.low": "Faible",

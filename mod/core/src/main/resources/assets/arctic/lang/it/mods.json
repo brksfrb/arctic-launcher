@@ -76,7 +76,7 @@
   "mods.block_mode.timed_note": "Il primo clic è bloccato per il tempo impostato, poi i clic passano. Cambiare o riparare l'oggetto riarma il blocco.",
   "mods.block_outline": "Contorno blocchi",
   "mods.block_using_low_items": "Blocca l'uso se quasi rotto",
-  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Colpi e clic bloccati vengono annullati sul tuo client prima di raggiungere il server. L'armatura dà solo l'avviso, mai il blocco.",
+  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Colpi e clic bloccati vengono annullati sul tuo client prima di raggiungere il server, secondo la modalità di blocco qui sopra. L'armatura dà solo l'avviso, mai il blocco.",
   "mods.blur": "Sfocatura",
   "mods.blur.high": "Alta",
   "mods.blur.low": "Bassa",

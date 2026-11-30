@@ -92,6 +92,18 @@ class DurabilityWatchTest {
 	}
 
 	@Test
+	void itemsScopeIgnoresDiamondOnly() {
+		ClientConfig c = new ClientConfig();
+		c.durabilityPercent = 20;
+		c.durabilityDiamondOnly = true;
+		c.durabilityScope = DurabilityWatch.SCOPE_ITEMS;
+		c.durabilityItems = "iron_sword";
+		List<Object[]> rows = new java.util.ArrayList<>();
+		rows.add(new Object[] {"Sword", 20, 100, "mainhand", "other", "iron_sword"});
+		assertEquals(1, new DurabilityWatch().scan(rows, c).size());
+	}
+
+	@Test
 	void useBlockOnlyForTheHeldItemBelowTheThreshold() {
 		ClientConfig c = new ClientConfig();
 		List<Object[]> rows = holding(row("Sword", 5, 100, "mainhand", "other"));
@@ -120,6 +132,8 @@ class DurabilityWatchTest {
 		assertEquals(DurabilityWatch.TOOL, DurabilityWatch.kinds("iron_pickaxe"));
 		assertEquals(DurabilityWatch.WEAPON, DurabilityWatch.kinds("diamond_sword"));
 		assertEquals(DurabilityWatch.WEAPON, DurabilityWatch.kinds("bow"));
+		assertEquals(DurabilityWatch.WEAPON, DurabilityWatch.kinds("iron_spear"));
+		assertEquals(DurabilityWatch.WEAPON, DurabilityWatch.kinds("netherite_spear"));
 		assertEquals(DurabilityWatch.TOOL | DurabilityWatch.WEAPON, DurabilityWatch.kinds("iron_axe"));
 		assertEquals(DurabilityWatch.ARMOR, DurabilityWatch.kinds("netherite_boots"));
 		assertEquals(DurabilityWatch.OTHER, DurabilityWatch.kinds("shield"));

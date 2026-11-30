@@ -76,7 +76,7 @@
   "mods.block_mode.timed_note": "最初のクリックを設定した時間だけブロックし、その後は通します。アイテムを持ち替えるか修理すると再び有効になります。",
   "mods.block_outline": "ブロックの枠線",
   "mods.block_using_low_items": "耐久が低いと使用をブロック",
-  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "ブロックされたスイングやクリックは、サーバーに届く前にあなたの側で取り消されます。防具は警告のみで、ブロックはされません。",
+  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "ブロックされたスイングやクリックは、上のブロックモードに従い、サーバーに届く前にあなたの側で取り消されます。防具は警告のみで、ブロックはされません。",
   "mods.blur": "ブラー",
   "mods.blur.high": "強",
   "mods.blur.low": "弱",

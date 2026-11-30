@@ -76,7 +76,7 @@
   "mods.block_mode.timed_note": "第一次点击会在设定时间内被拦截,之后点击会通过。更换或修复物品后会重新生效。",
   "mods.block_outline": "方块轮廓",
   "mods.block_using_low_items": "耐久低时禁止使用",
-  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "被禁用的挥动和点击会在你这一端取消，不会发送到服务器。盔甲只提示，不会被禁用。",
+  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "被禁用的挥动和点击会按上方的阻止模式在你这一端取消，不会发送到服务器。盔甲只提示，不会被禁用。",
   "mods.blur": "模糊",
   "mods.blur.high": "高",
   "mods.blur.low": "低",

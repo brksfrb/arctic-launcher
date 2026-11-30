@@ -76,7 +76,7 @@
   "mods.block_mode.timed_note": "The first click is blocked for the set time, then clicks go through. Swapping or repairing the item arms it again.",
   "mods.block_outline": "Block Outline",
   "mods.block_using_low_items": "Block use when low",
-  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Blocked swings and clicks are cancelled on your side before they reach the server. Armor is only warned about, never blocked.",
+  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Blocked swings and clicks are cancelled on your side before they reach the server, following the block mode above. Armor is only warned about, never blocked.",
   "mods.blur": "Blur",
   "mods.blur.high": "High",
   "mods.blur.low": "Low",

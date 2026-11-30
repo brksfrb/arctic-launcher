@@ -398,9 +398,11 @@ final class ModCatalog {
 					f.note(Lang.t(c.durabilityBlockMode == DurabilityWatch.MODE_ONCE ? "mods.block_mode.once_note"
 							: c.durabilityBlockMode == DurabilityWatch.MODE_TIMED ? "mods.block_mode.timed_note" : "mods.block_mode.full_note"));
 					final boolean netherite = p.hasNetherite();
-					f.toggle(Lang.t(netherite ? "mods.diamond_netherite_only" : "mods.diamond_only"),
-							Lang.t(netherite ? "mods.only_diamond_and_netherite_gear_counts_for_the_pop" : "mods.only_diamond_gear_counts_for_the_pop_up_and_the"),
-							() -> c.durabilityDiamondOnly, on -> c.durabilityDiamondOnly = on);
+					if (c.durabilityScope != DurabilityWatch.SCOPE_ITEMS) {
+						f.toggle(Lang.t(netherite ? "mods.diamond_netherite_only" : "mods.diamond_only"),
+								Lang.t(netherite ? "mods.only_diamond_and_netherite_gear_counts_for_the_pop" : "mods.only_diamond_gear_counts_for_the_pop_up_and_the"),
+								() -> c.durabilityDiamondOnly, on -> c.durabilityDiamondOnly = on);
+					}
 					f.choice(Lang.t("mods.applies_to"), new String[] {Lang.t("mods.applies_to.all"), Lang.t("mods.applies_to.types"),
 							Lang.t("mods.applies_to.items")}, () -> c.durabilityScope, v -> c.durabilityScope = v);
 					if (c.durabilityScope == DurabilityWatch.SCOPE_TYPES) {

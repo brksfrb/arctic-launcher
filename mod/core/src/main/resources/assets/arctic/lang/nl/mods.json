@@ -76,7 +76,7 @@
   "mods.block_mode.timed_note": "De eerste klik wordt de ingestelde tijd geblokkeerd, daarna gaan klikken door. Wisselen of repareren zet de blokkade weer klaar.",
   "mods.block_outline": "Blokomlijning",
   "mods.block_using_low_items": "Gebruik blokkeren bij lage duurzaamheid",
-  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Geblokkeerde zwaaien en klikken worden bij jou geannuleerd voordat ze de server bereiken. Harnas geeft alleen een waarschuwing, nooit een blokkade.",
+  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Geblokkeerde zwaaien en klikken worden bij jou geannuleerd voordat ze de server bereiken, volgens de blokkeermodus hierboven. Harnas geeft alleen een waarschuwing, nooit een blokkade.",
   "mods.blur": "Vervaging",
   "mods.blur.high": "Hoog",
   "mods.blur.low": "Laag",

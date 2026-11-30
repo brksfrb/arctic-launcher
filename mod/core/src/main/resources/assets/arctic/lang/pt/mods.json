@@ -76,7 +76,7 @@
   "mods.block_mode.timed_note": "O primeiro clique é bloqueado pelo tempo definido e depois os cliques passam. Trocar ou reparar o item rearma o bloqueio.",
   "mods.block_outline": "Contorno do bloco",
   "mods.block_using_low_items": "Bloquear uso com pouca durabilidade",
-  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Golpes e cliques bloqueados são cancelados no seu lado antes de chegar ao servidor. Armadura só avisa, nunca bloqueia.",
+  "mods.blocked_swings_and_clicks_are_cancelled_on_your": "Golpes e cliques bloqueados são cancelados no seu lado antes de chegar ao servidor, conforme o modo de bloqueio acima. Armadura só avisa, nunca bloqueia.",
   "mods.blur": "Desfoque",
   "mods.blur.high": "Alto",
   "mods.blur.low": "Baixo",

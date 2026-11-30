@@ -54,7 +54,7 @@ public final class DurabilityWatch {
 	static boolean lowRow(Object[] item, ClientConfig c) {
 		String tier = item.length > 4 ? (String) item[4] : null;
 		String path = item.length > 5 ? (String) item[5] : null;
-		return watched(tier, c.durabilityDiamondOnly) && inScope(path, c) && low((Integer) item[1], (Integer) item[2], c.durabilityPercent);
+		return (c.durabilityScope == SCOPE_ITEMS || watched(tier, c.durabilityDiamondOnly)) && inScope(path, c) && low((Integer) item[1], (Integer) item[2], c.durabilityPercent);
 	}
 
 	public static final int TOOL = 1;
@@ -85,7 +85,7 @@ public final class DurabilityWatch {
 		if (path.endsWith("_helmet") || path.endsWith("_chestplate") || path.endsWith("_leggings") || path.endsWith("_boots")) {
 			k |= ARMOR;
 		}
-		if (path.endsWith("_sword") || path.equals("bow") || path.equals("crossbow") || path.equals("trident") || path.equals("mace")
+		if (path.endsWith("_sword") || path.equals("bow") || path.equals("crossbow") || path.equals("trident") || path.equals("mace") || path.endsWith("_spear")
 				|| path.endsWith("_axe") && !path.endsWith("_pickaxe")) {
 			k |= WEAPON;
 		}
