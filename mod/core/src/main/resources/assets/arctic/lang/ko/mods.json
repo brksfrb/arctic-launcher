@@ -76,6 +76,7 @@
   "mods.blur_mode.turn_move": "회전 + 이동",
   "mods.blur_mode.turning": "회전할 때",
   "mods.boat_look": "보트 시점",
+  "mods.boat_look_already_free": "1.8.9에서는 보트에서도 이미 주변을 모두 둘러볼 수 있고 보트는 바라보는 방향으로 가므로 여기서 켤 것이 없습니다. 1.9부터는 바닐라가 보트에서 고개를 돌릴 수 있는 범위를 제한하며, 보트 시점이 카메라를 자유롭게 해 줍니다.",
   "mods.boat_look_note": "카메라만 바뀝니다. 서버로 보내는 방향은 바닐라 제한 안에 머물고 보트 조종도 그대로입니다. 기본값은 꺼짐. 1.9 이상 대상이며 1.8.9에는 제한이 없습니다. 프리룩/스냅룩을 누르고 있는 동안에는 그쪽이 우선합니다.",
   "mods.blur_the_world_behind_menus_the_inventory_and_the": "메뉴, 인벤토리, 일시정지 화면 뒤의 세계를 흐리게 합니다",
   "mods.bold": "굵게",

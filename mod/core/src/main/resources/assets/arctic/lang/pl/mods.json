@@ -76,6 +76,7 @@
   "mods.blur_mode.turn_move": "Obrót + ruch",
   "mods.blur_mode.turning": "Przy obrocie",
   "mods.boat_look": "Rozglądanie w łodzi",
+  "mods.boat_look_already_free": "W 1.8.9 z łódki już można rozejrzeć się dookoła, a łódka płynie tam, gdzie patrzysz, więc nie ma tu czego włączać. Od 1.9 vanilla ogranicza, jak daleko obrócisz głowę w łódce, a Rozglądanie w łodzi uwalnia kamerę.",
   "mods.boat_look_note": "Tylko kamera: kierunek widziany przez serwer mieści się w limicie vanilli, a łódź steruje się jak zwykle. Domyślnie wyłączone. Od wersji 1.9; 1.8.9 nie ma limitu. Freelook i Snaplook mają pierwszeństwo, gdy są przytrzymane.",
   "mods.blur_the_world_behind_menus_the_inventory_and_the": "Rozmywa świat za menu, ekwipunkiem i ekranem pauzy",
   "mods.bold": "Pogrubienie",

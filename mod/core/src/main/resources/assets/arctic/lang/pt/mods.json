@@ -76,6 +76,7 @@
   "mods.blur_mode.turn_move": "Girar + mover",
   "mods.blur_mode.turning": "Ao girar",
   "mods.boat_look": "Visão no barco",
+  "mods.boat_look_already_free": "No 1.8.9 já dá para olhar em volta por completo num barco, e o barco vai para onde você olha, então não há nada para ativar aqui. A partir do 1.9, o vanilla limita quanto você vira a cabeça num barco, e a Visão no barco libera a câmera.",
   "mods.boat_look_note": "Só a câmera: a direção enviada ao servidor fica dentro do limite do vanilla e o barco é conduzido como sempre. Desligado por padrão. A partir da 1.9; a 1.8.9 não tem limite. Freelook e Snaplook têm prioridade enquanto estiverem pressionados.",
   "mods.blur_the_world_behind_menus_the_inventory_and_the": "Desfoca o mundo atrás dos menus, do inventário e da pausa",
   "mods.bold": "Negrito",

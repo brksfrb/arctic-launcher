@@ -76,6 +76,7 @@
   "mods.blur_mode.turn_move": "Drehen + Bewegen",
   "mods.blur_mode.turning": "Beim Drehen",
   "mods.boat_look": "Boot-Blick",
+  "mods.boat_look_already_free": "In 1.8.9 kannst du dich im Boot schon ganz umsehen, und das Boot fährt in deine Blickrichtung, daher gibt es hier nichts einzuschalten. Ab 1.9 begrenzt Vanilla, wie weit du im Boot den Kopf drehst, und Boot-Blick gibt die Kamera frei.",
   "mods.boat_look_note": "Nur die Kamera: Deine Blickrichtung für den Server bleibt im Rahmen von Vanilla, und das Boot lenkt wie gewohnt. Standardmäßig aus. Ab 1.9; 1.8.9 hat keine Begrenzung. Freelook oder Snaplook übernehmen, solange sie gehalten werden.",
   "mods.blur_the_world_behind_menus_the_inventory_and_the": "Verwischt die Welt hinter Menüs, Inventar und Pausenbildschirm",
   "mods.bold": "Fett",
