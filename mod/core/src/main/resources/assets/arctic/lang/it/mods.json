@@ -800,5 +800,7 @@
   "mods.enchant_value.piercing": "Attraversa fino a {0} bersagli",
   "mods.menu_key": "Tasto del menu",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Il tasto che apre e chiude il menu di Arctic.",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Anche nei Controlli di Minecraft, sotto Arctic. Esc ripristina il tasto predefinito."
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Anche nei Controlli di Minecraft, sotto Arctic. Esc ripristina il tasto predefinito.",
+  "mods.recent": "Recenti",
+  "mods.armor_hider_detail": "Nascosto alla tua vista."
 }

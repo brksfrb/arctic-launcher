@@ -800,5 +800,7 @@
   "mods.enchant_value.piercing": "最多穿透 {0} 个目标",
   "mods.menu_key": "菜单键",
   "mods.which_key_opens_and_closes_the_arctic_menu": "打开和关闭 Arctic 菜单的按键。",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "也可在 Minecraft 的控制设置中的 Arctic 分类里修改。按 Esc 恢复默认按键。"
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "也可在 Minecraft 的控制设置中的 Arctic 分类里修改。按 Esc 恢复默认按键。",
+  "mods.recent": "最近",
+  "mods.armor_hider_detail": "在你的视角中隐藏。"
 }

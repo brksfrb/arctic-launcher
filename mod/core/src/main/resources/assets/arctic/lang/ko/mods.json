@@ -800,5 +800,7 @@
   "mods.enchant_value.piercing": "최대 {0}개의 대상을 관통함",
   "mods.menu_key": "메뉴 키",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arctic 메뉴를 열고 닫는 키입니다.",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraft 조작 설정의 Arctic 항목에서도 바꿀 수 있습니다. Esc를 누르면 기본 키로 돌아갑니다."
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraft 조작 설정의 Arctic 항목에서도 바꿀 수 있습니다. Esc를 누르면 기본 키로 돌아갑니다.",
+  "mods.recent": "최근",
+  "mods.armor_hider_detail": "내 시점에서 숨겨집니다."
 }
