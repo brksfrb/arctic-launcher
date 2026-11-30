@@ -726,7 +726,8 @@ fn install_wanted(
         }
     }
     progress(crate::ProgressInfo::stage("Finding mods"));
-    let (plan, failed) = super::plan_many(ids, game_version, LoaderKind::Fabric, &existing);
+    let (plan, failed) =
+        super::plan_many(ids, game_version, LoaderKind::Fabric, &existing, &mods_dir);
     let installed = dependencies::install_plan(&plan, &current, game_dir, progress, |_| Ok(()))?;
     Ok((installed, failed))
 }

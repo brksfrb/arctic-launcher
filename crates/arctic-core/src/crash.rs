@@ -243,6 +243,9 @@ const RULES: &[Rule] = &[
                     re.captures(line).map(|c| {
                         let first = name(&c[1]);
                         let second = name(&c[2]);
+                        if let Some(d) = managed_version_mismatch(&first, &second) {
+                            return d;
+                        }
                         Diagnosis::new(
                             format!("{first} and {second} don't work together"),
                             format!("{first} doesn't work alongside {second}. Remove one of them."),
@@ -261,6 +264,9 @@ const RULES: &[Rule] = &[
             let hint = update_hint(text).map_or_else(String::new, |h| {
                 format!(" Fabric Loader suggests: {h}. Otherwise remove one of them.")
             });
+            if let Some(d) = managed_version_mismatch(&c[1], &c[3]) {
+                return d;
+            }
             Diagnosis::new(
                 format!("{} and {} don't work together", &c[1], &c[3]),
                 if hint.is_empty() {
@@ -1179,6 +1185,20 @@ pub fn unexplained_exit(text: &str, code: i32) -> Option<Diagnosis> {
         detail,
         Vec::new(),
     ))
+}
+
+/// Sodium and Iris are both installed by Arctic (Performance, shaders) and only clash by version
+/// (Sodium declares `breaks iris <=X`); Arctic picks a matching pair itself on the next launch.
+fn managed_version_mismatch(a: &str, b: &str) -> Option<Diagnosis> {
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    let iris = |n: &str| n == "iris" || n.starts_with("iris ");
+    ((a == "sodium" && iris(&b)) || (b == "sodium" && iris(&a))).then(|| {
+        Diagnosis::new(
+            "Sodium and Iris versions don't match",
+            "This Sodium build doesn't work with this Iris build. It's a version mismatch in the mods Arctic manages, not a problem with your setup. Arctic will pick a compatible Sodium and Iris automatically the next time you launch, so there's nothing to remove.",
+            vec!["Sodium".to_owned(), "Iris".to_owned()],
+        )
+    })
 }
 
 /// The final Reason lists failed constraints; Immediate reason can also include satisfied ones.
@@ -6565,6 +6585,24 @@ Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.even
             assert!(!d.repair);
             assert_eq!(d.fix, None);
         }
+    }
+
+    #[test]
+    fn sodium_iris_mismatch_says_arctic_will_fix_it_but_vulkanmod_stays_a_removal() {
+        let iris = "[main/INFO] Reason: [NEG_HARD_DEP sodium 0.9.3+mc26.3 {breaks iris @ [<=1.12.0]}]\n\tMod 'Sodium' (sodium) 0.9.3+mc26.3 is incompatible with ...";
+        let fabric = "\t - Mod 'Sodium' (sodium) 0.9.3+mc26.3 is incompatible with version 1.12.0 or earlier of mod 'Iris' (iris), yet a conflicting version is present: 1.11.7+mc26.3!";
+        for log in [iris, fabric] {
+            let d = diagnose(log).unwrap();
+            assert_eq!(d.title, "Sodium and Iris versions don't match");
+            assert!(
+                d.detail.contains("Arctic will pick a compatible"),
+                "{}",
+                d.detail
+            );
+            assert!(!d.detail.contains("Remove one"), "{}", d.detail);
+        }
+        let d = diagnose(VULKAN_SODIUM_CONFLICT).unwrap();
+        assert!(d.detail.ends_with("Remove one of them."));
     }
 
     #[test]

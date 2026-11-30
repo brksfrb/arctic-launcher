@@ -149,8 +149,13 @@ fn install_missing(
     let mods_dir = game_dir.join("mods");
     let current = ModIndex::load(&index_path(game_dir))?;
     let existing = mods::installed_projects(&current, &mods_dir);
-    let (mut plan, mut failed) =
-        mods::plan_many(&[project], game_version, LoaderKind::Fabric, &existing);
+    let (mut plan, mut failed) = mods::plan_many(
+        &[project],
+        game_version,
+        LoaderKind::Fabric,
+        &existing,
+        &mods_dir,
+    );
     if let Some((_, error)) = failed.pop() {
         return Err(error);
     }
