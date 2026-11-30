@@ -423,6 +423,16 @@ impl Tasks {
         });
     }
 
+    /// Send the notice's optional "Why not Arctic?" answer (nothing happens if it fails).
+    pub fn send_why_not(&self, payload: serde_json::Value) {
+        self.run(move |_| {
+            let base = arctic_core::cosmetics::base_url();
+            if let Err(e) = arctic_core::cosmetics::send_why_not(&base, &payload) {
+                log::debug!("could not send the answer: {e}");
+            }
+        });
+    }
+
     /// Send a log to the staff in the background (names and folders are taken out first).
     pub fn send_log(&self, source: String, game: String, text: String) {
         self.run(move |t| {
