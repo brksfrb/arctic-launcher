@@ -208,6 +208,24 @@ pub(super) fn pick_version<'a>(
         })
 }
 
+/// Every compatible version, best first (the order `pick_version` chooses by).
+pub(super) fn ranked_versions<'a>(
+    versions: &'a [Version],
+    loaders: &[&str],
+    game_version: &str,
+) -> Vec<&'a Version> {
+    let mut ranked: Vec<&Version> = versions
+        .iter()
+        .filter(|v| v.is_compatible(loaders, game_version) && v.primary_file().is_some())
+        .collect();
+    ranked.sort_by(|a, b| {
+        channel_rank(&a.version_type)
+            .cmp(&channel_rank(&b.version_type))
+            .then_with(|| b.date_published.cmp(&a.date_published))
+    });
+    ranked
+}
+
 /// Loaders whose mods run on `loader`. Quilt loads Fabric mods, which is
 /// also what Modrinth's own app assumes. Fabric before 1.14 is Legacy Fabric, whose mods
 /// Modrinth files under "legacy-fabric" (Legacy OptiFabric, say).
