@@ -538,13 +538,26 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	}
 
 	/**
-	 * While you ride a mount that makes the game hide your hunger bar (any living mount; survival or adventure
-	 * only): {the mount's max health, 1 when the game also swaps the XP bar for the jump bar (else 0), XP progress
-	 * 0 to 1, XP level}. Null when not riding such a mount, or this version doesn't tell.
+	 * While you ride and the game hides your hunger bar (survival or adventure only): {the mount's max health
+	 * (0 when the game draws no mount hearts, as on 1.8.9's boats), 1 when the game also swaps the XP bar for the
+	 * jump bar (else 0), your max health plus absorption, your armor}. Null when not riding such a mount, or this
+	 * version doesn't tell.
 	 */
 	default float[] mountedBars() {
 		return null;
 	}
+
+	/**
+	 * Draw the game's own hunger bar (its sprites, hunger-effect look and shake) with its icons' top at {@code top}
+	 * and its right edge at {@code right}, through the game's own code where the version has a method for it.
+	 * False when this version can't.
+	 */
+	default boolean vanillaFood(com.arcticlauncher.client.gfx.Gfx g, int top, int right) {
+		return false;
+	}
+
+	/** Draw the game's own XP bar and level, {@code shift} pixels higher than the game puts them. */
+	default void vanillaXp(com.arcticlauncher.client.gfx.Gfx g, int shift) {}
 
 	/**
 	 * The food in your hand (main hand, else off hand) as {hunger it gives, saturation it adds}, or null when it

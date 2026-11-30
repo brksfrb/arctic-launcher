@@ -1068,7 +1068,19 @@ public final class LegacyPlatform implements Platform {
 		//#else
 		boolean jumps = mount instanceof net.minecraft.entity.passive.HorseBaseEntity;
 		//#endif
-		return new float[] {((LivingEntity) mount).getMaxHealth(), jumps ? 1f : 0f, mc.player.experienceProgress, mc.player.experienceLevel};
+		// As the game lays out your hearts: max health plus absorption (rounded up from 1.9).
+		float health = mc.player.getMaxHealth() + (float) Math.ceil(mc.player.getAbsorption());
+		return new float[] {((LivingEntity) mount).getMaxHealth(), jumps ? 1f : 0f, health, mc.player.getArmorProtectionValue()};
+	}
+
+	@Override
+	public boolean vanillaFood(com.arcticlauncher.client.gfx.Gfx g, int top, int right) {
+		return LegacyVanillaBars.food(top, right);
+	}
+
+	@Override
+	public void vanillaXp(com.arcticlauncher.client.gfx.Gfx g, int shift) {
+		LegacyVanillaBars.xp(shift);
 	}
 
 	@Override

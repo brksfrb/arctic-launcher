@@ -29,6 +29,11 @@ public final class GfxImpl implements Gfx {
 		this.font = Minecraft.getInstance().font;
 	}
 
+	/** The game's GUI drawing this draws through (for drawing the game's own HUD pieces). */
+	public GuiGraphicsExtractor graphics() {
+		return g;
+	}
+
 	//#if MC < 1.20
 	/** Before 1.20: drawing goes through the screen's PoseStack. */
 	public static GfxImpl of(com.mojang.blaze3d.vertex.PoseStack pose) {
