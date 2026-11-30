@@ -71,8 +71,18 @@ abstract class PlayerTabOverlayMixin {
 			}
 		}
 		//#endif
-		if (com.arcticlauncher.client.feature.Badge.show(true, Compat.profileId(info.getProfile()))) {
-			cir.setReturnValue(Compat.empty().append(Compat.arcticBadgeWithGap(Compat.profileId(info.getProfile()), true)).append(cir.getReturnValue()));
+		com.mojang.authlib.GameProfile row = info.getProfile();
+		java.util.UUID wearer = com.arcticlauncher.client.feature.TabBadge.byProfile(Compat.profileId(row));
+		if (wearer == null && com.arcticlauncher.client.feature.TabBadge.fallbackPossible()) {
+			// Built at most twice a second per row, not every frame.
+			java.util.UUID rowId = Compat.profileId(row);
+			wearer = com.arcticlauncher.client.feature.TabBadge.cachedByText(rowId);
+			if (wearer == com.arcticlauncher.client.feature.TabBadge.UNKNOWN) {
+				wearer = com.arcticlauncher.client.feature.TabBadge.byText(rowId, Compat.profileName(row), cir.getReturnValue().getString());
+			}
+		}
+		if (wearer != null) {
+			cir.setReturnValue(Compat.empty().append(Compat.arcticBadgeWithGap(wearer, true)).append(cir.getReturnValue()));
 		}
 	}
 }

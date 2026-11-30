@@ -1256,6 +1256,23 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public void knownPlayers(java.util.Map<UUID, String> known) {
+		known.clear();
+		if (mc().getNetworkHandler() == null) {
+			return;
+		}
+		for (PlayerListEntry entry : mc().getNetworkHandler().getPlayerList()) {
+			if (entry.getProfile() != null && entry.getProfile().getId() != null) {
+				known.put(entry.getProfile().getId(), entry.getProfile().getName());
+			}
+		}
+		UUID self = worldPlayerId();
+		if (self != null) {
+			known.put(self, playerName());
+		}
+	}
+
+	@Override
 	public int playerCount() {
 		return mc().getNetworkHandler() == null ? -1 : mc().getNetworkHandler().getPlayerList().size();
 	}

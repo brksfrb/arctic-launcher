@@ -78,7 +78,13 @@ impl VersionManifest {
             }
             Err(net_err) => {
                 log::warn!("version manifest fetch failed, using cache: {net_err}");
-                load_json(&cache)?.ok_or(net_err)
+                load_json(&cache)?.ok_or_else(|| {
+                    if crate::net::offline::is_refused(&net_err) {
+                        Error::NeedsInternet
+                    } else {
+                        net_err
+                    }
+                })
             }
         }
     }
@@ -267,6 +273,49 @@ mod tests {
         std::fs::write(&path, b"damaged").unwrap();
         assert!(load_version(&dirs, entry, &|_| {}).is_err());
         assert_eq!(std::fs::read(path).unwrap(), b"damaged");
+    }
+
+    #[test]
+    fn offline_the_saved_manifest_is_used_without_a_request() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path());
+        let offline = crate::net::offline::assume_offline();
+        // Nothing saved: the message says an internet connection is needed once.
+        let none = VersionManifest::fetch(&dirs);
+        assert!(matches!(none, Err(Error::NeedsInternet)));
+        let manifest = VersionManifest {
+            latest: Latest {
+                release: "1.21".into(),
+                snapshot: String::new(),
+            },
+            versions: Vec::new(),
+        };
+        std::fs::create_dir_all(dirs.meta()).unwrap();
+        save_json(&dirs.meta().join(MANIFEST_CACHE), &manifest).unwrap();
+        let got = VersionManifest::fetch(&dirs);
+        drop(offline);
+        assert_eq!(got.unwrap().latest.release, "1.21");
+    }
+
+    #[test]
+    fn offline_without_a_saved_manifest_installed_versions_still_launch() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path());
+        let version_dir = dirs.version_dir("1.8.9");
+        std::fs::create_dir_all(&version_dir).unwrap();
+        std::fs::write(
+            version_dir.join("1.8.9.json"),
+            br#"{"id":"1.8.9","type":"release","releaseTime":"2015-12-09","mainClass":"Main"}"#,
+        )
+        .unwrap();
+        mark_installed(&dirs, "1.8.9").unwrap();
+        let offline = crate::net::offline::assume_offline();
+        let manifest = VersionManifest::fetch(&dirs)
+            .or_else(|e| VersionManifest::from_installed(&dirs).ok_or(e));
+        drop(offline);
+        let manifest = manifest.unwrap();
+        let entry = manifest.find("1.8.9").unwrap();
+        assert_eq!(load_version(&dirs, entry, &|_| {}).unwrap().id, "1.8.9");
     }
 
     #[test]

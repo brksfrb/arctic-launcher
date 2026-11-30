@@ -1,9 +1,10 @@
-//! First-run setup: how the launcher looks and behaves, account, memory,
-//! how the game looks, and what to play first. Every default someone might
-//! wonder about is a choice here. Shown once per profile, on top of the
-//! normal window so theme changes preview live behind it.
+//! First-run setup: how the launcher looks and behaves, account, how the game
+//! looks, and where they heard of Arctic. Every default someone might wonder
+//! about is a choice here (memory and the install folder are in Settings).
+//! Shown once per profile, on top of the normal window so theme changes
+//! preview live behind it.
 
-use arctic_core::settings::{GameStartAction, ThemeMode};
+use arctic_core::settings::{ClientStyle, GameStartAction, ThemeMode};
 use arctic_core::system;
 use eframe::egui::{
     self, Align2, Color32, CornerRadius, FontId, Id, Modal, Pos2, Rect, RichText, Sense, Stroke,
@@ -20,6 +21,19 @@ use crate::toasts::Kind;
 use crate::widgets;
 use crate::{t, tf};
 const WIDTH: f32 = 500.0;
+/// Height of every step's area, so the card and its Back/Next buttons stay put between steps.
+/// Shorter when the window can't fit it (a large interface size or a small window), so the
+/// buttons stay on screen; the step scrolls then.
+const STEP_HEIGHT: f32 = 520.0;
+/// The card's padding.
+const CARD_MARGIN: f32 = 28.0;
+/// Room kept between the card and the window's top and bottom edges.
+const SCREEN_GAP: f32 = 12.0;
+/// The card's height apart from the step area (progress bar, gaps, Back/Next), until measured.
+const CARD_CHROME_GUESS: f32 = 180.0;
+/// Gap between the style tiles and between the font cards.
+const TILE_GAP: f32 = 12.0;
+const FONT_CARD_HEIGHT: f32 = 64.0;
 /// Seconds a step takes to slide in.
 const STEP_TRANSITION: f32 = 0.22;
 const STEP_SLIDE: f32 = 18.0;
@@ -38,37 +52,23 @@ enum Step {
     Look,
     Behavior,
     Account,
-    Memory,
     Client,
-    Start,
     Heard,
 }
 
 impl Step {
-    const ALL: [Step; 8] = [
+    const ALL: [Step; 6] = [
         Step::Welcome,
         Step::Look,
         Step::Behavior,
         Step::Account,
-        Step::Memory,
         Step::Client,
-        Step::Start,
         Step::Heard,
     ];
 
     fn index(self) -> usize {
         Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
     }
-}
-
-/// What to do after setup.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FirstPlay {
-    /// Bring instances over from other launchers.
-    Move,
-    Vanilla,
-    Modded,
-    Later,
 }
 
 /// What the setup's last question offers: (id sent to the server, label key or name).
@@ -98,10 +98,9 @@ pub struct Onboarding {
     desktop_shortcut: bool,
     step: Step,
     changed_at: f64,
-    total_mb: Option<u64>,
-    first: FirstPlay,
-    /// Other launchers and clients found on this PC.
-    others: Vec<&'static str>,
+    /// Free bytes on the drive with Arctic's files, when under `system::LOW_DISK_BYTES` and the
+    /// folder can be moved: the first step says so and offers another folder.
+    low_disk: Option<u64>,
 }
 
 impl ArcticApp {
@@ -124,7 +123,6 @@ impl ArcticApp {
     /// Show setup from the start (first run, or "Run setup again" in
     /// Settings, which keeps the current choices as the starting point).
     pub(crate) fn start_onboarding(&mut self) {
-        let total_mb = system::total_memory_mb();
         // Debug builds: `ARCTIC_DEVSHOT_ONBOARDING=<n>` opens step n (for screenshots).
         let step = std::env::var("ARCTIC_DEVSHOT_ONBOARDING")
             .ok()
@@ -132,20 +130,26 @@ impl ArcticApp {
             .and_then(|n| n.parse::<usize>().ok())
             .and_then(|n| Step::ALL.get(n).copied())
             .unwrap_or(Step::Welcome);
-        let others = other_launchers();
+        // Debug builds: `ARCTIC_DEVSHOT_LOW_DISK=<GB>` pretends the drive has that much free.
+        let fake_free = std::env::var("ARCTIC_DEVSHOT_LOW_DISK")
+            .ok()
+            .filter(|_| crate::devshot::enabled())
+            .and_then(|gb| gb.parse::<u64>().ok())
+            .map(|gb| gb * 1024 * 1024 * 1024);
+        let low_disk = if self.root_source().movable() {
+            fake_free
+                .or_else(|| system::free_disk_bytes(self.dirs.root()))
+                .filter(|b| *b < system::LOW_DISK_BYTES)
+        } else {
+            None
+        };
         self.onboarding = Some(Onboarding {
             heard: None,
             heard_other: String::new(),
             desktop_shortcut: true,
             step,
             changed_at: 0.0,
-            total_mb,
-            first: if others.is_empty() {
-                FirstPlay::Vanilla
-            } else {
-                FirstPlay::Move
-            },
-            others,
+            low_disk,
         });
     }
 
@@ -164,29 +168,53 @@ impl ArcticApp {
         }
         let mut go: Option<isize> = None;
         let mut finish = false;
+        let mut more_options = false;
+        // The card's height apart from the step area, measured last frame (it doesn't depend on
+        // the step area's height).
+        let chrome_id = Id::new("onboarding_chrome");
+        let chrome = ctx
+            .data(|d| d.get_temp::<f32>(chrome_id))
+            .unwrap_or(CARD_CHROME_GUESS);
+        let fits = ctx.content_rect().height() - 2.0 * SCREEN_GAP - chrome;
+        let step_height = STEP_HEIGHT.min(fits).max(80.0).floor();
         // Clicking outside or Escape doesn't dismiss setup; "Skip" does.
         Modal::new(Id::new("onboarding"))
-            .frame(super::dialogs::dialog_frame(p).inner_margin(28.0))
+            .frame(super::dialogs::dialog_frame(p).inner_margin(CARD_MARGIN))
             .show(ctx, |ui| {
                 ui.set_width(WIDTH);
-                progress_dots(ui, p, step.index());
+                let top = ui.cursor().top();
+                progress_dots(ui, p, step.index(), self.last_step().index() + 1);
                 ui.add_space(14.0);
-                ui.scope(|ui| {
-                    widgets::lift_controls(ui, p);
-                    ui.multiply_opacity(t);
-                    ui.add_space((1.0 - t) * STEP_SLIDE);
-                    ui.set_min_height(300.0);
-                    match step {
-                        Step::Welcome => welcome(ui, p, now),
-                        Step::Look => self.look_step(ui),
-                        Step::Behavior => self.behavior_step(ui),
-                        Step::Account => self.account_step(ui),
-                        Step::Memory => self.memory_step(ui),
-                        Step::Client => self.client_step(ui),
-                        Step::Start => self.start_step(ui),
-                        Step::Heard => self.heard_step(ui),
-                    }
-                });
+                // Every step gets the same area (scrolling if a language or a large interface
+                // size needs more), so the card never resizes and the buttons never move.
+                let (area, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), step_height), Sense::hover());
+                let mut step_ui = ui.new_child(
+                    egui::UiBuilder::new()
+                        .max_rect(area)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                );
+                // A little room at the sides for outlines drawn outside a tile.
+                let clip = area.expand2(vec2(4.0, 0.0)).intersect(ui.clip_rect());
+                step_ui.set_clip_rect(clip);
+                egui::ScrollArea::vertical()
+                    .id_salt(("onboarding_step", step.index()))
+                    .max_height(step_height)
+                    .auto_shrink([false, false])
+                    .show(&mut step_ui, |ui| {
+                        ui.set_min_height(step_height);
+                        widgets::lift_controls(ui, p);
+                        ui.multiply_opacity(t);
+                        ui.add_space((1.0 - t) * STEP_SLIDE);
+                        match step {
+                            Step::Welcome => self.welcome_step(ui, now),
+                            Step::Look => self.look_step(ui),
+                            Step::Behavior => self.behavior_step(ui),
+                            Step::Account => self.account_step(ui),
+                            Step::Client => more_options = self.client_step(ui),
+                            Step::Heard => more_options = self.heard_step(ui),
+                        }
+                    });
                 ui.add_space(18.0);
                 crate::widgets::row(ui, |ui| {
                     if step == Step::Welcome {
@@ -216,8 +244,17 @@ impl ArcticApp {
                         }
                     });
                 });
+                let frame = 2.0 * (CARD_MARGIN + 1.0);
+                let measured = ui.min_rect().bottom() - top - step_height + frame;
+                if (measured - chrome).abs() > 0.5 {
+                    ui.ctx().data_mut(|d| d.insert_temp(chrome_id, measured));
+                    ui.ctx().request_repaint();
+                }
             });
-        if finish {
+        if more_options {
+            self.finish_onboarding(now);
+            self.set_tab(Tab::Settings, now);
+        } else if finish {
             self.finish_onboarding(now);
         } else if let Some(delta) = go
             && let Some(o) = &mut self.onboarding
@@ -228,6 +265,54 @@ impl ArcticApp {
                 o.changed_at = now;
             }
         }
+    }
+
+    fn welcome_step(&mut self, ui: &mut egui::Ui, now: f64) {
+        let p = self.palette();
+        ui.vertical_centered(|ui| {
+            ui.add_space(18.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(120.0, 120.0), Sense::hover());
+            let glow =
+                Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 28);
+            ui.painter().circle_filled(rect.center(), 58.0, glow);
+            brand_mark(
+                ui.ctx(),
+                ui.painter(),
+                rect.center(),
+                50.0,
+                (now * 0.15) as f32,
+            );
+            ui.ctx().request_repaint();
+            ui.add_space(14.0);
+            ui.label(
+                RichText::new(t!("play.welcome_to_arctic"))
+                    .size(28.0)
+                    .strong()
+                    .color(p.text),
+            );
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(t!("play.a_fast_lightweight_minecraft_launcher_lets")).color(p.muted),
+            );
+        });
+        // A nearly full drive: say so before anything downloads, and offer another folder.
+        let Some(free) = self.onboarding.as_ref().and_then(|o| o.low_disk) else {
+            return;
+        };
+        ui.add_space(24.0);
+        ui.vertical_centered(|ui| {
+            ui.label(
+                RichText::new(tf!(
+                    "play.only_gb_free_on_this_drive",
+                    value = format!("{:.1}", free as f64 / (1024.0 * 1024.0 * 1024.0))
+                ))
+                .color(p.warn),
+            );
+            ui.add_space(2.0);
+            if ui.link(t!("play.pick_another_folder")).clicked() {
+                self.tasks.storage_pick(self.dirs.root().to_path_buf());
+            }
+        });
     }
 
     fn look_step(&mut self, ui: &mut egui::Ui) {
@@ -248,7 +333,12 @@ impl ArcticApp {
             }
         });
         ui.add_space(12.0);
-        crate::zoom::size_row(ui, &mut self.settings.interface_size);
+        // A little tighter than in Settings so the row fits the card.
+        ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.spacing_mut().button_padding.x = 5.0;
+            crate::zoom::size_row(ui, &mut self.settings.interface_size);
+        });
         ui.add_space(4.0);
         ui.checkbox(
             &mut self.settings.animations,
@@ -332,10 +422,6 @@ impl ArcticApp {
             &mut self.settings.start_maximized,
             t!("play.start_the_launcher_maximized"),
         );
-        ui.checkbox(
-            &mut self.settings.check_updates_on_start,
-            t!("play.check_for_launcher_updates_on_start"),
-        );
         if let Some(o) = &mut self.onboarding {
             ui.checkbox(
                 &mut o.desktop_shortcut,
@@ -399,52 +485,8 @@ impl ArcticApp {
         );
     }
 
-    fn memory_step(&mut self, ui: &mut egui::Ui) {
-        let p = self.palette();
-        let total = self.onboarding.as_ref().and_then(|o| o.total_mb);
-        heading(
-            ui,
-            p,
-            t!("play.memory_and_storage"),
-            t!("play.how_much_ram_the_game_may_use_the_suggestion"),
-        );
-        ui.add_space(14.0);
-        let recommended = system::recommended_memory_mb(total);
-        let max = total.map_or(16 * 1024, |t| (t as u32).saturating_sub(1024).max(2048));
-        ui.spacing_mut().slider_width = WIDTH - 90.0;
-        ui.add(
-            egui::Slider::new(&mut self.settings.max_memory_mb, 1024..=max)
-                .trailing_fill(true)
-                .step_by(512.0)
-                .custom_formatter(|v, _| format!("{:.1} GB", v / 1024.0)),
-        );
-        ui.add_space(6.0);
-        let detail = match total {
-            Some(t) => tf!(
-                "play.recommended_gb_this_pc_has_gb",
-                value = format!("{:.1}", recommended as f32 / 1024.0),
-                value2 = format!("{:.0}", t as f32 / 1024.0)
-            ),
-            None => tf!(
-                "play.recommended_gb",
-                value = format!("{:.1}", recommended as f32 / 1024.0)
-            ),
-        };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(detail).color(p.muted));
-            if self.settings.max_memory_mb != recommended && ui.link(t!("play.use_it")).clicked() {
-                self.settings.max_memory_mb = recommended;
-            }
-        });
-        if total.is_some_and(|t| u64::from(self.settings.max_memory_mb) > t / 2) {
-            ui.label(
-                RichText::new(t!("play.thats_over_half_your_ram_your_pc_may_slow")).color(p.warn),
-            );
-        }
-        self.storage_choice(ui, p);
-    }
-
-    fn client_step(&mut self, ui: &mut egui::Ui) {
+    /// Returns true when "More options" was clicked (only shown when this is the last step).
+    fn client_step(&mut self, ui: &mut egui::Ui) -> bool {
         let p = self.palette();
         heading(
             ui,
@@ -452,7 +494,7 @@ impl ArcticApp {
             t!("play.how_the_game_looks"),
             t!("play.the_arctic_client_restyles_minecrafts_menus"),
         );
-        ui.add_space(10.0);
+        ui.add_space(12.0);
         // The Arctic instance always has the client; this is the launcher-wide switch
         // (Settings → Arctic Client has the same one).
         let mut client = self.settings.play_with_client;
@@ -462,22 +504,35 @@ impl ArcticApp {
         {
             self.settings.play_with_client = client;
         }
-        if !client {
-            ui.label(
-                RichText::new(t!("play.pure_vanilla_no_cosmetics_or_capes_no_2"))
-                    .small()
-                    .color(p.warn),
-            );
-            ui.add_space(6.0);
-        }
+        ui.add_space(10.0);
+        // Rows sized from the room the step has, so they never widen the card.
+        let row_width = ui.available_width();
         ui.add_enabled_ui(client, |ui| {
-            ui.add_space(6.0);
-            super::client_style::picker(ui, p, &mut self.settings, (WIDTH - 24.0) / 3.0);
-            ui.add_space(10.0);
-            super::client_style::fancy_toggle(ui, &mut self.settings);
-            hint(ui, p, t!("play.a_smooth_sharp_font_and_rounded_buttons"));
+            let tile_width = ((row_width - TILE_GAP * (ClientStyle::ALL.len() as f32 - 1.0))
+                / ClientStyle::ALL.len() as f32)
+                .floor();
+            super::client_style::picker(ui, p, &mut self.settings, tile_width);
+            ui.add_space(TILE_GAP);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = TILE_GAP;
+                let width = ((row_width - TILE_GAP) / 2.0).floor();
+                let fancy = self.settings.client_fancy;
+                let mut pick = None;
+                if font_card(ui, p, t!("play.pixel"), false, !fancy, width) {
+                    pick = Some(false);
+                }
+                if font_card(ui, p, t!("skins.fancy"), true, fancy, width) {
+                    pick = Some(true);
+                }
+                if let Some(on) = pick
+                    && on != self.settings.client_fancy
+                {
+                    self.settings.client_fancy = on;
+                    self.settings.client_style_set = arctic_core::auth::now_secs();
+                }
+            });
         });
-        ui.add_space(6.0);
+        ui.add_space(12.0);
         let mut performance = self.instance.performance;
         if ui
             .checkbox(&mut performance, t!("play.boost_fps_with_performance_mods"))
@@ -487,19 +542,36 @@ impl ArcticApp {
             self.update_instance(&id, |i| i.performance = performance);
         }
         hint(ui, p, t!("play.adds_sodium_lithium_and_friends_to_vanilla"));
+        // Setup run again skips the question step, so this one ends it.
+        let mut more_options = false;
+        if self.last_step() == Step::Client {
+            ui.add_space(16.0);
+            more_options = self.finish_options(ui);
+        }
+        // Last, in the space left at the bottom, so turning the client off moves nothing.
+        if !client {
+            ui.add_space(10.0);
+            ui.label(
+                RichText::new(t!("play.pure_vanilla_no_cosmetics_or_capes_no_2"))
+                    .small()
+                    .color(p.warn),
+            );
+        }
+        more_options
     }
 
     /// The step with the finishing button: the question about where they heard of us comes last,
     /// once (setup run again skips it).
     fn last_step(&self) -> Step {
         if self.settings.heard_asked {
-            Step::Start
+            Step::Client
         } else {
             Step::Heard
         }
     }
 
-    fn heard_step(&mut self, ui: &mut egui::Ui) {
+    /// Returns true when "More options" was clicked (finish setup and open Settings).
+    fn heard_step(&mut self, ui: &mut egui::Ui) -> bool {
         let p = self.palette();
         heading(
             ui,
@@ -509,13 +581,13 @@ impl ArcticApp {
         );
         ui.add_space(12.0);
         let Some(o) = &mut self.onboarding else {
-            return;
+            return false;
         };
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             for (i, (_, label)) in HEARD.iter().enumerate() {
                 let on = o.heard == Some(i);
-                if ui.selectable_label(on, t!(label)).clicked() {
+                if crate::widgets::choice_button(ui, on, t!(label)).clicked() {
                     o.heard = if on { None } else { Some(i) };
                 }
             }
@@ -535,74 +607,14 @@ impl ArcticApp {
                 .small()
                 .color(p.muted),
         );
+        ui.add_space(16.0);
+        self.finish_options(ui)
     }
 
-    fn start_step(&mut self, ui: &mut egui::Ui) {
+    /// The last step's extras: Discord status, the Discord invite and "More options" (returns
+    /// true when that was clicked).
+    fn finish_options(&mut self, ui: &mut egui::Ui) -> bool {
         let p = self.palette();
-        heading(ui, p, t!("play.what_do_you_want_to_play"), "");
-        ui.add_space(10.0);
-        let Some((first, others)) = self
-            .onboarding
-            .as_ref()
-            .map(|o| (o.first, o.others.clone()))
-        else {
-            return;
-        };
-        let found = match others.as_slice() {
-            [one] => tf!(
-                "play.found_copies_the_originals_stay_as_they_are",
-                one = one
-            ),
-            [first, second] => tf!(
-                "play.found_and_originals_stay_as_they_are",
-                first = first,
-                second = second
-            ),
-            [first, rest @ ..] => tf!(
-                "play.found_and_more_originals_stay_as_they_are",
-                first = first,
-                count = rest.len()
-            ),
-            [] => String::new(),
-        };
-        let vanilla = if self.settings.play_with_client {
-            t!("play.the_latest_minecraft_release_with_the_arctic")
-        } else {
-            t!("play.the_latest_minecraft_release_pure_vanilla")
-        };
-        let mut choices = vec![];
-        if !others.is_empty() {
-            choices.push((
-                FirstPlay::Move,
-                Icon::Import,
-                t!("play.bring_my_stuff_over"),
-                found.as_str(),
-            ));
-        }
-        choices.extend([
-            (FirstPlay::Vanilla, Icon::Play, t!("play.arctic"), vanilla),
-            (
-                FirstPlay::Modded,
-                Icon::Layers,
-                t!("play.modded"),
-                t!("play.a_fabric_instance_with_one_click_mods_from"),
-            ),
-            (
-                FirstPlay::Later,
-                Icon::Gear,
-                t!("play.ill_decide_later"),
-                t!("play.look_around_first"),
-            ),
-        ]);
-        for (choice, icon, title, desc) in choices {
-            if option_tile(ui, p, icon, title, desc, true, first == choice)
-                && let Some(o) = &mut self.onboarding
-            {
-                o.first = choice;
-            }
-            ui.add_space(6.0);
-        }
-        ui.add_space(4.0);
         ui.checkbox(
             &mut self.settings.discord_presence,
             t!("play.show_what_youre_playing_on_discord"),
@@ -630,11 +642,13 @@ impl ArcticApp {
                 crate::ui::about::DISCORD,
             );
         });
+        ui.add_space(6.0);
+        ui.link(RichText::new(t!("play.more_options")).small())
+            .clicked()
     }
 
     fn finish_onboarding(&mut self, now: f64) {
         let onboarding = self.onboarding.take();
-        let first = onboarding.as_ref().map_or(FirstPlay::Later, |o| o.first);
         // Skipping setup from the first screen makes no shortcut.
         let desktop_shortcut = onboarding
             .as_ref()
@@ -656,74 +670,17 @@ impl ArcticApp {
             self.toasts
                 .push(Kind::Error, t!("play.couldnt_make_the_desktop_shortcut"), e);
         }
-        match first {
-            FirstPlay::Move => {
-                self.set_tab(Tab::Instances, now);
-                self.open_migrate();
-            }
-            FirstPlay::Vanilla => {
-                self.settings.last_instance = None;
-                self.set_tab(Tab::Play, now);
-            }
-            FirstPlay::Modded => {
-                self.set_tab(Tab::Instances, now);
-                self.open_create_dialog();
-            }
-            FirstPlay::Later => self.set_tab(Tab::Play, now),
-        }
+        // Setup starts them on the Arctic instance.
+        self.settings.last_instance = None;
+        self.set_tab(Tab::Play, now);
     }
-}
-
-/// Launchers and clients with something to bring over.
-fn other_launchers() -> Vec<&'static str> {
-    let scan = arctic_core::migrate::scan();
-    let mut names: Vec<&'static str> = Vec::new();
-    let found = scan
-        .instances
-        .iter()
-        .map(|f| f.launcher)
-        .chain(scan.clients.iter().map(|c| c.launcher));
-    for launcher in found {
-        if !names.contains(&launcher.name()) {
-            names.push(launcher.name());
-        }
-    }
-    names
-}
-
-fn welcome(ui: &mut egui::Ui, p: &Palette, now: f64) {
-    ui.vertical_centered(|ui| {
-        ui.add_space(18.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(120.0, 120.0), Sense::hover());
-        let glow = Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 28);
-        ui.painter().circle_filled(rect.center(), 58.0, glow);
-        brand_mark(
-            ui.ctx(),
-            ui.painter(),
-            rect.center(),
-            50.0,
-            (now * 0.15) as f32,
-        );
-        ui.ctx().request_repaint();
-        ui.add_space(14.0);
-        ui.label(
-            RichText::new(t!("play.welcome_to_arctic"))
-                .size(28.0)
-                .strong()
-                .color(p.text),
-        );
-        ui.add_space(4.0);
-        ui.label(
-            RichText::new(t!("play.a_fast_lightweight_minecraft_launcher_lets")).color(p.muted),
-        );
-    });
 }
 
 /// A muted line under a switch, lined up with its label.
 fn hint(ui: &mut egui::Ui, p: &Palette, text: &str) {
     ui.horizontal(|ui| {
         ui.add_space(HINT_INDENT);
-        ui.label(RichText::new(text).small().color(p.muted));
+        ui.add(egui::Label::new(RichText::new(text).small().color(p.muted)).wrap());
     });
 }
 
@@ -734,9 +691,8 @@ fn heading(ui: &mut egui::Ui, p: &Palette, title: &str, subtitle: &str) {
     }
 }
 
-fn progress_dots(ui: &mut egui::Ui, p: &Palette, current: usize) {
+fn progress_dots(ui: &mut egui::Ui, p: &Palette, current: usize, n: usize) {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
-    let n = Step::ALL.len();
     let gap = 6.0;
     let w = (rect.width() - gap * (n - 1) as f32) / n as f32;
     for i in 0..n {
@@ -812,4 +768,132 @@ fn theme_tile(ui: &mut egui::Ui, p: &Palette, mode: ThemeMode, name: &str, selec
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .clicked()
+}
+
+/// One of the two font choices: its name and a sample line, in Minecraft's pixel lettering or the
+/// smooth Fancy font. Fixed size; hover and selection only change colors. Returns true when clicked.
+fn font_card(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    name: &str,
+    smooth: bool,
+    selected: bool,
+    width: f32,
+) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(width, FONT_CARD_HEIGHT), Sense::click());
+    let hover = ui
+        .ctx()
+        .animate_bool(response.id.with("h"), response.hovered());
+    let sel = ui.ctx().animate_bool(response.id.with("s"), selected);
+    let painter = ui.painter();
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(10),
+        lerp_color(p.surface, p.surface_hover, hover),
+    );
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(10),
+        Stroke::new(
+            1.0 + 1.5 * sel,
+            lerp_color(p.card_stroke, p.accent, sel.max(hover * 0.5)),
+        ),
+        StrokeKind::Inside,
+    );
+    let text_color = ui.visuals().text_color();
+    painter.text(
+        Pos2::new(rect.left() + 12.0, rect.top() + 14.0),
+        Align2::LEFT_CENTER,
+        name,
+        FontId::proportional(12.5),
+        p.muted,
+    );
+    if selected {
+        let check = Rect::from_center_size(
+            Pos2::new(rect.right() - 14.0, rect.top() + 14.0),
+            vec2(12.0, 12.0),
+        );
+        crate::art::icons::draw(painter, Icon::Check, check, p.accent);
+    }
+    let sample_center = Pos2::new(rect.center().x, rect.bottom() - 22.0);
+    if smooth {
+        painter.text(
+            sample_center,
+            Align2::CENTER_CENTER,
+            FONT_SAMPLE,
+            FontId::proportional(19.0),
+            text_color,
+        );
+    } else {
+        pixel_text(painter, sample_center, FONT_SAMPLE, 2.5, text_color);
+    }
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    let response = if smooth {
+        response.on_hover_text(t!("skins.smooth_font_and_rounded_smooth_shapes"))
+    } else {
+        response
+    };
+    response.clicked()
+}
+
+/// The line both font cards show (the brand name reads the same in every language).
+const FONT_SAMPLE: &str = "Arctic Client"; // i18n-ignore
+
+/// Blocky 7-row glyphs for the letters in `FONT_SAMPLE` (`#` is a lit pixel).
+fn pixel_glyph(c: char) -> &'static [&'static str; 7] {
+    match c {
+        'A' => &[
+            ".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#",
+        ],
+        'C' => &[
+            ".###.", "#...#", "#....", "#....", "#....", "#...#", ".###.",
+        ],
+        'c' => &[
+            ".....", ".....", ".###.", "#...#", "#....", "#...#", ".###.",
+        ],
+        'e' => &[
+            ".....", ".....", ".###.", "#...#", "#####", "#....", ".####",
+        ],
+        'i' => &["#", ".", "#", "#", "#", "#", "#"],
+        'l' => &["#.", "#.", "#.", "#.", "#.", "#.", ".#"],
+        'n' => &[
+            ".....", ".....", "####.", "#...#", "#...#", "#...#", "#...#",
+        ],
+        'r' => &[
+            ".....", ".....", "#.##.", "##..#", "#....", "#....", "#....",
+        ],
+        't' => &[".#..", ".#..", "####", ".#..", ".#..", ".#..", "..##"],
+        _ => &["...", "...", "...", "...", "...", "...", "..."],
+    }
+}
+
+/// `text` in square pixels of `px` points, centred on `center`, with the game's drop shadow.
+fn pixel_text(painter: &egui::Painter, center: Pos2, text: &str, px: f32, color: Color32) {
+    let columns: usize = text.chars().map(|c| pixel_glyph(c)[0].len() + 1).sum();
+    let width = (columns.saturating_sub(1)) as f32 * px;
+    let origin = Pos2::new(
+        (center.x - width / 2.0).round(),
+        (center.y - 3.5 * px).round(),
+    );
+    let shadow = Color32::from_black_alpha(90);
+    for (offset, fill) in [(px, shadow), (0.0, color)] {
+        let mut x = origin.x + offset;
+        for c in text.chars() {
+            let glyph = pixel_glyph(c);
+            for (row, bits) in glyph.iter().enumerate() {
+                for (col, bit) in bits.chars().enumerate() {
+                    if bit == '#' {
+                        let min =
+                            Pos2::new(x + col as f32 * px, origin.y + offset + row as f32 * px);
+                        painter.rect_filled(
+                            Rect::from_min_size(min, vec2(px, px)),
+                            CornerRadius::ZERO,
+                            fill,
+                        );
+                    }
+                }
+            }
+            x += (glyph[0].len() + 1) as f32 * px;
+        }
+    }
 }

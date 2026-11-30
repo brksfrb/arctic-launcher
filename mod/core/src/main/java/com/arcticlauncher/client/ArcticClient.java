@@ -429,6 +429,7 @@ public final class ArcticClient {
 	}
 
 	private static int lookPrefetchTicks;
+	private static final java.util.Map<java.util.UUID, String> knownBuffer = new java.util.HashMap<java.util.UUID, String>();
 
 	public static void tick(boolean screenOpen) {
 		if (Lang.follow() && hud != null) {
@@ -465,11 +466,17 @@ public final class ArcticClient {
 		if (voice != null) {
 			voice.tick(config.voiceKey, screenOpen);
 		}
+		if (!platform.inWorld()) {
+			com.arcticlauncher.client.feature.TabBadge.reset();
+			knownBuffer.clear();
+		}
 		if (platform.inWorld()) {
 			// Looks of everyone on the server are fetched when the player list arrives, not when a name is first drawn.
 			if (looks != null && ++lookPrefetchTicks >= 5) {
 				lookPrefetchTicks = 0;
 				looks.expect(platform.onlinePlayerIds());
+				platform.knownPlayers(knownBuffer);
+				looks.expectSlow(knownBuffer.keySet());
 			}
 			features.tick(screenOpen);
 			stopEmoteWhenMoving();

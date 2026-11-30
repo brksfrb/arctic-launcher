@@ -105,6 +105,9 @@ pub struct Settings {
     pub tray_asked: bool,
     /// The setup's "how did you hear about us?" question was shown (it is asked once).
     pub heard_asked: bool,
+    /// The "Arctic Client already includes most of this" notice was shown when another client
+    /// was brought in (it is shown once).
+    pub external_client_notice_seen: bool,
     /// Versions starred in the version picker.
     pub favorite_versions: Vec<String>,
     /// Menu style of the Arctic Client in game.
@@ -338,6 +341,7 @@ impl Default for Settings {
             tray: true,
             tray_asked: false,
             heard_asked: false,
+            external_client_notice_seen: false,
             favorite_versions: Vec::new(),
             client_style: ClientStyle::Arctic,
             client_style_set: 0,

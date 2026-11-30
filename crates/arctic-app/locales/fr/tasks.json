@@ -190,5 +190,9 @@
   "tasks.malware_disable_failed": "Impossible de désactiver le mod",
   "tasks.malware_dismiss_failed": "Impossible d’enregistrer cet avertissement",
   "tasks.malware_launch": "Lancer",
-  "tasks.malware_launch_anyway": "Lancer quand même"
+  "tasks.malware_launch_anyway": "Lancer quand même",
+  "tasks.offline": "Hors ligne",
+  "tasks.offline_launch_hint": "Démarrage avec les fichiers enregistrés. Les serveurs en ligne ne t'accepteront pas avant le retour de la connexion.",
+  "tasks.offline_using_saved_files": "Hors ligne : fichiers enregistrés utilisés",
+  "tasks.needs_internet_once": "Pas de connexion internet, et cette version n'est pas encore téléchargée. Connecte-toi une fois pour la télécharger ; ensuite, elle se lance hors ligne."
 }

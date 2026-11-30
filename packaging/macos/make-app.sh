@@ -42,6 +42,7 @@ sign "$OUT/arctic-macos"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$OUT/arctic-launcher-macos" "$APP/Contents/MacOS/arctic-launcher"
 sed "s/@VERSION@/$VERSION/g" "$HERE/Info.plist" > "$APP/Contents/Info.plist"
+cp "$ROOT/THIRD_PARTY_NOTICES" "$APP/Contents/Resources/THIRD_PARTY_NOTICES"
 
 # The icon, drawn by the launcher itself at every size macOS wants.
 ICONSET="$(mktemp -d)/AppIcon.iconset"
