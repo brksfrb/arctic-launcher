@@ -334,8 +334,8 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	}
 
 	/**
-	 * Worn armor and held items that wear out: {name, left, max, slot, tier}. The slot is "mainhand" for
-	 * the item in hand; the tier is "diamond", "netherite" or "other" (a version's own tool/armor material).
+	 * Worn armor and held items that wear out: {name, left, max, slot, tier, path}. The slot is "mainhand" for
+	 * the item in hand; the tier is "diamond", "netherite" or "other" (a version's own tool/armor material); the path is the item's registry name without namespace ("diamond_sword").
 	 */
 	default java.util.List<Object[]> durability() {
 		return java.util.Collections.emptyList();

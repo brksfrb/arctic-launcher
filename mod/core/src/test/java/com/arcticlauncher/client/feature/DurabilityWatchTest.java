@@ -110,4 +110,90 @@ class DurabilityWatchTest {
 		assertFalse(DurabilityWatch.useBlocked(c, rows), "iron ignored by the filter");
 		assertTrue(DurabilityWatch.useBlocked(c, holding(row("Axe", 5, 100, "mainhand", "netherite"))));
 	}
+
+	private static Object[] held(String path, int left) {
+		return new Object[] {path, left, 100, "mainhand", DurabilityWatch.tierOf(path), path};
+	}
+
+	@Test
+	void kindsOfItems() {
+		assertEquals(DurabilityWatch.TOOL, DurabilityWatch.kinds("iron_pickaxe"));
+		assertEquals(DurabilityWatch.WEAPON, DurabilityWatch.kinds("diamond_sword"));
+		assertEquals(DurabilityWatch.WEAPON, DurabilityWatch.kinds("bow"));
+		assertEquals(DurabilityWatch.TOOL | DurabilityWatch.WEAPON, DurabilityWatch.kinds("iron_axe"));
+		assertEquals(DurabilityWatch.ARMOR, DurabilityWatch.kinds("netherite_boots"));
+		assertEquals(DurabilityWatch.OTHER, DurabilityWatch.kinds("shield"));
+		assertEquals(DurabilityWatch.OTHER, DurabilityWatch.kinds(null));
+	}
+
+	@Test
+	void scopeByTypeAndByItem() {
+		ClientConfig c = new ClientConfig();
+		assertTrue(DurabilityWatch.inScope("shield", c), "all items by default");
+		c.durabilityScope = DurabilityWatch.SCOPE_TYPES;
+		c.durabilityArmor = false;
+		c.durabilityOther = false;
+		assertTrue(DurabilityWatch.inScope("iron_sword", c));
+		assertTrue(DurabilityWatch.inScope("iron_pickaxe", c));
+		assertFalse(DurabilityWatch.inScope("iron_helmet", c));
+		assertFalse(DurabilityWatch.inScope("shield", c));
+		c.durabilityWeapons = false;
+		assertFalse(DurabilityWatch.inScope("iron_sword", c));
+		assertTrue(DurabilityWatch.inScope("iron_axe", c), "an axe is also a tool");
+		c.durabilityScope = DurabilityWatch.SCOPE_ITEMS;
+		c.durabilityItems = "Minecraft:Diamond_Sword, bow";
+		assertTrue(DurabilityWatch.inScope("diamond_sword", c));
+		assertTrue(DurabilityWatch.inScope("bow", c));
+		assertFalse(DurabilityWatch.inScope("iron_sword", c));
+		assertFalse(DurabilityWatch.inScope(null, c));
+		c.durabilityBlockUse = true;
+		assertTrue(DurabilityWatch.useBlocked(c, holding(held("bow", 3))));
+		assertFalse(DurabilityWatch.useBlocked(c, holding(held("iron_sword", 3))));
+		assertEquals(0, new DurabilityWatch().scan(holding(held("iron_sword", 3)), c).size(), "no pop-up for unlisted items");
+	}
+
+	@Test
+	void onceBlocksOnePressThenLetsTheNextThrough() {
+		ClientConfig c = new ClientConfig();
+		c.durabilityBlockUse = true;
+		c.durabilityBlockMode = DurabilityWatch.MODE_ONCE;
+		DurabilityWatch.Guard g = new DurabilityWatch.Guard();
+		List<Object[]> rows = holding(held("iron_sword", 5));
+		assertTrue(g.decide(c, rows, true, 1000));
+		assertTrue(g.decide(c, rows, true, 1050), "same held press");
+		assertTrue(g.decide(c, rows, false, 1100));
+		assertFalse(g.decide(c, rows, true, 2000), "the next click goes through");
+		assertFalse(g.decide(c, rows, true, 2050));
+		assertFalse(g.decide(c, rows, true, 9000), "stays through while the item is the same");
+		assertFalse(g.decide(c, holding(), true, 9100), "swapped away");
+		assertTrue(g.decide(c, rows, true, 9200), "armed again");
+	}
+
+	@Test
+	void timedBlocksForNSecondsFromTheFirstClick() {
+		ClientConfig c = new ClientConfig();
+		c.durabilityBlockUse = true;
+		c.durabilityBlockMode = DurabilityWatch.MODE_TIMED;
+		c.durabilityBlockSeconds = 3;
+		DurabilityWatch.Guard g = new DurabilityWatch.Guard();
+		List<Object[]> rows = holding(held("iron_sword", 5));
+		assertTrue(g.decide(c, rows, false, 0), "asking before any click starts nothing");
+		assertTrue(g.decide(c, rows, true, 10_000));
+		assertTrue(g.decide(c, rows, true, 12_900));
+		assertFalse(g.decide(c, rows, true, 13_000));
+		assertFalse(g.decide(c, rows, true, 99_000));
+		c.durabilityBlockSeconds = 500;
+		assertEquals(60, DurabilityWatch.clampSeconds(c.durabilityBlockSeconds));
+	}
+
+	@Test
+	void fullBlocksEveryClick() {
+		ClientConfig c = new ClientConfig();
+		c.durabilityBlockUse = true;
+		DurabilityWatch.Guard g = new DurabilityWatch.Guard();
+		List<Object[]> rows = holding(held("iron_sword", 5));
+		for (long t = 0; t < 100_000; t += 5000) {
+			assertTrue(g.decide(c, rows, true, t));
+		}
+	}
 }
