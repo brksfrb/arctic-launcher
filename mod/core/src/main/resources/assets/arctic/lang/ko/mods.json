@@ -686,5 +686,9 @@
   "mods.zoom_curve.linear": "일정하게",
   "mods.zoom_curve.snappy": "빠릿하게",
   "mods.zoom_key": "확대 키",
-  "mods.zoom_sensitivity": "확대 감도"
+  "mods.zoom_sensitivity": "확대 감도",
+  "mods.alignment": "텍스트 정렬",
+  "mods.left": "왼쪽",
+  "mods.center": "가운데",
+  "mods.right": "오른쪽"
 }

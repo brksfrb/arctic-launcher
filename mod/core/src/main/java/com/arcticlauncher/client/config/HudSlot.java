@@ -48,6 +48,8 @@ public final class HudSlot {
 	public int labelMode = LABEL_BEFORE;
 	/** Rounded box corners (0 = square). */
 	public int radius;
+	/** Where the text sits in its box: {@link #START} (left, the default, also for configs saved before this existed), {@link #CENTER} or {@link #END} (right). */
+	public int align = START;
 	/** The HUD style has been applied to it (or it was checked and kept as the player left it). */
 	public boolean styled;
 	/** Hidden while the player list (Tab) is held. */
@@ -86,6 +88,7 @@ public final class HudSlot {
 		c.brackets = brackets;
 		c.labelMode = labelMode;
 		c.radius = radius;
+		c.align = align;
 		c.styled = styled;
 		c.hideOnTab = hideOnTab;
 		return c;
@@ -112,6 +115,7 @@ public final class HudSlot {
 		h = h * 31 + (brackets ? 1 : 0);
 		h = h * 31 + labelMode;
 		h = h * 31 + radius;
+		h = h * 31 + align;
 		h = h * 31 + (hideOnTab ? 1 : 0);
 		return h;
 	}
