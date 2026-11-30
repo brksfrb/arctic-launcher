@@ -532,6 +532,30 @@ pub fn field_combo(ui: &mut Ui, combo: egui::ComboBox, items: impl FnOnce(&mut U
     .inner
 }
 
+/// A selectable choice button whose size is the same idle, hovered and selected. egui's frame adds
+/// its stroke width to the button's size, so the hover/selected outline would widen it; the idle
+/// button reserves that room instead.
+pub fn choice_button(ui: &mut Ui, selected: bool, text: &str) -> Response {
+    let style = ui.style();
+    let font = egui::TextStyle::Button.resolve(style);
+    let stroke = style
+        .visuals
+        .widgets
+        .hovered
+        .bg_stroke
+        .width
+        .max(style.visuals.widgets.active.bg_stroke.width)
+        .max(style.visuals.selection.stroke.width);
+    let pad = style.spacing.button_padding.x;
+    let text_w = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER)
+        .size()
+        .x;
+    let min = vec2(text_w + 2.0 * (pad + stroke), 0.0);
+    ui.add(egui::Button::selectable(selected, text).min_size(min))
+}
+
 /// A row as tall as a text field, with its contents vertically centered
 /// (so a label lines up with the field next to it).
 pub fn field_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {

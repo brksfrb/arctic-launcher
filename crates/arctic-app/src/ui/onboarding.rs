@@ -515,7 +515,7 @@ impl ArcticApp {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             for (i, (_, label)) in HEARD.iter().enumerate() {
                 let on = o.heard == Some(i);
-                if ui.selectable_label(on, t!(label)).clicked() {
+                if crate::widgets::choice_button(ui, on, t!(label)).clicked() {
                     o.heard = if on { None } else { Some(i) };
                 }
             }
