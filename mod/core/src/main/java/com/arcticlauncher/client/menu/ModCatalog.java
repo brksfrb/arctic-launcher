@@ -890,6 +890,13 @@ final class ModCatalog {
 				Lang.t("mods.allow_connections_to_servers_blocked_by_mojang"), "quickplay", Category.CLIENT,
 				"Mojang server blocklist multiplayer") // i18n-ignore
 				.toggle(() -> c.ignoreMojangServerBlocklist, on -> c.ignoreMojangServerBlocklist = on));
+		out.add(new Mod("voice", Lang.t("social.voice_chat"), Lang.t("social.voice_mod_description"), "friends", Category.SOCIAL, "voice mic microphone talk proximity push to talk")
+				.toggle(() -> ArcticClient.voice() != null && ArcticClient.voice().enabled(), on -> {
+					if (ArcticClient.voice() != null) {
+						ArcticClient.voice().setEnabled(on);
+					}
+				})
+				.settings(ChatForms::voice));
 		out.add(new Mod("account", Lang.t("mods.account"), Lang.t("mods.switch_accounts_or_use_a_proxy"), "account", Category.CLIENT, "proxy login") // i18n-ignore
 				.page(AccountPage::new));
 		out.add(new Mod("lookscheck", Lang.t("mods.cosmetics_check"), Lang.t("mods.why_cant_others_see_my_look_what_this_game"), "looks", Category.CLIENT,
