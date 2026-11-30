@@ -8,8 +8,10 @@ mod client_style;
 mod dialogs;
 mod instances;
 mod logs;
+mod mod_malware;
 pub(crate) mod suggest;
 
+pub(crate) use instances::Section;
 pub(crate) use instances::dialog_frame;
 pub use instances::{InstancePage, InstancesUi};
 pub use logs::LogViewKey;

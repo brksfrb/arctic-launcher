@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.NoSuchElementException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,7 @@ class PersistentChatTest {
 	private Object oldConfig;
 	private Object oldPlatform;
 	private ClientConfig config;
+	private final List<String> warnings = new ArrayList<String>();
 
 	@BeforeEach void setup() throws Exception {
 		// The chat's own markers ("previous session", ...) are Arctic text: English, as in the game.
@@ -35,7 +37,12 @@ class PersistentChatTest {
 		config = new ClientConfig();
 		configField.set(null, config);
 		platformField.set(null, Proxy.newProxyInstance(Platform.class.getClassLoader(), new Class<?>[]{Platform.class},
-				(proxy, method, args) -> null));
+				(proxy, method, args) -> {
+					if (method.getName().equals("log") && Boolean.TRUE.equals(args[0])) {
+						warnings.add((String) args[1]);
+					}
+					return null;
+				}));
 	}
 
 	@AfterEach void teardown() throws Exception {
@@ -66,6 +73,52 @@ class PersistentChatTest {
 	}
 
 	private java.io.File[] logs() { return dir.resolve("chat-history").toFile().listFiles(); }
+
+	@Test void hudLimitSaturatesWithTheVanillaBase() {
+		int duringReplay = PersistentChat.historyLimit(100, true, 10_000, 300);
+		assertEquals(PersistentChat.MAX_HUD_LINES, duringReplay);
+		int overflow = PersistentChat.historyLimit(100, false, Integer.MAX_VALUE, Integer.MAX_VALUE);
+		assertEquals(PersistentChat.MAX_HUD_LINES, overflow);
+		assertEquals(1, PersistentChat.historyLimit(100, false, Integer.MIN_VALUE, -1));
+		assertEquals(10_300, PersistentChat.historyLimit(100, false, 10_000, 300));
+	}
+
+	@Test void hudLimitUsesTheOtherModsBaseAndReservesRoomForPaging() {
+		assertEquals(16_384, PersistentChat.historyLimit(16_384, false, 200, 0));
+		assertEquals(16_684, PersistentChat.historyLimit(16_384, false, 200, 300));
+		assertEquals(PersistentChat.MAX_HUD_LINES, PersistentChat.historyLimit(16_384, true, 200, 300));
+
+		assertEquals(65_836, PersistentChat.historyLimit(65_536, false, 200, 300));
+		assertEquals(Integer.MAX_VALUE, PersistentChat.historyLimit(Integer.MAX_VALUE, true, 200, 300));
+	}
+
+	@Test void hudFailureStopsRestoreWithoutRetryingOrDisablingArchiving() {
+		PersistentChat first = open();
+		first.restore(new View());
+		for (int i = 0; i <= PersistentChat.START_PAGE; i++) {
+			first.message("old " + i);
+		}
+		first.flush();
+
+		PersistentChat next = open();
+		next.restore(new PersistentChat.View() {
+			public void message(String text, long time) { throw new NoSuchElementException(); }
+			public void sent(String text) {}
+		});
+		assertFalse(next.restoring());
+		assertEquals(0L, next.restoringTime());
+		assertFalse(next.hasOlder());
+		View retry = new View();
+		next.restore(retry);
+		assertTrue(retry.messages.isEmpty());
+		assertEquals(1, warnings.size());
+
+		next.message("new session");
+		next.flush();
+		View restart = new View();
+		open().restore(restart);
+		assertTrue(restart.messages.contains("new session"));
+	}
 
 	@Test void restartRestoresMessagesWithTimesAndSentHistoryWithoutRearchiving() throws Exception {
 		PersistentChat first = open();
@@ -265,7 +318,36 @@ class PersistentChatTest {
 		assertEquals(java.util.Arrays.asList("/old"), v.sent);
 	}
 
-	@Test void dateLinesSeparateDaysAndStopPagingDropsDisk() throws Exception {
+	@Test void gameClearPagesFromNewestSavedChatAndSentHistory() throws Exception {
+		Path logDir = Files.createDirectories(dir.resolve("chat-history"));
+		Path previous = logDir.resolve("chat-2023-11.jsonl");
+		Files.write(previous, ("{\"t\":1700000000000,\"m\":\"older\"}\n"
+				+ "{\"t\":1700000001000,\"m\":\"newer\"}\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		PersistentChat h = open();
+		h.restore(new View());
+		assertFalse(h.hasOlder());
+		h.message("first this session");
+		h.message("second this session");
+		h.sent("/this-session");
+
+		h.resetAfterGameClear();
+
+		assertTrue(Files.exists(previous));
+		assertEquals(3, logs().length);
+		assertTrue(h.hasOlder());
+		assertEquals(java.util.Arrays.asList("first this session", "second this session"), texts(h.olderMessages(2)));
+		assertTrue(h.hasOlder());
+		assertEquals(java.util.Arrays.asList("older", "newer"), texts(h.olderMessages(2)));
+		assertFalse(h.hasOlder());
+		assertTrue(h.hasOlderSent());
+		assertEquals(java.util.Collections.singletonList("/this-session"), h.olderSent(1));
+		assertEquals(3, h.clear());
+		assertFalse(h.hasSaved());
+		assertFalse(h.hasOlder());
+		assertFalse(h.hasOlderSent());
+	}
+
+	@Test void dateLinesSeparateDaysAcrossPagesAfterGameClear() throws Exception {
 		Files.createDirectories(dir.resolve("chat-history"));
 		StringBuilder out = new StringBuilder();
 		long day = 24L * 3600 * 1000;
@@ -279,8 +361,17 @@ class PersistentChatTest {
 		for (String m : v.messages) if (m.startsWith("§8────") && m.matches("§8──── \\d{4}-\\d\\d-\\d\\d ────")) dates++;
 		assertEquals(6, dates);
 		assertEquals(0, h.olderMessages(10).size());
-		h.stopPaging();
+		h.resetAfterGameClear();
+		assertTrue(h.hasOlder());
+		List<PersistentChat.Entry> latest = h.olderMessages(2);
+		assertEquals(java.util.Arrays.asList("d4", "d5"), texts(latest));
+		List<PersistentChat.Entry> earlier = h.olderMessages(4);
+		assertEquals(java.util.Arrays.asList("d0", "d1", "d2", "d3"), texts(earlier));
 		assertFalse(h.hasOlder());
+		View paged = new View();
+		h.replay(earlier, paged);
+		h.replay(latest, paged);
+		assertEquals(v.messages.subList(0, v.messages.size() - 1), paged.messages);
 	}
 
 	@Test void millionLineLogStartsFastAndPagesToTheOldestLine() throws Exception {

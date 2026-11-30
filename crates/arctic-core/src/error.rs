@@ -6,8 +6,23 @@ pub enum Error {
     #[error("network error: {0}")]
     Http(String),
 
+    #[error("network error: {0}")]
+    DownloadInterrupted(String),
+
+    #[error(
+        "The download connection keeps dropping or timing out. Check your network or try a VPN, then retry."
+    )]
+    DownloadConnectionDropping,
+
     #[error("I/O error at {path}: {source}")]
     Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
+    #[error("Could not open the game's working folder at {path}. {source}")]
+    GameWorkingDirectory {
         path: PathBuf,
         #[source]
         source: std::io::Error,
@@ -25,6 +40,21 @@ pub enum Error {
     #[error("{0}")]
     NotConfigured(String),
 
+    /// Offline, and something this launch needs is not on disk yet.
+    #[error(
+        "No internet connection, and this version isn't downloaded yet. Connect to the internet once to download it; after that it launches offline."
+    )]
+    NeedsInternet,
+
+    #[error("offline accounts have no session to refresh")]
+    OfflineSessionRefresh,
+
+    #[error("Selected version is incompatible with this instance")]
+    IncompatibleContentVersion,
+
+    #[error("The selected world is no longer available")]
+    DataPackWorldMissing,
+
     #[error("{0}")]
     Other(String),
 }
@@ -35,6 +65,33 @@ impl Error {
             path: path.into(),
             source,
         }
+    }
+
+    /// True when a request failed to reach the host at all: a failed name lookup, an unreachable
+    /// network, or a refused connection. Never a timeout (a slow link is not "offline"), an HTTP
+    /// status, or anything from the server.
+    pub fn is_connect_failure(&self) -> bool {
+        let Self::Http(message) = self else {
+            return false;
+        };
+        let message = message.to_lowercase();
+        if message.contains("timeout") || message.contains("timed out") {
+            return false;
+        }
+        [
+            "host not found",
+            "failed to lookup",
+            "name or service not known",
+            "temporary failure in name resolution",
+            "network is unreachable",
+            "network is down",
+            "no route to host",
+            "connection refused",
+            "connection failed",
+            crate::net::offline::REFUSED,
+        ]
+        .iter()
+        .any(|marker| message.contains(marker))
     }
 
     /// Display text plus every `source()` that it does not already end with.
@@ -135,5 +192,24 @@ mod tests {
         assert!(chain.contains("libraries/fabric.jar"), "{chain}");
         assert!(chain.contains("disk full"), "{chain}");
         assert_eq!(chain.matches("disk full").count(), 1, "{chain}");
+    }
+}
+
+#[cfg(test)]
+mod connect_failure_tests {
+    use super::Error;
+
+    #[test]
+    fn only_failing_to_reach_the_host_counts() {
+        assert!(
+            Error::Http("io: failed to lookup address information".into()).is_connect_failure()
+        );
+        assert!(
+            Error::Http("io: Network is unreachable (os error 101)".into()).is_connect_failure()
+        );
+        assert!(Error::Http("host not found".into()).is_connect_failure());
+        assert!(!Error::Http("timeout: connect".into()).is_connect_failure());
+        assert!(!Error::Http("http status: 500".into()).is_connect_failure());
+        assert!(!Error::Auth("invalid_grant".into()).is_connect_failure());
     }
 }
