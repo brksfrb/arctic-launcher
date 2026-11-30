@@ -479,14 +479,23 @@ pub fn jvm_flag() -> Option<String> {
         .map(|url| format!("-Darctic.cosmetics.url={url}"))
 }
 
-/// JVM flag making a Vanilla instance tell servers it's vanilla. It runs on
-/// Fabric underneath, whose "fabric" brand some anti-cheats take for a hacked
-/// client; instances the player gave a loader keep theirs.
-pub fn brand_flag(loader: &crate::instances::Loader) -> Option<String> {
-    loader
-        .kind()
-        .is_none()
-        .then(|| "-Darctic.brand=vanilla".to_owned())
+/// JVM flag making a truly mod-free Vanilla instance tell servers it's vanilla. Such an
+/// instance still runs on Fabric underneath, whose "fabric" brand some anti-cheats take for a
+/// hacked client, and nothing else is loaded that a server could see.
+///
+/// Never set when anything is loaded: the built-in Arctic instance, the Arctic Client,
+/// performance mods, shaders, extras or a loader. Those send the real loader brand
+/// (`fabric`, `quilt`, …) by leaving the flag out, so the brand matches the Fabric channels
+/// and mod translation keys servers can probe; claiming `vanilla` there reads as a mod hider.
+pub fn brand_flag(instance: &crate::instances::Instance) -> Option<String> {
+    let mod_free = !instance.builtin
+        && instance.loader.kind().is_none()
+        && !instance.arctic_client()
+        && !instance.arctic_mod
+        && !instance.performance
+        && !instance.shaders
+        && instance.extras.is_empty();
+    mod_free.then(|| "-Darctic.brand=vanilla".to_owned())
 }
 
 /// JVM flag telling the mod which launcher started it, for the version it shows in menus.
@@ -499,6 +508,55 @@ mod tests {
     use std::io::Read;
 
     use super::*;
+
+    fn plain_vanilla() -> crate::instances::Instance {
+        let mut i = crate::instances::Instance::arctic_default();
+        i.builtin = false;
+        i.arctic_mod = false;
+        i.performance = false;
+        i.shaders = false;
+        i.extras.clear();
+        i
+    }
+
+    #[test]
+    fn default_arctic_instance_never_spoofs_vanilla() {
+        assert_eq!(brand_flag(&crate::instances::Instance::arctic_default()), None);
+    }
+
+    #[test]
+    fn mod_free_vanilla_keeps_vanilla_brand() {
+        assert_eq!(
+            brand_flag(&plain_vanilla()).as_deref(),
+            Some("-Darctic.brand=vanilla")
+        );
+    }
+
+    #[test]
+    fn vanilla_with_anything_loaded_is_honest() {
+        let mut i = plain_vanilla();
+        i.performance = true;
+        assert_eq!(brand_flag(&i), None);
+        let mut i = plain_vanilla();
+        i.shaders = true;
+        assert_eq!(brand_flag(&i), None);
+        let mut i = plain_vanilla();
+        i.extras.push("some-extra".into());
+        assert_eq!(brand_flag(&i), None);
+        let mut i = plain_vanilla();
+        i.arctic_mod = true;
+        assert_eq!(brand_flag(&i), None);
+    }
+
+    #[test]
+    fn loader_instances_are_never_spoofed() {
+        use crate::{instances::Loader, loaders::LoaderKind};
+        for kind in [LoaderKind::Fabric, LoaderKind::Quilt, LoaderKind::Forge] {
+            let mut i = plain_vanilla();
+            i.loader = Loader::new(Some(kind), "1.0".into());
+            assert_eq!(brand_flag(&i), None);
+        }
+    }
 
     #[test]
     fn forge_client_replaces_the_cached_189_asm_dependency() {
