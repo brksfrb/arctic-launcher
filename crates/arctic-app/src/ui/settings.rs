@@ -217,6 +217,7 @@ impl ArcticApp {
                 MIN_MEMORY_MB,
                 MAX_MEMORY_SLIDER_MB,
             );
+            memory_warning(ui, p, s.max_memory_mb);
             let max = s.max_memory_mb;
             memory_slider(
                 ui,
@@ -582,6 +583,20 @@ fn section(ui: &mut egui::Ui, p: &Palette, title: &'static str, body: impl FnOnc
         SCROLL_TO.with(|s| s.set(None));
     }
     ui.add_space(14.0);
+}
+
+/// The warning under a RAM slider (Settings and an instance's own amount): only above the
+/// recommended amount and over half this PC's memory.
+pub(crate) fn memory_warning(ui: &mut egui::Ui, p: &Palette, chosen_mb: u32) {
+    static TOTAL: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    let total = *TOTAL.get_or_init(arctic_core::system::total_memory_mb);
+    if arctic_core::system::memory_leaves_little_for_system(chosen_mb, total) {
+        ui.label(
+            RichText::new(t!("play.thats_over_half_your_ram_your_pc_may_slow"))
+                .small()
+                .color(p.warn),
+        );
+    }
 }
 
 fn memory_slider(ui: &mut egui::Ui, label: &str, value: &mut u32, min: u32, max: u32) {

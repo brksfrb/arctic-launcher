@@ -136,6 +136,59 @@ pub fn memory_leaves_little_for_system(chosen_mb: u32, total_mb: Option<u64>) ->
     chosen_mb > recommended_memory_mb(Some(total)) && u64::from(chosen_mb) > total / 2
 }
 
+/// Below this much free space on the drive that holds Arctic's files, setup warns and offers
+/// another folder (a few versions, Java and some worlds fill it quickly).
+pub const LOW_DISK_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+
+/// Bytes free for this user on the drive holding `path` (or its nearest existing parent), if it
+/// can be read.
+pub fn free_disk_bytes(path: &std::path::Path) -> Option<u64> {
+    let existing = path.ancestors().find(|p| p.exists())?;
+    disk_free_at(existing)
+}
+
+#[cfg(windows)]
+fn disk_free_at(path: &std::path::Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let mut available = 0u64;
+    // SAFETY: `wide` is NUL-terminated and `available` is a valid out-pointer; the other two
+    // outputs are optional and left null.
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut available,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(available)
+}
+
+/// `df -Pk`: the POSIX output is the same on Linux and macOS.
+#[cfg(not(windows))]
+fn disk_free_at(path: &std::path::Path) -> Option<u64> {
+    let out = std::process::Command::new("df")
+        .arg("-Pk")
+        .arg(path)
+        .output()
+        .ok()?;
+    parse_df_available(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// The "Available" column (1K blocks) of `df -Pk`'s data line → bytes.
+#[cfg_attr(windows, allow(dead_code))]
+fn parse_df_available(text: &str) -> Option<u64> {
+    let line = text.lines().nth(1)?;
+    let kb: u64 = line.split_whitespace().nth(3)?.parse().ok()?;
+    Some(kb * 1024)
+}
+
 /// "13:05:09" on this computer's clock for a Unix time in milliseconds.
 pub fn local_clock(unix_ms: i64) -> Option<String> {
     let secs = imp::local_secs_of_day(unix_ms)?;
@@ -338,6 +391,14 @@ fn meminfo_field(text: &str, name: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn df_available_column_is_read_in_bytes() {
+        let out = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n\
+                   /dev/sda1        102400000  95000000   7340032      93% /\n";
+        assert_eq!(parse_df_available(out), Some(7_340_032 * 1024));
+        assert_eq!(parse_df_available(""), None);
+    }
 
     #[test]
     fn ram_warning_never_shows_at_or_below_the_recommended_amount() {
