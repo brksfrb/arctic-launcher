@@ -9,6 +9,9 @@ use crate::theme;
 use crate::widgets;
 use crate::{t, tf};
 pub(super) const WEBSITE: &str = "https://arcticlauncher.com";
+/// The exact sentence Mojang asks for; not translated.
+const MOJANG_DISCLAIMER: &str =
+    "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT."; // i18n-ignore
 const FEATURES_URL: &str = "https://arcticlauncher.com/features";
 pub(crate) const DISCORD: &str = "https://discord.arcticlauncher.com";
 const SUPPORT_EMAIL: &str = "support@arcticlauncher.com";
@@ -116,6 +119,8 @@ impl ArcticApp {
                     .small()
                     .color(p.muted),
             );
+            // Mojang's required wording, kept in English exactly as published.
+            ui.label(RichText::new(MOJANG_DISCLAIMER).small().color(p.muted));
         });
         ui.add_space(14.0);
         theme::card(p).show(ui, |ui| {

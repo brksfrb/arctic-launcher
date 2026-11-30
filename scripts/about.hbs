@@ -1,0 +1,23 @@
+## Rust crates in the desktop launcher and CLI
+
+Generated with cargo-about from Cargo.lock (scripts/generate-third-party-notices.sh).
+
+Licenses used:
+
+{{#each overview}}
+- {{{name}}} ({{count}} crates)
+{{/each}}
+
+{{#each licenses}}
+### {{{name}}}
+
+Used by:
+{{#each used_by}}
+- {{{crate.name}}} {{{crate.version}}}{{#if crate.repository}} ({{{crate.repository}}}){{/if}}
+{{/each}}
+
+```
+{{{text}}}
+```
+
+{{/each}}
