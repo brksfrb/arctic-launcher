@@ -84,6 +84,12 @@ public final class FontWeight {
 		// The same weight at every size: titles are rasterized several times larger.
 		float size = emboldenScale(face, scale);
 		boolean threshold = sharp && size <= 1.01f;
+		if (threshold) {
+			// Unhinted advances are fractional, but a pixel-sharp glyph can only sit on a whole pixel: the pen
+			// drifts against the bitmaps, so some gaps (ll, r) come out a pixel wider than others. Step whole pixels,
+			// as the 1.8.9-1.20.4 smooth font does.
+			slot.advance().x(wholePixels(slot.advance().x()));
+		}
 		if (!threshold) {
 			FreeType.FT_Outline_EmboldenXY(slot.outline(), Math.round(EMBOLDEN_X * size), Math.round(EMBOLDEN_Y * size));
 		}
@@ -93,6 +99,12 @@ public final class FontWeight {
 			sharpen(slot);
 		}
 		return rendered;
+	}
+
+	/** An advance in 26.6 fixed point rounded to whole pixels (a glyph that has one never collapses to zero). */
+	static long wholePixels(long advance) {
+		long rounded = (advance + 32) & ~63L;
+		return rounded == 0 && advance > 0 ? 64 : rounded;
 	}
 
 	/** Every pixel of the glyph fully on or off: no in-between shades. Below this much coverage a pixel is off. */
