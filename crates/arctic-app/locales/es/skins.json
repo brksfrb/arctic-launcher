@@ -148,5 +148,12 @@
   "skins.gif_cape_preview_failed": "No se pudo mostrar el GIF convertido",
   "skins.gif_cape_preview_note": "Así verán la capa los jugadores tras convertirla al formato de capas (los fotogramas y la velocidad se limitan a lo que permiten las capas).",
   "skins.gif_cape_preview_title": "Vista previa de la capa animada",
-  "skins.use_this_cape": "Usar esta capa"
+  "skins.use_this_cape": "Usar esta capa",
+  "skins.that_name_is_not_allowed_pick_another": "Ese nombre no está permitido. Elige otro.",
+  "skins.that_name_is_already_used_pick_another": "Ese nombre ya está en uso. Elige otro.",
+  "skins.checking_your_skin": "Comprobando tu skin…",
+  "skins.this_usually_takes_about_a_minute": "Suele tardar aproximadamente un minuto.",
+  "skins.name_was_approved_its_in_the_gallery_now": "{name} fue aprobado. Ya está en la galería.",
+  "skins.name_was_not_approved_so_it_wont_show": "{name} no fue aprobado, así que no aparecerá en la galería.",
+  "skins.still_in_review_it_will_show_in_the_gallery": "Sigue en revisión. Aparecerá en la galería cuando se apruebe."
 }

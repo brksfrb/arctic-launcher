@@ -215,6 +215,10 @@ pub enum Event {
     ),
     /// A gallery share or report finished (message).
     GalleryDone(Outcome<String>),
+    /// A skin was shared: its item id and name, or why not.
+    GalleryShared(std::result::Result<(String, String), crate::gallery_tasks::ShareFail>),
+    /// The review state of a shared skin (item id).
+    GalleryReview(String, Outcome<arctic_core::cosmetics::ReviewState>),
     /// A crash report was sent.
     CrashReportSent(Outcome<()>),
     SuggestionSent(PathBuf, Outcome<(Option<crate::ui::suggest::Report>, bool)>),

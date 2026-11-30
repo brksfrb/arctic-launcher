@@ -125,7 +125,6 @@
   "tasks.saved": "Gespeichert",
   "tasks.see_whats_new_in_this_version": "Sieh dir an, was in dieser Version neu ist.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "Das Log an Arctic senden. Dein Name, Ordner und Anmeldedaten werden vorher entfernt.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} zur Prüfung gesendet; erscheint nach Freigabe in der Galerie",
   "tasks.server": "Server",
   "tasks.servers": "Server",
   "tasks.session_last.one": "{format_duration} · 1 Sitzung · zuletzt {ago}",

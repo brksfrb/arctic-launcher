@@ -148,5 +148,12 @@
   "skins.gif_cape_preview_failed": "De omgezette GIF kon niet worden getoond",
   "skins.gif_cape_preview_note": "Zo zien spelers de cape na omzetting naar het capeformaat (beelden en snelheid zijn beperkt tot wat capes toestaan).",
   "skins.gif_cape_preview_title": "Voorbeeld van de geanimeerde cape",
-  "skins.use_this_cape": "Deze cape gebruiken"
+  "skins.use_this_cape": "Deze cape gebruiken",
+  "skins.that_name_is_not_allowed_pick_another": "Deze naam is niet toegestaan. Kies een andere.",
+  "skins.that_name_is_already_used_pick_another": "Deze naam is al in gebruik. Kies een andere.",
+  "skins.checking_your_skin": "Je skin wordt gecontroleerd…",
+  "skins.this_usually_takes_about_a_minute": "Dit duurt meestal ongeveer een minuut.",
+  "skins.name_was_approved_its_in_the_gallery_now": "{name} is goedgekeurd en staat nu in de galerij.",
+  "skins.name_was_not_approved_so_it_wont_show": "{name} is niet goedgekeurd en verschijnt dus niet in de galerij.",
+  "skins.still_in_review_it_will_show_in_the_gallery": "Nog in beoordeling. Hij verschijnt in de galerij zodra hij is goedgekeurd."
 }

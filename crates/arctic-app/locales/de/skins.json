@@ -148,5 +148,12 @@
   "skins.gif_cape_preview_failed": "Das konvertierte GIF konnte nicht angezeigt werden",
   "skins.gif_cape_preview_note": "So sehen Spieler den Umhang nach der Umwandlung ins Umhang-Format (Bilder und Tempo sind auf das begrenzt, was Umhänge erlauben).",
   "skins.gif_cape_preview_title": "Vorschau des animierten Umhangs",
-  "skins.use_this_cape": "Diesen Umhang verwenden"
+  "skins.use_this_cape": "Diesen Umhang verwenden",
+  "skins.that_name_is_not_allowed_pick_another": "Dieser Name ist nicht erlaubt. Wähl einen anderen.",
+  "skins.that_name_is_already_used_pick_another": "Dieser Name ist schon vergeben. Wähl einen anderen.",
+  "skins.checking_your_skin": "Dein Skin wird geprüft…",
+  "skins.this_usually_takes_about_a_minute": "Das dauert meist etwa eine Minute.",
+  "skins.name_was_approved_its_in_the_gallery_now": "{name} wurde freigegeben und ist jetzt in der Galerie.",
+  "skins.name_was_not_approved_so_it_wont_show": "{name} wurde nicht freigegeben und erscheint nicht in der Galerie.",
+  "skins.still_in_review_it_will_show_in_the_gallery": "Noch in Prüfung. Er erscheint in der Galerie, sobald er freigegeben ist."
 }

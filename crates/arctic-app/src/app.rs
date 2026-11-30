@@ -1347,7 +1347,9 @@ impl ArcticApp {
             | Event::OptifineCape(..)
             | Event::Gallery(..)
             | Event::GalleryTaken(..)
-            | Event::GalleryDone(..)) => self.on_skins_event(e),
+            | Event::GalleryDone(..)
+            | Event::GalleryShared(..)
+            | Event::GalleryReview(..)) => self.on_skins_event(e),
             Event::CrashReportSent(result) => match result {
                 Ok(()) => self.toasts.push(
                     Kind::Success,

@@ -5,8 +5,8 @@ use arctic_core::cosmetics::{self, GalleryItem, GalleryPage, GallerySort};
 use arctic_core::skins::Variant;
 
 use crate::skin_tasks::{cached, in_parallel};
+use crate::t;
 use crate::tasks::{Event, Tasks};
-use crate::{t, tf};
 /// A gallery page with every skin's texture.
 #[derive(Debug, Clone, Default)]
 pub struct GalleryResult {
@@ -68,16 +68,25 @@ impl Tasks {
     pub fn gallery_share(&self, account: Account, png: Vec<u8>, variant: Variant, name: String) {
         self.run(move |t| {
             let base = cosmetics::base_url();
+            let result = match cosmetics::token_for(t.dirs(), &base, &account) {
+                Ok(token) => cosmetics::gallery_share(&base, &token, &png, variant, &name)
+                    .map(|shared| (shared.id, name))
+                    .map_err(share_fail),
+                Err(e) => Err(ShareFail::Other(friendly(&e.to_string()))),
+            };
+            t.send(Event::GalleryShared(result));
+        });
+    }
+
+    /// Ask where a shared skin is in review.
+    pub fn gallery_review(&self, account: Account, id: String) {
+        self.run(move |t| {
+            let base = cosmetics::base_url();
             let result = cosmetics::token_for(t.dirs(), &base, &account)
-                .and_then(|token| cosmetics::gallery_share(&base, &token, &png, variant, &name))
-                .map(|()| {
-                    tf!(
-                        "tasks.sent_for_review_it_shows_in_the_gallery_once",
-                        name = name
-                    )
-                })
+                .and_then(|token| cosmetics::gallery_status(&base, &token, &id))
+                .map(|s| s.status)
                 .map_err(|e| friendly(&e.to_string()));
-            t.send(Event::GalleryDone(result));
+            t.send(Event::GalleryReview(id, result));
         });
     }
 
@@ -90,6 +99,24 @@ impl Tasks {
                 .map_err(|e| friendly(&e.to_string()));
             t.send(Event::GalleryDone(result));
         });
+    }
+}
+
+/// Why sharing a skin failed, as the name dialog needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShareFail {
+    /// The server refused the skin (400): its `code` and message.
+    Refused { code: String, message: String },
+    /// Anything else, ready for a toast.
+    Other(String),
+}
+
+fn share_fail(e: cosmetics::GalleryShareError) -> ShareFail {
+    match e {
+        cosmetics::GalleryShareError::Refused { code, message } => {
+            ShareFail::Refused { code, message }
+        }
+        cosmetics::GalleryShareError::Other(e) => ShareFail::Other(friendly(&e.to_string())),
     }
 }
 
