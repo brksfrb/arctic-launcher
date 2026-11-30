@@ -43,26 +43,109 @@ const OTHER_HUD: &[(&str, &str)] = &[
     ("Waypoints", "Waypoints"),
 ];
 
-/// The launcher's game folders: its settings say where, else `~/.fastclient`.
-pub fn roots(launcher_data: Option<&Path>, home: Option<&Path>) -> Vec<PathBuf> {
+/// The launcher's game folders: where its settings say, else `~/.fastclient`, else the per-user data
+/// folder's `.fastclient` (`%APPDATA%\.fastclient` on Windows, the confirmed default there).
+pub fn roots(
+    launcher_data: Option<&Path>,
+    home: Option<&Path>,
+    data_dir: Option<&Path>,
+) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let settings =
         launcher_data.and_then(|d| crate::migrate::detect::read_json(&d.join("settings.json")));
-    if let Some(dir) = settings
+    let configured = settings
         .as_ref()
         .and_then(|s| s.get("gameDirectory").and_then(Value::as_str))
-        .map(|s| expand(s, home))
-        .filter(|p| p.is_dir())
-    {
-        out.push(dir);
-    }
-    if let Some(dir) = home.map(|h| h.join(".fastclient")).filter(|p| p.is_dir())
-        && !out.contains(&dir)
-    {
-        out.push(dir);
+        .map(|s| expand(s, home));
+    let candidates = [
+        configured,
+        home.map(|h| h.join(".fastclient")),
+        data_dir.map(|d| d.join(".fastclient")),
+    ];
+    for dir in candidates.into_iter().flatten() {
+        if dir.is_dir() && !out.contains(&dir) {
+            out.push(dir);
+        }
     }
     out
 }
+
+/// The launcher's own data folder: the first of `candidates` that holds its settings or profiles.
+pub fn launcher_data(candidates: &[PathBuf]) -> Option<PathBuf> {
+    candidates
+        .iter()
+        .find(|d| d.join("settings.json").is_file() || d.join("profiles.json").is_file())
+        .cloned()
+}
+
+/// Each Fast Client profile as an instance: worlds, packs, options, servers and screenshots come over;
+/// its own mods and client files stay behind. Profiles whose folder is in `game_root` only.
+pub fn instances(game_root: &Path, launcher_data: Option<&Path>, scan: &mut Scan) {
+    let Some(json) =
+        launcher_data.and_then(|d| crate::migrate::detect::read_json(&d.join("profiles.json")))
+    else {
+        return;
+    };
+    let settings =
+        launcher_data.and_then(|d| crate::migrate::detect::read_json(&d.join("settings.json")));
+    let default_memory = settings
+        .as_ref()
+        .and_then(|s| s.get("defaultMemory").and_then(Value::as_u64));
+    let list = json
+        .get("profiles")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    for p in &list {
+        let text = |k: &str| {
+            p.get(k)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        };
+        let Some(id) = text("id") else {
+            continue;
+        };
+        let folder = game_root.join("profiles").join(id);
+        // Ids come from a file; one that isn't a plain folder name is not followed.
+        if id.contains(['/', '\\']) || id == ".." || !folder.is_dir() {
+            continue;
+        }
+        let name = text("name").unwrap_or(id);
+        let Some(version) = text("version") else {
+            scan.seen.push((
+                Launcher::FastClient,
+                format!("Profile \"{name}\" has no game version recorded, so it can't be imported"),
+            ));
+            continue;
+        };
+        let kind = text("modLoader").unwrap_or("");
+        let found_loader = crate::migrate::sources::loader(kind, text("loaderVersion"), version);
+        let mut f = crate::migrate::sources::found(
+            Launcher::FastClient,
+            name,
+            version,
+            found_loader.clone(),
+            folder.clone(),
+        );
+        // Fast Client's mods are its own client; a path that never exists keeps `mods/` out.
+        f.mods_dir = Some(folder.join(".arctic-no-mods"));
+        f.memory_mb = crate::migrate::sources::memory(
+            p.get("memory").and_then(Value::as_u64).or(default_memory),
+        );
+        f.notes.push(NO_CLIENT.into());
+        let named = !kind.is_empty() && !kind.eq_ignore_ascii_case("vanilla");
+        if named && found_loader.is_none() {
+            f.notes.push(format!(
+                "Loader \"{kind}\" isn't one Arctic knows; this comes over as vanilla"
+            ));
+        }
+        scan.instances.push(f);
+    }
+}
+
+const NO_CLIENT: &str =
+    "Fast Client's own mods and client files stay behind; the Arctic Client takes their place";
 
 /// `~/x` as a path under `home`.
 fn expand(path: &str, home: Option<&Path>) -> PathBuf {
