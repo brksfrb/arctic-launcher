@@ -54,25 +54,39 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 		return 0;
 	}
 
+	/**
+	 * One slice of putting the saved chat back (the disk was read in the background; at most one batch of
+	 * lines per call). Each batch is older than the lines already in the chat, so it goes to the far end.
+	 */
 	@Unique
 	private void arctic$restore() {
 		com.arcticlauncher.client.feature.PersistentChat history = ArcticClient.persistentChat();
-		if (history == null || history.restoring()) return;
+		if (history == null || history.restoring() || arctic$loading) return;
 		final ChatHud chat = (ChatHud) (Object) this;
+		int scroll = scrolledLines;
+		boolean unread = hasUnreadNewMessages;
+		int messagesBefore = messages.size();
+		int linesBefore = visibleMessages.size();
 		arctic$loading = true;
 		try {
-			history.restore(new com.arcticlauncher.client.feature.PersistentChat.View() {
+			history.restoreStep(new com.arcticlauncher.client.feature.PersistentChat.View() {
 				public void message(String text, long time) {
 					chat.addMessage(new net.minecraft.text.LiteralText(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(text)));
 				}
-				public void sent(String text) {
-					chat.getMessageHistory().add(text);
+				public void sent(String text, int index) {
+					// Lines sent before the saved ones arrived are newer: the saved ones go in at the old end.
+					java.util.List<String> recent = chat.getMessageHistory();
+					recent.add(Math.min(index, recent.size()), text);
 				}
 			});
 		} finally {
 			arctic$loading = false;
+			java.util.Collections.rotate(messages, -(messages.size() - messagesBefore));
+			java.util.Collections.rotate(visibleMessages, -(visibleMessages.size() - linesBefore));
+			arctic$loadedLines += visibleMessages.size() - linesBefore;
+			scrolledLines = scroll;
+			hasUnreadNewMessages = unread;
 		}
-		arctic$loadedLines = visibleMessages.size();
 	}
 
 	/** Scrolled near the top of what is loaded: read the next older page from the log and put it above. */
@@ -97,7 +111,7 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 				public void message(String text, long time) {
 					chat.addMessage(new net.minecraft.text.LiteralText(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(text)));
 				}
-				public void sent(String text) {}
+				public void sent(String text, int index) {}
 			});
 			java.util.Collections.rotate(messages, -(messages.size() - messagesBefore));
 			java.util.Collections.rotate(visibleMessages, -(visibleMessages.size() - linesBefore));
@@ -220,7 +234,6 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 
 	@ModifyVariable(method = "addMessage(Lnet/minecraft/text/Text;I)V", at = @At("HEAD"), argsOnly = true)
 	private Text arctic$chat(Text message) {
-		arctic$restore();
 		com.arcticlauncher.client.FreezeWatchdog.note("chat line, chars", // i18n-ignore: diagnostics
 				 message.asUnformattedString().length());
 		// Blank lines (a server clearing the chat) stay plain: no stack, timestamp, mention or archive entry.

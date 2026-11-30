@@ -55,7 +55,7 @@ class PersistentChatTest {
 		final List<Long> times = new ArrayList<Long>();
 		final List<String> sent = new ArrayList<String>();
 		public void message(String text, long time) { messages.add(text); times.add(time); }
-		public void sent(String text) { sent.add(text); }
+		public void sent(String text, int index) { sent.add(index, text); }
 	}
 
 	private PersistentChat open() { return new PersistentChat(dir.toFile()); }
@@ -103,7 +103,7 @@ class PersistentChatTest {
 		PersistentChat next = open();
 		next.restore(new PersistentChat.View() {
 			public void message(String text, long time) { throw new NoSuchElementException(); }
-			public void sent(String text) {}
+			public void sent(String text, int index) {}
 		});
 		assertFalse(next.restoring());
 		assertEquals(0L, next.restoringTime());
@@ -443,5 +443,312 @@ class PersistentChatTest {
 		View none = new View();
 		off.restore(none);
 		assertTrue(none.messages.isEmpty());
+	}
+	@Test void restoreStepHandsOverInBatchesNewestFirstWithoutWaitingForTheRead() throws Exception {
+		PersistentChat first = open();
+		first.restore(new View());
+		int total = PersistentChat.START_PAGE + 50;
+		for (int i = 0; i < total; i++) first.message("line " + i);
+		first.sent("/one");
+		first.flush();
+		View direct = new View();
+		open().restore(direct);
+
+		PersistentChat next = open();
+		View view = new View();
+		int steps = 0;
+		long deadline = System.currentTimeMillis() + 10_000;
+		boolean more = true;
+		while (more) {
+			int before = view.messages.size();
+			more = next.restoreStep(view);
+			assertTrue(view.messages.size() - before <= PersistentChat.REPLAY_BATCH);
+			if (view.messages.size() > before) steps++;
+			assertTrue(System.currentTimeMillis() < deadline);
+		}
+		// START_PAGE lines + the session divider, in batches.
+		assertEquals(2, steps);
+		assertFalse(next.restoreStep(view));
+		// Batches arrive newest first: the first one ends with the session divider.
+		List<String> batches = view.messages;
+		assertEquals(direct.sent, view.sent);
+		assertEquals(direct.messages.size(), batches.size());
+		List<String> rebuilt = new java.util.ArrayList<String>(batches.subList(PersistentChat.REPLAY_BATCH, batches.size()));
+		rebuilt.addAll(batches.subList(0, PersistentChat.REPLAY_BATCH));
+		assertEquals(direct.messages, rebuilt);
+		assertFalse(next.restoring());
+		assertTrue(next.hasOlder());
+	}
+
+	@Test void restoreStepDoesNotBlockWhileTheStartPageIsStillBeingRead() throws Exception {
+		PersistentChat first = open();
+		first.restore(new View());
+		first.message("old");
+		first.flush();
+		PersistentChat next = open();
+		java.lang.reflect.Field f = PersistentChat.class.getDeclaredField("readLock");
+		f.setAccessible(true);
+		Object lock = f.get(next);
+		View view = new View();
+		final boolean[] more = new boolean[1];
+		Thread holder = new Thread(() -> {
+			synchronized (lock) {
+				// The start read holds this lock; the render thread's calls must not wait for it.
+				try {
+					Thread t = new Thread(() -> {
+						more[0] = next.restoreStep(view);
+						next.message("while reading");
+						next.restoring();
+						next.restoringTime();
+					});
+					t.start();
+					t.join(5000);
+					assertFalse(t.isAlive());
+				} catch (InterruptedException e) {
+					throw new RuntimeException(e);
+				}
+			}
+		});
+		holder.start();
+		holder.join(10_000);
+		assertTrue(more[0]);
+		assertTrue(view.messages.isEmpty());
+		// Once the read finishes the next frame hands the lines over.
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (next.restoreStep(view) && System.currentTimeMillis() < deadline) Thread.sleep(5);
+		assertTrue(real(view.messages).contains("old"));
+		assertFalse(real(view.messages).contains("while reading"));
+	}
+
+	private PersistentChat withSavedLines(int count) throws Exception {
+		PersistentChat first = open();
+		first.restore(new View());
+		for (int i = 0; i < count; i++) first.message("old " + i);
+		first.sent("/old-sent");
+		first.flush();
+		return open();
+	}
+
+	private static void awaitStart(PersistentChat h) throws Exception {
+		java.lang.reflect.Field f = PersistentChat.class.getDeclaredField("start");
+		f.setAccessible(true);
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (f.get(h) == null && System.currentTimeMillis() < deadline) Thread.sleep(5);
+		assertNotNull(f.get(h));
+	}
+
+	@Test void linesArrivingBeforeTheCursorsOpenAreSavedAndNotReplayed() throws Exception {
+		PersistentChat next = withSavedLines(3);
+		// Nothing has been read yet: the cursors are not open.
+		next.message("early chat");
+		next.sent("/early-sent");
+		next.restoreStep(new View());
+		awaitStart(next);
+		View view = new View();
+		while (next.restoreStep(view)) { /* until done */ }
+		assertFalse(real(view.messages).contains("early chat"));
+		assertFalse(view.sent.contains("/early-sent"));
+		next.flush();
+		View after = new View();
+		open().restore(after);
+		assertEquals(java.util.Arrays.asList("old 0", "old 1", "old 2", "early chat"), real(after.messages));
+		assertEquals(java.util.Arrays.asList("/old-sent", "/early-sent"), after.sent);
+	}
+
+	@Test void clearDropsLinesQueuedBeforeTheCursorsOpened() throws Exception {
+		PersistentChat dropped = withSavedLines(1);
+		dropped.message("before clear");
+		assertTrue(dropped.clear() > 0);
+		dropped.restore(new View());
+		dropped.flush();
+		View none = new View();
+		open().restore(none);
+		assertFalse(real(none.messages).contains("before clear"));
+	}
+
+	@Test void aClearDuringReplayStopsItAndNothingOldReturns() throws Exception {
+		PersistentChat next = withSavedLines(PersistentChat.START_PAGE + 50);
+		View view = new View();
+		
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (view.messages.isEmpty() && System.currentTimeMillis() < deadline) {
+			next.restoreStep(view);
+			Thread.sleep(5);
+		}
+		int handed = view.messages.size();
+		assertTrue(handed > 0 && handed <= PersistentChat.REPLAY_BATCH);
+		next.resetAfterGameClear();
+		assertFalse(next.restoreStep(view));
+		assertEquals(handed, view.messages.size());
+		// Saved chat is still on disk and pages in on demand, from the newest line.
+		assertTrue(next.hasOlder());
+		assertEquals("old " + (PersistentChat.START_PAGE + 49), texts(next.olderMessages(1)).get(0));
+		// New lines are still saved.
+		next.message("after clear");
+		next.flush();
+		View again = new View();
+		open().restore(again);
+		assertTrue(real(again.messages).contains("after clear"));
+	}
+
+	@Test void aClearBeforeTheReplayBeginsLeavesTheReplayAlone() throws Exception {
+		// The game clears chat at startup and on joining, before the first frame with the HUD: the saved
+		// lines must still come back afterwards.
+		PersistentChat next = withSavedLines(5);
+		next.resetAfterGameClear();
+		next.readAhead();
+		awaitStart(next);
+		next.resetAfterGameClear();
+		View view = new View();
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (next.restoreStep(view) && System.currentTimeMillis() < deadline) Thread.sleep(5);
+		assertEquals(5, real(view.messages).size());
+		assertEquals(java.util.Arrays.asList("/old-sent"), view.sent);
+	}
+
+	@Test void aSecondReadAheadMidReplayDoesNotDuplicateLines() throws Exception {
+		PersistentChat next = withSavedLines(PersistentChat.START_PAGE + 50);
+		View view = new View();
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (view.messages.isEmpty() && System.currentTimeMillis() < deadline) {
+			next.restoreStep(view);
+			Thread.sleep(5);
+		}
+		// Mid-replay: more is pending.
+		next.readAhead();
+		Thread.sleep(200);
+		java.lang.reflect.Field f = PersistentChat.class.getDeclaredField("start");
+		f.setAccessible(true);
+		assertNull(f.get(next));
+		while (next.restoreStep(view)) { /* until done */ }
+		View direct = new View();
+		open().restore(direct);
+		assertEquals(direct.messages.size(), view.messages.size());
+		assertEquals(direct.sent, view.sent);
+	}
+
+	@Test void sendsMadeBeforeTheReadFinishesStayNewerThanSavedOnes() throws Exception {
+		PersistentChat next = withSavedLines(2);
+		View view = new View();
+		// The player sends before the background read is done; the game adds it to the up-arrow history at once.
+		next.sent("/live");
+		view.sent.add("/live");
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (next.restoreStep(view) && System.currentTimeMillis() < deadline) Thread.sleep(5);
+		assertEquals(java.util.Arrays.asList("/old-sent", "/live"), view.sent);
+	}
+
+	@Test void severalSavedSendsKeepTheirOrderBelowALiveOne() throws Exception {
+		PersistentChat first = open();
+		first.restore(new View());
+		first.sent("/a");
+		first.sent("/b");
+		first.sent("/c");
+		first.flush();
+		PersistentChat next = open();
+		View view = new View();
+		view.sent.add("/live");
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (next.restoreStep(view) && System.currentTimeMillis() < deadline) Thread.sleep(5);
+		assertEquals(java.util.Arrays.asList("/a", "/b", "/c", "/live"), view.sent);
+	}
+
+	@Test void aClearMidReplayEndsItAndLaterLinesAreNotReplayed() throws Exception {
+		PersistentChat next = withSavedLines(PersistentChat.START_PAGE + 50);
+		View view = new View();
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (view.messages.isEmpty() && System.currentTimeMillis() < deadline) {
+			next.restoreStep(view);
+			Thread.sleep(5);
+		}
+		int handed = view.messages.size();
+		assertTrue(next.clear() > 0);
+		next.message("after clear");
+		assertFalse(next.restoreStep(view));
+		assertEquals(handed, view.messages.size());
+		next.flush();
+		View again = new View();
+		open().restore(again);
+		assertEquals(java.util.Arrays.asList("after clear"), real(again.messages));
+	}
+
+	@Test void earlyQueueIsBoundedByBytesAndWarnsOnce() throws Exception {
+		PersistentChat next = withSavedLines(1);
+		next.maxEarlyBytes = 4 * 1024;
+		char[] fill = new char[1000]; java.util.Arrays.fill(fill, (char) 120); String big = new String(fill);
+		for (int i = 0; i < 10; i++) next.message(big + i);
+		View view = new View();
+		long deadline = System.currentTimeMillis() + 10_000;
+		while (next.restoreStep(view) && System.currentTimeMillis() < deadline) Thread.sleep(5);
+		next.flush();
+		View after = new View();
+		open().restore(after);
+		int kept = real(after.messages).size() - 1;
+		assertTrue(kept > 0 && kept < 10, "kept " + kept);
+		long warns = warnings.stream().filter(w -> w.contains("too many lines")).count();
+		assertEquals(1, warns);
+		assertTrue(warnings.stream().anyMatch(w -> w.contains("were not archived")));
+	}
+
+	@Test void concurrentReadAheadsStartOneRead() throws Exception {
+		PersistentChat next = withSavedLines(1);
+		java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+		CountDownLatchHolder gate = new CountDownLatchHolder();
+		next.beforeRead = () -> {
+			reads.incrementAndGet();
+			try { gate.latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException e) { }
+		};
+		for (int i = 0; i < 5; i++) next.readAhead();
+		Thread.sleep(100);
+		gate.latch.countDown();
+		awaitStart(next);
+		next.readAhead();
+		Thread.sleep(100);
+		assertEquals(1, reads.get());
+	}
+
+	@Test void aClearThatLandsBeforeABackgroundReadChecksItsGuardLeavesTheReadWithNothingToDo() throws Exception {
+		PersistentChat next = withSavedLines(3);
+		java.util.concurrent.atomic.AtomicBoolean cleared = new java.util.concurrent.atomic.AtomicBoolean();
+		// The read holds the read lock when the hook runs; the clear (same thread) lands before the read's own guard.
+		next.beforeRead = () -> { if (cleared.compareAndSet(false, true)) next.clear(); };
+		next.readAhead();
+		Thread.sleep(300);
+		assertTrue(cleared.get());
+		Field start = PersistentChat.class.getDeclaredField("start");
+		start.setAccessible(true);
+		assertNull(start.get(next), "the read must not hand over lines cleared meanwhile");
+		Field restored = PersistentChat.class.getDeclaredField("restored");
+		assertTrue(java.lang.reflect.Modifier.isVolatile(restored.getModifiers()));
+		View v = new View();
+		next.restore(v);
+		assertEquals(new ArrayList<String>(), real(v.messages));
+		assertFalse(next.hasSaved());
+	}
+
+	private static final class CountDownLatchHolder {
+		final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+	}
+
+	@Test void aFailingReadGivesUpInsteadOfRetryingEveryFrame() throws Exception {
+		PersistentChat next = withSavedLines(2);
+		java.util.concurrent.atomic.AtomicInteger reads = new java.util.concurrent.atomic.AtomicInteger();
+		next.beforeRead = () -> {
+			reads.incrementAndGet();
+			throw new IllegalStateException("boom");
+		};
+		next.message("queued while failing");
+		View view = new View();
+		long deadline = System.currentTimeMillis() + 10_000;
+		int frames = 0;
+		while (next.restoreStep(view) && System.currentTimeMillis() < deadline) { frames++; Thread.sleep(2); }
+		assertEquals(1, reads.get());
+		assertTrue(view.messages.isEmpty());
+		assertTrue(warnings.stream().anyMatch(w -> w.contains("boom")));
+		next.flush();
+		View after = new View();
+		next.beforeRead = null;
+		open().restore(after);
+		assertTrue(real(after.messages).contains("queued while failing"));
 	}
 }
