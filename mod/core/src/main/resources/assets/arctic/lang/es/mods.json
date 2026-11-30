@@ -686,5 +686,9 @@
   "mods.zoom_curve.linear": "Lineal",
   "mods.zoom_curve.snappy": "Ágil",
   "mods.zoom_key": "Tecla de zoom",
-  "mods.zoom_sensitivity": "Sensibilidad del zoom"
+  "mods.zoom_sensitivity": "Sensibilidad del zoom",
+  "mods.alignment": "Alineación del texto",
+  "mods.left": "Izquierda",
+  "mods.center": "Centro",
+  "mods.right": "Derecha"
 }

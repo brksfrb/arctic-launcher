@@ -686,5 +686,9 @@
   "mods.zoom_curve.linear": "Линейно",
   "mods.zoom_curve.snappy": "Резко",
   "mods.zoom_key": "Клавиша зума",
-  "mods.zoom_sensitivity": "Чувствительность зума"
+  "mods.zoom_sensitivity": "Чувствительность зума",
+  "mods.alignment": "Выравнивание текста",
+  "mods.left": "Слева",
+  "mods.center": "По центру",
+  "mods.right": "Справа"
 }

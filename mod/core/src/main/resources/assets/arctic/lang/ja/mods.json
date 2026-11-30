@@ -686,5 +686,9 @@
   "mods.zoom_curve.linear": "一定",
   "mods.zoom_curve.snappy": "きびきび",
   "mods.zoom_key": "ズームキー",
-  "mods.zoom_sensitivity": "ズーム感度"
+  "mods.zoom_sensitivity": "ズーム感度",
+  "mods.alignment": "文字の配置",
+  "mods.left": "左",
+  "mods.center": "中央",
+  "mods.right": "右"
 }

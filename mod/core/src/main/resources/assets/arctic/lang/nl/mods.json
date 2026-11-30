@@ -686,5 +686,9 @@
   "mods.zoom_curve.linear": "Lineair",
   "mods.zoom_curve.snappy": "Vlot",
   "mods.zoom_key": "Zoomtoets",
-  "mods.zoom_sensitivity": "Zoomgevoeligheid"
+  "mods.zoom_sensitivity": "Zoomgevoeligheid",
+  "mods.alignment": "Tekstuitlijning",
+  "mods.left": "Links",
+  "mods.center": "Midden",
+  "mods.right": "Rechts"
 }

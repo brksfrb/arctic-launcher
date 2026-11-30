@@ -29,6 +29,8 @@ public final class HudEditor extends Page {
 	private static final float SCALE_STEP = 0.1f;
 	private static final int DRAG_START = 3;
 	private static final float FADE_SPEED = 6f;
+	/** Back to full when the drag ends: near-instant. */
+	private static final float FADE_IN_SPEED = 40f;
 	private static final int HIGHLIGHT = Hud.GAP / 2;
 	private static final int BAR_W = 300;
 	private static final int BAR_H = 74;
@@ -275,7 +277,7 @@ public final class HudEditor extends Page {
 		HudWidget under = busy() || inMenu(mx, my) ? null : placedAt(mx, my);
 		boolean dim = busy() || (under != null && inBar(mx, my));
 		float target = dim ? DIMMED : 1f;
-		shown += (target - shown) * Math.min(1f, dt * FADE_SPEED);
+		shown += (target - shown) * Math.min(1f, dt * (target > shown ? FADE_IN_SPEED : FADE_SPEED));
 		boolean away = busy() || under != null;
 		super.render(g, away ? -10000 : mx, away ? -10000 : my);
 	}
@@ -291,6 +293,12 @@ public final class HudEditor extends Page {
 		// Laid out as the editor shows it (the boss bar's stand-in has its own place).
 		hud.previewing(true);
 		snapper.clear();
+		if (cardDragging) {
+			// Already snapped; asking again brings back the guide lines.
+			List<int[]> others = new ArrayList<int[]>(rects.values());
+			snapper.x(bx, BAR_W, width, others);
+			snapper.y(by, BAR_H, height, others);
+		}
 		if (dragging != null && moved) {
 			placeDragged(g, hud);
 		}
@@ -318,7 +326,7 @@ public final class HudEditor extends Page {
 			}
 		}
 		snapper.draw(g, s, width, height);
-		drawBar(shown < 0.99f ? new DimGfx(g, shown) : g, s);
+		drawBar(shown < 0.99f ? new DimGfx(g, shown) : g, g, s);
 		String help = Lang.t("mods.drag_to_move_drag_the_corner_or_scroll_to");
 		int hw = g.textWidth(help) / 2 + HINT_PAD;
 		// Under the menu bar: at the bottom it would sit on the hotbar.
@@ -331,9 +339,10 @@ public final class HudEditor extends Page {
 		Draw.centered(g, help, hx, hy, Draw.alpha(0xFFFFFFFF, shown), false);
 	}
 
-	private void drawBar(Gfx g, Style s) {
+	/** {@code g} fades with the card; {@code raw} doesn't (a dimmed Gfx can't draw textures, so the logo goes through it). */
+	private void drawBar(Gfx g, Gfx raw, Style s) {
 		Skin.panel(g, s, bx, by, bx + BAR_W, by + BAR_H);
-		BrandMark.draw(g, bx + PAD, by + 6, 12);
+		BrandMark.draw(raw, bx + PAD, by + 6, 12);
 		g.text("§lArctic", bx + PAD + 16, by + 8, s.text, false); // i18n-ignore: the brand
 		String version = ArcticClient.platform().minecraftVersion();
 		g.text(version, bx + BAR_W - PAD - g.textWidth(version), by + 8, s.muted, false);
