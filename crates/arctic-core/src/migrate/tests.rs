@@ -671,3 +671,164 @@ fn reads_sklauncher_3_profiles_and_4_instances() {
     );
     assert!(scan.seen.iter().any(|(_, why)| why.contains("Gone")));
 }
+
+mod fastclient {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn profile_dir(game: &Path, id: &str) {
+        let p = game.join("profiles").join(id);
+        write(&p.join("saves/World1/level.dat"), "x");
+        write(&p.join("resourcepacks/pack.zip"), "x");
+        write(&p.join("shaderpacks/shader.zip"), "x");
+        write(&p.join("options.txt"), "version:3955\n");
+        write(&p.join("servers.dat"), "x");
+        write(&p.join("screenshots/a.png"), "x");
+        write(&p.join("mods/fast-client.jar"), "x");
+        write(&p.join("libraries/lib.jar"), "x");
+        write(&p.join("versions/26.3/26.3.jar"), "x");
+    }
+
+    fn launcher_files(data: &Path, profiles: serde_json::Value) {
+        write(
+            &data.join("profiles.json"),
+            &json!({"profiles": profiles, "selectedProfile": "p1"}).to_string(),
+        );
+    }
+
+    fn two_profiles() -> serde_json::Value {
+        json!([
+            {"id": "p1", "name": "Vanilla", "version": "26.3", "modLoader": "fabric",
+             "loaderVersion": "0.20.1", "memory": 3072},
+            {"id": "p2", "name": "Plain", "version": "1.21.4", "modLoader": "", "memory": 4096}
+        ])
+    }
+
+    fn scan_in(home: &Path, data: &Path, launcher: &Path) -> Scan {
+        let mut scan = Scan::default();
+        sources::fastclient_scan(&mut scan, Some(home), Some(data), &[launcher.to_path_buf()]);
+        scan
+    }
+
+    #[test]
+    fn profiles_become_instances_without_fast_clients_mods() {
+        let root = tempfile::tempdir().unwrap();
+        let (home, data, launcher) = (
+            root.path().join("home"),
+            root.path().join("data"),
+            root.path().join("launcher"),
+        );
+        let game = home.join(".fastclient");
+        profile_dir(&game, "p1");
+        profile_dir(&game, "p2");
+        launcher_files(&launcher, two_profiles());
+        let scan = scan_in(&home, &data, &launcher);
+        assert_eq!(scan.instances.len(), 2);
+        let f = &scan.instances[0];
+        assert_eq!(f.launcher, Launcher::FastClient);
+        assert_eq!(f.name, "Vanilla");
+        assert_eq!(f.game_dir, game.join("profiles/p1"));
+        assert_eq!(f.game_version, "26.3");
+        assert_eq!(
+            f.loader,
+            Some(FoundLoader {
+                kind: LoaderKind::Fabric,
+                version: Some("0.20.1".into())
+            })
+        );
+        assert_eq!(f.memory_mb, Some(3072));
+        assert!(!f.shared);
+        assert_eq!(scan.instances[1].loader, None);
+        assert_eq!(scan.instances[1].memory_mb, Some(4096));
+        let sizes = measure(f);
+        for cat in [
+            Category::Worlds,
+            Category::ResourcePacks,
+            Category::ShaderPacks,
+            Category::Screenshots,
+        ] {
+            assert_eq!(sizes.counts.get(&cat), Some(&1), "{cat:?}");
+        }
+        // options.txt and servers.dat; mods, libraries and versions stay behind.
+        assert_eq!(sizes.counts.get(&Category::Settings), Some(&2));
+        assert_eq!(sizes.counts.get(&Category::Mods), None);
+        assert!(
+            !scan
+                .seen
+                .iter()
+                .any(|(_, m)| m.contains("only its HUD layout"))
+        );
+    }
+
+    #[test]
+    fn hud_still_comes_over_with_instances() {
+        let root = tempfile::tempdir().unwrap();
+        let (home, data, launcher) = (
+            root.path().join("home"),
+            root.path().join("data"),
+            root.path().join("launcher"),
+        );
+        let game = home.join(".fastclient");
+        profile_dir(&game, "p1");
+        write(
+            &game.join("profiles/p1/config/fast-client-hud/modules.json"),
+            &json!({"FPS": {"enabled": true, "hudX": 24, "hudY": 22,
+                "defaultHudPosition": false, "hudEdgeX": -1, "hudEdgeY": -1}})
+            .to_string(),
+        );
+        launcher_files(&launcher, two_profiles());
+        let scan = scan_in(&home, &data, &launcher);
+        assert_eq!(scan.clients.len(), 1);
+        assert_eq!(scan.instances.len(), 1);
+        assert_eq!(
+            scan.clients[0].settings.values["hud"]["fps"]["enabled"],
+            json!(true)
+        );
+    }
+
+    #[test]
+    fn a_profile_without_a_version_is_skipped() {
+        let root = tempfile::tempdir().unwrap();
+        let (home, data, launcher) = (
+            root.path().join("home"),
+            root.path().join("data"),
+            root.path().join("launcher"),
+        );
+        profile_dir(&home.join(".fastclient"), "p1");
+        launcher_files(
+            &launcher,
+            json!([{"id": "p1", "name": "Broken", "modLoader": "fabric"}]),
+        );
+        let scan = scan_in(&home, &data, &launcher);
+        assert!(scan.instances.is_empty());
+        assert!(
+            scan.seen
+                .iter()
+                .any(|(l, m)| *l == Launcher::FastClient && m.contains("Broken"))
+        );
+    }
+
+    #[test]
+    fn roots_are_found_without_false_positives() {
+        use crate::migrate::hud::fastclient::roots;
+        let root = tempfile::tempdir().unwrap();
+        let r = root.path();
+        let (home, data, launcher) = (r.join("home"), r.join("data"), r.join("launcher"));
+        let caches: PathBuf = home.join("Library/Caches/com.fastclient.launcher");
+        std::fs::create_dir_all(&caches).unwrap();
+        std::fs::create_dir_all(&launcher).unwrap();
+        assert!(roots(Some(&launcher), Some(&home), Some(&data)).is_empty());
+        std::fs::create_dir_all(home.join(".fastclient")).unwrap();
+        std::fs::create_dir_all(data.join(".fastclient")).unwrap();
+        let custom = r.join("games");
+        std::fs::create_dir_all(&custom).unwrap();
+        write(
+            &launcher.join("settings.json"),
+            &json!({"gameDirectory": custom}).to_string(),
+        );
+        assert_eq!(
+            roots(Some(&launcher), Some(&home), Some(&data)),
+            vec![custom, home.join(".fastclient"), data.join(".fastclient")]
+        );
+    }
+}
