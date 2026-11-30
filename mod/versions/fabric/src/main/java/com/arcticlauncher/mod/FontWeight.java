@@ -87,6 +87,9 @@ public final class FontWeight {
 		if (slot == null) {
 			return error;
 		}
+		if (hinted) {
+			trueAdvance(slot);
+		}
 		// The same weight at every size: titles are rasterized several times larger.
 		float size = emboldenScale(face, scale);
 		if (!hinted) {
@@ -98,6 +101,19 @@ public final class FontWeight {
 			sharpen(slot);
 		}
 		return rendered;
+	}
+
+	/**
+	 * The autohinter rounds a glyph's advance to a whole pixel by fitting the glyph, not by its width: at
+	 * the smallest sizes that widens narrow letters a lot ("l" 2.3 to 3 px, "r" 3.5 to 4), so "ll" gaps and
+	 * the space around "r" look uneven. The advance is the font's own (unhinted) width, rounded to the
+	 * nearest whole pixel so letters still start on pixel boundaries. The game reads the slot's advance.
+	 */
+	private static void trueAdvance(FT_GlyphSlot slot) {
+		long linear = slot.linearHoriAdvance();
+		if (linear > 0) {
+			slot.advance().x(Math.round(linear / 65536.0) * 64L);
+		}
 	}
 
 	/** Every pixel of the glyph fully on or off: no in-between shades. Below this much coverage a pixel is off. */
