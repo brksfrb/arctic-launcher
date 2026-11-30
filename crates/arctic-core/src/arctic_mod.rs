@@ -521,7 +521,10 @@ mod tests {
 
     #[test]
     fn default_arctic_instance_never_spoofs_vanilla() {
-        assert_eq!(brand_flag(&crate::instances::Instance::arctic_default()), None);
+        assert_eq!(
+            brand_flag(&crate::instances::Instance::arctic_default()),
+            None
+        );
     }
 
     #[test]
