@@ -148,5 +148,12 @@
   "skins.gif_cape_preview_failed": "无法显示转换后的 GIF",
   "skins.gif_cape_preview_note": "这是转换为披风格式后玩家将看到的披风(帧数和速度受披风格式限制)。",
   "skins.gif_cape_preview_title": "动画披风预览",
-  "skins.use_this_cape": "使用此披风"
+  "skins.use_this_cape": "使用此披风",
+  "skins.that_name_is_not_allowed_pick_another": "不允许使用这个名称，请换一个。",
+  "skins.that_name_is_already_used_pick_another": "这个名称已被使用，请换一个。",
+  "skins.checking_your_skin": "正在检查你的皮肤…",
+  "skins.this_usually_takes_about_a_minute": "通常需要大约一分钟。",
+  "skins.name_was_approved_its_in_the_gallery_now": "{name} 已通过审核，现已出现在画廊中。",
+  "skins.name_was_not_approved_so_it_wont_show": "{name} 未通过审核，不会显示在画廊中。",
+  "skins.still_in_review_it_will_show_in_the_gallery": "仍在审核中。通过后会显示在画廊中。"
 }

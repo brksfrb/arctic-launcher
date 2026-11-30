@@ -12,6 +12,7 @@ mod gallery;
 mod gpu;
 mod model;
 mod panels;
+mod review;
 mod sync;
 
 use std::collections::{HashMap, HashSet};
@@ -1105,9 +1106,11 @@ impl ArcticApp {
                     .toasts
                     .push(Kind::Error, t!("skins.could_not_read_file"), e),
             },
-            e @ (Event::Gallery(..) | Event::GalleryTaken(..) | Event::GalleryDone(..)) => {
-                self.on_gallery_event(e)
-            }
+            e @ (Event::Gallery(..)
+            | Event::GalleryTaken(..)
+            | Event::GalleryDone(..)
+            | Event::GalleryShared(..)
+            | Event::GalleryReview(..)) => self.on_gallery_event(e),
             Event::CapeFile(result) => match result {
                 Ok(Some(bytes)) => self.wear_cape_image(bytes),
                 Ok(None) => {}

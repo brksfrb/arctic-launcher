@@ -125,7 +125,6 @@
   "tasks.saved": "保存しました",
   "tasks.see_whats_new_in_this_version": "このバージョンの新機能を見る。",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "ログをArcticに送ります。名前、フォルダー、サインイン情報は事前に取り除かれます。",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} を審査に送りました。承認されるとギャラリーに表示されます",
   "tasks.server": "サーバー",
   "tasks.servers": "サーバー",
   "tasks.session_last.one": "{format_duration} · 1 回 · 最後 {ago}",

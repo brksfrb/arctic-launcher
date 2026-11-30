@@ -378,14 +378,91 @@ pub fn gallery_use(base: &str, id: &str) -> Result<String> {
     Ok(used.texture)
 }
 
-/// Share a skin to the gallery.
+/// What the server answered to a shared skin.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct GalleryShared {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// True while the skin waits for review.
+    #[serde(default)]
+    pub pending: bool,
+}
+
+/// Why sharing a skin failed.
+#[derive(Debug)]
+pub enum GalleryShareError {
+    /// The server refused the skin with a 400: `code` is its machine-readable reason
+    /// (`name_not_allowed`, `name_already_used`; empty for older format errors) and `message` its text.
+    Refused { code: String, message: String },
+    /// Anything else (network, auth, size, rate limit).
+    Other(Error),
+}
+
+impl GalleryShareError {
+    /// Build the error from a non-2xx answer's status and JSON body.
+    pub fn from_response(status: u16, body: &[u8]) -> Self {
+        #[derive(Deserialize, Default)]
+        struct Body {
+            #[serde(default)]
+            error: String,
+            #[serde(default)]
+            code: String,
+        }
+        let parsed: Body = serde_json::from_slice(body).unwrap_or_default();
+        if status == 400 && !(parsed.code.is_empty() && parsed.error.is_empty()) {
+            return Self::Refused {
+                code: parsed.code,
+                message: parsed.error,
+            };
+        }
+        Self::Other(Error::Other(match (status, parsed.error.is_empty()) {
+            (_, false) => format!("Arctic: {}", parsed.error),
+            (429, true) => "Too many changes at once. Wait a minute and try again.".into(),
+            _ => format!("The Arctic server returned {status}."),
+        }))
+    }
+}
+
+impl std::fmt::Display for GalleryShareError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused { message, .. } if !message.is_empty() => write!(f, "Arctic: {message}"),
+            Self::Refused { code, .. } => write!(f, "Arctic: {code}"),
+            Self::Other(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl From<Error> for GalleryShareError {
+    fn from(e: Error) -> Self {
+        Self::Other(e)
+    }
+}
+
+impl From<ureq::Error> for GalleryShareError {
+    fn from(e: ureq::Error) -> Self {
+        Self::Other(e.into())
+    }
+}
+
+impl From<GalleryShareError> for Error {
+    fn from(e: GalleryShareError) -> Self {
+        match e {
+            GalleryShareError::Other(e) => e,
+            refused => Error::Other(refused.to_string()),
+        }
+    }
+}
+
+/// Share a skin to the gallery under the name the player typed.
 pub fn gallery_share(
     base: &str,
     token: &str,
     png: &[u8],
     variant: Variant,
     name: &str,
-) -> Result<()> {
+) -> std::result::Result<GalleryShared, GalleryShareError> {
     let mut resp = agent()
         .post(&format!("{base}/v1/gallery"))
         .header("Authorization", &format!("Bearer {token}"))
@@ -398,11 +475,49 @@ pub fn gallery_share(
             "name": name,
         }))?;
     let status = resp.status().as_u16();
+    let body = resp
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024)
+        .read_to_vec()
+        .map_err(|e| Error::Http(e.to_string()))?;
     if (200..300).contains(&status) {
-        Ok(())
+        // An older server answers with an empty or unrelated body: still shared.
+        Ok(serde_json::from_slice(&body).unwrap_or_default())
     } else {
-        Err(Error::Other(server_error(&mut resp, status)))
+        Err(GalleryShareError::from_response(status, &body))
     }
+}
+
+/// Where a shared skin is in review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewState {
+    #[default]
+    Pending,
+    Approved,
+    Rejected,
+    /// A state this launcher does not know: treated as still pending.
+    #[serde(other)]
+    Unknown,
+}
+
+/// `GET /v1/gallery/{id}/status`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct GalleryStatus {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub status: ReviewState,
+}
+
+/// The review state of a skin you shared (404 for anyone else's or a missing one).
+pub fn gallery_status(base: &str, token: &str, id: &str) -> Result<GalleryStatus> {
+    get(
+        &format!("{base}/v1/gallery/{}/status", url_segment(id)),
+        Some(token),
+    )
 }
 
 /// Send the optional "how did you hear about us?" answer from setup: just the answer (and, for
@@ -2025,5 +2140,133 @@ mod tests {
     #[test]
     fn rejects_odd_hashes() {
         assert!(texture("http://127.0.0.1:1", "../x").is_err());
+    }
+
+    #[test]
+    fn gallery_share_errors_keep_the_servers_code_and_text() {
+        let e = GalleryShareError::from_response(
+            400,
+            br#"{"error":"name not allowed","code":"name_not_allowed"}"#,
+        );
+        assert!(matches!(&e, GalleryShareError::Refused { code, message }
+            if code == "name_not_allowed" && message == "name not allowed"));
+        let e = GalleryShareError::from_response(
+            400,
+            br#"{"error":"name already used","code":"name_already_used"}"#,
+        );
+        assert!(
+            matches!(&e, GalleryShareError::Refused { code, .. } if code == "name_already_used")
+        );
+        // Older format errors have no code.
+        let e = GalleryShareError::from_response(400, br#"{"error":"name too short"}"#);
+        assert!(matches!(&e, GalleryShareError::Refused { code, message }
+            if code.is_empty() && message == "name too short"));
+        // Other statuses stay plain errors.
+        let e = GalleryShareError::from_response(429, b"");
+        assert!(matches!(e, GalleryShareError::Other(_)));
+        let e = GalleryShareError::from_response(500, b"not json");
+        assert_eq!(e.to_string(), "The Arctic server returned 500.");
+    }
+
+    #[test]
+    fn review_states_parse_and_unknown_ones_stay_pending_like() {
+        for (text, want) in [
+            ("pending", ReviewState::Pending),
+            ("approved", ReviewState::Approved),
+            ("rejected", ReviewState::Rejected),
+            ("removed", ReviewState::Unknown),
+        ] {
+            let s: GalleryStatus =
+                serde_json::from_str(&format!(r#"{{"id":"a","name":"n","status":"{text}"}}"#))
+                    .unwrap();
+            assert_eq!(s.status, want);
+        }
+        let shared: GalleryShared =
+            serde_json::from_str(r#"{"id":"a","name":"n","pending":true,"extra":1}"#).unwrap();
+        assert_eq!((shared.id.as_str(), shared.pending), ("a", true));
+    }
+
+    /// One-shot server answering every request with `status` and `body`; returns its base URL and
+    /// the request text it saw.
+    fn one_reply(status: u16, body: &'static str) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).unwrap_or(0);
+                got.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&got).to_string();
+                if let Some(at) = text.find("\r\n\r\n") {
+                    let length = text[..at]
+                        .to_ascii_lowercase()
+                        .lines()
+                        .find_map(|l| {
+                            l.strip_prefix("content-length:")
+                                .map(|v| v.trim().parse().unwrap_or(0))
+                        })
+                        .unwrap_or(0usize);
+                    if got.len() >= at + 4 + length || n == 0 {
+                        break;
+                    }
+                } else if n == 0 {
+                    break;
+                }
+            }
+            tx.send(String::from_utf8_lossy(&got).to_string()).ok();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        });
+        (base, rx)
+    }
+
+    #[test]
+    fn gallery_share_sends_the_typed_name_and_reads_the_item() {
+        let (base, seen) = one_reply(201, r#"{"id":"it1","name":"Ice Knight","pending":true}"#);
+        let shared =
+            gallery_share(&base, "tok", b"png", Variant::Slim, "Ice Knight").expect("shared");
+        assert_eq!((shared.id.as_str(), shared.pending), ("it1", true));
+        let request = seen.recv().unwrap();
+        assert!(request.starts_with("POST /v1/gallery "), "{request}");
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["name"], "Ice Knight");
+        assert_eq!(body["model"], "slim");
+    }
+
+    #[test]
+    fn gallery_share_surfaces_the_400_code() {
+        let (base, _) = one_reply(
+            400,
+            r#"{"error":"name already used","code":"name_already_used"}"#,
+        );
+        let err = gallery_share(&base, "tok", b"png", Variant::Classic, "Ice Knight").unwrap_err();
+        assert!(
+            matches!(err, GalleryShareError::Refused { code, .. } if code == "name_already_used")
+        );
+    }
+
+    #[test]
+    fn gallery_status_reads_the_review_state() {
+        let (base, seen) = one_reply(
+            200,
+            r#"{"id":"it1","name":"Ice Knight","status":"approved"}"#,
+        );
+        let status = gallery_status(&base, "tok", "it1").unwrap();
+        assert_eq!(status.status, ReviewState::Approved);
+        assert!(
+            seen.recv()
+                .unwrap()
+                .starts_with("GET /v1/gallery/it1/status ")
+        );
+        let (base, _) = one_reply(404, r#"{"error":"not found"}"#);
+        assert!(gallery_status(&base, "tok", "nope").is_err());
     }
 }

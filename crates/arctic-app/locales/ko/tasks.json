@@ -125,7 +125,6 @@
   "tasks.saved": "저장됨",
   "tasks.see_whats_new_in_this_version": "이 버전의 새로운 기능을 확인하세요.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "로그를 Arctic에 보냅니다. 이름, 폴더, 로그인 정보는 먼저 제거됩니다.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name}을(를) 검토에 보냈습니다. 승인되면 갤러리에 표시됩니다",
   "tasks.server": "서버",
   "tasks.servers": "서버",
   "tasks.session_last.one": "{format_duration} · 1회 · 마지막 {ago}",

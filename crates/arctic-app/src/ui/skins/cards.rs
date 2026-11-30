@@ -86,6 +86,7 @@ impl ArcticApp {
             });
             ui.add_space(10.0);
         }
+        self.review_banner(ui);
         match self.skins.view {
             SkinsView::Library => self.library_header(ui),
             SkinsView::Gallery => self.gallery_header(ui),

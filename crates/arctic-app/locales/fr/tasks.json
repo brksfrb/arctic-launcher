@@ -125,7 +125,6 @@
   "tasks.saved": "Enregistré",
   "tasks.see_whats_new_in_this_version": "Voir les nouveautés de cette version.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "Envoyer le journal à Arctic. Ton nom, tes dossiers et tes identifiants sont retirés d'abord.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} envoyé pour vérification ; il apparaîtra dans la galerie une fois approuvé",
   "tasks.server": "Serveur",
   "tasks.servers": "Serveurs",
   "tasks.session_last.one": "{format_duration} · 1 session · dernière {ago}",

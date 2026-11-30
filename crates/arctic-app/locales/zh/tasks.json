@@ -125,7 +125,6 @@
   "tasks.saved": "已保存",
   "tasks.see_whats_new_in_this_version": "查看此版本的新变化。",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "把日志发送给 Arctic。发送前会先去掉你的名字、文件夹和登录信息。",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} 已送审；通过后会显示在画廊中",
   "tasks.server": "服务器",
   "tasks.servers": "服务器",
   "tasks.session_last.one": "{format_duration} · 1 次 · 最近 {ago}",

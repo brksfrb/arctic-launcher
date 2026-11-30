@@ -125,7 +125,6 @@
   "tasks.saved": "Kaydedildi",
   "tasks.see_whats_new_in_this_version": "Bu sürümdeki yenilikleri gör.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "Günlüğü Arctic'e gönder. Adın, klasörlerin ve oturum bilgilerin önce çıkarılır.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} incelemeye gönderildi; onaylanınca galeride görünür",
   "tasks.server": "Sunucu",
   "tasks.servers": "Sunucular",
   "tasks.session_last.one": "{format_duration} · 1 oturum · son: {ago}",

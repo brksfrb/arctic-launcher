@@ -125,7 +125,6 @@
   "tasks.saved": "Сохранено",
   "tasks.see_whats_new_in_this_version": "Посмотрите, что нового в этой версии.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "Отправить лог в Arctic. Ваше имя, папки и данные входа перед этим удаляются.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} отправлен на проверку; появится в галерее после одобрения",
   "tasks.server": "Сервер",
   "tasks.servers": "Серверы",
   "tasks.session_last.few": "{format_duration} · {n} сессии · последняя {ago}",
