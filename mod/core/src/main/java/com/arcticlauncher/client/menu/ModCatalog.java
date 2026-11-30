@@ -388,10 +388,47 @@ final class ModCatalog {
 							DurabilityWatch.MIN_PERCENT, DurabilityWatch.MAX_PERCENT, 1, "%.0f%%");
 					f.toggle(Lang.t("mods.block_using_low_items"), Lang.t("mods.cancels_mining_attacking_and_using_the_item_in"),
 							() -> c.durabilityBlockUse, on -> c.durabilityBlockUse = on);
+					f.choice(Lang.t("mods.block_mode"), new String[] {Lang.t("mods.block_mode.full"), Lang.t("mods.block_mode.once"),
+							Lang.t("mods.block_mode.timed")}, () -> c.durabilityBlockMode, v -> c.durabilityBlockMode = v);
+					if (c.durabilityBlockMode == DurabilityWatch.MODE_TIMED) {
+						f.stepper(Lang.t("mods.block_for"), () -> c.durabilityBlockSeconds,
+								v -> c.durabilityBlockSeconds = DurabilityWatch.clampSeconds((int) v),
+								DurabilityWatch.MIN_SECONDS, DurabilityWatch.MAX_SECONDS, 1, "%.0f s");
+					}
+					f.note(Lang.t(c.durabilityBlockMode == DurabilityWatch.MODE_ONCE ? "mods.block_mode.once_note"
+							: c.durabilityBlockMode == DurabilityWatch.MODE_TIMED ? "mods.block_mode.timed_note" : "mods.block_mode.full_note"));
 					final boolean netherite = p.hasNetherite();
-					f.toggle(Lang.t(netherite ? "mods.diamond_netherite_only" : "mods.diamond_only"),
-							Lang.t(netherite ? "mods.only_diamond_and_netherite_gear_counts_for_the_pop" : "mods.only_diamond_gear_counts_for_the_pop_up_and_the"),
-							() -> c.durabilityDiamondOnly, on -> c.durabilityDiamondOnly = on);
+					if (c.durabilityScope != DurabilityWatch.SCOPE_ITEMS) {
+						f.toggle(Lang.t(netherite ? "mods.diamond_netherite_only" : "mods.diamond_only"),
+								Lang.t(netherite ? "mods.only_diamond_and_netherite_gear_counts_for_the_pop" : "mods.only_diamond_gear_counts_for_the_pop_up_and_the"),
+								() -> c.durabilityDiamondOnly, on -> c.durabilityDiamondOnly = on);
+					}
+					f.choice(Lang.t("mods.applies_to"), new String[] {Lang.t("mods.applies_to.all"), Lang.t("mods.applies_to.types"),
+							Lang.t("mods.applies_to.items")}, () -> c.durabilityScope, v -> c.durabilityScope = v);
+					if (c.durabilityScope == DurabilityWatch.SCOPE_TYPES) {
+						f.toggle(Lang.t("mods.durability_tools"), Lang.t("mods.durability_tools.hint"), () -> c.durabilityTools, on -> c.durabilityTools = on);
+						f.toggle(Lang.t("mods.durability_weapons"), Lang.t("mods.durability_weapons.hint"), () -> c.durabilityWeapons, on -> c.durabilityWeapons = on);
+						f.toggle(Lang.t("mods.durability_armor"), Lang.t("mods.durability_armor.hint"), () -> c.durabilityArmor, on -> c.durabilityArmor = on);
+						f.toggle(Lang.t("mods.durability_other"), Lang.t("mods.durability_other.hint"), () -> c.durabilityOther, on -> c.durabilityOther = on);
+					} else if (c.durabilityScope == DurabilityWatch.SCOPE_ITEMS) {
+						f.note(Lang.t("mods.durability_items_note"));
+						int top = f.row(Form.ROW);
+						final com.arcticlauncher.client.ui.TextField items = new com.arcticlauncher.client.ui.TextField(Lang.t("mods.durability_items_hint"), 400,
+								com.arcticlauncher.client.ui.TextField.ANY).text(c.durabilityItems);
+						items.onChange(() -> c.durabilityItems = items.text());
+						f.put(items, f.x, top + 2, f.w, Form.ROW - 4);
+						f.action(Lang.t("mods.durability_add_held"), Lang.t("mods.durability_add"), () -> {
+							for (Object[] row : p.durability()) {
+								if (DurabilityWatch.MAIN_HAND.equals(row[3]) && row.length > 5 && row[5] != null) {
+									java.util.Set<String> now = DurabilityWatch.parseItems(c.durabilityItems);
+									now.add((String) row[5]);
+									c.durabilityItems = String.join(", ", now);
+								}
+							}
+							com.arcticlauncher.client.ArcticClient.saveConfig();
+							host.rebuild();
+						});
+					}
 					f.note(Lang.t("mods.the_pop_up_shows_once_per_item_until_its_repaired"));
 					f.note(Lang.t("mods.blocked_swings_and_clicks_are_cancelled_on_your"));
 				}));
