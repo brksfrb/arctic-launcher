@@ -1457,7 +1457,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             .map(|&arg| arg.to_owned())
             .chain(user_args.iter().cloned())
             .chain(arctic_mod::jvm_flag())
-            .chain(arctic_mod::brand_flag(&req.instance.loader))
+            .chain(arctic_mod::brand_flag(&req.instance))
             .chain(Some(arctic_mod::version_flag()))
             // Capture anew for every launch, including after a DST/OS zone change.
             .chain(Some(format!(
