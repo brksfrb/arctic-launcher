@@ -550,10 +550,12 @@ fn download_batch(
                 log::logger().flush();
             }
         });
+        let offline = super::offline::context();
         for worker in 0..worker_count {
             let (queue, first_error, pending, limits) = (&queue, &first_error, &pending, &limits);
             let active = active.clone();
             scope.spawn(move || {
+                let _offline = offline.enter();
                 let _active = active;
                 loop {
                     if first_error.lock().map(|e| e.is_some()).unwrap_or(true) {
@@ -710,7 +712,7 @@ pub(crate) fn fetch_text(url: &str, limit: u64, policy: &Policy) -> Result<Optio
             Err(e) => {
                 let e = metadata_error(url, e);
                 log::warn!("download attempt {attempt} failed: {e}");
-                if attempt >= policy.attempts {
+                if attempt >= policy.attempts || is_refused_offline(&e) {
                     return Err(e);
                 }
                 let delay = policy.delays.get(attempt as usize - 1);
@@ -735,6 +737,11 @@ pub(super) fn request_error(e: ureq::Error) -> Error {
         ureq::Error::RequireHttpsOnly(_) => Error::Http("HTTPS required".into()),
         e => e.into(),
     }
+}
+
+/// A request the launcher refused because there is no connection: trying again changes nothing.
+fn is_refused_offline(e: &Error) -> bool {
+    super::offline::is_refused(e)
 }
 
 fn transfer_error(e: ureq::Error) -> Error {
@@ -900,7 +907,7 @@ fn retry_job(
             job.file_name(),
             host(job.source())
         );
-        if attempt >= policy.attempts || is_not_found(&e) {
+        if attempt >= policy.attempts || is_not_found(&e) || is_refused_offline(&e) {
             return Err(match e {
                 Error::Http(_) => interruption.unwrap_or(e),
                 _ => e,
@@ -1441,10 +1448,12 @@ fn download_segmented(
         limits: limits.clone(),
     });
     let (tx, rx) = std::sync::mpsc::channel::<ChunkNews>();
+    let offline = super::offline::context();
     let mut workers: Vec<_> = (0..connections().min(chunks.list.len()))
         .map(|_| {
             let (chunks, tx) = (chunks.clone(), tx.clone());
             std::thread::spawn(move || {
+                let _offline = offline.enter();
                 loop {
                     let i = chunks.next.fetch_add(1, Ordering::Relaxed);
                     if i >= chunks.list.len() || !fetch_chunk(&chunks, i, &tx) {
@@ -1551,7 +1560,9 @@ fn hedge_stalled(
                 host(chunks.job.source())
             );
             let (chunks, tx) = (chunks.clone(), tx.clone());
+            let offline = super::offline::context();
             return Some(std::thread::spawn(move || {
+                let _offline = offline.enter();
                 let _hedge = hedge;
                 if let Err(Segmented::Failed(e)) = fetch_once(&chunks, i, &tx, false) {
                     let job = &chunks.job;
@@ -1612,7 +1623,7 @@ fn fetch_chunk(chunks: &Chunks, i: usize, tx: &std::sync::mpsc::Sender<ChunkNews
                             return false;
                         }
                     }
-                    if attempt >= ATTEMPTS || is_not_found(&e) {
+                    if attempt >= ATTEMPTS || is_not_found(&e) || is_refused_offline(&e) {
                         state.done = true;
                         let _ = tx.send(ChunkNews::Failed(e));
                         return false;

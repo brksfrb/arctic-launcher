@@ -27,7 +27,7 @@ impl ArcticApp {
         let Some(instance) = self.instance_by_id(id).cloned() else {
             return;
         };
-        if instance.loader.kind().is_some() {
+        if instance.loader.kind().is_some() || instance.is_default() {
             self.check_mods(id, false);
             ui.ctx()
                 .request_repaint_after(crate::mod_tasks::POLL_INTERVAL);
@@ -97,13 +97,17 @@ impl ArcticApp {
         });
         ui.add_space(12.0);
         let modded = instance.loader.kind().is_some();
+        // The Arctic instance keeps a Mods tab for the note and the mods set aside, but no Browse.
+        let mods_tab = modded || instance.is_default();
         ui.horizontal(|ui| {
-            if modded {
+            if mods_tab {
                 ui.selectable_value(
                     &mut self.inst.page,
                     InstancePage::Mods,
                     t!("instances.mods"),
                 );
+            }
+            if modded {
                 ui.selectable_value(
                     &mut self.inst.page,
                     InstancePage::Browse,
@@ -151,7 +155,7 @@ impl ArcticApp {
             ui.add_space(8.0);
         }
         match (self.inst.page, modded) {
-            (InstancePage::Mods, true) => self.mods_page(ui, &instance),
+            (InstancePage::Mods, _) if mods_tab => self.mods_page(ui, &instance),
             (InstancePage::Browse, true) => self.browse_page(ui, &instance),
             (InstancePage::Worlds, _) => self.worlds_page(ui, &instance),
             (InstancePage::Replays, _) => self.replays_page(ui, &instance),

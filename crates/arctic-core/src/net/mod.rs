@@ -2,6 +2,7 @@
 
 mod download;
 mod download_transport;
+pub mod offline;
 mod resolver;
 
 pub use download::{Compressed, DownloadJob, download_all, set_gentle, sha1_file};
