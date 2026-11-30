@@ -36,6 +36,15 @@ fn declares(a: &InstalledMod, b: &InstalledMod) -> bool {
     })
 }
 
+/// Jars in `mods_dir` that declare a break against another jar there. Local only, no network.
+pub(super) fn declaring_conflicts(mods_dir: &Path) -> Vec<InstalledMod> {
+    let all = crash_conflicts::scan(mods_dir);
+    all.iter()
+        .filter(|a| all.iter().any(|b| a.file != b.file && declares(a, b)))
+        .cloned()
+        .collect()
+}
+
 /// Move projects in `plan` off versions that break (or are broken by) another planned version or
 /// a jar in `installed` (the mods folder; jars of mods the plan replaces are ignored).
 pub(super) fn settle(
