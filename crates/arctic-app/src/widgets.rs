@@ -561,6 +561,21 @@ pub fn field_combo(ui: &mut Ui, combo: egui::ComboBox, items: impl FnOnce(&mut U
     .inner
 }
 
+/// Dropdown that lines up with the buttons and chips in its row. egui's `ComboBox` lays itself out
+/// in a `ui.horizontal` that is only `interact_size.y` (18) tall, so beside a button-height
+/// control it hung a few px low (and a pixel short). The row is made as tall as a button
+/// (text + vertical padding) first.
+pub fn combo(ui: &mut Ui, combo: egui::ComboBox, items: impl FnOnce(&mut Ui)) -> Response {
+    ui.scope(|ui| {
+        let button =
+            ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y;
+        let spacing = ui.spacing_mut();
+        spacing.interact_size.y = spacing.interact_size.y.max(button);
+        combo.show_ui(ui, items).response
+    })
+    .inner
+}
+
 /// A selectable choice button whose size is the same idle, hovered and selected. egui's frame adds
 /// its stroke width to the button's size, so the hover/selected outline would grow it (and an idle
 /// outline, as in `lift_controls`, shrinks the idle padding); the button reserves the widest
@@ -1045,5 +1060,93 @@ mod choice_button_tests {
                 "hovering the selected one (lifted {lifted})"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod combo_align_tests {
+    use eframe::egui::{self, Pos2, Rect, vec2};
+
+    use super::{Icon, Ui};
+
+    /// Run two frames of `add` and return the rects it reported on the second.
+    fn rects(add: impl Fn(&mut Ui, &mut Vec<Rect>)) -> Vec<Rect> {
+        let ctx = egui::Context::default();
+        crate::fonts::install_ui(&ctx);
+        let mut out = vec![];
+        for _ in 0..2 {
+            out.clear();
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 600.0))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |ui| {
+                let p = crate::theme::palette(arctic_core::settings::ThemeMode::Default);
+                crate::theme::apply(ui.ctx(), p);
+                egui::CentralPanel::default().show(ui, |ui| add(ui, &mut out));
+            });
+            output.textures_delta.clear();
+        }
+        out
+    }
+
+    fn combo(ui: &mut Ui) -> Rect {
+        super::combo(
+            ui,
+            egui::ComboBox::from_id_salt("x").selected_text("Current run"),
+            |_| {},
+        )
+        .rect
+    }
+
+    fn assert_centered(rects: &[Rect], what: &str) {
+        let mid = rects[0].center().y;
+        for r in rects {
+            assert!(
+                (r.center().y - mid).abs() < 0.75,
+                "{what}: centers differ: {rects:?}"
+            );
+        }
+    }
+
+    /// The Logs toolbar: chips, the run dropdown, then icon buttons, in a wrapped row.
+    #[test]
+    fn combo_centers_in_wrapped_row() {
+        let r = rects(|ui, out| {
+            let p = crate::theme::palette(arctic_core::settings::ThemeMode::Default);
+            ui.horizontal_wrapped(|ui| {
+                let mut v = 1;
+                out.push(ui.selectable_value(&mut v, 1, "Launcher").rect);
+                out.push(combo(ui));
+                out.push(ui.selectable_value(&mut v, 2, "All").rect);
+                out.push(super::icon_button(ui, p, Icon::Copy, "x").rect);
+            });
+        });
+        assert_centered(&r, "wrapped row");
+    }
+
+    /// Beside a button in `widgets::row` (game defaults, pack search).
+    #[test]
+    fn combo_centers_in_button_row() {
+        let r = rects(|ui, out| {
+            let p = crate::theme::palette(arctic_core::settings::ThemeMode::Default);
+            super::row(ui, |ui| {
+                out.push(super::button(ui, p, None, "Open", false).rect);
+                out.push(combo(ui));
+            });
+        });
+        assert_centered(&r, "button row");
+    }
+
+    /// In a text-field-height row (resolution presets).
+    #[test]
+    fn combo_centers_in_field_row() {
+        let r = rects(|ui, out| {
+            super::field_row(ui, |ui| {
+                out.push(ui.label("Resolution").rect);
+                out.push(combo(ui));
+            });
+        });
+        assert_centered(&r, "field row");
     }
 }
