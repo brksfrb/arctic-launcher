@@ -13,6 +13,7 @@ mod copy;
 pub(crate) mod deps;
 pub(crate) mod detect;
 mod hud;
+pub mod notice;
 pub(crate) mod ranges;
 mod sources;
 #[cfg(test)]
