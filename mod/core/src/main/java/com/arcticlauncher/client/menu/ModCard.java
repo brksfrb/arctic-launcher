@@ -8,24 +8,20 @@ import com.arcticlauncher.client.style.Skin;
 import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.ui.Widget;
 
-/** Card body selects the feature, the gear opens its full settings and the footer switches it. */
+/** The card opens the feature's settings page; the ON/OFF footer switches it without opening anything. */
 final class ModCard extends Widget {
 	private static final int BAR = 12;
 	private static final int GEAR = 9;
 
 	private final Mod mod;
-	private final boolean selected;
-	private final Runnable select;
 	private final Runnable open;
 	private final String onLabel = Lang.t("mods.badge_on");
 	private final String offLabel = Lang.t("mods.badge_off");
 	private final String openLabel = Lang.t("mods.open");
 	private float toggle = -1f;
 
-	ModCard(Mod mod, boolean selected, Runnable select, Runnable open) {
+	ModCard(Mod mod, Runnable open) {
 		this.mod = mod;
-		this.selected = selected;
-		this.select = select;
 		this.open = open;
 	}
 
@@ -36,8 +32,8 @@ final class ModCard extends Widget {
 	@Override
 	protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 		int base = s == Style.D4 ? 0xA8121C2B : s.button;
-		int fill = Draw.mix(base, s.buttonHover, selected ? 0.65f : hover * 0.45f);
-		int stroke = Draw.mix(s.border, s.accent, selected ? 0.72f : hover * 0.25f);
+		int fill = Draw.mix(base, s.buttonHover, hover * 0.45f);
+		int stroke = Draw.mix(s.border, s.accent, hover * 0.25f);
 		Skin.outlined(g, x, y, x + w, y + h, 2, fill, stroke);
 		int icon = h <= 63 ? 22 : 26;
 		int iconY = y + 8;
@@ -66,10 +62,8 @@ final class ModCard extends Widget {
 		ModCatalog.markSeen(mod.id);
 		if (onBar(my) && mod.hasSwitch()) {
 			mod.setOn(!mod.on());
-		} else if (mod.hasSettings() && (my < y + 16 && mx >= x + w - 17 || onBar(my))) {
+		} else if (ModsScreen.opens(mod)) {
 			open.run();
-		} else if (mod.hasSettings() || mod.hasSwitch()) {
-			select.run();
 		}
 		return true;
 	}

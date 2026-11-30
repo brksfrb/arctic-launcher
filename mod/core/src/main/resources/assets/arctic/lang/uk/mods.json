@@ -831,5 +831,6 @@
   "mods.alignment": "Вирівнювання тексту",
   "mods.left": "Ліворуч",
   "mods.center": "По центру",
-  "mods.right": "Праворуч"
+  "mods.right": "Праворуч",
+  "mods.cosmetics": "Косметика"
 }

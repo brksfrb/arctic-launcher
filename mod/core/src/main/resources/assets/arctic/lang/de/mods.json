@@ -831,5 +831,6 @@
   "mods.alignment": "Textausrichtung",
   "mods.left": "Links",
   "mods.center": "Mitte",
-  "mods.right": "Rechts"
+  "mods.right": "Rechts",
+  "mods.cosmetics": "Kosmetik"
 }

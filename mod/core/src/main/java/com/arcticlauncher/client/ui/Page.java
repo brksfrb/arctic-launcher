@@ -26,6 +26,18 @@ public abstract class Page {
 	/** It rises this far (GUI pixels) and grows from {@link #OPEN_SCALE} to full size. */
 	private static final float OPEN_RISE = 8f;
 	private static final float OPEN_SCALE = 0.97f;
+	/**
+	 * Moving between menu pages (a list to a feature, back, a category) keeps the
+	 * shared frame and sidebar solid and only fades the new content in from
+	 * {@link #HANDOFF_FLOOR}, so no frame shows the menu blank or see-through.
+	 */
+	private static final long HANDOFF_NANOS = 500_000_000L;
+	private static final float HANDOFF_SECONDS = 0.14f;
+	private static final float HANDOFF_FLOOR = 0.35f;
+	/** When the last page went away (the next page opened within {@link #HANDOFF_NANOS} continues from it). */
+	private static long handoffAt;
+	/** This showing continues from another page: chrome solid, content eases in. */
+	private boolean continued;
 	private Widget pressed;
 	/** The text box being typed in, if any. */
 	private TextField focused;
@@ -100,7 +112,17 @@ public abstract class Page {
 	public void removed() {
 		focus(null);
 		listen(false);
+		if (closingAt == 0) handoffAt = System.nanoTime();
+		if (arcticMenuChrome()) {
+			// Shown again later (Back to the list kept open): eases in like a newly opened page.
+			openedAt = 0L;
+			closingAt = 0L;
+			continued = false;
+		}
 	}
+
+	/** Frame and sidebar drawn under everything, at full opacity when continuing from another page. */
+	protected void drawChrome(Gfx g, Style s) {}
 
 	/** Tab: the next text box on the page. */
 	private void focusNext() {
@@ -180,9 +202,13 @@ public abstract class Page {
 		float open = openProgress();
 		float closed = closingAt == 0 ? 0f : Math.min(1f, (System.nanoTime() - closingAt) / (float) CLOSE_NANOS);
 		float easedOpen = 1f - (1f - open) * (1f - open) * (1f - open);
-		boolean fades = themed && animatesIn();
-		float previousOpacity = fades ? g.opacity(easedOpen * (1f - closed * closed)) : 1f;
-		boolean opening = !themed && open < 1f;
+		float closing = 1f - closed * closed;
+		boolean fades = (themed || continued) && animatesIn();
+		float content = continued ? HANDOFF_FLOOR + (1f - HANDOFF_FLOOR) * easedOpen : easedOpen;
+		float chromeOpacity = continued ? closing : easedOpen * closing;
+		float previousOpacity = 1f;
+		if (fades) previousOpacity = g.opacity(chromeOpacity);
+		boolean opening = !themed && !continued && open < 1f;
 		if (opening) {
 			// Ease out: quick at first, settling into place.
 			float e = easedOpen;
@@ -193,12 +219,15 @@ public abstract class Page {
 			g.scale(OPEN_SCALE + (1f - OPEN_SCALE) * e);
 			g.translate(-cx, -cy);
 		}
+		drawChrome(g, s);
+		if (fades) g.opacity(content * closing);
 		drawBehind(g, s, mx, my);
 		Gfx wg = widgetGfx(g);
 		for (Widget w : snapshot()) {
 			if (!w.visible || !w.onScreen()) {
 				continue;
 			}
+			float before = fades && w.chrome ? g.opacity(chromeOpacity) : -1f;
 			if (w.clip != null) {
 				wg.scissor(w.clip[0], w.clip[1], w.clip[2], w.clip[3]);
 				w.render(wg, s, mx, my);
@@ -206,6 +235,7 @@ public abstract class Page {
 			} else {
 				w.render(wg, s, mx, my);
 			}
+			if (before >= 0f) g.opacity(before);
 		}
 		drawAbove(g, s, mx, my);
 		if (opening) {
@@ -231,8 +261,9 @@ public abstract class Page {
 		long now = System.nanoTime();
 		if (openedAt == 0L) {
 			openedAt = now;
+			continued = arcticMenuChrome() && handoffAt != 0L && now - handoffAt < HANDOFF_NANOS;
 		}
-		return Math.min(1f, (now - openedAt) / 1e9f / OPEN_SECONDS);
+		return Math.min(1f, (now - openedAt) / 1e9f / (continued ? HANDOFF_SECONDS : OPEN_SECONDS));
 	}
 
 	protected void drawBehind(Gfx g, Style s, int mx, int my) {}

@@ -831,5 +831,6 @@
   "mods.alignment": "文字对齐",
   "mods.left": "左",
   "mods.center": "居中",
-  "mods.right": "右"
+  "mods.right": "右",
+  "mods.cosmetics": "装饰"
 }

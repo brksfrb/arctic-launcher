@@ -831,5 +831,6 @@
   "mods.alignment": "텍스트 정렬",
   "mods.left": "왼쪽",
   "mods.center": "가운데",
-  "mods.right": "오른쪽"
+  "mods.right": "오른쪽",
+  "mods.cosmetics": "장식"
 }

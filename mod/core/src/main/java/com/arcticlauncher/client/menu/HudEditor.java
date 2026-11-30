@@ -124,7 +124,8 @@ public final class HudEditor extends Page {
 		bx = clamp((width - BAR_W) / 2 + (untouched ? nudgeX : cfg.hudCardDx), width - BAR_W);
 		by = clamp((height - BAR_H) / 2 + (untouched ? nudgeY : cfg.hudCardDy), height - BAR_H);
 		barButtons.clear();
-		Button mods = new Button(Lang.t("mods.mods"), Menus::mods).primary();
+		// Mods returns here on Escape (not to what was open before Edit HUD).
+		Button mods = new Button(Lang.t("mods.mods"), () -> Menus.mods(this)).primary();
 		add(mods).bounds(bx + PAD, by + 22, BAR_W - PAD * 2, MODS_H);
 		barButtons.add(mods);
 		java.util.List<String[]> shortcuts = new java.util.ArrayList<String[]>();
