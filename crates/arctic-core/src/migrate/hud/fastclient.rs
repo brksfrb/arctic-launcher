@@ -106,9 +106,18 @@ pub fn instances(game_root: &Path, launcher_data: Option<&Path>, scan: &mut Scan
         let Some(id) = text("id") else {
             continue;
         };
+        // Ids come from a file; only a single plain folder name is followed (not `.`, `..`,
+        // a drive prefix, a separator or an empty id).
+        let mut parts = Path::new(id).components();
+        if !matches!(
+            (parts.next(), parts.next()),
+            (Some(std::path::Component::Normal(_)), None)
+        ) || id.contains(['/', '\\'])
+        {
+            continue;
+        }
         let folder = game_root.join("profiles").join(id);
-        // Ids come from a file; one that isn't a plain folder name is not followed.
-        if id.contains(['/', '\\']) || id == ".." || !folder.is_dir() {
+        if !folder.is_dir() {
             continue;
         }
         let name = text("name").unwrap_or(id);
@@ -366,6 +375,32 @@ mod tests {
             &mut scan,
         );
         assert!(scan.clients.is_empty());
+    }
+
+    #[test]
+    fn odd_profile_ids_are_not_followed() {
+        let root = tempfile::tempdir().unwrap();
+        let data = tempfile::tempdir().unwrap();
+        let profiles = root.path().join("profiles");
+        for name in ["real", "sibling"] {
+            std::fs::create_dir_all(profiles.join(name).join("saves/w")).unwrap();
+            std::fs::create_dir_all(profiles.join(name).join("mods")).unwrap();
+            std::fs::write(profiles.join(name).join("options.txt"), "x").unwrap();
+        }
+        let ids = [".", "..", "", "a/b", "C:", "C:x", "real"];
+        let list: Vec<Value> = ids
+            .iter()
+            .map(|id| json!({"id": id, "name": "n", "version": "1.21.1"}))
+            .collect();
+        std::fs::write(
+            data.path().join("profiles.json"),
+            json!({"profiles": list}).to_string(),
+        )
+        .unwrap();
+        let mut scan = Scan::default();
+        instances(root.path(), Some(data.path()), &mut scan);
+        let dirs: Vec<_> = scan.instances.iter().map(|f| f.game_dir.clone()).collect();
+        assert_eq!(dirs, vec![profiles.join("real")]);
     }
 
     #[test]
