@@ -771,5 +771,6 @@
   "mods.enchant_value.projectile_protection": "{0} % menos de daño de proyectiles",
   "mods.enchant_value.piercing": "Atraviesa hasta {0} objetivos",
   "mods.recent": "Recientes",
-  "mods.armor_hider_detail": "Oculto de tu vista."
+  "mods.armor_hider_detail": "Oculto de tu vista.",
+  "mods.cosmetics": "Cosméticos"
 }

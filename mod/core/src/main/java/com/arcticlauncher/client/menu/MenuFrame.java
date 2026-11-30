@@ -20,9 +20,28 @@ final class MenuFrame {
 			"asset:icons/mods", "asset:icons/hud", "asset:icons/light", "asset:icons/movement",
 			"asset:icons/chat", "asset:icons/friends", "asset:icons/settings"
 	};
+	/** Sidebar buttons under the categories: page id, label key, icon. */
+	static final String SOCIAL = "friends";
+	static final String COSMETICS = "cosmetics";
+	private static final String[][] PAGES = {
+			{SOCIAL, "mods.social", "asset:icons/friends"},
+			{COSMETICS, "mods.cosmetics", "asset:icons/looks"},
+	};
+	/** Space between the category list and the sidebar buttons. */
+	private static final int SPLIT = 6;
 	final int x, y, right, bottom, content, top;
 	private final int divider;
 	private final boolean sidebar;
+	/** Sidebar rows: pitch between rows, and the account card's height (0: none). */
+	private final int pitch, account;
+
+	private int listTop() {
+		return top + 30;
+	}
+
+	private int pagesTop() {
+		return listTop() + CATEGORIES.length * pitch + SPLIT;
+	}
 
 	MenuFrame(int width, int height) {
 		x = width >= 450 ? 14 : 5;
@@ -33,19 +52,47 @@ final class MenuFrame {
 		divider = x + 114;
 		content = sidebar ? divider + 8 : x + 6;
 		top = y + 7;
+		// Rows as roomy as fit with the account card, then a slim card, then none.
+		int rows = CATEGORIES.length + PAGES.length;
+		int p = 14, a = 0;
+		search:
+		for (int[] pass : new int[][] {{36, 18}, {22, 18}, {36, 14}, {22, 14}, {0, 14}}) {
+			for (int pp = 20; pp >= pass[1]; pp--) {
+				int end = listTop() + rows * pp + SPLIT;
+				if (end <= (pass[0] == 0 ? bottom - 8 : bottom - 12 - pass[0])) {
+					p = pp;
+					a = pass[0];
+					break search;
+				}
+			}
+		}
+		pitch = p;
+		account = a;
 	}
 
 	int end() {
 		return right - 8;
 	}
 
-	int navigation(Host host, Mod.Category selected, java.util.function.Consumer<Mod.Category> change, Runnable openAccount) {
+	/**
+	 * The categories, the Social and Cosmetics buttons and the account card.
+	 * {@code page} is the sidebar page shown now (null: none); {@code openPage}
+	 * opens one by id ({@link #SOCIAL}, {@link #COSMETICS}).
+	 */
+	int navigation(Host host, Mod.Category selected, java.util.function.Consumer<Mod.Category> change, Runnable openAccount,
+			String page, java.util.function.Consumer<String> openPage) {
 		if (!sidebar) {
-			int cell = Math.max(1, (end() - content) / CATEGORIES.length);
+			int cells = CATEGORIES.length + PAGES.length;
+			int cell = Math.max(1, (end() - content) / cells);
 			for (int i = 0; i < CATEGORIES.length; i++) {
 				final Mod.Category category = CATEGORIES[i];
 				host.add(new com.arcticlauncher.client.ui.Button(category.title(), () -> change.accept(category))
-						.selected(category == selected)).bounds(content + i * cell, top + 24, cell - 1, 16);
+						.selected(page == null && category == selected)).bounds(content + i * cell, top + 24, cell - 1, 16).chrome = true;
+			}
+			for (int i = 0; i < PAGES.length; i++) {
+				final String id = PAGES[i][0];
+				host.add(new com.arcticlauncher.client.ui.Button(Lang.t(PAGES[i][1]), () -> openPage.accept(id))
+						.selected(id.equals(page))).bounds(content + (CATEGORIES.length + i) * cell, top + 24, cell - 1, 16).chrome = true;
 			}
 			return top + 44;
 		}
@@ -55,7 +102,7 @@ final class MenuFrame {
 			host.add(new Widget() {
 				@Override
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
-					boolean active = selected == category;
+					boolean active = page == null && selected == category;
 					if (active || hover > 0) {
 						int fill = active ? 0xFF153F56 : Draw.alpha(s.buttonHover, hover);
 						Draw.round(g, x, y, x + w, y + h, 2, fill);
@@ -63,8 +110,8 @@ final class MenuFrame {
 					if (active) {
 						g.fill(x, y + 4, x + 2, y + h - 4, s.accent);
 					}
-					g.texture(ICONS[index], x + 7, y + 4, 11, 11, 0, 0, 32, 32, 32, 32);
-					g.text(category.title(), x + 22, y + 5, active ? s.accent : s.muted, false);
+					g.texture(ICONS[index], x + 7, y + (h - 10) / 2, 11, 11, 0, 0, 32, 32, 32, 32);
+					g.text(category.title(), x + 22, y + (h - 8) / 2, active ? s.accent : s.muted, false);
 				}
 
 				@Override
@@ -73,18 +120,47 @@ final class MenuFrame {
 					change.accept(category);
 					return true;
 				}
-			}).bounds(x + 6, top + 32 + i * 20, divider - x - 12, 18);
+			}).bounds(x + 6, listTop() + i * pitch, divider - x - 12, pitch - 2).chrome = true;
 		}
-		if (bottom - top >= 212) {
+		for (int i = 0; i < PAGES.length; i++) {
+			final String id = PAGES[i][0];
+			final String label = Lang.t(PAGES[i][1]);
+			final String icon = PAGES[i][2];
+			host.add(new Widget() {
+				@Override
+				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
+					boolean active = id.equals(page);
+					// The pause-menu button, outlined in the accent while its page is open.
+					Skin.button(g, s, x, y, w, h, true, active ? 1f : hover);
+					if (active) Draw.outline(g, x, y, x + w, y + h, 2, s.accent);
+					int iconSize = Math.min(11, h - 4);
+					g.texture(icon, x + 7, y + (h - iconSize) / 2, iconSize, iconSize, 0, 0, 32, 32, 32, 32);
+					g.text(Draw.fit(g, label, w - 26), x + 22, y + (h - 8) / 2, active ? s.accent : s.text, false);
+				}
+
+				@Override
+				public boolean click(double mx, double my, int button) {
+					if (button != Keys.MOUSE_LEFT) return false;
+					openPage.accept(id);
+					return true;
+				}
+			}).bounds(x + 6, pagesTop() + i * pitch, divider - x - 12, pitch - 2).chrome = true;
+		}
+		if (account > 0) {
 			String player = ArcticClient.platform().playerName();
 			String accounts = Lang.t("mods.accounts");
 			host.add(new Widget() {
 				@Override
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 					Skin.button(g, s, x, y, w, h, true, hover);
-					g.texture("asset:icons/account", x + 4, y + (h - 16) / 2, 16, 16, 0, 0, 32, 32, 32, 32);
-					g.text(Draw.fit(g, player, w - 27), x + 23, y + 6, s.text, false);
-					g.text(Draw.fit(g, accounts, w - 27), x + 23, y + 20, s.muted, false);
+					int icon = h >= 30 ? 16 : 12;
+					g.texture("asset:icons/account", x + 4, y + (h - icon) / 2, icon, icon, 0, 0, 32, 32, 32, 32);
+					if (h >= 30) {
+						g.text(Draw.fit(g, player, w - 27), x + 23, y + 6, s.text, false);
+						g.text(Draw.fit(g, accounts, w - 27), x + 23, y + 20, s.muted, false);
+					} else {
+						g.text(Draw.fit(g, player, w - 23), x + 19, y + (h - 8) / 2, s.text, false);
+					}
 				}
 
 				@Override
@@ -93,7 +169,7 @@ final class MenuFrame {
 					openAccount.run();
 					return true;
 				}
-			}).bounds(x + 6, bottom - 44, divider - x - 12, 36);
+			}).bounds(x + 6, bottom - 8 - account, divider - x - 12, account).chrome = true;
 		}
 		return top + 24;
 	}
@@ -104,6 +180,8 @@ final class MenuFrame {
 		g.fill(x + 1, y + 1, divider, bottom - 1, 0xBD070F1A);
 		g.fill(divider, top, divider + 1, bottom - 8, s.border);
 		g.fill(x + 6, top + 24, divider - 6, top + 25, s.border);
+		int split = pagesTop() - SPLIT / 2 - 1;
+		g.fill(x + 6, split, divider - 6, split + 1, s.border);
 		BrandMark.draw(g, x + 9, top + 3, 14);
 		g.text("§lArctic", x + 29, top + 1, s.text, false); // i18n-ignore: brand
 		g.text(Lang.t("mods.client"), x + 29, top + 12, s.muted, false);

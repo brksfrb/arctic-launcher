@@ -100,5 +100,10 @@
   "looks.turning_shaders_off": "셰이더를 끄는 중…",
   "looks.undo": "실행 취소",
   "looks.what_this_game_knows_about_looks_and_when_it": "이 게임이 외형에 대해 아는 것과 마지막 동기화 시각.",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "망토",
+  "looks.no_cape": "망토 없음",
+  "looks.equipped": "장착됨",
+  "looks.in_a_world": "월드에 들어가면 내 모습이 보입니다",
+  "looks.slot_back": "등"
 }
