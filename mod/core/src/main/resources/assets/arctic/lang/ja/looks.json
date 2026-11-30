@@ -100,5 +100,10 @@
   "looks.turning_shaders_off": "シェーダーをオフにしています…",
   "looks.undo": "元に戻す",
   "looks.what_this_game_knows_about_looks_and_when_it": "このゲームが見た目について把握していることと、最後に同期した時刻。",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "マント",
+  "looks.no_cape": "マントなし",
+  "looks.equipped": "装備中",
+  "looks.in_a_world": "ワールドに入ると自分が表示されます",
+  "looks.slot_back": "背中"
 }

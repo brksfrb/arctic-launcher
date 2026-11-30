@@ -771,5 +771,6 @@
   "mods.enchant_value.projectile_protection": "На {0}% меньше урона от снарядов",
   "mods.enchant_value.piercing": "Пробивает до {0} целей",
   "mods.recent": "Недавние",
-  "mods.armor_hider_detail": "Скрыто из вашего вида."
+  "mods.armor_hider_detail": "Скрыто из вашего вида.",
+  "mods.cosmetics": "Косметика"
 }

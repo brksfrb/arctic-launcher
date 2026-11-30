@@ -771,5 +771,6 @@
   "mods.enchant_value.projectile_protection": "{0} % weniger Projektilschaden",
   "mods.enchant_value.piercing": "Durchdringt bis zu {0} Ziele",
   "mods.recent": "Zuletzt",
-  "mods.armor_hider_detail": "Vor deiner Ansicht verborgen."
+  "mods.armor_hider_detail": "Vor deiner Ansicht verborgen.",
+  "mods.cosmetics": "Kosmetik"
 }

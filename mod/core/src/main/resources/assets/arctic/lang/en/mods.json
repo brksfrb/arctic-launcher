@@ -771,5 +771,6 @@
   "mods.enchant_value.feather_falling": "{0}% less fall damage",
   "mods.enchant_value.blast_protection": "{0}% less explosion damage",
   "mods.enchant_value.projectile_protection": "{0}% less projectile damage",
-  "mods.enchant_value.piercing": "Passes through up to {0} targets"
+  "mods.enchant_value.piercing": "Passes through up to {0} targets",
+  "mods.cosmetics": "Cosmetics"
 }

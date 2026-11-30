@@ -73,6 +73,9 @@ final class TabPage extends Page {
 			ArcticClient.platform().openPage(catalog);
 		}, () -> {
 			if (mod == null || !"account".equals(mod.id)) Menus.open("account", this);
+		}, sidebarPage(), id -> {
+			// From one sidebar page to another, Back still leads to the list (not through each page).
+			if (!id.equals(sidebarPage())) Menus.open(id, back != null ? back : new ModsScreen());
 		});
 		bodyTop = rows + 3;
 		add(new Button("<", () -> ArcticClient.platform().openPage(back != null ? back : new ModsScreen())))
@@ -110,6 +113,12 @@ final class TabPage extends Page {
 				return scroll;
 			}
 		}, contentX(), top, contentW(), frame.bottom - 8);
+	}
+
+	/** The Social or Cosmetics sidebar page this is, or null. */
+	private String sidebarPage() {
+		if (mod == null) return null;
+		return MenuFrame.SOCIAL.equals(mod.id) || MenuFrame.COSMETICS.equals(mod.id) ? mod.id : null;
 	}
 
 	/** Every feature with a switch gets a key that flips it (the ones with a key of their own already show it). */
@@ -165,8 +174,12 @@ final class TabPage extends Page {
 	}
 
 	@Override
-	protected void drawBehind(Gfx g, Style s, int mx, int my) {
+	protected void drawChrome(Gfx g, Style s) {
 		frame.draw(g, s);
+	}
+
+	@Override
+	protected void drawBehind(Gfx g, Style s, int mx, int my) {
 		int tx = frame.content + 23;
 		String icon = mod != null ? mod.iconKey() : null;
 		if (icon != null) {
