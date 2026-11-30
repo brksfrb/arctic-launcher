@@ -12,7 +12,8 @@ use crate::widgets;
 const WIDTH: f32 = 320.0;
 const SLIDE: f32 = 0.25;
 const FADE: f32 = 0.3;
-const MARGIN: f32 = 16.0;
+/// Gap between a toast and the window edge. Zero: toasts sit flush in the corner.
+const MARGIN: f32 = 0.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
