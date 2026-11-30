@@ -248,15 +248,18 @@ impl ArcticApp {
                 ui.add(egui::DragValue::new(&mut s.window_width).range(320..=MAX_RESOLUTION));
                 ui.label("×");
                 ui.add(egui::DragValue::new(&mut s.window_height).range(240..=MAX_RESOLUTION));
-                egui::ComboBox::from_id_salt("res_presets")
-                    .selected_text(t!("settings.presets"))
-                    .show_ui(ui, |ui| {
+                widgets::combo(
+                    ui,
+                    egui::ComboBox::from_id_salt("res_presets")
+                        .selected_text(t!("settings.presets")),
+                    |ui| {
                         for (w, h) in RESOLUTIONS {
                             if ui.selectable_label(false, format!("{w} × {h}")).clicked() {
                                 (s.window_width, s.window_height) = (w, h);
                             }
                         }
-                    });
+                    },
+                );
             });
             ui.checkbox(&mut s.fullscreen, t!("settings.start_in_fullscreen"));
             ui.add_enabled(

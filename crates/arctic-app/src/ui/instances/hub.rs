@@ -338,17 +338,20 @@ impl ArcticApp {
         let mut chosen = None;
         ui.horizontal(|ui| {
             ui.label(RichText::new(t!("instances.hub.install_into")).color(p.muted));
-            egui::ComboBox::from_id_salt("hub_target")
-                .width(240.0)
-                .selected_text(current.as_ref().map_or("", |i| i.name.as_str()))
-                .show_ui(ui, |ui| {
+            widgets::combo(
+                ui,
+                egui::ComboBox::from_id_salt("hub_target")
+                    .width(240.0)
+                    .selected_text(current.as_ref().map_or("", |i| i.name.as_str())),
+                |ui| {
                     for i in &instances {
                         let selected = current.as_ref().is_some_and(|c| c.id == i.id);
                         if ui.selectable_label(selected, &i.name).clicked() {
                             chosen = Some(i.id.clone());
                         }
                     }
-                });
+                },
+            );
             if let Some(i) = &current {
                 ui.label(
                     RichText::new(Self::instance_subtitle(i))
