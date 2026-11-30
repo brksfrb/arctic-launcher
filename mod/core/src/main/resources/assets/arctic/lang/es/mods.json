@@ -72,6 +72,7 @@
   "mods.blur_mode.turn_move": "Girar + moverse",
   "mods.blur_mode.turning": "Al girar",
   "mods.boat_look": "Vista en barca",
+  "mods.boat_look_already_free": "En 1.8.9 ya puedes mirar a tu alrededor del todo desde una barca, y la barca va hacia donde miras, así que aquí no hay nada que activar. Desde 1.9, vanilla limita cuánto giras la cabeza en una barca y Vista en barca libera la cámara.",
   "mods.boat_look_note": "Solo la cámara: hacia dónde miras para el servidor se mantiene dentro del límite de vanilla y el bote se maneja igual. Desactivado por defecto. Desde 1.9; 1.8.9 no tiene límite. Freelook o Snaplook tienen prioridad mientras los mantienes.",
   "mods.bold": "Negrita",
   "mods.border": "Borde",

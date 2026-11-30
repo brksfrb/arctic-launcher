@@ -72,6 +72,7 @@
   "mods.blur_mode.turn_move": "Draaien + bewegen",
   "mods.blur_mode.turning": "Bij draaien",
   "mods.boat_look": "Bootzicht",
+  "mods.boat_look_already_free": "In 1.8.9 kun je vanuit een boot al helemaal rondkijken, en de boot vaart de kant op die je kijkt, dus hier valt niets aan te zetten. Vanaf 1.9 beperkt vanilla hoe ver je je hoofd in een boot draait, en Bootzicht maakt de camera vrij.",
   "mods.boat_look_note": "Alleen de camera: de richting die de server ziet blijft binnen de vanilla-limiet en de boot stuurt zoals altijd. Standaard uit. Vanaf 1.9; 1.8.9 heeft geen limiet. Freelook en Snaplook gaan voor zolang je ze ingedrukt houdt.",
   "mods.bold": "Vet",
   "mods.border": "Rand",

@@ -72,6 +72,7 @@
   "mods.blur_mode.turn_move": "Dönerken + hareket ederken",
   "mods.blur_mode.turning": "Dönerken",
   "mods.boat_look": "Teknede bakış",
+  "mods.boat_look_already_free": "1.8.9'da tekneden zaten her yöne bakabilirsin ve tekne baktığın yöne gider, bu yüzden burada açılacak bir şey yok. 1.9'dan itibaren vanilla teknede başını ne kadar çevirebileceğini sınırlar ve Teknede bakış kamerayı serbest bırakır.",
   "mods.boat_look_note": "Yalnızca kamera: sunucuya giden bakış yönü vanilla sınırı içinde kalır ve tekne her zamanki gibi yönlenir. Varsayılan olarak kapalı. 1.9 ve sonrası; 1.8.9'da sınır yoktur. Freelook ve Snaplook basılı tutulduğunda onlar öncelik alır.",
   "mods.bold": "Kalın",
   "mods.border": "Kenarlık",

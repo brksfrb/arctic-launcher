@@ -72,6 +72,7 @@
   "mods.blur_mode.turn_move": "转身 + 移动",
   "mods.blur_mode.turning": "转身时",
   "mods.boat_look": "船上视角",
+  "mods.boat_look_already_free": "1.8.9 的船上本来就能环顾四周，而且船会朝你面对的方向走，所以这里没有需要开启的内容。从 1.9 起，原版限制了在船上转头的角度，船上视角会让镜头自由转动。",
   "mods.boat_look_note": "仅影响镜头：发送给服务器的朝向仍在原版限制内，船的操控也与原版相同。默认关闭。适用于1.9及以上；1.8.9没有此限制。按住自由视角或快照视角时以它们为准。",
   "mods.bold": "粗体",
   "mods.border": "边框",
