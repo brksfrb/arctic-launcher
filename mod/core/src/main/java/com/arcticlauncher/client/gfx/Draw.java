@@ -14,8 +14,8 @@ public final class Draw {
 	/** Fancy style on: smooth, rounder shapes. Set each frame from the config. */
 	public static boolean fancy;
 
-	/** Process-local test override for menu text and edges. */
-	public static final boolean TEST_MENU_FANCY = Boolean.getBoolean("arctic.d4.fancy");
+	/** Test branch: Inter and smooth edges on Arctic menus are always on; no JVM flag needed. */
+	public static final boolean TEST_MENU_FANCY = true;
 
 	private Draw() {}
 

@@ -77,10 +77,8 @@ of its screens and quit, which is handy after changing an adapter.
 
 ### D4 menu test switch
 
-In the test launcher, open the Minecraft instance's settings and add
-`-Darctic.d4.fancy=true` to **Extra JVM arguments**. Start the instance with the Arctic
-menu style selected. The switch enables Inter and smooth edges on Arctic menus
-for that run.
+On this test branch the D4 menus need no switch: Inter and smooth edges are always on, and
+Arctic is the default menu style (pick Vanilla in the menu style setting to turn D4 off).
 
 In a world, press Right Shift to open the HUD editor, then select Mods. Click a
 card to select it, its ON/OFF bar to toggle it, or its gear to open full settings.
