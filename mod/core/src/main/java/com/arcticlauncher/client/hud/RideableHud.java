@@ -1,29 +1,32 @@
 package com.arcticlauncher.client.hud;
 
+import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Platform;
+import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.gfx.Gfx;
 
 /**
  * Rideable HUD: on a horse, donkey, mule, camel, strider and the like the game swaps your hunger bar for the
  * mount's health (and the XP bar for the jump bar on jumping mounts). This keeps your hunger and XP too.
  *
- * <p>Layout: the game's own mount health and jump bar stay untouched. Hunger sits on the row right above the
- * mount's hearts (each 10 hearts is a row, so a 15-heart horse has two), right-aligned like the real hunger bar.
- * That is the row the air bubbles use, so under water they overlap: that is why this is off by default. On
- * jumping mounts a slim XP bar (half the width, the game's colours) sits above the hunger row with the level
- * to its left. Mounts without a jump bar (strider, pig) keep the game's XP bar, so only hunger is added.
+ * <p>Both are the game's own bars, drawn by the game's own code (or, where a version draws them inline, the
+ * same sprites the same way), just higher up. The game's mount health and jump bar stay untouched. Hunger sits
+ * on the row right above the mount's hearts (each 10 hearts is a row, so a 15-heart horse has two), where the
+ * real hunger bar would be. That is the row the air bubbles use, so under water they overlap: that is why this
+ * is off by default. On jumping mounts the full XP bar, with its level, moves up as a whole until it clears
+ * both your hearts (and armor) and the hunger row. Mounts without a jump bar (strider, pig) keep the game's XP
+ * bar where it is, so only hunger is added.
  */
 public final class RideableHud {
+	/** The hunger bar's right edge, right of the screen's middle. */
 	private static final int RIGHT = 91;
-	private static final int STEP = 8;
-	private static final int ICON = 9;
+	/** The status rows (hearts, hunger, mount hearts) start this far above the screen's bottom. */
 	private static final int ABOVE_BOTTOM = 39;
 	private static final int ROW = 10;
-	private static final int XP_WIDTH = 91;
-	private static final int XP_HEIGHT = 5;
-	private static final int SILHOUETTE = 0xFF2B1E18;
-	private static final int MEAT = 0xFFC4723F;
-	private static final int XP_GREEN = 0xFF80FF20;
+	/** The game's XP bar starts this far above the screen's bottom, 5 pixels tall, its level 6 pixels higher. */
+	private static final int XP_ABOVE_BOTTOM = 29;
+	/** The XP bar's height plus the one-pixel gap the game leaves between it and the hearts. */
+	private static final int XP_CLEARANCE = 6;
 
 	private RideableHud() {}
 
@@ -37,15 +40,42 @@ public final class RideableHud {
 		return showHunger(enabled, bars) && bars[1] >= 0.5f;
 	}
 
-	/** Rows of hearts the game draws for a mount (10 per row, 2 health per heart). */
+	/** Rows of hearts the game draws for a mount: (max health + 0.5) / 2 hearts, at most 30, 10 per row. */
 	public static int mountRows(float maxHealth) {
-		int hearts = (int) Math.ceil(Math.max(0f, maxHealth) / 2f);
-		return Math.max(1, Math.min(5, (hearts + 9) / 10));
+		int hearts = Math.min(30, (int) (Math.max(0f, maxHealth) + 0.5f) / 2);
+		return (hearts + 9) / 10;
 	}
 
 	/** Pixels above the screen's bottom where the hunger icons start: just over the mount's heart rows. */
 	public static int hungerAbove(float maxHealth) {
-		return ABOVE_BOTTOM + (mountRows(maxHealth) - 1) * ROW + ROW;
+		return ABOVE_BOTTOM + mountRows(maxHealth) * ROW;
+	}
+
+	/**
+	 * Pixels above the screen's bottom where your own hearts (or your armor, above them) start, laid out as the
+	 * game does: one row per 10 hearts of max health plus absorption, rows squeezed closer as they add up.
+	 */
+	public static int playerAbove(float healthAndAbsorption, int armor) {
+		int rows = Math.max(1, (int) Math.ceil(Math.max(0f, healthAndAbsorption) / 2f / 10f));
+		int rowHeight = Math.max(10 - (rows - 2), 3);
+		return ABOVE_BOTTOM + (rows - 1) * rowHeight + (armor > 0 ? ROW : 0);
+	}
+
+	/** How many pixels the game's XP bar (and level) moves up: until it sits right above both columns of icons. */
+	public static int xpShift(float[] bars) {
+		int clear = Math.max(hungerAbove(bars[0]), playerAbove(bars[2], (int) bars[3]));
+		return clear + XP_CLEARANCE - XP_ABOVE_BOTTOM;
+	}
+
+	/**
+	 * Whether Rideable HUD draws the XP bar (and level) higher up this frame. The versions that also draw the
+	 * level over the jump bar (1.21.6 and newer) skip that one then, so the level moves with its bar.
+	 */
+	public static boolean movesXp() {
+		ClientConfig c = ArcticClient.config();
+		Platform p = ArcticClient.platform();
+		return c != null && p != null && c.keepBarsWhileRiding && com.arcticlauncher.client.replay.Replays.viewer() == null
+				&& p.inWorld() && !p.hudHidden() && showXp(true, p.mountedBars());
 	}
 
 	public static void render(Gfx g, Platform platform, boolean saturation) {
@@ -53,40 +83,12 @@ public final class RideableHud {
 		if (!showHunger(true, bars)) {
 			return;
 		}
-		float[] food = platform.food();
-		if (food == null || food.length < 1) {
-			return;
-		}
 		int top = g.height() - hungerAbove(bars[0]);
-		int right = g.width() / 2 + RIGHT;
-		float level = Math.max(0f, Math.min(20f, food[0]));
-		for (int i = 0; i < 10; i++) {
-			int left = right - i * STEP - ICON;
-			SaturationBar.overlay(g, left, top, SaturationBar.OUTLINE, SILHOUETTE);
-			float have = Math.max(0f, Math.min(1f, (level - i * 2f) / 2f));
-			if (have > 0f) {
-				SaturationBar.overlay(g, left, top, have > 0.5f ? SaturationBar.WHOLE : SaturationBar.HALF, MEAT);
-			}
-		}
-		if (saturation) {
+		if (platform.vanillaFood(g, top, g.width() / 2 + RIGHT) && saturation) {
 			SaturationBar.renderAt(g, platform, top);
 		}
 		if (showXp(true, bars)) {
-			renderXp(g, bars[2], (int) bars[3], top - XP_HEIGHT - 3, right);
-		}
-	}
-
-	private static void renderXp(Gfx g, float progress, int level, int top, int right) {
-		int left = right - XP_WIDTH;
-		g.fill(left - 1, top - 1, right + 1, top + XP_HEIGHT + 1, 0xFF000000);
-		g.fill(left, top, right, top + XP_HEIGHT, 0xFF3A3A3A);
-		int filled = Math.round(XP_WIDTH * Math.max(0f, Math.min(1f, progress)));
-		if (filled > 0) {
-			g.fill(left, top, left + filled, top + XP_HEIGHT, XP_GREEN);
-		}
-		if (level > 0) {
-			String text = Integer.toString(level);
-			g.text(text, left - 4 - g.textWidth(text), top - 1, XP_GREEN, true);
+			platform.vanillaXp(g, xpShift(bars));
 		}
 	}
 }

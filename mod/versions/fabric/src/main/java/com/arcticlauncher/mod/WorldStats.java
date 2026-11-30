@@ -141,14 +141,16 @@ final class WorldStats {
 		return p != null && !p.isCreative() && !p.isSpectator() && !(p.getVehicle() instanceof net.minecraft.world.entity.LivingEntity);
 	}
 
-	/** See Platform.mountedBars: {mount max health, jump bar 0/1, xp progress, xp level}, or null. */
+	/** See Platform.mountedBars: {mount max health, jump bar 0/1, your max health plus absorption, your armor}, or null. */
 	static float[] mountedBars() {
 		LocalPlayer p = Minecraft.getInstance().player;
 		if (p == null || p.isCreative() || p.isSpectator() || !(p.getVehicle() instanceof net.minecraft.world.entity.LivingEntity)) {
 			return null;
 		}
 		net.minecraft.world.entity.LivingEntity mount = (net.minecraft.world.entity.LivingEntity) p.getVehicle();
-		return new float[] {mount.getMaxHealth(), HorseInfo.hasJumpBar(mount) ? 1f : 0f, p.experienceProgress, p.experienceLevel};
+		// As the game lays out your hearts: the larger of max health and health, plus absorption rounded up.
+		float health = Math.max(p.getMaxHealth(), (float) Math.ceil(p.getHealth())) + (float) Math.ceil(p.getAbsorptionAmount());
+		return new float[] {mount.getMaxHealth(), HorseInfo.hasJumpBar(mount) ? 1f : 0f, health, p.getArmorValue()};
 	}
 
 	static float[] food() {
