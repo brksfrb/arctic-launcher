@@ -46,6 +46,8 @@ public final class ClientConfig {
 	/** Clear glass: how much of the white streaks and flecks in the glass texture stays, 0 (clear) to 100 (as vanilla). Joined neighbours lose their shared border either way. */
 	public static final int CLEAR_GLASS_LINES = 25;
 	public volatile int clearGlassLines = CLEAR_GLASS_LINES;
+	/** Fast leaves: leaves drawn the way Fast graphics draws them (solid, inner faces culled) while the rest stays Fancy. */
+	public volatile boolean fastLeaves;
 	/** With Fullbright: the client's light engine does no work (faster). Takes effect when you rejoin a world. */
 	public boolean fullbrightSkipLight;
 	public boolean zoomEnabled = true;
@@ -185,6 +187,8 @@ public final class ClientConfig {
 	public int watermarkColor = 0xFFFFFFFF;
 	/** 1.8.9 - 1.12.2: vertex buffers were switched on once (they're off in Minecraft's defaults). */
 	public boolean legacyVboOn;
+	/** 1.8.9 - 1.12.2: the player turned "Use VBOs" off in Video Settings (kept off; not switched on again). */
+	public boolean legacyVboOff;
 	/** 1.8.9 - 1.12.2: the brightness slider value from before Fullbright raised it (negative: not recorded). */
 	public float legacyGammaBefore = -1f;
 	/** The pause menu's leave button needs a second click. */
