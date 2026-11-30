@@ -561,6 +561,31 @@ pub fn field_combo(ui: &mut Ui, combo: egui::ComboBox, items: impl FnOnce(&mut U
     .inner
 }
 
+/// A selectable choice button whose size is the same idle, hovered and selected. egui's frame adds
+/// its stroke width to the button's size, so the hover/selected outline would grow it (and an idle
+/// outline, as in `lift_controls`, shrinks the idle padding); the button reserves the widest
+/// outline's room in both width and height instead.
+pub fn choice_button(ui: &mut Ui, selected: bool, text: &str) -> Response {
+    let style = ui.style();
+    let font = egui::TextStyle::Button.resolve(style);
+    let stroke = style
+        .visuals
+        .widgets
+        .hovered
+        .bg_stroke
+        .width
+        .max(style.visuals.widgets.active.bg_stroke.width)
+        .max(style.visuals.selection.stroke.width);
+    let pad = style.spacing.button_padding;
+    let text_size = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER)
+        .size();
+    // Whole points, so the text's own sub-point rounding can't make the outlined states wider.
+    let min = (text_size + 2.0 * (pad + vec2(stroke, stroke))).ceil();
+    ui.add(egui::Button::selectable(selected, text).min_size(min))
+}
+
 /// A row as tall as a text field, with its contents vertically centered
 /// (so a label lines up with the field next to it).
 pub fn field_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
@@ -958,5 +983,67 @@ mod modal_combo_tests {
             dialog.is_finite() && screen.contains_rect(dialog),
             "dialog is bigger than the window: {dialog:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod choice_button_tests {
+    use eframe::egui::{self, Event, Pos2, Rect, vec2};
+
+    use super::{choice_button, lift_controls};
+    use crate::theme;
+
+    /// Sizes of an unselected and a selected choice button, with the pointer at `pointer`.
+    fn sizes(ctx: &egui::Context, lifted: bool, pointer: Option<Pos2>) -> [Rect; 2] {
+        let mut rects = [Rect::ZERO; 2];
+        for _ in 0..3 {
+            let mut raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+                ..Default::default()
+            };
+            if let Some(pos) = pointer {
+                raw.events = vec![Event::PointerMoved(pos)];
+            }
+            let mut output = ctx.run_ui(raw, |ui| {
+                let p = theme::palette(arctic_core::settings::ThemeMode::Default);
+                theme::apply(ui.ctx(), p);
+                if lifted {
+                    lift_controls(ui, p);
+                }
+                ui.horizontal(|ui| {
+                    rects[0] = choice_button(ui, false, "YouTube").rect;
+                    rects[1] = choice_button(ui, true, "YouTube").rect;
+                });
+            });
+            output.textures_delta.clear();
+        }
+        rects
+    }
+
+    /// Hovering or picking a choice must not resize it (or move its neighbours), with the
+    /// onboarding's outlined idle controls and with the plain Settings style.
+    #[test]
+    fn choice_button_keeps_its_size_idle_hovered_and_selected() {
+        for lifted in [true, false] {
+            let ctx = egui::Context::default();
+            crate::fonts::install_ui(&ctx);
+            let [idle, selected] = sizes(&ctx, lifted, None);
+            assert_eq!(
+                idle.size(),
+                selected.size(),
+                "selected resized (lifted {lifted})"
+            );
+            let [hovered, selected_after] = sizes(&ctx, lifted, Some(idle.center()));
+            assert_eq!(idle, hovered, "hover resized or moved it (lifted {lifted})");
+            assert_eq!(
+                selected, selected_after,
+                "neighbour moved (lifted {lifted})"
+            );
+            let [_, hovered_selected] = sizes(&ctx, lifted, Some(selected.center()));
+            assert_eq!(
+                selected, hovered_selected,
+                "hovering the selected one (lifted {lifted})"
+            );
+        }
     }
 }

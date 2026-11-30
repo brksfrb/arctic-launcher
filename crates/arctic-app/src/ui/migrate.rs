@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use arctic_core::migrate::notice::{self, WhyNot};
 use arctic_core::migrate::{Category, Found, FoundClient, Launcher};
 use eframe::egui::{self, Id, Modal, RichText};
 
@@ -20,6 +21,8 @@ const MB: f64 = 1024.0 * 1024.0;
 enum Stage {
     Scanning,
     Choose,
+    /// The one-time notice for another game client, before importing.
+    Notice,
     Running,
     Done,
 }
@@ -39,6 +42,9 @@ pub struct MigrateUi {
     current: Option<(String, ProgressSnapshot)>,
     outcomes: Vec<Outcome>,
     total: usize,
+    /// The optional "Why not Arctic?" pick and its few words.
+    why: Option<WhyNot>,
+    why_other: String,
 }
 
 impl ArcticApp {
@@ -52,6 +58,8 @@ impl ArcticApp {
             current: None,
             outcomes: Vec::new(),
             total: 0,
+            why: None,
+            why_other: String::new(),
         });
         self.tasks.migrate_scan(None);
     }
@@ -148,6 +156,7 @@ impl ArcticApp {
                         false
                     }
                     Stage::Choose => self.migrate_choose(ui, &mut ui_state),
+                    Stage::Notice => self.migrate_notice(ui, &mut ui_state),
                     Stage::Running => {
                         migrate_progress(ui, p, &ui_state);
                         false
@@ -271,7 +280,14 @@ impl ArcticApp {
                     })
                     .inner;
                 if go.clicked() {
-                    self.start_migrate(state, &found);
+                    if notice::should_show(
+                        self.settings.external_client_notice_seen,
+                        picked_launchers(&found, &state.picked),
+                    ) {
+                        state.stage = Stage::Notice;
+                    } else {
+                        self.start_migrate(state, &found);
+                    }
                 }
                 if widgets::button(ui, p, None, t!("settings.cancel"), false).clicked() {
                     close = true;
@@ -279,6 +295,83 @@ impl ArcticApp {
             });
         });
         close
+    }
+
+    /// The one-time notice. Both buttons go on; neither deletes anything. Returns true to close.
+    fn migrate_notice(&mut self, ui: &mut egui::Ui, state: &mut MigrateUi) -> bool {
+        let p = self.palette();
+        let Some(found) = state.found.clone() else {
+            return false;
+        };
+        ui.label(
+            RichText::new(t!("instances.client_notice_title"))
+                .size(18.0)
+                .strong()
+                .color(p.text),
+        );
+        ui.label(RichText::new(t!("instances.client_notice_body")).color(p.text));
+        ui.add_space(10.0);
+        ui.label(
+            RichText::new(t!("instances.client_notice_why"))
+                .strong()
+                .color(p.text),
+        );
+        ui.label(
+            RichText::new(t!("instances.client_notice_why_hint"))
+                .small()
+                .color(p.muted),
+        );
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
+            for r in WhyNot::ALL {
+                let on = state.why == Some(r);
+                if ui.selectable_label(on, t!(why_label(r))).clicked() {
+                    state.why = if on { None } else { Some(r) };
+                }
+            }
+        });
+        if state.why == Some(WhyNot::Other) {
+            ui.add_space(6.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut state.why_other)
+                    .hint_text(t!("play.where"))
+                    .char_limit(notice::OTHER_MAX)
+                    .desired_width(260.0),
+            );
+        }
+        ui.add_space(12.0);
+        let (mut cont, mut try_arctic) = (false, false);
+        crate::widgets::row(ui, |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                try_arctic =
+                    widgets::button(ui, p, None, t!("instances.try_arctic"), true).clicked();
+                cont =
+                    widgets::button(ui, p, None, t!("instances.continue_anyway"), false).clicked();
+            });
+        });
+        if !(cont || try_arctic) {
+            return false;
+        }
+        // Seen either way: it is never shown again.
+        self.settings.external_client_notice_seen = true;
+        self.persist_settings();
+        if let Some(reason) = state.why {
+            let clients = notice::clients_among(picked_launchers(&found, &state.picked));
+            for client in clients {
+                self.tasks
+                    .send_why_not(notice::payload(reason, &state.why_other, client));
+            }
+        }
+        if try_arctic {
+            state.picked = without_clients(&found, &state.picked);
+        }
+        if state.picked.is_empty() {
+            // Only clients were picked: nothing is imported, the Arctic instance is there.
+            return true;
+        }
+        self.start_migrate(state, &found);
+        false
     }
 
     fn start_migrate(&mut self, state: &mut MigrateUi, found: &ScanResult) {
@@ -352,6 +445,39 @@ impl ArcticApp {
                 .push(kind, title, t!("settings.see_the_details_in_the_window"));
         }
     }
+}
+
+fn why_label(r: WhyNot) -> &'static str {
+    match r {
+        WhyNot::MissingFeature => "instances.client_why_missing_feature",
+        WhyNot::ServerRequires => "instances.client_why_server_requires",
+        WhyNot::Performance => "instances.client_why_performance",
+        WhyNot::Habit => "instances.client_why_habit",
+        WhyNot::Other => "play.heard.other",
+    }
+}
+
+/// The launchers (or clients) of everything picked.
+fn picked_launchers(found: &ScanResult, picked: &HashSet<String>) -> Vec<Launcher> {
+    let instances = found.scan.instances.iter().map(|f| (f.key(), f.launcher));
+    let huds = found.scan.clients.iter().map(|c| (c.key(), c.launcher));
+    instances
+        .chain(huds)
+        .filter(|(k, _)| picked.contains(k))
+        .map(|(_, l)| l)
+        .collect()
+}
+
+/// The picks without those from another game client; other launchers' stay.
+fn without_clients(found: &ScanResult, picked: &HashSet<String>) -> HashSet<String> {
+    let instances = found.scan.instances.iter().map(|f| (f.key(), f.launcher));
+    let huds = found.scan.clients.iter().map(|c| (c.key(), c.launcher));
+    let dropped: HashSet<String> = instances
+        .chain(huds)
+        .filter(|(_, l)| l.is_client())
+        .map(|(k, _)| k)
+        .collect();
+    picked.difference(&dropped).cloned().collect()
 }
 
 fn instance_row(
@@ -581,4 +707,93 @@ fn migrate_done(ui: &mut egui::Ui, p: &crate::theme::Palette, state: &MigrateUi)
         }
     });
     close
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use arctic_core::migrate::Scan;
+    use arctic_core::settings::Settings;
+
+    use super::*;
+
+    fn found(launcher: Launcher, name: &str) -> Found {
+        Found {
+            launcher,
+            name: name.into(),
+            game_version: "1.21.4".into(),
+            loader: None,
+            game_dir: PathBuf::from("/nowhere"),
+            mods_dir: None,
+            shared: false,
+            memory_mb: None,
+            extra_jars: Vec::new(),
+            disabled_mods_dir: None,
+            extra_dirs: Vec::new(),
+            into_vanilla: false,
+            notes: Vec::new(),
+        }
+    }
+
+    fn scan() -> ScanResult {
+        ScanResult {
+            scan: Scan {
+                instances: vec![
+                    found(Launcher::Prism, "Survival"),
+                    found(Launcher::Official, "Default"),
+                    found(Launcher::Lunar, "1.8"),
+                    found(Launcher::Feather, "1.21"),
+                ],
+                ..Scan::default()
+            },
+            sizes: HashMap::new(),
+        }
+    }
+
+    fn keys(found: &ScanResult, names: &[&str]) -> HashSet<String> {
+        found
+            .scan
+            .instances
+            .iter()
+            .map(Found::key)
+            .filter(|k| names.iter().any(|n| k.ends_with(n)))
+            .collect()
+    }
+
+    #[test]
+    fn the_notice_shows_once_and_only_for_clients() {
+        let f = scan();
+        let mut settings = Settings::default();
+        assert!(!settings.external_client_notice_seen);
+        let launchers = |names: &[&str]| picked_launchers(&f, &keys(&f, names));
+        assert!(!notice::should_show(
+            false,
+            launchers(&["Survival", "Default"])
+        ));
+        assert!(notice::should_show(
+            settings.external_client_notice_seen,
+            launchers(&["Survival", "1.8"])
+        ));
+        settings.external_client_notice_seen = true;
+        assert!(!notice::should_show(
+            settings.external_client_notice_seen,
+            launchers(&["1.8"])
+        ));
+    }
+
+    #[test]
+    fn try_arctic_drops_only_clients_and_continue_keeps_everything() {
+        let f = scan();
+        let picked = keys(&f, &["Survival", "Default", "1.8", "1.21"]);
+        // "Continue anyway" imports the picks as they were.
+        assert_eq!(picked.len(), 4);
+        // "Try Arctic" leaves the launchers' instances and skips the clients'.
+        let kept = without_clients(&f, &picked);
+        assert_eq!(kept, keys(&f, &["Survival", "Default"]));
+        // Only clients picked: nothing is left to import.
+        assert!(without_clients(&f, &keys(&f, &["1.8", "1.21"])).is_empty());
+        // The scan itself is untouched (nothing is deleted).
+        assert_eq!(f.scan.instances.len(), 4);
+    }
 }

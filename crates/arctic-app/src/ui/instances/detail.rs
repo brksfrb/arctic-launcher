@@ -238,6 +238,7 @@ impl ArcticApp {
                             .custom_formatter(|v, _| format!("{:.1} GB", v / 1024.0)),
                     )
                     .changed();
+                crate::ui::settings::memory_warning(ui, p, mb);
             } else {
                 ui.label(
                     RichText::new(tf!(

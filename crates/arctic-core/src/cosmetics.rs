@@ -415,6 +415,13 @@ pub fn send_heard(base: &str, source: &str, other: &str) -> Result<()> {
     Ok(())
 }
 
+/// Send the optional "Why not Arctic?" answer from the other-client notice: the reason, a few
+/// words for "other" and the kind of client, nothing that identifies the player.
+pub fn send_why_not(base: &str, payload: &serde_json::Value) -> Result<()> {
+    let _: serde_json::Value = post(&format!("{base}/v1/why-not"), payload)?;
+    Ok(())
+}
+
 /// A log the player chose to send to the staff.
 pub struct SharedLog<'a> {
     pub launcher: &'a str,
