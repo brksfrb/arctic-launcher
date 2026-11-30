@@ -150,6 +150,12 @@ public final class HudEditor extends Page {
 		return Math.max(0, Math.min(Math.max(0, max), v));
 	}
 
+	/** The card's top-left snapped the way widgets are: screen edges and center, and other widgets. */
+	static int[] snapCard(Snapper snapper, int x, int y, int width, int height, java.util.Collection<int[]> rects) {
+		List<int[]> others = new ArrayList<int[]>(rects);
+		return new int[] {snapper.x(x, BAR_W, width, others), snapper.y(y, BAR_H, height, others)};
+	}
+
 	private void setCard(int x, int y) {
 		// Placed by hand (or put back): no nudging it again while the editor is open.
 		nudgeX = 0;
@@ -294,7 +300,7 @@ public final class HudEditor extends Page {
 		hud.previewing(true);
 		snapper.clear();
 		if (cardDragging) {
-			// Already snapped; asking again brings back the guide lines.
+			// The card's position is already snapped (mouseDragged); asking again brings back the guide lines.
 			List<int[]> others = new ArrayList<int[]>(rects.values());
 			snapper.x(bx, BAR_W, width, others);
 			snapper.y(by, BAR_H, height, others);
@@ -469,7 +475,8 @@ public final class HudEditor extends Page {
 	@Override
 	public boolean mouseDragged(double mx, double my, int button) {
 		if (cardDragging) {
-			setCard((int) mx - cardGrabX, (int) my - cardGrabY);
+			int[] at = snapCard(snapper, (int) mx - cardGrabX, (int) my - cardGrabY, width, height, rects.values());
+			setCard(at[0], at[1]);
 			return true;
 		}
 		if (resizing != null) {

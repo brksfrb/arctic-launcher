@@ -241,6 +241,15 @@ public abstract class TextWidget extends HudWidget {
 		return itemStack;
 	}
 
+	/** Left edge of the text in a box {@code w} wide; flush left when there is no background. */
+	static int textX(int align, int w, int tw, boolean background) {
+		if (!background) {
+			return 0;
+		}
+		int x = align == HudSlot.CENTER ? (w - tw) / 2 : align == HudSlot.END ? w - PAD - tw : PAD;
+		return Math.max(0, x);
+	}
+
 	@Override
 	public void render(Gfx g, Style s, boolean preview) {
 		previewing = preview;
@@ -248,11 +257,7 @@ public abstract class TextWidget extends HudWidget {
 		int w = width(g);
 		panel(g, s, 0, 0, w, HEIGHT);
 		int tw = textWidth(g);
-		int x = look.align == HudSlot.CENTER ? (w - tw) / 2 : look.align == HudSlot.END ? w - PAD - tw : PAD;
-		if (!background()) {
-			x = 0;
-		}
-		x = Math.max(0, x);
+		int x = textX(look.align, w, tw, background());
 		int y = (HEIGHT - 8) / 2;
 		if (iconMode()) {
 			if (iconItems != null) {
