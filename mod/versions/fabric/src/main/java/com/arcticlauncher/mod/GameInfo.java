@@ -80,7 +80,7 @@ public final class GameInfo {
 		return rows;
 	}
 
-	/** {name, left, max, slot, tier} for worn and held items that wear out. */
+	/** {name, left, max, slot, tier, registry path} for worn and held items that wear out. */
 	public static List<Object[]> durability() {
 		LocalPlayer p = player();
 		if (p == null) {
@@ -91,9 +91,10 @@ public final class GameInfo {
 				EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND}) {
 			ItemStack stack = p.getItemBySlot(slot);
 			if (!stack.isEmpty() && stack.isDamageableItem()) {
+				String path = BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
 				rows.add(new Object[] {stack.getHoverName().getString(), stack.getMaxDamage() - stack.getDamageValue(),
 						stack.getMaxDamage(), slot.getName(),
-						com.arcticlauncher.client.feature.DurabilityWatch.tierOf(BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath())});
+						com.arcticlauncher.client.feature.DurabilityWatch.tierOf(path), path});
 			}
 		}
 		return rows;

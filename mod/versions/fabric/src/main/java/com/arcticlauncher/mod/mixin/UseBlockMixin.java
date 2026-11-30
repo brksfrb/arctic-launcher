@@ -35,7 +35,7 @@ abstract class UseBlockMixin {
 
 	@Inject(method = "continueAttack", at = @At("HEAD"), cancellable = true, require = 0)
 	private void arctic$mine(boolean down, CallbackInfo ci) {
-		if (DurabilityWatch.useBlocked()) {
+		if (DurabilityWatch.useBlocked(down)) {
 			ci.cancel();
 		}
 	}

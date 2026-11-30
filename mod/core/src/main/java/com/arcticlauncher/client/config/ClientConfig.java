@@ -327,6 +327,18 @@ public final class ClientConfig {
 	public boolean durabilityBlockUse;
 	/** Only diamond and netherite gear counts for the warning and the block. */
 	public boolean durabilityDiamondOnly;
+	/** How a blocked click is handled: 0 full block (as before), 1 once (cancel one click, then let it through), 2 for {@link #durabilityBlockSeconds}. */
+	public int durabilityBlockMode;
+	/** How long the "for N seconds" block lasts after the first blocked click. */
+	public int durabilityBlockSeconds = 5;
+	/** Which items count: 0 all (as before), 1 by type (the four switches below), 2 only the items listed in {@link #durabilityItems}. */
+	public int durabilityScope;
+	public boolean durabilityTools = true;
+	public boolean durabilityWeapons = true;
+	public boolean durabilityArmor = true;
+	public boolean durabilityOther = true;
+	/** Registry names ("diamond_sword, bow"), comma separated; the namespace is optional. */
+	public String durabilityItems = "";
 	/**
 	 * Combat Feedback as a whole (the Mods tile): the marker, the sounds and the low-health warning.
 	 * Null in a file saved before the tile had its own switch. {@link #fillDefaults()} then turns it on
@@ -506,6 +518,12 @@ public final class ClientConfig {
 	private void fillDefaults() {
 		// A file from before the setting has no value (the field keeps 10); a hand-edited one may be nonsense.
 		durabilityPercent = com.arcticlauncher.client.feature.DurabilityWatch.clampPercent(durabilityPercent);
+		durabilityBlockSeconds = com.arcticlauncher.client.feature.DurabilityWatch.clampSeconds(durabilityBlockSeconds);
+		durabilityBlockMode = Math.max(0, Math.min(2, durabilityBlockMode));
+		durabilityScope = Math.max(0, Math.min(2, durabilityScope));
+		if (durabilityItems == null) {
+			durabilityItems = "";
+		}
 		if (hiddenPlayers == null) {
 			hiddenPlayers = new HashSet<String>();
 		}

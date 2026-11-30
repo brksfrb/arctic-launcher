@@ -39,7 +39,7 @@ abstract class MinecraftClientMixin {
 
 	@Inject(method = "handleBlockBreaking", at = @At("HEAD"), cancellable = true)
 	private void arctic$durabilityMine(boolean breaking, CallbackInfo ci) {
-		if (com.arcticlauncher.client.feature.DurabilityWatch.useBlocked()) {
+		if (com.arcticlauncher.client.feature.DurabilityWatch.useBlocked(breaking)) {
 			ci.cancel();
 		}
 	}
