@@ -6,6 +6,7 @@
 //! too (untracked). Disabled mods are renamed to `*.jar.disabled`, which is
 //! what loaders ignore.
 
+mod breaks;
 pub mod datapack;
 pub mod discovery;
 mod exact;
@@ -330,7 +331,11 @@ fn install_selected(
     };
     let plan = match version_id {
         Some(id) => resolve::resolve_version(id, target, &installed, &source)?,
-        None => resolve::resolve(project_id, target, &installed, &source)?,
+        None => {
+            let mut plan = resolve::resolve(project_id, target, &installed, &source)?;
+            settle_breaks(&mut plan, mods_dir, target, &source);
+            plan
+        }
     };
     let (mods, jobs) = prepare(&plan, mods_dir)?;
     let mods = with_project_info(mods);
@@ -358,7 +363,7 @@ pub fn install_many(
     progress(ProgressInfo::stage("Finding mods"));
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
-    let (plan, failed) = plan_many(projects, game_version, loader, &installed);
+    let (plan, failed) = plan_many(projects, game_version, loader, &installed, mods_dir);
     if plan.is_empty() {
         return Ok((Vec::new(), failed));
     }
@@ -383,7 +388,7 @@ pub fn updates_waiting(
 ) -> Result<Option<bool>> {
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
-    let (plan, failed) = plan_many(projects, game_version, loader, &installed);
+    let (plan, failed) = plan_many(projects, game_version, loader, &installed, mods_dir);
     if failed
         .iter()
         .any(|(_, e)| matches!(e, crate::Error::Http(_)))
@@ -433,7 +438,7 @@ pub fn available_updates(
         return Ok(Vec::new());
     }
     let installed = installed_projects(&current, mods_dir);
-    let (plan, _failed) = plan_many(&projects, game_version, loader, &installed);
+    let (plan, _failed) = plan_many(&projects, game_version, loader, &installed, mods_dir);
     let mut updates: Vec<ModUpdate> = plan
         .iter()
         .filter_map(|planned| {
@@ -460,6 +465,7 @@ fn plan_many(
     game_version: &str,
     loader: LoaderKind,
     installed: &HashSet<String>,
+    mods_dir: &Path,
 ) -> (Vec<Planned>, Vec<Failed>) {
     let loaders = modrinth::compatible_loaders(loader, game_version);
     let target = Target {
@@ -505,7 +511,26 @@ fn plan_many(
             Err(e) => failed.push((project, e)),
         }
     }
+    let source = resolve::Modrinth {
+        loaders: &loaders,
+        game_version,
+    };
+    settle_breaks(&mut plan, mods_dir, target, &source);
     (plan, failed)
+}
+
+/// Move planned versions off ones that declare they break (or are broken by) another planned
+/// version or a jar already in `mods_dir`; see [`breaks`].
+fn settle_breaks(
+    plan: &mut [Planned],
+    mods_dir: &Path,
+    target: Target,
+    source: &dyn resolve::VersionSource,
+) {
+    let inspect = breaks::JarFacts::new(mods_dir);
+    let installed = crate::crash_conflicts::scan(mods_dir);
+    breaks::settle(plan, &installed, target, source, &inspect);
+    inspect.save();
 }
 
 /// Jars in `mods_dir`, joined with the tracking info from `index`.
