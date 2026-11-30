@@ -1,3 +1,4 @@
+// i18n-ignore-file: debug log text only, never shown in the game.
 package com.arcticlauncher.client;
 
 /**

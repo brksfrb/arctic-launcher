@@ -1,4 +1,5 @@
 //#if MC >= 1.14
+// i18n-ignore-file: debug log text only, never shown in the game.
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.mod.ScreenCloseDebug;
