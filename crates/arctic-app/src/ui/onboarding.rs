@@ -332,10 +332,6 @@ impl ArcticApp {
             &mut self.settings.start_maximized,
             t!("play.start_the_launcher_maximized"),
         );
-        ui.checkbox(
-            &mut self.settings.check_updates_on_start,
-            t!("play.check_for_launcher_updates_on_start"),
-        );
         if let Some(o) = &mut self.onboarding {
             ui.checkbox(
                 &mut o.desktop_shortcut,
@@ -436,7 +432,7 @@ impl ArcticApp {
                 self.settings.max_memory_mb = recommended;
             }
         });
-        if total.is_some_and(|t| u64::from(self.settings.max_memory_mb) > t / 2) {
+        if system::memory_leaves_little_for_system(self.settings.max_memory_mb, total) {
             ui.label(
                 RichText::new(t!("play.thats_over_half_your_ram_your_pc_may_slow")).color(p.warn),
             );

@@ -127,6 +127,15 @@ pub fn recommended_memory_mb(total_mb: Option<u64>) -> u32 {
     (clamped / 512 * 512).max(MIN_MEMORY_MB)
 }
 
+/// Whether the RAM slider should warn that the chosen amount leaves little for the system: only
+/// above the recommended amount, and only when it is also over half the installed memory.
+pub fn memory_leaves_little_for_system(chosen_mb: u32, total_mb: Option<u64>) -> bool {
+    let Some(total) = total_mb else {
+        return false;
+    };
+    chosen_mb > recommended_memory_mb(Some(total)) && u64::from(chosen_mb) > total / 2
+}
+
 /// "13:05:09" on this computer's clock for a Unix time in milliseconds.
 pub fn local_clock(unix_ms: i64) -> Option<String> {
     let secs = imp::local_secs_of_day(unix_ms)?;
@@ -329,6 +338,21 @@ fn meminfo_field(text: &str, name: &str) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ram_warning_never_shows_at_or_below_the_recommended_amount() {
+        // 4 GB PC (3966 MB usable): recommended is 2.0 GB, which is over half of 3966.
+        let total = Some(3966);
+        assert_eq!(recommended_memory_mb(total), 2048);
+        assert!(!memory_leaves_little_for_system(1024, total));
+        assert!(!memory_leaves_little_for_system(2048, total));
+        assert!(memory_leaves_little_for_system(2560, total));
+        // Just above recommended but not over half of a roomy PC: no warning.
+        assert!(!memory_leaves_little_for_system(4096, Some(16_384)));
+        assert!(memory_leaves_little_for_system(8704, Some(16_384)));
+        // Unknown total: nothing to compare against.
+        assert!(!memory_leaves_little_for_system(8192, None));
+    }
 
     #[test]
     fn a_small_computer_with_a_page_file_can_give_all_its_memory() {
