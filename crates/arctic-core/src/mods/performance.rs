@@ -631,7 +631,10 @@ fn sync_with_install(
     if restored || wanted.is_empty() {
         return Ok(check()? && !restored);
     }
-    if same_set && !state.update_waiting && all_present(&index, &mods_dir)? {
+    // A set on disk that declares its own break (Sodium 0.9.3 next to Iris 1.11.7) is not
+    // settled, however fresh the check: it goes through the install, which swaps it.
+    let clean = super::breaks::declaring_conflicts(&mods_dir).is_empty();
+    if same_set && !state.update_waiting && clean && all_present(&index, &mods_dir)? {
         let due = crate::auth::now_secs().saturating_sub(state.checked) >= RECHECK_SECS;
         if due {
             // Due for a look at Modrinth: the game starts with what is here meanwhile,
@@ -708,6 +711,13 @@ fn install_wanted(
     let mods_dir = game_dir.join("mods");
     let current = ModIndex::load(&index_path(game_dir))?;
     let mut existing = super::installed_projects(&current, &mods_dir);
+    // A jar that declares a break against another one is planned again, so a compatible
+    // version replaces it.
+    for m in super::breaks::declaring_conflicts(&mods_dir) {
+        if let Some(entry) = current.by_file(&m.file) {
+            existing.remove(&entry.project_id);
+        }
+    }
     if loader.is_some() {
         let our_files: Vec<String> = current.mods.iter().map(|m| m.file_name.clone()).collect();
         let player_ids = players_mod_ids(&mods_dir, &our_files);
@@ -1074,6 +1084,77 @@ mod tests {
         // Would fail (and log) if it tried Modrinth with a fake version.
         sync(dir.path(), "26.3", true, false, &[], None, &|_| {}).unwrap();
         assert!(mods.join("sodium.jar").exists());
+    }
+
+    fn versioned_jar(id: &str, version: &str, breaks: serde_json::Value) -> Vec<u8> {
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let meta = serde_json::json!({
+            "schemaVersion": 1, "id": id, "version": version, "breaks": breaks,
+        });
+        zip.write_all(meta.to_string().as_bytes()).unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_fresh_set_that_declares_a_break_is_swapped_on_the_next_sync() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        let mods = game.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(
+            mods.join("sodium-0.9.3.jar"),
+            versioned_jar("sodium", "0.9.3", json!({"iris": "<=1.12.0"})),
+        )
+        .unwrap();
+        fs::write(
+            mods.join("iris-1.11.7.jar"),
+            versioned_jar("iris", "1.11.7", json!({})),
+        )
+        .unwrap();
+        let mut sodium = tracked("sodium-0.9.3.jar");
+        sodium.project_id = "AANobbMI".into();
+        let mut iris = tracked("iris-1.11.7.jar");
+        iris.project_id = "YL57xq9U".into();
+        ModIndex::default()
+            .with(sodium)
+            .with(iris)
+            .save(&index_path(game))
+            .unwrap();
+        let state = State {
+            game_version: "26.3".into(),
+            shaders: true,
+            extras: String::new(),
+            checked: crate::auth::now_secs(),
+            update_waiting: false,
+            none_for: String::new(),
+        };
+        save_json(&state_path(game), &state).unwrap();
+
+        // Neither the settled record nor the fast path may hold a conflicting set.
+        let instance = crate::instances::Instance::arctic_default();
+        let settled = settled::Settled::new(game, "26.3", &instance, true);
+        assert!(settled.inputs().is_none());
+
+        let mut installed = false;
+        sync_with_install(vanilla_target(game, "26.3"), true, true, &[], |_, ids| {
+            installed = true;
+            assert!(ids.contains(&"AANobbMI"));
+            fs::remove_file(mods.join("sodium-0.9.3.jar")).unwrap();
+            fs::write(
+                mods.join("sodium-0.9.2.jar"),
+                versioned_jar("sodium", "0.9.2", json!({})),
+            )
+            .unwrap();
+            Ok((Vec::new(), Vec::new()))
+        })
+        .unwrap();
+        assert!(installed, "the conflicting set must not take the fast path");
+        assert!(mods.join("sodium-0.9.2.jar").exists());
+        assert!(crate::mods::breaks::declaring_conflicts(&mods).is_empty());
     }
 
     #[test]
