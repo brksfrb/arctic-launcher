@@ -233,6 +233,8 @@ Yes, both of you need Arctic Launcher, the same Minecraft version and the same m
 No. Arctic Launcher is an independent project, not approved by or associated with Mojang
 or Microsoft.
 
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+
 <p align="center">
   <img src="docs/assets/cosmetics.webp" alt="Skins, capes and cosmetics" width="900">
 </p>
@@ -259,3 +261,9 @@ keeps your world up when you're not.
 ## License
 
 [GPL-3.0-or-later](LICENSE). "Minecraft" is a trademark of Mojang Synergies AB.
+
+## License and branding
+
+- The code is licensed under [GPL-3.0-or-later](LICENSE).
+- The names "Arctic", "Arctic Launcher", "Arctic Client" and "Polarium" and the Arctic logos are not. See [TRADEMARK.md](TRADEMARK.md) for what forks may and may not do.
+- Contributions are accepted under the [Contributor License Agreement](CLA.md). You sign it through CLA Assistant on your pull request.

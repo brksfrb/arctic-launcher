@@ -206,7 +206,7 @@ fn parse_version(v: &str) -> Option<(Vec<u64>, bool)> {
     nums.map(|n| (n, pre))
 }
 
-fn compare(a: &str, b: &str) -> Option<Ordering> {
+pub(crate) fn compare(a: &str, b: &str) -> Option<Ordering> {
     let ((mut x, px), (mut y, py)) = (parse_version(a)?, parse_version(b)?);
     let n = x.len().max(y.len());
     x.resize(n, 0);

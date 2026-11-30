@@ -178,17 +178,37 @@ pub fn badlion(scan: &mut Scan) {
 }
 
 pub fn fastclient(scan: &mut Scan) {
-    let home = dirs::home_dir();
-    let launcher_data = dirs::data_dir().map(|d| d.join("FastClient"));
-    let roots = hud::fastclient::roots(launcher_data.as_deref(), home.as_deref());
-    let before = scan.clients.len();
+    let launcher_dirs: Vec<PathBuf> = [dirs::data_dir(), dirs::config_dir()]
+        .into_iter()
+        .flatten()
+        .map(|d| d.join("FastClient"))
+        .collect();
+    fastclient_in(
+        scan,
+        dirs::home_dir().as_deref(),
+        dirs::data_dir().as_deref(),
+        &launcher_dirs,
+    );
+}
+
+/// `fastclient` with the folders given (tests use temporary ones).
+pub(super) fn fastclient_in(
+    scan: &mut Scan,
+    home: Option<&Path>,
+    data_dir: Option<&Path>,
+    launcher_dirs: &[PathBuf],
+) {
+    let launcher_data = hud::fastclient::launcher_data(launcher_dirs);
+    let roots = hud::fastclient::roots(launcher_data.as_deref(), home, data_dir);
+    let (clients, instances) = (scan.clients.len(), scan.instances.len());
     for root in &roots {
+        hud::fastclient::instances(root, launcher_data.as_deref(), scan);
         hud::fastclient::scan(root, launcher_data.as_deref(), scan);
     }
-    if scan.clients.len() > before {
+    if scan.clients.len() > clients || scan.instances.len() > instances {
         scan.seen.push((
             Launcher::FastClient,
-            "Fast Client keeps its own game folders; only its HUD layout comes over".into(),
+            "Worlds, packs, options, servers and its HUD layout come over; Fast Client's own mods and client stay behind".into(),
         ));
     }
 }

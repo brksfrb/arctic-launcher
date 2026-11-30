@@ -25,6 +25,8 @@ pub(crate) struct ScanKey {
     index: PathBuf,
     loader: Option<LoaderKind>,
     game: Option<String>,
+    /// The built-in Arctic instance: only the player's own jars are listed.
+    builtin: bool,
 }
 
 impl ScanKey {
@@ -34,6 +36,7 @@ impl ScanKey {
             index: mods::index_path(&dirs.instance_dir(&instance.id)),
             loader: instance.loader.kind(),
             game: instance.version.clone(),
+            builtin: instance.is_default(),
         }
     }
 }
@@ -134,7 +137,7 @@ fn scan(key: &ScanKey, previous: Option<u64>) -> Outcome<Option<ModSnapshot>> {
     if previous == Some(stamp) {
         return Ok(None);
     }
-    let files = mods::list(&key.mods_dir, &key.index)
+    let mut files: Vec<ModFile> = mods::list(&key.mods_dir, &key.index)
         .map_err(|e| e.to_string())?
         .into_iter()
         .filter(|f| {
@@ -142,6 +145,11 @@ fn scan(key: &ScanKey, previous: Option<u64>) -> Outcome<Option<ModSnapshot>> {
                 && f.file_name != mods::polarium::FILE_NAME
         })
         .collect();
+    if key.builtin
+        && let Some(game_dir) = key.mods_dir.parent()
+    {
+        files = mods::builtin::user_mods(game_dir, files);
+    }
     let clashes = match (key.loader, key.game.as_deref()) {
         (Some(loader), Some(game)) => arctic_core::migrate::clashes(&key.mods_dir, loader, game),
         _ => Vec::new(),
@@ -198,6 +206,7 @@ mod tests {
             index: path.join("mods.json"),
             loader: Some(LoaderKind::Fabric),
             game: Some("1.21.11".into()),
+            builtin: false,
         }
     }
 

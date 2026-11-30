@@ -32,7 +32,7 @@ const OLD_CACHE: &str = ".arctic-slim-api-cache.json";
 const USES: &str = ".arctic-slim-api-uses.json";
 /// Jars remembered in [`USES`]: a few game versions' worth of performance mods.
 const MAX_USES: usize = 64;
-const STUB: &str = "fabric-api-stub.jar";
+pub(crate) const STUB: &str = "fabric-api-stub.jar";
 const CLASS_PREFIX: &[u8] = b"net/fabricmc/fabric/";
 
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]

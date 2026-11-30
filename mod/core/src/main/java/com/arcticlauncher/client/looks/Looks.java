@@ -557,6 +557,36 @@ public final class Looks {
 		return look == null ? 0 : look.badgeStyle;
 	}
 
+	/** Whether this player is on Arctic by the cache alone. Never queues a lookup (for rows drawn every frame that must not cause traffic). */
+	public boolean peekArctic(UUID player) {
+		Look look = players.get(player);
+		return look != null && look.arctic;
+	}
+
+	/** Whether an answer for this player is cached (Arctic or not). Never queues a lookup. */
+	public boolean hasAnswer(UUID player) {
+		return players.containsKey(player);
+	}
+
+	/**
+	 * Unlisted entries (tab list plugins' hidden real players and stand-ins): asked about once when first seen, and again
+	 * only after {@link #TTL_MS}, not on the 20 second schedule listed players have.
+	 */
+	public void expectSlow(java.util.Collection<UUID> players) {
+		long now = System.currentTimeMillis();
+		for (UUID player : players) {
+			if (player == null) {
+				continue;
+			}
+			Look look = this.players.get(player);
+			if (look == null) {
+				want(player);
+			} else if (now - look.fetched > TTL_MS) {
+				refresh(player);
+			}
+		}
+	}
+
 	private static long othersTtl(Look look) {
 		return look != null && look.arctic ? TTL_MS : NOT_ARCTIC_TTL_MS;
 	}

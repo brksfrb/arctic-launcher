@@ -6,8 +6,10 @@
 //! too (untracked). Disabled mods are renamed to `*.jar.disabled`, which is
 //! what loaders ignore.
 
+pub mod builtin;
 pub mod datapack;
 pub mod discovery;
+pub mod duplicates;
 mod exact;
 mod files;
 mod identify;
@@ -336,9 +338,31 @@ fn install_selected(
     let mods = with_project_info(mods);
 
     download_all("Downloading mods", jobs, progress)?;
-    let updated = record(&current, &mods, mods_dir)?;
-    updated.save(index)?;
+    finish_install(&current, &mods, mods_dir, index, progress)?;
     Ok(mods)
+}
+
+/// After the downloads: record the mods in the index, then move other copies
+/// of the same mods (old versions, hand-added jars) to the backup folder and
+/// drop them from the index too.
+fn finish_install(
+    current: &ModIndex,
+    mods: &[InstalledMod],
+    mods_dir: &Path,
+    index: &Path,
+    progress: Progress,
+) -> Result<()> {
+    record(current, mods, mods_dir)?.save(index)?;
+    let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
+    let removed = duplicates::remove_leftovers(mods_dir, &backup, mods);
+    if !removed.is_empty() {
+        // The jars are already moved: a failed index write must not turn the install into an error.
+        if let Err(e) = removed.forget_in(index, mods_dir) {
+            log::warn!("mod index after removing duplicates: {e}");
+        }
+        progress(ProgressInfo::stage(&removed.notice()));
+    }
+    Ok(())
 }
 
 /// A project that couldn't be installed, and why.
@@ -365,7 +389,7 @@ pub fn install_many(
     let (mods, jobs) = prepare(&plan, mods_dir)?;
     let mods = with_project_info(mods);
     download_all("Downloading mods", jobs, progress)?;
-    record(&current, &mods, mods_dir)?.save(index)?;
+    finish_install(&current, &mods, mods_dir, index, progress)?;
     Ok((mods, failed))
 }
 
@@ -467,12 +491,14 @@ fn plan_many(
         game_version,
         loader_name: loader.label(),
     };
+    let offline = crate::net::offline::context();
     let results: Vec<(String, Result<Vec<Planned>>)> = std::thread::scope(|s| {
         let handles: Vec<_> = projects
             .iter()
             .map(|project| {
                 let loaders = &loaders;
                 s.spawn(move || {
+                    let _offline = offline.enter();
                     let source = resolve::Modrinth {
                         loaders,
                         game_version,
