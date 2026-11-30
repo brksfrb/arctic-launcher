@@ -11,7 +11,7 @@ use crate::{t, tf};
 pub(super) const WEBSITE: &str = "https://arcticlauncher.com";
 /// The exact sentence Mojang asks for; not translated.
 const MOJANG_DISCLAIMER: &str =
-    "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.";
+    "NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT."; // i18n-ignore
 const FEATURES_URL: &str = "https://arcticlauncher.com/features";
 pub(crate) const DISCORD: &str = "https://discord.arcticlauncher.com";
 const SUPPORT_EMAIL: &str = "support@arcticlauncher.com";
