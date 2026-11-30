@@ -233,6 +233,8 @@ Yes, both of you need Arctic Launcher, the same Minecraft version and the same m
 No. Arctic Launcher is an independent project, not approved by or associated with Mojang
 or Microsoft.
 
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+
 <p align="center">
   <img src="docs/assets/cosmetics.webp" alt="Skins, capes and cosmetics" width="900">
 </p>
