@@ -72,6 +72,7 @@
   "mods.blur_mode.turn_move": "Rotation + déplacement",
   "mods.blur_mode.turning": "En tournant",
   "mods.boat_look": "Vue en bateau",
+  "mods.boat_look_already_free": "En 1.8.9, tu peux déjà regarder tout autour depuis un bateau, et le bateau va là où tu regardes : il n'y a donc rien à activer ici. À partir de la 1.9, vanilla limite la rotation de la tête en bateau, et la vue en bateau libère la caméra.",
   "mods.boat_look_note": "Caméra uniquement : la direction envoyée au serveur reste dans la limite de vanilla et le bateau se dirige comme d'habitude. Désactivé par défaut. À partir de 1.9 ; la 1.8.9 n'a pas de limite. Freelook ou Snaplook prennent le dessus tant qu'ils sont maintenus.",
   "mods.bold": "Gras",
   "mods.border": "Bordure",

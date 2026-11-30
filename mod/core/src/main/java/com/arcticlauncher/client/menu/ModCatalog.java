@@ -57,7 +57,7 @@ final class ModCatalog {
 	static {
 		group(Category.COMBAT, "combatfx", "tnttimer", "hitboxes", "rangeindicator", "durability", "hitcolor");
 		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll");
-		group(Category.MOVEMENT, "zoom", "freelook", "snaplook", "sprint", "sneak", "portalscreens", "controller");
+		group(Category.MOVEMENT, "zoom", "freelook", "boatlook", "snaplook", "sprint", "sneak", "portalscreens", "controller");
 		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "replays", "death", "leave", "reconnect");
 		group(Category.PLAYERS, "pingtags", "badgetags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
 		widgets("mods.hud_group.performance", "fps", "ping", "tps", "frametime", "lows", "cpu", "syscpu", "sysram", "alloc", "gpu", "vram", "memory",
@@ -265,12 +265,18 @@ final class ModCatalog {
 						f.section(Lang.t("mods.key"));
 						f.key(Lang.t("mods.freelook_key"), Lang.t("mods.hold_it_to_look_around"), Form.key(() -> c.freelookKey, k -> c.freelookKey = k));
 						f.note(Lang.t("mods.some_servers_like_hypixel_dont_allow_it_it"));
-						if (p.boatLookWorks()) {
-							f.section(Lang.t("mods.boat_look"));
-							f.toggle(Lang.t("mods.boat_look"), Lang.t("mods.look_all_the_way_round_from_a_boat"), () -> c.boatFreeLook, on -> c.boatFreeLook = on);
-							f.note(Lang.t("mods.boat_look_note"));
-						}
 					}));
+			// Its own card, so it shows in the list and in a search for "boat". 1.8.9 lists it too, without a switch:
+			// its boats already let you look all the way round, and the rider's facing steers the boat.
+			Mod boatLook = new Mod("boatlook", Lang.t("mods.boat_look"), Lang.t("mods.look_all_the_way_round_from_a_boat"), "freelook", Category.GAMEPLAY,
+					"boat raft chest boat 360 freelook camera look around");
+			if (p.boatLookWorks()) {
+				boatLook.toggle(() -> c.boatFreeLook, on -> c.boatFreeLook = on)
+						.settings((host, f) -> f.note(Lang.t("mods.boat_look_note")));
+			} else {
+				boatLook.settings((host, f) -> f.note(Lang.t("mods.boat_look_already_free")));
+			}
+			out.add(boatLook);
 			out.add(new Mod("snaplook", Lang.t("mods.snaplook"), Lang.t("mods.hold_a_key_to_see_yourself_from_the_front"), "snaplook", Category.GAMEPLAY,
 					"front view third person behind look back mirror")
 					.toggle(() -> c.snaplookEnabled, on -> c.snaplookEnabled = on)

@@ -72,6 +72,7 @@
   "mods.blur_mode.turn_move": "Turn + move",
   "mods.blur_mode.turning": "Turning",
   "mods.boat_look": "Boat look",
+  "mods.boat_look_already_free": "1.8.9 boats already let you look all the way round, and the boat goes the way you face, so there is nothing to switch on here. From 1.9 on, vanilla limits how far you can turn your head in a boat, and Boat look frees the camera.",
   "mods.boat_look_note": "Camera only: the way you face on the server stays within vanilla's limit, and the boat steers as usual. Off by default. 1.9 and later; 1.8.9 has no limit. Hold Freelook or Snaplook to use those instead.",
   "mods.bold": "Bold",
   "mods.border": "Border",
