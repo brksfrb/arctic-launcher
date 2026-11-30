@@ -22,7 +22,15 @@ use crate::widgets;
 use crate::{t, tf};
 const WIDTH: f32 = 500.0;
 /// Height of every step's area, so the card and its Back/Next buttons stay put between steps.
+/// Shorter when the window can't fit it (a large interface size or a small window), so the
+/// buttons stay on screen; the step scrolls then.
 const STEP_HEIGHT: f32 = 520.0;
+/// The card's padding.
+const CARD_MARGIN: f32 = 28.0;
+/// Room kept between the card and the window's top and bottom edges.
+const SCREEN_GAP: f32 = 12.0;
+/// The card's height apart from the step area (progress bar, gaps, Back/Next), until measured.
+const CARD_CHROME_GUESS: f32 = 180.0;
 /// Gap between the style tiles and between the font cards.
 const TILE_GAP: f32 = 12.0;
 const FONT_CARD_HEIGHT: f32 = 64.0;
@@ -161,17 +169,26 @@ impl ArcticApp {
         let mut go: Option<isize> = None;
         let mut finish = false;
         let mut more_options = false;
+        // The card's height apart from the step area, measured last frame (it doesn't depend on
+        // the step area's height).
+        let chrome_id = Id::new("onboarding_chrome");
+        let chrome = ctx
+            .data(|d| d.get_temp::<f32>(chrome_id))
+            .unwrap_or(CARD_CHROME_GUESS);
+        let fits = ctx.content_rect().height() - 2.0 * SCREEN_GAP - chrome;
+        let step_height = STEP_HEIGHT.min(fits).max(80.0).floor();
         // Clicking outside or Escape doesn't dismiss setup; "Skip" does.
         Modal::new(Id::new("onboarding"))
-            .frame(super::dialogs::dialog_frame(p).inner_margin(28.0))
+            .frame(super::dialogs::dialog_frame(p).inner_margin(CARD_MARGIN))
             .show(ctx, |ui| {
                 ui.set_width(WIDTH);
+                let top = ui.cursor().top();
                 progress_dots(ui, p, step.index(), self.last_step().index() + 1);
                 ui.add_space(14.0);
                 // Every step gets the same area (scrolling if a language or a large interface
                 // size needs more), so the card never resizes and the buttons never move.
                 let (area, _) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), STEP_HEIGHT), Sense::hover());
+                    ui.allocate_exact_size(vec2(ui.available_width(), step_height), Sense::hover());
                 let mut step_ui = ui.new_child(
                     egui::UiBuilder::new()
                         .max_rect(area)
@@ -182,10 +199,10 @@ impl ArcticApp {
                 step_ui.set_clip_rect(clip);
                 egui::ScrollArea::vertical()
                     .id_salt(("onboarding_step", step.index()))
-                    .max_height(STEP_HEIGHT)
+                    .max_height(step_height)
                     .auto_shrink([false, false])
                     .show(&mut step_ui, |ui| {
-                        ui.set_min_height(STEP_HEIGHT);
+                        ui.set_min_height(step_height);
                         widgets::lift_controls(ui, p);
                         ui.multiply_opacity(t);
                         ui.add_space((1.0 - t) * STEP_SLIDE);
@@ -194,7 +211,7 @@ impl ArcticApp {
                             Step::Look => self.look_step(ui),
                             Step::Behavior => self.behavior_step(ui),
                             Step::Account => self.account_step(ui),
-                            Step::Client => self.client_step(ui),
+                            Step::Client => more_options = self.client_step(ui),
                             Step::Heard => more_options = self.heard_step(ui),
                         }
                     });
@@ -227,6 +244,12 @@ impl ArcticApp {
                         }
                     });
                 });
+                let frame = 2.0 * (CARD_MARGIN + 1.0);
+                let measured = ui.min_rect().bottom() - top - step_height + frame;
+                if (measured - chrome).abs() > 0.5 {
+                    ui.ctx().data_mut(|d| d.insert_temp(chrome_id, measured));
+                    ui.ctx().request_repaint();
+                }
             });
         if more_options {
             self.finish_onboarding(now);
@@ -462,7 +485,8 @@ impl ArcticApp {
         );
     }
 
-    fn client_step(&mut self, ui: &mut egui::Ui) {
+    /// Returns true when "More options" was clicked (only shown when this is the last step).
+    fn client_step(&mut self, ui: &mut egui::Ui) -> bool {
         let p = self.palette();
         heading(
             ui,
@@ -518,6 +542,12 @@ impl ArcticApp {
             self.update_instance(&id, |i| i.performance = performance);
         }
         hint(ui, p, t!("play.adds_sodium_lithium_and_friends_to_vanilla"));
+        // Setup run again skips the question step, so this one ends it.
+        let mut more_options = false;
+        if self.last_step() == Step::Client {
+            ui.add_space(16.0);
+            more_options = self.finish_options(ui);
+        }
         // Last, in the space left at the bottom, so turning the client off moves nothing.
         if !client {
             ui.add_space(10.0);
@@ -527,6 +557,7 @@ impl ArcticApp {
                     .color(p.warn),
             );
         }
+        more_options
     }
 
     /// The step with the finishing button: the question about where they heard of us comes last,
@@ -577,6 +608,13 @@ impl ArcticApp {
                 .color(p.muted),
         );
         ui.add_space(16.0);
+        self.finish_options(ui)
+    }
+
+    /// The last step's extras: Discord status, the Discord invite and "More options" (returns
+    /// true when that was clicked).
+    fn finish_options(&mut self, ui: &mut egui::Ui) -> bool {
+        let p = self.palette();
         ui.checkbox(
             &mut self.settings.discord_presence,
             t!("play.show_what_youre_playing_on_discord"),
