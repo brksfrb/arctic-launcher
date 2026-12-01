@@ -261,5 +261,8 @@
   "play.you_can_turn_this_off_in_settings_updates": "설정 → 업데이트 → \"업데이트 후 새로운 기능 표시\"에서 끌 수 있습니다.",
   "play.you_wont_see_other_players_arctic_looks": "다른 플레이어의 Arctic 모습(스킨과 망토)과 게임 내 Arctic 메뉴를 볼 수 없습니다. Arctic 설정은 유지됩니다. 언제든 다시 켤 수 있습니다.",
   "play.your_sign_in_stays_on_this_pc_encrypted": "로그인 정보는 이 PC에 암호화되어 보관됩니다. Arctic은 절대 비밀번호를 보지 않습니다.",
-  "play.arctic": "Arctic"
+  "play.arctic": "Arctic",
+  "play.no_xbox_profile_explain": "Minecraft에는 Microsoft 계정의 Xbox 프로필(게이머태그)이 필요한데, 이 계정에는 아직 없습니다.",
+  "play.no_xbox_profile_steps": "같은 Microsoft 계정으로 xbox.com에 한 번 로그인해 게이머태그 설정을 마치세요. 그런 다음 여기로 돌아와 다시 시도하세요.",
+  "play.open_xbox_com": "xbox.com 열기"
 }

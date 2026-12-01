@@ -263,5 +263,8 @@
   "play.you_can_turn_this_off_in_settings_updates": "Это можно отключить: Настройки → Обновления → «Показывать, что нового, после обновления».",
   "play.you_wont_see_other_players_arctic_looks": "Вы не увидите образы Arctic других игроков (скины и плащи) и меню Arctic в игре. Ваши настройки Arctic сохраняются. Включить обратно можно в любой момент.",
   "play.your_sign_in_stays_on_this_pc_encrypted": "Данные входа остаются на этом ПК в зашифрованном виде. Arctic никогда не видит ваш пароль.",
-  "play.arctic": "Arctic"
+  "play.arctic": "Arctic",
+  "play.no_xbox_profile_explain": "Для Minecraft нужен профиль Xbox (игровой тег) в вашей учётной записи Microsoft, а у этой записи его пока нет.",
+  "play.no_xbox_profile_steps": "Один раз войдите на xbox.com с той же учётной записью Microsoft и завершите настройку игрового тега. Затем вернитесь сюда и повторите попытку.",
+  "play.open_xbox_com": "Открыть xbox.com"
 }

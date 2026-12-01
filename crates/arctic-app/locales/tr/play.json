@@ -261,5 +261,8 @@
   "play.you_can_turn_this_off_in_settings_updates": "Bunu Ayarlar → Güncellemeler → \"Güncelledikten sonra yenilikleri göster\" ile kapatabilirsin.",
   "play.you_wont_see_other_players_arctic_looks": "Diğer oyuncuların Arctic görünümlerini (skin ve pelerinler) ya da oyunda Arctic menüsünü görmezsin. Arctic ayarların korunur. İstediğin zaman tekrar açabilirsin.",
   "play.your_sign_in_stays_on_this_pc_encrypted": "Oturumun bu bilgisayarda şifreli olarak kalır. Arctic şifreni asla görmez.",
-  "play.arctic": "Arctic"
+  "play.arctic": "Arctic",
+  "play.no_xbox_profile_explain": "Minecraft, Microsoft hesabında bir Xbox profili (gamertag) gerektirir ve bu hesabın henüz profili yok.",
+  "play.no_xbox_profile_steps": "Aynı Microsoft hesabıyla xbox.com'da bir kez oturum aç ve gamertag kurulumunu tamamla. Sonra buraya dön ve tekrar dene.",
+  "play.open_xbox_com": "xbox.com'u aç"
 }
