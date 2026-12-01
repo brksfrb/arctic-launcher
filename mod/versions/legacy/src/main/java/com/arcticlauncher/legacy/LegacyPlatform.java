@@ -689,7 +689,16 @@ public final class LegacyPlatform implements Platform {
 		}
 		if (!config.legacyVboOn) {
 			config.legacyVboOn = true;
+			config.legacyVboOffKnown = true;
 			ArcticClient.saveConfig();
+		} else if (!config.legacyVboOffKnown) {
+			// first start after an older build switched them on once and then left them alone: off is the player's choice
+			config.legacyVboOffKnown = true;
+			config.legacyVboOff = !options.vbo;
+			ArcticClient.saveConfig();
+			if (config.legacyVboOff) {
+				return;
+			}
 		} else if (config.legacyVboOff) {
 			return;
 		}

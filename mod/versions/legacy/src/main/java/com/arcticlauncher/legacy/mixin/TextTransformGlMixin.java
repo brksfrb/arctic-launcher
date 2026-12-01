@@ -39,7 +39,7 @@ abstract class TextTransformGlMixin {
 		LegacySmoothFont.TRANSFORM.ortho();
 	}
 
-	@Inject(method = "rotate", at = @At("HEAD"))
+	@Inject(method = "rotate(FFFF)V", at = @At("HEAD"))
 	private static void arctic$rotate(float angle, float x, float y, float z, CallbackInfo ci) {
 		LegacySmoothFont.TRANSFORM.rotate(angle, x, y, z);
 	}

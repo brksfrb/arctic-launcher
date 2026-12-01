@@ -189,6 +189,8 @@ public final class ClientConfig {
 	public boolean legacyVboOn;
 	/** 1.8.9 - 1.12.2: the player turned "Use VBOs" off in Video Settings (kept off; not switched on again). */
 	public boolean legacyVboOff;
+	/** legacyVboOff is this build's record (older builds didn't keep it: carried over once from options.txt). */
+	public boolean legacyVboOffKnown;
 	/** 1.8.9 - 1.12.2: the brightness slider value from before Fullbright raised it (negative: not recorded). */
 	public float legacyGammaBefore = -1f;
 	/** The pause menu's leave button needs a second click. */
