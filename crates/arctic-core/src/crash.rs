@@ -176,6 +176,17 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
+        // Forge 1.20.x early loading window: old Intel drivers fail glGetString with no GL context.
+        pattern: r"(?is)No context is current.{0,3000}(?:fmlearlydisplay|DisplayWindow\.initRender)|(?:fmlearlydisplay|DisplayWindow\.initRender).{0,3000}No context is current",
+        explain: |_, _| {
+            Diagnosis::new(
+                "The graphics driver is too old for Forge's loading window",
+                "Forge's early loading window could not start because the graphics driver reported no OpenGL context (common with old Intel drivers). Update the GPU (Intel) driver, or set earlyWindowControl=false in the instance's config/fml.toml.",
+                Vec::new(),
+            )
+        },
+    },
+    Rule {
         pattern: r"OpenGL is not supported: Could not retrieve OpenGL functions",
         explain: |_, _| {
             Diagnosis::new(
@@ -5606,6 +5617,33 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
             "InjectionError: Critical injection failure in realaddon.mixins.json:AddonMixin";
         let (_, matched) = diagnose_match(&format!("{warning}\n{failure}"), None).unwrap();
         assert_eq!(matched, failure);
+    }
+
+    #[test]
+    fn forge_early_window_no_context_beats_generic_exit_code() {
+        let text = "[main/INFO] [fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlydisplay\n\
+java.lang.IllegalStateException: No context is current\n\
+\tat org.lwjgl.opengl.GL.getCapabilities(GL.java:1)\n\
+\tat org.lwjgl.opengl.GL11C.glGetString(GL11C.java:1)\n\
+\tat net.minecraftforge.fml.earlydisplay.DisplayWindow.initRender(DisplayWindow.java:1)\n\
+exit code 1 (0x00000001)";
+        let d = diagnose(text).unwrap();
+        assert_eq!(
+            d.title,
+            "The graphics driver is too old for Forge's loading window"
+        );
+        assert!(d.detail.contains("earlyWindowControl=false"));
+        assert!(d.detail.contains("config/fml.toml"));
+        assert!(diagnose("No context is current\nexit code 1").is_none());
+    }
+
+    #[test]
+    fn forge_early_window_rule_needs_early_display_marker() {
+        let text = "java.lang.IllegalStateException: No context is current\n\
+\tat org.lwjgl.opengl.GL11C.glGetString(GL11C.java:1)\n\
+exit code 1 (0x00000001)";
+        let d = diagnose(text);
+        assert!(d.is_none_or(|d| !d.detail.contains("earlyWindowControl")));
     }
 
     #[test]
