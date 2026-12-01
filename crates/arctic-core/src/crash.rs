@@ -177,7 +177,7 @@ const RULES: &[Rule] = &[
     },
     Rule {
         // Forge 1.20.x early loading window: old Intel drivers fail glGetString with no GL context.
-        pattern: r"(?is)No context is current.{0,3000}(?:fmlearlydisplay|DisplayWindow\.initRender|glGetString)|(?:fmlearlydisplay|DisplayWindow\.initRender|glGetString).{0,3000}No context is current",
+        pattern: r"(?is)No context is current.{0,3000}(?:fmlearlydisplay|DisplayWindow\.initRender)|(?:fmlearlydisplay|DisplayWindow\.initRender).{0,3000}No context is current",
         explain: |_, _| {
             Diagnosis::new(
                 "The graphics driver is too old for Forge's loading window",
@@ -5635,6 +5635,15 @@ exit code 1 (0x00000001)";
         assert!(d.detail.contains("earlyWindowControl=false"));
         assert!(d.detail.contains("config/fml.toml"));
         assert!(diagnose("No context is current\nexit code 1").is_none());
+    }
+
+    #[test]
+    fn forge_early_window_rule_needs_early_display_marker() {
+        let text = "java.lang.IllegalStateException: No context is current\n\
+\tat org.lwjgl.opengl.GL11C.glGetString(GL11C.java:1)\n\
+exit code 1 (0x00000001)";
+        let d = diagnose(text);
+        assert!(d.is_none_or(|d| !d.detail.contains("earlyWindowControl")));
     }
 
     #[test]
