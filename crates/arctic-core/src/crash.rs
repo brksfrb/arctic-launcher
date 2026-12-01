@@ -3094,6 +3094,8 @@ pub struct Report {
 pub struct ReportRun<'a> {
     pub java: Option<&'a str>,
     pub diagnostics: Option<&'a ExitDiagnostics>,
+    /// The instance's enabled mod files, one per line (see `instance_mod_files`).
+    pub mods: Option<&'a str>,
 }
 
 /// Lines of the game log's end that are sent.
@@ -3313,7 +3315,7 @@ impl Report {
             crash_report,
             ReportRun {
                 java,
-                diagnostics: None,
+                ..Default::default()
             },
         )
     }
@@ -3461,6 +3463,15 @@ impl Report {
         }
         if !mods.is_empty() {
             priority.push_str(&mod_inventory_section(&mods));
+        }
+        // The loader's own list exists only for Fabric, and only once it got that far.
+        if let Some(files) = run.mods.filter(|files| !files.is_empty()) {
+            priority.push_str(&inventory_section(
+                "instance mods",
+                "file names",
+                files,
+                INSTANCE_MODS_BYTES,
+            ));
         }
         if !mixin.is_empty() {
             priority.push_str("\n---- mixin failure context ----\n");
@@ -3790,7 +3801,29 @@ pub(crate) fn compact_mod_inventory(output: &str, report: &str) -> String {
 /// Keep very large inventories complete within the existing 48 KB upload limit. Typical
 /// packs stay readable; exceptionally large packs carry a lossless gzip+base64 section.
 fn mod_inventory_section(mods: &str) -> String {
-    if mods.len() > 24 * 1024 {
+    inventory_section("full mod list", "id version", mods, 24 * 1024)
+}
+
+/// Readable size of the instance's mod file list; longer lists are sent compressed.
+const INSTANCE_MODS_BYTES: usize = 6 * 1024;
+
+/// The enabled mod jars in the instance's mods folder, one file name per line. Every loader and
+/// game version has this folder, also when the game died before its loader listed any mod.
+pub fn instance_mod_files(mods_dir: &Path) -> String {
+    let mut files: Vec<String> = std::fs::read_dir(mods_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| !t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.to_ascii_lowercase().ends_with(".jar"))
+        .collect();
+    files.sort();
+    files.into_iter().map(|name| name + "\n").collect()
+}
+
+fn inventory_section(name: &str, what: &str, mods: &str, readable: usize) -> String {
+    if mods.len() > readable {
         use base64::Engine as _;
         use std::io::Write as _;
         let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -3798,12 +3831,12 @@ fn mod_inventory_section(mods: &str) -> String {
             && let Ok(bytes) = gzip.finish()
         {
             return format!(
-                "---- full mod list (gzip+base64; decoded lines are id version) ----\n{}\n",
+                "---- {name} (gzip+base64; decoded lines are {what}) ----\n{}\n",
                 base64::engine::general_purpose::STANDARD.encode(bytes)
             );
         }
     }
-    format!("---- full mod list (id version) ----\n{mods}")
+    format!("---- {name} ({what}) ----\n{mods}")
 }
 
 /// Deduplicate stderr/log/sidecar copies, preserving input method signatures and all target mixins.
@@ -7539,6 +7572,45 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert!(report.log.contains("other.json:OtherItemMixin"));
         assert!(report.log.len() < 48 * 1024);
         assert!(!report.log.contains("Launched Version 26.3"));
+    }
+
+    #[test]
+    fn reports_list_the_instance_mod_files_for_any_loader() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["b-mod-1.2.3.4.jar", "A-forge-1.8.9.JAR", "off.jar.disabled"] {
+            std::fs::write(dir.path().join(name), []).unwrap();
+        }
+        std::fs::create_dir(dir.path().join("folder.jar")).unwrap();
+        let files = instance_mod_files(dir.path());
+        assert_eq!(files, "A-forge-1.8.9.JAR\nb-mod-1.2.3.4.jar\n");
+        assert_eq!(instance_mod_files(&dir.path().join("missing")), "");
+
+        // A Forge 1.8.9 game that died without printing anything still names its mods.
+        let build = |mods| {
+            Report::build_with_run(
+                "1.8.9",
+                "Forge",
+                "unknown",
+                &[],
+                &[],
+                None,
+                ReportRun {
+                    mods,
+                    ..Default::default()
+                },
+            )
+        };
+        let log = build(Some(files.as_str())).log;
+        assert!(log.contains(&format!("---- instance mods (file names) ----\n{files}")));
+        assert!(!build(Some("")).log.contains("instance mods"));
+        assert!(!build(None).log.contains("instance mods"));
+
+        let many: String = (0..400).map(|i| format!("mod-{i}-1.0.0.jar\n")).collect();
+        let log = build(Some(many.as_str())).log;
+        assert!(
+            log.contains("---- instance mods (gzip+base64; decoded lines are file names) ----")
+        );
+        assert!(log.len() < 48 * 1024);
     }
 
     #[test]

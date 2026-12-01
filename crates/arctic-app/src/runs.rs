@@ -165,6 +165,7 @@ impl Run {
             ),
             None => format!("{j}\n{}", self.run_summary(written.is_some())),
         });
+        let mods = crash::instance_mod_files(&self.game_dir.join("mods"));
         crash::Report::build_with_run(
             &self.version,
             "",
@@ -175,6 +176,7 @@ impl Run {
             crash::ReportRun {
                 java: java.as_deref(),
                 diagnostics: Some(&self.exit_diagnostics),
+                mods: Some(&mods),
             },
         )
     }
@@ -1379,6 +1381,8 @@ Current CompileTask:
 C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134 bytes)
 "#;
         std::fs::write(dir.path().join("hs_err_pid6832.log"), hs_err).unwrap();
+        std::fs::create_dir_all(dir.path().join("mods")).unwrap();
+        std::fs::write(dir.path().join("mods/mantle-1.8.9.jar"), []).unwrap();
 
         let diagnosis = run.exit_diagnosis(Some(1), false).unwrap();
         assert_eq!(diagnosis.title, "Java's JIT compiler crashed");
@@ -1402,6 +1406,11 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
                 .contains("matched: #  EXCEPTION_ACCESS_VIOLATION")
         );
         assert!(report.log.contains(warning));
+        assert!(
+            report
+                .log
+                .contains("---- instance mods (file names) ----\nmantle-1.8.9.jar\n")
+        );
     }
 
     #[test]
