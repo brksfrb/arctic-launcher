@@ -1256,6 +1256,11 @@ impl ArcticApp {
             | Event::ModGalleryImage(..)) => self.on_instances_event(e, ctx),
             Event::Share(id, event) => self.on_share_event(id, event),
             Event::WorldsDone(id, result) => self.on_worlds_done(id, result),
+            Event::OfflineLaunch => self.toasts.push(
+                crate::toasts::Kind::Info,
+                t!("tasks.offline"),
+                t!("tasks.offline_launch_hint"),
+            ),
             Event::PickerMissing => self.toasts.push(
                 crate::toasts::Kind::Error,
                 t!("tasks.no_file_picker_on_this_system"),
@@ -1342,7 +1347,9 @@ impl ArcticApp {
             | Event::OptifineCape(..)
             | Event::Gallery(..)
             | Event::GalleryTaken(..)
-            | Event::GalleryDone(..)) => self.on_skins_event(e),
+            | Event::GalleryDone(..)
+            | Event::GalleryShared(..)
+            | Event::GalleryReview(..)) => self.on_skins_event(e),
             Event::CrashReportSent(result) => match result {
                 Ok(()) => self.toasts.push(
                     Kind::Success,

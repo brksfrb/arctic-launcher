@@ -14,6 +14,8 @@ mod language;
 pub mod logparse;
 #[cfg(any(windows, test))]
 mod named_runtime;
+#[cfg(test)]
+mod offline_launch_tests;
 mod priority;
 pub mod process;
 pub mod progress;
@@ -351,23 +353,27 @@ fn install_with_repair(
 
     progress(ProgressInfo::stage("Checking files"));
     let java_override = java_override.filter(|p| p.is_file());
+    let offline = crate::net::offline::context();
     let (runtime, assets) = std::thread::scope(|scope| {
-        let runtime = scope.spawn(|| match &java_override {
-            Some(path) => java::managed_runtime(dirs, path)
-                .map(|runtime| {
-                    let name = runtime.file_name().unwrap().to_string_lossy();
-                    let intel = cfg!(target_os = "macos")
-                        .then(|| name.strip_suffix("-x64"))
-                        .flatten();
-                    java::plan_runtime_for(dirs, intel.unwrap_or(&name), intel.is_some())
-                })
-                .transpose(),
-            None => java::plan_runtime_for(
-                dirs,
-                java::component_for(&version),
-                crate::versions::rules::needs_rosetta(&version),
-            )
-            .map(Some),
+        let runtime = scope.spawn(|| {
+            let _offline = offline.enter();
+            match &java_override {
+                Some(path) => java::managed_runtime(dirs, path)
+                    .map(|runtime| {
+                        let name = runtime.file_name().unwrap().to_string_lossy();
+                        let intel = cfg!(target_os = "macos")
+                            .then(|| name.strip_suffix("-x64"))
+                            .flatten();
+                        java::plan_runtime_for(dirs, intel.unwrap_or(&name), intel.is_some())
+                    })
+                    .transpose(),
+                None => java::plan_runtime_for(
+                    dirs,
+                    java::component_for(&version),
+                    crate::versions::rules::needs_rosetta(&version),
+                )
+                .map(Some),
+            }
         });
         let assets = files::plan_assets(dirs, &version, game_dir);
         let runtime = runtime
@@ -450,6 +456,10 @@ fn finish_assets_later(dirs: &DataDirs, index_name: String, later: Vec<DownloadJ
         files::mark_assets_verified(dirs, &index_name);
         return;
     }
+    if crate::net::offline::is_offline() {
+        // Left for the next start with a connection (they are not marked as checked).
+        return;
+    }
     let dirs = dirs.clone();
     std::thread::spawn(
         move || match download_all("Music and languages", later, &|_| {}) {
@@ -492,6 +502,45 @@ impl WatchedLaunch {
 }
 
 fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
+    // A quick check first: without a connection every network step of this launch is refused at
+    // once, so it uses what is on disk and never waits on timeouts. The answer belongs to this
+    // launch alone and ends with its preparation.
+    let _offline = crate::net::offline::OfflineLaunch::begin(req.dirs);
+    prepare_files(req, game_dir, progress).map_err(needs_internet_once)
+}
+
+/// Without a connection, a launch that stopped on a refused request is missing a file that was
+/// never downloaded: say so, instead of a network error.
+fn needs_internet_once(e: Error) -> Error {
+    if crate::net::offline::is_refused(&e) {
+        Error::NeedsInternet
+    } else {
+        e
+    }
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_request_while_offline_becomes_the_connect_once_message() {
+        let offline = crate::net::offline::assume_offline();
+        let refused =
+            crate::net::get_json::<serde_json::Value>("https://example.com/a.json").unwrap_err();
+        let missing = needs_internet_once(refused);
+        let other = needs_internet_once(Error::Other("disk full".into()));
+        drop(offline);
+        assert!(matches!(missing, Error::NeedsInternet), "{missing}");
+        assert!(missing.to_string().contains("Connect to the internet once"));
+        // Other failures keep their own message, and online nothing is rewritten.
+        assert_eq!(other.to_string(), "disk full");
+        let online = needs_internet_once(Error::Http(crate::net::offline::REFUSED.into()));
+        assert!(matches!(online, Error::Http(_)));
+    }
+}
+
+fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
     // "Play with Arctic Client" is off in Settings: the game starts as if the instance had no client
     // (the mod is taken out of its mods folder, no client flags or login sharing).
     if !req.settings.play_with_client && req.instance.arctic_mod {
@@ -507,7 +556,7 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
             copy: req.copy,
             quick_play: req.quick_play.clone(),
         };
-        return prepare_in(&without_client, game_dir, progress);
+        return prepare_files(&without_client, game_dir, progress);
     }
     // "Gentle launch": few downloads at a time, and the game starts behind other programs.
     crate::net::set_gentle(req.settings.gentle_launch);
@@ -613,8 +662,10 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
         (install_vanilla(&mut timer), loader, None)
     } else {
         let held = HeldProgress::new(progress);
+        let offline = crate::net::offline::context();
         std::thread::scope(|scope| {
             let alongside = scope.spawn(|| {
+                let _offline = offline.enter();
                 let mut timer = StepTimer::new();
                 let loader = side.pick_loader();
                 timer.step("pick loader");
@@ -629,7 +680,10 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
                         let prefetch = |profile: &VersionJson| {
                             if fabric {
                                 let profile = profile.clone();
-                                let fetch = scope.spawn(move || side.prefetch_libraries(&profile));
+                                let fetch = scope.spawn(move || {
+                                    let _offline = offline.enter();
+                                    side.prefetch_libraries(&profile)
+                                });
                                 prefetching.set(Some(fetch));
                             }
                         };
@@ -745,6 +799,24 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
             vanilla.clone()
         }
     };
+    // Two jars of one mod stop Fabric/Forge at startup: settle them now, or say which files.
+    if let Some((kind, _)) = &loader {
+        let instance_dir = req.dirs.instance_dir(&req.instance.id);
+        let removed = crate::mods::duplicates::resolve_before_launch(
+            &game_dir.join("mods"),
+            &crate::mods::duplicates::backup_root(&instance_dir),
+            *kind,
+        )?;
+        if !removed.is_empty() {
+            // The index describes the primary folder: a shared game copy never drops entries the primary still has.
+            let index = crate::mods::index_path(&instance_dir);
+            let primary_mods = req.instance.game_dir(req.dirs).join("mods");
+            if let Err(e) = removed.forget_in(&index, &primary_mods) {
+                log::warn!("mod index after removing duplicates: {e}");
+            }
+            progress(ProgressInfo::stage(&removed.notice()));
+        }
+    }
     // The Arctic sign-in (a network round trip) runs while the game files are checked.
     let session = share_session.then(|| start_cosmetics_session(req, game_dir));
     let mut installation = match installed {
@@ -897,6 +969,10 @@ impl LoaderSide<'_> {
                 kind.label(),
                 vanilla.id
             );
+        }
+        // The built-in Arctic instance runs no mods of the player's: they stay, set aside.
+        if req.instance.is_default() {
+            crate::mods::builtin::disable_user_mods(game_dir)?;
         }
         arctic_mod::sync_cached(
             &game_dir.join("mods"),
@@ -1192,7 +1268,9 @@ fn start_cosmetics_session(req: &LaunchRequest, game_dir: &Path) -> std::sync::m
     let bridge = req.bridge.cloned();
     let quick_play = req.quick_play.clone();
     let game_dir = game_dir.to_path_buf();
+    let offline = crate::net::offline::context();
     std::thread::spawn(move || {
+        let _offline = offline.enter();
         share_cosmetics_session(
             &dirs,
             &account,
@@ -1244,6 +1322,10 @@ fn share_cosmetics_session(
         }
     };
     write(None);
+    if crate::net::offline::is_offline() {
+        log::info!("Arctic cosmetics skipped: offline");
+        return;
+    }
     let token = crate::cosmetics::token_for(dirs, &base, account)
         .inspect_err(|e| log::info!("Arctic cosmetics unavailable: {e}"))
         .ok();
@@ -1375,7 +1457,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             .map(|&arg| arg.to_owned())
             .chain(user_args.iter().cloned())
             .chain(arctic_mod::jvm_flag())
-            .chain(arctic_mod::brand_flag(&req.instance.loader))
+            .chain(arctic_mod::brand_flag(req.instance))
             .chain(Some(arctic_mod::version_flag()))
             // Capture anew for every launch, including after a DST/OS zone change.
             .chain(Some(format!(

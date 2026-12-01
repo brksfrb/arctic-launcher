@@ -125,7 +125,6 @@
   "tasks.saved": "Сохранено",
   "tasks.see_whats_new_in_this_version": "Посмотрите, что нового в этой версии.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "Отправить лог в Arctic. Ваше имя, папки и данные входа перед этим удаляются.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} отправлен на проверку; появится в галерее после одобрения",
   "tasks.server": "Сервер",
   "tasks.servers": "Серверы",
   "tasks.session_last.few": "{format_duration} · {n} сессии · последняя {ago}",
@@ -192,5 +191,9 @@
   "tasks.malware_disable_failed": "Не удалось отключить мод",
   "tasks.malware_dismiss_failed": "Не удалось запомнить это предупреждение",
   "tasks.malware_launch": "Запустить",
-  "tasks.malware_launch_anyway": "Всё равно запустить"
+  "tasks.malware_launch_anyway": "Всё равно запустить",
+  "tasks.offline": "Не в сети",
+  "tasks.offline_launch_hint": "Запуск из сохранённых файлов. Онлайн-серверы не примут вас, пока вы не подключитесь к интернету.",
+  "tasks.offline_using_saved_files": "Нет сети: используются сохранённые файлы",
+  "tasks.needs_internet_once": "Нет подключения к интернету, а эта версия ещё не загружена. Подключитесь один раз, чтобы скачать её; после этого она запускается и без сети."
 }

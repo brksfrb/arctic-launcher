@@ -113,7 +113,8 @@ pub fn run(ctx: &Ctx, command: &SkinsCommand) -> Result<i32> {
             let account = fresh_account(ctx, account.as_deref())?;
             let base = cosmetics::base_url();
             let token = cosmetics::token_for(&ctx.dirs, &base, &account)?;
-            cosmetics::gallery_share(&base, &token, &png, entry.variant, &name)?;
+            cosmetics::gallery_share(&base, &token, &png, entry.variant, &name)
+                .map_err(Error::from)?;
             ctx.out.emit(json!({"event": "shared", "name": name}), || {
                 format!("Shared {name} to the gallery")
             });

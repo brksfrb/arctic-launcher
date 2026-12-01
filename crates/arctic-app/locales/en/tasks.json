@@ -125,7 +125,6 @@
   "tasks.saved": "Saved",
   "tasks.see_whats_new_in_this_version": "See what's new in this version.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "Send the log to Arctic. Your name, folders and sign-in details are taken out first.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} sent for review; it shows in the gallery once approved",
   "tasks.server": "Server",
   "tasks.servers": "Servers",
   "tasks.session_last.one": "{format_duration} · 1 session · last {ago}",
@@ -190,5 +189,9 @@
   "tasks.malware_disable_failed": "Could not disable mod",
   "tasks.malware_dismiss_failed": "Could not remember this warning",
   "tasks.malware_launch": "Launch",
-  "tasks.malware_launch_anyway": "Launch anyway"
+  "tasks.malware_launch_anyway": "Launch anyway",
+  "tasks.offline": "Offline",
+  "tasks.offline_launch_hint": "Starting from saved files. Online servers won't accept you until you're back online.",
+  "tasks.offline_using_saved_files": "Offline: using saved files",
+  "tasks.needs_internet_once": "No internet connection, and this version isn't downloaded yet. Connect once to download it; after that it launches offline."
 }

@@ -125,7 +125,6 @@
   "tasks.saved": "Guardado",
   "tasks.see_whats_new_in_this_version": "Mira las novedades de esta versión.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "Enviar el registro a Arctic. Tu nombre, carpetas y datos de sesión se quitan antes.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} enviado a revisión; aparecerá en la galería cuando se apruebe",
   "tasks.server": "Servidor",
   "tasks.servers": "Servidores",
   "tasks.session_last.one": "{format_duration} · 1 sesión · última {ago}",
@@ -190,5 +189,9 @@
   "tasks.malware_disable_failed": "No se pudo desactivar el mod",
   "tasks.malware_dismiss_failed": "No se pudo recordar esta advertencia",
   "tasks.malware_launch": "Iniciar",
-  "tasks.malware_launch_anyway": "Iniciar de todos modos"
+  "tasks.malware_launch_anyway": "Iniciar de todos modos",
+  "tasks.offline": "Sin conexión",
+  "tasks.offline_launch_hint": "Iniciando con los archivos guardados. Los servidores en línea no te aceptarán hasta que vuelvas a tener conexión.",
+  "tasks.offline_using_saved_files": "Sin conexión: usando archivos guardados",
+  "tasks.needs_internet_once": "No hay conexión a internet y esta versión aún no está descargada. Conéctate una vez para descargarla; después se inicia sin conexión."
 }

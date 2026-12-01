@@ -55,7 +55,7 @@ fn note(ui: &mut egui::Ui, p: &Palette, text: impl Into<String>) {
 }
 
 impl ArcticApp {
-    fn root_source(&mut self) -> RootSource {
+    pub(crate) fn root_source(&mut self) -> RootSource {
         let dirs_root = self.dirs.root().to_path_buf();
         // Screenshots run on a throwaway folder (ARCTIC_DATA_DIR): show it as the usual one,
         // and with `dialog` also the move dialog for a folder next to it.
@@ -139,33 +139,6 @@ impl ArcticApp {
                 p,
                 t!("settings.another_drive_or_a_bigger_disk_change_the"),
             ),
-        }
-    }
-
-    /// First start: where the files go (optional; the usual folder is fine for most).
-    pub(crate) fn storage_choice(&mut self, ui: &mut egui::Ui, p: &Palette) {
-        if !self.root_source().movable() {
-            return;
-        }
-        ui.add_space(18.0);
-        ui.label(RichText::new(t!("settings.where_arctic_keeps_its_files")).color(p.text));
-        note(
-            ui,
-            p,
-            t!("settings.game_files_java_and_your_worlds_another"),
-        );
-        ui.label(path_text(p, self.dirs.root()));
-        ui.add_space(4.0);
-        if widgets::button(
-            ui,
-            p,
-            Some(Icon::Import),
-            t!("settings.change_folder"),
-            false,
-        )
-        .clicked()
-        {
-            self.tasks.storage_pick(self.dirs.root().to_path_buf());
         }
     }
 

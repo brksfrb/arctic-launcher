@@ -82,6 +82,10 @@ impl<'a> Settled<'a> {
             self.instance.extras,
             self.instance.arctic_mod,
         );
+        // A known-conflicting set on disk is never settled: it runs, and is swapped.
+        if !super::super::breaks::declaring_conflicts(&mods_dir).is_empty() {
+            return None;
+        }
         listing(&mods_dir, &mut text)?;
         listing(&super::super::slim_api::stash_dir(&mods_dir), &mut text)?;
         let state = state_path(self.game_dir);

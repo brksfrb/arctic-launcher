@@ -125,7 +125,6 @@
   "tasks.saved": "Zapisano",
   "tasks.see_whats_new_in_this_version": "Zobacz, co nowego w tej wersji.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "Wyślij log do Arctic. Twoje imię, foldery i dane logowania są najpierw usuwane.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} wysłano do weryfikacji; pojawi się w galerii po zatwierdzeniu",
   "tasks.server": "Serwer",
   "tasks.servers": "Serwery",
   "tasks.session_last.few": "{format_duration} · {n} sesje · ostatnio {ago}",
@@ -192,5 +191,9 @@
   "tasks.malware_disable_failed": "Nie udało się wyłączyć modu",
   "tasks.malware_dismiss_failed": "Nie udało się zapamiętać tego ostrzeżenia",
   "tasks.malware_launch": "Uruchom",
-  "tasks.malware_launch_anyway": "Uruchom mimo to"
+  "tasks.malware_launch_anyway": "Uruchom mimo to",
+  "tasks.offline": "Offline",
+  "tasks.offline_launch_hint": "Uruchamianie z zapisanych plików. Serwery online nie przyjmą cię, dopóki nie wrócisz do sieci.",
+  "tasks.offline_using_saved_files": "Offline: używam zapisanych plików",
+  "tasks.needs_internet_once": "Brak połączenia z internetem, a ta wersja nie jest jeszcze pobrana. Połącz się raz, aby ją pobrać; potem uruchomi się także offline."
 }

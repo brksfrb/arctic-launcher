@@ -125,7 +125,6 @@
   "tasks.saved": "저장됨",
   "tasks.see_whats_new_in_this_version": "이 버전의 새로운 기능을 확인하세요.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "로그를 Arctic에 보냅니다. 이름, 폴더, 로그인 정보는 먼저 제거됩니다.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name}을(를) 검토에 보냈습니다. 승인되면 갤러리에 표시됩니다",
   "tasks.server": "서버",
   "tasks.servers": "서버",
   "tasks.session_last.one": "{format_duration} · 1회 · 마지막 {ago}",
@@ -190,5 +189,9 @@
   "tasks.malware_disable_failed": "모드를 비활성화하지 못했습니다",
   "tasks.malware_dismiss_failed": "이 경고를 저장하지 못했습니다",
   "tasks.malware_launch": "실행",
-  "tasks.malware_launch_anyway": "그래도 실행"
+  "tasks.malware_launch_anyway": "그래도 실행",
+  "tasks.offline": "오프라인",
+  "tasks.offline_launch_hint": "저장된 파일로 시작합니다. 다시 온라인이 될 때까지 온라인 서버에는 접속할 수 없습니다.",
+  "tasks.offline_using_saved_files": "오프라인: 저장된 파일 사용 중",
+  "tasks.needs_internet_once": "인터넷에 연결되어 있지 않고 이 버전은 아직 다운로드되지 않았습니다. 한 번 연결해 다운로드하면 이후에는 오프라인에서도 실행됩니다."
 }

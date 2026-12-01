@@ -125,7 +125,6 @@
   "tasks.saved": "Opgeslagen",
   "tasks.see_whats_new_in_this_version": "Bekijk wat er nieuw is in deze versie.",
   "tasks.send_the_log_to_arctic_your_name_folders_and": "Stuur het log naar Arctic. Je naam, mappen en aanmeldgegevens worden eerst verwijderd.",
-  "tasks.sent_for_review_it_shows_in_the_gallery_once": "{name} ter beoordeling verstuurd; verschijnt in de galerij zodra goedgekeurd",
   "tasks.server": "Server",
   "tasks.servers": "Servers",
   "tasks.session_last.one": "{format_duration} · 1 sessie · laatst {ago}",
@@ -190,5 +189,9 @@
   "tasks.malware_disable_failed": "Mod kon niet worden uitgeschakeld",
   "tasks.malware_dismiss_failed": "Deze waarschuwing kon niet worden onthouden",
   "tasks.malware_launch": "Starten",
-  "tasks.malware_launch_anyway": "Toch starten"
+  "tasks.malware_launch_anyway": "Toch starten",
+  "tasks.offline": "Offline",
+  "tasks.offline_launch_hint": "Starten met opgeslagen bestanden. Online servers laten je pas weer toe als je weer online bent.",
+  "tasks.offline_using_saved_files": "Offline: opgeslagen bestanden worden gebruikt",
+  "tasks.needs_internet_once": "Geen internetverbinding en deze versie is nog niet gedownload. Maak één keer verbinding om hem te downloaden; daarna start hij ook offline."
 }

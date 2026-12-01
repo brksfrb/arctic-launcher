@@ -100,6 +100,8 @@ pub(crate) struct ModMalwareWarning {
 pub enum Event {
     /// A file dialog never appeared (no desktop portal or zenity on Linux).
     PickerMissing,
+    /// A launch starts without internet, from the files already saved.
+    OfflineLaunch,
     Manifest(Outcome<VersionManifest>),
     /// Preparing a launch (id, progress).
     LaunchProgress(LaunchId, ProgressSnapshot),
@@ -213,6 +215,10 @@ pub enum Event {
     ),
     /// A gallery share or report finished (message).
     GalleryDone(Outcome<String>),
+    /// A skin was shared: its item id and name, or why not.
+    GalleryShared(std::result::Result<(String, String), crate::gallery_tasks::ShareFail>),
+    /// The review state of a shared skin (item id).
+    GalleryReview(String, Outcome<arctic_core::cosmetics::ReviewState>),
     /// A crash report was sent.
     CrashReportSent(Outcome<()>),
     SuggestionSent(PathBuf, Outcome<(Option<crate::ui::suggest::Report>, bool)>),
@@ -314,6 +320,19 @@ pub struct StartAt {
     pub bridge: Option<arctic_core::bridge::BridgeInfo>,
 }
 
+/// A background update check that could not reach the network finds nothing, quietly.
+fn quiet_offline(
+    result: arctic_core::Result<Option<UpdateInfo>>,
+) -> std::result::Result<Option<UpdateInfo>, String> {
+    match result {
+        Err(e) if e.is_connect_failure() => {
+            log::info!("update check skipped, no connection: {e}");
+            Ok(None)
+        }
+        other => other.map_err(|e| e.to_string()),
+    }
+}
+
 impl Tasks {
     pub fn new(tx: Sender<Event>, ctx: egui::Context, dirs: DataDirs) -> Self {
         Self {
@@ -403,6 +422,16 @@ impl Tasks {
         self.run(move |_| {
             let base = arctic_core::cosmetics::base_url();
             if let Err(e) = arctic_core::cosmetics::send_heard(&base, source, &other) {
+                log::debug!("could not send the answer: {e}");
+            }
+        });
+    }
+
+    /// Send the notice's optional "Why not Arctic?" answer (nothing happens if it fails).
+    pub fn send_why_not(&self, payload: serde_json::Value) {
+        self.run(move |_| {
+            let base = arctic_core::cosmetics::base_url();
+            if let Err(e) = arctic_core::cosmetics::send_why_not(&base, &payload) {
                 log::debug!("could not send the answer: {e}");
             }
         });
@@ -549,6 +578,9 @@ impl Tasks {
                     t.send(Event::LaunchCancelled(id));
                     return;
                 }
+                Err(arctic_core::Error::NeedsInternet) => {
+                    Err(t!("tasks.needs_internet_once").into())
+                }
                 Err(arctic_core::Error::GameWorkingDirectory { path, source }) => Err(tf!(
                     "tasks.could_not_open_game_working_folder",
                     path = path.display(),
@@ -581,7 +613,14 @@ impl Tasks {
             snapshot.percent = Some(percent);
             self.send(Event::LaunchProgress(id, snapshot));
         };
-        if account.needs_refresh(now_secs()) {
+        // A quick check before anything waits on the network: offline, the saved login and
+        // files are used as they are. Only this launch's requests are affected, until it is
+        // prepared.
+        let offline = arctic_core::net::offline::OfflineLaunch::begin(&self.dirs);
+        if offline.is_offline() {
+            progress(ProgressInfo::stage(t!("tasks.offline_using_saved_files")));
+            self.send(Event::OfflineLaunch);
+        } else if account.needs_refresh(now_secs()) {
             progress(ProgressInfo::stage(t!("tasks.refreshing_microsoft_login")));
         }
         let account = self.fresh_account(account)?;
@@ -596,6 +635,7 @@ impl Tasks {
             quick_play: start.quick_play,
         };
         let prepared = launch::prepare_watched(&req, &progress)?;
+        drop(offline);
         if settings.check_mods_for_malware {
             progress(ProgressInfo::stage(t!("tasks.checking_mods_for_malware")));
             let mods = prepared.plan.game_dir.join("mods");
@@ -1056,13 +1096,12 @@ impl Tasks {
         });
     }
 
-    /// [`Self::check_update`] after `delay` (at start: once the window is up).
+    /// [`Self::check_update`] after `delay` (at start: once the window is up). Nobody asked for
+    /// this one, so failing to reach the network finds nothing instead of showing an error.
     pub fn check_update_after(&self, channel: UpdateChannel, delay: std::time::Duration) {
         self.run(move |t| {
             std::thread::sleep(delay);
-            t.send(Event::UpdateChecked(
-                update::check(channel).map_err(|e| e.to_string()),
-            ));
+            t.send(Event::UpdateChecked(quiet_offline(update::check(channel))));
         });
     }
 
