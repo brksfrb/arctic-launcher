@@ -13,12 +13,20 @@ use std::path::{Path, PathBuf};
 pub struct Runtime {
     /// The JDK (`lib/server/libjvm.so`, `lib/modules`).
     pub java_home: PathBuf,
-    /// Our LWJGL natives, `libglfw.so` and `libfreetype.so`.
+    /// Our natives: `libglfw.so`, `libopenal.so`, and a folder of LWJGL natives per LWJGL
+    /// version (`lwjgl-<version>/`: `liblwjgl*.so`, `libfreetype.so`).
     pub natives: PathBuf,
+    /// The LWJGL natives this game uses ([`crate::lwjgl_natives`]); `None`: `natives` itself
+    /// (an older runtime with one set, and the test harness).
+    pub lwjgl: Option<PathBuf>,
     /// The game's temporary files.
     pub tmp_dir: PathBuf,
     /// Mesa's Gallium driver: `zink` (Vulkan, real phones) or `softpipe` (tests).
     pub gallium_driver: String,
+    /// Make Mesa announce OpenGL 3.3 whatever the Vulkan driver lacks for it (a Settings
+    /// switch): the game may run on a driver Zink rates lower, with glitches where a missing
+    /// feature is really used.
+    pub force_gl: bool,
 }
 
 /// Launcher options whose value is the next argument.
@@ -66,15 +74,20 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
     let game: Vec<String> = iter.cloned().collect();
 
     let natives = &runtime.natives;
+    let lwjgl = runtime.lwjgl.as_ref().unwrap_or(natives);
     // Paths inside the launch file are Android paths: always `/`, whatever the host builds it.
     let lib = |name: &str| format!("{}/{name}", natives.display());
     opts.extend([
-        format!("-Djava.library.path={}", natives.display()),
-        format!("-Dorg.lwjgl.librarypath={}", natives.display()),
+        format!("-Djava.library.path={}", lwjgl.display()),
+        format!("-Dorg.lwjgl.librarypath={}", lwjgl.display()),
         format!("-Dorg.lwjgl.glfw.libname={}", lib("libglfw.so")),
         // Our GLFW also answers LWJGL's glXGetProcAddress lookups (through Mesa's EGL).
         format!("-Dorg.lwjgl.opengl.libname={}", lib("libglfw.so")),
-        format!("-Dorg.lwjgl.freetype.libname={}", lib("libfreetype.so")),
+        // The FreeType LWJGL ships with that version: its bindings follow FreeType's API.
+        format!(
+            "-Dorg.lwjgl.freetype.libname={}/libfreetype.so",
+            lwjgl.display()
+        ),
         format!("-Dorg.lwjgl.openal.libname={}", lib("libopenal.so")),
         // No Vulkan loader for LWJGL, on purpose. Minecraft 26.x logs a warning when it can't
         // find libvulkan.so.1 and stays on OpenGL (Zink does use the phone's Vulkan driver, but
@@ -90,6 +103,8 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
         "-Djdk.lang.Process.launchMechanism=FORK".into(),
         "--enable-native-access=ALL-UNNAMED".into(),
         format!("-Djava.io.tmpdir={}", runtime.tmp_dir.display()),
+        // HotSpot's performance counters want a file in /tmp, which Android doesn't have.
+        "-XX:-UsePerfData".into(),
     ]);
 
     let mut out = String::new();
@@ -97,10 +112,10 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
     // A desktop launch runs `java` with the game directory as its working directory. The
     // :game process starts in `/`, where mods' relative `config/` and log4j's `logs/` can't
     // be written, so the runtime changes into the game directory before it creates the VM.
-    if let Some(i) = game.iter().position(|a| a == "--gameDir") {
-        if let Some(dir) = game.get(i + 1) {
-            push_line(&mut out, &format!("--cwd {dir}"))?;
-        }
+    if let Some(i) = game.iter().position(|a| a == "--gameDir")
+        && let Some(dir) = game.get(i + 1)
+    {
+        push_line(&mut out, &format!("--cwd {dir}"))?;
     }
     push_line(
         &mut out,
@@ -119,6 +134,19 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
             "--env MESA_SHADER_CACHE_DIR={}/mesa",
             runtime.tmp_dir.display()
         ),
+    )?;
+    // Mesa's own messages (why Zink refused the phone's Vulkan driver, shader errors) go to
+    // stderr, which is the game log. On Android they would go to logcat, where players can't
+    // read them.
+    push_line(&mut out, "--env MESA_LOG=file")?;
+    if runtime.force_gl {
+        push_line(&mut out, "--env MESA_GL_VERSION_OVERRIDE=3.3")?;
+        push_line(&mut out, "--env MESA_GLSL_VERSION_OVERRIDE=330")?;
+    }
+    // The runtime checks the phone's Vulkan driver before a Zink start (arctic_vk_probe.c).
+    push_line(
+        &mut out,
+        &format!("--env ARCTIC_GL_DRIVER={}", runtime.gallium_driver),
     )?;
     for o in &opts {
         push_line(&mut out, o)?;
@@ -158,6 +186,8 @@ mod tests {
             natives: "/data/rt/natives".into(),
             tmp_dir: "/data/tmp".into(),
             gallium_driver: "zink".into(),
+            force_gl: false,
+            lwjgl: None,
         }
     }
 
@@ -185,6 +215,9 @@ mod tests {
         assert_eq!(lines[0], "/data/rt/jdk");
         assert!(lines.contains(&"--env GALLIUM_DRIVER=zink"));
         assert!(lines.contains(&"--cwd /data/game dir"));
+        assert!(lines.contains(&"--env MESA_LOG=file"));
+        assert!(lines.contains(&"--env ARCTIC_GL_DRIVER=zink"));
+        assert!(lines.contains(&"-XX:-UsePerfData"));
         assert!(!lines.iter().any(|l| l.contains("vulkan")));
         assert!(lines.contains(&"-Dorg.lwjgl.util.NoHashChecks=true"));
         assert!(lines.contains(&"-Djava.class.path=/a.jar:/b.jar"));
@@ -201,6 +234,20 @@ mod tests {
             &lines[main + 2..],
             ["--username", "Steve", "--gameDir", "/data/game dir"]
         );
+    }
+
+    #[test]
+    fn the_opengl_version_is_forced_only_when_asked() {
+        let args = strings(&["Main"]);
+        let normal = launch_file(&args, &runtime()).unwrap();
+        assert!(!normal.contains("VERSION_OVERRIDE"));
+        let forced = Runtime {
+            force_gl: true,
+            ..runtime()
+        };
+        let text = launch_file(&args, &forced).unwrap();
+        assert!(text.contains("--env MESA_GL_VERSION_OVERRIDE=3.3\n"));
+        assert!(text.contains("--env MESA_GLSL_VERSION_OVERRIDE=330\n"));
     }
 
     #[test]

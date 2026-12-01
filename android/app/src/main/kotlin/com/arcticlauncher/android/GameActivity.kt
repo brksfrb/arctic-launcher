@@ -10,7 +10,6 @@ import android.view.SurfaceView
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.FrameLayout
-import android.widget.Toast
 import java.io.File
 
 /**
@@ -22,6 +21,13 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Android is bringing this screen back after its process ended (the game exited or was
+        // killed while in the background). Don't start the game a second time by surprise:
+        // return to the launcher, which shows how it ended.
+        if (savedInstanceState != null) {
+            finish()
+            return
+        }
         val surface = SurfaceView(this)
         surface.holder.addCallback(this)
         val root = FrameLayout(this)
@@ -41,7 +47,17 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_FULLSCREEN or
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         }
-        loadRuntime()
+        try {
+            loadRuntime()
+        } catch (e: Throwable) {
+            // Nothing of the game ran yet: put the reason where the Logs tab shows it.
+            val log = intent.getStringExtra(EXTRA_LOG)!!
+            runCatching {
+                File(log).appendText("[ArcticRuntime] the game runtime couldn't be loaded: ${android.util.Log.getStackTraceString(e)}\n")
+                File("$log.exit").writeText("2\n")
+            }
+            finish()
+        }
     }
 
     /** Load Mesa and our GLFW by path before the game asks for them (see arctic_runtime.c). */
@@ -58,12 +74,14 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) {}
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+        if (isFinishing) return
         GameBridge.nativeSetSurface(holder.surface, width, height)
         if (!started) {
             started = true
             val rc = GameBridge.nativeStart(intent.getStringExtra(EXTRA_LAUNCH)!!, intent.getStringExtra(EXTRA_LOG)!!)
             if (rc != 0) {
-                Toast.makeText(this, "The game didn't start (see the log in the launcher)", Toast.LENGTH_LONG).show()
+                // The launch file couldn't be read; the launcher shows it as a failed game.
+                java.io.File(intent.getStringExtra(EXTRA_LOG)!! + ".exit").writeText("1\n")
                 finish()
             }
         }
@@ -86,7 +104,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
     override fun onDestroy() {
         super.onDestroy()
         // Leaving the activity ends the game like closing its window would.
-        if (isFinishing) GameBridge.nativeClose()
+        if (isFinishing && started) GameBridge.nativeClose()
     }
 
     @Deprecated("Back opens the game's menu (Esc).")

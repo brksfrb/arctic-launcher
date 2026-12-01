@@ -26,6 +26,7 @@ android {
 
     sourceSets["main"].jniLibs.directories.add(rootProject.file("build/jniLibs").path)
     sourceSets["main"].assets.directories.add(rootProject.file("build/runtime-assets").path)
+    sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("ui-assets").get().asFile.path)
 
     androidResources {
         // runtime.zip is already compressed.
@@ -40,3 +41,12 @@ dependencies {
     // Must match the rustls-platform-verifier-android crate in Cargo.lock (0.2.0).
     implementation("org.rustls:rustls-platform-verifier:0.2.0")
 }
+
+// The desktop launcher's texts and fonts, so both say and look the same (ui/Strings.kt, ui/Theme.kt).
+val uiAssets = tasks.register<Sync>("uiAssets") {
+    val app = rootProject.file("../crates/arctic-app")
+    into(layout.buildDirectory.dir("ui-assets"))
+    from(File(app, "locales")) { into("locales"); include("*/*.json") }
+    from(File(app, "assets/fonts")) { into("fonts"); include("DejaVuSans-Subset.ttf", "DejaVuSansMono-Subset.ttf") }
+}
+tasks.named("preBuild") { dependsOn(uiAssets) }

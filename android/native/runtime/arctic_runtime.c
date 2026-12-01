@@ -102,6 +102,17 @@ static int read_launch(const char *path, Launch *l) {
 }
 
 static arctic_exit_cb exit_cb;  // ends the process (the app's :game process); NULL in the test harness
+static char exit_file[4096];    // "<log>.exit": how the game ended, for the launcher
+
+static void write_exit_file(int code) {
+    if (!*exit_file) return;
+    int fd = open(exit_file, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    char text[16];
+    int n = snprintf(text, sizeof text, "%d\n", code);
+    if (write(fd, text, (size_t)n) != n) LOG("can't write %s", exit_file);
+    close(fd);
+}
 
 // The VM calls this from System.exit() and fatal errors, and expects it not to return. If it
 // did, HotSpot would go on to libc exit(), whose static destructors destroy mutexes (Mesa's,
@@ -111,6 +122,7 @@ static arctic_exit_cb exit_cb;  // ends the process (the app's :game process); N
 static void JNICALL on_exit_hook(jint code) {
     exit_code = code;
     LOG("JVM exit(%d)", code);
+    write_exit_file(code);
     if (exit_cb) exit_cb(code);
 }
 
@@ -174,6 +186,7 @@ static void *game_thread(void *arg) {
     last_rc = rc;
     int code = exit_code >= 0 ? exit_code : rc;
     LOG("game finished: %d", code);
+    write_exit_file(code);
     if (job->done) job->done(code);
     return NULL;
 }
@@ -184,6 +197,19 @@ int arctic_runtime_start(const char *launch_file, const char *log_file, arctic_e
     job->done = done;
     exit_cb = done;
     redirect_output(log_file);
+    if (log_file && *log_file) {
+        snprintf(exit_file, sizeof exit_file, "%s.exit", log_file);
+        unlink(exit_file);
+        // Our GLFW leaves this file when the driver offers a lower OpenGL version than the
+        // game asks for; the launcher then starts the game once more with the version forced.
+        static char retry_file[4096];
+        snprintf(retry_file, sizeof retry_file, "%s.glretry", log_file);
+        unlink(retry_file);
+        setenv("ARCTIC_GL_RETRY_FILE", retry_file, 1);
+    }
+    const char *driver = getenv("ARCTIC_GL_DRIVER");
+    LOG("graphics: Mesa %s", driver ? driver : "(default driver)");
+    if (driver && !strcmp(driver, "zink")) arctic_vk_probe(log_line);
     // HotSpot doesn't run Java code on a process's primordial thread; give the game's main
     // thread its own large stack like the java launcher does.
     pthread_attr_t attr;

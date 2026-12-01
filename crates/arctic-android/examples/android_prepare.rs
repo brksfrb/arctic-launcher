@@ -2,7 +2,7 @@
 //! harness (android/scripts/qemu-run.sh):
 //! `cargo run -p arctic-android --features offline-accounts --example android_prepare --
 //!  <data-dir> <version|latest> <java-home> <natives-dir> [softpipe|zink]`
-use arctic_android::{Runtime, prepare};
+use arctic_android::{PrepareOptions, Runtime, prepare};
 use arctic_core::auth::offline;
 use arctic_core::storage::DataDirs;
 
@@ -19,9 +19,15 @@ fn main() -> Result<(), String> {
         natives: natives.into(),
         tmp_dir: dirs.root().join("tmp"),
         gallium_driver: a.get(4).cloned().unwrap_or_else(|| "zink".into()),
+        force_gl: false,
+        lwjgl: None,
     };
     let account = offline::create("ArcticTester").map_err(|e| e.to_string())?;
-    let p = prepare(&dirs, version, &account, &runtime, &|_| {})?;
+    let options = PrepareOptions {
+        version: Some(version.clone()),
+        ..PrepareOptions::default()
+    };
+    let p = prepare(&dirs, &options, &account, &runtime, &|_| {})?;
     println!("launch file: {}", p.launch_file.display());
     println!("log: {}", p.log_file.display());
     println!("game dir: {}", p.game_dir.display());

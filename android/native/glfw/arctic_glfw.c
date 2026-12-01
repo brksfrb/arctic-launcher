@@ -165,6 +165,8 @@ static struct {
 #define GLFW_STICKY_MOUSE_BUTTONS 0x00033003
 #define GLFW_LOCK_KEY_MODS 0x00033004
 #define GLFW_RAW_MOUSE_MOTION 0x00033005
+#define GLFW_UNLIMITED_MOUSE_BUTTONS 0x00033006
+#define GLFW_IME 0x00033007  // LWJGL's GLFW: text input on or off (Minecraft 26.x sets it)
 #define GLFW_CURSOR_NORMAL 0x00034001
 #define GLFW_EGL_CONTEXT_API 0x00036002
 #define GLFW_PLATFORM_NULL 0x00060005
@@ -195,7 +197,7 @@ typedef struct { int width, height, redBits, greenBits, blueBits, refreshRate; }
 typedef struct Window {
     int width, height;  // framebuffer size = window size (no HiDPI split on Android)
     int should_close;
-    int cursor_mode, sticky_keys, sticky_buttons, lock_mods, raw_motion;
+    int cursor_mode, sticky_keys, sticky_buttons, lock_mods, raw_motion, unlimited_buttons, ime;
     int focused;
     void *user;
     EGLConfig config;
@@ -356,7 +358,9 @@ API int glfwInit(void) {
     g.display = egl.GetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA, NULL, NULL);
     EGLint major = 0, minor = 0;
     if (!g.display || !egl.Initialize(g.display, &major, &minor)) {
-        error(GLFW_API_UNAVAILABLE, "eglInitialize failed: 0x%x", egl.GetError());
+        const char *driver = getenv("GALLIUM_DRIVER");
+        error(GLFW_API_UNAVAILABLE, "eglInitialize failed: 0x%x (Mesa driver %s: its messages are above; with "
+              "zink this means the device's Vulkan driver can't run it)", egl.GetError(), driver ? driver : "?");
         return GLFW_FALSE;
     }
     LOG("EGL %d.%d %s, APIs: %s", major, minor, egl.QueryString(g.display, EGL_VENDOR),
@@ -465,6 +469,39 @@ static void load_gl(void) {
 #undef GLSYM
 }
 
+// The game asked for an OpenGL version the driver doesn't offer: say in the log what it does
+// offer, so a failed start on a player's device can be told apart from a broken install.
+static void report_best_gl(EGLConfig config) {
+    static const int core[][2] = {{4, 6}, {4, 5}, {4, 3}, {4, 1}, {4, 0}, {3, 3}, {3, 2}};
+    static const int old[][2] = {{3, 1}, {3, 0}, {2, 1}, {2, 0}, {1, 0}};
+    for (size_t i = 0; i < sizeof core / sizeof *core + sizeof old / sizeof *old; i++) {
+        int is_core = i < sizeof core / sizeof *core;
+        const int *v = is_core ? core[i] : old[i - sizeof core / sizeof *core];
+        EGLint attrs[] = {EGL_CONTEXT_MAJOR_VERSION, v[0], EGL_CONTEXT_MINOR_VERSION, v[1],
+                          is_core ? EGL_CONTEXT_OPENGL_PROFILE_MASK : EGL_NONE,
+                          EGL_CONTEXT_OPENGL_CORE_PROFILE_BIT, EGL_NONE};
+        EGLContext c = egl.CreateContext(g.display, config, NULL, attrs);
+        if (!c) continue;
+        egl.DestroyContext(g.display, c);
+        const char *forced = getenv("MESA_GL_VERSION_OVERRIDE");
+        LOG("this device's driver offers OpenGL %d.%d%s at most; the game asked for %d.%d%s", v[0], v[1],
+            is_core ? " core" : "", g.h_major, g.h_minor,
+            forced ? "" : " (the launcher starts it once more with the OpenGL version forced)");
+        // Tell the launcher (see arctic_runtime.c). With the version already forced, a second
+        // try wouldn't change anything.
+        const char *retry = getenv("ARCTIC_GL_RETRY_FILE");
+        if (!forced && retry && *retry) {
+            FILE *f = fopen(retry, "we");
+            if (f) {
+                fprintf(f, "%d.%d\n", v[0], v[1]);
+                fclose(f);
+            }
+        }
+        return;
+    }
+    LOG("this device's driver offers no desktop OpenGL at all");
+}
+
 API void *glfwCreateWindow(int width, int height, const char *title, void *monitor, void *share) {
     (void)width; (void)height; (void)monitor;
     if (!g.initialized) { error(GLFW_NOT_INITIALIZED, "glfwInit not called"); return NULL; }
@@ -504,7 +541,9 @@ API void *glfwCreateWindow(int width, int height, const char *title, void *monit
     Window *shared = share;
     w->context = egl.CreateContext(g.display, w->config, shared ? shared->context : NULL, ctx_attrs);
     if (!w->context) {
-        error(GLFW_VERSION_UNAVAILABLE, "no GL %d.%d context: 0x%x", g.h_major, g.h_minor, egl.GetError());
+        EGLint why = egl.GetError();
+        if (!es) report_best_gl(w->config);
+        error(GLFW_VERSION_UNAVAILABLE, "no GL %d.%d context: 0x%x", g.h_major, g.h_minor, why);
         free(w);
         return NULL;
     }
@@ -727,6 +766,8 @@ API int glfwGetInputMode(void *win, int mode) {
     case GLFW_STICKY_MOUSE_BUTTONS: return w->sticky_buttons;
     case GLFW_LOCK_KEY_MODS: return w->lock_mods;
     case GLFW_RAW_MOUSE_MOTION: return w->raw_motion;
+    case GLFW_UNLIMITED_MOUSE_BUTTONS: return w->unlimited_buttons;
+    case GLFW_IME: return w->ime;
     default: error(GLFW_INVALID_ENUM, "input mode 0x%x", mode); return 0;
     }
 }
@@ -738,6 +779,8 @@ API void glfwSetInputMode(void *win, int mode, int value) {
     case GLFW_STICKY_MOUSE_BUTTONS: w->sticky_buttons = value; break;
     case GLFW_LOCK_KEY_MODS: w->lock_mods = value; break;
     case GLFW_RAW_MOUSE_MOTION: w->raw_motion = value; break;
+    case GLFW_UNLIMITED_MOUSE_BUTTONS: w->unlimited_buttons = value; break;
+    case GLFW_IME: w->ime = value; break;
     default: error(GLFW_INVALID_ENUM, "input mode 0x%x", mode);
     }
 }

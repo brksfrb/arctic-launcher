@@ -324,6 +324,7 @@ dependencies = [
  "log",
  "rustls-platform-verifier",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

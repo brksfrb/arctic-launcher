@@ -59,7 +59,9 @@ the app's own files directory is allowed.
 
 | Versions | Java | GL | Status / what's needed |
 |---|---|---|---|
-| 1.17 to 1.21.11 | 21 | 3.2 core | First target (v0: 1.21.x Fabric). Runs on our JDK. LWJGL 3.3.x natives built by us. |
+| 26.3 and newer | 25 | 3.3 core | Window and input through **SDL3** instead of GLFW, LWJGL 3.4.3. Needs an SDL3 for our runtime (second session, below). |
+| 26.1 to 26.2 | 25 | 3.3 core | **What this build starts.** LWJGL 3.4.1 natives built by us. |
+| 1.17 to 1.21.11 | 21 | 3.2 core | First target (v0: 1.21.x Fabric). Runs on our JDK. LWJGL 3.3.x natives built by us (not in the APK yet). |
 | 26.1+ | 25 | 3.3+ core | Same path. Needs Java 25+, which our JDK (mobile `master`, feature 28-ea) meets. |
 
 Our JDK is openjdk/mobile `master`, an **early-access JDK 28**, because that is where the
@@ -174,6 +176,9 @@ Build machine tools are needed only to build. Everything else ships in the APK.
 | LWJGL (sources for our natives) | tag 3.4.1, commit `b800ccffab14396fc529ddb6c931b7c5c5226763` | yes (`liblwjgl*.so`) | https://github.com/LWJGL/lwjgl3 | git commit hash (checked by `build-lwjgl-natives.sh`) |
 | libffi (linked into `liblwjgl.so`) | 3.5.2 (the version LWJGL 3.4.0+ links; 3.5 added `ffi_get_closure_size`) | yes | https://github.com/libffi/libffi/releases/tag/v3.5.2 | SHA-256 `f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc` (equal to the digest GitHub shows for the release asset) |
 | FreeType | 2.13.2 | yes (`libfreetype.so`, FTL license) | https://download.savannah.gnu.org/releases/freetype/freetype-2.13.2.tar.xz | GPG signature (Werner Lemberg, `E30674707856409FF1948010BE6C3AAC63AD8E3F`), SHA-256 `12991c4e55c506dd7f9b765933e62fd2be2e06d421505d7950a132e4f1bb484d` |
+| LWJGL 3.4.3 set (Minecraft 26.3's LWJGL) | tag 3.4.3, commit `30fac9b95f99cda97312232be25ba55297bf9951` | **not yet** (pinned in `build-lwjgl-natives.sh`; useless until SDL3, see below) | https://github.com/LWJGL/lwjgl3 | git commit hash |
+| libffi for the 3.4.3 set | 3.8.0 (LWJGL 3.4.3's) | not yet | https://github.com/libffi/libffi/releases/tag/v3.8.0 | SHA-256 `7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4` (equal to GitHub's digest for the asset) |
+| FreeType for the 3.4.3 set | 2.14.3 | not yet | https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz | GPG signature (Werner Lemberg, `E30674707856409FF1948010BE6C3AAC63AD8E3F`), SHA-256 `36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f` |
 | Mesa | 26.3.1 | yes (`libEGL_mesa.so`, `libgallium-26.3.1.so`) | https://archive.mesa3d.org/mesa-26.3.1.tar.xz | GPG signature (Dylan Baker, `71C4B75620BC75708B4BDB254C95FAAB3EB073EC`), SHA-256 `4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961` (matches docs.mesa3d.org release notes) |
 | libdrm (static, inside Mesa) | 2.4.133 | yes | https://dri.freedesktop.org/libdrm/libdrm-2.4.133.tar.xz (Mesa's meson wrap) | SHA-256 `fc68f9d0ba2ea63c9432a299e14fea09fad7a8a66e8039fcd7802ca59f77b4f5` (checked by meson) |
 | meson, mako, markupsafe, packaging, pyyaml | 1.9.1, 1.3.10, 3.0.3, 25.0, 6.0.3 | no (Mesa build) | PyPI wheels | `pip --require-hashes`: `f824ab77…`, `baef24a5…`, `ccfcd093…`, `29572ef2…`, `0f29edc4…` |
@@ -224,6 +229,41 @@ the bionic libc/linker and system libraries from Google's own Android 15 arm64 s
 | APK | `apksigner verify`, `zipalign -c -P 16`, `aapt2 dump badging`, dexdump | Valid. All `.so` files use 16 KB pages (Android 15+). |
 | Our OpenAL | C test under qemu | Context opens in 4 ms even though AAudio never answers there; a 0.5 s buffer stops at 0.52 s; a 3-buffer stream is processed and unqueued correctly |
 | Desktop checks (Linux) | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --no-fail-fast --locked` | all pass (1069 tests); Windows/macOS run in the PR's CI |
+
+## Second session (2026-12-01)
+
+- **Launcher UI**: the desktop's sidebar and pages in the same look (colors, cards, snowflake,
+  DejaVu fonts and texts from `crates/arctic-app/locales`, in the device's language): Play,
+  Instances (create Vanilla/Fabric, delete), Accounts (Microsoft device code with copy/open
+  browser, offline in test builds, switch, remove), Logs (launcher log, each game's output,
+  latest.log, crash reports, Android's log of a crashed game; level filter, search, copy, save
+  through the system's file picker), Settings (renderer, render scale, OpenGL override,
+  memory, device). Touch sizes: 48 dp and up. A sidebar from 600 dp wide, a bottom bar below.
+  The desktop UI is egui, not a webview, so it can't be reused as-is: the Android screens are
+  Kotlin views over `crates/arctic-android/src/api.rs`, which calls the same arctic-core code
+  (accounts, instances, versions, launch preparation, the desktop's log parser).
+- **Game logs**: the game's stdout/stderr (and Mesa's messages) go to `logs/game-<instance>.log`
+  as on desktop, with `<log>.exit` holding the exit code. A game whose process vanished
+  without one gets Android's log saved next to it.
+- **Zink**: before a Zink start the runtime logs the Vulkan GPU, driver, features and the
+  extensions Zink uses. When the driver offers a lower OpenGL than the game asks for (common
+  on Mali, which has no geometry shaders), our GLFW logs what it offers and the launcher
+  starts the game once more with `MESA_GL_VERSION_OVERRIDE=3.3`, and keeps that on for the
+  device (Settings can turn it off).
+- **Versions**: natives are now per LWJGL version (`natives/lwjgl-<version>/`), picked from
+  the game's classpath. **Minecraft 26.3 replaced GLFW with SDL3** (`lwjgl-sdl`, no
+  `lwjgl-glfw` in its libraries) and needs LWJGL 3.4.3. Until we have an SDL3 for our
+  runtime, this build starts 26.1 to 26.2; "latest" means the newest of those, and a 26.3
+  instance is refused with that reason instead of crashing. SDL3 (zlib license, libsdl.org)
+  options for Burak: build upstream SDL3 with its offscreen/EGL video driver and feed it our
+  surface and input (most faithful, big), or write a small SDL3 subset the way we wrote our
+  GLFW (LWJGL binds about a thousand SDL functions; most would be stubs).
+- Verified: under qemu (softpipe), Minecraft 26.2 + Fabric + Arctic Client reaches the Arctic
+  title screen with the new natives layout and launch file. The UI ran in an x86_64 Android 12
+  emulator (software rendering, no KVM) with an x86_64 build of `libarctic_android.so`:
+  every page, offline account, Microsoft device code (Microsoft's servers reached through
+  Android's certificate verifier), Fabric instance creation, Logs, runtime unpacking and the
+  start of downloads. Not run on an arm64 device.
 
 **What's left**, roughly in order:
 

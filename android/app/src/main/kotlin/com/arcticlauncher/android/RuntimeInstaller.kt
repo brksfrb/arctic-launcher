@@ -12,13 +12,14 @@ import java.util.zip.ZipInputStream
 object RuntimeInstaller {
     fun dir(context: Context) = File(context.filesDir, "runtime")
 
-    fun ensure(context: Context, onProgress: (String) -> Unit): File {
+    /** [onProgress] gets the number of files unpacked so far (0 when it starts). */
+    fun ensure(context: Context, onProgress: (Int) -> Unit): File {
         val root = dir(context)
         val stamp = File(root, ".installed")
         val version = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode.toString() +
             "-" + context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
         if (stamp.isFile && stamp.readText() == version) return root
-        onProgress("Unpacking the Java runtime…")
+        onProgress(0)
         root.deleteRecursively()
         root.mkdirs()
         var count = 0
@@ -34,7 +35,7 @@ object RuntimeInstaller {
                         out.parentFile?.mkdirs()
                         out.outputStream().use { zip.copyTo(it) }
                         out.setReadOnly()
-                        if (++count % 200 == 0) onProgress("Unpacking the Java runtime… $count files")
+                        if (++count % 100 == 0) onProgress(count)
                     }
                 }
             }
