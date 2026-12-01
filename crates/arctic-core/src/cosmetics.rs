@@ -548,10 +548,14 @@ pub struct SharedLog<'a> {
 }
 
 /// Send a log to the staff; the answer is the short code the player gives in their ticket.
+/// An empty log is never sent: the staff would get a code that shows nothing.
 pub fn send_log(base: &str, log: &SharedLog) -> Result<String> {
     #[derive(Deserialize)]
     struct Sent {
         code: String,
+    }
+    if log.log.trim().is_empty() {
+        return Err(Error::Other("the log is empty, nothing was sent".into()));
     }
     let sent: Sent = post(
         &format!("{base}/v1/logs"),
@@ -1517,6 +1521,22 @@ pub fn cape_frames(width: u32, height: u32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_empty_log_is_never_sent() {
+        for log in ["", "  \n\t\n"] {
+            let shared = super::SharedLog {
+                launcher: "0.0.0",
+                game: "1.8.9",
+                os: "linux",
+                source: "Minecraft 1.8.9",
+                log,
+            };
+            // The base is unreachable: an attempt to send would fail with a network error instead.
+            let err = super::send_log("http://127.0.0.1:9", &shared).unwrap_err();
+            assert!(err.to_string().contains("the log is empty"), "{err}");
+        }
+    }
+
     #[test]
     fn a_refused_sign_in_is_not_asked_again_at_once() {
         let who = "https://example.invalid|test-account";
