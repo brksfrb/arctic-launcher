@@ -2039,10 +2039,16 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         .lines()
         .find_map(|line| line.strip_prefix("[Arctic diagnostics] native fault: module="));
     let module = fault.map(|s| s.split(';').next().unwrap_or(s));
-    let mut title = module.map_or_else(
-        || "Minecraft crashed in native code".to_owned(),
-        |m| format!("Minecraft crashed in native code ({m})"),
-    );
+    // Windows found the process heap damaged. The module it stopped in only noticed the damage.
+    let heap = matched[1].eq_ignore_ascii_case("C0000374");
+    let mut title = match (heap, module) {
+        (false, None) => "Minecraft crashed in native code".to_owned(),
+        (false, Some(m)) => format!("Minecraft crashed in native code ({m})"),
+        (true, None) => "Minecraft crashed in native code (Windows heap corruption)".to_owned(),
+        (true, Some(m)) => {
+            format!("Minecraft crashed in native code (Windows heap corruption, {m})")
+        }
+    };
     let owner = fault.and_then(|f| f.split("; bundled mod=").nth(1));
     if let Some(owner) = owner {
         title.push_str(&format!(" — {owner}"));
@@ -2068,11 +2074,16 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     let owner_advice = owner
         .map(|o| format!("The DLL is bundled with {o}; update that mod or try without it. "))
         .unwrap_or_default();
+    let heap_advice = if heap {
+        "Windows stopped the game because native code damaged its memory (heap corruption, 0xC0000374). The library Windows stopped in is often not the one that did the damage. "
+    } else {
+        ""
+    };
     Some((
         Diagnosis::new(
             title,
             format!(
-                "{owner_advice}{advice} No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one."
+                "{heap_advice}{owner_advice}{advice} No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one."
             ),
             Vec::new(),
         ),
@@ -4120,6 +4131,7 @@ pub fn exit_description(code: i32) -> String {
         0xC0000142 => "STATUS_DLL_INIT_FAILED",
         0xC0000135 => "STATUS_DLL_NOT_FOUND",
         0xC0000409 => "STATUS_STACK_BUFFER_OVERRUN / fail-fast",
+        0xC0000374 => "STATUS_HEAP_CORRUPTION / Windows heap corruption",
         0xCFFFFFFF => {
             "undocumented Windows exit code; hang termination or native failure, not enough evidence to distinguish"
         }
@@ -7874,7 +7886,15 @@ mod native_tests {
     fn native_modules_and_existing_crash_documents() {
         for code in [0xC0000005u32, 0xC0000409, 0xC0000374, 0xC000001D] {
             let text = format!("exit code {} (0x{code:08X})", code as i32);
-            assert!(diagnose(&text).unwrap().title.contains("native code"));
+            let d = diagnose(&text).unwrap();
+            assert!(d.title.contains("native code"));
+            let heap = code == 0xC0000374;
+            assert_eq!(d.title.contains("Windows heap corruption"), heap);
+            assert_eq!(d.detail.contains("heap corruption, 0xC0000374"), heap);
+            assert_eq!(
+                exit_description(code as i32).contains("STATUS_HEAP_CORRUPTION"),
+                heap
+            );
             for (module, advice) in [
                 ("nvoglv64.dll", "graphics driver"),
                 ("atio6axx.dll", "graphics driver"),
