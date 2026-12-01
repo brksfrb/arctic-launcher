@@ -52,11 +52,30 @@ impl ArcticApp {
                                 .strong()
                                 .color(p.error),
                         );
-                        ui.label(RichText::new(e).color(p.muted));
-                        ui.add_space(8.0);
-                        if widgets::button(ui, p, None, t!("play.try_again"), true).clicked() {
-                            self.add_account = AddAccount::Choose;
+                        let no_profile = arctic_core::auth::microsoft::is_no_xbox_profile(&e);
+                        if no_profile {
+                            ui.label(
+                                RichText::new(t!("play.no_xbox_profile_explain")).color(p.muted),
+                            );
+                            ui.add_space(4.0);
+                            ui.label(
+                                RichText::new(t!("play.no_xbox_profile_steps")).color(p.muted),
+                            );
+                        } else {
+                            ui.label(RichText::new(e).color(p.muted));
                         }
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if widgets::button(ui, p, None, t!("play.try_again"), true).clicked() {
+                                self.add_account = AddAccount::Choose;
+                            }
+                            if no_profile
+                                && widgets::button(ui, p, None, t!("play.open_xbox_com"), false)
+                                    .clicked()
+                            {
+                                let _ = open::that_detached("https://www.xbox.com/");
+                            }
+                        });
                     }
                     AddAccount::Closed => {}
                 }

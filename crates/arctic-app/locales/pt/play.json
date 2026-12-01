@@ -261,5 +261,8 @@
   "play.you_can_turn_this_off_in_settings_updates": "Você pode desligar isso em Configurações → Atualizações → \"Mostrar novidades após atualizar\".",
   "play.you_wont_see_other_players_arctic_looks": "Você não verá os visuais Arctic de outros jogadores (skins e capas) nem o menu do Arctic no jogo. Suas configurações do Arctic são mantidas. Você pode ligar de novo quando quiser.",
   "play.your_sign_in_stays_on_this_pc_encrypted": "Seu login fica neste PC, criptografado. O Arctic nunca vê sua senha.",
-  "play.arctic": "Arctic"
+  "play.arctic": "Arctic",
+  "play.no_xbox_profile_explain": "O Minecraft precisa de um perfil Xbox (uma gamertag) na sua conta Microsoft, e esta conta ainda não tem um.",
+  "play.no_xbox_profile_steps": "Entre uma vez em xbox.com com a mesma conta Microsoft e conclua a configuração da gamertag. Depois volte aqui e tente novamente.",
+  "play.open_xbox_com": "Abrir xbox.com"
 }

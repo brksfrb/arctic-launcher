@@ -261,5 +261,8 @@
   "play.you_can_turn_this_off_in_settings_updates": "Puedes desactivarlo en Ajustes → Actualizaciones → \"Mostrar novedades tras actualizar\".",
   "play.you_wont_see_other_players_arctic_looks": "No verás los aspectos de Arctic de otros jugadores (skins y capas) ni el menú de Arctic en el juego. Tus ajustes de Arctic se conservan. Puedes volver a activarlo cuando quieras.",
   "play.your_sign_in_stays_on_this_pc_encrypted": "Tu sesión se queda en este PC, cifrada. Arctic nunca ve tu contraseña.",
-  "play.arctic": "Arctic"
+  "play.arctic": "Arctic",
+  "play.no_xbox_profile_explain": "Minecraft necesita un perfil de Xbox (un gamertag) en tu cuenta de Microsoft, y esta cuenta aún no tiene uno.",
+  "play.no_xbox_profile_steps": "Inicia sesión una vez en xbox.com con la misma cuenta de Microsoft y termina de configurar el gamertag. Luego vuelve aquí e inténtalo de nuevo.",
+  "play.open_xbox_com": "Abrir xbox.com"
 }

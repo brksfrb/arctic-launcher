@@ -261,5 +261,8 @@
   "play.you_can_turn_this_off_in_settings_updates": "可在“设置 → 更新 → 更新后显示新变化”中关闭。",
   "play.you_wont_see_other_players_arctic_looks": "你将看不到其他玩家的 Arctic 外观（皮肤和披风），游戏里也没有 Arctic 菜单。你的 Arctic 设置会保留。随时可以重新开启。",
   "play.your_sign_in_stays_on_this_pc_encrypted": "登录信息加密保存在这台电脑上。Arctic 绝不会看到你的密码。",
-  "play.arctic": "Arctic"
+  "play.arctic": "Arctic",
+  "play.no_xbox_profile_explain": "Minecraft 需要你的 Microsoft 账户拥有 Xbox 个人资料（游戏标签），而此账户还没有。",
+  "play.no_xbox_profile_steps": "请用同一个 Microsoft 账户登录一次 xbox.com，并完成游戏标签设置。然后回到这里重试。",
+  "play.open_xbox_com": "打开 xbox.com"
 }
