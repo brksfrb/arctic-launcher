@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Keys;
+import com.arcticlauncher.client.MenuKey;
 import com.arcticlauncher.client.Platform;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
@@ -54,6 +55,7 @@ class PageMenuKeyTest {
 
 	@AfterEach
 	void restore() throws Exception {
+		MenuKey.set(MenuKey.DEFAULT);
 		Field f = ArcticClient.class.getDeclaredField("platform");
 		f.setAccessible(true);
 		f.set(null, oldPlatform);
@@ -69,7 +71,18 @@ class PageMenuKeyTest {
 	}
 
 	@Test
-	void theMenuKeyIsIgnoredWhileATextFieldHasTheKeyboard() {
+	void aNonTypingMenuKeyStillWorksWhileATextFieldHasTheKeyboard() {
+		Probe page = new Probe();
+		page.build();
+		page.focusField();
+		assertTrue(page.keyPressed(Keys.MENU, 0), "Right Shift types nothing, so it must still close the menu");
+		assertEquals(1, page.menuKeys);
+		assertFalse(page.typing(), "the field lets go of the keyboard");
+	}
+
+	@Test
+	void aTypingMenuKeyIsIgnoredWhileATextFieldHasTheKeyboard() {
+		MenuKey.set("key.keyboard.m");
 		Probe page = new Probe();
 		page.build();
 		page.focusField();
