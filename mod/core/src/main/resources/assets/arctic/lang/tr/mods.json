@@ -772,5 +772,7 @@
   "mods.enchant_value.piercing": "{0} hedefe kadar delip geçer",
   "mods.menu_key": "Menü tuşu",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arctic menüsünü açıp kapatan tuş.",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraft'ın Kontroller ekranında Arctic altında da var. Esc varsayılan tuşu geri getirir."
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraft'ın Kontroller ekranında Arctic altında da var. Esc varsayılan tuşu geri getirir.",
+  "mods.zoom_level": "Default zoom strength",
+  "mods.zoom_scroll_amount": "Scroll zoom amount"
 }

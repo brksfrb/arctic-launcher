@@ -772,5 +772,7 @@
   "mods.enchant_value.piercing": "Durchdringt bis zu {0} Ziele",
   "mods.menu_key": "Menütaste",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Die Taste, die das Arctic-Menü öffnet und schließt.",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Auch in Minecrafts Steuerung unter Arctic. Esc stellt die Standardtaste wieder her."
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Auch in Minecrafts Steuerung unter Arctic. Esc stellt die Standardtaste wieder her.",
+  "mods.zoom_level": "Default zoom strength",
+  "mods.zoom_scroll_amount": "Scroll zoom amount"
 }
