@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
 
 #[cfg(feature = "offline-accounts")]
 use arctic_core::Error;
@@ -28,7 +29,7 @@ pub struct ArcticState {
 #[derive(Debug, Default)]
 pub struct CosmeticCatalog {
     /// 3D cosmetics with their parsed models (items that failed are left out).
-    pub items: Vec<(cosmetic_models::Item, cosmetic_models::Geometry)>,
+    pub items: Vec<CuboidAsset>,
     /// Sculpted cosmetics (mesh-only ones, and the meshes of cuboid items that also have one).
     pub meshes: Vec<(
         cosmetic_models::MeshItem,
@@ -63,6 +64,13 @@ pub fn merge_catalog(
             error: Some(error),
         },
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct CuboidAsset {
+    pub item: cosmetic_models::Item,
+    pub geometry: Arc<cosmetic_models::Geometry>,
+    pub animation: Option<Arc<cosmetic_models::Animation>>,
 }
 
 impl ArcticState {
@@ -361,6 +369,7 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
             id: i.id.clone(),
             name: i.name.clone(),
             slot: i.slot.clone(),
+            legacy: i.legacy,
             mesh,
         })
     }));
@@ -373,19 +382,35 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
             .ok()?;
         Some((item, std::sync::Arc::new(mesh)))
     });
-    let items = in_parallel(catalog.cosmetics, |item| {
+    let items: Vec<CuboidAsset> = in_parallel(catalog.cosmetics, |item| {
         let bytes = cached(cache, &item.model, || {
             cosmetic_models::asset(base, &item.model)
         })?;
         let geometry = cosmetic_models::Geometry::parse(&bytes)
             .inspect_err(|e| log::warn!("cosmetic {}: {e}", item.id))
             .ok()?;
-        Some((item, geometry))
+        let animation = item.animation.as_ref().and_then(|hash| {
+            let bytes = cached(cache, hash, || cosmetic_models::asset(base, hash))?;
+            cosmetic_models::Animation::parse(&bytes)
+                .inspect_err(|e| log::warn!("cosmetic {} (idle): {e}", item.id))
+                .ok()
+                .map(Arc::new)
+        });
+        Some(CuboidAsset {
+            item,
+            geometry: Arc::new(geometry),
+            animation,
+        })
     });
     let textures = load_textures(
         base,
         cache,
-        items.iter().map(|(i, _)| i.texture.clone()).collect(),
+        items
+            .iter()
+            .flat_map(|asset| {
+                std::iter::once(asset.item.texture.clone()).chain(asset.item.glow.clone())
+            })
+            .collect(),
     );
     Ok(CosmeticCatalog {
         items,
@@ -566,27 +591,31 @@ mod tests {
     #[test]
     fn failed_catalog_load_keeps_assets_until_a_successful_refresh() {
         let catalog = CosmeticCatalog {
-            items: vec![(
-                Item {
+            items: vec![CuboidAsset {
+                item: Item {
                     id: "hat".into(),
                     name: "hat".into(),
                     slot: "head".into(),
                     model: "model".into(),
                     texture: "texture".into(),
+                    glow: None,
                     animation: None,
                     mesh: None,
+                    legacy: false,
                 },
-                Geometry {
+                geometry: Arc::new(Geometry {
                     texture_width: 16,
                     texture_height: 16,
                     bones: vec![],
-                },
-            )],
+                }),
+                animation: None,
+            }],
             meshes: vec![(
                 MeshItem {
                     id: "pet".into(),
                     name: "pet".into(),
                     slot: "shoulders".into(),
+                    legacy: false,
                     mesh: "mesh".into(),
                 },
                 Arc::new(Mesh {
@@ -609,7 +638,7 @@ mod tests {
         let failed = merge_catalog(good.catalog, Err("timeout".into()));
         assert_eq!(failed.error.as_deref(), Some("timeout"));
         let retained = failed.catalog.unwrap();
-        assert_eq!(retained.items[0].0.id, "hat");
+        assert_eq!(retained.items[0].item.id, "hat");
         assert_eq!(retained.meshes[0].1.images, [vec![1, 2, 3]]);
         assert_eq!(retained.textures, [("texture".into(), vec![4, 5, 6])]);
 
