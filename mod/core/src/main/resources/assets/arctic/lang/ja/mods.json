@@ -772,5 +772,7 @@
   "mods.enchant_value.piercing": "最大{0}体の対象を貫通",
   "mods.menu_key": "メニューキー",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arcticメニューを開閉するキーです。",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraftの操作設定のArcticにも表示されます。Escで初期のキーに戻ります。"
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraftの操作設定のArcticにも表示されます。Escで初期のキーに戻ります。",
+  "mods.zoom_level": "Default zoom strength",
+  "mods.zoom_scroll_amount": "Scroll zoom amount"
 }

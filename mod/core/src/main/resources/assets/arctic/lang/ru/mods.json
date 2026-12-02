@@ -772,5 +772,7 @@
   "mods.enchant_value.piercing": "Пробивает до {0} целей",
   "mods.menu_key": "Клавиша меню",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Клавиша, которая открывает и закрывает меню Arctic.",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Также в управлении Minecraft, в разделе Arctic. Esc возвращает клавишу по умолчанию."
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Также в управлении Minecraft, в разделе Arctic. Esc возвращает клавишу по умолчанию.",
+  "mods.zoom_level": "Default zoom strength",
+  "mods.zoom_scroll_amount": "Scroll zoom amount"
 }

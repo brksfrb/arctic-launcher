@@ -772,5 +772,7 @@
   "mods.enchant_value.piercing": "Atravessa até {0} alvos",
   "mods.menu_key": "Tecla do menu",
   "mods.which_key_opens_and_closes_the_arctic_menu": "A tecla que abre e fecha o menu do Arctic.",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Também nos Controles do Minecraft, em Arctic. Esc restaura a tecla padrão."
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Também nos Controles do Minecraft, em Arctic. Esc restaura a tecla padrão.",
+  "mods.zoom_level": "Default zoom strength",
+  "mods.zoom_scroll_amount": "Scroll zoom amount"
 }

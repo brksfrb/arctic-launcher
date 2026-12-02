@@ -772,5 +772,7 @@
   "mods.enchant_value.piercing": "Przebija do {0} celów",
   "mods.menu_key": "Klawisz menu",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Klawisz, który otwiera i zamyka menu Arctic.",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Także w sterowaniu Minecrafta, w sekcji Arctic. Esc przywraca domyślny klawisz."
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Także w sterowaniu Minecrafta, w sekcji Arctic. Esc przywraca domyślny klawisz.",
+  "mods.zoom_level": "Default zoom strength",
+  "mods.zoom_scroll_amount": "Scroll zoom amount"
 }

@@ -772,5 +772,7 @@
   "mods.enchant_value.piercing": "Traverse jusqu’à {0} cibles",
   "mods.menu_key": "Touche du menu",
   "mods.which_key_opens_and_closes_the_arctic_menu": "La touche qui ouvre et ferme le menu Arctic.",
-  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Aussi dans les Commandes de Minecraft, sous Arctic. Échap rétablit la touche par défaut."
+  "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Aussi dans les Commandes de Minecraft, sous Arctic. Échap rétablit la touche par défaut.",
+  "mods.zoom_level": "Default zoom strength",
+  "mods.zoom_scroll_amount": "Scroll zoom amount"
 }
