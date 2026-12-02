@@ -671,7 +671,7 @@ pub fn send_suggestion(base: &str, suggestion: &Suggestion) -> Result<Option<Sug
             "kind": suggestion.kind,
             "text": suggestion.text,
             "contact": suggestion.contact,
-            "launcher": env!("CARGO_PKG_VERSION"),
+            "launcher": crate::APP_VERSION,
             "os": std::env::consts::OS,
             "log": suggestion.log,
         }))?;

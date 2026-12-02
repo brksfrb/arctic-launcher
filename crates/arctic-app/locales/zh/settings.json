@@ -227,5 +227,6 @@
   "settings.your_picture": "你的图片…",
   "settings.your_screenshot": "你的截图",
   "settings.your_settings_instances_as_mod_lists_and_hud": "你的设置、实例（以模组列表形式）和 HUD 布局，以代码、文本或文件形式导出。绝不包含账户和密码。",
-  "settings.check_mods_for_malware": "检查模组中的恶意软件"
+  "settings.check_mods_for_malware": "检查模组中的恶意软件",
+  "settings.internal": "内部"
 }
