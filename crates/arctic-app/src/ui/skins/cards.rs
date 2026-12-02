@@ -86,6 +86,7 @@ impl ArcticApp {
             });
             ui.add_space(10.0);
         }
+        self.review_banner(ui);
         match self.skins.view {
             SkinsView::Library => self.library_header(ui),
             SkinsView::Gallery => self.gallery_header(ui),
@@ -160,20 +161,23 @@ impl ArcticApp {
             } else {
                 current.skin_key.clone()
             };
-            let key = mc_key.unwrap_or_else(|| super::MANNEQUIN.to_owned());
+            let key = mc_key.as_deref().unwrap_or(super::MANNEQUIN);
             if self.matches_search(t!("skins.minecraft_skin")) {
                 let tile = self.skin_tile(
                     ui,
-                    &key,
+                    key,
                     t!("skins.minecraft_skin"),
                     None,
                     !current.arctic_skin,
                 );
-                if tile
-                    .on_hover_text(t!("skins.your_own_minecraft_skin_for_arctic_players"))
-                    .clicked()
-                    && current.arctic_skin
-                {
+                let tile =
+                    tile.on_hover_text(t!("skins.your_own_minecraft_skin_for_arctic_players"));
+                if mc_key.is_some() {
+                    card_menu(ui, p, &tile, |ui| {
+                        self.skin_download_item(ui, key, t!("skins.minecraft_skin"));
+                    });
+                }
+                if tile.clicked() && current.arctic_skin {
                     if can_wear {
                         stop = true;
                     } else {
@@ -200,7 +204,7 @@ impl ArcticApp {
                         blocked = true;
                     }
                 }
-                tile.context_menu(|ui| self.skin_menu(ui, e));
+                card_menu(ui, p, &tile, |ui| self.skin_menu(ui, e));
             }
         });
         if stop {
@@ -213,12 +217,13 @@ impl ArcticApp {
             self.explain_wear_blocked();
         }
         ui.add_space(8.0);
-        let hint = if self.skins.library.skins.is_empty() {
-            t!("skins.drop_png_skin_files_here_add_one_with_the")
-        } else {
-            t!("skins.right_click_a_skin_to_rename_share_or_delete")
-        };
-        ui.label(RichText::new(hint).small().color(p.muted));
+        if self.skins.library.skins.is_empty() {
+            ui.label(
+                RichText::new(t!("skins.drop_png_skin_files_here_add_one_with_the"))
+                    .small()
+                    .color(p.muted),
+            );
+        }
     }
 
     /// Renaming a library skin (started from its right-click menu).
@@ -285,9 +290,21 @@ impl ArcticApp {
         if self.share_button(ui, entry) {
             ui.close();
         }
+        self.skin_download_item(ui, &format!("lib:{id}"), &entry.name);
         ui.separator();
         if ui.button(t!("skins.delete")).clicked() {
             self.remove_skin(&id);
+            ui.close();
+        }
+    }
+
+    pub(super) fn skin_download_item(&self, ui: &mut egui::Ui, key: &str, name: &str) {
+        if ui.button(t!("skins.download_as_png")).clicked() {
+            self.tasks.save_skin_png(
+                name.to_owned(),
+                self.skin_png(key),
+                key.strip_prefix("gal:").map(str::to_owned),
+            );
             ui.close();
         }
     }
@@ -334,7 +351,7 @@ impl ArcticApp {
                 },
             );
             if response.hovered() {
-                self.skins.hover = Some(Hover::Skin(key.to_owned(), variant));
+                self.skins.hover_skin(key, variant);
                 ctx.request_repaint();
             }
         }
@@ -531,8 +548,7 @@ impl ArcticApp {
                     &tf!("skins.your_cape", i = own.len() - i),
                     None,
                     active,
-                )
-                .on_hover_text(t!("skins.right_click_to_take_it_off_this_list"));
+                );
                 if r.hovered() {
                     self.skins.hover = Some(Hover::Cape(Some(key.clone())));
                     hovered_card = Some(key.clone());
@@ -544,7 +560,7 @@ impl ArcticApp {
                         blocked = true;
                     }
                 }
-                r.context_menu(|ui| {
+                card_menu(ui, p, &r, |ui| {
                     if ui.button(t!("skins.remove_from_my_capes")).clicked() {
                         forget_own = Some(hash.clone());
                         ui.close();
@@ -680,7 +696,7 @@ impl ArcticApp {
         if ids.is_empty() {
             return WornModels::default();
         }
-        let Some(entries) = self.catalog_state().map(|state| {
+        let Some(entries) = self.cosmetic_catalog().map(|state| {
             cosmetic_entries_matching(state, |id| ids.iter().any(|wanted| wanted == id))
         }) else {
             return WornModels::default();
@@ -765,8 +781,10 @@ impl ArcticApp {
 
     pub(super) fn cosmetics_body(&mut self, ui: &mut egui::Ui, section: Section) {
         let p = self.palette();
-        let Some(entries) = self.catalog_state().map(cosmetic_entries) else {
-            ui.label(RichText::new(t!("skins.cosmetics_are_loading")).color(p.muted));
+        let Some(entries) = self.cosmetic_catalog().map(cosmetic_entries) else {
+            if self.skins.cosmetic_catalog.error.is_none() {
+                ui.label(RichText::new(t!("skins.cosmetics_are_loading")).color(p.muted));
+            }
             return;
         };
         let can_wear = self.arctic_state().is_some();
@@ -784,24 +802,6 @@ impl ArcticApp {
         for on in items.iter().filter(|e| worn_ids.contains(&e.id)) {
             self.fit_controls(ui, &on.slot, &on.id, &on.name);
         }
-        // What you'd wear after clicking `item`: the rest, plus it in its slot (or nothing).
-        let after = |item: &Entry3d, worn: bool| -> Vec<String> {
-            let slot_of = |id: &String| {
-                entries
-                    .iter()
-                    .find(|e| &e.id == id)
-                    .map(|e| e.slot.as_str())
-            };
-            let mut next: Vec<String> = worn_ids
-                .iter()
-                .filter(|id| slot_of(id) != Some(item.slot.as_str()))
-                .cloned()
-                .collect();
-            if !worn {
-                next.push(item.id.clone());
-            }
-            next
-        };
         let mut pick: Option<Vec<String>> = None;
         let mut blocked = false;
         ui.horizontal_wrapped(|ui| {
@@ -809,9 +809,10 @@ impl ArcticApp {
             for entry in items {
                 let worn = worn_ids.contains(&entry.id);
                 let still = match &entry.shape {
-                    Shape3d::Cuboid(asset) => {
-                        CardModel::Cuboid(self.cuboid_preview(&ctx, asset.clone(), Fit::default()))
-                    }
+                    Shape3d::Cuboid(asset) => CardModel::Cuboid(
+                        self.cuboid_preview(&ctx, asset.clone(), Fit::default())
+                            .map(Box::new),
+                    ),
                     Shape3d::Mesh { mesh, hash } => {
                         let textures = self.mesh_textures(&ctx, hash, mesh.images.len());
                         let white = self
@@ -822,12 +823,14 @@ impl ArcticApp {
                 };
                 let r = cosmetic_card(ui, p, &still, &entry.name, worn, now);
                 if r.hovered() {
-                    self.skins.hover = Some(Hover::Cosmetics(after(entry, worn)));
+                    self.skins.hover = Some(Hover::Cosmetics(wear_after(
+                        &entries, &worn_ids, entry, worn,
+                    )));
                     ctx.request_repaint();
                 }
                 if r.clicked() {
                     if can_wear {
-                        pick = Some(after(entry, worn));
+                        pick = Some(wear_after(&entries, &worn_ids, entry, worn));
                     } else {
                         blocked = true;
                     }
@@ -904,6 +907,57 @@ impl ArcticApp {
 }
 
 // ---- Card pieces -------------------------------------------------------------------
+
+/// Keep the menu button above the card in egui's hit test so only one handles the click.
+pub(super) fn card_menu(
+    ui: &egui::Ui,
+    p: &Palette,
+    card: &egui::Response,
+    menu: impl FnOnce(&mut egui::Ui),
+) {
+    let rect = Rect::from_min_size(card.rect.right_top() + vec2(-36.0, 4.0), vec2(32.0, 32.0));
+    let label = t!("skins.card_options");
+    let button = ui
+        .interact(rect, card.id.with("options"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label);
+    button.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, button.enabled(), label)
+    });
+
+    let active = button.hovered() || button.has_focus();
+    if active {
+        ui.painter().rect_filled(rect, 8.0, p.surface_hover);
+    }
+    let color = if active || card.hovered() {
+        p.text
+    } else {
+        p.muted
+    };
+    for y in [-5.0, 0.0, 5.0] {
+        ui.painter()
+            .circle_filled(rect.center() + vec2(0.0, y), 1.5, color);
+    }
+
+    let secondary_clicked = card.secondary_clicked() || button.secondary_clicked();
+    let open = if secondary_clicked {
+        Some(egui::SetOpenCommand::Bool(true))
+    } else if button.clicked() {
+        Some(egui::SetOpenCommand::Toggle)
+    } else if card.clicked() {
+        Some(egui::SetOpenCommand::Bool(false))
+    } else {
+        None
+    };
+    let popup_id = egui::Popup::default_response_id(&button);
+    let popup = egui::Popup::menu(&button).open_memory(open);
+    let popup = if secondary_clicked || egui::Popup::position_of_id(ui.ctx(), popup_id).is_some() {
+        popup.at_pointer_fixed()
+    } else {
+        popup
+    };
+    popup.show(menu);
+}
 
 /// A card's background; returns how hovered it is (0..1, animated).
 fn card_back(ui: &egui::Ui, p: &Palette, rect: Rect, response: &egui::Response) -> f32 {
@@ -1121,12 +1175,37 @@ pub(super) enum Shape3d {
     },
 }
 
-pub(super) fn cosmetic_entries(state: &crate::skin_tasks::ArcticState) -> Vec<Entry3d> {
+/// What you'd wear after clicking `item`: the rest, plus it in its own slot (replacing what
+/// that slot held, in whichever tab it was picked), or nothing there when it is taken off.
+pub(super) fn wear_after(
+    entries: &[Entry3d],
+    worn_ids: &[String],
+    item: &Entry3d,
+    worn: bool,
+) -> Vec<String> {
+    let slot_of = |id: &String| {
+        entries
+            .iter()
+            .find(|e| &e.id == id)
+            .map(|e| e.slot.as_str())
+    };
+    let mut next: Vec<String> = worn_ids
+        .iter()
+        .filter(|id| slot_of(id) != Some(item.slot.as_str()))
+        .cloned()
+        .collect();
+    if !worn {
+        next.push(item.id.clone());
+    }
+    next
+}
+
+pub(super) fn cosmetic_entries(state: &crate::skin_tasks::CosmeticCatalog) -> Vec<Entry3d> {
     cosmetic_entries_matching(state, |_| true)
 }
 
 fn cosmetic_entries_matching(
-    state: &crate::skin_tasks::ArcticState,
+    state: &crate::skin_tasks::CosmeticCatalog,
     include: impl Fn(&str) -> bool,
 ) -> Vec<Entry3d> {
     let mut out: Vec<Entry3d> = state
@@ -1157,67 +1236,6 @@ fn cosmetic_entries_matching(
         }
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use arctic_core::cosmetic_models::{Catalog, Geometry};
-    use std::sync::Arc;
-
-    #[test]
-    fn catalog_cards_group_legacy_across_slots() {
-        let catalog: Catalog = serde_json::from_str(
-            r#"{"cosmetics":[
-                {"id":"halo","name":"Halo","slot":"head","model":"m","texture":"t","legacy":true},
-                {"id":"crown","name":"Crown","slot":"head","model":"m","texture":"t","legacy":false},
-                {"id":"ring","name":"Ring","slot":"aura","model":"m","texture":"t"}
-            ],"meshes":[{"id":"wings","name":"Wings","slot":"back","mesh":"m","legacy":true}]}"#,
-        )
-        .unwrap();
-        let geometry = Arc::new(
-            Geometry::parse(
-                br#"{"minecraft:geometry":[{"description":{"texture_width":32,"texture_height":32},
-                    "bones":[{"name":"head","pivot":[0,24,0],"cubes":[{"origin":[-4,34,-5],"size":[8,1,1],"uv":[0,0]}]}]}]}"#,
-            )
-            .unwrap(),
-        );
-        let state = crate::skin_tasks::ArcticState {
-            look: Default::default(),
-            presets: vec![],
-            textures: vec![],
-            items: catalog
-                .cosmetics
-                .into_iter()
-                .map(|item| CuboidAsset {
-                    item,
-                    geometry: geometry.clone(),
-                    animation: None,
-                })
-                .collect(),
-            meshes: catalog
-                .meshes
-                .into_iter()
-                .map(|item| {
-                    let mesh = arctic_core::cosmetic_models::mesh::sample_glb();
-                    let mesh = arctic_core::cosmetic_models::mesh::parse(&mesh).unwrap();
-                    (item, Arc::new(mesh))
-                })
-                .collect(),
-        };
-        let entries = cosmetic_entries(&state);
-        let ids = |section| {
-            entries
-                .iter()
-                .filter(|entry| entry.section() == section)
-                .map(|entry| entry.id.as_str())
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(ids(Section::Legacy), ["wings", "halo"]);
-        assert_eq!(ids(Section::Slot("head")), ["crown"]);
-        assert_eq!(ids(Section::Slot("aura")), ["ring"]);
-        assert!(ids(Section::Slot("back")).is_empty());
-    }
 }
 
 /// What the preview wears: cuboid cosmetics and sculpted ones.
@@ -1251,7 +1269,7 @@ impl WornCuboid {
 
 /// What a cosmetic card draws.
 enum CardModel {
-    Cuboid(Option<WornCuboid>),
+    Cuboid(Option<Box<WornCuboid>>),
     Mesh(std::sync::Arc<Mesh>, Vec<egui::TextureId>, egui::TextureId),
 }
 
@@ -1314,4 +1332,250 @@ fn cosmetic_card(
     );
     worn_frame(ui, p, rect, worn);
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arctic_core::cosmetic_models::{Catalog, Geometry};
+    use egui::{Event, Modifiers, PointerButton, RawInput};
+    use std::sync::Arc;
+
+    /// A catalog as the server sends it (`model`/`texture`/`mesh` are placeholders): cuboid
+    /// items for `cosmetics`, sculpted ones for `meshes`.
+    fn fixture(json: &str) -> crate::skin_tasks::CosmeticCatalog {
+        let catalog: Catalog = serde_json::from_str(json).unwrap();
+        let geometry = Arc::new(
+            Geometry::parse(
+                br#"{"minecraft:geometry":[{"description":{"texture_width":32,"texture_height":32},
+                    "bones":[{"name":"head","pivot":[0,24,0],"cubes":[{"origin":[-4,34,-5],"size":[8,1,1],"uv":[0,0]}]}]}]}"#,
+            )
+            .unwrap(),
+        );
+        crate::skin_tasks::CosmeticCatalog {
+            textures: vec![],
+            items: catalog
+                .cosmetics
+                .into_iter()
+                .map(|item| CuboidAsset {
+                    item,
+                    geometry: geometry.clone(),
+                    animation: None,
+                })
+                .collect(),
+            meshes: catalog
+                .meshes
+                .into_iter()
+                .map(|item| {
+                    let mesh = arctic_core::cosmetic_models::mesh::sample_glb();
+                    let mesh = arctic_core::cosmetic_models::mesh::parse(&mesh).unwrap();
+                    (item, Arc::new(mesh))
+                })
+                .collect(),
+        }
+    }
+
+    fn ids_in(entries: &[Entry3d], section: Section) -> Vec<&str> {
+        entries
+            .iter()
+            .filter(|entry| entry.section() == section)
+            .map(|entry| entry.id.as_str())
+            .collect()
+    }
+
+    const MIXED: &str = r#"{"cosmetics":[
+        {"id":"halo","name":"Halo","slot":"head","model":"m","texture":"t","legacy":true},
+        {"id":"crown","name":"Crown","slot":"head","model":"m","texture":"t","legacy":false},
+        {"id":"ring","name":"Ring","slot":"aura","model":"m","texture":"t"},
+        {"id":"old_cape","name":"Old cape","slot":"cape","model":"m","texture":"t","legacy":true},
+        {"id":"old_aura","name":"Old aura","slot":"aura","model":"m","texture":"t","legacy":true}
+    ],"meshes":[{"id":"wings","name":"Wings","slot":"back","mesh":"m","legacy":true},
+                {"id":"seraph","name":"Seraph","slot":"back","mesh":"m"}]}"#;
+
+    #[test]
+    fn catalog_cards_group_legacy_across_slots() {
+        let entries = cosmetic_entries(&fixture(MIXED));
+        // Every legacy item is in the Legacy tab, whatever its slot; sculpted ones first.
+        assert_eq!(
+            ids_in(&entries, Section::Legacy),
+            ["wings", "halo", "old_cape", "old_aura"]
+        );
+        // The slot tabs hold only current items.
+        assert_eq!(ids_in(&entries, Section::Slot("head")), ["crown"]);
+        assert_eq!(ids_in(&entries, Section::Slot("aura")), ["ring"]);
+        assert_eq!(ids_in(&entries, Section::Slot("back")), ["seraph"]);
+        assert!(ids_in(&entries, Section::Slot("cape")).is_empty());
+        // Nothing is dropped or listed twice.
+        assert_eq!(entries.len(), 7);
+    }
+
+    #[test]
+    fn rail_counts_match_the_tabs() {
+        let catalog = fixture(MIXED);
+        let counts = super::super::panels::section_counts(&catalog);
+        let entries = cosmetic_entries(&catalog);
+        for section in [
+            Section::Legacy,
+            Section::Slot("head"),
+            Section::Slot("aura"),
+            Section::Slot("back"),
+            Section::Slot("cape"),
+        ] {
+            assert_eq!(
+                counts.get(&section).copied().unwrap_or(0),
+                ids_in(&entries, section).len(),
+                "{section:?}"
+            );
+        }
+        assert_eq!(counts[&Section::Legacy], 4);
+    }
+
+    #[test]
+    fn clicking_in_legacy_wears_in_the_items_real_slot() {
+        let entries = cosmetic_entries(&fixture(MIXED));
+        let entry = |id: &str| entries.iter().find(|e| e.id == id).unwrap();
+        let owned = |ids: &[&str]| ids.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Wearing a legacy head item replaces the current head item, leaves other slots alone.
+        assert_eq!(
+            wear_after(&entries, &owned(&["crown", "ring"]), entry("halo"), false),
+            owned(&["ring", "halo"])
+        );
+        // Wearing a legacy aura replaces the current aura only.
+        assert_eq!(
+            wear_after(
+                &entries,
+                &owned(&["crown", "ring"]),
+                entry("old_aura"),
+                false
+            ),
+            owned(&["crown", "old_aura"])
+        );
+        // Clicking the worn legacy item takes it off.
+        assert_eq!(
+            wear_after(&entries, &owned(&["halo", "ring"]), entry("halo"), true),
+            owned(&["ring"])
+        );
+        // A current item replaces a worn legacy one in the same slot.
+        assert_eq!(
+            wear_after(&entries, &owned(&["halo"]), entry("crown"), false),
+            owned(&["crown"])
+        );
+        // A worn id the catalog doesn't know (removed, or failed to load) is kept, not lost.
+        assert_eq!(
+            wear_after(&entries, &owned(&["mystery", "halo"]), entry("ring"), false),
+            owned(&["mystery", "halo", "ring"])
+        );
+    }
+
+    /// The real server catalog (arctic-server `assets/cosmetics.json`), when pointed at by
+    /// `ARCTIC_SERVER_COSMETICS`: the 82 items before round 7 are legacy and everything
+    /// after them is not, each is reachable in exactly one tab, one item per slot on wear.
+    #[test]
+    fn server_catalog_legacy_split() {
+        let Ok(path) = std::env::var("ARCTIC_SERVER_COSMETICS") else {
+            return;
+        };
+        let raw: Vec<serde_json::Value> =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        let cut = raw
+            .iter()
+            .position(|v| v["id"] == "glacier_core_cape")
+            .unwrap();
+        assert_eq!(cut, 82);
+        let catalog = fixture(
+            &serde_json::json!({"cosmetics": raw.iter().map(|v| {
+                let mut v = v.clone();
+                v["model"] = "m".into();
+                v["texture"] = "t".into();
+                v
+            }).collect::<Vec<_>>()})
+            .to_string(),
+        );
+        let entries = cosmetic_entries(&catalog);
+        assert_eq!(entries.len(), raw.len());
+        let legacy = ids_in(&entries, Section::Legacy);
+        let expected: Vec<&str> = raw[..cut]
+            .iter()
+            .map(|v| v["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(legacy, expected);
+        for v in &raw[cut..] {
+            let e = entries.iter().find(|e| v["id"] == e.id.as_str()).unwrap();
+            assert!(matches!(e.section(), Section::Slot(_)));
+        }
+        let counts = super::super::panels::section_counts(&catalog);
+        assert_eq!(counts[&Section::Legacy], 82);
+        assert_eq!(counts.values().sum::<usize>(), raw.len());
+    }
+
+    #[test]
+    fn card_options_open_without_clicking_the_card() {
+        for palette in [
+            &crate::theme::LIGHT,
+            &crate::theme::DARK,
+            &crate::theme::DEFAULT,
+        ] {
+            for size in [SKIN_CARD, CAPE_CARD] {
+                for (button, on_options, opens_menu) in [
+                    (PointerButton::Primary, true, true),
+                    (PointerButton::Secondary, false, true),
+                    (PointerButton::Secondary, true, true),
+                    (PointerButton::Primary, false, false),
+                ] {
+                    let ctx = egui::Context::default();
+                    crate::theme::apply(&ctx, palette);
+                    let mut rect = Rect::ZERO;
+                    let mut card_clicked = false;
+                    let mut menu_open = false;
+                    let mut frame = |events| {
+                        let raw = RawInput {
+                            screen_rect: Some(Rect::from_min_size(
+                                pos2(0.0, 0.0),
+                                vec2(640.0, 480.0),
+                            )),
+                            events,
+                            ..Default::default()
+                        };
+                        let mut output = ctx.run_ui(raw, |ui| {
+                            let (card_rect, card) =
+                                ui.allocate_exact_size(size.into(), Sense::click());
+                            card_clicked |= card.clicked();
+                            card_menu(ui, palette, &card, |ui| {
+                                menu_open = true;
+                                let _ = ui.button("Menu item");
+                            });
+                            rect = card_rect;
+                        });
+                        output.textures_delta.clear();
+                        rect
+                    };
+                    frame(vec![]);
+                    let rect = frame(vec![]);
+                    let pos = if on_options {
+                        rect.right_top() + vec2(-20.0, 20.0)
+                    } else {
+                        rect.center()
+                    };
+                    frame(vec![Event::PointerMoved(pos)]);
+                    for pressed in [true, false] {
+                        frame(vec![Event::PointerButton {
+                            pos,
+                            button,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        }]);
+                    }
+                    frame(vec![]);
+                    assert_eq!(
+                        menu_open, opens_menu,
+                        "button {button:?}, options {on_options}"
+                    );
+                    assert_eq!(
+                        card_clicked,
+                        button == PointerButton::Primary && !on_options
+                    );
+                }
+            }
+        }
+    }
 }

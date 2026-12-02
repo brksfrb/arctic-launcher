@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.Keys;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.BrandMark;
 import com.arcticlauncher.client.gfx.Gfx;
@@ -234,6 +235,19 @@ final class ModsScreen extends Page {
 		return true;
 	}
 
+	/**
+	 * Esc closes the menu even while the search has the keyboard: any typed
+	 * character (a "/" pressed with Right Shift) focuses it on its own, and
+	 * Esc only leaving the search made the menu feel stuck.
+	 */
+	@Override
+	public boolean keyPressed(int key, int nativeKey) {
+		if (key == Keys.ESCAPE && typing()) {
+			focus(null);
+		}
+		return super.keyPressed(key, nativeKey);
+	}
+
 	/** Typing anywhere starts a search (like Lunar's). */
 	@Override
 	public boolean charTyped(int codepoint) {
@@ -244,7 +258,7 @@ final class ModsScreen extends Page {
 	}
 
 	@Override
-	protected boolean rightShift() {
+	protected boolean menuKey() {
 		close();
 		return true;
 	}

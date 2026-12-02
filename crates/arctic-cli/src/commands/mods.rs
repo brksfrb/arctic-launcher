@@ -53,8 +53,13 @@ pub fn run(ctx: &Ctx, command: &ModsCommand) -> Result<i32> {
             instance,
             state,
         } => {
-            let (dir, _) = folders(ctx, &instances::find(&ctx.dirs, instance)?);
+            let inst = instances::find(&ctx.dirs, instance)?;
             let on = state == "on";
+            // Mods in the Arctic instance are set aside at launch; they can't be turned back on.
+            if on {
+                mods::builtin::ensure_allows_user_mods(&inst)?;
+            }
+            let (dir, _) = folders(ctx, &inst);
             mods::set_enabled(&dir, file, on)?;
             ctx.out.emit(
                 json!({"event": "toggled", "file": file, "enabled": on}),
@@ -102,6 +107,7 @@ fn check(ctx: &Ctx, inst: &Instance) -> Result<i32> {
 /// The instance, which must have a mod loader.
 fn modded(ctx: &Ctx, query: &str) -> Result<Instance> {
     let inst = instances::find(&ctx.dirs, query)?;
+    mods::builtin::ensure_allows_user_mods(&inst)?;
     if inst.loader.kind().is_none() || inst.version.is_none() {
         return Err(Error::Other(format!("{} has no mod loader", inst.name)));
     }

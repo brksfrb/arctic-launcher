@@ -56,6 +56,8 @@ pub(super) struct SearchHit {
     #[serde(default)]
     pub icon_url: Option<String>,
     #[serde(default)]
+    pub featured_gallery: Option<String>,
+    #[serde(default)]
     pub categories: Vec<String>,
     #[serde(default, rename = "versions")]
     pub game_versions: Vec<String>,
@@ -81,6 +83,7 @@ impl SearchHit {
             downloads: self.downloads,
             follows: self.follows,
             icon_url: non_empty(self.icon_url),
+            featured_gallery: non_empty(self.featured_gallery),
             categories: self.categories,
             game_versions: self.game_versions,
         }
@@ -203,6 +206,24 @@ pub(super) fn pick_version<'a>(
                 .cmp(&channel_rank(&b.version_type))
                 .then_with(|| b.date_published.cmp(&a.date_published))
         })
+}
+
+/// Every compatible version, best first (the order `pick_version` chooses by).
+pub(super) fn ranked_versions<'a>(
+    versions: &'a [Version],
+    loaders: &[&str],
+    game_version: &str,
+) -> Vec<&'a Version> {
+    let mut ranked: Vec<&Version> = versions
+        .iter()
+        .filter(|v| v.is_compatible(loaders, game_version) && v.primary_file().is_some())
+        .collect();
+    ranked.sort_by(|a, b| {
+        channel_rank(&a.version_type)
+            .cmp(&channel_rank(&b.version_type))
+            .then_with(|| b.date_published.cmp(&a.date_published))
+    });
+    ranked
 }
 
 /// Loaders whose mods run on `loader`. Quilt loads Fabric mods, which is

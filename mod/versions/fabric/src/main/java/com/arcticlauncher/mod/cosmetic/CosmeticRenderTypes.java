@@ -1,4 +1,5 @@
 //#if MC >= 1.21.11 && MC < 26.1
+// i18n-ignore-file: shader defines and uniform names, not text
 package com.arcticlauncher.mod.cosmetic;
 
 import com.arcticlauncher.mod.mixin.RenderTypeInvoker;

@@ -1,6 +1,7 @@
 //! Application state and event handling. Layout lives in `ui/`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -134,6 +135,8 @@ pub enum UpdateState {
 }
 
 pub struct ArcticApp {
+    #[cfg(windows)]
+    pub(crate) build_signature: crate::build_signature::BuildSignature,
     /// Launcher-wide layout (shared downloads, caches).
     pub(crate) root: DataDirs,
     pub(crate) profiles: ProfileStore,
@@ -168,6 +171,8 @@ pub struct ArcticApp {
     pub(crate) performance_off_confirm: Option<String>,
     /// Instance whose Arctic Client (or Arctic mod) is about to be turned off (asks first).
     pub(crate) client_off_confirm: Option<String>,
+    pub(crate) reports: crate::ui::suggest::Reports,
+    pub(crate) suggestion_sending: std::collections::HashSet<std::path::PathBuf>,
     /// The suggest-a-feature form, while it's open.
     pub(crate) suggest: Option<crate::ui::suggest::SuggestForm>,
     pub(crate) profile_dialog: ProfileDialog,
@@ -186,6 +191,7 @@ pub struct ArcticApp {
     pub(crate) runs: crate::runs::Runs,
     pub(crate) launcher_log: Vec<LogLine>,
     pub(crate) launcher_log_seen: u64,
+    pub(crate) launcher_archive: Option<(PathBuf, Vec<LogLine>)>,
     /// Filtered line indices for the Logs tab, and what they were built for.
     pub(crate) log_cache: Option<(crate::ui::LogViewKey, Vec<usize>)>,
     pub(crate) log_source: LogSource,
@@ -235,6 +241,7 @@ pub struct ArcticApp {
     pub(crate) close_prompt: bool,
     /// "Launch Minecraft to join this server?" is up for this address.
     pub(crate) join_confirm: Option<String>,
+    pub(crate) mod_malware_warnings: VecDeque<crate::tasks::ModMalwareWarning>,
     /// That dialog's "Don't show again" box.
     pub(crate) join_confirm_never: bool,
     /// "Play this world?" is up (a world never starts from one click).
@@ -281,6 +288,24 @@ impl ArcticApp {
         );
         bridge.set_voice(voice.clone());
         tasks.load_manifest();
+        // Use the instances already loaded for this profile. The cached manifest
+        // supplies the default only if Play has no saved selection yet.
+        let prefetch_dirs = dirs.clone();
+        let instances: Vec<_> = std::iter::once(&data.instance)
+            .chain(&data.custom_instances)
+            .cloned()
+            .collect();
+        let selected_game = data.settings.last_version.clone();
+        std::thread::spawn(move || {
+            let game = selected_game.or_else(|| {
+                VersionManifest::cached(&prefetch_dirs).map(|manifest| manifest.latest.release)
+            });
+            arctic_core::launch::prefetch_fabric_loaders(
+                &prefetch_dirs,
+                &instances,
+                game.as_deref(),
+            );
+        });
         // A game that crashed or was killed leaves its unfinished replay recording
         // behind: clear them (nothing the launcher started is running yet).
         let sweep_dirs = dirs.clone();
@@ -300,6 +325,8 @@ impl ArcticApp {
             };
         let intro = data.settings.intro && !startup.no_intro;
         let mut app = Self {
+            #[cfg(windows)]
+            build_signature: crate::build_signature::BuildSignature::start(&root, &cc.egui_ctx),
             splash: Splash::new(intro),
             applied_theme: None,
             theme_fade: None,
@@ -329,6 +356,7 @@ impl ArcticApp {
             open_flushed: std::time::Instant::now(),
             close_prompt: false,
             join_confirm: None,
+            mod_malware_warnings: VecDeque::new(),
             join_confirm_never: false,
             world_confirm: None,
             software_gl: false,
@@ -356,12 +384,14 @@ impl ArcticApp {
             tab_history: Vec::new(),
             accounts: AccountStore::default(),
             faces: HashMap::new(),
-            instance: Instance::vanilla_default(),
+            instance: Instance::arctic_default(),
             manifest: ManifestState::Loading,
             add_account: AddAccount::Closed,
             remove_confirm: None,
             performance_off_confirm: None,
             client_off_confirm: None,
+            reports: Default::default(),
+            suggestion_sending: Default::default(),
             suggest: None,
             profile_dialog: ProfileDialog::Closed,
             inst: InstancesUi::default(),
@@ -374,6 +404,7 @@ impl ArcticApp {
             runs: crate::runs::Runs::default(),
             launcher_log: Vec::new(),
             launcher_log_seen: 0,
+            launcher_archive: None,
             log_cache: None,
             log_source: LogSource::Launcher,
             log_min_level: Level::Debug,
@@ -490,6 +521,7 @@ impl ArcticApp {
         self.bridge.update(&self.accounts, &self.tasks);
         self.runs.clear();
         self.log_cache = None;
+        self.load_suggestion_reports();
         // Instance pages and mod listings belong to the old profile.
         self.inst = InstancesUi::default();
         // Theme is per profile: force a re-apply on the next frame.
@@ -799,9 +831,10 @@ impl ArcticApp {
         let ManifestState::Ready(manifest) = &self.manifest else {
             return;
         };
-        // Vanilla follows the Play-tab version; custom instances pin theirs.
+        // Arctic follows the Play-tab version; custom instances pin theirs (one without, a
+        // pure-vanilla default kept from before Arctic with no version picked yet, follows it too).
         let instance = self.selected_instance().clone();
-        let version_id = if instance.is_default() {
+        let version_id = if instance.is_default() || instance.version.is_none() {
             self.settings.last_version.clone()
         } else {
             instance.version.clone()
@@ -1120,14 +1153,29 @@ impl ArcticApp {
                 }
             }
             Event::LaunchProgress(id, snapshot) => self.on_launch_progress(id, snapshot, now),
+            Event::ModMalwareWarning(warning) => {
+                crate::window::show();
+                self.mod_malware_warnings.push_back(warning);
+            }
+            Event::LaunchCancelled(id) => {
+                self.runs.cancel(id);
+                self.bridge.forget_launch(id);
+                if matches!(self.log_source, LogSource::Game(run) if run == id) {
+                    self.log_source = self
+                        .runs
+                        .latest()
+                        .map_or(LogSource::Launcher, |run| LogSource::Game(run.id));
+                }
+            }
             Event::UpdateProgress(p) => {
                 if let UpdateState::Installing { done, total, .. } = &mut self.update {
                     (*done, *total) = (p.bytes_done, p.bytes_total);
                 }
             }
-            Event::AccountRefreshed(account) => {
-                self.accounts.upsert(account);
-                self.save_accounts();
+            Event::AccountRefreshed { previous, fresh } => {
+                if self.accounts.replace_refreshed(&previous, fresh) {
+                    self.save_accounts();
+                }
             }
             Event::Launched(id, result) => {
                 let result = result.map(|(game, log_file, version, java)| {
@@ -1203,10 +1251,16 @@ impl ArcticApp {
             | Event::Retargeted(..)
             | Event::LoaderChecked(..)
             | Event::LoaderSwitched(..)
+            | Event::HubBanner(..)
             | Event::ModIcon(..)
             | Event::ModGalleryImage(..)) => self.on_instances_event(e, ctx),
             Event::Share(id, event) => self.on_share_event(id, event),
             Event::WorldsDone(id, result) => self.on_worlds_done(id, result),
+            Event::OfflineLaunch => self.toasts.push(
+                crate::toasts::Kind::Info,
+                t!("tasks.offline"),
+                t!("tasks.offline_launch_hint"),
+            ),
             Event::PickerMissing => self.toasts.push(
                 crate::toasts::Kind::Error,
                 t!("tasks.no_file_picker_on_this_system"),
@@ -1238,6 +1292,7 @@ impl ArcticApp {
             Event::ChatSent(result) => self.on_chat_sent(result),
             Event::ChatImage(id, result) => self.on_chat_image(ctx, id, result),
             Event::ChatNew(after, result) => self.on_chat_new(after, result),
+            Event::PublicServerIcon(address, png) => self.on_public_server_icon(ctx, address, png),
             Event::PublicServers(list) => self.on_public_servers(list),
             Event::ServerSubmitted(result) => self.on_server_submitted(result),
             Event::Bedrock(e) => self.on_bedrock_event(e),
@@ -1280,15 +1335,21 @@ impl ArcticApp {
             Event::ShareImported(result) => self.on_share_imported(result, now),
             Event::ShareModsLookedUp(id, result) => self.on_share_mods_looked_up(&id, result),
             e @ (Event::SkinAccount(..)
+            | Event::MinecraftSkinSynced(..)
             | Event::PlayerSkin(..)
             | Event::SkinFile(..)
+            | Event::SkinPngSaved(..)
             | Event::ArcticLook(..)
+            | Event::ArcticLookSaved(..)
             | Event::ArcticCatalog(..)
             | Event::CapeFile(..)
+            | Event::CapeGif(..)
             | Event::OptifineCape(..)
             | Event::Gallery(..)
             | Event::GalleryTaken(..)
-            | Event::GalleryDone(..)) => self.on_skins_event(e),
+            | Event::GalleryDone(..)
+            | Event::GalleryShared(..)
+            | Event::GalleryReview(..)) => self.on_skins_event(e),
             Event::CrashReportSent(result) => match result {
                 Ok(()) => self.toasts.push(
                     Kind::Success,
@@ -1299,7 +1360,10 @@ impl ArcticApp {
                     .toasts
                     .push(Kind::Error, t!("tasks.couldnt_send_the_report"), e),
             },
-            Event::SuggestionSent(result) => self.on_suggestion_sent(result),
+            Event::SuggestionSent(profile, result) => self.on_suggestion_sent(&profile, result),
+            Event::SuggestionReplies(request, updates, failed) => {
+                self.on_suggestion_replies(request, updates, failed);
+            }
             Event::LogSent(result) => self.on_log_sent(result, ctx),
             Event::UpdateChecked(result) => self.on_update_checked(result),
             Event::ProxyTested(proxy, result) => self.on_proxy_tested(proxy, result),
@@ -1432,6 +1496,7 @@ impl eframe::App for ArcticApp {
         if std::mem::take(&mut self.maximize_pending) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
         }
+        self.tick_minecraft_skin_sync(ctx);
         self.window_and_tray(ctx, frame);
         if self.world_purge_at.elapsed() >= WORLD_PURGE_EVERY {
             self.purge_world_trash();
@@ -1487,6 +1552,8 @@ impl eframe::App for ArcticApp {
         self.update_theme(&ctx, frame);
         crate::zoom::apply(&ctx, self.settings.interface_size);
         self.go_back(&ctx);
+        #[cfg(windows)]
+        self.build_signature.poll();
         self.shell(ui);
         self.splash.show(&ctx, self.palette());
         self.autosave_settings(&ctx);

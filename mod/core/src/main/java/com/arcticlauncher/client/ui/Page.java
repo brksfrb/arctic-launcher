@@ -2,6 +2,7 @@ package com.arcticlauncher.client.ui;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Keys;
+import com.arcticlauncher.client.MenuKey;
 import com.arcticlauncher.client.gfx.Backdrop;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
@@ -264,8 +265,14 @@ public abstract class Page {
 				focusNext();
 				return true;
 			}
-			// Typing (Right Shift is just Shift here).
-			return focused.keyPressed(key) || key == Keys.RIGHT_SHIFT;
+			// A menu key that types (a rebound "M") just types here. One that doesn't (Right Shift)
+			// would otherwise be dead while a field has the keyboard, and typing "/" at the same
+			// moment focuses the search, leaving the menu with no way to close it.
+			if (key == Keys.MENU && !MenuKey.types(MenuKey.current())) {
+				focus(null);
+				return menuKey();
+			}
+			return focused.keyPressed(key);
 		}
 		if (key == Keys.TAB) {
 			focusNext();
@@ -282,8 +289,8 @@ public abstract class Page {
 				return true;
 			}
 		}
-		if (key == Keys.RIGHT_SHIFT) {
-			return rightShift();
+		if (key == Keys.MENU) {
+			return menuKey();
 		}
 		return false;
 	}
@@ -293,8 +300,8 @@ public abstract class Page {
 		return focused != null;
 	}
 
-	/** Right Shift: opens the Arctic menu over this page. */
-	protected boolean rightShift() {
+	/** The menu key: opens the Arctic menu over this page. */
+	protected boolean menuKey() {
 		ArcticClient.platform().openPageOver(ArcticClient.arcticMenu());
 		return true;
 	}

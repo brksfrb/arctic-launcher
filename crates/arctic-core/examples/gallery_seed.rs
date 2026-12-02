@@ -19,7 +19,7 @@ fn main() {
     for entry in Library::load(&dir).unwrap().skins {
         let png = Library::read_png(&dir, &entry.id).unwrap();
         match cosmetics::gallery_share(&base, &token, &png, entry.variant, &entry.name) {
-            Ok(()) => println!("shared {}", entry.name),
+            Ok(_) => println!("shared {}", entry.name),
             Err(e) => println!("{}: {e}", entry.name),
         }
     }

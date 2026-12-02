@@ -12,7 +12,7 @@ use crate::theme;
 use crate::toasts::Kind;
 use crate::widgets;
 use crate::{t, tf, tn};
-const ICON: f32 = 36.0;
+pub(super) const ICON: f32 = 36.0;
 
 /// Where an instance's "look for newer mods" stands.
 pub(crate) enum UpdateState {
@@ -29,13 +29,19 @@ impl ArcticApp {
             self.inst.mod_filter = (instance.id.clone(), String::new());
         }
         let mods_dir = instance.game_dir(&self.dirs).join("mods");
+        // The Arctic instance takes no mods of the player's: what's there is kept, but off.
+        let builtin = instance.is_default();
         self.add_dropped_mods(ui, &instance.id, &mods_dir);
         let state = self.inst.mod_scans.get(&instance.id);
         let data = state.and_then(|s| s.data.clone());
         let error = state.and_then(|s| s.error.clone());
         let files = data.as_ref().map_or(&[][..], |d| d.files.as_slice());
         crate::widgets::row(ui, |ui| {
-            let enabled = files.iter().filter(|f| f.enabled).count();
+            let enabled = if builtin {
+                0
+            } else {
+                files.iter().filter(|f| f.enabled).count()
+            };
             if data.is_none() && error.is_none() {
                 ui.spinner();
                 ui.label(RichText::new(t!("instances.loading_mods")).color(p.muted));
@@ -50,19 +56,21 @@ impl ArcticApp {
                 );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::button(ui, p, Some(Icon::Plus), t!("instances.add_mods"), true)
-                    .clicked()
+                if !builtin
+                    && widgets::button(ui, p, Some(Icon::Plus), t!("instances.add_mods"), true)
+                        .clicked()
                 {
                     self.inst.page = InstancePage::Browse;
                 }
-                if widgets::button(
-                    ui,
-                    p,
-                    Some(Icon::Folder),
-                    t!("instances.open_folder"),
-                    false,
-                )
-                .clicked()
+                if !builtin
+                    && widgets::button(
+                        ui,
+                        p,
+                        Some(Icon::Folder),
+                        t!("instances.open_folder"),
+                        false,
+                    )
+                    .clicked()
                 {
                     let _ = std::fs::create_dir_all(&mods_dir);
                     let _ = open::that_detached(&mods_dir);
@@ -72,6 +80,7 @@ impl ArcticApp {
                     Some(UpdateState::Checking | UpdateState::Applying)
                 );
                 if !busy
+                    && !builtin
                     && instance.loader.kind().is_some()
                     && widgets::button(
                         ui,
@@ -117,8 +126,15 @@ impl ArcticApp {
         if data.is_none() {
             return;
         }
-        self.mod_updates_card(ui, instance);
-        self.clash_card(ui, instance);
+        if builtin {
+            self.arctic_no_mods_card(ui, !files.is_empty());
+        } else {
+            self.mod_updates_card(ui, instance);
+            self.clash_card(ui, instance);
+        }
+        if files.is_empty() && builtin {
+            return;
+        }
         if files.is_empty() {
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -174,11 +190,12 @@ impl ArcticApp {
             visible_rows(ui, matches.len(), |ui, row| {
                 let file = matches[row];
                 ui.push_id((&instance.id, &file.file_name, file.enabled), |ui| {
-                    changed |= self.mod_row(ui, file, &mods_dir, &index);
+                    changed |= self.mod_row(ui, file, &mods_dir, &index, builtin);
                 });
             });
         });
         if changed {
+            self.note_mod_change(&instance.id);
             self.refresh_mods(&instance.id);
         }
     }
@@ -288,6 +305,14 @@ impl ArcticApp {
     ) -> bool {
         let is_jar =
             |p: &std::path::Path| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("jar"));
+        if self.instance.is_default() && id == self.instance.id {
+            // The Arctic instance takes no mods: a dropped jar is refused, not copied.
+            if ui.input(|i| i.raw.dropped_files.iter().any(|f| is_jar(f.path()))) {
+                self.toasts
+                    .push(Kind::Error, t!("instances.arctic_no_mods"), "");
+            }
+            return false;
+        }
         if ui.input(|i| {
             i.raw
                 .hovered_files
@@ -336,6 +361,7 @@ impl ArcticApp {
             }
         }
         if added > 0 {
+            self.note_mod_change(id);
             self.toasts.push(
                 Kind::Success,
                 if added == 1 {
@@ -350,6 +376,32 @@ impl ArcticApp {
         added > 0
     }
 
+    /// The note on the Arctic instance's Mods tab, with a way to start the Fabric instance it
+    /// points to (the new-instance dialog opens on Fabric with the Arctic Client on).
+    fn arctic_no_mods_card(&mut self, ui: &mut egui::Ui, has_set_aside: bool) {
+        let p = self.palette();
+        theme::card(p).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(t!("instances.arctic_no_mods")).color(p.text));
+            if has_set_aside {
+                ui.label(RichText::new(t!("instances.arctic_mods_set_aside")).color(p.muted));
+            }
+            ui.add_space(6.0);
+            if widgets::button(
+                ui,
+                p,
+                Some(Icon::Plus),
+                t!("instances.arctic_no_mods_button"),
+                false,
+            )
+            .clicked()
+            {
+                self.open_create_dialog();
+            }
+        });
+        ui.add_space(8.0);
+    }
+
     /// One installed mod. Returns true if the folder changed.
     fn mod_row(
         &mut self,
@@ -357,9 +409,12 @@ impl ArcticApp {
         file: &ModFile,
         mods_dir: &std::path::Path,
         index: &std::path::Path,
+        builtin: bool,
     ) -> bool {
         let p = self.palette();
         let mut changed = false;
+        // Set aside at launch, so shown off whatever the file is called right now.
+        let shown_on = file.enabled && !builtin;
         ui.horizontal(|ui| {
             let icon_url = file.tracked.as_ref().and_then(|m| m.icon_url.clone());
             mod_icon(ui, self, icon_url.as_deref());
@@ -372,7 +427,7 @@ impl ArcticApp {
                         .tracked
                         .as_ref()
                         .map_or(file.file_name.as_str(), |m| m.title.as_str());
-                    let color = if file.enabled { p.text } else { p.muted };
+                    let color = if shown_on { p.text } else { p.muted };
                     ui.add(egui::Label::new(RichText::new(title).strong().color(color)).truncate())
                         .on_hover_text(title);
                     let detail = match &file.tracked {
@@ -399,8 +454,10 @@ impl ArcticApp {
                         ),
                     }
                 }
-                let mut enabled = file.enabled;
-                if widgets::switch(ui, p, &mut enabled)
+                let mut enabled = shown_on;
+                if builtin {
+                    ui.label(RichText::new(t!("instances.off")).color(p.muted));
+                } else if widgets::switch(ui, p, &mut enabled)
                     .on_hover_text(if enabled { "On" } else { t!("instances.off") })
                     .changed()
                 {
@@ -443,14 +500,23 @@ pub(super) fn mod_icon(ui: &mut egui::Ui, app: &mut ArcticApp, url: Option<&str>
 
 /// Use the page's existing scroll area, but only create widgets and request
 /// icons for visible rows. The full height keeps its scrollbar accurate.
-fn visible_rows(ui: &mut egui::Ui, count: usize, mut draw: impl FnMut(&mut egui::Ui, usize)) {
-    if count == 0 {
-        return;
-    }
+fn visible_rows(ui: &mut egui::Ui, count: usize, draw: impl FnMut(&mut egui::Ui, usize)) {
     let text_height = ui.text_style_height(&egui::TextStyle::Body)
         + ui.text_style_height(&egui::TextStyle::Small)
         + ui.spacing().item_spacing.y;
     let height = ICON.max(text_height) + 12.0;
+    visible_rows_with_height(ui, count, height, draw);
+}
+
+pub(super) fn visible_rows_with_height(
+    ui: &mut egui::Ui,
+    count: usize,
+    height: f32,
+    mut draw: impl FnMut(&mut egui::Ui, usize),
+) {
+    if count == 0 {
+        return;
+    }
     let (rect, _) = ui.allocate_exact_size(
         vec2(ui.available_width(), count as f32 * height),
         Sense::hover(),

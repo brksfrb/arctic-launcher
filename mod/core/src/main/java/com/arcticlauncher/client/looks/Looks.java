@@ -160,7 +160,7 @@ public final class Looks {
 		this.baseUrl = baseUrl;
 		this.token = token;
 		this.waitingForLauncher = token == null;
-		this.cosmetics = new Cosmetics(platform, baseUrl);
+		this.cosmetics = new Cosmetics(platform, baseUrl, player -> isMe(player) || knownArctic(player));
 	}
 
 	public Cosmetics cosmetics() {
@@ -458,7 +458,7 @@ public final class Looks {
 		}
 	}
 
-	/** The player's Arctic look, or null. Queues lookups as needed. */
+	/** The local player's look, or a remote player's look while on Arctic. Queues lookups as needed. */
 	public Look lookFor(UUID player) {
 		// Asked for every player every frame: the UUID's text only when someone is hidden.
 		if (!config.showCosmetics || !config.hiddenPlayers.isEmpty() && config.hiddenPlayers.contains(player.toString())) {
@@ -485,14 +485,14 @@ public final class Looks {
 			return look == null ? new Look(null, false, previewCape ? capeTrying : null, trying, true, now,
 					tryFits != null ? tryFits : java.util.Collections.<String, Fit>emptyMap())
 					: new Look(look.skin, look.slim, previewCape ? capeTrying : look.cape, trying, look.arctic, look.fetched,
-							tryFits != null ? tryFits : look.fits);
+							tryFits != null ? tryFits : look.fits, look.badgeStyle, look.badgeRole);
 		}
 		if (previewCape) {
 			return look == null ? new Look(null, false, capeTrying,
 					java.util.Collections.<String>emptyList(), true, now)
-					: new Look(look.skin, look.slim, capeTrying, look.cosmetics, look.arctic, look.fetched, look.fits, look.badgeStyle);
+					: new Look(look.skin, look.slim, capeTrying, look.cosmetics, look.arctic, look.fetched, look.fits, look.badgeStyle, look.badgeRole);
 		}
-		return look == null || look.isEmpty() ? null : look;
+		return look == null || (!mine && !look.arctic) || look.isEmpty() ? null : look;
 	}
 
 	/**
@@ -512,7 +512,7 @@ public final class Looks {
 		}
 		return look == null
 				? new Look(null, false, hash, java.util.Collections.<String>emptyList(), false, System.currentTimeMillis())
-				: new Look(look.skin, look.slim, hash, look.cosmetics, look.arctic, look.fetched, look.fits, look.badgeStyle);
+				: new Look(look.skin, look.slim, hash, look.cosmetics, look.arctic, look.fetched, look.fits, look.badgeStyle, look.badgeRole);
 	}
 
 	/** A cape from somewhere other than Arctic's server (OptiFine's): registered, never downloaded from the server. */
@@ -537,6 +537,14 @@ public final class Looks {
 		return look != null && look.arctic;
 	}
 
+	/** The server-assigned role from the cached look. */
+	public String badgeRole(UUID player) {
+		if (player == null) return null;
+		Look look = players.get(player);
+		if (look == null || System.currentTimeMillis() - look.fetched > TimeUnit.SECONDS.toMillis(20)) pending.add(player);
+		return look == null ? null : look.badgeRole;
+	}
+
 	/** Badges share the looks cache but refresh promptly when another wearer changes their choice. */
 	public int badgeStyle(UUID player) {
 		if (player == null) return 0;
@@ -547,6 +555,36 @@ public final class Looks {
 			refresh(player);
 		}
 		return look == null ? 0 : look.badgeStyle;
+	}
+
+	/** Whether this player is on Arctic by the cache alone. Never queues a lookup (for rows drawn every frame that must not cause traffic). */
+	public boolean peekArctic(UUID player) {
+		Look look = players.get(player);
+		return look != null && look.arctic;
+	}
+
+	/** Whether an answer for this player is cached (Arctic or not). Never queues a lookup. */
+	public boolean hasAnswer(UUID player) {
+		return players.containsKey(player);
+	}
+
+	/**
+	 * Unlisted entries (tab list plugins' hidden real players and stand-ins): asked about once when first seen, and again
+	 * only after {@link #TTL_MS}, not on the 20 second schedule listed players have.
+	 */
+	public void expectSlow(java.util.Collection<UUID> players) {
+		long now = System.currentTimeMillis();
+		for (UUID player : players) {
+			if (player == null) {
+				continue;
+			}
+			Look look = this.players.get(player);
+			if (look == null) {
+				want(player);
+			} else if (now - look.fetched > TTL_MS) {
+				refresh(player);
+			}
+		}
 	}
 
 	private static long othersTtl(Look look) {
@@ -638,7 +676,7 @@ public final class Looks {
 		UUID me = platform.playerId();
 		long now = System.currentTimeMillis();
 		players.put(me, mine == null ? new Look(null, false, null, ids, true, now)
-				: new Look(mine.skin, mine.slim, mine.cape, ids, mine.arctic, now, mine.fits, mine.badgeStyle));
+				: new Look(mine.skin, mine.slim, mine.cape, ids, mine.arctic, now, mine.fits, mine.badgeStyle, mine.badgeRole));
 		version.incrementAndGet();
 		if (busy) {
 			nextCosmetics = ids;
@@ -710,9 +748,13 @@ public final class Looks {
 			return hash + "/0";
 		}
 		Integer fps = capeFps.get(hash);
-		long frameMs = 1000L / (fps == null ? DEFAULT_CAPE_FPS : fps);
-		long frame = (System.currentTimeMillis() / frameMs) % frames;
-		return hash + "/" + frame;
+		return hash + "/" + capeFrameAt(System.currentTimeMillis(), frames,
+				fps == null ? DEFAULT_CAPE_FPS : fps);
+	}
+
+	/** Scale milliseconds before dividing so fractional frame durations do not accumulate drift. */
+	static long capeFrameAt(long timeMs, int frames, int fps) {
+		return (timeMs * fps / 1000L) % frames;
 	}
 
 	/** Frames in a cape image: 1 plain, more when animated, 0 if invalid. */
@@ -817,7 +859,7 @@ public final class Looks {
 		Look old = players.get(player);
 		Long seen = arcticSeen.get(player);
 		if (old != null && old.arctic && seen != null && now - seen < ARCTIC_GRACE_MS) {
-			return new Look(old.skin, old.slim, old.cape, old.cosmetics, true, now, old.fits, old.badgeStyle);
+			return new Look(old.skin, old.slim, old.cape, old.cosmetics, true, now, old.fits, old.badgeStyle, old.badgeRole);
 		}
 		arcticSeen.remove(player);
 		return fresh;
@@ -837,7 +879,7 @@ public final class Looks {
 		JsonElement arctic = o.get("arctic");
 		boolean onArctic = arctic != null && arctic.isJsonPrimitive() && arctic.getAsJsonPrimitive().isBoolean() && arctic.getAsBoolean();
 		return new Look(skin, "slim".equals(stringField(o, "model")), cape, Cosmetics.worn(o.get("cosmetics")), onArctic, now,
-				Fit.parse(o.get("fit")), parseBadgeStyle(o.get("badge_style")));
+				Fit.parse(o.get("fit")), parseBadgeStyle(o.get("badge_style")), stringField(o, "badge_role"));
 	}
 
 	/** Only integer JSON numbers are styles: strings, fractions and huge numbers use the default. */

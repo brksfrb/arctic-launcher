@@ -7,9 +7,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * The brand the game tells servers it is. A Vanilla instance runs on Fabric underneath, which
- * says "fabric"; the launcher asks for "vanilla" there, so servers' anti-cheat doesn't take
- * a plain Vanilla player for a modded client.
+ * The brand the game tells servers it is. Only a truly mod-free Vanilla instance (which still
+ * runs on Fabric underneath) gets "vanilla" from the launcher. Anything with the Arctic Client,
+ * performance mods, shaders, extras or a loader sets no override and sends its real loader brand.
  */
 @Mixin(ClientBrandRetriever.class)
 abstract class ClientBrandMixin {

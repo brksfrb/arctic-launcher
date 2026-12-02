@@ -6,16 +6,20 @@
 //! too (untracked). Disabled mods are renamed to `*.jar.disabled`, which is
 //! what loaders ignore.
 
+mod breaks;
+pub mod builtin;
 pub mod datapack;
 pub mod discovery;
+pub mod duplicates;
 mod exact;
 mod files;
 mod identify;
 mod index;
+pub mod malware;
 pub mod modpack;
 mod modrinth;
-mod oneconfig;
 pub mod pack_groups;
+pub mod pack_index;
 pub mod pack_preview;
 pub mod packs;
 pub mod performance;
@@ -60,7 +64,7 @@ pub enum SortBy {
 }
 
 /// What kind of Modrinth project to search for.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum ProjectType {
     #[default]
     Mod,
@@ -128,6 +132,7 @@ pub struct ProjectHit {
     pub downloads: u64,
     pub follows: u64,
     pub icon_url: Option<String>,
+    pub featured_gallery: Option<String>,
     pub categories: Vec<String>,
     /// Minecraft versions tagged on the project's files.
     pub game_versions: Vec<String>,
@@ -179,6 +184,17 @@ pub struct ProjectDetail {
     pub gallery: Vec<GalleryImage>,
 }
 
+impl ProjectDetail {
+    /// The featured gallery thumbnail, or the first gallery thumbnail if none is featured.
+    pub fn banner_url(&self) -> Option<&str> {
+        self.gallery
+            .iter()
+            .find(|image| image.featured)
+            .or_else(|| self.gallery.first())
+            .map(|image| image.url.as_str())
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct GalleryImage {
     pub url: String,
@@ -207,9 +223,9 @@ pub fn project_detail(id: &str) -> Result<ProjectDetail> {
     Ok(project)
 }
 
-/// Gallery images share the URL-keyed disk cache, with a larger download limit.
+/// Gallery images use a URL-keyed disk cache with a larger download limit and a total size cap.
 pub fn gallery_image(url: &str, cache_dir: &Path) -> Result<Vec<u8>> {
-    files::cached_image(url, cache_dir, 20 * 1024 * 1024)
+    files::cached_image(url, cache_dir, 20 * 1024 * 1024, Some(256 * 1024 * 1024))
 }
 
 /// A Modrinth mod installed into an instance (from `mods.json`).
@@ -317,15 +333,41 @@ fn install_selected(
     };
     let plan = match version_id {
         Some(id) => resolve::resolve_version(id, target, &installed, &source)?,
-        None => resolve::resolve(project_id, target, &installed, &source)?,
+        None => {
+            let mut plan = resolve::resolve(project_id, target, &installed, &source)?;
+            settle_breaks(&mut plan, mods_dir, target, &source);
+            plan
+        }
     };
     let (mods, jobs) = prepare(&plan, mods_dir)?;
     let mods = with_project_info(mods);
 
     download_all("Downloading mods", jobs, progress)?;
-    let updated = record(&current, &mods, mods_dir)?;
-    updated.save(index)?;
+    finish_install(&current, &mods, mods_dir, index, progress)?;
     Ok(mods)
+}
+
+/// After the downloads: record the mods in the index, then move other copies
+/// of the same mods (old versions, hand-added jars) to the backup folder and
+/// drop them from the index too.
+fn finish_install(
+    current: &ModIndex,
+    mods: &[InstalledMod],
+    mods_dir: &Path,
+    index: &Path,
+    progress: Progress,
+) -> Result<()> {
+    record(current, mods, mods_dir)?.save(index)?;
+    let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
+    let removed = duplicates::remove_leftovers(mods_dir, &backup, mods);
+    if !removed.is_empty() {
+        // The jars are already moved: a failed index write must not turn the install into an error.
+        if let Err(e) = removed.forget_in(index, mods_dir) {
+            log::warn!("mod index after removing duplicates: {e}");
+        }
+        progress(ProgressInfo::stage(&removed.notice()));
+    }
+    Ok(())
 }
 
 /// A project that couldn't be installed, and why.
@@ -345,14 +387,14 @@ pub fn install_many(
     progress(ProgressInfo::stage("Finding mods"));
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
-    let (plan, failed) = plan_many(projects, game_version, loader, &installed);
+    let (plan, failed) = plan_many(projects, game_version, loader, &installed, mods_dir);
     if plan.is_empty() {
         return Ok((Vec::new(), failed));
     }
     let (mods, jobs) = prepare(&plan, mods_dir)?;
     let mods = with_project_info(mods);
     download_all("Downloading mods", jobs, progress)?;
-    record(&current, &mods, mods_dir)?.save(index)?;
+    finish_install(&current, &mods, mods_dir, index, progress)?;
     Ok((mods, failed))
 }
 
@@ -370,7 +412,7 @@ pub fn updates_waiting(
 ) -> Result<Option<bool>> {
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
-    let (plan, failed) = plan_many(projects, game_version, loader, &installed);
+    let (plan, failed) = plan_many(projects, game_version, loader, &installed, mods_dir);
     if failed
         .iter()
         .any(|(_, e)| matches!(e, crate::Error::Http(_)))
@@ -420,7 +462,7 @@ pub fn available_updates(
         return Ok(Vec::new());
     }
     let installed = installed_projects(&current, mods_dir);
-    let (plan, _failed) = plan_many(&projects, game_version, loader, &installed);
+    let (plan, _failed) = plan_many(&projects, game_version, loader, &installed, mods_dir);
     let mut updates: Vec<ModUpdate> = plan
         .iter()
         .filter_map(|planned| {
@@ -447,6 +489,7 @@ fn plan_many(
     game_version: &str,
     loader: LoaderKind,
     installed: &HashSet<String>,
+    mods_dir: &Path,
 ) -> (Vec<Planned>, Vec<Failed>) {
     let loaders = modrinth::compatible_loaders(loader, game_version);
     let target = Target {
@@ -454,12 +497,14 @@ fn plan_many(
         game_version,
         loader_name: loader.label(),
     };
+    let offline = crate::net::offline::context();
     let results: Vec<(String, Result<Vec<Planned>>)> = std::thread::scope(|s| {
         let handles: Vec<_> = projects
             .iter()
             .map(|project| {
                 let loaders = &loaders;
                 s.spawn(move || {
+                    let _offline = offline.enter();
                     let source = resolve::Modrinth {
                         loaders,
                         game_version,
@@ -492,7 +537,26 @@ fn plan_many(
             Err(e) => failed.push((project, e)),
         }
     }
+    let source = resolve::Modrinth {
+        loaders: &loaders,
+        game_version,
+    };
+    settle_breaks(&mut plan, mods_dir, target, &source);
     (plan, failed)
+}
+
+/// Move planned versions off ones that declare they break (or are broken by) another planned
+/// version or a jar already in `mods_dir`; see [`breaks`].
+fn settle_breaks(
+    plan: &mut [Planned],
+    mods_dir: &Path,
+    target: Target,
+    source: &dyn resolve::VersionSource,
+) {
+    let inspect = breaks::JarFacts::new(mods_dir);
+    let installed = crate::crash_conflicts::scan(mods_dir);
+    breaks::settle(plan, &installed, target, source, &inspect);
+    inspect.save();
 }
 
 /// Jars in `mods_dir`, joined with the tracking info from `index`.
@@ -540,6 +604,11 @@ pub fn icon(url: &str, cache_dir: &Path) -> Result<Vec<u8>> {
 /// Path of an instance's mod index.
 pub fn index_path(instance_dir: &Path) -> PathBuf {
     instance_dir.join("mods.json")
+}
+
+/// Read the tracked projects without inspecting any JAR contents.
+pub fn tracked_projects(mods_dir: &Path, index: &Path) -> Result<HashSet<String>> {
+    Ok(installed_projects(&ModIndex::load(index)?, mods_dir))
 }
 
 // ---------------------------------------------------------------- helpers

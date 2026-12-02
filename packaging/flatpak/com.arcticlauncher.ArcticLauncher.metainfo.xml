@@ -13,7 +13,8 @@
     game versions, mod loaders, modpacks, skins and playing with friends.</p>
     <p>Keep separate instances with their own mods and settings. Arctic downloads
     the Java runtime and game files each instance needs.</p>
-    <p>Arctic Launcher is not affiliated with Mojang Studios or Microsoft.</p>
+    <p>Arctic Launcher is not affiliated with Mojang Studios or Microsoft.
+    NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.</p>
   </description>
   <launchable type="desktop-id">com.arcticlauncher.ArcticLauncher.desktop</launchable>
   <provides><binary>arctic-launcher</binary><binary>arctic</binary></provides>

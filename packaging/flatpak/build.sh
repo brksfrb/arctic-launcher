@@ -28,6 +28,7 @@ install -Dm755 "$input/arctic" "$build/files/bin/arctic"
 install -Dm644 "$input/icon.png" "$build/files/share/icons/hicolor/256x256/apps/$app.png"
 install -Dm644 "$here/$app.desktop" "$build/files/share/applications/$app.desktop"
 install -Dm644 "$here/../../LICENSE" "$build/files/share/licenses/$app/LICENSE"
+install -Dm644 "$here/../../THIRD_PARTY_NOTICES" "$build/files/share/licenses/$app/THIRD_PARTY_NOTICES"
 # Minecraft's narrator loads Flite dynamically; it is not in the base runtime.
 mkdir -p "$build/files/lib"
 cp -a /usr/lib/x86_64-linux-gnu/libflite*.so* "$build/files/lib/"

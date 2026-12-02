@@ -198,3 +198,13 @@ pub(super) fn minecraft_profiles(scan: &mut Scan, root: &Path) {
 pub(super) fn sklauncher_4(scan: &mut Scan, base: &Path) {
     sklauncher::v4_in(scan, base);
 }
+
+#[cfg(test)]
+pub(super) fn fastclient_scan(
+    scan: &mut Scan,
+    home: Option<&Path>,
+    data_dir: Option<&Path>,
+    launcher_dirs: &[PathBuf],
+) {
+    clients::fastclient_in(scan, home, data_dir, launcher_dirs);
+}

@@ -270,6 +270,17 @@ pub fn button(
     label: &str,
     primary: bool,
 ) -> Response {
+    button_with_height(ui, p, icon, label, primary, BUTTON_HEIGHT)
+}
+
+fn button_with_height(
+    ui: &mut Ui,
+    p: &Palette,
+    icon: Option<Icon>,
+    label: &str,
+    primary: bool,
+    height: f32,
+) -> Response {
     let (fg, bg) = if primary {
         (p.on_accent, p.accent)
     } else {
@@ -279,7 +290,7 @@ pub fn button(
         .painter()
         .layout_no_wrap(label.to_owned(), FontId::proportional(14.0), fg);
     let icon_w = if icon.is_some() { 22.0 } else { 0.0 };
-    let size = vec2(galley.size().x + icon_w + 28.0, BUTTON_HEIGHT);
+    let size = vec2(galley.size().x + icon_w + 28.0, height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let hover = ui
         .ctx()
@@ -345,11 +356,33 @@ pub fn hover_card(ui: &mut Ui, p: &Palette, size: Vec2, selected: bool) -> (Rect
 
 /// Heading + optional subtitle used at the top of every tab.
 pub fn page_header(ui: &mut Ui, p: &Palette, title: &str, subtitle: &str) {
+    page_title(ui, p, title);
+    page_subtitle(ui, p, subtitle);
+}
+
+pub fn page_header_with_action(
+    ui: &mut Ui,
+    p: &Palette,
+    title: &str,
+    subtitle: &str,
+    action: impl FnOnce(&mut Ui),
+) {
+    ui.horizontal(|ui| {
+        page_title(ui, p, title);
+        action(ui);
+    });
+    page_subtitle(ui, p, subtitle);
+}
+
+fn page_title(ui: &mut Ui, p: &Palette, title: &str) {
     ui.label(
         egui::RichText::new(title)
             .font(crate::fonts::heading(30.0))
             .color(p.text),
     );
+}
+
+fn page_subtitle(ui: &mut Ui, p: &Palette, subtitle: &str) {
     if !subtitle.is_empty() {
         ui.label(egui::RichText::new(subtitle).color(p.muted));
     }
@@ -483,6 +516,46 @@ fn paint_emblem_with_hover(
 
 /// Height of text fields, and of controls placed next to them.
 pub const FIELD_HEIGHT: f32 = 36.0;
+
+/// Text button as tall as a text field.
+pub fn field_button(ui: &mut Ui, p: &Palette, label: &str, primary: bool) -> Response {
+    button_with_height(ui, p, None, label, primary, FIELD_HEIGHT)
+}
+
+/// Single-line dropdown as tall as a text field.
+pub fn field_combo(ui: &mut Ui, combo: egui::ComboBox, items: impl FnOnce(&mut Ui)) -> Response {
+    ui.scope(|ui| {
+        ui.spacing_mut().interact_size.y = FIELD_HEIGHT;
+        ui.spacing_mut().button_padding.y = 9.0;
+        combo.truncate().show_ui(ui, items).response
+    })
+    .inner
+}
+
+/// A selectable choice button whose size is the same idle, hovered and selected. egui's frame adds
+/// its stroke width to the button's size, so the hover/selected outline would grow it (and an idle
+/// outline, as in `lift_controls`, shrinks the idle padding); the button reserves the widest
+/// outline's room in both width and height instead.
+pub fn choice_button(ui: &mut Ui, selected: bool, text: &str) -> Response {
+    let style = ui.style();
+    let font = egui::TextStyle::Button.resolve(style);
+    let stroke = style
+        .visuals
+        .widgets
+        .hovered
+        .bg_stroke
+        .width
+        .max(style.visuals.widgets.active.bg_stroke.width)
+        .max(style.visuals.selection.stroke.width);
+    let pad = style.spacing.button_padding;
+    let text_size = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER)
+        .size();
+    // Whole points, so the text's own sub-point rounding can't make the outlined states wider.
+    let min = (text_size + 2.0 * (pad + vec2(stroke, stroke))).ceil();
+    ui.add(egui::Button::selectable(selected, text).min_size(min))
+}
 
 /// A row as tall as a text field, with its contents vertically centered
 /// (so a label lines up with the field next to it).
@@ -881,5 +954,67 @@ mod modal_combo_tests {
             dialog.is_finite() && screen.contains_rect(dialog),
             "dialog is bigger than the window: {dialog:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod choice_button_tests {
+    use eframe::egui::{self, Event, Pos2, Rect, vec2};
+
+    use super::{choice_button, lift_controls};
+    use crate::theme;
+
+    /// Sizes of an unselected and a selected choice button, with the pointer at `pointer`.
+    fn sizes(ctx: &egui::Context, lifted: bool, pointer: Option<Pos2>) -> [Rect; 2] {
+        let mut rects = [Rect::ZERO; 2];
+        for _ in 0..3 {
+            let mut raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+                ..Default::default()
+            };
+            if let Some(pos) = pointer {
+                raw.events = vec![Event::PointerMoved(pos)];
+            }
+            let mut output = ctx.run_ui(raw, |ui| {
+                let p = theme::palette(arctic_core::settings::ThemeMode::Default);
+                theme::apply(ui.ctx(), p);
+                if lifted {
+                    lift_controls(ui, p);
+                }
+                ui.horizontal(|ui| {
+                    rects[0] = choice_button(ui, false, "YouTube").rect;
+                    rects[1] = choice_button(ui, true, "YouTube").rect;
+                });
+            });
+            output.textures_delta.clear();
+        }
+        rects
+    }
+
+    /// Hovering or picking a choice must not resize it (or move its neighbours), with the
+    /// onboarding's outlined idle controls and with the plain Settings style.
+    #[test]
+    fn choice_button_keeps_its_size_idle_hovered_and_selected() {
+        for lifted in [true, false] {
+            let ctx = egui::Context::default();
+            crate::fonts::install_ui(&ctx);
+            let [idle, selected] = sizes(&ctx, lifted, None);
+            assert_eq!(
+                idle.size(),
+                selected.size(),
+                "selected resized (lifted {lifted})"
+            );
+            let [hovered, selected_after] = sizes(&ctx, lifted, Some(idle.center()));
+            assert_eq!(idle, hovered, "hover resized or moved it (lifted {lifted})");
+            assert_eq!(
+                selected, selected_after,
+                "neighbour moved (lifted {lifted})"
+            );
+            let [_, hovered_selected] = sizes(&ctx, lifted, Some(selected.center()));
+            assert_eq!(
+                selected, hovered_selected,
+                "hovering the selected one (lifted {lifted})"
+            );
+        }
     }
 }

@@ -274,7 +274,7 @@ public final class LegacyPlatform implements Platform {
 	public void scrollScreen(double amount) {
 		// Only Arctic's screens: the game's read the wheel straight from LWJGL.
 		if (mc().currentScreen instanceof LegacyPageScreen) {
-			((LegacyPageScreen) mc().currentScreen).scrollBy(amount > 0 ? 1 : -1);
+			((LegacyPageScreen) mc().currentScreen).scrollBy(amount);
 		}
 	}
 
@@ -347,6 +347,23 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public String keyName(int nativeKey) {
 		return LegacyKeys.name(nativeKey);
+	}
+
+	@Override
+	public String menuKeyBinding() {
+		return LegacyKeys.name(LegacyKeys.menuBinding().getCode());
+	}
+
+	@Override
+	public void setMenuKeyBinding(String key) {
+		KeyBinding binding = LegacyKeys.menuBinding();
+		int code = LegacyKeys.code(key);
+		if (binding.getCode() == code) {
+			return;
+		}
+		binding.setCode(code);
+		KeyBinding.updateKeysByCode();
+		mc().options.save();
 	}
 
 	@Override
@@ -1239,6 +1256,23 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public void knownPlayers(java.util.Map<UUID, String> known) {
+		known.clear();
+		if (mc().getNetworkHandler() == null) {
+			return;
+		}
+		for (PlayerListEntry entry : mc().getNetworkHandler().getPlayerList()) {
+			if (entry.getProfile() != null && entry.getProfile().getId() != null) {
+				known.put(entry.getProfile().getId(), entry.getProfile().getName());
+			}
+		}
+		UUID self = worldPlayerId();
+		if (self != null) {
+			known.put(self, playerName());
+		}
+	}
+
+	@Override
 	public int playerCount() {
 		return mc().getNetworkHandler() == null ? -1 : mc().getNetworkHandler().getPlayerList().size();
 	}
@@ -1698,6 +1732,22 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public UUID playerId() {
 		return mc().getSession().getProfile().getId();
+	}
+
+	@Override
+	public boolean offlineSession() {
+		net.minecraft.client.util.Session session = mc().getSession();
+		//#if MC == 1.8.9
+		return "0".equals(session.getAccessToken())
+				|| session.getAccountType() == net.minecraft.client.util.Session.AccountType.LEGACY;
+		//#else
+		return "0".equals(session.getAccessToken());
+		//#endif
+	}
+
+	@Override
+	public boolean isCurrentSessionToken(String token) {
+		return token.equals(mc().getSession().getAccessToken());
 	}
 
 	@Override
