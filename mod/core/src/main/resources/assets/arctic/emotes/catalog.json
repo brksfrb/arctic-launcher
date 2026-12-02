@@ -1,0 +1,10 @@
+[
+  {"id": "backflip", "name": "Backflip", "animation": "backflip.animation.json"},
+  {"id": "shrug", "name": "Shrug", "animation": "shrug.animation.json"},
+  {"id": "dab", "name": "Dab", "animation": "dab.animation.json"},
+  {"id": "fist_pump", "name": "Fist Pump", "animation": "fist_pump.animation.json"},
+  {"id": "shiver", "name": "Shiver", "animation": "shiver.animation.json"},
+  {"id": "snow_angel", "name": "Snow Angel", "animation": "snow_angel.animation.json"},
+  {"id": "hard_laugh", "name": "Hard Laugh", "animation": "hard_laugh.animation.json"},
+  {"id": "guard_salute", "name": "Guard Salute", "animation": "guard_salute.animation.json"}
+]

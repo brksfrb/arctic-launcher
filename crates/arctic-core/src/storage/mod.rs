@@ -52,7 +52,7 @@ pub fn root_source() -> Result<RootSource> {
     if let Some(dir) = std::env::var_os(DATA_DIR_ENV) {
         return Ok(RootSource::Env(dir.into()));
     }
-    let exe_dir = std::env::current_exe()
+    let exe_dir = current_launcher_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf));
     if let Some(exe_dir) = exe_dir
@@ -61,6 +61,45 @@ pub fn root_source() -> Result<RootSource> {
         return Ok(RootSource::Portable(exe_dir.join("data")));
     }
     Ok(location::from_choice(location::default_root()?))
+}
+
+/// Host path to the running AppImage file when launched from an AppImage on Linux.
+pub fn running_appimage_path() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    resolve_appimage_path(
+        &exe,
+        std::env::var_os("APPIMAGE").as_deref(),
+        std::env::var_os("APPDIR").as_deref(),
+    )
+}
+
+/// Real launcher path: `$APPIMAGE` when running from an AppImage, otherwise [`std::env::current_exe`].
+pub fn current_launcher_exe() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    Ok(resolve_appimage_path(
+        &exe,
+        std::env::var_os("APPIMAGE").as_deref(),
+        std::env::var_os("APPDIR").as_deref(),
+    )
+    .unwrap_or(exe))
+}
+
+fn resolve_appimage_path(
+    exe: &Path,
+    appimage: Option<&std::ffi::OsStr>,
+    appdir: Option<&std::ffi::OsStr>,
+) -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        let _ = (exe, appimage, appdir);
+        return None;
+    }
+    let appimage = appimage.filter(|v| !v.is_empty())?;
+    let appdir = appdir.filter(|v| !v.is_empty())?;
+    if !exe.starts_with(Path::new(appdir)) {
+        return None;
+    }
+    let path = PathBuf::from(appimage);
+    path.is_file().then_some(path)
 }
 
 /// A portable-mode marker sits in `exe_dir`.
@@ -378,5 +417,40 @@ mod tests {
         let scoped = d.with_profile("p");
         scoped.ensure().unwrap();
         assert!(scoped.instances().is_dir() && scoped.logs().is_dir());
+    }
+
+    #[test]
+    fn appimage_resolution_requires_matching_appdir_and_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let mount = dir.path().join("mount");
+        let mounted_bin = mount.join("usr/bin/arctic-launcher");
+        let appimage = dir.path().join("arctic-launcher-linux-x64.AppImage");
+        std::fs::write(&appimage, b"appimage").unwrap();
+
+        let outside = Path::new("/usr/bin/arctic");
+        assert_eq!(
+            resolve_appimage_path(outside, Some(appimage.as_os_str()), Some(mount.as_os_str())),
+            None
+        );
+
+        let missing = dir.path().join("missing.AppImage");
+        assert_eq!(
+            resolve_appimage_path(
+                &mounted_bin,
+                Some(missing.as_os_str()),
+                Some(mount.as_os_str())
+            ),
+            None
+        );
+
+        let expected = cfg!(target_os = "linux").then_some(appimage.clone());
+        assert_eq!(
+            resolve_appimage_path(
+                &mounted_bin,
+                Some(appimage.as_os_str()),
+                Some(mount.as_os_str())
+            ),
+            expected
+        );
     }
 }

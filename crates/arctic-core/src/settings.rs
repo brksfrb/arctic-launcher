@@ -136,7 +136,7 @@ pub struct Settings {
     /// 0 is Auto (a little smaller on crowded screens, see arctic-app's zoom.rs).
     pub interface_size: u16,
     /// Laptops with two graphics cards: run the game on the high-performance
-    /// one (Windows' per-program choice; one the player made is kept).
+    /// one (Windows' per-program choice or Linux PRIME offload; one the player made is kept).
     pub high_performance_gpu: bool,
     /// Proximity voice chat.
     pub voice: VoiceSettings,

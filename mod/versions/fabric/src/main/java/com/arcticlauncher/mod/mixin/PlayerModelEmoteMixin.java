@@ -182,7 +182,7 @@ abstract class PlayerModelEmoteMixin {
 			return false;
 		}
 		Cosmetics.Playing playing = ArcticClient.looks().cosmetics().playingFor(id);
-		Animation animation = playing == null ? null : playing.emote.animation;
+		Animation animation = playing == null ? null : playing.animation();
 		if (animation == null) {
 			return false;
 		}

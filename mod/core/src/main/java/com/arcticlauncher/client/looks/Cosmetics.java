@@ -5,11 +5,16 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -70,14 +75,20 @@ public final class Cosmetics {
 		public final String id;
 		public final String name;
 		final String file;
+		final String resource;
 		public volatile Animation animation;
 		volatile boolean requested;
 		volatile int attempts;
 
 		Emote(String id, String name, String file) {
+			this(id, name, file, null);
+		}
+
+		Emote(String id, String name, String file, String resource) {
 			this.id = id;
 			this.name = name;
 			this.file = file;
+			this.resource = resource;
 		}
 	}
 
@@ -85,37 +96,57 @@ public final class Cosmetics {
 	public static final class Playing {
 		public final Emote emote;
 		public final long since;
+		final boolean local;
+		volatile long serverElapsed;
 		/** Held at this many seconds (self-test screenshots), or below 0 to play on. */
 		private final float held;
+		/** When graceful outro playback started (<= 0 when not in outro). */
+		private final long outroSince;
+		private volatile Animation active;
 
 		Playing(Emote emote, long since) {
-			this(emote, since, -1f);
+			this(emote, since, false, 0L, -1f, 0L, null);
 		}
 
-		private Playing(Emote emote, long since, float held) {
+		private Playing(Emote emote, long since, boolean local, long serverElapsed, float held, long outroSince, Animation active) {
 			this.emote = emote;
 			this.since = since;
+			this.local = local;
+			this.serverElapsed = serverElapsed;
 			this.held = held;
+			this.outroSince = outroSince;
+			this.active = active;
+		}
+
+		/** The animation phase active right now (full, reduced-motion single pass, or outro). */
+		public Animation animation() {
+			return active != null ? active : emote.animation;
 		}
 
 		public float seconds() {
 			if (held >= 0) {
 				return held;
 			}
-			return (System.currentTimeMillis() - since) / 1000f;
+			long start = outroSince > 0L ? outroSince : since;
+			return (System.currentTimeMillis() - start) / 1000f;
+		}
+
+		boolean inOutro() {
+			return outroSince > 0L;
 		}
 	}
 
 	private final Platform platform;
 	private final String baseUrl;
 	private final java.util.function.Predicate<UUID> canShowEmote;
+	private final java.util.function.BooleanSupplier reduceMotion;
 	/**
 	 * The catalog, cosmetic files and emotes load here, not on the looks thread: a slow download must not hold up
 	 * every player's skin and cape lookups (and two at a time keep one hung request from stopping the rest).
 	 */
 	private final ScheduledThreadPoolExecutor downloads = newDownloads();
 	private volatile List<Item> items = Collections.emptyList();
-	private volatile List<Emote> emotes = Collections.emptyList();
+	private volatile List<Emote> emotes = bundledEmotes();
 	private volatile boolean catalogAsked;
 	/** When the catalog last loaded (0: never). */
 	private volatile long catalogAt;
@@ -125,9 +156,15 @@ public final class Cosmetics {
 	private static final long WATCH_REFRESH_MS = 1000;
 
 	Cosmetics(Platform platform, String baseUrl, java.util.function.Predicate<UUID> canShowEmote) {
+		this(platform, baseUrl, canShowEmote, () -> false);
+	}
+
+	Cosmetics(Platform platform, String baseUrl, java.util.function.Predicate<UUID> canShowEmote,
+			java.util.function.BooleanSupplier reduceMotion) {
 		this.platform = platform;
 		this.baseUrl = baseUrl;
 		this.canShowEmote = canShowEmote;
+		this.reduceMotion = reduceMotion;
 	}
 
 	private static ScheduledThreadPoolExecutor newDownloads() {
@@ -282,15 +319,29 @@ public final class Cosmetics {
 		if (p == null) {
 			return null;
 		}
-		Animation a = animation(p.emote);
-		if (a == null) {
+		Animation base = animation(p.emote);
+		if (base == null) {
 			return null;
 		}
-		if (a.finished(p.seconds())) {
+		if (!canShowEmote.test(player)) {
+			return null;
+		}
+		boolean reduced = reduceMotion.getAsBoolean();
+		Animation resolved = p.inOutro() ? base.outroAnimation() : (reduced && base.looping ? base.once() : base);
+		if (resolved == null) {
 			playing.remove(player, p);
 			return null;
 		}
-		return canShowEmote.test(player) ? p : null;
+		if (p.active != resolved) {
+			p.active = resolved;
+		}
+		if (resolved.finished(p.seconds())) {
+			if (p.held < 0 && (!base.looping || p.inOutro())) {
+				playing.remove(player, p);
+			}
+			return null;
+		}
+		return p;
 	}
 
 	/**
@@ -305,24 +356,56 @@ public final class Cosmetics {
 		}
 	}
 
-	/** Play (or with null, stop) an emote as the local player, whose in-world UUID is {@code me}. */
+	/** Play (or with null, stop immediately) an emote as the local player, whose in-world UUID is {@code me}. */
 	public void playLocal(UUID me, Emote emote) {
 		if (emote == null) {
 			playing.remove(me);
 		} else {
 			animation(emote);
-			playing.put(me, new Playing(emote, System.currentTimeMillis()));
+			playing.put(me, new Playing(emote, System.currentTimeMillis(), true, 0L, -1f, 0L, null));
 		}
+	}
+
+	/**
+	 * Transition the local player's emote into its outro phase if one is authored, or stop immediately.
+	 * Returns true if an outro clip is now playing.
+	 */
+	public boolean stopLocalGracefully(UUID me) {
+		Playing p = playing.get(me);
+		if (p == null) {
+			return false;
+		}
+		Animation base = p.emote.animation;
+		if (base != null && base.hasOutro() && !p.inOutro()) {
+			playing.put(me, new Playing(p.emote, p.since, true, 0L, -1f, System.currentTimeMillis(), base.outroAnimation()));
+			return true;
+		}
+		playing.remove(me, p);
+		return false;
+	}
+
+	/** Whether the local player currently has an active (or reduced-motion-settled) emote to clear on move. */
+	public boolean hasLocalEmote(UUID me) {
+		Playing p = playing.get(me);
+		return p != null && p.local;
 	}
 
 	/** Hold the local player in {@code emote}'s pose at {@code seconds} (self-test screenshots). */
 	public void holdLocal(UUID me, Emote emote, float seconds) {
 		animation(emote);
-		playing.put(me, new Playing(emote, System.currentTimeMillis(), seconds));
+		playing.put(me, new Playing(emote, System.currentTimeMillis(), true, 0L, seconds, 0L, null));
 	}
 
 	/** The emote's animation, loading it on first ask. */
 	public Animation animation(final Emote emote) {
+		if (emote.animation == null && emote.resource != null && emote.file == null) {
+			try {
+				emote.animation = Animation.parse(resourceJson(emote.resource));
+			} catch (Exception | StackOverflowError e) {
+				platform.log(false, "bundled emote " + emote.id + ": " + e);
+			}
+			return emote.animation;
+		}
 		if (emote.animation == null && !emote.requested) {
 			emote.requested = true;
 			downloads.execute(new Runnable() {
@@ -372,9 +455,11 @@ public final class Cosmetics {
 			Playing current = playing.get(id);
 			if (emote == null) {
 				playing.remove(id);
-			} else if (current == null || current.emote != emote) {
+			} else if (current == null || current.emote != emote || elapsed + 500 < current.serverElapsed) {
 				animation(emote);
-				playing.put(id, new Playing(emote, now - elapsed));
+				playing.put(id, new Playing(emote, now - elapsed, false, elapsed, -1f, 0L, null));
+			} else {
+				current.serverElapsed = elapsed;
 			}
 		}
 	}
@@ -466,6 +551,7 @@ public final class Cosmetics {
 			}
 		}
 		List<Emote> moves = new ArrayList<Emote>();
+		Set<String> seen = new HashSet<String>();
 		for (JsonElement e : list(catalog, "emotes")) {
 			if (!e.isJsonObject() || moves.size() >= MAX_ITEMS) {
 				continue;
@@ -473,8 +559,16 @@ public final class Cosmetics {
 			JsonObject o = e.getAsJsonObject();
 			String id = Looks.stringField(o, "id");
 			String file = Looks.stringField(o, "animation");
-			if (isId(id) && Looks.isHash(file)) {
+			if (isId(id) && Looks.isHash(file) && seen.add(id)) {
 				moves.add(new Emote(id, Looks.cleanName(Looks.stringField(o, "name")), file));
+			}
+		}
+		for (Emote b : bundledEmotes()) {
+			if (moves.size() >= MAX_ITEMS) {
+				break;
+			}
+			if (seen.add(b.id)) {
+				moves.add(b);
 			}
 		}
 		items = Collections.unmodifiableList(keepLoaded(found));
@@ -482,6 +576,40 @@ public final class Cosmetics {
 		catalogAt = System.currentTimeMillis();
 		platform.log(false, "Arctic cosmetics: " + found.size() + " items, " + moves.size() + " emotes");
 		loadWanted();
+	}
+
+	private static List<Emote> bundledEmotes() {
+		try {
+			JsonElement root = resourceJson("/assets/arctic/emotes/catalog.json");
+			if (root == null || !root.isJsonArray()) {
+				return Collections.emptyList();
+			}
+			List<Emote> out = new ArrayList<Emote>();
+			for (JsonElement e : root.getAsJsonArray()) {
+				if (!e.isJsonObject()) {
+					continue;
+				}
+				JsonObject o = e.getAsJsonObject();
+				String id = Looks.stringField(o, "id");
+				String name = Looks.cleanName(Looks.stringField(o, "name"));
+				String anim = Looks.stringField(o, "animation");
+				if (isId(id) && !name.isEmpty() && anim != null && !anim.contains("..")) {
+					out.add(new Emote(id, name, null, "/assets/arctic/emotes/" + anim));
+				}
+			}
+			return Collections.unmodifiableList(out);
+		} catch (Exception e) {
+			return Collections.emptyList();
+		}
+	}
+
+	private static JsonElement resourceJson(String path) throws Exception {
+		try (InputStream in = Cosmetics.class.getResourceAsStream(path)) {
+			if (in == null) {
+				throw new IllegalArgumentException("missing resource: " + path);
+			}
+			return GSON.fromJson(new InputStreamReader(in, StandardCharsets.UTF_8), JsonElement.class);
+		}
 	}
 
 	/** Items already loaded stay (their model is baked); only new or changed ones load. */
@@ -507,7 +635,7 @@ public final class Cosmetics {
 		for (Emote f : fresh) {
 			Emote kept = null;
 			for (Emote old : emotes) {
-				if (old.id.equals(f.id) && old.file.equals(f.file)) {
+				if (old.id.equals(f.id) && Objects.equals(old.file, f.file) && Objects.equals(old.resource, f.resource)) {
 					kept = old;
 				}
 			}

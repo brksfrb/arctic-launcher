@@ -73,10 +73,11 @@ jobs:
 
       - name: Stage assets
         run: |
-          mkdir -p dist/windows dist/linux
+          mkdir -p dist/windows dist/linux dist/appimage-input
           cp "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic-launcher.exe" dist/windows/arctic-launcher-windows-x64.exe
           cp "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic.exe" dist/windows/arctic-windows-x64.exe
-          cp "$CARGO_TARGET_DIR/release/arctic-launcher" dist/linux/arctic-launcher-linux-x64
+          cp "$CARGO_TARGET_DIR/release/arctic-launcher" dist/appimage-input/arctic-launcher
+          "$CARGO_TARGET_DIR/release/arctic-launcher" --write-icon dist/appimage-input/icon.png 256
           cp "$CARGO_TARGET_DIR/release/arctic" dist/linux/arctic-linux-x64
           # License notices for bundled third-party code, uploaded next to the binaries.
           cp THIRD_PARTY_NOTICES dist/windows/THIRD_PARTY_NOTICES
@@ -116,6 +117,51 @@ jobs:
         with:
           name: linux
           path: dist/linux/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage-input
+          path: dist/appimage-input/*
+          retention-days: 3
+
+  appimage:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: [build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: appimage-input
+          path: appimage-input
+      - name: Packaging tools
+        run: bash .github/scripts/apt-install.sh --no-recommends desktop-file-utils
+      - name: Build AppImage
+        run: |
+          chmod +x appimage-input/arctic-launcher
+          mkdir -p dist
+          bash packaging/linux/make-appimage.sh \
+            appimage-input/arctic-launcher \
+            appimage-input/icon.png \
+            dist/arctic-launcher-linux-x64.AppImage
+          out_abs=$(realpath dist/arctic-launcher-linux-x64.AppImage)
+          extract_dir=$(mktemp -d)
+          (cd "$extract_dir" && "$out_abs" --appimage-extract >/dev/null)
+          test -x "$extract_dir/squashfs-root/AppRun"
+          test -x "$extract_dir/squashfs-root/usr/bin/arctic-launcher"
+          rm -rf "$extract_dir"
+      - name: Attest Linux AppImage
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/arctic-launcher-linux-x64.AppImage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: dist/arctic-launcher-linux-x64.AppImage
 
   # One app for Apple Silicon and Intel Macs.
   macos:
@@ -207,7 +253,7 @@ jobs:
   # launcher sees no download for itself and doesn't offer the update.
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build]
+    needs: [build, appimage]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -215,7 +261,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
-          pattern: "{windows,linux}"
+          pattern: "{windows,linux,linux-appimage}"
           path: dist
           merge-multiple: true
       - name: Publish GitHub release

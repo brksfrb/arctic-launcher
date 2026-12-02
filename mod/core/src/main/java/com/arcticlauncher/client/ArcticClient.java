@@ -503,7 +503,7 @@ public final class ArcticClient {
 	/** Walking, jumping or sneaking ends your emote. */
 	private static void stopEmoteWhenMoving() {
 		java.util.UUID me = platform.worldPlayerId();
-		if (me != null && looks.cosmetics().playingFor(me) != null && platform.localMoving()) {
+		if (me != null && looks.cosmetics().hasLocalEmote(me) && platform.localMoving()) {
 			looks.playEmote(null);
 		}
 	}

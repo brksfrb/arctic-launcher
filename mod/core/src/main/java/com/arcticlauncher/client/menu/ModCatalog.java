@@ -256,6 +256,9 @@ final class ModCatalog {
 					f.section(Lang.t("mods.key"));
 					f.key(Lang.t("mods.emote_wheel_key"), Lang.t("mods.hold_it_move_the_mouse_to_an_emote_let_go"),
 							Form.key(() -> c.emoteKey, k -> c.emoteKey = k));
+					f.section(Lang.t("mods.animation"));
+					f.toggle(Lang.t("mods.reduce_emote_motion"), Lang.t("mods.looping_emotes_play_once_instead_of_repeating"),
+							() -> c.reduceEmoteMotion, on -> c.reduceEmoteMotion = on);
 					f.note(Lang.t("mods.pick_your_look_and_emotes_in_arctic_launcher"));
 				}));
 		if (p.freelookWorks()) {

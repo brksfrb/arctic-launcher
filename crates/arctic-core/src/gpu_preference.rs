@@ -47,7 +47,34 @@ pub fn diagnostics(exe: &Path) -> String {
     {
         windows::diagnostics(exe)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let _ = exe;
+        let gpus = linux_gpus();
+        let cards = gpus
+            .iter()
+            .map(|gpu| match gpu.driver.as_deref() {
+                Some(driver) => format!("0x{:04x} ({driver})", gpu.vendor),
+                None => format!("0x{:04x}", gpu.vendor),
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let env_pairs = offload_env_for_gpus(&gpus, |name| std::env::var_os(name).is_some())
+            .into_iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let offload = if env_pairs.is_empty() {
+            "none (single card or already set)".to_owned()
+        } else {
+            env_pairs
+        };
+        format!(
+            "Linux DRM GPUs={} [{cards}]; PRIME offload env=[{offload}]",
+            gpus.len()
+        )
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = exe;
         "GPU registry preference: not applicable".into()
@@ -58,32 +85,41 @@ pub fn diagnostics(exe: &Path) -> String {
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const NVIDIA: u16 = 0x10de;
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct LinuxGpu {
+    vendor: u16,
+    driver: Option<String>,
+}
+
 /// Environment for the game on the gaming card (`prefer`): set on Linux laptops with two
 /// cards, unless the player set these variables themselves.
 pub fn env(prefer: bool) -> Vec<(&'static str, &'static str)> {
     #[cfg(target_os = "linux")]
     {
         if prefer {
-            return offload_env(&linux_gpu_vendors(), |name| {
-                std::env::var_os(name).is_some()
-            });
+            return offload_env_for_gpus(&linux_gpus(), |name| std::env::var_os(name).is_some());
         }
     }
     let _ = prefer;
     Vec::new()
 }
 
-/// The offload variables for a computer with these graphics cards: NVIDIA's driver with
-/// another card next to it, or two cards of other makers (Mesa). One card: nothing to choose.
+/// The offload variables for a computer with these graphics cards: NVIDIA's proprietary driver
+/// with another card next to it, or two cards using Mesa (`nouveau`, `amdgpu`, `i915`, `xe`).
+/// One card: nothing to choose.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
-fn offload_env(
-    vendors: &[u16],
+fn offload_env_for_gpus(
+    gpus: &[LinuxGpu],
     already_set: impl Fn(&str) -> bool,
 ) -> Vec<(&'static str, &'static str)> {
-    if vendors.len() < 2 {
+    if gpus.len() < 2 {
         return Vec::new();
     }
-    let hybrid_nvidia = vendors.contains(&NVIDIA) && vendors.iter().any(|v| *v != NVIDIA);
+    let has_proprietary_nvidia = gpus
+        .iter()
+        .any(|g| g.vendor == NVIDIA && g.driver.as_deref() != Some("nouveau"));
+    let hybrid_nvidia = has_proprietary_nvidia && gpus.iter().any(|g| g.vendor != NVIDIA);
     let wanted: &[(&'static str, &'static str)] = if hybrid_nvidia {
         &[
             ("__NV_PRIME_RENDER_OFFLOAD", "1"),
@@ -99,21 +135,61 @@ fn offload_env(
     wanted.to_vec()
 }
 
-/// The vendor of each graphics card the kernel knows (`/sys/class/drm/cardN`).
+#[cfg(test)]
+fn offload_env(
+    vendors: &[u16],
+    already_set: impl Fn(&str) -> bool,
+) -> Vec<(&'static str, &'static str)> {
+    let gpus: Vec<LinuxGpu> = vendors
+        .iter()
+        .map(|&vendor| LinuxGpu {
+            vendor,
+            driver: None,
+        })
+        .collect();
+    offload_env_for_gpus(&gpus, already_set)
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_uevent_driver(uevent: &str) -> Option<String> {
+    uevent
+        .lines()
+        .find_map(|line| line.strip_prefix("DRIVER="))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// The vendor and kernel driver of each graphics card the kernel knows (`/sys/class/drm/cardN`).
 #[cfg(target_os = "linux")]
-fn linux_gpu_vendors() -> Vec<u16> {
+fn linux_gpus() -> Vec<LinuxGpu> {
     let Ok(entries) = std::fs::read_dir("/sys/class/drm") else {
         return Vec::new();
     };
-    entries
+    let mut cards: Vec<_> = entries
         .flatten()
-        .filter(|e| {
+        .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
-            name.strip_prefix("card")
-                .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+            let index = name
+                .strip_prefix("card")
+                .filter(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))?
+                .parse::<u32>()
+                .ok()?;
+            Some((index, e.path()))
         })
-        .filter_map(|e| std::fs::read_to_string(e.path().join("device/vendor")).ok())
-        .filter_map(|v| u16::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok())
+        .collect();
+    cards.sort_by_key(|(index, _)| *index);
+    cards
+        .into_iter()
+        .filter_map(|(_, path)| {
+            let vendor_raw = std::fs::read_to_string(path.join("device/vendor")).ok()?;
+            let vendor =
+                u16::from_str_radix(vendor_raw.trim().trim_start_matches("0x"), 16).ok()?;
+            let driver = std::fs::read_to_string(path.join("device/uevent"))
+                .ok()
+                .and_then(|text| parse_uevent_driver(&text));
+            Some(LinuxGpu { vendor, driver })
+        })
         .collect()
 }
 
@@ -380,5 +456,27 @@ mod tests {
     #[test]
     fn the_players_own_variables_win() {
         assert!(offload_env(&[INTEL, AMD], |n| n == "DRI_PRIME").is_empty());
+    }
+
+    #[test]
+    fn nouveau_nvidia_uses_dri_prime_instead_of_proprietary_glx_vendor() {
+        let gpus = [
+            LinuxGpu {
+                vendor: INTEL,
+                driver: Some("i915".into()),
+            },
+            LinuxGpu {
+                vendor: NVIDIA,
+                driver: Some("nouveau".into()),
+            },
+        ];
+        assert_eq!(
+            offload_env_for_gpus(&gpus, |_| false),
+            vec![("DRI_PRIME", "1")]
+        );
+        assert_eq!(
+            parse_uevent_driver("PCI_ID=10DE:2822\nDRIVER=nvidia\n"),
+            Some("nvidia".into())
+        );
     }
 }

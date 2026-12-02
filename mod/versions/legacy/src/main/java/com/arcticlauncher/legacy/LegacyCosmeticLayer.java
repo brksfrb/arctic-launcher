@@ -94,7 +94,7 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 	 */
 	private void drawLimbs(AbstractClientPlayerEntity player) {
 		Cosmetics.Playing playing = ArcticClient.looks().cosmetics().playingFor(player.getUuid());
-		com.arcticlauncher.client.looks.Animation animation = playing == null ? null : playing.emote.animation;
+		com.arcticlauncher.client.looks.Animation animation = playing == null ? null : playing.animation();
 		if (animation == null || !SkinLimbs.bends(animation)) {
 			return;
 		}

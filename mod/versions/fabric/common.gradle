@@ -525,3 +525,31 @@ if (atLeast('1.18')) {
 } else {
 	sourceSets.test.java.setSrcDirs([])
 }
+
+// On dual-GPU Linux laptops, launch `runClient` on the discrete GPU (matching the launcher).
+tasks.withType(JavaExec).configureEach { task ->
+	if (task.name != 'runClient') return
+	if (!System.getProperty('os.name', '').toLowerCase(Locale.ROOT).contains('linux')) return
+	if (System.getProperty('arctic.selftest')) return
+	def drm = new File('/sys/class/drm')
+	if (!drm.isDirectory()) return
+	def gpus = (drm.listFiles() ?: [] as File[]).findAll {
+		it.name ==~ /card[0-9]+/ && new File(it, 'device/vendor').isFile()
+	}.collect { card ->
+		def vendor = new File(card, 'device/vendor').getText('UTF-8').trim().toLowerCase(Locale.ROOT)
+		def uevent = new File(card, 'device/uevent')
+		def driver = uevent.isFile() ? (uevent.readLines('UTF-8').find { it.startsWith('DRIVER=') }?.substring(7)?.trim() ?: '') : ''
+		[vendor: vendor, driver: driver]
+	}
+	if (gpus.size() < 2) return
+	def nvidia = gpus.any { it.vendor == '0x10de' && it.driver != 'nouveau' } && gpus.any { it.vendor != '0x10de' }
+	if (nvidia) {
+		if (['__NV_PRIME_RENDER_OFFLOAD', '__GLX_VENDOR_LIBRARY_NAME', '__VK_LAYER_NV_optimus'].every { System.getenv(it) == null }) {
+			task.environment '__NV_PRIME_RENDER_OFFLOAD', '1'
+			task.environment '__GLX_VENDOR_LIBRARY_NAME', 'nvidia'
+			task.environment '__VK_LAYER_NV_optimus', 'NVIDIA_only'
+		}
+	} else if (System.getenv('DRI_PRIME') == null) {
+		task.environment 'DRI_PRIME', '1'
+	}
+}

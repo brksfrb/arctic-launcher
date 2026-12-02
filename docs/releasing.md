@@ -12,7 +12,7 @@ feed using this repository's GitHub Pages site.
 1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and commit.
 2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
 3. `.github/workflows/release.yml` builds on Windows, Linux and macOS and publishes the
-   release: `arctic-launcher-windows-x64.exe`, `arctic-launcher-linux-x64`,
+   release: `arctic-launcher-windows-x64.exe`, `arctic-launcher-linux-x64.AppImage`,
    `arctic-launcher-macos.zip` (the app), `arctic-launcher-macos` (the program an update
    replaces), the command line tools `arctic-windows-x64.exe`, `arctic-linux-x64` and
    `arctic-macos`, and `SHA256SUMS.txt`. GitHub stores a `sha256:` digest for every asset,

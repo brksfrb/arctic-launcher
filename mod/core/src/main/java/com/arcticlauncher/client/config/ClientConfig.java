@@ -21,6 +21,8 @@ public final class ClientConfig {
 	public boolean showCosmetics = true;
 	/** Animated capes stay on their first frame on your screen (everyone's, not just yours). */
 	public boolean reduceCapeMotion;
+	/** Looping emotes play once and settle to idle on your screen (everyone's, not just yours). */
+	public boolean reduceEmoteMotion;
 	/** Ids of animated preset capes you turned "Animate" off for (their still image is worn). */
 	public Set<String> capeStill = new HashSet<String>();
 	/** Players whose Arctic look you chose to hide (UUID strings). */

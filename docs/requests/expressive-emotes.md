@@ -1,11 +1,11 @@
 # Request: play the reviewed expressive emotes in Arctic
 
-**Status (2026-10-12): implemented; full visual verification remains.** All 17 studies are live emotes (new ids, the old wave/bow/clap/facepalm
+**Status (2026-12-01): client support implemented; server catalog authoring and full visual verification remain.** All 17 studies are live emotes (new ids, the old wave/bow/clap/facepalm
 kept). `crates/arctic-cosmetics/assets/tools/import_emote_specs.py` converts a study into a game emote;
 the client's expressive rig (`mod/core/.../looks/Rig.java`, `SkinLimbs.java`) plays root motion, a
 bending torso, split chest/pelvis, elbows and knees on every version from 1.8.9 to 26.3. The server
 only lists these emotes to clients that ask for the rig (`/v1/cosmetics?rig=2`). The wheel has pages.
-Not done: an intro/loop/outro sequence (Twerk plays its 3.5 s once) and reduced-motion handling.
+`Animation.java` and `Cosmetics.java` now support intro/loop/outro sequences (`intro`/`loop`/`outro` clips or `loop_start`/`loop_end` bounds), `pre`/`post` keyframe discontinuities, and viewer-side reduced-motion playback (`ClientConfig.reduceEmoteMotion`, playing looping emotes once); authored multi-phase catalog assets (e.g. splitting Twerk's loop) still live in the external `crates/arctic-cosmetics` repo.
 
 The [17-emote review pack](emote-art-pack/README.md) contains the source motion curves and videos. The runtime assets have already been retargeted into `assets/emotes/`; source `motion-spec.json` files and MP4s are not game assets. The first in-game Minecraft 26.3 pose audit captured all 17 from the front and back at three moments each, with no missing animation. That proves loading and representative poses, while continuous motion and the remaining acceptance checks below still require review.
 

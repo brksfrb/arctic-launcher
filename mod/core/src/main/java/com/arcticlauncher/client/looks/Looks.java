@@ -160,7 +160,8 @@ public final class Looks {
 		this.baseUrl = baseUrl;
 		this.token = token;
 		this.waitingForLauncher = token == null;
-		this.cosmetics = new Cosmetics(platform, baseUrl, player -> isMe(player) || knownArctic(player));
+		this.cosmetics = new Cosmetics(platform, baseUrl, player -> isMe(player) || knownArctic(player),
+				() -> config.reduceEmoteMotion);
 	}
 
 	public Cosmetics cosmetics() {

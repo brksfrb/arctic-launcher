@@ -1,0 +1,209 @@
+{
+  "format_version": "1.8.0",
+  "animations": {
+    "animation.arctic.snow_angel.intro": {
+      "animation_length": 0.8,
+      "bones": {
+        "root": {
+          "position": {
+            "0.0": [0, 0, 0],
+            "0.35": {"post": [0, -8, 2], "lerp_mode": "catmullrom"},
+            "0.8": [0, -14, 5]
+          }
+        },
+        "chest": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": {"post": [14, 0, 0], "lerp_mode": "catmullrom"},
+            "0.8": [-90, 0, 0]
+          }
+        },
+        "pelvis": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": {"post": [-14, 0, 0], "lerp_mode": "catmullrom"},
+            "0.8": [0, 0, 0]
+          }
+        },
+        "head": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": [6, 0, 0],
+            "0.8": [12, 0, 0]
+          }
+        },
+        "rightArm": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": {"post": [36, 0, 22], "lerp_mode": "catmullrom"},
+            "0.8": [0, 0, 26]
+          }
+        },
+        "leftArm": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": {"post": [36, 0, -22], "lerp_mode": "catmullrom"},
+            "0.8": [0, 0, -26]
+          }
+        },
+        "rightForearm": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": [-18, 0, 0],
+            "0.8": [-10, 0, 0]
+          }
+        },
+        "leftForearm": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": [-18, 0, 0],
+            "0.8": [-10, 0, 0]
+          }
+        },
+        "rightLeg": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": {"post": [-70, 0, 6], "lerp_mode": "catmullrom"},
+            "0.8": [0, 0, 8]
+          }
+        },
+        "leftLeg": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": {"post": [-70, 0, -6], "lerp_mode": "catmullrom"},
+            "0.8": [0, 0, -8]
+          }
+        },
+        "rightShin": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": {"post": [96, 0, 0], "lerp_mode": "catmullrom"},
+            "0.8": [8, 0, 0]
+          }
+        },
+        "leftShin": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.35": {"post": [96, 0, 0], "lerp_mode": "catmullrom"},
+            "0.8": [8, 0, 0]
+          }
+        }
+      }
+    },
+    "animation.arctic.snow_angel.loop": {
+      "animation_length": 1.4,
+      "loop": true,
+      "bones": {
+        "root": {"position": [0, -14, 5]},
+        "chest": {
+          "rotation": {
+            "0.0": [-90, 0, 0],
+            "0.7": {"post": [-88, 0, 0], "lerp_mode": "catmullrom"},
+            "1.4": [-90, 0, 0]
+          }
+        },
+        "pelvis": {"rotation": [0, 0, 0]},
+        "head": {
+          "rotation": {
+            "0.0": [12, 0, 0],
+            "0.35": {"post": [10, 8, -4], "lerp_mode": "catmullrom"},
+            "0.7": {"post": [8, 0, 0], "lerp_mode": "catmullrom"},
+            "1.05": {"post": [10, -8, 4], "lerp_mode": "catmullrom"},
+            "1.4": [12, 0, 0]
+          }
+        },
+        "rightArm": {
+          "rotation": {
+            "0.0": [0, 0, 26],
+            "0.7": {"post": [-4, 0, 150], "lerp_mode": "catmullrom"},
+            "1.4": [0, 0, 26]
+          }
+        },
+        "leftArm": {
+          "rotation": {
+            "0.0": [0, 0, -26],
+            "0.7": {"post": [-4, 0, -150], "lerp_mode": "catmullrom"},
+            "1.4": [0, 0, -26]
+          }
+        },
+        "rightForearm": {
+          "rotation": {
+            "0.0": [-10, 0, 0],
+            "0.7": {"post": [-22, 0, -10], "lerp_mode": "catmullrom"},
+            "1.4": [-10, 0, 0]
+          }
+        },
+        "leftForearm": {
+          "rotation": {
+            "0.0": [-10, 0, 0],
+            "0.7": {"post": [-22, 0, 10], "lerp_mode": "catmullrom"},
+            "1.4": [-10, 0, 0]
+          }
+        },
+        "rightLeg": {
+          "rotation": {
+            "0.0": [0, 0, 8],
+            "0.7": {"post": [-6, 0, 30], "lerp_mode": "catmullrom"},
+            "1.4": [0, 0, 8]
+          }
+        },
+        "leftLeg": {
+          "rotation": {
+            "0.0": [0, 0, -8],
+            "0.7": {"post": [-6, 0, -30], "lerp_mode": "catmullrom"},
+            "1.4": [0, 0, -8]
+          }
+        },
+        "rightShin": {
+          "rotation": {
+            "0.0": [8, 0, 0],
+            "0.7": {"post": [16, 0, 0], "lerp_mode": "catmullrom"},
+            "1.4": [8, 0, 0]
+          }
+        },
+        "leftShin": {
+          "rotation": {
+            "0.0": [8, 0, 0],
+            "0.7": {"post": [16, 0, 0], "lerp_mode": "catmullrom"},
+            "1.4": [8, 0, 0]
+          }
+        }
+      }
+    },
+    "animation.arctic.snow_angel.outro": {
+      "animation_length": 0.85,
+      "bones": {
+        "root": {
+          "position": {
+            "0.0": [0, -14, 5],
+            "0.45": {"post": [0, -8, 2], "lerp_mode": "catmullrom"},
+            "0.85": [0, 0, 0]
+          }
+        },
+        "chest": {
+          "rotation": {
+            "0.0": [-90, 0, 0],
+            "0.45": {"post": [14, 0, 0], "lerp_mode": "catmullrom"},
+            "0.85": [0, 0, 0]
+          }
+        },
+        "pelvis": {
+          "rotation": {
+            "0.0": [0, 0, 0],
+            "0.45": {"post": [-14, 0, 0], "lerp_mode": "catmullrom"},
+            "0.85": [0, 0, 0]
+          }
+        },
+        "head": {"rotation": {"0.0": [12, 0, 0], "0.45": [6, 0, 0], "0.85": [0, 0, 0]}},
+        "rightArm": {"rotation": {"0.0": [0, 0, 26], "0.45": [36, 0, 22], "0.85": [0, 0, 0]}},
+        "leftArm": {"rotation": {"0.0": [0, 0, -26], "0.45": [36, 0, -22], "0.85": [0, 0, 0]}},
+        "rightForearm": {"rotation": {"0.0": [-10, 0, 0], "0.45": [-18, 0, 0], "0.85": [0, 0, 0]}},
+        "leftForearm": {"rotation": {"0.0": [-10, 0, 0], "0.45": [-18, 0, 0], "0.85": [0, 0, 0]}},
+        "rightLeg": {"rotation": {"0.0": [0, 0, 8], "0.45": [-70, 0, 6], "0.85": [0, 0, 0]}},
+        "leftLeg": {"rotation": {"0.0": [0, 0, -8], "0.45": [-70, 0, -6], "0.85": [0, 0, 0]}},
+        "rightShin": {"rotation": {"0.0": [8, 0, 0], "0.45": [96, 0, 0], "0.85": [0, 0, 0]}},
+        "leftShin": {"rotation": {"0.0": [8, 0, 0], "0.45": [96, 0, 0], "0.85": [0, 0, 0]}}
+      }
+    }
+  }
+}

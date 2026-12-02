@@ -11,12 +11,12 @@ const LINUX_LAUNCHER_SHORTCUT: &str = "arctic-launcher.desktop";
 
 /// Make the shortcut and say where it went. Making it again just refreshes it.
 pub fn create() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = arctic_core::storage::current_launcher_exe().map_err(|e| e.to_string())?;
     write(&exe, &desktop()?)
 }
 
 pub fn create_instance(instance: &Instance) -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = arctic_core::storage::current_launcher_exe().map_err(|e| e.to_string())?;
     write_instance(&exe, &desktop()?, &instance.name, &instance.id)
 }
 

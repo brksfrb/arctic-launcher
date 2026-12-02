@@ -60,7 +60,7 @@ pub const PLATFORM_ASSET: &str = "arctic-launcher-windows-x64.exe";
 #[cfg(target_os = "macos")]
 pub const PLATFORM_ASSET: &str = "arctic-launcher-macos";
 #[cfg(not(any(windows, target_os = "macos")))]
-pub const PLATFORM_ASSET: &str = "arctic-launcher-linux-x64";
+pub const PLATFORM_ASSET: &str = "arctic-launcher-linux-x64.AppImage";
 const REQUIRED_MARKER: &str = "<!-- arctic:required -->";
 const MIN_SUPPORTED_PREFIX: &str = "<!-- arctic:min-supported=";
 const RELEASES_PER_PAGE: u32 = 20;
@@ -238,16 +238,54 @@ pub fn download_and_apply(dirs: &DataDirs, info: &UpdateInfo, progress: Progress
         let _ = fs::remove_file(&path);
         return Err(Error::Checksum(PLATFORM_ASSET.into()));
     }
-    self_replace::self_replace(&path)
-        .map_err(|e| Error::Other(format!("could not install update: {e}")))?;
+    replace_running_launcher(&path)?;
     let _ = fs::remove_file(&path);
     Ok(())
+}
+
+fn replace_running_launcher(downloaded: &Path) -> Result<()> {
+    if let Some(target) = crate::storage::running_appimage_path() {
+        return replace_appimage(downloaded, &target);
+    }
+    self_replace::self_replace(downloaded)
+        .map_err(|e| Error::Other(format!("could not install update: {e}")))
+}
+
+#[cfg(unix)]
+fn replace_appimage(downloaded: &Path, target: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let mode = fs::metadata(target)
+        .map(|m| m.permissions().mode() | 0o100)
+        .unwrap_or(0o755);
+    let parent = target
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| Error::Other(format!("invalid AppImage path: {}", target.display())))?;
+    let mut staged = tempfile::NamedTempFile::new_in(parent).at(target)?;
+    let mut src = fs::File::open(downloaded).at(downloaded)?;
+    std::io::copy(&mut src, staged.as_file_mut()).at(target)?;
+    staged.as_file().sync_all().at(target)?;
+    fs::set_permissions(staged.path(), fs::Permissions::from_mode(mode)).at(target)?;
+    staged.persist(target).map_err(|e| {
+        Error::Other(format!(
+            "could not install update at {}: {}",
+            target.display(),
+            e.error
+        ))
+    })?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn replace_appimage(_downloaded: &Path, _target: &Path) -> Result<()> {
+    unreachable!("AppImage updates only run on Linux")
 }
 
 /// The hidden copies of the launcher that a cut-short update leaves beside the executable
 /// (`.<name>.<random>.exe`, made by the self-replace step), removed. How many went.
 pub fn remove_update_leftovers() -> usize {
-    std::env::current_exe().map_or(0, |exe| remove_leftovers_beside(&exe))
+    crate::storage::current_launcher_exe().map_or(0, |exe| remove_leftovers_beside(&exe))
 }
 
 fn remove_leftovers_beside(exe: &Path) -> usize {
@@ -281,12 +319,17 @@ pub fn restart() -> Result<()> {
 
 /// [`restart`], passing the new executable these arguments too.
 pub fn restart_with(args: &[&str]) -> Result<()> {
-    let exe: PathBuf = std::env::current_exe().map_err(|e| Error::Other(e.to_string()))?;
-    Command::new(&exe)
-        .arg("--replace")
-        .args(args)
-        .spawn()
-        .at(&exe)?;
+    let appimage = crate::storage::running_appimage_path();
+    let exe: PathBuf = match &appimage {
+        Some(path) => path.clone(),
+        None => std::env::current_exe().map_err(|e| Error::Other(e.to_string()))?,
+    };
+    let mut cmd = Command::new(&exe);
+    if appimage.is_some() {
+        // Clear the old mount variables so the replacement AppImage runtime mounts fresh.
+        cmd.env_remove("APPDIR").env_remove("APPIMAGE");
+    }
+    cmd.arg("--replace").args(args).spawn().at(&exe)?;
     Ok(())
 }
 
@@ -316,6 +359,25 @@ mod tests {
         assert!(dir.path().join(".other-program.abc.exe").exists());
         assert!(dir.path().join("notes.txt").exists());
         assert_eq!(super::remove_leftovers_beside(&exe), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn replace_appimage_atomically_overwrites_and_keeps_executable_bit() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("arctic-launcher-linux-x64.AppImage");
+        let downloaded = dir.path().join("update.tmp");
+        std::fs::write(&target, b"old-appimage").unwrap();
+        std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o750)).unwrap();
+        std::fs::write(&downloaded, b"new-appimage").unwrap();
+
+        super::replace_appimage(&downloaded, &target).unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), b"new-appimage");
+        let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o750);
     }
 
     use super::*;

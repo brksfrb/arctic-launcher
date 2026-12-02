@@ -369,7 +369,7 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 			return;
 		}
 		Cosmetics.Playing playing = ArcticClient.looks().cosmetics().playingFor(id);
-		com.arcticlauncher.client.looks.Animation animation = playing == null ? null : playing.emote.animation;
+		com.arcticlauncher.client.looks.Animation animation = playing == null ? null : playing.animation();
 		if (animation == null || !com.arcticlauncher.client.looks.SkinLimbs.bends(animation)) {
 			return;
 		}

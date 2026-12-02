@@ -91,7 +91,7 @@ abstract class PlayerModelEmoteMixin {
 			return;
 		}
 		Cosmetics.Playing playing = ArcticClient.looks().cosmetics().playingFor(entity.getUuid());
-		Animation animation = playing == null ? null : playing.emote.animation;
+		Animation animation = playing == null ? null : playing.animation();
 		if (animation == null) {
 			return;
 		}

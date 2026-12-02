@@ -146,15 +146,15 @@ For software-manager installation and updates, use the
 install file and open it with your software manager. Enable automatic updates there
 if you want updates installed automatically. This supports x86_64 Linux.
 
-For the standalone download:
+For the AppImage download:
 
-1. Download **`arctic-launcher-linux-x64`** from the
+1. Download **`arctic-launcher-linux-x64.AppImage`** from the
    [latest release](https://github.com/brksfrb/arctic-launcher/releases/latest).
 2. Make it executable and run it:
 
    ```sh
-   chmod +x arctic-launcher-linux-x64
-   ./arctic-launcher-linux-x64
+   chmod +x arctic-launcher-linux-x64.AppImage
+   ./arctic-launcher-linux-x64.AppImage
    ```
 
 Works on X11 and Wayland desktops with OpenGL.
