@@ -92,7 +92,9 @@
 		"GlassStitchMixin",<% } else { %>
 		"GlassOldAtlasMixin",
 		"GlassOldImageMixin",<% } %>
-		"ServerMenuScreenMixin",<% if (postBlur) { %>
+		"ServerMenuScreenMixin",<% if (screenCloseLog) { %>
+		"ScreenCloseLogMixin",
+		"ScreenPacketLogMixin",<% } %><% if (postBlur) { %>
 		"MotionBlurPostMixin",
 		"EffectsPackMixin",<% } %><% if (oldMotionBlur) { %>
 		"MotionBlurOldMixin",<% } %><% if (smoothFontSet) { %>

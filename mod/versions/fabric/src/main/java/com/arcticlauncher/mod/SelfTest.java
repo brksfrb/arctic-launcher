@@ -140,6 +140,14 @@ final class SelfTest {
 		}
 		//#endif
 		//#endif
+		//#if DEV_SCENES
+		//#if MC >= 1.14
+		if (ScreenCloseProof.requested()) {
+			ScreenCloseProof.start();
+			return;
+		}
+		//#endif
+		//#endif
 		if ("fogmatrix".equals(System.getProperty("arctic.selftest"))) {
 			//#if DEV_SCENES
 			//#if MC >= 1.21.5
