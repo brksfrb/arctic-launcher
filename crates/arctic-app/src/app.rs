@@ -1366,7 +1366,17 @@ impl ArcticApp {
             | Event::GalleryTaken(..)
             | Event::GalleryDone(..)
             | Event::GalleryShared(..)
-            | Event::GalleryReview(..)) => self.on_skins_event(e),
+            | Event::GalleryReview(..)
+            | Event::CapeGallery(..)
+            | Event::CapeGalleryTextures(..)
+            | Event::CapeGalleryTaken(..)
+            | Event::CapeGalleryShareFile(..)
+            | Event::CapeGalleryDone(..)
+            | Event::CapeGalleryShared(..)
+            | Event::CapeGalleryReview(..)
+            | Event::CapePngSaved(..)
+            | Event::CapeMakerFile(..)
+            | Event::CapeMakerBuilt(..)) => self.on_skins_event(e),
             Event::CrashReportSent(result) => match result {
                 Ok(()) => self.toasts.push(
                     Kind::Success,
@@ -1631,7 +1641,7 @@ impl eframe::App for ArcticApp {
             let tab = match std::env::var("ARCTIC_DEVSHOT_PAGE").as_deref() {
                 Ok("app-settings") => Some(Tab::Settings),
                 Ok("about") => Some(Tab::About),
-                Ok("skins" | "gallery") => Some(Tab::Skins),
+                Ok("skins" | "gallery" | "cape-gallery" | "capes-gallery") => Some(Tab::Skins),
                 _ => None,
             };
             if let Some(tab) = tab.filter(|t| *t != self.tab) {

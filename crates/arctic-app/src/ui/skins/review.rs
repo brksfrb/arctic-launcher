@@ -5,6 +5,10 @@
 //! stops and says it is still in review.
 
 use arctic_core::cosmetics::ReviewState;
+use eframe::egui::{self, RichText};
+
+use crate::t;
+use crate::theme::Palette;
 
 /// Seconds between status requests.
 pub const POLL_EVERY: f64 = 2.5;
@@ -96,6 +100,62 @@ impl ReviewWatch {
     pub fn wake_in(&self, now: f64) -> f64 {
         (self.next_poll - now).clamp(0.25, POLL_EVERY)
     }
+}
+
+/// Labels shown inside a gallery review status banner.
+pub(super) struct ReviewBannerText<'a> {
+    pub checking: &'a str,
+    pub note: &'a str,
+    pub approved: String,
+    pub rejected: String,
+    pub still_in_review: &'a str,
+}
+
+/// Draw the compact moderation status banner for a newly shared skin or cape.
+/// Returns `true` when the user dismissed the finished banner.
+pub(super) fn draw_review_banner(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    watch: &ReviewWatch,
+    text: ReviewBannerText<'_>,
+) -> bool {
+    let mut dismiss = false;
+    egui::Frame::new()
+        .fill(p.card_fill)
+        .stroke(egui::Stroke::new(1.0, p.card_stroke))
+        .corner_radius(8)
+        .inner_margin(10)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (title, note, color) = match watch.phase {
+                    Phase::Checking => (text.checking.to_owned(), Some(text.note), p.text),
+                    Phase::Approved => (text.approved, None, p.accent),
+                    Phase::Rejected => (text.rejected, None, p.error),
+                    Phase::StillInReview | Phase::Failed => {
+                        (text.still_in_review.to_owned(), None, p.text)
+                    }
+                };
+                if watch.phase == Phase::Checking {
+                    ui.spinner();
+                }
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(title).color(color));
+                    if let Some(note) = note {
+                        ui.label(RichText::new(note).small().color(p.muted));
+                    }
+                });
+                if watch.phase != Phase::Checking {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(t!("common.close")).clicked() {
+                            dismiss = true;
+                        }
+                    });
+                }
+            });
+        });
+    ui.add_space(10.0);
+    dismiss
 }
 
 #[cfg(test)]

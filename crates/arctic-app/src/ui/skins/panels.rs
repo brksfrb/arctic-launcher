@@ -146,7 +146,12 @@ impl ArcticApp {
                             Section::Legacy => self.cosmetics_header(ui, t!("skins.legacy")),
                         }
                         egui::ScrollArea::vertical()
-                            .id_salt(("cosmetics_items", format!("{:?}", self.skins.section)))
+                            .id_salt((
+                                "cosmetics_items",
+                                format!("{:?}", self.skins.section),
+                                self.skins.view == super::SkinsView::Gallery,
+                                self.skins.capes_view == super::CapesView::Gallery,
+                            ))
                             .auto_shrink(false)
                             .show(ui, |ui| {
                                 ui.vertical(|ui| match self.skins.section {
@@ -575,7 +580,7 @@ impl ArcticApp {
     pub(super) fn worn_animated_cape(&self) -> Option<arctic_core::cosmetics::Preset> {
         let state = self.arctic_state()?;
         let hash = match &self.skins.trying.cape {
-            Some(Some(key)) => key.strip_prefix("acape:").map(str::to_owned),
+            Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => state.look.cape.clone(),
         }?;
@@ -591,7 +596,7 @@ impl ArcticApp {
     fn equipped_cape_name(&self) -> (String, bool) {
         let state = self.arctic_state();
         let hash = match &self.skins.trying.cape {
-            Some(Some(key)) => key.strip_prefix("acape:").map(str::to_owned),
+            Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => state.and_then(|s| s.look.cape.clone()),
         };
@@ -642,7 +647,9 @@ impl ArcticApp {
         let capes = self.catalog_state().map(|s| s.presets.len());
         let mut pick = None;
         let mut view = None;
+        let mut capes_view = None;
         let on_skins = self.skins.section == Section::Skins;
+        let on_capes = self.skins.section == Section::Capes;
         ui.label(RichText::new(t!("skins.looks")).small().color(p.muted));
         ui.add_space(2.0);
         // The gallery has its own row: as a toggle inside Skins it went unnoticed.
@@ -660,12 +667,28 @@ impl ArcticApp {
             p,
             t!("skins.capes"),
             capes,
-            self.skins.section == Section::Capes,
+            on_capes && self.skins.capes_view == super::CapesView::Collection,
         ) {
             pick = Some(Section::Capes);
+            capes_view = Some(super::CapesView::Collection);
+        }
+        if self.skins.cape_gallery.supported != Some(false)
+            && rail_row(
+                ui,
+                p,
+                t!("skins.cape_gallery"),
+                None,
+                on_capes && self.skins.capes_view == super::CapesView::Gallery,
+            )
+        {
+            pick = Some(Section::Capes);
+            capes_view = Some(super::CapesView::Gallery);
         }
         if let Some(view) = view {
             self.skins.view = view;
+        }
+        if let Some(view) = capes_view {
+            self.skins.capes_view = view;
         }
         ui.add_space(10.0);
         ui.label(

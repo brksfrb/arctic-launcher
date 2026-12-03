@@ -15,8 +15,8 @@ use crate::widgets;
 use crate::{t, tf, tn};
 
 use super::cards::card_menu;
-use super::review::{Phase, ReviewWatch};
-const SEARCH_DELAY: f64 = 0.35;
+use super::review::{Phase, ReviewBannerText, ReviewWatch, draw_review_banner};
+pub(super) const SEARCH_DELAY: f64 = 0.35;
 const COLLECTIONS: [(&str, &str); 9] = [
     ("", "skins.collection.all"),
     ("adventure", "skins.collection.adventure"),
@@ -504,62 +504,24 @@ impl ArcticApp {
         let Some(watch) = self.skins.gallery.review.clone() else {
             return;
         };
-        let mut dismiss = false;
-        egui::Frame::new()
-            .fill(p.card_fill)
-            .stroke(egui::Stroke::new(1.0, p.card_stroke))
-            .corner_radius(8)
-            .inner_margin(10)
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let (title, note, color) = match watch.phase {
-                        Phase::Checking => (
-                            t!("skins.checking_your_skin").to_owned(),
-                            Some(t!("skins.this_usually_takes_about_a_minute")),
-                            p.text,
-                        ),
-                        Phase::Approved => (
-                            tf!(
-                                "skins.name_was_approved_its_in_the_gallery_now",
-                                name = watch.name
-                            ),
-                            None,
-                            p.accent,
-                        ),
-                        Phase::Rejected => (
-                            tf!(
-                                "skins.name_was_not_approved_so_it_wont_show",
-                                name = watch.name
-                            ),
-                            None,
-                            p.error,
-                        ),
-                        Phase::StillInReview | Phase::Failed => (
-                            t!("skins.still_in_review_it_will_show_in_the_gallery").to_owned(),
-                            None,
-                            p.text,
-                        ),
-                    };
-                    if watch.phase == Phase::Checking {
-                        ui.spinner();
-                    }
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(title).color(color));
-                        if let Some(note) = note {
-                            ui.label(RichText::new(note).small().color(p.muted));
-                        }
-                    });
-                    if watch.phase != Phase::Checking {
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button(t!("common.close")).clicked() {
-                                dismiss = true;
-                            }
-                        });
-                    }
-                });
-            });
-        ui.add_space(10.0);
+        let dismiss = draw_review_banner(
+            ui,
+            p,
+            &watch,
+            ReviewBannerText {
+                checking: t!("skins.checking_your_skin"),
+                note: t!("skins.this_usually_takes_about_a_minute"),
+                approved: tf!(
+                    "skins.name_was_approved_its_in_the_gallery_now",
+                    name = watch.name
+                ),
+                rejected: tf!(
+                    "skins.name_was_not_approved_so_it_wont_show",
+                    name = watch.name
+                ),
+                still_in_review: t!("skins.still_in_review_it_will_show_in_the_gallery"),
+            },
+        );
         if dismiss {
             self.skins.gallery.review = None;
         }
