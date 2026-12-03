@@ -26,7 +26,7 @@ pub(super) trait Inspect: Sync {
 }
 
 /// Does `a` say it can't run next to `b`'s version?
-fn declares(a: &InstalledMod, b: &InstalledMod) -> bool {
+pub(super) fn declares(a: &InstalledMod, b: &InstalledMod) -> bool {
     let id = b.id.to_lowercase();
     a.breaks.iter().any(|(other, ranges)| {
         *other == id
@@ -54,6 +54,10 @@ pub(super) struct Dropped {
     pub by: String,
     /// The Modrinth project, when it was in the plan (not just a jar in the folder).
     pub project: Option<String>,
+    /// What the one that declares the break says about itself (empty when not known).
+    pub by_mod: InstalledMod,
+    /// Mods left in the plan that require the one left out (not removed).
+    pub needed_by: Vec<String>,
 }
 
 /// Move projects in `plan` off versions that break (or are broken by) another planned version or
@@ -124,38 +128,58 @@ pub(super) fn settle(
             None => {
                 // The mod that is broken goes, the one that declares the break stays.
                 let Some(fi) = facts[i].clone() else { break };
-                let mut gone: Vec<usize> = (0..facts.len())
-                    .filter(|&j| j != i)
-                    .filter(|&j| facts[j].as_ref().is_some_and(|f| declares(&fi, f)))
-                    .collect();
-                if others.iter().any(|o| declares(o, &fi)) {
-                    gone.push(i);
-                }
+                // An installed jar declares the break against this entry: only this entry
+                // goes (it stays the one that is broken; what it declares stays too).
+                let blocker = others.iter().find(|o| declares(o, &fi)).cloned();
+                let gone: Vec<usize> = if blocker.is_some() {
+                    vec![i]
+                } else {
+                    (0..facts.len())
+                        .filter(|&j| j != i)
+                        .filter(|&j| facts[j].as_ref().is_some_and(|f| declares(&fi, f)))
+                        .collect()
+                };
+                let by_mod = blocker.clone().unwrap_or_else(|| fi.clone());
                 for &j in &gone {
                     if let Some(f) = &facts[j] {
-                        let by = if j == i {
-                            others
-                                .iter()
-                                .find(|o| declares(o, &fi))
-                                .map(|o| o.id.clone())
-                        } else {
-                            Some(fi.id.clone())
-                        };
+                        let project = plan[j].version.project_id.clone();
                         dropped.push(Dropped {
                             id: f.id.clone(),
-                            by: by.unwrap_or_default(),
-                            project: Some(plan[j].version.project_id.clone()),
+                            by: by_mod.id.clone(),
+                            project: Some(project.clone()),
+                            by_mod: by_mod.clone(),
+                            needed_by: (0..facts.len())
+                                .filter(|k| !gone.contains(k))
+                                .filter(|&k| {
+                                    plan[k].version.dependencies.iter().any(|d| {
+                                        d.dependency_type == "required"
+                                            && d.project_id.as_deref() == Some(project.as_str())
+                                    })
+                                })
+                                .map(|k| {
+                                    facts[k]
+                                        .as_ref()
+                                        .map_or(plan[k].version.project_id.clone(), |f| {
+                                            f.id.clone()
+                                        })
+                                })
+                                .collect(),
                         });
                     }
                 }
-                for o in others.iter().filter(|o| declares(&fi, o)) {
-                    dropped.push(Dropped {
-                        id: o.id.clone(),
-                        by: fi.id.clone(),
-                        project: None,
-                    });
+                if blocker.is_none() {
+                    for o in others.iter().filter(|o| declares(&fi, o)) {
+                        dropped.push(Dropped {
+                            id: o.id.clone(),
+                            by: fi.id.clone(),
+                            project: None,
+                            by_mod: fi.clone(),
+                            needed_by: Vec::new(),
+                        });
+                    }
+                    others.retain(|o| !declares(&fi, o));
                 }
-                others.retain(|o| !declares(&fi, o));
+                let mut gone = gone;
                 gone.sort_unstable_by(|a, b| b.cmp(a));
                 for j in gone {
                     log::warn!(
@@ -518,14 +542,13 @@ mod tests {
             real_world(&[("s094b1", "<=1.12.0"), ("s094b2", "<=1.12.0")]);
         let dropped = settle(&mut plan, &[], TARGET, &source, &jars);
         assert_eq!(picked(&plan), ["s093"]);
+        assert_eq!(dropped.len(), 1);
         assert_eq!(
-            dropped,
-            [Dropped {
-                id: "iris".into(),
-                by: "sodium".into(),
-                project: Some("iris".into())
-            }]
+            (dropped[0].id.as_str(), dropped[0].by.as_str()),
+            ("iris", "sodium")
         );
+        assert_eq!(dropped[0].project.as_deref(), Some("iris"));
+        assert_eq!(dropped[0].by_mod.version, "0.9.3+mc26.3");
     }
 
     #[test]
@@ -540,5 +563,51 @@ mod tests {
             (dropped[0].id.as_str(), dropped[0].project.clone()),
             ("iris", None)
         );
+    }
+
+    #[test]
+    fn an_entry_broken_by_an_installed_jar_goes_alone_not_the_mods_it_declares_against() {
+        // `a` declares a break against planned `b`, and the installed `alpha` breaks `a`.
+        let a = version("a", "a", "2026-01-01T00:00:00Z", "release");
+        let b = version("b", "b", "2026-01-01T00:00:00Z", "release");
+        let jars = Jars(HashMap::from([
+            ("a".into(), jar("a", "1.0", &[("b", "*")])),
+            ("b".into(), jar("b", "1.0", &[])),
+        ]));
+        let installed = [jar("alpha", "1.0", &[("a", "*")])];
+        let mut plan = vec![planned(&a), planned(&b)];
+        let dropped = settle(
+            &mut plan,
+            &installed,
+            TARGET,
+            &Fake(vec![a.clone(), b.clone()]),
+            &jars,
+        );
+        assert_eq!(picked(&plan), ["b"]);
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(
+            (dropped[0].id.as_str(), dropped[0].by.as_str()),
+            ("a", "alpha")
+        );
+    }
+
+    #[test]
+    fn dropping_an_entry_names_the_planned_mods_that_require_it() {
+        let a = version("a", "a", "2026-01-01T00:00:00Z", "release");
+        let mut c = version("c", "c", "2026-01-01T00:00:00Z", "release");
+        c.dependencies = serde_json::from_value(json!([
+            {"project_id": "a", "dependency_type": "required"}
+        ]))
+        .unwrap();
+        let b = version("b", "b", "2026-01-01T00:00:00Z", "release");
+        let jars = Jars(HashMap::from([
+            ("a".into(), jar("a", "1.0", &[])),
+            ("b".into(), jar("b", "1.0", &[("a", "*")])),
+            ("c".into(), jar("c", "1.0", &[])),
+        ]));
+        let mut plan = vec![planned(&a), planned(&b), planned(&c)];
+        let dropped = settle(&mut plan, &[], TARGET, &Fake(vec![a, b, c]), &jars);
+        assert_eq!(picked(&plan), ["b", "c"]);
+        assert_eq!(dropped[0].needed_by, ["c"]);
     }
 }

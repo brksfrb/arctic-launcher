@@ -336,7 +336,7 @@ fn install_selected(
         None => {
             let mut plan = resolve::resolve(project_id, target, &installed, &source)?;
             let dropped = settle_breaks(&mut plan, mods_dir, target, &source);
-            apply_dropped(&dropped, game_version, mods_dir, index, progress);
+            apply_dropped(&dropped, game_version, mods_dir, index, progress, true);
             plan
         }
     };
@@ -389,7 +389,7 @@ pub fn install_many(
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
     let (plan, failed, dropped) = plan_many(projects, game_version, loader, &installed, mods_dir);
-    apply_dropped(&dropped, game_version, mods_dir, index, progress);
+    apply_dropped(&dropped, game_version, mods_dir, index, progress, true);
     if plan.is_empty() {
         return Ok((Vec::new(), failed));
     }
@@ -564,33 +564,65 @@ fn settle_breaks(
 }
 
 /// Before an install: move the jars of what [`breaks::settle`] left out to the backup folder
-/// (they would stop the game from starting) and tell the player.
+/// (they would stop the game from starting) and, when `notify`, tell the player.
+/// Only jars that really clash are moved: the left-out mod's id, and the jar declares a break
+/// against (or is broken by) the one that stays or another jar in the folder.
 fn apply_dropped(
     dropped: &[breaks::Dropped],
     game_version: &str,
     mods_dir: &Path,
     index: &Path,
     progress: Progress,
+    notify: bool,
 ) {
     if dropped.is_empty() {
         return;
     }
-    let ids: HashSet<String> = dropped.iter().map(|d| d.id.to_lowercase()).collect();
-    let files: Vec<String> = crate::crash_conflicts::scan(mods_dir)
-        .into_iter()
-        .filter(|m| ids.contains(&m.id.to_lowercase()))
-        .map(|m| m.file)
+    let scanned = crate::crash_conflicts::scan(mods_dir);
+    let clashes = |m: &crate::crash_conflicts::InstalledMod, d: &breaks::Dropped| {
+        m.id.eq_ignore_ascii_case(&d.id)
+            && (breaks::declares(&d.by_mod, m)
+                || scanned.iter().any(|o| {
+                    o.file != m.file && (breaks::declares(o, m) || breaks::declares(m, o))
+                }))
+    };
+    let files: Vec<String> = scanned
+        .iter()
+        .filter(|m| dropped.iter().any(|d| clashes(m, d)))
+        .map(|m| m.file.clone())
         .collect();
     let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
     let removed = duplicates::remove_named(mods_dir, &backup, &files);
     if let Err(e) = removed.forget_in(index, mods_dir) {
         log::warn!("mod index after leaving out incompatible mods: {e}");
     }
+    if !notify {
+        return;
+    }
     for d in dropped {
-        let notice = if d.id.eq_ignore_ascii_case("iris") {
+        let mut needed_by = d.needed_by.clone();
+        for m in scanned.iter().filter(|m| !files.contains(&m.file)) {
+            let needs =
+                crate::migrate::deps::fabric_ids(&mods_dir.join(&m.file), LoaderKind::Fabric).1;
+            if needs.contains(&d.id.to_lowercase()) && !needed_by.contains(&m.id) {
+                needed_by.push(m.id.clone());
+            }
+        }
+        let mut notice = if d.id.eq_ignore_ascii_case("iris") {
+            if d.by.is_empty() {
+                format!(
+                    "Shaders are unavailable on Minecraft {game_version} until Iris updates: this Iris can't run with another installed mod."
+                )
+            } else {
+                format!(
+                    "Shaders are unavailable on Minecraft {game_version} until Iris updates: this Iris can't run with {}.",
+                    d.by
+                )
+            }
+        } else if d.by.is_empty() {
             format!(
-                "Shaders are unavailable on Minecraft {game_version} until Iris updates: this Iris can't run with {}.",
-                d.by
+                "{} was left out: it can't run with another installed mod on Minecraft {game_version}.",
+                d.id
             )
         } else {
             format!(
@@ -598,6 +630,13 @@ fn apply_dropped(
                 d.id, d.by
             )
         };
+        if !needed_by.is_empty() {
+            notice.push_str(&format!(
+                " These mods need {} and may not start: {}.",
+                d.id,
+                needed_by.join(", ")
+            ));
+        }
         log::warn!("{notice}");
         progress(ProgressInfo::stage(&notice));
     }

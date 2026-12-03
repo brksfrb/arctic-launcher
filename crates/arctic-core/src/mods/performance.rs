@@ -735,18 +735,130 @@ fn install_wanted(
             }
         }
     }
+    // What was left out for the same reason last time is not planned (or told about) again.
+    let known = left_out_applicable(game_dir, game_version);
+    let ids: Vec<&str> = ids
+        .iter()
+        .copied()
+        .filter(|project| !left_out_skips(&known, project))
+        .collect();
+    if ids.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
     progress(crate::ProgressInfo::stage("Finding mods"));
     let (plan, failed, dropped) =
-        super::plan_many(ids, game_version, LoaderKind::Fabric, &existing, &mods_dir);
-    super::apply_dropped(
-        &dropped,
-        game_version,
-        &mods_dir,
-        &index_path(game_dir),
-        progress,
-    );
+        super::plan_many(&ids, game_version, LoaderKind::Fabric, &existing, &mods_dir);
+    let (fresh, repeated) = note_left_out(game_dir, game_version, &known, dropped);
+    for (dropped, notify) in [(&fresh, true), (&repeated, false)] {
+        super::apply_dropped(
+            dropped,
+            game_version,
+            &mods_dir,
+            &index_path(game_dir),
+            progress,
+            notify,
+        );
+    }
     let installed = dependencies::install_plan(&plan, &current, game_dir, progress, |_| Ok(()))?;
     Ok((installed, failed))
+}
+
+/// A mod left out because another one breaks it, remembered so the next starts don't ask
+/// Modrinth for it again and tell the player again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct LeftOut {
+    /// Mod id of the one left out.
+    id: String,
+    /// Mod id and version of the one that breaks it.
+    by: String,
+    by_version: String,
+    game_version: String,
+    /// Unix seconds: after the weekly look interval Modrinth is asked again.
+    at: u64,
+}
+
+fn left_out_path(game_dir: &Path) -> PathBuf {
+    game_dir.join("arctic-performance-left-out.json")
+}
+
+/// The records whose cause still holds: same game version, the same build of the mod that
+/// breaks it is still there, and the mod left out is not (a fitting one the player added
+/// ends the record).
+fn left_out_applicable(game_dir: &Path, game_version: &str) -> Vec<LeftOut> {
+    let records: Vec<LeftOut> = load_json(&left_out_path(game_dir))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    if records.is_empty() {
+        return records;
+    }
+    let jars = crate::crash_conflicts::scan(&game_dir.join("mods"));
+    records
+        .into_iter()
+        .filter(|r| {
+            r.game_version == game_version
+                && jars
+                    .iter()
+                    .any(|j| j.id.eq_ignore_ascii_case(&r.by) && j.version == r.by_version)
+                && !jars.iter().any(|j| j.id.eq_ignore_ascii_case(&r.id))
+        })
+        .collect()
+}
+
+/// Is `project` one a record still keeps out (and not due for another look yet)?
+fn left_out_skips(known: &[LeftOut], project: &str) -> bool {
+    let now = crate::auth::now_secs();
+    known.iter().any(|r| {
+        now.saturating_sub(r.at) < RECHECK_SECS
+            && provided_by(project)
+                .0
+                .iter()
+                .any(|id| id.eq_ignore_ascii_case(&r.id))
+    })
+}
+
+/// Remember what was left out; returns it split into what the player hasn't been told about
+/// and what they have (the same mod, for the same cause).
+fn note_left_out(
+    game_dir: &Path,
+    game_version: &str,
+    known: &[LeftOut],
+    dropped: Vec<super::breaks::Dropped>,
+) -> (Vec<super::breaks::Dropped>, Vec<super::breaks::Dropped>) {
+    let now = crate::auth::now_secs();
+    let record = |d: &super::breaks::Dropped| LeftOut {
+        id: d.id.clone(),
+        by: d.by.clone(),
+        by_version: d.by_mod.version.clone(),
+        game_version: game_version.to_owned(),
+        at: now,
+    };
+    let (repeated, fresh): (Vec<_>, Vec<_>) = dropped.into_iter().partition(|d| {
+        let r = record(d);
+        known
+            .iter()
+            .any(|k| LeftOut { at: 0, ..k.clone() } == LeftOut { at: 0, ..r.clone() })
+    });
+    let mut all: Vec<LeftOut> = fresh.iter().chain(&repeated).map(record).collect();
+    let kept: Vec<LeftOut> = known
+        .iter()
+        .filter(|k| !all.iter().any(|a| a.id == k.id))
+        .cloned()
+        .collect();
+    all.extend(kept);
+    let path = left_out_path(game_dir);
+    let result = if all.is_empty() {
+        match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    } else {
+        save_json(&path, &all).map_err(|e| e.to_string())
+    };
+    if let Err(e) = result {
+        log::debug!("performance mods: couldn't note what was left out: {e}");
+    }
+    (fresh, repeated)
 }
 
 fn pending_path(game_dir: &Path) -> PathBuf {
@@ -1754,5 +1866,56 @@ mod tests {
         save_json(&state_path(game), &state).unwrap();
         settled.remember(settled.inputs());
         assert!(!settled.holds(settled.inputs().as_ref()));
+    }
+
+    #[test]
+    fn what_was_left_out_is_not_planned_or_told_again() {
+        use super::super::breaks::Dropped;
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        let mods = game.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        let sodium = |v: &str| {
+            fs::write(
+                mods.join("sodium.jar"),
+                versioned_jar("sodium", v, serde_json::json!({"iris": "<=1.12.0"})),
+            )
+            .unwrap();
+        };
+        sodium("0.9.3");
+        let dropped = || {
+            vec![Dropped {
+                id: "iris".into(),
+                by: "sodium".into(),
+                project: Some("iris".into()),
+                by_mod: crate::crash_conflicts::InstalledMod {
+                    id: "sodium".into(),
+                    version: "0.9.3".into(),
+                    ..Default::default()
+                },
+                needed_by: Vec::new(),
+            }]
+        };
+        // First start: told once, and remembered.
+        let known = left_out_applicable(game, "26.3");
+        assert!(!left_out_skips(&known, super::super::packs::IRIS));
+        let (fresh, repeated) = note_left_out(game, "26.3", &known, dropped());
+        assert_eq!((fresh.len(), repeated.len()), (1, 0));
+        // Second start: Iris isn't planned, and if it is dropped anyway there is no notice.
+        let known = left_out_applicable(game, "26.3");
+        assert!(left_out_skips(&known, super::super::packs::IRIS));
+        let (fresh, repeated) = note_left_out(game, "26.3", &known, dropped());
+        assert_eq!((fresh.len(), repeated.len()), (0, 1));
+        // Another game version, another Sodium, or an Iris that is there: the cause is gone.
+        assert!(left_out_applicable(game, "26.4").is_empty());
+        sodium("0.9.4");
+        assert!(left_out_applicable(game, "26.3").is_empty());
+        sodium("0.9.3");
+        fs::write(
+            mods.join("iris.jar"),
+            versioned_jar("iris", "1.13.0", serde_json::json!({})),
+        )
+        .unwrap();
+        assert!(left_out_applicable(game, "26.3").is_empty());
     }
 }
