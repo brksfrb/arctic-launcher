@@ -29,6 +29,59 @@ pub fn is_gif(bytes: &[u8]) -> bool {
     bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")
 }
 
+/// Largest source file size read by the interactive cape cropper before downscaling to a ≤2 MiB strip.
+pub const MAX_CROP_SOURCE_BYTES: usize = 16 * 1024 * 1024;
+
+/// Decoded unique frames and 8 fps timeline indices from any valid GIF.
+#[derive(Debug, Clone)]
+pub struct DecodedGif {
+    pub width: u32,
+    pub height: u32,
+    /// Indices into [`Self::frames`], one per timeline tick (125 ms / 8 fps).
+    pub timeline: Vec<usize>,
+    /// Compact unique RGBA frames needed by [`Self::timeline`].
+    pub frames: Vec<Vec<u8>>,
+}
+
+/// Decode and composite a GIF of any dimensions for the interactive cape maker.
+pub fn decode_frames(bytes: &[u8]) -> Result<DecodedGif, String> {
+    if bytes.len() > MAX_CROP_SOURCE_BYTES {
+        return Err("image is too large".into());
+    }
+    let bad = |_| "the GIF is damaged or not a valid GIF".to_owned();
+    let delays = read_delays(bytes).map_err(bad)?;
+    if delays.is_empty() {
+        return Err("the GIF has no frames".into());
+    }
+    if delays.len() > MAX_SOURCE_FRAMES {
+        return Err(format!(
+            "the GIF has {} frames; at most {MAX_SOURCE_FRAMES} are accepted",
+            delays.len()
+        ));
+    }
+    let (w, h) = dimensions(bytes).map_err(bad)?;
+    if w == 0 || h == 0 || w > MAX_SOURCE_WIDTH || h > MAX_SOURCE_WIDTH {
+        return Err(format!(
+            "a {w}×{h} GIF is too large (at most {MAX_SOURCE_WIDTH}×{MAX_SOURCE_WIDTH})"
+        ));
+    }
+    if u64::from(w) * u64::from(h) * delays.len() as u64 > MAX_SOURCE_PIXELS {
+        return Err(format!(
+            "this {w}×{h} GIF has too many frames ({}) for its size; shrink it or cut frames",
+            delays.len()
+        ));
+    }
+    let picks = plan(&delays, MAX_CAPE_FRAMES);
+    let (frames, remap) = composite_needed_frames(bytes, &delays, &picks, w, h)?;
+    let timeline = picks.iter().map(|&idx| remap[idx]).collect();
+    Ok(DecodedGif {
+        width: w,
+        height: h,
+        timeline,
+        frames,
+    })
+}
+
 /// Convert GIF bytes to a cape PNG strip that passes `images::check`.
 pub fn to_cape_png(bytes: &[u8]) -> Result<Vec<u8>, String> {
     if bytes.len() > MAX_CAPE_BYTES {
@@ -149,19 +202,23 @@ pub fn plan(delays: &[u32], max_frames: u32) -> Vec<usize> {
     out
 }
 
-fn render(bytes: &[u8], delays: &[u32], w: u32, h: u32, width: u32) -> Result<Vec<u8>, String> {
-    let fh = width / 2;
-    let max_frames = MAX_CAPE_FRAMES.min(MAX_CAPE_STRIP_HEIGHT / fh);
-    let picks = plan(delays, max_frames);
+fn composite_needed_frames(
+    bytes: &[u8],
+    delays: &[u32],
+    picks: &[usize],
+    w: u32,
+    h: u32,
+) -> Result<(Vec<Vec<u8>>, Vec<usize>), String> {
     let mut needed = vec![false; delays.len()];
-    for &p in &picks {
+    for &p in picks {
         needed[p] = true;
     }
     let bad = |_| "the GIF is damaged or not a valid GIF".to_owned();
     let mut d = options().read_info(Cursor::new(bytes)).map_err(bad)?;
     let (cw, ch) = (w as usize, h as usize);
     let mut canvas = vec![0u8; cw * ch * 4];
-    let mut shots: Vec<Option<Vec<u8>>> = vec![None; delays.len()];
+    let mut frames = Vec::new();
+    let mut remap = vec![usize::MAX; delays.len()];
     let mut n = 0;
     while let Some(f) = d.read_next_frame().map_err(bad)? {
         let before = (f.dispose == gif::DisposalMethod::Previous).then(|| canvas.clone());
@@ -181,7 +238,8 @@ fn render(bytes: &[u8], delays: &[u32], w: u32, h: u32, width: u32) -> Result<Ve
             }
         }
         if needed.get(n).copied().unwrap_or(false) {
-            shots[n] = Some(shrink(&canvas, cw, ch, width as usize, fh as usize));
+            remap[n] = frames.len();
+            frames.push(canvas.clone());
         }
         match f.dispose {
             gif::DisposalMethod::Background if fx < cw => {
@@ -196,9 +254,26 @@ fn render(bytes: &[u8], delays: &[u32], w: u32, h: u32, width: u32) -> Result<Ve
         }
         n += 1;
     }
+    for &p in picks {
+        if remap[p] == usize::MAX {
+            return Err("the GIF is damaged".into());
+        }
+    }
+    Ok((frames, remap))
+}
+
+fn render(bytes: &[u8], delays: &[u32], w: u32, h: u32, width: u32) -> Result<Vec<u8>, String> {
+    let fh = width / 2;
+    let max_frames = MAX_CAPE_FRAMES.min(MAX_CAPE_STRIP_HEIGHT / fh);
+    let picks = plan(delays, max_frames);
+    let (raw_frames, remap) = composite_needed_frames(bytes, delays, &picks, w, h)?;
+    let shrunk: Vec<Vec<u8>> = raw_frames
+        .iter()
+        .map(|src| shrink(src, w as usize, h as usize, width as usize, fh as usize))
+        .collect();
     let mut strip = Vec::with_capacity(picks.len() * (width * fh * 4) as usize);
-    for p in &picks {
-        strip.extend_from_slice(shots[*p].as_ref().ok_or("the GIF is damaged")?);
+    for &p in &picks {
+        strip.extend_from_slice(&shrunk[remap[p]]);
     }
     let mut out = Vec::new();
     let mut enc = png::Encoder::new(&mut out, width, fh * picks.len() as u32);

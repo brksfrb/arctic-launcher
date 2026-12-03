@@ -143,6 +143,8 @@ impl ArcticApp {
         self.remove_account_dialog(&ctx);
         self.performance_off_dialog(&ctx);
         self.gallery_name_dialog(&ctx);
+        self.cape_gallery_dialogs(&ctx);
+        self.cape_maker_dialog(&ctx);
         self.send_logs_dialog(&ctx);
         self.client_off_dialog(&ctx);
         self.game_switch_dialog(&ctx);

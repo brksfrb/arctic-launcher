@@ -11,7 +11,7 @@ use eframe::egui::{
 
 use super::model::{self, Pose};
 use super::panels::{slot_key, slot_name};
-use super::{Hover, SkinsView};
+use super::{CapesView, Hover, SkinsView};
 use crate::app::ArcticApp;
 use crate::art::icons::Icon;
 use crate::art::lerp_color;
@@ -21,7 +21,7 @@ use crate::{t, tf};
 const SKIN_CARD: [f32; 2] = [132.0, 176.0];
 const CAPE_CARD: [f32; 2] = [112.0, 168.0];
 const COSMETIC_CARD: [f32; 2] = [150.0, 170.0];
-const GAP: f32 = 12.0;
+pub(super) const GAP: f32 = 12.0;
 /// A card's fixed three-quarter angle; the one pointed at turns.
 const CARD_YAW: f32 = 0.65;
 const TURN_SPEED: f64 = 1.4;
@@ -370,18 +370,50 @@ impl ArcticApp {
     // ---- Capes ---------------------------------------------------------------------
 
     pub(super) fn capes_header(&mut self, ui: &mut egui::Ui) {
-        self.list_header(
-            ui,
-            t!("skins.capes"),
-            t!("skins.arctic_players_see_an_arctic_cape_without"),
-            true,
-        );
+        if self.skins.capes_view == CapesView::Gallery {
+            self.list_header(
+                ui,
+                t!("skins.cape_gallery"),
+                t!("skins.capes_arctic_players_have_shared_free_for"),
+                false,
+            );
+            self.cape_review_banner(ui);
+            self.cape_gallery_header(ui);
+        } else {
+            self.list_header(
+                ui,
+                t!("skins.capes"),
+                t!("skins.arctic_players_see_an_arctic_cape_without"),
+                true,
+            );
+            self.cape_review_banner(ui);
+            let p = self.palette();
+            ui.horizontal_wrapped(|ui| {
+                if widgets::button(
+                    ui,
+                    p,
+                    Some(Icon::Image),
+                    t!("skins.make_cape_from_image"),
+                    true,
+                )
+                .on_hover_text(t!("skins.crop_any_image_or_gif_into_a_cape"))
+                .clicked()
+                {
+                    self.tasks.pick_cape_maker_file();
+                }
+            });
+            ui.add_space(10.0);
+        }
     }
 
     pub(super) fn capes_body(&mut self, ui: &mut egui::Ui) {
-        self.arctic_capes(ui);
-        self.minecraft_capes(ui);
-        self.optifine_capes(ui);
+        if self.skins.capes_view == CapesView::Gallery {
+            self.cape_gallery_body(ui);
+        } else {
+            self.arctic_capes(ui);
+            self.minecraft_capes(ui);
+            self.optifine_capes(ui);
+        }
     }
 
     /// OptiFine capes of the accounts in this launcher: one click wears it as an Arctic cape, so
@@ -490,7 +522,7 @@ impl ArcticApp {
         let can_wear = self.arctic_state().is_some();
         let ctx = ui.ctx().clone();
         let worn = match &self.skins.trying.cape {
-            Some(Some(key)) => key.strip_prefix("acape:").map(str::to_owned),
+            Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => worn_cape,
         };
@@ -561,6 +593,9 @@ impl ArcticApp {
                     }
                 }
                 card_menu(ui, p, &r, |ui| {
+                    if self.cape_gallery_share_button(ui, hash) {
+                        ui.close();
+                    }
                     if ui.button(t!("skins.remove_from_my_capes")).clicked() {
                         forget_own = Some(hash.clone());
                         ui.close();
@@ -1013,7 +1048,7 @@ impl ArcticApp {
     /// still picture meanwhile, until the animation has loaded). An animated preset's own still
     /// image (`still`, a single frame) is used when it has one, so the frame stack is only
     /// decoded for the cape being pointed at.
-    fn cape_card_texture(
+    pub(super) fn cape_card_texture(
         &mut self,
         ctx: &egui::Context,
         key: &str,
@@ -1061,7 +1096,7 @@ fn add_card(ui: &mut egui::Ui, p: &Palette, size: [f32; 2], name: &str) -> egui:
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn cape_card(
+pub(super) fn cape_card(
     ui: &mut egui::Ui,
     p: &Palette,
     texture: Option<egui::TextureId>,
@@ -1105,7 +1140,7 @@ fn cape_card(
 /// The "this cape can animate" mark in a card's corner: a play button that
 /// glows in the accent color while the wearer's Animate switch is on, and
 /// goes grey with a slash through it when it is off.
-fn animation_badge(ui: &egui::Ui, p: &Palette, card: Rect, on: bool) {
+pub(super) fn animation_badge(ui: &egui::Ui, p: &Palette, card: Rect, on: bool) {
     let painter = ui.painter();
     let chip = Rect::from_min_size(card.right_top() + vec2(-38.0, 8.0), vec2(30.0, 26.0));
     let round = CornerRadius::same(13);

@@ -219,6 +219,28 @@ pub enum Event {
     GalleryShared(std::result::Result<(String, String), crate::gallery_tasks::ShareFail>),
     /// The review state of a shared skin (item id).
     GalleryReview(String, Outcome<arctic_core::cosmetics::ReviewState>),
+    /// Cape gallery browse results (`None` when the server returns 404).
+    CapeGallery(
+        u64,
+        Outcome<Option<crate::gallery_tasks::CapeGalleryResult>>,
+    ),
+    /// Lazily downloaded cape gallery PNG strips (`(hash, png)`).
+    CapeGalleryTextures(Vec<(String, Vec<u8>)>),
+    /// A cape gallery item chosen to equip: `(texture hash, png)`.
+    CapeGalleryTaken(Option<uuid::Uuid>, Outcome<(String, Vec<u8>)>),
+    /// A picked cape PNG/GIF file `(stem, raw bytes)` to share to the cape gallery.
+    CapeGalleryShareFile(Outcome<Option<(String, Vec<u8>)>>),
+    /// A cape gallery share, delete or report finished (message).
+    CapeGalleryDone(Outcome<String>),
+    /// A cape was shared: its item id and name, or why not.
+    CapeGalleryShared(std::result::Result<(String, String), crate::gallery_tasks::ShareFail>),
+    /// The review state of a shared cape (item id).
+    CapeGalleryReview(String, Outcome<arctic_core::cosmetics::ReviewState>),
+    CapePngSaved(Outcome<Option<()>>),
+    /// Any PNG, JPEG, WebP, or GIF opened inside the interactive cape cropper.
+    CapeMakerFile(Outcome<Option<crate::ui::skins::cape_maker::CapeMakerSource>>),
+    /// Final encoded custom cape PNG strip built from the cape maker.
+    CapeMakerBuilt(Outcome<Vec<u8>>),
     /// A crash report was sent.
     CrashReportSent(Outcome<()>),
     SuggestionSent(PathBuf, Outcome<(Option<crate::ui::suggest::Report>, bool)>),

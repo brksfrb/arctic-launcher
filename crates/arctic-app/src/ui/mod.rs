@@ -48,7 +48,7 @@ mod storage;
 pub use storage::StorageUi;
 mod sharing;
 pub use sharing::ShareUi;
-mod skins;
+pub(crate) mod skins;
 mod sponsor;
 pub use skins::SkinsUi;
 mod together;
