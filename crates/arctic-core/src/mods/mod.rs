@@ -335,7 +335,8 @@ fn install_selected(
         Some(id) => resolve::resolve_version(id, target, &installed, &source)?,
         None => {
             let mut plan = resolve::resolve(project_id, target, &installed, &source)?;
-            settle_breaks(&mut plan, mods_dir, target, &source);
+            let dropped = settle_breaks(&mut plan, mods_dir, target, &source);
+            apply_dropped(&dropped, game_version, mods_dir, index, progress);
             plan
         }
     };
@@ -387,7 +388,8 @@ pub fn install_many(
     progress(ProgressInfo::stage("Finding mods"));
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
-    let (plan, failed) = plan_many(projects, game_version, loader, &installed, mods_dir);
+    let (plan, failed, dropped) = plan_many(projects, game_version, loader, &installed, mods_dir);
+    apply_dropped(&dropped, game_version, mods_dir, index, progress);
     if plan.is_empty() {
         return Ok((Vec::new(), failed));
     }
@@ -412,7 +414,7 @@ pub fn updates_waiting(
 ) -> Result<Option<bool>> {
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
-    let (plan, failed) = plan_many(projects, game_version, loader, &installed, mods_dir);
+    let (plan, failed, _) = plan_many(projects, game_version, loader, &installed, mods_dir);
     if failed
         .iter()
         .any(|(_, e)| matches!(e, crate::Error::Http(_)))
@@ -462,7 +464,7 @@ pub fn available_updates(
         return Ok(Vec::new());
     }
     let installed = installed_projects(&current, mods_dir);
-    let (plan, _failed) = plan_many(&projects, game_version, loader, &installed, mods_dir);
+    let (plan, _failed, _) = plan_many(&projects, game_version, loader, &installed, mods_dir);
     let mut updates: Vec<ModUpdate> = plan
         .iter()
         .filter_map(|planned| {
@@ -490,7 +492,7 @@ fn plan_many(
     loader: LoaderKind,
     installed: &HashSet<String>,
     mods_dir: &Path,
-) -> (Vec<Planned>, Vec<Failed>) {
+) -> (Vec<Planned>, Vec<Failed>, Vec<breaks::Dropped>) {
     let loaders = modrinth::compatible_loaders(loader, game_version);
     let target = Target {
         loaders: &loaders,
@@ -541,22 +543,64 @@ fn plan_many(
         loaders: &loaders,
         game_version,
     };
-    settle_breaks(&mut plan, mods_dir, target, &source);
-    (plan, failed)
+    let dropped = settle_breaks(&mut plan, mods_dir, target, &source);
+    (plan, failed, dropped)
 }
 
 /// Move planned versions off ones that declare they break (or are broken by) another planned
-/// version or a jar already in `mods_dir`; see [`breaks`].
+/// version or a jar already in `mods_dir`; see [`breaks`]. What no version can be kept next to
+/// is taken out of `plan` and returned.
 fn settle_breaks(
-    plan: &mut [Planned],
+    plan: &mut Vec<Planned>,
     mods_dir: &Path,
     target: Target,
     source: &dyn resolve::VersionSource,
-) {
+) -> Vec<breaks::Dropped> {
     let inspect = breaks::JarFacts::new(mods_dir);
     let installed = crate::crash_conflicts::scan(mods_dir);
-    breaks::settle(plan, &installed, target, source, &inspect);
+    let dropped = breaks::settle(plan, &installed, target, source, &inspect);
     inspect.save();
+    dropped
+}
+
+/// Before an install: move the jars of what [`breaks::settle`] left out to the backup folder
+/// (they would stop the game from starting) and tell the player.
+fn apply_dropped(
+    dropped: &[breaks::Dropped],
+    game_version: &str,
+    mods_dir: &Path,
+    index: &Path,
+    progress: Progress,
+) {
+    if dropped.is_empty() {
+        return;
+    }
+    let ids: HashSet<String> = dropped.iter().map(|d| d.id.to_lowercase()).collect();
+    let files: Vec<String> = crate::crash_conflicts::scan(mods_dir)
+        .into_iter()
+        .filter(|m| ids.contains(&m.id.to_lowercase()))
+        .map(|m| m.file)
+        .collect();
+    let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
+    let removed = duplicates::remove_named(mods_dir, &backup, &files);
+    if let Err(e) = removed.forget_in(index, mods_dir) {
+        log::warn!("mod index after leaving out incompatible mods: {e}");
+    }
+    for d in dropped {
+        let notice = if d.id.eq_ignore_ascii_case("iris") {
+            format!(
+                "Shaders are unavailable on Minecraft {game_version} until Iris updates: this Iris can't run with {}.",
+                d.by
+            )
+        } else {
+            format!(
+                "{} was left out: it can't run with {} on Minecraft {game_version}.",
+                d.id, d.by
+            )
+        };
+        log::warn!("{notice}");
+        progress(ProgressInfo::stage(&notice));
+    }
 }
 
 /// Jars in `mods_dir`, joined with the tracking info from `index`.

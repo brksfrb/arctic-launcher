@@ -45,17 +45,32 @@ pub(super) fn declaring_conflicts(mods_dir: &Path) -> Vec<InstalledMod> {
         .collect()
 }
 
+/// A mod that no version could keep next to the one that breaks it, so it is left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Dropped {
+    /// The mod id of the one left out.
+    pub id: String,
+    /// The mod id of the one that declares the break (it stays).
+    pub by: String,
+    /// The Modrinth project, when it was in the plan (not just a jar in the folder).
+    pub project: Option<String>,
+}
+
 /// Move projects in `plan` off versions that break (or are broken by) another planned version or
 /// a jar in `installed` (the mods folder; jars of mods the plan replaces are ignored).
+/// When no version of the one that declares the break fits (older builds and betas included),
+/// the mod it breaks is left out instead (removed from `plan`, or from the folder by the caller):
+/// a pair that is known to break is never kept.
 pub(super) fn settle(
-    plan: &mut [Planned],
+    plan: &mut Vec<Planned>,
     installed: &[InstalledMod],
     target: Target,
     source: &dyn VersionSource,
     inspect: &dyn Inspect,
-) {
+) -> Vec<Dropped> {
+    let mut dropped = Vec::new();
     if plan.is_empty() {
-        return;
+        return dropped;
     }
     let mut facts: Vec<Option<InstalledMod>> = std::thread::scope(|s| {
         let handles: Vec<_> = plan
@@ -72,15 +87,13 @@ pub(super) fn settle(
         .flatten()
         .map(|f| f.id.to_lowercase())
         .collect();
-    let others: Vec<InstalledMod> = installed
+    let mut others: Vec<InstalledMod> = installed
         .iter()
         .filter(|m| !planned.contains(&m.id.to_lowercase()))
         .cloned()
         .collect();
-    let others = &others[..];
-    let mut frozen: HashSet<usize> = HashSet::new();
     for _ in 0..plan.len() * 2 + 4 {
-        let Some(i) = victim(&facts, others, &frozen) else {
+        let Some(i) = victim(&facts, &others) else {
             break;
         };
         let project = plan[i].version.project_id.clone();
@@ -89,7 +102,7 @@ pub(super) fn settle(
             .enumerate()
             .filter(|(j, _)| *j != i)
             .filter_map(|(_, f)| f.as_ref())
-            .chain(others)
+            .chain(&others)
             .collect();
         match alternative(
             &project,
@@ -109,27 +122,65 @@ pub(super) fn settle(
                 facts[i] = Some(f);
             }
             None => {
-                log::warn!("{project}: no version avoids its incompatibility; keeping it");
-                frozen.insert(i);
+                // The mod that is broken goes, the one that declares the break stays.
+                let Some(fi) = facts[i].clone() else { break };
+                let mut gone: Vec<usize> = (0..facts.len())
+                    .filter(|&j| j != i)
+                    .filter(|&j| facts[j].as_ref().is_some_and(|f| declares(&fi, f)))
+                    .collect();
+                if others.iter().any(|o| declares(o, &fi)) {
+                    gone.push(i);
+                }
+                for &j in &gone {
+                    if let Some(f) = &facts[j] {
+                        let by = if j == i {
+                            others
+                                .iter()
+                                .find(|o| declares(o, &fi))
+                                .map(|o| o.id.clone())
+                        } else {
+                            Some(fi.id.clone())
+                        };
+                        dropped.push(Dropped {
+                            id: f.id.clone(),
+                            by: by.unwrap_or_default(),
+                            project: Some(plan[j].version.project_id.clone()),
+                        });
+                    }
+                }
+                for o in others.iter().filter(|o| declares(&fi, o)) {
+                    dropped.push(Dropped {
+                        id: o.id.clone(),
+                        by: fi.id.clone(),
+                        project: None,
+                    });
+                }
+                others.retain(|o| !declares(&fi, o));
+                gone.sort_unstable_by(|a, b| b.cmp(a));
+                for j in gone {
+                    log::warn!(
+                        "{}: no version fits with it; leaving it out",
+                        plan[j].version.project_id
+                    );
+                    plan.remove(j);
+                    facts.remove(j);
+                }
             }
         }
     }
+    dropped
 }
 
 /// The plan entry to move: one that declares a break against something else in the set, or one
-/// broken by something that can't be moved.
-fn victim(
-    facts: &[Option<InstalledMod>],
-    others: &[InstalledMod],
-    frozen: &HashSet<usize>,
-) -> Option<usize> {
-    (0..facts.len()).filter(|i| !frozen.contains(i)).find(|&i| {
+/// broken by a jar in the folder.
+fn victim(facts: &[Option<InstalledMod>], others: &[InstalledMod]) -> Option<usize> {
+    (0..facts.len()).find(|&i| {
         let Some(fi) = &facts[i] else { return false };
         let planned = facts.iter().enumerate().filter(|(j, _)| *j != i);
-        planned.clone().any(|(j, f)| {
-            f.as_ref()
-                .is_some_and(|f| declares(fi, f) || (declares(f, fi) && frozen.contains(&j)))
-        }) || others.iter().any(|o| declares(fi, o) || declares(o, fi))
+        planned
+            .clone()
+            .any(|(_, f)| f.as_ref().is_some_and(|f| declares(fi, f)))
+            || others.iter().any(|o| declares(fi, o) || declares(o, fi))
     })
 }
 
@@ -409,10 +460,85 @@ mod tests {
         settle(&mut plan, &[], TARGET, &source, &jars);
         assert_eq!(picked(&plan), ["a1", "b"]);
 
-        // Every version of `a` breaks `b`: nothing is dropped, the newest stays.
+        // Every version of `a` breaks `b`: `b` is left out, `a` stays.
         let source = Fake(vec![a2.clone(), b.clone()]);
         let mut plan = vec![planned(&a2), planned(&b)];
-        settle(&mut plan, &[], TARGET, &source, &jars);
-        assert_eq!(picked(&plan), ["a2", "b"]);
+        let dropped = settle(&mut plan, &[], TARGET, &source, &jars);
+        assert_eq!(picked(&plan), ["a2"]);
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].id, "b");
+    }
+
+    /// Sodium 0.9.3 (release) breaks iris <=1.12.0; Modrinth only has Iris 1.11.5-1.11.7 here.
+    fn real_world(betas: &[(&str, &str)]) -> (Fake, Jars, Vec<Planned>) {
+        let s3 = version("s093", "sodium", "2026-11-20T00:00:00Z", "release");
+        let mut versions = vec![s3.clone()];
+        let mut jars = HashMap::from([(
+            "s093".to_owned(),
+            jar("sodium", "0.9.3+mc26.3", &[("iris", "<=1.12.0")]),
+        )]);
+        for (n, (id, breaks)) in betas.iter().enumerate() {
+            versions.push(version(
+                id,
+                "sodium",
+                &format!("2026-11-2{}T00:00:00Z", n + 1),
+                "beta",
+            ));
+            let ranges: &[(&str, &str)] = if breaks.is_empty() {
+                &[]
+            } else {
+                &[("iris", breaks)]
+            };
+            jars.insert((*id).to_owned(), jar("sodium", id, ranges));
+        }
+        let mut plan = vec![planned(&s3)];
+        for (id, v) in [("i5", "1.11.5"), ("i6", "1.11.6"), ("i7", "1.11.7")] {
+            let iv = version(id, "iris", "2026-11-15T00:00:00Z", "release");
+            jars.insert(id.to_owned(), jar("iris", v, &[]));
+            versions.push(iv.clone());
+            if id == "i7" {
+                plan.push(planned(&iv));
+            }
+        }
+        (Fake(versions), Jars(jars), plan)
+    }
+
+    #[test]
+    fn sodium_093_with_only_old_iris_falls_back_to_an_older_sodium_beta() {
+        // 0.9.4 betas declare the break too, an older beta does not.
+        let (source, jars, mut plan) = real_world(&[("s094b2", "<=1.12.0"), ("s092b", "")]);
+        let dropped = settle(&mut plan, &[], TARGET, &source, &jars);
+        assert_eq!(picked(&plan), ["s092b", "i7"]);
+        assert!(dropped.is_empty());
+    }
+
+    #[test]
+    fn sodium_093_with_only_old_iris_drops_iris_when_every_sodium_breaks_it() {
+        let (source, jars, mut plan) =
+            real_world(&[("s094b1", "<=1.12.0"), ("s094b2", "<=1.12.0")]);
+        let dropped = settle(&mut plan, &[], TARGET, &source, &jars);
+        assert_eq!(picked(&plan), ["s093"]);
+        assert_eq!(
+            dropped,
+            [Dropped {
+                id: "iris".into(),
+                by: "sodium".into(),
+                project: Some("iris".into())
+            }]
+        );
+    }
+
+    #[test]
+    fn an_installed_iris_jar_is_dropped_too_and_never_pinned() {
+        let (source, jars, plan) = real_world(&[("s094b1", "<=1.12.0")]);
+        let mut plan = vec![plan[0].clone()];
+        let installed = [jar("iris", "1.11.7+mc26.3", &[])];
+        let dropped = settle(&mut plan, &installed, TARGET, &source, &jars);
+        assert_eq!(picked(&plan), ["s093"]);
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(
+            (dropped[0].id.as_str(), dropped[0].project.clone()),
+            ("iris", None)
+        );
     }
 }
