@@ -1,0 +1,14 @@
+--- a/src/egl/main/eglcurrent.h
++++ b/src/egl/main/eglcurrent.h
+@@ -66,8 +66,9 @@
+ static inline EGLBoolean
+ _eglIsApiValid(EGLenum api)
+ {
+-#if HAVE_OPENGL && !DETECT_OS_ANDROID
+-   /* OpenGL is not a valid/supported API on Android */
++#if HAVE_OPENGL
++   /* Arctic: desktop OpenGL is the point of this build. Android's own EGL loader can't
++    * reach it, but Minecraft loads this libEGL_mesa.so directly. */
+    if (api == EGL_OPENGL_API)
+       return true;
+ #endif

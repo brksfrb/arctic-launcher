@@ -1,0 +1,15 @@
+diff --git a/make/modules/java.base/gensrc/GensrcMisc.gmk b/make/modules/java.base/gensrc/GensrcMisc.gmk
+index edb5e8bc5..a554fc703 100644
+--- a/make/modules/java.base/gensrc/GensrcMisc.gmk
++++ b/make/modules/java.base/gensrc/GensrcMisc.gmk
+@@ -68,6 +68,10 @@ endif
+ # Normalize OPENJDK_TARGET_OS operating system name to match jdk.internal.util.OperatingSystem enum
+ ifeq ($(OPENJDK_TARGET_OS), macosx)
+   OPENJDK_TARGET_OS_CANONICAL = macos
++else ifeq ($(OPENJDK_TARGET_OS), android)
++  # Android's userland is Linux: Java code must take its Linux paths (jdk.internal.util has
++  # no ANDROID constant, and OperatingSystem.isLinux() gates Linux-only behavior).
++  OPENJDK_TARGET_OS_CANONICAL = linux
+ else
+   OPENJDK_TARGET_OS_CANONICAL := $(OPENJDK_TARGET_OS)
+ endif
