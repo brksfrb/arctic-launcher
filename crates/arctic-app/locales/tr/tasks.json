@@ -14,7 +14,6 @@
   "tasks.cant_switch_servers_in_this_game": "Bu oyunda sunucu değiştirilemez",
   "tasks.cape": "Pelerin",
   "tasks.choose_a_background_picture": "Bir arka plan resmi seç",
-  "tasks.choose_a_cape_image_64_32_up_to_1024_512_or": "Bir pelerin resmi seç (64×32'den 1024×512'ye kadar ya da hareketli pelerin için üst üste en fazla 32 kare)",
   "tasks.choose_a_modpack": "Bir mod paketi seç",
   "tasks.choose_a_skin": "Bir skin seç",
   "tasks.choose_a_world_archive": "Bir dünya arşivi seç",
@@ -193,5 +192,6 @@
   "tasks.offline": "Çevrimdışı",
   "tasks.offline_launch_hint": "Kayıtlı dosyalarla başlatılıyor. Çevrimiçi olana kadar çevrimiçi sunucular seni kabul etmez.",
   "tasks.offline_using_saved_files": "Çevrimdışı: kayıtlı dosyalar kullanılıyor",
-  "tasks.needs_internet_once": "İnternet bağlantısı yok ve bu sürüm henüz indirilmedi. İndirmek için bir kez bağlan; sonrasında çevrimdışı da başlar."
+  "tasks.needs_internet_once": "İnternet bağlantısı yok ve bu sürüm henüz indirilmedi. İndirmek için bir kez bağlan; sonrasında çevrimdışı da başlar.",
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Pelerinin için bir görsel seç (PNG, JPG, WebP veya GIF)"
 }

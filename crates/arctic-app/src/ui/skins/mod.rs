@@ -926,7 +926,11 @@ impl ArcticApp {
                 return Some(png.to_vec());
             }
             if key.starts_with("acape:") {
-                return arctic_core::skins::capes::read(&self.own_capes_dir(), hash).ok();
+                if let Ok(png) = arctic_core::skins::capes::read(&self.own_capes_dir(), hash) {
+                    return Some(png);
+                }
+                // A cape worn from the gallery: its download, while it is still held.
+                return self.skins.cape_gallery.pngs.get(hash).cloned();
             }
             return None;
         }
@@ -1213,8 +1217,7 @@ impl ArcticApp {
             e @ (Event::CapeGallery(..)
             | Event::CapeGalleryTextures(..)
             | Event::CapeGalleryTaken(..)
-            | Event::CapeGalleryShareFile(..)
-            | Event::CapeGalleryDone(..)
+            | Event::CapeGalleryReported(..)
             | Event::CapeGalleryShared(..)
             | Event::CapeGalleryReview(..)) => self.on_cape_gallery_event(e),
             e @ (Event::CapeMakerFile(..) | Event::CapeMakerBuilt(..)) => {

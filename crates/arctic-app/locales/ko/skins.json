@@ -142,7 +142,6 @@
   "skins.take_it_off": "벗기",
   "skins.trying_on": "입어 보는 중",
   "skins.unlock_rotation": "회전 잠금 해제",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "내 망토 이미지 사용: 64×32부터 1024×512까지. 최대 32프레임(높이 12288픽셀)을 세로로 쌓으면 초당 8프레임으로 움직입니다. 다시 착용할 수 있도록 여기에 남습니다.",
   "skins.wearing": "착용 중",
   "skins.your_cape": "내 망토 {i}",
   "skins.your_cape_2": "내 망토",
@@ -174,13 +173,9 @@
   "skins.name_your_cape": "망토 이름 짓기",
   "skins.no_capes_match_this_search": "검색과 일치하는 망토가 없습니다.",
   "skins.not_a_valid_cape_png": "유효한 망토 이미지(PNG 또는 GIF)가 아닙니다.",
-  "skins.report": "신고",
-  "skins.report_cape_confirm_body": "커뮤니티 규칙을 위반하는 경우 \"{name}\"을(를) 관리자에게 신고할까요?",
   "skins.report_this_cape": "이 망토 신고하기",
   "skins.search_capes_or_creators": "망토 또는 제작자 검색",
-  "skins.share_cape": "망토 공유",
   "skins.share_to_cape_gallery": "망토 갤러리에 공유",
-  "skins.share_your_own_cape_to_the_gallery": "직접 만든 PNG 또는 GIF 망토를 공유하세요",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "아직 검토 중입니다. 승인되면 망토 갤러리에 표시됩니다.",
   "skins.cape_crisp_pixels": "선명한 픽셀",
   "skins.cape_crop_pixels": "자르기: {w}×{h} px",
@@ -194,7 +189,7 @@
   "skins.could_not_make_cape": "망토를 만들 수 없습니다",
   "skins.crop_any_image_or_gif_into_a_cape": "원하는 PNG, JPG, WebP 또는 GIF 이미지를 골라 필요한 부분만 잘라 망토로 만듭니다.",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "드래그해서 위치를 잡고 휠 또는 확대/축소로 크기를 맞추세요.",
-  "skins.make_cape_from_image": "이미지로 망토 만들기…",
   "skins.make_your_cape": "망토 만들기",
-  "skins.zoom": "확대/축소"
+  "skins.zoom": "확대/축소",
+  "skins.collection.arctic": "Arctic"
 }

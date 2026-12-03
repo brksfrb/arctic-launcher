@@ -1,6 +1,7 @@
-//! The community cape gallery inside the Cosmetics tab: browse, preview
-//! (including animated frame strips), wear with a click, download PNG or
-//! report from the right-click menu, and share your own custom capes.
+//! The cape gallery inside the Cosmetics tab, built like the skin gallery: a search box and
+//! Popular/New, wear with a click, download or report from the right-click menu, and share your
+//! own capes. Its Arctic section lists the capes Arctic itself offers (they come with the
+//! cosmetics catalog; no server call of their own).
 
 use std::collections::{HashMap, HashSet};
 
@@ -9,29 +10,52 @@ use eframe::egui::{self, RichText, vec2};
 
 use crate::app::ArcticApp;
 use crate::art::icons::Icon;
-use crate::gallery_tasks::{CapeGalleryResult, CapeShareInput, ShareFail};
+use crate::gallery_tasks::{CapeGalleryResult, ShareFail};
 use crate::tasks::Event;
 use crate::toasts::Kind;
 use crate::widgets;
 use crate::{t, tf, tn};
 
 use super::cards::{GAP, animation_badge, cape_card, card_menu};
-use super::gallery::{SEARCH_DELAY, name_refusal_text};
+use super::gallery::{load_failed, name_refusal_text, search_row};
 use super::review::{Phase, ReviewBannerText, ReviewWatch, draw_review_banner};
 
-#[derive(Debug, Clone)]
+/// Which capes the gallery lists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CapeSource {
+    /// Shared by players (from the server's gallery).
+    #[default]
+    Community,
+    /// The capes Arctic offers.
+    Arctic,
+}
+
+#[derive(Debug)]
 struct ShareDialog {
-    source: CapeShareInput,
+    /// Texture hash of the player's own cape being shared.
+    hash: String,
     name: String,
     own_work: bool,
     sharing: bool,
     name_error: Option<String>,
+    /// The name field has been focused once (so Tab can move on after that).
+    focused: bool,
+}
+
+impl ShareDialog {
+    /// Whether Share can be pressed.
+    fn can_share(&self) -> bool {
+        self.own_work
+            && !self.sharing
+            && arctic_core::skins::cape_name_problem(&self.name).is_none()
+    }
 }
 
 #[derive(Default)]
 pub struct CapeGalleryUi {
     pub query: String,
     pub sort: GallerySort,
+    pub source: CapeSource,
     request: u64,
     pub loading: bool,
     /// `None` until the server answers our first query; `Some(false)` when 404 hides the gallery.
@@ -48,28 +72,41 @@ pub struct CapeGalleryUi {
     pub busy: bool,
     wear_request: Option<(uuid::Uuid, String)>,
     share: Option<ShareDialog>,
-    report_confirm: Option<(String, String)>,
     pub(super) review: Option<ReviewWatch>,
     now: f64,
 }
 
 impl CapeGalleryUi {
-    pub(super) fn begin_share(&mut self, source: CapeShareInput) {
+    /// Open "Name your cape" for one of the player's own capes (its texture hash).
+    pub(super) fn begin_share(&mut self, hash: String) {
         self.share = Some(ShareDialog {
-            source,
+            hash,
             name: String::new(),
             own_work: false,
             sharing: false,
             name_error: None,
+            focused: false,
         });
     }
 
-    pub(super) fn can_share(&self, text: &str, own_work: bool) -> bool {
-        own_work && !self.sharing_busy() && arctic_core::skins::cape_name_problem(text).is_none()
+    /// A reported cape is hidden from the list at once (which keeps its scroll place).
+    fn drop_reported(&mut self, id: &str) {
+        if let Some(Ok(items)) = &mut self.page {
+            let before = items.len();
+            items.retain(|i| i.id != id);
+            self.total -= (before - items.len()) as i64;
+        }
     }
 
-    pub(super) fn sharing_busy(&self) -> bool {
-        self.share.as_ref().is_some_and(|s| s.sharing)
+    /// The gallery's name for a cape texture, when it is on the page.
+    pub(super) fn name_of(&self, hash: &str) -> Option<String> {
+        let Some(Ok(items)) = &self.page else {
+            return None;
+        };
+        items
+            .iter()
+            .find(|i| i.texture == hash)
+            .map(|i| i.name.clone())
     }
 
     pub(super) fn review_checking(&self) -> bool {
@@ -147,7 +184,7 @@ fn is_animated_png(png: &[u8]) -> bool {
 }
 
 impl ArcticApp {
-    /// Start an initial cape gallery lookup once so older servers returning 404 hide the entry.
+    /// Start an initial cape gallery lookup once so older servers returning 404 are noticed.
     pub(super) fn probe_cape_gallery(&mut self) {
         let cg = &self.skins.cape_gallery;
         if cg.supported.is_none() && !cg.loading && cg.page.is_none() {
@@ -183,96 +220,128 @@ impl ArcticApp {
         }
     }
 
+    /// The search box and sort (community capes) and the Community / Arctic switch.
     pub(super) fn cape_gallery_header(&mut self, ui: &mut egui::Ui) {
-        if self.skins.cape_gallery.page.is_none()
+        let community_open = self.skins.cape_gallery.supported != Some(false);
+        if !community_open {
+            self.skins.cape_gallery.source = CapeSource::Arctic;
+        }
+        let on_community = self.skins.cape_gallery.source == CapeSource::Community;
+        if on_community
+            && self.skins.cape_gallery.page.is_none()
             && !self.skins.cape_gallery.loading
-            && self.skins.cape_gallery.supported != Some(false)
         {
             self.run_cape_gallery_search();
         }
-        let p = self.palette();
-        let mut search = false;
-        let can_share_from_file = self.accounts.active().is_some()
-            && self.arctic_state().is_some()
-            && self.skins.cape_gallery.supported != Some(false);
-        let share_enabled = can_share_from_file
-            && !self.skins.cape_gallery.busy
-            && !self.skins.cape_gallery.review_checking();
-        ui.horizontal_wrapped(|ui| {
-            let field = ui.add(
-                widgets::text_field(&mut self.skins.cape_gallery.query)
-                    .hint_text(t!("skins.search_capes_or_creators"))
-                    .desired_width(240.0),
-            );
-            let now = ui.input(|i| i.time);
-            if field.changed() {
-                self.skins.cape_gallery.typed_at = Some(now);
-            }
-            if let Some(at) = self.skins.cape_gallery.typed_at {
-                if now - at >= SEARCH_DELAY {
-                    search = true;
-                } else {
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_secs_f64(
-                            SEARCH_DELAY - (now - at),
-                        ));
+        let cg = &mut self.skins.cape_gallery;
+        let search = search_row(
+            ui,
+            &mut cg.query,
+            &mut cg.typed_at,
+            on_community.then_some(&mut cg.sort),
+            cg.loading && on_community,
+            t!("skins.search_capes_or_creators"),
+        );
+        if community_open {
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (source, label) in [
+                    (CapeSource::Community, t!("skins.collection.community")),
+                    (CapeSource::Arctic, t!("skins.collection.arctic")),
+                ] {
+                    if ui
+                        .selectable_label(self.skins.cape_gallery.source == source, label)
+                        .clicked()
+                    {
+                        self.skins.cape_gallery.source = source;
+                    }
                 }
-            }
-            let before = self.skins.cape_gallery.sort;
-            ui.selectable_value(
-                &mut self.skins.cape_gallery.sort,
-                GallerySort::Popular,
-                t!("skins.popular"),
-            );
-            ui.selectable_value(
-                &mut self.skins.cape_gallery.sort,
-                GallerySort::New,
-                t!("skins.new"),
-            );
-            search |= self.skins.cape_gallery.sort != before;
-            if self.skins.cape_gallery.loading {
-                ui.spinner();
-            }
-        });
-        ui.add_space(6.0);
-        ui.horizontal_wrapped(|ui| {
-            if widgets::button(
-                ui,
-                p,
-                Some(Icon::Image),
-                t!("skins.make_cape_from_image"),
-                true,
-            )
-            .on_hover_text(t!("skins.crop_any_image_or_gif_into_a_cape"))
-            .clicked()
-            {
-                self.tasks.pick_cape_maker_file();
-            }
-            if can_share_from_file {
-                let btn = ui
-                    .add_enabled_ui(share_enabled, |ui| {
-                        widgets::button(ui, p, Some(Icon::Share), t!("skins.share_cape"), false)
-                    })
-                    .inner
-                    .on_hover_text(t!("skins.share_your_own_cape_to_the_gallery"));
-                if btn.clicked() {
-                    self.tasks.pick_cape_gallery_file();
-                }
-            }
-        });
+            });
+        }
         if search {
             self.skins.cape_gallery.typed_at = None;
-            self.run_cape_gallery_search();
+            // The Arctic list filters as you type; only community capes ask the server.
+            if self.skins.cape_gallery.source == CapeSource::Community {
+                self.run_cape_gallery_search();
+            }
         }
         ui.add_space(8.0);
     }
 
     pub(super) fn cape_gallery_body(&mut self, ui: &mut egui::Ui) {
+        if self.skins.cape_gallery.source == CapeSource::Arctic {
+            self.arctic_gallery_body(ui);
+        } else {
+            self.community_gallery_body(ui);
+        }
+    }
+
+    /// The Arctic capes (from the catalog), filtered by the search box.
+    fn arctic_gallery_body(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let Some(state) = self.catalog_state() else {
+            ui.label(RichText::new(t!("skins.arctic_capes_are_loading")).color(p.muted));
+            return;
+        };
+        let query = self.skins.cape_gallery.query.trim().to_lowercase();
+        let presets: Vec<_> = state
+            .presets
+            .iter()
+            .filter(|c| query.is_empty() || c.name.to_lowercase().contains(&query))
+            .cloned()
+            .collect();
+        if presets.is_empty() {
+            ui.label(RichText::new(t!("skins.no_capes_match_this_search")).color(p.muted));
+            return;
+        }
+        let worn_cape = state.look.cape.clone();
+        let can_wear = self.arctic_state().is_some();
+        let worn = match &self.skins.trying.cape {
+            Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
+            Some(None) => None,
+            None => worn_cape,
+        };
+        let ctx = ui.ctx().clone();
+        let now = ui.input(|i| i.time);
+        let mut pick = None;
+        let mut blocked = false;
+        let mut hovered_card = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+            for preset in &presets {
+                let click = self.preset_card(ui, &ctx, now, preset, worn.as_deref(), can_wear);
+                hovered_card = click.hovered.or_else(|| hovered_card.take());
+                pick = click.pick.or_else(|| pick.take());
+                blocked |= click.blocked;
+            }
+            self.skins.animating = hovered_card.take();
+        });
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(tf!(
+                "skins.capes_click_one_to_wear_it",
+                value = presets.len()
+            ))
+            .small()
+            .color(p.muted),
+        );
+        if let Some((choice, key)) = pick {
+            self.set_arctic_cape(choice, key);
+        }
+        if blocked {
+            self.explain_wear_blocked();
+        }
+    }
+
+    fn community_gallery_body(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
         let items = match &self.skins.cape_gallery.page {
             None => return,
             Some(Err(e)) => {
-                ui.label(RichText::new(e).color(p.muted));
+                let e = e.clone();
+                if load_failed(ui, p, &e) {
+                    self.run_cape_gallery_search();
+                }
                 return;
             }
             Some(Ok(items)) if items.is_empty() => {
@@ -350,6 +419,7 @@ impl ArcticApp {
         if !needed.is_empty() {
             self.tasks.cape_gallery_textures(needed);
         }
+        // More capes come in as the end scrolls into view.
         if (items.len() as i64) < self.skins.cape_gallery.total {
             let (end, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::hover());
@@ -408,6 +478,8 @@ impl ArcticApp {
             .cape_gallery_search(cg.request, cg.sort, cg.query.trim().to_owned(), offset);
     }
 
+    /// A gallery cape's right-click menu: the same two entries a gallery skin has (download and
+    /// report; there is no library to add a cape to).
     fn cape_gallery_menu(&mut self, ui: &mut egui::Ui, item: &CapeGalleryItem, key: &str) {
         if ui.button(t!("skins.download_as_png")).clicked() {
             self.tasks.save_cape_png(
@@ -417,15 +489,28 @@ impl ArcticApp {
             );
             ui.close();
         }
-        if self.accounts.active().is_some() && ui.button(t!("skins.report_this_cape")).clicked() {
-            self.skins.cape_gallery.report_confirm = Some((item.id.clone(), item.name.clone()));
+        if let Some(account) = self.accounts.active().cloned()
+            && ui.button(t!("skins.report_this_cape")).clicked()
+        {
+            self.tasks.cape_gallery_report(account, item.id.clone());
             ui.close();
         }
     }
 
-    /// "Share to cape gallery" on one of the user's own uploaded custom capes; true when clicked.
+    /// Whether `hash` is an OptiFine cape of an account here (those are not the player's to share).
+    fn is_optifine_cape(&self, hash: &str) -> bool {
+        self.skins
+            .optifine
+            .values()
+            .any(|found| matches!(found, Ok(Some(png)) if cosmetics::texture_hash(png) == hash))
+    }
+
+    /// "Share to cape gallery" on one of the user's own capes; true when clicked.
     pub(super) fn cape_gallery_share_button(&mut self, ui: &mut egui::Ui, hash: &str) -> bool {
-        if self.accounts.active().is_none() || self.skins.cape_gallery.supported == Some(false) {
+        if self.accounts.active().is_none()
+            || self.skins.cape_gallery.supported == Some(false)
+            || self.is_optifine_cape(hash)
+        {
             return false;
         }
         let enabled = self.arctic_state().is_some()
@@ -438,28 +523,26 @@ impl ArcticApp {
             )
             .on_hover_text(t!("skins.everyone_can_find_and_use_your_cape"));
         if share.clicked() {
-            self.skins
-                .cape_gallery
-                .begin_share(CapeShareInput::Hash(hash.to_owned()));
+            self.skins.cape_gallery.begin_share(hash.to_owned());
             return true;
         }
         false
     }
 
-    /// Modal dialogs and review polling for the cape gallery.
+    /// The name dialog and review polling for the cape gallery.
     pub(crate) fn cape_gallery_dialogs(&mut self, ctx: &egui::Context) {
         self.skins.cape_gallery.now = ctx.input(|i| i.time);
         self.cape_review_tick(ctx);
         self.cape_share_dialog(ctx);
-        self.cape_report_dialog(ctx);
     }
 
+    /// "Name your cape": the gallery shows what you type here, so it has to be a real name.
     fn cape_share_dialog(&mut self, ctx: &egui::Context) {
-        let Some(mut dialog) = self.skins.cape_gallery.share.clone() else {
+        // Taken for the frame (not cloned) and put back unless it closes.
+        let Some(mut dialog) = self.skins.cape_gallery.share.take() else {
             return;
         };
         let Some(account) = self.accounts.active().cloned() else {
-            self.skins.cape_gallery.share = None;
             return;
         };
         let p = self.palette();
@@ -488,8 +571,9 @@ impl ArcticApp {
                         .char_limit(32)
                         .desired_width(f32::INFINITY),
                 );
-                if !dialog.sharing {
+                if !dialog.sharing && !dialog.focused {
                     field.request_focus();
+                    dialog.focused = true;
                 }
                 edited = field.changed();
                 if let Some(why) = &dialog.name_error
@@ -529,95 +613,32 @@ impl ArcticApp {
                 });
             });
         if (cancel || modal.should_close()) && !dialog.sharing {
-            self.skins.cape_gallery.share = None;
             return;
         }
         if edited {
             dialog.name_error = None;
         }
-        if share
-            && self
-                .skins
-                .cape_gallery
-                .can_share(&dialog.name, dialog.own_work)
-        {
+        if share && dialog.can_share() {
             dialog.sharing = true;
             dialog.name_error = None;
-            let source = dialog.source.clone();
+            let hash = dialog.hash.clone();
             let name = dialog.name.trim().to_owned();
-            self.skins.cape_gallery.share = Some(dialog);
             self.skins.cape_gallery.busy = true;
-            self.tasks.cape_gallery_share(account, source, name);
-            return;
+            self.tasks.cape_gallery_share(account, hash, name);
         }
         self.skins.cape_gallery.share = Some(dialog);
     }
 
-    fn cape_report_dialog(&mut self, ctx: &egui::Context) {
-        let Some((id, name)) = self.skins.cape_gallery.report_confirm.clone() else {
-            return;
-        };
-        let Some(account) = self.accounts.active().cloned() else {
-            self.skins.cape_gallery.report_confirm = None;
-            return;
-        };
-        let p = self.palette();
-        let mut send = false;
-        let mut cancel = false;
-        let modal = egui::Modal::new(egui::Id::new("cape_gallery_report"))
-            .frame(crate::ui::dialogs::dialog_frame(p))
-            .show(ctx, |ui| {
-                ui.set_width(360.0);
-                ui.label(
-                    RichText::new(t!("skins.report_this_cape"))
-                        .size(18.0)
-                        .strong(),
-                );
-                ui.add_space(6.0);
-                ui.label(
-                    RichText::new(tf!("skins.report_cape_confirm_body", name = name))
-                        .color(p.muted),
-                );
-                ui.add_space(12.0);
-                widgets::row(ui, |ui| {
-                    if widgets::button(ui, p, None, t!("skins.cancel"), false).clicked() {
-                        cancel = true;
-                    }
-                    if widgets::button(ui, p, None, t!("skins.report"), true).clicked() {
-                        send = true;
-                    }
-                });
-            });
-        if cancel || modal.should_close() {
-            self.skins.cape_gallery.report_confirm = None;
-        } else if send {
-            self.skins.cape_gallery.report_confirm = None;
-            self.tasks.cape_gallery_report(account, id);
-        }
-    }
-
+    /// Ask for the review state when it is time (whatever tab is open), and keep repainting for it.
     fn cape_review_tick(&mut self, ctx: &egui::Context) {
         let now = self.skins.cape_gallery.now;
         let account = self.accounts.active().cloned();
-        let Some(watch) = &mut self.skins.cape_gallery.review else {
-            return;
-        };
-        if watch.phase == Phase::Checking {
-            let Some(account) = account else {
-                self.skins.cape_gallery.review = None;
-                return;
-            };
-            if watch.due(now) {
-                let id = watch.id.clone();
-                self.tasks.cape_gallery_review(account, id);
-            }
-            let wake = self
-                .skins
-                .cape_gallery
-                .review
-                .as_ref()
-                .map_or(2.5, |w| w.wake_in(now));
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wake));
+        let signed_in = account.is_some();
+        if let Some(id) =
+            super::review::poll(&mut self.skins.cape_gallery.review, signed_in, now, ctx)
+            && let Some(account) = account
+        {
+            self.tasks.cape_gallery_review(account, id);
         }
     }
 
@@ -628,11 +649,11 @@ impl ArcticApp {
                 cg.loading = false;
                 match result {
                     Ok(None) => {
+                        // This server has no cape gallery: only the Arctic capes are listed.
                         cg.supported = Some(false);
                         cg.page = Some(Ok(Vec::new()));
                         cg.total = 0;
-                        // Fall back to regular Capes collection if this server has no cape gallery.
-                        self.skins.capes_view = super::CapesView::Collection;
+                        cg.source = CapeSource::Arctic;
                     }
                     Ok(Some(CapeGalleryResult {
                         offset,
@@ -689,15 +710,6 @@ impl ArcticApp {
                     }
                 }
             }
-            Event::CapeGalleryShareFile(result) => match result {
-                Ok(Some((_name, bytes))) => {
-                    cg.begin_share(CapeShareInput::Bytes(bytes));
-                }
-                Ok(None) => {}
-                Err(e) => self
-                    .toasts
-                    .push(Kind::Error, t!("skins.could_not_read_file"), e),
-            },
             Event::CapeGalleryShared(result) => {
                 if let Some(e) = cg.shared(result) {
                     self.toasts.push(Kind::Error, t!("skins.cape_gallery"), e);
@@ -740,16 +752,15 @@ impl ArcticApp {
                     }
                 }
             }
-            Event::CapeGalleryDone(result) => {
-                cg.busy = false;
-                match result {
-                    Ok(message) => {
-                        self.toasts.push(Kind::Success, message, "");
-                        cg.page = None;
-                    }
-                    Err(e) => self.toasts.push(Kind::Error, t!("skins.cape_gallery"), e),
+            // A report does not set `busy` (a share may be going on): it only drops the cape
+            // from the list, which keeps its place.
+            Event::CapeGalleryReported(id, result) => match result {
+                Ok(message) => {
+                    self.toasts.push(Kind::Success, message, "");
+                    cg.drop_reported(&id);
                 }
-            }
+                Err(e) => self.toasts.push(Kind::Error, t!("skins.cape_gallery"), e),
+            },
             _ => {}
         }
     }
@@ -762,16 +773,23 @@ mod tests {
     #[test]
     fn can_share_requires_valid_name_and_own_work_confirmation() {
         let mut ui = CapeGalleryUi::default();
-        ui.begin_share(CapeShareInput::Hash("a".repeat(40)));
-        assert!(!ui.can_share("Ice Wing", false));
-        assert!(!ui.can_share("ab", true));
-        assert!(ui.can_share("Ice Wing", true));
+        ui.begin_share("a".repeat(40));
+        let d = ui.share.as_mut().unwrap();
+        d.name = "Ice Wing".into();
+        assert!(!d.can_share());
+        d.own_work = true;
+        assert!(d.can_share());
+        d.name = "ab".into();
+        assert!(!d.can_share());
+        d.name = "Ice Wing".into();
+        d.sharing = true;
+        assert!(!d.can_share());
     }
 
     #[test]
     fn shared_error_for_bad_name_stays_on_dialog() {
         let mut ui = CapeGalleryUi::default();
-        ui.begin_share(CapeShareInput::Hash("a".repeat(40)));
+        ui.begin_share("a".repeat(40));
         let toast = ui.shared(Err(ShareFail::Refused {
             code: "name_not_allowed".into(),
             message: "name not allowed".into(),
@@ -787,7 +805,7 @@ mod tests {
             now: 10.0,
             ..Default::default()
         };
-        ui.begin_share(CapeShareInput::Hash("b".repeat(40)));
+        ui.begin_share("b".repeat(40));
         let toast = ui.shared(Ok(("cape-id".into(), "Frost Wing".into())));
         assert!(toast.is_none());
         assert!(ui.share.is_none());
@@ -873,11 +891,40 @@ mod tests {
         }
     }
 
+    fn item(id: &str) -> CapeGalleryItem {
+        CapeGalleryItem {
+            id: id.into(),
+            name: id.into(),
+            texture: "c".repeat(40),
+            author: "a".into(),
+            downloads: 0,
+            created: 0,
+        }
+    }
+
+    #[test]
+    fn a_reported_cape_leaves_the_list_without_touching_busy() {
+        let mut ui = CapeGalleryUi {
+            busy: true,
+            total: 2,
+            page: Some(Ok(vec![item("x1"), item("x2")])),
+            ..Default::default()
+        };
+        ui.drop_reported("x1");
+        let Some(Ok(items)) = &ui.page else {
+            panic!("page kept")
+        };
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].id, "x2");
+        assert_eq!(ui.total, 1);
+        assert!(ui.busy, "a share in flight stays busy");
+    }
+
     #[test]
     fn cape_gallery_texts_exist_in_english() {
         for key in [
             "skins.cape_gallery",
-            "skins.share_cape",
+            "skins.collection.arctic",
             "skins.share_to_cape_gallery",
             "skins.name_your_cape",
             "skins.i_made_this_cape_myself",

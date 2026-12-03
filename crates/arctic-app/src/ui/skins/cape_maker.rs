@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::Arc;
 
 use arctic_core::cosmetics::{
     self, CAPE_FRAME_SECS, MAX_CAPE_FRAMES, MAX_CAPE_STRIP_HEIGHT, MAX_CAPE_WIDTH,
@@ -41,16 +42,24 @@ impl CapeCropMode {
     }
 }
 
-/// Decoded RGBA source frames ready for cropping and GPU preview.
-#[derive(Debug, Clone)]
+/// Longest side of a preview frame (further limited by the GPU's largest texture).
+pub const MAX_PREVIEW_SIDE: usize = 2048;
+/// Most pixels of preview frames in all (the GPU keeps a copy of each).
+const MAX_PREVIEW_PIXELS: u64 = 24 * 1024 * 1024;
+
+/// Decoded RGBA source frames ready for cropping, and smaller copies for the GPU preview.
+/// Never cloned: it is shared as an `Arc` between the dialog and the export job.
+#[derive(Debug)]
 pub struct CapeMakerSource {
     pub width: u32,
     pub height: u32,
     /// Timeline tick indices (1 entry for static images; up to 32 at 8 fps for GIFs).
     pub timeline: Vec<usize>,
-    /// Unique RGBA8 frames (`width * height * 4` bytes each).
+    /// Unique RGBA8 frames (`width * height * 4` bytes each); the crop and export read these.
     pub frames: Vec<Vec<u8>>,
     pub is_gif: bool,
+    /// The same frames shrunk to fit the GPU (made off the UI thread); the dialog shows these.
+    pub preview: Vec<Arc<ColorImage>>,
 }
 
 #[derive(Debug, Clone)]
@@ -128,7 +137,7 @@ fn half_extents(src_w: u32, src_h: u32, aspect: f32, zoom: f32) -> (f32, f32) {
 }
 
 pub struct CapeMakerState {
-    pub source: CapeMakerSource,
+    pub source: Arc<CapeMakerSource>,
     pub spec: CapeCropSpec,
     pub building: bool,
     textures: Vec<TextureHandle>,
@@ -137,6 +146,7 @@ pub struct CapeMakerState {
 
 impl CapeMakerState {
     pub fn new(source: CapeMakerSource, now: f64) -> Self {
+        let source = Arc::new(source);
         let crisp = source.width <= 128 && source.height <= 128;
         let default_w = if source.is_gif { 256 } else { 512 };
         let spec = CapeCropSpec {
@@ -169,11 +179,13 @@ impl CapeMakerState {
             TextureOptions::LINEAR
         };
         if self.textures.is_empty() {
-            let size = [self.source.width as usize, self.source.height as usize];
-            for (i, frame) in self.source.frames.iter().enumerate() {
-                let image = ColorImage::from_rgba_unmultiplied(size, frame);
-                self.textures
-                    .push(ctx.load_texture(format!("cape_maker_src_{i}"), image, filter));
+            // The shared, already shrunk frames: nothing is converted or copied here.
+            for (i, frame) in self.source.preview.iter().enumerate() {
+                self.textures.push(ctx.load_texture(
+                    format!("cape_maker_src_{i}"),
+                    Arc::clone(frame),
+                    filter,
+                ));
             }
         }
         let frame_idx = *self.source.timeline.get(tick).unwrap_or(&0);
@@ -186,16 +198,69 @@ impl CapeMakerState {
     }
 }
 
-/// Decode any PNG, JPEG, WebP, or GIF image into RGBA frames for the cape maker.
-pub fn decode_cape_source(bytes: &[u8]) -> Result<CapeMakerSource, String> {
+/// The size preview frames are made at: the source's, shrunk (same aspect) to fit the GPU's
+/// largest texture (`max_side`, never more than [`MAX_PREVIEW_SIDE`]) and the preview pixel budget.
+pub fn preview_size(w: u32, h: u32, frames: usize, max_side: usize) -> (u32, u32) {
+    let side = max_side.clamp(1, MAX_PREVIEW_SIDE) as f64;
+    let (wf, hf) = (f64::from(w.max(1)), f64::from(h.max(1)));
+    let by_side = side / wf.max(hf);
+    let by_total = (MAX_PREVIEW_PIXELS as f64 / (wf * hf * frames.max(1) as f64)).sqrt();
+    let scale = by_side.min(by_total).min(1.0);
+    if scale >= 1.0 {
+        return (w.max(1), h.max(1));
+    }
+    (
+        ((wf * scale).floor() as u32).max(1),
+        ((hf * scale).floor() as u32).max(1),
+    )
+}
+
+/// Preview images for `frames` (each `width`×`height` RGBA), at most `max_side` on a side.
+fn make_preview(
+    width: u32,
+    height: u32,
+    frames: &[Vec<u8>],
+    max_side: usize,
+) -> Result<Vec<Arc<ColorImage>>, String> {
+    let bad = || t!("skins.could_not_decode_image").to_owned();
+    let (pw, ph) = preview_size(width, height, frames.len(), max_side);
+    frames
+        .iter()
+        .map(|raw| {
+            if (pw, ph) == (width, height) {
+                return Ok(Arc::new(ColorImage::from_rgba_unmultiplied(
+                    [pw as usize, ph as usize],
+                    raw,
+                )));
+            }
+            let view = image::ImageBuffer::<image::Rgba<u8>, &[u8]>::from_raw(
+                width,
+                height,
+                raw.as_slice(),
+            )
+            .ok_or_else(bad)?;
+            let small = image::imageops::resize(&view, pw, ph, FilterType::Triangle);
+            Ok(Arc::new(ColorImage::from_rgba_unmultiplied(
+                [pw as usize, ph as usize],
+                small.as_raw(),
+            )))
+        })
+        .collect()
+}
+
+/// Decode any PNG, JPEG, WebP, or GIF image into RGBA frames for the cape maker. Meant for a
+/// background thread: `max_side` is the GPU's largest texture side, the preview is made to fit it.
+pub fn decode_cape_source(bytes: &[u8], max_side: usize) -> Result<CapeMakerSource, String> {
     if gif_cape::is_gif(bytes) {
         let gif = gif_cape::decode_frames(bytes)?;
+        let preview = make_preview(gif.width, gif.height, &gif.frames, max_side)?;
         return Ok(CapeMakerSource {
             width: gif.width,
             height: gif.height,
             timeline: gif.timeline,
             frames: gif.frames,
             is_gif: true,
+            preview,
         });
     }
     if bytes.len() > gif_cape::MAX_CROP_SOURCE_BYTES {
@@ -217,12 +282,15 @@ pub fn decode_cape_source(bytes: &[u8]) -> Result<CapeMakerSource, String> {
     if width == 0 || height == 0 {
         return Err(t!("skins.could_not_decode_image").to_owned());
     }
+    let frames = vec![img.into_raw()];
+    let preview = make_preview(width, height, &frames, max_side)?;
     Ok(CapeMakerSource {
         width,
         height,
         timeline: vec![0],
-        frames: vec![img.into_raw()],
+        frames,
         is_gif: false,
+        preview,
     })
 }
 
@@ -253,9 +321,9 @@ pub fn build_cape_png(source: &CapeMakerSource, spec: &CapeCropSpec) -> Result<V
                     .frames
                     .get(idx)
                     .ok_or_else(|| t!("skins.could_not_decode_image").to_owned())?;
-                let src_img = image::RgbaImage::from_raw(source.width, source.height, raw.clone())
+                // Cropped straight from the shared frame: no copy of the whole source.
+                let cropped = crop_rgba(raw, source.width, source.height, (cx, cy, cw, ch))
                     .ok_or_else(|| t!("skins.could_not_decode_image").to_owned())?;
-                let cropped = image::imageops::crop_imm(&src_img, cx, cy, cw, ch).to_image();
                 let cape_frame = render_cape_frame(&cropped, width, spec.mode, filter);
                 rendered.insert(idx, cape_frame);
                 &rendered[&idx]
@@ -272,6 +340,24 @@ pub fn build_cape_png(source: &CapeMakerSource, spec: &CapeCropSpec) -> Result<V
         }
         width /= 2;
     }
+}
+
+/// The `[x, y, w, h]` region of an RGBA frame as its own image (only that region is copied).
+fn crop_rgba(
+    raw: &[u8],
+    width: u32,
+    height: u32,
+    (x, y, w, h): (u32, u32, u32, u32),
+) -> Option<image::RgbaImage> {
+    if raw.len() != width as usize * height as usize * 4 || x + w > width || y + h > height {
+        return None;
+    }
+    let mut out = Vec::with_capacity(w as usize * h as usize * 4);
+    for row in y..y + h {
+        let start = (row as usize * width as usize + x as usize) * 4;
+        out.extend_from_slice(&raw[start..start + w as usize * 4]);
+    }
+    image::RgbaImage::from_raw(w, h, out)
 }
 
 fn sample_timeline(timeline: &[usize], max_frames: usize) -> Vec<usize> {
@@ -398,11 +484,7 @@ impl ArcticApp {
                     // Left: interactive source crop canvas.
                     let canvas_size = vec2(380.0, 320.0);
                     let (outer, _) = ui.allocate_exact_size(canvas_size, Sense::hover());
-                    ui.painter().rect_filled(
-                        outer,
-                        CornerRadius::same(8),
-                        Color32::from_rgb(12, 16, 24),
-                    );
+                    ui.painter().rect_filled(outer, CornerRadius::same(8), p.bg);
                     if let Some(id) = tex_id {
                         let aspect_src = (state.source.width as f32) / (state.source.height as f32);
                         let (iw, ih) = if canvas_size.x / canvas_size.y > aspect_src {
@@ -624,7 +706,7 @@ impl ArcticApp {
         if build && !state.building {
             state.building = true;
             self.tasks
-                .build_custom_cape(state.source.clone(), state.spec.clone());
+                .build_custom_cape(Arc::clone(&state.source), state.spec.clone());
         }
         self.skins.cape_maker = Some(state);
     }
@@ -693,6 +775,7 @@ mod tests {
             timeline: vec![0],
             frames: vec![img.into_raw()],
             is_gif: false,
+            preview: Vec::new(),
         };
         for target_width in [64, 512] {
             let spec = CapeCropSpec {
@@ -713,6 +796,69 @@ mod tests {
     }
 
     #[test]
+    fn preview_fits_the_gpu_and_the_pixel_budget() {
+        // Small sources are kept as they are.
+        assert_eq!(preview_size(640, 480, 1, 4096), (640, 480));
+        // A big photo shrinks to the texture limit, aspect kept (never below 1 px).
+        assert_eq!(preview_size(8192, 4096, 1, 4096), (2048, 1024));
+        assert_eq!(preview_size(8192, 4096, 1, 1024), (1024, 512));
+        assert_eq!(preview_size(10, 4000, 1, 2048), (5, 2048));
+        // Many frames stay within the total.
+        for (w, h, n, max) in [(2048, 2048, 32, 16384), (4096, 2048, 15, 8192)] {
+            let (pw, ph) = preview_size(w, h, n, max);
+            assert!(pw.max(ph) as usize <= MAX_PREVIEW_SIDE);
+            assert!(u64::from(pw) * u64::from(ph) * n as u64 <= MAX_PREVIEW_PIXELS);
+        }
+    }
+
+    #[test]
+    fn a_large_still_gets_a_small_preview_but_keeps_full_size_frames() {
+        let img = image::RgbaImage::from_pixel(3000, 1500, image::Rgba([10, 20, 30, 255]));
+        let mut png = Vec::new();
+        img.write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let source = decode_cape_source(&png, 1024).unwrap();
+        assert_eq!((source.width, source.height), (3000, 1500));
+        assert_eq!(source.frames[0].len(), 3000 * 1500 * 4);
+        let preview = &source.preview[0];
+        assert_eq!(preview.size, [1024, 512]);
+        assert!(preview.size.iter().all(|&s| s <= 1024));
+        // The export still reads the full-size frame.
+        let out = build_cape_png(&source, &CapeCropSpec::default()).unwrap();
+        assert!(cosmetics::is_cape_png(&out));
+    }
+
+    #[test]
+    fn big_gif_frames_and_previews_stay_under_the_caps() {
+        let mut gif_bytes = Vec::new();
+        {
+            let mut enc = image::codecs::gif::GifEncoder::new(&mut gif_bytes);
+            let frames = (0..10u8).map(|i| {
+                let img =
+                    image::RgbaImage::from_pixel(3000, 3000, image::Rgba([i * 20, 40, 9, 255]));
+                image::Frame::from_parts(img, 0, 0, image::Delay::from_numer_denom_ms(125, 1))
+            });
+            enc.encode_frames(frames).unwrap();
+        }
+        let source = decode_cape_source(&gif_bytes, 1024).unwrap();
+        let stored: usize = source.frames.iter().map(Vec::len).sum();
+        assert!(
+            stored as u64 <= gif_cape::MAX_CROP_TOTAL_PIXELS * 4,
+            "{stored}"
+        );
+        assert!(source.width.max(source.height) <= gif_cape::MAX_CROP_FRAME_SIDE);
+        assert_eq!(source.preview.len(), source.frames.len());
+        assert!(
+            source
+                .preview
+                .iter()
+                .all(|p| p.size[0].max(p.size[1]) <= 1024)
+        );
+        let png = build_cape_png(&source, &CapeCropSpec::default()).unwrap();
+        assert!(cosmetics::is_cape_png(&png));
+    }
+
+    #[test]
     fn arbitrary_square_gif_crops_into_valid_animated_cape_strip() {
         // Encode a 100x100 square 2-frame animated GIF (not 2:1!)
         let mut gif_bytes = Vec::new();
@@ -724,7 +870,7 @@ mod tests {
             });
             enc.encode_frames(frames).unwrap();
         }
-        let source = decode_cape_source(&gif_bytes).unwrap();
+        let source = decode_cape_source(&gif_bytes, 2048).unwrap();
         assert!(source.is_gif);
         assert_eq!((source.width, source.height), (100, 100));
         assert!(source.timeline.len() >= 2);

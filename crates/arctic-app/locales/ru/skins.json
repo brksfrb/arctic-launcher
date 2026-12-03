@@ -144,7 +144,6 @@
   "skins.take_it_off": "Снять",
   "skins.trying_on": "Примерка",
   "skins.unlock_rotation": "Разблокировать вращение",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "Используйте своё изображение плаща: от 64×32 до 1024×512; сложите до 32 кадров (12288 пикселей в высоту), чтобы анимировать, 8 кадров в секунду. Оно останется здесь, чтобы надеть снова.",
   "skins.wearing": "Надето",
   "skins.your_cape": "Ваш плащ {i}",
   "skins.your_cape_2": "Ваш плащ",
@@ -176,13 +175,9 @@
   "skins.name_your_cape": "Назовите плащ",
   "skins.no_capes_match_this_search": "По этому запросу плащей не найдено.",
   "skins.not_a_valid_cape_png": "Файл не является корректным плащом (PNG или GIF).",
-  "skins.report": "Пожаловаться",
-  "skins.report_cape_confirm_body": "Отправить жалобу на «{name}» модераторам?",
   "skins.report_this_cape": "Пожаловаться на плащ",
   "skins.search_capes_or_creators": "Поиск плащей или авторов",
-  "skins.share_cape": "Поделиться плащом",
   "skins.share_to_cape_gallery": "Опубликовать в галерее плащей",
-  "skins.share_your_own_cape_to_the_gallery": "Опубликуйте свой PNG- или анимированный GIF-плащ",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "Плащ всё ещё на проверке. Он появится в галерее после одобрения.",
   "skins.cape_crisp_pixels": "Чёткие пиксели",
   "skins.cape_crop_pixels": "Область: {w}×{h} пкс",
@@ -196,7 +191,7 @@
   "skins.could_not_make_cape": "Не удалось создать плащ",
   "skins.crop_any_image_or_gif_into_a_cape": "Выберите любой PNG, JPG, WebP или анимированный GIF и вырежьте нужную область для плаща.",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "Перетащите рамку для выбора области, используйте колесо или масштаб.",
-  "skins.make_cape_from_image": "Создать плащ из картинки…",
   "skins.make_your_cape": "Создать свой плащ",
-  "skins.zoom": "Масштаб"
+  "skins.zoom": "Масштаб",
+  "skins.collection.arctic": "Arctic"
 }

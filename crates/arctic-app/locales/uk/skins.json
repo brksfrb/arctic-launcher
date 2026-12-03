@@ -144,7 +144,6 @@
   "skins.take_it_off": "Зняти",
   "skins.trying_on": "Примірка",
   "skins.unlock_rotation": "Розблокувати обертання",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "Використай своє зображення плаща: від 64×32 до 1024×512; склади до 32 кадрів (12288 пікселів заввишки), щоб анімувати, 8 кадрів на секунду. Воно залишиться тут, щоб надягти знову.",
   "skins.wearing": "Надягнуто",
   "skins.your_cape": "Твій плащ {i}",
   "skins.your_cape_2": "Твій плащ",
@@ -176,13 +175,9 @@
   "skins.name_your_cape": "Назвіть плащ",
   "skins.no_capes_match_this_search": "За цим пошуком плащів не знайдено.",
   "skins.not_a_valid_cape_png": "Цей файл не є коректним зображенням плаща (PNG або GIF).",
-  "skins.report": "Поскаржитися",
-  "skins.report_cape_confirm_body": "Надіслати скаргу на «{name}» модераторам?",
   "skins.report_this_cape": "Поскаржитися на плащ",
   "skins.search_capes_or_creators": "Пошук плащів або авторів",
-  "skins.share_cape": "Поділитися плащем",
   "skins.share_to_cape_gallery": "Поділитися в галереї плащів",
-  "skins.share_your_own_cape_to_the_gallery": "Поділіться власним PNG- або анімованим GIF-плащем",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "Досі на перевірці. З'явиться в галереї плащів після схвалення.",
   "skins.cape_crisp_pixels": "Чіткі пікселі",
   "skins.cape_crop_pixels": "Область: {w}×{h} пкс",
@@ -196,7 +191,7 @@
   "skins.could_not_make_cape": "Не вдалося створити плащ",
   "skins.crop_any_image_or_gif_into_a_cape": "Виберіть будь-який PNG, JPG, WebP або анімований GIF і виріжте потрібну частину для плаща.",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "Перетягніть рамку для позиціювання, прокрутіть або змініть масштаб.",
-  "skins.make_cape_from_image": "Створити плащ із зображення…",
   "skins.make_your_cape": "Створити свій плащ",
-  "skins.zoom": "Масштаб"
+  "skins.zoom": "Масштаб",
+  "skins.collection.arctic": "Arctic"
 }

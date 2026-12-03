@@ -644,7 +644,6 @@ impl ArcticApp {
         let catalog = self.cosmetic_catalog();
         let has_catalog = catalog.is_some();
         let counts = catalog.map(section_counts).unwrap_or_default();
-        let capes = self.catalog_state().map(|s| s.presets.len());
         let mut pick = None;
         let mut view = None;
         let mut capes_view = None;
@@ -666,21 +665,20 @@ impl ArcticApp {
             ui,
             p,
             t!("skins.capes"),
-            capes,
+            None,
             on_capes && self.skins.capes_view == super::CapesView::Collection,
         ) {
             pick = Some(Section::Capes);
             capes_view = Some(super::CapesView::Collection);
         }
-        if self.skins.cape_gallery.supported != Some(false)
-            && rail_row(
-                ui,
-                p,
-                t!("skins.cape_gallery"),
-                None,
-                on_capes && self.skins.capes_view == super::CapesView::Gallery,
-            )
-        {
+        // Always there: its Arctic section needs no gallery server.
+        if rail_row(
+            ui,
+            p,
+            t!("skins.cape_gallery"),
+            None,
+            on_capes && self.skins.capes_view == super::CapesView::Gallery,
+        ) {
             pick = Some(Section::Capes);
             capes_view = Some(super::CapesView::Gallery);
         }

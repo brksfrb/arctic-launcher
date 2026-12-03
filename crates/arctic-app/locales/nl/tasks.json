@@ -14,7 +14,6 @@
   "tasks.cant_switch_servers_in_this_game": "Kan in dit spel niet van server wisselen",
   "tasks.cape": "Cape",
   "tasks.choose_a_background_picture": "Kies een achtergrondafbeelding",
-  "tasks.choose_a_cape_image_64_32_up_to_1024_512_or": "Kies een cape-afbeelding (64×32 tot 1024×512, of tot 32 gestapelde frames voor een bewegende cape)",
   "tasks.choose_a_modpack": "Kies een modpack",
   "tasks.choose_a_skin": "Kies een skin",
   "tasks.choose_a_world_archive": "Kies een wereldarchief",
@@ -193,5 +192,6 @@
   "tasks.offline": "Offline",
   "tasks.offline_launch_hint": "Starten met opgeslagen bestanden. Online servers laten je pas weer toe als je weer online bent.",
   "tasks.offline_using_saved_files": "Offline: opgeslagen bestanden worden gebruikt",
-  "tasks.needs_internet_once": "Geen internetverbinding en deze versie is nog niet gedownload. Maak één keer verbinding om hem te downloaden; daarna start hij ook offline."
+  "tasks.needs_internet_once": "Geen internetverbinding en deze versie is nog niet gedownload. Maak één keer verbinding om hem te downloaden; daarna start hij ook offline.",
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Kies een afbeelding voor je cape (PNG, JPG, WebP of GIF)"
 }

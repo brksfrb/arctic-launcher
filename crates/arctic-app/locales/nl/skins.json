@@ -142,7 +142,6 @@
   "skins.take_it_off": "Afdoen",
   "skins.trying_on": "Passen",
   "skins.unlock_rotation": "Draaien ontgrendelen",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "Gebruik je eigen cape-afbeelding: 64×32 tot 1024×512; stapel tot 32 frames (12288 pixels hoog) om te animeren, met 8 frames per seconde. Hij blijft hier om opnieuw te dragen.",
   "skins.wearing": "Gedragen",
   "skins.your_cape": "Jouw cape {i}",
   "skins.your_cape_2": "Jouw cape",
@@ -174,13 +173,9 @@
   "skins.name_your_cape": "Geef je cape een naam",
   "skins.no_capes_match_this_search": "Geen capes komen overeen met deze zoekopdracht.",
   "skins.not_a_valid_cape_png": "Dat bestand is geen geldige cape-afbeelding (PNG of GIF).",
-  "skins.report": "Rapporteren",
-  "skins.report_cape_confirm_body": "\"{name}\" rapporteren aan moderators als het tegen de richtlijnen ingaat?",
   "skins.report_this_cape": "Deze cape rapporteren",
   "skins.search_capes_or_creators": "Zoek capes of makers",
-  "skins.share_cape": "Cape delen",
   "skins.share_to_cape_gallery": "Delen in capegalerij",
-  "skins.share_your_own_cape_to_the_gallery": "Deel een zelfgemaakte PNG- of GIF-cape",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "Nog in behandeling. Na goedkeuring verschijnt de cape in de galerij.",
   "skins.cape_crisp_pixels": "Scherpe pixels",
   "skins.cape_crop_pixels": "Uitsnede: {w}×{h} px",
@@ -194,7 +189,7 @@
   "skins.could_not_make_cape": "Kon cape niet maken",
   "skins.crop_any_image_or_gif_into_a_cape": "Kies een PNG, JPG, WebP of geanimeerde GIF en snijd het gewenste deel uit voor je cape.",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "Sleep om de uitsnede te verplaatsen en scroll of zoom om aan te passen.",
-  "skins.make_cape_from_image": "Cape maken van afbeelding…",
   "skins.make_your_cape": "Maak je cape",
-  "skins.zoom": "Zoom"
+  "skins.zoom": "Zoom",
+  "skins.collection.arctic": "Arctic"
 }

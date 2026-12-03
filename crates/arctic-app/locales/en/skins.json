@@ -146,7 +146,6 @@
   "skins.take_it_off": "Take it off",
   "skins.trying_on": "Trying on",
   "skins.unlock_rotation": "Unlock rotation",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "Use your own cape image: 64×32 up to 1024×512; stack up to 32 frames (12288 pixels tall) to animate it, at 8 frames a second. It stays here to wear again.",
   "skins.wearing": "Wearing",
   "skins.your_cape": "Your cape {i}",
   "skins.your_cape_2": "Your cape",
@@ -174,13 +173,9 @@
   "skins.name_your_cape": "Name your cape",
   "skins.no_capes_match_this_search": "No capes match this search.",
   "skins.not_a_valid_cape_png": "That file isn't a valid cape image (PNG or GIF).",
-  "skins.report": "Report",
-  "skins.report_cape_confirm_body": "Report \"{name}\" to moderators if it violates community guidelines?",
   "skins.report_this_cape": "Report this cape",
   "skins.search_capes_or_creators": "Search capes or creators",
-  "skins.share_cape": "Share cape",
   "skins.share_to_cape_gallery": "Share to cape gallery",
-  "skins.share_your_own_cape_to_the_gallery": "Share a PNG or animated GIF cape you made",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "Still in review. It will show in the cape gallery once it's approved.",
   "skins.cape_crisp_pixels": "Crisp pixels",
   "skins.cape_crop_pixels": "Crop: {w}×{h} px",
@@ -194,7 +189,7 @@
   "skins.could_not_make_cape": "Could not make cape",
   "skins.crop_any_image_or_gif_into_a_cape": "Pick any PNG, JPG, WebP, or animated GIF and crop the part you want onto a cape.",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "Drag the image to position what appears on your cape, and scroll or use Zoom to adjust.",
-  "skins.make_cape_from_image": "Make cape from image…",
   "skins.make_your_cape": "Make your cape",
-  "skins.zoom": "Zoom"
+  "skins.zoom": "Zoom",
+  "skins.collection.arctic": "Arctic"
 }

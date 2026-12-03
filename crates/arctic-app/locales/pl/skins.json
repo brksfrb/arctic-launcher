@@ -144,7 +144,6 @@
   "skins.take_it_off": "Zdejmij",
   "skins.trying_on": "Przymierzanie",
   "skins.unlock_rotation": "Odblokuj obrót",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "Użyj własnego obrazu peleryny: od 64×32 do 1024×512; ułóż do 32 klatek (12288 pikseli wysokości), by ją animować, 8 klatek na sekundę. Zostaje tutaj, by założyć ją ponownie.",
   "skins.wearing": "Noszone",
   "skins.your_cape": "Twoja peleryna {i}",
   "skins.your_cape_2": "Twoja peleryna",
@@ -176,13 +175,9 @@
   "skins.name_your_cape": "Nazwij swoją pelerynę",
   "skins.no_capes_match_this_search": "Żadne peleryny nie pasują do tego wyszukiwania.",
   "skins.not_a_valid_cape_png": "Ten plik nie jest prawidłowym obrazem peleryny (PNG lub GIF).",
-  "skins.report": "Zgłoś",
-  "skins.report_cape_confirm_body": "Zgłosić \"{name}\" moderatorom, jeśli narusza zasady?",
   "skins.report_this_cape": "Zgłoś tę pelerynę",
   "skins.search_capes_or_creators": "Szukaj peleryn lub autorów",
-  "skins.share_cape": "Udostępnij pelerynę",
   "skins.share_to_cape_gallery": "Udostępnij w galerii peleryn",
-  "skins.share_your_own_cape_to_the_gallery": "Udostępnij własną pelerynę PNG lub animowany GIF",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "Wciąż w trakcie weryfikacji. Pojawi się w galerii po zatwierdzeniu.",
   "skins.cape_crisp_pixels": "Ostre piksele",
   "skins.cape_crop_pixels": "Kadrowanie: {w}×{h} px",
@@ -196,7 +191,7 @@
   "skins.could_not_make_cape": "Nie udało się utworzyć peleryny",
   "skins.crop_any_image_or_gif_into_a_cape": "Wybierz dowolny obraz PNG, JPG, WebP lub animowany GIF i wytnij wybrany fragment na pelerynę.",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "Przeciągnij, aby ustawić kadr, oraz przewiń lub użyj powiększenia.",
-  "skins.make_cape_from_image": "Utwórz pelerynę z obrazu…",
   "skins.make_your_cape": "Stwórz swoją pelerynę",
-  "skins.zoom": "Powiększenie"
+  "skins.zoom": "Powiększenie",
+  "skins.collection.arctic": "Arctic"
 }

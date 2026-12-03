@@ -142,7 +142,6 @@
   "skins.take_it_off": "外す",
   "skins.trying_on": "試着中",
   "skins.unlock_rotation": "回転の固定を解除",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "自分のマント画像を使用: 64×32から1024×512まで。最大32フレーム（高さ12288ピクセル）を縦に並べると、毎秒8フレームでアニメーションします。再び着用できるようここに残ります。",
   "skins.wearing": "着用中",
   "skins.your_cape": "あなたのマント {i}",
   "skins.your_cape_2": "あなたのマント",
@@ -174,13 +173,9 @@
   "skins.name_your_cape": "マントに名前を付ける",
   "skins.no_capes_match_this_search": "検索に一致するマントはありません。",
   "skins.not_a_valid_cape_png": "有効なマント画像（PNG または GIF）ではありません。",
-  "skins.report": "報告",
-  "skins.report_cape_confirm_body": "ガイドラインに違反している場合、「{name}」をモデレーターに報告しますか？",
   "skins.report_this_cape": "このマントを報告",
   "skins.search_capes_or_creators": "マントまたは作成者を検索",
-  "skins.share_cape": "マントを共有",
   "skins.share_to_cape_gallery": "マントギャラリーに共有",
-  "skins.share_your_own_cape_to_the_gallery": "自作の PNG または GIF アニメーションマントを共有",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "審査中です。承認されるとマントギャラリーに表示されます。",
   "skins.cape_crisp_pixels": "ドットをくっきり",
   "skins.cape_crop_pixels": "切り抜き: {w}×{h} px",
@@ -194,7 +189,7 @@
   "skins.could_not_make_cape": "マントを作成できませんでした",
   "skins.crop_any_image_or_gif_into_a_cape": "任意の PNG・JPG・WebP・アニメーション GIF から好きな部分を切り抜いてマントにできます。",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "ドラッグで位置を調整し、スクロールまたはズームで大きさを合わせます。",
-  "skins.make_cape_from_image": "画像からマントを作成…",
   "skins.make_your_cape": "マントを作成",
-  "skins.zoom": "ズーム"
+  "skins.zoom": "ズーム",
+  "skins.collection.arctic": "Arctic"
 }

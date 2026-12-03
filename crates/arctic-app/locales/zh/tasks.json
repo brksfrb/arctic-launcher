@@ -14,7 +14,6 @@
   "tasks.cant_switch_servers_in_this_game": "此游戏中无法切换服务器",
   "tasks.cape": "披风",
   "tasks.choose_a_background_picture": "选择背景图片",
-  "tasks.choose_a_cape_image_64_32_up_to_1024_512_or": "选择披风图片（64×32 到 1024×512，或最多 32 帧纵向堆叠的动态披风）",
   "tasks.choose_a_modpack": "选择整合包",
   "tasks.choose_a_skin": "选择皮肤",
   "tasks.choose_a_world_archive": "选择世界存档",
@@ -193,5 +192,6 @@
   "tasks.offline": "离线",
   "tasks.offline_launch_hint": "正在使用已保存的文件启动。恢复联网之前，无法加入在线服务器。",
   "tasks.offline_using_saved_files": "离线：使用已保存的文件",
-  "tasks.needs_internet_once": "没有网络连接，且此版本尚未下载。请联网一次完成下载，之后即可离线启动。"
+  "tasks.needs_internet_once": "没有网络连接，且此版本尚未下载。请联网一次完成下载，之后即可离线启动。",
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "为你的披风选择一张图片(PNG、JPG、WebP 或 GIF)"
 }

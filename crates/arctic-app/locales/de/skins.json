@@ -142,7 +142,6 @@
   "skins.take_it_off": "Ablegen",
   "skins.trying_on": "Anprobieren",
   "skins.unlock_rotation": "Drehung entsperren",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "Nutze dein eigenes Umhangbild: 64×32 bis 1024×512; staple bis zu 32 Frames (12288 Pixel hoch), um es zu animieren, mit 8 Frames pro Sekunde. Es bleibt hier, um es wieder zu tragen.",
   "skins.wearing": "Getragen",
   "skins.your_cape": "Dein Umhang {i}",
   "skins.your_cape_2": "Dein Umhang",
@@ -174,13 +173,9 @@
   "skins.name_your_cape": "Umhang benennen",
   "skins.no_capes_match_this_search": "Keine Umhänge passen zu dieser Suche.",
   "skins.not_a_valid_cape_png": "Diese Datei ist kein gültiges Umhang-Bild (PNG oder GIF).",
-  "skins.report": "Melden",
-  "skins.report_cape_confirm_body": "\"{name}\" an die Moderation melden, falls es gegen die Regeln verstößt?",
   "skins.report_this_cape": "Diesen Umhang melden",
   "skins.search_capes_or_creators": "Umhänge oder Ersteller suchen",
-  "skins.share_cape": "Umhang teilen",
   "skins.share_to_cape_gallery": "In Umhang-Galerie teilen",
-  "skins.share_your_own_cape_to_the_gallery": "Einen selbst erstellten PNG- oder GIF-Umhang teilen",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "Wird noch geprüft. Nach der Freigabe erscheint er in der Umhang-Galerie.",
   "skins.cape_crisp_pixels": "Scharfe Pixel",
   "skins.cape_crop_pixels": "Ausschnitt: {w}×{h} px",
@@ -194,7 +189,7 @@
   "skins.could_not_make_cape": "Umhang konnte nicht erstellt werden",
   "skins.crop_any_image_or_gif_into_a_cape": "Wähle ein beliebiges PNG, JPG, WebP oder GIF und schneide den gewünschten Bereich als Umhang zu.",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "Ziehe zum Positionieren des Ausschnitts und scrolle oder nutze den Zoom.",
-  "skins.make_cape_from_image": "Umhang aus Bild erstellen…",
   "skins.make_your_cape": "Eigenen Umhang erstellen",
-  "skins.zoom": "Zoom"
+  "skins.zoom": "Zoom",
+  "skins.collection.arctic": "Arctic"
 }

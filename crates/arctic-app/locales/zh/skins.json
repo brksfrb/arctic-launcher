@@ -142,7 +142,6 @@
   "skins.take_it_off": "脱下",
   "skins.trying_on": "试穿中",
   "skins.unlock_rotation": "解锁旋转",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "使用你自己的披风图片：64×32 到 1024×512；最多纵向堆叠 32 帧（高 12288 像素）即可做成动态，每秒 8 帧。它会留在这里以便再次穿上。",
   "skins.wearing": "穿着中",
   "skins.your_cape": "你的披风 {i}",
   "skins.your_cape_2": "你的披风",
@@ -174,13 +173,9 @@
   "skins.name_your_cape": "为披风命名",
   "skins.no_capes_match_this_search": "没有符合此搜索的披风。",
   "skins.not_a_valid_cape_png": "该文件不是有效的披风图像（PNG 或 GIF）。",
-  "skins.report": "举报",
-  "skins.report_cape_confirm_body": "如果“{name}”违反社区准则，要向管理员举报吗？",
   "skins.report_this_cape": "举报此披风",
   "skins.search_capes_or_creators": "搜索披风或作者",
-  "skins.share_cape": "分享披风",
   "skins.share_to_cape_gallery": "分享到披风图库",
-  "skins.share_your_own_cape_to_the_gallery": "分享你制作的 PNG 或 GIF 动态披风",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "仍在审核中。通过后会显示在披风图库里。",
   "skins.cape_crisp_pixels": "清晰像素",
   "skins.cape_crop_pixels": "裁剪：{w}×{h} 像素",
@@ -194,7 +189,7 @@
   "skins.could_not_make_cape": "无法制作披风",
   "skins.crop_any_image_or_gif_into_a_cape": "选择任意 PNG、JPG、WebP 或动态 GIF，并裁剪出想要的部分制作披风。",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "拖动即可调整显示位置，滚动或使用缩放来裁切范围。",
-  "skins.make_cape_from_image": "从图片制作披风…",
   "skins.make_your_cape": "制作你的披风",
-  "skins.zoom": "缩放"
+  "skins.zoom": "缩放",
+  "skins.collection.arctic": "Arctic"
 }

@@ -230,10 +230,8 @@ pub enum Event {
     CapeGalleryTextures(Vec<(String, Vec<u8>)>),
     /// A cape gallery item chosen to equip: `(texture hash, png)`.
     CapeGalleryTaken(Option<uuid::Uuid>, Outcome<(String, Vec<u8>)>),
-    /// A picked cape PNG/GIF file `(stem, raw bytes)` to share to the cape gallery.
-    CapeGalleryShareFile(Outcome<Option<(String, Vec<u8>)>>),
-    /// A cape gallery share, delete or report finished (message).
-    CapeGalleryDone(Outcome<String>),
+    /// A cape report finished: the cape's item id, and the message to show.
+    CapeGalleryReported(String, Outcome<String>),
     /// A cape was shared: its item id and name, or why not.
     CapeGalleryShared(std::result::Result<(String, String), crate::gallery_tasks::ShareFail>),
     /// The review state of a shared cape (item id).

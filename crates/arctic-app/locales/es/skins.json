@@ -142,7 +142,6 @@
   "skins.take_it_off": "Quitar",
   "skins.trying_on": "Probando",
   "skins.unlock_rotation": "Desbloquear rotación",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "Usa tu propia imagen de capa: de 64×32 a 1024×512; apila hasta 32 fotogramas (12288 píxeles de alto) para animarla, a 8 fotogramas por segundo. Se queda aquí para volver a llevarla.",
   "skins.wearing": "Puesto",
   "skins.your_cape": "Tu capa {i}",
   "skins.your_cape_2": "Tu capa",
@@ -174,13 +173,9 @@
   "skins.name_your_cape": "Nombra tu capa",
   "skins.no_capes_match_this_search": "Ninguna capa coincide con esta búsqueda.",
   "skins.not_a_valid_cape_png": "Ese archivo no es una imagen de capa válida (PNG o GIF).",
-  "skins.report": "Reportar",
-  "skins.report_cape_confirm_body": "¿Reportar \"{name}\" a los moderadores si incumple las normas?",
   "skins.report_this_cape": "Reportar esta capa",
   "skins.search_capes_or_creators": "Buscar capas o creadores",
-  "skins.share_cape": "Compartir capa",
   "skins.share_to_cape_gallery": "Compartir en galería de capas",
-  "skins.share_your_own_cape_to_the_gallery": "Comparte una capa PNG o GIF animada hecha por ti",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "Aún en revisión. Aparecerá en la galería de capas cuando se apruebe.",
   "skins.cape_crisp_pixels": "Píxeles nítidos",
   "skins.cape_crop_pixels": "Recorte: {w}×{h} px",
@@ -194,7 +189,7 @@
   "skins.could_not_make_cape": "No se pudo crear la capa",
   "skins.crop_any_image_or_gif_into_a_cape": "Elige cualquier PNG, JPG, WebP o GIF animado y recorta la parte que quieras para tu capa.",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "Arrastra para posicionar lo que se verá en tu capa y usa el zoom para ajustar.",
-  "skins.make_cape_from_image": "Crear capa desde imagen…",
   "skins.make_your_cape": "Crea tu capa",
-  "skins.zoom": "Zoom"
+  "skins.zoom": "Zoom",
+  "skins.collection.arctic": "Arctic"
 }

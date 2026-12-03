@@ -142,7 +142,6 @@
   "skins.take_it_off": "Çıkar",
   "skins.trying_on": "Deneniyor",
   "skins.unlock_rotation": "Dönme kilidini aç",
-  "skins.use_your_own_cape_image_64_32_up_to_1024_512": "Kendi pelerin resmini kullan: 64×32'den 1024×512'ye kadar; hareketlendirmek için en fazla 32 kareyi üst üste koy (12288 piksel yükseklik), saniyede 8 kare. Yeniden giymek için burada kalır.",
   "skins.wearing": "Giyiliyor",
   "skins.your_cape": "Pelerinin {i}",
   "skins.your_cape_2": "Pelerinin",
@@ -174,13 +173,9 @@
   "skins.name_your_cape": "Pelerinine ad ver",
   "skins.no_capes_match_this_search": "Bu aramayla eşleşen pelerin yok.",
   "skins.not_a_valid_cape_png": "Bu dosya geçerli bir pelerin görseli (PNG veya GIF) değil.",
-  "skins.report": "Bildir",
-  "skins.report_cape_confirm_body": "Topluluk kurallarını ihlal ediyorsa \"{name}\" moderatörlere bildirilsin mi?",
   "skins.report_this_cape": "Bu pelerini bildir",
   "skins.search_capes_or_creators": "Pelerin veya oluşturucu ara",
-  "skins.share_cape": "Pelerin paylaş",
   "skins.share_to_cape_gallery": "Pelerin galerisinde paylaş",
-  "skins.share_your_own_cape_to_the_gallery": "Kendi yaptığın bir PNG veya GIF pelerin paylaş",
   "skins.still_in_review_it_will_show_in_the_cape_gallery": "Hâlâ incelemede. Onaylandığında pelerin galerisinde görünecek.",
   "skins.cape_crisp_pixels": "Keskin pikseller",
   "skins.cape_crop_pixels": "Kırpma: {w}×{h} px",
@@ -194,7 +189,7 @@
   "skins.could_not_make_cape": "Pelerin oluşturulamadı",
   "skins.crop_any_image_or_gif_into_a_cape": "Herhangi bir PNG, JPG, WebP veya hareketli GIF seçip istediğin bölümü pelerine kırp.",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "Konumu sürükleyerek ayarla, kaydır veya Yakınlaştır ile ölçekle.",
-  "skins.make_cape_from_image": "Görselden pelerin yap…",
   "skins.make_your_cape": "Pelerinini oluştur",
-  "skins.zoom": "Yakınlaştır"
+  "skins.zoom": "Yakınlaştır",
+  "skins.collection.arctic": "Arctic"
 }

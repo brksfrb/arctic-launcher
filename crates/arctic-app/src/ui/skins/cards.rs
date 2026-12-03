@@ -26,6 +26,14 @@ pub(super) const GAP: f32 = 12.0;
 const CARD_YAW: f32 = 0.65;
 const TURN_SPEED: f64 = 1.4;
 
+/// What happened to an Arctic cape card this frame.
+#[derive(Default)]
+pub(super) struct PresetClick {
+    pub hovered: Option<String>,
+    pub pick: Option<(Option<CapeChoice>, Option<String>)>,
+    pub blocked: bool,
+}
+
 impl ArcticApp {
     // ---- Headers -------------------------------------------------------------------
 
@@ -384,25 +392,9 @@ impl ArcticApp {
                 ui,
                 t!("skins.capes"),
                 t!("skins.arctic_players_see_an_arctic_cape_without"),
-                true,
+                false,
             );
             self.cape_review_banner(ui);
-            let p = self.palette();
-            ui.horizontal_wrapped(|ui| {
-                if widgets::button(
-                    ui,
-                    p,
-                    Some(Icon::Image),
-                    t!("skins.make_cape_from_image"),
-                    true,
-                )
-                .on_hover_text(t!("skins.crop_any_image_or_gif_into_a_cape"))
-                .clicked()
-                {
-                    self.tasks.pick_cape_maker_file();
-                }
-            });
-            ui.add_space(10.0);
         }
     }
 
@@ -509,8 +501,8 @@ impl ArcticApp {
         }
     }
 
-    /// Arctic capes, your own image, or none. Capes that can animate carry a small
-    /// animation icon; the Animate switch is in the Equipped card.
+    /// No cape, your own image, the ones you made, and the cape you are wearing (an Arctic or
+    /// gallery cape shows as one selected card). The Arctic capes are in the Cape gallery.
     fn arctic_capes(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
         let Some(state) = self.catalog_state() else {
@@ -527,11 +519,6 @@ impl ArcticApp {
             None => worn_cape,
         };
         let now = ui.input(|i| i.time);
-        let presets: Vec<_> = all_presets
-            .iter()
-            .filter(|c| self.matches_search(&c.name))
-            .cloned()
-            .collect();
         let mut pick: Option<(Option<CapeChoice>, Option<String>)> = None;
         let mut upload = false;
         let mut blocked = false;
@@ -560,7 +547,7 @@ impl ArcticApp {
             // Your own, up front: add one, then the ones you've added (newest first).
             if can_wear {
                 let r = add_card(ui, p, CAPE_CARD, t!("skins.your_own"))
-                    .on_hover_text(t!("skins.use_your_own_cape_image_64_32_up_to_1024_512"));
+                    .on_hover_text(t!("skins.crop_any_image_or_gif_into_a_cape"));
                 if r.clicked() {
                     upload = true;
                 }
@@ -602,16 +589,23 @@ impl ArcticApp {
                     }
                 });
             }
-            // Worn from before capes were kept (or from another PC): shown, not in the list.
-            let custom = worn.as_ref().filter(|h| {
-                !all_presets.iter().any(|p| p.is_texture(h)) && !own.iter().any(|o| o == *h)
-            });
-            if let Some(hash) = custom {
-                let key = format!("acape:{hash}");
-                let tex = self.cape_card_texture(&ctx, &key, None, now);
-                if cape_card(ui, p, tex, Icon::Close, t!("skins.your_cape_2"), None, true).hovered()
-                {
-                    hovered_card = Some(key);
+            // The worn cape when it is an Arctic one, or from the gallery or another PC: shown
+            // selected, though it is not in the list above.
+            if let Some(hash) = worn.as_ref().filter(|h| !own.iter().any(|o| o == *h)) {
+                if let Some(preset) = all_presets.iter().find(|p| p.is_texture(hash)) {
+                    let click = self.preset_card(ui, &ctx, now, preset, worn.as_deref(), can_wear);
+                    hovered_card = click.hovered.or_else(|| hovered_card.take());
+                    pick = click.pick.or_else(|| pick.take());
+                    blocked |= click.blocked;
+                } else {
+                    let key = format!("acape:{hash}");
+                    let tex = self.cape_card_texture(&ctx, &key, None, now);
+                    let name = self.worn_cape_name(hash);
+                    let r = cape_card(ui, p, tex, Icon::Close, &name, None, true);
+                    if r.hovered() {
+                        self.skins.hover = Some(Hover::Cape(Some(key.clone())));
+                        hovered_card = Some(key);
+                    }
                 }
             }
             if let Some(hash) = wear_own {
@@ -620,36 +614,12 @@ impl ArcticApp {
             if let Some(hash) = forget_own {
                 self.forget_own_cape(&hash);
             }
-            for preset in &presets {
-                let animate_on = !self.settings.capes_still.contains(&preset.id);
-                let shown = match (&preset.still, animate_on) {
-                    (Some(still), false) if preset.animated() => still.clone(),
-                    _ => preset.texture.clone(),
-                };
-                let key = format!("acape:{shown}");
-                let tex = self.cape_card_texture(&ctx, &key, preset.still.as_deref(), now);
-                let active = worn.as_deref().is_some_and(|h| preset.is_texture(h));
-                let r = cape_card(ui, p, tex, Icon::Close, &preset.name, None, active);
-                if preset.has_still() {
-                    animation_badge(ui, p, r.rect, animate_on);
-                }
-                if r.hovered() {
-                    self.skins.hover = Some(Hover::Cape(Some(key.clone())));
-                    hovered_card = Some(key.clone());
-                }
-                if r.clicked() && !active {
-                    if can_wear {
-                        pick = Some((Some(preset.choice(animate_on)), Some(key)));
-                    } else {
-                        blocked = true;
-                    }
-                }
-            }
             self.skins.animating = hovered_card;
         });
         ui.add_space(12.0);
         if upload {
-            self.tasks.pick_cape_file();
+            self.tasks
+                .pick_cape_file(ui.ctx().input(|i| i.max_texture_side));
         }
         if let Some((choice, key)) = pick {
             self.set_arctic_cape(choice, key);
@@ -657,6 +627,55 @@ impl ArcticApp {
         if blocked {
             self.explain_wear_blocked();
         }
+    }
+
+    /// The name shown on the worn cape's card when it is not an Arctic cape or one of yours: the
+    /// gallery's name for it when it is listed, else "Your cape".
+    fn worn_cape_name(&self, hash: &str) -> String {
+        self.skins
+            .cape_gallery
+            .name_of(hash)
+            .unwrap_or_else(|| t!("skins.your_cape_2").to_owned())
+    }
+
+    /// One Arctic cape card (used by the Cape gallery's Arctic section and for the worn cape):
+    /// capes that can animate carry a small animation icon; the Animate switch is in the
+    /// Equipped card. What was pointed at or clicked comes back.
+    pub(super) fn preset_card(
+        &mut self,
+        ui: &mut egui::Ui,
+        ctx: &egui::Context,
+        now: f64,
+        preset: &arctic_core::cosmetics::Preset,
+        worn: Option<&str>,
+        can_wear: bool,
+    ) -> PresetClick {
+        let p = self.palette();
+        let mut out = PresetClick::default();
+        let animate_on = !self.settings.capes_still.contains(&preset.id);
+        let shown = match (&preset.still, animate_on) {
+            (Some(still), false) if preset.animated() => still.clone(),
+            _ => preset.texture.clone(),
+        };
+        let key = format!("acape:{shown}");
+        let tex = self.cape_card_texture(ctx, &key, preset.still.as_deref(), now);
+        let active = worn.is_some_and(|h| preset.is_texture(h));
+        let r = cape_card(ui, p, tex, Icon::Close, &preset.name, None, active);
+        if preset.has_still() {
+            animation_badge(ui, p, r.rect, animate_on);
+        }
+        if r.hovered() {
+            self.skins.hover = Some(Hover::Cape(Some(key.clone())));
+            out.hovered = Some(key.clone());
+        }
+        if r.clicked() && !active {
+            if can_wear {
+                out.pick = Some((Some(preset.choice(animate_on)), Some(key)));
+            } else {
+                out.blocked = true;
+            }
+        }
+        out
     }
 
     /// Official Minecraft capes the account owns (Microsoft only).

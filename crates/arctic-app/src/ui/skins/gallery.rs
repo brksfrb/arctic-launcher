@@ -56,6 +56,57 @@ pub struct GalleryUi {
     now: f64,
 }
 
+/// The gallery's search box (searches shortly after typing stops), the Popular/New switch when
+/// `sort` is given, and a spinner while a search runs. True when a new search should start.
+pub(super) fn search_row(
+    ui: &mut egui::Ui,
+    query: &mut String,
+    typed_at: &mut Option<f64>,
+    sort: Option<&mut GallerySort>,
+    loading: bool,
+    hint: &str,
+) -> bool {
+    let mut search = false;
+    ui.horizontal(|ui| {
+        let field = ui.add(
+            widgets::text_field(query)
+                .hint_text(hint)
+                .desired_width(240.0),
+        );
+        let now = ui.input(|i| i.time);
+        if field.changed() {
+            *typed_at = Some(now);
+        }
+        if let Some(at) = *typed_at {
+            if now - at >= SEARCH_DELAY {
+                search = true;
+            } else {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs_f64(
+                        SEARCH_DELAY - (now - at),
+                    ));
+            }
+        }
+        if let Some(sort) = sort {
+            let before = *sort;
+            ui.selectable_value(sort, GallerySort::Popular, t!("skins.popular"));
+            ui.selectable_value(sort, GallerySort::New, t!("skins.new"));
+            search |= *sort != before;
+        }
+        if loading {
+            ui.spinner();
+        }
+    });
+    search
+}
+
+/// A gallery list that could not load: the reason and a Try again button. True when pressed.
+pub(super) fn load_failed(ui: &mut egui::Ui, p: &crate::theme::Palette, error: &str) -> bool {
+    ui.label(RichText::new(error).color(p.muted));
+    ui.add_space(6.0);
+    widgets::button(ui, p, None, t!("skins.retry"), false).clicked()
+}
+
 /// The message under the name field for a 400 from the server: the two name codes get our own
 /// (translated) text, matched on `code` first and then on the server's English text; any other
 /// format error is shown as the server worded it.
@@ -143,43 +194,15 @@ impl ArcticApp {
         if self.skins.gallery.page.is_none() && !self.skins.gallery.loading {
             self.run_gallery_search();
         }
-        let mut search = false;
-        ui.horizontal(|ui| {
-            let field = ui.add(
-                widgets::text_field(&mut self.skins.gallery.query)
-                    .hint_text(t!("skins.search_skins_or_creators"))
-                    .desired_width(240.0),
-            );
-            let now = ui.input(|i| i.time);
-            if field.changed() {
-                self.skins.gallery.typed_at = Some(now);
-            }
-            if let Some(at) = self.skins.gallery.typed_at {
-                if now - at >= SEARCH_DELAY {
-                    search = true;
-                } else {
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_secs_f64(
-                            SEARCH_DELAY - (now - at),
-                        ));
-                }
-            }
-            let before = self.skins.gallery.sort;
-            ui.selectable_value(
-                &mut self.skins.gallery.sort,
-                GallerySort::Popular,
-                t!("skins.popular"),
-            );
-            ui.selectable_value(
-                &mut self.skins.gallery.sort,
-                GallerySort::New,
-                t!("skins.new"),
-            );
-            search |= self.skins.gallery.sort != before;
-            if self.skins.gallery.loading {
-                ui.spinner();
-            }
-        });
+        let gl = &mut self.skins.gallery;
+        let mut search = search_row(
+            ui,
+            &mut gl.query,
+            &mut gl.typed_at,
+            Some(&mut gl.sort),
+            gl.loading,
+            t!("skins.search_skins_or_creators"),
+        );
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             for (key, label) in COLLECTIONS {
@@ -206,7 +229,10 @@ impl ArcticApp {
         let items = match &self.skins.gallery.page {
             None => return,
             Some(Err(e)) => {
-                ui.label(RichText::new(e).color(p.muted));
+                let e = e.clone();
+                if load_failed(ui, p, &e) {
+                    self.run_gallery_search();
+                }
                 return;
             }
             Some(Ok(items)) if items.is_empty() => {
@@ -476,25 +502,11 @@ impl ArcticApp {
     fn review_tick(&mut self, ctx: &egui::Context) {
         let now = self.skins.gallery.now;
         let account = self.accounts.active().cloned();
-        let Some(watch) = &mut self.skins.gallery.review else {
-            return;
-        };
-        if watch.phase == Phase::Checking {
-            let Some(account) = account else {
-                self.skins.gallery.review = None;
-                return;
-            };
-            if watch.due(now) {
-                let id = watch.id.clone();
-                self.tasks.gallery_review(account, id);
-            }
-            let wake = self
-                .skins
-                .gallery
-                .review
-                .as_ref()
-                .map_or(2.5, |w| w.wake_in(now));
-            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wake));
+        let signed_in = account.is_some();
+        if let Some(id) = super::review::poll(&mut self.skins.gallery.review, signed_in, now, ctx)
+            && let Some(account) = account
+        {
+            self.tasks.gallery_review(account, id);
         }
     }
 

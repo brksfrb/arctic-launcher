@@ -102,6 +102,28 @@ impl ReviewWatch {
     }
 }
 
+/// The poll shared by both galleries: the id to ask the server about when it is time (whatever
+/// tab is open), and a repaint scheduled for the next one. Signing out drops the watch.
+pub(super) fn poll(
+    review: &mut Option<ReviewWatch>,
+    signed_in: bool,
+    now: f64,
+    ctx: &egui::Context,
+) -> Option<String> {
+    let watch = review.as_mut()?;
+    if watch.phase != Phase::Checking {
+        return None;
+    }
+    if !signed_in {
+        *review = None;
+        return None;
+    }
+    let ask = watch.due(now).then(|| watch.id.clone());
+    let wake = review.as_ref().map_or(POLL_EVERY, |w| w.wake_in(now));
+    ctx.request_repaint_after(std::time::Duration::from_secs_f64(wake));
+    ask
+}
+
 /// Labels shown inside a gallery review status banner.
 pub(super) struct ReviewBannerText<'a> {
     pub checking: &'a str,

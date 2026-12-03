@@ -357,36 +357,25 @@ impl Tasks {
         });
     }
 
-    /// Ask for a cape image or any picture/GIF; ready-made capes apply immediately while
-    /// arbitrary images open the interactive cape cropper.
-    pub fn pick_cape_file(&self) {
-        self.run(|t| {
-            t.send(match pick_any_cape_file(false) {
+    /// "Your own...": ask for a cape image or any picture/GIF. A ready-made cape applies at once;
+    /// anything else opens the cape cropper. `max_side` is the GPU's largest texture side (the
+    /// cropper's preview is made to fit it, here instead of on the UI thread).
+    pub fn pick_cape_file(&self, max_side: usize) {
+        self.run(move |t| {
+            t.send(match pick_any_cape_file(max_side) {
                 Ok(Some(CapePick::ReadyPng(bytes))) => Event::CapeFile(Ok(Some(bytes))),
                 Ok(Some(CapePick::ReadyGif(png))) => Event::CapeGif(Ok(Some(png))),
-                Ok(Some(CapePick::NeedsCrop(source))) => Event::CapeMakerFile(Ok(Some(source))),
+                Ok(Some(CapePick::NeedsCrop(source))) => Event::CapeMakerFile(Ok(Some(*source))),
                 Ok(None) => Event::CapeFile(Ok(None)),
                 Err(e) => Event::CapeFile(Err(e)),
             });
         });
     }
 
-    /// Ask for any image or GIF and always open the interactive cape cropper.
-    pub fn pick_cape_maker_file(&self) {
-        self.run(|t| {
-            let result = match pick_any_cape_file(true) {
-                Ok(Some(CapePick::NeedsCrop(source))) => Ok(Some(source)),
-                Ok(_) => Ok(None),
-                Err(e) => Err(e),
-            };
-            t.send(Event::CapeMakerFile(result));
-        });
-    }
-
     /// Crop and encode a custom cape strip off the UI thread.
     pub fn build_custom_cape(
         &self,
-        source: crate::ui::skins::cape_maker::CapeMakerSource,
+        source: Arc<crate::ui::skins::cape_maker::CapeMakerSource>,
         spec: crate::ui::skins::cape_maker::CapeCropSpec,
     ) {
         self.run(move |t| {
@@ -482,12 +471,12 @@ fn pick_png(title: &str, filter: &str) -> Picked {
 enum CapePick {
     ReadyPng(Vec<u8>),
     ReadyGif(Vec<u8>),
-    NeedsCrop(crate::ui::skins::cape_maker::CapeMakerSource),
+    NeedsCrop(Box<crate::ui::skins::cape_maker::CapeMakerSource>),
 }
 
-fn pick_any_cape_file(always_crop: bool) -> Result<Option<CapePick>, String> {
+fn pick_any_cape_file(max_side: usize) -> Result<Option<CapePick>, String> {
     let picked = rfd::FileDialog::new()
-        .set_title(t!("tasks.choose_a_cape_image_64_32_up_to_1024_512_or"))
+        .set_title(t!("tasks.choose_a_cape_image_png_jpg_webp_or_gif"))
         .add_filter(t!("tasks.picture"), &["png", "jpg", "jpeg", "webp", "gif"])
         .pick_file();
     let Some(path) = picked else {
@@ -495,17 +484,15 @@ fn pick_any_cape_file(always_crop: bool) -> Result<Option<CapePick>, String> {
     };
     let bytes = std::fs::read(&path)
         .map_err(|e| tf!("tasks.could_not_read", path = path.display(), e = e))?;
-    if !always_crop {
-        if arctic_core::skins::gif_cape::is_gif(&bytes) {
-            if let Ok(png) = arctic_core::skins::gif_cape::to_cape_png(&bytes) {
-                return Ok(Some(CapePick::ReadyGif(png)));
-            }
-        } else if cosmetics::is_cape_png(&bytes) {
-            return Ok(Some(CapePick::ReadyPng(bytes)));
+    if arctic_core::skins::gif_cape::is_gif(&bytes) {
+        if let Ok(png) = arctic_core::skins::gif_cape::to_cape_png(&bytes) {
+            return Ok(Some(CapePick::ReadyGif(png)));
         }
+    } else if cosmetics::is_cape_png(&bytes) {
+        return Ok(Some(CapePick::ReadyPng(bytes)));
     }
-    crate::ui::skins::cape_maker::decode_cape_source(&bytes)
-        .map(|src| Some(CapePick::NeedsCrop(src)))
+    crate::ui::skins::cape_maker::decode_cape_source(&bytes, max_side)
+        .map(|src| Some(CapePick::NeedsCrop(Box::new(src))))
 }
 
 fn save_skin_png(
