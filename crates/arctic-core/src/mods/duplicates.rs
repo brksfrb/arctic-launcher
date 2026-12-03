@@ -428,6 +428,14 @@ fn move_into(mods_dir: &Path, batch: &Path, names: &[String]) -> Result<Removed>
     })
 }
 
+/// Move `names` (jars of `mods_dir`) to the backup folder; best effort.
+pub(super) fn remove_named(mods_dir: &Path, backup_root: &Path, names: &[String]) -> Removed {
+    move_to_backup(mods_dir, backup_root, names).unwrap_or_else(|e| {
+        log::warn!("could not move incompatible mod jars out of the way: {e}");
+        Removed::default()
+    })
+}
+
 fn prune_batches(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else {
         return;
