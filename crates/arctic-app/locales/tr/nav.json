@@ -156,5 +156,6 @@
   "nav.what_would_you_like_arctic_to_do": "Arctic'in ne yapmasını istersin?",
   "nav.whats_new": "Yenilikler",
   "nav.your_text_is_still_here": "{e}. Yazdıkların hâlâ burada.",
-  "nav.youre_on_the_latest_version": "En son sürümdesin."
+  "nav.youre_on_the_latest_version": "En son sürümdesin.",
+  "nav.internal_test_build": "Dahili test sürümü"
 }

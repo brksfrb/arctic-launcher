@@ -226,7 +226,13 @@ impl ArcticApp {
                 if widgets::button(ui, p, None, t!("nav.update"), true).clicked() {
                     self.start_update(info.clone());
                 }
-                ui.hyperlink_to(t!("nav.release_notes"), &info.page_url);
+                if info.internal {
+                    // Internal builds have no release page: the server's notes on hover.
+                    ui.label(RichText::new(t!("nav.release_notes")).color(p.muted))
+                        .on_hover_text(&info.notes);
+                } else {
+                    ui.hyperlink_to(t!("nav.release_notes"), &info.page_url);
+                }
                 if !info.required
                     && crate::widgets::button(ui, p, None, t!("nav.later"), false).clicked()
                 {
@@ -314,6 +320,7 @@ mod tests {
             asset_url: String::new(),
             asset_size: 0,
             sha256: String::new(),
+            internal: false,
         }
     }
 

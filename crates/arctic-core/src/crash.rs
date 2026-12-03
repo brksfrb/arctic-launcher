@@ -3614,7 +3614,7 @@ impl Report {
             title
         };
         Self {
-            launcher: env!("CARGO_PKG_VERSION").to_owned(),
+            launcher: crate::APP_VERSION.to_owned(),
             game: game.to_owned(),
             loader: loader.to_owned(),
             os: std::env::consts::OS.to_owned(),

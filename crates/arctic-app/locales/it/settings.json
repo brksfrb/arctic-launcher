@@ -227,5 +227,6 @@
   "settings.your_picture": "La tua immagine…",
   "settings.your_screenshot": "Il tuo screenshot",
   "settings.your_settings_instances_as_mod_lists_and_hud": "Le tue impostazioni, istanze (come elenchi di mod) e configurazioni HUD, come codice, testo o file. Account e password non sono mai inclusi.",
-  "settings.check_mods_for_malware": "Cerca malware nelle mod"
+  "settings.check_mods_for_malware": "Cerca malware nelle mod",
+  "settings.internal": "Interno"
 }

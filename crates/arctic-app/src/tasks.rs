@@ -122,6 +122,8 @@ pub enum Event {
     LoginFinished(LoginAttempt, Outcome<Account>),
     Face(String, Face),
     UpdateChecked(Outcome<Option<UpdateInfo>>),
+    /// Whether the account (id) may use the internal update channel (`None`: couldn't tell).
+    InternalChannel(String, Option<bool>),
     /// A proxy test finished (the settings tested, result).
     ProxyTested(arctic_core::proxy::ProxySettings, Outcome<()>),
     UpdateInstalled(Outcome<()>),
@@ -1088,26 +1090,81 @@ impl Tasks {
         });
     }
 
-    pub fn check_update(&self, channel: UpdateChannel) {
+    /// `account`: the active one, needed only by the internal channel.
+    pub fn check_update(&self, channel: UpdateChannel, account: Option<Account>) {
         self.run(move |t| {
             t.send(Event::UpdateChecked(
-                update::check(channel).map_err(|e| e.to_string()),
+                t.update_check(channel, account).map_err(|e| e.to_string()),
             ));
         });
     }
 
     /// [`Self::check_update`] after `delay` (at start: once the window is up). Nobody asked for
     /// this one, so failing to reach the network finds nothing instead of showing an error.
-    pub fn check_update_after(&self, channel: UpdateChannel, delay: std::time::Duration) {
+    pub fn check_update_after(
+        &self,
+        channel: UpdateChannel,
+        account: Option<Account>,
+        delay: std::time::Duration,
+    ) {
         self.run(move |t| {
             std::thread::sleep(delay);
-            t.send(Event::UpdateChecked(quiet_offline(update::check(channel))));
+            t.send(Event::UpdateChecked(quiet_offline(
+                t.update_check(channel, account),
+            )));
         });
     }
 
-    /// What changed since `since`, the version that ran before an update.
+    /// The update check for `channel`; the internal one asks the Arctic server as `account`.
+    pub(crate) fn update_check(
+        &self,
+        channel: UpdateChannel,
+        account: Option<Account>,
+    ) -> Result<Option<UpdateInfo>> {
+        if channel != UpdateChannel::Internal {
+            return update::check(channel);
+        }
+        update::check_internal(|| self.internal_update_reply(account))
+    }
+
+    /// Ask the Arctic server for the newest internal build, with `account`'s session.
+    fn internal_update_reply(
+        &self,
+        account: Option<Account>,
+    ) -> Result<(String, update::internal::InternalReply)> {
+        let account = account.ok_or_else(|| arctic_core::Error::Auth("no account".into()))?; // i18n-ignore: logged only
+        let account = self.fresh_account(account)?;
+        let base = cosmetics::base_url();
+        let reply = cosmetics::with_session(self.dirs(), &base, &account, |token| {
+            update::internal::query(&base, token, arctic_core::APP_VERSION)
+        })?;
+        Ok((base, reply))
+    }
+
+    /// Whether `account` may use the internal channel: the update endpoint answers it (200 or
+    /// 204) or refuses it (403). Once per launch and account.
+    pub fn probe_internal_channel(&self, account: Account) {
+        self.run(move |t| {
+            let id = account.id.clone();
+            let allowed = match t.internal_update_reply(Some(account)) {
+                Ok((_, reply)) => Some(reply.allowed()),
+                Err(e) => {
+                    log::info!("couldn't ask about internal updates: {e}");
+                    None
+                }
+            };
+            t.send(Event::InternalChannel(id, allowed));
+        });
+    }
+
+    /// What changed since `since`, the version that ran before an update. On an internal build,
+    /// the notes the server gave with it.
     pub fn load_release_notes(&self, channel: UpdateChannel, since: String) {
         self.run(move |t| {
+            if let Some(notes) = update::internal_notes(&t.dirs) {
+                t.send(Event::ReleaseNotes(Ok(notes)));
+                return;
+            }
             t.send(Event::ReleaseNotes(
                 update::notes_since(channel, &since).map_err(|e| e.to_string()),
             ));

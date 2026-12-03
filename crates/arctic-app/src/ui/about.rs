@@ -33,6 +33,13 @@ impl ArcticApp {
                     ui.label(
                         RichText::new(tf!("nav.version", APP_VERSION = APP_VERSION)).color(p.muted),
                     );
+                    if arctic_core::update::is_internal_build() {
+                        ui.label(
+                            RichText::new(t!("nav.internal_test_build"))
+                                .small()
+                                .color(p.muted),
+                        );
+                    }
                     #[cfg(windows)]
                     if self.build_signature.is_unsigned() {
                         ui.label(
@@ -206,7 +213,10 @@ impl ArcticApp {
             .clicked()
         {
             self.update = UpdateState::Checking;
-            self.tasks.check_update(self.settings.update_channel);
+            self.tasks.check_update(
+                self.settings.update_channel,
+                self.accounts.active().cloned(),
+            );
         }
     }
 }
