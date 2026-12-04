@@ -790,6 +790,10 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                         log::warn!("performance mods for Forge: {e}");
                     }
                     timer.step("performance mods");
+                } else {
+                    // NeoForge: no Arctic Client build. A jar an earlier Fabric run left in
+                    // mods/ would crash the game (and be attached as an agent): take it out.
+                    arctic_mod::remove_managed(&game_dir.join("mods"))?;
                 }
                 profile
             }
@@ -1365,12 +1369,16 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
     // The Arctic Client loads the classes a start needs ahead of the game on other cores
     // (see startup_cache); it must be there to do it.
     let preload_flags = match inst.version.java_version.as_ref() {
-        Some(java) if req.instance.arctic_mod && arctic_mod::supports(&req.version.id) => {
+        Some(java)
+            if req.instance.arctic_mod
+                && arctic_mod::agent_allowed(req.instance.loader.kind(), &req.version.id) =>
+        {
             startup_cache::flags(
                 &inst.game_dir,
                 &req.version.id,
                 java.major_version,
                 req.instance.loader.kind().is_none(),
+                req.instance.loader.kind(),
             )
         }
         _ => Vec::new(),
