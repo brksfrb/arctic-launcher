@@ -49,8 +49,9 @@ struct State {
 }
 
 /// 3: also keep modules required by bundled jars. Since 2, the stand-in
-/// answers to both `fabric` and `fabric-api`.
-const STUB_VERSION: u32 = 3;
+/// answers to both `fabric` and `fabric-api`. 4: also keep modules whose classes the
+/// kept modules mention without declaring them (loot v2 uses loot v3).
+const STUB_VERSION: u32 = 4;
 
 fn state_path(mods_dir: &Path) -> PathBuf {
     mods_dir.join(STATE)
@@ -173,6 +174,8 @@ struct Module {
     entry: String,
     depends: Vec<String>,
     classes: Vec<String>,
+    /// Fabric API classes its own classes mention (modules may use others without declaring them).
+    refs: BTreeSet<String>,
 }
 
 /// The big jar's file name in `mods_dir`, if there is one.
@@ -216,6 +219,8 @@ fn read_modules(umbrella: &Path) -> Option<(Vec<Module>, String, String)> {
     for entry in names {
         let mut bytes = Vec::new();
         zip.by_name(&entry).ok()?.read_to_end(&mut bytes).ok()?;
+        let mut refs = BTreeSet::new();
+        referenced_classes(Cursor::new(&bytes), &mut refs);
         let mut inner = zip::ZipArchive::new(Cursor::new(bytes)).ok()?;
         let mut text = String::new();
         inner
@@ -243,6 +248,7 @@ fn read_modules(umbrella: &Path) -> Option<(Vec<Module>, String, String)> {
             entry,
             depends,
             classes,
+            refs,
         });
     }
     Some((modules, version, id))
@@ -432,13 +438,25 @@ fn keep(mods_dir: &Path, umbrella: &str, modules: &[Module]) -> BTreeSet<String>
             }
         }
     }
-    // What the kept modules need themselves.
+    // What the kept modules need themselves: declared depends and the classes they mention.
     let mut todo: Vec<String> = wanted.iter().cloned().collect();
     while let Some(id) = todo.pop() {
         if let Some(module) = modules.iter().find(|m| m.id == id) {
-            for dep in &module.depends {
-                if modules.iter().any(|m| &m.id == dep) && wanted.insert(dep.clone()) {
-                    todo.push(dep.clone());
+            let used = module.refs.iter().filter_map(|class| {
+                owner
+                    .get(class.as_str())
+                    .or_else(|| owner.get(class.split('$').next().unwrap_or(class)))
+                    .map(|id| (*id).to_owned())
+            });
+            for dep in module
+                .depends
+                .iter()
+                .filter(|dep| modules.iter().any(|m| &m.id == *dep))
+                .cloned()
+                .chain(used)
+            {
+                if wanted.insert(dep.clone()) {
+                    todo.push(dep);
                 }
             }
         }
@@ -667,6 +685,60 @@ mod tests {
             .collect();
         back.sort();
         assert_eq!(back, ["fabric-api-0.1.0.jar", "user.jar"]);
+    }
+
+    #[test]
+    fn keeps_modules_a_kept_module_uses_without_declaring_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        let meta = |id: &str| {
+            serde_json::json!({"schemaVersion": 1, "id": id, "version": "1"}).to_string()
+        };
+        let v2 = jar(&[
+            ("fabric.mod.json", meta("fabric-loot-api-v2").as_bytes()),
+            (
+                "net/fabricmc/fabric/api/loot/v2/LootTableEvents.class",
+                b"..net/fabricmc/fabric/api/loot/v3/LootTableEvents$Replace;..",
+            ),
+        ]);
+        let v3 = jar(&[
+            ("fabric.mod.json", meta("fabric-loot-api-v3").as_bytes()),
+            (
+                "net/fabricmc/fabric/api/loot/v3/LootTableEvents.class",
+                b"x",
+            ),
+            (
+                "net/fabricmc/fabric/api/loot/v3/LootTableEvents$Replace.class",
+                b"x",
+            ),
+        ]);
+        let other = module("other", &[], "net/fabricmc/fabric/api/other/Thing");
+        let umbrella = jar(&[
+            ("fabric.mod.json", meta("fabric-api").as_bytes()),
+            ("META-INF/jars/loot-v2.jar", v2.as_slice()),
+            ("META-INF/jars/loot-v3.jar", v3.as_slice()),
+            ("META-INF/jars/other.jar", other.as_slice()),
+        ]);
+        fs::write(mods.join("fabric-api-0.1.0.jar"), umbrella).unwrap();
+        let user_meta = serde_json::json!({"schemaVersion": 1, "id": "user", "version": "1"});
+        fs::write(
+            mods.join("user.jar"),
+            jar(&[
+                ("fabric.mod.json", user_meta.to_string().as_bytes()),
+                (
+                    "a/B.class",
+                    b"..net/fabricmc/fabric/api/loot/v2/LootTableEvents;..",
+                ),
+            ]),
+        )
+        .unwrap();
+        let (modules, ..) = read_modules(&mods.join("fabric-api-0.1.0.jar")).unwrap();
+        let kept = keep(&mods, "fabric-api-0.1.0.jar", &modules);
+        assert_eq!(
+            kept.iter().map(String::as_str).collect::<Vec<_>>(),
+            ["fabric-loot-api-v2", "fabric-loot-api-v3"]
+        );
     }
 
     #[test]
