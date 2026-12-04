@@ -410,10 +410,47 @@ pub fn jar_usable(path: &Path) -> bool {
     manifest.read_to_string(&mut text).is_ok() && text.contains("Premain-Class")
 }
 
-/// Put the mod's jar in again whatever the stamp says (it was found damaged).
-pub fn rewrite(mods_dir: &Path, game_version: &str) -> Result<()> {
+/// Put the mod's jar in again whatever the stamp says (it was found damaged). `forge`: the
+/// Forge build (1.8.9), not the Fabric one.
+pub fn rewrite(mods_dir: &Path, game_version: &str, forge: bool) -> Result<()> {
     let _ = fs::remove_file(mods_dir.join(STAMP_NAME));
-    sync(mods_dir, game_version, true)
+    if forge {
+        sync_forge(mods_dir, game_version, true)
+    } else {
+        sync(mods_dir, game_version, true)
+    }
+}
+
+/// True if the launcher may attach the client's jar as a Java agent for this loader
+/// (`None`: no loader, Fabric underneath): Fabric, Quilt and Forge 1.8.9, the only places it has
+/// a build. Never NeoForge or newer Forge, whatever sits in `mods/`.
+pub fn agent_allowed(loader: Option<crate::loaders::LoaderKind>, game_version: &str) -> bool {
+    use crate::loaders::LoaderKind;
+    match loader {
+        None | Some(LoaderKind::Fabric | LoaderKind::Quilt) => supports(game_version),
+        Some(LoaderKind::Forge) => supports_forge(game_version),
+        Some(LoaderKind::NeoForge) => false,
+    }
+}
+
+/// Take the launcher's own jar (and its stamp) out of `mods_dir`; a jar the player named otherwise
+/// stays. For loaders the client has no build for. Never fails: a jar that cannot be deleted (locked
+/// on Windows) is logged and left, since the agent is not attached for those loaders anyway.
+/// Returns whether the jar is gone.
+pub fn remove_managed(mods_dir: &Path) -> bool {
+    let _ = fs::remove_file(mods_dir.join(STAMP_NAME));
+    let _ = fs::remove_file(mods_dir.join(format!("{FILE_NAME}.part")));
+    let path = mods_dir.join(FILE_NAME);
+    if !path.exists() {
+        return true;
+    }
+    match fs::remove_file(&path) {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("could not remove {}: {e}; launching anyway", path.display());
+            false
+        }
+    }
 }
 
 /// The oldest Fabric Loader the mod for `game` runs on (its
@@ -583,6 +620,29 @@ mod tests {
     }
 
     #[test]
+    fn the_launchers_own_jar_is_removed_and_a_players_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        sync(&mods, "1.21.1", true).unwrap();
+        fs::write(mods.join("my-arctic-mod.jar"), b"theirs").unwrap();
+        assert!(remove_managed(&mods));
+        assert!(!mods.join(FILE_NAME).exists());
+        assert!(!mods.join(STAMP_NAME).exists());
+        assert!(mods.join("my-arctic-mod.jar").exists());
+        assert!(remove_managed(&mods));
+    }
+
+    #[test]
+    fn a_jar_that_cannot_be_removed_is_not_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        // A directory at the jar's path makes remove_file fail on every platform.
+        fs::create_dir_all(mods.join(FILE_NAME)).unwrap();
+        assert!(!remove_managed(&mods));
+        assert!(mods.join(FILE_NAME).exists());
+    }
+
+    #[test]
     fn a_damaged_jar_is_noticed_and_written_again() {
         let dir = tempfile::tempdir().unwrap();
         let mods = dir.path().join("mods");
@@ -593,7 +653,7 @@ mod tests {
         let whole = fs::read(&path).unwrap();
         fs::write(&path, &whole[..whole.len() / 2]).unwrap();
         assert!(!jar_usable(&path));
-        rewrite(&mods, "26.3").unwrap();
+        rewrite(&mods, "26.3", false).unwrap();
         assert!(jar_usable(&path));
         assert!(!mods.join(format!("{FILE_NAME}.part")).exists());
     }
