@@ -5,6 +5,10 @@
 //! stops and says it is still in review.
 
 use arctic_core::cosmetics::ReviewState;
+use eframe::egui::{self, RichText};
+
+use crate::t;
+use crate::theme::Palette;
 
 /// Seconds between status requests.
 pub const POLL_EVERY: f64 = 2.5;
@@ -96,6 +100,84 @@ impl ReviewWatch {
     pub fn wake_in(&self, now: f64) -> f64 {
         (self.next_poll - now).clamp(0.25, POLL_EVERY)
     }
+}
+
+/// The poll shared by both galleries: the id to ask the server about when it is time (whatever
+/// tab is open), and a repaint scheduled for the next one. Signing out drops the watch.
+pub(super) fn poll(
+    review: &mut Option<ReviewWatch>,
+    signed_in: bool,
+    now: f64,
+    ctx: &egui::Context,
+) -> Option<String> {
+    let watch = review.as_mut()?;
+    if watch.phase != Phase::Checking {
+        return None;
+    }
+    if !signed_in {
+        *review = None;
+        return None;
+    }
+    let ask = watch.due(now).then(|| watch.id.clone());
+    let wake = review.as_ref().map_or(POLL_EVERY, |w| w.wake_in(now));
+    ctx.request_repaint_after(std::time::Duration::from_secs_f64(wake));
+    ask
+}
+
+/// Labels shown inside a gallery review status banner.
+pub(super) struct ReviewBannerText<'a> {
+    pub checking: &'a str,
+    pub note: &'a str,
+    pub approved: String,
+    pub rejected: String,
+    pub still_in_review: &'a str,
+}
+
+/// Draw the compact moderation status banner for a newly shared skin or cape.
+/// Returns `true` when the user dismissed the finished banner.
+pub(super) fn draw_review_banner(
+    ui: &mut egui::Ui,
+    p: &Palette,
+    watch: &ReviewWatch,
+    text: ReviewBannerText<'_>,
+) -> bool {
+    let mut dismiss = false;
+    egui::Frame::new()
+        .fill(p.card_fill)
+        .stroke(egui::Stroke::new(1.0, p.card_stroke))
+        .corner_radius(8)
+        .inner_margin(10)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let (title, note, color) = match watch.phase {
+                    Phase::Checking => (text.checking.to_owned(), Some(text.note), p.text),
+                    Phase::Approved => (text.approved, None, p.accent),
+                    Phase::Rejected => (text.rejected, None, p.error),
+                    Phase::StillInReview | Phase::Failed => {
+                        (text.still_in_review.to_owned(), None, p.text)
+                    }
+                };
+                if watch.phase == Phase::Checking {
+                    ui.spinner();
+                }
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(title).color(color));
+                    if let Some(note) = note {
+                        ui.label(RichText::new(note).small().color(p.muted));
+                    }
+                });
+                if watch.phase != Phase::Checking {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.button(t!("common.close")).clicked() {
+                            dismiss = true;
+                        }
+                    });
+                }
+            });
+        });
+    ui.add_space(10.0);
+    dismiss
 }
 
 #[cfg(test)]

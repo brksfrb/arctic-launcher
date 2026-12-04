@@ -14,7 +14,6 @@
   "tasks.cant_switch_servers_in_this_game": "In diesem Spiel kann der Server nicht gewechselt werden",
   "tasks.cape": "Umhang",
   "tasks.choose_a_background_picture": "Hintergrundbild wählen",
-  "tasks.choose_a_cape_image_64_32_up_to_1024_512_or": "Ein Umhangbild wählen (64×32 bis 1024×512 oder bis zu 32 gestapelte Frames für einen animierten Umhang)",
   "tasks.choose_a_modpack": "Modpack wählen",
   "tasks.choose_a_skin": "Skin wählen",
   "tasks.choose_a_world_archive": "Weltarchiv wählen",
@@ -193,5 +192,6 @@
   "tasks.offline": "Offline",
   "tasks.offline_launch_hint": "Start mit gespeicherten Dateien. Online-Server nehmen dich erst wieder auf, wenn du online bist.",
   "tasks.offline_using_saved_files": "Offline: gespeicherte Dateien werden verwendet",
-  "tasks.needs_internet_once": "Keine Internetverbindung, und diese Version ist noch nicht heruntergeladen. Verbinde dich einmal, um sie herunterzuladen; danach startet sie auch offline."
+  "tasks.needs_internet_once": "Keine Internetverbindung, und diese Version ist noch nicht heruntergeladen. Verbinde dich einmal, um sie herunterzuladen; danach startet sie auch offline.",
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Wähle ein Bild für dein Cape (PNG, JPG, WebP oder GIF)"
 }

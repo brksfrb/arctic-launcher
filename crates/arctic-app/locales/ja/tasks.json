@@ -14,7 +14,6 @@
   "tasks.cant_switch_servers_in_this_game": "このゲームではサーバーを切り替えられません",
   "tasks.cape": "マント",
   "tasks.choose_a_background_picture": "背景画像を選択",
-  "tasks.choose_a_cape_image_64_32_up_to_1024_512_or": "マント画像を選択（64×32から1024×512まで、またはアニメーション用に最大32フレームを縦に並べたもの）",
   "tasks.choose_a_modpack": "Modパックを選択",
   "tasks.choose_a_skin": "スキンを選択",
   "tasks.choose_a_world_archive": "ワールドのアーカイブを選択",
@@ -193,5 +192,6 @@
   "tasks.offline": "オフライン",
   "tasks.offline_launch_hint": "保存済みのファイルで起動します。オンラインに戻るまで、オンラインサーバーには参加できません。",
   "tasks.offline_using_saved_files": "オフライン: 保存済みのファイルを使用",
-  "tasks.needs_internet_once": "インターネットに接続されておらず、このバージョンはまだダウンロードされていません。一度接続してダウンロードすると、以降はオフラインでも起動できます。"
+  "tasks.needs_internet_once": "インターネットに接続されておらず、このバージョンはまだダウンロードされていません。一度接続してダウンロードすると、以降はオフラインでも起動できます。",
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "マントにする画像を選択(PNG、JPG、WebP、GIF)"
 }

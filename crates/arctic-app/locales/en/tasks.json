@@ -14,7 +14,6 @@
   "tasks.cant_switch_servers_in_this_game": "Can't switch servers in this game",
   "tasks.cape": "Cape",
   "tasks.choose_a_background_picture": "Choose a background picture",
-  "tasks.choose_a_cape_image_64_32_up_to_1024_512_or": "Choose a cape image (a PNG from 64×32 up to 1024×512, up to 32 frames stacked for an animated cape, or a 2:1 GIF)",
   "tasks.choose_a_modpack": "Choose a modpack",
   "tasks.choose_a_skin": "Choose a skin",
   "tasks.choose_a_world_archive": "Choose a world archive",
@@ -193,5 +192,6 @@
   "tasks.offline": "Offline",
   "tasks.offline_launch_hint": "Starting from saved files. Online servers won't accept you until you're back online.",
   "tasks.offline_using_saved_files": "Offline: using saved files",
-  "tasks.needs_internet_once": "No internet connection, and this version isn't downloaded yet. Connect once to download it; after that it launches offline."
+  "tasks.needs_internet_once": "No internet connection, and this version isn't downloaded yet. Connect once to download it; after that it launches offline.",
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Choose an image for your cape (PNG, JPG, WebP or GIF)"
 }
