@@ -72,6 +72,9 @@ final class LegacyReplayTest {
 			return;
 		}
 		log("scheduled");
+		// Replay and gameplay video are off by default (#97); the self-test needs both.
+		com.arcticlauncher.client.ArcticClient.config().replayEnabled = true;
+		com.arcticlauncher.client.ArcticClient.config().replayVideoEnabled = true;
 		TIMER.schedule(() -> run(() -> LegacyWorldTest.createTestWorld(LegacyReplayTest::record)), 10, TimeUnit.SECONDS);
 	}
 
