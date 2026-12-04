@@ -153,7 +153,7 @@ public final class ReplayTest {
 						log(what);
 						then.run();
 					} else if (System.currentTimeMillis() > deadline) {
-						fail("timed out waiting: " + what);
+						fail("timed out waiting: " + what + " [video: " + Replays.liveVideo().status() + "; take=" + (Replays.recorder().current() != null) + "]");
 					} else {
 						TIMER.schedule(poll, 250, TimeUnit.MILLISECONDS);
 					}
