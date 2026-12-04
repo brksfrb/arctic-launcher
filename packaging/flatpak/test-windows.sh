@@ -45,9 +45,28 @@ import -window root "$results/launcher.png"
 flatpak kill "$app"
 wait "$pid" || true
 
-timeout 240 flatpak run --command=arctic "$app" --json launch --instance flatpak-packs --offline FlatpakTest --memory 2G --wait > "$results/packs.log" 2>&1
-grep -F 'packstest: passed' "$results/packs.log"
+# The self-test logs a "packstest:" line about 10 s after the mod starts. If none shows up within
+# 120 s of launch the game is not running the test at all (for example the Arctic Client was built
+# without development scenes): fail with that reason instead of waiting for the outer timeout.
+flatpak run --command=arctic "$app" --json launch --instance flatpak-packs --offline FlatpakTest --memory 2G --wait > "$results/packs.log" 2>&1 &
+packs_pid=$!
+packs_result=
+for ((i=0; i<240; i++)); do
+  if grep -qF 'packstest: passed' "$results/packs.log"; then packs_result=passed; break; fi
+  if grep -qF 'packstest: FAILED' "$results/packs.log"; then packs_result=failed; break; fi
+  if ! kill -0 "$packs_pid" 2>/dev/null; then packs_result=exited; break; fi
+  if [ "$i" -ge 120 ] && ! grep -qF 'packstest:' "$results/packs.log"; then packs_result=never-started; break; fi
+  sleep 1
+done
+case "$packs_result" in
+  never-started) echo 'packstest: FAILED the self-test did not start 120 s after launch (is the client built with development scenes?)' | tee -a "$results/packs.log" ;;
+  exited) sleep 1; grep -qF 'packstest: passed' "$results/packs.log" || echo 'packstest: FAILED the game exited without a result' | tee -a "$results/packs.log" ;;
+  '') echo 'packstest: FAILED no result within 240 s' | tee -a "$results/packs.log" ;;
+esac
+flatpak kill "$app" 2>/dev/null || true
+wait "$packs_pid" 2>/dev/null || true
 if grep -F 'packstest: FAILED' "$results/packs.log"; then exit 1; fi
+grep -F 'packstest: passed' "$results/packs.log"
 cp -a "${2:?packs game directory}/screenshots" "$results/packs-screenshots"
 
 title_game_dir=${3:?title compatibility game directory}
