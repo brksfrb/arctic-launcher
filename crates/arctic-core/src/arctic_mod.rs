@@ -434,14 +434,22 @@ pub fn agent_allowed(loader: Option<crate::loaders::LoaderKind>, game_version: &
 }
 
 /// Take the launcher's own jar (and its stamp) out of `mods_dir`; a jar the player named otherwise
-/// stays. For loaders the client has no build for.
-pub fn remove_managed(mods_dir: &Path) -> Result<()> {
+/// stays. For loaders the client has no build for. Never fails: a jar that cannot be deleted (locked
+/// on Windows) is logged and left, since the agent is not attached for those loaders anyway.
+/// Returns whether the jar is gone.
+pub fn remove_managed(mods_dir: &Path) -> bool {
     let _ = fs::remove_file(mods_dir.join(STAMP_NAME));
     let _ = fs::remove_file(mods_dir.join(format!("{FILE_NAME}.part")));
     let path = mods_dir.join(FILE_NAME);
-    match path.exists() {
-        true => fs::remove_file(&path).at(&path),
-        false => Ok(()),
+    if !path.exists() {
+        return true;
+    }
+    match fs::remove_file(&path) {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("could not remove {}: {e}; launching anyway", path.display());
+            false
+        }
     }
 }
 
@@ -617,11 +625,21 @@ mod tests {
         let mods = dir.path().join("mods");
         sync(&mods, "1.21.1", true).unwrap();
         fs::write(mods.join("my-arctic-mod.jar"), b"theirs").unwrap();
-        remove_managed(&mods).unwrap();
+        assert!(remove_managed(&mods));
         assert!(!mods.join(FILE_NAME).exists());
         assert!(!mods.join(STAMP_NAME).exists());
         assert!(mods.join("my-arctic-mod.jar").exists());
-        remove_managed(&mods).unwrap();
+        assert!(remove_managed(&mods));
+    }
+
+    #[test]
+    fn a_jar_that_cannot_be_removed_is_not_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        // A directory at the jar's path makes remove_file fail on every platform.
+        fs::create_dir_all(mods.join(FILE_NAME)).unwrap();
+        assert!(!remove_managed(&mods));
+        assert!(mods.join(FILE_NAME).exists());
     }
 
     #[test]

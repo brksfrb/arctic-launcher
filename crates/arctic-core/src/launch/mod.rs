@@ -793,7 +793,7 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                 } else {
                     // NeoForge: no Arctic Client build. A jar an earlier Fabric run left in
                     // mods/ would crash the game (and be attached as an agent): take it out.
-                    arctic_mod::remove_managed(&game_dir.join("mods"))?;
+                    arctic_mod::remove_managed(&game_dir.join("mods"));
                 }
                 profile
             }
