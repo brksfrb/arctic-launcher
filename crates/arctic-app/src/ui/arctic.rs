@@ -1,0 +1,1140 @@
+//! The Arctic account: signing in or up (in the "Add account" dialog), the account card on the
+//! Accounts tab (recovery address, two-step sign-in, names, sync), and keeping settings and the
+//! instance list in sync.
+
+use arctic_core::arctic_account::{self as account, AccountInfo, CloudInstance, SignIn, TotpSetup};
+use arctic_core::auth::Account;
+use arctic_core::settings::Settings;
+use arctic_core::storage::DataDirs;
+use eframe::egui::{self, RichText};
+
+use crate::app::{AddAccount, ArcticApp};
+use crate::arctic_tasks::{AccountChange, ArcticEvent};
+use crate::art::icons::Icon;
+use crate::theme;
+use crate::toasts::Kind;
+use crate::widgets;
+use crate::{t, tf};
+
+/// Sync again this often while nothing changes.
+const SYNC_EVERY: f64 = 600.0;
+/// A changed setting is uploaded once it has been left alone this long.
+const SYNC_AFTER_CHANGE: f64 = 4.0;
+/// How often the account itself is looked at again (names added on another PC, sessions).
+const REFRESH_EVERY: f64 = 900.0;
+
+/// Where the "Add account" dialog is in the Arctic account flow.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ArcticStep {
+    SignIn,
+    Create,
+    /// Two-step sign-in: the authenticator app's code.
+    Totp,
+    /// A code went to the recovery address (partly hidden).
+    EmailCode(String),
+    /// Forgot password: which account.
+    ResetAsk,
+    /// Forgot password: the code and the new password.
+    ResetCode,
+    /// Signed in: an in-game name for the account.
+    Name,
+}
+
+/// A small form open on the account card.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Manage {
+    #[default]
+    None,
+    Email,
+    EmailCode,
+    RemoveEmail,
+    Password,
+    TotpOn,
+    TotpOff,
+}
+
+#[derive(Default)]
+pub struct ArcticUi {
+    /// The signed-in account, as last seen.
+    pub info: Option<AccountInfo>,
+    pub busy: bool,
+    pub error: Option<String>,
+    pub login: String,
+    pub password: String,
+    pub password2: String,
+    pub email: String,
+    pub code: String,
+    pub name: String,
+    pub manage: Manage,
+    pub totp: Option<TotpSetup>,
+    /// Instances in the account that aren't on this PC.
+    pub elsewhere: Vec<CloudInstance>,
+    /// The one being installed (its id in the account).
+    pub installing: Option<String>,
+    sync_busy: bool,
+    synced_at: Option<f64>,
+    pub sync_error: Option<String>,
+    /// The last sync that worked, for "Synced".
+    pub sync_ok: bool,
+    refreshed_at: Option<f64>,
+    seen_settings: Option<Settings>,
+    changed_at: Option<f64>,
+}
+
+impl ArcticUi {
+    pub fn load(dirs: &DataDirs) -> Self {
+        Self {
+            info: account::signed_in(dirs, &arctic_core::cosmetics::base_url()),
+            elsewhere: account::cloud_instances(dirs),
+            ..Self::default()
+        }
+    }
+
+    fn clear_form(&mut self) {
+        self.password.clear();
+        self.password2.clear();
+        self.code.clear();
+        self.error = None;
+        self.busy = false;
+    }
+}
+
+fn field(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    hint: &str,
+    password: bool,
+    limit: usize,
+) -> egui::Response {
+    ui.add(
+        widgets::text_field(text)
+            .hint_text(hint)
+            .password(password)
+            .char_limit(limit)
+            .desired_width(f32::INFINITY),
+    )
+}
+
+fn login_ok(login: &str) -> bool {
+    let login = login.trim();
+    (3..=24).contains(&login.len())
+        && login
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        && login
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
+}
+
+fn password_ok(password: &str) -> bool {
+    (8..=128).contains(&password.len())
+}
+
+impl ArcticApp {
+    /// Keep the account fresh and settings and instances in sync, whatever tab is open.
+    pub(crate) fn arctic_tick(&mut self, now: f64) {
+        let a = &mut self.arctic;
+        if a.info.is_some() && a.refreshed_at.is_none_or(|at| now - at >= REFRESH_EVERY) {
+            a.refreshed_at = Some(now);
+            self.tasks.arctic_refresh();
+        }
+        // With no Arctic account, a Microsoft account syncs on its own.
+        let active = self.accounts.active();
+        if a.info.is_none() && !active.is_some_and(Account::is_microsoft) {
+            return;
+        }
+        if a.seen_settings.as_ref() != Some(&self.settings) {
+            a.seen_settings = Some(self.settings.clone());
+            a.changed_at = Some(now);
+        }
+        let changed = match (a.changed_at, a.synced_at) {
+            (Some(changed), Some(synced)) => changed > synced && now - changed >= SYNC_AFTER_CHANGE,
+            _ => false,
+        };
+        let due = a.synced_at.is_none_or(|at| now - at >= SYNC_EVERY) || changed;
+        if due && !a.sync_busy {
+            self.arctic_sync_now(now);
+        }
+    }
+
+    fn arctic_sync_now(&mut self, now: f64) {
+        self.arctic.sync_busy = true;
+        self.arctic.synced_at = Some(now);
+        self.tasks
+            .arctic_sync(self.settings.clone(), self.accounts.active().cloned());
+    }
+
+    pub(crate) fn on_arctic(&mut self, event: ArcticEvent, ctx: &egui::Context) {
+        match event {
+            ArcticEvent::SignedIn(result) => {
+                self.arctic.busy = false;
+                match result {
+                    Ok(SignIn::Done(info)) => self.arctic_signed_in(info),
+                    Ok(SignIn::NeedTotp) => {
+                        self.arctic.code.clear();
+                        self.arctic.error = None;
+                        self.add_account = AddAccount::Arctic(ArcticStep::Totp);
+                    }
+                    Ok(SignIn::NeedEmailCode(to)) => {
+                        self.arctic.code.clear();
+                        self.arctic.error = None;
+                        self.add_account = AddAccount::Arctic(ArcticStep::EmailCode(to));
+                    }
+                    Err(e) => self.arctic.error = Some(e),
+                }
+            }
+            ArcticEvent::Info(Ok(info)) => {
+                self.arctic_take_names(&info);
+                self.arctic.info = Some(info);
+            }
+            ArcticEvent::Info(Err(e)) => {
+                // The session is gone (signed out elsewhere, password changed): say so once.
+                let base = arctic_core::cosmetics::base_url();
+                if self.arctic.info.is_some() && account::signed_in(&self.dirs, &base).is_none() {
+                    self.arctic_forget_names();
+                    self.arctic.info = None;
+                    self.toasts.push(
+                        Kind::Info,
+                        t!("accounts.signed_out_of_your_arctic_account"),
+                        e,
+                    );
+                }
+            }
+            ArcticEvent::ResetSent(result) => {
+                self.arctic.busy = false;
+                match result {
+                    Ok(()) => {
+                        self.arctic.error = None;
+                        self.arctic.code.clear();
+                        self.add_account = AddAccount::Arctic(ArcticStep::ResetCode);
+                    }
+                    Err(e) => self.arctic.error = Some(e),
+                }
+            }
+            ArcticEvent::NameAdded(result) => {
+                self.arctic.busy = false;
+                match result {
+                    Ok(identity) => {
+                        self.arctic.name.clear();
+                        self.arctic.error = None;
+                        self.add_account = AddAccount::Closed;
+                        self.toasts.push(
+                            Kind::Success,
+                            tf!("play.added", username = identity.name),
+                            t!("accounts.in_your_arctic_account"),
+                        );
+                        if let Some(info) = &mut self.arctic.info {
+                            info.identities.push(identity);
+                            let info = info.clone();
+                            self.arctic_take_names(&info);
+                        }
+                        self.tasks.arctic_refresh();
+                    }
+                    Err(e) => self.arctic.error = Some(e),
+                }
+            }
+            ArcticEvent::Adopted(local, result) => {
+                self.arctic.busy = false;
+                match result {
+                    Ok(identity) => {
+                        if let Some(a) = self.accounts.accounts.iter_mut().find(|a| a.id == local)
+                            && !a.is_microsoft()
+                        {
+                            a.arctic = Some(identity.id.clone());
+                            a.guest = false;
+                        }
+                        self.save_accounts();
+                        self.toasts.push(
+                            Kind::Success,
+                            tf!(
+                                "accounts.is_in_your_arctic_account_now",
+                                name = identity.name
+                            ),
+                            "",
+                        );
+                        self.tasks.arctic_refresh();
+                    }
+                    Err(e) => self
+                        .toasts
+                        .push(Kind::Error, t!("accounts.could_not_move_it"), e),
+                }
+            }
+            ArcticEvent::Changed(result) => {
+                self.arctic.busy = false;
+                match result {
+                    Ok(text) => {
+                        // A mailed code is typed in next; everything else is done.
+                        self.arctic.manage = if self.arctic.manage == Manage::Email {
+                            Manage::EmailCode
+                        } else {
+                            Manage::None
+                        };
+                        self.arctic.totp = None;
+                        self.arctic.clear_form();
+                        self.toasts.push(Kind::Success, text, "");
+                        self.tasks.arctic_refresh();
+                    }
+                    Err(e) => {
+                        if self.arctic.manage == Manage::None {
+                            self.toasts
+                                .push(Kind::Error, t!("accounts.that_did_not_work"), e);
+                        } else {
+                            self.arctic.error = Some(e);
+                        }
+                    }
+                }
+            }
+            ArcticEvent::Totp(result) => {
+                self.arctic.busy = false;
+                match result {
+                    Ok(setup) => {
+                        self.arctic.totp = Some(setup);
+                        self.arctic.error = None;
+                    }
+                    Err(e) => self.arctic.error = Some(e),
+                }
+            }
+            ArcticEvent::Synced(result) => {
+                self.arctic.sync_busy = false;
+                match *result {
+                    Ok(synced) => {
+                        self.arctic.sync_ok = true;
+                        self.arctic.sync_error = None;
+                        self.arctic.elsewhere = synced.elsewhere;
+                        if let Some(settings) = synced.settings {
+                            self.settings = settings;
+                            crate::i18n::set_language(&self.settings.language);
+                            self.persist_settings();
+                            // Not a change of this PC's: nothing to send back.
+                            self.arctic.seen_settings = Some(self.settings.clone());
+                            ctx.request_repaint();
+                        }
+                    }
+                    Err(e) => {
+                        log::info!("sync: {e}");
+                        self.arctic.sync_ok = false;
+                        self.arctic.sync_error = Some(e);
+                    }
+                }
+            }
+            ArcticEvent::CloudInstalled(result) => {
+                self.arctic.installing = None;
+                match result {
+                    Ok((name, skipped)) => {
+                        self.reload_instances();
+                        self.arctic.elsewhere = account::cloud_instances(&self.dirs);
+                        let detail = if skipped.is_empty() {
+                            String::new()
+                        } else {
+                            tf!("accounts.left_out", mods = skipped.join(", "))
+                        };
+                        self.toasts.push(
+                            Kind::Success,
+                            tf!("accounts.installed_from_your_account", name = name),
+                            detail,
+                        );
+                    }
+                    Err(e) => self
+                        .toasts
+                        .push(Kind::Error, t!("accounts.could_not_install_it"), e),
+                }
+            }
+            ArcticEvent::SignedOut => {
+                self.arctic_forget_names();
+                self.arctic = ArcticUi::default();
+                self.toasts.push(
+                    Kind::Info,
+                    t!("accounts.signed_out_of_your_arctic_account"),
+                    "",
+                );
+            }
+        }
+    }
+
+    fn arctic_signed_in(&mut self, info: AccountInfo) {
+        self.arctic.clear_form();
+        self.arctic.password.clear();
+        self.toasts.push(
+            Kind::Success,
+            tf!("accounts.signed_in_to", login = info.login),
+            "",
+        );
+        self.arctic_take_names(&info);
+        let has_names = info.identities.iter().any(|i| i.kind != "microsoft");
+        self.arctic.info = Some(info);
+        // Sync right away: this may be a new PC waiting for its settings.
+        self.arctic.synced_at = None;
+        self.arctic.refreshed_at = None;
+        self.add_account = if has_names || !cfg!(feature = "offline-accounts") {
+            AddAccount::Closed
+        } else {
+            AddAccount::Arctic(ArcticStep::Name)
+        };
+    }
+
+    /// Every name in the account is an account on this PC: add the missing ones, and tie a local
+    /// offline account that is one of them (the same name) to it.
+    #[cfg(feature = "offline-accounts")]
+    fn arctic_take_names(&mut self, info: &AccountInfo) {
+        use arctic_core::auth::offline;
+        let mut changed = false;
+        for identity in info.identities.iter().filter(|i| i.kind != "microsoft") {
+            if let Some(known) = self
+                .accounts
+                .accounts
+                .iter_mut()
+                .find(|a| a.arctic.as_deref() == Some(&identity.id))
+            {
+                if known.username != identity.name {
+                    known.username = identity.name.clone();
+                    known.uuid = offline::offline_uuid(&identity.name);
+                    changed = true;
+                }
+                continue;
+            }
+            let uuid = offline::offline_uuid(&identity.name);
+            if let Some(local) = self
+                .accounts
+                .accounts
+                .iter_mut()
+                .find(|a| !a.is_microsoft() && a.uuid == uuid && a.arctic.is_none())
+            {
+                // A legacy name is only tied once the server moved it (its id is its UUID).
+                if local.guest || identity.kind == "legacy" {
+                    local.arctic = Some(identity.id.clone());
+                    local.guest = false;
+                    changed = true;
+                }
+                continue;
+            }
+            if let Ok(new) = offline::in_account(&identity.id, &identity.name) {
+                self.accounts.upsert(new);
+                changed = true;
+            }
+        }
+        // A name removed from the account on another PC goes here too.
+        let before = self.accounts.accounts.len();
+        let ids: Vec<String> = self
+            .accounts
+            .accounts
+            .iter()
+            .filter(|a| {
+                a.arctic
+                    .as_ref()
+                    .is_some_and(|id| !info.identities.iter().any(|i| &i.id == id))
+            })
+            .map(|a| a.id.clone())
+            .collect();
+        for id in ids {
+            self.accounts.remove(&id);
+        }
+        if changed || before != self.accounts.accounts.len() {
+            self.save_accounts();
+        }
+    }
+
+    #[cfg(not(feature = "offline-accounts"))]
+    fn arctic_take_names(&mut self, _info: &AccountInfo) {}
+
+    /// Signed out: the account's names can't sign in from here any more, so they leave this PC
+    /// (they come back with the next sign-in).
+    fn arctic_forget_names(&mut self) {
+        let ids: Vec<String> = self
+            .accounts
+            .accounts
+            .iter()
+            .filter(|a| a.arctic.is_some())
+            .map(|a| a.id.clone())
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        for id in ids {
+            self.accounts.remove(&id);
+        }
+        self.save_accounts();
+    }
+
+    /// The Arctic account pages of the "Add account" dialog.
+    pub(crate) fn arctic_view(&mut self, ui: &mut egui::Ui, step: ArcticStep) {
+        let p = self.palette();
+        let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let busy = self.arctic.busy;
+        let mut go = false;
+        let mut back = false;
+        let mut switch_to: Option<ArcticStep> = None;
+        let (title, action) = match &step {
+            ArcticStep::SignIn => (
+                t!("accounts.sign_in_to_your_arctic_account"),
+                t!("accounts.sign_in"),
+            ),
+            ArcticStep::Create => (
+                t!("accounts.create_an_arctic_account"),
+                t!("accounts.create_account"),
+            ),
+            ArcticStep::Totp => (
+                t!("accounts.enter_the_code_from_your_authenticator_app"),
+                t!("accounts.sign_in"),
+            ),
+            ArcticStep::EmailCode(_) => (t!("accounts.check_your_e_mail"), t!("accounts.sign_in")),
+            ArcticStep::ResetAsk => (
+                t!("accounts.forgot_your_password"),
+                t!("accounts.send_code"),
+            ),
+            ArcticStep::ResetCode => (
+                t!("accounts.set_a_new_password"),
+                t!("accounts.set_password"),
+            ),
+            ArcticStep::Name => (t!("accounts.choose_your_in_game_name"), t!("play.add")),
+        };
+        ui.label(RichText::new(title).strong().color(p.text));
+        ui.add_space(6.0);
+        let a = &mut self.arctic;
+        let ready = match &step {
+            ArcticStep::SignIn => {
+                field(ui, &mut a.login, t!("accounts.username"), false, 24);
+                ui.add_space(6.0);
+                field(ui, &mut a.password, t!("accounts.password"), true, 128);
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    if ui.link(t!("accounts.create_an_account_instead")).clicked() {
+                        switch_to = Some(ArcticStep::Create);
+                    }
+                    ui.label(RichText::new("·").color(p.muted));
+                    if ui.link(t!("accounts.forgot_password")).clicked() {
+                        switch_to = Some(ArcticStep::ResetAsk);
+                    }
+                });
+                !a.login.trim().is_empty() && !a.password.is_empty()
+            }
+            ArcticStep::Create => {
+                field(ui, &mut a.login, t!("accounts.username"), false, 24);
+                ui.label(RichText::new(t!("accounts.username_rules")).small().color(
+                    if a.login.is_empty() || login_ok(&a.login) {
+                        p.muted
+                    } else {
+                        p.warn
+                    },
+                ));
+                ui.add_space(6.0);
+                field(
+                    ui,
+                    &mut a.password,
+                    t!("accounts.password_at_least_8"),
+                    true,
+                    128,
+                );
+                ui.add_space(6.0);
+                field(
+                    ui,
+                    &mut a.password2,
+                    t!("accounts.password_again"),
+                    true,
+                    128,
+                );
+                if !a.password2.is_empty() && a.password != a.password2 {
+                    ui.label(
+                        RichText::new(t!("accounts.passwords_differ"))
+                            .small()
+                            .color(p.warn),
+                    );
+                }
+                ui.add_space(6.0);
+                field(
+                    ui,
+                    &mut a.email,
+                    t!("accounts.recovery_e_mail_optional"),
+                    false,
+                    254,
+                );
+                ui.label(
+                    RichText::new(t!("accounts.recovery_e_mail_explained"))
+                        .small()
+                        .color(p.muted),
+                );
+                ui.add_space(4.0);
+                if ui.link(t!("accounts.i_already_have_an_account")).clicked() {
+                    switch_to = Some(ArcticStep::SignIn);
+                }
+                login_ok(&a.login) && password_ok(&a.password) && a.password == a.password2
+            }
+            ArcticStep::Totp => {
+                field(ui, &mut a.code, "123456", false, 8).request_focus();
+                a.code.trim().len() >= 6
+            }
+            ArcticStep::EmailCode(to) => {
+                ui.label(
+                    RichText::new(tf!("accounts.we_sent_a_code_to", email = to)).color(p.muted),
+                );
+                ui.add_space(6.0);
+                field(ui, &mut a.code, "123456", false, 8).request_focus();
+                a.code.trim().len() >= 6
+            }
+            ArcticStep::ResetAsk => {
+                ui.label(RichText::new(t!("accounts.reset_explained")).color(p.muted));
+                ui.add_space(6.0);
+                field(ui, &mut a.login, t!("accounts.username"), false, 24);
+                !a.login.trim().is_empty()
+            }
+            ArcticStep::ResetCode => {
+                ui.label(RichText::new(t!("accounts.reset_code_explained")).color(p.muted));
+                ui.add_space(6.0);
+                field(ui, &mut a.code, t!("accounts.code"), false, 8);
+                ui.add_space(6.0);
+                field(
+                    ui,
+                    &mut a.password,
+                    t!("accounts.new_password_at_least_8"),
+                    true,
+                    128,
+                );
+                a.code.trim().len() >= 6 && password_ok(&a.password)
+            }
+            ArcticStep::Name => {
+                ui.label(RichText::new(t!("accounts.name_explained")).color(p.muted));
+                ui.add_space(6.0);
+                field(ui, &mut a.name, "Steve", false, 16).request_focus();
+                let name = a.name.trim();
+                !name.is_empty()
+                    && name.len() <= 16
+                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+            }
+        };
+        if let Some(error) = &a.error {
+            ui.add_space(6.0);
+            ui.label(RichText::new(error).color(p.error));
+        }
+        ui.add_space(10.0);
+        widgets::row(ui, |ui| {
+            let back_label = if step == ArcticStep::Name {
+                t!("accounts.later")
+            } else {
+                t!("play.back")
+            };
+            if widgets::button(ui, p, None, back_label, false).clicked() {
+                back = true;
+            }
+            let clicked = ui
+                .add_enabled_ui(ready && !busy, |ui| {
+                    widgets::button(ui, p, None, action, true)
+                })
+                .inner
+                .clicked();
+            go = ready && !busy && (clicked || enter);
+            if busy {
+                ui.spinner();
+            }
+        });
+        if let Some(next) = switch_to {
+            self.arctic.clear_form();
+            self.add_account = AddAccount::Arctic(next);
+            return;
+        }
+        if back {
+            self.arctic.clear_form();
+            self.add_account = match step {
+                ArcticStep::Totp | ArcticStep::EmailCode(_) | ArcticStep::ResetAsk => {
+                    AddAccount::Arctic(ArcticStep::SignIn)
+                }
+                ArcticStep::ResetCode => AddAccount::Arctic(ArcticStep::ResetAsk),
+                ArcticStep::Name => AddAccount::Closed,
+                ArcticStep::SignIn | ArcticStep::Create => AddAccount::Choose,
+            };
+            return;
+        }
+        if !go {
+            return;
+        }
+        let a = &mut self.arctic;
+        a.busy = true;
+        a.error = None;
+        let code = Some(a.code.trim().to_owned());
+        match step {
+            ArcticStep::SignIn => {
+                self.tasks
+                    .arctic_sign_in(a.login.clone(), a.password.clone(), None, None)
+            }
+            ArcticStep::Totp => {
+                self.tasks
+                    .arctic_sign_in(a.login.clone(), a.password.clone(), code, None)
+            }
+            ArcticStep::EmailCode(_) => {
+                self.tasks
+                    .arctic_sign_in(a.login.clone(), a.password.clone(), None, code)
+            }
+            ArcticStep::Create => {
+                let email = Some(a.email.trim().to_owned()).filter(|e| !e.is_empty());
+                self.tasks
+                    .arctic_register(a.login.clone(), a.password.clone(), email)
+            }
+            ArcticStep::ResetAsk => self.tasks.arctic_reset_start(a.login.clone()),
+            ArcticStep::ResetCode => self.tasks.arctic_reset_finish(
+                a.login.clone(),
+                a.code.trim().to_owned(),
+                a.password.clone(),
+            ),
+            ArcticStep::Name => self.tasks.arctic_add_name(a.name.trim().to_owned()),
+        }
+    }
+
+    /// The account card at the top of the Accounts tab.
+    pub(crate) fn arctic_card(&mut self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        let Some(info) = self.arctic.info.clone() else {
+            theme::card(p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(t!("accounts.arctic_account"))
+                        .size(17.0)
+                        .strong()
+                        .color(p.text),
+                );
+                ui.label(RichText::new(t!("accounts.arctic_account_pitch")).color(p.muted));
+                ui.add_space(8.0);
+                widgets::row(ui, |ui| {
+                    if widgets::button(ui, p, Some(Icon::User), t!("accounts.sign_in"), true)
+                        .clicked()
+                    {
+                        self.arctic.clear_form();
+                        self.add_account = AddAccount::Arctic(ArcticStep::SignIn);
+                    }
+                    if widgets::button(
+                        ui,
+                        p,
+                        Some(Icon::Plus),
+                        t!("accounts.create_account"),
+                        false,
+                    )
+                    .clicked()
+                    {
+                        self.arctic.clear_form();
+                        self.add_account = AddAccount::Arctic(ArcticStep::Create);
+                    }
+                });
+            });
+            return;
+        };
+        let mut change: Option<AccountChange> = None;
+        let mut adopt: Option<Account> = None;
+        let mut install: Option<CloudInstance> = None;
+        let mut sign_out = false;
+        let mut sync_now = false;
+        let mut open: Option<Manage> = None;
+        // Old offline names and Microsoft accounts on this PC that aren't in the account yet.
+        let outside: Vec<Account> = self
+            .accounts
+            .accounts
+            .iter()
+            .filter(|a| {
+                !a.guest && a.arctic.is_none() && !info.identities.iter().any(|i| i.id == a.uuid)
+            })
+            .cloned()
+            .collect();
+        let busy = self.arctic.busy;
+        theme::card(p).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(tf!("accounts.arctic_account_of", login = info.login))
+                        .size(17.0)
+                        .strong()
+                        .color(p.text),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if widgets::button(ui, p, None, t!("accounts.sign_out"), false).clicked() {
+                        sign_out = true;
+                    }
+                    if widgets::button(ui, p, Some(Icon::Refresh), t!("accounts.sync_now"), false)
+                        .clicked()
+                    {
+                        sync_now = true;
+                    }
+                    let status = if self.arctic.sync_busy {
+                        t!("accounts.syncing")
+                    } else if self.arctic.sync_ok {
+                        t!("accounts.synced")
+                    } else if self.arctic.sync_error.is_some() {
+                        t!("accounts.sync_failed")
+                    } else {
+                        ""
+                    };
+                    let label = ui.label(RichText::new(status).small().color(p.muted));
+                    if let Some(e) = &self.arctic.sync_error {
+                        label.on_hover_text(e);
+                    }
+                });
+            });
+            ui.label(
+                RichText::new(t!("accounts.settings_and_instances_follow_you"))
+                    .small()
+                    .color(p.muted),
+            );
+            ui.add_space(10.0);
+
+            // Recovery address.
+            ui.horizontal(|ui| {
+                let text = match (&info.email, &info.email_pending) {
+                    (Some(email), _) => tf!("accounts.recovery_address_is", email = email),
+                    (None, Some(pending)) => {
+                        tf!("accounts.waiting_for_the_code_sent_to", email = pending)
+                    }
+                    (None, None) => t!("accounts.no_recovery_address").to_owned(),
+                };
+                ui.label(RichText::new(text).color(p.text));
+                if !info.email_codes {
+                    ui.label(
+                        RichText::new(t!("accounts.e_mail_codes_not_available_yet"))
+                            .small()
+                            .color(p.muted),
+                    );
+                } else {
+                    if info.email_pending.is_some() && ui.link(t!("accounts.enter_code")).clicked()
+                    {
+                        open = Some(Manage::EmailCode);
+                    }
+                    let label = if info.email.is_some() || info.email_pending.is_some() {
+                        t!("accounts.change")
+                    } else {
+                        t!("accounts.add")
+                    };
+                    if ui.link(label).clicked() {
+                        open = Some(Manage::Email);
+                    }
+                    if info.email.is_some() && ui.link(t!("accounts.remove")).clicked() {
+                        open = Some(Manage::RemoveEmail);
+                    }
+                }
+            });
+            // Two-step sign-in.
+            ui.horizontal(|ui| {
+                let text = if info.two_factor {
+                    t!("accounts.two_step_sign_in_is_on")
+                } else {
+                    t!("accounts.two_step_sign_in_is_off")
+                };
+                ui.label(RichText::new(text).color(p.text));
+                let label = if info.two_factor {
+                    t!("accounts.turn_off")
+                } else {
+                    t!("accounts.turn_on")
+                };
+                if ui.link(label).clicked() {
+                    open = Some(if info.two_factor {
+                        Manage::TotpOff
+                    } else {
+                        Manage::TotpOn
+                    });
+                }
+            });
+            ui.horizontal(|ui| {
+                if ui.link(t!("accounts.change_password")).clicked() {
+                    open = Some(Manage::Password);
+                }
+                if info.sessions > 1 {
+                    ui.label(RichText::new("·").color(p.muted));
+                    if ui
+                        .link(tf!(
+                            "accounts.sign_out_other_devices",
+                            n = info.sessions - 1
+                        ))
+                        .clicked()
+                    {
+                        change = Some(AccountChange::SignOutOthers);
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            // One look for every name.
+            ui.horizontal(|ui| {
+                let mut on = info.shared_look;
+                if widgets::switch(ui, p, &mut on).changed() && !busy {
+                    // The active name's look is the one the others take.
+                    let from = self
+                        .accounts
+                        .active()
+                        .and_then(|a| a.arctic.clone())
+                        .or_else(|| {
+                            info.identities
+                                .iter()
+                                .find(|i| i.kind != "microsoft")
+                                .map(|i| i.id.clone())
+                        });
+                    change = Some(AccountChange::SharedLook { on, from });
+                }
+                ui.vertical(|ui| {
+                    ui.label(RichText::new(t!("accounts.one_look_for_every_name")).color(p.text));
+                    ui.label(
+                        RichText::new(t!("accounts.one_look_explained"))
+                            .small()
+                            .color(p.muted),
+                    );
+                });
+            });
+
+            if !outside.is_empty() {
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(t!("accounts.not_in_your_account_yet"))
+                        .strong()
+                        .color(p.text),
+                );
+                for local in &outside {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(&local.username).color(p.text));
+                        let (label, hint) = if local.is_microsoft() {
+                            (t!("accounts.attach"), t!("accounts.attach_explained"))
+                        } else {
+                            (t!("accounts.move_in"), t!("accounts.move_in_explained"))
+                        };
+                        if ui
+                            .add_enabled(!busy, egui::Link::new(label))
+                            .on_hover_text(hint)
+                            .clicked()
+                        {
+                            adopt = Some(local.clone());
+                        }
+                    });
+                }
+            }
+
+            if !self.arctic.elsewhere.is_empty() {
+                ui.add_space(10.0);
+                ui.label(
+                    RichText::new(t!("accounts.instances_from_your_other_devices"))
+                        .strong()
+                        .color(p.text),
+                );
+                for cloud in &self.arctic.elsewhere {
+                    ui.horizontal(|ui| {
+                        let version = cloud.version.as_deref().unwrap_or_default();
+                        ui.label(
+                            RichText::new(format!(
+                                "{} · {} {version}",
+                                cloud.name,
+                                cloud.loader.label()
+                            ))
+                            .color(p.text),
+                        );
+                        if self.arctic.installing.as_deref() == Some(&cloud.id) {
+                            ui.spinner();
+                        } else if ui
+                            .add_enabled(
+                                self.arctic.installing.is_none(),
+                                egui::Link::new(t!("accounts.install_here")),
+                            )
+                            .clicked()
+                        {
+                            install = Some(cloud.clone());
+                        }
+                    });
+                }
+            }
+        });
+        if let Some(manage) = open {
+            self.arctic.clear_form();
+            self.arctic.email.clear();
+            self.arctic.totp = None;
+            if manage == Manage::TotpOn {
+                self.arctic.busy = true;
+                self.tasks.arctic_totp_setup();
+            }
+            self.arctic.manage = manage;
+        }
+        if let Some(change) = change {
+            self.arctic.busy = true;
+            self.tasks.arctic_change(change);
+        }
+        if let Some(local) = adopt {
+            self.arctic.busy = true;
+            self.tasks.arctic_adopt(local);
+        }
+        if let Some(cloud) = install {
+            self.arctic.installing = Some(cloud.id.clone());
+            self.tasks.arctic_install_instance(cloud);
+        }
+        if sync_now && !self.arctic.sync_busy {
+            let now = ui.input(|i| i.time);
+            self.arctic_sync_now(now);
+        }
+        if sign_out {
+            self.tasks.arctic_sign_out();
+        }
+    }
+
+    /// The small forms opened from the account card.
+    pub(crate) fn arctic_manage_dialog(&mut self, ctx: &egui::Context) {
+        if self.arctic.manage == Manage::None {
+            return;
+        }
+        let p = self.palette();
+        let manage = self.arctic.manage.clone();
+        let mut submit: Option<AccountChange> = None;
+        let mut close = false;
+        let modal = egui::Modal::new(egui::Id::new("arctic_manage"))
+            .frame(super::dialog_frame(p))
+            .show(ctx, |ui| {
+                ui.set_width(400.0);
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let a = &mut self.arctic;
+                let (title, action) = match manage {
+                    Manage::Email => (t!("accounts.recovery_e_mail"), t!("accounts.send_code")),
+                    Manage::EmailCode => (t!("accounts.check_your_e_mail"), t!("accounts.confirm")),
+                    Manage::RemoveEmail => (
+                        t!("accounts.remove_recovery_address"),
+                        t!("accounts.remove"),
+                    ),
+                    Manage::Password => {
+                        (t!("accounts.change_password"), t!("accounts.set_password"))
+                    }
+                    Manage::TotpOn => (t!("accounts.two_step_sign_in"), t!("accounts.turn_on")),
+                    Manage::TotpOff => (t!("accounts.two_step_sign_in"), t!("accounts.turn_off")),
+                    Manage::None => ("", ""),
+                };
+                ui.label(RichText::new(title).size(20.0).strong().color(p.text));
+                ui.add_space(8.0);
+                let ready = match manage {
+                    Manage::Email => {
+                        ui.label(
+                            RichText::new(t!("accounts.recovery_e_mail_explained")).color(p.muted),
+                        );
+                        ui.add_space(6.0);
+                        field(ui, &mut a.email, "you@example.com", false, 254);
+                        ui.add_space(6.0);
+                        field(ui, &mut a.password, t!("accounts.your_password"), true, 128);
+                        a.email.contains('@') && !a.password.is_empty()
+                    }
+                    Manage::EmailCode => {
+                        ui.label(
+                            RichText::new(t!("accounts.enter_the_code_we_mailed")).color(p.muted),
+                        );
+                        ui.add_space(6.0);
+                        field(ui, &mut a.code, "123456", false, 8);
+                        a.code.trim().len() >= 6
+                    }
+                    Manage::RemoveEmail => {
+                        ui.label(
+                            RichText::new(t!("accounts.remove_address_explained")).color(p.muted),
+                        );
+                        ui.add_space(6.0);
+                        field(ui, &mut a.password, t!("accounts.your_password"), true, 128);
+                        !a.password.is_empty()
+                    }
+                    Manage::Password => {
+                        field(
+                            ui,
+                            &mut a.password,
+                            t!("accounts.current_password"),
+                            true,
+                            128,
+                        );
+                        ui.add_space(6.0);
+                        field(
+                            ui,
+                            &mut a.password2,
+                            t!("accounts.new_password_at_least_8"),
+                            true,
+                            128,
+                        );
+                        ui.label(
+                            RichText::new(t!("accounts.other_devices_sign_in_again"))
+                                .small()
+                                .color(p.muted),
+                        );
+                        !a.password.is_empty() && password_ok(&a.password2)
+                    }
+                    Manage::TotpOn => match &a.totp {
+                        None => {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new(t!("accounts.one_moment")).color(p.muted));
+                            });
+                            false
+                        }
+                        Some(setup) => {
+                            ui.label(RichText::new(t!("accounts.totp_explained")).color(p.muted));
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&setup.secret).monospace().color(p.text));
+                                if widgets::button(
+                                    ui,
+                                    p,
+                                    Some(Icon::Copy),
+                                    t!("accounts.copy"),
+                                    false,
+                                )
+                                .clicked()
+                                {
+                                    ui.ctx().copy_text(setup.secret.clone());
+                                }
+                            });
+                            ui.add_space(6.0);
+                            field(ui, &mut a.code, t!("accounts.code_from_the_app"), false, 8);
+                            a.code.trim().len() >= 6
+                        }
+                    },
+                    Manage::TotpOff => {
+                        field(ui, &mut a.password, t!("accounts.your_password"), true, 128);
+                        ui.add_space(6.0);
+                        field(ui, &mut a.code, t!("accounts.code_from_the_app"), false, 8);
+                        !a.password.is_empty() && a.code.trim().len() >= 6
+                    }
+                    Manage::None => false,
+                };
+                if let Some(error) = &a.error {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(error).color(p.error));
+                }
+                ui.add_space(10.0);
+                let busy = a.busy;
+                let mut go = false;
+                widgets::row(ui, |ui| {
+                    if widgets::button(ui, p, None, t!("accounts.cancel"), false).clicked() {
+                        close = true;
+                    }
+                    let clicked = ui
+                        .add_enabled_ui(ready && !busy, |ui| {
+                            widgets::button(ui, p, None, action, true)
+                        })
+                        .inner
+                        .clicked();
+                    go = ready && !busy && (clicked || enter);
+                    if busy && a.totp.is_some() || busy && manage != Manage::TotpOn {
+                        ui.spinner();
+                    }
+                });
+                if go {
+                    let code = a.code.trim().to_owned();
+                    submit = Some(match manage {
+                        Manage::Email => AccountChange::Email {
+                            email: a.email.trim().to_owned(),
+                            password: a.password.clone(),
+                        },
+                        Manage::EmailCode => AccountChange::VerifyEmail(code),
+                        Manage::RemoveEmail => AccountChange::RemoveEmail {
+                            password: a.password.clone(),
+                        },
+                        Manage::Password => AccountChange::Password {
+                            old: a.password.clone(),
+                            new: a.password2.clone(),
+                        },
+                        Manage::TotpOn => AccountChange::TotpEnable(code),
+                        Manage::TotpOff | Manage::None => AccountChange::TotpDisable {
+                            password: a.password.clone(),
+                            code,
+                        },
+                    });
+                }
+            });
+        if let Some(change) = submit {
+            self.arctic.busy = true;
+            self.arctic.error = None;
+            self.tasks.arctic_change(change);
+        }
+        if close || modal.should_close() {
+            self.arctic.manage = Manage::None;
+            self.arctic.totp = None;
+            self.arctic.clear_form();
+        }
+    }
+}

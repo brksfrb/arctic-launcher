@@ -1842,6 +1842,8 @@ mod tests {
             username: "Test".into(),
             uuid: "0".into(),
             kind: crate::auth::AccountKind::Offline,
+            arctic: None,
+            guest: false,
         };
         let version = VersionEntry {
             id: "1.20.1".into(),
