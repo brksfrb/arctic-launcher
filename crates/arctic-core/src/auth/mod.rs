@@ -30,6 +30,14 @@ pub struct Account {
     /// Minecraft profile UUID, without dashes.
     pub uuid: String,
     pub kind: AccountKind,
+    /// An in-game name inside the player's Arctic account: its id on the Arctic server. Cosmetics
+    /// and friends sign in through the account (see [`crate::arctic_account`]), not a key on this PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arctic: Option<String>,
+    /// A guest name: plays like any offline account, with no cosmetics or friends, and never
+    /// talks to the Arctic server.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guest: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +73,12 @@ pub struct LaunchIdentity {
 impl Account {
     pub fn is_microsoft(&self) -> bool {
         matches!(self.kind, AccountKind::Microsoft(_))
+    }
+
+    /// Whether this account has an identity on the Arctic server (cosmetics, friends): every
+    /// account but a guest.
+    pub fn on_arctic(&self) -> bool {
+        !self.guest
     }
 
     pub fn kind_label(&self) -> &'static str {
@@ -315,6 +329,8 @@ mod tests {
                 expires_at,
                 xuid: None,
             }),
+            arctic: None,
+            guest: false,
         }
     }
 
