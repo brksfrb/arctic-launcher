@@ -59,20 +59,18 @@ final class LiveFrames {
             // start this frame's read into one buffer, and take the pixels the other buffer got the capture before
             GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, packs[next]);
             GL11.glReadPixels(0, 0, width, height, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, 0L);
-            fresh = primed;
+            // Every capture must reach the sink (LiveVideo waits for it before the next one), so the
+            // first capture after a resize has no earlier read to take: wait for this one instead.
+            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, packs[primed ? 1 - next : next]);
+            ByteBuffer mapped = GL15.glMapBuffer(GL21.GL_PIXEL_PACK_BUFFER, GL15.GL_READ_ONLY, (long) width * height * 4, null);
+            fresh = mapped != null;
             if (fresh) {
-                GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, packs[1 - next]);
-                ByteBuffer mapped = GL15.glMapBuffer(GL21.GL_PIXEL_PACK_BUFFER, GL15.GL_READ_ONLY, (long) width * height * 4, null);
                 pixels.clear();
-                if (mapped != null) {
-                    pixels.put(mapped);
-                } else {
-                    fresh = false;
-                }
-                GL15.glUnmapBuffer(GL21.GL_PIXEL_PACK_BUFFER);
+                pixels.put(mapped);
                 pixels.rewind();
+                GL15.glUnmapBuffer(GL21.GL_PIXEL_PACK_BUFFER);
             }
-            primed = true;
+            primed = fresh;
             next = 1 - next;
         } finally {
             GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, pack);
@@ -81,9 +79,9 @@ final class LiveFrames {
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, bound);
             GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, alignment);
         }
-        if (fresh) {
-            sink.frame(width, height, pixels, true);
-        }
+        // A buffer that can't be mapped: the caller reads the frame directly instead.
+        if (!fresh) return false;
+        sink.frame(width, height, pixels, true);
         return true;
     }
 }
