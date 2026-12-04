@@ -190,6 +190,5 @@
   "skins.crop_any_image_or_gif_into_a_cape": "任意の PNG・JPG・WebP・アニメーション GIF から好きな部分を切り抜いてマントにできます。",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "ドラッグで位置を調整し、スクロールまたはズームで大きさを合わせます。",
   "skins.make_your_cape": "マントを作成",
-  "skins.zoom": "ズーム",
-  "skins.collection.arctic": "Arctic"
+  "skins.zoom": "ズーム"
 }

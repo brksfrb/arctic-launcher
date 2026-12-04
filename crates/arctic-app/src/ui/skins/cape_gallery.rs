@@ -1,7 +1,7 @@
 //! The cape gallery inside the Cosmetics tab, built like the skin gallery: a search box and
 //! Popular/New, wear with a click, download or report from the right-click menu, and share your
-//! own capes. Its Arctic section lists the capes Arctic itself offers (they come with the
-//! cosmetics catalog; no server call of their own).
+//! own capes. One list: the capes Arctic itself offers (from the cosmetics catalog, no server
+//! call of their own) come first, then the community's.
 
 use std::collections::{HashMap, HashSet};
 
@@ -16,18 +16,40 @@ use crate::toasts::Kind;
 use crate::widgets;
 use crate::{t, tf, tn};
 
-use super::cards::{GAP, animation_badge, cape_card, card_menu};
+use super::cards::{GAP, animation_badge, cape_card, card_download, card_menu};
 use super::gallery::{load_failed, name_refusal_text, search_row};
 use super::review::{Phase, ReviewBannerText, ReviewWatch, draw_review_banner};
 
-/// Which capes the gallery lists.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum CapeSource {
-    /// Shared by players (from the server's gallery).
-    #[default]
-    Community,
-    /// The capes Arctic offers.
-    Arctic,
+/// One card in the combined list.
+#[derive(Debug, Clone, PartialEq)]
+enum CapeEntry {
+    /// An official Arctic cape (from the catalog, client-side).
+    Arctic(cosmetics::Preset),
+    /// A cape shared by a player (from the server's gallery).
+    Community(CapeGalleryItem),
+}
+
+fn presets_matching<'a>(
+    presets: &'a [cosmetics::Preset],
+    query: &str,
+) -> impl Iterator<Item = &'a cosmetics::Preset> {
+    let query = query.trim().to_lowercase();
+    presets
+        .iter()
+        .filter(move |c| query.is_empty() || c.name.to_lowercase().contains(&query))
+}
+
+/// The single list: Arctic capes matching the search first, then the community's results.
+fn combined_capes(
+    presets: &[cosmetics::Preset],
+    query: &str,
+    community: &[CapeGalleryItem],
+) -> Vec<CapeEntry> {
+    presets_matching(presets, query)
+        .cloned()
+        .map(CapeEntry::Arctic)
+        .chain(community.iter().cloned().map(CapeEntry::Community))
+        .collect()
 }
 
 #[derive(Debug)]
@@ -55,7 +77,6 @@ impl ShareDialog {
 pub struct CapeGalleryUi {
     pub query: String,
     pub sort: GallerySort,
-    pub source: CapeSource,
     request: u64,
     pub loading: bool,
     /// `None` until the server answers our first query; `Some(false)` when 404 hides the gallery.
@@ -220,14 +241,11 @@ impl ArcticApp {
         }
     }
 
-    /// The search box and sort (community capes) and the Community / Arctic switch.
+    /// The search box and Popular/New. One list: Arctic capes filter as you type, community
+    /// capes ask the server (when it has a gallery).
     pub(super) fn cape_gallery_header(&mut self, ui: &mut egui::Ui) {
         let community_open = self.skins.cape_gallery.supported != Some(false);
-        if !community_open {
-            self.skins.cape_gallery.source = CapeSource::Arctic;
-        }
-        let on_community = self.skins.cape_gallery.source == CapeSource::Community;
-        if on_community
+        if community_open
             && self.skins.cape_gallery.page.is_none()
             && !self.skins.cape_gallery.loading
         {
@@ -238,121 +256,45 @@ impl ArcticApp {
             ui,
             &mut cg.query,
             &mut cg.typed_at,
-            on_community.then_some(&mut cg.sort),
-            cg.loading && on_community,
+            community_open.then_some(&mut cg.sort),
+            cg.loading,
             t!("skins.search_capes_or_creators"),
         );
-        if community_open {
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                for (source, label) in [
-                    (CapeSource::Community, t!("skins.collection.community")),
-                    (CapeSource::Arctic, t!("skins.collection.arctic")),
-                ] {
-                    if ui
-                        .selectable_label(self.skins.cape_gallery.source == source, label)
-                        .clicked()
-                    {
-                        self.skins.cape_gallery.source = source;
-                    }
-                }
-            });
-        }
         if search {
             self.skins.cape_gallery.typed_at = None;
-            // The Arctic list filters as you type; only community capes ask the server.
-            if self.skins.cape_gallery.source == CapeSource::Community {
+            if community_open {
                 self.run_cape_gallery_search();
             }
         }
         ui.add_space(8.0);
     }
 
+    /// The combined grid: Arctic capes first, then the community's.
     pub(super) fn cape_gallery_body(&mut self, ui: &mut egui::Ui) {
-        if self.skins.cape_gallery.source == CapeSource::Arctic {
-            self.arctic_gallery_body(ui);
-        } else {
-            self.community_gallery_body(ui);
-        }
-    }
-
-    /// The Arctic capes (from the catalog), filtered by the search box.
-    fn arctic_gallery_body(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        let Some(state) = self.catalog_state() else {
-            ui.label(RichText::new(t!("skins.arctic_capes_are_loading")).color(p.muted));
-            return;
+        let catalog = self
+            .catalog_state()
+            .map(|s| (s.presets.clone(), s.look.cape.clone()));
+        let arctic_loading = catalog.is_none();
+        let (presets, worn_cape) = catalog.unwrap_or_default();
+        let query = self.skins.cape_gallery.query.trim().to_owned();
+        let (community, failed) = match &self.skins.cape_gallery.page {
+            Some(Ok(items)) => (items.clone(), None),
+            Some(Err(e)) => (Vec::new(), Some(e.clone())),
+            None => (Vec::new(), None),
         };
-        let query = self.skins.cape_gallery.query.trim().to_lowercase();
-        let presets: Vec<_> = state
-            .presets
-            .iter()
-            .filter(|c| query.is_empty() || c.name.to_lowercase().contains(&query))
-            .cloned()
-            .collect();
-        if presets.is_empty() {
+        let entries = combined_capes(&presets, &query, &community);
+        if arctic_loading {
+            ui.label(RichText::new(t!("skins.arctic_capes_are_loading")).color(p.muted));
+        }
+        let loading = self.skins.cape_gallery.loading || self.skins.cape_gallery.page.is_none();
+        if entries.is_empty() && failed.is_none() && !arctic_loading && !loading {
             ui.label(RichText::new(t!("skins.no_capes_match_this_search")).color(p.muted));
             return;
         }
-        let worn_cape = state.look.cape.clone();
-        let can_wear = self.arctic_state().is_some();
-        let worn = match &self.skins.trying.cape {
-            Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
-            Some(None) => None,
-            None => worn_cape,
-        };
-        let ctx = ui.ctx().clone();
-        let now = ui.input(|i| i.time);
-        let mut pick = None;
-        let mut blocked = false;
-        let mut hovered_card = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-            for preset in &presets {
-                let click = self.preset_card(ui, &ctx, now, preset, worn.as_deref(), can_wear);
-                hovered_card = click.hovered.or_else(|| hovered_card.take());
-                pick = click.pick.or_else(|| pick.take());
-                blocked |= click.blocked;
-            }
-            self.skins.animating = hovered_card.take();
-        });
-        ui.add_space(6.0);
-        ui.label(
-            RichText::new(tf!(
-                "skins.capes_click_one_to_wear_it",
-                value = presets.len()
-            ))
-            .small()
-            .color(p.muted),
-        );
-        if let Some((choice, key)) = pick {
-            self.set_arctic_cape(choice, key);
-        }
-        if blocked {
-            self.explain_wear_blocked();
-        }
-    }
-
-    fn community_gallery_body(&mut self, ui: &mut egui::Ui) {
-        let p = self.palette();
-        let items = match &self.skins.cape_gallery.page {
-            None => return,
-            Some(Err(e)) => {
-                let e = e.clone();
-                if load_failed(ui, p, &e) {
-                    self.run_cape_gallery_search();
-                }
-                return;
-            }
-            Some(Ok(items)) if items.is_empty() => {
-                ui.label(RichText::new(t!("skins.no_capes_match_this_search")).color(p.muted));
-                return;
-            }
-            Some(Ok(items)) => items.clone(),
-        };
-        let can_wear = self.arctic_state().is_some()
+        let can_wear_arctic = self.arctic_state().is_some();
+        let can_wear_gallery = can_wear_arctic
             && (!self.skins.cape_gallery.busy || self.skins.cape_gallery.wear_pending());
-        let worn_cape = self.catalog_state().and_then(|s| s.look.cape.clone());
         let worn_hash = match &self.skins.trying.cape {
             Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
@@ -361,66 +303,108 @@ impl ArcticApp {
         let ctx = ui.ctx().clone();
         let now = ui.input(|i| i.time);
         let reduce_motion = cosmetics::reduce_cape_motion();
+        let mut pick = None;
         let mut wear: Option<CapeGalleryItem> = None;
         let mut blocked = false;
         let mut needed: Vec<String> = Vec::new();
         let mut hovered_card = None;
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-            for item in &items {
-                let key = format!("galcape:{}", item.texture);
-                let has_png = self.skins.cape_gallery.pngs.contains_key(&item.texture);
-                let tex = if has_png {
-                    self.cape_card_texture(&ctx, &key, None, now)
-                } else {
-                    None
-                };
-                let worn = worn_hash.as_deref() == Some(item.texture.as_str());
-                let r = cape_card(ui, p, tex, Icon::Image, &item.name, None, worn).on_hover_text(
-                    tn!("skins.by_author_used", item.downloads, author = item.author),
-                );
-                if self
-                    .skins
-                    .cape_gallery
-                    .animated
-                    .get(&item.texture)
-                    .copied()
-                    .unwrap_or(false)
-                {
-                    animation_badge(ui, p, r.rect, !reduce_motion);
-                }
-                if !has_png
-                    && ui.is_rect_visible(r.rect)
-                    && self
-                        .skins
-                        .cape_gallery
-                        .fetching
-                        .insert(item.texture.clone())
-                {
-                    needed.push(item.texture.clone());
-                }
-                if r.hovered() {
-                    if has_png {
-                        self.skins.hover = Some(super::Hover::Cape(Some(key.clone())));
+            for entry in &entries {
+                match entry {
+                    CapeEntry::Arctic(preset) => {
+                        let click = self.preset_card(
+                            ui,
+                            &ctx,
+                            now,
+                            preset,
+                            worn_hash.as_deref(),
+                            can_wear_arctic,
+                        );
+                        hovered_card = click.hovered.or_else(|| hovered_card.take());
+                        pick = click.pick.or_else(|| pick.take());
+                        blocked |= click.blocked;
+                        if let Some(card) = click.card {
+                            // The full (animated) strip is what gets saved.
+                            let key = format!("acape:{}", preset.texture);
+                            if card_download(ui, p, &card) {
+                                self.download_cape(&preset.name, &key, None);
+                            }
+                            card_menu(ui, p, &card, |ui| {
+                                if ui.button(t!("skins.download_as_png")).clicked() {
+                                    self.download_cape(&preset.name, &key, None);
+                                    ui.close();
+                                }
+                            });
+                        }
                     }
-                    hovered_card = Some(key.clone());
-                }
-                if r.clicked() && !worn {
-                    if can_wear {
-                        wear = Some(item.clone());
-                    } else if !self.skins.cape_gallery.busy {
-                        blocked = true;
+                    CapeEntry::Community(item) => {
+                        let key = format!("galcape:{}", item.texture);
+                        let has_png = self.skins.cape_gallery.pngs.contains_key(&item.texture);
+                        let tex = if has_png {
+                            self.cape_card_texture(&ctx, &key, None, now)
+                        } else {
+                            None
+                        };
+                        let worn = worn_hash.as_deref() == Some(item.texture.as_str());
+                        let r = cape_card(ui, p, tex, Icon::Image, &item.name, None, worn)
+                            .on_hover_text(tn!(
+                                "skins.by_author_used",
+                                item.downloads,
+                                author = item.author
+                            ));
+                        if self
+                            .skins
+                            .cape_gallery
+                            .animated
+                            .get(&item.texture)
+                            .copied()
+                            .unwrap_or(false)
+                        {
+                            animation_badge(ui, p, r.rect, !reduce_motion);
+                        }
+                        if !has_png
+                            && ui.is_rect_visible(r.rect)
+                            && self
+                                .skins
+                                .cape_gallery
+                                .fetching
+                                .insert(item.texture.clone())
+                        {
+                            needed.push(item.texture.clone());
+                        }
+                        if r.hovered() {
+                            if has_png {
+                                self.skins.hover = Some(super::Hover::Cape(Some(key.clone())));
+                            }
+                            hovered_card = Some(key.clone());
+                        }
+                        if r.clicked() && !worn {
+                            if can_wear_gallery {
+                                wear = Some(item.clone());
+                            } else if !self.skins.cape_gallery.busy {
+                                blocked = true;
+                            }
+                        }
+                        if card_download(ui, p, &r) {
+                            self.download_cape(&item.name, &key, Some(item.texture.clone()));
+                        }
+                        card_menu(ui, p, &r, |ui| self.cape_gallery_menu(ui, item, &key));
                     }
                 }
-                card_menu(ui, p, &r, |ui| self.cape_gallery_menu(ui, item, &key));
             }
-            self.skins.animating = hovered_card;
+            self.skins.animating = hovered_card.take();
         });
+        if let Some(e) = failed
+            && load_failed(ui, p, &e)
+        {
+            self.run_cape_gallery_search();
+        }
         if !needed.is_empty() {
             self.tasks.cape_gallery_textures(needed);
         }
-        // More capes come in as the end scrolls into view.
-        if (items.len() as i64) < self.skins.cape_gallery.total {
+        // More community capes come in as the end scrolls into view.
+        if (community.len() as i64) < self.skins.cape_gallery.total {
             let (end, _) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::hover());
             if ui.is_rect_visible(end) {
@@ -432,11 +416,15 @@ impl ArcticApp {
         ui.label(
             RichText::new(tf!(
                 "skins.capes_click_one_to_wear_it",
-                value = self.skins.cape_gallery.total.max(items.len() as i64)
+                value = presets_matching(&presets, &query).count()
+                    + self.skins.cape_gallery.total.max(community.len() as i64) as usize
             ))
             .small()
             .color(p.muted),
         );
+        if let Some((choice, key)) = pick {
+            self.set_arctic_cape(choice, key);
+        }
         if let Some(item) = wear
             && let Some(account) = self.accounts.active()
         {
@@ -450,6 +438,12 @@ impl ArcticApp {
         if blocked {
             self.explain_wear_blocked();
         }
+    }
+
+    /// Save a cape card's PNG strip (a community cape not downloaded yet is fetched by hash).
+    fn download_cape(&self, name: &str, key: &str, gallery_hash: Option<String>) {
+        self.tasks
+            .save_cape_png(name.to_owned(), self.skin_png(key), gallery_hash);
     }
 
     fn run_cape_gallery_search(&mut self) {
@@ -478,15 +472,10 @@ impl ArcticApp {
             .cape_gallery_search(cg.request, cg.sort, cg.query.trim().to_owned(), offset);
     }
 
-    /// A gallery cape's right-click menu: the same two entries a gallery skin has (download and
-    /// report; there is no library to add a cape to).
+    /// A community cape's menu: download and report. (Arctic capes only offer download.)
     fn cape_gallery_menu(&mut self, ui: &mut egui::Ui, item: &CapeGalleryItem, key: &str) {
         if ui.button(t!("skins.download_as_png")).clicked() {
-            self.tasks.save_cape_png(
-                item.name.clone(),
-                self.skin_png(key),
-                Some(item.texture.clone()),
-            );
+            self.download_cape(&item.name, key, Some(item.texture.clone()));
             ui.close();
         }
         if let Some(account) = self.accounts.active().cloned()
@@ -653,7 +642,6 @@ impl ArcticApp {
                         cg.supported = Some(false);
                         cg.page = Some(Ok(Vec::new()));
                         cg.total = 0;
-                        cg.source = CapeSource::Arctic;
                     }
                     Ok(Some(CapeGalleryResult {
                         offset,
@@ -920,11 +908,49 @@ mod tests {
         assert!(ui.busy, "a share in flight stays busy");
     }
 
+    fn preset(name: &str) -> cosmetics::Preset {
+        cosmetics::Preset {
+            id: name.to_lowercase(),
+            name: name.into(),
+            texture: "a".repeat(40),
+            frames: 1,
+            fps: 8,
+            still: None,
+        }
+    }
+
+    #[test]
+    fn the_list_has_arctic_capes_first_then_community() {
+        let presets = [preset("Aurora"), preset("Glacier")];
+        let list = combined_capes(&presets, "", &[item("x1"), item("x2")]);
+        let kinds: Vec<_> = list
+            .iter()
+            .map(|e| matches!(e, CapeEntry::Arctic(_)))
+            .collect();
+        assert_eq!(kinds, [true, true, false, false]);
+    }
+
+    #[test]
+    fn search_filters_arctic_capes_by_name_and_keeps_the_server_results() {
+        let presets = [preset("Aurora"), preset("Glacier")];
+        let list = combined_capes(&presets, "  GLA ", &[item("x1")]);
+        assert_eq!(list.len(), 2);
+        assert!(matches!(&list[0], CapeEntry::Arctic(p) if p.name == "Glacier"));
+        assert!(matches!(&list[1], CapeEntry::Community(i) if i.id == "x1"));
+    }
+
+    #[test]
+    fn without_a_gallery_server_the_list_is_the_matching_arctic_capes() {
+        let presets = [preset("Aurora"), preset("Glacier")];
+        assert_eq!(combined_capes(&presets, "aur", &[]).len(), 1);
+        assert!(combined_capes(&presets, "zzz", &[]).is_empty());
+    }
+
     #[test]
     fn cape_gallery_texts_exist_in_english() {
         for key in [
             "skins.cape_gallery",
-            "skins.collection.arctic",
+            "skins.arctic_capes_are_loading",
             "skins.share_to_cape_gallery",
             "skins.name_your_cape",
             "skins.i_made_this_cape_myself",

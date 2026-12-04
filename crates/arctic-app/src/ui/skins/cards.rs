@@ -32,6 +32,8 @@ pub(super) struct PresetClick {
     pub hovered: Option<String>,
     pub pick: Option<(Option<CapeChoice>, Option<String>)>,
     pub blocked: bool,
+    /// The card itself, for the hover download button and the menu.
+    pub card: Option<egui::Response>,
 }
 
 impl ArcticApp {
@@ -675,6 +677,7 @@ impl ArcticApp {
                 out.blocked = true;
             }
         }
+        out.card = Some(r);
         out
     }
 
@@ -1011,6 +1014,33 @@ pub(super) fn card_menu(
         popup
     };
     popup.show(menu);
+}
+
+/// A small download button in the card's top-left corner, shown while the pointer is over the
+/// card. It sits above the card in egui's hit test, so a click on it does not wear the cape.
+pub(super) fn card_download(ui: &egui::Ui, p: &Palette, card: &egui::Response) -> bool {
+    if !ui.rect_contains_pointer(card.rect) {
+        return false;
+    }
+    let rect = Rect::from_min_size(card.rect.left_top() + vec2(4.0, 4.0), vec2(32.0, 32.0));
+    let label = t!("skins.download_as_png");
+    let button = ui
+        .interact(rect, card.id.with("download"), Sense::click())
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(label);
+    button.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, button.enabled(), label)
+    });
+    if button.hovered() || button.has_focus() {
+        ui.painter().rect_filled(rect, 8.0, p.surface_hover);
+    }
+    crate::art::icons::draw(
+        ui.painter(),
+        Icon::Import,
+        Rect::from_center_size(rect.center(), vec2(16.0, 16.0)),
+        p.text,
+    );
+    button.clicked()
 }
 
 /// A card's background; returns how hovered it is (0..1, animated).

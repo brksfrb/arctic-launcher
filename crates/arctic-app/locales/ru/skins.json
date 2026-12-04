@@ -192,6 +192,5 @@
   "skins.crop_any_image_or_gif_into_a_cape": "Выберите любой PNG, JPG, WebP или анимированный GIF и вырежьте нужную область для плаща.",
   "skins.drag_to_position_scroll_or_zoom_to_crop": "Перетащите рамку для выбора области, используйте колесо или масштаб.",
   "skins.make_your_cape": "Создать свой плащ",
-  "skins.zoom": "Масштаб",
-  "skins.collection.arctic": "Arctic"
+  "skins.zoom": "Масштаб"
 }
