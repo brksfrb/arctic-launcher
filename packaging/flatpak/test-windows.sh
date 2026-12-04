@@ -102,7 +102,7 @@ done
 # cases even if one fails so a compatibility regression is distinguishable.
 replay_failed=false
 flatpak run --command=arctic "$app" mods toggle "$modmenu_file" --instance flatpak-title off
-flatpak run --command=arctic "$app" instances edit flatpak-title --jvm-args='-Darctic.selftest=replay'
+flatpak run --command=arctic "$app" instances edit flatpak-title --jvm-args="-Darctic.selftest=replay -Darctic.ffmpeg=${ARCTIC_TEST_FFMPEG:?test ffmpeg path}"
 for variant in plain flashback; do
   enabled=off
   if [ "$variant" = flashback ]; then enabled=on; fi

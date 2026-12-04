@@ -80,9 +80,21 @@ flatpak run --command=arctic "$app" mods install flashback --instance flatpak-ti
 timeout 900 flatpak run --command=arctic "$app" launch --instance flatpak-title --offline FlatpakTest --memory 2G --dry-run > "$results/title-prepare.log" 2>&1
 title_game_dir=$(flatpak run --command=arctic "$app" --json instances show flatpak-title | jq -r '.game_dir')
 
+# Gameplay video needs FFmpeg, which the Flatpak sandbox does not provide (Linux players install their own).
+# Test-only: a pinned static build kept in Arctic's data directory, which the sandbox shares with the host.
+ffmpeg_url=https://johnvansickle.com/ffmpeg/old-releases/ffmpeg-6.0.1-amd64-static.tar.xz
+ffmpeg_sha256=28268bf402f1083833ea269331587f60a242848880073be8016501d864bd07a5
+ffmpeg_dir="$root/test-tools"
+mkdir -p "$ffmpeg_dir"
+curl -fsSL --retry 3 -o "$ffmpeg_dir/ffmpeg.tar.xz" "$ffmpeg_url"
+echo "$ffmpeg_sha256  $ffmpeg_dir/ffmpeg.tar.xz" | sha256sum -c -
+tar -xf "$ffmpeg_dir/ffmpeg.tar.xz" -C "$ffmpeg_dir" --strip-components=1 --wildcards '*/ffmpeg'
+rm -f "$ffmpeg_dir/ffmpeg.tar.xz"
+export ARCTIC_TEST_FFMPEG="$ffmpeg_dir/ffmpeg"
+
 # Keep the oldest adapter in the runtime sweep, especially its replay codec.
 flatpak run --command=arctic "$app" instances create flatpak-legacy --version 1.8.9 --loader fabric
-flatpak run --command=arctic "$app" instances edit flatpak-legacy --arctic-client on --performance off --memory 2G --jvm-args='-Darctic.selftest=replay'
+flatpak run --command=arctic "$app" instances edit flatpak-legacy --arctic-client on --performance off --memory 2G --jvm-args="-Darctic.selftest=replay -Darctic.ffmpeg=$ARCTIC_TEST_FFMPEG"
 timeout 900 flatpak run --command=arctic "$app" launch --instance flatpak-legacy --offline FlatpakTest --memory 2G --dry-run > "$results/legacy-prepare.log" 2>&1
 
 xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash "$here/test-windows.sh" "$results" "$game_dir" "$title_game_dir"
