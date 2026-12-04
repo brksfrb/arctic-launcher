@@ -12,6 +12,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+thread_local! {
+    /// Write the vanilla client jar with one flipped byte (same size, wrong sha1).
+    static DAMAGED_CLIENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 fn sha1(bytes: &[u8]) -> String {
     hex::encode(Sha1::digest(bytes))
 }
@@ -146,11 +151,17 @@ fn prepare_with_library(
     fs::create_dir_all(dirs.version_dir(version)).unwrap();
     let version_json = dirs.version_dir(version).join(format!("{version}.json"));
     save_json(&version_json, &vanilla).unwrap();
-    fs::write(
-        dirs.version_dir(version).join(format!("{version}.jar")),
-        client,
-    )
-    .unwrap();
+    let client_path = dirs.version_dir(version).join(format!("{version}.jar"));
+    let damaged_client = DAMAGED_CLIENT.get();
+    let mut on_disk = client.clone();
+    if damaged_client {
+        let at = on_disk
+            .windows(4)
+            .position(|b| b == b"\xca\xfe\xba\xbe")
+            .unwrap();
+        on_disk[at] ^= 1;
+    }
+    fs::write(&client_path, &on_disk).unwrap();
     let jar = dirs
         .libraries()
         .join(crate::versions::maven_path(library).unwrap());
@@ -217,8 +228,14 @@ fn prepare_with_library(
     );
     assert_eq!(
         downloads,
-        usize::from(existing != replacement || (request_repair && !checksummed)),
+        usize::from(existing != replacement || (request_repair && !checksummed))
+            + usize::from(damaged_client),
         "fetch only the damaged library, preserving a healthy loader on normal Play"
+    );
+    assert_eq!(
+        fs::read(&client_path).unwrap(),
+        client,
+        "the client jar must match Mojang's sha1 before Java starts"
     );
     assert!(
         plan.args
@@ -269,6 +286,25 @@ fn same_size_jar_with_a_damaged_zip_end_is_replaced_on_play() {
             true,
         );
     }
+}
+
+#[test]
+fn same_size_client_jar_with_a_wrong_sha1_is_replaced_when_repair_was_requested() {
+    // The server answers every download with the same bytes: use the client jar's for all.
+    let client = jar_with_class("net/minecraft/client/main/Main.class");
+    DAMAGED_CLIENT.set(true);
+    for target in [LibraryTarget::Vanilla("1.21.11"), LibraryTarget::Fabric] {
+        prepare_with_library(
+            target,
+            true,
+            "example:library:1",
+            false,
+            &client,
+            &client,
+            true,
+        );
+    }
+    DAMAGED_CLIENT.set(false);
 }
 
 pub(super) fn jar_with_class(entry: &str) -> Vec<u8> {
