@@ -67,7 +67,8 @@ flatpak kill "$app" 2>/dev/null || true
 wait "$packs_pid" 2>/dev/null || true
 if grep -F 'packstest: FAILED' "$results/packs.log"; then exit 1; fi
 grep -F 'packstest: passed' "$results/packs.log"
-cp -a "${2:?packs game directory}/screenshots" "$results/packs-screenshots"
+packs_game_dir=${2:?packs game directory}
+if [ -d "$packs_game_dir/screenshots" ]; then cp -a "$packs_game_dir/screenshots" "$results/packs-screenshots"; fi
 
 title_game_dir=${3:?title compatibility game directory}
 modmenu_file=$(find "$title_game_dir/mods" -maxdepth 1 -type f -iname 'modmenu-*.jar' -printf '%f\n')
@@ -94,7 +95,7 @@ for variant in plain modmenu flashback both; do
   if ! grep -F 'titlecompat: passed' "$results/title-$variant.log" || grep -F 'titlecompat: FAILED' "$results/title-$variant.log"; then
     title_failed=true
   fi
-  cp -a "$title_game_dir/screenshots" "$results/title-$variant-screenshots"
+  if [ -d "$title_game_dir/screenshots" ]; then cp -a "$title_game_dir/screenshots" "$results/title-$variant-screenshots"; fi
 done
 
 # Record, save and play back a real world with and without Flashback. Run both
