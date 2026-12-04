@@ -1,0 +1,64 @@
+name: Pack fresh
+
+# The launcher embeds the committed mod/dist/arctic-client.pack, so a client change that never got
+# its pack committed ships the old client (0.6.14 did). This rebuilds the pack from source on the
+# Ryzen 9 runner (a full build is heavy) and fails if the committed one is different. Runs when the
+# client's source or the pack changes, and before a release builds (release.yml calls it).
+
+on:
+  pull_request:
+    paths:
+      - "mod/**"
+      - "!mod/dist/polarium/**"
+      - "!mod/tools/**"
+      - "scripts/check_pack.py"
+      - ".github/workflows/pack-fresh.yml"
+  push:
+    branches: [main]
+    paths:
+      - "mod/**"
+      - "!mod/dist/polarium/**"
+      - "!mod/tools/**"
+  workflow_call: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  pack:
+    # Not for pull requests from forks: this runner is ours.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, ryzen]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Build the pack from source
+        # Four Gradle builds at once, as in client-pack.yml: the node's game servers come first.
+        run: |
+          cp mod/dist/arctic-client.pack "$RUNNER_TEMP/committed.pack"
+          chmod +x mod/gradlew
+          python3 mod/build.py --jobs 4
+          cp mod/dist/arctic-client.pack "$RUNNER_TEMP/fresh.pack"
+
+      - name: Compare with the committed pack
+        # The agent's canSeeReplay check is what 0.6.14's stale pack lacked.
+        run: |
+          python3 -I scripts/check_pack.py "$RUNNER_TEMP/committed.pack" "$RUNNER_TEMP/fresh.pack" \
+            --require ArcticAgent.class:canSeeReplay
+
+      - name: Keep the fresh pack when it differs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arctic-client-pack-fresh
+          path: mod/dist/arctic-client.pack
+          retention-days: 7
