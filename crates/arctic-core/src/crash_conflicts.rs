@@ -846,6 +846,16 @@ pub(crate) fn diagnose_mixin(text: &str, mods: &[InstalledMod]) -> Option<Diagno
         .or_else(|| owner.map(|m| m.id.as_str()))
         .or_else(|| failure.config.map(mixin_config_stem))?;
     let name = owner.map_or(if id == "modmenu" { "Mod Menu" } else { id }, |m| &m.name);
+    if id == "arctic" && failure.line.contains("ConnectionProxyMixin") {
+        // Arctic's own proxy hook missed its target (Connection.connectToServer on 1.20,
+        // connect/method_52271 from 1.20.1). Not a mod conflict, and not the networking API that also
+        // changes the connection class.
+        return Some(Diagnosis::new(
+            "Arctic's proxy hook failed to change the game",
+            "Arctic's own server-proxy hook doesn't fit this Minecraft version. This is a launcher bug, not a mod conflict. Update Arctic, or report this crash.",
+            vec![id.to_owned()],
+        ));
+    }
     if let Some(clash) = redirect_clash(text, &failure, mods) {
         return Some(clash);
     }
