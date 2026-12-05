@@ -14,7 +14,6 @@
   "tasks.cant_switch_servers_in_this_game": "Impossible de changer de serveur dans ce jeu",
   "tasks.cape": "Cape",
   "tasks.choose_a_background_picture": "Choisir une image de fond",
-  "tasks.choose_a_cape_image_64_32_up_to_1024_512_or": "Choisir une image de cape (64×32 jusqu'à 1024×512, ou jusqu'à 32 images empilées pour une cape animée)",
   "tasks.choose_a_modpack": "Choisir un modpack",
   "tasks.choose_a_skin": "Choisir un skin",
   "tasks.choose_a_world_archive": "Choisir une archive de monde",
@@ -193,5 +192,6 @@
   "tasks.offline": "Hors ligne",
   "tasks.offline_launch_hint": "Démarrage avec les fichiers enregistrés. Les serveurs en ligne ne t'accepteront pas avant le retour de la connexion.",
   "tasks.offline_using_saved_files": "Hors ligne : fichiers enregistrés utilisés",
-  "tasks.needs_internet_once": "Pas de connexion internet, et cette version n'est pas encore téléchargée. Connecte-toi une fois pour la télécharger ; ensuite, elle se lance hors ligne."
+  "tasks.needs_internet_once": "Pas de connexion internet, et cette version n'est pas encore téléchargée. Connecte-toi une fois pour la télécharger ; ensuite, elle se lance hors ligne.",
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Choisis une image pour ta cape (PNG, JPG, WebP ou GIF)"
 }

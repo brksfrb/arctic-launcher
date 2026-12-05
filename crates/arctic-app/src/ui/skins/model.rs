@@ -177,7 +177,10 @@ pub fn paint_zoomed(
     pose: Pose,
     zoom: Zoom,
 ) {
-    let view = |p: V3| -> V3 { rotate_view(p, pose) };
+    // Zooming slides the figure down on screen (toward the face); tilt around the body point that
+    // stays at the middle of the frame, or the pitch swings the figure around a point far below it.
+    let pivot_y = (zoom.focus - HEIGHT / 2.0) * (zoom.factor - 1.0) / zoom.factor.max(0.1);
+    let view = |p: V3| -> V3 { rotate_view_about(p, pose, pivot_y) };
     let mut faces = build_faces(
         &parts(variant, has_overlay, pose.swing),
         skin,
@@ -336,13 +339,19 @@ fn part_transform(part: &Part, p: V3) -> V3 {
 }
 
 fn rotate_view(p: V3, pose: Pose) -> V3 {
+    rotate_view_about(p, pose, 0.0)
+}
+
+/// Like [`rotate_view`], with the pitch turning around `pivot_y` above the body's middle.
+fn rotate_view_about(p: V3, pose: Pose, pivot_y: f32) -> V3 {
     // Center the model vertically so it turns around its middle.
     let (x, y, z) = (p[0], p[1] - HEIGHT / 2.0, p[2]);
     let (sy, cy) = pose.yaw.sin_cos();
     let (x, z) = (x * cy + z * sy, -x * sy + z * cy);
     let (sp, cp) = pose.pitch.sin_cos();
+    let y = y - pivot_y;
     let (y, z) = (y * cp - z * sp, y * sp + z * cp);
-    [x, y, z]
+    [x, y + pivot_y, z]
 }
 
 fn sub(a: V3, b: V3) -> V3 {
