@@ -502,6 +502,12 @@ impl WatchedLaunch {
 }
 
 fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
+    // A stale in-memory instance (Performance still on for plain Vanilla) must not send it to Fabric.
+    let instance = req.instance.clone().normalized();
+    let req = &LaunchRequest {
+        instance: &instance,
+        ..req.clone()
+    };
     // A quick check first: without a connection every network step of this launch is refused at
     // once, so it uses what is on disk and never waits on timeouts. The answer belongs to this
     // launch alone and ends with its preparation.
@@ -626,8 +632,10 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
         );
     }
     timer.step("read version");
-    let launcher_owned_vanilla =
-        req.instance.loader.kind().is_none() && req.instance.game_folder.is_none();
+    // Plain Vanilla never touches mods/: leftovers from the old silent-Fabric path stay inert.
+    let launcher_owned_vanilla = req.instance.loader.kind().is_none()
+        && req.instance.game_folder.is_none()
+        && !req.instance.is_plain_vanilla();
     let side = &LoaderSide {
         req,
         game_dir,
@@ -1131,8 +1139,8 @@ fn arctic_mod_fits(
 /// The loader to launch with. Vanilla instances run on Fabric, invisible
 /// to the player, for the Arctic Client (versions it supports) and the
 /// Performance mods (any version Fabric supports), unless both are off
-/// ("pure vanilla").
-fn effective_loader(
+/// ("pure vanilla"). Plain Vanilla instances never get Fabric, whatever their flags.
+pub(crate) fn effective_loader(
     dirs: &DataDirs,
     instance: &Instance,
     game: &str,
@@ -1154,7 +1162,7 @@ fn effective_loader(
             })
         })
         .flatten();
-    if fabric.is_none() {
+    if fabric.is_none() && !instance.is_plain_vanilla() {
         // Pure vanilla: make sure earlier Fabric runs left nothing behind.
         let _ = arctic_mod::sync(&game_dir.join("mods"), game, false);
         if let Err(e) =

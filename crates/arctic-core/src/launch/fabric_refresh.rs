@@ -119,7 +119,10 @@ pub(super) fn fabric_loader(
 }
 
 pub(super) fn vanilla_uses_fabric(instance: &Instance, game: &str) -> bool {
-    (instance.arctic_mod && arctic_mod::supports(game)) || instance.performance || instance.shaders
+    !instance.is_plain_vanilla()
+        && ((instance.arctic_mod && arctic_mod::supports(game))
+            || instance.performance
+            || instance.shaders)
 }
 
 fn games<'a>(instances: &'a [Instance], default_game: Option<&'a str>) -> Vec<&'a str> {
@@ -227,6 +230,48 @@ mod tests {
     use crate::launch::repair_tests::jar_with_class;
 
     #[test]
+    fn plain_vanilla_never_uses_fabric_whatever_its_flags() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path());
+        for game in ["1.8.9", "1.21.11", "26.3"] {
+            // Not normalized on purpose: a stale in-memory instance.
+            let mut old = Instance::arctic_default();
+            old.builtin = false;
+            old.performance = true;
+            old.shaders = true;
+            old.arctic_mod = true;
+            old.version = Some(game.into());
+            assert!(!vanilla_uses_fabric(&old, game));
+            assert!(
+                crate::launch::effective_loader(&dirs, &old, game, dir.path()).is_none(),
+                "{game}"
+            );
+            assert!(
+                crate::launch::effective_loader(&dirs, &old.normalized(), game, dir.path())
+                    .is_none()
+            );
+
+            // The built-in Arctic instance and Performance on loaders still use Fabric.
+            let arctic = Instance::arctic_default();
+            assert!(vanilla_uses_fabric(&arctic, game));
+            let mut perf = arctic.clone();
+            perf.arctic_mod = false;
+            perf.shaders = false;
+            assert!(vanilla_uses_fabric(&perf, game), "builtin + performance");
+            let mut fabric = Instance::arctic_default();
+            fabric.builtin = false;
+            fabric.loader = Loader::Fabric {
+                version: "0.20.1".into(),
+            };
+            let found = crate::launch::effective_loader(&dirs, &fabric, game, dir.path());
+            assert_eq!(
+                found.map(|(kind, _)| kind),
+                Some(crate::loaders::LoaderKind::Fabric)
+            );
+        }
+    }
+
+    #[test]
     fn only_installed_fabric_and_arctic_instances_supply_games() {
         let default = Instance::arctic_default();
         let mut fabric = default.clone();
@@ -241,6 +286,12 @@ mod tests {
             version: "1".into(),
         };
         quilt.version = Some("1.21.1".into());
+        let mut stale_vanilla = default.clone();
+        stale_vanilla.id = "stale".into();
+        stale_vanilla.builtin = false;
+        stale_vanilla.version = Some("1.19.4".into());
+        stale_vanilla.performance = true;
+        stale_vanilla.shaders = true;
         let mut pure = default.clone();
         pure.id = "pure".into();
         pure.version = Some("1.20.1".into());
@@ -248,7 +299,7 @@ mod tests {
         pure.performance = false;
         assert_eq!(
             games(
-                &[default, fabric.clone(), fabric, quilt, pure],
+                &[default, fabric.clone(), fabric, quilt, pure, stale_vanilla],
                 Some("1.8.9")
             ),
             ["1.8.9", "26.3"]
