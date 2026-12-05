@@ -1,6 +1,7 @@
 package com.arcticlauncher.client.hud;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.config.HudSlot;
 import com.arcticlauncher.client.gfx.Gfx;
@@ -137,6 +138,20 @@ public final class Hud {
 			}
 		}
 		widgets = Collections.unmodifiableList(all);
+	}
+
+	public boolean openFullscreenMap(Platform platform) {
+		double[] position = platform.position();
+		if (position == null) {
+			return false;
+		}
+		for (HudWidget widget : widgets) {
+			if (widget instanceof Minimap) {
+				platform.openPage(((Minimap) widget).fullscreen(position, config.fullscreenMapKey));
+				return true;
+			}
+		}
+		return false;
 	}
 
 	public List<HudWidget> widgets() {

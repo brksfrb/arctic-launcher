@@ -486,7 +486,12 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public String minimapPixels(int[] argb, int size) {
-		return LegacyMinimap.upload(argb, size) ? "dyn:" + LegacyMinimap.KEY : null;
+		return LegacyMinimap.upload(argb, size, false);
+	}
+
+	@Override
+	public String fullscreenMapPixels(int[] argb, int size) {
+		return LegacyMinimap.upload(argb, size, true);
 	}
 
 	@Override

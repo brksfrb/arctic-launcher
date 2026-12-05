@@ -1,6 +1,7 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.hud.FullscreenMap;
 import com.arcticlauncher.mod.Compat;
 import com.arcticlauncher.mod.Input;
 import com.arcticlauncher.mod.PageScreen;
@@ -86,12 +87,16 @@ abstract class KeyboardHandlerMixin {
 	}
 
 	private static boolean handled(int key, int action) {
+		Screen screen = Compat.screen();
+		if (action == com.arcticlauncher.mod.compat.KeyCodes.REPEAT) {
+			return screen instanceof PageScreen
+					&& ((PageScreen) screen).page() instanceof FullscreenMap;
+		}
 		if (action != com.arcticlauncher.mod.compat.KeyCodes.PRESS) {
 			return false;
 		}
-		Screen screen = Compat.screen();
 		if (screen == null) {
-			return ArcticClient.keyPressed(Input.key(key));
+			return ArcticClient.keyPressed(Input.key(key), key);
 		}
 		if (screen instanceof PageScreen || typing(screen)) {
 			return false;
