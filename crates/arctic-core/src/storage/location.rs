@@ -31,13 +31,15 @@ const LIVE_DIR: &str = "logs";
 const COPY_TRIES: u32 = 5;
 const COPY_PAUSE: Duration = Duration::from_millis(400);
 /// State files the launcher rewrites itself: after a move they may differ in size.
-const REWRITTEN: &[&str] = &[
-    "instance.json",
-    "settings.json",
+const TOP_STATE: &[&str] = &[
     "profiles.json",
+    "msa.json",
+    "settings.json",
     "accounts.json",
     "proxy.json",
 ];
+/// The same, inside a profile folder (`profiles/<id>/`).
+const PROFILE_STATE: &[&str] = &["settings.json", "accounts.json", "proxy.json"];
 /// Not moved: downloads and thumbnails the launcher fetches again when needed.
 const NOT_MOVED: &[&str] = &["cache"];
 /// Modified times this close count as equal: FAT and exFAT keep two-second times.
@@ -300,16 +302,19 @@ impl Stamp {
         }
     }
 
-    /// `path` is a file with this size and (when it is known) this modified time.
+    /// `path` is a file with this size that is not older than the source was: a copy keeps the
+    /// source's time, or (when that can't be set, read-only files, odd filesystems) is made
+    /// later. A source edited after the copy is newer than the copy, so it doesn't match.
     fn matches(&self, path: &Path) -> bool {
         let Ok(meta) = fs::metadata(path) else {
             return false;
         };
         meta.is_file()
             && meta.len() == self.size
-            && self
-                .modified
-                .is_none_or(|want| meta.modified().is_ok_and(|got| close_in_time(want, got)))
+            && self.modified.is_none_or(|want| {
+                meta.modified()
+                    .is_ok_and(|got| got >= want || close_in_time(want, got))
+            })
     }
 }
 
@@ -326,13 +331,37 @@ fn keep_modified_time(from: &Path, to: &Path) {
     let Ok(modified) = fs::metadata(from).and_then(|m| m.modified()) else {
         return;
     };
+    // A read-only source gives a read-only copy: allow writing for a moment.
+    let restore = make_writable(to);
     let set = fs::OpenOptions::new()
         .write(true)
         .open(to)
         .and_then(|f| f.set_modified(modified));
+    if let Some(original) = restore {
+        let _ = fs::set_permissions(to, original);
+    }
     if let Err(e) = set {
         log::warn!("couldn't keep the modified time of {}: {e}", to.display());
     }
+}
+
+/// If `path` is read-only, make it writable and return its permissions to put back.
+fn make_writable(path: &Path) -> Option<fs::Permissions> {
+    let original = fs::metadata(path).ok()?.permissions();
+    if !original.readonly() {
+        return None;
+    }
+    let mut open = original.clone();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        open.set_mode(open.mode() | 0o200);
+    }
+    #[cfg(not(unix))]
+    #[allow(clippy::permissions_set_readonly_false)]
+    open.set_readonly(false);
+    fs::set_permissions(path, open).ok()?;
+    Some(original)
 }
 
 /// The files a move carries (path from the data folder → size and time): without the cache, the
@@ -370,9 +399,54 @@ fn move_set(root: &Path) -> BTreeMap<PathBuf, Stamp> {
     out
 }
 
-fn is_rewritten(rel: &Path) -> bool {
-    rel.file_name()
-        .is_some_and(|n| REWRITTEN.iter().any(|r| n == *r))
+/// Arctic's own state files, at their known places only (`rel` is from the data folder): the
+/// launcher rewrites them, so after a move they may differ. A file of the same name deeper in
+/// a game folder (a mod's `config/x/settings.json`) is not one.
+fn is_state(rel: &Path) -> bool {
+    let parts: Vec<&std::ffi::OsStr> = rel
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(n) => Some(n),
+            _ => None,
+        })
+        .collect();
+    let is = |i: usize, name: &str| parts.get(i).is_some_and(|p| *p == name);
+    let named = |i: usize, list: &[&str]| list.iter().any(|n| is(i, n));
+    match parts.len() {
+        1 => named(0, TOP_STATE),
+        3 => {
+            (is(0, "profiles") && named(2, PROFILE_STATE))
+                || (is(0, "instances") && is(2, "instance.json"))
+        }
+        5 => is(0, "profiles") && is(2, "instances") && is(4, "instance.json"),
+        _ => false,
+    }
+}
+
+/// The state files now in `root` (relative paths).
+fn state_files(root: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = TOP_STATE.iter().map(PathBuf::from).collect();
+    let dirs = |dir: &Path| -> Vec<String> {
+        fs::read_dir(root.join(dir))
+            .map(|e| {
+                e.flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    for id in dirs(Path::new("instances")) {
+        out.push(Path::new("instances").join(&id).join("instance.json"));
+    }
+    for profile in dirs(Path::new("profiles")) {
+        let base = Path::new("profiles").join(&profile);
+        out.extend(PROFILE_STATE.iter().map(|n| base.join(n)));
+        for id in dirs(&base.join("instances")) {
+            out.push(base.join("instances").join(&id).join("instance.json"));
+        }
+    }
+    out.retain(|rel| is_state(rel) && root.join(rel).is_file());
+    out
 }
 
 /// Every file of `set` is in `to` with the same size and modified time, as (files, bytes), or the
@@ -385,7 +459,7 @@ fn verify_set(
 ) -> std::result::Result<(usize, u64), String> {
     for (rel, stamp) in set {
         let path = to.join(rel);
-        let fine = if lenient && is_rewritten(rel) {
+        let fine = if lenient && is_state(rel) {
             fs::metadata(&path).is_ok_and(|m| m.is_file())
         } else {
             stamp.matches(&path)
@@ -703,11 +777,28 @@ pub(crate) fn move_data_with(
         copier.tree(&entry, &to.join(name))?;
     }
 
-    let (files, bytes) = verify_set(&set, to, false).map_err(|why| {
+    // The launcher's state files may be saved by the running process while this copies: they
+    // only have to be there now, and the last pass below brings them up to date.
+    let (files, bytes) = verify_set(&set, to, true).map_err(|why| {
         Error::Other(format!(
             "The copy didn't check out: {why}. Your files are unchanged."
         ))
     })?;
+    // Last pass, right before the move is made: state files changed (or made) since they were
+    // copied are copied again, then the game folders are pointed into the copy.
+    for rel in state_files(from) {
+        let src = from.join(&rel);
+        let Ok(meta) = fs::metadata(&src) else {
+            continue;
+        };
+        if set.get(&rel) != Some(&Stamp::of(&meta)) {
+            let dst = to.join(&rel);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).at(parent)?;
+            }
+            copier.copy_file(&src, &dst, COPY_TRIES)?;
+        }
+    }
     rewrite_game_folders(from, to)?;
     let note = to.join(CLEANUP_FILE);
     fs::write(&note, from.to_string_lossy().as_bytes()).at(&note)?;
@@ -833,6 +924,8 @@ impl Copier<'_> {
 
     /// One file, with a few tries when another program has it open for a moment.
     fn copy_file(&self, from: &Path, to: &Path, tries: u32) -> Result<u64> {
+        // A read-only copy from an earlier try can't be written over.
+        make_writable(to);
         let mut attempt = 1;
         loop {
             match (self.env.copy)(from, to) {
@@ -891,7 +984,8 @@ pub fn move_pending(root: &Path) -> bool {
 /// one. Only a folder that looks like Arctic's data is removed, never one inside or around the
 /// new folder, and the default folder keeps `location.txt`. The old folder is kept (and the note,
 /// so the next start looks again) unless every file of it is in the new folder with the same size
-/// and modified time, and its state files were not changed after the copy. Only what Arctic owns
+/// and modified time (the launcher's own state files only have to be there: the move copied
+/// their last state). Only what Arctic owns
 /// there is deleted (the files that were checked, the cache, logs, port file and notes); the
 /// folder itself goes only when nothing else is left in it.
 pub fn finish_move(root: &Path) -> Option<MoveOutcome> {
@@ -917,21 +1011,6 @@ pub fn finish_move(root: &Path) -> Option<MoveOutcome> {
             return Some(MoveOutcome::Kept { old, reason: why });
         }
     };
-    // The launcher's own state files may differ in the copy, but not because the old process
-    // changed them after the copy was made: that change would be lost.
-    let copied_at = fs::metadata(&note).and_then(|m| m.modified()).ok();
-    if let Some(copied_at) = copied_at
-        && let Some(rel) = set.iter().find_map(|(rel, stamp)| {
-            (is_rewritten(rel) && stamp.modified.is_some_and(|m| m > copied_at)).then_some(rel)
-        })
-    {
-        let reason = format!(
-            "{} was changed in it after the files were copied (open Arctic again later to retry)",
-            old.join(rel).display()
-        );
-        log::warn!("keeping the old data folder {}: {reason}", old.display());
-        return Some(MoveOutcome::Kept { old, reason });
-    }
     for attempt in 1..=CLEANUP_TRIES {
         if remove_owned(&old, &set) == 0 {
             // What is left is not Arctic's (or the pointer in the default folder): never deleted.
@@ -1308,29 +1387,170 @@ mod tests {
     }
 
     #[test]
-    fn a_state_file_changed_in_the_old_folder_after_the_copy_keeps_it() {
+    fn old_state_files_newer_than_the_note_never_keep_the_old_folder() {
         let tmp = tempfile::tempdir().unwrap();
         let default = tmp.path().join("default");
         data(&default);
         let to = tmp.path().join("D/Arctic");
         move_data(&default, &default, &to, &|_, _| {}).unwrap();
+        // The old process saved its settings after the note was written.
         let note = to.join(CLEANUP_FILE);
-        let settings = default.join("profiles.json");
-        set_mtime(&settings, later(&note));
-        let Some(MoveOutcome::Kept { reason, .. }) = finish_move(&to) else {
-            panic!("kept")
+        set_mtime(&default.join("profiles.json"), later(&note));
+        assert!(matches!(
+            finish_move(&to),
+            Some(MoveOutcome::Removed { .. })
+        ));
+        assert!(!default.join("profiles.json").exists());
+    }
+
+    #[test]
+    fn a_state_file_changed_during_the_copy_is_carried_by_the_last_pass() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        let inner = default.join("profiles/default/instances/vanilla/minecraft");
+        let instance = default.join("profiles/default/instances/vanilla/instance.json");
+        let json = |extra: &str| {
+            serde_json::json!({"id": "vanilla", "game_folder": inner, "extra": extra}).to_string()
         };
-        assert!(reason.contains("profiles.json"), "{reason}");
-        assert!(settings.is_file());
-        // Older than the copy: nothing is lost by removing it.
-        set_mtime(
-            &settings,
-            SystemTime::UNIX_EPOCH + Duration::from_secs(1000),
+        fs::write(&instance, json("")).unwrap();
+        let to = tmp.path().join("D/Arctic");
+        let copy = |from: &Path, dst: &Path| {
+            let n = fs::copy(from, dst)?;
+            if from.ends_with("lib.jar") {
+                // After profiles.json and instance.json were copied (shared/ goes last).
+                fs::write(default.join("profiles.json"), b"{\"late\":true}").unwrap();
+                fs::write(&instance, json("saved late")).unwrap();
+            }
+            Ok(n)
+        };
+        move_data_with(&default, &default, &to, &|_, _| {}, &quick(&copy)).unwrap();
+        assert_eq!(
+            fs::read(to.join("profiles.json")).unwrap(),
+            b"{\"late\":true}"
+        );
+        let text = fs::read_to_string(to.join("profiles/default/instances/vanilla/instance.json"))
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(v["extra"], "saved late");
+        assert_eq!(
+            PathBuf::from(v["game_folder"].as_str().unwrap()),
+            to.join("profiles/default/instances/vanilla/minecraft")
         );
         assert!(matches!(
             finish_move(&to),
             Some(MoveOutcome::Removed { .. })
         ));
+    }
+
+    #[test]
+    fn only_arctics_own_state_files_are_lenient() {
+        for yes in [
+            "profiles.json",
+            "msa.json",
+            "profiles/p/settings.json",
+            "profiles/p/accounts.json",
+            "profiles/p/proxy.json",
+            "profiles/p/instances/i/instance.json",
+            "instances/i/instance.json",
+        ] {
+            assert!(is_state(Path::new(yes)), "{yes}");
+        }
+        for no in [
+            "config/foo/settings.json",
+            "profiles/p/instances/i/minecraft/config/foo/settings.json",
+            "profiles/p/instances/i/minecraft/settings.json",
+            "shared/settings.json",
+            "profiles/p/instances/i/minecraft/instance.json",
+        ] {
+            assert!(!is_state(Path::new(no)), "{no}");
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        let cfg = default.join("profiles/default/instances/vanilla/minecraft/config/foo");
+        fs::create_dir_all(&cfg).unwrap();
+        fs::write(cfg.join("settings.json"), b"{\"a\": 1}").unwrap();
+        let to = tmp.path().join("D/Arctic");
+        move_data(&default, &default, &to, &|_, _| {}).unwrap();
+        fs::write(
+            to.join("profiles/default/instances/vanilla/minecraft/config/foo/settings.json"),
+            b"{",
+        )
+        .unwrap();
+        let Some(MoveOutcome::Kept { reason, .. }) = finish_move(&to) else {
+            panic!("kept")
+        };
+        assert!(reason.contains("settings.json"), "{reason}");
+    }
+
+    fn read_only(path: &Path, on: bool) {
+        let mut perms = fs::metadata(path).unwrap().permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            perms.set_mode(if on { 0o444 } else { 0o644 });
+        }
+        #[cfg(not(unix))]
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(on);
+        fs::set_permissions(path, perms).unwrap();
+    }
+
+    #[test]
+    fn a_read_only_old_file_copies_verifies_and_resumes_and_an_edit_is_recopied() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (default, to) = stopped_move(tmp.path());
+        let ro = default.join("shared/ro.dat");
+        fs::write(&ro, b"old").unwrap();
+        set_mtime(&ro, SystemTime::UNIX_EPOCH + Duration::from_secs(5000));
+        read_only(&ro, true);
+        // First resume copies it (and the locked file); a second skips both.
+        let copied = copied_in_resume(&default, &to);
+        assert!(copied.contains(&ro), "{copied:?}");
+        read_only(&to.join("shared/ro.dat"), false);
+        assert_eq!(fs::read(to.join("shared/ro.dat")).unwrap(), b"old");
+        assert!(close_in_time(
+            fs::metadata(&ro).unwrap().modified().unwrap(),
+            fs::metadata(to.join("shared/ro.dat"))
+                .unwrap()
+                .modified()
+                .unwrap()
+        ));
+        // A resumed move into a finished copy skips it (set up a fresh resume).
+        fs::write(to.join(MARKER_FILE), default.to_string_lossy().as_bytes()).unwrap();
+        read_only(&to.join("shared/ro.dat"), true);
+        let copied = copied_in_resume(&default, &to);
+        assert!(!copied.contains(&ro), "unchanged file skipped: {copied:?}");
+
+        // Edited after the copy (same size, newer): recopied over the read-only copy.
+        read_only(&ro, false);
+        fs::write(&ro, b"NEW").unwrap();
+        set_mtime(&ro, later(&ro));
+        read_only(&ro, true);
+        fs::write(to.join(MARKER_FILE), default.to_string_lossy().as_bytes()).unwrap();
+        let copied = copied_in_resume(&default, &to);
+        assert!(copied.contains(&ro), "{copied:?}");
+        assert_eq!(fs::read(to.join("shared/ro.dat")).unwrap(), b"NEW");
+        read_only(&ro, false);
+    }
+
+    #[test]
+    fn a_copy_is_not_older_than_its_source_but_may_be_newer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("a");
+        let dst = tmp.path().join("b");
+        fs::write(&src, b"x").unwrap();
+        fs::write(&dst, b"x").unwrap();
+        let stamp = Stamp::of(&fs::metadata(&src).unwrap());
+        // The time couldn't be copied: the copy is newer, which is fine.
+        set_mtime(&dst, later(&src));
+        assert!(stamp.matches(&dst));
+        // The source was edited after the copy.
+        set_mtime(&src, later(&src) + Duration::from_secs(3600));
+        let edited = Stamp::of(&fs::metadata(&src).unwrap());
+        assert!(!edited.matches(&dst));
+        assert!(!Stamp { size: 2, ..stamp }.matches(&dst));
     }
 
     #[test]
@@ -1365,38 +1585,45 @@ mod tests {
         .unwrap();
     }
 
-    #[test]
-    fn a_pointer_that_reads_back_wrong_is_rolled_back() {
-        let tmp = tempfile::tempdir().unwrap();
-        let default = tmp.path().join("default");
-        data(&default);
-        let elsewhere = tmp.path().join("elsewhere");
-        set_chosen(&default, &elsewhere).unwrap();
-        let from = default.clone();
-        let to = tmp.path().join("D/Arctic");
+    /// A move whose pointer reads back wrong; `from` is the folder in use.
+    fn rolled_back(tmp: &Path, from: &Path, default: &Path) -> PathBuf {
+        let to = tmp.join("D/Arctic");
         let env = Env {
             copy: &|f, t| fs::copy(f, t),
             free_space: &|_| None,
             pause: Duration::ZERO,
             read_back: &|_| Some(PathBuf::from("/nonsense")),
         };
-        let err = move_data_with(&default, &from, &to, &|_, _| {}, &env)
+        let err = move_data_with(default, from, &to, &|_, _| {}, &env)
             .unwrap_err()
             .to_string();
         assert!(err.contains("next start still uses"), "{err}");
-        // location.txt names the folder in use again, never the unverified one.
-        assert_eq!(
-            chosen(&default),
-            Some(from.clone()).filter(|f| f != &default)
-        );
-        assert_ne!(chosen(&default), Some(to.clone()));
+        assert_ne!(chosen(default), Some(to.clone()));
         assert!(!to.join(CLEANUP_FILE).exists(), "no cleanup is pending");
         assert!(from.join("profiles.json").is_file());
-        assert_eq!(
-            inspect_for(&to, &from),
-            Target::Resumable,
-            "retry continues"
-        );
+        assert_eq!(inspect_for(&to, from), Target::Resumable, "retry continues");
+        to
+    }
+
+    #[test]
+    fn a_pointer_that_reads_back_wrong_is_rolled_back_to_the_folder_in_use() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        let current = tmp.path().join("current");
+        data(&current);
+        set_chosen(&default, &current).unwrap();
+        rolled_back(tmp.path(), &current, &default);
+        assert_eq!(chosen(&default), Some(current));
+    }
+
+    #[test]
+    fn a_pointer_that_reads_back_wrong_from_the_default_leaves_no_pointer() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        rolled_back(tmp.path(), &default, &default);
+        assert_eq!(chosen(&default), None);
+        assert!(!default.join(LOCATION_FILE).exists());
     }
 
     #[test]
