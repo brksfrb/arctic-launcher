@@ -381,6 +381,7 @@ dependencies = [
  "gif",
  "hex",
  "junction",
+ "libc",
  "log",
  "lzma-rs",
  "md-5",

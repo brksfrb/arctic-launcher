@@ -115,9 +115,8 @@ fn main() -> eframe::Result {
             log::info!("removed {removed} leftover file(s) of an interrupted update");
         }
     });
-    // After moving the data folder: the old copy goes now that nothing holds its files.
-    let root = dirs.root().to_path_buf();
-    std::thread::spawn(move || arctic_core::storage::location::finish_move(&root));
+    // After moving the data folder: the old copy goes once the new one checks out.
+    storage_tasks::finish_move_in_background(dirs.root().to_path_buf());
     let startup = startup::StartupOptions::parse(args);
     if let Err(e) = dirs.ensure() {
         log::error!("could not create data folders: {e}");

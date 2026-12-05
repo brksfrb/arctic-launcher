@@ -3,10 +3,15 @@
 //! The choice is one small file, `location.txt`, in the default data folder. It is read before
 //! anything else, so everything (game files, Java, instances, accounts, settings) follows it.
 //! Moving copies the folder's contents, points `location.txt` at the copy and leaves a note in
-//! the new folder; the next start removes the old copy (nothing in it is open by then).
+//! the new folder; the next start checks the copy against the old folder and only then removes
+//! it (nothing in it is open by then). A move that fails removes nothing: the old folder is
+//! whole and the partial copy is continued by the next try.
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use crate::error::IoContext;
 use crate::{Error, Result};
@@ -15,6 +20,24 @@ use crate::{Error, Result};
 pub const LOCATION_FILE: &str = "location.txt";
 /// In the new folder after a move: the old folder, removed on the next start.
 const CLEANUP_FILE: &str = "old-location.txt";
+/// In the new folder while a move into it is unfinished: the folder it copies from. A retry of
+/// the same move then continues instead of asking for an empty folder.
+const MARKER_FILE: &str = "move-in-progress.txt";
+/// Written by the running launcher (loopback port and token); never copied.
+const PORT_FILE: &str = "launcher.port";
+/// The launcher's own logs (the running one is open): copied if possible, never checked.
+const LIVE_DIR: &str = "logs";
+/// Tries at a file another program has open, and the wait between them.
+const COPY_TRIES: u32 = 5;
+const COPY_PAUSE: Duration = Duration::from_millis(400);
+/// State files the launcher rewrites itself: after a move they may differ in size.
+const REWRITTEN: &[&str] = &[
+    "instance.json",
+    "settings.json",
+    "profiles.json",
+    "accounts.json",
+    "proxy.json",
+];
 /// Not moved: downloads and thumbnails the launcher fetches again when needed.
 const NOT_MOVED: &[&str] = &["cache"];
 /// Tries at removing the old folder (a file can still be held briefly by the previous process).
@@ -116,11 +139,14 @@ pub enum Target {
     Empty,
     /// Arctic's files already (another copy, or a folder used before): use them as they are.
     ArcticData,
+    /// A move into this folder was cut short ([`MARKER_FILE`]): it can be continued.
+    Resumable,
     /// Other things: pick an empty folder or make one inside it.
     Other,
 }
 
-/// Look at `folder` before moving there.
+/// Look at `folder` before moving there. A folder with a move in progress is
+/// [`Target::Resumable`] whatever its source; [`inspect_for`] checks the source too.
 pub fn inspect(folder: &Path) -> Target {
     let Ok(entries) = fs::read_dir(folder) else {
         return Target::Empty;
@@ -132,10 +158,43 @@ pub fn inspect(folder: &Path) -> Target {
         .collect();
     if names.is_empty() {
         Target::Empty
+    } else if names.iter().any(|n| n == MARKER_FILE) {
+        Target::Resumable
     } else if names.iter().any(|n| n == "profiles.json") {
         Target::ArcticData
     } else {
         Target::Other
+    }
+}
+
+/// The folder an unfinished move into `folder` is copying from.
+pub fn resume_source(folder: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(folder.join(MARKER_FILE)).ok()?;
+    let path = PathBuf::from(text.trim());
+    path.is_absolute().then_some(path)
+}
+
+/// [`inspect`] for a move of `from` into `folder`: an unfinished move from somewhere else
+/// is not resumable (it holds another copy's files).
+pub fn inspect_for(folder: &Path, from: &Path) -> Target {
+    match inspect(folder) {
+        Target::Resumable if resume_source(folder).is_none_or(|s| normal(&s) != normal(from)) => {
+            Target::Other
+        }
+        target => target,
+    }
+}
+
+/// Where Arctic's files go when the player picked `picked`: a drive or filesystem root, or a
+/// folder that holds other things, gets an `ArcticLauncher` folder inside; an empty folder, a
+/// folder with Arctic's files (or an unfinished move) is used as it is.
+pub fn resolve_destination(picked: &Path) -> PathBuf {
+    if picked.parent().is_none() {
+        return picked.join(super::DIR_NAME);
+    }
+    match inspect(picked) {
+        Target::Other => picked.join(super::DIR_NAME),
+        _ => picked.to_path_buf(),
     }
 }
 
@@ -191,7 +250,8 @@ fn top_entries(from: &Path) -> Vec<PathBuf> {
         .flatten()
         .filter(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
-            !NOT_MOVED.contains(&name.as_str()) && name != LOCATION_FILE && name != CLEANUP_FILE
+            !NOT_MOVED.contains(&name.as_str())
+                && ![LOCATION_FILE, CLEANUP_FILE, MARKER_FILE, PORT_FILE].contains(&name.as_str())
         })
         .map(|e| e.path())
         .collect()
@@ -207,85 +267,496 @@ fn tree_size(path: &Path) -> u64 {
     }
 }
 
-/// Copy the data in `from` to the empty folder `to`, then make `to` the data folder. `progress`
-/// gets (bytes copied, bytes in all). The old folder is removed on the next start
-/// ([`finish_move`]); until the launcher restarts it keeps using `from`.
+/// Files the running launcher holds open or rewrites: its port file and its own logs (the old
+/// `logs` folder goes at cleanup anyway). They are copied if that works and never fail a move or
+/// count in its checks. `rel` is relative to the data folder.
+fn is_live(rel: &Path) -> bool {
+    let mut parts = rel.components();
+    match parts.next() {
+        Some(Component::Normal(first)) => {
+            (first == PORT_FILE && parts.next().is_none()) || first == LIVE_DIR
+        }
+        _ => false,
+    }
+}
+
+/// The files a move carries (path from the data folder → size): without the cache, the live files
+/// and our own notes. This is what is compared before the old folder is deleted.
+fn move_set(root: &Path) -> BTreeMap<PathBuf, u64> {
+    fn walk(path: &Path, root: &Path, out: &mut BTreeMap<PathBuf, u64>) {
+        let rel = path.strip_prefix(root).unwrap_or(path);
+        if is_live(rel) {
+            return;
+        }
+        let Ok(meta) = fs::symlink_metadata(path) else {
+            return;
+        };
+        if meta.is_dir() {
+            if let Ok(entries) = fs::read_dir(path) {
+                for entry in entries.flatten() {
+                    walk(&entry.path(), root, out);
+                }
+            }
+        } else if meta.file_type().is_symlink() {
+            // Copied as the file it points at; a dangling link isn't copied.
+            if let Ok(target) = fs::metadata(path)
+                && target.is_file()
+            {
+                out.insert(rel.to_path_buf(), target.len());
+            }
+        } else {
+            out.insert(rel.to_path_buf(), meta.len());
+        }
+    }
+    let mut out = BTreeMap::new();
+    for top in top_entries(root) {
+        walk(&top, root, &mut out);
+    }
+    out
+}
+
+/// Every file of `set` is in `to` with the same size, as (files, bytes), or the first problem.
+/// `lenient`: the launcher's own state files may have been rewritten since (they only have to
+/// exist).
+fn verify_set(
+    set: &BTreeMap<PathBuf, u64>,
+    to: &Path,
+    lenient: bool,
+) -> std::result::Result<(usize, u64), String> {
+    for (rel, size) in set {
+        let path = to.join(rel);
+        let rewritten = lenient
+            && rel
+                .file_name()
+                .is_some_and(|n| REWRITTEN.iter().any(|r| n == *r));
+        let fine =
+            fs::metadata(&path).is_ok_and(|m| m.is_file() && (rewritten || m.len() == *size));
+        if !fine {
+            return Err(format!(
+                "{} is missing or a different size in the new folder",
+                path.display()
+            ));
+        }
+    }
+    Ok((set.len(), set.values().sum()))
+}
+
+/// An error a short wait may cure: another program (or the launcher itself) has the file open.
+fn is_transient(e: &io::Error) -> bool {
+    #[cfg(windows)]
+    {
+        // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_ACCESS_DENIED
+        matches!(e.raw_os_error(), Some(32 | 33 | 5))
+    }
+    #[cfg(not(windows))]
+    {
+        matches!(
+            e.kind(),
+            io::ErrorKind::ResourceBusy | io::ErrorKind::ExecutableFileBusy
+        )
+    }
+}
+
+/// Copies one file, returns the bytes copied.
+type CopyFile<'a> = &'a dyn Fn(&Path, &Path) -> io::Result<u64>;
+
+/// What a move does to the computer, so tests can stand in for it.
+pub(crate) struct Env<'a> {
+    pub copy: CopyFile<'a>,
+    /// Free bytes on the volume holding the path (`None`: unknown).
+    pub free_space: &'a dyn Fn(&Path) -> Option<u64>,
+    /// Wait between tries at a locked file.
+    pub pause: Duration,
+}
+
+impl Env<'static> {
+    pub(crate) fn real() -> Self {
+        Self {
+            copy: &os_copy,
+            free_space: &free_space,
+            pause: COPY_PAUSE,
+        }
+    }
+}
+
+fn os_copy(from: &Path, to: &Path) -> io::Result<u64> {
+    let first = fs::copy(from, to);
+    // Windows: a file another program has open (a log being written) can still be read when
+    // the open allows sharing.
+    #[cfg(windows)]
+    if let Err(e) = &first
+        && is_transient(e)
+        && let Ok(n) = copy_shared(from, to)
+    {
+        return Ok(n);
+    }
+    first
+}
+
+#[cfg(windows)]
+fn copy_shared(from: &Path, to: &Path) -> io::Result<u64> {
+    use std::os::windows::fs::OpenOptionsExt;
+    // FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE
+    let mut src = fs::OpenOptions::new().read(true).share_mode(7).open(from)?;
+    let mut dst = fs::File::create(to)?;
+    io::copy(&mut src, &mut dst)
+}
+
+/// Free bytes for the player on the volume that holds `path` (the nearest folder that exists).
+#[cfg(unix)]
+#[allow(clippy::unnecessary_cast)]
+fn free_space(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let at = std::ffi::CString::new(existing_ancestor(path).as_os_str().as_bytes()).ok()?;
+    // SAFETY: `at` is a valid NUL-terminated path and `stat` a zeroed out-parameter that
+    // statvfs fills when it returns 0.
+    unsafe {
+        let mut stat: libc::statvfs = std::mem::zeroed();
+        (libc::statvfs(at.as_ptr(), &mut stat) == 0)
+            .then(|| (stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+    }
+}
+
+#[cfg(windows)]
+fn free_space(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = existing_ancestor(path)
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    let mut free = 0u64;
+    // SAFETY: `wide` is NUL-terminated and the out-parameters are valid for the call.
+    let ok = unsafe {
+        GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some(free)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn free_space(_: &Path) -> Option<u64> {
+    None
+}
+
+fn existing_ancestor(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find(|p| p.is_dir())
+        .unwrap_or(path)
+        .to_path_buf()
+}
+
+fn gb(bytes: u64) -> String {
+    format!("{:.2} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+}
+
+/// Fails early, with the numbers, when `to` can't hold `need` more bytes.
+fn check_space(to: &Path, need: u64, free: &dyn Fn(&Path) -> Option<u64>) -> Result<()> {
+    match free(to) {
+        Some(free) if free < need => Err(Error::Other(format!(
+            "{} needs {} for Arctic's files, but the drive it is on has only {} free. Free up space or pick another drive. Nothing was changed.",
+            to.display(),
+            gb(need),
+            gb(free)
+        ))),
+        _ => Ok(()),
+    }
+}
+
+/// A game folder an instance keeps outside the data folder (`instance.json`'s `game_folder`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameFolder {
+    pub instance: String,
+    pub path: PathBuf,
+}
+
+/// Every `instance.json` under a data folder.
+fn instance_files(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut instance_dirs = vec![root.join("instances")];
+    if let Ok(profiles) = fs::read_dir(root.join("profiles")) {
+        instance_dirs.extend(profiles.flatten().map(|p| p.path().join("instances")));
+    }
+    for dir in instance_dirs {
+        if let Ok(entries) = fs::read_dir(dir) {
+            out.extend(
+                entries
+                    .flatten()
+                    .map(|e| e.path().join("instance.json"))
+                    .filter(|f| f.is_file()),
+            );
+        }
+    }
+    out
+}
+
+/// `path` relative to `root`, if it is inside it (also through symlinks and `..`).
+fn inside(path: &Path, root: &Path) -> Option<PathBuf> {
+    if let Ok(rest) = path.strip_prefix(root) {
+        return Some(rest.to_path_buf());
+    }
+    let (path, root) = (normal(path), normal(root));
+    path.strip_prefix(&root).ok().map(Path::to_path_buf)
+}
+
+/// The instances in the data folder `root` that keep their game in a folder of their own
+/// choosing: (instance, folder, whether it is inside `root`).
+fn game_folders(root: &Path) -> Vec<(GameFolder, bool)> {
+    let mut out = Vec::new();
+    for file in instance_files(root) {
+        let Ok(text) = fs::read_to_string(&file) else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
+            continue;
+        };
+        let Some(folder) = value.get("game_folder").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let instance = value
+            .get("name")
+            .and_then(|v| v.as_str())
+            .or_else(|| file.parent()?.file_name()?.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        let path = PathBuf::from(folder);
+        let is_inside = inside(&path, root).is_some();
+        out.push((GameFolder { instance, path }, is_inside));
+    }
+    out
+}
+
+/// Game folders of the instances in `root` that are outside it: a move doesn't carry them.
+pub fn outside_game_folders(root: &Path) -> Vec<GameFolder> {
+    game_folders(root)
+        .into_iter()
+        .filter(|(_, inside)| !inside)
+        .map(|(folder, _)| folder)
+        .collect()
+}
+
+/// In the copy at `new_root`: game folders that were inside `old_root` now point into the copy.
+fn rewrite_game_folders(old_root: &Path, new_root: &Path) -> Result<()> {
+    for file in instance_files(new_root) {
+        let Ok(text) = fs::read_to_string(&file) else {
+            continue;
+        };
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else {
+            continue;
+        };
+        let Some(folder) = value.get("game_folder").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(rest) = inside(Path::new(folder), old_root) else {
+            continue;
+        };
+        let moved = new_root.join(rest);
+        value["game_folder"] = moved.to_string_lossy().into_owned().into();
+        super::save_json(&file, &value)?;
+    }
+    Ok(())
+}
+
+/// What a finished move carried.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MoveReport {
+    pub files: usize,
+    pub bytes: u64,
+    /// Instances whose game folder is elsewhere (not moved).
+    pub outside: Vec<GameFolder>,
+}
+
+/// Copy the data in `from` to the folder `to` (empty, or holding an unfinished move of the same
+/// data: then only what is missing is copied), check the copy, then make `to` the data folder.
+/// `progress` gets (bytes copied, bytes in all). Nothing is ever removed here: when anything fails
+/// the old folder is whole and what was copied stays for a retry. The old folder is removed on
+/// the next start ([`finish_move`]); until the launcher restarts it keeps using `from`.
 pub fn move_data(
     default: &Path,
     from: &Path,
     to: &Path,
     progress: &dyn Fn(u64, u64),
-) -> Result<()> {
+) -> Result<MoveReport> {
+    move_data_with(default, from, to, progress, &Env::real())
+}
+
+pub(crate) fn move_data_with(
+    default: &Path,
+    from: &Path,
+    to: &Path,
+    progress: &dyn Fn(u64, u64),
+    env: &Env,
+) -> Result<MoveReport> {
     if let Some(why) = check_move(from, to) {
         return Err(Error::Other(why));
     }
-    if inspect(to) != Target::Empty {
-        return Err(Error::Other(
-            "Pick an empty folder (or make a new one).".into(),
-        ));
-    }
-    let existed = to.exists();
-    fs::create_dir_all(to).at(to)?;
-    let total = size_to_move(from);
-    let mut done = 0u64;
-    let copied = top_entries(from).iter().try_for_each(|entry| {
-        let name = entry.file_name().unwrap_or_default();
-        copy_tree(entry, &to.join(name), &mut done, total, progress)
-    });
-    if let Err(e) = copied {
-        // Only what this move made: the folder was empty (or not there) before.
-        if existed {
-            for leftover in top_entries(to) {
-                let _ = fs::remove_dir_all(&leftover).or_else(|_| fs::remove_file(&leftover));
-            }
-        } else {
-            let _ = fs::remove_dir_all(to);
+    let resume = match inspect_for(to, from) {
+        Target::Empty => false,
+        Target::Resumable => true,
+        _ => {
+            return Err(Error::Other(match resume_source(to) {
+                Some(other) => format!(
+                    "{} holds an unfinished move from {}. Pick another folder.",
+                    to.display(),
+                    other.display()
+                ),
+                None => "Pick an empty folder (or make a new one).".into(),
+            }));
         }
-        return Err(e);
+    };
+    let set = move_set(from);
+    let present: u64 = if resume {
+        set.iter()
+            .filter(|(rel, size)| {
+                fs::metadata(to.join(rel)).is_ok_and(|m| m.is_file() && m.len() == **size)
+            })
+            .map(|(_, size)| *size)
+            .sum()
+    } else {
+        0
+    };
+    check_space(to, set.values().sum::<u64>() - present, env.free_space)?;
+
+    fs::create_dir_all(to).at(to)?;
+    let marker = to.join(MARKER_FILE);
+    fs::write(&marker, from.to_string_lossy().as_bytes()).at(&marker)?;
+    let mut copier = Copier {
+        from_root: from,
+        env,
+        resume,
+        done: 0,
+        total: size_to_move(from),
+        progress,
+    };
+    for entry in top_entries(from) {
+        let name = entry.file_name().unwrap_or_default();
+        copier.tree(&entry, &to.join(name))?;
     }
+
+    let (files, bytes) = verify_set(&set, to, false).map_err(|why| {
+        Error::Other(format!(
+            "The copy didn't check out: {why}. Your files are unchanged."
+        ))
+    })?;
+    rewrite_game_folders(from, to)?;
     let note = to.join(CLEANUP_FILE);
     fs::write(&note, from.to_string_lossy().as_bytes()).at(&note)?;
-    set_chosen(default, to)
+    set_chosen(default, to)?;
+    let confirmed = chosen(default);
+    let ok = if to == default {
+        confirmed.is_none()
+    } else {
+        confirmed.as_deref() == Some(to)
+    };
+    if !ok {
+        return Err(Error::Other(format!(
+            "Arctic couldn't confirm {} as its new folder (it reads {:?} back from {}).",
+            to.display(),
+            confirmed,
+            default.join(LOCATION_FILE).display()
+        )));
+    }
+    if let Err(e) = fs::remove_file(&marker) {
+        log::warn!("couldn't remove {}: {e}", marker.display());
+    }
+    Ok(MoveReport {
+        files,
+        bytes,
+        outside: outside_game_folders(to),
+    })
 }
 
 /// Copy the folder `from` into `to` (made if missing), with (bytes copied, bytes in all).
 pub(crate) fn copy_dir(from: &Path, to: &Path, progress: &dyn Fn(u64, u64)) -> Result<()> {
-    let total = tree_size(from);
-    let mut done = 0;
-    copy_tree(from, to, &mut done, total, progress)
+    let mut copier = Copier {
+        from_root: from,
+        env: &Env::real(),
+        resume: false,
+        done: 0,
+        total: tree_size(from),
+        progress,
+    };
+    copier.tree(from, to)
 }
 
-fn copy_tree(
-    from: &Path,
-    to: &Path,
-    done: &mut u64,
+struct Copier<'a> {
+    from_root: &'a Path,
+    env: &'a Env<'a>,
+    /// Skip files already in the destination with the same size.
+    resume: bool,
+    done: u64,
     total: u64,
-    progress: &dyn Fn(u64, u64),
-) -> Result<()> {
-    let meta = fs::symlink_metadata(from).at(from)?;
-    if meta.is_dir() {
-        fs::create_dir_all(to).at(to)?;
-        for entry in fs::read_dir(from).at(from)?.flatten() {
-            copy_tree(
-                &entry.path(),
-                &to.join(entry.file_name()),
-                done,
-                total,
-                progress,
-            )?;
-        }
-        return Ok(());
-    }
-    if meta.file_type().is_symlink() {
-        // Links in the data folder are the launcher's own shortcuts: the target is copied instead.
-        if !from.exists() {
+    progress: &'a dyn Fn(u64, u64),
+}
+
+impl Copier<'_> {
+    /// Copy `from` (a file or folder) to `to`. Live files never fail the copy.
+    fn tree(&mut self, from: &Path, to: &Path) -> Result<()> {
+        let rel = from.strip_prefix(self.from_root).unwrap_or(from);
+        if rel == Path::new(PORT_FILE) {
             return Ok(());
         }
+        let live = is_live(rel);
+        match self.entry(from, to, live) {
+            Err(e) if live => {
+                log::warn!("not copying {} (in use?): {e}", from.display());
+                Ok(())
+            }
+            other => other,
+        }
     }
-    fs::copy(from, to).at(to)?;
-    *done += meta.len();
-    progress(*done, total);
-    Ok(())
+
+    fn entry(&mut self, from: &Path, to: &Path, live: bool) -> Result<()> {
+        let meta = fs::symlink_metadata(from).at(from)?;
+        if meta.is_dir() {
+            fs::create_dir_all(to).at(to)?;
+            for entry in fs::read_dir(from).at(from)?.flatten() {
+                self.tree(&entry.path(), &to.join(entry.file_name()))?;
+            }
+            return Ok(());
+        }
+        // Links in the data folder are the launcher's own shortcuts: the target is copied instead.
+        if meta.file_type().is_symlink() && !from.exists() {
+            return Ok(());
+        }
+        let size = fs::metadata(from).map_or(meta.len(), |m| m.len());
+        let present = self.resume && fs::metadata(to).is_ok_and(|m| m.is_file() && m.len() == size);
+        let copied = if present {
+            size
+        } else {
+            self.copy_file(from, to, if live { 1 } else { COPY_TRIES })?
+        };
+        self.done += copied;
+        (self.progress)(self.done, self.total);
+        Ok(())
+    }
+
+    /// One file, with a few tries when another program has it open for a moment.
+    fn copy_file(&self, from: &Path, to: &Path, tries: u32) -> Result<u64> {
+        let mut attempt = 1;
+        loop {
+            match (self.env.copy)(from, to) {
+                Ok(bytes) => return Ok(bytes),
+                Err(e) if attempt < tries && is_transient(&e) => {
+                    log::debug!("{} is busy ({e}), try {attempt} of {tries}", from.display());
+                    attempt += 1;
+                    std::thread::sleep(self.env.pause);
+                }
+                Err(e) => {
+                    return Err(Error::Other(format!(
+                        "Could not copy {} to {}: {e}",
+                        from.display(),
+                        to.display()
+                    )));
+                }
+            }
+        }
+    }
 }
 
 /// Use the Arctic files already in `to` as they are (nothing copied, nothing removed).
@@ -298,10 +769,31 @@ pub fn adopt(default: &Path, to: &Path) -> Result<()> {
     set_chosen(default, to)
 }
 
-/// After a move: remove the old folder named in the new one's note. Only a folder that looks
-/// like Arctic's data is removed, never one inside or around the new folder, and the default
-/// folder keeps `location.txt`. Returns the folder removed.
-pub fn finish_move(root: &Path) -> Option<PathBuf> {
+/// What the next start did about the old folder of a move.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MoveOutcome {
+    /// The new folder was checked against the old one, which was removed.
+    Removed {
+        old: PathBuf,
+        files: usize,
+        bytes: u64,
+        /// Instances whose game folder is elsewhere (never moved).
+        outside: Vec<GameFolder>,
+    },
+    /// The old folder is still there, and why.
+    Kept { old: PathBuf, reason: String },
+}
+
+/// Is a move waiting to be finished (the old folder is still to be removed)?
+pub fn move_pending(root: &Path) -> bool {
+    root.join(CLEANUP_FILE).is_file()
+}
+
+/// After a move: check the new folder against the old one named in its note, then remove the old
+/// one. Only a folder that looks like Arctic's data is removed, never one inside or around the
+/// new folder, and the default folder keeps `location.txt`. The old folder is kept (and the note,
+/// so the next start looks again) unless every file of it is in the new folder with the same size.
+pub fn finish_move(root: &Path) -> Option<MoveOutcome> {
     let note = root.join(CLEANUP_FILE);
     let old = PathBuf::from(fs::read_to_string(&note).ok()?.trim());
     let (old_c, root_c) = (normal(&old), normal(root));
@@ -316,6 +808,13 @@ pub fn finish_move(root: &Path) -> Option<PathBuf> {
         let _ = fs::remove_file(&note);
         return None;
     }
+    let (files, bytes) = match verify_set(&move_set(&old), root, true) {
+        Ok(checked) => checked,
+        Err(why) => {
+            log::warn!("keeping the old data folder {}: {why}", old.display());
+            return Some(MoveOutcome::Kept { old, reason: why });
+        }
+    };
     for attempt in 1..=CLEANUP_TRIES {
         let mut left = 0;
         for entry in fs::read_dir(&old)
@@ -340,7 +839,12 @@ pub fn finish_move(root: &Path) -> Option<PathBuf> {
             let _ = fs::remove_dir(&old);
             let _ = fs::remove_file(&note);
             log::info!("removed the old data folder {}", old.display());
-            return Some(old);
+            return Some(MoveOutcome::Removed {
+                old,
+                files,
+                bytes,
+                outside: outside_game_folders(root),
+            });
         }
         if attempt < CLEANUP_TRIES {
             std::thread::sleep(CLEANUP_PAUSE);
@@ -350,7 +854,10 @@ pub fn finish_move(root: &Path) -> Option<PathBuf> {
         "couldn't remove all of the old data folder {}: trying again next start",
         old.display()
     );
-    None
+    Some(MoveOutcome::Kept {
+        old,
+        reason: "some of its files are still in use; Arctic tries again next start".into(),
+    })
 }
 
 #[cfg(test)]
@@ -393,7 +900,10 @@ mod tests {
         assert!(!to.join("cache").exists());
         assert_eq!(from_choice(default.clone()), RootSource::Chosen(to.clone()));
 
-        assert_eq!(finish_move(&to), Some(default.clone()));
+        assert!(matches!(
+            finish_move(&to),
+            Some(MoveOutcome::Removed { old, .. }) if old == default
+        ));
         assert!(!default.join("shared").exists());
         assert!(default.join(LOCATION_FILE).is_file(), "the pointer stays");
         assert!(finish_move(&to).is_none(), "once");
@@ -412,7 +922,10 @@ mod tests {
             from_choice(default.clone()),
             RootSource::Default(default.clone())
         );
-        assert_eq!(finish_move(&default), Some(picked.clone()));
+        assert!(matches!(
+            finish_move(&default),
+            Some(MoveOutcome::Removed { old, .. }) if old == picked
+        ));
         assert!(!picked.exists());
     }
 
@@ -477,5 +990,306 @@ mod tests {
         .unwrap();
         assert!(finish_move(&root).is_none());
         assert!(stranger.join("thesis.docx").is_file());
+    }
+
+    use std::cell::RefCell;
+
+    fn busy() -> io::Error {
+        #[cfg(windows)]
+        {
+            io::Error::from_raw_os_error(32)
+        }
+        #[cfg(not(windows))]
+        {
+            io::Error::from(io::ErrorKind::ResourceBusy)
+        }
+    }
+
+    fn quick<'a>(copy: CopyFile<'a>) -> Env<'a> {
+        Env {
+            copy,
+            free_space: &|_| None,
+            pause: Duration::ZERO,
+        }
+    }
+
+    fn files(root: &Path) -> Vec<PathBuf> {
+        move_set(root).into_keys().collect()
+    }
+
+    #[test]
+    fn a_file_that_stays_locked_fails_the_move_but_loses_nothing_and_a_retry_finishes_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        fs::write(default.join("shared/locked.dat"), b"held").unwrap();
+        let to = tmp.path().join("E/ArcticLauncher");
+        let locked = RefCell::new(true);
+        let copy = |from: &Path, to: &Path| {
+            if *locked.borrow() && from.ends_with("locked.dat") {
+                return Err(busy());
+            }
+            fs::copy(from, to)
+        };
+        let before = files(&default);
+        let err = move_data_with(&default, &default, &to, &|_, _| {}, &quick(&copy))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("locked.dat"), "{err}");
+        assert_eq!(files(&default), before, "source intact");
+        assert!(
+            !default.join(LOCATION_FILE).exists(),
+            "location.txt not written"
+        );
+        assert!(!default.join(CLEANUP_FILE).exists() && !to.join(CLEANUP_FILE).exists());
+        assert_eq!(inspect_for(&to, &default), Target::Resumable);
+        assert_eq!(resume_source(&to), Some(default.clone()));
+        let kept = files(&to);
+        assert!(
+            !kept.is_empty() || to.join(MARKER_FILE).is_file(),
+            "copied files stay"
+        );
+
+        // The lock is released: the same pick continues and copies only what is missing.
+        *locked.borrow_mut() = false;
+        let copied = RefCell::new(Vec::new());
+        let copy = |from: &Path, to: &Path| {
+            copied.borrow_mut().push(from.to_path_buf());
+            fs::copy(from, to)
+        };
+        let report = move_data_with(&default, &default, &to, &|_, _| {}, &quick(&copy)).unwrap();
+        for done in &kept {
+            assert!(
+                !copied.borrow().iter().any(|c| c.ends_with(done)),
+                "{} copied twice",
+                done.display()
+            );
+        }
+        assert!(copied.borrow().iter().any(|c| c.ends_with("locked.dat")));
+        assert_eq!(report.files, files(&default).len());
+        assert_eq!(files(&to), files(&default));
+        assert!(!to.join(MARKER_FILE).exists(), "marker gone on success");
+        assert_eq!(chosen(&default), Some(to));
+    }
+
+    #[test]
+    fn a_file_that_is_busy_for_a_moment_is_retried() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        let to = tmp.path().join("D/Arctic");
+        let fails = RefCell::new(0);
+        let copy = |from: &Path, to: &Path| {
+            if from.ends_with("lib.jar") && *fails.borrow() < 2 {
+                *fails.borrow_mut() += 1;
+                return Err(busy());
+            }
+            fs::copy(from, to)
+        };
+        move_data_with(&default, &default, &to, &|_, _| {}, &quick(&copy)).unwrap();
+        assert_eq!(*fails.borrow(), 2);
+        assert!(to.join("shared/libraries/a/lib.jar").is_file());
+    }
+
+    #[test]
+    fn open_logs_and_the_port_file_never_fail_a_move() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        fs::create_dir_all(default.join("logs")).unwrap();
+        fs::write(default.join("logs/launcher.log"), b"log").unwrap();
+        fs::write(default.join(PORT_FILE), b"1234 token").unwrap();
+        let to = tmp.path().join("D/Arctic");
+        let seen = RefCell::new(Vec::new());
+        let copy = |from: &Path, to: &Path| {
+            seen.borrow_mut().push(from.to_path_buf());
+            if from.ends_with("launcher.log") {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
+            fs::copy(from, to)
+        };
+        move_data_with(&default, &default, &to, &|_, _| {}, &quick(&copy)).unwrap();
+        assert!(!to.join(PORT_FILE).exists());
+        assert!(!seen.borrow().iter().any(|f| f.ends_with(PORT_FILE)));
+        assert!(!to.join("logs/launcher.log").exists());
+        assert!(to.join("profiles.json").is_file());
+        // Nor does it matter to the check before the old folder goes.
+        assert!(matches!(
+            finish_move(&to),
+            Some(MoveOutcome::Removed { .. })
+        ));
+    }
+
+    #[test]
+    fn a_busy_drive_root_or_crowded_folder_gets_an_arctic_folder_inside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let crowded = tmp.path().join("Documents");
+        fs::create_dir_all(&crowded).unwrap();
+        fs::write(crowded.join("thesis.docx"), b"x").unwrap();
+        assert_eq!(
+            resolve_destination(&crowded),
+            crowded.join("ArcticLauncher")
+        );
+        let empty = tmp.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        assert_eq!(resolve_destination(&empty), empty);
+        let own = tmp.path().join("ArcticLauncher");
+        fs::create_dir_all(&own).unwrap();
+        assert_eq!(resolve_destination(&own), own);
+        let arctic = tmp.path().join("Elsewhere");
+        data(&arctic);
+        assert_eq!(resolve_destination(&arctic), arctic, "use these files");
+        // A folder that already holds an unfinished move is continued.
+        fs::write(empty.join(MARKER_FILE), b"/old").unwrap();
+        assert_eq!(resolve_destination(&empty), empty);
+        #[cfg(windows)]
+        assert_eq!(
+            resolve_destination(Path::new(r"E:\")),
+            Path::new(r"E:\ArcticLauncher")
+        );
+        #[cfg(not(windows))]
+        assert_eq!(
+            resolve_destination(Path::new("/")),
+            Path::new("/ArcticLauncher")
+        );
+    }
+
+    #[test]
+    fn the_old_folder_stays_until_the_new_one_matches_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        fs::create_dir_all(default.join("logs")).unwrap();
+        fs::write(default.join("logs/launcher.log"), b"log").unwrap();
+        let to = tmp.path().join("D/Arctic");
+        move_data(&default, &default, &to, &|_, _| {}).unwrap();
+        let lib = to.join("shared/libraries/a/lib.jar");
+        let kept = fs::read(&lib).unwrap();
+
+        fs::remove_file(&lib).unwrap();
+        let Some(MoveOutcome::Kept { reason, .. }) = finish_move(&to) else {
+            panic!("kept")
+        };
+        assert!(reason.contains("lib.jar"), "{reason}");
+        assert!(default.join("shared/libraries/a/lib.jar").is_file());
+        assert!(to.join(CLEANUP_FILE).is_file(), "the note stays");
+
+        fs::write(&lib, b"jar but longer").unwrap();
+        assert!(matches!(finish_move(&to), Some(MoveOutcome::Kept { .. })));
+        assert!(default.join("profiles.json").is_file());
+
+        // The cache and live files (not in the new folder) don't count; a match deletes.
+        fs::write(&lib, kept).unwrap();
+        let Some(MoveOutcome::Removed { files, .. }) = finish_move(&to) else {
+            panic!("removed")
+        };
+        assert!(files >= 3);
+        assert!(!default.join("shared").exists());
+        assert!(!default.join("logs").exists());
+        assert!(default.join(LOCATION_FILE).is_file());
+    }
+
+    #[test]
+    fn too_little_free_space_stops_the_move_before_it_starts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        let to = tmp.path().join("E/ArcticLauncher");
+        let env = Env {
+            copy: &|f, t| fs::copy(f, t),
+            free_space: &|_| Some(2),
+            pause: Duration::ZERO,
+        };
+        let err = move_data_with(&default, &default, &to, &|_, _| {}, &env)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("needs") && err.contains("only") && err.contains("GB"),
+            "{err}"
+        );
+        assert!(!to.exists(), "nothing created");
+        assert!(default.join("profiles.json").is_file());
+        // Unknown free space doesn't block.
+        let env = Env {
+            copy: &|f, t| fs::copy(f, t),
+            free_space: &|_| None,
+            pause: Duration::ZERO,
+        };
+        move_data_with(&default, &default, &to, &|_, _| {}, &env).unwrap();
+    }
+
+    #[test]
+    fn real_free_space_is_known_for_a_folder_that_does_not_exist_yet() {
+        let tmp = tempfile::tempdir().unwrap();
+        assert!(free_space(&tmp.path().join("not/yet")).is_some_and(|b| b > 0));
+    }
+
+    #[test]
+    fn game_folders_inside_the_old_folder_follow_the_move_and_outside_ones_are_reported() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        let elsewhere = tmp.path().join("worlds-on-d");
+        fs::create_dir_all(&elsewhere).unwrap();
+        let inner = default.join("profiles/default/instances/inner/minecraft");
+        fs::create_dir_all(&inner).unwrap();
+        let write = |id: &str, name: &str, folder: &Path| {
+            let dir = default.join("profiles/default/instances").join(id);
+            fs::create_dir_all(&dir).unwrap();
+            let json = serde_json::json!({"id": id, "name": name, "game_folder": folder});
+            fs::write(dir.join("instance.json"), json.to_string()).unwrap();
+        };
+        write("in", "Inside", &inner);
+        write("out", "Outside", &elsewhere);
+        let found = outside_game_folders(&default);
+        assert_eq!(
+            found,
+            vec![GameFolder {
+                instance: "Outside".into(),
+                path: elsewhere.clone()
+            }]
+        );
+        let to = tmp.path().join("D/Arctic");
+        let report = move_data(&default, &default, &to, &|_, _| {}).unwrap();
+        assert_eq!(report.outside, found);
+        let read = |id: &str| -> PathBuf {
+            let text = fs::read_to_string(
+                to.join("profiles/default/instances")
+                    .join(id)
+                    .join("instance.json"),
+            )
+            .unwrap();
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+            PathBuf::from(v["game_folder"].as_str().unwrap())
+        };
+        assert_eq!(
+            read("in"),
+            to.join("profiles/default/instances/inner/minecraft")
+        );
+        assert_eq!(read("out"), elsewhere);
+        // The old copy still says where it was; it is removed anyway, and the check lets the
+        // rewritten file differ.
+        assert!(matches!(
+            finish_move(&to),
+            Some(MoveOutcome::Removed { .. })
+        ));
+    }
+
+    #[test]
+    fn an_unfinished_move_from_another_folder_is_not_continued() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        let to = tmp.path().join("D");
+        fs::create_dir_all(&to).unwrap();
+        fs::write(
+            to.join(MARKER_FILE),
+            tmp.path().join("someone-else").to_string_lossy().as_bytes(),
+        )
+        .unwrap();
+        fs::write(to.join("profiles.json"), b"{}").unwrap();
+        assert_eq!(inspect_for(&to, &default), Target::Other);
+        assert!(move_data(&default, &default, &to, &|_, _| {}).is_err());
+        assert!(to.join(MARKER_FILE).is_file());
     }
 }
