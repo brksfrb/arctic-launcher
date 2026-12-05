@@ -236,6 +236,7 @@
   "settings.your_files_are_already_in_close_and_reopen": "Tus archivos ya están en {to}. Vuelve a abrir Arctic ahora para usarlos: los cambios que hagas antes de reabrir no se trasladan. ({e})",
   "settings.moved_to": "Trasladado a {to}",
   "settings.checked_files_the_old_folder_was_removed": "Se comprobaron {n} archivos ({size}). Se eliminó la carpeta antigua.",
+  "settings.n_newer_settings_files_saved_in_old_state_backup": "Se guardaron {n} archivos de ajustes más recientes de la carpeta antigua en {to}/old-state-backup.",
   "settings.moved_to_old_folder_kept": "Trasladado a {to}; carpeta antigua conservada",
   "settings.kept_because_your_files_are_safe_in_both": "Se conservó {old} porque {reason}. Tus archivos están a salvo en ambos sitios."
 }

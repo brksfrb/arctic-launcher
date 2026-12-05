@@ -236,6 +236,7 @@
   "settings.your_files_are_already_in_close_and_reopen": "Je bestanden staan al in {to}. Open Arctic nu opnieuw om ze te gebruiken: wijzigingen die je vóór het heropenen maakt, worden niet overgenomen. ({e})",
   "settings.moved_to": "Verplaatst naar {to}",
   "settings.checked_files_the_old_folder_was_removed": "{n} bestanden gecontroleerd ({size}). De oude map is verwijderd.",
+  "settings.n_newer_settings_files_saved_in_old_state_backup": "{n} nieuwere instellingenbestanden uit de oude map zijn opgeslagen in {to}/old-state-backup.",
   "settings.moved_to_old_folder_kept": "Verplaatst naar {to}; oude map bewaard",
   "settings.kept_because_your_files_are_safe_in_both": "{old} is bewaard omdat {reason}. Je bestanden staan veilig op beide plekken."
 }

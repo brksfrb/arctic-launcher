@@ -236,6 +236,7 @@
   "settings.your_files_are_already_in_close_and_reopen": "Your files are already in {to}. Reopen Arctic now to use them: changes made before you reopen are not carried over. ({e})",
   "settings.moved_to": "Moved to {to}",
   "settings.checked_files_the_old_folder_was_removed": "Checked {n} files ({size}). The old folder was removed.",
+  "settings.n_newer_settings_files_saved_in_old_state_backup": "{n} newer settings files from the old folder were saved in {to}/old-state-backup.",
   "settings.moved_to_old_folder_kept": "Moved to {to}; old folder kept",
   "settings.kept_because_your_files_are_safe_in_both": "Kept {old} because {reason}. Your files are safe in both places."
 }

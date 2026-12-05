@@ -236,6 +236,7 @@
   "settings.your_files_are_already_in_close_and_reopen": "ファイルはすでに {to} にあります。今すぐ Arctic を開き直して使ってください。開き直す前に行った変更は引き継がれません。({e})",
   "settings.moved_to": "{to} に移動しました",
   "settings.checked_files_the_old_folder_was_removed": "{n} 個のファイル ({size}) を確認しました。古いフォルダーは削除されました。",
+  "settings.n_newer_settings_files_saved_in_old_state_backup": "古いフォルダーの新しい設定ファイル {n} 個を {to}/old-state-backup に保存しました。",
   "settings.moved_to_old_folder_kept": "{to} に移動しました。古いフォルダーは残しています",
   "settings.kept_because_your_files_are_safe_in_both": "{old} を残しました。理由: {reason}。ファイルはどちらにも安全に残っています。"
 }

@@ -305,6 +305,10 @@ impl Stamp {
     /// `path` is a file with this size that is not older than the source was: a copy keeps the
     /// source's time, or (when that can't be set, read-only files, odd filesystems) is made
     /// later. A source edited after the copy is newer than the copy, so it doesn't match.
+    ///
+    /// Known gap, accepted: a same-size destination with different content passes when the
+    /// source was replaced by a file with an older modified time (a restored backup, `cp -p`,
+    /// a zip extract), because `dst >= src` can't tell it from a copy.
     fn matches(&self, path: &Path) -> bool {
         let Ok(meta) = fs::metadata(path) else {
             return false;
@@ -426,13 +430,10 @@ fn is_state(rel: &Path) -> bool {
 /// The state files now in `root` (relative paths).
 fn state_files(root: &Path) -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = TOP_STATE.iter().map(PathBuf::from).collect();
-    let dirs = |dir: &Path| -> Vec<String> {
+    // Names stay `OsString`s: a lossy conversion would corrupt non-UTF-8 folder names.
+    let dirs = |dir: &Path| -> Vec<std::ffi::OsString> {
         fs::read_dir(root.join(dir))
-            .map(|e| {
-                e.flatten()
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
+            .map(|e| e.flatten().map(|e| e.file_name()).collect())
             .unwrap_or_default()
     };
     for id in dirs(Path::new("instances")) {
@@ -797,6 +798,42 @@ pub(crate) fn move_data_with(
                 fs::create_dir_all(parent).at(parent)?;
             }
             copier.copy_file(&src, &dst, COPY_TRIES)?;
+            // (`instance.json` is rewritten below, after this check.)
+            let got = fs::metadata(&dst).map(|m| m.len()).at(&dst)?;
+            if got != meta.len() {
+                return Err(Error::Other(format!(
+                    "The copy of {} didn't check out ({got} bytes, expected {}). Your files are unchanged.",
+                    rel.display(),
+                    meta.len()
+                )));
+            }
+        }
+    }
+    // A state file this move copied that was deleted from `from` since (a removed instance)
+    // must not stay in `to`: it would come back there.
+    for rel in set.keys().filter(|rel| is_state(rel)) {
+        if fs::symlink_metadata(from.join(rel)).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+        {
+            let dst = to.join(rel);
+            make_writable(&dst);
+            match fs::remove_file(&dst) {
+                Ok(()) => {
+                    log::info!(
+                        "{} was deleted during the move: removed its copy",
+                        rel.display()
+                    );
+                    if let Some(parent) = dst.parent() {
+                        let _ = fs::remove_dir(parent);
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => {
+                    return Err(Error::Other(format!(
+                        "Could not remove {}: {e}",
+                        dst.display()
+                    )));
+                }
+            }
         }
     }
     rewrite_game_folders(from, to)?;
@@ -970,6 +1007,9 @@ pub enum MoveOutcome {
         bytes: u64,
         /// Instances whose game folder is elsewhere (never moved).
         outside: Vec<GameFolder>,
+        /// State files of the old folder newer than their copy (or missing from it), saved in
+        /// `old-state-backup` of the new folder before the old folder was removed.
+        backed_up: usize,
     },
     /// The old folder is still there, and why.
     Kept { old: PathBuf, reason: String },
@@ -989,6 +1029,56 @@ pub fn move_pending(root: &Path) -> bool {
 /// there is deleted (the files that were checked, the cache, logs, port file and notes); the
 /// folder itself goes only when nothing else is left in it.
 pub fn finish_move(root: &Path) -> Option<MoveOutcome> {
+    finish_move_with(root, &os_copy)
+}
+
+/// Where state files of the old folder that are newer than their copy are saved (in the new
+/// folder), under their path relative to the old folder.
+const BACKUP_DIR: &str = "old-state-backup";
+
+/// Save `src` as `<root>/old-state-backup/<rel>` (a numeric suffix if that name is taken by
+/// something else). A backup of the same content already there (an earlier try) is reused.
+fn back_up_state(
+    root: &Path,
+    rel: &Path,
+    src: &Path,
+    copy: CopyFile,
+) -> std::result::Result<PathBuf, String> {
+    let base = root.join(BACKUP_DIR).join(rel);
+    let wanted = fs::read(src).map_err(|e| format!("couldn't read {}: {e}", src.display()))?;
+    let name = base.file_name().unwrap_or_default().to_owned();
+    for n in 0u32.. {
+        let mut file = name.clone();
+        if n > 0 {
+            file.push(format!(".{n}"));
+        }
+        let dst = base.with_file_name(file);
+        if dst.exists() {
+            if fs::read(&dst).is_ok_and(|have| have == wanted) {
+                return Ok(dst);
+            }
+            continue;
+        }
+        if let Some(parent) = dst.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("couldn't make {}: {e}", parent.display()))?;
+        }
+        return match copy(src, &dst) {
+            Ok(_) => Ok(dst),
+            Err(e) => {
+                let _ = fs::remove_file(&dst);
+                Err(format!(
+                    "couldn't save {} as {}: {e}",
+                    src.display(),
+                    dst.display()
+                ))
+            }
+        };
+    }
+    unreachable!()
+}
+
+pub(crate) fn finish_move_with(root: &Path, copy: CopyFile) -> Option<MoveOutcome> {
     let note = root.join(CLEANUP_FILE);
     let old = PathBuf::from(fs::read_to_string(&note).ok()?.trim());
     let (old_c, root_c) = (normal(&old), normal(root));
@@ -1004,13 +1094,43 @@ pub fn finish_move(root: &Path) -> Option<MoveOutcome> {
         return None;
     }
     let set = move_set(&old);
-    let (files, bytes) = match verify_set(&set, root, true) {
-        Ok(checked) => checked,
-        Err(why) => {
-            log::warn!("keeping the old data folder {}: {why}", old.display());
-            return Some(MoveOutcome::Kept { old, reason: why });
-        }
+    // State files the old process saved after the last pass (newer than the copy, or missing from
+    // it) are saved aside rather than kept: the old folder never gets any newer, so keeping it
+    // would repeat forever.
+    let newer = |rel: &Path, stamp: &Stamp| {
+        is_state(rel)
+            && match (
+                stamp.modified,
+                fs::metadata(root.join(rel)).and_then(|m| m.modified()),
+            ) {
+                (_, Err(_)) => true,
+                (Some(src), Ok(dst)) => src > dst + MTIME_SLACK,
+                (None, Ok(_)) => false,
+            }
     };
+    let (aside, checked): (BTreeMap<_, _>, BTreeMap<_, _>) = set
+        .iter()
+        .map(|(r, s)| (r.clone(), *s))
+        .partition(|(r, s)| newer(r, s));
+    if let Err(why) = verify_set(&checked, root, true) {
+        log::warn!("keeping the old data folder {}: {why}", old.display());
+        return Some(MoveOutcome::Kept { old, reason: why });
+    }
+    let (files, bytes) = (set.len(), set.values().map(|s| s.size).sum());
+    for rel in aside.keys() {
+        match back_up_state(root, rel, &old.join(rel), copy) {
+            Ok(saved) => log::warn!(
+                "{} in the old folder is newer than its copy: saved as {}",
+                old.join(rel).display(),
+                saved.display()
+            ),
+            Err(why) => {
+                log::warn!("keeping the old data folder {}: {why}", old.display());
+                return Some(MoveOutcome::Kept { old, reason: why });
+            }
+        }
+    }
+    let backed_up = aside.len();
     for attempt in 1..=CLEANUP_TRIES {
         if remove_owned(&old, &set) == 0 {
             // What is left is not Arctic's (or the pointer in the default folder): never deleted.
@@ -1024,6 +1144,7 @@ pub fn finish_move(root: &Path) -> Option<MoveOutcome> {
                     files,
                     bytes,
                     outside: outside_game_folders(root),
+                    backed_up,
                 });
             }
             let reason = format!(
@@ -1386,21 +1507,147 @@ mod tests {
         ));
     }
 
+    /// A finished move with the old process still saving: `profiles.json` rewritten in the old
+    /// folder after the last pass.
+    fn moved_then_saved(tmp: &Path) -> (PathBuf, PathBuf) {
+        let default = tmp.join("default");
+        data(&default);
+        let to = tmp.join("D/Arctic");
+        move_data(&default, &default, &to, &|_, _| {}).unwrap();
+        (default, to)
+    }
+
     #[test]
-    fn old_state_files_newer_than_the_note_never_keep_the_old_folder() {
+    fn an_old_state_file_newer_than_the_copy_is_saved_aside_and_the_old_folder_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (default, to) = moved_then_saved(tmp.path());
+        fs::write(default.join("profiles.json"), b"{\"late\":1}").unwrap();
+        set_mtime(
+            &default.join("profiles.json"),
+            later(&to.join("profiles.json")),
+        );
+        // A name already taken in the backup folder is not overwritten.
+        fs::create_dir_all(to.join(BACKUP_DIR)).unwrap();
+        fs::write(to.join(BACKUP_DIR).join("profiles.json"), b"earlier").unwrap();
+        let Some(MoveOutcome::Removed { backed_up, .. }) = finish_move(&to) else {
+            panic!("not removed");
+        };
+        assert_eq!(backed_up, 1);
+        assert!(!default.join("profiles.json").exists());
+        assert_eq!(
+            fs::read(to.join(BACKUP_DIR).join("profiles.json")).unwrap(),
+            b"earlier"
+        );
+        assert_eq!(
+            fs::read(to.join(BACKUP_DIR).join("profiles.json.1")).unwrap(),
+            b"{\"late\":1}"
+        );
+    }
+
+    #[test]
+    fn a_state_file_missing_from_the_copy_is_saved_aside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (default, to) = moved_then_saved(tmp.path());
+        let rel = Path::new("profiles/default/instances/vanilla/instance.json");
+        fs::write(default.join(rel), b"{\"id\":\"vanilla\"}").unwrap();
+        let Some(MoveOutcome::Removed { backed_up, .. }) = finish_move(&to) else {
+            panic!("not removed");
+        };
+        assert_eq!(backed_up, 1);
+        assert_eq!(
+            fs::read(to.join(BACKUP_DIR).join(rel)).unwrap(),
+            b"{\"id\":\"vanilla\"}"
+        );
+        assert!(!default.join(rel).exists());
+    }
+
+    #[test]
+    fn a_state_file_not_newer_than_the_copy_is_not_saved_aside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (default, to) = moved_then_saved(tmp.path());
+        fs::write(default.join("profiles.json"), b"{\"older\":1}").unwrap();
+        set_mtime(
+            &default.join("profiles.json"),
+            SystemTime::UNIX_EPOCH + Duration::from_secs(5000),
+        );
+        let Some(MoveOutcome::Removed { backed_up, .. }) = finish_move(&to) else {
+            panic!("not removed");
+        };
+        assert_eq!(backed_up, 0);
+        assert!(!to.join(BACKUP_DIR).exists());
+        assert!(!default.join("profiles.json").exists());
+    }
+
+    #[test]
+    fn a_state_file_that_cannot_be_saved_aside_keeps_the_old_folder_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (default, to) = moved_then_saved(tmp.path());
+        fs::write(default.join("profiles.json"), b"{\"late\":1}").unwrap();
+        set_mtime(
+            &default.join("profiles.json"),
+            later(&to.join("profiles.json")),
+        );
+        let failing = |_: &Path, _: &Path| -> io::Result<u64> { Err(busy()) };
+        let Some(MoveOutcome::Kept { reason, .. }) = finish_move_with(&to, &failing) else {
+            panic!("not kept");
+        };
+        assert!(reason.contains("profiles.json"), "{reason}");
+        assert_eq!(
+            fs::read(default.join("profiles.json")).unwrap(),
+            b"{\"late\":1}"
+        );
+        assert!(default.join("shared/libraries/a/lib.jar").exists());
+        assert!(move_pending(&to));
+        // The next start, with a working copy, finishes it.
+        assert!(matches!(
+            finish_move(&to),
+            Some(MoveOutcome::Removed { backed_up: 1, .. })
+        ));
+    }
+
+    #[test]
+    fn an_instance_deleted_during_the_move_does_not_come_back_in_the_copy() {
         let tmp = tempfile::tempdir().unwrap();
         let default = tmp.path().join("default");
         data(&default);
+        let dir = default.join("profiles/default/instances/gone");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("instance.json"), b"{\"id\":\"gone\"}").unwrap();
         let to = tmp.path().join("D/Arctic");
-        move_data(&default, &default, &to, &|_, _| {}).unwrap();
-        // The old process saved its settings after the note was written.
-        let note = to.join(CLEANUP_FILE);
-        set_mtime(&default.join("profiles.json"), later(&note));
+        let copy = |from: &Path, dst: &Path| {
+            let n = fs::copy(from, dst)?;
+            if from.ends_with("lib.jar") {
+                fs::remove_dir_all(&dir).unwrap();
+            }
+            Ok(n)
+        };
+        move_data_with(&default, &default, &to, &|_, _| {}, &quick(&copy)).unwrap();
+        assert!(
+            !to.join("profiles/default/instances/gone/instance.json")
+                .exists()
+        );
         assert!(matches!(
             finish_move(&to),
             Some(MoveOutcome::Removed { .. })
         ));
-        assert!(!default.join("profiles.json").exists());
+    }
+
+    #[test]
+    fn state_files_in_non_utf8_named_folders_are_found() {
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let tmp = tempfile::tempdir().unwrap();
+            let name = std::ffi::OsStr::from_bytes(b"inst-\xff");
+            let dir = tmp.path().join("instances").join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("instance.json"), b"{}").unwrap();
+            let found = state_files(tmp.path());
+            assert!(
+                found.contains(&Path::new("instances").join(name).join("instance.json")),
+                "{found:?}"
+            );
+        }
     }
 
     #[test]
@@ -1503,6 +1750,13 @@ mod tests {
         let (default, to) = stopped_move(tmp.path());
         let ro = default.join("shared/ro.dat");
         fs::write(&ro, b"old").unwrap();
+        // Root (and Windows) can write to a read-only file: the test would pass vacuously.
+        read_only(&ro, true);
+        let writable = fs::OpenOptions::new().write(true).open(&ro).is_ok();
+        read_only(&ro, false);
+        if writable {
+            return;
+        }
         set_mtime(&ro, SystemTime::UNIX_EPOCH + Duration::from_secs(5000));
         read_only(&ro, true);
         // First resume copies it (and the locked file); a second skips both.

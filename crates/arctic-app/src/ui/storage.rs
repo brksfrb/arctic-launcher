@@ -439,6 +439,7 @@ impl ArcticApp {
                 files,
                 bytes,
                 outside,
+                backed_up,
                 ..
             } => {
                 let mut body = tf!(
@@ -446,6 +447,14 @@ impl ArcticApp {
                     n = files,
                     size = format_bytes(bytes)
                 );
+                if backed_up > 0 {
+                    body.push('\n');
+                    body.push_str(&tf!(
+                        "settings.n_newer_settings_files_saved_in_old_state_backup",
+                        n = backed_up,
+                        to = to
+                    ));
+                }
                 if !outside.is_empty() {
                     body.push('\n');
                     body.push_str(t!(
