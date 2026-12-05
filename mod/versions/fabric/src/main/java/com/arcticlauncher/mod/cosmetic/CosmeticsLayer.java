@@ -246,12 +246,8 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 //#if MC < 1.21.2
 	/** Whether the cape is drawn: the player shows it, and no elytra (drawn with the cape's texture) covers it. */
 	private static boolean showCape(AbstractClientPlayer player) {
-		//#if MC >= 1.14
 		return player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE)
-				&& player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() != net.minecraft.world.item.Items.ELYTRA;
-		//#else
-		return player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE);
-		//#endif
+				&& !PlayerWings.hasElytra(player);
 	}
 
 	/**
@@ -314,6 +310,25 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 	}
 	//#endif
 //#endif
+
+	/** Called inside the vanilla wing pass, using the same body matrix and lighting. */
+	//#if MC >= 1.21.9
+	public static void drawElytra(PoseStack pose, SubmitNodeCollector output, int light,
+			com.arcticlauncher.client.looks.Looks.Elytra wings, float spread, boolean crouching) {
+		Canvas canvas = new Canvas(output);
+	//#elif MC >= 1.15
+	public static void drawElytra(PoseStack pose, MultiBufferSource output, int light,
+			com.arcticlauncher.client.looks.Looks.Elytra wings, float spread, boolean crouching) {
+		Canvas canvas = new Canvas(output);
+	//#else
+	public static void drawElytra(com.arcticlauncher.client.looks.Looks.Elytra wings, float spread, boolean crouching) {
+		Canvas canvas = new Canvas(() -> {});
+		PoseStack pose = new PoseStack();
+		int light = 0;
+	//#endif
+		canvas.base(pose, com.arcticlauncher.mod.GfxImpl.look(wings.texture),
+				xf -> wings.model.emit(xf, light, spread, crouching));
+	}
 
 	/** Where the quads go: a submit collector, or the buffers of the render types. */
 	private interface Emit {
@@ -426,7 +441,7 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 			com.arcticlauncher.client.looks.Fit fit = look.fit(worn);
 			MeshModels.Baked sculpted = MeshModels.get(worn);
 			if (sculpted != null) {
-				drawMesh(pose, canvas, light, sculpted, fit);
+				drawMesh(pose, canvas, light, sculpted, fit, showCape);
 				continue;
 			}
 			CosmeticModels.Baked baked = CosmeticModels.get(worn);
@@ -492,9 +507,12 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 	}
 
 	/** A sculpted cosmetic: each part it follows, its idle animation (at rest when motion is frozen), and its glow. */
-	private void drawMesh(PoseStack pose, Canvas canvas, int light, MeshModels.Baked sculpted, com.arcticlauncher.client.looks.Fit fit) {
+	private void drawMesh(PoseStack pose, Canvas canvas, int light, MeshModels.Baked sculpted, com.arcticlauncher.client.looks.Fit fit, boolean showCape) {
 		boolean animate = !ArcticClient.config().reduceCapeMotion;
 		for (com.arcticlauncher.client.looks.MeshDraw.Group group : sculpted.groups) {
+			if (group.attach == Attach.CAPE && !showCape) {
+				continue;
+			}
 			pose.pushPose();
 			place(part(group.attach), pose);
 			fit(pose, fit);
