@@ -1640,7 +1640,10 @@ mod tests {
             let tmp = tempfile::tempdir().unwrap();
             let name = std::ffi::OsStr::from_bytes(b"inst-\xff");
             let dir = tmp.path().join("instances").join(name);
-            fs::create_dir_all(&dir).unwrap();
+            // macOS (APFS/HFS+) rejects non-UTF-8 names with EILSEQ; nothing to test there.
+            if fs::create_dir_all(&dir).is_err() {
+                return;
+            }
             fs::write(dir.join("instance.json"), b"{}").unwrap();
             let found = state_files(tmp.path());
             assert!(
