@@ -293,15 +293,16 @@ impl ArcticApp {
     }
 }
 
-// Required updates retain their dedicated overlay; normal automatic updates stay quiet.
+// Required updates retain their dedicated overlay. Downloading stays quiet with auto-install,
+// but an installed update or a retryable failure is always surfaced.
 fn update_banner_visible(state: &UpdateState, auto_install: bool) -> bool {
     match state {
         UpdateState::Available { info, dismissed } => !info.required && !dismissed,
         UpdateState::Installing { info, .. } => !info.required && !auto_install,
-        UpdateState::Installed { required } => !required && !auto_install,
+        UpdateState::Installed { required } => !required,
         UpdateState::Failed {
             retry: Some(info), ..
-        } => !info.required && !auto_install,
+        } => !info.required,
         _ => false,
     }
 }
@@ -326,20 +327,29 @@ mod tests {
 
     #[test]
     fn normal_install_banners_follow_auto_install_setting() {
-        for state in [
-            UpdateState::Installing {
-                info: info(false),
-                done: 0,
-                total: 1,
-            },
-            UpdateState::Installed { required: false },
-            UpdateState::Failed {
-                error: "failed".into(),
-                retry: Some(info(false)),
-            },
-        ] {
-            assert!(!update_banner_visible(&state, true));
-            assert!(update_banner_visible(&state, false));
+        let state = UpdateState::Installing {
+            info: info(false),
+            done: 0,
+            total: 1,
+        };
+        assert!(!update_banner_visible(&state, true));
+        assert!(update_banner_visible(&state, false));
+    }
+
+    #[test]
+    fn installed_and_retryable_failed_banners_show_regardless_of_auto_install() {
+        for auto in [false, true] {
+            assert!(update_banner_visible(
+                &UpdateState::Installed { required: false },
+                auto
+            ));
+            assert!(update_banner_visible(
+                &UpdateState::Failed {
+                    error: "failed".into(),
+                    retry: Some(info(false)),
+                },
+                auto
+            ));
         }
     }
 
