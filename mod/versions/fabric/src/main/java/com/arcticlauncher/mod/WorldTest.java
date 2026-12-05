@@ -935,7 +935,7 @@ final class WorldTest {
 		showCapePreview(id);
 		com.arcticlauncher.client.looks.Preset preset = ArcticClient.looks().preset(presetId);
 		String hash = preset == null ? null : still ? preset.still : preset.texture;
-		if (hash == null || !ArcticClient.looks().texture(hash)) {
+		if (!"none".equals(id) && (hash == null || !ArcticClient.looks().texture(hash))) {
 			if (attempt >= 100) {
 				ArcticMod.LOG.error("worldtest: FAILED cape {} did not load", id);
 				capeStep(ids, index + 1, 0);
@@ -944,7 +944,7 @@ final class WorldTest {
 			}
 			return;
 		}
-		ArcticMod.LOG.info("worldtest: cape {} ready with {} frames", id, still ? 1 : preset.frames);
+		ArcticMod.LOG.info("worldtest: cape {} ready with {} frames", id, still || preset == null ? 1 : preset.frames);
 		boolean flight = Boolean.getBoolean("arctic.capeflight");
 		if (flight) {
 			command("tp @s 0 300 0");
