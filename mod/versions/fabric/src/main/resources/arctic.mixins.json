@@ -17,6 +17,7 @@
 		"EditBoxMixin",<% } %>
 <% if (widgets13) { %>		"ScreenButtonsAccess",
 <% } %>		"AbstractClientPlayerMixin",
+		"ElytraLayerMixin",
 		"FontMaskMixin",
 		"ServerFontDefinitionMixin",
 		"ServerFontFileMixin",<% if (serverFontPackSource) { %>

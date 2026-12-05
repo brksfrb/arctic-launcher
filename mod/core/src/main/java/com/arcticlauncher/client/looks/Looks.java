@@ -131,6 +131,8 @@ public final class Looks {
 	private final Map<String, Integer> ready = new ConcurrentHashMap<String, Integer>();
 	/** Hashes known to be capes, which may be animated. */
 	private final Set<String> capes = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+	private final Set<String> externalCapes = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+	private final ConcurrentHashMap<String, ElytraDesign> wings = new ConcurrentHashMap<>();
 	private final Set<String> loading = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 	/** Bumped whenever something the menu shows changes. */
 	private final AtomicInteger version = new AtomicInteger();
@@ -517,6 +519,7 @@ public final class Looks {
 
 	/** A cape from somewhere other than Arctic's server (OptiFine's): registered, never downloaded from the server. */
 	void adoptCape(String hash, byte[] png) {
+		externalCapes.add(hash);
 		capes.add(hash);
 		loading.add(hash);
 		platform.registerTexture(hash, CapeFormat.withElytra(png), true);
@@ -727,6 +730,77 @@ public final class Looks {
 		return false;
 	}
 
+	/** OptiFine capes retain their existing vanilla elytra texture path. */
+	public boolean externalCape(String hash) {
+		return hash != null && externalCapes.contains(hash);
+	}
+
+	public static final class Elytra {
+		public final ElytraModel model;
+		public final String texture;
+
+		Elytra(ElytraModel model, String texture) {
+			this.model = model;
+			this.texture = texture;
+		}
+	}
+
+	/**
+	 * Resolve a single replacement for either a local or a remote wearer. Until both textures
+	 * are ready the adapter leaves its vanilla wing pass alone.
+	 */
+	public Elytra elytra(UUID player, boolean showCape, boolean equipped) {
+		if (player == null || !showCape || !equipped) {
+			return null;
+		}
+		Look look = lookFor(player);
+		if (look == null) {
+			return null;
+		}
+		// A modeled cape takes the same priority here as it does when the chest slot is empty.
+		for (String id : look.cosmetics) {
+			ElytraDesign design = ElytraDesign.forCosmetic(id);
+			Cosmetics.Item cape = design == null ? null : cosmetics.drawable(id);
+			if (cape != null && cape.texture != null) {
+				String key = "elytra/" + id + "/" + cape.texture;
+				return elytra(cape.texture, key, design);
+			}
+		}
+		String hash = look.cape;
+		if (externalCape(hash) || !texture(hash)) {
+			return null;
+		}
+		return elytra(hash, "elytra/" + hash, null);
+	}
+
+	private Elytra elytra(String hash, String key, ElytraDesign cosmetic) {
+		if (isReady(key)) {
+			ElytraDesign design = cosmetic == null ? wings.get(hash) : cosmetic;
+			String texture = cosmetic == null ? "elytra/" + frame(hash) : key;
+			return design == null ? null : new Elytra(design.model, texture);
+		}
+		if (loading.add(key)) {
+			textureWorker.execute(() -> loadElytra(hash, key, cosmetic));
+		}
+		return null;
+	}
+
+	private void loadElytra(String hash, String key, ElytraDesign cosmetic) {
+		try {
+			byte[] png = AssetCache.get(hash, () -> Http.get(baseUrl + "/v1/textures/" + hash + ".png", null));
+			java.awt.image.BufferedImage image = ElytraDesign.decode(png);
+			ElytraDesign design = cosmetic == null ? ElytraDesign.forArt(hash, presetFor(hash), image) : cosmetic;
+			byte[] atlas = design.atlas(cosmetic == null ? image : ElytraDesign.cosmeticFaces(image));
+			if (cosmetic == null) {
+				wings.put(hash, design);
+			}
+			platform.registerTexture(key, atlas, true);
+		} catch (Exception e) {
+			platform.log(false, "elytra " + hash + ": " + e);
+			worker.schedule(() -> loading.remove(key), RETRY_MS, TimeUnit.MILLISECONDS);
+		}
+	}
+
 	/** The adapter registered a texture (with its frames); it can be drawn now. */
 	public void textureReady(String hash, int frames) {
 		ready.put(hash, Math.max(1, frames));
@@ -748,8 +822,11 @@ public final class Looks {
 			return hash + "/0";
 		}
 		Integer fps = capeFps.get(hash);
-		return hash + "/" + capeFrameAt(System.currentTimeMillis(), frames,
-				fps == null ? DEFAULT_CAPE_FPS : fps);
+		if (fps == null) {
+			ElytraDesign design = ElytraDesign.forHash(hash);
+			fps = design == null ? DEFAULT_CAPE_FPS : design.fps;
+		}
+		return hash + "/" + capeFrameAt(System.currentTimeMillis(), frames, fps);
 	}
 
 	/** Scale milliseconds before dividing so fractional frame durations do not accumulate drift. */
@@ -795,7 +872,7 @@ public final class Looks {
 				throw new java.io.IOException("not a " + (cape ? "cape" : "skin") + Lang.t("looks.sized_png")); // i18n-ignore: diagnostics, read by support
 			}
 			// Old 64x32 skins into the layout the player model reads (Minecraft does this for its own downloads).
-			platform.registerTexture(hash, cape ? CapeFormat.withElytra(png) : SkinFormat.modern(png), cape);
+			platform.registerTexture(hash, cape ? png : SkinFormat.modern(png), cape);
 		} catch (Exception e) {
 			platform.log(false, "texture " + hash + ": " + e);
 			worker.schedule(new Runnable() {
