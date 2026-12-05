@@ -175,6 +175,11 @@ impl ArcticApp {
                             .small()
                             .color(p.muted),
                     );
+                    ui.label(
+                        RichText::new(t!("instances.vanilla_try_fabric"))
+                            .small()
+                            .color(p.muted),
+                    );
                 }
                 ui.add_space(14.0);
                 crate::widgets::row(ui, |ui| {

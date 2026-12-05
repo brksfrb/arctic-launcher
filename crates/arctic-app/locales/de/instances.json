@@ -432,6 +432,7 @@
   "instances.hub.install_compatible": "Kompatible Projekte installieren",
   "instances.hub.partially_compatible": "Teilweise kompatibel",
   "instances.hub.modpacks_create_instances": "Jedes Modpack erstellt eine eigene Instanz.",
-  "instances.vanilla_stays_vanilla": "Vanilla bleibt Vanilla, ohne den Arctic Client. Kosmetik, Abzeichen und Play Together brauchen ihn: Spiele die Arctic-Instanz oder eine Fabric-Instanz mit eingeschaltetem Arctic Client.",
+  "instances.vanilla_stays_vanilla": "Vanilla bleibt Vanilla: ohne Arctic Client, ohne Leistungsmods und ohne Shader. Kosmetik, Abzeichen und Play Together brauchen den Client: Spiele die Arctic-Instanz oder eine Fabric-Instanz mit Arctic Client.",
+  "instances.vanilla_try_fabric": "Leistungsmods oder Shader gewünscht? Erstelle eine Fabric-Instanz.",
   "instances.the_arctic_instance_always_plays_with_the_client": "In der Arctic-Instanz immer an: Arctics Menüs, HUD und Looks im Spiel. Für eigene Mods erstelle eine Fabric-Instanz."
 }

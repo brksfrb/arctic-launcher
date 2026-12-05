@@ -26,12 +26,15 @@ impl LaunchSteps {
     pub fn from_instance(instance: &Instance) -> Self {
         let explicit = instance.loader.kind().is_some();
         // Vanilla with the client or the performance mods launches on Fabric.
-        let loader = explicit || instance.arctic_mod || instance.performance || instance.shaders;
+        let loader = explicit
+            || (!instance.is_plain_vanilla()
+                && (instance.arctic_mod || instance.performance || instance.shaders));
         let forge = matches!(
             instance.loader,
             Loader::Forge { .. } | Loader::NeoForge { .. }
         );
-        let mods = instance.performance || instance.shaders || !instance.extras.is_empty();
+        let mods = !instance.is_plain_vanilla()
+            && (instance.performance || instance.shaders || !instance.extras.is_empty());
         Self {
             loader,
             mods,
@@ -370,6 +373,11 @@ mod tests {
         pure.performance = false;
         pure.shaders = false;
         let steps = LaunchSteps::from_instance(&pure);
+        assert!(!steps.loader && !steps.mods && !steps.forge);
+
+        let mut stale = Instance::arctic_default();
+        stale.builtin = false;
+        let steps = LaunchSteps::from_instance(&stale);
         assert!(!steps.loader && !steps.mods && !steps.forge);
 
         let mut forge = Instance::arctic_default();

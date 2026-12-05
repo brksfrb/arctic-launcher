@@ -86,7 +86,9 @@ impl Tasks {
         let mut shaders_switched_on = false;
         if kind == PackKind::Shader {
             match instance.loader.kind() {
-                // The Vanilla instance gets Iris through its shader switch.
+                // Plain Vanilla has no shader support: the pack is only stored.
+                None if instance.is_plain_vanilla() => {}
+                // The Arctic instance gets Iris through its shader switch.
                 None => {
                     shaders_switched_on = !instance.shaders;
                     if shaders_switched_on {

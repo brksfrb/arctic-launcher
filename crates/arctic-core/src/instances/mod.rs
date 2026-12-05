@@ -223,6 +223,12 @@ impl Instance {
         }
     }
 
+    /// A plain Vanilla instance: not the built-in Arctic one and without a loader. It runs the
+    /// real vanilla jar, with no client, performance mods, shaders or extras, and never Fabric.
+    pub fn is_plain_vanilla(&self) -> bool {
+        !self.builtin && self.loader.kind().is_none()
+    }
+
     /// Whether the player gets an Arctic Client switch for this instance: not on the Arctic
     /// instance (always on) nor on Vanilla ones (Vanilla stays vanilla); loaders keep theirs.
     pub fn has_arctic_switch(&self) -> bool {
@@ -239,9 +245,16 @@ impl Instance {
     }
 
     /// Makes the stored flags match what the instance is: the Arctic instance always has the
-    /// client and follows the Play tab, plain Vanilla never has the client.
+    /// client and follows the Play tab, plain Vanilla never has the client, performance mods,
+    /// shaders or extras.
     pub fn normalize(&mut self) {
         self.arctic_mod = self.arctic_client();
+        if self.is_plain_vanilla() {
+            // Older launchers switched Performance on for Vanilla, which ran Fabric underneath.
+            self.performance = false;
+            self.shaders = false;
+            self.extras.clear();
+        }
         if self.builtin {
             self.version = None;
         }
@@ -301,6 +314,7 @@ pub fn create(dirs: &DataDirs, name: &str, game_version: &str, loader: Loader) -
             "instance names must be 1-{MAX_NAME_LEN} characters"
         )));
     }
+    let modded = loader.kind().is_some();
     let instance = Instance {
         id: unique_id(dirs, name),
         name: name.to_owned(),
@@ -311,7 +325,8 @@ pub fn create(dirs: &DataDirs, name: &str, game_version: &str, loader: Loader) -
         arctic_mod: true,
         java_path: None,
         jvm_args: String::new(),
-        performance: true,
+        // Plain Vanilla stays vanilla; the other loaders get the performance mods.
+        performance: modded,
         shaders: false,
         extras: Vec::new(),
         own_settings: false,
@@ -611,6 +626,57 @@ pub fn list_custom(dirs: &DataDirs) -> Result<Vec<Instance>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_vanilla_instances_are_pure_and_loaders_keep_performance() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path().join("data"));
+        for game in ["1.8.9", "26.3"] {
+            let v = create(&dirs, &format!("V {game}"), game, Loader::Vanilla).unwrap();
+            assert!(v.is_plain_vanilla() && !v.builtin);
+            assert!(!v.performance && !v.shaders && !v.arctic_mod && v.extras.is_empty());
+            let saved = read(&dirs, &v.id).unwrap().unwrap();
+            assert!(!saved.performance && !saved.shaders);
+        }
+        let fabric = create(
+            &dirs,
+            "F",
+            "1.21.11",
+            Loader::new(Some(crate::loaders::LoaderKind::Fabric), "0.18.0".into()),
+        )
+        .unwrap();
+        assert!(fabric.performance && fabric.arctic_mod && !fabric.is_plain_vanilla());
+    }
+
+    #[test]
+    fn old_vanilla_flags_are_normalized_off_but_arctic_and_loaders_keep_theirs() {
+        let mut old = Instance::arctic_default();
+        old.builtin = false;
+        old.performance = true;
+        old.shaders = true;
+        old.extras.push("wavey-capes".into());
+        let old = old.normalized();
+        assert!(old.is_plain_vanilla() && matches!(old.loader, Loader::Vanilla));
+        assert!(!old.performance && !old.shaders && !old.arctic_mod && old.extras.is_empty());
+        assert_eq!(
+            crate::arctic_mod::brand_flag(&old).as_deref(),
+            Some("-Darctic.brand=vanilla")
+        );
+
+        let mut arctic = Instance::arctic_default();
+        arctic.shaders = true;
+        arctic.extras.push("x".into());
+        let arctic = arctic.normalized();
+        assert!(arctic.builtin && arctic.performance && arctic.shaders && arctic.arctic_mod);
+        assert_eq!(arctic.extras.len(), 1);
+
+        let mut fabric = Instance::arctic_default();
+        fabric.builtin = false;
+        fabric.loader = Loader::new(Some(crate::loaders::LoaderKind::Fabric), "0.18.0".into());
+        fabric.shaders = true;
+        let fabric = fabric.normalized();
+        assert!(fabric.performance && fabric.shaders);
+    }
 
     #[test]
     fn removed_instances_are_listed_restored_and_deleted() {

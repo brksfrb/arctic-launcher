@@ -259,8 +259,18 @@ impl ArcticApp {
             self.quick_tips.instance_section = None;
         }
         self.arctic_mod_card(ui, instance);
-        self.performance_card(ui, instance);
-        self.extras_card(ui, instance);
+        if instance.is_plain_vanilla() {
+            // Vanilla stays vanilla: no performance mods, shaders or extras.
+            let p = self.palette();
+            ui.add_space(12.0);
+            theme::card(p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(t!("instances.vanilla_try_fabric")).color(p.muted));
+            });
+        } else {
+            self.performance_card(ui, instance);
+            self.extras_card(ui, instance);
+        }
         self.settings_card(ui, instance);
         ui.add_space(12.0);
         theme::card(p).show(ui, |ui| {

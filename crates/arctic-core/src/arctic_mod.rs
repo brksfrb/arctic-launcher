@@ -516,9 +516,8 @@ pub fn jvm_flag() -> Option<String> {
         .map(|url| format!("-Darctic.cosmetics.url={url}"))
 }
 
-/// JVM flag making a truly mod-free Vanilla instance tell servers it's vanilla. Such an
-/// instance still runs on Fabric underneath, whose "fabric" brand some anti-cheats take for a
-/// hacked client, and nothing else is loaded that a server could see.
+/// JVM flag making a truly mod-free Vanilla instance tell servers it's vanilla. Plain Vanilla
+/// instances run the real vanilla jar, so this only keeps the flag consistent for the client.
 ///
 /// Never set when anything is loaded: the built-in Arctic instance, the Arctic Client,
 /// performance mods, shaders, extras or a loader. Those send the real loader brand
