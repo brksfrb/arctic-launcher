@@ -236,6 +236,7 @@ pub enum Event {
     CapeGalleryShared(std::result::Result<(String, String), crate::gallery_tasks::ShareFail>),
     /// The review state of a shared cape (item id).
     CapeGalleryReview(String, Outcome<arctic_core::cosmetics::ReviewState>),
+    CapePngSaved(Outcome<Option<()>>),
     /// Any PNG, JPEG, WebP, or GIF opened inside the interactive cape cropper.
     CapeMakerFile(Outcome<Option<crate::ui::skins::cape_maker::CapeMakerSource>>),
     /// Final encoded custom cape PNG strip built from the cape maker.

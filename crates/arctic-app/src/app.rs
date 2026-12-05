@@ -1373,6 +1373,7 @@ impl ArcticApp {
             | Event::CapeGalleryReported(..)
             | Event::CapeGalleryShared(..)
             | Event::CapeGalleryReview(..)
+            | Event::CapePngSaved(..)
             | Event::CapeMakerFile(..)
             | Event::CapeMakerBuilt(..)) => self.on_skins_event(e),
             Event::CrashReportSent(result) => match result {

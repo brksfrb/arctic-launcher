@@ -32,6 +32,8 @@ pub(super) struct PresetClick {
     pub hovered: Option<String>,
     pub pick: Option<(Option<CapeChoice>, Option<String>)>,
     pub blocked: bool,
+    /// The card itself, for the menu.
+    pub card: Option<egui::Response>,
 }
 
 impl ArcticApp {
@@ -405,12 +407,20 @@ impl ArcticApp {
             let top = ui.cursor().top();
             self.arctic_capes(ui);
             self.minecraft_capes(ui);
-            // The OptiFine section rests on the panel's bottom edge: leftover height goes above it
-            // (its own height is last frame's, so it settles after one repaint).
+            // The OptiFine group rests on the panel's bottom edge when there is room left over;
+            // otherwise it simply follows the capes and the panel scrolls. The group's own
+            // height is last frame's (it settles after one repaint); the filler never makes the
+            // content taller than the viewport (one spacing and a little slack stay free).
             let id = egui::Id::new("optifine_section_height");
             let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
-            let used = ui.cursor().top() - top;
-            ui.add_space((ui.clip_rect().height() - used - last).max(0.0));
+            if last > 0.0 {
+                let used = ui.cursor().top() - top;
+                let slack = ui.spacing().item_spacing.y + 2.0;
+                let gap = ui.clip_rect().height() - used - last - slack;
+                if gap > 0.0 {
+                    ui.add_space(gap);
+                }
+            }
             let start = ui.cursor().top();
             self.optifine_capes(ui);
             let height = ui.cursor().top() - start;
@@ -442,8 +452,45 @@ impl ArcticApp {
             }
         }
         section_label(ui, p, t!("skins.optifine_capes_from_your_accounts"));
+        let found: Vec<(String, Vec<u8>)> = names
+            .iter()
+            .filter_map(|n| match self.skins.optifine.get(n) {
+                Some(Ok(Some(png))) => Some((n.clone(), png.clone())),
+                _ => None,
+            })
+            .collect();
+        let mut pick: Option<Vec<u8>> = None;
+        let mut blocked = false;
+        if found.is_empty() {
+            ui.label(
+                RichText::new(t!("skins.no_optifine_cape_found_for_your_accounts")).color(p.muted),
+            );
+        } else {
+            let worn_cape = self.catalog_state().and_then(|s| s.look.cape.clone());
+            let can_wear = self.arctic_state().is_some();
+            let ctx = ui.ctx().clone();
+            let now = ui.input(|i| i.time);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(GAP, GAP);
+                for (name, png) in &found {
+                    let key = format!("ofcape:{name}");
+                    let tex = self.cape_card_texture(&ctx, &key, None, now);
+                    let hash = arctic_core::cosmetics::texture_hash(png);
+                    let active = worn_cape.as_deref() == Some(hash.as_str());
+                    let r = cape_card(ui, p, tex, Icon::Close, name, None, active);
+                    if r.clicked() && !active {
+                        if can_wear {
+                            pick = Some(png.clone());
+                        } else {
+                            blocked = true;
+                        }
+                    }
+                }
+            });
+        }
+        ui.add_space(6.0);
         let mut look_up = false;
-        ui.horizontal_centered(|ui| {
+        ui.horizontal(|ui| {
             let edit = ui.add(
                 widgets::text_field(&mut self.skins.optifine_name)
                     .hint_text(t!("skins.look_up_another_name"))
@@ -467,44 +514,6 @@ impl ArcticApp {
                 self.tasks.optifine_cape(name);
             }
         }
-        ui.add_space(6.0);
-        let found: Vec<(String, Vec<u8>)> = names
-            .iter()
-            .filter_map(|n| match self.skins.optifine.get(n) {
-                Some(Ok(Some(png))) => Some((n.clone(), png.clone())),
-                _ => None,
-            })
-            .collect();
-        if found.is_empty() {
-            ui.label(
-                RichText::new(t!("skins.no_optifine_cape_found_for_your_accounts")).color(p.muted),
-            );
-            ui.add_space(12.0);
-            return;
-        }
-        let worn_cape = self.catalog_state().and_then(|s| s.look.cape.clone());
-        let can_wear = self.arctic_state().is_some();
-        let ctx = ui.ctx().clone();
-        let now = ui.input(|i| i.time);
-        let mut pick: Option<Vec<u8>> = None;
-        let mut blocked = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(GAP, GAP);
-            for (name, png) in &found {
-                let key = format!("ofcape:{name}");
-                let tex = self.cape_card_texture(&ctx, &key, None, now);
-                let hash = arctic_core::cosmetics::texture_hash(png);
-                let active = worn_cape.as_deref() == Some(hash.as_str());
-                let r = cape_card(ui, p, tex, Icon::Close, name, None, active);
-                if r.clicked() && !active {
-                    if can_wear {
-                        pick = Some(png.clone());
-                    } else {
-                        blocked = true;
-                    }
-                }
-            }
-        });
         ui.add_space(12.0);
         if let Some(png) = pick {
             self.wear_cape_image(png);
@@ -688,6 +697,7 @@ impl ArcticApp {
                 out.blocked = true;
             }
         }
+        out.card = Some(r);
         out
     }
 
