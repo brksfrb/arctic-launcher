@@ -436,7 +436,7 @@ impl ArcticApp {
             ui,
             p,
             t!("play.add_your_account"),
-            t!("play.sign_in_with_the_microsoft_account_that_owns"),
+            t!("accounts.onboarding_pick"),
         );
         ui.add_space(12.0);
         if let Some(account) = self.accounts.active() {
@@ -461,6 +461,19 @@ impl ArcticApp {
             }
             return;
         }
+        if option_tile(
+            ui,
+            p,
+            Icon::Star,
+            t!("accounts.arctic_account"),
+            t!("accounts.arctic_account_tile"),
+            true,
+            false,
+        ) {
+            self.arctic.error = None;
+            self.add_account = AddAccount::Arctic(crate::ui::ArcticStep::Create);
+        }
+        ui.add_space(6.0);
         let note = if self.msa_configured {
             t!("play.opens_your_browser_or_gives_you_a_code_to")
         } else {
@@ -469,17 +482,34 @@ impl ArcticApp {
         if option_tile(
             ui,
             p,
-            Icon::User,
-            t!("play.add_account"),
+            Icon::External,
+            "Microsoft",
             note,
-            self.msa_configured || cfg!(feature = "offline-accounts"),
+            self.msa_configured,
             false,
         ) {
-            self.add_account = AddAccount::Choose;
+            self.start_login(true);
+        }
+        #[cfg(feature = "offline-accounts")]
+        {
+            ui.add_space(6.0);
+            if option_tile(
+                ui,
+                p,
+                Icon::User,
+                t!("accounts.play_as_a_guest"),
+                t!("accounts.guest_tile"),
+                true,
+                false,
+            ) {
+                self.add_account = AddAccount::Offline {
+                    name: String::new(),
+                };
+            }
         }
         ui.add_space(8.0);
         ui.label(
-            RichText::new(t!("play.your_sign_in_stays_on_this_pc_encrypted"))
+            RichText::new(t!("accounts.sign_ins_stay_here"))
                 .small()
                 .color(p.muted),
         );

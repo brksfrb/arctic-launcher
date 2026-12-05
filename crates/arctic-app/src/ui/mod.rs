@@ -2,6 +2,8 @@
 
 mod about;
 mod accounts;
+mod arctic;
+pub use arctic::{ArcticStep, ArcticUi};
 mod bedrock;
 pub use bedrock::BedrockUi;
 mod client_style;

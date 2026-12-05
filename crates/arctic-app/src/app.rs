@@ -106,6 +106,8 @@ pub enum AddAccount {
         device_code: Option<DeviceCode>,
         browser: bool,
     },
+    /// Signing in to, creating, or naming in the Arctic account.
+    Arctic(crate::ui::ArcticStep),
     Failed(String),
 }
 
@@ -166,6 +168,8 @@ pub struct ArcticApp {
     pub(crate) manifest: ManifestState,
     pub(crate) installed: HashSet<String>,
     pub(crate) add_account: AddAccount,
+    /// The Arctic account: sign-in forms, the account card and sync.
+    pub(crate) arctic: crate::ui::ArcticUi,
     pub(crate) remove_confirm: Option<String>,
     /// Instance whose performance mods are about to be turned off (asks first).
     pub(crate) performance_off_confirm: Option<String>,
@@ -394,6 +398,7 @@ impl ArcticApp {
             instance: Instance::arctic_default(),
             manifest: ManifestState::Loading,
             add_account: AddAccount::Closed,
+            arctic: Default::default(),
             remove_confirm: None,
             performance_off_confirm: None,
             client_off_confirm: None,
@@ -527,6 +532,7 @@ impl ArcticApp {
         self.settings = data.settings;
         crate::i18n::set_language(&self.settings.language);
         self.accounts = data.accounts;
+        self.arctic = crate::ui::ArcticUi::load(&self.dirs);
         self.instance = data.instance;
         self.custom_instances = data.custom_instances;
         self.faces = data.faces;
@@ -1301,6 +1307,7 @@ impl ArcticApp {
             Event::ServerStatus(request, address, status) => {
                 self.on_server_status(ctx, request, address, status)
             }
+            Event::Arctic(event) => self.on_arctic(event, ctx),
             Event::Friends(result) => self.on_friends(result),
             Event::FriendDone(result) => self.on_friend_done(result),
             #[cfg(feature = "offline-accounts")]
@@ -1334,13 +1341,13 @@ impl ArcticApp {
                 self.bridge.set_login_status("waiting", None, None);
             }
             Event::AddOfflineFromGame(name) => {
-                if let Ok(account) = arctic_core::auth::offline::create(&name) {
+                // Outside an Arctic account a new offline name is a guest.
+                if let Ok(account) = arctic_core::auth::offline::guest(&name) {
                     self.toasts.push(
                         Kind::Success,
                         tf!("tasks.added", username = account.username),
-                        "Offline account, from the game",
+                        "Guest, from the game",
                     );
-                    self.offer_profile_link(&account);
                     self.accounts.upsert(account);
                     self.save_accounts();
                 }
