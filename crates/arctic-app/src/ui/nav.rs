@@ -193,7 +193,13 @@ impl ArcticApp {
                 ui.painter().text(
                     rect.left_center() + vec2(52.0, 10.0),
                     Align2::LEFT_CENTER,
-                    account.kind_label(),
+                    if account.arctic.is_some() {
+                        "Arctic"
+                    } else if account.guest {
+                        t!("accounts.guest")
+                    } else {
+                        account.kind_label()
+                    },
                     FontId::proportional(11.5),
                     p.muted,
                 );

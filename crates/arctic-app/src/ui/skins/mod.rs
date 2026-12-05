@@ -465,7 +465,8 @@ impl ArcticApp {
 
     /// Fetch the active account's look and catalog, or the public collection when signed out.
     fn request_skin_state(&mut self, force: bool) {
-        let Some(account) = self.accounts.active().cloned() else {
+        // A guest sees the public collection, like someone signed out.
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             if (force || self.skins.public_catalog.is_none()) && !self.skin_state_busy() {
                 self.request_public_catalog();
             }
