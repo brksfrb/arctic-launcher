@@ -286,8 +286,52 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 	}
 
 	//#if MC >= 1.9
-	public static void drawElytra(com.arcticlauncher.client.looks.Looks.Elytra wings, float spread, boolean crouching) {
-		submit(LegacyTextures.resolve("look:" + wings.texture), xf -> wings.model.emit(xf, 0, spread, crouching));
+	public static boolean hasGlint(AbstractClientPlayerEntity player) {
+		return player.getStack(net.minecraft.entity.EquipmentSlot.CHEST).hasEnchantmentGlint();
+	}
+
+	public static void drawElytra(com.arcticlauncher.client.looks.Looks.Elytra wings, com.arcticlauncher.client.looks.ElytraPose pose, boolean glint) {
+		java.util.function.Consumer<Xform> emit = xf -> wings.model.emit(xf, 0, pose);
+		submit(LegacyTextures.resolve("look:" + wings.texture), emit);
+		if (glint) {
+			glint(emit);
+		}
+	}
+
+	/** The enchantment shimmer over the wings, as vanilla's armor layer draws it. */
+	private static void glint(java.util.function.Consumer<Xform> emit) {
+		GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+		float age = (System.currentTimeMillis() % 3600000L) / 50f;
+		MinecraftClient.getInstance().getTextureManager().bindTexture(new Identifier("textures/misc/enchanted_item_glint.png"));
+		GL11.glEnable(GL11.GL_BLEND);
+		GL11.glDepthFunc(GL11.GL_EQUAL);
+		GL11.glDepthMask(false);
+		GL11.glDisable(GL11.GL_LIGHTING);
+		GL11.glDisable(GL11.GL_CULL_FACE);
+		GL11.glBlendFunc(GL11.GL_SRC_COLOR, GL11.GL_ONE);
+		for (int layer = 0; layer < 2; layer++) {
+			GL11.glColor4f(0.38f, 0.19f, 0.608f, 1f);
+			GL11.glMatrixMode(GL11.GL_TEXTURE);
+			GL11.glLoadIdentity();
+			GL11.glScalef(0.33333334f, 0.33333334f, 0.33333334f);
+			GL11.glRotatef(30f - layer * 60f, 0f, 0f, 1f);
+			GL11.glTranslatef(0f, age * (0.001f + layer * 0.003f) * 20f, 0f);
+			GL11.glMatrixMode(GL11.GL_MODELVIEW);
+			LegacyCosmetics.GlXform xf = new LegacyCosmetics.GlXform();
+			GL11.glPushMatrix();
+			GL11.glLoadIdentity();
+			GL11.glBegin(GL11.GL_QUADS);
+			try {
+				emit.accept(xf);
+			} finally {
+				GL11.glEnd();
+				GL11.glPopMatrix();
+			}
+		}
+		GL11.glMatrixMode(GL11.GL_TEXTURE);
+		GL11.glLoadIdentity();
+		GL11.glMatrixMode(GL11.GL_MODELVIEW);
+		GL11.glPopAttrib();
 	}
 	//#endif
 

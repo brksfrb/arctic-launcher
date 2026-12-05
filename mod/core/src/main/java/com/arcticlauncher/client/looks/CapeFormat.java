@@ -42,6 +42,27 @@ public final class CapeFormat {
 
 	private CapeFormat() {}
 
+	/**
+	 * A modeled cape's texture (its cube's front and back faces, 20 by 32 each at x 1 and x 43) as a
+	 * plain 64 by 32 cape with elytra art, so the elytra can wear it like any other cape.
+	 */
+	public static byte[] fromModeledCape(byte[] png) throws java.io.IOException {
+		BufferedImage in = ImageIO.read(new ByteArrayInputStream(png));
+		if (in == null || in.getWidth() < 63 || in.getHeight() < 33) {
+			throw new java.io.IOException("invalid modeled cape texture");
+		}
+		BufferedImage cape = new BufferedImage(BASE, BASE / 2, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = cape.createGraphics();
+		g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+		g.drawImage(in, CAPE_FRONT[0], CAPE_FRONT[1], CAPE_FRONT[0] + CAPE_FRONT[2], CAPE_FRONT[1] + CAPE_FRONT[3], 43, 1, 63, 33, null);
+		g.drawImage(in, CAPE_BACK[0], CAPE_BACK[1], CAPE_BACK[0] + CAPE_BACK[2], CAPE_BACK[1] + CAPE_BACK[3], 1, 1, 21, 33, null);
+		g.dispose();
+		BufferedImage out = withElytra(cape);
+		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+		ImageIO.write(out == null ? cape : out, "png", bytes);
+		return bytes.toByteArray();
+	}
+
 	/** The cape (as PNG) with elytra art; the input itself when it has some or isn't a cape. */
 	public static byte[] withElytra(byte[] png) {
 		try {

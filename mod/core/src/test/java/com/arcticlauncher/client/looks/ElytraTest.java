@@ -29,7 +29,6 @@ class ElytraTest {
 		Looks looks = new Looks(platform, config, "", "test");
 		Map<UUID, Look> players = field(looks, "players");
 		Set<String> loading = field(looks, "loading");
-		Map<String, ElytraDesign> wings = field(looks, "wings");
 		Set<String> external = field(looks, "externalCapes");
 		JsonObject outfit = new JsonObject();
 		outfit.add("arctic", new JsonPrimitive(true));
@@ -41,18 +40,15 @@ class ElytraTest {
 		players.put(SELF, wearing);
 		players.put(REMOTE, wearing);
 		loading.add(HASH);
-		loading.add("elytra/" + HASH);
 		assertNull(looks.elytra(REMOTE, true, true), "vanilla stays until the textures are ready");
 		looks.textureReady(HASH, 2);
-		assertNull(looks.elytra(REMOTE, true, true), "a loaded cape alone is insufficient");
 
-		wings.put(HASH, ElytraDesign.forArt(HASH, null, new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB)));
-		looks.textureReady("elytra/" + HASH, 2);
 		config.reduceCapeMotion = true;
 		Looks.Elytra replacement = looks.elytra(REMOTE, true, true);
 		assertNotNull(replacement);
-		assertEquals("elytra/" + looks.frame(HASH), replacement.texture);
-		assertEquals("elytra/" + HASH + "/0", replacement.texture);
+		assertEquals(looks.frame(HASH), replacement.texture, "the cape's own texture and frame");
+		assertEquals(HASH + "/0", replacement.texture);
+		assertSame(ElytraModel.VANILLA, replacement.model);
 		assertSame(replacement.model, looks.elytra(SELF, true, true).model);
 		assertNull(looks.elytra(REMOTE, false, true), "cape hidden in skin options");
 		assertNull(looks.elytra(REMOTE, true, false), "empty chest slot");
@@ -64,34 +60,65 @@ class ElytraTest {
 	}
 
 	@Test
-	void atlasSplitsTheMotifAndCarriesEveryFrameAndAnOpaqueTrim() throws Exception {
-		BufferedImage cape = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
-		for (int frame = 0; frame < 2; frame++) {
-			for (int y = 1; y <= 16; y++) {
-				for (int x = 1; x <= 10; x++) {
-					cape.setRGB(x, frame * 32 + y, x < 6 ? 0xffff0000 : (frame == 0 ? 0xff00ff00 : 0xff0000ff));
-				}
-			}
+	void theModelIsVanillasElytraWithOnlyAThinSlab() {
+		List<float[]> vertices = new ArrayList<>();
+		ElytraModel.VANILLA.emit(recorder(vertices), 0, ElytraPose.of(0, 0, 0, false));
+		// Both wings are one slab (two faces and its edges) of the same vanilla outline.
+		assertEquals(0, vertices.size() % 8);
+		float minX = 99, maxX = -99, minY = 99, maxY = -99, minZ = 99, maxZ = -99;
+		for (float[] v : vertices) {
+			minX = Math.min(minX, v[0]);
+			maxX = Math.max(maxX, v[0]);
+			minY = Math.min(minY, v[1]);
+			maxY = Math.max(maxY, v[1]);
+			minZ = Math.min(minZ, v[2]);
+			maxZ = Math.max(maxZ, v[2]);
+			assertTrue(v[3] > 0 && v[3] < 1 && v[4] > 0 && v[4] < 1, "uv inside the 64x32 texture");
 		}
-		ElytraDesign design = ElytraDesign.forArt(HASH, null, cape);
-		BufferedImage atlas = ElytraDesign.decode(design.atlas(cape));
-		assertEquals(128, atlas.getWidth());
-		assertEquals(2, Looks.capeFrames(atlas.getWidth(), atlas.getHeight()));
-		assertEquals(0xffff0000, atlas.getRGB(5, 6));
-		assertEquals(0xff00ff00, atlas.getRGB(37, 6));
-		assertNotEquals(atlas.getRGB(37, 6), atlas.getRGB(37, 70));
-		assertEquals(255, atlas.getRGB(125, 6) >>> 24);
-		assertEquals(atlas.getRGB(125, 6), atlas.getRGB(125, 70));
-		assertEquals(0, cape.getRGB(40, 6), "the original cape remains untouched");
-
-		float folded = extent(design.model, 0);
-		float open = extent(design.model, 1);
-		assertTrue(open > folded * 1.4f, "wings spread away from the back in flight");
+		// Vanilla's wing box: 12 wide (5 out from each shoulder), 22 tall, 2 pixels behind the body.
+		assertEquals(-6f / 16, minX, 1e-4f);
+		assertEquals(6f / 16, maxX, 1e-4f);
+		assertEquals(-1f / 16, minY, 1e-4f);
+		assertEquals(21f / 16, maxY, 1e-4f);
+		assertEquals(1f / 16, maxZ - minZ, 1e-4f, "one pixel of depth");
+		assertEquals(3f / 16, (maxZ + minZ) / 2 + 0f, 1e-4f, "centred in vanilla's box, 2 pixels behind the body");
 	}
 
-	private static float extent(ElytraModel model, float spread) {
-		List<Float> xs = new ArrayList<>();
-		model.emit(new Xform() {
+	@Test
+	void facesUseVanillasOuterAndInnerUvRectanglesAndEdgesTheirBorderPixels() {
+		List<float[]> vertices = new ArrayList<>();
+		ElytraModel.VANILLA.emit(recorder(vertices), 0, ElytraPose.of(0, 0, 0, false));
+		int outside = 0;
+		int inside = 0;
+		for (float[] v : vertices) {
+			float u = v[3] * 64;
+			float t = v[4] * 32;
+			assertTrue(t >= 2 && t <= 22, "the wing's face rows");
+			assertTrue((u >= 36 && u <= 46) || (u >= 24 && u <= 34), "outer or inner face columns only");
+			if (u >= 36) {
+				outside++;
+			} else {
+				inside++;
+			}
+		}
+		assertEquals(outside, inside);
+	}
+
+	@Test
+	void foldedAndGlidingPosesFollowVanilla() {
+		ElytraPose folded = ElytraPose.ease(SELF, false, false, 0, 0, 0);
+		assertEquals(0.2617994f, folded.x, 1e-5f);
+		assertEquals(-0.2617994f, folded.z, 1e-5f);
+		// Flying level eases a tenth of the way per tick toward the glide pose; zero ticks leave it be.
+		ElytraPose still = ElytraPose.ease(SELF, true, false, 0, 0, 0.5);
+		assertEquals(folded.x, still.x, 1e-3f);
+		ElytraPose crouch = ElytraPose.ease(REMOTE, false, true, 0, 0, 0);
+		assertEquals(3f, crouch.pivot, 0f);
+		assertEquals(0f, ElytraPose.of(0, 0, 0, false).pivot, 0f);
+	}
+
+	private static Xform recorder(List<float[]> out) {
+		return new Xform() {
 			@Override
 			public void position(float x, float y, float z) {
 				this.x = x;
@@ -101,18 +128,15 @@ class ElytraTest {
 
 			@Override
 			public void normal(float x, float y, float z) {
-				assertEquals(1, x * x + y * y + z * z, .001f);
 				position(x, y, z);
 			}
 
 			@Override
 			public void vertex(float x, float y, float z, int argb, float u, float v, int light, float nx, float ny, float nz) {
-				assertTrue(u > 0 && u < 1 && v > 0 && v < 1);
-				xs.add(Math.abs(x));
+				assertEquals(1, nx * nx + ny * ny + nz * nz, .001f);
+				out.add(new float[] {x, y, z, u, v});
 			}
-		}, 0, spread, false);
-		assertEquals(272, xs.size(), "twenty face quads and fourteen rim quads per wing");
-		return java.util.Collections.max(xs);
+		};
 	}
 
 	@SuppressWarnings("unchecked")
