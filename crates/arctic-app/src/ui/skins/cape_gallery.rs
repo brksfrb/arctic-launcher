@@ -16,7 +16,7 @@ use crate::toasts::Kind;
 use crate::widgets;
 use crate::{t, tf, tn};
 
-use super::cards::{GAP, animation_badge, cape_card, card_download, card_menu};
+use super::cards::{GAP, animation_badge, cape_card, card_menu};
 use super::gallery::{load_failed, name_refusal_text, search_row};
 use super::review::{Phase, ReviewBannerText, ReviewWatch, draw_review_banner};
 
@@ -324,19 +324,6 @@ impl ArcticApp {
                         hovered_card = click.hovered.or_else(|| hovered_card.take());
                         pick = click.pick.or_else(|| pick.take());
                         blocked |= click.blocked;
-                        if let Some(card) = click.card {
-                            // The full (animated) strip is what gets saved.
-                            let key = format!("acape:{}", preset.texture);
-                            if card_download(ui, p, &card) {
-                                self.download_cape(&preset.name, &key, None);
-                            }
-                            card_menu(ui, p, &card, |ui| {
-                                if ui.button(t!("skins.download_as_png")).clicked() {
-                                    self.download_cape(&preset.name, &key, None);
-                                    ui.close();
-                                }
-                            });
-                        }
                     }
                     CapeEntry::Community(item) => {
                         let key = format!("galcape:{}", item.texture);
@@ -386,10 +373,7 @@ impl ArcticApp {
                                 blocked = true;
                             }
                         }
-                        if card_download(ui, p, &r) {
-                            self.download_cape(&item.name, &key, Some(item.texture.clone()));
-                        }
-                        card_menu(ui, p, &r, |ui| self.cape_gallery_menu(ui, item, &key));
+                        card_menu(ui, p, &r, |ui| self.cape_gallery_menu(ui, item));
                     }
                 }
             }
@@ -440,12 +424,6 @@ impl ArcticApp {
         }
     }
 
-    /// Save a cape card's PNG strip (a community cape not downloaded yet is fetched by hash).
-    fn download_cape(&self, name: &str, key: &str, gallery_hash: Option<String>) {
-        self.tasks
-            .save_cape_png(name.to_owned(), self.skin_png(key), gallery_hash);
-    }
-
     fn run_cape_gallery_search(&mut self) {
         let cg = &mut self.skins.cape_gallery;
         cg.request += 1;
@@ -472,12 +450,8 @@ impl ArcticApp {
             .cape_gallery_search(cg.request, cg.sort, cg.query.trim().to_owned(), offset);
     }
 
-    /// A community cape's menu: download and report. (Arctic capes only offer download.)
-    fn cape_gallery_menu(&mut self, ui: &mut egui::Ui, item: &CapeGalleryItem, key: &str) {
-        if ui.button(t!("skins.download_as_png")).clicked() {
-            self.download_cape(&item.name, key, Some(item.texture.clone()));
-            ui.close();
-        }
+    /// A community cape's menu: report. (Arctic capes have no menu.)
+    fn cape_gallery_menu(&mut self, ui: &mut egui::Ui, item: &CapeGalleryItem) {
         if let Some(account) = self.accounts.active().cloned()
             && ui.button(t!("skins.report_this_cape")).clicked()
         {

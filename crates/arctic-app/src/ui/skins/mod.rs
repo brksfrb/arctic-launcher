@@ -1193,7 +1193,7 @@ impl ArcticApp {
                         .push(Kind::Error, t!("skins.could_not_get_skin"), e),
                 }
             }
-            Event::SkinPngSaved(result) | Event::CapePngSaved(result) => match result {
+            Event::SkinPngSaved(result) => match result {
                 Ok(Some(())) => self.toasts.push(Kind::Success, t!("skins.png_saved"), ""),
                 Ok(None) => {}
                 Err(e) => self

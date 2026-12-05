@@ -335,20 +335,6 @@ impl Tasks {
         });
     }
 
-    /// Save a cape PNG strip to disk (including capes from the cape gallery).
-    pub fn save_cape_png(&self, name: String, png: Option<Vec<u8>>, gallery_hash: Option<String>) {
-        self.run(move |t| {
-            let result = save_cape_png(&name, png, gallery_hash.as_deref(), |filename| {
-                rfd::FileDialog::new()
-                    .set_title(t!("skins.download_as_png"))
-                    .add_filter("PNG", &["png"])
-                    .set_file_name(filename)
-                    .save_file()
-            });
-            t.send(Event::CapePngSaved(result));
-        });
-    }
-
     /// Look up the OptiFine cape of a player name.
     pub fn optifine_cape(&self, name: String) {
         self.run(move |t| {
@@ -511,27 +497,6 @@ fn save_skin_png(
             arctic_core::skins::decode(bytes)
                 .map(|_| ())
                 .map_err(|e| e.to_string())
-        },
-        choose_path,
-    )
-}
-
-fn save_cape_png(
-    name: &str,
-    png: Option<Vec<u8>>,
-    gallery_hash: Option<&str>,
-    choose_path: impl FnOnce(String) -> Option<std::path::PathBuf>,
-) -> Result<Option<()>, String> {
-    save_image_png(
-        name,
-        png,
-        gallery_hash,
-        t!("tasks.cape"),
-        t!("skins.could_not_get_cape"),
-        |bytes| {
-            cosmetics::is_cape_png(bytes)
-                .then_some(())
-                .ok_or_else(|| t!("skins.not_a_valid_cape_png").to_owned())
         },
         choose_path,
     )
@@ -728,7 +693,7 @@ mod tests {
 mod save_tests {
     use image::ImageEncoder;
 
-    use super::{save_cape_png, save_skin_png};
+    use super::save_skin_png;
 
     #[test]
     fn save_preserves_modern_and_legacy_png_bytes() {
@@ -756,36 +721,5 @@ mod save_tests {
             assert_eq!(result, Ok(Some(())));
             assert_eq!(std::fs::read(&path).unwrap(), original);
         }
-    }
-
-    #[test]
-    fn save_cape_png_preserves_valid_cape_and_rejects_invalid_bytes() {
-        use image::ImageEncoder;
-
-        let dir = tempfile::tempdir().unwrap();
-        let mut original = Vec::new();
-        image::codecs::png::PngEncoder::new_with_quality(
-            &mut original,
-            image::codecs::png::CompressionType::Fast,
-            image::codecs::png::FilterType::NoFilter,
-        )
-        .write_image(
-            &vec![0; 64 * 96 * 4],
-            64,
-            96,
-            image::ExtendedColorType::Rgba8,
-        )
-        .unwrap();
-
-        let path = dir.path().join("cape.png");
-        let result = save_cape_png("Ice/Wing", Some(original.clone()), None, |filename| {
-            assert_eq!(filename, "Ice_Wing.png");
-            Some(path.clone())
-        });
-        assert_eq!(result, Ok(Some(())));
-        assert_eq!(std::fs::read(&path).unwrap(), original);
-
-        let err = save_cape_png("Bad", Some(b"not a png".to_vec()), None, |_| None);
-        assert!(err.is_err());
     }
 }

@@ -32,8 +32,6 @@ pub(super) struct PresetClick {
     pub hovered: Option<String>,
     pub pick: Option<(Option<CapeChoice>, Option<String>)>,
     pub blocked: bool,
-    /// The card itself, for the hover download button and the menu.
-    pub card: Option<egui::Response>,
 }
 
 impl ArcticApp {
@@ -404,9 +402,22 @@ impl ArcticApp {
         if self.skins.capes_view == CapesView::Gallery {
             self.cape_gallery_body(ui);
         } else {
+            let top = ui.cursor().top();
             self.arctic_capes(ui);
             self.minecraft_capes(ui);
+            // The OptiFine section rests on the panel's bottom edge: leftover height goes above it
+            // (its own height is last frame's, so it settles after one repaint).
+            let id = egui::Id::new("optifine_section_height");
+            let last: f32 = ui.data(|d| d.get_temp(id)).unwrap_or(0.0);
+            let used = ui.cursor().top() - top;
+            ui.add_space((ui.clip_rect().height() - used - last).max(0.0));
+            let start = ui.cursor().top();
             self.optifine_capes(ui);
+            let height = ui.cursor().top() - start;
+            if (height - last).abs() > 0.5 {
+                ui.data_mut(|d| d.insert_temp(id, height));
+                ui.ctx().request_repaint();
+            }
         }
     }
 
@@ -432,15 +443,15 @@ impl ArcticApp {
         }
         section_label(ui, p, t!("skins.optifine_capes_from_your_accounts"));
         let mut look_up = false;
-        ui.horizontal(|ui| {
+        ui.horizontal_centered(|ui| {
             let edit = ui.add(
-                egui::TextEdit::singleline(&mut self.skins.optifine_name)
+                widgets::text_field(&mut self.skins.optifine_name)
                     .hint_text(t!("skins.look_up_another_name"))
                     .char_limit(16)
                     .desired_width(180.0),
             );
             let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            if widgets::button(ui, p, None, t!("skins.look_up"), false).clicked() || enter {
+            if widgets::field_button(ui, p, t!("skins.look_up"), false).clicked() || enter {
                 look_up = true;
             }
         });
@@ -677,7 +688,6 @@ impl ArcticApp {
                 out.blocked = true;
             }
         }
-        out.card = Some(r);
         out
     }
 
@@ -1016,33 +1026,6 @@ pub(super) fn card_menu(
     popup.show(menu);
 }
 
-/// A small download button in the card's top-left corner, shown while the pointer is over the
-/// card. It sits above the card in egui's hit test, so a click on it does not wear the cape.
-pub(super) fn card_download(ui: &egui::Ui, p: &Palette, card: &egui::Response) -> bool {
-    if !ui.rect_contains_pointer(card.rect) {
-        return false;
-    }
-    let rect = Rect::from_min_size(card.rect.left_top() + vec2(4.0, 4.0), vec2(32.0, 32.0));
-    let label = t!("skins.download_as_png");
-    let button = ui
-        .interact(rect, card.id.with("download"), Sense::click())
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(label);
-    button.widget_info(|| {
-        egui::WidgetInfo::labeled(egui::WidgetType::Button, button.enabled(), label)
-    });
-    if button.hovered() || button.has_focus() {
-        ui.painter().rect_filled(rect, 8.0, p.surface_hover);
-    }
-    crate::art::icons::draw(
-        ui.painter(),
-        Icon::Import,
-        Rect::from_center_size(rect.center(), vec2(16.0, 16.0)),
-        p.text,
-    );
-    button.clicked()
-}
-
 /// A card's background; returns how hovered it is (0..1, animated).
 fn card_back(ui: &egui::Ui, p: &Palette, rect: Rect, response: &egui::Response) -> f32 {
     let hover = ui
@@ -1195,22 +1178,22 @@ pub(super) fn cape_card(
 /// goes grey with a slash through it when it is off.
 pub(super) fn animation_badge(ui: &egui::Ui, p: &Palette, card: Rect, on: bool) {
     let painter = ui.painter();
-    let chip = Rect::from_min_size(card.right_top() + vec2(-38.0, 8.0), vec2(30.0, 26.0));
-    let round = CornerRadius::same(13);
+    let chip = Rect::from_min_size(card.left_top() + vec2(8.0, 8.0), vec2(20.0, 20.0));
+    let round = CornerRadius::same(10);
     painter.rect_filled(
         chip,
         round,
-        Color32::from_black_alpha(if on { 185 } else { 140 }),
+        p.bg.gamma_multiply(if on { 0.92 } else { 0.8 }),
     );
     let ink = if on { p.accent } else { p.muted };
     painter.rect_stroke(
         chip,
         round,
-        egui::Stroke::new(1.5, ink.gamma_multiply(if on { 0.9 } else { 0.55 })),
+        egui::Stroke::new(1.0, ink.gamma_multiply(if on { 0.85 } else { 0.5 })),
         egui::StrokeKind::Inside,
     );
-    let c = chip.center() + vec2(1.0, 0.0);
-    let (w, h) = (6.5, 7.5);
+    let c = chip.center() + vec2(0.7, 0.0);
+    let (w, h) = (4.0, 4.5);
     painter.add(egui::Shape::convex_polygon(
         vec![
             pos2(c.x - w * 0.6, c.y - h),
@@ -1223,10 +1206,10 @@ pub(super) fn animation_badge(ui: &egui::Ui, p: &Palette, card: Rect, on: bool) 
     if !on {
         painter.line_segment(
             [
-                chip.left_bottom() + vec2(6.0, -5.0),
-                chip.right_top() + vec2(-6.0, 5.0),
+                chip.left_bottom() + vec2(4.5, -4.5),
+                chip.right_top() + vec2(-4.5, 4.5),
             ],
-            egui::Stroke::new(2.4, p.muted),
+            egui::Stroke::new(1.5, p.muted),
         );
     }
 }
