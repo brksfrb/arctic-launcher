@@ -24,10 +24,16 @@ public class KeyButton extends Widget {
 	public static final String UNBOUND = "key.keyboard.unknown";
 
 	private final Binding binding;
+	private final boolean keyboardOnly;
 	private boolean listening;
 
 	public KeyButton(Binding binding) {
+		this(binding, false);
+	}
+
+	public KeyButton(Binding binding, boolean keyboardOnly) {
 		this.binding = binding;
+		this.keyboardOnly = keyboardOnly;
 	}
 
 	public boolean listening() {
@@ -58,7 +64,7 @@ public class KeyButton extends Widget {
 		if (!enabled) {
 			return false;
 		}
-		if (listening && button != Keys.MOUSE_LEFT) {
+		if (listening && !keyboardOnly && button != Keys.MOUSE_LEFT) {
 			listening = false;
 			binding.set(mouseName(button));
 			ArcticClient.saveConfig();

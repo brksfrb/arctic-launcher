@@ -1,5 +1,6 @@
 package com.arcticlauncher.legacy;
 
+import com.arcticlauncher.client.hud.FullscreenMap;
 import com.arcticlauncher.client.ui.Page;
 import net.minecraft.client.gui.screen.Screen;
 import org.lwjgl.input.Keyboard;
@@ -78,6 +79,9 @@ public final class LegacyPageScreen extends Screen {
 
 	@Override
 	protected void keyPressed(char c, int code) {
+		if (page instanceof FullscreenMap && Keyboard.isRepeatEvent()) {
+			return;
+		}
 		boolean used = page.keyPressed(LegacyKeys.core(code), code);
 		if (!used && c >= ' ' && c != 127) {
 			used = page.charTyped(c);

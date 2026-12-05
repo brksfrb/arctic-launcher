@@ -16,13 +16,19 @@ import com.arcticlauncher.client.Lang;
  * map item), and the texture the core's finished picture is shown from (core {@code MinimapView}).
  */
 final class MinimapTexture {
-	static final Identifier ID = Compat.id(ArcticMod.ID, "dyn/minimap");
+	private static final MinimapTexture HUD = new MinimapTexture("minimap");
+	private static final MinimapTexture FULLSCREEN = new MinimapTexture("fullscreen-map");
 	private static final int WATER_DEPTH_STEP = 2;
 
-	private static DynamicTexture texture;
-	private static int textureSize;
+	private final String name;
+	private final Identifier id;
+	private DynamicTexture texture;
+	private int textureSize;
 
-	private MinimapTexture() {}
+	private MinimapTexture(String name) {
+		this.name = name;
+		id = Compat.id(ArcticMod.ID, "dyn/" + name);
+	}
 
 	/** Map colors (ARGB, 0 = not loaded) of the w×h columns from (x0, z0), row by row. */
 	static boolean columns(int x0, int z0, int w, int h, int[] out) {
@@ -64,7 +70,11 @@ final class MinimapTexture {
 	}
 
 	/** Show {@code argb} (size×size) as the minimap texture. */
-	static String upload(int[] argb, int size) {
+	static String upload(int[] argb, int size, boolean fullscreen) {
+		return (fullscreen ? FULLSCREEN : HUD).upload(argb, size);
+	}
+
+	private String upload(int[] argb, int size) {
 		Minecraft mc = Minecraft.getInstance();
 		if (texture == null || textureSize != size) {
 			if (texture != null) {
@@ -72,7 +82,7 @@ final class MinimapTexture {
 			}
 			texture = Compat.texture(Lang.t("platform.arctic_minimap"), new NativeImage(size, size, false));
 			textureSize = size;
-			mc.getTextureManager().register(ID, texture);
+			mc.getTextureManager().register(id, texture);
 		}
 		NativeImage image = texture.getPixels();
 		if (image == null) {
@@ -90,7 +100,7 @@ final class MinimapTexture {
 			}
 		}
 		texture.upload();
-		return "dyn:minimap";
+		return "dyn:" + name;
 	}
 
 	/** Like a map: lighter where the ground rises from the north, darker where it falls; deeper water darker. ARGB. */

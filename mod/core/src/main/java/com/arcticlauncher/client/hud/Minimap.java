@@ -26,6 +26,10 @@ final class Minimap extends HudWidget {
 		super("minimap", Lang.t("hud.minimap"), Lang.t("hud.the_land_around_you_with_other_players_and"), false, Column.RIGHT);
 	}
 
+	FullscreenMap fullscreen(double[] position, String binding) {
+		return new FullscreenMap(view, position, binding);
+	}
+
 	private static int size() {
 		return ArcticClient.config().minimapSize;
 	}

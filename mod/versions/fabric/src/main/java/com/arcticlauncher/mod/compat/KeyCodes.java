@@ -10,6 +10,7 @@ import com.mojang.blaze3d.platform.InputConstants;
  * these are GLFW's numbers there.
  */
 public final class KeyCodes {
+	public static final int REPEAT = 2;
 	//#if MC >= 1.17
 	public static final int ESCAPE = InputConstants.KEY_ESCAPE;
 	public static final int ENTER = InputConstants.KEY_RETURN;
