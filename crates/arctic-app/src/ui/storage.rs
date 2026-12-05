@@ -40,6 +40,8 @@ enum Dialog {
     Failed {
         to: PathBuf,
         error: String,
+        /// Bytes the move copies (counted once, before it started).
+        size: u64,
     },
     /// Copying or changing the location failed outside a move (using existing files).
     Problem(String),
@@ -171,11 +173,11 @@ impl ArcticApp {
                 self.restart_after_move(ctx, &to);
             }
             StorageEvent::Moved(Err(error)) => {
-                let to = match &self.storage.dialog {
-                    Some(Dialog::Moving { to, .. }) => to.clone(),
-                    _ => PathBuf::new(),
+                let (to, size) = match &self.storage.dialog {
+                    Some(Dialog::Moving { to, total, .. }) => (to.clone(), *total),
+                    _ => (PathBuf::new(), 0),
                 };
-                self.storage.dialog = Some(Dialog::Failed { to, error });
+                self.storage.dialog = Some(Dialog::Failed { to, error, size });
             }
             StorageEvent::InstancePicked(id, folder, empty) => {
                 self.storage.folder = Some(FolderDialog {
@@ -217,7 +219,6 @@ impl ArcticApp {
         let from = self.dirs.root().to_path_buf();
         let game_running = self.runs.any_active();
         let default = location::default_root().ok();
-        let size = location::size_to_move(&from);
         let mut next: Option<Option<Dialog>> = None;
         let modal = Modal::new(Id::new("storage_dialog"))
             .frame(dialog_frame(p))
@@ -232,7 +233,7 @@ impl ArcticApp {
                         let fraction = if *total == 0 {
                             0.0
                         } else {
-                            *done as f32 / *total as f32
+                            (*done as f32 / *total as f32).min(1.0)
                         };
                         ui.add(egui::ProgressBar::new(fraction).text(format!(
                             "{} of {}",
@@ -242,7 +243,7 @@ impl ArcticApp {
                         note(ui, p, t!("settings.arctic_restarts_when_its_done"));
                         note(ui, p, t!("settings.the_old_files_are_removed_only_after"));
                     }
-                    Dialog::Failed { to, error } => {
+                    Dialog::Failed { to, error, size } => {
                         title(ui, p, t!("settings.the_files_couldnt_be_moved"));
                         ui.label(path_text(p, to));
                         ui.label(RichText::new(error).color(p.error));
@@ -268,7 +269,7 @@ impl ArcticApp {
                                 next = Some(Some(Dialog::Moving {
                                     to: to.clone(),
                                     done: 0,
-                                    total: size,
+                                    total: *size,
                                 }));
                             }
                             if widgets::button(ui, p, None, "OK", false).clicked() {

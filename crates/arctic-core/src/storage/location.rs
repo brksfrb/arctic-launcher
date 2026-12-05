@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use crate::error::IoContext;
 use crate::{Error, Result};
@@ -40,6 +40,8 @@ const REWRITTEN: &[&str] = &[
 ];
 /// Not moved: downloads and thumbnails the launcher fetches again when needed.
 const NOT_MOVED: &[&str] = &["cache"];
+/// Modified times this close count as equal: FAT and exFAT keep two-second times.
+const MTIME_SLACK: Duration = Duration::from_secs(2);
 /// Tries at removing the old folder (a file can still be held briefly by the previous process).
 const CLEANUP_TRIES: u32 = 5;
 const CLEANUP_PAUSE: std::time::Duration = std::time::Duration::from_millis(800);
@@ -246,7 +248,7 @@ fn top_entries(from: &Path) -> Vec<PathBuf> {
     let Ok(entries) = fs::read_dir(from) else {
         return Vec::new();
     };
-    entries
+    let mut out: Vec<PathBuf> = entries
         .flatten()
         .filter(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
@@ -254,7 +256,10 @@ fn top_entries(from: &Path) -> Vec<PathBuf> {
                 && ![LOCATION_FILE, CLEANUP_FILE, MARKER_FILE, PORT_FILE].contains(&name.as_str())
         })
         .map(|e| e.path())
-        .collect()
+        .collect();
+    // The same order every time (a retry copies in the order the first try did).
+    out.sort();
+    out
 }
 
 fn tree_size(path: &Path) -> u64 {
@@ -280,10 +285,60 @@ fn is_live(rel: &Path) -> bool {
     }
 }
 
-/// The files a move carries (path from the data folder → size): without the cache, the live files
-/// and our own notes. This is what is compared before the old folder is deleted.
-fn move_set(root: &Path) -> BTreeMap<PathBuf, u64> {
-    fn walk(path: &Path, root: &Path, out: &mut BTreeMap<PathBuf, u64>) {
+/// What a copied file has to match: its size and modified time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+impl Stamp {
+    fn of(meta: &fs::Metadata) -> Self {
+        Self {
+            size: meta.len(),
+            modified: meta.modified().ok(),
+        }
+    }
+
+    /// `path` is a file with this size and (when it is known) this modified time.
+    fn matches(&self, path: &Path) -> bool {
+        let Ok(meta) = fs::metadata(path) else {
+            return false;
+        };
+        meta.is_file()
+            && meta.len() == self.size
+            && self
+                .modified
+                .is_none_or(|want| meta.modified().is_ok_and(|got| close_in_time(want, got)))
+    }
+}
+
+fn close_in_time(a: SystemTime, b: SystemTime) -> bool {
+    let gap = match a.duration_since(b) {
+        Ok(gap) => gap,
+        Err(e) => e.duration(),
+    };
+    gap <= MTIME_SLACK
+}
+
+/// Give `to` the modified time of `from` (a copy that keeps it can be told from a stale one).
+fn keep_modified_time(from: &Path, to: &Path) {
+    let Ok(modified) = fs::metadata(from).and_then(|m| m.modified()) else {
+        return;
+    };
+    let set = fs::OpenOptions::new()
+        .write(true)
+        .open(to)
+        .and_then(|f| f.set_modified(modified));
+    if let Err(e) = set {
+        log::warn!("couldn't keep the modified time of {}: {e}", to.display());
+    }
+}
+
+/// The files a move carries (path from the data folder → size and time): without the cache, the
+/// live files and our own notes. This is what is compared before the old folder is deleted.
+fn move_set(root: &Path) -> BTreeMap<PathBuf, Stamp> {
+    fn walk(path: &Path, root: &Path, out: &mut BTreeMap<PathBuf, Stamp>) {
         let rel = path.strip_prefix(root).unwrap_or(path);
         if is_live(rel) {
             return;
@@ -302,10 +357,10 @@ fn move_set(root: &Path) -> BTreeMap<PathBuf, u64> {
             if let Ok(target) = fs::metadata(path)
                 && target.is_file()
             {
-                out.insert(rel.to_path_buf(), target.len());
+                out.insert(rel.to_path_buf(), Stamp::of(&target));
             }
         } else {
-            out.insert(rel.to_path_buf(), meta.len());
+            out.insert(rel.to_path_buf(), Stamp::of(&meta));
         }
     }
     let mut out = BTreeMap::new();
@@ -315,30 +370,34 @@ fn move_set(root: &Path) -> BTreeMap<PathBuf, u64> {
     out
 }
 
-/// Every file of `set` is in `to` with the same size, as (files, bytes), or the first problem.
-/// `lenient`: the launcher's own state files may have been rewritten since (they only have to
-/// exist).
+fn is_rewritten(rel: &Path) -> bool {
+    rel.file_name()
+        .is_some_and(|n| REWRITTEN.iter().any(|r| n == *r))
+}
+
+/// Every file of `set` is in `to` with the same size and modified time, as (files, bytes), or the
+/// first problem. `lenient`: the launcher's own state files may have been rewritten since (they
+/// only have to exist).
 fn verify_set(
-    set: &BTreeMap<PathBuf, u64>,
+    set: &BTreeMap<PathBuf, Stamp>,
     to: &Path,
     lenient: bool,
 ) -> std::result::Result<(usize, u64), String> {
-    for (rel, size) in set {
+    for (rel, stamp) in set {
         let path = to.join(rel);
-        let rewritten = lenient
-            && rel
-                .file_name()
-                .is_some_and(|n| REWRITTEN.iter().any(|r| n == *r));
-        let fine =
-            fs::metadata(&path).is_ok_and(|m| m.is_file() && (rewritten || m.len() == *size));
+        let fine = if lenient && is_rewritten(rel) {
+            fs::metadata(&path).is_ok_and(|m| m.is_file())
+        } else {
+            stamp.matches(&path)
+        };
         if !fine {
             return Err(format!(
-                "{} is missing or a different size in the new folder",
+                "{} is missing in the new folder, or differs in size or modified time",
                 path.display()
             ));
         }
     }
-    Ok((set.len(), set.values().sum()))
+    Ok((set.len(), set.values().map(|s| s.size).sum()))
 }
 
 /// An error a short wait may cure: another program (or the launcher itself) has the file open.
@@ -367,6 +426,8 @@ pub(crate) struct Env<'a> {
     pub free_space: &'a dyn Fn(&Path) -> Option<u64>,
     /// Wait between tries at a locked file.
     pub pause: Duration,
+    /// The folder `location.txt` names, read back after it is written.
+    pub read_back: &'a dyn Fn(&Path) -> Option<PathBuf>,
 }
 
 impl Env<'static> {
@@ -375,6 +436,7 @@ impl Env<'static> {
             copy: &os_copy,
             free_space: &free_space,
             pause: COPY_PAUSE,
+            read_back: &chosen,
         }
     }
 }
@@ -612,15 +674,17 @@ pub(crate) fn move_data_with(
     let set = move_set(from);
     let present: u64 = if resume {
         set.iter()
-            .filter(|(rel, size)| {
-                fs::metadata(to.join(rel)).is_ok_and(|m| m.is_file() && m.len() == **size)
-            })
-            .map(|(_, size)| *size)
+            .filter(|(rel, stamp)| stamp.matches(&to.join(rel)))
+            .map(|(_, stamp)| stamp.size)
             .sum()
     } else {
         0
     };
-    check_space(to, set.values().sum::<u64>() - present, env.free_space)?;
+    check_space(
+        to,
+        set.values().map(|s| s.size).sum::<u64>() - present,
+        env.free_space,
+    )?;
 
     fs::create_dir_all(to).at(to)?;
     let marker = to.join(MARKER_FILE);
@@ -629,6 +693,7 @@ pub(crate) fn move_data_with(
         from_root: from,
         env,
         resume,
+        live_aware: true,
         done: 0,
         total: size_to_move(from),
         progress,
@@ -646,20 +711,40 @@ pub(crate) fn move_data_with(
     rewrite_game_folders(from, to)?;
     let note = to.join(CLEANUP_FILE);
     fs::write(&note, from.to_string_lossy().as_bytes()).at(&note)?;
-    set_chosen(default, to)?;
-    let confirmed = chosen(default);
-    let ok = if to == default {
-        confirmed.is_none()
-    } else {
-        confirmed.as_deref() == Some(to)
-    };
+    let pointed = set_chosen(default, to).map_err(|e| e.to_string());
+    let confirmed = (env.read_back)(default);
+    let ok = pointed.is_ok()
+        && if to == default {
+            confirmed.is_none()
+        } else {
+            confirmed.as_deref() == Some(to)
+        };
     if !ok {
-        return Err(Error::Other(format!(
-            "Arctic couldn't confirm {} as its new folder (it reads {:?} back from {}).",
-            to.display(),
-            confirmed,
-            default.join(LOCATION_FILE).display()
-        )));
+        // `to` failed its check as the data folder: the next start must use `from` again.
+        let _ = fs::remove_file(&note);
+        let why = match pointed {
+            Err(e) => format!(
+                "couldn't write {}: {e}",
+                default.join(LOCATION_FILE).display()
+            ),
+            Ok(()) => format!(
+                "it reads {confirmed:?} back from {}",
+                default.join(LOCATION_FILE).display()
+            ),
+        };
+        return Err(Error::Other(match set_chosen(default, from) {
+            Ok(()) => format!(
+                "Arctic couldn't confirm {} as its new folder ({why}). The next start still uses {}; your files there are unchanged.",
+                to.display(),
+                from.display()
+            ),
+            Err(e) => format!(
+                "Arctic couldn't confirm {} as its new folder ({why}), and couldn't set {} back ({e}). The next start may use {}; your files are in both folders.",
+                to.display(),
+                from.display(),
+                to.display()
+            ),
+        }));
     }
     if let Err(e) = fs::remove_file(&marker) {
         log::warn!("couldn't remove {}: {e}", marker.display());
@@ -673,10 +758,15 @@ pub(crate) fn move_data_with(
 
 /// Copy the folder `from` into `to` (made if missing), with (bytes copied, bytes in all).
 pub(crate) fn copy_dir(from: &Path, to: &Path, progress: &dyn Fn(u64, u64)) -> Result<()> {
+    copy_dir_with(from, to, progress, &Env::real())
+}
+
+fn copy_dir_with(from: &Path, to: &Path, progress: &dyn Fn(u64, u64), env: &Env) -> Result<()> {
     let mut copier = Copier {
         from_root: from,
-        env: &Env::real(),
+        env,
         resume: false,
+        live_aware: false,
         done: 0,
         total: tree_size(from),
         progress,
@@ -687,8 +777,11 @@ pub(crate) fn copy_dir(from: &Path, to: &Path, progress: &dyn Fn(u64, u64)) -> R
 struct Copier<'a> {
     from_root: &'a Path,
     env: &'a Env<'a>,
-    /// Skip files already in the destination with the same size.
+    /// Skip files already in the destination with the same size and modified time.
     resume: bool,
+    /// The data folder's own live files (`launcher.port`, `logs/`) are best effort. Only a move
+    /// of the data folder is live aware: any other folder reports every error.
+    live_aware: bool,
     done: u64,
     total: u64,
     progress: &'a dyn Fn(u64, u64),
@@ -698,10 +791,10 @@ impl Copier<'_> {
     /// Copy `from` (a file or folder) to `to`. Live files never fail the copy.
     fn tree(&mut self, from: &Path, to: &Path) -> Result<()> {
         let rel = from.strip_prefix(self.from_root).unwrap_or(from);
-        if rel == Path::new(PORT_FILE) {
+        if self.live_aware && rel == Path::new(PORT_FILE) {
             return Ok(());
         }
-        let live = is_live(rel);
+        let live = self.live_aware && is_live(rel);
         match self.entry(from, to, live) {
             Err(e) if live => {
                 log::warn!("not copying {} (in use?): {e}", from.display());
@@ -715,7 +808,9 @@ impl Copier<'_> {
         let meta = fs::symlink_metadata(from).at(from)?;
         if meta.is_dir() {
             fs::create_dir_all(to).at(to)?;
-            for entry in fs::read_dir(from).at(from)?.flatten() {
+            let mut entries: Vec<_> = fs::read_dir(from).at(from)?.flatten().collect();
+            entries.sort_by_key(fs::DirEntry::file_name);
+            for entry in entries {
                 self.tree(&entry.path(), &to.join(entry.file_name()))?;
             }
             return Ok(());
@@ -724,14 +819,14 @@ impl Copier<'_> {
         if meta.file_type().is_symlink() && !from.exists() {
             return Ok(());
         }
-        let size = fs::metadata(from).map_or(meta.len(), |m| m.len());
-        let present = self.resume && fs::metadata(to).is_ok_and(|m| m.is_file() && m.len() == size);
-        let copied = if present {
-            size
+        let stamp = fs::metadata(from).map_or_else(|_| Stamp::of(&meta), |m| Stamp::of(&m));
+        let copied = if self.resume && stamp.matches(to) {
+            stamp.size
         } else {
             self.copy_file(from, to, if live { 1 } else { COPY_TRIES })?
         };
-        self.done += copied;
+        // What is reported never passes the total (it was counted before, and logs grow).
+        self.done = (self.done + copied).min(self.total);
         (self.progress)(self.done, self.total);
         Ok(())
     }
@@ -741,7 +836,10 @@ impl Copier<'_> {
         let mut attempt = 1;
         loop {
             match (self.env.copy)(from, to) {
-                Ok(bytes) => return Ok(bytes),
+                Ok(bytes) => {
+                    keep_modified_time(from, to);
+                    return Ok(bytes);
+                }
                 Err(e) if attempt < tries && is_transient(&e) => {
                     log::debug!("{} is busy ({e}), try {attempt} of {tries}", from.display());
                     attempt += 1;
@@ -792,7 +890,10 @@ pub fn move_pending(root: &Path) -> bool {
 /// After a move: check the new folder against the old one named in its note, then remove the old
 /// one. Only a folder that looks like Arctic's data is removed, never one inside or around the
 /// new folder, and the default folder keeps `location.txt`. The old folder is kept (and the note,
-/// so the next start looks again) unless every file of it is in the new folder with the same size.
+/// so the next start looks again) unless every file of it is in the new folder with the same size
+/// and modified time, and its state files were not changed after the copy. Only what Arctic owns
+/// there is deleted (the files that were checked, the cache, logs, port file and notes); the
+/// folder itself goes only when nothing else is left in it.
 pub fn finish_move(root: &Path) -> Option<MoveOutcome> {
     let note = root.join(CLEANUP_FILE);
     let old = PathBuf::from(fs::read_to_string(&note).ok()?.trim());
@@ -808,43 +909,50 @@ pub fn finish_move(root: &Path) -> Option<MoveOutcome> {
         let _ = fs::remove_file(&note);
         return None;
     }
-    let (files, bytes) = match verify_set(&move_set(&old), root, true) {
+    let set = move_set(&old);
+    let (files, bytes) = match verify_set(&set, root, true) {
         Ok(checked) => checked,
         Err(why) => {
             log::warn!("keeping the old data folder {}: {why}", old.display());
             return Some(MoveOutcome::Kept { old, reason: why });
         }
     };
+    // The launcher's own state files may differ in the copy, but not because the old process
+    // changed them after the copy was made: that change would be lost.
+    let copied_at = fs::metadata(&note).and_then(|m| m.modified()).ok();
+    if let Some(copied_at) = copied_at
+        && let Some(rel) = set.iter().find_map(|(rel, stamp)| {
+            (is_rewritten(rel) && stamp.modified.is_some_and(|m| m > copied_at)).then_some(rel)
+        })
+    {
+        let reason = format!(
+            "{} was changed in it after the files were copied (open Arctic again later to retry)",
+            old.join(rel).display()
+        );
+        log::warn!("keeping the old data folder {}: {reason}", old.display());
+        return Some(MoveOutcome::Kept { old, reason });
+    }
     for attempt in 1..=CLEANUP_TRIES {
-        let mut left = 0;
-        for entry in fs::read_dir(&old)
-            .map(|e| e.flatten().collect::<Vec<_>>())
-            .unwrap_or_default()
-        {
-            if entry.file_name() == LOCATION_FILE {
-                continue;
-            }
-            let path = entry.path();
-            let gone = if path.is_dir() {
-                fs::remove_dir_all(&path)
-            } else {
-                fs::remove_file(&path)
-            };
-            if gone.is_err() {
-                left += 1;
-            }
-        }
-        if left == 0 {
-            // The default folder stays (it holds location.txt); a picked one goes entirely.
-            let _ = fs::remove_dir(&old);
+        if remove_owned(&old, &set) == 0 {
+            // What is left is not Arctic's (or the pointer in the default folder): never deleted.
+            let rest = left_in(&old);
             let _ = fs::remove_file(&note);
-            log::info!("removed the old data folder {}", old.display());
-            return Some(MoveOutcome::Removed {
-                old,
-                files,
-                bytes,
-                outside: outside_game_folders(root),
-            });
+            if rest.is_empty() {
+                let _ = fs::remove_dir(&old);
+                log::info!("removed the old data folder {}", old.display());
+                return Some(MoveOutcome::Removed {
+                    old,
+                    files,
+                    bytes,
+                    outside: outside_game_folders(root),
+                });
+            }
+            let reason = format!(
+                "it also holds files that aren't Arctic's ({}); Arctic removed only its own",
+                rest.join(", ")
+            );
+            log::info!("old data folder {} keeps {rest:?}", old.display());
+            return Some(MoveOutcome::Kept { old, reason });
         }
         if attempt < CLEANUP_TRIES {
             std::thread::sleep(CLEANUP_PAUSE);
@@ -858,6 +966,56 @@ pub fn finish_move(root: &Path) -> Option<MoveOutcome> {
         old,
         reason: "some of its files are still in use; Arctic tries again next start".into(),
     })
+}
+
+/// Delete from the old folder what Arctic owns there: the files that were checked (`set`), the
+/// cache, the logs, the port file and the notes, then the folders that are empty because of it.
+/// Anything else stays. Returns how many things could not be removed.
+fn remove_owned(old: &Path, set: &BTreeMap<PathBuf, Stamp>) -> usize {
+    fn gone(r: io::Result<()>) -> bool {
+        r.is_ok() || matches!(&r, Err(e) if e.kind() == io::ErrorKind::NotFound)
+    }
+    let mut left = 0;
+    for rel in set.keys() {
+        left += usize::from(!gone(fs::remove_file(old.join(rel))));
+    }
+    for name in [PORT_FILE, CLEANUP_FILE, MARKER_FILE] {
+        left += usize::from(!gone(fs::remove_file(old.join(name))));
+    }
+    for name in NOT_MOVED.iter().chain(&[LIVE_DIR]) {
+        left += usize::from(!gone(fs::remove_dir_all(old.join(name))));
+    }
+    // Folders bottom-up; a folder that still holds something of someone's stays.
+    fn prune(dir: &Path) {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    prune(&entry.path());
+                }
+            }
+        }
+        let _ = fs::remove_dir(dir);
+    }
+    for top in top_entries(old) {
+        if fs::symlink_metadata(&top).is_ok_and(|m| m.is_dir()) {
+            prune(&top);
+        }
+    }
+    left
+}
+
+/// Names left in the old folder (the default folder's pointer is not counted).
+fn left_in(old: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(old)
+        .map(|e| {
+            e.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|n| n != LOCATION_FILE)
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
 }
 
 #[cfg(test)]
@@ -1010,6 +1168,7 @@ mod tests {
             copy,
             free_space: &|_| None,
             pause: Duration::ZERO,
+            read_back: &chosen,
         }
     }
 
@@ -1017,59 +1176,293 @@ mod tests {
         move_set(root).into_keys().collect()
     }
 
-    #[test]
-    fn a_file_that_stays_locked_fails_the_move_but_loses_nothing_and_a_retry_finishes_it() {
-        let tmp = tempfile::tempdir().unwrap();
-        let default = tmp.path().join("default");
+    fn set_mtime(path: &Path, modified: SystemTime) {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+    }
+
+    fn later(path: &Path) -> SystemTime {
+        fs::metadata(path).unwrap().modified().unwrap() + Duration::from_secs(3600)
+    }
+
+    /// A move that stops at `zzz-locked.dat`, the last file it copies (entries go in name order).
+    fn stopped_move(tmp: &Path) -> (PathBuf, PathBuf) {
+        let default = tmp.join("default");
         data(&default);
-        fs::write(default.join("shared/locked.dat"), b"held").unwrap();
-        let to = tmp.path().join("E/ArcticLauncher");
-        let locked = RefCell::new(true);
+        fs::write(default.join("zzz-locked.dat"), b"held").unwrap();
+        let to = tmp.join("E/ArcticLauncher");
         let copy = |from: &Path, to: &Path| {
-            if *locked.borrow() && from.ends_with("locked.dat") {
+            if from.ends_with("zzz-locked.dat") {
                 return Err(busy());
             }
             fs::copy(from, to)
         };
-        let before = files(&default);
-        let err = move_data_with(&default, &default, &to, &|_, _| {}, &quick(&copy))
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("locked.dat"), "{err}");
-        assert_eq!(files(&default), before, "source intact");
-        assert!(
-            !default.join(LOCATION_FILE).exists(),
-            "location.txt not written"
-        );
-        assert!(!default.join(CLEANUP_FILE).exists() && !to.join(CLEANUP_FILE).exists());
-        assert_eq!(inspect_for(&to, &default), Target::Resumable);
-        assert_eq!(resume_source(&to), Some(default.clone()));
-        let kept = files(&to);
-        assert!(
-            !kept.is_empty() || to.join(MARKER_FILE).is_file(),
-            "copied files stay"
-        );
+        let err = move_data_with(&default, &default, &to, &|_, _| {}, &quick(&copy)).unwrap_err();
+        assert!(err.to_string().contains("zzz-locked.dat"), "{err}");
+        (default, to)
+    }
 
-        // The lock is released: the same pick continues and copies only what is missing.
-        *locked.borrow_mut() = false;
+    fn copied_in_resume(default: &Path, to: &Path) -> Vec<PathBuf> {
         let copied = RefCell::new(Vec::new());
         let copy = |from: &Path, to: &Path| {
             copied.borrow_mut().push(from.to_path_buf());
             fs::copy(from, to)
         };
-        let report = move_data_with(&default, &default, &to, &|_, _| {}, &quick(&copy)).unwrap();
-        for done in &kept {
-            assert!(
-                !copied.borrow().iter().any(|c| c.ends_with(done)),
-                "{} copied twice",
-                done.display()
-            );
+        move_data_with(default, default, to, &|_, _| {}, &quick(&copy)).unwrap();
+        copied.into_inner()
+    }
+
+    #[test]
+    fn a_file_that_stays_locked_fails_the_move_but_loses_nothing_and_a_retry_finishes_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (default, to) = stopped_move(tmp.path());
+        let before = files(&default);
+        assert_eq!(before.last().unwrap(), Path::new("zzz-locked.dat"));
+        assert!(default.join("zzz-locked.dat").is_file(), "source intact");
+        assert!(!default.join(LOCATION_FILE).exists(), "location.txt absent");
+        assert!(!default.join(CLEANUP_FILE).exists() && !to.join(CLEANUP_FILE).exists());
+        assert_eq!(inspect_for(&to, &default), Target::Resumable);
+        assert_eq!(resume_source(&to), Some(default.clone()));
+        // Everything but the locked file is in the new folder.
+        let kept: Vec<PathBuf> = before[..before.len() - 1].to_vec();
+        assert!(kept.len() >= 3, "{kept:?}");
+        for rel in &kept {
+            assert!(to.join(rel).is_file(), "{} copied", rel.display());
         }
-        assert!(copied.borrow().iter().any(|c| c.ends_with("locked.dat")));
-        assert_eq!(report.files, files(&default).len());
-        assert_eq!(files(&to), files(&default));
+        assert!(to.join("profiles.json").is_file());
+        assert!(!to.join("zzz-locked.dat").exists());
+
+        // The lock is released: the same pick continues and copies only the missing file.
+        let copied = copied_in_resume(&default, &to);
+        assert_eq!(copied, vec![default.join("zzz-locked.dat")]);
+        assert_eq!(files(&to), before);
         assert!(!to.join(MARKER_FILE).exists(), "marker gone on success");
         assert_eq!(chosen(&default), Some(to));
+    }
+
+    #[test]
+    fn a_copy_with_a_different_modified_time_is_copied_again_on_resume() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (default, to) = stopped_move(tmp.path());
+        // Same size, edited since the first try (options.txt style).
+        let edited = default.join("shared/libraries/a/lib.jar");
+        fs::write(&edited, b"JAR").unwrap();
+        set_mtime(&edited, later(&edited));
+        let copied = copied_in_resume(&default, &to);
+        assert!(copied.contains(&edited), "{copied:?}");
+        assert_eq!(
+            copied.len(),
+            2,
+            "the edited file and the locked one: {copied:?}"
+        );
+        assert_eq!(
+            fs::read(to.join("shared/libraries/a/lib.jar")).unwrap(),
+            b"JAR"
+        );
+        // A copy keeps the time of its source.
+        assert!(close_in_time(
+            fs::metadata(&edited).unwrap().modified().unwrap(),
+            fs::metadata(to.join("shared/libraries/a/lib.jar"))
+                .unwrap()
+                .modified()
+                .unwrap()
+        ));
+    }
+
+    #[test]
+    fn times_within_two_seconds_count_as_equal() {
+        let now = SystemTime::now();
+        assert!(close_in_time(now, now + Duration::from_secs(2)));
+        assert!(close_in_time(now + Duration::from_secs(2), now));
+        assert!(!close_in_time(now, now + Duration::from_secs(3)));
+    }
+
+    #[test]
+    fn a_file_edited_after_the_copy_keeps_the_old_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        let to = tmp.path().join("D/Arctic");
+        move_data(&default, &default, &to, &|_, _| {}).unwrap();
+        // Same size, newer: the copy is stale.
+        let old = default.join("shared/libraries/a/lib.jar");
+        fs::write(&old, b"JAR").unwrap();
+        set_mtime(&old, later(&old));
+        let Some(MoveOutcome::Kept { reason, .. }) = finish_move(&to) else {
+            panic!("kept")
+        };
+        assert!(reason.contains("lib.jar"), "{reason}");
+        assert!(old.is_file() && default.join("profiles.json").is_file());
+        assert!(to.join(CLEANUP_FILE).is_file());
+        // Copied again, it checks out.
+        fs::copy(&old, to.join("shared/libraries/a/lib.jar")).unwrap();
+        keep_modified_time(&old, &to.join("shared/libraries/a/lib.jar"));
+        assert!(matches!(
+            finish_move(&to),
+            Some(MoveOutcome::Removed { .. })
+        ));
+    }
+
+    #[test]
+    fn a_state_file_changed_in_the_old_folder_after_the_copy_keeps_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        let to = tmp.path().join("D/Arctic");
+        move_data(&default, &default, &to, &|_, _| {}).unwrap();
+        let note = to.join(CLEANUP_FILE);
+        let settings = default.join("profiles.json");
+        set_mtime(&settings, later(&note));
+        let Some(MoveOutcome::Kept { reason, .. }) = finish_move(&to) else {
+            panic!("kept")
+        };
+        assert!(reason.contains("profiles.json"), "{reason}");
+        assert!(settings.is_file());
+        // Older than the copy: nothing is lost by removing it.
+        set_mtime(
+            &settings,
+            SystemTime::UNIX_EPOCH + Duration::from_secs(1000),
+        );
+        assert!(matches!(
+            finish_move(&to),
+            Some(MoveOutcome::Removed { .. })
+        ));
+    }
+
+    #[test]
+    fn only_a_move_of_the_data_folder_treats_logs_as_live() {
+        let tmp = tempfile::tempdir().unwrap();
+        let from = tmp.path().join("instance");
+        fs::create_dir_all(from.join("logs")).unwrap();
+        fs::write(from.join("logs/latest.log"), b"log").unwrap();
+        fs::write(from.join("options.txt"), b"o").unwrap();
+        let deny = |from: &Path, to: &Path| {
+            if from.ends_with("latest.log") {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
+            fs::copy(from, to)
+        };
+        let err = copy_dir_with(&from, &tmp.path().join("copy"), &|_, _| {}, &quick(&deny))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("latest.log"), "{err}");
+        // The same file in the data folder's own logs doesn't fail a move.
+        let default = tmp.path().join("default");
+        data(&default);
+        fs::create_dir_all(default.join("logs")).unwrap();
+        fs::write(default.join("logs/latest.log"), b"log").unwrap();
+        move_data_with(
+            &default,
+            &default,
+            &tmp.path().join("D/Arctic"),
+            &|_, _| {},
+            &quick(&deny),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_pointer_that_reads_back_wrong_is_rolled_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        let elsewhere = tmp.path().join("elsewhere");
+        set_chosen(&default, &elsewhere).unwrap();
+        let from = default.clone();
+        let to = tmp.path().join("D/Arctic");
+        let env = Env {
+            copy: &|f, t| fs::copy(f, t),
+            free_space: &|_| None,
+            pause: Duration::ZERO,
+            read_back: &|_| Some(PathBuf::from("/nonsense")),
+        };
+        let err = move_data_with(&default, &from, &to, &|_, _| {}, &env)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("next start still uses"), "{err}");
+        // location.txt names the folder in use again, never the unverified one.
+        assert_eq!(
+            chosen(&default),
+            Some(from.clone()).filter(|f| f != &default)
+        );
+        assert_ne!(chosen(&default), Some(to.clone()));
+        assert!(!to.join(CLEANUP_FILE).exists(), "no cleanup is pending");
+        assert!(from.join("profiles.json").is_file());
+        assert_eq!(
+            inspect_for(&to, &from),
+            Target::Resumable,
+            "retry continues"
+        );
+    }
+
+    #[test]
+    fn finish_move_deletes_only_what_arctic_owns_there() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        fs::create_dir_all(default.join("logs")).unwrap();
+        fs::write(default.join("logs/launcher.log"), b"log").unwrap();
+        let to = tmp.path().join("D/Arctic");
+        move_data(&default, &default, &to, &|_, _| {}).unwrap();
+
+        // A file that came after the copy was checked is in no copy: nothing at all is deleted.
+        let late = default.join("shared/notes.txt");
+        fs::write(&late, b"mine").unwrap();
+        let Some(MoveOutcome::Kept { reason, .. }) = finish_move(&to) else {
+            panic!("kept")
+        };
+        assert!(reason.contains("notes.txt"), "{reason}");
+        assert!(default.join("profiles.json").is_file() && late.is_file());
+        fs::remove_file(&late).unwrap();
+
+        // A link to a folder of the player's own is left alone (and not followed).
+        #[cfg(unix)]
+        {
+            let theirs = tmp.path().join("theirs");
+            fs::create_dir_all(&theirs).unwrap();
+            fs::write(theirs.join("thesis.docx"), b"mine").unwrap();
+            std::os::unix::fs::symlink(&theirs, default.join("shared/theirs")).unwrap();
+            let Some(MoveOutcome::Kept { old, reason }) = finish_move(&to) else {
+                panic!("kept")
+            };
+            assert_eq!(old, default);
+            assert!(reason.contains("shared"), "{reason}");
+            assert_eq!(fs::read(theirs.join("thesis.docx")).unwrap(), b"mine");
+            assert!(default.join("shared/theirs").exists());
+            // Arctic's own files, the cache and the logs are gone.
+            assert!(!default.join("profiles.json").exists());
+            assert!(!default.join("shared/libraries").exists());
+            assert!(!default.join("profiles").exists());
+            assert!(!default.join("cache").exists() && !default.join("logs").exists());
+            assert!(!to.join(CLEANUP_FILE).exists(), "nothing more to retry");
+        }
+    }
+
+    #[test]
+    fn progress_never_passes_the_total() {
+        let tmp = tempfile::tempdir().unwrap();
+        let default = tmp.path().join("default");
+        data(&default);
+        let to = tmp.path().join("D/Arctic");
+        let over = std::cell::Cell::new(false);
+        let copy = |from: &Path, to: &Path| {
+            // The launcher keeps writing: more arrives than was counted.
+            let n = fs::copy(from, to)?;
+            Ok(n + 10)
+        };
+        move_data_with(
+            &default,
+            &default,
+            &to,
+            &|done, total| over.set(over.get() || done > total),
+            &quick(&copy),
+        )
+        .unwrap();
+        assert!(!over.get());
     }
 
     #[test]
@@ -1199,6 +1592,7 @@ mod tests {
             copy: &|f, t| fs::copy(f, t),
             free_space: &|_| Some(2),
             pause: Duration::ZERO,
+            read_back: &chosen,
         };
         let err = move_data_with(&default, &default, &to, &|_, _| {}, &env)
             .unwrap_err()
@@ -1214,6 +1608,7 @@ mod tests {
             copy: &|f, t| fs::copy(f, t),
             free_space: &|_| None,
             pause: Duration::ZERO,
+            read_back: &chosen,
         };
         move_data_with(&default, &default, &to, &|_, _| {}, &env).unwrap();
     }
