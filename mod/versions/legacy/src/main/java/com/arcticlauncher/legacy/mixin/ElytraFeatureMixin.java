@@ -2,7 +2,7 @@ package com.arcticlauncher.legacy.mixin;
 
 //#if MC >= 1.9
 import com.arcticlauncher.client.ArcticClient;
-import com.arcticlauncher.client.looks.ElytraModel;
+import com.arcticlauncher.client.looks.ElytraPose;
 import com.arcticlauncher.client.looks.Looks;
 import com.arcticlauncher.legacy.LegacyCosmeticLayer;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
@@ -39,8 +39,9 @@ abstract class ElytraFeatureMixin {
 		Looks.Elytra wings = looks.elytra(player.getUuid(), player.isPartVisible(PlayerModelPart.CAPE),
 				LegacyCosmeticLayer.hasElytra(player));
 		if (wings != null) {
-			float spread = player.method_13055() ? ElytraModel.spread(player.method_13056(), tickDelta) : 0f;
-			LegacyCosmeticLayer.drawElytra(wings, spread, player.isSneaking());
+			ElytraPose wingPose = ElytraPose.ease(player.getUuid(), player.method_13055(), player.isSneaking(),
+					player.velocityX, player.velocityY, player.velocityZ);
+			LegacyCosmeticLayer.drawElytra(wings, wingPose, LegacyCosmeticLayer.hasGlint(player));
 			ci.cancel();
 		}
 	}

@@ -306,7 +306,12 @@ final class LegacyWorldTest {
 			mc.scheduleStop();
 			return;
 		}
-		final String id = ids[index].trim();
+		final String listed = ids[index].trim();
+		// "<id>@enchanted" wears an enchanted elytra (the glint pass), and the shots say so.
+		final boolean enchanted = listed.endsWith("@enchanted");
+		final String id = enchanted ? listed.substring(0, listed.length() - "@enchanted".length()) : listed;
+		final String tag = id + (enchanted ? "-enchanted" : "");
+		command("replaceitem entity @p slot.armor.chest minecraft:elytra" + (enchanted ? " 1 0 {ench:[{id:34,lvl:1}]}" : ""));
 		com.arcticlauncher.client.looks.Preset preset = ArcticClient.looks().preset(id);
 		String hash = preset == null ? null : preset.texture;
 		if (!"none".equals(id) && (hash == null || !ArcticClient.looks().texture(hash))) {
@@ -322,9 +327,9 @@ final class LegacyWorldTest {
 			mc.options.perspective = 1;
 			mc.player.yaw = 0;
 		});
-		at.accept(1000L, () -> shot("cape-" + id + "-back"));
+		at.accept(1000L, () -> shot("cape-" + tag + "-back"));
 		at.accept(1100L, () -> mc.options.perspective = 2);
-		at.accept(1800L, () -> shot("cape-" + id + "-front"));
+		at.accept(1800L, () -> shot("cape-" + tag + "-front"));
 		at.accept(1900L, () -> {
 			command("tp @p ~ 245 ~");
 			mc.options.perspective = 1;
@@ -334,13 +339,15 @@ final class LegacyWorldTest {
 			mc.player.pitch = 25;
 		});
 		at.accept(2700L, () -> {
+			//#if MC >= 1.9
 			ArcticLegacy.LOG.info("worldtest: cape {} glide {} y {} persp {}", id, mc.player.method_13055(), mc.player.y, mc.options.perspective);
-			shot("cape-" + id + "-flight-above");
+			//#endif
+			shot("cape-" + tag + "-flight-above");
 			mc.options.perspective = 2;
 		});
 		at.accept(2800L, () -> mc.options.perspective = 2);
 		at.accept(3500L, () -> {
-			shot("cape-" + id + "-flight-below");
+			shot("cape-" + tag + "-flight-below");
 			setGliding(mc, false);
 			capeTour(ids, index + 1, false);
 		});

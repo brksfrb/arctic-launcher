@@ -3,141 +3,193 @@ package com.arcticlauncher.client.looks;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Two closed, cambered shells with independent hinges and UVs for the four faces and the trim. */
+/**
+ * Vanilla's elytra, with a little depth. The outline is vanilla's own wing silhouette (the pixels its
+ * texture paints on the wing's outer face), the box, pivots and poses are vanilla's, and the wing is
+ * a thin slab extruded from that outline the way skin layers are: the front and back carry the cape's
+ * art on vanilla's UV layout, and the edges show the border pixels of the art beside them.
+ */
 public final class ElytraModel {
-	private final List<Quad> wing = new ArrayList<>();
-	private final List<Quad> rim = new ArrayList<>();
+	/** The opaque pixels of the wing's outer face in vanilla's texture (10 wide, 20 tall), as in the image. */
+	private static final String[] SHAPE = {
+			"######....",
+			"#######...",
+			"########..",
+			"########..",
+			"########..",
+			"#########.",
+			"#########.",
+			"#########.",
+			"#########.",
+			"##########",
+			"##########",
+			"##########",
+			"##########",
+			"##########",
+			".#########",
+			".#########",
+			".#########",
+			"..########",
+			"..########",
+			"...#######",
+	};
+	/** The wing box: 10 by 20 by 2 pixels grown by one on every side, as vanilla builds it. */
+	private static final float X0 = -11f;
+	private static final float X1 = 1f;
+	private static final float Y0 = -1f;
+	private static final float Y1 = 21f;
+	private static final float CELL_W = (X1 - X0) / 10f;
+	private static final float CELL_H = (Y1 - Y0) / 20f;
+	/** The slab sits in the middle of vanilla's box. */
+	private static final float Z_MID = 1f;
+	private static final float THICKNESS = 1f;
+	/** Where the 64 by 32 texture keeps the outer face and the inner face. */
+	private static final int OUTSIDE_U = 36;
+	private static final int INSIDE_U = 24;
+	private static final int FACE_V = 2;
 
-	ElytraModel(float span, float length, float sweep, float scallop, float camber) {
-		float[][] outline = {
-				{0, span * .52f, 0},
-				{.1f, span, length * .19f},
-				{.45f, span * .94f - scallop, length * .47f},
-				{.95f, span * .84f, length * .70f},
-				{1.7f, span * .57f, length * .90f},
-				{2.7f, Math.max(3, span * .39f + sweep * .24f), length},
-		};
-		Point[][] outside = new Point[outline.length][3];
-		Point[][] inside = new Point[outline.length][3];
-		for (int row = 0; row < outline.length; row++) {
-			float v = outline[row][2] / length;
-			for (int col = 0; col < 3; col++) {
-				float u = col / 2f;
-				float x = outline[row][0] + (outline[row][1] - outline[row][0]) * u + sweep * v * v;
-				float y = outline[row][2];
-				float z = camber * ((col == 1 ? .75f : 0f) + .4f * v + .22f * u);
-				outside[row][col] = new Point(x, y, z + .55f, u, v);
-				inside[row][col] = new Point(x, y, z - .25f, u, v);
+	private final List<Quad> quads = new ArrayList<Quad>();
+
+	/** Built last: it reads the constants above. */
+	public static final ElytraModel VANILLA = new ElytraModel();
+
+	private ElytraModel() {
+		float front = Z_MID + THICKNESS / 2;
+		float back = Z_MID - THICKNESS / 2;
+		boolean[][] solid = new boolean[20][10];
+		for (int row = 0; row < 20; row++) {
+			for (int col = 0; col < 10; col++) {
+				solid[row][col] = SHAPE[row].charAt(col) == '#';
 			}
 		}
-		for (int row = 0; row < outline.length - 1; row++) {
-			for (int col = 0; col < 2; col++) {
-				wing.add(new Quad(outside[row][col], outside[row][col + 1], outside[row + 1][col + 1], outside[row + 1][col], false));
-				wing.add(new Quad(inside[row][col], inside[row + 1][col], inside[row + 1][col + 1], inside[row][col + 1], true));
+		for (int row = 0; row < 20; row++) {
+			int start = SHAPE[row].indexOf('#');
+			int end = SHAPE[row].lastIndexOf('#') + 1;
+			float top = Y0 + row * CELL_H;
+			float bottom = top + CELL_H;
+			// Outer face: u grows toward -x on it. Inner face: the same pixels, mirrored in the texture.
+			quads.add(face(front, x(start), x(end), top, bottom, OUTSIDE_U + start, OUTSIDE_U + end, FACE_V + row, FACE_V + row + 1, 1));
+			quads.add(face(back, x(start), x(end), top, bottom, INSIDE_U + 10 - start, INSIDE_U + 10 - end, FACE_V + row, FACE_V + row + 1, -1));
+			// Left and right edges of the row.
+			edge(x(start), x(start), top, bottom, front, back, OUTSIDE_U + start + .5f, INSIDE_U + 9 - start + .5f,
+					FACE_V + row, FACE_V + row + 1, true, -1);
+			edge(x(end), x(end), top, bottom, front, back, OUTSIDE_U + end - .5f, INSIDE_U + 10 - end + .5f,
+					FACE_V + row, FACE_V + row + 1, true, 1);
+			// Top and bottom edges, where the row above or below has no pixel beside this one.
+			for (int dir = -1; dir <= 1; dir += 2) {
+				int neighbour = row + dir;
+				int run = -1;
+				for (int col = 0; col <= 10; col++) {
+					boolean exposed = col < 10 && solid[row][col] && (neighbour < 0 || neighbour > 19 || !solid[neighbour][col]);
+					if (exposed && run < 0) {
+						run = col;
+					} else if (!exposed && run >= 0) {
+						float y = dir < 0 ? top : bottom;
+						float v = FACE_V + row + .5f;
+						edge(x(run), x(col), y, y, front, back, OUTSIDE_U + run, INSIDE_U + 10 - run, v, v, false, dir,
+								OUTSIDE_U + col, INSIDE_U + 10 - col);
+						run = -1;
+					}
+				}
 			}
-			rim.add(new Quad(inside[row][0], outside[row][0], outside[row + 1][0], inside[row + 1][0], false));
-			rim.add(new Quad(outside[row][2], inside[row][2], inside[row + 1][2], outside[row + 1][2], false));
-		}
-		int end = outline.length - 1;
-		for (int col = 0; col < 2; col++) {
-			rim.add(new Quad(inside[0][col], inside[0][col + 1], outside[0][col + 1], outside[0][col], false));
-			rim.add(new Quad(outside[end][col], outside[end][col + 1], inside[end][col + 1], inside[end][col], false));
 		}
 	}
 
-	/** A short opening transition follows the networked glide state for every player. */
-	public static float spread(int glideTicks, float tickDelta) {
-		float t = Math.max(0f, Math.min(1f, (glideTicks + tickDelta) / 8f));
-		return t * t * (3 - 2 * t);
+	private static float x(int column) {
+		return X1 - column * CELL_W;
 	}
 
-	public void emit(Xform xf, int light, float spread, boolean crouching) {
-		float pitch = crouching ? .51f : .14f + .31f * spread;
-		float yaw = -.98f + .87f * spread;
-		float roll = -.04f - .91f * spread;
-		Rotation pose = new Rotation(pitch, yaw, roll, crouching);
-		for (int side = -1; side <= 1; side += 2) {
-			for (Quad quad : wing) {
-				quad.emit(xf, pose, side, light, false);
-			}
-			for (Quad quad : rim) {
-				quad.emit(xf, pose, side, light, true);
+	private static Quad face(float z, float xa, float xb, float top, float bottom, float ua, float ub, float va, float vb, float side) {
+		return new Quad(new float[] {xa, top, z, ua, va, xb, top, z, ub, va, xb, bottom, z, ub, vb, xa, bottom, z, ua, vb}, 0, 0, side);
+	}
+
+	/**
+	 * One edge strip of the slab between two columns or rows: its outer half takes the outer face's
+	 * pixel, its inner half the inner face's.
+	 */
+	private void edge(float xa, float xb, float ya, float yb, float front, float back, float uOut, float uIn,
+			float va, float vb, boolean vertical, int normal) {
+		edge(xa, xb, ya, yb, front, back, uOut, uIn, va, vb, vertical, normal, uOut, uIn);
+	}
+
+	private void edge(float xa, float xb, float ya, float yb, float front, float back, float uOut, float uIn,
+			float va, float vb, boolean vertical, int normal, float uOutEnd, float uInEnd) {
+		float mid = Z_MID;
+		if (vertical) {
+			// Normal points -x for the start edge (x grows toward the start of the row) and +x past the end.
+			float nx = normal < 0 ? 1 : -1;
+			quads.add(new Quad(new float[] {xa, ya, front, uOut, va, xa, ya, mid, uOut, va, xa, yb, mid, uOut, vb, xa, yb, front, uOut, vb}, nx, 0, 0));
+			quads.add(new Quad(new float[] {xa, ya, mid, uIn, va, xa, ya, back, uIn, va, xa, yb, back, uIn, vb, xa, yb, mid, uIn, vb}, nx, 0, 0));
+		} else {
+			float ny = normal < 0 ? -1 : 1;
+			quads.add(new Quad(new float[] {xa, ya, front, uOut, va, xb, ya, front, uOutEnd, va, xb, ya, mid, uOutEnd, va, xa, ya, mid, uOut, va}, 0, ny, 0));
+			quads.add(new Quad(new float[] {xa, ya, mid, uIn, va, xb, ya, mid, uInEnd, va, xb, ya, back, uInEnd, va, xa, ya, back, uIn, va}, 0, ny, 0));
+		}
+	}
+
+	/** Both wings in the given pose, in the elytra layer's space (pixels over sixteen). */
+	public void emit(Xform xf, int light, ElytraPose pose) {
+		Turn turn = new Turn(pose);
+		float[] p = new float[3];
+		float[] n = new float[3];
+		for (int side = 1; side >= -1; side -= 2) {
+			for (Quad quad : quads) {
+				turn.apply(quad.nx, quad.ny, quad.nz, side, false, n);
+				xf.normal(n[0], n[1], n[2]);
+				float nx = xf.x;
+				float ny = xf.y;
+				float nz = xf.z;
+				for (int i = 0; i < 4; i++) {
+					int at = side > 0 ? i : 3 - i;
+					turn.apply(quad.v[at * 5], quad.v[at * 5 + 1], quad.v[at * 5 + 2], side, true, p);
+					xf.position(p[0] / 16f, p[1] / 16f, p[2] / 16f);
+					xf.vertex(xf.x, xf.y, xf.z, 0xffffffff, quad.v[at * 5 + 3] / 64f, quad.v[at * 5 + 4] / 32f, light, nx, ny, nz);
+				}
 			}
 		}
 	}
 
-	private static final class Rotation {
-		final float sx, sy, sz, cx, cy, cz;
-		final float drop;
+	/** Vanilla's order: turn about x, then y, then z, hang from the shoulder, and sit 2 pixels behind the body. */
+	private static final class Turn {
+		final float sx, cx, sy, cy, sz, cz, pivot;
 
-		Rotation(float pitch, float yaw, float roll, boolean crouching) {
-			sx = (float) Math.sin(pitch);
-			sy = (float) Math.sin(yaw);
-			sz = (float) Math.sin(roll);
-			cx = (float) Math.cos(pitch);
-			cy = (float) Math.cos(yaw);
-			cz = (float) Math.cos(roll);
-			drop = crouching ? 2f : 0f;
+		Turn(ElytraPose pose) {
+			sx = (float) Math.sin(pose.x);
+			cx = (float) Math.cos(pose.x);
+			sy = (float) Math.sin(pose.y);
+			cy = (float) Math.cos(pose.y);
+			sz = (float) Math.sin(pose.z);
+			cz = (float) Math.cos(pose.z);
+			pivot = pose.pivot;
 		}
 
-		void transform(Xform xf, float x, float y, float z, int side, boolean point) {
-			float pz = sx * y + cx * z;
-			float py = cx * y - sx * z;
-			float qx = cy * x + sy * pz;
-			float qz = cy * pz - sy * x;
-			float ax = (cz * qx - sz * py) * side;
-			float ay = sz * qx + cz * py;
+		void apply(float x, float y, float z, int side, boolean point, float[] out) {
+			float y1 = y * cx - z * sx;
+			float z1 = y * sx + z * cx;
+			float x2 = x * cy + z1 * sy;
+			float z2 = -x * sy + z1 * cy;
+			float x3 = x2 * cz - y1 * sz;
+			float y3 = x2 * sz + y1 * cz;
 			if (point) {
-				xf.position((ax + side * 1.15f) / 16f, (ay + drop) / 16f, (qz + 2.45f) / 16f);
-			} else {
-				xf.normal(ax, ay, qz);
+				x3 += 5f;
+				y3 += pivot;
+				z2 += 2f;
 			}
-		}
-	}
-
-	private static final class Point {
-		final float x, y, z, u, v;
-
-		Point(float x, float y, float z, float u, float v) {
-			this.x = x;
-			this.y = y;
-			this.z = z;
-			this.u = u;
-			this.v = v;
+			out[0] = x3 * side;
+			out[1] = y3;
+			out[2] = z2;
 		}
 	}
 
 	private static final class Quad {
-		final Point[] corners;
+		final float[] v;
 		final float nx, ny, nz;
-		final boolean inner;
 
-		Quad(Point a, Point b, Point c, Point d, boolean inner) {
-			this.corners = new Point[] {a, b, c, d};
-			this.inner = inner;
-			float x = (b.y - a.y) * (d.z - a.z) - (b.z - a.z) * (d.y - a.y);
-			float y = (b.z - a.z) * (d.x - a.x) - (b.x - a.x) * (d.z - a.z);
-			float z = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x);
-			float length = (float) Math.sqrt(x * x + y * y + z * z);
-			nx = x / length;
-			ny = y / length;
-			nz = z / length;
-		}
-
-		void emit(Xform xf, Rotation pose, int side, int light, boolean trim) {
-			pose.transform(xf, nx, ny, nz, side, false);
-			float normalX = xf.x;
-			float normalY = xf.y;
-			float normalZ = xf.z;
-			int panel = (inner ? 2 : 0) + (side < 0 ? 0 : 1);
-			for (int i = 0; i < 4; i++) {
-				int index = side < 0 ? 3 - i : i;
-				Point p = corners[index];
-				pose.transform(xf, p.x, p.y, p.z, side, true);
-				float u = trim ? (index == 0 || index == 3 ? 124.5f : 127.5f) : 32 * panel + 2.5f + 25 * p.u;
-				float v = trim ? 32 : 2.5f + 59 * p.v;
-				xf.vertex(xf.x, xf.y, xf.z, 0xffffffff, u / 128, v / 64, light, normalX, normalY, normalZ);
-			}
+		Quad(float[] v, float nx, float ny, float nz) {
+			this.v = v;
+			this.nx = nx;
+			this.ny = ny;
+			this.nz = nz;
 		}
 	}
 }

@@ -928,7 +928,18 @@ final class WorldTest {
 			TIMER.schedule(() -> run(() -> Minecraft.getInstance().stop()), 1, TimeUnit.SECONDS);
 			return;
 		}
-		String id = ids.get(index);
+		String listed = ids.get(index);
+		// "<id>@enchanted" wears an enchanted elytra (the glint pass), and the shots say so.
+		boolean enchanted = listed.endsWith("@enchanted");
+		String id = enchanted ? listed.substring(0, listed.length() - "@enchanted".length()) : listed;
+		String tag = id + (enchanted ? "-enchanted" : "");
+		//#if MC >= 1.21.5
+		command("item replace entity @s armor.chest with minecraft:" + System.getProperty("arctic.capeitem", "elytra") + (enchanted ? "[minecraft:enchantments={\"minecraft:unbreaking\":1}]" : ""));
+		//#elif MC >= 1.20.5
+		command("item replace entity @s armor.chest with minecraft:elytra" + (enchanted ? "[minecraft:enchantment_glint_override=true]" : ""));
+		//#else
+		command("item replace entity @s armor.chest with minecraft:elytra" + (enchanted ? "{Enchantments:[{id:\"minecraft:unbreaking\",lvl:1}]}" : ""));
+		//#endif
 		boolean still = id.endsWith("~still");
 		String presetId = still ? id.substring(0, id.length() - 6) : id;
 		previewCape = id;
@@ -967,18 +978,21 @@ final class WorldTest {
 		int extra = flight ? 1000 : 0;
 		Compat.setCamera(1);
 		TIMER.schedule(() -> run(() -> {
+			ArcticMod.LOG.info("worldtest: cape {} elytra worn {} enchanted {}", tag,
+					com.arcticlauncher.mod.cosmetic.PlayerWings.hasElytra(Minecraft.getInstance().player),
+					com.arcticlauncher.mod.cosmetic.PlayerWings.hasGlint(Minecraft.getInstance().player));
 			if (flight) ArcticMod.LOG.info("worldtest: cape {} flight pose {}", id, Minecraft.getInstance().player.isFallFlying());
-			cosmeticShot("cape-" + id + (flight ? "-flight-above" : "-back"));
+			cosmeticShot("cape-" + tag + (flight ? "-flight-above" : "-back"));
 			if (flight) ArcticClient.features().turn(0, -666);
 			if (!flight) Compat.setCamera(2);
 		}), 700 + extra, TimeUnit.MILLISECONDS);
 		TIMER.schedule(() -> run(() -> {
-			cosmeticShot("cape-" + id + (flight ? "-flight-below" : "-front"));
+			cosmeticShot("cape-" + tag + (flight ? "-flight-below" : "-front"));
 			if (flight) ArcticClient.features().turn(0, 666);
 			if (!flight) Compat.setCamera(1);
 		}), 1500 + extra, TimeUnit.MILLISECONDS);
 		TIMER.schedule(() -> run(() -> {
-			cosmeticShot("cape-" + id + (flight ? "-flight-later" : "-motion"));
+			cosmeticShot("cape-" + tag + (flight ? "-flight-later" : "-motion"));
 			if (flight) ArcticClient.features().simulate(false, false);
 			capeStep(ids, index + 1, 0);
 		}), 2300 + extra, TimeUnit.MILLISECONDS);

@@ -1,7 +1,7 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
-import com.arcticlauncher.client.looks.ElytraModel;
+import com.arcticlauncher.client.looks.ElytraPose;
 import com.arcticlauncher.client.looks.Looks;
 import com.arcticlauncher.mod.cosmetic.CosmeticsLayer;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -70,8 +70,13 @@ abstract class ElytraLayerMixin {
 		//#endif
 		Looks.Elytra wings = looks.elytra(((AvatarIdentity) player).arctic$uuid(), player.showCape, equipped);
 		if (wings != null) {
-			float spread = state.isFallFlying ? ElytraModel.spread(0, player.fallFlyingTimeInTicks) : 0f;
-			CosmeticsLayer.drawElytra(pose, output, light, wings, spread, state.isCrouching);
+			//#if MC >= 1.21.4
+			boolean glint = state.chestEquipment.hasFoil();
+			//#else
+			boolean glint = state.chestItem.hasFoil();
+			//#endif
+			CosmeticsLayer.drawElytra(pose, output, light, wings,
+					ElytraPose.of(state.elytraRotX, state.elytraRotY, state.elytraRotZ, state.isCrouching), glint);
 			ci.cancel();
 		}
 	}
@@ -94,11 +99,13 @@ abstract class ElytraLayerMixin {
 		boolean equipped = PlayerWings.hasElytra(player);
 		Looks.Elytra wings = looks.elytra(player.getUUID(), player.isModelPartShown(PlayerModelPart.CAPE), equipped);
 		if (wings != null) {
-			float spread = player.isFallFlying() ? ElytraModel.spread(player.getFallFlyingTicks(), tickDelta) : 0f;
+			double[] motion = PlayerWings.motion(player);
+			ElytraPose wingPose = ElytraPose.ease(player.getUUID(), player.isFallFlying(), PlayerWings.crouching(player),
+					motion[0], motion[1], motion[2]);
 			//#if MC >= 1.15
-			CosmeticsLayer.drawElytra(pose, output, light, wings, spread, player.isCrouching());
+			CosmeticsLayer.drawElytra(pose, output, light, wings, wingPose, PlayerWings.hasGlint(player));
 			//#else
-			CosmeticsLayer.drawElytra(wings, spread, player.isShiftKeyDown());
+			CosmeticsLayer.drawElytra(wings, wingPose, PlayerWings.hasGlint(player));
 			//#endif
 			ci.cancel();
 		}
