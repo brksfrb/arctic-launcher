@@ -38,6 +38,12 @@ abstract class GameRendererMixin {
 		LegacyHooks.refreshVisibleChunks();
 	}
 
+	/** Each frame the smooth font reads the GL transform once more before following the game's matrix calls again. */
+	@Inject(method = "render(FJ)V", at = @At("HEAD"))
+	private void arctic$textTransformFrame(float tickDelta, long nanoTime, CallbackInfo ci) {
+		com.arcticlauncher.legacy.LegacySmoothFont.TRANSFORM.frame();
+	}
+
 	/** Motion blur: after the world, before the HUD. */
 	@Inject(method = "render(FJ)V", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/render/WorldRenderer;drawEntityOutlineFramebuffer()V", shift = At.Shift.AFTER))

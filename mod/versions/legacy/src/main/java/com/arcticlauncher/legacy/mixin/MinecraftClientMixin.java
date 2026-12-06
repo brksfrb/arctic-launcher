@@ -26,6 +26,7 @@ abstract class MinecraftClientMixin {
 	private void arctic$tick(CallbackInfo ci) {
 		LegacyHooks.tick(currentScreen != null);
 		com.arcticlauncher.legacy.LegacyGlassCtm.tick();
+		com.arcticlauncher.legacy.LegacyFastLeaves.tick();
 		com.arcticlauncher.legacy.ServerMenus.tick();
 	}
 
