@@ -7437,6 +7437,22 @@ Caused by: java.lang.RuntimeException: java.lang.ClassNotFoundException: [Ljava.
     }
 
     #[test]
+    fn arctic_proxy_hook_target_missing_on_fabric_1_20_is_not_blamed_on_networking_api() {
+        // Crashes 806/857: Connection.connect (method_52271) does not exist on 1.20 (1.20.1 and later have it).
+        let text = "[main/INFO] (FabricLoader) Loading Minecraft 1.20 with Fabric Loader 0.16.10
+[main/INFO] (FabricLoader) Loading 40 mods: arctic@0.6.15, fabric-networking-api-v1@4.0.9+1.20
+[main/ERROR] (FabricLoader/Mixin) Mixin apply for mod arctic failed arctic.mixins.json:ConnectionProxyMixin from mod arctic -> net.minecraft.class_2535: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException @WrapOperation annotation on arctic$proxyHandshake could not find any targets matching 'method_52271' in net.minecraft.class_2535. Using refmap arctic.refmap.json
+org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: @WrapOperation annotation on arctic$proxyHandshake could not find any targets matching 'method_52271' in net.minecraft.class_2535 [PREINJECT Applicator Phase -> arctic.mixins.json:ConnectionProxyMixin from mod arctic -> Prepare Injections -> handler$zzz000$arctic$proxyHandshake]
+    at org.spongepowered.asm.mixin.transformer.MixinApplicatorStandard.apply(MixinApplicatorStandard.java:300)
+    at net.fabricmc.fabric.mixin.networking.client.ClientConnectionMixin (fabric-networking-api-v1.mixins.json)";
+        let d = diagnose(text).unwrap();
+        assert_eq!(d.mods, ["arctic"], "{d:?}");
+        assert!(!d.title.contains("networking"), "{d:?}");
+        assert!(d.title.contains("proxy hook"), "{d:?}");
+        assert!(d.detail.contains("launcher bug"), "{d:?}");
+    }
+
+    #[test]
     fn forge_295_mixin_owner_wins_over_triggering_mods() {
         let failure = "org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError
 Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Redirector superbaddon$modifyExplosionKnockbackForce(Lnet/minecraft/world/entity/LivingEntity;D)D in superbaddon.mixins.json:CustomExplosionMixin failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap superbaddon.refmap.json";
