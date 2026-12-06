@@ -74,13 +74,14 @@ public final class ElytraModel {
 			int end = SHAPE[row].lastIndexOf('#') + 1;
 			float top = Y0 + row * CELL_H;
 			float bottom = top + CELL_H;
-			// Outer face: u grows toward -x on it. Inner face: the same pixels, mirrored in the texture.
+			// Register the paint through the slab. Viewing the back already mirrors it;
+			// flipping U again would sample the transparent side of a stepped row.
 			quads.add(face(front, x(start), x(end), top, bottom, ART_U + start, ART_U + end, vTop(row), vBottom(row), 1));
-			quads.add(face(back, x(start), x(end), top, bottom, ART_U + 10 - start, ART_U + 10 - end, vTop(row), vBottom(row), -1));
+			quads.add(face(back, x(start), x(end), top, bottom, ART_U + start, ART_U + end, vTop(row), vBottom(row), -1));
 			// Left and right edges of the row.
-			edge(x(start), x(start), top, bottom, front, back, ART_U + start + .5f, ART_U + 9 - start + .5f,
+			edge(x(start), x(start), top, bottom, front, back, ART_U + start + .5f, ART_U + start + .5f,
 					vTop(row), vBottom(row), true, -1);
-			edge(x(end), x(end), top, bottom, front, back, ART_U + end - .5f, ART_U + 10 - end + .5f,
+			edge(x(end), x(end), top, bottom, front, back, ART_U + end - .5f, ART_U + end - .5f,
 					vTop(row), vBottom(row), true, 1);
 			// Top and bottom edges, where the row above or below has no pixel beside this one.
 			for (int dir = -1; dir <= 1; dir += 2) {
@@ -93,8 +94,7 @@ public final class ElytraModel {
 					} else if (!exposed && run >= 0) {
 						float y = dir < 0 ? top : bottom;
 						float v = (vTop(row) + vBottom(row)) / 2;
-						edge(x(run), x(col), y, y, front, back, ART_U + run, ART_U + 10 - run, v, v, false, dir,
-								ART_U + col, ART_U + 10 - col);
+						edge(x(run), x(col), y, y, front, back, ART_U + run, ART_U + col, v, v, false, dir);
 						run = -1;
 					}
 				}
@@ -119,27 +119,19 @@ public final class ElytraModel {
 		return new Quad(new float[] {xa, top, z, ua, va, xb, top, z, ub, va, xb, bottom, z, ub, vb, xa, bottom, z, ua, vb}, 0, 0, side);
 	}
 
-	/**
-	 * One edge strip of the slab between two columns or rows: its outer half takes the outer face's
-	 * pixel, its inner half the inner face's.
-	 */
-	private void edge(float xa, float xb, float ya, float yb, float front, float back, float uOut, float uIn,
+	/** Sample the adjacent painted row or column across the thickness of the slab. */
+	private void edge(float xa, float xb, float ya, float yb, float front, float back, float uStart, float uEnd,
 			float va, float vb, boolean vertical, int normal) {
-		edge(xa, xb, ya, yb, front, back, uOut, uIn, va, vb, vertical, normal, uOut, uIn);
-	}
-
-	private void edge(float xa, float xb, float ya, float yb, float front, float back, float uOut, float uIn,
-			float va, float vb, boolean vertical, int normal, float uOutEnd, float uInEnd) {
 		float mid = Z_MID;
 		if (vertical) {
 			// Normal points -x for the start edge (x grows toward the start of the row) and +x past the end.
 			float nx = normal < 0 ? 1 : -1;
-			quads.add(new Quad(new float[] {xa, ya, front, uOut, va, xa, ya, mid, uOut, va, xa, yb, mid, uOut, vb, xa, yb, front, uOut, vb}, nx, 0, 0));
-			quads.add(new Quad(new float[] {xa, ya, mid, uIn, va, xa, ya, back, uIn, va, xa, yb, back, uIn, vb, xa, yb, mid, uIn, vb}, nx, 0, 0));
+			quads.add(new Quad(new float[] {xa, ya, front, uStart, va, xa, ya, mid, uStart, va, xa, yb, mid, uStart, vb, xa, yb, front, uStart, vb}, nx, 0, 0));
+			quads.add(new Quad(new float[] {xa, ya, mid, uStart, va, xa, ya, back, uStart, va, xa, yb, back, uStart, vb, xa, yb, mid, uStart, vb}, nx, 0, 0));
 		} else {
 			float ny = normal < 0 ? -1 : 1;
-			quads.add(new Quad(new float[] {xa, ya, front, uOut, va, xb, ya, front, uOutEnd, va, xb, ya, mid, uOutEnd, va, xa, ya, mid, uOut, va}, 0, ny, 0));
-			quads.add(new Quad(new float[] {xa, ya, mid, uIn, va, xb, ya, mid, uInEnd, va, xb, ya, back, uInEnd, va, xa, ya, back, uIn, va}, 0, ny, 0));
+			quads.add(new Quad(new float[] {xa, ya, front, uStart, va, xb, ya, front, uEnd, va, xb, ya, mid, uEnd, va, xa, ya, mid, uStart, va}, 0, ny, 0));
+			quads.add(new Quad(new float[] {xa, ya, mid, uStart, va, xb, ya, mid, uEnd, va, xb, ya, back, uEnd, va, xa, ya, back, uStart, va}, 0, ny, 0));
 		}
 	}
 
