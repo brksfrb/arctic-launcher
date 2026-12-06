@@ -66,6 +66,35 @@ public final class Cosmetics {
 			this.animation = animation;
 			this.mesh = mesh;
 		}
+
+		/**
+		 * Whether this item is a 3D cape: it is in the cape slot, or the model that gets drawn hangs a root
+		 * part off the cape bone (as the launcher preview decides too). The sculpted model is the one drawn
+		 * when it loaded; the cuboid one only stands in for it.
+		 */
+		public boolean drawsCape() {
+			if ("cape".equals(slot)) {
+				return true;
+			}
+			MeshModel sculpted = meshModel;
+			if (sculpted != null) {
+				for (MeshModel.Node node : sculpted.nodes) {
+					if (node.parent < 0 && Attach.of(node.name) == Attach.CAPE) {
+						return true;
+					}
+				}
+				return false;
+			}
+			Geometry cuboids = geometry;
+			if (cuboids != null) {
+				for (Geometry.Bone bone : cuboids.bones) {
+					if (bone.parent == null && Attach.of(bone.name) == Attach.CAPE) {
+						return true;
+					}
+				}
+			}
+			return false;
+		}
 	}
 
 	public static final class Emote {
@@ -245,12 +274,15 @@ public final class Cosmetics {
 		return null;
 	}
 
-	/** A ready 3D cape takes priority over the user's native cape texture. */
+	/**
+	 * A ready 3D cape takes priority over every flat cape (vanilla, Arctic's, OptiFine's): while this is
+	 * true the adapters give the vanilla cape layer no texture, so only the 3D cape is drawn.
+	 */
 	public boolean wearsCape(Look look) {
 		if (look != null) {
 			for (String id : look.cosmetics) {
 				Item item = item(id);
-				if (item != null && item.ready && "cape".equals(item.slot)) {
+				if (item != null && item.ready && item.drawsCape()) {
 					return true;
 				}
 			}
