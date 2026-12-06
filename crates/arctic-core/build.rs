@@ -6,6 +6,21 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 fn main() {
+    // Test-only wing-art override (src/texture_override.rs): compiled in only when the build is
+    // given a zip, so release builds carry none of it.
+    println!("cargo:rustc-check-cfg=cfg(texture_override)");
+    println!("cargo:rerun-if-env-changed=ARCTIC_TEXTURE_OVERRIDE_ZIP");
+    if let Ok(zip) = std::env::var("ARCTIC_TEXTURE_OVERRIDE_ZIP") {
+        let zip = Path::new(&zip)
+            .canonicalize()
+            .expect("ARCTIC_TEXTURE_OVERRIDE_ZIP");
+        println!("cargo:rerun-if-changed={}", zip.display());
+        println!("cargo:rustc-cfg=texture_override");
+        println!(
+            "cargo:rustc-env=ARCTIC_TEXTURE_OVERRIDE_PATH={}",
+            zip.display()
+        );
+    }
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mod_dir = manifest.join("../../mod");
     let targets_path = mod_dir.join("targets.json");

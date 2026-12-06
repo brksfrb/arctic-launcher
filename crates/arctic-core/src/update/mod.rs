@@ -37,6 +37,11 @@ pub const GITHUB_REPO: &str = "brksfrb/arctic-launcher";
 /// Every update path (start-up check, background auto-install, manual check) goes through [`check`].
 const PERSONAL_BUILD: bool = false;
 
+/// Whether this is a personal test build (see `PERSONAL_BUILD`).
+pub fn is_personal_build() -> bool {
+    PERSONAL_BUILD
+}
+
 /// Whether this build uses a public release version for the unsigned-build notice.
 pub fn is_release_build() -> bool {
     !cfg!(debug_assertions) && is_release_version(APP_VERSION, PERSONAL_BUILD)
