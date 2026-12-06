@@ -85,23 +85,28 @@ class ElytraTest {
 	}
 
 	@Test
-	void facesReadTheCapesFrontAndBackAtNativeResolutionNeverTheWingBox() {
+	void bothFacesReadTheCapeImagesLeftWingDrawingAtNativeResolutionNeverTheRightOne() {
 		List<float[]> vertices = new ArrayList<>();
 		ElytraModel.VANILLA.emit(recorder(vertices), 0, ElytraPose.of(0, 0, 0, false));
-		int outside = 0;
-		int inside = 0;
 		for (float[] v : vertices) {
 			float u = v[3] * 64;
 			float t = v[4] * 32;
-			assertTrue(t >= 1 && t <= 17, "the cape's 16 art rows, none outside them");
-			assertTrue((u >= 1 && u <= 11) || (u >= 12 && u <= 22), "cape front or back columns only");
-			if (u <= 11) {
-				outside++;
-			} else {
-				inside++;
-			}
+			assertTrue(t >= 2 && t <= 22, "the wing's 20 art rows, nothing else");
+			assertTrue(u >= 24 && u <= 34, "the left wing drawing's columns only, never x 36 to 46");
 		}
-		assertEquals(outside, inside);
+		// An HD cape (1024 wide: 16 times the layout) is read at its own texels: every corner of a wing row's
+		// face lands on a whole pixel of the 1024 by 512 image, and the faces span the full 160 by 320 texels.
+		float minU = 1e9f, maxU = -1e9f, minV = 1e9f, maxV = -1e9f;
+		for (float[] v : vertices) {
+			minU = Math.min(minU, v[3] * 1024);
+			maxU = Math.max(maxU, v[3] * 1024);
+			minV = Math.min(minV, v[4] * 512);
+			maxV = Math.max(maxV, v[4] * 512);
+		}
+		assertEquals(24 * 16, minU, 1e-2f);
+		assertEquals(34 * 16, maxU, 1e-2f);
+		assertEquals(2 * 16, minV, 1e-2f);
+		assertEquals(22 * 16, maxV, 1e-2f);
 	}
 
 	@Test

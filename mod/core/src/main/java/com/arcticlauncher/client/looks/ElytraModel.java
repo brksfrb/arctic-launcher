@@ -6,8 +6,9 @@ import java.util.List;
 /**
  * Vanilla's elytra, with a little depth. The outline is vanilla's own wing silhouette (the pixels its
  * texture paints on the wing's outer face), the box, pivots and poses are vanilla's, and the wing is
- * a thin slab extruded from that outline the way skin layers are: the front and back carry the cape's
- * front and back art at native resolution, and the edges show the border pixels of the art beside them.
+ * a thin slab extruded from that outline the way skin layers are: the front and back carry the cape image's own
+ * drawn wing at native resolution (one drawing for both wings, the right mirrored), and the edges show the border
+ * pixels of the art beside them.
  */
 public final class ElytraModel {
 	/** The opaque pixels of the wing's outer face in vanilla's texture (10 wide, 20 tall), as in the image. */
@@ -44,17 +45,15 @@ public final class ElytraModel {
 	private static final float Z_MID = 1f;
 	private static final float THICKNESS = 1f;
 	/**
-	 * Where the art comes from: the cape's own front (outside) and back (inside) in the 64 by 32
-	 * layout, 10 wide and 16 tall, read at one cell per art pixel (so at the texture's own resolution
-	 * with nearest filtering). The wing is 20 cells tall, so the art sits in rows 2 to 17 untouched
-	 * and the rows above and below repeat its first and last pixel row rather than stretching it.
-	 * The wing box of the cape image (x 22 to 46) is never read: it varies from cape to cape.
+	 * Where the art comes from: the cape image's own drawn wing, the left face of the elytra box
+	 * (x 24 to 34, y 2 to 22 in the 64 by 32 layout: 10 by 20, exactly the wing's cells), read at one
+	 * cell per art pixel scaled by the image's width (so at the texture's own resolution; the UVs are
+	 * fractions of the image, never of 64 by 32 pixels). Both faces of both wings use this one drawing,
+	 * the right wing mirrored; the face at x 36 is never read. CapeFormat fills the box from the cape's
+	 * front when a cape has no wing art.
 	 */
-	private static final int OUTSIDE_U = 1;
-	private static final int INSIDE_U = 12;
-	private static final int ART_V = 1;
-	private static final int ART_ROWS = 16;
-	private static final int ART_TOP = 2;
+	private static final int ART_U = 24;
+	private static final int ART_V = 2;
 
 	private final List<Quad> quads = new ArrayList<Quad>();
 
@@ -76,12 +75,12 @@ public final class ElytraModel {
 			float top = Y0 + row * CELL_H;
 			float bottom = top + CELL_H;
 			// Outer face: u grows toward -x on it. Inner face: the same pixels, mirrored in the texture.
-			quads.add(face(front, x(start), x(end), top, bottom, OUTSIDE_U + start, OUTSIDE_U + end, vTop(row), vBottom(row), 1));
-			quads.add(face(back, x(start), x(end), top, bottom, INSIDE_U + 10 - start, INSIDE_U + 10 - end, vTop(row), vBottom(row), -1));
+			quads.add(face(front, x(start), x(end), top, bottom, ART_U + start, ART_U + end, vTop(row), vBottom(row), 1));
+			quads.add(face(back, x(start), x(end), top, bottom, ART_U + 10 - start, ART_U + 10 - end, vTop(row), vBottom(row), -1));
 			// Left and right edges of the row.
-			edge(x(start), x(start), top, bottom, front, back, OUTSIDE_U + start + .5f, INSIDE_U + 9 - start + .5f,
+			edge(x(start), x(start), top, bottom, front, back, ART_U + start + .5f, ART_U + 9 - start + .5f,
 					vTop(row), vBottom(row), true, -1);
-			edge(x(end), x(end), top, bottom, front, back, OUTSIDE_U + end - .5f, INSIDE_U + 10 - end + .5f,
+			edge(x(end), x(end), top, bottom, front, back, ART_U + end - .5f, ART_U + 10 - end + .5f,
 					vTop(row), vBottom(row), true, 1);
 			// Top and bottom edges, where the row above or below has no pixel beside this one.
 			for (int dir = -1; dir <= 1; dir += 2) {
@@ -94,8 +93,8 @@ public final class ElytraModel {
 					} else if (!exposed && run >= 0) {
 						float y = dir < 0 ? top : bottom;
 						float v = (vTop(row) + vBottom(row)) / 2;
-						edge(x(run), x(col), y, y, front, back, OUTSIDE_U + run, INSIDE_U + 10 - run, v, v, false, dir,
-								OUTSIDE_U + col, INSIDE_U + 10 - col);
+						edge(x(run), x(col), y, y, front, back, ART_U + run, ART_U + 10 - run, v, v, false, dir,
+								ART_U + col, ART_U + 10 - col);
 						run = -1;
 					}
 				}
@@ -103,15 +102,13 @@ public final class ElytraModel {
 		}
 	}
 
-	/** The art rows a wing row covers: the whole pixel row inside the art, a pinned edge row outside it. */
+	/** The art rows a wing row covers: one pixel row of the 20 in the wing's box. */
 	private static float vTop(int row) {
-		int art = row - ART_TOP;
-		return art < 0 ? ART_V + .5f : art >= ART_ROWS ? ART_V + ART_ROWS - .5f : ART_V + art;
+		return ART_V + row;
 	}
 
 	private static float vBottom(int row) {
-		int art = row - ART_TOP;
-		return art < 0 ? ART_V + .5f : art >= ART_ROWS ? ART_V + ART_ROWS - .5f : ART_V + art + 1;
+		return ART_V + row + 1;
 	}
 
 	private static float x(int column) {

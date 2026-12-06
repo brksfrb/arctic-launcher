@@ -884,6 +884,8 @@ final class WorldTest {
 		}
 		Compat.setScreen(null);
 		Minecraft mc = Minecraft.getInstance();
+		// Close-up shots show the wings, not a name tag.
+		ArcticClient.config().ownNametag = false;
 		Compat.setYRot(mc.player, 0);
 		Compat.setXRot(mc.player, 10);
 		mc.options.pauseOnLostFocus = false;
@@ -973,7 +975,7 @@ final class WorldTest {
 				});
 			}), 350, TimeUnit.MILLISECONDS);
 			TIMER.schedule(() -> run(() -> ArcticClient.features().simulate(false, true)), 600, TimeUnit.MILLISECONDS);
-			TIMER.schedule(() -> run(() -> ArcticClient.features().turn(200, 333)), 900, TimeUnit.MILLISECONDS);
+			TIMER.schedule(() -> run(() -> ArcticClient.features().turn(0, 170)), 900, TimeUnit.MILLISECONDS);
 		}
 		int extra = flight ? 1000 : 0;
 		Compat.setCamera(1);
