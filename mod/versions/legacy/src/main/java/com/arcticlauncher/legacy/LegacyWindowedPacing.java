@@ -218,7 +218,7 @@ public final class LegacyWindowedPacing {
 					longFrames++;
 				}
 			}
-			return String.format(Locale.ROOT, "frames=%d mean=%.2fms sd=%.2fms p99=%.2fms long(>1.5x median)=%d",
+			return String.format(Locale.ROOT, "frames=%d mean=%.2fms sd=%.2fms p99=%.2fms long(>1.5x median)=%d", // i18n-ignore: log line
 					sorted.length, mean / 1e6, sd / 1e6, p99 / 1e6, longFrames);
 		}
 	}
@@ -261,7 +261,7 @@ public final class LegacyWindowedPacing {
 			}
 			try {
 				if (dwmFlush == null) {
-					dwmFlush = com.sun.jna.NativeLibrary.getInstance("dwmapi").getFunction("DwmFlush");
+					dwmFlush = com.sun.jna.NativeLibrary.getInstance("dwmapi").getFunction("DwmFlush"); // i18n-ignore: dwmapi export name
 				}
 				return ((com.sun.jna.Function) dwmFlush).invokeInt(new Object[0]) == 0;
 			} catch (Throwable e) {
