@@ -7,7 +7,7 @@ import java.util.List;
  * Vanilla's elytra, with a little depth. The outline is vanilla's own wing silhouette (the pixels its
  * texture paints on the wing's outer face), the box, pivots and poses are vanilla's, and the wing is
  * a thin slab extruded from that outline the way skin layers are: the front and back carry the cape's
- * art on vanilla's UV layout, and the edges show the border pixels of the art beside them.
+ * front and back art at native resolution, and the edges show the border pixels of the art beside them.
  */
 public final class ElytraModel {
 	/** The opaque pixels of the wing's outer face in vanilla's texture (10 wide, 20 tall), as in the image. */
@@ -43,10 +43,18 @@ public final class ElytraModel {
 	/** The slab sits in the middle of vanilla's box. */
 	private static final float Z_MID = 1f;
 	private static final float THICKNESS = 1f;
-	/** Where the 64 by 32 texture keeps the outer face and the inner face. */
-	private static final int OUTSIDE_U = 36;
-	private static final int INSIDE_U = 24;
-	private static final int FACE_V = 2;
+	/**
+	 * Where the art comes from: the cape's own front (outside) and back (inside) in the 64 by 32
+	 * layout, 10 wide and 16 tall, read at one cell per art pixel (so at the texture's own resolution
+	 * with nearest filtering). The wing is 20 cells tall, so the art sits in rows 2 to 17 untouched
+	 * and the rows above and below repeat its first and last pixel row rather than stretching it.
+	 * The wing box of the cape image (x 22 to 46) is never read: it varies from cape to cape.
+	 */
+	private static final int OUTSIDE_U = 1;
+	private static final int INSIDE_U = 12;
+	private static final int ART_V = 1;
+	private static final int ART_ROWS = 16;
+	private static final int ART_TOP = 2;
 
 	private final List<Quad> quads = new ArrayList<Quad>();
 
@@ -68,13 +76,13 @@ public final class ElytraModel {
 			float top = Y0 + row * CELL_H;
 			float bottom = top + CELL_H;
 			// Outer face: u grows toward -x on it. Inner face: the same pixels, mirrored in the texture.
-			quads.add(face(front, x(start), x(end), top, bottom, OUTSIDE_U + start, OUTSIDE_U + end, FACE_V + row, FACE_V + row + 1, 1));
-			quads.add(face(back, x(start), x(end), top, bottom, INSIDE_U + 10 - start, INSIDE_U + 10 - end, FACE_V + row, FACE_V + row + 1, -1));
+			quads.add(face(front, x(start), x(end), top, bottom, OUTSIDE_U + start, OUTSIDE_U + end, vTop(row), vBottom(row), 1));
+			quads.add(face(back, x(start), x(end), top, bottom, INSIDE_U + 10 - start, INSIDE_U + 10 - end, vTop(row), vBottom(row), -1));
 			// Left and right edges of the row.
 			edge(x(start), x(start), top, bottom, front, back, OUTSIDE_U + start + .5f, INSIDE_U + 9 - start + .5f,
-					FACE_V + row, FACE_V + row + 1, true, -1);
+					vTop(row), vBottom(row), true, -1);
 			edge(x(end), x(end), top, bottom, front, back, OUTSIDE_U + end - .5f, INSIDE_U + 10 - end + .5f,
-					FACE_V + row, FACE_V + row + 1, true, 1);
+					vTop(row), vBottom(row), true, 1);
 			// Top and bottom edges, where the row above or below has no pixel beside this one.
 			for (int dir = -1; dir <= 1; dir += 2) {
 				int neighbour = row + dir;
@@ -85,7 +93,7 @@ public final class ElytraModel {
 						run = col;
 					} else if (!exposed && run >= 0) {
 						float y = dir < 0 ? top : bottom;
-						float v = FACE_V + row + .5f;
+						float v = (vTop(row) + vBottom(row)) / 2;
 						edge(x(run), x(col), y, y, front, back, OUTSIDE_U + run, INSIDE_U + 10 - run, v, v, false, dir,
 								OUTSIDE_U + col, INSIDE_U + 10 - col);
 						run = -1;
@@ -93,6 +101,17 @@ public final class ElytraModel {
 				}
 			}
 		}
+	}
+
+	/** The art rows a wing row covers: the whole pixel row inside the art, a pinned edge row outside it. */
+	private static float vTop(int row) {
+		int art = row - ART_TOP;
+		return art < 0 ? ART_V + .5f : art >= ART_ROWS ? ART_V + ART_ROWS - .5f : ART_V + art;
+	}
+
+	private static float vBottom(int row) {
+		int art = row - ART_TOP;
+		return art < 0 ? ART_V + .5f : art >= ART_ROWS ? ART_V + ART_ROWS - .5f : ART_V + art + 1;
 	}
 
 	private static float x(int column) {
