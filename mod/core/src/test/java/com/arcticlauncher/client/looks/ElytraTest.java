@@ -85,7 +85,7 @@ class ElytraTest {
 	}
 
 	@Test
-	void facesUseVanillasOuterAndInnerUvRectanglesAndEdgesTheirBorderPixels() {
+	void facesReadTheCapesFrontAndBackAtNativeResolutionNeverTheWingBox() {
 		List<float[]> vertices = new ArrayList<>();
 		ElytraModel.VANILLA.emit(recorder(vertices), 0, ElytraPose.of(0, 0, 0, false));
 		int outside = 0;
@@ -93,15 +93,35 @@ class ElytraTest {
 		for (float[] v : vertices) {
 			float u = v[3] * 64;
 			float t = v[4] * 32;
-			assertTrue(t >= 2 && t <= 22, "the wing's face rows");
-			assertTrue((u >= 36 && u <= 46) || (u >= 24 && u <= 34), "outer or inner face columns only");
-			if (u >= 36) {
+			assertTrue(t >= 1 && t <= 17, "the cape's 16 art rows, none outside them");
+			assertTrue((u >= 1 && u <= 11) || (u >= 12 && u <= 22), "cape front or back columns only");
+			if (u <= 11) {
 				outside++;
 			} else {
 				inside++;
 			}
 		}
 		assertEquals(outside, inside);
+	}
+
+	@Test
+	void theRightWingIsTheExactMirrorOfTheLeft() {
+		List<float[]> vertices = new ArrayList<>();
+		ElytraModel.VANILLA.emit(recorder(vertices), 0, ElytraPose.of(.3f, .1f, -.2f, false));
+		int half = vertices.size() / 2;
+		for (int i = 0; i < half; i++) {
+			float[] left = vertices.get(i);
+			float[] right = vertices.get(half + i);
+			// Same quad, same corner order up to the winding flip, mirrored in x and sampling the same texels.
+			int j = (i & ~3) + (3 - (i & 3));
+			float[] mirrored = vertices.get(half + j);
+			assertEquals(-left[0], mirrored[0], 1e-5f);
+			assertEquals(left[1], mirrored[1], 1e-5f);
+			assertEquals(left[2], mirrored[2], 1e-5f);
+			assertEquals(left[3], mirrored[3], 0f);
+			assertEquals(left[4], mirrored[4], 0f);
+			assertNotNull(right);
+		}
 	}
 
 	@Test
