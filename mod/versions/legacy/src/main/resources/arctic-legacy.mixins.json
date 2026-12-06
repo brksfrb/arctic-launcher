@@ -23,6 +23,7 @@
 		"TitleScreenMixin",
 		"TitleKeyMixin",
 		"WindowSizeMixin",
+		"WindowedPacingMixin",
 <% if (!forge) { %>		"ClientBrandMixin",
 <% } %>		"DebugHudMixin",
 		"KeyBindingMixin",
