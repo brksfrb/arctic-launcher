@@ -285,6 +285,7 @@ final class LegacyWorldTest {
 			mc.player.yaw = 0;
 			mc.player.pitch = 10;
 			mc.options.hudHidden = true;
+			ArcticClient.config().ownNametag = false;
 			ArcticClient.looks().open();
 			// A try-on only lasts a moment: keep asking, the way the modern scene does.
 			TIMER.scheduleAtFixedRate(() -> run(() -> {
@@ -336,17 +337,20 @@ final class LegacyWorldTest {
 		});
 		at.accept(2300L, () -> {
 			setGliding(mc, true);
-			mc.player.pitch = 25;
+			mc.player.pitch = 35;
 		});
-		at.accept(2700L, () -> {
+		// Keep the gliding flag up (the server never sets it) so the body leans fully into the glide pose.
+		for (long ms = 2350L; ms <= 3700L; ms += 50L) {
+			at.accept(ms, () -> setGliding(mc, true));
+		}
+		at.accept(3200L, () -> {
 			//#if MC >= 1.9
 			ArcticLegacy.LOG.info("worldtest: cape {} glide {} y {} persp {}", id, mc.player.method_13055(), mc.player.y, mc.options.perspective);
 			//#endif
 			shot("cape-" + tag + "-flight-above");
 			mc.options.perspective = 2;
 		});
-		at.accept(2800L, () -> mc.options.perspective = 2);
-		at.accept(3500L, () -> {
+		at.accept(3800L, () -> {
 			shot("cape-" + tag + "-flight-below");
 			setGliding(mc, false);
 			capeTour(ids, index + 1, false);

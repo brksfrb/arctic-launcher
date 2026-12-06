@@ -11,8 +11,8 @@ import javax.imageio.ImageIO;
  * Elytra art for capes that have none. Minecraft draws an elytra from the right part of the cape
  * image (the 64×32 layout's wing box at 22,0); a cape painted only where the cape itself goes
  * leaves that empty, and since the game hides the cape while an elytra is worn, both vanish. Such
- * a cape gets wings painted from its own art: its front on the wings' outside (the face at x 36,
- * the one vanilla's elytra paints), its back on the inside against the player. Checked per frame.
+ * a cape gets its front painted on the wing box's faces (x 24 and x 36), which the elytra model
+ * shows on both wings, mirrored. A cape with its own wing drawing at x 24 keeps it untouched. Checked per frame.
  */
 public final class CapeFormat {
 	/** The cape layout is 64 wide (and 32 tall per frame); bigger images scale it. */
@@ -37,8 +37,11 @@ public final class CapeFormat {
 	private static final int[] INSIDE_BOTTOM = {24, 21, 10, 1};
 	/** All four thin faces, to tell whether a frame has them. */
 	private static final int[][] WING_EDGES = {WING_SIDE_IN, WING_SIDE_OUT, WING_TOP, WING_BOTTOM};
-	/** The whole wing box's area: empty here means that frame has no elytra art. */
-	private static final int[] WING_AREA = {22, 0, 24, 22};
+	/**
+	 * The wing drawing the elytra model reads, the box's left face: empty here means that frame has no
+	 * elytra art and gets the cape's front.
+	 */
+	private static final int[] WING_AREA = WING_INSIDE;
 
 	private CapeFormat() {}
 
@@ -106,8 +109,8 @@ public final class CapeFormat {
 		for (int f = 0; f < frames; f++) {
 			int top = f * frameHeight;
 			if (empty(in, WING_AREA, top, s)) {
-				copy(g, in, CAPE_FRONT, WING_OUTSIDE, s, top);
-				copy(g, in, CAPE_BACK, WING_INSIDE, s, top);
+				front(g, in, WING_INSIDE, s, top);
+				front(g, in, WING_OUTSIDE, s, top);
 			}
 		}
 		// The wings' thin faces from their inner face's border (painted just now, or the cape's own
@@ -145,6 +148,20 @@ public final class CapeFormat {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * The cape's front (10 by 16) on a wing face (10 by 20): unstretched, in rows 2 to 18 of the face, with
+	 * the front's first and last pixel rows repeated above and below it.
+	 */
+	private static void front(Graphics2D g, BufferedImage in, int[] to, int s, int top) {
+		int pad = 2;
+		int[] art = {to[0], to[1] + pad, CAPE_FRONT[2], CAPE_FRONT[3]};
+		copy(g, in, CAPE_FRONT, art, s, top);
+		copy(g, in, new int[] {CAPE_FRONT[0], CAPE_FRONT[1], CAPE_FRONT[2], 1}, new int[] {to[0], to[1], to[2], pad}, s, top);
+		int rest = to[3] - pad - CAPE_FRONT[3];
+		copy(g, in, new int[] {CAPE_FRONT[0], CAPE_FRONT[1] + CAPE_FRONT[3] - 1, CAPE_FRONT[2], 1},
+				new int[] {to[0], to[1] + pad + CAPE_FRONT[3], to[2], rest}, s, top);
 	}
 
 	/** The face {@code from} of the frame at {@code top}, stretched onto the face {@code to}. */
