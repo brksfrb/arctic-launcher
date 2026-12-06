@@ -67,6 +67,8 @@
 		"PlayerTierMixin",
 		"ScreenClickInvoker",
 		"AbstractClientPlayerEntityMixin",
+<% if (!mc18) { %>		"ElytraFeatureMixin",
+<% } %>
 		"TextRendererMixin",
 		"SmoothTextRendererMixin",
 		"ButtonWidgetMixin",

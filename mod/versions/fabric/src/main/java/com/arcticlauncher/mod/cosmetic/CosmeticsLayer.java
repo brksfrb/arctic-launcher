@@ -246,12 +246,8 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 //#if MC < 1.21.2
 	/** Whether the cape is drawn: the player shows it, and no elytra (drawn with the cape's texture) covers it. */
 	private static boolean showCape(AbstractClientPlayer player) {
-		//#if MC >= 1.14
 		return player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE)
-				&& player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() != net.minecraft.world.item.Items.ELYTRA;
-		//#else
-		return player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE);
-		//#endif
+				&& !PlayerWings.hasElytra(player);
 	}
 
 	/**
@@ -315,6 +311,29 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 	//#endif
 //#endif
 
+	/** Called inside the vanilla wing pass, using the same body matrix and lighting. */
+	//#if MC >= 1.21.9
+	public static void drawElytra(PoseStack pose, SubmitNodeCollector output, int light,
+			com.arcticlauncher.client.looks.Looks.Elytra wings, com.arcticlauncher.client.looks.ElytraPose wingPose, boolean glint) {
+		Canvas canvas = new Canvas(output);
+	//#elif MC >= 1.15
+	public static void drawElytra(PoseStack pose, MultiBufferSource output, int light,
+			com.arcticlauncher.client.looks.Looks.Elytra wings, com.arcticlauncher.client.looks.ElytraPose wingPose, boolean glint) {
+		Canvas canvas = new Canvas(output);
+	//#else
+	public static void drawElytra(com.arcticlauncher.client.looks.Looks.Elytra wings, com.arcticlauncher.client.looks.ElytraPose wingPose, boolean glint) {
+		Canvas canvas = new Canvas(() -> {});
+		PoseStack pose = new PoseStack();
+		int light = 0;
+	//#endif
+		Emit emit = xf -> wings.model.emit(xf, light, wingPose);
+		Identifier texture = com.arcticlauncher.mod.GfxImpl.look(wings.texture);
+		canvas.base(pose, texture, emit);
+		if (glint) {
+			canvas.glint(pose, texture, emit);
+		}
+	}
+
 	/** Where the quads go: a submit collector, or the buffers of the render types. */
 	private interface Emit {
 		void emit(Xform xf);
@@ -333,6 +352,17 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 			target.submitCustomGeometry(pose, RenderTypes.entityTranslucent(texture), (p, out) -> emit.emit(new PoseXform(p, out)));
 			//#else
 			target.submitCustomGeometry(pose, RenderType.entityTranslucent(texture), (p, out) -> emit.emit(new PoseXform(p, out)));
+			//#endif
+		}
+
+		/** The enchantment shimmer over the base pass, as vanilla's armor gets it. */
+		void glint(PoseStack pose, Identifier texture, Emit emit) {
+			//#if MC >= 26.3
+			target.order(1).submitCustomGeometry(pose, RenderTypes.armorCutoutNoCullGlint(texture), (p, out) -> emit.emit(new PoseXform(p, out)));
+			//#elif MC >= 1.21.11
+			target.order(1).submitCustomGeometry(pose, RenderTypes.armorEntityGlint(), (p, out) -> emit.emit(new PoseXform(p, out)));
+			//#else
+			target.order(1).submitCustomGeometry(pose, RenderType.armorEntityGlint(), (p, out) -> emit.emit(new PoseXform(p, out)));
 			//#endif
 		}
 
@@ -355,6 +385,43 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 
 		void base(PoseStack pose, Identifier texture, Emit emit) {
 			submit(texture, emit, false);
+		}
+
+		/** The enchantment shimmer, drawn the way vanilla's armor layer draws it before 1.15. */
+		void glint(PoseStack pose, Identifier texture, Emit emit) {
+			org.lwjgl.opengl.GL11.glPushAttrib(org.lwjgl.opengl.GL11.GL_ALL_ATTRIB_BITS);
+			net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+			float age = (System.currentTimeMillis() % 3600000L) / 50f;
+			mc.getTextureManager().bind(Compat.id("minecraft", "textures/misc/enchanted_item_glint.png"));
+			org.lwjgl.opengl.GL11.glEnable(org.lwjgl.opengl.GL11.GL_BLEND);
+			org.lwjgl.opengl.GL11.glDepthFunc(org.lwjgl.opengl.GL11.GL_EQUAL);
+			org.lwjgl.opengl.GL11.glDepthMask(false);
+			org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_LIGHTING);
+			org.lwjgl.opengl.GL11.glDisable(org.lwjgl.opengl.GL11.GL_CULL_FACE);
+			org.lwjgl.opengl.GL11.glBlendFunc(org.lwjgl.opengl.GL11.GL_SRC_COLOR, org.lwjgl.opengl.GL11.GL_ONE);
+			for (int layer = 0; layer < 2; layer++) {
+				org.lwjgl.opengl.GL11.glColor4f(0.38f, 0.19f, 0.608f, 1f);
+				org.lwjgl.opengl.GL11.glMatrixMode(org.lwjgl.opengl.GL11.GL_TEXTURE);
+				org.lwjgl.opengl.GL11.glLoadIdentity();
+				org.lwjgl.opengl.GL11.glScalef(0.33333334f, 0.33333334f, 0.33333334f);
+				org.lwjgl.opengl.GL11.glRotatef(30f - layer * 60f, 0f, 0f, 1f);
+				org.lwjgl.opengl.GL11.glTranslatef(0f, age * (0.001f + layer * 0.003f) * 20f, 0f);
+				org.lwjgl.opengl.GL11.glMatrixMode(org.lwjgl.opengl.GL11.GL_MODELVIEW);
+				GlXform xf = new GlXform();
+				org.lwjgl.opengl.GL11.glPushMatrix();
+				org.lwjgl.opengl.GL11.glLoadIdentity();
+				org.lwjgl.opengl.GL11.glBegin(org.lwjgl.opengl.GL11.GL_QUADS);
+				try {
+					emit.emit(xf);
+				} finally {
+					org.lwjgl.opengl.GL11.glEnd();
+					org.lwjgl.opengl.GL11.glPopMatrix();
+				}
+			}
+			org.lwjgl.opengl.GL11.glMatrixMode(org.lwjgl.opengl.GL11.GL_TEXTURE);
+			org.lwjgl.opengl.GL11.glLoadIdentity();
+			org.lwjgl.opengl.GL11.glMatrixMode(org.lwjgl.opengl.GL11.GL_MODELVIEW);
+			org.lwjgl.opengl.GL11.glPopAttrib();
 		}
 
 		void glow(PoseStack pose, Identifier texture, Emit emit) {
@@ -402,6 +469,14 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 			emit.emit(new PoseXform(pose.last(), target.getBuffer(RenderType.entityTranslucent(texture))));
 		}
 
+		void glint(PoseStack pose, Identifier texture, Emit emit) {
+			//#if MC >= 1.16
+			emit.emit(new PoseXform(pose.last(), target.getBuffer(RenderType.armorEntityGlint())));
+			//#else
+			emit.emit(new PoseXform(pose.last(), target.getBuffer(RenderType.entityGlint())));
+			//#endif
+		}
+
 		void glow(PoseStack pose, Identifier texture, Emit emit) {
 			//#if MC >= 1.19
 			emit.emit(new PoseXform(pose.last(), target.getBuffer(RenderType.entityTranslucentEmissive(texture))));
@@ -426,7 +501,7 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 			com.arcticlauncher.client.looks.Fit fit = look.fit(worn);
 			MeshModels.Baked sculpted = MeshModels.get(worn);
 			if (sculpted != null) {
-				drawMesh(pose, canvas, light, sculpted, fit);
+				drawMesh(pose, canvas, light, sculpted, fit, showCape);
 				continue;
 			}
 			CosmeticModels.Baked baked = CosmeticModels.get(worn);
@@ -492,9 +567,12 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 	}
 
 	/** A sculpted cosmetic: each part it follows, its idle animation (at rest when motion is frozen), and its glow. */
-	private void drawMesh(PoseStack pose, Canvas canvas, int light, MeshModels.Baked sculpted, com.arcticlauncher.client.looks.Fit fit) {
+	private void drawMesh(PoseStack pose, Canvas canvas, int light, MeshModels.Baked sculpted, com.arcticlauncher.client.looks.Fit fit, boolean showCape) {
 		boolean animate = !ArcticClient.config().reduceCapeMotion;
 		for (com.arcticlauncher.client.looks.MeshDraw.Group group : sculpted.groups) {
+			if (group.attach == Attach.CAPE && !showCape) {
+				continue;
+			}
 			pose.pushPose();
 			place(part(group.attach), pose);
 			fit(pose, fit);
