@@ -46,6 +46,7 @@ pub mod skins;
 pub mod stability;
 pub mod storage;
 pub mod system;
+pub mod texture_override;
 pub mod update;
 pub mod versions;
 pub mod voice;

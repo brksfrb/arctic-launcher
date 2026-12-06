@@ -123,4 +123,25 @@ class AssetCacheTest {
 		assertTrue(AssetCache.file(hashes[3]).exists());
 		assertFalse(stray.exists(), "unfinished write");
 	}
+
+	@Test
+	void textureOverrideIsUsedOnlyWhenSetAndPresent() throws IOException {
+		byte[] fake = bytes("new art");
+		String hash = "abababababababababababababababababababab";
+		String other = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
+		Files.write(new File(dir, hash + ".png").toPath(), fake);
+		AssetCache.Fetch server = () -> bytes("from server");
+		try {
+			assertArrayEquals(bytes("from server"), AssetCache.get(hash, server));
+			System.setProperty("arctic.texture.override", dir.getAbsolutePath());
+			assertArrayEquals(fake, AssetCache.get(hash, () -> {
+				throw new IOException("no network for overridden hashes");
+			}));
+			assertArrayEquals(bytes("from server"), AssetCache.get(other, server));
+			assertNull(AssetCache.override(other));
+		} finally {
+			System.clearProperty("arctic.texture.override");
+		}
+		assertArrayEquals(bytes("from server"), AssetCache.get(hash, server));
+	}
 }

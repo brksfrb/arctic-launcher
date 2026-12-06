@@ -56,6 +56,10 @@ public final class AssetCache {
 
 	/** The file named {@code hash}: from disk when it's there and intact, else fetched (and kept). */
 	public static byte[] get(String hash, Fetch fetch) throws IOException {
+		byte[] over = override(hash);
+		if (over != null) {
+			return over;
+		}
 		File f = file(hash);
 		if (f != null) {
 			byte[] kept = read(f);
@@ -73,6 +77,18 @@ public final class AssetCache {
 			write(f, fresh);
 		}
 		return fresh;
+	}
+
+	/**
+	 * Test only: with {@code -Darctic.texture.override=<folder>} a file {@code <hash>.png} there stands in for the
+	 * server's texture with that hash (no download, no cache). Null when the property is unset or there is no file.
+	 */
+	static byte[] override(String hash) {
+		String folder = System.getProperty("arctic.texture.override");
+		if (folder == null || folder.isEmpty() || hash == null || !SHA1.matcher(hash).matches()) {
+			return null;
+		}
+		return read(new File(folder, hash + ".png"));
 	}
 
 	/** Where {@code hash} is kept, or null (no cache, or not a SHA-1 name). */
