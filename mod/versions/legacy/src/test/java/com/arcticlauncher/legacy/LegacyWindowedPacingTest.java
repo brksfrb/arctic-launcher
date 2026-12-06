@@ -29,10 +29,12 @@ class LegacyWindowedPacingTest {
 	}
 
 	@Test
-	void modeIsOffOutsideWindowsAndDwmByDefault() {
+	void modeIsOffByDefaultAndOutsideWindows() {
 		assertEquals(LegacyWindowedPacing.Mode.OFF, LegacyWindowedPacing.Mode.parse("dwm", false));
-		assertEquals(LegacyWindowedPacing.Mode.DWM, LegacyWindowedPacing.Mode.parse(null, true));
-		assertEquals(LegacyWindowedPacing.Mode.DWM, LegacyWindowedPacing.Mode.parse("", true));
+		assertEquals(LegacyWindowedPacing.Mode.OFF, LegacyWindowedPacing.Mode.parse(null, true));
+		assertEquals(LegacyWindowedPacing.Mode.OFF, LegacyWindowedPacing.Mode.parse("", true));
+		assertEquals(LegacyWindowedPacing.Mode.OFF, LegacyWindowedPacing.Mode.parse("on", true));
+		assertEquals(LegacyWindowedPacing.Mode.DWM, LegacyWindowedPacing.Mode.parse("DWM", true));
 		assertEquals(LegacyWindowedPacing.Mode.FINISH, LegacyWindowedPacing.Mode.parse("Finish", true));
 		assertEquals(LegacyWindowedPacing.Mode.OFF, LegacyWindowedPacing.Mode.parse("off", true));
 	}

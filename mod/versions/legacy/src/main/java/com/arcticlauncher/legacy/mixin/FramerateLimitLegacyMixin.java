@@ -25,6 +25,8 @@ abstract class FramerateLimitLegacyMixin {
 				|| client.currentScreen instanceof TitleScreen && ArcticClient.config() != null && ArcticClient.restyles())) {
 			limit = Math.min(ARCTIC_MENU_LIMIT, client.options.maxFramerate);
 		}
-		cir.setReturnValue(DynamicFps.limit(limit));
+		int effective = DynamicFps.limit(limit);
+		com.arcticlauncher.legacy.LegacyFrameStats.limit(effective);
+		cir.setReturnValue(effective);
 	}
 }

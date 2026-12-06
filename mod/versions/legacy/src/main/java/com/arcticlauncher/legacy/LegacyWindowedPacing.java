@@ -6,7 +6,7 @@ import java.util.Locale;
 /**
  * Smooth frames in a real (titled, resizable) LWJGL 2 window on Windows, 1.8.9-1.12.2.
  *
- * <p>Windowed OpenGL on Windows is shown by the desktop compositor (DWM), which copies the
+ * <p>Theory, not confirmed on a player's machine: windowed OpenGL on Windows is shown by the desktop compositor (DWM), which copies the
  * window's GDI surface once per refresh ("Composed: Copy with GPU GDI" in PresentMon). Nothing
  * on that path pushes back on the game: at 200 FPS several frames land between two compositions,
  * the GPU queue fills ahead of the compositor, and what reaches the screen is an uneven pick of
@@ -20,9 +20,12 @@ import java.util.Locale;
  * all a composed window can show anyway. Exclusive fullscreen is left untouched, and the player's
  * VSync setting comes back as soon as the game goes fullscreen.
  *
- * <p>{@code -Darctic.windowedPacing=dwm} (default on Windows), {@code finish} (glFinish after each
- * frame: keeps the GPU queue short without capping the frame rate) or {@code off}.
- * {@code -Darctic.windowedPacing.stats=true} logs frame-interval spread every 10 seconds.
+ * <p>Off unless asked for: {@code -Darctic.windowedPacing=dwm} or {@code finish} (glFinish after
+ * each frame: keeps the GPU queue short without capping the frame rate); anything else is off.
+ * DwmFlush pacing was the default once and made windowed 1% lows far worse on a player's machine
+ * (200+ down to 10-20 FPS), so it stays an experiment. {@code -Darctic.windowedPacing.stats=true}
+ * logs frame-interval spread every 10 seconds while a mode is on; {@code -Darctic.frameStats=true}
+ * ({@link LegacyFrameStats}) is the general frame-time log.
  */
 public final class LegacyWindowedPacing {
 	public enum Mode {
@@ -32,13 +35,13 @@ public final class LegacyWindowedPacing {
 			if (!windows) {
 				return OFF;
 			}
-			if (value == null || value.trim().isEmpty()) {
-				return DWM;
+			if (value == null) {
+				return OFF;
 			}
 			switch (value.trim().toLowerCase(Locale.ROOT)) {
-				case "off": case "false": case "none": return OFF;
+				case "dwm": case "dwmflush": return DWM;
 				case "finish": case "glfinish": return FINISH;
-				default: return DWM;
+				default: return OFF;
 			}
 		}
 	}
@@ -98,6 +101,12 @@ public final class LegacyWindowedPacing {
 		}
 		instance = new LegacyWindowedPacing(mode, new LwjglHost(), Boolean.getBoolean("arctic.windowedPacing.stats"));
 		ArcticLegacy.LOG.info("Arctic: windowed frame pacing {}", mode.name().toLowerCase(Locale.ROOT));
+	}
+
+	/** The active mode for logs: "off" when no pacing is installed (yet). */
+	static String modeName() {
+		LegacyWindowedPacing pacing = instance;
+		return pacing == null ? "off" : pacing.mode.name().toLowerCase(Locale.ROOT);
 	}
 
 	/** After the game presents a frame ({@code MinecraftClient.updateDisplay}). */
