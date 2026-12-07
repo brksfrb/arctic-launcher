@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.feature.PotionSwirl;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class PotionSwirlTest {
 	private static final int SPEED = PotionSwirl.bitOf("speed");
@@ -40,13 +41,87 @@ class PotionSwirlTest {
 	}
 
 	@Test
-	void oldConfigHidesEverythingAsBefore() {
-		// A config written before the choice has no such field: Gson leaves the default, which is every effect.
-		ClientConfig config = new com.google.gson.Gson().fromJson("{\"hideOwnPotionParticles\":true}", ClientConfig.class);
+	void legacyIdTableMatchesTheGamesEffects() {
+		// 1.8.9-1.13.2 numeric ids and effect.<name> keys, written out from the game: id -> {registry path, translation key}.
+		// Instant effects (6 health, 7 damage, 23 saturation) have no swirl, so they are "other" like every unknown id.
+		String[][] game = {null, {"speed", "moveSpeed"}, {"slowness", "moveSlowdown"}, {"haste", "digSpeed"}, {"mining_fatigue", "digSlowDown"},
+				{"strength", "damageBoost"}, null, null, {"jump_boost", "jump"}, {"nausea", "confusion"}, {"regeneration", "regeneration"},
+				{"resistance", "resistance"}, {"fire_resistance", "fireResistance"}, {"water_breathing", "waterBreathing"},
+				{"invisibility", "invisibility"}, {"blindness", "blindness"}, {"night_vision", "nightVision"}, {"hunger", "hunger"},
+				{"weakness", "weakness"}, {"poison", "poison"}, {"wither", "wither"}, {"health_boost", "healthBoost"},
+				{"absorption", "absorption"}, null, {"glowing", "glowing"}, {"levitation", "levitation"}, {"luck", "luck"},
+				{"unluck", "unluck"}, {"slow_falling", "slowFalling"}, {"conduit_power", "conduitPower"}, {"dolphins_grace", "dolphinsGrace"}};
+		for (int id = 0; id < game.length; id++) {
+			if (game[id] == null) {
+				assertEquals(PotionSwirl.OTHER, PotionSwirl.bitOfLegacyId(id), "id " + id);
+				continue;
+			}
+			int bit = PotionSwirl.bitOfLegacyId(id);
+			assertEquals(game[id][0], PotionSwirl.IDS[bit], "id " + id);
+			assertEquals("effect." + game[id][1], PotionSwirl.legacyKey(bit), "id " + id);
+		}
+		assertEquals(PotionSwirl.OTHER, PotionSwirl.bitOfLegacyId(-1));
+		assertEquals(PotionSwirl.OTHER, PotionSwirl.bitOfLegacyId(game.length));
+		assertEquals(PotionSwirl.OTHER, PotionSwirl.bitOfLegacyId(1000));
+		// Every effect with a legacy key is reachable from some legacy id; the newer ones have no key and no id.
+		for (int bit = 0; bit < PotionSwirl.IDS.length; bit++) {
+			boolean reachable = false;
+			for (int id = 0; id < game.length; id++) {
+				reachable |= PotionSwirl.bitOfLegacyId(id) == bit;
+			}
+			assertEquals(reachable, PotionSwirl.legacyKey(bit) != null, PotionSwirl.IDS[bit]);
+		}
+	}
+
+	@Test
+	void oldConfigHidesEverythingAsBefore(@TempDir java.nio.file.Path dir) throws Exception {
+		// A config written before the choice has no such field: the real loader (ClientConfig's own Gson) keeps the default.
+		java.nio.file.Files.write(dir.resolve("arctic.json"), "{\"hideOwnPotionParticles\":true}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		ClientConfig config = ClientConfig.load(dir.toFile());
 		assertTrue(config.hideOwnPotionParticles);
 		assertEquals(PotionSwirl.ALL, config.hideOwnPotionEffects);
 		assertEquals(PotionSwirl.ALL, config.hideOtherPlayersPotionEffects);
 		assertTrue(PotionSwirl.recompute(config.hideOwnPotionEffects, 0x123456, false, new int[0], new int[0], new int[0], new boolean[0]).hidden);
+		// A choice survives save and load; stray bits of a hand-edited file are dropped by clean().
+		config.hideOwnPotionEffects = hide(SPEED);
+		assertEquals(null, config.save());
+		ClientConfig again = ClientConfig.load(dir.toFile());
+		assertEquals(hide(SPEED), again.hideOwnPotionEffects);
+		assertEquals(PotionSwirl.ALL, again.hideOtherPlayersPotionEffects);
+	}
+
+	@Test
+	void ownersMapParticlesToEffects() {
+		PotionSwirl.Owners owners = new PotionSwirl.Owners();
+		String speed = PotionSwirl.particleKey("entity_effect", 0x33, 0xEB, 0xFF);
+		String shared = PotionSwirl.particleKey("entity_effect", 1, 2, 3);
+		owners.add(speed, SPEED);
+		// The same effect seen as normal and as ambient maps to the same bit once.
+		owners.add(speed, SPEED);
+		// Two effects with one colour share a particle; a mod effect with it counts as "other".
+		owners.add(shared, POISON);
+		owners.add(shared, REGEN);
+		owners.add(shared, PotionSwirl.OTHER);
+		owners.add(PotionSwirl.particleKey("ambient_entity_effect", 0x33, 0xEB, 0xFF), SPEED);
+		assertEquals("entity_effect:51,235,255", speed);
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] {SPEED}, owners.get(speed));
+		org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] {POISON, REGEN, PotionSwirl.OTHER}, owners.get(shared));
+		assertEquals(null, owners.get("trial_omen"));
+		// Hidden only when every effect that could have made the particle is hidden; unknown particles follow "other".
+		assertTrue(PotionSwirl.hidesAll(hide(SPEED), owners.get(speed)));
+		assertFalse(PotionSwirl.hidesAll(hide(POISON, REGEN), owners.get(shared)));
+		assertTrue(PotionSwirl.hidesAll(hide(POISON, REGEN, PotionSwirl.OTHER), owners.get(shared)));
+		assertTrue(PotionSwirl.hidesAll(hide(PotionSwirl.OTHER), owners.get("trial_omen")));
+		assertFalse(PotionSwirl.hidesAll(hide(SPEED), owners.get("trial_omen")));
+	}
+
+	@Test
+	void emissionRateFollowsWhatStays() {
+		// The game's rate comes from all effects (vanillaAmbient); the beacon-only rest is drawn a fifth as often.
+		assertTrue(PotionSwirl.isThin(false, true));
+		assertFalse(PotionSwirl.isThin(true, true));
+		assertFalse(PotionSwirl.isThin(false, false));
+		assertFalse(PotionSwirl.isThin(true, false));
 	}
 
 	@Test

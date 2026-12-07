@@ -23,6 +23,10 @@ public class LivingEntityPotionParticlesMixin {
 			original.call(world, particle, x, y, z, dx, dy, dz, params);
 			return;
 		}
+		if (PotionSwirl.clean(mask) == PotionSwirl.ALL) {
+			// Hide everything: the toggle as it was before the choice of effects.
+			return;
+		}
 		PotionSwirl.Swirl swirl = PotionSwirlHook.swirl(entity, mask, particle, dx, dy, dz);
 		if (swirl.hidden) {
 			return;

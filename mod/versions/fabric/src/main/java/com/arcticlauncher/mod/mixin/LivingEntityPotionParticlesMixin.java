@@ -21,6 +21,10 @@ public class LivingEntityPotionParticlesMixin {
 	@Shadow
 	@Final
 	private static EntityDataAccessor<List<ParticleOptions>> DATA_EFFECT_PARTICLES;
+	/** The game's "every effect is ambient" flag: it sets how often the entity emits a swirl at all. */
+	@Shadow
+	@Final
+	private static EntityDataAccessor<Boolean> DATA_EFFECT_AMBIENCE_ID;
 	//#endif
 
 	// Both normal and ambient status effects use this emission site.
@@ -40,7 +44,8 @@ public class LivingEntityPotionParticlesMixin {
 			return;
 		}
 		//#if MC >= 1.20.5
-		ParticleOptions pick = PotionSwirlHook.pick(entity, mask, particle, entity.getEntityData().get(DATA_EFFECT_PARTICLES));
+		ParticleOptions pick = PotionSwirlHook.pick(entity, mask, particle, entity.getEntityData().get(DATA_EFFECT_PARTICLES),
+				entity.getEntityData().get(DATA_EFFECT_AMBIENCE_ID));
 		if (pick != null) {
 			original.call(world, pick, x, y, z, dx, dy, dz);
 		}
@@ -50,8 +55,9 @@ public class LivingEntityPotionParticlesMixin {
 			return;
 		}
 		if (swirl.changed) {
-			// The game draws ambient (beacon) swirls a fifth as often as normal ones.
-			if (swirl.thin && java.util.concurrent.ThreadLocalRandom.current().nextInt(5) != 0) {
+			// The game draws ambient (beacon) swirls a fifth as often as normal ones. Where the other flavour can't be
+			// drawn (1.13.2) the game's particle stays, so it also stays at the game's rate.
+			if (swirl.thin && PotionSwirlHook.CAN_SWITCH && java.util.concurrent.ThreadLocalRandom.current().nextInt(5) != 0) {
 				return;
 			}
 			original.call(world, PotionSwirlHook.type(swirl.ambient, particle), x, y, z,

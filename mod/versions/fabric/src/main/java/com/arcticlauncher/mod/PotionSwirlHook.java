@@ -8,10 +8,9 @@ import net.minecraft.core.particles.ParticleOptions;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 //#if MC >= 1.20.5
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.core.particles.ColorParticleOption;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.effect.MobEffect;
@@ -46,64 +45,88 @@ public final class PotionSwirlHook {
 	}
 
 	//#if MC >= 1.20.5
-	/** Registry-path bits of the effects whose default particle looks like this one, by particle key; built on first use. */
-	private static Map<String, int[]> owners;
+	private static final int[] NONE = new int[0];
+	/** The effects of each particle the game has handed out (their identity); only used on the client thread. */
+	private static final Map<ParticleOptions, int[]> BITS = new WeakHashMap<ParticleOptions, int[]>();
+	/** Effects by particle key; built on first use. */
+	private static PotionSwirl.Owners owners;
 
 	private static String key(ParticleOptions particle) {
 		String type = String.valueOf(particle.getType());
 		if (particle instanceof ColorParticleOption) {
 			ColorParticleOption color = (ColorParticleOption) particle;
-			return type + ":" + Math.round(color.getRed() * 255) + "," + Math.round(color.getGreen() * 255) + "," + Math.round(color.getBlue() * 255);
+			return PotionSwirl.particleKey(type, Math.round(color.getRed() * 255), Math.round(color.getGreen() * 255), Math.round(color.getBlue() * 255));
 		}
 		return type;
 	}
 
-	private static synchronized Map<String, int[]> owners() {
+	/** Built once, on the first lookup of a particle nobody has asked about yet. */
+	private static synchronized PotionSwirl.Owners owners() {
 		if (owners == null) {
-			Map<String, List<Integer>> found = new HashMap<String, List<Integer>>();
+			PotionSwirl.Owners found = new PotionSwirl.Owners();
 			for (MobEffect effect : BuiltInRegistries.MOB_EFFECT) {
 				int bit = "minecraft".equals(BuiltInRegistries.MOB_EFFECT.getKey(effect).getNamespace())
 						? PotionSwirl.bitOf(BuiltInRegistries.MOB_EFFECT.getKey(effect).getPath()) : PotionSwirl.OTHER;
 				for (int ambient = 0; ambient < 2; ambient++) {
-					String key = key(new MobEffectInstance(BuiltInRegistries.MOB_EFFECT.wrapAsHolder(effect), 1, 0, ambient == 1, true).getParticleOptions());
-					List<Integer> bits = found.get(key);
-					if (bits == null) {
-						found.put(key, bits = new ArrayList<Integer>());
-					}
-					if (!bits.contains(bit)) {
-						bits.add(bit);
-					}
+					found.add(key(new MobEffectInstance(BuiltInRegistries.MOB_EFFECT.wrapAsHolder(effect), 1, 0, ambient == 1, true).getParticleOptions()), bit);
 				}
 			}
-			Map<String, int[]> map = new HashMap<String, int[]>();
-			for (Map.Entry<String, List<Integer>> e : found.entrySet()) {
-				int[] bits = new int[e.getValue().size()];
-				for (int i = 0; i < bits.length; i++) {
-					bits[i] = e.getValue().get(i);
-				}
-				map.put(e.getKey(), bits);
-			}
-			owners = map;
+			owners = found;
 		}
 		return owners;
 	}
 
-	private static boolean hidden(long mask, ParticleOptions particle) {
-		return PotionSwirl.hidesAll(mask, owners().get(key(particle)));
+	/** The effects a particle can belong to; the key is worked out once per particle object, not per swirl. */
+	private static int[] bitsOf(ParticleOptions particle) {
+		int[] bits = BITS.get(particle);
+		if (bits == null) {
+			bits = owners().get(key(particle));
+			BITS.put(particle, bits == null ? NONE : bits);
+			return bits == null ? NONE : bits;
+		}
+		return bits;
 	}
 
-	/** The particle to draw for the one the game picked: it, or another of the entity's visible ones; null for none. */
-	public static ParticleOptions pick(LivingEntity entity, long mask, ParticleOptions picked, List<ParticleOptions> all) {
+	private static boolean hidden(long mask, ParticleOptions particle) {
+		return PotionSwirl.hidesAll(mask, bitsOf(particle));
+	}
+
+	private static boolean ambient(ParticleOptions particle) {
+		// An ambient effect's swirl is the same particle, faint (the game gives it an alpha of 38 out of 255).
+		return particle instanceof ColorParticleOption && ((ColorParticleOption) particle).getAlpha() < 0.5F;
+	}
+
+	/**
+	 * The particle to draw for the one the game picked: it, or another of the entity's visible ones; null for
+	 * none. {@code vanillaAmbient} is the game's "all effects ambient" flag, which sets how often it emits.
+	 */
+	public static ParticleOptions pick(LivingEntity entity, long mask, ParticleOptions picked, List<ParticleOptions> all, boolean vanillaAmbient) {
+		int kept = 0;
+		boolean allAmbient = true;
+		for (int i = 0; i < all.size(); i++) {
+			ParticleOptions option = all.get(i);
+			if (!hidden(mask, option)) {
+				kept++;
+				allAmbient &= ambient(option);
+			}
+		}
+		if (all.isEmpty()) {
+			return hidden(mask, picked) ? null : picked;
+		}
+		if (kept == 0 || PotionSwirl.isThin(vanillaAmbient, allAmbient) && entity.getRandom().nextInt(5) != 0) {
+			return null;
+		}
 		if (!hidden(mask, picked)) {
 			return picked;
 		}
-		List<ParticleOptions> left = new ArrayList<ParticleOptions>();
-		for (ParticleOptions option : all) {
-			if (!hidden(mask, option)) {
-				left.add(option);
+		int skip = entity.getRandom().nextInt(kept);
+		for (int i = 0; i < all.size(); i++) {
+			ParticleOptions option = all.get(i);
+			if (!hidden(mask, option) && skip-- == 0) {
+				return option;
 			}
 		}
-		return left.isEmpty() ? null : left.get(entity.getRandom().nextInt(left.size()));
+		return null;
 	}
 	//#else
 	/** Bit of an effect: its registry path before 1.19.3 / 1.14, the numeric id on 1.13.2. */
@@ -149,6 +172,13 @@ public final class PotionSwirlHook {
 		int vanilla = (int) Math.round(r * 255) << 16 | (int) Math.round(g * 255) << 8 | (int) Math.round(b * 255);
 		return PotionSwirl.recompute(mask, vanilla, allAmbient, bits, rgb, amp, ambient);
 	}
+
+	/** Whether {@link #type} can draw the other ambient flavour (1.13.2 cannot: only the game's own particle exists there). */
+	//#if MC >= 1.14
+	public static final boolean CAN_SWITCH = true;
+	//#else
+	public static final boolean CAN_SWITCH = false;
+	//#endif
 
 	/** The swirl particle with the ambient flag {@code ambient}; 1.13.2 has no name for the two in its mappings and keeps the game's own. */
 	public static ParticleOptions type(boolean ambient, ParticleOptions vanilla) {
