@@ -774,5 +774,9 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arctic 메뉴를 열고 닫는 키입니다.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraft 조작 설정의 Arctic 항목에서도 바꿀 수 있습니다. Esc를 누르면 기본 키로 돌아갑니다.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.potion_effects.hide": "숨길 효과",
+  "mods.potion_effects.note": "여기서 켠 효과만 입자가 숨겨집니다. 나머지는 게임이 그리는 대로 보입니다.",
+  "mods.potion_effects.pick": "선택",
+  "mods.potion_effects.other": "기타 효과 (모드)"
 }

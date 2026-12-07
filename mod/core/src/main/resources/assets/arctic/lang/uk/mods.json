@@ -774,5 +774,9 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Клавіша, що відкриває й закриває меню Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Також в керуванні Minecraft, у розділі Arctic. Esc повертає клавішу за замовчуванням.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.potion_effects.hide": "Ефекти для приховування",
+  "mods.potion_effects.note": "Частинки зникають лише у ввімкнених тут ефектів. Решта лишається такою, як її малює гра.",
+  "mods.potion_effects.pick": "Вибір",
+  "mods.potion_effects.other": "Інші ефекти (з модів)"
 }

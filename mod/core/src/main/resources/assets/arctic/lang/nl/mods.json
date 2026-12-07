@@ -774,5 +774,9 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "De toets die het Arctic-menu opent en sluit.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Ook in de besturing van Minecraft, onder Arctic. Esc herstelt de standaardtoets.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.potion_effects.hide": "Effecten om te verbergen",
+  "mods.potion_effects.note": "Alleen de effecten die hier aan staan verliezen hun deeltjes. De rest blijft zoals het spel ze tekent.",
+  "mods.potion_effects.pick": "Kiezen",
+  "mods.potion_effects.other": "Andere effecten (van mods)"
 }

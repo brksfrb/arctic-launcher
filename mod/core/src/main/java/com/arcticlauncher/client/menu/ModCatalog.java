@@ -460,10 +460,12 @@ final class ModCatalog {
 				}));
 		out.add(new Mod("hideownpotionparticles", Lang.t("mods.hide_my_potion_particles"), Lang.t("mods.hide_my_potion_particles_description"), "particles",
 				Category.VISUAL, "self local player potion effect swirl beacon particles")
-				.toggle(() -> c.hideOwnPotionParticles, on -> c.hideOwnPotionParticles = on));
+				.toggle(() -> c.hideOwnPotionParticles, on -> c.hideOwnPotionParticles = on)
+				.settings((host, f) -> potionEffectPicker(f, () -> c.hideOwnPotionEffects, m -> c.hideOwnPotionEffects = m)));
 		out.add(new Mod("hideotherplayerspotionparticles", Lang.t("mods.hide_other_players_potion_particles"), Lang.t("mods.hide_other_players_potion_particles_description"), "particles",
 				Category.VISUAL, "remote other players potion effect swirl beacon particles")
-				.toggle(() -> c.hideOtherPlayersPotionParticles, on -> c.hideOtherPlayersPotionParticles = on));
+				.toggle(() -> c.hideOtherPlayersPotionParticles, on -> c.hideOtherPlayersPotionParticles = on)
+				.settings((host, f) -> potionEffectPicker(f, () -> c.hideOtherPlayersPotionEffects, m -> c.hideOtherPlayersPotionEffects = m)));
 		out.add(new Mod("helditem", Lang.t("mods.held_item"), Lang.t("mods.move_and_resize_your_hands_and_the_item_you"), "helditem",
 				Category.VISUAL, "hand item position size view model offset")
 				.toggle(() -> c.heldItem, on -> c.heldItem = on)
@@ -966,6 +968,37 @@ final class ModCatalog {
 			}
 		}
 		return m;
+	}
+
+	/** The effects whose swirls a Hide Potion Particles toggle hides: a switch per effect (the game's own name for it), All / None above. */
+	private static void potionEffectPicker(Form f, java.util.function.LongSupplier get, java.util.function.LongConsumer set) {
+		final long all = com.arcticlauncher.client.feature.PotionSwirl.ALL;
+		f.section(Lang.t("mods.potion_effects.hide"));
+		f.note(Lang.t("mods.potion_effects.note"));
+		f.choice(Lang.t("mods.potion_effects.pick"), new String[] {Lang.t("mods.all"), Lang.t("common.none")},
+				() -> get.getAsLong() == all ? 0 : get.getAsLong() == 0 ? 1 : -1, i -> set.accept(i == 0 ? all : 0L));
+		Platform platform = ArcticClient.platform();
+		String[] names = new String[com.arcticlauncher.client.feature.PotionSwirl.IDS.length];
+		boolean any = false;
+		for (int bit = 0; bit < names.length; bit++) {
+			// The game names its own effects; one this version doesn't have has no name, and isn't listed.
+			String name = platform.translate(com.arcticlauncher.client.feature.PotionSwirl.key(bit), null);
+			String old = com.arcticlauncher.client.feature.PotionSwirl.legacyKey(bit);
+			names[bit] = name != null ? name : old == null ? null : platform.translate(old, null);
+			any |= names[bit] != null;
+		}
+		for (int bit = 0; bit < names.length; bit++) {
+			if (names[bit] == null && any) {
+				continue;
+			}
+			final int b = bit;
+			f.toggle(names[bit] != null ? names[bit] : com.arcticlauncher.client.feature.PotionSwirl.plainName(bit), "",
+					() -> com.arcticlauncher.client.feature.PotionSwirl.hides(get.getAsLong(), b),
+					on -> set.accept(com.arcticlauncher.client.feature.PotionSwirl.with(get.getAsLong(), b, on)));
+		}
+		final int other = com.arcticlauncher.client.feature.PotionSwirl.OTHER;
+		f.toggle(Lang.t("mods.potion_effects.other"), "", () -> com.arcticlauncher.client.feature.PotionSwirl.hides(get.getAsLong(), other),
+				on -> set.accept(com.arcticlauncher.client.feature.PotionSwirl.with(get.getAsLong(), other, on)));
 	}
 
 	private static String[] labels(int[] values, String unit) {

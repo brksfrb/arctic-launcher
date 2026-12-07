@@ -774,5 +774,9 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "The key that opens and closes the Arctic menu.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Also in Minecraft's Controls, under Arctic. Esc restores the default key.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.potion_effects.hide": "Effects to hide",
+  "mods.potion_effects.note": "Only the effects switched on here lose their swirl. The others stay as the game draws them.",
+  "mods.potion_effects.pick": "Pick",
+  "mods.potion_effects.other": "Other effects (from mods)"
 }
