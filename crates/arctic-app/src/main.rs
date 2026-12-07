@@ -200,7 +200,8 @@ fn main() {
 fn report_startup_failure(error: &str) {
     log::error!("could not open the launcher window: {error}");
     log::logger().flush();
-    eprintln!("could not open the launcher window: {error}");
+    // Runs before the UI (and its translations) exist.
+    eprintln!("could not open the launcher window: {error}"); // i18n-ignore
     #[cfg(windows)]
     {
         use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};

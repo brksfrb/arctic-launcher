@@ -22,15 +22,16 @@ fn main() {
     }
     // Rustc does not export statics from executables; the GPU-preference symbols in main.rs
     // must be in the export table for the NVIDIA/AMD drivers to see them.
-    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-        for sym in [
-            "NvOptimusEnablement",
-            "AmdPowerXpressRequestHighPerformance",
-        ] {
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    for sym in [
+        "NvOptimusEnablement",
+        "AmdPowerXpressRequestHighPerformance",
+    ] {
+        if msvc {
             println!("cargo:rustc-link-arg-bins=/EXPORT:{sym},DATA");
+        } else {
+            println!("cargo:rustc-link-arg-bins=-Wl,--export={sym}");
         }
-    } else {
-        println!("cargo:rustc-link-arg-bins=-Wl,--export-all-symbols");
     }
     let ico = out_dir.join("arctic.ico");
     if let Err(e) = std::fs::write(&ico, ico_bytes(&ICO_SIZES, icon_frame)) {
