@@ -3,9 +3,7 @@ package com.arcticlauncher.legacy;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.feature.PotionSwirl;
-import java.util.ArrayList;
 import java.util.Collection;
-import java.util.List;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.particle.ParticleType;
 import net.minecraft.entity.LivingEntity;
@@ -35,19 +33,21 @@ public final class PotionSwirlHook {
 	/** What to draw in place of the game's blended swirl (its colour comes in as the particle's three velocity arguments). */
 	public static PotionSwirl.Swirl swirl(LivingEntity entity, long mask, ParticleType particle, double r, double g, double b) {
 		Collection<StatusEffectInstance> effects = entity.getStatusEffectInstances();
-		List<StatusEffectInstance> shown = new ArrayList<StatusEffectInstance>();
+		int n = 0;
 		for (StatusEffectInstance effect : effects) {
 			if (effect.shouldShowParticles()) {
-				shown.add(effect);
+				n++;
 			}
 		}
-		int n = shown.size();
 		int[] bits = new int[n];
 		int[] rgb = new int[n];
 		int[] amp = new int[n];
 		boolean[] ambient = new boolean[n];
-		for (int i = 0; i < n; i++) {
-			StatusEffectInstance effect = shown.get(i);
+		int i = 0;
+		for (StatusEffectInstance effect : effects) {
+			if (!effect.shouldShowParticles()) {
+				continue;
+			}
 			//#if MC >= 1.9
 			bits[i] = PotionSwirl.bitOfLegacyId(net.minecraft.entity.effect.StatusEffect.getIndex(effect.getStatusEffect()));
 			rgb[i] = effect.getStatusEffect().getColor();
@@ -57,6 +57,7 @@ public final class PotionSwirlHook {
 			//#endif
 			amp[i] = effect.getAmplifier();
 			ambient[i] = effect.isAmbient();
+			i++;
 		}
 		int vanilla = (int) Math.round(r * 255) << 16 | (int) Math.round(g * 255) << 8 | (int) Math.round(b * 255);
 		return PotionSwirl.recompute(mask, vanilla, particle == ParticleType.AMBIENT_MOB_SPELL, bits, rgb, amp, ambient);

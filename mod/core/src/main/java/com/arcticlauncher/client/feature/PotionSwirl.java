@@ -1,5 +1,8 @@
 package com.arcticlauncher.client.feature;
 
+import java.util.HashMap;
+import java.util.Map;
+
 /**
  * Hide Potion Particles, per effect: which status effects' swirls to hide, and the colour maths that
  * keeps the swirl of the effects that stay.
@@ -160,7 +163,51 @@ public final class PotionSwirl {
 		if (kept == n) {
 			return Swirl.KEEP;
 		}
-		return new Swirl(false, true, mix(rgb, amp, keep), allAmbient, allAmbient && !vanillaAmbient);
+		return new Swirl(false, true, mix(rgb, amp, keep), allAmbient, isThin(vanillaAmbient, allAmbient));
+	}
+
+	/**
+	 * Whether the swirl that is left must be drawn one time in five: the game chose its emission rate from the
+	 * entity's whole set of effects ({@code vanillaAmbient}: all of them ambient), but what stays is all ambient
+	 * (beacon swirls are drawn a fifth as often) and that was not true of the whole.
+	 */
+	public static boolean isThin(boolean vanillaAmbient, boolean keptAllAmbient) {
+		return keptAllAmbient && !vanillaAmbient;
+	}
+
+	/** Key of a particle in {@link Owners}: its type and, for coloured ones, its colour (0-255 a channel). */
+	public static String particleKey(String type, int r, int g, int b) {
+		return type + ":" + r + "," + g + "," + b;
+	}
+
+	/**
+	 * Which effects can make a given particle (1.20.5 and later: every effect's particle is told apart only by
+	 * its type and colour, so two effects can share one). Filled by the adapter from the game's effect registry.
+	 */
+	public static final class Owners {
+		private final Map<String, int[]> bits = new HashMap<String, int[]>();
+
+		/** Records that the effect {@code bit} makes the particle {@code key}. */
+		public void add(String key, int bit) {
+			int[] old = bits.get(key);
+			if (old == null) {
+				bits.put(key, new int[] {bit});
+				return;
+			}
+			for (int b : old) {
+				if (b == bit) {
+					return;
+				}
+			}
+			int[] grown = java.util.Arrays.copyOf(old, old.length + 1);
+			grown[old.length] = bit;
+			bits.put(key, grown);
+		}
+
+		/** The effects (as bits) that make {@code key}; null when no effect is known to. */
+		public int[] get(String key) {
+			return bits.get(key);
+		}
 	}
 
 	/** The game's colour mix: each effect weighs amplifier + 1. 0 when nothing is left. */
