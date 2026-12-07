@@ -313,10 +313,13 @@ final class LegacyReplayTest {
 		when("freeze: reached the end, paused", () -> v.status() == null && v.paused() && v.time() >= v.duration(), () -> after(3, () -> {
 			chunks("at the end");
 			LegacyWorldTest.shot("freeze at end");
+			// The keys below need game ticks; those ticks must not move the replay's world.
+			final String atEnd = stillState("at the end");
 			key("ESCAPE", "Esc opens the replay menu at the end", () -> MinecraftClient.getInstance().currentScreen instanceof LegacyPageScreen, () ->
 			key("ESCAPE", "Esc closes the replay menu", () -> MinecraftClient.getInstance().currentScreen == null, () ->
 			key("T", "T opens chat while paused", () -> MinecraftClient.getInstance().currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen, () ->
 			key("ESCAPE", "Esc closes chat", () -> MinecraftClient.getInstance().currentScreen == null, () -> {
+				if (!stillHeld("at the end, over 4 key presses", atEnd)) return;
 				// A jump while paused at the end: the world around the camera must come back.
 				v.seek(at(v, 0.5));
 				when("freeze: jumped back while paused", () -> v.status() == null && v.paused() && Math.abs(v.time() - at(v, 0.5)) < 2000
@@ -327,14 +330,68 @@ final class LegacyReplayTest {
 						fail("freeze: " + loaded + " chunks around the camera after a paused jump, " + halfwayChunks + " after the same jump while playing");
 						return;
 					}
-					final double before = v.time();
-					key("P", "P resumes playback", () -> !v.paused() && v.time() > before + 500, () -> {
-						log("freeze: PASSED");
-						MinecraftClient.getInstance().scheduleStop();
+					// Paused in the middle (players and items around): 3 s of real-time ticks move nothing.
+					final String paused = stillState("paused jump back");
+					if (paused.startsWith("0 entities")) {
+						fail("freeze: no entities around after the paused jump; the still check would prove nothing");
+						return;
+					}
+					after(3, () -> {
+						if (!stillHeld("paused in the middle, 3 s", paused)) return;
+						final double before = v.time();
+						key("P", "P resumes playback", () -> !v.paused() && v.time() > before + 500, () -> {
+							log("freeze: PASSED");
+							MinecraftClient.getInstance().scheduleStop();
+						});
 					});
 				}));
 			}))));
 		}));
+	}
+
+	/**
+	 * What a frozen replay must leave exactly as it is: every entity's position (this tick's and
+	 * the last one's) and age in ticks (any entity tick adds one, even when nothing moves) except
+	 * the camera's, the world's time, the replay's time, and the packets handed to the game.
+	 * Starts with the entity count.
+	 */
+	private static String stillState(String when) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.world == null) return "0 entities, no world";
+		java.util.List<net.minecraft.entity.Entity> all = new java.util.ArrayList<net.minecraft.entity.Entity>(mc.world.loadedEntities);
+		all.remove(mc.player);
+		java.util.Collections.sort(all, (a, b) -> Integer.compare(a.getEntityId(), b.getEntityId()));
+		StringBuilder out = new StringBuilder();
+		out.append(all.size()).append(" entities; worldTime=").append(mc.world.getTimeOfDay())
+				.append(" replayTime=").append(Replays.viewer() == null ? -1 : Replays.viewer().time())
+				.append(" packets=").append(com.arcticlauncher.legacy.replay.LegacyReplayPlayback.INSTANCE.fed());
+		for (net.minecraft.entity.Entity e : all) {
+			out.append("; ").append(e.getEntityId()).append('@').append(e.x).append(',').append(e.y).append(',').append(e.z)
+					.append(" last ").append(e.prevTickX).append(',').append(e.prevTickY).append(',').append(e.prevTickZ)
+					.append(" age ").append(e.ticksAlive);
+		}
+		String state = out.toString();
+		log("freeze: still " + when + ": " + (state.length() > 400 ? state.substring(0, 400) + "..." : state));
+		return state;
+	}
+
+	/** Fails the test (and returns false) when anything in {@link #stillState} changed. */
+	private static boolean stillHeld(String when, String before) {
+		String now = stillState(when);
+		if (now.equals(before)) {
+			log("freeze: nothing moved " + when + " (" + before.substring(0, before.indexOf(';')) + ")");
+			return true;
+		}
+		String[] a = before.split("; ");
+		String[] b = now.split("; ");
+		StringBuilder diff = new StringBuilder();
+		for (int i = 0; i < Math.max(a.length, b.length) && diff.length() < 600; i++) {
+			String x = i < a.length ? a[i] : "-";
+			String y = i < b.length ? b[i] : "-";
+			if (!x.equals(y)) diff.append(" [").append(x).append(" -> ").append(y).append(']');
+		}
+		fail("freeze: the world moved while paused (" + when + "):" + diff);
+		return false;
 	}
 
 	/** Ask the harness to press {@code name} for real (through X), then wait until {@code done}. */

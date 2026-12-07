@@ -33,8 +33,9 @@ abstract class ClientTickTrackerMixin {
 	private void arctic$replayClock(CallbackInfo ci) {
 		long real = MinecraftClient.getTime();
 		long now = ReplayClock.gameMillis(real);
-		int ticks = arctic$ticks.advance(now, real, ReplayClock.frozen());
-		if (!ReplayClock.active() || ticks < 0) {
+		boolean active = ReplayClock.active();
+		int ticks = arctic$ticks.advance(now, real, active, ReplayClock.frozen());
+		if (!active || ticks < 0) {
 			return;
 		}
 		lastFrameDuration = arctic$ticks.frameTicks();

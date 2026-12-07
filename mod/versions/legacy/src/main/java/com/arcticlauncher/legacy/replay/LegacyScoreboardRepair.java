@@ -51,6 +51,10 @@ final class LegacyScoreboardRepair {
 			if (SCORE_CHANGE.equals(p.getType().name())) {
 				// A score for an objective that isn't there would hang on a null objective.
 				ensureObjective(board, p.getObjectiveName());
+				// Still missing (an empty name, or one over 16 characters that the game refuses to
+				// create): the handler would throw on the null objective and the replay would
+				// stop on it, so the score is left out instead.
+				return board.getNullableObjective(p.getObjectiveName()) != null;
 			}
 		}
 		return true;
@@ -96,7 +100,9 @@ final class LegacyScoreboardRepair {
 				if (existing == null && name != null && name.length() <= 16) {
 					board.addTeam(name);
 				}
-				return true;
+				// A name the game refuses (over 16 characters) leaves no team: the handler would
+				// throw on it, so the packet is left out.
+				return board.getTeam(name) != null;
 			case LEAVE:
 				if (existing == null) {
 					return false;
@@ -108,6 +114,9 @@ final class LegacyScoreboardRepair {
 						board.removePlayerFromTeam(player, existing);
 					}
 				}
+				// Already done by hand above, so the game's handler never runs: it would throw
+				// ("player is not on this team") at the first player who isn't on it and stop the
+				// replay. Nothing else in a LEAVE packet changes the scoreboard.
 				return false;
 			default:
 				return true;

@@ -87,6 +87,29 @@ class LegacyScoreboardRepairTest {
 		assertFalse(LegacyScoreboardRepair.prepare(board, new TeamS2CPacket(team("gone"), Arrays.asList("A"), LegacyScoreboardRepair.LEAVE)));
 	}
 
+	/**
+	 * Names the game refuses to create (over 16 characters): nothing can be made for them, and the
+	 * handler would throw on the null objective or team and stop the replay, so the packet is left out.
+	 */
+	@Test void aScoreOrTeamUpdateNamingSomethingTheGameCannotCreateIsLeftOut() {
+		Scoreboard board = new Scoreboard();
+		String tooLong = "objective-name-over-16";
+		ScoreboardObjective missing = new ScoreboardObjective(new Scoreboard(), tooLong, ScoreboardCriterion.DUMMY);
+		Packet<?> score = new net.minecraft.network.packet.s2c.play.ScoreboardPlayerUpdateS2CPacket(
+				new net.minecraft.scoreboard.ScoreboardPlayerScore(new Scoreboard(), missing, "Steve"));
+		assertFalse(LegacyScoreboardRepair.prepare(board, score));
+		assertNull(board.getNullableObjective(tooLong));
+		Team longTeam = new Team(new Scoreboard(), "team-name-over-16-chars");
+		assertFalse(LegacyScoreboardRepair.prepare(board, new TeamS2CPacket(longTeam, LegacyScoreboardRepair.UPDATE)));
+		assertFalse(LegacyScoreboardRepair.prepare(board, new TeamS2CPacket(longTeam, Arrays.asList("A"), LegacyScoreboardRepair.JOIN)));
+		assertTrue(board.getTeams().isEmpty());
+		// A score for a missing objective that can be created still goes through, onto the new objective.
+		Packet<?> ok = new net.minecraft.network.packet.s2c.play.ScoreboardPlayerUpdateS2CPacket(
+				new net.minecraft.scoreboard.ScoreboardPlayerScore(new Scoreboard(), objective("short"), "Steve"));
+		assertTrue(LegacyScoreboardRepair.prepare(board, ok));
+		assertNotNull(board.getNullableObjective("short"));
+	}
+
 	@Test void otherPacketsPassAndNoWorldMeansNoScoreboardPackets() {
 		Scoreboard board = new Scoreboard();
 		assertTrue(LegacyScoreboardRepair.prepare(board, new net.minecraft.network.packet.s2c.play.KeepAliveS2CPacket()));

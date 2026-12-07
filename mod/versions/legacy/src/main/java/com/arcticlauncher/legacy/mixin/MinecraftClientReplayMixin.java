@@ -39,6 +39,8 @@ abstract class MinecraftClientReplayMixin {
 
 	@Inject(method = "runGameLoop", at = @At("HEAD"))
 	private void arctic$replayFrame(CallbackInfo ci) {
+		// Outside a tick the hold is never on: let go of one a throwing tick left behind.
+		arctic$releaseHold();
 		com.arcticlauncher.legacy.LegacyHooks.runQueued();
 		com.arcticlauncher.legacy.LegacyGlintTint.tick();
 		Replays.frame(((MinecraftClient) (Object) this).currentScreen != null);
@@ -50,17 +52,28 @@ abstract class MinecraftClientReplayMixin {
 	 * A paused or finished replay still ticks (keys, mouse, chat and screens are read only in
 	 * a tick here), held like the singleplayer pause menu: no entity, world, particle or
 	 * renderer ticks, so the scene stays exactly where the replay stopped.
+	 *
+	 * <p>The hold lasts one tick. A tick that throws skips RETURN, so it is also let go at the
+	 * next tick's HEAD and at the start of every frame; and it is only taken while a replay is
+	 * open and frozen, so once a replay ends normal play can never stay paused.
 	 */
 	@Inject(method = "tick", at = @At("HEAD"))
 	private void arctic$holdReplayWorld(CallbackInfo ci) {
-		arctic$frozenTick = !paused && com.arcticlauncher.client.replay.ReplayClock.frozen();
-		if (arctic$frozenTick) {
+		arctic$releaseHold();
+		if (!paused && com.arcticlauncher.client.replay.ReplayClock.frozen()) {
+			arctic$frozenTick = true;
 			paused = true;
 		}
 	}
 
 	@Inject(method = "tick", at = @At("RETURN"))
 	private void arctic$releaseReplayWorld(CallbackInfo ci) {
+		arctic$releaseHold();
+	}
+
+	/** Undo a hold this mixin took (never a pause the game set itself). */
+	@Unique
+	private void arctic$releaseHold() {
 		if (arctic$frozenTick) {
 			arctic$frozenTick = false;
 			paused = false;
