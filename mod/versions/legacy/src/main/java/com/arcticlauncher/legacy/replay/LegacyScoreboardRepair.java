@@ -29,7 +29,7 @@ final class LegacyScoreboardRepair {
 	static final int JOIN = 3;
 	static final int LEAVE = 4;
 	/** Score update type: set (the other one removes). */
-	private static final String SCORE_CHANGE = "CHANGE";
+	private static final String SCORE_CHANGE = "CHANGE"; // i18n-ignore: an enum constant name
 
 	/** Get the scoreboard ready for {@code packet}; false: leave the packet out. */
 	@SuppressWarnings("rawtypes")
