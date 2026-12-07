@@ -873,5 +873,9 @@
   "mods.invert_vertical": "上下を反転",
   "mods.invert_vertical_hint": "フリールック専用：マウスを上に動かすと下を向き、その逆も同様です。",
   "mods.invert_horizontal": "左右を反転",
-  "mods.invert_horizontal_hint": "フリールック専用：マウスを右に動かすと左を向き、その逆も同様です。"
+  "mods.invert_horizontal_hint": "フリールック専用：マウスを右に動かすと左を向き、その逆も同様です。",
+  "mods.potion_effects.hide": "隠す効果",
+  "mods.potion_effects.note": "ここでオンにした効果だけ、パーティクルが非表示になります。ほかはゲームの表示のままです。",
+  "mods.potion_effects.pick": "選択",
+  "mods.potion_effects.other": "その他の効果（Mod）"
 }

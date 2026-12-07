@@ -873,5 +873,9 @@
   "mods.invert_vertical": "Odwróć w pionie",
   "mods.invert_vertical_hint": "Tylko Freelook: ruch myszy w górę patrzy w dół i odwrotnie.",
   "mods.invert_horizontal": "Odwróć w poziomie",
-  "mods.invert_horizontal_hint": "Tylko Freelook: ruch myszy w prawo patrzy w lewo i odwrotnie."
+  "mods.invert_horizontal_hint": "Tylko Freelook: ruch myszy w prawo patrzy w lewo i odwrotnie.",
+  "mods.potion_effects.hide": "Efekty do ukrycia",
+  "mods.potion_effects.note": "Tylko włączone tu efekty tracą cząsteczki. Pozostałe zostają takie, jak rysuje je gra.",
+  "mods.potion_effects.pick": "Wybierz",
+  "mods.potion_effects.other": "Inne efekty (z modów)"
 }

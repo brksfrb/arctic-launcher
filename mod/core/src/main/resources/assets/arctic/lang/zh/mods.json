@@ -873,5 +873,9 @@
   "mods.invert_vertical": "垂直反转",
   "mods.invert_vertical_hint": "仅限 Freelook：鼠标向上移动则向下看，反之亦然。",
   "mods.invert_horizontal": "水平反转",
-  "mods.invert_horizontal_hint": "仅限 Freelook：鼠标向右移动则向左看，反之亦然。"
+  "mods.invert_horizontal_hint": "仅限 Freelook：鼠标向右移动则向左看，反之亦然。",
+  "mods.potion_effects.hide": "要隐藏的效果",
+  "mods.potion_effects.note": "只有在此开启的效果会隐藏粒子，其余效果保持游戏原样。",
+  "mods.potion_effects.pick": "选择",
+  "mods.potion_effects.other": "其他效果（来自模组）"
 }

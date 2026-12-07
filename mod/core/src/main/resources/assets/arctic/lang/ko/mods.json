@@ -873,5 +873,9 @@
   "mods.invert_vertical": "상하 반전",
   "mods.invert_vertical_hint": "프리룩 전용: 마우스를 위로 움직이면 아래를 보고, 그 반대도 마찬가지입니다.",
   "mods.invert_horizontal": "좌우 반전",
-  "mods.invert_horizontal_hint": "프리룩 전용: 마우스를 오른쪽으로 움직이면 왼쪽을 보고, 그 반대도 마찬가지입니다."
+  "mods.invert_horizontal_hint": "프리룩 전용: 마우스를 오른쪽으로 움직이면 왼쪽을 보고, 그 반대도 마찬가지입니다.",
+  "mods.potion_effects.hide": "숨길 효과",
+  "mods.potion_effects.note": "여기서 켠 효과만 입자가 숨겨집니다. 나머지는 게임이 그리는 대로 보입니다.",
+  "mods.potion_effects.pick": "선택",
+  "mods.potion_effects.other": "기타 효과 (모드)"
 }

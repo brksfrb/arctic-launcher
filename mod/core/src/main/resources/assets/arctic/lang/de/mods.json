@@ -873,5 +873,9 @@
   "mods.invert_vertical": "Vertikal umkehren",
   "mods.invert_vertical_hint": "Nur Freelook: Maus nach oben schaut nach unten und umgekehrt.",
   "mods.invert_horizontal": "Horizontal umkehren",
-  "mods.invert_horizontal_hint": "Nur Freelook: Maus nach rechts schaut nach links und umgekehrt."
+  "mods.invert_horizontal_hint": "Nur Freelook: Maus nach rechts schaut nach links und umgekehrt.",
+  "mods.potion_effects.hide": "Auszublendende Effekte",
+  "mods.potion_effects.note": "Nur die hier aktivierten Effekte verlieren ihre Partikel. Die anderen bleiben, wie das Spiel sie zeichnet.",
+  "mods.potion_effects.pick": "Auswahl",
+  "mods.potion_effects.other": "Andere Effekte (von Mods)"
 }

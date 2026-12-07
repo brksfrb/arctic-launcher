@@ -873,5 +873,9 @@
   "mods.invert_vertical": "Verticaal omkeren",
   "mods.invert_vertical_hint": "Alleen Freelook: de muis omhoog kijkt omlaag en andersom.",
   "mods.invert_horizontal": "Horizontaal omkeren",
-  "mods.invert_horizontal_hint": "Alleen Freelook: de muis naar rechts kijkt naar links en andersom."
+  "mods.invert_horizontal_hint": "Alleen Freelook: de muis naar rechts kijkt naar links en andersom.",
+  "mods.potion_effects.hide": "Effecten om te verbergen",
+  "mods.potion_effects.note": "Alleen de effecten die hier aan staan verliezen hun deeltjes. De rest blijft zoals het spel ze tekent.",
+  "mods.potion_effects.pick": "Kiezen",
+  "mods.potion_effects.other": "Andere effecten (van mods)"
 }

@@ -873,5 +873,9 @@
   "mods.invert_vertical": "Dikeyi ters çevir",
   "mods.invert_vertical_hint": "Yalnızca Freelook: fareyi yukarı hareket ettirmek aşağı bakar, tersi de geçerlidir.",
   "mods.invert_horizontal": "Yatayı ters çevir",
-  "mods.invert_horizontal_hint": "Yalnızca Freelook: fareyi sağa hareket ettirmek sola bakar, tersi de geçerlidir."
+  "mods.invert_horizontal_hint": "Yalnızca Freelook: fareyi sağa hareket ettirmek sola bakar, tersi de geçerlidir.",
+  "mods.potion_effects.hide": "Gizlenecek etkiler",
+  "mods.potion_effects.note": "Yalnızca burada açık olan etkiler parçacıklarını kaybeder. Diğerleri oyunun çizdiği gibi kalır.",
+  "mods.potion_effects.pick": "Seç",
+  "mods.potion_effects.other": "Diğer etkiler (modlardan)"
 }
