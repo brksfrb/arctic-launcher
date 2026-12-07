@@ -192,6 +192,12 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 		if (listener == null) {
 			return;
 		}
+		if (listener instanceof ClientPlayNetworkHandler) {
+			ClientWorld world = MinecraftClient.getInstance().world;
+			if (!LegacyScoreboardRepair.prepare(world == null ? null : world.getScoreboard(), packet)) {
+				return;
+			}
+		}
 		try {
 			packet.apply(listener);
 		} catch (OffThreadException ignored) {

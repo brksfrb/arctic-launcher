@@ -1,6 +1,7 @@
 package com.arcticlauncher.legacy.mixin;
 
 import com.arcticlauncher.client.replay.ReplayClock;
+import com.arcticlauncher.client.replay.ReplayTicks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.ClientTickTracker;
 import org.spongepowered.asm.mixin.Mixin;
@@ -11,14 +12,13 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * While a replay is open the game ticks by its clock (paused, faster,
- * slower, or exact steps while exporting); otherwise Minecraft's own timing.
+ * While a replay is open the game ticks by its clock (faster, slower, or exact steps
+ * while exporting); otherwise Minecraft's own timing. These versions read the keyboard,
+ * mouse and screens only inside a tick, so a paused or finished replay still ticks at
+ * real time (with the world held still, see MinecraftClientReplayMixin).
  */
 @Mixin(ClientTickTracker.class)
 abstract class ClientTickTrackerMixin {
-	@Unique
-	private static final float MS_PER_TICK = 50f;
-
 	@Shadow
 	public int ticksThisFrame;
 	@Shadow
@@ -27,20 +27,19 @@ abstract class ClientTickTrackerMixin {
 	public float lastFrameDuration;
 
 	@Unique
-	private long arctic$last = -1;
+	private final ReplayTicks arctic$ticks = new ReplayTicks();
 
 	@Inject(method = "tick", at = @At("HEAD"), cancellable = true)
 	private void arctic$replayClock(CallbackInfo ci) {
-		long now = ReplayClock.gameMillis(MinecraftClient.getTime());
-		long last = arctic$last;
-		arctic$last = now;
-		if (!ReplayClock.active() || last < 0) {
+		long real = MinecraftClient.getTime();
+		long now = ReplayClock.gameMillis(real);
+		int ticks = arctic$ticks.advance(now, real, ReplayClock.frozen());
+		if (!ReplayClock.active() || ticks < 0) {
 			return;
 		}
-		lastFrameDuration = Math.max(0, now - last) / MS_PER_TICK;
-		tickDelta += lastFrameDuration;
-		ticksThisFrame = (int) tickDelta;
-		tickDelta -= ticksThisFrame;
+		lastFrameDuration = arctic$ticks.frameTicks();
+		ticksThisFrame = ticks;
+		tickDelta = arctic$ticks.partial();
 		ci.cancel();
 	}
 }

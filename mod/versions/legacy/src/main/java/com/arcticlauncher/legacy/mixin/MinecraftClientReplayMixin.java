@@ -3,6 +3,8 @@ package com.arcticlauncher.legacy.mixin;
 import com.arcticlauncher.client.replay.Replays;
 import net.minecraft.client.MinecraftClient;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -13,6 +15,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(MinecraftClient.class)
 abstract class MinecraftClientReplayMixin {
+	@Shadow
+	private boolean paused;
+
+	/** This tick runs with the replay's clock standing still: input only, the world stays as it is. */
+	@Unique
+	private boolean arctic$frozenTick;
+
     @Inject(method = "stop", at = @At("HEAD"), require = 0)
     private void arctic$stopStarted(CallbackInfo ci) {
         com.arcticlauncher.client.CrashDiagnostics.stopStarted();
@@ -35,6 +44,27 @@ abstract class MinecraftClientReplayMixin {
 		Replays.frame(((MinecraftClient) (Object) this).currentScreen != null);
 		// A game controller moves the player and the pointer each frame.
 		com.arcticlauncher.client.ArcticClient.frame(((net.minecraft.client.MinecraftClient) (Object) this).currentScreen != null);
+	}
+
+	/**
+	 * A paused or finished replay still ticks (keys, mouse, chat and screens are read only in
+	 * a tick here), held like the singleplayer pause menu: no entity, world, particle or
+	 * renderer ticks, so the scene stays exactly where the replay stopped.
+	 */
+	@Inject(method = "tick", at = @At("HEAD"))
+	private void arctic$holdReplayWorld(CallbackInfo ci) {
+		arctic$frozenTick = !paused && com.arcticlauncher.client.replay.ReplayClock.frozen();
+		if (arctic$frozenTick) {
+			paused = true;
+		}
+	}
+
+	@Inject(method = "tick", at = @At("RETURN"))
+	private void arctic$releaseReplayWorld(CallbackInfo ci) {
+		if (arctic$frozenTick) {
+			arctic$frozenTick = false;
+			paused = false;
+		}
 	}
 
 	@Inject(method = "updateDisplay", at = @At("HEAD"))
