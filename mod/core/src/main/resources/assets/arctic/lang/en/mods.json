@@ -347,6 +347,7 @@
   "mods.mode": "Mode",
   "mods.mods": "Mods",
   "mods.motion_blur": "Motion Blur",
+  "mods.motion_blur_vulkanmod": "Not available with VulkanMod.",
   "mods.move_and_resize_your_hands_and_the_item_you": "Move and resize your hands and the item you hold",
   "mods.move_and_resize_your_hud_widgets": "Move and resize your HUD widgets",
   "mods.move_resize_and_style_what_is_on_screen": "Move, resize and style what is on screen",
@@ -814,5 +815,10 @@
   "mods.song_exists_replace": "Already exists in kill-sounds. Replace it?",
   "mods.replace": "Replace",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.mouse": "Mouse",
+  "mods.invert_vertical": "Invert vertical",
+  "mods.invert_vertical_hint": "Freelook only: moving the mouse up looks down, and the other way round.",
+  "mods.invert_horizontal": "Invert horizontal",
+  "mods.invert_horizontal_hint": "Freelook only: moving the mouse right looks left, and the other way round."
 }

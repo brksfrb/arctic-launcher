@@ -272,6 +272,9 @@ final class ModCatalog {
 					.settings((host, f) -> {
 						f.section(Lang.t("mods.key"));
 						f.key(Lang.t("mods.freelook_key"), Lang.t("mods.hold_it_to_look_around"), Form.key(() -> c.freelookKey, k -> c.freelookKey = k));
+						f.section(Lang.t("mods.mouse"));
+						f.toggle(Lang.t("mods.invert_vertical"), Lang.t("mods.invert_vertical_hint"), () -> c.freelookInvertVertical, on -> c.freelookInvertVertical = on);
+						f.toggle(Lang.t("mods.invert_horizontal"), Lang.t("mods.invert_horizontal_hint"), () -> c.freelookInvertHorizontal, on -> c.freelookInvertHorizontal = on);
 						f.note(Lang.t("mods.some_servers_like_hypixel_dont_allow_it_it"));
 					}));
 			out.add(new Mod("snaplook", Lang.t("mods.snaplook"), Lang.t("mods.hold_a_key_to_see_yourself_from_the_front"), "snaplook", Category.GAMEPLAY,
@@ -679,7 +682,12 @@ final class ModCatalog {
 						f.note(Lang.t("mods.only_what_you_see_blocking_itself_works_as"));
 					}));
 		}
-		if (p.motionBlurWorks()) {
+		if (p.motionBlurWorks() && p.motionBlurBlockedReason() != null) {
+			// Shown but off: the reason is the only thing on its page.
+			String why = p.motionBlurBlockedReason();
+			out.add(new Mod("motionblur", Lang.t("mods.motion_blur"), why, "motionblur", Category.VISUAL, "smooth trail") // i18n-ignore
+					.settings((host, f) -> f.note(why)));
+		} else if (p.motionBlurWorks()) {
 			out.add(new Mod("motionblur", Lang.t("mods.motion_blur"), Lang.t("mods.a_soft_blur_as_you_move_and_turn"), "motionblur", Category.VISUAL, "smooth trail") // i18n-ignore
 					.toggle(() -> c.motionBlur, on -> c.motionBlur = on)
 					.settings((host, f) -> {

@@ -347,6 +347,7 @@
   "mods.mode": "Mod",
   "mods.mods": "Modlar",
   "mods.motion_blur": "Hareket Bulanıklığı",
+  "mods.motion_blur_vulkanmod": "VulkanMod ile kullanılamaz.",
   "mods.move_and_resize_your_hands_and_the_item_you": "Ellerini ve tuttuğun eşyayı taşı ve boyutlandır",
   "mods.move_and_resize_your_hud_widgets": "HUD bileşenlerini taşı ve boyutlandır",
   "mods.move_resize_and_style_what_is_on_screen": "Ekrandakileri taşı, boyutlandır ve biçimlendir",
@@ -814,5 +815,10 @@
   "mods.song_exists_replace": "kill-sounds içinde zaten var. Değiştirilsin mi?",
   "mods.replace": "Değiştir",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.mouse": "Fare",
+  "mods.invert_vertical": "Dikeyi ters çevir",
+  "mods.invert_vertical_hint": "Yalnızca Freelook: fareyi yukarı hareket ettirmek aşağı bakar, tersi de geçerlidir.",
+  "mods.invert_horizontal": "Yatayı ters çevir",
+  "mods.invert_horizontal_hint": "Yalnızca Freelook: fareyi sağa hareket ettirmek sola bakar, tersi de geçerlidir."
 }

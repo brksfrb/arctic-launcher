@@ -347,6 +347,7 @@
   "mods.mode": "방식",
   "mods.mods": "모드",
   "mods.motion_blur": "모션 블러",
+  "mods.motion_blur_vulkanmod": "VulkanMod에서는 사용할 수 없습니다.",
   "mods.move_and_resize_your_hands_and_the_item_you": "손과 들고 있는 아이템을 옮기고 크기 조절",
   "mods.move_and_resize_your_hud_widgets": "HUD 위젯을 옮기고 크기 조절",
   "mods.move_resize_and_style_what_is_on_screen": "화면에 있는 것을 옮기고, 크기를 바꾸고, 꾸미기",
@@ -814,5 +815,10 @@
   "mods.song_exists_replace": "kill-sounds에 이미 있습니다. 덮어쓸까요?",
   "mods.replace": "덮어쓰기",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.mouse": "마우스",
+  "mods.invert_vertical": "상하 반전",
+  "mods.invert_vertical_hint": "프리룩 전용: 마우스를 위로 움직이면 아래를 보고, 그 반대도 마찬가지입니다.",
+  "mods.invert_horizontal": "좌우 반전",
+  "mods.invert_horizontal_hint": "프리룩 전용: 마우스를 오른쪽으로 움직이면 왼쪽을 보고, 그 반대도 마찬가지입니다."
 }

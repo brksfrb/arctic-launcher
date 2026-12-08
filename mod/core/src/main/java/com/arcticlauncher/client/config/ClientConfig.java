@@ -50,6 +50,10 @@ public final class ClientConfig {
 	public boolean fullbrightSkipLight;
 	public boolean zoomEnabled = true;
 	public boolean freelookEnabled = true;
+	/** Freelook only: mouse (and stick) movement up/down is reversed on the freelook camera. */
+	public boolean freelookInvertVertical;
+	/** Freelook only: mouse (and stick) movement left/right is reversed on the freelook camera. */
+	public boolean freelookInvertHorizontal;
 	/** Riding a boat, your real look direction turns all the way round (vanilla stops it 105 degrees either side of the boat). */
 	public boolean boatRotation = true;
 	public String zoomKey = "key.keyboard.c";

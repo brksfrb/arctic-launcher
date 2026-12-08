@@ -129,7 +129,11 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 	}
 
 	private static void leaveWorld() {
-		com.arcticlauncher.legacy.LegacyPlatform.leave(MinecraftClient.getInstance());
+		leaveWorld(true);
+	}
+
+	private static void leaveWorld(boolean waitForServer) {
+		com.arcticlauncher.legacy.LegacyPlatform.leave(MinecraftClient.getInstance(), waitForServer);
 	}
 
 	private String connect() {
@@ -277,7 +281,8 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 		channel = null;
 		LegacyReplayView.fov = 0;
 		cleanView(false);
-		leaveWorld();
+		// The world being left is the replay's own: no singleplayer server to wait for.
+		leaveWorld(false);
 		MinecraftClient.getInstance().setScreen(new TitleScreen());
 	}
 

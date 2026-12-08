@@ -220,7 +220,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "Gra działa bez menu, HUD-a, kosmetyków i powtórek Arctic oraz bez szybszego startu, który im towarzyszy. Twoje ustawienia Arctic zostają. Możesz włączyć to ponownie w każdej chwili.",
   "play.the_latest_minecraft_release_pure_vanilla": "Najnowsze wydanie Minecrafta, czysta vanilla.",
   "play.the_latest_minecraft_release_with_the_arctic": "Najnowsze wydanie Minecrafta, z Arctic Client.",
-  "play.the_log_you_are_looking_at_goes_to_the": "Log, który oglądasz, trafia do zespołu Arctic, żeby mogli go przeczytać bez kopiowania tekstu przez ciebie. Najpierw usuwane są twoja nazwa użytkownika, foldery, adresy e-mail i IP oraz tokeny logowania. Linie czatu zapisane przez grę w logu zostają. Dostajesz krótki kod do przekazania.",
+  "play.the_log_you_are_looking_at_goes_to_the": "Log, który oglądasz, trafia do zespołu Arctic, żeby mogli go przeczytać bez kopiowania tekstu przez ciebie. Najpierw usuwane są twoja nazwa użytkownika, foldery, adresy e-mail i IP oraz tokeny logowania. Linie czatu zapisane przez grę w logu zostają. Dostajesz krótki kod do przekazania. Dołączane jest też do 400 ostatnich linii logu gry.",
   "play.the_running_game_asked_for_this_accounts": "Uruchomiona gra poprosiła o logowanie tego konta. Zgódź się tylko, jeśli właśnie wybrałeś je w menu kont gry. „Zawsze” pomija to pytanie dla tego konta od teraz.",
   "play.the_update_failed": "Aktualizacja nie powiodła się: {error}",
   "play.theme.aurora": "Zorza",
