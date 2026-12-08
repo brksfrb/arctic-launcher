@@ -48,6 +48,25 @@ final class LegacyGfx implements Gfx {
 	}
 
 	@Override
+	public boolean fillBatch(int[] rects, int n) {
+		GlStateManager.enableBlend();
+		GlStateManager.disableTexture();
+		GlStateManager.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+		GL11.glBegin(GL11.GL_QUADS);
+		for (int i = 0; i < n; i++) {
+			int k = i * 5;
+			int c = rects[k + 4];
+			GlStateManager.color((c >> 16 & 255) / 255f, (c >> 8 & 255) / 255f, (c & 255) / 255f, (c >>> 24) / 255f);
+			quad(rects[k], rects[k + 1], rects[k + 2], rects[k + 3]);
+		}
+		GL11.glEnd();
+		GlStateManager.enableTexture();
+		GlStateManager.disableBlend();
+		GlStateManager.color(1f, 1f, 1f, 1f);
+		return true;
+	}
+
+	@Override
 	public void beginFills(int color) {
 		GlStateManager.enableBlend();
 		GlStateManager.disableTexture();
