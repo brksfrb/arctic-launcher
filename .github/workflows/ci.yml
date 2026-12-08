@@ -1,9 +1,16 @@
 name: CI
 
+# Fmt, clippy and the Rust tests run on every push. The mod matrix checks every Minecraft version
+# only on main, in the merge queue, by hand, and for a pull request that is not a draft and has the
+# label "ready". Other pull requests check 1.8.9, 26.2 and the targets of the project folders they
+# changed (.github/scripts/pick-mod-targets.sh). Put "ready" on when the PR is done.
+
 on:
   push:
     branches: [main]
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   # By hand too, to check a branch without a pull request.
   workflow_dispatch:
     inputs:
@@ -274,6 +281,7 @@ jobs:
       - name: Live video integration tools
         run: bash .github/scripts/apt-install.sh --no-recommends ffmpeg
       - run: python3 -m unittest discover -s mod/tools -p 'test_mixin*.py'
+      - run: python3 -m unittest discover -s mod/tools -p 'test_pack_select.py'
       - run: chmod +x mod/gradlew && mod/gradlew -p mod/core test
       # Successful main and manual runs populate target archives. PRs reuse the base branch's caches.
       - &save-target-cache
@@ -290,10 +298,22 @@ jobs:
       versions: ${{ steps.list.outputs.versions }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - id: list
         env:
           ONLY: ${{ inputs.only }}
-        run: echo "versions=$(jq -c --arg only "$ONLY" '[.[].build | . as $b | select($only == "" or ($only | split(" ") | index($b)))]' mod/targets.json)" >> "$GITHUB_OUTPUT"
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          picked=$(.github/scripts/pick-mod-targets.sh)
+          [ "$picked" = all ] && picked=""
+          # A hand-run "only" wins over the pull request rule.
+          only="${ONLY:-$picked}"
+          echo "Targets: ${only:-all}"
+          echo "versions=$(jq -c --arg only "$only" '[.[].build | . as $b | select($only == "" or ($only | split(" ") | index($b)))]' mod/targets.json)" >> "$GITHUB_OUTPUT"
 
   mod:
     needs: [mod-targets, gradle-warm]

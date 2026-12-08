@@ -4,9 +4,15 @@ name: Pack fresh
 # its pack committed ships the old client (0.6.14 did). This rebuilds the pack from source on the
 # Ryzen 9 runner (a full build is heavy) and fails if the committed one is different. Runs when the
 # client's source or the pack changes, and before a release builds (release.yml calls it).
+#
+# Full build (every version) only on main, in the merge queue, before a release, and for a pull
+# request that is not a draft and has the label "ready". Any other pull request builds just 1.8.9,
+# 26.2 and the targets of the project folders it changed (.github/scripts/pick-mod-targets.sh);
+# the rest of the pack is taken from the committed one. Put "ready" on when the PR is done.
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - "mod/**"
       - "!mod/dist/polarium/**"
@@ -19,6 +25,7 @@ on:
       - "mod/**"
       - "!mod/dist/polarium/**"
       - "!mod/tools/**"
+  merge_group: {}
   workflow_call: {}
   workflow_dispatch: {}
 
@@ -35,6 +42,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-java@v4
         with:
@@ -43,10 +52,21 @@ jobs:
 
       - name: Build the pack from source
         # Four Gradle builds at once, as in client-pack.yml: the node's game servers come first.
+        env:
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_REF: ${{ github.base_ref }}
         run: |
           cp mod/dist/arctic-client.pack "$RUNNER_TEMP/committed.pack"
           chmod +x mod/gradlew
-          python3 mod/build.py --jobs 4
+          versions=$(.github/scripts/pick-mod-targets.sh)
+          echo "Targets: $versions"
+          if [ "$versions" = all ]; then
+            python3 mod/build.py --jobs 4
+          else
+            python3 mod/build.py --versions "$versions" --base-pack "$RUNNER_TEMP/committed.pack" --jobs 4
+          fi
           cp mod/dist/arctic-client.pack "$RUNNER_TEMP/fresh.pack"
 
       - name: Compare with the committed pack

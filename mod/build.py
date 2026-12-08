@@ -11,6 +11,11 @@ versions with the development scenes and self-tests (-Pdevelopment_scenes=true,
 which releases never have), keeps those jars under build/scenes-dist and packs
 them into OUT.pack. dist/ and the committed pack are left alone, and the
 launcher only reads such a pack when built with ARCTIC_DEV_PACK=1.
+`--versions "1.8.9 26.2"` (or ARCTIC_PACK_VERSIONS) is the fast route for testing: only
+those targets are built, and every other target in the pack is copied from a base pack
+(`--base-pack PATH`; default: mod/dist/arctic-client.pack as on origin/main), so the pack
+still holds every version. Name `forge-1.8.9` to rebuild the Forge jar too. Without it,
+everything is built. Do the full build as the last step before merging.
 `--pack` only packs the jars already in dist/. `--offline` builds from
 Gradle's cache (when a Maven is refusing Gradle).
 
@@ -120,8 +125,49 @@ def build(targets, jobs):
         return [f for f in pool.map(run, targets) if f]
 
 
-def pack(targets):
-    """Layout (before LZMA): MAGIC, u32 index length, the JSON index, then the
+def read_pack(raw_pack):
+    """The inverse of pack(): {build: [(name, data or None for a folder), ...]}."""
+    raw = lzma.decompress(raw_pack)
+    if not raw.startswith(MAGIC):
+        sys.exit("base pack: not an Arctic pack")
+    at = len(MAGIC)
+    (n,) = struct.unpack_from("<I", raw, at)
+    at += 4
+    index = json.loads(raw[at:at + n])
+    at += n
+    offsets = []
+    for size in index["sizes"]:
+        offsets.append(at)
+        at += size
+    return {
+        version: [(name, None if k < 0 else raw[offsets[k]:offsets[k] + index["sizes"][k]]) for name, k in entries]
+        for version, entries in index["jars"].items()
+    }
+
+
+def base_pack_bytes(path):
+    """The pack to fill from: --base-pack, else the one on origin/main, else the working copy."""
+    if path:
+        return Path(path).read_bytes()
+    shown = subprocess.run(["git", "show", "origin/main:mod/dist/arctic-client.pack"], cwd=MOD, capture_output=True)
+    if shown.returncode == 0 and shown.stdout:
+        return shown.stdout
+    return PACK.read_bytes()
+
+
+def select(targets, wanted):
+    """Names to build for --versions. An unknown one is an error (a typo must not
+    silently build nothing). forge-1.8.9 is a name of its own, not in targets.json."""
+    known = {t["build"] for t in targets} | {"forge-1.8.9"}
+    unknown = sorted(set(wanted) - known)
+    if unknown:
+        sys.exit(f"unknown versions: {' '.join(unknown)}")
+    return set(wanted)
+
+
+def pack(targets, fresh=None, base=None):
+    """`fresh`: the builds taken from dist/ (None: every jar there); the rest come from
+    `base` (the bytes of an older pack). Layout (before LZMA): MAGIC, u32 index length, the JSON index, then the
     files. Index: {"jars": {build: [[name, file number or -1 for a folder], ...]},
     "sizes": [bytes of each file]}."""
     files, sizes, numbers, jars = [], [], {}, {}
@@ -129,32 +175,38 @@ def pack(targets):
     built = [(t["build"], DIST / f"arctic-mod-{t['build']}.jar") for t in targets]
     if not SCENES:
         built.append(("forge-1.8.9", DIST / "arctic-forge-1.8.9.jar"))
+    older = read_pack(base) if base else {}
+
+    def add(name, data):
+        if data is None:
+            return [name, -1]
+        key = hashlib.sha256(data).digest()
+        if key not in numbers:
+            numbers[key] = len(files)
+            files.append(data)
+            sizes.append(len(data))
+        return [name, numbers[key]]
+
     for version, path in built:
+        if fresh is not None and version not in fresh:
+            if version not in older:
+                print(f"not packed: {version} is neither built nor in the base pack")
+                continue
+            jars[version] = [add(name, data) for name, data in older[version]]
+            continue
         if not path.exists():
             print(f"not packed: {path.name} isn't built")
             continue
-        entries = []
         with zipfile.ZipFile(path) as z:
             if not SCENES and has_chatcopy_proof(z):
                 sys.exit(f"{version}: development proof cannot be packed for release")
-            for info in z.infolist():
-                if info.is_dir():
-                    entries.append([info.filename, -1])
-                    continue
-                data = z.read(info)
-                key = hashlib.sha256(data).digest()
-                if key not in numbers:
-                    numbers[key] = len(files)
-                    files.append(data)
-                    sizes.append(len(data))
-                entries.append([info.filename, numbers[key]])
-        jars[version] = entries
+            jars[version] = [add(i.filename, None if i.is_dir() else z.read(i)) for i in z.infolist()]
     index = json.dumps({"jars": jars, "sizes": sizes}, separators=(",", ":"), sort_keys=True).encode()
     raw = MAGIC + struct.pack("<I", len(index)) + index + b"".join(files)
     packed = lzma.compress(raw, format=lzma.FORMAT_ALONE, preset=9 | lzma.PRESET_EXTREME)
     PACK.write_bytes(packed)
-    jar_bytes = sum(p.stat().st_size for v, p in built if v in jars)
-    print(f"packed {len(jars)} jars ({jar_bytes / 1e6:.1f} MB) into {PACK.name}: {len(packed) / 1e6:.2f} MB")
+    jar_bytes = sum(p.stat().st_size for v, p in built if v in jars and p.exists())
+    print(f"packed {len(jars)} jars ({jar_bytes / 1e6:.1f} MB on disk) into {PACK.name}: {len(packed) / 1e6:.2f} MB")
 
 
 def main() -> None:
@@ -177,11 +229,29 @@ def main() -> None:
         PACK = out
         if DIST.exists():
             shutil.rmtree(DIST)
+    base_path = None
+    if "--base-pack" in args:
+        at = args.index("--base-pack")
+        base_path = args[at + 1]
+        del args[at:at + 2]
+    versions = os.environ.get("ARCTIC_PACK_VERSIONS", "").split()
+    if "--versions" in args:
+        at = args.index("--versions")
+        versions = args[at + 1].split()
+        del args[at:at + 2]
+    if versions and SCENES:
+        sys.exit("--versions cannot be combined with --scenes-pack")
     only_pack = "--pack" in args
     OFFLINE.extend(os.environ.get("ARCTIC_GRADLE_FLAGS", "").split())
     if "--offline" in args:
         OFFLINE.append("--offline")
     wanted = {a for a in args if a not in ("--pack", "--offline")}
+    # --versions: build just these, fill the rest of the pack from the base pack.
+    partial = select(targets, versions) if versions else None
+    base = None
+    if partial:
+        wanted |= partial
+        base = base_pack_bytes(base_path)
     if not only_pack:
         chosen = [t for t in targets if not wanted or t["build"] in wanted]
         started = time.time()
@@ -195,7 +265,7 @@ def main() -> None:
             forge = subprocess.run([sys.executable, str(MOD / "forge" / "build_forge.py"), *OFFLINE], cwd=MOD)
             if forge.returncode != 0:
                 sys.exit(1)
-    pack(targets)
+    pack(targets, partial, base)
 
 
 if __name__ == "__main__":
