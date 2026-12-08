@@ -111,6 +111,8 @@ public final class DollStudio {
 	/** A card whose files never arrive is given up on after this long. */
 	private static final long THUMB_GIVE_UP_MS = 20_000;
 	private static final long TEXTURE_RETRY_MS = 30_000;
+	/** A card's picture is drawn while the card was on screen this recently. */
+	private static final long THUMB_FRESH_MS = 1500;
 	/** Pictures up to this many pixels are drawn at twice the size and shrunk, for smooth edges. */
 	private static final int SMOOTH_PIXELS = 700_000;
 	/** Smooth edges are dropped when a picture takes longer than this (a slow device). */
@@ -304,9 +306,11 @@ public final class DollStudio {
 		}
 	}
 
+	/** A card on screen now still waits for its picture (ones scrolled away wait until they show again: a new ask wakes the worker). */
 	private boolean pendingThumbs() {
+		long now = System.currentTimeMillis();
 		for (Thumb t : thumbs.values()) {
-			if (!t.done) {
+			if (!t.done && now - t.askedAt < THUMB_FRESH_MS) {
 				return true;
 			}
 		}
@@ -366,7 +370,7 @@ public final class DollStudio {
 		long now = System.currentTimeMillis();
 		for (Thumb t : thumbs.values()) {
 			// Cards scrolled out of sight a while ago wait until they show again.
-			if (!t.done && now - t.askedAt < 1500 && (next == null || t.askedAt > next.askedAt)) {
+			if (!t.done && now - t.askedAt < THUMB_FRESH_MS && (next == null || t.askedAt > next.askedAt)) {
 				next = t;
 			}
 		}
