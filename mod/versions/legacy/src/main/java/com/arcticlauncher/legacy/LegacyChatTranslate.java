@@ -80,16 +80,19 @@ public final class LegacyChatTranslate {
 
 	/** The translation in place of (or under) the message, for wrapping. */
 	public static Text apply(Text message) {
-		if (!ChatTranslate.active()) return message;
+		if (!ChatTranslate.enabled()) return message;
 		List<ChatTranslate.Run<Style>> runs = new ArrayList<ChatTranslate.Run<Style>>();
 		String text = null;
 		for (Text part : message) {
 			String raw = part instanceof LiteralText ? ((LiteralText) part).getRawString() : part.asUnformattedString();
 			if (part instanceof LegacyStampedLine.Gap || raw.isEmpty()) continue;
 			ChatCopy.Data d = ChatCopy.data(part.getStyle());
-			runs.add(new ChatTranslate.Run<Style>(raw, part.getStyle()));
+			Style st = part.getStyle();
+			boolean keep = st.getClickEvent() != null || st.getHoverEvent() != null && !(d != null && d.target);
+			runs.add(new ChatTranslate.Run<Style>(raw, st, keep, ChatTranslate.legacyColor(st.getColor())));
 			if (text == null && d != null && !d.stamp) text = d.text;
 		}
+		ChatTranslate.index(runs, text);
 		List<ChatTranslate.Run<Style>> out = ChatTranslate.rewrite(runs, text);
 		if (out == null) return message;
 		Text root = new LiteralText("");

@@ -792,5 +792,7 @@
   "mods.chat_translate_show_translation": "Vertaling tonen",
   "mods.chat_translate_failed": "Vertalen mislukt",
   "mods.chat_translate_timed_out": "de vertaler deed er te lang over",
-  "mods.chat_translate_offline": "geen verbinding met de vertaler"
+  "mods.chat_translate_offline": "geen verbinding met de vertaler",
+  "mods.chat_translate_only_other": "Alleen voor andere talen",
+  "mods.chat_translate_only_other_hint": "Verberg de knop bij berichten die al in jouw taal zijn (lokaal gecontroleerd)"
 }

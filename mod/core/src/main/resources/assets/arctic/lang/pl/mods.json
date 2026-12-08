@@ -792,5 +792,7 @@
   "mods.chat_translate_show_translation": "Pokaż tłumaczenie",
   "mods.chat_translate_failed": "Nie udało się przetłumaczyć",
   "mods.chat_translate_timed_out": "tłumacz odpowiadał zbyt długo",
-  "mods.chat_translate_offline": "brak połączenia z tłumaczem"
+  "mods.chat_translate_offline": "brak połączenia z tłumaczem",
+  "mods.chat_translate_only_other": "Tylko dla innych języków",
+  "mods.chat_translate_only_other_hint": "Ukryj przycisk przy wiadomościach już w twoim języku (sprawdzane na tym urządzeniu)"
 }

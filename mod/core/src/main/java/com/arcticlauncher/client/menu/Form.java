@@ -311,6 +311,18 @@ final class Form {
 		put(new com.arcticlauncher.client.ui.Button(">", () -> step(options, get, set, 1)), right - STEP_BTN, by, STEP_BTN, STEP_BTN);
 	}
 
+	/** "Label     [ Deutsch v ]": one of many options, picked from a list that opens over the page. */
+	void dropdown(String label, final String[] options, final java.util.function.IntSupplier get,
+			final java.util.function.IntConsumer set) {
+		int top = row(ROW);
+		rowLabel(top, label);
+		int left = x + LABEL_W;
+		put(new com.arcticlauncher.client.ui.Dropdown(options, get, set, () -> {
+			ArcticClient.saveConfig();
+			host.rebuild();
+		}, host::add, host::rebuild), left, top + (ROW - CHOICE_H) / 2, x + w - left, CHOICE_H);
+	}
+
 	private void step(String[] options, java.util.function.IntSupplier get, java.util.function.IntConsumer set, int by) {
 		set.accept(Math.floorMod(get.getAsInt() + by, options.length));
 		ArcticClient.saveConfig();

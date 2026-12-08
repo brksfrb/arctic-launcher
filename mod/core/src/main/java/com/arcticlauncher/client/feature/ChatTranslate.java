@@ -47,6 +47,8 @@ public final class ChatTranslate {
 	public static final class Entry {
 		public volatile State state = State.PENDING;
 		public volatile String text = "";
+		/** The translation of each translatable piece of the message (one when it isn't split). */
+		public volatile String[] parts = new String[0];
 		public volatile String source = "";
 		public volatile String error = "";
 		/** Clicked back to the original. */
@@ -81,10 +83,20 @@ public final class ChatTranslate {
 	public static final class Run<S> {
 		public final String text;
 		public final S style;
+		/** Not language: a piece with a click or hover event (a name, an item, a link) stays as it is. */
+		public final boolean keep;
+		/** The style's own colour as RGB, or -1 for none (inline § codes add to it). */
+		public final int color;
 
 		public Run(String text, S style) {
+			this(text, style, false, -1);
+		}
+
+		public Run(String text, S style, boolean keep, int color) {
 			this.text = text;
 			this.style = style;
+			this.keep = keep;
+			this.color = color;
 		}
 
 		@Override
@@ -99,6 +111,11 @@ public final class ChatTranslate {
 	private static final Map<String, Entry> ENTRIES = lru(MAX_ENTRIES);
 	/** target + NUL + text -> result: the same line again (or the same text elsewhere) asks nobody. */
 	private static final Map<String, TranslationService.Result> CACHED = lru(CACHE);
+
+	/** Message text -> the language pieces of it (what's sent), as the layers saw them when wrapping. */
+	private static final Map<String, String[]> PIECES = lru(MAX_ENTRIES * 2);
+	/** Message text -> whether it's confidently in the target language (target + NUL + text). */
+	private static final Map<String, Boolean> LOCAL = lru(CACHE);
 
 	private static final ExecutorService POOL = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS,
 			new LinkedBlockingQueue<Runnable>(64), r -> {
@@ -276,7 +293,8 @@ public final class ChatTranslate {
 	public static void request(final String text) {
 		final ClientConfig c = ArcticClient.config();
 		final String target = target(c);
-		final String body = body(text);
+		final String[] pieces = PIECES.get(text);
+		final String body = pieces == null ? body(text) : payload(pieces);
 		final Entry e = new Entry(target);
 		ENTRIES.put(text, e);
 		if (!hasLetter(body)) {
@@ -286,7 +304,7 @@ public final class ChatTranslate {
 		final String key = target + '\0' + body;
 		TranslationService.Result hit = CACHED.get(key);
 		if (hit != null) {
-			finish(e, body, target, hit);
+			finish(e, body, pieces, target, hit);
 			return;
 		}
 		final TranslationService service = service(c);
@@ -295,7 +313,7 @@ public final class ChatTranslate {
 				try {
 					TranslationService.Result r = service.translate(body, target);
 					CACHED.put(key, r);
-					finish(e, body, target, r);
+					finish(e, body, pieces, target, r);
 				} catch (Exception ex) {
 					fail(e, ex);
 				}
@@ -305,10 +323,22 @@ public final class ChatTranslate {
 		}
 	}
 
-	private static void finish(Entry e, String body, String target, TranslationService.Result r) {
+	/** The pieces as one request: one per line. */
+	static String payload(String[] pieces) {
+		StringBuilder b = new StringBuilder();
+		for (String p : pieces) {
+			if (b.length() > 0) b.append('\n');
+			b.append(p.replace('\n', ' '));
+		}
+		return b.length() > TranslationService.MAX_CHARS ? b.substring(0, TranslationService.MAX_CHARS) : b.toString();
+	}
+
+	private static void finish(Entry e, String body, String[] pieces, String target, TranslationService.Result r) {
 		String out = r.text.trim();
 		e.source = r.source;
 		e.text = out;
+		String[] split = out.split("\\s*\\n\\s*", -1);
+		e.parts = pieces != null && pieces.length > 1 && split.length == pieces.length ? split : new String[] {out.replace('\n', ' ')};
 		boolean same = out.equalsIgnoreCase(body) || !r.source.isEmpty() && sameLanguage(r.source, target);
 		e.state = same ? State.SAME : State.DONE;
 		generation++;
@@ -340,6 +370,8 @@ public final class ChatTranslate {
 	/** Forget every translation (the chat was cleared, or tests). */
 	public static void reset() {
 		ENTRIES.clear();
+		PIECES.clear();
+		LOCAL.clear();
 		CACHED.clear();
 		generation++;
 	}
@@ -347,8 +379,9 @@ public final class ChatTranslate {
 	// ---- What a wrapped message shows -----------------------------------------------------------
 
 	/**
-	 * The message's pieces with the translation in: the sender, the timestamp and the rest kept as they
-	 * were. {@code text} is the message's text (as {@link ChatCopy.Data} has it). Null when nothing
+	 * The message's pieces with the translation in: the sender, the timestamp, names, ranks and anything
+	 * clickable kept as they were, and only the plain message text replaced (in the style it had).
+	 * {@code text} is the message's text (as {@link ChatCopy.Data} has it). Null when nothing
 	 * changes (no translation, the original showing, or the text can't be found in the pieces).
 	 */
 	public static <S> List<Run<S>> rewrite(List<Run<S>> runs, String text) {
@@ -357,33 +390,141 @@ public final class ChatTranslate {
 		if (e == null || e.state != State.DONE || e.original) return null;
 		ClientConfig c = ArcticClient.config();
 		if (c == null || !c.chatTranslate || !e.target.equals(target(c))) return null;
-		return rewrite(runs, text, e.text, c.chatTranslateMode);
+		return rewrite(runs, text, e.parts, c.chatTranslateMode);
 	}
 
 	static <S> List<Run<S>> rewrite(List<Run<S>> runs, String text, String translated, int mode) {
-		StringBuilder visible = new StringBuilder();
-		for (Run<S> r : runs) visible.append(strip(r.text));
-		String plain = strip(text);
-		int at = visible.indexOf(plain);
-		if (at < 0 || plain.isEmpty()) return null;
-		int prefix = prefixLength(plain);
-		// Leading spaces of the body stay where they were.
-		while (prefix < plain.length() && Character.isWhitespace(plain.charAt(prefix))) prefix++;
-		int start = at + prefix;
-		int end = at + plain.length();
-		while (end > start && Character.isWhitespace(visible.charAt(end - 1))) end--;
-		if (start >= end) return null;
-		S style = styleAt(runs, start);
+		return rewrite(runs, text, new String[] {translated}, mode);
+	}
+
+	static <S> List<Run<S>> rewrite(List<Run<S>> runs, String text, String[] translated, int mode) {
+		Layout<S> l = layout(runs, text);
+		if (l == null || translated == null || translated.length == 0) return null;
 		List<Run<S>> out = new ArrayList<Run<S>>();
 		if (mode == MODE_BELOW) {
 			out.addAll(runs);
-			out.add(new Run<S>("\n§8» §7" + translated, style)); // i18n-ignore
+			StringBuilder all = new StringBuilder();
+			for (String t : translated) all.append(all.length() == 0 ? "" : " ").append(t);
+			out.add(new Run<S>("\n§8» §7" + all, l.styleAt(l.ranges.get(0)[0]))); // i18n-ignore
 			return out;
 		}
-		out.addAll(slice(runs, 0, start));
-		out.add(new Run<S>(codesAt(runs, start) + translated, style));
-		out.addAll(slice(runs, end, Integer.MAX_VALUE));
+		int at = 0;
+		for (int i = 0; i < l.ranges.size(); i++) {
+			int[] r = l.ranges.get(i);
+			// More pieces than translations (it came back merged): the first takes it all, the rest go.
+			String part = i < translated.length ? translated[i] : "";
+			if (translated.length < l.ranges.size() && translated.length == 1 && i > 0) part = "";
+			out.addAll(slice(runs, at, r[0]));
+			if (!part.isEmpty()) out.add(new Run<S>(codesAt(runs, r[0]) + part, l.styleAt(r[0])));
+			at = r[1];
+		}
+		out.addAll(slice(runs, at, Integer.MAX_VALUE));
 		return out;
+	}
+
+	/** What a wrapped message holds: where its language is, in visible (code-free) positions. */
+	private static final class Layout<S> {
+		final List<Run<S>> runs;
+		final List<int[]> ranges = new ArrayList<int[]>();
+		final String visible;
+
+		Layout(List<Run<S>> runs, String visible) {
+			this.runs = runs;
+			this.visible = visible;
+		}
+
+		S styleAt(int index) {
+			return ChatTranslate.styleAt(runs, index);
+		}
+	}
+
+	private static final int[] LEGACY_RGB = {0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
+			0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF};
+	/** How far a coloured name or rank may reach before the plain text starts. */
+	private static final int HEADER_MAX = 32;
+
+	/** RGB of a pre-1.16 style colour (a formatting whose text form is {@code §c}), or -1 (none, or not a colour). */
+	public static int legacyColor(Object formatting) {
+		String f = formatting == null ? "" : String.valueOf(formatting);
+		if (f.length() != 2 || f.charAt(0) != '§') return -1;
+		int digit = Character.digit(f.charAt(1), 16);
+		return digit < 0 ? -1 : LEGACY_RGB[digit];
+	}
+
+	/** Plain text colours: white and the greys (the usual chat text). */
+	private static boolean neutral(int rgb) {
+		return rgb < 0 || rgb == 0xFFFFFF || rgb == 0xAAAAAA || rgb == 0x555555;
+	}
+
+	private static <S> Layout<S> layout(List<Run<S>> runs, String text) {
+		if (text == null || runs == null || runs.isEmpty()) return null;
+		StringBuilder vis = new StringBuilder();
+		for (Run<S> r : runs) vis.append(strip(r.text));
+		String plain = strip(text);
+		int at = vis.indexOf(plain);
+		if (at < 0 || plain.isEmpty()) return null;
+		int n = vis.length();
+		// The colour and "kept" flag of every visible character.
+		int[] color = new int[n];
+		boolean[] keep = new boolean[n];
+		int k = 0;
+		for (Run<S> r : runs) {
+			int cur = r.color;
+			for (int i = 0; i < r.text.length(); i++) {
+				if (isCode(r.text, i)) {
+					char code = Character.toLowerCase(r.text.charAt(i + 1));
+					int digit = Character.digit(code, 16);
+					if (digit >= 0) cur = LEGACY_RGB[digit];
+					else if (code == 'r') cur = r.color;
+					i++;
+					continue;
+				}
+				color[k] = cur;
+				keep[k] = r.keep;
+				k++;
+			}
+		}
+		int start = at + prefixLength(plain);
+		while (start < at + plain.length() && Character.isWhitespace(vis.charAt(start))) start++;
+		int end = at + plain.length();
+		while (end > start && Character.isWhitespace(vis.charAt(end - 1))) end--;
+		// A coloured name or rank the sender pattern didn't know: skip it when plain text follows soon.
+		int spaces = 0;
+		for (int i = start; i < end && i - start <= HEADER_MAX && spaces <= 2; i++) {
+			char ch = vis.charAt(i);
+			if (!keep[i] && neutral(color[i]) && Character.isLetter(ch)) {
+				start = i;
+				break;
+			}
+			if (Character.isWhitespace(ch)) spaces++;
+		}
+		Layout<S> l = new Layout<S>(runs, vis.toString());
+		int from = -1;
+		for (int i = start; i <= end; i++) {
+			boolean in = i < end && !keep[i];
+			if (in && from < 0) from = i;
+			if (!in && from >= 0) {
+				int a = from, b = i;
+				while (a < b && Character.isWhitespace(vis.charAt(a))) a++;
+				while (b > a && Character.isWhitespace(vis.charAt(b - 1))) b--;
+				if (hasLetter(vis.substring(a, b))) l.ranges.add(new int[] {a, b});
+				from = -1;
+			}
+		}
+		return l.ranges.isEmpty() ? null : l;
+	}
+
+	/** Remember what is language in a message (called when its lines are wrapped), so a request sends just that. */
+	public static <S> void index(List<Run<S>> runs, String text) {
+		if (text == null || PIECES.containsKey(text)) return;
+		Layout<S> l = layout(runs, text);
+		if (l == null) return;
+		String[] pieces = new String[l.ranges.size()];
+		for (int i = 0; i < pieces.length; i++) {
+			int[] r = l.ranges.get(i);
+			pieces[i] = l.visible.substring(r[0], r[1]);
+		}
+		PIECES.put(text, pieces);
 	}
 
 	/** Text without § codes (the ones the game reads; a lone § stays). */
@@ -476,6 +617,24 @@ public final class ChatTranslate {
 
 	// ---- The button ----------------------------------------------------------------------------
 
+	/**
+	 * Whether the message may be in another language than the target: decided on this machine (see
+	 * {@link LangDetect}), and true whenever the detector isn't sure or the setting is off.
+	 */
+	static boolean foreign(String text) {
+		ClientConfig c = ArcticClient.config();
+		if (c == null || !c.chatTranslateOnlyOther) return true;
+		String target = target(c);
+		String key = target + '\0' + text;
+		Boolean known = LOCAL.get(key);
+		if (known == null) {
+			String[] pieces = PIECES.get(text);
+			known = !LangDetect.isLanguage(pieces == null ? body(text) : payload(pieces), target);
+			LOCAL.put(key, known);
+		}
+		return known;
+	}
+
 	/** The button's size for a line this tall (GUI pixels). */
 	static int size(Hover h) {
 		return Math.max(8, Math.min(12, h.bottom - h.top));
@@ -496,6 +655,7 @@ public final class ChatTranslate {
 		button = null;
 		buttonText = null;
 		if (h == null || !enabled() || !holds(h, mx, my)) return;
+		if (entry(h.text) == null && !foreign(h.text)) return;
 		int s = size(h);
 		int x = Math.min(h.endX + 2, screenW - s - 1);
 		int y = h.top + (h.bottom - h.top - s) / 2;

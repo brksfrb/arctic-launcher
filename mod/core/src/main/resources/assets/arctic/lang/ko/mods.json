@@ -792,5 +792,7 @@
   "mods.chat_translate_show_translation": "번역 보기",
   "mods.chat_translate_failed": "번역하지 못했습니다",
   "mods.chat_translate_timed_out": "번역 서비스 응답이 너무 늦습니다",
-  "mods.chat_translate_offline": "번역 서비스에 연결할 수 없습니다"
+  "mods.chat_translate_offline": "번역 서비스에 연결할 수 없습니다",
+  "mods.chat_translate_only_other": "다른 언어만",
+  "mods.chat_translate_only_other_hint": "이미 내 언어인 메시지에서는 버튼 숨기기 (이 기기에서 판별)"
 }

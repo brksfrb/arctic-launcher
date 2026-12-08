@@ -792,5 +792,7 @@
   "mods.chat_translate_show_translation": "Çeviriyi göster",
   "mods.chat_translate_failed": "Çevrilemedi",
   "mods.chat_translate_timed_out": "çevirmen çok uzun sürdü",
-  "mods.chat_translate_offline": "çevirmene bağlantı yok"
+  "mods.chat_translate_offline": "çevirmene bağlantı yok",
+  "mods.chat_translate_only_other": "Yalnızca diğer diller için",
+  "mods.chat_translate_only_other_hint": "Zaten senin dilindeki mesajlarda düğmeyi gizle (bu cihazda denetlenir)"
 }

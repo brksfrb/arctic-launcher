@@ -792,5 +792,7 @@
   "mods.chat_translate_show_translation": "Показать перевод",
   "mods.chat_translate_failed": "Не удалось перевести",
   "mods.chat_translate_timed_out": "переводчик отвечал слишком долго",
-  "mods.chat_translate_offline": "нет связи с переводчиком"
+  "mods.chat_translate_offline": "нет связи с переводчиком",
+  "mods.chat_translate_only_other": "Только для других языков",
+  "mods.chat_translate_only_other_hint": "Скрывать кнопку у сообщений на вашем языке (проверка на этом устройстве)"
 }

@@ -792,5 +792,7 @@
   "mods.chat_translate_show_translation": "翻訳を表示",
   "mods.chat_translate_failed": "翻訳できませんでした",
   "mods.chat_translate_timed_out": "翻訳サービスの応答が遅すぎます",
-  "mods.chat_translate_offline": "翻訳サービスに接続できません"
+  "mods.chat_translate_offline": "翻訳サービスに接続できません",
+  "mods.chat_translate_only_other": "他の言語のみ",
+  "mods.chat_translate_only_other_hint": "すでにあなたの言語のメッセージではボタンを隠します（この端末で判定）"
 }

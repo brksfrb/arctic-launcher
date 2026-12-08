@@ -431,6 +431,8 @@ public final class ClientConfig {
 	public String chatTranslateTarget = "";
 	/** 0: the translation replaces the message (click for the original); 1: it shows on a line under it. */
 	public int chatTranslateMode;
+	/** Show the button only on messages that aren't in the target language (decided offline; unsure shows it). */
+	public boolean chatTranslateOnlyOther = true;
 	/** Translation backend: "" asks Google's web endpoint directly; a URL is Arctic's POST /v1/translate route. */
 	public String chatTranslateEndpoint = "";
 	/** Saved chat filters (the History tab and the filtered-chat HUD widget). */
