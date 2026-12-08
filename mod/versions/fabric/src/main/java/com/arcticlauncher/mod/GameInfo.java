@@ -93,10 +93,37 @@ public final class GameInfo {
 			if (!stack.isEmpty() && stack.isDamageableItem()) {
 				rows.add(new Object[] {stack.getHoverName().getString(), stack.getMaxDamage() - stack.getDamageValue(),
 						stack.getMaxDamage(), slot.getName(),
-						com.arcticlauncher.client.feature.DurabilityWatch.tierOf(BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath())});
+						BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath()});
 			}
 		}
 		return rows;
+	}
+
+	/** An item with this registry path exists (any time: the registry is there before a world). */
+	public static boolean hasItem(String path) {
+		Identifier id = Identifier.tryParse(path);
+		//#if MC >= 1.14
+		return id != null && BuiltInRegistries.ITEM.getOptional(id).isPresent();
+		//#else
+		return id != null && BuiltInRegistries.ITEM.containsKey(id);
+		//#endif
+	}
+
+	/** Vanilla items that wear out, by registry path. Empty outside a world: item data isn't bound before it (see {@link #sampleItem}). */
+	public static List<String> damageableItems() {
+		if (Minecraft.getInstance().level == null) {
+			return Collections.emptyList();
+		}
+		List<String> out = new ArrayList<>();
+		for (Object entry : BuiltInRegistries.ITEM) {
+			net.minecraft.world.item.Item item = (net.minecraft.world.item.Item) entry;
+			Identifier key = BuiltInRegistries.ITEM.getKey(item);
+			if ("minecraft".equals(key.getNamespace()) && new ItemStack(item).isDamageableItem()) {
+				out.add(key.getPath());
+			}
+		}
+		Collections.sort(out);
+		return out;
 	}
 
 	public static List<Object[]> effects() {

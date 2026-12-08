@@ -394,10 +394,7 @@ final class ModCatalog {
 							DurabilityWatch.MIN_PERCENT, DurabilityWatch.MAX_PERCENT, 1, "%.0f%%");
 					f.toggle(Lang.t("mods.block_using_low_items"), Lang.t("mods.cancels_mining_attacking_and_using_the_item_in"),
 							() -> c.durabilityBlockUse, on -> c.durabilityBlockUse = on);
-					final boolean netherite = p.hasNetherite();
-					f.toggle(Lang.t(netherite ? "mods.diamond_netherite_only" : "mods.diamond_only"),
-							Lang.t(netherite ? "mods.only_diamond_and_netherite_gear_counts_for_the_pop" : "mods.only_diamond_gear_counts_for_the_pop_up_and_the"),
-							() -> c.durabilityDiamondOnly, on -> c.durabilityDiamondOnly = on);
+					DurabilityPicker.build(host, f, c, p);
 					f.note(Lang.t("mods.the_pop_up_shows_once_per_item_until_its_repaired"));
 					f.note(Lang.t("mods.blocked_swings_and_clicks_are_cancelled_on_your"));
 				}));

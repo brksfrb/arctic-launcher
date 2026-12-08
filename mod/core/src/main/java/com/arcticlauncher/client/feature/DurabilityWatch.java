@@ -17,9 +17,17 @@ public final class DurabilityWatch {
 	public static final int DEFAULT_PERCENT = 10;
 	public static final int MIN_PERCENT = 1;
 	public static final int MAX_PERCENT = 50;
-	/** {@link Platform#durability()} tiers the "diamond / netherite only" filter keeps. */
-	public static final String DIAMOND = "diamond";
-	public static final String NETHERITE = "netherite";
+	/** Material tiers, weakest first; a tool or armor piece of any other material (leather, copper, turtle...) is {@link #OTHER}. */
+	public static final String[] TIERS = {"wood", "stone", "gold", "iron", "diamond", "netherite"};
+	public static final String OTHER = "other";
+	/** Item types the picker offers, in order; {@link #typeOf} says which one an item is. */
+	public static final String[] TYPES = {"pickaxe", "axe", "shovel", "hoe", "sword", "bow", "crossbow", "trident", "mace",
+			"fishing_rod", "shears", "flint_and_steel", "shield", "elytra", "helmet", "chestplate", "leggings", "boots"};
+	/** The registry path of the tool the picker checks for to know a type or tier exists on this version. */
+	private static final String[] TIER_PREFIX = {"wooden_", "stone_", "golden_", "iron_", "diamond_", "netherite_"};
+	/** {@link #applies} modes: filter by type and material, or only the chosen items. */
+	public static final int MODE_TYPES = 0;
+	public static final int MODE_ITEMS = 1;
 	/** The row's slot name for the item in the main hand. */
 	public static final String MAIN_HAND = "mainhand";
 	/** Checked this often (ticks). */
@@ -37,23 +45,70 @@ public final class DurabilityWatch {
 		return Math.max(MIN_PERCENT, Math.min(MAX_PERCENT, percent));
 	}
 
-	/** Whether an item of this tier is watched: everything, or with the filter on only diamond (and netherite where the version has it). */
-	public static boolean watched(String tier, boolean diamondOnly) {
-		return !diamondOnly || DIAMOND.equals(tier) || NETHERITE.equals(tier);
+	/** The type of the vanilla item with this registry path ("diamond_pickaxe" is "pickaxe"), or null for an item that is none of {@link #TYPES}. */
+	public static String typeOf(String path) {
+		if (path == null) {
+			return null;
+		}
+		for (String type : TYPES) {
+			if (path.equals(type) || path.endsWith("_" + type)) {
+				return type;
+			}
+		}
+		return null;
 	}
 
-	/** The tier of the vanilla item with this registry path ("diamond_pickaxe", "netherite_chestplate"...): "diamond", "netherite" or "other". */
+	/** The material tier of the vanilla item with this registry path ("diamond_pickaxe" is "diamond"), or {@link #OTHER}. */
 	public static String tierOf(String path) {
-		if (path != null && path.startsWith("diamond_")) {
-			return DIAMOND;
+		if (path != null) {
+			for (int i = 0; i < TIERS.length; i++) {
+				if (path.startsWith(TIER_PREFIX[i])) {
+					return TIERS[i];
+				}
+			}
 		}
-		return path != null && path.startsWith("netherite_") ? NETHERITE : "other";
+		return OTHER;
+	}
+
+	/** The item that stands for a type, to tell whether the type exists on this version. */
+	public static String sampleOfType(String type) {
+		return type.equals("pickaxe") || type.equals("axe") || type.equals("shovel") || type.equals("hoe") || type.equals("sword")
+				|| type.equals("helmet") || type.equals("chestplate") || type.equals("leggings") || type.equals("boots")
+				? "iron_" + type : type;
+	}
+
+	/** The item that stands for a tier to tell whether it exists on this version. */
+	public static String sampleOfTier(String tier) {
+		for (int i = 0; i < TIERS.length; i++) {
+			if (TIERS[i].equals(tier)) {
+				return TIER_PREFIX[i] + "pickaxe";
+			}
+		}
+		return null;
+	}
+
+	/** Add {@code id} to the list, or take it off when it is there. */
+	public static void flip(List<String> list, String id) {
+		if (!list.remove(id)) {
+			list.add(id);
+		}
+	}
+
+	/** Whether the item with this registry path is watched under {@code c}: by type and material, or by being chosen. */
+	public static boolean applies(String path, ClientConfig c) {
+		if (c.durabilityMode == MODE_ITEMS) {
+			return path != null && c.durabilityItems.contains(path);
+		}
+		if (!c.durabilityTypes.isEmpty() && !c.durabilityTypes.contains(typeOf(path))) {
+			return false;
+		}
+		return c.durabilityTiers.isEmpty() || c.durabilityTiers.contains(tierOf(path));
 	}
 
 	/** Whether a row of {@link Platform#durability()} is low under this config. */
 	static boolean lowRow(Object[] item, ClientConfig c) {
-		String tier = item.length > 4 ? (String) item[4] : null;
-		return watched(tier, c.durabilityDiamondOnly) && low((Integer) item[1], (Integer) item[2], c.durabilityPercent);
+		String path = item.length > 4 ? (String) item[4] : null;
+		return applies(path, c) && low((Integer) item[1], (Integer) item[2], c.durabilityPercent);
 	}
 
 	/**

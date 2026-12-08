@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-//#if MC >= 1.20.5
+//#if MC >= 1.18
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 //#endif
 
@@ -17,7 +17,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(Minecraft.class)
 abstract class UseBlockMixin {
-	//#if MC >= 1.20.5
+	// startAttack returns a boolean (whether it swung) from 1.18, a void before.
+	//#if MC >= 1.18
 	@Inject(method = "startAttack", at = @At("HEAD"), cancellable = true, require = 0)
 	private void arctic$attack(CallbackInfoReturnable<Boolean> cir) {
 		if (DurabilityWatch.useBlocked()) {

@@ -177,4 +177,19 @@ class ClientConfigTest {
 		assertEquals(2f, low.zoomLevel);
 		assertEquals(ClientConfig.ZOOM_SCROLL_MAX, low.zoomScrollPercent);
 	}
+
+	@Test
+	void oldDiamondOnlySwitchBecomesTheDiamondAndNetheriteTiers() throws Exception {
+		ClientConfig c = load("{\"durabilityDiamondOnly\":true}");
+		assertFalse(c.durabilityDiamondOnly);
+		assertEquals(java.util.Arrays.asList("diamond", "netherite"), c.durabilityTiers);
+		assertTrue(c.durabilityTypes.isEmpty());
+		assertEquals(null, c.save());
+		ClientConfig again = ClientConfig.load(dir.toFile());
+		assertEquals(java.util.Arrays.asList("diamond", "netherite"), again.durabilityTiers);
+		assertFalse(again.durabilityDiamondOnly);
+		ClientConfig off = load("{\"durabilityDiamondOnly\":false,\"durabilityTiers\":null,\"durabilityMode\":7}");
+		assertTrue(off.durabilityTiers.isEmpty(), "a null list from a hand-edited file is empty");
+		assertEquals(0, off.durabilityMode);
+	}
 }

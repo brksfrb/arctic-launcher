@@ -1092,8 +1092,27 @@ public final class LegacyPlatform implements Platform {
 		if (present(stack) && stack.isDamageable()) {
 			Identifier id = (Identifier) net.minecraft.item.Item.REGISTRY.getIdentifier(stack.getItem());
 			rows.add(new Object[] {stack.getCustomName(), stack.getMaxDamage() - stack.getDamage(), stack.getMaxDamage(), slot,
-					com.arcticlauncher.client.feature.DurabilityWatch.tierOf(id == null ? null : id.getPath())});
+					id == null ? null : id.getPath()});
 		}
+	}
+
+	@Override
+	public boolean hasItem(String path) {
+		return net.minecraft.item.Item.REGISTRY.get(new Identifier(path)) != null;
+	}
+
+	@Override
+	public List<String> damageableItems() {
+		List<String> out = new ArrayList<String>();
+		for (Object entry : net.minecraft.item.Item.REGISTRY) {
+			net.minecraft.item.Item item = (net.minecraft.item.Item) entry;
+			Identifier id = (Identifier) net.minecraft.item.Item.REGISTRY.getIdentifier(item);
+			if (id != null && "minecraft".equals(id.getNamespace()) && new ItemStack(item).isDamageable()) {
+				out.add(id.getPath());
+			}
+		}
+		java.util.Collections.sort(out);
+		return out;
 	}
 
 	@Override

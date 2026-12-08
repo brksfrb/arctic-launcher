@@ -1032,12 +1032,13 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
-	public boolean hasNetherite() {
-		//#if MC >= 1.16
-		return true;
-		//#else
-		return false;
-		//#endif
+	public boolean hasItem(String path) {
+		return GameInfo.hasItem(path);
+	}
+
+	@Override
+	public java.util.List<String> damageableItems() {
+		return GameInfo.damageableItems();
 	}
 
 	@Override
