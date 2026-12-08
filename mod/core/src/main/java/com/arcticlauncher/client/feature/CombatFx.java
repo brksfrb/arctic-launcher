@@ -17,8 +17,6 @@ public final class CombatFx {
 
 	private static final long HIT_MS = 260;
 	private static final long KILL_MS = 520;
-	/** A target that dies this long after your last hit counts as your kill. */
-	private static final long KILL_WINDOW_MS = 3000;
 	private static final int KILL_COLOR = 0xFFFF3B3B;
 	private static final long BEEP_EVERY_MS = 1400;
 	private static final int EDGE_STEPS = 10;
@@ -26,7 +24,7 @@ public final class CombatFx {
 
 	private long hitAt;
 	private long killAt;
-	private boolean killCounted = true;
+	private final KillCredit credit = new KillCredit();
 	private long beepAt;
 
 	/** The Mods tile. The marker, sounds and low-health warning all wait on it. */
@@ -40,7 +38,7 @@ public final class CombatFx {
 			return;
 		}
 		hitAt = System.currentTimeMillis();
-		killCounted = false;
+		credit.hit(hitAt);
 		if (c.hitSound > 0) {
 			platform.playSound(c.hitSound, 1f);
 		}
@@ -52,10 +50,10 @@ public final class CombatFx {
 			return;
 		}
 		long now = System.currentTimeMillis();
-		// Vanilla clients do not receive server-side killer attribution (CombatTracker / lastHurtByPlayer),
-		// so a target dying within KILL_WINDOW_MS of your last hit is treated as your kill.
-		if (!killCounted && now - hitAt <= KILL_WINDOW_MS && platform.lastTargetDead()) {
-			killCounted = true;
+		// The client is never told the killer; KillCredit only counts a death after your last hit with
+		// no outside damage in between.
+		float[] vitals = platform.lastTargetVitals();
+		if (credit.tick(now, vitals, platform.lastTargetDead())) {
 			killAt = now;
 			KillEffects.triggerKill(c, platform);
 		}

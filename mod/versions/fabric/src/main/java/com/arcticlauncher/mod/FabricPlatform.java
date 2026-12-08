@@ -1053,6 +1053,11 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public float[] lastTargetVitals() {
+		return GameInfo.lastTargetVitals();
+	}
+
+	@Override
 	public boolean lastTargetIsPlayer() {
 		return GameInfo.lastTargetIsPlayer();
 	}

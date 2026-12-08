@@ -266,6 +266,16 @@ public final class GameInfo {
 		return true;
 	}
 
+	/** {health, hurtTime, burning} of the creature you last hit, or null; see Platform#lastTargetVitals. */
+	public static float[] lastTargetVitals() {
+		Entity e = lastAttacked;
+		if (!(e instanceof LivingEntity)) {
+			return null;
+		}
+		LivingEntity living = (LivingEntity) e;
+		return new float[] {living.getHealth(), living.hurtTime, living.isOnFire() ? 1f : 0f};
+	}
+
 	public static boolean lastTargetIsPlayer() {
 		return lastAttackPlayer;
 	}

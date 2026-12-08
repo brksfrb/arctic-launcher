@@ -1522,6 +1522,16 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public float[] lastTargetVitals() {
+		Entity e = lastAttacked;
+		if (!(e instanceof net.minecraft.entity.LivingEntity)) {
+			return null;
+		}
+		net.minecraft.entity.LivingEntity living = (net.minecraft.entity.LivingEntity) e;
+		return new float[] {living.getHealth(), living.hurtTime, living.isOnFire() ? 1f : 0f};
+	}
+
+	@Override
 	public boolean lastTargetIsPlayer() {
 		return lastAttackPlayer;
 	}

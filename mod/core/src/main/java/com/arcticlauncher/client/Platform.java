@@ -604,6 +604,15 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
+	/**
+	 * What the client sees of the creature you last hit, read once per tick for kill credit:
+	 * {health, hurtTime (ticks of the red hurt flash left), burning (1 or 0)}, or null when there is
+	 * no living target. Plain synced entity state, so it means the same on every version.
+	 */
+	default float[] lastTargetVitals() {
+		return null;
+	}
+
 	/** Whether the creature you last hit is a player. */
 	default boolean lastTargetIsPlayer() {
 		return false;

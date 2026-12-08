@@ -21,6 +21,7 @@ class CombatFxTest {
 	private double[] deathPos = {10.5, 64.0, -5.25, 1.8};
 	private double[] playerPos = {1.0, 65.0, 2.0};
 	private float[] health = {20f, 20f};
+	private float[] vitals;
 
 	/** The tile on, which is what the older tests assumed by using the sub-options alone. */
 	private static ClientConfig on() {
@@ -35,6 +36,8 @@ class CombatFxTest {
 			switch (method.getName()) {
 				case "lastTargetDead":
 					return dead;
+				case "lastTargetVitals":
+					return vitals;
 				case "lastTargetIsPlayer":
 					return targetPlayer;
 				case "lastTargetDeathPos":
@@ -214,6 +217,49 @@ class CombatFxTest {
 		assertTrue(effects.get(0).startsWith("5:" + 0xFF5CE1E6 + ":150@10.5,64.0,-5.25"));
 		assertEquals(1, sounds.size());
 		assertEquals("3@0.8", sounds.get(0));
+	}
+
+	@Test
+	void ownKillCountsForMobsAndPlayersAlike() {
+		ClientConfig c = on();
+		c.killSound = 3;
+		for (boolean player : new boolean[] {false, true}) {
+			sounds.clear();
+			CombatFx fx = new CombatFx();
+			Platform p = platform();
+			targetPlayer = player;
+			dead = false;
+			fx.hit(c, p);
+			vitals = new float[] {4f, 0f, 0f};
+			fx.tick(c, p);
+			vitals = new float[] {0f, 10f, 0f};
+			dead = true;
+			fx.tick(c, p);
+			assertEquals(1, sounds.size(), player ? "player" : "mob");
+		}
+	}
+
+	@Test
+	void aKillStolenByOutsideDamageIsNotCountedForMobsOrPlayers() throws Exception {
+		ClientConfig c = on();
+		c.killSound = 3;
+		for (boolean player : new boolean[] {false, true}) {
+			sounds.clear();
+			CombatFx fx = new CombatFx();
+			Platform p = platform();
+			targetPlayer = player;
+			dead = false;
+			fx.hit(c, p);
+			vitals = new float[] {20f, 0f, 0f};
+			fx.tick(c, p);
+			vitals = new float[] {14f, 10f, 0f}; // your hit lands
+			fx.tick(c, p);
+			Thread.sleep(KillCredit.OWN_HIT_GRACE_MS + 50);
+			vitals = new float[] {0f, 10f, 0f}; // someone else finishes it
+			dead = true;
+			fx.tick(c, p);
+			assertTrue(sounds.isEmpty(), player ? "player" : "mob");
+		}
 	}
 
 	@Test
