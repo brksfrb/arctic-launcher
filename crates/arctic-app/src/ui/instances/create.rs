@@ -175,6 +175,11 @@ impl ArcticApp {
                             .small()
                             .color(p.muted),
                     );
+                    ui.label(
+                        RichText::new(t!("instances.vanilla_try_fabric"))
+                            .small()
+                            .color(p.muted),
+                    );
                 }
                 ui.add_space(14.0);
                 crate::widgets::row(ui, |ui| {
@@ -315,7 +320,7 @@ impl ArcticApp {
                 );
                 self.open_instance(&id);
                 if instance.loader.kind().is_some() {
-                    self.inst.page = super::InstancePage::Browse;
+                    self.open_hub_for(&id, super::hub::Section::Mods, 0.0);
                 }
             }
             Err(e) => self.toasts.push(

@@ -11,10 +11,10 @@ use arctic_core::mods::{Environment, ProjectHit, ProjectType, SearchQuery, SortB
 use eframe::egui::{self, RichText};
 
 use super::Load;
-use super::browse::compact;
+use super::common::compact;
 use super::hub_cards::HubBanners;
 use super::hub_installed::HubInstalled;
-use super::mods_page::mod_icon;
+use super::mods_page::paint_mod_icon;
 use crate::app::ArcticApp;
 use crate::art::icons::Icon;
 use crate::theme;
@@ -23,6 +23,8 @@ use crate::{t, tf};
 
 const PAGE_SIZE: usize = 20;
 const FILTER_COMBO_WIDTH: f32 = 132.0;
+/// Width kept free at the right of a result row for its install button and select box.
+const RESULT_RESERVE: f32 = 190.0;
 /// Seconds after the last keystroke before searching.
 const SEARCH_DELAY: f64 = 0.35;
 /// Marks the shared search state as belonging to this page.
@@ -197,13 +199,16 @@ pub struct HubUi {
 }
 
 impl ArcticApp {
-    /// Open the discovery page on `section`.
-    pub(crate) fn open_hub(&mut self, section: Section) {
-        if !self.inst.modpacks_open {
-            self.inst.hub.target = Some(self.selected_instance().id.clone());
-        }
+    /// Open the Discover tab on `section`, keeping its search and install target.
+    pub(crate) fn open_hub(&mut self, section: Section, now: f64) {
         self.inst.hub.section = section;
-        self.inst.modpacks_open = true;
+        self.set_tab(crate::app::Tab::Discover, now);
+    }
+
+    /// Open the Discover tab on `section` with `instance` as the install target.
+    pub(crate) fn open_hub_for(&mut self, instance: &str, section: Section, now: f64) {
+        self.inst.hub.target = Some(instance.to_owned());
+        self.open_hub(section, now);
     }
 
     pub(crate) fn on_hub_tags(&mut self, result: Result<Tags, String>) {
@@ -302,9 +307,9 @@ impl ArcticApp {
         }
 
         // Sections.
-        ui.horizontal_wrapped(|ui| {
+        widgets::field_row_wrapped(ui, |ui| {
             for s in Section::ALL {
-                if ui.selectable_label(section == s, s.label()).clicked() {
+                if widgets::choice_button(ui, section == s, s.label()).clicked() {
                     self.inst.hub.section = s;
                 }
             }
@@ -336,24 +341,30 @@ impl ArcticApp {
         let instances = self.hub_instances();
         let current = self.hub_target();
         let mut chosen = None;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t!("instances.hub.install_into")).color(p.muted));
-            egui::ComboBox::from_id_salt("hub_target")
+        widgets::field_row(ui, |ui| {
+            widgets::field_label(
+                ui,
+                t!("instances.hub.install_into"),
+                egui::TextStyle::Body.resolve(ui.style()),
+                p.muted,
+            );
+            let combo = egui::ComboBox::from_id_salt("hub_target")
                 .width(240.0)
-                .selected_text(current.as_ref().map_or("", |i| i.name.as_str()))
-                .show_ui(ui, |ui| {
-                    for i in &instances {
-                        let selected = current.as_ref().is_some_and(|c| c.id == i.id);
-                        if ui.selectable_label(selected, &i.name).clicked() {
-                            chosen = Some(i.id.clone());
-                        }
+                .selected_text(current.as_ref().map_or("", |i| i.name.as_str()));
+            widgets::field_combo(ui, combo, |ui| {
+                for i in &instances {
+                    let selected = current.as_ref().is_some_and(|c| c.id == i.id);
+                    if ui.selectable_label(selected, &i.name).clicked() {
+                        chosen = Some(i.id.clone());
                     }
-                });
+                }
+            });
             if let Some(i) = &current {
-                ui.label(
-                    RichText::new(Self::instance_subtitle(i))
-                        .small()
-                        .color(p.muted),
+                widgets::field_label(
+                    ui,
+                    &Self::instance_subtitle(i),
+                    egui::TextStyle::Small.resolve(ui.style()),
+                    p.muted,
                 );
             }
         });
@@ -402,7 +413,7 @@ impl ArcticApp {
         });
         ui.add_space(4.0);
         let before = filters.clone();
-        ui.horizontal_wrapped(|ui| {
+        widgets::field_row_wrapped(ui, |ui| {
             let kind = section.project_type();
             // Game version: the browsing instance first, then all Modrinth versions.
             let mut versions: Vec<String> = Vec::new();
@@ -633,60 +644,61 @@ impl ArcticApp {
         let p = self.palette();
         let game = self.pack_game(target);
         let mut open = false;
-        widgets::row(ui, |ui| {
+        let icon = hit.icon_url.as_deref().and_then(|u| self.icon_uri(u));
+        let mut row = widgets::ListRow::begin(ui, super::mods_page::ICON, RESULT_RESERVE);
+        row.middle(ui, |ui| {
+            ui.horizontal(|ui| {
+                open |= ui
+                    .add(
+                        egui::Label::new(RichText::new(&hit.title).strong().color(p.text))
+                            .sense(egui::Sense::click()),
+                    )
+                    .on_hover_text(t!("instances.preview_project"))
+                    .clicked();
+                ui.label(
+                    RichText::new(tf!("common.by_author", author = hit.author))
+                        .small()
+                        .color(p.muted),
+                );
+            });
             open |= ui
-                .scope(|ui| mod_icon(ui, self, hit.icon_url.as_deref()))
+                .add(
+                    egui::Label::new(RichText::new(&hit.description).color(p.muted))
+                        .sense(egui::Sense::click()),
+                )
+                .clicked();
+            if hit.is_incompatible(&game) {
+                ui.label(
+                    RichText::new(t!("instances.incompatible"))
+                        .small()
+                        .color(p.error),
+                )
+                .on_hover_text(tf!(
+                    "instances.no_file_is_tagged_for_minecraft_you_can",
+                    game = game
+                ));
+            }
+            ui.label(RichText::new(stats_line(hit)).small().color(p.muted));
+        });
+        row.left(ui, |ui| {
+            open |= ui
+                .scope(|ui| paint_mod_icon(ui, p, icon))
                 .response
                 .interact(egui::Sense::click())
                 .on_hover_text(t!("instances.preview_project"))
                 .clicked();
-            ui.vertical(|ui| {
-                // Room for the install button and the select checkbox on the right.
-                ui.set_max_width(ui.available_width() - 160.0);
-                ui.horizontal(|ui| {
-                    open |= ui
-                        .add(
-                            egui::Label::new(RichText::new(&hit.title).strong().color(p.text))
-                                .sense(egui::Sense::click()),
-                        )
-                        .on_hover_text(t!("instances.preview_project"))
-                        .clicked();
-                    ui.label(
-                        RichText::new(tf!("common.by_author", author = hit.author))
-                            .small()
-                            .color(p.muted),
-                    );
-                });
-                open |= ui
-                    .add(
-                        egui::Label::new(RichText::new(&hit.description).color(p.muted))
-                            .sense(egui::Sense::click()),
-                    )
-                    .clicked();
-                if hit.is_incompatible(&game) {
-                    ui.label(
-                        RichText::new(t!("instances.incompatible"))
-                            .small()
-                            .color(p.error),
-                    )
-                    .on_hover_text(tf!(
-                        "instances.no_file_is_tagged_for_minecraft_you_can",
-                        game = game
-                    ));
-                }
-                ui.label(RichText::new(stats_line(hit)).small().color(p.muted));
-            });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                super::content_install::select_content(ui, &mut self.inst.search.selected, hit);
-                self.hub_install_button(
-                    ui,
-                    section.project_type(),
-                    target,
-                    hit,
-                    installed.contains(&hit.project_id),
-                );
-            });
         });
+        row.right(ui, |ui| {
+            super::content_install::select_content(ui, &mut self.inst.search.selected, hit);
+            self.hub_install_button(
+                ui,
+                section.project_type(),
+                target,
+                hit,
+                installed.contains(&hit.project_id),
+            );
+        });
+        row.end(ui);
         if open {
             self.open_discover_project(ui.ctx(), target, hit, section.project_type(), None);
         }
@@ -765,7 +777,7 @@ fn loader_label(id: &str) -> String {
 
 /// Sort dropdown, as tall as the search field next to it.
 fn hub_sort_combo(ui: &mut egui::Ui, sort: &mut SortBy) {
-    super::browse::sort_combo(ui, "hub_sort", sort);
+    super::common::sort_combo(ui, "hub_sort", sort);
 }
 
 /// A drop-down of `options` (value, label) with an "any" entry that sets the value to "".

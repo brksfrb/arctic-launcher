@@ -34,7 +34,7 @@ final class LegacyReplayTest {
 
 	static boolean requested() {
 		String mode = System.getProperty("arctic.selftest");
-		return "replay".equals(mode) || "replayfile".equals(mode) || "replayperf".equals(mode) || "replayperfopen".equals(mode) || "replaymid".equals(mode);
+		return "replay".equals(mode) || "replayfile".equals(mode) || "replayperf".equals(mode) || "replayperfopen".equals(mode) || "replaymid".equals(mode) || "replayfreeze".equals(mode);
 	}
 
 	static void start() {
@@ -55,6 +55,14 @@ final class LegacyReplayTest {
 			TIMER.schedule(() -> run(() -> openFile(file)), 10, TimeUnit.SECONDS);
 			return;
 		}
+		if ("replayfreeze".equals(System.getProperty("arctic.selftest"))) {
+			// -Darctic.replayfile=<a .mcpr> -Darctic.freeze.keys=<dir>: jump around, play to the end, then real
+			// key presses (sent by the harness through X) must still reach the game while the replay stands still.
+			final File file = new File(System.getProperty("arctic.replayfile", ""));
+			log("freeze: scheduled, opening " + file.getName());
+			TIMER.schedule(() -> run(() -> freeze(file)), 10, TimeUnit.SECONDS);
+			return;
+		}
 		if ("replaymid".equals(System.getProperty("arctic.selftest"))) {
 			// Join a world, wait, then start/stop a manual recording through the same path as the key.
 			log("mid: scheduled");
@@ -72,6 +80,9 @@ final class LegacyReplayTest {
 			return;
 		}
 		log("scheduled");
+		// Replay and gameplay video are off by default (#97); the self-test needs both.
+		com.arcticlauncher.client.ArcticClient.config().replayEnabled = true;
+		com.arcticlauncher.client.ArcticClient.config().replayVideoEnabled = true;
 		TIMER.schedule(() -> run(() -> LegacyWorldTest.createTestWorld(LegacyReplayTest::record)), 10, TimeUnit.SECONDS);
 	}
 
@@ -111,7 +122,7 @@ final class LegacyReplayTest {
 						log(what);
 						then.run();
 					} else if (System.currentTimeMillis() > deadline) {
-						fail("timed out waiting: " + what);
+						fail("timed out waiting: " + what + " [video: " + Replays.liveVideo().status() + "; take=" + (Replays.recorder().current() != null) + "]");
 					} else {
 						TIMER.schedule(self, 250, TimeUnit.MILLISECONDS);
 					}
@@ -256,6 +267,174 @@ final class LegacyReplayTest {
 				MinecraftClient.getInstance().scheduleStop();
 			});
 		});
+	}
+
+	// ---- Paused and finished replays keep answering (-Darctic.selftest=replayfreeze) --------------
+
+	private static final double[] FREEZE_JUMPS = {0.3, 0.9, 0.6, 0.5, 0.8};
+	/** Chunks with blocks around the camera after the jump to half way while playing (-1: not yet). */
+	private static int halfwayChunks = -1;
+
+	private static void freeze(File file) {
+		Replays.watch(file);
+		when("freeze: watching", () -> Replays.viewer() != null && Replays.viewer().ready() && Replays.viewer().status() == null
+				&& MinecraftClient.getInstance().world != null && MinecraftClient.getInstance().currentScreen == null, () -> {
+			ReplayViewer v = Replays.viewer();
+			log("freeze: duration " + v.duration() + " start " + v.start());
+			after(3, () -> {
+				chunks("opened");
+				freezeJump(v, 0);
+			});
+		});
+	}
+
+	private static double at(ReplayViewer v, double share) {
+		return v.start() + (v.duration() - v.start()) * share;
+	}
+
+	private static void freezeJump(final ReplayViewer v, final int i) {
+		if (i == FREEZE_JUMPS.length) {
+			freezeToEnd(v);
+			return;
+		}
+		v.seek(at(v, FREEZE_JUMPS[i]));
+		when("freeze: jumped to " + FREEZE_JUMPS[i], () -> v.status() == null && Math.abs(v.time() - at(v, FREEZE_JUMPS[i])) < 2000
+				&& MinecraftClient.getInstance().world != null, () -> after(3, () -> {
+			int loaded = chunks("after jump " + i + " to " + FREEZE_JUMPS[i]);
+			if (FREEZE_JUMPS[i] == 0.5) halfwayChunks = loaded;
+			LegacyWorldTest.shot("freeze jump " + i);
+			freezeJump(v, i + 1);
+		}));
+	}
+
+	private static void freezeToEnd(final ReplayViewer v) {
+		v.seek(v.duration() - 3000);
+		if (v.paused()) v.togglePause();
+		when("freeze: reached the end, paused", () -> v.status() == null && v.paused() && v.time() >= v.duration(), () -> after(3, () -> {
+			chunks("at the end");
+			LegacyWorldTest.shot("freeze at end");
+			// The keys below need game ticks; those ticks must not move the replay's world.
+			final String atEnd = stillState("at the end");
+			key("ESCAPE", "Esc opens the replay menu at the end", () -> MinecraftClient.getInstance().currentScreen instanceof LegacyPageScreen, () ->
+			key("ESCAPE", "Esc closes the replay menu", () -> MinecraftClient.getInstance().currentScreen == null, () ->
+			key("T", "T opens chat while paused", () -> MinecraftClient.getInstance().currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen, () ->
+			key("ESCAPE", "Esc closes chat", () -> MinecraftClient.getInstance().currentScreen == null, () -> {
+				if (!stillHeld("at the end, over 4 key presses", atEnd)) return;
+				// A jump while paused at the end: the world around the camera must come back.
+				v.seek(at(v, 0.5));
+				when("freeze: jumped back while paused", () -> v.status() == null && v.paused() && Math.abs(v.time() - at(v, 0.5)) < 2000
+						&& MinecraftClient.getInstance().world != null && MinecraftClient.getInstance().currentScreen == null, () -> after(3, () -> {
+					int loaded = chunks("paused jump back");
+					LegacyWorldTest.shot("freeze paused jump");
+					if (loaded == 0 || loaded < halfwayChunks) {
+						fail("freeze: " + loaded + " chunks around the camera after a paused jump, " + halfwayChunks + " after the same jump while playing");
+						return;
+					}
+					// Paused in the middle (players and items around): 3 s of real-time ticks move nothing.
+					final String paused = stillState("paused jump back");
+					if (paused.startsWith("0 entities")) {
+						fail("freeze: no entities around after the paused jump; the still check would prove nothing");
+						return;
+					}
+					after(3, () -> {
+						if (!stillHeld("paused in the middle, 3 s", paused)) return;
+						final double before = v.time();
+						key("P", "P resumes playback", () -> !v.paused() && v.time() > before + 500, () -> {
+							log("freeze: PASSED");
+							MinecraftClient.getInstance().scheduleStop();
+						});
+					});
+				}));
+			}))));
+		}));
+	}
+
+	/**
+	 * What a frozen replay must leave exactly as it is: every entity's position (this tick's and
+	 * the last one's) and age in ticks (any entity tick adds one, even when nothing moves) except
+	 * the camera's, the world's time, the replay's time, and the packets handed to the game.
+	 * Starts with the entity count.
+	 */
+	private static String stillState(String when) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.world == null) return "0 entities, no world";
+		java.util.List<net.minecraft.entity.Entity> all = new java.util.ArrayList<net.minecraft.entity.Entity>(mc.world.loadedEntities);
+		all.remove(mc.player);
+		java.util.Collections.sort(all, (a, b) -> Integer.compare(a.getEntityId(), b.getEntityId()));
+		StringBuilder out = new StringBuilder();
+		out.append(all.size()).append(" entities; worldTime=").append(mc.world.getTimeOfDay())
+				.append(" replayTime=").append(Replays.viewer() == null ? -1 : Replays.viewer().time())
+				.append(" packets=").append(com.arcticlauncher.legacy.replay.LegacyReplayPlayback.INSTANCE.fed());
+		for (net.minecraft.entity.Entity e : all) {
+			out.append("; ").append(e.getEntityId()).append('@').append(e.x).append(',').append(e.y).append(',').append(e.z)
+					.append(" last ").append(e.prevTickX).append(',').append(e.prevTickY).append(',').append(e.prevTickZ)
+					.append(" age ").append(e.ticksAlive);
+		}
+		String state = out.toString();
+		log("freeze: still " + when + ": " + (state.length() > 400 ? state.substring(0, 400) + "..." : state));
+		return state;
+	}
+
+	/** Fails the test (and returns false) when anything in {@link #stillState} changed. */
+	private static boolean stillHeld(String when, String before) {
+		String now = stillState(when);
+		if (now.equals(before)) {
+			log("freeze: nothing moved " + when + " (" + before.substring(0, before.indexOf(';')) + ")");
+			return true;
+		}
+		String[] a = before.split("; ");
+		String[] b = now.split("; ");
+		StringBuilder diff = new StringBuilder();
+		for (int i = 0; i < Math.max(a.length, b.length) && diff.length() < 600; i++) {
+			String x = i < a.length ? a[i] : "-";
+			String y = i < b.length ? b[i] : "-";
+			if (!x.equals(y)) diff.append(" [").append(x).append(" -> ").append(y).append(']');
+		}
+		fail("freeze: the world moved while paused (" + when + "):" + diff);
+		return false;
+	}
+
+	/** Ask the harness to press {@code name} for real (through X), then wait until {@code done}. */
+	private static void key(String name, String what, Check done, Runnable then) {
+		File dir = new File(System.getProperty("arctic.freeze.keys", "."));
+		try {
+			java.nio.file.Files.write(new File(dir, "key").toPath(), name.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		} catch (java.io.IOException e) {
+			fail("freeze: can't ask for a key: " + e);
+			return;
+		}
+		log("freeze: pressing " + name + " (" + what + ")");
+		long deadline = System.currentTimeMillis() + 15_000;
+		boolean[] failed = {false};
+		when("freeze: " + what, () -> {
+			if (done.ok()) return true;
+			if (!failed[0] && System.currentTimeMillis() > deadline) {
+				failed[0] = true;
+				fail("freeze: " + what + " did not happen; screen=" + screenName() + " paused=" + (Replays.viewer() != null && Replays.viewer().paused()));
+			}
+			return false;
+		}, then);
+	}
+
+	/** Chunks with blocks within view distance of the camera, and what the renderer reports; returns the first. */
+	private static int chunks(String when) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.world == null || mc.player == null) {
+			log("freeze: chunks " + when + ": no world");
+			return 0;
+		}
+		int cx = net.minecraft.util.math.MathHelper.floor(mc.player.x) >> 4;
+		int cz = net.minecraft.util.math.MathHelper.floor(mc.player.z) >> 4;
+		int range = mc.options.viewDistance;
+		int loaded = 0;
+		for (int x = cx - range; x <= cx + range; x++) {
+			for (int z = cz - range; z <= cz + range; z++) {
+				if (!mc.world.getChunk(x, z).isEmpty()) loaded++;
+			}
+		}
+		log("freeze: chunks " + when + ": " + loaded + " with blocks around " + cx + "," + cz + "; " + mc.world.getDebugString()
+				+ "; " + mc.worldRenderer.getChunksDebugString() + "; time=" + (Replays.viewer() == null ? -1 : Replays.viewer().time()));
+		return loaded;
 	}
 
 	private static String screenName() {

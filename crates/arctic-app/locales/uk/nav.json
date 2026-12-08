@@ -156,5 +156,7 @@
   "nav.what_would_you_like_arctic_to_do": "Що б ти хотів від Arctic?",
   "nav.whats_new": "Що нового",
   "nav.your_text_is_still_here": "{e}. Твій текст на місці.",
-  "nav.youre_on_the_latest_version": "У тебе найновіша версія."
+  "nav.youre_on_the_latest_version": "У тебе найновіша версія.",
+  "nav.internal_test_build": "Внутрішня тестова збірка",
+  "nav.discover": "Огляд"
 }

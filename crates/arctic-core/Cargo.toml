@@ -47,6 +47,10 @@ windows-sys = { version = "0.61.2", features = ["Wdk_System_SystemServices", "Wi
 windows = { version = "0.62.2", features = ["ApplicationModel", "ApplicationModel_Core", "Foundation", "Foundation_Collections", "Management_Deployment"] }
 windows-future = "0.3.2"
 
+# Free space on the volume a data move goes to.
+[target."cfg(unix)".dependencies]
+libc = "0.2"
+
 [target."cfg(not(windows))".dependencies]
 aes-gcm = "0.10"
 getrandom = "0.3"

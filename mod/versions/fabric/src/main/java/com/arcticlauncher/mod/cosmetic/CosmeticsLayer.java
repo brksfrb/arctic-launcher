@@ -3,6 +3,8 @@ package com.arcticlauncher.mod.cosmetic;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.looks.Attach;
 import com.arcticlauncher.client.looks.Cosmetics;
+import com.arcticlauncher.client.looks.CuboidModel;
+import com.arcticlauncher.mod.Compat;
 import com.arcticlauncher.client.looks.Look;
 import com.arcticlauncher.client.looks.Xform;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -75,7 +77,9 @@ public final class CosmeticsLayer extends RenderLayer<AvatarRenderState, PlayerM
 		if (!state.isInvisible) {
 			Canvas canvas = new Canvas(collector);
 			// Looked up when the state was filled in.
-			draw(pose, canvas, light, ((AvatarIdentity) state).arctic$look());
+			draw(pose, canvas, light, ((AvatarIdentity) state).arctic$look(),
+					state.showCape && !state.chestEquipment.is(net.minecraft.world.item.Items.ELYTRA),
+					state.capeFlap + state.capeLean * 0.5f, state.capeLean2 * 0.5f);
 			drawLimbs(pose, canvas, light, player(state), state.skin.body().texturePath(),
 					state.skin.model() == net.minecraft.world.entity.player.PlayerModelType.SLIM,
 					new boolean[] {state.showRightSleeve, state.showLeftSleeve, state.showRightPants, state.showLeftPants, state.showJacket});
@@ -92,7 +96,13 @@ public final class CosmeticsLayer extends RenderLayer<PlayerRenderState, PlayerM
 		if (!state.isInvisible) {
 			Canvas canvas = new Canvas(buffers);
 			// Looked up when the state was filled in.
-			draw(pose, canvas, light, ((AvatarIdentity) state).arctic$look());
+			draw(pose, canvas, light, ((AvatarIdentity) state).arctic$look(),
+//#if MC >= 1.21.4
+					state.showCape && !state.chestEquipment.is(net.minecraft.world.item.Items.ELYTRA),
+//#else
+					state.showCape && !state.chestItem.is(net.minecraft.world.item.Items.ELYTRA),
+//#endif
+					state.capeFlap + state.capeLean * 0.5f, state.capeLean2 * 0.5f);
 			drawLimbs(pose, canvas, light, ((AvatarIdentity) state).arctic$uuid(), state.skin.texture(),
 					state.skin.model() == net.minecraft.client.resources.PlayerSkin.Model.SLIM,
 					new boolean[] {state.showRightSleeve, state.showLeftSleeve, state.showRightPants, state.showLeftPants, state.showJacket});
@@ -160,7 +170,8 @@ public final class CosmeticsLayer implements FeatureRenderer<AbstractClientPlaye
 			//#else
 			Canvas canvas = new Canvas(() -> restoreLight(player));
 			//#endif
-			draw(pose, canvas, 0, entry.look);
+			float[] cape = capeMotion(player, partialTicks, limbSwingAmount);
+			draw(pose, canvas, 0, entry.look, showCape(player), cape[0], cape[1]);
 			boolean slim = "slim".equals(player.getModelName());
 			drawLimbs(pose, canvas, 0, id, player.getSkinTextureLocation(), slim, new boolean[] {
 					player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.RIGHT_SLEEVE),
@@ -216,7 +227,8 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 			ArcticClient.looks().cosmetics().watch(id);
 		}
 		Canvas canvas = new Canvas(buffers);
-		draw(pose, canvas, light, entry.look);
+		float[] cape = capeMotion(player, partialTicks, limbSwingAmount);
+		draw(pose, canvas, light, entry.look, showCape(player), cape[0], cape[1]);
 		//#if MC >= 1.20.2
 		boolean slim = player.getSkin().model() == net.minecraft.client.resources.PlayerSkin.Model.SLIM;
 		//#else
@@ -229,6 +241,78 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 				player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.LEFT_PANTS_LEG),
 				player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.JACKET)});
 	}
+//#endif
+
+//#if MC < 1.21.2
+	/** Whether the cape is drawn: the player shows it, and no elytra (drawn with the cape's texture) covers it. */
+	private static boolean showCape(AbstractClientPlayer player) {
+		//#if MC >= 1.14
+		return player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE)
+				&& player.getItemBySlot(net.minecraft.world.entity.EquipmentSlot.CHEST).getItem() != net.minecraft.world.item.Items.ELYTRA;
+		//#else
+		return player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE);
+		//#endif
+	}
+
+	/**
+	 * Vanilla's cape lift and sway (what its own cape layer computes from the player's smoothed
+	 * cape position, the same numbers the state-based versions get in their render state):
+	 * {lift in degrees, sway in degrees}.
+	 */
+	private static float[] capeMotion(AbstractClientPlayer p, float pt, float limbSwingAmount) {
+		//#if MC >= 1.14
+		double dx = lerp(pt, p.xCloakO, p.xCloak) - lerp(pt, p.xo, x(p));
+		double dy = lerp(pt, p.yCloakO, p.yCloak) - lerp(pt, p.yo, y(p));
+		double dz = lerp(pt, p.zCloakO, p.zCloak) - lerp(pt, p.zo, z(p));
+		float body = net.minecraft.util.Mth.rotLerp(pt, p.yBodyRotO, p.yBodyRot);
+		double sin = net.minecraft.util.Mth.sin(body * 0.017453292f);
+		double cos = -net.minecraft.util.Mth.cos(body * 0.017453292f);
+		float flap = net.minecraft.util.Mth.clamp((float) dy * 10f, -6f, 32f);
+		float lean = Math.max(0f, net.minecraft.util.Mth.clamp((float) (dx * sin + dz * cos) * 100f, 0f, 150f));
+		float sway = net.minecraft.util.Mth.clamp((float) (dx * cos - dz * sin) * 100f, -20f, 20f);
+		flap += net.minecraft.util.Mth.sin((float) lerp(pt, p.walkDistO, p.walkDist) * 6f) * 32f * (float) lerp(pt, p.oBob, p.bob);
+		//#if MC >= 1.15
+		if (p.isCrouching()) {
+		//#else
+		if (p.isShiftKeyDown()) {
+		//#endif
+			flap += 25f;
+		}
+		return new float[] {flap + lean * 0.5f, sway * 0.5f};
+		//#else
+		return new float[] {limbSwingAmount * 20f, 0f};
+		//#endif
+	}
+
+	//#if MC >= 1.14
+	private static double lerp(float t, double a, double b) {
+		return a + (b - a) * t;
+	}
+
+	private static double x(AbstractClientPlayer p) {
+		//#if MC >= 1.15
+		return p.getX();
+		//#else
+		return p.x;
+		//#endif
+	}
+
+	private static double y(AbstractClientPlayer p) {
+		//#if MC >= 1.15
+		return p.getY();
+		//#else
+		return p.y;
+		//#endif
+	}
+
+	private static double z(AbstractClientPlayer p) {
+		//#if MC >= 1.15
+		return p.getZ();
+		//#else
+		return p.z;
+		//#endif
+	}
+	//#endif
 //#endif
 
 	/** Where the quads go: a submit collector, or the buffers of the render types. */
@@ -254,7 +338,9 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 
 		void glow(PoseStack pose, Identifier texture, Emit emit) {
 			// Drawn after the base pass (as vanilla's own glowing layers are), or the base covers it.
-			//#if MC >= 1.21.11
+			//#if MC >= 1.21.11 && MC < 26.1
+			target.order(1).submitCustomGeometry(pose, CosmeticRenderTypes.GLOW_TYPE.apply(texture), (p, out) -> emit.emit(new PoseXform(p, out)));
+			//#elif MC >= 1.21.11
 			target.order(1).submitCustomGeometry(pose, RenderTypes.entityTranslucentEmissive(texture), (p, out) -> emit.emit(new PoseXform(p, out)));
 			//#else
 			target.order(1).submitCustomGeometry(pose, RenderType.entityTranslucentEmissive(texture), (p, out) -> emit.emit(new PoseXform(p, out)));
@@ -327,11 +413,12 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 		//#endif
 	}
 
-	private void draw(PoseStack pose, Canvas canvas, int light, Look look) {
+	private void draw(PoseStack pose, Canvas canvas, int light, Look look, boolean showCape, float capeLift, float capeSway) {
 		if (look == null || look.cosmetics.isEmpty() || ArcticClient.looks() == null) {
 			return;
 		}
 		Cosmetics cosmetics = ArcticClient.looks().cosmetics();
+		float t = ArcticClient.config().reduceCapeMotion ? 0f : CuboidModel.Piece.time();
 		for (String worn : look.cosmetics) {
 			if (cosmetics.drawable(worn) == null) {
 				continue;
@@ -346,17 +433,34 @@ public final class CosmeticsLayer extends RenderLayer<AbstractClientPlayer, Play
 			if (baked == null) {
 				continue;
 			}
-			for (com.arcticlauncher.client.looks.CuboidModel.Piece piece : baked.pieces) {
+			for (CuboidModel.Piece piece : baked.pieces) {
+				boolean cape = piece.attach == Attach.CAPE;
+				if (cape && !showCape) {
+					continue;
+				}
 				pose.pushPose();
 				place(part(piece.attach), pose);
+				if (cape) {
+					placeCape(pose, capeLift, capeSway);
+				}
 				fit(pose, fit);
-				canvas.base(pose, baked.texture, xf -> piece.emit(xf, light));
+				canvas.base(pose, baked.texture, xf -> piece.emit(xf, light, t));
 				if (baked.glow != null) {
-					canvas.glow(pose, baked.glow, xf -> piece.emit(xf, CosmeticModels.fullBright()));
+					canvas.glow(pose, baked.glow, xf -> piece.emit(xf, CosmeticModels.fullBright(), t));
 				}
 				pose.popPose();
 			}
 		}
+	}
+
+	/** Vanilla cape lift and sway, turned around the design's collar hinge. */
+	private static void placeCape(PoseStack pose, float lift, float sway) {
+		float pitch = (float) Math.toRadians(Math.max(-5f, Math.min(65f, lift)));
+		float side = (float) Math.toRadians(Math.max(-25f, Math.min(25f, sway)));
+		pose.translate(0, 0, Attach.CAPE_HINGE);
+		Compat.turnZYX(pose, pitch, 0, 0);
+		Compat.turnZYX(pose, 0, -side, side);
+		pose.translate(0, 0, -Attach.CAPE_HINGE);
 	}
 
 	/**

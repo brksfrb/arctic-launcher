@@ -72,6 +72,9 @@
   "mods.blur_mode.moving": "Bij bewegen",
   "mods.blur_mode.turn_move": "Draaien + bewegen",
   "mods.blur_mode.turning": "Bij draaien",
+  "mods.boat_rotation": "Bootrotatie",
+  "mods.boat_rotation_note": "Je echte kijkrichting volgt de muis een volle 360° in boten, vlotten en kistboten, in plaats van te stoppen op 105° aan elke kant van de boot. De boot stuur je nog steeds met je toetsen. Andere spelers zien je hoofd nog binnen de grens van vanilla. Standaard aan. Vanaf 1.9; 1.8.9 heeft geen grens.",
+  "mods.boat_rotation_unlimited": "In 1.8.9 kun je in boten al helemaal rond kijken en de boot gaat waar je naar kijkt, dus hier valt niets in te schakelen. Vanaf 1.9 stopt vanilla je hoofd op 105° aan elke kant van de boot, en Bootrotatie heft dat op.",
   "mods.bold": "Vet",
   "mods.border": "Rand",
   "mods.box": "Vak",
@@ -641,6 +644,7 @@
   "mods.toggle_sprint": "Vast sprinten",
   "mods.tools": "Hulpmiddelen",
   "mods.tools_swords_and_food_sit_in_your_hand_the_1": "Gereedschap, zwaarden en eten liggen in je hand zoals in 1.7",
+  "mods.turn_all_the_way_round_in_a_boat": "Draai helemaal rond in een boot",
   "mods.turn_with_me": "Draai met mij mee",
   "mods.twemoji_by_twitter_cc_by_4_0_arctic_mark_and": "Twemoji van Twitter, CC-BY 4.0. Arctic-merk en ijskristal van Arctic.",
   "mods.type_and_it_sends_your_position": "Typ {x} {y} {z} en het verstuurt je positie",
@@ -808,5 +812,7 @@
   "mods.audio_unavailable": "Aangepaste kill-audio wordt niet ondersteund door deze Java-runtime.",
   "mods.upload_too_large": "Bestand is te groot (max. 25 MB).",
   "mods.song_exists_replace": "Bestaat al in kill-sounds. Vervangen?",
-  "mods.replace": "Vervangen"
+  "mods.replace": "Vervangen",
+  "mods.zoom_level": "Default zoom strength",
+  "mods.zoom_scroll_amount": "Scroll zoom amount"
 }

@@ -83,6 +83,7 @@ impl ArcticApp {
         let mut restart_update = false;
         let update_installed = matches!(self.update, crate::app::UpdateState::Installed { .. });
         let software_gl = self.software_gl;
+        let internal_offered = self.internal_channel_offered();
         let s = &mut self.settings;
 
         section(ui, p, "settings.appearance", |ui| {
@@ -370,6 +371,13 @@ impl ArcticApp {
                     UpdateChannel::Beta,
                     t!("settings.beta"),
                 );
+                if internal_offered {
+                    ui.selectable_value(
+                        &mut s.update_channel,
+                        UpdateChannel::Internal,
+                        t!("settings.internal"),
+                    );
+                }
             });
             ui.checkbox(
                 &mut s.check_updates_on_start,

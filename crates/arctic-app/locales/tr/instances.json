@@ -31,7 +31,6 @@
   "instances.bring_instances_worlds_and_hud_setups_over": "Örnekleri, dünyaları ve HUD düzenlerini TLauncher, Prism, Lunar'dan getir…",
   "instances.browse_modpacks": "Mod paketlerine göz at",
   "instances.browse_modrinth_or_drop_jar_files_into_the": "Modrinth'e göz at ya da .jar dosyalarını mods klasörüne bırak.",
-  "instances.browse_mods": "Modlara göz at",
   "instances.build": "{label} sürümü",
   "instances.cancel": "İptal",
   "instances.change_to": "{version} sürümüne geç",
@@ -200,7 +199,6 @@
   "instances.no_installed_mods_match_your_search": "Aramanla eşleşen kurulu mod yok.",
   "instances.no_loader_builds_for_this_version": "Bu sürüm için yükleyici derlemesi yok.",
   "instances.no_modpacks_found": "Mod paketi bulunamadı.",
-  "instances.no_mods_found": "Mod bulunamadı.",
   "instances.restart_to_apply_mod_changes": "Mod değişikliklerini uygulamak için oyunu yeniden başlatın.",
   "instances.no_mods_yet": "Henüz mod yok",
   "instances.no_other_loader_has_a_build_for_minecraft": "Başka hiçbir yükleyicinin Minecraft {game} için sürümü yok.",
@@ -291,7 +289,6 @@
   "instances.shortcut_instance_not_found": "Örnek bulunamadı",
   "instances.show_all_mods": "Tüm {count} modu göster",
   "instances.show_in_folder": "Klasörde göster",
-  "instances.showing_mods_for_minecraft": "Minecraft {unwrap_or} için {label} modları gösteriliyor",
   "instances.shows_everyones_arctic_looks_skins_and_capes": "Herkesin Arctic görünümlerini (skin ve pelerin) gösterir ve oyuna bir Arctic menüsü ekler.",
   "instances.smp_pvp_minigames_up_to_5": "smp, pvp, minigames (en fazla 5)",
   "instances.snowflake": "Kar tanesi",
@@ -432,6 +429,7 @@
   "instances.hub.install_compatible": "Uyumlu projeleri kur",
   "instances.hub.partially_compatible": "Kısmen uyumlu",
   "instances.hub.modpacks_create_instances": "Her mod paketi ayrı bir örnek oluşturur.",
-  "instances.vanilla_stays_vanilla": "Vanilla, Arctic Client olmadan vanilla kalır. Kozmetikler, rozetler ve Play Together için gerekir: Arctic örneğini ya da Arctic Client'ı açık bir Fabric örneğini oyna.",
+  "instances.vanilla_stays_vanilla": "Vanilla, vanilla kalır: Arctic Client, performans modları ve gölgelendirici yok. Kozmetikler, rozetler ve Play Together istemciyi gerektirir: Arctic örneğini ya da Arctic Client açık bir Fabric örneğini oynayın.",
+  "instances.vanilla_try_fabric": "Performans modları veya gölgelendiriciler mi istiyorsunuz? Bir Fabric örneği oluşturun.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Arctic örneğinde her zaman açık: oyunda Arctic'in menüleri, HUD'u ve görünümleri. Kendi modların için bir Fabric örneği oluştur."
 }

@@ -156,5 +156,7 @@
   "nav.what_would_you_like_arctic_to_do": "Co Arctic miałby robić?",
   "nav.whats_new": "Co nowego",
   "nav.your_text_is_still_here": "{e}. Twój tekst nadal tu jest.",
-  "nav.youre_on_the_latest_version": "Masz najnowszą wersję."
+  "nav.youre_on_the_latest_version": "Masz najnowszą wersję.",
+  "nav.internal_test_build": "Wewnętrzna wersja testowa",
+  "nav.discover": "Odkrywaj"
 }

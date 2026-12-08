@@ -1,8 +1,8 @@
 //! Instances tab: grid of instances, per-instance pages (mods, browse,
 //! settings), the create dialog and the icon picker.
 
-mod browse;
 mod clashes;
+mod common;
 mod content_install;
 mod create;
 mod detail;
@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 
 use arctic_core::instances::{self, Instance};
 use arctic_core::loaders::{LoaderKind, LoaderVersion};
-use arctic_core::mods::{SearchPage, SortBy};
+use arctic_core::mods::SearchPage;
 use eframe::egui::{self, Align2, FontId, RichText, vec2};
 
 pub use create::CreateForm;
@@ -60,7 +60,6 @@ pub enum IconState {
 pub enum InstancePage {
     #[default]
     Mods,
-    Browse,
     Packs,
     Worlds,
     Replays,
@@ -69,8 +68,6 @@ pub enum InstancePage {
 
 #[derive(Default)]
 pub struct SearchState {
-    pub text: String,
-    pub sort: SortBy,
     /// Id of the newest request; older responses are dropped.
     pub request: u64,
     pub loading: bool,
@@ -81,10 +78,8 @@ pub struct SearchState {
     /// Why the last next page failed; it's asked for again only on Retry, so a rate limit
     /// isn't hit again every frame.
     pub more_failed: Option<String>,
-    /// Instance the results were fetched for.
+    /// Owner the results were fetched for (an instance id, or `SEARCH_OWNER` for Discover).
     pub instance: Option<String>,
-    /// When the search text last changed (search runs shortly after typing stops).
-    pub typed_at: Option<f64>,
     pub selected: Vec<arctic_core::mods::ProjectHit>,
 }
 
@@ -185,8 +180,6 @@ pub struct InstancesUi {
     /// Replays of the open instance.
     pub replays: Option<(String, Vec<arctic_core::replays::Replay>)>,
     pub import: Option<worlds::ImportDialog>,
-    /// The modpack browser is open (instead of the grid).
-    pub modpacks_open: bool,
     /// The trash dialog (removed instances).
     pub trash: trash::TrashUi,
     /// Project being installed ("" for an imported file).
@@ -212,19 +205,15 @@ pub struct InstancesUi {
 }
 
 impl InstancesUi {
-    /// Dismiss the innermost open view before leaving the Instances tab.
-    pub(crate) fn go_back(&mut self) -> bool {
+    /// Dismiss the innermost open view before leaving the Instances or Discover tab.
+    pub(crate) fn go_back(&mut self, discover: bool) -> bool {
         if self.content.close_picker() || self.preview.take().is_some() {
             return true;
         }
         if self.pack_preview.take().is_some() {
             return true;
         }
-        if self.modpacks_open {
-            self.modpacks_open = false;
-            return true;
-        }
-        self.open.take().is_some()
+        !discover && self.open.take().is_some()
     }
 }
 
@@ -273,9 +262,7 @@ impl ArcticApp {
     }
 
     pub(crate) fn instances_tab(&mut self, ui: &mut egui::Ui) {
-        if self.inst.modpacks_open {
-            self.modpacks_page(ui);
-        } else if let Some(id) = self.inst.open.clone()
+        if let Some(id) = self.inst.open.clone()
             && self.instance_by_id(&id).is_some()
         {
             self.instance_page(ui, &id);
@@ -323,7 +310,7 @@ impl ArcticApp {
         {
             self.inst.pack_installing = Some(String::new());
             self.tasks.install_modpack_file(Some(path));
-            self.open_hub(hub::Section::Modpacks);
+            self.open_hub(hub::Section::Modpacks, ui.input(|i| i.time));
         }
     }
 
@@ -356,7 +343,7 @@ impl ArcticApp {
                     )
                     .clicked()
                     {
-                        self.open_hub(hub::Section::Modpacks);
+                        self.open_hub(hub::Section::Modpacks, ui.input(|i| i.time));
                     }
                 });
             });
@@ -387,13 +374,7 @@ impl ArcticApp {
                 if widgets::button(ui, p, Some(Icon::Layers), t!("instances.modpacks"), false)
                     .clicked()
                 {
-                    self.open_hub(hub::Section::Modpacks);
-                }
-                if widgets::button(ui, p, Some(Icon::Layers), t!("instances.hub.title"), false)
-                    .on_hover_text(t!("instances.hub.subtitle"))
-                    .clicked()
-                {
-                    self.open_hub(hub::Section::Mods);
+                    self.open_hub(hub::Section::Modpacks, ui.input(|i| i.time));
                 }
                 if widgets::button(
                     ui,

@@ -97,7 +97,7 @@ impl ArcticApp {
         });
         ui.add_space(12.0);
         let modded = instance.loader.kind().is_some();
-        // The Arctic instance keeps a Mods tab for the note and the mods set aside, but no Browse.
+        // The Arctic instance keeps a Mods tab for the note and the mods set aside.
         let mods_tab = modded || instance.is_default();
         ui.horizontal(|ui| {
             if mods_tab {
@@ -105,13 +105,6 @@ impl ArcticApp {
                     &mut self.inst.page,
                     InstancePage::Mods,
                     t!("instances.mods"),
-                );
-            }
-            if modded {
-                ui.selectable_value(
-                    &mut self.inst.page,
-                    InstancePage::Browse,
-                    t!("instances.browse_mods"),
                 );
             }
             ui.selectable_value(
@@ -156,7 +149,6 @@ impl ArcticApp {
         }
         match (self.inst.page, modded) {
             (InstancePage::Mods, _) if mods_tab => self.mods_page(ui, &instance),
-            (InstancePage::Browse, true) => self.browse_page(ui, &instance),
             (InstancePage::Worlds, _) => self.worlds_page(ui, &instance),
             (InstancePage::Replays, _) => self.replays_page(ui, &instance),
             (InstancePage::Packs, _) => self.packs_page(ui, &instance),
@@ -259,8 +251,18 @@ impl ArcticApp {
             self.quick_tips.instance_section = None;
         }
         self.arctic_mod_card(ui, instance);
-        self.performance_card(ui, instance);
-        self.extras_card(ui, instance);
+        if instance.is_plain_vanilla() {
+            // Vanilla stays vanilla: no performance mods, shaders or extras.
+            let p = self.palette();
+            ui.add_space(12.0);
+            theme::card(p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(t!("instances.vanilla_try_fabric")).color(p.muted));
+            });
+        } else {
+            self.performance_card(ui, instance);
+            self.extras_card(ui, instance);
+        }
         self.settings_card(ui, instance);
         ui.add_space(12.0);
         theme::card(p).show(ui, |ui| {

@@ -115,6 +115,9 @@ pub enum Command {
     /// Your skin library (the Cosmetics tab's skins) and the community gallery.
     #[command(subcommand)]
     Skins(SkinsCommand),
+    /// Community cape gallery: browse, wear, share and report capes.
+    #[command(subcommand)]
+    Capes(CapesCommand),
     /// Screenshots from every instance.
     #[command(subcommand)]
     Screenshots(ScreenshotsCommand),
@@ -1035,6 +1038,70 @@ pub enum SkinsCommand {
     },
     /// Report a gallery skin (hidden after several reports).
     Report {
+        id: String,
+        #[arg(long)]
+        account: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub enum GallerySortArg {
+    Popular,
+    New,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CapesCommand {
+    /// Browse the community cape gallery.
+    Gallery {
+        /// Search cape names and authors.
+        #[arg(default_value = "")]
+        query: String,
+        /// Search cape names and authors.
+        #[arg(long = "query", value_name = "TEXT")]
+        query_flag: Option<String>,
+        /// Sort order (`popular` or `new`).
+        #[arg(long, value_enum)]
+        sort: Option<GallerySortArg>,
+        /// Newest first instead of most used (shorthand for `--sort new`).
+        #[arg(long)]
+        new: bool,
+        /// Page (48 capes each), from 1.
+        #[arg(long, default_value_t = 1)]
+        page: usize,
+    },
+    /// Wear a cape from the community cape gallery.
+    Use {
+        /// Cape gallery id (from `arctic capes gallery`).
+        id: String,
+        #[arg(long)]
+        account: Option<String>,
+    },
+    /// Share a PNG or animated GIF cape to the community cape gallery.
+    Share {
+        /// Cape PNG or GIF file.
+        file: std::path::PathBuf,
+        /// Name shown in the gallery (required).
+        #[arg(long)]
+        name: String,
+        #[arg(long)]
+        account: Option<String>,
+    },
+    /// Check the review status of a cape you shared.
+    Status {
+        /// Cape gallery id.
+        id: String,
+        #[arg(long)]
+        account: Option<String>,
+    },
+    /// Report a gallery cape (hidden after several reports).
+    Report {
+        id: String,
+        #[arg(long)]
+        account: Option<String>,
+    },
+    /// Delete one of your own shared capes.
+    Delete {
         id: String,
         #[arg(long)]
         account: Option<String>,

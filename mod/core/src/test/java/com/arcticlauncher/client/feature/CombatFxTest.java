@@ -82,11 +82,73 @@ class CombatFxTest {
 	void aHitPlaysItsSoundOnlyWhenOneIsPicked() {
 		CombatFx fx = new CombatFx();
 		ClientConfig c = on();
+		vitals = new float[] {20f, 0f, 0f};
 		fx.hit(c, platform());
+		vitals = new float[] {20f, 10f, 0f};
+		fx.tick(c, platform());
 		assertTrue(sounds.isEmpty());
 		c.hitSound = 1;
+		vitals = new float[] {20f, 0f, 0f};
 		fx.hit(c, platform());
+		vitals = new float[] {20f, 10f, 0f};
+		fx.tick(c, platform());
+		fx.tick(c, platform());
+		assertEquals(1, sounds.size(), "once");
+	}
+
+	@Test
+	void aConfirmedHitByHealthDropPlaysAndShowsTheMarker() {
+		CombatFx fx = new CombatFx();
+		ClientConfig c = on();
+		c.hitSound = 1;
+		c.hitMarker = true;
+		Platform p = platform();
+		vitals = new float[] {20f, 0f, 0f};
+		fx.hit(c, p);
+		fx.render(gfx(), c, p);
+		assertEquals(0, fills, "no marker before confirmation");
+		vitals = new float[] {18f, 0f, 0f};
+		fx.tick(c, p);
 		assertEquals(1, sounds.size());
+		fx.render(gfx(), c, p);
+		assertTrue(fills > 0);
+	}
+
+	@Test
+	void anUnconfirmedHitStaysSilentAndIsDropped() throws Exception {
+		CombatFx fx = new CombatFx();
+		ClientConfig c = on();
+		c.hitSound = 1;
+		c.hitMarker = true;
+		Platform p = platform();
+		vitals = new float[] {20f, 0f, 0f};
+		fx.hit(c, p);
+		fx.tick(c, p);
+		Thread.sleep(CombatFx.CONFIRM_MS + 50);
+		fx.tick(c, p);
+		vitals = new float[] {20f, 10f, 0f}; // damage after the window is not this hit
+		fx.tick(c, p);
+		fx.render(gfx(), c, p);
+		assertTrue(sounds.isEmpty());
+		assertEquals(0, fills);
+	}
+
+	@Test
+	void aHitDuringInvulnerabilityFramesStaysSilent() {
+		CombatFx fx = new CombatFx();
+		ClientConfig c = on();
+		c.hitSound = 1;
+		c.hitMarker = true;
+		Platform p = platform();
+		vitals = new float[] {20f, 7f, 0f}; // already flashing
+		fx.hit(c, p);
+		vitals = new float[] {20f, 6f, 0f};
+		fx.tick(c, p);
+		vitals = new float[] {20f, 5f, 0f};
+		fx.tick(c, p);
+		fx.render(gfx(), c, p);
+		assertTrue(sounds.isEmpty());
+		assertEquals(0, fills);
 	}
 
 	@Test
@@ -171,7 +233,10 @@ class CombatFxTest {
 		ClientConfig c = on();
 		c.hitMarker = true;
 		Platform p = platform();
+		vitals = new float[] {20f, 0f, 0f};
 		fx.hit(c, p);
+		vitals = new float[] {20f, 10f, 0f};
+		fx.tick(c, p);
 		fx.render(gfx(), c, p);
 		assertTrue(fills > 0, "hit marker");
 		fills = 0;

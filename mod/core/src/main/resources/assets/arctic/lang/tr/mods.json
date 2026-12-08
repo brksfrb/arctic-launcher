@@ -72,6 +72,9 @@
   "mods.blur_mode.moving": "Hareket ederken",
   "mods.blur_mode.turn_move": "Dönerken + hareket ederken",
   "mods.blur_mode.turning": "Dönerken",
+  "mods.boat_rotation": "Tekne dönüşü",
+  "mods.boat_rotation_note": "Gerçek bakış yönün; teknelerde, salda ve sandıklı teknelerde teknenin iki yanında 105°'de durmak yerine fareyi tam 360° izler. Tekneyi yine tuşlarınla yönlendirirsin. Diğer oyuncular kafanı hâlâ vanilla sınırı içinde görür. Varsayılan olarak açık. 1.9 ve sonrası; 1.8.9'da sınır yoktur.",
+  "mods.boat_rotation_unlimited": "1.8.9 teknelerinde zaten tam tur dönebilirsin ve tekne baktığın yöne gider, bu yüzden burada açılacak bir şey yok. 1.9'dan itibaren vanilla kafanı teknenin iki yanında 105°'de durdurur, Tekne dönüşü bu sınırı kaldırır.",
   "mods.bold": "Kalın",
   "mods.border": "Kenarlık",
   "mods.box": "Kutu",
@@ -641,6 +644,7 @@
   "mods.toggle_sprint": "Sürekli Koşma",
   "mods.tools": "Araçlar",
   "mods.tools_swords_and_food_sit_in_your_hand_the_1": "Aletler, kılıçlar ve yiyecekler elinde 1.7'deki gibi durur",
+  "mods.turn_all_the_way_round_in_a_boat": "Teknede tam tur dön",
   "mods.turn_with_me": "Benimle dön",
   "mods.twemoji_by_twitter_cc_by_4_0_arctic_mark_and": "Twemoji: Twitter, CC-BY 4.0. Arctic işareti ve buz kristali: Arctic.",
   "mods.type_and_it_sends_your_position": "{x} {y} {z} yaz, konumunu gönderir",
@@ -808,5 +812,7 @@
   "mods.audio_unavailable": "Özel öldürme sesi bu Java ortamında desteklenmiyor.",
   "mods.upload_too_large": "Dosya çok büyük (en fazla 25 MB).",
   "mods.song_exists_replace": "kill-sounds içinde zaten var. Değiştirilsin mi?",
-  "mods.replace": "Değiştir"
+  "mods.replace": "Değiştir",
+  "mods.zoom_level": "Default zoom strength",
+  "mods.zoom_scroll_amount": "Scroll zoom amount"
 }

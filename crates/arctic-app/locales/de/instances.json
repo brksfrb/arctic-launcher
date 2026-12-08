@@ -31,7 +31,6 @@
   "instances.bring_instances_worlds_and_hud_setups_over": "Instanzen, Welten und HUD-Setups aus TLauncher, Prism, Lunar… übernehmen",
   "instances.browse_modpacks": "Modpacks durchsuchen",
   "instances.browse_modrinth_or_drop_jar_files_into_the": "Durchsuche Modrinth oder lege .jar-Dateien in den Mods-Ordner.",
-  "instances.browse_mods": "Mods durchsuchen",
   "instances.build": "{label}-Build",
   "instances.cancel": "Abbrechen",
   "instances.change_to": "Zu {version} wechseln",
@@ -200,7 +199,6 @@
   "instances.no_installed_mods_match_your_search": "Keine installierte Mod passt zu deiner Suche.",
   "instances.no_loader_builds_for_this_version": "Keine Loader-Builds für diese Version.",
   "instances.no_modpacks_found": "Keine Modpacks gefunden.",
-  "instances.no_mods_found": "Keine Mods gefunden.",
   "instances.restart_to_apply_mod_changes": "Starte das Spiel neu, um Mod-Änderungen zu übernehmen.",
   "instances.no_mods_yet": "Noch keine Mods",
   "instances.no_other_loader_has_a_build_for_minecraft": "Kein anderer Loader hat einen Build für Minecraft {game}.",
@@ -291,7 +289,6 @@
   "instances.shortcut_instance_not_found": "Instanz nicht gefunden",
   "instances.show_all_mods": "Alle {count} Mods anzeigen",
   "instances.show_in_folder": "Im Ordner anzeigen",
-  "instances.showing_mods_for_minecraft": "{label}-Mods für Minecraft {unwrap_or} werden angezeigt",
   "instances.shows_everyones_arctic_looks_skins_and_capes": "Zeigt die Arctic-Looks (Skins und Umhänge) aller und fügt im Spiel ein Arctic-Menü hinzu.",
   "instances.smp_pvp_minigames_up_to_5": "smp, pvp, minigames (bis zu 5)",
   "instances.snowflake": "Schneeflocke",
@@ -432,6 +429,7 @@
   "instances.hub.install_compatible": "Kompatible Projekte installieren",
   "instances.hub.partially_compatible": "Teilweise kompatibel",
   "instances.hub.modpacks_create_instances": "Jedes Modpack erstellt eine eigene Instanz.",
-  "instances.vanilla_stays_vanilla": "Vanilla bleibt Vanilla, ohne den Arctic Client. Kosmetik, Abzeichen und Play Together brauchen ihn: Spiele die Arctic-Instanz oder eine Fabric-Instanz mit eingeschaltetem Arctic Client.",
+  "instances.vanilla_stays_vanilla": "Vanilla bleibt Vanilla: ohne Arctic Client, ohne Leistungsmods und ohne Shader. Kosmetik, Abzeichen und Play Together brauchen den Client: Spiele die Arctic-Instanz oder eine Fabric-Instanz mit Arctic Client.",
+  "instances.vanilla_try_fabric": "Leistungsmods oder Shader gewünscht? Erstelle eine Fabric-Instanz.",
   "instances.the_arctic_instance_always_plays_with_the_client": "In der Arctic-Instanz immer an: Arctics Menüs, HUD und Looks im Spiel. Für eigene Mods erstelle eine Fabric-Instanz."
 }

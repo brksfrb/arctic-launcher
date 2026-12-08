@@ -22,7 +22,13 @@ public final class CombatFx {
 	private static final int EDGE_STEPS = 10;
 	private static final int EDGE_STEP_PX = 6;
 
-	private long hitAt;
+	/** How long after your swing the target may take to show damage (ping plus a few ticks). */
+	static final long CONFIRM_MS = 400;
+
+	private long hitAt = Long.MIN_VALUE / 2;
+	private long pendingAt;
+	private boolean pending;
+	private float[] pendingBase;
 	private long killAt;
 	private final KillCredit credit = new KillCredit();
 	private long beepAt;
@@ -32,16 +38,36 @@ public final class CombatFx {
 		return c.combatFeedback != null && c.combatFeedback;
 	}
 
-	/** You hit something (the game's attack, whatever the server then decides). */
+	/**
+	 * You swung at something (the game's attack, whatever the server then decides). The sound and
+	 * marker wait for the target to show damage; see {@link #tick}.
+	 */
 	public void hit(ClientConfig c, Platform platform) {
 		if (!enabled(c)) {
 			return;
 		}
-		hitAt = System.currentTimeMillis();
-		credit.hit(hitAt);
-		if (c.hitSound > 0) {
-			platform.playSound(c.hitSound, 1f);
+		long now = System.currentTimeMillis();
+		credit.hit(now);
+		pending = true;
+		pendingAt = now;
+		float[] v = platform.lastTargetVitals();
+		pendingBase = v == null || v.length < 2 ? null : new float[] {v[0], v[1]};
+	}
+
+	/** Damage on the target since the swing: its hurt flash starting from 0, or its health dropping. */
+	private boolean confirmed(float[] v) {
+		if (v == null || v.length < 2) {
+			return false;
 		}
+		if (pendingBase == null) {
+			pendingBase = new float[] {v[0], v[1]};
+			return false;
+		}
+		boolean hurtStart = pendingBase[1] <= 0 && v[1] > 0;
+		boolean healthDrop = v[0] < pendingBase[0] - 0.001f;
+		// Follow the hurt flash so a later restart (it ran out, then a new hit) counts as a start.
+		pendingBase[1] = v[1];
+		return hurtStart || healthDrop;
 	}
 
 	/** Each game tick in a world: a target of yours dying, and the low-health beep. */
@@ -53,6 +79,17 @@ public final class CombatFx {
 		// The client is never told the killer; KillCredit only counts a death after your last hit with
 		// no outside damage in between.
 		float[] vitals = platform.lastTargetVitals();
+		if (pending) {
+			if (now - pendingAt > CONFIRM_MS) {
+				pending = false; // the server refused it (invulnerable, blocked, cancelled)
+			} else if (confirmed(vitals)) {
+				pending = false;
+				hitAt = now;
+				if (c.hitSound > 0) {
+					platform.playSound(c.hitSound, 1f);
+				}
+			}
+		}
 		if (credit.tick(now, vitals, platform.lastTargetDead())) {
 			killAt = now;
 			KillEffects.triggerKill(c, platform);

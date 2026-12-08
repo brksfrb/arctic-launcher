@@ -428,6 +428,42 @@ mod tests {
     }
 
     #[test]
+    fn update_channel_loads_from_old_and_unknown_settings() {
+        for (json, channel) in [
+            (
+                serde_json::json!({"max_memory_mb": 4096}),
+                UpdateChannel::Stable,
+            ),
+            (
+                serde_json::json!({"update_channel": "beta"}),
+                UpdateChannel::Beta,
+            ),
+            (
+                serde_json::json!({"update_channel": "internal"}),
+                UpdateChannel::Internal,
+            ),
+            (
+                serde_json::json!({"update_channel": "nightly", "max_memory_mb": 8192}),
+                UpdateChannel::Stable,
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let dirs = DataDirs::new(dir.path());
+            save_json(&dirs.settings_file(), &json).unwrap();
+            let settings = Settings::load(&dirs).unwrap();
+            assert_eq!(settings.update_channel, channel, "{json}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path());
+        save_json(
+            &dirs.settings_file(),
+            &serde_json::json!({"update_channel": "nightly", "max_memory_mb": 8192}),
+        )
+        .unwrap();
+        assert_eq!(Settings::load(&dirs).unwrap().max_memory_mb, 8192);
+    }
+
+    #[test]
     fn migration_save_failure_preserves_settings_and_retries() {
         let dir = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(dir.path());

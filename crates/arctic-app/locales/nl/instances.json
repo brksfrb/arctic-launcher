@@ -31,7 +31,6 @@
   "instances.bring_instances_worlds_and_hud_setups_over": "Haal instanties, werelden en HUD-opstellingen over uit TLauncher, Prism, Lunar…",
   "instances.browse_modpacks": "Modpacks bekijken",
   "instances.browse_modrinth_or_drop_jar_files_into_the": "Bekijk Modrinth of sleep .jar-bestanden naar de mods-map.",
-  "instances.browse_mods": "Mods bekijken",
   "instances.build": "{label}-build",
   "instances.cancel": "Annuleren",
   "instances.change_to": "Wijzigen naar {version}",
@@ -200,7 +199,6 @@
   "instances.no_installed_mods_match_your_search": "Geen geïnstalleerde mods komen overeen met je zoekopdracht.",
   "instances.no_loader_builds_for_this_version": "Geen loader-builds voor deze versie.",
   "instances.no_modpacks_found": "Geen modpacks gevonden.",
-  "instances.no_mods_found": "Geen mods gevonden.",
   "instances.restart_to_apply_mod_changes": "Herstart het spel om modwijzigingen toe te passen.",
   "instances.no_mods_yet": "Nog geen mods",
   "instances.no_other_loader_has_a_build_for_minecraft": "Geen andere loader heeft een build voor Minecraft {game}.",
@@ -291,7 +289,6 @@
   "instances.shortcut_instance_not_found": "Instantie niet gevonden",
   "instances.show_all_mods": "Alle {count} mods tonen",
   "instances.show_in_folder": "In map tonen",
-  "instances.showing_mods_for_minecraft": "{label}-mods voor Minecraft {unwrap_or}",
   "instances.shows_everyones_arctic_looks_skins_and_capes": "Toont ieders Arctic-looks (skins en capes) en voegt een Arctic-menu toe in het spel.",
   "instances.smp_pvp_minigames_up_to_5": "smp, pvp, minigames (max. 5)",
   "instances.snowflake": "Sneeuwvlok",
@@ -432,6 +429,7 @@
   "instances.hub.install_compatible": "Compatibele projecten installeren",
   "instances.hub.partially_compatible": "Gedeeltelijk compatibel",
   "instances.hub.modpacks_create_instances": "Elk modpack maakt een eigen instantie aan.",
-  "instances.vanilla_stays_vanilla": "Vanilla blijft vanilla, zonder de Arctic Client. Cosmetica, badges en Play Together hebben hem nodig: speel de Arctic-instantie of een Fabric-instantie met de Arctic Client aan.",
+  "instances.vanilla_stays_vanilla": "Vanilla blijft vanilla: geen Arctic Client, geen prestatiemods en geen shaders. Cosmetica, badges en Play Together hebben de client nodig: speel de Arctic-instantie of een Fabric-instantie met de Arctic Client aan.",
+  "instances.vanilla_try_fabric": "Prestatiemods of shaders nodig? Maak een Fabric-instantie.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Altijd aan in de Arctic-instantie: de menu's, HUD en looks van Arctic in het spel. Voor je eigen mods maak je een Fabric-instantie."
 }

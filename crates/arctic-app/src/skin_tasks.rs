@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::Arc;
 
 #[cfg(feature = "offline-accounts")]
 use arctic_core::Error;
@@ -28,7 +29,7 @@ pub struct ArcticState {
 #[derive(Debug, Default)]
 pub struct CosmeticCatalog {
     /// 3D cosmetics with their parsed models (items that failed are left out).
-    pub items: Vec<(cosmetic_models::Item, cosmetic_models::Geometry)>,
+    pub items: Vec<CuboidAsset>,
     /// Sculpted cosmetics (mesh-only ones, and the meshes of cuboid items that also have one).
     pub meshes: Vec<(
         cosmetic_models::MeshItem,
@@ -63,6 +64,13 @@ pub fn merge_catalog(
             error: Some(error),
         },
     }
+}
+
+#[derive(Debug, Clone)]
+pub struct CuboidAsset {
+    pub item: cosmetic_models::Item,
+    pub geometry: Arc<cosmetic_models::Geometry>,
+    pub animation: Option<Arc<cosmetic_models::Animation>>,
 }
 
 impl ArcticState {
@@ -327,6 +335,20 @@ impl Tasks {
         });
     }
 
+    /// Save a cape PNG strip to disk (including capes from the cape gallery).
+    pub fn save_cape_png(&self, name: String, png: Option<Vec<u8>>, gallery_hash: Option<String>) {
+        self.run(move |t| {
+            let result = save_cape_png(&name, png, gallery_hash.as_deref(), |filename| {
+                rfd::FileDialog::new()
+                    .set_title(t!("skins.download_as_png"))
+                    .add_filter("PNG", &["png"])
+                    .set_file_name(filename)
+                    .save_file()
+            });
+            t.send(Event::CapePngSaved(result));
+        });
+    }
+
     /// Look up the OptiFine cape of a player name.
     pub fn optifine_cape(&self, name: String) {
         self.run(move |t| {
@@ -335,19 +357,30 @@ impl Tasks {
         });
     }
 
-    /// Ask for a cape image; `None` when the dialog was cancelled.
-    pub fn pick_cape_file(&self) {
-        self.run(|t| {
-            let result = pick_cape_image(
-                t!("tasks.choose_a_cape_image_64_32_up_to_1024_512_or"),
-                t!("tasks.cape"),
-            );
-            t.send(match result {
-                Ok(Some((bytes, true))) => Event::CapeGif(Ok(Some(bytes))),
-                Ok(Some((bytes, false))) => Event::CapeFile(Ok(Some(bytes))),
+    /// "Your own...": ask for a cape image or any picture/GIF. A ready-made cape applies at once;
+    /// anything else opens the cape cropper. `max_side` is the GPU's largest texture side (the
+    /// cropper's preview is made to fit it, here instead of on the UI thread).
+    pub fn pick_cape_file(&self, max_side: usize) {
+        self.run(move |t| {
+            t.send(match pick_any_cape_file(max_side) {
+                Ok(Some(CapePick::ReadyPng(bytes))) => Event::CapeFile(Ok(Some(bytes))),
+                Ok(Some(CapePick::ReadyGif(png))) => Event::CapeGif(Ok(Some(png))),
+                Ok(Some(CapePick::NeedsCrop(source))) => Event::CapeMakerFile(Ok(Some(*source))),
                 Ok(None) => Event::CapeFile(Ok(None)),
                 Err(e) => Event::CapeFile(Err(e)),
             });
+        });
+    }
+
+    /// Crop and encode a custom cape strip off the UI thread.
+    pub fn build_custom_cape(
+        &self,
+        source: Arc<crate::ui::skins::cape_maker::CapeMakerSource>,
+        spec: crate::ui::skins::cape_maker::CapeCropSpec,
+    ) {
+        self.run(move |t| {
+            let result = crate::ui::skins::cape_maker::build_cape_png(&source, &spec);
+            t.send(Event::CapeMakerBuilt(result));
         });
     }
 }
@@ -361,6 +394,7 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
             id: i.id.clone(),
             name: i.name.clone(),
             slot: i.slot.clone(),
+            legacy: i.legacy,
             mesh,
         })
     }));
@@ -373,19 +407,35 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
             .ok()?;
         Some((item, std::sync::Arc::new(mesh)))
     });
-    let items = in_parallel(catalog.cosmetics, |item| {
+    let items: Vec<CuboidAsset> = in_parallel(catalog.cosmetics, |item| {
         let bytes = cached(cache, &item.model, || {
             cosmetic_models::asset(base, &item.model)
         })?;
         let geometry = cosmetic_models::Geometry::parse(&bytes)
             .inspect_err(|e| log::warn!("cosmetic {}: {e}", item.id))
             .ok()?;
-        Some((item, geometry))
+        let animation = item.animation.as_ref().and_then(|hash| {
+            let bytes = cached(cache, hash, || cosmetic_models::asset(base, hash))?;
+            cosmetic_models::Animation::parse(&bytes)
+                .inspect_err(|e| log::warn!("cosmetic {} (idle): {e}", item.id))
+                .ok()
+                .map(Arc::new)
+        });
+        Some(CuboidAsset {
+            item,
+            geometry: Arc::new(geometry),
+            animation,
+        })
     });
     let textures = load_textures(
         base,
         cache,
-        items.iter().map(|(i, _)| i.texture.clone()).collect(),
+        items
+            .iter()
+            .flat_map(|asset| {
+                std::iter::once(asset.item.texture.clone()).chain(asset.item.glow.clone())
+            })
+            .collect(),
     );
     Ok(CosmeticCatalog {
         items,
@@ -418,13 +468,16 @@ fn pick_png(title: &str, filter: &str) -> Picked {
     }
 }
 
-/// A cape image: a PNG as it is, or a GIF converted to the cape strip exactly as the server
-/// would (so the preview shows what players get, and the server's errors show here too).
-/// The flag says the file was a GIF.
-fn pick_cape_image(title: &str, filter: &str) -> Result<Option<(Vec<u8>, bool)>, String> {
+enum CapePick {
+    ReadyPng(Vec<u8>),
+    ReadyGif(Vec<u8>),
+    NeedsCrop(Box<crate::ui::skins::cape_maker::CapeMakerSource>),
+}
+
+fn pick_any_cape_file(max_side: usize) -> Result<Option<CapePick>, String> {
     let picked = rfd::FileDialog::new()
-        .set_title(title)
-        .add_filter(filter, &["png", "gif"])
+        .set_title(t!("tasks.choose_a_cape_image_png_jpg_webp_or_gif"))
+        .add_filter(t!("tasks.picture"), &["png", "jpg", "jpeg", "webp", "gif"])
         .pick_file();
     let Some(path) = picked else {
         return Ok(None);
@@ -432,10 +485,14 @@ fn pick_cape_image(title: &str, filter: &str) -> Result<Option<(Vec<u8>, bool)>,
     let bytes = std::fs::read(&path)
         .map_err(|e| tf!("tasks.could_not_read", path = path.display(), e = e))?;
     if arctic_core::skins::gif_cape::is_gif(&bytes) {
-        arctic_core::skins::gif_cape::to_cape_png(&bytes).map(|png| Some((png, true)))
-    } else {
-        Ok(Some((bytes, false)))
+        if let Ok(png) = arctic_core::skins::gif_cape::to_cape_png(&bytes) {
+            return Ok(Some(CapePick::ReadyGif(png)));
+        }
+    } else if cosmetics::is_cape_png(&bytes) {
+        return Ok(Some(CapePick::ReadyPng(bytes)));
     }
+    crate::ui::skins::cape_maker::decode_cape_source(&bytes, max_side)
+        .map(|src| Some(CapePick::NeedsCrop(Box::new(src))))
 }
 
 fn save_skin_png(
@@ -444,14 +501,59 @@ fn save_skin_png(
     gallery_hash: Option<&str>,
     choose_path: impl FnOnce(String) -> Option<std::path::PathBuf>,
 ) -> Result<Option<()>, String> {
+    save_image_png(
+        name,
+        png,
+        gallery_hash,
+        t!("tasks.skin"),
+        t!("skins.could_not_get_skin"),
+        |bytes| {
+            arctic_core::skins::decode(bytes)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        },
+        choose_path,
+    )
+}
+
+fn save_cape_png(
+    name: &str,
+    png: Option<Vec<u8>>,
+    gallery_hash: Option<&str>,
+    choose_path: impl FnOnce(String) -> Option<std::path::PathBuf>,
+) -> Result<Option<()>, String> {
+    save_image_png(
+        name,
+        png,
+        gallery_hash,
+        t!("tasks.cape"),
+        t!("skins.could_not_get_cape"),
+        |bytes| {
+            cosmetics::is_cape_png(bytes)
+                .then_some(())
+                .ok_or_else(|| t!("skins.not_a_valid_cape_png").to_owned())
+        },
+        choose_path,
+    )
+}
+
+fn save_image_png(
+    name: &str,
+    png: Option<Vec<u8>>,
+    gallery_hash: Option<&str>,
+    fallback_name: &str,
+    missing_error: &str,
+    validate: impl FnOnce(&[u8]) -> Result<(), String>,
+    choose_path: impl FnOnce(String) -> Option<std::path::PathBuf>,
+) -> Result<Option<()>, String> {
     let png = match (png, gallery_hash) {
         (Some(png), _) => png,
         (None, Some(hash)) => {
             cosmetics::texture(&cosmetics::base_url(), hash).map_err(|e| e.to_string())?
         }
-        (None, None) => return Err(t!("skins.could_not_get_skin").to_owned()),
+        (None, None) => return Err(missing_error.to_owned()),
     };
-    arctic_core::skins::decode(&png).map_err(|e| e.to_string())?;
+    validate(&png)?;
     let name: String = name
         .chars()
         .map(|c| {
@@ -463,11 +565,7 @@ fn save_skin_png(
         })
         .collect();
     let name = name.trim_matches([' ', '.']);
-    let name = if name.is_empty() {
-        t!("tasks.skin")
-    } else {
-        name
-    };
+    let name = if name.is_empty() { fallback_name } else { name };
     let Some(path) = choose_path(format!("{name}.png")) else {
         return Ok(None);
     };
@@ -566,27 +664,31 @@ mod tests {
     #[test]
     fn failed_catalog_load_keeps_assets_until_a_successful_refresh() {
         let catalog = CosmeticCatalog {
-            items: vec![(
-                Item {
+            items: vec![CuboidAsset {
+                item: Item {
                     id: "hat".into(),
                     name: "hat".into(),
                     slot: "head".into(),
                     model: "model".into(),
                     texture: "texture".into(),
+                    glow: None,
                     animation: None,
                     mesh: None,
+                    legacy: false,
                 },
-                Geometry {
+                geometry: Arc::new(Geometry {
                     texture_width: 16,
                     texture_height: 16,
                     bones: vec![],
-                },
-            )],
+                }),
+                animation: None,
+            }],
             meshes: vec![(
                 MeshItem {
                     id: "pet".into(),
                     name: "pet".into(),
                     slot: "shoulders".into(),
+                    legacy: false,
                     mesh: "mesh".into(),
                 },
                 Arc::new(Mesh {
@@ -609,7 +711,7 @@ mod tests {
         let failed = merge_catalog(good.catalog, Err("timeout".into()));
         assert_eq!(failed.error.as_deref(), Some("timeout"));
         let retained = failed.catalog.unwrap();
-        assert_eq!(retained.items[0].0.id, "hat");
+        assert_eq!(retained.items[0].item.id, "hat");
         assert_eq!(retained.meshes[0].1.images, [vec![1, 2, 3]]);
         assert_eq!(retained.textures, [("texture".into(), vec![4, 5, 6])]);
 
@@ -626,7 +728,7 @@ mod tests {
 mod save_tests {
     use image::ImageEncoder;
 
-    use super::save_skin_png;
+    use super::{save_cape_png, save_skin_png};
 
     #[test]
     fn save_preserves_modern_and_legacy_png_bytes() {
@@ -654,5 +756,36 @@ mod save_tests {
             assert_eq!(result, Ok(Some(())));
             assert_eq!(std::fs::read(&path).unwrap(), original);
         }
+    }
+
+    #[test]
+    fn save_cape_png_preserves_valid_cape_and_rejects_invalid_bytes() {
+        use image::ImageEncoder;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut original = Vec::new();
+        image::codecs::png::PngEncoder::new_with_quality(
+            &mut original,
+            image::codecs::png::CompressionType::Fast,
+            image::codecs::png::FilterType::NoFilter,
+        )
+        .write_image(
+            &vec![0; 64 * 96 * 4],
+            64,
+            96,
+            image::ExtendedColorType::Rgba8,
+        )
+        .unwrap();
+
+        let path = dir.path().join("cape.png");
+        let result = save_cape_png("Ice/Wing", Some(original.clone()), None, |filename| {
+            assert_eq!(filename, "Ice_Wing.png");
+            Some(path.clone())
+        });
+        assert_eq!(result, Ok(Some(())));
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+
+        let err = save_cape_png("Bad", Some(b"not a png".to_vec()), None, |_| None);
+        assert!(err.is_err());
     }
 }

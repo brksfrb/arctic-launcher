@@ -50,6 +50,8 @@ public final class ClientConfig {
 	public boolean fullbrightSkipLight;
 	public boolean zoomEnabled = true;
 	public boolean freelookEnabled = true;
+	/** Riding a boat, your real look direction turns all the way round (vanilla stops it 105 degrees either side of the boat). */
+	public boolean boatRotation = true;
 	public String zoomKey = "key.keyboard.c";
 	/** OptiFine-style smooth (cinematic) camera while zoomed. */
 	public boolean zoomSmoothCamera = true;
@@ -68,6 +70,12 @@ public final class ClientConfig {
 	public int zoomAnimation = 2;
 	/** How long zooming in or out takes, in milliseconds (0: at once). */
 	public int zoomDurationMs = 250;
+	/** How far zoom goes when the key is pressed, as a magnification (4 = 4x). */
+	public float zoomLevel = 4f;
+	/** How much each wheel notch changes the zoom while zooming, in percent. */
+	public int zoomScrollPercent = 20;
+	public static final int ZOOM_SCROLL_MIN = 5;
+	public static final int ZOOM_SCROLL_MAX = 50;
 	/** The scroll wheel eases to its new zoom level instead of jumping. */
 	public boolean zoomSmoothScroll = true;
 	public static final String[] ZOOM_CURVES = {"mods.zoom_curve.instant", "mods.zoom_curve.linear", "mods.zoom_curve.ease_out", "mods.zoom_curve.ease_in_and_out", "mods.zoom_curve.snappy"};
@@ -515,6 +523,8 @@ public final class ClientConfig {
 		zoomAnimation = Math.max(0, Math.min(ZOOM_CURVES.length - 1, zoomAnimation));
 		clearGlassLines = Math.max(0, Math.min(100, clearGlassLines));
 		zoomDurationMs = Math.max(0, Math.min(1500, zoomDurationMs));
+		zoomLevel = Float.isNaN(zoomLevel) ? 4f : Math.max(2f, Math.min(30f, zoomLevel));
+		zoomScrollPercent = Math.max(ZOOM_SCROLL_MIN, Math.min(ZOOM_SCROLL_MAX, zoomScrollPercent));
 		if (snaplookKey == null) {
 			snaplookKey = "key.keyboard.unknown";
 		}
