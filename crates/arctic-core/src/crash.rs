@@ -4326,6 +4326,34 @@ pub fn scrubbed_tail(text: &str, max: usize) -> String {
     scrub(tail_of(text, max), &Own::this_pc())
 }
 
+/// How many lines of `latest.log` go along with a log that only has the launch line.
+pub const LATEST_LOG_TAIL_LINES: usize = 400;
+
+/// A log that is only the launch line (or nearly empty) shows the staff nothing: the end of the
+/// instance's `latest.log` (read from `game_dir`) is added to it, and the text says so. The result
+/// still has to go through [`scrubbed_shared_log`], which takes tokens and session IDs out.
+pub fn with_latest_log_tail(text: &str, game_dir: &Path) -> String {
+    let lines = text.lines().filter(|l| !l.trim().is_empty()).count();
+    if lines > 2 || text.len() > 400 {
+        return text.to_owned();
+    }
+    let Ok(bytes) = std::fs::read(game_dir.join("logs").join("latest.log")) else {
+        return text.to_owned();
+    };
+    let latest = String::from_utf8_lossy(&bytes);
+    let all: Vec<&str> = latest.lines().collect();
+    let tail = &all[all.len().saturating_sub(LATEST_LOG_TAIL_LINES)..];
+    if tail.iter().all(|l| l.trim().is_empty()) {
+        return text.to_owned();
+    }
+    format!(
+        "{}\n--- Arctic: the log above was only the launch line, so the last {} lines of the instance's latest.log follow ---\n{}",
+        text.trim_end(),
+        tail.len(),
+        tail.join("\n")
+    )
+}
+
 /// A scrubbed log for staff, with repeated messages collapsed and both ends kept.
 pub fn scrubbed_shared_log(text: &str, max: usize) -> String {
     shared_log(text, max, &Own::this_pc())
@@ -6663,6 +6691,42 @@ USERNAME=someone
         // A check that did fetch something again still points at a damaged file.
         let log = "library check: 42 checksummed (0 unchanged since an earlier check), 1 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient";
         assert!(diagnose(log).unwrap().repair);
+    }
+
+    #[test]
+    fn a_launch_line_only_log_gets_the_latest_log_tail_without_secrets() {
+        let dir = std::env::temp_dir().join(format!("arctic-sendlog-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let mut latest = String::from("[main/INFO]: Setting user: Player\n");
+        latest.push_str("[Render thread/INFO]: Session ID is token:abc123def456ghi789jkl012mno345pqr678stu901vwx234,uuid\n");
+        for i in 0..500 {
+            latest.push_str(&format!("[main/INFO]: line {i}\n"));
+        }
+        std::fs::write(dir.join("logs").join("latest.log"), &latest).unwrap();
+        let sent = with_latest_log_tail("Launching Fabric 1.21.11 as NAME", &dir);
+        assert!(sent.starts_with("Launching Fabric 1.21.11 as NAME"));
+        assert!(sent.contains("only the launch line"));
+        assert!(sent.contains("last 400 lines"));
+        assert!(sent.contains("line 499") && sent.contains("line 100"));
+        assert!(!sent.contains("line 99\n"));
+        // A real log is left alone.
+        let real = "a\nb\nc\nd";
+        assert_eq!(with_latest_log_tail(real, &dir), real);
+        // Tokens in the added part are taken out like in any other shared log.
+        std::fs::write(
+            dir.join("logs").join("latest.log"),
+            "[main/INFO]: Session ID is token:abc123def456ghi789jkl012mno345pqr678stu901vwx234,uuid\nnext\n",
+        )
+        .unwrap();
+        let scrubbed = scrubbed_shared_log(
+            &with_latest_log_tail("Launching Fabric 1.21.11 as NAME", &dir),
+            100_000,
+        );
+        assert!(scrubbed.contains("next"));
+        assert!(!scrubbed.contains("abc123def456"), "{scrubbed}");
+        // No latest.log: the text stays as it is.
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(with_latest_log_tail("Launching", &dir), "Launching");
     }
 
     #[test]

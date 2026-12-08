@@ -102,11 +102,14 @@ impl ArcticApp {
                 Some(run) => (
                     tf!("play.minecraft", version = run.version),
                     run.version.clone(),
-                    run.log
-                        .iter()
-                        .map(|l| l.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n"),
+                    arctic_core::crash::with_latest_log_tail(
+                        &run.log
+                            .iter()
+                            .map(|l| l.text.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                        &run.game_dir,
+                    ),
                 ),
                 None => (String::new(), String::new(), String::new()),
             },
