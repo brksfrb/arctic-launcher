@@ -96,13 +96,18 @@ public final class DollStudio {
 		/** The texture key the screen made of it (the screen's to set). */
 		public String texture;
 		volatile long askedAt;
+		/** The worker's own: when it first tried, and when it may try again (its files were still loading, or failed). */
 		long firstTried;
+		long notBefore;
 
 		Thumb(Spec spec, float yaw) {
 			this.spec = spec;
 			this.yaw = yaw;
 		}
 	}
+
+	/** The name of the card picture of the account's own Minecraft skin. */
+	public static final String OWN_SKIN = "skin/own"; // i18n-ignore: a picture's name
 
 	/** The live picture stops being drawn this long after it was last asked for. */
 	private static final long LIVE_MS = 400;
@@ -124,7 +129,9 @@ public final class DollStudio {
 	private final String baseUrl;
 	private final com.arcticlauncher.client.Platform platform;
 	private final Doll doll = new Doll();
-	private final MojangSkin mojang = new MojangSkin();
+	private volatile MojangSkin mojang = new MojangSkin();
+	/** Whose Minecraft skin {@link #mojang} holds (an account switched in game gets its own). */
+	private volatile UUID mojangFor;
 	private final Object lock = new Object();
 	private Thread worker;
 
@@ -310,7 +317,7 @@ public final class DollStudio {
 	private boolean pendingThumbs() {
 		long now = System.currentTimeMillis();
 		for (Thumb t : thumbs.values()) {
-			if (!t.done && now - t.askedAt < THUMB_FRESH_MS) {
+			if (!t.done && now - t.askedAt < THUMB_FRESH_MS && t.notBefore - now < 1000) {
 				return true;
 			}
 		}
@@ -370,7 +377,7 @@ public final class DollStudio {
 		long now = System.currentTimeMillis();
 		for (Thumb t : thumbs.values()) {
 			// Cards scrolled out of sight a while ago wait until they show again.
-			if (!t.done && now - t.askedAt < THUMB_FRESH_MS && (next == null || t.askedAt > next.askedAt)) {
+			if (!t.done && now >= t.notBefore && now - t.askedAt < THUMB_FRESH_MS && (next == null || t.askedAt > next.askedAt)) {
 				next = t;
 			}
 		}
@@ -384,10 +391,12 @@ public final class DollStudio {
 		Doll.Outfit outfit = outfit(next.spec, complete);
 		if (!complete[0]) {
 			if (now - next.firstTried > THUMB_GIVE_UP_MS) {
-				next.done = true;
+				// Its files aren't coming (no connection, a broken item): look again in a while, not every frame.
+				next.notBefore = now + TEXTURE_RETRY_MS;
+				next.firstTried = 0;
 			} else {
 				// Its files are on the way: let the other cards go first.
-				next.askedAt = now - 1000;
+				next.notBefore = now + 150;
 			}
 			return false;
 		}
@@ -461,7 +470,7 @@ public final class DollStudio {
 			if (spec.skin != null) {
 				outfit.skin = texture(spec.skin, false);
 				outfit.slim = spec.slim;
-				all &= outfit.skin != null || failed.containsKey(spec.skin);
+				all &= outfit.skin != null;
 			} else {
 				UUID me = null;
 				try {
@@ -469,17 +478,27 @@ public final class DollStudio {
 				} catch (RuntimeException e) {
 					// No session yet.
 				}
-				if (me != null && mojang.claim(System.currentTimeMillis())) {
+				MojangSkin own = mojang;
+				if (me != null && !me.equals(mojangFor)) {
+					// Another account (switched in game): its own skin, and its card drawn again.
+					own = new MojangSkin();
+					mojang = own;
+					mojangFor = me;
+					thumbs.remove(OWN_SKIN);
+				}
+				if (me != null && own.claim(System.currentTimeMillis())) {
 					final UUID id = me;
+					final MojangSkin loading = own;
 					loader.execute(new Runnable() {
 						@Override
 						public void run() {
-							mojang.load(id);
+							loading.load(id);
 						}
 					});
 				}
-				outfit.skin = mojang.pixels();
-				outfit.slim = mojang.slim();
+				outfit.skin = own.pixels();
+				outfit.slim = own.slim();
+				all &= me == null || own.settled();
 			}
 			if (outfit.skin == null) {
 				// Never an empty stage: the game's default skin until the real one is here.
@@ -487,7 +506,7 @@ public final class DollStudio {
 			}
 			if (spec.cape != null) {
 				outfit.cape = texture(spec.cape, true);
-				all &= outfit.cape != null || failed.containsKey(spec.cape);
+				all &= outfit.cape != null;
 				if (outfit.cape != null) {
 					outfit.capeFrames = Math.max(1, Looks.capeFrames(outfit.cape.width, outfit.cape.height));
 					outfit.capeFrame = (int) looks.capeFrameNow(spec.cape, outfit.capeFrames);
@@ -496,7 +515,7 @@ public final class DollStudio {
 		}
 		List<Doll.Worn> worn = new ArrayList<Doll.Worn>();
 		Cosmetics cosmetics = looks.cosmetics();
-		all &= cosmetics.loaded();
+		all &= spec.cosmetics.isEmpty() || cosmetics.loaded();
 		for (String id : spec.cosmetics) {
 			Cosmetics.Item item = cosmetics.item(id);
 			if (item == null) {
@@ -511,9 +530,10 @@ public final class DollStudio {
 			} else if (item.geometry != null && item.texture != null) {
 				w.texture = texture(item.texture, false);
 				w.glow = item.glow == null ? null : texture(item.glow, false);
-				all &= w.texture != null || failed.containsKey(item.texture);
+				all &= w.texture != null;
 			} else {
-				all &= item.attempts > 0;
+				// Not loaded (yet, or its download failed and is tried again later): no picture of it for now.
+				all = false;
 				continue;
 			}
 			worn.add(w);

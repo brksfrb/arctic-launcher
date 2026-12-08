@@ -80,6 +80,7 @@ final class CosmeticsTab implements MenuTab {
 	private String toast;
 	private long toastAt;
 	private int seenFailure = -1;
+	private boolean previewShown;
 	private int left;
 	private int listRight;
 	private int bottom;
@@ -127,6 +128,8 @@ final class CosmeticsTab implements MenuTab {
 		}
 		this.left = x;
 		this.bottom = bottom;
+		// A rebuild takes the mouse away from whatever held it: a drag of the player ends here.
+		preview.endDrag();
 		// You, on the right: a third of the room, as much as a narrow window can spare.
 		int previewW = w < 190 ? 0 : Math.max(84, Math.min(240, w * 36 / 100));
 		int listW = previewW == 0 ? w : w - previewW - 8;
@@ -149,6 +152,7 @@ final class CosmeticsTab implements MenuTab {
 			scroll.extendTo(end);
 			scroll.settle();
 		}
+		previewShown = previewW > 0;
 		if (previewW > 0) {
 			// Last, so the cards have said what is pointed at by the time it is drawn.
 			host.add(preview).bounds(x + w - previewW, top, previewW, bottom - top);
@@ -274,7 +278,7 @@ final class CosmeticsTab implements MenuTab {
 		// Your Minecraft skin: what everyone sees while no Arctic skin is worn.
 		String own = Lang.t("looks.minecraft_skin");
 		if (Wardrobe.matches(own, search) && (!equippedOnly || worn == null)) {
-			cards.add(new Card(own, null, worn == null, Card.SKIN, "skin/own", DollStudio.Spec.skin(null, false)) {
+			cards.add(new Card(own, null, worn == null, Card.SKIN, DollStudio.OWN_SKIN, DollStudio.Spec.skin(null, false)) {
 				@Override
 				DollStudio.Spec onYou(DollStudio.Spec now) {
 					return now.withSkin(null, false);
@@ -470,12 +474,20 @@ final class CosmeticsTab implements MenuTab {
 		pathBox.text("");
 		host.rebuild();
 		// Into the launcher's library when it can take it (it wears it too); otherwise straight to Arctic.
-		ArcticClient.launcherSkins().add(name, png, slim, inLibrary -> {
-			if (inLibrary) {
-				looks.showMeanwhile(LookEdit.skin(DollStudio.hashOf(png), slim));
-				looks.studio().remember(DollStudio.hashOf(png), png);
-			} else {
-				looks.apply(edit);
+		ArcticClient.launcherSkins().add(name, png, slim, new LauncherSkins.Added() {
+			@Override
+			public void done(boolean inLibrary) {
+				if (inLibrary) {
+					looks.studio().remember(DollStudio.hashOf(png), png);
+					looks.showMeanwhile(LookEdit.skin(DollStudio.hashOf(png), slim));
+				} else {
+					looks.apply(edit);
+				}
+			}
+
+			@Override
+			public void refused(String why) {
+				looks.failed(Lang.t("looks.couldnt_save") + why);
 			}
 		});
 	}
@@ -667,7 +679,7 @@ final class CosmeticsTab implements MenuTab {
 
 	@Override
 	public boolean wheel(double mx, double my, double amount) {
-		if (!preview.contains(mx, my)) {
+		if (!previewShown || !preview.contains(mx, my)) {
 			return false;
 		}
 		zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom * (float) Math.pow(1.12, amount)));
@@ -934,8 +946,14 @@ final class CosmeticsTab implements MenuTab {
 
 		@Override
 		public void release(double mx, double my, int button) {
-			dragging = false;
-			draggedAt = System.currentTimeMillis();
+			endDrag();
+		}
+
+		void endDrag() {
+			if (dragging) {
+				dragging = false;
+				draggedAt = System.currentTimeMillis();
+			}
 		}
 	}
 }

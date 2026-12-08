@@ -199,6 +199,79 @@ class LooksSaveTest {
 	}
 
 	@Test
+	void anOlderAnswerDoesNotUndoWhatWasJustPicked() throws Exception {
+		start();
+		hold = new CountDownLatch(1);
+		looks.apply(LookEdit.cosmetics(Arrays.asList("halo", "wings")));
+		assertTrue(arrived.await(3, TimeUnit.SECONDS));
+		// While the save is on its way, a lookup comes back with what the server still has (just "halo").
+		java.lang.reflect.Method flush = Looks.class.getDeclaredMethod("flushLookups");
+		flush.setAccessible(true);
+		looks.refreshOwn();
+		flush.invoke(looks);
+		Thread.sleep(100);
+		assertEquals(Arrays.asList("halo", "wings"), looks.myLook().cosmetics, "the pick is still on you");
+		// So a second click builds on it: wings stay when a crown replaces the halo.
+		looks.apply(LookEdit.cosmetics(Arrays.asList("wings", "crown")));
+		hold.countDown();
+		hold = null;
+		settle();
+		assertEquals("[\"wings\",\"crown\"]", new JsonParser().parse(bodies.get(bodies.size() - 1)).getAsJsonObject().get("cosmetics").toString());
+		assertEquals(Arrays.asList("wings", "crown"), looks.myLook().cosmetics);
+		// Afterwards lookups count again.
+		stored = stored.replace("\"crown\"", "\"tiara\"");
+		looks.refreshOwn();
+		for (int i = 0; i < 100 && !looks.myLook().cosmetics.contains("tiara"); i++) {
+			flush.invoke(looks);
+			Thread.sleep(20);
+		}
+		assertEquals(Arrays.asList("wings", "tiara"), looks.myLook().cosmetics);
+	}
+
+	@Test
+	void aChangeMadeBeforeYourLookArrivedKeepsYourSkinAndCape() throws Exception {
+		start();
+		// The screen was only just opened: the game doesn't know your look yet.
+		looks.useSession(TOKEN);
+		java.lang.reflect.Field players = Looks.class.getDeclaredField("players");
+		players.setAccessible(true);
+		((java.util.Map<?, ?>) players.get(looks)).clear();
+		java.lang.reflect.Field pending = Looks.class.getDeclaredField("pending");
+		pending.setAccessible(true);
+		((java.util.Set<?>) pending.get(looks)).clear();
+		assertNull(looks.myLook());
+		looks.apply(LookEdit.cosmetics(Arrays.asList("wings")));
+		settle();
+		assertNull(looks.failure());
+		JsonObject sent = new JsonParser().parse(bodies.get(0)).getAsJsonObject();
+		assertEquals(SKIN, sent.getAsJsonObject("skin").get("hash").getAsString(), "the skin is sent as it is, not taken off");
+		assertEquals(CAPE, sent.getAsJsonObject("cape").get("hash").getAsString());
+		assertEquals("[\"wings\"]", sent.get("cosmetics").toString());
+		assertEquals(SKIN, looks.myLook().skin);
+		assertEquals(CAPE, looks.myLook().cape);
+	}
+
+	@Test
+	void aChangeWhileTheLauncherSavesASkinIsBuiltOnWhatTheServerHas() throws Exception {
+		start();
+		String fromLibrary = "5555555555555555555555555555555555555555";
+		// The launcher is uploading a library skin; it shows on you meanwhile.
+		looks.showMeanwhile(LookEdit.skin(fromLibrary, true));
+		assertEquals(fromLibrary, looks.myLook().skin);
+		looks.apply(LookEdit.cosmetics(Arrays.asList("wings")));
+		settle();
+		assertNull(looks.failure());
+		JsonObject sent = new JsonParser().parse(bodies.get(0)).getAsJsonObject();
+		assertEquals(SKIN, sent.getAsJsonObject("skin").get("hash").getAsString(), "never a skin the server may not have yet");
+		// What shows keeps both: the skin being saved by the launcher and the cosmetics just saved.
+		assertEquals(fromLibrary, looks.myLook().skin);
+		assertEquals(Arrays.asList("wings"), looks.myLook().cosmetics);
+		// When the launcher can't be reached after all, it says so and the truth shows again.
+		looks.failed("no launcher");
+		assertEquals("no launcher", looks.failure().message);
+	}
+
+	@Test
 	void aRefusedSavePutsTheLookBackAndSaysWhy() throws Exception {
 		start();
 		status = 400;

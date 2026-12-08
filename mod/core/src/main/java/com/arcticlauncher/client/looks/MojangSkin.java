@@ -61,6 +61,11 @@ final class MojangSkin {
 		return true;
 	}
 
+	/** The answer is in: the skin is here, or a fetch has ended without one (the default skin stands in). */
+	boolean settled() {
+		return pixels != null || (triedAt != 0 && !loading);
+	}
+
 	/** Fetch the skin of {@code player}. Blocking; call off the render thread. */
 	void load(UUID player) {
 		try {

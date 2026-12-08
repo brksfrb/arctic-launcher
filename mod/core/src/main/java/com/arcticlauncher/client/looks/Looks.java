@@ -707,6 +707,18 @@ public final class Looks {
 		}
 	}
 
+	/** What the server last said your look is (null: not asked yet). Guarded by {@link #saveLock}. */
+	private Look serverLook;
+
+	/** The account's UUID, or null before there is a session. */
+	private UUID ownId() {
+		try {
+			return platform.playerId();
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
 	/** While something else saves a change (see {@link #showMeanwhile}). */
 	private volatile long shownUntil;
 	private static final long SHOWN_MS = 4000;
@@ -749,7 +761,9 @@ public final class Looks {
 				rollback = shown;
 				hasRollback = true;
 			}
-			before = shown;
+			// The request is built on what the server has. While the launcher is saving a skin of its own
+			// (showMeanwhile), that is not yet what is shown.
+			before = System.currentTimeMillis() < shownUntil && serverLook != null && !saving ? serverLook : shown;
 			byte[] png = edit.skinPng();
 			if (png != null) {
 				// The new skin's picture, so it can be drawn before the server has it.
@@ -761,41 +775,53 @@ public final class Looks {
 			version.incrementAndGet();
 			if (saving) {
 				queued = queued == null ? edit : queued.then(edit);
+				unsent = unsent == null ? edit : unsent.then(edit);
 				return;
 			}
 			saving = true;
+			unsent = edit;
 		}
 		setBusy(true, Lang.t("looks.saving"));
 		worker.execute(new Runnable() {
 			@Override
 			public void run() {
-				LookEdit sending = edit;
-				Look published = before;
+				boolean saved = false;
 				try {
+					Look published = before;
+					if (published == null) {
+						// Your look hasn't arrived yet (the screen was only just opened): ask, so that the
+						// parts this change doesn't touch are sent as they are, not taken off.
+						published = parseLook(GSON.fromJson(Http.getText(baseUrl + "/v1/look", token), JsonElement.class), System.currentTimeMillis());
+						synchronized (saveLock) {
+							players.put(me, unsent.applyTo(published, System.currentTimeMillis()));
+						}
+						version.incrementAndGet();
+					}
+					LookEdit sending = edit;
 					while (sending != null) {
 						published = send(sending, published);
 						synchronized (saveLock) {
+							serverLook = published;
 							sending = queued;
 							queued = null;
+							unsent = sending;
 							if (sending == null) {
 								saving = false;
 								hasRollback = false;
 								rollback = null;
-								players.put(me, published);
+								if (System.currentTimeMillis() >= shownUntil) {
+									players.put(me, published);
+								}
+								// (Else the launcher is still saving a skin: what is shown, with this change in it, stays.)
 							}
 						}
 					}
-					want(me);
-					UUID world = platform.worldPlayerId();
-					if (world != null && !world.equals(me)) {
-						players.remove(world);
-						want(world);
-					}
-					setBusy(false, Lang.t("looks.every_arctic_player_sees_your_cosmetics"));
+					saved = true;
 				} catch (Throwable t) {
 					survive(t, Lang.t("looks.arctic_look"));
 					synchronized (saveLock) {
 						queued = null;
+						unsent = null;
 						saving = false;
 						if (rollback != null) {
 							players.put(me, rollback);
@@ -805,14 +831,34 @@ public final class Looks {
 						hasRollback = false;
 						rollback = null;
 					}
-					want(me);
 					String why = problem(t);
-					setBusy(false, why);
-					fail(why);
+					try {
+						want(me);
+					} finally {
+						setBusy(false, why);
+						fail(why);
+					}
+				}
+				if (saved) {
+					// The save is done whatever happens here.
+					setBusy(false, Lang.t("looks.every_arctic_player_sees_your_cosmetics"));
+					try {
+						want(me);
+						UUID world = platform.worldPlayerId();
+						if (world != null && !world.equals(me)) {
+							players.remove(world);
+							want(world);
+						}
+					} catch (RuntimeException e) {
+						survive(e, Lang.t("looks.arctic_look"));
+					}
 				}
 			}
 		});
 	}
+
+	/** Everything not yet sent in the save that is going: the change being sent, then the queued ones. Guarded by {@link #saveLock}. */
+	private LookEdit unsent;
 
 	/** Send one change on top of what the server has; returns what it has afterwards. */
 	private Look send(LookEdit edit, Look published) throws Exception {
@@ -1002,9 +1048,20 @@ public final class Looks {
 			if (found == null) {
 				throw new java.io.IOException("not a player list");
 			}
+			UUID me = ownId();
 			for (UUID player : batch) {
 				Look look = keepArctic(player, parseLook(found.get(compact(player)), now), now);
-				players.put(player, look);
+				if (player.equals(me)) {
+					synchronized (saveLock) {
+						serverLook = look;
+						if (!unsaved()) {
+							players.put(player, look);
+						}
+					}
+					// (While a change is unsaved, what was just picked stays on you until its save has an answer.)
+				} else {
+					players.put(player, look);
+				}
 				if (look.arctic && !look.cosmetics.isEmpty() && config.showCosmetics) {
 					cosmetics.preload(look.cosmetics);
 				}

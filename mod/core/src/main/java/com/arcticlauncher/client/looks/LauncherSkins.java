@@ -117,13 +117,17 @@ public final class LauncherSkins {
 
 	/** What became of {@link #add}. */
 	public interface Added {
-		/** {@code inLibrary}: the launcher took it (it is in the library and worn); false: this launcher can't, wear it directly. */
+		/** {@code inLibrary}: the launcher took it (it is in the library and worn); false: there is no launcher that can, wear it directly. */
 		void done(boolean inLibrary);
+
+		/** The launcher refused it (the name, the file): {@code why} in its own words. */
+		void refused(String why);
 	}
 
 	/**
 	 * Add a skin file to the launcher's library under {@code name} and wear it (the same as "Add skin…"
-	 * there). An older launcher doesn't know how: {@code then} hears false and the game uploads it itself.
+	 * there). An older launcher doesn't know how, and a closed one can't: {@code then} hears false and the
+	 * game uploads it itself.
 	 */
 	public void add(final String name, final byte[] png, final boolean slim, final Added then) {
 		if (!available()) {
@@ -131,17 +135,23 @@ public final class LauncherSkins {
 			return;
 		}
 		Thread t = new Thread(() -> {
-			boolean taken = false;
 			try {
 				Http.send("POST", bridgeUrl + "/v1/skins/add", secret, addBody(name, png, slim));
-				taken = true;
+			} catch (Http.Failed e) {
+				platform.log(false, "add skin: " + e);
+				if (e.status == 400) {
+					then.refused(e.getMessage());
+				} else {
+					// 404 or 501: a launcher from before this could be asked.
+					then.done(false);
+				}
+				return;
 			} catch (Exception e) {
 				platform.log(false, "add skin: " + e);
-			}
-			then.done(taken);
-			if (!taken) {
+				then.done(false);
 				return;
 			}
+			then.done(true);
 			refreshNow();
 			try {
 				for (long wait : RECHECK_MS) {
