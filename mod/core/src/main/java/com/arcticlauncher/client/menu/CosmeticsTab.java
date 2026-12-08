@@ -60,7 +60,7 @@ final class CosmeticsTab implements MenuTab {
 	private static float pitch = START_PITCH;
 	private static float zoom = 1f;
 
-	private final TextField searchBox = new TextField(Lang.t("looks.search"), 24, TextField.ANY);
+	private final TextField searchBox = new TextField(Lang.t("looks.search"), 24, TextField.ANY).clearable();
 	private final TextField nameBox = new TextField(Lang.t("looks.skin_name"), SkinNames.MAX, TextField.ANY);
 	private final TextField pathBox = new TextField(Lang.t("looks.path_to_a_png_skin_file"), 260, TextField.ANY);
 	private final Preview preview = new Preview();
