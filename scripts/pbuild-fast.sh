@@ -8,8 +8,8 @@
 #    by every branch, and --locked keeps Cargo.lock honest.
 #  - The whole build (build.py through the exe copy) holds one flock, so two never share the target dir
 #    or the pbuild-gradle dir at once.
-#  - Gradle runs with a private GRADLE_USER_HOME (pbuild-gradle, removed at exit) and only that daemon
-#    is stopped; other sessions' daemons are never touched.
+#  - Gradle uses the normal shared GRADLE_USER_HOME (warm dependency cache) with --offline, and runs
+#    with --no-daemon, so no daemon is left behind and other sessions' daemons are never touched.
 set -euo pipefail
 B=$1; N=$2
 PACK_VERSIONS=${PACK_VERSIONS:-1.8.9 26.2}
@@ -24,13 +24,10 @@ flock 9   # held until this script exits, covering the exe copy too
 
 W=$(mktemp -d -p "$WORK" "pbuild-$N-XXXX")
 export CARGO_TARGET_DIR=$WORK/pbuild-target
-export GRADLE_USER_HOME=$WORK/pbuild-gradle
-mkdir -p "$CARGO_TARGET_DIR" "$GRADLE_USER_HOME"
+mkdir -p "$CARGO_TARGET_DIR"
+export ARCTIC_GRADLE_FLAGS="--offline --no-daemon"   # picked up by mod/build.py
 cleanup() {
-  # Stops only daemons of our private GRADLE_USER_HOME (no global --stop).
-  (cd "$W/mod" 2>/dev/null && ./gradlew --stop >/dev/null 2>&1) || true
   git -C "$REPO" worktree remove --force "$W" 2>/dev/null || rm -rf "$W"
-  rm -rf "$GRADLE_USER_HOME"
 }
 trap cleanup EXIT
 
