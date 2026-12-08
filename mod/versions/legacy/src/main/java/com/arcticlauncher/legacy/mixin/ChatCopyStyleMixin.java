@@ -30,6 +30,12 @@ abstract class ChatCopyStyleMixin implements ChatCopy.Tagged {
 	@Inject(method = "getHoverEvent", at = @At("HEAD"), cancellable = true)
 	private void arctic$hover(CallbackInfoReturnable<net.minecraft.text.HoverEvent> cir) {
 		ChatCopy.Data data = arctic$copyData();
+		if (data != null && data.hover != null) {
+			// A chat button (the screenshot line): its own tooltip.
+			cir.setReturnValue(new net.minecraft.text.HoverEvent(net.minecraft.text.HoverEvent.Action.SHOW_TEXT,
+					new net.minecraft.text.LiteralText(data.hover)));
+			return;
+		}
 		if (data == null || !data.target) return;
 		if (!ChatCopy.enabled()) {
 			cir.setReturnValue(null);
