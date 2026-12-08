@@ -580,7 +580,7 @@
   "mods.swapped_with_a_number_key_or_thrown_out_with": "поменять цифровой клавишей или выбросить клавишей выбрасывания.",
   "mods.swing_while_blocking": "Взмах при блокировании",
   "mods.swing_while_eating_and_drinking": "Взмах при еде и питье",
-  "mods.switch_accounts_or_use_a_proxy": "Смените аккаунт или используйте прокси",
+  "mods.switch_accounts_or_use_a_proxy": "Смените аккаунт",
   "mods.switches_it_on_and_off": "Включает и выключает",
   "mods.switches_the_overlay_on_and_off": "Включает и выключает наложение",
   "mods.tab_list": "Список по Tab",
@@ -774,9 +774,16 @@
   "mods.enchant_value.blast_protection": "На {0}% меньше урона от взрыва",
   "mods.enchant_value.projectile_protection": "На {0}% меньше урона от снарядов",
   "mods.enchant_value.piercing": "Пробивает до {0} целей",
+  "mods.recent": "Недавние",
+  "mods.armor_hider_detail": "Скрыто из вашего вида.",
   "mods.menu_key": "Клавиша меню",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Клавиша, которая открывает и закрывает меню Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Также в управлении Minecraft, в разделе Arctic. Esc возвращает клавишу по умолчанию.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.cosmetics": "Косметика",
+  "mods.tile_size": "Размер плиток",
+  "mods.tile_small": "Малый",
+  "mods.tile_medium": "Средний",
+  "mods.tile_big": "Большой"
 }

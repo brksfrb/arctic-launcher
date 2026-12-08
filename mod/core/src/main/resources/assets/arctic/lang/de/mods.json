@@ -580,7 +580,7 @@
   "mods.swapped_with_a_number_key_or_thrown_out_with": "mit einer Zahlentaste getauscht oder mit der Wegwerftaste fallen gelassen werden.",
   "mods.swing_while_blocking": "Schwingen beim Blocken",
   "mods.swing_while_eating_and_drinking": "Schwingen beim Essen und Trinken",
-  "mods.switch_accounts_or_use_a_proxy": "Konto wechseln oder einen Proxy nutzen",
+  "mods.switch_accounts_or_use_a_proxy": "Konto wechseln",
   "mods.switches_it_on_and_off": "Schaltet es ein und aus",
   "mods.switches_the_overlay_on_and_off": "Schaltet das Overlay ein und aus",
   "mods.tab_list": "Tab-Liste",
@@ -774,9 +774,16 @@
   "mods.enchant_value.blast_protection": "{0} % weniger Explosionsschaden",
   "mods.enchant_value.projectile_protection": "{0} % weniger Projektilschaden",
   "mods.enchant_value.piercing": "Durchdringt bis zu {0} Ziele",
+  "mods.recent": "Zuletzt",
+  "mods.armor_hider_detail": "Vor deiner Ansicht verborgen.",
   "mods.menu_key": "Menütaste",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Die Taste, die das Arctic-Menü öffnet und schließt.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Auch in Minecrafts Steuerung unter Arctic. Esc stellt die Standardtaste wieder her.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.cosmetics": "Kosmetik",
+  "mods.tile_size": "Kachelgröße",
+  "mods.tile_small": "Klein",
+  "mods.tile_medium": "Mittel",
+  "mods.tile_big": "Groß"
 }

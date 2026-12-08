@@ -100,5 +100,10 @@
   "looks.turning_shaders_off": "Shader werden ausgeschaltet…",
   "looks.undo": "Rückgängig",
   "looks.what_this_game_knows_about_looks_and_when_it": "Was dieses Spiel über Looks weiß und wann es zuletzt abgeglichen hat.",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "Umhänge",
+  "looks.no_cape": "Kein Umhang",
+  "looks.equipped": "Ausgerüstet",
+  "looks.in_a_world": "Betritt eine Welt, um dich zu sehen",
+  "looks.slot_back": "Rücken"
 }

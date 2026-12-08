@@ -580,7 +580,7 @@
   "mods.swapped_with_a_number_key_or_thrown_out_with": "поміняти цифровою клавішею чи викинути клавішею викидання.",
   "mods.swing_while_blocking": "Змах під час блокування",
   "mods.swing_while_eating_and_drinking": "Змах під час їжі та пиття",
-  "mods.switch_accounts_or_use_a_proxy": "Зміни обліковий запис або використай проксі",
+  "mods.switch_accounts_or_use_a_proxy": "Зміни обліковий запис",
   "mods.switches_it_on_and_off": "Вмикає та вимикає",
   "mods.switches_the_overlay_on_and_off": "Вмикає та вимикає накладення",
   "mods.tab_list": "Список за Tab",
@@ -774,9 +774,16 @@
   "mods.enchant_value.blast_protection": "На {0}% менше шкоди від вибухів",
   "mods.enchant_value.projectile_protection": "На {0}% менше шкоди від снарядів",
   "mods.enchant_value.piercing": "Пробиває до {0} цілей",
+  "mods.recent": "Нещодавні",
+  "mods.armor_hider_detail": "Приховано з вашого погляду.",
   "mods.menu_key": "Клавіша меню",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Клавіша, що відкриває й закриває меню Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Також в керуванні Minecraft, у розділі Arctic. Esc повертає клавішу за замовчуванням.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.cosmetics": "Косметика",
+  "mods.tile_size": "Розмір плиток",
+  "mods.tile_small": "Малий",
+  "mods.tile_medium": "Середній",
+  "mods.tile_big": "Великий"
 }

@@ -580,7 +580,7 @@
   "mods.swapped_with_a_number_key_or_thrown_out_with": "trocado com uma tecla numérica nem largado com a tecla de soltar.",
   "mods.swing_while_blocking": "Golpear ao bloquear",
   "mods.swing_while_eating_and_drinking": "Golpear ao comer e beber",
-  "mods.switch_accounts_or_use_a_proxy": "Trocar de conta ou usar um proxy",
+  "mods.switch_accounts_or_use_a_proxy": "Trocar de conta",
   "mods.switches_it_on_and_off": "Liga e desliga",
   "mods.switches_the_overlay_on_and_off": "Liga e desliga a sobreposição",
   "mods.tab_list": "Lista do Tab",
@@ -774,9 +774,16 @@
   "mods.enchant_value.blast_protection": "{0}% a menos de dano de explosão",
   "mods.enchant_value.projectile_protection": "{0}% a menos de dano de projéteis",
   "mods.enchant_value.piercing": "Atravessa até {0} alvos",
+  "mods.recent": "Recentes",
+  "mods.armor_hider_detail": "Oculto da sua visão.",
   "mods.menu_key": "Tecla do menu",
   "mods.which_key_opens_and_closes_the_arctic_menu": "A tecla que abre e fecha o menu do Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Também nos Controles do Minecraft, em Arctic. Esc restaura a tecla padrão.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.cosmetics": "Cosméticos",
+  "mods.tile_size": "Tamanho dos blocos",
+  "mods.tile_small": "Pequeno",
+  "mods.tile_medium": "Médio",
+  "mods.tile_big": "Grande"
 }

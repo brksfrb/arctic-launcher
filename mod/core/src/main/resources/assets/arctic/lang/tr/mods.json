@@ -580,7 +580,7 @@
   "mods.swapped_with_a_number_key_or_thrown_out_with": "sayı tuşuyla değiştirilemez veya atma tuşuyla atılamaz.",
   "mods.swing_while_blocking": "Engellerken salla",
   "mods.swing_while_eating_and_drinking": "Yerken ve içerken salla",
-  "mods.switch_accounts_or_use_a_proxy": "Hesap değiştir ya da proxy kullan",
+  "mods.switch_accounts_or_use_a_proxy": "Hesap değiştir",
   "mods.switches_it_on_and_off": "Açar ve kapatır",
   "mods.switches_the_overlay_on_and_off": "Katmanı açar ve kapatır",
   "mods.tab_list": "Tab listesi",
@@ -774,9 +774,16 @@
   "mods.enchant_value.blast_protection": "Patlama hasarı %{0} daha az",
   "mods.enchant_value.projectile_protection": "Mermi hasarı %{0} daha az",
   "mods.enchant_value.piercing": "{0} hedefe kadar delip geçer",
+  "mods.recent": "Son kullanılanlar",
+  "mods.armor_hider_detail": "Görüşünüzden gizli.",
   "mods.menu_key": "Menü tuşu",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arctic menüsünü açıp kapatan tuş.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraft'ın Kontroller ekranında Arctic altında da var. Esc varsayılan tuşu geri getirir.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.cosmetics": "Kozmetikler",
+  "mods.tile_size": "Karo boyutu",
+  "mods.tile_small": "Küçük",
+  "mods.tile_medium": "Orta",
+  "mods.tile_big": "Büyük"
 }

@@ -16,6 +16,7 @@
 		"CheckboxMixin",
 		"EditBoxMixin",<% } %>
 <% if (widgets13) { %>		"ScreenButtonsAccess",
+		"NativeButton13Mixin",
 <% } %>		"AbstractClientPlayerMixin",
 		"FontMaskMixin",
 		"ServerFontDefinitionMixin",

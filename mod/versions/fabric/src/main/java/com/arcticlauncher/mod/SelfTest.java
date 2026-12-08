@@ -402,8 +402,8 @@ final class SelfTest {
 				() -> open("packs", "menu-packs"),
 				() -> open("style", "menu-style"),
 				() -> {
-					// Account tab: Tab focuses the address box, then type into it.
-					Menus.select("account");
+					// Proxy page: Tab focuses the address box, then type into it.
+					Menus.select("proxy");
 					Compat.setScreen(null);
 					ArcticClient.platform().openPage(Menus.selected());
 					soon(() -> {

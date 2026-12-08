@@ -580,7 +580,7 @@
   "mods.swapped_with_a_number_key_or_thrown_out_with": "zamienić klawiszem numerycznym ani wyrzucić klawiszem wyrzucania.",
   "mods.swing_while_blocking": "Zamach podczas blokowania",
   "mods.swing_while_eating_and_drinking": "Zamach podczas jedzenia i picia",
-  "mods.switch_accounts_or_use_a_proxy": "Przełącz konto lub użyj proxy",
+  "mods.switch_accounts_or_use_a_proxy": "Przełącz konto",
   "mods.switches_it_on_and_off": "Włącza i wyłącza",
   "mods.switches_the_overlay_on_and_off": "Włącza i wyłącza nakładkę",
   "mods.tab_list": "Lista pod Tab",
@@ -774,9 +774,16 @@
   "mods.enchant_value.blast_protection": "O {0}% mniej obrażeń od wybuchów",
   "mods.enchant_value.projectile_protection": "O {0}% mniej obrażeń od pocisków",
   "mods.enchant_value.piercing": "Przebija do {0} celów",
+  "mods.recent": "Ostatnie",
+  "mods.armor_hider_detail": "Ukryte w twoim widoku.",
   "mods.menu_key": "Klawisz menu",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Klawisz, który otwiera i zamyka menu Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Także w sterowaniu Minecrafta, w sekcji Arctic. Esc przywraca domyślny klawisz.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.cosmetics": "Kosmetyki",
+  "mods.tile_size": "Rozmiar kafelków",
+  "mods.tile_small": "Mały",
+  "mods.tile_medium": "Średni",
+  "mods.tile_big": "Duży"
 }

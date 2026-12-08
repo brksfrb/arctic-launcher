@@ -100,5 +100,10 @@
   "looks.turning_shaders_off": "Désactivation des shaders…",
   "looks.undo": "Annuler",
   "looks.what_this_game_knows_about_looks_and_when_it": "Ce que ce jeu sait des looks, et sa dernière synchro.",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "Capes",
+  "looks.no_cape": "Pas de cape",
+  "looks.equipped": "Équipé",
+  "looks.in_a_world": "Rejoins un monde pour te voir",
+  "looks.slot_back": "Dos"
 }

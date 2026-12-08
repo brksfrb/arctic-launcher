@@ -580,7 +580,7 @@
   "mods.swapped_with_a_number_key_or_thrown_out_with": "用数字键交换，也不能用丢弃键扔出。",
   "mods.swing_while_blocking": "格挡时挥动",
   "mods.swing_while_eating_and_drinking": "进食和饮用时挥动",
-  "mods.switch_accounts_or_use_a_proxy": "切换账户，或使用代理",
+  "mods.switch_accounts_or_use_a_proxy": "切换账户",
   "mods.switches_it_on_and_off": "开启和关闭它",
   "mods.switches_the_overlay_on_and_off": "开启和关闭叠加层",
   "mods.tab_list": "Tab 列表",
@@ -774,9 +774,16 @@
   "mods.enchant_value.blast_protection": "爆炸伤害减少 {0}%",
   "mods.enchant_value.projectile_protection": "弹射物伤害减少 {0}%",
   "mods.enchant_value.piercing": "最多穿透 {0} 个目标",
+  "mods.recent": "最近",
+  "mods.armor_hider_detail": "在你的视角中隐藏。",
   "mods.menu_key": "菜单键",
   "mods.which_key_opens_and_closes_the_arctic_menu": "打开和关闭 Arctic 菜单的按键。",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "也可在 Minecraft 的控制设置中的 Arctic 分类里修改。按 Esc 恢复默认按键。",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.cosmetics": "装饰",
+  "mods.tile_size": "磁贴大小",
+  "mods.tile_small": "小",
+  "mods.tile_medium": "中",
+  "mods.tile_big": "大"
 }

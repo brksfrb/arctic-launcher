@@ -100,5 +100,10 @@
   "looks.turning_shaders_off": "Shaders uitschakelen…",
   "looks.undo": "Ongedaan maken",
   "looks.what_this_game_knows_about_looks_and_when_it": "Wat dit spel weet over looks, en wanneer het voor het laatst synchroniseerde.",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "Capes",
+  "looks.no_cape": "Geen cape",
+  "looks.equipped": "Uitgerust",
+  "looks.in_a_world": "Ga een wereld in om jezelf te zien",
+  "looks.slot_back": "Rug"
 }

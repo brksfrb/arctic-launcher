@@ -580,7 +580,7 @@
   "mods.swapped_with_a_number_key_or_thrown_out_with": "数字キーでの入れ替えも、捨てるキーでの投げ捨てもできません。",
   "mods.swing_while_blocking": "ガード中に振る",
   "mods.swing_while_eating_and_drinking": "飲食中に振る",
-  "mods.switch_accounts_or_use_a_proxy": "アカウントを切り替えるかプロキシを使う",
+  "mods.switch_accounts_or_use_a_proxy": "アカウントを切り替える",
   "mods.switches_it_on_and_off": "オン／オフを切り替えます",
   "mods.switches_the_overlay_on_and_off": "オーバーレイのオン／オフを切り替えます",
   "mods.tab_list": "Tabリスト",
@@ -774,9 +774,16 @@
   "mods.enchant_value.blast_protection": "爆発ダメージを{0}%軽減",
   "mods.enchant_value.projectile_protection": "飛び道具のダメージを{0}%軽減",
   "mods.enchant_value.piercing": "最大{0}体の対象を貫通",
+  "mods.recent": "最近",
+  "mods.armor_hider_detail": "自分の視点では非表示です。",
   "mods.menu_key": "メニューキー",
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arcticメニューを開閉するキーです。",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraftの操作設定のArcticにも表示されます。Escで初期のキーに戻ります。",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.cosmetics": "コスメティック",
+  "mods.tile_size": "タイルサイズ",
+  "mods.tile_small": "小",
+  "mods.tile_medium": "中",
+  "mods.tile_big": "大"
 }
