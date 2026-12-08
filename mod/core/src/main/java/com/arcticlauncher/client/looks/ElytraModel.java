@@ -55,13 +55,6 @@ public final class ElytraModel {
 	private static final int ART_U = 24;
 	private static final int ART_V = 2;
 
-	/**
-	 * The wings are lit like the cape at rest, which hangs 6 degrees off the body (vanilla's cape lift): the
-	 * face normals take that lean, so the two catch the same light.
-	 */
-	private static final float LEAN_SIN = (float) Math.sin(Math.toRadians(6));
-	private static final float LEAN_COS = (float) Math.cos(Math.toRadians(6));
-
 	private final List<Quad> quads = new ArrayList<Quad>();
 
 	/** Built last: it reads the constants above. */
@@ -146,13 +139,11 @@ public final class ElytraModel {
 	public void emit(Xform xf, int light, ElytraPose pose) {
 		Turn turn = new Turn(pose);
 		float[] p = new float[3];
-		float lean = LEAN_SIN * xf.normalDown();
 		for (int side = 1; side >= -1; side -= 2) {
 			for (Quad quad : quads) {
-				// Lit by the face's normal in the body's frame, not turned with the wing: the pose
-				// tilts the wing's faces away from the light, which made them dimmer than the cape
-				// on the same body. Only the left wing's x is mirrored; the lean is the cape's (above).
-				xf.normal(quad.nx * side, quad.ny * LEAN_COS - quad.nz * lean, quad.nz * LEAN_COS + quad.ny * lean);
+				// Lit like vanilla's elytra: the face normal turns with the wing, then by the pose.
+				turn.apply(quad.nx, quad.ny, quad.nz, side, false, p);
+				xf.normal(p[0], p[1], p[2]);
 				float nx = xf.x;
 				float ny = xf.y;
 				float nz = xf.z;
@@ -203,6 +194,19 @@ public final class ElytraModel {
 		final float nx, ny, nz;
 
 		Quad(float[] v, float nx, float ny, float nz) {
+			// Wind the corners counter-clockwise seen from the side the normal points to, as vanilla's boxes
+			// are. Two-sided lighting (the games' entity shaders, fixed-function GL) lights a clockwise face by
+			// the flipped normal, which left the painted side dark whenever it turned up, as when gliding.
+			float ax = v[5] - v[0], ay = v[6] - v[1], az = v[7] - v[2];
+			float bx = v[10] - v[5], by = v[11] - v[6], bz = v[12] - v[7];
+			float gx = ay * bz - az * by, gy = az * bx - ax * bz, gz = ax * by - ay * bx;
+			if (gx * nx + gy * ny + gz * nz < 0) {
+				float[] r = new float[20];
+				for (int i = 0; i < 4; i++) {
+					System.arraycopy(v, (3 - i) * 5, r, i * 5, 5);
+				}
+				v = r;
+			}
 			this.v = v;
 			this.nx = nx;
 			this.ny = ny;
