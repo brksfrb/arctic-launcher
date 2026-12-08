@@ -785,5 +785,10 @@
   "mods.tile_size": "Dimensione riquadri",
   "mods.tile_small": "Piccolo",
   "mods.tile_medium": "Medio",
-  "mods.tile_big": "Grande"
+  "mods.tile_big": "Grande",
+  "mods.settings_hint": "Le impostazioni di Arctic Client: layout, stile del menu, tasti e connessione.",
+  "mods.layout": "Layout",
+  "mods.controls": "Comandi",
+  "mods.connection": "Connessione",
+  "mods.command_palette_hint": "Ctrl+K apre una ricerca di mod, server e amici."
 }

@@ -60,12 +60,28 @@ public final class Menus {
 		if (MenuFrame.COSMETICS.equals(id)) {
 			return new TabPage(new CosmeticsTab(), cosmetics(), from);
 		}
+		if (opensSettings(id)) {
+			return settingsPage(from);
+		}
 		for (Mod m : ModCatalog.all()) {
 			if (m.id.equals(id)) {
 				return pageFor(m, from);
 			}
 		}
 		return new ModsScreen();
+	}
+
+	/** Ids that open the client's Settings page: its own, and the old cards whose settings moved there. */
+	private static final java.util.Set<String> SETTINGS_IDS = new java.util.HashSet<String>(java.util.Arrays.asList(
+			MenuFrame.SETTINGS, "style", "menukey", "palette", "mojangblocklist"));
+
+	static boolean opensSettings(String id) {
+		return SETTINGS_IDS.contains(id);
+	}
+
+	/** The client's Settings page (Layout, Menu Style, Controls, Connection), whose back arrow returns to {@code from}. */
+	static Page settingsPage(Page from) {
+		return new TabPage(new SettingsTab(), settings(), from);
 	}
 
 	public static void open(String id) {
@@ -122,6 +138,12 @@ public final class Menus {
 	/** The Cosmetics page's header (not a card in the catalog: the sidebar button opens it). */
 	private static Mod cosmetics() {
 		return new Mod(MenuFrame.COSMETICS, com.arcticlauncher.client.Lang.t("mods.cosmetics"), "", "looks", Mod.Category.CLIENT, "");
+	}
+
+	/** The Settings page's header (opened from the sidebar button, not a card in the catalog). */
+	static Mod settings() {
+		return new Mod(MenuFrame.SETTINGS, com.arcticlauncher.client.Lang.t("mods.settings"),
+				com.arcticlauncher.client.Lang.t("mods.settings_hint"), "settings", Mod.Category.CLIENT, "");
 	}
 
 	static Page pageFor(Mod m, Page from) {

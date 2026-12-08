@@ -34,7 +34,7 @@ final class ModsScreen extends Page {
 	private static Mod.Category category = Mod.Category.ALL;
 	private static String hudGroup = "mods.hud_group.all";
 
-	private final TextField search = new TextField(Lang.t("mods.search_mods"), 32, TextField.ANY);
+	private final TextField search = new TextField(Lang.t("mods.search_mods"), 32, TextField.ANY).clearable();
 	private final List<KeyButton> keys = new ArrayList<>();
 	/** The page that opened this one (Edit HUD, the hub…): Escape returns there; null closes the menu. */
 	private final Page back;
@@ -149,7 +149,7 @@ final class ModsScreen extends Page {
 	}
 
 	static int columns(int gridW) {
-		return columns(gridW, 1);
+		return columns(gridW, com.arcticlauncher.client.config.ClientConfig.TILE_MEDIUM);
 	}
 
 	private Host host() {

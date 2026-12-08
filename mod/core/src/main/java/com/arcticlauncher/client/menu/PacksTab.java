@@ -64,7 +64,7 @@ final class PacksTab implements MenuTab {
 	/** What you've set (on packs, top first); null = nothing changed yet. */
 	private static List<String> pending;
 
-	private final TextField search = new TextField(Lang.t("looks.search_modrinth_packs"), MAX_QUERY, TextField.ANY);
+	private final TextField search = new TextField(Lang.t("looks.search_modrinth_packs"), MAX_QUERY, TextField.ANY).clearable();
 	/** A new group's name, typed before its first pack's Group button is clicked. */
 	private final TextField newGroup = new TextField(Lang.t("looks.new_group_name"), 24, TextField.ANY);
 	private PackGroups groups;

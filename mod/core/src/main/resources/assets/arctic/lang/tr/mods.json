@@ -785,5 +785,10 @@
   "mods.tile_size": "Karo boyutu",
   "mods.tile_small": "Küçük",
   "mods.tile_medium": "Orta",
-  "mods.tile_big": "Büyük"
+  "mods.tile_big": "Büyük",
+  "mods.settings_hint": "Arctic Client'ın kendi ayarları: düzen, menü stili, tuşlar ve bağlantı.",
+  "mods.layout": "Düzen",
+  "mods.controls": "Kontroller",
+  "mods.connection": "Bağlantı",
+  "mods.command_palette_hint": "Ctrl+K modlar, sunucular ve arkadaşlar için bir arama açar."
 }

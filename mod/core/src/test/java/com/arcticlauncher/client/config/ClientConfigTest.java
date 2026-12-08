@@ -20,6 +20,23 @@ class ClientConfigTest {
 	}
 
 	@Test
+	void tileSizeDefaultsToBigAndMigratesTheOldMediumDefaultOnce() throws Exception {
+		assertEquals(ClientConfig.TILE_BIG, ClientConfig.load(dir.toFile()).modTileSize);
+		assertEquals(ClientConfig.TILE_BIG, load("{}").modTileSize);
+		// Saved while Medium was the default: can't tell a pick from the default, so Big once.
+		assertEquals(ClientConfig.TILE_BIG, load("{\"modTileSize\":1}").modTileSize);
+		// Small could only have been picked: kept.
+		assertEquals(0, load("{\"modTileSize\":0}").modTileSize);
+		ClientConfig c = load("{\"modTileSize\":1}");
+		c.pickTileSize(ClientConfig.TILE_MEDIUM);
+		assertEquals(null, c.save());
+		ClientConfig again = ClientConfig.load(dir.toFile());
+		assertEquals(ClientConfig.TILE_MEDIUM, again.modTileSize);
+		assertTrue(again.modTileSizeChosen);
+		assertEquals(ClientConfig.TILE_BIG, load("{\"modTileSize\":9}").modTileSize);
+	}
+
+	@Test
 	void chatCopyDefaultsOnForOldConfigsAndPersistsOff() throws Exception {
 		assertTrue(ClientConfig.load(dir.toFile()).chatCopy);
 		ClientConfig c = load("{}");

@@ -785,5 +785,10 @@
   "mods.tile_size": "Rozmiar kafelków",
   "mods.tile_small": "Mały",
   "mods.tile_medium": "Średni",
-  "mods.tile_big": "Duży"
+  "mods.tile_big": "Duży",
+  "mods.settings_hint": "Ustawienia samego Arctic Client: układ, styl menu, klawisze i połączenie.",
+  "mods.layout": "Układ",
+  "mods.controls": "Sterowanie",
+  "mods.connection": "Połączenie",
+  "mods.command_palette_hint": "Ctrl+K otwiera wyszukiwanie modów, serwerów i znajomych."
 }

@@ -785,5 +785,10 @@
   "mods.tile_size": "磁贴大小",
   "mods.tile_small": "小",
   "mods.tile_medium": "中",
-  "mods.tile_big": "大"
+  "mods.tile_big": "大",
+  "mods.settings_hint": "Arctic Client 自身的设置：布局、菜单样式、按键和连接。",
+  "mods.layout": "布局",
+  "mods.controls": "控制",
+  "mods.connection": "连接",
+  "mods.command_palette_hint": "Ctrl+K 打开模组、服务器和好友搜索。"
 }
