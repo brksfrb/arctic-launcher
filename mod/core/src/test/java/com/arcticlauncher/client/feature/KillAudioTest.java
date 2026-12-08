@@ -47,6 +47,12 @@ class KillAudioTest {
 		assertNull(KillAudio.resolveTrack(dir, "", new Random(0)));
 		assertNull(KillAudio.resolveTrack(dir, "../boss.mp3", new Random(0)));
 		assertNull(KillAudio.resolveTrack(dir, "missing.wav", new Random(0)));
+		assertNull(KillAudio.resolveTrack(dir, "..", new Random(0)));
+		assertNull(KillAudio.resolveTrack(dir, "sub/boss.mp3", new Random(0)));
+		assertNull(KillAudio.resolveTrack(dir, "..\\boss.mp3", new Random(0)));
+		assertNull(KillAudio.resolveTrack(dir, new File(dir, "boss.mp3").getAbsolutePath(), new Random(0)));
+		Files.write(dir.toPath().resolve("a..b.mp3"), new byte[] {1});
+		assertEquals("a..b.mp3", KillAudio.resolveTrack(dir, "a..b.mp3", new Random(0)).getName());
 		assertEquals("boss.mp3", KillAudio.resolveTrack(dir, "boss.mp3", new Random(0)).getName());
 
 		File picked = KillAudio.resolveTrack(dir, KillAudio.RANDOM_TRACK, new Random(42));

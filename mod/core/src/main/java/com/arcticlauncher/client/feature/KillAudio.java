@@ -116,11 +116,21 @@ public final class KillAudio {
 			int pick = rng == null ? 0 : rng.nextInt(tracks.length);
 			return new File(dir, tracks[pick]);
 		}
-		if (setting.contains("/") || setting.contains("\\") || setting.contains("..")) {
+		if (setting.indexOf('/') >= 0 || setting.indexOf('\\') >= 0 || setting.indexOf('\0') >= 0
+				|| setting.equals(".") || setting.equals("..")) {
 			return null;
 		}
-		File candidate = new File(dir, setting);
-		return candidate.isFile() && isSupportedAudioFile(candidate.getName()) ? candidate : null;
+		try {
+			java.nio.file.Path base = dir.toPath().toAbsolutePath().normalize();
+			java.nio.file.Path resolved = base.resolve(setting).normalize();
+			if (!resolved.startsWith(base) || !base.equals(resolved.getParent())) {
+				return null;
+			}
+			File candidate = new File(dir, setting);
+			return candidate.isFile() && isSupportedAudioFile(candidate.getName()) ? candidate : null;
+		} catch (java.nio.file.InvalidPathException e) {
+			return null;
+		}
 	}
 
 	/** Copy a user-selected track into {@code dir}; rejects oversized files and silent overwrites. */
