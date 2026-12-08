@@ -610,7 +610,7 @@ public final class LightOverlay {
 
 	/** For the self-tests: cached sections, sections read and the time spent, blocks in the mesh. */
 	public String status() {
-		return statCells + " spots, sky darkness " + meshDark + ", " + sections.size() + " sections cached, " + statReads + " reads in " + (statNanos / 1000) / 1000f + " ms";
+		return statCells + " spots, sky darkness " + meshDark + ", " + sections.size() + " sections cached, " + statReads + " reads in " + (statNanos / 1000) / 1000f + " ms"; // i18n-ignore: self-test log line, never shown
 	}
 
 	// ---- geometry ----
