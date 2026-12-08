@@ -426,6 +426,10 @@ public final class ArcticClient {
 			return;
 		}
 		CONTROLLER.frame(platform, config.controller, seconds, screenOpen, platform.inWorld());
+		if (platform.inWorld()) {
+			// The Light key is read every frame, so the overlay shows (from its cache) on the frame it's pressed.
+			LIGHT_OVERLAY.frame(platform, config, screenOpen);
+		}
 	}
 
 	private static int lookPrefetchTicks;

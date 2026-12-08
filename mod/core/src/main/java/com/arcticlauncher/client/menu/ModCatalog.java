@@ -101,16 +101,6 @@ final class ModCatalog {
 		}
 	}
 
-	/** The "Light" HUD widget (the old readout), or null. */
-	private static HudWidget lightReadout() {
-		for (HudWidget w : ArcticClient.hud().widgets()) {
-			if ("light".equals(w.id)) {
-				return w;
-			}
-		}
-		return null;
-	}
-
 	static List<Mod> all() {
 		final ClientConfig c = ArcticClient.config();
 		Platform p = ArcticClient.platform();
@@ -183,7 +173,9 @@ final class ModCatalog {
 			for (Mod existing : out) {
 				// Merge semantic pairs by stable ids so the card set is the same in every locale.
 				if (("scoreboard".equals(w.id) && "scoreboard".equals(existing.id))
-						|| ("held".equals(w.id) && "helditem".equals(existing.id) && p.hasScreenHooks())) feature = existing;
+						|| ("held".equals(w.id) && "helditem".equals(existing.id) && p.hasScreenHooks())
+						// "Light": the ground overlay and the crosshair readout are one page.
+						|| ("light".equals(w.id) && "lightoverlay".equals(existing.id))) feature = existing;
 			}
 			if (feature == null) {
 				out.add(m);
@@ -195,7 +187,7 @@ final class ModCatalog {
 				feature.keywords += " " + m.name + " " + m.description + " " + m.keywords;
 				feature.settings((host, f) -> {
 					if (appearance != null) appearance.build(host, f);
-					f.section(w.name);
+					f.section("light".equals(w.id) ? Lang.t("mods.light_readout") : w.name);
 					f.toggle(Lang.t("mods.show"), w.description, () -> slot.enabled, on -> slot.enabled = on);
 					f.key(Lang.t("mods.toggle_key"), w.description, Form.key(() -> ToggleKeys.get(m), key -> ToggleKeys.set(m, key)));
 					hudSettings.build(host, f);
@@ -657,22 +649,21 @@ final class ModCatalog {
 					.toggle(() -> c.chunkBorders, on -> c.chunkBorders = on));
 		}
 		if (p.lightOverlayWorks()) {
-			out.add(new Mod("lightoverlay", Lang.t("mods.light_overlay"), Lang.t("mods.marks_the_ground_where_hostile_mobs_can"),
-					"target", Category.GAMEPLAY, "light level lighty spawn mob spawning dark cave lit")
+			// "Light": where mobs can spawn shown on the ground (like Lighty), with the crosshair readout (the "Light" HUD
+			// widget, merged into this page below) and the F7 key.
+			out.add(new Mod("lightoverlay", Lang.t("mods.light"), Lang.t("mods.light_levels_on_the_ground_where_mobs_can_spawn"),
+					"target", Category.GAMEPLAY, "light level lighty overlay spawn mob spawning dark cave lit torch readout ground")
 					.toggle(() -> c.lightOverlay, on -> c.lightOverlay = on)
+					.ownToggleKey()
 					.settings((host, f) -> {
-						f.section(Lang.t("mods.overlay"));
-						f.note(Lang.t("mods.red_mobs_spawn_here_now_yellow_only_at_night"));
-						f.slider(Lang.t("mods.range"), () -> c.lightRange, v -> c.lightRange = (int) v, 4, 32, 1, "%.0f");
-						f.choice(Lang.t("mods.style"), Lang.all(com.arcticlauncher.client.feature.LightOverlay.STYLES), () -> c.lightStyle, i -> c.lightStyle = i);
+						f.section(Lang.t("mods.on_the_ground"));
+						f.toggle(Lang.t("mods.show_on_ground"), Lang.t("mods.red_mobs_can_spawn_now_orange_at_night_green"), () -> c.lightOverlay,
+								on -> c.lightOverlay = on);
+						lightOverlayOptions(f, c);
 						f.toggle(Lang.t("mods.show_safe_blocks"), Lang.t("mods.green_markers_where_mobs_cant_spawn"), () -> c.lightShowSafe, on -> c.lightShowSafe = on);
+						f.toggle(Lang.t("mods.only_show_spawnable"), Lang.t("mods.only_red_no_orange_or_green"), () -> c.lightOnlySpawnable,
+								on -> c.lightOnlySpawnable = on);
 						f.key(Lang.t("mods.toggle_key"), Lang.t("mods.switches_the_overlay_on_and_off"), Form.key(() -> c.lightKey, k -> c.lightKey = k));
-						f.section(Lang.t("mods.readout"));
-						HudWidget readout = lightReadout();
-						if (readout != null) {
-							final HudSlot slot = ArcticClient.hud().slot(readout);
-							f.toggle(Lang.t("mods.light_readout"), Lang.t("mods.keep_the_light_8_sky_0_line_on_screen"), () -> slot.enabled, on -> slot.enabled = on);
-						}
 					}));
 		}
 		out.add(new Mod("enchantdescriptions", Lang.t("mods.enchant_descriptions"),
@@ -1012,5 +1003,40 @@ final class ModCatalog {
 			}
 		}
 		return -1;
+	}
+
+	/** The Light page's style, look and range rows. */
+	private static void lightOverlayOptions(Form f, ClientConfig c) {
+		final int[] order = com.arcticlauncher.client.feature.LightOverlay.STYLE_ORDER;
+		String[] names = new String[order.length];
+		for (int i = 0; i < order.length; i++) {
+			names[i] = Lang.t(com.arcticlauncher.client.feature.LightOverlay.STYLES[order[i]]);
+		}
+		f.cycle(Lang.t("mods.style"), names, () -> optionIndex(order, c.lightStyle), i -> c.lightStyle = order[i]);
+		if (c.lightStyle == com.arcticlauncher.client.feature.LightOverlay.CARPET) {
+			f.slider(Lang.t("mods.carpet_opacity"), () -> c.lightCarpetAlpha, v -> c.lightCarpetAlpha = (int) Math.round(v),
+					com.arcticlauncher.client.feature.LightOverlay.MIN_ALPHA, com.arcticlauncher.client.feature.LightOverlay.MAX_ALPHA, 5, "%.0f%%");
+		}
+		final int[] ranges = com.arcticlauncher.client.feature.LightOverlay.RANGES;
+		f.choice(Lang.t("mods.range"), numbers(ranges), () -> optionIndex(ranges, c.lightRange), i -> c.lightRange = ranges[i]);
+		final int[] verticals = com.arcticlauncher.client.feature.LightOverlay.VERTICALS;
+		f.choice(Lang.t("mods.up_and_down"), numbers(verticals), () -> optionIndex(verticals, c.lightVertical), i -> c.lightVertical = verticals[i]);
+	}
+
+	private static String[] numbers(int[] values) {
+		String[] out = new String[values.length];
+		for (int i = 0; i < values.length; i++) {
+			out[i] = String.valueOf(values[i]);
+		}
+		return out;
+	}
+
+	private static int optionIndex(int[] values, int v) {
+		for (int i = 0; i < values.length; i++) {
+			if (values[i] == v) {
+				return i;
+			}
+		}
+		return 0;
 	}
 }
