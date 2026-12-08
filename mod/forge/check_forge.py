@@ -8,6 +8,8 @@ so this checks what can be: every mixin INVOKE target that is Forge's own (net/m
 exist, with that exact descriptor, in the pinned Forge jar; and the 1.7 item position mixin must be the
 Forge flavour (hooked at ForgeHooksClient.handleCameraTransforms), never the vanilla-call one that crashed
 Forge at startup because Forge's RenderItem has no such calls ("Critical injection failure ... 0/1").
+It also checks that every @Shadow field was renamed to its SRG name: Mixin looks shadows up by name at
+runtime (no refmap), so a field left with its Yarn name fails only when Forge applies the mixin in game.
 """
 import os
 import re
@@ -43,6 +45,33 @@ def srg_classes():
     return dict(line.split()[1:3] for line in lines if line.startswith("CL: "))
 
 
+def srg_fields():
+    """SRG class -> its SRG field names, and every SRG field name (joined.srg has no field types)."""
+    with zipfile.ZipFile(SRG_ZIP) as z:
+        lines = z.read("joined.srg").decode().splitlines()
+    by_class = {}
+    for line in lines:
+        if line.startswith("FD: "):
+            owner, name = line.split()[2].rsplit("/", 1)
+            by_class.setdefault(owner, set()).add(name)
+    return by_class, set().union(*by_class.values())
+
+
+def shadow_fields(text):
+    """(name, descriptor) of each @Shadow field in a javap -v -p listing."""
+    found = []
+    for block in text.split("\n\n"):
+        m = re.search(r"^  [\w$.<>\[\], ]*?([\w$]+);\n    descriptor: (\S+)\n", block, re.M)
+        if m and "org.spongepowered.asm.mixin.Shadow" in block and "(" not in m.group(2):
+            found.append((m.group(1), m.group(2)))
+    return found
+
+
+def mixin_targets(text):
+    m = re.search(r"org\.spongepowered\.asm\.mixin\.Mixin\(\s*value=\[([^\]]*)\]", text)
+    return re.findall(r"L([\w/$]+);", m.group(1)) if m else []
+
+
 def to_srg(desc, classes):
     return re.sub(r"L([\w/$]+);", lambda m: "L" + classes.get(m.group(1), m.group(1)) + ";", desc)
 
@@ -56,11 +85,24 @@ def main():
         z.extractall(tmp, mixins)
         forge_targets = set()
         by_class = {}
+        fields_of, all_fields = srg_fields()
+        shadows = 0
         for name in mixins:
             text = javap("-v", "-p", str(Path(tmp) / name))
             targets = re.findall(r'target="(L[\w/$]+;[\w<>$]+\([^"]*)"', text)
             by_class[name.rsplit("/", 1)[1][:-6]] = targets
             forge_targets.update(t for t in targets if t.startswith("Lnet/minecraftforge/"))
+            owners = mixin_targets(text)
+            for field, desc in shadow_fields(text):
+                shadows += 1
+                name = field[len("shadow$"):] if field.startswith("shadow$") else field
+                if any(name in fields_of.get(owner, ()) for owner in owners):
+                    continue
+                if name not in all_fields:
+                    # Not an SRG field name at all: tiny-remapper left the Yarn name, Forge can't find it.
+                    bad(f"{name}: @Shadow field {field} {desc} was not remapped to SRG (targets {owners})")
+                # Else an SRG field of another class: inherited by the target (Entity's x in a
+                # PlayerEntity mixin); joined.srg has no class hierarchy to check that further.
     classes = srg_classes()
     for target in sorted(forge_targets):
         owner, rest = target[1:].split(";", 1)
@@ -76,7 +118,7 @@ def main():
         bad("OldItemPositionMixin in the Forge jar is not the Forge flavour (no ForgeHooksClient.handleCameraTransforms hook)")
     elif any("isNegativeScale" in t or "ModelTransformation;apply" in t or "func_183005_a" in t or "func_181689_a" in t for t in item):
         bad("OldItemPositionMixin in the Forge jar still targets vanilla transform calls Forge's RenderItem lacks")
-    print(f"forge check: {len(forge_targets)} Forge-owned mixin target(s) checked in {jar.name}")
+    print(f"forge check: {len(forge_targets)} Forge-owned mixin target(s), {shadows} @Shadow field(s) checked in {jar.name}")
     sys.exit(1 if problems else 0)
 
 

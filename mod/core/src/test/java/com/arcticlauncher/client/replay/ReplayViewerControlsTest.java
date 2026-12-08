@@ -75,6 +75,26 @@ class ReplayViewerControlsTest {
 		} finally { viewer.end(); }
 	}
 
+	@Test void theEndOfTheRecordingPausesWithTheClockFrozenAndControlsStillWork() throws Exception {
+		ReplayViewer viewer = viewer();
+		try {
+			viewer.togglePause(); // playing
+			viewer.seek(viewer.duration() - 100); viewer.frame();
+			field(ReplayViewer.class, "lastFrame").setLong(viewer, System.nanoTime() - 200_000_000L);
+			viewer.frame();
+			assertTrue(viewer.paused(), "playback stops at the end");
+			assertEquals(viewer.duration(), viewer.time());
+			assertTrue(ReplayClock.active());
+			assertTrue(ReplayClock.frozen(), "the world stands still at the end; old versions keep ticking for input");
+			viewer.togglePause();
+			viewer.frame();
+			assertFalse(viewer.paused(), "play at the end starts over");
+			assertTrue(viewer.time() < 1000);
+			assertFalse(ReplayClock.frozen());
+		} finally { viewer.end(); }
+		assertFalse(ReplayClock.active());
+	}
+
 	private static Field field(Class<?> type, String name) throws Exception {
 		Field field = type.getDeclaredField(name); field.setAccessible(true); return field;
 	}
