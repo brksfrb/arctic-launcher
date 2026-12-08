@@ -157,5 +157,6 @@
   "nav.whats_new": "新機能",
   "nav.your_text_is_still_here": "{e}。入力した文章はそのまま残っています。",
   "nav.youre_on_the_latest_version": "最新バージョンです。",
-  "nav.internal_test_build": "社内テストビルド"
+  "nav.internal_test_build": "社内テストビルド",
+  "nav.discover": "見つける"
 }

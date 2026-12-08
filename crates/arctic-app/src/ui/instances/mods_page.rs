@@ -4,7 +4,6 @@ use arctic_core::instances::Instance;
 use arctic_core::mods::{self, ModFile};
 use eframe::egui::{self, CornerRadius, RichText, Sense, vec2};
 
-use super::InstancePage;
 use crate::app::ArcticApp;
 use crate::art::icons::{self, Icon};
 use crate::motion::format_bytes;
@@ -60,7 +59,8 @@ impl ArcticApp {
                     && widgets::button(ui, p, Some(Icon::Plus), t!("instances.add_mods"), true)
                         .clicked()
                 {
-                    self.inst.page = InstancePage::Browse;
+                    let section = super::hub::Section::Mods;
+                    self.open_hub_for(&instance.id, section, ui.input(|i| i.time));
                 }
                 if !builtin
                     && widgets::button(
@@ -481,6 +481,11 @@ impl ArcticApp {
 pub(super) fn mod_icon(ui: &mut egui::Ui, app: &mut ArcticApp, url: Option<&str>) {
     let p = app.palette();
     let uri = url.and_then(|u| app.icon_uri(u));
+    paint_mod_icon(ui, p, uri);
+}
+
+/// [`mod_icon`] for an icon already looked up (so a row can draw it without borrowing the app).
+pub(super) fn paint_mod_icon(ui: &mut egui::Ui, p: &crate::theme::Palette, uri: Option<String>) {
     match uri {
         Some(uri) => {
             ui.add(

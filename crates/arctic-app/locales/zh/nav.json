@@ -157,5 +157,6 @@
   "nav.whats_new": "新变化",
   "nav.your_text_is_still_here": "{e}。你的文字还在。",
   "nav.youre_on_the_latest_version": "你已经是最新版本。",
-  "nav.internal_test_build": "内部测试版"
+  "nav.internal_test_build": "内部测试版",
+  "nav.discover": "发现"
 }
