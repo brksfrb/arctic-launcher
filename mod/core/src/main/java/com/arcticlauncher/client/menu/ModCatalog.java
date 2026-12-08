@@ -1072,23 +1072,36 @@ final class ModCatalog {
 				Lang.t("mods.audio_files"),
 				soundsDir,
 				new String[] {"mp3", "wav", "ogg"},
-				chosen -> {
-					try {
-						java.io.File imported = KillAudio.importTrack(chosen, soundsDir);
-						c.killSong = imported.getName();
-						ArcticClient.saveConfig();
-						host.rebuild();
-						Notices.post(imported.getName(), Lang.t("mods.song_uploaded"));
-					} catch (IllegalArgumentException e) {
-						Notices.post(chosen.getName(), Lang.t("mods.invalid_sound_file"));
-					} catch (Exception e) {
-						Notices.post(chosen.getName(), Lang.t("mods.upload_failed"));
-					}
-				},
+				chosen -> importKillSound(c, chosen, soundsDir, host, false),
 				() -> {
 					FolderOpener.open(soundsDir);
 					Notices.post(Lang.t("mods.custom_kill_song"), Lang.t("mods.no_file_picker"));
 				});
+	}
+
+	private static void importKillSound(
+			final ClientConfig c, final java.io.File chosen, final java.io.File soundsDir,
+			final Host host, boolean overwrite) {
+		try {
+			java.io.File imported = KillAudio.importTrack(chosen, soundsDir, overwrite);
+			c.killSong = imported.getName();
+			ArcticClient.saveConfig();
+			host.rebuild();
+			Notices.post(imported.getName(), Lang.t("mods.song_uploaded"));
+		} catch (KillAudio.FileTooLargeException e) {
+			Notices.post(chosen.getName(), Lang.t("mods.upload_too_large"));
+		} catch (KillAudio.TrackExistsException e) {
+			Notices.post(
+					chosen.getName(),
+					Lang.t("mods.song_exists_replace"),
+					null, 0, 0,
+					Lang.t("mods.replace"),
+					() -> importKillSound(c, chosen, soundsDir, host, true));
+		} catch (IllegalArgumentException e) {
+			Notices.post(chosen.getName(), Lang.t("mods.invalid_sound_file"));
+		} catch (Exception e) {
+			Notices.post(chosen.getName(), Lang.t("mods.upload_failed"));
+		}
 	}
 
 	private static int indexOf(int[] values, int v) {

@@ -183,25 +183,28 @@ class CombatFxTest {
 	}
 
 	@Test
-	void killSpawnsDeathEffectAtTargetDeathPositionAndRespectsPlayersOnly() {
+	void killSpawnsDeathEffectForPlayersOnlyWhilePreservingBuiltinKillSound() {
 		CombatFx fx = new CombatFx();
 		ClientConfig c = on();
 		c.killEffect = 5;
 		c.killEffectColor = 0xFF5CE1E6;
 		c.killEffectIntensity = 150;
 		c.killSound = 3;
+		c.killSongVolume = 25;
 		c.killEffectPlayersOnly = true;
 		Platform p = platform();
 
-		// Non-player entity death is skipped when killEffectPlayersOnly is enabled.
+		// Built-in kill sound still plays at its fixed 0.8f volume for mobs even when effects target players only.
 		targetPlayer = false;
 		fx.hit(c, p);
 		dead = true;
 		fx.tick(c, p);
 		assertTrue(effects.isEmpty());
-		assertTrue(sounds.isEmpty());
+		assertEquals(1, sounds.size());
+		assertEquals("3@0.8", sounds.get(0));
 
-		// Player death triggers both effect at death coordinates and configured kill audio.
+		// Player death triggers both custom effect at death coordinates and built-in kill sound at 0.8f.
+		sounds.clear();
 		dead = false;
 		targetPlayer = true;
 		fx.hit(c, p);
@@ -210,6 +213,7 @@ class CombatFxTest {
 		assertEquals(1, effects.size());
 		assertTrue(effects.get(0).startsWith("5:" + 0xFF5CE1E6 + ":150@10.5,64.0,-5.25"));
 		assertEquals(1, sounds.size());
+		assertEquals("3@0.8", sounds.get(0));
 	}
 
 	@Test

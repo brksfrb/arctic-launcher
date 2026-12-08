@@ -786,7 +786,7 @@
   "mods.kill_effects": "처치 효과",
   "mods.kill_song": "트랙",
   "mods.kill_song.built_in": "기본 효과음",
-  "mods.kill_song.full": "전체",
+  "mods.kill_song.full": "전체 (최대 3분)",
   "mods.kill_song.random": "무작위",
   "mods.kill_song_length": "재생 길이",
   "mods.kill_songs_folder": "음악 폴더",
@@ -803,5 +803,10 @@
   "mods.song_uploaded": "효과음을 추가하고 선택했습니다.",
   "mods.invalid_sound_file": ".mp3, .wav 또는 .ogg 파일을 선택하세요.",
   "mods.upload_failed": "오디오 파일을 복사하지 못했습니다.",
-  "mods.no_file_picker": "zenity 또는 kdialog를 설치하거나 kill-sounds 폴더에 직접 넣으세요."
+  "mods.no_file_picker": "zenity 또는 kdialog를 설치하거나 kill-sounds 폴더에 직접 넣으세요.",
+  "mods.download_ffmpeg": "FFmpeg 받기",
+  "mods.audio_unavailable": "이 Java 환경에서는 사용자 킬 오디오를 지원하지 않습니다.",
+  "mods.upload_too_large": "파일이 너무 큽니다 (최대 25 MB).",
+  "mods.song_exists_replace": "kill-sounds에 이미 있습니다. 덮어쓸까요?",
+  "mods.replace": "덮어쓰기"
 }

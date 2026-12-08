@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -152,19 +153,9 @@ public final class FilePicker {
 		File out = File.createTempFile("arctic-pick-", ".txt");
 		File script = File.createTempFile("arctic-pick-", ".vbs");
 		try {
-			String psFilter = buildWindowsFilter(filterLabel, extensions).replace("'", "''");
-			String psTitle = (title == null ? "" : title).replace("'", "''");
-			String psInit = (initialDir != null && initialDir.isDirectory())
-					? "$d.InitialDirectory = '" + initialDir.getAbsolutePath().replace("'", "''") + "'; " : ""; // i18n-ignore
-			String ps = "powershell -NoProfile -NonInteractive -STA -Command \"" // i18n-ignore
-					+ "Add-Type -AssemblyName System.Windows.Forms; " // i18n-ignore
-					+ "$d = New-Object System.Windows.Forms.OpenFileDialog; " // i18n-ignore
-					+ "$d.Title = '" + psTitle + "'; "
-					+ "$d.Filter = '" + psFilter + "'; " // i18n-ignore
-					+ psInit
-					+ "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { " // i18n-ignore
-					+ "[System.IO.File]::WriteAllText('" + out.getAbsolutePath().replace("'", "''") + "', $d.FileName, [System.Text.Encoding]::UTF8) }\""; // i18n-ignore
-			String vbs = "WScript.Quit CreateObject(\"WScript.Shell\").Run(\"" + ps.replace("\"", "\"\"") + "\", 0, True)\r\n"; // i18n-ignore
+			String initPath = (initialDir != null && initialDir.isDirectory()) ? initialDir.getAbsolutePath() : null;
+			String ps = buildWindowsCommand(title, filterLabel, initPath, extensions, out.getAbsolutePath());
+			String vbs = buildWindowsVbs(ps);
 			byte[] text = vbs.getBytes(StandardCharsets.UTF_16LE);
 			byte[] withBom = new byte[text.length + 2];
 			withBom[0] = (byte) 0xFF;
@@ -187,6 +178,38 @@ public final class FilePicker {
 				script.deleteOnExit();
 			}
 		}
+	}
+
+	static String buildWindowsPowerShellScript(
+			String title, String filterLabel, String initialDirPath, String[] extensions, String outPath) {
+		String psFilter = psSingleQuote(buildWindowsFilter(filterLabel, extensions));
+		String psTitle = psSingleQuote(title == null ? "" : title);
+		String psOut = psSingleQuote(outPath == null ? "" : outPath);
+		String psInit = (initialDirPath != null && !initialDirPath.isEmpty())
+				? "$d.InitialDirectory = '" + psSingleQuote(initialDirPath) + "'; " : ""; // i18n-ignore
+		return "Add-Type -AssemblyName System.Windows.Forms; " // i18n-ignore
+				+ "$d = New-Object System.Windows.Forms.OpenFileDialog; " // i18n-ignore
+				+ "$d.Title = '" + psTitle + "'; "
+				+ "$d.Filter = '" + psFilter + "'; " // i18n-ignore
+				+ psInit
+				+ "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { " // i18n-ignore
+				+ "[System.IO.File]::WriteAllText('" + psOut + "', $d.FileName, [System.Text.Encoding]::UTF8) }"; // i18n-ignore
+	}
+
+	static String buildWindowsCommand(
+			String title, String filterLabel, String initialDirPath, String[] extensions, String outPath) {
+		String psBody = buildWindowsPowerShellScript(title, filterLabel, initialDirPath, extensions, outPath);
+		String encoded = Base64.getEncoder().encodeToString(psBody.getBytes(StandardCharsets.UTF_16LE));
+		return "powershell -NoProfile -NonInteractive -STA -EncodedCommand " + encoded; // i18n-ignore
+	}
+
+	static String buildWindowsVbs(String command) {
+		String escaped = (command == null ? "" : command).replace("\"", "\"\"");
+		return "WScript.Quit CreateObject(\"WScript.Shell\").Run(\"" + escaped + "\", 0, True)\r\n"; // i18n-ignore
+	}
+
+	private static String psSingleQuote(String value) {
+		return value.replace("'", "''");
 	}
 
 	private static String runTool(List<String> command) throws IOException, InterruptedException {

@@ -786,7 +786,7 @@
   "mods.kill_effects": "Kill-effecten",
   "mods.kill_song": "Nummer",
   "mods.kill_song.built_in": "Standaardgeluid",
-  "mods.kill_song.full": "Heel",
+  "mods.kill_song.full": "Heel (max. 3m)",
   "mods.kill_song.random": "Willekeurig",
   "mods.kill_song_length": "Speelduur",
   "mods.kill_songs_folder": "Muziekmap",
@@ -803,5 +803,10 @@
   "mods.song_uploaded": "Geluid toegevoegd en geselecteerd.",
   "mods.invalid_sound_file": "Kies een .mp3-, .wav- of .ogg-bestand.",
   "mods.upload_failed": "Kon dat geluidsbestand niet kopiëren.",
-  "mods.no_file_picker": "Installeer zenity of kdialog, of plaats bestanden in kill-sounds."
+  "mods.no_file_picker": "Installeer zenity of kdialog, of plaats bestanden in kill-sounds.",
+  "mods.download_ffmpeg": "FFmpeg laden",
+  "mods.audio_unavailable": "Aangepaste kill-audio wordt niet ondersteund door deze Java-runtime.",
+  "mods.upload_too_large": "Bestand is te groot (max. 25 MB).",
+  "mods.song_exists_replace": "Bestaat al in kill-sounds. Vervangen?",
+  "mods.replace": "Vervangen"
 }

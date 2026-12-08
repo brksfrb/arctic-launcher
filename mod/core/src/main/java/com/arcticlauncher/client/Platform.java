@@ -623,6 +623,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return dir == null ? null : new java.io.File(dir, "kill-sounds");
 	}
 
+	/** Combined Minecraft Master * Records volume scale (0..1) applied to custom kill audio. */
+	default float killAudioScale() {
+		return 1f;
+	}
+
 	/** The registry name of the item in the main or off hand ("ender_pearl", "shield"), or null for none (or no off hand). */
 	default String heldItemName(boolean offHand) {
 		return null;

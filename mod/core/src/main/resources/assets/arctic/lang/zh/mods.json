@@ -786,7 +786,7 @@
   "mods.kill_effects": "击杀特效",
   "mods.kill_song": "曲目",
   "mods.kill_song.built_in": "内置音效",
-  "mods.kill_song.full": "完整播放",
+  "mods.kill_song.full": "完整 (最长3分)",
   "mods.kill_song.random": "随机曲目",
   "mods.kill_song_length": "播放时长",
   "mods.kill_songs_folder": "音乐文件夹",
@@ -803,5 +803,10 @@
   "mods.song_uploaded": "已添加并选中击杀音效。",
   "mods.invalid_sound_file": "请选择 .mp3、.wav 或 .ogg 文件。",
   "mods.upload_failed": "无法复制该音频文件。",
-  "mods.no_file_picker": "请安装 zenity 或 kdialog，或直接将文件放入 kill-sounds 文件夹。"
+  "mods.no_file_picker": "请安装 zenity 或 kdialog，或直接将文件放入 kill-sounds 文件夹。",
+  "mods.download_ffmpeg": "下载 FFmpeg",
+  "mods.audio_unavailable": "当前 Java 运行时不支持自定义击杀音效。",
+  "mods.upload_too_large": "文件过大（最大 25 MB）。",
+  "mods.song_exists_replace": "kill-sounds 中已存在同名文件，是否替换？",
+  "mods.replace": "替换"
 }

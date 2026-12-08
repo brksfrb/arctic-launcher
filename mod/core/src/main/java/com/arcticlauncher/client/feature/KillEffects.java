@@ -7,8 +7,8 @@ import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.ClientConfig;
 
 /**
- * Coordinates custom visual death effects and custom {@code .wav}/{@code .ogg} kill songs
- * when you kill a player or entity.
+ * Coordinates custom visual death effects and custom {@code .mp3}/{@code .wav}/{@code .ogg} kill songs
+ * when a target dies within the post-hit window.
  */
 public final class KillEffects {
 	public static final String[] EFFECTS = {
@@ -31,14 +31,23 @@ public final class KillEffects {
 
 	public static final int[] SONG_DURATIONS = {3, 5, 8, 15, 30, 0};
 
+	/** Built-in Combat Feedback kill sound volume preserved from pre-feature behavior. */
+	static final float BUILTIN_KILL_SOUND_VOLUME = 0.8f;
+
 	private static final Random RNG = new Random();
 
 	private KillEffects() {}
 
-	/** Fire the configured kill sound/song and death effect at the killed target's position. */
+	/** Fire built-in sound and, when target filter matches, custom kill song and visual death effect. */
 	public static void triggerKill(ClientConfig c, Platform platform) {
-		playConfiguredAudio(c, platform, false);
-		if (c.killEffect > 0) {
+		boolean customEligible = !c.killEffectPlayersOnly || platform.lastTargetIsPlayer();
+		File track = customEligible ? KillAudio.resolveTrack(platform.killSoundsDir(), c.killSong, RNG) : null;
+		if (track != null) {
+			KillAudio.play(track, c.killSongVolume, c.killSongSeconds);
+		} else if (c.killSound > 0) {
+			platform.playSound(c.killSound, BUILTIN_KILL_SOUND_VOLUME);
+		}
+		if (customEligible && c.killEffect > 0) {
 			double[] pos = platform.lastTargetDeathPos();
 			if (pos != null && pos.length >= 3) {
 				double h = pos.length >= 4 && pos[3] > 0 ? pos[3] : 1.8;
@@ -47,33 +56,23 @@ public final class KillEffects {
 		}
 	}
 
-	/** Preview the chosen kill effect & sound/song right in front of or at your current position. */
+	/** Preview the chosen kill effect and sound/song at the player's current position. */
 	public static void preview(ClientConfig c, Platform platform) {
 		if (c == null || platform == null) {
 			return;
 		}
-		playConfiguredAudio(c, platform, true);
+		File track = KillAudio.resolveTrack(platform.killSoundsDir(), c.killSong, RNG);
+		if (track != null) {
+			KillAudio.play(track, c.killSongVolume, c.killSongSeconds);
+		} else {
+			int soundKind = c.killSound > 0 ? c.killSound : 3;
+			platform.playSound(soundKind, BUILTIN_KILL_SOUND_VOLUME);
+		}
 		if (c.killEffect > 0) {
 			double[] pos = platform.position();
 			if (pos != null && pos.length >= 3) {
 				platform.spawnKillEffect(c.killEffect, c.killEffectColor, clampIntensity(c.killEffectIntensity), pos[0], pos[1], pos[2], 1.8);
 			}
-		}
-	}
-
-	private static void playConfiguredAudio(ClientConfig c, Platform platform, boolean forPreview) {
-		File track = KillAudio.resolveTrack(platform.killSoundsDir(), c.killSong, RNG);
-		if (track != null) {
-			KillAudio.play(track, c.killSongVolume, c.killSongSeconds);
-			return;
-		}
-		int soundKind = c.killSound;
-		if (forPreview && soundKind <= 0) {
-			soundKind = 3;
-		}
-		if (soundKind > 0) {
-			float vol = Math.max(0f, Math.min(1f, c.killSongVolume / 100f));
-			platform.playSound(soundKind, vol);
 		}
 	}
 

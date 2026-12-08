@@ -786,7 +786,7 @@
   "mods.kill_effects": "Kill Effects",
   "mods.kill_song": "Track",
   "mods.kill_song.built_in": "Built-in sound",
-  "mods.kill_song.full": "Full",
+  "mods.kill_song.full": "Full (3m max)",
   "mods.kill_song.random": "Random track",
   "mods.kill_song_length": "Play for",
   "mods.kill_songs_folder": "Songs folder",
@@ -803,5 +803,10 @@
   "mods.song_uploaded": "Kill sound added and selected.",
   "mods.invalid_sound_file": "Pick an .mp3, .wav, or .ogg file.",
   "mods.upload_failed": "Could not copy that sound file.",
-  "mods.no_file_picker": "Install zenity or kdialog, or drop files into kill-sounds."
+  "mods.no_file_picker": "Install zenity or kdialog, or drop files into kill-sounds.",
+  "mods.download_ffmpeg": "Download FFmpeg",
+  "mods.audio_unavailable": "Custom kill audio is unavailable on this Java runtime.",
+  "mods.upload_too_large": "File is too large (25 MB max).",
+  "mods.song_exists_replace": "Already exists in kill-sounds. Replace it?",
+  "mods.replace": "Replace"
 }

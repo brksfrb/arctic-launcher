@@ -1068,6 +1068,17 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public float killAudioScale() {
+		Minecraft mc = mc();
+		if (mc == null || mc.options == null) {
+			return 1f;
+		}
+		float master = mc.options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.MASTER);
+		float records = mc.options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.RECORDS);
+		return Math.max(0f, Math.min(1f, master * records));
+	}
+
+	@Override
 	public void playSound(int kind, float volume) {
 		boolean ding = kind == 1;
 		boolean levelUp = kind == 3;

@@ -3,22 +3,19 @@ package com.arcticlauncher.client.feature;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Random;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
-import javax.sound.sampled.AudioFormat;
-import javax.sound.sampled.AudioInputStream;
-import javax.sound.sampled.AudioSystem;
-import javax.sound.sampled.DataLine;
-import javax.sound.sampled.SourceDataLine;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Lang;
+import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.notice.Notices;
-import com.arcticlauncher.client.replay.AudioDecoder;
 import com.arcticlauncher.client.replay.Ffmpeg;
 import com.arcticlauncher.client.replay.Replays;
 
@@ -28,11 +25,41 @@ import com.arcticlauncher.client.replay.Replays;
  */
 public final class KillAudio {
 	public static final String RANDOM_TRACK = "*";
-	private static final int BUFFER_FRAMES = 2048;
-	private static final int FADE_OUT_MS = 250;
-	private static final float MP3_SAMPLE_RATE = 44100f;
+	/** Maximum custom audio file size accepted on import (25 MiB). */
+	public static final long MAX_IMPORT_BYTES = 25L * 1024 * 1024;
+	/** Upper bound in seconds for "Full" playback so an oversized song cannot play indefinitely. */
+	public static final int MAX_SONG_SECONDS = 180;
+
 	private static final AtomicLong GENERATION = new AtomicLong();
+	private static final AtomicBoolean MP3_NOTICE_SHOWN = new AtomicBoolean(false);
+	private static final AtomicBoolean AUDIO_UNAVAILABLE_SHOWN = new AtomicBoolean(false);
+	private static volatile boolean audioUnsupported;
 	private static volatile boolean playing;
+
+	@FunctionalInterface
+	interface Cancellation {
+		boolean active(long gen);
+	}
+
+	/** Thrown when an imported audio file exceeds {@link #MAX_IMPORT_BYTES}. */
+	public static final class FileTooLargeException extends IOException {
+		public final long bytes;
+
+		FileTooLargeException(long bytes) {
+			super("audio file exceeds limit (" + bytes + " > " + MAX_IMPORT_BYTES + ")"); // i18n-ignore
+			this.bytes = bytes;
+		}
+	}
+
+	/** Thrown when importing would overwrite a different existing track and {@code overwrite} is false. */
+	public static final class TrackExistsException extends IOException {
+		public final File existing;
+
+		TrackExistsException(File existing) {
+			super("track already exists: " + existing.getName()); // i18n-ignore
+			this.existing = existing;
+		}
+	}
 
 	private KillAudio() {}
 
@@ -42,6 +69,14 @@ public final class KillAudio {
 		}
 		String lower = name.toLowerCase(Locale.ROOT);
 		return lower.endsWith(".mp3") || lower.endsWith(".wav") || lower.endsWith(".ogg");
+	}
+
+	/** Clamp requested clip length: {@code <= 0} ("Full") uses {@link #MAX_SONG_SECONDS}. */
+	public static int effectiveMaxSeconds(int requestedSeconds) {
+		if (requestedSeconds <= 0) {
+			return MAX_SONG_SECONDS;
+		}
+		return Math.min(MAX_SONG_SECONDS, requestedSeconds);
 	}
 
 	/** List supported custom tracks inside {@code dir}, sorted alphabetically. */
@@ -88,8 +123,13 @@ public final class KillAudio {
 		return candidate.isFile() && isSupportedAudioFile(candidate.getName()) ? candidate : null;
 	}
 
-	/** Copy a user-selected {@code .mp3}, {@code .wav}, or {@code .ogg} file into {@code dir}. */
+	/** Copy a user-selected track into {@code dir}; rejects oversized files and silent overwrites. */
 	public static File importTrack(File source, File dir) throws IOException {
+		return importTrack(source, dir, false);
+	}
+
+	/** Copy a user-selected {@code .mp3}, {@code .wav}, or {@code .ogg} file into {@code dir}. */
+	public static File importTrack(File source, File dir, boolean overwrite) throws IOException {
 		if (source == null || !source.isFile() || dir == null) {
 			throw new IOException("missing source file or folder");
 		}
@@ -97,12 +137,28 @@ public final class KillAudio {
 		if (safeName.isEmpty() || !isSupportedAudioFile(safeName)) {
 			throw new IllegalArgumentException("unsupported audio format: " + source.getName());
 		}
+		long bytes = source.length();
+		if (bytes > MAX_IMPORT_BYTES) {
+			throw new FileTooLargeException(bytes);
+		}
 		if (!dir.isDirectory() && !dir.mkdirs()) {
 			throw new IOException("could not create folder: " + dir.getAbsolutePath());
 		}
 		File dest = new File(dir, safeName);
-		if (!source.getCanonicalFile().equals(dest.getCanonicalFile())) {
+		if (source.getCanonicalFile().equals(dest.getCanonicalFile())) {
+			return dest;
+		}
+		if (dest.exists() && !overwrite) {
+			throw new TrackExistsException(dest);
+		}
+		if (overwrite) {
 			Files.copy(source.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING);
+		} else {
+			try {
+				Files.copy(source.toPath(), dest.toPath());
+			} catch (FileAlreadyExistsException e) {
+				throw new TrackExistsException(dest);
+			}
 		}
 		return dest;
 	}
@@ -111,41 +167,65 @@ public final class KillAudio {
 		return playing;
 	}
 
+	static boolean isAudioUnsupported() {
+		return audioUnsupported;
+	}
+
 	public static void stop() {
 		GENERATION.incrementAndGet();
 		playing = false;
 	}
 
 	public static void play(final File track, int volumePercent, int maxSeconds) {
-		if (track == null || !track.isFile()) {
+		if (audioUnsupported || track == null || !track.isFile()) {
 			return;
 		}
 		final float volume = Math.max(0f, Math.min(1f, volumePercent / 100f));
-		if (volume <= 0f) {
+		if (volume <= 0f || currentMasterScale() <= 0f) {
 			stop();
 			return;
 		}
-		final int limitSeconds = Math.max(0, maxSeconds);
+		final int limitSeconds = effectiveMaxSeconds(maxSeconds);
 		final long myGen = GENERATION.incrementAndGet();
 		Thread worker = new Thread(() -> runPlayback(track, volume, limitSeconds, myGen), "Arctic Kill Audio");
 		worker.setDaemon(true);
 		worker.start();
 	}
 
+	static float currentMasterScale() {
+		Platform platform = ArcticClient.platform();
+		if (platform == null) {
+			return 1f;
+		}
+		try {
+			float scale = platform.killAudioScale();
+			return Float.isNaN(scale) ? 1f : Math.max(0f, Math.min(1f, scale));
+		} catch (Throwable ignored) {
+			return 1f;
+		}
+	}
+
 	private static void runPlayback(File track, float volume, int maxSeconds, long myGen) {
 		playing = true;
 		try {
+			Cancellation check = g -> GENERATION.get() == g;
 			String lower = track.getName().toLowerCase(Locale.ROOT);
 			if (lower.endsWith(".ogg")) {
-				playOgg(track, volume, maxSeconds, myGen);
+				JavaSoundSink.playOgg(track, volume, maxSeconds, myGen, check, KillAudio::currentMasterScale);
 			} else if (lower.endsWith(".mp3")) {
-				playMp3(track, volume, maxSeconds, myGen);
+				playMp3(track, volume, maxSeconds, myGen, check);
 			} else {
-				playWav(track, volume, maxSeconds, myGen);
+				JavaSoundSink.playWav(track, volume, maxSeconds, myGen, check, KillAudio::currentMasterScale);
 			}
-		} catch (Exception e) {
+		} catch (Throwable t) {
+			if (isMissingAudioBackend(t)) {
+				audioUnsupported = true;
+				if (AUDIO_UNAVAILABLE_SHOWN.compareAndSet(false, true)) {
+					Notices.post(Lang.t("mods.custom_kill_song"), Lang.t("mods.audio_unavailable"));
+				}
+			}
 			if (ArcticClient.platform() != null) {
-				ArcticClient.platform().log(true, "kill audio (" + track.getName() + "): " + e.getMessage());
+				ArcticClient.platform().log(true, "kill audio (" + track.getName() + "): " + t.getMessage());
 			}
 		} finally {
 			if (GENERATION.get() == myGen) {
@@ -154,50 +234,18 @@ public final class KillAudio {
 		}
 	}
 
-	private static void playOgg(File track, float volume, int maxSeconds, long myGen) throws Exception {
-		try (AudioDecoder decoder = AudioDecoder.open(track)) {
-			int channels = Math.max(1, Math.min(2, decoder.channels));
-			int rate = Math.max(8000, decoder.rate);
-			AudioFormat format = new AudioFormat(rate, 16, channels, true, false);
-			DataLine.Info info = new DataLine.Info(SourceDataLine.class, format);
-			try (SourceDataLine line = (SourceDataLine) AudioSystem.getLine(info)) {
-				line.open(format);
-				line.start();
-				long maxFrames = maxSeconds <= 0 ? Long.MAX_VALUE : (long) rate * maxSeconds;
-				long fadeFrames = maxSeconds <= 0 ? 0 : Math.min(maxFrames / 2, (long) rate * FADE_OUT_MS / 1000);
-				long playedFrames = 0;
-				byte[] pcm = new byte[BUFFER_FRAMES * channels * 2];
-				while (GENERATION.get() == myGen && playedFrames < maxFrames) {
-					short[] samples = decoder.read();
-					if (samples.length == 0) {
-						break;
-					}
-					int frames = samples.length / decoder.channels;
-					int offset = 0;
-					while (offset < frames && GENERATION.get() == myGen && playedFrames < maxFrames) {
-						int chunkFrames = (int) Math.min(BUFFER_FRAMES, Math.min(frames - offset, maxFrames - playedFrames));
-						int bytes = 0;
-						for (int i = 0; i < chunkFrames; i++) {
-							float gain = gainAt(volume, playedFrames + i, maxFrames, fadeFrames);
-							for (int c = 0; c < channels; c++) {
-								int srcIdx = (offset + i) * decoder.channels + Math.min(c, decoder.channels - 1);
-								int scaled = Math.round(samples[srcIdx] * gain);
-								scaled = Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, scaled));
-								pcm[bytes++] = (byte) (scaled & 0xFF);
-								pcm[bytes++] = (byte) ((scaled >>> 8) & 0xFF);
-							}
-						}
-						line.write(pcm, 0, bytes);
-						playedFrames += chunkFrames;
-						offset += chunkFrames;
-					}
-				}
-				finishLine(line, myGen);
+	static boolean isMissingAudioBackend(Throwable t) {
+		while (t != null) {
+			if (t instanceof LinkageError || t instanceof ClassNotFoundException) {
+				return true;
 			}
+			t = t.getCause();
 		}
+		return false;
 	}
 
-	private static void playMp3(File track, float volume, int maxSeconds, long myGen) throws Exception {
+	private static void playMp3(File track, float volume, int maxSeconds, long myGen, Cancellation check)
+			throws Exception {
 		File ffmpeg = findFfmpeg();
 		if (ffmpeg != null) {
 			Process proc = new ProcessBuilder(
@@ -212,9 +260,7 @@ public final class KillAudio {
 					.redirectErrorStream(false)
 					.start();
 			try (InputStream pcmIn = proc.getInputStream()) {
-				AudioFormat pcmFormat = new AudioFormat(
-						AudioFormat.Encoding.PCM_SIGNED, MP3_SAMPLE_RATE, 16, 2, 4, MP3_SAMPLE_RATE, false);
-				playPcmStream(pcmIn, pcmFormat, volume, maxSeconds, myGen);
+				JavaSoundSink.playMp3Stream(pcmIn, volume, maxSeconds, myGen, check, KillAudio::currentMasterScale);
 			} finally {
 				proc.destroyForcibly();
 			}
@@ -228,18 +274,27 @@ public final class KillAudio {
 						afconvert.getAbsolutePath(), "-f", "WAVE", "-d", "LEI16@44100", // i18n-ignore
 						track.getAbsolutePath(), tmp.getAbsolutePath())
 						.start();
-				if (conv.waitFor() == 0 && tmp.isFile() && GENERATION.get() == myGen) {
-					playWav(tmp, volume, maxSeconds, myGen);
+				if (conv.waitFor() == 0 && tmp.isFile() && check.active(myGen)) {
+					JavaSoundSink.playWav(tmp, volume, maxSeconds, myGen, check, KillAudio::currentMasterScale);
 					return;
 				}
 			} finally {
 				tmp.delete();
 			}
 		}
-		if (Replays.ffmpeg() != null) {
-			Replays.ffmpeg().download();
+		if (MP3_NOTICE_SHOWN.compareAndSet(false, true)) {
+			final Ffmpeg manager = Replays.ffmpeg();
+			if (manager != null) {
+				Notices.post(
+						track.getName(),
+						Lang.t("mods.mp3_needs_ffmpeg"),
+						null, 0, 0,
+						Lang.t("mods.download_ffmpeg"),
+						manager::download);
+			} else {
+				Notices.post(track.getName(), Lang.t("mods.mp3_needs_ffmpeg"));
+			}
 		}
-		Notices.post(track.getName(), Lang.t("mods.mp3_needs_ffmpeg"));
 	}
 
 	static File findFfmpeg() {
@@ -261,85 +316,5 @@ public final class KillAudio {
 			}
 		}
 		return null;
-	}
-
-	private static void playWav(File track, float volume, int maxSeconds, long myGen) throws Exception {
-		try (AudioInputStream raw = AudioSystem.getAudioInputStream(track)) {
-			AudioFormat base = raw.getFormat();
-			int channels = Math.max(1, Math.min(2, base.getChannels()));
-			float rate = base.getSampleRate() > 0 ? base.getSampleRate() : MP3_SAMPLE_RATE;
-			AudioFormat pcmFormat = new AudioFormat(
-					AudioFormat.Encoding.PCM_SIGNED, rate, 16, channels, channels * 2, rate, false);
-			try (AudioInputStream decoded = AudioSystem.getAudioInputStream(pcmFormat, raw)) {
-				playPcmStream(decoded, pcmFormat, volume, maxSeconds, myGen);
-			}
-		}
-	}
-
-	private static void playPcmStream(
-			InputStream decoded, AudioFormat pcmFormat, float volume, int maxSeconds, long myGen) throws Exception {
-		int channels = pcmFormat.getChannels();
-		float rate = pcmFormat.getSampleRate();
-		int frameBytes = channels * 2;
-		DataLine.Info info = new DataLine.Info(SourceDataLine.class, pcmFormat);
-		try (SourceDataLine line = (SourceDataLine) AudioSystem.getLine(info)) {
-			line.open(pcmFormat);
-			line.start();
-			byte[] buf = new byte[BUFFER_FRAMES * frameBytes];
-			long maxFrames = maxSeconds <= 0 ? Long.MAX_VALUE : (long) (rate * maxSeconds);
-			long fadeFrames = maxSeconds <= 0 ? 0 : Math.min(maxFrames / 2, (long) (rate * FADE_OUT_MS / 1000));
-			long playedFrames = 0;
-			while (GENERATION.get() == myGen && playedFrames < maxFrames) {
-				int read = readFully(decoded, buf, (int) Math.min(buf.length, (maxFrames - playedFrames) * frameBytes));
-				if (read <= 0) {
-					break;
-				}
-				int frames = read / frameBytes;
-				for (int i = 0; i < frames; i++) {
-					float gain = gainAt(volume, playedFrames + i, maxFrames, fadeFrames);
-					if (gain < 0.999f) {
-						for (int c = 0; c < channels; c++) {
-							int p = (i * channels + c) * 2;
-							short s = (short) ((buf[p] & 0xFF) | (buf[p + 1] << 8));
-							int scaled = Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(s * gain)));
-							buf[p] = (byte) (scaled & 0xFF);
-							buf[p + 1] = (byte) ((scaled >>> 8) & 0xFF);
-						}
-					}
-				}
-				line.write(buf, 0, frames * frameBytes);
-				playedFrames += frames;
-			}
-			finishLine(line, myGen);
-		}
-	}
-
-	private static int readFully(InputStream in, byte[] buf, int limit) throws IOException {
-		int total = 0;
-		while (total < limit) {
-			int n = in.read(buf, total, limit - total);
-			if (n < 0) {
-				break;
-			}
-			total += n;
-		}
-		return total;
-	}
-
-	private static float gainAt(float baseVolume, long frame, long maxFrames, long fadeFrames) {
-		if (fadeFrames <= 0 || maxFrames == Long.MAX_VALUE || frame < maxFrames - fadeFrames) {
-			return baseVolume;
-		}
-		float remaining = Math.max(0f, maxFrames - frame) / (float) fadeFrames;
-		return baseVolume * remaining;
-	}
-
-	private static void finishLine(SourceDataLine line, long myGen) {
-		if (GENERATION.get() == myGen) {
-			line.drain();
-		} else {
-			line.flush();
-		}
-		line.stop();
 	}
 }

@@ -786,7 +786,7 @@
   "mods.kill_effects": "Öldürme Efektleri",
   "mods.kill_song": "Parça",
   "mods.kill_song.built_in": "Varsayılan ses",
-  "mods.kill_song.full": "Tamamı",
+  "mods.kill_song.full": "Tamamı (en fazla 3dk)",
   "mods.kill_song.random": "Rastgele",
   "mods.kill_song_length": "Süre",
   "mods.kill_songs_folder": "Klasör",
@@ -803,5 +803,10 @@
   "mods.song_uploaded": "Ses eklendi ve seçildi.",
   "mods.invalid_sound_file": "Bir .mp3, .wav veya .ogg dosyası seçin.",
   "mods.upload_failed": "Ses dosyası kopyalanamadı.",
-  "mods.no_file_picker": "zenity veya kdialog kurun ya da dosyaları kill-sounds klasörüne atın."
+  "mods.no_file_picker": "zenity veya kdialog kurun ya da dosyaları kill-sounds klasörüne atın.",
+  "mods.download_ffmpeg": "FFmpeg İndir",
+  "mods.audio_unavailable": "Özel öldürme sesi bu Java ortamında desteklenmiyor.",
+  "mods.upload_too_large": "Dosya çok büyük (en fazla 25 MB).",
+  "mods.song_exists_replace": "kill-sounds içinde zaten var. Değiştirilsin mi?",
+  "mods.replace": "Değiştir"
 }

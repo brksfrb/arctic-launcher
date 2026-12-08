@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Random;
@@ -74,5 +75,40 @@ class KillAudioTest {
 		Path bad = external.resolve("image.png");
 		Files.write(bad, new byte[] {9});
 		assertThrows(IllegalArgumentException.class, () -> KillAudio.importTrack(bad.toFile(), targetDir));
+	}
+
+	@Test
+	void refusesSilentOverwriteAndRejectsOversizedImports() throws Exception {
+		Path external = temp.resolve("downloads");
+		Files.createDirectory(external);
+		Path src = external.resolve("theme.wav");
+		Files.write(src, new byte[] {10, 20});
+		File targetDir = temp.resolve("kill-sounds").toFile();
+		Files.createDirectories(targetDir.toPath());
+		Files.write(targetDir.toPath().resolve("theme.wav"), new byte[] {99});
+
+		assertThrows(KillAudio.TrackExistsException.class, () -> KillAudio.importTrack(src.toFile(), targetDir));
+		assertArrayEquals(new byte[] {99}, Files.readAllBytes(targetDir.toPath().resolve("theme.wav")));
+
+		File overwritten = KillAudio.importTrack(src.toFile(), targetDir, true);
+		assertArrayEquals(new byte[] {10, 20}, Files.readAllBytes(overwritten.toPath()));
+
+		File huge = external.resolve("huge.mp3").toFile();
+		try (RandomAccessFile raf = new RandomAccessFile(huge, "rw")) {
+			raf.setLength(KillAudio.MAX_IMPORT_BYTES + 1L);
+		}
+		assertThrows(KillAudio.FileTooLargeException.class, () -> KillAudio.importTrack(huge, targetDir));
+	}
+
+	@Test
+	void capsPlaybackLengthAndDetectsMissingAudioLinkageErrors() {
+		assertEquals(KillAudio.MAX_SONG_SECONDS, KillAudio.effectiveMaxSeconds(0));
+		assertEquals(KillAudio.MAX_SONG_SECONDS, KillAudio.effectiveMaxSeconds(-5));
+		assertEquals(KillAudio.MAX_SONG_SECONDS, KillAudio.effectiveMaxSeconds(999));
+		assertEquals(15, KillAudio.effectiveMaxSeconds(15));
+
+		assertTrue(KillAudio.isMissingAudioBackend(new NoClassDefFoundError("javax/sound/sampled/AudioSystem")));
+		assertTrue(KillAudio.isMissingAudioBackend(new RuntimeException("wrap", new UnsatisfiedLinkError("no sound"))));
+		assertFalse(KillAudio.isMissingAudioBackend(new IllegalStateException("ordinary error")));
 	}
 }

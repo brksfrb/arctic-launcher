@@ -52,12 +52,12 @@ public final class CombatFx {
 			return;
 		}
 		long now = System.currentTimeMillis();
+		// Vanilla clients do not receive server-side killer attribution (CombatTracker / lastHurtByPlayer),
+		// so a target dying within KILL_WINDOW_MS of your last hit is treated as your kill.
 		if (!killCounted && now - hitAt <= KILL_WINDOW_MS && platform.lastTargetDead()) {
 			killCounted = true;
 			killAt = now;
-			if (!c.killEffectPlayersOnly || platform.lastTargetIsPlayer()) {
-				KillEffects.triggerKill(c, platform);
-			}
+			KillEffects.triggerKill(c, platform);
 		}
 		if (c.lowHealthWarning && c.lowHealthBeep && low(c, platform) && now - beepAt >= BEEP_EVERY_MS) {
 			beepAt = now;

@@ -786,7 +786,7 @@
   "mods.kill_effects": "Efeitos de eliminação",
   "mods.kill_song": "Faixa",
   "mods.kill_song.built_in": "Som padrão",
-  "mods.kill_song.full": "Inteira",
+  "mods.kill_song.full": "Inteira (máx. 3m)",
   "mods.kill_song.random": "Aleatória",
   "mods.kill_song_length": "Duração",
   "mods.kill_songs_folder": "Pasta",
@@ -803,5 +803,10 @@
   "mods.song_uploaded": "Som adicionado e selecionado.",
   "mods.invalid_sound_file": "Escolhe um ficheiro .mp3, .wav ou .ogg.",
   "mods.upload_failed": "Não foi possível copiar o ficheiro de áudio.",
-  "mods.no_file_picker": "Instala zenity ou kdialog, ou coloca os ficheiros em kill-sounds."
+  "mods.no_file_picker": "Instala zenity ou kdialog, ou coloca os ficheiros em kill-sounds.",
+  "mods.download_ffmpeg": "Baixar FFmpeg",
+  "mods.audio_unavailable": "Áudio personalizado não é suportado neste runtime Java.",
+  "mods.upload_too_large": "Ficheiro demasiado grande (máx. 25 MB).",
+  "mods.song_exists_replace": "Já existe em kill-sounds. Substituir?",
+  "mods.replace": "Substituir"
 }

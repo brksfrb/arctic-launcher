@@ -786,7 +786,7 @@
   "mods.kill_effects": "Эффекты убийства",
   "mods.kill_song": "Трек",
   "mods.kill_song.built_in": "Встроенный звук",
-  "mods.kill_song.full": "Весь",
+  "mods.kill_song.full": "Весь (макс. 3м)",
   "mods.kill_song.random": "Случайный",
   "mods.kill_song_length": "Длительность",
   "mods.kill_songs_folder": "Папка",
@@ -803,5 +803,10 @@
   "mods.song_uploaded": "Звук добавлен и выбран.",
   "mods.invalid_sound_file": "Выберите файл .mp3, .wav или .ogg.",
   "mods.upload_failed": "Не удалось скопировать аудиофайл.",
-  "mods.no_file_picker": "Установите zenity или kdialog либо добавьте файлы в kill-sounds."
+  "mods.no_file_picker": "Установите zenity или kdialog либо добавьте файлы в kill-sounds.",
+  "mods.download_ffmpeg": "Скачать FFmpeg",
+  "mods.audio_unavailable": "Пользовательский звук убийства не поддерживается этой Java.",
+  "mods.upload_too_large": "Файл слишком большой (макс. 25 МБ).",
+  "mods.song_exists_replace": "Уже есть в kill-sounds. Заменить?",
+  "mods.replace": "Заменить"
 }

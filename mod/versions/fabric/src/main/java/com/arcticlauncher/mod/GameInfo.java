@@ -237,7 +237,14 @@ public final class GameInfo {
 		//#endif
 	}
 
-	/** The creature you last hit is no longer alive. */
+	/**
+	 * Guard distance (16 blocks squared): minigame/PvP servers often teleport a killed player straight
+	 * to spawn/lobby before removing the entity, so if it jumps &gt; 16 blocks on death we fall back
+	 * to {@code lastAttackX/Y/Z} (updated every living tick).
+	 */
+	private static final double DEATH_TELEPORT_GUARD_SQ = 16.0 * 16.0;
+
+	/** The creature you last hit is no longer alive (ignores chunk/dimension unloads on 1.17+). */
 	public static boolean lastTargetDead() {
 		Entity e = lastAttacked;
 		if (!(e instanceof LivingEntity)) {
@@ -249,6 +256,13 @@ public final class GameInfo {
 			lastAttackZ = Compat.z(e);
 			return false;
 		}
+		//#if MC >= 1.17
+		Entity.RemovalReason reason = e.getRemovalReason();
+		if (reason != null && !reason.shouldDestroy()) {
+			lastAttacked = null;
+			return false;
+		}
+		//#endif
 		return true;
 	}
 
@@ -267,7 +281,7 @@ public final class GameInfo {
 		double dx = x - lastAttackX;
 		double dy = y - lastAttackY;
 		double dz = z - lastAttackZ;
-		if (dx * dx + dy * dy + dz * dz <= 256.0) {
+		if (dx * dx + dy * dy + dz * dz <= DEATH_TELEPORT_GUARD_SQ) {
 			return new double[] {x, y, z, lastAttackHeight};
 		}
 		return new double[] {lastAttackX, lastAttackY, lastAttackZ, lastAttackHeight};

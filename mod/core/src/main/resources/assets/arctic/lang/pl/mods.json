@@ -786,7 +786,7 @@
   "mods.kill_effects": "Efekty zabójstwa",
   "mods.kill_song": "Utwór",
   "mods.kill_song.built_in": "Wbudowany",
-  "mods.kill_song.full": "Cały",
+  "mods.kill_song.full": "Cały (maks. 3m)",
   "mods.kill_song.random": "Losowy",
   "mods.kill_song_length": "Czas gry",
   "mods.kill_songs_folder": "Folder",
@@ -803,5 +803,10 @@
   "mods.song_uploaded": "Dodano i wybrano dźwięk.",
   "mods.invalid_sound_file": "Wybierz plik .mp3, .wav lub .ogg.",
   "mods.upload_failed": "Nie udało się skopiować pliku dźwiękowego.",
-  "mods.no_file_picker": "Zainstaluj zenity lub kdialog albo wrzuć pliki do kill-sounds."
+  "mods.no_file_picker": "Zainstaluj zenity lub kdialog albo wrzuć pliki do kill-sounds.",
+  "mods.download_ffmpeg": "Pobierz FFmpeg",
+  "mods.audio_unavailable": "Własne dźwięki zabójstwa nie są obsługiwane w tym środowisku Java.",
+  "mods.upload_too_large": "Plik jest za duży (maks. 25 MB).",
+  "mods.song_exists_replace": "Już istnieje w kill-sounds. Zastąpić?",
+  "mods.replace": "Zastąp"
 }
