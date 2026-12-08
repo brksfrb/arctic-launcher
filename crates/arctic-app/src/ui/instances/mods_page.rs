@@ -481,6 +481,11 @@ impl ArcticApp {
 pub(super) fn mod_icon(ui: &mut egui::Ui, app: &mut ArcticApp, url: Option<&str>) {
     let p = app.palette();
     let uri = url.and_then(|u| app.icon_uri(u));
+    paint_mod_icon(ui, p, uri);
+}
+
+/// [`mod_icon`] for an icon already looked up (so a row can draw it without borrowing the app).
+pub(super) fn paint_mod_icon(ui: &mut egui::Ui, p: &crate::theme::Palette, uri: Option<String>) {
     match uri {
         Some(uri) => {
             ui.add(
