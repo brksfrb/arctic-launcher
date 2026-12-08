@@ -14,21 +14,9 @@ use crate::widgets;
 use crate::{t, tf};
 
 impl ArcticApp {
-    pub(super) fn modpacks_page(&mut self, ui: &mut egui::Ui) {
+    /// The Discover tab.
+    pub(crate) fn discover_tab(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        if widgets::button(
-            ui,
-            p,
-            Some(Icon::ChevronLeft),
-            t!("instances.all_instances"),
-            false,
-        )
-        .clicked()
-        {
-            self.inst.modpacks_open = false;
-            return;
-        }
-        ui.add_space(8.0);
         crate::widgets::row(ui, |ui| {
             ui.vertical(|ui| {
                 widgets::page_header(
@@ -61,6 +49,7 @@ impl ArcticApp {
         self.hub_body(ui);
         self.project_preview_in_hub(ui.ctx());
         self.pack_preview_dialog(ui.ctx());
+        self.content_install_dialog(ui.ctx());
     }
 
     pub(super) fn pack_install_progress(&mut self, ui: &mut egui::Ui) {
@@ -265,7 +254,7 @@ impl ArcticApp {
                     tf!("instances.installed_4", name = instance.name),
                     "Press Play when you're ready.",
                 );
-                self.inst.modpacks_open = false;
+                self.set_tab(crate::app::Tab::Instances, 0.0);
                 self.open_instance(&instance.id);
             }
             Ok(None) => {}

@@ -15,7 +15,7 @@ const ACCOUNT_BOTTOM_GAP: f32 = 4.0;
 const ITEM_HEIGHT: f32 = 40.0;
 const ITEM_GAP: f32 = 4.0;
 /// The sidebar's rows start a new section here (an index into `Tab::ALL`), with a bigger gap before them.
-const SECTION_STARTS: [usize; 3] = [3, 6, 9];
+const SECTION_STARTS: [usize; 3] = [4, 7, 10];
 const SECTION_GAP: f32 = 12.0;
 /// Highlight slide duration (cubic ease-out, so it feels snappy).
 const SLIDE_TIME: f32 = 0.14;
@@ -25,6 +25,7 @@ fn tab_info(tab: Tab) -> (Icon, &'static str) {
         Tab::Play => (Icon::Play, t!("nav.play")),
         Tab::Accounts => (Icon::User, t!("nav.accounts")),
         Tab::Instances => (Icon::Layers, t!("nav.instances")),
+        Tab::Discover => (Icon::Compass, t!("nav.discover")),
         Tab::Bedrock => (Icon::Cube, t!("nav.bedrock")),
         Tab::Skins => (Icon::Shirt, t!("nav.cosmetics")),
         Tab::Together => (Icon::Friends, t!("nav.friends")),

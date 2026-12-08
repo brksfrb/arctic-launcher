@@ -197,13 +197,16 @@ pub struct HubUi {
 }
 
 impl ArcticApp {
-    /// Open the discovery page on `section`.
-    pub(crate) fn open_hub(&mut self, section: Section) {
-        if !self.inst.modpacks_open {
-            self.inst.hub.target = Some(self.selected_instance().id.clone());
-        }
+    /// Open the Discover tab on `section`, keeping its search and install target.
+    pub(crate) fn open_hub(&mut self, section: Section, now: f64) {
         self.inst.hub.section = section;
-        self.inst.modpacks_open = true;
+        self.set_tab(crate::app::Tab::Discover, now);
+    }
+
+    /// Open the Discover tab on `section` with `instance` as the install target.
+    pub(crate) fn open_hub_for(&mut self, instance: &str, section: Section, now: f64) {
+        self.inst.hub.target = Some(instance.to_owned());
+        self.open_hub(section, now);
     }
 
     pub(crate) fn on_hub_tags(&mut self, result: Result<Tags, String>) {

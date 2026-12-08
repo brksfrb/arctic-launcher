@@ -4,7 +4,6 @@ use arctic_core::instances::Instance;
 use arctic_core::mods::{self, ModFile};
 use eframe::egui::{self, CornerRadius, RichText, Sense, vec2};
 
-use super::InstancePage;
 use crate::app::ArcticApp;
 use crate::art::icons::{self, Icon};
 use crate::motion::format_bytes;
@@ -60,7 +59,8 @@ impl ArcticApp {
                     && widgets::button(ui, p, Some(Icon::Plus), t!("instances.add_mods"), true)
                         .clicked()
                 {
-                    self.inst.page = InstancePage::Browse;
+                    let section = super::hub::Section::Mods;
+                    self.open_hub_for(&instance.id, section, ui.input(|i| i.time));
                 }
                 if !builtin
                     && widgets::button(

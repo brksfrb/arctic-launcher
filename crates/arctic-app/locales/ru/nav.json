@@ -157,5 +157,6 @@
   "nav.whats_new": "Что нового",
   "nav.your_text_is_still_here": "{e}. Ваш текст на месте.",
   "nav.youre_on_the_latest_version": "У вас последняя версия.",
-  "nav.internal_test_build": "Внутренняя тестовая сборка"
+  "nav.internal_test_build": "Внутренняя тестовая сборка",
+  "nav.discover": "Обзор"
 }

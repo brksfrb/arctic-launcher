@@ -67,6 +67,7 @@ fn parse_tab(name: &str) -> Option<Tab> {
         "play" => Some(Tab::Play),
         "accounts" => Some(Tab::Accounts),
         "instances" => Some(Tab::Instances),
+        "discover" => Some(Tab::Discover),
         "bedrock" => Some(Tab::Bedrock),
         "skins" => Some(Tab::Skins),
         "together" => Some(Tab::Together),

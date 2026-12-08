@@ -1086,11 +1086,11 @@ mod tests {
         };
 
         assert!(ctx.try_load_bytes(&uri).is_ok());
-        assert!(inst.go_back());
+        assert!(inst.go_back(false));
         assert!(inst.preview.is_none());
         assert!(ctx.try_load_bytes(&uri).is_err());
         assert_eq!(inst.open.as_deref(), Some("instance-a"));
-        assert!(inst.go_back());
+        assert!(inst.go_back(false));
         assert!(inst.open.is_none());
         inst.open = Some("instance-a".into());
         assert!(inst.preview.is_none());
