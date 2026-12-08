@@ -21,9 +21,11 @@ EVERYTHING = ("mod/build.py", "mod/targets.json", "mod/gradle/", "mod/gradlew")
 def select(targets, changed):
     if any(f.startswith(EVERYTHING) for f in changed):
         return "all"
+    forge = any(f.startswith("mod/forge/") for f in changed)
     projects = {p for f in changed for p in ("legacy", "fabric13") if f.startswith(f"mod/versions/{p}/")}
     chosen = {t["build"] for t in targets if t.get("project", "fabric") in projects} | set(ALWAYS)
-    return " ".join(t["build"] for t in targets if t["build"] in chosen)
+    names = [t["build"] for t in targets if t["build"] in chosen]
+    return " ".join(names + (["forge-1.8.9"] if forge else []))
 
 
 if __name__ == "__main__":

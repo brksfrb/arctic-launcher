@@ -25,10 +25,29 @@ class SelectTargets(unittest.TestCase):
     def test_build_changes_select_all(self):
         self.assertEqual(select_targets.select(TARGETS, ["mod/build.py"]), "all")
 
+    def test_forge_changes_select_forge(self):
+        self.assertEqual(select_targets.select(TARGETS, ["mod/forge/build_forge.py"]), "26.2 1.8.9 forge-1.8.9")
+
     def test_unknown_version_is_an_error(self):
         with self.assertRaises(SystemExit):
             build.select(TARGETS, ["1.8.99"])
         self.assertEqual(build.select(TARGETS, ["1.8.9", "forge-1.8.9"]), {"1.8.9", "forge-1.8.9"})
+
+
+class Args(unittest.TestCase):
+    def run_main(self, *argv):
+        old = sys.argv
+        sys.argv = ["build.py", *argv]
+        try:
+            with self.assertRaises(SystemExit) as e:
+                build.main()
+        finally:
+            sys.argv = old
+        return str(e.exception)
+
+    def test_versions_rejects_positional_and_pack(self):
+        self.assertIn("positional", self.run_main("--versions", "1.8.9", "26.2"))
+        self.assertIn("--pack", self.run_main("--versions", "1.8.9", "--pack"))
 
 
 class FillFromBase(unittest.TestCase):

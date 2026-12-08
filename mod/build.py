@@ -11,7 +11,7 @@ versions with the development scenes and self-tests (-Pdevelopment_scenes=true,
 which releases never have), keeps those jars under build/scenes-dist and packs
 them into OUT.pack. dist/ and the committed pack are left alone, and the
 launcher only reads such a pack when built with ARCTIC_DEV_PACK=1.
-`--versions "1.8.9 26.2"` (or ARCTIC_PACK_VERSIONS) is the fast route for testing: only
+`--versions "1.8.9 26.2"` is the fast route for testing: only
 those targets are built, and every other target in the pack is copied from a base pack
 (`--base-pack PATH`; default: mod/dist/arctic-client.pack as on origin/main), so the pack
 still holds every version. Name `forge-1.8.9` to rebuild the Forge jar too. Without it,
@@ -146,13 +146,16 @@ def read_pack(raw_pack):
 
 
 def base_pack_bytes(path):
-    """The pack to fill from: --base-pack, else the one on origin/main, else the working copy."""
+    """(bytes, source) of the pack to fill from: --base-pack, else origin/main, else (not in CI)
+    the working copy. In CI a missing origin/main is an error: a stale pack must not pass."""
     if path:
-        return Path(path).read_bytes()
+        return Path(path).read_bytes(), f"--base-pack {path}"
     shown = subprocess.run(["git", "show", "origin/main:mod/dist/arctic-client.pack"], cwd=MOD, capture_output=True)
     if shown.returncode == 0 and shown.stdout:
-        return shown.stdout
-    return PACK.read_bytes()
+        return shown.stdout, "origin/main"
+    if os.environ.get("CI"):
+        sys.exit("base pack: origin/main is unavailable in CI (fetch it, or pass --base-pack)")
+    return PACK.read_bytes(), f"working copy {PACK}"
 
 
 def select(targets, wanted):
@@ -234,14 +237,21 @@ def main() -> None:
         at = args.index("--base-pack")
         base_path = args[at + 1]
         del args[at:at + 2]
-    versions = os.environ.get("ARCTIC_PACK_VERSIONS", "").split()
+    versions = []
     if "--versions" in args:
         at = args.index("--versions")
         versions = args[at + 1].split()
         del args[at:at + 2]
-    if versions and SCENES:
-        sys.exit("--versions cannot be combined with --scenes-pack")
     only_pack = "--pack" in args
+    if "--versions" in sys.argv[1:]:
+        if SCENES:
+            sys.exit("--versions cannot be combined with --scenes-pack")
+        if only_pack:
+            sys.exit("--versions cannot be combined with --pack")
+        if [a for a in args if a not in ("--offline",)]:
+            sys.exit("--versions cannot be combined with positional targets: " + " ".join(args))
+        if not versions:
+            sys.exit("--versions needs at least one version")
     OFFLINE.extend(os.environ.get("ARCTIC_GRADLE_FLAGS", "").split())
     if "--offline" in args:
         OFFLINE.append("--offline")
@@ -251,7 +261,10 @@ def main() -> None:
     base = None
     if partial:
         wanted |= partial
-        base = base_pack_bytes(base_path)
+        base, source = base_pack_bytes(base_path)
+        print(f"PARTIAL PACK: built {' '.join(sorted(partial))}, rest from {source}", flush=True)
+    if base_path and not partial:
+        sys.exit("--base-pack only makes sense with --versions")
     if not only_pack:
         chosen = [t for t in targets if not wanted or t["build"] in wanted]
         started = time.time()

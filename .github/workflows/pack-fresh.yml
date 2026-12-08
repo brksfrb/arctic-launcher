@@ -32,10 +32,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  # A non-"ready" label event skips every job: it gets its own group so it cannot cancel a real run.
+  group: ${{ github.workflow }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ready') && github.run_id || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   pack:
     # Not for pull requests from forks: this runner is ours.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: [self-hosted, linux, x64, ryzen]
     defaults:
       run:
