@@ -2,7 +2,7 @@
 //! game log and crash report: missing or wrong-version mods, broken mixins,
 //! the wrong Java, running out of memory, graphics drivers.
 
-use std::{borrow::Cow, path::Path, sync::OnceLock};
+use std::{borrow::Cow, path::Path, sync::OnceLock, time::SystemTime};
 
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -115,12 +115,13 @@ pub fn memory_warning(given_mb: u32, mods: usize, total_mb: Option<u64>) -> Opti
 const WINE_TITLE: &str = "Running under Wine/Winlator isn't supported";
 
 /// The log shows the game running through Wine, Winlator or Box64 (Windows emulation, usually on
-/// Android with a Turnip/Adreno driver) rather than on Windows itself.
+/// Android) rather than on Windows itself. A GPU name (Turnip, Adreno) alone is not a signal:
+/// Arctic runs natively on Android and on Snapdragon Windows laptops.
 fn under_wine(text: &str) -> bool {
     static WINE: OnceLock<Regex> = OnceLock::new();
     WINE.get_or_init(|| {
         Regex::new(
-            r"(?i)winlator|\bwineprefix\b|\bwine[a-z_]*=|\bwine(?:64)?-\d|wine-(?:staging|proton|ge)|\bturnip\b|\badreno\b|\bbox64\b|ntdll\.so",
+            r"(?i)winlator|\bwineprefix\b|\bwine[a-z_]*=|\bwine(?:64)?-\d|wine-(?:staging|proton|ge)|\bbox64\b|ntdll\.so",
         )
         .expect("wine pattern")
     })
@@ -129,6 +130,8 @@ fn under_wine(text: &str) -> bool {
 
 /// The launcher's own last library check found nothing to fetch again: every file passed its hash.
 fn files_verified(text: &str) -> bool {
+    // Only the current launch counts: a log can hold earlier launches, each with its own check.
+    let text = text.rfind("──── Launching ").map_or(text, |i| &text[i..]);
     static CHECK: OnceLock<Regex> = OnceLock::new();
     CHECK
         .get_or_init(|| {
@@ -4332,12 +4335,22 @@ pub const LATEST_LOG_TAIL_LINES: usize = 400;
 /// A log that is only the launch line (or nearly empty) shows the staff nothing: the end of the
 /// instance's `latest.log` (read from `game_dir`) is added to it, and the text says so. The result
 /// still has to go through [`scrubbed_shared_log`], which takes tokens and session IDs out.
-pub fn with_latest_log_tail(text: &str, game_dir: &Path) -> String {
+///
+/// Only a `latest.log` modified at or after `started` (the run's start) is used: an older one
+/// belongs to a previous run and would mislead.
+pub fn with_latest_log_tail(text: &str, game_dir: &Path, started: SystemTime) -> String {
     let lines = text.lines().filter(|l| !l.trim().is_empty()).count();
     if lines > 2 || text.len() > 400 {
         return text.to_owned();
     }
-    let Ok(bytes) = std::fs::read(game_dir.join("logs").join("latest.log")) else {
+    let path = game_dir.join("logs").join("latest.log");
+    let fresh = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|modified| modified >= started);
+    if !fresh {
+        return text.to_owned();
+    }
+    let Ok(bytes) = std::fs::read(&path) else {
         return text.to_owned();
     };
     let latest = String::from_utf8_lossy(&bytes);
@@ -6682,6 +6695,22 @@ USERNAME=someone
     }
 
     #[test]
+    fn a_native_android_adreno_log_is_not_wine() {
+        let log = "GPU: Turnip Adreno (TM) 740\nlibrary check: 42 checksummed (0 unchanged since an earlier check), 1 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient";
+        assert!(!under_wine(log));
+        assert_ne!(diagnose(log).unwrap().title, WINE_TITLE);
+        assert!(under_wine("com.winlator launching"));
+    }
+
+    #[test]
+    fn only_the_current_launchs_library_check_counts() {
+        let old = "──── Launching Fabric 1.21 (1.21) as A ────\nlibrary check: 42 checksummed (0 unchanged since an earlier check), 0 fetched again\n";
+        let new = "──── Launching Fabric 1.21 (1.21) as A ────\nlibrary check: 42 checksummed (0 unchanged since an earlier check), 3 fetched again\n";
+        assert!(!files_verified(&format!("{old}{new}")));
+        assert!(files_verified(&format!("{new}{old}")));
+    }
+
+    #[test]
     fn verified_files_are_never_called_damaged() {
         let log = "library check: 42 checksummed (0 unchanged since an earlier check), 0 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient";
         let d = diagnose(log).unwrap();
@@ -6697,13 +6726,14 @@ USERNAME=someone
     fn a_launch_line_only_log_gets_the_latest_log_tail_without_secrets() {
         let dir = std::env::temp_dir().join(format!("arctic-sendlog-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let start = SystemTime::now() - std::time::Duration::from_secs(60);
         let mut latest = String::from("[main/INFO]: Setting user: Player\n");
         latest.push_str("[Render thread/INFO]: Session ID is token:abc123def456ghi789jkl012mno345pqr678stu901vwx234,uuid\n");
         for i in 0..500 {
             latest.push_str(&format!("[main/INFO]: line {i}\n"));
         }
         std::fs::write(dir.join("logs").join("latest.log"), &latest).unwrap();
-        let sent = with_latest_log_tail("Launching Fabric 1.21.11 as NAME", &dir);
+        let sent = with_latest_log_tail("Launching Fabric 1.21.11 as NAME", &dir, start);
         assert!(sent.starts_with("Launching Fabric 1.21.11 as NAME"));
         assert!(sent.contains("only the launch line"));
         assert!(sent.contains("last 400 lines"));
@@ -6711,7 +6741,7 @@ USERNAME=someone
         assert!(!sent.contains("line 99\n"));
         // A real log is left alone.
         let real = "a\nb\nc\nd";
-        assert_eq!(with_latest_log_tail(real, &dir), real);
+        assert_eq!(with_latest_log_tail(real, &dir, start), real);
         // Tokens in the added part are taken out like in any other shared log.
         std::fs::write(
             dir.join("logs").join("latest.log"),
@@ -6719,14 +6749,20 @@ USERNAME=someone
         )
         .unwrap();
         let scrubbed = scrubbed_shared_log(
-            &with_latest_log_tail("Launching Fabric 1.21.11 as NAME", &dir),
+            &with_latest_log_tail("Launching Fabric 1.21.11 as NAME", &dir, start),
             100_000,
         );
         assert!(scrubbed.contains("next"));
         assert!(!scrubbed.contains("abc123def456"), "{scrubbed}");
+        // A latest.log from before this run started is not attached.
+        let later = SystemTime::now() + std::time::Duration::from_secs(3600);
+        assert_eq!(
+            with_latest_log_tail("Launching Fabric 1.21.11 as NAME", &dir, later),
+            "Launching Fabric 1.21.11 as NAME"
+        );
         // No latest.log: the text stays as it is.
         let _ = std::fs::remove_dir_all(&dir);
-        assert_eq!(with_latest_log_tail("Launching", &dir), "Launching");
+        assert_eq!(with_latest_log_tail("Launching", &dir, start), "Launching");
     }
 
     #[test]

@@ -109,6 +109,7 @@ impl ArcticApp {
                             .collect::<Vec<_>>()
                             .join("\n"),
                         &run.game_dir,
+                        run.started,
                     ),
                 ),
                 None => (String::new(), String::new(), String::new()),
