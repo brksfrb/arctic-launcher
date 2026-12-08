@@ -361,8 +361,21 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
-	/** Worn armor and held items that wear out: {name, left, max, slot}. */
+	/**
+	 * Worn armor and held items that wear out: {name, left, max, slot, item}. The slot is "mainhand" for
+	 * the item in hand; the item is its registry path ("diamond_pickaxe").
+	 */
 	default java.util.List<Object[]> durability() {
+		return java.util.Collections.emptyList();
+	}
+
+	/** An item with this registry path ("diamond_pickaxe") exists on this version. */
+	default boolean hasItem(String path) {
+		return false;
+	}
+
+	/** The registry paths of every item that wears out on this version, sorted; empty where the game can't say yet (before a world is joined on newer versions). */
+	default java.util.List<String> damageableItems() {
 		return java.util.Collections.emptyList();
 	}
 

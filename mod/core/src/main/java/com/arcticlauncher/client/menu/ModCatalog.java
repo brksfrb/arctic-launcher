@@ -13,6 +13,7 @@ import com.arcticlauncher.client.feature.FolderOpener;
 import com.arcticlauncher.client.feature.KillAudio;
 import com.arcticlauncher.client.feature.KillEffects;
 import com.arcticlauncher.client.feature.DebugStyle;
+import com.arcticlauncher.client.feature.DurabilityWatch;
 import com.arcticlauncher.client.feature.QuickMessages;
 import com.arcticlauncher.client.hud.HudWidget;
 import com.arcticlauncher.client.menu.Mod.Category;
@@ -427,7 +428,16 @@ final class ModCatalog {
 				.toggle(() -> c.saturationBar, on -> c.saturationBar = on));
 		out.add(new Mod("durability", Lang.t("mods.low_durability"), Lang.t("mods.a_pop_up_when_armor_or_your_tool_is_about_to"), "durability",
 				Category.GAMEPLAY, "armor tool break warning")
-				.toggle(() -> c.durabilityWarning, on -> c.durabilityWarning = on));
+				.toggle(() -> c.durabilityWarning, on -> c.durabilityWarning = on)
+				.settings((host, f) -> {
+					f.stepper(Lang.t("mods.warn_at"), () -> c.durabilityPercent, v -> c.durabilityPercent = DurabilityWatch.clampPercent((int) v),
+							DurabilityWatch.MIN_PERCENT, DurabilityWatch.MAX_PERCENT, 1, "%.0f%%");
+					f.toggle(Lang.t("mods.block_using_low_items"), Lang.t("mods.cancels_mining_attacking_and_using_the_item_in"),
+							() -> c.durabilityBlockUse, on -> c.durabilityBlockUse = on);
+					DurabilityPicker.build(host, f, c, p);
+					f.note(Lang.t("mods.the_pop_up_shows_once_per_item_until_its_repaired"));
+					f.note(Lang.t("mods.blocked_swings_and_clicks_are_cancelled_on_your"));
+				}));
 		out.add(new Mod("combatfx", Lang.t("mods.combat_feedback"), Lang.t("mods.a_hit_marker_hit_and_kill_sounds_and_a_low"), "combatfx",
 				Category.GAMEPLAY, "hitmarker kill sound ding low health warning pvp death effect lightning song music custom")
 				.toggle(() -> Boolean.TRUE.equals(c.combatFeedback), on -> c.combatFeedback = on)

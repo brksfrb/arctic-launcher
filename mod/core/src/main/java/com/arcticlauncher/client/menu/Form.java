@@ -344,6 +344,51 @@ final class Form {
 		host.rebuild();
 	}
 
+	private static final int CHIP_W = 92;
+	private static final int CHIP_GAP = 4;
+
+	/** Toggle chips in a grid, a selected one filled like a chosen tab: {@code ids[i]} is shown as {@code labels[i]}. */
+	void chips(final String[] ids, String[] labels, final java.util.function.Predicate<String> on,
+			final java.util.function.Consumer<String> flip) {
+		int columns = Math.max(1, (w + CHIP_GAP) / (CHIP_W + CHIP_GAP));
+		int chipW = (w - (columns - 1) * CHIP_GAP) / columns;
+		int top = y;
+		for (int i = 0; i < ids.length; i++) {
+			final String id = ids[i];
+			if (i % columns == 0) {
+				top = row(CHOICE_H + CHIP_GAP);
+			}
+			put(new com.arcticlauncher.client.ui.Button(labels[i], () -> {
+				flip.accept(id);
+				ArcticClient.saveConfig();
+				host.rebuild();
+			}).selected(on.test(id)), x + i % columns * (chipW + CHIP_GAP), top, chipW, CHOICE_H);
+		}
+	}
+
+	/** A text box that rebuilds the tab as you type (the same box every time, so it keeps the keyboard). */
+	void search(com.arcticlauncher.client.ui.TextField field) {
+		put(field, x, row(ROW), w, ROW - 4);
+		field.onChange(host::rebuild);
+	}
+
+	/** A button as wide as its row's free space. */
+	void button(String text, Runnable run) {
+		put(new com.arcticlauncher.client.ui.Button(text, run), x, row(ROW), w, CHOICE_H);
+	}
+
+	/** Item rows; a click on one runs {@code flip} and saves. */
+	void itemRows(java.util.List<String> paths, final java.util.function.Predicate<String> chosen,
+			final java.util.function.Consumer<String> flip) {
+		for (final String path : paths) {
+			put(new ItemRow(path, () -> chosen.test(path), () -> {
+				flip.accept(path);
+				ArcticClient.saveConfig();
+				host.rebuild();
+			}), x, row(ItemRow.HEIGHT), w, ItemRow.HEIGHT);
+		}
+	}
+
 	/** Call last: sets how far the box scrolls. */
 	void done() {
 		scroll.extendTo(y);

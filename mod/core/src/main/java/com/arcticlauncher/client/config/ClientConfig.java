@@ -330,6 +330,20 @@ public final class ClientConfig {
 	public int timeLockOff = -1;
 	/** A pop-up when armor or the held tool is about to break. */
 	public boolean durabilityWarning = true;
+	/** Warn (and block) at or below this percent of durability left; 10 in a file saved before it was a setting. */
+	public int durabilityPercent = 10;
+	/** Also cancel mining / attacking / using the held tool or weapon below the threshold. Off unless chosen. */
+	public boolean durabilityBlockUse;
+	/** Old "diamond / netherite only" switch; {@link #fillDefaults()} turns it into {@link #durabilityTiers} and clears it. */
+	public boolean durabilityDiamondOnly;
+	/** 0: watch by type and material below; 1: watch only {@link #durabilityItems} (see DurabilityWatch.MODE_*). */
+	public int durabilityMode;
+	/** Item types watched (DurabilityWatch.TYPES); empty means every type. */
+	public java.util.List<String> durabilityTypes = new java.util.ArrayList<String>();
+	/** Material tiers watched (DurabilityWatch.TIERS); empty means every material. */
+	public java.util.List<String> durabilityTiers = new java.util.ArrayList<String>();
+	/** Registry paths ("diamond_pickaxe") of the items watched in chosen-items mode. */
+	public java.util.List<String> durabilityItems = new java.util.ArrayList<String>();
 	/**
 	 * Combat Feedback as a whole (the Mods tile): the marker, the sounds and the low-health warning.
 	 * Null in a file saved before the tile had its own switch. {@link #fillDefaults()} then turns it on
@@ -531,6 +545,28 @@ public final class ClientConfig {
 	}
 
 	private void fillDefaults() {
+		// A file from before the setting has no value (the field keeps 10); a hand-edited one may be nonsense.
+		durabilityPercent = com.arcticlauncher.client.feature.DurabilityWatch.clampPercent(durabilityPercent);
+		if (durabilityTypes == null) {
+			durabilityTypes = new java.util.ArrayList<String>();
+		}
+		if (durabilityTiers == null) {
+			durabilityTiers = new java.util.ArrayList<String>();
+		}
+		if (durabilityItems == null) {
+			durabilityItems = new java.util.ArrayList<String>();
+		}
+		durabilityMode = durabilityMode == com.arcticlauncher.client.feature.DurabilityWatch.MODE_ITEMS
+				? com.arcticlauncher.client.feature.DurabilityWatch.MODE_ITEMS : com.arcticlauncher.client.feature.DurabilityWatch.MODE_TYPES;
+		if (durabilityDiamondOnly) {
+			// The old switch: diamond and netherite gear only.
+			durabilityDiamondOnly = false;
+			for (String tier : new String[] {"diamond", "netherite"}) {
+				if (!durabilityTiers.contains(tier)) {
+					durabilityTiers.add(tier);
+				}
+			}
+		}
 		if (hiddenPlayers == null) {
 			hiddenPlayers = new HashSet<String>();
 		}

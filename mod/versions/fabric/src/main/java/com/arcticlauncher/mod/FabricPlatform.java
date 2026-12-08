@@ -1037,6 +1037,16 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public boolean hasItem(String path) {
+		return GameInfo.hasItem(path);
+	}
+
+	@Override
+	public java.util.List<String> damageableItems() {
+		return GameInfo.damageableItems();
+	}
+
+	@Override
 	public void mentionSound() {
 		//#if MC >= 1.14
 		mc().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
