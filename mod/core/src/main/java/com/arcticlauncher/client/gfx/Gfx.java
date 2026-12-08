@@ -25,6 +25,15 @@ public interface Gfx {
 
 	void fill(int x0, int y0, int x1, int y1, int color);
 
+	/**
+	 * {@code n} non-overlapping fills as {@code x0, y0, x1, y1, color} runs in
+	 * {@code rects}, as one piece if this renderer can; false to have them
+	 * drawn one by one.
+	 */
+	default boolean fillBatch(int[] rects, int n) {
+		return false;
+	}
+
 	void gradient(int x0, int y0, int x1, int y1, int top, int bottom);
 
 	/** Text in Minecraft's font; § formatting codes work. */

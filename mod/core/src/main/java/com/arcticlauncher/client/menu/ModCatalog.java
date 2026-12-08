@@ -879,8 +879,11 @@ final class ModCatalog {
 				Lang.t("mods.allow_connections_to_servers_blocked_by_mojang"), "quickplay", Category.CLIENT,
 				"Mojang server blocklist multiplayer") // i18n-ignore
 				.toggle(() -> c.ignoreMojangServerBlocklist, on -> c.ignoreMojangServerBlocklist = on));
-		out.add(new Mod("account", Lang.t("mods.account"), Lang.t("mods.switch_accounts_or_use_a_proxy"), "account", Category.CLIENT, "proxy login") // i18n-ignore
+		out.add(new Mod("account", Lang.t("mods.account"), Lang.t("mods.switch_accounts_or_use_a_proxy"), "account", Category.CLIENT, "login") // i18n-ignore
 				.page(AccountPage::new));
+		out.add(new Mod("proxy", Lang.t("social.account_tab.proxy"), Lang.t("social.use_a_proxy"), "account", Category.CLIENT,
+				"socks5 http vpn connection network login") // i18n-ignore
+				.page(ProxyPage::new));
 		out.add(new Mod("lookscheck", Lang.t("mods.cosmetics_check"), Lang.t("mods.why_cant_others_see_my_look_what_this_game"), "looks", Category.CLIENT,
 				"cosmetics skin cape check-in debug missing invisible") // i18n-ignore
 				.page(LooksCheckTab::new));

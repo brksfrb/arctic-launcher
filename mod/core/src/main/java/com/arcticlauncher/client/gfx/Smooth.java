@@ -70,19 +70,26 @@ final class Smooth {
 		float r = Math.min(radius * s, Math.min(bx - ax, by - ay) / 2f);
 		int rows = Math.max((int) Math.ceil(r), t);
 		float inner = Math.max(0f, r - t);
+		// Row by row is dozens of rectangles per outline, and the game's GUI
+		// renderer (26.x) compares each with all the earlier ones: a screen of
+		// tiles was quadratic. Rows with the same extent are merged into one
+		// rectangle (the straight edges end up as four), and what's left goes
+		// out as a single batch.
+		Rects out = new Rects(8 * rows + 8);
 		for (int i = 0; i < rows; i++) {
-			ringRow(g, ax, bx, ay + i, i, r, inner, t, color);
-			ringRow(g, ax, bx, by - 1 - i, i, r, inner, t, color);
+			ringRow(out, ax, bx, ay + i, i, r, inner, t, color);
+			ringRow(out, ax, bx, by - 1 - i, i, r, inner, t, color);
 		}
 		if (by - rows > ay + rows) {
-			g.fill(ax, ay + rows, ax + t, by - rows, color);
-			g.fill(bx - t, ay + rows, bx, by - rows, color);
+			out.add(ax, ay + rows, ax + t, by - rows, color);
+			out.add(bx - t, ay + rows, bx, by - rows, color);
 		}
+		out.draw(g);
 		g.pop();
 	}
 
 	/** Row {@code i} of a ring: between the outer and the inner rounded edge. */
-	private static void ringRow(Gfx g, int ax, int bx, int y, int i, float r, float inner, int t, int color) {
+	private static void ringRow(Rects g, int ax, int bx, int y, int i, float r, float inner, int t, int color) {
 		float out = i < Math.ceil(r) ? inset(r, i) : 0f;
 		int outFull = (int) Math.ceil(out);
 		int in;
@@ -96,14 +103,14 @@ final class Smooth {
 		int left0 = ax + outFull;
 		int left1 = Math.min(ax + in, (ax + bx) / 2);
 		if (left1 > left0) {
-			g.fill(left0, y, left1, y + 1, color);
-			g.fill(bx - (left1 - ax), y, bx - outFull, y + 1, color);
+			g.add(left0, y, left1, y + 1, color);
+			g.add(bx - (left1 - ax), y, bx - outFull, y + 1, color);
 		}
 		float coverage = outFull - out;
 		if (coverage > MIN_COVERAGE && outFull >= 1) {
 			int edge = Draw.alpha(color, coverage);
-			g.fill(left0 - 1, y, left0, y + 1, edge);
-			g.fill(bx - outFull, y, bx - outFull + 1, y + 1, edge);
+			g.add(left0 - 1, y, left0, y + 1, edge);
+			g.add(bx - outFull, y, bx - outFull + 1, y + 1, edge);
 		}
 	}
 

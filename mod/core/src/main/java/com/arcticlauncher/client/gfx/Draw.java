@@ -37,13 +37,37 @@ public final class Draw {
 		}
 		int[] in = corner(radius, x1 - x0, y1 - y0);
 		int r = in.length;
+		Rects out = scratch();
+		for (int i = 0; i < r; i++) {
+			out.add(x0 + in[i], y0 + i, x1 - in[i], y0 + i + 1, color);
+			out.add(x0 + in[i], y1 - i - 1, x1 - in[i], y1 - i, color);
+		}
+		out.add(x0, y0 + r, x1, y1 - r, color);
+		drawSingleColor(g, out, color);
+	}
+
+	/** Reused between shapes (GUI drawing is on one thread; batches copy what they keep). */
+	private static final Rects SCRATCH = new Rects(16);
+
+	private static Rects scratch() {
+		SCRATCH.clear();
+		return SCRATCH;
+	}
+
+	/**
+	 * Every row of a pixel shape as one piece: on 26.x each separate fill is compared with all the
+	 * earlier ones, so a screen of outlined tiles was quadratic.
+	 */
+	private static void drawSingleColor(Gfx g, Rects out, int color) {
+		if (out.n == 0 || g.fillBatch(out.data, out.n)) {
+			return;
+		}
 		g.beginFills(color);
 		try {
-			for (int i = 0; i < r; i++) {
-				g.fill(x0 + in[i], y0 + i, x1 - in[i], y0 + i + 1, color);
-				g.fill(x0 + in[i], y1 - i - 1, x1 - in[i], y1 - i, color);
+			for (int i = 0; i < out.n; i++) {
+				int k = i * 5;
+				g.fill(out.data[k], out.data[k + 1], out.data[k + 2], out.data[k + 3], color);
 			}
-			g.fill(x0, y0 + r, x1, y1 - r, color);
 		} finally {
 			g.endFills();
 		}
@@ -58,34 +82,31 @@ public final class Draw {
 		int[] in = corner(radius, x1 - x0, y1 - y0);
 		int r = in.length;
 		int top = r == 0 ? 0 : in[0];
-		g.beginFills(color);
-		try {
-			g.fill(x0 + top, y0, x1 - top, y0 + 1, color);
-			g.fill(x0 + top, y1 - 1, x1 - top, y1, color);
-			for (int i = 1; i <= r; i++) {
-				int inset = i < r ? in[i] : 0;
-				int span = Math.max(1, in[i - 1] - inset);
-				edgeRow(g, x0, x1, inset, span, y0 + i, color);
-				edgeRow(g, x0, x1, inset, span, y1 - i - 1, color);
-			}
-			int from = y0 + r + 1;
-			int to = y1 - r - 1;
-			if (r == 0) {
-				from = y0 + 1;
-				to = y1 - 1;
-			}
-			if (to > from) {
-				g.fill(x0, from, x0 + 1, to, color);
-				g.fill(x1 - 1, from, x1, to, color);
-			}
-		} finally {
-			g.endFills();
+		Rects out = scratch();
+		out.add(x0 + top, y0, x1 - top, y0 + 1, color);
+		out.add(x0 + top, y1 - 1, x1 - top, y1, color);
+		for (int i = 1; i <= r; i++) {
+			int inset = i < r ? in[i] : 0;
+			int span = Math.max(1, in[i - 1] - inset);
+			edgeRow(out, x0, x1, inset, span, y0 + i, color);
+			edgeRow(out, x0, x1, inset, span, y1 - i - 1, color);
 		}
+		int from = y0 + r + 1;
+		int to = y1 - r - 1;
+		if (r == 0) {
+			from = y0 + 1;
+			to = y1 - 1;
+		}
+		if (to > from) {
+			out.add(x0, from, x0 + 1, to, color);
+			out.add(x1 - 1, from, x1, to, color);
+		}
+		drawSingleColor(g, out, color);
 	}
 
-	private static void edgeRow(Gfx g, int x0, int x1, int inset, int span, int y, int color) {
-		g.fill(x0 + inset, y, x0 + inset + span, y + 1, color);
-		g.fill(x1 - inset - span, y, x1 - inset, y + 1, color);
+	private static void edgeRow(Rects out, int x0, int x1, int inset, int span, int y, int color) {
+		out.add(x0 + inset, y, x0 + inset + span, y + 1, color);
+		out.add(x1 - inset - span, y, x1 - inset, y + 1, color);
 	}
 
 	/** A filled disc (pixel circle). */

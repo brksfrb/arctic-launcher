@@ -45,6 +45,7 @@ final class ModsScreen extends Page {
 	private boolean resetGrid;
 	private String previousDetail;
 	private int detailOffset;
+	private int cards;
 
 	ModsScreen() {
 		search.onChange(() -> {
@@ -52,6 +53,14 @@ final class ModsScreen extends Page {
 			rebuild();
 		});
 	}
+
+	@Override
+	public void render(Gfx g, int mx, int my) {
+		if (ModsBench.active()) ModsBench.render(this, g, mx, my, () -> super.render(g, mx, my));
+		else super.render(g, mx, my);
+	}
+
+	int cardCount() { return cards; }
 
 	@Override public boolean pausesGame() { return false; }
 	@Override protected boolean typesAnywhere() { return true; }
@@ -119,6 +128,7 @@ final class ModsScreen extends Page {
 			card.bounds(x + i % cols * (cardW + GAP), gridTop + i / cols * (cardH + GAP), cardW, cardH);
 			grid.add(add(card));
 		}
+		cards = mods.size();
 		grid.settle();
 		emptyMessage = mods.isEmpty() ? Lang.t("mods.no_mods_match") + search.text() + "\"." : null;
 		if (wide && selected != null) {

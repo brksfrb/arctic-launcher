@@ -200,6 +200,17 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 		g.fill(x0, y0, x1, y1, tinted(color));
 	}
 
+	//#if MC >= 26.1
+	@Override
+	public boolean fillBatch(int[] rects, int n) {
+		if (opacity != 1f) {
+			rects = java.util.Arrays.copyOf(rects, n * 5);
+			for (int k = 4; k < n * 5; k += 5) rects[k] = tinted(rects[k]);
+		}
+		return FillBatch.add(g, rects, n);
+	}
+	//#endif
+
 	//#if MC >= 1.21.6
 	@Override
 	public void newLayer() {
