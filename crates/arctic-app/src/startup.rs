@@ -1,7 +1,7 @@
 //! Command-line flags of the GUI, for shortcuts and `arctic open`:
 //!
 //! ```text
-//! arctic-launcher.exe [--instance <id> | --launch <version|latest>] [--account <name|uuid>]
+//! arctic-launcher.exe [--instance|--launch-instance <id> | --launch <version|latest>] [--account <name|uuid>]
 //!                     [--tab <play|accounts|instances|skins|together|logs|settings|about>] [--no-intro]
 //!                     [--profile <name|id>]
 //! ```
@@ -36,7 +36,7 @@ impl StartupOptions {
         let mut args = args.into_iter();
         while let Some(arg) = args.next() {
             match arg.as_str() {
-                "--instance" => opts.instance = args.next(),
+                "--instance" | "--launch-instance" => opts.instance = args.next(),
                 "--launch" => opts.launch = args.next(),
                 "--account" => opts.account = args.next(),
                 "--tab" => opts.tab = args.next().as_deref().and_then(parse_tab),
@@ -102,6 +102,14 @@ mod tests {
         assert_eq!(o.account.as_deref(), Some("Steve"));
         assert_eq!(o.tab, Some(Tab::Logs));
         assert!(o.no_intro);
+    }
+
+    #[test]
+    fn launch_instance_is_an_alias_of_instance() {
+        let o = parse(&["--launch-instance", "my-pack", "--no-intro"]);
+        assert_eq!(o.instance.as_deref(), Some("my-pack"));
+        assert!(matches!(o.launch_request(), Some(LaunchRequest::Instance(id)) if id == "my-pack"));
+        assert_eq!(parse(&["--instance", "a"]).instance.as_deref(), Some("a"));
     }
 
     #[test]

@@ -1121,6 +1121,8 @@ impl ArcticApp {
                 "",
             );
         } else if self.accounts.active().is_none() {
+            // No account to play with: open the sign-in step instead of failing silently.
+            self.set_tab(Tab::Accounts, now);
             self.toasts
                 .push(Kind::Info, t!("tasks.choose_an_account_to_play"), "");
         } else {
