@@ -49,7 +49,7 @@ public final class ModsBench {
 	}
 
 	private static void finish(ModsScreen page) {
-		String text = String.format("modsbench cards=%d frames=%d draw-ms avg=%.3f median=%.3f p95=%.3f  frame-ms avg=%.3f median=%.3f p95=%.3f%n",
+		String text = String.format("modsbench cards=%d frames=%d draw-ms avg=%.3f median=%.3f p95=%.3f  frame-ms avg=%.3f median=%.3f p95=%.3f%n", // i18n-ignore: dev bench output
 				page.cardCount(), FRAMES, avg(DRAW), pct(DRAW, 0.5), pct(DRAW, 0.95), avg(WALL), pct(WALL, 0.5), pct(WALL, 0.95));
 		try {
 			java.nio.file.Files.write(java.nio.file.Paths.get("modsbench.txt"), text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
