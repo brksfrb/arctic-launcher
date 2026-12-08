@@ -267,6 +267,9 @@ final class ModCatalog {
 					.settings((host, f) -> {
 						f.section(Lang.t("mods.key"));
 						f.key(Lang.t("mods.freelook_key"), Lang.t("mods.hold_it_to_look_around"), Form.key(() -> c.freelookKey, k -> c.freelookKey = k));
+						f.section(Lang.t("mods.mouse"));
+						f.toggle(Lang.t("mods.invert_vertical"), Lang.t("mods.invert_vertical_hint"), () -> c.freelookInvertVertical, on -> c.freelookInvertVertical = on);
+						f.toggle(Lang.t("mods.invert_horizontal"), Lang.t("mods.invert_horizontal_hint"), () -> c.freelookInvertHorizontal, on -> c.freelookInvertHorizontal = on);
 						f.note(Lang.t("mods.some_servers_like_hypixel_dont_allow_it_it"));
 					}));
 			out.add(new Mod("snaplook", Lang.t("mods.snaplook"), Lang.t("mods.hold_a_key_to_see_yourself_from_the_front"), "snaplook", Category.GAMEPLAY,

@@ -779,5 +779,10 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arctic menüsünü açıp kapatan tuş.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraft'ın Kontroller ekranında Arctic altında da var. Esc varsayılan tuşu geri getirir.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.mouse": "Fare",
+  "mods.invert_vertical": "Dikeyi ters çevir",
+  "mods.invert_vertical_hint": "Yalnızca Freelook: fareyi yukarı hareket ettirmek aşağı bakar, tersi de geçerlidir.",
+  "mods.invert_horizontal": "Yatayı ters çevir",
+  "mods.invert_horizontal_hint": "Yalnızca Freelook: fareyi sağa hareket ettirmek sola bakar, tersi de geçerlidir."
 }

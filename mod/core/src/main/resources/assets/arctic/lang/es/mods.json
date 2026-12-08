@@ -779,5 +779,10 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "La tecla que abre y cierra el menú de Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "También en los Controles de Minecraft, en Arctic. Esc restaura la tecla predeterminada.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.mouse": "Ratón",
+  "mods.invert_vertical": "Invertir vertical",
+  "mods.invert_vertical_hint": "Solo Freelook: mover el ratón hacia arriba mira hacia abajo y al revés.",
+  "mods.invert_horizontal": "Invertir horizontal",
+  "mods.invert_horizontal_hint": "Solo Freelook: mover el ratón a la derecha mira a la izquierda y al revés."
 }

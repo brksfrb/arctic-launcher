@@ -779,5 +779,10 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arctic 메뉴를 열고 닫는 키입니다.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraft 조작 설정의 Arctic 항목에서도 바꿀 수 있습니다. Esc를 누르면 기본 키로 돌아갑니다.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.mouse": "마우스",
+  "mods.invert_vertical": "상하 반전",
+  "mods.invert_vertical_hint": "프리룩 전용: 마우스를 위로 움직이면 아래를 보고, 그 반대도 마찬가지입니다.",
+  "mods.invert_horizontal": "좌우 반전",
+  "mods.invert_horizontal_hint": "프리룩 전용: 마우스를 오른쪽으로 움직이면 왼쪽을 보고, 그 반대도 마찬가지입니다."
 }

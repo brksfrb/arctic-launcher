@@ -779,5 +779,10 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arcticメニューを開閉するキーです。",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraftの操作設定のArcticにも表示されます。Escで初期のキーに戻ります。",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.mouse": "マウス",
+  "mods.invert_vertical": "上下を反転",
+  "mods.invert_vertical_hint": "フリールック専用：マウスを上に動かすと下を向き、その逆も同様です。",
+  "mods.invert_horizontal": "左右を反転",
+  "mods.invert_horizontal_hint": "フリールック専用：マウスを右に動かすと左を向き、その逆も同様です。"
 }

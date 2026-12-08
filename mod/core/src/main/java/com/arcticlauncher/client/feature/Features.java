@@ -348,6 +348,12 @@ public final class Features {
 		if (!freelook) {
 			return false;
 		}
+		if (config.freelookInvertHorizontal) {
+			dx = -dx;
+		}
+		if (config.freelookInvertVertical) {
+			dy = -dy;
+		}
 		lookYaw += (float) (dx * TURN_SCALE);
 		lookPitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, lookPitch + (float) (dy * TURN_SCALE)));
 		return true;
