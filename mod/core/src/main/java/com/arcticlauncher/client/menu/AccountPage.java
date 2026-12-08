@@ -6,9 +6,9 @@ import com.arcticlauncher.client.gfx.Gfx;
 import com.arcticlauncher.client.style.Style;
 
 import com.arcticlauncher.client.Lang;
-/** Accounts and the proxy as a page. */
+/** Accounts as a page (the proxy has its own: {@link ProxyPage}). */
 final class AccountPage implements MenuTab {
-	private final AccountTab account = new AccountTab();
+	private final AccountTab account = new AccountTab(false);
 	private int x;
 	private int w;
 

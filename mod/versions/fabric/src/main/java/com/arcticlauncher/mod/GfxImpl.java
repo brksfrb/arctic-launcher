@@ -126,6 +126,13 @@ public final class GfxImpl implements Gfx {
 		g.fill(x0, y0, x1, y1, color);
 	}
 
+	//#if MC >= 26.1
+	@Override
+	public boolean fillBatch(int[] rects, int n) {
+		return FillBatch.add(g, rects, n);
+	}
+	//#endif
+
 	//#if MC >= 1.21.6
 	@Override
 	public void newLayer() {

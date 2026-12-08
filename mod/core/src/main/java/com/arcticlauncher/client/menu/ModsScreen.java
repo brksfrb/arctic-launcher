@@ -73,6 +73,19 @@ final class ModsScreen extends Page {
 	}
 
 	@Override
+	public void render(Gfx g, int mx, int my) {
+		if (ModsBench.active()) {
+			ModsBench.render(this, g, mx, my, () -> super.render(g, mx, my));
+		} else {
+			super.render(g, mx, my);
+		}
+	}
+
+	int cardCount() {
+		return shown;
+	}
+
+	@Override
 	public boolean pausesGame() {
 		return false;
 	}
