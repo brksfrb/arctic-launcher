@@ -176,15 +176,10 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
-        // Forge 1.20.x early loading window: old Intel drivers fail glGetString with no GL context.
+        // Forge 1.20.x early loading window (fmlearlydisplay): glGetString finds no GL context.
+        // Any vendor can hit this; only an old driver in the diagnostics line is blamed.
         pattern: r"(?is)No context is current.{0,3000}(?:fmlearlydisplay|DisplayWindow\.initRender)|(?:fmlearlydisplay|DisplayWindow\.initRender).{0,3000}No context is current",
-        explain: |_, _| {
-            Diagnosis::new(
-                "The graphics driver is too old for Forge's loading window",
-                "Forge's early loading window could not start because the graphics driver reported no OpenGL context (common with old Intel drivers). Update the GPU (Intel) driver, or set earlyWindowControl=false in the instance's config/fml.toml.",
-                Vec::new(),
-            )
-        },
+        explain: |_, text| forge_early_window_diagnosis(text),
     },
     Rule {
         pattern: r"OpenGL is not supported: Could not retrieve OpenGL functions",
@@ -2965,6 +2960,146 @@ fn graphics_driver_hang_frame<'a>(snapshot: &'a str, summary: &'a str) -> Option
         .map(|(_, _, line)| line)
 }
 
+/// One entry of the launcher's "display adapters=" diagnostics line.
+struct DisplayAdapter {
+    name: String,
+    version: Option<String>,
+    date: Option<chrono::NaiveDate>,
+    raw_date: Option<String>,
+}
+
+/// Drivers older than this many months count as old.
+const OLD_DRIVER_MONTHS: u32 = 18;
+
+fn display_adapters(text: &str) -> Vec<DisplayAdapter> {
+    static ADAPTER: OnceLock<Regex> = OnceLock::new();
+    let Some(list) = text.lines().rev().find_map(|line| {
+        let (_, adapters) = line
+            .split_once("[Arctic diagnostics] runtime:")?
+            .1
+            .split_once("display adapters=")?;
+        let (_, entries) = adapters.split_once(" [")?;
+        entries.rsplit_once(']').map(|(list, _)| list)
+    }) else {
+        return Vec::new();
+    };
+    let adapter = ADAPTER.get_or_init(|| {
+        Regex::new(r"([^,]+?)(?: \(driver ([^,)]*)(?:, ([^)]*))?\))?(?:, |$)").unwrap()
+    });
+    let mut out: Vec<DisplayAdapter> = Vec::new();
+    for entry in adapter.captures_iter(list) {
+        let name = entry[1].trim().to_owned();
+        let version = entry
+            .get(2)
+            .map(|v| v.as_str().trim().to_owned())
+            .filter(|v| !v.is_empty() && v != "unknown");
+        let raw_date = entry.get(3).map(|d| d.as_str().trim().to_owned());
+        // The registry gives m-d-Y; accept ISO dates too.
+        let date = raw_date.as_deref().and_then(|d| {
+            ["%m-%d-%Y", "%m/%d/%Y", "%Y-%m-%d"]
+                .iter()
+                .find_map(|f| chrono::NaiveDate::parse_from_str(d, f).ok())
+        });
+        if !name.is_empty()
+            && !out
+                .iter()
+                .any(|a| a.name == name && a.version == version && a.raw_date == raw_date)
+        {
+            out.push(DisplayAdapter {
+                name,
+                version,
+                date,
+                raw_date,
+            });
+        }
+    }
+    out
+}
+
+fn gpu_vendor(name: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("nvidia") || lower.contains("geforce") || lower.contains("quadro") {
+        "NVIDIA"
+    } else if lower.contains("amd") || lower.contains("radeon") || lower.contains("ati ") {
+        "AMD"
+    } else if lower.contains("intel") {
+        "Intel"
+    } else {
+        "graphics"
+    }
+}
+
+fn forge_early_window_diagnosis(text: &str) -> Diagnosis {
+    use chrono::{Months, Utc};
+
+    let adapters = display_adapters(text);
+    let cutoff = Utc::now()
+        .date_naive()
+        .checked_sub_months(Months::new(OLD_DRIVER_MONTHS));
+    let describe = |a: &DisplayAdapter| match (&a.version, &a.raw_date) {
+        (Some(v), Some(d)) => format!("{} (driver {v}, {d})", a.name),
+        (Some(v), None) => format!("{} (driver {v})", a.name),
+        (None, Some(d)) => format!("{} (driver dated {d})", a.name),
+        (None, None) => a.name.clone(),
+    };
+    let old: Vec<&DisplayAdapter> = adapters
+        .iter()
+        .filter(|a| {
+            a.date
+                .zip(cutoff)
+                .is_some_and(|(date, cutoff)| date < cutoff)
+        })
+        .collect();
+    let fix = match text
+        .lines()
+        .find_map(|l| l.split_once("--gameDir ").map(|(_, rest)| rest.trim_start()))
+        .map(|rest| match rest.strip_prefix('"') {
+            Some(quoted) => quoted.split('"').next().unwrap_or(""),
+            None => rest.split_whitespace().next().unwrap_or(""),
+        })
+        .filter(|dir| !dir.is_empty())
+    {
+        Some(dir) => {
+            let sep = if dir.contains('\\') { '\\' } else { '/' };
+            format!("Set earlyWindowControl=false in {dir}{sep}config{sep}fml.toml")
+        }
+        None => "Set earlyWindowControl=false in the instance's config/fml.toml (instance folder → config → fml.toml)"
+            .to_owned(),
+    };
+    let detected = if adapters.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " The launcher detected {}.",
+            adapters.iter().map(describe).collect::<Vec<_>>().join(", ")
+        )
+    };
+    if old.is_empty() {
+        Diagnosis::new(
+            "Forge's loading window could not start",
+            format!(
+                "Forge's early loading window (fmlearlydisplay) could not get an OpenGL context, so the game closed.{detected} This is not necessarily an old driver. {fix} (add the line or change it, save, then play again); the game then loads without the early window."
+            ),
+            Vec::new(),
+        )
+    } else {
+        let mut vendors: Vec<&str> = old.iter().map(|a| gpu_vendor(&a.name)).collect();
+        vendors.dedup();
+        let vendor = match vendors[..] {
+            [v] if v != "graphics" => format!("the {v}"),
+            _ => "the".to_owned(),
+        };
+        Diagnosis::new(
+            "The graphics driver is too old for Forge's loading window",
+            format!(
+                "Forge's early loading window could not start because the graphics driver reported no OpenGL context.{detected} The driver is more than {OLD_DRIVER_MONTHS} months old: update {vendor} graphics driver. Or {}.",
+                fix.replacen("Set", "set", 1)
+            ),
+            Vec::new(),
+        )
+    }
+}
+
 fn graphics_driver_hang_detail(text: &str) -> String {
     use chrono::{Months, NaiveDate, Utc};
 
@@ -5693,19 +5828,67 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
         assert_eq!(matched, failure);
     }
 
-    #[test]
-    fn forge_early_window_no_context_beats_generic_exit_code() {
-        let text = "[main/INFO] [fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlydisplay\n\
+    const FORGE_EARLY_STACK: &str = "[main/INFO] [fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlydisplay\n\
 java.lang.IllegalStateException: No context is current\n\
 \tat org.lwjgl.opengl.GL.getCapabilities(GL.java:1)\n\
 \tat org.lwjgl.opengl.GL11C.glGetString(GL11C.java:1)\n\
 \tat net.minecraftforge.fml.earlydisplay.DisplayWindow.initRender(DisplayWindow.java:1)\n\
 exit code 1 (0x00000001)";
-        let d = diagnose(text).unwrap();
+
+    fn forge_early_log(adapters: &str, game_dir: bool) -> String {
+        let dir = if game_dir {
+            "launching Minecraft --gameDir \"C:\\Arctic\\instances\\forge\\minecraft\" --version 1.20.1\n"
+        } else {
+            ""
+        };
+        format!(
+            "{dir}[Arctic diagnostics] runtime: agent=true; display adapters=1 [{adapters}] (display devices, not a physical GPU inventory)\n{FORGE_EARLY_STACK}"
+        )
+    }
+
+    #[test]
+    fn forge_early_window_897_new_nvidia_driver_is_not_blamed() {
+        let log = forge_early_log(
+            "NVIDIA GeForce GTX 1660 SUPER (driver 32.0.15.6094, 11-28-2026)",
+            true,
+        );
+        let d = diagnose(&log).unwrap();
+        assert_eq!(d.title, "Forge's loading window could not start");
+        assert!(d.detail.contains("NVIDIA GeForce GTX 1660 SUPER"));
+        assert!(d.detail.contains("32.0.15.6094"));
+        assert!(d.detail.contains("not necessarily an old driver"));
+        assert!(!d.detail.contains("too old"));
+        assert!(!d.detail.contains("Intel"));
+        assert!(!d.detail.contains("update the"));
+        assert!(d.detail.contains(
+            r"earlyWindowControl=false in C:\Arctic\instances\forge\minecraft\config\fml.toml"
+        ));
+    }
+
+    #[test]
+    fn forge_early_window_707_old_intel_driver_keeps_update_advice() {
+        let log = forge_early_log(
+            "Intel(R) HD Graphics 4000 (driver 10.18.10.4358, 5-30-2016)",
+            true,
+        );
+        let d = diagnose(&log).unwrap();
         assert_eq!(
             d.title,
             "The graphics driver is too old for Forge's loading window"
         );
+        assert!(d.detail.contains("Intel(R) HD Graphics 4000"));
+        assert!(d.detail.contains("update the Intel graphics driver"));
+        assert!(d.detail.contains("earlyWindowControl=false"));
+        assert!(d.detail.contains("config\\fml.toml"));
+    }
+
+    #[test]
+    fn forge_early_window_without_diagnostics_line_is_neutral() {
+        let d = diagnose(FORGE_EARLY_STACK).unwrap();
+        assert_eq!(d.title, "Forge's loading window could not start");
+        assert!(!d.detail.contains("too old"));
+        assert!(!d.detail.contains("Intel"));
+        assert!(!d.detail.contains("detected"));
         assert!(d.detail.contains("earlyWindowControl=false"));
         assert!(d.detail.contains("config/fml.toml"));
         assert!(diagnose("No context is current\nexit code 1").is_none());
