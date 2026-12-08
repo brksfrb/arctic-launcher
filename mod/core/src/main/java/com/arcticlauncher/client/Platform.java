@@ -116,6 +116,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return true;
 	}
 
+	/** Boat rotation can work here: the version limits how far a boat rider turns (1.9 and later; 1.8.9 has no limit) and the hook exists. */
+	default boolean boatRotationWorks() {
+		return false;
+	}
+
 	/** The smooth font pack is on. */
 	boolean smoothFont();
 
