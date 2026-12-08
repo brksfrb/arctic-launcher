@@ -206,6 +206,17 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 	}
 
 	@Override
+	public void arctic$rewrap() {
+		//#if MC >= 1.20.6
+		refreshTrimmedMessages();
+		//#elif MC >= 1.19
+		refreshTrimmedMessage();
+		//#else
+		rescaleChat();
+		//#endif
+	}
+
+	@Override
 	public int arctic$historyLimit(int limit) {
 		ClientConfig c = ArcticClient.config();
 		return c == null ? limit : PersistentChat.historyLimit(limit,
@@ -318,6 +329,15 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			}
 		}
 		ClientConfig c = ArcticClient.config();
+		if ("screenshot.success".equals(com.arcticlauncher.mod.Compat.translationKey(message))) {
+			// The game's "Saved screenshot as ..." becomes Arctic's line with its buttons.
+			com.arcticlauncher.client.feature.ScreenshotChat.Line shot = com.arcticlauncher.client.feature.ScreenshotChat.replace(message.getString());
+			if (shot != null) {
+				arctic$stacker.reset();
+				Component own = (Component) com.arcticlauncher.client.feature.ScreenshotChat.create(shot);
+				return arctic$stamped(own, own.getString(), new java.util.Date());
+			}
+		}
 		String text = message.getString();
 		ArcticClient.chatLine(text);
 		Component out = com.arcticlauncher.mod.ChatCopyComponents.tag(message, text, false);

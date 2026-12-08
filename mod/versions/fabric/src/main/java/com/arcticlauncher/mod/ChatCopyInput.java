@@ -17,7 +17,7 @@ public final class ChatCopyInput {
 	private ChatCopyInput() {}
 
 	public static boolean click(int button, double x, double y, boolean shift) {
-		if (!ChatCopy.enabled() || !(Compat.screen() instanceof ChatScreen)
+		if (!(Compat.screen() instanceof ChatScreen)
 				|| !(button == 0 || button == 1 && shift)) {
 			return false;
 		}

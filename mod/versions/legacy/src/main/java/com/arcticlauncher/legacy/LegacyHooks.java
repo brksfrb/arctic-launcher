@@ -479,7 +479,7 @@ public final class LegacyHooks {
 		return stamped(LegacyChatCopy.tag(message, source, false), source, new java.util.Date(time));
 	}
 
-	private static Text stamped(Text out, String source, java.util.Date when) {
+	public static Text stamped(Text out, String source, java.util.Date when) {
 		ClientConfig c = ArcticClient.config();
 		if (c.chatTimestamps) {
 			String shown = com.arcticlauncher.client.feature.ChatStamp.text(c, when);
