@@ -1421,6 +1421,15 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public String motionBlurBlockedReason() {
+		//#if MC >= 26.1
+		return VulkanCompat.ACTIVE ? com.arcticlauncher.client.Lang.t("mods.motion_blur_vulkanmod") : null;
+		//#else
+		return null;
+		//#endif
+	}
+
+	@Override
 	public boolean motionBlurWorks() {
 		// 26.1+: a post effect; before: MotionBlurGL, which draws with OpenGL (VulkanMod replaces it).
 		//#if MC >= 26.1

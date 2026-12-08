@@ -347,6 +347,7 @@
   "mods.mode": "模式",
   "mods.mods": "模组",
   "mods.motion_blur": "动态模糊",
+  "mods.motion_blur_vulkanmod": "使用 VulkanMod 时不可用。",
   "mods.move_and_resize_your_hands_and_the_item_you": "移动并缩放你的手和手持物品",
   "mods.move_and_resize_your_hud_widgets": "移动并缩放你的 HUD 组件",
   "mods.move_resize_and_style_what_is_on_screen": "移动、缩放并设计屏幕上的内容",

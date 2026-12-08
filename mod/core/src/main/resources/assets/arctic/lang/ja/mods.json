@@ -347,6 +347,7 @@
   "mods.mode": "モード",
   "mods.mods": "Mod",
   "mods.motion_blur": "モーションブラー",
+  "mods.motion_blur_vulkanmod": "VulkanMod では利用できません。",
   "mods.move_and_resize_your_hands_and_the_item_you": "手と持っているアイテムを移動・サイズ変更",
   "mods.move_and_resize_your_hud_widgets": "HUD ウィジェットを移動・サイズ変更",
   "mods.move_resize_and_style_what_is_on_screen": "画面上のものを移動・サイズ変更・スタイル設定",

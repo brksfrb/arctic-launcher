@@ -623,7 +623,12 @@ final class ModCatalog {
 						f.note(Lang.t("mods.only_what_you_see_blocking_itself_works_as"));
 					}));
 		}
-		if (p.motionBlurWorks()) {
+		if (p.motionBlurWorks() && p.motionBlurBlockedReason() != null) {
+			// Shown but off: the reason is the only thing on its page.
+			String why = p.motionBlurBlockedReason();
+			out.add(new Mod("motionblur", Lang.t("mods.motion_blur"), why, "motionblur", Category.VISUAL, "smooth trail") // i18n-ignore
+					.settings((host, f) -> f.note(why)));
+		} else if (p.motionBlurWorks()) {
 			out.add(new Mod("motionblur", Lang.t("mods.motion_blur"), Lang.t("mods.a_soft_blur_as_you_move_and_turn"), "motionblur", Category.VISUAL, "smooth trail") // i18n-ignore
 					.toggle(() -> c.motionBlur, on -> c.motionBlur = on)
 					.settings((host, f) -> {
