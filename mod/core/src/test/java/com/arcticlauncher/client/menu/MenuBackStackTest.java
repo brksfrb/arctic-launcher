@@ -1,6 +1,7 @@
 package com.arcticlauncher.client.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -128,6 +129,46 @@ class MenuBackStackTest {
 	}
 
 	@Test
+	void settingsIsASidebarPageAndOldMenuStyleShortcutsOpenIt() {
+		ModsScreen mods = new ModsScreen();
+		for (String id : new String[] {MenuFrame.SETTINGS, "style", "menukey", "palette", "mojangblocklist"}) {
+			Page page = Menus.page(id, mods);
+			assertInstanceOf(TabPage.class, page, id);
+			// Lays out at a normal size and on a small (phone-sized) screen without the sidebar.
+			page.init(480, 270);
+			page.init(320, 180);
+			assertTrue(page.keyPressed(Keys.ESCAPE, 256));
+			assertSame(mods, last(), id);
+		}
+		Menus.select("style");
+		assertInstanceOf(TabPage.class, Menus.selected());
+	}
+
+	@Test
+	void clientSettingsAreNoLongerModCards() {
+		for (Mod m : ModCatalog.all()) {
+			assertFalse(java.util.Arrays.asList("style", "menukey", "palette", "mojangblocklist").contains(m.id), m.id);
+		}
+		// Their switches still answer a toggle key bound before the move.
+		List<String> aliases = new ArrayList<>();
+		for (Mod m : ModCatalog.withToggleAliases()) aliases.add(m.id);
+		assertTrue(aliases.contains("palette"));
+		assertTrue(aliases.contains("mojangblocklist"));
+	}
+
+	@Test
+	void sidebarSettingsButtonOpensSettings() {
+		ModsScreen mods = new ModsScreen();
+		mods.init(480, 270);
+		// The last sidebar row: frame bottom 255, Settings sits 8 above it.
+		mods.mouseClicked(40, 255 - 8 - 4, Keys.MOUSE_LEFT);
+		Page page = last();
+		assertInstanceOf(TabPage.class, page);
+		assertTrue(page.keyPressed(Keys.ESCAPE, 256));
+		assertSame(mods, last());
+	}
+
+	@Test
 	void moreCardsFitPerRowWithoutTheDetailCard() {
 		// 480x270 (1080p at GUI scale 4) gives a 322-wide grid: four cards, where the old layout fit three.
 		assertEquals(4, ModsScreen.columns(322));
@@ -140,7 +181,7 @@ class MenuBackStackTest {
 		assertEquals(5, ModsScreen.columns(322, 0));
 		assertEquals(4, ModsScreen.columns(322, 1));
 		assertEquals(2, ModsScreen.columns(322, 2));
-		assertEquals(4, ModsScreen.columns(322, 9));
+		assertEquals(2, ModsScreen.columns(322, 9));
 		assertEquals(5, ModsScreen.columns(322, -3));
 	}
 

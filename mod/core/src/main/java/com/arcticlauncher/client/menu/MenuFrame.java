@@ -23,10 +23,13 @@ final class MenuFrame {
 	/** Sidebar buttons at the bottom, above the account card: page id, label key, icon. */
 	static final String SOCIAL = "friends";
 	static final String COSMETICS = "cosmetics";
+	/** The client's own settings: a button of the same kind, right below the account card. */
+	static final String SETTINGS = "settings";
 	private static final String[][] PAGES = {
 			{SOCIAL, "mods.social", "asset:icons/friends"},
 			{COSMETICS, "mods.cosmetics", "asset:icons/looks"},
 	};
+	private static final String[] SETTINGS_PAGE = {SETTINGS, "mods.settings", "asset:icons/settings"};
 	/** Room kept between the category list and the sidebar buttons. */
 	private static final int SPLIT = 6;
 	final int x, y, right, bottom, content, top;
@@ -39,10 +42,20 @@ final class MenuFrame {
 		return top + 30;
 	}
 
-	/** The Social and Cosmetics buttons sit at the bottom, stacked right above the account card. */
+	/** The Settings button: the last row, under the account card. */
+	private int settingsTop() {
+		return bottom - 8 - (pitch - 2);
+	}
+
+	/** The account card sits right above Settings. */
+	private int accountTop() {
+		return settingsTop() - 2 - account;
+	}
+
+	/** The Social and Cosmetics buttons sit at the bottom, stacked right above the account card (or Settings). */
 	private int pagesTop() {
-		int accountTop = account > 0 ? bottom - 8 - account : bottom - 8 + 2;
-		return accountTop - PAGES.length * pitch;
+		int below = account > 0 ? accountTop() : settingsTop();
+		return below - PAGES.length * pitch;
 	}
 
 	MenuFrame(int width, int height) {
@@ -55,7 +68,7 @@ final class MenuFrame {
 		content = sidebar ? divider + 8 : x + 6;
 		top = y + 7;
 		// Rows as roomy as fit with the account card, then a slim card, then none.
-		int rows = CATEGORIES.length + PAGES.length;
+		int rows = CATEGORIES.length + PAGES.length + 1;
 		int p = 14, a = 0;
 		search:
 		for (int[] pass : new int[][] {{36, 18}, {22, 18}, {36, 14}, {22, 14}, {0, 14}}) {
@@ -77,23 +90,24 @@ final class MenuFrame {
 	}
 
 	/**
-	 * The categories, the Social and Cosmetics buttons and the account card.
+	 * The categories, the Social and Cosmetics buttons, the account card and Settings.
 	 * {@code page} is the sidebar page shown now (null: none); {@code openPage}
-	 * opens one by id ({@link #SOCIAL}, {@link #COSMETICS}).
+	 * opens one by id ({@link #SOCIAL}, {@link #COSMETICS}, {@link #SETTINGS}).
 	 */
 	int navigation(Host host, Mod.Category selected, java.util.function.Consumer<Mod.Category> change, Runnable openAccount,
 			String page, java.util.function.Consumer<String> openPage) {
 		if (!sidebar) {
-			int cells = CATEGORIES.length + PAGES.length;
+			String[][] pages = {PAGES[0], PAGES[1], SETTINGS_PAGE};
+			int cells = CATEGORIES.length + pages.length;
 			int cell = Math.max(1, (end() - content) / cells);
 			for (int i = 0; i < CATEGORIES.length; i++) {
 				final Mod.Category category = CATEGORIES[i];
 				host.add(new com.arcticlauncher.client.ui.Button(category.title(), () -> change.accept(category))
 						.selected(page == null && category == selected)).bounds(content + i * cell, top + 24, cell - 1, 16).chrome = true;
 			}
-			for (int i = 0; i < PAGES.length; i++) {
-				final String id = PAGES[i][0];
-				host.add(new com.arcticlauncher.client.ui.Button(Lang.t(PAGES[i][1]), () -> openPage.accept(id))
+			for (int i = 0; i < pages.length; i++) {
+				final String id = pages[i][0];
+				host.add(new com.arcticlauncher.client.ui.Button(Lang.t(pages[i][1]), () -> openPage.accept(id))
 						.selected(id.equals(page))).bounds(content + (CATEGORIES.length + i) * cell, top + 24, cell - 1, 16).chrome = true;
 			}
 			return top + 44;
@@ -124,10 +138,12 @@ final class MenuFrame {
 				}
 			}).bounds(x + 6, listTop() + i * pitch, divider - x - 12, pitch - 2).chrome = true;
 		}
-		for (int i = 0; i < PAGES.length; i++) {
-			final String id = PAGES[i][0];
-			final String label = Lang.t(PAGES[i][1]);
-			final String icon = PAGES[i][2];
+		for (int i = 0; i <= PAGES.length; i++) {
+			final String[] entry = i < PAGES.length ? PAGES[i] : SETTINGS_PAGE;
+			final String id = entry[0];
+			final String label = Lang.t(entry[1]);
+			final String icon = entry[2];
+			int rowTop = i < PAGES.length ? pagesTop() + i * pitch : settingsTop();
 			host.add(new Widget() {
 				@Override
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
@@ -146,7 +162,7 @@ final class MenuFrame {
 					openPage.accept(id);
 					return true;
 				}
-			}).bounds(x + 6, pagesTop() + i * pitch, divider - x - 12, pitch - 2).chrome = true;
+			}).bounds(x + 6, rowTop, divider - x - 12, pitch - 2).chrome = true;
 		}
 		if (account > 0) {
 			String player = ArcticClient.platform().playerName();
@@ -171,7 +187,7 @@ final class MenuFrame {
 					openAccount.run();
 					return true;
 				}
-			}).bounds(x + 6, bottom - 8 - account, divider - x - 12, account).chrome = true;
+			}).bounds(x + 6, accountTop(), divider - x - 12, account).chrome = true;
 		}
 		return top + 24;
 	}

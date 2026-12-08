@@ -781,5 +781,10 @@
   "mods.tile_size": "Розмір плиток",
   "mods.tile_small": "Малий",
   "mods.tile_medium": "Середній",
-  "mods.tile_big": "Великий"
+  "mods.tile_big": "Великий",
+  "mods.settings_hint": "Налаштування самого Arctic Client: розкладка, стиль меню, клавіші та з'єднання.",
+  "mods.layout": "Розкладка",
+  "mods.controls": "Керування",
+  "mods.connection": "З'єднання",
+  "mods.command_palette_hint": "Ctrl+K відкриває пошук модів, серверів і друзів."
 }

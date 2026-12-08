@@ -781,5 +781,10 @@
   "mods.tile_size": "Tile size",
   "mods.tile_small": "Small",
   "mods.tile_medium": "Medium",
-  "mods.tile_big": "Big"
+  "mods.tile_big": "Big",
+  "mods.settings_hint": "Arctic Client's own settings: layout, menu style, keys and connection.",
+  "mods.layout": "Layout",
+  "mods.controls": "Controls",
+  "mods.connection": "Connection",
+  "mods.command_palette_hint": "Ctrl+K opens a search for mods, servers and friends."
 }

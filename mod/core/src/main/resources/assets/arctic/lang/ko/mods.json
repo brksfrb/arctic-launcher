@@ -781,5 +781,10 @@
   "mods.tile_size": "타일 크기",
   "mods.tile_small": "작게",
   "mods.tile_medium": "보통",
-  "mods.tile_big": "크게"
+  "mods.tile_big": "크게",
+  "mods.settings_hint": "Arctic Client 자체 설정: 레이아웃, 메뉴 스타일, 키, 연결.",
+  "mods.layout": "레이아웃",
+  "mods.controls": "조작",
+  "mods.connection": "연결",
+  "mods.command_palette_hint": "Ctrl+K로 모드, 서버, 친구를 검색합니다."
 }

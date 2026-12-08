@@ -781,5 +781,10 @@
   "mods.tile_size": "タイルサイズ",
   "mods.tile_small": "小",
   "mods.tile_medium": "中",
-  "mods.tile_big": "大"
+  "mods.tile_big": "大",
+  "mods.settings_hint": "Arctic Client 自体の設定：レイアウト、メニュースタイル、キー、接続。",
+  "mods.layout": "レイアウト",
+  "mods.controls": "操作",
+  "mods.connection": "接続",
+  "mods.command_palette_hint": "Ctrl+K でMOD・サーバー・フレンドを検索できます。"
 }

@@ -394,7 +394,7 @@ final class SelfTest {
 				() -> open("hud.keystrokes", "menu-hud-keystrokes"),
 				() -> open("crosshair", "menu-crosshair"),
 				() -> open("packs", "menu-packs"),
-				() -> open("style", "menu-style"),
+				() -> open("settings", "menu-settings"),
 				() -> {
 					// Proxy page: Tab focuses the address box, then type into it.
 					Menus.select("proxy");

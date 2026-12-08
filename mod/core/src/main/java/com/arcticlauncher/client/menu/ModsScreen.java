@@ -149,7 +149,7 @@ final class ModsScreen extends Page {
 	}
 
 	static int columns(int gridW) {
-		return columns(gridW, 1);
+		return columns(gridW, com.arcticlauncher.client.config.ClientConfig.TILE_MEDIUM);
 	}
 
 	private Host host() {

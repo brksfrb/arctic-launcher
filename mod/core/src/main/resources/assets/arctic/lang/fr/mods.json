@@ -781,5 +781,10 @@
   "mods.tile_size": "Taille des tuiles",
   "mods.tile_small": "Petit",
   "mods.tile_medium": "Moyen",
-  "mods.tile_big": "Grand"
+  "mods.tile_big": "Grand",
+  "mods.settings_hint": "Les réglages d'Arctic Client : disposition, style du menu, touches et connexion.",
+  "mods.layout": "Disposition",
+  "mods.controls": "Commandes",
+  "mods.connection": "Connexion",
+  "mods.command_palette_hint": "Ctrl+K ouvre une recherche de mods, serveurs et amis."
 }
