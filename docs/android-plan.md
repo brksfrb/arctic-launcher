@@ -59,7 +59,7 @@ the app's own files directory is allowed.
 
 | Versions | Java | GL | Status |
 |---|---|---|---|
-| 26.3 and newer | 25 | 3.3 core | **Not yet.** Window and input through **SDL3** instead of GLFW, LWJGL 3.4.3. Needs an SDL3 for our runtime (below). |
+| 26.3 | 25 | 3.3 core | Starts (2026-12-08, on the tablet). Window and input through **SDL3** (upstream SDL 3.4.14 with our video driver, `android/sdl`), LWJGL 3.4.3, and the shader libraries its renderer needs even on OpenGL: shaderc and SPIRV-Cross. Newer versions: as soon as they use a LWJGL we have natives of. |
 | 26.1 to 26.2 | 25 | 3.3 core | Starts. LWJGL 3.4.1 natives built by us. |
 | 1.19 to 1.21.11 | 17/21 | 3.2 core | Starts. LWJGL 3.3.1 (1.19-1.20.1), 3.3.2 (1.20.2-1.20.4) and 3.3.3 (1.20.5-1.21.x) natives built by us. |
 | 1.14 to 1.18.2 | 8/16/17 | 2.1+ / 3.2 core | Starts (1.16.5 tested). LWJGL 3.2.2 natives built by us (with dyncall 1.0). |
@@ -209,9 +209,13 @@ Build machine tools are needed only to build. Everything else ships in the APK.
 | LWJGL 3.2.2 (sources for our natives, Minecraft 1.14-1.18.2) | tag 3.2.2, commit `330c01908605ac1b87194b36c2902d605a45e182` | yes (`natives/lwjgl-3.2.2/`) | https://github.com/LWJGL/lwjgl3 | git commit hash |
 | dyncall (linked into the 3.2.2 `liblwjgl.so`; ISC license) | 1.0 | yes | https://www.dyncall.org/r1.0/dyncall-1.0.tar.gz | SHA-256 `d1b6d9753d67dcd4d9ea0708ed4a3018fb5bfc1eca5f37537fba2bc4f90748f2` (equal to dyncall.org's `r1.0/SHA256` file) |
 | LWJGL 2.9.4 jar (build time only: our LWJGL 2 classes compile against it and the native stubs are generated from its method declarations) | 2.9.4-nightly-20150209 | no | https://libraries.minecraft.net (Mojang's library server) | SHA-256 `833e721817f70d1445eec13d8ce5a86e12af70efac5014356302e2bbc68b3fe2`; SHA-1 `697517568c68e78ae0b4544145af031c81082dfe` as in Mojang's 1.8.9 version file |
-| LWJGL 3.4.3 set (Minecraft 26.3's LWJGL) | tag 3.4.3, commit `30fac9b95f99cda97312232be25ba55297bf9951` | **not yet** (pinned in `build-lwjgl-natives.sh`; useless until SDL3, see below) | https://github.com/LWJGL/lwjgl3 | git commit hash |
-| libffi for the 3.4.3 set | 3.8.0 (LWJGL 3.4.3's) | not yet | https://github.com/libffi/libffi/releases/tag/v3.8.0 | SHA-256 `7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4` (equal to GitHub's digest for the asset) |
-| FreeType for the 3.4.3 set | 2.14.3 | not yet | https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz | GPG signature (Werner Lemberg, `E30674707856409FF1948010BE6C3AAC63AD8E3F`), SHA-256 `36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f` |
+| LWJGL 3.4.3 set (Minecraft 26.3's LWJGL) | tag 3.4.3, commit `30fac9b95f99cda97312232be25ba55297bf9951` | yes (`natives/lwjgl-3.4.3/`) | https://github.com/LWJGL/lwjgl3 | git commit hash |
+| libffi for the 3.4.3 set | 3.8.0 (LWJGL 3.4.3's) | yes | https://github.com/libffi/libffi/releases/tag/v3.8.0 | SHA-256 `7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4` (equal to GitHub's digest for the asset) |
+| FreeType for the 3.4.3 set | 2.15.0 (Minecraft 26.3's lwjgl-freetype is Mojang's `3.4.3-mojang-2.15.0`) | yes | https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz | GPG signature (Werner Lemberg, `E30674707856409FF1948010BE6C3AAC63AD8E3F`), SHA-256 `93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5` |
+| SDL3 (Minecraft 26.3+: window, input, clipboard) | 3.4.14 (LWJGL 3.4.3's: its `libSDL3.so.git` names this release's commit `147a8ee3`) | yes (`natives/lwjgl-3.4.3/libSDL3.so`, zlib license), with our video driver `android/sdl/SDL_arcticvideo.c` and one patch | https://www.libsdl.org/release/SDL3-3.4.14.tar.gz | GPG signature (Sam Lantinga, key `30A59377A7763BE6`), SHA-256 `30d4aa2b3037718142b32dffd4e72f917ebb6cc5227150e7bb9c45efb2153aeb` |
+| shaderc (Minecraft 26.3+ compiles its shaders to SPIR-V) | v2026.3, commit `2c8cae778eec0283b44acbe7ed1a386865d78799` (LWJGL 3.4.3's `libshaderc.so.git`) | yes (`libshaderc.so`, Apache-2.0) | https://github.com/google/shaderc | SHA-256 of the commit's tarball `e6d6492a363cdef271e466f67cae3ad0d48f7e748491b8e2fe51424c08e391ad` |
+| glslang, SPIRV-Tools, SPIRV-Headers (inside `libshaderc.so`) | commits `168d452a…`, `b707790a…`, `29981f65…`: the ones that shaderc release pins in its `DEPS` | yes (BSD-3/MIT/Apache-2.0 files in glslang, Apache-2.0, MIT) | https://github.com/KhronosGroup | SHA-256 `c167b2474af06cbab93abae8249efaf88fb79a09f30488e2a24d399e4258ce7a`, `05d8af89737bde57571c48dbd36714c9f520a69623e14de72c3be6b600e277d6`, `232899f1ad4104fb5bc377b94596c7621575eee62ad9a9e8f929b63a7dd8a7ad` |
+| SPIRV-Cross (Minecraft 26.3+ on OpenGL: SPIR-V back to GLSL) | commit `6c09849fe88c48eaed08413aa022aaa136a3a057` (LWJGL 3.4.3's `libspirv-cross.so.git`) | yes (`libspirv-cross.so`, Apache-2.0 or MIT) | https://github.com/KhronosGroup/SPIRV-Cross | SHA-256 `b81b9956289950570953738e666a031ca32ff64e4fc925eba89f227c42109518` |
 | Mesa | 26.3.1 | yes (`libEGL_mesa.so`, `libgallium-26.3.1.so`) | https://archive.mesa3d.org/mesa-26.3.1.tar.xz | GPG signature (Dylan Baker, `71C4B75620BC75708B4BDB254C95FAAB3EB073EC`), SHA-256 `4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961` (matches docs.mesa3d.org release notes) |
 | libdrm (static, inside Mesa) | 2.4.133 | yes | https://dri.freedesktop.org/libdrm/libdrm-2.4.133.tar.xz (Mesa's meson wrap) | SHA-256 `fc68f9d0ba2ea63c9432a299e14fea09fad7a8a66e8039fcd7802ca59f77b4f5` (checked by meson) |
 | meson, mako, markupsafe, packaging, pyyaml | 1.9.1, 1.3.10, 3.0.3, 25.0, 6.0.3 | no (Mesa build) | PyPI wheels | `pip --require-hashes`: `f824ab77…`, `baef24a5…`, `ccfcd093…`, `29572ef2…`, `0f29edc4…` |
@@ -347,3 +351,38 @@ the bionic libc/linker and system libraries from Google's own Android 15 arm64 s
    token storage.
 9. CI: the Android workflow builds the Rust core, our natives, the LWJGL 2 layer and the Kotlin
    app. Building the full runtime (JDK, Mesa) in CI needs a cache or a self-hosted runner.
+
+## Fourth session (2026-12-08): the first runs on a real device
+
+Huawei MatePad TXZ-W09, Android 12, **Maleoon 920C** GPU (Huawei's own Vulkan 1.3 driver,
+vendor 0x19e5; it reports itself as `ARM_PROPRIETARY`). Everything before this had only run
+under qemu with softpipe. What the tablet found, in the order it stopped the game:
+
+- **Mesa's EGL wasn't found.** Our GLFW opened it by file name, and the preloaded library's
+  soname is `libEGL_mesa.so.1`. The runtime now hands over the path (`ARCTIC_MESA_EGL`).
+- **Geometry shaders don't work on Maleoon** although it announces them: pipelines fail to
+  build, the driver crashes on the next render pass, and `GL_QUADS` (all of 1.8.9's menus and
+  its final blit) draws nothing. `mesa/patches/0002`: no geometry shaders for vendor 0x19e5;
+  quads become indexed triangles. Flat-shaded values then come from the first vertex (the
+  1.8.9 title screen's sky is a little greyer than it should be).
+- **Zink declared `UniformBufferArrayDynamicIndexing`** for any uniform array read at a
+  computed index; Maleoon lacks the feature and refused the shader (Sodium's terrain in
+  1.21.11: no world drawn). `mesa/patches/0003`: only for arrays of blocks, where it applies.
+- **Taps landed in the wrong place**: the game kept the window size it asked for (854x480).
+  Our GLFW and our SDL driver now announce the real size once.
+- **No sound on 1.14 and newer**: Minecraft requires `AL_EXT_source_distance_model` (now in our
+  OpenAL) and asks for the HRTF count without checking for that extension.
+- **1.8.9 crashed in the sound thread**: LWJGL 2's `alGetSourcei` and its kin return the value
+  OpenAL hands back through a pointer; the generated stubs didn't.
+- **The driver prints a line per draw to stdout** (150 MB of game log in four minutes). The
+  runtime filters the game's output: the first 200 driver lines are kept, the rest counted.
+- **26.3**: SDL3 worked as built; the game then needed shaderc and SPIRV-Cross (above).
+
+Seen on the tablet after the fixes: the launcher, the Microsoft sign-in code dialog, and
+title screen, new singleplayer world, move stick and look drag in 1.8.9, 1.16.5, 1.21.11, 26.2
+and 26.3 (Fabric + Arctic Client, offline account). Frame rates are low (6 to 22 FPS on the HUD at 75%
+render scale); the frame copy to the screen (`glReadPixels`) is the first suspect. Asset
+downloads, which stalled in the emulator, ran at tens of MB/s on the tablet.
+
+`android-env.txt` next to the launch file (`files/arctic/logs/`) adds environment variables
+for one device without a new build (`ZINK_DEBUG`, `MESA_DEBUG`, `ARCTIC_GLFW_TRACE=1`).

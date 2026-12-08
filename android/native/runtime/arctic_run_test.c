@@ -16,7 +16,7 @@ int main(int argc, char **argv) {
         const char *p = argv[i];
         size_t n = strlen(p);
         int is_glfw = n >= 10 && !strcmp(p + n - 10, "libglfw.so");
-        if ((is_glfw ? arctic_runtime_load_glfw(p) : arctic_runtime_preload(p)) != 0) return 3;
+        if ((is_glfw ? arctic_runtime_load_window(p, argv[1]) : arctic_runtime_preload(p)) != 0) return 3;
     }
     // ARCTIC_TEST_LOG: write the game's output there, like the app does (with the .exit and
     // .glretry files next to it); unset: the output stays on this terminal.

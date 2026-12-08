@@ -24,9 +24,10 @@ case "$LWJGL_TAG" in
         LWJGL_COMMIT=30fac9b95f99cda97312232be25ba55297bf9951
         LIBFFI_VER=3.8.0
         LIBFFI_SHA=7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4
-        # freetype-2.14.3.tar.xz.sig: good signature from Werner Lemberg (key BE6C3AAC63AD8E3F).
-        FREETYPE_VER=2.14.3
-        FREETYPE_SHA=36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f ;;
+        # Minecraft 26.3 uses Mojang's lwjgl-freetype "3.4.3-mojang-2.15.0": bindings for 2.15.0.
+        # freetype-2.15.0.tar.xz.sig: good signature from Werner Lemberg (key BE6C3AAC63AD8E3F).
+        FREETYPE_VER=2.15.0
+        FREETYPE_SHA=93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5 ;;
     3.3.1|3.3.2|3.3.3)
         case "$LWJGL_TAG" in
             3.3.1) LWJGL_COMMIT=ad602750ad87939276d1889b28a757061e90715b ;;

@@ -13,8 +13,9 @@ import android.widget.FrameLayout
 import java.io.File
 
 /**
- * Runs the game (in the :game process). The surface goes to our GLFW; the JVM starts on the
- * first surface. Touch controls and hardware keys become GLFW events.
+ * Runs the game (in the :game process). The surface goes to our GLFW (or SDL3, for Minecraft
+ * 26.3 and newer); the JVM starts on the first surface. Touch controls and hardware keys become
+ * its events.
  */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     private var started = false
@@ -60,14 +61,16 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         }
     }
 
-    /** Load Mesa and our GLFW by path before the game asks for them (see arctic_runtime.c). */
+    /** Load Mesa and the game's window library (our GLFW, or SDL3) by path before the game asks for them (see arctic_runtime.c). */
     private fun loadRuntime() {
         val rt = File(intent.getStringExtra(EXTRA_RUNTIME)!!)
         val mesa = File(rt, "mesa")
         for (lib in listOf("libgallium-26.3.1.so", "libEGL_mesa.so")) {
             check(GameBridge.nativePreload(File(mesa, lib).path) == 0) { "can't load $lib" }
         }
-        check(GameBridge.nativeLoadGlfw(File(rt, "natives/libglfw.so").path) == 0) { "can't load libglfw.so" }
+        check(GameBridge.nativeLoadWindow(File(rt, "natives/libglfw.so").path, intent.getStringExtra(EXTRA_LAUNCH)!!) == 0) {
+            "can't load the game's window library (GLFW or SDL3)"
+        }
         GameBridge.nativeSetScale(intent.getFloatExtra(EXTRA_SCALE, 0.5f))
     }
 

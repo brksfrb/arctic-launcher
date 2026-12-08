@@ -27,7 +27,7 @@ object T {
         "android.progress_mb" to "{stage}: {done} of {total} · {mb} / {total_mb} MB",
         "android.game_closed_badly" to "The game closed unexpectedly.",
         "android.game_exit_code" to "The game stopped with an error (exit code {code}).",
-        "android.only_new_versions" to "This Android build starts Minecraft 1.8 to 1.12, 1.14 to 1.21 and 26.1 to 26.2. 26.3 and newer need SDL3, which comes in a later build.",
+        "android.only_new_versions" to "This Android build starts Minecraft 1.8 to 1.12, 1.14 to 1.21 and 26.1 to 26.3.",
         "android.cant_run_version" to "Minecraft {version} can't run on Android yet.",
         "android.loader_fabric" to "Fabric",
         "android.renderer" to "Renderer",

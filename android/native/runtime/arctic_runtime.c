@@ -19,6 +19,7 @@
 #include <stdarg.h>
 #include <fcntl.h>
 #include <jni.h>
+#include <malloc.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -101,6 +102,31 @@ static int read_launch(const char *path, Launch *l) {
     return 0;
 }
 
+// Extra environment for one device, without a new build: "android-env.txt" next to the launch
+// file, one NAME=VALUE per line (Mesa and Zink switches such as ZINK_DEBUG, when a phone's
+// Vulkan driver needs finding out about). Wins over the launch file's own --env lines.
+static void read_extra_env(const char *launch_file) {
+    char path[4096];
+    const char *slash = strrchr(launch_file, '/');
+    if (!slash) return;
+    snprintf(path, sizeof path, "%.*s/android-env.txt", (int)(slash - launch_file), launch_file);
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    char *line = NULL;
+    size_t cap = 0;
+    ssize_t n;
+    while ((n = getline(&line, &cap, f)) >= 0) {
+        while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
+        char *eq = strchr(line, '=');
+        if (!eq || line[0] == '#') continue;
+        *eq = 0;
+        setenv(line, eq + 1, 1);
+        LOG("android-env.txt: %s=%s", line, eq + 1);
+    }
+    free(line);
+    fclose(f);
+}
+
 static arctic_exit_cb exit_cb;  // ends the process (the app's :game process); NULL in the test harness
 static char exit_file[4096];    // "<log>.exit": how the game ended, for the launcher
 
@@ -119,10 +145,13 @@ static void write_exit_file(int code) {
 // the app's own) while the UI and GPU threads are still running; the next lock on one aborts
 // the process ("FORTIFY: pthread_mutex_lock called on a destroyed mutex"), so a normal game
 // exit would look like a crash. The app's callback ends the process with _exit() instead.
+static void finish_output(void);
+
 static void JNICALL on_exit_hook(jint code) {
     exit_code = code;
     LOG("JVM exit(%d)", code);
     write_exit_file(code);
+    finish_output();
     if (exit_cb) exit_cb(code);
 }
 
@@ -168,14 +197,94 @@ static int run_launch(Launch *l) {
 }
 
 // Point stdout/stderr (System.out, the VM's own messages) at the game log.
+// The game's output goes to the log through a filter. Some Vulkan drivers print to the
+// process's own stdout: Huawei's Maleoon driver writes a "<GPU> [WARNING]..." line for many
+// draws, 150 MB of them in four minutes of Minecraft 1.8.9. The first of a driver's lines
+// are kept (they say what it is unhappy about), the rest are counted.
+#define DRIVER_LINES_KEPT 200
+static int log_fd = -1;
+static pthread_t filter_thread;
+static int filter_running;
+
+static int driver_line(const char *s, size_t n) { return n >= 6 && !memcmp(s, "<GPU> ", 6); }
+
+static void write_all(int fd, const char *s, size_t n) {
+    while (n) {
+        ssize_t w = write(fd, s, n);
+        if (w <= 0) return;
+        s += w;
+        n -= (size_t)w;
+    }
+}
+
+static void *filter_output(void *arg) {
+    int in = (int)(intptr_t)arg;
+    static char buf[1 << 16];
+    size_t have = 0;
+    long dropped = 0;
+    int kept = 0;
+    for (;;) {
+        ssize_t n = read(in, buf + have, sizeof buf - have);
+        if (n <= 0) break;
+        have += (size_t)n;
+        size_t start = 0;
+        for (;;) {
+            char *nl = memchr(buf + start, '\n', have - start);
+            // A line longer than the buffer is written as it is, in pieces.
+            size_t len = nl ? (size_t)(nl - (buf + start)) + 1 : (start == 0 && have == sizeof buf ? have : 0);
+            if (!len) break;
+            if (!driver_line(buf + start, len)) write_all(log_fd, buf + start, len);
+            else if (kept < DRIVER_LINES_KEPT) { kept++; write_all(log_fd, buf + start, len); }
+            else dropped++;
+            start += len;
+        }
+        memmove(buf, buf + start, have - start);
+        have -= start;
+    }
+    if (have) write_all(log_fd, buf, have);
+    if (dropped) {
+        char note[128];
+        int n = snprintf(note, sizeof note, "[ArcticRuntime] %ld more lines of the graphics driver left out\n", dropped);
+        write_all(log_fd, note, (size_t)n);
+    }
+    close(in);
+    return NULL;
+}
+
 static void redirect_output(const char *log_file) {
     if (!log_file || !*log_file) return;
     int fd = open(log_file, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
     if (fd < 0) { LOG("can't open log %s", log_file); return; }
+    int p[2];
+    if (pipe2(p, O_CLOEXEC) == 0) {
+        log_fd = fd;
+        if (pthread_create(&filter_thread, NULL, filter_output, (void *)(intptr_t)p[0]) == 0) {
+            filter_running = 1;
+            dup2(p[1], 1);
+            dup2(p[1], 2);
+            close(p[1]);
+            setvbuf(stdout, NULL, _IOLBF, 0);
+            return;
+        }
+        close(p[0]);
+        close(p[1]);
+    }
     dup2(fd, 1);
     dup2(fd, 2);
-    close(fd);
+    log_fd = fd;
     setvbuf(stdout, NULL, _IOLBF, 0);
+}
+
+// Before the process ends: what is still on its way through the filter reaches the log.
+static void finish_output(void) {
+    if (!filter_running) return;
+    filter_running = 0;
+    fflush(stdout);
+    fflush(stderr);
+    // The last writers of the pipe: closing them ends the filter once it has read everything.
+    dup2(log_fd, 1);
+    dup2(log_fd, 2);
+    pthread_join(filter_thread, NULL);
 }
 
 typedef struct { Launch l; arctic_exit_cb done; } Job;
@@ -187,6 +296,7 @@ static void *game_thread(void *arg) {
     int code = exit_code >= 0 ? exit_code : rc;
     LOG("game finished: %d", code);
     write_exit_file(code);
+    finish_output();
     if (job->done) job->done(code);
     return NULL;
 }
@@ -196,7 +306,15 @@ int arctic_runtime_start(const char *launch_file, const char *log_file, arctic_e
     if (read_launch(launch_file, &job->l) != 0) { free(job); return -1; }
     job->done = done;
     exit_cb = done;
+    // No tagged heap pointers (Android 11+ puts a tag in the top byte of malloc'd addresses).
+    // LWJGL 3.4.3 on this JDK reads native memory through java.lang.foreign, which takes an
+    // address as a signed offset and refuses a tagged one as out of bounds (Minecraft 26.3
+    // died on SDL_GetDisplayName's string). The app's manifest turns tagging off for the whole
+    // process (allowNativeHeapPointerTagging); this covers the test harness and is harmless
+    // where the level can't be changed.
+    mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, M_HEAP_TAGGING_LEVEL_NONE);
     redirect_output(log_file);
+    read_extra_env(launch_file);
     if (log_file && *log_file) {
         snprintf(exit_file, sizeof exit_file, "%s.exit", log_file);
         unlink(exit_file);
@@ -227,7 +345,9 @@ int arctic_runtime_start(const char *launch_file, const char *log_file, arctic_e
     return 0;
 }
 
-// ---- GLFW bridge: the activity talks to the GLFW library the game will load -----------------
+// ---- Window bridge: the activity talks to the window library the game will load ---------------
+// Our GLFW (Minecraft up to 26.2) or, for 26.3 and newer, SDL3 with our video driver. Both take
+// the surface and the input through the same calls, named arctic_glfw_* and arctic_sdl_*.
 static struct {
     void *lib;
     void (*set_surface)(void *, int, int);
@@ -243,19 +363,48 @@ static struct {
     int (*cursor_mode)(void);
 } glfw;
 
-int arctic_runtime_load_glfw(const char *path) {
-    // Same path as -Dorg.lwjgl.glfw.libname: LWJGL's later dlopen gets this very instance.
+static void *window_sym(const char *prefix, const char *name) {
+    char full[96];
+    snprintf(full, sizeof full, "%s%s", prefix, name);
+    return dlsym(glfw.lib, full);
+}
+
+static int bind_window(const char *path, const char *prefix) {
+    // Same path as -Dorg.lwjgl.glfw.libname / -Dorg.lwjgl.sdl.libname: LWJGL's later dlopen
+    // gets this very instance.
     glfw.lib = dlopen(path, RTLD_NOW | RTLD_GLOBAL);
     if (!glfw.lib) { LOG("dlopen %s: %s", path, dlerror()); return -1; }
-#define S(f, n) (*(void **)&glfw.f = dlsym(glfw.lib, n))
-    S(set_surface, "arctic_glfw_set_surface"); S(set_scale, "arctic_glfw_set_render_scale");
-    S(key, "arctic_glfw_push_key"); S(chr, "arctic_glfw_push_char");
-    S(button, "arctic_glfw_push_mouse_button"); S(cursor, "arctic_glfw_push_cursor");
-    S(cursor_delta, "arctic_glfw_push_cursor_delta"); S(scroll, "arctic_glfw_push_scroll");
-    S(focus, "arctic_glfw_push_focus"); S(close, "arctic_glfw_push_close");
-    S(cursor_mode, "arctic_glfw_cursor_mode");
+#define S(f, n) (*(void **)&glfw.f = window_sym(prefix, n))
+    S(set_surface, "set_surface"); S(set_scale, "set_render_scale");
+    S(key, "push_key"); S(chr, "push_char");
+    S(button, "push_mouse_button"); S(cursor, "push_cursor");
+    S(cursor_delta, "push_cursor_delta"); S(scroll, "push_scroll");
+    S(focus, "push_focus"); S(close, "push_close");
+    S(cursor_mode, "cursor_mode");
 #undef S
     return glfw.set_surface ? 0 : -1;
+}
+
+// The launch file names SDL3 (-Dorg.lwjgl.sdl.libname=<path>) when the game uses it.
+int arctic_runtime_load_window(const char *glfw_path, const char *launch_file) {
+    static const char option[] = "-Dorg.lwjgl.sdl.libname=";
+    char sdl[4096] = "";
+    FILE *f = launch_file ? fopen(launch_file, "r") : NULL;
+    if (f) {
+        char *line = NULL;
+        size_t cap = 0;
+        ssize_t n;
+        while ((n = getline(&line, &cap, f)) >= 0) {
+            if (!strcmp(line, "--main\n")) break;
+            if (strncmp(line, option, sizeof option - 1)) continue;
+            while (n && (line[n - 1] == '\n' || line[n - 1] == '\r')) line[--n] = 0;
+            snprintf(sdl, sizeof sdl, "%s", line + sizeof option - 1);
+        }
+        free(line);
+        fclose(f);
+    }
+    if (*sdl) return bind_window(sdl, "arctic_sdl_");
+    return bind_window(glfw_path, "arctic_glfw_");
 }
 
 void arctic_runtime_set_surface(void *native_window, int w, int h) { if (glfw.set_surface) glfw.set_surface(native_window, w, h); }
@@ -274,7 +423,14 @@ int arctic_runtime_cursor_mode(void) { return glfw.cursor_mode ? glfw.cursor_mod
 // soname (Mesa's libgallium, libjvm for libjava) find it although app storage isn't on the
 // linker's search path.
 int arctic_runtime_preload(const char *path) {
-    if (dlopen(path, RTLD_NOW | RTLD_GLOBAL)) return 0;
-    LOG("preload %s: %s", path, dlerror());
-    return -1;
+    if (!dlopen(path, RTLD_NOW | RTLD_GLOBAL)) {
+        LOG("preload %s: %s", path, dlerror());
+        return -1;
+    }
+    // Our GLFW and SDL3 open Mesa's EGL themselves, and must do it by this path: the library's
+    // soname is libEGL_mesa.so.1, so asking the linker for "libEGL_mesa.so" doesn't find the
+    // loaded one (the first start on a real tablet died on that).
+    const char *base = strrchr(path, '/');
+    if (!strcmp(base ? base + 1 : path, "libEGL_mesa.so")) setenv("ARCTIC_MESA_EGL", path, 1);
+    return 0;
 }

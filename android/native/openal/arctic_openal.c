@@ -146,6 +146,7 @@ typedef struct {
     float pos[3], vel[3], dir[3];
     float ref_dist, rolloff, max_dist;
     float cone_inner, cone_outer, cone_outer_gain;
+    int distance_model;  // its own model, used while AL_SOURCE_DISTANCE_MODEL is enabled
     ALuint queue[MAX_QUEUE];
     int queued, processed;  // processed: entries at the front already played
     double cursor;          // frame position in queue[processed]
@@ -158,6 +159,10 @@ static Source sources[MAX_SOURCES];  // name = index + 1
 static float listener_gain = 1, listener_pos[3], listener_vel[3];
 static float listener_at[3] = {0, 0, -1}, listener_up[3] = {0, 1, 0};
 static int distance_model = AL_INVERSE_DISTANCE_CLAMPED;
+// AL_EXT_source_distance_model: Minecraft (1.14 and newer) refuses to start its sound engine
+// without it, and sets a model per source (linear for most sounds, none for music and UI).
+#define AL_SOURCE_DISTANCE_MODEL 0x200
+static int source_distance_model;
 static float doppler_factor = 1, doppler_velocity = 1, speed_of_sound = 343.3f;
 static ALenum al_error;
 static ALCenum alc_error;
@@ -185,7 +190,7 @@ static float dot(const float *a, const float *b) { return a[0] * b[0] + a[1] * b
 
 static float distance_gain(Source *s, float d) {
     float ref = s->ref_dist, roll = s->rolloff, maxd = s->max_dist;
-    switch (distance_model) {
+    switch (source_distance_model ? s->distance_model : distance_model) {
     case AL_NONE: return 1;
     case AL_INVERSE_DISTANCE_CLAMPED: d = fmaxf(d, ref); d = fminf(d, maxd); /* fallthrough */
     case AL_INVERSE_DISTANCE: return ref + roll * (d - ref) > 0 ? ref / (ref + roll * (d - ref)) : 1;
@@ -442,7 +447,7 @@ API const ALCchar *alcGetString(void *d, ALCenum p) {
     case ALC_DEVICE_SPECIFIER: case ALC_ALL_DEVICES_SPECIFIER: return d ? DEVICE_NAME : DEVICE_LIST;
     case ALC_CAPTURE_DEVICE_SPECIFIER: case ALC_CAPTURE_DEFAULT_DEVICE_SPECIFIER: return "\0";
     case ALC_EXTENSIONS: return "ALC_ENUMERATION_EXT ALC_ENUMERATE_ALL_EXT ALC_EXT_disconnect";
-    default: set_alc_error(ALC_INVALID_ENUM); return NULL;
+    default: LOG("alcGetString: unknown 0x%x", p); set_alc_error(ALC_INVALID_ENUM); return NULL;
     }
 }
 API void alcGetIntegerv(void *d, ALCenum p, ALCsizei size, ALCint *v) {
@@ -460,6 +465,11 @@ API void alcGetIntegerv(void *d, ALCenum p, ALCsizei size, ALCint *v) {
     case ALC_STEREO_SOURCES: v[0] = STEREO_SOURCES; break;
     case ALC_CONNECTED: v[0] = ALC_TRUE; break;
     case ALC_CAPTURE_SAMPLES: v[0] = 0; break;
+    // ALC_SOFT_HRTF's queries: Minecraft 26 asks for the number of HRTFs without checking for
+    // the extension, and takes the error an unknown query leaves behind for a failed
+    // alcCreateContext ("Unable to create OpenAL context", no sound at all). There are none.
+    case 0x1992: /* ALC_HRTF_SOFT */ case 0x1993: /* ALC_HRTF_STATUS_SOFT */
+    case 0x1994: /* ALC_NUM_HRTF_SPECIFIERS_SOFT */ v[0] = 0; break;
     case ALC_ATTRIBUTES_SIZE: v[0] = (ALCint)(sizeof attrs / sizeof attrs[0]); break;
     case ALC_ALL_ATTRIBUTES: {
         int n = (int)(sizeof attrs / sizeof attrs[0]);
@@ -467,7 +477,7 @@ API void alcGetIntegerv(void *d, ALCenum p, ALCsizei size, ALCint *v) {
         memcpy(v, attrs, sizeof attrs);
         break;
     }
-    default: set_alc_error(ALC_INVALID_ENUM);
+    default: LOG("alcGetIntegerv: unknown 0x%x", p); set_alc_error(ALC_INVALID_ENUM);
     }
 }
 // No microphone capture yet (voice chat is later work).
@@ -482,15 +492,25 @@ API void alcCaptureStop(void *d) { (void)d; }
 API void alcCaptureSamples(void *d, void *b, ALCsizei n) { (void)d; (void)b; (void)n; }
 
 // ---- AL state -------------------------------------------------------------------------------
-API void alEnable(ALenum c) { (void)c; set_error(AL_INVALID_ENUM); }
-API void alDisable(ALenum c) { (void)c; set_error(AL_INVALID_ENUM); }
-API ALboolean alIsEnabled(ALenum c) { (void)c; set_error(AL_INVALID_ENUM); return AL_FALSE; }
+API void alEnable(ALenum c) {
+    if (c == AL_SOURCE_DISTANCE_MODEL) source_distance_model = 1;
+    else set_error(AL_INVALID_ENUM);
+}
+API void alDisable(ALenum c) {
+    if (c == AL_SOURCE_DISTANCE_MODEL) source_distance_model = 0;
+    else set_error(AL_INVALID_ENUM);
+}
+API ALboolean alIsEnabled(ALenum c) {
+    if (c == AL_SOURCE_DISTANCE_MODEL) return source_distance_model ? AL_TRUE : AL_FALSE;
+    set_error(AL_INVALID_ENUM);
+    return AL_FALSE;
+}
 API const ALchar *alGetString(ALenum p) {
     switch (p) {
     case AL_VENDOR: return "Arctic Launcher";
     case AL_VERSION: return "1.1 Arctic Android";
     case AL_RENDERER: return "Arctic AAudio mixer";
-    case AL_EXTENSIONS: return "";
+    case AL_EXTENSIONS: return "AL_EXT_LINEAR_DISTANCE AL_EXT_EXPONENT_DISTANCE AL_EXT_source_distance_model";
     case AL_NO_ERROR: return "No Error";
     case AL_INVALID_NAME: return "Invalid Name";
     case AL_INVALID_ENUM: return "Invalid Enum";
@@ -518,7 +538,10 @@ API void alGetFloatv(ALenum p, ALfloat *v) { if (v) *v = alGetFloat(p); }
 API void alGetDoublev(ALenum p, ALdouble *v) { if (v) *v = alGetDouble(p); }
 API void alGetBooleanv(ALenum p, ALboolean *v) { if (v) *v = alGetBoolean(p); }
 API ALenum alGetError(void) { ALenum e = al_error; al_error = 0; return e; }
-API ALboolean alIsExtensionPresent(const ALchar *e) { (void)e; return AL_FALSE; }
+API ALboolean alIsExtensionPresent(const ALchar *e) {
+    return e && (!strcasecmp(e, "AL_EXT_LINEAR_DISTANCE") || !strcasecmp(e, "AL_EXT_EXPONENT_DISTANCE") ||
+                 !strcasecmp(e, "AL_EXT_source_distance_model"));
+}
 API ALenum alGetEnumValue(const ALchar *name);
 API void *alGetProcAddress(const ALchar *name);
 API void alDopplerFactor(ALfloat v) { if (v < 0) set_error(AL_INVALID_VALUE); else doppler_factor = v; }
@@ -691,7 +714,8 @@ API void alBufferiv(ALuint n, ALenum p, const ALint *v) { (void)n; (void)p; (voi
 static void reset_source(Source *s) {
     *s = (Source){.used = 1, .state = AL_INITIAL, .type = AL_UNDETERMINED, .pitch = 1, .gain = 1,
                   .min_gain = 0, .max_gain = 1, .ref_dist = 1, .rolloff = 1, .max_dist = 3.4e38f,
-                  .cone_inner = 360, .cone_outer = 360, .cone_outer_gain = 0};
+                  .cone_inner = 360, .cone_outer = 360, .cone_outer_gain = 0,
+                  .distance_model = AL_INVERSE_DISTANCE_CLAMPED};
 }
 API void alGenSources(ALsizei n, ALuint *out) {
     if (n < 0 || (n && !out)) { set_error(AL_INVALID_VALUE); return; }
@@ -766,6 +790,15 @@ API void alSourcei(ALuint name, ALenum p, ALint v) {
         pthread_mutex_unlock(&lock);
         return;
     }
+    if (p == AL_DISTANCE_MODEL) {
+        pthread_mutex_lock(&lock);
+        Source *s = source(name);
+        if (!s) set_error(AL_INVALID_NAME);
+        else if (v == AL_NONE || (v >= AL_INVERSE_DISTANCE && v <= AL_EXPONENT_DISTANCE_CLAMPED)) s->distance_model = v;
+        else set_error(AL_INVALID_VALUE);
+        pthread_mutex_unlock(&lock);
+        return;
+    }
     ALfloat f = (ALfloat)v;
     alSourcefv(name, p, &f);
 }
@@ -825,6 +858,14 @@ API void alGetSourcei(ALuint n, ALenum p, ALint *v) {
         Source *s = source(n);
         if (!s) set_error(AL_INVALID_NAME);
         else *v = s->queued ? (ALint)s->queue[s->type == AL_STATIC ? 0 : (s->processed < s->queued ? s->processed : s->queued - 1)] : 0;
+        pthread_mutex_unlock(&lock);
+        return;
+    }
+    if (p == AL_DISTANCE_MODEL) {
+        pthread_mutex_lock(&lock);
+        Source *s = source(n);
+        if (!s) set_error(AL_INVALID_NAME);
+        else *v = s->distance_model;
         pthread_mutex_unlock(&lock);
         return;
     }

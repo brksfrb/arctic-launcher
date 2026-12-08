@@ -1,0 +1,23 @@
+--- a/src/gallium/drivers/zink/nir_to_spirv/nir_to_spirv.c
++++ b/src/gallium/drivers/zink/nir_to_spirv/nir_to_spirv.c
+@@ -4634,11 +4634,18 @@
+    nir_variable *var = find_vulkan_deref_var(ctx, deref);
+ 
+    if (!nir_src_is_always_uniform(deref->arr.index)) {
+-      if (deref->modes & nir_var_mem_ubo)
++      /* The *BufferArrayDynamicIndexing capabilities are about picking a block out of an
++       * array of blocks. An index into an array inside a block (every "uniform x[n]" read
++       * at a computed index) needs none, and a driver without the feature may refuse a
++       * module that declares it: Huawei's Maleoon fails the whole pipeline
++       * ("First shader compile fails", VK_ERROR_OUT_OF_HOST_MEMORY). */
++      bool block_array = nir_deref_instr_parent(deref)->deref_type == nir_deref_type_var;
++
++      if ((deref->modes & nir_var_mem_ubo) && block_array)
+          spirv_builder_emit_cap(&ctx->builder,
+                                 SpvCapabilityUniformBufferArrayDynamicIndexing);
+ 
+-      if (deref->modes & nir_var_mem_ssbo)
++      if ((deref->modes & nir_var_mem_ssbo) && block_array)
+          spirv_builder_emit_cap(&ctx->builder,
+                                 SpvCapabilityStorageBufferArrayDynamicIndexing);
+ 

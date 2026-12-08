@@ -22,6 +22,10 @@ pub struct Runtime {
     /// Our LWJGL 2 layer's folder ([`crate::LWJGL2_DIR`]) when the game uses LWJGL 2; `lwjgl`
     /// is then the same folder (LWJGL 2 loads `liblwjgl.so` and `libopenal.so` from it).
     pub lwjgl2: Option<PathBuf>,
+    /// Our SDL3 build (`libSDL3.so`) when the game opens its window with SDL3 instead of GLFW
+    /// (Minecraft 26.3 and newer). The runtime reads this option from the launch file too, to
+    /// hand the surface and input to SDL (arctic_runtime_load_window).
+    pub sdl: Option<PathBuf>,
     /// The game's temporary files.
     pub tmp_dir: PathBuf,
     /// Mesa's Gallium driver: `zink` (Vulkan, real phones) or `softpipe` (tests).
@@ -119,6 +123,10 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
         "-XX:-UsePerfData".into(),
     ]);
 
+    if let Some(sdl) = &runtime.sdl {
+        opts.push(format!("-Dorg.lwjgl.sdl.libname={}", sdl.display()));
+    }
+
     if runtime.lwjgl2.is_some() {
         // LWJGL 2 and 1.8-era code reach for AWT (images, the clipboard); there is no display
         // for it here.
@@ -209,7 +217,28 @@ mod tests {
             force_gl: false,
             lwjgl: None,
             lwjgl2: None,
+            sdl: None,
         }
+    }
+
+    #[test]
+    fn an_sdl_game_gets_its_sdl_library() {
+        let args = strings(&["-cp", "/d/lwjgl-sdl-3.4.3.jar:/d/client.jar", "Main"]);
+        assert!(
+            !launch_file(&args, &runtime())
+                .unwrap()
+                .contains("sdl.libname")
+        );
+        let rt = Runtime {
+            lwjgl: Some("/data/rt/natives/lwjgl-3.4.3".into()),
+            sdl: Some("/data/rt/natives/lwjgl-3.4.3/libSDL3.so".into()),
+            ..runtime()
+        };
+        let text = launch_file(&args, &rt).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines.contains(&"-Dorg.lwjgl.sdl.libname=/data/rt/natives/lwjgl-3.4.3/libSDL3.so"));
+        // OpenGL functions still come through our GLFW library's glXGetProcAddress.
+        assert!(lines.contains(&"-Dorg.lwjgl.opengl.libname=/data/rt/natives/libglfw.so"));
     }
 
     #[test]
