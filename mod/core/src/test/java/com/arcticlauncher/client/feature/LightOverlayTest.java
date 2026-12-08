@@ -165,7 +165,7 @@ class LightOverlayTest {
 	void carpetCoversTheWholeTopAtItsOpacityAndDotsAreSmall() {
 		LightOverlay.Mesh m = new LightOverlay.Mesh();
 		LightOverlay.build(cells(2, 0, 3, LightOverlay.RED, 0), LightOverlay.CARPET, LightOverlay.NORTH, 50, m);
-		assertEquals(4, m.vertices);
+		assertEquals(20, m.vertices, "top and four sides");
 		float minX = 9, maxX = -9;
 		for (int v = 0; v < 4; v++) {
 			minX = Math.min(minX, m.pos[v * 3]);
@@ -177,6 +177,11 @@ class LightOverlayTest {
 		assertEquals(Math.round(50 * 2.55f), m.color[0] >>> 24);
 		LightOverlay.build(cells(2, 0, 3, LightOverlay.YELLOW, 0), LightOverlay.CARPET, LightOverlay.NORTH, 90, m);
 		assertEquals(Math.round(90 * 2.55f), m.color[0] >>> 24);
+		assertEquals(1f / 16f, m.pos[1], 1e-6f, "a 1/16 block tall slab");
+		assertTrue((m.color[4] & 0xFF) < (m.color[0] & 0xFF) || (m.color[4] & 0xFF0000) < (m.color[0] & 0xFF0000), "sides darker");
+		// Two neighbours: no side where they touch, so 2 * 5 quads - 2.
+		LightOverlay.build(cells(0, 0, 0, LightOverlay.RED, 0, 1, 0, 0, LightOverlay.RED, 0), LightOverlay.CARPET, LightOverlay.NORTH, 50, m);
+		assertEquals(4 * 8, m.vertices, "shared sides are left out");
 		LightOverlay.build(cells(0, 0, 0, LightOverlay.GREEN, 0), LightOverlay.DOTS, m);
 		assertEquals(4, m.vertices);
 		for (int v = 0; v < 4; v++) {

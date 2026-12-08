@@ -620,7 +620,9 @@ public final class LightOverlay {
 	static final int COLOR_YELLOW = 0xB8FF9A1F;
 	static final int COLOR_GREEN = 0xB820E040;
 	/** How far above the block's top face the markers float, so they don't flicker against it. */
-	static final float LIFT = 0.02f;
+	static final float LIFT = 0.005f;
+	/** The carpet style's height: a carpet block is 1/16 tall. */
+	static final float CARPET_HEIGHT = 1f / 16f;
 
 	static int color(int kind) {
 		return kind == RED ? COLOR_RED : kind == YELLOW ? COLOR_YELLOW : COLOR_GREEN;
@@ -645,6 +647,14 @@ public final class LightOverlay {
 		out.originY = cs.origY;
 		out.originZ = cs.origZ;
 		int carpetAlpha = Math.round(Math.max(0, Math.min(100, alpha)) * 2.55f) << 24;
+		long[] taken = null;
+		if (style == CARPET) {
+			taken = new long[cs.n];
+			for (int i = 0; i < cs.n; i++) {
+				taken[i] = cell(cs.xyz[i * 3], cs.xyz[i * 3 + 1], cs.xyz[i * 3 + 2]);
+			}
+			java.util.Arrays.sort(taken);
+		}
 		for (int i = 0; i < cs.n && out.vertices < MAX_VERTICES; i++) {
 			float x = cs.xyz[i * 3];
 			float y = cs.xyz[i * 3 + 1] + LIFT;
@@ -656,14 +666,50 @@ public final class LightOverlay {
 			} else if (style == NUMBERS) {
 				number(out, cs.light[i], x, y, z, col | 0xFF000000, facing);
 			} else if (style == CARPET) {
-				// A thin colored layer over the whole top, like a carpet.
-				quad(out, x, z, x + 1, z + 1, y, (col & 0xFFFFFF) | carpetAlpha);
+				carpet(out, taken, cs.xyz[i * 3], cs.xyz[i * 3 + 1], cs.xyz[i * 3 + 2], (col & 0xFFFFFF) | carpetAlpha);
 			} else if (style == DOTS) {
 				quad(out, x + 0.375f, z + 0.375f, x + 0.625f, z + 0.625f, y, col | 0xFF000000);
 			} else {
 				quad(out, x + 0.1f, z + 0.1f, x + 0.9f, z + 0.9f, y, col);
 			}
 		}
+	}
+
+	private static long cell(int x, int y, int z) {
+		return ((long) (x & 0x1FFFFF) << 42) | ((long) (z & 0x1FFFFF) << 21) | (y & 0x1FFFFF);
+	}
+
+	/**
+	 * A 1/16 block tall slab on the block's top face: the top and the four sides, the sides a bit darker. A side
+	 * that touches the next carpet is left out (it would be inside the carpet), and there's no underside.
+	 */
+	private static void carpet(Mesh m, long[] taken, int bx, int by, int bz, int color) {
+		float x0 = bx, x1 = bx + 1, z0 = bz, z1 = bz + 1;
+		float y0 = by, y1 = by + CARPET_HEIGHT;
+		quad(m, x0, z0, x1, z1, y1, color);
+		int side = (color & 0xFF000000) | ((((color >> 16) & 0xFF) * 7 / 10) << 16) | ((((color >> 8) & 0xFF) * 7 / 10) << 8)
+				| ((color & 0xFF) * 7 / 10);
+		if (java.util.Arrays.binarySearch(taken, cell(bx - 1, by, bz)) < 0) {
+			wall(m, x0, z0, x0, z1, y0, y1, side);
+		}
+		if (java.util.Arrays.binarySearch(taken, cell(bx + 1, by, bz)) < 0) {
+			wall(m, x1, z0, x1, z1, y0, y1, side);
+		}
+		if (java.util.Arrays.binarySearch(taken, cell(bx, by, bz - 1)) < 0) {
+			wall(m, x0, z0, x1, z0, y0, y1, side);
+		}
+		if (java.util.Arrays.binarySearch(taken, cell(bx, by, bz + 1)) < 0) {
+			wall(m, x0, z1, x1, z1, y0, y1, side);
+		}
+	}
+
+	/** A vertical rectangle from (x0, z0) to (x1, z1) between {@code ya} and {@code yb}. */
+	private static void wall(Mesh m, float x0, float z0, float x1, float z1, float ya, float yb, int color) {
+		ensure(m, 4);
+		put(m, x0, ya, z0, color);
+		put(m, x0, yb, z0, color);
+		put(m, x1, yb, z1, color);
+		put(m, x1, ya, z1, color);
 	}
 
 	private static void ensure(Mesh m, int more) {
