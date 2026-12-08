@@ -50,6 +50,10 @@ public final class ClientConfig {
 	public boolean fullbrightSkipLight;
 	public boolean zoomEnabled = true;
 	public boolean freelookEnabled = true;
+	/** Freelook only: mouse (and stick) movement up/down is reversed on the freelook camera. */
+	public boolean freelookInvertVertical;
+	/** Freelook only: mouse (and stick) movement left/right is reversed on the freelook camera. */
+	public boolean freelookInvertHorizontal;
 	/** Riding a boat, your real look direction turns all the way round (vanilla stops it 105 degrees either side of the boat). */
 	public boolean boatRotation = true;
 	public String zoomKey = "key.keyboard.c";
@@ -339,6 +343,18 @@ public final class ClientConfig {
 	/** Sound for a hit / a kill: 0 off, 1 ding, 2 orb, 3 level-up. */
 	public int hitSound;
 	public int killSound;
+	/** Client-side kill visual effect (see {@code KillEffects.EFFECTS}): 0 off, 1..6 effects. */
+	public int killEffect;
+	public int killEffectColor = 0xFF5CE1E6;
+	/** Effect particle scale/density in percent (50-200). */
+	public int killEffectIntensity = 100;
+	/** When true, kill effect and custom kill song trigger only when killing a player. */
+	public boolean killEffectPlayersOnly;
+	/** Custom track in {@code kill-sounds/}: "" built-in, "*" random track, else exact filename. */
+	public String killSong = "";
+	public int killSongVolume = 80;
+	/** Maximum playback seconds per kill (0 plays the whole track). */
+	public int killSongSeconds = 8;
 	public boolean lowHealthWarning;
 	/** The warning starts at this many hearts or fewer. */
 	public int lowHealthHearts = 3;
@@ -623,8 +639,24 @@ public final class ClientConfig {
 		}
 		controller.migrateDefaults();
 		migrateTileSize();
+		if (killSong == null) {
+			killSong = "";
+		}
+		if (killEffect < 0) {
+			killEffect = 0;
+		}
+		if (killEffectIntensity <= 0) {
+			killEffectIntensity = 100;
+		} else {
+			killEffectIntensity = Math.max(50, Math.min(200, killEffectIntensity));
+		}
+		killSongVolume = Math.max(0, Math.min(100, killSongVolume));
+		if (killSongSeconds < 0) {
+			killSongSeconds = 8;
+		}
 		if (combatFeedback == null) {
-			combatFeedback = hitMarker || hitSound > 0 || killSound > 0 || lowHealthWarning;
+			combatFeedback = hitMarker || hitSound > 0 || killSound > 0 || lowHealthWarning
+					|| killEffect > 0 || !killSong.isEmpty();
 		}
 	}
 

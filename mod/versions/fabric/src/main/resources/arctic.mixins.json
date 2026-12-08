@@ -14,9 +14,11 @@
 		"AbstractSliderButtonMixin",
 		"ButtonMixin",
 		"CheckboxMixin",
-		"EditBoxMixin",<% } %>
+		"EditBoxMixin",<% } %><% if (imageButtons) { %>
+		"ImageButtonMixin",<% } %>
 <% if (widgets13) { %>		"ScreenButtonsAccess",
 		"NativeButton13Mixin",
+		"LanguageButton13Mixin",
 <% } %>		"AbstractClientPlayerMixin",
 		"ElytraLayerMixin",
 		"FontMaskMixin",

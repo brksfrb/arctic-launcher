@@ -281,6 +281,17 @@ final class Form {
 		put(new com.arcticlauncher.client.ui.Button(text, run), x + labelWidth(), top + (ROW - CHOICE_H) / 2, 64, CHOICE_H);
 	}
 
+	/** "Label   [One] [Two]": compact row of equally sized action buttons. */
+	void actions(String label, String[] texts, Runnable[] runs) {
+		int top = row(ROW);
+		rowLabel(top, label);
+		int bw = (w - LABEL_W) / Math.max(1, texts.length);
+		for (int i = 0; i < texts.length; i++) {
+			Runnable run = runs[i];
+			put(new com.arcticlauncher.client.ui.Button(texts[i], run), x + LABEL_W + i * bw, top + (ROW - CHOICE_H) / 2, bw - 2, CHOICE_H);
+		}
+	}
+
 	/** Like {@link #action(String, String, Runnable)}, but the first click only asks ("Sure?"); the second runs it. */
 	void action(String label, String text, String confirm, Runnable run) {
 		int top = row(ROW);

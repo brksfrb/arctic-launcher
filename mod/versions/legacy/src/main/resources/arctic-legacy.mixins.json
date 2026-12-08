@@ -20,6 +20,7 @@
 		"GlassLegacyDamageMixin",
 		"GlassLegacyChunkCacheMixin",
 		"NativeMenuMixin",
+		"LanguageButtonMixin",
 		"TitleScreenMixin",
 		"TitleKeyMixin",
 		"WindowSizeMixin",
