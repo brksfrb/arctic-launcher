@@ -1692,10 +1692,18 @@ public final class LegacyPlatform implements Platform {
 	 * wait for the server to finish stopping first (it then runs that task at once).
 	 */
 	public static void leave(MinecraftClient mc) {
+		leave(mc, true);
+	}
+
+	/**
+	 * {@code waitForServer} false: the world is a replay's, so any integrated server the game still
+	 * references never ran and never stops; waiting for it costs the whole {@link #SERVER_STOP_WAIT_MS}.
+	 */
+	public static void leave(MinecraftClient mc, boolean waitForServer) {
 		if (mc.world == null) {
 			return;
 		}
-		net.minecraft.server.integrated.IntegratedServer server = mc.getServer();
+		net.minecraft.server.integrated.IntegratedServer server = waitForServer ? mc.getServer() : null;
 		mc.world.disconnect();
 		if (server != null) {
 			long deadline = System.currentTimeMillis() + SERVER_STOP_WAIT_MS;
