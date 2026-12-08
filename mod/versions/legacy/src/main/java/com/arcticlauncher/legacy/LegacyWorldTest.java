@@ -45,7 +45,23 @@ final class LegacyWorldTest {
 
 	static void start() {
 		ArcticLegacy.LOG.info("worldtest: scheduled");
+		if (Boolean.getBoolean("arctic.capeserver")) {
+			// Joined to a local test server (1.12.2's singleplayer cannot start here): wait for the player.
+			TIMER.schedule(() -> run(() -> waitForServer(0)), 10, TimeUnit.SECONDS);
+			return;
+		}
 		TIMER.schedule(() -> run(() -> createTestWorld(LegacyWorldTest::tour)), 10, TimeUnit.SECONDS);
+	}
+
+	private static void waitForServer(int attempt) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.player != null && mc.world != null) {
+			TIMER.schedule(() -> run(LegacyWorldTest::tour), 5, TimeUnit.SECONDS);
+		} else if (attempt < 120) {
+			TIMER.schedule(() -> run(() -> waitForServer(attempt + 1)), 500, TimeUnit.MILLISECONDS);
+		} else {
+			ArcticLegacy.LOG.error("worldtest: FAILED never joined the server");
+		}
 	}
 
 	private static void run(Runnable r) {
@@ -114,6 +130,15 @@ final class LegacyWorldTest {
 				ArcticLegacy.LOG.info("worldtest: done");
 				mc.scheduleStop();
 			}), 9, TimeUnit.SECONDS);
+			return;
+		}
+		if (Boolean.getBoolean("arctic.remoteshots")) {
+			remoteTour(0);
+			return;
+		}
+		String capeShots = System.getProperty("arctic.capeshots");
+		if (capeShots != null) {
+			capeTour(capeShots.split(","), 0, true);
 			return;
 		}
 		String emoteShots = System.getProperty("arctic.emoteshots");
@@ -253,6 +278,134 @@ final class LegacyWorldTest {
 	}
 
 	/** Moments of each emote shot, as parts of its length. */
+	/** -Darctic.capeshots=id,id ("none" = no Arctic cape): elytra folded and gliding, from behind and in front. */
+	private static void capeTour(String[] ids, int index, boolean first) {
+		final MinecraftClient mc = MinecraftClient.getInstance();
+		if (first) {
+			mc.player.yaw = 0;
+			mc.player.pitch = 10;
+			mc.options.hudHidden = true;
+			ArcticClient.config().ownNametag = false;
+			ArcticClient.looks().open();
+			// A try-on only lasts a moment: keep asking, the way the modern scene does.
+			TIMER.scheduleAtFixedRate(() -> run(() -> {
+				String id = previewCape;
+				if (id != null) {
+					ArcticClient.looks().tryCape("none".equals(id) ? null : id);
+				}
+			}), 0, 100, TimeUnit.MILLISECONDS);
+			command("fill ~-8 219 ~-8 ~8 219 ~8 minecraft:concrete");
+			command("tp @p ~ 220 ~");
+			command("time set 6000");
+			command("weather clear");
+			command("replaceitem entity @p slot.armor.chest minecraft:elytra");
+			TIMER.schedule(() -> run(() -> capeTour(ids, 0, false)), 3, TimeUnit.SECONDS);
+			return;
+		}
+		if (index >= ids.length) {
+			ArcticLegacy.LOG.info("worldtest: cape check done");
+			mc.scheduleStop();
+			return;
+		}
+		final String listed = ids[index].trim();
+		// "<id>@enchanted" wears an enchanted elytra (the glint pass), and the shots say so.
+		final boolean enchanted = listed.endsWith("@enchanted");
+		final String id = enchanted ? listed.substring(0, listed.length() - "@enchanted".length()) : listed;
+		final String tag = id + (enchanted ? "-enchanted" : "");
+		command("replaceitem entity @p slot.armor.chest minecraft:elytra" + (enchanted ? " 1 0 {ench:[{id:34,lvl:1}]}" : ""));
+		com.arcticlauncher.client.looks.Preset preset = ArcticClient.looks().preset(id);
+		String hash = preset == null ? null : preset.texture;
+		if (!"none".equals(id) && (hash == null || !ArcticClient.looks().texture(hash))) {
+			ArcticLegacy.LOG.info("worldtest: waiting for cape {} (preset {}, hash {})", id, preset != null, hash);
+			TIMER.schedule(() -> run(() -> capeTour(ids, index, false)), 500, TimeUnit.MILLISECONDS);
+			return;
+		}
+		previewCape = id;
+		ArcticClient.looks().tryCape("none".equals(id) ? null : id);
+		final long[] t = {0};
+		java.util.function.BiConsumer<Long, Runnable> at = (ms, r) -> TIMER.schedule(() -> run(r), ms, TimeUnit.MILLISECONDS);
+		at.accept(t[0] = 300L, () -> {
+			mc.options.perspective = 1;
+			mc.player.yaw = 0;
+		});
+		at.accept(1000L, () -> shot("cape-" + tag + "-back"));
+		at.accept(1100L, () -> mc.options.perspective = 2);
+		at.accept(1800L, () -> shot("cape-" + tag + "-front"));
+		at.accept(1900L, () -> {
+			command("tp @p ~ 245 ~");
+			mc.options.perspective = 1;
+		});
+		at.accept(2300L, () -> {
+			setGliding(mc, true);
+			mc.player.pitch = 35;
+		});
+		// Keep the gliding flag up (the server never sets it) so the body leans fully into the glide pose.
+		for (long ms = 2350L; ms <= 3700L; ms += 50L) {
+			at.accept(ms, () -> setGliding(mc, true));
+		}
+		at.accept(3200L, () -> {
+			//#if MC >= 1.9
+			ArcticLegacy.LOG.info("worldtest: cape {} glide {} y {} persp {}", id, mc.player.method_13055(), mc.player.y, mc.options.perspective);
+			//#endif
+			shot("cape-" + tag + "-flight-above");
+			mc.options.perspective = 2;
+		});
+		at.accept(3800L, () -> {
+			shot("cape-" + tag + "-flight-below");
+			setGliding(mc, false);
+			capeTour(ids, index + 1, false);
+		});
+	}
+
+	private static volatile String previewCape;
+
+	/**
+	 * -Darctic.remoteshots=true: a second client ("ElytraActor", wearing elytra, with an Arctic cape from the
+	 * fake looks server) is on the test server; this client looks at it from behind and in front.
+	 */
+	private static void remoteTour(int attempt) {
+		final MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.world.playerEntities.size() < 2) {
+			if (attempt < 120) {
+				TIMER.schedule(() -> run(() -> remoteTour(attempt + 1)), 500, TimeUnit.MILLISECONDS);
+			} else {
+				ArcticLegacy.LOG.error("worldtest: FAILED the other player never joined");
+			}
+			return;
+		}
+		mc.options.hudHidden = true;
+		ArcticClient.looks().open();
+		command("tp @p ElytraActor");
+		java.util.function.BiConsumer<Long, Runnable> at = (ms, r) -> TIMER.schedule(() -> run(r), ms, TimeUnit.MILLISECONDS);
+		at.accept(1500L, () -> command("tp @p ~ ~ ~-4 0 10"));
+		at.accept(2500L, () -> mc.options.perspective = 0);
+		at.accept(4500L, () -> shot("cape-remote-folded-back"));
+		at.accept(5000L, () -> command("tp @p ~ ~ ~8 180 10"));
+		at.accept(7000L, () -> shot("cape-remote-folded-front"));
+		at.accept(7500L, () -> command("tp @p ~ ~ ~-4 90 10"));
+		at.accept(9500L, () -> shot("cape-remote-folded-side"));
+		at.accept(10000L, () -> {
+			ArcticLegacy.LOG.info("worldtest: cape check done");
+			mc.scheduleStop();
+		});
+	}
+
+	private static void setGliding(MinecraftClient mc, boolean on) {
+		try {
+			java.lang.reflect.Method m = null;
+			for (java.lang.reflect.Method c : net.minecraft.entity.Entity.class.getDeclaredMethods()) {
+				if (c.getParameterCount() == 2 && c.getParameterTypes()[0] == int.class && c.getParameterTypes()[1] == boolean.class
+						&& c.getReturnType() == void.class && !java.lang.reflect.Modifier.isStatic(c.getModifiers())) {
+					m = c;
+				}
+			}
+			m.setAccessible(true);
+			m.invoke(mc.player, 7, on);
+		} catch (Exception e) {
+			ArcticLegacy.LOG.error("worldtest: FAILED gliding", e);
+		}
+	}
+
 	private static final float[] EMOTE_MOMENTS = {0.25f, 0.5f, 0.75f};
 
 	/**

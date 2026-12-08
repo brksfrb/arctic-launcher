@@ -59,6 +59,11 @@ public final class LegacyPlatform implements Platform {
 	private float gammaBefore = Float.NaN;
 	private static Entity lastAttacked;
 	private static long lastAttackTime;
+	private static double lastAttackX;
+	private static double lastAttackY;
+	private static double lastAttackZ;
+	private static double lastAttackHeight = 1.8;
+	private static boolean lastAttackPlayer;
 
 	private static MinecraftClient mc() {
 		return MinecraftClient.getInstance();
@@ -921,6 +926,12 @@ public final class LegacyPlatform implements Platform {
 	static double attacked(Entity target) {
 		lastAttacked = target;
 		lastAttackTime = System.currentTimeMillis();
+		lastAttackPlayer = target instanceof PlayerEntity;
+		lastAttackX = target.x;
+		lastAttackY = target.y;
+		lastAttackZ = target.z;
+		lastAttackHeight = target.getBoundingBox() == null ? 1.8
+				: Math.max(0.5, target.getBoundingBox().maxY - target.getBoundingBox().minY);
 		ClientPlayerEntity p = mc().player;
 		if (p == null) {
 			return -1;
@@ -1520,10 +1531,71 @@ public final class LegacyPlatform implements Platform {
 		return mc().currentScreen == null;
 	}
 
+	/**
+	 * Guard distance (16 blocks squared): servers often teleport a killed player to spawn before
+	 * despawning the entity, so jumps &gt; 16 blocks fall back to {@code lastAttackX/Y/Z}.
+	 */
+	private static final double DEATH_TELEPORT_GUARD_SQ = 16.0 * 16.0;
+
 	@Override
 	public boolean lastTargetDead() {
 		Entity e = lastAttacked;
-		return e instanceof net.minecraft.entity.LivingEntity && !e.isAlive();
+		if (!(e instanceof net.minecraft.entity.LivingEntity)) {
+			return false;
+		}
+		if (e.isAlive()) {
+			lastAttackX = e.x;
+			lastAttackY = e.y;
+			lastAttackZ = e.z;
+			return false;
+		}
+		return true;
+	}
+
+	@Override
+	public float[] lastTargetVitals() {
+		Entity e = lastAttacked;
+		if (!(e instanceof net.minecraft.entity.LivingEntity)) {
+			return null;
+		}
+		net.minecraft.entity.LivingEntity living = (net.minecraft.entity.LivingEntity) e;
+		return new float[] {living.getHealth(), living.hurtTime, living.isOnFire() ? 1f : 0f};
+	}
+
+	@Override
+	public boolean lastTargetIsPlayer() {
+		return lastAttackPlayer;
+	}
+
+	@Override
+	public double[] lastTargetDeathPos() {
+		Entity e = lastAttacked;
+		if (!(e instanceof net.minecraft.entity.LivingEntity)) {
+			return null;
+		}
+		double dx = e.x - lastAttackX;
+		double dy = e.y - lastAttackY;
+		double dz = e.z - lastAttackZ;
+		if (dx * dx + dy * dy + dz * dz <= DEATH_TELEPORT_GUARD_SQ) {
+			return new double[] {e.x, e.y, e.z, lastAttackHeight};
+		}
+		return new double[] {lastAttackX, lastAttackY, lastAttackZ, lastAttackHeight};
+	}
+
+	@Override
+	public void spawnKillEffect(int kind, int argb, int intensityPercent, double x, double y, double z, double height) {
+		LegacyKillEffectRenderer.spawn(kind, argb, intensityPercent, x, y, z, height);
+	}
+
+	@Override
+	public float killAudioScale() {
+		MinecraftClient mc = mc();
+		if (mc == null || mc.options == null) {
+			return 1f;
+		}
+		float master = mc.options.getSoundVolume(net.minecraft.client.sound.SoundCategory.MASTER);
+		float records = mc.options.getSoundVolume(net.minecraft.client.sound.SoundCategory.RECORDS);
+		return Math.max(0f, Math.min(1f, master * records));
 	}
 
 	@Override
@@ -1713,10 +1785,18 @@ public final class LegacyPlatform implements Platform {
 	 * wait for the server to finish stopping first (it then runs that task at once).
 	 */
 	public static void leave(MinecraftClient mc) {
+		leave(mc, true);
+	}
+
+	/**
+	 * {@code waitForServer} false: the world is a replay's, so any integrated server the game still
+	 * references never ran and never stops; waiting for it costs the whole {@link #SERVER_STOP_WAIT_MS}.
+	 */
+	public static void leave(MinecraftClient mc, boolean waitForServer) {
 		if (mc.world == null) {
 			return;
 		}
-		net.minecraft.server.integrated.IntegratedServer server = mc.getServer();
+		net.minecraft.server.integrated.IntegratedServer server = waitForServer ? mc.getServer() : null;
 		mc.world.disconnect();
 		if (server != null) {
 			long deadline = System.currentTimeMillis() + SERVER_STOP_WAIT_MS;
