@@ -10,7 +10,7 @@ import javax.sound.sampled.AudioSystem;
 import javax.sound.sampled.DataLine;
 import javax.sound.sampled.SourceDataLine;
 
-import com.arcticlauncher.client.replay.AudioDecoder;
+import com.arcticlauncher.client.replay.OggSamples;
 
 /**
  * Isolated {@code javax.sound.sampled} playback backend so {@link KillAudio} never loads AWT/JavaSound
@@ -26,9 +26,9 @@ final class JavaSoundSink {
 	static void playOgg(
 			File track, float volume, int maxSeconds, long myGen,
 			KillAudio.Cancellation check, DoubleSupplier masterScale) throws Exception {
-		try (AudioDecoder decoder = AudioDecoder.open(track)) {
-			int channels = Math.max(1, Math.min(2, decoder.channels));
-			int rate = Math.max(8000, decoder.rate);
+		try (OggSamples decoder = OggSamples.open(track)) {
+			int channels = Math.max(1, Math.min(2, decoder.channels()));
+			int rate = Math.max(8000, decoder.rate());
 			AudioFormat format = new AudioFormat(rate, 16, channels, true, false);
 			DataLine.Info info = new DataLine.Info(SourceDataLine.class, format);
 			try (SourceDataLine line = (SourceDataLine) AudioSystem.getLine(info)) {
@@ -43,7 +43,7 @@ final class JavaSoundSink {
 					if (samples.length == 0) {
 						break;
 					}
-					int frames = samples.length / decoder.channels;
+					int frames = samples.length / decoder.channels();
 					int offset = 0;
 					while (offset < frames && check.active(myGen) && playedFrames < maxFrames) {
 						int chunkFrames = (int) Math.min(BUFFER_FRAMES, Math.min(frames - offset, maxFrames - playedFrames));
@@ -52,7 +52,7 @@ final class JavaSoundSink {
 						for (int i = 0; i < chunkFrames; i++) {
 							float gain = gainAt(volume * scale, playedFrames + i, maxFrames, fadeFrames);
 							for (int c = 0; c < channels; c++) {
-								int srcIdx = (offset + i) * decoder.channels + Math.min(c, decoder.channels - 1);
+								int srcIdx = (offset + i) * decoder.channels() + Math.min(c, decoder.channels() - 1);
 								int scaled = Math.round(samples[srcIdx] * gain);
 								scaled = Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, scaled));
 								pcm[bytes++] = (byte) (scaled & 0xFF);

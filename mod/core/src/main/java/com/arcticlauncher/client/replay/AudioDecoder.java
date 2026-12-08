@@ -5,12 +5,12 @@ import java.lang.reflect.*;
 import java.nio.*;
 
 /** Streaming Vorbis decoding through libraries Minecraft already ships; no extra native download. */
-public abstract class AudioDecoder implements Closeable {
-	public int channels, rate;
-	public long length;
-	public abstract short[] read() throws Exception;
-	public abstract void seek(double seconds) throws Exception;
-	public static AudioDecoder open(File file) throws Exception {
+abstract class AudioDecoder implements Closeable {
+	int channels, rate;
+	long length;
+	abstract short[] read() throws Exception;
+	abstract void seek(double seconds) throws Exception;
+	static AudioDecoder open(File file) throws Exception {
 		try { Class.forName("org.lwjgl.stb.STBVorbis"); return new Stb(file); }
 		catch (ClassNotFoundException oldMinecraft) { return new Legacy(file); }
 	}
@@ -37,12 +37,12 @@ public abstract class AudioDecoder implements Closeable {
 			close = api.getMethod("stb_vorbis_close", long.class);
 			buffer = ByteBuffer.allocateDirect(4096 * channels * 2).order(ByteOrder.nativeOrder()).asShortBuffer();
 		}
-		@Override public short[] read() throws Exception {
+		@Override short[] read() throws Exception {
 			buffer.clear();
 			int n = (Integer) read.invoke(null, handle, channels, buffer);
 			short[] data = new short[n * channels]; buffer.get(data); return data;
 		}
-		@Override public void seek(double seconds) throws Exception {
+		@Override void seek(double seconds) throws Exception {
 			long sample = Math.max(0, (long) (seconds * rate));
 			seek.invoke(null, handle, (int) Math.min(Math.max(0, length), sample));
 		}
@@ -71,7 +71,7 @@ public abstract class AudioDecoder implements Closeable {
 			javax.sound.sampled.AudioFormat format = (javax.sound.sampled.AudioFormat) api.getMethod("getAudioFormat").invoke(codec);
 			channels = format.getChannels(); rate = (int) format.getSampleRate();
 		}
-		@Override public short[] read() throws Exception {
+		@Override short[] read() throws Exception {
 			if (pending != null) { short[] p = pending; pending = null; return p; }
 			Object result = api.getMethod("read").invoke(codec);
 			if (result == null) return new short[0];
@@ -81,7 +81,7 @@ public abstract class AudioDecoder implements Closeable {
 			ByteBuffer.wrap(raw).order(f.isBigEndian() ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(data);
 			return data;
 		}
-		@Override public void seek(double seconds) throws Exception {
+		@Override void seek(double seconds) throws Exception {
 			close(); pending = null; init();
 			long skip = Math.max(0, (long) (seconds * rate)) * channels;
 			while (skip > 0) {
