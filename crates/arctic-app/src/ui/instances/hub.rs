@@ -339,7 +339,7 @@ impl ArcticApp {
         let instances = self.hub_instances();
         let current = self.hub_target();
         let mut chosen = None;
-        ui.horizontal(|ui| {
+        widgets::field_row(ui, |ui| {
             ui.label(RichText::new(t!("instances.hub.install_into")).color(p.muted));
             egui::ComboBox::from_id_salt("hub_target")
                 .width(240.0)
