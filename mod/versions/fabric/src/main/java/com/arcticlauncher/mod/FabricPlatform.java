@@ -1058,6 +1058,37 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public float[] lastTargetVitals() {
+		return GameInfo.lastTargetVitals();
+	}
+
+	@Override
+	public boolean lastTargetIsPlayer() {
+		return GameInfo.lastTargetIsPlayer();
+	}
+
+	@Override
+	public double[] lastTargetDeathPos() {
+		return GameInfo.lastTargetDeathPos();
+	}
+
+	@Override
+	public void spawnKillEffect(int kind, int argb, int intensityPercent, double x, double y, double z, double height) {
+		KillEffectRenderer.spawn(kind, argb, intensityPercent, x, y, z, height);
+	}
+
+	@Override
+	public float killAudioScale() {
+		Minecraft mc = mc();
+		if (mc == null || mc.options == null) {
+			return 1f;
+		}
+		float master = mc.options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.MASTER);
+		float records = mc.options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.RECORDS);
+		return Math.max(0f, Math.min(1f, master * records));
+	}
+
+	@Override
 	public void playSound(int kind, float volume) {
 		boolean ding = kind == 1;
 		boolean levelUp = kind == 3;

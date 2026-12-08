@@ -614,6 +614,39 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
+	/**
+	 * What the client sees of the creature you last hit, read once per tick for kill credit:
+	 * {health, hurtTime (ticks of the red hurt flash left), burning (1 or 0)}, or null when there is
+	 * no living target. Plain synced entity state, so it means the same on every version.
+	 */
+	default float[] lastTargetVitals() {
+		return null;
+	}
+
+	/** Whether the creature you last hit is a player. */
+	default boolean lastTargetIsPlayer() {
+		return false;
+	}
+
+	/** Where the last attacked target died: {x, y, z, height}, or null if unknown. */
+	default double[] lastTargetDeathPos() {
+		return null;
+	}
+
+	/** Spawn a client-side kill effect around {@code (x, y, z)} for a target of {@code height} blocks. */
+	default void spawnKillEffect(int kind, int argb, int intensityPercent, double x, double y, double z, double height) {}
+
+	/** Folder of custom .mp3 / .wav / .ogg kill songs or sound clips. */
+	default java.io.File killSoundsDir() {
+		java.io.File dir = configDir();
+		return dir == null ? null : new java.io.File(dir, "kill-sounds");
+	}
+
+	/** Combined Minecraft Master * Records volume scale (0..1) applied to custom kill audio. */
+	default float killAudioScale() {
+		return 1f;
+	}
+
 	/** The registry name of the item in the main or off hand ("ender_pearl", "shield"), or null for none (or no off hand). */
 	default String heldItemName(boolean offHand) {
 		return null;
