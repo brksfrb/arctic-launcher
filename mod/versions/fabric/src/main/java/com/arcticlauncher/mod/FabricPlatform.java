@@ -1152,6 +1152,11 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public String pixels(String name, int[] argb, int w, int h) {
+		return DynPixels.upload(name, argb, w, h);
+	}
+
+	@Override
 	public java.io.File resourcePackDir() {
 		return new java.io.File(mc().gameDirectory, "resourcepacks");
 	}

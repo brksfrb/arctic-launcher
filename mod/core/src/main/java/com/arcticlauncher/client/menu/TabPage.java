@@ -205,7 +205,7 @@ final class TabPage extends Page {
 
 	@Override
 	public boolean mouseScrolled(double mx, double my, double amount) {
-		return scroll != null && scroll.wheel(mx, my, amount);
+		return tab.wheel(mx, my, amount) || scroll != null && scroll.wheel(mx, my, amount);
 	}
 
 	/** Escape goes back out, like the arrow. */

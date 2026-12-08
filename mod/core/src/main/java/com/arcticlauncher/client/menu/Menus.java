@@ -101,6 +101,14 @@ public final class Menus {
 		selectedId = "packs";
 	}
 
+	/** Cosmetics on one of its tabs ("skins", "capes", a slot, "legacy"). */
+	public static void selectCosmetics(String section) {
+		if (com.arcticlauncher.client.looks.Wardrobe.sections().contains(section)) {
+			CosmeticsTab.section = section;
+		}
+		selectedId = MenuFrame.COSMETICS;
+	}
+
 	/** Shaders on your packs or the Modrinth browser. */
 	public static void selectShaders(boolean browse, String search) {
 		PacksTab.showShaders(browse ? 1 : 0, search);

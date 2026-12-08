@@ -1343,6 +1343,7 @@ impl ArcticApp {
                 }
             }
             Event::WearSkinFromGame(id) => self.wear_skin_from_game(id),
+            Event::AddSkinFromGame(name, png, slim) => self.add_skin_from_game(&name, &png, slim),
             Event::AddAccountFromGame => {
                 // Straight to Microsoft's sign-in in the browser; the game
                 // follows along over the bridge, the launcher stays hidden.

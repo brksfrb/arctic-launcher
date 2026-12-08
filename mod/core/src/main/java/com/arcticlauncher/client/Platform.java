@@ -384,6 +384,15 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	}
 
 	/** The game's resource pack folder, or null. */
+	/**
+	 * Show a picture the core drew ({@code argb}, w×h, row by row) as a texture: returns the key to draw
+	 * it with ({@code dyn:<name>}, for {@code Gfx.texture}), or null if this game can't. The same name
+	 * again replaces the picture. Render thread only. Names are lowercase letters, digits, '_', '-' and '/'.
+	 */
+	default String pixels(String name, int[] argb, int w, int h) {
+		return null;
+	}
+
 	default java.io.File resourcePackDir() {
 		return null;
 	}

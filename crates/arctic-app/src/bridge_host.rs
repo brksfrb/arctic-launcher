@@ -255,6 +255,21 @@ impl bridge::Accounts for AppAccounts {
         Ok(())
     }
 
+    fn add_skin(&self, name: &str, png: &[u8], slim: Option<bool>) -> arctic_core::Result<()> {
+        let tasks = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tasks
+            .clone();
+        tasks.send(crate::tasks::Event::AddSkinFromGame(
+            name.to_owned(),
+            png.to_vec(),
+            slim,
+        ));
+        Ok(())
+    }
+
     fn ffmpeg(&self, start: bool) -> String {
         if crate::video_encoder::available()
             && let Ok(exe) = std::env::current_exe()

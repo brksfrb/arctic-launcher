@@ -500,6 +500,11 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public String pixels(String name, int[] argb, int w, int h) {
+		return LegacyPixels.upload(name, argb, w, h);
+	}
+
+	@Override
 	public boolean tooltipScrollWorks() {
 		return true;
 	}
