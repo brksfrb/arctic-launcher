@@ -68,7 +68,7 @@ final class ArcticHub extends Page {
 		int half = (inner - GAP) / 2;
 		boolean replays = com.arcticlauncher.client.replay.Replays.canWatch();
 		add(new Tile("mods", Lang.t("mods.mods"), modsLine, news, false,
-				() -> ArcticClient.platform().openPage(new ModsScreen()))).bounds(x, y, replays ? half : inner, TILE_H);
+				() -> ArcticClient.platform().openPage(new ModsScreen(this)))).bounds(x, y, replays ? half : inner, TILE_H);
 		if (replays) {
 			add(new Tile("replay", Lang.t("mods.replays"), Lang.t("mods.watch_and_export_clips"), 0, false,
 					() -> ArcticClient.platform().openPage(Menus.page("replays")))).bounds(x + half + GAP, y, half, TILE_H);

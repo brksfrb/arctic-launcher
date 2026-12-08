@@ -37,6 +37,16 @@ public final class Menus {
 		ArcticClient.platform().openPage(new ModsScreen());
 	}
 
+	/** Mods, whose Escape returns to {@code from} (Edit HUD, the hub…) instead of closing the menu. */
+	public static void mods(Page from) {
+		ArcticClient.platform().openPage(modsPage(from));
+	}
+
+	/** {@link #mods(Page)}'s page, for tests and callers that open it themselves. */
+	public static Page modsPage(Page from) {
+		return new ModsScreen(from);
+	}
+
 	/** A page by name: a mod's id ("zoom", "hud.fps", "packs", "friends", …), or "mods". */
 	public static Page page(String id) {
 		return page(id, null);
@@ -45,7 +55,10 @@ public final class Menus {
 	/** {@link #page(String)}, whose back arrow returns to {@code from}. */
 	static Page page(String id, Page from) {
 		if ("mods".equals(id)) {
-			return new ModsScreen();
+			return new ModsScreen(from);
+		}
+		if (MenuFrame.COSMETICS.equals(id)) {
+			return new TabPage(new CosmeticsTab(), cosmetics(), from);
 		}
 		for (Mod m : ModCatalog.all()) {
 			if (m.id.equals(id)) {
@@ -68,8 +81,8 @@ public final class Menus {
 	private static String selectedId = "mods";
 	private static final String[][] OLD_TABS = {
 			{"hud", "mods"}, {"features", "zoom"}, {"view", "chat"}, {"world", "outline"}, {"messages", "messages"},
-			// Looks (skins, capes, cosmetics, emotes) is chosen in the launcher, not in game.
-			{"looks", "mods"},
+			// Skins and emotes are chosen in the launcher; capes and cosmetics also on the in-game Cosmetics page.
+			{"looks", MenuFrame.COSMETICS},
 	};
 
 	public static void select(String id) {
@@ -96,6 +109,11 @@ public final class Menus {
 
 	public static Page selected() {
 		return page(selectedId);
+	}
+
+	/** The Cosmetics page's header (not a card in the catalog: the sidebar button opens it). */
+	private static Mod cosmetics() {
+		return new Mod(MenuFrame.COSMETICS, com.arcticlauncher.client.Lang.t("mods.cosmetics"), "", "looks", Mod.Category.CLIENT, "");
 	}
 
 	static Page pageFor(Mod m, Page from) {
