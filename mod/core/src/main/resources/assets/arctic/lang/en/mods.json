@@ -793,6 +793,5 @@
   "mods.chat_translate_failed": "Couldn't translate",
   "mods.chat_translate_timed_out": "the translator took too long",
   "mods.chat_translate_offline": "no connection to the translator",
-  "mods.chat_translate_only_other": "Only for other languages",
-  "mods.chat_translate_only_other_hint": "Hide the button on messages already in your language (checked on this device)"
+  "mods.chat_translate_busy": "Translation busy, try again in a few seconds"
 }

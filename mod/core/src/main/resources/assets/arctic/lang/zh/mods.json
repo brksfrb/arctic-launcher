@@ -793,6 +793,5 @@
   "mods.chat_translate_failed": "翻译失败",
   "mods.chat_translate_timed_out": "翻译服务响应超时",
   "mods.chat_translate_offline": "无法连接翻译服务",
-  "mods.chat_translate_only_other": "仅限其他语言",
-  "mods.chat_translate_only_other_hint": "在已是你的语言的消息上隐藏按钮（在本机检测）"
+  "mods.chat_translate_busy": "翻译繁忙,请几秒后再试"
 }

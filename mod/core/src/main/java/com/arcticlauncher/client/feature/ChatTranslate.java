@@ -114,15 +114,18 @@ public final class ChatTranslate {
 
 	/** Message text -> the language pieces of it (what's sent), as the layers saw them when wrapping. */
 	private static final Map<String, String[]> PIECES = lru(MAX_ENTRIES * 2);
-	/** Message text -> whether it's confidently in the target language (target + NUL + text). */
-	private static final Map<String, Boolean> LOCAL = lru(CACHE);
 
-	private static final ExecutorService POOL = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS,
+	private static final ExecutorService POOL = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS,
 			new LinkedBlockingQueue<Runnable>(64), r -> {
 				Thread t = new Thread(r, "arctic-translate");
 				t.setDaemon(true);
 				return t;
 			}, new ThreadPoolExecutor.DiscardOldestPolicy());
+
+	/** No request goes out before this time (ms): set by a rate-limit answer, grows while it keeps coming. */
+	private static volatile long blockedUntil;
+	private static int limitStreak;
+	private static final int BACKOFF_MIN_SEC = 5, BACKOFF_MAX_SEC = 120;
 
 	private static volatile int generation;
 	private static volatile TranslationService override;
@@ -307,13 +310,23 @@ public final class ChatTranslate {
 			finish(e, body, pieces, target, hit);
 			return;
 		}
+		long wait = blockedUntil - System.currentTimeMillis();
+		if (wait > 0) {
+			// Still backing off from a rate limit: say so without asking again.
+			fail(e, new TranslationService.RateLimited("backing off", (int) ((wait + 999) / 1000)));
+			return;
+		}
 		final TranslationService service = service(c);
 		try {
 			POOL.execute(() -> {
 				try {
 					TranslationService.Result r = service.translate(body, target);
+					limitStreak = 0;
 					CACHED.put(key, r);
 					finish(e, body, pieces, target, r);
+				} catch (TranslationService.RateLimited ex) {
+					backOff(ex.retryAfterSec);
+					fail(e, ex);
 				} catch (Exception ex) {
 					fail(e, ex);
 				}
@@ -321,6 +334,14 @@ public final class ChatTranslate {
 		} catch (RuntimeException ex) {
 			fail(e, ex);
 		}
+	}
+
+	/** Pause every request: the server's Retry-After, else 5 s doubling to 2 min while it keeps refusing. */
+	static synchronized void backOff(int retryAfterSec) {
+		int own = Math.min(BACKOFF_MAX_SEC, BACKOFF_MIN_SEC << Math.min(limitStreak, 5));
+		limitStreak++;
+		int sec = Math.min(BACKOFF_MAX_SEC, Math.max(retryAfterSec, own));
+		blockedUntil = System.currentTimeMillis() + sec * 1000L;
 	}
 
 	/** The pieces as one request: one per line. */
@@ -352,7 +373,8 @@ public final class ChatTranslate {
 	}
 
 	private static void fail(Entry e, Exception ex) {
-		String why = ex instanceof java.net.SocketTimeoutException ? Lang.t("mods.chat_translate_timed_out")
+		String why = ex instanceof TranslationService.RateLimited ? Lang.t("mods.chat_translate_busy")
+				: ex instanceof java.net.SocketTimeoutException ? Lang.t("mods.chat_translate_timed_out")
 				: ex instanceof java.net.UnknownHostException || ex instanceof java.net.ConnectException
 						? Lang.t("mods.chat_translate_offline")
 						: ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
@@ -371,8 +393,9 @@ public final class ChatTranslate {
 	public static void reset() {
 		ENTRIES.clear();
 		PIECES.clear();
-		LOCAL.clear();
 		CACHED.clear();
+		blockedUntil = 0;
+		limitStreak = 0;
 		generation++;
 	}
 
@@ -387,10 +410,21 @@ public final class ChatTranslate {
 	public static <S> List<Run<S>> rewrite(List<Run<S>> runs, String text) {
 		if (text == null || runs == null || runs.isEmpty()) return null;
 		Entry e = ENTRIES.get(text);
-		if (e == null || e.state != State.DONE || e.original) return null;
+		if (e == null || e.state == State.PENDING || e.state == State.SAME) return null;
 		ClientConfig c = ArcticClient.config();
 		if (c == null || !c.chatTranslate || !e.target.equals(target(c))) return null;
+		if (e.state == State.FAILED) return note(runs, text, e.error);
+		if (e.original) return null;
 		return rewrite(runs, text, e.parts, c.chatTranslateMode);
+	}
+
+	/** The message with a short grey-red note under it (a failed translation); null when it can't be placed. */
+	static <S> List<Run<S>> note(List<Run<S>> runs, String text, String note) {
+		Layout<S> l = layout(runs, text);
+		if (l == null || note == null || note.isEmpty()) return null;
+		List<Run<S>> out = new ArrayList<Run<S>>(runs);
+		out.add(new Run<S>("\n§8» §c" + note, l.styleAt(l.ranges.get(0)[0]))); // i18n-ignore
+		return out;
 	}
 
 	static <S> List<Run<S>> rewrite(List<Run<S>> runs, String text, String translated, int mode) {
@@ -618,21 +652,22 @@ public final class ChatTranslate {
 	// ---- The button ----------------------------------------------------------------------------
 
 	/**
-	 * Whether the message may be in another language than the target: decided on this machine (see
-	 * {@link LangDetect}), and true whenever the detector isn't sure or the setting is off.
+	 * Whether the button shows: only on a message another player wrote. A line without a sender in front
+	 * (system, server notices) or with this player's own name there gets none. No language check, no network.
 	 */
-	static boolean foreign(String text) {
-		ClientConfig c = ArcticClient.config();
-		if (c == null || !c.chatTranslateOnlyOther) return true;
-		String target = target(c);
-		String key = target + '\0' + text;
-		Boolean known = LOCAL.get(key);
-		if (known == null) {
-			String[] pieces = PIECES.get(text);
-			known = !LangDetect.isLanguage(pieces == null ? body(text) : payload(pieces), target);
-			LOCAL.put(key, known);
+	static boolean fromOther(String text) {
+		String plain = strip(text == null ? "" : text);
+		int n = prefixLength(plain);
+		if (n == 0) return false;
+		String me = null;
+		try {
+			me = ArcticClient.platform() == null ? null : ArcticClient.platform().playerName();
+		} catch (RuntimeException e) {
+			// Not ready: no own-name check.
 		}
-		return known;
+		if (me == null || me.isEmpty()) return true;
+		return !Pattern.compile("(?<![A-Za-z0-9_])" + Pattern.quote(me) + "(?![A-Za-z0-9_])", Pattern.CASE_INSENSITIVE)
+				.matcher(plain.substring(0, n)).find();
 	}
 
 	/** The button's size for a line this tall (GUI pixels). */
@@ -655,7 +690,7 @@ public final class ChatTranslate {
 		button = null;
 		buttonText = null;
 		if (h == null || !enabled() || !holds(h, mx, my)) return;
-		if (entry(h.text) == null && !foreign(h.text)) return;
+		if (!fromOther(h.text)) return;
 		int s = size(h);
 		int x = Math.min(h.endX + 2, screenW - s - 1);
 		int y = h.top + (h.bottom - h.top - s) / 2;
