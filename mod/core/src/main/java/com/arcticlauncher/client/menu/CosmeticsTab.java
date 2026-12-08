@@ -178,11 +178,13 @@ final class CosmeticsTab implements MenuTab {
 		for (final String id : Wardrobe.sections()) {
 			String name = sectionName(id);
 			Integer n = counts.get(id);
-			String label = Wardrobe.listsCosmetics(id) && catalog ? name + " " + (n == null ? 0 : n) : name;
-			int cw = Math.min(w, Math.max(30, textWidth(label) + 12));
+			// A narrow window has no room for the counts.
+			boolean roomy = w >= 300;
+			String label = roomy && Wardrobe.listsCosmetics(id) && catalog ? name + " " + (n == null ? 0 : n) : name;
+			int cw = Math.min(w, Math.max(roomy ? 30 : 24, textWidth(label) + (roomy ? 12 : 7)));
 			if (cx > x && cx + cw > x + w) {
 				cx = x;
-				cy += CHIP_H + 3;
+				cy += CHIP_H + (roomy ? 3 : 2);
 			}
 			host.add(new Button(label, () -> {
 				section = id;
@@ -875,8 +877,8 @@ final class CosmeticsTab implements MenuTab {
 				String text = Draw.fitCentered(g, Lang.t("looks.trying_on") + ": " + tryingName, w - 8, x + w / 2, y + 5);
 				Draw.centered(g, text, x + w / 2, y + 5, s.accent, false);
 			}
-			if (h > 120 && w >= 110) {
-				// As many parts of the hint to a line as fit, the last line just above the buttons.
+			if (h > 120 && w >= 110 && zoom <= 1.1f) {
+				// (Out of the way once you've zoomed in.) As many parts of the hint to a line as fit, the last line just above the buttons.
 				List<String> lines = new ArrayList<String>();
 				String line = "";
 				for (String part : Lang.t("looks.drag_to_turn_scroll_to_zoom").split(" \u00b7 ")) {

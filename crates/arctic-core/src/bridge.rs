@@ -424,11 +424,7 @@ fn skin_to_add(body: &[u8]) -> std::result::Result<(String, Vec<u8>, Option<bool
     let png = body
         .get("png")
         .and_then(|v| v.as_str())
-        .and_then(|text| {
-            base64::engine::general_purpose::STANDARD
-                .decode(text)
-                .ok()
-        })
+        .and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok())
         .ok_or("no skin file")?;
     if png.len() > crate::skins::MAX_SKIN_BYTES || crate::skins::decode(&png).is_err() {
         return Err("not a skin file");

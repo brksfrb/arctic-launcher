@@ -222,6 +222,7 @@ final class SelfTest {
 				TIMER.schedule(() -> Minecraft.getInstance().execute(() -> {
 					Menus.selectCosmetics(tab);
 					ArcticClient.platform().openPage(Menus.selected());
+					ArcticMod.LOG.info("cosmeticstest: tab {}", tab);
 				}), at, TimeUnit.SECONDS);
 				TIMER.schedule(() -> Minecraft.getInstance().execute(() -> shot("cosmetics-" + tab)), at + 5, TimeUnit.SECONDS);
 				at += 6;
@@ -242,11 +243,11 @@ final class SelfTest {
 				ArcticMod.LOG.info("cosmeticstest: look {} failure {}", ArcticClient.looks().myLook() == null ? null : ArcticClient.looks().myLook().cosmetics,
 						failure == null ? null : failure.message);
 				shot("cosmetics-worn");
-			}), at + 8, TimeUnit.SECONDS);
+			}), at + 4, TimeUnit.SECONDS);
 			TIMER.schedule(() -> Minecraft.getInstance().execute(() -> {
 				ArcticMod.LOG.info("cosmeticstest: done");
 				Minecraft.getInstance().stop();
-			}), at + 11, TimeUnit.SECONDS);
+			}), at + 7, TimeUnit.SECONDS);
 			return;
 		}
 		if ("duel".equals(System.getProperty("arctic.selftest"))) {

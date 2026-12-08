@@ -46,6 +46,7 @@ final class LegacySelfTest {
 				later(step++, () -> {
 					com.arcticlauncher.client.menu.Menus.selectCosmetics(tab);
 					ArcticClient.platform().openPage(com.arcticlauncher.client.menu.Menus.selected());
+					ArcticLegacy.LOG.info("cosmeticstest: tab {}", tab);
 				});
 				later(step++, () -> shot("cosmetics-" + tab));
 			}
@@ -60,7 +61,6 @@ final class LegacySelfTest {
 					ArcticClient.looks().wearCape(cape);
 				}
 			});
-			step++;
 			later(step++, () -> {
 				com.arcticlauncher.client.looks.Looks.Failure failure = ArcticClient.looks().failure();
 				ArcticLegacy.LOG.info("cosmeticstest: look {} failure {}", ArcticClient.looks().myLook() == null ? null : ArcticClient.looks().myLook().cosmetics,

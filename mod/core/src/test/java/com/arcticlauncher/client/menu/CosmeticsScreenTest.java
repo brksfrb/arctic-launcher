@@ -287,9 +287,10 @@ class CosmeticsScreenTest {
 		// The launcher's tabs, in its order.
 		List<String> seen = new ArrayList<String>(texts);
 		int at = -1;
-		// (Texts are their keys here: no language is loaded in tests.)
-		for (String tab : new String[] {"looks.skins", "looks.capes", "looks.head", "looks.face", "looks.capes_3d", "looks.slot_back", "looks.shoulders",
+		// (Whatever the texts read here: their keys when no language is loaded, English after another test loaded it.)
+		for (String key : new String[] {"looks.skins", "looks.capes", "looks.head", "looks.face", "looks.capes_3d", "looks.slot_back", "looks.shoulders",
 				"looks.arms", "looks.body", "looks.auras", "looks.legacy"}) {
+			String tab = com.arcticlauncher.client.Lang.t(key);
 			int found = -1;
 			for (int i = at + 1; i < seen.size(); i++) {
 				if (seen.get(i).equals(tab) || seen.get(i).startsWith(tab + " ")) {

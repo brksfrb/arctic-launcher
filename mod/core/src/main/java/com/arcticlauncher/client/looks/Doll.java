@@ -52,7 +52,7 @@ public final class Doll {
 	/** Head to feet, in blocks. */
 	public static final float HEIGHT = 2f;
 	/** The room kept across for the player and what sticks out to the sides, in blocks. */
-	public static final float WIDTH = 1.3f;
+	public static final float WIDTH = 1.6f;
 	/** A flat cape hangs from here: just behind the body's back. */
 	private static final float CAPE_Z = 2f * UNIT;
 	/** Shade of a surface turned away from both lights. */

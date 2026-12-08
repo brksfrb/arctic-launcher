@@ -414,7 +414,39 @@ public final class DollStudio {
 			next.argb = out;
 		}
 		next.done = true;
+		forget(next.spec);
 		return true;
+	}
+
+	/**
+	 * A card's picture is drawn once: the decoded textures it needed are let go again (a catalog's worth of
+	 * them is a lot of memory on a phone), except what the live player is wearing right now.
+	 */
+	private void forget(Spec pictured) {
+		if (!pictured.bare) {
+			return;
+		}
+		Spec live = liveSpec;
+		Cosmetics cosmetics = looks.cosmetics();
+		for (String id : pictured.cosmetics) {
+			if (live != null && live.cosmetics.contains(id)) {
+				continue;
+			}
+			Cosmetics.Item item = cosmetics.item(id);
+			if (item == null) {
+				continue;
+			}
+			MeshModel sculpted = item.meshModel;
+			if (sculpted != null) {
+				meshImages.remove(sculpted);
+			}
+			if (item.texture != null) {
+				textures.remove(item.texture);
+			}
+			if (item.glow != null) {
+				textures.remove(item.glow);
+			}
+		}
 	}
 
 	/** Everything {@code spec} needs, decoded; {@code complete[0]}: nothing is still loading. */
