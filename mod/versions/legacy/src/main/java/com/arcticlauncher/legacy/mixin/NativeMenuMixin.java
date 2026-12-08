@@ -70,7 +70,8 @@ abstract class NativeMenuMixin extends Screen {
 		for (ButtonWidget button : arctic$actions.keySet()) {
 			if (!button.visible) continue;
 			if (button == arctic$hud || button == arctic$replays) {
-				int x = width - 82 - 80 * (button == arctic$hud ? 3 : 2);
+				// Nearest the corner first: Replays, then Edit HUD; only the ones present take a place.
+				int x = width - 82 - 80 * (button == arctic$hud && arctic$replays != null && arctic$replays.visible ? 1 : 0);
 				if (x >= 4 && arctic$free(x, 6, 76, placed, null, null)) {
 					button.x = x;
 					button.y = 6;

@@ -46,4 +46,46 @@ public final class NativeMenuButton {
 			Draw.fancy = previousEdges;
 		}
 	}
+
+	/** The two corner icons of the title screen. */
+	public enum Glyph { GLOBE, PERSON }
+
+	/** A square hollow button with a light icon: the language and accessibility buttons. */
+	public void drawIcon(Gfx g, int x, int y, int w, int h, Glyph glyph, boolean active, boolean over) {
+		long now = System.nanoTime();
+		float dt = lastFrame == 0 ? 0 : Math.min(0.08f, (now - lastFrame) / 1e9f);
+		lastFrame = now;
+		hover += ((over ? 1f : 0f) - hover) * Math.min(1f, dt * 14f);
+		Style s = Style.D4;
+		boolean previousEdges = Draw.fancy;
+		Draw.fancy = com.arcticlauncher.client.ArcticClient.config().fancy || Draw.TEST_MENU_FANCY;
+		try {
+			Skin.button(g, s, x, y, w, h, active, hover);
+			int color = active ? s.text : s.muted;
+			int size = Math.max(8, Math.min(w, h) * 3 / 5);
+			size -= size & 1;
+			int left = x + (w - size) / 2, top = y + (h - size) / 2;
+			if (glyph == Glyph.GLOBE) globe(g, left, top, size, color);
+			else person(g, left, top, size, color);
+		} finally {
+			Draw.fancy = previousEdges;
+		}
+	}
+
+	private static void globe(Gfx g, int x, int y, int size, int color) {
+		int cx = x + size / 2, cy = y + size / 2;
+		Draw.outline(g, x, y, x + size, y + size, size / 2, color);
+		Draw.outline(g, cx - size / 4, y, cx + size / 4, y + size, size / 4, color);
+		g.fill(x + 1, cy, x + size - 1, cy + 1, color);
+		g.fill(cx, y, cx + 1, y + size, color);
+	}
+
+	private static void person(Gfx g, int x, int y, int size, int color) {
+		int cx = x + size / 2, u = Math.max(1, size / 6);
+		Draw.disc(g, cx, y + u + 1, u + 1, color);
+		g.fill(x, y + u * 2 + 1, x + size, y + u * 3, color);
+		g.fill(cx - u / 2 - 1, y + u * 3, cx + u / 2 + 1, y + u * 5, color);
+		g.fill(cx - u - 1, y + u * 5, cx - u + 1, y + size, color);
+		g.fill(cx + u - 1, y + u * 5, cx + u + 1, y + size, color);
+	}
 }

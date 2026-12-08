@@ -17,7 +17,7 @@ public final class ArcticButton {
 
 	private static final java.util.Set<Button> OWN = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Button, Boolean>());
 	private static final java.util.Set<Button> MAIN = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Button, Boolean>());
-	/** The numbers of Arctic's buttons on 1.13, clear of the game's own. */
+	/** Arctic's title corner buttons, nearest the corner first (0 = Replays, 1 = Edit HUD). */
 	private static final java.util.Map<Button, Integer> TITLE_CORNERS = new java.util.WeakHashMap<>();
 	private static final java.util.Map<Screen, Long> LAYOUTS = new java.util.WeakHashMap<>();
 	private static final int OWN_IDS = 9500;
@@ -56,12 +56,12 @@ public final class ArcticButton {
 		if (screen.getClass() == TitleScreen.class && ArcticClient.style() == Style.ARCTIC) {
 			if (ArcticClient.platform().hasFeatures()) {
 				Button hud = create(Lang.t("mods.edit_hud"), () -> ArcticClient.platform().openPage(new com.arcticlauncher.client.menu.HudEditor()));
-				TITLE_CORNERS.put(hud, 3);
+				TITLE_CORNERS.put(hud, 1);
 				add.accept(hud);
 			}
 			if (com.arcticlauncher.client.replay.Replays.canWatch()) {
 				Button replays = create(Lang.t("mods.replays"), () -> com.arcticlauncher.client.menu.Menus.open("replays"));
-				TITLE_CORNERS.put(replays, 2);
+				TITLE_CORNERS.put(replays, 0);
 				add.accept(replays);
 			}
 		}
@@ -111,8 +111,10 @@ public final class ArcticButton {
 			if (child instanceof Button && owns(child)) ours.add((Button) child);
 			else if (child instanceof AbstractWidget && ((AbstractWidget) child).visible) placed.add((AbstractWidget) child);
 		}
+		// Arctic's corner buttons go after the game's own corner icons that are really there (1.20.2+ only).
+		int nativeCorners = 0;
 		if (screen.getClass() == TitleScreen.class && ArcticClient.style() == Style.ARCTIC) {
-			titleCorners(screen, placed);
+			nativeCorners = titleCorners(screen, placed);
 		}
 		for (Button button : ours) {
 			if (screen instanceof PauseScreen && MAIN.contains(button)) {
@@ -130,7 +132,7 @@ public final class ArcticButton {
 			}
 			if (!button.visible) continue;
 			Integer corner = TITLE_CORNERS.get(button);
-			if (corner != null && titleCorner(screen, button, corner, placed)) {
+			if (corner != null && titleCorner(screen, button, nativeCorners + cornerRank(ours, button, corner), placed)) {
 				placed.add(button);
 				continue;
 			}
@@ -175,15 +177,31 @@ public final class ArcticButton {
 		return stamp;
 	}
 
-	private static void titleCorners(Screen screen, java.util.List<AbstractWidget> placed) {
+	/** Move the game's own corner icons to the top right; the number of them now sitting there. */
+	private static int titleCorners(Screen screen, java.util.List<AbstractWidget> placed) {
+		int count = 0;
 		//#if MC >= 1.20.2
+		AbstractWidget language = null, accessibility = null;
 		for (AbstractWidget widget : placed) {
 			if (!(widget instanceof net.minecraft.client.gui.components.SpriteIconButton)) continue;
 			String key = Compat.labelKey(widget, NativeMenuButton.LABELS);
-			if ("options.language".equals(key)) titleCorner(screen, widget, 1, placed);
-			if ("options.accessibility".equals(key)) titleCorner(screen, widget, 0, placed);
+			if ("options.language".equals(key)) language = widget;
+			if ("options.accessibility".equals(key)) accessibility = widget;
 		}
+		if (accessibility != null && titleCorner(screen, accessibility, count, placed)) count++;
+		if (language != null && titleCorner(screen, language, count, placed)) count++;
 		//#endif
+		return count;
+	}
+
+	/** The place of a corner button among the Arctic ones that are present, counted from the corner. */
+	private static int cornerRank(java.util.List<Button> ours, Button button, int order) {
+		int rank = 0;
+		for (Button other : ours) {
+			Integer o = TITLE_CORNERS.get(other);
+			if (other != button && o != null && o < order && other.visible) rank++;
+		}
+		return rank;
 	}
 
 	private static boolean titleCorner(Screen screen, AbstractWidget widget, int slot, java.util.List<AbstractWidget> placed) {
