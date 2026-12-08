@@ -65,6 +65,11 @@ final class PoseXform extends Xform {
 	}
 
 	@Override
+	public float normalDown() {
+		return -1f;
+	}
+
+	@Override
 	public void vertex(float vx, float vy, float vz, int argb, float u, float uv, int light, float nx, float ny, float nz) {
 		//#if MC >= 1.21
 		out.addVertex(vx, vy, vz, argb, u, uv, OverlayTexture.NO_OVERLAY, light, nx, ny, nz);

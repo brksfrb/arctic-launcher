@@ -55,6 +55,13 @@ public final class ElytraModel {
 	private static final int ART_U = 24;
 	private static final int ART_V = 2;
 
+	/**
+	 * The wings are lit like the cape at rest, which hangs 6 degrees off the body (vanilla's cape lift): the
+	 * face normals take that lean, so the two catch the same light.
+	 */
+	private static final float LEAN_SIN = (float) Math.sin(Math.toRadians(6));
+	private static final float LEAN_COS = (float) Math.cos(Math.toRadians(6));
+
 	private final List<Quad> quads = new ArrayList<Quad>();
 
 	/** Built last: it reads the constants above. */
@@ -139,11 +146,13 @@ public final class ElytraModel {
 	public void emit(Xform xf, int light, ElytraPose pose) {
 		Turn turn = new Turn(pose);
 		float[] p = new float[3];
-		float[] n = new float[3];
+		float lean = LEAN_SIN * xf.normalDown();
 		for (int side = 1; side >= -1; side -= 2) {
 			for (Quad quad : quads) {
-				turn.apply(quad.nx, quad.ny, quad.nz, side, false, n);
-				xf.normal(n[0], n[1], n[2]);
+				// Lit by the face's normal in the body's frame, not turned with the wing: the pose
+				// tilts the wing's faces away from the light, which made them dimmer than the cape
+				// on the same body. Only the left wing's x is mirrored; the lean is the cape's (above).
+				xf.normal(quad.nx * side, quad.ny * LEAN_COS - quad.nz * lean, quad.nz * LEAN_COS + quad.ny * lean);
 				float nx = xf.x;
 				float ny = xf.y;
 				float nz = xf.z;
