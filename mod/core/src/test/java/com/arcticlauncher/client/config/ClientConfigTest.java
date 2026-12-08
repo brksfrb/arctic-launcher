@@ -177,4 +177,64 @@ class ClientConfigTest {
 		assertEquals(2f, low.zoomLevel);
 		assertEquals(ClientConfig.ZOOM_SCROLL_MAX, low.zoomScrollPercent);
 	}
+
+	@Test
+	void playerMenuStartsOnWithMiddleClickAndTheExampleActions() throws Exception {
+		for (ClientConfig c : new ClientConfig[] {new ClientConfig(), ClientConfig.load(dir.toFile()), load("{}"), load("{\"chatCopy\":false}")}) {
+			assertTrue(c.playerMenu);
+			assertEquals("key.mouse.middle", c.playerMenuKey);
+			assertEquals(3, c.playerActions.size());
+			assertEquals("/msg {player} hi", c.playerActions.get(0).command);
+			assertEquals("/tpa {player}", c.playerActions.get(1).command);
+			assertEquals("/party invite {player}", c.playerActions.get(2).command);
+		}
+	}
+
+	@Test
+	void playerActionsAreSavedInOrderAndLoadedBack() throws Exception {
+		ClientConfig c = load("{}");
+		c.playerMenu = false;
+		c.playerMenuKey = "key.keyboard.g";
+		c.playerActions.remove(0);
+		c.playerActions.add(0, new PlayerAction("Duel", "/duel {player}"));
+		c.playerActions.add(new PlayerAction("", "/trade {player}"));
+		java.util.Collections.swap(c.playerActions, 1, 2);
+		assertEquals(null, c.save());
+		ClientConfig back = ClientConfig.load(dir.toFile());
+		assertFalse(back.playerMenu);
+		assertEquals("key.keyboard.g", back.playerMenuKey);
+		assertEquals(4, back.playerActions.size());
+		assertEquals("Duel", back.playerActions.get(0).label);
+		assertEquals("/duel {player}", back.playerActions.get(0).command);
+		assertEquals("/party invite {player}", back.playerActions.get(1).command);
+		assertEquals("/tpa {player}", back.playerActions.get(2).command);
+		assertEquals("", back.playerActions.get(3).label);
+		assertEquals("/trade {player}", back.playerActions.get(3).command);
+	}
+
+	@Test
+	void deletedPlayerActionsStayDeleted() throws Exception {
+		ClientConfig c = load("{}");
+		c.playerActions.clear();
+		assertEquals(null, c.save());
+		assertTrue(new String(Files.readAllBytes(dir.resolve("arctic.json")), StandardCharsets.UTF_8).contains("\"playerActions\": []"));
+		assertTrue(ClientConfig.load(dir.toFile()).playerActions.isEmpty());
+		// The emptied list survives another save and load too.
+		ClientConfig again = ClientConfig.load(dir.toFile());
+		assertEquals(null, again.save());
+		assertTrue(ClientConfig.load(dir.toFile()).playerActions.isEmpty());
+	}
+
+	@Test
+	void damagedPlayerMenuSettingsAreRepairedOnLoad() throws Exception {
+		ClientConfig c = load("{\"playerMenuKey\":null,\"playerActions\":[null,{\"label\":null,\"command\":\"/tpa {player}\"},{\"label\":\"Empty\"}]}");
+		assertEquals("key.mouse.middle", c.playerMenuKey);
+		assertEquals(2, c.playerActions.size());
+		assertEquals("", c.playerActions.get(0).label);
+		assertEquals("/tpa {player}", c.playerActions.get(0).command);
+		assertEquals("Empty", c.playerActions.get(1).label);
+		assertEquals("", c.playerActions.get(1).command);
+		ClientConfig gone = load("{\"playerActions\":null}");
+		assertEquals(3, gone.playerActions.size());
+	}
 }

@@ -34,6 +34,7 @@ FROM_LUCIDE = {
     "dynamicfps": "activity",
     "nohurt": "vibrate-off",
     "emotes": "party-popper",
+    "playermenu": "user-round-cog",
     "capes": "flag",
     "damagetint": "droplet",
     "glint": "wand-sparkles",

@@ -233,5 +233,11 @@
   "social.hostban_ip_not_banned": "IP 地址 {0} 未被封禁。",
   "social.hostban_ip_pardoned": "已解除对 IP 地址 {0} 的封禁。",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "没有可显示的封禁记录。"
+  "social.hostban_list_empty": "没有可显示的封禁记录。",
+  "social.you_and_are_friends_now": "你和 {0} 现在是好友了",
+  "social.friend_request_sent": "好友请求已发送",
+  "social.will_see_it_in_arctic_launcher": "{0} 会在 Arctic Launcher 中看到。",
+  "social.friend_request_not_sent": "好友请求未发送",
+  "social.friend_removed": "已删除好友",
+  "social.friend_not_removed": "未能删除好友"
 }

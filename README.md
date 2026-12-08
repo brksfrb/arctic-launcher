@@ -7,7 +7,7 @@
 <p align="center">
   A Minecraft launcher with the Arctic Client built in.<br>
   The launcher runs every release, with mod loaders, mods, modpacks, accounts, servers and friends.<br>
-  The client adds 128 built-in mods, including 53 HUD widgets (52 on 1.8.9), plus Polarium, replays, cosmetics and voice.
+  The client adds 129 built-in mods, including 53 HUD widgets (52 on 1.8.9), plus Polarium, replays, cosmetics and voice.
 </p>
 
 <p align="center">
@@ -58,7 +58,7 @@ Press Right Shift in game for the client menu. The client is on by default for V
 
 ### Client mods
 
-The Mods screen on current versions lists **128 built-in mods, including 53 HUD widgets** (52 on 1.8.9, see below): every tile `ModCatalog` shows there. 1.8.9 also has 1.7 Animations, which is not in that 128. A version with no hook for a mod leaves that tile off, so an older version can show fewer. The names below are those tiles, in the category the screen uses.
+The Mods screen on current versions lists **129 built-in mods, including 53 HUD widgets** (52 on 1.8.9, see below): every tile `ModCatalog` shows there. 1.8.9 also has 1.7 Animations, which is not in that 129. A version with no hook for a mod leaves that tile off, so an older version can show fewer. The names below are those tiles, in the category the screen uses.
 
 **Combat (6).** Combat Feedback (hit marker, hit and kill sounds, low-health warning), Attack Range Indicator, Hitboxes, Hit Color, TNT Timer, Low Durability.
 
@@ -74,7 +74,7 @@ The Mods screen on current versions lists **128 built-in mods, including 53 HUD 
 
 **Players (7).** Tier Tags (PvPTiers or SubTiers, best tier or one mode, on the name tag and in the tab list, such as `HT3 Sword | Steve`), Ping Tags, Tab Ping, Find Me in Tab, Arctic Badge, Own Name Tag, OptiFine Capes (without OptiFine).
 
-**Social (4).** Friends, Emotes, Auto LAN (opens your singleplayer world to LAN while you host in Play together: survival, no cheats), Team View (scoreboard teammates outlined through walls; a box on 1.8.9).
+**Social (5).** Friends, Emotes, Player Menu (middle-click a player for a wheel: add or remove an Arctic friend, copy the name, mute their chat, and your own commands such as `/msg {player} hi`, `/tpa {player}` or `/party invite {player}`; one click sends one command), Auto LAN (opens your singleplayer world to LAN while you host in Play together: survival, no cheats), Team View (scoreboard teammates outlined through walls; a box on 1.8.9).
 
 **Client (4).** Menu Style (Arctic, Aurora, Classic or Vanilla, plus the smooth font), Account (switch accounts, or the proxy), Command Palette (Ctrl+K: mods, servers, friends), Cosmetics Check.
 
@@ -82,11 +82,11 @@ The Mods screen on current versions lists **128 built-in mods, including 53 HUD 
 
 **No category chip (3).** Chunk Borders, Scrollable Tooltips, Sound Changer. They are on the Mods screen; the old Gameplay chip is gone.
 
-Those groups are 75 tiles. With the 53 HUD widgets, that is 128.
+Those groups are 76 tiles. With the 53 HUD widgets, that is 129.
 
 ### HUD widgets
 
-There are **53 HUD widgets**, all part of the 128. 1.8.9 has no Cooldowns widget, so it has 52. Four looks, named Arctic, Clean, Minimal and Rainbow, apply to every widget at once. Widgets line up on their own and snap when you move them. The server scoreboard and boss bar move, resize and hide the same way.
+There are **53 HUD widgets**, all part of the 129. 1.8.9 has no Cooldowns widget, so it has 52. Four looks, named Arctic, Clean, Minimal and Rainbow, apply to every widget at once. Widgets line up on their own and snap when you move them. The server scoreboard and boss bar move, resize and hide the same way.
 
 **Performance (13).** FPS, Ping, TPS, Frame time, 1% low, CPU, PC CPU, PC RAM, Alloc, GPU, VRAM, Memory, Entities.
 

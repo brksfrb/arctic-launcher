@@ -233,5 +233,11 @@
   "social.hostban_ip_not_banned": "Die IP-Adresse {0} ist nicht gesperrt.",
   "social.hostban_ip_pardoned": "Die Sperre für die IP-Adresse {0} wurde aufgehoben.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "Keine Sperren vorhanden."
+  "social.hostban_list_empty": "Keine Sperren vorhanden.",
+  "social.you_and_are_friends_now": "Du und {0} seid jetzt Freunde",
+  "social.friend_request_sent": "Freundschaftsanfrage gesendet",
+  "social.will_see_it_in_arctic_launcher": "{0} sieht sie im Arctic Launcher.",
+  "social.friend_request_not_sent": "Freundschaftsanfrage nicht gesendet",
+  "social.friend_removed": "Freund entfernt",
+  "social.friend_not_removed": "Freund nicht entfernt"
 }

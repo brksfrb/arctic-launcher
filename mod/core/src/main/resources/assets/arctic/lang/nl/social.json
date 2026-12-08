@@ -233,5 +233,11 @@
   "social.hostban_ip_not_banned": "Het IP-adres {0} is niet geblokkeerd.",
   "social.hostban_ip_pardoned": "De blokkade van IP-adres {0} is opgeheven.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "Er zijn geen bans om te tonen."
+  "social.hostban_list_empty": "Er zijn geen bans om te tonen.",
+  "social.you_and_are_friends_now": "Jij en {0} zijn nu vrienden",
+  "social.friend_request_sent": "Vriendschapsverzoek verstuurd",
+  "social.will_see_it_in_arctic_launcher": "{0} ziet het in Arctic Launcher.",
+  "social.friend_request_not_sent": "Vriendschapsverzoek niet verstuurd",
+  "social.friend_removed": "Vriend verwijderd",
+  "social.friend_not_removed": "Vriend niet verwijderd"
 }
