@@ -84,16 +84,19 @@ public final class Popup extends Widget {
 
 	@Override
 	protected void draw(Gfx g, Style s, int mx, int my, float dt) {
-		Draw.round(g, x + 1, y + 2, x + w + 1, y + h + 2, 3, 0x60000000);
-		Draw.round(g, x, y, x + w, y + h, 3, 0xF0000000 | (s.panel & 0xFFFFFF));
-		Draw.outline(g, x, y, x + w, y + h, 3, Draw.alpha(s.accent, 0.6f));
+		// The Arctic menu's panel: its rounding and thin border, solid so the rows under it don't show through.
+		boolean d4 = s == Style.D4;
+		int radius = d4 ? 2 : 3;
+		Draw.round(g, x + 1, y + 2, x + w + 1, y + h + 2, radius, 0x60000000);
+		Draw.round(g, x, y, x + w, y + h, radius, d4 ? 0xFF0F1929 : 0xF0000000 | (s.panel & 0xFFFFFF));
+		Draw.outline(g, x, y, x + w, y + h, radius, d4 ? s.border : Draw.alpha(s.accent, 0.6f));
 		boolean armedNow = armed >= 0 && System.nanoTime() < armedUntil;
 		for (int i = 0; i < items.size(); i++) {
 			Item it = items.get(i);
 			int iy = y + PAD + i * ITEM_H;
 			boolean over = inside(mx, my) && my >= iy && my < iy + ITEM_H;
 			if (over) {
-				Draw.round(g, x + 2, iy, x + w - 2, iy + ITEM_H, 2, Draw.alpha(s.accent, 0.25f));
+				Draw.round(g, x + 2, iy, x + w - 2, iy + ITEM_H, 2, d4 ? s.buttonHover : Draw.alpha(s.accent, 0.25f));
 			}
 			String label = armedNow && armed == i ? it.confirm : it.label;
 			int color = it.confirm != null ? DANGER : it.chosen ? s.accent : s.text;

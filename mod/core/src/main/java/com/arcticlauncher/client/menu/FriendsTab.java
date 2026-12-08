@@ -10,6 +10,7 @@ import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
 import com.arcticlauncher.client.social.FriendHeads;
 import com.arcticlauncher.client.social.Social;
+import com.arcticlauncher.client.style.Skin;
 import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.together.Duel;
 import com.arcticlauncher.client.ui.Button;
@@ -49,6 +50,12 @@ final class FriendsTab {
 	private static final int JOIN_W = 38;
 	private static final int ACT_GAP = 3;
 	private static final int POPUP_W = 110;
+	/** Room a friend's name keeps; with less, Invite and Duel move into the "..." menu. */
+	private static final int NAME_MIN = 64;
+	/** The line under the Add friend box, when there's something to say. */
+	private static final int NOTE_H = 11;
+	/** The Arctic menu's card fill (the Mods grid's). */
+	private static final int D4_CARD = 0xA8121C2B;
 
 	private static final int IN_GAME = 0xFF4ADE80;
 	private static final int OFFLINE = 0xFF64748B;
@@ -80,7 +87,7 @@ final class FriendsTab {
 	private static long noticeAt;
 	private static volatile boolean adding;
 
-	/** For the self-test: "online", "all", "requests", "kit" (the kit picker open), "more" (a friend's menu open). */
+	/** For the self-test: "online", "all", "requests", "kit" (the kit picker open), "more" (a friend's menu open), "chat", "chatlog" (a chat with messages). */
 	static void demo(String v) {
 		viewChosen = true;
 		view = "requests".equals(v) ? VIEW_REQUESTS : "online".equals(v) ? VIEW_ONLINE : VIEW_ALL;
@@ -90,10 +97,12 @@ final class FriendsTab {
 			query = "zzz";
 		}
 		demoAdd = "add".equals(v) ? "Herobrine" : null;
-		if ("chat".equals(v)) {
+		if ("chat".equals(v) || "chatlog".equals(v)) {
 			chatWith = "p1";
 			chatName = "Notch"; // i18n-ignore: self-test data
 			chatHead = "069a79f444e94726a5befca90e38aaf5";
+		} else {
+			chatWith = null;
 		}
 	}
 
@@ -146,6 +155,10 @@ final class FriendsTab {
 	private int duelTextY;
 	private int duelTextW;
 	private int actionsW;
+	/** Narrow page: a row shows Chat and "..." only. */
+	private boolean compact;
+	/** Where the notice line is drawn (-1: none). */
+	private int noteY = -1;
 
 	FriendsTab() {
 		search.text(query);
@@ -177,7 +190,13 @@ final class FriendsTab {
 	void build(final Host host, int x, int top, int w, int bottomY) {
 		this.host = host;
 		final Social social = ArcticClient.social();
+		noteY = -1;
 		bottom = bottomY;
+		if (social != null && social.available() && noticeText(social) != null) {
+			// The answer to "Add friend" (or the server's status) gets a line of its own at the bottom.
+			noteY = bottomY - 8;
+			bottom = bottomY - NOTE_H;
+		}
 		rows.clear();
 		inviteRows.clear();
 		list = null;
@@ -207,8 +226,9 @@ final class FriendsTab {
 		y = buildInvites(host, social, x, y, w);
 		listTop = y;
 		listBottom = bottom - FIELD_H - 6;
-		list = host.scroll(x, listTop, x + w - 6, listBottom);
-		int cardW = w - 6;
+		// Cards span the page like the Mods grid's; the scroll bar sits in the panel's margin.
+		list = host.scroll(x, listTop, x + w, listBottom);
+		int cardW = w;
 		if (view == VIEW_REQUESTS) {
 			buildRequests(host, social, x, cardW);
 		} else {
@@ -233,9 +253,15 @@ final class FriendsTab {
 		toolbarY = top;
 		int by = top + (BAR - BTN_H) / 2;
 		int vx = x + 6;
+		boolean players = hasVoice && voice.active();
+		int duelW = !hasDuel ? 0 : duel.hosting() ? 74 : 74 + 4 + 86;
+		// Voice and duels share one line: on a narrow page the voice status shrinks to its dot (the tooltip still says it)
+		// and the key button gives up room; only when even that doesn't fit do duels get a line of their own.
+		int fixed = 6 + 4 + 4 + (players ? 74 : 0) + duelW + 10;
+		boolean tight = hasVoice && hasDuel && fixed + 74 + 104 > w && fixed + 8 + 56 <= w;
 		if (hasVoice) {
 			voiceTextX = vx;
-			voiceTextW = 74;
+			voiceTextW = tight ? 8 : 74;
 			vx += voiceTextW + 4;
 			final com.arcticlauncher.client.config.ClientConfig c = ArcticClient.config();
 			KeyButton key = new KeyButton(new KeyButton.Binding() {
@@ -250,20 +276,20 @@ final class FriendsTab {
 					ArcticClient.saveConfig();
 				}
 			}).prefix(Lang.t("social.push_to_talk"));
-			host.add(key).bounds(vx, by, 104, BTN_H);
+			int keyW = Math.max(56, Math.min(104, x + w - 4 - vx - (players ? 74 : 0) - (tight ? duelW + 10 : 0)));
+			host.add(key).bounds(vx, by, keyW, BTN_H);
 			host.listenKeys(key);
-			vx += 108;
-			if (voice.active()) {
+			vx += keyW + 4;
+			if (players && x + w - 4 - vx >= 40) {
 				host.add(new Button(Lang.t("social.voice_players", voice.members().size()), () -> {
 					voiceOpen = true;
 					host.rebuild();
-				})).bounds(vx, by, 70, BTN_H);
+				})).bounds(vx, by, Math.min(70, x + w - 4 - vx), BTN_H);
 				vx += 74;
 			}
 		}
 		toolbarH = BAR;
 		if (hasDuel) {
-			int duelW = duel.hosting() ? 74 : 74 + 4 + 86;
 			int dy = by;
 			int right = x + w - 4;
 			if (hasVoice && right - duelW - 6 < vx) {
@@ -278,11 +304,11 @@ final class FriendsTab {
 			} else {
 				host.add(new Button(Lang.t("social.start_a_duel"), () -> duel.start(Duel.KITS[kit][0], null, null)).primary()
 						.tip(Lang.t("social.start_a_duel_tip"))).bounds(right - 74, dy, 74, BTN_H);
-				host.add(new Button(Lang.t("social.kit") + Lang.t(Duel.KITS[kit][1]) + " ▼", () -> {
+				host.add(new DropButton(Lang.t("social.kit") + Lang.t(Duel.KITS[kit][1]), kitOpen, () -> {
 					kitOpen = !kitOpen;
 					moreFor = null;
 					host.rebuild();
-				}).selected(kitOpen).tip(Lang.t("social.duel_a_friend_a_flat_arena_with_a_kit"))).bounds(right - duelW, dy, 86, BTN_H);
+				}).tip(Lang.t("social.duel_a_friend_a_flat_arena_with_a_kit"))).bounds(right - duelW, dy, 86, BTN_H);
 				duelTextX = toolbarH > BAR ? x + 6 : -1;
 				duelTextW = right - duelW - 6 - (x + 6);
 			}
@@ -329,7 +355,8 @@ final class FriendsTab {
 		final Duel duel = ArcticClient.duel();
 		int shown = 0;
 		for (final JsonObject inv : social.invites()) {
-			if (shown++ == 2) {
+			// One on a short page, so the list keeps a few rows.
+			if (shown++ == (bottom - y < 170 ? 1 : 2)) {
 				break;
 			}
 			final String target = inv.get("target").getAsString();
@@ -398,6 +425,10 @@ final class FriendsTab {
 		final boolean onServer = here != null && !"Singleplayer".equals(here);
 		boolean duels = duel != null && duel.available() && !duel.hosting();
 		actionsW = MORE_W + ACT_GAP + CHAT_W + ACT_GAP + (duels ? DUEL_W + ACT_GAP : 0) + INVITE_W + ACT_GAP + JOIN_W;
+		compact = w - (6 + HEAD + 8) - actionsW - 12 < NAME_MIN;
+		if (compact) {
+			actionsW = MORE_W + ACT_GAP + CHAT_W + ACT_GAP + JOIN_W;
+		}
 		for (final Social.Friend f : shown) {
 			rows.add(new Row(Row.FRIEND, y, CARD, f, null, null, null));
 			int by = y + (CARD - BTN_H) / 2;
@@ -410,7 +441,7 @@ final class FriendsTab {
 			put(host, more.bounds(bx, by, MORE_W, BTN_H));
 			bx -= ACT_GAP + CHAT_W;
 			put(host, new ChatButton(f, () -> openChat(host, social, f.id, f.name, f.uuid)).bounds(bx, by, CHAT_W, BTN_H));
-			if (duels) {
+			if (duels && !compact) {
 				bx -= ACT_GAP + DUEL_W;
 				String why = !f.online ? Lang.t("social.is_offline", f.name)
 						: !f.takesInvites ? Lang.t("social.no_invites", f.name) : null;
@@ -418,13 +449,15 @@ final class FriendsTab {
 						.enabled(why == null).tip(why != null ? why : Lang.t("social.duel_tip", f.name, Lang.t(Duel.KITS[kit][1])))
 						.bounds(bx, by, DUEL_W, BTN_H));
 			}
-			bx -= ACT_GAP + INVITE_W;
-			String why = !f.online ? Lang.t("social.is_offline", f.name)
-					: !f.takesInvites ? Lang.t("social.no_invites", f.name)
-					: !onServer ? Lang.t("social.invite_needs_server") : null;
-			put(host, new Button(Lang.t("social.invite"), () -> social.invite(f, here))
-					.enabled(why == null).tip(why != null ? why : Lang.t("social.invite_tip", f.name, here))
-					.bounds(bx, by, INVITE_W, BTN_H));
+			if (!compact) {
+				bx -= ACT_GAP + INVITE_W;
+				String why = !f.online ? Lang.t("social.is_offline", f.name)
+						: !f.takesInvites ? Lang.t("social.no_invites", f.name)
+						: !onServer ? Lang.t("social.invite_needs_server") : null;
+				put(host, new Button(Lang.t("social.invite"), () -> social.invite(f, here))
+						.enabled(why == null).tip(why != null ? why : Lang.t("social.invite_tip", f.name, here))
+						.bounds(bx, by, INVITE_W, BTN_H));
+			}
 			bx -= ACT_GAP + JOIN_W;
 			final String server = f.joinable();
 			if (server != null && !server.equals(here)) {
@@ -533,11 +566,22 @@ final class FriendsTab {
 				host.rebuild();
 			});
 			menu.item(Lang.t("social.message_friend"), () -> openChat(host, social, f.id, f.name, f.uuid));
+			if (compact && f.online && f.takesInvites) {
+				// The row had no room for these.
+				final String here = ArcticClient.platform().server();
+				if (here != null && !"Singleplayer".equals(here)) {
+					menu.item(Lang.t("social.invite"), () -> social.invite(f, here));
+				}
+				final Duel duel = ArcticClient.duel();
+				if (duel != null && duel.available() && !duel.hosting()) {
+					menu.item(Lang.t("social.duel"), () -> duel.start(Duel.KITS[kit][0], f.id, f.name));
+				}
+			}
 			menu.danger(Lang.t("social.remove_friend"), Lang.t("social.remove_friend_confirm", f.name), () -> {
 				social.remove(f.id);
 				note(true, Lang.t("social.removed_friend", f.name));
 			});
-			host.add(menu.place(x + w - 12 - POPUP_W, sy + (CARD + BTN_H) / 2 + 1, POPUP_W, maxX, maxY));
+			host.add(menu.place(x + w - 6 - POPUP_W, sy + (CARD + BTN_H) / 2 + 1, POPUP_W, maxX, maxY));
 			return;
 		}
 		moreFor = null;
@@ -621,7 +665,7 @@ final class FriendsTab {
 			host.add(new Button(Lang.t("social.send_last_screenshot"), () -> social.sendScreenshot(chatWith, shot)))
 					.bounds(x + w - 120, top, 120, BTN_H);
 		}
-		int fieldY = bottom - 18;
+		int fieldY = bottom - FIELD_H;
 		if (message == null || !chatWith.equals(messageFor)) {
 			message = new TextField(Lang.t("social.message_2") + chatName, 500, TextField.ANY);
 			messageFor = chatWith;
@@ -634,8 +678,8 @@ final class FriendsTab {
 			}
 		};
 		message.onEnter(send);
-		host.add(message).bounds(x, fieldY, w - 50, 18);
-		host.add(new Button(Lang.t("social.send"), send).primary()).bounds(x + w - 46, fieldY, 46, 18);
+		host.add(message).bounds(x, fieldY, w - 50, FIELD_H);
+		host.add(new Button(Lang.t("social.send"), send).primary()).bounds(x + w - 46, fieldY, 46, FIELD_H);
 	}
 
 	private void buildVoice(final Host host, final VoiceLink voice, int x, int top, int w) {
@@ -645,12 +689,12 @@ final class FriendsTab {
 		})).bounds(x, top, 64, BTN_H);
 		listTop = top + BTN_H + 6;
 		listBottom = bottom;
-		list = host.scroll(x, listTop, x + w - 6, listBottom);
+		list = host.scroll(x, listTop, x + w, listBottom);
 		List<VoiceLink.Member> members = voice.members();
 		int y = listTop;
 		for (final VoiceLink.Member m : members) {
 			put(host, new Button(m.muted ? Lang.t("social.unmute") : Lang.t("social.mute"), () -> voice.toggleMute(m.uuid))
-					.selected(m.muted).bounds(x + w - 6 - 58, y + 3, 56, BTN_H));
+					.selected(m.muted).bounds(x + w - 56, y + 3, 56, BTN_H));
 			y += 22;
 		}
 		list.extendTo(y);
@@ -695,17 +739,15 @@ final class FriendsTab {
 				if (sy + r.h < listTop || sy > listBottom) {
 					continue;
 				}
-				drawRow(g, s, social, r, x, sy, w - 6, mx, my);
+				drawRow(g, s, social, r, x, sy, w, mx, my);
 			}
 		} finally {
 			g.endScissor();
 		}
-		list.drawBar(g, s);
 	}
 
 	private void drawToolbar(Gfx g, Style s, VoiceLink voice, int x, int w, int mx, int my) {
-		Draw.round(g, x, toolbarY, x + w, toolbarY + toolbarH, 3, Draw.alpha(s.button, 0.55f));
-		Draw.outline(g, x, toolbarY, x + w, toolbarY + toolbarH, 3, Draw.alpha(s.border, 0.8f));
+		Skin.inset(g, s, x, toolbarY, x + w, toolbarY + toolbarH);
 		int ty = toolbarY + (BAR - 8) / 2;
 		if (voiceTextX >= 0 && voice != null) {
 			boolean on = voice.active();
@@ -716,8 +758,12 @@ final class FriendsTab {
 					: voice.listenOnly() ? Lang.t("social.voice_chat_listening_only_microphone_blocked") : Lang.t("social.voice_chat_on_push_to_talk");
 			int color = on ? IN_GAME : voice.enabled() ? s.accent : OFFLINE;
 			Draw.disc(g, voiceTextX + DOT, ty + 4, DOT, color);
-			g.text(Draw.fit(g, state, voiceTextW - 10), voiceTextX + 10, ty, on ? s.text : s.muted, false);
-			Hints.offer(tip, voiceTextX, toolbarY, voiceTextW, BAR);
+			if (voiceTextW >= 30) {
+				g.text(Draw.fit(g, state, voiceTextW - 10), voiceTextX + 10, ty, on ? s.text : s.muted, false);
+				Hints.offer(tip, voiceTextX, toolbarY, voiceTextW, BAR);
+			} else {
+				Hints.offer(tip, voiceTextX - 4, toolbarY, 14, BAR);
+			}
 		}
 		Duel duel = ArcticClient.duel();
 		if (duelTextX >= 0 && duel != null && duelTextW > 20) {
@@ -735,8 +781,7 @@ final class FriendsTab {
 			}
 			JsonObject inv = invites.get(r[1]);
 			int y = r[0];
-			Draw.round(g, x, y, x + w - 6, y + INVITE_H, 3, Draw.alpha(s.accent, 0.16f));
-			Draw.outline(g, x, y, x + w - 6, y + INVITE_H, 3, Draw.alpha(s.accent, 0.7f));
+			Skin.outlined(g, x, y, x + w, y + INVITE_H, 2, Draw.alpha(s.accent, 0.16f), Draw.alpha(s.accent, 0.7f));
 			String from = inv.getAsJsonObject("from").get("name").getAsString();
 			String what = "together".equals(inv.get("kind").getAsString()) ? Lang.t("social.a_duel_or_their_world") : inv.get("target").getAsString();
 			int tx = x + 8;
@@ -756,8 +801,10 @@ final class FriendsTab {
 				break;
 		}
 		boolean over = mx >= x && mx < x + w && my >= y && my < y + r.h && my >= listTop && my < listBottom;
-		Draw.round(g, x, y, x + w, y + r.h, 3, Draw.mix(Draw.alpha(s.button, 0.7f), s.buttonHover, over ? 0.5f : 0f));
-		Draw.outline(g, x, y, x + w, y + r.h, 3, over ? Draw.alpha(s.accent, 0.45f) : Draw.alpha(s.border, 0.7f));
+		// The Mods grid's card: same fill, rounding and hover.
+		int base = s == Style.D4 ? D4_CARD : Draw.alpha(s.button, 0.7f);
+		Skin.outlined(g, x, y, x + w, y + r.h, 2, Draw.mix(base, s.buttonHover, over ? 0.45f : 0f),
+				Draw.mix(s.border, s.accent, over ? 0.25f : 0f));
 		int hx = x + 6;
 		int hy = y + (r.h - HEAD) / 2;
 		int textX = hx + HEAD + 8;
@@ -765,7 +812,7 @@ final class FriendsTab {
 			Social.Friend f = r.friend;
 			drawHead(g, s, social, f.name, f.uuid, hx, hy);
 			int dot = f.inGame ? IN_GAME : f.online ? s.accent : OFFLINE;
-			Draw.disc(g, hx + HEAD - 1, hy + HEAD - 1, DOT + 1, Draw.mix(s.button, s.panel, 0.5f) | 0xFF000000);
+			Draw.disc(g, hx + HEAD - 1, hy + HEAD - 1, DOT + 1, (s == Style.D4 ? D4_CARD : Draw.mix(s.button, s.panel, 0.5f)) | 0xFF000000);
 			Draw.disc(g, hx + HEAD - 1, hy + HEAD - 1, DOT, dot);
 			int room = w - (textX - x) - actionsW - 12;
 			g.text(Draw.fit(g, f.name, room, textX, y + 6), textX, y + 6, s.text, false);
@@ -813,18 +860,22 @@ final class FriendsTab {
 
 	/** Their skin's face (with the hat layer), or a coloured tile with their initial. */
 	private static void drawHead(Gfx g, Style s, Social social, String name, String uuid, int x, int y) {
+		drawHead(g, s, social, name, uuid, x, y, HEAD);
+	}
+
+	private static void drawHead(Gfx g, Style s, Social social, String name, String uuid, int x, int y, int size) {
 		FriendHeads.Head head = social.heads().head(uuid);
 		if (head != null) {
-			g.texture(head.key, x, y, HEAD, HEAD, 8, 8, 8, 8, head.texW, head.texH);
+			g.texture(head.key, x, y, size, size, 8, 8, 8, 8, head.texW, head.texH);
 			if (head.texH == 64) {
-				g.texture(head.key, x, y, HEAD, HEAD, 40, 8, 8, 8, head.texW, head.texH);
+				g.texture(head.key, x, y, size, size, 40, 8, 8, 8, head.texW, head.texH);
 			}
 			return;
 		}
 		int color = AVATAR[Math.abs(name.toLowerCase(Locale.ROOT).hashCode() % AVATAR.length)];
-		Draw.round(g, x, y, x + HEAD, y + HEAD, 3, Draw.mix(color, 0xFF000000, 0.25f));
+		Draw.round(g, x, y, x + size, y + size, 2, Draw.mix(color, 0xFF000000, 0.25f));
 		String initial = name.isEmpty() ? "?" : name.substring(0, 1).toUpperCase(Locale.ROOT);
-		Draw.centered(g, initial, x + HEAD / 2 + 1, y + (HEAD - 8) / 2, 0xFFFFFFFF, true);
+		Draw.centered(g, initial, x + size / 2 + 1, y + (size - 8) / 2, 0xFFFFFFFF, true);
 	}
 
 	private static void drawEmpty(Gfx g, Style s, int x, int y, int w, int h, String title, String sub) {
@@ -838,14 +889,23 @@ final class FriendsTab {
 		}
 	}
 
+	private static boolean noticeFresh() {
+		return notice != null && (!noticeOk || System.currentTimeMillis() - noticeAt < NOTICE_MS);
+	}
+
+	/** What the line at the bottom says: the answer to the last action, else the server's status; null for nothing. */
+	private static String noticeText(Social social) {
+		String text = noticeFresh() ? notice : social.status();
+		return text == null || text.isEmpty() ? null : text;
+	}
+
 	private void drawNotice(Gfx g, Style s, Social social, int x, int w) {
-		boolean fresh = notice != null && (!noticeOk || System.currentTimeMillis() - noticeAt < NOTICE_MS);
-		String text = fresh ? notice : social.status();
-		if (text == null || text.isEmpty()) {
+		String text = noticeText(social);
+		if (text == null || noteY < 0) {
 			return;
 		}
-		int color = fresh ? (noticeOk ? OK : ERROR) : s.accent;
-		g.text(Draw.fit(g, text, w, x, bottom + 4), x, bottom + 4, color, false);
+		int color = noticeFresh() ? (noticeOk ? OK : ERROR) : s.accent;
+		g.text(Draw.fit(g, text, w, x, noteY), x, noteY, color, false);
 	}
 
 	/** Players in voice on this server, with who's talking and who's muted. */
@@ -885,54 +945,77 @@ final class FriendsTab {
 		} finally {
 			g.endScissor();
 		}
-		list.drawBar(g, s);
 	}
 
-	/** Messages bottom-up above the field; screenshots as small pictures. */
+	/** Messages bottom-up above the field, each in its bubble (yours on the right); screenshots as small pictures. */
 	private void drawChat(Gfx g, Style s, Social social, int x, int top, int w) {
 		int hy = top - BTN_H - 6;
-		drawHead(g, s, social, chatName, chatHead, x + 70, hy - 2);
-		String name = Draw.fit(g, chatName, w - 220, x + 96, hy + 4);
-		g.text(name, x + 96, hy + 4, s.text, false);
+		int hx = x + 70;
+		drawHead(g, s, social, chatName, chatHead, hx, hy, BTN_H);
+		int nx = hx + BTN_H + 6;
+		String name = Draw.fit(g, chatName, Math.max(40, w - 220), nx, hy + 4);
+		g.text(name, nx, hy + 4, s.text, false);
 		for (Social.Friend f : social.friends()) {
 			if (f.id.equals(chatWith)) {
-				int sx = x + 96 + g.textWidth(name) + 8;
-				g.text(Draw.fit(g, statusOf(f), x + w - 124 - sx, sx, hy + 4), sx, hy + 4, f.inGame ? IN_GAME : f.online ? s.accent : s.muted, false);
+				int sx = nx + g.textWidth(name) + 8;
+				int end = x + w - (social.lastScreenshot() != null ? 124 : 0);
+				g.text(Draw.fit(g, statusOf(f), end - sx, sx, hy + 4), sx, hy + 4, f.inGame ? IN_GAME : f.online ? s.accent : s.muted, false);
 			}
 		}
+		int boxBottom = bottom - FIELD_H - 6;
+		if (boxBottom - top < 20) {
+			return;
+		}
+		Skin.inset(g, s, x, top, x + w, boxBottom);
 		List<Social.Message> msgs = social.chat(chatWith);
-		int y = bottom - 22;
-		for (int i = msgs.size() - 1; i >= 0 && y > top; i--) {
-			Social.Message m = msgs.get(i);
-			boolean mine = !m.from.equals(chatWith);
-			int color = mine ? s.accent : s.text;
-			if (m.image != null) {
-				int h = m.imageKey != null && m.imageW > 0 ? Math.round(m.imageH * THUMB_W / (float) m.imageW) : 54;
-				y -= h + 2;
-				if (y < top) {
-					break;
-				}
-				int ix = mine ? x + w - THUMB_W : x;
-				String hash = m.imageKey == null ? null : m.imageKey.substring(5);
-				if (hash != null && ArcticClient.looks().isReady(hash)) {
-					g.texture(m.imageKey, ix, y, THUMB_W, h, 0, 0, m.imageW, m.imageH, m.imageW, m.imageH);
-				} else {
-					Draw.round(g, ix, y, ix + THUMB_W, y + h, 3, 0x40FFFFFF);
-				}
-			}
-			if (!m.text.isEmpty()) {
-				List<String> lines = Hints.wrap(g, m.text, w - 40);
-				for (int l = lines.size() - 1; l >= 0 && y - LINE > top; l--) {
-					y -= LINE;
-					String line = lines.get(l);
-					int lx = mine ? x + w - g.textWidth(line) : x;
-					g.text(line, lx, y, color, false);
-				}
-			}
-			y -= 4;
-		}
 		if (msgs.isEmpty()) {
-			drawEmpty(g, s, x, top, w, bottom - 22 - top, Lang.t("social.no_messages_yet_say_hi"), "");
+			drawEmpty(g, s, x, top, w, boxBottom - top, Lang.t("social.no_messages_yet_say_hi"), "");
+			return;
+		}
+		int left = x + 6;
+		int right = x + w - 6;
+		int wrap = Math.max(40, Math.min(w - 60, 260));
+		int floor = top + 3;
+		int y = boxBottom - 5;
+		g.scissor(x + 1, top + 1, x + w - 1, boxBottom - 1);
+		try {
+			for (int i = msgs.size() - 1; i >= 0 && y > floor; i--) {
+				Social.Message m = msgs.get(i);
+				boolean mine = !m.from.equals(chatWith);
+				if (m.image != null) {
+					int h = m.imageKey != null && m.imageW > 0 ? Math.round(m.imageH * THUMB_W / (float) m.imageW) : 54;
+					y -= h;
+					int ix = mine ? right - THUMB_W : left;
+					String hash = m.imageKey == null ? null : m.imageKey.substring(5);
+					if (hash != null && ArcticClient.looks().isReady(hash)) {
+						g.texture(m.imageKey, ix, y, THUMB_W, h, 0, 0, m.imageW, m.imageH, m.imageW, m.imageH);
+					} else {
+						Draw.round(g, ix, y, ix + THUMB_W, y + h, 2, Draw.alpha(s.muted, 0.25f));
+					}
+					Draw.outline(g, ix, y, ix + THUMB_W, y + h, 2, s.border);
+					y -= 3;
+				}
+				if (!m.text.isEmpty()) {
+					List<String> lines = Hints.wrap(g, m.text, wrap);
+					int tw = 0;
+					for (String line : lines) {
+						tw = Math.max(tw, g.textWidth(line));
+					}
+					int bh = lines.size() * LINE + 5;
+					int bw = tw + 10;
+					int bx = mine ? right - bw : left;
+					y -= bh;
+					int fill = mine ? Draw.alpha(s.accent, 0.16f) : s == Style.D4 ? D4_CARD : Draw.alpha(s.button, 0.7f);
+					Skin.outlined(g, bx, y, bx + bw, y + bh, 2, fill, mine ? Draw.alpha(s.accent, 0.5f) : s.border);
+					for (int l = 0; l < lines.size(); l++) {
+						g.text(lines.get(l), bx + 5, y + 3 + l * LINE, s.text, false);
+					}
+					y -= 3;
+				}
+				y -= 1;
+			}
+		} finally {
+			g.endScissor();
 		}
 	}
 
@@ -944,6 +1027,29 @@ final class FriendsTab {
 			}
 		}
 		return n;
+	}
+
+	/** A button that opens a list of choices: its label and a small arrow, drawn (the menu's font has no arrow). */
+	private static final class DropButton extends Button {
+		private final boolean open;
+
+		DropButton(String label, boolean open, Runnable toggle) {
+			// Room on the right for the arrow.
+			super(label + "   ", toggle);
+			this.open = open;
+			selected(open);
+		}
+
+		@Override
+		protected void draw(Gfx g, Style s, int mx, int my, float dt) {
+			super.draw(g, s, mx, my, dt);
+			int color = open ? s.onAccent : s.text;
+			int ax = x + w - 12;
+			int ay = y + h / 2 - 1;
+			for (int i = 0; i < 3; i++) {
+				g.fill(ax + i, ay + i, ax + 5 - i, ay + i + 1, color);
+			}
+		}
 	}
 
 	/** The Chat button, with a red count of messages not read yet. */
@@ -997,6 +1103,8 @@ final class FriendsTab {
 			b.append("|o").append(p.id);
 		}
 		b.append('|').append(social.lastScreenshot());
+		// The notice line comes and goes (the layout makes room for it).
+		b.append('|').append(noticeText(social) != null);
 		return b.toString();
 	}
 }

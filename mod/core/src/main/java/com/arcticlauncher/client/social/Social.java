@@ -644,6 +644,19 @@ public final class Social {
 		return demo;
 	}
 
+	/** Self-test: a made-up conversation with {@code friend}; each line is {who it's from, text}. */
+	synchronized void demoChat(String friend, String[][] lines) {
+		List<Message> list = new ArrayList<Message>();
+		for (int i = 0; i < lines.length; i++) {
+			JsonObject o = new JsonObject();
+			o.addProperty("id", i + 1);
+			o.addProperty("from", lines[i][0]);
+			o.addProperty("text", lines[i][1]);
+			list.add(new Message(o));
+		}
+		chats.put(friend, list);
+	}
+
 	/** A new screenshot in the game folder: pop up with its picture. */
 	/** The screenshots folder's modified time when it was last listed. */
 	private long screenshotsDirSeen;
