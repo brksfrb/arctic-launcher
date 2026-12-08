@@ -110,6 +110,19 @@ class ElytraTest {
 	}
 
 	@Test
+	void theBackAndEdgesStayRegisteredToThePaintedSilhouette() {
+		List<float[]> vertices = new ArrayList<>();
+		ElytraModel.VANILLA.emit(recorder(vertices), 0, ElytraPose.of(0, 0, 0, false));
+		for (float[] v : vertices.subList(0, vertices.size() / 2)) {
+			// In the flat pose the first wing starts at x=6, and its ten columns span 12 model pixels.
+			float column = (6f - 16f * v[0]) * 10f / 12f;
+			float u = 64f * v[3] - 24f;
+			// A side edge can sample half a cell inwards. A face must stay on its painted row.
+			assertEquals(column, u, .5001f);
+		}
+	}
+
+	@Test
 	void theRightWingIsTheExactMirrorOfTheLeft() {
 		List<float[]> vertices = new ArrayList<>();
 		ElytraModel.VANILLA.emit(recorder(vertices), 0, ElytraPose.of(.3f, .1f, -.2f, false));
