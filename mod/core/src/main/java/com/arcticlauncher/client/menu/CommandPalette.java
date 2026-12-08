@@ -44,7 +44,7 @@ public final class CommandPalette extends Page {
 		}
 	}
 
-	private final TextField field = new TextField(Lang.t("mods.search_mods_servers_friends"), MAX_QUERY, TextField.ANY);
+	private final TextField field = new TextField(Lang.t("mods.search_mods_servers_friends"), MAX_QUERY, TextField.ANY).clearable();
 	private final List<Entry> all = new ArrayList<Entry>();
 	private List<Entry> shown = new ArrayList<Entry>();
 	private int selected;
