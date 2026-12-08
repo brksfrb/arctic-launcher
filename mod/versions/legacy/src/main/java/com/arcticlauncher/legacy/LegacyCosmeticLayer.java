@@ -69,7 +69,7 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 			com.arcticlauncher.client.looks.Fit fit = look.fit(worn);
 			LegacyCosmetics.Mesh mesh = LegacyCosmetics.mesh(worn);
 			if (mesh != null) {
-				drawMesh(player, tickDelta, mesh, animate, fit);
+				drawMesh(player, tickDelta, mesh, animate, fit, showCape(player));
 				continue;
 			}
 			LegacyCosmetics.Cuboid cuboid = LegacyCosmetics.cuboid(worn);
@@ -78,7 +78,7 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 			}
 			for (CuboidModel.Piece piece : cuboid.pieces) {
 				boolean cape = piece.attach == Attach.CAPE;
-				if (cape && !player.isPartVisible(PlayerModelPart.CAPE)) {
+				if (cape && !showCape(player)) {
 					continue;
 				}
 				GlStateManager.pushMatrix();
@@ -176,8 +176,11 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 
 	/** A sculpted cosmetic: each part it follows, its idle animation (at rest when motion is frozen), and its glow. */
 	private void drawMesh(AbstractClientPlayerEntity player, float tickDelta, LegacyCosmetics.Mesh mesh, boolean animate,
-			com.arcticlauncher.client.looks.Fit fit) {
+			com.arcticlauncher.client.looks.Fit fit, boolean showCape) {
 		for (MeshDraw.Group group : mesh.groups) {
+			if (group.attach == Attach.CAPE && !showCape) {
+				continue;
+			}
 			GlStateManager.pushMatrix();
 			part(group.attach).preRender(SCALE);
 			fit(fit);
@@ -266,15 +269,78 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 
 	/** The base pass: lit like the player by the lighting and lightmap vanilla's own layers use. */
 	private void draw(Identifier texture, Pass pass) {
-		submit(texture, pass, false);
+		submit(texture, xf -> pass.emit(xf, false));
 	}
+
+	private static boolean showCape(AbstractClientPlayerEntity player) {
+		return player.isPartVisible(PlayerModelPart.CAPE) && !hasElytra(player);
+	}
+
+	public static boolean hasElytra(AbstractClientPlayerEntity player) {
+		//#if MC >= 1.9
+		net.minecraft.item.ItemStack stack = player.getStack(net.minecraft.entity.EquipmentSlot.CHEST);
+		return stack != null && stack.getItem() == net.minecraft.item.Items.ELYTRA;
+		//#else
+		return false;
+		//#endif
+	}
+
+	//#if MC >= 1.9
+	public static boolean hasGlint(AbstractClientPlayerEntity player) {
+		return player.getStack(net.minecraft.entity.EquipmentSlot.CHEST).hasEnchantmentGlint();
+	}
+
+	public static void drawElytra(com.arcticlauncher.client.looks.Looks.Elytra wings, com.arcticlauncher.client.looks.ElytraPose pose, boolean glint) {
+		java.util.function.Consumer<Xform> emit = xf -> wings.model.emit(xf, 0, pose);
+		submit(LegacyTextures.resolve("look:" + wings.texture), emit);
+		if (glint) {
+			glint(emit);
+		}
+	}
+
+	/** The enchantment shimmer over the wings, as vanilla's armor layer draws it. */
+	private static void glint(java.util.function.Consumer<Xform> emit) {
+		GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
+		float age = (System.currentTimeMillis() % 3600000L) / 50f;
+		MinecraftClient.getInstance().getTextureManager().bindTexture(new Identifier("textures/misc/enchanted_item_glint.png"));
+		GL11.glEnable(GL11.GL_BLEND);
+		GL11.glDepthFunc(GL11.GL_EQUAL);
+		GL11.glDepthMask(false);
+		GL11.glDisable(GL11.GL_LIGHTING);
+		GL11.glDisable(GL11.GL_CULL_FACE);
+		GL11.glBlendFunc(GL11.GL_SRC_COLOR, GL11.GL_ONE);
+		for (int layer = 0; layer < 2; layer++) {
+			GL11.glColor4f(0.38f, 0.19f, 0.608f, 1f);
+			GL11.glMatrixMode(GL11.GL_TEXTURE);
+			GL11.glLoadIdentity();
+			GL11.glScalef(0.33333334f, 0.33333334f, 0.33333334f);
+			GL11.glRotatef(30f - layer * 60f, 0f, 0f, 1f);
+			GL11.glTranslatef(0f, age * (0.001f + layer * 0.003f) * 20f, 0f);
+			GL11.glMatrixMode(GL11.GL_MODELVIEW);
+			LegacyCosmetics.GlXform xf = new LegacyCosmetics.GlXform();
+			GL11.glPushMatrix();
+			GL11.glLoadIdentity();
+			GL11.glBegin(GL11.GL_QUADS);
+			try {
+				emit.accept(xf);
+			} finally {
+				GL11.glEnd();
+				GL11.glPopMatrix();
+			}
+		}
+		GL11.glMatrixMode(GL11.GL_TEXTURE);
+		GL11.glLoadIdentity();
+		GL11.glMatrixMode(GL11.GL_MODELVIEW);
+		GL11.glPopAttrib();
+	}
+	//#endif
 
 	/** The glow pass: no lighting, fullbright lightmap, restored afterwards. */
 	private void drawGlow(AbstractClientPlayerEntity player, float tickDelta, Identifier texture, Pass pass) {
 		boolean lighting = GL11.glIsEnabled(GL11.GL_LIGHTING);
 		GlStateManager.disableLighting();
 		GLX.gl13MultiTexCoord2f(GLX.lightmapTextureUnit, LIGHTMAP_FULL, LIGHTMAP_FULL);
-		submit(texture, pass, true);
+		submit(texture, xf -> pass.emit(xf, true));
 		//#if MC >= 1.12
 		int light = player.getLightmapCoordinates();
 		//#else
@@ -286,7 +352,7 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 		}
 	}
 
-	private void submit(Identifier texture, Pass pass, boolean glowPass) {
+	private static void submit(Identifier texture, java.util.function.Consumer<Xform> emit) {
 		MinecraftClient.getInstance().getTextureManager().bindTexture(texture);
 		boolean cull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
 		GlStateManager.disableCull();
@@ -298,7 +364,7 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 		GL11.glLoadIdentity();
 		GL11.glBegin(GL11.GL_QUADS);
 		try {
-			pass.emit(xf, glowPass);
+			emit.accept(xf);
 		} finally {
 			GL11.glEnd();
 			GL11.glPopMatrix();
