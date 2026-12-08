@@ -112,6 +112,32 @@ pub fn memory_warning(given_mb: u32, mods: usize, total_mb: Option<u64>) -> Opti
     ))
 }
 
+const WINE_TITLE: &str = "Running under Wine/Winlator isn't supported";
+
+/// The log shows the game running through Wine, Winlator or Box64 (Windows emulation, usually on
+/// Android with a Turnip/Adreno driver) rather than on Windows itself.
+fn under_wine(text: &str) -> bool {
+    static WINE: OnceLock<Regex> = OnceLock::new();
+    WINE.get_or_init(|| {
+        Regex::new(
+            r"(?i)winlator|\bwineprefix\b|\bwine[a-z_]*=|\bwine(?:64)?-\d|wine-(?:staging|proton|ge)|\bturnip\b|\badreno\b|\bbox64\b|ntdll\.so",
+        )
+        .expect("wine pattern")
+    })
+    .is_match(text)
+}
+
+/// The launcher's own last library check found nothing to fetch again: every file passed its hash.
+fn files_verified(text: &str) -> bool {
+    static CHECK: OnceLock<Regex> = OnceLock::new();
+    CHECK
+        .get_or_init(|| {
+            Regex::new(r"library check: [1-9]\d* checksummed[^\n]*?, 0 fetched again")
+                .expect("library check pattern")
+        })
+        .is_match(text)
+}
+
 /// Most crashes print one of these; each is a regex and what it means.
 struct Rule {
     pattern: &'static str,
@@ -142,7 +168,7 @@ const RULES: &[Rule] = &[
     Rule {
         // JVM entry points: this fails before the loader can report an uncaught exception.
         pattern: r"(?:Could not find or load main class|ClassNotFoundException:) (net\.fabricmc\.loader\.(?:impl\.)?launch\.knot\.KnotClient|org\.quiltmc\.loader\.impl\.launch\.knot\.KnotClient|cpw\.mods\.bootstraplauncher\.BootstrapLauncher|cpw\.mods\.modlauncher\.Launcher|net\.minecraft\.launchwrapper\.Launch)(?:\s|$)",
-        explain: |c, _| {
+        explain: |c, text| {
             let loader = if c[1].starts_with("net.fabricmc.") {
                 "Fabric"
             } else if c[1].starts_with("org.quiltmc.") {
@@ -152,6 +178,27 @@ const RULES: &[Rule] = &[
             } else {
                 "Forge/NeoForge"
             };
+            if under_wine(text) {
+                return Diagnosis::new(
+                    WINE_TITLE,
+                    format!(
+                        "Java couldn't load the {loader} loader's main class ({}) while the game runs under Wine/Winlator (Windows emulation, for example on Android). That setup isn't supported: the launcher can't start the game there. Use Arctic on Windows, macOS or Linux directly.",
+                        &c[1]
+                    ),
+                    Vec::new(),
+                );
+            }
+            if files_verified(text) {
+                // Every file passed its checksum at the last check: repairing again changes nothing.
+                return Diagnosis::new(
+                    format!("The {loader} loader couldn't start"),
+                    format!(
+                        "Java couldn't load the {loader} loader's main class ({}), but the game's files were checked and none is damaged. Please send the report.",
+                        &c[1]
+                    ),
+                    Vec::new(),
+                );
+            }
             Diagnosis {
                 repair: true,
                 ..Diagnosis::new(
@@ -6593,6 +6640,29 @@ USERNAME=someone
         // A malformed Java argument or a mod's missing class is not evidence of a damaged loader.
         assert!(diagnose("Error: Could not find or load main class Forge").is_none());
         assert!(diagnose("Error: Could not find or load main class com.example.Mod").is_none());
+    }
+
+    #[test]
+    fn loader_class_missing_under_winlator_is_not_blamed_on_a_damaged_file() {
+        // Crash #893 (1.11.2): Windows build run through Winlator on Android, Turnip Adreno driver.
+        let log = "[Arctic] Launching Fabric 1.11.2 as Player\nGPU: Turnip Adreno (TM) 740\nWINEPREFIX=/data/data/com.winlator/files/rootfs/home/xuser/.wine\nlibrary check: 42 checksummed (0 unchanged since an earlier check), 0 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient\n(exit code 1)";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "Running under Wine/Winlator isn't supported");
+        assert!(!d.repair);
+        assert!(!d.detail.contains("damaged"), "{}", d.detail);
+        assert!(d.detail.contains("KnotClient"));
+    }
+
+    #[test]
+    fn verified_files_are_never_called_damaged() {
+        let log = "library check: 42 checksummed (0 unchanged since an earlier check), 0 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient";
+        let d = diagnose(log).unwrap();
+        assert!(!d.repair);
+        assert!(!d.title.contains("damaged"), "{}", d.title);
+        assert!(!d.detail.contains("Arctic will repair"));
+        // A check that did fetch something again still points at a damaged file.
+        let log = "library check: 42 checksummed (0 unchanged since an earlier check), 1 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient";
+        assert!(diagnose(log).unwrap().repair);
     }
 
     #[test]
