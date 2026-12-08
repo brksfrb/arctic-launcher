@@ -16,6 +16,8 @@ public abstract class Widget {
 	public boolean visible = true;
 	/** When set ({x0, y0, x1, y1}), drawn and clicked only inside it (a scrolling list). */
 	public int[] clip;
+	/** Shared menu chrome (the sidebar): stays solid while one menu page hands over to the next. */
+	public boolean chrome;
 	/** Hover animation, 0..1. */
 	protected float hover;
 	private long lastFrame;

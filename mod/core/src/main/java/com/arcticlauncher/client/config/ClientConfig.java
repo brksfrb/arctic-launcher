@@ -145,6 +145,15 @@ public final class ClientConfig {
 	public boolean fancy;
 	/** The smooth font keeps its anti-aliased (in-between shade) edges; off = every pixel fully on or off. */
 	public boolean fontAntialias;
+	/** How big the Mods screen tiles are: 0 small, 1 medium, 2 big (default). */
+	public int modTileSize = TILE_BIG;
+	/**
+	 * The tile size was picked in Settings (or the old default was already moved to Big). False in a file saved while
+	 * Medium was the default: {@link #fillDefaults()} then turns an unpicked Medium into Big once.
+	 */
+	public boolean modTileSizeChosen;
+	public static final int TILE_MEDIUM = 1;
+	public static final int TILE_BIG = 2;
 	/** Mods whose "new" mark has been dealt with (opened or switched). */
 	public java.util.List<String> seenMods = new java.util.ArrayList<String>();
 	/** A smiley button at the end of the chat line opens a box of symbols. */
@@ -501,6 +510,26 @@ public final class ClientConfig {
 		}
 	}
 
+	/**
+	 * Big tiles became the default. Small and Big were only ever saved by picking them, so they stay; Medium was the old
+	 * default and could be either, so it becomes Big once. From then on the saved size is the player's choice.
+	 */
+	void migrateTileSize() {
+		modTileSize = Math.max(0, Math.min(TILE_BIG, modTileSize));
+		if (!modTileSizeChosen) {
+			if (modTileSize == TILE_MEDIUM) {
+				modTileSize = TILE_BIG;
+			}
+			modTileSizeChosen = true;
+		}
+	}
+
+	/** Set from the Settings page: the player picked it, so no later migration touches it. */
+	public void pickTileSize(int size) {
+		modTileSize = Math.max(0, Math.min(TILE_BIG, size));
+		modTileSizeChosen = true;
+	}
+
 	private void fillDefaults() {
 		if (hiddenPlayers == null) {
 			hiddenPlayers = new HashSet<String>();
@@ -609,6 +638,7 @@ public final class ClientConfig {
 			controller = new com.arcticlauncher.client.controller.Controller.Settings();
 		}
 		controller.migrateDefaults();
+		migrateTileSize();
 		if (killSong == null) {
 			killSong = "";
 		}

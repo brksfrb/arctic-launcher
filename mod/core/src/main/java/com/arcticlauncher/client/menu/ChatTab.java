@@ -55,7 +55,7 @@ final class ChatTab implements MenuTab {
 	private static final int MAX_TEXT = 120;
 	private static final int[] HISTORY = {100, 500, 1000, 5000, 10000, 25000, 100000};
 
-	private final TextField search = new TextField(Lang.t("social.search_the_chat"), MAX_TEXT, TextField.ANY);
+	private final TextField search = new TextField(Lang.t("social.search_the_chat"), MAX_TEXT, TextField.ANY).clearable();
 	/** 0 = everything, n = the n-th saved filter. */
 	private int view;
 	private final SimpleDateFormat time = LocalClock.formatter("HH:mm:ss");

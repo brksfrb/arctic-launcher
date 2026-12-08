@@ -71,7 +71,7 @@ final class ModCatalog {
 		widgets("mods.hud_group.world", "coords", "direction", "speed", "biome", "light", "chunk", "day", "worldtime", "clock", "date", "compass",
 				"minimap", "death", "stopwatch", "aimed", "horse");
 		widgets("mods.hud_group.pvp", "cooldowns");
-		for (String id : new String[] {"combatfx", "slotlocks", "invsearch", "invsort", "pickupfeed", "rangeindicator", "shulkerpeek", "particles", "helditem", "palette",
+		for (String id : new String[] {"combatfx", "slotlocks", "invsearch", "invsort", "pickupfeed", "rangeindicator", "shulkerpeek", "particles", "helditem",
 				"portalscreens", "tnttimer", "ownnametag", "ofcapes", "nohurtcam", "tabping", "badgetags", "hud.cpu", "hud.syscpu", "hud.sysram", "hud.alloc",
 				"hud.gpu", "hud.vram", "hud.frametime", "hud.lows", "hud.blocking", "hud.falldamage", "hud.pearl"}) {
 			NEW_IDS.add(id);
@@ -236,12 +236,30 @@ final class ModCatalog {
 		for (Mod card : cards) {
 			if (card.hudControls != null) controls.add(card.hudControls);
 		}
+		controls.addAll(settingsSwitches(ArcticClient.config(), ArcticClient.platform()));
 		return controls;
+	}
+
+	/**
+	 * Switches that were cards and now live on the Settings page (same ids and config fields), so a toggle key bound
+	 * to one before still flips it. Not shown in the grid.
+	 */
+	static List<Mod> settingsSwitches(final ClientConfig c, Platform p) {
+		List<Mod> out = new ArrayList<Mod>();
+		if (p.hasFeatures()) {
+			out.add(new Mod("palette", Lang.t("mods.command_palette"), Lang.t("mods.command_palette_hint"), "palette", Category.CLIENT, "")
+					.toggle(() -> c.commandPalette, on -> c.commandPalette = on));
+		}
+		out.add(new Mod("mojangblocklist", Lang.t("mods.ignore_mojang_server_blocklist"),
+				Lang.t("mods.allow_connections_to_servers_blocked_by_mojang"), "quickplay", Category.CLIENT, "")
+				.toggle(() -> c.ignoreMojangServerBlocklist, on -> c.ignoreMojangServerBlocklist = on));
+		return out;
 	}
 
 	private static void gameplay(List<Mod> out, final ClientConfig c, Platform p) {
 		out.add(new Mod("zoom", Lang.t("mods.zoom"), Lang.t("mods.hold_a_key_to_zoom_in_scroll_to_zoom_further"), "zoom", Category.GAMEPLAY, "optifine spyglass") // i18n-ignore
 				.toggle(() -> c.zoomEnabled, on -> c.zoomEnabled = on)
+				.inlineSettings()
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.key"));
 					f.key(Lang.t("mods.zoom_key"), Lang.t("mods.hold_it_to_zoom_scroll_while_zooming_to_go"), Form.key(() -> c.zoomKey, k -> c.zoomKey = k));
@@ -269,6 +287,7 @@ final class ModCatalog {
 		if (p.freelookWorks()) {
 			out.add(new Mod("freelook", Lang.t("mods.freelook"), Lang.t("mods.hold_a_key_to_look_around_without_turning"), "freelook", Category.GAMEPLAY, "perspective 360")
 					.toggle(() -> c.freelookEnabled, on -> c.freelookEnabled = on)
+					.inlineSettings()
 					.settings((host, f) -> {
 						f.section(Lang.t("mods.key"));
 						f.key(Lang.t("mods.freelook_key"), Lang.t("mods.hold_it_to_look_around"), Form.key(() -> c.freelookKey, k -> c.freelookKey = k));
@@ -280,6 +299,7 @@ final class ModCatalog {
 			out.add(new Mod("snaplook", Lang.t("mods.snaplook"), Lang.t("mods.hold_a_key_to_see_yourself_from_the_front"), "snaplook", Category.GAMEPLAY,
 					"front view third person behind look back mirror")
 					.toggle(() -> c.snaplookEnabled, on -> c.snaplookEnabled = on)
+					.inlineSettings()
 					.settings((host, f) -> {
 						f.section(Lang.t("mods.key"));
 						f.key(Lang.t("mods.snaplook_key"), Lang.t("mods.hold_it_to_see_yourself_from_the_front"), Form.key(() -> c.snaplookKey, k -> c.snaplookKey = k));
@@ -315,6 +335,7 @@ final class ModCatalog {
 		out.add(new Mod("screenshots", Lang.t("mods.screenshots"), Lang.t("mods.copy_new_screenshots_to_the_clipboard"), "camera", Category.GAMEPLAY,
 				"clipboard copy f2 picture")
 				.toggle(() -> c.copyScreenshots, on -> c.copyScreenshots = on)
+				.inlineSettings()
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.copy"));
 					f.toggle(Lang.t("mods.copy_automatically"), Lang.t("mods.every_new_screenshot_goes_onto_the_clipboard"), () -> c.copyScreenshots,
@@ -520,14 +541,6 @@ final class ModCatalog {
 					f.note(Lang.t("mods.in_your_inventory_only_the_27_slots_above"));
 					f.note(Lang.t("mods.it_clicks_one_slot_per_tick_like_you_would"));
 				}));
-		out.add(new Mod("palette", Lang.t("mods.command_palette"), Lang.t("mods.ctrl_k_search_mods_servers_and_friends_and"), "palette",
-				Category.CLIENT, "search command ctrl k quick find launcher")
-				.toggle(() -> c.commandPalette, on -> c.commandPalette = on)
-				.settings((host, f) -> {
-					f.section(Lang.t("mods.how_it_works"));
-					f.note(Lang.t("mods.press_ctrl_k_anywhere_in_the_game_type_and"));
-					f.note(Lang.t("mods.it_finds_mods_and_their_settings_saved"));
-				}));
 		out.add(new Mod("particles", Lang.t("mods.particle_control"), Lang.t("mods.show_only_a_share_of_the_particles_fewer"), "particles",
 				Category.VISUAL, "particles fps performance crit smoke explosion")
 				.toggle(() -> c.particleControl, on -> c.particleControl = on)
@@ -591,6 +604,7 @@ final class ModCatalog {
 		out.add(new Mod("reconnect", Lang.t("mods.auto_reconnect"), Lang.t("mods.lost_connection_join_the_server_again_by"), "reconnect", Category.GAMEPLAY,
 				"rejoin disconnect kicked timeout connection lost")
 				.toggle(() -> c.autoReconnect, on -> c.autoReconnect = on)
+				.inlineSettings()
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.reconnect"));
 					String[] delays = new String[com.arcticlauncher.client.servers.DisconnectedPage.DELAYS.length];
@@ -776,7 +790,7 @@ final class ModCatalog {
 							() -> c.enchantDescriptionsAllItems ? 1 : 0, i -> c.enchantDescriptionsAllItems = i == 1);
 				}));
 		Mod armorHider = new Mod("armorhider", Lang.t("mods.armor_hider"), Lang.t("mods.armor_hider_help"),
-				"items", Category.VISUAL, "armor hide helmet chestplate leggings boots")
+				"armor", Category.VISUAL, "armor hide helmet chestplate leggings boots")
 				.toggle(() -> c.armorHider, on -> c.armorHider = on)
 				.settings((host, f) -> {
 					f.toggle(Lang.t("mods.hide_helmet"), "", () -> c.hideHelmet, on -> c.hideHelmet = on);
@@ -787,6 +801,8 @@ final class ModCatalog {
 					f.slider(Lang.t("mods.duration"), () -> c.showArmorSeconds, v -> c.showArmorSeconds = v,
 							0.5, 5.0, 0.1, "%.1f s");
 				});
+		armorHider.inlineSettings();
+		armorHider.detailHint = Lang.t("mods.armor_hider_detail");
 		armorHider.toggleKeyLabel = "mods.toggle_armor_hider";
 		out.add(armorHider);
 		if (p.tooltipScrollWorks()) {
@@ -957,24 +973,14 @@ final class ModCatalog {
 	private static void social(List<Mod> out, ClientConfig c) {
 		out.add(new Mod("friends", Lang.t("mods.friends"), Lang.t("mods.whos_online_chat_screenshots_voice"), "friends", Category.SOCIAL, "voice duel invite")
 				.page(FriendsPage::new));
-		out.add(new Mod("mojangblocklist", Lang.t("mods.ignore_mojang_server_blocklist"),
-				Lang.t("mods.allow_connections_to_servers_blocked_by_mojang"), "quickplay", Category.CLIENT,
-				"Mojang server blocklist multiplayer") // i18n-ignore
-				.toggle(() -> c.ignoreMojangServerBlocklist, on -> c.ignoreMojangServerBlocklist = on));
-		out.add(new Mod("account", Lang.t("mods.account"), Lang.t("mods.switch_accounts_or_use_a_proxy"), "account", Category.CLIENT, "proxy login") // i18n-ignore
+		out.add(new Mod("account", Lang.t("mods.account"), Lang.t("mods.switch_accounts_or_use_a_proxy"), "account", Category.CLIENT, "login") // i18n-ignore
 				.page(AccountPage::new));
+		out.add(new Mod("proxy", Lang.t("social.account_tab.proxy"), Lang.t("social.use_a_proxy"), "account", Category.CLIENT,
+				"socks5 http vpn connection network login") // i18n-ignore
+				.page(ProxyPage::new));
 		out.add(new Mod("lookscheck", Lang.t("mods.cosmetics_check"), Lang.t("mods.why_cant_others_see_my_look_what_this_game"), "looks", Category.CLIENT,
 				"cosmetics skin cape check-in debug missing invisible") // i18n-ignore
 				.page(LooksCheckTab::new));
-		out.add(new Mod("menukey", Lang.t("mods.menu_key"), Lang.t("mods.which_key_opens_and_closes_the_arctic_menu"), "keystrokes", Category.CLIENT,
-				"menu key rebind keybind open close right shift controls") // i18n-ignore
-				.settings((host, f) -> {
-					f.section(Lang.t("mods.key"));
-					f.key(Lang.t("mods.menu_key"), Lang.t("mods.also_in_minecrafts_controls_under_arctic_esc_restores"),
-							Form.key(com.arcticlauncher.client.MenuKey::current, com.arcticlauncher.client.MenuKey::set));
-				}));
-		out.add(new Mod("style", Lang.t("mods.menu_style"), Lang.t("mods.how_the_menus_look_smooth_font"), "style", Category.CLIENT, "theme font fancy")
-				.page(StyleTab::new));
 	}
 
 	/** One look for every HUD widget, with the FPS widget as the preview. */

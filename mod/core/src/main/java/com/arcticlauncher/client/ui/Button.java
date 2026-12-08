@@ -15,6 +15,8 @@ public class Button extends Widget {
 
 	private boolean primary;
 	private boolean selected;
+	/** Drawn as the Arctic menu's (pause-menu shaped) button even on a page outside the menu. */
+	private boolean menuStyle;
 	/** When set, the first click shows this and only a second click acts. */
 	private String confirm;
 	private long armedUntil;
@@ -45,6 +47,12 @@ public class Button extends Widget {
 		return confirm != null && System.nanoTime() < armedUntil;
 	}
 
+	/** Under the Arctic style, draw like the Arctic menu's buttons (dark navy, thin light-blue outline). */
+	public Button menuStyle() {
+		menuStyle = true;
+		return this;
+	}
+
 	public Button enabled(boolean on) {
 		enabled = on;
 		return this;
@@ -52,6 +60,7 @@ public class Button extends Widget {
 
 	@Override
 	protected void draw(Gfx g, Style s, int mx, int my, float dt) {
+		if (menuStyle && s == Style.ARCTIC) s = Style.D4;
 		int textColor;
 		if (primary || selected) {
 			Skin.primary(g, s, x, y, w, h, enabled, hover);

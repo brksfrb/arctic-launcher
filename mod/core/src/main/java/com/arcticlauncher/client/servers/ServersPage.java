@@ -102,6 +102,11 @@ public final class ServersPage extends Page {
 		return ArcticClient.platform().translate(key, english);
 	}
 
+	/** Buttons look like the rest of the Arctic menu's. */
+	private static Button button(String label, Runnable action) {
+		return new Button(label, action).menuStyle();
+	}
+
 	@Override
 	public boolean ownBackground() {
 		return !platform.inWorld();
@@ -135,10 +140,10 @@ public final class ServersPage extends Page {
 		int tabsLeft = (width - tab * 2 - GAP) / 2;
 		if (vanillaList != null) {
 			tabsLeft = Math.max(118, tabsLeft);
-			add(new Button(Lang.t("servers.vanilla_server_list"), vanillaList)).bounds(4, 8, 110, 18);
+			add(button(Lang.t("servers.vanilla_server_list"), vanillaList)).bounds(4, 8, 110, 18);
 		}
-		add(new Button(Lang.t("servers.my_servers"), () -> tab(false)).selected(!discover)).bounds(tabsLeft, 8, tab, 18);
-		add(new Button(Lang.t("servers.discover"), () -> tab(true)).selected(discover)).bounds(tabsLeft + tab + GAP, 8, tab, 18);
+		add(button(Lang.t("servers.my_servers"), () -> tab(false)).selected(!discover)).bounds(tabsLeft, 8, tab, 18);
+		add(button(Lang.t("servers.discover"), () -> tab(true)).selected(discover)).bounds(tabsLeft + tab + GAP, 8, tab, 18);
 		if (discover) {
 			buildDiscover();
 			return;
@@ -147,16 +152,16 @@ public final class ServersPage extends Page {
 		int left = listLeft();
 		int y = height - BUTTONS_H;
 		boolean any = selected >= 0 || selectedLan != null;
-		add(new Button(tr("selectServer.select", Lang.t("servers.join_server")), this::joinSelected).primary().enabled(any)).bounds(left, y, bw, BUTTON_H);
-		add(new Button(tr("selectServer.direct", Lang.t("servers.direct_connection")), () -> open(Mode.DIRECT))).bounds(left + bw + GAP, y, bw, BUTTON_H);
-		add(new Button(tr("selectServer.add", Lang.t("servers.add_server")), () -> open(Mode.ADD))).bounds(left + (bw + GAP) * 2, y, LIST_W - (bw + GAP) * 2, BUTTON_H);
+		add(button(tr("selectServer.select", Lang.t("servers.join_server")), this::joinSelected).primary().enabled(any)).bounds(left, y, bw, BUTTON_H);
+		add(button(tr("selectServer.direct", Lang.t("servers.direct_connection")), () -> open(Mode.DIRECT))).bounds(left + bw + GAP, y, bw, BUTTON_H);
+		add(button(tr("selectServer.add", Lang.t("servers.add_server")), () -> open(Mode.ADD))).bounds(left + (bw + GAP) * 2, y, LIST_W - (bw + GAP) * 2, BUTTON_H);
 		y += BUTTON_H + GAP;
 		int qw = (LIST_W - GAP * 3) / 4;
-		add(new Button(tr("selectServer.edit", Lang.t("servers.edit")), () -> open(Mode.EDIT)).enabled(selected >= 0)).bounds(left, y, qw, BUTTON_H);
-		add(new Button(tr("selectServer.delete", Lang.t("servers.delete")), this::deleteSelected).confirm(Lang.t("servers.delete_it")).enabled(selected >= 0))
+		add(button(tr("selectServer.edit", Lang.t("servers.edit")), () -> open(Mode.EDIT)).enabled(selected >= 0)).bounds(left, y, qw, BUTTON_H);
+		add(button(tr("selectServer.delete", Lang.t("servers.delete")), this::deleteSelected).confirm(Lang.t("servers.delete_it")).enabled(selected >= 0))
 				.bounds(left + qw + GAP, y, qw, BUTTON_H);
-		add(new Button(tr("selectServer.refresh", Lang.t("servers.refresh")), () -> servers.pingAll(entries))).bounds(left + (qw + GAP) * 2, y, qw, BUTTON_H);
-		add(new Button(tr("gui.back", Lang.t("servers.back")), () -> platform.openPage(ArcticClient.titleMenu())))
+		add(button(tr("selectServer.refresh", Lang.t("servers.refresh")), () -> servers.pingAll(entries))).bounds(left + (qw + GAP) * 2, y, qw, BUTTON_H);
+		add(button(tr("gui.back", Lang.t("servers.back")), () -> platform.openPage(ArcticClient.titleMenu())))
 				.bounds(left + (qw + GAP) * 3, y, LIST_W - (qw + GAP) * 3, BUTTON_H);
 	}
 
@@ -165,12 +170,12 @@ public final class ServersPage extends Page {
 		int y = height - BUTTONS_H;
 		int bw = (LIST_W - GAP) / 2;
 		boolean any = selectedPublic >= 0 && publicList != null && selectedPublic < publicList.size();
-		add(new Button(tr("selectServer.select", Lang.t("servers.join_server")), () -> {
+		add(button(tr("selectServer.select", Lang.t("servers.join_server")), () -> {
 			if (publicList != null && selectedPublic >= 0) {
 				platform.connectTo(publicList.get(selectedPublic).address);
 			}
 		}).primary().enabled(any)).bounds(left, y, bw, BUTTON_H);
-		add(new Button(Lang.t("servers.add_to_my_servers"), () -> {
+		add(button(Lang.t("servers.add_to_my_servers"), () -> {
 			Servers.Entry e = publicList.get(selectedPublic);
 			if (servers.add(e.name, e.address)) {
 				reload();
@@ -179,14 +184,14 @@ public final class ServersPage extends Page {
 		}).enabled(any)).bounds(left + bw + GAP, y, LIST_W - bw - GAP, BUTTON_H);
 		y += BUTTON_H + GAP;
 		int tw = (LIST_W - GAP * 2) / 3;
-		add(new Button(tr("selectServer.refresh", Lang.t("servers.refresh")), () -> loadPublic(true))).bounds(left, y, tw, BUTTON_H);
-		add(new Button(Lang.t("servers.sort") + Lang.t(SORTS[sort]), () -> {
+		add(button(tr("selectServer.refresh", Lang.t("servers.refresh")), () -> loadPublic(true))).bounds(left, y, tw, BUTTON_H);
+		add(button(Lang.t("servers.sort") + Lang.t(SORTS[sort]), () -> {
 			sort = (sort + 1) % SORTS.length;
 			publicList = sorted(publicRandom);
 			selectedPublic = -1;
 			rebuild();
 		})).bounds(left + tw + GAP, y, tw, BUTTON_H);
-		add(new Button(tr("gui.back", Lang.t("servers.back")), () -> platform.openPage(ArcticClient.titleMenu())))
+		add(button(tr("gui.back", Lang.t("servers.back")), () -> platform.openPage(ArcticClient.titleMenu())))
 				.bounds(left + (tw + GAP) * 2, y, LIST_W - (tw + GAP) * 2, BUTTON_H);
 	}
 
@@ -277,14 +282,14 @@ public final class ServersPage extends Page {
 		if (newForm) {
 			focus(direct ? addressField : nameField);
 		}
-		add(new Button(Lang.t("servers.copy"), () -> {
+		add(button(Lang.t("servers.copy"), () -> {
 			String a = addressField.text().trim();
 			if (!a.isEmpty()) {
 				platform.setClipboard(a);
 			}
 		}), formLayout.copy);
 		if (direct) {
-			add(new Button(Lang.t("servers.add_to_list"), () -> {
+			add(button(Lang.t("servers.add_to_list"), () -> {
 				String address = addressField.text().trim();
 				if (!address.isEmpty() && servers.add(address, address)) {
 					reload();
@@ -294,8 +299,8 @@ public final class ServersPage extends Page {
 			}), formLayout.addToList);
 		}
 		String ok = direct ? tr("selectServer.select", Lang.t("servers.join_server")) : tr("gui.done", Lang.t("servers.done"));
-		add(new Button(ok, this::submit).primary(), formLayout.submit);
-		add(new Button(tr("gui.cancel", Lang.t("servers.cancel")), () -> open(Mode.LIST)), formLayout.cancel);
+		add(button(ok, this::submit).primary(), formLayout.submit);
+		add(button(tr("gui.cancel", Lang.t("servers.cancel")), () -> open(Mode.LIST)), formLayout.cancel);
 	}
 
 	private void add(Widget widget, ServerFormLayout.Bounds bounds) {

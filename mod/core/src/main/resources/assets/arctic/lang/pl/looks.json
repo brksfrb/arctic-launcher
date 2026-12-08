@@ -100,5 +100,10 @@
   "looks.turning_shaders_off": "Wyłączanie shaderów…",
   "looks.undo": "Cofnij",
   "looks.what_this_game_knows_about_looks_and_when_it": "Co ta gra wie o wyglądach i kiedy ostatnio się synchronizowała.",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "Peleryny",
+  "looks.no_cape": "Brak peleryny",
+  "looks.equipped": "Założone",
+  "looks.in_a_world": "Wejdź do świata, aby się zobaczyć",
+  "looks.slot_back": "Plecy"
 }
