@@ -100,5 +100,10 @@
   "looks.shader_packs_can_take_a_while": "Shader packs can take a while to load.",
   "looks.undo": "Undo",
   "looks.what_this_game_knows_about_looks_and_when_it": "What this game knows about looks, and when it last checked in.",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "Capes",
+  "looks.no_cape": "No cape",
+  "looks.equipped": "Equipped",
+  "looks.in_a_world": "Join a world to see yourself",
+  "looks.slot_back": "Back"
 }

@@ -188,6 +188,12 @@ final class SelfTest {
 			return;
 		}
 		//#endif
+		//#if MC >= 1.19.4
+		if (BoatRotationTest.requested()) {
+			BoatRotationTest.start();
+			return;
+		}
+		//#endif
 		if (CombatTest.requested()) {
 			CombatTest.start();
 			return;
@@ -394,10 +400,10 @@ final class SelfTest {
 				() -> open("hud.keystrokes", "menu-hud-keystrokes"),
 				() -> open("crosshair", "menu-crosshair"),
 				() -> open("packs", "menu-packs"),
-				() -> open("style", "menu-style"),
+				() -> open("settings", "menu-settings"),
 				() -> {
-					// Account tab: Tab focuses the address box, then type into it.
-					Menus.select("account");
+					// Proxy page: Tab focuses the address box, then type into it.
+					Menus.select("proxy");
 					Compat.setScreen(null);
 					ArcticClient.platform().openPage(Menus.selected());
 					soon(() -> {

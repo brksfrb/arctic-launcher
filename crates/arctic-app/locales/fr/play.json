@@ -218,7 +218,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "Le jeu tourne sans les menus, le HUD, les cosmétiques et les replays d'Arctic, ni le démarrage plus rapide qui va avec. Tes paramètres Arctic sont conservés. Tu peux le réactiver quand tu veux.",
   "play.the_latest_minecraft_release_pure_vanilla": "La dernière version de Minecraft, vanilla pur.",
   "play.the_latest_minecraft_release_with_the_arctic": "La dernière version de Minecraft, avec l'Arctic Client.",
-  "play.the_log_you_are_looking_at_goes_to_the": "Le journal que tu regardes est envoyé à l'équipe Arctic, pour qu'elle le lise sans que tu copies du texte. Ton nom d'utilisateur, tes dossiers, adresses e-mail et IP et jetons de connexion sont retirés d'abord. Les lignes de chat écrites dans le journal par le jeu y sont. Tu reçois un code court à leur donner.",
+  "play.the_log_you_are_looking_at_goes_to_the": "Le journal que tu regardes est envoyé à l'équipe Arctic, pour qu'elle le lise sans que tu copies du texte. Ton nom d'utilisateur, tes dossiers, adresses e-mail et IP et jetons de connexion sont retirés d'abord. Les lignes de chat écrites dans le journal par le jeu y sont. Tu reçois un code court à leur donner. Jusqu'aux 400 dernières lignes du journal du jeu sont aussi incluses.",
   "play.the_running_game_asked_for_this_accounts": "Le jeu en cours a demandé la connexion de ce compte. Ne dis oui que si tu viens de le choisir dans le menu des comptes du jeu. « Toujours » ne pose plus cette question pour ce compte.",
   "play.the_update_failed": "La mise à jour a échoué : {error}",
   "play.theme.aurora": "Aurore",

@@ -100,5 +100,10 @@
   "looks.turning_shaders_off": "Shader'lar kapatılıyor…",
   "looks.undo": "Geri al",
   "looks.what_this_game_knows_about_looks_and_when_it": "Bu oyunun görünümler hakkında bildikleri ve son bağlantı zamanı.",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "Pelerinler",
+  "looks.no_cape": "Pelerin yok",
+  "looks.equipped": "Kuşanıldı",
+  "looks.in_a_world": "Kendini görmek için bir dünyaya gir",
+  "looks.slot_back": "Sırt"
 }

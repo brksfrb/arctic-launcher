@@ -157,5 +157,6 @@
   "nav.whats_new": "새로운 기능",
   "nav.your_text_is_still_here": "{e}. 작성한 글은 그대로 있습니다.",
   "nav.youre_on_the_latest_version": "최신 버전입니다.",
-  "nav.internal_test_build": "내부 테스트 빌드"
+  "nav.internal_test_build": "내부 테스트 빌드",
+  "nav.discover": "둘러보기"
 }

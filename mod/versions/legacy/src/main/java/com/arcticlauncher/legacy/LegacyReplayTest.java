@@ -34,7 +34,7 @@ final class LegacyReplayTest {
 
 	static boolean requested() {
 		String mode = System.getProperty("arctic.selftest");
-		return "replay".equals(mode) || "replayfile".equals(mode) || "replayperf".equals(mode) || "replayperfopen".equals(mode) || "replaymid".equals(mode) || "replayfreeze".equals(mode);
+		return "replay".equals(mode) || "replayfile".equals(mode) || "replayperf".equals(mode) || "replayperfopen".equals(mode) || "replaymid".equals(mode) || "replayfreeze".equals(mode) || "replayexit".equals(mode);
 	}
 
 	static void start() {
@@ -53,6 +53,13 @@ final class LegacyReplayTest {
 			final File file = new File(System.getProperty("arctic.replayfile", ""));
 			log("scheduled, opening " + file.getName());
 			TIMER.schedule(() -> run(() -> openFile(file)), 10, TimeUnit.SECONDS);
+			return;
+		}
+		if ("replayexit".equals(System.getProperty("arctic.selftest"))) {
+			// -Darctic.replayfile=<a .mcpr>: open it, let it play, leave it, and time the leave.
+			final File file = new File(System.getProperty("arctic.replayfile", ""));
+			log("exit: scheduled, opening " + file.getName());
+			TIMER.schedule(() -> run(() -> leaveTimed(file)), 10, TimeUnit.SECONDS);
 			return;
 		}
 		if ("replayfreeze".equals(System.getProperty("arctic.selftest"))) {
@@ -286,6 +293,23 @@ final class LegacyReplayTest {
 				freezeJump(v, 0);
 			});
 		});
+	}
+
+	private static void leaveTimed(File file) {
+		Replays.watch(file);
+		when("exit: watching", () -> Replays.viewer() != null && Replays.viewer().ready() && Replays.viewer().status() == null
+				&& MinecraftClient.getInstance().world != null && MinecraftClient.getInstance().currentScreen == null, () -> after(8, () -> {
+			final long t0 = System.nanoTime();
+			Replays.stopWatching();
+			final long t1 = System.nanoTime();
+			log("exit: stopWatching returned after " + (t1 - t0) / 1_000_000 + " ms");
+			when("exit: title screen", () -> MinecraftClient.getInstance().world == null
+					&& MinecraftClient.getInstance().currentScreen instanceof net.minecraft.client.gui.screen.TitleScreen, () -> {
+				log("exit: title screen " + (System.nanoTime() - t0) / 1_000_000 + " ms after the click");
+				log("exit: PASSED");
+				after(2, () -> MinecraftClient.getInstance().scheduleStop());
+			});
+		}));
 	}
 
 	private static double at(ReplayViewer v, double share) {

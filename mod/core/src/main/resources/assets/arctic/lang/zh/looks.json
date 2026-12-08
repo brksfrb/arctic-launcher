@@ -100,5 +100,10 @@
   "looks.turning_shaders_off": "正在关闭光影…",
   "looks.undo": "撤销",
   "looks.what_this_game_knows_about_looks_and_when_it": "此游戏对外观的了解，以及上次同步的时间。",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "披风",
+  "looks.no_cape": "无披风",
+  "looks.equipped": "已装备",
+  "looks.in_a_world": "进入世界即可看到自己",
+  "looks.slot_back": "背部"
 }

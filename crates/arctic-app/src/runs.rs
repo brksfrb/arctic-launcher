@@ -56,7 +56,7 @@ pub struct Run {
     pub log_rev: u64,
     pub game_dir: PathBuf,
     pub log_file: Option<PathBuf>,
-    started: SystemTime,
+    pub started: SystemTime,
     /// Game events that overtook their `Launched` event.
     early: Vec<GameEvent>,
     /// The crash, ready to send if the player agrees.

@@ -176,12 +176,10 @@ impl ArcticApp {
             }
             Target::Instances => {
                 self.set_tab(Tab::Instances, now);
-                self.inst.modpacks_open = false;
                 self.inst.open = None;
             }
             Target::Modpacks => {
-                self.set_tab(Tab::Instances, now);
-                self.open_hub(crate::ui::Section::Modpacks);
+                self.open_hub(crate::ui::Section::Modpacks, now);
             }
             Target::Shaders => {
                 self.open_quick_tip(Target::Instance(crate::ui::InstancePage::Packs), now);
@@ -193,7 +191,6 @@ impl ArcticApp {
             }
             Target::Instance(page) => {
                 self.set_tab(Tab::Instances, now);
-                self.inst.modpacks_open = false;
                 let id = self.selected_instance().id.clone();
                 self.open_instance(&id);
                 self.inst.page = page;

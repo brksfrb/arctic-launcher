@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import com.arcticlauncher.mod.MotionBlurUniforms;
+import com.arcticlauncher.mod.VulkanCompat;
 //#if MC >= 26.3
 import java.util.List;
 import net.minecraft.client.renderer.PostChain;
@@ -38,7 +39,8 @@ abstract class MotionBlurMixin {
 	@Unique
 	private static Identifier arctic$blur() {
 		ClientConfig config = ArcticClient.config();
-		if (config == null || !config.motionBlur) {
+		// VulkanMod's shader parser can't read the effect: never request it.
+		if (config == null || !config.motionBlur || VulkanCompat.ACTIVE) {
 			MotionBlurUniforms.reset();
 			return null;
 		}
