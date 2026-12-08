@@ -22,6 +22,11 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The pack the launcher embeds must be what the source builds (a stale one shipped in 0.6.14).
+  pack:
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/pack-fresh.yml
+
   # Windows and Linux, both on the Ryzen 9 runner (Debian 13; Windows through cargo-xwin). It's a
   # Flash Hosting node: builds get its spare CPU only. Tags and runs by hand only: it never takes
   # branch, schedule or pull request jobs (the cache there persists between runs anyway).
@@ -31,6 +36,7 @@ jobs:
       id-token: write
       attestations: write
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    needs: [pack]
     runs-on: [self-hosted, linux, x64, ryzen]
     defaults:
       run:
@@ -78,6 +84,9 @@ jobs:
           cp "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic.exe" dist/windows/arctic-windows-x64.exe
           cp "$CARGO_TARGET_DIR/release/arctic-launcher" dist/linux/arctic-launcher-linux-x64
           cp "$CARGO_TARGET_DIR/release/arctic" dist/linux/arctic-linux-x64
+          # License notices for bundled third-party code, uploaded next to the binaries.
+          cp THIRD_PARTY_NOTICES dist/windows/THIRD_PARTY_NOTICES
+          cp THIRD_PARTY_NOTICES dist/linux/THIRD_PARTY_NOTICES
 
       - name: Check Windows binaries can be recovered after signing
         if: startsWith(github.ref, 'refs/tags/')
@@ -116,6 +125,9 @@ jobs:
 
   # One app for Apple Silicon and Intel Macs.
   macos:
+    # The pack check only runs for tags and runs by hand: skipped is fine, failed is not.
+    needs: [pack]
+    if: ${{ !cancelled() && (needs.pack.result == 'success' || needs.pack.result == 'skipped') }}
     permissions:
       contents: read
       id-token: write

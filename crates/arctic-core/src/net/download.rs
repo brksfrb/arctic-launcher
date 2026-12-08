@@ -1,14 +1,16 @@
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use md5::Md5;
 use sha1::{Digest, Sha1};
+use ureq::ResponseExt;
+use ureq::http::{HeaderValue, Response, Uri};
 
 use crate::error::IoContext;
 use crate::{Error, Progress, ProgressInfo, Result};
@@ -17,6 +19,7 @@ use crate::{Error, Progress, ProgressInfo, Result};
 /// so their throughput is bounded by round trips, not bandwidth; many
 /// parallel keep-alive connections hide that latency.
 pub const WORKERS: usize = 64;
+pub(crate) type DownloadAlternates = HashMap<PathBuf, Vec<String>>;
 /// Downloads at a time in gentle mode (a computer that freezes under load).
 const GENTLE_WORKERS: usize = 6;
 const GENTLE_CONNECTIONS: usize = 2;
@@ -99,18 +102,44 @@ impl Policy {
 
 /// A missing file stays missing; retrying only delays the error.
 pub(crate) fn is_not_found(e: &Error) -> bool {
-    matches!(e, Error::Http(m) if m.contains("404"))
+    matches!(e, Error::Http(m) if m.ends_with("http status: 404"))
 }
 
 /// The mirror URL for a Forge maven file, if `job` may be fetched from there. Nothing from the
 /// mirror is accepted unless its bytes are checked against a hash that did not come from the
 /// mirror, so a job without one never goes there (the installer jar included).
-pub(crate) fn mirror_for(job: &DownloadJob) -> Option<String> {
+fn mirror_for(job: &DownloadJob) -> Option<String> {
     if job.sha1.is_none() && job.md5.is_none() {
         return None;
     }
-    let path = job.url.strip_prefix(FORGE_MAVEN)?;
+    forge_mirror_url(&job.url)
+}
+
+/// The existing Forge mirror's URL, before checking whether the job has a hash.
+pub(crate) fn forge_mirror_url(url: &str) -> Option<String> {
+    let path = url.strip_prefix(FORGE_MAVEN)?;
     Some(format!("{FORGE_MIRROR}{path}"))
+}
+
+/// Mojang publishes identical content-addressed paths on these pairs of hosts.
+pub(crate) fn mojang_alternate(url: &str) -> Option<String> {
+    let (host, path) = url.strip_prefix("https://")?.split_once('/')?;
+    let alternate = match host {
+        "piston-meta.mojang.com" | "launchermeta.mojang.com"
+            if path.starts_with("v1/packages/")
+                || path.starts_with("v1/products/java-runtime/") =>
+        {
+            if host == "piston-meta.mojang.com" {
+                "launchermeta.mojang.com"
+            } else {
+                "piston-meta.mojang.com"
+            }
+        }
+        "piston-data.mojang.com" if path.starts_with("v1/objects/") => "launcher.mojang.com",
+        "launcher.mojang.com" if path.starts_with("v1/objects/") => "piston-data.mojang.com",
+        _ => return None,
+    };
+    Some(format!("https://{alternate}/{path}"))
 }
 
 /// Body timeout = base + size / slowest acceptable speed. The speed is per file, and up to
@@ -133,8 +162,12 @@ const CONNECTIONS: usize = 6;
 /// A chunk's slowest acceptable speed (its own connection; a 1 Mbit/s line shared by
 /// [`CONNECTIONS`] gives each ~20 KB/s).
 const CHUNK_MIN_SPEED: u64 = 12 * 1024;
-/// Limit idle reads on the first attempt, then allow the ordinary slow-link timeout.
-const FIRST_BODY_IDLE: Duration = Duration::from_secs(12);
+/// Limit time without body bytes independently of the overall transfer budget.
+const BODY_IDLE: Duration = if cfg!(test) {
+    Duration::from_secs(2)
+} else {
+    Duration::from_secs(12)
+};
 const TAIL_MIN_SPEED: u64 = 128 * 1024;
 const FAST_BATCH_SPEED: u64 = 1024 * 1024;
 /// Check for an idle or crawling transfer after this observation window.
@@ -152,10 +185,10 @@ pub struct DownloadJob {
     pub dest: PathBuf,
     pub sha1: Option<String>,
     /// MD5 of the final file, for the one source that publishes only that (Forge's meta.json).
-    /// Unlike `sha1` it is not checked for segmented or compressed jobs.
+    /// Jobs that require MD5 use the single-stream path.
     pub md5: Option<String>,
     pub size: Option<u64>,
-    /// Fetch this LZMA stream instead of `url` and decompress on the fly.
+    /// Fetch and verify this LZMA stream instead of `url`, then decompress it.
     pub lzma: Option<Compressed>,
 }
 
@@ -168,6 +201,28 @@ pub struct Compressed {
 }
 
 impl DownloadJob {
+    fn source(&self) -> &str {
+        self.lzma.as_ref().map_or(&self.url, |c| &c.url)
+    }
+
+    fn with_source(&self, url: String) -> Self {
+        let mut job = self.clone();
+        if let Some(compressed) = &mut job.lzma {
+            compressed.url = url;
+        } else {
+            job.url = url;
+        }
+        job
+    }
+
+    fn has_hash(&self) -> bool {
+        self.sha1.is_some() || self.md5.is_some() || self.lzma.is_some()
+    }
+
+    fn file_name(&self) -> std::borrow::Cow<'_, str> {
+        self.dest.file_name().unwrap_or_default().to_string_lossy()
+    }
+
     /// Bytes that actually travel over the network.
     fn transfer_size(&self) -> Option<u64> {
         self.lzma.as_ref().map(|c| c.size).or(self.size)
@@ -271,7 +326,144 @@ impl Reporter<'_> {
     }
 }
 
-/// Download every job that is not already present, `WORKERS` at a time.
+/// Admission limits for one batch. Already admitted requests can drain after a
+/// reduction, while new requests (including retries) wait for the lower limit.
+struct TransferLimits {
+    ceiling: usize,
+    state: Mutex<TransferState>,
+    available: Condvar,
+}
+
+struct TransferState {
+    limit: usize,
+    active: usize,
+    interruptions: u64,
+    recent_interruptions: u64,
+    successes: usize,
+    hedging: bool,
+    stopped: bool,
+}
+
+const SUCCESSES_TO_RECOVER: usize = 8;
+
+impl TransferLimits {
+    fn new(ceiling: usize) -> Self {
+        Self {
+            ceiling,
+            state: Mutex::new(TransferState {
+                limit: ceiling,
+                active: 0,
+                interruptions: 0,
+                recent_interruptions: 0,
+                successes: 0,
+                hedging: false,
+                stopped: false,
+            }),
+            available: Condvar::new(),
+        }
+    }
+
+    fn enter(&self) -> Result<TransferSlot<'_>> {
+        let state = self.state.lock().unwrap();
+        let mut state = self
+            .available
+            .wait_while(state, |s| !s.stopped && s.active >= s.limit)
+            .unwrap();
+        if state.stopped {
+            return Err(Error::Other("download batch stopped".into()));
+        }
+        state.active += 1;
+        Ok(TransferSlot {
+            limits: self,
+            interruptions: state.interruptions,
+        })
+    }
+
+    fn stop(&self) {
+        self.state.lock().unwrap().stopped = true;
+        self.available.notify_all();
+    }
+
+    fn interrupted(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.interruptions += 1;
+        state.recent_interruptions += 1;
+        state.successes = 0;
+        if state.recent_interruptions >= 2 {
+            let limit = (state.limit / 2).max(1);
+            if limit != state.limit {
+                log::info!("download interruptions reduced concurrency to {limit}");
+                state.limit = limit;
+            }
+        }
+    }
+
+    fn success(&self, interruptions_at_start: u64) {
+        let mut state = self.state.lock().unwrap();
+        if state.interruptions == interruptions_at_start {
+            state.successes += 1;
+            if state.successes == SUCCESSES_TO_RECOVER {
+                state.successes = 0;
+                state.recent_interruptions = 0;
+                if state.limit < self.ceiling {
+                    state.limit += 1;
+                    log::info!("successful downloads raised concurrency to {}", state.limit);
+                    self.available.notify_all();
+                }
+            }
+        }
+    }
+
+    fn allows_ranges(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        !state.stopped && state.limit == self.ceiling && state.recent_interruptions < 2
+    }
+
+    fn try_hedge(self: &Arc<Self>) -> Option<HedgeSlot> {
+        let mut state = self.state.lock().unwrap();
+        if state.hedging
+            || state.stopped
+            || state.recent_interruptions >= 2
+            || state.limit < self.ceiling
+        {
+            return None;
+        }
+        state.hedging = true;
+        Some(HedgeSlot(self.clone()))
+    }
+
+    fn user_error(&self, error: Error) -> Error {
+        if matches!(error, Error::DownloadInterrupted(_))
+            && self.state.lock().unwrap().interruptions >= 2
+        {
+            Error::DownloadConnectionDropping
+        } else {
+            error
+        }
+    }
+}
+
+struct TransferSlot<'a> {
+    limits: &'a TransferLimits,
+    interruptions: u64,
+}
+
+impl Drop for TransferSlot<'_> {
+    fn drop(&mut self) {
+        self.limits.state.lock().unwrap().active -= 1;
+        self.limits.available.notify_all();
+    }
+}
+
+struct HedgeSlot(Arc<TransferLimits>);
+
+impl Drop for HedgeSlot {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().hedging = false;
+    }
+}
+
+/// Download every job that is not already present, with up to `WORKERS` active files.
 /// Returns the first error encountered (remaining jobs are abandoned).
 pub fn download_all(stage: &str, jobs: Vec<DownloadJob>, progress: Progress) -> Result<()> {
     download_all_with_replacements(stage, jobs, Vec::new(), progress)
@@ -282,6 +474,25 @@ pub(crate) fn download_all_with_replacements(
     stage: &str,
     jobs: Vec<DownloadJob>,
     replacements: Vec<DownloadJob>,
+    progress: Progress,
+) -> Result<()> {
+    download_batch(stage, jobs, replacements, &HashMap::new(), progress)
+}
+
+pub(crate) fn download_all_with_alternates(
+    stage: &str,
+    jobs: Vec<DownloadJob>,
+    alternates: &DownloadAlternates,
+    progress: Progress,
+) -> Result<()> {
+    download_batch(stage, jobs, Vec::new(), alternates, progress)
+}
+
+fn download_batch(
+    stage: &str,
+    jobs: Vec<DownloadJob>,
+    replacements: Vec<DownloadJob>,
+    alternates: &DownloadAlternates,
     progress: Progress,
 ) -> Result<()> {
     let checks_started = Instant::now();
@@ -321,6 +532,8 @@ pub(crate) fn download_all_with_replacements(
     // (front, back) of the not-yet-started range of `pending`.
     let queue = Mutex::new((0usize, pending.len()));
     let first_error: Mutex<Option<Error>> = Mutex::new(None);
+    let worker_count = workers().min(pending.len());
+    let limits = Arc::new(TransferLimits::new(worker_count));
     std::thread::scope(|scope| {
         let (active, finished) = std::sync::mpsc::channel::<()>();
         let reporter = &reporter;
@@ -337,11 +550,12 @@ pub(crate) fn download_all_with_replacements(
                 log::logger().flush();
             }
         });
-        for worker in 0..workers().min(pending.len()) {
-            let (queue, first_error, pending, reporter) =
-                (&queue, &first_error, &pending, reporter);
+        let offline = super::offline::context();
+        for worker in 0..worker_count {
+            let (queue, first_error, pending, limits) = (&queue, &first_error, &pending, &limits);
             let active = active.clone();
             scope.spawn(move || {
+                let _offline = offline.enter();
                 let _active = active;
                 loop {
                     if first_error.lock().map(|e| e.is_some()).unwrap_or(true) {
@@ -351,10 +565,20 @@ pub(crate) fn download_all_with_replacements(
                         return;
                     };
                     let job = &pending[idx];
-                    if let Err(e) = download_with_retry(job, reporter) {
+                    let urls = alternates.get(&job.dest).into_iter().flatten().cloned();
+                    let mirror = mirror_for(job).filter(|_| job.lzma.is_none());
+                    let urls = urls.chain(mojang_alternate(job.source())).chain(mirror);
+                    if let Err(e) = download_with_alternates(
+                        job,
+                        reporter,
+                        limits,
+                        urls,
+                        &Policy::for_url(job.source()),
+                    ) {
                         if let Ok(mut slot) = first_error.lock() {
                             slot.get_or_insert(e);
                         }
+                        limits.stop();
                         return;
                     }
                     reporter.file_done();
@@ -376,7 +600,7 @@ pub(crate) fn download_all_with_replacements(
     );
     log::logger().flush();
     match first_error.into_inner() {
-        Ok(Some(e)) => Err(e),
+        Ok(Some(e)) => Err(limits.user_error(e)),
         Ok(None) => Ok(()),
         Err(_) => Err(Error::Other("download worker panicked".into())),
     }
@@ -438,12 +662,6 @@ fn pending_jobs(jobs: Vec<DownloadJob>, mut replacements: Vec<DownloadJob>) -> V
     pending
 }
 
-/// Network hiccups (a stalled connection, a reset, a corrupted transfer)
-/// shouldn't fail a whole launch: retry each file a few times, then try the mirror.
-fn download_with_retry(job: &DownloadJob, reporter: &Reporter) -> Result<()> {
-    download_with_mirror(job, reporter, mirror_for(job), &Policy::for_url(&job.url))
-}
-
 /// Download one file, falling back to `mirror` (only ever used for hash-verified jobs).
 pub(crate) fn download_single(
     job: &DownloadJob,
@@ -464,7 +682,9 @@ pub(crate) fn download_single(
         fast_batch: Default::default(),
     };
     reporter.report(true);
-    download_with_mirror(job, &reporter, mirror, policy)?;
+    let limits = Arc::new(TransferLimits::new(1));
+    download_with_alternates(job, &reporter, &limits, mirror, policy)
+        .map_err(|e| limits.user_error(e))?;
     reporter.file_done();
     Ok(())
 }
@@ -481,83 +701,246 @@ pub(crate) fn fetch_text(url: &str, limit: u64, policy: &Policy) -> Result<Optio
             .timeout_global(Some(Duration::from_secs(60)))
             .build()
             .call()
-            .map_err(Error::from)
+            .map_err(request_error)
             .and_then(|mut resp| {
-                resp.body_mut()
-                    .with_config()
-                    .limit(limit)
-                    .read_to_string()
-                    .map_err(Error::from)
+                with_download_idle(|| resp.body_mut().with_config().limit(limit).read_to_string())
+                    .map_err(request_error)
             });
         match result {
             Ok(text) => return Ok(Some(text)),
             Err(e) if is_not_found(&e) => return Ok(None),
-            Err(e) if attempt < policy.attempts => {
-                log::warn!("retrying {url} (attempt {attempt}): {e}");
+            Err(e) => {
+                let e = metadata_error(url, e);
+                log::warn!("download attempt {attempt} failed: {e}");
+                if attempt >= policy.attempts || is_refused_offline(&e) {
+                    return Err(e);
+                }
                 let delay = policy.delays.get(attempt as usize - 1);
                 std::thread::sleep(delay.or(policy.delays.last()).copied().unwrap_or_default());
                 attempt += 1;
             }
-            Err(e) => return Err(e),
         }
     }
 }
 
-fn download_with_mirror(
-    job: &DownloadJob,
-    reporter: &Reporter,
-    mirror: Option<String>,
-    policy: &Policy,
-) -> Result<()> {
-    let Err(err) = retry_job(job, reporter, policy) else {
-        return Ok(());
-    };
-    // Defence in depth: `mirror_for` already refuses unhashed jobs.
-    let Some(url) = mirror.filter(|_| job.sha1.is_some() || job.md5.is_some()) else {
-        return Err(err);
-    };
-    log::warn!("{} failed ({err}); trying mirror {url}", job.url);
-    let from_mirror = DownloadJob { url, ..job.clone() };
-    retry_job(&from_mirror, reporter, policy).map_err(|mirror_err| {
-        log::warn!("mirror failed too: {mirror_err}");
-        err
-    })
+fn host(url: &str) -> String {
+    url.parse::<Uri>()
+        .ok()
+        .and_then(|uri| uri.host().map(str::to_owned))
+        .unwrap_or_else(|| "unknown host".into())
 }
 
-fn retry_job(job: &DownloadJob, reporter: &Reporter, policy: &Policy) -> Result<()> {
+pub(super) fn request_error(e: ureq::Error) -> Error {
+    // These errors can contain a full URL, including a signed query string.
+    match e {
+        ureq::Error::BadUri(_) => Error::Http("invalid URL".into()),
+        ureq::Error::RequireHttpsOnly(_) => Error::Http("HTTPS required".into()),
+        e => e.into(),
+    }
+}
+
+/// A request the launcher refused because there is no connection: trying again changes nothing.
+fn is_refused_offline(e: &Error) -> bool {
+    super::offline::is_refused(e)
+}
+
+fn transfer_error(e: ureq::Error) -> Error {
+    use std::io::ErrorKind;
+    match &e {
+        ureq::Error::Timeout(_) | ureq::Error::BodyStalled | ureq::Error::ConnectionFailed => {
+            Error::DownloadInterrupted(e.to_string())
+        }
+        ureq::Error::Io(io)
+            if matches!(
+                io.kind(),
+                ErrorKind::TimedOut
+                    | ErrorKind::WouldBlock
+                    | ErrorKind::UnexpectedEof
+                    | ErrorKind::ConnectionAborted
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::BrokenPipe
+            ) =>
+        {
+            Error::DownloadInterrupted(e.to_string())
+        }
+        _ => request_error(e),
+    }
+}
+
+pub(super) fn metadata_error(url: &str, error: Error) -> Error {
+    let uri = url.parse::<Uri>().ok();
+    let file = uri
+        .as_ref()
+        .and_then(|uri| uri.path().rsplit('/').next())
+        .filter(|name| !name.is_empty())
+        .unwrap_or("metadata");
+    let reason = match error {
+        Error::Http(reason) => reason,
+        e => e.chain(),
+    };
+    Error::Http(format!(
+        "could not download {file} from {}: {reason}",
+        host(url)
+    ))
+}
+
+pub(super) fn with_download_idle<T>(read: impl FnOnce() -> T) -> T {
+    super::download_transport::with_body_idle(BODY_IDLE, read)
+}
+
+fn download_error(job: &DownloadJob, error: Error) -> Error {
+    let source = || format!("{} from {}", job.file_name(), host(job.source()));
+    match error {
+        Error::Http(reason) => Error::Http(format!("could not download {}: {reason}", source())),
+        Error::DownloadInterrupted(reason) => {
+            Error::DownloadInterrupted(format!("could not download {}: {reason}", source()))
+        }
+        Error::Checksum(_) => Error::Checksum(source()),
+        other => other,
+    }
+}
+
+/// Retry the primary, then the supplied alternates in order. Prefer a transfer
+/// interruption over the primary's error if all sources fail.
+fn download_with_alternates(
+    job: &DownloadJob,
+    reporter: &Reporter,
+    limits: &Arc<TransferLimits>,
+    alternates: impl IntoIterator<Item = String>,
+    policy: &Policy,
+) -> Result<()> {
+    let mut segmented = SegmentedPart::new(job);
+    if segmented.is_some() && job.has_hash() && partial_len(&part_path(&job.dest))? > 0 {
+        segmented = None;
+    }
+    let Err(mut error) = retry_job(job, reporter, limits, policy, &mut segmented) else {
+        return Ok(());
+    };
+    if job.has_hash() {
+        let mut tried = HashSet::from([job.source().to_owned()]);
+        for url in alternates {
+            if !tried.insert(url.clone()) {
+                continue;
+            }
+            log::warn!("trying {} from alternate {}", job.file_name(), host(&url));
+            let alternate = job.with_source(url);
+            match retry_job(&alternate, reporter, limits, policy, &mut segmented) {
+                Ok(()) => return Ok(()),
+                Err(e @ Error::DownloadInterrupted(_))
+                    if !matches!(error, Error::DownloadInterrupted(_)) =>
+                {
+                    error = e;
+                }
+                Err(_) => {}
+            }
+        }
+    }
+    // The preallocated file needs the in-memory range map. Never leave it where
+    // a future single-stream download could mistake gaps for downloaded bytes.
+    if segmented.is_some_and(|part| part.initialized) {
+        let tmp = part_path(&job.dest);
+        fs::remove_file(&tmp).at(&tmp)?;
+    }
+    Err(error)
+}
+
+fn retry_job(
+    job: &DownloadJob,
+    reporter: &Reporter,
+    limits: &Arc<TransferLimits>,
+    policy: &Policy,
+    segmented: &mut Option<SegmentedPart>,
+) -> Result<()> {
     let mut attempt = 1;
-    let mut segmented = segments(job).is_some();
+    let mut validator = None;
+    let mut interruption = None;
     loop {
+        let slot = limits.enter()?;
+        if !limits.allows_ranges() {
+            switch_to_stream(job, segmented)?;
+        }
         let transferred = Cell::new(0);
         let try_fast_recovery = attempt == 1 && policy.attempts > 1;
-        let result = if segmented {
-            match download_segmented(job, reporter, &transferred) {
-                Err(Segmented::NoRanges) => {
-                    segmented = false;
+        let result = if let Some(part) = segmented {
+            match download_segmented(job, reporter, limits, &transferred, part) {
+                Err(Segmented::UseStream) => {
                     reporter.remove_bytes(transferred.get());
-                    transferred.set(0);
-                    download_one(job, reporter, &transferred, try_fast_recovery)
+                    switch_to_stream(job, segmented)?;
+                    continue;
+                }
+                Err(Segmented::NoRanges) => {
+                    *segmented = None;
+                    reporter.remove_bytes(transferred.replace(0));
+                    download_one(
+                        job,
+                        reporter,
+                        &transferred,
+                        try_fast_recovery,
+                        None,
+                        &mut validator,
+                    )
                 }
                 Err(Segmented::Failed(e)) => Err(e),
                 Ok(()) => Ok(()),
             }
         } else {
-            download_one(job, reporter, &transferred, try_fast_recovery)
+            download_one(
+                job,
+                reporter,
+                &transferred,
+                try_fast_recovery,
+                None,
+                &mut validator,
+            )
         };
-        if result.is_err() {
-            reporter.remove_bytes(transferred.get());
+        let Err(e) = result else {
+            limits.success(slot.interruptions);
+            return Ok(());
+        };
+        if segmented.is_none() && matches!(e, Error::DownloadInterrupted(_)) {
+            limits.interrupted();
         }
-        match result {
-            Ok(()) => return Ok(()),
-            Err(e) if attempt < policy.attempts && !is_not_found(&e) => {
-                log::warn!("retrying {} (attempt {attempt}): {e}", job.url);
-                let delay = policy.delays.get(attempt as usize - 1);
-                std::thread::sleep(delay.or(policy.delays.last()).copied().unwrap_or_default());
-                attempt += 1;
-            }
-            Err(e) => return Err(e),
+        reporter.remove_bytes(transferred.get());
+        let e = download_error(job, e);
+        log::warn!(
+            "download attempt {attempt} for {} from {} failed: {e}",
+            job.file_name(),
+            host(job.source())
+        );
+        if attempt >= policy.attempts || is_not_found(&e) || is_refused_offline(&e) {
+            return Err(match e {
+                Error::Http(_) => interruption.unwrap_or(e),
+                _ => e,
+            });
+        }
+        if matches!(e, Error::DownloadInterrupted(_)) {
+            interruption = Some(e);
+        }
+        drop(slot);
+        let delay = policy.delays.get(attempt as usize - 1);
+        std::thread::sleep(delay.or(policy.delays.last()).copied().unwrap_or_default());
+        attempt += 1;
+    }
+}
+
+/// Resume a preallocated range file as a stream from its contiguous prefix of
+/// completed ranges. The completed file still gets its usual hash check.
+fn switch_to_stream(job: &DownloadJob, segmented: &mut Option<SegmentedPart>) -> Result<()> {
+    if let Some(part) = segmented.take().filter(|p| p.initialized) {
+        let tmp = part_path(&job.dest);
+        let prefix = part.remaining.first().map_or(0, |range| range.0);
+        if job.has_hash() && prefix > 0 {
+            fs::OpenOptions::new()
+                .write(true)
+                .open(&tmp)
+                .at(&tmp)?
+                .set_len(prefix)
+                .at(&tmp)?;
+        } else {
+            fs::remove_file(&tmp).at(&tmp)?;
         }
     }
+    Ok(())
 }
 
 pub(crate) fn body_timeout(size: Option<u64>) -> Duration {
@@ -567,61 +950,285 @@ pub(crate) fn body_timeout(size: Option<u64>) -> Duration {
     }
 }
 
-/// Stream into `<dest>.part` (decompressing if needed), hashing both the
-/// transferred and the final bytes, verify, then atomically rename.
-/// `transferred` tracks bytes reported so far, for retry accounting.
+/// A strong validator permits resuming an unhashed file during this job, even
+/// when the server cannot supply a checksum. Bind it to the final redirect URI.
+struct Validator {
+    etag: HeaderValue,
+    uri: Uri,
+}
+
+impl Validator {
+    fn from_response(resp: &Response<ureq::Body>) -> Option<Self> {
+        let etag = resp.headers().get("etag")?;
+        let tag = etag.to_str().ok()?;
+        (tag.len() >= 2 && tag.starts_with('"') && tag.ends_with('"')).then(|| Self {
+            etag: etag.clone(),
+            uri: resp.get_uri().clone(),
+        })
+    }
+
+    fn matches(&self, resp: &Response<ureq::Body>) -> bool {
+        self.uri == *resp.get_uri()
+            && resp
+                .headers()
+                .get("etag")
+                .is_none_or(|etag| *etag == self.etag)
+    }
+}
+
+/// Byte offsets in a Content-Range refer to the encoded representation.
+fn identity_body(resp: &Response<ureq::Body>) -> bool {
+    resp.headers()
+        .get("content-encoding")
+        .is_none_or(|encoding| encoding.as_bytes().eq_ignore_ascii_case(b"identity"))
+}
+
+fn content_range(resp: &Response<ureq::Body>) -> Option<(u64, u64, Option<u64>)> {
+    let value = resp.headers().get("content-range")?.to_str().ok()?;
+    let (range, total) = value.strip_prefix("bytes ")?.split_once('/')?;
+    let (start, end) = range.split_once('-')?;
+    let (start, end) = (start.parse().ok()?, end.parse().ok()?);
+    let total = if total == "*" {
+        None
+    } else {
+        Some(total.parse().ok()?)
+    };
+    (start <= end && total.is_none_or(|total| end < total)).then_some((start, end, total))
+}
+
+fn partial_len(tmp: &Path) -> Result<u64> {
+    match fs::metadata(tmp) {
+        Ok(meta) => Ok(meta.len()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(0),
+        Err(e) => Err(Error::io(tmp, e)),
+    }
+}
+
+/// Stream into `<dest>.part`, verify, then atomically rename.
+/// Only a verified hash or an unchanged strong ETag can confirm a resumed file.
 fn download_one(
     job: &DownloadJob,
     reporter: &Reporter,
     transferred: &Cell<u64>,
     retry_slow_tail: bool,
+    timeout: Option<Duration>,
+    validator: &mut Option<Validator>,
 ) -> Result<()> {
     if let Some(parent) = job.dest.parent() {
         fs::create_dir_all(parent).at(parent)?;
     }
-    let tmp = part_path(&job.dest);
-    let url = job.lzma.as_ref().map_or(&job.url, |c| &c.url);
-    let mut resp = super::agent()
+    let raw_part = part_path(&job.dest);
+    let tmp = if job.lzma.is_some() {
+        let mut name = raw_part.as_os_str().to_owned();
+        name.push(".lzma");
+        PathBuf::from(name)
+    } else {
+        raw_part.clone()
+    };
+    let url = job.source();
+    let mut offset = 0;
+    let mut request = super::agent()
         .get(url)
+        .header("Accept-Encoding", "identity");
+    if job.has_hash() || validator.is_some() {
+        let len = partial_len(&tmp)?;
+        if len > 0 && job.transfer_size().is_none_or(|size| len < size) {
+            offset = len;
+            request = request.header("Range", format!("bytes={offset}-"));
+            if let Some(validator) = validator.as_ref() {
+                request = request.header("If-Range", &validator.etag);
+            }
+        }
+    }
+    let response = request
         .config()
+        .timeout_global(timeout)
         .timeout_connect(connect_timeout(url))
         .timeout_recv_body(Some(body_timeout(job.transfer_size())))
         .build()
-        .call()?;
-    let size = job.transfer_size();
+        .call();
+    if offset > 0 && matches!(response, Err(ureq::Error::StatusCode(416))) {
+        fs::remove_file(&tmp).at(&tmp)?;
+        *validator = None;
+    }
+    let mut resp = response.map_err(transfer_error)?;
+    let identity = identity_body(&resp);
+    let mut size = job.transfer_size();
+    let mut response_end = None;
+    match resp.status().as_u16() {
+        200 => {
+            offset = 0;
+            // Content-Length is meaningful for bytes on disk only with identity encoding.
+            if identity && size.is_none() {
+                size = resp.body().content_length();
+            }
+        }
+        206 => {
+            let range = content_range(&resp).and_then(|(start, end, total)| {
+                let total = total?;
+                (offset > 0
+                    && identity
+                    && start == offset
+                    && size.is_none_or(|size| size == total)
+                    && resp
+                        .body()
+                        .content_length()
+                        .is_none_or(|len| len == end + 1 - offset)
+                    && validator
+                        .as_ref()
+                        .is_none_or(|validator| validator.matches(&resp)))
+                .then_some((end + 1, total))
+            });
+            let Some((end, total)) = range else {
+                if offset > 0 {
+                    fs::remove_file(&tmp).at(&tmp)?;
+                    *validator = None;
+                }
+                return Err(Error::Http(
+                    "response has an unexpected Content-Range".into(),
+                ));
+            };
+            response_end = Some(end);
+            size = Some(total);
+        }
+        status => return Err(request_error(ureq::Error::StatusCode(status))),
+    }
+    let hashed = job.has_hash();
+    if offset == 0 {
+        *validator = if identity && !hashed {
+            Validator::from_response(&resp)
+        } else {
+            None
+        };
+    }
+    let preserve = identity && (hashed || validator.is_some());
+
     let on_bytes = |n: u64| {
         transferred.set(transferred.get() + n);
         reporter.add_bytes(n);
     };
-    let body = resp.body_mut().as_reader();
     let tail = TailReader {
-        body,
+        body: resp.body_mut().as_reader(),
         reporter,
         retry_slow_tail,
         window: None,
-        received: 0,
+        received: offset,
         size,
     };
-    let mut input = Hashing::new(tail, &on_bytes);
+    let file = fs::OpenOptions::new()
+        .read(offset > 0)
+        .write(true)
+        .create(true)
+        .truncate(offset == 0)
+        .open(&tmp)
+        .at(&tmp)?;
     let mut output =
-        Hashing::new(fs::File::create(&tmp).at(&tmp)?, &|_| {}).with_md5(job.md5.is_some());
-    let copied = match &job.lzma {
-        Some(_) => {
-            let mut buffered = BufReader::with_capacity(BUF_SIZE, &mut input);
-            lzma_rs::lzma_decompress(&mut buffered, &mut output)
-                .map_err(|e| Error::Other(format!("corrupt download {url}: {e}")))
-        }
-        None => copy(&mut input, &mut output).at(&tmp),
-    };
-    let result = copied
-        .and_then(|()| output.inner.flush().at(&tmp))
-        .and_then(|()| verify(job, &input, &output));
+        Hashing::new(file, &on_bytes).with_md5(job.lzma.is_none() && job.md5.is_some());
+    if offset > 0 {
+        output.hash_prefix(offset).at(&tmp)?;
+    }
+    let limit = response_end.or(size).unwrap_or(u64::MAX);
+    let mut tail = tail.take((limit - offset).saturating_add(1));
+    let result = copy(&mut tail, &mut output, &tmp)
+        .and_then(|()| output.flush().at(&tmp))
+        .and_then(|()| {
+            if output.count > limit {
+                return Err(Error::Checksum(job.file_name().into_owned()));
+            }
+            if size.is_some_and(|size| output.count < size) {
+                return Err(Error::DownloadInterrupted(
+                    "response ended before the file was complete".into(),
+                ));
+            }
+            let valid = size.is_none_or(|size| size == output.count)
+                && match &job.lzma {
+                    Some(compressed) => compressed.sha1.eq_ignore_ascii_case(&output.hex_digest()),
+                    None => raw_matches(job, &output),
+                };
+            if !valid {
+                return Err(Error::Checksum(job.file_name().into_owned()));
+            }
+            Ok(())
+        });
     drop(output);
     if let Err(e) = result {
-        let _ = fs::remove_file(&tmp);
+        if !preserve || !matches!(e, Error::Http(_) | Error::DownloadInterrupted(_)) {
+            fs::remove_file(&tmp).at(&tmp)?;
+            *validator = None;
+        }
         return Err(e);
     }
-    fs::rename(&tmp, &job.dest).at(&job.dest)
+    if job.lzma.is_some() {
+        let result = decompress(job, &tmp, &raw_part);
+        fs::remove_file(&tmp).at(&tmp)?;
+        if let Err(e) = result {
+            let _ = fs::remove_file(&raw_part);
+            return Err(e);
+        }
+    }
+    fs::rename(&raw_part, &job.dest).at(&job.dest)
+}
+
+fn decompress(job: &DownloadJob, compressed: &Path, raw: &Path) -> Result<()> {
+    let mut input = BufReader::with_capacity(BUF_SIZE, fs::File::open(compressed).at(compressed)?);
+    let mut output =
+        Hashing::new(fs::File::create(raw).at(raw)?, &|_| {}).with_md5(job.md5.is_some());
+    lzma_rs::lzma_decompress(&mut input, &mut output).map_err(|e| {
+        Error::Other(format!(
+            "corrupt compressed download of {} from {}: {e}",
+            job.file_name(),
+            host(job.source())
+        ))
+    })?;
+    output.flush().at(raw)?;
+    if !raw_matches(job, &output) {
+        return Err(Error::Checksum(job.file_name().into_owned()));
+    }
+    Ok(())
+}
+
+/// Single bounded attempt for background prefetch. Stage beside the destination with
+/// its own temporary name so a concurrent launch can use the regular download path.
+pub(crate) fn download_before(job: DownloadJob, deadline: Instant) -> Result<()> {
+    if job.is_satisfied() {
+        return Ok(());
+    }
+    let dest = job.dest.clone();
+    let parent = dest.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(parent).at(parent)?;
+    let stage = tempfile::tempdir_in(parent).at(parent)?;
+    let job = DownloadJob {
+        dest: stage.path().join(dest.file_name().unwrap_or_default()),
+        ..job
+    };
+    let reporter = Reporter {
+        stage: "Prefetching loader libraries",
+        progress: &|_| {},
+        start: Instant::now(),
+        last_ms: AtomicU64::new(0),
+        files_done: AtomicU64::new(0),
+        files_total: 1,
+        bytes_done: AtomicU64::new(0),
+        bytes_total: job.transfer_size().unwrap_or(0),
+        all_sizes_known: job.transfer_size().is_some(),
+        fast_batch: Default::default(),
+    };
+    download_one(
+        &job,
+        &reporter,
+        &Cell::new(0),
+        false,
+        Some(super::time_remaining(deadline)?),
+        &mut None,
+    )
+    .map_err(|e| download_error(&job, e))?;
+    if !job.is_satisfied() {
+        return Err(Error::Other(format!(
+            "invalid library: {}",
+            job.file_name()
+        )));
+    }
+    fs::rename(&job.dest, &dest).at(&dest)
 }
 
 /// Detect a crawling final file on a batch that has already demonstrated fast throughput.
@@ -639,8 +1246,7 @@ impl<R: Read> Read for TailReader<'_, '_, R> {
         if self.retry_slow_tail && self.window.is_none() && self.reporter.fast_tail() {
             self.window = Some((Instant::now(), self.received));
         }
-        let idle = self.retry_slow_tail.then_some(FIRST_BODY_IDLE);
-        let n = super::download_transport::with_body_idle(idle, || self.body.read(buf))?;
+        let n = with_download_idle(|| self.body.read(buf))?;
         self.received += n as u64;
         if n > 0
             && let Some((start, received)) = self.window
@@ -690,6 +1296,8 @@ fn segments(job: &DownloadJob) -> Option<Vec<(u64, u64)>> {
 enum Segmented {
     /// The server ignored the Range header; download the usual way.
     NoRanges,
+    /// The batch reduced concurrency while this file was segmented.
+    UseStream,
     Failed(Error),
 }
 
@@ -711,6 +1319,7 @@ struct ChunkState {
     /// Bytes reported by the primary attempt.
     got: u64,
     done: bool,
+    committed: bool,
     hedged: bool,
     sample: Option<(Instant, u64)>,
     moved: Option<Instant>,
@@ -748,6 +1357,7 @@ impl ChunkState {
 
     fn complete(&mut self, len: u64, tx: &std::sync::mpsc::Sender<ChunkNews>) {
         self.done = true;
+        self.committed = true;
         let _ = tx.send(ChunkNews::Bytes(len - self.got));
         let _ = tx.send(ChunkNews::Done);
     }
@@ -760,6 +1370,7 @@ enum ChunkNews {
     Unreport(u64),
     Done,
     NoRanges,
+    UseStream,
     Failed(Error),
 }
 
@@ -768,6 +1379,27 @@ struct Chunks {
     tmp: PathBuf,
     list: Vec<Chunk>,
     next: std::sync::atomic::AtomicUsize,
+    limits: Arc<TransferLimits>,
+}
+
+struct SegmentedPart {
+    remaining: Vec<(u64, u64)>,
+    initialized: bool,
+}
+
+impl SegmentedPart {
+    fn new(job: &DownloadJob) -> Option<Self> {
+        Some(Self {
+            remaining: segments(job)?,
+            initialized: false,
+        })
+    }
+
+    fn discard(&mut self, job: &DownloadJob, tmp: &Path) -> Result<()> {
+        fs::remove_file(tmp).at(tmp)?;
+        *self = Self::new(job).expect("discarding a segmented file");
+        Ok(())
+    }
 }
 
 /// Fetch a big file in chunks into one preallocated `.part` file, then hash the whole file and
@@ -778,22 +1410,33 @@ struct Chunks {
 fn download_segmented(
     job: &DownloadJob,
     reporter: &Reporter,
+    limits: &Arc<TransferLimits>,
     transferred: &Cell<u64>,
+    part: &mut SegmentedPart,
 ) -> std::result::Result<(), Segmented> {
-    let Some(ranges) = segments(job) else {
-        return Err(Segmented::NoRanges);
-    };
     if let Some(parent) = job.dest.parent() {
         fs::create_dir_all(parent).at(parent)?;
     }
     let tmp = part_path(&job.dest);
-    let file = fs::File::create(&tmp).at(&tmp)?;
-    file.set_len(job.size.unwrap_or(0)).at(&tmp)?;
-    drop(file);
-    let chunks = std::sync::Arc::new(Chunks {
+    let size = job.size.expect("segmented downloads have a known size");
+    if !part.initialized {
+        let file = fs::File::create(&tmp).at(&tmp)?;
+        file.set_len(size).at(&tmp)?;
+        part.initialized = true;
+    }
+    let retained = size
+        - part
+            .remaining
+            .iter()
+            .map(|(start, end)| end - start)
+            .sum::<u64>();
+    transferred.set(retained);
+    reporter.add_bytes(retained);
+    let chunks = Arc::new(Chunks {
         job: job.clone(),
         tmp: tmp.clone(),
-        list: ranges
+        list: part
+            .remaining
             .iter()
             .map(|&(start, end)| Chunk {
                 start,
@@ -802,21 +1445,24 @@ fn download_segmented(
             })
             .collect(),
         next: Default::default(),
+        limits: limits.clone(),
     });
     let (tx, rx) = std::sync::mpsc::channel::<ChunkNews>();
-    // A losing request can still be inside a bounded read. Only the winner opens the part
-    // file, so the batch can finish without waiting for the loser's next read.
-    for _ in 0..connections().min(chunks.list.len()) {
-        let (chunks, tx) = (chunks.clone(), tx.clone());
-        std::thread::spawn(move || {
-            loop {
-                let i = chunks.next.fetch_add(1, Ordering::Relaxed);
-                if i >= chunks.list.len() || !fetch_chunk(&chunks, i, &tx) {
-                    return;
+    let offline = super::offline::context();
+    let mut workers: Vec<_> = (0..connections().min(chunks.list.len()))
+        .map(|_| {
+            let (chunks, tx) = (chunks.clone(), tx.clone());
+            std::thread::spawn(move || {
+                let _offline = offline.enter();
+                loop {
+                    let i = chunks.next.fetch_add(1, Ordering::Relaxed);
+                    if i >= chunks.list.len() || !fetch_chunk(&chunks, i, &tx) {
+                        return;
+                    }
                 }
-            }
-        });
-    }
+            })
+        })
+        .collect();
     let start = Instant::now();
     let mut done = 0;
     let mut fast_file = false;
@@ -825,9 +1471,16 @@ fn download_segmented(
         if done == chunks.list.len() {
             break Ok(());
         }
+        if !limits.allows_ranges() {
+            break Err(Segmented::UseStream);
+        }
         let now = Instant::now();
         if now >= next_check {
-            hedge_stalled(&chunks, &tx, fast_file || reporter.fast_tail());
+            workers.extend(hedge_stalled(
+                &chunks,
+                &tx,
+                fast_file || reporter.fast_tail(),
+            ));
             next_check = now + CHUNK_STALL / 4;
         }
         match rx.recv_timeout(next_check.saturating_duration_since(Instant::now())) {
@@ -841,65 +1494,100 @@ fn download_segmented(
             }
             Ok(ChunkNews::Done) => {
                 done += 1;
-                fast_file |= fast_transfer(transferred.get(), start);
+                fast_file |= fast_transfer(transferred.get() - retained, start);
             }
             Ok(ChunkNews::NoRanges) => break Err(Segmented::NoRanges),
+            Ok(ChunkNews::UseStream) => break Err(Segmented::UseStream),
             Ok(ChunkNews::Failed(e)) => break Err(Segmented::Failed(e)),
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                break Err(Segmented::Failed(Error::Other(format!(
-                    "download of {} stopped",
-                    job.url
-                ))));
+                break Err(Segmented::Failed(Error::Http(
+                    "range download stopped".into(),
+                )));
             }
         }
     };
-    // Fetches still running give up at their next read.
-    for chunk in &chunks.list {
-        chunk.state.lock().unwrap().done = true;
+    // A worker may still be reading. Once all chunks are closed under their
+    // locks, only committed ranges survive and no worker can write again.
+    let mut chunk = chunks.list.iter();
+    part.remaining.retain(|_| {
+        let mut state = chunk.next().unwrap().state.lock().unwrap();
+        state.done = true;
+        !state.committed
+    });
+    // Keep the file's admission slot until all range requests have drained.
+    // This also prevents a fallback stream from overlapping the old requests.
+    for worker in workers {
+        worker.join().expect("range worker panicked");
     }
     if let Err(e) = result {
-        let _ = fs::remove_file(&tmp);
+        if matches!(e, Segmented::NoRanges) || job.sha1.is_none() {
+            part.discard(job, &tmp)?;
+        }
         return Err(e);
     }
-    let size_ok = fs::metadata(&tmp).at(&tmp)?.len() == job.size.unwrap_or(0);
+    let size_ok = fs::metadata(&tmp).at(&tmp)?.len() == size;
     let hash_ok = match &job.sha1 {
         Some(want) => want.eq_ignore_ascii_case(&sha1_file(&tmp)?),
         None => true,
     };
     if !size_ok || !hash_ok {
-        let _ = fs::remove_file(&tmp);
-        return Err(Error::Checksum(job.url.clone()).into());
+        part.discard(job, &tmp)?;
+        return Err(Error::Checksum(job.file_name().into_owned()).into());
     }
     fs::rename(&tmp, &job.dest).at(&job.dest)?;
     Ok(())
 }
 
-/// Every chunk is handed out: fetch again, once, any that stalls or crawls.
+/// Once every chunk is handed out, allow one extra request across the batch.
 fn hedge_stalled(
-    chunks: &std::sync::Arc<Chunks>,
+    chunks: &Arc<Chunks>,
     tx: &std::sync::mpsc::Sender<ChunkNews>,
     fast: bool,
-) {
+) -> Option<std::thread::JoinHandle<()>> {
     if chunks.next.load(Ordering::Relaxed) < chunks.list.len() {
-        return;
+        return None;
     }
+    let hedge = chunks.limits.try_hedge()?;
+    let now = Instant::now();
     for (i, chunk) in chunks.list.iter().enumerate() {
         let mut state = chunk.state.lock().unwrap();
-        if state.should_hedge(chunk.end - chunk.start, Instant::now(), fast) {
+        if state.should_hedge(chunk.end - chunk.start, now, fast) {
             state.hedged = true;
-            log::info!("chunk {i} of {} is slow: fetching it again", chunks.job.url);
+            log::info!(
+                "chunk {i} of {} from {} is slow: fetching it again",
+                chunks.job.file_name(),
+                host(chunks.job.source())
+            );
             let (chunks, tx) = (chunks.clone(), tx.clone());
-            std::thread::spawn(move || fetch_once(&chunks, i, &tx, false, true));
+            let offline = super::offline::context();
+            return Some(std::thread::spawn(move || {
+                let _offline = offline.enter();
+                let _hedge = hedge;
+                if let Err(Segmented::Failed(e)) = fetch_once(&chunks, i, &tx, false) {
+                    let job = &chunks.job;
+                    let e = download_error(job, e);
+                    log::warn!(
+                        "hedged chunk {i} of {} from {} failed: {e}",
+                        job.file_name(),
+                        host(job.source())
+                    );
+                }
+            }));
         }
     }
+    None
 }
 
 /// Fetch chunk `i`, retrying a few times. False: the download is over (failed, or no ranges).
 fn fetch_chunk(chunks: &Chunks, i: usize, tx: &std::sync::mpsc::Sender<ChunkNews>) -> bool {
     let mut attempt = 1;
     loop {
-        match fetch_once(chunks, i, tx, true, attempt == 1) {
+        if !chunks.limits.allows_ranges() {
+            let _ = tx.send(ChunkNews::UseStream);
+            return false;
+        }
+        match fetch_once(chunks, i, tx, true) {
             Ok(()) => return true,
             Err(Segmented::NoRanges) => {
                 let mut state = chunks.list[i].state.lock().unwrap();
@@ -922,19 +1610,29 @@ fn fetch_chunk(chunks: &Chunks, i: usize, tx: &std::sync::mpsc::Sender<ChunkNews
                     state.sample = None;
                     state.moved = None;
                     let _ = tx.send(ChunkNews::Unreport(reported));
-                    if attempt >= ATTEMPTS {
+                    let job = &chunks.job;
+                    log::warn!(
+                        "chunk {i} attempt {attempt} for {} from {} failed: {e}",
+                        job.file_name(),
+                        host(job.source())
+                    );
+                    if matches!(e, Error::DownloadInterrupted(_)) {
+                        chunks.limits.interrupted();
+                        if !chunks.limits.allows_ranges() {
+                            let _ = tx.send(ChunkNews::UseStream);
+                            return false;
+                        }
+                    }
+                    if attempt >= ATTEMPTS || is_not_found(&e) || is_refused_offline(&e) {
                         state.done = true;
                         let _ = tx.send(ChunkNews::Failed(e));
                         return false;
                     }
                 }
-                log::warn!(
-                    "retrying chunk {i} of {} (attempt {attempt}): {e}",
-                    chunks.job.url
-                );
                 std::thread::sleep(RETRY_BACKOFF * attempt);
                 attempt += 1;
             }
+            Err(Segmented::UseStream) => unreachable!("only the coordinator switches streams"),
         }
     }
 }
@@ -946,7 +1644,6 @@ fn fetch_once(
     i: usize,
     tx: &std::sync::mpsc::Sender<ChunkNews>,
     own: bool,
-    bound_idle: bool,
 ) -> std::result::Result<(), Segmented> {
     use std::io::{Seek, SeekFrom};
     let (job, chunk) = (&chunks.job, &chunks.list[i]);
@@ -965,23 +1662,28 @@ fn fetch_once(
     let mut resp = super::agent()
         .get(&job.url)
         .header("Range", &format!("bytes={}-{}", chunk.start, chunk.end - 1))
+        .header("Accept-Encoding", "identity")
         .config()
         .timeout_connect(connect_timeout(&job.url))
         .timeout_recv_body(Some(chunk_timeout(len)))
         .build()
         .call()
-        .map_err(Error::from)?;
-    let expected_range = format!("bytes {}-{}", chunk.start, chunk.end - 1);
-    let ranged = resp.status().as_u16() == 206
-        && resp
-            .headers()
-            .get("content-range")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.split_once('/'))
-            .is_some_and(|(range, total)| {
-                range == expected_range && (total == "*" || total.parse::<u64>().ok() == job.size)
-            });
-    if !ranged {
+        .map_err(transfer_error)?;
+    if resp.status().as_u16() != 206 {
+        return Err(Segmented::NoRanges);
+    }
+    if !identity_body(&resp)
+        || !content_range(&resp).is_some_and(|(start, end, total)| {
+            start == chunk.start
+                && end == chunk.end - 1
+                && total.is_none_or(|n| Some(n) == job.size)
+        })
+    {
+        log::warn!(
+            "range request for {} from {} returned an unexpected Content-Range",
+            job.file_name(),
+            host(job.source())
+        );
         return Err(Segmented::NoRanges);
     }
     let tmp = &chunks.tmp;
@@ -989,9 +1691,8 @@ fn fetch_once(
     let mut bytes = vec![0; len as usize];
     let mut got = 0;
     while got < bytes.len() {
-        let idle = bound_idle.then_some(FIRST_BODY_IDLE);
-        let n = super::download_transport::with_body_idle(idle, || body.read(&mut bytes[got..]))
-            .at(tmp)?;
+        let n = with_download_idle(|| body.read(&mut bytes[got..]))
+            .map_err(|e| transfer_error(e.into()))?;
         if n == 0 {
             break;
         }
@@ -1005,7 +1706,10 @@ fn fetch_once(
         }
     }
     if got != bytes.len() {
-        return Err(Error::Other(format!("short range read from {}", job.url)).into());
+        return Err(Error::DownloadInterrupted(
+            "response ended before the range was complete".into(),
+        )
+        .into());
     }
     let mut state = chunk.state.lock().unwrap();
     if !state.done {
@@ -1025,13 +1729,9 @@ fn chunk_timeout(len: u64) -> Duration {
     BODY_TIMEOUT_BASE + Duration::from_secs(len / CHUNK_MIN_SPEED)
 }
 
-/// Both the transferred stream (if compressed) and the final file must match.
-fn verify<R, W>(job: &DownloadJob, input: &Hashing<R>, output: &Hashing<W>) -> Result<()> {
-    let compressed_ok = job
-        .lzma
-        .as_ref()
-        .is_none_or(|c| c.size == input.count && c.sha1.eq_ignore_ascii_case(&input.hex_digest()));
-    let raw_ok = job.size.is_none_or(|s| s == output.count)
+/// Match the expected size and available checksums of the final file.
+fn raw_matches<T>(job: &DownloadJob, output: &Hashing<T>) -> bool {
+    job.size.is_none_or(|s| s == output.count)
         && job
             .sha1
             .as_deref()
@@ -1040,22 +1740,17 @@ fn verify<R, W>(job: &DownloadJob, input: &Hashing<R>, output: &Hashing<W>) -> R
             output
                 .md5_digest()
                 .is_some_and(|got| want.eq_ignore_ascii_case(&got))
-        });
-    if compressed_ok && raw_ok {
-        Ok(())
-    } else {
-        Err(Error::Checksum(job.url.clone()))
-    }
+        })
 }
 
-fn copy(input: &mut impl Read, output: &mut impl Write) -> std::io::Result<()> {
+fn copy(input: &mut impl Read, output: &mut impl Write, path: &Path) -> Result<()> {
     let mut buf = vec![0u8; BUF_SIZE];
     loop {
-        let n = input.read(&mut buf)?;
+        let n = input.read(&mut buf).map_err(|e| transfer_error(e.into()))?;
         if n == 0 {
             return Ok(());
         }
-        output.write_all(&buf[..n])?;
+        output.write_all(&buf[..n]).at(path)?;
     }
 }
 
@@ -1111,6 +1806,18 @@ impl<T: Read> Read for Hashing<'_, T> {
     }
 }
 
+impl<T: Read> Hashing<'_, T> {
+    fn hash_prefix(&mut self, mut remaining: u64) -> std::io::Result<()> {
+        let mut buf = vec![0; BUF_SIZE];
+        while remaining > 0 {
+            let len = remaining.min(BUF_SIZE as u64) as usize;
+            self.read_exact(&mut buf[..len])?;
+            remaining -= len as u64;
+        }
+        Ok(())
+    }
+}
+
 impl<T: Write> Write for Hashing<'_, T> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         let n = self.inner.write(buf)?;
@@ -1145,6 +1852,9 @@ pub fn sha1_file(path: &Path) -> Result<String> {
     }
     Ok(hex::encode(hasher.finalize()))
 }
+
+#[cfg(test)]
+mod resilience_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1261,40 +1971,12 @@ mod tests {
         let on = |n: u64| seen.set(seen.get() + n);
         let mut r = Hashing::new(std::io::Cursor::new(b"abc".to_vec()), &on);
         let mut sink = Hashing::new(Vec::new(), &|_| {});
-        copy(&mut r, &mut sink).unwrap();
+        copy(&mut r, &mut sink, Path::new("sink")).unwrap();
         assert_eq!((r.count, sink.count, seen.get()), (3, 3, 3));
         assert_eq!(
             sink.hex_digest(),
             "a9993e364706816aba3e25717850c26c9cd0d89d"
         );
-    }
-
-    #[test]
-    fn lzma_roundtrip_verifies_both_hashes() {
-        let raw = b"arctic ".repeat(1000);
-        let mut compressed = Vec::new();
-        lzma_rs::lzma_compress(&mut std::io::Cursor::new(&raw), &mut compressed).unwrap();
-        let mut input = Hashing::new(std::io::Cursor::new(compressed.clone()), &|_| {});
-        let mut output = Hashing::new(Vec::new(), &|_| {});
-        let mut buffered = BufReader::new(&mut input);
-        lzma_rs::lzma_decompress(&mut buffered, &mut output).unwrap();
-        drop(buffered);
-        let job = DownloadJob {
-            sha1: Some(hex::encode(Sha1::digest(&raw))),
-            size: Some(raw.len() as u64),
-            lzma: Some(Compressed {
-                url: String::new(),
-                sha1: hex::encode(Sha1::digest(&compressed)),
-                size: compressed.len() as u64,
-            }),
-            ..job("x", None)
-        };
-        assert!(verify(&job, &input, &output).is_ok());
-        let wrong = DownloadJob {
-            sha1: Some("00".into()),
-            ..job
-        };
-        assert!(verify(&wrong, &input, &output).is_err());
     }
 
     #[test]
@@ -1623,7 +2305,16 @@ mod tests {
             delays: vec![Duration::from_millis(5)],
         };
         let dest = job.dest.clone();
-        (download_with_mirror(&job, &reporter, mirror, &policy), dest)
+        (
+            download_with_alternates(
+                &job,
+                &reporter,
+                &Arc::new(TransferLimits::new(1)),
+                mirror,
+                &policy,
+            ),
+            dest,
+        )
     }
 
     #[test]

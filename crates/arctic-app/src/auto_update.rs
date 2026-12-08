@@ -7,9 +7,10 @@
 //! with no game running restarts into it (staying hidden); otherwise it switches over the next
 //! time it's opened, or with the banner's "Restart now".
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::time::Duration;
 
+use arctic_core::auth::AccountStore;
 use arctic_core::storage::DataDirs;
 use arctic_core::update::{self, UpdateChannel};
 
@@ -20,7 +21,8 @@ const RECHECK: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Mirrors of the app's state for the update thread (the app refreshes them every frame).
 static AUTO_INSTALL: AtomicBool = AtomicBool::new(true);
-static BETA: AtomicBool = AtomicBool::new(false);
+/// The update channel (0 stable, 1 beta, 2 internal).
+static CHANNEL: AtomicU8 = AtomicU8::new(0);
 /// A game (or a launch getting ready) is running: no restarting under it.
 static BUSY: AtomicBool = AtomicBool::new(false);
 /// A newer version is already swapped in; only a restart is left.
@@ -32,7 +34,12 @@ static RESTART_HIDDEN: AtomicBool = AtomicBool::new(false);
 pub fn sync(auto_install: bool, restart_hidden: bool, channel: UpdateChannel, busy: bool) {
     AUTO_INSTALL.store(auto_install, Ordering::Relaxed);
     RESTART_HIDDEN.store(restart_hidden, Ordering::Relaxed);
-    BETA.store(channel == UpdateChannel::Beta, Ordering::Relaxed);
+    let channel = match channel {
+        UpdateChannel::Stable => 0,
+        UpdateChannel::Beta => 1,
+        UpdateChannel::Internal => 2,
+    };
+    CHANNEL.store(channel, Ordering::Relaxed);
     BUSY.store(busy, Ordering::Relaxed);
 }
 
@@ -90,12 +97,16 @@ pub fn spawn(dirs: DataDirs, tasks: Tasks) {
 }
 
 fn check_and_install(dirs: &DataDirs, tasks: &Tasks) {
-    let channel = if BETA.load(Ordering::Relaxed) {
-        UpdateChannel::Beta
-    } else {
-        UpdateChannel::Stable
+    let channel = match CHANNEL.load(Ordering::Relaxed) {
+        1 => UpdateChannel::Beta,
+        2 => UpdateChannel::Internal,
+        _ => UpdateChannel::Stable,
     };
-    let info = match update::check(channel) {
+    // The internal channel asks as the active account (as saved; the app keeps it current).
+    let account = (channel == UpdateChannel::Internal)
+        .then(|| AccountStore::load(dirs).ok()?.active().cloned())
+        .flatten();
+    let info = match tasks.update_check(channel, account) {
         Ok(Some(info)) => info,
         Ok(None) => return,
         Err(e) => {

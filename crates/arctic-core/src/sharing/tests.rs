@@ -206,3 +206,23 @@ fn settings_of_a_running_game_are_left_alone() {
     lock.unlock().unwrap();
     part.apply(dir.path()).unwrap();
 }
+
+#[test]
+fn a_shared_pack_adds_no_mods_to_the_arctic_instance_and_its_export_shares_none() {
+    let Bundle::Instance(pack) = Bundle::from_value(&instance_bundle(json!({}))).unwrap() else {
+        panic!("not an instance")
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = crate::storage::DataDirs::new(dir.path());
+    let arctic = crate::instances::Instance::arctic_default();
+    // No network is touched: nothing is downloaded, nothing lands in the mods folder.
+    let report = pack.fill(&dirs, &arctic, &|_| {}).unwrap();
+    assert!(report.installed.is_empty() && report.skipped.is_empty());
+    assert!(!arctic.game_dir(&dirs).join("mods").exists());
+
+    let game_dir = arctic.game_dir(&dirs);
+    std::fs::create_dir_all(game_dir.join("mods")).unwrap();
+    std::fs::write(game_dir.join("mods").join("theirs.jar"), "x").unwrap();
+    let exported = InstancePack::export(&dirs, &arctic, Some("1.21.4"), false).unwrap();
+    assert!(exported.pack.mods.is_empty() && exported.left_out.is_empty());
+}

@@ -12,13 +12,10 @@ import com.arcticlauncher.client.Lang;
 public final class Features {
 	/** Gamma while Fullbright is on (vanilla's slider tops out at 1). */
 	public static final double FULLBRIGHT_GAMMA = 16.0;
-	private static final float ZOOM_FACTOR = 0.25f;
-	/** Scrolling while zoomed: each notch multiplies the view by this. */
-	private static final float SCROLL_STEP = 0.8f;
 	private static final float MIN_FACTOR = 0.03f;
 	private static final float MAX_FACTOR = 0.6f;
 	/** How far zoom goes this time (the wheel changes it; back to normal on release). */
-	private float factor = ZOOM_FACTOR;
+	private float factor = 0.25f;
 	/** Mouse-to-degrees factor, as vanilla turns the player. */
 	private static final double TURN_SCALE = 0.15;
 	private static final float MAX_PITCH = 90f;
@@ -32,7 +29,7 @@ public final class Features {
 	/** How far along zooming in (1) or out (0) is, in time: the curve turns it into {@link #zoom}. */
 	private float zoomProgress;
 	/** The zoom level on screen: eases to {@link #factor} when the wheel moves it. */
-	private float shownFactor = ZOOM_FACTOR;
+	private float shownFactor = 0.25f;
 	private static final float SCROLL_EASE = 14f;
 	/** The smooth camera setting from before zooming, restored after. */
 	private boolean smoothCameraBefore;
@@ -64,6 +61,8 @@ public final class Features {
 	public Features(Platform platform, ClientConfig config) {
 		this.platform = platform;
 		this.config = config;
+		this.factor = defaultFactor(config.zoomLevel);
+		this.shownFactor = factor;
 		combat.onHit(() -> combatFx.hit(config, platform));
 	}
 
@@ -237,14 +236,27 @@ public final class Features {
 		}
 		zoom = curve(config.zoomAnimation, zoomProgress);
 		if (!zooming && zoomProgress == 0f) {
-			factor = ZOOM_FACTOR;
-			shownFactor = ZOOM_FACTOR;
+			factor = defaultFactor(config.zoomLevel);
+			shownFactor = factor;
 		} else if (config.zoomSmoothScroll) {
 			shownFactor += (factor - shownFactor) * (1f - (float) Math.exp(-dt * SCROLL_EASE));
 		} else {
 			shownFactor = factor;
 		}
 		return 1f - (1f - shownFactor) * zoom;
+	}
+
+	/** The view factor for a zoom strength of {@code magnification}x (4 = 0.25), within the zoom limits. */
+	static float defaultFactor(float magnification) {
+		if (!(magnification > 0f)) {
+			return 0.25f;
+		}
+		return Math.max(MIN_FACTOR, Math.min(MAX_FACTOR, 1f / magnification));
+	}
+
+	/** What one wheel notch multiplies the view by: 20 percent per notch is 0.8. */
+	static float scrollStep(int percent) {
+		return 1f - Math.max(ClientConfig.ZOOM_SCROLL_MIN, Math.min(ClientConfig.ZOOM_SCROLL_MAX, percent)) / 100f;
 	}
 
 	/** The zoom curve {@code kind} (an index of {@code ClientConfig.ZOOM_CURVES}) at {@code p} (0 to 1). */
@@ -319,7 +331,8 @@ public final class Features {
 		if (!zooming || amount == 0) {
 			return false;
 		}
-		float next = amount > 0 ? factor * SCROLL_STEP : factor / SCROLL_STEP;
+		float step = scrollStep(config.zoomScrollPercent);
+		float next = amount > 0 ? factor * step : factor / step;
 		factor = Math.max(MIN_FACTOR, Math.min(MAX_FACTOR, next));
 		return true;
 	}

@@ -34,23 +34,36 @@ pub fn list(dir: &Path) -> Vec<String> {
         .filter_map(|e| {
             let name = e.file_name().into_string().ok()?;
             let hash = name.strip_suffix(".png")?;
-            let is_hash = hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit());
             let modified = e.metadata().and_then(|m| m.modified()).ok()?;
-            is_hash.then(|| (modified, hash.to_owned()))
+            is_hash(hash).then(|| (modified, hash.to_owned()))
         })
         .collect();
     found.sort_by_key(|a| std::cmp::Reverse(a.0));
     found.into_iter().map(|(_, hash)| hash).collect()
 }
 
-/// One kept cape's image.
+/// Whether `hash` is a texture hash (40 hex digits): the only names kept in the folder.
+pub fn is_hash(hash: &str) -> bool {
+    hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// One kept cape's image. (Hashes can come from the server: anything else is refused.)
 pub fn read(dir: &Path, hash: &str) -> Result<Vec<u8>> {
+    if !is_hash(hash) {
+        return Err(Error::io(
+            dir,
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "not a cape hash"),
+        ));
+    }
     let path = dir.join(format!("{hash}.png"));
     std::fs::read(&path).map_err(|e| Error::io(&path, e))
 }
 
 /// Forget one (what's worn stays worn).
 pub fn remove(dir: &Path, hash: &str) -> Result<()> {
+    if !is_hash(hash) {
+        return Ok(());
+    }
     let path = dir.join(format!("{hash}.png"));
     match std::fs::remove_file(&path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::io(&path, e)),
@@ -78,5 +91,20 @@ mod tests {
         remove(&dir, &second).unwrap();
         remove(&dir, &second).unwrap();
         assert_eq!(list(&dir), vec![first]);
+    }
+
+    #[test]
+    fn only_texture_hashes_are_read_or_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = dir(tmp.path());
+        let outside = tmp.path().join("secret.png");
+        std::fs::write(&outside, "x").unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        for bad in ["../secret", "", "abc", &"g".repeat(40), &"a".repeat(41)] {
+            assert!(read(&dir, bad).is_err(), "{bad}");
+            remove(&dir, bad).unwrap();
+        }
+        assert!(outside.is_file());
+        assert!(is_hash(&"aF09".repeat(10)));
     }
 }

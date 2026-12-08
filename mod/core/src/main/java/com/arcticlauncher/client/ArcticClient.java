@@ -96,7 +96,7 @@ public final class ArcticClient {
 		looks.start();
 		social = new com.arcticlauncher.client.social.Social(p, looks);
 		social.start();
-		accounts = new com.arcticlauncher.client.account.AccountSwitcher(p, session.bridgePort, session.bridgeSecret);
+		accounts = new com.arcticlauncher.client.account.AccountSwitcher(p, session.bridgePort, session.bridgeSecret, session.minecraftRefreshAt);
 		launcherSkins = new com.arcticlauncher.client.looks.LauncherSkins(p, session.bridgePort, session.bridgeSecret);
 		voice = new com.arcticlauncher.client.voice.VoiceLink(p, session.bridgePort, session.bridgeSecret);
 		voice.start();
@@ -435,6 +435,7 @@ public final class ArcticClient {
 	}
 
 	private static int lookPrefetchTicks;
+	private static final java.util.Map<java.util.UUID, String> knownBuffer = new java.util.HashMap<java.util.UUID, String>();
 
 	public static void tick(boolean screenOpen) {
 		if (Lang.follow() && hud != null) {
@@ -471,11 +472,17 @@ public final class ArcticClient {
 		if (voice != null) {
 			voice.tick(config.voiceKey, screenOpen);
 		}
+		if (!platform.inWorld()) {
+			com.arcticlauncher.client.feature.TabBadge.reset();
+			knownBuffer.clear();
+		}
 		if (platform.inWorld()) {
 			// Looks of everyone on the server are fetched when the player list arrives, not when a name is first drawn.
 			if (looks != null && ++lookPrefetchTicks >= 5) {
 				lookPrefetchTicks = 0;
 				looks.expect(platform.onlinePlayerIds());
+				platform.knownPlayers(knownBuffer);
+				looks.expectSlow(knownBuffer.keySet());
 			}
 			features.tick(screenOpen);
 			stopEmoteWhenMoving();
@@ -515,12 +522,12 @@ public final class ArcticClient {
 	/** A key went down with no screen open; true if Arctic used it. */
 	public static boolean keyPressed(int key) {
 		if (com.arcticlauncher.client.replay.Replays.watching()) {
-			if (key == Keys.RIGHT_SHIFT) {
+			if (key == Keys.MENU) {
 				return com.arcticlauncher.client.replay.Replays.key(Keys.ESCAPE);
 			}
 			return com.arcticlauncher.client.replay.Replays.key(key);
 		}
-		if (key == Keys.RIGHT_SHIFT && platform.inWorld()) {
+		if (key == Keys.MENU && platform.inWorld()) {
 			platform.openPage(Menus.home());
 			return true;
 		}
@@ -539,10 +546,10 @@ public final class ArcticClient {
 
 	/**
 	 * A key went down over one of Minecraft's own screens (not while typing);
-	 * true if Arctic used it. Right Shift opens the Arctic menu anywhere.
+	 * true if Arctic used it. The menu key opens the Arctic menu anywhere.
 	 */
 	public static boolean screenKeyPressed(int key) {
-		if (key == Keys.RIGHT_SHIFT) {
+		if (key == Keys.MENU) {
 			platform.openPage(Menus.home());
 			return true;
 		}
@@ -588,7 +595,7 @@ public final class ArcticClient {
 		return n > 0 ? Lang.t("mods.arctic") + (n > 9 ? "9+" : String.valueOf(n)) + ")" : "Arctic";
 	}
 
-	/** Right Shift: the HUD screen in a world, the Mods menu elsewhere. */
+	/** The menu key: the HUD screen in a world, the Mods menu elsewhere. */
 	public static Page arcticMenu() {
 		return Menus.home();
 	}

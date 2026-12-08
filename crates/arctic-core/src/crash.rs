@@ -9,6 +9,7 @@ use sha2::{Digest, Sha256};
 
 use crate::launch::args::{CUSTOM_MAX_HEAP_SOURCE, heap_size_mb};
 use crate::launch::exit_diagnostics::ExitDiagnostics;
+use crate::loaders::util::compare_versions;
 
 /// A fix the launcher can do for the player in one click (see `crash_fix`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,6 +176,17 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
+        // Forge 1.20.x early loading window: old Intel drivers fail glGetString with no GL context.
+        pattern: r"(?is)No context is current.{0,3000}(?:fmlearlydisplay|DisplayWindow\.initRender)|(?:fmlearlydisplay|DisplayWindow\.initRender).{0,3000}No context is current",
+        explain: |_, _| {
+            Diagnosis::new(
+                "The graphics driver is too old for Forge's loading window",
+                "Forge's early loading window could not start because the graphics driver reported no OpenGL context (common with old Intel drivers). Update the GPU (Intel) driver, or set earlyWindowControl=false in the instance's config/fml.toml.",
+                Vec::new(),
+            )
+        },
+    },
+    Rule {
         pattern: r"OpenGL is not supported: Could not retrieve OpenGL functions",
         explain: |_, _| {
             Diagnosis::new(
@@ -207,12 +219,13 @@ const RULES: &[Rule] = &[
                     names.push(m[1].to_owned());
                 }
             }
+            let also = also_update(text, &resolver_updates(text), Some("fabricloader"));
             Diagnosis {
                 fix: Some(Fix::UpdateLoader),
                 ..Diagnosis::new(
                     "Fabric Loader is too old for these mods",
                     format!(
-                        "{} need {} of Fabric Loader, but this instance has {}. Update Fabric Loader in the instance's settings (Loader), or remove those mods.",
+                        "{} need {} of Fabric Loader, but this instance has {}. Update Fabric Loader in the instance's settings (Loader), or remove those mods.{also}",
                         names.join(", "),
                         &c[2],
                         &c[3]
@@ -241,6 +254,9 @@ const RULES: &[Rule] = &[
                     re.captures(line).map(|c| {
                         let first = name(&c[1]);
                         let second = name(&c[2]);
+                        if let Some(d) = managed_version_mismatch(&first, &second) {
+                            return d;
+                        }
                         Diagnosis::new(
                             format!("{first} and {second} don't work together"),
                             format!("{first} doesn't work alongside {second}. Remove one of them."),
@@ -259,6 +275,9 @@ const RULES: &[Rule] = &[
             let hint = update_hint(text).map_or_else(String::new, |h| {
                 format!(" Fabric Loader suggests: {h}. Otherwise remove one of them.")
             });
+            if let Some(d) = managed_version_mismatch(&c[1], &c[3]) {
+                return d;
+            }
             Diagnosis::new(
                 format!("{} and {} don't work together", &c[1], &c[3]),
                 if hint.is_empty() {
@@ -317,29 +336,6 @@ const RULES: &[Rule] = &[
                     &c[1], &c[3], &c[4], &c[6], &c[4], &c[1]
                 ),
                 vec![c[1].to_owned(), c[4].to_owned()],
-            )
-        },
-    },
-    Rule {
-        // NeoForge/Forge: "Mod ID: 'jei', Requested by: 'x', Expected range: '[...]', Actual version: '[MISSING]'"
-        pattern: r"Mod ID: '([^']+)', Requested by: '([^']+)', Expected range: '([^']*)', Actual version: '([^']*)'",
-        explain: |c, _| {
-            let missing = &c[4] == "[MISSING]";
-            Diagnosis::new(
-                if missing {
-                    format!("A mod needs {}", &c[1])
-                } else {
-                    format!("{} is the wrong version", &c[1])
-                },
-                if missing {
-                    format!("{} needs {}, which isn't installed.", &c[2], &c[1])
-                } else {
-                    format!(
-                        "{} needs {} {}, but {} is installed.",
-                        &c[2], &c[1], &c[3], &c[4]
-                    )
-                },
-                vec![c[1].to_owned(), c[2].to_owned()],
             )
         },
     },
@@ -620,6 +616,16 @@ const RULES: &[Rule] = &[
 fn missing_fabric_api_class(c: &regex::Captures, text: &str) -> Diagnosis {
     let class = c[1].replace('/', ".");
     let package = class.trim_start_matches("net.fabricmc.fabric.api.");
+    if package.starts_with("loot.v3.") {
+        // fabric-loot-api-v2 uses v3 without declaring it; older slimmed folders lack v3.
+        return Diagnosis::new(
+            "A Fabric API module was missing",
+            format!(
+                "{class} belongs to a Fabric API module that was left out when Arctic slimmed Fabric API. Fabric API is installed. Arctic restores the needed modules the next time you press Play."
+            ),
+            Vec::new(),
+        );
+    }
     let module = match package {
         p if p.starts_with("client.event.lifecycle.v1.")
             || p.starts_with("event.lifecycle.v1.") =>
@@ -976,22 +982,63 @@ const MAX_TEXT: usize = 2 * 1024 * 1024;
 fn resolver_updates(text: &str) -> Vec<(String, String)> {
     let re = Regex::new(r"\[([^\s\[\]]+) [^\s\]]+\] -> add:(\S+) (\S+) (\S+)")
         .expect("resolver update pattern is valid");
-    re.captures_iter(text)
-        .filter(|m| {
-            let version = &m[3];
-            let lower = m[4]
-                .trim_start_matches(['(', '['])
-                .split(',')
-                .next()
-                .unwrap_or_default();
-            // Fabric can suggest a bare number (e.g. "1") instead of a concrete version.
-            // Keep actual single-component versions, whose lower bound agrees with the hint.
-            !(version.chars().all(|c| c.is_ascii_digit())
-                && lower != version
-                && lower.chars().any(|c| !c.is_ascii_digit()))
-        })
-        .map(|m| (m[1].to_owned(), m[3].to_owned()))
-        .collect()
+    let mut updates: Vec<(String, String)> = Vec::new();
+    for m in re.captures_iter(text) {
+        let version = &m[3];
+        let lower = m[4]
+            .trim_start_matches(['(', '['])
+            .split(',')
+            .next()
+            .unwrap_or_default();
+        // Fabric can suggest a bare number (e.g. "1") instead of a concrete version.
+        // Keep actual single-component versions, whose lower bound agrees with the hint.
+        if version.chars().all(|c| c.is_ascii_digit())
+            && lower != version
+            && lower.chars().any(|c| !c.is_ascii_digit())
+        {
+            continue;
+        }
+        let id = &m[1];
+        if let Some((_, required)) = updates.iter_mut().find(|(updated, _)| updated == id) {
+            // Build metadata doesn't affect version precedence.
+            let candidate = version.split_once('+').map_or(version, |(base, _)| base);
+            let current = required
+                .split_once('+')
+                .map_or(required.as_str(), |(base, _)| base);
+            if compare_versions(candidate, current).is_gt() {
+                *required = version.to_owned();
+            }
+        } else {
+            updates.push((id.to_owned(), version.to_owned()));
+        }
+    }
+    updates
+}
+
+fn resolver_update_name<'a>(text: &'a str, id: &'a str) -> &'a str {
+    static NAMES: OnceLock<Regex> = OnceLock::new();
+    if id == "fabricloader" {
+        return "Fabric Loader";
+    }
+    NAMES
+        .get_or_init(|| Regex::new(r"(?:Mod|mod) '([^\r\n]+?)' \(([^)\s]+)\)").unwrap())
+        .captures_iter(text)
+        .find(|c| &c[2] == id)
+        .and_then(|c| c.get(1))
+        .map_or(id, |name| name.as_str())
+}
+
+fn also_update(text: &str, updates: &[(String, String)], skip: Option<&str>) -> String {
+    let entries: Vec<String> = updates
+        .iter()
+        .filter(|(id, _)| Some(id.as_str()) != skip)
+        .map(|(id, version)| format!("{} to {version}", resolver_update_name(text, id)))
+        .collect();
+    if entries.is_empty() {
+        String::new()
+    } else {
+        format!(" Also update {}.", entries.join(", "))
+    }
 }
 
 /// The loader's own suggestion from its English "Fix:" line: "update sodium to 0.8.12".
@@ -1023,6 +1070,156 @@ pub fn silent_exit(text: &str, code: i32) -> Option<Diagnosis> {
         ),
         Vec::new(),
     ))
+}
+
+const TRACE_INSTALLED: &str = "[Arctic diagnostics] exit trace installed";
+const HOOK_RAN: &str = "[Arctic diagnostics] shutdown hook ran";
+const LAUNCH_LINE: &str = "[Arctic diagnostics] launch id=";
+
+/// Whether the game's own shutdown hook (armed by Arctic's exit tracer) printed its line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShutdownHook {
+    Ran,
+    /// Armed, but the JVM ended without running shutdown hooks.
+    DidNotRun,
+    /// The tracer never started (Arctic's mod or agent was not loaded before the exit).
+    NotInstalled,
+}
+
+impl ShutdownHook {
+    pub fn from_log(text: &str) -> Self {
+        let has = |marker: &str| text.lines().any(|l| l.starts_with(marker));
+        // The launcher's exit line is written from the full log, so it survives a trimmed tail.
+        let ended = |verdict: &str| {
+            text.lines().any(|l| {
+                l.starts_with("[Arctic diagnostics] process ended")
+                    && l.contains(&format!("; shutdown hook: {verdict}"))
+            })
+        };
+        if has(HOOK_RAN) || ended("ran;") {
+            Self::Ran
+        } else if has(TRACE_INSTALLED) || ended("did not run") {
+            Self::DidNotRun
+        } else {
+            Self::NotInstalled
+        }
+    }
+
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Ran => "ran",
+            Self::DidNotRun => {
+                "did not run (the process did not go through a normal Java shutdown: native exit or an external kill)"
+            }
+            Self::NotInstalled => "exit tracer was not running, so this is unknown",
+        }
+    }
+}
+
+/// The exit code the launcher reported ("exit code 77 (0x..)" or "status: 77").
+fn reported_exit_code(text: &str) -> Option<i32> {
+    static CODE: OnceLock<Regex> = OnceLock::new();
+    CODE.get_or_init(|| Regex::new(r"(?:exit code |status: )(-?\d+)").unwrap())
+        .captures_iter(text)
+        .last()
+        .and_then(|c| c[1].parse().ok())
+}
+
+fn has_exit_caller(text: &str) -> bool {
+    text.lines()
+        .any(|l| l.starts_with("[Arctic diagnostics] exit caller "))
+}
+
+fn field<'a>(text: &'a str, line_start: &str, key: &str) -> Option<&'a str> {
+    let line = text.lines().rev().find(|l| l.starts_with(line_start))?;
+    let rest = line.split_once(key)?.1;
+    rest.split([';', ' ']).next().filter(|v| !v.is_empty())
+}
+
+/// The ids and launch-time signals, as one block for the top of a crash report.
+pub fn exit_signals_summary(text: &str) -> Option<String> {
+    let launch_line = text.lines().rev().find(|l| l.starts_with(LAUNCH_LINE));
+    let hook = ShutdownHook::from_log(text);
+    if launch_line.is_none() && hook == ShutdownHook::NotInstalled {
+        return None;
+    }
+    let mut out = String::from("Exit signals:\n");
+    if let Some(line) = launch_line {
+        out.push_str(&format!(
+            "  {}\n",
+            line.trim_start_matches("[Arctic diagnostics] ")
+        ));
+    }
+    if let Some(pid) = field(text, "[Arctic diagnostics] process ended", "pid=") {
+        let launch = field(text, "[Arctic diagnostics] process ended", "launch=").unwrap_or("?");
+        out.push_str(&format!("  game pid {pid}, launch id {launch}\n"));
+    }
+    out.push_str(&format!("  shutdown hook: {}\n", hook.describe()));
+    out.push_str(&format!(
+        "  exit trace (System.exit/Runtime.halt caller): {}\n",
+        if has_exit_caller(text) {
+            "recorded"
+        } else {
+            "none recorded"
+        }
+    ));
+    Some(out)
+}
+
+/// Exit code 77 with no recorded exit caller and no shutdown hook: the JVM did not exit through
+/// `System.exit`, so no mod, mixin warning or Arctic code can be named from this log.
+pub fn unexplained_exit(text: &str, code: i32) -> Option<Diagnosis> {
+    if code != 77
+        || has_exit_caller(text)
+        || ShutdownHook::from_log(text) == ShutdownHook::Ran
+        || text.contains("[Arctic diagnostics] vanilla crash")
+    {
+        return None;
+    }
+    let hook = ShutdownHook::from_log(text);
+    let mut detail = String::from(
+        "The game ended with exit code 77, but the cause is unclear. No System.exit or Runtime.halt caller was recorded",
+    );
+    detail.push_str(match hook {
+        ShutdownHook::DidNotRun => " and Arctic's shutdown hook did not run, so the Java process did not shut down normally. This points to a native crash or an outside kill (antivirus, a task killer, the system running out of memory, or a driver fault), not to a particular mod.",
+        _ => " and Arctic's exit tracer was not running, so it is unknown how the process ended. A native crash or an outside kill is likely.",
+    });
+    if text.contains("[Arctic diagnostics] process ended after")
+        && text.contains("window not opened")
+    {
+        detail.push_str(" It ended before the game window opened.");
+    }
+    if let Some(other) = text.lines().rev().find(|l| {
+        l.starts_with(LAUNCH_LINE) && l.contains("other game instance on this directory: pid ")
+    }) {
+        let who = other.split_once("directory: ").map_or("", |(_, w)| w);
+        detail.push_str(&format!(
+            " Another game was still running on the same game folder when this one started ({who}); closing one launch can end the other's files or session, so check that only one copy was open."
+        ));
+    }
+    if let Some(heap) = field(text, LAUNCH_LINE, "heap=") {
+        detail.push_str(&format!(" Heap size: {heap}."));
+    }
+    detail.push_str(" Share this crash report with Arctic support; it has the launch id and process id to match against.");
+    Some(Diagnosis::new(
+        "The game exited with code 77 and the cause is unclear (likely native or external)",
+        detail,
+        Vec::new(),
+    ))
+}
+
+/// Sodium and Iris are both installed by Arctic (Performance, shaders) and only clash by version
+/// (Sodium declares `breaks iris <=X`); Arctic picks a matching pair itself on the next launch.
+fn managed_version_mismatch(a: &str, b: &str) -> Option<Diagnosis> {
+    let (a, b) = (a.to_lowercase(), b.to_lowercase());
+    let iris = |n: &str| n == "iris" || n.starts_with("iris ");
+    ((a == "sodium" && iris(&b)) || (b == "sodium" && iris(&a))).then(|| {
+        Diagnosis::new(
+            "Sodium and Iris versions don't match",
+            "This Sodium build doesn't work with this Iris build. It's a version mismatch in the mods Arctic manages, not a problem with your setup. Arctic will pick a compatible Sodium and Iris automatically the next time you launch, so there's nothing to remove.",
+            vec!["Sodium".to_owned(), "Iris".to_owned()],
+        )
+    })
 }
 
 /// The final Reason lists failed constraints; Immediate reason can also include satisfied ones.
@@ -1075,16 +1272,8 @@ fn resolution_log(text: &str) -> Diagnosis {
         .ok()
         .and_then(|re| re.captures(text).map(|c| c[1].to_owned()))
         .unwrap_or_else(|| "this one".to_owned());
-    let also = if updates.is_empty() {
-        String::new()
-    } else {
-        let updates: Vec<String> = updates
-            .iter()
-            .map(|(id, version)| format!("{id} to {version}"))
-            .collect();
-        format!(" Also update {}.", updates.join(", "))
-    };
     if !for_other_minecraft.is_empty() {
+        let also = also_update(text, &updates, None);
         return Diagnosis {
             fix: Some(Fix::DisableMods(for_other_minecraft.clone())),
             ..Diagnosis::new(
@@ -1101,6 +1290,7 @@ fn resolution_log(text: &str) -> Diagnosis {
         };
     }
     if needs_newer_loader {
+        let also = also_update(text, &updates, Some("fabricloader"));
         return Diagnosis {
             fix: Some(Fix::UpdateLoader),
             ..Diagnosis::new(
@@ -1116,6 +1306,7 @@ fn resolution_log(text: &str) -> Diagnosis {
         return Diagnosis::new("A mod dependency is missing", missing.join(" "), involved);
     }
     if !updates.is_empty() {
+        let also = also_update(text, &updates, None);
         return Diagnosis::new(
             "Some mods need updating together",
             format!("Mods in this instance don't match each other's versions:{also}"),
@@ -1357,6 +1548,202 @@ pub(crate) fn secondary_stack(stack: &str) -> bool {
     })
 }
 
+fn forge_launch_context(text: &str) -> (Option<&'static str>, Option<&str>) {
+    static LOADER: OnceLock<Regex> = OnceLock::new();
+    static GAME: OnceLock<Regex> = OnceLock::new();
+    let loader = LOADER.get_or_init(|| {
+        Regex::new(r"(?im)--fml\.(neoforge|forge)Version\b|^[ \t]*Launched Version:[ \t]*(neoforge|forge)-|^[ \t]*(neoforge|forge):[ \t]*net\.|^[ \t]*Is Modded:[^\r\n]*Client brand changed to '(neoforge|forge)'").unwrap()
+    });
+    let game = GAME.get_or_init(|| {
+        Regex::new(r"(?m)(?:--fml\.mcVersion(?:,[ \t]*|[ \t]+)|^[ \t]*Minecraft Version:[ \t]*)([0-9][\w.+-]*)").unwrap()
+    });
+    let loader = loader.captures(text).and_then(|c| {
+        c.iter().skip(1).flatten().next().map(|name| {
+            if name.as_str().eq_ignore_ascii_case("neoforge") {
+                "NeoForge"
+            } else {
+                "Forge"
+            }
+        })
+    });
+    let game = game
+        .captures(text)
+        .and_then(|c| c.get(1))
+        .map(|m| m.as_str());
+    (loader, game)
+}
+
+fn forge_language_provider_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    if !text.contains(" needs language provider ") && !text.contains("Missing language ") {
+        return None;
+    }
+    static PROVIDER: OnceLock<Regex> = OnceLock::new();
+    static MISSING_LANGUAGE: OnceLock<Regex> = OnceLock::new();
+    let provider = PROVIDER.get_or_init(|| {
+        Regex::new(
+            r"\bMod File (.+?) needs language provider ([\w.-]+)(?::(\S+) or above)? to load\b",
+        )
+        .unwrap()
+    });
+    let missing_language = MISSING_LANGUAGE.get_or_init(|| {
+        Regex::new(
+            r"\bMissing language ([\w.-]+) version \[([^,\]\s]+),\) wanted by (.+?)(?:, found .+|[ \t]*$)",
+        )
+        .unwrap()
+    });
+
+    struct Requirement<'a> {
+        file: &'a str,
+        id: &'a str,
+        minimum: Option<&'a str>,
+    }
+
+    let mut requirements: Vec<Requirement<'_>> = Vec::new();
+    let mut matched = None;
+    for line in text.lines().map(str::trim_start) {
+        let (file, id, minimum) = if line.contains(" needs language provider ")
+            && let Some(c) = provider.captures(line)
+        {
+            (c.get(1).unwrap(), c.get(2).unwrap(), c.get(3))
+        } else if line.contains("Missing language ")
+            && let Some(c) = missing_language.captures(line)
+        {
+            (c.get(3).unwrap(), c.get(1).unwrap(), c.get(2))
+        } else {
+            continue;
+        };
+        if warning_log_line(line.trim_start_matches("matched: ")) {
+            continue;
+        }
+        let file = file.as_str().trim().rsplit(['/', '\\']).next().unwrap();
+        let id = id.as_str();
+        let minimum = minimum.map(|m| m.as_str());
+        matched.get_or_insert(line);
+        // FML often repeats a requirement in the startup log and the crash report.
+        if let Some(existing) = requirements
+            .iter_mut()
+            .find(|r| r.file == file && r.id == id)
+        {
+            existing.minimum = existing.minimum.or(minimum);
+        } else {
+            requirements.push(Requirement { file, id, minimum });
+        }
+    }
+
+    let matched = matched?;
+    let (loader, game) = forge_launch_context(text);
+    let target = match (loader, game) {
+        (Some(loader), Some(game)) => format!(" for {loader} {game}"),
+        (Some(loader), None) => format!(" for {loader}"),
+        (None, Some(game)) => format!(" for Minecraft {game}"),
+        (None, None) => String::new(),
+    };
+    let multiple = requirements.len() > 1;
+    let mut title = "Mods need language providers".to_owned();
+    let mut details = Vec::new();
+    let mut involved = Vec::new();
+    for Requirement { file, id, minimum } in requirements {
+        let (name, bundled) = match id {
+            "kotlinforforge" => ("Kotlin for Forge", false),
+            "klf" => ("KotlinLangForge", false),
+            "scorge" => ("Scorge", false),
+            "javafml" => ("JavaFML", true),
+            "lowcodefml" | "minecraft" => (id, true),
+            _ => (id, false),
+        };
+        let required = minimum.map_or_else(|| name.to_owned(), |v| format!("{name} {v} or newer"));
+        let mod_context = if multiple {
+            format!(" to load {file}")
+        } else {
+            title = format!("{file} needs {required}");
+            String::new()
+        };
+        let advice = if bundled {
+            let loader = loader.unwrap_or("Forge or NeoForge");
+            let game = game.map_or_else(String::new, |v| format!(" for Minecraft {v}"));
+            format!(
+                "Use a version of {loader}{game} that includes {required}{mod_context}, or a compatible version of the mod."
+            )
+        } else if target.is_empty() {
+            format!("Install or update {required} in this instance{mod_context}.")
+        } else {
+            format!("Add {required}{target}{mod_context}.")
+        };
+        details.push(advice);
+        for item in [file, id] {
+            let item = item.to_owned();
+            if !involved.contains(&item) {
+                involved.push(item);
+            }
+        }
+    }
+    Some((
+        Diagnosis::new(title, details.join(" "), involved),
+        head_of(matched, 2048).to_owned(),
+    ))
+}
+
+/// Forge can already have rejected the mod list before the client throws its fatal exception.
+pub(crate) fn forge_dependency_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    const MANDATORY: &str = "Missing or unsupported mandatory dependencies";
+    let text = tail_of(text, MAX_TEXT);
+    if let Some(provider) = forge_language_provider_diagnosis(text) {
+        return Some(provider);
+    }
+    static DEPENDENCY: OnceLock<Regex> = OnceLock::new();
+    let dependency_pattern = DEPENDENCY.get_or_init(|| {
+        Regex::new(r"Mod ID: '([^']+)', Requested by: '([^']+)', Expected range: '([^']*)', Actual version: '([^']*)'").unwrap()
+    });
+    let mut summary = None;
+    let mut dependency = None;
+    for line in text.lines().map(str::trim_start) {
+        if dependency.is_none()
+            && line.contains("Mod ID: ")
+            && !warning_log_line(line.trim_start_matches("matched: "))
+        {
+            dependency = dependency_pattern.captures(line).map(|c| (c, line));
+        }
+        if line.trim_end().trim_end_matches(':').ends_with(MANDATORY)
+            && !warning_log_line(line.trim_start_matches("matched: "))
+        {
+            summary.get_or_insert(line);
+        }
+    }
+    let (diagnosis, line) = if let Some((c, line)) = dependency {
+        let (id, requested_by, expected, actual) = (&c[1], &c[2], &c[3], &c[4]);
+        let (title, detail) = if actual == "[MISSING]" {
+            (
+                format!("A mod needs {id}"),
+                format!("{requested_by} needs {id}, which isn't installed."),
+            )
+        } else {
+            (
+                format!("{id} is the wrong version"),
+                format!("{requested_by} needs {id} {expected}, but {actual} is installed."),
+            )
+        };
+        (
+            Diagnosis::new(title, detail, vec![id.to_owned(), requested_by.to_owned()]),
+            line,
+        )
+    } else {
+        (
+            Diagnosis::new(
+                "A required mod dependency is missing or incompatible",
+                "Check the instance log for the required mods and versions, then install or update them.",
+                Vec::new(),
+            ),
+            summary?,
+        )
+    };
+    Some((diagnosis, head_of(line, 2048).to_owned()))
+}
+
+fn class_loading_warning(line: &str) -> bool {
+    line.contains("Error loading class:")
+        && warning_log_line(line.trim_start().trim_start_matches("matched: "))
+}
+
 /// Forge reports the failed entries separately from the exception. Only those explicit
 /// registry records can identify affected namespaces; applied mixins do not identify a culprit.
 pub(crate) fn registry_sync_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
@@ -1412,7 +1799,7 @@ fn fatal_linkage(text: &str, at: usize) -> bool {
     let before = &text[..at];
     let line_prefix = before.rsplit('\n').next().unwrap_or(before);
     // A Mixin class probe stays a warning even when logs are copied after a crash report.
-    if line_prefix.contains("/WARN]") && line_prefix.contains("Error loading class:") {
+    if class_loading_warning(line_prefix) {
         return false;
     }
     if line_prefix.starts_with(VANILLA_CRASH_TRACE) {
@@ -1673,10 +2060,16 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         .lines()
         .find_map(|line| line.strip_prefix("[Arctic diagnostics] native fault: module="));
     let module = fault.map(|s| s.split(';').next().unwrap_or(s));
-    let mut title = module.map_or_else(
-        || "Minecraft crashed in native code".to_owned(),
-        |m| format!("Minecraft crashed in native code ({m})"),
-    );
+    // Windows found the process heap damaged. The module it stopped in only noticed the damage.
+    let heap = matched[1].eq_ignore_ascii_case("C0000374");
+    let mut title = match (heap, module) {
+        (false, None) => "Minecraft crashed in native code".to_owned(),
+        (false, Some(m)) => format!("Minecraft crashed in native code ({m})"),
+        (true, None) => "Minecraft crashed in native code (Windows heap corruption)".to_owned(),
+        (true, Some(m)) => {
+            format!("Minecraft crashed in native code (Windows heap corruption, {m})")
+        }
+    };
     let owner = fault.and_then(|f| f.split("; bundled mod=").nth(1));
     if let Some(owner) = owner {
         title.push_str(&format!(" — {owner}"));
@@ -1702,11 +2095,16 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     let owner_advice = owner
         .map(|o| format!("The DLL is bundled with {o}; update that mod or try without it. "))
         .unwrap_or_default();
+    let heap_advice = if heap {
+        "Windows stopped the game because native code damaged its memory (heap corruption, 0xC0000374). The library Windows stopped in is often not the one that did the damage. "
+    } else {
+        ""
+    };
     Some((
         Diagnosis::new(
             title,
             format!(
-                "{owner_advice}{advice} No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one."
+                "{heap_advice}{owner_advice}{advice} No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one."
             ),
             Vec::new(),
         ),
@@ -1937,6 +2335,67 @@ fn damaged_jar_diagnosis(text: &str, mods_dir: Option<&Path>) -> Option<(Diagnos
     None
 }
 
+/// A damaged game jar that the log doesn't name with an "error reading" line: the loader's
+/// remapping of the client jar, or a library class that can't be read from its (broken) jar.
+fn damaged_game_jar_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    static REMAPPING: OnceLock<Regex> = OnceLock::new();
+    static LIBRARY_CLASS: OnceLock<Regex> = OnceLock::new();
+    static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
+    let remapping = REMAPPING.get_or_init(|| {
+        Regex::new(r"(?i)error remapping game jars \[[^\]\r\n]*[/\\]versions[/\\][^\]\r\n]*\]")
+            .unwrap()
+    });
+    let library_class = LIBRARY_CLASS.get_or_init(|| {
+        Regex::new(
+            r"Failed to load class file for '((?:io\.netty|com\.mojang|net\.minecraft|org\.lwjgl|org\.apache|org\.slf4j|org\.joml|com\.google|it\.unimi|org\.objectweb|org\.spongepowered|net\.fabricmc\.(?:loader|tinyremapper))\.[\w.$]*)'",
+        )
+        .unwrap()
+    });
+    let broken_zip = BROKEN_ZIP.get_or_init(|| {
+        Regex::new(
+            r"(?i)\bZipException:[ \t]+(?:ZipFile[ \t]+)?(?:zip END header not found|invalid LOC header|invalid CEN header|zip file is empty)",
+        )
+        .unwrap()
+    });
+    let line_of = |at: usize| {
+        let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        head_of(text[start..].lines().next().unwrap_or(""), 2048).to_owned()
+    };
+    let (what, evidence) = if let Some(m) = remapping.find(text) {
+        // Fabric's remapper reads the client jar first; a bad manifest or zip means a bad download.
+        let reason = text.contains("invalid manifest format")
+            || text.contains("Incomplete remapped file")
+            || broken_zip.is_match(text)
+            || text.contains("ZipException");
+        if !reason {
+            return None;
+        }
+        ("Minecraft's own game file".to_owned(), line_of(m.start()))
+    } else if let Some(zip) = broken_zip.find(text)
+        && let Some(class) = library_class.captures(text)
+    {
+        (
+            format!("the game library holding {}", class[1].replace('/', ".")),
+            line_of(zip.start()),
+        )
+    } else {
+        return None;
+    };
+    Some((
+        Diagnosis {
+            repair: true,
+            ..Diagnosis::new(
+                "A game file was damaged",
+                format!(
+                    "Minecraft couldn't read {what}: a downloaded file is damaged. This is not a mod problem. Arctic will check the game's files and re-download the damaged one the next time you press Play."
+                ),
+                Vec::new(),
+            )
+        },
+        evidence,
+    ))
+}
+
 fn damaged_jar_location(path: &str, mods_dir: Option<&Path>) -> Option<(String, bool)> {
     // Logs can come from a different OS and can have their home directory redacted.
     let normalized = path.replace('\\', "/");
@@ -1979,7 +2438,16 @@ fn diagnose_rules(
     if let Some(native) = native_diagnosis(text) {
         return Some(native);
     }
+    if let Some(driver) = graphics_driver_crash_diagnosis(text) {
+        return Some(driver);
+    }
+    if let Some(dependency) = forge_dependency_diagnosis(text) {
+        return Some(dependency);
+    }
     if let Some(damaged) = damaged_jar_diagnosis(tail_of(text, MAX_TEXT), mods_dir) {
+        return Some(damaged);
+    }
+    if let Some(damaged) = damaged_game_jar_diagnosis(tail_of(text, MAX_TEXT)) {
         return Some(damaged);
     }
     if let Some(mismatch) = launchwrapper_java_mismatch(tail_of(text, MAX_TEXT)) {
@@ -2015,8 +2483,8 @@ fn diagnose_rules(
     if let Some(matched) = oneconfig_failure.find(text) {
         return Some((
             Diagnosis::new(
-                "Patcher couldn't download OneConfig (network)",
-                "Patcher needs OneConfig from Polyfrost's servers. Arctic will retry preparing it on the next launch and skip its auto-installed Patcher if the download fails. Check your connection, or turn Patcher off in instance settings.",
+                "A Polyfrost mod couldn't download OneConfig (network)",
+                "Patcher and other Polyfrost mods download OneConfig from Polyfrost's servers at startup, and the game stops when that fails. Arctic no longer installs Patcher or OneConfig, and removes the copies it installed earlier when the game starts. If you added Patcher or another OneConfig mod yourself, check your connection or take it out of the instance's mods folder.",
                 vec!["Patcher".into(), "OneConfig".into()],
             ),
             head_of(matched.as_str(), 2048).to_owned(),
@@ -2048,7 +2516,8 @@ fn diagnose_log_rules(
                 .find('\n')
                 .map_or(text.len(), |n| matched.start() + n);
             let line = &text[start..end];
-            if secondary_mod_failure(line)
+            if class_loading_warning(line)
+                || secondary_mod_failure(line)
                 || (secondary_report && line.trim_start().starts_with("Suspected Mod"))
             {
                 continue;
@@ -2119,6 +2588,28 @@ pub(crate) fn runtime_native_error(line: &str) -> Option<regex::Match<'_>> {
 }
 
 pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    if let Some(line) = text.lines().find(|line| {
+        [
+            "platform encoding not initialized",
+            "null property: user.dir",
+            "Could not determine current working directory",
+        ]
+        .into_iter()
+        .any(|message| {
+            line.trim()
+                .strip_suffix(message)
+                .is_some_and(|prefix| prefix.is_empty() || prefix.ends_with(": "))
+        })
+    }) {
+        return Some((
+            Diagnosis::new(
+                "Java couldn't open the game folder",
+                "If your Arctic data folder is under /run/user/<uid>/doc/, it uses a temporary document portal. Move it to a regular folder in Settings → Storage.",
+                Vec::new(),
+            ),
+            head_of(line.trim(), 2048).to_owned(),
+        ));
+    }
     let line = text
         .lines()
         .find(|line| runtime_native_error(line).is_some())?;
@@ -2379,6 +2870,47 @@ fn jei_recipe_loading_frame<'a>(text: &'a str, snapshot: &'a str) -> Option<&'a 
 
 const GRAPHICS_DRIVER_HANG_TITLE: &str = "The graphics driver stopped responding";
 
+fn graphics_driver_crash_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    const EXCEPTION: &str = "java.lang.IllegalStateException: ";
+    const FRAME_WAIT: &str = "Failed to wait for frame completion";
+    if !text.contains(EXCEPTION) || !text.contains("com.mojang.blaze3d.opengl.") {
+        return None;
+    }
+    let captured = if crash_exception(text).is_none() {
+        captured_vanilla_crash(text)
+    } else {
+        None
+    };
+    let chain = crate::crash_suspect::fatal_chain(captured.as_deref().unwrap_or(text))?;
+    let mut lines = chain.first()?.iter().map(|line| line.trim());
+    let error = lines.next()?;
+    let (prefix, message) = error.split_once(EXCEPTION)?;
+    if !(prefix.is_empty()
+        || prefix == "Caused by: "
+        || (prefix.starts_with("Exception in thread \"") && prefix.ends_with("\" ")))
+    {
+        return None;
+    }
+    let frame = lines.find(|line| !line.is_empty())?.strip_prefix("at ")?;
+    let call = freeze_frame(frame)?;
+    let wait_frame = call == "com.mojang.blaze3d.opengl.GlCommandEncoder.submit"
+        || (call.starts_with("com.mojang.blaze3d.opengl.") && graphics_wait(frame));
+    let wait_error = matches!(
+        message,
+        FRAME_WAIT | "Failed to wait for fence" | "Failed to wait for sync"
+    ) || message.contains("GL_WAIT_FAILED");
+    (wait_frame && wait_error).then(|| {
+        (
+            Diagnosis::new(
+                GRAPHICS_DRIVER_HANG_TITLE,
+                graphics_driver_hang_detail(text),
+                Vec::new(),
+            ),
+            head_of(error, 2048).to_owned(),
+        )
+    })
+}
+
 fn graphics_wait(frame: &str) -> bool {
     let Some((class, method)) = freeze_frame(frame).and_then(|call| call.rsplit_once('.')) else {
         return false;
@@ -2477,7 +3009,7 @@ fn graphics_driver_hang_detail(text: &str) -> String {
     }
     detail.push_str(" Update your graphics driver.");
     if old_drivers {
-        detail.push_str(" Newer Minecraft versions may run poorly on this hardware. Try an older Minecraft version or close other GPU-heavy apps before playing.");
+        detail.push_str(" Newer Minecraft versions may run poorly on this hardware. Try an older Minecraft version, use fewer graphics-heavy mods, turn off shaders, or close other GPU-heavy apps before playing.");
     }
     detail
 }
@@ -2658,6 +3190,8 @@ pub struct Report {
 pub struct ReportRun<'a> {
     pub java: Option<&'a str>,
     pub diagnostics: Option<&'a ExitDiagnostics>,
+    /// The instance's enabled mod files, one per line (see `instance_mod_files`).
+    pub mods: Option<&'a str>,
 }
 
 /// Lines of the game log's end that are sent.
@@ -2877,7 +3411,7 @@ impl Report {
             crash_report,
             ReportRun {
                 java,
-                diagnostics: None,
+                ..Default::default()
             },
         )
     }
@@ -2907,6 +3441,14 @@ impl Report {
             launcher_lines.join("\n"),
             java.unwrap_or("")
         );
+        if let Some(summary) = exit_signals_summary(&diagnosis_text) {
+            priority.push_str(&summary);
+            priority.push('\n');
+        }
+        let unclear_exit = reported_exit_code(&diagnosis_text)
+            .and_then(|code| unexplained_exit(&diagnosis_text, code));
+        let tracer_saw_no_shutdown =
+            ShutdownHook::from_log(&diagnosis_text) == ShutdownHook::DidNotRun;
         // Keep the exact triggering line even when it falls outside the uploaded log tail.
         let crash = diagnose_crash_match(&diagnosis_text, java);
         let diagnosis_tail = tail_of(&diagnosis_text, MAX_TEXT);
@@ -3018,6 +3560,15 @@ impl Report {
         if !mods.is_empty() {
             priority.push_str(&mod_inventory_section(&mods));
         }
+        // The loader's own list exists only for Fabric, and only once it got that far.
+        if let Some(files) = run.mods.filter(|files| !files.is_empty()) {
+            priority.push_str(&inventory_section(
+                "instance mods",
+                "file names",
+                files,
+                INSTANCE_MODS_BYTES,
+            ));
+        }
         if !mixin.is_empty() {
             priority.push_str("\n---- mixin failure context ----\n");
             priority.push_str(&scrub(&mixin, &own));
@@ -3118,7 +3669,9 @@ impl Report {
         let title = if title == crate::crash_suspect::THREADING_TITLE {
             title
         } else {
-            registry_sync_diagnosis(&diagnosis_text).map_or(title, |(d, _)| d.title)
+            forge_dependency_diagnosis(&diagnosis_text)
+                .or_else(|| registry_sync_diagnosis(&diagnosis_text))
+                .map_or(title, |(d, _)| d.title)
         };
         let title = java_fatal_diagnosis(&diagnosis_text)
             .or_else(|| runtime_diagnosis(&diagnosis_text))
@@ -3135,7 +3688,7 @@ impl Report {
             title
         };
         Self {
-            launcher: env!("CARGO_PKG_VERSION").to_owned(),
+            launcher: crate::APP_VERSION.to_owned(),
             game: game.to_owned(),
             loader: loader.to_owned(),
             os: std::env::consts::OS.to_owned(),
@@ -3145,6 +3698,13 @@ impl Report {
                     .is_some_and(|(d, _)| d.title == DISK_FULL_TITLE)
                 {
                     DISK_FULL_TITLE
+                } else if let Some(unclear) = unclear_exit.as_ref().filter(|_| {
+                    crash_report.is_none()
+                        && !failed_save
+                        && sodium_driver.is_none()
+                        && (tracer_saw_no_shutdown || diagnosis.is_none())
+                }) {
+                    &unclear.title
                 } else if failed_save {
                     SAVE_FAILED_TITLE
                 } else if sodium_driver.is_some() {
@@ -3337,7 +3897,29 @@ pub(crate) fn compact_mod_inventory(output: &str, report: &str) -> String {
 /// Keep very large inventories complete within the existing 48 KB upload limit. Typical
 /// packs stay readable; exceptionally large packs carry a lossless gzip+base64 section.
 fn mod_inventory_section(mods: &str) -> String {
-    if mods.len() > 24 * 1024 {
+    inventory_section("full mod list", "id version", mods, 24 * 1024)
+}
+
+/// Readable size of the instance's mod file list; longer lists are sent compressed.
+const INSTANCE_MODS_BYTES: usize = 6 * 1024;
+
+/// The enabled mod jars in the instance's mods folder, one file name per line. Every loader and
+/// game version has this folder, also when the game died before its loader listed any mod.
+pub fn instance_mod_files(mods_dir: &Path) -> String {
+    let mut files: Vec<String> = std::fs::read_dir(mods_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| !t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.to_ascii_lowercase().ends_with(".jar"))
+        .collect();
+    files.sort();
+    files.into_iter().map(|name| name + "\n").collect()
+}
+
+fn inventory_section(name: &str, what: &str, mods: &str, readable: usize) -> String {
+    if mods.len() > readable {
         use base64::Engine as _;
         use std::io::Write as _;
         let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -3345,12 +3927,12 @@ fn mod_inventory_section(mods: &str) -> String {
             && let Ok(bytes) = gzip.finish()
         {
             return format!(
-                "---- full mod list (gzip+base64; decoded lines are id version) ----\n{}\n",
+                "---- {name} (gzip+base64; decoded lines are {what}) ----\n{}\n",
                 base64::engine::general_purpose::STANDARD.encode(bytes)
             );
         }
     }
-    format!("---- full mod list (id version) ----\n{mods}")
+    format!("---- {name} ({what}) ----\n{mods}")
 }
 
 /// Deduplicate stderr/log/sidecar copies, preserving input method signatures and all target mixins.
@@ -3667,6 +4249,7 @@ pub fn exit_description(code: i32) -> String {
         0xC0000142 => "STATUS_DLL_INIT_FAILED",
         0xC0000135 => "STATUS_DLL_NOT_FOUND",
         0xC0000409 => "STATUS_STACK_BUFFER_OVERRUN / fail-fast",
+        0xC0000374 => "STATUS_HEAP_CORRUPTION / Windows heap corruption",
         0xCFFFFFFF => {
             "undocumented Windows exit code; hang termination or native failure, not enough evidence to distinguish"
         }
@@ -3694,6 +4277,110 @@ fn tail_of(text: &str, max: usize) -> &str {
 /// The end of `text` (at most `max` bytes), with names and tokens taken out.
 pub fn scrubbed_tail(text: &str, max: usize) -> String {
     scrub(tail_of(text, max), &Own::this_pc())
+}
+
+/// A scrubbed log for staff, with repeated messages collapsed and both ends kept.
+pub fn scrubbed_shared_log(text: &str, max: usize) -> String {
+    shared_log(text, max, &Own::this_pc())
+}
+
+fn shared_log(text: &str, max: usize, own: &Own) -> String {
+    // Redact before adding markers or cutting, while multiline secrets are still intact.
+    let clean = scrub(text, own);
+    let text = collapse_log_repeats(text, clean);
+    if text.len() <= max {
+        return text;
+    }
+
+    let cut_marker =
+        |bytes: usize| format!("--- {} KB cut from the middle ---\n", bytes.div_ceil(1024));
+    let marker_budget = cut_marker(text.len()).len();
+    if max < marker_budget {
+        return tail_of(&text, max).to_owned();
+    }
+
+    let head_limit = (60 * 1024).min(max / 5).min(max - marker_budget);
+    let head_end = head_of(&text, head_limit).rfind('\n').map_or(0, |i| i + 1);
+    let mut tail = tail_of(&text, max - marker_budget - head_end);
+    let tail_start = text.len() - tail.len();
+    // Keep complete tail lines when they fit, or the end of an oversized last line.
+    if text.as_bytes()[tail_start - 1] != b'\n'
+        && let Some((_, rest)) = tail.split_once('\n')
+        && !rest.is_empty()
+    {
+        tail = rest;
+    }
+    let marker = cut_marker(text.len() - head_end - tail.len());
+    format!("{}{marker}{tail}", &text[..head_end])
+}
+
+fn collapse_log_repeats(text: &str, clean: String) -> String {
+    let lines: Vec<_> = clean.split_inclusive('\n').collect();
+    // Different messages can become identical after redaction.
+    let keys: Vec<_> = text
+        .lines()
+        .map(|line| {
+            let (time, message) = log_timestamp(line);
+            (time.is_some(), message)
+        })
+        .collect();
+    if lines.len() != keys.len() {
+        return clean;
+    }
+    let mut out = String::new();
+    let mut start = 0;
+    while start < lines.len() {
+        // Try the shortest period first. A repeat must match the whole block.
+        let width = (1..=4)
+            .find(|&width| {
+                start + 2 * width <= keys.len()
+                    && keys[start..start + width] == keys[start + width..start + 2 * width]
+            })
+            .unwrap_or(1);
+        let first_end = start + width;
+        for line in &lines[start..first_end] {
+            out.push_str(line);
+        }
+        let mut end = first_end;
+        while end + width <= keys.len() && keys[start..first_end] == keys[end..end + width] {
+            end += width;
+        }
+        if end > first_end {
+            let last = lines[end - 1];
+            let count = (end - first_end) / width;
+            let (time, _) = log_timestamp(last);
+            let ending = if last.ends_with("\r\n") {
+                "\r\n"
+            } else if last.ends_with('\n') {
+                "\n"
+            } else {
+                ""
+            };
+            if width == 1 {
+                out.push_str(&format!("... repeated {count} more times"));
+            } else {
+                out.push_str(&format!(
+                    "... preceding {width} lines repeated {count} more times"
+                ));
+            }
+            if let Some(time) = time {
+                out.push_str(&format!(" (until {time})"));
+            }
+            out.push_str(ending);
+        }
+        start = end;
+    }
+    out
+}
+
+fn log_timestamp(line: &str) -> (Option<&str>, &str) {
+    if let [b'[', h1, h2, b':', m1, m2, b':', s1, s2, b']', ..] = line.as_bytes()
+        && [h1, h2, m1, m2, s1, s2].into_iter().all(u8::is_ascii_digit)
+    {
+        (Some(&line[1..9]), &line[10..])
+    } else {
+        (None, line)
+    }
 }
 
 /// The part of Java's `hs_err_pid` file worth sending: the header, the summary (without the command line,
@@ -4105,6 +4792,79 @@ mod tests {
             95%  mezz.jei.startup.JeiStarter.start(JeiStarter.java:42)";
         assert_eq!(diagnose(sample).unwrap().title, JEI_RECIPE_LOADING_TITLE);
         assert!(diagnose(&sample.replace(" (still frozen when written)", "")).is_none());
+    }
+
+    #[test]
+    fn report_s978w2_explains_the_gl_frame_wait_crash() {
+        let log = include_str!("../tests/fixtures/crash-S978W2-gl-frame-wait.log");
+        let (console, report_body) = log.split_once("---- Minecraft Crash Report ----").unwrap();
+        let report = format!("{log}\nSuspected Mods: Polarium (polarium)\n");
+        let captured: String = report_body
+            .lines()
+            .skip_while(|line| !line.starts_with("java.lang.IllegalStateException:"))
+            .take_while(|line| !line.starts_with("A detailed walkthrough"))
+            .map(|line| format!("{VANILLA_CRASH_TRACE}{line}\n"))
+            .collect();
+        let captured = format!("{}\n{captured}", log.lines().next().unwrap());
+        let mods = tempfile::tempdir().unwrap();
+        for text in [&report, console, &captured] {
+            let diagnosis =
+                crate::crash_conflicts::diagnose_exit_in(text, -1, mods.path()).unwrap();
+            assert_eq!(diagnosis.title, GRAPHICS_DRIVER_HANG_TITLE);
+            assert!(diagnosis.mods.is_empty());
+            assert!(!diagnosis.detail.contains("Polarium"));
+            assert!(
+                diagnosis
+                    .detail
+                    .contains("AMD Radeon HD 5450 (driver from 2015-11-04)")
+            );
+            assert_eq!(diagnosis.detail.matches("AMD Radeon HD 5450").count(), 1);
+            for advice in [
+                "Update your graphics driver",
+                "older Minecraft version",
+                "fewer graphics-heavy mods",
+                "turn off shaders",
+            ] {
+                assert!(diagnosis.detail.contains(advice));
+            }
+        }
+        let fence = log
+            .replace("Failed to wait for frame completion", "GL_WAIT_FAILED")
+            .replace(
+                "GlCommandEncoder.submit(GlCommandEncoder.java:94)",
+                "GlFence.awaitCompletion(GlFence.java:27)",
+            );
+        assert_eq!(diagnose(&fence).unwrap().title, GRAPHICS_DRIVER_HANG_TITLE);
+        let mod_throw = log.replace(
+            "\tat knot//com.mojang.blaze3d.opengl.GlCommandEncoder.submit",
+            "\tat knot//example.mod.OpenGlHook.submit(OpenGlHook.java:1)\n\tat knot//com.mojang.blaze3d.opengl.GlCommandEncoder.submit",
+        );
+        let unrelated = log.replace(
+            "Failed to wait for frame completion",
+            "Encoder already closed",
+        );
+        let warning = "[Render thread/WARN] Caught and recovered\njava.lang.IllegalStateException: Failed to wait for frame completion\n\tat knot//com.mojang.blaze3d.opengl.GlCommandEncoder.submit(GlCommandEncoder.java:94)";
+        for text in [&mod_throw, &unrelated, warning] {
+            assert!(
+                diagnose(text)
+                    .is_none_or(|diagnosis| diagnosis.title != GRAPHICS_DRIVER_HANG_TITLE)
+            );
+        }
+    }
+
+    #[test]
+    fn recovered_gl_frame_wait_after_reported_exception_does_not_show_driver_banner() {
+        let log = concat!(
+            "[Render thread/ERROR] Reported exception thrown!\n",
+            "    java.lang.NullPointerException: Rendering screen\n",
+            "    \tat net.minecraft.client.Minecraft.runTick(Minecraft.java:1274)\n",
+            "[Render thread/WARN] Caught and recovered\n",
+            "java.lang.IllegalStateException: Failed to wait for frame completion\n",
+            "\tat knot//com.mojang.blaze3d.opengl.GlCommandEncoder.submit(GlCommandEncoder.java:94)",
+        );
+        assert!(
+            diagnose(log).is_none_or(|diagnosis| diagnosis.title != GRAPHICS_DRIVER_HANG_TITLE)
+        );
     }
 
     #[test]
@@ -4574,6 +5334,35 @@ java.lang.UnsatisfiedLinkError: Failed to locate library: shaderc.dll\n\
     }
 
     #[test]
+    fn crash_404_diagnoses_java_startup_working_directory_failures() {
+        let text = include_str!("../tests/fixtures/crash-404-jvm-workdir.log");
+        let mods = tempfile::tempdir().unwrap();
+        let title = "Java couldn't open the game folder";
+        for error in [
+            "java.lang.InternalError: platform encoding not initialized",
+            "java.lang.InternalError: null property: user.dir",
+            "Error: Properties init: Could not determine current working directory",
+        ] {
+            let text = text.replace(
+                "java.lang.InternalError: platform encoding not initialized",
+                error,
+            );
+            let d = crate::crash_conflicts::diagnose_exit_in(&text, 1, mods.path()).unwrap();
+            assert_eq!(d.title, title);
+            assert!(d.detail.contains("/run/user/<uid>/doc/"));
+            assert!(d.detail.contains("Settings → Storage"));
+            assert!(d.mods.is_empty());
+            assert!(!d.repair);
+            let report = Report::build("1.21.1", "NeoForge", "", &[&text], &[], None, None);
+            assert_eq!(report.title, title);
+            assert!(report.log.contains(&format!("matched: {error}")));
+        }
+        assert!(
+            diagnose("[Arctic diagnostics] cwd=/tmp/platform encoding not initialized").is_none()
+        );
+    }
+
+    #[test]
     fn runtime_native_errors_require_a_managed_library_path() {
         for line in [
             r"C:\Arctic Data\runtimes\java-runtime-epsilon\bin\server\jvm.dll: Can't find dependent libraries",
@@ -4905,11 +5694,44 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
     }
 
     #[test]
+    fn forge_early_window_no_context_beats_generic_exit_code() {
+        let text = "[main/INFO] [fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlydisplay\n\
+java.lang.IllegalStateException: No context is current\n\
+\tat org.lwjgl.opengl.GL.getCapabilities(GL.java:1)\n\
+\tat org.lwjgl.opengl.GL11C.glGetString(GL11C.java:1)\n\
+\tat net.minecraftforge.fml.earlydisplay.DisplayWindow.initRender(DisplayWindow.java:1)\n\
+exit code 1 (0x00000001)";
+        let d = diagnose(text).unwrap();
+        assert_eq!(
+            d.title,
+            "The graphics driver is too old for Forge's loading window"
+        );
+        assert!(d.detail.contains("earlyWindowControl=false"));
+        assert!(d.detail.contains("config/fml.toml"));
+        assert!(diagnose("No context is current\nexit code 1").is_none());
+    }
+
+    #[test]
+    fn forge_early_window_rule_needs_early_display_marker() {
+        let text = "java.lang.IllegalStateException: No context is current\n\
+\tat org.lwjgl.opengl.GL11C.glGetString(GL11C.java:1)\n\
+exit code 1 (0x00000001)";
+        let d = diagnose(text);
+        assert!(d.is_none_or(|d| !d.detail.contains("earlyWindowControl")));
+    }
+
+    #[test]
     fn oneconfig_download_failure_317() {
         let text = include_str!("../tests/fixtures/crash-317-oneconfig.log");
         let (d, matched) = diagnose_match(text, None).unwrap();
-        assert_eq!(d.title, "Patcher couldn't download OneConfig (network)");
-        assert!(d.detail.contains("Arctic will retry"));
+        assert_eq!(
+            d.title,
+            "A Polyfrost mod couldn't download OneConfig (network)"
+        );
+        assert!(d.detail.contains("no longer installs Patcher"));
+        assert!(!d.detail.contains("instance settings"));
+        assert!(!d.detail.contains("next launch"));
+        assert_eq!(d.mods, vec!["Patcher".to_owned(), "OneConfig".to_owned()]);
         assert!(matched.contains("failed to download"));
         assert!(diagnose("OneConfig loaded successfully\nexit code 1").is_none());
         assert!(diagnose("Unrelated mod failed to download texture").is_none());
@@ -5056,6 +5878,226 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
         );
     }
 
+    const CLASS_PROBE_522: &str = "[16:29:43] [main/WARN]: Error loading class: com/firemerald/additionalplacements/common/ConfigCommon (java.lang.ClassNotFoundException: com.firemerald.additionalplacements.common.ConfigCommon)";
+    const PROVIDER_ERROR_522: &str = "net.minecraftforge.fml.ModLoadingException: Mod File Resourcify (1.20.1-forge)-1.8.7.jar needs language provider kotlinforforge:4.11 or above to load";
+    const FOLLOW_ON_522: &str = r#"---- Minecraft Crash Report ----
+Description: Initializing game
+
+java.lang.ExceptionInInitializerError: null
+    at net.minecraft.client.gui.Gui.<clinit>(Gui.java:81)
+Caused by: java.lang.NullPointerException: Cannot invoke "net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext.getModEventBus()" because the return value of "net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext.get()" is null
+    at com.tterrag.registrate.AbstractRegistrate.getModEventBus(AbstractRegistrate.java:222)
+    at com.petrolpark.destroy.Destroy.<clinit>(Destroy.java:97)"#;
+
+    #[test]
+    fn crash_522_prefers_the_language_provider_error() {
+        let log = format!(
+            "{CLASS_PROBE_522}\n\
+             [16:29:50] [Render thread/ERROR] Error during pre-loading phase\n    \
+             {PROVIDER_ERROR_522}\n    §7We have found 4.10.0\n\
+             [16:29:50] [Render thread/ERROR]: Cowardly refusing to send event net.minecraftforge.client.event.sound.SoundEngineLoadEvent to a broken mod state"
+        );
+        let text = format!("{log}\n{FOLLOW_ON_522}");
+        let title = "Resourcify (1.20.1-forge)-1.8.7.jar needs Kotlin for Forge 4.11 or newer";
+        let (diagnosis, matched) = diagnose_match(&text, None).unwrap();
+        assert_eq!(diagnosis.title, title);
+        assert!(
+            diagnosis
+                .detail
+                .contains("Install or update Kotlin for Forge")
+        );
+        assert!(!diagnosis.repair);
+        assert!(diagnosis.fix.is_none());
+        assert_eq!(matched.trim(), PROVIDER_ERROR_522);
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            crate::crash_conflicts::diagnose_exit_in(&text, -1, dir.path()),
+            Some(diagnosis)
+        );
+        let report = Report::build(
+            "1.20.1",
+            "Forge",
+            "A mod is for a different version",
+            &log.lines().collect::<Vec<_>>(),
+            &[],
+            Some(FOLLOW_ON_522),
+            None,
+        );
+        assert_eq!(report.title, title);
+        assert!(
+            report
+                .log
+                .contains(&format!("{title}\nmatched: {PROVIDER_ERROR_522}"))
+        );
+    }
+
+    #[test]
+    fn crash_522_class_probe_does_not_supply_a_diagnosis() {
+        for warning in [
+            CLASS_PROBE_522.to_owned(),
+            CLASS_PROBE_522.replace("[main/WARN]", "[WARNING]"),
+            CLASS_PROBE_522.replace(
+                "com.firemerald.additionalplacements.common.ConfigCommon",
+                "cpw.mods.bootstraplauncher.BootstrapLauncher",
+            ),
+        ] {
+            assert!(diagnose(&warning).is_none(), "{warning}");
+            let text = format!("{FOLLOW_ON_522}\n\n{warning}");
+            assert!(diagnose_match(&text, None).is_none(), "{warning}");
+        }
+    }
+
+    const ARC_4M6E7E: &str =
+        include_str!("../tests/fixtures/crash-arc-4m6e7e-language-provider.log");
+    const ARC_APQQUU: &str =
+        include_str!("../tests/fixtures/crash-arc-apqquu-language-provider.log");
+    const VEINMINER: &str = "veinminer-neoforge-2.14.0+1.21.1.jar";
+    const VEINMINER_TITLE: &str =
+        "veinminer-neoforge-2.14.0+1.21.1.jar needs KotlinLangForge 1 or newer";
+
+    #[test]
+    fn forge_language_provider_errors_explain_both_player_crashes() {
+        let dir = tempfile::tempdir().unwrap();
+        for (log, title, detail, mods) in [
+            (
+                ARC_4M6E7E,
+                "Mods need language providers",
+                "Add Kotlin for Forge 5.10 or newer for NeoForge 1.21.1 to load the-broken-script-plus-1.1.0.jar. Add KotlinLangForge 1 or newer for NeoForge 1.21.1 to load veinminer-neoforge-2.14.0+1.21.1.jar.",
+                vec![
+                    "the-broken-script-plus-1.1.0.jar",
+                    "kotlinforforge",
+                    VEINMINER,
+                    "klf",
+                ],
+            ),
+            (
+                ARC_APQQUU,
+                VEINMINER_TITLE,
+                "Add KotlinLangForge 1 or newer for NeoForge 1.21.1.",
+                vec![VEINMINER, "klf"],
+            ),
+        ] {
+            let diagnosis = diagnose(log).unwrap();
+            assert_eq!(diagnosis.title, title);
+            assert_eq!(diagnosis.detail, detail);
+            assert_eq!(diagnosis.mods, mods);
+            assert_eq!(
+                crate::crash_conflicts::diagnose_exit_in(log, -1, dir.path()),
+                Some(diagnosis)
+            );
+
+            let (output, report) = log.split_once("---- Minecraft Crash Report ----").unwrap();
+            let report = format!("---- Minecraft Crash Report ----{report}");
+            let report = Report::build(
+                "1.21.1",
+                "NeoForge",
+                "A mod is for a different version",
+                &output.lines().collect::<Vec<_>>(),
+                &[],
+                Some(&report),
+                None,
+            );
+            assert_eq!(report.title, title);
+        }
+    }
+
+    #[test]
+    fn either_forge_language_provider_error_is_enough() {
+        for message in ["Missing language klf", "needs language provider klf:"] {
+            let line = ARC_APQQUU
+                .lines()
+                .find(|line| line.contains(message))
+                .unwrap();
+            let diagnosis = diagnose(line).unwrap();
+            assert_eq!(diagnosis.title, VEINMINER_TITLE);
+            assert_eq!(
+                diagnosis.detail,
+                "Install or update KotlinLangForge 1 or newer in this instance."
+            );
+
+            let crash = format!(
+                "{line}\n---- Minecraft Crash Report ----\njava.lang.NoSuchMethodError: example.missing()"
+            );
+            let (diagnosis, matched) = diagnose_match(&crash, None).unwrap();
+            assert_eq!(diagnosis.title, VEINMINER_TITLE);
+            assert_eq!(matched, line);
+        }
+    }
+
+    #[test]
+    fn forge_language_provider_names_and_report_context() {
+        let context = "Minecraft Version: 1.19.2\nLaunched Version: forge-43.4.0";
+        let diagnosis = diagnose(&format!(
+            "{context}\n[main/ERROR] Missing language scorge version [4,) wanted by Scala Mod.jar, found 3"
+        ))
+        .unwrap();
+        assert_eq!(diagnosis.title, "Scala Mod.jar needs Scorge 4 or newer");
+        assert_eq!(diagnosis.detail, "Add Scorge 4 or newer for Forge 1.19.2.");
+
+        for (id, name) in [
+            ("javafml", "JavaFML"),
+            ("lowcodefml", "lowcodefml"),
+            ("minecraft", "minecraft"),
+        ] {
+            let diagnosis = diagnose(&format!(
+                "Minecraft Version: 1.21.1\nIs Modded: Definitely; Client brand changed to 'neoforge'\nFailure message: Mod File example.jar needs language provider {id}:5 or above to load"
+            ))
+            .unwrap();
+            assert_eq!(
+                diagnosis.title,
+                format!("example.jar needs {name} 5 or newer")
+            );
+            assert_eq!(
+                diagnosis.detail,
+                format!(
+                    "Use a version of NeoForge for Minecraft 1.21.1 that includes {name} 5 or newer, or a compatible version of the mod."
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn early_forge_dependency_errors_outrank_follow_on_linkage_errors() {
+        let linkage =
+            "---- Minecraft Crash Report ----\njava.lang.NoSuchMethodError: example.missing()";
+        assert_eq!(
+            diagnose(linkage).unwrap().title,
+            "A mod is for a different version"
+        );
+        let mandatory = "Missing or unsupported mandatory dependencies";
+        let row = "Mod ID: 'jei', Requested by: 'example', Expected range: '[15,)', Actual version: '[MISSING]'";
+        for (error, title, matched) in [
+            (
+                r"net.neoforged.fml.ModLoadingException: Loading errors encountered:
+    - Mod File mods\Example Mod.jar needs language provider example_fml:2.3-beta or above to load",
+                "Example Mod.jar needs example_fml 2.3-beta or newer",
+                "Mod File",
+            ),
+            (
+                "Failure message: Mod File mods/example.jar needs language provider example_fml to load",
+                "example.jar needs example_fml",
+                "Mod File",
+            ),
+            (
+                "    net.minecraftforge.fml.ModLoadingException: Missing or unsupported mandatory dependencies",
+                "A required mod dependency is missing or incompatible",
+                mandatory,
+            ),
+            (
+                &format!(
+                    "[main/ERROR] [net.minecraftforge.fml.loading.ModSorter/LOADING]: {mandatory}:\n    {row}"
+                ),
+                "A mod needs jei",
+                row,
+            ),
+        ] {
+            let text = format!("{error}\n{linkage}");
+            let (d, evidence) = diagnose_match(&text, None).unwrap();
+            assert_eq!(d.title, title);
+            assert!(evidence.contains(matched), "{evidence}");
+        }
+    }
+
     #[test]
     #[ignore = "requires offline client logs from the diagnostics proof runs"]
     fn real_client_diagnostic_reports() {
@@ -5154,6 +6196,72 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
             report.title,
             "Game exited with code 77: mod.Example.quit(Example.java:12)"
         );
+    }
+
+    const NATIVE_77: &str = "[Arctic diagnostics] launch id=18f-1a-0 pid=4242 heap=512_MB; other game instance on this directory: pid 4100 (launch 18e-1a-0)
+[Arctic diagnostics] exit trace installed; pid=4242 launch=18f-1a-0; max heap=512 MB
+[main/WARN] [mixin/]: @Inject(@At(\"HEAD\")) Method foo in randommod.mixins.json from mod randommod was not found
+[Arctic diagnostics] process ended after 8100 ms; exit code 77 (0x0000004D; no known NTSTATUS name); pid=4242 launch=18f-1a-0; shutdown hook: did not run; window not opened";
+
+    #[test]
+    fn exit_77_without_hook_or_caller_is_unclear_not_a_mod() {
+        let d = unexplained_exit(NATIVE_77, 77).unwrap();
+        assert!(d.title.contains("cause is unclear"), "{}", d.title);
+        assert!(d.detail.contains("did not run"), "{}", d.detail);
+        assert!(d.detail.contains("before the game window opened"));
+        assert!(d.detail.contains("pid 4100"), "{}", d.detail);
+        assert!(d.detail.contains("512_MB"));
+        assert!(d.mods.is_empty());
+        assert!(!d.detail.contains("randommod"));
+        let dir = tempfile::tempdir().unwrap();
+        let routed = crate::crash_conflicts::diagnose_exit_in(NATIVE_77, 77, dir.path()).unwrap();
+        assert_eq!(routed.title, d.title);
+        let report = Report::build(
+            "26.2",
+            "fabric",
+            "",
+            &NATIVE_77.lines().collect::<Vec<_>>(),
+            &[],
+            None,
+            Some("exit code 77 (0x0000004D)"),
+        );
+        assert_eq!(report.title, d.title);
+        assert!(report.log.contains("Exit signals:"), "{}", report.log);
+        assert!(report.log.contains("pid 4242, launch id 18f-1a-0"));
+        assert!(report.log.contains("shutdown hook: did not run"));
+        assert!(report.log.contains("none recorded"));
+    }
+
+    #[test]
+    fn unclear_77_without_the_tracer_yields_to_a_real_diagnosis_and_trimmed_logs_keep_the_verdict()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let oom = "java.lang.OutOfMemoryError: Java heap space\nexit code 77";
+        let d = crate::crash_conflicts::diagnose_exit_in(oom, 77, dir.path()).unwrap();
+        assert!(!d.title.contains("unclear"), "{}", d.title);
+        let tail = "[Arctic diagnostics] process ended after 8100 ms; exit code 77 (0x0000004D); pid=1 launch=a; shutdown hook: did not run (x); window not opened";
+        assert_eq!(ShutdownHook::from_log(tail), ShutdownHook::DidNotRun);
+        assert!(unexplained_exit(tail, 77).is_some());
+    }
+
+    #[test]
+    fn exit_77_needs_the_missing_hook_and_caller_to_be_unclear() {
+        let ran = NATIVE_77.replace(
+            "[main/WARN]",
+            "[Arctic diagnostics] shutdown hook ran; pid=4242 launch=18f-1a-0\n[main/WARN]",
+        );
+        assert_eq!(ShutdownHook::from_log(&ran), ShutdownHook::Ran);
+        assert!(unexplained_exit(&ran, 77).is_none());
+        let caller = format!(
+            "{NATIVE_77}\n[Arctic diagnostics] exit caller other mod.Example.quit(Example.java:12)"
+        );
+        assert!(unexplained_exit(&caller, 77).is_none());
+        assert!(unexplained_exit(NATIVE_77, 1).is_none());
+        let bare = "exit code 77";
+        assert_eq!(ShutdownHook::from_log(bare), ShutdownHook::NotInstalled);
+        let d = unexplained_exit(bare, 77).unwrap();
+        assert!(d.detail.contains("tracer was not running"), "{}", d.detail);
+        assert!(!d.detail.contains("shutdown hook did not run"));
     }
 
     #[test]
@@ -5424,6 +6532,41 @@ USERNAME=someone
     }
 
     #[test]
+    fn damaged_vanilla_jar_remap_failure_requests_repair() {
+        let log = "java.lang.RuntimeException: error remapping game jars [C:\\Users\\p\\AppData\\Local\\ArcticLauncher\\shared\\versions\\1.21.11\\1.21.11.jar]\nCaused by: java.io.IOException: invalid manifest format (line 35012)\n\tat java.base/java.util.jar.Manifest.read(Manifest.java:1)\n\tat net.fabricmc.loader.impl.lib.tinyremapper.MetaInfFixer.transform(MetaInfFixer.java:1)\nIncomplete remapped file found!\nFabric is preparing JARs on first launch\n";
+        let diagnosis = diagnose(log).unwrap();
+        assert_eq!(diagnosis.title, "A game file was damaged");
+        assert!(diagnosis.repair);
+        assert!(diagnosis.detail.contains("next time you press Play"));
+        // Other remap failures stay unclaimed.
+        assert!(
+            damaged_game_jar_diagnosis(
+                "error remapping game jars [/x/versions/1/1.jar]\nOutOfMemory"
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn damaged_library_jar_without_a_path_requests_repair() {
+        let log = "[main/ERROR]: Could not execute entrypoint stage 'main' due to errors, provided by 'fabric-recipe-api-v1'!\njava.lang.RuntimeException: Failed to load class file for 'io.netty.util.internal.shaded.org.jctools.queues.QueueProgressIndicators'\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getRawClassByteArray(KnotClassDelegate.java:1)\nCaused by: java.util.zip.ZipException: ZipFile invalid LOC header (bad signature)\n\tat java.base/java.util.zip.ZipFile$ZipFileInputStream.initDataOffset(ZipFile.java:1)\njava.lang.ExceptionInInitializerError\nCaused by: java.lang.NoClassDefFoundError: Could not initialize class io.netty.buffer.ByteBufUtil\n";
+        let diagnosis = diagnose(log).unwrap();
+        assert_eq!(diagnosis.title, "A game file was damaged");
+        assert!(diagnosis.repair);
+        assert!(!diagnosis.title.contains("different version"));
+        assert!(!diagnosis.detail.contains("different version"));
+    }
+
+    #[test]
+    fn slimmed_out_loot_v3_is_not_blamed_on_a_missing_fabric_api() {
+        let log = "[main/ERROR]: Minecraft has crashed!\nnet.fabricmc.loader.impl.FormattedException: java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'example' at 'example.Main'!\nCaused by: java.lang.NoClassDefFoundError: net/fabricmc/fabric/api/loot/v3/LootTableEvents\n    at example.Main.onInitialize(Main.java:1)\nCaused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.loot.v3.LootTableEvents";
+        let diagnosis = diagnose(log).unwrap();
+        assert!(!diagnosis.detail.contains("missing or too old"));
+        assert!(!diagnosis.title.contains("needs Fabric API"));
+        assert!(diagnosis.detail.contains("Arctic restores"));
+    }
+
+    #[test]
     fn missing_loader_entrypoints_request_repair_before_the_loader_starts() {
         for (class, loader) in [
             ("net.fabricmc.loader.launch.knot.KnotClient", "Fabric"),
@@ -5637,6 +6780,24 @@ Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.even
     }
 
     #[test]
+    fn sodium_iris_mismatch_says_arctic_will_fix_it_but_vulkanmod_stays_a_removal() {
+        let iris = "[main/INFO] Reason: [NEG_HARD_DEP sodium 0.9.3+mc26.3 {breaks iris @ [<=1.12.0]}]\n\tMod 'Sodium' (sodium) 0.9.3+mc26.3 is incompatible with ...";
+        let fabric = "\t - Mod 'Sodium' (sodium) 0.9.3+mc26.3 is incompatible with version 1.12.0 or earlier of mod 'Iris' (iris), yet a conflicting version is present: 1.11.7+mc26.3!";
+        for log in [iris, fabric] {
+            let d = diagnose(log).unwrap();
+            assert_eq!(d.title, "Sodium and Iris versions don't match");
+            assert!(
+                d.detail.contains("Arctic will pick a compatible"),
+                "{}",
+                d.detail
+            );
+            assert!(!d.detail.contains("Remove one"), "{}", d.detail);
+        }
+        let d = diagnose(VULKAN_SODIUM_CONFLICT).unwrap();
+        assert!(d.detail.ends_with("Remove one of them."));
+    }
+
+    #[test]
     fn resolver_breaks_override_dependency_and_replacement_hints_without_english() {
         let resolver = VULKAN_SODIUM_CONFLICT.split_once("[main/ERROR]").unwrap().0;
         let reason = resolver.lines().nth(1).unwrap();
@@ -5780,6 +6941,51 @@ Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.even
             .unwrap();
             assert_eq!(d.title, expected_title);
             assert!(!d.detail.contains("update betterend to 1"));
+        }
+    }
+
+    #[test]
+    fn crash_525_does_not_repeat_the_loader_update() {
+        assert_eq!(
+            resolver_updates(CRASH_525),
+            [("fabricloader".into(), "0.20.1".into())]
+        );
+        let d = diagnose(CRASH_525).unwrap();
+        assert_eq!(d.title, "Fabric Loader is too old for these mods");
+        assert_eq!(d.fix, Some(Fix::UpdateLoader));
+        assert_eq!(
+            d.detail,
+            "Some mods need a newer Fabric Loader. Update it in the instance's settings (Loader), or remove those mods."
+        );
+    }
+
+    // Trimmed from the report's latest.log and initial output sections.
+    const CRASH_525: &str = "[17:06:59] [main/INFO]: Loading Minecraft 26.3 with Fabric Loader 0.19.5
+[17:07:00] [main/INFO]: Reason: [HARD_DEP rights_flying_discs 1.2 {depends fabricloader @ [>=0.20.1]}]
+[17:07:00] [main/INFO]: Fix: add [], remove [], replace [[fabricloader 0.19.5] -> add:fabricloader 0.20.1 ([[0.20.1,∞)])]
+[17:07:00] [main/ERROR]: Incompatible mods found!
+ - Replace mod 'Fabric Loader' (fabricloader) 0.19.5 with version 0.20.1 or later.
+ - Mod 'Right's Throwing Discs' (rights_flying_discs) 1.2 requires version 0.20.1 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.19.5!
+[17:07:00] [main/INFO] Fix: add [], remove [], replace [[fabricloader 0.19.5] -> add:fabricloader 0.20.1 ([[0.20.1,∞)])]
+[17:07:00] [main/ERROR] Incompatible mods found!
+ - Replace mod 'Fabric Loader' (fabricloader) 0.19.5 with version 0.20.1 or later.";
+
+    #[test]
+    fn crash_525_keeps_the_highest_other_mod_update_once() {
+        let log = format!(
+            "{CRASH_525}
+Fix: add [], remove [], replace [[example 0.8.0] -> add:example 0.9.0 ([[0.9.0,∞)])]
+Fix: add [], remove [], replace [[example 0.8.0] -> add:example 0.10.0 ([[0.10.0,∞)])]
+Fix: add [], remove [], replace [[example 0.8.0] -> add:example 0.10.0 ([[0.10.0,∞)])]
+Fix: add [], remove [], replace [[example 0.8.0] -> add:example 0.9.0 ([[0.9.0,∞)])]
+ - Replace mod 'Example Lib' (example) 0.8.0 with version 0.10.0 or later."
+        );
+        // Both the resolver fallback and the explicit loader rule preserve other updates.
+        for log in [log.clone(), log.replace("Right's", "Rights")] {
+            let d = diagnose(&log).unwrap();
+            assert_eq!(d.title, "Fabric Loader is too old for these mods");
+            let (_, suffix) = d.detail.split_once(" Also update ").unwrap();
+            assert_eq!(suffix, "Example Lib to 0.10.0.");
         }
     }
 
@@ -6231,6 +7437,22 @@ Caused by: java.lang.RuntimeException: java.lang.ClassNotFoundException: [Ljava.
     }
 
     #[test]
+    fn arctic_proxy_hook_target_missing_on_fabric_1_20_is_not_blamed_on_networking_api() {
+        // Crashes 806/857: Connection.connect (method_52271) does not exist on 1.20 (1.20.1 and later have it).
+        let text = "[main/INFO] (FabricLoader) Loading Minecraft 1.20 with Fabric Loader 0.16.10
+[main/INFO] (FabricLoader) Loading 40 mods: arctic@0.6.15, fabric-networking-api-v1@4.0.9+1.20
+[main/ERROR] (FabricLoader/Mixin) Mixin apply for mod arctic failed arctic.mixins.json:ConnectionProxyMixin from mod arctic -> net.minecraft.class_2535: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException @WrapOperation annotation on arctic$proxyHandshake could not find any targets matching 'method_52271' in net.minecraft.class_2535. Using refmap arctic.refmap.json
+org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: @WrapOperation annotation on arctic$proxyHandshake could not find any targets matching 'method_52271' in net.minecraft.class_2535 [PREINJECT Applicator Phase -> arctic.mixins.json:ConnectionProxyMixin from mod arctic -> Prepare Injections -> handler$zzz000$arctic$proxyHandshake]
+    at org.spongepowered.asm.mixin.transformer.MixinApplicatorStandard.apply(MixinApplicatorStandard.java:300)
+    at net.fabricmc.fabric.mixin.networking.client.ClientConnectionMixin (fabric-networking-api-v1.mixins.json)";
+        let d = diagnose(text).unwrap();
+        assert_eq!(d.mods, ["arctic"], "{d:?}");
+        assert!(!d.title.contains("networking"), "{d:?}");
+        assert!(d.title.contains("proxy hook"), "{d:?}");
+        assert!(d.detail.contains("launcher bug"), "{d:?}");
+    }
+
+    #[test]
     fn forge_295_mixin_owner_wins_over_triggering_mods() {
         let failure = "org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError
 Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Redirector superbaddon$modifyExplosionKnockbackForce(Lnet/minecraft/world/entity/LivingEntity;D)D in superbaddon.mixins.json:CustomExplosionMixin failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap superbaddon.refmap.json";
@@ -6363,6 +7585,112 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert_eq!(title(&log), "Minecraft ran out of memory");
     }
 
+    const SHARED_LOG_LIMIT: usize = 300 * 1024;
+    const ANONYMOUS_PC: Own = Own {
+        home: None,
+        user: None,
+    };
+
+    #[test]
+    fn shared_log_collapses_tick_spam_before_applying_the_cap() {
+        let mods: String = (0..187)
+            .map(|i| format!("  mod_{i}: A long mod display name with its version and entrypoint information\n"))
+            .collect();
+        let startup = format!("[16:35:00] Java 21, GL renderer loaded, 187 mods\n{mods}");
+        let error = "[16:35:01] [Render thread/ERROR]: Shader failed\n";
+        let message = " [Server thread/INFO] [STDOUT/]: [net.thebrokenscript.plus.procedures.BrokenSunEventProcedure:tryAdvanceDay:33]: [TBS PLUS] Initialized day tracker: 0\n";
+        let log = format!(
+            "{startup}{error}[16:35:02]{message}{}",
+            format!("[16:37:25]{message}").repeat(1907)
+        );
+        assert!(log.len() > SHARED_LOG_LIMIT);
+        assert_eq!(
+            shared_log(&log, SHARED_LOG_LIMIT, &ANONYMOUS_PC),
+            format!(
+                "{startup}{error}[16:35:02]{message}... repeated 1907 more times (until 16:37:25)\n"
+            )
+        );
+    }
+
+    #[test]
+    fn shared_log_collapses_short_blocks_and_preserves_a_partial_repeat() {
+        for width in 2..=4 {
+            let block: String = (0..width).map(|i| format!("message {i}\r\n")).collect();
+            let first = block.replace("message", "[16:35:02] message");
+            let later = block.replace("message", "[16:35:03] message");
+            let partial = "[16:35:04] message 0";
+            let log = format!("{first}{later}{later}{partial}");
+            assert_eq!(
+                shared_log(&log, SHARED_LOG_LIMIT, &ANONYMOUS_PC),
+                format!(
+                    "{first}... preceding {width} lines repeated 2 more times (until 16:35:03)\r\n{partial}"
+                )
+            );
+        }
+        assert_eq!(
+            shared_log("same\nsame", SHARED_LOG_LIMIT, &ANONYMOUS_PC),
+            "same\n... repeated 1 more times"
+        );
+    }
+
+    #[test]
+    fn shared_log_keeps_complete_head_and_tail_lines_within_the_cap() {
+        let log: String = (0..8_000)
+            .map(|i| format!("{i:04} {}\n", "line content ".repeat(5)))
+            .collect();
+        let sent = shared_log(&log, SHARED_LOG_LIMIT, &ANONYMOUS_PC);
+        let (head, rest) = sent.split_once("--- ").unwrap();
+        let (size, tail) = rest.split_once(" KB cut from the middle ---\n").unwrap();
+        assert!(sent.len() <= SHARED_LOG_LIMIT);
+        assert!((59 * 1024..=60 * 1024).contains(&head.len()));
+        assert!(head.ends_with('\n') && log.starts_with(head));
+        assert!(log.ends_with(tail));
+        assert_eq!(log.as_bytes()[log.len() - tail.len() - 1], b'\n');
+        assert_eq!(
+            size.parse::<usize>().unwrap(),
+            (log.len() - head.len() - tail.len()).div_ceil(1024)
+        );
+    }
+
+    #[test]
+    fn shared_log_preserves_small_logs_without_repeats() {
+        let log = "[16:35:00] Java 21\r\n[16:35:01] GL renderer loaded\r\n[bad time] An error";
+        assert_eq!(shared_log(log, log.len(), &ANONYMOUS_PC), log);
+        assert_eq!(scrubbed_shared_log("", SHARED_LOG_LIMIT), "");
+    }
+
+    #[test]
+    fn shared_log_scrubs_both_ends_before_cutting_and_keeps_distinct_lines() {
+        let own = Own {
+            home: Some(r"C:\Users\PlayerName".into()),
+            user: Some("PlayerName".into()),
+        };
+        let startup = "Started at C:\\Users\\PlayerName\\games\n";
+        let middle: String = (0..100).map(|i| format!("Loading mod {i}\n")).collect();
+        let tail = "--accessToken\nfirst_private_access_token\n--accessToken\nsecond_private_access_token\nPlayerName left";
+        let sent = shared_log(&format!("{startup}{middle}{tail}"), 240, &own);
+        assert!(sent.starts_with("Started at <home>\\games\n"));
+        assert!(sent.contains("cut from the middle"));
+        assert!(sent.ends_with("--accessToken\n<hidden>\n--accessToken\n<hidden>\n<user> left"));
+    }
+
+    #[test]
+    fn shared_log_is_utf8_safe_even_for_tiny_caps_and_long_lines() {
+        let log = format!("起動\n{}\nエラー", "界".repeat(100));
+        for max in 0..=log.len() {
+            let sent = shared_log(&log, max, &ANONYMOUS_PC);
+            assert!(sent.len() <= max);
+            assert!(!sent.contains('\u{fffd}'));
+        }
+        let sent = shared_log(&log, 60, &ANONYMOUS_PC);
+        assert!(sent.starts_with("起動\n"));
+        assert!(sent.ends_with("エラー"));
+        let single_line = "界".repeat(100);
+        let sent = shared_log(&single_line, 42, &ANONYMOUS_PC);
+        assert!(sent.ends_with('界'));
+        assert!(sent.len() <= 42);
+    }
+
     #[test]
     fn reports_lose_what_is_personal() {
         let own = Own {
@@ -6419,6 +7747,45 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert!(report.log.contains("other.json:OtherItemMixin"));
         assert!(report.log.len() < 48 * 1024);
         assert!(!report.log.contains("Launched Version 26.3"));
+    }
+
+    #[test]
+    fn reports_list_the_instance_mod_files_for_any_loader() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["b-mod-1.2.3.4.jar", "A-forge-1.8.9.JAR", "off.jar.disabled"] {
+            std::fs::write(dir.path().join(name), []).unwrap();
+        }
+        std::fs::create_dir(dir.path().join("folder.jar")).unwrap();
+        let files = instance_mod_files(dir.path());
+        assert_eq!(files, "A-forge-1.8.9.JAR\nb-mod-1.2.3.4.jar\n");
+        assert_eq!(instance_mod_files(&dir.path().join("missing")), "");
+
+        // A Forge 1.8.9 game that died without printing anything still names its mods.
+        let build = |mods| {
+            Report::build_with_run(
+                "1.8.9",
+                "Forge",
+                "unknown",
+                &[],
+                &[],
+                None,
+                ReportRun {
+                    mods,
+                    ..Default::default()
+                },
+            )
+        };
+        let log = build(Some(files.as_str())).log;
+        assert!(log.contains(&format!("---- instance mods (file names) ----\n{files}")));
+        assert!(!build(Some("")).log.contains("instance mods"));
+        assert!(!build(None).log.contains("instance mods"));
+
+        let many: String = (0..400).map(|i| format!("mod-{i}-1.0.0.jar\n")).collect();
+        let log = build(Some(many.as_str())).log;
+        assert!(
+            log.contains("---- instance mods (gzip+base64; decoded lines are file names) ----")
+        );
+        assert!(log.len() < 48 * 1024);
     }
 
     #[test]
@@ -6754,7 +8121,15 @@ mod native_tests {
     fn native_modules_and_existing_crash_documents() {
         for code in [0xC0000005u32, 0xC0000409, 0xC0000374, 0xC000001D] {
             let text = format!("exit code {} (0x{code:08X})", code as i32);
-            assert!(diagnose(&text).unwrap().title.contains("native code"));
+            let d = diagnose(&text).unwrap();
+            assert!(d.title.contains("native code"));
+            let heap = code == 0xC0000374;
+            assert_eq!(d.title.contains("Windows heap corruption"), heap);
+            assert_eq!(d.detail.contains("heap corruption, 0xC0000374"), heap);
+            assert_eq!(
+                exit_description(code as i32).contains("STATUS_HEAP_CORRUPTION"),
+                heap
+            );
             for (module, advice) in [
                 ("nvoglv64.dll", "graphics driver"),
                 ("atio6axx.dll", "graphics driver"),

@@ -1,6 +1,7 @@
 //! Application state and event handling. Layout lives in `ui/`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -17,7 +18,7 @@ use arctic_core::launch::logparse::{Level, LogLine};
 use arctic_core::profiles::ProfileStore;
 use arctic_core::settings::{Settings, ThemeMode};
 use arctic_core::storage::DataDirs;
-use arctic_core::update::UpdateInfo;
+use arctic_core::update::{UpdateChannel, UpdateInfo};
 use arctic_core::versions::{self, VersionManifest};
 use eframe::egui;
 
@@ -178,6 +179,9 @@ pub struct ArcticApp {
     /// Instances tab state (pages, mod browser, create dialog).
     pub(crate) inst: InstancesUi,
     pub(crate) update: UpdateState,
+    /// Whether the active account may pick the internal update channel: the account id asked
+    /// about, and the answer (`None` while asking or when the server couldn't be reached).
+    pub(crate) internal_channel: Option<(String, Option<bool>)>,
     /// The required-update overlay's countdown (while one is pending).
     pub(crate) required_prompt: Option<crate::ui::RequiredPrompt>,
     /// "What's new" after an update, once its notes arrived.
@@ -190,6 +194,7 @@ pub struct ArcticApp {
     pub(crate) runs: crate::runs::Runs,
     pub(crate) launcher_log: Vec<LogLine>,
     pub(crate) launcher_log_seen: u64,
+    pub(crate) launcher_archive: Option<(PathBuf, Vec<LogLine>)>,
     /// Filtered line indices for the Logs tab, and what they were built for.
     pub(crate) log_cache: Option<(crate::ui::LogViewKey, Vec<usize>)>,
     pub(crate) log_source: LogSource,
@@ -286,6 +291,24 @@ impl ArcticApp {
         );
         bridge.set_voice(voice.clone());
         tasks.load_manifest();
+        // Use the instances already loaded for this profile. The cached manifest
+        // supplies the default only if Play has no saved selection yet.
+        let prefetch_dirs = dirs.clone();
+        let instances: Vec<_> = std::iter::once(&data.instance)
+            .chain(&data.custom_instances)
+            .cloned()
+            .collect();
+        let selected_game = data.settings.last_version.clone();
+        std::thread::spawn(move || {
+            let game = selected_game.or_else(|| {
+                VersionManifest::cached(&prefetch_dirs).map(|manifest| manifest.latest.release)
+            });
+            arctic_core::launch::prefetch_fabric_loaders(
+                &prefetch_dirs,
+                &instances,
+                game.as_deref(),
+            );
+        });
         // A game that crashed or was killed leaves its unfinished replay recording
         // behind: clear them (nothing the launcher started is running yet).
         let sweep_dirs = dirs.clone();
@@ -298,7 +321,11 @@ impl ArcticApp {
         let update =
             if data.settings.check_updates_on_start && !arctic_core::update::managed_by_flatpak() {
                 // Once the window is up, so the check doesn't slow down opening the launcher.
-                tasks.check_update_after(data.settings.update_channel, START_UPDATE_CHECK_DELAY);
+                tasks.check_update_after(
+                    data.settings.update_channel,
+                    data.accounts.active().cloned(),
+                    START_UPDATE_CHECK_DELAY,
+                );
                 UpdateState::Checking
             } else {
                 UpdateState::Idle
@@ -364,7 +391,7 @@ impl ArcticApp {
             tab_history: Vec::new(),
             accounts: AccountStore::default(),
             faces: HashMap::new(),
-            instance: Instance::vanilla_default(),
+            instance: Instance::arctic_default(),
             manifest: ManifestState::Loading,
             add_account: AddAccount::Closed,
             remove_confirm: None,
@@ -376,6 +403,7 @@ impl ArcticApp {
             profile_dialog: ProfileDialog::Closed,
             inst: InstancesUi::default(),
             update,
+            internal_channel: None,
             required_prompt: None,
             whats_new: None,
             toasts,
@@ -384,6 +412,7 @@ impl ArcticApp {
             runs: crate::runs::Runs::default(),
             launcher_log: Vec::new(),
             launcher_log_seen: 0,
+            launcher_archive: None,
             log_cache: None,
             log_source: LogSource::Launcher,
             log_min_level: Level::Debug,
@@ -443,6 +472,15 @@ impl ArcticApp {
 
     fn updated_toast(&mut self) {
         let current = arctic_core::APP_VERSION;
+        if arctic_core::update::is_internal_build() {
+            // No GitHub release page to point at.
+            self.toasts.push(
+                Kind::Success,
+                tf!("tasks.updated_to_arctic_launcher", current = current),
+                String::new(),
+            );
+            return;
+        }
         self.toasts.push_with_action(
             Kind::Success,
             tf!("tasks.updated_to_arctic_launcher", current = current),
@@ -810,9 +848,10 @@ impl ArcticApp {
         let ManifestState::Ready(manifest) = &self.manifest else {
             return;
         };
-        // Vanilla follows the Play-tab version; custom instances pin theirs.
+        // Arctic follows the Play-tab version; custom instances pin theirs (one without, a
+        // pure-vanilla default kept from before Arctic with no version picked yet, follows it too).
         let instance = self.selected_instance().clone();
-        let version_id = if instance.is_default() {
+        let version_id = if instance.is_default() || instance.version.is_none() {
             self.settings.last_version.clone()
         } else {
             instance.version.clone()
@@ -1150,9 +1189,10 @@ impl ArcticApp {
                     (*done, *total) = (p.bytes_done, p.bytes_total);
                 }
             }
-            Event::AccountRefreshed(account) => {
-                self.accounts.upsert(account);
-                self.save_accounts();
+            Event::AccountRefreshed { previous, fresh } => {
+                if self.accounts.replace_refreshed(&previous, fresh) {
+                    self.save_accounts();
+                }
             }
             Event::Launched(id, result) => {
                 let result = result.map(|(game, log_file, version, java)| {
@@ -1233,6 +1273,11 @@ impl ArcticApp {
             | Event::ModGalleryImage(..)) => self.on_instances_event(e, ctx),
             Event::Share(id, event) => self.on_share_event(id, event),
             Event::WorldsDone(id, result) => self.on_worlds_done(id, result),
+            Event::OfflineLaunch => self.toasts.push(
+                crate::toasts::Kind::Info,
+                t!("tasks.offline"),
+                t!("tasks.offline_launch_hint"),
+            ),
             Event::PickerMissing => self.toasts.push(
                 crate::toasts::Kind::Error,
                 t!("tasks.no_file_picker_on_this_system"),
@@ -1264,6 +1309,7 @@ impl ArcticApp {
             Event::ChatSent(result) => self.on_chat_sent(result),
             Event::ChatImage(id, result) => self.on_chat_image(ctx, id, result),
             Event::ChatNew(after, result) => self.on_chat_new(after, result),
+            Event::PublicServerIcon(address, png) => self.on_public_server_icon(ctx, address, png),
             Event::PublicServers(list) => self.on_public_servers(list),
             Event::ServerSubmitted(result) => self.on_server_submitted(result),
             Event::Bedrock(e) => self.on_bedrock_event(e),
@@ -1314,10 +1360,22 @@ impl ArcticApp {
             | Event::ArcticLookSaved(..)
             | Event::ArcticCatalog(..)
             | Event::CapeFile(..)
+            | Event::CapeGif(..)
             | Event::OptifineCape(..)
             | Event::Gallery(..)
             | Event::GalleryTaken(..)
-            | Event::GalleryDone(..)) => self.on_skins_event(e),
+            | Event::GalleryDone(..)
+            | Event::GalleryShared(..)
+            | Event::GalleryReview(..)
+            | Event::CapeGallery(..)
+            | Event::CapeGalleryTextures(..)
+            | Event::CapeGalleryTaken(..)
+            | Event::CapeGalleryReported(..)
+            | Event::CapeGalleryShared(..)
+            | Event::CapeGalleryReview(..)
+            | Event::CapePngSaved(..)
+            | Event::CapeMakerFile(..)
+            | Event::CapeMakerBuilt(..)) => self.on_skins_event(e),
             Event::CrashReportSent(result) => match result {
                 Ok(()) => self.toasts.push(
                     Kind::Success,
@@ -1334,12 +1392,55 @@ impl ArcticApp {
             }
             Event::LogSent(result) => self.on_log_sent(result, ctx),
             Event::UpdateChecked(result) => self.on_update_checked(result),
+            Event::InternalChannel(id, allowed) => self.on_internal_channel(id, allowed),
             Event::ProxyTested(proxy, result) => self.on_proxy_tested(proxy, result),
             Event::UpdateInstalled(result) => self.on_update_installed(result),
             // The update thread installed one while the launcher was open.
             Event::UpdateApplied(required) => self.update = UpdateState::Installed { required },
             Event::ReleaseNotes(result) => self.on_release_notes(result),
         }
+    }
+
+    /// Ask once per launch, and again when the active account changes, whether it may use the
+    /// internal update channel (the settings offer it only then).
+    fn probe_internal_channel(&mut self) {
+        if arctic_core::update::managed_by_flatpak() {
+            return;
+        }
+        let Some(account) = self.accounts.active() else {
+            return;
+        };
+        if self
+            .internal_channel
+            .as_ref()
+            .is_some_and(|(id, _)| id == &account.id)
+        {
+            return;
+        }
+        self.internal_channel = Some((account.id.clone(), None));
+        self.tasks.probe_internal_channel(account.clone());
+    }
+
+    fn on_internal_channel(&mut self, id: String, allowed: Option<bool>) {
+        let Some((asked, answer)) = &mut self.internal_channel else {
+            return;
+        };
+        if *asked != id {
+            return;
+        }
+        *answer = allowed;
+        // Lost the tester role (or another account): quietly back on stable.
+        if allowed == Some(false) && self.settings.update_channel == UpdateChannel::Internal {
+            log::info!("internal updates aren't available to this account; channel set to stable");
+            self.settings.update_channel = UpdateChannel::Stable;
+            self.persist_settings();
+        }
+    }
+
+    /// The settings offer the internal channel.
+    pub(crate) fn internal_channel_offered(&self) -> bool {
+        self.settings.update_channel == UpdateChannel::Internal
+            || matches!(self.internal_channel, Some((_, Some(true))))
     }
 
     fn on_update_checked(&mut self, result: Result<Option<UpdateInfo>, String>) {
@@ -1470,6 +1571,7 @@ impl eframe::App for ArcticApp {
             self.purge_world_trash();
         }
         ctx.request_repaint_after(WORLD_PURGE_EVERY.saturating_sub(self.world_purge_at.elapsed()));
+        self.probe_internal_channel();
         crate::auto_update::sync(
             self.settings.auto_install_updates,
             self.settings.restart_hidden_for_updates,
@@ -1538,7 +1640,7 @@ impl eframe::App for ArcticApp {
             let tab = match std::env::var("ARCTIC_DEVSHOT_PAGE").as_deref() {
                 Ok("app-settings") => Some(Tab::Settings),
                 Ok("about") => Some(Tab::About),
-                Ok("skins" | "gallery") => Some(Tab::Skins),
+                Ok("skins" | "gallery" | "cape-gallery" | "capes-gallery") => Some(Tab::Skins),
                 _ => None,
             };
             if let Some(tab) = tab.filter(|t| *t != self.tab) {

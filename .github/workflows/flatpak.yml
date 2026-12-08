@@ -32,6 +32,21 @@ jobs:
           "$CARGO_TARGET_DIR/release/arctic-launcher" --write-icon flatpak-input/icon.png 256
           python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"])' > flatpak-input/version.txt
           git log -1 --format=%cs > flatpak-input/date.txt
+      # Release client jars have no self-tests. The game checks run on a test flavour (self-test client
+      # pack plus a CLI that reads it); it is only used by test.sh and never packaged or published.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Build game test flavour
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x mod/gradlew
+          mkdir -p flatpak-input/game-test
+          python3 mod/build.py 1.21.11 1.21.4 26.3 1.8.9 --jobs 3 --scenes-pack "$PWD/flatpak-input/game-test/arctic-client.pack"
+          ARCTIC_DEV_PACK=1 CARGO_TARGET_DIR="$HOME/arctic-target-game-test" cargo build --locked --release -p arctic-cli
+          cp "$HOME/arctic-target-game-test/release/arctic" flatpak-input/game-test/arctic
       - uses: actions/upload-artifact@v4
         with:
           name: flatpak-native
@@ -64,7 +79,7 @@ jobs:
           unset PRIVATE_KEY
           key=$(gpg --show-keys --with-colons packaging/flatpak/public-key.gpg | awk -F: '$1=="fpr" {print $10; exit}')
           bash packaging/flatpak/build.sh flatpak-input flatpak-output https://brksfrb.github.io/arctic-launcher "$key"
-          bash packaging/flatpak/test.sh flatpak-output "$key"
+          bash packaging/flatpak/test.sh flatpak-output "$key" flatpak-input/game-test
       - uses: actions/upload-artifact@v4
         if: always()
         with:

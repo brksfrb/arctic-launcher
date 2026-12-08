@@ -206,7 +206,7 @@ fn parse_version(v: &str) -> Option<(Vec<u64>, bool)> {
     nums.map(|n| (n, pre))
 }
 
-fn compare(a: &str, b: &str) -> Option<Ordering> {
+pub(crate) fn compare(a: &str, b: &str) -> Option<Ordering> {
     let ((mut x, px), (mut y, py)) = (parse_version(a)?, parse_version(b)?);
     let n = x.len().max(y.len());
     x.resize(n, 0);
@@ -589,6 +589,9 @@ pub fn refine(base: Option<Diagnosis>, text: &str, mods: &[InstalledMod]) -> Opt
     if let Some((runtime, _)) = crate::crash::runtime_diagnosis(text) {
         return Some(runtime);
     }
+    if let Some((dependency, _)) = crate::crash::forge_dependency_diagnosis(text) {
+        return Some(dependency);
+    }
     if let Some((registry, _)) = crate::crash::registry_sync_diagnosis(text) {
         return Some(registry);
     }
@@ -843,6 +846,16 @@ pub(crate) fn diagnose_mixin(text: &str, mods: &[InstalledMod]) -> Option<Diagno
         .or_else(|| owner.map(|m| m.id.as_str()))
         .or_else(|| failure.config.map(mixin_config_stem))?;
     let name = owner.map_or(if id == "modmenu" { "Mod Menu" } else { id }, |m| &m.name);
+    if id == "arctic" && failure.line.contains("ConnectionProxyMixin") {
+        // Arctic's own proxy hook missed its target (Connection.connectToServer on 1.20,
+        // connect/method_52271 from 1.20.1). Not a mod conflict, and not the networking API that also
+        // changes the connection class.
+        return Some(Diagnosis::new(
+            "Arctic's proxy hook failed to change the game",
+            "Arctic's own server-proxy hook doesn't fit this Minecraft version. This is a launcher bug, not a mod conflict. Update Arctic, or report this crash.",
+            vec![id.to_owned()],
+        ));
+    }
     if let Some(clash) = redirect_clash(text, &failure, mods) {
         return Some(clash);
     }
@@ -1092,6 +1105,14 @@ pub fn diagnose_exit_in_with_java(
     if let Some((disk_full, _)) = crate::crash::disk_full_diagnosis(text) {
         return Some(disk_full);
     }
+    // The hook never ran: the JVM did not exit through Java, so a logged mod error is not the cause.
+    // Without the tracer that proves nothing, so a real diagnosis outranks "unclear" then.
+    let unclear = crate::crash::unexplained_exit(text, code);
+    if unclear.is_some()
+        && crate::crash::ShutdownHook::from_log(text) == crate::crash::ShutdownHook::DidNotRun
+    {
+        return unclear;
+    }
     let mods = scan(mods_dir);
     let diagnosis = if crate::crash::vanilla_crash_save_failed(text, code).is_some() {
         let cause = crate::crash::captured_vanilla_crash(text)
@@ -1103,6 +1124,7 @@ pub fn diagnose_exit_in_with_java(
             crate::crash::exit_description(code)
         );
         diagnose_with_mods(&with_exit, mods_dir, &mods, java)
+            .or_else(|| unclear.clone())
             .or_else(|| crate::crash::silent_exit(text, code))
     };
     let diagnosis = match diagnosis {

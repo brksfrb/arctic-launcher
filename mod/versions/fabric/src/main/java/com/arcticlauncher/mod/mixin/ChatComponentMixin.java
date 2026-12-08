@@ -71,34 +71,52 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 		//#endif
 	}
 
+	/**
+	 * One slice of putting the saved chat back (the disk was read in the background; at most one batch of
+	 * lines per call). Each batch is older than the lines already in the chat, so it goes to the far end.
+	 */
 	@Unique
 	private void arctic$restore() {
 		com.arcticlauncher.client.feature.PersistentChat history = ArcticClient.persistentChat();
-		if (history == null || history.restoring()) return;
+		if (history == null || history.restoring() || arctic$loading) return;
 		final ChatComponent chat = (ChatComponent) (Object) this;
+		int scroll = chatScrollbarPos;
+		boolean unread = newMessageSinceScroll;
+		int messagesBefore = allMessages.size();
+		int linesBefore = trimmedMessages.size();
 		arctic$loading = true;
 		try {
-			history.restore(new com.arcticlauncher.client.feature.PersistentChat.View() {
+			history.restoreStep(new com.arcticlauncher.client.feature.PersistentChat.View() {
 				public void message(String text, long time) {
 					arctic$add(com.arcticlauncher.mod.ChatHistoryText.decode(text));
 				}
-				public void sent(String text) {
+				public void sent(String text, int index) {
 					// Populate up-arrow history directly: newer games also write command history
-					// from addRecentChat, which must not run while restoring.
-					chat.getRecentChat().add(text);
+					// from addRecentChat, which must not run while restoring. Lines sent before the saved
+					// ones arrived are newer, so the saved ones go in at the old end.
+					java.util.List<String> recent = chat.getRecentChat();
+					recent.add(Math.min(index, recent.size()), text);
 				}
 			});
 		} finally {
 			arctic$loading = false;
+			java.util.Collections.rotate(allMessages, -(allMessages.size() - messagesBefore));
+			java.util.Collections.rotate((List) trimmedMessages, -(trimmedMessages.size() - linesBefore));
+			arctic$loadedLines += trimmedMessages.size() - linesBefore;
+			chatScrollbarPos = scroll;
+			newMessageSinceScroll = unread;
 		}
-		arctic$loadedLines = trimmedMessages.size();
 	}
 
 	/** Scrolled near the top of what is loaded: read the next older page from the log and put it above. */
 	@Inject(method = "scrollChat", at = @At("RETURN"))
-	private void arctic$older(CallbackInfo ci) {
+	//#if MC >= 1.18
+	private void arctic$older(int amount, CallbackInfo ci) {
+	//#else
+	private void arctic$older(double amount, CallbackInfo ci) {
+	//#endif
 		com.arcticlauncher.client.feature.PersistentChat history = ArcticClient.persistentChat();
-		if (history == null || arctic$loading || history.restoring() || !history.hasOlder()
+		if (amount <= 0 || history == null || arctic$loading || history.restoring() || !history.hasOlder()
 				|| trimmedMessages.size() - chatScrollbarPos > getLinesPerPage() * 3) {
 			return;
 		}
@@ -115,7 +133,7 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 				public void message(String text, long time) {
 					arctic$add(com.arcticlauncher.mod.ChatHistoryText.decode(text));
 				}
-				public void sent(String text) {}
+				public void sent(String text, int index) {}
 			});
 			java.util.Collections.rotate(allMessages, -(allMessages.size() - messagesBefore));
 			java.util.Collections.rotate((List) trimmedMessages, -(trimmedMessages.size() - linesBefore));
@@ -226,10 +244,17 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 		ClientConfig c = ArcticClient.config();
 		if (c != null && c.chatKeep) {
 			ci.cancel();
-		} else if (ArcticClient.persistentChat() != null) {
-			// The lines are gone for good: the log is not scrolled back into an emptied chat.
-			arctic$loadedLines = 0;
-			ArcticClient.persistentChat().stopPaging();
+		}
+	}
+
+	@Inject(method = "clearMessages", at = @At("RETURN"))
+	private void arctic$resetHistoryAfterClear(CallbackInfo ci) {
+		arctic$loadedLines = 0;
+		com.arcticlauncher.client.feature.PersistentChat history = ArcticClient.persistentChat();
+		if (history != null) {
+			history.resetAfterGameClear();
+			// A stale scroll offset lets incoming messages trigger vanilla's scroll adjustment.
+			((ChatComponent) (Object) this).resetChatScroll();
 		}
 	}
 
@@ -274,7 +299,6 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			at = @At("HEAD"),
 			argsOnly = true)
 	private Component arctic$chat(Component message) {
-		arctic$restore();
 		com.arcticlauncher.client.FreezeWatchdog.note("chat line, chars", // i18n-ignore: diagnostics
 				 message.getString().length());
 		// Blank lines (a server clearing the chat) stay plain: no stack, timestamp, mention or archive entry.

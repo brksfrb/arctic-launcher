@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use arctic_core::instances::{FolderChange, Instance};
 use arctic_core::storage::RootSource;
-use arctic_core::storage::location::{self, Target};
+use arctic_core::storage::location::{self, GameFolder, MoveOutcome, Target};
 use eframe::egui::{self, Id, Modal, RichText};
 
 use super::dialogs::dialog_frame;
@@ -18,8 +18,8 @@ use crate::toasts::Kind;
 use crate::widgets;
 use crate::{t, tf};
 const DIALOG_WIDTH: f32 = 460.0;
-/// Made inside a picked folder that already holds other things.
-const OWN_FOLDER: &str = "Arctic Launcher";
+/// Instances listed in a dialog before "and N more".
+const LISTED: usize = 5;
 
 #[derive(Default)]
 pub struct StorageUi {
@@ -31,8 +31,20 @@ pub struct StorageUi {
 
 enum Dialog {
     Check(Checked),
-    Moving { to: PathBuf, done: u64, total: u64 },
-    Failed(String),
+    Moving {
+        to: PathBuf,
+        done: u64,
+        total: u64,
+    },
+    /// The move to `to` failed with `error`; nothing was lost and it can be continued.
+    Failed {
+        to: PathBuf,
+        error: String,
+        /// Bytes the move copies (counted once, before it started).
+        size: u64,
+    },
+    /// Copying or changing the location failed outside a move (using existing files).
+    Problem(String),
 }
 
 /// Switching an instance's game folder.
@@ -55,7 +67,7 @@ fn note(ui: &mut egui::Ui, p: &Palette, text: impl Into<String>) {
 }
 
 impl ArcticApp {
-    fn root_source(&mut self) -> RootSource {
+    pub(crate) fn root_source(&mut self) -> RootSource {
         let dirs_root = self.dirs.root().to_path_buf();
         // Screenshots run on a throwaway folder (ARCTIC_DATA_DIR): show it as the usual one,
         // and with `dialog` also the move dialog for a folder next to it.
@@ -142,33 +154,6 @@ impl ArcticApp {
         }
     }
 
-    /// First start: where the files go (optional; the usual folder is fine for most).
-    pub(crate) fn storage_choice(&mut self, ui: &mut egui::Ui, p: &Palette) {
-        if !self.root_source().movable() {
-            return;
-        }
-        ui.add_space(18.0);
-        ui.label(RichText::new(t!("settings.where_arctic_keeps_its_files")).color(p.text));
-        note(
-            ui,
-            p,
-            t!("settings.game_files_java_and_your_worlds_another"),
-        );
-        ui.label(path_text(p, self.dirs.root()));
-        ui.add_space(4.0);
-        if widgets::button(
-            ui,
-            p,
-            Some(Icon::Import),
-            t!("settings.change_folder"),
-            false,
-        )
-        .clicked()
-        {
-            self.tasks.storage_pick(self.dirs.root().to_path_buf());
-        }
-    }
-
     pub(crate) fn on_storage_event(&mut self, event: StorageEvent, ctx: &egui::Context) {
         match event {
             StorageEvent::Checked(checked) => self.storage.dialog = Some(Dialog::Check(checked)),
@@ -181,10 +166,19 @@ impl ArcticApp {
                 }
             }
             StorageEvent::Moved(Ok(())) => {
-                self.storage.dialog = None;
-                self.restart_after_update(ctx);
+                let to = match self.storage.dialog.take() {
+                    Some(Dialog::Moving { to, .. }) => to,
+                    _ => PathBuf::new(),
+                };
+                self.restart_after_move(ctx, &to);
             }
-            StorageEvent::Moved(Err(e)) => self.storage.dialog = Some(Dialog::Failed(e)),
+            StorageEvent::Moved(Err(error)) => {
+                let (to, size) = match &self.storage.dialog {
+                    Some(Dialog::Moving { to, total, .. }) => (to.clone(), *total),
+                    _ => (PathBuf::new(), 0),
+                };
+                self.storage.dialog = Some(Dialog::Failed { to, error, size });
+            }
             StorageEvent::InstancePicked(id, folder, empty) => {
                 self.storage.folder = Some(FolderDialog {
                     id,
@@ -213,6 +207,9 @@ impl ArcticApp {
 
     /// The Storage dialogs (a folder to look at, the move, what went wrong).
     pub(crate) fn storage_dialog(&mut self, ctx: &egui::Context) {
+        if let Some(outcome) = crate::storage_tasks::take_move_outcome(ctx) {
+            self.move_outcome_toast(outcome);
+        }
         self.instance_folder_dialog(ctx);
         let Some(dialog) = self.storage.dialog.take() else {
             return;
@@ -221,6 +218,7 @@ impl ArcticApp {
         let moving = matches!(dialog, Dialog::Moving { .. });
         let from = self.dirs.root().to_path_buf();
         let game_running = self.runs.any_active();
+        let default = location::default_root().ok();
         let mut next: Option<Option<Dialog>> = None;
         let modal = Modal::new(Id::new("storage_dialog"))
             .frame(dialog_frame(p))
@@ -235,7 +233,7 @@ impl ArcticApp {
                         let fraction = if *total == 0 {
                             0.0
                         } else {
-                            *done as f32 / *total as f32
+                            (*done as f32 / *total as f32).min(1.0)
                         };
                         ui.add(egui::ProgressBar::new(fraction).text(format!(
                             "{} of {}",
@@ -243,18 +241,45 @@ impl ArcticApp {
                             format_bytes(*total)
                         )));
                         note(ui, p, t!("settings.arctic_restarts_when_its_done"));
+                        note(ui, p, t!("settings.the_old_files_are_removed_only_after"));
                     }
-                    Dialog::Failed(e) => {
+                    Dialog::Failed { to, error, size } => {
                         title(ui, p, t!("settings.the_files_couldnt_be_moved"));
-                        ui.label(RichText::new(e).color(p.error));
+                        ui.label(path_text(p, to));
+                        ui.label(RichText::new(error).color(p.error));
                         note(
                             ui,
                             p,
                             tf!(
-                                "settings.nothing_changed_arctic_still_uses",
-                                from = from.display()
+                                "settings.nothing_was_lost_the_old_folder_is_unchanged",
+                                from = from.display(),
+                                to = to.display()
                             ),
                         );
+                        ui.add_space(8.0);
+                        widgets::row(ui, |ui| {
+                            let again = !game_running && default.is_some();
+                            let go = ui.add_enabled_ui(again, |ui| {
+                                widgets::button(ui, p, None, t!("settings.continue_the_move"), true)
+                            });
+                            if go.inner.clicked()
+                                && let Some(default) = default.clone()
+                            {
+                                self.tasks.storage_move(default, from.clone(), to.clone());
+                                next = Some(Some(Dialog::Moving {
+                                    to: to.clone(),
+                                    done: 0,
+                                    total: *size,
+                                }));
+                            }
+                            if widgets::button(ui, p, None, "OK", false).clicked() {
+                                next = Some(None);
+                            }
+                        });
+                    }
+                    Dialog::Problem(e) => {
+                        title(ui, p, t!("settings.the_files_couldnt_be_moved"));
+                        ui.label(RichText::new(e).color(p.error));
                         ui.add_space(8.0);
                         if widgets::button(ui, p, None, "OK", true).clicked() {
                             next = Some(None);
@@ -284,21 +309,37 @@ impl ArcticApp {
         let default = location::default_root().ok();
         if let Some(problem) = &c.problem {
             title(ui, p, t!("settings.cant_use_this_folder"));
+            ui.label(path_text(p, &c.to));
             ui.label(RichText::new(problem).color(p.error));
         } else {
             match c.target {
-                Target::Empty => {
-                    title(ui, p, t!("settings.move_arctics_files_here"));
-                    ui.label(path_text(p, &c.to));
-                    note(
-                        ui,
-                        p,
-                        tf!(
-                            "settings.move_from_arctic_restarts_when_its_done_then",
-                            format_bytes = format_bytes(c.size),
-                            from = from.display()
-                        ),
-                    );
+                Target::Empty | Target::Resumable => {
+                    if c.target == Target::Resumable {
+                        title(ui, p, t!("settings.continue_the_move"));
+                        ui.label(path_text(p, &c.to));
+                        note(
+                            ui,
+                            p,
+                            tf!(
+                                "settings.an_earlier_move_to_this_folder_didnt_finish",
+                                from = from.display()
+                            ),
+                        );
+                    } else {
+                        title(ui, p, t!("settings.move_arctics_files_here"));
+                        ui.label(path_text(p, &c.to));
+                        note(
+                            ui,
+                            p,
+                            tf!(
+                                "settings.move_from_arctic_restarts_when_its_done_then",
+                                format_bytes = format_bytes(c.size),
+                                from = from.display()
+                            ),
+                        );
+                    }
+                    note(ui, p, t!("settings.the_old_files_are_removed_only_after"));
+                    outside_list(ui, p, &c.outside);
                     if game_running {
                         ui.label(
                             RichText::new(t!("settings.close_minecraft_first")).color(p.error),
@@ -317,23 +358,22 @@ impl ArcticApp {
                         ),
                     );
                 }
-                Target::Other => {
-                    title(ui, p, t!("settings.this_folder_has_other_things_in_it"));
-                    note(
-                        ui,
-                        p,
-                        t!("settings.arctic_can_keep_its_files_in_a_folder_of_its"),
-                    );
-                    ui.label(path_text(p, &c.to.join(OWN_FOLDER)));
-                }
+                // `storage_check` turns this into a problem, which is shown above.
+                Target::Other => {}
             }
         }
+        portal_path_warning(ui, p, &c.to);
         ui.add_space(10.0);
         widgets::row(ui, |ui| {
             match (c.problem.is_some(), c.target) {
-                (false, Target::Empty) => {
+                (false, target @ (Target::Empty | Target::Resumable)) => {
+                    let label = if target == Target::Resumable {
+                        t!("settings.continue_the_move")
+                    } else {
+                        t!("settings.move_files")
+                    };
                     let go = ui.add_enabled_ui(!game_running && default.is_some(), |ui| {
-                        widgets::button(ui, p, None, t!("settings.move_files"), true)
+                        widgets::button(ui, p, None, label, true)
                     });
                     if go.inner.clicked()
                         && let Some(default) = default.clone()
@@ -354,21 +394,13 @@ impl ArcticApp {
                         match location::adopt(default, &c.to) {
                             Ok(()) => {
                                 next = Some(None);
-                                self.restart_after_update(ui.ctx());
+                                self.restart_after_move(ui.ctx(), &c.to);
                             }
-                            Err(e) => next = Some(Some(Dialog::Failed(e.to_string()))),
+                            Err(e) => next = Some(Some(Dialog::Problem(e.to_string()))),
                         }
                     }
                 }
-                (false, Target::Other) => {
-                    if widgets::button(ui, p, None, t!("settings.use_that_folder"), true).clicked()
-                    {
-                        self.tasks
-                            .storage_check(from.to_path_buf(), c.to.join(OWN_FOLDER));
-                        next = Some(None);
-                    }
-                }
-                (true, _) => {}
+                (false, Target::Other) | (true, _) => {}
             }
             if widgets::button(ui, p, None, t!("settings.pick_another"), false).clicked() {
                 self.tasks.storage_pick(from.to_path_buf());
@@ -379,6 +411,76 @@ impl ArcticApp {
             }
         });
         next
+    }
+
+    /// Restart onto the new folder; when that fails the files are moved all the same.
+    fn restart_after_move(&mut self, ctx: &egui::Context, to: &Path) {
+        if let Err(e) = arctic_core::update::restart() {
+            self.toasts.push(
+                Kind::Error,
+                t!("settings.arctic_couldnt_restart"),
+                tf!(
+                    "settings.your_files_are_already_in_close_and_reopen",
+                    to = to.display(),
+                    e = e
+                ),
+            );
+            return;
+        }
+        crate::tray::set_quitting();
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    /// The first start after a move: what was checked and what happened to the old folder.
+    fn move_outcome_toast(&mut self, outcome: MoveOutcome) {
+        let to = self.dirs.root().display().to_string();
+        match outcome {
+            MoveOutcome::Removed {
+                files,
+                bytes,
+                outside,
+                backed_up,
+                ..
+            } => {
+                let mut body = tf!(
+                    "settings.checked_files_the_old_folder_was_removed",
+                    n = files,
+                    size = format_bytes(bytes)
+                );
+                if backed_up > 0 {
+                    body.push('\n');
+                    body.push_str(&tf!(
+                        "settings.n_newer_settings_files_saved_in_old_state_backup",
+                        n = backed_up,
+                        to = to
+                    ));
+                }
+                if !outside.is_empty() {
+                    body.push('\n');
+                    body.push_str(t!(
+                        "settings.these_instances_keep_their_game_files_elsewhere"
+                    ));
+                    for folder in outside.iter().take(LISTED) {
+                        body.push_str(&format!("\n{}: {}", folder.instance, folder.path.display()));
+                    }
+                    if outside.len() > LISTED {
+                        body.push('\n');
+                        body.push_str(&tf!("settings.and_n_more", n = outside.len() - LISTED));
+                    }
+                }
+                self.toasts
+                    .push(Kind::Success, tf!("settings.moved_to", to = to), body);
+            }
+            MoveOutcome::Kept { old, reason } => self.toasts.push(
+                Kind::Info,
+                tf!("settings.moved_to_old_folder_kept", to = to),
+                tf!(
+                    "settings.kept_because_your_files_are_safe_in_both",
+                    old = old.display(),
+                    reason = reason
+                ),
+            ),
+        }
     }
 
     /// Instance settings: where this instance keeps its game.
@@ -494,6 +596,7 @@ impl ArcticApp {
                     },
                 );
                 ui.label(path_text(p, &target));
+                portal_path_warning(ui, p, &target);
                 if empty {
                     note(
                         ui,
@@ -545,6 +648,36 @@ impl ArcticApp {
             Some(None) => self.storage.folder = None,
             None => {}
         }
+    }
+}
+
+/// Instances whose game files are outside the data folder (a move leaves them where they are).
+fn outside_list(ui: &mut egui::Ui, p: &Palette, outside: &[GameFolder]) {
+    if outside.is_empty() {
+        return;
+    }
+    ui.add_space(4.0);
+    note(
+        ui,
+        p,
+        t!("settings.these_instances_keep_their_game_files_elsewhere"),
+    );
+    for folder in outside.iter().take(LISTED) {
+        ui.label(RichText::new(&folder.instance).small().color(p.text));
+        ui.label(path_text(p, &folder.path).small());
+    }
+    if outside.len() > LISTED {
+        note(
+            ui,
+            p,
+            tf!("settings.and_n_more", n = outside.len() - LISTED),
+        );
+    }
+}
+
+fn portal_path_warning(ui: &mut egui::Ui, p: &Palette, folder: &Path) {
+    if location::is_document_portal_path(folder) {
+        ui.label(RichText::new(t!("settings.temporary_portal_folder")).color(p.warn));
     }
 }
 

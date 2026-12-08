@@ -6,6 +6,7 @@
 //! mods are never touched.
 
 mod dependencies;
+mod retired;
 mod settled;
 
 use std::fs::{self, File, OpenOptions};
@@ -142,16 +143,13 @@ fn leave_players_mods(game_dir: &Path, wanted: &mut Vec<(&str, &str)>) -> Result
 }
 
 /// Forge 1.8.9, where Sodium and friends don't exist: the FPS mods that do (Modrinth project, name, and
-/// words of a jar's file name that mean the player already has it). Patcher also fixes bugs and adds
-/// quality-of-life tweaks; Entity Culling stops drawing what can't be seen.
-pub const FORGE_189: &[(&str, &str, &[&str])] = &[
-    ("YknNc5nN", "Patcher", &["patcher"]),
-    (
-        ENTITY_CULLING,
-        "EntityCulling",
-        &["entityculling", "entity_culling", "entity-culling"],
-    ),
-];
+/// words of a jar's file name that mean the player already has it). Entity Culling stops drawing what
+/// can't be seen. (Patcher was here until the launcher stopped installing it: see `retired`.)
+pub const FORGE_189: &[(&str, &str, &[&str])] = &[(
+    ENTITY_CULLING,
+    "EntityCulling",
+    &["entityculling", "entity_culling", "entity-culling"],
+)];
 
 /// The only Forge game version with these mods (and with the Arctic Client for Forge).
 pub fn forge_supported(game_version: &str) -> bool {
@@ -178,8 +176,8 @@ pub fn sync_forge(
 ) -> Result<()> {
     let mods_dir = game_dir.join("mods");
     let index = forge_index_path(game_dir);
+    retired::remove_installed_patcher(game_dir);
     let ours = ModIndex::load(&index)?;
-    restore_offline_patcher(game_dir, &ours)?;
     if !enabled || !forge_supported(game_version) {
         if ours.mods.is_empty() {
             return Ok(());
@@ -212,8 +210,6 @@ pub fn sync_forge(
         wanted.push(*project);
     }
     if !wanted.is_empty() {
-        // A failed EntityCulling install must not bypass OneConfig preparation for
-        // an already-installed Patcher (the caller otherwise logs and launches).
         match super::install_many(
             &wanted,
             game_version,
@@ -229,132 +225,6 @@ pub fn sync_forge(
             }
             Err(e) => log::warn!("Forge performance mod installation failed: {e}"),
         }
-    }
-    if ForgeIndex(&index).has(PATCHER) {
-        prepare_patcher(game_dir, || super::oneconfig::prepare(game_dir))?;
-        tame_patcher(game_dir);
-    }
-    Ok(())
-}
-
-// Keep a skipped jar outside mods, separately from the player's .disabled choice.
-fn offline_patcher(game_dir: &Path, file: &str) -> PathBuf {
-    game_dir.join("arctic-patcher-offline").join(file)
-}
-
-fn restore_offline_patcher(game_dir: &Path, index: &ModIndex) -> Result<()> {
-    use crate::error::IoContext;
-    if let Some(m) = index.by_project(PATCHER) {
-        super::files::check_file_name(&m.file_name)?;
-        let parked = offline_patcher(game_dir, &m.file_name);
-        let mods = game_dir.join("mods");
-        if parked.is_file() && !super::files::exists(&mods, &m.file_name) {
-            std::fs::create_dir_all(&mods).at(&mods)?;
-            std::fs::rename(&parked, mods.join(&m.file_name)).at(&parked)?;
-        }
-    }
-    Ok(())
-}
-
-fn prepare_patcher(game_dir: &Path, fetch: impl FnOnce() -> Result<()>) -> Result<()> {
-    use crate::error::IoContext;
-    let index = ModIndex::load(&forge_index_path(game_dir))?;
-    let Some(m) = index.by_project(PATCHER) else {
-        return Ok(());
-    };
-    super::files::check_file_name(&m.file_name)?;
-    let jar = game_dir.join("mods").join(&m.file_name);
-    if !jar.is_file() {
-        return Ok(()); // Respect a Patcher the player disabled.
-    }
-    if let Err(e) = fetch() {
-        let parked = offline_patcher(game_dir, &m.file_name);
-        std::fs::create_dir_all(parked.parent().unwrap()).at(&parked)?;
-        std::fs::rename(&jar, &parked).at(&jar)?;
-        log::warn!(
-            "Patcher: OneConfig preparation failed ({e}); launching without Arctic's Patcher this run; will retry next launch"
-        );
-    }
-    Ok(())
-}
-
-/// Modrinth project of Patcher.
-const PATCHER: &str = "YknNc5nN";
-
-/// Is a project in our Forge index?
-struct ForgeIndex<'a>(&'a Path);
-
-impl ForgeIndex<'_> {
-    fn has(&self, project: &str) -> bool {
-        ModIndex::load(self.0).is_ok_and(|i| i.by_project(project).is_some())
-    }
-}
-
-/// OneConfig's key for its menu (LWJGL 2 key code) when nothing changed it: Right Shift, which is also
-/// Arctic's menu key (both opened, one after the other); and the key it is given here: Insert.
-const ONECONFIG_KEY: u64 = 54;
-const ONECONFIG_KEY_INSTEAD: u64 = 210;
-
-/// Patcher brings OneConfig, and two of their defaults clash with the Arctic Client: OneConfig's menu
-/// opens on Right Shift (Arctic's too), and Patcher's own font renderer replaces the game's, so
-/// Arctic's fancy font never draws. Moved aside once, as soon as the game has written both files
-/// (its first start); after that the player's choices stay.
-fn tame_patcher(game_dir: &Path) {
-    let marker = game_dir.join("arctic-patcher-settings.json");
-    if marker.exists() {
-        return;
-    }
-    let one_config = game_dir.join("OneConfig");
-    let preferences = one_config.join("Preferences.json");
-    let patcher = one_config
-        .join("profiles")
-        .join("Default Profile")
-        .join("patcher.json");
-    if !preferences.exists() || !patcher.exists() {
-        return;
-    }
-    let done = (|| -> Result<()> {
-        edit_json(&preferences, |json| {
-            let keys = json.pointer_mut("/oneConfigKeyBind/keyBinds")?;
-            let only_shift = keys
-                .as_array()
-                .is_some_and(|k| k.len() == 1 && k[0] == ONECONFIG_KEY);
-            only_shift.then(|| *keys = serde_json::json!([ONECONFIG_KEY_INSTEAD]))
-        })?;
-        edit_json(&patcher, |json| {
-            let object = json.as_object_mut()?;
-            let mut changed = false;
-            for key in ["optimizedFontRenderer", "cacheFontData"] {
-                if object
-                    .get(key)
-                    .is_some_and(|v| v == &serde_json::Value::Bool(true))
-                {
-                    object.insert(key.to_owned(), serde_json::Value::Bool(false));
-                    changed = true;
-                }
-            }
-            changed.then_some(())
-        })?;
-        save_json(
-            &marker,
-            &serde_json::json!({"menu_key": "Insert", "font_renderer": false}),
-        )
-    })();
-    if let Err(e) = done {
-        log::warn!("couldn't adjust Patcher's settings: {e}");
-    }
-}
-
-/// Read a JSON file, let `change` edit it (returning `Some` when it did), write it back if so.
-fn edit_json<T>(
-    path: &Path,
-    change: impl FnOnce(&mut serde_json::Value) -> Option<T>,
-) -> Result<()> {
-    let text = std::fs::read_to_string(path).map_err(|e| crate::Error::io(path, e))?;
-    let mut json: serde_json::Value = serde_json::from_str(&text)?;
-    if change(&mut json).is_some() {
-        let out = serde_json::to_string_pretty(&json)?;
-        std::fs::write(path, out).map_err(|e| crate::Error::io(path, e))?;
     }
     Ok(())
 }
@@ -761,7 +631,10 @@ fn sync_with_install(
     if restored || wanted.is_empty() {
         return Ok(check()? && !restored);
     }
-    if same_set && !state.update_waiting && all_present(&index, &mods_dir)? {
+    // A set on disk that declares its own break (Sodium 0.9.3 next to Iris 1.11.7) is not
+    // settled, however fresh the check: it goes through the install, which swaps it.
+    let clean = super::breaks::declaring_conflicts(&mods_dir).is_empty();
+    if same_set && !state.update_waiting && clean && all_present(&index, &mods_dir)? {
         let due = crate::auth::now_secs().saturating_sub(state.checked) >= RECHECK_SECS;
         if due {
             // Due for a look at Modrinth: the game starts with what is here meanwhile,
@@ -838,6 +711,13 @@ fn install_wanted(
     let mods_dir = game_dir.join("mods");
     let current = ModIndex::load(&index_path(game_dir))?;
     let mut existing = super::installed_projects(&current, &mods_dir);
+    // A jar that declares a break against another one is planned again, so a compatible
+    // version replaces it.
+    for m in super::breaks::declaring_conflicts(&mods_dir) {
+        if let Some(entry) = current.by_file(&m.file) {
+            existing.remove(&entry.project_id);
+        }
+    }
     if loader.is_some() {
         let our_files: Vec<String> = current.mods.iter().map(|m| m.file_name.clone()).collect();
         let player_ids = players_mod_ids(&mods_dir, &our_files);
@@ -855,10 +735,130 @@ fn install_wanted(
             }
         }
     }
+    // What was left out for the same reason last time is not planned (or told about) again.
+    let known = left_out_applicable(game_dir, game_version);
+    let ids: Vec<&str> = ids
+        .iter()
+        .copied()
+        .filter(|project| !left_out_skips(&known, project))
+        .collect();
+    if ids.is_empty() {
+        return Ok((Vec::new(), Vec::new()));
+    }
     progress(crate::ProgressInfo::stage("Finding mods"));
-    let (plan, failed) = super::plan_many(ids, game_version, LoaderKind::Fabric, &existing);
+    let (plan, failed, dropped) =
+        super::plan_many(&ids, game_version, LoaderKind::Fabric, &existing, &mods_dir);
+    let (fresh, repeated) = note_left_out(game_dir, game_version, &known, dropped);
+    for (dropped, notify) in [(&fresh, true), (&repeated, false)] {
+        super::apply_dropped(
+            dropped,
+            game_version,
+            &mods_dir,
+            &index_path(game_dir),
+            progress,
+            notify,
+        );
+    }
     let installed = dependencies::install_plan(&plan, &current, game_dir, progress, |_| Ok(()))?;
     Ok((installed, failed))
+}
+
+/// A mod left out because another one breaks it, remembered so the next starts don't ask
+/// Modrinth for it again and tell the player again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct LeftOut {
+    /// Mod id of the one left out.
+    id: String,
+    /// Mod id and version of the one that breaks it.
+    by: String,
+    by_version: String,
+    game_version: String,
+    /// Unix seconds: after the weekly look interval Modrinth is asked again.
+    at: u64,
+}
+
+fn left_out_path(game_dir: &Path) -> PathBuf {
+    game_dir.join("arctic-performance-left-out.json")
+}
+
+/// The records whose cause still holds: same game version, the same build of the mod that
+/// breaks it is still there, and the mod left out is not (a fitting one the player added
+/// ends the record).
+fn left_out_applicable(game_dir: &Path, game_version: &str) -> Vec<LeftOut> {
+    let records: Vec<LeftOut> = load_json(&left_out_path(game_dir))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    if records.is_empty() {
+        return records;
+    }
+    let jars = crate::crash_conflicts::scan(&game_dir.join("mods"));
+    records
+        .into_iter()
+        .filter(|r| {
+            r.game_version == game_version
+                && jars
+                    .iter()
+                    .any(|j| j.id.eq_ignore_ascii_case(&r.by) && j.version == r.by_version)
+                && !jars.iter().any(|j| j.id.eq_ignore_ascii_case(&r.id))
+        })
+        .collect()
+}
+
+/// Is `project` one a record still keeps out (and not due for another look yet)?
+fn left_out_skips(known: &[LeftOut], project: &str) -> bool {
+    let now = crate::auth::now_secs();
+    known.iter().any(|r| {
+        now.saturating_sub(r.at) < RECHECK_SECS
+            && provided_by(project)
+                .0
+                .iter()
+                .any(|id| id.eq_ignore_ascii_case(&r.id))
+    })
+}
+
+/// Remember what was left out; returns it split into what the player hasn't been told about
+/// and what they have (the same mod, for the same cause).
+fn note_left_out(
+    game_dir: &Path,
+    game_version: &str,
+    known: &[LeftOut],
+    dropped: Vec<super::breaks::Dropped>,
+) -> (Vec<super::breaks::Dropped>, Vec<super::breaks::Dropped>) {
+    let now = crate::auth::now_secs();
+    let record = |d: &super::breaks::Dropped| LeftOut {
+        id: d.id.clone(),
+        by: d.by.clone(),
+        by_version: d.by_mod.version.clone(),
+        game_version: game_version.to_owned(),
+        at: now,
+    };
+    let (repeated, fresh): (Vec<_>, Vec<_>) = dropped.into_iter().partition(|d| {
+        let r = record(d);
+        known
+            .iter()
+            .any(|k| LeftOut { at: 0, ..k.clone() } == LeftOut { at: 0, ..r.clone() })
+    });
+    let mut all: Vec<LeftOut> = fresh.iter().chain(&repeated).map(record).collect();
+    let kept: Vec<LeftOut> = known
+        .iter()
+        .filter(|k| !all.iter().any(|a| a.id == k.id))
+        .cloned()
+        .collect();
+    all.extend(kept);
+    let path = left_out_path(game_dir);
+    let result = if all.is_empty() {
+        match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    } else {
+        save_json(&path, &all).map_err(|e| e.to_string())
+    };
+    if let Err(e) = result {
+        log::debug!("performance mods: couldn't note what was left out: {e}");
+    }
+    (fresh, repeated)
 }
 
 fn pending_path(game_dir: &Path) -> PathBuf {
@@ -1133,54 +1133,16 @@ fn incompatible_jars(game_dir: &Path, game_version: &str) -> Result<Vec<PathBuf>
 #[cfg(test)]
 mod tests {
     #[test]
-    fn patchers_clashing_defaults_are_changed_once() {
-        let dir = tempfile::tempdir().unwrap();
-        let one = dir.path().join("OneConfig");
-        let profile = one.join("profiles").join("Default Profile");
-        std::fs::create_dir_all(&profile).unwrap();
-        std::fs::write(
-            one.join("Preferences.json"),
-            r#"{"oneConfigKeyBind":{"keyBinds":[54]},"enableBlur":true}"#,
-        )
-        .unwrap();
-        std::fs::write(
-            profile.join("patcher.json"),
-            r#"{"optimizedFontRenderer":true,"cacheFontData":true,"shiftChat":false}"#,
-        )
-        .unwrap();
-        super::tame_patcher(dir.path());
-        let prefs: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(one.join("Preferences.json")).unwrap())
-                .unwrap();
-        assert_eq!(prefs["oneConfigKeyBind"]["keyBinds"][0], 210);
-        assert_eq!(prefs["enableBlur"], true);
-        let patcher: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(profile.join("patcher.json")).unwrap())
-                .unwrap();
-        assert_eq!(patcher["optimizedFontRenderer"], false);
-        assert_eq!(patcher["cacheFontData"], false);
-        assert_eq!(patcher["shiftChat"], false);
-        // The player turns the font renderer back on: it stays that way.
-        std::fs::write(
-            profile.join("patcher.json"),
-            r#"{"optimizedFontRenderer":true}"#,
-        )
-        .unwrap();
-        super::tame_patcher(dir.path());
-        assert!(
-            std::fs::read_to_string(profile.join("patcher.json"))
-                .unwrap()
-                .contains("true")
-        );
-    }
-
-    #[test]
     fn forge_jars_are_told_by_their_names() {
-        let words: &[&str] = &["patcher"];
-        assert!(super::named_like("Patcher-1.8.9-1.8.2.jar", words));
-        assert!(super::named_like("polypatcher-1.10.4.jar", words));
+        let words: &[&str] = &["entityculling", "entity-culling"];
+        assert!(super::named_like("EntityCulling-Forge-1.8.9.jar", words));
+        assert!(super::named_like("entity-culling-1.6.jar", words));
         assert!(!super::named_like("OptiFine_1.8.9_HD_U_M5.jar", words));
-        assert!(!super::named_like("patcher-notes.txt", words));
+        assert!(!super::named_like("entityculling-notes.txt", words));
+        assert!(
+            !FORGE_189.iter().any(|(_, name, _)| *name == "Patcher"),
+            "Patcher is no longer installed"
+        );
         assert!(super::forge_supported("1.8.9"));
         assert!(!super::forge_supported("1.12.2"));
     }
@@ -1198,43 +1160,6 @@ mod tests {
             icon_url: None,
             dependency: false,
         }
-    }
-
-    #[test]
-    fn offline_patcher_is_skipped_then_retried_without_touching_player_mods() {
-        let dir = tempfile::tempdir().unwrap();
-        let game = dir.path();
-        let mods = game.join("mods");
-        std::fs::create_dir_all(&mods).unwrap();
-        for file in ["patcher.jar", "my-patcher.jar", "entityculling.jar"] {
-            std::fs::write(mods.join(file), file.as_bytes()).unwrap();
-        }
-        let mut patcher = tracked("patcher.jar");
-        patcher.project_id = PATCHER.into();
-        let index = ModIndex::default().with(patcher);
-        index.save(&forge_index_path(game)).unwrap();
-        prepare_patcher(game, || Err(crate::Error::Http("mock timeout".into()))).unwrap();
-        assert!(!mods.join("patcher.jar").exists());
-        assert!(offline_patcher(game, "patcher.jar").is_file());
-        assert!(mods.join("my-patcher.jar").is_file());
-        assert!(mods.join("entityculling.jar").is_file());
-        assert_eq!(ModIndex::load(&forge_index_path(game)).unwrap(), index);
-        restore_offline_patcher(game, &index).unwrap();
-        let mut retried = false;
-        prepare_patcher(game, || {
-            retried = true;
-            Ok(())
-        })
-        .unwrap();
-        assert!(retried);
-        assert!(mods.join("patcher.jar").is_file());
-        assert!(!offline_patcher(game, "patcher.jar").exists());
-        super::super::files::set_enabled(&mods, "patcher.jar", false).unwrap();
-        prepare_patcher(game, || panic!("respect player's disabled mod")).unwrap();
-        assert!(mods.join("patcher.jar.disabled").is_file());
-        ModIndex::default().save(&forge_index_path(game)).unwrap();
-        prepare_patcher(game, || panic!("never prepare a player-owned Patcher")).unwrap();
-        assert!(mods.join("my-patcher.jar").is_file());
     }
 
     #[test]
@@ -1278,6 +1203,77 @@ mod tests {
         // Would fail (and log) if it tried Modrinth with a fake version.
         sync(dir.path(), "26.3", true, false, &[], None, &|_| {}).unwrap();
         assert!(mods.join("sodium.jar").exists());
+    }
+
+    fn versioned_jar(id: &str, version: &str, breaks: serde_json::Value) -> Vec<u8> {
+        use std::io::{Cursor, Write};
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        let meta = serde_json::json!({
+            "schemaVersion": 1, "id": id, "version": version, "breaks": breaks,
+        });
+        zip.write_all(meta.to_string().as_bytes()).unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn a_fresh_set_that_declares_a_break_is_swapped_on_the_next_sync() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        let mods = game.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(
+            mods.join("sodium-0.9.3.jar"),
+            versioned_jar("sodium", "0.9.3", json!({"iris": "<=1.12.0"})),
+        )
+        .unwrap();
+        fs::write(
+            mods.join("iris-1.11.7.jar"),
+            versioned_jar("iris", "1.11.7", json!({})),
+        )
+        .unwrap();
+        let mut sodium = tracked("sodium-0.9.3.jar");
+        sodium.project_id = "AANobbMI".into();
+        let mut iris = tracked("iris-1.11.7.jar");
+        iris.project_id = "YL57xq9U".into();
+        ModIndex::default()
+            .with(sodium)
+            .with(iris)
+            .save(&index_path(game))
+            .unwrap();
+        let state = State {
+            game_version: "26.3".into(),
+            shaders: true,
+            extras: String::new(),
+            checked: crate::auth::now_secs(),
+            update_waiting: false,
+            none_for: String::new(),
+        };
+        save_json(&state_path(game), &state).unwrap();
+
+        // Neither the settled record nor the fast path may hold a conflicting set.
+        let instance = crate::instances::Instance::arctic_default();
+        let settled = settled::Settled::new(game, "26.3", &instance, true);
+        assert!(settled.inputs().is_none());
+
+        let mut installed = false;
+        sync_with_install(vanilla_target(game, "26.3"), true, true, &[], |_, ids| {
+            installed = true;
+            assert!(ids.contains(&"AANobbMI"));
+            fs::remove_file(mods.join("sodium-0.9.3.jar")).unwrap();
+            fs::write(
+                mods.join("sodium-0.9.2.jar"),
+                versioned_jar("sodium", "0.9.2", json!({})),
+            )
+            .unwrap();
+            Ok((Vec::new(), Vec::new()))
+        })
+        .unwrap();
+        assert!(installed, "the conflicting set must not take the fast path");
+        assert!(mods.join("sodium-0.9.2.jar").exists());
+        assert!(crate::mods::breaks::declaring_conflicts(&mods).is_empty());
     }
 
     #[test]
@@ -1813,7 +1809,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let game = dir.path();
         installed_set(game, "0.0-test", "sodium.jar");
-        let mut instance = crate::instances::Instance::vanilla_default();
+        let mut instance = crate::instances::Instance::arctic_default();
         let holds = |instance: &crate::instances::Instance, version: &str| {
             let settled = settled::Settled::new(game, version, instance, true);
             settled.holds(settled.inputs().as_ref())
@@ -1870,5 +1866,56 @@ mod tests {
         save_json(&state_path(game), &state).unwrap();
         settled.remember(settled.inputs());
         assert!(!settled.holds(settled.inputs().as_ref()));
+    }
+
+    #[test]
+    fn what_was_left_out_is_not_planned_or_told_again() {
+        use super::super::breaks::Dropped;
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        let mods = game.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        let sodium = |v: &str| {
+            fs::write(
+                mods.join("sodium.jar"),
+                versioned_jar("sodium", v, serde_json::json!({"iris": "<=1.12.0"})),
+            )
+            .unwrap();
+        };
+        sodium("0.9.3");
+        let dropped = || {
+            vec![Dropped {
+                id: "iris".into(),
+                by: "sodium".into(),
+                project: Some("iris".into()),
+                by_mod: crate::crash_conflicts::InstalledMod {
+                    id: "sodium".into(),
+                    version: "0.9.3".into(),
+                    ..Default::default()
+                },
+                needed_by: Vec::new(),
+            }]
+        };
+        // First start: told once, and remembered.
+        let known = left_out_applicable(game, "26.3");
+        assert!(!left_out_skips(&known, super::super::packs::IRIS));
+        let (fresh, repeated) = note_left_out(game, "26.3", &known, dropped());
+        assert_eq!((fresh.len(), repeated.len()), (1, 0));
+        // Second start: Iris isn't planned, and if it is dropped anyway there is no notice.
+        let known = left_out_applicable(game, "26.3");
+        assert!(left_out_skips(&known, super::super::packs::IRIS));
+        let (fresh, repeated) = note_left_out(game, "26.3", &known, dropped());
+        assert_eq!((fresh.len(), repeated.len()), (0, 1));
+        // Another game version, another Sodium, or an Iris that is there: the cause is gone.
+        assert!(left_out_applicable(game, "26.4").is_empty());
+        sodium("0.9.4");
+        assert!(left_out_applicable(game, "26.3").is_empty());
+        sodium("0.9.3");
+        fs::write(
+            mods.join("iris.jar"),
+            versioned_jar("iris", "1.13.0", serde_json::json!({})),
+        )
+        .unwrap();
+        assert!(left_out_applicable(game, "26.3").is_empty());
     }
 }

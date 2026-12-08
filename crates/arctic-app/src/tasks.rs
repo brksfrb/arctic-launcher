@@ -2,16 +2,17 @@
 //! back through `Event`s, so the UI thread never blocks on the network or
 //! the game process.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 
-use crate::t;
+use crate::{t, tf};
 use arctic_core::auth::avatar::{self, Face};
 use arctic_core::auth::microsoft::{self, DeviceCode, MsaConfig};
-use arctic_core::auth::{Account, now_secs};
+use arctic_core::auth::{self, Account, now_secs};
 use arctic_core::cosmetics::{self, SuggestionReceipt, SuggestionReplies};
 use arctic_core::instances::Instance;
 use arctic_core::launch::progress::{LaunchProgress, LaunchSteps};
@@ -83,6 +84,7 @@ pub struct Retargeted {
 
 pub(crate) enum MalwareAction {
     Disable(usize),
+    Dismiss(usize),
     Proceed,
     Cancel,
 }
@@ -91,19 +93,25 @@ pub(crate) struct ModMalwareWarning {
     pub instance: String,
     pub findings: Vec<malware::Finding>,
     pub disable_error: Option<String>,
+    pub dismiss_error: Option<String>,
     pub respond: Sender<MalwareAction>,
 }
 
 pub enum Event {
     /// A file dialog never appeared (no desktop portal or zenity on Linux).
     PickerMissing,
+    /// A launch starts without internet, from the files already saved.
+    OfflineLaunch,
     Manifest(Outcome<VersionManifest>),
     /// Preparing a launch (id, progress).
     LaunchProgress(LaunchId, ProgressSnapshot),
     ModMalwareWarning(ModMalwareWarning),
     LaunchCancelled(LaunchId),
     UpdateProgress(ProgressSnapshot),
-    AccountRefreshed(Account),
+    AccountRefreshed {
+        previous: Account,
+        fresh: Account,
+    },
     /// Game process started (window not necessarily up yet). Carries the
     /// version id that was actually launched.
     /// The game, its log file, its version and how Java was started.
@@ -114,6 +122,8 @@ pub enum Event {
     LoginFinished(LoginAttempt, Outcome<Account>),
     Face(String, Face),
     UpdateChecked(Outcome<Option<UpdateInfo>>),
+    /// Whether the account (id) may use the internal update channel (`None`: couldn't tell).
+    InternalChannel(String, Option<bool>),
     /// A proxy test finished (the settings tested, result).
     ProxyTested(arctic_core::proxy::ProxySettings, Outcome<()>),
     UpdateInstalled(Outcome<()>),
@@ -185,6 +195,8 @@ pub enum Event {
     ArcticCatalog(Outcome<crate::skin_tasks::LoadedArcticState>),
     /// A picked cape image, or `None` if cancelled.
     CapeFile(Outcome<Option<Vec<u8>>>),
+    /// A GIF chosen as a cape, already converted to the cape strip (shown as a preview first).
+    CapeGif(Outcome<Option<Vec<u8>>>),
     /// The OptiFine cape of a player name (a Minecraft-layout PNG), `None` when there is none.
     OptifineCape(String, Outcome<Option<Vec<u8>>>),
     /// A picked skin file (name, bytes), or `None` if cancelled.
@@ -205,6 +217,30 @@ pub enum Event {
     ),
     /// A gallery share or report finished (message).
     GalleryDone(Outcome<String>),
+    /// A skin was shared: its item id and name, or why not.
+    GalleryShared(std::result::Result<(String, String), crate::gallery_tasks::ShareFail>),
+    /// The review state of a shared skin (item id).
+    GalleryReview(String, Outcome<arctic_core::cosmetics::ReviewState>),
+    /// Cape gallery browse results (`None` when the server returns 404).
+    CapeGallery(
+        u64,
+        Outcome<Option<crate::gallery_tasks::CapeGalleryResult>>,
+    ),
+    /// Lazily downloaded cape gallery PNG strips (`(hash, png)`).
+    CapeGalleryTextures(Vec<(String, Vec<u8>)>),
+    /// A cape gallery item chosen to equip: `(texture hash, png)`.
+    CapeGalleryTaken(Option<uuid::Uuid>, Outcome<(String, Vec<u8>)>),
+    /// A cape report finished: the cape's item id, and the message to show.
+    CapeGalleryReported(String, Outcome<String>),
+    /// A cape was shared: its item id and name, or why not.
+    CapeGalleryShared(std::result::Result<(String, String), crate::gallery_tasks::ShareFail>),
+    /// The review state of a shared cape (item id).
+    CapeGalleryReview(String, Outcome<arctic_core::cosmetics::ReviewState>),
+    CapePngSaved(Outcome<Option<()>>),
+    /// Any PNG, JPEG, WebP, or GIF opened inside the interactive cape cropper.
+    CapeMakerFile(Outcome<Option<crate::ui::skins::cape_maker::CapeMakerSource>>),
+    /// Final encoded custom cape PNG strip built from the cape maker.
+    CapeMakerBuilt(Outcome<Vec<u8>>),
     /// A crash report was sent.
     CrashReportSent(Outcome<()>),
     SuggestionSent(PathBuf, Outcome<(Option<crate::ui::suggest::Report>, bool)>),
@@ -246,6 +282,7 @@ pub enum Event {
     /// A new recovery code (shown once; offline accounts only).
     #[cfg(feature = "offline-accounts")]
     RecoveryCode(Outcome<String>),
+    PublicServerIcon(String, Vec<u8>),
     PublicServers(Outcome<Vec<arctic_core::servers::public::PublicServer>>),
     ServerSubmitted(Outcome<arctic_core::servers::public::Submitted>),
     /// A Bedrock tab job (see `bedrock_tasks`).
@@ -275,6 +312,14 @@ pub enum Event {
     Share(arctic_share::SessionId, arctic_share::ShareEvent),
 }
 
+#[derive(Default)]
+struct AccountRefresh {
+    /// The account from the UI and its replacement, while other jobs may still have the old copy.
+    last: Option<(Account, Account)>,
+}
+
+type AccountRefreshes = HashMap<String, Arc<Mutex<AccountRefresh>>>;
+
 /// Handle used by the UI to start background jobs.
 #[derive(Clone)]
 pub struct Tasks {
@@ -284,6 +329,7 @@ pub struct Tasks {
     /// The in-game account switcher's bridge, passed to launched games.
     bridge: Option<Arc<arctic_core::bridge::BridgeInfo>>,
     content_lock: Arc<Mutex<()>>,
+    account_refreshes: Arc<Mutex<AccountRefreshes>>,
 }
 
 /// How a game starts beyond its instance: which copy it is, and where it
@@ -296,6 +342,19 @@ pub struct StartAt {
     pub bridge: Option<arctic_core::bridge::BridgeInfo>,
 }
 
+/// A background update check that could not reach the network finds nothing, quietly.
+fn quiet_offline(
+    result: arctic_core::Result<Option<UpdateInfo>>,
+) -> std::result::Result<Option<UpdateInfo>, String> {
+    match result {
+        Err(e) if e.is_connect_failure() => {
+            log::info!("update check skipped, no connection: {e}");
+            Ok(None)
+        }
+        other => other.map_err(|e| e.to_string()),
+    }
+}
+
 impl Tasks {
     pub fn new(tx: Sender<Event>, ctx: egui::Context, dirs: DataDirs) -> Self {
         Self {
@@ -304,6 +363,7 @@ impl Tasks {
             dirs,
             bridge: None,
             content_lock: Arc::default(),
+            account_refreshes: Arc::default(),
         }
     }
 
@@ -315,6 +375,7 @@ impl Tasks {
             dirs,
             bridge: self.bridge.clone(),
             content_lock: Arc::clone(&self.content_lock),
+            account_refreshes: Arc::default(),
         }
     }
 
@@ -326,6 +387,47 @@ impl Tasks {
     /// Installs that share a mod index or pack settings must not race.
     pub(crate) fn content_lock(&self) -> std::sync::MutexGuard<'_, ()> {
         self.content_lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn fresh_account(&self, account: Account) -> Result<Account> {
+        self.refresh_account(account, false)
+    }
+
+    /// Serialize refresh for each Microsoft account across game requests, launches and other jobs.
+    pub(crate) fn refresh_account(&self, account: Account, force: bool) -> Result<Account> {
+        if !account.is_microsoft() {
+            return if force {
+                Err(arctic_core::Error::OfflineSessionRefresh)
+            } else {
+                Ok(account)
+            };
+        }
+        let slot = {
+            let mut refreshes = self
+                .account_refreshes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            Arc::clone(refreshes.entry(account.id.clone()).or_default())
+        };
+        let mut refresh = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let current = match &refresh.last {
+            Some((previous, fresh)) if previous == &account => {
+                if !fresh.needs_refresh(now_secs()) {
+                    return Ok(fresh.clone());
+                }
+                fresh
+            }
+            _ => &account,
+        };
+        let (fresh, changed) = auth::refresh_session(&self.dirs, current, force)?;
+        if changed {
+            self.send(Event::AccountRefreshed {
+                previous: current.clone(),
+                fresh: fresh.clone(),
+            });
+            refresh.last = Some((account, fresh.clone()));
+        }
+        Ok(fresh)
     }
 
     pub(crate) fn dirs(&self) -> &DataDirs {
@@ -347,11 +449,21 @@ impl Tasks {
         });
     }
 
+    /// Send the notice's optional "Why not Arctic?" answer (nothing happens if it fails).
+    pub fn send_why_not(&self, payload: serde_json::Value) {
+        self.run(move |_| {
+            let base = arctic_core::cosmetics::base_url();
+            if let Err(e) = arctic_core::cosmetics::send_why_not(&base, &payload) {
+                log::debug!("could not send the answer: {e}");
+            }
+        });
+    }
+
     /// Send a log to the staff in the background (names and folders are taken out first).
     pub fn send_log(&self, source: String, game: String, text: String) {
         self.run(move |t| {
             let base = arctic_core::cosmetics::base_url();
-            let log = arctic_core::crash::scrubbed_tail(&text, SENT_LOG_BYTES);
+            let log = arctic_core::crash::scrubbed_shared_log(&text, SENT_LOG_BYTES);
             let result = arctic_core::cosmetics::send_log(
                 &base,
                 &arctic_core::cosmetics::SharedLog {
@@ -488,6 +600,14 @@ impl Tasks {
                     t.send(Event::LaunchCancelled(id));
                     return;
                 }
+                Err(arctic_core::Error::NeedsInternet) => {
+                    Err(t!("tasks.needs_internet_once").into())
+                }
+                Err(arctic_core::Error::GameWorkingDirectory { path, source }) => Err(tf!(
+                    "tasks.could_not_open_game_working_folder",
+                    path = path.display(),
+                    error = source
+                )),
                 Err(err) => Err(err.chain()),
             };
             t.send(Event::Launched(id, result));
@@ -515,15 +635,17 @@ impl Tasks {
             snapshot.percent = Some(percent);
             self.send(Event::LaunchProgress(id, snapshot));
         };
-        let account = if account.needs_refresh(now_secs()) {
+        // A quick check before anything waits on the network: offline, the saved login and
+        // files are used as they are. Only this launch's requests are affected, until it is
+        // prepared.
+        let offline = arctic_core::net::offline::OfflineLaunch::begin(&self.dirs);
+        if offline.is_offline() {
+            progress(ProgressInfo::stage(t!("tasks.offline_using_saved_files")));
+            self.send(Event::OfflineLaunch);
+        } else if account.needs_refresh(now_secs()) {
             progress(ProgressInfo::stage(t!("tasks.refreshing_microsoft_login")));
-            let cfg = MsaConfig::load(&self.dirs)?;
-            let fresh = microsoft::refresh(&cfg, &account)?;
-            self.send(Event::AccountRefreshed(fresh.clone()));
-            fresh
-        } else {
-            account
-        };
+        }
+        let account = self.fresh_account(account)?;
         let req = LaunchRequest {
             dirs: &self.dirs,
             version,
@@ -535,12 +657,14 @@ impl Tasks {
             quick_play: start.quick_play,
         };
         let prepared = launch::prepare_watched(&req, &progress)?;
+        drop(offline);
         if settings.check_mods_for_malware {
             progress(ProgressInfo::stage(t!("tasks.checking_mods_for_malware")));
             let mods = prepared.plan.game_dir.join("mods");
             let instance_mods = instance.game_dir(&self.dirs).join("mods");
-            let mut findings = malware::scan(&self.dirs, &mods);
+            let mut findings = malware::scan_for_launch(&self.dirs, &mods);
             let mut disable_error = None;
+            let mut dismiss_error = None;
             if !findings.is_empty() {
                 loop {
                     let (respond, decision) = std::sync::mpsc::channel();
@@ -548,6 +672,7 @@ impl Tasks {
                         instance: instance.name.clone(),
                         findings: findings.clone(),
                         disable_error: disable_error.take(),
+                        dismiss_error: dismiss_error.take(),
                         respond,
                     }));
                     // Keep the game directory reserved while the dialog is open,
@@ -565,7 +690,18 @@ impl Tasks {
                             .err()
                             .map(|err| err.to_string());
                     }
-                    let current = malware::scan(&self.dirs, &mods);
+                    if let MalwareAction::Dismiss(index) = action
+                        && let Some(finding) = findings.get(index)
+                    {
+                        // Failing to save a dismissal must not abort the launch.
+                        dismiss_error = malware::dismiss(&self.dirs, finding)
+                            .err()
+                            .map(|err| err.to_string());
+                    }
+                    let current = malware::scan_for_launch(&self.dirs, &mods);
+                    if matches!(action, MalwareAction::Dismiss(_)) && current.is_empty() {
+                        break;
+                    }
                     if matches!(action, MalwareAction::Proceed)
                         && current.iter().all(|finding| findings.contains(finding))
                     {
@@ -974,27 +1110,81 @@ impl Tasks {
         });
     }
 
-    pub fn check_update(&self, channel: UpdateChannel) {
+    /// `account`: the active one, needed only by the internal channel.
+    pub fn check_update(&self, channel: UpdateChannel, account: Option<Account>) {
         self.run(move |t| {
             t.send(Event::UpdateChecked(
-                update::check(channel).map_err(|e| e.to_string()),
+                t.update_check(channel, account).map_err(|e| e.to_string()),
             ));
         });
     }
 
-    /// [`Self::check_update`] after `delay` (at start: once the window is up).
-    pub fn check_update_after(&self, channel: UpdateChannel, delay: std::time::Duration) {
+    /// [`Self::check_update`] after `delay` (at start: once the window is up). Nobody asked for
+    /// this one, so failing to reach the network finds nothing instead of showing an error.
+    pub fn check_update_after(
+        &self,
+        channel: UpdateChannel,
+        account: Option<Account>,
+        delay: std::time::Duration,
+    ) {
         self.run(move |t| {
             std::thread::sleep(delay);
-            t.send(Event::UpdateChecked(
-                update::check(channel).map_err(|e| e.to_string()),
-            ));
+            t.send(Event::UpdateChecked(quiet_offline(
+                t.update_check(channel, account),
+            )));
         });
     }
 
-    /// What changed since `since`, the version that ran before an update.
+    /// The update check for `channel`; the internal one asks the Arctic server as `account`.
+    pub(crate) fn update_check(
+        &self,
+        channel: UpdateChannel,
+        account: Option<Account>,
+    ) -> Result<Option<UpdateInfo>> {
+        if channel != UpdateChannel::Internal {
+            return update::check(channel);
+        }
+        update::check_internal(|| self.internal_update_reply(account))
+    }
+
+    /// Ask the Arctic server for the newest internal build, with `account`'s session.
+    fn internal_update_reply(
+        &self,
+        account: Option<Account>,
+    ) -> Result<(String, update::internal::InternalReply)> {
+        let account = account.ok_or_else(|| arctic_core::Error::Auth("no account".into()))?; // i18n-ignore: logged only
+        let account = self.fresh_account(account)?;
+        let base = cosmetics::base_url();
+        let reply = cosmetics::with_session(self.dirs(), &base, &account, |token| {
+            update::internal::query(&base, token, arctic_core::APP_VERSION)
+        })?;
+        Ok((base, reply))
+    }
+
+    /// Whether `account` may use the internal channel: the update endpoint answers it (200 or
+    /// 204) or refuses it (403). Once per launch and account.
+    pub fn probe_internal_channel(&self, account: Account) {
+        self.run(move |t| {
+            let id = account.id.clone();
+            let allowed = match t.internal_update_reply(Some(account)) {
+                Ok((_, reply)) => Some(reply.allowed()),
+                Err(e) => {
+                    log::info!("couldn't ask about internal updates: {e}");
+                    None
+                }
+            };
+            t.send(Event::InternalChannel(id, allowed));
+        });
+    }
+
+    /// What changed since `since`, the version that ran before an update. On an internal build,
+    /// the notes the server gave with it.
     pub fn load_release_notes(&self, channel: UpdateChannel, since: String) {
         self.run(move |t| {
+            if let Some(notes) = update::internal_notes(&t.dirs) {
+                t.send(Event::ReleaseNotes(Ok(notes)));
+                return;
+            }
             t.send(Event::ReleaseNotes(
                 update::notes_since(channel, &since).map_err(|e| e.to_string()),
             ));

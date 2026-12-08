@@ -18,6 +18,7 @@ use super::{priority, runtime_repair};
 use crate::Result;
 use crate::error::IoContext;
 use crate::java;
+use crate::storage::location::is_document_portal_path;
 
 /// How often the watcher checks for exit or a kill request.
 const WATCH_INTERVAL: Duration = Duration::from_millis(250);
@@ -111,18 +112,21 @@ pub(super) fn spawn_with_session(
 ) -> Result<GameHandle> {
     let spawn_started = std::time::Instant::now();
     log::info!("launching: {}", plan.redacted_command());
+    let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
     let runtime_lock = lock_launch_runtime(plan)?;
     if let Some(parent) = plan.log_file.parent() {
         std::fs::create_dir_all(parent).at(parent)?;
     }
     rotate_game_log(&plan.log_file);
     let log = Arc::new(Mutex::new(File::create(&plan.log_file).at(&plan.log_file)?));
-    let (args, argfile) = command_args(plan)?;
+    let launch_id = super::instance_probe::new_launch_id();
+    let (args, argfile) = command_args(plan, &launch_id)?;
+    let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
         let mut cmd = Command::new(exe);
         cmd.args(&args)
             .envs(crate::gpu_preference::env(plan.high_performance_gpu))
-            .current_dir(game_cwd(&plan.game_dir))
+            .current_dir(&cwd)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -163,11 +167,19 @@ pub(super) fn spawn_with_session(
         }
     };
     drop(runtime_lock);
+    let cwd_diagnostics = game_cwd_diagnostics(&cwd, &canonical_cwd, &exe);
     log::info!(
         "[startup] Java process started in {} ms (pid {})",
         spawn_started.elapsed().as_millis(),
         child.id()
     );
+    super::instance_probe::record(&plan.game_dir, child.id(), &launch_id);
+    let ids = launch_ids_line(&launch_id, child.id(), &plan.args, other_instance.as_ref());
+    writeln!(log.lock().unwrap(), "{ids}").ok();
+    on_event(GameEvent::Output(vec![LogLine {
+        level: super::logparse::Level::Info,
+        text: ids,
+    }]));
     let launch_context = format!(
         "[Arctic diagnostics] runtime: agent={}; executable={}; high_performance_gpu={}",
         plan.args
@@ -184,11 +196,16 @@ pub(super) fn spawn_with_session(
         "{launch_context}; {}",
         crate::gpu_preference::diagnostics(&exe)
     );
-    writeln!(log.lock().unwrap(), "{launch_context}").ok();
-    on_event(GameEvent::Output(vec![LogLine {
-        level: super::logparse::Level::Info,
-        text: launch_context,
-    }]));
+    writeln!(log.lock().unwrap(), "{cwd_diagnostics}\n{launch_context}").ok();
+    on_event(GameEvent::Output(
+        [cwd_diagnostics, launch_context]
+            .into_iter()
+            .map(|text| LogLine {
+                level: super::logparse::Level::Info,
+                text,
+            })
+            .collect(),
+    ));
     super::game_window::on_spawn(child.id(), plan.maximize_window);
 
     let on_event = Arc::new(on_event);
@@ -222,6 +239,7 @@ pub(super) fn spawn_with_session(
     let game_dir = plan.game_dir.clone();
     let managed_runtime = plan.managed_runtime.clone();
     let log_path = plan.log_file.clone();
+    let (game_pid, watcher_window) = (child.id(), window_seen.clone());
     #[cfg(windows)]
     let (source, high_performance_gpu) = (plan.java.clone(), plan.high_performance_gpu);
     std::thread::spawn(move || {
@@ -257,10 +275,16 @@ pub(super) fn spawn_with_session(
         drain_readers([out_reader, err_reader].into_iter().flatten().collect());
         killed |= kill.load(Ordering::Relaxed);
         if let Some(c) = code {
-            let summary = format!(
-                "[Arctic diagnostics] process ended after {} ms; exit code {}",
+            let hook = std::fs::read_to_string(&log_path)
+                .map(|log| crate::crash::ShutdownHook::from_log(&log))
+                .unwrap_or(crate::crash::ShutdownHook::NotInstalled);
+            let summary = ended_line(
                 runtime.as_millis(),
-                crate::crash::exit_description(c)
+                c,
+                game_pid,
+                &launch_id,
+                hook,
+                watcher_window.load(Ordering::Relaxed),
             );
             writeln!(log.lock().unwrap(), "{summary}").ok();
             on_event(GameEvent::Output(vec![LogLine {
@@ -327,6 +351,7 @@ pub(super) fn spawn_with_session(
                 }]));
             }
         }
+        super::instance_probe::clear(&game_dir, &launch_id);
         if let Some(file) = argfile {
             // It holds the access token: gone with the game.
             let _ = std::fs::remove_file(file);
@@ -365,7 +390,7 @@ pub(super) fn spawn_with_session(
                 diagnostics.check_dlls(&source, &exe, |path| {
                     let mut probe = Command::new(path);
                     probe
-                        .current_dir(game_cwd(&game_dir))
+                        .current_dir(&game_dir)
                         .envs(crate::gpu_preference::env(high_performance_gpu));
                     probe
                 });
@@ -512,6 +537,7 @@ fn exit_code(status: &std::process::ExitStatus) -> Option<i32> {
 /// after a short-lived caller (e.g. the CLI) exits. Returns the pid.
 pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     log::info!("launching (detached): {}", plan.redacted_command());
+    let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
     let runtime_lock = lock_launch_runtime(plan)?;
     if let Some(parent) = plan.log_file.parent() {
         std::fs::create_dir_all(parent).at(parent)?;
@@ -529,12 +555,15 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     }
     writeln!(log, "{versions}").at(&plan.log_file)?;
     let log_err = log.try_clone().at(&plan.log_file)?;
-    let (args, argfile) = command_args(plan)?;
+    let launch_id = super::instance_probe::new_launch_id();
+    let (args, argfile) = command_args(plan, &launch_id)?;
+    let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
+        writeln!(&log, "{}", game_cwd_diagnostics(&cwd, &canonical_cwd, exe))?;
         Command::new(exe)
             .args(&args)
             .envs(crate::gpu_preference::env(plan.high_performance_gpu))
-            .current_dir(game_cwd(&plan.game_dir))
+            .current_dir(&cwd)
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log_err.try_clone()?)
@@ -554,6 +583,9 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     });
     drop(runtime_lock);
     if let Ok(child) = &spawned {
+        super::instance_probe::record(&plan.game_dir, child.id(), &launch_id);
+        let ids = launch_ids_line(&launch_id, child.id(), &plan.args, other_instance.as_ref());
+        writeln!(log, "{ids}").ok();
         // Grant foreground permission before waiting for Java to read its argument file.
         super::game_window::on_spawn(child.id(), plan.maximize_window);
     }
@@ -618,13 +650,66 @@ const ARGFILE_READ_TIME: Duration = Duration::from_secs(5);
 /// The arguments to start Java with, and the `@argfile` that holds them when the command line would be too
 /// long for Windows (a Forge or NeoForge classpath of 100+ libraries under a long data folder). Java 9+ reads
 /// `@file`; Java 8 can't, and gets a message about moving the data folder instead of an obscure spawn error.
-fn command_args(plan: &LaunchPlan) -> Result<(Vec<String>, Option<PathBuf>)> {
+/// The ids and launch-time signals: which game this is, its heap, and whether another game was
+/// still running on the same directory. No account data.
+fn launch_ids_line(
+    launch_id: &str,
+    pid: u32,
+    args: &[String],
+    other: Option<&super::instance_probe::OtherInstance>,
+) -> String {
+    let heap = args
+        .iter()
+        .rev()
+        .find_map(|a| a.strip_prefix("-Xmx"))
+        .map_or_else(
+            || "JVM default".to_owned(),
+            |size| match super::args::heap_size_mb(size) {
+                Some(mb) => format!("{mb} MB"),
+                None => size.to_owned(),
+            },
+        );
+    let other = other.map_or_else(
+        || "none".to_owned(),
+        |o| format!("pid {} (launch {})", o.pid, o.launch),
+    );
+    format!(
+        "[Arctic diagnostics] launch id={launch_id} pid={pid} heap={}; other game instance on this directory: {other}",
+        heap.replace(' ', "_")
+    )
+}
+
+/// The exit summary, tagged with the game pid and launch id and the shutdown-hook verdict.
+fn ended_line(
+    ms: u128,
+    code: i32,
+    pid: u32,
+    launch_id: &str,
+    hook: crate::crash::ShutdownHook,
+    window_opened: bool,
+) -> String {
+    format!(
+        "[Arctic diagnostics] process ended after {ms} ms; exit code {}; pid={pid} launch={launch_id}; shutdown hook: {}; window {}",
+        crate::crash::exit_description(code),
+        hook.describe(),
+        if window_opened {
+            "opened"
+        } else {
+            "not opened"
+        }
+    )
+}
+
+fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Option<PathBuf>)> {
     // Portal instances run with home as cwd; keep diagnostics in the instance.
     let dir = std::path::absolute(&plan.game_dir).at(&plan.game_dir)?;
-    let mut args = vec![format!(
-        "-Darctic.diagnostics.hangFile={}",
-        dir.join("arctic-hang.txt").display()
-    )];
+    let mut args = vec![
+        format!(
+            "-Darctic.diagnostics.hangFile={}",
+            dir.join("arctic-hang.txt").display()
+        ),
+        format!("-Darctic.launch.id={launch_id}"),
+    ];
     if !plan.args.iter().any(|a| a.starts_with("-XX:ErrorFile=")) {
         args.push(format!(
             "-XX:ErrorFile={}",
@@ -710,31 +795,54 @@ fn release_version(java: &Path) -> String {
         .unwrap_or_else(|| "unknown".into())
 }
 
-/// The folder the game process starts in. Minecraft gets its folders as absolute arguments, but Java
-/// itself fails at startup ("Could not determine current working directory") when it starts inside a
-/// Flatpak document-portal mount (`/run/user/<uid>/doc/...`, where a data folder picked in the file
-/// chooser lives), because the mount can't answer `getcwd`. There it starts in the home folder instead.
-fn game_cwd(game_dir: &Path) -> PathBuf {
-    if cfg!(target_os = "linux") && is_portal_path(game_dir) {
+/// Minecraft gets its folders as absolute arguments. On a document-portal mount, Java can still
+/// fail to resolve its own working directory, so start it in the home folder when available.
+fn validated_game_cwd(game_dir: &Path) -> Result<(PathBuf, PathBuf)> {
+    let canonical = listable_canonical_dir(game_dir)?;
+    if is_document_portal_path(game_dir) || is_document_portal_path(&canonical) {
         let home = std::env::var_os("HOME").map(PathBuf::from);
         if let Some(home) = home.filter(|h| h.is_dir()) {
+            let canonical_home = listable_canonical_dir(&home)?;
             log::warn!(
                 "{} is a document-portal folder; starting the game in {} so Java can read its working directory",
                 game_dir.display(),
                 home.display()
             );
-            return home;
+            return Ok((home, canonical_home));
         }
     }
-    game_dir.to_path_buf()
+    Ok((game_dir.to_path_buf(), canonical))
 }
 
-fn is_portal_path(path: &Path) -> bool {
-    let mut parts = path.components().skip(1).map(|c| c.as_os_str());
-    parts.next().is_some_and(|p| p == "run")
-        && parts.next().is_some_and(|p| p == "user")
-        && parts.next().is_some()
-        && parts.next().is_some_and(|p| p == "doc")
+fn listable_canonical_dir(path: &Path) -> Result<PathBuf> {
+    let folder_error = |source| crate::Error::GameWorkingDirectory {
+        path: path.to_path_buf(),
+        source,
+    };
+    let canonical = path.canonicalize().map_err(folder_error)?;
+    // A trailing "." also checks search permission on Unix, even for an empty directory.
+    std::fs::read_dir(path.join("."))
+        .and_then(|mut entries| entries.next().transpose())
+        .map_err(folder_error)?;
+    Ok(canonical)
+}
+
+fn game_cwd_diagnostics(cwd: &Path, canonical: &Path, exe: &Path) -> String {
+    let major = exe
+        .canonicalize()
+        .ok()
+        .as_deref()
+        .and_then(read_release)
+        .or_else(|| read_release(exe))
+        .and_then(|release| java_major(&release))
+        .map_or_else(|| "unknown".to_owned(), |major| major.to_string());
+    format!(
+        "[Arctic diagnostics] cwd={}; canonical cwd={}; Java executable={}; Java major={major}",
+        cwd.display(),
+        canonical.display(),
+        exe.display()
+    )
+    .replace(['\r', '\n'], " ")
 }
 
 fn lock_launch_runtime(plan: &LaunchPlan) -> Result<Option<File>> {
@@ -888,6 +996,36 @@ fn is_window_marker(line: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn exit_and_launch_lines_carry_ids_heap_and_other_instance() {
+        use crate::crash::ShutdownHook;
+        let other = super::super::instance_probe::OtherInstance {
+            pid: 99,
+            launch: "old-1".into(),
+        };
+        let ids = launch_ids_line(
+            "new-2",
+            100,
+            &[
+                "-Xms256M".into(),
+                "-Xmx512M".into(),
+                "--accessToken=SECRET".into(),
+            ],
+            Some(&other),
+        );
+        assert!(ids.contains("launch id=new-2 pid=100 heap=512_MB"), "{ids}");
+        assert!(ids.contains("other game instance on this directory: pid 99 (launch old-1)"));
+        assert!(!ids.contains("SECRET"));
+        assert!(launch_ids_line("a", 1, &[], None).contains("directory: none"));
+        let ended = ended_line(8000, 77, 100, "new-2", ShutdownHook::DidNotRun, false);
+        assert!(ended.contains("exit code 77"), "{ended}");
+        assert!(ended.contains("pid=100 launch=new-2"));
+        assert!(ended.contains("shutdown hook: did not run"));
+        assert!(ended.contains("window not opened"));
+        let ran = ended_line(8000, 0, 100, "new-2", ShutdownHook::Ran, true);
+        assert!(ran.contains("shutdown hook: ran;") && ran.contains("window opened"));
+    }
+
     #[test]
     fn parses_java_major_versions() {
         use super::parse_java_major_version;
@@ -1073,8 +1211,15 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn nonzero_exit_is_not_marked_as_a_requested_stop() {
-        let (_dir, _game, rx) = test_process("exit 1");
+        let (dir, _game, rx) = test_process("exit 1");
         assert_eq!(process_exit(&rx), (Some(1), false));
+        let log = std::fs::read_to_string(dir.path().join("game.log")).unwrap();
+        assert!(log.contains(&format!(
+            "[Arctic diagnostics] cwd={}; canonical cwd={}; Java executable={}; Java major=unknown",
+            dir.path().display(),
+            dir.path().canonicalize().unwrap().display(),
+            dir.path().join("test-game").display()
+        )));
     }
 
     #[cfg(unix)]
@@ -1110,7 +1255,7 @@ mod tests {
             custom_max_heap: false,
             secrets: Vec::new(),
         };
-        let (args, file) = command_args(&plan).unwrap();
+        let (args, file) = command_args(&plan, "test-launch").unwrap();
         assert!(file.is_none());
         assert_eq!(
             args[0],
@@ -1119,20 +1264,21 @@ mod tests {
                 game_dir.join("arctic-hang.txt").display()
             )
         );
+        assert_eq!(args[1], "-Darctic.launch.id=test-launch");
         assert_eq!(
-            args[1],
+            args[2],
             format!(
                 "-XX:ErrorFile={}",
                 game_dir.join("hs_err_pid%p.log").display()
             )
         );
-        assert_eq!(args[2], "net.minecraft.client.Main");
+        assert_eq!(args[3], "net.minecraft.client.Main");
 
         plan.args
             .insert(0, "-XX:ErrorFile=custom file-%p.log".into());
-        let (args, _) = command_args(&plan).unwrap();
+        let (args, _) = command_args(&plan, "test-launch").unwrap();
         assert_eq!(
-            &args[1..],
+            &args[2..],
             [
                 "-XX:ErrorFile=custom file-%p.log",
                 "net.minecraft.client.Main"
@@ -1140,13 +1286,49 @@ mod tests {
         );
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn portal_folders_are_recognized() {
-        assert!(is_portal_path(Path::new(
+        assert!(is_document_portal_path(Path::new(
             "/run/user/1000/doc/AbC/Minecraft/Arctic Launcher"
         )));
-        assert!(!is_portal_path(Path::new("/run/user/1000/gvfs/x")));
-        assert!(!is_portal_path(Path::new("/home/u/.var/app/doc/x")));
+        for path in [
+            "run/user/1000/doc/x",
+            "/run/user/alice/doc/x",
+            "/run/user/1000/gvfs/x",
+        ] {
+            assert!(!is_document_portal_path(Path::new(path)));
+        }
+    }
+
+    #[test]
+    fn both_launch_paths_reject_a_missing_or_non_directory_cwd() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, "").unwrap();
+        for game_dir in [dir.path().join("missing"), file] {
+            let plan = LaunchPlan {
+                java: dir.path().join("java"),
+                args: Vec::new(),
+                game_dir: game_dir.clone(),
+                log_file: dir.path().join("game.log"),
+                high_performance_gpu: false,
+                maximize_window: false,
+                managed_runtime: None,
+                custom_max_heap: false,
+                secrets: Vec::new(),
+            };
+            for error in [
+                spawn(&plan, |_| {}).unwrap_err(),
+                spawn_detached(&plan).unwrap_err(),
+            ] {
+                assert!(matches!(
+                    error,
+                    crate::Error::GameWorkingDirectory { path, .. } if path == game_dir
+                ));
+            }
+            assert!(!plan.log_file.exists());
+        }
     }
 
     #[test]

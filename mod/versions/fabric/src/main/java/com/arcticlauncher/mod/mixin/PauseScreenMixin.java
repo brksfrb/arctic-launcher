@@ -13,6 +13,7 @@ import net.minecraft.client.gui.components.StringWidget;
 //#if MC >= 26.2
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 //#endif
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
@@ -57,7 +58,9 @@ abstract class PauseScreenMixin extends Screen {
 		//#else
 		if (showPauseMenu) {
 		//#endif
-			addRenderableWidget(ArcticButton.create());
+			Button button = ArcticButton.create();
+			button.visible = false;
+			addRenderableWidget(button);
 		}
 	}
 	//#if MC >= 26.1

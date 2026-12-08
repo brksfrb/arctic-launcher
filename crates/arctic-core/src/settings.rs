@@ -105,6 +105,9 @@ pub struct Settings {
     pub tray_asked: bool,
     /// The setup's "how did you hear about us?" question was shown (it is asked once).
     pub heard_asked: bool,
+    /// The "Arctic Client already includes most of this" notice was shown when another client
+    /// was brought in (it is shown once).
+    pub external_client_notice_seen: bool,
     /// Versions starred in the version picker.
     pub favorite_versions: Vec<String>,
     /// Menu style of the Arctic Client in game.
@@ -338,6 +341,7 @@ impl Default for Settings {
             tray: true,
             tray_asked: false,
             heard_asked: false,
+            external_client_notice_seen: false,
             favorite_versions: Vec::new(),
             client_style: ClientStyle::Arctic,
             client_style_set: 0,
@@ -421,6 +425,42 @@ mod tests {
         settings.restart_hidden_for_updates = false;
         settings.save(&dirs).unwrap();
         assert!(!Settings::load(&dirs).unwrap().restart_hidden_for_updates);
+    }
+
+    #[test]
+    fn update_channel_loads_from_old_and_unknown_settings() {
+        for (json, channel) in [
+            (
+                serde_json::json!({"max_memory_mb": 4096}),
+                UpdateChannel::Stable,
+            ),
+            (
+                serde_json::json!({"update_channel": "beta"}),
+                UpdateChannel::Beta,
+            ),
+            (
+                serde_json::json!({"update_channel": "internal"}),
+                UpdateChannel::Internal,
+            ),
+            (
+                serde_json::json!({"update_channel": "nightly", "max_memory_mb": 8192}),
+                UpdateChannel::Stable,
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let dirs = DataDirs::new(dir.path());
+            save_json(&dirs.settings_file(), &json).unwrap();
+            let settings = Settings::load(&dirs).unwrap();
+            assert_eq!(settings.update_channel, channel, "{json}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path());
+        save_json(
+            &dirs.settings_file(),
+            &serde_json::json!({"update_channel": "nightly", "max_memory_mb": 8192}),
+        )
+        .unwrap();
+        assert_eq!(Settings::load(&dirs).unwrap().max_memory_mb, 8192);
     }
 
     #[test]

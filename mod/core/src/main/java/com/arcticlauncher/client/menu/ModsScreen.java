@@ -305,6 +305,8 @@ final class ModsScreen extends Page {
 	@Override
 	public boolean keyPressed(int key, int nativeKey) {
 		for (KeyButton button : keys) if (button.keyPressed(key, nativeKey)) return true;
+		// Esc closes the menu even while the search has the keyboard (typing focuses it on its own).
+		if (key == Keys.ESCAPE && typing()) focus(null);
 		return super.keyPressed(key, nativeKey);
 	}
 
@@ -314,6 +316,6 @@ final class ModsScreen extends Page {
 		return super.charTyped(codepoint);
 	}
 
-	@Override protected boolean rightShift() { close(); return true; }
+	@Override protected boolean menuKey() { close(); return true; }
 	@Override public void close() { ArcticClient.saveConfig(); super.close(); }
 }

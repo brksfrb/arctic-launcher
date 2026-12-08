@@ -160,7 +160,7 @@ public final class Looks {
 		this.baseUrl = baseUrl;
 		this.token = token;
 		this.waitingForLauncher = token == null;
-		this.cosmetics = new Cosmetics(platform, baseUrl);
+		this.cosmetics = new Cosmetics(platform, baseUrl, player -> isMe(player) || knownArctic(player));
 	}
 
 	public Cosmetics cosmetics() {
@@ -458,7 +458,7 @@ public final class Looks {
 		}
 	}
 
-	/** The player's Arctic look, or null. Queues lookups as needed. */
+	/** The local player's look, or a remote player's look while on Arctic. Queues lookups as needed. */
 	public Look lookFor(UUID player) {
 		// Asked for every player every frame: the UUID's text only when someone is hidden.
 		if (!config.showCosmetics || !config.hiddenPlayers.isEmpty() && config.hiddenPlayers.contains(player.toString())) {
@@ -492,7 +492,7 @@ public final class Looks {
 					java.util.Collections.<String>emptyList(), true, now)
 					: new Look(look.skin, look.slim, capeTrying, look.cosmetics, look.arctic, look.fetched, look.fits, look.badgeStyle, look.badgeRole);
 		}
-		return look == null || look.isEmpty() ? null : look;
+		return look == null || (!mine && !look.arctic) || look.isEmpty() ? null : look;
 	}
 
 	/**
@@ -555,6 +555,36 @@ public final class Looks {
 			refresh(player);
 		}
 		return look == null ? 0 : look.badgeStyle;
+	}
+
+	/** Whether this player is on Arctic by the cache alone. Never queues a lookup (for rows drawn every frame that must not cause traffic). */
+	public boolean peekArctic(UUID player) {
+		Look look = players.get(player);
+		return look != null && look.arctic;
+	}
+
+	/** Whether an answer for this player is cached (Arctic or not). Never queues a lookup. */
+	public boolean hasAnswer(UUID player) {
+		return players.containsKey(player);
+	}
+
+	/**
+	 * Unlisted entries (tab list plugins' hidden real players and stand-ins): asked about once when first seen, and again
+	 * only after {@link #TTL_MS}, not on the 20 second schedule listed players have.
+	 */
+	public void expectSlow(java.util.Collection<UUID> players) {
+		long now = System.currentTimeMillis();
+		for (UUID player : players) {
+			if (player == null) {
+				continue;
+			}
+			Look look = this.players.get(player);
+			if (look == null) {
+				want(player);
+			} else if (now - look.fetched > TTL_MS) {
+				refresh(player);
+			}
+		}
 	}
 
 	private static long othersTtl(Look look) {

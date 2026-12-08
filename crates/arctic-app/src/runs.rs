@@ -165,6 +165,7 @@ impl Run {
             ),
             None => format!("{j}\n{}", self.run_summary(written.is_some())),
         });
+        let mods = crash::instance_mod_files(&self.game_dir.join("mods"));
         crash::Report::build_with_run(
             &self.version,
             "",
@@ -175,6 +176,7 @@ impl Run {
             crash::ReportRun {
                 java: java.as_deref(),
                 diagnostics: Some(&self.exit_diagnostics),
+                mods: Some(&mods),
             },
         )
     }
@@ -708,6 +710,13 @@ impl Runs {
         self.list.iter().any(|r| r.game().is_some())
     }
 
+    /// A game process of this instance is up (not just preparing).
+    pub fn game_running(&self, instance_id: &str) -> bool {
+        self.list
+            .iter()
+            .any(|r| r.instance_id == instance_id && r.game().is_some())
+    }
+
     pub fn instance_active(&self, instance_id: &str) -> bool {
         self.active_for(instance_id, None).is_some()
     }
@@ -819,11 +828,16 @@ impl ArcticApp {
                 let code = run.reported_exit_code(code, killed);
                 run.exit_diagnostics = diagnostics;
                 run.state = RunState::Ended;
+                let instance_id = run.instance_id.clone();
                 self.bridge.forget_launch(id);
                 // The game threw its unfinished recording away itself unless it crashed or
                 // was killed; either way nothing is writing it now (unless another copy of
                 // the instance still runs in the same folder).
                 let game_dir = run.game_dir.clone();
+                let still_running = self.runs.game_running(&instance_id);
+                self.inst
+                    .restart_pending
+                    .exited(&instance_id, still_running);
                 if !self
                     .runs
                     .list
@@ -944,6 +958,10 @@ impl ArcticApp {
                     detail,
                 )
             }
+            "Java couldn't open the game folder" => (
+                t!("tasks.java_couldnt_open_the_game_folder").into(),
+                t!("tasks.java_game_folder_help").into(),
+            ),
             "Minecraft ran out of memory and froze" => {
                 let mut detail = t!("tasks.the_game_froze_with_memory_pressure").to_string();
                 if d.detail.contains("Arctic capped the memory") {
@@ -1363,6 +1381,8 @@ Current CompileTask:
 C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134 bytes)
 "#;
         std::fs::write(dir.path().join("hs_err_pid6832.log"), hs_err).unwrap();
+        std::fs::create_dir_all(dir.path().join("mods")).unwrap();
+        std::fs::write(dir.path().join("mods/mantle-1.8.9.jar"), []).unwrap();
 
         let diagnosis = run.exit_diagnosis(Some(1), false).unwrap();
         assert_eq!(diagnosis.title, "Java's JIT compiler crashed");
@@ -1386,6 +1406,11 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
                 .contains("matched: #  EXCEPTION_ACCESS_VIOLATION")
         );
         assert!(report.log.contains(warning));
+        assert!(
+            report
+                .log
+                .contains("---- instance mods (file names) ----\nmantle-1.8.9.jar\n")
+        );
     }
 
     #[test]

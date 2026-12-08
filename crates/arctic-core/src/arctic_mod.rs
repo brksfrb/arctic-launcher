@@ -7,6 +7,8 @@ use std::io::{Cursor, Read, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use sha2::{Digest, Sha256};
+
 use crate::Result;
 use crate::error::IoContext;
 
@@ -21,7 +23,7 @@ include!(concat!(env!("OUT_DIR"), "/arctic_jars.rs"));
 
 /// The Forge build (remapped to Forge's names: mod/forge/build_forge.py) is in the pack under
 /// `forge-<game version>`; only 1.8.9 has one so far.
-const FORGE_BUILDS: &[(&str, &str)] = &[("1.8.9", "forge-1.8.9")];
+pub(crate) const FORGE_BUILDS: &[(&str, &str)] = &[("1.8.9", "forge-1.8.9")];
 
 /// The Forge build for `game_version`, if there is one.
 fn forge_build_for(game_version: &str) -> Option<&'static str> {
@@ -147,14 +149,11 @@ impl Pack {
     }
 }
 
-/// Unpacked on first use (a fraction of a second), then kept.
-fn pack() -> Option<&'static Pack> {
+/// The embedded pack, unpacked on first use.
+fn bundled_pack() -> Option<&'static Pack> {
     static PACKED: OnceLock<Option<Pack>> = OnceLock::new();
     PACKED
         .get_or_init(|| {
-            if let Some(dev) = dev_pack() {
-                return Some(dev);
-            }
             let pack = Pack::unpack(PACK);
             if pack.is_none() && !PACK.is_empty() {
                 log::error!("the bundled Arctic Client is damaged");
@@ -162,6 +161,40 @@ fn pack() -> Option<&'static Pack> {
             pack
         })
         .as_ref()
+}
+
+fn pack() -> Option<&'static Pack> {
+    static DEV: OnceLock<Option<Pack>> = OnceLock::new();
+    DEV.get_or_init(dev_pack).as_ref().or_else(bundled_pack)
+}
+
+/// Match the exact ZIP bytes the installer rebuilds from the embedded pack.
+pub(crate) fn matches_bundled_sha256(entries: usize, sha256: &str) -> bool {
+    // The entry count narrows the candidates so a scan needn't rebuild the whole pack.
+    let candidates = BUNDLED_ENTRY_COUNTS
+        .iter()
+        .filter(|(_, count)| *count == entries);
+    if candidates.clone().next().is_none() {
+        return false;
+    }
+    type HashesByEntryCount = Mutex<HashMap<usize, Vec<String>>>;
+    static HASHES: OnceLock<HashesByEntryCount> = OnceLock::new();
+    HASHES
+        .get_or_init(Mutex::default)
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .entry(entries)
+        .or_insert_with(|| {
+            let Some(pack) = bundled_pack() else {
+                return Vec::new();
+            };
+            candidates
+                .filter_map(|(build, _)| pack.jar(build))
+                .map(|jar| hex::encode(Sha256::digest(jar)))
+                .collect()
+        })
+        .iter()
+        .any(|hash| hash == sha256)
 }
 
 /// A hash of the developer pack in use, so its jars replace ones from
@@ -377,10 +410,47 @@ pub fn jar_usable(path: &Path) -> bool {
     manifest.read_to_string(&mut text).is_ok() && text.contains("Premain-Class")
 }
 
-/// Put the mod's jar in again whatever the stamp says (it was found damaged).
-pub fn rewrite(mods_dir: &Path, game_version: &str) -> Result<()> {
+/// Put the mod's jar in again whatever the stamp says (it was found damaged). `forge`: the
+/// Forge build (1.8.9), not the Fabric one.
+pub fn rewrite(mods_dir: &Path, game_version: &str, forge: bool) -> Result<()> {
     let _ = fs::remove_file(mods_dir.join(STAMP_NAME));
-    sync(mods_dir, game_version, true)
+    if forge {
+        sync_forge(mods_dir, game_version, true)
+    } else {
+        sync(mods_dir, game_version, true)
+    }
+}
+
+/// True if the launcher may attach the client's jar as a Java agent for this loader
+/// (`None`: no loader, Fabric underneath): Fabric, Quilt and Forge 1.8.9, the only places it has
+/// a build. Never NeoForge or newer Forge, whatever sits in `mods/`.
+pub fn agent_allowed(loader: Option<crate::loaders::LoaderKind>, game_version: &str) -> bool {
+    use crate::loaders::LoaderKind;
+    match loader {
+        None | Some(LoaderKind::Fabric | LoaderKind::Quilt) => supports(game_version),
+        Some(LoaderKind::Forge) => supports_forge(game_version),
+        Some(LoaderKind::NeoForge) => false,
+    }
+}
+
+/// Take the launcher's own jar (and its stamp) out of `mods_dir`; a jar the player named otherwise
+/// stays. For loaders the client has no build for. Never fails: a jar that cannot be deleted (locked
+/// on Windows) is logged and left, since the agent is not attached for those loaders anyway.
+/// Returns whether the jar is gone.
+pub fn remove_managed(mods_dir: &Path) -> bool {
+    let _ = fs::remove_file(mods_dir.join(STAMP_NAME));
+    let _ = fs::remove_file(mods_dir.join(format!("{FILE_NAME}.part")));
+    let path = mods_dir.join(FILE_NAME);
+    if !path.exists() {
+        return true;
+    }
+    match fs::remove_file(&path) {
+        Ok(()) => true,
+        Err(e) => {
+            log::warn!("could not remove {}: {e}; launching anyway", path.display());
+            false
+        }
+    }
 }
 
 /// The oldest Fabric Loader the mod for `game` runs on (its
@@ -432,44 +502,10 @@ pub fn at_least(a: &str, b: &str) -> bool {
     nums(a) >= nums(b)
 }
 
-/// How long a looked-up Fabric Loader version is used before asking again.
-const LOADER_RECHECK: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
-
 /// Fabric loader version for running the Arctic Client on `game`: the
 /// newest stable build, remembered so launches also work offline.
 pub fn client_loader(dirs: &crate::storage::DataDirs, game: &str) -> Option<String> {
-    let cache = dirs.meta().join("arctic-client-loader.json");
-    let mut known: std::collections::HashMap<String, String> = crate::storage::load_json(&cache)
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    // Asked recently: don't hold up the launch with another round trip.
-    let recent = std::fs::metadata(&cache)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age < LOADER_RECHECK);
-    if recent && let Some(version) = known.get(game) {
-        return Some(version.clone());
-    }
-    let fresh = crate::loaders::loader_versions(crate::loaders::LoaderKind::Fabric, game)
-        .ok()
-        .and_then(|versions| {
-            versions
-                .iter()
-                .find(|v| v.stable)
-                .or(versions.first())
-                .map(|v| v.id.clone())
-        });
-    match fresh {
-        Some(version) => {
-            known.insert(game.to_owned(), version.clone());
-            // Saved every time: the file's age says when we last asked.
-            let _ = crate::storage::save_json(&cache, &known);
-            Some(version)
-        }
-        None => known.get(game).cloned(),
-    }
+    crate::launch::fabric_refresh::client_loader(dirs, game)
 }
 
 /// JVM flag pointing the mod at a different cosmetics server, if set.
@@ -480,14 +516,22 @@ pub fn jvm_flag() -> Option<String> {
         .map(|url| format!("-Darctic.cosmetics.url={url}"))
 }
 
-/// JVM flag making a Vanilla instance tell servers it's vanilla. It runs on
-/// Fabric underneath, whose "fabric" brand some anti-cheats take for a hacked
-/// client; instances the player gave a loader keep theirs.
-pub fn brand_flag(loader: &crate::instances::Loader) -> Option<String> {
-    loader
-        .kind()
-        .is_none()
-        .then(|| "-Darctic.brand=vanilla".to_owned())
+/// JVM flag making a truly mod-free Vanilla instance tell servers it's vanilla. Plain Vanilla
+/// instances run the real vanilla jar, so this only keeps the flag consistent for the client.
+///
+/// Never set when anything is loaded: the built-in Arctic instance, the Arctic Client,
+/// performance mods, shaders, extras or a loader. Those send the real loader brand
+/// (`fabric`, `quilt`, …) by leaving the flag out, so the brand matches the Fabric channels
+/// and mod translation keys servers can probe; claiming `vanilla` there reads as a mod hider.
+pub fn brand_flag(instance: &crate::instances::Instance) -> Option<String> {
+    let mod_free = !instance.builtin
+        && instance.loader.kind().is_none()
+        && !instance.arctic_client()
+        && !instance.arctic_mod
+        && !instance.performance
+        && !instance.shaders
+        && instance.extras.is_empty();
+    mod_free.then(|| "-Darctic.brand=vanilla".to_owned())
 }
 
 /// JVM flag telling the mod which launcher started it, for the version it shows in menus.
@@ -500,6 +544,58 @@ mod tests {
     use std::io::Read;
 
     use super::*;
+
+    fn plain_vanilla() -> crate::instances::Instance {
+        let mut i = crate::instances::Instance::arctic_default();
+        i.builtin = false;
+        i.arctic_mod = false;
+        i.performance = false;
+        i.shaders = false;
+        i.extras.clear();
+        i
+    }
+
+    #[test]
+    fn default_arctic_instance_never_spoofs_vanilla() {
+        assert_eq!(
+            brand_flag(&crate::instances::Instance::arctic_default()),
+            None
+        );
+    }
+
+    #[test]
+    fn mod_free_vanilla_keeps_vanilla_brand() {
+        assert_eq!(
+            brand_flag(&plain_vanilla()).as_deref(),
+            Some("-Darctic.brand=vanilla")
+        );
+    }
+
+    #[test]
+    fn vanilla_with_anything_loaded_is_honest() {
+        let mut i = plain_vanilla();
+        i.performance = true;
+        assert_eq!(brand_flag(&i), None);
+        let mut i = plain_vanilla();
+        i.shaders = true;
+        assert_eq!(brand_flag(&i), None);
+        let mut i = plain_vanilla();
+        i.extras.push("some-extra".into());
+        assert_eq!(brand_flag(&i), None);
+        let mut i = plain_vanilla();
+        i.arctic_mod = true;
+        assert_eq!(brand_flag(&i), None);
+    }
+
+    #[test]
+    fn loader_instances_are_never_spoofed() {
+        use crate::{instances::Loader, loaders::LoaderKind};
+        for kind in [LoaderKind::Fabric, LoaderKind::Quilt, LoaderKind::Forge] {
+            let mut i = plain_vanilla();
+            i.loader = Loader::new(Some(kind), "1.0".into());
+            assert_eq!(brand_flag(&i), None);
+        }
+    }
 
     #[test]
     fn forge_client_replaces_the_cached_189_asm_dependency() {
@@ -523,6 +619,29 @@ mod tests {
     }
 
     #[test]
+    fn the_launchers_own_jar_is_removed_and_a_players_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        sync(&mods, "1.21.1", true).unwrap();
+        fs::write(mods.join("my-arctic-mod.jar"), b"theirs").unwrap();
+        assert!(remove_managed(&mods));
+        assert!(!mods.join(FILE_NAME).exists());
+        assert!(!mods.join(STAMP_NAME).exists());
+        assert!(mods.join("my-arctic-mod.jar").exists());
+        assert!(remove_managed(&mods));
+    }
+
+    #[test]
+    fn a_jar_that_cannot_be_removed_is_not_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        // A directory at the jar's path makes remove_file fail on every platform.
+        fs::create_dir_all(mods.join(FILE_NAME)).unwrap();
+        assert!(!remove_managed(&mods));
+        assert!(mods.join(FILE_NAME).exists());
+    }
+
+    #[test]
     fn a_damaged_jar_is_noticed_and_written_again() {
         let dir = tempfile::tempdir().unwrap();
         let mods = dir.path().join("mods");
@@ -533,7 +652,7 @@ mod tests {
         let whole = fs::read(&path).unwrap();
         fs::write(&path, &whole[..whole.len() / 2]).unwrap();
         assert!(!jar_usable(&path));
-        rewrite(&mods, "26.3").unwrap();
+        rewrite(&mods, "26.3", false).unwrap();
         assert!(jar_usable(&path));
         assert!(!mods.join(format!("{FILE_NAME}.part")).exists());
     }

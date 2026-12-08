@@ -241,6 +241,9 @@ final class ModCatalog {
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.key"));
 					f.key(Lang.t("mods.zoom_key"), Lang.t("mods.hold_it_to_zoom_scroll_while_zooming_to_go"), Form.key(() -> c.zoomKey, k -> c.zoomKey = k));
+					f.stepper(Lang.t("mods.zoom_level"), () -> c.zoomLevel, v -> c.zoomLevel = (float) v, 2, 30, 0.5, "%.1fx");
+					f.stepper(Lang.t("mods.zoom_scroll_amount"), () -> c.zoomScrollPercent, v -> c.zoomScrollPercent = (int) v,
+							ClientConfig.ZOOM_SCROLL_MIN, ClientConfig.ZOOM_SCROLL_MAX, 5, "%.0f%%");
 					f.section(Lang.t("mods.animation"));
 					f.choice(Lang.t("mods.curve"), Lang.all(ClientConfig.ZOOM_CURVES), () -> c.zoomAnimation, i -> c.zoomAnimation = i);
 					f.stepper(Lang.t("mods.duration"), () -> c.zoomDurationMs, v -> c.zoomDurationMs = (int) v, 0, 1000, 50, "%.0f ms");
@@ -881,6 +884,13 @@ final class ModCatalog {
 		out.add(new Mod("lookscheck", Lang.t("mods.cosmetics_check"), Lang.t("mods.why_cant_others_see_my_look_what_this_game"), "looks", Category.CLIENT,
 				"cosmetics skin cape check-in debug missing invisible") // i18n-ignore
 				.page(LooksCheckTab::new));
+		out.add(new Mod("menukey", Lang.t("mods.menu_key"), Lang.t("mods.which_key_opens_and_closes_the_arctic_menu"), "keystrokes", Category.CLIENT,
+				"menu key rebind keybind open close right shift controls") // i18n-ignore
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.key"));
+					f.key(Lang.t("mods.menu_key"), Lang.t("mods.also_in_minecrafts_controls_under_arctic_esc_restores"),
+							Form.key(com.arcticlauncher.client.MenuKey::current, com.arcticlauncher.client.MenuKey::set));
+				}));
 		out.add(new Mod("style", Lang.t("mods.menu_style"), Lang.t("mods.how_the_menus_look_smooth_font"), "style", Category.CLIENT, "theme font fancy")
 				.page(StyleTab::new));
 	}

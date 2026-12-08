@@ -16,7 +16,8 @@
 //! │   ├── libraries/…             maven layout
 //! │   └── assets/{indexes,objects,virtual,log_configs}
 //! ├── runtimes/<component>/       managed Java runtimes
-//! ├── logs/launcher.log           launcher log
+//! ├── logs/launcher.log           current launcher run
+//! ├── logs/launcher-*.log         retained previous launcher runs
 //! └── cache/                      avatars, downloaded updates
 //! ```
 //!
@@ -43,7 +44,7 @@ pub const PORTABLE_MARKER: &str = "portable.txt";
 /// Also accepted: Windows Explorer hides extensions, so a file named "portable.txt" there is
 /// often really "portable.txt.txt".
 const PORTABLE_MARKERS: [&str; 2] = [PORTABLE_MARKER, "portable.txt.txt"];
-pub(crate) const DIR_NAME: &str = "ArcticLauncher";
+pub const DIR_NAME: &str = "ArcticLauncher";
 
 /// Where the data folder is and why: `ARCTIC_DATA_DIR`, then portable mode, then the folder
 /// picked in Settings → Storage, then the OS local data dir (not roaming: game files are large).
@@ -176,7 +177,7 @@ impl DataDirs {
     pub fn logs(&self) -> PathBuf {
         self.profile_root.join("logs")
     }
-    /// Launcher-wide logs (`launcher.log`).
+    /// Launcher-wide logs (`launcher.log` and timestamped previous runs).
     pub fn launcher_logs(&self) -> PathBuf {
         self.root.join("logs")
     }

@@ -37,6 +37,7 @@ public final class Cosmetics {
 		public final String id;
 		public final String name;
 		public final String slot;
+		public final boolean legacy;
 		final String model;
 		final String texture;
 		/** The glow texture's hash, or null. */
@@ -54,15 +55,45 @@ public final class Cosmetics {
 		/** Failed loads so far (it is asked for again after a wait, a few times). */
 		volatile int attempts;
 
-		Item(String id, String name, String slot, String model, String texture, String glow, String animation, String mesh) {
+		Item(String id, String name, String slot, boolean legacy, String model, String texture, String glow, String animation, String mesh) {
 			this.id = id;
 			this.name = name;
 			this.slot = slot;
+			this.legacy = legacy;
 			this.model = model;
 			this.texture = texture;
 			this.glow = glow;
 			this.animation = animation;
 			this.mesh = mesh;
+		}
+
+		/**
+		 * Whether this item is a 3D cape: it is in the cape slot, or the model that gets drawn hangs a root
+		 * part off the cape bone (as the launcher preview decides too). The sculpted model is the one drawn
+		 * when it loaded; the cuboid one only stands in for it.
+		 */
+		public boolean drawsCape() {
+			if ("cape".equals(slot)) {
+				return true;
+			}
+			MeshModel sculpted = meshModel;
+			if (sculpted != null) {
+				for (MeshModel.Node node : sculpted.nodes) {
+					if (node.parent < 0 && Attach.of(node.name) == Attach.CAPE) {
+						return true;
+					}
+				}
+				return false;
+			}
+			Geometry cuboids = geometry;
+			if (cuboids != null) {
+				for (Geometry.Bone bone : cuboids.bones) {
+					if (bone.parent == null && Attach.of(bone.name) == Attach.CAPE) {
+						return true;
+					}
+				}
+			}
+			return false;
 		}
 	}
 
@@ -108,6 +139,7 @@ public final class Cosmetics {
 
 	private final Platform platform;
 	private final String baseUrl;
+	private final java.util.function.Predicate<UUID> canShowEmote;
 	/**
 	 * The catalog, cosmetic files and emotes load here, not on the looks thread: a slow download must not hold up
 	 * every player's skin and cape lookups (and two at a time keep one hung request from stopping the rest).
@@ -123,9 +155,10 @@ public final class Cosmetics {
 	/** How stale a player's "on screen" time may get before it's refreshed. */
 	private static final long WATCH_REFRESH_MS = 1000;
 
-	Cosmetics(Platform platform, String baseUrl) {
+	Cosmetics(Platform platform, String baseUrl, java.util.function.Predicate<UUID> canShowEmote) {
 		this.platform = platform;
 		this.baseUrl = baseUrl;
+		this.canShowEmote = canShowEmote;
 	}
 
 	private static ScheduledThreadPoolExecutor newDownloads() {
@@ -241,6 +274,22 @@ public final class Cosmetics {
 		return null;
 	}
 
+	/**
+	 * A ready 3D cape takes priority over every flat cape (vanilla, Arctic's, OptiFine's): while this is
+	 * true the adapters give the vanilla cape layer no texture, so only the 3D cape is drawn.
+	 */
+	public boolean wearsCape(Look look) {
+		if (look != null) {
+			for (String id : look.cosmetics) {
+				Item item = item(id);
+				if (item != null && item.ready && item.drawsCape()) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	/** An item that can be drawn now; starts loading it on first ask. */
 	public Item drawable(String id) {
 		Item item = item(id);
@@ -288,7 +337,7 @@ public final class Cosmetics {
 			playing.remove(player, p);
 			return null;
 		}
-		return p;
+		return canShowEmote.test(player) ? p : null;
 	}
 
 	/**
@@ -447,7 +496,7 @@ public final class Cosmetics {
 			String mesh = Looks.stringField(o, "mesh");
 			if (isId(id) && isId(slot) && Looks.isHash(model) && Looks.isHash(texture) && (glow == null || Looks.isHash(glow))
 					&& (animation == null || Looks.isHash(animation)) && (mesh == null || Looks.isHash(mesh))) {
-				found.add(new Item(id, Looks.cleanName(Looks.stringField(o, "name")), slot, model, texture, glow, animation, mesh));
+				found.add(new Item(id, Looks.cleanName(Looks.stringField(o, "name")), slot, legacy(o), model, texture, glow, animation, mesh));
 			}
 		}
 		// Sculpted cosmetics that have no cuboid version.
@@ -460,7 +509,7 @@ public final class Cosmetics {
 			String slot = Looks.stringField(o, "slot");
 			String mesh = Looks.stringField(o, "mesh");
 			if (isId(id) && isId(slot) && Looks.isHash(mesh)) {
-				found.add(new Item(id, Looks.cleanName(Looks.stringField(o, "name")), slot, null, null, null, null, mesh));
+				found.add(new Item(id, Looks.cleanName(Looks.stringField(o, "name")), slot, legacy(o), null, null, null, null, mesh));
 			}
 		}
 		List<Emote> moves = new ArrayList<Emote>();
@@ -590,6 +639,11 @@ public final class Cosmetics {
 	private JsonElement json(String hash) throws Exception {
 		byte[] bytes = AssetCache.get(hash, () -> Http.get(baseUrl + "/v1/assets/" + hash, null));
 		return GSON.fromJson(new String(bytes, StandardCharsets.UTF_8), JsonElement.class);
+	}
+
+	private static boolean legacy(JsonObject item) {
+		JsonElement flag = item.get("legacy");
+		return flag != null && flag.isJsonPrimitive() && flag.getAsJsonPrimitive().isBoolean() && flag.getAsBoolean();
 	}
 
 	private static List<JsonElement> list(JsonObject o, String key) {

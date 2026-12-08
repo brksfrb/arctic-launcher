@@ -47,6 +47,9 @@ public final class ReplayTest {
 
 	static void start() {
 		log("scheduled");
+		// Replay and gameplay video are off by default (#97); the self-test needs both.
+		com.arcticlauncher.client.ArcticClient.config().replayEnabled = true;
+		com.arcticlauncher.client.ArcticClient.config().replayVideoEnabled = true;
 		if ("replayperf".equals(System.getProperty("arctic.selftest"))) {
 			TIMER.schedule(() -> run(() -> WorldTest.createTestWorld(ReplayTest::perfSession)), 10, TimeUnit.SECONDS);
 			return;
@@ -153,7 +156,7 @@ public final class ReplayTest {
 						log(what);
 						then.run();
 					} else if (System.currentTimeMillis() > deadline) {
-						fail("timed out waiting: " + what);
+						fail("timed out waiting: " + what + " [video: " + Replays.liveVideo().status() + "; take=" + (Replays.recorder().current() != null) + "]");
 					} else {
 						TIMER.schedule(poll, 250, TimeUnit.MILLISECONDS);
 					}

@@ -76,6 +76,7 @@ fn run(cli: &Cli, out: Out) -> Result<i32, (Out, arctic_core::Error)> {
         Command::Mods(cmd) => commands::mods::run(&ctx, cmd),
         Command::Modpacks(cmd) => commands::modpacks::run(&ctx, cmd),
         Command::Skins(cmd) => commands::skins::run(&ctx, cmd),
+        Command::Capes(cmd) => commands::skins::capes(&ctx, cmd),
         Command::Screenshots(cmd) => commands::media::screenshots(&ctx, cmd),
         Command::Replays(cmd) => commands::media::replays(&ctx, cmd),
         Command::Logs(args) => commands::media::logs(&ctx, args),

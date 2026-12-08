@@ -6,12 +6,16 @@
 
 pub mod args;
 pub mod exit_diagnostics;
+pub(crate) mod fabric_refresh;
 pub mod files;
 mod game_window;
+mod instance_probe;
 mod language;
 pub mod logparse;
 #[cfg(any(windows, test))]
 mod named_runtime;
+#[cfg(test)]
+mod offline_launch_tests;
 mod priority;
 pub mod process;
 pub mod progress;
@@ -23,6 +27,7 @@ pub mod startup;
 pub mod startup_cache;
 mod truststore;
 
+pub use fabric_refresh::prefetch_fabric_loaders;
 pub use process::{GameEvent, GameHandle, spawn, spawn_detached};
 
 use crate::proxy::ProxySettings;
@@ -348,23 +353,27 @@ fn install_with_repair(
 
     progress(ProgressInfo::stage("Checking files"));
     let java_override = java_override.filter(|p| p.is_file());
+    let offline = crate::net::offline::context();
     let (runtime, assets) = std::thread::scope(|scope| {
-        let runtime = scope.spawn(|| match &java_override {
-            Some(path) => java::managed_runtime(dirs, path)
-                .map(|runtime| {
-                    let name = runtime.file_name().unwrap().to_string_lossy();
-                    let intel = cfg!(target_os = "macos")
-                        .then(|| name.strip_suffix("-x64"))
-                        .flatten();
-                    java::plan_runtime_for(dirs, intel.unwrap_or(&name), intel.is_some())
-                })
-                .transpose(),
-            None => java::plan_runtime_for(
-                dirs,
-                java::component_for(&version),
-                crate::versions::rules::needs_rosetta(&version),
-            )
-            .map(Some),
+        let runtime = scope.spawn(|| {
+            let _offline = offline.enter();
+            match &java_override {
+                Some(path) => java::managed_runtime(dirs, path)
+                    .map(|runtime| {
+                        let name = runtime.file_name().unwrap().to_string_lossy();
+                        let intel = cfg!(target_os = "macos")
+                            .then(|| name.strip_suffix("-x64"))
+                            .flatten();
+                        java::plan_runtime_for(dirs, intel.unwrap_or(&name), intel.is_some())
+                    })
+                    .transpose(),
+                None => java::plan_runtime_for(
+                    dirs,
+                    java::component_for(&version),
+                    crate::versions::rules::needs_rosetta(&version),
+                )
+                .map(Some),
+            }
         });
         let assets = files::plan_assets(dirs, &version, game_dir);
         let runtime = runtime
@@ -447,6 +456,10 @@ fn finish_assets_later(dirs: &DataDirs, index_name: String, later: Vec<DownloadJ
         files::mark_assets_verified(dirs, &index_name);
         return;
     }
+    if crate::net::offline::is_offline() {
+        // Left for the next start with a connection (they are not marked as checked).
+        return;
+    }
     let dirs = dirs.clone();
     std::thread::spawn(
         move || match download_all("Music and languages", later, &|_| {}) {
@@ -489,6 +502,51 @@ impl WatchedLaunch {
 }
 
 fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
+    // A stale in-memory instance (Performance still on for plain Vanilla) must not send it to Fabric.
+    let instance = req.instance.clone().normalized();
+    let req = &LaunchRequest {
+        instance: &instance,
+        ..req.clone()
+    };
+    // A quick check first: without a connection every network step of this launch is refused at
+    // once, so it uses what is on disk and never waits on timeouts. The answer belongs to this
+    // launch alone and ends with its preparation.
+    let _offline = crate::net::offline::OfflineLaunch::begin(req.dirs);
+    prepare_files(req, game_dir, progress).map_err(needs_internet_once)
+}
+
+/// Without a connection, a launch that stopped on a refused request is missing a file that was
+/// never downloaded: say so, instead of a network error.
+fn needs_internet_once(e: Error) -> Error {
+    if crate::net::offline::is_refused(&e) {
+        Error::NeedsInternet
+    } else {
+        e
+    }
+}
+
+#[cfg(test)]
+mod offline_tests {
+    use super::*;
+
+    #[test]
+    fn a_refused_request_while_offline_becomes_the_connect_once_message() {
+        let offline = crate::net::offline::assume_offline();
+        let refused =
+            crate::net::get_json::<serde_json::Value>("https://example.com/a.json").unwrap_err();
+        let missing = needs_internet_once(refused);
+        let other = needs_internet_once(Error::Other("disk full".into()));
+        drop(offline);
+        assert!(matches!(missing, Error::NeedsInternet), "{missing}");
+        assert!(missing.to_string().contains("Connect to the internet once"));
+        // Other failures keep their own message, and online nothing is rewritten.
+        assert_eq!(other.to_string(), "disk full");
+        let online = needs_internet_once(Error::Http(crate::net::offline::REFUSED.into()));
+        assert!(matches!(online, Error::Http(_)));
+    }
+}
+
+fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
     // "Play with Arctic Client" is off in Settings: the game starts as if the instance had no client
     // (the mod is taken out of its mods folder, no client flags or login sharing).
     if !req.settings.play_with_client && req.instance.arctic_mod {
@@ -504,7 +562,7 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
             copy: req.copy,
             quick_play: req.quick_play.clone(),
         };
-        return prepare_in(&without_client, game_dir, progress);
+        return prepare_files(&without_client, game_dir, progress);
     }
     // "Gentle launch": few downloads at a time, and the game starts behind other programs.
     crate::net::set_gentle(req.settings.gentle_launch);
@@ -574,8 +632,10 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
         );
     }
     timer.step("read version");
-    let launcher_owned_vanilla =
-        req.instance.loader.kind().is_none() && req.instance.game_folder.is_none();
+    // Plain Vanilla never touches mods/: leftovers from the old silent-Fabric path stay inert.
+    let launcher_owned_vanilla = req.instance.loader.kind().is_none()
+        && req.instance.game_folder.is_none()
+        && !req.instance.is_plain_vanilla();
     let side = &LoaderSide {
         req,
         game_dir,
@@ -610,8 +670,10 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
         (install_vanilla(&mut timer), loader, None)
     } else {
         let held = HeldProgress::new(progress);
+        let offline = crate::net::offline::context();
         std::thread::scope(|scope| {
             let alongside = scope.spawn(|| {
+                let _offline = offline.enter();
                 let mut timer = StepTimer::new();
                 let loader = side.pick_loader();
                 timer.step("pick loader");
@@ -626,7 +688,10 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
                         let prefetch = |profile: &VersionJson| {
                             if fabric {
                                 let profile = profile.clone();
-                                let fetch = scope.spawn(move || side.prefetch_libraries(&profile));
+                                let fetch = scope.spawn(move || {
+                                    let _offline = offline.enter();
+                                    side.prefetch_libraries(&profile)
+                                });
                                 prefetching.set(Some(fetch));
                             }
                         };
@@ -721,7 +786,8 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
                         arctic_mod::update_forge_asm(&vanilla.id, &mut profile);
                     }
                     timer.step("arctic client");
-                    // 1.8.9: Patcher and Entity Culling for FPS (the Performance switch); never stops a start.
+                    // 1.8.9: Entity Culling for FPS (the Performance switch), and the Patcher older launchers
+                    // installed taken out again; never stops a start.
                     progress(ProgressInfo::stage("Checking performance mods"));
                     if let Err(e) = crate::mods::performance::sync_forge(
                         game_dir,
@@ -732,6 +798,10 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
                         log::warn!("performance mods for Forge: {e}");
                     }
                     timer.step("performance mods");
+                } else {
+                    // NeoForge: no Arctic Client build. A jar an earlier Fabric run left in
+                    // mods/ would crash the game (and be attached as an agent): take it out.
+                    arctic_mod::remove_managed(&game_dir.join("mods"));
                 }
                 profile
             }
@@ -741,6 +811,24 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
             vanilla.clone()
         }
     };
+    // Two jars of one mod stop Fabric/Forge at startup: settle them now, or say which files.
+    if let Some((kind, _)) = &loader {
+        let instance_dir = req.dirs.instance_dir(&req.instance.id);
+        let removed = crate::mods::duplicates::resolve_before_launch(
+            &game_dir.join("mods"),
+            &crate::mods::duplicates::backup_root(&instance_dir),
+            *kind,
+        )?;
+        if !removed.is_empty() {
+            // The index describes the primary folder: a shared game copy never drops entries the primary still has.
+            let index = crate::mods::index_path(&instance_dir);
+            let primary_mods = req.instance.game_dir(req.dirs).join("mods");
+            if let Err(e) = removed.forget_in(&index, &primary_mods) {
+                log::warn!("mod index after removing duplicates: {e}");
+            }
+            progress(ProgressInfo::stage(&removed.notice()));
+        }
+    }
     // The Arctic sign-in (a network round trip) runs while the game files are checked.
     let session = share_session.then(|| start_cosmetics_session(req, game_dir));
     let mut installation = match installed {
@@ -893,6 +981,10 @@ impl LoaderSide<'_> {
                 kind.label(),
                 vanilla.id
             );
+        }
+        // The built-in Arctic instance runs no mods of the player's: they stay, set aside.
+        if req.instance.is_default() {
+            crate::mods::builtin::disable_user_mods(game_dir)?;
         }
         arctic_mod::sync_cached(
             &game_dir.join("mods"),
@@ -1047,21 +1139,30 @@ fn arctic_mod_fits(
 /// The loader to launch with. Vanilla instances run on Fabric, invisible
 /// to the player, for the Arctic Client (versions it supports) and the
 /// Performance mods (any version Fabric supports), unless both are off
-/// ("pure vanilla").
-fn effective_loader(
+/// ("pure vanilla"). Plain Vanilla instances never get Fabric, whatever their flags.
+pub(crate) fn effective_loader(
     dirs: &DataDirs,
     instance: &Instance,
     game: &str,
     game_dir: &Path,
 ) -> Option<(loaders::LoaderKind, String)> {
     if let (Some(kind), Some(version)) = (instance.loader.kind(), instance.loader.version()) {
-        return Some((kind, version.to_owned()));
+        let version = if kind == loaders::LoaderKind::Fabric {
+            fabric_refresh::fabric_loader(dirs, instance, game, version)
+        } else {
+            version.to_owned()
+        };
+        return Some((kind, version));
     }
     let client = instance.arctic_mod && arctic_mod::supports(game);
-    let fabric = (client || instance.performance || instance.shaders)
-        .then(|| arctic_mod::client_loader(dirs, game))
+    let fabric = fabric_refresh::vanilla_uses_fabric(instance, game)
+        .then(|| {
+            fabric_refresh::automatic_loader(dirs, game, |version| {
+                !client || arctic_mod::loader_fits(game, version)
+            })
+        })
         .flatten();
-    if fabric.is_none() {
+    if fabric.is_none() && !instance.is_plain_vanilla() {
         // Pure vanilla: make sure earlier Fabric runs left nothing behind.
         let _ = arctic_mod::sync(&game_dir.join("mods"), game, false);
         if let Err(e) =
@@ -1179,7 +1280,9 @@ fn start_cosmetics_session(req: &LaunchRequest, game_dir: &Path) -> std::sync::m
     let bridge = req.bridge.cloned();
     let quick_play = req.quick_play.clone();
     let game_dir = game_dir.to_path_buf();
+    let offline = crate::net::offline::context();
     std::thread::spawn(move || {
+        let _offline = offline.enter();
         share_cosmetics_session(
             &dirs,
             &account,
@@ -1217,6 +1320,7 @@ fn share_cosmetics_session(
             share_server: settings.share_server_with_friends,
             proxy: &proxy,
             bridge,
+            minecraft_refresh_at: account.minecraft_refresh_at(),
             duel: quick_play.and_then(QuickPlay::duel_json),
             replay: quick_play.and_then(QuickPlay::replay_json),
             language: if settings.language == "system" {
@@ -1230,6 +1334,10 @@ fn share_cosmetics_session(
         }
     };
     write(None);
+    if crate::net::offline::is_offline() {
+        log::info!("Arctic cosmetics skipped: offline");
+        return;
+    }
     let token = crate::cosmetics::token_for(dirs, &base, account)
         .inspect_err(|e| log::info!("Arctic cosmetics unavailable: {e}"))
         .ok();
@@ -1269,12 +1377,16 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
     // The Arctic Client loads the classes a start needs ahead of the game on other cores
     // (see startup_cache); it must be there to do it.
     let preload_flags = match inst.version.java_version.as_ref() {
-        Some(java) if req.instance.arctic_mod && arctic_mod::supports(&req.version.id) => {
+        Some(java)
+            if req.instance.arctic_mod
+                && arctic_mod::agent_allowed(req.instance.loader.kind(), &req.version.id) =>
+        {
             startup_cache::flags(
                 &inst.game_dir,
                 &req.version.id,
                 java.major_version,
                 req.instance.loader.kind().is_none(),
+                req.instance.loader.kind(),
             )
         }
         _ => Vec::new(),
@@ -1361,7 +1473,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             .map(|&arg| arg.to_owned())
             .chain(user_args.iter().cloned())
             .chain(arctic_mod::jvm_flag())
-            .chain(arctic_mod::brand_flag(&req.instance.loader))
+            .chain(arctic_mod::brand_flag(req.instance))
             .chain(Some(arctic_mod::version_flag()))
             // Capture anew for every launch, including after a DST/OS zone change.
             .chain(Some(format!(
@@ -1762,7 +1874,7 @@ mod tests {
         let instance = Instance {
             arctic_mod: false,
             jvm_args: "-Xmx4G -Xms1G -Xmx3584M".into(),
-            ..Instance::vanilla_default()
+            ..Instance::arctic_default()
         };
         let inst = Installation {
             version: serde_json::from_str(

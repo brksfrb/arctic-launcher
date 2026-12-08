@@ -15,6 +15,7 @@ pub mod crash_conflicts;
 pub mod crash_fix;
 pub mod crash_suspect;
 pub mod curseforge;
+pub mod device;
 pub mod error;
 pub mod ffmpeg;
 pub mod friends;
@@ -55,8 +56,13 @@ pub use error::{Error, Result};
 
 /// Human-readable product name.
 pub const APP_NAME: &str = "Arctic Launcher";
-/// Crate version, used for update checks and `${launcher_version}`.
-pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Crate version, used for update checks and `${launcher_version}`. Internal test builds
+/// (tools/publish-internal.sh) set `ARCTIC_INTERNAL_VERSION` at build time (`X.Y.Z-int.N`);
+/// every other build, releases included, uses the version in Cargo.toml.
+pub const APP_VERSION: &str = match option_env!("ARCTIC_INTERNAL_VERSION") {
+    Some(version) => version,
+    None => env!("CARGO_PKG_VERSION"),
+};
 /// Brand passed to the game as `${launcher_name}`.
 pub const LAUNCHER_BRAND: &str = "arctic-launcher";
 

@@ -7,7 +7,7 @@
 <p align="center">
   A Minecraft launcher with the Arctic Client built in.<br>
   The launcher runs every release, with mod loaders, mods, modpacks, accounts, servers and friends.<br>
-  The client adds 128 built-in mods, including 53 HUD widgets, plus Polarium, replays, cosmetics and voice.
+  The client adds 128 built-in mods, including 53 HUD widgets (52 on 1.8.9), plus Polarium, replays, cosmetics and voice.
 </p>
 
 <p align="center">
@@ -25,7 +25,7 @@
   <a href="https://github.com/brksfrb/arctic-launcher/releases/latest"><b>Download</b></a> ·
   <a href="https://arcticlauncher.com">Website</a> ·
   <a href="docs/cli.md">Command line</a> ·
-  <a href="mailto:support@arcticlauncher.com">Support</a>
+  <a href="https://arcticlauncher.com/support">Support</a>
 </p>
 
 <p align="center">
@@ -58,7 +58,7 @@ Press Right Shift in game for the client menu. The client is on by default for V
 
 ### Client mods
 
-The Mods screen on current versions lists **128 built-in mods, including 53 HUD widgets**: every tile `ModCatalog` shows there. 1.8.9 also has 1.7 Animations, which is not in that 128. A version with no hook for a mod leaves that tile off, so an older version can show fewer. The names below are those tiles, in the category the screen uses.
+The Mods screen on current versions lists **128 built-in mods, including 53 HUD widgets** (52 on 1.8.9, see below): every tile `ModCatalog` shows there. 1.8.9 also has 1.7 Animations, which is not in that 128. A version with no hook for a mod leaves that tile off, so an older version can show fewer. The names below are those tiles, in the category the screen uses.
 
 **Combat (6).** Combat Feedback (hit marker, hit and kill sounds, low-health warning), Attack Range Indicator, Hitboxes, Hit Color, TNT Timer, Low Durability.
 
@@ -86,7 +86,7 @@ Those groups are 75 tiles. With the 53 HUD widgets, that is 128.
 
 ### HUD widgets
 
-These **53 HUD widgets** are part of the 128. Minimap, Cooldowns, Horse stats, Scoreboard and Boss bar are the ones a version can omit. Four looks, named Arctic, Clean, Minimal and Rainbow, apply to every widget at once. Widgets line up on their own and snap when you move them. The server scoreboard and boss bar move, resize and hide the same way.
+There are **53 HUD widgets**, all part of the 128. 1.8.9 has no Cooldowns widget, so it has 52. Four looks, named Arctic, Clean, Minimal and Rainbow, apply to every widget at once. Widgets line up on their own and snap when you move them. The server scoreboard and boss bar move, resize and hide the same way.
 
 **Performance (13).** FPS, Ping, TPS, Frame time, 1% low, CPU, PC CPU, PC RAM, Alloc, GPU, VRAM, Memory, Entities.
 
@@ -100,7 +100,7 @@ These **53 HUD widgets** are part of the 128. Minimap, Cooldowns, Horse stats, S
 
 One switch, on by default, adds optimization mods from Modrinth for that Minecraft version: ModernFix, Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, Particle Core and BadOptimizations. It applies to Vanilla (which runs on Fabric underneath) and to Fabric and Quilt instances, and it skips a mod you already have, or one that does the same job. A mod with no build for that version is skipped.
 
-The same switch installs **Polarium** where the launcher has a build: 1.8.9 on Fabric, and 26.1.2, 26.2 and 26.3. Polarium draws entities on the GPU and spreads their work across CPU cores, for servers with a lot of players. Forge 1.8.9 uses Patcher and EntityCulling instead. Wavey Capes is a separate optional mod, not part of this set.
+The same switch installs **Polarium** where the launcher has a build: 1.8.9 on Fabric, and 26.1.2, 26.2 and 26.3. Polarium draws entities on the GPU and spreads their work across CPU cores, for servers with a lot of players. Forge 1.8.9 gets EntityCulling instead (Patcher and OneConfig are no longer installed; copies an older launcher put there are removed at launch, ones you added yourself stay). Wavey Capes is a separate optional mod, not part of this set.
 
 ### Social
 
@@ -130,8 +130,6 @@ The skin gallery is skins other players shared. Search by name or creator, wear 
    [latest release](https://github.com/brksfrb/arctic-launcher/releases/latest).
 2. Run it. There is no installer; put it wherever you like.
 
-Windows may show a SmartScreen prompt for new apps. Choose **More info → Run anyway**.
-
 To check which source commit built your download, see [Verify a download](VERIFY.md).
 
 ### macOS
@@ -140,9 +138,6 @@ To check which source commit built your download, see [Verify a download](VERIFY
    [latest release](https://github.com/brksfrb/arctic-launcher/releases/latest) and unzip it.
 2. Move **Arctic Launcher** to Applications and open it. It runs on Apple Silicon and Intel
    Macs.
-
-The app isn't notarized by Apple yet, so the first time macOS asks: right-click the app,
-choose **Open**, then **Open** again.
 
 ### Linux
 
@@ -238,6 +233,8 @@ Yes, both of you need Arctic Launcher, the same Minecraft version and the same m
 No. Arctic Launcher is an independent project, not approved by or associated with Mojang
 or Microsoft.
 
+NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
+
 <p align="center">
   <img src="docs/assets/cosmetics.webp" alt="Skins, capes and cosmetics" width="900">
 </p>
@@ -264,3 +261,9 @@ keeps your world up when you're not.
 ## License
 
 [GPL-3.0-or-later](LICENSE). "Minecraft" is a trademark of Mojang Synergies AB.
+
+## License and branding
+
+- The code is licensed under [GPL-3.0-or-later](LICENSE).
+- The names "Arctic", "Arctic Launcher", "Arctic Client" and "Polarium" and the Arctic logos are not. See [TRADEMARK.md](TRADEMARK.md) for what forks may and may not do.
+- Contributions are accepted under the [Contributor License Agreement](CLA.md). You sign it through CLA Assistant on your pull request.

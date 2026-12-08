@@ -7,8 +7,8 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import com.arcticlauncher.client.menu.PauseMenuLayout;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.network.chat.Component;
 
 import com.arcticlauncher.client.Lang;
 /** The "Arctic" button on the pause screen and the Vanilla title screen. */
@@ -69,7 +69,8 @@ public final class ArcticButton {
 			add.accept(create(Lang.t("platform.arctic_servers"), () -> ServerMenus.open(screen)));
 		} else if (screen instanceof net.minecraft.client.gui.screens.DisconnectedScreen) {
 			add.accept(create(Lang.t("platform.arctic_disconnect"), () -> ServerMenus.open(screen)));
-			com.arcticlauncher.client.servers.DisconnectedPage reconnect = new com.arcticlauncher.client.servers.DisconnectedPage("", "");
+			com.arcticlauncher.client.servers.DisconnectedPage reconnect = new com.arcticlauncher.client.servers.DisconnectedPage(
+					"", DisconnectText.reason(screen), () -> Compat.screen() == screen);
 			if (reconnect.canReconnect()) {
 				Button join = create(Lang.t("platform.reconnect"), reconnect::reconnect); add.accept(join);
 				Button cancel = create(Lang.t("platform.cancel_auto"), reconnect::cancelReconnect); add.accept(cancel);
@@ -114,6 +115,19 @@ public final class ArcticButton {
 			titleCorners(screen, placed);
 		}
 		for (Button button : ours) {
+			if (screen instanceof PauseScreen && MAIN.contains(button)) {
+				// D4 puts Arctic next to Options; otherwise (or when that row is taken) a full-width row.
+				if (ArcticClient.style() == Style.ARCTIC && screen.getClass() == PauseScreen.class) {
+					button.visible = true;
+					if (centerPauseAction(screen, button, placed)) {
+						placed.add(button);
+						continue;
+					}
+				}
+				layoutPauseAction(screen, button, placed);
+				if (button.visible) placed.add(button);
+				continue;
+			}
 			if (!button.visible) continue;
 			Integer corner = TITLE_CORNERS.get(button);
 			if (corner != null && titleCorner(screen, button, corner, placed)) {
@@ -123,12 +137,6 @@ public final class ArcticButton {
 			if (ArcticClient.restyles() && screen instanceof net.minecraft.client.gui.screens.TitleScreen
 					&& MAIN.contains(button) && centerTitleAction(screen, button, placed)) {
 				placed.add(button); continue;
-			}
-			if (ArcticClient.style() == Style.ARCTIC
-					&& screen.getClass() == PauseScreen.class
-					&& MAIN.contains(button) && centerPauseAction(screen, button, placed)) {
-				placed.add(button);
-				continue;
 			}
 			button.setWidth(76);
 			boolean found = false;
@@ -242,6 +250,38 @@ public final class ArcticButton {
 		return true;
 	}
 	//#endif
+	private static final java.util.List<String> PAUSE_KEYS = java.util.Arrays.asList(
+			"menu.returnToGame", "menu.returnToMenu", "menu.disconnect");
+
+	private static void layoutPauseAction(net.minecraft.client.gui.screens.Screen screen, Button arctic,
+			java.util.List<AbstractWidget> placed) {
+		AbstractWidget back = null, leave = null;
+		for (AbstractWidget widget : placed) {
+			if (!(widget instanceof Button)) continue;
+			String key = Compat.labelKey(widget, PAUSE_KEYS);
+			if ("menu.returnToGame".equals(key)) back = widget;
+			if ("menu.returnToMenu".equals(key) || "menu.disconnect".equals(key)) leave = widget;
+		}
+		if (back == null) back = leave;
+		if (back == null) {
+			arctic.visible = false;
+			return;
+		}
+		if (leave == null) leave = back;
+		int x = Math.max(0, Compat.widgetX(back));
+		int width = Math.min(screen.width, Compat.widgetX(back) + Compat.widgetWidth(back)) - x;
+		PauseMenuLayout layout = new PauseMenuLayout(x, width, Compat.widgetHeight(arctic), screen.height);
+		//#if MC < 1.20
+		// These versions draw the Game Menu heading directly at y=40.
+		layout.avoid(x, 40, width, 9);
+		//#endif
+		for (AbstractWidget widget : placed) {
+			layout.avoid(Compat.widgetX(widget), Compat.widgetY(widget), Compat.widgetWidth(widget), Compat.widgetHeight(widget));
+		}
+		int y = layout.findY(Compat.widgetY(back), Compat.widgetY(leave) + Compat.widgetHeight(leave));
+		arctic.visible = width > 0 && y >= 0;
+		if (arctic.visible) bounds(arctic, x, y, width);
+	}
 
 	/** Resize the two vanilla actions in place; their callbacks and third-party widgets stay intact. */
 	private static boolean centerTitleAction(net.minecraft.client.gui.screens.Screen screen, Button arctic,

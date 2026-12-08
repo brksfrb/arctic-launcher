@@ -6,12 +6,15 @@
 //! (`trying`) while the look is saved in the background; clicks made while
 //! a save is still going are queued, and only the newest one is sent.
 
+mod cape_gallery;
+pub mod cape_maker;
 mod cards;
 mod decode;
 mod gallery;
 mod gpu;
 mod model;
 mod panels;
+mod review;
 mod sync;
 
 use std::collections::{HashMap, HashSet};
@@ -31,13 +34,24 @@ use crate::tasks::Event;
 use crate::toasts::Kind;
 use crate::{t, tf};
 /// The category picked in the rail on the right.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Section {
     #[default]
     Skins,
     Capes,
     /// 3D cosmetics of one slot (`head`, `face`...).
     Slot(&'static str),
+    Legacy,
+}
+
+impl Section {
+    fn for_cosmetic(slot: &str, legacy: bool) -> Self {
+        if legacy {
+            Self::Legacy
+        } else {
+            Self::Slot(panels::slot_key(slot))
+        }
+    }
 }
 
 /// Something pointed at in a list, shown on the preview (not saved).
@@ -71,6 +85,20 @@ pub enum SkinsView {
     Gallery,
 }
 
+/// Which view the Capes section lists.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CapesView {
+    #[default]
+    Collection,
+    Gallery,
+}
+
+/// Texture hash encoded inside an `acape:<hash>` or `galcape:<hash>` key.
+pub(super) fn cape_hash(key: &str) -> Option<&str> {
+    key.strip_prefix("acape:")
+        .or_else(|| key.strip_prefix("galcape:"))
+}
+
 /// A skin or cape uploaded to the GPU.
 pub struct SkinTexture {
     pub handle: TextureHandle,
@@ -99,6 +127,14 @@ impl SkinTexture {
     }
 }
 
+/// A converted GIF cape shown before it is worn: the same frames and speed players will see.
+struct CapePreview {
+    png: Vec<u8>,
+    /// Uploaded on first draw (needs the egui context).
+    texture: Option<SkinTexture>,
+    since: Instant,
+}
+
 /// Texture keys: `lib:<id>` library skin, `mc` Minecraft skin,
 /// `mccape:<id>` Minecraft cape, `askin:<hash>` Arctic skin,
 /// `acape:<hash>` Arctic cape, `acos:<hash>` Arctic cosmetic texture.
@@ -119,6 +155,8 @@ pub struct SkinsUi {
     shown_at: Option<std::time::Instant>,
     pub section: Section,
     pub trying: Trying,
+    /// A GIF cape converted to its strip, playing in a dialog until it is worn or dropped.
+    cape_preview: Option<CapePreview>,
     /// The newest look asked for (sent or queued): later clicks build on it.
     intended: Option<NewLook>,
     /// Asked for while a save was still going; sent when it finishes.
@@ -154,6 +192,7 @@ pub struct SkinsUi {
     pub pitch: f32,
     pub renaming: Option<(String, String)>,
     pub view: SkinsView,
+    pub capes_view: CapesView,
     /// Capes you uploaded yourself (hashes, newest first): see arctic_core::skins::capes.
     pub own_capes: Vec<String>,
     /// OptiFine capes by account name (`None` = that name has none), and the names already asked.
@@ -164,6 +203,8 @@ pub struct SkinsUi {
     /// The name being typed in the OptiFine lookup box.
     pub optifine_name: String,
     pub gallery: gallery::GalleryUi,
+    pub cape_gallery: cape_gallery::CapeGalleryUi,
+    pub cape_maker: Option<cape_maker::CapeMakerState>,
     /// Filters the list shown (skins, capes or cosmetics by name).
     pub search: String,
     /// Pointed at in the lists this frame (the preview shows it next frame).
@@ -206,16 +247,27 @@ impl ArcticApp {
 
     /// Wear a cape image (kept with your other capes, to wear again later in one click).
     pub(super) fn wear_cape_image(&mut self, bytes: Vec<u8>) {
-        match arctic_core::skins::capes::save(&self.own_capes_dir(), &bytes) {
+        let saved_hash = match arctic_core::skins::capes::save(&self.own_capes_dir(), &bytes) {
             Ok(hash) => {
                 self.skins.own_capes.retain(|h| h != &hash);
-                self.skins.own_capes.insert(0, hash);
+                self.skins.own_capes.insert(0, hash.clone());
+                Some(hash)
             }
-            Err(e) => log::warn!("keeping the cape: {e}"),
+            Err(e) => {
+                log::warn!("keeping the cape: {e}");
+                None
+            }
+        };
+        if self.arctic_state().is_some() {
+            // Shown by its hash once saved; until then the old cape stays.
+            self.set_arctic_cape(Some(CapeChoice::Custom(Texture::Png(bytes))), None);
+            self.skins.trying.cape = None;
+        } else {
+            if let Some(hash) = saved_hash {
+                self.skins.hover = Some(Hover::Cape(Some(format!("acape:{hash}"))));
+            }
+            self.explain_wear_blocked();
         }
-        // Shown by its hash once saved; until then the old cape stays.
-        self.set_arctic_cape(Some(CapeChoice::Custom(Texture::Png(bytes))), None);
-        self.skins.trying.cape = None;
     }
 
     /// Take one of your own capes off the list (if it's worn, it stays worn).
@@ -242,12 +294,18 @@ impl ArcticApp {
             .filter(|_| crate::devshot::enabled())
             .and_then(|v| v.parse().ok())
             .unwrap_or(0.5);
-        let view = if crate::devshot::enabled()
-            && std::env::var("ARCTIC_DEVSHOT_PAGE").as_deref() == Ok("gallery")
-        {
+        let page = std::env::var("ARCTIC_DEVSHOT_PAGE")
+            .ok()
+            .filter(|_| crate::devshot::enabled());
+        let view = if page.as_deref() == Some("gallery") {
             SkinsView::Gallery
         } else {
             SkinsView::Library
+        };
+        let capes_view = if matches!(page.as_deref(), Some("cape-gallery" | "capes-gallery")) {
+            CapesView::Gallery
+        } else {
+            CapesView::Collection
         };
         // Debug builds: ARCTIC_DEVSHOT_SECTION picks the section (screenshots).
         let section = match std::env::var("ARCTIC_DEVSHOT_SECTION")
@@ -262,10 +320,13 @@ impl ArcticApp {
             Some("shoulders") => Section::Slot("shoulders"),
             Some("arms") => Section::Slot("arms"),
             Some("body") => Section::Slot("body"),
+            Some("legacy") => Section::Legacy,
+            _ if capes_view == CapesView::Gallery => Section::Capes,
             _ => Section::default(),
         };
         self.skins = SkinsUi {
             view,
+            capes_view,
             yaw,
             pitch: 0.12,
             section,
@@ -294,6 +355,7 @@ impl ArcticApp {
             ),
         }
         self.skins.loaded_for = Some(dir);
+        self.probe_cape_gallery();
     }
 
     pub(crate) fn skins_tab(&mut self, ui: &mut egui::Ui) {
@@ -309,6 +371,62 @@ impl ArcticApp {
         self.request_skin_state(refresh);
         self.skins_page(ui);
         self.accept_dropped_skins(ui.ctx());
+        self.cape_preview_dialog(ui.ctx());
+    }
+
+    /// A chosen GIF, converted, playing at the speed and with the frames players will see (and
+    /// that the cape cards show) until you wear it or drop it.
+    fn cape_preview_dialog(&mut self, ctx: &egui::Context) {
+        let Some(preview) = self.skins.cape_preview.as_mut() else {
+            return;
+        };
+        if preview.texture.is_none() {
+            preview.texture = upload_cape(ctx, "cape-preview", &preview.png);
+            if preview.texture.is_none() {
+                self.skins.cape_preview = None;
+                self.toasts.push(
+                    Kind::Error,
+                    t!("skins.could_not_read_file"),
+                    t!("skins.gif_cape_preview_failed").to_owned(),
+                );
+                return;
+            }
+        }
+        let texture = preview.texture.as_ref().expect("uploaded above");
+        let id = texture.id_at(preview.since.elapsed().as_secs_f64());
+        if texture.animated() {
+            ctx.request_repaint_after(Duration::from_secs_f64(texture.frame_secs));
+        }
+        let (mut wear, mut cancel) = (false, false);
+        egui::Modal::new(egui::Id::new("gif_cape_preview")).show(ctx, |ui| {
+            ui.set_max_width(260.0);
+            ui.heading(t!("skins.gif_cape_preview_title"));
+            ui.add_space(8.0);
+            ui.label(t!("skins.gif_cape_preview_note"));
+            ui.add_space(8.0);
+            // The back of the cape is 10×16 of the 64×32 layout (it scales with HD capes).
+            let uv = egui::Rect::from_min_max(
+                egui::pos2(1.0 / 64.0, 1.0 / 32.0),
+                egui::pos2(11.0 / 64.0, 17.0 / 32.0),
+            );
+            ui.vertical_centered(|ui| {
+                let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(160.0, 256.0), egui::Sense::hover());
+                ui.painter().image(id, rect, uv, egui::Color32::WHITE);
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                wear = ui.button(t!("skins.use_this_cape")).clicked();
+                cancel = ui.button(t!("skins.cancel")).clicked();
+            });
+        });
+        if wear {
+            if let Some(p) = self.skins.cape_preview.take() {
+                self.wear_cape_image(p.png);
+            }
+        } else if cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.skins.cape_preview = None;
+        }
     }
 
     fn catalog_refresh_due(&self, ctx: &egui::Context, opened: bool) -> bool {
@@ -543,8 +661,39 @@ impl ArcticApp {
     }
 
     /// `key`: the cape's texture key for the preview (`None`: no cape).
-    fn set_arctic_cape(&mut self, cape: Option<CapeChoice>, key: Option<String>) {
-        self.change_look(|l| l.cape = cape, |t| t.cape = Some(key));
+    pub(super) fn set_arctic_cape(&mut self, cape: Option<CapeChoice>, key: Option<String>) {
+        self.skins.cape_gallery.cancel_wear();
+        let cosmetics = cape.is_some().then(|| {
+            let mut ids = self.worn_ids();
+            self.without_cape_cosmetics(&mut ids);
+            ids
+        });
+        let shown = cosmetics.clone();
+        self.change_look(
+            |l| {
+                l.cape = cape;
+                if let Some(ids) = cosmetics {
+                    l.cosmetics = Some(ids);
+                }
+            },
+            |t| {
+                t.cape = Some(key);
+                if shown.is_some() {
+                    t.cosmetics = shown;
+                }
+            },
+        );
+    }
+
+    fn without_cape_cosmetics(&self, ids: &mut Vec<String>) {
+        if let Some(state) = self.cosmetic_catalog() {
+            ids.retain(|id| {
+                !state
+                    .items
+                    .iter()
+                    .any(|asset| asset.item.id == *id && asset.item.slot == "cape")
+            });
+        }
     }
 
     /// Turn "Animate" on or off for one cape (remembered per cape); if it is
@@ -561,7 +710,10 @@ impl ArcticApp {
                 (Some(still), false) => still.clone(),
                 _ => preset.texture.clone(),
             };
-            self.set_arctic_cape(Some(preset.choice(on)), Some(format!("acape:{shown}")));
+            self.change_look(
+                |look| look.cape = Some(preset.choice(on)),
+                |trying| trying.cape = Some(Some(format!("acape:{shown}"))),
+            );
         }
     }
 
@@ -656,7 +808,7 @@ impl ArcticApp {
             if is_cape(key) {
                 self.skins
                     .decoder
-                    .request(ctx, key, png, CAPE_WIDTH, key.ends_with(STILL));
+                    .request(ctx, key, png, cape_width(key), key.ends_with(STILL));
                 return None;
             }
             let Some(mut texture) = upload(ctx, key, &png) else {
@@ -699,10 +851,14 @@ impl ArcticApp {
             self.skins.textures.remove(&key);
         }
         if self.tab != crate::app::Tab::Skins
-            && !self.skins.gallery.pngs.is_empty()
             && crate::trim::is_idle(self.skins.shown_at, now, UNUSED_GALLERY)
         {
-            self.skins.gallery.release();
+            if !self.skins.gallery.pngs.is_empty() {
+                self.skins.gallery.release();
+            }
+            if !self.skins.cape_gallery.pngs.is_empty() {
+                self.skins.cape_gallery.release();
+            }
         }
         self.chat.release_pictures(now, UNUSED_TEXTURE);
     }
@@ -712,6 +868,7 @@ impl ArcticApp {
         self.skins.textures.clear();
         self.skins.used.clear();
         self.skins.gallery.release();
+        self.skins.cape_gallery.release();
         self.chat.release_pictures_now();
         crate::trim::now(ctx);
     }
@@ -743,6 +900,9 @@ impl ArcticApp {
         if let Some(hash) = key.strip_prefix("gal:") {
             return self.skins.gallery.pngs.get(hash).cloned();
         }
+        if let Some(hash) = key.strip_prefix("galcape:") {
+            return self.skins.cape_gallery.pngs.get(hash).cloned();
+        }
         if let Some(name) = key.strip_prefix("ofcape:") {
             return self
                 .skins
@@ -762,7 +922,17 @@ impl ArcticApp {
             .strip_prefix("askin:")
             .or_else(|| key.strip_prefix("acape:"))
         {
-            return self.catalog_state()?.png(hash).map(<[u8]>::to_vec);
+            if let Some(png) = self.catalog_state().and_then(|s| s.png(hash)) {
+                return Some(png.to_vec());
+            }
+            if key.starts_with("acape:") {
+                if let Ok(png) = arctic_core::skins::capes::read(&self.own_capes_dir(), hash) {
+                    return Some(png);
+                }
+                // A cape worn from the gallery: its download, while it is still held.
+                return self.skins.cape_gallery.pngs.get(hash).cloned();
+            }
+            return None;
         }
         let account = self.accounts.active()?;
         let state = self.skins.account.get(&account.id)?.as_ref().ok()?;
@@ -1023,7 +1193,7 @@ impl ArcticApp {
                         .push(Kind::Error, t!("skins.could_not_get_skin"), e),
                 }
             }
-            Event::SkinPngSaved(result) => match result {
+            Event::SkinPngSaved(result) | Event::CapePngSaved(result) => match result {
                 Ok(Some(())) => self.toasts.push(Kind::Success, t!("skins.png_saved"), ""),
                 Ok(None) => {}
                 Err(e) => self
@@ -1039,11 +1209,35 @@ impl ArcticApp {
                     .toasts
                     .push(Kind::Error, t!("skins.could_not_read_file"), e),
             },
-            e @ (Event::Gallery(..) | Event::GalleryTaken(..) | Event::GalleryDone(..)) => {
-                self.on_gallery_event(e)
+            e @ (Event::Gallery(..)
+            | Event::GalleryTaken(..)
+            | Event::GalleryDone(..)
+            | Event::GalleryShared(..)
+            | Event::GalleryReview(..)) => self.on_gallery_event(e),
+            e @ (Event::CapeGallery(..)
+            | Event::CapeGalleryTextures(..)
+            | Event::CapeGalleryTaken(..)
+            | Event::CapeGalleryReported(..)
+            | Event::CapeGalleryShared(..)
+            | Event::CapeGalleryReview(..)) => self.on_cape_gallery_event(e),
+            e @ (Event::CapeMakerFile(..) | Event::CapeMakerBuilt(..)) => {
+                self.on_cape_maker_event(e)
             }
             Event::CapeFile(result) => match result {
                 Ok(Some(bytes)) => self.wear_cape_image(bytes),
+                Ok(None) => {}
+                Err(e) => self
+                    .toasts
+                    .push(Kind::Error, t!("skins.could_not_read_file"), e),
+            },
+            Event::CapeGif(result) => match result {
+                Ok(Some(png)) => {
+                    self.skins.cape_preview = Some(CapePreview {
+                        png,
+                        texture: None,
+                        since: Instant::now(),
+                    });
+                }
                 Ok(None) => {}
                 Err(e) => self
                     .toasts
@@ -1078,7 +1272,7 @@ impl ArcticApp {
 fn upload(ctx: &egui::Context, key: &str, png: &[u8]) -> Option<SkinTexture> {
     // Capes are 64×32 (or larger multiples, or stacked animation frames);
     // skins go through the skin decoder.
-    if key.starts_with("mccape:") || key.starts_with("acape:") {
+    if key.starts_with("mccape:") || key.starts_with("acape:") || key.starts_with("galcape:") {
         return upload_cape(ctx, key, png);
     }
     if key.starts_with("acos:") {
@@ -1262,10 +1456,21 @@ fn upload_cape(ctx: &egui::Context, key: &str, png: &[u8]) -> Option<SkinTexture
 
 /// Appended to a cape key for its first frame alone: cards stand still until hovered.
 pub(super) const STILL: &str = "@still";
-/// Capes are kept at most this wide. A card shows the back ~110 px tall and the 3D preview
-/// about as big; a 512-wide cape's back is 128 pixels, and each frame is a quarter of a
-/// 1024-wide one's 2 MB.
+/// Appended to a cape key for the big 3D preview: the cape at its native resolution.
+pub(super) const HD: &str = "@hd";
+/// Cards keep capes at most this wide: a card shows the back ~110 px tall, and each frame is a
+/// quarter of a 1024-wide one's 2 MB. The 3D preview (`HD` keys) is never scaled down: it
+/// draws the cape several times larger than a card.
 const CAPE_WIDTH: u32 = 512;
+
+/// The widest a cape under `key` is kept: native for the preview, `CAPE_WIDTH` for cards.
+fn cape_width(key: &str) -> u32 {
+    if key.ends_with(HD) {
+        arctic_core::cosmetics::MAX_CAPE_WIDTH
+    } else {
+        CAPE_WIDTH
+    }
+}
 /// A cape texture not drawn for this long is let go.
 const UNUSED_TEXTURE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The gallery's downloaded skins are let go this long after the last card showed one.
@@ -1280,12 +1485,16 @@ const RETRY_CATALOG_AFTER: [Duration; 3] = [
 ];
 
 fn is_cape(key: &str) -> bool {
-    key.starts_with("mccape:") || key.starts_with("acape:") || key.starts_with("ofcape:")
+    key.starts_with("mccape:")
+        || key.starts_with("acape:")
+        || key.starts_with("ofcape:")
+        || key.starts_with("galcape:")
 }
 
-/// The key without the still-frame suffix.
+/// The key without the still-frame or HD suffix.
 fn full_key(key: &str) -> &str {
-    key.strip_suffix(STILL).unwrap_or(key)
+    let key = key.strip_suffix(STILL).unwrap_or(key);
+    key.strip_suffix(HD).unwrap_or(key)
 }
 
 /// Decoded cape frames as textures (one per frame).
