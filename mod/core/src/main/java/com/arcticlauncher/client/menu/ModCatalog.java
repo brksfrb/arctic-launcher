@@ -74,7 +74,7 @@ final class ModCatalog {
 		widgets("mods.hud_group.pvp", "cooldowns");
 		for (String id : new String[] {"combatfx", "slotlocks", "invsearch", "invsort", "pickupfeed", "rangeindicator", "shulkerpeek", "particles", "helditem",
 				"portalscreens", "tnttimer", "ownnametag", "ofcapes", "nohurtcam", "tabping", "badgetags", "hud.cpu", "hud.syscpu", "hud.sysram", "hud.alloc",
-				"hud.gpu", "hud.vram", "hud.frametime", "hud.lows", "hud.blocking", "hud.falldamage", "hud.pearl"}) {
+				"hud.gpu", "hud.vram", "hud.frametime", "hud.lows", "hud.blocking", "hud.falldamage", "hud.pearl", "playermenu"}) {
 			NEW_IDS.add(id);
 		}
 	}
@@ -285,6 +285,10 @@ final class ModCatalog {
 							Form.key(() -> c.emoteKey, k -> c.emoteKey = k));
 					f.note(Lang.t("mods.pick_your_look_and_emotes_in_arctic_launcher"));
 				}));
+		out.add(new Mod("playermenu", Lang.t("mods.player_menu"), Lang.t("mods.middle_click_a_player_for_a_wheel_of_things"), "playermenu",
+				Category.SOCIAL, "player actions radial wheel middle click msg tpa party duel friend mute copy name command")
+				.toggle(() -> c.playerMenu, on -> c.playerMenu = on)
+				.settings(PlayerMenuForm::build));
 		if (p.freelookWorks()) {
 			out.add(new Mod("freelook", Lang.t("mods.freelook"), Lang.t("mods.hold_a_key_to_look_around_without_turning"), "freelook", Category.GAMEPLAY, "perspective 360")
 					.toggle(() -> c.freelookEnabled, on -> c.freelookEnabled = on)

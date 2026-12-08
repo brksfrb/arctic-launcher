@@ -255,6 +255,11 @@ public final class ClientConfig {
 	public CrosshairConfig crosshair = new CrosshairConfig();
 	/** Keys that send a message or command. */
 	public java.util.List<QuickMessage> quickMessages = new java.util.ArrayList<QuickMessage>();
+	/** Player menu: its key, while the crosshair is on another player, opens a wheel of things to do with them. */
+	public boolean playerMenu = true;
+	public String playerMenuKey = "key.mouse.middle";
+	/** Your own entries on the player menu (a name and a command). A config from before the menu gets the defaults; an emptied list stays empty. */
+	public java.util.List<PlayerAction> playerActions = com.arcticlauncher.client.feature.PlayerActions.defaults();
 	/** Say this when a minigame ends (Auto GG). */
 	public boolean autoGg;
 	public String autoGgMessage = "gg";
@@ -634,6 +639,17 @@ public final class ClientConfig {
 		}
 		if (quickMessages == null) {
 			quickMessages = new java.util.ArrayList<QuickMessage>();
+		}
+		if (playerActions == null) {
+			playerActions = com.arcticlauncher.client.feature.PlayerActions.defaults();
+		}
+		playerActions.removeIf(a -> a == null);
+		for (PlayerAction a : playerActions) {
+			a.label = a.label == null ? "" : a.label;
+			a.command = a.command == null ? "" : a.command;
+		}
+		if (playerMenuKey == null) {
+			playerMenuKey = "key.mouse.middle";
 		}
 		if (fullbrightKey == null) {
 			fullbrightKey = "key.keyboard.unknown";

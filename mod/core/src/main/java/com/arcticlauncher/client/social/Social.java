@@ -51,8 +51,17 @@ public final class Social {
 		public final String server;
 		public final int unread;
 		public final boolean takesInvites;
+		/** The Minecraft names they play as (those they let friends see). */
+		public final List<String> accounts;
 
 		Friend(JsonObject o) {
+			List<String> names = new ArrayList<String>();
+			for (JsonElement e : arr(o, "accounts")) {
+				if (e.isJsonObject() && !str(e.getAsJsonObject(), "name").isEmpty()) {
+					names.add(str(e.getAsJsonObject(), "name"));
+				}
+			}
+			accounts = names;
 			id = str(o, "id");
 			name = str(o, "name");
 			online = bool(o, "online");
@@ -231,6 +240,76 @@ public final class Social {
 				status = Lang.t("social.not_invited") + e.getMessage();
 			}
 		});
+	}
+
+	/** Signed in to Arctic, so friends can be asked and removed from the game. */
+	public boolean signedIn() {
+		return looks.token() != null;
+	}
+
+	/** Your friend who plays as this Minecraft name (or whose Arctic name it is), or null. */
+	public Friend friendNamed(String name) {
+		return friendNamed(friends, name);
+	}
+
+	static Friend friendNamed(List<Friend> friends, String name) {
+		if (name == null || name.isEmpty()) {
+			return null;
+		}
+		for (Friend f : friends) {
+			for (String account : f.accounts) {
+				if (account.equalsIgnoreCase(name)) {
+					return f;
+				}
+			}
+		}
+		for (Friend f : friends) {
+			if (f.name.equalsIgnoreCase(name)) {
+				return f;
+			}
+		}
+		return null;
+	}
+
+	/** Ask a player to be your friend, by their Minecraft name (as Arctic Launcher's "Add friend" does). */
+	public void request(final String name) {
+		worker.execute(() -> {
+			try {
+				JsonObject body = new JsonObject();
+				body.addProperty("name", name);
+				JsonObject answer = gson.fromJson(Http.send("POST", base() + "/v1/friends", token(), body.toString()), JsonObject.class);
+				boolean now = answer != null && answer.has("friends") && bool(answer, "friends");
+				Notices.post(now ? Lang.t("social.you_and_are_friends_now", name) : Lang.t("social.friend_request_sent"),
+						now ? "" : Lang.t("social.will_see_it_in_arctic_launcher", name));
+			} catch (Exception e) {
+				Notices.post(Lang.t("social.friend_request_not_sent"), String.valueOf(e.getMessage()));
+				return;
+			}
+			refreshFriends();
+		});
+	}
+
+	/** Stop being friends. */
+	public void unfriend(final Friend friend) {
+		worker.execute(() -> {
+			try {
+				Http.send("DELETE", base() + "/v1/friends/" + friend.id, token(), null);
+				Notices.post(Lang.t("social.friend_removed"), friend.name);
+			} catch (Exception e) {
+				Notices.post(Lang.t("social.friend_not_removed"), String.valueOf(e.getMessage()));
+				return;
+			}
+			refreshFriends();
+		});
+	}
+
+	/** The friends list again, now (on the worker); a failure waits for the next regular check. */
+	private void refreshFriends() {
+		try {
+			pollFriends();
+		} catch (Exception e) {
+			platform.log(false, "Arctic friends: " + e);
+		}
 	}
 
 	/** Join a friend's server (or an invite's); false if this version can't. */

@@ -233,5 +233,11 @@
   "social.hostban_ip_not_banned": "{0} IP adresi yasaklı değil.",
   "social.hostban_ip_pardoned": "{0} IP adresinin yasağı kaldırıldı.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "Gösterilecek yasak yok."
+  "social.hostban_list_empty": "Gösterilecek yasak yok.",
+  "social.you_and_are_friends_now": "{0} ile artık arkadaşsınız",
+  "social.friend_request_sent": "Arkadaşlık isteği gönderildi",
+  "social.will_see_it_in_arctic_launcher": "{0} bunu Arctic Launcher'da görecek.",
+  "social.friend_request_not_sent": "Arkadaşlık isteği gönderilemedi",
+  "social.friend_removed": "Arkadaş çıkarıldı",
+  "social.friend_not_removed": "Arkadaş çıkarılamadı"
 }

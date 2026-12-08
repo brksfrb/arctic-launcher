@@ -233,5 +233,11 @@
   "social.hostban_ip_not_banned": "IP-адрес {0} не заблокирован.",
   "social.hostban_ip_pardoned": "Блокировка IP-адреса {0} снята.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "Нет блокировок для отображения."
+  "social.hostban_list_empty": "Нет блокировок для отображения.",
+  "social.you_and_are_friends_now": "Вы и {0} теперь друзья",
+  "social.friend_request_sent": "Заявка в друзья отправлена",
+  "social.will_see_it_in_arctic_launcher": "{0} увидит её в Arctic Launcher.",
+  "social.friend_request_not_sent": "Заявка в друзья не отправлена",
+  "social.friend_removed": "Друг удалён",
+  "social.friend_not_removed": "Друг не удалён"
 }

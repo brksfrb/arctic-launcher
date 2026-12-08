@@ -233,5 +233,11 @@
   "social.hostban_ip_not_banned": "O endereço IP {0} não está banido.",
   "social.hostban_ip_pardoned": "O banimento do endereço IP {0} foi removido.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "Não há banimentos a mostrar."
+  "social.hostban_list_empty": "Não há banimentos a mostrar.",
+  "social.you_and_are_friends_now": "Você e {0} agora são amigos",
+  "social.friend_request_sent": "Pedido de amizade enviado",
+  "social.will_see_it_in_arctic_launcher": "{0} vai ver no Arctic Launcher.",
+  "social.friend_request_not_sent": "Pedido de amizade não enviado",
+  "social.friend_removed": "Amigo removido",
+  "social.friend_not_removed": "Amigo não removido"
 }

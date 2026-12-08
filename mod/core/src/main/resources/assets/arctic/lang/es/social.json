@@ -233,5 +233,11 @@
   "social.hostban_ip_not_banned": "La dirección IP {0} no está vetada.",
   "social.hostban_ip_pardoned": "Se ha levantado el veto a la dirección IP {0}.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "No hay vetos que mostrar."
+  "social.hostban_list_empty": "No hay vetos que mostrar.",
+  "social.you_and_are_friends_now": "{0} y tú ya sois amigos",
+  "social.friend_request_sent": "Solicitud de amistad enviada",
+  "social.will_see_it_in_arctic_launcher": "{0} la verá en Arctic Launcher.",
+  "social.friend_request_not_sent": "Solicitud de amistad no enviada",
+  "social.friend_removed": "Amigo quitado",
+  "social.friend_not_removed": "Amigo no quitado"
 }
