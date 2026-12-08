@@ -532,6 +532,94 @@ pub fn field_combo(ui: &mut Ui, combo: egui::ComboBox, items: impl FnOnce(&mut U
     .inner
 }
 
+/// Text as tall as a text field, vertically centered in that height (so it shares a center line
+/// with the field, dropdown or button next to it, whatever its font size).
+pub fn field_label(ui: &mut Ui, text: &str, font: FontId, color: Color32) -> Response {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(galley.size().x, FIELD_HEIGHT), Sense::hover());
+    let pos = egui::pos2(rect.left(), rect.center().y - galley.size().y / 2.0);
+    ui.painter().galley(pos, galley, color);
+    response
+}
+
+/// A list row of three parts that share one vertical center: `left` (a fixed-width icon), a
+/// `middle` text block of any height, and `right` controls. Call `middle` first (its height sets
+/// the row's), then `left` and `right`, then `end`.
+pub struct ListRow {
+    rect: Rect,
+    left_w: f32,
+    right_w: f32,
+    height: f32,
+}
+
+impl ListRow {
+    const PAD: f32 = 4.0;
+    const MIN_HEIGHT: f32 = 44.0;
+
+    pub fn begin(ui: &Ui, left_w: f32, right_w: f32) -> Self {
+        let rect = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), 0.0));
+        Self {
+            rect,
+            left_w,
+            right_w,
+            height: Self::MIN_HEIGHT,
+        }
+    }
+
+    fn child(&self, ui: &mut Ui, x: f32, w: f32, layout: egui::Layout) -> Ui {
+        let rect = Rect::from_min_size(
+            egui::pos2(x, self.rect.top()),
+            vec2(w.max(0.0), self.height),
+        );
+        ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(layout))
+    }
+
+    pub fn middle(&mut self, ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+        let gap = ui.spacing().item_spacing.x;
+        let x = self.rect.left() + self.left_w + gap;
+        let w = self.rect.width() - self.left_w - self.right_w - 2.0 * gap;
+        let rect = Rect::from_min_size(
+            egui::pos2(x, self.rect.top() + Self::PAD),
+            vec2(w.max(0.0), 0.0),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::top_down(egui::Align::Min)),
+        );
+        add(&mut child);
+        self.height = self.height.max(child.min_rect().height() + 2.0 * Self::PAD);
+    }
+
+    pub fn left(&self, ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+        let mut child = self.child(
+            ui,
+            self.rect.left(),
+            self.left_w,
+            egui::Layout::left_to_right(egui::Align::Center),
+        );
+        add(&mut child);
+    }
+
+    pub fn right(&self, ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+        let mut child = self.child(
+            ui,
+            self.rect.right() - self.right_w,
+            self.right_w,
+            egui::Layout::right_to_left(egui::Align::Center),
+        );
+        add(&mut child);
+    }
+
+    pub fn end(self, ui: &mut Ui) {
+        ui.allocate_rect(
+            Rect::from_min_size(self.rect.min, vec2(self.rect.width(), self.height)),
+            Sense::hover(),
+        );
+    }
+}
+
 /// A selectable choice button whose size is the same idle, hovered and selected. egui's frame adds
 /// its stroke width to the button's size, so the hover/selected outline would grow it (and an idle
 /// outline, as in `lift_controls`, shrinks the idle padding); the button reserves the widest
@@ -565,6 +653,19 @@ pub fn field_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerR
         egui::Layout::left_to_right(egui::Align::Center),
         add,
     )
+}
+
+/// Like [`field_row`], but wraps onto further lines when the controls don't fit. Every control
+/// sits on its line's vertical center, and each line is at least as tall as a text field.
+pub fn field_row_wrapped<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    let normal = ui.spacing().interact_size.y;
+    ui.spacing_mut().interact_size.y = FIELD_HEIGHT;
+    let response = ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().interact_size.y = FIELD_HEIGHT;
+        add(ui)
+    });
+    ui.spacing_mut().interact_size.y = normal;
+    response
 }
 
 /// Roomy single-line text field used everywhere (taller than egui's
@@ -1015,6 +1116,170 @@ mod choice_button_tests {
                 selected, hovered_selected,
                 "hovering the selected one (lifted {lifted})"
             );
+        }
+    }
+}
+
+/// The Discover page's rows, laid out with the shared helpers: each row's controls must share
+/// one vertical center, and the controls in the search and filter rows one height.
+#[cfg(test)]
+mod discover_alignment_tests {
+    use eframe::egui::{self, Pos2, Rect, vec2};
+
+    use super::{
+        FIELD_HEIGHT, ListRow, choice_button, field_button, field_combo, field_label, field_row,
+        field_row_wrapped, text_field,
+    };
+    use crate::theme;
+
+    fn combo(ui: &mut egui::Ui, id: &str, text: &str) -> Rect {
+        let c = egui::ComboBox::from_id_salt(id)
+            .width(132.0)
+            .selected_text(text);
+        field_combo(ui, c, |_| {}).rect
+    }
+
+    /// Every row's widget rects, by row name, for a window `width` points wide.
+    fn page(width: f32) -> Vec<(&'static str, Vec<Rect>)> {
+        let ctx = egui::Context::default();
+        crate::fonts::install_ui(&ctx);
+        let mut rows = Vec::new();
+        for _ in 0..3 {
+            rows.clear();
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 800.0))),
+                ..Default::default()
+            };
+            let rows = &mut rows;
+            let mut output = ctx.run_ui(raw, |ui| {
+                let p = theme::palette(arctic_core::settings::ThemeMode::Default);
+                theme::apply(ui.ctx(), p);
+                let body = egui::TextStyle::Body.resolve(ui.style());
+                let small = egui::TextStyle::Small.resolve(ui.style());
+                let mut tabs = Vec::new();
+                field_row_wrapped(ui, |ui| {
+                    for (i, name) in [
+                        "Mods",
+                        "Resource packs",
+                        "Shaders",
+                        "Modpacks",
+                        "Data packs",
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        tabs.push(choice_button(ui, i == 0, name).rect);
+                    }
+                });
+                rows.push(("tabs", tabs));
+                let mut target = Vec::new();
+                field_row(ui, |ui| {
+                    target.push(field_label(ui, "Install into", body, p.muted).rect);
+                    target.push(combo(ui, "t", "Arctic"));
+                    target.push(field_label(ui, "Plays any release", small, p.muted).rect);
+                });
+                rows.push(("target", target));
+                let mut search = Vec::new();
+                field_row(ui, |ui| {
+                    let mut text = String::new();
+                    search.push(
+                        ui.add(
+                            text_field(&mut text)
+                                .hint_text("Search mods")
+                                .desired_width(360.0),
+                        )
+                        .rect,
+                    );
+                    search.push(combo(ui, "s", "Most downloads"));
+                    search.push(field_button(ui, p, "Search", true).rect);
+                });
+                rows.push(("search", search));
+                let mut filters = Vec::new();
+                field_row_wrapped(ui, |ui| {
+                    for (i, text) in ["1.8.9", "Any loader", "Any environment", "Any category"]
+                        .into_iter()
+                        .enumerate()
+                    {
+                        filters.push(combo(ui, &format!("f{i}"), text));
+                    }
+                    filters.push(field_button(ui, p, "Clear filters", false).rect);
+                });
+                rows.push(("filters", filters));
+                let mut result = Vec::new();
+                let mut row = ListRow::begin(ui, 36.0, 160.0);
+                row.middle(ui, |ui| {
+                    let title = ui.label("Entity Culling by tr7zw").rect;
+                    let desc = ui.label("Using async path-tracing").rect;
+                    let stats = ui.label("196.7M downloads").rect;
+                    result.push(title.union(desc).union(stats));
+                });
+                row.left(ui, |ui| {
+                    result.push(
+                        ui.allocate_exact_size(vec2(36.0, 36.0), egui::Sense::hover())
+                            .0,
+                    );
+                });
+                row.right(ui, |ui| {
+                    result.push(ui.checkbox(&mut false, "").rect);
+                    result.push(super::button(ui, p, None, "Install", true).rect);
+                });
+                row.end(ui);
+                rows.push(("result", result));
+            });
+            output.textures_delta.clear();
+        }
+        rows
+    }
+
+    fn center_y(r: &Rect) -> f32 {
+        r.center().y
+    }
+
+    #[test]
+    fn discover_rows_share_centers_and_heights() {
+        for width in [1024.0, 1600.0] {
+            let rows = page(width);
+            assert_eq!(rows.len(), 5, "width {width}");
+            for (name, rects) in &rows {
+                let first = center_y(&rects[0]);
+                for r in rects {
+                    assert!(
+                        (center_y(r) - first).abs() <= 1.0,
+                        "{name} at {width}: centers differ: {rects:?}"
+                    );
+                }
+                if matches!(*name, "search" | "filters" | "tabs") {
+                    let (top, bottom) = (rects[0].min.y, rects[0].max.y);
+                    for r in rects.iter().filter(|r| r.height() >= FIELD_HEIGHT - 1.0) {
+                        assert!(
+                            (r.min.y - top).abs() <= 1.0 && (r.max.y - bottom).abs() <= 1.0,
+                            "{name} at {width}: edges differ: {rects:?}"
+                        );
+                    }
+                }
+                if matches!(*name, "search" | "filters") {
+                    assert!(
+                        rects
+                            .iter()
+                            .all(|r| (r.height() - FIELD_HEIGHT).abs() <= 1.0),
+                        "{name} at {width}: not field height: {rects:?}"
+                    );
+                }
+            }
+            // One left margin for the tabs, the rows and the list.
+            let x = rows[0].1[0].min.x;
+            for (name, rects) in &rows {
+                // A result row starts with its icon (the second rect), after the text block.
+                let left = if *name == "result" {
+                    &rects[1]
+                } else {
+                    &rects[0]
+                };
+                assert!(
+                    (left.min.x - x).abs() <= 1.0,
+                    "{name} at {width} left edge: {left:?} vs {x}"
+                );
+            }
         }
     }
 }

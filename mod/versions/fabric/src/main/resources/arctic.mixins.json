@@ -20,6 +20,7 @@
 		"NativeButton13Mixin",
 		"LanguageButton13Mixin",
 <% } %>		"AbstractClientPlayerMixin",
+		"ElytraLayerMixin",
 		"FontMaskMixin",
 		"ServerFontDefinitionMixin",
 		"ServerFontFileMixin",<% if (serverFontPackSource) { %>
@@ -68,6 +69,7 @@
 		"HudMixin",
 		"KeyboardHandlerMixin",
 		"MouseHandlerMixin",
+		"BoatRotationMixin",
 		"MouseHandlerInvoker",
 <% if (cosmeticGlowPipeline) { %>		"RenderTypeInvoker",
 <% } %>

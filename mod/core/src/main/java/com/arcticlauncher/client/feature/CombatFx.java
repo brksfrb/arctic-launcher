@@ -17,16 +17,20 @@ public final class CombatFx {
 
 	private static final long HIT_MS = 260;
 	private static final long KILL_MS = 520;
-	/** A target that dies this long after your last hit counts as your kill. */
-	private static final long KILL_WINDOW_MS = 3000;
 	private static final int KILL_COLOR = 0xFFFF3B3B;
 	private static final long BEEP_EVERY_MS = 1400;
 	private static final int EDGE_STEPS = 10;
 	private static final int EDGE_STEP_PX = 6;
 
-	private long hitAt;
+	/** How long after your swing the target may take to show damage (ping plus a few ticks). */
+	static final long CONFIRM_MS = 400;
+
+	private long hitAt = Long.MIN_VALUE / 2;
+	private long pendingAt;
+	private boolean pending;
+	private float[] pendingBase;
 	private long killAt;
-	private boolean killCounted = true;
+	private final KillCredit credit = new KillCredit();
 	private long beepAt;
 
 	/** The Mods tile. The marker, sounds and low-health warning all wait on it. */
@@ -34,16 +38,36 @@ public final class CombatFx {
 		return c.combatFeedback != null && c.combatFeedback;
 	}
 
-	/** You hit something (the game's attack, whatever the server then decides). */
+	/**
+	 * You swung at something (the game's attack, whatever the server then decides). The sound and
+	 * marker wait for the target to show damage; see {@link #tick}.
+	 */
 	public void hit(ClientConfig c, Platform platform) {
 		if (!enabled(c)) {
 			return;
 		}
-		hitAt = System.currentTimeMillis();
-		killCounted = false;
-		if (c.hitSound > 0) {
-			platform.playSound(c.hitSound, 1f);
+		long now = System.currentTimeMillis();
+		credit.hit(now);
+		pending = true;
+		pendingAt = now;
+		float[] v = platform.lastTargetVitals();
+		pendingBase = v == null || v.length < 2 ? null : new float[] {v[0], v[1]};
+	}
+
+	/** Damage on the target since the swing: its hurt flash starting from 0, or its health dropping. */
+	private boolean confirmed(float[] v) {
+		if (v == null || v.length < 2) {
+			return false;
 		}
+		if (pendingBase == null) {
+			pendingBase = new float[] {v[0], v[1]};
+			return false;
+		}
+		boolean hurtStart = pendingBase[1] <= 0 && v[1] > 0;
+		boolean healthDrop = v[0] < pendingBase[0] - 0.001f;
+		// Follow the hurt flash so a later restart (it ran out, then a new hit) counts as a start.
+		pendingBase[1] = v[1];
+		return hurtStart || healthDrop;
 	}
 
 	/** Each game tick in a world: a target of yours dying, and the low-health beep. */
@@ -52,12 +76,23 @@ public final class CombatFx {
 			return;
 		}
 		long now = System.currentTimeMillis();
-		if (!killCounted && now - hitAt <= KILL_WINDOW_MS && platform.lastTargetDead()) {
-			killCounted = true;
-			killAt = now;
-			if (c.killSound > 0) {
-				platform.playSound(c.killSound, 0.8f);
+		// The client is never told the killer; KillCredit only counts a death after your last hit with
+		// no outside damage in between.
+		float[] vitals = platform.lastTargetVitals();
+		if (pending) {
+			if (now - pendingAt > CONFIRM_MS) {
+				pending = false; // the server refused it (invulnerable, blocked, cancelled)
+			} else if (confirmed(vitals)) {
+				pending = false;
+				hitAt = now;
+				if (c.hitSound > 0) {
+					platform.playSound(c.hitSound, 1f);
+				}
 			}
+		}
+		if (credit.tick(now, vitals, platform.lastTargetDead())) {
+			killAt = now;
+			KillEffects.triggerKill(c, platform);
 		}
 		if (c.lowHealthWarning && c.lowHealthBeep && low(c, platform) && now - beepAt >= BEEP_EVERY_MS) {
 			beepAt = now;

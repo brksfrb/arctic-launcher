@@ -128,6 +128,7 @@ public final class ReplayViewer {
 	}
 
 	void end() {
+		long t0 = System.nanoTime();
 		if (export != null) {
 			export.cancel();
 			export = null;
@@ -135,12 +136,17 @@ public final class ReplayViewer {
 		// A path export hides the HUD; leaving mid-export mustn't keep it hidden.
 		backend.cleanView(false);
 		ReplayClock.stop();
+		long t1 = System.nanoTime();
 		backend.stop();
+		long t2 = System.nanoTime();
 		try {
 			data.close();
 		} catch (java.io.IOException ignored) {
 			// The cache file stays; it's reused or cleared next time.
 		}
+		long t3 = System.nanoTime();
+		platform.log(false, "replay: left in " + (t3 - t0) / 1_000_000 + " ms (view " + (t1 - t0) / 1_000_000
+				+ ", game " + (t2 - t1) / 1_000_000 + ", file " + (t3 - t2) / 1_000_000 + ")");
 	}
 
 	// ---- Each frame ---------------------------------------------------------

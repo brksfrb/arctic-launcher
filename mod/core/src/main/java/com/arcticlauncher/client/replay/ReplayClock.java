@@ -64,4 +64,14 @@ public final class ReplayClock {
 	public static boolean active() {
 		return active;
 	}
+
+	/**
+	 * A replay is open and its clock stands still (paused, at the end of the recording,
+	 * or stopped after bad packets), and no export steps it. Versions that read input
+	 * only inside a game tick (1.8.9 to 1.12.2) must keep ticking then, with the world
+	 * held still, or the keyboard, mouse and open screen stop answering.
+	 */
+	public static boolean frozen() {
+		return active && stepMillis <= 0 && scale <= 0;
+	}
 }

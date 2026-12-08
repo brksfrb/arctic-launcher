@@ -188,6 +188,12 @@ final class SelfTest {
 			return;
 		}
 		//#endif
+		//#if MC >= 1.19.4
+		if (BoatRotationTest.requested()) {
+			BoatRotationTest.start();
+			return;
+		}
+		//#endif
 		if (CombatTest.requested()) {
 			CombatTest.start();
 			return;

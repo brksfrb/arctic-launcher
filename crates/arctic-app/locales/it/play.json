@@ -218,7 +218,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "Il gioco gira senza i menu, l'HUD, i cosmetici e i replay di Arctic, e senza l'avvio più rapido che li accompagna. Le tue impostazioni Arctic restano. Puoi riattivarlo quando vuoi.",
   "play.the_latest_minecraft_release_pure_vanilla": "L'ultima versione di Minecraft, vanilla puro.",
   "play.the_latest_minecraft_release_with_the_arctic": "L'ultima versione di Minecraft, con l'Arctic Client.",
-  "play.the_log_you_are_looking_at_goes_to_the": "Il log che stai guardando va allo staff di Arctic, così lo leggono senza che tu copi testo. Prima vengono tolti il tuo nome utente, le cartelle, gli indirizzi e-mail e IP e i token di accesso. Le righe di chat scritte dal gioco nel log sono incluse. Ricevi un codice breve da dare loro.",
+  "play.the_log_you_are_looking_at_goes_to_the": "Il log che stai guardando va allo staff di Arctic, così lo leggono senza che tu copi testo. Prima vengono tolti il tuo nome utente, le cartelle, gli indirizzi e-mail e IP e i token di accesso. Le righe di chat scritte dal gioco nel log sono incluse. Ricevi un codice breve da dare loro. Sono incluse anche fino alle ultime 400 righe del log del gioco.",
   "play.the_running_game_asked_for_this_accounts": "Il gioco in esecuzione ha chiesto l'accesso di questo account. Rispondi sì solo se l'hai appena scelto nel menu account del gioco. \"Sempre\" salta questa domanda per questo account d'ora in poi.",
   "play.the_update_failed": "L'aggiornamento non è riuscito: {error}",
   "play.theme.aurora": "Aurora",

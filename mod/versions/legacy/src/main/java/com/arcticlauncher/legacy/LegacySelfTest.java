@@ -110,6 +110,12 @@ final class LegacySelfTest {
 			//#endif
 			return;
 		}
+		//#if MC >= 1.9
+		if (LegacyBoatRotationTest.requested()) {
+			LegacyBoatRotationTest.start();
+			return;
+		}
+		//#endif
 		if (LegacyWorldTest.requested()) {
 			LegacyWorldTest.start();
 			return;

@@ -47,7 +47,8 @@
 		"FreelookBillboardCameraMixin",
 		"FreelookBillboardDispatcherMixin",
 		"EntityMixin",
-		"ClientPlayerInteractionManagerMixin",
+<% if (!mc18) { %>		"BoatRotationLegacyMixin",
+<% } %>		"ClientPlayerInteractionManagerMixin",
 		"WorldMixin",
 		"SoundVolumeMixin",
 		"MobSizeLegacyMixin",
@@ -68,6 +69,8 @@
 		"PlayerTierMixin",
 		"ScreenClickInvoker",
 		"AbstractClientPlayerEntityMixin",
+<% if (!mc18) { %>		"ElytraFeatureMixin",
+<% } %>
 		"TextRendererMixin",
 		"SmoothTextRendererMixin",
 		"ButtonWidgetMixin",

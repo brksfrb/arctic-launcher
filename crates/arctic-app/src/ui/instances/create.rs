@@ -320,7 +320,7 @@ impl ArcticApp {
                 );
                 self.open_instance(&id);
                 if instance.loader.kind().is_some() {
-                    self.inst.page = super::InstancePage::Browse;
+                    self.open_hub_for(&id, super::hub::Section::Mods, 0.0);
                 }
             }
             Err(e) => self.toasts.push(

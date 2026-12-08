@@ -18,6 +18,8 @@ pub enum Icon {
     /// Two people (play together).
     Friends,
     Layers,
+    /// A compass (Discover).
+    Compass,
     Gear,
     Info,
     Folder,
@@ -150,6 +152,21 @@ pub fn draw(painter: &Painter, icon: Icon, rect: Rect, color: Color32) {
                     true,
                 );
             }
+        }
+        Icon::Compass => {
+            let ring: Vec<Vec2> = (0..40)
+                .map(|i| Vec2::angled(i as f32 / 40.0 * TAU) * 0.85)
+                .collect();
+            poly(&ring, true);
+            poly(
+                &[
+                    vec2(0.3, -0.3),
+                    vec2(0.12, 0.12),
+                    vec2(-0.3, 0.3),
+                    vec2(-0.12, -0.12),
+                ],
+                true,
+            );
         }
         Icon::Gear => {
             // A cog: eight teeth round a body, and a round hole.
