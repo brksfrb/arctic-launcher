@@ -193,6 +193,11 @@ public final class LegacyHooks {
 		}
 
 		@Override
+		public boolean hasPosition() {
+			return org.lwjgl.input.Mouse.getX() != 0 || org.lwjgl.input.Mouse.getY() != 0;
+		}
+
+		@Override
 		public void setGrabbed(boolean grabbed) {
 			org.lwjgl.input.Mouse.setGrabbed(grabbed);
 		}
