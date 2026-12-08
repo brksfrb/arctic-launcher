@@ -16,6 +16,8 @@ import hashlib
 import os
 import subprocess
 import sys
+import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -87,15 +89,43 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def download(url, tries=5):
+    """GET url, retrying 429/5xx/timeouts/connection errors with exponential backoff (honors Retry-After)."""
+    for attempt in range(1, tries + 1):
+        request = urllib.request.Request(url, headers={"User-Agent": "arctic-launcher-build"})
+        delay = min(2 ** attempt, 60)
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                return response.read()
+        except urllib.error.HTTPError as e:
+            if e.code != 429 and e.code < 500:
+                raise
+            retry_after = e.headers.get("Retry-After") if e.headers else None
+            if retry_after and retry_after.strip().isdigit():
+                delay = min(int(retry_after), 120)
+            reason = f"HTTP {e.code}"
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+            reason = str(e)
+        if attempt == tries:
+            sys.exit(f"download failed after {tries} tries ({reason}): {url}")
+        print(f"  {reason}; retrying in {delay}s ({attempt}/{tries})", flush=True)
+        time.sleep(delay)
+
+
 def fetch(name):
     url, expected = DOWNLOADS[name]
     CACHE.mkdir(parents=True, exist_ok=True)
     path = CACHE / name
     if not path.exists():
         print(f"downloading {name}", flush=True)
-        request = urllib.request.Request(url, headers={"User-Agent": "arctic-launcher-build"})
-        with urllib.request.urlopen(request) as response:
-            path.write_bytes(response.read())
+        for attempt in range(3):
+            data = download(url)
+            if hashlib.sha256(data).hexdigest() == expected or attempt == 2:
+                break
+            print("  checksum mismatch (truncated download?); retrying", flush=True)
+        tmp = path.with_name(path.name + ".part")
+        tmp.write_bytes(data)
+        tmp.replace(path)
     if sha256(path) != expected:
         path.unlink()
         sys.exit(f"{name} does not match its pinned SHA-256 (removed from the cache; run again to download it fresh). "

@@ -365,6 +365,11 @@ jobs:
       - *extract-warm-artifact
       - *restore-warm-cache
       - *gradle-network
+      # Downloads (Forge universal, MCP SRG, remapper, Mixin...) are pinned by SHA-256 in build_forge.py, so key on it.
+      - uses: actions/cache@v4
+        with:
+          path: mod/build/forge-cache
+          key: forge-downloads-${{ hashFiles('mod/forge/build_forge.py') }}
       - run: chmod +x mod/gradlew
       # The 1.8.9 build primes Gradle's cache (game jar, Yarn) that the Forge build remaps against.
       - run: python3 mod/build.py 1.8.9 forge-1.8.9 --jobs 1
