@@ -3,6 +3,7 @@ package com.arcticlauncher.mod.mixin;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.looks.Look;
 import com.arcticlauncher.mod.GfxImpl;
+import com.arcticlauncher.mod.cosmetic.PlayerWings;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.resources.Identifier;
 //#if MC >= 1.21.9
@@ -39,12 +40,12 @@ abstract class AbstractClientPlayerMixin {
 		}
 		Look look = look();
 		if (look != null) {
-			cir.setReturnValue(withLook(cir.getReturnValue(), look));
+			cir.setReturnValue(withLook(cir.getReturnValue(), look, PlayerWings.hasElytra((AbstractClientPlayer) (Object) this)));
 		}
 	}
 
 	//#if MC >= 1.21.9
-	private static PlayerSkin withLook(PlayerSkin skin, Look look) {
+	private static PlayerSkin withLook(PlayerSkin skin, Look look, boolean equipped) {
 		ClientAsset.Texture body = skin.body();
 		PlayerModelType model = skin.model();
 		Identifier skinTexture = ready(look.skin);
@@ -55,14 +56,17 @@ abstract class AbstractClientPlayerMixin {
 		ClientAsset.Texture cape = skin.cape();
 		ClientAsset.Texture elytra = skin.elytra();
 		Identifier capeTexture = ready(look.cape);
-		if (capeTexture != null) {
+		boolean external = ArcticClient.looks().externalCape(look.cape);
+		if (capeTexture != null && (!equipped || external)) {
 			cape = new ClientAsset.ResourceTexture(capeTexture, capeTexture);
-			elytra = cape;
+			if (external) {
+				elytra = cape;
+			}
 		}
 		return new PlayerSkin(body, wearsCape(look) ? null : cape, elytra, model, skin.secure());
 	}
 	//#else
-	private static PlayerSkin withLook(PlayerSkin skin, Look look) {
+	private static PlayerSkin withLook(PlayerSkin skin, Look look, boolean equipped) {
 		Identifier body = skin.texture();
 		PlayerSkin.Model model = skin.model();
 		Identifier skinTexture = ready(look.skin);
@@ -73,9 +77,12 @@ abstract class AbstractClientPlayerMixin {
 		Identifier cape = skin.capeTexture();
 		Identifier elytra = skin.elytraTexture();
 		Identifier capeTexture = ready(look.cape);
-		if (capeTexture != null) {
+		boolean external = ArcticClient.looks().externalCape(look.cape);
+		if (capeTexture != null && (!equipped || external)) {
 			cape = capeTexture;
-			elytra = capeTexture;
+			if (external) {
+				elytra = capeTexture;
+			}
 		}
 		return new PlayerSkin(body, skin.textureUrl(), wearsCape(look) ? null : cape, elytra, model, skin.secure());
 	}
@@ -106,22 +113,24 @@ abstract class AbstractClientPlayerMixin {
 		Identifier tex = look == null ? null : ready(look.cape);
 		if (wearsCape(look)) {
 			cir.setReturnValue(null);
-		} else if (tex != null) {
+		} else if (tex != null && (ArcticClient.looks().externalCape(look.cape)
+				|| !PlayerWings.hasElytra((AbstractClientPlayer) (Object) this))) {
 			cir.setReturnValue(tex);
 		}
 	}
 
 	@Inject(method = "getElytraTextureLocation", at = @At("RETURN"), cancellable = true)
 	private void arctic$elytra(CallbackInfoReturnable<Identifier> cir) {
-		// Elytra follows the cape, same as on newer versions.
 		if (streamerSelf()) {
 			cir.setReturnValue(null);
 			return;
 		}
 		Look look = look();
-		Identifier tex = look == null ? null : ready(look.cape);
-		if (tex != null) {
-			cir.setReturnValue(tex);
+		if (look != null && ArcticClient.looks().externalCape(look.cape)) {
+			Identifier tex = ready(look.cape);
+			if (tex != null) {
+				cir.setReturnValue(tex);
+			}
 		}
 	}
 
