@@ -11,7 +11,7 @@ import com.arcticlauncher.android.ui.Theme.grow
 import org.json.JSONObject
 
 /** Instances: the built-in Arctic instance and the player's own (the desktop's Instances tab). */
-class InstancesPage(context: Context, private val play: (String) -> Unit) :
+class InstancesPage(context: Context, private val deviceMemoryMb: Int, private val play: (String) -> Unit) :
     Page(context, T.t("instances.instances"), T.t("android.instances_subtitle")) {
 
     private val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -59,6 +59,7 @@ class InstancesPage(context: Context, private val play: (String) -> Unit) :
             val buttons = mutableListOf<android.view.View>(icon, names.grow(),
                 Theme.button(context, T.t("play.play")) { select(id) { play(id) } })
             if (!builtin) {
+                buttons += Theme.button(context, T.t("common.edit")) { edit(inst) }
                 buttons += Theme.dangerButton(context, T.t("common.delete")) {
                     confirm(context, T.t("android.delete_instance", "name" to inst.getString("name")), T.t("instances.delete_for_good")) {
                         Tasks.run({ Core.call("instance_remove", JSONObject().put("id", id)) }) { r ->
@@ -109,5 +110,43 @@ class InstancesPage(context: Context, private val play: (String) -> Unit) :
             }
             body.add(Theme.row(context, Theme.button(context, T.t("common.cancel")) { close() }, create).apply { gravity = Gravity.END }, top = 20)
         }
+    }
+
+    /** Name, memory, and for Fabric instances the Arctic Client and performance mods switches. */
+    private fun edit(inst: JSONObject) {
+        val sizes = listOf(0, 1024, 1536, 2048, 3072, 4096).filter { it <= deviceMemoryMb }
+        val labels = sizes.map { if (it == 0) T.t("android.memory_default") else T.t("android.memory_mb", "mb" to it) }
+        dialog(context, T.t("android.edit_instance", "name" to inst.getString("name"))) { body, close ->
+            val name = field(context, T.t("instances.name")).apply { setText(inst.getString("name")) }
+            var memory = sizes.indexOf(inst.optInt("maxMemoryMb", 0)).coerceAtLeast(0)
+            body.add(Theme.caption(context, T.t("instances.name")))
+            body.add(name)
+            body.add(Theme.caption(context, T.t("instances.memory")))
+            body.add(Picker(context) { memory = it }.apply { set(labels, memory) })
+            body.add(Theme.muted(context, T.t("android.memory_hint", "mb" to deviceMemoryMb), 13f), top = 6)
+            val switches = inst.optBoolean("hasArcticSwitch")
+            val arctic = toggle(inst.optBoolean("arcticMod"))
+            val performance = toggle(inst.optBoolean("performance"))
+            if (switches) {
+                body.add(Theme.row(context, Theme.text(context, T.t("instances.play_with_the_arctic_client"), 16f).grow(), arctic), top = 14)
+                body.add(Theme.row(context, Theme.text(context, T.t("instances.boost_fps_with_performance_mods"), 16f).grow(), performance), top = 4)
+            }
+            val save = Theme.primaryButton(context, T.t("common.save")) {}
+            save.setOnClickListener {
+                save.isEnabled = false
+                val args = JSONObject().put("id", inst.getString("id")).put("name", name.text.toString().trim()).put("maxMemoryMb", sizes[memory])
+                if (switches) args.put("arcticMod", arctic.isChecked).put("performance", performance.isChecked)
+                Tasks.run({ Core.call("instance_update", args) }) { r ->
+                    save.isEnabled = true
+                    r.onSuccess { close(); show(it) }.onFailure { toast(context, Tasks.message(it)) }
+                }
+            }
+            body.add(Theme.row(context, Theme.button(context, T.t("common.cancel")) { close() }, save).apply { gravity = Gravity.END }, top = 20)
+        }
+    }
+
+    private fun toggle(on: Boolean) = android.widget.Switch(context).apply {
+        isChecked = on
+        minimumHeight = dp(Theme.TOUCH)
     }
 }

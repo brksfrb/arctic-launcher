@@ -41,7 +41,7 @@ fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.
 
 /** The sidebar's line icons, drawn like the desktop's. */
 class IconView(context: Context, private val kind: Kind) : View(context) {
-    enum class Kind { PLAY, INSTANCES, ACCOUNTS, LOGS, SETTINGS }
+    enum class Kind { PLAY, INSTANCES, DISCOVER, ACCOUNTS, LOGS, SETTINGS }
 
     var color: Int = Theme.MUTED
         set(value) { field = value; invalidate() }
@@ -65,6 +65,14 @@ class IconView(context: Context, private val kind: Kind) : View(context) {
                 val top = 0.3f + i * 0.17f
                 canvas.drawPath(Path().apply {
                     moveTo(x(0.5f), y(top - 0.14f)); lineTo(x(0.85f), y(top)); lineTo(x(0.5f), y(top + 0.14f)); lineTo(x(0.15f), y(top)); close()
+                }, paint)
+            }
+            Kind.DISCOVER -> {
+                // A compass.
+                canvas.drawCircle(x(0.5f), y(0.5f), s * 0.36f, paint)
+                paint.style = Paint.Style.FILL
+                canvas.drawPath(Path().apply {
+                    moveTo(x(0.66f), y(0.34f)); lineTo(x(0.56f), y(0.56f)); lineTo(x(0.34f), y(0.66f)); lineTo(x(0.44f), y(0.44f)); close()
                 }, paint)
             }
             Kind.ACCOUNTS -> {

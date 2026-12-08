@@ -19,6 +19,8 @@ pub struct Runtime {
     /// The LWJGL natives this game uses ([`crate::lwjgl_natives`]); `None`: `natives` itself
     /// (an older runtime with one set, and the test harness).
     pub lwjgl: Option<PathBuf>,
+    /// Our LWJGL 2 layer's folder ([`crate::LWJGL2_DIR`]) when the game uses LWJGL 2.
+    pub lwjgl2: Option<PathBuf>,
     /// The game's temporary files.
     pub tmp_dir: PathBuf,
     /// Mesa's Gallium driver: `zink` (Vulkan, real phones) or `softpipe` (tests).
@@ -56,7 +58,16 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
                 .next()
                 .ok_or_else(|| format!("{name} without a value"))?;
             opts.push(match name {
-                "-cp" | "-classpath" | "--class-path" => format!("-Djava.class.path={value}"),
+                // Our LWJGL 2 classes go first: they replace the ones of the same name in
+                // Mojang's jar (Display, Keyboard, Mouse, Sys, AL).
+                "-cp" | "-classpath" | "--class-path" => match &runtime.lwjgl2 {
+                    Some(dir) => format!(
+                        "-Djava.class.path={}/{}:{value}",
+                        dir.display(),
+                        crate::LWJGL2_JAR
+                    ),
+                    None => format!("-Djava.class.path={value}"),
+                },
                 "-p" | "--module-path" => format!("--module-path={value}"),
                 _ => format!("{name}={value}"),
             });
@@ -106,6 +117,17 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
         // HotSpot's performance counters want a file in /tmp, which Android doesn't have.
         "-XX:-UsePerfData".into(),
     ]);
+
+    if let Some(dir) = &runtime.lwjgl2 {
+        opts.extend([
+            format!("-Darctic.lwjgl2.lib={}/libarctic_lwjgl2.so", dir.display()),
+            format!("-Darctic.lwjgl2.glfw={}", lib("libglfw.so")),
+            format!("-Darctic.lwjgl2.openal={}", lib("libopenal.so")),
+            // LWJGL 2 and 1.8-era code reach for AWT (icons, the clipboard); there is no
+            // display for it here.
+            "-Djava.awt.headless=true".into(),
+        ]);
+    }
 
     let mut out = String::new();
     push_line(&mut out, &runtime.java_home.display().to_string())?;
@@ -188,6 +210,7 @@ mod tests {
             gallium_driver: "zink".into(),
             force_gl: false,
             lwjgl: None,
+            lwjgl2: None,
         }
     }
 

@@ -2,6 +2,7 @@
 //! harness (android/scripts/qemu-run.sh):
 //! `cargo run -p arctic-android --features offline-accounts --example android_prepare --
 //!  <data-dir> <version|latest> <java-home> <natives-dir> [softpipe|zink]`
+//! `ARCTIC_PREPARE_INSTANCE=<id or name>` prepares that instance instead of the Arctic one.
 use arctic_android::{PrepareOptions, Runtime, prepare};
 use arctic_core::auth::offline;
 use arctic_core::storage::DataDirs;
@@ -21,10 +22,12 @@ fn main() -> Result<(), String> {
         gallium_driver: a.get(4).cloned().unwrap_or_else(|| "zink".into()),
         force_gl: false,
         lwjgl: None,
+        lwjgl2: None,
     };
     let account = offline::create("ArcticTester").map_err(|e| e.to_string())?;
     let options = PrepareOptions {
         version: Some(version.clone()),
+        instance: std::env::var("ARCTIC_PREPARE_INSTANCE").ok(),
         ..PrepareOptions::default()
     };
     let p = prepare(&dirs, &options, &account, &runtime, &|_| {})?;

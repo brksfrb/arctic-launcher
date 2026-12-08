@@ -10,6 +10,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.arcticlauncher.android.ui.AccountsPage
+import com.arcticlauncher.android.ui.DiscoverPage
 import com.arcticlauncher.android.ui.IconView
 import com.arcticlauncher.android.ui.InstancesPage
 import com.arcticlauncher.android.ui.LogsPage
@@ -26,7 +27,7 @@ import com.arcticlauncher.android.ui.toast
 import java.io.File
 
 /**
- * The launcher: the desktop's sidebar and pages (Play, Instances, Accounts, Logs, Settings) in
+ * The launcher: the desktop's sidebar and pages (Play, Instances, Discover, Accounts, Logs, Settings) in
  * the same look, over arctic-core. On a narrow screen the sidebar becomes a bottom bar.
  */
 class MainActivity : Activity() {
@@ -72,7 +73,8 @@ class MainActivity : Activity() {
         host = FrameLayout(this)
         val logs = LogsPage(this, listOf(appLogs().path)) { name, path -> saveAs(name, path) }
         pages["play"] = PlayPage(this, launcher) { go(it) }
-        pages["instances"] = InstancesPage(this) { go("play") }
+        pages["instances"] = InstancesPage(this, launcher.maxMemoryMb()) { go("play") }
+        pages["discover"] = DiscoverPage(this, launcher) { go(it) }
         pages["accounts"] = AccountsPage(this) { (pages["play"] as Page).refresh() }
         pages["logs"] = logs
         pages["settings"] = SettingsPage(this, launcher, version)
@@ -80,7 +82,7 @@ class MainActivity : Activity() {
         val nav = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             background = android.graphics.drawable.ColorDrawable(Theme.NAV_FILL)
-            setPadding(dp(10), dp(if (wide) 16 else 4), dp(10), dp(if (wide) 16 else 4))
+            setPadding(dp(if (wide) 10 else 2), dp(if (wide) 16 else 4), dp(if (wide) 10 else 2), dp(if (wide) 16 else 4))
         }
         if (wide) {
             val brand = Theme.row(this,
@@ -95,6 +97,7 @@ class MainActivity : Activity() {
         val items = listOf(
             Triple("play", IconView.Kind.PLAY, "nav.play"),
             Triple("instances", IconView.Kind.INSTANCES, "nav.instances"),
+            Triple("discover", IconView.Kind.DISCOVER, "android.nav_discover"),
             Triple("accounts", IconView.Kind.ACCOUNTS, "nav.accounts"),
             Triple("logs", IconView.Kind.LOGS, "nav.logs"),
             Triple("settings", IconView.Kind.SETTINGS, "nav.settings"),
@@ -105,13 +108,15 @@ class MainActivity : Activity() {
                 orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                 gravity = if (wide) Gravity.CENTER_VERTICAL else Gravity.CENTER
                 minimumHeight = dp(Theme.TOUCH)
-                setPadding(dp(12), dp(4), dp(12), dp(4))
+                setPadding(dp(if (wide) 12 else 2), dp(4), dp(if (wide) 12 else 2), dp(4))
                 isClickable = true
                 setOnClickListener { go(key) }
                 addView(icon, LinearLayout.LayoutParams(dp(22), dp(22)))
                 addView(TextView(this@MainActivity).apply {
                     text = T.t(label)
-                    textSize = if (wide) 16f else 12f
+                    textSize = if (wide) 16f else 11f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
                     typeface = Theme.sans
                     setTextColor(Theme.TEXT)
                     if (wide) setPadding(dp(14), 0, 0, 0)

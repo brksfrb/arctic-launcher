@@ -12,6 +12,7 @@ use arctic_core::auth::{Account, AccountStore};
 use arctic_core::instances::{self, Instance, Loader};
 use arctic_core::launch::logparse::{Level, LogParser};
 use arctic_core::loaders::{self, LoaderKind};
+use arctic_core::servers::public;
 use arctic_core::settings::Settings;
 use arctic_core::storage::DataDirs;
 use arctic_core::versions::VersionManifest;
@@ -75,7 +76,10 @@ pub fn dispatch(dirs: &DataDirs, method: &str, args: &Value) -> Result<Value, St
             instances::remove(dirs, text(args, "id")?).map_err(err)?;
             list_instances(dirs)
         }
+        "instance_update" => instance_update(dirs, args),
         "select" => select(dirs, args),
+        "discover" => discover(),
+        "server_add" => server_add(dirs, args),
         "prepare" => prepare(dirs, args),
         "progress" => Ok(PROGRESS.lock().unwrap().clone().unwrap_or(json!({}))),
         "log_sources" => log_sources(dirs, args),
@@ -177,6 +181,12 @@ fn instance_json(i: &Instance, settings: &Settings, selected: &str) -> Value {
         "name": i.name,
         "kind": i.kind_label(),
         "builtin": i.builtin,
+        "loader": i.loader.label().to_lowercase(),
+        "maxMemoryMb": i.max_memory_mb,
+        // Fabric instances can run without the Arctic Client and the performance mods.
+        "hasArcticSwitch": i.has_arctic_switch(),
+        "arcticMod": i.arctic_client(),
+        "performance": i.performance,
         // The Arctic instance follows the version picked on the Play screen.
         "version": version,
         "supported": version.as_deref().is_none_or(version_supported),
@@ -210,7 +220,8 @@ fn instance_create(dirs: &DataDirs, args: &Value) -> Result<Value, String> {
     let version = text(args, "version")?;
     if !version_supported(version) {
         return Err(format!(
-            "Minecraft {version} can't run on Android yet (26.1 to 26.2 can)"
+            "Minecraft {version} can't run on Android yet ({} can)",
+            crate::SUPPORTED_VERSIONS
         ));
     }
     let loader = match text(args, "loader")? {
@@ -224,6 +235,74 @@ fn instance_create(dirs: &DataDirs, args: &Value) -> Result<Value, String> {
     let created = instances::create(dirs, &name, version, loader).map_err(err)?;
     remember(dirs, Some(&created.id), None)?;
     list_instances(dirs)
+}
+
+/// Edits one of the player's own instances: `{"id", "name"?, "maxMemoryMb"? (0: the launcher's
+/// default), "arcticMod"?, "performance"?}`. What is left out stays as it is.
+fn instance_update(dirs: &DataDirs, args: &Value) -> Result<Value, String> {
+    let mut instance = instances::find(dirs, text(args, "id")?).map_err(err)?;
+    if instance.builtin {
+        return Err("The Arctic instance can't be edited".into());
+    }
+    if let Some(name) = args["name"].as_str().map(str::trim)
+        && name != instance.name
+    {
+        if name.is_empty() {
+            return Err("The name can't be empty".into());
+        }
+        instance.name = instances::free_name(dirs, name).map_err(err)?;
+    }
+    if let Some(mb) = args["maxMemoryMb"].as_u64() {
+        instance.max_memory_mb = (mb > 0).then_some(mb as u32);
+    }
+    if instance.has_arctic_switch() {
+        if let Some(on) = args["arcticMod"].as_bool() {
+            instance.arctic_mod = on;
+        }
+        if let Some(on) = args["performance"].as_bool() {
+            instance.performance = on;
+        }
+    }
+    instance.save(dirs).map_err(err)?;
+    list_instances(dirs)
+}
+
+/// The public server list of the Arctic server, in its random order (the desktop's Discover).
+fn discover() -> Result<Value, String> {
+    let servers = public::browse(&arctic_core::cosmetics::base_url()).map_err(err)?;
+    let list: Vec<Value> = servers
+        .iter()
+        .map(|s| {
+            json!({
+                "id": s.id,
+                "address": s.address,
+                "name": s.name,
+                "description": s.description,
+                "tags": s.tags,
+                "cracked": s.cracked,
+                "online": s.online,
+                "players": s.players,
+                "maxPlayers": s.max_players,
+                "version": s.version,
+                "partner": s.partner,
+                "partnerTier": s.partner_tier,
+            })
+        })
+        .collect();
+    Ok(json!({ "servers": list }))
+}
+
+/// Puts a server on an instance's multiplayer list: `{"instance", "name", "address"}`.
+/// `added` is false when that address was on the list already.
+fn server_add(dirs: &DataDirs, args: &Value) -> Result<Value, String> {
+    let instance = instances::find(dirs, text(args, "instance")?).map_err(err)?;
+    let added = arctic_core::servers::add(
+        &instance.game_dir(dirs),
+        text(args, "name")?,
+        text(args, "address")?,
+    )
+    .map_err(err)?;
+    Ok(json!({ "added": added }))
 }
 
 /// Remembers the Play screen's choice like the desktop does (`last_instance`, `last_version`).
@@ -246,7 +325,7 @@ fn select(dirs: &DataDirs, args: &Value) -> Result<Value, String> {
 
 /// Installs and prepares an instance (blocking). `{"instance", "runtime": {"javaHome",
 /// "natives", "tmpDir", "driver", "forceGl"}, "maxMemoryMb"}`. Returns `{"launchFile", "logFile",
-/// "gameDir", "version", "instance"}`.
+/// "gameDir", "version", "instance"}`. `"server"`: an address to join straight away.
 fn prepare(dirs: &DataDirs, args: &Value) -> Result<Value, String> {
     let rt = &args["runtime"];
     let field = |k: &str| {
@@ -262,11 +341,13 @@ fn prepare(dirs: &DataDirs, args: &Value) -> Result<Value, String> {
         gallium_driver: field("driver")?,
         force_gl: rt["forceGl"].as_bool().unwrap_or(false),
         lwjgl: None,
+        lwjgl2: None,
     };
     let options = PrepareOptions {
         instance: args["instance"].as_str().map(String::from),
         version: args["version"].as_str().map(String::from),
         max_memory_mb: args["maxMemoryMb"].as_u64().map(|m| m as u32),
+        server: args["server"].as_str().map(String::from),
     };
     let store = AccountStore::load(dirs).map_err(err)?;
     let account = store.active().cloned().ok_or("No account: sign in first")?;
@@ -491,7 +572,13 @@ mod tests {
         assert!(!version_supported("26.3"));
         assert!(!version_supported("27.0"));
         assert!(!version_supported("26.3-snapshot-1"));
-        assert!(!version_supported("1.21.11"));
+        // LWJGL 3.2.2 to 3.3.3.
+        assert!(version_supported("1.21.11"));
+        assert!(version_supported("1.20.1"));
+        assert!(version_supported("1.16.5"));
+        assert!(version_supported("1.14"));
+        // LWJGL 3.1/3.2.1 and LWJGL 2.
+        assert!(!version_supported("1.13.2"));
         assert!(!version_supported("1.8.9"));
         assert!(!version_supported("b1.7.3"));
     }
@@ -560,6 +647,41 @@ mod tests {
             &json!({ "name": "Old", "version": "1.8.9", "loader": "vanilla" }),
         );
         assert!(old.unwrap_err().contains("26.1"));
+
+        // Editing: a new name, a memory limit, and the switches (a Vanilla instance has none).
+        let list = call(
+            &dirs,
+            "instance_update",
+            json!({ "id": id, "name": "Hardcore", "maxMemoryMb": 2048, "arcticMod": true }),
+        );
+        let edited = &list["instances"][1];
+        assert_eq!(edited["name"], "Hardcore");
+        assert_eq!(edited["maxMemoryMb"], 2048);
+        assert_eq!(edited["hasArcticSwitch"], false);
+        assert_eq!(edited["arcticMod"], false);
+        let list = call(
+            &dirs,
+            "instance_update",
+            json!({ "id": id, "maxMemoryMb": 0 }),
+        );
+        assert_eq!(list["instances"][1]["maxMemoryMb"], Value::Null);
+        assert_eq!(list["instances"][1]["name"], "Hardcore");
+        assert!(dispatch(&dirs, "instance_update", &json!({ "id": id, "name": " " })).is_err());
+        assert!(
+            dispatch(
+                &dirs,
+                "instance_update",
+                &json!({ "id": arctic, "name": "x" })
+            )
+            .is_err()
+        );
+
+        // A server from Discover goes on the instance's multiplayer list once.
+        let server = json!({ "instance": id, "name": "Example", "address": "play.example.net" });
+        assert_eq!(call(&dirs, "server_add", server.clone())["added"], true);
+        assert_eq!(call(&dirs, "server_add", server)["added"], false);
+        let bad = json!({ "instance": id, "name": "x", "address": "" });
+        assert!(dispatch(&dirs, "server_add", &bad).is_err());
         let forge = dispatch(
             &dirs,
             "instance_create",

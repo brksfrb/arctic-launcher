@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.SystemClock
 import android.text.InputType
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.BaseInputConnection
@@ -22,6 +23,9 @@ import kotlin.math.hypot
  *    tap to use/place, hold to attack/break, and buttons for jump, sneak, inventory, chat, …
  *  - in menus (cursor visible): the finger is the mouse (tap = click, long press = right click,
  *    two fingers = scroll).
+ * A connected mouse is the game's mouse (buttons, wheel; captured while in a world so it turns
+ * the view without leaving the screen), and a hardware keyboard goes straight to the game
+ * ([GameActivity.dispatchKeyEvent]).
  */
 class TouchControls(context: Context) : View(context) {
     private class Button(val label: String, val key: Int, val toggle: Boolean = false, val action: (() -> Unit)? = null) {
@@ -111,6 +115,7 @@ class TouchControls(context: Context) : View(context) {
             for (b in gameButtons) drawButton(canvas, b)
         }
         for (b in alwaysButtons) drawButton(canvas, b)
+        followCapture()
         postInvalidateDelayed(100) // follow the game's menu/world switches
     }
 
@@ -122,7 +127,64 @@ class TouchControls(context: Context) : View(context) {
 
     private fun buttons(): List<Button> = if (inGame()) gameButtons + alwaysButtons else alwaysButtons
 
+    // ---- A connected mouse ------------------------------------------------------------------
+    private var mouseButtons = 0
+    private var mouseSeen = false
+    private var captured = false
+
+    private fun isMouse(e: MotionEvent) =
+        e.isFromSource(InputDevice.SOURCE_MOUSE) || e.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE) ||
+            e.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
+
+    /** Android's button bits to GLFW's left, right and middle. */
+    private fun mouseButtonsChanged(state: Int) {
+        val map = listOf(MotionEvent.BUTTON_PRIMARY to 0, MotionEvent.BUTTON_SECONDARY to 1, MotionEvent.BUTTON_TERTIARY to 2)
+        for ((bit, button) in map) {
+            val was = mouseButtons and bit != 0
+            val now = state and bit != 0
+            if (was != now) GameBridge.nativeButton(button, if (now) GameBridge.PRESS else GameBridge.RELEASE, 0)
+        }
+        mouseButtons = state
+    }
+
+    private fun mouse(e: MotionEvent, relative: Boolean): Boolean {
+        mouseSeen = true
+        when (e.actionMasked) {
+            MotionEvent.ACTION_SCROLL ->
+                GameBridge.nativeScroll(e.getAxisValue(MotionEvent.AXIS_HSCROLL).toDouble(), e.getAxisValue(MotionEvent.AXIS_VSCROLL).toDouble())
+            MotionEvent.ACTION_CANCEL -> mouseButtonsChanged(0)
+            else -> {
+                if (relative) {
+                    if (e.x != 0f || e.y != 0f) GameBridge.nativeCursorDelta(e.x.toDouble(), e.y.toDouble())
+                } else {
+                    GameBridge.nativeCursor(e.x.toDouble(), e.y.toDouble())
+                }
+                mouseButtonsChanged(e.buttonState)
+            }
+        }
+        followCapture()
+        return true
+    }
+
+    /** In a world the mouse is captured (relative movement, no pointer); in menus it is free. */
+    private fun followCapture() {
+        if (!mouseSeen) return
+        val want = inGame() && hasWindowFocus()
+        if (want == captured) return
+        if (want) requestPointerCapture() else releasePointerCapture()
+    }
+
+    override fun onPointerCaptureChange(hasCapture: Boolean) {
+        captured = hasCapture
+    }
+
+    override fun onCapturedPointerEvent(e: MotionEvent): Boolean = mouse(e, relative = true)
+
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean =
+        if (isMouse(e)) mouse(e, relative = false) else super.onGenericMotionEvent(e)
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (isMouse(e)) return mouse(e, relative = false)
         val idx = e.actionIndex
         val id = e.getPointerId(idx)
         val x = e.getX(idx)

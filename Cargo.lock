@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "arctic-android"
-version = "0.6.13"
+version = "0.6.17"
 dependencies = [
  "arctic-core",
  "jni 0.21.1",

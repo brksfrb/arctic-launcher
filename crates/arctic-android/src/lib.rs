@@ -44,19 +44,25 @@ pub struct PrepareOptions {
     /// The most heap this device should give the game (MiB). A phone has no swap: a desktop
     /// sized heap gets the game killed by Android's low-memory killer.
     pub max_memory_mb: Option<u32>,
+    /// Join this server straight after starting (an address as typed in the game).
+    pub server: Option<String>,
 }
 
-/// The Minecraft releases this Android build can start: 26.1 and 26.2. Older ones use LWJGL
-/// 3.3 (this build has 3.4 natives only), and 26.3 and later open their window with SDL3
-/// instead of GLFW (this build has its own GLFW, no SDL3 yet). [`prepare`] also checks the
-/// game's real libraries.
+/// The Minecraft releases this Android build can start: 1.14 to 1.21.x (LWJGL 3.2.2 to 3.3.3)
+/// and 26.1 to 26.2 (LWJGL 3.4.1). Older ones use LWJGL 2 or 3.1, which this build has no
+/// natives of, and 26.3 and later open their window with SDL3 instead of GLFW (this build has
+/// its own GLFW, no SDL3 yet). [`prepare`] also checks the game's real libraries.
 pub fn version_supported(id: &str) -> bool {
     let mut parts = id.split('.').map(|p| p.parse::<u32>().ok());
-    matches!(
-        (parts.next().flatten(), parts.next().flatten()),
-        (Some(26), Some(1 | 2))
-    )
+    match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(26), Some(1 | 2)) => true,
+        (Some(1), Some(minor)) => (14..=21).contains(&minor),
+        _ => false,
+    }
 }
+
+/// [`version_supported`] in words, for "this version can't run here" messages.
+pub const SUPPORTED_VERSIONS: &str = "1.14 to 1.21 and 26.1 to 26.2";
 
 /// The LWJGL version of an older runtime's single set of natives, right in `natives/`.
 pub const NATIVES_LWJGL: &str = "3.4.1";
@@ -89,6 +95,18 @@ pub fn lwjgl_versions(natives: &Path) -> Vec<String> {
     }
     found.sort();
     found
+}
+
+/// Where a runtime keeps our LWJGL 2 layer, inside `natives/`: [`LWJGL2_JAR`] (our `Display`,
+/// `Keyboard`, `Mouse`, `Sys` and `AL`, ahead of Mojang's LWJGL 2 jar on the classpath) and
+/// `libarctic_lwjgl2.so` (the natives of LWJGL 2's own OpenGL and OpenAL classes).
+pub const LWJGL2_DIR: &str = "lwjgl-2";
+pub const LWJGL2_JAR: &str = "arctic-lwjgl2.jar";
+
+/// True for a classpath with LWJGL 2 (`…/org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209/…`):
+/// Minecraft 1.12.2 and older.
+pub fn uses_lwjgl2(classpath: &str) -> bool {
+    classpath.contains("org/lwjgl/lwjgl/lwjgl/")
 }
 
 /// The LWJGL version of the jars on a classpath (`…/org/lwjgl/lwjgl/3.4.1/lwjgl-3.4.1.jar`).
@@ -148,7 +166,10 @@ pub fn prepare(
             settings: &settings,
             bridge: None,
             copy: 0,
-            quick_play: None,
+            quick_play: options
+                .server
+                .as_ref()
+                .map(|address| launch::QuickPlay::Server(address.clone())),
         },
         progress,
     )
@@ -164,11 +185,20 @@ pub fn prepare(
     {
         return Err(format!(
             "Minecraft {id} opens its window with SDL3, which this Android build doesn't have \
-             yet. Minecraft 26.1 to 26.2 work."
+             yet. Minecraft {SUPPORTED_VERSIONS} work."
         ));
     }
     let mut runtime = runtime.clone();
-    if let Some(found) = classpath.and_then(|cp| lwjgl_version(cp)) {
+    if classpath.is_some_and(|cp| uses_lwjgl2(cp)) {
+        // 1.12.2 and older: LWJGL 2, whose window, input and natives are ours (android/lwjgl2).
+        let dir = runtime.natives.join(LWJGL2_DIR);
+        if !dir.join(LWJGL2_JAR).is_file() {
+            return Err(format!(
+                "Minecraft {id} uses LWJGL 2, which this Android build doesn't have.                  Minecraft {SUPPORTED_VERSIONS} work."
+            ));
+        }
+        runtime.lwjgl2 = Some(dir);
+    } else if let Some(found) = classpath.and_then(|cp| lwjgl_version(cp)) {
         match lwjgl_natives(&runtime.natives, found) {
             Some(dir) => runtime.lwjgl = Some(dir),
             None => {
@@ -214,6 +244,10 @@ mod tests {
         let old = "/d/libraries/org/lwjgl/lwjgl-glfw/3.3.3/x.jar:/d/libraries/org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3.jar";
         assert_eq!(lwjgl_version(old), Some("3.3.3"));
         assert_eq!(lwjgl_version("/d/a.jar:/d/b.jar"), None);
+        let two = "/d/libraries/org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209/lwjgl-2.9.4-nightly-20150209.jar";
+        assert!(uses_lwjgl2(two));
+        assert!(!uses_lwjgl2(cp));
+        assert!(!uses_lwjgl2(old));
     }
 
     #[test]

@@ -45,14 +45,15 @@ class Launcher(private val activity: Activity) {
         return (info.totalMem / (1024 * 1024)).toInt()
     }
 
-    fun play(instance: String?) {
+    /** [server]: an address to join straight after the game starts (Discover). */
+    fun play(instance: String?, server: String? = null) {
         if (busy || instance == null) return
         busy = true
         lastProblem = null
         prefs.edit().remove(PREF_PROBLEM_LOG).apply()
         update(T.t("play.starting"))
         thread(name = "arctic-launch") {
-            val result = runCatching { prepareAndStart(instance) }
+            val result = runCatching { prepareAndStart(instance, server) }
             Tasks.ui.post {
                 busy = false
                 progress = -1f
@@ -63,7 +64,7 @@ class Launcher(private val activity: Activity) {
         }
     }
 
-    private fun prepareAndStart(instance: String) {
+    private fun prepareAndStart(instance: String, server: String?) {
         val rt = RuntimeInstaller.ensure(activity) { count ->
             update(if (count == 0) T.t("android.unpacking") else T.t("android.unpacking_n", "count" to count))
         }
@@ -101,7 +102,9 @@ class Launcher(private val activity: Activity) {
             }
         }
         val prepared = try {
-            Core.call("prepare", JSONObject().put("instance", instance).put("runtime", runtime).put("maxMemoryMb", maxMemoryMb()))
+            val args = JSONObject().put("instance", instance).put("runtime", runtime).put("maxMemoryMb", maxMemoryMb())
+            if (server != null) args.put("server", server)
+            Core.call("prepare", args)
         } finally {
             poll.interrupt()
             poll.join()
@@ -111,7 +114,8 @@ class Launcher(private val activity: Activity) {
         File(log).delete()
         File("$log.exit").delete()
         File(logcatFile(log)).delete()
-        prefs.edit().putString(PREF_RUNNING_LOG, log).putString(PREF_RUNNING_INSTANCE, instance).apply()
+        prefs.edit().putString(PREF_RUNNING_LOG, log).putString(PREF_RUNNING_INSTANCE, instance)
+            .putString(PREF_RUNNING_SERVER, server).apply()
         update(T.t("play.starting"))
         Tasks.ui.post {
             activity.startActivity(Intent(activity, GameActivity::class.java)
@@ -148,7 +152,7 @@ class Launcher(private val activity: Activity) {
                 prefs.edit().putBoolean(PREF_FORCE_GL, true).apply()
                 val instance = prefs.getString(PREF_RUNNING_INSTANCE, null)
                 com.arcticlauncher.android.ui.toast(activity, T.t("android.gl_retry", "version" to offered))
-                play(instance)
+                play(instance, prefs.getString(PREF_RUNNING_SERVER, null))
                 return
             }
         }
@@ -181,5 +185,6 @@ class Launcher(private val activity: Activity) {
         private const val PREF_RUNNING_LOG = "runningLog"
         private const val PREF_PROBLEM_LOG = "problemLog"
         private const val PREF_RUNNING_INSTANCE = "runningInstance"
+        private const val PREF_RUNNING_SERVER = "runningServer"
     }
 }
