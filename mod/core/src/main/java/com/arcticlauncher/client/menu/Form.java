@@ -227,6 +227,23 @@ final class Form {
 		}, x + 4, row(16), w - 4, 16);
 	}
 
+	private static final int TILE_MIN_W = 76;
+	private static final int TILE_H = 46;
+	private static final int TILE_GAP = 4;
+
+	/** How many tile columns fit {@code width}: 6, else 4, else as many as still leave a tile its minimum width. */
+	static int tileColumns(int width) {
+		int fit = (width + TILE_GAP) / (TILE_MIN_W + TILE_GAP);
+		return fit >= 6 ? 6 : fit >= 4 ? 4 : Math.max(1, fit);
+	}
+
+	/** A tile for a setting: its icon (a game sprite, or null), name and checkbox.. */
+	void tile(int index, int columns, String name, Object icon, BooleanSupplier get, Consumer<Boolean> set) {
+		int tileW = (w - TILE_GAP * (columns - 1)) / columns;
+		int top = index % columns == 0 ? row(TILE_H + TILE_GAP) : y - TILE_H - TILE_GAP;
+		put(new EffectTile(name, icon, binding(get, set)), x + index % columns * (tileW + TILE_GAP), top, tileW, TILE_H);
+	}
+
 	/** "Label   [One] [Two] [Three]": pick one option. */
 	void choice(String label, String[] options, final java.util.function.IntSupplier get, final java.util.function.IntConsumer set) {
 		int top = row(ROW);

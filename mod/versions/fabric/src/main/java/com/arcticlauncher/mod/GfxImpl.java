@@ -334,10 +334,17 @@ public final class GfxImpl implements Gfx {
 		//#elif MC >= 1.21.2
 		g.blitSprite(net.minecraft.client.renderer.RenderType::guiTextured,
 				(net.minecraft.client.renderer.texture.TextureAtlasSprite) sprite, x, y, w, h);
-		//#else
+		//#elif MC >= 1.14
 		// Before 1.21.2 there's no GUI sprite atlas lookup for arbitrary sprites:
 		// GameInfo hands back the actual TextureAtlasSprite (see effectSprite()).
 		g.blit(x, y, w, h, 0, (net.minecraft.client.renderer.texture.TextureAtlasSprite) sprite);
+		//#else
+		// 1.13 has no effect sprites: the icons are cells of the inventory texture (18 px, 8 a row from y = 198).
+		if (sprite instanceof Integer) {
+			int cell = (Integer) sprite;
+			g.blit(Compat.id("minecraft", "textures/gui/container/inventory.png"), x, y, w, h,
+					cell % 8 * 18, 198 + cell / 8 * 18, 18, 18, 256, 256);
+		}
 		//#endif
 	}
 
