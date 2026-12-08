@@ -1075,7 +1075,7 @@ final class ModCatalog {
 		return m;
 	}
 
-	/** The effects whose swirls a Hide Potion Particles toggle hides: a switch per effect (the game's own name for it), All / None above. */
+	/** The effects whose swirls a Hide Potion Particles toggle hides: a tile per effect (the game's icon and name for it, a checkbox), All / None above. */
 	private static void potionEffectPicker(Form f, java.util.function.LongSupplier get, java.util.function.LongConsumer set) {
 		final long all = com.arcticlauncher.client.feature.PotionSwirl.ALL;
 		f.section(Lang.t("mods.potion_effects.hide"));
@@ -1083,26 +1083,32 @@ final class ModCatalog {
 		f.choice(Lang.t("mods.potion_effects.pick"), new String[] {Lang.t("mods.all"), Lang.t("common.none")},
 				() -> get.getAsLong() == all ? 0 : get.getAsLong() == 0 ? 1 : -1, i -> set.accept(i == 0 ? all : 0L));
 		Platform platform = ArcticClient.platform();
-		String[] names = new String[com.arcticlauncher.client.feature.PotionSwirl.IDS.length];
+		int columns = Form.tileColumns(f.w);
+		int count = com.arcticlauncher.client.feature.PotionSwirl.IDS.length;
+		String[] names = new String[count];
 		boolean any = false;
-		for (int bit = 0; bit < names.length; bit++) {
+		for (int bit = 0; bit < count; bit++) {
 			// The game names its own effects; one this version doesn't have has no name, and isn't listed.
-			String name = platform.translate(com.arcticlauncher.client.feature.PotionSwirl.key(bit), null);
+			names[bit] = platform.translate(com.arcticlauncher.client.feature.PotionSwirl.key(bit), null);
 			String old = com.arcticlauncher.client.feature.PotionSwirl.legacyKey(bit);
-			names[bit] = name != null ? name : old == null ? null : platform.translate(old, null);
+			if (names[bit] == null && old != null) {
+				names[bit] = platform.translate(old, null);
+			}
 			any |= names[bit] != null;
 		}
-		for (int bit = 0; bit < names.length; bit++) {
+		int shown = 0;
+		for (int bit = 0; bit < count; bit++) {
 			if (names[bit] == null && any) {
 				continue;
 			}
 			final int b = bit;
-			f.toggle(names[bit] != null ? names[bit] : com.arcticlauncher.client.feature.PotionSwirl.plainName(bit), "",
+			f.tile(shown++, columns, names[bit] != null ? names[bit] : com.arcticlauncher.client.feature.PotionSwirl.plainName(bit),
+					platform.effectSprite("minecraft:" + com.arcticlauncher.client.feature.PotionSwirl.IDS[bit]),
 					() -> com.arcticlauncher.client.feature.PotionSwirl.hides(get.getAsLong(), b),
 					on -> set.accept(com.arcticlauncher.client.feature.PotionSwirl.with(get.getAsLong(), b, on)));
 		}
 		final int other = com.arcticlauncher.client.feature.PotionSwirl.OTHER;
-		f.toggle(Lang.t("mods.potion_effects.other"), "", () -> com.arcticlauncher.client.feature.PotionSwirl.hides(get.getAsLong(), other),
+		f.tile(shown, columns, Lang.t("mods.potion_effects.other"), null, () -> com.arcticlauncher.client.feature.PotionSwirl.hides(get.getAsLong(), other),
 				on -> set.accept(com.arcticlauncher.client.feature.PotionSwirl.with(get.getAsLong(), other, on)));
 	}
 
