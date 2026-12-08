@@ -25,9 +25,17 @@ public class KeyButton extends Widget {
 
 	private final Binding binding;
 	private boolean listening;
+	/** Shown before the key ("Push to talk: V"), or null. */
+	private String prefix;
 
 	public KeyButton(Binding binding) {
 		this.binding = binding;
+	}
+
+	/** Say what the key does on the button itself. */
+	public KeyButton prefix(String text) {
+		prefix = text;
+		return this;
 	}
 
 	public boolean listening() {
@@ -45,6 +53,9 @@ public class KeyButton extends Widget {
 		Skin.button(g, s, x, y, w, h, enabled, hover);
 		String key = binding.get();
 		String label = key == null || UNBOUND.equals(key) ? "None" : ArcticClient.platform().keyLabel(key);
+		if (prefix != null) {
+			label = prefix + label;
+		}
 		Draw.centered(g, Draw.fitCentered(g, label, w - 6, x + w / 2, y + (h - 8) / 2), x + w / 2, y + (h - 8) / 2, s.text, true);
 	}
 

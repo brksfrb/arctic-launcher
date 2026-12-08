@@ -51,6 +51,13 @@ public final class Social {
 		public final String server;
 		public final int unread;
 		public final boolean takesInvites;
+		/** A Minecraft account of theirs (no dashes) for their head, or null when they hide their accounts. */
+		public final String uuid;
+		/**
+		 * When this client last saw them online (ms), 0 if never: the server sends no "last seen", so
+		 * this is only what this PC noticed while the game ran.
+		 */
+		public volatile long lastSeen;
 
 		Friend(JsonObject o) {
 			id = str(o, "id");
@@ -60,7 +67,62 @@ public final class Social {
 			server = o.has("server") && !o.get("server").isJsonNull() ? o.get("server").getAsString() : null;
 			unread = o.has("unread") ? o.get("unread").getAsInt() : 0;
 			takesInvites = bool(o, "takes_invites");
+			uuid = accountOf(o);
 		}
+
+		Friend(String id, String name, boolean online, boolean inGame, String server, int unread, boolean takesInvites, String uuid) {
+			this.id = id;
+			this.name = name;
+			this.online = online;
+			this.inGame = inGame;
+			this.server = server;
+			this.unread = unread;
+			this.takesInvites = takesInvites;
+			this.uuid = uuid;
+		}
+
+		/** The address of the server they play on, if it's one others can join. */
+		public String joinable() {
+			return server == null || server.isEmpty() || "Singleplayer".equals(server) ? null : server;
+		}
+
+		/** A Microsoft account first (offline accounts have no skin). */
+		private static String accountOf(JsonObject o) {
+			String first = null;
+			for (JsonElement e : arr(o, "accounts")) {
+				if (!e.isJsonObject()) {
+					continue;
+				}
+				String u = str(e.getAsJsonObject(), "uuid").replace("-", "");
+				if (u.length() != 32) {
+					continue;
+				}
+				if (u.charAt(12) == '4') {
+					return u;
+				}
+				if (first == null) {
+					first = u;
+				}
+			}
+			return first;
+		}
+	}
+
+	/** Someone in a friend request (theirs to you, or yours to them). */
+	public static final class Person {
+		public final String id;
+		public final String name;
+
+		Person(String id, String name) {
+			this.id = id;
+			this.name = name;
+		}
+	}
+
+	/** What happened to a friend request typed in the menu. */
+	public interface Added {
+		/** {@code ok}: sent (or, with {@code friends}, you're friends now); otherwise {@code message} says why not. */
+		void done(boolean ok, boolean friends, String message);
 	}
 
 	public static final class Message {
@@ -92,6 +154,16 @@ public final class Social {
 	});
 
 	private volatile List<Friend> friends = Collections.emptyList();
+	private volatile List<Person> incoming = Collections.emptyList();
+	private volatile List<Person> outgoing = Collections.emptyList();
+	/** Friends' list has been answered at least once (so "no friends" is true, not just "not loaded"). */
+	private volatile boolean loaded;
+	/** When each friend was last seen online by this PC (profile id → ms), kept in the config folder. */
+	private final Map<String, Long> seen = new java.util.concurrent.ConcurrentHashMap<String, Long>();
+	private boolean seenLoaded;
+	/** Mock friends for the screenshot self-test ({@code -Darctic.selftest=friends}); never talks to the server. */
+	private final boolean demo = demoMode();
+	private final FriendHeads heads;
 	private final Set<String> seenInvites = new HashSet<String>();
 	private final List<JsonObject> invites = new ArrayList<JsonObject>();
 	private final Map<String, List<Message>> chats = new HashMap<String, List<Message>>();
@@ -106,9 +178,15 @@ public final class Social {
 	private long screenshotsSeen = System.currentTimeMillis();
 	private volatile File lastScreenshot;
 
+	/** The Friends page's screenshot self-test is running (voice and duels show without the launcher too). */
+	public static boolean demoMode() {
+		return "friends".equals(System.getProperty("arctic.selftest"));
+	}
+
 	public Social(Platform platform, Looks looks) {
 		this.platform = platform;
 		this.looks = looks;
+		this.heads = new FriendHeads(looks);
 	}
 
 	/**
@@ -117,6 +195,10 @@ public final class Social {
 	 * runs in the background): until then each poll just finds no token.
 	 */
 	public void start() {
+		if (demo) {
+			SocialDemo.fill(this);
+			return;
+		}
 		available = looks.token() != null;
 		worker.scheduleWithFixedDelay(this::poll, 2, MESSAGES_EVERY_S, TimeUnit.SECONDS);
 		worker.scheduleWithFixedDelay(this::watchScreenshots, 1000, SCREENSHOTS_EVERY_MS, TimeUnit.MILLISECONDS);
@@ -130,6 +212,48 @@ public final class Social {
 
 	public List<Friend> friends() {
 		return friends;
+	}
+
+	/** Friend requests sent to you. */
+	public List<Person> incoming() {
+		return incoming;
+	}
+
+	/** Your friend requests not answered yet. */
+	public List<Person> outgoing() {
+		return outgoing;
+	}
+
+	public boolean loaded() {
+		return loaded;
+	}
+
+	/** Every client tick (the self-test opens the page by itself). */
+	public void tick() {
+		if (demo) {
+			SocialDemo.tick();
+		}
+	}
+
+	public FriendHeads heads() {
+		return heads;
+	}
+
+	/** Friends in the order the page shows them: in a game, then online, then the most recently seen, then by name. */
+	public static List<Friend> sorted(List<Friend> list) {
+		List<Friend> out = new ArrayList<Friend>(list);
+		Collections.sort(out, (a, b) -> {
+			int ra = a.inGame ? 0 : a.online ? 1 : 2;
+			int rb = b.inGame ? 0 : b.online ? 1 : 2;
+			if (ra != rb) {
+				return ra - rb;
+			}
+			if (ra == 2 && a.lastSeen != b.lastSeen) {
+				return Long.compare(b.lastSeen, a.lastSeen);
+			}
+			return a.name.compareToIgnoreCase(b.name);
+		});
+		return out;
 	}
 
 	public synchronized List<JsonObject> invites() {
@@ -152,7 +276,7 @@ public final class Social {
 	/** The menu opened (or closed, with null) the chat with a friend. */
 	public void openChat(final String friend) {
 		openChat = friend;
-		if (friend == null) {
+		if (friend == null || demo) {
 			return;
 		}
 		worker.execute(() -> {
@@ -177,6 +301,9 @@ public final class Social {
 	// ---- Actions ----------------------------------------------------------
 
 	public void send(final String friend, final String text) {
+		if (demo) {
+			return;
+		}
 		worker.execute(() -> {
 			try {
 				JsonObject body = new JsonObject();
@@ -192,6 +319,9 @@ public final class Social {
 
 	/** Shrink a screenshot, upload it and send it. */
 	public void sendScreenshot(final String friend, final File file) {
+		if (demo) {
+			return;
+		}
 		status = Lang.t("social.sending_the_screenshot");
 		worker.execute(() -> {
 			try {
@@ -219,6 +349,10 @@ public final class Social {
 
 	/** Invite a friend: kind "server" (an address) or "together" (a play-together code). */
 	public void inviteTo(final String friendId, final String friendName, final String kind, final String target) {
+		if (demo) {
+			status = Lang.t("social.invited") + friendName + ".";
+			return;
+		}
 		worker.execute(() -> {
 			try {
 				JsonObject body = new JsonObject();
@@ -233,6 +367,116 @@ public final class Social {
 		});
 	}
 
+	/** Send a friend request by friend code or Minecraft name; {@code then} runs on the worker thread. */
+	public void request(final String name, final Added then) {
+		if (demo) {
+			then.done(false, false, Lang.t("social.add_not_found"));
+			return;
+		}
+		worker.execute(() -> {
+			try {
+				JsonObject body = new JsonObject();
+				body.addProperty("name", name.trim());
+				JsonObject o = gson.fromJson(Http.send("POST", base() + "/v1/friends", token(), body.toString()), JsonObject.class);
+				boolean now = bool(o, "friends");
+				String shown = str(o, "name");
+				then.done(true, now, shown.isEmpty() ? name.trim() : shown);
+				pollFriends();
+			} catch (Http.Failed e) {
+				then.done(false, false, requestError(e));
+			} catch (Exception e) {
+				then.done(false, false, Lang.t("social.add_no_connection"));
+			}
+		});
+	}
+
+	/** The server's answer to a friend request, in the player's language. */
+	private static String requestError(Http.Failed e) {
+		switch (e.status) {
+			case 404:
+				return Lang.t("social.add_not_found");
+			case 409:
+				return Lang.t("social.add_already");
+			case 429:
+				return Lang.t("social.add_too_many");
+			case 400:
+				return e.getMessage() != null && e.getMessage().contains("you") ? Lang.t("social.add_yourself") : Lang.t("social.add_bad_name");
+			default:
+				return Lang.t("social.add_failed", String.valueOf(e.status));
+		}
+	}
+
+	/** Accept a friend request. */
+	public void accept(final String profile) {
+		change("POST", "/v1/friends/" + profile + "/accept", profile, true);
+	}
+
+	/** Decline a request, cancel yours, or unfriend. */
+	public void remove(final String profile) {
+		change("DELETE", "/v1/friends/" + profile, profile, false);
+	}
+
+	private void change(final String method, final String path, final String profile, final boolean accepted) {
+		// Shown at once; the next answer from the server puts it right if it went wrong.
+		final Person was = find(incoming, profile);
+		incoming = without(incoming, profile);
+		outgoing = without(outgoing, profile);
+		if (accepted && was != null) {
+			List<Friend> list = new ArrayList<Friend>(friends);
+			list.add(new Friend(was.id, was.name, false, false, null, 0, false, null));
+			friends = list;
+		} else if (!accepted) {
+			List<Friend> list = new ArrayList<Friend>(friends);
+			list.removeIf(f -> f.id.equals(profile));
+			friends = list;
+		}
+		if (demo) {
+			return;
+		}
+		worker.execute(() -> {
+			try {
+				Http.send(method, base() + path, token(), null);
+				pollFriends();
+			} catch (Exception e) {
+				status = Lang.t("social.change_failed") + e.getMessage();
+				try {
+					pollFriends();
+				} catch (Exception ignored) {
+					// Shown again at the next regular check.
+				}
+			}
+		});
+	}
+
+	private static Person find(List<Person> list, String id) {
+		for (Person p : list) {
+			if (p.id.equals(id)) {
+				return p;
+			}
+		}
+		return null;
+	}
+
+	private static List<Person> without(List<Person> list, String id) {
+		List<Person> out = new ArrayList<Person>(list);
+		out.removeIf(p -> p.id.equals(id));
+		return out;
+	}
+
+	/** Ask for friends and requests again now (the page was opened). */
+	public void refresh() {
+		if (demo || looks.token() == null) {
+			return;
+		}
+		worker.execute(() -> {
+			try {
+				pollFriends();
+			} catch (Exception e) {
+				platform.log(false, "Arctic friends: " + e);
+			}
+		});
+	}
+
 	/** Join a friend's server (or an invite's); false if this version can't. */
 	public boolean join(String server) {
 		return platform.connectTo(server);
@@ -241,6 +485,9 @@ public final class Social {
 	public void dismissInvite(final String id) {
 		synchronized (this) {
 			invites.removeIf(o -> id.equals(str(o, "id")));
+		}
+		if (demo) {
+			return;
 		}
 		worker.execute(() -> {
 			try {
@@ -298,7 +545,7 @@ public final class Social {
 		for (JsonElement e : arr(o, "friends")) {
 			list.add(new Friend(e.getAsJsonObject()));
 		}
-		friends = list;
+		setFriends(list, people(o, "incoming"), people(o, "outgoing"));
 		synchronized (this) {
 			invites.clear();
 			for (JsonElement e : arr(o, "invites")) {
@@ -312,6 +559,89 @@ public final class Social {
 				}
 			}
 		}
+	}
+
+	private static List<Person> people(JsonObject o, String key) {
+		List<Person> out = new ArrayList<Person>();
+		for (JsonElement e : arr(o, key)) {
+			if (e.isJsonObject()) {
+				out.add(new Person(str(e.getAsJsonObject(), "id"), str(e.getAsJsonObject(), "name")));
+			}
+		}
+		return out;
+	}
+
+	/** A new answer: note who's online now (for "last seen") and show it. */
+	void setFriends(List<Friend> list, List<Person> in, List<Person> out) {
+		loadSeen();
+		long now = System.currentTimeMillis();
+		boolean changed = false;
+		for (Friend f : list) {
+			if (f.online) {
+				seen.put(f.id, now);
+				changed = true;
+			}
+			Long at = seen.get(f.id);
+			f.lastSeen = at == null ? 0 : at;
+		}
+		friends = list;
+		incoming = in;
+		outgoing = out;
+		loaded = true;
+		if (changed && !demo) {
+			saveSeen();
+		}
+	}
+
+	private File seenFile() {
+		return new File(platform.configDir(), "friends-seen.json");
+	}
+
+	private void loadSeen() {
+		if (seenLoaded || demo) {
+			return;
+		}
+		seenLoaded = true;
+		try {
+			File f = seenFile();
+			if (!f.isFile()) {
+				return;
+			}
+			JsonObject o = gson.fromJson(new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8), JsonObject.class);
+			for (Map.Entry<String, JsonElement> e : o.entrySet()) {
+				seen.put(e.getKey(), e.getValue().getAsLong());
+			}
+		} catch (Exception e) {
+			platform.log(false, "friends last seen: " + e);
+		}
+	}
+
+	private void saveSeen() {
+		try {
+			JsonObject o = new JsonObject();
+			for (Map.Entry<String, Long> e : seen.entrySet()) {
+				o.addProperty(e.getKey(), e.getValue());
+			}
+			File f = seenFile();
+			File tmp = new File(f.getPath() + ".tmp");
+			java.nio.file.Files.write(tmp.toPath(), o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+			java.nio.file.Files.move(tmp.toPath(), f.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+		} catch (Exception e) {
+			platform.log(false, "friends last seen: " + e);
+		}
+	}
+
+	/** For the self-test's mock friends. */
+	void demoState(List<JsonObject> invs) {
+		available = true;
+		synchronized (this) {
+			invites.clear();
+			invites.addAll(invs);
+		}
+	}
+
+	boolean demo() {
+		return demo;
 	}
 
 	/** A new screenshot in the game folder: pop up with its picture. */

@@ -460,6 +460,9 @@ public final class ArcticClient {
 		if (com.arcticlauncher.client.replay.Replays.watching()) {
 			return;
 		}
+		if (social != null) {
+			social.tick();
+		}
 		if (duel != null) {
 			duel.tick();
 		}
