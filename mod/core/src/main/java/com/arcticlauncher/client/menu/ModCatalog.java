@@ -839,6 +839,25 @@ final class ModCatalog {
 					chatField(f, Lang.t("mods.muted_players"), Lang.t("mods.steve_alex"), () -> c.chatMuted, v -> c.chatMuted = v);
 					chatField(f, Lang.t("mods.hidden_words"), "spam, lag", () -> c.chatHiddenWords, v -> c.chatHiddenWords = v);
 				}));
+		out.add(new Mod("chattranslate", Lang.t("mods.chat_translator"), Lang.t("mods.chat_translate_card_hint"), "translate", Category.CHAT,
+				"translate translation language google foreign") // i18n-ignore
+				.toggle(() -> c.chatTranslate, on -> { c.chatTranslate = on; com.arcticlauncher.client.feature.ChatTranslate.changed(); })
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.chat_translator"));
+					f.note(Lang.t("mods.chat_translate_toggle_hint"));
+					f.cycle(Lang.t("mods.chat_translate_target"), com.arcticlauncher.client.feature.ChatTranslate.targetNames(),
+							() -> com.arcticlauncher.client.feature.ChatTranslate.targetIndex(c.chatTranslateTarget),
+							i -> {
+								c.chatTranslateTarget = com.arcticlauncher.client.feature.ChatTranslate.TARGETS[i];
+								com.arcticlauncher.client.feature.ChatTranslate.changed();
+							});
+					f.choice(Lang.t("mods.chat_translate_original"), new String[] {Lang.t("mods.chat_translate_mode_replace"),
+							Lang.t("mods.chat_translate_mode_below")}, () -> c.chatTranslateMode, i -> {
+								c.chatTranslateMode = i;
+								com.arcticlauncher.client.feature.ChatTranslate.changed();
+							});
+					f.note(Lang.t("mods.chat_translate_note"));
+				}));
 		out.add(new Mod("chathistory", Lang.t("mods.chat_history"), Lang.t("mods.search_every_line_filters_a_second_chat_and"), "search",
 				Category.CHAT, "search find filter log scrollback unlimited keyword second chat")
 				.page(ChatTab::new));
