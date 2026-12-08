@@ -604,6 +604,25 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
+	/** Whether the creature you last hit is a player. */
+	default boolean lastTargetIsPlayer() {
+		return false;
+	}
+
+	/** Where the last attacked target died: {x, y, z, height}, or null if unknown. */
+	default double[] lastTargetDeathPos() {
+		return null;
+	}
+
+	/** Spawn a client-side kill effect around {@code (x, y, z)} for a target of {@code height} blocks. */
+	default void spawnKillEffect(int kind, int argb, int intensityPercent, double x, double y, double z, double height) {}
+
+	/** Folder of custom .mp3 / .wav / .ogg kill songs or sound clips. */
+	default java.io.File killSoundsDir() {
+		java.io.File dir = configDir();
+		return dir == null ? null : new java.io.File(dir, "kill-sounds");
+	}
+
 	/** The registry name of the item in the main or off hand ("ender_pearl", "shield"), or null for none (or no off hand). */
 	default String heldItemName(boolean offHand) {
 		return null;

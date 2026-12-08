@@ -1,0 +1,78 @@
+package com.arcticlauncher.client.feature;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Random;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class KillAudioTest {
+	@TempDir
+	Path temp;
+
+	@Test
+	void listsWavMp3AndOggTracksSortedIgnoringUnsupportedAndHiddenFiles() throws Exception {
+		Files.write(temp.resolve("zeta.WAV"), new byte[] {1});
+		Files.write(temp.resolve("beta.mp3"), new byte[] {2});
+		Files.write(temp.resolve("alpha.ogg"), new byte[] {3});
+		Files.write(temp.resolve("notes.txt"), new byte[] {4});
+		Files.write(temp.resolve(".hidden.mp3"), new byte[] {5});
+		Files.createDirectory(temp.resolve("sub.wav"));
+
+		assertArrayEquals(
+				new String[] {"alpha.ogg", "beta.mp3", "zeta.WAV"},
+				KillAudio.listTracks(temp.toFile()));
+		assertTrue(KillAudio.isSupportedAudioFile("Victory.OGG"));
+		assertTrue(KillAudio.isSupportedAudioFile("Theme.MP3"));
+		assertTrue(KillAudio.isSupportedAudioFile("Effect.wav"));
+		assertFalse(KillAudio.isSupportedAudioFile("song.txt"));
+	}
+
+	@Test
+	void resolvesExactRandomAndRejectsTraversalPaths() throws Exception {
+		Files.write(temp.resolve("boss.mp3"), new byte[] {1});
+		Files.write(temp.resolve("fanfare.wav"), new byte[] {2});
+		File dir = temp.toFile();
+
+		assertNull(KillAudio.resolveTrack(dir, "", new Random(0)));
+		assertNull(KillAudio.resolveTrack(dir, "../boss.mp3", new Random(0)));
+		assertNull(KillAudio.resolveTrack(dir, "missing.wav", new Random(0)));
+		assertEquals("boss.mp3", KillAudio.resolveTrack(dir, "boss.mp3", new Random(0)).getName());
+
+		File picked = KillAudio.resolveTrack(dir, KillAudio.RANDOM_TRACK, new Random(42));
+		assertNotNull(picked);
+		assertTrue(KillAudio.isSupportedAudioFile(picked.getName()));
+	}
+
+	@Test
+	void importsValidAudioAndRejectsUnsupportedExtensions() throws Exception {
+		Path external = temp.resolve("downloads");
+		Files.createDirectory(external);
+		Path src = external.resolve("win.mp3");
+		Files.write(src, new byte[] {1, 2, 3, 4});
+		File targetDir = temp.resolve("kill-sounds").toFile();
+
+		File imported = KillAudio.importTrack(src.toFile(), targetDir);
+		assertEquals("win.mp3", imported.getName());
+		assertEquals(targetDir, imported.getParentFile());
+		assertArrayEquals(new byte[] {1, 2, 3, 4}, Files.readAllBytes(imported.toPath()));
+
+		// Uploading the same file already inside kill-sounds keeps its bytes intact.
+		File same = KillAudio.importTrack(imported, targetDir);
+		assertEquals(imported.getCanonicalFile(), same.getCanonicalFile());
+		assertArrayEquals(new byte[] {1, 2, 3, 4}, Files.readAllBytes(same.toPath()));
+
+		Path bad = external.resolve("image.png");
+		Files.write(bad, new byte[] {9});
+		assertThrows(IllegalArgumentException.class, () -> KillAudio.importTrack(bad.toFile(), targetDir));
+	}
+}

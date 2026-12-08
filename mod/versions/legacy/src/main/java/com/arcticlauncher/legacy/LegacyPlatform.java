@@ -59,6 +59,11 @@ public final class LegacyPlatform implements Platform {
 	private float gammaBefore = Float.NaN;
 	private static Entity lastAttacked;
 	private static long lastAttackTime;
+	private static double lastAttackX;
+	private static double lastAttackY;
+	private static double lastAttackZ;
+	private static double lastAttackHeight = 1.8;
+	private static boolean lastAttackPlayer;
 
 	private static MinecraftClient mc() {
 		return MinecraftClient.getInstance();
@@ -911,6 +916,12 @@ public final class LegacyPlatform implements Platform {
 	static double attacked(Entity target) {
 		lastAttacked = target;
 		lastAttackTime = System.currentTimeMillis();
+		lastAttackPlayer = target instanceof PlayerEntity;
+		lastAttackX = target.x;
+		lastAttackY = target.y;
+		lastAttackZ = target.z;
+		lastAttackHeight = target.getBoundingBox() == null ? 1.8
+				: Math.max(0.5, target.getBoundingBox().maxY - target.getBoundingBox().minY);
 		ClientPlayerEntity p = mc().player;
 		if (p == null) {
 			return -1;
@@ -1492,7 +1503,41 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public boolean lastTargetDead() {
 		Entity e = lastAttacked;
-		return e instanceof net.minecraft.entity.LivingEntity && !e.isAlive();
+		if (!(e instanceof net.minecraft.entity.LivingEntity)) {
+			return false;
+		}
+		if (e.isAlive()) {
+			lastAttackX = e.x;
+			lastAttackY = e.y;
+			lastAttackZ = e.z;
+			return false;
+		}
+		return true;
+	}
+
+	@Override
+	public boolean lastTargetIsPlayer() {
+		return lastAttackPlayer;
+	}
+
+	@Override
+	public double[] lastTargetDeathPos() {
+		Entity e = lastAttacked;
+		if (!(e instanceof net.minecraft.entity.LivingEntity)) {
+			return null;
+		}
+		double dx = e.x - lastAttackX;
+		double dy = e.y - lastAttackY;
+		double dz = e.z - lastAttackZ;
+		if (dx * dx + dy * dy + dz * dz <= 256.0) {
+			return new double[] {e.x, e.y, e.z, lastAttackHeight};
+		}
+		return new double[] {lastAttackX, lastAttackY, lastAttackZ, lastAttackHeight};
+	}
+
+	@Override
+	public void spawnKillEffect(int kind, int argb, int intensityPercent, double x, double y, double z, double height) {
+		LegacyKillEffectRenderer.spawn(kind, argb, intensityPercent, x, y, z, height);
 	}
 
 	@Override

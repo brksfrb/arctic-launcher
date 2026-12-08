@@ -37,6 +37,11 @@ public final class GameInfo {
 
 	private static Entity lastAttacked;
 	private static long lastAttackTime;
+	private static double lastAttackX;
+	private static double lastAttackY;
+	private static double lastAttackZ;
+	private static double lastAttackHeight = 1.8;
+	private static boolean lastAttackPlayer;
 
 	private static LocalPlayer player() {
 		return Minecraft.getInstance().player;
@@ -46,12 +51,17 @@ public final class GameInfo {
 	public static double attacked(Entity target) {
 		lastAttacked = target;
 		lastAttackTime = System.currentTimeMillis();
+		lastAttackPlayer = target instanceof net.minecraft.world.entity.player.Player;
+		lastAttackX = Compat.x(target);
+		lastAttackY = Compat.y(target);
+		lastAttackZ = Compat.z(target);
+		net.minecraft.world.phys.AABB box = target.getBoundingBox();
+		lastAttackHeight = Math.max(0.5, box.maxY - box.minY);
 		LocalPlayer p = player();
 		if (p == null) {
 			return -1;
 		}
 		// From the eyes to the nearest point of the target's box.
-		net.minecraft.world.phys.AABB box = target.getBoundingBox();
 		net.minecraft.world.phys.Vec3 eye = p.getEyePosition(1f);
 		double dx = Math.max(0, Math.max(box.minX - eye.x, eye.x - box.maxX));
 		double dy = Math.max(0, Math.max(box.minY - eye.y, eye.y - box.maxY));
@@ -230,7 +240,37 @@ public final class GameInfo {
 	/** The creature you last hit is no longer alive. */
 	public static boolean lastTargetDead() {
 		Entity e = lastAttacked;
-		return e instanceof LivingEntity && !e.isAlive();
+		if (!(e instanceof LivingEntity)) {
+			return false;
+		}
+		if (e.isAlive()) {
+			lastAttackX = Compat.x(e);
+			lastAttackY = Compat.y(e);
+			lastAttackZ = Compat.z(e);
+			return false;
+		}
+		return true;
+	}
+
+	public static boolean lastTargetIsPlayer() {
+		return lastAttackPlayer;
+	}
+
+	public static double[] lastTargetDeathPos() {
+		Entity e = lastAttacked;
+		if (!(e instanceof LivingEntity)) {
+			return null;
+		}
+		double x = Compat.x(e);
+		double y = Compat.y(e);
+		double z = Compat.z(e);
+		double dx = x - lastAttackX;
+		double dy = y - lastAttackY;
+		double dz = z - lastAttackZ;
+		if (dx * dx + dy * dy + dz * dz <= 256.0) {
+			return new double[] {x, y, z, lastAttackHeight};
+		}
+		return new double[] {lastAttackX, lastAttackY, lastAttackZ, lastAttackHeight};
 	}
 
 	/** Your health and its maximum, in half hearts. */

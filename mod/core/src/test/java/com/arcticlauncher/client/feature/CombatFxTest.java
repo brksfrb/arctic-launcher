@@ -14,8 +14,12 @@ import org.junit.jupiter.api.Test;
 
 class CombatFxTest {
 	private final List<String> sounds = new ArrayList<String>();
+	private final List<String> effects = new ArrayList<String>();
 	private int fills;
 	private boolean dead;
+	private boolean targetPlayer;
+	private double[] deathPos = {10.5, 64.0, -5.25, 1.8};
+	private double[] playerPos = {1.0, 65.0, 2.0};
 	private float[] health = {20f, 20f};
 
 	/** The tile on, which is what the older tests assumed by using the sub-options alone. */
@@ -31,10 +35,19 @@ class CombatFxTest {
 			switch (method.getName()) {
 				case "lastTargetDead":
 					return dead;
+				case "lastTargetIsPlayer":
+					return targetPlayer;
+				case "lastTargetDeathPos":
+					return deathPos;
+				case "position":
+					return playerPos;
 				case "health":
 					return health;
 				case "playSound":
 					sounds.add(args[0] + "@" + args[1]);
+					return null;
+				case "spawnKillEffect":
+					effects.add(args[0] + ":" + args[1] + ":" + args[2] + "@" + args[3] + "," + args[4] + "," + args[5]);
 					return null;
 				default:
 					return null;
@@ -167,5 +180,46 @@ class CombatFxTest {
 		health = new float[] {2f, 20f};
 		fx.render(gfx(), c, p);
 		assertTrue(fills > 0, "low-health edges");
+	}
+
+	@Test
+	void killSpawnsDeathEffectAtTargetDeathPositionAndRespectsPlayersOnly() {
+		CombatFx fx = new CombatFx();
+		ClientConfig c = on();
+		c.killEffect = 5;
+		c.killEffectColor = 0xFF5CE1E6;
+		c.killEffectIntensity = 150;
+		c.killSound = 3;
+		c.killEffectPlayersOnly = true;
+		Platform p = platform();
+
+		// Non-player entity death is skipped when killEffectPlayersOnly is enabled.
+		targetPlayer = false;
+		fx.hit(c, p);
+		dead = true;
+		fx.tick(c, p);
+		assertTrue(effects.isEmpty());
+		assertTrue(sounds.isEmpty());
+
+		// Player death triggers both effect at death coordinates and configured kill audio.
+		dead = false;
+		targetPlayer = true;
+		fx.hit(c, p);
+		dead = true;
+		fx.tick(c, p);
+		assertEquals(1, effects.size());
+		assertTrue(effects.get(0).startsWith("5:" + 0xFF5CE1E6 + ":150@10.5,64.0,-5.25"));
+		assertEquals(1, sounds.size());
+	}
+
+	@Test
+	void previewSpawnsEffectAtPlayerPosition() {
+		ClientConfig c = on();
+		c.killEffect = 2;
+		c.killEffectColor = 0xFFFFD84D;
+		KillEffects.preview(c, platform());
+		assertEquals(1, effects.size());
+		assertTrue(effects.get(0).contains("@1.0,65.0,2.0"));
+		assertEquals(1, sounds.size());
 	}
 }

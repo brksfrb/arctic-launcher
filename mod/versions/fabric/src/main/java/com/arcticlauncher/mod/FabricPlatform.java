@@ -1053,6 +1053,21 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public boolean lastTargetIsPlayer() {
+		return GameInfo.lastTargetIsPlayer();
+	}
+
+	@Override
+	public double[] lastTargetDeathPos() {
+		return GameInfo.lastTargetDeathPos();
+	}
+
+	@Override
+	public void spawnKillEffect(int kind, int argb, int intensityPercent, double x, double y, double z, double height) {
+		KillEffectRenderer.spawn(kind, argb, intensityPercent, x, y, z, height);
+	}
+
+	@Override
 	public void playSound(int kind, float volume) {
 		boolean ding = kind == 1;
 		boolean levelUp = kind == 3;

@@ -55,8 +55,8 @@ public final class CombatFx {
 		if (!killCounted && now - hitAt <= KILL_WINDOW_MS && platform.lastTargetDead()) {
 			killCounted = true;
 			killAt = now;
-			if (c.killSound > 0) {
-				platform.playSound(c.killSound, 0.8f);
+			if (!c.killEffectPlayersOnly || platform.lastTargetIsPlayer()) {
+				KillEffects.triggerKill(c, platform);
 			}
 		}
 		if (c.lowHealthWarning && c.lowHealthBeep && low(c, platform) && now - beepAt >= BEEP_EVERY_MS) {
