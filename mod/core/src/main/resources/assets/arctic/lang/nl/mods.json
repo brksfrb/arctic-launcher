@@ -778,5 +778,10 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "De toets die het Arctic-menu opent en sluit.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Ook in de besturing van Minecraft, onder Arctic. Esc herstelt de standaardtoets.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.mouse": "Muis",
+  "mods.invert_vertical": "Verticaal omkeren",
+  "mods.invert_vertical_hint": "Alleen Freelook: de muis omhoog kijkt omlaag en andersom.",
+  "mods.invert_horizontal": "Horizontaal omkeren",
+  "mods.invert_horizontal_hint": "Alleen Freelook: de muis naar rechts kijkt naar links en andersom."
 }
