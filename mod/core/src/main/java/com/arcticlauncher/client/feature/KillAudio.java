@@ -30,6 +30,7 @@ public final class KillAudio {
 	/** Upper bound in seconds for "Full" playback so an oversized song cannot play indefinitely. */
 	public static final int MAX_SONG_SECONDS = 180;
 
+	private static final long AFCONVERT_TIMEOUT_SECONDS = 30;
 	private static final AtomicLong GENERATION = new AtomicLong();
 	private static final AtomicBoolean MP3_NOTICE_SHOWN = new AtomicBoolean(false);
 	private static final AtomicBoolean AUDIO_UNAVAILABLE_SHOWN = new AtomicBoolean(false);
@@ -279,16 +280,33 @@ public final class KillAudio {
 		File afconvert = new File("/usr/bin/afconvert");
 		if (afconvert.isFile()) {
 			File tmp = File.createTempFile("arctic-kill-", ".wav");
+			Process conv = null;
 			try {
-				Process conv = new ProcessBuilder(
+				// afconvert (macOS only) prints next to nothing; send both streams to /dev/null so a chatty
+				// run can never block on a full pipe (Redirect.DISCARD needs Java 9).
+				File devNull = new File("/dev/null");
+				conv = new ProcessBuilder(
 						afconvert.getAbsolutePath(), "-f", "WAVE", "-d", "LEI16@44100", // i18n-ignore
 						track.getAbsolutePath(), tmp.getAbsolutePath())
+						.redirectErrorStream(true)
+						.redirectOutput(ProcessBuilder.Redirect.appendTo(devNull))
 						.start();
-				if (conv.waitFor() == 0 && tmp.isFile() && check.active(myGen)) {
+				// A stuck conversion falls through to the MP3 notice below instead of hanging the player.
+				if (conv.waitFor(AFCONVERT_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS)
+						&& conv.exitValue() == 0 && tmp.isFile() && check.active(myGen)) {
 					JavaSoundSink.playWav(tmp, volume, maxSeconds, myGen, check, KillAudio::currentMasterScale);
 					return;
 				}
 			} finally {
+				if (conv != null && conv.isAlive()) {
+					conv.destroyForcibly();
+					try {
+						conv.waitFor(2, java.util.concurrent.TimeUnit.SECONDS);
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+					}
+				}
+				// Removes the partial output of a timed-out or failed run too.
 				tmp.delete();
 			}
 		}
