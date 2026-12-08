@@ -76,6 +76,8 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 	private boolean seeking;
 	private boolean exportSeek;
 	private net.minecraft.client.gui.screen.Screen seekScreen;
+	/** Packets handed in to be applied, counted for the self-tests (a frozen replay must hand in none). */
+	private long fed;
 
 	@Override
 	public int protocol() {
@@ -161,12 +163,18 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 		}
 	}
 
+	/** Packets handed in so far (self-tests). */
+	public long fed() {
+		return fed;
+	}
+
 	@Override
 	@SuppressWarnings({"rawtypes", "unchecked"})
 	public void apply(ByteBuffer bytes, boolean jumping) {
 		if (connection == null || channel == null) {
 			return;
 		}
+		fed++;
 		while (channel.readOutbound() != null) {
 			// Whatever the game "sent": nobody's listening.
 		}
@@ -191,6 +199,12 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 		PacketListener listener = connection.getPacketListener();
 		if (listener == null) {
 			return;
+		}
+		if (listener instanceof ClientPlayNetworkHandler) {
+			ClientWorld world = MinecraftClient.getInstance().world;
+			if (!LegacyScoreboardRepair.prepare(world == null ? null : world.getScoreboard(), packet)) {
+				return;
+			}
 		}
 		try {
 			packet.apply(listener);

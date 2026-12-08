@@ -23,7 +23,8 @@ import net.minecraft.world.level.LevelProperties;
 
 /**
  * A world you are already standing in, written as the packets a server would have sent
- * to join it: login, join, position, time and weather, the chunks in view, then entities.
+ * to join it: login, join, position, time and weather, the chunks in view, entities, then
+ * the scoreboard (objectives, scores, display slots and teams, which later updates refer to).
  * Used when recording starts without a buffer from the join (the buffer was off, or was
  * switched on later), so the saved replay still opens and plays from that moment.
  */
@@ -64,6 +65,7 @@ final class LegacyReplaySnapshot {
 		out.add(new PlayerPositionLookS2CPacket(me.x, me.y, me.z, me.yaw, me.pitch, Collections.<PlayerPositionLookS2CPacket.Flag>emptySet()));
 		chunks(mc, world, me, out);
 		entities(mc, world, me, out);
+		scoreboard(world.getScoreboard(), out);
 		int written = 0;
 		for (Packet<?> packet : out) {
 			byte[] bytes = LegacyReplayCodec.encode(packet);
@@ -95,6 +97,28 @@ final class LegacyReplaySnapshot {
 					}
 				}
 			}
+		}
+	}
+
+	/** Objectives, their scores and display slots, then teams with their players (the order a server sends). */
+	static void scoreboard(net.minecraft.scoreboard.Scoreboard board, List<Packet<?>> out) {
+		if (board == null) {
+			return;
+		}
+		for (net.minecraft.scoreboard.ScoreboardObjective objective : new ArrayList<net.minecraft.scoreboard.ScoreboardObjective>(board.getObjectives())) {
+			out.add(new ScoreboardObjectiveUpdateS2CPacket(objective, LegacyScoreboardRepair.ADD));
+			for (net.minecraft.scoreboard.ScoreboardPlayerScore score : new ArrayList<net.minecraft.scoreboard.ScoreboardPlayerScore>(board.getAllPlayerScores(objective))) {
+				out.add(new ScoreboardPlayerUpdateS2CPacket(score));
+			}
+		}
+		for (int slot = 0; slot < net.minecraft.scoreboard.Scoreboard.getDisplaySlotNames().length; slot++) {
+			net.minecraft.scoreboard.ScoreboardObjective shown = board.getObjectiveForSlot(slot);
+			if (shown != null) {
+				out.add(new ScoreboardDisplayS2CPacket(slot, shown));
+			}
+		}
+		for (net.minecraft.scoreboard.Team team : new ArrayList<net.minecraft.scoreboard.Team>(board.getTeams())) {
+			out.add(new TeamS2CPacket(team, LegacyScoreboardRepair.ADD));
 		}
 	}
 
