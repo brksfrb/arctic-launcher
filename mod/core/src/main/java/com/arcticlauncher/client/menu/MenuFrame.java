@@ -20,14 +20,14 @@ final class MenuFrame {
 			"asset:icons/mods", "asset:icons/hud", "asset:icons/light", "asset:icons/movement",
 			"asset:icons/chat", "asset:icons/friends", "asset:icons/settings"
 	};
-	/** Sidebar buttons under the categories: page id, label key, icon. */
+	/** Sidebar buttons at the bottom, above the account card: page id, label key, icon. */
 	static final String SOCIAL = "friends";
 	static final String COSMETICS = "cosmetics";
 	private static final String[][] PAGES = {
 			{SOCIAL, "mods.social", "asset:icons/friends"},
 			{COSMETICS, "mods.cosmetics", "asset:icons/looks"},
 	};
-	/** Space between the category list and the sidebar buttons. */
+	/** Room kept between the category list and the sidebar buttons. */
 	private static final int SPLIT = 6;
 	final int x, y, right, bottom, content, top;
 	private final int divider;
@@ -39,8 +39,10 @@ final class MenuFrame {
 		return top + 30;
 	}
 
+	/** The Social and Cosmetics buttons sit at the bottom, stacked right above the account card. */
 	private int pagesTop() {
-		return listTop() + CATEGORIES.length * pitch + SPLIT;
+		int accountTop = account > 0 ? bottom - 8 - account : bottom - 8 + 2;
+		return accountTop - PAGES.length * pitch;
 	}
 
 	MenuFrame(int width, int height) {
