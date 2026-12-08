@@ -66,6 +66,7 @@
 		"HudMixin",
 		"KeyboardHandlerMixin",
 		"MouseHandlerMixin",
+		"BoatRotationMixin",
 		"MouseHandlerInvoker",
 <% if (cosmeticGlowPipeline) { %>		"RenderTypeInvoker",
 <% } %>
