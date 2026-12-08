@@ -3079,6 +3079,31 @@ fn gpu_vendor(name: &str) -> &'static str {
     }
 }
 
+fn is_old_driver(adapter: &DisplayAdapter, cutoff: Option<chrono::NaiveDate>) -> bool {
+    adapter
+        .date
+        .zip(cutoff)
+        .is_some_and(|(date, cutoff)| date < cutoff)
+}
+
+fn is_generic_adapter(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "basic display",
+        "basic render",
+        "remote",
+        "virtual",
+        "vmware",
+        "virtualbox",
+        "hyper-v",
+        "parsec",
+        "indirect display",
+        "mirror driver",
+    ]
+    .iter()
+    .any(|g| lower.contains(g))
+}
+
 fn forge_early_window_diagnosis(text: &str) -> Diagnosis {
     use chrono::{Months, Utc};
 
@@ -3092,14 +3117,18 @@ fn forge_early_window_diagnosis(text: &str) -> Diagnosis {
         (None, Some(d)) => format!("{} (driver dated {d})", a.name),
         (None, None) => a.name.clone(),
     };
-    let old: Vec<&DisplayAdapter> = adapters
+    // Windows doesn't say which adapter the game uses, so blame the driver only when every real
+    // adapter is old. Generic and virtual adapters carry meaningless old dates; ignore them.
+    let real: Vec<&DisplayAdapter> = adapters
         .iter()
-        .filter(|a| {
-            a.date
-                .zip(cutoff)
-                .is_some_and(|(date, cutoff)| date < cutoff)
-        })
+        .filter(|a| !is_generic_adapter(&a.name))
         .collect();
+    let old: Vec<&DisplayAdapter> =
+        if !real.is_empty() && real.iter().all(|a| is_old_driver(a, cutoff)) {
+            real
+        } else {
+            Vec::new()
+        };
     let fix = match text
         .lines()
         .find_map(|l| l.split_once("--gameDir ").map(|(_, rest)| rest.trim_start()))
@@ -3151,46 +3180,26 @@ fn forge_early_window_diagnosis(text: &str) -> Diagnosis {
 }
 
 fn graphics_driver_hang_detail(text: &str) -> String {
-    use chrono::{Months, NaiveDate, Utc};
+    use chrono::{Months, Utc};
 
     let mut detail = "The graphics driver hung while Minecraft was drawing.".to_owned();
-    let adapters = text.lines().rev().find_map(|line| {
-        let (_, runtime) = line.split_once("[Arctic diagnostics] runtime: ")?;
-        let (_, adapters) = runtime.split_once("display adapters=")?;
-        let (_, adapters) = adapters.split_once('[')?;
-        adapters.split_once(']').map(|(list, _)| list)
-    });
-    let mut old_drivers = false;
-    if let Some(adapters) = adapters {
-        static ADAPTER: OnceLock<Regex> = OnceLock::new();
-        let adapter = ADAPTER.get_or_init(|| {
-            Regex::new(r"([^,]+?)(?: \(driver [^,)]*(?:, ([^)]*))?\))?(?:, |$)").unwrap()
-        });
-        let cutoff = Utc::now().date_naive().checked_sub_months(Months::new(60));
-        let mut names = Vec::new();
-        // Windows reports display devices without identifying the adapter used by the game.
-        old_drivers = true;
-        for entry in adapter.captures_iter(adapters) {
-            let name = entry[1].trim();
-            let date = entry.get(2).map(|date| date.as_str());
-            let parsed_date =
-                date.and_then(|date| NaiveDate::parse_from_str(date, "%m-%d-%Y").ok());
-            old_drivers &= parsed_date
-                .zip(cutoff)
-                .is_some_and(|(date, cutoff)| date < cutoff);
-            let name = match (parsed_date, date) {
-                (Some(date), _) => format!("{name} (driver from {date})"),
-                (None, Some(date)) => format!("{name} (driver date {date})"),
-                (None, None) => name.to_owned(),
-            };
-            if !names.contains(&name) {
-                names.push(name);
-            }
+    let adapters = display_adapters(text);
+    let cutoff = Utc::now().date_naive().checked_sub_months(Months::new(60));
+    // Windows reports display devices without identifying the adapter used by the game.
+    let old_drivers = !adapters.is_empty() && adapters.iter().all(|a| is_old_driver(a, cutoff));
+    let mut names: Vec<String> = Vec::new();
+    for a in &adapters {
+        let name = match (a.date, &a.raw_date) {
+            (Some(date), _) => format!("{} (driver from {date})", a.name),
+            (None, Some(date)) => format!("{} (driver date {date})", a.name),
+            (None, None) => a.name.clone(),
+        };
+        if !names.contains(&name) {
+            names.push(name);
         }
-        old_drivers &= !names.is_empty();
-        if !names.is_empty() {
-            detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
-        }
+    }
+    if !names.is_empty() {
+        detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
     }
     detail.push_str(" Update your graphics driver.");
     if old_drivers {
@@ -5934,10 +5943,126 @@ exit code 1 (0x00000001)";
         )
     }
 
+    /// A date this many months before today, in the given chrono format.
+    fn months_ago(months: u32, format: &str) -> String {
+        chrono::Utc::now()
+            .date_naive()
+            .checked_sub_months(chrono::Months::new(months))
+            .unwrap()
+            .format(format)
+            .to_string()
+    }
+
+    fn forge_early_title(adapters: &str, game_dir: bool) -> String {
+        diagnose(&forge_early_log(adapters, game_dir))
+            .unwrap()
+            .title
+    }
+
+    const OLD_TITLE: &str = "The graphics driver is too old for Forge's loading window";
+    const NEUTRAL_TITLE: &str = "Forge's loading window could not start";
+
+    #[test]
+    fn forge_early_window_mixed_old_and_new_adapters_is_neutral() {
+        let adapters = format!(
+            "Intel(R) UHD Graphics (driver 10.18.10.4358, 5-30-2016), NVIDIA GeForce RTX 3060 (driver 32.0.15.6094, {})",
+            months_ago(1, "%m-%d-%Y")
+        );
+        assert_eq!(forge_early_title(&adapters, true), NEUTRAL_TITLE);
+    }
+
+    #[test]
+    fn forge_early_window_all_adapters_old_blames_driver() {
+        let adapters = "Intel(R) HD Graphics 4000 (driver 10.18.10.4358, 5-30-2016), NVIDIA GeForce GT 610 (driver 9.18.13.4195, 1-2-2017)";
+        let d = diagnose(&forge_early_log(adapters, true)).unwrap();
+        assert_eq!(d.title, OLD_TITLE);
+        assert!(d.detail.contains("update the graphics driver"));
+    }
+
+    #[test]
+    fn forge_early_window_generic_adapters_are_ignored() {
+        let new = months_ago(1, "%m-%d-%Y");
+        let old_intel = "Intel(R) HD Graphics 4000 (driver 10.18.10.4358, 5-30-2016)";
+        let basic = "Microsoft Basic Display Adapter (driver 10.0.19041.1, 6-21-2006)";
+        // Basic adapter next to a new GPU: new GPU decides.
+        assert_eq!(
+            forge_early_title(
+                &format!("{basic}, NVIDIA GeForce RTX 3060 (driver 1.2, {new})"),
+                true
+            ),
+            NEUTRAL_TITLE
+        );
+        // Basic adapter next to an old Intel: still old.
+        assert_eq!(
+            forge_early_title(&format!("{basic}, {old_intel}"), true),
+            OLD_TITLE
+        );
+        // Only generic adapters: nothing to blame.
+        assert_eq!(forge_early_title(basic, true), NEUTRAL_TITLE);
+    }
+
+    #[test]
+    fn forge_early_window_missing_or_unparseable_date_is_neutral() {
+        assert_eq!(
+            forge_early_title("Intel(R) HD Graphics 4000 (driver 1.2)", true),
+            NEUTRAL_TITLE
+        );
+        assert_eq!(
+            forge_early_title("Intel(R) HD Graphics 4000 (driver unknown)", true),
+            NEUTRAL_TITLE
+        );
+        let d = diagnose(&forge_early_log(
+            "Intel(R) HD Graphics 4000 (driver 1.2, sometime)",
+            true,
+        ))
+        .unwrap();
+        assert_eq!(d.title, NEUTRAL_TITLE);
+        assert!(d.detail.contains("driver 1.2, sometime"));
+    }
+
+    #[test]
+    fn forge_early_window_accepts_slash_and_iso_dates() {
+        assert_eq!(
+            forge_early_title("Intel(R) HD Graphics 4000 (driver 1.2, 05/30/2016)", true),
+            OLD_TITLE
+        );
+        assert_eq!(
+            forge_early_title("Intel(R) HD Graphics 4000 (driver 1.2, 2016-05-30)", true),
+            OLD_TITLE
+        );
+    }
+
+    #[test]
+    fn forge_early_window_eighteen_month_boundary() {
+        let intel = |date: String| format!("Intel(R) HD Graphics 4000 (driver 1.2, {date})");
+        // Exactly 18 months ago is not older than the cutoff.
+        assert_eq!(
+            forge_early_title(&intel(months_ago(18, "%Y-%m-%d")), true),
+            NEUTRAL_TITLE
+        );
+        assert_eq!(
+            forge_early_title(&intel(months_ago(19, "%Y-%m-%d")), true),
+            OLD_TITLE
+        );
+    }
+
+    #[test]
+    fn forge_early_window_without_game_dir_uses_generic_path() {
+        let d = diagnose(&forge_early_log(
+            "Intel(R) HD Graphics 4000 (driver 1.2, 5-30-2016)",
+            false,
+        ))
+        .unwrap();
+        assert!(d.detail.contains("instance's config/fml.toml"));
+    }
+
     #[test]
     fn forge_early_window_897_new_nvidia_driver_is_not_blamed() {
         let log = forge_early_log(
-            "NVIDIA GeForce GTX 1660 SUPER (driver 32.0.15.6094, 11-28-2026)",
+            &format!(
+                "NVIDIA GeForce GTX 1660 SUPER (driver 32.0.15.6094, {})",
+                months_ago(1, "%m-%d-%Y")
+            ),
             true,
         );
         let d = diagnose(&log).unwrap();
