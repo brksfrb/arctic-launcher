@@ -104,7 +104,12 @@ public final class LightOverlayDraw {
 
 		@Override
 		public int skyDarken() {
+			//#if MC >= 1.14
 			return Minecraft.getInstance().level.getSkyDarken();
+			//#else
+			// 1.13's client world sets its darkness only when it's created (the server keeps its own up to date): work it out.
+			return Minecraft.getInstance().level.method_3597(1.0F);
+			//#endif
 		}
 
 		@Override
@@ -116,6 +121,11 @@ public final class LightOverlayDraw {
 			//#else
 			return 7;
 			//#endif
+		}
+
+		@Override
+		public Object world() {
+			return Minecraft.getInstance().level;
 		}
 
 		@Override
@@ -147,20 +157,19 @@ public final class LightOverlayDraw {
 		return mc != null && mc.level != null ? PROBE : null;
 	}
 
-	/** A block changed in the client's world (game thread): a placed torch is rescanned at once. */
+	/** A block changed in the client's world (game thread): a placed torch is read again at once (kept up while off too). */
 	public static void blockChanged(BlockPos pos) {
-		if (ArcticClient.config() != null && ArcticClient.config().lightOverlay) {
+		if (ArcticClient.config() != null) {
 			ArcticClient.lightOverlay().blockChanged(pos.getX(), pos.getY(), pos.getZ());
 		}
 	}
 
 	/** The mesh to draw this frame, or null for none. */
 	private static LightOverlay.Mesh mesh() {
-		if (ArcticClient.config() == null || !ArcticClient.config().lightOverlay) {
+		if (Minecraft.getInstance().level == null) {
 			return null;
 		}
-		LightOverlay.Mesh mesh = ArcticClient.lightOverlay().mesh();
-		return mesh.vertices == 0 || Minecraft.getInstance().level == null ? null : mesh;
+		return ArcticClient.lightOverlay().drawMesh(ArcticClient.config());
 	}
 
 	//#if MC < 1.17

@@ -183,6 +183,16 @@ class ClientConfigTest {
 		ClientConfig fresh = load("{}");
 		assertFalse(fresh.lightOverlay);
 		assertEquals("key.keyboard.f7", fresh.lightKey);
+		assertEquals(16, fresh.lightRange);
+		assertEquals(12, fresh.lightVertical);
+		assertEquals(40, fresh.lightCarpetAlpha);
+		// Ranges from the old 4 - 32 slider land on the nearest offered one; unknown styles and opacities are clamped.
+		ClientConfig odd = load("{\"lightRange\": 4, \"lightVertical\": 100, \"lightStyle\": 9, \"lightCarpetAlpha\": 0}");
+		assertEquals(8, odd.lightRange);
+		assertEquals(32, odd.lightVertical);
+		assertEquals(4, odd.lightStyle);
+		assertEquals(10, odd.lightCarpetAlpha);
+		assertEquals(32, load("{\"lightRange\": 30}").lightRange);
 	}
 
 	@Test

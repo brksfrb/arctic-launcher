@@ -779,5 +779,11 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arcticメニューを開閉するキーです。",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraftの操作設定のArcticにも表示されます。Escで初期のキーに戻ります。",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.light_style.carpet": "カーペット",
+  "mods.light_style.dots": "ドット",
+  "mods.carpet_opacity": "カーペットの不透明度",
+  "mods.up_and_down": "上下の範囲",
+  "mods.only_show_spawnable": "湧く場所だけ表示",
+  "mods.only_red_no_orange_or_green": "赤のみ: 今モブが湧ける場所"
 }

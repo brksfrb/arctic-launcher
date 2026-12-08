@@ -34,7 +34,7 @@ class LightOverlayTest {
 			kind[i] = (byte) xyzKindLight[i * 5 + 3];
 			light[i] = (byte) xyzKindLight[i * 5 + 4];
 		}
-		return new LightOverlay.Cells(10, 64, -5, n, xyz, kind, light, 1);
+		return new LightOverlay.Cells(10, 64, -5, n, xyz, kind, light);
 	}
 
 	@Test
@@ -161,13 +161,73 @@ class LightOverlayTest {
 		assertEquals(LightOverlay.WEST, LightOverlay.facing(44 + 90));
 	}
 
+	@Test
+	void carpetCoversTheWholeTopAtItsOpacityAndDotsAreSmall() {
+		LightOverlay.Mesh m = new LightOverlay.Mesh();
+		LightOverlay.build(cells(2, 0, 3, LightOverlay.RED, 0), LightOverlay.CARPET, LightOverlay.NORTH, 50, m);
+		assertEquals(4, m.vertices);
+		float minX = 9, maxX = -9;
+		for (int v = 0; v < 4; v++) {
+			minX = Math.min(minX, m.pos[v * 3]);
+			maxX = Math.max(maxX, m.pos[v * 3]);
+			assertEquals(LightOverlay.COLOR_RED & 0xFFFFFF, m.color[v] & 0xFFFFFF);
+		}
+		assertEquals(2f, minX);
+		assertEquals(3f, maxX);
+		assertEquals(Math.round(50 * 2.55f), m.color[0] >>> 24);
+		LightOverlay.build(cells(2, 0, 3, LightOverlay.YELLOW, 0), LightOverlay.CARPET, LightOverlay.NORTH, 90, m);
+		assertEquals(Math.round(90 * 2.55f), m.color[0] >>> 24);
+		LightOverlay.build(cells(0, 0, 0, LightOverlay.GREEN, 0), LightOverlay.DOTS, m);
+		assertEquals(4, m.vertices);
+		for (int v = 0; v < 4; v++) {
+			assertTrue(m.pos[v * 3] > 0.3f && m.pos[v * 3] < 0.7f);
+		}
+	}
+
+	@Test
+	void onlySpawnableShowsRedAlone() {
+		assertTrue(LightOverlay.shown(LightOverlay.RED, false, true));
+		assertTrue(!LightOverlay.shown(LightOverlay.YELLOW, true, true));
+		assertTrue(!LightOverlay.shown(LightOverlay.GREEN, true, true));
+		assertTrue(LightOverlay.shown(LightOverlay.YELLOW, false, false));
+		assertTrue(LightOverlay.shown(LightOverlay.GREEN, true, false));
+		assertTrue(!LightOverlay.shown(LightOverlay.GREEN, false, false));
+	}
+
+	@Test
+	void rangesSnapToTheOfferedOnes() {
+		assertEquals(8, LightOverlay.snap(4, LightOverlay.RANGES));
+		assertEquals(16, LightOverlay.snap(16, LightOverlay.RANGES));
+		assertEquals(32, LightOverlay.snap(30, LightOverlay.RANGES));
+		assertEquals(64, LightOverlay.snap(500, LightOverlay.RANGES));
+		assertEquals(12, LightOverlay.snap(12, LightOverlay.VERTICALS));
+	}
+
+	@Test
+	void sectionKeysRoundTrip() {
+		for (int[] p : new int[][] {{0, 0, 0}, {-1, -4, -1}, {1875000, 19, -1875000}, {-3, 7, 5}}) {
+			long k = LightOverlay.key(p[0], p[1], p[2]);
+			assertEquals(p[0], (int) (k >> 42));
+			assertEquals(p[2], (int) (k << 22 >> 42));
+			assertEquals(p[1], (int) (k << 44 >> 44));
+		}
+	}
+
 	/** A flat world: a floor at y 63, dark (block light 0) except where {@link #lit} says. */
 	private static final class World implements LightOverlay.Probe {
 		int lit;
 		int scans;
+		int probes;
+		Object id = new Object();
+
+		@Override
+		public Object world() {
+			return id;
+		}
 
 		@Override
 		public boolean canSpawn(int x, int y, int z) {
+			probes++;
 			if (x == 0 && z == 0 && y == 64) {
 				scans++;
 			}
@@ -205,14 +265,8 @@ class LightOverlayTest {
 		}
 	}
 
-	@Test
-	void aBlockChangeNearbyRescansWithinAFewTicks() {
-		final World world = new World();
-		com.arcticlauncher.client.config.ClientConfig c = new com.arcticlauncher.client.config.ClientConfig();
-		c.lightOverlay = true;
-		c.lightRange = 4;
-		c.lightKey = "key.keyboard.unknown";
-		com.arcticlauncher.client.Platform p = (com.arcticlauncher.client.Platform) java.lang.reflect.Proxy.newProxyInstance(
+	private static com.arcticlauncher.client.Platform platform(final World world, final double[] pos) {
+		return (com.arcticlauncher.client.Platform) java.lang.reflect.Proxy.newProxyInstance(
 				LightOverlayTest.class.getClassLoader(), new Class<?>[] {com.arcticlauncher.client.Platform.class}, (proxy, m, args) -> {
 					switch (m.getName()) {
 						case "lightOverlayWorks":
@@ -220,7 +274,7 @@ class LightOverlayTest {
 						case "lightProbe":
 							return world;
 						case "position":
-							return new double[] {0.5, 64, 0.5, 180, 0};
+							return pos;
 						case "camera":
 							return null;
 						case "isKeyDown":
@@ -230,22 +284,126 @@ class LightOverlayTest {
 							return r == boolean.class ? false : r == int.class ? 0 : r == float.class ? 0f : r == double.class ? 0d : r == long.class ? 0L : null;
 					}
 				});
+	}
+
+	private static com.arcticlauncher.client.config.ClientConfig config(int range) {
+		com.arcticlauncher.client.config.ClientConfig c = new com.arcticlauncher.client.config.ClientConfig();
+		c.lightOverlay = true;
+		c.lightRange = range;
+		c.lightVertical = 4;
+		c.lightKey = "key.keyboard.unknown";
+		return c;
+	}
+
+	/** Ticks until nothing is left to read but the background refresh. */
+	private static void settle(LightOverlay o, com.arcticlauncher.client.Platform p, com.arcticlauncher.client.config.ClientConfig c) {
+		for (int t = 0; t < 200; t++) {
+			long before = o.reads();
+			o.tick(p, c, false);
+			if (o.reads() == before && t > 2) {
+				return;
+			}
+		}
+	}
+
+	@Test
+	void aBlockChangeNearbyIsReadAgainWithinAFewTicks() {
+		World world = new World();
+		com.arcticlauncher.client.config.ClientConfig c = config(8);
+		com.arcticlauncher.client.Platform p = platform(world, new double[] {0.5, 64, 0.5, 180, 0});
 		LightOverlay o = new LightOverlay();
-		o.tick(p, c, false);
+		settle(o, p, c);
 		assertTrue(o.mesh().vertices > 0);
 		assertEquals(LightOverlay.COLOR_RED, o.mesh().color[0]);
-		// A torch: everything lit; without the change it would wait for the 10 tick rescan.
+		// A torch: everything lit.
 		world.lit = 14;
 		o.blockChanged(1, 64, 1);
 		assertTrue(o.changePending());
 		int before = world.scans;
-		for (int t = 0; t < LightOverlay.CHANGE_DELAY; t++) {
+		for (int t = 0; t <= LightOverlay.CHANGE_DELAY + LightOverlay.READ_REBUILD_TICKS; t++) {
 			o.tick(p, c, false);
 		}
-		assertTrue(world.scans > before, "rescanned " + LightOverlay.CHANGE_DELAY + " ticks after the change");
+		assertTrue(world.scans > before, "read again after the change");
 		assertEquals(LightOverlay.COLOR_GREEN, o.mesh().color[0]);
-		// Far away changes are ignored.
+		assertTrue(!o.changePending());
+		// Far away changes touch nothing cached.
 		o.blockChanged(500, 64, 500);
 		assertTrue(!o.changePending());
+	}
+
+	@Test
+	void turningOnAgainDrawsTheCacheOnTheNextFrame() {
+		World world = new World();
+		com.arcticlauncher.client.config.ClientConfig c = config(16);
+		com.arcticlauncher.client.Platform p = platform(world, new double[] {0.5, 64, 0.5, 180, 0});
+		LightOverlay o = new LightOverlay();
+		settle(o, p, c);
+		LightOverlay.Mesh shown = o.drawMesh(c);
+		assertTrue(shown != null && shown.vertices > 0);
+		o.toggle(c);
+		assertEquals(null, o.drawMesh(c), "off: nothing drawn");
+		for (int t = 0; t < 40; t++) {
+			o.tick(p, c, false);
+		}
+		int probes = world.probes;
+		o.toggle(c);
+		// No tick in between: the very next frame has the same mesh.
+		assertTrue(o.drawMesh(c) == shown);
+		assertTrue(o.lastToggleNanos() >= 0);
+		assertEquals(probes, world.probes, "nothing read to show it");
+	}
+
+	@Test
+	void aNewRangeOrStyleComesFromTheCacheAndOnlyNewSectionsAreRead() {
+		World world = new World();
+		com.arcticlauncher.client.config.ClientConfig c = config(32);
+		com.arcticlauncher.client.Platform p = platform(world, new double[] {0.5, 64, 0.5, 180, 0});
+		LightOverlay o = new LightOverlay();
+		settle(o, p, c);
+		int wide = o.mesh().vertices;
+		int probes = world.probes;
+		c.lightRange = 8;
+		c.lightStyle = LightOverlay.CARPET;
+		o.tick(p, c, false);
+		assertEquals(probes, world.probes, "smaller range and new style: no world reads");
+		assertTrue(o.mesh().vertices < wide && o.mesh().vertices > 0);
+		// Walking a few blocks rebuilds the mesh around you from the cache.
+		p = platform(world, new double[] {5.5, 64, 0.5, 180, 0});
+		o.tick(p, c, false);
+		assertEquals(5, o.mesh().originX);
+		assertEquals(probes, world.probes);
+	}
+
+	@Test
+	void aSettledOverlayOnlyRefreshesInTheBackground() {
+		World world = new World();
+		com.arcticlauncher.client.config.ClientConfig c = config(64);
+		c.lightVertical = 32;
+		com.arcticlauncher.client.Platform p = platform(world, new double[] {0.5, 64, 0.5, 180, 0});
+		LightOverlay o = new LightOverlay();
+		settle(o, p, c);
+		assertTrue(o.cachedSections() > 100, "sections " + o.cachedSections());
+		// A second of play: only the background refresh, a few sections a tick, never everything again.
+		long before = o.reads();
+		for (int t = 0; t < 20; t++) {
+			o.tick(p, c, false);
+		}
+		assertTrue(o.reads() - before < o.cachedSections() / 4, "reads " + (o.reads() - before) + " of " + o.cachedSections());
+	}
+
+	@Test
+	void anotherWorldDropsTheCache() {
+		World world = new World();
+		com.arcticlauncher.client.config.ClientConfig c = config(8);
+		com.arcticlauncher.client.Platform p = platform(world, new double[] {0.5, 64, 0.5, 180, 0});
+		LightOverlay o = new LightOverlay();
+		settle(o, p, c);
+		long reads = o.reads();
+		int cached = o.cachedSections();
+		world.id = new Object();
+		world.lit = 14;
+		settle(o, p, c);
+		assertTrue(o.reads() - reads >= cached, "everything read again");
+		assertEquals(LightOverlay.COLOR_GREEN, o.mesh().color[0]);
 	}
 }

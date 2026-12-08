@@ -779,5 +779,11 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "打开和关闭 Arctic 菜单的按键。",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "也可在 Minecraft 的控制设置中的 Arctic 分类里修改。按 Esc 恢复默认按键。",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.light_style.carpet": "地毯",
+  "mods.light_style.dots": "圆点",
+  "mods.carpet_opacity": "地毯不透明度",
+  "mods.up_and_down": "上下范围",
+  "mods.only_show_spawnable": "只显示可刷怪处",
+  "mods.only_red_no_orange_or_green": "只显示红色：现在能刷怪的地方"
 }

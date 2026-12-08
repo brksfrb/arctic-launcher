@@ -44,12 +44,19 @@ public final class LegacyLightOverlay {
 
 		@Override
 		public int skyDarken() {
-			return MinecraftClient.getInstance().world.getAmbientDarkness();
+			// The client world sets its darkness only when it's created (the server keeps its own up to date), so at
+			// night it would still read as day: work it out from the time and weather, as the server does.
+			return MinecraftClient.getInstance().world.method_3597(1.0F);
 		}
 
 		@Override
 		public int blockLimit() {
 			return 7;
+		}
+
+		@Override
+		public Object world() {
+			return MinecraftClient.getInstance().world;
 		}
 
 		@Override
@@ -78,8 +85,8 @@ public final class LegacyLightOverlay {
 		if (c == null || !c.lightOverlay || eye == null) {
 			return;
 		}
-		LightOverlay.Mesh mesh = ArcticClient.lightOverlay().mesh();
-		if (mesh.vertices == 0) {
+		LightOverlay.Mesh mesh = ArcticClient.lightOverlay().drawMesh(c);
+		if (mesh == null) {
 			return;
 		}
 		if (list == 0) {
@@ -114,10 +121,10 @@ public final class LegacyLightOverlay {
 		GL11.glPopAttrib();
 	}
 
-	/** A block changed in the client's world: a placed torch is rescanned at once. */
+	/** A block changed in the client's world: a placed torch is read again at once (kept up while off too). */
 	public static void blockChanged(BlockPos pos) {
 		ClientConfig c = ArcticClient.config();
-		if (c != null && c.lightOverlay) {
+		if (c != null) {
 			ArcticClient.lightOverlay().blockChanged(pos.getX(), pos.getY(), pos.getZ());
 		}
 	}

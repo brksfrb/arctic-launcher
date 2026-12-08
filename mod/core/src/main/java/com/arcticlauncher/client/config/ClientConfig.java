@@ -369,12 +369,18 @@ public final class ClientConfig {
 	public boolean chunkBorders;
 	/** Light Overlay: markers on the ground where hostile mobs can spawn (red now, yellow at night, green safe). */
 	public boolean lightOverlay;
-	/** How far around you it marks, in blocks (4 to 32). */
+	/** How far around you it marks, in blocks (one of {@code LightOverlay.RANGES}: 8 to 64). */
 	public int lightRange = 16;
-	/** 0 colored squares, 1 crosses, 2 the block light as a number. */
+	/** How far above and below you it marks, in blocks (one of {@code LightOverlay.VERTICALS}: 4 to 32). */
+	public int lightVertical = 12;
+	/** 0 colored squares, 1 crosses, 2 the block light as a number, 3 a see-through carpet, 4 small dots. */
 	public int lightStyle;
+	/** How solid the carpet style is, in percent (10 to 90). */
+	public int lightCarpetAlpha = 40;
 	/** Also mark the safe (green) blocks. */
 	public boolean lightShowSafe = true;
+	/** Mark only where mobs can spawn right now (red): no orange (at night) or green (safe). */
+	public boolean lightOnlySpawnable;
 	/** Key that switches the overlay on and off (F7, like Lighty). */
 	public String lightKey = LIGHT_KEY;
 	/**
@@ -535,8 +541,11 @@ public final class ClientConfig {
 		if (!lightMigrated) {
 			migrateLight();
 		}
-		lightRange = Math.max(4, Math.min(32, lightRange));
-		lightStyle = Math.max(0, Math.min(2, lightStyle));
+		lightRange = com.arcticlauncher.client.feature.LightOverlay.snap(lightRange, com.arcticlauncher.client.feature.LightOverlay.RANGES);
+		lightVertical = com.arcticlauncher.client.feature.LightOverlay.snap(lightVertical, com.arcticlauncher.client.feature.LightOverlay.VERTICALS);
+		lightStyle = Math.max(0, Math.min(com.arcticlauncher.client.feature.LightOverlay.STYLES.length - 1, lightStyle));
+		lightCarpetAlpha = Math.max(com.arcticlauncher.client.feature.LightOverlay.MIN_ALPHA,
+				Math.min(com.arcticlauncher.client.feature.LightOverlay.MAX_ALPHA, lightCarpetAlpha));
 		if (stopwatchKey == null) {
 			stopwatchKey = "key.keyboard.unknown";
 		}

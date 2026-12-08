@@ -779,5 +779,11 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Il tasto che apre e chiude il menu di Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Anche nei Controlli di Minecraft, sotto Arctic. Esc ripristina il tasto predefinito.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.light_style.carpet": "Tappeto",
+  "mods.light_style.dots": "Punti",
+  "mods.carpet_opacity": "Opacità del tappeto",
+  "mods.up_and_down": "Sopra e sotto",
+  "mods.only_show_spawnable": "Mostra solo dove spawnano",
+  "mods.only_red_no_orange_or_green": "Solo rosso: dove i mob possono spawnare ora"
 }

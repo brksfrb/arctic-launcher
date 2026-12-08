@@ -779,5 +779,11 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Клавиша, которая открывает и закрывает меню Arctic.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Также в управлении Minecraft, в разделе Arctic. Esc возвращает клавишу по умолчанию.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.light_style.carpet": "Ковёр",
+  "mods.light_style.dots": "Точки",
+  "mods.carpet_opacity": "Непрозрачность ковра",
+  "mods.up_and_down": "Вверх и вниз",
+  "mods.only_show_spawnable": "Только места спавна",
+  "mods.only_red_no_orange_or_green": "Только красный: где мобы могут появиться сейчас"
 }

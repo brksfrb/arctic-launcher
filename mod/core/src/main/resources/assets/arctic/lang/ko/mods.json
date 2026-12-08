@@ -779,5 +779,11 @@
   "mods.which_key_opens_and_closes_the_arctic_menu": "Arctic 메뉴를 열고 닫는 키입니다.",
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraft 조작 설정의 Arctic 항목에서도 바꿀 수 있습니다. Esc를 누르면 기본 키로 돌아갑니다.",
   "mods.zoom_level": "Default zoom strength",
-  "mods.zoom_scroll_amount": "Scroll zoom amount"
+  "mods.zoom_scroll_amount": "Scroll zoom amount",
+  "mods.light_style.carpet": "카펫",
+  "mods.light_style.dots": "점",
+  "mods.carpet_opacity": "카펫 불투명도",
+  "mods.up_and_down": "위아래 범위",
+  "mods.only_show_spawnable": "스폰 가능한 곳만 표시",
+  "mods.only_red_no_orange_or_green": "빨간색만: 지금 몹이 스폰될 수 있는 곳"
 }
