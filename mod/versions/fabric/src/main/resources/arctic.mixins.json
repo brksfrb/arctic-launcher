@@ -18,6 +18,7 @@
 <% if (widgets13) { %>		"ScreenButtonsAccess",
 		"NativeButton13Mixin",
 <% } %>		"AbstractClientPlayerMixin",
+		"ElytraLayerMixin",
 		"FontMaskMixin",
 		"ServerFontDefinitionMixin",
 		"ServerFontFileMixin",<% if (serverFontPackSource) { %>

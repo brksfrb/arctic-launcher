@@ -131,6 +131,7 @@ public final class Looks {
 	private final Map<String, Integer> ready = new ConcurrentHashMap<String, Integer>();
 	/** Hashes known to be capes, which may be animated. */
 	private final Set<String> capes = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+	private final Set<String> externalCapes = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 	private final Set<String> loading = Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 	/** Bumped whenever something the menu shows changes. */
 	private final AtomicInteger version = new AtomicInteger();
@@ -517,6 +518,7 @@ public final class Looks {
 
 	/** A cape from somewhere other than Arctic's server (OptiFine's): registered, never downloaded from the server. */
 	void adoptCape(String hash, byte[] png) {
+		externalCapes.add(hash);
 		capes.add(hash);
 		loading.add(hash);
 		platform.registerTexture(hash, CapeFormat.withElytra(png), true);
@@ -937,6 +939,71 @@ public final class Looks {
 			});
 		}
 		return false;
+	}
+
+	/** OptiFine capes retain their existing vanilla elytra texture path. */
+	public boolean externalCape(String hash) {
+		return hash != null && externalCapes.contains(hash);
+	}
+
+	public static final class Elytra {
+		public final ElytraModel model;
+		public final String texture;
+
+		Elytra(ElytraModel model, String texture) {
+			this.model = model;
+			this.texture = texture;
+		}
+	}
+
+	/** Capes drawn as modeled cosmetics, whose art is on a cube's faces rather than in the 64 by 32 cape layout. */
+	private static final Set<String> MODELED_CAPES = new java.util.HashSet<String>(java.util.Arrays.asList(
+			"glacier_core_cape", "northern_lights_cape", "portal_cloak", "prism_wave_cape", "royal_crest_cape",
+			"frost_glitch_cape"));
+
+	/**
+	 * Resolve a single replacement for either a local or a remote wearer: vanilla's elytra shape and
+	 * animation, drawn with the cape's art on vanilla's UV layout. Until the art is ready the adapter
+	 * leaves its vanilla wing pass alone.
+	 */
+	public Elytra elytra(UUID player, boolean showCape, boolean equipped) {
+		if (player == null || !showCape || !equipped) {
+			return null;
+		}
+		Look look = lookFor(player);
+		if (look == null) {
+			return null;
+		}
+		// A modeled cape takes the same priority here as it does when the chest slot is empty.
+		for (String id : look.cosmetics) {
+			Cosmetics.Item cape = MODELED_CAPES.contains(id) ? cosmetics.drawable(id) : null;
+			if (cape != null && cape.texture != null) {
+				return modeledElytra(cape.texture, "elytra/" + id + "/" + cape.texture);
+			}
+		}
+		String hash = look.cape;
+		if (externalCape(hash) || !texture(hash)) {
+			return null;
+		}
+		return new Elytra(ElytraModel.VANILLA, frame(hash));
+	}
+
+	private Elytra modeledElytra(String hash, String key) {
+		if (isReady(key)) {
+			return new Elytra(ElytraModel.VANILLA, key);
+		}
+		if (loading.add(key)) {
+			textureWorker.execute(() -> {
+				try {
+					byte[] png = AssetCache.get(hash, () -> Http.get(baseUrl + "/v1/textures/" + hash + ".png", null));
+					platform.registerTexture(key, CapeFormat.fromModeledCape(png), true);
+				} catch (Exception e) {
+					platform.log(false, "elytra " + hash + ": " + e);
+					worker.schedule(() -> loading.remove(key), RETRY_MS, TimeUnit.MILLISECONDS);
+				}
+			});
+		}
+		return null;
 	}
 
 	/** The adapter registered a texture (with its frames); it can be drawn now. */
