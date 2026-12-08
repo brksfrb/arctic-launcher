@@ -49,6 +49,14 @@ class Args(unittest.TestCase):
         self.assertIn("positional", self.run_main("--versions", "1.8.9", "26.2"))
         self.assertIn("--pack", self.run_main("--versions", "1.8.9", "--pack"))
 
+    def test_missing_option_value_is_a_usage_error(self):
+        self.assertIn("--versions needs a value", self.run_main("--versions"))
+        self.assertIn("--base-pack needs a value", self.run_main("--base-pack"))
+        self.assertIn("--versions needs a value", self.run_main("--versions", "--pack"))
+
+    def test_base_pack_without_versions_is_rejected(self):
+        self.assertIn("--base-pack only makes sense with --versions", self.run_main("--base-pack", "x.pack", "--pack"))
+
 
 class FillFromBase(unittest.TestCase):
     def test_unbuilt_targets_come_from_the_base_pack(self):
@@ -63,6 +71,8 @@ class FillFromBase(unittest.TestCase):
                         z.writestr("dir/", "")
                         z.writestr("f.txt", text)
                 jar("a", "old a"), jar("b", "old b")
+                with zipfile.ZipFile(dist / "arctic-forge-1.8.9.jar", "w") as z:
+                    z.writestr("f.txt", "forge")
                 build.pack(targets)
                 base = build.PACK.read_bytes()
                 jar("a", "new a"), jar("b", "stale b")  # b is lying around in dist but not built now
@@ -70,10 +80,26 @@ class FillFromBase(unittest.TestCase):
                 got = build.read_pack(build.PACK.read_bytes())
             finally:
                 build.DIST, build.PACK = old_dist, old_pack
-        self.assertEqual(set(got), {"a", "b"})
+        self.assertEqual(set(got), {"a", "b", "forge-1.8.9"})
         self.assertEqual(dict(got["a"])["f.txt"], b"new a")
         self.assertEqual(dict(got["b"])["f.txt"], b"old b")
         self.assertIsNone(dict(got["b"])["dir/"])
+
+    def test_target_missing_from_the_base_pack_is_an_error(self):
+        old_dist, old_pack = build.DIST, build.PACK
+        with tempfile.TemporaryDirectory() as tmp:
+            dist = Path(tmp)
+            build.DIST, build.PACK = dist, dist / "out.pack"
+            try:
+                with zipfile.ZipFile(dist / "arctic-mod-a.jar", "w") as z:
+                    z.writestr("f.txt", "a")
+                build.pack([{"build": "a"}])
+                base = build.PACK.read_bytes()
+                with self.assertRaises(SystemExit) as e:
+                    build.pack([{"build": "a"}, {"build": "b"}], {"a"}, base)
+            finally:
+                build.DIST, build.PACK = old_dist, old_pack
+        self.assertIn("b is neither built nor in the base pack", str(e.exception))
 
 
 if __name__ == "__main__":

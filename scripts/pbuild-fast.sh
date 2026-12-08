@@ -7,7 +7,7 @@
 #  - ONE persistent cargo target dir, so Rust builds are incremental (kept after the run). It is reused
 #    by every branch, and --locked keeps Cargo.lock honest.
 #  - The whole build (build.py through the exe copy) holds one flock, so two never share the target dir
-#    or the pbuild-gradle dir at once.
+#    or the shared Gradle home at once.
 #  - Gradle uses the normal shared GRADLE_USER_HOME (warm dependency cache) with --offline, and runs
 #    with --no-daemon, so no daemon is left behind and other sessions' daemons are never touched.
 set -euo pipefail

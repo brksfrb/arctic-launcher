@@ -193,8 +193,7 @@ def pack(targets, fresh=None, base=None):
     for version, path in built:
         if fresh is not None and version not in fresh:
             if version not in older:
-                print(f"not packed: {version} is neither built nor in the base pack")
-                continue
+                sys.exit(f"{version} is neither built nor in the base pack")
             jars[version] = [add(name, data) for name, data in older[version]]
             continue
         if not path.exists():
@@ -210,6 +209,13 @@ def pack(targets, fresh=None, base=None):
     PACK.write_bytes(packed)
     jar_bytes = sum(p.stat().st_size for v, p in built if v in jars and p.exists())
     print(f"packed {len(jars)} jars ({jar_bytes / 1e6:.1f} MB on disk) into {PACK.name}: {len(packed) / 1e6:.2f} MB")
+
+
+def option_value(args, at):
+    """The value after the option at args[at]; a missing one is a usage error."""
+    if at + 1 >= len(args) or args[at + 1].startswith("--"):
+        sys.exit(f"{args[at]} needs a value")
+    return args[at + 1]
 
 
 def main() -> None:
@@ -235,12 +241,12 @@ def main() -> None:
     base_path = None
     if "--base-pack" in args:
         at = args.index("--base-pack")
-        base_path = args[at + 1]
+        base_path = option_value(args, at)
         del args[at:at + 2]
     versions = []
     if "--versions" in args:
         at = args.index("--versions")
-        versions = args[at + 1].split()
+        versions = option_value(args, at).split()
         del args[at:at + 2]
     only_pack = "--pack" in args
     if "--versions" in sys.argv[1:]:
