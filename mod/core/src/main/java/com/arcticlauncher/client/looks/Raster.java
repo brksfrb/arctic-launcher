@@ -41,18 +41,34 @@ public final class Raster {
 	public final float[] bounds = {Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
 
 	private int drawn;
+	/** The box of pixels triangles may have painted since {@link #clear} (empty: x1 < x0). */
+	private int dirtyX0;
+	private int dirtyY0;
+	private int dirtyX1 = -1;
+	private int dirtyY1 = -1;
 
 	public Raster(int width, int height) {
 		this.width = width;
 		this.height = height;
 		this.color = new int[width * height];
 		this.depth = new float[width * height];
+		Arrays.fill(depth, Float.NEGATIVE_INFINITY);
 		clear();
 	}
 
+	/** Empty the picture. Only the part triangles have touched since the last time is gone over. */
 	public void clear() {
-		Arrays.fill(color, 0);
-		Arrays.fill(depth, Float.NEGATIVE_INFINITY);
+		if (dirtyX1 >= dirtyX0 && dirtyY1 >= dirtyY0) {
+			for (int y = dirtyY0; y <= dirtyY1; y++) {
+				int row = y * width;
+				Arrays.fill(color, row + dirtyX0, row + dirtyX1 + 1, 0);
+				Arrays.fill(depth, row + dirtyX0, row + dirtyX1 + 1, Float.NEGATIVE_INFINITY);
+			}
+		}
+		dirtyX0 = width;
+		dirtyY0 = height;
+		dirtyX1 = -1;
+		dirtyY1 = -1;
 		drawn = 0;
 	}
 
@@ -99,6 +115,10 @@ public final class Raster {
 		if (minX > maxX || minY > maxY) {
 			return;
 		}
+		dirtyX0 = Math.min(dirtyX0, minX);
+		dirtyY0 = Math.min(dirtyY0, minY);
+		dirtyX1 = Math.max(dirtyX1, maxX);
+		dirtyY1 = Math.max(dirtyY1, maxY);
 		float inv = 1f / area;
 		boolean flat = c0 == c1 && c1 == c2;
 		int[] texels = texture.argb;
@@ -231,11 +251,26 @@ public final class Raster {
 	 * height/factor), averaging the pixels of each block: smooth edges from a picture drawn larger.
 	 */
 	public void shrinkInto(int[] out, int factor) {
+		shrinkInto(out, factor, 0, 0, width / factor - 1, height / factor - 1);
+	}
+
+	/**
+	 * {@link #shrinkInto(int[], int)} for a picture drawn with triangles alone: everything outside the box
+	 * they touched is empty, so only that box is averaged (the rest of {@code out} is set see-through).
+	 */
+	public void shrinkDrawnInto(int[] out, int factor) {
+		Arrays.fill(out, 0, (width / factor) * (height / factor), 0);
+		if (dirtyX1 >= dirtyX0 && dirtyY1 >= dirtyY0) {
+			shrinkInto(out, factor, dirtyX0 / factor, dirtyY0 / factor, Math.min(width / factor - 1, dirtyX1 / factor),
+					Math.min(height / factor - 1, dirtyY1 / factor));
+		}
+	}
+
+	private void shrinkInto(int[] out, int factor, int x0, int y0, int x1, int y1) {
 		int ow = width / factor;
-		int oh = height / factor;
 		int n = factor * factor;
-		for (int y = 0; y < oh; y++) {
-			for (int x = 0; x < ow; x++) {
+		for (int y = y0; y <= y1; y++) {
+			for (int x = x0; x <= x1; x++) {
 				int a = 0;
 				int r = 0;
 				int g = 0;

@@ -354,7 +354,7 @@ public final class DollStudio {
 		if (factor == 1) {
 			System.arraycopy(r.color, 0, buffers[target], 0, w * h);
 		} else {
-			r.shrinkInto(buffers[target], factor);
+			r.shrinkDrawnInto(buffers[target], factor);
 		}
 		synchronized (lock) {
 			sizes[target][0] = w;

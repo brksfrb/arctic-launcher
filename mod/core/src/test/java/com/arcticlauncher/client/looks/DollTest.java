@@ -199,6 +199,41 @@ class DollTest {
 	}
 
 	@Test
+	void clearingAndShrinkingOnlyWhatWasDrawnGiveTheSamePicture() {
+		Doll.Outfit outfit = new Doll.Outfit();
+		outfit.skin = skin();
+		Raster r = new Raster(W, H);
+		r.scale = PX * 16f * 0.5f;
+		r.centerX = W / 2f;
+		r.centerY = H / 2f;
+		Doll doll = new Doll();
+		// Two pictures in a row into the same raster: nothing of the first is left in the second.
+		doll.draw(r, outfit, 1.2f, 0.3f, -1f);
+		r.clear();
+		doll.draw(r, outfit, 0f, 0f, -1f);
+		Raster fresh = new Raster(W, H);
+		fresh.scale = r.scale;
+		fresh.centerX = r.centerX;
+		fresh.centerY = r.centerY;
+		new Doll().draw(fresh, outfit, 0f, 0f, -1f);
+		assertTrue(Arrays.equals(fresh.color, r.color));
+		int[] whole = new int[(W / 2) * (H / 2)];
+		int[] drawnOnly = new int[(W / 2) * (H / 2)];
+		Arrays.fill(drawnOnly, 0xFF123456);
+		r.shrinkInto(whole, 2);
+		r.shrinkDrawnInto(drawnOnly, 2);
+		assertTrue(Arrays.equals(whole, drawnOnly));
+		r.clear();
+		r.shrinkDrawnInto(drawnOnly, 2);
+		for (int c : drawnOnly) {
+			assertEquals(0, c);
+		}
+		for (int c : r.color) {
+			assertEquals(0, c);
+		}
+	}
+
+	@Test
 	void shrinkingAveragesEachBlock() {
 		Raster r = new Raster(4, 2);
 		Arrays.fill(r.color, 0);
