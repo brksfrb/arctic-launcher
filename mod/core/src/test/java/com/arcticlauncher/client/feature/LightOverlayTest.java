@@ -224,6 +224,13 @@ class LightOverlayTest {
 		int scans;
 		int probes;
 		Object id = new Object();
+		/** The camera entity, when it isn't the player (null: the player's position). */
+		double[] viewer;
+		/** Busy time per block asked, to stand in for the game's real cost. */
+		long spinNanos;
+		/** Probes asked farther than this from the origin (x and z), counted to see the scan reach a new place. */
+		int farFrom = Integer.MAX_VALUE;
+		int farProbes;
 
 		@Override
 		public Object world() {
@@ -231,10 +238,24 @@ class LightOverlayTest {
 		}
 
 		@Override
+		public double[] viewer() {
+			return viewer;
+		}
+
+		@Override
 		public boolean canSpawn(int x, int y, int z) {
 			probes++;
+			if (Math.abs(x) > farFrom || Math.abs(z) > farFrom) {
+				farProbes++;
+			}
 			if (x == 0 && z == 0 && y == 64) {
 				scans++;
+			}
+			if (spinNanos > 0) {
+				long until = System.nanoTime() + spinNanos;
+				while (System.nanoTime() < until) {
+					// busy
+				}
 			}
 			return y == 64;
 		}
@@ -410,5 +431,112 @@ class LightOverlayTest {
 		settle(o, p, c);
 		assertTrue(o.reads() - reads >= cached, "everything read again");
 		assertEquals(LightOverlay.COLOR_GREEN, o.mesh().color[0]);
+	}
+
+	/** Every vertex of the mesh is within {@code range} (plus the block) of {@code v}, in world coordinates. */
+	private static void assertAround(LightOverlay.Mesh m, double[] v, int range) {
+		for (int i = 0; i < m.vertices; i++) {
+			double wx = m.originX + m.pos[i * 3];
+			double wz = m.originZ + m.pos[i * 3 + 2];
+			assertTrue(Math.abs(wx - v[0]) <= range + 1.5 && Math.abs(wz - v[2]) <= range + 1.5,
+					"vertex " + wx + "," + wz + " near viewer " + v[0] + "," + v[2]);
+		}
+	}
+
+	@Test
+	void theViewIsCenteredOnTheCameraEntityNotThePlayer() {
+		// Spectating a player or a replay camera: the draw is relative to the camera entity, so the scan is too.
+		World world = new World();
+		world.viewer = new double[] {-200.5, 64, 90.5};
+		com.arcticlauncher.client.config.ClientConfig c = config(8);
+		com.arcticlauncher.client.Platform p = platform(world, new double[] {0.5, 64, 0.5, 180, 0});
+		LightOverlay o = new LightOverlay();
+		settle(o, p, c);
+		assertTrue(o.mesh().vertices > 0);
+		assertEquals(-201, o.mesh().originX);
+		assertEquals(90, o.mesh().originZ);
+		assertAround(o.mesh(), world.viewer, 8);
+	}
+
+	@Test
+	void teleportDropsTheOldCellsAtOnceAndScansTheNewPlace() {
+		World world = new World();
+		com.arcticlauncher.client.config.ClientConfig c = config(8);
+		com.arcticlauncher.client.Platform p = platform(world, new double[] {0.5, 64, 0.5, 180, 0});
+		LightOverlay o = new LightOverlay();
+		settle(o, p, c);
+		assertTrue(o.mesh().vertices > 0, "cells shown before the teleport");
+		world.farFrom = 400;
+		double[] there = {500.5, 64, 500.5, 180, 0};
+		p = platform(world, there);
+		o.tick(p, c, false);
+		// The first tick there: nothing left at the old spot, and the new place is being read.
+		assertAround(o.mesh(), there, 8);
+		assertTrue(world.farProbes > 0, "scan started at the new place");
+		settle(o, p, c);
+		assertTrue(o.mesh().vertices > 0, "the new place is shown");
+		assertAround(o.mesh(), there, 8);
+	}
+
+	@Test
+	void fastFlightAtTheLowestRangeKeepsMarkingAroundTheViewer() {
+		// Elytra speed (3 blocks a tick) at the lowest range, with the world reads costing about what the game's do: the
+		// sections nearest the viewer are read first and every read finishes, so the ground under the viewer is marked
+		// most of the time and nothing is ever drawn out of range.
+		World world = new World();
+		world.spinNanos = 200;
+		com.arcticlauncher.client.config.ClientConfig c = config(LightOverlay.RANGES[0]);
+		LightOverlay o = new LightOverlay();
+		int shown = 0;
+		int ticks = 200;
+		for (int t = 0; t < ticks; t++) {
+			double[] at = {0.5 + 3 * t, 64, 0.5 + t, 180, 0};
+			o.tick(platform(world, at), c, false);
+			assertAround(o.mesh(), at, LightOverlay.RANGES[0]);
+			if (t >= ticks / 2 && o.mesh().vertices > 0) {
+				shown++;
+			}
+		}
+		assertTrue(shown >= ticks / 4, "marked on " + shown + " of the last " + ticks / 2 + " ticks");
+	}
+
+	/** Stone at y 63 under the tested spots; the test puts other blocks into the mob's space above it. */
+	private static final class FakeGrid implements SpawnSurface.Grid {
+		final java.util.Set<String> solidTop = new java.util.HashSet<>();
+		final java.util.Set<String> filled = new java.util.HashSet<>();
+		int boxQueries;
+
+		@Override
+		public boolean supports(int x, int y, int z) {
+			return solidTop.contains(x + "," + (y - 1) + "," + z);
+		}
+
+		@Override
+		public boolean roomFor(int x, int y, int z) {
+			boxQueries++;
+			// The mob is 1.95 tall: its box reaches into the block above its feet, not the one above that.
+			return !filled.contains(x + "," + y + "," + z) && !filled.contains(x + "," + (y + 1) + "," + z);
+		}
+	}
+
+	@Test
+	void glassStairsFencesAndSlabsAboveAFloorDoNotMakeASpot() {
+		FakeGrid g = new FakeGrid();
+		g.solidTop.add("0,63,0");
+		assertTrue(SpawnSurface.canStandAt(g, 0, 64, 0), "open floor");
+		// Glass (or a fence, ice, leaves, a top slab) sits in the block above the floor: the placement rule alone
+		// still says yes (the floor has a solid top), but the mob's box would be inside it.
+		g.filled.add("0,64,0");
+		assertTrue(!SpawnSurface.canStandAt(g, 0, 64, 0), "block in the feet cell");
+		g.filled.clear();
+		g.filled.add("0,65,0");
+		assertTrue(!SpawnSurface.canStandAt(g, 0, 64, 0), "ceiling one block too low");
+		g.filled.clear();
+		g.filled.add("0,66,0");
+		assertTrue(SpawnSurface.canStandAt(g, 0, 64, 0), "two blocks of room is enough");
+		// No floor: the box query isn't even asked (it's the expensive part).
+		int before = g.boxQueries;
+		assertTrue(!SpawnSurface.canStandAt(g, 5, 64, 5), "no floor");
+		assertEquals(before, g.boxQueries);
 	}
 }

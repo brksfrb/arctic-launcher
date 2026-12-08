@@ -92,6 +92,14 @@ public final class LightOverlay {
 		default Object world() {
 			return null;
 		}
+
+		/**
+		 * Where the view is: the camera entity's x, y, z (a spectated player or a replay camera, not always you), or
+		 * null for the local player's position. The scan and the mesh are centered here, as the draw is.
+		 */
+		default double[] viewer() {
+			return null;
+		}
 	}
 
 	/** Cells for {@link #build}: positions relative to the origin, three ints per cell. */
@@ -250,8 +258,12 @@ public final class LightOverlay {
 			return;
 		}
 		Probe probe = p.lightProbe();
-		double[] pos = p.position();
-		if (probe == null || pos == null) {
+		if (probe == null) {
+			return;
+		}
+		double[] view = probe.viewer();
+		double[] pos = view != null ? view : p.position();
+		if (pos == null) {
 			return;
 		}
 		Object w = probe.world();

@@ -2,12 +2,17 @@ package com.arcticlauncher.mod;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.feature.LightOverlay;
+import com.arcticlauncher.client.feature.SpawnSurface;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 //#if MC < 26.2
 import net.minecraft.world.entity.EntityType;
 //#endif
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.phys.AABB;
+//#if MC < 1.18
+import net.minecraft.world.phys.shapes.VoxelShape;
+//#endif
 //#if MC >= 1.20.5
 import net.minecraft.world.entity.SpawnPlacementTypes;
 //#else
@@ -58,18 +63,11 @@ public final class LightOverlayDraw {
 
 	private LightOverlayDraw() {}
 
-	/**
-	 * The world's light and spawn rules: the game's ON_GROUND placement test for a zombie (floor, space, liquids,
-	 * slabs, the world border...), and its light limits: from 1.18 block light at most the dimension's limit (0 in the
-	 * overworld), before it 7; the sky, dimmed by the time of day and weather, 7 or less.
-	 */
-	static final LightOverlay.Probe PROBE = new LightOverlay.Probe() {
+	/** Where a zombie can stand: the game's ON_GROUND placement test, then room for its box. */
+	private static final SpawnSurface.Grid GRID = new SpawnSurface.Grid() {
 		@Override
-		public boolean canSpawn(int x, int y, int z) {
+		public boolean supports(int x, int y, int z) {
 			Minecraft mc = Minecraft.getInstance();
-			if (mc.level == null) {
-				return false;
-			}
 			POS.set(x, y, z);
 			//#if MC >= 26.2
 			return SpawnPlacementTypes.ON_GROUND.isSpawnPositionOk(mc.level, POS, net.minecraft.world.entity.EntityTypes.ZOMBIE);
@@ -80,6 +78,44 @@ public final class LightOverlayDraw {
 			//#else
 			return NaturalSpawner.method_16404(net.minecraft.world.entity.SpawnPlacements$Type.ON_GROUND, mc.level, POS, EntityType.ZOMBIE);
 			//#endif
+		}
+
+		/**
+		 * The game's last check before a spawn: the mob's box touches no collision (a slab, a fence, glass or a
+		 * carpet-high block in its space). Blocks only, on every version (the game also counts boats and the like, which
+		 * would make spots flicker as they move). Liquids are already in the placement rule (feet and head).
+		 */
+		@Override
+		public boolean roomFor(int x, int y, int z) {
+			Minecraft mc = Minecraft.getInstance();
+			AABB box = new AABB(x + 0.5 - SpawnSurface.HALF_WIDTH, y, z + 0.5 - SpawnSurface.HALF_WIDTH, x + 0.5 + SpawnSurface.HALF_WIDTH,
+					y + SpawnSurface.HEIGHT, z + 0.5 + SpawnSurface.HALF_WIDTH);
+			//#if MC >= 1.18
+			// Yields only the shapes that touch the box.
+			return !mc.level.getBlockCollisions(null, box).iterator().hasNext();
+			//#elif MC >= 1.14
+			return mc.level.getBlockCollisions(null, box).allMatch(VoxelShape::isEmpty);
+			//#else
+			return mc.level.method_16384(null, box).allMatch(VoxelShape::isEmpty);
+			//#endif
+		}
+	};
+
+	/**
+	 * The world's light and spawn rules: where a zombie can stand ({@link #GRID}), and the game's light limits: from
+	 * 1.18 block light at most the dimension's limit (0 in the overworld), before it 7; the sky, dimmed by the time of
+	 * day and weather, 7 or less.
+	 */
+	static final LightOverlay.Probe PROBE = new LightOverlay.Probe() {
+		@Override
+		public boolean canSpawn(int x, int y, int z) {
+			return Minecraft.getInstance().level != null && SpawnSurface.canStandAt(GRID, x, y, z);
+		}
+
+		@Override
+		public double[] viewer() {
+			net.minecraft.world.entity.Entity e = Minecraft.getInstance().getCameraEntity();
+			return e == null ? null : new double[] {Compat.x(e), Compat.y(e), Compat.z(e)};
 		}
 
 		@Override
