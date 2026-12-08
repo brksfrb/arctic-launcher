@@ -137,4 +137,15 @@ class MenuKeyTest {
 				Lang.t("mods.drag_it_on_the_hud_screen_right_shift_to", "M"));
 		assertEquals("F9 → Friends → New round to start", Lang.t("social.right_shift_friends_new_round_to_start", "F9"));
 	}
+
+	@Test
+	void onlyCharacterKeysType() {
+		assertFalse(MenuKey.types("key.keyboard.right.shift"));
+		assertFalse(MenuKey.types("key.keyboard.f9"));
+		assertFalse(MenuKey.types("key.keyboard.left.control"));
+		assertFalse(MenuKey.types(null));
+		assertTrue(MenuKey.types("key.keyboard.m"));
+		assertTrue(MenuKey.types("key.keyboard.slash"));
+		assertTrue(MenuKey.types("key.keyboard.keypad.1"));
+	}
 }

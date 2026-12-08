@@ -176,6 +176,17 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
+        // Forge 1.20.x early loading window: old Intel drivers fail glGetString with no GL context.
+        pattern: r"(?is)No context is current.{0,3000}(?:fmlearlydisplay|DisplayWindow\.initRender)|(?:fmlearlydisplay|DisplayWindow\.initRender).{0,3000}No context is current",
+        explain: |_, _| {
+            Diagnosis::new(
+                "The graphics driver is too old for Forge's loading window",
+                "Forge's early loading window could not start because the graphics driver reported no OpenGL context (common with old Intel drivers). Update the GPU (Intel) driver, or set earlyWindowControl=false in the instance's config/fml.toml.",
+                Vec::new(),
+            )
+        },
+    },
+    Rule {
         pattern: r"OpenGL is not supported: Could not retrieve OpenGL functions",
         explain: |_, _| {
             Diagnosis::new(
@@ -605,6 +616,16 @@ const RULES: &[Rule] = &[
 fn missing_fabric_api_class(c: &regex::Captures, text: &str) -> Diagnosis {
     let class = c[1].replace('/', ".");
     let package = class.trim_start_matches("net.fabricmc.fabric.api.");
+    if package.starts_with("loot.v3.") {
+        // fabric-loot-api-v2 uses v3 without declaring it; older slimmed folders lack v3.
+        return Diagnosis::new(
+            "A Fabric API module was missing",
+            format!(
+                "{class} belongs to a Fabric API module that was left out when Arctic slimmed Fabric API. Fabric API is installed. Arctic restores the needed modules the next time you press Play."
+            ),
+            Vec::new(),
+        );
+    }
     let module = match package {
         p if p.starts_with("client.event.lifecycle.v1.")
             || p.starts_with("event.lifecycle.v1.") =>
@@ -2039,10 +2060,16 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         .lines()
         .find_map(|line| line.strip_prefix("[Arctic diagnostics] native fault: module="));
     let module = fault.map(|s| s.split(';').next().unwrap_or(s));
-    let mut title = module.map_or_else(
-        || "Minecraft crashed in native code".to_owned(),
-        |m| format!("Minecraft crashed in native code ({m})"),
-    );
+    // Windows found the process heap damaged. The module it stopped in only noticed the damage.
+    let heap = matched[1].eq_ignore_ascii_case("C0000374");
+    let mut title = match (heap, module) {
+        (false, None) => "Minecraft crashed in native code".to_owned(),
+        (false, Some(m)) => format!("Minecraft crashed in native code ({m})"),
+        (true, None) => "Minecraft crashed in native code (Windows heap corruption)".to_owned(),
+        (true, Some(m)) => {
+            format!("Minecraft crashed in native code (Windows heap corruption, {m})")
+        }
+    };
     let owner = fault.and_then(|f| f.split("; bundled mod=").nth(1));
     if let Some(owner) = owner {
         title.push_str(&format!(" — {owner}"));
@@ -2068,11 +2095,16 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     let owner_advice = owner
         .map(|o| format!("The DLL is bundled with {o}; update that mod or try without it. "))
         .unwrap_or_default();
+    let heap_advice = if heap {
+        "Windows stopped the game because native code damaged its memory (heap corruption, 0xC0000374). The library Windows stopped in is often not the one that did the damage. "
+    } else {
+        ""
+    };
     Some((
         Diagnosis::new(
             title,
             format!(
-                "{owner_advice}{advice} No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one."
+                "{heap_advice}{owner_advice}{advice} No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one."
             ),
             Vec::new(),
         ),
@@ -2303,6 +2335,67 @@ fn damaged_jar_diagnosis(text: &str, mods_dir: Option<&Path>) -> Option<(Diagnos
     None
 }
 
+/// A damaged game jar that the log doesn't name with an "error reading" line: the loader's
+/// remapping of the client jar, or a library class that can't be read from its (broken) jar.
+fn damaged_game_jar_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    static REMAPPING: OnceLock<Regex> = OnceLock::new();
+    static LIBRARY_CLASS: OnceLock<Regex> = OnceLock::new();
+    static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
+    let remapping = REMAPPING.get_or_init(|| {
+        Regex::new(r"(?i)error remapping game jars \[[^\]\r\n]*[/\\]versions[/\\][^\]\r\n]*\]")
+            .unwrap()
+    });
+    let library_class = LIBRARY_CLASS.get_or_init(|| {
+        Regex::new(
+            r"Failed to load class file for '((?:io\.netty|com\.mojang|net\.minecraft|org\.lwjgl|org\.apache|org\.slf4j|org\.joml|com\.google|it\.unimi|org\.objectweb|org\.spongepowered|net\.fabricmc\.(?:loader|tinyremapper))\.[\w.$]*)'",
+        )
+        .unwrap()
+    });
+    let broken_zip = BROKEN_ZIP.get_or_init(|| {
+        Regex::new(
+            r"(?i)\bZipException:[ \t]+(?:ZipFile[ \t]+)?(?:zip END header not found|invalid LOC header|invalid CEN header|zip file is empty)",
+        )
+        .unwrap()
+    });
+    let line_of = |at: usize| {
+        let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        head_of(text[start..].lines().next().unwrap_or(""), 2048).to_owned()
+    };
+    let (what, evidence) = if let Some(m) = remapping.find(text) {
+        // Fabric's remapper reads the client jar first; a bad manifest or zip means a bad download.
+        let reason = text.contains("invalid manifest format")
+            || text.contains("Incomplete remapped file")
+            || broken_zip.is_match(text)
+            || text.contains("ZipException");
+        if !reason {
+            return None;
+        }
+        ("Minecraft's own game file".to_owned(), line_of(m.start()))
+    } else if let Some(zip) = broken_zip.find(text)
+        && let Some(class) = library_class.captures(text)
+    {
+        (
+            format!("the game library holding {}", class[1].replace('/', ".")),
+            line_of(zip.start()),
+        )
+    } else {
+        return None;
+    };
+    Some((
+        Diagnosis {
+            repair: true,
+            ..Diagnosis::new(
+                "A game file was damaged",
+                format!(
+                    "Minecraft couldn't read {what}: a downloaded file is damaged. This is not a mod problem. Arctic will check the game's files and re-download the damaged one the next time you press Play."
+                ),
+                Vec::new(),
+            )
+        },
+        evidence,
+    ))
+}
+
 fn damaged_jar_location(path: &str, mods_dir: Option<&Path>) -> Option<(String, bool)> {
     // Logs can come from a different OS and can have their home directory redacted.
     let normalized = path.replace('\\', "/");
@@ -2352,6 +2445,9 @@ fn diagnose_rules(
         return Some(dependency);
     }
     if let Some(damaged) = damaged_jar_diagnosis(tail_of(text, MAX_TEXT), mods_dir) {
+        return Some(damaged);
+    }
+    if let Some(damaged) = damaged_game_jar_diagnosis(tail_of(text, MAX_TEXT)) {
         return Some(damaged);
     }
     if let Some(mismatch) = launchwrapper_java_mismatch(tail_of(text, MAX_TEXT)) {
@@ -3094,6 +3190,8 @@ pub struct Report {
 pub struct ReportRun<'a> {
     pub java: Option<&'a str>,
     pub diagnostics: Option<&'a ExitDiagnostics>,
+    /// The instance's enabled mod files, one per line (see `instance_mod_files`).
+    pub mods: Option<&'a str>,
 }
 
 /// Lines of the game log's end that are sent.
@@ -3313,7 +3411,7 @@ impl Report {
             crash_report,
             ReportRun {
                 java,
-                diagnostics: None,
+                ..Default::default()
             },
         )
     }
@@ -3462,6 +3560,15 @@ impl Report {
         if !mods.is_empty() {
             priority.push_str(&mod_inventory_section(&mods));
         }
+        // The loader's own list exists only for Fabric, and only once it got that far.
+        if let Some(files) = run.mods.filter(|files| !files.is_empty()) {
+            priority.push_str(&inventory_section(
+                "instance mods",
+                "file names",
+                files,
+                INSTANCE_MODS_BYTES,
+            ));
+        }
         if !mixin.is_empty() {
             priority.push_str("\n---- mixin failure context ----\n");
             priority.push_str(&scrub(&mixin, &own));
@@ -3581,7 +3688,7 @@ impl Report {
             title
         };
         Self {
-            launcher: env!("CARGO_PKG_VERSION").to_owned(),
+            launcher: crate::APP_VERSION.to_owned(),
             game: game.to_owned(),
             loader: loader.to_owned(),
             os: std::env::consts::OS.to_owned(),
@@ -3790,7 +3897,29 @@ pub(crate) fn compact_mod_inventory(output: &str, report: &str) -> String {
 /// Keep very large inventories complete within the existing 48 KB upload limit. Typical
 /// packs stay readable; exceptionally large packs carry a lossless gzip+base64 section.
 fn mod_inventory_section(mods: &str) -> String {
-    if mods.len() > 24 * 1024 {
+    inventory_section("full mod list", "id version", mods, 24 * 1024)
+}
+
+/// Readable size of the instance's mod file list; longer lists are sent compressed.
+const INSTANCE_MODS_BYTES: usize = 6 * 1024;
+
+/// The enabled mod jars in the instance's mods folder, one file name per line. Every loader and
+/// game version has this folder, also when the game died before its loader listed any mod.
+pub fn instance_mod_files(mods_dir: &Path) -> String {
+    let mut files: Vec<String> = std::fs::read_dir(mods_dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| !t.is_dir()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.to_ascii_lowercase().ends_with(".jar"))
+        .collect();
+    files.sort();
+    files.into_iter().map(|name| name + "\n").collect()
+}
+
+fn inventory_section(name: &str, what: &str, mods: &str, readable: usize) -> String {
+    if mods.len() > readable {
         use base64::Engine as _;
         use std::io::Write as _;
         let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -3798,12 +3927,12 @@ fn mod_inventory_section(mods: &str) -> String {
             && let Ok(bytes) = gzip.finish()
         {
             return format!(
-                "---- full mod list (gzip+base64; decoded lines are id version) ----\n{}\n",
+                "---- {name} (gzip+base64; decoded lines are {what}) ----\n{}\n",
                 base64::engine::general_purpose::STANDARD.encode(bytes)
             );
         }
     }
-    format!("---- full mod list (id version) ----\n{mods}")
+    format!("---- {name} ({what}) ----\n{mods}")
 }
 
 /// Deduplicate stderr/log/sidecar copies, preserving input method signatures and all target mixins.
@@ -4120,6 +4249,7 @@ pub fn exit_description(code: i32) -> String {
         0xC0000142 => "STATUS_DLL_INIT_FAILED",
         0xC0000135 => "STATUS_DLL_NOT_FOUND",
         0xC0000409 => "STATUS_STACK_BUFFER_OVERRUN / fail-fast",
+        0xC0000374 => "STATUS_HEAP_CORRUPTION / Windows heap corruption",
         0xCFFFFFFF => {
             "undocumented Windows exit code; hang termination or native failure, not enough evidence to distinguish"
         }
@@ -5564,6 +5694,33 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
     }
 
     #[test]
+    fn forge_early_window_no_context_beats_generic_exit_code() {
+        let text = "[main/INFO] [fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlydisplay\n\
+java.lang.IllegalStateException: No context is current\n\
+\tat org.lwjgl.opengl.GL.getCapabilities(GL.java:1)\n\
+\tat org.lwjgl.opengl.GL11C.glGetString(GL11C.java:1)\n\
+\tat net.minecraftforge.fml.earlydisplay.DisplayWindow.initRender(DisplayWindow.java:1)\n\
+exit code 1 (0x00000001)";
+        let d = diagnose(text).unwrap();
+        assert_eq!(
+            d.title,
+            "The graphics driver is too old for Forge's loading window"
+        );
+        assert!(d.detail.contains("earlyWindowControl=false"));
+        assert!(d.detail.contains("config/fml.toml"));
+        assert!(diagnose("No context is current\nexit code 1").is_none());
+    }
+
+    #[test]
+    fn forge_early_window_rule_needs_early_display_marker() {
+        let text = "java.lang.IllegalStateException: No context is current\n\
+\tat org.lwjgl.opengl.GL11C.glGetString(GL11C.java:1)\n\
+exit code 1 (0x00000001)";
+        let d = diagnose(text);
+        assert!(d.is_none_or(|d| !d.detail.contains("earlyWindowControl")));
+    }
+
+    #[test]
     fn oneconfig_download_failure_317() {
         let text = include_str!("../tests/fixtures/crash-317-oneconfig.log");
         let (d, matched) = diagnose_match(text, None).unwrap();
@@ -6372,6 +6529,41 @@ USERNAME=someone
         ] {
             assert!(damaged_jar_diagnosis(&report, None).is_none());
         }
+    }
+
+    #[test]
+    fn damaged_vanilla_jar_remap_failure_requests_repair() {
+        let log = "java.lang.RuntimeException: error remapping game jars [C:\\Users\\p\\AppData\\Local\\ArcticLauncher\\shared\\versions\\1.21.11\\1.21.11.jar]\nCaused by: java.io.IOException: invalid manifest format (line 35012)\n\tat java.base/java.util.jar.Manifest.read(Manifest.java:1)\n\tat net.fabricmc.loader.impl.lib.tinyremapper.MetaInfFixer.transform(MetaInfFixer.java:1)\nIncomplete remapped file found!\nFabric is preparing JARs on first launch\n";
+        let diagnosis = diagnose(log).unwrap();
+        assert_eq!(diagnosis.title, "A game file was damaged");
+        assert!(diagnosis.repair);
+        assert!(diagnosis.detail.contains("next time you press Play"));
+        // Other remap failures stay unclaimed.
+        assert!(
+            damaged_game_jar_diagnosis(
+                "error remapping game jars [/x/versions/1/1.jar]\nOutOfMemory"
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn damaged_library_jar_without_a_path_requests_repair() {
+        let log = "[main/ERROR]: Could not execute entrypoint stage 'main' due to errors, provided by 'fabric-recipe-api-v1'!\njava.lang.RuntimeException: Failed to load class file for 'io.netty.util.internal.shaded.org.jctools.queues.QueueProgressIndicators'\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getRawClassByteArray(KnotClassDelegate.java:1)\nCaused by: java.util.zip.ZipException: ZipFile invalid LOC header (bad signature)\n\tat java.base/java.util.zip.ZipFile$ZipFileInputStream.initDataOffset(ZipFile.java:1)\njava.lang.ExceptionInInitializerError\nCaused by: java.lang.NoClassDefFoundError: Could not initialize class io.netty.buffer.ByteBufUtil\n";
+        let diagnosis = diagnose(log).unwrap();
+        assert_eq!(diagnosis.title, "A game file was damaged");
+        assert!(diagnosis.repair);
+        assert!(!diagnosis.title.contains("different version"));
+        assert!(!diagnosis.detail.contains("different version"));
+    }
+
+    #[test]
+    fn slimmed_out_loot_v3_is_not_blamed_on_a_missing_fabric_api() {
+        let log = "[main/ERROR]: Minecraft has crashed!\nnet.fabricmc.loader.impl.FormattedException: java.lang.RuntimeException: Could not execute entrypoint stage 'main' due to errors, provided by 'example' at 'example.Main'!\nCaused by: java.lang.NoClassDefFoundError: net/fabricmc/fabric/api/loot/v3/LootTableEvents\n    at example.Main.onInitialize(Main.java:1)\nCaused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.loot.v3.LootTableEvents";
+        let diagnosis = diagnose(log).unwrap();
+        assert!(!diagnosis.detail.contains("missing or too old"));
+        assert!(!diagnosis.title.contains("needs Fabric API"));
+        assert!(diagnosis.detail.contains("Arctic restores"));
     }
 
     #[test]
@@ -7245,6 +7437,22 @@ Caused by: java.lang.RuntimeException: java.lang.ClassNotFoundException: [Ljava.
     }
 
     #[test]
+    fn arctic_proxy_hook_target_missing_on_fabric_1_20_is_not_blamed_on_networking_api() {
+        // Crashes 806/857: Connection.connect (method_52271) does not exist on 1.20 (1.20.1 and later have it).
+        let text = "[main/INFO] (FabricLoader) Loading Minecraft 1.20 with Fabric Loader 0.16.10
+[main/INFO] (FabricLoader) Loading 40 mods: arctic@0.6.15, fabric-networking-api-v1@4.0.9+1.20
+[main/ERROR] (FabricLoader/Mixin) Mixin apply for mod arctic failed arctic.mixins.json:ConnectionProxyMixin from mod arctic -> net.minecraft.class_2535: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException @WrapOperation annotation on arctic$proxyHandshake could not find any targets matching 'method_52271' in net.minecraft.class_2535. Using refmap arctic.refmap.json
+org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: @WrapOperation annotation on arctic$proxyHandshake could not find any targets matching 'method_52271' in net.minecraft.class_2535 [PREINJECT Applicator Phase -> arctic.mixins.json:ConnectionProxyMixin from mod arctic -> Prepare Injections -> handler$zzz000$arctic$proxyHandshake]
+    at org.spongepowered.asm.mixin.transformer.MixinApplicatorStandard.apply(MixinApplicatorStandard.java:300)
+    at net.fabricmc.fabric.mixin.networking.client.ClientConnectionMixin (fabric-networking-api-v1.mixins.json)";
+        let d = diagnose(text).unwrap();
+        assert_eq!(d.mods, ["arctic"], "{d:?}");
+        assert!(!d.title.contains("networking"), "{d:?}");
+        assert!(d.title.contains("proxy hook"), "{d:?}");
+        assert!(d.detail.contains("launcher bug"), "{d:?}");
+    }
+
+    #[test]
     fn forge_295_mixin_owner_wins_over_triggering_mods() {
         let failure = "org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError
 Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Redirector superbaddon$modifyExplosionKnockbackForce(Lnet/minecraft/world/entity/LivingEntity;D)D in superbaddon.mixins.json:CustomExplosionMixin failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap superbaddon.refmap.json";
@@ -7539,6 +7747,45 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert!(report.log.contains("other.json:OtherItemMixin"));
         assert!(report.log.len() < 48 * 1024);
         assert!(!report.log.contains("Launched Version 26.3"));
+    }
+
+    #[test]
+    fn reports_list_the_instance_mod_files_for_any_loader() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["b-mod-1.2.3.4.jar", "A-forge-1.8.9.JAR", "off.jar.disabled"] {
+            std::fs::write(dir.path().join(name), []).unwrap();
+        }
+        std::fs::create_dir(dir.path().join("folder.jar")).unwrap();
+        let files = instance_mod_files(dir.path());
+        assert_eq!(files, "A-forge-1.8.9.JAR\nb-mod-1.2.3.4.jar\n");
+        assert_eq!(instance_mod_files(&dir.path().join("missing")), "");
+
+        // A Forge 1.8.9 game that died without printing anything still names its mods.
+        let build = |mods| {
+            Report::build_with_run(
+                "1.8.9",
+                "Forge",
+                "unknown",
+                &[],
+                &[],
+                None,
+                ReportRun {
+                    mods,
+                    ..Default::default()
+                },
+            )
+        };
+        let log = build(Some(files.as_str())).log;
+        assert!(log.contains(&format!("---- instance mods (file names) ----\n{files}")));
+        assert!(!build(Some("")).log.contains("instance mods"));
+        assert!(!build(None).log.contains("instance mods"));
+
+        let many: String = (0..400).map(|i| format!("mod-{i}-1.0.0.jar\n")).collect();
+        let log = build(Some(many.as_str())).log;
+        assert!(
+            log.contains("---- instance mods (gzip+base64; decoded lines are file names) ----")
+        );
+        assert!(log.len() < 48 * 1024);
     }
 
     #[test]
@@ -7874,7 +8121,15 @@ mod native_tests {
     fn native_modules_and_existing_crash_documents() {
         for code in [0xC0000005u32, 0xC0000409, 0xC0000374, 0xC000001D] {
             let text = format!("exit code {} (0x{code:08X})", code as i32);
-            assert!(diagnose(&text).unwrap().title.contains("native code"));
+            let d = diagnose(&text).unwrap();
+            assert!(d.title.contains("native code"));
+            let heap = code == 0xC0000374;
+            assert_eq!(d.title.contains("Windows heap corruption"), heap);
+            assert_eq!(d.detail.contains("heap corruption, 0xC0000374"), heap);
+            assert_eq!(
+                exit_description(code as i32).contains("STATUS_HEAP_CORRUPTION"),
+                heap
+            );
             for (module, advice) in [
                 ("nvoglv64.dll", "graphics driver"),
                 ("atio6axx.dll", "graphics driver"),

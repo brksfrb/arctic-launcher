@@ -341,12 +341,26 @@ pub fn gallery_in_collection(
     category: &str,
     offset: usize,
 ) -> Result<GalleryPage> {
-    let sort = match sort {
+    let sort = sort_param(sort);
+    let q = percent_encode_query(query);
+    get(
+        &format!(
+            "{base}/v1/gallery?sort={sort}&q={q}&category={category}&offset={offset}&limit={GALLERY_PAGE}"
+        ),
+        None,
+    )
+}
+
+fn sort_param(sort: GallerySort) -> &'static str {
+    match sort {
         GallerySort::Popular => "popular",
         GallerySort::New => "new",
-    };
-    // Percent-encode the UTF-8 bytes of everything but letters and digits.
-    let q: String = query
+    }
+}
+
+/// Percent-encode the UTF-8 bytes of everything but ASCII letters and digits.
+fn percent_encode_query(query: &str) -> String {
+    query
         .trim()
         .bytes()
         .map(|b| {
@@ -356,13 +370,98 @@ pub fn gallery_in_collection(
                 format!("%{b:02X}")
             }
         })
-        .collect();
-    get(
-        &format!(
-            "{base}/v1/gallery?sort={sort}&q={q}&category={category}&offset={offset}&limit={GALLERY_PAGE}"
-        ),
-        None,
-    )
+        .collect()
+}
+
+/// A cape shared to the community cape gallery.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CapeGalleryItem {
+    pub id: String,
+    pub name: String,
+    /// Texture hash.
+    pub texture: String,
+    pub author: String,
+    #[serde(default)]
+    pub downloads: i64,
+    #[serde(default)]
+    pub created: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct CapeGalleryPage {
+    pub items: Vec<CapeGalleryItem>,
+    pub total: i64,
+}
+
+/// What the server answered to a shared cape.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct CapeShared {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub texture: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub pending: bool,
+}
+
+/// Source image when sharing a cape to the gallery.
+pub enum CapeShareSource<'a> {
+    /// PNG or animated GIF file bytes (`png` field in JSON).
+    Bytes(&'a [u8]),
+    /// Existing cape texture hash already stored on the cosmetics server (`hash` field).
+    Hash(&'a str),
+}
+
+/// Browse the community cape gallery (`Ok(None)` when an older server answers 404).
+pub fn cape_gallery(
+    base: &str,
+    sort: GallerySort,
+    query: &str,
+    offset: usize,
+) -> Result<Option<CapeGalleryPage>> {
+    let sort = sort_param(sort);
+    let q = percent_encode_query(query);
+    let url =
+        format!("{base}/v1/cape-gallery?sort={sort}&q={q}&offset={offset}&limit={GALLERY_PAGE}");
+    let mut resp = agent()
+        .get(&url)
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()?;
+    let status = resp.status().as_u16();
+    if status == 404 {
+        return Ok(None);
+    }
+    if !(200..300).contains(&status) {
+        return Err(Error::Other(server_error(&mut resp, status)));
+    }
+    Ok(Some(
+        resp.body_mut().with_config().limit(MAX_BYTES).read_json()?,
+    ))
+}
+
+/// Count a use of a gallery cape and get its texture hash.
+pub fn cape_gallery_use(base: &str, id: &str) -> Result<String> {
+    #[derive(Deserialize)]
+    struct Used {
+        texture: String,
+    }
+    let mut resp = agent()
+        .post(&format!("{base}/v1/cape-gallery/{}/use", url_segment(id)))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .send_json(serde_json::json!({}))?;
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(Error::Other(server_error(&mut resp, status)));
+    }
+    let used: Used = resp.body_mut().with_config().limit(MAX_BYTES).read_json()?;
+    Ok(used.texture)
 }
 
 /// Count a use of a gallery skin and get its texture hash.
@@ -463,17 +562,49 @@ pub fn gallery_share(
     variant: Variant,
     name: &str,
 ) -> std::result::Result<GalleryShared, GalleryShareError> {
+    send_gallery_share(
+        &format!("{base}/v1/gallery"),
+        token,
+        serde_json::json!({
+            "png": STANDARD.encode(png),
+            "model": variant.api_name(),
+            "name": name,
+        }),
+    )
+}
+
+/// Share a PNG/GIF cape or an existing custom cape hash to the community cape gallery.
+pub fn cape_gallery_share(
+    base: &str,
+    token: &str,
+    source: CapeShareSource<'_>,
+    name: &str,
+) -> std::result::Result<CapeShared, GalleryShareError> {
+    let payload = match source {
+        CapeShareSource::Bytes(bytes) => serde_json::json!({
+            "png": STANDARD.encode(bytes),
+            "name": name,
+        }),
+        CapeShareSource::Hash(hash) => serde_json::json!({
+            "hash": hash,
+            "name": name,
+        }),
+    };
+    send_gallery_share(&format!("{base}/v1/cape-gallery"), token, payload)
+}
+
+fn send_gallery_share<T: serde::de::DeserializeOwned + Default>(
+    url: &str,
+    token: &str,
+    payload: serde_json::Value,
+) -> std::result::Result<T, GalleryShareError> {
     let mut resp = agent()
-        .post(&format!("{base}/v1/gallery"))
+        .post(url)
         .header("Authorization", &format!("Bearer {token}"))
         .config()
         .http_status_as_error(false)
         .build()
-        .send_json(serde_json::json!({
-            "png": STANDARD.encode(png),
-            "model": variant.api_name(),
-            "name": name,
-        }))?;
+        .send_json(payload)?;
     let status = resp.status().as_u16();
     let body = resp
         .body_mut()
@@ -514,10 +645,50 @@ pub struct GalleryStatus {
 
 /// The review state of a skin you shared (404 for anyone else's or a missing one).
 pub fn gallery_status(base: &str, token: &str, id: &str) -> Result<GalleryStatus> {
-    get(
+    get_authed_status(
         &format!("{base}/v1/gallery/{}/status", url_segment(id)),
-        Some(token),
+        token,
     )
+}
+
+/// The review state of a cape you shared (404 for anyone else's or a missing one).
+pub fn cape_gallery_status(base: &str, token: &str, id: &str) -> Result<GalleryStatus> {
+    get_authed_status(
+        &format!("{base}/v1/cape-gallery/{}/status", url_segment(id)),
+        token,
+    )
+}
+
+fn get_authed_status(url: &str, token: &str) -> Result<GalleryStatus> {
+    let mut resp = agent()
+        .get(url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()?;
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(Error::Other(server_error(&mut resp, status)));
+    }
+    Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
+}
+
+/// Remove a pending, live, or rejected cape that you uploaded.
+pub fn cape_gallery_delete(base: &str, token: &str, id: &str) -> Result<()> {
+    let mut resp = agent()
+        .delete(&format!("{base}/v1/cape-gallery/{}", url_segment(id)))
+        .header("Authorization", &format!("Bearer {token}"))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()?;
+    let status = resp.status().as_u16();
+    if (200..300).contains(&status) {
+        Ok(())
+    } else {
+        Err(Error::Other(server_error(&mut resp, status)))
+    }
 }
 
 /// Send the optional "how did you hear about us?" answer from setup: just the answer (and, for
@@ -548,10 +719,14 @@ pub struct SharedLog<'a> {
 }
 
 /// Send a log to the staff; the answer is the short code the player gives in their ticket.
+/// An empty log is never sent: the staff would get a code that shows nothing.
 pub fn send_log(base: &str, log: &SharedLog) -> Result<String> {
     #[derive(Deserialize)]
     struct Sent {
         code: String,
+    }
+    if log.log.trim().is_empty() {
+        return Err(Error::Other("the log is empty, nothing was sent".into()));
     }
     let sent: Sent = post(
         &format!("{base}/v1/logs"),
@@ -667,7 +842,7 @@ pub fn send_suggestion(base: &str, suggestion: &Suggestion) -> Result<Option<Sug
             "kind": suggestion.kind,
             "text": suggestion.text,
             "contact": suggestion.contact,
-            "launcher": env!("CARGO_PKG_VERSION"),
+            "launcher": crate::APP_VERSION,
             "os": std::env::consts::OS,
             "log": suggestion.log,
         }))?;
@@ -687,8 +862,23 @@ pub fn send_suggestion(base: &str, suggestion: &Suggestion) -> Result<Option<Sug
 
 /// Report a gallery skin (hidden after several reports).
 pub fn gallery_report(base: &str, token: &str, id: &str) -> Result<()> {
+    post_report(
+        &format!("{base}/v1/gallery/{}/report", url_segment(id)),
+        token,
+    )
+}
+
+/// Report a gallery cape (hidden after several reports).
+pub fn cape_gallery_report(base: &str, token: &str, id: &str) -> Result<()> {
+    post_report(
+        &format!("{base}/v1/cape-gallery/{}/report", url_segment(id)),
+        token,
+    )
+}
+
+fn post_report(url: &str, token: &str) -> Result<()> {
     let mut resp = agent()
-        .post(&format!("{base}/v1/gallery/{}/report", url_segment(id)))
+        .post(url)
         .header("Authorization", &format!("Bearer {token}"))
         .config()
         .http_status_as_error(false)
@@ -1518,6 +1708,22 @@ pub fn cape_frames(width: u32, height: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn an_empty_log_is_never_sent() {
+        for log in ["", "  \n\t\n"] {
+            let shared = super::SharedLog {
+                launcher: "0.0.0",
+                game: "1.8.9",
+                os: "linux",
+                source: "Minecraft 1.8.9",
+                log,
+            };
+            // The base is unreachable: an attempt to send would fail with a network error instead.
+            let err = super::send_log("http://127.0.0.1:9", &shared).unwrap_err();
+            assert!(err.to_string().contains("the log is empty"), "{err}");
+        }
+    }
+
+    #[test]
     fn a_refused_sign_in_is_not_asked_again_at_once() {
         let who = "https://example.invalid|test-account";
         assert_eq!(cooling_down(who), None);
@@ -2268,5 +2474,137 @@ mod tests {
         );
         let (base, _) = one_reply(404, r#"{"error":"not found"}"#);
         assert!(gallery_status(&base, "tok", "nope").is_err());
+    }
+
+    #[test]
+    fn cape_gallery_browses_pages_and_returns_none_on_old_server_404() {
+        let (base, seen) = one_reply(
+            200,
+            r#"{"items":[{"id":"c1","name":"Ice Wing","texture":"9a4c1e0f3b7d5a2c8e6f1d0b4c3a5e7f9d1b2c3a","author":"Notch","downloads":12,"created":1764700000}],"total":60}"#,
+        );
+        let page = cape_gallery(&base, GallerySort::New, "Ice _%", 48)
+            .unwrap()
+            .expect("cape gallery present");
+        assert_eq!(page.total, 60);
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].name, "Ice Wing");
+        assert_eq!(page.items[0].downloads, 12);
+        assert_eq!(page.items[0].created, 1764700000);
+        let request = seen.recv().unwrap();
+        assert!(
+            request.starts_with("GET /v1/cape-gallery?sort=new&q=Ice%20%5F%25&offset=48&limit=48 "),
+            "{request}"
+        );
+
+        let (base, _) = one_reply(404, r#"{"error":"not found"}"#);
+        assert_eq!(
+            cape_gallery(&base, GallerySort::Popular, "", 0).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn cape_gallery_use_counts_and_surfaces_not_found() {
+        let (base, seen) = one_reply(200, r#"{"texture":"9a4c"}"#);
+        assert_eq!(cape_gallery_use(&base, "c1").unwrap(), "9a4c");
+        let request = seen.recv().unwrap();
+        assert!(
+            request.starts_with("POST /v1/cape-gallery/c1/use "),
+            "{request}"
+        );
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body, serde_json::json!({}));
+
+        let (base, _) = one_reply(404, r#"{"error":"not found"}"#);
+        let err = cape_gallery_use(&base, "missing").unwrap_err().to_string();
+        assert!(err.contains("not found"), "{err}");
+    }
+
+    #[test]
+    fn cape_gallery_share_supports_bytes_hash_and_errors() {
+        let (base, seen) = one_reply(
+            200,
+            r#"{"id":"c1","name":"Ice Wing","texture":"9a4c","author":"Notch","pending":true}"#,
+        );
+        let shared = cape_gallery_share(
+            &base,
+            "tok",
+            CapeShareSource::Bytes(b"gifbytes"),
+            "Ice Wing",
+        )
+        .expect("shared bytes");
+        assert_eq!((shared.id.as_str(), shared.pending), ("c1", true));
+        let request = seen.recv().unwrap();
+        assert!(request.starts_with("POST /v1/cape-gallery "), "{request}");
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["name"], "Ice Wing");
+        assert_eq!(body["png"], STANDARD.encode(b"gifbytes"));
+        assert!(body.get("model").is_none());
+
+        let (base, seen) = one_reply(
+            200,
+            r#"{"id":"c2","name":"Frost","texture":"deadbeef","author":"Notch","pending":true}"#,
+        );
+        let shared = cape_gallery_share(&base, "tok", CapeShareSource::Hash("deadbeef"), "Frost")
+            .expect("shared hash");
+        assert_eq!(shared.id, "c2");
+        let request = seen.recv().unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["hash"], "deadbeef");
+        assert!(body.get("png").is_none());
+
+        let (base, _) = one_reply(
+            400,
+            r#"{"error":"name already used","code":"name_already_used"}"#,
+        );
+        let err =
+            cape_gallery_share(&base, "tok", CapeShareSource::Bytes(b"x"), "Ice Wing").unwrap_err();
+        assert!(
+            matches!(err, GalleryShareError::Refused { code, .. } if code == "name_already_used")
+        );
+
+        let (base, _) = one_reply(401, r#"{"error":"sign in first"}"#);
+        let err =
+            cape_gallery_share(&base, "bad", CapeShareSource::Bytes(b"x"), "Ice Wing").unwrap_err();
+        assert_eq!(err.to_string(), "Arctic: sign in first");
+    }
+
+    #[test]
+    fn cape_gallery_status_report_and_delete_round_trip() {
+        let (base, seen) = one_reply(200, r#"{"id":"c1","name":"Ice Wing","status":"pending"}"#);
+        let status = cape_gallery_status(&base, "tok", "c1").unwrap();
+        assert_eq!(status.status, ReviewState::Pending);
+        assert!(
+            seen.recv()
+                .unwrap()
+                .starts_with("GET /v1/cape-gallery/c1/status ")
+        );
+
+        let (base, seen) = one_reply(200, r#"{"reported":true}"#);
+        cape_gallery_report(&base, "tok", "c1").unwrap();
+        assert!(
+            seen.recv()
+                .unwrap()
+                .starts_with("POST /v1/cape-gallery/c1/report ")
+        );
+
+        let (base, seen) = one_reply(200, r#"{"deleted":true}"#);
+        cape_gallery_delete(&base, "tok", "c1").unwrap();
+        assert!(
+            seen.recv()
+                .unwrap()
+                .starts_with("DELETE /v1/cape-gallery/c1 ")
+        );
+
+        let (base, _) = one_reply(401, r#"{"error":"sign in first"}"#);
+        assert_eq!(
+            cape_gallery_report(&base, "bad", "c1")
+                .unwrap_err()
+                .to_string(),
+            "Arctic: sign in first"
+        );
     }
 }

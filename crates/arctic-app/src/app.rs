@@ -18,7 +18,7 @@ use arctic_core::launch::logparse::{Level, LogLine};
 use arctic_core::profiles::ProfileStore;
 use arctic_core::settings::{Settings, ThemeMode};
 use arctic_core::storage::DataDirs;
-use arctic_core::update::UpdateInfo;
+use arctic_core::update::{UpdateChannel, UpdateInfo};
 use arctic_core::versions::{self, VersionManifest};
 use eframe::egui;
 
@@ -179,6 +179,9 @@ pub struct ArcticApp {
     /// Instances tab state (pages, mod browser, create dialog).
     pub(crate) inst: InstancesUi,
     pub(crate) update: UpdateState,
+    /// Whether the active account may pick the internal update channel: the account id asked
+    /// about, and the answer (`None` while asking or when the server couldn't be reached).
+    pub(crate) internal_channel: Option<(String, Option<bool>)>,
     /// The required-update overlay's countdown (while one is pending).
     pub(crate) required_prompt: Option<crate::ui::RequiredPrompt>,
     /// "What's new" after an update, once its notes arrived.
@@ -318,7 +321,11 @@ impl ArcticApp {
         let update =
             if data.settings.check_updates_on_start && !arctic_core::update::managed_by_flatpak() {
                 // Once the window is up, so the check doesn't slow down opening the launcher.
-                tasks.check_update_after(data.settings.update_channel, START_UPDATE_CHECK_DELAY);
+                tasks.check_update_after(
+                    data.settings.update_channel,
+                    data.accounts.active().cloned(),
+                    START_UPDATE_CHECK_DELAY,
+                );
                 UpdateState::Checking
             } else {
                 UpdateState::Idle
@@ -396,6 +403,7 @@ impl ArcticApp {
             profile_dialog: ProfileDialog::Closed,
             inst: InstancesUi::default(),
             update,
+            internal_channel: None,
             required_prompt: None,
             whats_new: None,
             toasts,
@@ -464,6 +472,15 @@ impl ArcticApp {
 
     fn updated_toast(&mut self) {
         let current = arctic_core::APP_VERSION;
+        if arctic_core::update::is_internal_build() {
+            // No GitHub release page to point at.
+            self.toasts.push(
+                Kind::Success,
+                tf!("tasks.updated_to_arctic_launcher", current = current),
+                String::new(),
+            );
+            return;
+        }
         self.toasts.push_with_action(
             Kind::Success,
             tf!("tasks.updated_to_arctic_launcher", current = current),
@@ -1349,7 +1366,16 @@ impl ArcticApp {
             | Event::GalleryTaken(..)
             | Event::GalleryDone(..)
             | Event::GalleryShared(..)
-            | Event::GalleryReview(..)) => self.on_skins_event(e),
+            | Event::GalleryReview(..)
+            | Event::CapeGallery(..)
+            | Event::CapeGalleryTextures(..)
+            | Event::CapeGalleryTaken(..)
+            | Event::CapeGalleryReported(..)
+            | Event::CapeGalleryShared(..)
+            | Event::CapeGalleryReview(..)
+            | Event::CapePngSaved(..)
+            | Event::CapeMakerFile(..)
+            | Event::CapeMakerBuilt(..)) => self.on_skins_event(e),
             Event::CrashReportSent(result) => match result {
                 Ok(()) => self.toasts.push(
                     Kind::Success,
@@ -1366,12 +1392,55 @@ impl ArcticApp {
             }
             Event::LogSent(result) => self.on_log_sent(result, ctx),
             Event::UpdateChecked(result) => self.on_update_checked(result),
+            Event::InternalChannel(id, allowed) => self.on_internal_channel(id, allowed),
             Event::ProxyTested(proxy, result) => self.on_proxy_tested(proxy, result),
             Event::UpdateInstalled(result) => self.on_update_installed(result),
             // The update thread installed one while the launcher was open.
             Event::UpdateApplied(required) => self.update = UpdateState::Installed { required },
             Event::ReleaseNotes(result) => self.on_release_notes(result),
         }
+    }
+
+    /// Ask once per launch, and again when the active account changes, whether it may use the
+    /// internal update channel (the settings offer it only then).
+    fn probe_internal_channel(&mut self) {
+        if arctic_core::update::managed_by_flatpak() {
+            return;
+        }
+        let Some(account) = self.accounts.active() else {
+            return;
+        };
+        if self
+            .internal_channel
+            .as_ref()
+            .is_some_and(|(id, _)| id == &account.id)
+        {
+            return;
+        }
+        self.internal_channel = Some((account.id.clone(), None));
+        self.tasks.probe_internal_channel(account.clone());
+    }
+
+    fn on_internal_channel(&mut self, id: String, allowed: Option<bool>) {
+        let Some((asked, answer)) = &mut self.internal_channel else {
+            return;
+        };
+        if *asked != id {
+            return;
+        }
+        *answer = allowed;
+        // Lost the tester role (or another account): quietly back on stable.
+        if allowed == Some(false) && self.settings.update_channel == UpdateChannel::Internal {
+            log::info!("internal updates aren't available to this account; channel set to stable");
+            self.settings.update_channel = UpdateChannel::Stable;
+            self.persist_settings();
+        }
+    }
+
+    /// The settings offer the internal channel.
+    pub(crate) fn internal_channel_offered(&self) -> bool {
+        self.settings.update_channel == UpdateChannel::Internal
+            || matches!(self.internal_channel, Some((_, Some(true))))
     }
 
     fn on_update_checked(&mut self, result: Result<Option<UpdateInfo>, String>) {
@@ -1502,6 +1571,7 @@ impl eframe::App for ArcticApp {
             self.purge_world_trash();
         }
         ctx.request_repaint_after(WORLD_PURGE_EVERY.saturating_sub(self.world_purge_at.elapsed()));
+        self.probe_internal_channel();
         crate::auto_update::sync(
             self.settings.auto_install_updates,
             self.settings.restart_hidden_for_updates,
@@ -1570,7 +1640,7 @@ impl eframe::App for ArcticApp {
             let tab = match std::env::var("ARCTIC_DEVSHOT_PAGE").as_deref() {
                 Ok("app-settings") => Some(Tab::Settings),
                 Ok("about") => Some(Tab::About),
-                Ok("skins" | "gallery") => Some(Tab::Skins),
+                Ok("skins" | "gallery" | "cape-gallery" | "capes-gallery") => Some(Tab::Skins),
                 _ => None,
             };
             if let Some(tab) = tab.filter(|t| *t != self.tab) {

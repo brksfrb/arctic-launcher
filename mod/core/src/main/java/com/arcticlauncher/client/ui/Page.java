@@ -2,6 +2,7 @@ package com.arcticlauncher.client.ui;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Keys;
+import com.arcticlauncher.client.MenuKey;
 import com.arcticlauncher.client.gfx.Backdrop;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
@@ -264,7 +265,13 @@ public abstract class Page {
 				focusNext();
 				return true;
 			}
-			// Typing (the menu key is just a key here: it types, and never opens the menu).
+			// A menu key that types (a rebound "M") just types here. One that doesn't (Right Shift)
+			// would otherwise be dead while a field has the keyboard, and typing "/" at the same
+			// moment focuses the search, leaving the menu with no way to close it.
+			if (key == Keys.MENU && !MenuKey.types(MenuKey.current())) {
+				focus(null);
+				return menuKey();
+			}
 			return focused.keyPressed(key);
 		}
 		if (key == Keys.TAB) {

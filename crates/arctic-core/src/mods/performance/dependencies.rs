@@ -149,12 +149,20 @@ fn install_missing(
     let mods_dir = game_dir.join("mods");
     let current = ModIndex::load(&index_path(game_dir))?;
     let existing = mods::installed_projects(&current, &mods_dir);
-    let (mut plan, mut failed) = mods::plan_many(
+    let (mut plan, mut failed, dropped) = mods::plan_many(
         &[project],
         game_version,
         LoaderKind::Fabric,
         &existing,
         &mods_dir,
+    );
+    mods::apply_dropped(
+        &dropped,
+        game_version,
+        &mods_dir,
+        &index_path(game_dir),
+        progress,
+        true,
     );
     if let Some((_, error)) = failed.pop() {
         return Err(error);

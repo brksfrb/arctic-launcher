@@ -86,8 +86,8 @@ fn move_to(ctx: &Ctx, folder: &str) -> Result<i32> {
     if let Some(why) = location::check_move(&from, &to) {
         return Err(Error::Other(why));
     }
-    match location::inspect(&to) {
-        Target::Empty => {}
+    match location::inspect_for(&to, &from) {
+        Target::Empty | Target::Resumable => {}
         Target::ArcticData => {
             return Err(Error::Other(format!(
                 "{} already has Arctic's files: `arctic storage use` it instead",
@@ -98,7 +98,7 @@ fn move_to(ctx: &Ctx, folder: &str) -> Result<i32> {
             return Err(Error::Other(format!(
                 "{} has other things in it: pick an empty folder, like {}",
                 to.display(),
-                to.join("Arctic Launcher").display()
+                to.join(arctic_core::storage::DIR_NAME).display()
             )));
         }
     }

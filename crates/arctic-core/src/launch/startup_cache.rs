@@ -119,8 +119,10 @@ pub fn flags(
     game_version: &str,
     java_major: u32,
     keep_classes: bool,
+    loader: Option<crate::loaders::LoaderKind>,
 ) -> Vec<String> {
-    if java_major < 17 {
+    // A jar left in mods/ by an earlier loader (a Fabric one on NeoForge) is never an agent here.
+    if java_major < 17 || !crate::arctic_mod::agent_allowed(loader, game_version) {
         return Vec::new();
     }
     // The client's jar is also a Java agent: it makes class loading take turns (so loading ahead
@@ -134,7 +136,12 @@ pub fn flags(
     // starts: put it in again, and without the agent if that doesn't help either.
     if !crate::arctic_mod::jar_usable(&agent) {
         log::warn!("{} is damaged; writing it again", agent.display());
-        if crate::arctic_mod::rewrite(&mods, game_version).is_err()
+        if crate::arctic_mod::rewrite(
+            &mods,
+            game_version,
+            loader == Some(crate::loaders::LoaderKind::Forge),
+        )
+        .is_err()
             || !crate::arctic_mod::jar_usable(&agent)
         {
             return Vec::new();
@@ -220,15 +227,55 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_agent_is_for_fabric_quilt_and_forge_189_only() {
+        use crate::loaders::LoaderKind::{Fabric, Forge, NeoForge, Quilt};
+        let with_jar = |version: &str, loader| {
+            let dir = tempfile::tempdir().unwrap();
+            let mods = dir.path().join("mods");
+            fs::create_dir_all(&mods).unwrap();
+            fs::write(mods.join(crate::arctic_mod::FILE_NAME), b"jar").unwrap();
+            let flags = flags(dir.path(), version, 25, false, loader);
+            // Whatever was in mods/ is never replaced by a Fabric jar on the wrong loader.
+            let len = fs::metadata(mods.join(crate::arctic_mod::FILE_NAME))
+                .unwrap()
+                .len();
+            (flags, len)
+        };
+        for loader in [None, Some(Fabric), Some(Quilt)] {
+            assert!(with_jar("1.21.1", loader).0[0].starts_with("-javaagent:"));
+        }
+        // Forge 1.8.9 is allowed one, but its jar has no Premain-Class, so there is nothing to
+        // attach; the damaged-jar rewrite puts the Forge build back, not the Fabric one.
+        assert!(crate::arctic_mod::agent_allowed(Some(Forge), "1.8.9"));
+        let forge = tempfile::tempdir().unwrap();
+        crate::arctic_mod::sync_forge(forge.path(), "1.8.9", true).unwrap();
+        let want = fs::read(forge.path().join(crate::arctic_mod::FILE_NAME)).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        fs::write(mods.join(crate::arctic_mod::FILE_NAME), b"jar").unwrap();
+        assert!(flags(dir.path(), "1.8.9", 25, false, Some(Forge)).is_empty());
+        assert_eq!(
+            fs::read(mods.join(crate::arctic_mod::FILE_NAME)).unwrap(),
+            want
+        );
+        assert!(with_jar("1.21.1", Some(NeoForge)).0.is_empty());
+        assert!(with_jar("1.21.1", Some(Forge)).0.is_empty());
+        // Untouched: the damaged-jar rewrite does not run for them.
+        assert_eq!(with_jar("1.21.1", Some(NeoForge)).1, 3);
+        assert_eq!(with_jar("1.21.1", Some(Forge)).1, 3);
+    }
+
+    #[test]
     fn a_game_folder_turned_off_starts_without_the_agent() {
         let dir = tempfile::tempdir().unwrap();
         let mods = dir.path().join("mods");
         fs::create_dir_all(&mods).unwrap();
         fs::write(mods.join(crate::arctic_mod::FILE_NAME), b"jar").unwrap();
-        assert!(!flags(dir.path(), "26.3", 25, false).is_empty());
+        assert!(!flags(dir.path(), "26.3", 25, false, None).is_empty());
         turn_off(dir.path());
         assert!(is_off(dir.path()));
-        assert!(flags(dir.path(), "26.3", 25, false).is_empty());
+        assert!(flags(dir.path(), "26.3", 25, false, None).is_empty());
     }
 
     #[test]
@@ -238,7 +285,7 @@ mod tests {
         fs::create_dir_all(game.join("mods")).unwrap();
         fs::write(game.join("mods/a.jar"), b"1").unwrap();
         fs::write(game.join("mods").join(crate::arctic_mod::FILE_NAME), b"jar").unwrap();
-        let first = flags(game, "26.2", 25, true);
+        let first = flags(game, "26.2", 25, true, None);
         assert!(first[0].starts_with("-javaagent:"));
         assert!(first.iter().any(|f| f.starts_with("-Xlog:class+load")));
         assert!(first.last().unwrap().starts_with("-Darctic.mixincache="));
@@ -250,7 +297,7 @@ mod tests {
             .to_owned();
         fs::write(game.join(DIR).join(LIST), "a.B\n").unwrap();
         fs::write(game.join(DIR).join(KEY), &key).unwrap();
-        let second = flags(game, "26.2", 25, true);
+        let second = flags(game, "26.2", 25, true, None);
         assert_eq!(second.len(), 3);
         assert!(second[0].starts_with("-javaagent:"));
         assert!(second[1].starts_with("-Darctic.preload="));
@@ -258,19 +305,19 @@ mod tests {
         // A changed setting file: other saved classes.
         fs::create_dir_all(game.join("config")).unwrap();
         fs::write(game.join("config/a.json"), "{}").unwrap();
-        let changed = flags(game, "26.2", 25, true);
+        let changed = flags(game, "26.2", 25, true, None);
         assert_ne!(pack(&second), pack(&changed));
-        assert_eq!(pack(&changed), pack(&flags(game, "26.2", 25, true)));
+        assert_eq!(pack(&changed), pack(&flags(game, "26.2", 25, true, None)));
         // A mod added: record again, still loading ahead from the old list meanwhile.
         fs::write(game.join("mods/b.jar"), b"22").unwrap();
-        let third = flags(game, "26.2", 25, true);
+        let third = flags(game, "26.2", 25, true, None);
         assert!(third.iter().any(|f| f.starts_with("-Xlog:class+load")));
         assert!(third.iter().any(|f| f.starts_with("-Darctic.preload=")));
         assert!(game.join(DIR).join(LIST).exists());
-        assert!(flags(game, "26.2", 8, true).is_empty());
+        assert!(flags(game, "26.2", 8, true, None).is_empty());
         // Not for instances with the player's own mods.
         assert!(
-            !flags(game, "26.2", 25, false)
+            !flags(game, "26.2", 25, false, None)
                 .iter()
                 .any(|f| f.starts_with("-Darctic.mixincache="))
         );

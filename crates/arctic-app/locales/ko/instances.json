@@ -432,6 +432,7 @@
   "instances.hub.install_compatible": "호환되는 프로젝트 설치",
   "instances.hub.partially_compatible": "일부 호환",
   "instances.hub.modpacks_create_instances": "모드팩마다 새 인스턴스가 생성됩니다.",
-  "instances.vanilla_stays_vanilla": "바닐라는 Arctic 클라이언트 없이 바닐라 그대로입니다. 코스메틱, 배지, Play Together에는 Arctic 클라이언트가 필요합니다. Arctic 인스턴스나 Arctic 클라이언트를 켠 Fabric 인스턴스로 플레이하세요.",
+  "instances.vanilla_stays_vanilla": "바닐라는 바닐라 그대로입니다. Arctic Client, 성능 모드, 셰이더가 없습니다. 치장, 배지, Play Together에는 클라이언트가 필요합니다. Arctic 인스턴스나 Arctic Client를 켠 Fabric 인스턴스로 플레이하세요.",
+  "instances.vanilla_try_fabric": "성능 모드나 셰이더가 필요하세요? Fabric 인스턴스를 만드세요.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Arctic 인스턴스에서는 항상 켜져 있습니다: 게임 안에서 Arctic의 메뉴, HUD, 꾸미기를 사용합니다. 직접 모드를 쓰려면 Fabric 인스턴스를 만드세요."
 }

@@ -22,6 +22,11 @@ public final class MenuKey {
 			"escape", "enter", "keypad.enter", "tab", "backspace", "delete", "home", "end", "left", "right", "up", "down",
 			"a", "c", "v", "x", "f", "k", "p"));
 
+	/** Minecraft's names for the punctuation keys (a letter or digit is one character long). */
+	private static final Set<String> PUNCTUATION = new HashSet<String>(Arrays.asList(
+			"space", "slash", "backslash", "comma", "period", "semicolon", "equal", "minus", "apostrophe",
+			"grave.accent", "left.bracket", "right.bracket"));
+
 	/** Used when the game can't hold a key binding (and by tests). */
 	private static String remembered = DEFAULT;
 
@@ -33,6 +38,20 @@ public final class MenuKey {
 			return false;
 		}
 		return !RESERVED.contains(name.substring(KEYBOARD.length()));
+	}
+
+	/**
+	 * Does this key (a Minecraft key name) type a character? Letters, digits,
+	 * punctuation, space and the keypad do; Shift, Ctrl, Alt and the F keys
+	 * don't, so a text field can't be using them.
+	 */
+	public static boolean types(String name) {
+		if (name == null || !name.startsWith(KEYBOARD)) {
+			return false;
+		}
+		String k = name.substring(KEYBOARD.length());
+		return k.length() == 1 || PUNCTUATION.contains(k) || (k.startsWith("keypad.") && !k.equals("keypad.enter"))
+				|| k.equals("world.1") || k.equals("world.2");
 	}
 
 	/** The key the menu opens with now (a Minecraft key name). */

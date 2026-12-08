@@ -14,7 +14,6 @@
   "tasks.cant_switch_servers_in_this_game": "이 게임에서는 서버를 바꿀 수 없습니다",
   "tasks.cape": "망토",
   "tasks.choose_a_background_picture": "배경 이미지 선택",
-  "tasks.choose_a_cape_image_64_32_up_to_1024_512_or": "망토 이미지 선택 (64×32부터 1024×512까지, 또는 움직이는 망토를 위해 최대 32프레임을 세로로 쌓은 이미지)",
   "tasks.choose_a_modpack": "모드팩 선택",
   "tasks.choose_a_skin": "스킨 선택",
   "tasks.choose_a_world_archive": "월드 압축 파일 선택",
@@ -193,5 +192,6 @@
   "tasks.offline": "오프라인",
   "tasks.offline_launch_hint": "저장된 파일로 시작합니다. 다시 온라인이 될 때까지 온라인 서버에는 접속할 수 없습니다.",
   "tasks.offline_using_saved_files": "오프라인: 저장된 파일 사용 중",
-  "tasks.needs_internet_once": "인터넷에 연결되어 있지 않고 이 버전은 아직 다운로드되지 않았습니다. 한 번 연결해 다운로드하면 이후에는 오프라인에서도 실행됩니다."
+  "tasks.needs_internet_once": "인터넷에 연결되어 있지 않고 이 버전은 아직 다운로드되지 않았습니다. 한 번 연결해 다운로드하면 이후에는 오프라인에서도 실행됩니다.",
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "망토로 쓸 이미지를 선택하세요 (PNG, JPG, WebP 또는 GIF)"
 }

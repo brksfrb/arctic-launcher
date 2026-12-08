@@ -240,6 +240,9 @@ final class ModCatalog {
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.key"));
 					f.key(Lang.t("mods.zoom_key"), Lang.t("mods.hold_it_to_zoom_scroll_while_zooming_to_go"), Form.key(() -> c.zoomKey, k -> c.zoomKey = k));
+					f.stepper(Lang.t("mods.zoom_level"), () -> c.zoomLevel, v -> c.zoomLevel = (float) v, 2, 30, 0.5, "%.1fx");
+					f.stepper(Lang.t("mods.zoom_scroll_amount"), () -> c.zoomScrollPercent, v -> c.zoomScrollPercent = (int) v,
+							ClientConfig.ZOOM_SCROLL_MIN, ClientConfig.ZOOM_SCROLL_MAX, 5, "%.0f%%");
 					f.section(Lang.t("mods.animation"));
 					f.choice(Lang.t("mods.curve"), Lang.all(ClientConfig.ZOOM_CURVES), () -> c.zoomAnimation, i -> c.zoomAnimation = i);
 					f.stepper(Lang.t("mods.duration"), () -> c.zoomDurationMs, v -> c.zoomDurationMs = (int) v, 0, 1000, 50, "%.0f ms");
