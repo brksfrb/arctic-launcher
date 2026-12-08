@@ -30,7 +30,24 @@ public final class LightOverlayDraw {
 		public boolean canSpawn(int x, int y, int z) {
 			ClientLevel level = Minecraft.getInstance().level;
 			POS.set(x, y, z);
-			return level != null && SpawnPlacementTypes.ON_GROUND.isSpawnPositionOk(level, POS, EntityType.ZOMBIE);
+			if (level == null || !SpawnPlacementTypes.ON_GROUND.isSpawnPositionOk(level, POS, EntityType.ZOMBIE)) {
+				return false;
+			}
+			// Vanilla's last step before a spawn: the mob's box must not touch any collision (a slab, a fence, a
+			// carpet-high block, glass on top of the block below).
+			return level.noCollision(EntityType.ZOMBIE.getSpawnAABB(x + 0.5, y, z + 0.5));
+		}
+
+		@Override
+		public double[] viewer() {
+			Minecraft mc = Minecraft.getInstance();
+			net.minecraft.world.entity.Entity e = mc.getCameraEntity();
+			return e == null ? null : new double[] {e.getX(), e.getY(), e.getZ()};
+		}
+
+		@Override
+		public Object world() {
+			return Minecraft.getInstance().level;
 		}
 
 		@Override

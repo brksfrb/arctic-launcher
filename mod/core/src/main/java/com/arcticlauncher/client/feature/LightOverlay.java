@@ -55,6 +55,24 @@ public final class LightOverlay {
 		int minY();
 
 		int maxY();
+
+		/** Where the view is right now (the camera entity's x, y, z: the spectated player, not always your own). */
+		double[] viewer();
+
+		/** The loaded world; a different object (or dimension) means every cell scanned so far is void. */
+		Object world();
+	}
+
+	/** Whether a viewer at ({@code vx},{@code vy},{@code vz}) has left the area scanned around the given origin. */
+	static boolean outside(int ox, int oy, int oz, double vx, double vy, double vz, int range) {
+		double dx = vx - (ox + 0.5);
+		double dz = vz - (oz + 0.5);
+		return dx * dx + dz * dz > (double) range * range || Math.abs(vy - oy) > MAX_VERTICAL;
+	}
+
+	/** Whether the cells around {@code ox,oy,oz} are too far off the viewer's block {@code px,py,pz} and want a new scan. */
+	static boolean needsRescan(int ox, int oy, int oz, int px, int py, int pz) {
+		return Math.abs(px - ox) > MOVE_RESCAN || Math.abs(pz - oz) > MOVE_RESCAN || Math.abs(py - oy) > MOVE_RESCAN;
 	}
 
 	/** A finished scan. {@code xyz} is three ints per cell, relative to the origin. */
@@ -106,6 +124,7 @@ public final class LightOverlay {
 	private boolean meshSafe;
 	private int meshHash;
 	private boolean wasKeyDown;
+	private Object world;
 
 	// ---- the scan in progress ----
 	private boolean scanning;
@@ -136,20 +155,39 @@ public final class LightOverlay {
 			}
 			return;
 		}
-		Probe probe = p.lightProbe();
-		double[] pos = p.position();
+		update(p.lightProbe(), c);
+	}
+
+	/** One tick of the scan around the view (the part of {@link #tick} that needs only the probe). */
+	void update(Probe probe, ClientConfig c) {
+		double[] pos = probe == null ? null : probe.viewer();
 		if (probe == null || pos == null) {
+			world = null;
 			clear();
 			return;
+		}
+		int range = Math.max(MIN_RANGE, Math.min(MAX_RANGE, c.lightRange));
+		Object w = probe.world();
+		if (w != world) {
+			// Another world or dimension (respawn, portal): nothing scanned before applies, and a scan in progress
+			// would read the new world around the old center.
+			world = w;
+			clear();
+		}
+		// Teleported or flown away from the area: its cells would be drawn far from the viewer, so drop them (and a
+		// scan still working on them) now instead of when the next scan finishes.
+		if (cells != null && outside(cells.origX, cells.origY, cells.origZ, pos[0], pos[1], pos[2], range)) {
+			dropCells();
+		}
+		if (scanning && outside(scanCx, scanCy, scanCz, pos[0], pos[1], pos[2], range)) {
+			scanning = false;
 		}
 		int px = (int) Math.floor(pos[0]);
 		int py = (int) Math.floor(pos[1]);
 		int pz = (int) Math.floor(pos[2]);
-		int range = Math.max(MIN_RANGE, Math.min(MAX_RANGE, c.lightRange));
 		ticksSinceScan++;
 		if (!scanning) {
-			boolean moved = cells == null || Math.abs(px - cells.origX) > MOVE_RESCAN || Math.abs(pz - cells.origZ) > MOVE_RESCAN
-					|| Math.abs(py - cells.origY) > MOVE_RESCAN;
+			boolean moved = cells == null || needsRescan(cells.origX, cells.origY, cells.origZ, px, py, pz);
 			boolean settingsChanged = scanRange != range || scanSafe != c.lightShowSafe;
 			if (cells == null || moved || settingsChanged || ticksSinceScan >= RESCAN_TICKS) {
 				begin(px, py, pz, range, c.lightShowSafe, probe);
@@ -279,8 +317,13 @@ public final class LightOverlay {
 	}
 
 	private void clear() {
-		cells = null;
 		scanning = false;
+		dropCells();
+	}
+
+	/** Forget the finished scan and draw nothing until the next one finishes. */
+	private void dropCells() {
+		cells = null;
 		meshHash = 0;
 		ticksSinceScan = RESCAN_TICKS;
 		Mesh m = mesh;

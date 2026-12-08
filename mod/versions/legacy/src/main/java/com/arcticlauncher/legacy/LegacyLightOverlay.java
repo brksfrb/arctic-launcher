@@ -4,11 +4,13 @@ package com.arcticlauncher.legacy;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.feature.LightOverlay;
+import com.arcticlauncher.client.feature.SpawnSurface;
 import com.mojang.blaze3d.platform.GlStateManager;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.world.LightType;
 import net.minecraft.world.World;
 import org.lwjgl.opengl.GL11;
@@ -24,12 +26,42 @@ public final class LegacyLightOverlay {
 	private static final BlockPos.Mutable POS = new BlockPos.Mutable();
 
 	/** Hostile mobs spawn at a combined light of 7 or less here (the game compares block and sky light together). */
+	/**
+	 * The game's placement rule (solid top below, not bedrock/barrier, no normal cube or liquid at the feet) says
+	 * nothing about glass, slabs, fences and the like in the mob's space: the game's last check before a spawn is
+	 * that its box touches no collision, so that is checked too.
+	 */
+	private static final SpawnSurface.Grid GRID = new SpawnSurface.Grid() {
+		@Override
+		public boolean supports(int x, int y, int z) {
+			World w = MinecraftClient.getInstance().world;
+			POS.setPosition(x, y, z);
+			return net.minecraft.entity.MobSpawnerHelper.isSpawnable(MobEntity.Location.ON_GROUND, w, POS);
+		}
+
+		@Override
+		public boolean clear(int x, int y, int z) {
+			World w = MinecraftClient.getInstance().world;
+			Box box = new Box(x + 0.2, y, z + 0.2, x + 0.8, y + 1, z + 0.8);
+			return w.doesBoxCollide(null, box).isEmpty() && !w.containsFluid(box);
+		}
+	};
+
 	static final LightOverlay.Probe PROBE = new LightOverlay.Probe() {
 		@Override
 		public boolean canSpawn(int x, int y, int z) {
-			World w = MinecraftClient.getInstance().world;
-			POS.setPosition(x, y, z);
-			return w != null && net.minecraft.entity.MobSpawnerHelper.isSpawnable(MobEntity.Location.ON_GROUND, w, POS);
+			return MinecraftClient.getInstance().world != null && SpawnSurface.canStandAt(GRID, x, y, z);
+		}
+
+		@Override
+		public double[] viewer() {
+			Entity e = MinecraftClient.getInstance().getCameraEntity();
+			return e == null ? null : new double[] {e.x, e.y, e.z};
+		}
+
+		@Override
+		public Object world() {
+			return MinecraftClient.getInstance().world;
 		}
 
 		@Override
