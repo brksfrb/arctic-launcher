@@ -462,6 +462,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
+	/** Why motion blur is unavailable in this setup (a short sentence), or null when it isn't blocked. */
+	default String motionBlurBlockedReason() {
+		return null;
+	}
+
 	/** Chunk Borders can show the chunk edges: the game has its own F3+G drawing on this version. */
 	/** How much of the item cooldown of a carried item (id part) is left, 0 to 1; -1 when you don't carry it. */
 	default float cooldown(String idPart) {

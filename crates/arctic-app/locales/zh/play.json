@@ -218,7 +218,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "游戏将不带 Arctic 的菜单、HUD、装扮和回放运行，也没有随之而来的更快启动。你的 Arctic 设置会保留。随时可以重新开启。",
   "play.the_latest_minecraft_release_pure_vanilla": "最新的 Minecraft 正式版，纯原版。",
   "play.the_latest_minecraft_release_with_the_arctic": "最新的 Minecraft 正式版，搭配 Arctic 客户端。",
-  "play.the_log_you_are_looking_at_goes_to_the": "你正在查看的日志会发送给 Arctic 团队，这样他们无需你复制文本就能阅读。你的用户名、文件夹、电子邮件和 IP 地址以及登录令牌会先被移除。游戏写入日志的聊天行会包含在内。你会得到一个简短的代码交给他们。",
+  "play.the_log_you_are_looking_at_goes_to_the": "你正在查看的日志会发送给 Arctic 团队，这样他们无需你复制文本就能阅读。你的用户名、文件夹、电子邮件和 IP 地址以及登录令牌会先被移除。游戏写入日志的聊天行会包含在内。你会得到一个简短的代码交给他们。游戏日志的最后最多 400 行也会一并发送。",
   "play.the_running_game_asked_for_this_accounts": "正在运行的游戏请求了此账户的登录。只有在你刚刚于游戏的账户菜单中选择它时才选“是”。“总是”会让此账户以后不再询问。",
   "play.the_update_failed": "更新失败：{error}",
   "play.theme.aurora": "极光",
