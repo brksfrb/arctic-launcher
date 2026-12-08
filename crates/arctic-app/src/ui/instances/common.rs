@@ -1,4 +1,4 @@
-//! Modrinth mod browser for an instance.
+//! Pieces shared by the Discover and Instances pages: install bar, sort picker, number format.
 
 use arctic_core::mods::SortBy;
 use eframe::egui;

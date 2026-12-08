@@ -254,7 +254,7 @@ impl ArcticApp {
                     tf!("instances.installed_4", name = instance.name),
                     "Press Play when you're ready.",
                 );
-                self.set_tab(crate::app::Tab::Instances, 0.0);
+                self.set_tab_forget_discover(crate::app::Tab::Instances, 0.0);
                 self.open_instance(&instance.id);
             }
             Ok(None) => {}

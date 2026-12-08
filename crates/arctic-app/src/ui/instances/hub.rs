@@ -11,7 +11,7 @@ use arctic_core::mods::{Environment, ProjectHit, ProjectType, SearchQuery, SortB
 use eframe::egui::{self, RichText};
 
 use super::Load;
-use super::browse::compact;
+use super::common::compact;
 use super::hub_cards::HubBanners;
 use super::hub_installed::HubInstalled;
 use super::mods_page::mod_icon;
@@ -768,7 +768,7 @@ fn loader_label(id: &str) -> String {
 
 /// Sort dropdown, as tall as the search field next to it.
 fn hub_sort_combo(ui: &mut egui::Ui, sort: &mut SortBy) {
-    super::browse::sort_combo(ui, "hub_sort", sort);
+    super::common::sort_combo(ui, "hub_sort", sort);
 }
 
 /// A drop-down of `options` (value, label) with an "any" entry that sets the value to "".

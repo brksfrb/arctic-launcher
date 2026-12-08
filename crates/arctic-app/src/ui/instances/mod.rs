@@ -1,8 +1,8 @@
 //! Instances tab: grid of instances, per-instance pages (mods, browse,
 //! settings), the create dialog and the icon picker.
 
-mod browse;
 mod clashes;
+mod common;
 mod content_install;
 mod create;
 mod detail;
@@ -78,7 +78,7 @@ pub struct SearchState {
     /// Why the last next page failed; it's asked for again only on Retry, so a rate limit
     /// isn't hit again every frame.
     pub more_failed: Option<String>,
-    /// Instance the results were fetched for.
+    /// Owner the results were fetched for (an instance id, or `SEARCH_OWNER` for Discover).
     pub instance: Option<String>,
     pub selected: Vec<arctic_core::mods::ProjectHit>,
 }

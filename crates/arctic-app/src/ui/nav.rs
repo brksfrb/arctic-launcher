@@ -161,6 +161,9 @@ impl ArcticApp {
                 color,
             );
             if response.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                if tab == Tab::Discover && self.tab != Tab::Discover {
+                    self.inst.hub.target = None;
+                }
                 self.set_tab(tab, now);
             }
         }

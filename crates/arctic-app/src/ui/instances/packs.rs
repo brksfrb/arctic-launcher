@@ -9,7 +9,7 @@ use arctic_core::mods::packs::{self, Pack, PackKind};
 use arctic_core::mods::{ProjectHit, SearchPage, SearchQuery, SortBy};
 use eframe::egui::{self, RichText};
 
-use super::browse::{compact, sort_combo};
+use super::common::{compact, sort_combo};
 use super::mods_page::mod_icon;
 use crate::app::ArcticApp;
 use crate::art::icons::Icon;

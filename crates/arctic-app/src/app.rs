@@ -596,6 +596,10 @@ impl ArcticApp {
 
     pub(crate) fn set_tab(&mut self, tab: Tab, now: f64) {
         if self.tab != tab {
+            if self.tab == Tab::Discover {
+                self.inst.preview = None;
+                self.inst.pack_preview = None;
+            }
             if self.tab_history.len() >= TAB_HISTORY {
                 self.tab_history.remove(0);
             }
@@ -603,6 +607,13 @@ impl ArcticApp {
             self.tab = tab;
             self.tab_changed_at = now;
         }
+    }
+
+    /// Go to `tab` and drop Discover from the back history, so Back doesn't return to a
+    /// Discover page whose job (a modpack install) is done.
+    pub(crate) fn set_tab_forget_discover(&mut self, tab: Tab, now: f64) {
+        self.set_tab(tab, now);
+        self.tab_history.retain(|t| *t != Tab::Discover);
     }
 
     /// Mouse Back or Alt+Left: close the preview, modpack or instance page, else the previous tab.
@@ -623,6 +634,10 @@ impl ArcticApp {
             return;
         }
         if let Some(tab) = self.tab_history.pop() {
+            if self.tab == Tab::Discover {
+                self.inst.preview = None;
+                self.inst.pack_preview = None;
+            }
             self.tab = tab;
             self.tab_changed_at = now;
         }
