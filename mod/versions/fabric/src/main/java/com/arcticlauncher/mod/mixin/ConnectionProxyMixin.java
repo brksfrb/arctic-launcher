@@ -27,7 +27,7 @@ import org.spongepowered.asm.mixin.injection.At;
 abstract class ConnectionProxyMixin {
 	//#if MC >= 1.17
 	@WrapOperation(
-			//#if MC >= 1.20
+			//#if MC >= 1.20.1
 			method = "connect",
 			//#else
 			method = "connectToServer",
@@ -39,7 +39,7 @@ abstract class ConnectionProxyMixin {
 	}
 
 	@WrapOperation(
-			//#if MC >= 1.20
+			//#if MC >= 1.20.1
 			method = "connect",
 			//#else
 			method = "connectToServer",

@@ -88,7 +88,7 @@ pub fn recognize(
     Ok(report)
 }
 
-fn lookup_retrying(hashes: &[String]) -> Result<HashMap<String, Version>> {
+pub(super) fn lookup_retrying(hashes: &[String]) -> Result<HashMap<String, Version>> {
     let mut attempt = 1;
     loop {
         match lookup(hashes) {
@@ -124,7 +124,7 @@ fn lookup(hashes: &[String]) -> Result<HashMap<String, Version>> {
         .read_json()?)
 }
 
-fn sha1_of(path: &Path) -> std::io::Result<String> {
+pub(super) fn sha1_of(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha1::new();
     let mut buf = vec![0u8; 64 * 1024];

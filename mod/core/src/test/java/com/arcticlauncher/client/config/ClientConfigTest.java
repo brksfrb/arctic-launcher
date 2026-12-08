@@ -30,6 +30,17 @@ class ClientConfigTest {
 	}
 
 	@Test
+	void offlineFriendsDefaultOnForOldConfigsAndPersistOff() throws Exception {
+		assertTrue(new ClientConfig().allowOfflineFriends);
+		assertTrue(ClientConfig.load(dir.toFile()).allowOfflineFriends);
+		ClientConfig c = load("{}");
+		assertTrue(c.allowOfflineFriends);
+		c.allowOfflineFriends = false;
+		assertEquals(null, c.save());
+		assertFalse(ClientConfig.load(dir.toFile()).allowOfflineFriends);
+	}
+
+	@Test
 	void replayAndReplayVideoStartOffForNewConfigs() throws Exception {
 		ClientConfig fresh = new ClientConfig();
 		assertFalse(fresh.replayEnabled);
@@ -152,5 +163,18 @@ class ClientConfigTest {
 		c.toggleKeys.put("connected-glass", "key.keyboard.j");
 		assertEquals(null, c.save());
 		assertEquals("key.keyboard.j", ClientConfig.load(dir.toFile()).toggleKeys.get("connected-glass"));
+	}
+
+	@Test
+	void zoomOptionsDefaultForOldConfigsAndAreClamped() throws Exception {
+		ClientConfig old = load("{}");
+		assertEquals(4f, old.zoomLevel);
+		assertEquals(20, old.zoomScrollPercent);
+		ClientConfig wild = load("{\"zoomLevel\":500,\"zoomScrollPercent\":-4}");
+		assertEquals(30f, wild.zoomLevel);
+		assertEquals(ClientConfig.ZOOM_SCROLL_MIN, wild.zoomScrollPercent);
+		ClientConfig low = load("{\"zoomLevel\":0,\"zoomScrollPercent\":900}");
+		assertEquals(2f, low.zoomLevel);
+		assertEquals(ClientConfig.ZOOM_SCROLL_MAX, low.zoomScrollPercent);
 	}
 }

@@ -351,6 +351,16 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public String menuKeyBinding() {
+		return MenuKeyMapping.key();
+	}
+
+	@Override
+	public void setMenuKeyBinding(String key) {
+		MenuKeyMapping.set(key);
+	}
+
+	@Override
 	public String keyUsedBy(String key) {
 		return Compat.keyUsedBy(key);
 	}
@@ -738,6 +748,21 @@ final class FabricPlatform implements Platform {
 		//#else
 		return mc().getUser().getGameProfile().getId();
 		//#endif
+	}
+
+	@Override
+	public boolean offlineSession() {
+		User user = mc().getUser();
+		//#if MC >= 1.18 && MC < 1.21.9
+		return "0".equals(user.getAccessToken()) || user.getType() != User.Type.MSA;
+		//#else
+		return "0".equals(user.getAccessToken());
+		//#endif
+	}
+
+	@Override
+	public boolean isCurrentSessionToken(String token) {
+		return token.equals(mc().getUser().getAccessToken());
 	}
 
 	@Override
@@ -1559,6 +1584,26 @@ final class FabricPlatform implements Platform {
 			}
 		}
 		return ids;
+	}
+
+	@Override
+	public void knownPlayers(java.util.Map<UUID, String> known) {
+		known.clear();
+		ClientPacketListener connection = mc().getConnection();
+		if (connection == null) {
+			return;
+		}
+		// All entries, not only the listed ones: tab list plugins hide the real players and show stand-ins.
+		for (net.minecraft.client.multiplayer.PlayerInfo info : connection.getOnlinePlayers()) {
+			UUID id = Compat.profileId(info.getProfile());
+			if (id != null) {
+				known.put(id, Compat.profileName(info.getProfile()));
+			}
+		}
+		UUID self = worldPlayerId();
+		if (self != null) {
+			known.put(self, playerName());
+		}
 	}
 
 	@Override

@@ -3,7 +3,7 @@
 //! each cosmetic slot) next to the list for the one picked. Pointing at
 //! something tries it on in the preview; clicking wears it.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use arctic_core::skins::Variant;
 use eframe::egui::{
@@ -16,7 +16,7 @@ use super::{Hover, Section, SkinsView};
 use crate::app::ArcticApp;
 use crate::art::icons::Icon;
 use crate::art::lerp_color;
-use crate::skin_tasks::SkinChange;
+use crate::skin_tasks::{CosmeticCatalog, SkinChange};
 use crate::theme::{self, Palette};
 use crate::widgets;
 use crate::{t, tf};
@@ -34,7 +34,16 @@ const ZOOM: std::ops::RangeInclusive<f32> = 0.4..=4.0;
 /// at the face and what's worn there, not the belt.
 const ZOOM_FOCUS: f32 = 28.0;
 /// Cosmetic slots in the order they're listed.
-pub(super) const SLOTS: [&str; 6] = ["head", "face", "back", "shoulders", "arms", "body"];
+pub(super) const SLOTS: [&str; 8] = [
+    "head",
+    "face",
+    "cape",
+    "back",
+    "shoulders",
+    "arms",
+    "body",
+    "aura",
+];
 
 /// How far the idle auto-turn moves the preview this frame: nothing while locked, or until
 /// `AUTO_TURN_AFTER` seconds after the last drag (`dragged_at < 0` = never auto-turn yet).
@@ -74,13 +83,34 @@ pub(super) struct CurrentLook {
 impl ArcticApp {
     pub(super) fn skins_page(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        widgets::page_header(
+        widgets::page_header_with_action(
             ui,
             p,
             t!("skins.cosmetics"),
             t!("skins.skins_capes_and_cosmetics_every_arctic"),
+            |ui| {
+                if self.skin_state_busy() {
+                    ui.add_sized([28.0, 28.0], egui::Spinner::new());
+                } else if widgets::icon_button(ui, p, Icon::Refresh, t!("skins.refresh")).clicked()
+                {
+                    self.request_skin_state(true);
+                }
+            },
         );
         self.account_notice(ui, p);
+        self.minecraft_skin_sync_controls(ui);
+        if self.skins.cosmetic_catalog.error.is_some() {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(t!("skins.couldnt_load_cosmetics")).color(p.muted));
+                if ui
+                    .add_enabled(!self.skin_state_busy(), egui::Link::new(t!("skins.retry")))
+                    .clicked()
+                {
+                    self.request_skin_state(true);
+                }
+            });
+            ui.add_space(6.0);
+        }
         // What was pointed at last frame is tried on in the preview now.
         let hover = self.skins.hover.take();
         ui.horizontal_top(|ui| {
@@ -112,16 +142,24 @@ impl ArcticApp {
                         match self.skins.section {
                             Section::Skins => self.skins_header(ui),
                             Section::Capes => self.capes_header(ui),
-                            Section::Slot(slot) => self.cosmetics_header(ui, slot),
+                            Section::Slot(slot) => self.cosmetics_header(ui, slot_name(slot)),
+                            Section::Legacy => self.cosmetics_header(ui, t!("skins.legacy")),
                         }
                         egui::ScrollArea::vertical()
-                            .id_salt(("cosmetics_items", format!("{:?}", self.skins.section)))
+                            .id_salt((
+                                "cosmetics_items",
+                                format!("{:?}", self.skins.section),
+                                self.skins.view == super::SkinsView::Gallery,
+                                self.skins.capes_view == super::CapesView::Gallery,
+                            ))
                             .auto_shrink(false)
                             .show(ui, |ui| {
                                 ui.vertical(|ui| match self.skins.section {
                                     Section::Skins => self.skins_body(ui),
                                     Section::Capes => self.capes_body(ui),
-                                    Section::Slot(slot) => self.cosmetics_body(ui, slot),
+                                    section @ (Section::Slot(_) | Section::Legacy) => {
+                                        self.cosmetics_body(ui, section)
+                                    }
                                 });
                             });
                     });
@@ -136,15 +174,6 @@ impl ArcticApp {
                 RichText::new(t!("skins.explore_the_collection_below_add_an_account"))
                     .color(p.muted),
             );
-            if self
-                .skins
-                .public_catalog
-                .as_ref()
-                .is_some_and(Result::is_err)
-                && ui.link(t!("skins.collection_unavailable_retry")).clicked()
-            {
-                self.request_skin_state(true);
-            }
             ui.add_space(6.0);
             return;
         };
@@ -269,7 +298,10 @@ impl ArcticApp {
                 current.skin_key = Some(key.clone());
                 current.variant = Some(*variant);
             }
-            Some(Hover::Cape(key)) => current.cape_key = key.clone(),
+            Some(Hover::Cape(key)) => {
+                current.cape_key = key.clone();
+                self.without_cape_cosmetics(&mut worn_ids);
+            }
             Some(Hover::Cosmetics(ids)) => worn_ids = ids.clone(),
             None => {}
         }
@@ -339,27 +371,31 @@ impl ArcticApp {
             .skin_key
             .clone()
             .unwrap_or_else(|| super::MANNEQUIN.to_owned());
-        let cape = current
-            .cape_key
-            .as_deref()
-            .and_then(|k| self.skin_texture(&ctx, k).map(|t| t.id_at(now)));
+        let cape = current.cape_key.as_deref().and_then(|k| {
+            // The big preview gets the cape at native resolution (cards use a smaller copy).
+            let hd = format!("{k}{}", super::HD);
+            if let Some(t) = self.skin_texture(&ctx, &hd) {
+                return Some(t.id_at(now));
+            }
+            // Until it has decoded, whatever card copy is already loaded (no gap).
+            let cards = [k.to_owned(), format!("{k}{}", super::STILL)];
+            cards
+                .iter()
+                .find_map(|c| self.skins.textures.get(c))
+                .map(|t| t.id_at(now))
+        });
         let pose = Pose {
             yaw: self.skins.yaw,
             pitch: self.skins.pitch,
             swing: model::idle_swing(now),
         };
         let wearing = self.cosmetic_models(&ctx, &worn_ids);
+        let motion = (!arctic_core::cosmetics::reduce_cape_motion()).then_some(now);
         let worn: Vec<model::Worn> = wearing
             .cuboids
             .iter()
-            .map(|(geometry, texture, fit)| model::Worn {
-                geometry,
-                texture: *texture,
-                fit: *fit,
-            })
+            .map(|cuboid| cuboid.preview(motion, pose.swing))
             .collect();
-        // Sculpted cosmetics play their idle animation (still, if the viewer froze motion).
-        let motion = (!arctic_core::cosmetics::reduce_cape_motion()).then_some(now);
         let worn_meshes: Vec<model::WornMesh> = wearing
             .meshes
             .iter()
@@ -489,7 +525,7 @@ impl ArcticApp {
             }
         }
         let worn = self.worn_ids();
-        let names: Vec<(String, String, String)> = match self.arctic_state() {
+        let names: Vec<(String, String, String)> = match self.cosmetic_catalog() {
             Some(state) => {
                 let entries = super::cards::cosmetic_entries(state);
                 worn.iter()
@@ -544,7 +580,7 @@ impl ArcticApp {
     pub(super) fn worn_animated_cape(&self) -> Option<arctic_core::cosmetics::Preset> {
         let state = self.arctic_state()?;
         let hash = match &self.skins.trying.cape {
-            Some(Some(key)) => key.strip_prefix("acape:").map(str::to_owned),
+            Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => state.look.cape.clone(),
         }?;
@@ -560,7 +596,7 @@ impl ArcticApp {
     fn equipped_cape_name(&self) -> (String, bool) {
         let state = self.arctic_state();
         let hash = match &self.skins.trying.cape {
-            Some(Some(key)) => key.strip_prefix("acape:").map(str::to_owned),
+            Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => state.and_then(|s| s.look.cape.clone()),
         };
@@ -586,7 +622,7 @@ impl ArcticApp {
 
     /// "Saving…" while a change is on its way, "Saved" for a moment after.
     fn save_note(&self, ui: &mut egui::Ui, p: &Palette) {
-        if self.skins.arctic_busy && self.arctic_state().is_some() {
+        if self.skins.arctic_busy && self.skins.intended.is_some() {
             ui.spinner();
             ui.label(RichText::new(t!("skins.saving")).small().color(p.muted));
             return;
@@ -602,36 +638,17 @@ impl ArcticApp {
         }
     }
 
-    /// Skins, Capes, then one row per cosmetic slot (with how many there are).
+    /// Skins, Capes, the cosmetic slots, and the Legacy category.
     fn category_rail(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        let mut counts = [0; SLOTS.len()];
-        if let Some(state) = self.catalog_state() {
-            let mut seen = HashSet::new();
-            for (id, slot) in state
-                .meshes
-                .iter()
-                .map(|(item, _)| (item.id.as_str(), item.slot.as_str()))
-                .chain(
-                    state
-                        .items
-                        .iter()
-                        .map(|(item, _)| (item.id.as_str(), item.slot.as_str())),
-                )
-            {
-                if seen.insert(id)
-                    && let Some(index) = SLOTS
-                        .iter()
-                        .position(|candidate| *candidate == slot_key(slot))
-                {
-                    counts[index] += 1;
-                }
-            }
-        }
-        let capes = self.catalog_state().map(|s| s.presets.len());
+        let catalog = self.cosmetic_catalog();
+        let has_catalog = catalog.is_some();
+        let counts = catalog.map(section_counts).unwrap_or_default();
         let mut pick = None;
         let mut view = None;
+        let mut capes_view = None;
         let on_skins = self.skins.section == Section::Skins;
+        let on_capes = self.skins.section == Section::Capes;
         ui.label(RichText::new(t!("skins.looks")).small().color(p.muted));
         ui.add_space(2.0);
         // The gallery has its own row: as a toggle inside Skins it went unnoticed.
@@ -648,13 +665,28 @@ impl ArcticApp {
             ui,
             p,
             t!("skins.capes"),
-            capes,
-            self.skins.section == Section::Capes,
+            None,
+            on_capes && self.skins.capes_view == super::CapesView::Collection,
         ) {
             pick = Some(Section::Capes);
+            capes_view = Some(super::CapesView::Collection);
+        }
+        // Always there: its Arctic section needs no gallery server.
+        if rail_row(
+            ui,
+            p,
+            t!("skins.cape_gallery"),
+            None,
+            on_capes && self.skins.capes_view == super::CapesView::Gallery,
+        ) {
+            pick = Some(Section::Capes);
+            capes_view = Some(super::CapesView::Gallery);
         }
         if let Some(view) = view {
             self.skins.view = view;
+        }
+        if let Some(view) = capes_view {
+            self.skins.capes_view = view;
         }
         ui.add_space(10.0);
         ui.label(
@@ -663,15 +695,19 @@ impl ArcticApp {
                 .color(p.muted),
         );
         ui.add_space(2.0);
-        for (slot, n) in SLOTS.into_iter().zip(counts) {
+        let categories = SLOTS
+            .into_iter()
+            .map(|slot| (Section::Slot(slot), slot_name(slot)))
+            .chain([(Section::Legacy, t!("skins.legacy"))]);
+        for (section, name) in categories {
             if rail_row(
                 ui,
                 p,
-                slot_name(slot),
-                Some(n),
-                self.skins.section == Section::Slot(slot),
+                name,
+                has_catalog.then(|| counts.get(&section).copied().unwrap_or_default()),
+                self.skins.section == section,
             ) {
-                pick = Some(Section::Slot(slot));
+                pick = Some(section);
             }
         }
         if let Some(section) = pick
@@ -799,6 +835,29 @@ fn rail_row(
         .clicked()
 }
 
+/// How many cosmetics each rail category holds: legacy ones all under Legacy, the rest under
+/// their slot; an id that is both a mesh and a cuboid counts once.
+pub(super) fn section_counts(catalog: &CosmeticCatalog) -> HashMap<Section, usize> {
+    let mut counts = HashMap::new();
+    let mut seen = HashSet::new();
+    let meshes = catalog
+        .meshes
+        .iter()
+        .map(|(item, _)| (&item.id, &item.slot, item.legacy));
+    let cuboids = catalog.items.iter().map(|asset| {
+        let item = &asset.item;
+        (&item.id, &item.slot, item.legacy)
+    });
+    for (id, slot, legacy) in meshes.chain(cuboids) {
+        if seen.insert(id) {
+            *counts
+                .entry(Section::for_cosmetic(slot, legacy))
+                .or_default() += 1;
+        }
+    }
+    counts
+}
+
 /// The slot a catalog slot name belongs to (unknown ones count as body).
 pub(super) fn slot_key(slot: &str) -> &'static str {
     SLOTS.into_iter().find(|s| *s == slot).unwrap_or("body")
@@ -810,6 +869,8 @@ pub(super) fn slot_name(slot: &str) -> &'static str {
         "head" => t!("skins.head"),
         "face" => t!("skins.face"),
         "back" => t!("skins.back"),
+        "cape" => t!("skins.capes_3d"),
+        "aura" => t!("skins.auras"),
         "shoulders" => t!("skins.shoulders"),
         "arms" => t!("skins.arms"),
         _ => t!("skins.body"),

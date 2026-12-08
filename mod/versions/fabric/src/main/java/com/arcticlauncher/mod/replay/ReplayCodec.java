@@ -88,6 +88,9 @@ public final class ReplayCodec {
 			// Recording flattens bundles, so playback also bypasses PacketBundlePacker.
 			// Like its terminal-packet path, remove it before a later play codec installs one.
 			if (channel.pipeline().get("bundler") != null) channel.pipeline().remove("bundler");
+			// Fabric API's FabricPacketMerger also removes itself when it passes a terminal
+			// packet; playback bypasses it, so the next phase's setup would add a duplicate.
+			if (channel.pipeline().get("fabric:merger") != null) channel.pipeline().remove("fabric:merger");
 		}
 		//#elif MC >= 1.20.2
 		net.minecraft.network.ProtocolSwapHandler.swapProtocolIfNeeded(

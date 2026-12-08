@@ -72,6 +72,13 @@ impl ArcticApp {
             egui::Stroke::new(1.0, p.card_stroke),
         );
 
+        #[cfg(windows)]
+        if let Some(banner) = self.build_signature.banner() {
+            egui::Panel::top("build_signature_banner")
+                .frame(theme::strip(p))
+                .show(ui, |ui| self.build_signature_banner(ui, banner));
+        }
+
         if self.banner_visible() {
             egui::Panel::top("update_banner")
                 .frame(theme::strip(p))
@@ -136,6 +143,8 @@ impl ArcticApp {
         self.remove_account_dialog(&ctx);
         self.performance_off_dialog(&ctx);
         self.gallery_name_dialog(&ctx);
+        self.cape_gallery_dialogs(&ctx);
+        self.cape_maker_dialog(&ctx);
         self.send_logs_dialog(&ctx);
         self.client_off_dialog(&ctx);
         self.game_switch_dialog(&ctx);
@@ -149,6 +158,7 @@ impl ArcticApp {
         self.whats_new_dialog(&ctx);
         self.close_prompt_dialog(&ctx);
         self.join_confirm_dialog(&ctx);
+        self.mod_malware_dialog(&ctx);
         self.world_confirm_dialog(&ctx);
         self.mod_clash_dialog(&ctx);
         self.required_update_overlay(&ctx);
@@ -167,6 +177,29 @@ impl ArcticApp {
                 ToastAction::Fix { instance, fix } => self.apply_crash_fix(&instance, &fix),
             }
         }
+    }
+
+    #[cfg(windows)]
+    fn build_signature_banner(
+        &mut self,
+        ui: &mut egui::Ui,
+        banner: crate::build_signature::Banner,
+    ) {
+        use crate::build_signature::Banner;
+        let p = self.palette();
+        let (message, color) = match banner {
+            Banner::Unsigned => (t!("nav.unsigned_build_warning"), p.warn),
+            Banner::Untrusted => (t!("nav.untrusted_build_warning"), p.error),
+        };
+        ui.add(egui::Label::new(RichText::new(message).strong().color(color)).wrap());
+        widgets::row(ui, |ui| {
+            ui.hyperlink_to(t!("nav.download_official_build"), super::about::WEBSITE);
+            if banner == Banner::Unsigned
+                && widgets::button(ui, p, None, t!("nav.dismiss"), false).clicked()
+            {
+                self.build_signature.dismiss_unsigned();
+            }
+        });
     }
 
     fn banner_visible(&self) -> bool {
@@ -195,7 +228,13 @@ impl ArcticApp {
                 if widgets::button(ui, p, None, t!("nav.update"), true).clicked() {
                     self.start_update(info.clone());
                 }
-                ui.hyperlink_to(t!("nav.release_notes"), &info.page_url);
+                if info.internal {
+                    // Internal builds have no release page: the server's notes on hover.
+                    ui.label(RichText::new(t!("nav.release_notes")).color(p.muted))
+                        .on_hover_text(&info.notes);
+                } else {
+                    ui.hyperlink_to(t!("nav.release_notes"), &info.page_url);
+                }
                 if !info.required
                     && crate::widgets::button(ui, p, None, t!("nav.later"), false).clicked()
                 {
@@ -256,15 +295,16 @@ impl ArcticApp {
     }
 }
 
-// Required updates retain their dedicated overlay; normal automatic updates stay quiet.
+// Required updates retain their dedicated overlay. Downloading stays quiet with auto-install,
+// but an installed update or a retryable failure is always surfaced.
 fn update_banner_visible(state: &UpdateState, auto_install: bool) -> bool {
     match state {
         UpdateState::Available { info, dismissed } => !info.required && !dismissed,
         UpdateState::Installing { info, .. } => !info.required && !auto_install,
-        UpdateState::Installed { required } => !required && !auto_install,
+        UpdateState::Installed { required } => !required,
         UpdateState::Failed {
             retry: Some(info), ..
-        } => !info.required && !auto_install,
+        } => !info.required,
         _ => false,
     }
 }
@@ -283,25 +323,35 @@ mod tests {
             asset_url: String::new(),
             asset_size: 0,
             sha256: String::new(),
+            internal: false,
         }
     }
 
     #[test]
     fn normal_install_banners_follow_auto_install_setting() {
-        for state in [
-            UpdateState::Installing {
-                info: info(false),
-                done: 0,
-                total: 1,
-            },
-            UpdateState::Installed { required: false },
-            UpdateState::Failed {
-                error: "failed".into(),
-                retry: Some(info(false)),
-            },
-        ] {
-            assert!(!update_banner_visible(&state, true));
-            assert!(update_banner_visible(&state, false));
+        let state = UpdateState::Installing {
+            info: info(false),
+            done: 0,
+            total: 1,
+        };
+        assert!(!update_banner_visible(&state, true));
+        assert!(update_banner_visible(&state, false));
+    }
+
+    #[test]
+    fn installed_and_retryable_failed_banners_show_regardless_of_auto_install() {
+        for auto in [false, true] {
+            assert!(update_banner_visible(
+                &UpdateState::Installed { required: false },
+                auto
+            ));
+            assert!(update_banner_visible(
+                &UpdateState::Failed {
+                    error: "failed".into(),
+                    retry: Some(info(false)),
+                },
+                auto
+            ));
         }
     }
 

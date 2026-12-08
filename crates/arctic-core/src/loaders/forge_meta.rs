@@ -48,8 +48,12 @@ pub fn forge_game_versions() -> Result<Vec<String>> {
 
 pub fn forge_loader_versions(game: &str) -> Result<Vec<LoaderVersion>> {
     // Both documents are small; fetch them concurrently.
+    let offline = crate::net::offline::context();
     let (meta, promos) = std::thread::scope(|s| {
-        let promos = s.spawn(|| get_json::<Promotions>(FORGE_PROMOTIONS));
+        let promos = s.spawn(|| {
+            let _offline = offline.enter();
+            get_json::<Promotions>(FORGE_PROMOTIONS)
+        });
         let meta = get_json::<ForgeMetadata>(FORGE_METADATA);
         let promos = promos
             .join()

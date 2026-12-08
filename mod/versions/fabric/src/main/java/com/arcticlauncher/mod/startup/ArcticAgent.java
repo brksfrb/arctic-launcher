@@ -49,14 +49,14 @@ public final class ArcticAgent {
 		instrumentation.addTransformer(new ClassFileTransformer() {
 			@Override
 			public byte[] transform(ClassLoader loader, String name, Class<?> redefined, ProtectionDomain domain, byte[] bytes) {
-				if (MIXIN_CONFIG.equals(name)) {
+				if (MIXIN_CONFIG.equals(name) && canSeeReplay(loader)) {
 					try {
 						return wrapConfig(bytes);
 					} catch (Throwable e) {
 						return null;
 					}
 				}
-				if (PLUGIN_HANDLE.equals(name)) {
+				if (PLUGIN_HANDLE.equals(name) && canSeeReplay(loader)) {
 					try {
 						return wrapHandle(bytes);
 					} catch (Throwable e) {
@@ -69,6 +69,11 @@ public final class ArcticAgent {
 					if (name != null && loader != null && MixinCache.recording() && loader.getClass().getName().startsWith("net.fabricmc.loader.impl.launch.knot.Knot")) {
 						MixinCache.defined(name.replace('/', '.'), bytes, loader);
 					}
+					try {
+						if (VanillaCrashDiagnostics.targets(name)) {
+							return VanillaCrashDiagnostics.transform(name, bytes);
+						}
+					} catch (Throwable ignored) { }
 					return null;
 				}
 				try {
@@ -81,6 +86,24 @@ public final class ArcticAgent {
 				}
 			}
 		});
+	}
+
+	/**
+	 * Whether Mixin classes defined by {@code loader} can link against the agent's {@link MixinReplay}. They can
+	 * under Fabric (Knot, or the class path it sits on) and the legacy launch wrapper; under NeoForge/Forge's
+	 * modular loader Mixin lives in the bootstrap module layer, which cannot see the agent's classes, so wrapping
+	 * there would end in a NoClassDefFoundError at the first mixin check. Such loaders are left alone.
+	 */
+	static boolean canSeeReplay(ClassLoader loader) {
+		if (loader == null) {
+			return false;
+		}
+		try {
+			Class.forName(REPLAY.replace('/', '.'), false, loader);
+			return true;
+		} catch (Throwable e) {
+			return false;
+		}
 	}
 
 	/** {@code loadClass(name, resolve)} becomes {@code synchronized (KnotClassDelegate.class) { return loadClass$arctic(name, resolve); }}. */
