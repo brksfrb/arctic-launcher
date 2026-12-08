@@ -57,19 +57,47 @@ the app's own files directory is allowed.
 
 ## Minecraft versions
 
-| Versions | Java | GL | Status / what's needed |
+| Versions | Java | GL | Status |
 |---|---|---|---|
-| 26.3 and newer | 25 | 3.3 core | Window and input through **SDL3** instead of GLFW, LWJGL 3.4.3. Needs an SDL3 for our runtime (second session, below). |
-| 26.1 to 26.2 | 25 | 3.3 core | **What this build starts.** LWJGL 3.4.1 natives built by us. |
-| 1.17 to 1.21.11 | 21 | 3.2 core | First target (v0: 1.21.x Fabric). Runs on our JDK. LWJGL 3.3.x natives built by us (not in the APK yet). |
-| 26.1+ | 25 | 3.3+ core | Same path. Needs Java 25+, which our JDK (mobile `master`, feature 28-ea) meets. |
+| 26.3 and newer | 25 | 3.3 core | **Not yet.** Window and input through **SDL3** instead of GLFW, LWJGL 3.4.3. Needs an SDL3 for our runtime (below). |
+| 26.1 to 26.2 | 25 | 3.3 core | Starts. LWJGL 3.4.1 natives built by us. |
+| 1.19 to 1.21.11 | 17/21 | 3.2 core | Starts. LWJGL 3.3.1 (1.19-1.20.1), 3.3.2 (1.20.2-1.20.4) and 3.3.3 (1.20.5-1.21.x) natives built by us. |
+| 1.14 to 1.18.2 | 8/16/17 | 2.1+ / 3.2 core | Starts (1.16.5 tested). LWJGL 3.2.2 natives built by us (with dyncall 1.0). |
+| 1.13 | 8 | 2.1+ | **Not offered**: LWJGL 3.1.6/3.2.1, a set we don't build. |
+| 1.8 to 1.12.2 | 8 | legacy GL 1.x-2.1 | Starts (1.8.9 tested) through **our LWJGL 2 layer** (`android/lwjgl2`, below), on Legacy Fabric with the Arctic Client and Polarium. **Forge 1.8.9 (LaunchWrapper) needs Java 8**, which has no Android port: Forge instances aren't offered. |
 
-Our JDK is openjdk/mobile `master`, an **early-access JDK 28**, because that is where the
-Android port lives. Minecraft and Fabric run on it (1.21.11 reached the Arctic title screen in
-the test harness). For releases, the plan is to port the six small patches plus the mobile
-project's Android build changes to **jdk25u** (the current LTS, which 26.x requires anyway).
-| 1.13 to 1.16.5 | 8 (runs on 17+) | 2.1+ / 3.2 | Vanilla and Fabric run on new Java. LWJGL 3.2.x natives (a second build at that tag). |
-| 1.8.9 to 1.12.2 | 8 | legacy GL 1.x-2.1 | LWJGL **2**: no Android natives exist. We'd need our own LWJGL-2 API jar (Display/Keyboard/Mouse over our GLFW + LWJGL 3 GL bindings). Legacy Fabric (Polarium 1.8.9) runs on Java 17+. **Forge 1.8.9 (LaunchWrapper) needs Java 8**, which has no Android port. Arctic Client 1.8.9 on Forge would need either a Java 8 bionic port (jdk8u, a large patch set) or Arctic Client on Legacy Fabric. Burak decides. |
+Every version runs on our one JDK, openjdk/mobile `master` (an **early-access JDK 28**, because
+that is where the Android port lives): Minecraft 1.8.9, 1.21.11 and 26.2 with Fabric and the
+Arctic Client reached their title screens on it in the test harness. For releases, the plan is
+to port our patches plus the mobile project's Android build changes to **jdk25u** (the current
+LTS, which 26.x requires anyway).
+
+### LWJGL 2 (Minecraft 1.12.2 and older)
+
+LWJGL 2 has no Android port, and its window code is X11. LWJGL 2 picks its backend by
+`os.name`, which is `Linux` on our JDK, so we keep LWJGL 2's own jar (from Mojang or Legacy
+Fabric at runtime, as on desktop) and put a small jar of ours ahead of it on the classpath
+with the three Linux backend classes replaced:
+
+- `org.lwjgl.opengl.LinuxDisplay`: the window, keyboard and mouse, over our GLFW (the same
+  surface, touch controls and input path as the newer versions). `Display`, `Keyboard` and
+  `Mouse` stay LWJGL's own code.
+- `org.lwjgl.opengl.LinuxContextImplementation`: the OpenGL context our GLFW made. No version
+  is asked for, so Mesa gives its compatibility profile (fixed-function GL for 1.8.9).
+- `org.lwjgl.LinuxSysImplementation`: time and "no clipboard", without AWT.
+
+The natives (`natives/lwjgl-2/liblwjgl.so`) are ours as well. LWJGL 2's OpenGL classes look
+every function up by name and pass its address to a native that only makes the call, so those
+2,200 natives are generated from the methods LWJGL's jar declares (`gen/GenStubs.java`); the
+two dozen that don't pass their arguments straight on (shader sources, string lists, OpenAL
+names by value) are written by hand from LWJGL 2's templates. OpenAL calls go to our OpenAL,
+which LWJGL 2's own `AL.create` finds next to the library.
+
+These versions also load every texture through `BufferedImage` and `ImageIO`, and the Android
+port of OpenJDK leaves AWT out entirely. Patch 0007 builds java.desktop's headless AWT and
+Java 2D (classes and native libraries) for Android the way a Linux headless-only JDK has
+them; patch 0008 gives AWT's logical fonts the files in `/system/fonts`, since Android has no
+fontconfig (the Arctic Client's smooth font on 1.8.9 uses `java.awt.Font`).
 
 ### Arctic and Polarium features
 
@@ -176,6 +204,11 @@ Build machine tools are needed only to build. Everything else ships in the APK.
 | LWJGL (sources for our natives) | tag 3.4.1, commit `b800ccffab14396fc529ddb6c931b7c5c5226763` | yes (`liblwjgl*.so`) | https://github.com/LWJGL/lwjgl3 | git commit hash (checked by `build-lwjgl-natives.sh`) |
 | libffi (linked into `liblwjgl.so`) | 3.5.2 (the version LWJGL 3.4.0+ links; 3.5 added `ffi_get_closure_size`) | yes | https://github.com/libffi/libffi/releases/tag/v3.5.2 | SHA-256 `f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc` (equal to the digest GitHub shows for the release asset) |
 | FreeType | 2.13.2 | yes (`libfreetype.so`, FTL license) | https://download.savannah.gnu.org/releases/freetype/freetype-2.13.2.tar.xz | GPG signature (Werner Lemberg, `E30674707856409FF1948010BE6C3AAC63AD8E3F`), SHA-256 `12991c4e55c506dd7f9b765933e62fd2be2e06d421505d7950a132e4f1bb484d` |
+| LWJGL 3.3.1, 3.3.2, 3.3.3 (sources for our natives, Minecraft 1.19-1.21.x) | tags 3.3.1 `ad602750ad87939276d1889b28a757061e90715b`, 3.3.2 `4f9767cd5eb87c0e682ec5107b3601bc409d93a9`, 3.3.3 `f0ec1437a6149dae00eaa27c47268e5e4efb129f` | yes (`natives/lwjgl-3.3.x/`) | https://github.com/LWJGL/lwjgl3 | git commit hashes (checked by `build-lwjgl-natives.sh`) |
+| libffi for the 3.3.x sets | 3.4.8 | yes | https://github.com/libffi/libffi/releases/tag/v3.4.8 | SHA-256 `bc9842a18898bfacb0ed1252c4febcc7e78fa139fd27fdc7a3e30d9d9356119b` |
+| LWJGL 3.2.2 (sources for our natives, Minecraft 1.14-1.18.2) | tag 3.2.2, commit `330c01908605ac1b87194b36c2902d605a45e182` | yes (`natives/lwjgl-3.2.2/`) | https://github.com/LWJGL/lwjgl3 | git commit hash |
+| dyncall (linked into the 3.2.2 `liblwjgl.so`; ISC license) | 1.0 | yes | https://www.dyncall.org/r1.0/dyncall-1.0.tar.gz | SHA-256 `d1b6d9753d67dcd4d9ea0708ed4a3018fb5bfc1eca5f37537fba2bc4f90748f2` (equal to dyncall.org's `r1.0/SHA256` file) |
+| LWJGL 2.9.4 jar (build time only: our LWJGL 2 classes compile against it and the native stubs are generated from its method declarations) | 2.9.4-nightly-20150209 | no | https://libraries.minecraft.net (Mojang's library server) | SHA-256 `833e721817f70d1445eec13d8ce5a86e12af70efac5014356302e2bbc68b3fe2`; SHA-1 `697517568c68e78ae0b4544145af031c81082dfe` as in Mojang's 1.8.9 version file |
 | LWJGL 3.4.3 set (Minecraft 26.3's LWJGL) | tag 3.4.3, commit `30fac9b95f99cda97312232be25ba55297bf9951` | **not yet** (pinned in `build-lwjgl-natives.sh`; useless until SDL3, see below) | https://github.com/LWJGL/lwjgl3 | git commit hash |
 | libffi for the 3.4.3 set | 3.8.0 (LWJGL 3.4.3's) | not yet | https://github.com/libffi/libffi/releases/tag/v3.8.0 | SHA-256 `7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4` (equal to GitHub's digest for the asset) |
 | FreeType for the 3.4.3 set | 2.14.3 | not yet | https://download.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz | GPG signature (Werner Lemberg, `E30674707856409FF1948010BE6C3AAC63AD8E3F`), SHA-256 `36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f` |
@@ -200,16 +233,20 @@ exactly as on desktop. None of it is in the APK.
 ```
 export ANDROID_HOME=~/android-sdk                       # SDK + NDK r29 (table above)
 android/scripts/build-jdk.sh      <work>/jdk            # ~25 min on 16 cores
-android/scripts/build-lwjgl-natives.sh <work>/lwjgl <out>/lwjgl
+android/scripts/build-lwjgl-natives.sh <work>/lwjgl-3.4.1 <out>/lwjgl/3.4.1 3.4.1
 PATH=<meson/mako/bison/flex>:$PATH android/scripts/build-mesa.sh <work>/mesa <out>/mesa
+android/scripts/build-lwjgl-natives.sh <work>/lwjgl-3.3.3 <out>/lwjgl/3.3.3 3.3.3   # one per version
 android/scripts/build-arctic-natives.sh <out>/arctic    # our GLFW, OpenAL, runtime glue
+android/scripts/build-lwjgl2.sh <work>/lwjgl2 <out>/arctic <out>/lwjgl2   # our LWJGL 2 layer
 ARCTIC_MSA_CLIENT_ID=... android/scripts/build-core.sh [--offline-accounts]
-android/scripts/package-runtime.sh <jdk-image> <out>/lwjgl <out>/mesa <out>/arctic <libarctic_android.so>
+android/scripts/package-runtime.sh <jdk-image> <out>/lwjgl <out>/mesa <out>/arctic <libarctic_android.so> <out>/lwjgl2
 cd android && ./gradlew assembleDebug
 ```
 
-`build-jdk.sh` repeats the steps that were run by hand in the first session. It hasn't been
-run end to end as one script yet. The others ran exactly as committed.
+The scripts ran as committed (`build-jdk.sh` end to end in the third session, before patches
+0007 and 0008 and `--enable-headless-only` were added to it; those were applied to that tree
+and built with `make ENABLE_HEADLESS_ONLY=true images`).
+`android/scripts/qemu-run.sh` starts a prepared game in the test harness.
 
 ## v0 status (first session, 2026-11-29)
 
@@ -265,21 +302,48 @@ the bionic libc/linker and system libraries from Google's own Android 15 arm64 s
   Android's certificate verifier), Fabric instance creation, Logs, runtime unpacking and the
   start of downloads. Not run on an arm64 device.
 
+## Third session (2026-12-08)
+
+- **Versions**: natives for LWJGL 3.2.2, 3.3.1, 3.3.2 and 3.3.3 next to 3.4.1, and our LWJGL 2
+  layer with headless AWT in the JDK (above). The launcher now offers 1.8 to 1.12.2, 1.14 to
+  1.21.x and 26.1 to 26.2.
+- **Launcher UI**: a Discover page (the Arctic server's public server list: search, premium /
+  cracked / partners, sort, "Surprise me"; join a server with the selected instance, or put
+  it on that instance's server list), and instances can be edited (name, memory, the Arctic
+  Client and performance mods switches).
+- **Input**: a connected mouse is the game's mouse (buttons, wheel; captured while in a world),
+  next to the touch controls and hardware keyboard.
+- Verified in the harness (qemu, softpipe): the Arctic title screen of **1.8.9** (Legacy Fabric,
+  Arctic Client, Polarium; OpenAL through LWJGL 2 started), **1.21.11** (LWJGL 3.3.3 natives)
+  and **26.2**; 1.16.5 for the dyncall-based 3.2.2 natives. Headless AWT (PNG read and write,
+  `Graphics.drawImage`, a logical font from `/system/fonts`) in a test of its own. The launcher
+  UI with the new pages ran in the x86_64 Android 12 emulator (screenshots in
+  `~/android-shots`), with the public server list fetched live.
+- Not verified anywhere: everything that needs a real GPU, touch screen or sound device (Zink on
+  the phone's Vulkan driver, in-world play, the touch controls and mouse capture, AAudio), and
+  the game's exit path on a device.
+
 **What's left**, roughly in order:
 
-1. **Run on a real phone** (Android 12L+, Vulkan 1.1+). That's the first real test of the APK UI,
-   Microsoft device-code sign-in, downloads, Android's certificate verifier, Zink on a real
-   Vulkan driver, AAudio sound, and touch controls. Expect fixes.
-2. Performance: zero-copy presentation (Zink → `AHardwareBuffer` → SurfaceControl) in place
+1. **Run on a real phone** (Android 10+, Vulkan 1.1+). That's the first real test of Zink on a
+   real Vulkan driver, AAudio sound, touch controls, and 1.8.9's fixed-function OpenGL on Zink
+   (Mali drivers without geometry shaders get a lower OpenGL version from Zink; 1.8.9 needs
+   only 2.1). Expect fixes.
+2. **Minecraft 26.3+**: SDL3 (zlib license, libsdl.org). Options for Burak: build upstream SDL3
+   with its offscreen/EGL video driver and feed it our surface and input (most faithful, big),
+   or write a small SDL3 subset the way we wrote our GLFW (LWJGL binds about a thousand SDL
+   functions; most would be stubs).
+3. Performance: zero-copy presentation (Zink → `AHardwareBuffer` → SurfaceControl) in place
    of the `glReadPixels` copy. Then tune the render scale and Sodium settings for phones.
-3. JDK: port to jdk25u for releases (above). Test on an Android 10/11 phone (minSdk is 29).
-4. Narrator/JNA: Minecraft's narrator fails to load on Android (desktop JNA natives). That's
+4. JDK: port to jdk25u for releases (above). Test on an Android 10/11 phone (minSdk is 29).
+5. 1.8.9 to 1.12.2: copy and paste (the clipboard is "headless" for AWT; a bridge to Android's
+   clipboard is needed), Forge instances (Java 8, Burak decides), and 1.13 (LWJGL 3.2.1 set).
+6. Narrator/JNA: Minecraft's narrator fails to load on Android (desktop JNA natives). That's
    harmless, but an Android `libjnidispatch` (JNA is Apache-2.0) would let mods that use
    JNA work.
-5. 1.8.9 (LWJGL 2 API on our GLFW, Legacy Fabric) and the Forge/Java 8 decision (above).
-6. Voice chat on AAudio, microphone capture in our OpenAL, gamepad support in GLFW, a
-   clipboard bridge, and Storage Access Framework export of screenshots and worlds.
-7. A release signing key and Play/website distribution (Burak's call). Keystore-wrapped
+7. Voice chat on AAudio, microphone capture in our OpenAL, gamepad support in GLFW, and Storage
+   Access Framework export of screenshots and worlds.
+8. A release signing key and Play/website distribution (Burak's call). Keystore-wrapped
    token storage.
-8. CI: the Android workflow builds the Rust core and the Kotlin app. Building the full runtime
-   (JDK, Mesa) in CI needs a cache or a self-hosted runner.
+9. CI: the Android workflow builds the Rust core, our natives, the LWJGL 2 layer and the Kotlin
+   app. Building the full runtime (JDK, Mesa) in CI needs a cache or a self-hosted runner.

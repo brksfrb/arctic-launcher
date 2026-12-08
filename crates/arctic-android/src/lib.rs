@@ -48,21 +48,22 @@ pub struct PrepareOptions {
     pub server: Option<String>,
 }
 
-/// The Minecraft releases this Android build can start: 1.14 to 1.21.x (LWJGL 3.2.2 to 3.3.3)
-/// and 26.1 to 26.2 (LWJGL 3.4.1). Older ones use LWJGL 2 or 3.1, which this build has no
-/// natives of, and 26.3 and later open their window with SDL3 instead of GLFW (this build has
-/// its own GLFW, no SDL3 yet). [`prepare`] also checks the game's real libraries.
+/// The Minecraft releases this Android build can start: 1.8 to 1.12.2 (LWJGL 2, through our
+/// own layer), 1.14 to 1.21.x (LWJGL 3.2.2 to 3.3.3) and 26.1 to 26.2 (LWJGL 3.4.1). 1.13 uses
+/// LWJGL 3.1/3.2.1, which this build has no natives of, and 26.3 and later open their window
+/// with SDL3 instead of GLFW (this build has its own GLFW, no SDL3 yet). [`prepare`] also
+/// checks the game's real libraries.
 pub fn version_supported(id: &str) -> bool {
     let mut parts = id.split('.').map(|p| p.parse::<u32>().ok());
     match (parts.next().flatten(), parts.next().flatten()) {
         (Some(26), Some(1 | 2)) => true,
-        (Some(1), Some(minor)) => (14..=21).contains(&minor),
+        (Some(1), Some(minor)) => (8..=12).contains(&minor) || (14..=21).contains(&minor),
         _ => false,
     }
 }
 
 /// [`version_supported`] in words, for "this version can't run here" messages.
-pub const SUPPORTED_VERSIONS: &str = "1.14 to 1.21 and 26.1 to 26.2";
+pub const SUPPORTED_VERSIONS: &str = "1.8 to 1.12, 1.14 to 1.21 and 26.1 to 26.2";
 
 /// The LWJGL version of an older runtime's single set of natives, right in `natives/`.
 pub const NATIVES_LWJGL: &str = "3.4.1";
@@ -97,9 +98,9 @@ pub fn lwjgl_versions(natives: &Path) -> Vec<String> {
     found
 }
 
-/// Where a runtime keeps our LWJGL 2 layer, inside `natives/`: [`LWJGL2_JAR`] (our `Display`,
-/// `Keyboard`, `Mouse`, `Sys` and `AL`, ahead of Mojang's LWJGL 2 jar on the classpath) and
-/// `libarctic_lwjgl2.so` (the natives of LWJGL 2's own OpenGL and OpenAL classes).
+/// Where a runtime keeps our LWJGL 2 layer, inside `natives/`: [`LWJGL2_JAR`] (our window,
+/// context and system classes, ahead of LWJGL 2's jar on the classpath), `liblwjgl.so` (their
+/// natives and those of LWJGL 2's own OpenGL and OpenAL classes) and our `libopenal.so`.
 pub const LWJGL2_DIR: &str = "lwjgl-2";
 pub const LWJGL2_JAR: &str = "arctic-lwjgl2.jar";
 
@@ -197,6 +198,7 @@ pub fn prepare(
                 "Minecraft {id} uses LWJGL 2, which this Android build doesn't have.                  Minecraft {SUPPORTED_VERSIONS} work."
             ));
         }
+        runtime.lwjgl = Some(dir.clone());
         runtime.lwjgl2 = Some(dir);
     } else if let Some(found) = classpath.and_then(|cp| lwjgl_version(cp)) {
         match lwjgl_natives(&runtime.natives, found) {

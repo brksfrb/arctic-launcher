@@ -15,6 +15,7 @@ ENV=(-E "LD_LIBRARY_PATH=$STAGE/mesa:$JNILIBS:/apex/com.android.i18n/lib64:/syst
      -E ANDROID_ROOT=/system -E ANDROID_DATA=/data)
 if [ -n "$DUMP" ]; then
     mkdir -p "$DUMP"
-    ENV+=(-E "ARCTIC_GLFW_DUMP=$(realpath "$DUMP"):$FRAMES")
+    # Through qemu's own environment (it hands that to the program): -E splits at commas.
+    export ARCTIC_GLFW_DUMP="$(realpath "$DUMP"):$FRAMES"
 fi
 exec "$QEMU" -L "$ROOT" "${ENV[@]}" "$TEST" "$LAUNCH" "$STAGE/natives/libglfw.so"

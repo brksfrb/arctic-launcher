@@ -19,7 +19,8 @@ pub struct Runtime {
     /// The LWJGL natives this game uses ([`crate::lwjgl_natives`]); `None`: `natives` itself
     /// (an older runtime with one set, and the test harness).
     pub lwjgl: Option<PathBuf>,
-    /// Our LWJGL 2 layer's folder ([`crate::LWJGL2_DIR`]) when the game uses LWJGL 2.
+    /// Our LWJGL 2 layer's folder ([`crate::LWJGL2_DIR`]) when the game uses LWJGL 2; `lwjgl`
+    /// is then the same folder (LWJGL 2 loads `liblwjgl.so` and `libopenal.so` from it).
     pub lwjgl2: Option<PathBuf>,
     /// The game's temporary files.
     pub tmp_dir: PathBuf,
@@ -58,8 +59,8 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
                 .next()
                 .ok_or_else(|| format!("{name} without a value"))?;
             opts.push(match name {
-                // Our LWJGL 2 classes go first: they replace the ones of the same name in
-                // Mojang's jar (Display, Keyboard, Mouse, Sys, AL).
+                // Our LWJGL 2 classes go first: they replace the Linux backend classes of the
+                // same name in LWJGL's jar (android/lwjgl2).
                 "-cp" | "-classpath" | "--class-path" => match &runtime.lwjgl2 {
                     Some(dir) => format!(
                         "-Djava.class.path={}/{}:{value}",
@@ -118,15 +119,10 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
         "-XX:-UsePerfData".into(),
     ]);
 
-    if let Some(dir) = &runtime.lwjgl2 {
-        opts.extend([
-            format!("-Darctic.lwjgl2.lib={}/libarctic_lwjgl2.so", dir.display()),
-            format!("-Darctic.lwjgl2.glfw={}", lib("libglfw.so")),
-            format!("-Darctic.lwjgl2.openal={}", lib("libopenal.so")),
-            // LWJGL 2 and 1.8-era code reach for AWT (icons, the clipboard); there is no
-            // display for it here.
-            "-Djava.awt.headless=true".into(),
-        ]);
+    if runtime.lwjgl2.is_some() {
+        // LWJGL 2 and 1.8-era code reach for AWT (images, the clipboard); there is no display
+        // for it here.
+        opts.push("-Djava.awt.headless=true".into());
     }
 
     let mut out = String::new();
@@ -161,7 +157,9 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
     // stderr, which is the game log. On Android they would go to logcat, where players can't
     // read them.
     push_line(&mut out, "--env MESA_LOG=file")?;
-    if runtime.force_gl {
+    // Not for LWJGL 2 games: "3.3" means the core profile, and they draw with fixed-function
+    // OpenGL, which they get from any driver as it is (they ask for no version).
+    if runtime.force_gl && runtime.lwjgl2.is_none() {
         push_line(&mut out, "--env MESA_GL_VERSION_OVERRIDE=3.3")?;
         push_line(&mut out, "--env MESA_GLSL_VERSION_OVERRIDE=330")?;
     }
@@ -212,6 +210,36 @@ mod tests {
             lwjgl: None,
             lwjgl2: None,
         }
+    }
+
+    #[test]
+    fn an_lwjgl_2_game_gets_our_classes_first_and_no_forced_gl_version() {
+        let args = strings(&["-cp", "/d/lwjgl-2.9.4.jar:/d/client.jar", "Main"]);
+        let rt = Runtime {
+            lwjgl: Some("/data/rt/natives/lwjgl-2".into()),
+            lwjgl2: Some("/data/rt/natives/lwjgl-2".into()),
+            force_gl: true,
+            ..runtime()
+        };
+        let text = launch_file(&args, &rt).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines.contains(
+            &"-Djava.class.path=/data/rt/natives/lwjgl-2/arctic-lwjgl2.jar:/d/lwjgl-2.9.4.jar:/d/client.jar"
+        ));
+        // LWJGL 2 loads liblwjgl.so and libopenal.so from here.
+        assert!(lines.contains(&"-Dorg.lwjgl.librarypath=/data/rt/natives/lwjgl-2"));
+        assert!(lines.contains(&"-Djava.awt.headless=true"));
+        assert!(!text.contains("MESA_GL_VERSION_OVERRIDE"));
+
+        // The same switch does force the version for a newer game.
+        let newer = Runtime {
+            force_gl: true,
+            ..runtime()
+        };
+        let text = launch_file(&args, &newer).unwrap();
+        assert!(text.contains("--env MESA_GL_VERSION_OVERRIDE=3.3\n"));
+        assert!(text.contains("-Djava.class.path=/d/lwjgl-2.9.4.jar:/d/client.jar\n"));
+        assert!(!text.contains("java.awt.headless"));
     }
 
     fn strings(v: &[&str]) -> Vec<String> {

@@ -39,6 +39,10 @@ jobs:
           lib=$(android/scripts/build-core.sh)
           mkdir -p android/build/jniLibs/arm64-v8a
           cp "$lib" android/build/jniLibs/arm64-v8a/
+      - name: Our natives (GLFW, OpenAL, runtime glue) and the LWJGL 2 layer
+        run: |
+          android/scripts/build-arctic-natives.sh "$RUNNER_TEMP/arctic-natives"
+          android/scripts/build-lwjgl2.sh "$RUNNER_TEMP/lwjgl2-work" "$RUNNER_TEMP/arctic-natives" "$RUNNER_TEMP/lwjgl2"
       - name: Kotlin app (debug APK without the runtime payload)
         working-directory: android
         run: ./gradlew --no-daemon assembleDebug

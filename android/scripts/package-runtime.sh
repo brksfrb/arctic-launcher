@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Assembles what the APK carries:
 #   android/build/runtime-assets/runtime.zip  jdk/ (jlink image), natives/ (our GLFW and OpenAL,
-#                                             and lwjgl-<version>/ per LWJGL version), mesa/
+#                                             lwjgl-<version>/ per LWJGL 3 version, lwjgl-2/), mesa/
 #                                             (EGL + Gallium), legal/
 #   android/build/jniLibs/arm64-v8a/          libarctic_android.so, libarctic_runtime.so,
 #                                             libc++_shared.so
-#   package-runtime.sh <jdk-image> <lwjgl-out> <mesa-out> <arctic-natives-out> <libarctic_android.so>
+#   package-runtime.sh <jdk-image> <lwjgl-out> <mesa-out> <arctic-natives-out> <libarctic_android.so> [<lwjgl2-out>]
+# <lwjgl2-out>: build-lwjgl2.sh's output (our LWJGL 2 layer, for Minecraft 1.12.2 and older).
 # <lwjgl-out> has one folder per LWJGL version, named after it (3.4.1/, 3.4.3/), each made by
 # build-lwjgl-natives.sh.
 source "$(dirname "$0")/common.sh"
@@ -36,6 +37,10 @@ for set in "$LWJGL"/*/; do
     cp "$set"/*.so "$STAGE/natives/lwjgl-$version/"
     for f in "$set"/legal/*; do cp "$f" "$STAGE/legal/lwjgl-$version-$(basename "$f")"; done
 done
+if [ -n "${6:-}" ]; then
+    mkdir -p "$STAGE/natives/lwjgl-2"
+    cp "$(realpath "$6")"/* "$STAGE/natives/lwjgl-2/"
+fi
 cp "$MESA/libEGL_mesa.so" "$MESA/libgallium-"*.so "$STAGE/mesa/"
 cp "$MESA"/legal/* "$STAGE/legal/"
 for f in "$STAGE"/natives/*.so "$STAGE"/natives/*/*.so "$STAGE"/mesa/*.so; do "$STRIP" --strip-unneeded "$f"; done

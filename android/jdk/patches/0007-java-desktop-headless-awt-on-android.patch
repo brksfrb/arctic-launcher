@@ -1,0 +1,76 @@
+java.desktop: headless AWT and Java 2D on Android
+
+The Android port leaves java.desktop's platform classes and native libraries out, so
+BufferedImage, ImageIO and Graphics2D fail at their first use ("no awt in system library
+path", no GraphicsEnvironment). Minecraft 1.12.2 and older load every texture through them.
+Build them as a Linux headless-only JDK does (configure with --enable-headless-only):
+libawt, libawt_headless, libmlib_image, liblcms, libjavajpeg, libfontmanager, libfreetype.
+bionic resolves all of a library's symbols when it is loaded, so libfontmanager gets
+libawt_headless as a dependency for the X11 font stubs. Three X11 font encoders need
+charsets java.base only has on Linux and are left out.
+
+diff --git a/make/modules/java.desktop/Java.gmk b/make/modules/java.desktop/Java.gmk
+index 5e5a4f01c..d1f0b5364 100644
+--- a/make/modules/java.desktop/Java.gmk
++++ b/make/modules/java.desktop/Java.gmk
+@@ -46,7 +46,16 @@ EXCLUDE_FILES += \
+     .template \
+     #
+ 
+-ifeq ($(call isTargetOs, macosx android ios), true)
++ifeq ($(call isTargetOs, android), true)
++  # X11 font encoders for charsets java.base only has on Linux.
++  EXCLUDE_FILES += \
++      sun/font/X11GB2312.java \
++      sun/font/X11GBK.java \
++      sun/font/X11KSC5601.java \
++      #
++endif
++
++ifeq ($(call isTargetOs, macosx ios), true)
+   # exclude all X11 on Mac.
+   EXCLUDES += \
+       sun/awt/screencast \
+diff --git a/make/modules/java.desktop/Lib.gmk b/make/modules/java.desktop/Lib.gmk
+index 4f23a5903..453676342 100644
+--- a/make/modules/java.desktop/Lib.gmk
++++ b/make/modules/java.desktop/Lib.gmk
+@@ -34,7 +34,7 @@ $(call FillFindCache, $(wildcard $(TOPDIR)/src/java.desktop/*/native))
+ ################################################################################
+ # Create the AWT/2D libraries
+ 
+-ifeq ($(call isTargetOs, android ios), false)
++ifeq ($(call isTargetOs, ios), false)
+   include lib/AwtLibraries.gmk
+   include lib/ClientLibraries.gmk
+ endif
+diff --git a/make/modules/java.desktop/lib/AwtLibraries.gmk b/make/modules/java.desktop/lib/AwtLibraries.gmk
+index 887dfab01..35476fa46 100644
+--- a/make/modules/java.desktop/lib/AwtLibraries.gmk
++++ b/make/modules/java.desktop/lib/AwtLibraries.gmk
+@@ -61,7 +61,7 @@ ifeq ($(call isTargetOs, windows), true)
+       #
+ endif
+ 
+-ifeq ($(call isTargetOs, linux macosx aix), true)
++ifeq ($(call isTargetOs, linux android macosx aix), true)
+   LIBAWT_EXCLUDE_FILES += awt_Font.c CUPSfuncs.c fontpath.c X11Color.c
+ endif
+ 
+diff --git a/make/modules/java.desktop/lib/ClientLibraries.gmk b/make/modules/java.desktop/lib/ClientLibraries.gmk
+index 2326505d1..06aa99b27 100644
+--- a/make/modules/java.desktop/lib/ClientLibraries.gmk
++++ b/make/modules/java.desktop/lib/ClientLibraries.gmk
+@@ -384,6 +384,12 @@ endif
+ 
+ LIBFONTMANAGER_CFLAGS += $(X_CFLAGS) -DLE_STANDALONE -DHEADLESS
+ 
++ifeq ($(call isTargetOs, android), true)
++  # bionic resolves every symbol when a library is loaded, and System.load's libraries
++  # don't see each other's: the X11 font stubs must come through a dependency.
++  LIBFONTMANAGER_JDK_LIBS += libawt_headless
++endif
++
+ # LDFLAGS clarification:
+ #   Filter relevant linker flags disallowing unresolved symbols as we cannot
+ #   build-time decide to which library to link against (libawt_headless or

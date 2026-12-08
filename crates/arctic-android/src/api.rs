@@ -577,9 +577,13 @@ mod tests {
         assert!(version_supported("1.20.1"));
         assert!(version_supported("1.16.5"));
         assert!(version_supported("1.14"));
-        // LWJGL 3.1/3.2.1 and LWJGL 2.
+        // LWJGL 2, through our own layer.
+        assert!(version_supported("1.12.2"));
+        assert!(version_supported("1.8.9"));
+        assert!(version_supported("1.8"));
+        // LWJGL 3.1/3.2.1, and versions older than the Arctic Client goes.
         assert!(!version_supported("1.13.2"));
-        assert!(!version_supported("1.8.9"));
+        assert!(!version_supported("1.7.10"));
         assert!(!version_supported("b1.7.3"));
     }
 
@@ -644,7 +648,7 @@ mod tests {
         let old = dispatch(
             &dirs,
             "instance_create",
-            &json!({ "name": "Old", "version": "1.8.9", "loader": "vanilla" }),
+            &json!({ "name": "Old", "version": "1.7.10", "loader": "vanilla" }),
         );
         assert!(old.unwrap_err().contains("26.1"));
 

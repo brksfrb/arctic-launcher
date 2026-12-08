@@ -4,8 +4,9 @@
 # android-aarch64/images/jdk, which package-runtime.sh trims into the APK's runtime.
 #
 # Needs: Temurin 26 (boot JDK), a host C compiler, GNU m4 + autoconf (both from ftp.gnu.org,
-# GPG-checked). CUPS and fontconfig are needed as headers only (AWT's code is compiled, but
-# nothing on Android loads them).
+# GPG-checked). CUPS and fontconfig are needed as headers only (headless AWT's code is
+# compiled against them; nothing on Android loads those libraries). Patch 0007 builds the
+# headless AWT and Java 2D libraries, which Minecraft 1.12.2 and older need for their textures.
 #   build-jdk.sh <work-dir>
 source "$(dirname "$0")/common.sh"
 HERE=$(realpath "$(dirname "$0")")
@@ -57,7 +58,7 @@ make CONF=linux-x64-build JOBS="$JOBS" jdk-image
     --openjdk-target=$TRIPLE --with-toolchain-type=clang \
     --with-toolchain-path="$TC/bin" --with-sysroot="$TC/sysroot" \
     --with-build-jdk="$PWD/build/linux-x64-build/images/jdk" \
-    --with-fontconfig-include="$WORK/hdr" --with-freetype=bundled \
+    --with-fontconfig-include="$WORK/hdr" --with-freetype=bundled --enable-headless-only \
     --with-extra-ldflags="-target $TRIPLE$API"
 make CONF=android-aarch64 JOBS="$JOBS" images
 echo "JDK image: $PWD/build/android-aarch64/images/jdk"
