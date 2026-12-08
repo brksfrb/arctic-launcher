@@ -347,6 +347,7 @@
   "mods.mode": "Tryb",
   "mods.mods": "Mody",
   "mods.motion_blur": "Rozmycie ruchu",
+  "mods.motion_blur_vulkanmod": "Niedostępne z VulkanMod.",
   "mods.move_and_resize_your_hands_and_the_item_you": "Przesuwaj i skaluj ręce oraz trzymany przedmiot",
   "mods.move_and_resize_your_hud_widgets": "Przesuwaj i skaluj widżety HUD",
   "mods.move_resize_and_style_what_is_on_screen": "Przesuwaj, skaluj i stylizuj to, co jest na ekranie",

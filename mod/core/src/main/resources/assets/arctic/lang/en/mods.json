@@ -347,6 +347,7 @@
   "mods.mode": "Mode",
   "mods.mods": "Mods",
   "mods.motion_blur": "Motion Blur",
+  "mods.motion_blur_vulkanmod": "Not available with VulkanMod.",
   "mods.move_and_resize_your_hands_and_the_item_you": "Move and resize your hands and the item you hold",
   "mods.move_and_resize_your_hud_widgets": "Move and resize your HUD widgets",
   "mods.move_resize_and_style_what_is_on_screen": "Move, resize and style what is on screen",
