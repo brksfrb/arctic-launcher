@@ -49,6 +49,14 @@ final class SelfTest {
 	private SelfTest() {}
 
 	static void maybeStart() {
+		//#if DEV_SCENES
+		//#if MC >= 1.21.9
+		if ("hostban".equals(System.getProperty("arctic.selftest"))) {
+			HostBanTest.start();
+			return;
+		}
+		//#endif
+		//#endif
 		//#if DEV
 		if ("chat-history".equals(System.getProperty("arctic.selftest"))) {
 			ChatHistoryProof.start();
@@ -305,10 +313,13 @@ final class SelfTest {
 					Minecraft.getInstance().stop();
 				}
 		};
+		final java.util.concurrent.atomic.AtomicInteger reached = new java.util.concurrent.atomic.AtomicInteger();
 		for (int i = 0; i < steps.length; i++) {
 			final Runnable step = steps[i];
+			final int number = i;
 			TIMER.schedule(() -> Minecraft.getInstance().execute(() -> {
 				try {
+					reached.set(number + 1);
 					step.run();
 				} catch (Throwable e) {
 					ArcticMod.LOG.error("packstest: FAILED", e);
@@ -316,7 +327,15 @@ final class SelfTest {
 				}
 			}), 10L + i * 15L, TimeUnit.SECONDS);
 		}
+		// A stalled render thread never runs the steps above; say so instead of waiting for the outer timeout.
+		TIMER.schedule(() -> {
+			ArcticMod.LOG.error("packstest: FAILED the render thread ran {} of {} steps within {} s", reached.get(), steps.length, PACKS_DEADLINE_SECONDS);
+			Runtime.getRuntime().halt(1);
+		}, PACKS_DEADLINE_SECONDS, TimeUnit.SECONDS);
 	}
+
+	/** The last step starts at 85 s; the test must be over (and the game stopped) well before this. */
+	private static final long PACKS_DEADLINE_SECONDS = 150L;
 
 	/** Play as another (offline) account and back, as the account page and session renewal do. */
 	private static void switchAccountCheck() {

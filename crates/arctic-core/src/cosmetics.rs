@@ -341,12 +341,26 @@ pub fn gallery_in_collection(
     category: &str,
     offset: usize,
 ) -> Result<GalleryPage> {
-    let sort = match sort {
+    let sort = sort_param(sort);
+    let q = percent_encode_query(query);
+    get(
+        &format!(
+            "{base}/v1/gallery?sort={sort}&q={q}&category={category}&offset={offset}&limit={GALLERY_PAGE}"
+        ),
+        None,
+    )
+}
+
+fn sort_param(sort: GallerySort) -> &'static str {
+    match sort {
         GallerySort::Popular => "popular",
         GallerySort::New => "new",
-    };
-    // Percent-encode the UTF-8 bytes of everything but letters and digits.
-    let q: String = query
+    }
+}
+
+/// Percent-encode the UTF-8 bytes of everything but ASCII letters and digits.
+fn percent_encode_query(query: &str) -> String {
+    query
         .trim()
         .bytes()
         .map(|b| {
@@ -356,13 +370,98 @@ pub fn gallery_in_collection(
                 format!("%{b:02X}")
             }
         })
-        .collect();
-    get(
-        &format!(
-            "{base}/v1/gallery?sort={sort}&q={q}&category={category}&offset={offset}&limit={GALLERY_PAGE}"
-        ),
-        None,
-    )
+        .collect()
+}
+
+/// A cape shared to the community cape gallery.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CapeGalleryItem {
+    pub id: String,
+    pub name: String,
+    /// Texture hash.
+    pub texture: String,
+    pub author: String,
+    #[serde(default)]
+    pub downloads: i64,
+    #[serde(default)]
+    pub created: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct CapeGalleryPage {
+    pub items: Vec<CapeGalleryItem>,
+    pub total: i64,
+}
+
+/// What the server answered to a shared cape.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct CapeShared {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub texture: String,
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub pending: bool,
+}
+
+/// Source image when sharing a cape to the gallery.
+pub enum CapeShareSource<'a> {
+    /// PNG or animated GIF file bytes (`png` field in JSON).
+    Bytes(&'a [u8]),
+    /// Existing cape texture hash already stored on the cosmetics server (`hash` field).
+    Hash(&'a str),
+}
+
+/// Browse the community cape gallery (`Ok(None)` when an older server answers 404).
+pub fn cape_gallery(
+    base: &str,
+    sort: GallerySort,
+    query: &str,
+    offset: usize,
+) -> Result<Option<CapeGalleryPage>> {
+    let sort = sort_param(sort);
+    let q = percent_encode_query(query);
+    let url =
+        format!("{base}/v1/cape-gallery?sort={sort}&q={q}&offset={offset}&limit={GALLERY_PAGE}");
+    let mut resp = agent()
+        .get(&url)
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()?;
+    let status = resp.status().as_u16();
+    if status == 404 {
+        return Ok(None);
+    }
+    if !(200..300).contains(&status) {
+        return Err(Error::Other(server_error(&mut resp, status)));
+    }
+    Ok(Some(
+        resp.body_mut().with_config().limit(MAX_BYTES).read_json()?,
+    ))
+}
+
+/// Count a use of a gallery cape and get its texture hash.
+pub fn cape_gallery_use(base: &str, id: &str) -> Result<String> {
+    #[derive(Deserialize)]
+    struct Used {
+        texture: String,
+    }
+    let mut resp = agent()
+        .post(&format!("{base}/v1/cape-gallery/{}/use", url_segment(id)))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .send_json(serde_json::json!({}))?;
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(Error::Other(server_error(&mut resp, status)));
+    }
+    let used: Used = resp.body_mut().with_config().limit(MAX_BYTES).read_json()?;
+    Ok(used.texture)
 }
 
 /// Count a use of a gallery skin and get its texture hash.
@@ -378,25 +477,212 @@ pub fn gallery_use(base: &str, id: &str) -> Result<String> {
     Ok(used.texture)
 }
 
-/// Share a skin to the gallery.
+/// What the server answered to a shared skin.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct GalleryShared {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// True while the skin waits for review.
+    #[serde(default)]
+    pub pending: bool,
+}
+
+/// Why sharing a skin failed.
+#[derive(Debug)]
+pub enum GalleryShareError {
+    /// The server refused the skin with a 400: `code` is its machine-readable reason
+    /// (`name_not_allowed`, `name_already_used`; empty for older format errors) and `message` its text.
+    Refused { code: String, message: String },
+    /// Anything else (network, auth, size, rate limit).
+    Other(Error),
+}
+
+impl GalleryShareError {
+    /// Build the error from a non-2xx answer's status and JSON body.
+    pub fn from_response(status: u16, body: &[u8]) -> Self {
+        #[derive(Deserialize, Default)]
+        struct Body {
+            #[serde(default)]
+            error: String,
+            #[serde(default)]
+            code: String,
+        }
+        let parsed: Body = serde_json::from_slice(body).unwrap_or_default();
+        if status == 400 && !(parsed.code.is_empty() && parsed.error.is_empty()) {
+            return Self::Refused {
+                code: parsed.code,
+                message: parsed.error,
+            };
+        }
+        Self::Other(Error::Other(match (status, parsed.error.is_empty()) {
+            (_, false) => format!("Arctic: {}", parsed.error),
+            (429, true) => "Too many changes at once. Wait a minute and try again.".into(),
+            _ => format!("The Arctic server returned {status}."),
+        }))
+    }
+}
+
+impl std::fmt::Display for GalleryShareError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused { message, .. } if !message.is_empty() => write!(f, "Arctic: {message}"),
+            Self::Refused { code, .. } => write!(f, "Arctic: {code}"),
+            Self::Other(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl From<Error> for GalleryShareError {
+    fn from(e: Error) -> Self {
+        Self::Other(e)
+    }
+}
+
+impl From<ureq::Error> for GalleryShareError {
+    fn from(e: ureq::Error) -> Self {
+        Self::Other(e.into())
+    }
+}
+
+impl From<GalleryShareError> for Error {
+    fn from(e: GalleryShareError) -> Self {
+        match e {
+            GalleryShareError::Other(e) => e,
+            refused => Error::Other(refused.to_string()),
+        }
+    }
+}
+
+/// Share a skin to the gallery under the name the player typed.
 pub fn gallery_share(
     base: &str,
     token: &str,
     png: &[u8],
     variant: Variant,
     name: &str,
-) -> Result<()> {
+) -> std::result::Result<GalleryShared, GalleryShareError> {
+    send_gallery_share(
+        &format!("{base}/v1/gallery"),
+        token,
+        serde_json::json!({
+            "png": STANDARD.encode(png),
+            "model": variant.api_name(),
+            "name": name,
+        }),
+    )
+}
+
+/// Share a PNG/GIF cape or an existing custom cape hash to the community cape gallery.
+pub fn cape_gallery_share(
+    base: &str,
+    token: &str,
+    source: CapeShareSource<'_>,
+    name: &str,
+) -> std::result::Result<CapeShared, GalleryShareError> {
+    let payload = match source {
+        CapeShareSource::Bytes(bytes) => serde_json::json!({
+            "png": STANDARD.encode(bytes),
+            "name": name,
+        }),
+        CapeShareSource::Hash(hash) => serde_json::json!({
+            "hash": hash,
+            "name": name,
+        }),
+    };
+    send_gallery_share(&format!("{base}/v1/cape-gallery"), token, payload)
+}
+
+fn send_gallery_share<T: serde::de::DeserializeOwned + Default>(
+    url: &str,
+    token: &str,
+    payload: serde_json::Value,
+) -> std::result::Result<T, GalleryShareError> {
     let mut resp = agent()
-        .post(&format!("{base}/v1/gallery"))
+        .post(url)
         .header("Authorization", &format!("Bearer {token}"))
         .config()
         .http_status_as_error(false)
         .build()
-        .send_json(serde_json::json!({
-            "png": STANDARD.encode(png),
-            "model": variant.api_name(),
-            "name": name,
-        }))?;
+        .send_json(payload)?;
+    let status = resp.status().as_u16();
+    let body = resp
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024)
+        .read_to_vec()
+        .map_err(|e| Error::Http(e.to_string()))?;
+    if (200..300).contains(&status) {
+        // An older server answers with an empty or unrelated body: still shared.
+        Ok(serde_json::from_slice(&body).unwrap_or_default())
+    } else {
+        Err(GalleryShareError::from_response(status, &body))
+    }
+}
+
+/// Where a shared skin is in review.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReviewState {
+    #[default]
+    Pending,
+    Approved,
+    Rejected,
+    /// A state this launcher does not know: treated as still pending.
+    #[serde(other)]
+    Unknown,
+}
+
+/// `GET /v1/gallery/{id}/status`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct GalleryStatus {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    pub status: ReviewState,
+}
+
+/// The review state of a skin you shared (404 for anyone else's or a missing one).
+pub fn gallery_status(base: &str, token: &str, id: &str) -> Result<GalleryStatus> {
+    get_authed_status(
+        &format!("{base}/v1/gallery/{}/status", url_segment(id)),
+        token,
+    )
+}
+
+/// The review state of a cape you shared (404 for anyone else's or a missing one).
+pub fn cape_gallery_status(base: &str, token: &str, id: &str) -> Result<GalleryStatus> {
+    get_authed_status(
+        &format!("{base}/v1/cape-gallery/{}/status", url_segment(id)),
+        token,
+    )
+}
+
+fn get_authed_status(url: &str, token: &str) -> Result<GalleryStatus> {
+    let mut resp = agent()
+        .get(url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()?;
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(Error::Other(server_error(&mut resp, status)));
+    }
+    Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
+}
+
+/// Remove a pending, live, or rejected cape that you uploaded.
+pub fn cape_gallery_delete(base: &str, token: &str, id: &str) -> Result<()> {
+    let mut resp = agent()
+        .delete(&format!("{base}/v1/cape-gallery/{}", url_segment(id)))
+        .header("Authorization", &format!("Bearer {token}"))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .call()?;
     let status = resp.status().as_u16();
     if (200..300).contains(&status) {
         Ok(())
@@ -415,6 +701,13 @@ pub fn send_heard(base: &str, source: &str, other: &str) -> Result<()> {
     Ok(())
 }
 
+/// Send the optional "Why not Arctic?" answer from the other-client notice: the reason, a few
+/// words for "other" and the kind of client, nothing that identifies the player.
+pub fn send_why_not(base: &str, payload: &serde_json::Value) -> Result<()> {
+    let _: serde_json::Value = post(&format!("{base}/v1/why-not"), payload)?;
+    Ok(())
+}
+
 /// A log the player chose to send to the staff.
 pub struct SharedLog<'a> {
     pub launcher: &'a str,
@@ -426,10 +719,14 @@ pub struct SharedLog<'a> {
 }
 
 /// Send a log to the staff; the answer is the short code the player gives in their ticket.
+/// An empty log is never sent: the staff would get a code that shows nothing.
 pub fn send_log(base: &str, log: &SharedLog) -> Result<String> {
     #[derive(Deserialize)]
     struct Sent {
         code: String,
+    }
+    if log.log.trim().is_empty() {
+        return Err(Error::Other("the log is empty, nothing was sent".into()));
     }
     let sent: Sent = post(
         &format!("{base}/v1/logs"),
@@ -459,6 +756,8 @@ pub fn send_crash_report(base: &str, report: &crate::crash::Report) -> Result<()
             "title": report.title,
             "contact": report.contact,
             "log": report.log,
+            "ram_total_mb": report.ram_total_mb,
+            "ram_free_mb": report.ram_free_mb,
         }))?;
     let status = resp.status().as_u16();
     if (200..300).contains(&status) {
@@ -479,8 +778,61 @@ pub struct Suggestion {
     pub log: String,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+pub struct SuggestionReceipt {
+    pub id: i64,
+    reply_token: Option<String>,
+}
+
+impl SuggestionReceipt {
+    pub fn can_receive_replies(&self) -> bool {
+        self.reply_token.is_some()
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuggestionReply {
+    pub id: i64,
+    pub text: String,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SuggestionReplies {
+    pub done: bool,
+    pub replies: Vec<SuggestionReply>,
+}
+
+/// A missing report or invalid receipt returns `None`; transient errors leave the cache usable.
+pub fn suggestion_replies(
+    base: &str,
+    receipt: &SuggestionReceipt,
+) -> Result<Option<SuggestionReplies>> {
+    let Some(token) = &receipt.reply_token else {
+        return Ok(None);
+    };
+    let mut response = agent()
+        .get(&format!("{base}/v1/suggest/{}/replies", receipt.id))
+        .header("Authorization", &format!("Bearer {token}"))
+        .config()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .build()
+        .call()?;
+    match response.status().as_u16() {
+        200 => Ok(Some(
+            response
+                .body_mut()
+                .with_config()
+                .limit(MAX_BYTES)
+                .read_json()?,
+        )),
+        404 => Ok(None),
+        status => Err(Error::Other(server_error(&mut response, status))),
+    }
+}
+
 /// Send a suggestion the player wrote.
-pub fn send_suggestion(base: &str, suggestion: &Suggestion) -> Result<()> {
+pub fn send_suggestion(base: &str, suggestion: &Suggestion) -> Result<Option<SuggestionReceipt>> {
     let mut resp = agent()
         .post(&format!("{base}/v1/suggest"))
         .config()
@@ -490,13 +842,19 @@ pub fn send_suggestion(base: &str, suggestion: &Suggestion) -> Result<()> {
             "kind": suggestion.kind,
             "text": suggestion.text,
             "contact": suggestion.contact,
-            "launcher": env!("CARGO_PKG_VERSION"),
+            "launcher": crate::APP_VERSION,
             "os": std::env::consts::OS,
             "log": suggestion.log,
         }))?;
     let status = resp.status().as_u16();
     if (200..300).contains(&status) {
-        Ok(())
+        // A successful submission can come from an older server with no receipt.
+        Ok(resp
+            .body_mut()
+            .with_config()
+            .limit(MAX_BYTES)
+            .read_json()
+            .ok())
     } else {
         Err(Error::Other(server_error(&mut resp, status)))
     }
@@ -504,8 +862,23 @@ pub fn send_suggestion(base: &str, suggestion: &Suggestion) -> Result<()> {
 
 /// Report a gallery skin (hidden after several reports).
 pub fn gallery_report(base: &str, token: &str, id: &str) -> Result<()> {
+    post_report(
+        &format!("{base}/v1/gallery/{}/report", url_segment(id)),
+        token,
+    )
+}
+
+/// Report a gallery cape (hidden after several reports).
+pub fn cape_gallery_report(base: &str, token: &str, id: &str) -> Result<()> {
+    post_report(
+        &format!("{base}/v1/cape-gallery/{}/report", url_segment(id)),
+        token,
+    )
+}
+
+fn post_report(url: &str, token: &str) -> Result<()> {
     let mut resp = agent()
-        .post(&format!("{base}/v1/gallery/{}/report", url_segment(id)))
+        .post(url)
         .header("Authorization", &format!("Bearer {token}"))
         .config()
         .http_status_as_error(false)
@@ -761,26 +1134,29 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
             // a backup): all are tried before the key counts as lost.
             let mut keys = vec![key.clone()];
             keys.extend(other_keys(dirs, &account.uuid, &key));
-            let mut outcome = sign_in_offline(base, &account.username, &key);
-            for other in keys.iter().skip(1) {
-                if !outcome.as_ref().is_err_and(wrong_key) {
-                    break;
-                }
-                log::info!("Arctic: trying another saved key for {}", account.username);
-                if let Ok(session) = sign_in_offline(base, &account.username, other) {
-                    // This is the key that works: it becomes the newest everywhere.
-                    if let Err(e) =
-                        crate::offline_keys::remember(dirs, &account.uuid, &account.username, other)
-                    {
-                        log::warn!("couldn't save the working offline key: {e}");
+            let hint = crate::device::hint();
+            let outcome = match sign_in_with_keys(base, &account.username, &keys, hint.as_deref()) {
+                Ok((session, used)) => {
+                    if used > 0 {
+                        // This is the key that works: it becomes the newest everywhere.
+                        let other = &keys[used];
+                        if let Err(e) = crate::offline_keys::remember(
+                            dirs,
+                            &account.uuid,
+                            &account.username,
+                            other,
+                        ) {
+                            log::warn!("couldn't save the working offline key: {e}");
+                        }
+                        let mut fresh: Credentials = load_json(&path)?.unwrap_or_default();
+                        fresh.accounts.entry(account.uuid.clone()).or_default().key =
+                            Some(other.clone());
+                        save_json(&path, &fresh)?;
                     }
-                    let mut fresh: Credentials = load_json(&path)?.unwrap_or_default();
-                    fresh.accounts.entry(account.uuid.clone()).or_default().key =
-                        Some(other.clone());
-                    save_json(&path, &fresh)?;
-                    outcome = Ok(session);
+                    Ok(session)
                 }
-            }
+                Err(e) => Err(e),
+            };
             match outcome {
                 Ok(session) => {
                     creds = load_json(&path)?.unwrap_or_default();
@@ -1094,10 +1470,62 @@ fn sign_in_microsoft(base: &str, access_token: &str, uuid: &str, name: &str) -> 
     )
 }
 
+/// Sign in with the first of `keys` that the server accepts; returns the session and the key's index.
+///
+/// The device header makes the server swap the stored key for any non-matching key from an enrolled PC
+/// (and counts a reclaim, 3 per name per day). So with several saved keys, all are tried WITHOUT the header
+/// first; only when none matches, the first (newest) key is sent WITH it as the last attempt, which is the
+/// reclaim. A key that matched headerless is sent once more with the header (best effort) to enroll this PC.
+/// A single key is one request, with the header.
 #[cfg(any(feature = "offline-accounts", test))]
-fn sign_in_offline(base: &str, name: &str, key: &str) -> Result<Session> {
-    let mut resp = agent()
-        .post(&format!("{base}/v1/auth/offline"))
+fn sign_in_with_keys(
+    base: &str,
+    name: &str,
+    keys: &[String],
+    hint: Option<&str>,
+) -> Result<(Session, usize)> {
+    let keys = &keys[..keys.len().min(MAX_KEY_TRIES)];
+    if keys.len() <= 1 {
+        let key = keys.first().map_or("", String::as_str);
+        return sign_in_offline_with(base, name, key, hint).map(|s| (s, 0));
+    }
+    let mut last = None;
+    for (i, key) in keys.iter().enumerate() {
+        if i > 0 {
+            log::info!("Arctic: trying another saved key for {name}");
+        }
+        match sign_in_offline_with(base, name, key, None) {
+            Ok(session) => {
+                if hint.is_some() {
+                    // Enrolls this PC; the session above is the one used.
+                    let _ = sign_in_offline_with(base, name, key, hint);
+                }
+                return Ok((session, i));
+            }
+            Err(e) if wrong_key(&e) => last = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    if hint.is_some() {
+        // No saved key matches: the newest one with the header is the reclaim for an enrolled PC.
+        return sign_in_offline_with(base, name, &keys[0], hint).map(|s| (s, 0));
+    }
+    Err(last.expect("at least two keys were tried"))
+}
+
+/// Offline sign-in, with the PC's device hint when there is one. Only this endpoint gets the header: the
+/// server uses it to enroll this PC for the name and to give a lost key back to an enrolled PC. A server
+/// that doesn't know the header ignores it.
+#[cfg(any(feature = "offline-accounts", test))]
+fn sign_in_offline_with(base: &str, name: &str, key: &str, hint: Option<&str>) -> Result<Session> {
+    let request = agent().post(&format!("{base}/v1/auth/offline"));
+    let request = match hint
+        .filter(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+    {
+        Some(hint) => request.header("X-Arctic-Device", hint),
+        None => request,
+    };
+    let mut resp = request
         .config()
         .http_status_as_error(false)
         .build()
@@ -1120,6 +1548,7 @@ pub struct ModSession<'a> {
     pub proxy: &'a crate::proxy::ProxySettings,
     /// In-game account switching, while the launcher runs.
     pub bridge: Option<&'a crate::bridge::BridgeInfo>,
+    pub minecraft_refresh_at: Option<u64>,
     /// The game may tell the Arctic server (for friends) which server it's on.
     pub share_server: bool,
     /// A duel to start from the title screen (see `QuickPlay::Duel`).
@@ -1140,6 +1569,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
         style_set,
         proxy,
         bridge,
+        minecraft_refresh_at,
         share_server,
         duel,
         replay,
@@ -1167,6 +1597,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
             "set": proxy.set,
         },
         "bridge": bridge,
+        "minecraft_refresh_at": minecraft_refresh_at,
         "share_server": share_server,
         "duel": duel,
         "replay": replay,
@@ -1277,6 +1708,22 @@ pub fn cape_frames(width: u32, height: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn an_empty_log_is_never_sent() {
+        for log in ["", "  \n\t\n"] {
+            let shared = super::SharedLog {
+                launcher: "0.0.0",
+                game: "1.8.9",
+                os: "linux",
+                source: "Minecraft 1.8.9",
+                log,
+            };
+            // The base is unreachable: an attempt to send would fail with a network error instead.
+            let err = super::send_log("http://127.0.0.1:9", &shared).unwrap_err();
+            assert!(err.to_string().contains("the log is empty"), "{err}");
+        }
+    }
+
+    #[test]
     fn a_refused_sign_in_is_not_asked_again_at_once() {
         let who = "https://example.invalid|test-account";
         assert_eq!(cooling_down(who), None);
@@ -1313,9 +1760,14 @@ mod tests {
 
     /// A tiny Arctic server: offline sign-in (numbered tokens, the keys it was given are recorded) and
     /// `/v1/look`, which refuses the tokens in `refuse`.
+    /// A request's path and its `X-Arctic-Device` header.
+    type DeviceSeen = std::sync::Arc<std::sync::Mutex<Vec<(String, Option<String>)>>>;
+
     struct FakeServer {
         base: String,
         keys: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+        /// Every request's path and its `X-Arctic-Device` header (None when absent).
+        device: DeviceSeen,
     }
 
     fn fake_server(refuse: &'static [&'static str]) -> FakeServer {
@@ -1324,12 +1776,15 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let keys = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = keys.clone();
+        let device = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let device_seen = device.clone();
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let mut reader = BufReader::new(stream);
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap_or(0);
                 let (mut length, mut auth) = (0usize, String::new());
+                let mut device_header = None;
                 loop {
                     let mut header = String::new();
                     if reader.read_line(&mut header).unwrap_or(0) == 0 || header.trim().is_empty() {
@@ -1339,12 +1794,19 @@ mod tests {
                     if let Some(v) = lower.strip_prefix("content-length:") {
                         length = v.trim().parse().unwrap_or(0);
                     }
+                    if lower.starts_with("x-arctic-device:") {
+                        device_header = Some(header["x-arctic-device:".len()..].trim().to_owned());
+                    }
                     if lower.starts_with("authorization:") {
                         auth = header["authorization:".len()..].trim().to_owned();
                     }
                 }
                 let mut body = vec![0; length];
                 reader.read_exact(&mut body).ok();
+                device_seen.lock().unwrap().push((
+                    line.split_whitespace().nth(1).unwrap_or("").to_owned(),
+                    device_header,
+                ));
                 let (status, reply) = if line.starts_with("POST /v1/auth/offline") {
                     let sent: serde_json::Value = serde_json::from_slice(&body).unwrap();
                     let mut seen = seen.lock().unwrap();
@@ -1374,7 +1836,200 @@ mod tests {
                 );
             }
         });
-        FakeServer { base, keys }
+        FakeServer { base, keys, device }
+    }
+
+    /// A server that behaves like the real one for offline keys: a mismatching key from an enrolled device
+    /// swaps the stored key and counts a reclaim; from any other device it is a 403 "used by another".
+    struct KeyServer {
+        base: String,
+        /// (key, had the device header) per request.
+        requests: std::sync::Arc<std::sync::Mutex<Vec<(String, bool)>>>,
+        reclaims: std::sync::Arc<std::sync::Mutex<u32>>,
+        stored: std::sync::Arc<std::sync::Mutex<String>>,
+    }
+
+    fn key_server(stored: &str, enrolled: bool) -> KeyServer {
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let reclaims = std::sync::Arc::new(std::sync::Mutex::new(0u32));
+        let stored = std::sync::Arc::new(std::sync::Mutex::new(stored.to_owned()));
+        let (r, c, st) = (requests.clone(), reclaims.clone(), stored.clone());
+        std::thread::spawn(move || {
+            let mut enrolled = enrolled;
+            for stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream);
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap_or(0);
+                let (mut length, mut header_seen) = (0usize, false);
+                loop {
+                    let mut h = String::new();
+                    if reader.read_line(&mut h).unwrap_or(0) == 0 || h.trim().is_empty() {
+                        break;
+                    }
+                    let lower = h.to_ascii_lowercase();
+                    if let Some(v) = lower.strip_prefix("content-length:") {
+                        length = v.trim().parse().unwrap_or(0);
+                    }
+                    header_seen |= lower.starts_with("x-arctic-device:");
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).ok();
+                let sent: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                let key = sent["key"].as_str().unwrap_or("").to_owned();
+                r.lock().unwrap().push((key.clone(), header_seen));
+                let mut stored = st.lock().unwrap();
+                let (status, reply) = if key == *stored {
+                    enrolled |= header_seen;
+                    (
+                        200,
+                        format!(r#"{{"token":"t","expires":{}}}"#, now_secs() + 86400),
+                    )
+                } else if header_seen && enrolled {
+                    *c.lock().unwrap() += 1;
+                    *stored = key;
+                    (
+                        200,
+                        format!(r#"{{"token":"t","expires":{}}}"#, now_secs() + 86400),
+                    )
+                } else {
+                    (
+                        403,
+                        r#"{"error":"this name is used by another Arctic player"}"#.to_owned(),
+                    )
+                };
+                let _ = write!(
+                    reader.get_mut(),
+                    "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+            }
+        });
+        KeyServer {
+            base,
+            requests,
+            reclaims,
+            stored,
+        }
+    }
+
+    fn keys_of(n: usize) -> Vec<String> {
+        (0..n)
+            .map(|i| format!("{i:x}").repeat(64)[..64].to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_single_matching_key_is_one_request_with_the_header() {
+        let keys = keys_of(1);
+        let server = key_server(&keys[0], false);
+        let hint = "ab".repeat(32);
+        let (_, used) = sign_in_with_keys(&server.base, "Alex", &keys, Some(&hint)).unwrap();
+        assert_eq!(used, 0);
+        assert_eq!(
+            *server.requests.lock().unwrap(),
+            vec![(keys[0].clone(), true)]
+        );
+    }
+
+    #[test]
+    fn a_matching_backup_key_never_triggers_a_reclaim() {
+        let keys = keys_of(3);
+        // The server holds the last key; the PC is enrolled, so a headed mismatch would swap it.
+        let server = key_server(&keys[2], true);
+        let hint = "ab".repeat(32);
+        let (_, used) = sign_in_with_keys(&server.base, "Alex", &keys, Some(&hint)).unwrap();
+        assert_eq!(used, 2);
+        assert_eq!(*server.reclaims.lock().unwrap(), 0);
+        assert_eq!(*server.stored.lock().unwrap(), keys[2]);
+        let seen = server.requests.lock().unwrap().clone();
+        // Headerless tries first, then one headed request with the key that matched.
+        assert_eq!(
+            seen,
+            vec![
+                (keys[0].clone(), false),
+                (keys[1].clone(), false),
+                (keys[2].clone(), false),
+                (keys[2].clone(), true)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_reclaim_is_only_the_last_attempt_and_uses_the_first_key() {
+        let keys = keys_of(3);
+        let server = key_server(&"ff".repeat(32), true);
+        let hint = "ab".repeat(32);
+        let (_, used) = sign_in_with_keys(&server.base, "Alex", &keys, Some(&hint)).unwrap();
+        assert_eq!(used, 0);
+        assert_eq!(*server.reclaims.lock().unwrap(), 1);
+        let seen = server.requests.lock().unwrap().clone();
+        assert_eq!(seen.len(), 4);
+        assert!(seen[..3].iter().all(|(_, h)| !h));
+        assert_eq!(seen[3], (keys[0].clone(), true));
+    }
+
+    #[test]
+    fn an_unenrolled_pc_with_no_matching_key_gets_the_used_by_another_error() {
+        let keys = keys_of(2);
+        let server = key_server(&"ff".repeat(32), false);
+        let hint = "ab".repeat(32);
+        let Err(err) = sign_in_with_keys(&server.base, "Alex", &keys, Some(&hint)) else {
+            panic!("no key matches")
+        };
+        assert!(err.to_string().contains("used by another"));
+        assert_eq!(*server.reclaims.lock().unwrap(), 0);
+    }
+
+    #[test]
+    fn the_device_hint_goes_to_offline_sign_in_only_and_only_when_there_is_one() {
+        let server = fake_server(&[]);
+        let hint = "ab".repeat(32);
+        sign_in_offline_with(&server.base, "Alex", &"cd".repeat(32), Some(&hint)).unwrap();
+        sign_in_offline_with(&server.base, "Alex", &"cd".repeat(32), None).unwrap();
+        // Not a hint (wrong length, upper case): never sent.
+        sign_in_offline_with(&server.base, "Alex", &"cd".repeat(32), Some("ABC")).unwrap();
+        sign_in_offline_with(
+            &server.base,
+            "Alex",
+            &"cd".repeat(32),
+            Some(&hint.to_uppercase()),
+        )
+        .unwrap();
+        // Other endpoints, whatever the hint is.
+        look(&server.base, "tok").unwrap();
+        let _ = sign_in_microsoft(&server.base, "mc-token", "uuid", "Alex");
+        let _ = post::<serde_json::Value>(
+            &format!("{}/v1/auth/recover", server.base),
+            &serde_json::json!({}),
+        );
+        let seen = server.device.lock().unwrap().clone();
+        assert_eq!(seen[0], ("/v1/auth/offline".to_owned(), Some(hint)));
+        assert_eq!(seen[1], ("/v1/auth/offline".to_owned(), None));
+        assert_eq!(seen[2], ("/v1/auth/offline".to_owned(), None));
+        assert_eq!(seen[3], ("/v1/auth/offline".to_owned(), None));
+        assert!(seen.len() > 4);
+        for (path, header) in &seen[4..] {
+            assert!(header.is_none(), "{path} must not get the device header");
+        }
+    }
+
+    /// The real sign-in path sends whatever `device::hint()` says, and still works either way.
+    #[test]
+    fn a_full_sign_in_sends_the_machines_hint_when_it_has_one() {
+        let (_dir, dirs) = key_dirs();
+        let server = fake_server(&[]);
+        let account = crate::auth::offline::create("Alex").unwrap();
+        token_for_locked(&dirs, &server.base, &account).unwrap();
+        let seen = server.device.lock().unwrap().clone();
+        let (path, header) = seen
+            .iter()
+            .find(|(p, _)| p == "/v1/auth/offline")
+            .expect("a sign-in");
+        assert_eq!(path, "/v1/auth/offline");
+        assert_eq!(*header, crate::device::hint());
     }
 
     fn look(base: &str, token: &str) -> Result<serde_json::Value> {
@@ -1691,5 +2346,265 @@ mod tests {
     #[test]
     fn rejects_odd_hashes() {
         assert!(texture("http://127.0.0.1:1", "../x").is_err());
+    }
+
+    #[test]
+    fn gallery_share_errors_keep_the_servers_code_and_text() {
+        let e = GalleryShareError::from_response(
+            400,
+            br#"{"error":"name not allowed","code":"name_not_allowed"}"#,
+        );
+        assert!(matches!(&e, GalleryShareError::Refused { code, message }
+            if code == "name_not_allowed" && message == "name not allowed"));
+        let e = GalleryShareError::from_response(
+            400,
+            br#"{"error":"name already used","code":"name_already_used"}"#,
+        );
+        assert!(
+            matches!(&e, GalleryShareError::Refused { code, .. } if code == "name_already_used")
+        );
+        // Older format errors have no code.
+        let e = GalleryShareError::from_response(400, br#"{"error":"name too short"}"#);
+        assert!(matches!(&e, GalleryShareError::Refused { code, message }
+            if code.is_empty() && message == "name too short"));
+        // Other statuses stay plain errors.
+        let e = GalleryShareError::from_response(429, b"");
+        assert!(matches!(e, GalleryShareError::Other(_)));
+        let e = GalleryShareError::from_response(500, b"not json");
+        assert_eq!(e.to_string(), "The Arctic server returned 500.");
+    }
+
+    #[test]
+    fn review_states_parse_and_unknown_ones_stay_pending_like() {
+        for (text, want) in [
+            ("pending", ReviewState::Pending),
+            ("approved", ReviewState::Approved),
+            ("rejected", ReviewState::Rejected),
+            ("removed", ReviewState::Unknown),
+        ] {
+            let s: GalleryStatus =
+                serde_json::from_str(&format!(r#"{{"id":"a","name":"n","status":"{text}"}}"#))
+                    .unwrap();
+            assert_eq!(s.status, want);
+        }
+        let shared: GalleryShared =
+            serde_json::from_str(r#"{"id":"a","name":"n","pending":true,"extra":1}"#).unwrap();
+        assert_eq!((shared.id.as_str(), shared.pending), ("a", true));
+    }
+
+    /// One-shot server answering every request with `status` and `body`; returns its base URL and
+    /// the request text it saw.
+    fn one_reply(status: u16, body: &'static str) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut got = Vec::new();
+            let mut buf = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut buf).unwrap_or(0);
+                got.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&got).to_string();
+                if let Some(at) = text.find("\r\n\r\n") {
+                    let length = text[..at]
+                        .to_ascii_lowercase()
+                        .lines()
+                        .find_map(|l| {
+                            l.strip_prefix("content-length:")
+                                .map(|v| v.trim().parse().unwrap_or(0))
+                        })
+                        .unwrap_or(0usize);
+                    if got.len() >= at + 4 + length || n == 0 {
+                        break;
+                    }
+                } else if n == 0 {
+                    break;
+                }
+            }
+            tx.send(String::from_utf8_lossy(&got).to_string()).ok();
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+        });
+        (base, rx)
+    }
+
+    #[test]
+    fn gallery_share_sends_the_typed_name_and_reads_the_item() {
+        let (base, seen) = one_reply(201, r#"{"id":"it1","name":"Ice Knight","pending":true}"#);
+        let shared =
+            gallery_share(&base, "tok", b"png", Variant::Slim, "Ice Knight").expect("shared");
+        assert_eq!((shared.id.as_str(), shared.pending), ("it1", true));
+        let request = seen.recv().unwrap();
+        assert!(request.starts_with("POST /v1/gallery "), "{request}");
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["name"], "Ice Knight");
+        assert_eq!(body["model"], "slim");
+    }
+
+    #[test]
+    fn gallery_share_surfaces_the_400_code() {
+        let (base, _) = one_reply(
+            400,
+            r#"{"error":"name already used","code":"name_already_used"}"#,
+        );
+        let err = gallery_share(&base, "tok", b"png", Variant::Classic, "Ice Knight").unwrap_err();
+        assert!(
+            matches!(err, GalleryShareError::Refused { code, .. } if code == "name_already_used")
+        );
+    }
+
+    #[test]
+    fn gallery_status_reads_the_review_state() {
+        let (base, seen) = one_reply(
+            200,
+            r#"{"id":"it1","name":"Ice Knight","status":"approved"}"#,
+        );
+        let status = gallery_status(&base, "tok", "it1").unwrap();
+        assert_eq!(status.status, ReviewState::Approved);
+        assert!(
+            seen.recv()
+                .unwrap()
+                .starts_with("GET /v1/gallery/it1/status ")
+        );
+        let (base, _) = one_reply(404, r#"{"error":"not found"}"#);
+        assert!(gallery_status(&base, "tok", "nope").is_err());
+    }
+
+    #[test]
+    fn cape_gallery_browses_pages_and_returns_none_on_old_server_404() {
+        let (base, seen) = one_reply(
+            200,
+            r#"{"items":[{"id":"c1","name":"Ice Wing","texture":"9a4c1e0f3b7d5a2c8e6f1d0b4c3a5e7f9d1b2c3a","author":"Notch","downloads":12,"created":1764700000}],"total":60}"#,
+        );
+        let page = cape_gallery(&base, GallerySort::New, "Ice _%", 48)
+            .unwrap()
+            .expect("cape gallery present");
+        assert_eq!(page.total, 60);
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].name, "Ice Wing");
+        assert_eq!(page.items[0].downloads, 12);
+        assert_eq!(page.items[0].created, 1764700000);
+        let request = seen.recv().unwrap();
+        assert!(
+            request.starts_with("GET /v1/cape-gallery?sort=new&q=Ice%20%5F%25&offset=48&limit=48 "),
+            "{request}"
+        );
+
+        let (base, _) = one_reply(404, r#"{"error":"not found"}"#);
+        assert_eq!(
+            cape_gallery(&base, GallerySort::Popular, "", 0).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn cape_gallery_use_counts_and_surfaces_not_found() {
+        let (base, seen) = one_reply(200, r#"{"texture":"9a4c"}"#);
+        assert_eq!(cape_gallery_use(&base, "c1").unwrap(), "9a4c");
+        let request = seen.recv().unwrap();
+        assert!(
+            request.starts_with("POST /v1/cape-gallery/c1/use "),
+            "{request}"
+        );
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body, serde_json::json!({}));
+
+        let (base, _) = one_reply(404, r#"{"error":"not found"}"#);
+        let err = cape_gallery_use(&base, "missing").unwrap_err().to_string();
+        assert!(err.contains("not found"), "{err}");
+    }
+
+    #[test]
+    fn cape_gallery_share_supports_bytes_hash_and_errors() {
+        let (base, seen) = one_reply(
+            200,
+            r#"{"id":"c1","name":"Ice Wing","texture":"9a4c","author":"Notch","pending":true}"#,
+        );
+        let shared = cape_gallery_share(
+            &base,
+            "tok",
+            CapeShareSource::Bytes(b"gifbytes"),
+            "Ice Wing",
+        )
+        .expect("shared bytes");
+        assert_eq!((shared.id.as_str(), shared.pending), ("c1", true));
+        let request = seen.recv().unwrap();
+        assert!(request.starts_with("POST /v1/cape-gallery "), "{request}");
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["name"], "Ice Wing");
+        assert_eq!(body["png"], STANDARD.encode(b"gifbytes"));
+        assert!(body.get("model").is_none());
+
+        let (base, seen) = one_reply(
+            200,
+            r#"{"id":"c2","name":"Frost","texture":"deadbeef","author":"Notch","pending":true}"#,
+        );
+        let shared = cape_gallery_share(&base, "tok", CapeShareSource::Hash("deadbeef"), "Frost")
+            .expect("shared hash");
+        assert_eq!(shared.id, "c2");
+        let request = seen.recv().unwrap();
+        let body: serde_json::Value =
+            serde_json::from_str(request.split("\r\n\r\n").nth(1).unwrap()).unwrap();
+        assert_eq!(body["hash"], "deadbeef");
+        assert!(body.get("png").is_none());
+
+        let (base, _) = one_reply(
+            400,
+            r#"{"error":"name already used","code":"name_already_used"}"#,
+        );
+        let err =
+            cape_gallery_share(&base, "tok", CapeShareSource::Bytes(b"x"), "Ice Wing").unwrap_err();
+        assert!(
+            matches!(err, GalleryShareError::Refused { code, .. } if code == "name_already_used")
+        );
+
+        let (base, _) = one_reply(401, r#"{"error":"sign in first"}"#);
+        let err =
+            cape_gallery_share(&base, "bad", CapeShareSource::Bytes(b"x"), "Ice Wing").unwrap_err();
+        assert_eq!(err.to_string(), "Arctic: sign in first");
+    }
+
+    #[test]
+    fn cape_gallery_status_report_and_delete_round_trip() {
+        let (base, seen) = one_reply(200, r#"{"id":"c1","name":"Ice Wing","status":"pending"}"#);
+        let status = cape_gallery_status(&base, "tok", "c1").unwrap();
+        assert_eq!(status.status, ReviewState::Pending);
+        assert!(
+            seen.recv()
+                .unwrap()
+                .starts_with("GET /v1/cape-gallery/c1/status ")
+        );
+
+        let (base, seen) = one_reply(200, r#"{"reported":true}"#);
+        cape_gallery_report(&base, "tok", "c1").unwrap();
+        assert!(
+            seen.recv()
+                .unwrap()
+                .starts_with("POST /v1/cape-gallery/c1/report ")
+        );
+
+        let (base, seen) = one_reply(200, r#"{"deleted":true}"#);
+        cape_gallery_delete(&base, "tok", "c1").unwrap();
+        assert!(
+            seen.recv()
+                .unwrap()
+                .starts_with("DELETE /v1/cape-gallery/c1 ")
+        );
+
+        let (base, _) = one_reply(401, r#"{"error":"sign in first"}"#);
+        assert_eq!(
+            cape_gallery_report(&base, "bad", "c1")
+                .unwrap_err()
+                .to_string(),
+            "Arctic: sign in first"
+        );
     }
 }

@@ -75,7 +75,10 @@ pub fn size_row(ui: &mut egui::Ui, size: &mut u16) {
         ui.label(t!("nav.interface_size"))
             .on_hover_text(t!("nav.auto_makes_the_launcher_a_little_smaller_on"));
         for (value, name) in SIZES {
-            ui.selectable_value(size, value, if value == 0 { t!(name) } else { name });
+            let label = if value == 0 { t!(name) } else { name };
+            if crate::widgets::choice_button(ui, *size == value, label).clicked() {
+                *size = value;
+            }
         }
     });
 }

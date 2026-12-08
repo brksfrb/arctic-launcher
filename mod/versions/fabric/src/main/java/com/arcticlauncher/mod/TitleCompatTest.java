@@ -88,7 +88,7 @@ public final class TitleCompatTest {
 		});
 		steps.add(() -> {
 			assertVanilla(); // Explicit selection must survive ticks and keep the actual modded screen.
-			ArcticClient.screenKeyPressed(Keys.RIGHT_SHIFT);
+			ArcticClient.screenKeyPressed(Keys.MENU);
 			pageKey(Keys.ESCAPE);
 			assertVanilla();
 			clickNativeButton("Arctic servers");
@@ -161,7 +161,7 @@ public final class TitleCompatTest {
 	}
 
 	private static void roundTripArcticMenu() {
-		pageKey(Keys.RIGHT_SHIFT);
+		pageKey(Keys.MENU);
 		if (!(Compat.screen() instanceof PageScreen) || ((PageScreen) Compat.screen()).page() instanceof ServersPage)
 			throw new IllegalStateException("Right Shift did not open the Arctic menu");
 		pageKey(Keys.ESCAPE);
@@ -190,12 +190,18 @@ public final class TitleCompatTest {
 		boolean right = screen instanceof TitleScreen;
 		if (!right) throw new IllegalStateException("Unexpected title screen: " + screen);
 		AbstractWidget arctic = null;
+		StringBuilder labels = new StringBuilder();
 		for (Object child : screen.children()) {
-			if (child instanceof AbstractWidget && "Arctic".equals(((AbstractWidget) child).getMessage().getString())) arctic = (AbstractWidget) child;
+			if (!(child instanceof AbstractWidget)) continue;
+			String label = ((AbstractWidget) child).getMessage().getString();
+			labels.append('[').append(label).append(']');
+			// The hub button carries a badge ("Arctic (2)") while unread chat or new features exist,
+			// which is always the case on a fresh profile.
+			if (label.matches("Arctic( \\(\\d+\\+?\\))?")) arctic = (AbstractWidget) child;
 		}
 		if (arctic == null || !arctic.active || !arctic.visible || Math.abs(arctic.getX() + arctic.getWidth() / 2.0 - screen.width / 2.0) > 1)
 			throw new IllegalStateException("Arctic button is not centered and available: " + (arctic == null ? "missing" :
-					arctic.getClass().getName() + " at " + arctic.getX() + "," + arctic.getY() + " width " + arctic.getWidth()) + " on width " + screen.width);
+					arctic.getClass().getName() + " at " + arctic.getX() + "," + arctic.getY() + " width " + arctic.getWidth()) + " on width " + screen.width + " widgets " + labels);
 	}
 
 	private static void visit(List<Runnable> steps, String destination, String... widgetTypes) {

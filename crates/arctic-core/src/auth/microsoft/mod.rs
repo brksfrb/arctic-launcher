@@ -14,6 +14,7 @@ mod xbox;
 
 pub use config::{CLIENT_ID_ENV, MsaConfig};
 pub use oauth::{DeviceCode, MsaTokens};
+pub use xbox::is_no_xbox_profile;
 
 use std::sync::atomic::AtomicBool;
 

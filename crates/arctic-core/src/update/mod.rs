@@ -1,7 +1,8 @@
 //! Self-update from GitHub Releases.
 //!
 //! * **Channels**: `Stable` only considers full releases; `Beta` also
-//!   considers pre-releases.
+//!   considers pre-releases; `Internal` (testers only) also asks the Arctic
+//!   server for internal builds, see [`internal`].
 //! * **Optional vs required**: a release is *required* when its notes contain
 //!   `<!-- arctic:required -->`, or when the running version is older than a
 //!   `<!-- arctic:min-supported=X.Y.Z -->` marker. Required updates block
@@ -25,6 +26,7 @@ use crate::net::{agent, body_timeout, get_json};
 use crate::storage::DataDirs;
 use crate::{APP_VERSION, Error, Progress, ProgressInfo, Result};
 
+pub mod internal;
 pub mod notes;
 
 pub use notes::ReleaseNotes;
@@ -34,6 +36,20 @@ pub const GITHUB_REPO: &str = "brksfrb/arctic-launcher";
 /// so it never offers or installs a public release over itself. Must stay false on release branches.
 /// Every update path (start-up check, background auto-install, manual check) goes through [`check`].
 const PERSONAL_BUILD: bool = false;
+
+/// Whether this build uses a public release version for the unsigned-build notice.
+pub fn is_release_build() -> bool {
+    !cfg!(debug_assertions) && is_release_version(APP_VERSION, PERSONAL_BUILD)
+}
+
+fn is_release_version(version: &str, personal: bool) -> bool {
+    !personal
+        && semver::Version::parse(version).is_ok_and(|version| {
+            let prerelease = version.pre.as_str().split('.').next().unwrap_or_default();
+            version.build.is_empty() && matches!(prerelease, "" | "alpha" | "beta" | "rc" | "int")
+        })
+}
+
 /// Flatpak owns the installed executable and updates it through its signed repository.
 pub fn managed_by_flatpak() -> bool {
     cfg!(target_os = "linux") && std::path::Path::new("/.flatpak-info").is_file()
@@ -52,12 +68,35 @@ const MIN_SUPPORTED_PREFIX: &str = "<!-- arctic:min-supported=";
 const RELEASES_PER_PAGE: u32 = 20;
 const CHUNK: usize = 64 * 1024;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum UpdateChannel {
     #[default]
     Stable,
     Beta,
+    /// Internal test builds from the Arctic server (only for accounts with the tester role),
+    /// plus the stable releases.
+    Internal,
+}
+
+/// Unknown names (a newer launcher's channel, a typo) read as `Stable`, so the settings still load.
+impl<'de> Deserialize<'de> for UpdateChannel {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        Ok(match String::deserialize(d)?.as_str() {
+            "beta" => Self::Beta,
+            "internal" => Self::Internal,
+            _ => Self::Stable,
+        })
+    }
+}
+
+/// Whether this executable is an internal test build (`X.Y.Z-int.N`).
+pub fn is_internal_build() -> bool {
+    is_internal_version(APP_VERSION)
+}
+
+fn is_internal_version(version: &str) -> bool {
+    semver::Version::parse(version).is_ok_and(|v| v.pre.as_str().split('.').next() == Some("int"))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -70,6 +109,8 @@ pub struct UpdateInfo {
     pub asset_size: u64,
     /// Lowercase hex SHA-256 of the asset.
     pub sha256: String,
+    /// An internal test build (from the Arctic server, not GitHub); no release page.
+    pub internal: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -91,7 +132,8 @@ struct Asset {
     digest: Option<String>,
 }
 
-/// Ask GitHub for the newest applicable release. `Ok(None)` = up to date.
+/// Ask GitHub for the newest applicable release. `Ok(None)` = up to date. `Internal` here means
+/// the stable releases only; [`check_internal`] adds the internal builds.
 pub fn check(channel: UpdateChannel) -> Result<Option<UpdateInfo>> {
     if managed_by_flatpak() || PERSONAL_BUILD {
         return Ok(None);
@@ -101,6 +143,28 @@ pub fn check(channel: UpdateChannel) -> Result<Option<UpdateInfo>> {
     let releases: Vec<Release> = get_json(&url)?;
     let current = semver::Version::parse(APP_VERSION).map_err(|e| Error::Other(e.to_string()))?;
     Ok(pick_update(&releases, channel, &current))
+}
+
+/// The internal channel: the newest of the internal build (`internal` asks the server and gives
+/// back its base URL with the reply) and the stable releases. When the internal check fails or the
+/// account has no access, this is just the stable check; nothing about it is shown.
+pub fn check_internal(
+    internal: impl FnOnce() -> Result<(String, internal::InternalReply)>,
+) -> Result<Option<UpdateInfo>> {
+    if managed_by_flatpak() || PERSONAL_BUILD {
+        return Ok(None);
+    }
+    let current = semver::Version::parse(APP_VERSION).map_err(|e| Error::Other(e.to_string()))?;
+    let reply = internal();
+    internal::choose(reply, check(UpdateChannel::Stable), &current)
+}
+
+/// After an update to an internal build: its notes as the server gave them, if they were kept.
+pub fn internal_notes(dirs: &DataDirs) -> Option<ReleaseNotes> {
+    if !is_internal_build() {
+        return None;
+    }
+    internal::saved_notes(dirs, APP_VERSION).map(|text| notes::parse(&text))
 }
 
 /// What changed since `since` (the version that ran before an update), up to this version:
@@ -164,6 +228,7 @@ fn pick_update(
         asset_url: asset.browser_download_url.clone(),
         asset_size: asset.size,
         sha256,
+        internal: false,
     })
 }
 
@@ -197,18 +262,35 @@ pub fn download_and_apply(dirs: &DataDirs, info: &UpdateInfo, progress: Progress
         .timeout_recv_body(Some(body_timeout(Some(info.asset_size))))
         .build()
         .call()?;
-    let mut reader = resp.body_mut().as_reader();
-    let mut file = fs::File::create(&path).at(&path)?;
+    save_verified(&mut resp.body_mut().as_reader(), &path, info, progress)?;
+    self_replace::self_replace(&path)
+        .map_err(|e| Error::Other(format!("could not install update: {e}")))?;
+    let _ = fs::remove_file(&path);
+    if info.internal {
+        internal::save_notes(dirs, info);
+    }
+    Ok(())
+}
+
+/// Write the download to `path`, hashing it on the way; a SHA-256 other than `info.sha256` deletes
+/// the file and fails.
+fn save_verified(
+    reader: &mut impl Read,
+    path: &Path,
+    info: &UpdateInfo,
+    progress: Progress,
+) -> Result<()> {
+    let mut file = fs::File::create(path).at(path)?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; CHUNK];
     let mut done = 0u64;
     loop {
-        let n = reader.read(&mut buf).at(&path)?;
+        let n = reader.read(&mut buf).at(path)?;
         if n == 0 {
             break;
         }
         hasher.update(&buf[..n]);
-        file.write_all(&buf[..n]).at(&path)?;
+        file.write_all(&buf[..n]).at(path)?;
         done += n as u64;
         progress(ProgressInfo {
             stage: "Downloading update",
@@ -221,12 +303,9 @@ pub fn download_and_apply(dirs: &DataDirs, info: &UpdateInfo, progress: Progress
     drop(file);
 
     if hex::encode(hasher.finalize()) != info.sha256 {
-        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(path);
         return Err(Error::Checksum(PLATFORM_ASSET.into()));
     }
-    self_replace::self_replace(&path)
-        .map_err(|e| Error::Other(format!("could not install update: {e}")))?;
-    let _ = fs::remove_file(&path);
     Ok(())
 }
 
@@ -395,6 +474,56 @@ mod tests {
     }
 
     #[test]
+    fn download_with_wrong_sha256_is_refused_and_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("update.exe");
+        let data = b"new launcher";
+        let mut info = UpdateInfo {
+            version: v("0.7.2-int.15"),
+            required: false,
+            notes: String::new(),
+            page_url: String::new(),
+            asset_url: String::new(),
+            asset_size: data.len() as u64,
+            sha256: hex::encode(Sha256::digest(b"something else")),
+            internal: true,
+        };
+        let progress: &(dyn Fn(ProgressInfo) + Sync) = &|_| {};
+        let err = save_verified(&mut &data[..], &path, &info, progress).unwrap_err();
+        assert!(matches!(err, Error::Checksum(_)));
+        assert!(!path.exists());
+        info.sha256 = hex::encode(Sha256::digest(data));
+        save_verified(&mut &data[..], &path, &info, progress).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), data);
+    }
+
+    #[test]
+    fn channel_names_on_disk() {
+        for (json, channel) in [
+            ("\"stable\"", UpdateChannel::Stable),
+            ("\"beta\"", UpdateChannel::Beta),
+            ("\"internal\"", UpdateChannel::Internal),
+            ("\"nightly\"", UpdateChannel::Stable),
+        ] {
+            assert_eq!(
+                serde_json::from_str::<UpdateChannel>(json).unwrap(),
+                channel
+            );
+        }
+        assert_eq!(
+            serde_json::to_string(&UpdateChannel::Internal).unwrap(),
+            "\"internal\""
+        );
+        // The internal channel only adds to the stable releases on GitHub.
+        let rs = [
+            release("v0.3.0-beta.1", true, "", Some("sha256:ab")),
+            release("v0.2.0", false, "", Some("sha256:ab")),
+        ];
+        let internal = pick_update(&rs, UpdateChannel::Internal, &v("0.1.0")).unwrap();
+        assert_eq!(internal.version, v("0.2.0"));
+    }
+
+    #[test]
     fn required_markers() {
         assert!(is_required("fix <!-- arctic:required -->", &v("0.1.0")));
         assert!(is_required(
@@ -406,5 +535,36 @@ mod tests {
             &v("0.2.0")
         ));
         assert!(!is_required("just notes", &v("0.1.0")));
+    }
+}
+
+#[cfg(test)]
+mod release_build_tests {
+    use super::is_release_version;
+
+    #[test]
+    fn release_versions_exclude_personal_and_local_versions() {
+        for version in ["0.6.6", "0.6.0-beta.2", "0.6.0-rc.1", "0.7.2-int.15"] {
+            assert!(is_release_version(version, false));
+            assert!(!is_release_version(version, true));
+        }
+        for version in [
+            "dev",
+            "0.6.6-dev",
+            "0.6.6-test.1",
+            "0.6.6-personal",
+            "0.6.6+local",
+            "0.7.2-int.15+local",
+        ] {
+            assert!(!is_release_version(version, false));
+        }
+    }
+
+    #[test]
+    fn internal_versions_are_recognised() {
+        assert!(super::is_internal_version("0.7.2-int.15"));
+        for version in ["0.7.2", "0.7.2-beta.1", "0.7.2-interim", "dev"] {
+            assert!(!super::is_internal_version(version));
+        }
     }
 }

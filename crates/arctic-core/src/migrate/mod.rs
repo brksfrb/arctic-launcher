@@ -10,10 +10,11 @@
 
 mod clashes;
 mod copy;
-mod deps;
+pub(crate) mod deps;
 pub(crate) mod detect;
 mod hud;
-mod ranges;
+pub mod notice;
+pub(crate) mod ranges;
 mod sources;
 #[cfg(test)]
 mod tests;

@@ -6,6 +6,9 @@ mod art;
 mod auto_update;
 mod bedrock_tasks;
 mod bridge_host;
+#[cfg(any(windows, test))]
+mod build_signature;
+mod content_tasks;
 mod desktop_shortcut;
 mod devshot;
 mod discord;
@@ -64,7 +67,18 @@ const MIN_WINDOW: [f32; 2] = [960.0, 620.0];
 const DEFAULT_WINDOW: [f32; 2] = [1180.0, 720.0];
 const ICON_SIZE: u32 = 64;
 
-fn main() -> eframe::Result {
+// Hybrid-graphics laptops (Optimus / PowerXpress) start the exe on the integrated GPU unless it
+// exports these. build.rs adds the linker /EXPORT for them.
+#[cfg(windows)]
+#[used]
+#[unsafe(no_mangle)]
+pub static NvOptimusEnablement: u32 = 1;
+#[cfg(windows)]
+#[used]
+#[unsafe(no_mangle)]
+pub static AmdPowerXpressRequestHighPerformance: u32 = 1;
+
+fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("--video-tool") {
         std::process::exit(video_encoder::run_tool(&args[1..]));
@@ -86,7 +100,7 @@ fn main() -> eframe::Result {
     }
     // Already running (maybe hidden in the tray): hand over and exit.
     let forwarded = match single_instance::claim(dirs.root(), &args) {
-        single_instance::Claim::Forwarded => return Ok(()),
+        single_instance::Claim::Forwarded => return,
         single_instance::Claim::Primary(rx) => rx,
     };
     // Hidden in the tray (a hidden start, or the launcher handing the tray over): keep only the
@@ -102,6 +116,9 @@ fn main() -> eframe::Result {
         tray_host::run(&dirs, forwarded);
     }
     logbook::init(dirs.launcher_logs().join("launcher.log"));
+    // Ask the system which PC this is now (it takes a moment on Windows), so an Arctic sign-in doesn't wait.
+    #[cfg(feature = "offline-accounts")]
+    arctic_core::device::warm();
     // Hidden copies of old launchers that a cut-short update left beside this one.
     std::thread::spawn(|| {
         let removed = arctic_core::update::remove_update_leftovers();
@@ -109,9 +126,8 @@ fn main() -> eframe::Result {
             log::info!("removed {removed} leftover file(s) of an interrupted update");
         }
     });
-    // After moving the data folder: the old copy goes now that nothing holds its files.
-    let root = dirs.root().to_path_buf();
-    std::thread::spawn(move || arctic_core::storage::location::finish_move(&root));
+    // After moving the data folder: the old copy goes once the new one checks out.
+    storage_tasks::finish_move_in_background(dirs.root().to_path_buf());
     let startup = startup::StartupOptions::parse(args);
     if let Err(e) = dirs.ensure() {
         log::error!("could not create data folders: {e}");
@@ -164,7 +180,7 @@ fn main() -> eframe::Result {
         depth_buffer: 24,
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         arctic_core::APP_NAME,
         options,
         Box::new(move |cc| {
@@ -172,7 +188,40 @@ fn main() -> eframe::Result {
                 cc, dirs, profiles, startup, forwarded,
             )))
         }),
-    )
+    );
+    if let Err(e) = result {
+        report_startup_failure(&e.to_string());
+        std::process::exit(1);
+    }
+}
+
+/// The window or GL context could not be created (typically an old or basic graphics driver).
+/// Release builds have no console, so without this the launcher would exit without a trace.
+fn report_startup_failure(error: &str) {
+    log::error!("could not open the launcher window: {error}");
+    log::logger().flush();
+    // Runs before the UI (and its translations) exist.
+    eprintln!("could not open the launcher window: {error}"); // i18n-ignore
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
+        let text = format!(
+            "The graphics driver could not open the launcher window.\n\n{error}\n\n\
+             On laptops with two graphics chips, right-click the exe and choose \
+             \"Run with graphics processor\" > NVIDIA (or set it in the NVIDIA Control Panel). \
+             Also update the graphics driver."
+        );
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        // SAFETY: both buffers are NUL-terminated and outlive the call.
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                wide(&text).as_ptr(),
+                wide("Arctic Launcher").as_ptr(),
+                MB_OK | MB_ICONERROR,
+            );
+        }
+    }
 }
 
 /// Save the app icon as a PNG of `size`×`size` pixels (for packaging).

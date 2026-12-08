@@ -68,6 +68,12 @@ public final class ClientConfig {
 	public int zoomAnimation = 2;
 	/** How long zooming in or out takes, in milliseconds (0: at once). */
 	public int zoomDurationMs = 250;
+	/** How far zoom goes when the key is pressed, as a magnification (4 = 4x). */
+	public float zoomLevel = 4f;
+	/** How much each wheel notch changes the zoom while zooming, in percent. */
+	public int zoomScrollPercent = 20;
+	public static final int ZOOM_SCROLL_MIN = 5;
+	public static final int ZOOM_SCROLL_MAX = 50;
 	/** The scroll wheel eases to its new zoom level instead of jumping. */
 	public boolean zoomSmoothScroll = true;
 	public static final String[] ZOOM_CURVES = {"mods.zoom_curve.instant", "mods.zoom_curve.linear", "mods.zoom_curve.ease_out", "mods.zoom_curve.ease_in_and_out", "mods.zoom_curve.snappy"};
@@ -225,6 +231,8 @@ public final class ClientConfig {
 	public boolean tabGlowSelf;
 	/** Playing with a game controller. */
 	public com.arcticlauncher.client.controller.Controller.Settings controller = new com.arcticlauncher.client.controller.Controller.Settings();
+	/** Ignore Mojang's server address blocklist when connecting or pinging. */
+	public volatile boolean ignoreMojangServerBlocklist = true;
 	/** SOCKS5 proxy for server connections and Arctic's web requests. */
 	public ProxyConfig proxy = new ProxyConfig();
 	/** When the launcher's proxy choice was last applied (its timestamp). */
@@ -253,6 +261,8 @@ public final class ClientConfig {
 	public boolean chatPersistent = true;
 	/** While you host a world in Arctic Launcher's play together, the world you're in opens to LAN by itself. */
 	public boolean lanAuto = true;
+	/** Friends who play offline can join the world through Play Together, an invite or a code. */
+	public boolean allowOfflineFriends = true;
 	/** Brackets around the crosshair while a creature is within hit reach. */
 	public boolean rangeIndicator;
 	/** Items you pick up are listed on the HUD for a moment. */
@@ -345,6 +355,8 @@ public final class ClientConfig {
 	/** Particle Control: keep only this share (percent) of the particles. */
 	public boolean particleControl;
 	public int particleAmount = 50;
+	public boolean hideOwnPotionParticles;
+	public boolean hideOtherPlayersPotionParticles;
 	/** Particle kinds switched off (bit per {@code ParticleKinds.LABELS} entry). */
 	public int particleOff;
 	/** Ctrl+K opens the command palette (mods, servers, friends). */
@@ -377,6 +389,17 @@ public final class ClientConfig {
 	public boolean fog;
 	/** Scrollable Tooltips: a tooltip taller than the screen moves with the mouse wheel. */
 	public boolean tooltipScroll;
+	public boolean enchantDescriptions;
+	public int enchantDescriptionStyle;
+	public boolean enchantDescriptionsShiftOnly;
+	public boolean enchantDescriptionsAllItems;
+	public boolean armorHider;
+	public boolean hideHelmet = true;
+	public boolean hideChestplate = true;
+	public boolean hideLeggings = true;
+	public boolean hideBoots = true;
+	public boolean showArmorWhenHit = true;
+	public double showArmorSeconds = 2.0;
 	/** Glint Colorizer: the enchant shimmer color (0 = the game's purple). */
 	public int glintColor;
 	public int glintColorOff;
@@ -492,6 +515,8 @@ public final class ClientConfig {
 		zoomAnimation = Math.max(0, Math.min(ZOOM_CURVES.length - 1, zoomAnimation));
 		clearGlassLines = Math.max(0, Math.min(100, clearGlassLines));
 		zoomDurationMs = Math.max(0, Math.min(1500, zoomDurationMs));
+		zoomLevel = Float.isNaN(zoomLevel) ? 4f : Math.max(2f, Math.min(30f, zoomLevel));
+		zoomScrollPercent = Math.max(ZOOM_SCROLL_MIN, Math.min(ZOOM_SCROLL_MAX, zoomScrollPercent));
 		if (snaplookKey == null) {
 			snaplookKey = "key.keyboard.unknown";
 		}

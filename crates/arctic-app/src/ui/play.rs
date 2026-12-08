@@ -147,18 +147,22 @@ impl ArcticApp {
         );
         let now = ui.input(|i| i.time);
         for (id, title, started) in others {
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(&title).color(p.text));
-                if widgets::icon_button(ui, p, Icon::Document, t!("play.view_its_log")).clicked() {
-                    self.show_run_log(id, now);
-                }
-                if started
-                    && widgets::icon_button(ui, p, Icon::Stop, t!("play.force_close_this_game"))
+            ui.push_id(id, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&title).color(p.text));
+                    if widgets::icon_button(ui, p, Icon::Document, t!("play.view_its_log"))
                         .clicked()
-                    && let Some(run) = self.runs.get_mut(id)
-                {
-                    run.force_close();
-                }
+                    {
+                        self.show_run_log(id, now);
+                    }
+                    if started
+                        && widgets::icon_button(ui, p, Icon::Stop, t!("play.force_close_this_game"))
+                            .clicked()
+                        && let Some(run) = self.runs.get_mut(id)
+                    {
+                        run.force_close();
+                    }
+                });
             });
         }
     }
@@ -230,7 +234,7 @@ impl ArcticApp {
                 let subtitle = if instance.is_default() {
                     t!("play.default_instance").to_owned()
                 } else {
-                    tf!("play.instance_2", label = instance.loader.label())
+                    tf!("play.instance_2", label = instance.kind_label())
                 };
                 ui.add(egui::Label::new(RichText::new(subtitle).color(p.muted)).selectable(false));
             })
@@ -620,12 +624,12 @@ impl ArcticApp {
                 ui,
                 p,
                 Icon::Plus,
-                t!("play.play_another_copy_switch_account_first_for_a"),
+                t!("play.play_another_copy"),
                 PLAY_SIZE[1],
             )
             .clicked()
         {
-            self.launch_another_copy();
+            self.launch_selected();
         }
         if widgets::tile_button(
             ui,
@@ -636,7 +640,10 @@ impl ArcticApp {
         )
         .clicked()
         {
-            let dir = self.selected_instance().game_dir(&self.dirs);
+            let dir = self.selected_run().map_or_else(
+                || self.selected_instance().game_dir(&self.dirs),
+                |r| r.game_dir.clone(),
+            );
             let _ = std::fs::create_dir_all(&dir);
             if let Err(e) = open::that_detached(&dir) {
                 self.toasts.push(
@@ -646,10 +653,12 @@ impl ArcticApp {
                 );
             }
         }
+        let instance_id = &self.selected_instance().id;
         let log = self
-            .dirs
-            .logs()
-            .join(format!("game-{}.log", self.selected_instance().id));
+            .selected_run()
+            .or_else(|| self.runs.for_instance(instance_id))
+            .and_then(|r| r.log_file.clone())
+            .unwrap_or_else(|| self.dirs.logs().join(format!("game-{instance_id}.log")));
         if log.is_file()
             && widgets::tile_button(
                 ui,
@@ -701,7 +710,7 @@ impl ArcticApp {
                     progress.stage.clone(),
                     format!(
                         "{} of {}",
-                        format_bytes(progress.bytes_done),
+                        format_bytes(progress.bytes_done.min(progress.bytes_total)),
                         format_bytes(progress.bytes_total)
                     ),
                     tf!("play.files", done = progress.done, total = progress.total),
@@ -714,11 +723,15 @@ impl ArcticApp {
                 }
                 parts.join("  ·  ")
             }
+            Some(RunState::Preparing { progress, .. }) if progress.total > 0 => {
+                let files = tf!("play.files", done = progress.done, total = progress.total);
+                format!("{}  ·  {files}", progress.stage)
+            }
             Some(RunState::Preparing { progress, .. }) => format!("{}…", progress.stage),
             Some(RunState::Starting { stage, since, .. }) => {
                 format!("{}…  ·  {} s", stage.label(), since.elapsed().as_secs())
             }
-            Some(RunState::Running { .. }) => "Minecraft is running. Have fun!".into(),
+            Some(RunState::Running { .. }) => t!("play.minecraft_is_running").into(),
             _ => match self.blocked_reason() {
                 Some(reason) => reason.into(),
                 None if self.selected_installed() => t!("play.ready_to_play").into(),

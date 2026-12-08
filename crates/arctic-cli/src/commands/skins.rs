@@ -3,13 +3,15 @@
 
 use std::path::Path;
 
-use arctic_core::cosmetics::{self, GallerySort, NewLook, Texture};
-use arctic_core::skins::{Library, SkinEntry, Variant};
+use arctic_core::cosmetics::{
+    self, CapeChoice, CapeShareSource, GallerySort, NewLook, ReviewState, Texture,
+};
+use arctic_core::skins::{self, Library, SkinEntry, Variant, gif_cape};
 use arctic_core::{Error, Result};
 use serde_json::json;
 
 use super::{Ctx, fresh_account};
-use crate::cli::{SkinModel, SkinsCommand};
+use crate::cli::{CapesCommand, GallerySortArg, SkinModel, SkinsCommand};
 
 /// Gallery page size (the server's).
 const GALLERY_PAGE: usize = 24;
@@ -113,7 +115,8 @@ pub fn run(ctx: &Ctx, command: &SkinsCommand) -> Result<i32> {
             let account = fresh_account(ctx, account.as_deref())?;
             let base = cosmetics::base_url();
             let token = cosmetics::token_for(&ctx.dirs, &base, &account)?;
-            cosmetics::gallery_share(&base, &token, &png, entry.variant, &name)?;
+            cosmetics::gallery_share(&base, &token, &png, entry.variant, &name)
+                .map_err(Error::from)?;
             ctx.out.emit(json!({"event": "shared", "name": name}), || {
                 format!("Shared {name} to the gallery")
             });
@@ -258,4 +261,143 @@ fn file_stem(path: &Path) -> String {
     path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "Skin".into())
+}
+
+pub fn capes(ctx: &Ctx, command: &CapesCommand) -> Result<i32> {
+    let base = cosmetics::base_url();
+    match command {
+        CapesCommand::Gallery {
+            query,
+            query_flag,
+            sort,
+            new,
+            page,
+        } => {
+            let q = query_flag.as_deref().unwrap_or(query);
+            let sort = if *new || matches!(sort, Some(GallerySortArg::New)) {
+                GallerySort::New
+            } else {
+                GallerySort::Popular
+            };
+            let offset = page.saturating_sub(1) * cosmetics::GALLERY_PAGE;
+            let Some(found) = cosmetics::cape_gallery(&base, sort, q, offset)? else {
+                return Err(Error::Other(
+                    "This Arctic server does not have a cape gallery yet.".into(),
+                ));
+            };
+            for item in &found.items {
+                ctx.out.emit(
+                    json!({
+                        "id": item.id,
+                        "name": item.name,
+                        "author": item.author,
+                        "texture": item.texture,
+                        "uses": item.downloads,
+                        "created": item.created,
+                    }),
+                    || {
+                        format!(
+                            "{:<14} {:>6}  {} by {}",
+                            item.id, item.downloads, item.name, item.author
+                        )
+                    },
+                );
+            }
+            let pages = (found.total.max(0) as usize).div_ceil(cosmetics::GALLERY_PAGE);
+            if pages > *page {
+                ctx.out.info(&format!(
+                    "Page {page} of {pages}: more with --page {}",
+                    page + 1
+                ));
+            }
+        }
+        CapesCommand::Use { id, account } => {
+            let account = fresh_account(ctx, account.as_deref())?;
+            let token = cosmetics::token_for(&ctx.dirs, &base, &account)?;
+            let presets = cosmetics::catalog(&base)?;
+            let current = cosmetics::my_look(&base, &token)?;
+            let hash = cosmetics::cape_gallery_use(&base, id)?;
+            let mut look = NewLook::from_look(&current, &presets);
+            look.cape = Some(CapeChoice::Custom(Texture::Hash(hash.clone())));
+            cosmetics::set_look(&base, &token, &look)?;
+            ctx.out.emit(
+                json!({"event": "wearing_cape", "id": id, "texture": hash}),
+                || format!("{} now wears gallery cape {id}", account.username),
+            );
+        }
+        CapesCommand::Share {
+            file,
+            name,
+            account,
+        } => {
+            let bytes = std::fs::read(file).map_err(|e| Error::io(file, e))?;
+            if !gif_cape::is_gif(&bytes) && !cosmetics::is_cape_png(&bytes) {
+                return Err(Error::Other(
+                    "that file isn't a valid cape PNG (64x32 up to 1024x512, 2:1 frames) or GIF"
+                        .into(),
+                ));
+            }
+            if let Some(problem) = skins::cape_name_problem(name) {
+                return Err(Error::Other(problem.into()));
+            }
+            let account = fresh_account(ctx, account.as_deref())?;
+            let token = cosmetics::token_for(&ctx.dirs, &base, &account)?;
+            let shared = cosmetics::cape_gallery_share(
+                &base,
+                &token,
+                CapeShareSource::Bytes(&bytes),
+                name.trim(),
+            )
+            .map_err(Error::from)?;
+            ctx.out.emit(
+                json!({
+                    "event": "shared_cape",
+                    "id": shared.id,
+                    "name": shared.name,
+                    "texture": shared.texture,
+                    "pending": shared.pending,
+                }),
+                || {
+                    format!(
+                        "Shared {} ({}) to the cape gallery for review",
+                        shared.name, shared.id
+                    )
+                },
+            );
+        }
+        CapesCommand::Status { id, account } => {
+            let account = fresh_account(ctx, account.as_deref())?;
+            let token = cosmetics::token_for(&ctx.dirs, &base, &account)?;
+            let st = cosmetics::cape_gallery_status(&base, &token, id)?;
+            let label = match st.status {
+                ReviewState::Pending => "pending",
+                ReviewState::Approved => "approved",
+                ReviewState::Rejected => "rejected",
+                ReviewState::Unknown => "unknown",
+            };
+            ctx.out.emit(
+                json!({"id": st.id, "name": st.name, "status": label}),
+                || format!("{} ({}): {label}", st.name, st.id),
+            );
+        }
+        CapesCommand::Report { id, account } => {
+            let account = fresh_account(ctx, account.as_deref())?;
+            let token = cosmetics::token_for(&ctx.dirs, &base, &account)?;
+            cosmetics::cape_gallery_report(&base, &token, id)?;
+            ctx.out
+                .emit(json!({"event": "reported_cape", "id": id}), || {
+                    "Reported. Thanks for keeping the cape gallery clean.".to_owned()
+                });
+        }
+        CapesCommand::Delete { id, account } => {
+            let account = fresh_account(ctx, account.as_deref())?;
+            let token = cosmetics::token_for(&ctx.dirs, &base, &account)?;
+            cosmetics::cape_gallery_delete(&base, &token, id)?;
+            ctx.out
+                .emit(json!({"event": "deleted_cape", "id": id}), || {
+                    format!("Deleted cape {id} from the gallery")
+                });
+        }
+    }
+    Ok(0)
 }

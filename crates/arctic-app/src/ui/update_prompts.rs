@@ -216,6 +216,7 @@ impl ArcticApp {
                     asset_url: String::new(),
                     asset_size: 21 << 20,
                     sha256: String::new(),
+                    internal: false,
                 };
                 self.update = UpdateState::Installing {
                     info,
@@ -226,7 +227,7 @@ impl ArcticApp {
             Ok("mod-clashes") => {
                 // As if Play was pressed on the selected instance.
                 let instance = self.selected_instance().clone();
-                self.held_by_clashes(&instance, false, &None);
+                self.held_by_clashes(&instance, &None);
             }
             _ => {}
         }
@@ -272,14 +273,17 @@ impl ArcticApp {
                     close = widgets::button(ui, p, None, t!("play.got_it"), true).clicked();
                     never = widgets::button(ui, p, None, t!("play.dont_show_this_again"), false)
                         .clicked();
-                    ui.hyperlink_to(
-                        t!("play.full_release_notes"),
-                        format!(
-                            "https://github.com/{}/releases/tag/v{}",
-                            arctic_core::update::GITHUB_REPO,
-                            whats_new.version
-                        ),
-                    );
+                    // Internal builds have no GitHub release: their notes are all there is.
+                    if !arctic_core::update::is_internal_build() {
+                        ui.hyperlink_to(
+                            t!("play.full_release_notes"),
+                            format!(
+                                "https://github.com/{}/releases/tag/v{}",
+                                arctic_core::update::GITHUB_REPO,
+                                whats_new.version
+                            ),
+                        );
+                    }
                 });
             });
         if never {

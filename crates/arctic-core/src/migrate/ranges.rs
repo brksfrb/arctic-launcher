@@ -56,7 +56,7 @@ pub fn game_fits(jar: &Path, game: &str, loader: LoaderKind) -> Option<bool> {
 
 /// Does a mod's `version` meet a Fabric predicate (`>=0.92`, `*`)?
 /// `None` when either can't be read.
-pub(super) fn version_matches(pred: &str, version: &str) -> Option<bool> {
+pub(crate) fn version_matches(pred: &str, version: &str) -> Option<bool> {
     if pred.trim() == "*" {
         return Some(true);
     }
