@@ -57,7 +57,7 @@ final class ModCatalog {
 	static {
 		group(Category.COMBAT, "combatfx", "tnttimer", "hitboxes", "rangeindicator", "durability", "hitcolor");
 		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll");
-		group(Category.MOVEMENT, "zoom", "freelook", "snaplook", "sprint", "sneak", "portalscreens", "controller");
+		group(Category.MOVEMENT, "zoom", "freelook", "boatrotation", "snaplook", "sprint", "sneak", "portalscreens", "controller");
 		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "replays", "death", "leave", "reconnect");
 		group(Category.PLAYERS, "pingtags", "badgetags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
 		widgets("mods.hud_group.performance", "fps", "ping", "tps", "frametime", "lows", "cpu", "syscpu", "sysram", "alloc", "gpu", "vram", "memory",
@@ -277,6 +277,17 @@ final class ModCatalog {
 						f.key(Lang.t("mods.snaplook_key"), Lang.t("mods.hold_it_to_see_yourself_from_the_front"), Form.key(() -> c.snaplookKey, k -> c.snaplookKey = k));
 					}));
 		}
+		// Its own card, so it shows in the list and in a search for "boat". 1.8.9 lists it too, without a switch:
+		// its boats already let you turn all the way round, and the rider's facing steers the boat.
+		Mod boatRotation = new Mod("boatrotation", Lang.t("mods.boat_rotation"), Lang.t("mods.turn_all_the_way_round_in_a_boat"), "freelook", Category.GAMEPLAY,
+				"boat raft chest boat 360 rotation turn look around 210 limit");
+		if (p.boatRotationWorks()) {
+			boatRotation.toggle(() -> c.boatRotation, on -> c.boatRotation = on)
+					.settings((host, f) -> f.note(Lang.t("mods.boat_rotation_note")));
+		} else {
+			boatRotation.settings((host, f) -> f.note(Lang.t("mods.boat_rotation_unlimited")));
+		}
+		out.add(boatRotation);
 		out.add(new Mod("portalscreens", Lang.t("mods.portal_screens"), Lang.t("mods.keep_the_inventory_chat_and_menus_open_while"), "portalscreens",
 				Category.GAMEPLAY, "nether portal gui inventory chat menu close screen")
 				.toggle(() -> c.portalScreens, on -> c.portalScreens = on));

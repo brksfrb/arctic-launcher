@@ -50,6 +50,8 @@ public final class ClientConfig {
 	public boolean fullbrightSkipLight;
 	public boolean zoomEnabled = true;
 	public boolean freelookEnabled = true;
+	/** Riding a boat, your real look direction turns all the way round (vanilla stops it 105 degrees either side of the boat). */
+	public boolean boatRotation = true;
 	public String zoomKey = "key.keyboard.c";
 	/** OptiFine-style smooth (cinematic) camera while zoomed. */
 	public boolean zoomSmoothCamera = true;

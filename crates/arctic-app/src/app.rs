@@ -43,6 +43,7 @@ pub enum Tab {
     Play,
     Accounts,
     Instances,
+    Discover,
     Bedrock,
     Skins,
     Together,
@@ -56,9 +57,10 @@ pub enum Tab {
 impl Tab {
     /// In the order the sidebar lists them, in sections (see `SECTION_STARTS` in the sidebar): playing, you and
     /// your friends, what the games made, then the launcher itself.
-    pub const ALL: [Tab; 11] = [
+    pub const ALL: [Tab; 12] = [
         Tab::Play,
         Tab::Instances,
+        Tab::Discover,
         Tab::Bedrock,
         Tab::Accounts,
         Tab::Skins,
@@ -594,6 +596,10 @@ impl ArcticApp {
 
     pub(crate) fn set_tab(&mut self, tab: Tab, now: f64) {
         if self.tab != tab {
+            if self.tab == Tab::Discover {
+                self.inst.preview = None;
+                self.inst.pack_preview = None;
+            }
             if self.tab_history.len() >= TAB_HISTORY {
                 self.tab_history.remove(0);
             }
@@ -601,6 +607,13 @@ impl ArcticApp {
             self.tab = tab;
             self.tab_changed_at = now;
         }
+    }
+
+    /// Go to `tab` and drop Discover from the back history, so Back doesn't return to a
+    /// Discover page whose job (a modpack install) is done.
+    pub(crate) fn set_tab_forget_discover(&mut self, tab: Tab, now: f64) {
+        self.set_tab(tab, now);
+        self.tab_history.retain(|t| *t != Tab::Discover);
     }
 
     /// Mouse Back or Alt+Left: close the preview, modpack or instance page, else the previous tab.
@@ -615,10 +628,16 @@ impl ArcticApp {
         if !back {
             return;
         }
-        if self.tab == Tab::Instances && self.inst.go_back() {
+        if matches!(self.tab, Tab::Instances | Tab::Discover)
+            && self.inst.go_back(self.tab == Tab::Discover)
+        {
             return;
         }
         if let Some(tab) = self.tab_history.pop() {
+            if self.tab == Tab::Discover {
+                self.inst.preview = None;
+                self.inst.pack_preview = None;
+            }
             self.tab = tab;
             self.tab_changed_at = now;
         }
@@ -1121,6 +1140,8 @@ impl ArcticApp {
                 "",
             );
         } else if self.accounts.active().is_none() {
+            // No account to play with: open the sign-in step instead of failing silently.
+            self.set_tab(Tab::Accounts, now);
             self.toasts
                 .push(Kind::Info, t!("tasks.choose_an_account_to_play"), "");
         } else {
@@ -1630,11 +1651,9 @@ impl eframe::App for ArcticApp {
         self.pace_scenery(&ctx);
         if std::env::var("ARCTIC_DEVSHOT_PAGE").as_deref() == Ok("modpacks")
             && crate::devshot::enabled()
-            && !self.inst.modpacks_open
-            && self.tab != Tab::Instances
+            && self.tab != Tab::Discover
         {
-            self.set_tab(Tab::Instances, 0.0);
-            self.inst.modpacks_open = true;
+            self.set_tab(Tab::Discover, 0.0);
         }
         if crate::devshot::enabled() {
             let tab = match std::env::var("ARCTIC_DEVSHOT_PAGE").as_deref() {
@@ -1661,8 +1680,7 @@ impl eframe::App for ArcticApp {
             .take()
             .and_then(|i| crate::ui::Section::ALL.get(i).copied())
         {
-            self.set_tab(Tab::Instances, 0.0);
-            self.open_hub(section);
+            self.open_hub(section, 0.0);
         }
         if let Some(id) = self.devshot.open_instance.take() {
             self.set_tab(Tab::Instances, 0.0);

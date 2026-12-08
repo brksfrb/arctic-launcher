@@ -16,7 +16,7 @@ use egui_commonmark::{CommonMarkCache, CommonMarkViewer};
 use egui_commonmark_backend::pulldown::parser_options;
 use pulldown_cmark::{Event, Parser, Tag};
 
-use super::{IconState, browse::compact, mods_page::mod_icon};
+use super::{IconState, common::compact, mods_page::mod_icon};
 use crate::{app::ArcticApp, art::icons::Icon, widgets};
 use crate::{t, tf};
 type DetailResult = Result<ProjectDetail, String>;
@@ -1086,14 +1086,27 @@ mod tests {
         };
 
         assert!(ctx.try_load_bytes(&uri).is_ok());
-        assert!(inst.go_back());
+        assert!(inst.go_back(false));
         assert!(inst.preview.is_none());
         assert!(ctx.try_load_bytes(&uri).is_err());
         assert_eq!(inst.open.as_deref(), Some("instance-a"));
-        assert!(inst.go_back());
+        assert!(inst.go_back(false));
         assert!(inst.open.is_none());
         inst.open = Some("instance-a".into());
         assert!(inst.preview.is_none());
+    }
+
+    #[test]
+    fn discover_back_keeps_open_instance() {
+        let mut inst = super::super::InstancesUi {
+            open: Some("instance-a".into()),
+            preview: Some(preview_fixture()),
+            ..Default::default()
+        };
+        assert!(inst.go_back(true));
+        assert!(inst.preview.is_none());
+        assert!(!inst.go_back(true));
+        assert_eq!(inst.open.as_deref(), Some("instance-a"));
     }
 
     #[test]
