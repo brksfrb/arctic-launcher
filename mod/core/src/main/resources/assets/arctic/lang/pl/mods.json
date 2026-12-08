@@ -777,5 +777,9 @@
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Także w sterowaniu Minecrafta, w sekcji Arctic. Esc przywraca domyślny klawisz.",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.cosmetics": "Kosmetyki"
+  "mods.cosmetics": "Kosmetyki",
+  "mods.tile_size": "Rozmiar kafelków",
+  "mods.tile_small": "Mały",
+  "mods.tile_medium": "Średni",
+  "mods.tile_big": "Duży"
 }

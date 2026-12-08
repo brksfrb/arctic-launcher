@@ -135,6 +135,15 @@ class MenuBackStackTest {
 		assertEquals(1, ModsScreen.columns(40));
 	}
 
+	@Test
+	void tileSizeChangesColumns() {
+		assertEquals(5, ModsScreen.columns(322, 0));
+		assertEquals(4, ModsScreen.columns(322, 1));
+		assertEquals(2, ModsScreen.columns(322, 2));
+		assertEquals(4, ModsScreen.columns(322, 9));
+		assertEquals(5, ModsScreen.columns(322, -3));
+	}
+
 	private Page last() {
 		return opened.isEmpty() ? null : opened.get(opened.size() - 1);
 	}

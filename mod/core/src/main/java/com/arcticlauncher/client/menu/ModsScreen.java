@@ -21,8 +21,8 @@ import com.arcticlauncher.client.ui.Widget;
 final class ModsScreen extends Page {
 	@Override protected boolean arcticMenuChrome() { return true; }
 	private static final int GAP = 6;
-	/** Narrowest a card gets: the grid fits as many per row as this allows. */
-	private static final int CARD_MIN = 72;
+	/** Narrowest a card gets per tile size (small, medium, big): the grid fits as many per row as this allows. */
+	private static final int[] CARD_MIN = {54, 72, 104};
 	private static final int CARD_H = 63;
 	private static final int CARD_H_ROOMY = 71;
 	private static final int RECENT_MAX = 4;
@@ -128,7 +128,7 @@ final class ModsScreen extends Page {
 		int gridW = Math.max(1, end - x);
 		grid = new Scroll(x, gridTop, end, bottom, offset);
 		add(grid.bar());
-		int cols = columns(gridW);
+		int cols = columns(gridW, ArcticClient.config().modTileSize);
 		int cardW = (gridW - (cols - 1) * GAP) / cols;
 		int cardH = cols >= 4 ? CARD_H : CARD_H_ROOMY;
 		for (int i = 0; i < mods.size(); i++) {
@@ -142,9 +142,14 @@ final class ModsScreen extends Page {
 		emptyMessage = mods.isEmpty() ? Lang.t("mods.no_mods_match") + search.text() + "\"." : null;
 	}
 
-	/** Cards per row for a grid {@code gridW} wide: as many as fit at {@link #CARD_MIN}. */
+	/** Cards per row for a grid {@code gridW} wide: as many as fit at the tile size's minimum width. */
+	static int columns(int gridW, int tileSize) {
+		int min = CARD_MIN[Math.max(0, Math.min(CARD_MIN.length - 1, tileSize))];
+		return Math.max(1, (gridW + GAP) / (min + GAP));
+	}
+
 	static int columns(int gridW) {
-		return Math.max(1, (gridW + GAP) / (CARD_MIN + GAP));
+		return columns(gridW, 1);
 	}
 
 	private Host host() {

@@ -777,5 +777,9 @@
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Также в управлении Minecraft, в разделе Arctic. Esc возвращает клавишу по умолчанию.",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.cosmetics": "Косметика"
+  "mods.cosmetics": "Косметика",
+  "mods.tile_size": "Размер плиток",
+  "mods.tile_small": "Малый",
+  "mods.tile_medium": "Средний",
+  "mods.tile_big": "Большой"
 }

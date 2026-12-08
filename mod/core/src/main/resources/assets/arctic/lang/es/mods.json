@@ -777,5 +777,9 @@
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "También en los Controles de Minecraft, en Arctic. Esc restaura la tecla predeterminada.",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.cosmetics": "Cosméticos"
+  "mods.cosmetics": "Cosméticos",
+  "mods.tile_size": "Tamaño de mosaico",
+  "mods.tile_small": "Pequeño",
+  "mods.tile_medium": "Mediano",
+  "mods.tile_big": "Grande"
 }

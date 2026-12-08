@@ -777,5 +777,9 @@
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Aussi dans les Commandes de Minecraft, sous Arctic. Échap rétablit la touche par défaut.",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.cosmetics": "Cosmétiques"
+  "mods.cosmetics": "Cosmétiques",
+  "mods.tile_size": "Taille des tuiles",
+  "mods.tile_small": "Petit",
+  "mods.tile_medium": "Moyen",
+  "mods.tile_big": "Grand"
 }

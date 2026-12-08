@@ -777,5 +777,9 @@
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Also in Minecraft's Controls, under Arctic. Esc restores the default key.",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.cosmetics": "Cosmetics"
+  "mods.cosmetics": "Cosmetics",
+  "mods.tile_size": "Tile size",
+  "mods.tile_small": "Small",
+  "mods.tile_medium": "Medium",
+  "mods.tile_big": "Big"
 }

@@ -777,5 +777,9 @@
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraft'ın Kontroller ekranında Arctic altında da var. Esc varsayılan tuşu geri getirir.",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.cosmetics": "Kozmetikler"
+  "mods.cosmetics": "Kozmetikler",
+  "mods.tile_size": "Karo boyutu",
+  "mods.tile_small": "Küçük",
+  "mods.tile_medium": "Orta",
+  "mods.tile_big": "Büyük"
 }

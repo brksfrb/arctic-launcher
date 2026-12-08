@@ -777,5 +777,9 @@
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "也可在 Minecraft 的控制设置中的 Arctic 分类里修改。按 Esc 恢复默认按键。",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.cosmetics": "装饰"
+  "mods.cosmetics": "装饰",
+  "mods.tile_size": "磁贴大小",
+  "mods.tile_small": "小",
+  "mods.tile_medium": "中",
+  "mods.tile_big": "大"
 }

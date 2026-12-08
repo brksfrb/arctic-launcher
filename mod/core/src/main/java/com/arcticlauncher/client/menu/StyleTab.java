@@ -32,6 +32,11 @@ final class StyleTab implements MenuTab {
 	public void build(final Host host, int x, int top, int w, int bottom) {
 		this.x = x;
 		this.w = w;
+		final ClientConfig c = ArcticClient.config();
+		Form f = new Form(host, x, top, w, bottom);
+		f.choice(Lang.t("mods.tile_size"), new String[] {Lang.t("mods.tile_small"), Lang.t("mods.tile_medium"), Lang.t("mods.tile_big")},
+				() -> Math.max(0, Math.min(2, c.modTileSize)), v -> c.modTileSize = v);
+		top = f.y() + 2;
 		Style[] all = Style.ALL;
 		int cardW = (w - GAP * (all.length - 1)) / all.length;
 		for (int i = 0; i < all.length; i++) {
@@ -43,7 +48,6 @@ final class StyleTab implements MenuTab {
 				host.rebuild();
 			})).bounds(x + i * (cardW + GAP), top, cardW, CARD_H);
 		}
-		final ClientConfig c = ArcticClient.config();
 		host.add(new Toggle(Lang.t("mods.fancy"), Lang.t("mods.smooth_font_and_rounded_smooth_shapes"), Form.binding(() -> c.fancy, on -> {
 			c.fancy = on;
 			ArcticClient.platform().setSmoothFont(on);

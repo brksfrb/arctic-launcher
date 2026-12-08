@@ -777,5 +777,9 @@
   "mods.also_in_minecrafts_controls_under_arctic_esc_restores": "Minecraftの操作設定のArcticにも表示されます。Escで初期のキーに戻ります。",
   "mods.zoom_level": "Default zoom strength",
   "mods.zoom_scroll_amount": "Scroll zoom amount",
-  "mods.cosmetics": "コスメティック"
+  "mods.cosmetics": "コスメティック",
+  "mods.tile_size": "タイルサイズ",
+  "mods.tile_small": "小",
+  "mods.tile_medium": "中",
+  "mods.tile_big": "大"
 }
