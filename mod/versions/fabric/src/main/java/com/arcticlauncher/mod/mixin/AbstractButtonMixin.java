@@ -104,6 +104,11 @@ abstract class AbstractButtonMixin {
 		//#endif
 		int x = Compat.widgetX(button), y = Compat.widgetY(button);
 		int w = Compat.widgetWidth(button), h = Compat.widgetHeight(button);
+		if (corner && "options.language".equals(arctic$key)) {
+			arctic$chrome.drawIcon(gfx, x, y, w, h, NativeMenuButton.Glyph.GLOBE, Compat.widgetActive(button), Compat.widgetHovered(button));
+			ci.cancel();
+			return;
+		}
 		arctic$chrome.draw(gfx, x, y, w, h, arctic$text, "menu.returnToGame".equals(arctic$key)
 				|| "menu.singleplayer".equals(arctic$key), Compat.widgetActive(button), Compat.widgetHovered(button));
 		if (DisconnectConfirm.isArmed(button)) Draw.outline(gfx, x, y, x + w, y + h, 2, DANGER);

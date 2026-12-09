@@ -177,19 +177,17 @@ public final class ArcticButton {
 		return stamp;
 	}
 
-	/** Move the game's own corner icons to the top right; the number of them now sitting there. */
+	/** Move the game's own accessibility icon to the top right (language stays in its spot beside Options); the number of them now sitting there. */
 	private static int titleCorners(Screen screen, java.util.List<AbstractWidget> placed) {
 		int count = 0;
 		//#if MC >= 1.20.2
-		AbstractWidget language = null, accessibility = null;
+		AbstractWidget accessibility = null;
 		for (AbstractWidget widget : placed) {
 			if (!(widget instanceof net.minecraft.client.gui.components.SpriteIconButton)) continue;
 			String key = Compat.labelKey(widget, NativeMenuButton.LABELS);
-			if ("options.language".equals(key)) language = widget;
 			if ("options.accessibility".equals(key)) accessibility = widget;
 		}
 		if (accessibility != null && titleCorner(screen, accessibility, count, placed)) count++;
-		if (language != null && titleCorner(screen, language, count, placed)) count++;
 		//#endif
 		return count;
 	}

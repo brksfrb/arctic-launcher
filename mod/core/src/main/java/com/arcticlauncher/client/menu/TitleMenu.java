@@ -3,6 +3,7 @@ package com.arcticlauncher.client.menu;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.MenuAction;
 import com.arcticlauncher.client.gfx.Gfx;
+import com.arcticlauncher.client.style.NativeMenuButton;
 import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.ui.Button;
 import com.arcticlauncher.client.ui.Page;
@@ -49,6 +50,16 @@ public final class TitleMenu extends Page {
 		add(new Button(tr("menu.online", Lang.t("mods.realms")), run(MenuAction.REALMS))).bounds(left, y, BUTTON_W, BUTTON_H);
 		y += BUTTON_H + GAP * 3;
 		int third = (BUTTON_W - GAP * 2) / 3;
+		// Vanilla's spot: a square icon button just left of Options.
+		add(new Button("", run(MenuAction.LANGUAGE)) {
+			private final NativeMenuButton chrome = new NativeMenuButton();
+
+			@Override
+			protected void draw(Gfx g, Style s, int mx, int my, float dt) {
+				boolean over = mx >= x && my >= y && mx < x + w && my < y + h;
+				chrome.drawIcon(g, x, y, w, h, NativeMenuButton.Glyph.GLOBE, enabled, over);
+			}
+		}).bounds(left - BUTTON_H - GAP, y, BUTTON_H, BUTTON_H);
 		add(new Button(tr("menu.options", Lang.t("mods.options")), run(MenuAction.OPTIONS))).bounds(left, y, third, BUTTON_H);
 		add(new Button(ArcticClient.hubLabel(), new Runnable() {
 			@Override
@@ -58,7 +69,6 @@ public final class TitleMenu extends Page {
 		})).bounds(left + third + GAP, y, third, BUTTON_H);
 		add(new Button(tr("menu.quit", Lang.t("mods.quit")), run(MenuAction.QUIT))).bounds(left + (third + GAP) * 2, y, BUTTON_W - (third + GAP) * 2, BUTTON_H);
 		corner(Lang.t("mods.accessibility"), MenuAction.ACCESSIBILITY, width - 6);
-		corner(tr("options.language", Lang.t("mods.language")), MenuAction.LANGUAGE, width - 6 - 76 - GAP);
 	}
 
 	/** A small button in the top-right corner, right edge at {@code right}. */

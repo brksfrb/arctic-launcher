@@ -72,12 +72,16 @@ public final class NativeMenuButton {
 		}
 	}
 
+	/** A hollow globe: circle, meridian ellipse, equator and two latitude lines, all 1px strokes. */
 	private static void globe(Gfx g, int x, int y, int size, int color) {
-		int cx = x + size / 2, cy = y + size / 2;
-		Draw.outline(g, x, y, x + size, y + size, size / 2, color);
+		int cx = x + size / 2, cy = y + size / 2, r = size / 2;
+		Draw.outline(g, x, y, x + size, y + size, r, color);
 		Draw.outline(g, cx - size / 4, y, cx + size / 4, y + size, size / 4, color);
 		g.fill(x + 1, cy, x + size - 1, cy + 1, color);
-		g.fill(cx, y, cx + 1, y + size, color);
+		int dy = size / 4;
+		int half = (int) Math.round(Math.sqrt((double) r * r - (double) dy * dy));
+		g.fill(cx - half, cy - dy, cx + half, cy - dy + 1, color);
+		g.fill(cx - half, cy + dy, cx + half, cy + dy + 1, color);
 	}
 
 	private static void person(Gfx g, int x, int y, int size, int color) {
