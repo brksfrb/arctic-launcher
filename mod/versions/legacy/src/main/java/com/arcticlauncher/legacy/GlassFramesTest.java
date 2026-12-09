@@ -65,7 +65,7 @@ final class GlassFramesTest {
 		fill(x - 4, 223, z - 4, x + 4, 223, z + 4, BLUE);
 		fill(x - 4, 226, z - 4, x + 4, 226, z + 4, BLUE);
 		for (int dx = -2; dx <= 2; dx += 4) for (int dz = -2; dz <= 2; dz += 4) command("setblock " + (x + dx) + " 224 " + (z + dz) + " minecraft:sea_lantern");
-		// Burak's plot: every level of the build is another colour (purple, blue, purple, ...), with 1x1 shafts
+		// Alternating-colour plot: every level of the build is another colour (purple, blue, purple, ...), with 1x1 shafts
 		// in one copy and 1x1 columns of a third colour in the other.
 		for (int copy = 7; copy <= 8; copy++) {
 			x = CENTRES[copy][0]; z = CENTRES[copy][1];

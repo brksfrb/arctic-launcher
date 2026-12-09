@@ -1,5 +1,5 @@
 // bots.js <port> <count> <version> [protocolOverride]: offline bot players that log in, stay, swing and chat now and then.
-const mc = require('/home/claude/joinpass-work/npm/node_modules/minecraft-protocol');
+const mc = require(require('path').join(process.env.JOINPASS_WORK || require('path').join(__dirname, 'joinpass-work'), 'npm/node_modules/minecraft-protocol'));
 const [port, count, version, proto] = [Number(process.argv[2]), Number(process.argv[3]), process.argv[4], process.argv[5]];
 let joined = 0, failed = 0;
 function start(i) {

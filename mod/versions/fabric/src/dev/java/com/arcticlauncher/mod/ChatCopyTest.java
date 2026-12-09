@@ -309,7 +309,7 @@ final class ChatCopyTest {
 							.max(java.util.Comparator.comparingLong(path -> path.toFile().lastModified())).get();
 				}
 				java.nio.file.Files.copy(newest, java.nio.file.Paths.get(System.getProperty("arctic.chatcopy.proof",
-						"/home/claude/chatcopy-proof"), VERSION + "-" + name + ".png"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+						System.getProperty("java.io.tmpdir") + "/chatcopy-proof"), VERSION + "-" + name + ".png"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 			} catch (Exception error) { throw new RuntimeException(error); }
 		});
 	}
