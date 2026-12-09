@@ -440,12 +440,21 @@ fn console<'a>(
                     ui.ctx().request_repaint();
                 }
             }
+            // Stick-to-bottom is our own state, driven by the user's wheel and the position they leave the
+            // view at, never by our own jumps (egui's built-in stick fought the wheel every frame).
+            let stick_id = ui.id().with("log_stick");
+            let mut stick: Stick = ui.data(|d| d.get_temp(stick_id)).unwrap_or_default();
+            let wheel_y = ui.input(|i| i.smooth_scroll_delta().y);
+            let over = ui.rect_contains_pointer(ui.max_rect());
+            stick.before_frame(follow, if over { wheel_y } else { 0.0 });
             let mut scroll = egui::ScrollArea::both()
                 .auto_shrink(false)
-                .max_height(height)
-                .stick_to_bottom(follow && !selecting);
+                .max_height(height);
             if let Some(offset) = scroll_to {
                 scroll = scroll.vertical_scroll_offset(offset);
+            } else if stick.stuck && !selecting {
+                // Instant jump; egui clamps it to the real bottom.
+                scroll = scroll.vertical_scroll_offset(1.0e9);
             }
             let area = scroll.show_rows(ui, row_height, indices.len(), |ui, range| {
                 for l in indices[range].iter().filter_map(|&i| line(i)) {
@@ -460,7 +469,10 @@ fn console<'a>(
                     );
                 }
             });
+            let max_offset = (area.content_size.y - area.inner_rect.height()).max(0.0);
+            stick.after_frame(follow, area.state.offset.y, max_offset);
             ui.data_mut(|d| {
+                d.insert_temp(stick_id, stick);
                 d.insert_temp(
                     memory_id,
                     (
@@ -471,4 +483,71 @@ fn console<'a>(
                 )
             });
         });
+}
+
+/// Whether the log view is glued to the newest line.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct Stick {
+    stuck: bool,
+    was_following: bool,
+}
+
+/// How far from the bottom still counts as "at the bottom", in points.
+const STICK_EPSILON: f32 = 2.0;
+
+impl Stick {
+    /// Before drawing: turning Auto-scroll on sticks once, turning it off unsticks, and any wheel
+    /// movement upwards (positive delta) pauses it immediately.
+    fn before_frame(&mut self, follow: bool, wheel_y: f32) {
+        if follow && !self.was_following {
+            self.stuck = true;
+        }
+        if !follow || wheel_y > 0.0 {
+            self.stuck = false;
+        }
+        self.was_following = follow;
+    }
+
+    /// After drawing: resume sticking once the user has scrolled back to the bottom.
+    fn after_frame(&mut self, follow: bool, offset: f32, max_offset: f32) {
+        if follow && offset >= max_offset - STICK_EPSILON {
+            self.stuck = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod stick_tests {
+    use super::Stick;
+
+    #[test]
+    fn enabling_sticks_and_wheel_up_pauses() {
+        let mut s = Stick::default();
+        s.before_frame(true, 0.0);
+        assert!(s.stuck);
+        s.before_frame(true, 5.0);
+        assert!(!s.stuck);
+        // Content grew while paused: not at bottom, stays paused.
+        s.after_frame(true, 100.0, 120.0);
+        assert!(!s.stuck);
+    }
+
+    #[test]
+    fn scrolling_back_to_bottom_resumes() {
+        let mut s = Stick::default();
+        s.before_frame(true, 5.0);
+        s.after_frame(true, 119.0, 120.0);
+        assert!(s.stuck);
+        // Wheel down at the bottom keeps it stuck.
+        s.before_frame(true, -5.0);
+        assert!(s.stuck);
+    }
+
+    #[test]
+    fn disabled_never_sticks() {
+        let mut s = Stick::default();
+        s.before_frame(false, 0.0);
+        s.after_frame(false, 120.0, 120.0);
+        assert!(!s.stuck);
+    }
 }
