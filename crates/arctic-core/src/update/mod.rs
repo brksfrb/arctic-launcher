@@ -63,6 +63,50 @@ pub const PLATFORM_ASSET: &str = "arctic-launcher-windows-x64.exe";
 pub const PLATFORM_ASSET: &str = "arctic-launcher-macos";
 #[cfg(not(any(windows, target_os = "macos")))]
 pub const PLATFORM_ASSET: &str = "arctic-launcher-linux-x64";
+/// Release asset of the AppImage build, which an update replaces when the launcher runs from one.
+pub const APPIMAGE_ASSET: &str = "arctic-launcher-linux-x64.AppImage";
+
+/// What an update replaces.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstallTarget {
+    /// The running executable, updated from [`PLATFORM_ASSET`].
+    Binary,
+    /// The `.AppImage` file at this path, updated from [`APPIMAGE_ASSET`].
+    AppImage(PathBuf),
+    /// Updated by the Linux software manager, never by the launcher.
+    Flatpak,
+}
+
+impl InstallTarget {
+    /// How this launcher was started. Inside an AppImage `current_exe()` is in a temporary mount,
+    /// so the file to replace and restart is the one `$APPIMAGE` names (Linux only, and only
+    /// while it exists).
+    pub fn detect() -> Self {
+        let appimage = if cfg!(target_os = "linux") {
+            std::env::var_os("APPIMAGE").map(PathBuf::from)
+        } else {
+            None
+        };
+        Self::select(managed_by_flatpak(), appimage.filter(|p| p.is_file()))
+    }
+
+    fn select(flatpak: bool, appimage: Option<PathBuf>) -> Self {
+        match (flatpak, appimage) {
+            (true, _) => Self::Flatpak,
+            (false, Some(path)) => Self::AppImage(path),
+            (false, None) => Self::Binary,
+        }
+    }
+
+    /// The release asset this target updates from.
+    fn asset_name(&self) -> &'static str {
+        match self {
+            Self::AppImage(_) => APPIMAGE_ASSET,
+            Self::Binary | Self::Flatpak => PLATFORM_ASSET,
+        }
+    }
+}
+
 const REQUIRED_MARKER: &str = "<!-- arctic:required -->";
 const MIN_SUPPORTED_PREFIX: &str = "<!-- arctic:min-supported=";
 const RELEASES_PER_PAGE: u32 = 20;
@@ -142,7 +186,12 @@ pub fn check(channel: UpdateChannel) -> Result<Option<UpdateInfo>> {
         format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page={RELEASES_PER_PAGE}");
     let releases: Vec<Release> = get_json(&url)?;
     let current = semver::Version::parse(APP_VERSION).map_err(|e| Error::Other(e.to_string()))?;
-    Ok(pick_update(&releases, channel, &current))
+    Ok(pick_update(
+        &releases,
+        channel,
+        &current,
+        InstallTarget::detect().asset_name(),
+    ))
 }
 
 /// The internal channel: the newest of the internal build (`internal` asks the server and gives
@@ -153,6 +202,10 @@ pub fn check_internal(
 ) -> Result<Option<UpdateInfo>> {
     if managed_by_flatpak() || PERSONAL_BUILD {
         return Ok(None);
+    }
+    // Internal builds are plain binaries only: an AppImage follows the stable releases.
+    if matches!(InstallTarget::detect(), InstallTarget::AppImage(_)) {
+        return check(UpdateChannel::Stable);
     }
     let current = semver::Version::parse(APP_VERSION).map_err(|e| Error::Other(e.to_string()))?;
     let reply = internal();
@@ -206,6 +259,7 @@ fn pick_update(
     releases: &[Release],
     channel: UpdateChannel,
     current: &semver::Version,
+    asset_name: &str,
 ) -> Option<UpdateInfo> {
     let eligible = releases
         .iter()
@@ -213,13 +267,30 @@ fn pick_update(
         .filter_map(|r| parse_tag(&r.tag_name).map(|v| (v, r)))
         .filter(|(v, _)| v > current);
     let (version, release) = eligible.max_by(|a, b| a.0.cmp(&b.0))?;
-    let asset = release.assets.iter().find(|a| a.name == PLATFORM_ASSET)?;
+    let notes = release.body.clone().unwrap_or_default();
+    let Some(asset) = release.assets.iter().find(|a| a.name == asset_name) else {
+        // The AppImage didn't exist before it was added to the releases. Offer the update but
+        // with nothing to download, so applying it says why instead of looking up to date.
+        // The plain binary stays as before: no asset, no update.
+        if asset_name != APPIMAGE_ASSET {
+            return None;
+        }
+        return Some(UpdateInfo {
+            required: is_required(&notes, current),
+            version,
+            notes,
+            page_url: release.html_url.clone(),
+            asset_url: String::new(),
+            asset_size: 0,
+            sha256: String::new(),
+            internal: false,
+        });
+    };
     let sha256 = asset
         .digest
         .as_deref()?
         .strip_prefix("sha256:")?
         .to_lowercase();
-    let notes = release.body.clone().unwrap_or_default();
     Some(UpdateInfo {
         required: is_required(&notes, current),
         version,
@@ -247,10 +318,14 @@ fn is_required(notes: &str, current: &semver::Version) -> bool {
 
 /// Download, verify and swap in the new executable. Call `restart` afterwards.
 pub fn download_and_apply(dirs: &DataDirs, info: &UpdateInfo, progress: Progress) -> Result<()> {
-    if managed_by_flatpak() {
+    let target = InstallTarget::detect();
+    if target == InstallTarget::Flatpak {
         return Err(Error::Other(
             "Update Arctic Launcher through your Linux software manager.".into(),
         ));
+    }
+    if let InstallTarget::AppImage(appimage) = &target {
+        return apply_appimage(dirs, info, appimage, progress);
     }
     let dir = dirs.cache().join("updates");
     fs::create_dir_all(&dir).at(&dir)?;
@@ -268,6 +343,65 @@ pub fn download_and_apply(dirs: &DataDirs, info: &UpdateInfo, progress: Progress
     let _ = fs::remove_file(&path);
     if info.internal {
         internal::save_notes(dirs, info);
+    }
+    Ok(())
+}
+
+/// The AppImage flavour of the update: the new file is written next to the old one (same file
+/// system, so the swap is a rename) and only replaces it once its SHA-256 matched. A running
+/// AppImage keeps its old file open, so replacing it under the running process is safe.
+fn apply_appimage(
+    dirs: &DataDirs,
+    info: &UpdateInfo,
+    appimage: &Path,
+    progress: Progress,
+) -> Result<()> {
+    // An internal build is the plain binary; it must never overwrite an AppImage.
+    if info.internal || info.asset_url.is_empty() {
+        return Err(Error::Other(format!(
+            "Version {} has no AppImage download, so the AppImage wasn't changed. \
+             Get a newer AppImage from the release page, or switch to the plain Linux binary.",
+            info.version
+        )));
+    }
+    let name = appimage
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("arctic-launcher.AppImage");
+    let dir = appimage.parent().unwrap_or_else(|| Path::new("."));
+    let staged = dir.join(format!(".{name}.update-{}", std::process::id()));
+    let result = download_appimage(info, appimage, &staged, progress)
+        .and_then(|()| fs::rename(&staged, appimage).at(appimage));
+    if result.is_err() {
+        let _ = fs::remove_file(&staged);
+    }
+    result?;
+    if info.internal {
+        internal::save_notes(dirs, info);
+    }
+    Ok(())
+}
+
+fn download_appimage(
+    info: &UpdateInfo,
+    appimage: &Path,
+    staged: &Path,
+    progress: Progress,
+) -> Result<()> {
+    let mut resp = agent()
+        .get(&info.asset_url)
+        .config()
+        .timeout_recv_body(Some(body_timeout(Some(info.asset_size))))
+        .build()
+        .call()?;
+    save_verified(&mut resp.body_mut().as_reader(), staged, info, progress)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        // Keep the old file's mode, and always executable.
+        let mode =
+            fs::metadata(appimage).map_or(0o755, |m| m.permissions().mode() & 0o7777) | 0o755;
+        fs::set_permissions(staged, fs::Permissions::from_mode(mode)).at(staged)?;
     }
     Ok(())
 }
@@ -346,7 +480,11 @@ pub fn restart() -> Result<()> {
 
 /// [`restart`], passing the new executable these arguments too.
 pub fn restart_with(args: &[&str]) -> Result<()> {
-    let exe: PathBuf = std::env::current_exe().map_err(|e| Error::Other(e.to_string()))?;
+    // An AppImage restarts through its own file, not the copy unpacked in its temporary mount.
+    let exe: PathBuf = match InstallTarget::detect() {
+        InstallTarget::AppImage(path) => path,
+        _ => std::env::current_exe().map_err(|e| Error::Other(e.to_string()))?,
+    };
     Command::new(&exe)
         .arg("--replace")
         .args(args)
@@ -411,19 +549,19 @@ mod tests {
             release("v0.3.0-beta.1", true, "", Some("sha256:AB")),
             release("v0.2.0", false, "", Some("sha256:AB")),
         ];
-        let stable = pick_update(&rs, UpdateChannel::Stable, &v("0.1.0")).unwrap();
+        let stable = pick_update(&rs, UpdateChannel::Stable, &v("0.1.0"), PLATFORM_ASSET).unwrap();
         assert_eq!(stable.version, v("0.2.0"));
         assert_eq!(stable.sha256, "ab");
-        let beta = pick_update(&rs, UpdateChannel::Beta, &v("0.1.0")).unwrap();
+        let beta = pick_update(&rs, UpdateChannel::Beta, &v("0.1.0"), PLATFORM_ASSET).unwrap();
         assert_eq!(beta.version, v("0.3.0-beta.1"));
     }
 
     #[test]
     fn up_to_date_or_missing_digest_yields_none() {
         let rs = [release("v0.1.0", false, "", Some("sha256:ab"))];
-        assert!(pick_update(&rs, UpdateChannel::Stable, &v("0.1.0")).is_none());
+        assert!(pick_update(&rs, UpdateChannel::Stable, &v("0.1.0"), PLATFORM_ASSET).is_none());
         let rs = [release("v0.2.0", false, "", None)];
-        assert!(pick_update(&rs, UpdateChannel::Stable, &v("0.1.0")).is_none());
+        assert!(pick_update(&rs, UpdateChannel::Stable, &v("0.1.0"), PLATFORM_ASSET).is_none());
     }
 
     #[test]
@@ -519,8 +657,78 @@ mod tests {
             release("v0.3.0-beta.1", true, "", Some("sha256:ab")),
             release("v0.2.0", false, "", Some("sha256:ab")),
         ];
-        let internal = pick_update(&rs, UpdateChannel::Internal, &v("0.1.0")).unwrap();
+        let internal =
+            pick_update(&rs, UpdateChannel::Internal, &v("0.1.0"), PLATFORM_ASSET).unwrap();
         assert_eq!(internal.version, v("0.2.0"));
+    }
+
+    #[test]
+    fn install_target_selection() {
+        let image = || Some(PathBuf::from("/home/u/Arctic.AppImage"));
+        assert_eq!(InstallTarget::select(false, None), InstallTarget::Binary);
+        assert_eq!(
+            InstallTarget::select(false, image()),
+            InstallTarget::AppImage("/home/u/Arctic.AppImage".into())
+        );
+        // Flatpak wins, whatever else is set.
+        assert_eq!(InstallTarget::select(true, None), InstallTarget::Flatpak);
+        assert_eq!(InstallTarget::select(true, image()), InstallTarget::Flatpak);
+        assert_eq!(InstallTarget::Binary.asset_name(), PLATFORM_ASSET);
+        assert_eq!(InstallTarget::Flatpak.asset_name(), PLATFORM_ASSET);
+        assert_eq!(
+            InstallTarget::AppImage("x".into()).asset_name(),
+            "arctic-launcher-linux-x64.AppImage"
+        );
+        assert_eq!(PLATFORM_ASSET, "arctic-launcher-linux-x64");
+    }
+
+    #[test]
+    fn appimage_picks_its_own_asset_and_never_the_plain_binary() {
+        let plain = Asset {
+            name: PLATFORM_ASSET.into(),
+            browser_download_url: "plain".into(),
+            size: 10,
+            digest: Some("sha256:aa".into()),
+        };
+        let image = Asset {
+            name: APPIMAGE_ASSET.into(),
+            browser_download_url: "image".into(),
+            size: 20,
+            digest: Some("sha256:BB".into()),
+        };
+        let mut r = release("v0.2.0", false, "", Some("sha256:aa"));
+        r.assets = vec![plain, image];
+        let rs = [r];
+        let got = pick_update(&rs, UpdateChannel::Stable, &v("0.1.0"), APPIMAGE_ASSET).unwrap();
+        assert_eq!(
+            (got.asset_url.as_str(), got.sha256.as_str()),
+            ("image", "bb")
+        );
+        let got = pick_update(&rs, UpdateChannel::Stable, &v("0.1.0"), PLATFORM_ASSET).unwrap();
+        assert_eq!(got.asset_url, "plain");
+
+        // An older release without the AppImage: an update with nothing to download.
+        let rs = [release("v0.2.0", false, "", Some("sha256:aa"))];
+        let got = pick_update(&rs, UpdateChannel::Stable, &v("0.1.0"), APPIMAGE_ASSET).unwrap();
+        assert!(got.asset_url.is_empty());
+    }
+
+    #[test]
+    fn appimage_without_download_is_refused_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("Arctic.AppImage");
+        std::fs::write(&image, b"old").unwrap();
+        let dirs = DataDirs::new(dir.path().join("data"));
+        let rs = [release("v0.2.0", false, "", Some("sha256:aa"))];
+        let info = pick_update(&rs, UpdateChannel::Stable, &v("0.1.0"), APPIMAGE_ASSET).unwrap();
+        let err = apply_appimage(&dirs, &info, &image, &|_| {}).unwrap_err();
+        assert!(err.to_string().contains("no AppImage download"), "{err}");
+        let mut internal = info;
+        internal.asset_url = "https://example/plain".into();
+        internal.internal = true;
+        assert!(apply_appimage(&dirs, &internal, &image, &|_| {}).is_err());
+        assert_eq!(std::fs::read(&image).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]
