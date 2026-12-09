@@ -42,11 +42,10 @@ The two install passes in `prepare` also account for multiple classpath
 entries being logged during preparation; an earlier log line alone does
 not establish that its profile was used for the later launch.
 
-## Validation (ovh1, 2026-11-09)
+## Validation
 
 Builds and games restricted to two CPUs (8 and 9), with nice level 10.
-Isolated data: `/home/claude/legacy152-data`; logs and screenshots:
-`/home/claude/legacy152-proof`. Games ran sequentially under a private
+Games ran sequentially under a private
 Xvfb display with software OpenGL and the downloaded Linux jre-legacy
 Java 8u202, Legacy Fabric Loader 0.20.1, and no user mods.
 
