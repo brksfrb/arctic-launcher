@@ -270,5 +270,8 @@
   "settings.panorama_unreadable": "이 이미지를 읽을 수 없습니다.",
   "settings.panorama_vanilla_speed": "바닐라",
   "settings.panorama_video_failed": "동영상을 만들지 못했습니다",
-  "settings.panorama_video_saved": "동영상 저장됨"
+  "settings.panorama_video_saved": "동영상 저장됨",
+  "settings.troubleshooting": "고급 및 문제 해결",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic이 아닌 인스턴스에서 Arctic 스킨, 망토, 아이콘 표시",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge, Quilt 인스턴스에서 Arctic 플레이어의 스킨, 망토, Arctic 아이콘을 보여 줍니다. 다른 스킨 모드가 제대로 동작하지 않으면 끄세요."
 }

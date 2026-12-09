@@ -270,5 +270,8 @@
   "settings.panorama_unreadable": "Эти изображения не читаются.",
   "settings.panorama_vanilla_speed": "Как в игре",
   "settings.panorama_video_failed": "Не удалось создать видео",
-  "settings.panorama_video_saved": "Видео сохранено"
+  "settings.panorama_video_saved": "Видео сохранено",
+  "settings.troubleshooting": "Дополнительно и устранение неполадок",
+  "settings.arctic_skins_on_non_arctic_instances": "Скины, плащи и значок Arctic в сборках не Arctic",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Сборки Vanilla, Fabric, Forge, NeoForge и Quilt показывают скины, плащи и значок Arctic у игроков Arctic. Выключите, если другой мод скинов работает неправильно."
 }

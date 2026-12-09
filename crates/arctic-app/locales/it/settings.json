@@ -270,5 +270,8 @@
   "settings.panorama_unreadable": "Queste immagini non si possono leggere.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "Non è stato possibile creare il video",
-  "settings.panorama_video_saved": "Video salvato"
+  "settings.panorama_video_saved": "Video salvato",
+  "settings.troubleshooting": "Avanzate e risoluzione dei problemi",
+  "settings.arctic_skins_on_non_arctic_instances": "Skin, mantelli e icona Arctic nelle istanze non Arctic",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Le istanze Vanilla, Fabric, Forge, NeoForge e Quilt mostrano skin, mantelli e l'icona Arctic dei giocatori Arctic. Disattivalo se un'altra mod di skin dà problemi."
 }

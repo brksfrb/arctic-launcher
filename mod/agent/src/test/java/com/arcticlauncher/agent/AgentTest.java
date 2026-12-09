@@ -54,7 +54,8 @@ class AgentTest {
 	void skinModsAreLeftAlone() {
 		for (String mod : Arrays.asList("customskinloader_forge-14.20.jar", "skinsrestorer-15.0.jar", "elyby-skinsystem-1.0.jar",
 				"moreskin-1.2.jar", "skin-swapper-2.0.jar", "fabrictailor-2.3.jar", "skinshuffle-2.0.jar", "offlineskins-1.0.jar",
-				"tlskincape-1.4.jar")) {
+				"tlskincape-1.4.jar", "essential (fabric_1.20.1).jar", "essential-forge-1.8.9.jar", "minecraftcapes-fabric-1.21-12.0.jar",
+				"capes-1.5.4+1.20.jar", "cosmetica-1.2.0-fabric.jar", "labymod-4.jar")) {
 			assertNotNull(Agent.Skip.reason(Arrays.asList(mod), NONE, new Properties(), null), mod);
 		}
 	}
@@ -74,6 +75,10 @@ class AgentTest {
 		assertNotNull(Agent.Skip.forClass("com/arcticlauncher/client/ArcticClient"));
 		assertNotNull(Agent.Skip.forClass("com/arcticlauncher/polarium/Polarium"));
 		assertNotNull(Agent.Skip.forClass("moe/yushi/authlibinjector/Premain"));
+		for (String c : Arrays.asList("gg/essential/loader/stage0/EssentialLoader", "net/minecraftcapes/MinecraftCapes",
+				"me/cael/capes/Capes", "cc/cosmetica/core/CosmeticaCore", "net/labymod/api/Laby")) {
+			assertNotNull(Agent.Skip.forClass(c), c);
+		}
 		assertNull(Agent.Skip.forClass("com/arcticlauncher/agent/Hooks"));
 		assertNull(Agent.Skip.forClass("net/minecraft/client/Minecraft"));
 	}

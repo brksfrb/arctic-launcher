@@ -45,7 +45,7 @@ public final class Agent {
 			return;
 		}
 		Looks looks = new Looks(new Looks.HttpSource(options.server), Looks.SYSTEM_CLOCK);
-		LocalTextures local = LocalTextures.needed() ? LocalTextures.start(options.server) : null;
+		LocalTextures local = LocalTextures.needed() ? LocalTextures.start(options.server, looks) : null;
 		Hooks.install(new Hooks(looks, options.server, local));
 		instrumentation.addTransformer(new Transformer(), false);
 		Log.info("Arctic skins, capes and icon on (" + options.server + ")");
@@ -67,6 +67,7 @@ public final class Agent {
 	/** Tests only: active again. */
 	static void reset() {
 		stopped = null;
+		Hooks.oldFontHooked = false;
 	}
 
 	/** Jar names in {@code mods/} and one folder deeper (Forge's {@code mods/1.8.9/}), lower case. */
@@ -162,6 +163,12 @@ public final class Agent {
 				{"skinshuffle", "SkinShuffle is installed"},
 				{"offlineskins", "OfflineSkins is installed"},
 				{"tlskincape", "TLSkinCape is installed"},
+				{"essential", "Essential is installed (its own skins and capes)"},
+				{"minecraftcapes", "MinecraftCapes is installed"},
+				// The Fabric "Capes" mod: capes-<version>.jar
+				{"capes-", "a cape mod is installed"},
+				{"cosmetica", "Cosmetica is installed"},
+				{"labymod", "LabyMod is installed"},
 		};
 
 		/** Classes of the same, noticed while the game loads them (a jar can have any name). */
@@ -177,6 +184,11 @@ public final class Agent {
 				{"dev/imb11/skinshuffle/", "SkinShuffle is loaded"},
 				{"lain/mods/skins/", "OfflineSkins is loaded"},
 				{"org/tlauncher/", "TLSkinCape is loaded"},
+				{"gg/essential/", "Essential is loaded (its own skins and capes)"},
+				{"net/minecraftcapes/", "MinecraftCapes is loaded"},
+				{"me/cael/capes/", "the Capes mod is loaded"},
+				{"cc/cosmetica/", "Cosmetica is loaded"},
+				{"net/labymod/", "LabyMod is loaded"},
 		};
 
 		private Skip() {}

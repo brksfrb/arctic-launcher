@@ -82,6 +82,21 @@ final class TestSupport {
 		return Class.forName(name, true, loader);
 	}
 
+	/** Defines all these classes (name → bytes) in one fresh loader; returns that loader. */
+	static ClassLoader defineAll(final java.util.Map<String, byte[]> classes) {
+		return new ClassLoader(TestSupport.class.getClassLoader()) {
+			@Override
+			protected synchronized Class<?> loadClass(String n, boolean resolve) throws ClassNotFoundException {
+				byte[] bytes = classes.get(n);
+				if (bytes != null) {
+					Class<?> c = findLoadedClass(n);
+					return c != null ? c : defineClass(n, bytes, 0, bytes.length);
+				}
+				return super.loadClass(n, resolve);
+			}
+		};
+	}
+
 	/** Runs {@code body} on a thread with this name and waits for it. */
 	static <T> T onThread(String threadName, final java.util.concurrent.Callable<T> body) throws Exception {
 		final Object[] result = new Object[1];

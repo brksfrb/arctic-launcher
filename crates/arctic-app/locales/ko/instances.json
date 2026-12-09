@@ -432,5 +432,7 @@
   "instances.vanilla_stays_vanilla": "바닐라는 바닐라 그대로입니다. Arctic Client, 성능 모드, 셰이더가 없습니다. 치장, 배지, Play Together에는 클라이언트가 필요합니다. Arctic 인스턴스나 Arctic Client를 켠 Fabric 인스턴스로 플레이하세요.",
   "instances.vanilla_try_fabric": "성능 모드나 셰이더가 필요하세요? Fabric 인스턴스를 만드세요.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Arctic 인스턴스에서는 항상 켜져 있습니다: 게임 안에서 Arctic의 메뉴, HUD, 꾸미기를 사용합니다. 직접 모드를 쓰려면 Fabric 인스턴스를 만드세요.",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version}에서는 셰이더를 사용할 수 없습니다. 이 버전용 Iris가 없습니다."
+  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version}에서는 셰이더를 사용할 수 없습니다. 이 버전용 Iris가 없습니다.",
+  "instances.pure_vanilla": "순수 바닐라",
+  "instances.pure_vanilla_help": "Arctic 추가 기능 없이 Minecraft를 실행합니다. 스피드런이나 순수 바닐라 테스트에 사용하세요."
 }

@@ -11,6 +11,7 @@ import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
@@ -31,7 +32,9 @@ import org.objectweb.asm.tree.VarInsnNode;
  * <li>1.13+ icon: where a {@code GameProfile}'s name goes straight into chat text
  * ({@code Component.literal}, {@code new TextComponent}), the name is asked from the agent.</li>
  * <li>1.8.9-1.12.2 icon: the font renderer (the class naming {@code unicode_page_} textures):
- * its public draw and width methods for strings.</li>
+ * its public draw and width methods for strings. Methods that draw typed text through it (text
+ * fields draw a {@code "_"} cursor, signs mark the edited line {@code "> line <"}) tell the agent
+ * while they run, so what is typed never gets the icon.</li>
  * </ul>
  *
  * Login, {@code joinServer}, {@code hasJoinedServer}, profile keys and chat signing are in other
@@ -48,6 +51,13 @@ final class Transformer implements ClassFileTransformer {
 
 	private static final byte[] PROFILE_BYTES = ascii(GAME_PROFILE);
 	private static final byte[] FONT_BYTES = ascii("textures/font/unicode_page_");
+	/** Constant pool entries (tag 1, length, bytes) of the strings typed-text drawing has. */
+	private static final String CURSOR = "_";
+	private static final String SIGN_EDIT = "> ";
+	private static final byte[] CURSOR_BYTES = {1, 0, 1, '_'};
+	private static final byte[] SIGN_EDIT_BYTES = {1, 0, 2, '>', ' '};
+	/** The 1.8.9-1.12.2 font renderer, once hooked; null before and on 1.13+. */
+	private volatile String fontClass;
 	private final Set<String> said = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
 	@Override
@@ -70,8 +80,10 @@ final class Transformer implements ClassFileTransformer {
 			if (name.indexOf('/') < 0 || name.startsWith("net/minecraft/")) {
 				boolean profile = contains(bytes, PROFILE_BYTES);
 				boolean font = contains(bytes, FONT_BYTES);
-				if (profile || font) {
-					return game(name, bytes, profile, font);
+				boolean typed = fontClass != null && !name.equals(fontClass)
+						&& (contains(bytes, CURSOR_BYTES) || contains(bytes, SIGN_EDIT_BYTES));
+				if (profile || font || typed) {
+					return game(name, bytes, profile, font, typed);
 				}
 			}
 		} catch (Throwable t) {
@@ -113,8 +125,8 @@ final class Transformer implements ClassFileTransformer {
 		return write(cn);
 	}
 
-	/** Font renderer (1.8.9-1.12.2) and name → chat text call sites (1.13+). */
-	byte[] game(String name, byte[] bytes, boolean profile, boolean font) {
+	/** Font renderer and typed text (1.8.9-1.12.2), name → chat text call sites (1.13+). */
+	byte[] game(String name, byte[] bytes, boolean profile, boolean font, boolean typed) {
 		ClassNode cn = read(bytes);
 		boolean changed = false;
 		if (font) {
@@ -128,7 +140,19 @@ final class Transformer implements ClassFileTransformer {
 			}
 			if (n > 0) {
 				changed = true;
+				fontClass = name;
+				Hooks.oldFontHooked = true;
 				Log.info("icon: font renderer " + name + " (" + n + " methods)");
+			}
+		}
+		String font189 = fontClass;
+		if (typed && font189 != null) {
+			for (MethodNode m : cn.methods) {
+				if (drawsTyped(m, font189)) {
+					markEditing(m);
+					changed = true;
+					once("icon: no icon in typed text drawn by " + name + "." + m.name);
+				}
 			}
 		}
 		// LDC of a class needs class files from Java 5 on; 1.13+ is Java 8.
@@ -153,6 +177,46 @@ final class Transformer implements ClassFileTransformer {
 			}
 		}
 		return changed ? write(cn) : null;
+	}
+
+	/** Whether a method draws or measures text with the font renderer and has a typing marker ({@code "_"}, {@code "> "}). */
+	static boolean drawsTyped(MethodNode m, String font) {
+		if ((m.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
+			return false;
+		}
+		boolean marker = false;
+		boolean drawn = false;
+		for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+			if (insn instanceof LdcInsnNode) {
+				Object c = ((LdcInsnNode) insn).cst;
+				marker |= CURSOR.equals(c) || SIGN_EDIT.equals(c);
+			} else if (insn.getOpcode() == Opcodes.INVOKEVIRTUAL) {
+				MethodInsnNode call = (MethodInsnNode) insn;
+				drawn |= call.owner.equals(font) && call.desc.startsWith("(Ljava/lang/String;") && call.desc.endsWith(")I");
+			}
+		}
+		return marker && drawn;
+	}
+
+	/** hook.apply(TRUE) at the start, hook.apply(FALSE) before every return (no new branches or locals). */
+	static void markEditing(MethodNode m) {
+		m.instructions.insert(editingCall(true));
+		for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+			int op = insn.getOpcode();
+			if (op >= Opcodes.IRETURN && op <= Opcodes.RETURN) {
+				m.instructions.insertBefore(insn, editingCall(false));
+			}
+		}
+	}
+
+	private static InsnList editingCall(boolean start) {
+		InsnList call = new InsnList();
+		hook(call, Hooks.EDITING, "java/util/function/Function");
+		call.add(new FieldInsnNode(Opcodes.GETSTATIC, "java/lang/Boolean", start ? "TRUE" : "FALSE", "Ljava/lang/Boolean;"));
+		call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/Function", "apply",
+				"(Ljava/lang/Object;)Ljava/lang/Object;", true));
+		call.add(new InsnNode(Opcodes.POP));
+		return call;
 	}
 
 	static boolean isProfileName(AbstractInsnNode insn) {

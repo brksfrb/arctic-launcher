@@ -432,5 +432,7 @@
   "instances.vanilla_stays_vanilla": "Vanilla continua vanilla: sem Arctic Client, sem mods de desempenho e sem shaders. Cosméticos, emblemas e Play Together precisam do cliente: jogue a instância Arctic ou uma instância Fabric com o Arctic Client ativado.",
   "instances.vanilla_try_fabric": "Quer mods de desempenho ou shaders? Crie uma instância Fabric.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Sempre ligado na instância Arctic: os menus, o HUD e o visual do Arctic no jogo. Para seus próprios mods, crie uma instância Fabric.",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Os shaders não estão disponíveis no Minecraft {version}: o Iris não tem versão para ele."
+  "instances.shaders_arent_available_on_this_version_iris_has": "Os shaders não estão disponíveis no Minecraft {version}: o Iris não tem versão para ele.",
+  "instances.pure_vanilla": "Vanilla puro",
+  "instances.pure_vanilla_help": "Executa o Minecraft sem nenhum extra do Arctic. Para speedruns ou testes em vanilla puro."
 }

@@ -270,5 +270,8 @@
   "settings.panorama_unreadable": "Ces images sont illisibles.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "La vidéo n'a pas pu être créée",
-  "settings.panorama_video_saved": "Vidéo enregistrée"
+  "settings.panorama_video_saved": "Vidéo enregistrée",
+  "settings.troubleshooting": "Avancé et dépannage",
+  "settings.arctic_skins_on_non_arctic_instances": "Skins, capes et icône Arctic dans les instances non Arctic",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Les instances Vanilla, Fabric, Forge, NeoForge et Quilt affichent les skins, capes et l'icône Arctic des joueurs Arctic. Désactive-le si un autre mod de skins pose problème."
 }

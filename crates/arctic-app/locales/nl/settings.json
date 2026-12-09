@@ -270,5 +270,8 @@
   "settings.panorama_unreadable": "Deze afbeeldingen kunnen niet worden gelezen.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "De video kon niet worden gemaakt",
-  "settings.panorama_video_saved": "Video opgeslagen"
+  "settings.panorama_video_saved": "Video opgeslagen",
+  "settings.troubleshooting": "Geavanceerd en probleemoplossing",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic-skins, -capes en -icoon in niet-Arctic-instanties",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla-, Fabric-, Forge-, NeoForge- en Quilt-instanties tonen de skins, capes en het Arctic-icoon van Arctic-spelers. Zet dit uit als een andere skinmod problemen geeft."
 }

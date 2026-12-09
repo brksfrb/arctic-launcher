@@ -432,5 +432,7 @@
   "instances.vanilla_stays_vanilla": "原版就是纯原版：没有 Arctic Client、性能模组和光影。装饰、徽章和 Play Together 需要客户端：请使用 Arctic 实例，或开启 Arctic Client 的 Fabric 实例。",
   "instances.vanilla_try_fabric": "想要性能模组或光影？请创建 Fabric 实例。",
   "instances.the_arctic_instance_always_plays_with_the_client": "在 Arctic 实例中始终开启：游戏内的 Arctic 菜单、HUD 和外观。如需使用自己的模组，请创建 Fabric 实例。",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version} 不支持光影：Iris 没有对应的版本。"
+  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version} 不支持光影：Iris 没有对应的版本。",
+  "instances.pure_vanilla": "纯净原版",
+  "instances.pure_vanilla_help": "运行不带任何 Arctic 附加内容的 Minecraft。适用于速通或纯原版测试。"
 }

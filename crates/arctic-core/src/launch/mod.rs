@@ -1213,10 +1213,9 @@ impl StepTimer {
     }
 }
 
-/// Imports and shares keep the chosen Quilt loader; check its actual compatibility at launch.
 /// ArcticAgent for a game without the Arctic Client (see [`crate::arctic_agent`]): none for
-/// "Pure vanilla" instances, the built-in Arctic instance, or when the client's own agent is
-/// attached or the client is in the mods folder.
+/// "Pure vanilla" instances, or when the client's own agent is attached or the client is in the
+/// mods folder (instances with "Play with Arctic Client" off have it removed from there).
 fn agent_flags(
     instance: &Instance,
     game_dir: &Path,
@@ -1224,16 +1223,17 @@ fn agent_flags(
     looks: bool,
     client_agent: bool,
 ) -> Vec<String> {
-    if instance.pure_vanilla {
+    if instance.starts_pure_vanilla() {
         log::info!("Pure vanilla: starting without ArcticAgent");
         return Vec::new();
     }
-    if client_agent || instance.builtin {
+    if client_agent {
         return Vec::new();
     }
     crate::arctic_agent::flags(cache, game_dir, looks)
 }
 
+/// Imports and shares keep the chosen Quilt loader; check its actual compatibility at launch.
 fn arctic_mod_fits(
     dirs: &DataDirs,
     game: &str,
@@ -1507,7 +1507,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
     // (see startup_cache); it must be there to do it. Games without the client get ArcticAgent
     // (Arctic skins, capes and icon), and "Pure vanilla" ones no agent at all.
     let preload_flags = match inst.version.java_version.as_ref() {
-        _ if req.instance.pure_vanilla => Vec::new(),
+        _ if req.instance.starts_pure_vanilla() => Vec::new(),
         Some(java)
             if req.instance.arctic_mod
                 && arctic_mod::agent_allowed(req.instance.loader.kind(), &req.version.id) =>
@@ -2076,8 +2076,13 @@ mod tests {
         assert_eq!(crate::crash::max_memory_mb(&summary), Some(3584));
     }
 
-    /// The JVM flags of a 1.8.9 start of `instance` with `settings`.
-    fn jvm_args_for(instance: &Instance, settings: &Settings) -> (tempfile::TempDir, Vec<String>) {
+    /// The JVM flags of a 1.8.9 start of `instance` with `settings`; `client_in_mods` puts the
+    /// Arctic Client's jar into the game's mods folder first.
+    fn jvm_args_for(
+        instance: &Instance,
+        settings: &Settings,
+        client_in_mods: bool,
+    ) -> (tempfile::TempDir, Vec<String>) {
         let temp = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(temp.path());
         let account = Account {
@@ -2094,7 +2099,10 @@ mod tests {
             sha1: String::new(),
         };
         let game_dir = temp.path().join("game");
-        fs::create_dir_all(&game_dir).unwrap();
+        fs::create_dir_all(game_dir.join("mods")).unwrap();
+        if client_in_mods {
+            fs::write(game_dir.join("mods").join(arctic_mod::FILE_NAME), b"jar").unwrap();
+        }
         let inst = Installation {
             version: serde_json::from_str(
                 r#"{"id":"1.8.9","mainClass":"M","javaVersion":{"component":"jre-legacy","majorVersion":8},"arguments":{"jvm":["-cp","${classpath}"]}}"#,
@@ -2141,7 +2149,7 @@ mod tests {
             ..Instance::arctic_default()
         };
         let settings = Settings::default();
-        let (_temp, args) = jvm_args_for(&vanilla, &settings);
+        let (_temp, args) = jvm_args_for(&vanilla, &settings, false);
         let attached = agents(&args);
         assert_eq!(attached.len(), 1, "{args:?}");
         assert!(attached[0].contains("arctic-agent-"), "{attached:?}");
@@ -2151,23 +2159,57 @@ mod tests {
             arctic_looks_elsewhere: false,
             ..Settings::default()
         };
-        let (_temp, args) = jvm_args_for(&vanilla, &off);
+        let (_temp, args) = jvm_args_for(&vanilla, &off, false);
         assert!(agents(&args)[0].ends_with("=looks=off"), "{args:?}");
 
         let pure = Instance {
             pure_vanilla: true,
             ..vanilla.clone()
         };
-        let (_temp, args) = jvm_args_for(&pure, &settings);
+        let (_temp, args) = jvm_args_for(&pure, &settings, false);
         assert!(
             agents(&args).is_empty(),
             "Pure vanilla: no agent at all: {args:?}"
         );
 
-        let (_temp, args) = jvm_args_for(&Instance::arctic_default(), &settings);
+        let (_temp, args) = jvm_args_for(&Instance::arctic_default(), &settings, true);
         assert!(
             agents(&args).is_empty(),
             "the Arctic instance has the client: {args:?}"
+        );
+        // "Play with Arctic Client" off took the client out of the mods folder: the Arctic
+        // instance is then a game without it like any other.
+        let (_temp, args) = jvm_args_for(&Instance::arctic_default(), &settings, false);
+        assert_eq!(agents(&args).len(), 1, "{args:?}");
+    }
+
+    #[test]
+    fn pure_vanilla_left_on_does_not_touch_arctic_client_instances() {
+        let stale = Instance {
+            pure_vanilla: true,
+            ..Instance::arctic_default()
+        };
+        assert!(!stale.starts_pure_vanilla());
+        let fabric_client = Instance {
+            builtin: false,
+            loader: crate::instances::Loader::Fabric {
+                version: "0.16.0".into(),
+            },
+            ..stale.clone()
+        };
+        assert!(fabric_client.arctic_client());
+        assert!(!fabric_client.starts_pure_vanilla());
+        let vanilla = Instance {
+            builtin: false,
+            arctic_mod: false,
+            ..stale.clone()
+        };
+        assert!(vanilla.starts_pure_vanilla());
+        // With the client jar in place its own agent decides; ArcticAgent stays off.
+        let (_temp, args) = jvm_args_for(&stale, &Settings::default(), true);
+        assert!(
+            !args.iter().any(|a| a.contains("arctic-agent-")),
+            "{args:?}"
         );
     }
 

@@ -432,5 +432,7 @@
   "instances.vanilla_stays_vanilla": "Vanilla, vanilla kalır: Arctic Client, performans modları ve gölgelendirici yok. Kozmetikler, rozetler ve Play Together istemciyi gerektirir: Arctic örneğini ya da Arctic Client açık bir Fabric örneğini oynayın.",
   "instances.vanilla_try_fabric": "Performans modları veya gölgelendiriciler mi istiyorsunuz? Bir Fabric örneği oluşturun.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Arctic örneğinde her zaman açık: oyunda Arctic'in menüleri, HUD'u ve görünümleri. Kendi modların için bir Fabric örneği oluştur.",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Gölgelendiriciler Minecraft {version} sürümünde kullanılamıyor: Iris'in bu sürüm için yapısı yok."
+  "instances.shaders_arent_available_on_this_version_iris_has": "Gölgelendiriciler Minecraft {version} sürümünde kullanılamıyor: Iris'in bu sürüm için yapısı yok.",
+  "instances.pure_vanilla": "Saf vanilla",
+  "instances.pure_vanilla_help": "Minecraft'ı hiçbir Arctic eklentisi olmadan çalıştırır. Speedrun'lar veya saf vanilla testleri için."
 }

@@ -15,9 +15,14 @@ public class Player {
 		return Component.literal(profile.getName());
 	}
 
-	/** 1.13-1.18 Player.getName(). */
+	/** 1.16-1.18 Player.getName(). */
 	public Component getOldName() {
 		return new TextComponent(profile.getName());
+	}
+
+	/** 1.13-1.15 Player.getName(). */
+	public FlatTextComponent getFlatName() {
+		return new FlatTextComponent(profile.getName());
 	}
 
 	/** Creative pick-block of a head: NBT, sent to the server. */

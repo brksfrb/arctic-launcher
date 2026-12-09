@@ -270,5 +270,8 @@
   "settings.panorama_unreadable": "无法读取这些图片。",
   "settings.panorama_vanilla_speed": "原版",
   "settings.panorama_video_failed": "无法制作视频",
-  "settings.panorama_video_saved": "视频已保存"
+  "settings.panorama_video_saved": "视频已保存",
+  "settings.troubleshooting": "高级与故障排除",
+  "settings.arctic_skins_on_non_arctic_instances": "在非 Arctic 实例中显示 Arctic 皮肤、披风和图标",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla、Fabric、Forge、NeoForge 和 Quilt 实例会显示 Arctic 玩家的皮肤、披风和 Arctic 图标。如果其他皮肤模组出现问题，请关闭此项。"
 }

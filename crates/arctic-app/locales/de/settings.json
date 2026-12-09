@@ -270,5 +270,8 @@
   "settings.panorama_unreadable": "Diese Bilder lassen sich nicht lesen.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "Das Video konnte nicht erstellt werden",
-  "settings.panorama_video_saved": "Video gespeichert"
+  "settings.panorama_video_saved": "Video gespeichert",
+  "settings.troubleshooting": "Erweitert und Fehlerbehebung",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic-Skins, -Umhänge und -Symbol in Nicht-Arctic-Instanzen",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla-, Fabric-, Forge-, NeoForge- und Quilt-Instanzen zeigen Skins, Umhänge und das Arctic-Symbol von Arctic-Spielern. Schalte es aus, wenn ein anderer Skin-Mod Probleme macht."
 }

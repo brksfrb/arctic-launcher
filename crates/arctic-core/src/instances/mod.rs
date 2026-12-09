@@ -228,6 +228,12 @@ impl Instance {
         }
     }
 
+    /// "Pure vanilla" counts only while the instance runs without the Arctic Client: a flag left
+    /// on from before switching to the client changes nothing.
+    pub fn starts_pure_vanilla(&self) -> bool {
+        self.pure_vanilla && !self.arctic_client()
+    }
+
     /// A plain Vanilla instance: not the built-in Arctic one and without a loader. It runs the
     /// real vanilla jar, with no client, performance mods, shaders or extras, and never Fabric.
     pub fn is_plain_vanilla(&self) -> bool {

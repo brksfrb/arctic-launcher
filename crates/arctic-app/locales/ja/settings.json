@@ -270,5 +270,8 @@
   "settings.panorama_unreadable": "この画像は読み込めません。",
   "settings.panorama_vanilla_speed": "バニラ",
   "settings.panorama_video_failed": "動画を作成できませんでした",
-  "settings.panorama_video_saved": "動画を保存しました"
+  "settings.panorama_video_saved": "動画を保存しました",
+  "settings.troubleshooting": "詳細設定とトラブルシューティング",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic 以外のインスタンスでの Arctic スキン・マント・アイコン",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla、Fabric、Forge、NeoForge、Quilt インスタンスで Arctic プレイヤーのスキン、マント、Arctic アイコンを表示します。他のスキン MOD が正しく動かない場合はオフにしてください。"
 }

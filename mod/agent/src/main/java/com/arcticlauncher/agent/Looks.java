@@ -144,6 +144,11 @@ final class Looks {
 		return slot.look;
 	}
 
+	/** Whether requests are paused after the Arctic server failed. */
+	boolean backingOff() {
+		return clock.now() < backoffUntil;
+	}
+
 	private Slot slot(UUID player) {
 		Slot slot = slots.get(player);
 		if (slot == null) {
