@@ -114,6 +114,60 @@ final class GalleryView {
 		return out;
 	}
 
+	/** Room the tab chip's globe takes before its label. */
+	static final int CHIP_ICON = 10;
+	/** Extra room before the tab chip, with a thin line in it: it is a place to find more, not one more kind of thing to wear. */
+	static final int CHIP_GAP = 7;
+
+	/** The Gallery tab's chip: a small globe before the label, in the accent color. */
+	static Widget chip(final String label, final boolean selected, final Runnable action) {
+		return new Widget() {
+			@Override
+			protected void draw(Gfx g, Style s, int mx, int my, float dt) {
+				int color;
+				if (selected) {
+					Skin.primary(g, s, x, y, w, h, true, hover);
+					color = s.onAccent;
+				} else {
+					Skin.button(g, s, x, y, w, h, true, hover);
+					color = s.text;
+				}
+				int tw = g.textWidth(label);
+				int left = x + Math.max(3, (w - tw - CHIP_ICON) / 2);
+				int ty = y + (h - 8) / 2;
+				globe(g, left, ty, selected ? s.onAccent : s.accent);
+				String text = Draw.fit(g, label, Math.max(0, x + w - 3 - (left + CHIP_ICON)));
+				g.text(text, left + CHIP_ICON, ty, color, !selected);
+			}
+
+			@Override
+			public boolean click(double mx, double my, int button) {
+				if (button != Keys.MOUSE_LEFT) {
+					return false;
+				}
+				action.run();
+				return true;
+			}
+		};
+	}
+
+	/** A 7×7 globe (an outline, its equator and a meridian) at (x, y). */
+	private static void globe(Gfx g, int x, int y, int color) {
+		Draw.outline(g, x, y, x + 7, y + 7, 3, color);
+		g.fill(x + 1, y + 3, x + 6, y + 4, color);
+		g.fill(x + 3, y + 1, x + 4, y + 6, color);
+	}
+
+	/** The thin line in the gap before the chip, from {@code y0} to {@code y1}. */
+	static Widget separator() {
+		return new Widget() {
+			@Override
+			protected void draw(Gfx g, Style s, int mx, int my, float dt) {
+				g.fill(x, y + 2, x + 1, y + h - 2, Draw.alpha(s.border, 0.9f));
+			}
+		};
+	}
+
 	private static String key() {
 		return (capes ? "c" : "s") + (newest ? "n" : "p") + "|" + search.trim();
 	}
@@ -426,11 +480,16 @@ final class GalleryView {
 		private final Host host;
 		private final Gallery.Item item;
 		private final boolean cape;
+		/** A skin's card picture: its name, and what it shows. */
+		private final String picture;
+		private final DollStudio.Spec pictured;
 
 		Card(Host host, Gallery.Item item, boolean cape) {
 			this.host = host;
 			this.item = item;
 			this.cape = cape;
+			this.picture = "skin/" + item.texture + (item.slim ? "s" : "c"); // i18n-ignore: a picture's name
+			this.pictured = DollStudio.Spec.skin(item.texture, item.slim);
 		}
 
 		@Override
@@ -467,15 +526,9 @@ final class GalleryView {
 				}
 				return;
 			}
-			String name = "skin/" + item.texture + (item.slim ? "s" : "c"); // i18n-ignore: a picture's name
-			DollStudio.Thumb thumb = looks.studio().thumb(name, DollStudio.Spec.skin(item.texture, item.slim), 0.5f);
-			int[] fresh = thumb.argb;
-			if (fresh != null) {
-				thumb.texture = ArcticClient.platform().pixels("thumb/" + CosmeticsTab.textureName(name), fresh, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE);
-				thumb.argb = null;
-			}
-			if (thumb.texture != null) {
-				g.texture(thumb.texture, bx, by, box, box, 0, 0, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE);
+			String texture = CosmeticsTab.thumbTexture(looks.studio().thumb(picture, pictured, 0.5f), picture);
+			if (texture != null) {
+				g.texture(texture, bx, by, box, box, 0, 0, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE);
 			} else {
 				placeholder(g, s, bx + box / 4, by + box / 4, box / 2, box / 2);
 			}

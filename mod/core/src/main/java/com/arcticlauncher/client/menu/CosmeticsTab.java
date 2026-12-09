@@ -202,16 +202,29 @@ final class CosmeticsTab implements MenuTab {
 			// A narrow window has no room for the counts.
 			boolean roomy = w >= 300;
 			String label = roomy && Wardrobe.listsCosmetics(id) && !GalleryView.SECTION.equals(id) && catalog ? name + " " + (n == null ? 0 : n) : name;
-			int cw = Math.min(w, Math.max(roomy ? 30 : 24, textWidth(label) + (roomy ? 12 : 7)));
+			boolean gallery = GalleryView.SECTION.equals(id);
+			int cw = Math.min(w, Math.max(roomy ? 30 : 24, textWidth(label) + (roomy ? 12 : 7) + (gallery ? GalleryView.CHIP_ICON : 0)));
+			if (gallery && cx > x) {
+				cx += GalleryView.CHIP_GAP - 3;
+			}
 			if (cx > x && cx + cw > x + w) {
 				cx = x;
 				cy += CHIP_H + (roomy ? 3 : 2);
 			}
-			host.add(new Button(label, () -> {
+			Runnable pick = () -> {
 				section = id;
 				adding = false;
 				host.rebuild();
-			}).selected(id.equals(section))).bounds(cx, cy, cw, CHIP_H);
+			};
+			if (gallery) {
+				if (cx > x) {
+					host.add(GalleryView.separator()).bounds(cx - (GalleryView.CHIP_GAP + 1) / 2 - 1, cy, 1, CHIP_H);
+				}
+				host.add(GalleryView.chip(label, id.equals(section), pick)).bounds(cx, cy, cw, CHIP_H);
+				cx += cw + GalleryView.CHIP_GAP;
+				continue;
+			}
+			host.add(new Button(label, pick).selected(id.equals(section))).bounds(cx, cy, cw, CHIP_H);
 			cx += cw + 3;
 		}
 		return cy + CHIP_H + 5;
@@ -666,6 +679,7 @@ final class CosmeticsTab implements MenuTab {
 	public void draw(Gfx g, Style s, int mx, int my) {
 		Looks looks = ArcticClient.looks();
 		looks.menuOpen();
+		madeThisFrame = 0;
 		// The cards say what is pointed at while they draw; the player (drawn after them) shows it.
 		preview.trying = trying;
 		preview.tryingName = tryingName;
@@ -832,14 +846,9 @@ final class CosmeticsTab implements MenuTab {
 				return;
 			}
 			DollStudio.Thumb thumb = looks.studio().thumb(picture, pictured, pictureYaw);
-			int[] fresh = thumb.argb;
-			if (fresh != null) {
-				// Drawn in the background; made a texture here, once.
-				thumb.texture = ArcticClient.platform().pixels("thumb/" + textureName(picture), fresh, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE);
-				thumb.argb = null;
-			}
-			if (thumb.texture != null) {
-				g.texture(thumb.texture, bx, by, box, box, 0, 0, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE);
+			String texture = thumbTexture(thumb, picture);
+			if (texture != null) {
+				g.texture(texture, bx, by, box, box, 0, 0, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE);
 			} else {
 				placeholder(g, s, bx + box / 4, by + box / 4, box / 2, box / 2);
 			}
@@ -858,6 +867,24 @@ final class CosmeticsTab implements MenuTab {
 			pick();
 			return true;
 		}
+	}
+
+	/** Card pictures made textures this frame: a page of them coming in at once is spread over a few frames. */
+	private static int madeThisFrame;
+	private static final int MADE_PER_FRAME = 2;
+
+	/**
+	 * A card's finished picture as a texture, made the first time it's drawn: null while it isn't drawn yet,
+	 * or this frame has made enough already (it is made on a later one).
+	 */
+	static String thumbTexture(DollStudio.Thumb thumb, String picture) {
+		int[] fresh = thumb.argb;
+		if (fresh != null && madeThisFrame < MADE_PER_FRAME) {
+			madeThisFrame++;
+			thumb.texture = ArcticClient.platform().pixels("thumb/" + textureName(picture), fresh, DollStudio.Thumb.SIZE, DollStudio.Thumb.SIZE);
+			thumb.argb = null;
+		}
+		return thumb.texture;
 	}
 
 	/** A texture name from a picture name: lowercase letters, digits, '_', '-' and '/' only. */
