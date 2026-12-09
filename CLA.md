@@ -77,5 +77,6 @@ Each pull request must be signed before it can be merged.
 ## 9. Versions
 
 This version 2.0 applies to Contributions submitted on or after 2026-12-09.
-Contributions submitted before that date stay under the version of this Agreement
-the Contributor signed for them.
+If you sign version 2.0, it also applies to every Contribution you submitted
+before that date. If you do not sign version 2.0, your earlier Contributions
+stay under the version of this Agreement you signed.
