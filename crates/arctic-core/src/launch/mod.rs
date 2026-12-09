@@ -128,6 +128,9 @@ pub struct LaunchPlan {
     /// Maximize the game window once it opens.
     pub maximize_window: bool,
     custom_max_heap: bool,
+    /// The launch added Iris for the shader packs in the folder and switched the instance's
+    /// shaders on (saved): a running launcher updates what it shows.
+    pub shaders_switched_on: bool,
     /// Access token and proxy password, kept only to redact them from logs.
     secrets: Vec<String>,
 }
@@ -564,6 +567,32 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
         };
         return prepare_files(&without_client, game_dir, progress);
     }
+    // Shader packs in the folder and no Iris: the instance's shaders go on (Iris and the Sodium
+    // it needs come with them), and stay on once Iris is really there.
+    if crate::mods::iris_auto::wanted_by_switch(req.instance, &req.version.id, game_dir) {
+        let mut instance = req.instance.clone();
+        instance.shaders = true;
+        let with_iris = LaunchRequest {
+            instance: &instance,
+            ..req.clone()
+        };
+        let mut plan = prepare_files(&with_iris, game_dir, progress)?;
+        if crate::mods::iris_auto::shader_loader_installed(game_dir) {
+            match instance.save(req.dirs) {
+                Ok(()) => plan.shaders_switched_on = true,
+                Err(e) => {
+                    log::warn!("Iris added for the shader packs, but the switch isn't saved: {e}")
+                }
+            }
+        } else {
+            log::warn!(
+                "shader packs found in {} but Iris could not be added for {} (offline, or no build yet); the game starts without it",
+                game_dir.display(),
+                req.version.id
+            );
+        }
+        return Ok(plan);
+    }
     // "Gentle launch": few downloads at a time, and the game starts behind other programs.
     crate::net::set_gentle(req.settings.gentle_launch);
     priority::set_gentle(req.settings.gentle_launch);
@@ -802,6 +831,21 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                     // NeoForge: no Arctic Client build. A jar an earlier Fabric run left in
                     // mods/ would crash the game (and be attached as an agent): take it out.
                     arctic_mod::remove_managed(&game_dir.join("mods"));
+                }
+                // Shader packs and no Iris/Oculus: add it (best effort, never stops a start).
+                if crate::mods::iris_auto::wanted(req.instance, &vanilla.id, game_dir) {
+                    progress(ProgressInfo::stage("Adding shader support"));
+                    let dir = req.dirs.instance_dir(&req.instance.id);
+                    if let Err(e) = crate::mods::install(
+                        crate::mods::packs::shader_mod(kind),
+                        &vanilla.id,
+                        kind,
+                        &game_dir.join("mods"),
+                        &crate::mods::index_path(&dir),
+                        progress,
+                    ) {
+                        log::warn!("shader support for {} not added: {e}", vanilla.id);
+                    }
                 }
                 profile
             }
@@ -1475,6 +1519,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             .chain(arctic_mod::jvm_flag())
             .chain(arctic_mod::brand_flag(req.instance))
             .chain(Some(arctic_mod::version_flag()))
+            .chain(Some(arctic_mod::iris_flag(&inst.version.id)))
             // Capture anew for every launch, including after a DST/OS zone change.
             .chain(Some(format!(
                 "-Darctic.localUtcOffsetSeconds={}",
@@ -1533,6 +1578,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         high_performance_gpu: settings.high_performance_gpu,
         maximize_window: settings.game_maximized && !settings.fullscreen,
         custom_max_heap: custom_max_heap.is_some(),
+        shaders_switched_on: false,
         secrets: vec![identity.access_token, proxy.password.clone()],
     }
 }
@@ -1959,6 +2005,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: vec!["SECRET123".into()],
         };
         let s = plan.java_summary();
@@ -2002,6 +2049,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: Vec::new(),
         };
         let s = plan.java_summary();
@@ -2030,6 +2078,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: vec!["SECRET123".into(), String::new()],
         };
         let cmd = plan.redacted_command();
@@ -2048,6 +2097,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: vec!["tok".into(), "hunter2".into()],
         };
         assert!(plan.redacted_command().ends_with("--proxyPass <redacted>"));

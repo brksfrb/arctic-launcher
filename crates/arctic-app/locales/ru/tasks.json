@@ -195,5 +195,7 @@
   "tasks.offline_launch_hint": "Запуск из сохранённых файлов. Онлайн-серверы не примут вас, пока вы не подключитесь к интернету.",
   "tasks.offline_using_saved_files": "Нет сети: используются сохранённые файлы",
   "tasks.needs_internet_once": "Нет подключения к интернету, а эта версия ещё не загружена. Подключитесь один раз, чтобы скачать её; после этого она запускается и без сети.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Выберите изображение для плаща (PNG, JPG, WebP или GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Выберите изображение для плаща (PNG, JPG, WebP или GIF)",
+  "tasks.iris_added_for_your_shader_packs": "Iris добавлен для ваших пакетов шейдеров, поэтому они работают в этой игре.",
+  "tasks.shaders_arent_available_on_this_version_so_the": "Шейдеры недоступны в этой версии Minecraft, поэтому пакет только сохраняется."
 }

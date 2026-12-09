@@ -193,5 +193,7 @@
   "tasks.offline_launch_hint": "Starten met opgeslagen bestanden. Online servers laten je pas weer toe als je weer online bent.",
   "tasks.offline_using_saved_files": "Offline: opgeslagen bestanden worden gebruikt",
   "tasks.needs_internet_once": "Geen internetverbinding en deze versie is nog niet gedownload. Maak één keer verbinding om hem te downloaden; daarna start hij ook offline.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Kies een afbeelding voor je cape (PNG, JPG, WebP of GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Kies een afbeelding voor je cape (PNG, JPG, WebP of GIF)",
+  "tasks.iris_added_for_your_shader_packs": "Iris is toegevoegd voor je shaderpakketten, zodat ze in dit spel werken.",
+  "tasks.shaders_arent_available_on_this_version_so_the": "Shaders zijn niet beschikbaar in deze Minecraft-versie, dus het pakket wordt alleen opgeslagen."
 }

@@ -193,5 +193,7 @@
   "tasks.offline_launch_hint": "保存済みのファイルで起動します。オンラインに戻るまで、オンラインサーバーには参加できません。",
   "tasks.offline_using_saved_files": "オフライン: 保存済みのファイルを使用",
   "tasks.needs_internet_once": "インターネットに接続されておらず、このバージョンはまだダウンロードされていません。一度接続してダウンロードすると、以降はオフラインでも起動できます。",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "マントにする画像を選択(PNG、JPG、WebP、GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "マントにする画像を選択(PNG、JPG、WebP、GIF)",
+  "tasks.iris_added_for_your_shader_packs": "シェーダーパック用に Iris を追加したので、このゲームで使えます。",
+  "tasks.shaders_arent_available_on_this_version_so_the": "このバージョンの Minecraft ではシェーダーを利用できないため、パックは保存だけされます。"
 }

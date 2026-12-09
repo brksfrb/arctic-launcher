@@ -193,5 +193,7 @@
   "tasks.offline_launch_hint": "正在使用已保存的文件启动。恢复联网之前，无法加入在线服务器。",
   "tasks.offline_using_saved_files": "离线：使用已保存的文件",
   "tasks.needs_internet_once": "没有网络连接，且此版本尚未下载。请联网一次完成下载，之后即可离线启动。",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "为你的披风选择一张图片(PNG、JPG、WebP 或 GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "为你的披风选择一张图片(PNG、JPG、WebP 或 GIF)",
+  "tasks.iris_added_for_your_shader_packs": "已为你的光影包添加 Iris，它们可在此游戏中使用。",
+  "tasks.shaders_arent_available_on_this_version_so_the": "此 Minecraft 版本不支持光影，因此该包仅被保存。"
 }

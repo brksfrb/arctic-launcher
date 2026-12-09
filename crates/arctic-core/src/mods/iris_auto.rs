@@ -1,0 +1,197 @@
+//! Iris for shader packs the player already has: a launch finds packs in `shaderpacks/` and
+//! no shader loader, and adds the loader (Iris, or Oculus on Forge) so the packs work without
+//! the player flipping a switch first. The same table says where shaders can run at all.
+
+use std::path::Path;
+
+use crate::instances::Instance;
+use crate::loaders::{LoaderKind, util::compare_versions};
+
+/// The oldest Minecraft version Iris is built for (Iris 1.4 for 1.16.5, Fabric). Older versions,
+/// 1.8.9 included, have none: shader packs there can't run, whatever is installed. Checked
+/// against Modrinth's builds (none are tagged for 1.8.9 or 1.12.2).
+pub const OLDEST_IRIS: &str = "1.16.5";
+
+/// Whether an Iris build exists for `game_version` (Oculus on Forge, which stops at 1.20.1:
+/// there the install itself finds out). A table, not a network question, so the launcher
+/// and the game's own hints agree offline too.
+pub fn iris_available(game_version: &str) -> bool {
+    compare_versions(game_version, OLDEST_IRIS).is_ge()
+}
+
+/// Whether `game_dir/shaderpacks` holds a shader pack: a zip, or a folder with `shaders/` in it.
+pub fn has_shader_packs(game_dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(game_dir.join("shaderpacks")) else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let path = e.path();
+        if path.is_dir() {
+            path.join("shaders").is_dir()
+        } else {
+            path.extension()
+                .is_some_and(|x| x.eq_ignore_ascii_case("zip"))
+        }
+    })
+}
+
+/// A shader loader jar (Iris or Oculus) is in `mods/`, whoever put it there.
+pub fn shader_loader_installed(game_dir: &Path) -> bool {
+    std::fs::read_dir(game_dir.join("mods"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            name.ends_with(".jar") && (name.contains("iris") || name.contains("oculus"))
+        })
+}
+
+/// [`wanted`] for the Fabric-like paths, where "add Iris" means "switch the instance's shaders
+/// on" (the Performance sync does the rest).
+pub fn wanted_by_switch(instance: &Instance, game_version: &str, game_dir: &Path) -> bool {
+    !matches!(
+        instance.loader.kind(),
+        Some(LoaderKind::Forge | LoaderKind::NeoForge)
+    ) && wanted(instance, game_version, game_dir)
+}
+
+/// Whether a launch of `instance` on `game_version` should add the shader loader for the
+/// packs in `game_dir`.
+///
+/// Not for plain Vanilla (it stays vanilla), nor for the Arctic instance or a Vanilla one that
+/// would run without Fabric ("pure vanilla": no Arctic Client for the version, Performance
+/// off), nor where Iris has no build, nor when the loader is there. For Fabric-like loaders
+/// the answer is "switch the instance's shaders on" (the Performance sync installs Iris with
+/// the Sodium it needs); Forge and NeoForge get the loader installed straight away.
+pub fn wanted(instance: &Instance, game_version: &str, game_dir: &Path) -> bool {
+    if instance.is_plain_vanilla() || !iris_available(game_version) {
+        return false;
+    }
+    match instance.loader.kind() {
+        None => {
+            !instance.shaders
+                && crate::launch::fabric_refresh::vanilla_uses_fabric(instance, game_version)
+                && has_shader_packs(game_dir)
+        }
+        Some(LoaderKind::Fabric | LoaderKind::Quilt) => {
+            !instance.shaders && has_shader_packs(game_dir)
+        }
+        Some(LoaderKind::Forge | LoaderKind::NeoForge) => {
+            has_shader_packs(game_dir) && !shader_loader_installed(game_dir)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game_with_pack(kind: &str) -> tempfile::TempDir {
+        let game = tempfile::tempdir().unwrap();
+        let packs = game.path().join("shaderpacks");
+        std::fs::create_dir_all(&packs).unwrap();
+        match kind {
+            "zip" => std::fs::write(packs.join("Complementary.ZIP"), b"z").unwrap(),
+            "folder" => std::fs::create_dir_all(packs.join("Pack/shaders")).unwrap(),
+            "junk" => {
+                std::fs::create_dir_all(packs.join("NotAPack")).unwrap();
+                std::fs::write(packs.join("readme.txt"), b"t").unwrap();
+            }
+            _ => {}
+        }
+        game
+    }
+
+    fn fabric() -> Instance {
+        let mut i = Instance::arctic_default();
+        i.builtin = false;
+        i.loader = crate::instances::Loader::Fabric {
+            version: "0.20.1".into(),
+        };
+        i.performance = false;
+        i.shaders = false;
+        i
+    }
+
+    #[test]
+    fn shader_packs_are_zips_or_folders_with_shaders() {
+        assert!(has_shader_packs(game_with_pack("zip").path()));
+        assert!(has_shader_packs(game_with_pack("folder").path()));
+        assert!(!has_shader_packs(game_with_pack("junk").path()));
+        assert!(!has_shader_packs(game_with_pack("none").path()));
+        assert!(!has_shader_packs(tempfile::tempdir().unwrap().path()));
+    }
+
+    #[test]
+    fn iris_exists_from_1_16_5_and_not_on_1_8_9() {
+        assert!(!iris_available("1.8.9"));
+        assert!(!iris_available("1.12.2"));
+        assert!(!iris_available("1.16.4"));
+        assert!(iris_available("1.16.5"));
+        assert!(iris_available("1.21.11"));
+        assert!(iris_available("26.2"));
+    }
+
+    #[test]
+    fn the_arctic_instance_gets_iris_for_its_packs() {
+        let game = game_with_pack("zip");
+        let arctic = Instance::arctic_default();
+        assert!(wanted(&arctic, "26.2", game.path()));
+        // Already on: nothing to switch.
+        let mut on = arctic.clone();
+        on.shaders = true;
+        assert!(!wanted(&on, "26.2", game.path()));
+        // No packs, or nothing to run them on.
+        assert!(!wanted(&arctic, "26.2", game_with_pack("none").path()));
+        assert!(!wanted(&arctic, "1.8.9", game.path()));
+    }
+
+    #[test]
+    fn a_fabric_instance_gets_iris_but_not_when_there_is_no_build() {
+        let game = game_with_pack("folder");
+        assert!(wanted(&fabric(), "1.21.1", game.path()));
+        assert!(!wanted(&fabric(), "1.8.9", game.path()));
+        assert!(!wanted(&fabric(), "1.12.2", game.path()));
+    }
+
+    #[test]
+    fn plain_vanilla_stays_vanilla() {
+        let game = game_with_pack("zip");
+        let mut vanilla = Instance::arctic_default();
+        vanilla.builtin = false;
+        vanilla.arctic_mod = false;
+        assert!(vanilla.is_plain_vanilla());
+        assert!(!wanted(&vanilla, "26.2", game.path()));
+    }
+
+    #[test]
+    fn pure_vanilla_stays_without_fabric() {
+        // The built-in instance on a version the Arctic Client has no build for, with
+        // Performance off: it runs without Fabric, and packs don't start Fabric up.
+        let game = game_with_pack("zip");
+        let version = "99.9";
+        assert!(!crate::arctic_mod::supports(version));
+        let mut pure = Instance::arctic_default();
+        pure.performance = false;
+        assert!(!wanted(&pure, version, game.path()));
+        // With Performance on it does run on Fabric, so Iris comes.
+        pure.performance = true;
+        assert!(wanted(&pure, version, game.path()));
+    }
+
+    #[test]
+    fn forge_gets_oculus_unless_a_loader_is_there() {
+        let game = game_with_pack("zip");
+        let mut forge = fabric();
+        forge.loader = crate::instances::Loader::Forge {
+            version: "47.2.0".into(),
+        };
+        assert!(wanted(&forge, "1.20.1", game.path()));
+        assert!(!wanted(&forge, "1.8.9", game.path()));
+        let mods = game.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("oculus-mc1.20.1-1.7.0.jar"), b"j").unwrap();
+        assert!(!wanted(&forge, "1.20.1", game.path()));
+    }
+}

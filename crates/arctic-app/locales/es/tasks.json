@@ -193,5 +193,7 @@
   "tasks.offline_launch_hint": "Iniciando con los archivos guardados. Los servidores en línea no te aceptarán hasta que vuelvas a tener conexión.",
   "tasks.offline_using_saved_files": "Sin conexión: usando archivos guardados",
   "tasks.needs_internet_once": "No hay conexión a internet y esta versión aún no está descargada. Conéctate una vez para descargarla; después se inicia sin conexión.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Elige una imagen para tu capa (PNG, JPG, WebP o GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Elige una imagen para tu capa (PNG, JPG, WebP o GIF)",
+  "tasks.iris_added_for_your_shader_packs": "Se añadió Iris para tus paquetes de shaders, así que funcionan en este juego.",
+  "tasks.shaders_arent_available_on_this_version_so_the": "Los shaders no están disponibles en esta versión de Minecraft, así que el paquete solo se guarda."
 }
