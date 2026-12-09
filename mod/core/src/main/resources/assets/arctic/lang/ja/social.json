@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " は代わりにテキストとしてコピーされました。",
   "social.what_to_say": "発言内容",
   "social.when_a_chat_line_contains_the_left_text_the": "チャットの行に左のテキストが含まれると、右のテキストを送信します（コマンドは / で始めます）。",
+  "social.a_left_text_starting_with_is_a_command_you_type": "左のテキストが / で始まる場合は、入力するコマンドになります。入力するとコマンドは送信されず、代わりに右のテキストを送信します（余分な単語は無視）。5 秒の制限はありません。{1} {2} … と {args} は後ろに入力した単語です。",
   "social.when_a_line_says": "行に次が含まれるとき",
   "social.whos_online_and_where_chat_and_send": "誰がどこでオンラインか。チャットやスクリーンショットの送信も。",
   "social.words_separated_by_commas_a_line_with_any_of": "カンマ区切りの単語。どれかを含む行が一致します。「-単語」でその行を除外します。",

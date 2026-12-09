@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " a été copié en texte à la place.",
   "social.what_to_say": "Quoi dire",
   "social.when_a_chat_line_contains_the_left_text_the": "Quand une ligne du chat contient le texte de gauche, le texte de droite est envoyé (commence par / pour une commande).",
+  "social.a_left_text_starting_with_is_a_command_you_type": "Si le texte de gauche commence par /, c'est une commande que tu tapes : elle n'est pas envoyée, le texte de droite l'est à la place (les mots en plus sont ignorés). Pas de limite de 5 secondes. {1} {2} … et {args} sont les mots tapés après.",
   "social.when_a_line_says": "Quand une ligne dit",
   "social.whos_online_and_where_chat_and_send": "Qui est en ligne et où ; discute et envoie des captures.",
   "social.words_separated_by_commas_a_line_with_any_of": "Mots séparés par des virgules ; une ligne contenant l'un d'eux correspond. « -mot » exclut des lignes.",

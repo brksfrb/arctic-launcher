@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " was copied as text instead.",
   "social.what_to_say": "What to say",
   "social.when_a_chat_line_contains_the_left_text_the": "When a chat line contains the left text, the right text is sent (start with / for a command).",
+  "social.a_left_text_starting_with_is_a_command_you_type": "A left text starting with / is a command you type: typing it (any extra words are ignored) sends the right text instead of the command. No 5-second limit. {1} {2} … and {args} are the words you typed after it.",
   "social.when_a_line_says": "When a line says",
   "social.whos_online_and_where_chat_and_send": "Who's online and where; chat and send screenshots.",
   "social.words_separated_by_commas_a_line_with_any_of": "Words separated by commas; a line with any of them matches. \"-word\" keeps lines out.",

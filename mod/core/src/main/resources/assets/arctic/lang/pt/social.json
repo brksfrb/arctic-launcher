@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " foi copiado como texto.",
   "social.what_to_say": "O que dizer",
   "social.when_a_chat_line_contains_the_left_text_the": "Quando uma linha do chat contém o texto da esquerda, o texto da direita é enviado (comece com / para um comando).",
+  "social.a_left_text_starting_with_is_a_command_you_type": "Se o texto da esquerda começa com /, é um comando que você digita: ele não é enviado, e o texto da direita é enviado no lugar (palavras extras são ignoradas). Sem limite de 5 segundos. {1} {2} … e {args} são as palavras digitadas depois.",
   "social.when_a_line_says": "Quando uma linha disser",
   "social.whos_online_and_where_chat_and_send": "Quem está online e onde; converse e envie capturas.",
   "social.words_separated_by_commas_a_line_with_any_of": "Palavras separadas por vírgulas; uma linha com qualquer uma delas corresponde. \"-palavra\" exclui linhas.",

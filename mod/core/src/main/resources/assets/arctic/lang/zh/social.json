@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " 已改为以文本形式复制。",
   "social.what_to_say": "要说的话",
   "social.when_a_chat_line_contains_the_left_text_the": "当聊天行包含左侧文本时，将发送右侧文本（以 / 开头表示命令）。",
+  "social.a_left_text_starting_with_is_a_command_you_type": "左侧文本以 / 开头时，它是你输入的命令：不会发送该命令，而是发送右侧文本（多余的词会被忽略）。没有 5 秒限制。{1} {2} … 和 {args} 是其后输入的词。",
   "social.when_a_line_says": "当某行包含",
   "social.whos_online_and_where_chat_and_send": "谁在线、在哪里；聊天并发送截图。",
   "social.words_separated_by_commas_a_line_with_any_of": "用逗号分隔的词；包含其中任意一个的行即匹配。“-词”可排除行。",

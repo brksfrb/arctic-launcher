@@ -334,6 +334,11 @@ public final class ArcticClient {
 		return com.arcticlauncher.client.feature.ChatMute.hidden(text, config);
 	}
 
+	/** You typed this (commands with their "/"): true when an Auto Text command alias took it, so it must not be sent. */
+	public static boolean typedAlias(String typed) {
+		return com.arcticlauncher.client.feature.AutoReplies.intercept(typed, config.autoReply, config.autoReplies, platform);
+	}
+
 	/** A chat line arrived (for Auto GG). */
 	public static void chatLine(String text) {
 		if (chatHidden(text)) {
