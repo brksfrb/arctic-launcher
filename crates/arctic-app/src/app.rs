@@ -906,7 +906,7 @@ impl ArcticApp {
         self.voice.forget_place();
         self.discord.game_started(
             tf!("tasks.minecraft", id = version.id),
-            instance.loader.label().to_owned(),
+            instance.kind_label().to_owned(),
         );
         let id = self.runs.start(
             &instance.id,
