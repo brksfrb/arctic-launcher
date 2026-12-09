@@ -19,6 +19,8 @@
   "platform.items": "Voorwerpen",
   "platform.none": "Geen",
   "platform.opening_replay": "Replay openen…",
+  "platform.panorama_failed": "Het panorama kon niet worden vastgelegd (zie het spellogboek).",
+  "platform.panorama_saved": "Panorama opgeslagen in ",
   "platform.prev": "Vorige",
   "platform.reconnect": "Opnieuw verbinden",
   "platform.reconnect_2": "Opnieuw verbinden ",

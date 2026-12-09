@@ -199,6 +199,16 @@ public final class LegacyKeys {
 		return menuBinding;
 	}
 
+	private static net.minecraft.client.option.KeyBinding panoramaBinding;
+
+	/** The "Capture panorama" key binding: in Controls under "Arctic", unbound until the player picks a key. */
+	public static synchronized net.minecraft.client.option.KeyBinding panoramaBinding() {
+		if (panoramaBinding == null) {
+			panoramaBinding = new net.minecraft.client.option.KeyBinding("Capture panorama", Keyboard.KEY_NONE, "Arctic"); // i18n-ignore
+		}
+		return panoramaBinding;
+	}
+
 	/** The core's mouse button for an LWJGL 2 button. */
 	public static int coreMouse(int button) {
 		// LWJGL 2 numbers buttons like the core does: 0 left, 1 right, 2 middle, 3+ side buttons.

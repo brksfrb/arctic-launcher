@@ -19,6 +19,8 @@
   "platform.items": "物品",
   "platform.none": "无",
   "platform.opening_replay": "正在打开回放…",
+  "platform.panorama_failed": "无法截取全景图（请查看游戏日志）。",
+  "platform.panorama_saved": "全景图已保存到 ",
   "platform.prev": "上一个",
   "platform.reconnect": "重新连接",
   "platform.reconnect_2": "重新连接 ",

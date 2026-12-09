@@ -19,6 +19,8 @@
   "platform.items": "아이템",
   "platform.none": "없음",
   "platform.opening_replay": "리플레이 여는 중…",
+  "platform.panorama_failed": "파노라마를 캡처하지 못했습니다(게임 로그 확인).",
+  "platform.panorama_saved": "파노라마를 저장했습니다: ",
   "platform.prev": "이전",
   "platform.reconnect": "다시 연결",
   "platform.reconnect_2": "다시 연결 ",

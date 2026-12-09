@@ -19,6 +19,8 @@
   "platform.items": "アイテム",
   "platform.none": "なし",
   "platform.opening_replay": "リプレイを開いています…",
+  "platform.panorama_failed": "パノラマを撮影できませんでした（ゲームログを確認してください）。",
+  "platform.panorama_saved": "パノラマを保存しました: ",
   "platform.prev": "前へ",
   "platform.reconnect": "再接続",
   "platform.reconnect_2": "再接続 ",

@@ -19,6 +19,8 @@
   "platform.items": "Предметы",
   "platform.none": "Нет",
   "platform.opening_replay": "Открытие повтора…",
+  "platform.panorama_failed": "Не удалось снять панораму (см. журнал игры).",
+  "platform.panorama_saved": "Панорама сохранена в ",
   "platform.prev": "Пред.",
   "platform.reconnect": "Переподключиться",
   "platform.reconnect_2": "Переподключиться ",

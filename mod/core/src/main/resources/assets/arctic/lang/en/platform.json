@@ -19,6 +19,8 @@
   "platform.items": "Items",
   "platform.none": "None",
   "platform.opening_replay": "Opening replay…",
+  "platform.panorama_failed": "Could not capture the panorama (see the game log).",
+  "platform.panorama_saved": "Panorama saved to ",
   "platform.prev": "Prev",
   "platform.reconnect": "Reconnect",
   "platform.reconnect_2": "Reconnect ",
