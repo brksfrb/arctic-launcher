@@ -155,6 +155,9 @@ public final class ClientConfig {
 	public static final int TILE_MEDIUM = 1;
 	public static final int TILE_BIG = 2;
 	/** Mods whose "new" mark has been dealt with (opened or switched). */
+	/** Cleared "new" dots: "feature@version" per feature, "#new@version" for the New category (a new release shows them again). */
+	public java.util.List<String> seenNew = new java.util.ArrayList<String>();
+	/** The old per-id list; no longer read. */
 	public java.util.List<String> seenMods = new java.util.ArrayList<String>();
 	/** A smiley button at the end of the chat line opens a box of symbols. */
 	public boolean emojiButton = true;

@@ -45,8 +45,6 @@ final class ModCatalog {
 	private static final java.util.Map<String, Category> REGROUP = new java.util.HashMap<String, Category>();
 	/** The group of each HUD widget; the rest are "Info". */
 	private static final java.util.Map<String, String> WIDGET_GROUP = new java.util.HashMap<String, String>();
-	/** Features that came with the latest version: they carry a NEW mark until they are opened or switched. */
-	private static final java.util.Set<String> NEW_IDS = new java.util.HashSet<String>();
 
 	private static void group(Category category, String... ids) {
 		for (String id : ids) {
@@ -72,24 +70,42 @@ final class ModCatalog {
 		widgets("mods.hud_group.world", "coords", "direction", "speed", "biome", "light", "chunk", "day", "worldtime", "clock", "date", "compass",
 				"minimap", "death", "stopwatch", "aimed", "horse");
 		widgets("mods.hud_group.pvp", "cooldowns");
-		for (String id : new String[] {"combatfx", "slotlocks", "invsearch", "invsort", "pickupfeed", "rangeindicator", "shulkerpeek", "particles", "helditem",
-				"portalscreens", "tnttimer", "ownnametag", "ofcapes", "nohurtcam", "tabping", "badgetags", "hud.cpu", "hud.syscpu", "hud.sysram", "hud.alloc",
-				"hud.gpu", "hud.vram", "hud.frametime", "hud.lows", "hud.blocking", "hud.falldamage", "hud.pearl"}) {
-			NEW_IDS.add(id);
-		}
 	}
 
-	/** Has the NEW mark: a feature of the latest version nobody has opened or switched yet. */
-	static boolean isNew(String id) {
+	private static java.util.List<String> seen() {
 		ClientConfig c = ArcticClient.config();
-		return NEW_IDS.contains(id) && (c.seenMods == null || !c.seenMods.contains(id));
+		if (c.seenNew == null) {
+			c.seenNew = new ArrayList<String>();
+		}
+		return c.seenNew;
 	}
 
-	/** How many NEW features nobody has opened yet. */
+	/** The dot on a feature's tile: new in the latest release and not opened or switched yet. */
+	static boolean isNew(String id) {
+		return NewFeatures.featureDot(NewFeatures.addedIn(id), id, ArcticClient.config().seenNew);
+	}
+
+	/** Features of the latest release, for the New category. */
+	static List<Mod> latest() {
+		List<Mod> out = new ArrayList<Mod>();
+		for (Mod m : all()) {
+			if (NewFeatures.isLatest(m.addedIn)) {
+				out.add(m);
+			}
+		}
+		return out;
+	}
+
+	/** The New category exists only when the latest release added something here. */
+	static boolean hasLatest() {
+		return !latest().isEmpty();
+	}
+
+	/** How many features of the latest release nobody has opened yet. */
 	static int newCount() {
 		int n = 0;
-		for (String id : NEW_IDS) {
-			if (isNew(id)) {
+		for (Mod m : latest()) {
+			if (isNew(m.id)) {
 				n++;
 			}
 		}
@@ -97,14 +113,19 @@ final class ModCatalog {
 	}
 
 	static void markSeen(String id) {
-		ClientConfig c = ArcticClient.config();
-		if (NEW_IDS.contains(id) && isNew(id)) {
-			if (c.seenMods == null) {
-				c.seenMods = new java.util.ArrayList<String>();
-			}
-			c.seenMods.add(id);
+		if (NewFeatures.markFeature(NewFeatures.addedIn(id), id, seen())) {
 			ArcticClient.saveConfig();
 		}
+	}
+
+	static void markCategorySeen() {
+		if (NewFeatures.markCategory(seen())) {
+			ArcticClient.saveConfig();
+		}
+	}
+
+	static boolean categoryDot() {
+		return NewFeatures.categoryDot(ArcticClient.config().seenNew);
 	}
 
 	/** The "Light" HUD widget (the old readout), or null. */

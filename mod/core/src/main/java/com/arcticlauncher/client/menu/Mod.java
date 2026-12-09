@@ -17,6 +17,8 @@ final class Mod {
 	/** The Mods screen's filter chips. */
 	enum Category {
 		ALL("mods.all"),
+		/** Features of the latest release (a sidebar entry only; no mod is filed here). */
+		NEW("mods.new_category"),
 		HUD("HUD"),
 		COMBAT("mods.combat"),
 		INVENTORY("mods.inventory"),
@@ -54,6 +56,8 @@ final class Mod {
 	final String icon;
 	private final String iconKey;
 	Category category;
+	/** The client version that added it ("0.7.0"), or null when it predates the list. */
+	String addedIn;
 	/** For HUD widgets: which group of the HUD list it is in (see ModCatalog.HUD_GROUPS). */
 	String group = "mods.hud_group.info";
 	/** Extra words the search matches. */
@@ -81,12 +85,18 @@ final class Mod {
 		this.iconKey = "asset:icons/" + icon;
 		this.category = category;
 		this.keywords = keywords == null ? "" : keywords;
+		this.addedIn = NewFeatures.addedIn(id);
 	}
 
 	/** Give it an on/off switch (saved on change). */
 	Mod toggle(BooleanSupplier get, Consumer<Boolean> set) {
 		this.on = get;
 		this.set = set;
+		return this;
+	}
+
+	Mod addedIn(String version) {
+		this.addedIn = version;
 		return this;
 	}
 
