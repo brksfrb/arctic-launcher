@@ -298,6 +298,9 @@ pub enum Event {
     AddOfflineFromGame(String),
     /// The game's skin picker: wear this library skin (`None`: the Minecraft skin).
     WearSkinFromGame(Option<String>),
+    /// The game's "Add skin": this file into the library under this name, then worn
+    /// (`Some(true)`: slim arms, `None`: by the file).
+    AddSkinFromGame(String, Vec<u8>, Option<bool>),
     /// A share code was made.
     ShareCode(Outcome<String>),
     /// A share file was saved (`None` = cancelled).

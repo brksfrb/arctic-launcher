@@ -129,6 +129,12 @@ pub trait Accounts: Send + Sync + 'static {
         Err(crate::Error::Other("skins live in Arctic Launcher".into()))
     }
 
+    /// Add a skin file to the library under `name` and wear it, the same as "Add skin…" in the
+    /// launcher. `slim`: the arm model picked in the game (`None`: by the file).
+    fn add_skin(&self, _name: &str, _png: &[u8], _slim: Option<bool>) -> Result<()> {
+        Err(crate::Error::Other("skins live in Arctic Launcher".into()))
+    }
+
     /// The game polls for a server to join (`launch` is the token from its session file). Returns
     /// the address the launcher queued for it, once; `None` when there is nothing.
     fn join(&self, _launch: &str) -> Option<String> {
@@ -153,6 +159,9 @@ const MAX_HEADER_LINES: usize = 64;
 const MAX_LINE: usize = 8 * 1024;
 /// Voice state lists nearby players, so bodies can be a few KB.
 const MAX_BODY: usize = 32 * 1024;
+/// A skin file sent by the game: the largest skin the library takes, in base64, with its name.
+const MAX_SKIN_BODY: usize = crate::skins::MAX_SKIN_BYTES * 4 / 3 + 4 * 1024;
+const ADD_SKIN: &str = "/v1/skins/add";
 
 /// Start the bridge on a random local port.
 pub fn start(accounts: impl Accounts) -> Result<BridgeInfo> {
@@ -237,7 +246,12 @@ fn read_request(reader: &mut impl BufRead, secret: &str) -> std::io::Result<Requ
             length = value.parse().map_err(|_| bad())?;
         }
     }
-    if length > MAX_BODY {
+    let limit = if path == ADD_SKIN {
+        MAX_SKIN_BODY
+    } else {
+        MAX_BODY
+    };
+    if length > limit {
         return Err(bad());
     }
     let mut body = vec![0u8; length];
@@ -337,6 +351,13 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
                 Err(e) => error("400 Bad Request", &e.to_string()),
             }
         }
+        ("POST", ADD_SKIN) => match skin_to_add(&request.body) {
+            Ok((name, png, slim)) => match accounts.add_skin(&name, &png, slim) {
+                Ok(()) => ("200 OK", "{}".to_owned()),
+                Err(e) => error("501 Not Implemented", &e.to_string()),
+            },
+            Err(why) => error("400 Bad Request", why),
+        },
         ("GET", path) if path.starts_with("/v1/join/") => {
             let launch = path.trim_start_matches("/v1/join/");
             let body = match accounts.join(launch) {
@@ -385,6 +406,31 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
         }
         _ => error("404 Not Found", "not found"),
     }
+}
+
+/// The name, file and arm model in an "add skin" request, checked: a real name (the rule for a
+/// named skin) and a skin-sized PNG no larger than the library takes.
+fn skin_to_add(body: &[u8]) -> std::result::Result<(String, Vec<u8>, Option<bool>), &'static str> {
+    use base64::Engine as _;
+    let body: serde_json::Value = serde_json::from_slice(body).map_err(|_| "not JSON")?;
+    let name = body
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .unwrap_or_default();
+    if let Some(problem) = crate::skins::name_problem(name) {
+        return Err(problem);
+    }
+    let png = body
+        .get("png")
+        .and_then(|v| v.as_str())
+        .and_then(|text| base64::engine::general_purpose::STANDARD.decode(text).ok())
+        .ok_or("no skin file")?;
+    if png.len() > crate::skins::MAX_SKIN_BYTES || crate::skins::decode(&png).is_err() {
+        return Err("not a skin file");
+    }
+    let slim = body.get("slim").and_then(|v| v.as_bool());
+    Ok((name.to_owned(), png, slim))
 }
 
 #[cfg(test)]
@@ -451,6 +497,92 @@ mod tests {
         let mut out = String::new();
         s.read_to_string(&mut out).unwrap();
         out
+    }
+
+    fn skin_png(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, w, h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().unwrap();
+        writer
+            .write_image_data(&vec![200u8; (w * h * 4) as usize])
+            .unwrap();
+        drop(writer);
+        out
+    }
+
+    fn post(info: &BridgeInfo, path: &str, body: &str) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", info.port)).unwrap();
+        write!(
+            s,
+            "POST {path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {}\r\nContent-Length: {}\r\n\r\n{body}",
+            info.secret,
+            body.len()
+        )
+        .unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn add_skin_takes_a_named_skin_file_and_nothing_else() {
+        use base64::Engine as _;
+        type Added = Vec<(String, usize, Option<bool>)>;
+        struct Library(std::sync::Arc<std::sync::Mutex<Added>>);
+        impl Accounts for Library {
+            fn list(&self) -> Vec<AccountEntry> {
+                Vec::new()
+            }
+            fn session(&self, _id: &str, _force: bool) -> Result<SessionGrant> {
+                Err(Error::Other("no".into()))
+            }
+            fn add_skin(&self, name: &str, png: &[u8], slim: Option<bool>) -> Result<()> {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((name.to_owned(), png.len(), slim));
+                Ok(())
+            }
+        }
+        let added = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let info = start(Library(added.clone())).unwrap();
+        let skin = skin_png(64, 64);
+        let b64 = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+        let body = |name: &str, png: &[u8]| {
+            serde_json::json!({ "name": name, "png": b64(png), "slim": true }).to_string()
+        };
+        let ok = post(&info, "/v1/skins/add", &body("  Ice Knight ", &skin));
+        assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
+        assert_eq!(
+            *added.lock().unwrap(),
+            vec![("Ice Knight".to_owned(), skin.len(), Some(true))]
+        );
+        // The name is required and must be a real one; the file must be a skin.
+        for bad in [
+            body("", &skin),
+            body("ab", &skin),
+            body("a3f9c2e81b", &skin),
+            body("Ice Knight", &skin_png(32, 32)),
+            body("Ice Knight", b"not a png"),
+            r#"{"name":"Ice Knight"}"#.to_owned(),
+        ] {
+            let refused = post(&info, "/v1/skins/add", &bad);
+            assert!(refused.starts_with("HTTP/1.1 400"), "{refused}");
+        }
+        assert_eq!(added.lock().unwrap().len(), 1);
+        // A skin file larger than the 32 KB other requests may be still fits.
+        let big = format!(
+            r#"{{"name":"Ice Knight","png":"{}","pad":"{}"}}"#,
+            b64(&skin),
+            "x".repeat(200 * 1024)
+        );
+        assert!(post(&info, "/v1/skins/add", &big).starts_with("HTTP/1.1 200"));
+        // A launcher side that has no library says so (the game then uploads the skin itself).
+        let none = start(Fake).unwrap();
+        let unsupported = post(&none, "/v1/skins/add", &body("Ice Knight", &skin));
+        assert!(unsupported.starts_with("HTTP/1.1 501"), "{unsupported}");
     }
 
     #[test]

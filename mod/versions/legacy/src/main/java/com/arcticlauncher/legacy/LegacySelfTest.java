@@ -38,6 +38,41 @@ final class LegacySelfTest {
 			return;
 		}
 		String mode = System.getProperty("arctic.selftest");
+		if ("cosmetics".equals(mode)) {
+			// The Cosmetics screen from the title screen (no world): each tab, then with things worn.
+			final String[] tabs = {"skins", "capes", "head", "back", "legacy"};
+			int step = 4;
+			for (final String tab : tabs) {
+				later(step++, () -> {
+					com.arcticlauncher.client.menu.Menus.selectCosmetics(tab);
+					ArcticClient.platform().openPage(com.arcticlauncher.client.menu.Menus.selected());
+					ArcticLegacy.LOG.info("cosmeticstest: tab {}", tab);
+				});
+				later(step++, () -> shot("cosmetics-" + tab));
+			}
+			later(step++, () -> {
+				String wear = System.getProperty("arctic.selftest.wear", "");
+				ArcticLegacy.LOG.info("cosmeticstest: in world {}, signed in {}, wearing {}", ArcticClient.platform().inWorld(), ArcticClient.looks().signedIn(), wear);
+				if (!wear.isEmpty()) {
+					ArcticClient.looks().apply(com.arcticlauncher.client.looks.LookEdit.cosmetics(java.util.Arrays.asList(wear.split(","))));
+				}
+				String cape = System.getProperty("arctic.selftest.cape");
+				if (cape != null) {
+					ArcticClient.looks().wearCape(cape);
+				}
+			});
+			later(step++, () -> {
+				com.arcticlauncher.client.looks.Looks.Failure failure = ArcticClient.looks().failure();
+				ArcticLegacy.LOG.info("cosmeticstest: look {} failure {}", ArcticClient.looks().myLook() == null ? null : ArcticClient.looks().myLook().cosmetics,
+						failure == null ? null : failure.message);
+				shot("cosmetics-worn");
+			});
+			later(step, () -> {
+				ArcticLegacy.LOG.info("cosmeticstest: done");
+				MinecraftClient.getInstance().scheduleStop();
+			});
+			return;
+		}
 		//#if DEV
 		if ("chat-history".equals(System.getProperty("arctic.selftest"))) {
 			LegacyChatHistoryProof.start();

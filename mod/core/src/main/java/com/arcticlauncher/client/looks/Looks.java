@@ -670,40 +670,252 @@ public final class Looks {
 
 	/** Wear these cosmetics (catalog ids, one per slot), keeping the skin and cape. */
 	public void wearCosmetics(final List<String> ids) {
+		apply(LookEdit.cosmetics(ids));
+	}
+
+	// ---- Saving changes ---------------------------------------------------------------------
+
+	/** A save that failed: what to tell the player, and a number that goes up with each failure. */
+	public static final class Failure {
+		public final String message;
+		public final int serial;
+
+		Failure(String message, int serial) {
+			this.message = message;
+			this.serial = serial;
+		}
+	}
+
+	private final Object saveLock = new Object();
+	/** A save is going (guarded by {@link #saveLock}). */
+	private boolean saving;
+	/** Changes made while a save was going, merged; sent when it finishes. */
+	private LookEdit queued;
+	/** What the server had before the unsaved changes: put back if they can't be saved. */
+	private Look rollback;
+	private boolean hasRollback;
+	private volatile Failure failure;
+	private final AtomicInteger failures = new AtomicInteger();
+
+	/** The last save that failed, or null. */
+	public Failure failure() {
+		return failure;
+	}
+
+	/** A save is going or waiting: your own look isn't replaced by an older answer meanwhile. */
+	private boolean unsaved() {
+		synchronized (saveLock) {
+			return saving || System.currentTimeMillis() < shownUntil;
+		}
+	}
+
+	/** What the server last said your look is (null: not asked yet). Guarded by {@link #saveLock}. */
+	private Look serverLook;
+
+	/** The account's UUID, or null before there is a session. */
+	private UUID ownId() {
+		try {
+			return platform.playerId();
+		} catch (RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** While something else saves a change (see {@link #showMeanwhile}). */
+	private volatile long shownUntil;
+	private static final long SHOWN_MS = 4000;
+
+	/**
+	 * Show a change on you that the launcher is saving (a skin from its library): it stays for a few
+	 * seconds, by when your look has been asked for again and says what the server now has.
+	 */
+	public void showMeanwhile(LookEdit edit) {
+		UUID me = platform.playerId();
+		synchronized (saveLock) {
+			players.put(me, edit.applyTo(players.get(me), System.currentTimeMillis()));
+			shownUntil = System.currentTimeMillis() + SHOWN_MS;
+		}
+		version.incrementAndGet();
+	}
+
+	/** Something that changes your look outside {@link #apply} failed (the launcher couldn't be reached): say so, and show the truth again. */
+	public void failed(String message) {
+		shownUntil = 0;
+		want(platform.playerId());
+		fail(message);
+	}
+
+	/**
+	 * Make a change to your look. It shows on you at once; the save goes out in the background, as the
+	 * launcher's does: changes made while one is going are merged and sent after it, and if the server
+	 * refuses (or can't be reached) your look goes back to what it was and {@link #failure()} says why.
+	 */
+	public void apply(final LookEdit edit) {
 		if (token == null) {
+			fail(Lang.t("looks.launch_through_arctic_launcher_to_change"));
 			return;
 		}
-		// Shown on you right away; the server catches up.
-		Look mine = myLook();
-		UUID me = platform.playerId();
-		long now = System.currentTimeMillis();
-		players.put(me, mine == null ? new Look(null, false, null, ids, true, now)
-				: new Look(mine.skin, mine.slim, mine.cape, ids, mine.arctic, now, mine.fits, mine.badgeStyle, mine.badgeRole));
-		version.incrementAndGet();
-		if (busy) {
-			nextCosmetics = ids;
-			return;
+		final UUID me = platform.playerId();
+		final Look before;
+		synchronized (saveLock) {
+			Look shown = players.get(me);
+			if (!hasRollback) {
+				rollback = shown;
+				hasRollback = true;
+			}
+			// The request is built on what the server has. While the launcher is saving a skin of its own
+			// (showMeanwhile), that is not yet what is shown.
+			before = System.currentTimeMillis() < shownUntil && serverLook != null && !saving ? serverLook : shown;
+			byte[] png = edit.skinPng();
+			if (png != null) {
+				// The new skin's picture, so it can be drawn before the server has it.
+				Look after = edit.applyTo(shown, System.currentTimeMillis());
+				studio().remember(after.skin, png);
+				platform.registerTexture(after.skin, SkinFormat.modern(png), false);
+			}
+			players.put(me, edit.applyTo(shown, System.currentTimeMillis()));
+			version.incrementAndGet();
+			if (saving) {
+				queued = queued == null ? edit : queued.then(edit);
+				unsent = unsent == null ? edit : unsent.then(edit);
+				return;
+			}
+			saving = true;
+			unsent = edit;
 		}
 		setBusy(true, Lang.t("looks.saving"));
 		worker.execute(new Runnable() {
 			@Override
 			public void run() {
-				List<String> sending = ids;
+				boolean saved = false;
 				try {
-					while (sending != null) {
-						putLook(KEEP_CAPE, sending);
-						sending = nextCosmetics;
-						nextCosmetics = null;
+					Look published = before;
+					if (published == null) {
+						// Your look hasn't arrived yet (the screen was only just opened): ask, so that the
+						// parts this change doesn't touch are sent as they are, not taken off.
+						published = parseLook(GSON.fromJson(Http.getText(baseUrl + "/v1/look", token), JsonElement.class), System.currentTimeMillis());
+						synchronized (saveLock) {
+							players.put(me, unsent.applyTo(published, System.currentTimeMillis()));
+						}
+						version.incrementAndGet();
 					}
-					setBusy(false, Lang.t("looks.every_arctic_player_sees_your_cosmetics"));
+					LookEdit sending = edit;
+					while (sending != null) {
+						published = send(sending, published);
+						synchronized (saveLock) {
+							serverLook = published;
+							sending = queued;
+							queued = null;
+							unsent = sending;
+							if (sending == null) {
+								saving = false;
+								hasRollback = false;
+								rollback = null;
+								if (System.currentTimeMillis() >= shownUntil) {
+									players.put(me, published);
+								}
+								// (Else the launcher is still saving a skin: what is shown, with this change in it, stays.)
+							}
+						}
+					}
+					saved = true;
 				} catch (Throwable t) {
 					survive(t, Lang.t("looks.arctic_look"));
-					nextCosmetics = null;
-					want(platform.playerId());
-					setBusy(false, Lang.t("looks.couldnt_save") + t.getMessage());
+					synchronized (saveLock) {
+						queued = null;
+						unsent = null;
+						saving = false;
+						if (rollback != null) {
+							players.put(me, rollback);
+						} else {
+							players.remove(me);
+						}
+						hasRollback = false;
+						rollback = null;
+					}
+					String why = problem(t);
+					try {
+						want(me);
+					} finally {
+						setBusy(false, why);
+						fail(why);
+					}
+				}
+				if (saved) {
+					// The save is done whatever happens here.
+					setBusy(false, Lang.t("looks.every_arctic_player_sees_your_cosmetics"));
+					try {
+						want(me);
+						UUID world = platform.worldPlayerId();
+						if (world != null && !world.equals(me)) {
+							players.remove(world);
+							want(world);
+						}
+					} catch (RuntimeException e) {
+						survive(e, Lang.t("looks.arctic_look"));
+					}
 				}
 			}
 		});
+	}
+
+	/** Everything not yet sent in the save that is going: the change being sent, then the queued ones. Guarded by {@link #saveLock}. */
+	private LookEdit unsent;
+
+	/** Send one change on top of what the server has; returns what it has afterwards. */
+	private Look send(LookEdit edit, Look published) throws Exception {
+		String response = Http.send("PUT", baseUrl + "/v1/look", token, edit.body(published).toString());
+		return parseLook(GSON.fromJson(response, JsonElement.class), System.currentTimeMillis());
+	}
+
+	private void fail(String message) {
+		failure = new Failure(message, failures.incrementAndGet());
+		version.incrementAndGet();
+	}
+
+	/** Why a save failed, for the player: never the request itself (which carries the sign-in). */
+	static String problem(Throwable t) {
+		if (t instanceof Http.Failed) {
+			int status = ((Http.Failed) t).status;
+			if (status == 401 || status == 403) {
+				return Lang.t("looks.launch_through_arctic_launcher_to_change");
+			}
+			if (status == 429) {
+				return Lang.t("looks.too_many_changes_wait_a_minute");
+			}
+			String said = t.getMessage();
+			// The server's own words when it gave any ("HTTP 500" otherwise).
+			if (said == null || said.startsWith("HTTP ") || said.length() > 120) {
+				return Lang.t("looks.couldnt_save_your_look");
+			}
+			StringBuilder plain = new StringBuilder();
+			for (int i = 0; i < said.length(); i++) {
+				char c = said.charAt(i);
+				plain.append(c >= ' ' && c != '\u007f' && c != '\u00a7' ? c : ' ');
+			}
+			return Lang.t("looks.couldnt_save") + plain.toString().trim();
+		}
+		if (t instanceof java.io.IOException) {
+			return Lang.t("looks.couldnt_reach_arctic_try_again_later");
+		}
+		return Lang.t("looks.couldnt_save_your_look");
+	}
+
+	private volatile DollStudio studio;
+
+	/** Draws the Cosmetics screen's player and card pictures. */
+	public DollStudio studio() {
+		DollStudio s = studio;
+		if (s == null) {
+			synchronized (saveLock) {
+				s = studio;
+				if (s == null) {
+					s = new DollStudio(this, platform, baseUrl);
+					studio = s;
+				}
+			}
+		}
+		return s;
 	}
 
 	/** True once a texture can be drawn; starts the download on first ask. */
@@ -819,6 +1031,15 @@ public final class Looks {
 				fps == null ? DEFAULT_CAPE_FPS : fps);
 	}
 
+	/** The frame of an animated cape to show now ({@code frames} in its image), by hash, whether or not the game has it loaded. */
+	long capeFrameNow(String hash, int frames) {
+		if (frames < 2 || config.reduceCapeMotion) {
+			return 0;
+		}
+		Integer fps = capeFps.get(hash);
+		return capeFrameAt(System.currentTimeMillis(), frames, fps == null ? DEFAULT_CAPE_FPS : fps);
+	}
+
 	/** Scale milliseconds before dividing so fractional frame durations do not accumulate drift. */
 	static long capeFrameAt(long timeMs, int frames, int fps) {
 		return (timeMs * fps / 1000L) % frames;
@@ -894,9 +1115,20 @@ public final class Looks {
 			if (found == null) {
 				throw new java.io.IOException("not a player list");
 			}
+			UUID me = ownId();
 			for (UUID player : batch) {
 				Look look = keepArctic(player, parseLook(found.get(compact(player)), now), now);
-				players.put(player, look);
+				if (player.equals(me)) {
+					synchronized (saveLock) {
+						serverLook = look;
+						if (!unsaved()) {
+							players.put(player, look);
+						}
+					}
+					// (While a change is unsaved, what was just picked stays on you until its save has an answer.)
+				} else {
+					players.put(player, look);
+				}
 				if (look.arctic && !look.cosmetics.isEmpty() && config.showCosmetics) {
 					cosmetics.preload(look.cosmetics);
 				}
@@ -973,6 +1205,20 @@ public final class Looks {
 	/** A texture hash: 40 lowercase hex digits (it becomes a texture name). */
 	static boolean isHash(String s) {
 		if (s == null || s.length() != HASH_LENGTH) {
+			return false;
+		}
+		for (int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if (!(c >= '0' && c <= '9' || c >= 'a' && c <= 'f')) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Lowercase hex, 1 to 64 digits (a Mojang texture name). */
+	static boolean isHashLike(String s) {
+		if (s == null || s.isEmpty() || s.length() > 64) {
 			return false;
 		}
 		for (int i = 0; i < s.length(); i++) {
@@ -1186,36 +1432,19 @@ public final class Looks {
 
 	/** Wear a preset cape (null = none), keeping the current skin. */
 	public void wearCape(final String presetId) {
-		if (busy || token == null) {
-			return;
-		}
-		setBusy(true, Lang.t("looks.saving"));
-		worker.execute(new Runnable() {
-			@Override
-			public void run() {
-				try {
-					putCape(presetId);
-				} catch (Throwable t) {
-					survive(t, Lang.t("looks.arctic_look"));
-					setBusy(false, Lang.t("looks.couldnt_save_your_look"));
-				}
-			}
-		});
+		apply(capeEdit(presetId));
 	}
 
-	private void putCape(String presetId) {
-		try {
-			String choice = presetId;
-			Preset p = presetId == null ? null : preset(presetId);
-			if (p != null && p.hasStill() && config.capeStill.contains(presetId)) {
-				// "Animate" is off for this cape: wear its still image instead.
-				choice = HASH_PREFIX + p.still;
-			}
-			putLook(choice, null);
-			setBusy(false, presetId == null ? Lang.t("looks.cape_removed") : Lang.t("looks.every_arctic_player_sees_your_new_cape"));
-		} catch (Exception e) {
-			setBusy(false, Lang.t("looks.couldnt_save") + e.getMessage());
+	/** The change that wears a preset cape (null: none): its still image when "Animate" is off for it. */
+	public LookEdit capeEdit(String presetId) {
+		Preset p = presetId == null ? null : preset(presetId);
+		if (p == null) {
+			return LookEdit.noCape();
 		}
+		if (p.hasStill() && config.capeStill.contains(presetId)) {
+			return LookEdit.capeHash(p.still);
+		}
+		return LookEdit.capePreset(p.id, p.texture);
 	}
 
 	/** {@link #putLook} cape argument: keep the current cape. */

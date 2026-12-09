@@ -214,6 +214,42 @@ final class SelfTest {
 			HotbarScrollCheck.start();
 			return;
 		}
+		if ("cosmetics".equals(System.getProperty("arctic.selftest"))) {
+			// The Cosmetics screen from the title screen (no world): each tab, then with things worn.
+			final String[] tabs = {"skins", "capes", "head", "back", "legacy"};
+			long at = 14;
+			for (final String tab : tabs) {
+				TIMER.schedule(() -> Minecraft.getInstance().execute(() -> {
+					Menus.selectCosmetics(tab);
+					ArcticClient.platform().openPage(Menus.selected());
+					ArcticMod.LOG.info("cosmeticstest: tab {}", tab);
+				}), at, TimeUnit.SECONDS);
+				TIMER.schedule(() -> Minecraft.getInstance().execute(() -> shot("cosmetics-" + tab)), at + 5, TimeUnit.SECONDS);
+				at += 6;
+			}
+			TIMER.schedule(() -> Minecraft.getInstance().execute(() -> {
+				String wear = System.getProperty("arctic.selftest.wear", "");
+				ArcticMod.LOG.info("cosmeticstest: in world {}, signed in {}, wearing {}", ArcticClient.platform().inWorld(), ArcticClient.looks().signedIn(), wear);
+				if (!wear.isEmpty()) {
+					ArcticClient.looks().apply(com.arcticlauncher.client.looks.LookEdit.cosmetics(java.util.Arrays.asList(wear.split(","))));
+				}
+				String cape = System.getProperty("arctic.selftest.cape");
+				if (cape != null) {
+					ArcticClient.looks().wearCape(cape);
+				}
+			}), at, TimeUnit.SECONDS);
+			TIMER.schedule(() -> Minecraft.getInstance().execute(() -> {
+				com.arcticlauncher.client.looks.Looks.Failure failure = ArcticClient.looks().failure();
+				ArcticMod.LOG.info("cosmeticstest: look {} failure {}", ArcticClient.looks().myLook() == null ? null : ArcticClient.looks().myLook().cosmetics,
+						failure == null ? null : failure.message);
+				shot("cosmetics-worn");
+			}), at + 4, TimeUnit.SECONDS);
+			TIMER.schedule(() -> Minecraft.getInstance().execute(() -> {
+				ArcticMod.LOG.info("cosmeticstest: done");
+				Minecraft.getInstance().stop();
+			}), at + 7, TimeUnit.SECONDS);
+			return;
+		}
 		if ("duel".equals(System.getProperty("arctic.selftest"))) {
 			// A duel through the launcher: world, kit, LAN, a play-together code.
 			TIMER.schedule(() -> Minecraft.getInstance().execute(() -> {

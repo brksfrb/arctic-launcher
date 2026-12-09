@@ -669,6 +669,22 @@ impl ArcticApp {
         }
     }
 
+    /// The game's "Add skin": into the library under its name (or found there already), then worn,
+    /// the same as adding and clicking it here.
+    pub(crate) fn add_skin_from_game(&mut self, name: &str, png: &[u8], slim: Option<bool>) {
+        self.ensure_skin_library();
+        let variant = slim.map(|slim| {
+            if slim {
+                Variant::Slim
+            } else {
+                Variant::Classic
+            }
+        });
+        if let Some(entry) = self.add_skin(name, png, variant) {
+            self.wear_skin_from_game(Some(entry.id));
+        }
+    }
+
     /// Back to the Minecraft skin (for Arctic players too).
     fn stop_wearing_skin(&mut self) {
         self.skins.gallery.cancel_wear();
