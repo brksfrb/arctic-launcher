@@ -397,6 +397,7 @@
   "mods.name": "Имя",
   "mods.name_optional": "Имя (необязательно)",
   "mods.name_tags": "Ники над головами",
+  "mods.new_category": "Новое",
   "mods.new": "НОВОЕ",
   "mods.new_to_try": "Новинок для пробы: {0}",
   "mods.no_badge_on_your_own_name": "Без значка у своего имени",

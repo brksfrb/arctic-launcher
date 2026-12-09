@@ -96,6 +96,8 @@ final class ModsScreen extends Page {
 			add(new Button(Lang.t("mods.edit_hud"), () -> ArcticClient.platform().openPage(back instanceof HudEditor ? back : new HudEditor())))
 					.bounds(searchX - 62, frame.top, 56, 16);
 		}
+		if (category == Mod.Category.NEW && !ModCatalog.hasLatest()) category = Mod.Category.ALL;
+		if (category == Mod.Category.NEW) ModCatalog.markCategorySeen();
 		Host navigation = host();
 		int rows = frame.navigation(navigation, category, this::selectCategory, () -> Menus.open("account", this),
 				null, id -> Menus.open(id, this));
@@ -164,6 +166,7 @@ final class ModsScreen extends Page {
 
 	void selectCategory(Mod.Category next) {
 		category = next;
+		if (next == Mod.Category.NEW) ModCatalog.markCategorySeen();
 		resetGrid = true;
 		if (frame != null) rebuild();
 	}
@@ -243,7 +246,7 @@ final class ModsScreen extends Page {
 	private List<Mod> visible() {
 		List<Mod> filtered = new ArrayList<>();
 		for (Mod mod : ModCatalog.all()) {
-			if (category != Mod.Category.ALL && !inCategory(mod.category)) continue;
+			if (category == Mod.Category.NEW ? !NewFeatures.isLatest(mod.addedIn) : category != Mod.Category.ALL && !inCategory(mod.category)) continue;
 			if (category == Mod.Category.HUD && !"mods.hud_group.all".equals(hudGroup) && !hudGroup.equals(mod.group)) continue;
 			if (mod.matches(search.text())) filtered.add(mod);
 		}

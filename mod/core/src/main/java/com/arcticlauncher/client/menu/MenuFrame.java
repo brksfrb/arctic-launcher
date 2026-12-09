@@ -12,11 +12,11 @@ import com.arcticlauncher.client.ui.Widget;
 
 /** Shared frame and navigation for the catalog and full settings. */
 final class MenuFrame {
-	private static final Mod.Category[] CATEGORIES = {
+	private static final Mod.Category[] BASE = {
 			Mod.Category.ALL, Mod.Category.HUD, Mod.Category.VISUAL, Mod.Category.GAMEPLAY,
 			Mod.Category.CHAT, Mod.Category.SOCIAL, Mod.Category.CLIENT
 	};
-	private static final String[] ICONS = {
+	private static final String[] BASE_ICONS = {
 			"asset:icons/mods", "asset:icons/hud", "asset:icons/light", "asset:icons/movement",
 			"asset:icons/chat", "asset:icons/friends", "asset:icons/settings"
 	};
@@ -34,6 +34,9 @@ final class MenuFrame {
 	private static final String[] SETTINGS_PAGE = {SETTINGS, "mods.settings", "asset:icons/settings"};
 	/** Room kept between the category list and the sidebar buttons. */
 	private static final int SPLIT = 6;
+	/** The sidebar's categories: New (under All) only while the latest release added something. */
+	private final Mod.Category[] cats;
+	private final String[] icons;
 	final int x, y, right, bottom, content, top;
 	private final int divider;
 	private final boolean sidebar;
@@ -60,7 +63,27 @@ final class MenuFrame {
 		return below - PAGES.length * pitch;
 	}
 
+	private static boolean showNew() {
+		try {
+			return ModCatalog.hasLatest();
+		} catch (RuntimeException e) {
+			return false;
+		}
+	}
+
 	MenuFrame(int width, int height) {
+		boolean withNew = showNew();
+		int n = BASE.length + (withNew ? 1 : 0);
+		cats = new Mod.Category[n];
+		icons = new String[n];
+		for (int i = 0, j = 0; i < BASE.length; i++, j++) {
+			cats[j] = BASE[i];
+			icons[j] = BASE_ICONS[i];
+			if (withNew && i == 0) {
+				cats[++j] = Mod.Category.NEW;
+				icons[j] = "asset:icons/glint";
+			}
+		}
 		x = width >= 450 ? 14 : 5;
 		y = height >= 260 ? 15 : 5;
 		right = Math.max(x + 1, width - x);
@@ -70,7 +93,7 @@ final class MenuFrame {
 		content = sidebar ? divider + 8 : x + 6;
 		top = y + 7;
 		// Rows as roomy as fit with the account card, then a slim card, then none.
-		int rows = CATEGORIES.length + PAGES.length + 1;
+		int rows = cats.length + PAGES.length + 1;
 		int p = 14, a = 0;
 		search:
 		for (int[] pass : new int[][] {{36, 18}, {22, 18}, {36, 14}, {22, 14}, {0, 14}}) {
@@ -87,6 +110,11 @@ final class MenuFrame {
 		account = a;
 	}
 
+	/** The New entry's dot, until the category was opened once for this release. */
+	private static boolean dot(Mod.Category category) {
+		return category == Mod.Category.NEW && ModCatalog.categoryDot();
+	}
+
 	int end() {
 		return right - 8;
 	}
@@ -100,23 +128,23 @@ final class MenuFrame {
 			String page, java.util.function.Consumer<String> openPage) {
 		if (!sidebar) {
 			String[][] pages = {PAGES[0], PAGES[1], SETTINGS_PAGE};
-			int cells = CATEGORIES.length + pages.length;
+			int cells = cats.length + pages.length;
 			int cell = Math.max(1, (end() - content) / cells);
-			for (int i = 0; i < CATEGORIES.length; i++) {
-				final Mod.Category category = CATEGORIES[i];
-				host.add(new com.arcticlauncher.client.ui.Button(category.title(), () -> change.accept(category))
+			for (int i = 0; i < cats.length; i++) {
+				final Mod.Category category = cats[i];
+				host.add(new com.arcticlauncher.client.ui.Button(category.title() + (dot(category) ? " \u2022" : ""), () -> change.accept(category))
 						.selected(page == null && category == selected)).bounds(content + i * cell, top + 24, cell - 1, 16).chrome = true;
 			}
 			for (int i = 0; i < pages.length; i++) {
 				final String id = pages[i][0];
 				host.add(new com.arcticlauncher.client.ui.Button(Lang.t(pages[i][1]), () -> openPage.accept(id))
-						.selected(id.equals(page))).bounds(content + (CATEGORIES.length + i) * cell, top + 24, cell - 1, 16).chrome = true;
+						.selected(id.equals(page))).bounds(content + (cats.length + i) * cell, top + 24, cell - 1, 16).chrome = true;
 			}
 			return top + 44;
 		}
-		for (int i = 0; i < CATEGORIES.length; i++) {
+		for (int i = 0; i < cats.length; i++) {
 			int index = i;
-			Mod.Category category = CATEGORIES[index];
+			Mod.Category category = cats[index];
 			host.add(new Widget() {
 				@Override
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
@@ -128,8 +156,11 @@ final class MenuFrame {
 					if (active) {
 						g.fill(x, y + 4, x + 2, y + h - 4, s.accent);
 					}
-					g.texture(ICONS[index], x + 7, y + (h - 10) / 2, 11, 11, 0, 0, 32, 32, 32, 32);
-					g.text(category.title(), x + 22, y + (h - 8) / 2, active ? s.accent : s.muted, false);
+					g.texture(icons[index], x + 7, y + (h - 10) / 2, 11, 11, 0, 0, 32, 32, 32, 32);
+					g.text(Draw.fit(g, category.title(), w - 38), x + 22, y + (h - 8) / 2, active ? s.accent : s.muted, false);
+					if (dot(category)) {
+						Draw.disc(g, x + w - 9, y + h / 2, h >= 16 ? 3 : 2, s.accent);
+					}
 				}
 
 				@Override
