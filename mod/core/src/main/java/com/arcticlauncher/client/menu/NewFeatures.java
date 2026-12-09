@@ -24,7 +24,7 @@ final class NewFeatures {
 		put("0.6.0", "aimed", "alloc", "badgetags", "blocking", "chunkborders", "cooldowns", "cpu", "damagetint", "dynamicfps", "dynfov", "falldamage", "fog", "frametime", "glint", "gpu", "helditem", "horse", "hotbarscroll", "invsearch", "invsort", "items2d", "lanauto", "lightoverlay", "lows", "mobsize", "nohurtcam", "ofcapes", "oldanimations", "ownnametag", "palette", "particles", "pearl", "pickupfeed", "portalscreens", "quickplay", "rangeindicator", "shinypots", "shulkerpeek", "slotlocks", "snaplook", "soundchanger", "syscpu", "sysram", "tabping", "teamview", "titles", "tnttimer", "tooltipscroll", "vram", "watermark");
 		put("0.6.5", "offlinefriends");
 		put("0.6.7", "armorhider", "enchantdescriptions", "hideotherplayerspotionparticles", "hideownpotionparticles", "mojangblocklist");
-		put("0.7.0", "autotext", "boatrotation", "combatfx", "durability", "freelook", "friends", "proxy");
+		put("0.7.0", "boatrotation");
 	}
 
 	private NewFeatures() {}
@@ -44,6 +44,14 @@ final class NewFeatures {
 	/** Whether a feature added in {@code addedIn} belongs to the latest release. */
 	static boolean isLatest(String addedIn) {
 		return LATEST_RELEASE.equals(addedIn);
+	}
+
+	/** Whether any of the given features (by their addedIn) is new; the New entry is hidden when none is. */
+	static boolean anyNew(List<String> addedInOfFeatures) {
+		for (String v : addedInOfFeatures) {
+			if (isLatest(v)) return true;
+		}
+		return false;
 	}
 
 	static String featureKey(String id, String version) {

@@ -24,11 +24,21 @@ class NewFeaturesTest {
 	}
 
 	@Test
-	void latestReleaseListsEveryNewOrReworkedFeature() {
-		for (String id : new String[] {"autotext", "boatrotation", "combatfx", "durability", "freelook", "friends", "proxy"}) {
+	void onlyFeaturesAbsentFromTheLastPublicReleaseAreNew() {
+		for (String id : new String[] {"boatrotation"}) {
 			assertEquals(V, NewFeatures.addedIn(id), id);
 		}
-		assertNull(NewFeatures.addedIn("zoom"));
+		// Reworked or moved features existed in 0.6.17: no tag, no dot.
+		for (String id : new String[] {"autotext", "combatfx", "durability", "freelook", "friends", "proxy", "motionblur", "zoom"}) {
+			assertFalse(NewFeatures.isLatest(NewFeatures.addedIn(id)), id);
+		}
+	}
+
+	@Test
+	void newEntryIsHiddenWhenNoFeatureIsNew() {
+		assertFalse(NewFeatures.anyNew(new ArrayList<String>()));
+		assertFalse(NewFeatures.anyNew(java.util.Arrays.asList((String) null, "0.6.17")));
+		assertTrue(NewFeatures.anyNew(java.util.Arrays.asList((String) null, V)));
 	}
 
 	@Test

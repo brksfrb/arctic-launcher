@@ -98,7 +98,9 @@ final class ModCatalog {
 
 	/** The New category exists only when the latest release added something here. */
 	static boolean hasLatest() {
-		return !latest().isEmpty();
+		List<String> added = new ArrayList<String>();
+		for (Mod m : all()) added.add(m.addedIn);
+		return NewFeatures.anyNew(added);
 	}
 
 	/** How many features of the latest release nobody has opened yet. */
