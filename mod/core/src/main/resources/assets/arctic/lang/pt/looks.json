@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "Isso não parece um nome: dê à skin um nome que diga o que ela é",
   "looks.no_such_file": "Escolha primeiro um arquivo de skin",
   "looks.not_a_skin_file": "Esse arquivo não é uma skin (.png, 64×64 ou 64×32, até 256 KB)",
-  "looks.too_many_changes_wait_a_minute": "Muitas alterações de uma vez. Espere um minuto e tente de novo."
+  "looks.too_many_changes_wait_a_minute": "Muitas alterações de uma vez. Espere um minuto e tente de novo.",
+  "looks.gallery": "Galeria",
+  "looks.gallery_popular": "Populares",
+  "looks.gallery_new": "Novo",
+  "looks.gallery_search_skins": "Buscar skins ou criadores",
+  "looks.gallery_search_capes": "Pesquisar capas ou criadores",
+  "looks.gallery_no_capes": "Nenhuma capa corresponde a esta pesquisa.",
+  "looks.gallery_nothing": "Nada aqui ainda.",
+  "looks.gallery_could_not_get_skin": "Não foi possível obter a skin",
+  "looks.gallery_could_not_get_cape": "Não foi possível obter a capa",
+  "looks.gallery_download_png": "Baixar como PNG",
+  "looks.gallery_by_author": "por {0}",
+  "looks.gallery_saved_to": "Salvo em {0}",
+  "looks.gallery_no_skins": "Nenhuma skin corresponde a esta pesquisa.",
+  "looks.gallery_wear": "Usar",
+  "looks.gallery_hint": "Aponte para um item para experimentá-lo. Clique para usá-lo ou salvá-lo como PNG."
 }

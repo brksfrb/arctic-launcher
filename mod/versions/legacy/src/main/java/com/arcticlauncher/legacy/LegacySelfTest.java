@@ -40,7 +40,7 @@ final class LegacySelfTest {
 		String mode = System.getProperty("arctic.selftest");
 		if ("cosmetics".equals(mode)) {
 			// The Cosmetics screen from the title screen (no world): each tab, then with things worn.
-			final String[] tabs = {"skins", "capes", "head", "back", "legacy"};
+			final String[] tabs = System.getProperty("arctic.selftest.tabs", "skins,capes,head,back,legacy").split(",");
 			int step = 4;
 			for (final String tab : tabs) {
 				later(step++, () -> {

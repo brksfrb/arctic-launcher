@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "Dat lijkt niet op een naam: noem de skin wat hij is",
   "looks.no_such_file": "Kies eerst een skinbestand",
   "looks.not_a_skin_file": "Dat bestand is geen skin (.png, 64×64 of 64×32, maximaal 256 KB)",
-  "looks.too_many_changes_wait_a_minute": "Te veel wijzigingen tegelijk. Wacht een minuut en probeer het opnieuw."
+  "looks.too_many_changes_wait_a_minute": "Te veel wijzigingen tegelijk. Wacht een minuut en probeer het opnieuw.",
+  "looks.gallery": "Galerij",
+  "looks.gallery_popular": "Populair",
+  "looks.gallery_new": "Nieuw",
+  "looks.gallery_search_skins": "Zoek skins of makers",
+  "looks.gallery_search_capes": "Zoek capes of makers",
+  "looks.gallery_no_capes": "Geen capes komen overeen met deze zoekopdracht.",
+  "looks.gallery_nothing": "Hier is nog niets.",
+  "looks.gallery_could_not_get_skin": "Kon skin niet ophalen",
+  "looks.gallery_could_not_get_cape": "Kon cape niet ophalen",
+  "looks.gallery_download_png": "Downloaden als PNG",
+  "looks.gallery_by_author": "door {0}",
+  "looks.gallery_saved_to": "Opgeslagen in {0}",
+  "looks.gallery_no_skins": "Geen skins komen overeen met deze zoekopdracht.",
+  "looks.gallery_wear": "Dragen",
+  "looks.gallery_hint": "Wijs er een aan om hem te passen. Klik erop om hem te dragen of als PNG op te slaan."
 }

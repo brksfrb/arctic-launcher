@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "这看起来不像名字：请按皮肤的样子起名",
   "looks.no_such_file": "请先选择皮肤文件",
   "looks.not_a_skin_file": "该文件不是皮肤（.png，64×64 或 64×32，最大 256 KB）",
-  "looks.too_many_changes_wait_a_minute": "一次更改太多。请等一分钟后重试。"
+  "looks.too_many_changes_wait_a_minute": "一次更改太多。请等一分钟后重试。",
+  "looks.gallery": "画廊",
+  "looks.gallery_popular": "热门",
+  "looks.gallery_new": "新建",
+  "looks.gallery_search_skins": "搜索皮肤或创作者",
+  "looks.gallery_search_capes": "搜索披风或作者",
+  "looks.gallery_no_capes": "没有符合此搜索的披风。",
+  "looks.gallery_nothing": "这里还没有内容。",
+  "looks.gallery_could_not_get_skin": "无法获取皮肤",
+  "looks.gallery_could_not_get_cape": "无法获取披风",
+  "looks.gallery_download_png": "下载为 PNG",
+  "looks.gallery_by_author": "作者：{0}",
+  "looks.gallery_saved_to": "已保存到 {0}",
+  "looks.gallery_no_skins": "没有符合此搜索的皮肤。",
+  "looks.gallery_wear": "穿上",
+  "looks.gallery_hint": "指向一项即可试穿。点击即可穿上或保存为 PNG。"
 }

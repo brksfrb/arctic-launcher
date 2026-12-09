@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "Non sembra un nome: chiama la skin per quello che è",
   "looks.no_such_file": "Scegli prima un file skin",
   "looks.not_a_skin_file": "Quel file non è una skin (.png, 64×64 o 64×32, fino a 256 KB)",
-  "looks.too_many_changes_wait_a_minute": "Troppe modifiche in una volta. Aspetta un minuto e riprova."
+  "looks.too_many_changes_wait_a_minute": "Troppe modifiche in una volta. Aspetta un minuto e riprova.",
+  "looks.gallery": "Galleria",
+  "looks.gallery_popular": "Popolari",
+  "looks.gallery_new": "Nuovo",
+  "looks.gallery_search_skins": "Cerca skin o creatori",
+  "looks.gallery_search_capes": "Cerca mantelli o creatori",
+  "looks.gallery_no_capes": "Nessun mantello corrisponde a questa ricerca.",
+  "looks.gallery_nothing": "Qui non c'è ancora niente.",
+  "looks.gallery_could_not_get_skin": "Impossibile ottenere la skin",
+  "looks.gallery_could_not_get_cape": "Impossibile ottenere il mantello",
+  "looks.gallery_download_png": "Scarica come PNG",
+  "looks.gallery_by_author": "di {0}",
+  "looks.gallery_saved_to": "Salvato in {0}",
+  "looks.gallery_no_skins": "Nessuna skin corrisponde a questa ricerca.",
+  "looks.gallery_wear": "Indossa",
+  "looks.gallery_hint": "Punta su un elemento per provarlo. Cliccalo per indossarlo o salvarlo come PNG."
 }

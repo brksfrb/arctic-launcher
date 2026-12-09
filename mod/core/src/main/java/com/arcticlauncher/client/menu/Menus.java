@@ -119,7 +119,7 @@ public final class Menus {
 
 	/** Cosmetics on one of its tabs ("skins", "capes", a slot, "legacy"). */
 	public static void selectCosmetics(String section) {
-		if (com.arcticlauncher.client.looks.Wardrobe.sections().contains(section)) {
+		if (GalleryView.withGallery(com.arcticlauncher.client.looks.Wardrobe.sections()).contains(section)) {
 			CosmeticsTab.section = section;
 		}
 		selectedId = MenuFrame.COSMETICS;

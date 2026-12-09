@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "Das sieht nicht nach einem Namen aus: Nenne den Skin so, wie er ist",
   "looks.no_such_file": "Wähle zuerst eine Skin-Datei",
   "looks.not_a_skin_file": "Diese Datei ist kein Skin (.png, 64×64 oder 64×32, höchstens 256 KB)",
-  "looks.too_many_changes_wait_a_minute": "Zu viele Änderungen auf einmal. Warte eine Minute und versuche es erneut."
+  "looks.too_many_changes_wait_a_minute": "Zu viele Änderungen auf einmal. Warte eine Minute und versuche es erneut.",
+  "looks.gallery": "Galerie",
+  "looks.gallery_popular": "Beliebt",
+  "looks.gallery_new": "Neu",
+  "looks.gallery_search_skins": "Skins oder Ersteller suchen",
+  "looks.gallery_search_capes": "Umhänge oder Ersteller suchen",
+  "looks.gallery_no_capes": "Keine Umhänge passen zu dieser Suche.",
+  "looks.gallery_nothing": "Hier ist noch nichts.",
+  "looks.gallery_could_not_get_skin": "Skin konnte nicht geholt werden",
+  "looks.gallery_could_not_get_cape": "Umhang konnte nicht geladen werden",
+  "looks.gallery_download_png": "Als PNG herunterladen",
+  "looks.gallery_by_author": "von {0}",
+  "looks.gallery_saved_to": "Gespeichert unter {0}",
+  "looks.gallery_no_skins": "Keine Skins passen zu dieser Suche.",
+  "looks.gallery_wear": "Tragen",
+  "looks.gallery_hint": "Zeig auf einen, um ihn anzuprobieren. Klick ihn an, um ihn zu tragen oder als PNG zu speichern."
 }

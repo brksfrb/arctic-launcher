@@ -64,6 +64,18 @@ final class CosmeticsTab implements MenuTab {
 	private final TextField nameBox = new TextField(Lang.t("looks.skin_name"), SkinNames.MAX, TextField.ANY);
 	private final TextField pathBox = new TextField(Lang.t("looks.path_to_a_png_skin_file"), 260, TextField.ANY);
 	private final Preview preview = new Preview();
+	private final GalleryView gallery = new GalleryView(new GalleryView.Fitting() {
+		@Override
+		public DollStudio.Spec wearing() {
+			return preview.wearing();
+		}
+
+		@Override
+		public void tryOn(DollStudio.Spec spec, String name) {
+			trying = spec;
+			tryingName = name;
+		}
+	});
 	private boolean requested;
 	/** The "Add skin" form is showing instead of the skin cards. */
 	private boolean adding;
@@ -98,6 +110,9 @@ final class CosmeticsTab implements MenuTab {
 
 	@Override
 	public String hint() {
+		if (GalleryView.SECTION.equals(section)) {
+			return gallery.hint();
+		}
 		return Lang.t(Wardrobe.SKINS.equals(section) ? "looks.arctic_players_see_the_skin_you_pick_here"
 				: Wardrobe.CAPES.equals(section) ? "looks.arctic_players_see_an_arctic_cape" : "looks.one_per_slot_point_at_one_to_try_it_on");
 	}
@@ -138,6 +153,8 @@ final class CosmeticsTab implements MenuTab {
 		int y = chips(host, entries, x, top, listW);
 		if (adding && Wardrobe.SKINS.equals(section)) {
 			addForm(host, x, y, listW, bottom);
+		} else if (GalleryView.SECTION.equals(section)) {
+			gallery.build(host, x, y, listW, bottom);
 		} else {
 			y = tools(host, x, y, listW);
 			Scroll scroll = host.scroll(x, y, x + listW - 6, bottom);
@@ -179,12 +196,12 @@ final class CosmeticsTab implements MenuTab {
 		boolean catalog = ArcticClient.looks().cosmetics().loaded();
 		int cx = x;
 		int cy = top;
-		for (final String id : Wardrobe.sections()) {
+		for (final String id : GalleryView.withGallery(Wardrobe.sections())) {
 			String name = sectionName(id);
 			Integer n = counts.get(id);
 			// A narrow window has no room for the counts.
 			boolean roomy = w >= 300;
-			String label = roomy && Wardrobe.listsCosmetics(id) && catalog ? name + " " + (n == null ? 0 : n) : name;
+			String label = roomy && Wardrobe.listsCosmetics(id) && !GalleryView.SECTION.equals(id) && catalog ? name + " " + (n == null ? 0 : n) : name;
 			int cw = Math.min(w, Math.max(roomy ? 30 : 24, textWidth(label) + (roomy ? 12 : 7)));
 			if (cx > x && cx + cw > x + w) {
 				cx = x;
@@ -616,6 +633,8 @@ final class CosmeticsTab implements MenuTab {
 				return Lang.t("looks.capes");
 			case Wardrobe.LEGACY:
 				return Lang.t("looks.legacy");
+			case GalleryView.SECTION:
+				return Lang.t("looks.gallery");
 			case "head":
 				return Lang.t("looks.head");
 			case "face":
@@ -678,6 +697,13 @@ final class CosmeticsTab implements MenuTab {
 	}
 
 	@Override
+	public void tick(Host host) {
+		if (GalleryView.SECTION.equals(section)) {
+			gallery.tick();
+		}
+	}
+
+	@Override
 	public boolean wheel(double mx, double my, double amount) {
 		if (!previewShown || !preview.contains(mx, my)) {
 			return false;
@@ -699,6 +725,9 @@ final class CosmeticsTab implements MenuTab {
 		state.append('|').append(looks.presets().size()).append('|').append(looks.cosmetics().items().size()).append('|').append(looks.cosmetics().loaded());
 		state.append('|').append(library.skins().size()).append('|').append(library.loaded()).append('|').append(library.problem());
 		state.append('|').append(looks.presets().isEmpty() && looks.busy()).append('|').append(looks.studio().ownSkinSlim());
+		if (GalleryView.SECTION.equals(section)) {
+			state.append('|').append(gallery.state());
+		}
 		return state.toString();
 	}
 

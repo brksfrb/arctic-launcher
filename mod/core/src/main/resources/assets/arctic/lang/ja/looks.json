@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "名前のように見えません。スキンの内容がわかる名前を付けてください",
   "looks.no_such_file": "先にスキンファイルを選んでください",
   "looks.not_a_skin_file": "このファイルはスキンではありません（.png、64×64 または 64×32、256 KB まで）",
-  "looks.too_many_changes_wait_a_minute": "一度に変更が多すぎます。1 分待ってからもう一度お試しください。"
+  "looks.too_many_changes_wait_a_minute": "一度に変更が多すぎます。1 分待ってからもう一度お試しください。",
+  "looks.gallery": "ギャラリー",
+  "looks.gallery_popular": "人気",
+  "looks.gallery_new": "新規",
+  "looks.gallery_search_skins": "スキンや作者を検索",
+  "looks.gallery_search_capes": "マントまたは作成者を検索",
+  "looks.gallery_no_capes": "検索に一致するマントはありません。",
+  "looks.gallery_nothing": "ここにはまだ何もありません。",
+  "looks.gallery_could_not_get_skin": "スキンを取得できませんでした",
+  "looks.gallery_could_not_get_cape": "マントを取得できませんでした",
+  "looks.gallery_download_png": "PNGでダウンロード",
+  "looks.gallery_by_author": "作者: {0}",
+  "looks.gallery_saved_to": "{0} に保存しました",
+  "looks.gallery_no_skins": "検索に一致するスキンはありません。",
+  "looks.gallery_wear": "着る",
+  "looks.gallery_hint": "ポイントすると試着できます。クリックすると着るか PNG で保存できます。"
 }

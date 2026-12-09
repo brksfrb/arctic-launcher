@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "Не схоже на назву: назвіть скін за тим, що на ньому",
   "looks.no_such_file": "Спершу виберіть файл скіна",
   "looks.not_a_skin_file": "Цей файл не скін (.png, 64×64 або 64×32, до 256 КБ)",
-  "looks.too_many_changes_wait_a_minute": "Забагато змін одночасно. Зачекайте хвилину та спробуйте ще раз."
+  "looks.too_many_changes_wait_a_minute": "Забагато змін одночасно. Зачекайте хвилину та спробуйте ще раз.",
+  "looks.gallery": "Галерея",
+  "looks.gallery_popular": "Популярні",
+  "looks.gallery_new": "Новий",
+  "looks.gallery_search_skins": "Пошук скінів або авторів",
+  "looks.gallery_search_capes": "Пошук плащів або авторів",
+  "looks.gallery_no_capes": "За цим пошуком плащів не знайдено.",
+  "looks.gallery_nothing": "Тут поки нічого немає.",
+  "looks.gallery_could_not_get_skin": "Не вдалося отримати скін",
+  "looks.gallery_could_not_get_cape": "Не вдалося отримати плащ",
+  "looks.gallery_download_png": "Завантажити у форматі PNG",
+  "looks.gallery_by_author": "автор: {0}",
+  "looks.gallery_saved_to": "Збережено в {0}",
+  "looks.gallery_no_skins": "За цим пошуком скінів не знайдено.",
+  "looks.gallery_wear": "Вдягнути",
+  "looks.gallery_hint": "Наведіть, щоб приміряти. Натисніть, щоб вдягнути або зберегти як PNG."
 }
