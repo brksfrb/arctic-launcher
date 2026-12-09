@@ -82,3 +82,7 @@ required-features = ["offline-accounts"]
 [[example]]
 name = "startup_bench"
 required-features = ["offline-accounts"]
+
+[[example]]
+name = "account_e2e"
+required-features = ["offline-accounts"]
