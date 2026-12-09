@@ -193,5 +193,7 @@
   "tasks.offline_launch_hint": "Starting from saved files. Online servers won't accept you until you're back online.",
   "tasks.offline_using_saved_files": "Offline: using saved files",
   "tasks.needs_internet_once": "No internet connection, and this version isn't downloaded yet. Connect once to download it; after that it launches offline.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Choose an image for your cape (PNG, JPG, WebP or GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Choose an image for your cape (PNG, JPG, WebP or GIF)",
+  "tasks.cookie_request_title": "The server runs a different Minecraft version",
+  "tasks.cookie_request_detail": "The server sent a packet this Minecraft version can't read (cookie_request), which usually means it runs a different version. Pick the server's Minecraft version in the launcher and join again."
 }

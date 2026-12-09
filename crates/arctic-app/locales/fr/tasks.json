@@ -193,5 +193,7 @@
   "tasks.offline_launch_hint": "Démarrage avec les fichiers enregistrés. Les serveurs en ligne ne t'accepteront pas avant le retour de la connexion.",
   "tasks.offline_using_saved_files": "Hors ligne : fichiers enregistrés utilisés",
   "tasks.needs_internet_once": "Pas de connexion internet, et cette version n'est pas encore téléchargée. Connecte-toi une fois pour la télécharger ; ensuite, elle se lance hors ligne.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Choisis une image pour ta cape (PNG, JPG, WebP ou GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Choisis une image pour ta cape (PNG, JPG, WebP ou GIF)",
+  "tasks.cookie_request_title": "Le serveur utilise une autre version de Minecraft",
+  "tasks.cookie_request_detail": "Le serveur a envoyé un paquet que cette version de Minecraft ne peut pas lire (cookie_request), ce qui signifie en général qu'il tourne sous une autre version. Choisis la version du serveur dans le launcher, puis reconnecte-toi."
 }
