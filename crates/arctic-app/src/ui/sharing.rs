@@ -795,6 +795,7 @@ impl ArcticApp {
                         .push(Kind::Info, t!("social.some_things_were_left_out"), text);
                 }
                 if let Some(id) = done.open {
+                    self.select_instance(&id);
                     self.set_tab(Tab::Instances, now);
                     self.open_instance(&id);
                 }
