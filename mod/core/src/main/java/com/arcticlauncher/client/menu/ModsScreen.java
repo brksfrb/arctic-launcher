@@ -97,7 +97,6 @@ final class ModsScreen extends Page {
 					.bounds(searchX - 62, frame.top, 56, 16);
 		}
 		if (category == Mod.Category.NEW && !ModCatalog.hasLatest()) category = Mod.Category.ALL;
-		if (category == Mod.Category.NEW) ModCatalog.markCategorySeen();
 		Host navigation = host();
 		int rows = frame.navigation(navigation, category, this::selectCategory, () -> Menus.open("account", this),
 				null, id -> Menus.open(id, this));
