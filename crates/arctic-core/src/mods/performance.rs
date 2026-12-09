@@ -709,6 +709,25 @@ fn install_wanted(
     target: &SyncTarget<'_>,
     ids: &[&str],
 ) -> Result<(Vec<super::InstalledMod>, Vec<super::Failed>)> {
+    let loaders = super::modrinth::compatible_loaders(LoaderKind::Fabric, target.game_version);
+    let source = super::resolve::Modrinth {
+        loaders: &loaders,
+        game_version: target.game_version,
+    };
+    let inspect = super::breaks::JarFacts::new(&target.game_dir.join("mods"));
+    install_wanted_with(target, ids, &source, &inspect, |plan, current| {
+        dependencies::install_plan(plan, current, target.game_dir, target.progress, |_| Ok(()))
+    })
+}
+
+/// [`install_wanted`] with the version source, the jar facts and the install step given.
+fn install_wanted_with(
+    target: &SyncTarget<'_>,
+    ids: &[&str],
+    source: &(dyn super::resolve::VersionSource + Sync),
+    inspect: &dyn super::breaks::Inspect,
+    install: impl FnOnce(&[super::resolve::Planned], &ModIndex) -> Result<Vec<super::InstalledMod>>,
+) -> Result<(Vec<super::InstalledMod>, Vec<super::Failed>)> {
     let SyncTarget {
         game_dir,
         game_version,
@@ -722,6 +741,14 @@ fn install_wanted(
     // A jar that declares a break against another one is planned again, so a compatible
     // version replaces it.
     for m in managed_conflicts(game_dir) {
+        if let Some(entry) = current.by_file(&m.file) {
+            existing.remove(&entry.project_id);
+        }
+    }
+    // What such a jar needs another version of is planned again with it, as a pair: moving
+    // only the one that needs it would pick the same version next to the old one again.
+    let owned = super::owned_files(&current);
+    for m in super::breaks::unmet_needs(&mods_dir, &owned) {
         if let Some(entry) = current.by_file(&m.file) {
             existing.remove(&entry.project_id);
         }
@@ -754,8 +781,21 @@ fn install_wanted(
         return Ok((Vec::new(), Vec::new()));
     }
     progress(crate::ProgressInfo::stage("Finding mods"));
-    let (plan, failed, dropped) =
-        super::plan_many(&ids, game_version, LoaderKind::Fabric, &existing, &mods_dir);
+    let loaders = super::modrinth::compatible_loaders(LoaderKind::Fabric, game_version);
+    let plan_target = super::resolve::Target {
+        loaders: &loaders,
+        game_version,
+        loader_name: LoaderKind::Fabric.label(),
+    };
+    let (plan, failed, dropped) = super::plan_many_with(
+        &ids,
+        plan_target,
+        &existing,
+        &owned,
+        &mods_dir,
+        source,
+        inspect,
+    );
     let (fresh, repeated) = note_left_out(game_dir, game_version, &known, dropped);
     for (dropped, notify) in [(&fresh, true), (&repeated, false)] {
         super::apply_dropped(
@@ -767,7 +807,11 @@ fn install_wanted(
             notify,
         );
     }
-    let installed = dependencies::install_plan(&plan, &current, game_dir, progress, |_| Ok(()))?;
+    let installed = if plan.is_empty() {
+        Vec::new()
+    } else {
+        install(&plan, &current)?
+    };
     Ok((installed, failed))
 }
 
@@ -1365,6 +1409,276 @@ mod tests {
         )
         .unwrap();
         assert!(managed_conflicts(game).is_empty());
+    }
+
+    type Build = (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+    );
+
+    /// Sodium and Iris builds as Modrinth and their jars would tell them:
+    /// (version id, project, mod id, version, published, iris needs sodium).
+    const WORLD: &[Build] = &[
+        ("s092", "AANobbMI", "sodium", "0.9.2", "2026-11-10", None),
+        ("s093", "AANobbMI", "sodium", "0.9.3", "2026-12-01", None),
+        (
+            "i1117",
+            "YL57xq9U",
+            "iris",
+            "1.11.7",
+            "2026-11-12",
+            Some(">=0.9.2"),
+        ),
+        (
+            "i1123",
+            "YL57xq9U",
+            "iris",
+            "1.12.3",
+            "2026-12-02",
+            Some(">=0.9.3"),
+        ),
+    ];
+
+    struct World {
+        /// Version ids Modrinth knows of.
+        known: Vec<&'static str>,
+        /// Answer every question with an error (Modrinth out of reach).
+        down: bool,
+    }
+
+    fn entry_of(
+        id: &str,
+    ) -> &'static (
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        &'static str,
+        Option<&'static str>,
+    ) {
+        WORLD.iter().find(|w| w.0 == id).unwrap()
+    }
+
+    impl World {
+        fn new(known: &[&'static str]) -> Self {
+            Self {
+                known: known.to_vec(),
+                down: false,
+            }
+        }
+
+        fn version(&self, id: &str) -> crate::mods::modrinth::Version {
+            let w = entry_of(id);
+            serde_json::from_value(serde_json::json!({
+                "id": w.0, "project_id": w.1, "version_number": w.3,
+                "version_type": "release", "date_published": format!("{}T00:00:00Z", w.4),
+                "game_versions": ["26.3"], "loaders": ["fabric"],
+                "files": [{"url": "https://cdn/x.jar", "filename": format!("{}-{}.jar", w.2, w.3),
+                           "primary": true, "size": 1, "hashes": {"sha1": "00"}}],
+                "dependencies": [],
+            }))
+            .unwrap()
+        }
+    }
+
+    fn jar_bytes(id: &str) -> Vec<u8> {
+        use serde_json::json;
+        let w = entry_of(id);
+        let depends = w.5.map_or(json!({}), |r| json!({"sodium": r}));
+        jar_with(w.2, w.3, json!({}), depends)
+    }
+
+    impl crate::mods::resolve::VersionSource for World {
+        fn project_versions(&self, project: &str) -> Result<Vec<crate::mods::modrinth::Version>> {
+            if self.down {
+                return Err(crate::Error::Other("Modrinth is down".into()));
+            }
+            Ok(self
+                .known
+                .iter()
+                .filter(|id| entry_of(id).1 == project)
+                .map(|id| self.version(id))
+                .collect())
+        }
+
+        fn version(&self, id: &str) -> Result<crate::mods::modrinth::Version> {
+            Ok(World::version(self, id))
+        }
+    }
+
+    impl crate::mods::breaks::Inspect for World {
+        fn facts(&self, v: &crate::mods::modrinth::Version) -> Option<InstalledMod2> {
+            let bytes = jar_bytes(&v.id);
+            let dir = tempfile::tempdir().ok()?;
+            let path = dir.path().join("x.jar");
+            fs::write(&path, bytes).ok()?;
+            crate::crash_conflicts::read_jar(&path)
+        }
+    }
+
+    type InstalledMod2 = crate::crash_conflicts::InstalledMod;
+
+    /// Put the given versions in the mods folder and the index.
+    fn lay(game: &Path, versions: &[&str]) {
+        let mods = game.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        let mut index = ModIndex::default();
+        for id in versions {
+            let w = entry_of(id);
+            let file = format!("{}-{}.jar", w.2, w.3);
+            fs::write(mods.join(&file), jar_bytes(id)).unwrap();
+            let mut m = tracked(&file);
+            m.project_id = w.1.into();
+            m.version_id = w.0.into();
+            m.version_number = w.3.into();
+            index = index.with(m);
+        }
+        index.save(&index_path(game)).unwrap();
+        save_json(
+            &state_path(game),
+            &State {
+                game_version: "26.3".into(),
+                shaders: true,
+                extras: String::new(),
+                checked: crate::auth::now_secs(),
+                update_waiting: false,
+                none_for: String::new(),
+            },
+        )
+        .unwrap();
+    }
+
+    /// The install step with the downloads faked: the planned jars are written and recorded.
+    fn fake_install(
+        game: &Path,
+    ) -> impl FnOnce(&[crate::mods::resolve::Planned], &ModIndex) -> Result<Vec<InstalledMod>> + '_
+    {
+        move |plan, current| {
+            let mods = game.join("mods");
+            let (entries, _) = crate::mods::prepare(plan, &mods)?;
+            for (p, e) in plan.iter().zip(&entries) {
+                fs::write(mods.join(&e.file_name), jar_bytes(&p.version.id)).unwrap();
+            }
+            crate::mods::record(current, &entries, &mods)?.save(&index_path(game))?;
+            Ok(entries)
+        }
+    }
+
+    fn on_disk(game: &Path) -> Vec<String> {
+        let mut files: Vec<String> = fs::read_dir(game.join("mods"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".jar"))
+            .collect();
+        files.sort();
+        files
+    }
+
+    const IDS: [&str; 2] = ["AANobbMI", "YL57xq9U"];
+
+    /// Run the start's sync with the real planning over `world`.
+    fn sync_over(game: &Path, world: &World) -> bool {
+        let mut asked = false;
+        sync_with_install(vanilla_target(game, "26.3"), true, true, &[], |t, ids| {
+            asked = true;
+            install_wanted_with(t, ids, world, world, fake_install(game))
+        })
+        .unwrap();
+        asked
+    }
+
+    #[test]
+    fn a_broken_pair_is_replanned_together_and_then_settled() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        // Sodium 0.9.3 exists: both move, Iris stays on 1.12.3.
+        lay(game, &["s092", "i1123"]);
+        let world = World::new(&["s092", "s093", "i1117", "i1123"]);
+        assert!(sync_over(game, &world));
+        assert_eq!(on_disk(game), ["iris-1.12.3.jar", "sodium-0.9.3.jar"]);
+        assert!(managed_conflicts(game).is_empty());
+        // Settled: the next start asks for nothing.
+        let mut again = false;
+        sync_with_install(vanilla_target(game, "26.3"), true, true, &[], |_, _| {
+            again = true;
+            Ok((Vec::new(), Vec::new()))
+        })
+        .unwrap();
+        assert!(!again);
+
+        // No Sodium 0.9.3: the older compatible pair.
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        lay(game, &["s092", "i1123"]);
+        let world = World::new(&["s092", "i1117", "i1123"]);
+        assert!(sync_over(game, &world));
+        assert_eq!(on_disk(game), ["iris-1.11.7.jar", "sodium-0.9.2.jar"]);
+        assert!(managed_conflicts(game).is_empty());
+    }
+
+    #[test]
+    fn a_broken_pair_stays_as_it_is_while_modrinth_is_out_of_reach() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        lay(game, &["s092", "i1123"]);
+        let mut world = World::new(&["s092", "s093", "i1117", "i1123"]);
+        world.down = true;
+        assert!(sync_over(game, &world));
+        assert_eq!(on_disk(game), ["iris-1.12.3.jar", "sodium-0.9.2.jar"]);
+        // Not settled either: it is tried again at the next start.
+        assert!(!managed_conflicts(game).is_empty());
+    }
+
+    #[test]
+    fn a_newer_iris_comes_with_the_sodium_it_needs_or_not_at_all() {
+        let target_for = |loaders: &'static [&'static str]| crate::mods::resolve::Target {
+            loaders,
+            game_version: "26.3",
+            loader_name: "Fabric",
+        };
+        let waiting = |game: &Path, world: &World, projects: &[&str]| {
+            crate::mods::updates_waiting_with(
+                projects,
+                target_for(&["fabric"]),
+                &game.join("mods"),
+                &index_path(game),
+                &present_in(&game.join("mods")),
+                world,
+                world,
+            )
+            .unwrap()
+        };
+        // (a) a newer compatible Sodium: both are an update, and both are installed.
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        lay(game, &["s092", "i1117"]);
+        let world = World::new(&["s092", "s093", "i1117", "i1123"]);
+        assert_eq!(waiting(game, &world, &IDS), Some(true));
+        // Only Iris asked for: Sodium isn't planned, so Iris stays on what fits it.
+        assert_eq!(waiting(game, &world, &IDS[1..]), Some(false));
+        let mut state: State = load_json(&state_path(game)).unwrap().unwrap();
+        state.update_waiting = true;
+        save_json(&state_path(game), &state).unwrap();
+        assert!(sync_over(game, &world));
+        assert_eq!(on_disk(game), ["iris-1.12.3.jar", "sodium-0.9.3.jar"]);
+        assert!(managed_conflicts(game).is_empty());
+
+        // (b) no newer Sodium: Iris stays, and nothing is waiting that would never install.
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        lay(game, &["s092", "i1117"]);
+        let world = World::new(&["s092", "i1117", "i1123"]);
+        assert_eq!(waiting(game, &world, &IDS), Some(false));
+        assert_eq!(waiting(game, &world, &IDS[1..]), Some(false));
+        // Nor with no other Iris to move to.
+        let world = World::new(&["s092", "i1123"]);
+        assert_eq!(waiting(game, &world, &IDS), Some(false));
+        assert_eq!(waiting(game, &world, &IDS[1..]), Some(false));
+        assert_eq!(on_disk(game), ["iris-1.11.7.jar", "sodium-0.9.2.jar"]);
     }
 
     #[test]

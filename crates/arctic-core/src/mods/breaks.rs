@@ -25,6 +25,8 @@ const MAX_CANDIDATES: usize = 12;
 pub(super) trait Inspect: Sync {
     /// `None` when it can't be told (offline, unreadable): then nothing is held back on a guess.
     fn facts(&self, version: &Version) -> Option<InstalledMod>;
+    /// Remember what was learned (best effort).
+    fn save(&self) {}
 }
 
 /// Does `a` say it can't run next to `b`'s version?
@@ -79,6 +81,19 @@ pub(super) fn conflicting(mods_dir: &Path, managed: &[String]) -> Vec<InstalledM
         .collect()
 }
 
+/// Jars of `managed` that a jar of `managed` needs another version of (Sodium 0.9.2 for Iris
+/// 1.12.3): the other side of an unmet dependency, which has to be planned again with it.
+pub(super) fn unmet_needs(mods_dir: &Path, managed: &[String]) -> Vec<InstalledMod> {
+    let all: Vec<InstalledMod> = crash_conflicts::scan(mods_dir)
+        .into_iter()
+        .filter(|m| managed.contains(&m.file))
+        .collect();
+    all.iter()
+        .filter(|b| all.iter().any(|a| a.file != b.file && unmet(a, b)))
+        .cloned()
+        .collect()
+}
+
 /// A mod that no version could keep next to the one that breaks it, so it is left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Dropped {
@@ -99,9 +114,26 @@ pub(super) struct Dropped {
 /// When no version of the one that declares the break fits (older builds and betas included),
 /// the mod it breaks is left out instead (removed from `plan`, or from the folder by the caller):
 /// a pair that is known to break is never kept.
+#[cfg(test)]
 pub(super) fn settle(
     plan: &mut Vec<Planned>,
     installed: &[InstalledMod],
+    target: Target,
+    source: &dyn VersionSource,
+    inspect: &dyn Inspect,
+) -> Vec<Dropped> {
+    settle_owned(plan, installed, &[], target, source, inspect)
+}
+
+/// [`settle`], where the jars of `installed` named in `owned` (the files the launcher put
+/// there) also count for needed versions, both ways: a planned version that needs another
+/// version of an owned jar, or that an owned jar needs another version of, is moved. A
+/// planned version no other version of which fits an owned jar is dropped from the plan
+/// without a notice (what is installed stays as it is). Player jars are never judged.
+pub(super) fn settle_owned(
+    plan: &mut Vec<Planned>,
+    installed: &[InstalledMod],
+    owned: &[String],
     target: Target,
     source: &dyn VersionSource,
     inspect: &dyn Inspect,
@@ -131,7 +163,7 @@ pub(super) fn settle(
         .cloned()
         .collect();
     for _ in 0..plan.len() * 2 + 4 {
-        let Some(i) = victim(&facts, &others) else {
+        let Some(i) = victim(&facts, &others, owned) else {
             break;
         };
         let project = plan[i].version.project_id.clone();
@@ -145,7 +177,7 @@ pub(super) fn settle(
             &project,
             &plan[i].version.id,
             &planned_rest,
-            &others,
+            (&others, owned),
             target,
             source,
             inspect,
@@ -178,7 +210,7 @@ pub(super) fn settle(
                         &project,
                         &plan[j].version.id,
                         &planned_rest,
-                        &others,
+                        (&others, owned),
                         target,
                         source,
                         inspect,
@@ -192,6 +224,27 @@ pub(super) fn settle(
                         facts[j] = Some(f);
                         continue;
                     }
+                }
+                // Only a jar the launcher put there needs a version of it this entry can't
+                // be (or it needs one this entry can't be): the update is not made, what is
+                // installed stays.
+                if !others.iter().any(|o| declares(o, &fi) || declares(&fi, o))
+                    && !facts.iter().enumerate().any(|(j, f)| {
+                        j != i
+                            && f.as_ref()
+                                .is_some_and(|f| clashes(&fi, f) || clashes(f, &fi))
+                    })
+                    && others
+                        .iter()
+                        .any(|o| owns(owned, o) && (unmet(&fi, o) || unmet(o, &fi)))
+                {
+                    log::info!(
+                        "{}: kept as installed (another mod of the set doesn't fit its update)",
+                        plan[i].version.project_id
+                    );
+                    plan.remove(i);
+                    facts.remove(i);
+                    continue;
                 }
                 // An installed jar declares the break against this entry: only this entry
                 // goes (it stays the one that is broken; what it declares stays too).
@@ -276,15 +329,28 @@ pub(super) fn settle(
 
 /// The plan entry to move: one that declares a break against something else in the set, or one
 /// broken by a jar in the folder.
-fn victim(facts: &[Option<InstalledMod>], others: &[InstalledMod]) -> Option<usize> {
+fn victim(
+    facts: &[Option<InstalledMod>],
+    others: &[InstalledMod],
+    owned: &[String],
+) -> Option<usize> {
     (0..facts.len()).find(|&i| {
         let Some(fi) = &facts[i] else { return false };
         let planned = facts.iter().enumerate().filter(|(j, _)| *j != i);
         planned
             .clone()
             .any(|(_, f)| f.as_ref().is_some_and(|f| clashes(fi, f)))
-            || others.iter().any(|o| declares(fi, o) || declares(o, fi))
+            || others.iter().any(|o| {
+                declares(fi, o)
+                    || declares(o, fi)
+                    || (owns(owned, o) && (unmet(fi, o) || unmet(o, fi)))
+            })
     })
+}
+
+/// Did the launcher put this jar there?
+fn owns(owned: &[String], jar: &InstalledMod) -> bool {
+    owned.contains(&jar.file)
 }
 
 /// The best other version of `project` that fits with `rest`.
@@ -292,7 +358,7 @@ fn alternative(
     project: &str,
     current: &str,
     planned: &[&InstalledMod],
-    others: &[InstalledMod],
+    (others, owned): (&[InstalledMod], &[String]),
     target: Target,
     source: &dyn VersionSource,
     inspect: &dyn Inspect,
@@ -307,7 +373,11 @@ fn alternative(
             // Needed versions are only judged among the planned mods, never against a jar
             // the player has.
             let fits = planned.iter().all(|r| !clashes(&f, r) && !clashes(r, &f))
-                && others.iter().all(|r| !declares(&f, r) && !declares(r, &f));
+                && others.iter().all(|r| {
+                    !declares(&f, r)
+                        && !declares(r, &f)
+                        && !(owns(owned, r) && (unmet(&f, r) || unmet(r, &f)))
+                });
             fits.then(|| (v.clone(), f))
         })
 }
@@ -348,14 +418,15 @@ impl JarFacts {
         }
     }
 
-    /// Remember what was learned (best effort).
-    pub(super) fn save(&self) {
+    fn write_cache(&self) {
         let Ok(cache) = self.cache.lock() else { return };
         if let Some(dir) = self.cache_path.parent()
             && std::fs::create_dir_all(dir).is_ok()
             && let Ok(text) = serde_json::to_string(&*cache)
         {
             let _ = std::fs::write(&self.cache_path, text);
+            // The cache this one replaced (it had no `depends`).
+            let _ = std::fs::remove_file(dir.join("mod-breaks.json"));
         }
     }
 
@@ -388,6 +459,10 @@ impl JarFacts {
 }
 
 impl Inspect for JarFacts {
+    fn save(&self) {
+        self.write_cache();
+    }
+
     fn facts(&self, version: &Version) -> Option<InstalledMod> {
         let from = |c: Cached| InstalledMod {
             id: c.id,
@@ -800,5 +875,18 @@ mod tests {
         let installed = [jar("sodium", "0.9.2+mc26.3", &[])];
         settle(&mut plan, &installed, TARGET, &source, &jars);
         assert_eq!(picked(&plan), ["i1123"]);
+    }
+
+    #[test]
+    fn saving_the_facts_removes_the_cache_file_it_replaced() {
+        let game = tempfile::tempdir().unwrap();
+        let mods = game.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        let old = game.path().join(".arctic").join("mod-breaks.json");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "{}").unwrap();
+        JarFacts::new(&mods).save();
+        assert!(!old.exists());
+        assert!(old.with_file_name("mod-facts.json").is_file());
     }
 }
