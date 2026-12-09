@@ -21,6 +21,7 @@
   "platform.opening_replay": "Replay openen…",
   "platform.panorama_failed": "Het panorama kon niet worden vastgelegd (zie het spellogboek).",
   "platform.panorama_saved": "Panorama opgeslagen in ",
+  "platform.panorama_shader_hint": "Shaders staan aan: effecten zoals anti-aliasing (TAA), vignet, bloom, scherptediepte, bewegingsonscherpte en automatische belichting kunnen zichtbare naden tussen de vlakken achterlaten. Zet shaders uit voor het schoonste panorama.",
   "platform.prev": "Vorige",
   "platform.reconnect": "Opnieuw verbinden",
   "platform.reconnect_2": "Opnieuw verbinden ",

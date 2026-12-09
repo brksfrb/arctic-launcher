@@ -21,6 +21,7 @@
   "platform.opening_replay": "Abriendo repetición…",
   "platform.panorama_failed": "No se pudo capturar el panorama (mira el registro del juego).",
   "platform.panorama_saved": "Panorama guardado en ",
+  "platform.panorama_shader_hint": "Los shaders están activados: efectos como el antialiasing (TAA), la viñeta, el bloom, la profundidad de campo, el desenfoque de movimiento y la autoexposición pueden dejar costuras visibles entre las caras. Para un panorama más limpio, desactiva los shaders.",
   "platform.prev": "Ant.",
   "platform.reconnect": "Reconectar",
   "platform.reconnect_2": "Reconectar ",

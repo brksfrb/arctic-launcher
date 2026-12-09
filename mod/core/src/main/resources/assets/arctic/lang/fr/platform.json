@@ -21,6 +21,7 @@
   "platform.opening_replay": "Ouverture du replay…",
   "platform.panorama_failed": "Impossible de capturer le panorama (voir le journal du jeu).",
   "platform.panorama_saved": "Panorama enregistré dans ",
+  "platform.panorama_shader_hint": "Les shaders sont activés : des effets comme l'anticrénelage (TAA), la vignette, le bloom, la profondeur de champ, le flou de mouvement et l'exposition automatique peuvent laisser des raccords visibles entre les faces. Pour un panorama plus propre, désactive les shaders.",
   "platform.prev": "Préc.",
   "platform.reconnect": "Se reconnecter",
   "platform.reconnect_2": "Se reconnecter ",

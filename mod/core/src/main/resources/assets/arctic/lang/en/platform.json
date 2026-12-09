@@ -21,6 +21,7 @@
   "platform.opening_replay": "Opening replay…",
   "platform.panorama_failed": "Could not capture the panorama (see the game log).",
   "platform.panorama_saved": "Panorama saved to ",
+  "platform.panorama_shader_hint": "Shaders are on: effects like anti-aliasing (TAA), vignette, bloom, depth of field, motion blur and auto-exposure can leave visible seams between the faces. For the cleanest panorama, turn shaders off.",
   "platform.prev": "Prev",
   "platform.reconnect": "Reconnect",
   "platform.reconnect_2": "Reconnect ",

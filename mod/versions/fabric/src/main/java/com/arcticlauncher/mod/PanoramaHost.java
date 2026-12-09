@@ -27,6 +27,9 @@ public final class PanoramaHost {
 			link.getStyle().setUnderlined(true).setClickEvent(click);
 			//#endif
 			chat(Compat.literal(Lang.t("platform.panorama_saved")).append(link));
+			if (PanoramaRender.shaderPack() != null) {
+				chat(Compat.literal(Lang.t("platform.panorama_shader_hint")));
+			}
 		}
 
 		@Override

@@ -21,6 +21,7 @@
   "platform.opening_replay": "正在打开回放…",
   "platform.panorama_failed": "无法截取全景图（请查看游戏日志）。",
   "platform.panorama_saved": "全景图已保存到 ",
+  "platform.panorama_shader_hint": "已开启光影：抗锯齿（TAA）、暗角、泛光、景深、动态模糊和自动曝光等效果可能会在各个面之间留下明显的接缝。若要获得最干净的全景图，请关闭光影。",
   "platform.prev": "上一个",
   "platform.reconnect": "重新连接",
   "platform.reconnect_2": "重新连接 ",

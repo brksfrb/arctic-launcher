@@ -21,6 +21,7 @@
   "platform.opening_replay": "리플레이 여는 중…",
   "platform.panorama_failed": "파노라마를 캡처하지 못했습니다(게임 로그 확인).",
   "platform.panorama_saved": "파노라마를 저장했습니다: ",
+  "platform.panorama_shader_hint": "셰이더가 켜져 있습니다. 안티앨리어싱(TAA), 비네트, 블룸, 피사계 심도, 모션 블러, 자동 노출 같은 효과 때문에 면 사이에 이음새가 보일 수 있습니다. 가장 깔끔한 파노라마를 원하면 셰이더를 끄세요.",
   "platform.prev": "이전",
   "platform.reconnect": "다시 연결",
   "platform.reconnect_2": "다시 연결 ",

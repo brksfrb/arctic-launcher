@@ -23,7 +23,9 @@ public final class LegacyPanorama {
 
 	private static final PanoramaCapture.Controller CONTROLLER = new PanoramaCapture.Controller();
 	/** Most a face waits for the chunks it shows to be built. */
-	private static final long SETTLE_NANOS = 2_500_000_000L;
+	private static final long FACE_NANOS = 500_000_000L;
+	/** Most the whole capture holds the render thread. */
+	private static final long TOTAL_NANOS = 3_500_000_000L;
 
 	private static final PanoramaCapture.Notifier NOTIFIER = new PanoramaCapture.Notifier() {
 		@Override
@@ -76,6 +78,7 @@ public final class LegacyPanorama {
 		int perspective = mc.options.perspective;
 		int size = PanoramaCapture.SIZE;
 		Framebuffer target = new Framebuffer(size, size, true);
+		long deadline = System.nanoTime() + TOTAL_NANOS;
 		capturing = true;
 		try {
 			mc.options.hudHidden = true;
@@ -90,27 +93,44 @@ public final class LegacyPanorama {
 					player.pitch = PanoramaCapture.pitch(face);
 					player.prevYaw = player.yaw;
 					player.prevPitch = player.pitch;
-					settle(mc, target);
+					settle(mc, target, deadline);
 					if (round == 1) {
 						final int index = face;
 						final Framebuffer shot = target;
 						// Off the render thread: the capture detaches the pixels, the writer encodes and publishes them.
 						LegacyScreenshots.capture(() -> save(job.folder(), PanoramaCapture.writerName(index), size, shot));
+						LegacyScreenshots.discardMessage();
 					}
 				}
 			}
 		} finally {
 			capturing = false;
-			player.yaw = yaw;
-			player.pitch = pitch;
-			player.prevYaw = prevYaw;
-			player.prevPitch = prevPitch;
-			mc.options.hudHidden = hudHidden;
-			mc.options.perspective = perspective;
+			try {
+				player.yaw = yaw;
+				player.pitch = pitch;
+				player.prevYaw = prevYaw;
+				player.prevPitch = prevPitch;
+			} catch (Throwable e) {
+				e.printStackTrace();
+			}
+			try {
+				mc.options.hudHidden = hudHidden;
+				mc.options.perspective = perspective;
+			} catch (Throwable e) {
+				e.printStackTrace();
+			}
 			mc.width = width;
 			mc.height = height;
-			target.delete();
-			mc.getFramebuffer().bind(true);
+			try {
+				target.delete();
+			} catch (Throwable e) {
+				e.printStackTrace();
+			}
+			try {
+				mc.getFramebuffer().bind(true);
+			} catch (Throwable e) {
+				e.printStackTrace();
+			}
 		}
 	}
 
@@ -122,9 +142,12 @@ public final class LegacyPanorama {
 		//#endif
 	}
 
-	/** Renders the face until the chunks it shows are built (three quiet renders in a row), or the time is up. */
-	private static void settle(MinecraftClient mc, Framebuffer target) throws InterruptedException {
-		long end = System.nanoTime() + SETTLE_NANOS;
+	/**
+	 * Renders the face until the chunks it shows are built (three quiet renders in a row), the face's time is up or
+	 * the whole capture's is. Always renders at least once. Never sleeps: chunk building runs on worker threads.
+	 */
+	private static void settle(MinecraftClient mc, Framebuffer target, long deadline) {
+		long end = Math.min(System.nanoTime() + FACE_NANOS, deadline);
 		int quiet = 0;
 		while (true) {
 			target.bind(true);
@@ -133,7 +156,6 @@ public final class LegacyPanorama {
 			if (quiet >= 3 || System.nanoTime() > end) {
 				return;
 			}
-			Thread.sleep(25L);
 		}
 	}
 }

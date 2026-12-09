@@ -21,6 +21,7 @@
   "platform.opening_replay": "Tekrar açılıyor…",
   "platform.panorama_failed": "Panorama çekilemedi (oyun günlüğüne bak).",
   "platform.panorama_saved": "Panorama şuraya kaydedildi: ",
+  "platform.panorama_shader_hint": "Shader'lar açık: kenar yumuşatma (TAA), vinyet, bloom, alan derinliği, hareket bulanıklığı ve otomatik pozlama gibi efektler yüzler arasında görünür dikişler bırakabilir. En temiz panorama için shader'ları kapat.",
   "platform.prev": "Önceki",
   "platform.reconnect": "Yeniden bağlan",
   "platform.reconnect_2": "Yeniden bağlan ",
