@@ -1,8 +1,9 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Minecraft;
-import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
 //#if MC >= 1.21.11
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
@@ -15,7 +16,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //#if MC >= 26.3
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -26,6 +26,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * (clampRotation, from onPassengerTurned and when the rider is positioned). For the local
  * player, with the setting on, that clamp is lifted, so the real yaw follows the mouse all the way round.
  * The boat's own steering reads the keys, not the yaw, so it is unchanged.
+ * A chainable wrap, not an exclusive redirect, so other mods can hook the same call;
+ * {@link com.arcticlauncher.mod.GlassRenderMixinPlugin} still steps aside for BoatView360, whose
+ * required redirect on that call would otherwise be skipped.
  */
 //#if MC >= 1.21.2
 @Mixin(AbstractBoat.class)
@@ -47,14 +50,14 @@ abstract class BoatRotationMixin {
 		arctic$rider = rider;
 	}
 
-	@Redirect(method = "clampRotation", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;clamp(FFF)F"))
-	private float arctic$noClamp(float value, float min, float max) {
+	@WrapOperation(method = "clampRotation", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;clamp(FFF)F"))
+	private float arctic$noClamp(float value, float min, float max, Operation<Float> original) {
 		Entity rider = arctic$rider;
 		arctic$rider = null;
 		if (rider != null && rider == Minecraft.getInstance().player
 				&& ArcticClient.config() != null && ArcticClient.config().boatRotation) {
 			return value;
 		}
-		return Mth.clamp(value, min, max);
+		return original.call(value, min, max);
 	}
 }
