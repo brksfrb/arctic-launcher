@@ -250,19 +250,25 @@ final class CosmeticsTab implements MenuTab {
 	}
 
 	/** Lay {@code cards} out as a grid from {@code y0}; returns the bottom edge. */
+	/** Placed first, then handed to the scroll box, which records where it sits unscrolled. */
+	private static void put(Host host, Scroll scroll, Widget w, int x, int y, int ww, int h) {
+		w.bounds(x, y, ww, h);
+		scroll.add(host.add(w));
+	}
+
 	private int grid(Host host, Scroll scroll, List<Card> cards, int y0, int w) {
 		int cols = columns(w);
 		int cardW = (w - (cols - 1) * GAP) / cols;
 		int cardH = Math.min(cardW, 60) + 24;
 		for (int i = 0; i < cards.size(); i++) {
-			scroll.add(host.add(cards.get(i))).bounds(left + (i % cols) * (cardW + GAP), y0 + (i / cols) * (cardH + GAP), cardW, cardH);
+			put(host, scroll, cards.get(i), left + (i % cols) * (cardW + GAP), y0 + (i / cols) * (cardH + GAP), cardW, cardH);
 		}
 		int end = y0 + (cards.size() + cols - 1) / cols * (cardH + GAP);
 		return end;
 	}
 
 	private int note(Host host, Scroll scroll, String text, int y, int w) {
-		scroll.add(host.add(new Label(text, Label.Kind.MUTED))).bounds(left, y, w, 12);
+		put(host, scroll, new Label(text, Label.Kind.MUTED), left, y, w, 12);
 		return y + 12 + GAP;
 	}
 
@@ -418,22 +424,22 @@ final class CosmeticsTab implements MenuTab {
 		List<File> files = found;
 		int fy = y;
 		if (files == null) {
-			scroll.add(host.add(new Label(Lang.t("looks.loading"), Label.Kind.MUTED))).bounds(x, fy, w - 6, 10);
+			put(host, scroll, new Label(Lang.t("looks.loading"), Label.Kind.MUTED), x, fy, w - 6, 10);
 			fy += 12;
 		} else if (files.isEmpty()) {
-			scroll.add(host.add(new Label(Lang.t("looks.no_skin_files_found_type_the_path"), Label.Kind.MUTED))).bounds(x, fy, w - 6, 10);
+			put(host, scroll, new Label(Lang.t("looks.no_skin_files_found_type_the_path"), Label.Kind.MUTED), x, fy, w - 6, 10);
 			fy += 12;
 		} else {
 			for (final File file : files) {
 				boolean picked = file.getPath().equals(pathBox.text());
-				scroll.add(host.add(new Button(file.getName(), () -> {
+				put(host, scroll, new Button(file.getName(), () -> {
 					pathBox.text(file.getPath());
 					if (nameBox.text().trim().isEmpty()) {
 						nameBox.text(SkinFiles.nameOf(file));
 					}
 					addProblem = null;
 					host.rebuild();
-				}).selected(picked))).bounds(x, fy, Math.min(w - 6, 260), 14);
+				}).selected(picked), x, fy, Math.min(w - 6, 260), 14);
 				fy += 16;
 			}
 		}
@@ -559,7 +565,7 @@ final class CosmeticsTab implements MenuTab {
 		if (looks.presets().isEmpty()) {
 			end = note(host, scroll, looks.busy() ? Lang.t("looks.loading") : Lang.t("looks.couldnt_reach_arctic_try_again_later"), end, w);
 			if (!looks.busy()) {
-				scroll.add(host.add(new Button(Lang.t("common.retry"), looks::open))).bounds(left, end, 90, 18);
+				put(host, scroll, new Button(Lang.t("common.retry"), looks::open), left, end, 90, 18);
 				end += 18 + GAP;
 			}
 		}
@@ -596,8 +602,8 @@ final class CosmeticsTab implements MenuTab {
 			end = note(host, scroll, Lang.t(loading ? "looks.loading" : "looks.nothing_here_yet"), end, w);
 		}
 		if (!worn.isEmpty() && search.trim().isEmpty()) {
-			scroll.add(host.add(new Button(Lang.t("looks.remove_all"), () -> looks.apply(LookEdit.cosmetics(Collections.<String>emptyList())))))
-					.bounds(left, end, 90, 16);
+			put(host, scroll, new Button(Lang.t("looks.remove_all"), () -> looks.apply(LookEdit.cosmetics(Collections.<String>emptyList()))),
+					left, end, 90, 16);
 			end += 16 + GAP;
 		}
 		return end;
@@ -936,7 +942,7 @@ final class CosmeticsTab implements MenuTab {
 			if (!dragging) {
 				return false;
 			}
-			yaw += (float) (mx - lastX) * 0.02f;
+			yaw -= (float) (mx - lastX) * 0.02f;
 			pitch = Math.max(-1.1f, Math.min(1.1f, pitch + (float) (my - lastY) * 0.012f));
 			lastX = mx;
 			lastY = my;

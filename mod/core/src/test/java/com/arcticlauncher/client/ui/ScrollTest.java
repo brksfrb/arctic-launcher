@@ -32,4 +32,27 @@ class ScrollTest {
 		assertEquals(0, scroll.offset()); assertTrue(scroll.wheel(50, 50, -1)); scroll.finishGlide();
 		assertEquals(20, scroll.offset());
 	}
+
+	@Test void itemsKeepTheirRowWhileScrollingAndContentHeightCounts() {
+		Scroll scroll = new Scroll(0, 10, 100, 110, 0);
+		Widget[] rows = new Widget[10];
+		for (int i = 0; i < rows.length; i++) {
+			rows[i] = new Widget() {
+				@Override protected void draw(com.arcticlauncher.client.gfx.Gfx g, com.arcticlauncher.client.style.Style s, int mx, int my, float dt) {}
+			};
+			rows[i].bounds(0, 10 + i * 30, 90, 26);
+			scroll.add(rows[i]);
+		}
+		scroll.settle();
+		assertTrue(scroll.wheel(50, 50, -100)); scroll.finishGlide();
+		assertEquals(10 + 9 * 30 + 26 - 110 + 4, scroll.offset());
+		for (int i = 0; i < rows.length; i++) {
+			assertEquals(10 + i * 30 - scroll.offset(), rows[i].y);
+		}
+		assertTrue(rows[9].onScreen());
+		assertFalse(rows[0].onScreen());
+		assertTrue(scroll.wheel(50, 50, 100)); scroll.finishGlide();
+		assertEquals(0, scroll.offset());
+		assertEquals(10, rows[0].y);
+	}
 }
