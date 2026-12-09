@@ -289,6 +289,9 @@ jobs:
       - run: python3 -m unittest discover -s mod/tools -p 'test_mixin*.py'
       - run: python3 -m unittest discover -s mod/tools -p 'test_pack_select.py'
       - run: chmod +x mod/gradlew && mod/gradlew -p mod/core test
+      # ArcticAgent (skins, capes, icon on instances without the Arctic Client): the launcher embeds the
+      # committed mod/dist/agent/arctic-agent.jar, so it must be exactly the build of mod/agent.
+      - run: mod/gradlew -p mod/agent test shadowJar && cmp mod/agent/build/libs/arctic-agent.jar mod/dist/agent/arctic-agent.jar
       # Successful main and manual runs populate target archives. PRs reuse the base branch's caches.
       - &save-target-cache
         name: Save this target's Gradle dependencies

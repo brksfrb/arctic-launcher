@@ -270,5 +270,8 @@
   "settings.panorama_unreadable": "These pictures can't be read.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "The video couldn't be made",
-  "settings.panorama_video_saved": "Video saved"
+  "settings.panorama_video_saved": "Video saved",
+  "settings.troubleshooting": "Advanced and troubleshooting",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic skins, capes and icon on non-Arctic instances",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge and Quilt instances show Arctic players' skins, capes and the Arctic icon. Turn off if another skin mod misbehaves."
 }

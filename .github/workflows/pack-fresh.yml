@@ -16,6 +16,8 @@ on:
     paths:
       - "mod/**"
       - "!mod/dist/polarium/**"
+      - "!mod/agent/**"
+      - "!mod/dist/agent/**"
       - "!mod/tools/**"
       - "scripts/check_pack.py"
       - ".github/workflows/pack-fresh.yml"
@@ -24,6 +26,8 @@ on:
     paths:
       - "mod/**"
       - "!mod/dist/polarium/**"
+      - "!mod/agent/**"
+      - "!mod/dist/agent/**"
       - "!mod/tools/**"
   merge_group: {}
   workflow_call: {}

@@ -5,6 +5,7 @@
 //! drives these APIs from background threads.
 
 pub mod arctic_account;
+pub mod arctic_agent;
 pub mod arctic_mod;
 pub mod auth;
 pub mod bedrock;
