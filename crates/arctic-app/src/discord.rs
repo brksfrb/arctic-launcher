@@ -56,7 +56,8 @@ impl Presence {
     }
 }
 
-/// One launch. `details` is "Minecraft 1.21.11", `state` is "Vanilla".
+/// One launch. `details` is "Minecraft 1.21.11", `state` is the instance kind
+/// ("Arctic", "Fabric", "Vanilla", …).
 /// `since` is the session start and does not move when the server changes.
 struct GameSession {
     details: String,
@@ -173,7 +174,7 @@ fn presence_for(
 /// Discord gives a presence two text lines plus hover text on the large
 /// image. When the server is shown, the address is the top line (the line
 /// LabyMod uses for "Premium.blocksmc.com") and the version and loader share
-/// the second ("Minecraft 1.21.11 · Vanilla"), so neither is dropped. A
+/// the second ("Minecraft 1.21.11 · Arctic"), so neither is dropped. A
 /// play-together note, which otherwise owns the second line, moves to the
 /// image hover so the version stays put. In the menus, and while the setting
 /// is off, the lines stay as they are without the setting: version on top,
