@@ -35,15 +35,15 @@ final class MenuFrame {
 	/** Room kept between the category list and the sidebar buttons. */
 	private static final int SPLIT = 6;
 	/** The sidebar's categories: New (under All) only while the latest release added something. */
-	private final Mod.Category[] cats;
+	final Mod.Category[] cats;
 	private final String[] icons;
 	final int x, y, right, bottom, content, top;
 	private final int divider;
-	private final boolean sidebar;
+	final boolean sidebar;
 	/** Sidebar rows: pitch between rows, and the account card's height (0: none). */
-	private final int pitch, account;
+	final int pitch, account;
 
-	private int listTop() {
+	int listTop() {
 		return top + 30;
 	}
 
@@ -58,7 +58,7 @@ final class MenuFrame {
 	}
 
 	/** The Social and Cosmetics buttons sit at the bottom, stacked right above the account card (or Settings). */
-	private int pagesTop() {
+	int pagesTop() {
 		int below = account > 0 ? accountTop() : settingsTop();
 		return below - PAGES.length * pitch;
 	}
@@ -72,7 +72,10 @@ final class MenuFrame {
 	}
 
 	MenuFrame(int width, int height) {
-		boolean withNew = showNew();
+		this(width, height, showNew());
+	}
+
+	MenuFrame(int width, int height, boolean withNew) {
 		int n = BASE.length + (withNew ? 1 : 0);
 		cats = new Mod.Category[n];
 		icons = new String[n];
