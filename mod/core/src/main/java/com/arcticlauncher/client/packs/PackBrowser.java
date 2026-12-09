@@ -301,7 +301,7 @@ public final class PackBrowser {
 				status = all.isEmpty() ? Lang.t("looks.no_packs_match_these_filters_try_another") : "";
 			} catch (IOException | RuntimeException e) {
 				if (id == searchId) {
-					status = Lang.t("looks.couldnt_reach_modrinth") + e.getMessage();
+					status = Lang.t("looks.couldnt_reach_modrinth").replaceAll("[:\\s]+$", "");
 				}
 			} finally {
 				if (id == searchId) {
@@ -355,7 +355,7 @@ public final class PackBrowser {
 				}
 			} catch (IOException | RuntimeException e) {
 				if (id == detailSeq) {
-					detailError = Lang.t("looks.couldnt_reach_modrinth") + e.getMessage();
+					detailError = Lang.t("looks.couldnt_reach_modrinth").replaceAll("[:\\s]+$", "");
 				}
 			} finally {
 				if (id == detailSeq) {

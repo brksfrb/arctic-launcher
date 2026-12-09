@@ -6,6 +6,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
+/// Widest or tallest remote icon decoded, in pixels.
+const MAX_ICON_SIDE: u32 = 4096;
+
 use arctic_core::auth::{Account, AccountKind, AccountStore};
 use arctic_core::bridge::{self, AccountEntry, BridgeInfo, SessionGrant};
 use arctic_core::cosmetics;
@@ -392,9 +395,21 @@ impl bridge::Accounts for AppAccounts {
             .tasks
             .clone();
         let bytes = arctic_core::mods::icon(url, &tasks.dirs().cache().join("icons"))?;
-        let img = image::load_from_memory(&bytes)
-            .map_err(|e| arctic_core::Error::Other(tf!("tasks.unreadable_icon", e = e)))?
-            .resize(size, size, image::imageops::FilterType::Triangle);
+        let unreadable =
+            |e: image::ImageError| arctic_core::Error::Other(tf!("tasks.unreadable_icon", e = e));
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
+            .with_guessed_format()
+            .map_err(|e| arctic_core::Error::Other(tf!("tasks.unreadable_icon", e = e)))?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MAX_ICON_SIDE);
+        limits.max_image_height = Some(MAX_ICON_SIDE);
+        limits.max_alloc = Some(64 * 1024 * 1024);
+        reader.limits(limits);
+        let img = reader.decode().map_err(unreadable)?.resize(
+            size,
+            size,
+            image::imageops::FilterType::Triangle,
+        );
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, image::ImageFormat::Png)
             .map_err(|e| arctic_core::Error::Other(e.to_string()))?;

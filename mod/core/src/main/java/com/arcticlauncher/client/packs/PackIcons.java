@@ -28,6 +28,7 @@ import com.google.gson.JsonObject;
 public final class PackIcons {
 	private static final int MAX_ICON_BYTES = 512 * 1024;
 	private static final int GALLERY_SIZE = 640;
+	private static final int GALLERY_SLOTS = 12;
 	private static final int MAX_SIDE = 1024;
 	private static final String PACK_PNG = "pack.png";
 
@@ -44,6 +45,12 @@ public final class PackIcons {
 	});
 	/** Source → texture name ("" = failed, don't retry). */
 	private final Map<String, String> names = new ConcurrentHashMap<String, String>();
+	/**
+	 * Gallery sources, least recently used first. The platform has no way to
+	 * release a texture, so gallery pictures share a few fixed texture names:
+	 * a new picture takes over the oldest one's name and overwrites its texture.
+	 */
+	private final java.util.LinkedHashMap<String, Integer> gallerySlots = new java.util.LinkedHashMap<String, Integer>(16, 0.75f, true);
 	private final ExecutorService worker = Executors.newFixedThreadPool(2, r -> {
 		Thread t = new Thread(r, "arctic-icons");
 		t.setDaemon(true);
@@ -74,7 +81,8 @@ public final class PackIcons {
 		if (!ModrinthUrls.allowed(url) || bridgeUrl == null) {
 			return null;
 		}
-		String key = lookup("gallery:" + url, galleryWorker, () -> {
+		String source = "gallery:" + url;
+		String key = lookup(source, galleryTexture(source), galleryWorker, () -> {
 			JsonObject body = new JsonObject();
 			body.addProperty("url", url);
 			body.addProperty("size", GALLERY_SIZE);
@@ -120,16 +128,47 @@ public final class PackIcons {
 		byte[] load() throws Exception;
 	}
 
-	private String lookup(final String source, final Source load) {
-		return lookup(source, worker, load);
+	/** The texture name for a gallery picture; null when it is already known. Evicts the oldest picture when full. */
+	private String galleryTexture(String source) {
+		synchronized (gallerySlots) {
+			if (gallerySlots.get(source) != null || names.containsKey(source)) {
+				return null;
+			}
+			int slot;
+			if (gallerySlots.size() < GALLERY_SLOTS) {
+				slot = gallerySlots.size();
+			} else {
+				String oldest = gallerySlots.keySet().iterator().next();
+				slot = gallerySlots.remove(oldest);
+				String old = names.remove(oldest);
+				if (old != null) {
+					sizes.remove("look:" + old);
+				}
+			}
+			gallerySlots.put(source, slot);
+			return "icon-gallery-" + slot;
+		}
 	}
 
-	private String lookup(final String source, ExecutorService pool, final Source load) {
+	private String lookup(final String source, final Source load) {
+		return lookup(source, "icon-" + sha1(source), worker, load);
+	}
+
+	private String lookup(final String source, String newTexture, ExecutorService pool, final Source load) {
 		String name = names.get(source);
 		if (name != null) {
+			if (!source.startsWith("gallery:")) {
+				return name.isEmpty() || !ArcticClient.looks().isReady(name) ? null : "look:" + name;
+			}
+			synchronized (gallerySlots) {
+				gallerySlots.get(source);
+			}
 			return name.isEmpty() || !ArcticClient.looks().isReady(name) ? null : "look:" + name;
 		}
-		final String texture = "icon-" + sha1(source);
+		if (newTexture == null) {
+			return null;
+		}
+		final String texture = newTexture;
 		names.put(source, texture);
 		pool.execute(() -> {
 			try {
@@ -139,9 +178,11 @@ public final class PackIcons {
 					return;
 				}
 				int[] size = pngSize(png);
-				if (size != null) {
-					sizes.put("look:" + texture, size);
+				if (size == null) {
+					names.put(source, "");
+					return;
 				}
+				sizes.put("look:" + texture, size);
 				platform.registerTexture(texture, png, false);
 			} catch (Exception e) {
 				names.put(source, "");

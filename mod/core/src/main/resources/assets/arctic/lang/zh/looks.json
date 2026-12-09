@@ -159,5 +159,8 @@
   "looks.packs.description": "简介",
   "looks.packs.versions": "版本",
   "looks.packs.no_description": "暂无简介。",
-  "looks.packs.no_versions": "此资源包没有列出任何版本。"
+  "looks.packs.no_versions": "此资源包没有列出任何版本。",
+  "looks.k_downloads": "%dk 次下载",
+  "looks.n_downloads": "%d 次下载",
+  "looks.packs.iris": "Iris"
 }

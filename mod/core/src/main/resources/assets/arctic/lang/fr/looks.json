@@ -159,5 +159,8 @@
   "looks.packs.description": "Description",
   "looks.packs.versions": "Versions",
   "looks.packs.no_description": "Aucune description.",
-  "looks.packs.no_versions": "Aucune version listée pour ce pack."
+  "looks.packs.no_versions": "Aucune version listée pour ce pack.",
+  "looks.k_downloads": "%dk téléchargements",
+  "looks.n_downloads": "%d téléchargements",
+  "looks.packs.iris": "Iris"
 }

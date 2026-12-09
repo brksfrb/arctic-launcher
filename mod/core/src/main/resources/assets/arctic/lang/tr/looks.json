@@ -159,5 +159,8 @@
   "looks.packs.description": "Açıklama",
   "looks.packs.versions": "Sürümler",
   "looks.packs.no_description": "Açıklama yok.",
-  "looks.packs.no_versions": "Bu paket için sürüm listelenmemiş."
+  "looks.packs.no_versions": "Bu paket için sürüm listelenmemiş.",
+  "looks.k_downloads": "%dB indirme",
+  "looks.n_downloads": "%d indirme",
+  "looks.packs.iris": "Iris"
 }

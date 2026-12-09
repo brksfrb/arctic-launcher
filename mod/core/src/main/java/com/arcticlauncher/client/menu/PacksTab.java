@@ -583,11 +583,11 @@ final class PacksTab implements MenuTab {
 		return null;
 	}
 
-	private static String downloads(int n) {
+	static String downloads(int n) {
 		if (n >= 1_000_000) {
 			return String.format(Locale.ROOT, Lang.t("looks.m_downloads"), n / 1e6);
 		}
-		return n >= 1000 ? n / 1000 + "k downloads" : n + " downloads";
+		return n >= 1000 ? String.format(Locale.ROOT, Lang.t("looks.k_downloads"), n / 1000) : String.format(Locale.ROOT, Lang.t("looks.n_downloads"), n);
 	}
 
 	private static String label(String value) {

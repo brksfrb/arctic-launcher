@@ -56,8 +56,8 @@ final class PackDetailPage {
 		}
 		final PackIcons icons = ArcticClient.packIcons();
 		final String iconUrl = d.iconUrl.isEmpty() ? pack.iconUrl : d.iconUrl;
-		StringBuilder meta = new StringBuilder("by ").append(pack.author);
-		meta.append(" · ").append(d.downloads >= 1000 ? d.downloads / 1000 + "k downloads" : d.downloads + " downloads");
+		StringBuilder meta = new StringBuilder(Lang.t("looks.gallery_by_author", pack.author));
+		meta.append(" · ").append(PacksTab.downloads(d.downloads));
 		for (String c : d.categories) {
 			meta.append(" · ").append(capitalise(c));
 		}
@@ -121,7 +121,7 @@ final class PackDetailPage {
 			out.append(" +").append(v.games.size() - shown);
 		}
 		if (v.loaders.contains("iris")) {
-			out.append(" · Iris");
+			out.append(" · ").append(Lang.t("looks.packs.iris"));
 		}
 		return out.append(" · ").append(v.type).toString();
 	}
