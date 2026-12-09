@@ -43,4 +43,24 @@ class SearchKeyTest {
 		assertTrue(SearchKey.isModifier("key.keyboard.right.control"));
 		assertFalse(SearchKey.isModifier("key.keyboard.k"));
 	}
+
+	@Test
+	void comboCannotTakeTextEditingKeys() {
+		for (String k : new String[] {"left", "right", "up", "down", "delete", "home", "end", "f", "p", "backspace", "a", "c", "v", "x", "tab", "enter"}) {
+			for (String mods : new String[] {"ctrl+", "shift+", "ctrl+shift+", "alt+"}) {
+				assertFalse(SearchKey.allowed(mods + "key.keyboard." + k), mods + k);
+			}
+		}
+		assertTrue(SearchKey.allowed("ctrl+key.keyboard.k"));
+		assertTrue(SearchKey.allowed("ctrl+key.keyboard.j"));
+	}
+
+	@Test
+	void sharesReservedListWithMenuKey() {
+		for (String k : MenuKey.RESERVED) {
+			if (!k.equals("k")) {
+				assertFalse(SearchKey.allowed("ctrl+key.keyboard." + k), k);
+			}
+		}
+	}
 }

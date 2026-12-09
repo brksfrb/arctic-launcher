@@ -18,9 +18,6 @@ public final class SearchKey {
 	private static final String KEYBOARD = "key.keyboard.";
 	private static final Set<String> MODIFIER_KEYS = new HashSet<String>(Arrays.asList(
 			"left.control", "right.control", "left.shift", "right.shift", "left.alt", "right.alt", "left.win", "right.win"));
-	/** Keys the pages use for editing, so a combo can't take them. */
-	private static final Set<String> RESERVED = new HashSet<String>(Arrays.asList(
-			"escape", "enter", "keypad.enter", "tab", "backspace", "a", "c", "v", "x"));
 
 	private SearchKey() {}
 
@@ -78,7 +75,8 @@ public final class SearchKey {
 		if (!c.ctrl && !c.shift && !c.alt) {
 			return MenuKey.allowed(c.key);
 		}
-		return !RESERVED.contains(c.key.substring(KEYBOARD.length()));
+		// Ctrl+K is the default, so K is free with a modifier; every other reserved key (word-jump, delete, select-all...) is not.
+		return c.key.equals("key.keyboard.k") || !MenuKey.reserved(c.key);
 	}
 
 	/** The usable combo for a stored value: the default for anything unusable. */
