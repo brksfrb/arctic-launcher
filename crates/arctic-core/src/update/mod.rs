@@ -692,6 +692,7 @@ mod tests {
             InstallTarget::AppImage("x".into()).asset_name(),
             "arctic-launcher-linux-x64.AppImage"
         );
+        #[cfg(not(any(windows, target_os = "macos")))]
         assert_eq!(PLATFORM_ASSET, "arctic-launcher-linux-x64");
     }
 
