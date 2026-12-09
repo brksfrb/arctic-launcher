@@ -24,6 +24,21 @@ class NewFeaturesTest {
 	}
 
 	@Test
+	void latestReleaseListsEveryNewOrReworkedFeature() {
+		for (String id : new String[] {"autotext", "boatrotation", "combatfx", "durability", "freelook", "friends", "proxy"}) {
+			assertEquals(V, NewFeatures.addedIn(id), id);
+		}
+		assertNull(NewFeatures.addedIn("zoom"));
+	}
+
+	@Test
+	void oldConfigWithSeenModsStillLoads() {
+		com.arcticlauncher.client.config.ClientConfig c = new com.google.gson.Gson().fromJson(
+				"{\"seenMods\":[\"combatfx\"],\"seenNew\":[\"x@0.7.0\"]}", com.arcticlauncher.client.config.ClientConfig.class);
+		assertTrue(c.seenNew.contains("x@0.7.0"));
+	}
+
+	@Test
 	void hudWidgetsUseTheirWidgetId() {
 		assertEquals(NewFeatures.addedIn("lows"), NewFeatures.addedIn("hud.lows"));
 	}

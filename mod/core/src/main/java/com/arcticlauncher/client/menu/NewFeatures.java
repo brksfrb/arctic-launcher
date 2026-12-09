@@ -21,10 +21,10 @@ final class NewFeatures {
 		put("0.4.0", "bossbar", "controller", "reconnect", "tiers");
 		put("0.4.9", "chatfeed", "chathistory", "emoji", "emotes", "lookscheck");
 		put("0.5.0", "debugscreen", "hitboxes", "pingtags", "saturation", "tabglow");
-		put("0.6.0", "aimed", "alloc", "autotext", "badgetags", "blocking", "chunkborders", "combatfx", "cooldowns", "cpu", "damagetint", "dynamicfps", "dynfov", "falldamage", "fog", "frametime", "glint", "gpu", "helditem", "horse", "hotbarscroll", "invsearch", "invsort", "items2d", "lanauto", "lightoverlay", "lows", "mobsize", "nohurtcam", "ofcapes", "oldanimations", "ownnametag", "palette", "particles", "pearl", "pickupfeed", "portalscreens", "quickplay", "rangeindicator", "shinypots", "shulkerpeek", "slotlocks", "snaplook", "soundchanger", "syscpu", "sysram", "tabping", "teamview", "titles", "tnttimer", "tooltipscroll", "vram", "watermark");
+		put("0.6.0", "aimed", "alloc", "badgetags", "blocking", "chunkborders", "cooldowns", "cpu", "damagetint", "dynamicfps", "dynfov", "falldamage", "fog", "frametime", "glint", "gpu", "helditem", "horse", "hotbarscroll", "invsearch", "invsort", "items2d", "lanauto", "lightoverlay", "lows", "mobsize", "nohurtcam", "ofcapes", "oldanimations", "ownnametag", "palette", "particles", "pearl", "pickupfeed", "portalscreens", "quickplay", "rangeindicator", "shinypots", "shulkerpeek", "slotlocks", "snaplook", "soundchanger", "syscpu", "sysram", "tabping", "teamview", "titles", "tnttimer", "tooltipscroll", "vram", "watermark");
 		put("0.6.5", "offlinefriends");
 		put("0.6.7", "armorhider", "enchantdescriptions", "hideotherplayerspotionparticles", "hideownpotionparticles", "mojangblocklist");
-		put("0.7.0", "boatrotation");
+		put("0.7.0", "autotext", "boatrotation", "combatfx", "durability", "freelook", "friends", "proxy");
 	}
 
 	private NewFeatures() {}
