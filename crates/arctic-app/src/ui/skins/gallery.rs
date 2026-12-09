@@ -14,6 +14,7 @@ use crate::toasts::Kind;
 use crate::widgets;
 use crate::{t, tf, tn};
 
+use super::WearGate;
 use super::cards::card_menu;
 use super::review::{Phase, ReviewBannerText, ReviewWatch, draw_review_banner};
 pub(super) const SEARCH_DELAY: f64 = 0.35;
@@ -244,14 +245,14 @@ impl ArcticApp {
             }
             Some(Ok(items)) => items.clone(),
         };
-        let can_wear = self.arctic_state().is_some()
+        let may_wear = self.arctic_state().is_some()
             && (!self.skins.gallery.busy || self.skins.gallery.wear_pending());
         let trying = match &self.skins.trying.skin {
             Some(Some((key, _))) => Some(key.clone()),
             _ => None,
         };
         let mut wear: Option<GalleryItem> = None;
-        let mut blocked = false;
+        let mut gate = WearGate::new(may_wear);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
             for item in &items {
@@ -264,12 +265,8 @@ impl ArcticApp {
                         item.downloads,
                         author = item.author
                     ));
-                if tile.clicked() && !worn {
-                    if can_wear {
-                        wear = Some(item.clone());
-                    } else if !self.skins.gallery.busy {
-                        blocked = true;
-                    }
+                if tile.clicked() && !worn && gate.permit_unless_busy(self.skins.gallery.busy) {
+                    wear = Some(item.clone());
                 }
                 card_menu(ui, p, &tile, |ui| self.gallery_menu(ui, item, &key));
             }
@@ -303,9 +300,7 @@ impl ArcticApp {
             self.skins.gallery.wear_request = Some((request, account.id.clone()));
             self.tasks.gallery_take(item, Some(request));
         }
-        if blocked {
-            self.explain_wear_blocked();
-        }
+        self.explain_obstacle_if(gate.turned_away());
     }
 
     fn run_gallery_search(&mut self) {
