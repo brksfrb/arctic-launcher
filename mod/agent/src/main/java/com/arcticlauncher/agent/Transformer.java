@@ -29,12 +29,19 @@ import org.objectweb.asm.tree.VarInsnNode;
  * {@code getTextures(GameProfile, boolean)} map gets Arctic's skin and cape.</li>
  * <li>authlib 6+ (1.20.2-26.x, including authlib 10's {@code MinecraftServicesSessionService}):
  * {@code getPackedTextures(GameProfile)} and {@code unpackTextures(Property)}.</li>
- * <li>1.13+ icon: where a {@code GameProfile}'s name goes straight into chat text
- * ({@code Component.literal}, {@code new TextComponent}), the name is asked from the agent.</li>
- * <li>1.8.9-1.12.2 icon: the font renderer (the class naming {@code unicode_page_} textures):
- * its public draw and width methods for strings. Methods that draw typed text through it (text
- * fields draw a {@code "_"} cursor, signs mark the edited line {@code "> line <"}) tell the agent
- * while they run, so what is typed never gets the icon.</li>
+ * <li>1.13+ badge: where a {@code GameProfile}'s name goes straight into chat text
+ * ({@code Component.literal}, {@code new TextComponent}), the name is asked from the agent (player
+ * list size when the method has parameters, like {@code getNameForDisplay(PlayerInfo)}; name tag
+ * size for {@code Player.getName()}). The badge is a glyph of the default font: the vanilla resource
+ * pack (the class naming {@code .mcassetsroot}, or 1.19.3+ the class its builder makes with a list
+ * and a map) gives out a {@code font/default.json} with the badge providers and the badge textures
+ * ({@link BadgeFont}). 1.13-1.15 fonts (naming {@code ArabicShapingException}, drawing
+ * {@code (String, float, float, int)}) filter their strings so the name keeps its colour.</li>
+ * <li>1.8.9-1.12.2 badge: the font renderer (the class naming {@code unicode_page_} textures): its
+ * public draw and width methods for strings draw the badge picture and make room for it
+ * ({@link LegacyBadge}). Methods that draw typed text through it (text fields draw a {@code "_"}
+ * cursor, signs mark the edited line {@code "> line <"}) tell the agent while they run, so what is
+ * typed never gets the badge.</li>
  * </ul>
  *
  * Login, {@code joinServer}, {@code hasJoinedServer}, profile keys and chat signing are in other
@@ -51,6 +58,9 @@ final class Transformer implements ClassFileTransformer {
 
 	private static final byte[] PROFILE_BYTES = ascii(GAME_PROFILE);
 	private static final byte[] FONT_BYTES = ascii("textures/font/unicode_page_");
+	private static final byte[] ASSETS_ROOT_BYTES = ascii(".mcassetsroot");
+	private static final byte[] FLAT_FONT_BYTES = ascii("com/ibm/icu/text/ArabicShapingException");
+	static final String FLAT_DRAW = "(Ljava/lang/String;FFI)I";
 	/** Constant pool entries (tag 1, length, bytes) of the strings typed-text drawing has. */
 	private static final String CURSOR = "_";
 	private static final String SIGN_EDIT = "> ";
@@ -59,6 +69,8 @@ final class Transformer implements ClassFileTransformer {
 	/** The 1.8.9-1.12.2 font renderer, once hooked; null before and on 1.13+. */
 	private volatile String fontClass;
 	private final Set<String> said = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+	/** 1.19.3+ vanilla resource pack classes, seen made by the pack builder before they load. */
+	private final Set<String> vanillaPacks = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
 
 	@Override
 	public byte[] transform(ClassLoader loader, String name, Class<?> redefined, ProtectionDomain domain, byte[] bytes) {
@@ -82,8 +94,10 @@ final class Transformer implements ClassFileTransformer {
 				boolean font = contains(bytes, FONT_BYTES);
 				boolean typed = fontClass != null && !name.equals(fontClass)
 						&& (contains(bytes, CURSOR_BYTES) || contains(bytes, SIGN_EDIT_BYTES));
-				if (profile || font || typed) {
-					return game(name, bytes, profile, font, typed);
+				boolean pack = vanillaPacks.contains(name) || contains(bytes, ASSETS_ROOT_BYTES);
+				boolean flat = !font && contains(bytes, FLAT_FONT_BYTES);
+				if (profile || font || typed || pack || flat) {
+					return game(name, bytes, profile, font, typed, pack, flat);
 				}
 			}
 		} catch (Throwable t) {
@@ -125,16 +139,34 @@ final class Transformer implements ClassFileTransformer {
 		return write(cn);
 	}
 
-	/** Font renderer and typed text (1.8.9-1.12.2), name → chat text call sites (1.13+). */
 	byte[] game(String name, byte[] bytes, boolean profile, boolean font, boolean typed) {
+		return game(name, bytes, profile, font, typed, false, false);
+	}
+
+	/** Font renderer and typed text (1.8.9-1.12.2), name → chat text call sites, vanilla pack and flat font (1.13+). */
+	byte[] game(String name, byte[] bytes, boolean profile, boolean font, boolean typed, boolean pack, boolean flat) {
 		ClassNode cn = read(bytes);
 		boolean changed = false;
+		if (pack) {
+			changed |= pack(name, cn);
+		}
+		if (flat) {
+			changed |= flatFont(name, cn);
+		}
 		if (font) {
 			int n = 0;
 			for (MethodNode m : cn.methods) {
-				if ((m.access & Opcodes.ACC_PUBLIC) != 0 && (m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) == 0
-						&& (m.desc.equals(DRAW) || m.desc.equals(WIDTH))) {
+				if ((m.access & Opcodes.ACC_PUBLIC) == 0 || (m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) != 0) {
+					continue;
+				}
+				if (m.desc.equals(DRAW)) {
+					InsnList entry = textFilter();
+					entry.add(drawCall());
+					m.instructions.insert(entry);
+					n++;
+				} else if (m.desc.equals(WIDTH)) {
 					m.instructions.insert(textFilter());
+					widthReturns(m);
 					n++;
 				}
 			}
@@ -142,7 +174,7 @@ final class Transformer implements ClassFileTransformer {
 				changed = true;
 				fontClass = name;
 				Hooks.oldFontHooked = true;
-				Log.info("icon: font renderer " + name + " (" + n + " methods)");
+				Log.info("badge: font renderer " + name + " (" + n + " methods)");
 			}
 		}
 		String font189 = fontClass;
@@ -151,7 +183,7 @@ final class Transformer implements ClassFileTransformer {
 				if (drawsTyped(m, font189)) {
 					markEditing(m);
 					changed = true;
-					once("icon: no icon in typed text drawn by " + name + "." + m.name);
+					once("badge: none in typed text drawn by " + name + "." + m.name);
 				}
 			}
 		}
@@ -166,13 +198,13 @@ final class Transformer implements ClassFileTransformer {
 					if (target == null) {
 						continue;
 					}
-					InsnList call = nameCall(target);
+					InsnList call = nameCall(target, !m.desc.startsWith("()"));
 					AbstractInsnNode last = call.getLast();
 					m.instructions.insert(insn, call);
 					m.instructions.remove(insn);
 					insn = last;
 					changed = true;
-					once("icon: " + name + "." + m.name + " (names into " + target + ")");
+					once("badge: " + name + "." + m.name + " (names into " + target + (m.desc.startsWith("()") ? ", name tag size)" : ", player list size)"));
 				}
 			}
 		}
@@ -265,6 +297,11 @@ final class Transformer implements ClassFileTransformer {
 
 	/** Before every {@code ARETURN}: result = hook.apply(result, first argument). */
 	static void filterReturns(MethodNode m, String key, String type) {
+		filterReturns(m, key, type, 1);
+	}
+
+	/** Before every {@code ARETURN}: result = hook.apply(result, argument in local {@code arg}, or null when {@code arg < 0}). */
+	static void filterReturns(MethodNode m, String key, String type, int arg) {
 		for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
 			if (insn.getOpcode() != Opcodes.ARETURN) {
 				continue;
@@ -272,7 +309,7 @@ final class Transformer implements ClassFileTransformer {
 			InsnList call = new InsnList();
 			hook(call, key, "java/util/function/BiFunction");
 			call.add(new InsnNode(Opcodes.SWAP));
-			call.add(new VarInsnNode(Opcodes.ALOAD, 1));
+			call.add(arg < 0 ? new InsnNode(Opcodes.ACONST_NULL) : new VarInsnNode(Opcodes.ALOAD, arg));
 			call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/BiFunction", "apply",
 					"(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", true));
 			call.add(new TypeInsnNode(Opcodes.CHECKCAST, type));
@@ -281,16 +318,187 @@ final class Transformer implements ClassFileTransformer {
 	}
 
 	/** profile → hook.apply(profile, TargetClass.class), in place of {@code profile.getName()}. */
-	static InsnList nameCall(String target) {
+	static InsnList nameCall(String target, boolean tab) {
 		InsnList call = new InsnList();
 		call.add(new LdcInsnNode(Type.getObjectType(target)));
-		hook(call, Hooks.NAME, "java/util/function/BiFunction");
+		hook(call, tab ? Hooks.NAME_TAB : Hooks.NAME, "java/util/function/BiFunction");
 		call.add(new InsnNode(Opcodes.DUP_X2));
 		call.add(new InsnNode(Opcodes.POP));
 		call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/BiFunction", "apply",
 				"(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", true));
 		call.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/lang/String"));
 		return call;
+	}
+
+	/**
+	 * The vanilla resource pack. 1.13-1.19.2 (the class naming {@code .mcassetsroot} itself): its
+	 * {@code (PackType, ResourceLocation)} methods returning a stream or whether it has the resource.
+	 * 1.19.3+ (that class is the builder): the class it makes with a list and a map is remembered;
+	 * once it loads, its {@code (PackType, ResourceLocation)} supplier and its
+	 * {@code (PackType, String, String, output)} listing.
+	 */
+	boolean pack(String name, ClassNode cn) {
+		boolean made = vanillaPacks.contains(name);
+		StringBuilder hooked = new StringBuilder();
+		for (MethodNode m : cn.methods) {
+			if ((m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0) {
+				continue;
+			}
+			Type[] args = Type.getArgumentTypes(m.desc);
+			Type ret = Type.getReturnType(m.desc);
+			if (args.length == 2 && gameType(args[0]) && gameType(args[1])) {
+				// Obfuscated frames mark dead arguments unusable: the location is noted at the start
+				// (where every argument is live) and the returns read it back.
+				if (ret.getDescriptor().equals("Ljava/io/InputStream;")) {
+					filterReturns(m, Hooks.PACK_STREAM, "java/io/InputStream", -1);
+					m.instructions.insert(noteLocation());
+					hooked.append(" stream");
+				} else if (ret == Type.BOOLEAN_TYPE) {
+					hasReturns(m);
+					m.instructions.insert(noteLocation());
+					hooked.append(" has");
+				} else if (made && (m.access & Opcodes.ACC_PUBLIC) != 0 && gameType(ret) && !ret.equals(args[0]) && !ret.equals(args[1])) {
+					filterReturns(m, Hooks.PACK_SUPPLIER, ret.getInternalName(), -1);
+					m.instructions.insert(noteLocation());
+					hooked.append(" supplier");
+				}
+			} else if (made && (m.access & Opcodes.ACC_PUBLIC) != 0 && args.length == 4 && ret == Type.VOID_TYPE && gameType(args[0])
+					&& args[1].getDescriptor().equals("Ljava/lang/String;") && args[2].getDescriptor().equals("Ljava/lang/String;")
+					&& gameType(args[3])) {
+				InsnList call = new InsnList();
+				hook(call, Hooks.PACK_LIST, "java/util/function/Function");
+				call.add(new VarInsnNode(Opcodes.ALOAD, 4));
+				call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/Function", "apply",
+						"(Ljava/lang/Object;)Ljava/lang/Object;", true));
+				call.add(new TypeInsnNode(Opcodes.CHECKCAST, args[3].getInternalName()));
+				call.add(new VarInsnNode(Opcodes.ASTORE, 4));
+				m.instructions.insert(call);
+				hooked.append(" listing");
+			}
+		}
+		if (hooked.length() > 0) {
+			Log.info("badge: vanilla resources " + name + ":" + hooked);
+			return true;
+		}
+		// The 1.19.3+ builder: what it makes with a list and a map is the pack.
+		for (MethodNode m : cn.methods) {
+			for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+				if (insn.getOpcode() != Opcodes.INVOKESPECIAL) {
+					continue;
+				}
+				MethodInsnNode call = (MethodInsnNode) insn;
+				if (call.name.equals("<init>") && gameClass(call.owner) && !call.owner.equals(name)
+						&& call.desc.contains("Ljava/util/List;") && call.desc.contains("Ljava/util/Map;")
+						&& vanillaPacks.size() < 8 && vanillaPacks.add(call.owner)) {
+					Log.info("badge: vanilla resources are " + call.owner + " (made by " + name + ")");
+				}
+			}
+		}
+		return false;
+	}
+
+	/** At a pack method's start: hook.apply(location), noted for its returns. */
+	private static InsnList noteLocation() {
+		InsnList call = new InsnList();
+		hook(call, Hooks.PACK_AT, "java/util/function/Function");
+		call.add(new VarInsnNode(Opcodes.ALOAD, 2));
+		call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/Function", "apply",
+				"(Ljava/lang/Object;)Ljava/lang/Object;", true));
+		call.add(new InsnNode(Opcodes.POP));
+		return call;
+	}
+
+	private static boolean gameType(Type t) {
+		return t.getSort() == Type.OBJECT && gameClass(t.getInternalName());
+	}
+
+	/** Before every {@code IRETURN} of a boolean method: result = hook.apply(Boolean, second argument). */
+	private static void hasReturns(MethodNode m) {
+		for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+			if (insn.getOpcode() != Opcodes.IRETURN) {
+				continue;
+			}
+			InsnList call = new InsnList();
+			call.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/Boolean", "valueOf", "(Z)Ljava/lang/Boolean;", false));
+			hook(call, Hooks.PACK_HAS, "java/util/function/BiFunction");
+			call.add(new InsnNode(Opcodes.SWAP));
+			call.add(new InsnNode(Opcodes.ACONST_NULL));
+			call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/BiFunction", "apply",
+					"(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", true));
+			call.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/lang/Boolean"));
+			call.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/Boolean", "booleanValue", "()Z", false));
+			m.instructions.insertBefore(insn, call);
+		}
+	}
+
+	/** 1.13-1.15 font (draws {@code (String, float, float, int)}): its public string methods get {@code text = flat(text)}. */
+	boolean flatFont(String name, ClassNode cn) {
+		boolean draws = false;
+		for (MethodNode m : cn.methods) {
+			draws |= (m.access & Opcodes.ACC_PUBLIC) != 0 && (m.access & Opcodes.ACC_STATIC) == 0 && m.desc.equals(FLAT_DRAW);
+		}
+		if (!draws) {
+			return false;
+		}
+		int n = 0;
+		for (MethodNode m : cn.methods) {
+			if ((m.access & Opcodes.ACC_PUBLIC) != 0 && (m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT)) == 0
+					&& m.desc.startsWith("(Ljava/lang/String;")) {
+				InsnList call = new InsnList();
+				hook(call, Hooks.FLAT, "java/util/function/Function");
+				call.add(new VarInsnNode(Opcodes.ALOAD, 1));
+				call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/Function", "apply",
+						"(Ljava/lang/Object;)Ljava/lang/Object;", true));
+				call.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/lang/String"));
+				call.add(new VarInsnNode(Opcodes.ASTORE, 1));
+				m.instructions.insert(call);
+				n++;
+			}
+		}
+		Hooks.flatFontHooked = true;
+		Log.info("badge: flat text font " + name + " (" + n + " methods)");
+		return true;
+	}
+
+	/**
+	 * At the start of the old font renderer's {@code draw(String, float x, float y, int colour, boolean)}:
+	 * {@code x = hook.applyAsLong(x and y bits, colour)} (draws the badge, gives the name's x after it).
+	 */
+	static InsnList drawCall() {
+		InsnList call = new InsnList();
+		hook(call, Hooks.DRAW, "java/util/function/LongBinaryOperator");
+		call.add(new VarInsnNode(Opcodes.FLOAD, 2));
+		call.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/Float", "floatToRawIntBits", "(F)I", false));
+		call.add(new InsnNode(Opcodes.I2L));
+		call.add(new LdcInsnNode(32));
+		call.add(new InsnNode(Opcodes.LSHL));
+		call.add(new VarInsnNode(Opcodes.FLOAD, 3));
+		call.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/Float", "floatToRawIntBits", "(F)I", false));
+		call.add(new InsnNode(Opcodes.I2L));
+		call.add(new LdcInsnNode(0xffffffffL));
+		call.add(new InsnNode(Opcodes.LAND));
+		call.add(new InsnNode(Opcodes.LOR));
+		call.add(new VarInsnNode(Opcodes.ILOAD, 4));
+		call.add(new InsnNode(Opcodes.I2L));
+		call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/LongBinaryOperator", "applyAsLong", "(JJ)J", true));
+		call.add(new InsnNode(Opcodes.L2I));
+		call.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/Float", "intBitsToFloat", "(I)F", false));
+		call.add(new VarInsnNode(Opcodes.FSTORE, 2));
+		return call;
+	}
+
+	/** Before every {@code IRETURN} of the old font renderer's width: width = hook.applyAsInt(width). */
+	static void widthReturns(MethodNode m) {
+		for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+			if (insn.getOpcode() != Opcodes.IRETURN) {
+				continue;
+			}
+			InsnList call = new InsnList();
+			hook(call, Hooks.WIDTH, "java/util/function/IntUnaryOperator");
+			call.add(new InsnNode(Opcodes.SWAP));
+			call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/IntUnaryOperator", "applyAsInt", "(I)I", true));
+			m.instructions.insertBefore(insn, call);
+		}
 	}
 
 	/** At a method's start: text = hook.apply(text). */

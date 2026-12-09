@@ -1,5 +1,9 @@
 ArcticAgent (arctic-agent.jar) is part of Arctic Launcher, GPL-3.0-or-later.
 
+The Arctic badge pictures in arctic-agent/ (badge.png, badge_ice_tile.png,
+badge_line_tile.png) are the Arctic Client's own (mod/core assets/arctic), same
+licence; the agent recolours and downscales them as the client does.
+
 It bundles ASM 9.9 (https://asm.ow2.io/), moved to the package
 com.arcticlauncher.agent.asm, under this license:
 

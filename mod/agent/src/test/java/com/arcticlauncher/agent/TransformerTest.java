@@ -178,20 +178,64 @@ class TransformerTest {
 		assertTrue(!Agent.active());
 	}
 
+	/** Records the badges the old font renderer would draw. */
+	static final class FakeLegacy extends LegacyBadge {
+		final java.util.List<String> drawn = new java.util.ArrayList<String>();
+		boolean world;
+		boolean broken;
+
+		@Override
+		boolean usable() {
+			return !broken;
+		}
+
+		@Override
+		String why() {
+			return broken ? "test" : null;
+		}
+
+		@Override
+		boolean world() {
+			return world;
+		}
+
+		@Override
+		void draw(int variant, float x, float y, int argb, boolean tab) {
+			drawn.add(variant + "@" + x + "," + y + (tab ? " tab" : " tag"));
+		}
+	}
+
+	/** The game read the default font and the badge sheets (1.13+). */
+	static void fontRead(Hooks h) throws Exception {
+		h.font.resource(new java.io.ByteArrayInputStream(BadgeTest.OLD_FONT.getBytes("UTF-8")),
+				new net.minecraft.fake.Location(BadgeFont.DEFAULT_FONT), BadgeFont.STREAM);
+		h.font.resource(null, new net.minecraft.fake.Location("minecraft:textures/font/" + BadgeFont.TAG_SHEET + ".png"), BadgeFont.STREAM);
+		h.font.resource(null, new net.minecraft.fake.Location("minecraft:textures/font/" + BadgeFont.TAB_SHEET + ".png"), BadgeFont.STREAM);
+	}
+
 	@Test
-	void arcticPlayersNamesGetTheIconOnTheRenderThreadOnly() throws Exception {
+	void arcticPlayersNamesGetTheBadgeOnTheRenderThreadOnly() throws Exception {
 		byte[] out = transformer.transform(null, "net/minecraft/fake/Player", null, null, TestSupport.classBytes(Player.class));
 		assertNotNull(out);
 		final Class<?> c = TestSupport.define(Player.class.getName(), out);
 		final Object frosty = c.getConstructor(GameProfile.class).newInstance(arctic);
 		final Object other = c.getConstructor(GameProfile.class).newInstance(mojangArctic);
+		assertEquals("Frosty", TestSupport.onThread("Render thread", () -> ((Component) c.getMethod("getName").invoke(frosty)).text()),
+				"no badge glyph before the game has read the badge font");
+		fontRead(hooks);
+		String badge = BadgeFont.prefix(0, false);
 		String drawn = TestSupport.onThread("Render thread", () -> ((Component) c.getMethod("getName").invoke(frosty)).text());
-		assertEquals(Hooks.ICON + "Frosty", drawn);
-		assertEquals(Hooks.ICON + "Frosty", TestSupport.onThread("Render thread",
+		assertEquals(badge + "Frosty", drawn, "Player.getName(): name tag size");
+		assertEquals(badge + "Frosty", TestSupport.onThread("Render thread",
 				() -> ((Component) c.getMethod("getOldName").invoke(frosty)).text()), "1.16-1.18 text components");
-		assertEquals(Hooks.PLAIN_ICON + "Frosty", TestSupport.onThread("Render thread",
+		assertEquals("Frosty", TestSupport.onThread("Render thread",
 				() -> ((FlatTextComponent) c.getMethod("getFlatName").invoke(frosty)).getFormattedText()),
-				"1.13-1.15: no reset code, which would wipe the team colour before the name");
+				"1.13-1.15 flat text only with the flat font hooked (it keeps the team colour)");
+		Hooks.flatFontHooked = true;
+		assertEquals(badge + "Frosty", TestSupport.onThread("Render thread",
+				() -> ((FlatTextComponent) c.getMethod("getFlatName").invoke(frosty)).getFormattedText()));
+		assertEquals(BadgeFont.prefix(0, true) + "Frosty", TestSupport.onThread("Render thread",
+				() -> ((Component) c.getMethod("tabName", Object.class).invoke(frosty, "row")).text()), "player list rows: tab size");
 		assertEquals("mojangFrosty", TestSupport.onThread("Render thread",
 				() -> ((Component) c.getMethod("getName").invoke(other)).text()), "only players on Arctic");
 		assertEquals("Frosty", TestSupport.onThread("Server thread",
@@ -199,10 +243,29 @@ class TransformerTest {
 		assertEquals("Frosty", TestSupport.onThread("Render thread",
 				() -> ((StringTag) c.getMethod("skullOwner").invoke(frosty)).value), "NBT goes to the server");
 		assertEquals("Frosty", TestSupport.onThread("Render thread", () -> (String) c.getMethod("scoreboardName").invoke(frosty)));
+		Agent.stop("test");
+		assertEquals("Frosty", TestSupport.onThread("Render thread", () -> ((Component) c.getMethod("getName").invoke(frosty)).text()),
+				"switched off: plain names");
 	}
 
 	@Test
-	void theOldFontRendererDrawsTheIconBeforeArcticNames() throws Exception {
+	void theFlatFontKeepsTheTeamColourAfterTheBadge() throws Exception {
+		byte[] out = transformer.transform(null, "net/minecraft/fake/FlatFont", null, null,
+				TestSupport.classBytes(net.minecraft.fake.FlatFont.class));
+		assertNotNull(out);
+		assertTrue(Hooks.flatFontHooked);
+		Class<?> c = TestSupport.define(net.minecraft.fake.FlatFont.class.getName(), out);
+		Object font = c.getConstructor().newInstance();
+		String badge = BadgeFont.prefix(3, true);
+		assertEquals(6, c.getMethod("width", String.class).invoke(font, "§cName"));
+		c.getMethod("drawShadow", String.class, float.class, float.class, int.class).invoke(font, "§c" + badge + "Frosty§r", 0f, 0f, -1);
+		assertEquals("§c§f" + BadgeFont.glyph(3, true) + "§cFrosty§r", c.getField("lastDrawn").get(font));
+	}
+
+	@Test
+	void theOldFontRendererDrawsTheBadgeBeforeArcticNames() throws Exception {
+		FakeLegacy legacy = new FakeLegacy();
+		hooks.legacy = legacy;
 		byte[] out = transformer.transform(null, "net/minecraft/fake/FontRenderer", null, null, TestSupport.classBytes(FontRenderer.class));
 		assertNotNull(out);
 		final Class<?> c = TestSupport.define(FontRenderer.class.getName(), out);
@@ -211,20 +274,41 @@ class TransformerTest {
 		final Method width = c.getMethod("getStringWidth", String.class);
 		hooks.names.put("Frosty", arctic.getId());
 		hooks.names.put("mojangFrosty", mojangArctic.getId());
-		TestSupport.onThread("Render thread", () -> draw.invoke(font, "§4[Admin] Frosty§r", 0f, 0f, -1, true));
-		assertEquals(Hooks.ICON + "§4[Admin] Frosty§r", c.getField("lastDrawn").get(font));
-		assertEquals((Hooks.ICON + "Frosty").length(), (int) TestSupport.onThread("Render thread", () -> (Integer) width.invoke(font, "Frosty")),
-				"measured with the icon, so backgrounds and columns fit");
+		TestSupport.onThread("Render thread", () -> draw.invoke(font, "§4[Admin] Frosty§r", 5f, 7f, -1, true));
+		assertEquals("§4[Admin] Frosty§r", c.getField("lastDrawn").get(font), "the text itself is untouched (colours, team)");
+		assertEquals(5f + 11, c.getField("lastX").get(font), "the name starts after the badge (player list: 9 + 2)");
+		assertEquals(java.util.Collections.singletonList("0@5.0,7.0 tab"), legacy.drawn);
+		assertEquals("Frosty".length() + 11, (int) TestSupport.onThread("Render thread", () -> (Integer) width.invoke(font, "Frosty")),
+				"measured with the badge, so backgrounds and columns fit");
+		legacy.world = true;
+		assertEquals("Frosty".length() + 10, (int) TestSupport.onThread("Render thread", () -> (Integer) width.invoke(font, "Frosty")),
+				"name tags: 8 + 2");
+		TestSupport.onThread("Render thread", () -> draw.invoke(font, "Frosty", 0f, 0f, 0x20FFFFFF, false));
+		assertEquals("0@0.0,0.0 tag", legacy.drawn.get(1));
+		assertEquals(10f, c.getField("lastX").get(font));
+		legacy.world = false;
 		TestSupport.onThread("Render thread", () -> draw.invoke(font, "mojangFrosty", 0f, 0f, -1, true));
-		assertEquals("mojangFrosty", c.getField("lastDrawn").get(font));
+		assertEquals(0f, c.getField("lastX").get(font));
+		assertEquals("mojangFrosty".length(), (int) TestSupport.onThread("Render thread", () -> (Integer) width.invoke(font, "mojangFrosty")));
 		TestSupport.onThread("Render thread", () -> draw.invoke(font, "<Frosty> hi", 0f, 0f, -1, true));
-		assertEquals("<Frosty> hi", c.getField("lastDrawn").get(font));
-		TestSupport.onThread("Render thread", () -> draw.invoke(font, Hooks.ICON + "Frosty", 0f, 0f, -1, true));
-		assertEquals(Hooks.ICON + "Frosty", c.getField("lastDrawn").get(font), "never twice");
+		assertEquals(0f, c.getField("lastX").get(font), "chat lines never");
+		TestSupport.onThread("Worker", () -> draw.invoke(font, "Frosty", 0f, 0f, -1, true));
+		assertEquals(0f, c.getField("lastX").get(font), "render thread only");
+		assertEquals(2, legacy.drawn.size());
+		legacy.broken = true;
+		TestSupport.onThread("Render thread", () -> draw.invoke(font, "Frosty", 0f, 0f, -1, true));
+		assertEquals(0f, c.getField("lastX").get(font), "no GL: plain names, nothing moved");
+		assertEquals("Frosty".length(), (int) TestSupport.onThread("Render thread", () -> (Integer) width.invoke(font, "Frosty")));
+		legacy.broken = false;
+		Agent.stop("test");
+		TestSupport.onThread("Render thread", () -> draw.invoke(font, "Frosty", 0f, 0f, -1, true));
+		assertEquals(0f, c.getField("lastX").get(font), "switched off: nothing");
 	}
 
 	@Test
-	void typedTextNeverGetsTheIcon() throws Exception {
+	void typedTextNeverGetsTheBadge() throws Exception {
+		FakeLegacy legacy = new FakeLegacy();
+		hooks.legacy = legacy;
 		assertNull(transformer.transform(null, "net/minecraft/fake/TextField", null, null, TestSupport.classBytes(TextField.class)),
 				"nothing to do before the old font renderer is hooked (1.13+)");
 		Map<String, byte[]> classes = new HashMap<String, byte[]>();
@@ -253,11 +337,13 @@ class TransformerTest {
 		TestSupport.onThread("Render thread", () -> signClass.getMethod("render", String[].class, int.class)
 				.invoke(sign, new String[] {"x", "Frosty"}, 0));
 		assertEquals("Frosty", fontClass.getField("lastDrawn").get(font), "sign text is typed text too");
+		assertTrue(legacy.drawn.isEmpty(), "no badge in typed text");
 		TestSupport.onThread("Render thread", () -> draw.invoke(font, "Frosty", 0f, 0f, -1, true));
-		assertEquals(Hooks.ICON + "Frosty", fontClass.getField("lastDrawn").get(font), "names elsewhere still get it");
+		assertEquals(1, legacy.drawn.size(), "names elsewhere still get it");
 
 		// 1.8.9-1.12.2 also make names into (flat) text, e.g. the spectator menu: the font renderer
-		// draws the icon there, aqua as everywhere else.
+		// draws the badge there, as everywhere else in those versions.
+		fontRead(hooks);
 		byte[] player = transformer.transform(null, "net/minecraft/fake/Player", null, null, TestSupport.classBytes(Player.class));
 		final Class<?> p = TestSupport.define(Player.class.getName(), player);
 		final Object frosty = p.getConstructor(GameProfile.class).newInstance(arctic);
@@ -265,11 +351,12 @@ class TransformerTest {
 				() -> ((FlatTextComponent) p.getMethod("getFlatName").invoke(frosty)).getFormattedText());
 		assertEquals("Frosty", text);
 		TestSupport.onThread("Render thread", () -> draw.invoke(font, text, 0f, 0f, -1, true));
-		assertEquals(Hooks.ICON + "Frosty", fontClass.getField("lastDrawn").get(font));
+		assertEquals(2, legacy.drawn.size());
 	}
 
 	@Test
 	void typedTextLeavesEveryOtherDrawAlone() throws Exception {
+		hooks.legacy = new FakeLegacy();
 		hooks.names.put("Frosty", arctic.getId());
 		TestSupport.onThread("Render thread", () -> {
 			hooks.editing(true);
@@ -277,18 +364,27 @@ class TransformerTest {
 			hooks.editing(false);
 			return null;
 		});
-		assertEquals("Frosty", TestSupport.onThread("Render thread", () -> hooks.text("Frosty")));
+		assertEquals(0, (int) TestSupport.onThread("Render thread", () -> {
+			hooks.text("Frosty");
+			return hooks.width(0);
+		}));
 		TestSupport.onThread("Render thread", () -> {
 			hooks.editing(false);
 			hooks.editing(false);
 			return null;
 		});
-		assertEquals(Hooks.ICON + "Frosty", TestSupport.onThread("Render thread", () -> hooks.text("Frosty")), "never below zero");
+		assertEquals(11, (int) TestSupport.onThread("Render thread", () -> {
+			hooks.text("Frosty");
+			return hooks.width(0);
+		}), "never below zero");
 		TestSupport.onThread("Worker", () -> {
 			hooks.editing(true);
 			return null;
 		});
-		assertEquals(Hooks.ICON + "Frosty", TestSupport.onThread("Render thread", () -> hooks.text("Frosty")), "render thread only");
+		assertEquals(11, (int) TestSupport.onThread("Render thread", () -> {
+			assertEquals("Frosty", hooks.text("Frosty"), "the text is never changed");
+			return hooks.width(0);
+		}), "render thread only");
 	}
 
 	@Test
