@@ -39,6 +39,16 @@ class AgentTest {
 	}
 
 	@Test
+	void theAccountComesWithItsUuidAndName() {
+		Agent.Options o = Agent.Options.parse("self=15ca04c0103740f1bb700438e7761362,name=brksfrb2");
+		assertEquals(java.util.UUID.fromString("15ca04c0-1037-40f1-bb70-0438e7761362"), o.self);
+		assertEquals("brksfrb2", o.name);
+		assertNull(Agent.Options.parse("self=15ca04c0103740f1bb700438e7761362").self, "both or neither");
+		assertNull(Agent.Options.parse("self=nope,name=brksfrb2").name);
+		assertNull(Agent.Options.parse("self=15ca04c0103740f1bb700438e7761362,name=bad name!").self);
+	}
+
+	@Test
 	void plainGamesAreNotSkipped() {
 		assertNull(Agent.Skip.reason(Arrays.asList("sodium-fabric-0.6.jar", "skinlayers3d-1.6.jar", "optifine_1.8.9_m5.jar"),
 				Arrays.asList("-Xmx4G", "-javaagent:/x/arctic-agent.jar"), new Properties(), null));

@@ -32,11 +32,18 @@ final class TestSupport {
 		final AtomicInteger requests = new AtomicInteger();
 		final AtomicInteger capeChecks = new AtomicInteger();
 		volatile boolean failing;
+		/** The next this many requests fail. */
+		final AtomicInteger failNext = new AtomicInteger();
+		/** Fails with this HTTP status (0: no). */
+		volatile int status;
 
 		@Override
 		public Map<UUID, Looks.Look> fetch(Collection<UUID> players) throws IOException {
 			requests.incrementAndGet();
-			if (failing) {
+			if (status != 0) {
+				throw new Looks.HttpStatusException(status);
+			}
+			if (failing || failNext.getAndDecrement() > 0) {
 				throw new IOException("offline");
 			}
 			Map<UUID, Looks.Look> out = new HashMap<UUID, Looks.Look>();

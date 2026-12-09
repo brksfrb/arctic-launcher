@@ -20,9 +20,10 @@ import java.util.concurrent.TimeUnit;
  * Players' Arctic looks (skin, model, plain cape, whether they're on Arctic), asked from the Arctic
  * server the way the Arctic Client does ({@code GET /v1/players?uuids=…}) and kept in memory.
  *
- * <p>One background thread asks for up to {@value #BATCH} players at a time with short timeouts.
- * Callers never wait unless they ask to, and then at most the time they give. Players without a
- * look are remembered too, and after a failed request nobody waits until the server answers again.
+ * <p>One background thread asks for up to {@value #BATCH} players at a time (one connection kept
+ * open, a failed request tried once more). Callers never wait unless they ask to, and then at most
+ * the time they give. Players without a look are remembered too, and after a failed request
+ * nobody waits until the server answers again (a few seconds at first).
  */
 final class Looks {
 	static final int BATCH = 100;
@@ -31,8 +32,10 @@ final class Looks {
 	static final long ARCTIC_TTL_MS = TimeUnit.MINUTES.toMillis(10);
 	/** Players not on Arctic right now: asked again sooner, they may start. */
 	static final long OTHERS_TTL_MS = TimeUnit.MINUTES.toMillis(2);
-	static final long BACKOFF_MS = TimeUnit.SECONDS.toMillis(5);
-	static final long BACKOFF_MAX_MS = TimeUnit.MINUTES.toMillis(1);
+	static final long BACKOFF_MS = TimeUnit.SECONDS.toMillis(2);
+	static final long BACKOFF_MAX_MS = TimeUnit.SECONDS.toMillis(30);
+	/** A failed request is tried again once after this long before backing off. */
+	static final long RETRY_MS = 300;
 	/** At most this many players remembered (a long session on a big server). */
 	static final int MAX_PLAYERS = 5000;
 
@@ -95,6 +98,8 @@ final class Looks {
 	private final LinkedBlockingQueue<UUID> queue = new LinkedBlockingQueue<UUID>();
 	private volatile long backoffUntil;
 	private int failures;
+	/** Said once: the players looked up have offline-mode UUIDs. */
+	private boolean offlineNoted;
 	private Thread worker;
 	/** Off in tests, which run {@link #runOnce} themselves. */
 	private final boolean startWorkers;
@@ -223,7 +228,7 @@ final class Looks {
 		long now = clock.now();
 		Map<UUID, Look> found;
 		try {
-			found = source.fetch(batch);
+			found = fetchWithRetry(batch, block);
 			failures = 0;
 		} catch (Throwable e) {
 			int n = Math.min(failures++, 4);
@@ -238,7 +243,11 @@ final class Looks {
 			return;
 		}
 		int withLook = 0;
+		int offline = 0;
 		for (UUID player : batch) {
+			if (player.version() == 3) {
+				offline++;
+			}
 			Look look = found.get(player);
 			if (look == null) {
 				look = Look.NONE;
@@ -259,7 +268,39 @@ final class Looks {
 			}
 			finish(slot);
 		}
-		Log.player("looked up " + batch.size() + " player(s) on the Arctic server, " + withLook + " with an Arctic look");
+		Log.player("looked up " + batch.size() + " player(s) on the Arctic server (HTTP 200, " + found.size() + " in the reply), "
+				+ withLook + " with an Arctic look" + (offline > 0 ? "; " + offline + " with an offline-mode UUID" : ""));
+		if (offline > 0 && withLook < batch.size() && !offlineNoted) {
+			offlineNoted = true;
+			Log.info("this server gives players offline-mode UUIDs: Arctic knows those only for players on the Arctic Client "
+					+ "right now and for offline accounts, so most players there show their normal skins");
+		}
+	}
+
+	/** One request, tried once more after a short pause when it fails (a lost connection, a slow reply). */
+	private Map<UUID, Look> fetchWithRetry(List<UUID> batch, boolean pause) throws IOException, InterruptedException {
+		try {
+			return source.fetch(batch);
+		} catch (IOException first) {
+			if (first instanceof HttpStatusException && ((HttpStatusException) first).status < 500) {
+				throw first;
+			}
+			if (pause) {
+				Thread.sleep(RETRY_MS);
+			}
+			return source.fetch(batch);
+		}
+	}
+
+	/** The Arctic server answered, but not with 200. */
+	static final class HttpStatusException extends IOException {
+		private static final long serialVersionUID = 1L;
+		final int status;
+
+		HttpStatusException(int status) {
+			super("HTTP " + status);
+			this.status = status;
+		}
 	}
 
 	private static void finish(Slot slot) {
@@ -291,9 +332,13 @@ final class Looks {
 		}
 	}
 
-	/** The Arctic server over HTTPS, 2.5 s connect and read timeouts. */
+	/**
+	 * The Arctic server over HTTPS. Generous timeouts: lookups run in the background, and a slow
+	 * answer that comes is better than none (callers wait only as long as they chose to).
+	 */
 	static final class HttpSource implements Source {
-		static final int TIMEOUT_MS = 2500;
+		static final int CONNECT_TIMEOUT_MS = 5000;
+		static final int READ_TIMEOUT_MS = 10000;
 		private static final int MAX_REPLY = 1 << 20;
 		private final String server;
 
@@ -308,13 +353,20 @@ final class Looks {
 				ids.append(ids.length() == 0 ? "" : ",").append(compact(id));
 			}
 			HttpURLConnection c = open(server + "/v1/players?uuids=" + ids);
+			boolean reuse = false;
 			try {
-				if (c.getResponseCode() != 200) {
-					throw new IOException("HTTP " + c.getResponseCode());
+				int status = c.getResponseCode();
+				if (status != 200) {
+					throw new HttpStatusException(status);
 				}
-				return parsePlayers(new String(read(c.getInputStream(), MAX_REPLY), "UTF-8"));
+				String body = new String(read(c.getInputStream(), MAX_REPLY), "UTF-8");
+				// Read to the end and closed: the connection is kept for the next lookup (no new TLS handshake).
+				reuse = true;
+				return parsePlayers(body);
 			} finally {
-				c.disconnect();
+				if (!reuse) {
+					c.disconnect();
+				}
 			}
 		}
 
@@ -323,7 +375,7 @@ final class Looks {
 			HttpURLConnection c = open(textureUrl(server, hash));
 			try {
 				if (c.getResponseCode() != 200) {
-					throw new IOException("HTTP " + c.getResponseCode());
+					throw new HttpStatusException(c.getResponseCode());
 				}
 				// Only the PNG header is read: signature, IHDR length and type, width, height.
 				InputStream in = c.getInputStream();
@@ -344,8 +396,8 @@ final class Looks {
 
 		private static HttpURLConnection open(String url) throws IOException {
 			HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-			c.setConnectTimeout(TIMEOUT_MS);
-			c.setReadTimeout(TIMEOUT_MS);
+			c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+			c.setReadTimeout(READ_TIMEOUT_MS);
 			c.setUseCaches(false);
 			c.setInstanceFollowRedirects(false);
 			c.setRequestProperty("User-Agent", "arctic-agent/1");
@@ -387,9 +439,14 @@ final class Looks {
 
 	/** The answer of {@code /v1/players}: compact UUID → {skin, model, cape, arctic, …}. Anything malformed is no look. */
 	static Map<UUID, Look> parsePlayers(String json) throws IOException {
-		Object root = Json.parse(json);
+		Object root;
+		try {
+			root = Json.parse(json);
+		} catch (IOException e) {
+			throw new IOException("reply is not JSON (" + json.length() + " chars): " + e.getMessage());
+		}
 		if (!(root instanceof Map)) {
-			throw new IOException("not a player list");
+			throw new IOException("reply is not a player list (" + json.length() + " chars)");
 		}
 		Map<UUID, Look> out = new HashMap<UUID, Look>();
 		for (Map.Entry<?, ?> e : ((Map<?, ?>) root).entrySet()) {

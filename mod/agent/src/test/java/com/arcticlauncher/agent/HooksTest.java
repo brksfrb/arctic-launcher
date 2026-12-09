@@ -61,6 +61,23 @@ class HooksTest {
 	}
 
 	@Test
+	void theAccountIsLookedUpByItsOwnUuidUnderAnOfflineModeUuid() {
+		UUID premium = UUID.fromString("15ca04c0-1037-40f1-bb70-0438e7761362");
+		UUID offline = UUID.nameUUIDFromBytes("OfflinePlayer:brksfrb2".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		Looks looks = new Looks(new TestSupport.FakeSource(), Looks.SYSTEM_CLOCK, false);
+		Hooks hooks = new Hooks(looks, TestSupport.SERVER, null, premium, "brksfrb2");
+		assertEquals(premium, hooks.lookupId(premium, "brksfrb2"));
+		assertEquals(id, hooks.lookupId(id, "Steve"), "other players keep their UUID");
+		assertEquals(offline, hooks.lookupId(offline, null), "not known as the account yet");
+		assertEquals(premium, hooks.lookupId(offline, "brksfrb2"));
+		assertEquals(premium, hooks.lookupId(offline, "BRKSFRB2"), "names are case-insensitive");
+		assertEquals(premium, hooks.lookupId(offline, null), "remembered (textures without a name)");
+		Hooks unknown = new Hooks(looks, TestSupport.SERVER);
+		assertEquals(offline, unknown.lookupId(offline, "brksfrb2"), "the launcher didn't say");
+		assertNull(hooks.lookupId(null, "brksfrb2"));
+	}
+
+	@Test
 	void skinLoaderThreadsMayWaitTheGameThreadsNever() throws Exception {
 		final Hooks hooks = new Hooks(new Looks(new TestSupport.FakeSource(), Looks.SYSTEM_CLOCK, false), TestSupport.SERVER);
 		for (String name : new String[] {"Render thread", "Client thread", "Server thread", "Netty Client IO #3"}) {
