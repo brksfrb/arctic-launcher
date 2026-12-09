@@ -238,5 +238,8 @@
   "settings.checked_files_the_old_folder_was_removed": "Checked {n} files ({size}). The old folder was removed.",
   "settings.n_newer_settings_files_saved_in_old_state_backup": "{n} newer settings files from the old folder were saved in {to}/old-state-backup.",
   "settings.moved_to_old_folder_kept": "Moved to {to}; old folder kept",
-  "settings.kept_because_your_files_are_safe_in_both": "Kept {old} because {reason}. Your files are safe in both places."
+  "settings.kept_because_your_files_are_safe_in_both": "Kept {old} because {reason}. Your files are safe in both places.",
+  "settings.troubleshooting": "Advanced and troubleshooting",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic skins, capes and icon on non-Arctic instances",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge and Quilt instances show Arctic players' skins, capes and the Arctic icon. Turn off if another skin mod misbehaves."
 }

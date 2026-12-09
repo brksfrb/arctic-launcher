@@ -1109,6 +1109,26 @@ impl StepTimer {
 }
 
 /// Imports and shares keep the chosen Quilt loader; check its actual compatibility at launch.
+/// ArcticAgent for a game without the Arctic Client (see [`crate::arctic_agent`]): none for
+/// "Pure vanilla" instances, the built-in Arctic instance, or when the client's own agent is
+/// attached or the client is in the mods folder.
+fn agent_flags(
+    instance: &Instance,
+    game_dir: &Path,
+    cache: &Path,
+    looks: bool,
+    client_agent: bool,
+) -> Vec<String> {
+    if instance.pure_vanilla {
+        log::info!("Pure vanilla: starting without ArcticAgent");
+        return Vec::new();
+    }
+    if client_agent || instance.builtin {
+        return Vec::new();
+    }
+    crate::arctic_agent::flags(cache, game_dir, looks)
+}
+
 fn arctic_mod_fits(
     dirs: &DataDirs,
     game: &str,
@@ -1375,8 +1395,10 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         substitute(template, &vars)
     });
     // The Arctic Client loads the classes a start needs ahead of the game on other cores
-    // (see startup_cache); it must be there to do it.
+    // (see startup_cache); it must be there to do it. Games without the client get ArcticAgent
+    // (Arctic skins, capes and icon), and "Pure vanilla" ones no agent at all.
     let preload_flags = match inst.version.java_version.as_ref() {
+        _ if req.instance.pure_vanilla => Vec::new(),
         Some(java)
             if req.instance.arctic_mod
                 && arctic_mod::agent_allowed(req.instance.loader.kind(), &req.version.id) =>
@@ -1391,6 +1413,13 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         }
         _ => Vec::new(),
     };
+    let agent_flags = agent_flags(
+        req.instance,
+        &inst.game_dir,
+        &req.dirs.cache(),
+        settings.arctic_looks_elsewhere,
+        !preload_flags.is_empty(),
+    );
     // Quoted values stay one argument (`-Dx="1.8.9 Forge"`). A leftover word is not passed on:
     // Java would take it as the main class.
     let user_args = split_jvm_args(&settings.extra_jvm_args)
@@ -1499,6 +1528,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
                     .then(|| game_window::CLIENT_FLAG.to_owned()),
             )
             .chain(preload_flags)
+            .chain(agent_flags)
             .chain(truststore::flags(
                 req.dirs,
                 inst.version
@@ -1930,6 +1960,117 @@ mod tests {
         let summary = plan.java_summary();
         assert!(summary.contains(args::CUSTOM_MAX_HEAP_SOURCE));
         assert_eq!(crate::crash::max_memory_mb(&summary), Some(3584));
+    }
+
+    /// The JVM flags of a 1.8.9 start of `instance` with `settings`.
+    fn jvm_args_for(instance: &Instance, settings: &Settings) -> (tempfile::TempDir, Vec<String>) {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let account = Account {
+            id: "test".into(),
+            username: "Test".into(),
+            uuid: "0".into(),
+            kind: crate::auth::AccountKind::Offline,
+        };
+        let version = VersionEntry {
+            id: "1.8.9".into(),
+            kind: crate::versions::VersionKind::Release,
+            url: String::new(),
+            release_time: String::new(),
+            sha1: String::new(),
+        };
+        let game_dir = temp.path().join("game");
+        fs::create_dir_all(&game_dir).unwrap();
+        let inst = Installation {
+            version: serde_json::from_str(
+                r#"{"id":"1.8.9","mainClass":"M","javaVersion":{"component":"jre-legacy","majorVersion":8},"arguments":{"jvm":["-cp","${classpath}"]}}"#,
+            )
+            .unwrap(),
+            java: "java".into(),
+            game_dir,
+            classpath: Vec::new(),
+            natives_dir: temp.path().into(),
+            game_assets: temp.path().into(),
+            asset_index: String::new(),
+            logging: None,
+            later: None,
+        };
+        let args = plan(
+            &LaunchRequest {
+                dirs: &dirs,
+                version: &version,
+                instance,
+                account: &account,
+                settings,
+                bridge: None,
+                copy: 0,
+                quick_play: None,
+            },
+            &inst,
+        )
+        .args;
+        (temp, args)
+    }
+
+    fn agents(args: &[String]) -> Vec<&String> {
+        args.iter()
+            .filter(|a| a.starts_with("-javaagent:"))
+            .collect()
+    }
+
+    #[test]
+    fn games_without_the_client_get_arctic_agent_unless_pure_vanilla() {
+        let vanilla = Instance {
+            builtin: false,
+            arctic_mod: false,
+            performance: false,
+            ..Instance::arctic_default()
+        };
+        let settings = Settings::default();
+        let (_temp, args) = jvm_args_for(&vanilla, &settings);
+        let attached = agents(&args);
+        assert_eq!(attached.len(), 1, "{args:?}");
+        assert!(attached[0].contains("arctic-agent-"), "{attached:?}");
+        assert!(!attached[0].contains("looks=off"), "{attached:?}");
+
+        let off = Settings {
+            arctic_looks_elsewhere: false,
+            ..Settings::default()
+        };
+        let (_temp, args) = jvm_args_for(&vanilla, &off);
+        assert!(agents(&args)[0].ends_with("=looks=off"), "{args:?}");
+
+        let pure = Instance {
+            pure_vanilla: true,
+            ..vanilla.clone()
+        };
+        let (_temp, args) = jvm_args_for(&pure, &settings);
+        assert!(
+            agents(&args).is_empty(),
+            "Pure vanilla: no agent at all: {args:?}"
+        );
+
+        let (_temp, args) = jvm_args_for(&Instance::arctic_default(), &settings);
+        assert!(
+            agents(&args).is_empty(),
+            "the Arctic instance has the client: {args:?}"
+        );
+    }
+
+    #[test]
+    fn old_instance_files_load_without_pure_vanilla() {
+        let old = r#"{"id":"x","name":"X","loader":{"type":"vanilla"},"version":"1.8.9"}"#;
+        assert!(!serde_json::from_str::<Instance>(old).unwrap().pure_vanilla);
+        let mut instance = Instance {
+            builtin: false,
+            ..Instance::arctic_default()
+        };
+        let json = serde_json::to_string(&instance).unwrap();
+        assert!(!json.contains("pure_vanilla"), "left out while off: {json}");
+        instance.pure_vanilla = true;
+        let back: Instance =
+            serde_json::from_str(&serde_json::to_string(&instance).unwrap()).unwrap();
+        assert!(back.pure_vanilla);
     }
 
     #[test]

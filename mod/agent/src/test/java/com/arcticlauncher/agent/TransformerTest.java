@@ -1,0 +1,225 @@
+package com.arcticlauncher.agent;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.lang.reflect.Method;
+import java.util.Map;
+import java.util.UUID;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
+
+import com.mojang.authlib.FakeSessionService;
+import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.SignatureState;
+import com.mojang.authlib.minecraft.MinecraftProfileTexture;
+import com.mojang.authlib.minecraft.MinecraftProfileTextures;
+import com.mojang.authlib.properties.Property;
+
+import net.minecraft.fake.Component;
+import net.minecraft.fake.FontRenderer;
+import net.minecraft.fake.Player;
+import net.minecraft.fake.StringTag;
+
+class TransformerTest {
+	private final TestSupport.ManualClock clock = new TestSupport.ManualClock();
+	private final TestSupport.FakeSource source = new TestSupport.FakeSource();
+	private final Looks looks = new Looks(source, clock, false);
+	private final Transformer transformer = new Transformer();
+	private final GameProfile arctic = new GameProfile(UUID.randomUUID(), "Frosty");
+	private final GameProfile mojangArctic = new GameProfile(UUID.randomUUID(), "mojangFrosty");
+	private final GameProfile capeOnly = new GameProfile(UUID.randomUUID(), "mojangCaped");
+	private final GameProfile plain = new GameProfile(UUID.randomUUID(), "mojangPlain");
+	private final GameProfile offline = new GameProfile(UUID.randomUUID(), "Nobody");
+	private Hooks hooks;
+
+	@BeforeEach
+	void setUp() throws Exception {
+		Agent.reset();
+		source.looks.put(arctic.getId(), new Looks.Look(TestSupport.SKIN, true, TestSupport.CAPE, true));
+		source.looks.put(mojangArctic.getId(), new Looks.Look(TestSupport.SKIN, false, null, false));
+		source.looks.put(capeOnly.getId(), new Looks.Look(null, false, TestSupport.CAPE, false));
+		hooks = new Hooks(looks, TestSupport.SERVER);
+		Hooks.install(hooks);
+		for (GameProfile p : new GameProfile[] {arctic, mojangArctic, capeOnly, plain, offline}) {
+			looks.peek(p.getId());
+		}
+		looks.runOnce(false);
+	}
+
+	@AfterEach
+	void tearDown() {
+		Agent.reset();
+	}
+
+	private Object session() throws Exception {
+		byte[] in = TestSupport.classBytes(FakeSessionService.class);
+		byte[] out = transformer.transform(null, "com/mojang/authlib/FakeSessionService", null, null, in);
+		assertNotNull(out, "the session service is patched");
+		return TestSupport.define(FakeSessionService.class.getName(), out).getConstructor().newInstance();
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<MinecraftProfileTexture.Type, MinecraftProfileTexture> textures(Object s, GameProfile p) throws Exception {
+		return (Map<MinecraftProfileTexture.Type, MinecraftProfileTexture>) s.getClass()
+				.getMethod("getTextures", GameProfile.class, boolean.class).invoke(s, p, true);
+	}
+
+	@Test
+	void oldAuthlibGetsArcticSkinAndCape() throws Exception {
+		Object s = session();
+		Map<MinecraftProfileTexture.Type, MinecraftProfileTexture> t = textures(s, arctic);
+		assertEquals(TestSupport.SERVER + "/v1/textures/" + TestSupport.SKIN + ".png", t.get(MinecraftProfileTexture.Type.SKIN).getUrl());
+		assertEquals("slim", t.get(MinecraftProfileTexture.Type.SKIN).getMetadata("model"));
+		assertEquals(TestSupport.SERVER + "/v1/textures/" + TestSupport.CAPE + ".png", t.get(MinecraftProfileTexture.Type.CAPE).getUrl());
+	}
+
+	@Test
+	void capesAndSkinsFallBackToMojangOnTheirOwn() throws Exception {
+		Object s = session();
+		Map<MinecraftProfileTexture.Type, MinecraftProfileTexture> skinOnly = textures(s, mojangArctic);
+		assertTrue(skinOnly.get(MinecraftProfileTexture.Type.SKIN).getUrl().contains(TestSupport.SKIN));
+		assertNull(skinOnly.get(MinecraftProfileTexture.Type.SKIN).getMetadata("model"), "classic");
+		assertEquals(FakeSessionService.MOJANG_CAPE, skinOnly.get(MinecraftProfileTexture.Type.CAPE).getUrl());
+		Map<MinecraftProfileTexture.Type, MinecraftProfileTexture> cape = textures(s, capeOnly);
+		assertEquals(FakeSessionService.MOJANG_SKIN, cape.get(MinecraftProfileTexture.Type.SKIN).getUrl());
+		assertTrue(cape.get(MinecraftProfileTexture.Type.CAPE).getUrl().contains(TestSupport.CAPE));
+		Map<MinecraftProfileTexture.Type, MinecraftProfileTexture> none = textures(s, plain);
+		assertEquals(FakeSessionService.MOJANG_SKIN, none.get(MinecraftProfileTexture.Type.SKIN).getUrl());
+		assertTrue(textures(s, offline).isEmpty());
+	}
+
+	@Test
+	void newAuthlibGetsArcticTexturesSignedForAnOfflineProfile() throws Exception {
+		Object s = session();
+		Method packed = s.getClass().getMethod("getPackedTextures", GameProfile.class);
+		Method unpack = s.getClass().getMethod("unpackTextures", Property.class);
+		Property standIn = (Property) packed.invoke(s, arctic);
+		assertNotNull(standIn, "a stand-in so the textures are unpacked off the render thread");
+		assertNull(standIn.signature());
+		MinecraftProfileTextures t = (MinecraftProfileTextures) unpack.invoke(s, standIn);
+		assertTrue(t.skin().getUrl().contains(TestSupport.SKIN));
+		assertEquals("slim", t.skin().getMetadata("model"));
+		assertTrue(t.cape().getUrl().contains(TestSupport.CAPE));
+		assertEquals(SignatureState.SIGNED, t.signatureState());
+		assertNull(packed.invoke(s, offline), "no stand-in for a player Arctic has nothing for");
+	}
+
+	@Test
+	void newAuthlibKeepsMojangsSignedCapeNextToAnArcticSkin() throws Exception {
+		Object s = session();
+		Property mojang = (Property) s.getClass().getMethod("getPackedTextures", GameProfile.class).invoke(s, mojangArctic);
+		assertEquals("signed-by-mojang", mojang.signature(), "Mojang's property itself is untouched");
+		MinecraftProfileTextures t = (MinecraftProfileTextures) s.getClass().getMethod("unpackTextures", Property.class).invoke(s, mojang);
+		assertTrue(t.skin().getUrl().contains(TestSupport.SKIN));
+		assertEquals(FakeSessionService.MOJANG_CAPE, t.cape().getUrl());
+		assertEquals(SignatureState.SIGNED, t.signatureState());
+	}
+
+	@Test
+	void texturesThatFailedTheirSignatureAreNotPassedOffAsSigned() throws Exception {
+		Object s = session();
+		String json = "{\"profileId\":\"" + Looks.compact(mojangArctic.getId()) + "\"}";
+		Property forged = new Property("textures", java.util.Base64.getEncoder().encodeToString(json.getBytes()), "forged");
+		MinecraftProfileTextures t = (MinecraftProfileTextures) s.getClass().getMethod("unpackTextures", Property.class).invoke(s, forged);
+		assertTrue(t.skin().getUrl().contains(TestSupport.SKIN), "Arctic's own skin");
+		assertNull(t.cape(), "the unverified cape is dropped");
+		Property plainForged = new Property("textures", java.util.Base64.getEncoder().encodeToString(
+				("{\"profileId\":\"" + Looks.compact(plain.getId()) + "\"}").getBytes()), "forged");
+		MinecraftProfileTextures untouched = (MinecraftProfileTextures) s.getClass().getMethod("unpackTextures", Property.class).invoke(s, plainForged);
+		assertEquals(SignatureState.INVALID, untouched.signatureState(), "players without Arctic looks keep authlib's verdict");
+	}
+
+	@Test
+	void loginIsNeverChanged() throws Exception {
+		byte[] in = TestSupport.classBytes(FakeSessionService.class);
+		byte[] out = transformer.transform(null, "com/mojang/authlib/FakeSessionService", null, null, in);
+		assertArrayEquals(code(in, "joinServer"), code(out, "joinServer"));
+	}
+
+	@Test
+	void stoppedAgentsChangeNothing() throws Exception {
+		Object s = session();
+		Agent.stop("test");
+		assertEquals(FakeSessionService.MOJANG_SKIN, textures(s, capeOnly).get(MinecraftProfileTexture.Type.SKIN).getUrl());
+		assertTrue(textures(s, arctic).isEmpty());
+	}
+
+	@Test
+	void foreignSkinModsStopTheAgent() {
+		transformer.transform(null, "customskinloader/CustomSkinLoader", null, null, new byte[] {1});
+		assertTrue(!Agent.active());
+	}
+
+	@Test
+	void arcticPlayersNamesGetTheIconOnTheRenderThreadOnly() throws Exception {
+		byte[] out = transformer.transform(null, "net/minecraft/fake/Player", null, null, TestSupport.classBytes(Player.class));
+		assertNotNull(out);
+		final Class<?> c = TestSupport.define(Player.class.getName(), out);
+		final Object frosty = c.getConstructor(GameProfile.class).newInstance(arctic);
+		final Object other = c.getConstructor(GameProfile.class).newInstance(mojangArctic);
+		String drawn = TestSupport.onThread("Render thread", () -> ((Component) c.getMethod("getName").invoke(frosty)).text());
+		assertEquals(Hooks.ICON + "Frosty", drawn);
+		assertEquals(Hooks.ICON + "Frosty", TestSupport.onThread("Render thread",
+				() -> ((Component) c.getMethod("getOldName").invoke(frosty)).text()), "1.13-1.18 text components");
+		assertEquals("mojangFrosty", TestSupport.onThread("Render thread",
+				() -> ((Component) c.getMethod("getName").invoke(other)).text()), "only players on Arctic");
+		assertEquals("Frosty", TestSupport.onThread("Server thread",
+				() -> ((Component) c.getMethod("getName").invoke(frosty)).text()), "the integrated server sends names out");
+		assertEquals("Frosty", TestSupport.onThread("Render thread",
+				() -> ((StringTag) c.getMethod("skullOwner").invoke(frosty)).value), "NBT goes to the server");
+		assertEquals("Frosty", TestSupport.onThread("Render thread", () -> (String) c.getMethod("scoreboardName").invoke(frosty)));
+	}
+
+	@Test
+	void theOldFontRendererDrawsTheIconBeforeArcticNames() throws Exception {
+		byte[] out = transformer.transform(null, "net/minecraft/fake/FontRenderer", null, null, TestSupport.classBytes(FontRenderer.class));
+		assertNotNull(out);
+		final Class<?> c = TestSupport.define(FontRenderer.class.getName(), out);
+		final Object font = c.getConstructor().newInstance();
+		final Method draw = c.getMethod("drawString", String.class, float.class, float.class, int.class, boolean.class);
+		final Method width = c.getMethod("getStringWidth", String.class);
+		hooks.names.put("Frosty", arctic.getId());
+		hooks.names.put("mojangFrosty", mojangArctic.getId());
+		TestSupport.onThread("Render thread", () -> draw.invoke(font, "§4[Admin] Frosty§r", 0f, 0f, -1, true));
+		assertEquals(Hooks.ICON + "§4[Admin] Frosty§r", c.getField("lastDrawn").get(font));
+		assertEquals((Hooks.ICON + "Frosty").length(), (int) TestSupport.onThread("Render thread", () -> (Integer) width.invoke(font, "Frosty")),
+				"measured with the icon, so backgrounds and columns fit");
+		TestSupport.onThread("Render thread", () -> draw.invoke(font, "mojangFrosty", 0f, 0f, -1, true));
+		assertEquals("mojangFrosty", c.getField("lastDrawn").get(font));
+		TestSupport.onThread("Render thread", () -> draw.invoke(font, "<Frosty> hi", 0f, 0f, -1, true));
+		assertEquals("<Frosty> hi", c.getField("lastDrawn").get(font));
+		TestSupport.onThread("Render thread", () -> draw.invoke(font, Hooks.ICON + "Frosty", 0f, 0f, -1, true));
+		assertEquals(Hooks.ICON + "Frosty", c.getField("lastDrawn").get(font), "never twice");
+	}
+
+	@Test
+	void classesWithoutHookPointsAreLeftAlone() throws Exception {
+		assertNull(transformer.transform(null, "net/minecraft/fake/StringTag", null, null, TestSupport.classBytes(StringTag.class)));
+		assertNull(transformer.transform(null, "com/mojang/authlib/GameProfile", null, null, TestSupport.classBytes(GameProfile.class)));
+		assertNull(transformer.transform(null, "org/example/Thing", null, null, TestSupport.classBytes(Player.class)), "mods' classes");
+		assertNull(transformer.transform(null, "net/minecraft/Broken", null, null, new byte[] {1, 2, 3}), "unreadable: unchanged");
+	}
+
+	private static byte[] code(byte[] cls, String method) {
+		ClassNode cn = new ClassNode();
+		new ClassReader(cls).accept(cn, ClassReader.SKIP_DEBUG);
+		for (MethodNode m : cn.methods) {
+			if (m.name.equals(method)) {
+				org.objectweb.asm.ClassWriter w = new org.objectweb.asm.ClassWriter(0);
+				w.visit(52, 0, "X", null, "java/lang/Object", null);
+				m.accept(w);
+				return w.toByteArray();
+			}
+		}
+		throw new AssertionError(method);
+	}
+}

@@ -132,6 +132,9 @@ pub struct Settings {
     pub quick_tips: bool,
     /// Games start with the Arctic Client (the mod). Off: no instance gets it, whatever its own switch says.
     pub play_with_client: bool,
+    /// Instances without the Arctic Client (Vanilla, Fabric, Forge, NeoForge, Quilt) show Arctic
+    /// skins, plain capes and the Arctic icon through ArcticAgent (see `arctic_agent`).
+    pub arctic_looks_elsewhere: bool,
     /// How big the launcher's interface is, in percent on top of the system's display scaling;
     /// 0 is Auto (a little smaller on crowded screens, see arctic-app's zoom.rs).
     pub interface_size: u16,
@@ -353,6 +356,7 @@ impl Default for Settings {
             show_sponsor: true,
             quick_tips: true,
             play_with_client: true,
+            arctic_looks_elsewhere: true,
             interface_size: 0,
             high_performance_gpu: true,
             voice: VoiceSettings::default(),
@@ -552,6 +556,8 @@ mod tests {
         );
         let off: Settings = serde_json::from_str(r#"{"play_with_client": false}"#).unwrap();
         assert!(!off.play_with_client);
+        // Settings saved before the switch existed keep Arctic looks on other instances on.
+        assert!(off.arctic_looks_elsewhere);
     }
 
     #[test]

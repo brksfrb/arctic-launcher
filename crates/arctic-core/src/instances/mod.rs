@@ -177,6 +177,10 @@ pub struct Instance {
     /// is `arctic`, or `vanilla` for one converted from the old default (see [`builtin`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builtin: bool,
+    /// "Pure vanilla": the game starts without ArcticAgent (no Arctic skins, capes or icon, no
+    /// class-loading agent). For speedruns and testing against the untouched game.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pure_vanilla: bool,
 }
 
 fn enabled() -> bool {
@@ -202,6 +206,7 @@ impl Instance {
             own_settings: false,
             game_folder: None,
             builtin: true,
+            pure_vanilla: false,
         }
     }
 
@@ -332,6 +337,7 @@ pub fn create(dirs: &DataDirs, name: &str, game_version: &str, loader: Loader) -
         own_settings: false,
         game_folder: None,
         builtin: false,
+        pure_vanilla: false,
     }
     .normalized();
     let mods = instance.game_dir(dirs).join("mods");

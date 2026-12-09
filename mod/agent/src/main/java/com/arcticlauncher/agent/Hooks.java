@@ -1,0 +1,535 @@
+package com.arcticlauncher.agent;
+
+import java.io.DataOutput;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Method;
+import java.nio.charset.Charset;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+
+/**
+ * What the patched game code calls. The patches reach these through {@link System#getProperties()}
+ * and {@code java.util.function} types only, which every class loader sees (Fabric's, Forge's and
+ * LaunchWrapper's keep the agent's own classes out of sight).
+ *
+ * <p>Every hook gives back what it was given when anything goes wrong, when the agent was stopped,
+ * or when the player has no Arctic look.
+ */
+final class Hooks {
+	/** authlib 1.5-5 {@code getTextures(GameProfile, boolean)}: (result map, profile) → map. */
+	static final String TEXTURES = "arctic.agent.hook.textures";
+	/** authlib 6+ {@code getPackedTextures(GameProfile)}: (result property, profile) → property. */
+	static final String PACKED = "arctic.agent.hook.packed";
+	/** authlib 6+ {@code unpackTextures(Property)}: (result textures, property) → textures. */
+	static final String UNPACK = "arctic.agent.hook.unpack";
+	/** 1.13+ a player name made into chat text: (profile, text class) → name. */
+	static final String NAME = "arctic.agent.hook.name";
+	/** 1.8.9-1.12.2 font renderer: string → string. */
+	static final String TEXT = "arctic.agent.hook.text";
+
+	/** The longest a skin loader thread waits for the Arctic server. */
+	static final long WAIT_MS = 2500;
+	/** Aqua snowflake (U+2744, in every version's Unicode font), then the name's own style again. */
+	static final String ICON = "§b❄§r ";
+	static final char SNOWFLAKE = '❄';
+	private static final int MAX_REMEMBERED = 5000;
+	private static final Charset UTF_8 = Charset.forName("UTF-8");
+
+	private final Looks looks;
+	private final String server;
+	/** Java 8 games: textures through 127.0.0.1 (see {@link LocalTextures}); null otherwise. */
+	private final LocalTextures local;
+	/** Names seen in profiles → their UUID (the old font hook only sees text). */
+	final ConcurrentHashMap<String, UUID> names = new ConcurrentHashMap<String, UUID>();
+	/** Packed textures values → the profile they came with (servers copy other players' signed textures). */
+	private final ConcurrentHashMap<String, UUID> owners = new ConcurrentHashMap<String, UUID>();
+	private final Set<UUID> reported = java.util.Collections.newSetFromMap(new ConcurrentHashMap<UUID, Boolean>());
+	private final ConcurrentHashMap<Class<?>, Boolean> textClasses = new ConcurrentHashMap<Class<?>, Boolean>();
+	private final ConcurrentHashMap<ClassLoader, Authlib> authlibs = new ConcurrentHashMap<ClassLoader, Authlib>();
+
+	Hooks(Looks looks, String server) {
+		this(looks, server, null);
+	}
+
+	Hooks(Looks looks, String server, LocalTextures local) {
+		this.looks = looks;
+		this.server = server;
+		this.local = local;
+	}
+
+	/** Where the game downloads a texture from. */
+	String textureUrl(String hash) {
+		return local != null ? local.url(hash) : Looks.textureUrl(server, hash);
+	}
+
+	static void install(final Hooks h) {
+		Properties p = System.getProperties();
+		p.put(TEXTURES, new BiFunction<Object, Object, Object>() {
+			@Override
+			public Object apply(Object result, Object profile) {
+				return h.textures(result, profile);
+			}
+		});
+		p.put(PACKED, new BiFunction<Object, Object, Object>() {
+			@Override
+			public Object apply(Object result, Object profile) {
+				return h.packed(result, profile);
+			}
+		});
+		p.put(UNPACK, new BiFunction<Object, Object, Object>() {
+			@Override
+			public Object apply(Object result, Object property) {
+				return h.unpack(result, property);
+			}
+		});
+		p.put(NAME, new BiFunction<Object, Object, Object>() {
+			@Override
+			public Object apply(Object profile, Object textClass) {
+				return h.name(profile, textClass);
+			}
+		});
+		p.put(TEXT, new Function<Object, Object>() {
+			@Override
+			public Object apply(Object text) {
+				return h.text(text);
+			}
+		});
+	}
+
+	// ---- skins and capes --------------------------------------------------------------------
+
+	/** authlib 1.5-5: the textures map of a profile, Arctic's skin and cape put in. */
+	Object textures(Object result, Object profile) {
+		try {
+			if (!Agent.active() || profile == null) {
+				return result;
+			}
+			UUID id = Profiles.id(profile);
+			if (id == null) {
+				return result;
+			}
+			remember(Profiles.name(profile), id);
+			Looks.Look look = looks.get(id, mayWait() ? WAIT_MS : 0);
+			if (Log.DEBUG) {
+				Log.debug("getTextures " + id + ": " + (look == null ? "not known yet" : look.hasTextures() ? "Arctic look" : "no Arctic look"));
+			}
+			if (look == null || !look.hasTextures()) {
+				return result;
+			}
+			Authlib a = authlib(profile.getClass().getClassLoader());
+			Map<Object, Object> out = new HashMap<Object, Object>();
+			if (result instanceof Map) {
+				out.putAll((Map<?, ?>) result);
+			}
+			if (look.skin != null) {
+				out.put(a.type("SKIN"), a.texture(textureUrl(look.skin), look.slim));
+			}
+			if (look.cape != null) {
+				out.put(a.type("CAPE"), a.texture(textureUrl(look.cape), false));
+			}
+			report(id, look);
+			return out;
+		} catch (Throwable t) {
+			Log.problem("textures: " + t);
+			return result;
+		}
+	}
+
+	/**
+	 * authlib 6+: the packed textures of a profile. A profile without any (offline accounts and
+	 * servers) gets an unsigned, empty stand-in while Arctic may have a look for it, so that
+	 * {@link #unpack} runs for it on the skin loader's thread.
+	 */
+	Object packed(Object result, Object profile) {
+		try {
+			if (!Agent.active() || profile == null) {
+				return result;
+			}
+			UUID id = Profiles.id(profile);
+			if (id == null) {
+				return result;
+			}
+			String name = Profiles.name(profile);
+			remember(name, id);
+			Looks.Look look = looks.peek(id);
+			if (Log.DEBUG) {
+				Log.debug("getPackedTextures " + id + ": " + (result != null ? "has textures" : "none") + ", "
+						+ (look == null ? "not known yet" : look.hasTextures() ? "Arctic look" : "no Arctic look"));
+			}
+			if (result != null) {
+				String value = Profiles.value(result);
+				if (value != null) {
+					if (owners.size() >= MAX_REMEMBERED) {
+						owners.clear();
+					}
+					owners.put(value, id);
+				}
+				return result;
+			}
+			if (serverThread() || look != null && !look.hasTextures()) {
+				return result;
+			}
+			Authlib a = authlib(profile.getClass().getClassLoader());
+			return a.property("textures", Base64.getEncoder().encodeToString(standIn(id, name).getBytes(UTF_8)));
+		} catch (Throwable t) {
+			Log.problem("packed textures: " + t);
+			return result;
+		}
+	}
+
+	/**
+	 * authlib 6+: textures unpacked (signature and URLs checked by authlib) with Arctic's skin and
+	 * cape put in. Arctic's own textures count as signed; anything authlib did not find signed is
+	 * dropped when Arctic's are added, so nothing else is passed off as signed.
+	 */
+	Object unpack(Object result, Object property) {
+		try {
+			if (!Agent.active() || result == null || property == null) {
+				return result;
+			}
+			String value = Profiles.value(property);
+			UUID id = value == null ? null : owners.get(value);
+			if (id == null) {
+				id = payloadProfile(value);
+			}
+			if (id == null) {
+				return result;
+			}
+			Looks.Look look = looks.get(id, mayWait() ? WAIT_MS : 0);
+			if (Log.DEBUG) {
+				Log.debug("unpackTextures " + id + ": " + (look == null ? "not known yet" : look.hasTextures() ? "Arctic look" : "no Arctic look"));
+			}
+			if (look == null || !look.hasTextures()) {
+				return result;
+			}
+			Authlib a = authlib(result.getClass().getClassLoader());
+			boolean signed = a.signed.equals(a.state.invoke(result));
+			Object skin = signed ? a.skin.invoke(result) : null;
+			Object cape = signed ? a.cape.invoke(result) : null;
+			Object elytra = signed ? a.elytra.invoke(result) : null;
+			if (look.skin != null) {
+				skin = a.texture(textureUrl(look.skin), look.slim);
+			}
+			if (look.cape != null) {
+				cape = a.texture(textureUrl(look.cape), false);
+			}
+			report(id, look);
+			return a.textures.newInstance(skin, cape, elytra, a.signed);
+		} catch (Throwable t) {
+			Log.problem("unpack textures: " + t);
+			return result;
+		}
+	}
+
+	/** A textures payload with no textures, saying whose it is (read back by {@link #payloadProfile}). */
+	static String standIn(UUID id, String name) {
+		StringBuilder json = new StringBuilder("{\"timestamp\":0,\"profileId\":\"").append(Looks.compact(id)).append('"');
+		if (name != null) {
+			json.append(",\"profileName\":\"");
+			for (int i = 0; i < name.length(); i++) {
+				char c = name.charAt(i);
+				if (c == '"' || c == '\\') {
+					json.append('\\').append(c);
+				} else if (c < 0x20) {
+					json.append(String.format("\\u%04x", (int) c));
+				} else {
+					json.append(c);
+				}
+			}
+			json.append('"');
+		}
+		return json.append(",\"textures\":{}}").toString();
+	}
+
+	/** The profile id inside a packed textures value, or null. */
+	static UUID payloadProfile(String value) {
+		if (value == null || value.length() > 64 * 1024) {
+			return null;
+		}
+		try {
+			Object payload = Json.parse(new String(Base64.getDecoder().decode(value), UTF_8));
+			if (payload instanceof Map) {
+				Object id = ((Map<?, ?>) payload).get("profileId");
+				return id instanceof String ? Looks.uuid((String) id) : null;
+			}
+		} catch (Exception e) {
+			// Not a payload: nothing to add.
+		}
+		return null;
+	}
+
+	private void report(UUID id, Looks.Look look) {
+		if (reported.size() < MAX_REMEMBERED && reported.add(id)) {
+			Log.player("using Arctic " + (look.skin != null ? "skin" : "") + (look.skin != null && look.cape != null ? " and " : "")
+					+ (look.cape != null ? "cape" : "") + " for " + id);
+		}
+	}
+
+	// ---- the Arctic icon ----------------------------------------------------------------------
+
+	/** 1.13+: a player's name as it goes into chat text; the icon in front for Arctic players, on the render thread only. */
+	Object name(Object profile, Object textClass) {
+		String name = null;
+		try {
+			name = Profiles.name(profile);
+			if (name == null || !Agent.active() || !onRenderThread() || !(textClass instanceof Class)
+					|| !isTextClass((Class<?>) textClass)) {
+				return name;
+			}
+			UUID id = Profiles.id(profile);
+			remember(name, id);
+			Looks.Look look = looks.peek(id);
+			return look != null && look.arctic ? ICON + name : name;
+		} catch (Throwable t) {
+			return name;
+		}
+	}
+
+	/** 1.8.9-1.12.2: a string about to be measured or drawn; the icon in front if it's an Arctic player's name. */
+	Object text(Object text) {
+		try {
+			if (!(text instanceof String) || names.isEmpty() || !Agent.active()) {
+				return text;
+			}
+			String s = (String) text;
+			if (s.length() > 64 || s.indexOf(SNOWFLAKE) >= 0 || !onRenderThread()) {
+				return text;
+			}
+			UUID id = match(s, names);
+			if (id == null) {
+				return text;
+			}
+			Looks.Look look = looks.peek(id);
+			return look != null && look.arctic ? ICON + s : text;
+		} catch (Throwable t) {
+			return text;
+		}
+	}
+
+	/**
+	 * The player a drawn string names: the whole string without formatting codes, or one of at most
+	 * three words of it (team prefixes and suffixes), never chat lines ({@code <name>}, {@code name:}).
+	 */
+	static UUID match(String text, Map<String, UUID> names) {
+		String plain = strip(text).trim();
+		UUID id = names.get(plain);
+		if (id != null || plain.isEmpty()) {
+			return id;
+		}
+		if (plain.indexOf(':') >= 0 || plain.indexOf('<') >= 0 || plain.indexOf('>') >= 0) {
+			return null;
+		}
+		String[] words = plain.split(" +");
+		if (words.length > 3) {
+			return null;
+		}
+		for (String w : words) {
+			id = names.get(w);
+			if (id != null) {
+				return id;
+			}
+		}
+		return null;
+	}
+
+	/** Without § formatting codes. */
+	static String strip(String s) {
+		if (s.indexOf('§') < 0) {
+			return s;
+		}
+		StringBuilder out = new StringBuilder(s.length());
+		for (int i = 0; i < s.length(); i++) {
+			char c = s.charAt(i);
+			if (c == '§') {
+				i++;
+			} else {
+				out.append(c);
+			}
+		}
+		return out.toString();
+	}
+
+	/**
+	 * Whether a class the name is handed to is chat text (it has {@code getSiblings()}), not an NBT
+	 * string (those write to a {@code DataOutput}) or anything else. Player heads picked in creative
+	 * put the name into NBT that goes to the server: that must stay the plain name.
+	 */
+	boolean isTextClass(Class<?> c) {
+		Boolean known = textClasses.get(c);
+		if (known != null) {
+			return known;
+		}
+		boolean list = false;
+		boolean nbt = false;
+		try {
+			for (Method m : c.getMethods()) {
+				Class<?>[] params = m.getParameterTypes();
+				if (params.length == 0 && m.getReturnType() == List.class) {
+					list = true;
+				}
+				for (Class<?> p : params) {
+					if (p == DataOutput.class) {
+						nbt = true;
+					}
+				}
+			}
+		} catch (Throwable t) {
+			nbt = true;
+		}
+		boolean text = list && !nbt;
+		textClasses.put(c, text);
+		if (text) {
+			Log.info("icon: player names in " + c.getName() + " get the Arctic icon (on the render thread)");
+		}
+		return text;
+	}
+
+	private void remember(String name, UUID id) {
+		if (name == null || id == null) {
+			return;
+		}
+		if (names.size() >= MAX_REMEMBERED) {
+			names.clear();
+		}
+		names.put(name, id);
+	}
+
+	// ---- threads ------------------------------------------------------------------------------
+
+	/** The game's main (render) thread: 1.14+ "Render thread", older "Client thread". */
+	static boolean onRenderThread() {
+		String n = Thread.currentThread().getName();
+		return n.equals("Render thread") || n.equals("Client thread");
+	}
+
+	private static boolean serverThread() {
+		return Thread.currentThread().getName().equals("Server thread");
+	}
+
+	/** Skin loader threads may wait a moment for the Arctic server; the render, server and network threads never. */
+	boolean mayWait() {
+		if (onRenderThread() || serverThread()) {
+			return false;
+		}
+		String n = Thread.currentThread().getName();
+		return !n.startsWith("Netty") && !n.startsWith("IO-Worker");
+	}
+
+	// ---- authlib, by reflection ---------------------------------------------------------------
+
+	private Authlib authlib(ClassLoader loader) throws Exception {
+		ClassLoader key = loader != null ? loader : ClassLoader.getSystemClassLoader();
+		Authlib a = authlibs.get(key);
+		if (a == null) {
+			a = new Authlib(key);
+			authlibs.put(key, a);
+		}
+		return a;
+	}
+
+	/** The authlib types the game has, from its own class loader (the agent links against none). */
+	static final class Authlib {
+		final ClassLoader loader;
+		final Constructor<?> texture;
+		final Class<?> property;
+		/** authlib 6+ only: */
+		Constructor<?> textures;
+		Object signed;
+		Method skin;
+		Method cape;
+		Method elytra;
+		Method state;
+
+		Authlib(ClassLoader loader) throws Exception {
+			this.loader = loader;
+			texture = Class.forName("com.mojang.authlib.minecraft.MinecraftProfileTexture", false, loader)
+					.getConstructor(String.class, Map.class);
+			property = Class.forName("com.mojang.authlib.properties.Property", false, loader);
+			try {
+				Class<?> t = Class.forName("com.mojang.authlib.minecraft.MinecraftProfileTextures", false, loader);
+				Class<?> s = Class.forName("com.mojang.authlib.SignatureState", false, loader);
+				textures = t.getConstructor(texture.getDeclaringClass(), texture.getDeclaringClass(), texture.getDeclaringClass(), s);
+				signed = s.getField("SIGNED").get(null);
+				skin = t.getMethod("skin");
+				cape = t.getMethod("cape");
+				elytra = t.getMethod("elytra");
+				state = t.getMethod("signatureState");
+			} catch (ClassNotFoundException old) {
+				// authlib 1.5-5: textures are a map.
+			}
+		}
+
+		@SuppressWarnings({"unchecked", "rawtypes"})
+		Object type(String name) throws Exception {
+			Class<?> type = Class.forName("com.mojang.authlib.minecraft.MinecraftProfileTexture$Type", false, loader);
+			return Enum.valueOf((Class) type, name);
+		}
+
+		Object texture(String url, boolean slim) throws Exception {
+			Map<String, String> metadata = null;
+			if (slim) {
+				metadata = new HashMap<String, String>();
+				metadata.put("model", "slim");
+			}
+			return texture.newInstance(url, metadata);
+		}
+
+		Object property(String name, String value) throws Exception {
+			return property.getConstructor(String.class, String.class).newInstance(name, value);
+		}
+	}
+
+	/** GameProfile and Property accessors of every authlib (getters before 1.21.9, record accessors after). */
+	static final class Profiles {
+		private static final ClassValue<Method> ID = accessor("getId", "id");
+		private static final ClassValue<Method> NAME = accessor("getName", "name");
+		private static final ClassValue<Method> VALUE = accessor("getValue", "value");
+
+		private Profiles() {}
+
+		static UUID id(Object profile) throws Exception {
+			Object id = call(ID, profile);
+			return id instanceof UUID ? (UUID) id : null;
+		}
+
+		static String name(Object profile) throws Exception {
+			Object name = call(NAME, profile);
+			return name instanceof String ? (String) name : null;
+		}
+
+		static String value(Object property) throws Exception {
+			Object value = call(VALUE, property);
+			return value instanceof String ? (String) value : null;
+		}
+
+		private static Object call(ClassValue<Method> method, Object target) throws Exception {
+			Method m = method.get(target.getClass());
+			return m == null ? null : m.invoke(target);
+		}
+
+		private static ClassValue<Method> accessor(final String getter, final String record) {
+			return new ClassValue<Method>() {
+				@Override
+				protected Method computeValue(Class<?> c) {
+					try {
+						return c.getMethod(getter);
+					} catch (NoSuchMethodException e) {
+						try {
+							return c.getMethod(record);
+						} catch (NoSuchMethodException e2) {
+							return null;
+						}
+					}
+				}
+			};
+		}
+	}
+}
