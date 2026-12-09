@@ -67,12 +67,19 @@ final class Looks {
 		final boolean slim;
 		final String cape;
 		final boolean arctic;
+		/** The badge picture ({@link BadgeArt#variant} of {@code badge_style} and {@code badge_role}). */
+		final int badge;
 
 		Look(String skin, boolean slim, String cape, boolean arctic) {
+			this(skin, slim, cape, arctic, 0);
+		}
+
+		Look(String skin, boolean slim, String cape, boolean arctic, int badge) {
 			this.skin = skin;
 			this.slim = slim;
 			this.cape = cape;
 			this.arctic = arctic;
+			this.badge = badge >= 0 && badge < BadgeArt.variants() ? badge : 0;
 		}
 
 		boolean hasTextures() {
@@ -80,7 +87,7 @@ final class Looks {
 		}
 
 		Look withoutCape() {
-			return new Look(skin, slim, null, arctic);
+			return new Look(skin, slim, null, arctic, badge);
 		}
 	}
 
@@ -437,7 +444,7 @@ final class Looks {
 		return ((b[at] & 0xffL) << 24) | ((b[at + 1] & 0xffL) << 16) | ((b[at + 2] & 0xffL) << 8) | (b[at + 3] & 0xffL);
 	}
 
-	/** The answer of {@code /v1/players}: compact UUID → {skin, model, cape, arctic, …}. Anything malformed is no look. */
+	/** The answer of {@code /v1/players}: compact UUID → {skin, model, cape, arctic, badge_style, badge_role, …}. Anything malformed is no look. */
 	static Map<UUID, Look> parsePlayers(String json) throws IOException {
 		Object root;
 		try {
@@ -459,7 +466,8 @@ final class Looks {
 			String cape = hash(o.get("cape"));
 			boolean slim = "slim".equals(o.get("model"));
 			boolean arctic = Boolean.TRUE.equals(o.get("arctic"));
-			out.put(id, new Look(skin, slim, cape, arctic));
+			int badge = BadgeArt.variant(BadgeArt.style(o.get("badge_style")), BadgeArt.role(o.get("badge_role")));
+			out.put(id, new Look(skin, slim, cape, arctic, badge));
 		}
 		return out;
 	}

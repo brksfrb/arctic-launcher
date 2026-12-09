@@ -31,10 +31,28 @@ final class Hooks {
 	static final String PACKED = "arctic.agent.hook.packed";
 	/** authlib 6+ {@code unpackTextures(Property)}: (result textures, property) → textures. */
 	static final String UNPACK = "arctic.agent.hook.unpack";
-	/** 1.13+ a player name made into chat text: (profile, text class) → name. */
+	/** 1.13+ a player name made into chat text for a name tag (and elsewhere): (profile, text class) → name. */
 	static final String NAME = "arctic.agent.hook.name";
-	/** 1.8.9-1.12.2 font renderer: string → string. */
+	/** 1.13+ a player name made into chat text for the player list: (profile, text class) → name. */
+	static final String NAME_TAB = "arctic.agent.hook.name.tab";
+	/** 1.8.9-1.12.2 font renderer, at the start of drawing or measuring: string → the same string. */
 	static final String TEXT = "arctic.agent.hook.text";
+	/** 1.8.9-1.12.2 font renderer draw: (x and y as float bits, colour) → x as float bits. */
+	static final String DRAW = "arctic.agent.hook.draw";
+	/** 1.8.9-1.12.2 font renderer width: width → width. */
+	static final String WIDTH = "arctic.agent.hook.width";
+	/** 1.13-1.15 font: string → string (the name's colour after the badge). */
+	static final String FLAT = "arctic.agent.hook.flat";
+	/** The vanilla resource pack's stream (1.13-1.19.2): (stream, location) → stream. */
+	static final String PACK_STREAM = "arctic.agent.hook.pack.stream";
+	/** The vanilla resource pack's "has resource" (1.13-1.19.2): (Boolean, location) → Boolean. */
+	static final String PACK_HAS = "arctic.agent.hook.pack.has";
+	/** The vanilla resource pack's supplier (1.19.3+): (supplier, location) → supplier. */
+	static final String PACK_SUPPLIER = "arctic.agent.hook.pack.supplier";
+	/** A vanilla resource pack method starts for a location: location → null. */
+	static final String PACK_AT = "arctic.agent.hook.pack.at";
+	/** The vanilla resource pack's listing (1.19.3+): output → output. */
+	static final String PACK_LIST = "arctic.agent.hook.pack.list";
 	/** 1.8.9-1.12.2 text being typed is drawn (true) or done (false): Boolean → null. */
 	static final String EDITING = "arctic.agent.hook.editing";
 
@@ -49,14 +67,6 @@ final class Hooks {
 	 * queues behind: they wait less. An answer that comes later is used at the next lookup.
 	 */
 	static final long SHARED_WAIT_MS = 800;
-	/** Aqua snowflake (U+2744, in every version's Unicode font), then the name's own style again. */
-	static final String ICON = "§b❄§r ";
-	/**
-	 * 1.13-1.15 make a name's text one §-coded string (team colour first), where the reset above would
-	 * also wipe the team colour: there the snowflake simply takes the name's colour.
-	 */
-	static final String PLAIN_ICON = "❄ ";
-	static final char SNOWFLAKE = '❄';
 	private static final int MAX_REMEMBERED = 5000;
 	private static final Charset UTF_8 = Charset.forName("UTF-8");
 
@@ -77,10 +87,19 @@ final class Hooks {
 	/** 1.16+: styles kept per part. */
 	static final int STYLED_TEXT = 2;
 	/**
-	 * The 1.8.9-1.12.2 font renderer is hooked: it draws the aqua icon itself, so names going into
+	 * The 1.8.9-1.12.2 font renderer is hooked: it draws the badge itself, so names going into
 	 * (flat) text stay plain there and look as everywhere else in those versions.
 	 */
 	static volatile boolean oldFontHooked;
+	/** The 1.13-1.15 font is hooked: flat text can have the badge with the name's colour after it. */
+	static volatile boolean flatFontHooked;
+	/** 1.13+: the badge glyphs in the game's font. */
+	final BadgeFont font = new BadgeFont();
+	/** 1.8.9-1.12.2: the badge drawn with OpenGL. */
+	LegacyBadge legacy = new LegacyBadge();
+	/** 1.8.9-1.12.2, render thread: the badge variant for the string being drawn or measured, or -1. */
+	private int pending = -1;
+	private volatile boolean saidOff;
 	/** 1.8.9-1.12.2: text fields and signs being drawn, on the render thread (no icon in what is typed). */
 	private int editing;
 	private final ConcurrentHashMap<ClassLoader, Authlib> authlibs = new ConcurrentHashMap<ClassLoader, Authlib>();
@@ -156,13 +175,53 @@ final class Hooks {
 		p.put(NAME, new BiFunction<Object, Object, Object>() {
 			@Override
 			public Object apply(Object profile, Object textClass) {
-				return h.name(profile, textClass);
+				return h.name(profile, textClass, false);
+			}
+		});
+		p.put(NAME_TAB, new BiFunction<Object, Object, Object>() {
+			@Override
+			public Object apply(Object profile, Object textClass) {
+				return h.name(profile, textClass, true);
 			}
 		});
 		p.put(TEXT, new Function<Object, Object>() {
 			@Override
 			public Object apply(Object text) {
 				return h.text(text);
+			}
+		});
+		p.put(DRAW, new java.util.function.LongBinaryOperator() {
+			@Override
+			public long applyAsLong(long xy, long color) {
+				return h.draw(xy, (int) color);
+			}
+		});
+		p.put(WIDTH, new java.util.function.IntUnaryOperator() {
+			@Override
+			public int applyAsInt(int width) {
+				return h.width(width);
+			}
+		});
+		p.put(FLAT, new Function<Object, Object>() {
+			@Override
+			public Object apply(Object text) {
+				return flat(text);
+			}
+		});
+		p.put(PACK_STREAM, pack(h, BadgeFont.STREAM));
+		p.put(PACK_HAS, pack(h, BadgeFont.HAS));
+		p.put(PACK_SUPPLIER, pack(h, BadgeFont.SUPPLIER));
+		p.put(PACK_AT, new Function<Object, Object>() {
+			@Override
+			public Object apply(Object location) {
+				h.font.at(location);
+				return null;
+			}
+		});
+		p.put(PACK_LIST, new Function<Object, Object>() {
+			@Override
+			public Object apply(Object output) {
+				return Agent.active() ? h.font.listing(output) : output;
 			}
 		});
 		p.put(EDITING, new Function<Object, Object>() {
@@ -172,6 +231,15 @@ final class Hooks {
 				return null;
 			}
 		});
+	}
+
+	private static BiFunction<Object, Object, Object> pack(final Hooks h, final int kind) {
+		return new BiFunction<Object, Object, Object>() {
+			@Override
+			public Object apply(Object result, Object location) {
+				return Agent.active() ? h.font.resource(result, location != null ? location : h.font.at(), kind) : result;
+			}
+		};
 	}
 
 	// ---- skins and capes --------------------------------------------------------------------
@@ -346,8 +414,11 @@ final class Hooks {
 
 	// ---- the Arctic icon ----------------------------------------------------------------------
 
-	/** 1.13+: a player's name as it goes into chat text; the icon in front for Arctic players, on the render thread only. */
-	Object name(Object profile, Object textClass) {
+	/**
+	 * 1.13+: a player's name as it goes into chat text; the badge glyph in front for Arctic players
+	 * ({@code tab}: player list size), on the render thread only.
+	 */
+	Object name(Object profile, Object textClass, boolean tab) {
 		String name = null;
 		try {
 			name = Profiles.name(profile);
@@ -360,24 +431,88 @@ final class Hooks {
 			}
 			UUID id = lookupId(Profiles.id(profile), name);
 			remember(name, id);
-			if (kind == FLAT_TEXT && oldFontHooked) {
+			if (kind == FLAT_TEXT && (oldFontHooked || !flatFontHooked)) {
 				return name;
 			}
 			Looks.Look look = looks.peek(id);
-			return look != null && look.arctic ? (kind == FLAT_TEXT ? PLAIN_ICON : ICON) + name : name;
+			if (look == null || !look.arctic) {
+				return name;
+			}
+			if (!font.ready()) {
+				off(font.why());
+				return name;
+			}
+			return BadgeFont.prefix(look.badge, tab) + name;
 		} catch (Throwable t) {
 			return name;
 		}
 	}
 
-	/** 1.8.9-1.12.2: a string about to be measured or drawn; the icon in front if it's an Arctic player's name. */
+	/**
+	 * 1.13-1.15 flat text resets to the drawing colour at {@code §r}, which would also wipe a team
+	 * colour given before the name: the reset after a badge becomes the codes in force before it.
+	 */
+	static Object flat(Object text) {
+		if (!(text instanceof String)) {
+			return text;
+		}
+		String s = (String) text;
+		if (s.indexOf('§') < 0) {
+			return text;
+		}
+		try {
+			StringBuilder out = null;
+			String color = null;
+			StringBuilder formats = new StringBuilder();
+			for (int i = 0; i + 1 < s.length(); i++) {
+				char c = s.charAt(i);
+				if (c != '§') {
+					continue;
+				}
+				char code = Character.toLowerCase(s.charAt(i + 1));
+				boolean badge = code == 'f' && i + 4 < s.length() && BadgeFont.isGlyph(s.charAt(i + 2))
+						&& s.charAt(i + 3) == '§' && Character.toLowerCase(s.charAt(i + 4)) == 'r';
+				if (badge) {
+					if (color != null || formats.length() > 0) {
+						if (out == null) {
+							out = new StringBuilder(s);
+						}
+						String restore = (color != null ? color : "§r") + formats;
+						int offset = out.length() - s.length();
+						out.replace(i + 3 + offset, i + 5 + offset, restore);
+					}
+					i += 4;
+					continue;
+				}
+				if (code >= '0' && code <= '9' || code >= 'a' && code <= 'f') {
+					color = "§" + code;
+					formats.setLength(0);
+				} else if (code == 'r') {
+					color = null;
+					formats.setLength(0);
+				} else if (code >= 'k' && code <= 'o') {
+					formats.append('§').append(code);
+				}
+				i++;
+			}
+			return out == null ? text : out.toString();
+		} catch (Throwable t) {
+			return text;
+		}
+	}
+
+	/** 1.8.9-1.12.2: a string about to be measured or drawn; notes the badge if it's an Arctic player's name. */
 	Object text(Object text) {
+		if (!onRenderThread()) {
+			return text;
+		}
+		pending = -1;
 		try {
 			if (!(text instanceof String) || names.isEmpty() || !Agent.active()) {
 				return text;
 			}
 			String s = (String) text;
-			if (s.length() > 64 || s.indexOf(SNOWFLAKE) >= 0 || !onRenderThread() || editing > 0) {
+			if (s.length() > 64 || editing > 0) {
 				return text;
 			}
 			UUID id = match(s, names);
@@ -385,9 +520,65 @@ final class Hooks {
 				return text;
 			}
 			Looks.Look look = looks.peek(id);
-			return look != null && look.arctic ? ICON + s : text;
+			if (look == null || !look.arctic) {
+				return text;
+			}
+			if (!legacy.usable()) {
+				off(legacy.why());
+				return text;
+			}
+			pending = look.badge;
 		} catch (Throwable t) {
-			return text;
+			pending = -1;
+		}
+		return text;
+	}
+
+	/** 1.8.9-1.12.2 draw: the badge at the text's origin, and the text's new x after it (float bits in, float bits out). */
+	long draw(long xy, int color) {
+		if (!onRenderThread()) {
+			return xy >>> 32;
+		}
+		int badge = pending;
+		pending = -1;
+		float x = Float.intBitsToFloat((int) (xy >>> 32));
+		if (badge < 0) {
+			return xy >>> 32;
+		}
+		try {
+			boolean tab = !legacy.world();
+			legacy.draw(badge, x, Float.intBitsToFloat((int) xy), color, tab);
+			if (!legacy.usable()) {
+				return xy >>> 32;
+			}
+			return Float.floatToRawIntBits(x + BadgeArt.advance(tab)) & 0xffffffffL;
+		} catch (Throwable t) {
+			return xy >>> 32;
+		}
+	}
+
+	/** 1.8.9-1.12.2 width: with room for the badge when the string measured is an Arctic player's name. */
+	int width(int width) {
+		if (!onRenderThread()) {
+			return width;
+		}
+		int badge = pending;
+		pending = -1;
+		if (badge < 0) {
+			return width;
+		}
+		try {
+			boolean tab = !legacy.world();
+			return legacy.usable() ? width + BadgeArt.advance(tab) : width;
+		} catch (Throwable t) {
+			return width;
+		}
+	}
+
+	private void off(String why) {
+		if (!saidOff && why != null) {
+			saidOff = true;
+			Log.info("badge: not shown (" + why + ")");
 		}
 	}
 
@@ -486,8 +677,8 @@ final class Hooks {
 		int kind = list && !nbt ? (styled ? STYLED_TEXT : FLAT_TEXT) : NOT_TEXT;
 		textClasses.put(c, kind);
 		if (kind != NOT_TEXT) {
-			Log.info("icon: player names in " + c.getName() + " get the Arctic icon (on the render thread"
-					+ (kind == FLAT_TEXT ? ", in the name's colour" : "") + ")");
+			Log.info("badge: player names in " + c.getName() + " get the Arctic badge glyph (on the render thread"
+					+ (kind == FLAT_TEXT ? ", flat text" : "") + ")");
 		}
 		return kind;
 	}

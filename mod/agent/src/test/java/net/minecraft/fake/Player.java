@@ -15,6 +15,11 @@ public class Player {
 		return Component.literal(profile.getName());
 	}
 
+	/** Like PlayerTabOverlay.getNameForDisplay(PlayerInfo): a method with parameters. */
+	public Component tabName(Object row) {
+		return Component.literal(profile.getName());
+	}
+
 	/** 1.16-1.18 Player.getName(). */
 	public Component getOldName() {
 		return new TextComponent(profile.getName());

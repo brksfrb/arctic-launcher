@@ -37,20 +37,20 @@ public final class Agent {
 	static void start(String args, Instrumentation instrumentation) {
 		Options options = Options.parse(args);
 		if (!options.looks) {
-			Log.info("Arctic skins, capes and icon disabled (launcher setting)");
+			Log.info("Arctic skins, capes and badge disabled (launcher setting)");
 			return;
 		}
 		String skip = Skip.reason(modFiles(new File(System.getProperty("user.dir", "."))), jvmArguments(),
 				System.getProperties(), ClassLoader.getSystemClassLoader());
 		if (skip != null) {
-			Log.info("Arctic skins, capes and icon off: " + skip);
+			Log.info("Arctic skins, capes and badge off: " + skip);
 			return;
 		}
 		Looks looks = new Looks(new Looks.HttpSource(options.server), Looks.SYSTEM_CLOCK);
 		LocalTextures local = LocalTextures.needed() ? LocalTextures.start(options.server, looks) : null;
 		Hooks.install(new Hooks(looks, options.server, local, options.self, options.name));
 		instrumentation.addTransformer(new Transformer(), false);
-		Log.info("Arctic skins, capes and icon on (" + options.server + ")");
+		Log.info("Arctic skins, capes and badge on (" + options.server + ")");
 	}
 
 	/** Whether the hooks still do anything. */
@@ -62,7 +62,7 @@ public final class Agent {
 	static void stop(String reason) {
 		if (stopped == null) {
 			stopped = reason;
-			Log.info("Arctic skins, capes and icon off: " + reason);
+			Log.info("Arctic skins, capes and badge off: " + reason);
 		}
 	}
 
@@ -70,6 +70,7 @@ public final class Agent {
 	static void reset() {
 		stopped = null;
 		Hooks.oldFontHooked = false;
+		Hooks.flatFontHooked = false;
 	}
 
 	/** Jar names in {@code mods/} and one folder deeper (Forge's {@code mods/1.8.9/}), lower case. */
