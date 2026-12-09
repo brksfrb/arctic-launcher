@@ -8,6 +8,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.UUID;
@@ -34,11 +35,23 @@ final class Hooks {
 	static final String NAME = "arctic.agent.hook.name";
 	/** 1.8.9-1.12.2 font renderer: string → string. */
 	static final String TEXT = "arctic.agent.hook.text";
+	/** 1.8.9-1.12.2 text being typed is drawn (true) or done (false): Boolean → null. */
+	static final String EDITING = "arctic.agent.hook.editing";
 
-	/** The longest a skin loader thread waits for the Arctic server. */
+	/** The longest a skin loader thread of authlib 1.5-5 (1.8.9-1.20.1) waits for the Arctic server. */
 	static final long WAIT_MS = 2500;
+	/**
+	 * authlib 6+ (1.20.2+) unpacks textures on the game's shared worker threads, which other work
+	 * queues behind: they wait less. An answer that comes later is used at the next lookup.
+	 */
+	static final long SHARED_WAIT_MS = 800;
 	/** Aqua snowflake (U+2744, in every version's Unicode font), then the name's own style again. */
 	static final String ICON = "§b❄§r ";
+	/**
+	 * 1.13-1.15 make a name's text one §-coded string (team colour first), where the reset above would
+	 * also wipe the team colour: there the snowflake simply takes the name's colour.
+	 */
+	static final String PLAIN_ICON = "❄ ";
 	static final char SNOWFLAKE = '❄';
 	private static final int MAX_REMEMBERED = 5000;
 	private static final Charset UTF_8 = Charset.forName("UTF-8");
@@ -52,7 +65,20 @@ final class Hooks {
 	/** Packed textures values → the profile they came with (servers copy other players' signed textures). */
 	private final ConcurrentHashMap<String, UUID> owners = new ConcurrentHashMap<String, UUID>();
 	private final Set<UUID> reported = java.util.Collections.newSetFromMap(new ConcurrentHashMap<UUID, Boolean>());
-	private final ConcurrentHashMap<Class<?>, Boolean> textClasses = new ConcurrentHashMap<Class<?>, Boolean>();
+	/** Text classes → {@link #NOT_TEXT}, {@link #FLAT_TEXT} or {@link #STYLED_TEXT}. */
+	private final ConcurrentHashMap<Class<?>, Integer> textClasses = new ConcurrentHashMap<Class<?>, Integer>();
+	static final int NOT_TEXT = 0;
+	/** 1.13-1.15: drawn as one §-coded string. */
+	static final int FLAT_TEXT = 1;
+	/** 1.16+: styles kept per part. */
+	static final int STYLED_TEXT = 2;
+	/**
+	 * The 1.8.9-1.12.2 font renderer is hooked: it draws the aqua icon itself, so names going into
+	 * (flat) text stay plain there and look as everywhere else in those versions.
+	 */
+	static volatile boolean oldFontHooked;
+	/** 1.8.9-1.12.2: text fields and signs being drawn, on the render thread (no icon in what is typed). */
+	private int editing;
 	private final ConcurrentHashMap<ClassLoader, Authlib> authlibs = new ConcurrentHashMap<ClassLoader, Authlib>();
 
 	Hooks(Looks looks, String server) {
@@ -100,6 +126,13 @@ final class Hooks {
 			@Override
 			public Object apply(Object text) {
 				return h.text(text);
+			}
+		});
+		p.put(EDITING, new Function<Object, Object>() {
+			@Override
+			public Object apply(Object start) {
+				h.editing(Boolean.TRUE.equals(start));
+				return null;
 			}
 		});
 	}
@@ -203,7 +236,7 @@ final class Hooks {
 			if (id == null) {
 				return result;
 			}
-			Looks.Look look = looks.get(id, mayWait() ? WAIT_MS : 0);
+			Looks.Look look = looks.get(id, mayWait() ? SHARED_WAIT_MS : 0);
 			if (Log.DEBUG) {
 				Log.debug("unpackTextures " + id + ": " + (look == null ? "not known yet" : look.hasTextures() ? "Arctic look" : "no Arctic look"));
 			}
@@ -280,14 +313,20 @@ final class Hooks {
 		String name = null;
 		try {
 			name = Profiles.name(profile);
-			if (name == null || !Agent.active() || !onRenderThread() || !(textClass instanceof Class)
-					|| !isTextClass((Class<?>) textClass)) {
+			if (name == null || !Agent.active() || !onRenderThread() || !(textClass instanceof Class)) {
+				return name;
+			}
+			int kind = textKind((Class<?>) textClass);
+			if (kind == NOT_TEXT) {
 				return name;
 			}
 			UUID id = Profiles.id(profile);
 			remember(name, id);
+			if (kind == FLAT_TEXT && oldFontHooked) {
+				return name;
+			}
 			Looks.Look look = looks.peek(id);
-			return look != null && look.arctic ? ICON + name : name;
+			return look != null && look.arctic ? (kind == FLAT_TEXT ? PLAIN_ICON : ICON) + name : name;
 		} catch (Throwable t) {
 			return name;
 		}
@@ -300,7 +339,7 @@ final class Hooks {
 				return text;
 			}
 			String s = (String) text;
-			if (s.length() > 64 || s.indexOf(SNOWFLAKE) >= 0 || !onRenderThread()) {
+			if (s.length() > 64 || s.indexOf(SNOWFLAKE) >= 0 || !onRenderThread() || editing > 0) {
 				return text;
 			}
 			UUID id = match(s, names);
@@ -311,6 +350,18 @@ final class Hooks {
 			return look != null && look.arctic ? ICON + s : text;
 		} catch (Throwable t) {
 			return text;
+		}
+	}
+
+	/** 1.8.9-1.12.2: a text field or sign starts (true) or ends (false) being drawn. */
+	void editing(boolean start) {
+		if (!onRenderThread()) {
+			return;
+		}
+		if (start) {
+			editing++;
+		} else if (editing > 0) {
+			editing--;
 		}
 	}
 
@@ -357,23 +408,33 @@ final class Hooks {
 		return out.toString();
 	}
 
-	/**
-	 * Whether a class the name is handed to is chat text (it has {@code getSiblings()}), not an NBT
-	 * string (those write to a {@code DataOutput}) or anything else. Player heads picked in creative
-	 * put the name into NBT that goes to the server: that must stay the plain name.
-	 */
+	/** Whether a class the name is handed to is chat text (see {@link #textKind}). */
 	boolean isTextClass(Class<?> c) {
-		Boolean known = textClasses.get(c);
+		return textKind(c) != NOT_TEXT;
+	}
+
+	/**
+	 * What a class the name is handed to is: chat text has {@code getSiblings()}, NBT strings write
+	 * to a {@code DataOutput} (player heads picked in creative put the name into NBT that goes to the
+	 * server: that must stay the plain name). Text of 1.16+ can be visited part by part
+	 * ({@code FormattedText.visit}, returning an {@code Optional}); 1.13-1.15 text has no such method.
+	 */
+	int textKind(Class<?> c) {
+		Integer known = textClasses.get(c);
 		if (known != null) {
 			return known;
 		}
 		boolean list = false;
 		boolean nbt = false;
+		boolean styled = false;
 		try {
 			for (Method m : c.getMethods()) {
 				Class<?>[] params = m.getParameterTypes();
 				if (params.length == 0 && m.getReturnType() == List.class) {
 					list = true;
+				}
+				if (m.getReturnType() == Optional.class) {
+					styled = true;
 				}
 				for (Class<?> p : params) {
 					if (p == DataOutput.class) {
@@ -384,12 +445,13 @@ final class Hooks {
 		} catch (Throwable t) {
 			nbt = true;
 		}
-		boolean text = list && !nbt;
-		textClasses.put(c, text);
-		if (text) {
-			Log.info("icon: player names in " + c.getName() + " get the Arctic icon (on the render thread)");
+		int kind = list && !nbt ? (styled ? STYLED_TEXT : FLAT_TEXT) : NOT_TEXT;
+		textClasses.put(c, kind);
+		if (kind != NOT_TEXT) {
+			Log.info("icon: player names in " + c.getName() + " get the Arctic icon (on the render thread"
+					+ (kind == FLAT_TEXT ? ", in the name's colour" : "") + ")");
 		}
-		return text;
+		return kind;
 	}
 
 	private void remember(String name, UUID id) {

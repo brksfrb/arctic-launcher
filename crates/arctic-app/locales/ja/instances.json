@@ -431,5 +431,7 @@
   "instances.hub.modpacks_create_instances": "Modpack ごとに新しいインスタンスを作成します。",
   "instances.vanilla_stays_vanilla": "Vanillaはそのままのバニラです。Arctic Client、パフォーマンスMod、シェーダーはありません。コスメ、バッジ、Play TogetherにはClientが必要です。Arctic インスタンス、またはArctic ClientをオンにしたFabricインスタンスで遊んでください。",
   "instances.vanilla_try_fabric": "パフォーマンスModやシェーダーを使いたい場合は、Fabricインスタンスを作成してください。",
-  "instances.the_arctic_instance_always_plays_with_the_client": "Arctic インスタンスでは常にオン：ゲーム内で Arctic のメニュー、HUD、見た目が使えます。自分の MOD を使うなら Fabric インスタンスを作成してください。"
+  "instances.the_arctic_instance_always_plays_with_the_client": "Arctic インスタンスでは常にオン：ゲーム内で Arctic のメニュー、HUD、見た目が使えます。自分の MOD を使うなら Fabric インスタンスを作成してください。",
+  "instances.pure_vanilla": "純粋なバニラ",
+  "instances.pure_vanilla_help": "Arctic の追加機能なしで Minecraft を起動します。スピードランや純粋なバニラでのテストに。"
 }

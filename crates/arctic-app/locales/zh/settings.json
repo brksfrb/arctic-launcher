@@ -238,5 +238,8 @@
   "settings.checked_files_the_old_folder_was_removed": "已检查 {n} 个文件（{size}）。旧文件夹已删除。",
   "settings.n_newer_settings_files_saved_in_old_state_backup": "旧文件夹中较新的 {n} 个设置文件已保存到 {to}/old-state-backup。",
   "settings.moved_to_old_folder_kept": "已移动到 {to}；旧文件夹已保留",
-  "settings.kept_because_your_files_are_safe_in_both": "已保留 {old}，因为 {reason}。你的文件在两处都是安全的。"
+  "settings.kept_because_your_files_are_safe_in_both": "已保留 {old}，因为 {reason}。你的文件在两处都是安全的。",
+  "settings.troubleshooting": "高级与故障排除",
+  "settings.arctic_skins_on_non_arctic_instances": "在非 Arctic 实例中显示 Arctic 皮肤、披风和图标",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla、Fabric、Forge、NeoForge 和 Quilt 实例会显示 Arctic 玩家的皮肤、披风和 Arctic 图标。如果其他皮肤模组出现问题，请关闭此项。"
 }

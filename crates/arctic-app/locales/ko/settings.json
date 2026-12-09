@@ -238,5 +238,8 @@
   "settings.checked_files_the_old_folder_was_removed": "파일 {n}개({size})를 확인했습니다. 이전 폴더를 삭제했습니다.",
   "settings.n_newer_settings_files_saved_in_old_state_backup": "이전 폴더의 더 최신 설정 파일 {n}개를 {to}/old-state-backup에 저장했습니다.",
   "settings.moved_to_old_folder_kept": "{to}(으)로 이동했습니다. 이전 폴더는 유지했습니다",
-  "settings.kept_because_your_files_are_safe_in_both": "{old}을(를) 유지했습니다. 이유: {reason}. 파일은 두 곳 모두에 안전하게 있습니다."
+  "settings.kept_because_your_files_are_safe_in_both": "{old}을(를) 유지했습니다. 이유: {reason}. 파일은 두 곳 모두에 안전하게 있습니다.",
+  "settings.troubleshooting": "고급 및 문제 해결",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic이 아닌 인스턴스에서 Arctic 스킨, 망토, 아이콘 표시",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge, Quilt 인스턴스에서 Arctic 플레이어의 스킨, 망토, Arctic 아이콘을 보여 줍니다. 다른 스킨 모드가 제대로 동작하지 않으면 끄세요."
 }

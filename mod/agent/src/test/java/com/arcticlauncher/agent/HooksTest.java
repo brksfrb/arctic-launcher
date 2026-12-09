@@ -55,7 +55,9 @@ class HooksTest {
 		assertTrue(hooks.isTextClass(TextComponent.class));
 		assertTrue(hooks.isTextClass(net.minecraft.fake.Component.class));
 		assertFalse(hooks.isTextClass(StringTag.class), "NBT goes to servers");
-		assertFalse(hooks.isTextClass(String.class));
+		assertFalse(hooks.isTextClass(String.class));		assertEquals(Hooks.STYLED_TEXT, hooks.textKind(TextComponent.class), "1.16+");
+		assertEquals(Hooks.FLAT_TEXT, hooks.textKind(net.minecraft.fake.FlatTextComponent.class), "1.13-1.15");
+		assertEquals(Hooks.NOT_TEXT, hooks.textKind(StringTag.class));
 	}
 
 	@Test

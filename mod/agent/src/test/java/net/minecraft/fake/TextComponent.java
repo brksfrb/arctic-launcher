@@ -3,7 +3,7 @@ package net.minecraft.fake;
 import java.util.Collections;
 import java.util.List;
 
-/** Like 1.13-1.18 StringTextComponent / TextComponent. */
+/** Like 1.16-1.18 TextComponent. */
 public class TextComponent implements Component {
 	private final String text;
 

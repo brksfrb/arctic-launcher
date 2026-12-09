@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.lang.reflect.Method;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 
@@ -25,9 +26,12 @@ import com.mojang.authlib.minecraft.MinecraftProfileTextures;
 import com.mojang.authlib.properties.Property;
 
 import net.minecraft.fake.Component;
+import net.minecraft.fake.FlatTextComponent;
 import net.minecraft.fake.FontRenderer;
 import net.minecraft.fake.Player;
+import net.minecraft.fake.SignRenderer;
 import net.minecraft.fake.StringTag;
+import net.minecraft.fake.TextField;
 
 class TransformerTest {
 	private final TestSupport.ManualClock clock = new TestSupport.ManualClock();
@@ -169,7 +173,10 @@ class TransformerTest {
 		String drawn = TestSupport.onThread("Render thread", () -> ((Component) c.getMethod("getName").invoke(frosty)).text());
 		assertEquals(Hooks.ICON + "Frosty", drawn);
 		assertEquals(Hooks.ICON + "Frosty", TestSupport.onThread("Render thread",
-				() -> ((Component) c.getMethod("getOldName").invoke(frosty)).text()), "1.13-1.18 text components");
+				() -> ((Component) c.getMethod("getOldName").invoke(frosty)).text()), "1.16-1.18 text components");
+		assertEquals(Hooks.PLAIN_ICON + "Frosty", TestSupport.onThread("Render thread",
+				() -> ((FlatTextComponent) c.getMethod("getFlatName").invoke(frosty)).getFormattedText()),
+				"1.13-1.15: no reset code, which would wipe the team colour before the name");
 		assertEquals("mojangFrosty", TestSupport.onThread("Render thread",
 				() -> ((Component) c.getMethod("getName").invoke(other)).text()), "only players on Arctic");
 		assertEquals("Frosty", TestSupport.onThread("Server thread",
@@ -199,6 +206,74 @@ class TransformerTest {
 		assertEquals("<Frosty> hi", c.getField("lastDrawn").get(font));
 		TestSupport.onThread("Render thread", () -> draw.invoke(font, Hooks.ICON + "Frosty", 0f, 0f, -1, true));
 		assertEquals(Hooks.ICON + "Frosty", c.getField("lastDrawn").get(font), "never twice");
+	}
+
+	@Test
+	void typedTextNeverGetsTheIcon() throws Exception {
+		assertNull(transformer.transform(null, "net/minecraft/fake/TextField", null, null, TestSupport.classBytes(TextField.class)),
+				"nothing to do before the old font renderer is hooked (1.13+)");
+		Map<String, byte[]> classes = new HashMap<String, byte[]>();
+		classes.put(FontRenderer.class.getName(),
+				transformer.transform(null, "net/minecraft/fake/FontRenderer", null, null, TestSupport.classBytes(FontRenderer.class)));
+		classes.put(TextField.class.getName(),
+				transformer.transform(null, "net/minecraft/fake/TextField", null, null, TestSupport.classBytes(TextField.class)));
+		classes.put(SignRenderer.class.getName(),
+				transformer.transform(null, "net/minecraft/fake/SignRenderer", null, null, TestSupport.classBytes(SignRenderer.class)));
+		assertNotNull(classes.get(TextField.class.getName()));
+		assertNotNull(classes.get(SignRenderer.class.getName()));
+		ClassLoader loader = TestSupport.defineAll(classes);
+		final Class<?> fontClass = Class.forName(FontRenderer.class.getName(), true, loader);
+		final Class<?> fieldClass = Class.forName(TextField.class.getName(), true, loader);
+		final Class<?> signClass = Class.forName(SignRenderer.class.getName(), true, loader);
+		final Object font = fontClass.getConstructor().newInstance();
+		final Object field = fieldClass.getConstructor(fontClass).newInstance(font);
+		final Object sign = signClass.getConstructor(fontClass).newInstance(font);
+		final Method draw = fontClass.getMethod("drawString", String.class, float.class, float.class, int.class, boolean.class);
+		hooks.names.put("Frosty", arctic.getId());
+
+		fieldClass.getField("text").set(field, "Frosty");
+		TestSupport.onThread("Render thread", () -> fieldClass.getMethod("drawTextBox").invoke(field));
+		assertEquals("Frosty".length(), fieldClass.getField("cursorX").get(field), "the cursor sits after what was typed");
+		assertEquals("_", fontClass.getField("lastDrawn").get(font));
+		TestSupport.onThread("Render thread", () -> signClass.getMethod("render", String[].class, int.class)
+				.invoke(sign, new String[] {"x", "Frosty"}, 0));
+		assertEquals("Frosty", fontClass.getField("lastDrawn").get(font), "sign text is typed text too");
+		TestSupport.onThread("Render thread", () -> draw.invoke(font, "Frosty", 0f, 0f, -1, true));
+		assertEquals(Hooks.ICON + "Frosty", fontClass.getField("lastDrawn").get(font), "names elsewhere still get it");
+
+		// 1.8.9-1.12.2 also make names into (flat) text, e.g. the spectator menu: the font renderer
+		// draws the icon there, aqua as everywhere else.
+		byte[] player = transformer.transform(null, "net/minecraft/fake/Player", null, null, TestSupport.classBytes(Player.class));
+		final Class<?> p = TestSupport.define(Player.class.getName(), player);
+		final Object frosty = p.getConstructor(GameProfile.class).newInstance(arctic);
+		final String text = TestSupport.onThread("Render thread",
+				() -> ((FlatTextComponent) p.getMethod("getFlatName").invoke(frosty)).getFormattedText());
+		assertEquals("Frosty", text);
+		TestSupport.onThread("Render thread", () -> draw.invoke(font, text, 0f, 0f, -1, true));
+		assertEquals(Hooks.ICON + "Frosty", fontClass.getField("lastDrawn").get(font));
+	}
+
+	@Test
+	void typedTextLeavesEveryOtherDrawAlone() throws Exception {
+		hooks.names.put("Frosty", arctic.getId());
+		TestSupport.onThread("Render thread", () -> {
+			hooks.editing(true);
+			hooks.editing(true);
+			hooks.editing(false);
+			return null;
+		});
+		assertEquals("Frosty", TestSupport.onThread("Render thread", () -> hooks.text("Frosty")));
+		TestSupport.onThread("Render thread", () -> {
+			hooks.editing(false);
+			hooks.editing(false);
+			return null;
+		});
+		assertEquals(Hooks.ICON + "Frosty", TestSupport.onThread("Render thread", () -> hooks.text("Frosty")), "never below zero");
+		TestSupport.onThread("Worker", () -> {
+			hooks.editing(true);
+			return null;
+		});
+		assertEquals(Hooks.ICON + "Frosty", TestSupport.onThread("Render thread", () -> hooks.text("Frosty")), "render thread only");
 	}
 
 	@Test

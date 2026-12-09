@@ -10,11 +10,12 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.Charset;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionHandler;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 /**
  * Arctic textures for games on Java 8 (Minecraft 1.8.9-1.16.5), served from {@code 127.0.0.1}.
@@ -29,22 +30,48 @@ final class LocalTextures {
 	private static final Charset ASCII = Charset.forName("US-ASCII");
 	private static final int MAX_TEXTURE = 4 << 20;
 	private static final int TIMEOUT_MS = 5000;
+	/** At most this many textures fetched at once; idle threads end after {@link #IDLE_S}. */
+	static final int THREADS = 4;
+	/** Requests waiting for a thread; more than that are answered 503 at once. */
+	static final int QUEUE = 16;
+	private static final long IDLE_S = 30;
 
-	private final String server;
+	/** Where texture bytes come from: the Arctic server, or a fake in tests. */
+	interface Fetcher {
+		/** The PNG, or null when there is none. Throws when the server can't be asked. */
+		byte[] fetch(String hash) throws IOException;
+	}
+
 	private final ServerSocket socket;
-	private final ExecutorService pool;
+	private final Fetcher fetcher;
+	/** Whether the agent's lookups are backing off from a failing server (then no texture is asked for either). */
+	private final BooleanSupplier backingOff;
+	private final ThreadPoolExecutor pool;
+	/** After a failed texture fetch nothing is asked until then (same pause as lookups). */
+	private volatile long failedUntil;
 
-	private LocalTextures(String server, ServerSocket socket) {
-		this.server = server;
+	private LocalTextures(ServerSocket socket, Fetcher fetcher, BooleanSupplier backingOff) {
 		this.socket = socket;
-		this.pool = new ThreadPoolExecutor(1, 2, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(64), new ThreadFactory() {
-			@Override
-			public Thread newThread(Runnable r) {
-				Thread t = new Thread(r, "ArcticAgent textures");
-				t.setDaemon(true);
-				return t;
-			}
-		}, new ThreadPoolExecutor.DiscardPolicy());
+		this.fetcher = fetcher;
+		this.backingOff = backingOff;
+		this.pool = new ThreadPoolExecutor(THREADS, THREADS, IDLE_S, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>(QUEUE),
+				new ThreadFactory() {
+					@Override
+					public Thread newThread(Runnable r) {
+						Thread t = new Thread(r, "ArcticAgent textures");
+						t.setDaemon(true);
+						return t;
+					}
+				}, new RejectedExecutionHandler() {
+					@Override
+					public void rejectedExecution(Runnable r, ThreadPoolExecutor executor) {
+						// Never left open: the game would wait for its read timeout.
+						if (r instanceof Request) {
+							answer(((Request) r).client, "503 Service Unavailable", null);
+						}
+					}
+				});
+		this.pool.allowCoreThreadTimeOut(true);
 	}
 
 	/** Whether this Java's own downloads are turned away (Java 8 and older say "Java/1.x"). */
@@ -53,10 +80,24 @@ final class LocalTextures {
 	}
 
 	/** Listening on 127.0.0.1, or null when that isn't possible (then the game asks the server directly). */
-	static LocalTextures start(String server) {
+	static LocalTextures start(final String server, final Looks looks) {
+		return start(new Fetcher() {
+			@Override
+			public byte[] fetch(String hash) throws IOException {
+				return download(server, hash);
+			}
+		}, new BooleanSupplier() {
+			@Override
+			public boolean getAsBoolean() {
+				return looks.backingOff();
+			}
+		});
+	}
+
+	static LocalTextures start(Fetcher fetcher, BooleanSupplier backingOff) {
 		try {
 			ServerSocket socket = new ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"));
-			final LocalTextures local = new LocalTextures(server, socket);
+			final LocalTextures local = new LocalTextures(socket, fetcher, backingOff);
 			Thread accept = new Thread(new Runnable() {
 				@Override
 				public void run() {
@@ -76,16 +117,20 @@ final class LocalTextures {
 		return "http://127.0.0.1:" + socket.getLocalPort() + "/" + hash + ".png";
 	}
 
+	/** Tests only. */
+	void close() {
+		try {
+			socket.close();
+		} catch (IOException e) {
+			// closed anyway
+		}
+		pool.shutdownNow();
+	}
+
 	private void acceptLoop() {
 		while (!socket.isClosed()) {
 			try {
-				final Socket client = socket.accept();
-				pool.execute(new Runnable() {
-					@Override
-					public void run() {
-						serve(client);
-					}
-				});
+				pool.execute(new Request(socket.accept()));
 			} catch (Throwable t) {
 				if (socket.isClosed()) {
 					return;
@@ -94,17 +139,44 @@ final class LocalTextures {
 		}
 	}
 
+	private final class Request implements Runnable {
+		final Socket client;
+
+		Request(Socket client) {
+			this.client = client;
+		}
+
+		@Override
+		public void run() {
+			serve(client);
+		}
+	}
+
 	private void serve(Socket client) {
+		byte[] png = null;
 		try {
 			client.setSoTimeout(TIMEOUT_MS);
 			String hash = requestedHash(readHead(client.getInputStream()));
+			if (hash != null && !backingOff.getAsBoolean() && System.currentTimeMillis() >= failedUntil) {
+				try {
+					png = fetcher.fetch(hash);
+				} catch (IOException e) {
+					failedUntil = System.currentTimeMillis() + Looks.BACKOFF_MS;
+				}
+			}
+		} catch (Throwable t) {
+			// The game shows the normal skin.
+		}
+		answer(client, png == null ? "404 Not Found" : "200 OK", png);
+	}
+
+	/** Answers and closes the connection, whatever happens. */
+	static void answer(Socket client, String status, byte[] png) {
+		try {
 			OutputStream out = client.getOutputStream();
-			byte[] png = hash == null ? null : fetch(hash);
-			if (png == null) {
-				out.write(("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").getBytes(ASCII));
-			} else {
-				out.write(("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " + png.length
-						+ "\r\nConnection: close\r\n\r\n").getBytes(ASCII));
+			out.write(("HTTP/1.1 " + status + "\r\n" + (png != null ? "Content-Type: image/png\r\n" : "") + "Content-Length: "
+					+ (png != null ? png.length : 0) + "\r\nConnection: close\r\n\r\n").getBytes(ASCII));
+			if (png != null) {
 				out.write(png);
 			}
 			out.flush();
@@ -151,15 +223,19 @@ final class LocalTextures {
 		return Looks.hash(path.substring(0, path.length() - 4));
 	}
 
-	private byte[] fetch(String hash) throws IOException {
+	private static byte[] download(String server, String hash) throws IOException {
 		HttpURLConnection c = (HttpURLConnection) new URL(Looks.textureUrl(server, hash)).openConnection();
 		c.setConnectTimeout(Looks.HttpSource.TIMEOUT_MS);
 		c.setReadTimeout(Looks.HttpSource.TIMEOUT_MS);
 		c.setInstanceFollowRedirects(false);
 		c.setRequestProperty("User-Agent", "arctic-agent/1");
 		try {
-			if (c.getResponseCode() != 200) {
+			int code = c.getResponseCode();
+			if (code == 404) {
 				return null;
+			}
+			if (code != 200) {
+				throw new IOException("HTTP " + code);
 			}
 			InputStream in = c.getInputStream();
 			ByteArrayOutputStream out = new ByteArrayOutputStream();

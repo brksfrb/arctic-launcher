@@ -238,5 +238,8 @@
   "settings.checked_files_the_old_folder_was_removed": "Проверено файлов: {n} ({size}). Старая папка удалена.",
   "settings.n_newer_settings_files_saved_in_old_state_backup": "Более новые файлы настроек из старой папки ({n}) сохранены в {to}/old-state-backup.",
   "settings.moved_to_old_folder_kept": "Перенесено в {to}; старая папка сохранена",
-  "settings.kept_because_your_files_are_safe_in_both": "Папка {old} сохранена, потому что {reason}. Ваши файлы в безопасности в обоих местах."
+  "settings.kept_because_your_files_are_safe_in_both": "Папка {old} сохранена, потому что {reason}. Ваши файлы в безопасности в обоих местах.",
+  "settings.troubleshooting": "Дополнительно и устранение неполадок",
+  "settings.arctic_skins_on_non_arctic_instances": "Скины, плащи и значок Arctic в сборках не Arctic",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Сборки Vanilla, Fabric, Forge, NeoForge и Quilt показывают скины, плащи и значок Arctic у игроков Arctic. Выключите, если другой мод скинов работает неправильно."
 }

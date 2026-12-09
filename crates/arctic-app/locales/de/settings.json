@@ -238,5 +238,8 @@
   "settings.checked_files_the_old_folder_was_removed": "{n} Dateien geprüft ({size}). Der alte Ordner wurde entfernt.",
   "settings.n_newer_settings_files_saved_in_old_state_backup": "{n} neuere Einstellungsdateien aus dem alten Ordner wurden in {to}/old-state-backup gespeichert.",
   "settings.moved_to_old_folder_kept": "Nach {to} verschoben; alter Ordner behalten",
-  "settings.kept_because_your_files_are_safe_in_both": "{old} wurde behalten, weil {reason}. Deine Dateien sind an beiden Orten sicher."
+  "settings.kept_because_your_files_are_safe_in_both": "{old} wurde behalten, weil {reason}. Deine Dateien sind an beiden Orten sicher.",
+  "settings.troubleshooting": "Erweitert und Fehlerbehebung",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic-Skins, -Umhänge und -Symbol in Nicht-Arctic-Instanzen",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla-, Fabric-, Forge-, NeoForge- und Quilt-Instanzen zeigen Skins, Umhänge und das Arctic-Symbol von Arctic-Spielern. Schalte es aus, wenn ein anderer Skin-Mod Probleme macht."
 }
