@@ -14,12 +14,12 @@ const LABEL_SUFFIX: &str = " - Arctic"; // i18n-ignore
 
 /// Make the shortcut and say where it went. Making it again just refreshes it.
 pub fn create() -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = arctic_core::update::launcher_exe().map_err(|e| e.to_string())?;
     write(&exe, &desktop()?)
 }
 
 pub fn create_instance(instance: &Instance) -> Result<PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let exe = arctic_core::update::launcher_exe().map_err(|e| e.to_string())?;
     write_instance(&exe, &desktop()?, &instance.name, &instance.id)
 }
 
