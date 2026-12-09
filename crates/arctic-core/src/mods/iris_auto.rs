@@ -43,8 +43,36 @@ pub fn shader_loader_installed(game_dir: &Path) -> bool {
         .flatten()
         .any(|e| {
             let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-            name.ends_with(".jar") && (name.contains("iris") || name.contains("oculus"))
+            is_shader_loader_jar(&name)
         })
+}
+
+/// A lower-cased jar file name that is Iris or Oculus: the mod name first, then a version
+/// separator (`iris-fabric-1.8.jar`, `iris_1.7.jar`, `oculus-mc1.20.1-1.7.0.jar`), so
+/// `osiris.jar` or `irishtweaks.jar` don't count.
+fn is_shader_loader_jar(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".jar") else {
+        return false;
+    };
+    ["iris", "oculus"].iter().any(|id| {
+        stem.strip_prefix(id)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '_', '.', '+', ' ']))
+    })
+}
+
+/// Marker in the instance's folder: the launch already switched shaders on once for this
+/// instance. A player who later turns shaders off (`arctic instances … --shaders off`) with
+/// packs still in the folder isn't overruled at every start.
+const AUTO_MARKER: &str = "iris-auto.done";
+
+pub fn auto_enable_done(instance_dir: &Path) -> bool {
+    instance_dir.join(AUTO_MARKER).exists()
+}
+
+pub fn mark_auto_enable_done(instance_dir: &Path) {
+    if let Err(e) = std::fs::write(instance_dir.join(AUTO_MARKER), b"") {
+        log::warn!("can't remember that shaders were switched on: {e}");
+    }
 }
 
 /// [`wanted`] for the Fabric-like paths, where "add Iris" means "switch the instance's shaders
@@ -112,6 +140,34 @@ mod tests {
         i.performance = false;
         i.shaders = false;
         i
+    }
+
+    #[test]
+    fn only_real_iris_and_oculus_jars_count_as_loaders() {
+        for yes in [
+            "iris-fabric-1.8.0+mc1.21.jar",
+            "Iris_1.7.jar",
+            "oculus-mc1.20.1-1.7.0.jar",
+            "iris.jar",
+        ] {
+            assert!(is_shader_loader_jar(&yes.to_ascii_lowercase()), "{yes}");
+        }
+        for no in [
+            "osiris.jar",
+            "irishtweaks.jar",
+            "irisfoo-1.jar",
+            "iris-1.jar.disabled",
+            "oculusx.jar",
+        ] {
+            assert!(!is_shader_loader_jar(no), "{no}");
+        }
+        let game = tempfile::tempdir().unwrap();
+        let mods = game.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("irishtweaks.jar"), b"j").unwrap();
+        assert!(!shader_loader_installed(game.path()));
+        std::fs::write(mods.join("iris-fabric-1.8.0.jar"), b"j").unwrap();
+        assert!(shader_loader_installed(game.path()));
     }
 
     #[test]

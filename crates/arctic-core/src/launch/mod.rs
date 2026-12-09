@@ -549,6 +549,50 @@ mod offline_tests {
     }
 }
 
+/// Switches the stored instance's shaders on, touching nothing else: the stored file is read
+/// again, so an edit made since the launch began (UI or CLI) isn't written over.
+fn save_shaders_on(dirs: &DataDirs, id: &str) -> crate::Result<()> {
+    let mut stored = crate::instances::find(dirs, id)?;
+    stored.shaders = true;
+    stored.save(dirs)
+}
+
+#[cfg(test)]
+mod shaders_on_tests {
+    use super::*;
+
+    #[test]
+    fn switching_shaders_on_keeps_edits_made_after_the_launch_began() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path().join("data"));
+        let mut fabric = crate::instances::create(
+            &dirs,
+            "F",
+            "1.21.1",
+            crate::instances::Loader::new(
+                Some(crate::loaders::LoaderKind::Fabric),
+                "0.18.0".into(),
+            ),
+        )
+        .unwrap();
+        fabric.shaders = false;
+        fabric.save(&dirs).unwrap();
+        // The launch holds this copy; meanwhile the player edits the stored one.
+        let stale = fabric.clone();
+        let mut edited = fabric;
+        edited.name = "Renamed".into();
+        edited.jvm_args = "-Xss2m".into();
+        edited.save(&dirs).unwrap();
+        save_shaders_on(&dirs, &stale.id).unwrap();
+        let stored = crate::instances::find(&dirs, &stale.id).unwrap();
+        assert!(stored.shaders);
+        assert_eq!(
+            (stored.name.as_str(), stored.jvm_args.as_str()),
+            ("Renamed", "-Xss2m")
+        );
+    }
+}
+
 fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
     // "Play with Arctic Client" is off in Settings: the game starts as if the instance had no client
     // (the mod is taken out of its mods folder, no client flags or login sharing).
@@ -569,7 +613,9 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     }
     // Shader packs in the folder and no Iris: the instance's shaders go on (Iris and the Sodium
     // it needs come with them), and stay on once Iris is really there.
-    if crate::mods::iris_auto::wanted_by_switch(req.instance, &req.version.id, game_dir) {
+    if crate::mods::iris_auto::wanted_by_switch(req.instance, &req.version.id, game_dir)
+        && !crate::mods::iris_auto::auto_enable_done(&req.dirs.instance_dir(&req.instance.id))
+    {
         let mut instance = req.instance.clone();
         instance.shaders = true;
         let with_iris = LaunchRequest {
@@ -578,8 +624,13 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
         };
         let mut plan = prepare_files(&with_iris, game_dir, progress)?;
         if crate::mods::iris_auto::shader_loader_installed(game_dir) {
-            match instance.save(req.dirs) {
-                Ok(()) => plan.shaders_switched_on = true,
+            match save_shaders_on(req.dirs, &req.instance.id) {
+                Ok(()) => {
+                    plan.shaders_switched_on = true;
+                    crate::mods::iris_auto::mark_auto_enable_done(
+                        &req.dirs.instance_dir(&req.instance.id),
+                    );
+                }
                 Err(e) => {
                     log::warn!("Iris added for the shader packs, but the switch isn't saved: {e}")
                 }
@@ -1519,7 +1570,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             .chain(arctic_mod::jvm_flag())
             .chain(arctic_mod::brand_flag(req.instance))
             .chain(Some(arctic_mod::version_flag()))
-            .chain(Some(arctic_mod::iris_flag(&inst.version.id)))
+            .chain(Some(arctic_mod::iris_flag(req.instance, &inst.version.id)))
             // Capture anew for every launch, including after a DST/OS zone change.
             .chain(Some(format!(
                 "-Darctic.localUtcOffsetSeconds={}",

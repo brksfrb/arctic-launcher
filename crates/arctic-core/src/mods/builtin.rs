@@ -100,6 +100,9 @@ fn numbered_copy_of(name: &str) -> Option<&str> {
 /// same bytes as the plain `.jar.disabled` is a provable duplicate and is deleted; one that
 /// differs (or has no plain copy to compare with) is moved to [`backup_dir`], never deleted.
 /// Returns (deleted duplicates, moved to the backup).
+///
+/// Purely cosmetic, so it never fails a start: an entry that can't be handled (a file locked by
+/// Windows or an antivirus) is logged and left for the next start.
 pub fn tidy_numbered_copies(game_dir: &Path) -> Result<(usize, usize)> {
     let mods_dir = game_dir.join("mods");
     let Ok(entries) = std::fs::read_dir(&mods_dir) else {
@@ -120,14 +123,20 @@ pub fn tidy_numbered_copies(game_dir: &Path) -> Result<(usize, usize)> {
         let copy = mods_dir.join(&name);
         let plain = mods_dir.join(format!("{base}.disabled"));
         if plain.is_file() && same_content(&plain, &copy) {
-            std::fs::remove_file(&copy).at(&copy)?;
-            deleted += 1;
+            match std::fs::remove_file(&copy).at(&copy) {
+                Ok(()) => deleted += 1,
+                Err(e) => log::warn!("disabled jar copy left as is: {e}"),
+            }
         } else if !plain.exists() {
             // Nothing to compare with: the first one becomes the plain copy.
-            std::fs::rename(&copy, &plain).at(&plain)?;
+            if let Err(e) = std::fs::rename(&copy, &plain).at(&plain) {
+                log::warn!("disabled jar copy left as is: {e}");
+            }
         } else {
-            back_up(game_dir, &copy)?;
-            moved += 1;
+            match back_up(game_dir, &copy) {
+                Ok(()) => moved += 1,
+                Err(e) => log::warn!("disabled jar copy left as is: {e}"),
+            }
         }
     }
     if deleted + moved > 0 {
@@ -176,7 +185,10 @@ pub fn disable_user_mods(game_dir: &Path) -> Result<Vec<String>> {
             put_aside.join(", ")
         );
     }
-    tidy_numbered_copies(game_dir)?;
+    // Cosmetic: a failure here must never stop the launch.
+    if let Err(e) = tidy_numbered_copies(game_dir) {
+        log::warn!("tidying disabled jar copies failed: {e}");
+    }
     Ok(put_aside)
 }
 
@@ -335,6 +347,24 @@ mod tests {
         );
         // Run again: nothing more to do.
         assert_eq!(tidy_numbered_copies(game.path()).unwrap(), (0, 0));
+    }
+
+    #[test]
+    fn a_cleanup_entry_that_fails_does_not_fail_the_launch_prep() {
+        let game = tempfile::tempdir().unwrap();
+        let mods = game.path().join("mods");
+        jar(&mods, "player-mod.jar", "theirs");
+        jar(&mods, "old.jar.disabled", "one");
+        jar(&mods, "old.jar.2.disabled", "two");
+        // The backup folder can't be made (a file is in its way): moving the differing
+        // numbered copy fails, which must only be logged.
+        std::fs::create_dir_all(game.path().join(".arctic")).unwrap();
+        std::fs::write(backup_dir(game.path()), "in the way").unwrap();
+        assert_eq!(tidy_numbered_copies(game.path()).unwrap(), (0, 0));
+        assert_eq!(disable_user_mods(game.path()).unwrap(), ["player-mod.jar"]);
+        // The put-aside itself still happened; the copy stays for a later start.
+        assert!(mods.join("player-mod.jar.disabled").is_file());
+        assert!(mods.join("old.jar.2.disabled").is_file());
     }
 
     #[test]
