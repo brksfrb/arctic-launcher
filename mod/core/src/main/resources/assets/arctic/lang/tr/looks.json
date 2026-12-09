@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "Bu bir ada benzemiyor: görünüme ne olduğunu anlatan bir ad ver",
   "looks.no_such_file": "Önce bir görünüm dosyası seç",
   "looks.not_a_skin_file": "Bu dosya bir görünüm değil (.png, 64×64 veya 64×32, en fazla 256 KB)",
-  "looks.too_many_changes_wait_a_minute": "Aynı anda çok fazla değişiklik. Bir dakika bekleyip yeniden dene."
+  "looks.too_many_changes_wait_a_minute": "Aynı anda çok fazla değişiklik. Bir dakika bekleyip yeniden dene.",
+  "looks.gallery": "Galeri",
+  "looks.gallery_popular": "Popüler",
+  "looks.gallery_new": "Yeni",
+  "looks.gallery_search_skins": "Skin ya da yapımcı ara",
+  "looks.gallery_search_capes": "Pelerin veya oluşturucu ara",
+  "looks.gallery_no_capes": "Bu aramayla eşleşen pelerin yok.",
+  "looks.gallery_nothing": "Burada henüz bir şey yok.",
+  "looks.gallery_could_not_get_skin": "Skin alınamadı",
+  "looks.gallery_could_not_get_cape": "Pelerin alınamadı",
+  "looks.gallery_download_png": "PNG olarak indir",
+  "looks.gallery_by_author": "{0} tarafından",
+  "looks.gallery_saved_to": "{0} konumuna kaydedildi",
+  "looks.gallery_no_skins": "Bu aramayla eşleşen skin yok.",
+  "looks.gallery_wear": "Giy",
+  "looks.gallery_hint": "Denemek için birinin üzerine gel. Giymek ya da PNG olarak kaydetmek için tıkla."
 }

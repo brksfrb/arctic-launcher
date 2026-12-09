@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "Не похоже на название: назовите скин по тому, что на нём",
   "looks.no_such_file": "Сначала выберите файл скина",
   "looks.not_a_skin_file": "Этот файл не скин (.png, 64×64 или 64×32, до 256 КБ)",
-  "looks.too_many_changes_wait_a_minute": "Слишком много изменений сразу. Подождите минуту и попробуйте снова."
+  "looks.too_many_changes_wait_a_minute": "Слишком много изменений сразу. Подождите минуту и попробуйте снова.",
+  "looks.gallery": "Галерея",
+  "looks.gallery_popular": "Популярные",
+  "looks.gallery_new": "Новый",
+  "looks.gallery_search_skins": "Поиск скинов или авторов",
+  "looks.gallery_search_capes": "Поиск плащей или авторов",
+  "looks.gallery_no_capes": "По этому запросу плащей не найдено.",
+  "looks.gallery_nothing": "Здесь пока ничего нет.",
+  "looks.gallery_could_not_get_skin": "Не удалось получить скин",
+  "looks.gallery_could_not_get_cape": "Не удалось получить плащ",
+  "looks.gallery_download_png": "Скачать в формате PNG",
+  "looks.gallery_by_author": "автор: {0}",
+  "looks.gallery_saved_to": "Сохранено в {0}",
+  "looks.gallery_no_skins": "По этому запросу скинов не найдено.",
+  "looks.gallery_wear": "Надеть",
+  "looks.gallery_hint": "Наведите, чтобы примерить. Нажмите, чтобы надеть или сохранить как PNG."
 }

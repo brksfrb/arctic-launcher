@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "Ça ne ressemble pas à un nom : donne au skin un vrai nom",
   "looks.no_such_file": "Choisis d'abord un fichier de skin",
   "looks.not_a_skin_file": "Ce fichier n'est pas un skin (.png, 64×64 ou 64×32, 256 Ko maximum)",
-  "looks.too_many_changes_wait_a_minute": "Trop de changements à la fois. Attends une minute et réessaie."
+  "looks.too_many_changes_wait_a_minute": "Trop de changements à la fois. Attends une minute et réessaie.",
+  "looks.gallery": "Galerie",
+  "looks.gallery_popular": "Populaires",
+  "looks.gallery_new": "Nouveau",
+  "looks.gallery_search_skins": "Rechercher des skins ou des créateurs",
+  "looks.gallery_search_capes": "Rechercher des capes ou créateurs",
+  "looks.gallery_no_capes": "Aucune cape ne correspond à cette recherche.",
+  "looks.gallery_nothing": "Rien ici pour l'instant.",
+  "looks.gallery_could_not_get_skin": "Impossible d'obtenir le skin",
+  "looks.gallery_could_not_get_cape": "Impossible de récupérer la cape",
+  "looks.gallery_download_png": "Télécharger au format PNG",
+  "looks.gallery_by_author": "par {0}",
+  "looks.gallery_saved_to": "Enregistré dans {0}",
+  "looks.gallery_no_skins": "Aucun skin ne correspond à cette recherche.",
+  "looks.gallery_wear": "Porter",
+  "looks.gallery_hint": "Pointe sur un élément pour l'essayer. Clique dessus pour le porter ou l'enregistrer en PNG."
 }

@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "That does not look like a name: call the skin what it is",
   "looks.no_such_file": "Pick a skin file first",
   "looks.not_a_skin_file": "That file isn't a skin (.png, 64×64 or 64×32, up to 256 KB)",
-  "looks.too_many_changes_wait_a_minute": "Too many changes at once. Wait a minute and try again."
+  "looks.too_many_changes_wait_a_minute": "Too many changes at once. Wait a minute and try again.",
+  "looks.gallery": "Gallery",
+  "looks.gallery_popular": "Popular",
+  "looks.gallery_new": "New",
+  "looks.gallery_search_skins": "Search skins or creators",
+  "looks.gallery_search_capes": "Search capes or creators",
+  "looks.gallery_no_capes": "No capes match this search.",
+  "looks.gallery_nothing": "Nothing here yet.",
+  "looks.gallery_could_not_get_skin": "Could not get skin",
+  "looks.gallery_could_not_get_cape": "Could not get cape",
+  "looks.gallery_download_png": "Download as PNG",
+  "looks.gallery_by_author": "by {0}",
+  "looks.gallery_saved_to": "Saved to {0}",
+  "looks.gallery_no_skins": "No skins match this search.",
+  "looks.gallery_wear": "Wear",
+  "looks.gallery_hint": "Point at one to try it on. Click it to wear it or save it as a PNG."
 }

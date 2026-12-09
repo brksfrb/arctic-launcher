@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "To nie wygląda na nazwę: nazwij skina tak, by było wiadomo, czym jest",
   "looks.no_such_file": "Najpierw wybierz plik skina",
   "looks.not_a_skin_file": "Ten plik nie jest skinem (.png, 64×64 lub 64×32, do 256 KB)",
-  "looks.too_many_changes_wait_a_minute": "Za dużo zmian naraz. Poczekaj minutę i spróbuj ponownie."
+  "looks.too_many_changes_wait_a_minute": "Za dużo zmian naraz. Poczekaj minutę i spróbuj ponownie.",
+  "looks.gallery": "Galeria",
+  "looks.gallery_popular": "Popularne",
+  "looks.gallery_new": "Nowy",
+  "looks.gallery_search_skins": "Szukaj skinów lub twórców",
+  "looks.gallery_search_capes": "Szukaj peleryn lub autorów",
+  "looks.gallery_no_capes": "Żadne peleryny nie pasują do tego wyszukiwania.",
+  "looks.gallery_nothing": "Na razie nic tu nie ma.",
+  "looks.gallery_could_not_get_skin": "Nie udało się pobrać skina",
+  "looks.gallery_could_not_get_cape": "Nie udało się pobrać peleryny",
+  "looks.gallery_download_png": "Pobierz jako PNG",
+  "looks.gallery_by_author": "autor: {0}",
+  "looks.gallery_saved_to": "Zapisano w {0}",
+  "looks.gallery_no_skins": "Żadne skiny nie pasują do tego wyszukiwania.",
+  "looks.gallery_wear": "Załóż",
+  "looks.gallery_hint": "Najedź na element, aby go przymierzyć. Kliknij, aby go założyć lub zapisać jako PNG."
 }

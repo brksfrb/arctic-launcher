@@ -137,5 +137,20 @@
   "looks.name_is_not_a_name": "이름처럼 보이지 않습니다. 스킨이 무엇인지 알 수 있는 이름을 정하세요",
   "looks.no_such_file": "먼저 스킨 파일을 고르세요",
   "looks.not_a_skin_file": "이 파일은 스킨이 아닙니다(.png, 64×64 또는 64×32, 최대 256KB)",
-  "looks.too_many_changes_wait_a_minute": "한 번에 변경이 너무 많습니다. 1분 뒤에 다시 시도하세요."
+  "looks.too_many_changes_wait_a_minute": "한 번에 변경이 너무 많습니다. 1분 뒤에 다시 시도하세요.",
+  "looks.gallery": "갤러리",
+  "looks.gallery_popular": "인기",
+  "looks.gallery_new": "새로 만들기",
+  "looks.gallery_search_skins": "스킨 또는 제작자 검색",
+  "looks.gallery_search_capes": "망토 또는 제작자 검색",
+  "looks.gallery_no_capes": "검색과 일치하는 망토가 없습니다.",
+  "looks.gallery_nothing": "아직 아무것도 없습니다.",
+  "looks.gallery_could_not_get_skin": "스킨을 가져올 수 없습니다",
+  "looks.gallery_could_not_get_cape": "망토를 가져올 수 없습니다",
+  "looks.gallery_download_png": "PNG로 다운로드",
+  "looks.gallery_by_author": "제작: {0}",
+  "looks.gallery_saved_to": "{0}에 저장됨",
+  "looks.gallery_no_skins": "검색과 일치하는 스킨이 없습니다.",
+  "looks.gallery_wear": "착용",
+  "looks.gallery_hint": "가리키면 입어 볼 수 있습니다. 클릭하면 착용하거나 PNG로 저장할 수 있습니다."
 }

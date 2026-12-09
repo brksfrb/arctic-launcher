@@ -216,7 +216,7 @@ final class SelfTest {
 		}
 		if ("cosmetics".equals(System.getProperty("arctic.selftest"))) {
 			// The Cosmetics screen from the title screen (no world): each tab, then with things worn.
-			final String[] tabs = {"skins", "capes", "head", "back", "legacy"};
+			final String[] tabs = System.getProperty("arctic.selftest.tabs", "skins,capes,head,back,legacy").split(",");
 			long at = 14;
 			for (final String tab : tabs) {
 				TIMER.schedule(() -> Minecraft.getInstance().execute(() -> {
