@@ -23,6 +23,8 @@ final class MenuFrame {
 	/** Sidebar buttons at the bottom, above the account card: page id, label key, icon. */
 	static final String SOCIAL = "friends";
 	static final String COSMETICS = "cosmetics";
+	/** The account card under them opens the Accounts page (the old "account" tile's id still works). */
+	static final String ACCOUNTS = "account";
 	/** The client's own settings: a button of the same kind, right below the account card. */
 	static final String SETTINGS = "settings";
 	private static final String[][] PAGES = {
@@ -170,7 +172,9 @@ final class MenuFrame {
 			host.add(new Widget() {
 				@Override
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
-					Skin.button(g, s, x, y, w, h, true, hover);
+					boolean active = ACCOUNTS.equals(page);
+					Skin.button(g, s, x, y, w, h, true, active ? 1f : hover);
+					if (active) Draw.outline(g, x, y, x + w, y + h, 2, s.accent);
 					int icon = h >= 30 ? 16 : 12;
 					g.texture("asset:icons/account", x + 4, y + (h - icon) / 2, icon, icon, 0, 0, 32, 32, 32, 32);
 					if (h >= 30) {

@@ -233,5 +233,13 @@
   "social.hostban_ip_not_banned": "{0} IP adresi yasaklı değil.",
   "social.hostban_ip_pardoned": "{0} IP adresinin yasağı kaldırıldı.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "Gösterilecek yasak yok."
+  "social.hostban_list_empty": "Gösterilecek yasak yok.",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "Çevrimdışı",
+  "accounts.playing_now": "Şu an oynuyor",
+  "accounts.hint": "Arctic Launcher hesaplarını değiştir, ekle veya kaldır.",
+  "accounts.remove": "Kaldır",
+  "accounts.remove_sure": "Emin misin?",
+  "social.removed": "{0} kaldırıldı.",
+  "social.couldnt_remove_it": "Kaldırılamadı."
 }

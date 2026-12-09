@@ -233,5 +233,13 @@
   "social.hostban_ip_not_banned": "IP 地址 {0} 未被封禁。",
   "social.hostban_ip_pardoned": "已解除对 IP 地址 {0} 的封禁。",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "没有可显示的封禁记录。"
+  "social.hostban_list_empty": "没有可显示的封禁记录。",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "离线",
+  "accounts.playing_now": "正在游玩",
+  "accounts.hint": "切换、添加或移除 Arctic Launcher 的账号。",
+  "accounts.remove": "移除",
+  "accounts.remove_sure": "确定吗？",
+  "social.removed": "已移除 {0}。",
+  "social.couldnt_remove_it": "无法移除。"
 }

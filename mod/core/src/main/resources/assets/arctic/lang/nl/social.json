@@ -233,5 +233,13 @@
   "social.hostban_ip_not_banned": "Het IP-adres {0} is niet geblokkeerd.",
   "social.hostban_ip_pardoned": "De blokkade van IP-adres {0} is opgeheven.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "Er zijn geen bans om te tonen."
+  "social.hostban_list_empty": "Er zijn geen bans om te tonen.",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "Offline",
+  "accounts.playing_now": "Speelt nu",
+  "accounts.hint": "Wissel, voeg toe of verwijder de accounts van Arctic Launcher.",
+  "accounts.remove": "Verwijderen",
+  "accounts.remove_sure": "Zeker?",
+  "social.removed": "{0} verwijderd.",
+  "social.couldnt_remove_it": "Verwijderen mislukt."
 }

@@ -72,7 +72,7 @@ final class TabPage extends Page {
 			catalog.selectCategory(next);
 			ArcticClient.platform().openPage(catalog);
 		}, () -> {
-			if (mod == null || !"account".equals(mod.id)) Menus.open("account", this);
+			if (!MenuFrame.ACCOUNTS.equals(sidebarPage())) Menus.open(MenuFrame.ACCOUNTS, back != null ? back : new ModsScreen());
 		}, sidebarPage(), id -> {
 			// From one sidebar page to another, Back still leads to the list (not through each page).
 			if (!id.equals(sidebarPage())) Menus.open(id, back != null ? back : new ModsScreen());
@@ -118,7 +118,7 @@ final class TabPage extends Page {
 	/** The Social, Cosmetics or Settings sidebar page this is, or null. */
 	private String sidebarPage() {
 		if (mod == null) return null;
-		return MenuFrame.SOCIAL.equals(mod.id) || MenuFrame.COSMETICS.equals(mod.id) || MenuFrame.SETTINGS.equals(mod.id) ? mod.id : null;
+		return MenuFrame.SOCIAL.equals(mod.id) || MenuFrame.COSMETICS.equals(mod.id) || MenuFrame.ACCOUNTS.equals(mod.id) || MenuFrame.SETTINGS.equals(mod.id) ? mod.id : null;
 	}
 
 	/** Every feature with a switch gets a key that flips it (the ones with a key of their own already show it). */

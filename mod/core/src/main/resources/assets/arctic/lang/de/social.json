@@ -233,5 +233,13 @@
   "social.hostban_ip_not_banned": "Die IP-Adresse {0} ist nicht gesperrt.",
   "social.hostban_ip_pardoned": "Die Sperre für die IP-Adresse {0} wurde aufgehoben.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "Keine Sperren vorhanden."
+  "social.hostban_list_empty": "Keine Sperren vorhanden.",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "Offline",
+  "accounts.playing_now": "Spielt gerade",
+  "accounts.hint": "Konten des Arctic Launchers wechseln, hinzufügen oder entfernen.",
+  "accounts.remove": "Entfernen",
+  "accounts.remove_sure": "Sicher?",
+  "social.removed": "{0} entfernt.",
+  "social.couldnt_remove_it": "Entfernen fehlgeschlagen."
 }

@@ -296,6 +296,8 @@ pub enum Event {
     AddAccountFromGame,
     /// The game asked to add an offline account with this name.
     AddOfflineFromGame(String),
+    /// The game asked to remove this account (it confirmed with the player first).
+    RemoveAccountFromGame(String),
     /// The game's skin picker: wear this library skin (`None`: the Minecraft skin).
     WearSkinFromGame(Option<String>),
     /// A share code was made.

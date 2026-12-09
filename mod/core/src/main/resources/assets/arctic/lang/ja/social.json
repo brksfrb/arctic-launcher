@@ -233,5 +233,13 @@
   "social.hostban_ip_not_banned": "IPアドレス {0} はBANされていません。",
   "social.hostban_ip_pardoned": "IPアドレス {0} のBANを解除しました。",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "表示できるBANはありません。"
+  "social.hostban_list_empty": "表示できるBANはありません。",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "オフライン",
+  "accounts.playing_now": "プレイ中",
+  "accounts.hint": "Arctic Launcherのアカウントを切り替え、追加、削除します。",
+  "accounts.remove": "削除",
+  "accounts.remove_sure": "本当に？",
+  "social.removed": "{0}を削除しました。",
+  "social.couldnt_remove_it": "削除できませんでした。"
 }

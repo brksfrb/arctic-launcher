@@ -233,5 +233,13 @@
   "social.hostban_ip_not_banned": "La dirección IP {0} no está vetada.",
   "social.hostban_ip_pardoned": "Se ha levantado el veto a la dirección IP {0}.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "No hay vetos que mostrar."
+  "social.hostban_list_empty": "No hay vetos que mostrar.",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "Sin conexión",
+  "accounts.playing_now": "Jugando ahora",
+  "accounts.hint": "Cambia, añade o quita las cuentas de Arctic Launcher.",
+  "accounts.remove": "Quitar",
+  "accounts.remove_sure": "¿Seguro?",
+  "social.removed": "{0} quitada.",
+  "social.couldnt_remove_it": "No se pudo quitar."
 }

@@ -233,5 +233,13 @@
   "social.hostban_ip_not_banned": "Adres IP {0} nie jest zablokowany.",
   "social.hostban_ip_pardoned": "Odblokowano adres IP {0}.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "Brak banów do wyświetlenia."
+  "social.hostban_list_empty": "Brak banów do wyświetlenia.",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "Offline",
+  "accounts.playing_now": "Gra teraz",
+  "accounts.hint": "Przełączaj, dodawaj lub usuwaj konta Arctic Launchera.",
+  "accounts.remove": "Usuń",
+  "accounts.remove_sure": "Na pewno?",
+  "social.removed": "Usunięto {0}.",
+  "social.couldnt_remove_it": "Nie udało się usunąć."
 }

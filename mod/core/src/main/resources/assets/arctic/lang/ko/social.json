@@ -233,5 +233,13 @@
   "social.hostban_ip_not_banned": "IP 주소 {0}은(는) 차단되어 있지 않습니다.",
   "social.hostban_ip_pardoned": "IP 주소 {0}의 차단을 해제했습니다.",
   "social.hostban_list_entry": "{0} — {1}",
-  "social.hostban_list_empty": "표시할 차단 내역이 없습니다."
+  "social.hostban_list_empty": "표시할 차단 내역이 없습니다.",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "오프라인",
+  "accounts.playing_now": "플레이 중",
+  "accounts.hint": "Arctic Launcher의 계정을 전환, 추가 또는 삭제합니다.",
+  "accounts.remove": "삭제",
+  "accounts.remove_sure": "확실해요?",
+  "social.removed": "{0} 계정을 삭제했습니다.",
+  "social.couldnt_remove_it": "삭제할 수 없습니다."
 }

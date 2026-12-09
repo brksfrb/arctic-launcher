@@ -75,6 +75,16 @@ pub trait Accounts: Send + Sync + 'static {
             "add accounts in Arctic Launcher (or with `arctic accounts add`)".into(),
         ))
     }
+    /// Remove an account from the launcher's accounts (the game asks after its own confirmation).
+    fn remove(&self, _id: &str) -> Result<()> {
+        Err(crate::Error::Other(
+            "remove accounts in Arctic Launcher".into(),
+        ))
+    }
+    /// The account's 8×8 head as a PNG (no secrets), for the game's account list.
+    fn head(&self, _id: &str) -> Result<Vec<u8>> {
+        Err(crate::Error::Other("no head".into()))
+    }
     /// Put a screenshot (a `.png` in a game's `screenshots` folder) on the
     /// clipboard as a picture, which the game itself can't always do.
     fn copy_image(&self, _path: &str) -> Result<()> {
@@ -278,6 +288,19 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
             serde_json::to_string(&accounts.list()).unwrap_or_default(),
         ),
         ("GET", "/v1/accounts/login") => ("200 OK", accounts.login()),
+        ("GET", path) if path.starts_with("/v1/accounts/") && path.ends_with("/head") => {
+            let id = path
+                .trim_start_matches("/v1/accounts/")
+                .trim_end_matches("/head");
+            match accounts.head(id) {
+                Ok(png) => {
+                    use base64::Engine as _;
+                    let data = base64::engine::general_purpose::STANDARD.encode(png);
+                    ("200 OK", serde_json::json!({ "png": data }).to_string())
+                }
+                Err(e) => error("404 Not Found", &e.to_string()),
+            }
+        }
         ("POST", "/v1/accounts/add") => match accounts.add() {
             Ok(()) => ("200 OK", "{}".to_owned()),
             Err(e) => error("501 Not Implemented", &e.to_string()),
@@ -355,6 +378,15 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
                 Some(_) => return error("404 Not Found", "not found"),
                 None => (path, false),
             };
+            if let Some(id) = path
+                .strip_prefix("/v1/accounts/")
+                .and_then(|rest| rest.strip_suffix("/remove"))
+            {
+                return match accounts.remove(id) {
+                    Ok(()) => ("200 OK", "{}".to_owned()),
+                    Err(e) => error("400 Bad Request", &e.to_string()),
+                };
+            }
             let Some(id) = path
                 .strip_prefix("/v1/accounts/")
                 .and_then(|rest| rest.strip_suffix("/session"))
