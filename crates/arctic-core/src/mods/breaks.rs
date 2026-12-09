@@ -4,6 +4,8 @@
 //! jars are looked at (and what they say is remembered). When a chosen version declares that it
 //! breaks another planned or installed mod's version, the project that declared it is moved to
 //! the newest other version that fits (releases before betas, as in `pick_version`).
+//! A mod whose hard `depends` range the planned version of another one doesn't meet (Iris
+//! 1.12.3 needs Sodium >=0.9.3) is moved the same way, or the one it needs is.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -36,11 +38,43 @@ pub(super) fn declares(a: &InstalledMod, b: &InstalledMod) -> bool {
     })
 }
 
+/// Does `a` need `b`'s mod, with a version range `b`'s version doesn't meet? Only hard
+/// `depends` count (not `recommends`/`suggests`), and only when the ranges can be read.
+pub(super) fn unmet(a: &InstalledMod, b: &InstalledMod) -> bool {
+    let id = b.id.to_lowercase();
+    a.depends.iter().any(|(dep, ranges)| {
+        *dep == id
+            && !ranges.is_empty()
+            && ranges
+                .iter()
+                .all(|r| version_matches(r, &b.version) == Some(false))
+    })
+}
+
+/// `a` can't run next to `b`: it declares a break against it, or needs another version of it.
+pub(super) fn clashes(a: &InstalledMod, b: &InstalledMod) -> bool {
+    declares(a, b) || unmet(a, b)
+}
+
 /// Jars in `mods_dir` that declare a break against another jar there. Local only, no network.
+#[cfg(test)]
 pub(super) fn declaring_conflicts(mods_dir: &Path) -> Vec<InstalledMod> {
+    conflicting(mods_dir, &[])
+}
+
+/// Jars in `mods_dir` that declare a break against another jar there, or that need a version of
+/// another jar there that isn't what is installed. The second kind only counts between the jars
+/// of `managed` (the files the launcher put there): a player's own jars are never judged.
+/// Local only, no network.
+pub(super) fn conflicting(mods_dir: &Path, managed: &[String]) -> Vec<InstalledMod> {
     let all = crash_conflicts::scan(mods_dir);
+    let ours = |m: &InstalledMod| managed.contains(&m.file);
     all.iter()
-        .filter(|a| all.iter().any(|b| a.file != b.file && declares(a, b)))
+        .filter(|a| {
+            all.iter().any(|b| {
+                a.file != b.file && (declares(a, b) || (ours(a) && ours(b) && unmet(a, b)))
+            })
+        })
         .cloned()
         .collect()
 }
@@ -101,17 +135,17 @@ pub(super) fn settle(
             break;
         };
         let project = plan[i].version.project_id.clone();
-        let rest: Vec<&InstalledMod> = facts
+        let planned_rest: Vec<&InstalledMod> = facts
             .iter()
             .enumerate()
             .filter(|(j, _)| *j != i)
             .filter_map(|(_, f)| f.as_ref())
-            .chain(&others)
             .collect();
         match alternative(
             &project,
             &plan[i].version.id,
-            &rest,
+            &planned_rest,
+            &others,
             target,
             source,
             inspect,
@@ -128,10 +162,41 @@ pub(super) fn settle(
             None => {
                 // The mod that is broken goes, the one that declares the break stays.
                 let Some(fi) = facts[i].clone() else { break };
+                // No other version of this one runs with what it needs: before leaving it
+                // out, the mod it needs may have another version that does.
+                let held_back = (0..facts.len())
+                    .find(|&j| j != i && facts[j].as_ref().is_some_and(|f| unmet(&fi, f)));
+                if let Some(j) = held_back {
+                    let project = plan[j].version.project_id.clone();
+                    let planned_rest: Vec<&InstalledMod> = facts
+                        .iter()
+                        .enumerate()
+                        .filter(|(k, _)| *k != j)
+                        .filter_map(|(_, f)| f.as_ref())
+                        .collect();
+                    if let Some((version, f)) = alternative(
+                        &project,
+                        &plan[j].version.id,
+                        &planned_rest,
+                        &others,
+                        target,
+                        source,
+                        inspect,
+                    ) {
+                        log::info!(
+                            "{project}: using {} instead of {} (a mod needs it)",
+                            version.version_number,
+                            plan[j].version.version_number
+                        );
+                        plan[j].version = version;
+                        facts[j] = Some(f);
+                        continue;
+                    }
+                }
                 // An installed jar declares the break against this entry: only this entry
                 // goes (it stays the one that is broken; what it declares stays too).
                 let blocker = others.iter().find(|o| declares(o, &fi)).cloned();
-                let gone: Vec<usize> = if blocker.is_some() {
+                let mut gone: Vec<usize> = if blocker.is_some() {
                     vec![i]
                 } else {
                     (0..facts.len())
@@ -139,7 +204,22 @@ pub(super) fn settle(
                         .filter(|&j| facts[j].as_ref().is_some_and(|f| declares(&fi, f)))
                         .collect()
                 };
-                let by_mod = blocker.clone().unwrap_or_else(|| fi.clone());
+                // Nothing it declares against: it needs a version of a planned mod it can't
+                // have, and no version of it runs with that one. It is the one left out (the
+                // mod it needs stays).
+                let needed = if gone.is_empty() && !others.iter().any(|o| declares(&fi, o)) {
+                    facts
+                        .iter()
+                        .enumerate()
+                        .filter(|(j, _)| *j != i)
+                        .find_map(|(_, f)| f.as_ref().filter(|f| unmet(&fi, f)).cloned())
+                } else {
+                    None
+                };
+                if needed.is_some() {
+                    gone = vec![i];
+                }
+                let by_mod = blocker.clone().or(needed).unwrap_or_else(|| fi.clone());
                 for &j in &gone {
                     if let Some(f) = &facts[j] {
                         let project = plan[j].version.project_id.clone();
@@ -179,7 +259,6 @@ pub(super) fn settle(
                     }
                     others.retain(|o| !declares(&fi, o));
                 }
-                let mut gone = gone;
                 gone.sort_unstable_by(|a, b| b.cmp(a));
                 for j in gone {
                     log::warn!(
@@ -203,7 +282,7 @@ fn victim(facts: &[Option<InstalledMod>], others: &[InstalledMod]) -> Option<usi
         let planned = facts.iter().enumerate().filter(|(j, _)| *j != i);
         planned
             .clone()
-            .any(|(_, f)| f.as_ref().is_some_and(|f| declares(fi, f)))
+            .any(|(_, f)| f.as_ref().is_some_and(|f| clashes(fi, f)))
             || others.iter().any(|o| declares(fi, o) || declares(o, fi))
     })
 }
@@ -212,7 +291,8 @@ fn victim(facts: &[Option<InstalledMod>], others: &[InstalledMod]) -> Option<usi
 fn alternative(
     project: &str,
     current: &str,
-    rest: &[&InstalledMod],
+    planned: &[&InstalledMod],
+    others: &[InstalledMod],
     target: Target,
     source: &dyn VersionSource,
     inspect: &dyn Inspect,
@@ -224,7 +304,10 @@ fn alternative(
         .take(MAX_CANDIDATES)
         .find_map(|v| {
             let f = inspect.facts(v)?;
-            let fits = rest.iter().all(|r| !declares(&f, r) && !declares(r, &f));
+            // Needed versions are only judged among the planned mods, never against a jar
+            // the player has.
+            let fits = planned.iter().all(|r| !clashes(&f, r) && !clashes(r, &f))
+                && others.iter().all(|r| !declares(&f, r) && !declares(r, &f));
             fits.then(|| (v.clone(), f))
         })
 }
@@ -236,6 +319,7 @@ struct Cached {
     id: String,
     version: String,
     breaks: Vec<(String, Vec<String>)>,
+    depends: Vec<(String, Vec<String>)>,
 }
 
 /// Reads jars from the mods folder, or downloads the candidate once; answers are kept in
@@ -252,7 +336,7 @@ impl JarFacts {
             .parent()
             .unwrap_or(mods_dir)
             .join(".arctic")
-            .join("mod-breaks.json");
+            .join("mod-facts.json");
         let cache = std::fs::read_to_string(&cache_path)
             .ok()
             .and_then(|t| serde_json::from_str(&t).ok())
@@ -309,6 +393,7 @@ impl Inspect for JarFacts {
             id: c.id,
             version: c.version,
             breaks: c.breaks,
+            depends: c.depends,
             ..Default::default()
         };
         if let Some(c) = self.cache.lock().ok()?.get(&version.id).cloned() {
@@ -319,6 +404,7 @@ impl Inspect for JarFacts {
             id: jar.id,
             version: jar.version,
             breaks: jar.breaks,
+            depends: jar.depends,
         };
         self.cache
             .lock()
@@ -609,5 +695,110 @@ mod tests {
         let dropped = settle(&mut plan, &[], TARGET, &Fake(vec![a, b, c]), &jars);
         assert_eq!(picked(&plan), ["b", "c"]);
         assert_eq!(dropped[0].needed_by, ["c"]);
+    }
+
+    fn needs(mut m: InstalledMod, id: &str, range: &str) -> InstalledMod {
+        m.depends.push((id.into(), vec![range.into()]));
+        m
+    }
+
+    /// Modrinth versions of Sodium (0.9.2, and 0.9.3 when `new_sodium`) and of Iris (1.11.7, and
+    /// 1.12.3 when `new_iris`, which needs Sodium >=0.9.3).
+    fn iris_world(new_sodium: bool, new_iris: bool) -> (Fake, Jars) {
+        let mut versions = vec![
+            version("s092", "sodium", "2026-11-10T00:00:00Z", "release"),
+            version("i1117", "iris", "2026-11-01T00:00:00Z", "release"),
+        ];
+        let mut jars = HashMap::from([
+            ("s092".to_owned(), jar("sodium", "0.9.2+mc26.3", &[])),
+            ("i1117".to_owned(), jar("iris", "1.11.7+mc26.3", &[])),
+        ]);
+        if new_sodium {
+            versions.push(version("s093", "sodium", "2026-11-20T00:00:00Z", "release"));
+            jars.insert("s093".into(), jar("sodium", "0.9.3+mc26.3", &[]));
+        }
+        if new_iris {
+            versions.push(version("i1123", "iris", "2026-11-25T00:00:00Z", "release"));
+            jars.insert(
+                "i1123".into(),
+                needs(jar("iris", "1.12.3+mc26.3", &[]), "sodium", ">=0.9.3"),
+            );
+        }
+        (Fake(versions), Jars(jars))
+    }
+
+    fn plan_of(source: &Fake, ids: &[&str]) -> Vec<Planned> {
+        ids.iter()
+            .map(|id| planned(source.0.iter().find(|v| v.id == *id).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn an_unmet_depends_range_is_a_clash_but_soft_and_unreadable_ones_are_not() {
+        let sodium = jar("sodium", "0.9.2+mc26.3", &[]);
+        let iris = needs(jar("iris", "1.12.3", &[]), "sodium", ">=0.9.3");
+        assert!(unmet(&iris, &sodium) && clashes(&iris, &sodium));
+        assert!(!unmet(&sodium, &iris));
+        assert!(!unmet(&iris, &jar("sodium", "0.9.3+mc26.3", &[])));
+        // A range that can't be read, or a mod that isn't there, holds nothing back.
+        assert!(!unmet(&iris, &jar("sodium", "snapshot", &[])));
+        assert!(!unmet(&iris, &jar("other", "0.1", &[])));
+    }
+
+    #[test]
+    fn iris_that_needs_a_newer_sodium_does_not_go_in_alone() {
+        // Only Sodium 0.9.2 exists: Iris 1.12.3 is not planned next to it, 1.11.7 is.
+        let (source, jars) = iris_world(false, true);
+        let mut plan = plan_of(&source, &["s092", "i1123"]);
+        let dropped = settle(&mut plan, &[], TARGET, &source, &jars);
+        assert_eq!(picked(&plan), ["s092", "i1117"]);
+        assert!(dropped.is_empty());
+    }
+
+    #[test]
+    fn iris_and_sodium_move_together_when_both_have_a_newer_build() {
+        let (source, jars) = iris_world(true, true);
+        let mut plan = plan_of(&source, &["s093", "i1123"]);
+        settle(&mut plan, &[], TARGET, &source, &jars);
+        assert_eq!(picked(&plan), ["s093", "i1123"]);
+    }
+
+    #[test]
+    fn a_broken_pair_is_repaired_with_the_older_iris_or_the_newer_sodium() {
+        // Sodium 0.9.2 + Iris 1.12.3 (the crash): Iris 1.11.7 exists, it is the pair.
+        let (source, jars) = iris_world(true, true);
+        let mut plan = plan_of(&source, &["s092", "i1123"]);
+        settle(&mut plan, &[], TARGET, &source, &jars);
+        assert_eq!(picked(&plan), ["s092", "i1117"]);
+
+        // No older Iris to fall back to: Sodium moves up instead and Iris stays.
+        let (mut source, jars) = iris_world(true, true);
+        source.0.retain(|v| v.id != "i1117");
+        let mut plan = plan_of(&source, &["s092", "i1123"]);
+        let dropped = settle(&mut plan, &[], TARGET, &source, &jars);
+        assert_eq!(picked(&plan), ["s093", "i1123"]);
+        assert!(dropped.is_empty());
+
+        // Nothing fits: Iris is left out, naming Sodium, and Sodium stays.
+        let (mut source, jars) = iris_world(false, true);
+        source.0.retain(|v| v.id != "i1117");
+        let mut plan = plan_of(&source, &["s092", "i1123"]);
+        let dropped = settle(&mut plan, &[], TARGET, &source, &jars);
+        assert_eq!(picked(&plan), ["s092"]);
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(
+            (dropped[0].id.as_str(), dropped[0].by.as_str()),
+            ("iris", "sodium")
+        );
+    }
+
+    #[test]
+    fn a_jar_the_player_has_is_never_judged_for_its_depends() {
+        let (source, jars) = iris_world(false, true);
+        let mut plan = plan_of(&source, &["i1123"]);
+        // The player's own Sodium 0.9.2 isn't in the plan: Iris stays as planned.
+        let installed = [jar("sodium", "0.9.2+mc26.3", &[])];
+        settle(&mut plan, &installed, TARGET, &source, &jars);
+        assert_eq!(picked(&plan), ["i1123"]);
     }
 }

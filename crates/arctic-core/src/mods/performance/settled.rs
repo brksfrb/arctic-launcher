@@ -83,7 +83,7 @@ impl<'a> Settled<'a> {
             self.instance.arctic_mod,
         );
         // A known-conflicting set on disk is never settled: it runs, and is swapped.
-        if !super::super::breaks::declaring_conflicts(&mods_dir).is_empty() {
+        if !super::managed_conflicts(self.game_dir).is_empty() {
             return None;
         }
         listing(&mods_dir, &mut text)?;

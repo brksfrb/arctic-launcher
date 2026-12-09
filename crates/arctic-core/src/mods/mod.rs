@@ -581,9 +581,11 @@ fn apply_dropped(
     let scanned = crate::crash_conflicts::scan(mods_dir);
     let clashes = |m: &crate::crash_conflicts::InstalledMod, d: &breaks::Dropped| {
         m.id.eq_ignore_ascii_case(&d.id)
-            && (breaks::declares(&d.by_mod, m)
+            && (breaks::clashes(&d.by_mod, m)
+                || breaks::unmet(m, &d.by_mod)
                 || scanned.iter().any(|o| {
-                    o.file != m.file && (breaks::declares(o, m) || breaks::declares(m, o))
+                    o.file != m.file
+                        && (breaks::declares(o, m) || breaks::declares(m, o) || breaks::unmet(m, o))
                 }))
     };
     let files: Vec<String> = scanned
