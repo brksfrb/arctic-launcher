@@ -96,6 +96,14 @@ public final class Scroll {
 
 	/** Call after adding everything: keeps the offset in range. */
 	public void settle() {
+		// A widget whose bounds were set after add() moved on its own: take where it sits now as its home.
+		for (int i = 0; i < items.size(); i++) {
+			Widget w = items.get(i);
+			if (w.y != homes.get(i) - offset) {
+				homes.set(i, w.y + offset);
+				contentBottom = Math.max(contentBottom, w.y + offset + w.h);
+			}
+		}
 		scrollTo(offset);
 	}
 

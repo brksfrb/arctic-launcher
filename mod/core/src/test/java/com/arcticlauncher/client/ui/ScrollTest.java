@@ -55,4 +55,17 @@ class ScrollTest {
 		assertEquals(0, scroll.offset());
 		assertEquals(10, rows[0].y);
 	}
+
+	@Test void boundsSetAfterAddStillKeepTheirRow() {
+		Scroll scroll = new Scroll(0, 10, 100, 110, 0);
+		Widget w = new Widget() {
+			@Override protected void draw(com.arcticlauncher.client.gfx.Gfx g, com.arcticlauncher.client.style.Style s, int mx, int my, float dt) {}
+		};
+		scroll.add(w);
+		w.bounds(0, 300, 90, 20);
+		scroll.settle();
+		assertTrue(scroll.wheel(50, 50, -100)); scroll.finishGlide();
+		assertEquals(300 + 20 - 110 + 4, scroll.offset());
+		assertEquals(300 - scroll.offset(), w.y);
+	}
 }
