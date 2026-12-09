@@ -24,6 +24,7 @@ pub fn ensure(data_root: &Path) {
             if let Err(e) = make(&data_root) {
                 log::warn!("start menu shortcut: {e}");
             }
+            refresh_desktop_and_strip_motw();
         });
     if let Err(e) = spawned {
         log::warn!("start menu shortcut: {e}");
@@ -57,8 +58,80 @@ fn make(data_root: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// On start: point an existing desktop shortcut at the running exe (never creating one), and drop
+/// the Mark of the Web from the launcher's shortcuts and exe so Smart App Control lets them run.
+fn refresh_desktop_and_strip_motw() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let desktop = crate::desktop_shortcut::launcher_shortcut_path();
+    // A build run straight from the source tree isn't the installed launcher.
+    if !exe.components().any(|c| c.as_os_str() == "target")
+        && let Some(lnk) = &desktop
+        && lnk.is_file()
+    {
+        let target = link_target(lnk);
+        if desktop_needs_rewrite(true, target.as_deref(), &exe) {
+            match write_link(&exe, lnk) {
+                Ok(()) => log::info!("desktop shortcut now points at {}", exe.display()),
+                Err(e) => log::warn!("desktop shortcut: {e}"),
+            }
+        }
+    }
+    strip_mark_of_the_web(&exe);
+    if let Some(lnk) = shortcut_path() {
+        strip_mark_of_the_web(&lnk);
+    }
+    if let Some(lnk) = desktop {
+        strip_mark_of_the_web(&lnk);
+    }
+}
+
+/// Whether an existing desktop shortcut must be rewritten: never when it's missing; otherwise when
+/// its target is unreadable or isn't the running exe.
+fn desktop_needs_rewrite(exists: bool, target: Option<&Path>, exe: &Path) -> bool {
+    exists && !target.is_some_and(|t| same_path(t, exe))
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    if let (Ok(a), Ok(b)) = (a.canonicalize(), b.canonicalize()) {
+        return a == b;
+    }
+    a.to_string_lossy()
+        .to_lowercase()
+        .eq(&b.to_string_lossy().to_lowercase())
+}
+
+/// The path a .lnk points at, without resolving (no search, no UI).
+fn link_target(lnk: &Path) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
+    use windows::Win32::UI::Shell::SLGP_RAWPATH;
+    with_shell_link(|link| unsafe {
+        let file: IPersistFile = link.cast()?;
+        file.Load(&HSTRING::from(lnk.as_os_str()), STGM_READ)?;
+        let mut buf = [0u16; 32768];
+        let mut data = WIN32_FIND_DATAW::default();
+        link.GetPath(&mut buf, &mut data, SLGP_RAWPATH.0 as u32)?;
+        let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Ok(PathBuf::from(std::ffi::OsString::from_wide(&buf[..len])))
+    })
+    .ok()
+    .filter(|p| !p.as_os_str().is_empty())
+}
+
+/// Delete the "Zone.Identifier" stream (the Mark of the Web). Errors (no stream, no access) don't matter.
+pub(crate) fn strip_mark_of_the_web(path: &Path) {
+    let mut stream = path.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    let _ = std::fs::remove_file(stream);
+}
+
+/// A launcher shortcut (Start menu or desktop). Instance shortcuts use `write_instance_link`.
 pub(crate) fn write_link(exe: &Path, lnk: &Path) -> windows::core::Result<()> {
-    write_link_with_args(exe, lnk, "", NAME)
+    write_link_with_args(exe, lnk, "", NAME)?;
+    strip_mark_of_the_web(lnk);
+    Ok(())
 }
 
 pub(crate) fn write_instance_link(
@@ -134,6 +207,39 @@ fn with_shell_link<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desktop_rewrite_decision() {
+        let exe = Path::new(r"C:\Apps\Arctic.exe");
+        assert!(!desktop_needs_rewrite(false, None, exe));
+        assert!(!desktop_needs_rewrite(false, Some(Path::new("x.exe")), exe));
+        assert!(!desktop_needs_rewrite(true, Some(exe), exe));
+        assert!(!desktop_needs_rewrite(
+            true,
+            Some(Path::new(r"c:\apps\ARCTIC.EXE")),
+            exe
+        ));
+        assert!(desktop_needs_rewrite(
+            true,
+            Some(Path::new(r"C:\Old\Arctic.exe")),
+            exe
+        ));
+        assert!(desktop_needs_rewrite(true, None, exe));
+    }
+
+    #[test]
+    fn strips_the_mark_of_the_web() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.lnk");
+        std::fs::write(&file, "x").unwrap();
+        let stream = format!("{}:Zone.Identifier", file.display());
+        std::fs::write(&stream, "[ZoneTransfer]\r\nZoneId=3\r\n").unwrap();
+        assert!(std::fs::read(&stream).is_ok());
+        strip_mark_of_the_web(&file);
+        assert!(std::fs::read(&stream).is_err());
+        assert!(file.is_file());
+        strip_mark_of_the_web(&file); // no stream: no error
+    }
 
     #[test]
     fn writes_a_shortcut_to_the_exe() {
