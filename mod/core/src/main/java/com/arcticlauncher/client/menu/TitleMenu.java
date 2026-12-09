@@ -68,7 +68,6 @@ public final class TitleMenu extends Page {
 			}
 		})).bounds(left + third + GAP, y, third, BUTTON_H);
 		add(new Button(tr("menu.quit", Lang.t("mods.quit")), run(MenuAction.QUIT))).bounds(left + (third + GAP) * 2, y, BUTTON_W - (third + GAP) * 2, BUTTON_H);
-		corner(Lang.t("mods.accessibility"), MenuAction.ACCESSIBILITY, width - 6);
 	}
 
 	/** A small button in the top-right corner, right edge at {@code right}. */

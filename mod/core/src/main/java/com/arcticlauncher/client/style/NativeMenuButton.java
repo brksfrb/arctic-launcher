@@ -84,12 +84,16 @@ public final class NativeMenuButton {
 		g.fill(cx - half, cy + dy, cx + half, cy + dy + 1, color);
 	}
 
+	/** A hollow accessibility figure: circle outline, head dot, arms and legs, all thin strokes. */
 	private static void person(Gfx g, int x, int y, int size, int color) {
-		int cx = x + size / 2, u = Math.max(1, size / 6);
-		Draw.disc(g, cx, y + u + 1, u + 1, color);
-		g.fill(x, y + u * 2 + 1, x + size, y + u * 3, color);
-		g.fill(cx - u / 2 - 1, y + u * 3, cx + u / 2 + 1, y + u * 5, color);
-		g.fill(cx - u - 1, y + u * 5, cx - u + 1, y + size, color);
-		g.fill(cx + u - 1, y + u * 5, cx + u + 1, y + size, color);
+		int cx = x + size / 2, cy = y + size / 2, r = size / 2;
+		Draw.outline(g, x, y, x + size, y + size, r, color);
+		int u = Math.max(1, size / 8);
+		g.fill(cx, y + u * 2 - 1, cx + 1, y + u * 2, color);
+		g.fill(cx - 1, y + u * 2 - 1, cx + 2, y + u * 2 + 2, color);
+		g.fill(x + u * 2, cy - u, x + size - u * 2, cy - u + 1, color);
+		g.fill(cx, cy - u, cx + 1, cy + u, color);
+		g.fill(cx - u, cy + u, cx - u + 1, y + size - u * 2 + 1, color);
+		g.fill(cx + u, cy + u, cx + u + 1, y + size - u * 2 + 1, color);
 	}
 }

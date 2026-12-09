@@ -85,9 +85,6 @@ abstract class AbstractButtonMixin {
 			arctic$label = label;
 			arctic$text = Compat.labelText(button);
 			arctic$key = Compat.labelKey(button, NativeMenuButton.LABELS);
-			if (corner && "options.accessibility".equals(arctic$key)) {
-				arctic$text = com.arcticlauncher.client.Lang.t("mods.accessibility");
-			}
 		}
 		if (corner && !("options.language".equals(arctic$key) || "options.accessibility".equals(arctic$key))) return;
 		if (!ArcticButton.owns(button) && !DisconnectConfirm.isArmed(button)
@@ -104,8 +101,9 @@ abstract class AbstractButtonMixin {
 		//#endif
 		int x = Compat.widgetX(button), y = Compat.widgetY(button);
 		int w = Compat.widgetWidth(button), h = Compat.widgetHeight(button);
-		if (corner && "options.language".equals(arctic$key)) {
-			arctic$chrome.drawIcon(gfx, x, y, w, h, NativeMenuButton.Glyph.GLOBE, Compat.widgetActive(button), Compat.widgetHovered(button));
+		if (corner) {
+			arctic$chrome.drawIcon(gfx, x, y, w, h, "options.language".equals(arctic$key)
+					? NativeMenuButton.Glyph.GLOBE : NativeMenuButton.Glyph.PERSON, Compat.widgetActive(button), Compat.widgetHovered(button));
 			ci.cancel();
 			return;
 		}
