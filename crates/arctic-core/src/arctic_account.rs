@@ -354,6 +354,12 @@ pub fn sign_out(dirs: &DataDirs, base: &str) -> Result<()> {
             None,
         );
     }
+    // The names' cached sessions (keyed by their id in the account) leave with the sign-out.
+    let ids: Vec<String> = load(dirs)
+        .info
+        .map(|i| i.identities.into_iter().map(|i| i.id).collect())
+        .unwrap_or_default();
+    crate::cosmetics::forget_arctic_tokens(dirs, base, &ids);
     update(dirs, |s| *s = Stored::default())
 }
 
@@ -504,6 +510,8 @@ const LOCAL_SETTINGS: &[&str] = &[
     "heard_asked",
     "interface_size",
     "high_performance_gpu",
+    "crash_contact",
+    "check_mods_for_malware",
 ];
 /// The same, inside `voice`: audio devices are this PC's.
 const LOCAL_VOICE: &[&str] = &["input", "output"];
@@ -604,16 +612,27 @@ pub struct CloudInstance {
 }
 
 /// This PC's own instances (not the built-in one) as the account would remember them.
-pub fn local_instances(dirs: &DataDirs) -> Result<Vec<CloudInstance>> {
+///
+/// The second list holds the ids of instances whose mods couldn't be read: they are left out of
+/// the first (an empty mod list would wipe the account's) and must be kept as the account has them.
+pub fn local_instances(dirs: &DataDirs) -> Result<(Vec<CloudInstance>, Vec<String>)> {
     let mut out = Vec::new();
+    let mut unreadable = Vec::new();
     for instance in instances::list_custom(dirs)? {
         if instance.builtin || instance.version.is_none() {
             continue;
         }
         let mods_dir = instance.game_dir(dirs).join("mods");
         let index = crate::mods::index_path(&dirs.instance_dir(&instance.id));
-        let mut mods: Vec<CloudMod> = crate::mods::list(&mods_dir, &index)
-            .unwrap_or_default()
+        let files = match crate::mods::list(&mods_dir, &index) {
+            Ok(files) => files,
+            Err(e) => {
+                log::warn!("sync: can't read the mods of {}: {e}", instance.id);
+                unreadable.push(instance.id);
+                continue;
+            }
+        };
+        let mut mods: Vec<CloudMod> = files
             .into_iter()
             .filter_map(|file| {
                 let tracked = file.tracked?;
@@ -641,24 +660,32 @@ pub fn local_instances(dirs: &DataDirs) -> Result<Vec<CloudInstance>> {
         });
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
-    Ok(out)
+    Ok((out, unreadable))
 }
 
 /// What the account should hold after this PC's say: this PC's instances as they are now, plus the
 /// account's others, except those this PC had at the last sync and no longer has (removed here).
-/// Also returns the account's instances that aren't on this PC.
+/// Also returns the account's instances that aren't on this PC. `unreadable` are instances here
+/// that couldn't be read: the account's entry for them stays as it is.
 pub fn merge_instances(
     remote: &[CloudInstance],
     local: &[CloudInstance],
     known: &[String],
+    unreadable: &[String],
 ) -> (Vec<CloudInstance>, Vec<CloudInstance>) {
-    let here = |id: &str| local.iter().any(|l| l.id == id);
+    let here = |id: &str| local.iter().any(|l| l.id == id) || unreadable.contains(&id.to_owned());
     let elsewhere: Vec<CloudInstance> = remote
         .iter()
         .filter(|r| !here(&r.id) && !known.contains(&r.id))
         .cloned()
         .collect();
     let mut merged: Vec<CloudInstance> = local.to_vec();
+    merged.extend(
+        remote
+            .iter()
+            .filter(|r| unreadable.contains(&r.id) && !local.iter().any(|l| l.id == r.id))
+            .cloned(),
+    );
     merged.extend(elsewhere.iter().cloned());
     merged.sort_by(|a, b| a.id.cmp(&b.id));
     (merged, elsewhere)
@@ -678,10 +705,21 @@ pub struct Synced {
     pub elsewhere: Vec<CloudInstance>,
 }
 
+/// The server's answer when the active name isn't in an account: nothing to sync, not an error.
+const ACCOUNT_REQUIRED: &str = "account_required";
+
+fn sync_refused(r: Refusal) -> Error {
+    if r.status == 403 && r.code == ACCOUNT_REQUIRED {
+        Error::Other(ACCOUNT_REQUIRED.into())
+    } else {
+        refused(r)
+    }
+}
+
 fn sync_get(base: &str, token: &str, kind: &str) -> Result<(i64, Value)> {
     match request("GET", &format!("{base}/v1/sync/{kind}"), Some(token), None)? {
         Ok(v) => Ok((v["version"].as_i64().unwrap_or(0), v["data"].clone())),
-        Err(r) => Err(refused(r)),
+        Err(r) => Err(sync_refused(r)),
     }
 }
 
@@ -702,7 +740,7 @@ fn sync_put(
     )? {
         Ok(v) => Ok(Some(v["version"].as_i64().unwrap_or(base_version + 1))),
         Err(r) if r.code == "stale" => Ok(None),
-        Err(r) => Err(refused(r)),
+        Err(r) => Err(sync_refused(r)),
     }
 }
 
@@ -720,6 +758,17 @@ pub fn sync_token(
     crate::cosmetics::token_for(dirs, base, account).ok()
 }
 
+/// Name of the copy of the synced local settings made before the first remote overwrite.
+const SETTINGS_BACKUP: &str = "settings.pre-arctic-sync.json";
+
+/// Write the synced part of `local` next to the settings file (only the newest copy is kept).
+fn backup_local_settings(dirs: &DataDirs, local: &Settings) {
+    let target = dirs.settings_file().with_file_name(SETTINGS_BACKUP);
+    if let Err(e) = save_json(&target, &synced_settings(local)) {
+        log::warn!("couldn't back up the local settings before syncing: {e}");
+    }
+}
+
 /// Bring settings in line both ways. A change made on another PC since the last sync wins over an
 /// unsynced local one (the newer account-wide state); otherwise local changes are uploaded.
 pub fn sync_settings(
@@ -733,6 +782,10 @@ pub fn sync_settings(
     let mine = synced_settings(local);
     if version > state.version && remote.is_object() {
         let merged = with_synced_settings(local, &remote);
+        // A fresh state (first sync after signing in) lets the account win: keep what was here.
+        if state.version == 0 && merged != *local {
+            backup_local_settings(dirs, local);
+        }
         let hash = hash_of(&synced_settings(&merged));
         update(dirs, |s| {
             let st = s.sync.entry("settings".into()).or_default();
@@ -773,8 +826,8 @@ pub fn sync_instances(dirs: &DataDirs, base: &str, token: &str) -> Result<Vec<Cl
             .collect(),
         _ => Vec::new(),
     };
-    let local = local_instances(dirs)?;
-    let (merged, elsewhere) = merge_instances(&remote, &local, &state.known);
+    let (local, unreadable) = local_instances(dirs)?;
+    let (merged, elsewhere) = merge_instances(&remote, &local, &state.known, &unreadable);
     let mut new_version = version;
     if merged != remote || version == 0 {
         let data = serde_json::to_value(&merged).unwrap_or_default();
@@ -786,7 +839,11 @@ pub fn sync_instances(dirs: &DataDirs, base: &str, token: &str) -> Result<Vec<Cl
             }
         }
     }
-    let known: Vec<String> = local.iter().map(|l| l.id.clone()).collect();
+    let known: Vec<String> = local
+        .iter()
+        .map(|l| l.id.clone())
+        .chain(unreadable.iter().cloned())
+        .collect();
     update(dirs, |s| {
         let st = s.sync.entry("instances".into()).or_default();
         st.version = new_version;
@@ -798,10 +855,17 @@ pub fn sync_instances(dirs: &DataDirs, base: &str, token: &str) -> Result<Vec<Cl
 
 /// Settings and instances in one go.
 pub fn sync_all(dirs: &DataDirs, base: &str, token: &str, local: &Settings) -> Result<Synced> {
-    Ok(Synced {
-        settings: sync_settings(dirs, base, token, local)?,
-        elsewhere: sync_instances(dirs, base, token)?,
-    })
+    let run = || -> Result<Synced> {
+        Ok(Synced {
+            settings: sync_settings(dirs, base, token, local)?,
+            elsewhere: sync_instances(dirs, base, token)?,
+        })
+    };
+    match run() {
+        // Not in an account (a Microsoft or guest name alone): silently nothing to do.
+        Err(Error::Other(m)) if m == ACCOUNT_REQUIRED => Ok(Synced::default()),
+        other => other,
+    }
 }
 
 /// Make one of the account's instances on this PC: the instance itself, then its Modrinth mods,
@@ -881,6 +945,44 @@ mod tests {
     }
 
     #[test]
+    fn an_unreadable_instance_keeps_the_accounts_entry() {
+        let mut with_mods = cloud("a");
+        with_mods.mods.push(CloudMod {
+            project_id: "p".into(),
+            version_id: "v".into(),
+            title: "T".into(),
+            enabled: true,
+            dependency: false,
+        });
+        let remote = vec![with_mods.clone(), cloud("b")];
+        let known = vec!["a".to_owned(), "b".to_owned()];
+        let unreadable = vec!["a".to_owned()];
+        // "a" is here but its mods can't be read; "b" is gone from here.
+        let (merged, elsewhere) = merge_instances(&remote, &[], &known, &unreadable);
+        assert_eq!(merged, vec![with_mods]);
+        assert!(elsewhere.is_empty());
+        // Not on the account yet: nothing is invented.
+        let (merged, _) = merge_instances(&[], &[], &[], &unreadable);
+        assert!(merged.is_empty());
+    }
+
+    #[test]
+    fn crash_contact_and_malware_choice_are_not_synced() {
+        let here = Settings {
+            crash_contact: "me@example.com".into(),
+            check_mods_for_malware: false,
+            ..Default::default()
+        };
+        let synced = synced_settings(&here);
+        assert!(synced.get("crash_contact").is_none());
+        assert!(synced.get("check_mods_for_malware").is_none());
+        let there = json!({"crash_contact": "x@y.z", "check_mods_for_malware": true});
+        let merged = with_synced_settings(&here, &there);
+        assert_eq!(merged.crash_contact, "me@example.com");
+        assert!(!merged.check_mods_for_malware);
+    }
+
+    #[test]
     fn device_settings_stay_on_the_device() {
         let mut here = Settings {
             max_memory_mb: 8192,
@@ -941,11 +1043,11 @@ mod tests {
     #[test]
     fn instances_merge_across_devices() {
         // First PC uploads two.
-        let (merged, elsewhere) = merge_instances(&[], &[cloud("a"), cloud("b")], &[]);
+        let (merged, elsewhere) = merge_instances(&[], &[cloud("a"), cloud("b")], &[], &[]);
         assert_eq!(merged.len(), 2);
         assert!(elsewhere.is_empty());
         // A second PC with one of its own keeps the first PC's and learns about them.
-        let (merged, elsewhere) = merge_instances(&merged, &[cloud("c")], &[]);
+        let (merged, elsewhere) = merge_instances(&merged, &[cloud("c")], &[], &[]);
         assert_eq!(
             merged.iter().map(|m| &*m.id).collect::<Vec<_>>(),
             ["a", "b", "c"]
@@ -957,13 +1059,13 @@ mod tests {
         // The first PC removes "b": it had it at the last sync, so it goes from the account;
         // "c" (never here) stays.
         let known = ["a".to_owned(), "b".to_owned()];
-        let (after, elsewhere) = merge_instances(&merged, &[cloud("a")], &known);
+        let (after, elsewhere) = merge_instances(&merged, &[cloud("a")], &known, &[]);
         assert_eq!(after.iter().map(|m| &*m.id).collect::<Vec<_>>(), ["a", "c"]);
         assert_eq!(elsewhere.iter().map(|m| &*m.id).collect::<Vec<_>>(), ["c"]);
         // A local change replaces the account's copy.
         let mut changed = cloud("a");
         changed.shaders = true;
-        let (after, _) = merge_instances(&after, std::slice::from_ref(&changed), &known);
+        let (after, _) = merge_instances(&after, std::slice::from_ref(&changed), &known, &[]);
         assert!(after.iter().find(|m| m.id == "a").unwrap().shaders);
     }
 }

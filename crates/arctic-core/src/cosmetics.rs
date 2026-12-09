@@ -991,6 +991,26 @@ pub fn forget_token(dirs: &DataDirs, base: &str, account: &Account) {
     forget_failure(&format!("{base}|{}", session_id(account)));
 }
 
+/// Signed out of the Arctic account: throw away the cached sessions of its names (keyed by their
+/// ids there), in memory and in `cosmetics.json`.
+pub fn forget_arctic_tokens(dirs: &DataDirs, base: &str, ids: &[String]) {
+    let _held = held();
+    sessions().retain(|(_, id), _| !ids.contains(id));
+    let path = credentials_path(dirs);
+    if let Ok(Some(mut creds)) = load_json::<Credentials>(&path) {
+        let before = creds.accounts.len();
+        creds.accounts.retain(|id, _| !ids.contains(id));
+        if creds.accounts.len() != before
+            && let Err(e) = save_json(&path, &creds)
+        {
+            log::warn!("couldn't clear the signed-out sessions: {e}");
+        }
+    }
+    for id in ids {
+        forget_failure(&format!("{base}|{id}"));
+    }
+}
+
 /// The server refused the session itself (not the request).
 pub fn refused(error: &Error) -> bool {
     match error {

@@ -414,22 +414,10 @@ impl ArcticApp {
             }
         }
         // A name removed from the account on another PC goes here too.
-        let before = self.accounts.accounts.len();
-        let ids: Vec<String> = self
+        changed |= self
             .accounts
-            .accounts
-            .iter()
-            .filter(|a| {
-                a.arctic
-                    .as_ref()
-                    .is_some_and(|id| !info.identities.iter().any(|i| &i.id == id))
-            })
-            .map(|a| a.id.clone())
-            .collect();
-        for id in ids {
-            self.accounts.remove(&id);
-        }
-        if changed || before != self.accounts.accounts.len() {
+            .release_arctic(|id| info.identities.iter().any(|i| i.id == id));
+        if changed {
             self.save_accounts();
         }
     }
@@ -437,23 +425,12 @@ impl ArcticApp {
     #[cfg(not(feature = "offline-accounts"))]
     fn arctic_take_names(&mut self, _info: &AccountInfo) {}
 
-    /// Signed out: the account's names can't sign in from here any more, so they leave this PC
-    /// (they come back with the next sign-in).
+    /// Signed out: the account's names can't sign in from here any more. Those it made leave this PC
+    /// (they come back with the next sign-in); names that were here first stay as plain offline ones.
     fn arctic_forget_names(&mut self) {
-        let ids: Vec<String> = self
-            .accounts
-            .accounts
-            .iter()
-            .filter(|a| a.arctic.is_some())
-            .map(|a| a.id.clone())
-            .collect();
-        if ids.is_empty() {
-            return;
+        if self.accounts.release_arctic(|_| false) {
+            self.save_accounts();
         }
-        for id in ids {
-            self.accounts.remove(&id);
-        }
-        self.save_accounts();
     }
 
     /// The Arctic account pages of the "Add account" dialog.

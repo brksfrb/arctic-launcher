@@ -292,6 +292,7 @@ mod tests {
             }),
             arctic: None,
             guest: false,
+            created_by_arctic: false,
         };
         let mut settings: Settings = serde_json::from_str("{}").unwrap();
         assert!(sync_account(&settings, Some(&premium)).is_some());

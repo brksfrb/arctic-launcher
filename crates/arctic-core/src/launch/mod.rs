@@ -1860,6 +1860,7 @@ mod tests {
             kind: crate::auth::AccountKind::Offline,
             arctic: None,
             guest: false,
+            created_by_arctic: false,
         };
         let version = VersionEntry {
             id: "1.20.1".into(),

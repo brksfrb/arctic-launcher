@@ -42,6 +42,7 @@ pub fn create(name: &str) -> Result<Account> {
         kind: AccountKind::Offline,
         arctic: None,
         guest: false,
+        created_by_arctic: false,
     })
 }
 
@@ -56,6 +57,7 @@ pub fn guest(name: &str) -> Result<Account> {
 pub fn in_account(id: &str, name: &str) -> Result<Account> {
     let mut account = create(name)?;
     account.arctic = Some(id.to_owned());
+    account.created_by_arctic = true;
     Ok(account)
 }
 
