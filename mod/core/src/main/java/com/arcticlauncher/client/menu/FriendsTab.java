@@ -184,7 +184,21 @@ final class FriendsTab {
 		}
 	}
 
-	private boolean rebuildLater;
+	private volatile boolean rebuildLater;
+	/** Answer to an add-friend request, stored by the Social worker thread and applied on the render thread. */
+	private static volatile AddResult pendingAdd;
+
+	private static final class AddResult {
+		final boolean ok;
+		final boolean friends;
+		final String text;
+
+		AddResult(boolean ok, boolean friends, String text) {
+			this.ok = ok;
+			this.friends = friends;
+			this.text = text;
+		}
+	}
 	private Host host;
 
 	void build(final Host host, int x, int top, int w, int bottomY) {
@@ -608,17 +622,26 @@ final class FriendsTab {
 		rebuild();
 		social.request(name, (ok, friends, text) -> {
 			adding = false;
-			if (ok) {
-				add.text("");
-				note(true, friends ? Lang.t("social.now_friends", text) : Lang.t("social.request_sent", text));
-				if (!friends) {
-					view = VIEW_REQUESTS;
-				}
-			} else {
-				note(false, text);
-			}
+			pendingAdd = new AddResult(ok, friends, text);
 			rebuildLater = true;
 		});
+	}
+
+	private void applyAddResult() {
+		AddResult r = pendingAdd;
+		if (r == null) {
+			return;
+		}
+		pendingAdd = null;
+		if (r.ok) {
+			add.text("");
+			note(true, r.friends ? Lang.t("social.now_friends", r.text) : Lang.t("social.request_sent", r.text));
+			if (!r.friends) {
+				view = VIEW_REQUESTS;
+			}
+		} else {
+			note(false, r.text);
+		}
 	}
 
 	private static void note(boolean ok, String text) {
@@ -637,6 +660,7 @@ final class FriendsTab {
 	void tick(Host host) {
 		if (rebuildLater) {
 			rebuildLater = false;
+			applyAddResult();
 			if (this.host != null) {
 				this.host.rebuild();
 			}
