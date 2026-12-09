@@ -176,9 +176,9 @@ pub struct SkinsUi {
     /// Account id → Arctic look.
     pub arctic: HashMap<String, Result<ArcticState, String>>,
     pub arctic_busy: bool,
-    /// When the look was last asked for: a failed load is asked for again after a while, so one
-    /// blip at startup doesn't leave the tab unable to wear anything for the rest of the session.
-    arctic_asked_at: Option<std::time::Instant>,
+    /// Time of the latest look request. Failed loads are re-requested from it (see
+    /// `LOOK_RETRY_EVERY`), so a single early failure is not permanent.
+    look_requested_at: Option<Instant>,
     /// Public catalog shown before sign-in (or when account look loading fails).
     public_catalog: Option<Result<ArcticState, String>>,
     public_catalog_busy: bool,
@@ -266,7 +266,7 @@ impl ArcticApp {
             if let Some(hash) = saved_hash {
                 self.skins.hover = Some(Hover::Cape(Some(format!("acape:{hash}"))));
             }
-            self.explain_wear_blocked();
+            self.explain_obstacle();
         }
     }
 
@@ -454,8 +454,70 @@ impl ArcticApp {
 
     fn request_arctic_look(&mut self, account: Account) {
         self.skins.arctic_busy = true;
-        self.skins.arctic_asked_at = Some(Instant::now());
+        self.skins.look_requested_at = Some(Instant::now());
         self.tasks.arctic_look(account);
+    }
+
+    /// Whether the active account's own look is loaded (wearing needs it).
+    pub(super) fn look_loaded(&self) -> bool {
+        self.arctic_state().is_some()
+    }
+
+    /// What stops a click from wearing anything, if something does. The tab lists the whole
+    /// collection before the account's look exists, so refused clicks must be explained.
+    pub(super) fn wear_obstacle(&self) -> Option<WearObstacle> {
+        (!self.look_loaded()).then(|| self.obstacle_reason())
+    }
+
+    fn obstacle_reason(&self) -> WearObstacle {
+        let stored = self
+            .accounts
+            .active()
+            .map(|account| self.skins.arctic.get(&account.id));
+        match stored {
+            None => WearObstacle::final_answer(
+                t!("skins.add_an_account_to_wear_this"),
+                t!("skins.skins_capes_and_cosmetics_are_worn_by_an"),
+            ),
+            Some(Some(Err(e))) if e.starts_with("network error") => WearObstacle::worth_retrying(
+                NO_SERVER_TITLE,
+                "Nothing can be worn until it answers. Check your connection; the launcher keeps trying.",
+            ),
+            Some(Some(Err(e))) => {
+                WearObstacle::worth_retrying(t!("skins.arctic_looks_are_unavailable_2"), e)
+            }
+            // Requested, not arrived yet.
+            Some(_) => WearObstacle::final_answer(
+                t!("skins.still_signing_in_to_arctic"),
+                t!("skins.one_moment_your_look_is_loading"),
+            ),
+        }
+    }
+
+    /// Toast the obstacle (error when a retry may help, info otherwise) and re-request the look
+    /// in the retry case.
+    pub(super) fn explain_obstacle(&mut self) {
+        if let Some(WearObstacle {
+            title,
+            detail,
+            retry,
+        }) = self.wear_obstacle()
+        {
+            let kind = match retry {
+                true => Kind::Error,
+                false => Kind::Info,
+            };
+            self.toasts.push(kind, title, detail);
+            if retry {
+                self.request_skin_state(true);
+            }
+        }
+    }
+
+    pub(super) fn explain_obstacle_if(&mut self, turned_away: bool) {
+        if turned_away {
+            self.explain_obstacle();
+        }
     }
 
     fn request_public_catalog(&mut self) {
@@ -471,18 +533,15 @@ impl ArcticApp {
             }
             return;
         };
-        // A look that failed to load is asked for again after a while: without that, one refused
-        // or timed-out sign-in means nothing can be worn until the launcher is restarted. The
-        // sign-in itself keeps its own back-off (see `cosmetics::token_for`), so this costs little.
-        let stale = matches!(self.skins.arctic.get(&account.id), Some(Err(_)))
-            && self.skins.cosmetic_catalog.error.is_none()
-            && self
-                .skins
-                .arctic_asked_at
-                .is_none_or(|at| at.elapsed() >= RETRY_LOOK_AFTER);
-        if (force || stale || !self.skins.arctic.contains_key(&account.id))
-            && !self.skin_state_busy()
-        {
+        // Failed looks are retried on a timer; sign-in has its own back-off (`cosmetics::token_for`).
+        let failed = matches!(self.skins.arctic.get(&account.id), Some(Err(_)));
+        let due = match self.skins.look_requested_at {
+            Some(at) => at.elapsed() >= LOOK_RETRY_EVERY,
+            None => true,
+        };
+        let stale = failed && due && self.skins.cosmetic_catalog.error.is_none();
+        let unknown = !self.skins.arctic.contains_key(&account.id);
+        if (force || stale || unknown) && !self.skin_state_busy() {
             self.request_arctic_look(account.clone());
         }
         if account.is_microsoft()
@@ -509,49 +568,6 @@ impl ArcticApp {
     pub(crate) fn arctic_state(&self) -> Option<&ArcticState> {
         let account = self.accounts.active()?;
         self.skins.arctic.get(&account.id)?.as_ref().ok()
-    }
-
-    /// Why nothing can be worn right now, as (title, detail, worth another try); `None` when it
-    /// can. The tab shows the whole collection without a look of your own — pointing at a card
-    /// tries it on — so a click that can't do anything has to say why instead of being dropped.
-    pub(super) fn wear_blocked(&self) -> Option<(&'static str, String, bool)> {
-        if self.arctic_state().is_some() {
-            return None;
-        }
-        let Some(account) = self.accounts.active() else {
-            return Some((
-                t!("skins.add_an_account_to_wear_this"),
-                t!("skins.skins_capes_and_cosmetics_are_worn_by_an").to_owned(),
-                false,
-            ));
-        };
-        match self.skins.arctic.get(&account.id) {
-            Some(Err(e)) if e.starts_with("network error") => Some((
-                "Can't reach the Arctic looks server",
-                "Nothing can be worn until it answers. Check your connection; the launcher keeps trying."
-                    .to_owned(),
-                true,
-            )),
-            Some(Err(e)) => Some((t!("skins.arctic_looks_are_unavailable_2"), e.clone(), true)),
-            // Asked for but not here yet (the sign-in and the catalog take a moment).
-            _ => Some((
-                t!("skins.still_signing_in_to_arctic"),
-                t!("skins.one_moment_your_look_is_loading").to_owned(),
-                false,
-            )),
-        }
-    }
-
-    /// A click that couldn't wear anything: say why, and ask the server again if that may help.
-    pub(super) fn explain_wear_blocked(&mut self) {
-        let Some((title, detail, retry)) = self.wear_blocked() else {
-            return;
-        };
-        let kind = if retry { Kind::Error } else { Kind::Info };
-        self.toasts.push(kind, title, detail);
-        if retry {
-            self.request_skin_state(true);
-        }
     }
 
     /// Preset capes and their textures; wearing still needs `arctic_state`.
@@ -1475,8 +1491,72 @@ fn cape_width(key: &str) -> u32 {
 const UNUSED_TEXTURE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The gallery's downloaded skins are let go this long after the last card showed one.
 const UNUSED_GALLERY: std::time::Duration = std::time::Duration::from_secs(60);
-/// A look that failed to load is asked for again this long after the last try.
-const RETRY_LOOK_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
+/// Toast title when the looks server cannot be reached.
+const NO_SERVER_TITLE: &str = "Can't reach the Arctic looks server";
+
+/// Minimum gap before a failed look is requested again.
+const LOOK_RETRY_EVERY: Duration = Duration::from_secs(30);
+
+/// Why nothing can be worn: a toast title, its detail, and whether trying again may help.
+pub(super) struct WearObstacle {
+    title: &'static str,
+    detail: String,
+    retry: bool,
+}
+
+impl WearObstacle {
+    fn final_answer(title: &'static str, detail: &str) -> Self {
+        Self {
+            title,
+            detail: detail.to_owned(),
+            retry: false,
+        }
+    }
+
+    fn worth_retrying(title: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            title,
+            detail: detail.into(),
+            retry: true,
+        }
+    }
+}
+
+/// Records whether wearing is currently allowed and whether any click got turned away.
+pub(super) struct WearGate {
+    allowed: bool,
+    refused: bool,
+}
+
+impl WearGate {
+    pub(super) fn new(allowed: bool) -> Self {
+        Self {
+            allowed,
+            refused: false,
+        }
+    }
+
+    /// Call on a click that wants to wear: true if it may, else it is noted as refused.
+    pub(super) fn permit(&mut self) -> bool {
+        self.refused |= !self.allowed;
+        self.allowed
+    }
+
+    /// Like [`Self::permit`], but a refusal while `busy` is silent.
+    pub(super) fn permit_unless_busy(&mut self, busy: bool) -> bool {
+        self.refused |= !self.allowed && !busy;
+        self.allowed
+    }
+
+    /// Fold in a refusal found elsewhere.
+    pub(super) fn merge(&mut self, refused: bool) {
+        self.refused |= refused;
+    }
+
+    pub(super) fn turned_away(&self) -> bool {
+        self.refused
+    }
+}
 const CATALOG_MAX_AGE: Duration = Duration::from_secs(5 * 60);
 const RETRY_CATALOG_AFTER: [Duration; 3] = [
     Duration::from_secs(5),
