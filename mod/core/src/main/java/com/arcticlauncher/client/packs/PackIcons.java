@@ -27,12 +27,21 @@ import com.google.gson.JsonObject;
  */
 public final class PackIcons {
 	private static final int MAX_ICON_BYTES = 512 * 1024;
+	private static final int GALLERY_SIZE = 640;
+	private static final int MAX_SIDE = 1024;
 	private static final String PACK_PNG = "pack.png";
 
 	private final Platform platform;
 	private final String bridgeUrl;
 	private final String secret;
 	private final Gson gson = new Gson();
+	/** Texture key → {width, height} (read from the PNG, for pictures drawn to fit). */
+	private final Map<String, int[]> sizes = new ConcurrentHashMap<String, int[]>();
+	private final ExecutorService galleryWorker = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "arctic-gallery");
+		t.setDaemon(true);
+		return t;
+	});
 	/** Source → texture name ("" = failed, don't retry). */
 	private final Map<String, String> names = new ConcurrentHashMap<String, String>();
 	private final ExecutorService worker = Executors.newFixedThreadPool(2, r -> {
@@ -60,6 +69,45 @@ public final class PackIcons {
 		});
 	}
 
+	/** A gallery picture: texture and size once loaded, else null (starts loading, one at a time). */
+	public Image gallery(final String url) {
+		if (!ModrinthUrls.allowed(url) || bridgeUrl == null) {
+			return null;
+		}
+		String key = lookup("gallery:" + url, galleryWorker, () -> {
+			JsonObject body = new JsonObject();
+			body.addProperty("url", url);
+			body.addProperty("size", GALLERY_SIZE);
+			JsonObject reply = gson.fromJson(Http.send("POST", bridgeUrl + "/v1/icon", secret, body.toString()), JsonObject.class);
+			return java.util.Base64.getDecoder().decode(reply.get("png").getAsString());
+		});
+		int[] size = key == null ? null : sizes.get(key);
+		return size == null ? null : new Image(key, size[0], size[1]);
+	}
+
+	/** A loaded picture. */
+	public static final class Image {
+		public final String key;
+		public final int w;
+		public final int h;
+
+		Image(String key, int w, int h) {
+			this.key = key;
+			this.w = w;
+			this.h = h;
+		}
+	}
+
+	/** Width and height from a PNG's header, or null when it isn't a sane PNG. */
+	static int[] pngSize(byte[] png) {
+		if (png == null || png.length < 24 || (png[0] & 0xFF) != 0x89 || png[1] != 'P' || png[2] != 'N' || png[3] != 'G') {
+			return null;
+		}
+		int w = ((png[16] & 0xFF) << 24) | ((png[17] & 0xFF) << 16) | ((png[18] & 0xFF) << 8) | (png[19] & 0xFF);
+		int h = ((png[20] & 0xFF) << 24) | ((png[21] & 0xFF) << 16) | ((png[22] & 0xFF) << 8) | (png[23] & 0xFF);
+		return w < 1 || h < 1 || w > MAX_SIDE || h > MAX_SIDE ? null : new int[] {w, h};
+	}
+
 	/** A pack's own pack.png (zip or folder) once loaded, else null. */
 	public String local(final File pack) {
 		if (pack == null || !pack.exists()) {
@@ -73,18 +121,26 @@ public final class PackIcons {
 	}
 
 	private String lookup(final String source, final Source load) {
+		return lookup(source, worker, load);
+	}
+
+	private String lookup(final String source, ExecutorService pool, final Source load) {
 		String name = names.get(source);
 		if (name != null) {
 			return name.isEmpty() || !ArcticClient.looks().isReady(name) ? null : "look:" + name;
 		}
 		final String texture = "icon-" + sha1(source);
 		names.put(source, texture);
-		worker.execute(() -> {
+		pool.execute(() -> {
 			try {
 				byte[] png = load.load();
 				if (png == null || png.length == 0) {
 					names.put(source, "");
 					return;
+				}
+				int[] size = pngSize(png);
+				if (size != null) {
+					sizes.put("look:" + texture, size);
 				}
 				platform.registerTexture(texture, png, false);
 			} catch (Exception e) {

@@ -378,8 +378,8 @@ impl bridge::Accounts for AppAccounts {
         serde_json::json!({ "state": "downloading", "progress": 0.0 }).to_string()
     }
 
-    fn icon(&self, url: &str) -> arctic_core::Result<Vec<u8>> {
-        const SIZE: u32 = 64;
+    fn icon(&self, url: &str, size: u32) -> arctic_core::Result<Vec<u8>> {
+        let size = size.clamp(16, 640);
         if !url.starts_with("https://cdn.modrinth.com/") {
             return Err(arctic_core::Error::Other(
                 t!("tasks.only_modrinth_icons").into(),
@@ -394,7 +394,7 @@ impl bridge::Accounts for AppAccounts {
         let bytes = arctic_core::mods::icon(url, &tasks.dirs().cache().join("icons"))?;
         let img = image::load_from_memory(&bytes)
             .map_err(|e| arctic_core::Error::Other(tf!("tasks.unreadable_icon", e = e)))?
-            .resize(SIZE, SIZE, image::imageops::FilterType::Triangle);
+            .resize(size, size, image::imageops::FilterType::Triangle);
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, image::ImageFormat::Png)
             .map_err(|e| arctic_core::Error::Other(e.to_string()))?;

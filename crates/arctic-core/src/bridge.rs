@@ -101,7 +101,7 @@ pub trait Accounts: Send + Sync + 'static {
 
     /// A small PNG of a web image (Modrinth icons are often WebP, which the
     /// game can't read). Only Modrinth's CDN is fetched.
-    fn icon(&self, _url: &str) -> Result<Vec<u8>> {
+    fn icon(&self, _url: &str, _size: u32) -> Result<Vec<u8>> {
         Err(crate::Error::Other(
             "icons come from Arctic Launcher".into(),
         ))
@@ -343,7 +343,12 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
             let url = serde_json::from_slice::<serde_json::Value>(&request.body)
                 .ok()
                 .and_then(|v| v.get("url").and_then(|u| u.as_str()).map(str::to_owned));
-            match url.map(|u| accounts.icon(&u)) {
+            // Icons are 64 px; the in-game pack page asks for bigger gallery images (capped).
+            let size = serde_json::from_slice::<serde_json::Value>(&request.body)
+                .ok()
+                .and_then(|v| v.get("size").and_then(|n| n.as_u64()))
+                .map_or(64, |n| n.clamp(16, 640) as u32);
+            match url.map(|u| accounts.icon(&u, size)) {
                 Some(Ok(png)) => {
                     use base64::Engine as _;
                     let data = base64::engine::general_purpose::STANDARD.encode(png);

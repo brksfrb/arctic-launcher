@@ -152,5 +152,11 @@
   "looks.gallery_saved_to": "Salvo em {0}",
   "looks.gallery_no_skins": "Nenhuma skin corresponde a esta pesquisa.",
   "looks.gallery_wear": "Usar",
-  "looks.gallery_hint": "Aponte para um item para experimentá-lo. Clique para usá-lo ou salvá-lo como PNG."
+  "looks.gallery_hint": "Aponte para um item para experimentá-lo. Clique para usá-lo ou salvá-lo como PNG.",
+  "looks.packs.back": "Voltar",
+  "looks.packs.gallery": "Galeria",
+  "looks.packs.description": "Descrição",
+  "looks.packs.versions": "Versões",
+  "looks.packs.no_description": "Sem descrição.",
+  "looks.packs.no_versions": "Nenhuma versão listada para este pacote."
 }

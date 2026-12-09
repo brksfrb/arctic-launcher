@@ -152,5 +152,11 @@
   "looks.gallery_saved_to": "Opgeslagen in {0}",
   "looks.gallery_no_skins": "Geen skins komen overeen met deze zoekopdracht.",
   "looks.gallery_wear": "Dragen",
-  "looks.gallery_hint": "Wijs er een aan om hem te passen. Klik erop om hem te dragen of als PNG op te slaan."
+  "looks.gallery_hint": "Wijs er een aan om hem te passen. Klik erop om hem te dragen of als PNG op te slaan.",
+  "looks.packs.back": "Terug",
+  "looks.packs.gallery": "Galerij",
+  "looks.packs.description": "Beschrijving",
+  "looks.packs.versions": "Versies",
+  "looks.packs.no_description": "Geen beschrijving.",
+  "looks.packs.no_versions": "Geen versies vermeld voor dit pakket."
 }

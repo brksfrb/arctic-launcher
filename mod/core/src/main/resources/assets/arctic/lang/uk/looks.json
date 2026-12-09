@@ -152,5 +152,11 @@
   "looks.gallery_saved_to": "Збережено в {0}",
   "looks.gallery_no_skins": "За цим пошуком скінів не знайдено.",
   "looks.gallery_wear": "Вдягнути",
-  "looks.gallery_hint": "Наведіть, щоб приміряти. Натисніть, щоб вдягнути або зберегти як PNG."
+  "looks.gallery_hint": "Наведіть, щоб приміряти. Натисніть, щоб вдягнути або зберегти як PNG.",
+  "looks.packs.back": "Назад",
+  "looks.packs.gallery": "Галерея",
+  "looks.packs.description": "Опис",
+  "looks.packs.versions": "Версії",
+  "looks.packs.no_description": "Немає опису.",
+  "looks.packs.no_versions": "Для цього пакета версії не вказано."
 }
