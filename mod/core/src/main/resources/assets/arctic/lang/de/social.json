@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " wurde stattdessen als Text kopiert.",
   "social.what_to_say": "Was gesagt wird",
   "social.when_a_chat_line_contains_the_left_text_the": "Wenn eine Chatzeile den linken Text enthält, wird der rechte Text gesendet (mit / beginnen für einen Befehl).",
+  "social.a_left_text_starting_with_is_a_command_you_type": "Beginnt der linke Text mit /, ist es ein Befehl, den du tippst: Er wird nicht gesendet, stattdessen wird der rechte Text gesendet (weitere Wörter werden ignoriert). Kein 5-Sekunden-Limit. {1} {2} … und {args} sind die danach getippten Wörter.",
   "social.when_a_line_says": "Wenn eine Zeile sagt",
   "social.whos_online_and_where_chat_and_send": "Wer online ist und wo; chatte und sende Screenshots.",
   "social.words_separated_by_commas_a_line_with_any_of": "Wörter durch Kommas getrennt; eine Zeile mit einem davon passt. „-wort“ schließt Zeilen aus.",

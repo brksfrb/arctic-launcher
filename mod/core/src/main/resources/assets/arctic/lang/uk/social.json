@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " скопійовано як текст.",
   "social.what_to_say": "Що сказати",
   "social.when_a_chat_line_contains_the_left_text_the": "Коли рядок чату містить текст ліворуч, надсилається текст праворуч (почни з /, щоб надіслати команду).",
+  "social.a_left_text_starting_with_is_a_command_you_type": "Якщо текст ліворуч починається з /, це команда, яку ви вводите: вона не надсилається, натомість надсилається текст праворуч (зайві слова ігноруються). Без обмеження в 5 секунд. {1} {2} … і {args} — слова, введені після неї.",
   "social.when_a_line_says": "Коли в рядку є",
   "social.whos_online_and_where_chat_and_send": "Хто в мережі й де; спілкуйся й надсилай знімки екрана.",
   "social.words_separated_by_commas_a_line_with_any_of": "Слова через кому; підходить рядок з будь-яким із них. «-слово» виключає рядки.",

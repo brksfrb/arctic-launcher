@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " is in plaats daarvan als tekst gekopieerd.",
   "social.what_to_say": "Wat te zeggen",
   "social.when_a_chat_line_contains_the_left_text_the": "Als een chatregel de linkertekst bevat, wordt de rechtertekst verstuurd (begin met / voor een commando).",
+  "social.a_left_text_starting_with_is_a_command_you_type": "Begint de linkertekst met /, dan is het een commando dat je typt: het wordt niet verstuurd, in plaats daarvan wordt de rechtertekst verstuurd (extra woorden worden genegeerd). Geen limiet van 5 seconden. {1} {2} … en {args} zijn de woorden die je erachter typt.",
   "social.when_a_line_says": "Als een regel zegt",
   "social.whos_online_and_where_chat_and_send": "Wie online is en waar; chat en verstuur schermafbeeldingen.",
   "social.words_separated_by_commas_a_line_with_any_of": "Woorden gescheiden door komma's; een regel met een van die woorden past. '-woord' sluit regels uit.",

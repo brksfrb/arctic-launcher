@@ -72,6 +72,7 @@ final class ChatForms {
 		final java.util.List<com.arcticlauncher.client.config.AutoReply> list = ArcticClient.config().autoReplies;
 		f.section(Lang.t("social.answers"));
 		f.note(Lang.t("social.when_a_chat_line_contains_the_left_text_the"));
+		f.note(Lang.t("social.a_left_text_starting_with_is_a_command_you_type"));
 		f.note(Lang.t("social.each_answer_is_sent_at_most_every_5_seconds") + QuickMessages.PLACEHOLDERS);
 		f.gap(4);
 		for (final com.arcticlauncher.client.config.AutoReply r : list) {

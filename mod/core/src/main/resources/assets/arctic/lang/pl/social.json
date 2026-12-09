@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " skopiowano zamiast tego jako tekst.",
   "social.what_to_say": "Co powiedzieć",
   "social.when_a_chat_line_contains_the_left_text_the": "Gdy wiersz czatu zawiera tekst po lewej, wysyłany jest tekst po prawej (zacznij od /, aby wysłać polecenie).",
+  "social.a_left_text_starting_with_is_a_command_you_type": "Jeśli tekst po lewej zaczyna się od /, to polecenie, które wpisujesz: nie jest wysyłane, zamiast niego wysyłany jest tekst po prawej (dodatkowe słowa są ignorowane). Bez limitu 5 sekund. {1} {2} … i {args} to słowa wpisane po nim.",
   "social.when_a_line_says": "Gdy wiersz zawiera",
   "social.whos_online_and_where_chat_and_send": "Kto jest online i gdzie; czatuj i wysyłaj zrzuty ekranu.",
   "social.words_separated_by_commas_a_line_with_any_of": "Słowa oddzielone przecinkami; pasuje wiersz z dowolnym z nich. „-słowo” wyklucza wiersze.",

@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " bunun yerine metin olarak kopyalandı.",
   "social.what_to_say": "Ne söylenecek",
   "social.when_a_chat_line_contains_the_left_text_the": "Bir sohbet satırı soldaki metni içerdiğinde sağdaki metin gönderilir (komut için / ile başla).",
+  "social.a_left_text_starting_with_is_a_command_you_type": "Soldaki metin / ile başlıyorsa yazdığın bir komuttur: gönderilmez, onun yerine sağdaki metin gönderilir (fazladan kelimeler yok sayılır). 5 saniye sınırı yok. {1} {2} … ve {args} ardından yazdığın kelimelerdir.",
   "social.when_a_line_says": "Bir satırda şu geçtiğinde",
   "social.whos_online_and_where_chat_and_send": "Kim çevrimiçi ve nerede; sohbet et ve ekran görüntüsü gönder.",
   "social.words_separated_by_commas_a_line_with_any_of": "Virgülle ayrılmış kelimeler; bunlardan birini içeren satır eşleşir. \"-kelime\" satırları dışarıda tutar.",

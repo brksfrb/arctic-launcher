@@ -208,6 +208,7 @@
   "social.was_copied_as_text_instead": " 대신 텍스트로 복사되었습니다.",
   "social.what_to_say": "할 말",
   "social.when_a_chat_line_contains_the_left_text_the": "채팅 줄에 왼쪽 텍스트가 있으면 오른쪽 텍스트를 보냅니다 (명령은 /로 시작).",
+  "social.a_left_text_starting_with_is_a_command_you_type": "왼쪽 텍스트가 /로 시작하면 직접 입력하는 명령입니다. 입력해도 명령은 전송되지 않고 오른쪽 텍스트가 대신 전송됩니다 (추가 단어는 무시). 5초 제한 없음. {1} {2} … 및 {args}는 뒤에 입력한 단어입니다.",
   "social.when_a_line_says": "줄에 다음이 있으면",
   "social.whos_online_and_where_chat_and_send": "누가 어디서 접속 중인지, 채팅하고 스크린샷을 보내세요.",
   "social.words_separated_by_commas_a_line_with_any_of": "쉼표로 구분된 단어. 그중 하나라도 있는 줄이 일치합니다. \"-단어\"는 그 줄을 제외합니다.",
