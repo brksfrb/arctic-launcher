@@ -873,5 +873,8 @@
   "mods.invert_vertical": "Inverser à la verticale",
   "mods.invert_vertical_hint": "Freelook uniquement : souris vers le haut = regard vers le bas, et inversement.",
   "mods.invert_horizontal": "Inverser à l'horizontale",
-  "mods.invert_horizontal_hint": "Freelook uniquement : souris vers la droite = regard vers la gauche, et inversement."
+  "mods.invert_horizontal_hint": "Freelook uniquement : souris vers la droite = regard vers la gauche, et inversement.",
+  "mods.search_shortcut": "Raccourci de recherche",
+  "mods.search_shortcut_hint": "Ouvre la recherche. Cliquez puis appuyez sur les touches ; Retour arrière rétablit Ctrl+K.",
+  "mods.press_a_combo_esc_cancels": "Appuyez sur les touches… (Échap annule)"
 }

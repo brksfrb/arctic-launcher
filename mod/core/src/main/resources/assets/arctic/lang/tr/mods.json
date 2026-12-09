@@ -873,5 +873,8 @@
   "mods.invert_vertical": "Dikeyi ters çevir",
   "mods.invert_vertical_hint": "Yalnızca Freelook: fareyi yukarı hareket ettirmek aşağı bakar, tersi de geçerlidir.",
   "mods.invert_horizontal": "Yatayı ters çevir",
-  "mods.invert_horizontal_hint": "Yalnızca Freelook: fareyi sağa hareket ettirmek sola bakar, tersi de geçerlidir."
+  "mods.invert_horizontal_hint": "Yalnızca Freelook: fareyi sağa hareket ettirmek sola bakar, tersi de geçerlidir.",
+  "mods.search_shortcut": "Arama kısayolu",
+  "mods.search_shortcut_hint": "Aramayı açar. Tıklayıp tuşlara basın; Geri tuşu Ctrl+K'ya sıfırlar.",
+  "mods.press_a_combo_esc_cancels": "Tuşlara basın… (Esc iptal eder)"
 }

@@ -873,5 +873,8 @@
   "mods.invert_vertical": "垂直反转",
   "mods.invert_vertical_hint": "仅限 Freelook：鼠标向上移动则向下看，反之亦然。",
   "mods.invert_horizontal": "水平反转",
-  "mods.invert_horizontal_hint": "仅限 Freelook：鼠标向右移动则向左看，反之亦然。"
+  "mods.invert_horizontal_hint": "仅限 Freelook：鼠标向右移动则向左看，反之亦然。",
+  "mods.search_shortcut": "搜索快捷键",
+  "mods.search_shortcut_hint": "打开搜索。点击后按下按键;退格键恢复为 Ctrl+K。",
+  "mods.press_a_combo_esc_cancels": "请按键…(Esc 取消)"
 }

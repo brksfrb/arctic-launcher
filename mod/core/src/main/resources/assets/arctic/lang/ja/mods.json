@@ -873,5 +873,8 @@
   "mods.invert_vertical": "上下を反転",
   "mods.invert_vertical_hint": "フリールック専用：マウスを上に動かすと下を向き、その逆も同様です。",
   "mods.invert_horizontal": "左右を反転",
-  "mods.invert_horizontal_hint": "フリールック専用：マウスを右に動かすと左を向き、その逆も同様です。"
+  "mods.invert_horizontal_hint": "フリールック専用：マウスを右に動かすと左を向き、その逆も同様です。",
+  "mods.search_shortcut": "検索ショートカット",
+  "mods.search_shortcut_hint": "検索を開きます。クリックしてキーを押します。Backspaceで Ctrl+K に戻します。",
+  "mods.press_a_combo_esc_cancels": "キーを押してください…(Escで取消)"
 }

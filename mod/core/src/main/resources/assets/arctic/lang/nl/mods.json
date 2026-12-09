@@ -873,5 +873,8 @@
   "mods.invert_vertical": "Verticaal omkeren",
   "mods.invert_vertical_hint": "Alleen Freelook: de muis omhoog kijkt omlaag en andersom.",
   "mods.invert_horizontal": "Horizontaal omkeren",
-  "mods.invert_horizontal_hint": "Alleen Freelook: de muis naar rechts kijkt naar links en andersom."
+  "mods.invert_horizontal_hint": "Alleen Freelook: de muis naar rechts kijkt naar links en andersom.",
+  "mods.search_shortcut": "Zoeksnelkoppeling",
+  "mods.search_shortcut_hint": "Opent de zoekfunctie. Klik en druk op de toetsen; Backspace zet terug naar Ctrl+K.",
+  "mods.press_a_combo_esc_cancels": "Druk op toetsen… (Esc annuleert)"
 }

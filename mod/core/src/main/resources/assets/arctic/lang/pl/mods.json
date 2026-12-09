@@ -873,5 +873,8 @@
   "mods.invert_vertical": "Odwróć w pionie",
   "mods.invert_vertical_hint": "Tylko Freelook: ruch myszy w górę patrzy w dół i odwrotnie.",
   "mods.invert_horizontal": "Odwróć w poziomie",
-  "mods.invert_horizontal_hint": "Tylko Freelook: ruch myszy w prawo patrzy w lewo i odwrotnie."
+  "mods.invert_horizontal_hint": "Tylko Freelook: ruch myszy w prawo patrzy w lewo i odwrotnie.",
+  "mods.search_shortcut": "Skrót wyszukiwania",
+  "mods.search_shortcut_hint": "Otwiera wyszukiwanie. Kliknij i naciśnij klawisze; Backspace przywraca Ctrl+K.",
+  "mods.press_a_combo_esc_cancels": "Naciśnij klawisze… (Esc anuluje)"
 }

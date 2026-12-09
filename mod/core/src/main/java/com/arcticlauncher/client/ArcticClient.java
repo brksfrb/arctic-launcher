@@ -538,10 +538,9 @@ public final class ArcticClient {
 		return paletteKey(key);
 	}
 
-	/** Ctrl+K opens the command palette. */
+	/** The search shortcut (Ctrl+K unless rebound) opens the command palette. */
 	private static boolean paletteKey(int key) {
-		if (key != Keys.K || config == null || !config.commandPalette || !platform.hasFeatures()
-				|| !(platform.isKeyDown("key.keyboard.left.control") || platform.isKeyDown("key.keyboard.right.control"))) {
+		if (key != Keys.SEARCH || config == null || !config.commandPalette || !platform.hasFeatures()) {
 			return false;
 		}
 		com.arcticlauncher.client.menu.CommandPalette.open();
