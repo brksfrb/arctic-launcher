@@ -13,7 +13,8 @@ import java.util.function.BiConsumer;
 /**
  * 1.13+: the badge as two glyphs of the game's default font, which the game draws like any letter
  * (player list, name tags, see-through name tag pass, fading). The game's own resources (its
- * "vanilla" resource pack) are asked for two more things: its {@code font/default.json} gets two
+ * "vanilla" resource pack) are asked for two more things: its {@code font/default.json} and
+ * {@code font/uniform.json} (the font "Force Unicode Font" switches to, 1.16+) get two
  * bitmap providers in front, and their textures ({@code textures/font/arctic_agent_badge_*.png},
  * made from the badge masters) are served from the agent. Resource packs keep everything they set;
  * the glyphs are private-use characters no vanilla font has.
@@ -21,11 +22,23 @@ import java.util.function.BiConsumer;
  * <p>Glyph = {@link #TAG_BASE} or {@link #TAB_BASE} + {@link BadgeArt#variant}. The name text gets
  * {@code §f glyph §r} in front: white, so the badge keeps its own colours, then the name's own style
  * again.
+ *
+ * <p>Known limits of drawing the badge as a character of a shared font: (1) the glyphs are
+ * private-use characters, so anyone can make an Arctic badge show by typing or pasting U+F3A0-F3B1
+ * or U+F3C0-F3D1 into chat, a sign or a book (cosmetic and local: the badge is only a picture on
+ * the viewer's screen), and a server resource pack that defines the same characters is overridden
+ * by ours (they are listed first). A dedicated font id would avoid both, but the name is made into
+ * text by the game's own call ({@code Component.literal(name)}), which cannot carry a style without
+ * rewriting every call site. (2) 1.13-1.15 with "Force Unicode Font" on: the game drops every
+ * provider but the legacy unicode ones from the default font, so no badge is added then
+ * ({@link #unicodeForced}).
  */
 final class BadgeFont {
 	static final char TAG_BASE = '';
 	static final char TAB_BASE = '';
 	static final String DEFAULT_FONT = "minecraft:font/default.json";
+	/** The font the game draws everything in with "Force Unicode Font" on (1.16+; 1.13-1.15 have no such file). */
+	static final String UNIFORM_FONT = "minecraft:font/uniform.json";
 	static final String TAG_SHEET = "arctic_agent_badge_tag";
 	static final String TAB_SHEET = "arctic_agent_badge_tab";
 	private static final String TEXTURES = "minecraft:textures/font/";
@@ -33,6 +46,11 @@ final class BadgeFont {
 
 	/** The game read the patched default font and both sheets: the glyphs exist. */
 	private volatile boolean fontPatched;
+	/** The uniform font was asked for (so it exists in this game) / was read patched. */
+	private volatile boolean uniformSeen;
+	private volatile boolean uniformPatched;
+	/** When the game first asked for a font of ours, nanoTime (0: not yet). */
+	private volatile long firstSeen;
 	private volatile boolean tagServed;
 	private volatile boolean tabServed;
 	/** Why there is no badge, said once. */
@@ -67,18 +85,76 @@ final class BadgeFont {
 	}
 
 	boolean ready() {
-		return fontPatched && tagServed && tabServed && off == null;
+		return fontPatched && (uniformSeen ? uniformPatched : !unicodeForced()) && tagServed && tabServed && off == null;
 	}
 
-	/** Why the 1.13+ badge isn't shown (null: it is, or the game hasn't loaded its fonts yet). */
+	/** The game's options, where "Force Unicode Font" is read for 1.13-1.15 (no uniform font file there). */
+	volatile java.io.File options = new java.io.File(System.getProperty("user.dir", "."), "options.txt");
+	private volatile long optionsChecked;
+	private volatile boolean forced;
+
+	/**
+	 * 1.13-1.15 with "Force Unicode Font" on: the game drops every font provider but the legacy unicode
+	 * ones from the default font, so the badge glyphs would draw as missing-glyph boxes: no badge then.
+	 * Read from options.txt (at most every 3 seconds; the file is small and only read when such a game
+	 * shows an Arctic name).
+	 */
+	boolean unicodeForced() {
+		long now = System.nanoTime();
+		if (optionsChecked == 0 || now - optionsChecked > 3_000_000_000L) {
+			optionsChecked = now;
+			boolean on = false;
+			try {
+				java.io.File f = options;
+				if (f != null && f.length() < (1 << 20)) {
+					for (String line : java.nio.file.Files.readAllLines(f.toPath(), UTF_8)) {
+						if (line.trim().equals("forceUnicodeFont:true")) {
+							on = true;
+							break;
+						}
+					}
+				}
+			} catch (Throwable t) {
+				// No readable options: as if off.
+			}
+			forced = on;
+		}
+		return forced;
+	}
+
+	/** How long the game may take to read the fonts and sheets before a missing one is a reason ("Force Unicode" reloads too). */
+	private static final long LOADING_NANOS = 30_000_000_000L;
+
+	/** Why the 1.13+ badge isn't shown (null: it is, or the game is still loading its fonts: nothing to say yet). */
 	String why() {
 		if (off != null) {
 			return off;
 		}
-		if (!fontPatched) {
-			return "the game's default font was not read through a known resource pack shape";
+		long since = firstSeen;
+		if (since == 0) {
+			return Hooks.packHooked ? null : "the game's resources were not read through a known resource pack shape";
 		}
-		return !tagServed || !tabServed ? "the badge textures were not asked for" : null;
+		boolean late = System.nanoTime() - since > LOADING_NANOS;
+		if (!fontPatched) {
+			return late ? "the game's default font was not read through a known resource pack shape" : null;
+		}
+		if (uniformSeen && !uniformPatched) {
+			return late ? "the game's uniform font (Force Unicode Font) was not patched" : null;
+		}
+		if (!uniformSeen && unicodeForced()) {
+			return "Force Unicode Font is on, which this game's font cannot show the badge with";
+		}
+		return late && (!tagServed || !tabServed) ? "the badge textures were not asked for" : null;
+	}
+
+	private void seen() {
+		if (firstSeen == 0) {
+			firstSeen = System.nanoTime();
+		}
+	}
+
+	private static boolean isFont(String at) {
+		return at.equals(DEFAULT_FONT) || at.equals(UNIFORM_FONT);
 	}
 
 	/** What a vanilla pack method gives out: an {@code InputStream} (1.13-1.19.2), whether it has a resource, a supplier (1.19.3+). */
@@ -99,8 +175,11 @@ final class BadgeFont {
 			if (kind == SUPPLIER && result != null && supplierType == null) {
 				learn(result);
 			}
-			if (at.equals(DEFAULT_FONT)) {
-				return kind == HAS ? result : withProviders(result);
+			if (isFont(at)) {
+				if (kind == HAS) {
+					return result;
+				}
+				return withProviders(result, at.equals(UNIFORM_FONT));
 			}
 			String sheet = sheetName(at);
 			if (sheet == null) {
@@ -122,7 +201,7 @@ final class BadgeFont {
 				fail("the game's resource supplier type was not seen before the badge textures were asked for");
 				return result;
 			}
-			Object out = supplier(png(tab), null);
+			Object out = supplier(png(tab), null, false);
 			served(tab);
 			return out;
 		} catch (Throwable t) {
@@ -131,9 +210,9 @@ final class BadgeFont {
 		}
 	}
 
-	/** 1.19.3+ resource listings: the default font's supplier is wrapped as in {@link #resource}. */
-	Object listing(final Object output) {
-		if (!(output instanceof BiConsumer) || off != null) {
+	/** 1.19.3+ resource listings of {@code path} {@code font}: the default and uniform fonts' suppliers are wrapped as in {@link #resource}. */
+	Object listing(final Object output, Object path) {
+		if (!(output instanceof BiConsumer) || off != null || !"font".equals(path)) {
 			return output;
 		}
 		try {
@@ -156,8 +235,11 @@ final class BadgeFont {
 						if (supplier != null && supplierType == null) {
 							learn(supplier);
 						}
-						if (args[0] != null && DEFAULT_FONT.equals(args[0].toString())) {
-							supplier = withProviders(supplier);
+						if (args[0] != null) {
+							String at = args[0].toString();
+							if (isFont(at)) {
+								supplier = withProviders(supplier, at.equals(UNIFORM_FONT));
+							}
 						}
 						original.accept(args[0], supplier);
 						return null;
@@ -179,11 +261,17 @@ final class BadgeFont {
 		return name.equals(TAG_SHEET) || name.equals(TAB_SHEET) ? name : null;
 	}
 
-	private Object withProviders(Object result) throws Exception {
+	private Object withProviders(Object result, boolean uniform) throws Exception {
+		if (result != null && !(result instanceof Boolean)) {
+			seen();
+			if (uniform) {
+				uniformSeen = true;
+			}
+		}
 		if (result instanceof InputStream) {
 			InputStream in = (InputStream) result;
 			try {
-				return new ByteArrayInputStream(patched(BadgeArt.readAll(in, 1 << 20)));
+				return new ByteArrayInputStream(patched(BadgeArt.readAll(in, 1 << 20), uniform));
 			} finally {
 				in.close();
 			}
@@ -191,17 +279,21 @@ final class BadgeFont {
 		if (result == null || result instanceof Boolean || supplierType == null || !supplierType.isInstance(result)) {
 			return result;
 		}
-		return supplier(null, result);
+		return supplier(null, result, uniform);
 	}
 
-	private byte[] patched(byte[] json) {
+	private byte[] patched(byte[] json, boolean uniform) {
 		String text = new String(json, UTF_8);
 		String out = addProviders(text);
 		if (out == null) {
-			fail("the game's default font has no provider list");
+			fail("the game's " + (uniform ? "uniform" : "default") + " font has no provider list");
 			return json;
 		}
-		fontPatched = true;
+		if (uniform) {
+			uniformPatched = true;
+		} else {
+			fontPatched = true;
+		}
 		return out.getBytes(UTF_8);
 	}
 
@@ -277,7 +369,7 @@ final class BadgeFont {
 	}
 
 	/** A supplier of {@code png}, or of the patched font read through {@code original}. */
-	private Object supplier(final byte[] png, final Object original) throws IOException {
+	private Object supplier(final byte[] png, final Object original, final boolean uniform) throws IOException {
 		Class<?> type = supplierType();
 		return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, new InvocationHandler() {
 			@Override
@@ -292,25 +384,43 @@ final class BadgeFont {
 					} catch (InvocationTargetException e) {
 						throw e.getCause();
 					}
-					return withProviders(in);
+					return withProviders(in, uniform);
 				}
-				return objectMethod(proxy, m, args, original != null ? original : this);
+				return objectMethod(proxy, m, args, original);
 			}
 		});
 	}
 
-	private static Object objectMethod(Object proxy, Method m, Object[] args, Object target) {
+	/**
+	 * Everything a proxy doesn't handle itself: the Object methods, and interface default methods
+	 * ({@code BiConsumer.andThen}) which go to the proxied object when there is one. Never throws.
+	 */
+	private static Object objectMethod(Object proxy, Method m, Object[] args, Object target) throws Throwable {
 		String name = m.getName();
 		if (name.equals("equals") && args != null && args.length == 1) {
 			return proxy == args[0];
 		}
-		if (name.equals("hashCode")) {
+		if (name.equals("hashCode") && (args == null || args.length == 0)) {
 			return System.identityHashCode(proxy);
 		}
-		if (name.equals("toString")) {
+		if (name.equals("toString") && (args == null || args.length == 0)) {
 			return "ArcticAgent(" + target + ")";
 		}
-		throw new UnsupportedOperationException(name);
+		if (target != null && m.getDeclaringClass().isInstance(target)) {
+			try {
+				return m.invoke(target, args);
+			} catch (InvocationTargetException e) {
+				throw e.getCause();
+			}
+		}
+		Class<?> r = m.getReturnType();
+		if (!r.isPrimitive() || r == void.class) {
+			return null;
+		}
+		return r == boolean.class ? (Object) Boolean.FALSE : r == char.class ? (Object) Character.valueOf((char) 0)
+				: r == long.class ? (Object) Long.valueOf(0) : r == float.class ? (Object) Float.valueOf(0)
+				: r == double.class ? (Object) Double.valueOf(0) : r == byte.class ? (Object) Byte.valueOf((byte) 0)
+				: r == short.class ? (Object) Short.valueOf((short) 0) : (Object) Integer.valueOf(0);
 	}
 
 	/** No badge from here on (names stay plain), said once. */

@@ -229,6 +229,7 @@ class BadgeTest {
 		Class<?> b = Class.forName(NewVanillaPackBuilder.class.getName(), true, loader);
 		Map<String, String> files = new HashMap<String, String>();
 		files.put(BadgeFont.DEFAULT_FONT, NEW_FONT);
+		files.put(BadgeFont.UNIFORM_FONT, NEW_FONT);
 		files.put("minecraft:font/include/space.json", "{}");
 		Object p = b.getMethod("build", Map.class).invoke(b.getConstructor().newInstance(), files);
 		Class<?> c = p.getClass();
@@ -241,8 +242,11 @@ class BadgeTest {
 		};
 		c.getMethod("listResources", PackType.class, String.class, String.class, NewVanillaPack.ResourceOutput.class)
 				.invoke(p, PackType.CLIENT_RESOURCES, "minecraft", "font", output);
-		assertEquals(2, listed.size());
+		assertEquals(3, listed.size());
 		assertEquals(BadgeFont.addProviders(NEW_FONT), read(((IoSupplier<?>) listed.get(BadgeFont.DEFAULT_FONT)).get()));
+		assertFalse(h.font.ready(), "the uniform font is listed but not read yet");
+		assertEquals(BadgeFont.addProviders(NEW_FONT), read(((IoSupplier<?>) listed.get(BadgeFont.UNIFORM_FONT)).get()),
+				"Force Unicode Font: the same badge providers in the uniform font");
 		assertEquals("{}", read(((IoSupplier<?>) listed.get("minecraft:font/include/space.json")).get()));
 		java.lang.reflect.Method get = c.getMethod("getResource", PackType.class, Location.class);
 		for (String sheet : new String[] {BadgeFont.TAG_SHEET, BadgeFont.TAB_SHEET}) {
@@ -256,6 +260,97 @@ class BadgeTest {
 	}
 
 	@Test
+	void everyFontTheGameCanUseIsPatchedBeforeTheBadgeIsShown() throws Exception {
+		BadgeFont font = new BadgeFont();
+		java.util.function.BiFunction<String, Boolean, Object> read = (at, ignored) -> {
+			try {
+				return font.resource(new ByteArrayInputStream(NEW_FONT.getBytes(StandardCharsets.UTF_8)), new Location(at), BadgeFont.STREAM);
+			} catch (RuntimeException e) {
+				throw e;
+			}
+		};
+		font.resource(null, new Location("minecraft:textures/font/" + BadgeFont.TAG_SHEET + ".png"), BadgeFont.STREAM);
+		font.resource(null, new Location("minecraft:textures/font/" + BadgeFont.TAB_SHEET + ".png"), BadgeFont.STREAM);
+		assertFalse(font.ready());
+		read.apply(BadgeFont.DEFAULT_FONT, false);
+		assertTrue(font.ready(), "a game without a uniform font file (1.13-1.15)");
+		// 1.16+: the uniform font asked for but not patched (supplier type unknown): no badge glyph, no box.
+		Object supplier = new Object();
+		assertSame(supplier, font.resource(supplier, new Location(BadgeFont.UNIFORM_FONT), BadgeFont.SUPPLIER));
+		assertFalse(font.ready());
+		assertNull(font.why(), "still loading: nothing to say yet");
+		BadgeFont uniformOnly = new BadgeFont();
+		read = (at, ignored) -> uniformOnly.resource(new ByteArrayInputStream(NEW_FONT.getBytes(StandardCharsets.UTF_8)), new Location(at), BadgeFont.STREAM);
+		read.apply(BadgeFont.UNIFORM_FONT, true);
+		assertFalse(uniformOnly.ready(), "the default font is needed too");
+	}
+
+	@Test
+	void forceUnicodeFontOn113To115ShowsNoBoxInsteadOfTheBadge() throws Exception {
+		java.io.File options = java.io.File.createTempFile("options", ".txt");
+		try {
+			java.nio.file.Files.write(options.toPath(), "guiScale:2\nforceUnicodeFont:true\n".getBytes(StandardCharsets.UTF_8));
+			BadgeFont font = new BadgeFont();
+			font.options = options;
+			font.resource(new ByteArrayInputStream(OLD_FONT.getBytes(StandardCharsets.UTF_8)), new Location(BadgeFont.DEFAULT_FONT), BadgeFont.STREAM);
+			font.resource(null, new Location("minecraft:textures/font/" + BadgeFont.TAG_SHEET + ".png"), BadgeFont.STREAM);
+			font.resource(null, new Location("minecraft:textures/font/" + BadgeFont.TAB_SHEET + ".png"), BadgeFont.STREAM);
+			assertFalse(font.ready(), "the game would draw missing-glyph boxes");
+			assertNotNull(font.why());
+			java.nio.file.Files.write(options.toPath(), "forceUnicodeFont:false\n".getBytes(StandardCharsets.UTF_8));
+			Thread.sleep(3100);
+			assertTrue(font.ready(), "turned off again");
+		} finally {
+			options.delete();
+		}
+	}
+
+	@Test
+	void noReasonIsGivenBeforeTheGameHasLoadedItsFonts() {
+		BadgeFont font = new BadgeFont();
+		Hooks.packHooked = true;
+		assertNull(font.why());
+		assertFalse(font.ready());
+		Hooks.packHooked = false;
+		assertNotNull(new BadgeFont().why(), "no pack hooked at all: a real reason");
+	}
+
+	@Test
+	void onlyTheFontListingIsWrapped() {
+		BadgeFont font = new BadgeFont();
+		BiConsumer<Object, Object> out = (a, b) -> { };
+		assertSame(out, font.listing(out, "lang"));
+		assertSame(out, font.listing(out, null));
+	}
+
+	@Test
+	void proxiesNeverThrowForInterfaceDefaultMethods() throws Exception {
+		BadgeFont font = new BadgeFont();
+		final int[] seen = {0};
+		NewVanillaPack.ResourceOutput original = (at, supplier) -> seen[0]++;
+		font.resource(new Object(), new Location("minecraft:other"), BadgeFont.SUPPLIER);
+		IoSupplier<InputStream> learnt = () -> new ByteArrayInputStream(new byte[0]);
+		font.resource(learnt, new Location("minecraft:textures/font/x.png"), BadgeFont.SUPPLIER);
+		@SuppressWarnings("unchecked")
+		BiConsumer<Object, Object> wrapped = (BiConsumer<Object, Object>) font.listing(original, "font");
+		assertNotNull(wrapped);
+		BiConsumer<Object, Object> both = wrapped.andThen((a, b) -> seen[0] += 10);
+		both.accept(new Location("minecraft:font/other.json"), learnt);
+		assertEquals(11, seen[0], "andThen is the game's own default method: delegated");
+		assertTrue(wrapped.toString().startsWith("ArcticAgent("));
+	}
+
+	@Test
+	void flatTextWithoutABadgeIsReturnedAsIs() {
+		String plain = "§cFrosty §lbold§r and §a" + "x";
+		assertSame(plain, Hooks.flat(plain));
+		String noCodes = "Frosty";
+		assertSame(noCodes, Hooks.flat(noCodes));
+		String glyphNoCodes = "" + BadgeFont.glyph(0, true) + "Frosty";
+		assertSame(glyphNoCodes, Hooks.flat(glyphNoCodes));
+	}
+
+	@Test
 	void aBrokenFontTurnsTheBadgeOffOnce() throws Exception {
 		BadgeFont font = new BadgeFont();
 		Object stream = font.resource(new ByteArrayInputStream("{\"nothing\":1}".getBytes(StandardCharsets.UTF_8)),
@@ -266,7 +361,7 @@ class BadgeTest {
 		Object later = new Object();
 		assertSame(later, font.resource(later, new Location(BadgeFont.DEFAULT_FONT), BadgeFont.SUPPLIER), "off: everything as it was");
 		BiConsumer<Object, Object> out = (a, b) -> { };
-		assertSame(out, font.listing(out));
+		assertSame(out, font.listing(out, "font"));
 	}
 
 	private static Hooks installed() {

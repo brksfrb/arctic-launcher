@@ -36,7 +36,7 @@ The Forge 1.8.9 build bundles (see `mod/forge/NOTICE`):
 - MixinExtras 0.3.5, MIT: https://github.com/LlamaLad7/MixinExtras/tree/0.3.5
 
 ArcticAgent (`mod/agent`, embedded in the launcher as `mod/dist/agent/arctic-agent.jar`;
-Arctic skins, capes and the Arctic icon in games without the Arctic Client) bundles:
+Arctic skins, capes and the Arctic badge artwork in games without the Arctic Client) bundles:
 
 - ASM 9.9, BSD-3-Clause, moved to `com.arcticlauncher.agent.asm` (see `mod/agent/NOTICE`):
   https://gitlab.ow2.org/asm/asm/-/tree/ASM_9_9
