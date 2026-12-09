@@ -152,5 +152,6 @@
   "looks.gallery_saved_to": "Guardado en {0}",
   "looks.gallery_no_skins": "Ningún skin coincide con esta búsqueda.",
   "looks.gallery_wear": "Usar",
-  "looks.gallery_hint": "Apunta a uno para probártelo. Haz clic para usarlo o guardarlo como PNG."
+  "looks.gallery_hint": "Apunta a uno para probártelo. Haz clic para usarlo o guardarlo como PNG.",
+  "looks.troubleshoot": "Solucionar problemas"
 }

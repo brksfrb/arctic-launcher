@@ -152,5 +152,6 @@
   "looks.gallery_saved_to": "Enregistré dans {0}",
   "looks.gallery_no_skins": "Aucun skin ne correspond à cette recherche.",
   "looks.gallery_wear": "Porter",
-  "looks.gallery_hint": "Pointe sur un élément pour l'essayer. Clique dessus pour le porter ou l'enregistrer en PNG."
+  "looks.gallery_hint": "Pointe sur un élément pour l'essayer. Clique dessus pour le porter ou l'enregistrer en PNG.",
+  "looks.troubleshoot": "Dépannage"
 }

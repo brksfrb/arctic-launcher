@@ -986,9 +986,6 @@ final class ModCatalog {
 		out.add(new Mod("proxy", Lang.t("social.account_tab.proxy"), Lang.t("social.use_a_proxy"), "account", Category.CLIENT,
 				"socks5 http vpn connection network login") // i18n-ignore
 				.page(ProxyPage::new));
-		out.add(new Mod("lookscheck", Lang.t("mods.cosmetics_check"), Lang.t("mods.why_cant_others_see_my_look_what_this_game"), "looks", Category.CLIENT,
-				"cosmetics skin cape check-in debug missing invisible") // i18n-ignore
-				.page(LooksCheckTab::new));
 	}
 
 	/** One look for every HUD widget, with the FPS widget as the preview. */

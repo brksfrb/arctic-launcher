@@ -152,5 +152,6 @@
   "looks.gallery_saved_to": "{0} konumuna kaydedildi",
   "looks.gallery_no_skins": "Bu aramayla eşleşen skin yok.",
   "looks.gallery_wear": "Giy",
-  "looks.gallery_hint": "Denemek için birinin üzerine gel. Giymek ya da PNG olarak kaydetmek için tıkla."
+  "looks.gallery_hint": "Denemek için birinin üzerine gel. Giymek ya da PNG olarak kaydetmek için tıkla.",
+  "looks.troubleshoot": "Sorun giderme"
 }

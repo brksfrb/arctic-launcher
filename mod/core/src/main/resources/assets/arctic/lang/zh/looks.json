@@ -152,5 +152,6 @@
   "looks.gallery_saved_to": "已保存到 {0}",
   "looks.gallery_no_skins": "没有符合此搜索的皮肤。",
   "looks.gallery_wear": "穿上",
-  "looks.gallery_hint": "指向一项即可试穿。点击即可穿上或保存为 PNG。"
+  "looks.gallery_hint": "指向一项即可试穿。点击即可穿上或保存为 PNG。",
+  "looks.troubleshoot": "故障排除"
 }
