@@ -1,8 +1,8 @@
 """summary.py <prefix>...: mean over reps per (version, arm, mode) of join ms, first-60s FPS, 1% low, time to stable, client cpu."""
-import sys, pathlib, re, statistics, collections
+import os, sys, pathlib, re, statistics, collections
 sys.argv += []
 import analyze
-W = pathlib.Path('/home/claude/joinpass-work/runs')
+W = pathlib.Path(os.environ.get('JOINPASS_WORK') or pathlib.Path(__file__).resolve().parent / 'joinpass-work') / 'runs'
 groups = collections.OrderedDict()
 for prefix in sys.argv[1:]:
     for d in sorted(W.glob(prefix + '-*')):

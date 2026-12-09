@@ -8172,16 +8172,16 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
     #[test]
     fn reports_lose_what_is_personal() {
         let own = Own {
-            home: Some(r"C:\Users\Burak".into()),
-            user: Some("Burak".into()),
+            home: Some(r"C:\Users\brksfrb".into()),
+            user: Some("brksfrb".into()),
         };
-        let text = "Setting user: Steve\nat C:\\Users\\Burak\\AppData\\x.jar\n\
+        let text = "Setting user: Steve\nat C:\\Users\\brksfrb\\AppData\\x.jar\n\
                     --accessToken eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.abcdefghijk1 --uuid 1234\n\
-                    mail me at a.b@example.com from 192.168.1.20, Burak";
+                    mail me at a.b@example.com from 192.168.1.20, brksfrb";
         let clean = scrub(text, &own);
         for secret in [
             "Steve",
-            "Burak",
+            "brksfrb",
             "eyJhbG",
             "a.b@example.com",
             "192.168",

@@ -5,7 +5,7 @@ world (sp) once the game has settled, then logs frames/screens/stacks until 75 s
 Out: runs/<label>/ (events.csv, frames.csv, stacks.txt, gc.csv, client.log, server.log)."""
 import os, sys, pathlib, subprocess, shlex, uuid, hashlib, shutil, time, json, random, argparse
 
-W = pathlib.Path('/home/claude/joinpass-work')
+W = pathlib.Path(os.environ.get('JOINPASS_WORK') or pathlib.Path(__file__).resolve().parent / 'joinpass-work')
 ap = argparse.ArgumentParser()
 ap.add_argument('ver'); ap.add_argument('label')
 ap.add_argument('--arctic'); ap.add_argument('--polarium'); ap.add_argument('--mode', default='mp')
@@ -25,7 +25,7 @@ LOOKS_PORT = 18461 + int(o.ver) % 7
 out = W / 'runs' / o.label; game = W / 'game' / o.ver; srv = W / 'srv' / o.ver
 shutil.rmtree(out, ignore_errors=True); out.mkdir(parents=True)
 NAME = 'JoinTest'
-BURAK = dict(showCosmetics=True, fullbright=True, connectedGlass=True, zoomEnabled=True, freelookEnabled=True, snaplookEnabled=True,
+DEFAULT_PRESET = dict(showCosmetics=True, fullbright=True, connectedGlass=True, zoomEnabled=True, freelookEnabled=True, snaplookEnabled=True,
  hotbarScrollStop=True, chatTimestamps=True, chatCopy=True, chatStack=True, chatMentions=True, lowFire=True, itemPhysics=True, fancy=True,
  fontAntialias=True, ownNametag=True, optifineCapes=True, tabPing=True, noHurtCam=True, dynamicFps=False, tntTimer=True, portalScreens=True,
  badgeNametags=True, fovNoSpeed=True, fovNoBow=True, legacyVboOn=True, confirmLeave=True, minimapRound=True, minimapRotate=True,
@@ -49,7 +49,7 @@ def cmd(s, pause=0.0):
     server.stdin.write(s + '\n'); server.stdin.flush()
     if pause: time.sleep(pause)
 
-base = shlex.split(pathlib.Path(f'/home/claude/v4-output/logs/dry-run-{V["args"]}.txt').read_text())
+base = shlex.split((pathlib.Path(os.environ.get('JOINPASS_DRYRUN_DIR') or W / 'dry-run') / f'dry-run-{V["args"]}.txt').read_text())
 JAVA = base[0]
 P = 120  # platform y
 def server_props(rd):
@@ -112,7 +112,7 @@ try:
     for f in ['ops.json', 'usercache.json', 'banned-players.json', 'whitelist.json']:
         if (srv / f).exists(): (srv / f).unlink()
     if o.looks == 'fake':
-        start([sys.executable, '-I', '/home/claude/badgefix/tools/fakesrv.py', str(LOOKS_PORT), str(out / 'looks.log'), str(o.lat)], 'fakesrv', W)
+        start([sys.executable, '-I', os.environ.get('JOINPASS_FAKESRV') or str(W / 'fakesrv.py'), str(LOOKS_PORT), str(out / 'looks.log'), str(o.lat)], 'fakesrv', W)
     if o.mode == 'mp':
         server = start(['taskset', '-c', '0-1', JAVA, '-Xms1G', '-Xmx2G', '-jar', 'server.jar', 'nogui'], 'server', srv, stdin=subprocess.PIPE)
         waitfor(out / 'server.log', 'Done (', proc=server)
@@ -150,7 +150,7 @@ try:
     if o.arctic: shutil.copy2(o.arctic, game / 'mods/arctic.jar')
     if o.polarium: shutil.copy2(o.polarium, game / 'mods/polarium.jar')
     if o.perf and not OLD:
-        src = pathlib.Path('/home/claude/fl-run/data/profiles/default/instances') / V['inst'] / 'minecraft/mods'
+        src = pathlib.Path(os.environ.get('JOINPASS_INSTANCES') or W / 'instances') / V['inst'] / 'minecraft/mods'
         for jar in src.glob('*.jar'):
             if jar.name not in ('arctic-mod.jar', 'polarium-arctic.jar'): shutil.copy2(jar, game / 'mods' / jar.name)
     if o.mode == 'sp':
@@ -161,7 +161,7 @@ try:
     opts += 'fancyGraphics:true\nao:2\n' if OLD else 'graphicsMode:1\nao:true\n'
     (game / 'options.txt').write_text(opts)
     if o.arctic:
-        cfg = dict(BURAK); cfg.update(json.loads(o.cfg))
+        cfg = dict(DEFAULT_PRESET); cfg.update(json.loads(o.cfg))
         (game / 'config').mkdir(exist_ok=True); (game / 'config/arctic.json').write_text(json.dumps(cfg))
     a = [x for x in base if not x.startswith(('-Darctic.selftest=', '-Darctic.preload=', '-javaagent:', '-Xms', '-Xmx'))]
     if '-DFabricMcEmu=' in a:

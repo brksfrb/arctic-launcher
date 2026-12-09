@@ -16,7 +16,7 @@ under Xvfb with Mesa (llvmpipe; `--noop` uses the no-op GPU on 1.8.9, which cras
   "Java ms/frame": client-thread time outside GL/driver calls (what a real GPU still pays; llvmpipe makes
   1.21+ draw-bound, so FPS alone hides CPU-side work). `diffprof.py A B from to` diffs two profiles.
 
-Paths are this machine's (`/home/claude/joinpass-work`, the launcher's dry-run argument files).
+Work files live in `JOINPASS_WORK` (default `joinpass-work/` next to the scripts). `run.py` also reads `JOINPASS_DRYRUN_DIR` (the launcher's `dry-run-*.txt` argument files, default `<work>/dry-run`), `JOINPASS_INSTANCES` (default `<work>/instances`) and `JOINPASS_FAKESRV` (fake looks server script, default `<work>/fakesrv.py`).
 - `--lat MS` delays every fake looks-server answer (6000 ms showed no Arctic request on the join path:
   joins took as long as with 150 ms). `batch-final.sh` is the interleaved base/final A/B (client -Xmx2G, one
   server + client at a time).

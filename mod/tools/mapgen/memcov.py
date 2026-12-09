@@ -9,7 +9,7 @@ cmap = saved["classes"]
 cls_moj, moj = generate.read_mojmap(os.path.join(work, "1.14.4-client_mappings.txt"))
 obf_to_moj = {v.replace(".", "/"): k for k, v in cls_moj.items()}
 src = ""
-for f in glob.glob(r"C:\Users\burak\RustroverProjects\arctic-launcher\mod\versions\fabric\src\main\java\**\*.java", recursive=True):
+for f in glob.glob(os.path.join(os.path.join(os.environ.get('ARCTIC_REPO') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..')), 'mod', 'versions', 'fabric', 'src', 'main', 'java'), "**", "*.java"), recursive=True):
     src += open(f, encoding="utf-8").read()
 tokens = set(re.findall(r"\.(\w+)\(", src)) | set(re.findall(r"\b(\w+)\(", src))
 fields = set(re.findall(r"\.(\w+)\b", src))
