@@ -24,6 +24,7 @@ abstract class MinecraftTickMixin {
 		com.arcticlauncher.mod.CursorGuard.tick();
 		//#endif
 		com.arcticlauncher.mod.DisconnectConfirm.tick();
+		com.arcticlauncher.mod.PanoramaHost.tick();
 		//#if MC >= 1.13
 		com.arcticlauncher.mod.GlintTint.tick();
 		//#endif

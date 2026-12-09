@@ -12,17 +12,18 @@ import net.minecraft.client.Minecraft;
  */
 public final class MenuKeyMapping {
 	private static KeyMapping mapping;
+	private static KeyMapping panorama;
+	//#if MC >= 1.21.9
+	private static KeyMapping.Category category;
+	//#else
+	private static String category;
+	//#endif
 
 	private MenuKeyMapping() {}
 
 	private static synchronized KeyMapping mapping() {
 		if (mapping == null) {
-			//#if MC >= 1.21.9
-			KeyMapping.Category category = KeyMapping.Category.register(Compat.id("arctic", "menu"));
-			//#else
-			String category = "key.categories.arctic";
-			registerCategory(category);
-			//#endif
+			category();
 			//#if MC >= 26.3
 			mapping = new KeyMapping("key.arctic.menu", InputConstants.Type.KEYBOARD, KeyCodes.RIGHT_SHIFT, category);
 			//#else
@@ -32,6 +33,31 @@ public final class MenuKeyMapping {
 		return mapping;
 	}
 
+	/** Arctic's Controls category, registered once. */
+	private static void category() {
+		if (category == null) {
+			//#if MC >= 1.21.9
+			category = KeyMapping.Category.register(Compat.id("arctic", "menu"));
+			//#else
+			category = "key.categories.arctic";
+			registerCategory(category);
+			//#endif
+		}
+	}
+
+	/** The "Capture panorama" key: in Controls under "Arctic", unbound until the player picks a key. */
+	public static synchronized KeyMapping panoramaKey() {
+		if (panorama == null) {
+			category();
+			//#if MC >= 26.3
+			panorama = new KeyMapping("key.arctic.panorama", InputConstants.Type.KEYBOARD, InputConstants.UNKNOWN.getValue(), category);
+			//#else
+			panorama = new KeyMapping("key.arctic.panorama", InputConstants.Type.KEYSYM, InputConstants.UNKNOWN.getValue(), category);
+			//#endif
+		}
+		return panorama;
+	}
+
 	//#if MC < 1.21.9
 	/** Gives the category a place in Controls' sort order, which Minecraft's constructor does not (compareTo would throw). */
 	static void registerCategory(String category) {
@@ -39,17 +65,22 @@ public final class MenuKeyMapping {
 	}
 	//#endif
 
-	/** Minecraft's key bindings plus this one (before the options file is read, so it is read too). */
+	/** Minecraft's key bindings plus Arctic's (before the options file is read, so they are read too). */
 	public static KeyMapping[] with(KeyMapping[] all) {
-		KeyMapping menu = mapping();
-		for (KeyMapping k : all) {
-			if (k == menu) {
-				return all;
+		KeyMapping[] extra = {mapping(), panoramaKey()};
+		KeyMapping[] out = all;
+		for (KeyMapping key : extra) {
+			boolean present = false;
+			for (KeyMapping k : out) {
+				present |= k == key;
+			}
+			if (!present) {
+				KeyMapping[] more = java.util.Arrays.copyOf(out, out.length + 1);
+				more[out.length] = key;
+				out = more;
 			}
 		}
-		KeyMapping[] more = java.util.Arrays.copyOf(all, all.length + 1);
-		more[all.length] = menu;
-		return more;
+		return out;
 	}
 
 	/** The bound key's Minecraft name ("key.keyboard.right.shift"). */
