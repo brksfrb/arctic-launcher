@@ -19,7 +19,7 @@ final class AccountPage implements MenuTab {
 	private static final int ROW = 26;
 	private static final int ROW_GAP = 3;
 	private static final int REMOVE_W = 58;
-	private static final int ADD_W = 120;
+	private static final int ADD_W = 200;
 	private static final int FIELD_H = 18;
 	private static final int GAP = 6;
 	private static final int HEAD = 16;
@@ -32,7 +32,7 @@ final class AccountPage implements MenuTab {
 		}
 	};
 	/** Room kept under the list: the pager, Add account, the offline row and two note lines. */
-	private static final int FOOTER = ROW + 3 * (ROW + ROW_GAP) + 20;
+	private static final int FOOTER = ROW + 4 * (ROW + ROW_GAP) + 20;
 
 	private int x;
 	private int w;
@@ -133,7 +133,7 @@ final class AccountPage implements MenuTab {
 					switcher.remove(entry);
 				}
 			}).confirm(Lang.t("accounts.remove_sure"));
-			remove.enabled = !switcher.busy();
+			remove.enabled = !isCurrent && !switcher.busy();
 			host.add(remove).bounds(x + w - REMOVE_W, y, REMOVE_W, ROW);
 			y += ROW + ROW_GAP;
 		}
@@ -184,9 +184,10 @@ final class AccountPage implements MenuTab {
 			}
 		};
 		offline.onEnter(addOffline);
-		int fieldW = Math.max(60, Math.min(w, ADD_W + 60) - ADD_W - GAP);
-		host.add(offline).bounds(x, y, fieldW, FIELD_H);
-		host.add(new Button(Lang.t("social.add_offline"), addOffline)).bounds(x + fieldW + GAP, y, ADD_W, FIELD_H);
+		// The field and the button stack, same width as the sign-in button: the placeholder always has room.
+		host.add(offline).bounds(x, y, Math.min(w, ADD_W), FIELD_H);
+		y += FIELD_H + ROW_GAP;
+		host.add(new Button(Lang.t("social.add_offline"), addOffline)).bounds(x, y, Math.min(w, ADD_W), FIELD_H + 2);
 		y += ROW;
 		notesY = y + 2;
 	}
