@@ -197,5 +197,7 @@
   "tasks.needs_internet_once": "Немає підключення до інтернету, а ця версія ще не завантажена. Підключіться один раз, щоб завантажити її; після цього вона запускається і без мережі.",
   "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Виберіть зображення для плаща (PNG, JPG, WebP або GIF)",
   "tasks.iris_added_for_your_shader_packs": "Iris додано для ваших пакетів шейдерів, тож вони працюють у цій грі.",
-  "tasks.shaders_arent_available_on_this_version_so_the": "Шейдери недоступні в цій версії Minecraft, тож пакет лише зберігається."
+  "tasks.shaders_arent_available_on_this_version_so_the": "Шейдери недоступні в цій версії Minecraft, тож пакет лише зберігається.",
+  "tasks.cookie_request_title": "Сервер працює на іншій версії Minecraft",
+  "tasks.cookie_request_detail": "Сервер надіслав пакет, який ця версія Minecraft не може прочитати (cookie_request). Зазвичай це означає, що сервер працює на іншій версії. Виберіть у лаунчері версію сервера та приєднайтеся знову."
 }

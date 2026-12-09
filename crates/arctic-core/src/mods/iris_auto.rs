@@ -101,9 +101,10 @@ pub fn wanted(instance: &Instance, game_version: &str, game_dir: &Path) -> bool 
             !instance.shaders
                 && crate::launch::fabric_refresh::vanilla_uses_fabric(instance, game_version)
                 && has_shader_packs(game_dir)
+                && !shader_loader_installed(game_dir)
         }
         Some(LoaderKind::Fabric | LoaderKind::Quilt) => {
-            !instance.shaders && has_shader_packs(game_dir)
+            !instance.shaders && has_shader_packs(game_dir) && !shader_loader_installed(game_dir)
         }
         Some(LoaderKind::Forge | LoaderKind::NeoForge) => {
             has_shader_packs(game_dir) && !shader_loader_installed(game_dir)
@@ -209,6 +210,23 @@ mod tests {
         assert!(wanted(&fabric(), "1.21.1", game.path()));
         assert!(!wanted(&fabric(), "1.8.9", game.path()));
         assert!(!wanted(&fabric(), "1.12.2", game.path()));
+    }
+
+    #[test]
+    fn a_player_installed_iris_is_not_overruled_by_the_switch() {
+        let game = game_with_pack("zip");
+        let arctic = Instance::arctic_default();
+        let fab = fabric();
+        // Iris missing: the switch goes on (Arctic instance and Fabric).
+        assert!(wanted(&arctic, "26.2", game.path()));
+        assert!(wanted(&fab, "1.21.1", game.path()));
+        let mods = game.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(mods.join("iris-fabric-1.8.0.jar"), b"j").unwrap();
+        // Player's own Iris with shaders=false: left alone.
+        assert!(!wanted(&arctic, "26.2", game.path()));
+        assert!(!wanted(&fab, "1.21.1", game.path()));
+        assert!(!wanted_by_switch(&fab, "1.21.1", game.path()));
     }
 
     #[test]

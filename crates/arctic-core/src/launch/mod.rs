@@ -884,10 +884,13 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                     arctic_mod::remove_managed(&game_dir.join("mods"));
                 }
                 // Shader packs and no Iris/Oculus: add it (best effort, never stops a start).
-                if crate::mods::iris_auto::wanted(req.instance, &vanilla.id, game_dir) {
+                // Once only: a player who removes it afterwards isn't overruled at every start.
+                let dir = req.dirs.instance_dir(&req.instance.id);
+                if crate::mods::iris_auto::wanted(req.instance, &vanilla.id, game_dir)
+                    && !crate::mods::iris_auto::auto_enable_done(&dir)
+                {
                     progress(ProgressInfo::stage("Adding shader support"));
-                    let dir = req.dirs.instance_dir(&req.instance.id);
-                    if let Err(e) = crate::mods::install(
+                    match crate::mods::install(
                         crate::mods::packs::shader_mod(kind),
                         &vanilla.id,
                         kind,
@@ -895,7 +898,14 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                         &crate::mods::index_path(&dir),
                         progress,
                     ) {
-                        log::warn!("shader support for {} not added: {e}", vanilla.id);
+                        Ok(_) => {
+                            if crate::mods::iris_auto::shader_loader_installed(game_dir) {
+                                crate::mods::iris_auto::mark_auto_enable_done(&dir);
+                            }
+                        }
+                        Err(e) => {
+                            log::warn!("shader support for {} not added: {e}", vanilla.id)
+                        }
                     }
                 }
                 profile
@@ -1955,6 +1965,9 @@ mod tests {
             username: "Test".into(),
             uuid: "0".into(),
             kind: crate::auth::AccountKind::Offline,
+            arctic: None,
+            guest: false,
+            created_by_arctic: false,
         };
         let version = VersionEntry {
             id: "1.20.1".into(),

@@ -195,5 +195,7 @@
   "tasks.needs_internet_once": "인터넷에 연결되어 있지 않고 이 버전은 아직 다운로드되지 않았습니다. 한 번 연결해 다운로드하면 이후에는 오프라인에서도 실행됩니다.",
   "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "망토로 쓸 이미지를 선택하세요 (PNG, JPG, WebP 또는 GIF)",
   "tasks.iris_added_for_your_shader_packs": "셰이더 팩을 위해 Iris를 추가했으므로 이 게임에서 사용할 수 있습니다.",
-  "tasks.shaders_arent_available_on_this_version_so_the": "이 Minecraft 버전에서는 셰이더를 사용할 수 없어 팩은 저장만 됩니다."
+  "tasks.shaders_arent_available_on_this_version_so_the": "이 Minecraft 버전에서는 셰이더를 사용할 수 없어 팩은 저장만 됩니다.",
+  "tasks.cookie_request_title": "서버가 다른 마인크래프트 버전으로 실행 중입니다",
+  "tasks.cookie_request_detail": "서버가 이 마인크래프트 버전에서 읽을 수 없는 패킷(cookie_request)을 보냈습니다. 대개 서버가 다른 버전으로 실행 중이라는 뜻입니다. 런처에서 서버의 마인크래프트 버전을 선택한 뒤 다시 접속해 보세요."
 }

@@ -195,5 +195,7 @@
   "tasks.needs_internet_once": "No internet connection, and this version isn't downloaded yet. Connect once to download it; after that it launches offline.",
   "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Choose an image for your cape (PNG, JPG, WebP or GIF)",
   "tasks.iris_added_for_your_shader_packs": "Iris was added for your shader packs, so they work in this game.",
-  "tasks.shaders_arent_available_on_this_version_so_the": "Shaders aren't available on this Minecraft version, so the pack is only stored."
+  "tasks.shaders_arent_available_on_this_version_so_the": "Shaders aren't available on this Minecraft version, so the pack is only stored.",
+  "tasks.cookie_request_title": "The server runs a different Minecraft version",
+  "tasks.cookie_request_detail": "The server sent a packet this Minecraft version can't read (cookie_request), which usually means it runs a different version. Pick the server's Minecraft version in the launcher and join again."
 }

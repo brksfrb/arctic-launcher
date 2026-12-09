@@ -195,5 +195,7 @@
   "tasks.needs_internet_once": "没有网络连接，且此版本尚未下载。请联网一次完成下载，之后即可离线启动。",
   "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "为你的披风选择一张图片(PNG、JPG、WebP 或 GIF)",
   "tasks.iris_added_for_your_shader_packs": "已为你的光影包添加 Iris，它们可在此游戏中使用。",
-  "tasks.shaders_arent_available_on_this_version_so_the": "此 Minecraft 版本不支持光影，因此该包仅被保存。"
+  "tasks.shaders_arent_available_on_this_version_so_the": "此 Minecraft 版本不支持光影，因此该包仅被保存。",
+  "tasks.cookie_request_title": "服务器运行的是另一个 Minecraft 版本",
+  "tasks.cookie_request_detail": "服务器发送了此 Minecraft 版本无法读取的数据包（cookie_request），通常说明服务器使用的是其他版本。请在启动器中选择服务器的 Minecraft 版本，然后重新加入。"
 }

@@ -195,5 +195,7 @@
   "tasks.needs_internet_once": "Pas de connexion internet, et cette version n'est pas encore téléchargée. Connecte-toi une fois pour la télécharger ; ensuite, elle se lance hors ligne.",
   "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Choisis une image pour ta cape (PNG, JPG, WebP ou GIF)",
   "tasks.iris_added_for_your_shader_packs": "Iris a été ajouté pour tes packs de shaders, ils fonctionnent donc dans ce jeu.",
-  "tasks.shaders_arent_available_on_this_version_so_the": "Les shaders ne sont pas disponibles sur cette version de Minecraft ; le pack est seulement stocké."
+  "tasks.shaders_arent_available_on_this_version_so_the": "Les shaders ne sont pas disponibles sur cette version de Minecraft ; le pack est seulement stocké.",
+  "tasks.cookie_request_title": "Le serveur utilise une autre version de Minecraft",
+  "tasks.cookie_request_detail": "Le serveur a envoyé un paquet que cette version de Minecraft ne peut pas lire (cookie_request), ce qui signifie en général qu'il tourne sous une autre version. Choisis la version du serveur dans le launcher, puis reconnecte-toi."
 }

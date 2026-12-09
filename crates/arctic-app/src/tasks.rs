@@ -98,6 +98,8 @@ pub(crate) struct ModMalwareWarning {
 }
 
 pub enum Event {
+    /// The Arctic account's background work (sign-in, changes, sync).
+    Arctic(crate::arctic_tasks::ArcticEvent),
     /// A file dialog never appeared (no desktop portal or zenity on Linux).
     PickerMissing,
     /// A launch starts without internet, from the files already saved.
