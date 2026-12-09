@@ -37,10 +37,17 @@ abstract class ChatPlaceholderMixin {
 		return QuickMessages.fillTyped(text);
 	}
 
-	@Inject(method = {"commandSigned", "commandUnsigned"}, at = @At("HEAD"), cancellable = true)
-	private void arctic$alias(String command, CallbackInfo ci) {
+	@Inject(method = "commandSigned", at = @At("HEAD"), cancellable = true)
+	private void arctic$aliasSigned(String command, net.minecraft.network.chat.Component preview, CallbackInfo ci) {
 		if (com.arcticlauncher.client.ArcticClient.typedAlias("/" + command)) {
 			ci.cancel();
+		}
+	}
+
+	@Inject(method = "commandUnsigned", at = @At("HEAD"), cancellable = true)
+	private void arctic$aliasUnsigned(String command, org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<Boolean> cir) {
+		if (com.arcticlauncher.client.ArcticClient.typedAlias("/" + command)) {
+			cir.setReturnValue(true);
 		}
 	}
 
