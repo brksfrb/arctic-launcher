@@ -48,10 +48,17 @@ public final class Gallery {
 	public static final class Page {
 		public final List<Item> items;
 		public final long total;
+		/** How many items the server sent (before bad ones were left out): the next offset moves by this. */
+		public final int returned;
 
 		public Page(List<Item> items, long total) {
+			this(items, total, items.size());
+		}
+
+		public Page(List<Item> items, long total, int returned) {
 			this.items = items;
 			this.total = total;
+			this.returned = returned;
 		}
 	}
 
@@ -133,7 +140,7 @@ public final class Gallery {
 			items.add(new Item(id, name == null ? "" : name, texture, slim, author == null ? "" : author, number(i, "downloads")));
 		}
 		long total = Math.max(items.size(), number(o, "total"));
-		return new Page(Collections.unmodifiableList(items), total);
+		return new Page(Collections.unmodifiableList(items), total, Math.min(PAGE, o.getAsJsonArray("items").size()));
 	}
 
 	/** Reads a "use" answer: the texture hash. */

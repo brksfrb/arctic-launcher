@@ -1,9 +1,10 @@
 package com.arcticlauncher.client.menu;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -63,6 +64,10 @@ final class GalleryView {
 	private String shownKey;
 	private List<Gallery.Item> items = Collections.emptyList();
 	private long total;
+	/** Where the next page starts on the server: moved by what it sent, not by what is shown. */
+	private int nextOffset;
+	/** The server has nothing more (an empty page, or one with nothing new). */
+	private boolean exhausted;
 	private boolean loading;
 	private String error;
 	private Gallery.Item picked;
@@ -124,8 +129,13 @@ final class GalleryView {
 					error = r.error;
 				} else {
 					error = null;
-					items = r.more ? Gallery.append(items, r.page.items) : r.page.items;
+					List<Gallery.Item> joined = r.more ? Gallery.append(items, r.page.items) : r.page.items;
+					if (r.more && (r.page.returned == 0 || joined.size() == items.size())) {
+						exhausted = true;
+					}
+					items = joined;
 					total = r.page.total;
+					nextOffset += r.page.returned;
 				}
 			}
 		}
@@ -146,12 +156,14 @@ final class GalleryView {
 		final boolean kind = capes;
 		final boolean sort = newest;
 		final String query = search;
-		final int offset = more ? items.size() : 0;
+		final int offset = more ? nextOffset : 0;
 		final int ticket = ++serial;
 		if (!more) {
 			shownKey = key();
 			items = Collections.emptyList();
 			total = 0;
+			nextOffset = 0;
+			exhausted = false;
 			picked = null;
 			note = null;
 		}
@@ -206,16 +218,16 @@ final class GalleryView {
 		int end = grid(host, scroll, y, inner);
 		if (error != null) {
 			end = note(host, scroll, error, end, inner);
-			scroll.add(host.add(new Button(Lang.t("common.retry"), () -> ask(!items.isEmpty())))).bounds(left, end, 90, 18);
+			CosmeticsTab.put(host, scroll, new Button(Lang.t("common.retry"), () -> ask(!items.isEmpty())), left, end, 90, 18);
 			end += 18 + GAP;
 		} else if (loading) {
 			end = note(host, scroll, Lang.t("looks.loading"), end, inner);
 		} else if (items.isEmpty() && shownKey != null) {
 			String empty = search.trim().isEmpty() ? "looks.gallery_nothing" : capes ? "looks.gallery_no_capes" : "looks.gallery_no_skins";
 			end = note(host, scroll, Lang.t(empty), end, inner);
-		} else if (items.size() < total) {
+		} else if (!exhausted && items.size() < total) {
 			// Scrolled down to here: the next page.
-			scroll.add(host.add(new More())).bounds(left, end, inner, 12);
+			CosmeticsTab.put(host, scroll, new More(), left, end, inner, 12);
 			end += 12 + GAP;
 		}
 		scroll.extendTo(end);
@@ -238,7 +250,7 @@ final class GalleryView {
 	}
 
 	private int note(Host host, Scroll scroll, String text, int y, int w) {
-		scroll.add(host.add(new Label(text, Label.Kind.MUTED))).bounds(left, y, w, 12);
+		CosmeticsTab.put(host, scroll, new Label(text, Label.Kind.MUTED), left, y, w, 12);
 		return y + 12 + GAP;
 	}
 
@@ -266,7 +278,7 @@ final class GalleryView {
 		int cardH = Math.min(cardW, 60) + 24;
 		List<Gallery.Item> shown = items;
 		for (int i = 0; i < shown.size(); i++) {
-			scroll.add(host.add(new Card(host, shown.get(i), capes))).bounds(left + (i % cols) * (cardW + GAP), y0 + (i / cols) * (cardH + GAP), cardW, cardH);
+			CosmeticsTab.put(host, scroll, new Card(host, shown.get(i), capes), left + (i % cols) * (cardW + GAP), y0 + (i / cols) * (cardH + GAP), cardW, cardH);
 		}
 		return y0 + (shown.size() + cols - 1) / cols * (cardH + GAP);
 	}
@@ -288,6 +300,9 @@ final class GalleryView {
 	 * worn as a custom cape.
 	 */
 	private void wear(final Gallery.Item item, final boolean cape) {
+		if (working) {
+			return;
+		}
 		final Looks looks = ArcticClient.looks();
 		final String base = looks.baseUrl();
 		working = true;
@@ -337,6 +352,9 @@ final class GalleryView {
 
 	/** Save the PNG in the game folder's skins (or capes) folder, where Add skin finds it. */
 	private void download(final Gallery.Item item, final boolean cape) {
+		if (working) {
+			return;
+		}
 		final String base = ArcticClient.looks().baseUrl();
 		File config = ArcticClient.platform().configDir();
 		final File gameDir = config == null ? null : config.getParentFile();
@@ -352,13 +370,7 @@ final class GalleryView {
 					throw new IOException("can't make the folder");
 				}
 				String name = Gallery.fileName(item.name, cape ? "cape" : "skin");
-				File file = new File(dir, name);
-				for (int n = 2; file.exists() && n < 100; n++) {
-					file = new File(dir, name.substring(0, name.length() - 4) + "-" + n + ".png");
-				}
-				try (OutputStream out = new FileOutputStream(file)) {
-					out.write(png);
-				}
+				File file = write(dir, name, png);
 				pendingNote = Lang.t("looks.gallery_saved_to", (cape ? "capes/" : "skins/") + file.getName()); // i18n-ignore: folder names
 			} catch (Exception e) {
 				ArcticClient.platform().log(false, "gallery save: " + e.getClass().getSimpleName());
@@ -367,6 +379,21 @@ final class GalleryView {
 				working = false;
 			}
 		});
+	}
+
+	/** Writes {@code png} to a new file (-2, -3… before .png if taken); never replaces one. */
+	static File write(File dir, String name, byte[] png) throws IOException {
+		String stem = name.substring(0, name.length() - 4);
+		for (int n = 1; n < 100; n++) {
+			File file = new File(dir, n == 1 ? name : stem + "-" + n + ".png");
+			try (OutputStream out = Files.newOutputStream(file.toPath(), StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+				out.write(png);
+				return file;
+			} catch (java.nio.file.FileAlreadyExistsException taken) {
+				// Next suffix.
+			}
+		}
+		throw new IOException("too many files with this name");
 	}
 
 	/** Keeps the picked card on the player while nothing else is pointed at. */
@@ -387,7 +414,7 @@ final class GalleryView {
 			if (!onScreen()) {
 				return;
 			}
-			if (!loading && error == null && items.size() < total) {
+			if (!loading && !working && !exhausted && error == null && items.size() < total) {
 				ask(true);
 			}
 			Draw.centered(g, Lang.t("looks.loading"), x + w / 2, y + 2, s.muted, false);

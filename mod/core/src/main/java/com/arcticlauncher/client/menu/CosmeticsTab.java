@@ -268,7 +268,7 @@ final class CosmeticsTab implements MenuTab {
 
 	/** Lay {@code cards} out as a grid from {@code y0}; returns the bottom edge. */
 	/** Placed first, then handed to the scroll box, which records where it sits unscrolled. */
-	private static void put(Host host, Scroll scroll, Widget w, int x, int y, int ww, int h) {
+	static void put(Host host, Scroll scroll, Widget w, int x, int y, int ww, int h) {
 		w.bounds(x, y, ww, h);
 		scroll.add(host.add(w));
 	}

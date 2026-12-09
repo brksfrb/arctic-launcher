@@ -91,6 +91,15 @@ class GalleryTest {
 	}
 
 	@Test
+	void pageCountsWhatTheServerSent() {
+		String json = "{\"items\":[{\"id\":\"a\",\"texture\":\"" + A + "\"},{\"id\":\"\",\"texture\":\"x\"},5],\"total\":9}";
+		Gallery.Page page = Gallery.parse(json, false);
+		assertEquals(1, page.items.size());
+		assertEquals(3, page.returned);
+		assertEquals(0, Gallery.parse("{\"items\":[],\"total\":9}", false).returned);
+	}
+
+	@Test
 	void downloadNamesAreSafe() {
 		assertEquals("Ice_Knight.png", Gallery.fileName("Ice Knight", "skin"));
 		assertEquals("etcpasswd.png", Gallery.fileName("../../etc/passwd", "skin"));
