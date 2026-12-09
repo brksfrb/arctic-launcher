@@ -192,6 +192,13 @@ impl ArcticApp {
                 // The session is gone (signed out elsewhere, password changed): say so once.
                 let base = arctic_core::cosmetics::base_url();
                 if self.arctic.info.is_some() && account::signed_in(&self.dirs, &base).is_none() {
+                    let ids: Vec<String> = self
+                        .arctic
+                        .info
+                        .iter()
+                        .flat_map(|i| i.identities.iter().map(|n| n.id.clone()))
+                        .collect();
+                    arctic_core::cosmetics::forget_arctic_tokens(&self.dirs, &base, &ids);
                     self.arctic_forget_names();
                     self.arctic.info = None;
                     self.toasts.push(

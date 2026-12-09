@@ -992,17 +992,22 @@ pub fn forget_token(dirs: &DataDirs, base: &str, account: &Account) {
 }
 
 /// Signed out of the Arctic account: throw away the cached sessions of its names (keyed by their
-/// ids there), in memory and in `cosmetics.json`.
+/// ids there), in memory and in `cosmetics.json`. Keys and recovery codes stay.
 pub fn forget_arctic_tokens(dirs: &DataDirs, base: &str, ids: &[String]) {
     let _held = held();
     sessions().retain(|(_, id), _| !ids.contains(id));
     let path = credentials_path(dirs);
     if let Ok(Some(mut creds)) = load_json::<Credentials>(&path) {
-        let before = creds.accounts.len();
-        creds.accounts.retain(|id, _| !ids.contains(id));
-        if creds.accounts.len() != before
-            && let Err(e) = save_json(&path, &creds)
-        {
+        // Like forget_token: the session goes, the key and recovery code (which claim the name) stay.
+        let mut changed = false;
+        for (id, entry) in creds.accounts.iter_mut() {
+            if ids.contains(id) && (entry.token.is_some() || entry.expires != 0) {
+                entry.token = None;
+                entry.expires = 0;
+                changed = true;
+            }
+        }
+        if changed && let Err(e) = save_json(&path, &creds) {
             log::warn!("couldn't clear the signed-out sessions: {e}");
         }
     }
@@ -1757,6 +1762,31 @@ pub fn cape_frames(width: u32, height: u32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn signing_out_of_arctic_keeps_the_name_key_and_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path().join("data"));
+        let mut creds = Credentials::default();
+        creds.accounts.insert(
+            "id-1".into(),
+            Credential {
+                key: Some("ab".repeat(32)),
+                recovery: Some("abcd-efgh-ijkl-mnop".into()),
+                token: Some("tok".into()),
+                expires: 99,
+                ..Credential::default()
+            },
+        );
+        save_json(&credentials_path(&dirs), &creds).unwrap();
+        forget_arctic_tokens(&dirs, "https://example.invalid", &["id-1".to_owned()]);
+        let back: Credentials = load_json(&credentials_path(&dirs)).unwrap().unwrap();
+        let entry = &back.accounts["id-1"];
+        assert_eq!(entry.token, None);
+        assert_eq!(entry.expires, 0);
+        assert_eq!(entry.key.as_deref(), Some("ab".repeat(32).as_str()));
+        assert_eq!(entry.recovery.as_deref(), Some("abcd-efgh-ijkl-mnop"));
+    }
+
     #[test]
     fn an_empty_log_is_never_sent() {
         for log in ["", "  \n\t\n"] {

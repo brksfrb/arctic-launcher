@@ -761,9 +761,12 @@ pub fn sync_token(
 /// Name of the copy of the synced local settings made before the first remote overwrite.
 const SETTINGS_BACKUP: &str = "settings.pre-arctic-sync.json";
 
-/// Write the synced part of `local` next to the settings file (only the newest copy is kept).
+/// Write the synced part of `local` next to the settings file (only the first copy is kept: it holds the original local settings).
 fn backup_local_settings(dirs: &DataDirs, local: &Settings) {
     let target = dirs.settings_file().with_file_name(SETTINGS_BACKUP);
+    if target.exists() {
+        return;
+    }
     if let Err(e) = save_json(&target, &synced_settings(local)) {
         log::warn!("couldn't back up the local settings before syncing: {e}");
     }
