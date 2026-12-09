@@ -45,7 +45,7 @@ public class Button extends Widget {
 		return this;
 	}
 
-	private boolean armed() {
+	protected boolean armed() {
 		return confirm != null && System.nanoTime() < armedUntil;
 	}
 

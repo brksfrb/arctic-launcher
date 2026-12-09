@@ -1444,6 +1444,17 @@ impl ArcticApp {
                     self.save_accounts();
                 }
             }
+            Event::RemoveAccountFromGame(id) => {
+                if let Some(account) = self.accounts.accounts.iter().find(|a| a.id == id) {
+                    self.toasts.push(
+                        Kind::Info,
+                        tf!("play.removed", username = account.username),
+                        "",
+                    );
+                    self.accounts.remove(&id);
+                    self.save_accounts();
+                }
+            }
             Event::ShareCode(result) => self.on_share_code(result, ctx),
             Event::ShareSaved(result) => self.on_share_saved(result),
             Event::ShareLoaded(result) => self.on_share_loaded(result),

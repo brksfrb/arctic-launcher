@@ -983,8 +983,6 @@ final class ModCatalog {
 	private static void social(List<Mod> out, ClientConfig c) {
 		out.add(new Mod("friends", Lang.t("mods.friends"), Lang.t("mods.whos_online_chat_screenshots_voice"), "friends", Category.SOCIAL, "voice duel invite")
 				.page(FriendsPage::new));
-		out.add(new Mod("account", Lang.t("mods.account"), Lang.t("mods.switch_accounts_or_use_a_proxy"), "account", Category.CLIENT, "login") // i18n-ignore
-				.page(AccountPage::new));
 		out.add(new Mod("proxy", Lang.t("social.account_tab.proxy"), Lang.t("social.use_a_proxy"), "account", Category.CLIENT,
 				"socks5 http vpn connection network login") // i18n-ignore
 				.page(ProxyPage::new));

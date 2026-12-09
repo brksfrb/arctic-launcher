@@ -299,5 +299,13 @@
   "social.voice_ready": "Voce: pronta",
   "social.voice_talking": "parla",
   "social.voice_too_far": "troppo lontano per sentire",
-  "social.wants_to_be_friends": "Vuole essere tuo amico"
+  "social.wants_to_be_friends": "Vuole essere tuo amico",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "Offline",
+  "accounts.playing_now": "In gioco",
+  "accounts.hint": "Cambia, aggiungi o rimuovi gli account di Arctic Launcher.",
+  "accounts.remove": "Rimuovi",
+  "accounts.remove_sure": "Sicuro?",
+  "social.removed": "{0} rimosso.",
+  "social.couldnt_remove_it": "Impossibile rimuoverlo."
 }

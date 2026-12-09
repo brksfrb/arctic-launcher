@@ -231,6 +231,42 @@ impl bridge::Accounts for AppAccounts {
         Ok(())
     }
 
+    fn remove(&self, id: &str) -> arctic_core::Result<()> {
+        let shared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if !shared.accounts.iter().any(|a| a.id == id) {
+            return Err(arctic_core::Error::Other("no such account".into()));
+        }
+        shared
+            .tasks
+            .send(crate::tasks::Event::RemoveAccountFromGame(id.to_owned()));
+        Ok(())
+    }
+
+    fn head(&self, id: &str) -> arctic_core::Result<Vec<u8>> {
+        let (uuid, dirs) = {
+            let shared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let uuid = shared
+                .accounts
+                .iter()
+                .find(|a| a.id == id)
+                .map(|a| a.uuid.clone())
+                .ok_or_else(|| arctic_core::Error::Other("no such account".into()))?;
+            (uuid, shared.tasks.dirs().clone())
+        };
+        let face = arctic_core::auth::avatar::cached_face(&dirs, &uuid)
+            .unwrap_or_else(arctic_core::auth::avatar::default_face);
+        let mut rgba = image::RgbaImage::new(8, 8);
+        for y in 0..8 {
+            for x in 0..8 {
+                rgba.put_pixel(x as u32, y as u32, image::Rgba(face.pixel(x, y)));
+            }
+        }
+        let mut out = std::io::Cursor::new(Vec::new());
+        rgba.write_to(&mut out, image::ImageFormat::Png)
+            .map_err(|e| arctic_core::Error::Other(e.to_string()))?;
+        Ok(out.into_inner())
+    }
+
     fn skins(&self) -> arctic_core::Result<String> {
         let dirs = self
             .0

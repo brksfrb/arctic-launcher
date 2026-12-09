@@ -299,5 +299,13 @@
   "social.voice_ready": "Spraak: klaar",
   "social.voice_talking": "praat",
   "social.voice_too_far": "te ver om te horen",
-  "social.wants_to_be_friends": "Wil je vriend zijn"
+  "social.wants_to_be_friends": "Wil je vriend zijn",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "Offline",
+  "accounts.playing_now": "Speelt nu",
+  "accounts.hint": "Wissel, voeg toe of verwijder de accounts van Arctic Launcher.",
+  "accounts.remove": "Verwijderen",
+  "accounts.remove_sure": "Zeker?",
+  "social.removed": "{0} verwijderd.",
+  "social.couldnt_remove_it": "Verwijderen mislukt."
 }

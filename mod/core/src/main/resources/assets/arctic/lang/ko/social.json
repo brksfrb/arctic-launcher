@@ -299,5 +299,13 @@
   "social.voice_ready": "음성: 준비됨",
   "social.voice_talking": "말하는 중",
   "social.voice_too_far": "너무 멀어서 안 들림",
-  "social.wants_to_be_friends": "친구가 되고 싶어 합니다"
+  "social.wants_to_be_friends": "친구가 되고 싶어 합니다",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "오프라인",
+  "accounts.playing_now": "플레이 중",
+  "accounts.hint": "Arctic Launcher의 계정을 전환, 추가 또는 삭제합니다.",
+  "accounts.remove": "삭제",
+  "accounts.remove_sure": "확실해요?",
+  "social.removed": "{0} 계정을 삭제했습니다.",
+  "social.couldnt_remove_it": "삭제할 수 없습니다."
 }

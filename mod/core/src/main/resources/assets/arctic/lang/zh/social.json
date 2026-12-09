@@ -299,5 +299,13 @@
   "social.voice_ready": "语音：就绪",
   "social.voice_talking": "说话中",
   "social.voice_too_far": "太远，听不到",
-  "social.wants_to_be_friends": "想成为你的好友"
+  "social.wants_to_be_friends": "想成为你的好友",
+  "accounts.microsoft": "Microsoft",
+  "accounts.offline": "离线",
+  "accounts.playing_now": "正在游玩",
+  "accounts.hint": "切换、添加或移除 Arctic Launcher 的账号。",
+  "accounts.remove": "移除",
+  "accounts.remove_sure": "确定吗？",
+  "social.removed": "已移除 {0}。",
+  "social.couldnt_remove_it": "无法移除。"
 }
