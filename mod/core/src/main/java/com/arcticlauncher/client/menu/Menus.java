@@ -123,6 +123,12 @@ public final class Menus {
 		selectedId = "packs";
 	}
 
+	/** The Friends page's screenshot self-test: open it on a view, maybe with a menu open. */
+	public static void friendsDemo(String view) {
+		FriendsTab.demo(view);
+		open("friends");
+	}
+
 	public static Page selected() {
 		return page(selectedId);
 	}
