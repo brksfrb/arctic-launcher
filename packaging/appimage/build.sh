@@ -14,7 +14,10 @@ APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb38
 RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
-work=$(mktemp -d "${WORK_BASE:-${TMPDIR:-/tmp}}/appimage.XXXXXX")
+# Scratch space: WORK_BASE (CI points it at disk; /tmp can be a RAM tmpfs), else TMPDIR, else /tmp.
+base=${WORK_BASE:-${TMPDIR:-/tmp}}
+mkdir -p "$base"
+work=$(mktemp -d "$base/appimage.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 fetch() { # url sha256 file

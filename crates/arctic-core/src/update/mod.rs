@@ -77,17 +77,31 @@ pub enum InstallTarget {
     Flatpak,
 }
 
+/// The `.AppImage` file this launcher runs from: `$APPIMAGE` (Linux only) while it exists.
+pub fn appimage_file() -> Option<PathBuf> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    std::env::var_os("APPIMAGE")
+        .map(PathBuf::from)
+        .filter(|p| p.is_file())
+}
+
+/// The file that starts this launcher again: the `.AppImage` when running from one (its
+/// `current_exe()` is in a temporary mount), else the running executable.
+pub fn launcher_exe() -> std::io::Result<PathBuf> {
+    match appimage_file() {
+        Some(path) => Ok(path),
+        None => std::env::current_exe(),
+    }
+}
+
 impl InstallTarget {
     /// How this launcher was started. Inside an AppImage `current_exe()` is in a temporary mount,
     /// so the file to replace and restart is the one `$APPIMAGE` names (Linux only, and only
     /// while it exists).
     pub fn detect() -> Self {
-        let appimage = if cfg!(target_os = "linux") {
-            std::env::var_os("APPIMAGE").map(PathBuf::from)
-        } else {
-            None
-        };
-        Self::select(managed_by_flatpak(), appimage.filter(|p| p.is_file()))
+        Self::select(managed_by_flatpak(), appimage_file())
     }
 
     fn select(flatpak: bool, appimage: Option<PathBuf>) -> Self {
@@ -395,6 +409,8 @@ fn download_appimage(
         .build()
         .call()?;
     save_verified(&mut resp.body_mut().as_reader(), staged, info, progress)?;
+    #[cfg(not(unix))]
+    let _ = appimage;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -481,10 +497,7 @@ pub fn restart() -> Result<()> {
 /// [`restart`], passing the new executable these arguments too.
 pub fn restart_with(args: &[&str]) -> Result<()> {
     // An AppImage restarts through its own file, not the copy unpacked in its temporary mount.
-    let exe: PathBuf = match InstallTarget::detect() {
-        InstallTarget::AppImage(path) => path,
-        _ => std::env::current_exe().map_err(|e| Error::Other(e.to_string()))?,
-    };
+    let exe = launcher_exe().map_err(|e| Error::Other(e.to_string()))?;
     Command::new(&exe)
         .arg("--replace")
         .args(args)

@@ -86,7 +86,8 @@ jobs:
           cp "$CARGO_TARGET_DIR/release/arctic" dist/linux/arctic-linux-x64
           # The AppImage is an extra download; the plain binaries above stay the update source for
           # existing installs. Built from the same launcher binary (tools pinned by SHA-256).
-          packaging/appimage/build.sh dist/linux/arctic-launcher-linux-x64 dist/linux/arctic-launcher-linux-x64.AppImage
+          # Scratch goes in the workspace (disk), never the runner's RAM-backed /tmp.
+          WORK_BASE="$GITHUB_WORKSPACE/.appimage-work" packaging/appimage/build.sh dist/linux/arctic-launcher-linux-x64 dist/linux/arctic-launcher-linux-x64.AppImage
           # License notices for bundled third-party code, uploaded next to the binaries.
           cp THIRD_PARTY_NOTICES dist/windows/THIRD_PARTY_NOTICES
           cp THIRD_PARTY_NOTICES dist/linux/THIRD_PARTY_NOTICES
