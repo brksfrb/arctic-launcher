@@ -1492,7 +1492,7 @@ const UNUSED_TEXTURE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The gallery's downloaded skins are let go this long after the last card showed one.
 const UNUSED_GALLERY: std::time::Duration = std::time::Duration::from_secs(60);
 /// Toast title when the looks server cannot be reached.
-const NO_SERVER_TITLE: &str = "Can't reach the Arctic looks server";
+const NO_SERVER_TITLE: &str = "Can't reach the Arctic looks server"; // i18n-ignore
 
 /// Minimum gap before a failed look is requested again.
 const LOOK_RETRY_EVERY: Duration = Duration::from_secs(30);
