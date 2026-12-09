@@ -193,5 +193,7 @@
   "tasks.offline_launch_hint": "Iniciando con los archivos guardados. Los servidores en línea no te aceptarán hasta que vuelvas a tener conexión.",
   "tasks.offline_using_saved_files": "Sin conexión: usando archivos guardados",
   "tasks.needs_internet_once": "No hay conexión a internet y esta versión aún no está descargada. Conéctate una vez para descargarla; después se inicia sin conexión.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Elige una imagen para tu capa (PNG, JPG, WebP o GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Elige una imagen para tu capa (PNG, JPG, WebP o GIF)",
+  "tasks.cookie_request_title": "El servidor usa otra versión de Minecraft",
+  "tasks.cookie_request_detail": "El servidor envió un paquete que esta versión de Minecraft no puede leer (cookie_request), lo que suele significar que usa otra versión. Elige la versión del servidor en el launcher y vuelve a entrar."
 }

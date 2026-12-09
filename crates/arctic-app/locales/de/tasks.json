@@ -193,5 +193,7 @@
   "tasks.offline_launch_hint": "Start mit gespeicherten Dateien. Online-Server nehmen dich erst wieder auf, wenn du online bist.",
   "tasks.offline_using_saved_files": "Offline: gespeicherte Dateien werden verwendet",
   "tasks.needs_internet_once": "Keine Internetverbindung, und diese Version ist noch nicht heruntergeladen. Verbinde dich einmal, um sie herunterzuladen; danach startet sie auch offline.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Wähle ein Bild für dein Cape (PNG, JPG, WebP oder GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Wähle ein Bild für dein Cape (PNG, JPG, WebP oder GIF)",
+  "tasks.cookie_request_title": "Der Server nutzt eine andere Minecraft-Version",
+  "tasks.cookie_request_detail": "Der Server hat ein Paket gesendet, das diese Minecraft-Version nicht lesen kann (cookie_request). Meist läuft er mit einer anderen Version. Wähle im Launcher die Version des Servers und tritt erneut bei."
 }
