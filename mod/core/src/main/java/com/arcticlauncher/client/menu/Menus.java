@@ -60,6 +60,11 @@ public final class Menus {
 		if (MenuFrame.COSMETICS.equals(id)) {
 			return new TabPage(new CosmeticsTab(), cosmetics(), from);
 		}
+		if (TroubleLink.PAGE.equals(id)) {
+			// Not a catalog card: Cosmetics links here (Troubleshoot); the old id keeps working.
+			return new TabPage(new LooksCheckTab(), new Mod(TroubleLink.PAGE, com.arcticlauncher.client.Lang.t("mods.cosmetics_check"),
+					com.arcticlauncher.client.Lang.t("mods.why_cant_others_see_my_look_what_this_game"), "looks", Mod.Category.CLIENT, ""), from);
+		}
 		if (MenuFrame.ACCOUNTS.equals(id)) {
 			return new TabPage(new AccountPage(), accounts(), from);
 		}

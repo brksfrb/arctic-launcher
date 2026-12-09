@@ -152,5 +152,6 @@
   "looks.gallery_saved_to": "Збережено в {0}",
   "looks.gallery_no_skins": "За цим пошуком скінів не знайдено.",
   "looks.gallery_wear": "Вдягнути",
-  "looks.gallery_hint": "Наведіть, щоб приміряти. Натисніть, щоб вдягнути або зберегти як PNG."
+  "looks.gallery_hint": "Наведіть, щоб приміряти. Натисніть, щоб вдягнути або зберегти як PNG.",
+  "looks.troubleshoot": "Усунення несправностей"
 }

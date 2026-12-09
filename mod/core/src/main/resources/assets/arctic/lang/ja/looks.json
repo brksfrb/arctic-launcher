@@ -152,5 +152,6 @@
   "looks.gallery_saved_to": "{0} に保存しました",
   "looks.gallery_no_skins": "検索に一致するスキンはありません。",
   "looks.gallery_wear": "着る",
-  "looks.gallery_hint": "ポイントすると試着できます。クリックすると着るか PNG で保存できます。"
+  "looks.gallery_hint": "ポイントすると試着できます。クリックすると着るか PNG で保存できます。",
+  "looks.troubleshoot": "トラブルシューティング"
 }

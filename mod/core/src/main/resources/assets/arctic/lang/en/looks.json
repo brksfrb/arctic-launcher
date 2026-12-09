@@ -152,5 +152,6 @@
   "looks.gallery_saved_to": "Saved to {0}",
   "looks.gallery_no_skins": "No skins match this search.",
   "looks.gallery_wear": "Wear",
-  "looks.gallery_hint": "Point at one to try it on. Click it to wear it or save it as a PNG."
+  "looks.gallery_hint": "Point at one to try it on. Click it to wear it or save it as a PNG.",
+  "looks.troubleshoot": "Troubleshoot"
 }

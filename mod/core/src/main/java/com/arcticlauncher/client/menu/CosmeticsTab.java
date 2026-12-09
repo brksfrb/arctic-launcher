@@ -130,6 +130,8 @@ final class CosmeticsTab implements MenuTab {
 
 	@Override
 	public void build(Host host, int x, int top, int w, int bottom) {
+		TroubleLink.add(host, x, bottom, w);
+		bottom -= TroubleLink.HEIGHT + 1;
 		Looks looks = ArcticClient.looks();
 		if (!requested) {
 			// The cape catalog (and the Arctic sign-in), the cosmetics and the launcher's skins load the first time this opens.

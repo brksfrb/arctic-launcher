@@ -92,6 +92,11 @@ final class TabPage extends Page {
 		}
 		tab.build(new Host() {
 			@Override
+			public Page page() {
+				return TabPage.this;
+			}
+
+			@Override
 			public Widget add(Widget w) {
 				return TabPage.this.add(w);
 			}

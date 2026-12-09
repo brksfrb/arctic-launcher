@@ -152,5 +152,6 @@
   "looks.gallery_saved_to": "{0}에 저장됨",
   "looks.gallery_no_skins": "검색과 일치하는 스킨이 없습니다.",
   "looks.gallery_wear": "착용",
-  "looks.gallery_hint": "가리키면 입어 볼 수 있습니다. 클릭하면 착용하거나 PNG로 저장할 수 있습니다."
+  "looks.gallery_hint": "가리키면 입어 볼 수 있습니다. 클릭하면 착용하거나 PNG로 저장할 수 있습니다.",
+  "looks.troubleshoot": "문제 해결"
 }

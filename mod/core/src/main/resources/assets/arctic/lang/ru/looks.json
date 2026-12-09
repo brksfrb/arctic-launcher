@@ -152,5 +152,6 @@
   "looks.gallery_saved_to": "Сохранено в {0}",
   "looks.gallery_no_skins": "По этому запросу скинов не найдено.",
   "looks.gallery_wear": "Надеть",
-  "looks.gallery_hint": "Наведите, чтобы примерить. Нажмите, чтобы надеть или сохранить как PNG."
+  "looks.gallery_hint": "Наведите, чтобы примерить. Нажмите, чтобы надеть или сохранить как PNG.",
+  "looks.troubleshoot": "Устранение неполадок"
 }
