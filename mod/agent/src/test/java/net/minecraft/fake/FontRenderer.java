@@ -19,6 +19,15 @@ public class FontRenderer {
 		return text.length();
 	}
 
+	public String splitDrawn;
+	public int splitWidth;
+
+	/** Draws through a private path: no badge, but the width is measured with the public method. */
+	public void drawSplitString(String text, int x, int y, int wrap, int color) {
+		splitDrawn = text;
+		splitWidth = getStringWidth(text);
+	}
+
 	public String page(int page) {
 		return String.format(UNICODE_PAGE, page);
 	}

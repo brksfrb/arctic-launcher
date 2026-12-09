@@ -71,6 +71,7 @@ public final class Agent {
 		stopped = null;
 		Hooks.oldFontHooked = false;
 		Hooks.flatFontHooked = false;
+		Hooks.packHooked = false;
 	}
 
 	/** Jar names in {@code mods/} and one folder deeper (Forge's {@code mods/1.8.9/}), lower case. */

@@ -55,6 +55,10 @@ final class Transformer implements ClassFileTransformer {
 	static final String UNPACK = "(L" + PROPERTY + ";)Lcom/mojang/authlib/minecraft/MinecraftProfileTextures;";
 	static final String DRAW = "(Ljava/lang/String;FFIZ)I";
 	static final String WIDTH = "(Ljava/lang/String;)I";
+	/** 1.8.9-1.12.2 {@code drawSplitString(text, x, y, wrapWidth, colour)}, {@code listFormattedStringToWidth(text, width)}, {@code splitStringWidth(text, width)}. */
+	static final String SPLIT_DRAW = "(Ljava/lang/String;IIII)V";
+	static final String SPLIT_LIST = "(Ljava/lang/String;I)Ljava/util/List;";
+	static final String SPLIT_HEIGHT = "(Ljava/lang/String;I)I";
 
 	private static final byte[] PROFILE_BYTES = ascii(GAME_PROFILE);
 	private static final byte[] FONT_BYTES = ascii("textures/font/unicode_page_");
@@ -168,6 +172,11 @@ final class Transformer implements ClassFileTransformer {
 					m.instructions.insert(textFilter());
 					widthReturns(m);
 					n++;
+				} else if (m.desc.equals(SPLIT_DRAW) || m.desc.equals(SPLIT_LIST) || m.desc.equals(SPLIT_HEIGHT)) {
+					// drawSplitString and the wrapping draw through private paths that have no badge: names
+					// inside them are neither measured with room for one nor drawn with it.
+					markEditing(m);
+					n++;
 				}
 			}
 			if (n > 0) {
@@ -198,17 +207,54 @@ final class Transformer implements ClassFileTransformer {
 					if (target == null) {
 						continue;
 					}
-					InsnList call = nameCall(target, !m.desc.startsWith("()"));
+					int site = site(m, insn);
+					if (site == SITE_OTHER) {
+						once("badge: none in " + name + "." + m.name + " (a name made into text, not a player list row or name tag)");
+						continue;
+					}
+					boolean tab = site == SITE_TAB;
+					InsnList call = nameCall(target, tab);
 					AbstractInsnNode last = call.getLast();
 					m.instructions.insert(insn, call);
 					m.instructions.remove(insn);
 					insn = last;
 					changed = true;
-					once("badge: " + name + "." + m.name + " (names into " + target + (m.desc.startsWith("()") ? ", name tag size)" : ", player list size)"));
+					once("badge: " + name + "." + m.name + " (names into " + target + (tab ? ", player list size)" : ", name tag size)"));
 				}
 			}
 		}
 		return changed ? write(cn) : null;
+	}
+
+	static final int SITE_TAG = 0;
+	static final int SITE_TAB = 1;
+	static final int SITE_OTHER = 2;
+
+	/**
+	 * Which size a name made into text at {@code getName} gets: the player list row ({@code
+	 * getNameForDisplay(PlayerInfo)}: the profile comes from {@code getProfile()} of a parameter
+	 * of the method), the name tag ({@code Player.getName()}: no parameters), or none (other
+	 * places that make a name into text, e.g. the spectator menu: left plain).
+	 */
+	static int site(MethodNode m, AbstractInsnNode getName) {
+		if (m.desc.startsWith("()")) {
+			return SITE_TAG;
+		}
+		AbstractInsnNode prev = getName.getPrevious();
+		while (prev != null && prev.getOpcode() < 0) {
+			prev = prev.getPrevious();
+		}
+		if (prev instanceof MethodInsnNode && (prev.getOpcode() == Opcodes.INVOKEVIRTUAL || prev.getOpcode() == Opcodes.INVOKEINTERFACE)) {
+			MethodInsnNode get = (MethodInsnNode) prev;
+			if (get.desc.equals("()L" + GAME_PROFILE + ";")) {
+				for (Type arg : Type.getArgumentTypes(m.desc)) {
+					if (arg.getSort() == Type.OBJECT && arg.getInternalName().equals(get.owner)) {
+						return SITE_TAB;
+					}
+				}
+			}
+		}
+		return SITE_OTHER;
 	}
 
 	/** Whether a method draws or measures text with the font renderer and has a typing marker ({@code "_"}, {@code "> "}). */
@@ -366,10 +412,11 @@ final class Transformer implements ClassFileTransformer {
 					&& args[1].getDescriptor().equals("Ljava/lang/String;") && args[2].getDescriptor().equals("Ljava/lang/String;")
 					&& gameType(args[3])) {
 				InsnList call = new InsnList();
-				hook(call, Hooks.PACK_LIST, "java/util/function/Function");
+				hook(call, Hooks.PACK_LIST, "java/util/function/BiFunction");
 				call.add(new VarInsnNode(Opcodes.ALOAD, 4));
-				call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/Function", "apply",
-						"(Ljava/lang/Object;)Ljava/lang/Object;", true));
+				call.add(new VarInsnNode(Opcodes.ALOAD, 3));
+				call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/BiFunction", "apply",
+						"(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", true));
 				call.add(new TypeInsnNode(Opcodes.CHECKCAST, args[3].getInternalName()));
 				call.add(new VarInsnNode(Opcodes.ASTORE, 4));
 				m.instructions.insert(call);
@@ -377,6 +424,7 @@ final class Transformer implements ClassFileTransformer {
 			}
 		}
 		if (hooked.length() > 0) {
+			Hooks.packHooked = true;
 			Log.info("badge: vanilla resources " + name + ":" + hooked);
 			return true;
 		}

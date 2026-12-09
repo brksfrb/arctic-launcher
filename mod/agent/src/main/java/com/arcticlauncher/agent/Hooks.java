@@ -51,7 +51,7 @@ final class Hooks {
 	static final String PACK_SUPPLIER = "arctic.agent.hook.pack.supplier";
 	/** A vanilla resource pack method starts for a location: location → null. */
 	static final String PACK_AT = "arctic.agent.hook.pack.at";
-	/** The vanilla resource pack's listing (1.19.3+): output → output. */
+	/** The vanilla resource pack's listing (1.19.3+): (output, listed path) → output. */
 	static final String PACK_LIST = "arctic.agent.hook.pack.list";
 	/** 1.8.9-1.12.2 text being typed is drawn (true) or done (false): Boolean → null. */
 	static final String EDITING = "arctic.agent.hook.editing";
@@ -93,6 +93,8 @@ final class Hooks {
 	static volatile boolean oldFontHooked;
 	/** The 1.13-1.15 font is hooked: flat text can have the badge with the name's colour after it. */
 	static volatile boolean flatFontHooked;
+	/** 1.13+: the game's vanilla resource pack is hooked (the badge font can be read through it). */
+	static volatile boolean packHooked;
 	/** 1.13+: the badge glyphs in the game's font. */
 	final BadgeFont font = new BadgeFont();
 	/** 1.8.9-1.12.2: the badge drawn with OpenGL. */
@@ -218,10 +220,10 @@ final class Hooks {
 				return null;
 			}
 		});
-		p.put(PACK_LIST, new Function<Object, Object>() {
+		p.put(PACK_LIST, new BiFunction<Object, Object, Object>() {
 			@Override
-			public Object apply(Object output) {
-				return Agent.active() ? h.font.listing(output) : output;
+			public Object apply(Object output, Object path) {
+				return Agent.active() ? h.font.listing(output, path) : output;
 			}
 		});
 		p.put(EDITING, new Function<Object, Object>() {
@@ -457,12 +459,20 @@ final class Hooks {
 			return text;
 		}
 		String s = (String) text;
-		if (s.indexOf('§') < 0) {
+		// Most strings have no badge: found out without allocating anything.
+		boolean badge = false;
+		for (int i = 0, n = s.length(); i < n; i++) {
+			if (BadgeFont.isGlyph(s.charAt(i))) {
+				badge = true;
+				break;
+			}
+		}
+		if (!badge) {
 			return text;
 		}
 		try {
 			StringBuilder out = null;
-			String color = null;
+			char color = 0;
 			StringBuilder formats = new StringBuilder();
 			for (int i = 0; i + 1 < s.length(); i++) {
 				char c = s.charAt(i);
@@ -470,14 +480,14 @@ final class Hooks {
 					continue;
 				}
 				char code = Character.toLowerCase(s.charAt(i + 1));
-				boolean badge = code == 'f' && i + 4 < s.length() && BadgeFont.isGlyph(s.charAt(i + 2))
+				boolean glyph = code == 'f' && i + 4 < s.length() && BadgeFont.isGlyph(s.charAt(i + 2))
 						&& s.charAt(i + 3) == '§' && Character.toLowerCase(s.charAt(i + 4)) == 'r';
-				if (badge) {
-					if (color != null || formats.length() > 0) {
+				if (glyph) {
+					if (color != 0 || formats.length() > 0) {
 						if (out == null) {
 							out = new StringBuilder(s);
 						}
-						String restore = (color != null ? color : "§r") + formats;
+						String restore = (color != 0 ? "§" + color : "§r") + formats;
 						int offset = out.length() - s.length();
 						out.replace(i + 3 + offset, i + 5 + offset, restore);
 					}
@@ -485,10 +495,10 @@ final class Hooks {
 					continue;
 				}
 				if (code >= '0' && code <= '9' || code >= 'a' && code <= 'f') {
-					color = "§" + code;
+					color = code;
 					formats.setLength(0);
 				} else if (code == 'r') {
-					color = null;
+					color = 0;
 					formats.setLength(0);
 				} else if (code >= 'k' && code <= 'o') {
 					formats.append('§').append(code);
@@ -520,13 +530,19 @@ final class Hooks {
 				return text;
 			}
 			Looks.Look look = looks.peek(id);
-			if (look == null || !look.arctic) {
+			if (look == null) {
+				// Not answered yet: the usual picture is made ready meanwhile, off the render thread.
+				legacy.warm(0);
+				return text;
+			}
+			if (!look.arctic) {
 				return text;
 			}
 			if (!legacy.usable()) {
 				off(legacy.why());
 				return text;
 			}
+			legacy.warm(look.badge);
 			pending = look.badge;
 		} catch (Throwable t) {
 			pending = -1;

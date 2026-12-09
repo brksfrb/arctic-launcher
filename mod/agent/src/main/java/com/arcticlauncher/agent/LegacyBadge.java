@@ -3,6 +3,7 @@ package com.arcticlauncher.agent;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
@@ -23,12 +24,7 @@ import java.util.Map;
 class LegacyBadge {
 	private static final int GL_TEXTURE_2D = 0x0DE1;
 	private static final int GL_TEXTURE_BINDING_2D = 0x8069;
-	private static final int GL_CURRENT_COLOR = 0x0B00;
 	private static final int GL_BLEND = 0x0BE2;
-	private static final int GL_BLEND_SRC_RGB = 0x80C9;
-	private static final int GL_BLEND_DST_RGB = 0x80C8;
-	private static final int GL_BLEND_SRC_ALPHA = 0x80CB;
-	private static final int GL_BLEND_DST_ALPHA = 0x80CA;
 	private static final int GL_SRC_ALPHA = 0x0302;
 	private static final int GL_ONE_MINUS_SRC_ALPHA = 0x0303;
 	private static final int GL_ONE = 1;
@@ -46,6 +42,9 @@ class LegacyBadge {
 	private static final int GL_CLAMP_TO_EDGE = 0x812F;
 	private static final int GL_LINEAR = 0x2601;
 	private static final int GL_LINEAR_MIPMAP_LINEAR = 0x2703;
+	private static final int GL_CURRENT_BIT = 0x1;
+	private static final int GL_ENABLE_BIT = 0x2000;
+	private static final int GL_COLOR_BUFFER_BIT = 0x4000;
 	private static final int GL_UNPACK_ROW_LENGTH = 0x0CF2;
 	private static final int GL_UNPACK_SKIP_ROWS = 0x0CF3;
 	private static final int GL_UNPACK_SKIP_PIXELS = 0x0CF4;
@@ -56,10 +55,9 @@ class LegacyBadge {
 	private boolean tried;
 	private volatile String off;
 	private MethodHandle getFloat, getInteger, isEnabled, enable, disable, bindTexture, genTextures, texParameteri, texImage2D,
-			pixelStorei, color4f, begin, end, texCoord2f, vertex3f, blendFuncSeparate;
+			pixelStorei, color4f, begin, end, texCoord2f, vertex3f, blendFuncSeparate, pushAttrib, popAttrib;
 	private final FloatBuffer matrix = direct(16);
 	private final FloatBuffer projection = direct(16);
-	private final FloatBuffer color = direct(16);
 	private final ByteBuffer viewportBytes = ByteBuffer.allocateDirect(64).order(ByteOrder.nativeOrder());
 	private final Map<Long, Integer> textures = new HashMap<Long, Integer>();
 
@@ -92,10 +90,8 @@ class LegacyBadge {
 			return;
 		}
 		boolean bound = false;
+		boolean pushed = false;
 		int texture = 0;
-		float[] was = null;
-		boolean blend = false;
-		int[] blendFunc = null;
 		try {
 			if (!(boolean) isEnabled.invokeExact(GL_TEXTURE_2D)) {
 				return;
@@ -104,17 +100,13 @@ class LegacyBadge {
 			float top = tab ? y - 1 : y;
 			int pixels = tab ? Math.max(1, Math.min(128, Math.round(size * pixelsPerUnit(x, y)))) : 0;
 			texture = (int) getInteger.invokeExact(GL_TEXTURE_BINDING_2D);
-			getFloat.invokeExact(GL_CURRENT_COLOR, (FloatBuffer) clear(color));
-			was = new float[] {color.get(0), color.get(1), color.get(2), color.get(3)};
-			blend = (boolean) isEnabled.invokeExact(GL_BLEND);
-			blendFunc = new int[] {(int) getInteger.invokeExact(GL_BLEND_SRC_RGB), (int) getInteger.invokeExact(GL_BLEND_DST_RGB),
-					(int) getInteger.invokeExact(GL_BLEND_SRC_ALPHA), (int) getInteger.invokeExact(GL_BLEND_DST_ALPHA)};
 			bound = true;
 			int id = texture(variant, pixels);
+			// Colour, current texture coordinate, blending and every enable flag come back with one pop.
+			pushAttrib.invokeExact(GL_CURRENT_BIT | GL_COLOR_BUFFER_BIT | GL_ENABLE_BIT);
+			pushed = true;
 			bindTexture.invokeExact(GL_TEXTURE_2D, id);
-			if (!blend) {
-				enable.invokeExact(GL_BLEND);
-			}
+			enable.invokeExact(GL_BLEND);
 			blendFuncSeparate.invokeExact(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 			int alpha = argb >>> 24;
 			// The font renderer draws text with almost no alpha opaque.
@@ -132,20 +124,22 @@ class LegacyBadge {
 		} catch (Throwable t) {
 			fail("drawing: " + t);
 		} finally {
-			if (bound) {
-				try {
-					bindTexture.invokeExact(GL_TEXTURE_2D, texture);
-					color4f.invokeExact(was[0], was[1], was[2], was[3]);
-					blendFuncSeparate.invokeExact(blendFunc[0], blendFunc[1], blendFunc[2], blendFunc[3]);
-					if (!blend) {
-						disable.invokeExact(GL_BLEND);
-					}
-				} catch (Throwable t) {
-					fail("restoring GL state: " + t);
+			try {
+				if (pushed) {
+					popAttrib.invokeExact();
 				}
+				if (bound) {
+					bindTexture.invokeExact(GL_TEXTURE_2D, texture);
+				}
+			} catch (Throwable t) {
+				fail("restoring GL state: " + t);
 			}
 		}
 	}
+
+	private final float[] mv = new float[16];
+	private final float[] proj = new float[16];
+	private final float[] clipMatrix = new float[16];
 
 	/** Screen pixels per text unit at the text origin (model-view, projection and viewport). */
 	private float pixelsPerUnit(float x, float y) throws Throwable {
@@ -153,18 +147,22 @@ class LegacyBadge {
 		getFloat.invokeExact(GL_PROJECTION_MATRIX, (FloatBuffer) clear(projection));
 		viewportBytes.clear();
 		getInteger4(viewportBytes);
-		float[] mv = new float[16];
-		float[] p = new float[16];
 		for (int i = 0; i < 16; i++) {
 			mv[i] = matrix.get(i);
-			p[i] = projection.get(i);
+			proj[i] = projection.get(i);
 		}
-		return projected(mult(p, mv), x, y, viewportBytes.getInt(8), viewportBytes.getInt(12));
+		mult(proj, mv, clipMatrix);
+		return projected(clipMatrix, x, y, viewportBytes.getInt(8), viewportBytes.getInt(12));
 	}
 
 	/** Column-major 4x4 product a * b. */
 	static float[] mult(float[] a, float[] b) {
 		float[] out = new float[16];
+		mult(a, b, out);
+		return out;
+	}
+
+	static void mult(float[] a, float[] b, float[] out) {
 		for (int c = 0; c < 4; c++) {
 			for (int r = 0; r < 4; r++) {
 				float s = 0;
@@ -174,24 +172,64 @@ class LegacyBadge {
 				out[c * 4 + r] = s;
 			}
 		}
-		return out;
 	}
 
 	/** How many viewport pixels one unit right of {@code (x, y)} spans under the clip transform {@code m}. */
 	static float projected(float[] m, float x, float y, int width, int height) {
-		float[] a = clip(m, x, y);
-		float[] b = clip(m, x + 1, y);
-		if (a[3] == 0 || b[3] == 0) {
+		float aw = m[3] * x + m[7] * y + m[15];
+		float bw = m[3] * (x + 1) + m[7] * y + m[15];
+		if (aw == 0 || bw == 0) {
 			return 1;
 		}
-		float dx = (b[0] / b[3] - a[0] / a[3]) * width / 2f;
-		float dy = (b[1] / b[3] - a[1] / a[3]) * height / 2f;
+		float ax = (m[0] * x + m[4] * y + m[12]) / aw;
+		float ay = (m[1] * x + m[5] * y + m[13]) / aw;
+		float bx = (m[0] * (x + 1) + m[4] * y + m[12]) / bw;
+		float by = (m[1] * (x + 1) + m[5] * y + m[13]) / bw;
+		float dx = (bx - ax) * width / 2f;
+		float dy = (by - ay) * height / 2f;
 		float px = (float) Math.sqrt(dx * dx + dy * dy);
 		return px > 0 && !Float.isInfinite(px) ? px : 1;
 	}
 
-	private static float[] clip(float[] m, float x, float y) {
-		return new float[] {m[0] * x + m[4] * y + m[12], m[1] * x + m[5] * y + m[13], m[2] * x + m[6] * y + m[14], m[3] * x + m[7] * y + m[15]};
+	private static final Map<Integer, int[][]> CHAINS = new java.util.concurrent.ConcurrentHashMap<Integer, int[][]>();
+	private static final java.util.Set<Integer> WARMING = java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<Integer, Boolean>());
+
+	/** The mipmap pictures of a variant, from 256 down to 1 (computed once, usually by {@link #warm} off the render thread). */
+	private static int[][] chain(int variant) throws IOException {
+		int[][] known = CHAINS.get(variant);
+		if (known == null) {
+			int[] master = BadgeArt.master(variant);
+			int levels = 0;
+			for (int side = BadgeArt.MASTER; side >= 1; side /= 2) {
+				levels++;
+			}
+			known = new int[levels][];
+			int level = 0;
+			for (int side = BadgeArt.MASTER; side >= 1; side /= 2) {
+				known[level++] = BadgeArt.downscale(master, BadgeArt.MASTER, side);
+			}
+			CHAINS.put(variant, known);
+		}
+		return known;
+	}
+
+	/** Decodes the picture and builds the name tag mipmaps of a variant on a background thread, once, so the first draw doesn't. */
+	void warm(final int variant) {
+		if (off != null || !WARMING.add(variant)) {
+			return;
+		}
+		Thread t = new Thread("ArcticAgent badge warm-up") {
+			@Override
+			public void run() {
+				try {
+					chain(variant);
+				} catch (Throwable e) {
+					// The render thread finds out (and turns the badge off) when it draws.
+				}
+			}
+		};
+		t.setDaemon(true);
+		t.start();
 	}
 
 	/** The texture of a variant: {@code pixels} square (player list), or mipmapped (0, name tags). */
@@ -221,8 +259,9 @@ class LegacyBadge {
 				texParameteri.invokeExact(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 			} else {
 				int level = 0;
-				for (int side = BadgeArt.MASTER; side >= 1; side /= 2) {
-					upload(level++, BadgeArt.downscale(master, BadgeArt.MASTER, side), side);
+				for (int[] picture : chain(variant)) {
+					upload(level, picture, BadgeArt.MASTER >> level);
+					level++;
 				}
 				texParameteri.invokeExact(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, level - 1);
 				texParameteri.invokeExact(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
@@ -282,6 +321,8 @@ class LegacyBadge {
 					int.class, int.class, int.class, int.class, ByteBuffer.class));
 			pixelStorei = l.findStatic(gl11, "glPixelStorei", MethodType.methodType(void.class, int.class, int.class));
 			color4f = l.findStatic(gl11, "glColor4f", MethodType.methodType(void.class, float.class, float.class, float.class, float.class));
+			pushAttrib = l.findStatic(gl11, "glPushAttrib", MethodType.methodType(void.class, int.class));
+			popAttrib = l.findStatic(gl11, "glPopAttrib", MethodType.methodType(void.class));
 			begin = l.findStatic(gl11, "glBegin", MethodType.methodType(void.class, int.class));
 			end = l.findStatic(gl11, "glEnd", MethodType.methodType(void.class));
 			texCoord2f = l.findStatic(gl11, "glTexCoord2f", MethodType.methodType(void.class, float.class, float.class));

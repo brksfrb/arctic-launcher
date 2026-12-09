@@ -29,6 +29,7 @@ import net.minecraft.fake.Component;
 import net.minecraft.fake.FlatTextComponent;
 import net.minecraft.fake.FontRenderer;
 import net.minecraft.fake.Player;
+import net.minecraft.fake.PlayerRow;
 import net.minecraft.fake.SignRenderer;
 import net.minecraft.fake.StringTag;
 import net.minecraft.fake.TextField;
@@ -235,7 +236,11 @@ class TransformerTest {
 		assertEquals(badge + "Frosty", TestSupport.onThread("Render thread",
 				() -> ((FlatTextComponent) c.getMethod("getFlatName").invoke(frosty)).getFormattedText()));
 		assertEquals(BadgeFont.prefix(0, true) + "Frosty", TestSupport.onThread("Render thread",
-				() -> ((Component) c.getMethod("tabName", Object.class).invoke(frosty, "row")).text()), "player list rows: tab size");
+				() -> ((Component) c.getMethod("tabName", PlayerRow.class).invoke(frosty, new PlayerRow(arctic))).text()),
+				"player list rows: tab size");
+		assertEquals("Frosty", TestSupport.onThread("Render thread",
+				() -> ((Component) c.getMethod("spectatorName", GameProfile.class).invoke(frosty, arctic)).text()),
+				"other places that make a name into text: not a row, not a tag: plain");
 		assertEquals("mojangFrosty", TestSupport.onThread("Render thread",
 				() -> ((Component) c.getMethod("getName").invoke(other)).text()), "only players on Arctic");
 		assertEquals("Frosty", TestSupport.onThread("Server thread",
@@ -352,6 +357,22 @@ class TransformerTest {
 		assertEquals("Frosty", text);
 		TestSupport.onThread("Render thread", () -> draw.invoke(font, text, 0f, 0f, -1, true));
 		assertEquals(2, legacy.drawn.size());
+	}
+
+	@Test
+	void splitStringsGetNeitherRoomNorBadge() throws Exception {
+		FakeLegacy legacy = new FakeLegacy();
+		hooks.legacy = legacy;
+		hooks.names.put("Frosty", arctic.getId());
+		byte[] out = transformer.transform(null, "net/minecraft/fake/FontRenderer", null, null, TestSupport.classBytes(FontRenderer.class));
+		Class<?> c = TestSupport.define(FontRenderer.class.getName(), out);
+		final Object font = c.getConstructor().newInstance();
+		TestSupport.onThread("Render thread", () -> c.getMethod("drawSplitString", String.class, int.class, int.class, int.class, int.class)
+				.invoke(font, "Frosty", 0, 0, 100, -1));
+		assertEquals("Frosty".length(), c.getField("splitWidth").get(font), "no room for a badge nobody draws");
+		assertTrue(legacy.drawn.isEmpty());
+		assertEquals("Frosty".length() + BadgeArt.advance(true), (int) TestSupport.onThread("Render thread",
+				() -> (Integer) c.getMethod("getStringWidth", String.class).invoke(font, "Frosty")), "the same name measured to draw is wider");
 	}
 
 	@Test
