@@ -369,6 +369,7 @@ impl ArcticApp {
         match result {
             Ok(copy) => {
                 self.reload_instances();
+                self.select_instance(&copy.id);
                 self.toasts.push(
                     Kind::Success,
                     tf!("instances.made", name = copy.name),
