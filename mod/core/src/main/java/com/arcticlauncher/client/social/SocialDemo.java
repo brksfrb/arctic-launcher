@@ -61,14 +61,24 @@ final class SocialDemo {
 		inv.addProperty("sent", now / 1000);
 		social.demoState(Arrays.asList(inv));
 		if ("chatlog".equals(System.getProperty("arctic.friendsdemo.view"))) {
-			social.demoChat("p1", new String[][] {
-					{"p1", "hey, are you on?"},
-					{"me", "yep, just got on"},
-					{"p1", "we're doing bedwars on hypixel, 3 of us so far. come join when you can, I sent you an invite a minute ago"},
-					{"me", "nice, give me a sec"},
-					{"me", "what kit are you all using?"},
-					{"p1", "sword"},
-			});
+			String shot = System.getProperty("arctic.friendsdemo.shot");
+			String[][] lines = {
+					{"p1", "hey, are you on?", "93600"},
+					{"me", "yep, just got on", "93000"},
+					{"p1", "we're doing bedwars on hypixel, 3 of us so far. come join when you can, I sent you an invite a minute ago", "400"},
+					{"me", "nice, give me a sec", "380"},
+					{"me", "what kit are you all using?", "300"},
+					{"p1", "sword", "200"},
+			};
+			if (shot != null) {
+				lines = new String[][] {
+						{"p1", "hey, are you on?", "93600"},
+						{"me", "yep, just got on", "93000"},
+						{"p1", "", "200", shot},
+						{"me", "nice!", "100"},
+				};
+			}
+			social.demoChat("p1", lines);
 		}
 		// setFriends notes "last seen" for those online; the offline ones keep the made-up times.
 		long[] keep = new long[list.size()];

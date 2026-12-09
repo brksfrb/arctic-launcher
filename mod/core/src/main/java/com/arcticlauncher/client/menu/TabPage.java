@@ -222,6 +222,9 @@ final class TabPage extends Page {
 				return true;
 			}
 		}
+		if (key == com.arcticlauncher.client.Keys.ESCAPE && FriendsTab.closeViewer()) {
+			return true;
+		}
 		return super.keyPressed(key, nativeKey);
 	}
 

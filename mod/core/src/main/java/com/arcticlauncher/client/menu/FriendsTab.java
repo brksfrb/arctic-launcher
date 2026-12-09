@@ -19,6 +19,7 @@ import com.arcticlauncher.client.ui.KeyButton;
 import com.arcticlauncher.client.ui.Popup;
 import com.arcticlauncher.client.ui.Scroll;
 import com.arcticlauncher.client.ui.TextField;
+import com.arcticlauncher.client.ui.Widget;
 import com.arcticlauncher.client.voice.VoiceLink;
 import com.google.gson.JsonObject;
 
@@ -679,6 +680,7 @@ final class FriendsTab {
 	}
 
 	private void buildChat(final Host host, final Social social, int x, int top, int w) {
+		viewing = null;
 		host.add(new Button(Lang.t("social.friends_2"), () -> {
 			chatWith = null;
 			social.openChat(null);
@@ -704,6 +706,7 @@ final class FriendsTab {
 		message.onEnter(send);
 		host.add(message).bounds(x, fieldY, w - 50, FIELD_H);
 		host.add(new Button(Lang.t("social.send"), send).primary()).bounds(x + w - 46, fieldY, 46, FIELD_H);
+		host.add(new Viewer()).bounds(x, top + BTN_H + 6, w, Math.max(0, bottom - FIELD_H - 6 - (top + BTN_H + 6)));
 	}
 
 	private void buildVoice(final Host host, final VoiceLink voice, int x, int top, int w) {
@@ -741,7 +744,7 @@ final class FriendsTab {
 		}
 		drawNotice(g, s, social, x, w);
 		if (chatWith != null) {
-			drawChat(g, s, social, x, top + BTN_H + 6, w);
+			drawChat(g, s, social, x, top + BTN_H + 6, w, mx, my);
 			return;
 		}
 		VoiceLink voice = ArcticClient.voice();
@@ -972,7 +975,8 @@ final class FriendsTab {
 	}
 
 	/** Messages bottom-up above the field, each in its bubble (yours on the right); screenshots as small pictures. */
-	private void drawChat(Gfx g, Style s, Social social, int x, int top, int w) {
+	private void drawChat(Gfx g, Style s, Social social, int x, int top, int w, int mx, int my) {
+		shots.clear();
 		int hy = top - BTN_H - 6;
 		int hx = x + 70;
 		drawHead(g, s, social, chatName, chatHead, hx, hy, BTN_H);
@@ -1016,7 +1020,15 @@ final class FriendsTab {
 					} else {
 						Draw.round(g, ix, y, ix + THUMB_W, y + h, 2, Draw.alpha(s.muted, 0.25f));
 					}
-					Draw.outline(g, ix, y, ix + THUMB_W, y + h, 2, s.border);
+					boolean hot = viewing == null && mx >= ix && mx < ix + THUMB_W && my >= y && my < y + h && my > floor - 3 && my < boxBottom;
+					if (hot) {
+						Draw.round(g, ix, y, ix + THUMB_W, y + h, 2, Draw.alpha(s.accent, 0.18f));
+					}
+					Draw.outline(g, ix, y, ix + THUMB_W, y + h, 2, hot ? s.accent : s.border);
+					if (m.png != null) {
+						shots.add(new Shot(ix, y, THUMB_W, h, m));
+					}
+					drawTime(g, s, m, mine, ix, y + h - LINE, THUMB_W, left, right);
 					y -= 3;
 				}
 				if (!m.text.isEmpty()) {
@@ -1034,12 +1046,179 @@ final class FriendsTab {
 					for (int l = 0; l < lines.size(); l++) {
 						g.text(lines.get(l), bx + 5, y + 3 + l * LINE, s.text, false);
 					}
+					drawTime(g, s, m, mine, bx, y + bh - LINE - 1, bw, left, right);
 					y -= 3;
 				}
 				y -= 1;
 			}
 		} finally {
 			g.endScissor();
+		}
+	}
+
+	/** Local time HH:mm, with the date (yyyy-MM-dd) when it wasn't today; same on every version and locale. */
+	static String stamp(long ms) {
+		java.util.Calendar c = java.util.Calendar.getInstance();
+		int day = c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR);
+		c.setTimeInMillis(ms);
+		int then = c.get(java.util.Calendar.YEAR) * 1000 + c.get(java.util.Calendar.DAY_OF_YEAR);
+		StringBuilder b = new StringBuilder();
+		if (then != day) {
+			b.append(c.get(java.util.Calendar.YEAR)).append('-').append(two(c.get(java.util.Calendar.MONTH) + 1)).append('-')
+					.append(two(c.get(java.util.Calendar.DAY_OF_MONTH))).append(' ');
+		}
+		return b.append(two(c.get(java.util.Calendar.HOUR_OF_DAY))).append(':').append(two(c.get(java.util.Calendar.MINUTE))).toString();
+	}
+
+	private static String two(int n) {
+		return n < 10 ? "0" + n : String.valueOf(n);
+	}
+
+	/** The message's time, small and muted beside its bubble (on the empty side), when there's room. */
+	private static void drawTime(Gfx g, Style s, Social.Message m, boolean mine, int bx, int ty, int bw, int left, int right) {
+		if (m.sentAt <= 0) {
+			return;
+		}
+		String t = stamp(m.sentAt);
+		int tw = g.textWidth(t);
+		int tx = mine ? bx - tw - 4 : bx + bw + 4;
+		if (tx < left || tx + tw > right) {
+			return;
+		}
+		g.text(t, tx, ty, Draw.alpha(s.muted, 0.8f), false);
+	}
+
+	/** A clickable screenshot in the chat, in screen units. */
+	private static final class Shot {
+		final int x, y, w, h;
+		final Social.Message msg;
+
+		Shot(int x, int y, int w, int h, Social.Message msg) {
+			this.x = x;
+			this.y = y;
+			this.w = w;
+			this.h = h;
+			this.msg = msg;
+		}
+	}
+
+	/** The screenshot open full size (the whole page is covered), or null. */
+	private static volatile Social.Message viewing;
+	private static String viewingFrom = "";
+	private final List<Shot> shots = new ArrayList<Shot>();
+
+	private Shot shotAt(double mx, double my) {
+		for (Shot sh : shots) {
+			if (mx >= sh.x && mx < sh.x + sh.w && my >= sh.y && my < sh.y + sh.h) {
+				return sh;
+			}
+		}
+		return null;
+	}
+
+	/** Escape closes the full-size view first; false when none is open. */
+	static boolean closeViewer() {
+		if (viewing == null) {
+			return false;
+		}
+		viewing = null;
+		return true;
+	}
+
+	/** The screenshot at full size over everything: click outside or Esc closes; Save and Open folder below. */
+	private final class Viewer extends Widget {
+		private int[] save = new int[4];
+		private int[] folder = new int[4];
+		private String note;
+
+		/** Over the whole screen while a screenshot is open; otherwise just the chat's screenshots take clicks. */
+		@Override
+		public boolean contains(double mx, double my) {
+			return viewing != null || shotAt(mx, my) != null;
+		}
+
+		/** Drawn over the whole screen, not inside the chat box. */
+		@Override
+		public boolean onScreen() {
+			return true;
+		}
+
+		@Override
+		protected void draw(Gfx g, Style s, int mx, int my, float dt) {
+			Social.Message m = viewing;
+			if (m == null) {
+				note = null;
+				return;
+			}
+			int sw = g.width();
+			int sh = g.height();
+			g.fill(0, 0, sw, sh, 0xE0000000);
+			int barH = 20;
+			int availW = sw - 24;
+			int availH = sh - 24 - barH;
+			if (m.imageW > 0 && m.imageH > 0 && availW > 0 && availH > 0) {
+				float f = Math.min(availW / (float) m.imageW, availH / (float) m.imageH);
+				int iw = Math.max(1, Math.round(m.imageW * f));
+				int ih = Math.max(1, Math.round(m.imageH * f));
+				int ix = (sw - iw) / 2;
+				int iy = 12 + (availH - ih) / 2;
+				if (m.imageKey != null) {
+					g.texture(m.imageKey, ix, iy, iw, ih, 0, 0, m.imageW, m.imageH, m.imageW, m.imageH);
+				}
+				Draw.outline(g, ix, iy, ix + iw, iy + ih, 2, s.border);
+			}
+			String a = Lang.t("social.shot_save");
+			String b = Lang.t("social.shot_folder");
+			String c = Lang.t("social.shot_close");
+			int bw1 = g.textWidth(a) + 16;
+			int bw2 = g.textWidth(b) + 16;
+			int bw3 = g.textWidth(c) + 16;
+			int total = bw1 + bw2 + bw3 + 8;
+			int bx = (sw - total) / 2;
+			int by = sh - barH - 4;
+			save = button(g, s, a, bx, by, bw1, 16, mx, my);
+			folder = button(g, s, b, bx + bw1 + 4, by, bw2, 16, mx, my);
+			button(g, s, c, bx + bw1 + bw2 + 8, by, bw3, 16, mx, my);
+			if (note != null) {
+				Draw.centered(g, note, sw / 2, by - 11, s.text, true);
+			}
+		}
+
+		private int[] button(Gfx g, Style s, String label, int x, int y, int w, int h, int mx, int my) {
+			boolean over = mx >= x && mx < x + w && my >= y && my < y + h;
+			Draw.round(g, x, y, x + w, y + h, 2, over ? Draw.alpha(s.accent, 0.5f) : Draw.alpha(s.button, 0.9f));
+			Draw.outline(g, x, y, x + w, y + h, 2, over ? s.accent : s.border);
+			Draw.centered(g, label, x + w / 2, y + 4, s.text, false);
+			return new int[] {x, y, w, h};
+		}
+
+		private boolean in(int[] r, double mx, double my) {
+			return mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3];
+		}
+
+		@Override
+		public boolean click(double mx, double my, int button) {
+			Social.Message m = viewing;
+			if (m == null) {
+				Shot sh = shotAt(mx, my);
+				if (sh != null) {
+					viewing = sh.msg;
+					viewingFrom = chatName == null ? "" : chatName;
+				}
+				return true;
+			}
+			Social social = ArcticClient.social();
+			if (m != null && social != null && in(save, mx, my)) {
+				java.io.File f = social.saveShot(m, viewingFrom);
+				note = f != null ? Lang.t("social.shot_saved") + ": " + f.getName() : Lang.t("social.screenshot_not_sent");
+				return true;
+			}
+			if (m != null && social != null && in(folder, mx, my)) {
+				com.arcticlauncher.client.feature.FolderOpener.open(social.screenshotsDir());
+				return true;
+			}
+			viewing = null;
+			return true;
 		}
 	}
 

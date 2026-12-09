@@ -135,8 +135,14 @@ public final class Social {
 		public volatile String imageKey;
 		public volatile int imageW;
 		public volatile int imageH;
+		/** The screenshot's PNG once loaded (for the full-size view and Save). */
+		public volatile byte[] png;
+		/** When it was sent, in milliseconds since 1970 (0 when unknown). */
+		public final long sentAt;
 
 		Message(JsonObject o) {
+			long t = o.has("sent") && o.get("sent").isJsonPrimitive() ? o.get("sent").getAsLong() : 0;
+			sentAt = t > 0 && t < 100000000000L ? t * 1000L : t;
 			id = o.get("id").getAsLong();
 			from = str(o, "from");
 			text = str(o, "text");
@@ -652,7 +658,28 @@ public final class Social {
 			o.addProperty("id", i + 1);
 			o.addProperty("from", lines[i][0]);
 			o.addProperty("text", lines[i][1]);
-			list.add(new Message(o));
+			if (lines[i].length > 2) {
+				o.addProperty("sent", System.currentTimeMillis() / 1000 - Long.parseLong(lines[i][2]));
+			}
+			if (lines[i].length > 3) {
+				o.addProperty("image", "demo-image-0000000" + i);
+			}
+			Message m = new Message(o);
+			if (lines[i].length > 3) {
+				try {
+					byte[] png = java.nio.file.Files.readAllBytes(new File(lines[i][3]).toPath());
+					int[] size = pngSize(png);
+					String hash = "chat-demo" + i;
+					looks.registerOwn(hash, png);
+					m.png = png;
+					m.imageW = size[0];
+					m.imageH = size[1];
+					m.imageKey = "look:" + hash; // i18n-ignore: a texture id
+				} catch (Exception e) {
+					platform.log(false, "demo chat screenshot: " + e);
+				}
+			}
+			list.add(m);
 		}
 		chats.put(friend, list);
 	}
@@ -740,6 +767,35 @@ public final class Social {
 		}
 	}
 
+	/** Save a received screenshot into the game's screenshots folder; null if it isn't loaded or can't be written. */
+	public File saveShot(Message m, String friendName) {
+		byte[] png = m.png;
+		if (png == null) {
+			return null;
+		}
+		File dir = new File(platform.configDir().getParentFile(), "screenshots");
+		dir.mkdirs();
+		String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH.mm.ss", java.util.Locale.ROOT).format(new java.util.Date());
+		String who = friendName == null ? "friend" : friendName.replaceAll("[^A-Za-z0-9_]", "");
+		File out = new File(dir, stamp + "_" + (who.isEmpty() ? "friend" : who) + ".png");
+		for (int i = 2; out.exists() && i < 100; i++) {
+			out = new File(dir, stamp + "_" + who + "_" + i + ".png");
+		}
+		try {
+			java.nio.file.Files.write(out.toPath(), png);
+			screenshotsSeen = Math.max(screenshotsSeen, out.lastModified());
+			return out;
+		} catch (java.io.IOException e) {
+			platform.log(false, "save chat screenshot: " + e);
+			return null;
+		}
+	}
+
+	/** The screenshots folder. */
+	public File screenshotsDir() {
+		return new File(platform.configDir().getParentFile(), "screenshots");
+	}
+
 	/** Fetch a message's screenshot and register it as a texture. */
 	private void loadImage(final Message m) {
 		if (m.image == null || m.imageKey != null) {
@@ -751,6 +807,7 @@ public final class Social {
 				int[] size = pngSize(png);
 				String hash = "chat-" + m.image.substring(0, 16);
 				looks.registerOwn(hash, png);
+				m.png = png;
 				m.imageW = size[0];
 				m.imageH = size[1];
 				m.imageKey = "look:" + hash; // i18n-ignore: a texture id
