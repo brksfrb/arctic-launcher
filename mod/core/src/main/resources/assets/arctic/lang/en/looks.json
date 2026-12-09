@@ -153,5 +153,11 @@
   "looks.gallery_no_skins": "No skins match this search.",
   "looks.gallery_wear": "Wear",
   "looks.gallery_hint": "Point at one to try it on. Click it to wear it or save it as a PNG.",
-  "looks.troubleshoot": "Troubleshoot"
+  "looks.troubleshoot": "Troubleshoot",
+  "looks.packs.back": "Back",
+  "looks.packs.gallery": "Gallery",
+  "looks.packs.description": "Description",
+  "looks.packs.versions": "Versions",
+  "looks.packs.no_description": "No description.",
+  "looks.packs.no_versions": "No versions listed for this pack."
 }

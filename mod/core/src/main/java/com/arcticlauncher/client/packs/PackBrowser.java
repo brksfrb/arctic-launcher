@@ -32,6 +32,8 @@ import com.arcticlauncher.client.Lang;
 public final class PackBrowser {
 	private static final String API = "https://api.modrinth.com/v2";
 	private static final int PAGE = 20;
+	private static final int MAX_SHOTS = 8;
+	private static final int MAX_VERSIONS = 30;
 	/** Packs bigger than this aren't downloaded in game. */
 	private static final long MAX_PACK_BYTES = 300L * 1024 * 1024;
 	public enum Kind {
@@ -106,6 +108,70 @@ public final class PackBrowser {
 		}
 	}
 
+	/** One downloadable version of a project. */
+	public static final class Version {
+		public final String name;
+		public final String type;
+		public final List<String> games;
+		public final List<String> loaders;
+		public final String fileName;
+		public final boolean compatible;
+		private final JsonObject file;
+
+		Version(JsonObject o, JsonObject file, String mc, Kind kind) {
+			String number = str(o, "version_number");
+			String title = str(o, "name");
+			name = title.isEmpty() ? number : title;
+			type = str(o, "version_type");
+			games = strings(o.getAsJsonArray("game_versions"));
+			loaders = strings(o.getAsJsonArray("loaders"));
+			this.file = file;
+			fileName = safeName(str(file, "filename"));
+			compatible = games.contains(mc) && (kind != Kind.SHADER || loaders.contains("iris"));
+		}
+	}
+
+	/** A picture from a project's gallery. */
+	public static final class Shot {
+		public final String url;
+		public final String title;
+
+		Shot(String url, String title) {
+			this.url = url;
+			this.title = title;
+		}
+	}
+
+	/** A project's own page: text, pictures and versions. */
+	public static final class Detail {
+		public final String id;
+		public final String body;
+		public final String iconUrl;
+		public final int downloads;
+		public final List<String> categories;
+		public final List<Shot> gallery;
+		public final List<Version> versions;
+
+		Detail(String id, JsonObject project, List<Version> versions) {
+			this.id = id;
+			body = str(project, "body");
+			iconUrl = str(project, "icon_url");
+			downloads = project.has("downloads") && !project.get("downloads").isJsonNull() ? project.get("downloads").getAsInt() : 0;
+			categories = strings(project.getAsJsonArray("categories"));
+			List<Shot> shots = new ArrayList<Shot>();
+			if (project.has("gallery") && project.get("gallery").isJsonArray()) {
+				for (JsonElement e : project.getAsJsonArray("gallery")) {
+					String url = str(e.getAsJsonObject(), "url");
+					if (ModrinthUrls.allowed(url) && shots.size() < MAX_SHOTS) {
+						shots.add(new Shot(url, str(e.getAsJsonObject(), "title")));
+					}
+				}
+			}
+			gallery = Collections.unmodifiableList(shots);
+			this.versions = Collections.unmodifiableList(versions);
+		}
+	}
+
 	private final Platform platform;
 	private final Kind kind;
 	private final ShaderPacks shaders;
@@ -117,6 +183,15 @@ public final class PackBrowser {
 		return t;
 	});
 
+	private final ExecutorService detailWorker = Executors.newSingleThreadExecutor(r -> {
+		Thread t = new Thread(r, "arctic-pack-page");
+		t.setDaemon(true);
+		return t;
+	});
+	private volatile Detail detail;
+	private volatile boolean detailLoading;
+	private volatile String detailError;
+	private volatile int detailSeq;
 	private volatile List<Pack> results = Collections.emptyList();
 	private volatile String status = "";
 	private volatile String busy;
@@ -247,16 +322,109 @@ public final class PackBrowser {
 		return out;
 	}
 
+	// ---- A project's page --------------------------------------------------------------
+
+	/** The page of the open project once it has arrived, else null. */
+	public Detail detail() {
+		return detail;
+	}
+
+	public boolean detailLoading() {
+		return detailLoading;
+	}
+
+	/** Why the page couldn't be loaded, or null. */
+	public String detailError() {
+		return detailError;
+	}
+
+	/** Fetch a project's page in the background (text, gallery, versions). */
+	public void openDetail(final Pack pack) {
+		final int id = ++detailSeq;
+		detail = null;
+		detailError = null;
+		detailLoading = true;
+		detailWorker.execute(() -> {
+			try {
+				JsonObject project = gson.fromJson(Http.getText(API + "/project/" + enc(pack.id), null), JsonObject.class);
+				String loaders = kind == Kind.SHADER ? "?loaders=" + enc("[\"iris\"]") : "";
+				JsonArray list = gson.fromJson(Http.getText(API + "/project/" + enc(pack.id) + "/version" + loaders, null), JsonArray.class);
+				List<Version> versions = parseVersions(list, platform.minecraftVersion(), kind);
+				if (id == detailSeq) {
+					detail = new Detail(pack.id, project, versions);
+				}
+			} catch (IOException | RuntimeException e) {
+				if (id == detailSeq) {
+					detailError = Lang.t("looks.couldnt_reach_modrinth") + e.getMessage();
+				}
+			} finally {
+				if (id == detailSeq) {
+					detailLoading = false;
+				}
+			}
+		});
+	}
+
+	public void closeDetail() {
+		detailSeq++;
+		detail = null;
+		detailError = null;
+		detailLoading = false;
+	}
+
+	/** The versions for this game first, then the others; at most {@link #MAX_VERSIONS}. */
+	static List<Version> parseVersions(JsonArray list, String mc, Kind kind) {
+		List<Version> fit = new ArrayList<Version>();
+		List<Version> other = new ArrayList<Version>();
+		if (list != null) {
+			for (JsonElement e : list) {
+				try {
+					JsonObject o = e.getAsJsonObject();
+					Version v = new Version(o, primaryFile(o.getAsJsonArray("files")), mc, kind);
+					(v.compatible ? fit : other).add(v);
+				} catch (IOException | RuntimeException skip) {
+					// A version without files can't be installed; leave it out.
+				}
+			}
+		}
+		fit.addAll(other);
+		return fit.size() > MAX_VERSIONS ? new ArrayList<Version>(fit.subList(0, MAX_VERSIONS)) : fit;
+	}
+
+	/** The file a project's version was installed as, if it's still in the folder. */
+	public boolean versionInstalled(String projectId, Version v) {
+		return v.fileName.equals(installedFile(projectId));
+	}
+
+	/** Download one chosen version and turn it on. */
+	public void install(final Pack pack, final Version version) {
+		if (busy != null || !version.compatible) {
+			return;
+		}
+		doInstall(pack, () -> version.file);
+	}
+
 	/** Download the newest file for this version and turn it on. */
 	public void install(final Pack pack) {
 		if (busy != null || !pack.compatible) {
 			return;
 		}
+		doInstall(pack, () -> newestFile(pack.id));
+	}
+
+	private interface FileSource {
+		JsonObject get() throws IOException;
+	}
+
+	private void doInstall(final Pack pack, final FileSource source) {
 		busy = pack.id;
 		status = Lang.t("looks.downloading") + pack.title + "…";
 		worker.execute(() -> {
 			try {
-				JsonObject file = newestFile(pack.id);
+				JsonObject file = source.get();
+				if (!ModrinthUrls.allowed(str(file, "url"))) {
+					throw new IOException("not a Modrinth download");
+				}
 				String name = safeName(str(file, "filename"));
 				File dir = folder();
 				if (dir == null || name.isEmpty()) {
@@ -373,6 +541,18 @@ public final class PackBrowser {
 		} catch (java.io.UnsupportedEncodingException e) {
 			return s;
 		}
+	}
+
+	private static List<String> strings(JsonArray values) {
+		List<String> out = new ArrayList<String>();
+		if (values != null) {
+			for (JsonElement value : values) {
+				if (value.isJsonPrimitive()) {
+					out.add(value.getAsString());
+				}
+			}
+		}
+		return out;
 	}
 
 	private static String str(JsonObject o, String key) {

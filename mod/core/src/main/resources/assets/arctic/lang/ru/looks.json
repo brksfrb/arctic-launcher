@@ -153,5 +153,11 @@
   "looks.gallery_no_skins": "По этому запросу скинов не найдено.",
   "looks.gallery_wear": "Надеть",
   "looks.gallery_hint": "Наведите, чтобы примерить. Нажмите, чтобы надеть или сохранить как PNG.",
-  "looks.troubleshoot": "Устранение неполадок"
+  "looks.troubleshoot": "Устранение неполадок",
+  "looks.packs.back": "Назад",
+  "looks.packs.gallery": "Галерея",
+  "looks.packs.description": "Описание",
+  "looks.packs.versions": "Версии",
+  "looks.packs.no_description": "Нет описания.",
+  "looks.packs.no_versions": "Для этого пакета версии не указаны."
 }

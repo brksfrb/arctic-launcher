@@ -153,5 +153,11 @@
   "looks.gallery_no_skins": "Bu aramayla eşleşen skin yok.",
   "looks.gallery_wear": "Giy",
   "looks.gallery_hint": "Denemek için birinin üzerine gel. Giymek ya da PNG olarak kaydetmek için tıkla.",
-  "looks.troubleshoot": "Sorun giderme"
+  "looks.troubleshoot": "Sorun giderme",
+  "looks.packs.back": "Geri",
+  "looks.packs.gallery": "Galeri",
+  "looks.packs.description": "Açıklama",
+  "looks.packs.versions": "Sürümler",
+  "looks.packs.no_description": "Açıklama yok.",
+  "looks.packs.no_versions": "Bu paket için sürüm listelenmemiş."
 }

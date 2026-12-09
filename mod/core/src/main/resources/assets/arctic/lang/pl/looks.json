@@ -153,5 +153,11 @@
   "looks.gallery_no_skins": "Żadne skiny nie pasują do tego wyszukiwania.",
   "looks.gallery_wear": "Załóż",
   "looks.gallery_hint": "Najedź na element, aby go przymierzyć. Kliknij, aby go założyć lub zapisać jako PNG.",
-  "looks.troubleshoot": "Rozwiązywanie problemów"
+  "looks.troubleshoot": "Rozwiązywanie problemów",
+  "looks.packs.back": "Wstecz",
+  "looks.packs.gallery": "Galeria",
+  "looks.packs.description": "Opis",
+  "looks.packs.versions": "Wersje",
+  "looks.packs.no_description": "Brak opisu.",
+  "looks.packs.no_versions": "Brak wersji tego pakietu."
 }

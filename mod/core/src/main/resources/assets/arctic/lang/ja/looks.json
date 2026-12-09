@@ -153,5 +153,11 @@
   "looks.gallery_no_skins": "検索に一致するスキンはありません。",
   "looks.gallery_wear": "着る",
   "looks.gallery_hint": "ポイントすると試着できます。クリックすると着るか PNG で保存できます。",
-  "looks.troubleshoot": "トラブルシューティング"
+  "looks.troubleshoot": "トラブルシューティング",
+  "looks.packs.back": "戻る",
+  "looks.packs.gallery": "ギャラリー",
+  "looks.packs.description": "説明",
+  "looks.packs.versions": "バージョン",
+  "looks.packs.no_description": "説明はありません。",
+  "looks.packs.no_versions": "このパックにはバージョンが登録されていません。"
 }
