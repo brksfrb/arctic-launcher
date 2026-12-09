@@ -13,10 +13,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 
 /**
- * Draws the Cosmetics screen's pictures off the game thread: the live player on the right (a new
- * picture as fast as the screen shows them, only while it is asked for) and the small picture on
- * every card (each drawn once, when its card first shows, then kept). The game thread only ever
- * hands a finished picture to the game as a texture.
+ * Draws the Cosmetics screen's pictures off the game thread, each kind on its own thread: the live
+ * player on the right (a new picture as soon as it is turned, zoomed or dressed differently, and a
+ * few a second for its idle motion, only while it is asked for) and the small picture on every card
+ * (each drawn once, when its card first shows, then kept), so a page of new cards never holds up the
+ * player being turned. The game thread only ever hands a finished picture to the game as a texture.
  */
 public final class DollStudio {
 	/** What a picture shows. Two equal looks are the same picture. */
@@ -54,6 +55,16 @@ public final class DollStudio {
 		public static Spec of(Look look) {
 			return look == null ? new Spec(null, false, null, null, null, false)
 					: new Spec(look.skin, look.slim, look.cape, look.cosmetics, look.fits, false);
+		}
+
+		/** Whether {@code o} shows the same as this (a new Spec is made for the same look every frame). */
+		boolean same(Spec o) {
+			return o == this || o != null && slim == o.slim && bare == o.bare && eq(skin, o.skin) && eq(cape, o.cape)
+					&& cosmetics.equals(o.cosmetics) && fits.equals(o.fits);
+		}
+
+		private static boolean eq(String a, String b) {
+			return a == null ? b == null : a.equals(b);
 		}
 
 		public Spec withSkin(String hash, boolean slimArms) {
@@ -111,8 +122,12 @@ public final class DollStudio {
 
 	/** The live picture stops being drawn this long after it was last asked for. */
 	private static final long LIVE_MS = 400;
-	/** At most this many live pictures a second. */
-	private static final long FRAME_NANOS = 1_000_000_000L / 60;
+	/** At most this many live pictures a second (while it is turned by hand). */
+	private static final long FRAME_NANOS = 1_000_000_000L / 144;
+	/** While nothing about it changes: this often, for its idle motion. */
+	private static final long IDLE_FRAME_NANOS = 1_000_000_000L / 30;
+	/** A turn or tip smaller than this (radians) waits for the next idle picture. */
+	private static final float NUDGE = 0.01f;
 	/** A card whose files never arrive is given up on after this long. */
 	private static final long THUMB_GIVE_UP_MS = 20_000;
 	private static final long TEXTURE_RETRY_MS = 30_000;
@@ -129,11 +144,22 @@ public final class DollStudio {
 	private final String baseUrl;
 	private final com.arcticlauncher.client.Platform platform;
 	private final Doll doll = new Doll();
+	private final Doll thumbDoll = new Doll();
 	private volatile MojangSkin mojang = new MojangSkin();
 	/** Whose Minecraft skin {@link #mojang} holds (an account switched in game gets its own). */
 	private volatile UUID mojangFor;
 	private final Object lock = new Object();
 	private Thread worker;
+	private final Object thumbLock = new Object();
+	private Thread thumbWorker;
+	/** What the newest live picture shows (the live worker's own). */
+	private Spec drawnSpec;
+	private int drawnWidth;
+	private int drawnHeight;
+	private float drawnYaw;
+	private float drawnPitch;
+	private float drawnZoom;
+	private long drawnAt;
 
 	/** Decoded textures by hash; {@link #MISSING} for one that failed (asked again later). */
 	private final Map<String, Pixels> textures = new ConcurrentHashMap<String, Pixels>();
@@ -207,6 +233,12 @@ public final class DollStudio {
 		wake();
 	}
 
+	/** Whether the live picture asked for now looks different enough from the newest one to draw it at once. */
+	private boolean liveChanged() {
+		return drawnSpec == null || !drawnSpec.same(liveSpec) || drawnWidth != liveWidth || drawnHeight != liveHeight || drawnZoom != liveZoom
+				|| Math.abs(drawnYaw - liveYaw) >= NUDGE || Math.abs(drawnPitch - livePitch) >= NUDGE;
+	}
+
 	/** The newest finished live picture (null before the first). Its pixels stay untouched until the next call. */
 	public Frame frame() {
 		synchronized (lock) {
@@ -231,7 +263,7 @@ public final class DollStudio {
 		}
 		thumb.askedAt = System.currentTimeMillis();
 		if (!thumb.done) {
-			wake();
+			wakeThumbs();
 		}
 		return thumb;
 	}
@@ -244,51 +276,84 @@ public final class DollStudio {
 	private void wake() {
 		synchronized (lock) {
 			if (worker == null) {
-				worker = new Thread(new Runnable() {
-					@Override
-					public void run() {
-						work();
-					}
-				}, "arctic-doll");
-				worker.setDaemon(true);
-				worker.setPriority(Thread.NORM_PRIORITY - 1);
-				worker.start();
+				worker = start("arctic-doll", Thread.NORM_PRIORITY - 1, this::work);
 			}
 			lock.notifyAll();
 		}
 	}
 
+	private void wakeThumbs() {
+		synchronized (thumbLock) {
+			if (thumbWorker == null) {
+				thumbWorker = start("arctic-doll-cards", Thread.NORM_PRIORITY - 2, this::workThumbs);
+			}
+			thumbLock.notifyAll();
+		}
+	}
+
+	private static Thread start(String name, int priority, Runnable r) {
+		Thread t = new Thread(r, name);
+		t.setDaemon(true);
+		t.setPriority(priority);
+		t.start();
+		return t;
+	}
+
+	/** The live picture: drawn when it changes (woken by {@link #show}), otherwise a few a second for the idle motion. */
 	private void work() {
 		while (true) {
 			try {
-				long started = System.nanoTime();
 				boolean live = System.currentTimeMillis() - liveAskedAt < LIVE_MS && liveSpec != null;
-				if (live) {
-					drawLive();
-				}
-				boolean drew = drawOneThumb();
-				long spent = System.nanoTime() - started;
-				if (live) {
-					pace(spent);
-					long rest = (FRAME_NANOS - spent) / 1_000_000L;
-					if (rest > 0) {
-						Thread.sleep(rest);
-					}
-				} else if (!drew) {
+				if (!live) {
 					synchronized (lock) {
-						lock.wait(pendingThumbs() ? 120 : 2000);
+						lock.wait(2000);
+					}
+					continue;
+				}
+				long since = System.nanoTime() - drawnAt;
+				long due = liveChanged() ? FRAME_NANOS : IDLE_FRAME_NANOS;
+				if (since < due) {
+					long wait = Math.max(1L, (due - since) / 1_000_000L);
+					synchronized (lock) {
+						lock.wait(wait);
+					}
+					continue;
+				}
+				long started = System.nanoTime();
+				drawLive();
+				drawnAt = started;
+				pace(System.nanoTime() - started);
+			} catch (InterruptedException e) {
+				return;
+			} catch (Throwable t) {
+				survive(t);
+			}
+		}
+	}
+
+	/** The cards' pictures, most recently asked for first. */
+	private void workThumbs() {
+		while (true) {
+			try {
+				if (!drawOneThumb()) {
+					synchronized (thumbLock) {
+						thumbLock.wait(pendingThumbs() ? 120 : 2000);
 					}
 				}
 			} catch (InterruptedException e) {
 				return;
 			} catch (Throwable t) {
-				looks.survive(t, "cosmetics preview"); // i18n-ignore
-				try {
-					Thread.sleep(500);
-				} catch (InterruptedException e) {
-					return;
-				}
+				survive(t);
 			}
+		}
+	}
+
+	private void survive(Throwable t) {
+		looks.survive(t, "cosmetics preview"); // i18n-ignore
+		try {
+			Thread.sleep(500);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
 		}
 	}
 
@@ -326,8 +391,10 @@ public final class DollStudio {
 
 	private void drawLive() {
 		Spec spec = liveSpec;
-		int w = liveWidth;
-		int h = liveHeight;
+		int askedW = liveWidth;
+		int askedH = liveHeight;
+		int w = askedW;
+		int h = askedH;
 		if (quality == 0) {
 			w = Math.max(1, w / 2);
 			h = Math.max(1, h / 2);
@@ -340,6 +407,14 @@ public final class DollStudio {
 		r.clear();
 		r.measuring = false;
 		float zoom = liveZoom;
+		float yaw = liveYaw;
+		float pitch = livePitch;
+		drawnSpec = spec;
+		drawnWidth = askedW;
+		drawnHeight = askedH;
+		drawnYaw = yaw;
+		drawnPitch = pitch;
+		drawnZoom = zoom;
 		// Zooming in grows the figure around its face, so close up you look at what's worn there.
 		float focus = Math.max(0f, Math.min(1f, (zoom - 1f) / 2f));
 		// The whole player fits, with room to the sides for what's worn on the back and shoulders.
@@ -347,7 +422,7 @@ public final class DollStudio {
 		r.centerX = r.width / 2f;
 		r.centerY = r.height / 2f + focus * 0.62f * r.scale;
 		Doll.Outfit outfit = outfit(spec, new boolean[1]);
-		doll.draw(r, outfit, liveYaw, livePitch, (System.currentTimeMillis() % 3_600_000L) / 1000f);
+		doll.draw(r, outfit, yaw, pitch, (System.currentTimeMillis() % 3_600_000L) / 1000f);
 		int target;
 		synchronized (lock) {
 			target = 0;
@@ -408,7 +483,7 @@ public final class DollStudio {
 		// Once to see how large it is, then to fill the card with it.
 		r.measuring = true;
 		r.resetBounds();
-		doll.draw(r, outfit, next.yaw, THUMB_PITCH, -1f);
+		thumbDoll.draw(r, outfit, next.yaw, THUMB_PITCH, -1f);
 		r.measuring = false;
 		float bw = r.bounds[2] - r.bounds[0];
 		float bh = r.bounds[3] - r.bounds[1];
@@ -420,7 +495,7 @@ public final class DollStudio {
 		r.scale = size * 0.9f / Math.max(bw, bh);
 		r.centerX = size / 2f - (r.bounds[0] + r.bounds[2]) / 2f * r.scale;
 		r.centerY = size / 2f - (r.bounds[1] + r.bounds[3]) / 2f * r.scale;
-		doll.draw(r, outfit, next.yaw, THUMB_PITCH, -1f);
+		thumbDoll.draw(r, outfit, next.yaw, THUMB_PITCH, -1f);
 		if (r.drawn() > 0) {
 			int[] out = new int[Thumb.SIZE * Thumb.SIZE];
 			r.shrinkInto(out, 2);
@@ -478,13 +553,17 @@ public final class DollStudio {
 				} catch (RuntimeException e) {
 					// No session yet.
 				}
-				MojangSkin own = mojang;
-				if (me != null && !me.equals(mojangFor)) {
-					// Another account (switched in game): its own skin, and its card drawn again.
-					own = new MojangSkin();
-					mojang = own;
-					mojangFor = me;
-					thumbs.remove(OWN_SKIN);
+				MojangSkin own;
+				// (Both workers come here.)
+				synchronized (thumbs) {
+					own = mojang;
+					if (me != null && !me.equals(mojangFor)) {
+						// Another account (switched in game): its own skin, and its card drawn again.
+						own = new MojangSkin();
+						mojang = own;
+						mojangFor = me;
+						thumbs.remove(OWN_SKIN);
+					}
 				}
 				if (me != null && own.claim(System.currentTimeMillis())) {
 					final UUID id = me;
