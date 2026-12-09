@@ -129,7 +129,7 @@ final class PacksTab implements MenuTab {
 
 	@Override
 	public String hint() {
-		return shader && !ArcticClient.shaders().available() ? Lang.t(ShaderPacks.NEEDS_IRIS)
+		return shader && !ArcticClient.shaders().available() ? Lang.t(ArcticClient.shaders().needsIrisKey())
 				: Lang.t("looks.turn_packs_on_and_off_or_find_new_ones_on");
 	}
 

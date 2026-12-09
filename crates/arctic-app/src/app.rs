@@ -1389,6 +1389,17 @@ impl ArcticApp {
             ),
             Event::ModpackInstalled(result) => self.on_modpack_installed(result),
             Event::InstanceDuplicated(result) => self.on_instance_duplicated(result),
+            Event::ShadersSwitchedOn(id) => {
+                // Already saved by the launch; the page shows it from now on.
+                if let Some(instance) = self.instance_mut(&id) {
+                    instance.shaders = true;
+                }
+                self.toasts.push(
+                    crate::toasts::Kind::Info,
+                    t!("tasks.iris_added_for_your_shader_packs"),
+                    "",
+                );
+            }
             Event::MigrateScanned(folder, result) => {
                 self.on_migrate_scanned(folder.is_some(), result)
             }

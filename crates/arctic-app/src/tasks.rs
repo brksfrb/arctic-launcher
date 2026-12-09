@@ -210,6 +210,9 @@ pub enum Event {
     ModpackInstalled(Outcome<Option<Instance>>),
     /// An instance was duplicated (the copy).
     InstanceDuplicated(Outcome<Instance>),
+    /// A start found shader packs and added Iris: the instance's shaders were switched on (and
+    /// saved) behind the page's back (instance id).
+    ShadersSwitchedOn(String),
     /// Gallery search results (request id, result).
     Gallery(u64, Outcome<crate::gallery_tasks::GalleryResult>),
     /// A gallery skin was downloaded: (name, PNG, model, wear it).
@@ -717,6 +720,9 @@ impl Tasks {
                     findings = current;
                 }
             }
+        }
+        if prepared.plan.shaders_switched_on {
+            self.send(Event::ShadersSwitchedOn(instance.id.clone()));
         }
         let log_file = prepared.plan.log_file.clone();
         let java = prepared.plan.java_summary();

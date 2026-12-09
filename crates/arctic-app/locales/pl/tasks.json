@@ -196,6 +196,8 @@
   "tasks.offline_using_saved_files": "Offline: używam zapisanych plików",
   "tasks.needs_internet_once": "Brak połączenia z internetem, a ta wersja nie jest jeszcze pobrana. Połącz się raz, aby ją pobrać; potem uruchomi się także offline.",
   "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Wybierz obraz na swoją pelerynę (PNG, JPG, WebP lub GIF)",
+  "tasks.iris_added_for_your_shader_packs": "Dodano Iris dla twoich paczek shaderów, więc działają w tej grze.",
+  "tasks.shaders_arent_available_on_this_version_so_the": "Shadery nie są dostępne w tej wersji Minecrafta, więc paczka jest tylko zapisywana.",
   "tasks.cookie_request_title": "Serwer działa na innej wersji Minecrafta",
   "tasks.cookie_request_detail": "Serwer wysłał pakiet, którego ta wersja Minecrafta nie potrafi odczytać (cookie_request). Zwykle oznacza to, że działa na innej wersji. Wybierz w launcherze wersję serwera i dołącz ponownie."
 }

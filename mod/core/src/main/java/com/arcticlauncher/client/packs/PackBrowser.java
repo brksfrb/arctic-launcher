@@ -23,6 +23,7 @@ import com.google.gson.JsonPrimitive;
 import com.google.gson.reflect.TypeToken;
 
 import com.arcticlauncher.client.Lang;
+import com.arcticlauncher.client.notice.Notices;
 /**
  * Resource packs from Modrinth, found and installed in game: the file goes
  * into the resource pack folder and is turned on at once (the game reloads
@@ -446,7 +447,11 @@ public final class PackBrowser {
 				index.put(pack.id, name);
 				saveIndex();
 				if (kind == Kind.SHADER) {
-					status = Lang.t("looks.pack_installed", pack.title) + (shaders.available() ? Lang.t("looks.select_turn_on_to_use_it") : Lang.t(ShaderPacks.NEEDS_IRIS));
+					status = Lang.t("looks.pack_installed", pack.title) + (shaders.available() ? Lang.t("looks.select_turn_on_to_use_it") : Lang.t(shaders.needsIrisKey()));
+					if (!shaders.available() && shaders.irisExists()) {
+						// Iris is added at the next start: say so where it can't be missed.
+						Notices.post(pack.title, Lang.t(ShaderPacks.READY_RESTART));
+					}
 				} else {
 					platform.runOnGameThread(() -> platform.enableResourcePack(name));
 					status = pack.title + Lang.t("looks.is_on_the_game_is_loading_it");

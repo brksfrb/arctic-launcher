@@ -20,7 +20,12 @@ import com.arcticlauncher.client.ui.Page;
 
 /** Optional Iris integration. The client still works when no shader loader is installed. */
 public final class ShaderPacks {
-	public static final String NEEDS_IRIS = "looks.shaders.needs_iris";
+	/** Iris is built for this Minecraft version, but isn't loaded yet: restart once. */
+	public static final String READY_RESTART = "looks.shaders.ready_restart";
+	/** No Iris build exists for this Minecraft version (1.8.9, for one). */
+	public static final String UNAVAILABLE = "looks.shaders.unavailable";
+	/** The oldest Minecraft version Iris is built for; the launcher's table says the same. */
+	private static final int[] OLDEST_IRIS = {1, 16, 5};
 	private final Platform platform;
 	private final Class<?> iris;
 	private volatile boolean changing;
@@ -49,6 +54,48 @@ public final class ShaderPacks {
 
 	public boolean available() {
 		return iris != null;
+	}
+
+	/**
+	 * Whether an Iris build exists for this Minecraft version. The launcher says so with
+	 * {@code -Darctic.iris=1|0} (its own table decides what it adds); a game started without it
+	 * falls back to the same table here.
+	 */
+	public boolean irisExists() {
+		return irisExists(System.getProperty("arctic.iris"), platform.minecraftVersion());
+	}
+
+	static boolean irisExists(String flag, String minecraftVersion) {
+		if ("1".equals(flag)) {
+			return true;
+		}
+		if ("0".equals(flag)) {
+			return false;
+		}
+		return atLeast(minecraftVersion, OLDEST_IRIS);
+	}
+
+	/** Release versions ("1.21.1", "26.2") compared by number; anything else (snapshots) counts as new. */
+	private static boolean atLeast(String version, int[] oldest) {
+		if (version == null || !version.matches("\\d+(\\.\\d+)*")) {
+			return version != null && !version.isEmpty() && !version.startsWith("1.");
+		}
+		String[] parts = version.split("\\.");
+		for (int i = 0; i < oldest.length; i++) {
+			int have = i < parts.length ? Integer.parseInt(parts[i]) : 0;
+			if (have != oldest[i]) {
+				return have > oldest[i];
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * What to tell a player whose shader loader isn't loaded: restart once where Iris exists
+	 * (it is added by the launcher), say plainly that shaders can't run where it doesn't.
+	 */
+	public String needsIrisKey() {
+		return irisExists() ? READY_RESTART : UNAVAILABLE;
 	}
 
 	public boolean changing() {
@@ -109,7 +156,7 @@ public final class ShaderPacks {
 	/** Switch packs through Iris on the render thread; null turns shaders off. */
 	public void select(final String name) {
 		if (!available()) {
-			status = Lang.t(NEEDS_IRIS);
+			status = Lang.t(needsIrisKey());
 			return;
 		}
 		if (changing) {

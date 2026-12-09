@@ -15,6 +15,7 @@ mod exact;
 mod files;
 mod identify;
 mod index;
+pub mod iris_auto;
 pub mod malware;
 pub mod modpack;
 mod modrinth;

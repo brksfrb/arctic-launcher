@@ -6,6 +6,7 @@ use std::sync::Arc;
 use arctic_core::instances::Instance;
 use arctic_core::loaders::LoaderKind;
 use arctic_core::mods::discovery::{self, ShaderLoader, Tags};
+use arctic_core::mods::iris_auto;
 use arctic_core::mods::packs::PackKind;
 use arctic_core::mods::{Environment, ProjectHit, ProjectType, SearchQuery, SortBy};
 use eframe::egui::{self, RichText};
@@ -623,6 +624,13 @@ impl ArcticApp {
 
     /// What installing a shader pack into `target` needs, as a note under the row.
     pub(super) fn shader_note(&self, target: &Instance) -> Option<String> {
+        let game = self.pack_game(target);
+        if !game.is_empty() && !iris_auto::iris_available(&game) {
+            return Some(tf!(
+                "instances.shaders_arent_available_on_this_version_iris_has",
+                version = game
+            ));
+        }
         let installed = self.hub_mod_projects(target);
         match discovery::shader_loader(target.loader.kind(), &installed) {
             ShaderLoader::Present => None,
