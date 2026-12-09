@@ -57,17 +57,78 @@ class LooksTest {
 		source.failing = true;
 		looks.peek(arctic);
 		looks.runOnce(false);
-		assertEquals(1, source.requests.get());
+		assertEquals(2, source.requests.get(), "tried once more");
 		long start = System.nanoTime();
 		assertNull(looks.get(arctic, 5000));
 		assertTrue(System.nanoTime() - start < 1_000_000_000L, "no waiting while the server fails");
 		looks.runOnce(false);
-		assertEquals(1, source.requests.get(), "nothing queued during the backoff");
+		assertEquals(2, source.requests.get(), "nothing queued during the backoff");
 		source.failing = false;
 		clock.now += Looks.BACKOFF_MAX_MS;
 		looks.peek(arctic);
 		looks.runOnce(false);
 		assertEquals(TestSupport.SKIN, looks.peek(arctic).skin);
+	}
+
+	@Test
+	void oneLostRequestIsTriedAgainAtOnce() throws Exception {
+		source.failNext.set(1);
+		looks.peek(arctic);
+		looks.runOnce(false);
+		assertEquals(2, source.requests.get());
+		assertEquals(TestSupport.SKIN, looks.peek(arctic).skin);
+		assertFalse(looks.backingOff());
+	}
+
+	@Test
+	void aRefusedRequestIsNotTriedAgain() throws Exception {
+		source.status = 403;
+		looks.peek(arctic);
+		looks.runOnce(false);
+		assertEquals(1, source.requests.get());
+		assertTrue(looks.backingOff());
+	}
+
+	@Test
+	void theBackoffStartsShortAndStaysUnderHalfAMinute() throws Exception {
+		source.failing = true;
+		long start = clock.now;
+		looks.peek(arctic);
+		looks.runOnce(false);
+		assertTrue(looks.backingOff());
+		clock.now = start + Looks.BACKOFF_MS;
+		assertFalse(looks.backingOff(), "first pause: " + Looks.BACKOFF_MS + " ms");
+		for (int i = 0; i < 10; i++) {
+			looks.peek(arctic);
+			looks.runOnce(false);
+			clock.now += Looks.BACKOFF_MAX_MS;
+		}
+		assertTrue(Looks.BACKOFF_MAX_MS <= 30_000);
+		assertFalse(looks.backingOff());
+	}
+
+	@Test
+	void aPlayerSeenEveryFrameIsAskedForOnce() throws Exception {
+		// The game asks again and again (tab list, nametags, each frame): one request until the answer is old.
+		for (int frame = 0; frame < 3600; frame++) {
+			looks.peek(other);
+			looks.get(other, 0);
+			looks.runOnce(false);
+			clock.now += 16;
+		}
+		assertEquals(1, source.requests.get());
+	}
+
+	@Test
+	void repliesThatAreNotAPlayerListFail() {
+		for (String reply : new String[] {"", "<html>blocked</html>", "[1]"}) {
+			try {
+				Looks.parsePlayers(reply);
+				throw new AssertionError("parsed " + reply);
+			} catch (java.io.IOException expected) {
+				assertTrue(expected.getMessage().startsWith("reply is not"), expected.getMessage());
+			}
+		}
 	}
 
 	@Test

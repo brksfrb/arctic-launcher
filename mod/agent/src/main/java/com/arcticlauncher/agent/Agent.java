@@ -15,7 +15,9 @@ import java.util.Properties;
  *
  * <p>Started with {@code -javaagent:arctic-agent.jar[=options]} by the launcher. Options, comma
  * separated: {@code looks=off} (the launcher setting is off), {@code server=<url>} (the Arctic
- * server). Only texture lookups and how names are drawn change: login, joining servers, chat
+ * server), {@code self=<uuid>} and {@code name=<name>} (the account the game is started with, so
+ * that offline-mode servers, which give it another UUID, still show its Arctic look). Only texture
+ * lookups and how names are drawn change: login, joining servers, chat
  * signing and profile keys are never touched.
  */
 public final class Agent {
@@ -46,7 +48,7 @@ public final class Agent {
 		}
 		Looks looks = new Looks(new Looks.HttpSource(options.server), Looks.SYSTEM_CLOCK);
 		LocalTextures local = LocalTextures.needed() ? LocalTextures.start(options.server, looks) : null;
-		Hooks.install(new Hooks(looks, options.server, local));
+		Hooks.install(new Hooks(looks, options.server, local, options.self, options.name));
 		instrumentation.addTransformer(new Transformer(), false);
 		Log.info("Arctic skins, capes and icon on (" + options.server + ")");
 	}
@@ -115,15 +117,22 @@ public final class Agent {
 
 		final boolean looks;
 		final String server;
+		/** The launcher's account: its UUID and name (null when not told or malformed). */
+		final java.util.UUID self;
+		final String name;
 
-		Options(boolean looks, String server) {
+		Options(boolean looks, String server, java.util.UUID self, String name) {
 			this.looks = looks;
 			this.server = server;
+			this.self = self != null && name != null ? self : null;
+			this.name = self != null && name != null ? name : null;
 		}
 
 		static Options parse(String args) {
 			boolean looks = true;
 			String server = DEFAULT_SERVER;
+			java.util.UUID self = null;
+			String name = null;
 			if (args != null) {
 				for (String part : args.split(",")) {
 					int eq = part.indexOf('=');
@@ -133,10 +142,14 @@ public final class Agent {
 						looks = !value.equals("off");
 					} else if (key.equals("server") && (value.startsWith("https://") || value.startsWith("http://"))) {
 						server = value.endsWith("/") ? value.substring(0, value.length() - 1) : value;
+					} else if (key.equals("self")) {
+						self = Looks.uuid(value);
+					} else if (key.equals("name") && value.matches("[A-Za-z0-9_]{1,16}")) {
+						name = value;
 					}
 				}
 			}
-			return new Options(looks, server);
+			return new Options(looks, server, self, name);
 		}
 	}
 

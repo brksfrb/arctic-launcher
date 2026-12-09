@@ -87,6 +87,21 @@ class TransformerTest {
 	}
 
 	@Test
+	void theAccountOnAnOfflineModeServerGetsItsArcticSkin() throws Exception {
+		Hooks.install(new Hooks(looks, TestSupport.SERVER, null, arctic.getId(), arctic.getName()));
+		Object s = session();
+		UUID offlineId = UUID.nameUUIDFromBytes(("OfflinePlayer:" + arctic.getName()).getBytes("UTF-8"));
+		Map<MinecraftProfileTexture.Type, MinecraftProfileTexture> t = textures(s, new GameProfile(offlineId, arctic.getName()));
+		assertEquals(TestSupport.SERVER + "/v1/textures/" + TestSupport.SKIN + ".png", t.get(MinecraftProfileTexture.Type.SKIN).getUrl());
+		assertTrue(textures(s, new GameProfile(UUID.nameUUIDFromBytes("OfflinePlayer:Other".getBytes("UTF-8")), "Other")).isEmpty());
+		// authlib 6+: the stand-in and its unpacking go by the account too.
+		Method packed = s.getClass().getMethod("getPackedTextures", GameProfile.class);
+		Method unpack = s.getClass().getMethod("unpackTextures", Property.class);
+		Object unpacked = unpack.invoke(s, packed.invoke(s, new GameProfile(offlineId, arctic.getName())));
+		assertTrue(((MinecraftProfileTextures) unpacked).skin().getUrl().contains(TestSupport.SKIN));
+	}
+
+	@Test
 	void capesAndSkinsFallBackToMojangOnTheirOwn() throws Exception {
 		Object s = session();
 		Map<MinecraftProfileTexture.Type, MinecraftProfileTexture> skinOnly = textures(s, mojangArctic);

@@ -225,8 +225,8 @@ final class LocalTextures {
 
 	private static byte[] download(String server, String hash) throws IOException {
 		HttpURLConnection c = (HttpURLConnection) new URL(Looks.textureUrl(server, hash)).openConnection();
-		c.setConnectTimeout(Looks.HttpSource.TIMEOUT_MS);
-		c.setReadTimeout(Looks.HttpSource.TIMEOUT_MS);
+		c.setConnectTimeout(Looks.HttpSource.CONNECT_TIMEOUT_MS);
+		c.setReadTimeout(Looks.HttpSource.READ_TIMEOUT_MS);
 		c.setInstanceFollowRedirects(false);
 		c.setRequestProperty("User-Agent", "arctic-agent/1");
 		try {

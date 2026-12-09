@@ -38,8 +38,12 @@ final class Hooks {
 	/** 1.8.9-1.12.2 text being typed is drawn (true) or done (false): Boolean → null. */
 	static final String EDITING = "arctic.agent.hook.editing";
 
-	/** The longest a skin loader thread of authlib 1.5-5 (1.8.9-1.20.1) waits for the Arctic server. */
-	static final long WAIT_MS = 2500;
+	/**
+	 * The longest a skin loader thread of authlib 1.5-5 (1.8.9-1.20.1) waits for the Arctic server.
+	 * Those versions ask for a player's textures once, so an answer that comes later is only used
+	 * after the player comes back: worth a longer wait (the loader threads draw nothing).
+	 */
+	static final long WAIT_MS = 4000;
 	/**
 	 * authlib 6+ (1.20.2+) unpacks textures on the game's shared worker threads, which other work
 	 * queues behind: they wait less. An answer that comes later is used at the next lookup.
@@ -80,15 +84,48 @@ final class Hooks {
 	/** 1.8.9-1.12.2: text fields and signs being drawn, on the render thread (no icon in what is typed). */
 	private int editing;
 	private final ConcurrentHashMap<ClassLoader, Authlib> authlibs = new ConcurrentHashMap<ClassLoader, Authlib>();
+	/** The account the game was started with (null: the launcher didn't say): the UUID Arctic knows it by. */
+	private final UUID self;
+	private final String selfName;
+	/**
+	 * Other UUIDs the account has in this game: offline-mode servers (most big "cracked" servers)
+	 * give every player, the account too, an offline UUID made from the name, which Arctic doesn't
+	 * know for a Microsoft account.
+	 */
+	private final Set<UUID> selfAliases = java.util.Collections.newSetFromMap(new ConcurrentHashMap<UUID, Boolean>());
 
 	Hooks(Looks looks, String server) {
 		this(looks, server, null);
 	}
 
 	Hooks(Looks looks, String server, LocalTextures local) {
+		this(looks, server, local, null, null);
+	}
+
+	Hooks(Looks looks, String server, LocalTextures local, UUID self, String selfName) {
 		this.looks = looks;
 		this.server = server;
 		this.local = local;
+		this.self = selfName != null ? self : null;
+		this.selfName = self != null ? selfName : null;
+	}
+
+	/**
+	 * The UUID to ask Arctic about for a profile: the account's own for the account under another
+	 * UUID (same name, as offline-mode servers give it), else the profile's.
+	 */
+	UUID lookupId(UUID id, String name) {
+		if (self == null || id == null || id.equals(self)) {
+			return id;
+		}
+		if (name != null && name.equalsIgnoreCase(selfName)) {
+			if (selfAliases.size() < 64 && selfAliases.add(id)) {
+				Log.info("this server gives your account the UUID " + id + " (an offline-mode server?); its Arctic look is asked for as "
+						+ self);
+			}
+			return self;
+		}
+		return selfAliases.contains(id) ? self : id;
 	}
 
 	/** Where the game downloads a texture from. */
@@ -145,11 +182,12 @@ final class Hooks {
 			if (!Agent.active() || profile == null) {
 				return result;
 			}
-			UUID id = Profiles.id(profile);
+			String name = Profiles.name(profile);
+			UUID id = lookupId(Profiles.id(profile), name);
 			if (id == null) {
 				return result;
 			}
-			remember(Profiles.name(profile), id);
+			remember(name, id);
 			Looks.Look look = looks.get(id, mayWait() ? WAIT_MS : 0);
 			if (Log.DEBUG) {
 				Log.debug("getTextures " + id + ": " + (look == null ? "not known yet" : look.hasTextures() ? "Arctic look" : "no Arctic look"));
@@ -186,11 +224,11 @@ final class Hooks {
 			if (!Agent.active() || profile == null) {
 				return result;
 			}
-			UUID id = Profiles.id(profile);
+			String name = Profiles.name(profile);
+			UUID id = lookupId(Profiles.id(profile), name);
 			if (id == null) {
 				return result;
 			}
-			String name = Profiles.name(profile);
 			remember(name, id);
 			Looks.Look look = looks.peek(id);
 			if (Log.DEBUG) {
@@ -231,7 +269,7 @@ final class Hooks {
 			String value = Profiles.value(property);
 			UUID id = value == null ? null : owners.get(value);
 			if (id == null) {
-				id = payloadProfile(value);
+				id = lookupId(payloadProfile(value), null);
 			}
 			if (id == null) {
 				return result;
@@ -320,7 +358,7 @@ final class Hooks {
 			if (kind == NOT_TEXT) {
 				return name;
 			}
-			UUID id = Profiles.id(profile);
+			UUID id = lookupId(Profiles.id(profile), name);
 			remember(name, id);
 			if (kind == FLAT_TEXT && oldFontHooked) {
 				return name;

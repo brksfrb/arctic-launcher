@@ -1222,6 +1222,7 @@ fn agent_flags(
     cache: &Path,
     looks: bool,
     client_agent: bool,
+    account: crate::arctic_agent::Account<'_>,
 ) -> Vec<String> {
     if instance.starts_pure_vanilla() {
         log::info!("Pure vanilla: starting without ArcticAgent");
@@ -1230,7 +1231,7 @@ fn agent_flags(
     if client_agent {
         return Vec::new();
     }
-    crate::arctic_agent::flags(cache, game_dir, looks)
+    crate::arctic_agent::flags(cache, game_dir, looks, Some(account))
 }
 
 /// Imports and shares keep the chosen Quilt loader; check its actual compatibility at launch.
@@ -1528,6 +1529,10 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         &req.dirs.cache(),
         settings.arctic_looks_elsewhere,
         !preload_flags.is_empty(),
+        crate::arctic_agent::Account {
+            uuid: &identity.uuid,
+            name: &identity.username,
+        },
     );
     // Quoted values stay one argument (`-Dx="1.8.9 Forge"`). A leftover word is not passed on:
     // Java would take it as the main class.
@@ -2088,7 +2093,7 @@ mod tests {
         let account = Account {
             id: "test".into(),
             username: "Test".into(),
-            uuid: "0".into(),
+            uuid: "00000000000030008000000000000001".into(),
             kind: crate::auth::AccountKind::Offline,
         };
         let version = VersionEntry {
@@ -2154,6 +2159,11 @@ mod tests {
         assert_eq!(attached.len(), 1, "{args:?}");
         assert!(attached[0].contains("arctic-agent-"), "{attached:?}");
         assert!(!attached[0].contains("looks=off"), "{attached:?}");
+        // The account, so offline-mode servers (another UUID for it) still show its Arctic look.
+        assert!(
+            attached[0].contains("=self=") && attached[0].contains(",name="),
+            "{attached:?}"
+        );
 
         let off = Settings {
             arctic_looks_elsewhere: false,
