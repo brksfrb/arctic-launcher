@@ -141,7 +141,12 @@ public final class Social {
 		public final long sentAt;
 
 		Message(JsonObject o) {
-			long t = o.has("sent") && o.get("sent").isJsonPrimitive() ? o.get("sent").getAsLong() : 0;
+			long t = 0;
+			try {
+				t = o.has("sent") && o.get("sent").isJsonPrimitive() ? o.get("sent").getAsLong() : 0;
+			} catch (RuntimeException e) {
+				// Not a number: no time shown.
+			}
 			sentAt = t > 0 && t < 100000000000L ? t * 1000L : t;
 			id = o.get("id").getAsLong();
 			from = str(o, "from");
@@ -767,28 +772,38 @@ public final class Social {
 		}
 	}
 
-	/** Save a received screenshot into the game's screenshots folder; null if it isn't loaded or can't be written. */
+	/** Save a received screenshot into the game's screenshots folder (never overwrites); null if it isn't loaded or can't be written. */
 	public File saveShot(Message m, String friendName) {
 		byte[] png = m.png;
 		if (png == null) {
 			return null;
 		}
-		File dir = new File(platform.configDir().getParentFile(), "screenshots");
+		File dir = screenshotsDir();
 		dir.mkdirs();
 		String stamp = new java.text.SimpleDateFormat("yyyy-MM-dd_HH.mm.ss", java.util.Locale.ROOT).format(new java.util.Date());
-		String who = friendName == null ? "friend" : friendName.replaceAll("[^A-Za-z0-9_]", "");
-		File out = new File(dir, stamp + "_" + (who.isEmpty() ? "friend" : who) + ".png");
-		for (int i = 2; out.exists() && i < 100; i++) {
-			out = new File(dir, stamp + "_" + who + "_" + i + ".png");
+		String who = friendName == null ? "" : friendName.replaceAll("[^A-Za-z0-9_]", "");
+		if (who.isEmpty()) {
+			who = "friend";
 		}
-		try {
-			java.nio.file.Files.write(out.toPath(), png);
-			screenshotsSeen = Math.max(screenshotsSeen, out.lastModified());
-			return out;
-		} catch (java.io.IOException e) {
-			platform.log(false, "save chat screenshot: " + e);
-			return null;
+		for (int i = 1; i < 100; i++) {
+			File out = new File(dir, stamp + "_" + who + (i == 1 ? "" : "_" + i) + ".png");
+			try {
+				java.nio.file.Files.write(out.toPath(), png, java.nio.file.StandardOpenOption.CREATE_NEW, java.nio.file.StandardOpenOption.WRITE);
+				screenshotsSeen = Math.max(screenshotsSeen, out.lastModified());
+				return out;
+			} catch (java.nio.file.FileAlreadyExistsException e) {
+				// Try the next name.
+			} catch (java.io.IOException e) {
+				platform.log(false, "save chat screenshot: " + e);
+				return null;
+			}
 		}
+		return null;
+	}
+
+	/** Save on the worker; {@code done} gets the file (or null) on the worker thread. */
+	public void saveShotAsync(Message m, String friendName, java.util.function.Consumer<File> done) {
+		worker.execute(() -> done.accept(saveShot(m, friendName)));
 	}
 
 	/** The screenshots folder. */
@@ -804,7 +819,11 @@ public final class Social {
 		worker.execute(() -> {
 			try {
 				byte[] png = Http.getBytes(base() + "/v1/attachments/" + m.image, token());
-				int[] size = pngSize(png);
+				int[] size = checkedPng(png);
+				if (size == null) {
+					platform.log(false, "chat screenshot: not a PNG, or too big");
+					return;
+				}
 				String hash = "chat-" + m.image.substring(0, 16);
 				looks.registerOwn(hash, png);
 				m.png = png;
@@ -865,6 +884,33 @@ public final class Social {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		ImageIO.write(img, "png", out);
 		return out.toByteArray();
+	}
+
+	/** Largest screenshot we take from a friend: bytes, pixels per side, total pixels. */
+	static final int MAX_SHOT_BYTES = 8 << 20;
+	static final int MAX_SHOT_SIDE = 8192;
+	static final long MAX_SHOT_PIXELS = 16L << 20;
+
+	/** {width, height} when this is a PNG within the size limits; null otherwise. */
+	static int[] checkedPng(byte[] png) {
+		if (png == null || png.length < 24 || png.length > MAX_SHOT_BYTES) {
+			return null;
+		}
+		byte[] sig = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
+		for (int i = 0; i < sig.length; i++) {
+			if (png[i] != sig[i]) {
+				return null;
+			}
+		}
+		if (png[12] != 'I' || png[13] != 'H' || png[14] != 'D' || png[15] != 'R') {
+			return null;
+		}
+		int w = ((png[16] & 0xFF) << 24) | ((png[17] & 0xFF) << 16) | ((png[18] & 0xFF) << 8) | (png[19] & 0xFF);
+		int h = ((png[20] & 0xFF) << 24) | ((png[21] & 0xFF) << 16) | ((png[22] & 0xFF) << 8) | (png[23] & 0xFF);
+		if (w <= 0 || h <= 0 || w > MAX_SHOT_SIDE || h > MAX_SHOT_SIDE || (long) w * h > MAX_SHOT_PIXELS) {
+			return null;
+		}
+		return new int[] {w, h};
 	}
 
 	/** Width and height from a PNG's header. */

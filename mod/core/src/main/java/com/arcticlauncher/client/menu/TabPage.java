@@ -205,6 +205,9 @@ final class TabPage extends Page {
 
 	@Override
 	public boolean mouseScrolled(double mx, double my, double amount) {
+		if (FriendsTab.viewerOpen()) {
+			return true;
+		}
 		return scroll != null && scroll.wheel(mx, my, amount);
 	}
 
@@ -256,6 +259,7 @@ final class TabPage extends Page {
 
 	@Override
 	public void close() {
+		FriendsTab.resetViewer();
 		ArcticClient.saveConfig();
 		super.close();
 	}

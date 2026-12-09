@@ -212,6 +212,9 @@ final class FriendsTab {
 			noteY = bottomY - 8;
 			bottom = bottomY - NOTE_H;
 		}
+		if (chatWith == null) {
+			resetViewer();
+		}
 		rows.clear();
 		inviteRows.clear();
 		list = null;
@@ -671,6 +674,7 @@ final class FriendsTab {
 	// ---- Chat and voice --------------------------------------------------
 
 	private static void openChat(Host host, Social social, String id, String name, String head) {
+		resetViewer();
 		chatWith = id;
 		chatName = name;
 		chatHead = head;
@@ -680,8 +684,8 @@ final class FriendsTab {
 	}
 
 	private void buildChat(final Host host, final Social social, int x, int top, int w) {
-		viewing = null;
 		host.add(new Button(Lang.t("social.friends_2"), () -> {
+			resetViewer();
 			chatWith = null;
 			social.openChat(null);
 			host.rebuild();
@@ -1117,6 +1121,16 @@ final class FriendsTab {
 	}
 
 	/** Escape closes the full-size view first; false when none is open. */
+	static boolean viewerOpen() {
+		return viewing != null;
+	}
+
+	/** Forget an open full-size view (the tab was closed or rebuilt for another chat). */
+	static void resetViewer() {
+		viewing = null;
+		viewingFrom = "";
+	}
+
 	static boolean closeViewer() {
 		if (viewing == null) {
 			return false;
@@ -1129,7 +1143,7 @@ final class FriendsTab {
 	private final class Viewer extends Widget {
 		private int[] save = new int[4];
 		private int[] folder = new int[4];
-		private String note;
+		private volatile String note;
 
 		/** Over the whole screen while a screenshot is open; otherwise just the chat's screenshots take clicks. */
 		@Override
@@ -1209,12 +1223,16 @@ final class FriendsTab {
 			}
 			Social social = ArcticClient.social();
 			if (m != null && social != null && in(save, mx, my)) {
-				java.io.File f = social.saveShot(m, viewingFrom);
-				note = f != null ? Lang.t("social.shot_saved") + ": " + f.getName() : Lang.t("social.screenshot_not_sent");
+				note = "...";
+				social.saveShotAsync(m, viewingFrom, f ->
+						note = f != null ? Lang.t("social.shot_saved") + ": " + f.getName() : Lang.t("social.screenshot_not_sent"));
 				return true;
 			}
 			if (m != null && social != null && in(folder, mx, my)) {
-				com.arcticlauncher.client.feature.FolderOpener.open(social.screenshotsDir());
+				final java.io.File dir = social.screenshotsDir();
+				Thread t = new Thread(() -> com.arcticlauncher.client.feature.FolderOpener.open(dir), "arctic-open-folder");
+				t.setDaemon(true);
+				t.start();
 				return true;
 			}
 			viewing = null;
