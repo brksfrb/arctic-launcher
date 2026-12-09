@@ -400,7 +400,9 @@ public final class ClientConfig {
 	public boolean hideOtherPlayersPotionParticles;
 	/** Particle kinds switched off (bit per {@code ParticleKinds.LABELS} entry). */
 	public int particleOff;
-	/** Ctrl+K opens the command palette (mods, servers, friends). */
+	/** The search shortcut (see {@code SearchKey}): Ctrl+K unless rebound. */
+	public String searchKey = "ctrl+key.keyboard.k";
+	/** The search (command palette) for mods, servers, friends. */
 	public boolean commandPalette = true;
 	/** Saturation (the hidden part of hunger) drawn on the hunger bar. */
 	public boolean saturationBar;

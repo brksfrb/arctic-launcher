@@ -873,5 +873,8 @@
   "mods.invert_vertical": "Vertikal umkehren",
   "mods.invert_vertical_hint": "Nur Freelook: Maus nach oben schaut nach unten und umgekehrt.",
   "mods.invert_horizontal": "Horizontal umkehren",
-  "mods.invert_horizontal_hint": "Nur Freelook: Maus nach rechts schaut nach links und umgekehrt."
+  "mods.invert_horizontal_hint": "Nur Freelook: Maus nach rechts schaut nach links und umgekehrt.",
+  "mods.search_shortcut": "Such-Kürzel",
+  "mods.search_shortcut_hint": "Öffnet die Suche. Anklicken, dann Tasten drücken; Rücktaste setzt auf Strg+K zurück.",
+  "mods.press_a_combo_esc_cancels": "Tasten drücken… (Esc bricht ab)"
 }

@@ -873,5 +873,8 @@
   "mods.invert_vertical": "Инвертировать по вертикали",
   "mods.invert_vertical_hint": "Только Freelook: мышь вверх — взгляд вниз, и наоборот.",
   "mods.invert_horizontal": "Инвертировать по горизонтали",
-  "mods.invert_horizontal_hint": "Только Freelook: мышь вправо — взгляд влево, и наоборот."
+  "mods.invert_horizontal_hint": "Только Freelook: мышь вправо — взгляд влево, и наоборот.",
+  "mods.search_shortcut": "Сочетание для поиска",
+  "mods.search_shortcut_hint": "Открывает поиск. Нажмите и введите сочетание; Backspace вернёт Ctrl+K.",
+  "mods.press_a_combo_esc_cancels": "Нажмите клавиши… (Esc — отмена)"
 }

@@ -873,5 +873,8 @@
   "mods.invert_vertical": "Inverti verticale",
   "mods.invert_vertical_hint": "Solo Freelook: muovere il mouse in su guarda in giù e viceversa.",
   "mods.invert_horizontal": "Inverti orizzontale",
-  "mods.invert_horizontal_hint": "Solo Freelook: muovere il mouse a destra guarda a sinistra e viceversa."
+  "mods.invert_horizontal_hint": "Solo Freelook: muovere il mouse a destra guarda a sinistra e viceversa.",
+  "mods.search_shortcut": "Scorciatoia di ricerca",
+  "mods.search_shortcut_hint": "Apre la ricerca. Clicca e premi i tasti; Backspace ripristina Ctrl+K.",
+  "mods.press_a_combo_esc_cancels": "Premi i tasti… (Esc annulla)"
 }

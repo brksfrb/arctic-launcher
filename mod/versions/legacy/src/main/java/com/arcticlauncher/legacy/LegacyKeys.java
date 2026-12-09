@@ -142,6 +142,9 @@ public final class LegacyKeys {
 		if (lwjgl > 0 && MenuKey.matches(name(lwjgl))) {
 			return Keys.MENU;
 		}
+		if (lwjgl > 0 && com.arcticlauncher.client.SearchKey.pressed(name(lwjgl))) {
+			return Keys.SEARCH;
+		}
 		switch (lwjgl) {
 			case Keyboard.KEY_ESCAPE:
 				return Keys.ESCAPE;

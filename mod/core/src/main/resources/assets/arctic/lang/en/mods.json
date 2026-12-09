@@ -868,10 +868,13 @@
   "mods.layout": "Layout",
   "mods.controls": "Controls",
   "mods.connection": "Connection",
-  "mods.command_palette_hint": "Ctrl+K opens a search for mods, servers and friends.",
+  "mods.command_palette_hint": "Opens a search for mods, servers and friends (Ctrl+K by default).",
   "mods.mouse": "Mouse",
   "mods.invert_vertical": "Invert vertical",
   "mods.invert_vertical_hint": "Freelook only: moving the mouse up looks down, and the other way round.",
   "mods.invert_horizontal": "Invert horizontal",
-  "mods.invert_horizontal_hint": "Freelook only: moving the mouse right looks left, and the other way round."
+  "mods.invert_horizontal_hint": "Freelook only: moving the mouse right looks left, and the other way round.",
+  "mods.search_shortcut": "Search shortcut",
+  "mods.search_shortcut_hint": "Opens the search. Click, then press the keys; Backspace resets to Ctrl+K.",
+  "mods.press_a_combo_esc_cancels": "Press keys… (Esc cancels)"
 }

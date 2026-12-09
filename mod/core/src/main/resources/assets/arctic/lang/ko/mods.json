@@ -873,5 +873,8 @@
   "mods.invert_vertical": "상하 반전",
   "mods.invert_vertical_hint": "프리룩 전용: 마우스를 위로 움직이면 아래를 보고, 그 반대도 마찬가지입니다.",
   "mods.invert_horizontal": "좌우 반전",
-  "mods.invert_horizontal_hint": "프리룩 전용: 마우스를 오른쪽으로 움직이면 왼쪽을 보고, 그 반대도 마찬가지입니다."
+  "mods.invert_horizontal_hint": "프리룩 전용: 마우스를 오른쪽으로 움직이면 왼쪽을 보고, 그 반대도 마찬가지입니다.",
+  "mods.search_shortcut": "검색 단축키",
+  "mods.search_shortcut_hint": "검색을 엽니다. 클릭한 뒤 키를 누르세요. Backspace는 Ctrl+K로 초기화합니다.",
+  "mods.press_a_combo_esc_cancels": "키를 누르세요… (Esc로 취소)"
 }
