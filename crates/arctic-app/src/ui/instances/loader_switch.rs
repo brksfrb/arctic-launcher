@@ -118,11 +118,13 @@ impl ArcticApp {
             .unwrap_or_else(|| current.clone());
         widgets::row(ui, |ui| {
             ui.label(tf!("instances.build", label = kind.label()));
-            egui::ComboBox::from_id_salt(id)
-                .width(220.0)
-                .height(320.0)
-                .selected_text(&choice)
-                .show_ui(ui, |ui| {
+            widgets::combo(
+                ui,
+                egui::ComboBox::from_id_salt(id)
+                    .width(220.0)
+                    .height(320.0)
+                    .selected_text(&choice),
+                |ui| {
                     for v in &builds {
                         let label = if v.stable {
                             format!("{}  (stable)", v.id)
@@ -131,7 +133,8 @@ impl ArcticApp {
                         };
                         ui.selectable_value(&mut choice, v.id.clone(), label);
                     }
-                });
+                },
+            );
             if choice != current
                 && widgets::button(ui, p, None, t!("instances.use_this_build"), true).clicked()
             {

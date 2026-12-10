@@ -146,14 +146,16 @@ impl ArcticApp {
             .as_ref()
             .and_then(|id| names.iter().find(|(i, _)| i == id))
             .map_or(t!("settings.all_instances").to_owned(), |(_, n)| n.clone());
-        egui::ComboBox::from_id_salt("shot_filter")
-            .selected_text(current)
-            .show_ui(ui, |ui| {
+        widgets::combo(
+            ui,
+            egui::ComboBox::from_id_salt("shot_filter").selected_text(current),
+            |ui| {
                 ui.selectable_value(&mut self.shots.filter, None, t!("settings.all_instances"));
                 for (id, name) in names {
                     ui.selectable_value(&mut self.shots.filter, Some(id), name);
                 }
-            });
+            },
+        );
     }
 
     fn thumbnail(&mut self, ui: &mut egui::Ui, shot: &Shot) {

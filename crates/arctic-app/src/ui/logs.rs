@@ -272,9 +272,10 @@ impl ArcticApp {
             .and_then(|path| logbook::archive_label(path))
             .unwrap_or_else(|| current_label.to_owned());
         let mut selection = None;
-        egui::ComboBox::from_id_salt("launcher_run")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
+        widgets::combo(
+            ui,
+            egui::ComboBox::from_id_salt("launcher_run").selected_text(selected),
+            |ui| {
                 if ui
                     .selectable_label(archive.is_none(), current_label)
                     .clicked()
@@ -289,7 +290,8 @@ impl ArcticApp {
                         selection = Some(Some(path));
                     }
                 }
-            });
+            },
+        );
         match selection {
             Some(Some(path)) => self.view_launcher_archive(path),
             Some(None) => {

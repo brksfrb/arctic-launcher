@@ -241,12 +241,14 @@ impl ArcticApp {
     ) {
         let mut choice: Option<Option<String>> = None;
         let names = self.inst.packs.groups.names(kind);
-        egui::ComboBox::from_id_salt(("pack_group", &pack.file_name))
-            .selected_text(current.unwrap_or(t!("instances.group")))
-            .width(110.0)
-            // Only a click outside closes it: a click in the "New group…" field must not.
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show_ui(ui, |ui| {
+        widgets::combo(
+            ui,
+            egui::ComboBox::from_id_salt(("pack_group", &pack.file_name))
+                .selected_text(current.unwrap_or(t!("instances.group")))
+                .width(110.0)
+                // Only a click outside closes it: a click in the "New group…" field must not.
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
+            |ui| {
                 if ui
                     .selectable_label(current.is_none(), t!("instances.no_group"))
                     .clicked()
@@ -278,7 +280,8 @@ impl ArcticApp {
                     self.inst.packs.new_group.clear();
                     ui.close();
                 }
-            });
+            },
+        );
         if let Some(group) = choice {
             let mut groups = PackGroups::load(game_dir);
             groups.set(kind, &pack.file_name, group.as_deref());

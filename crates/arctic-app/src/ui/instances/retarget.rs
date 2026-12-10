@@ -78,15 +78,18 @@ impl ArcticApp {
             let mut choice = picked.clone();
             widgets::row(ui, |ui| {
                 ui.label(t!("instances.version"));
-                egui::ComboBox::from_id_salt(("retarget", &instance.id))
-                    .width(200.0)
-                    .height(320.0)
-                    .selected_text(&choice)
-                    .show_ui(ui, |ui| {
+                widgets::combo(
+                    ui,
+                    egui::ComboBox::from_id_salt(("retarget", &instance.id))
+                        .width(200.0)
+                        .height(320.0)
+                        .selected_text(&choice),
+                    |ui| {
                         for g in &games {
                             ui.selectable_value(&mut choice, g.clone(), g);
                         }
-                    });
+                    },
+                );
                 let busy = state.applying || matches!(state.check, Some((_, Load::Loading)));
                 if choice != current && !busy {
                     let label = if kind.is_some() {

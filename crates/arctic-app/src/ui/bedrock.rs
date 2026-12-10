@@ -216,17 +216,18 @@ impl ArcticApp {
             .player(self.bedrock.player.as_deref())
             .map_or_else(String::new, Player::label);
         let mut picked = None;
-        egui::ComboBox::from_id_salt("bedrock_player")
-            .selected_text(current)
-            .show_ui(ui, |ui| {
+        widgets::combo(
+            ui,
+            egui::ComboBox::from_id_salt("bedrock_player").selected_text(current),
+            |ui| {
                 for player in &scan.folders.players {
                     if ui.selectable_label(false, player.label()).clicked() {
                         picked = Some(player.id.clone());
                     }
                 }
-            })
-            .response
-            .on_hover_text("Each Xbox account that played here has its own worlds and servers.");
+            },
+        )
+        .on_hover_text("Each Xbox account that played here has its own worlds and servers.");
         if let Some(id) = picked {
             self.bedrock.player = Some(id);
             self.bedrock_forget_lists();
