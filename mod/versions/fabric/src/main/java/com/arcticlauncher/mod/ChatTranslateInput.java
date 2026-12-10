@@ -147,18 +147,32 @@ public final class ChatTranslateInput {
 
 	// ---- The translation in the wrapped lines -------------------------------------------------
 
+	/** A click or hover event of its own (the copy tag's "click to copy" hover is ours, not the server's). */
+	private static boolean keeps(Style style, ChatCopy.Data d) {
+		return style.getClickEvent() != null || style.getHoverEvent() != null && !(d != null && d.target);
+	}
+
+	private static int colorOf(Style style) {
+		//#if MC >= 1.16
+		return style.getColor() == null ? -1 : style.getColor().getValue();
+		//#else
+		return ChatTranslate.legacyColor(style.getColor());
+		//#endif
+	}
+
 	//#if MC >= 1.16
 	public static FormattedText apply(FormattedText message) {
-		if (!(message instanceof Component) || !ChatTranslate.active()) return message;
+		if (!(message instanceof Component) || !ChatTranslate.enabled()) return message;
 		Component c = (Component) message;
 		final List<ChatTranslate.Run<Style>> runs = new ArrayList<ChatTranslate.Run<Style>>();
 		final String[] text = {null};
 		c.visit((style, s) -> {
-			runs.add(new ChatTranslate.Run<Style>(s, style));
 			ChatCopy.Data d = ChatCopy.data(style);
+			runs.add(new ChatTranslate.Run<Style>(s, style, keeps(style, d), colorOf(style)));
 			if (text[0] == null && d != null && !d.stamp) text[0] = d.text;
 			return java.util.Optional.empty();
 		}, Style.EMPTY);
+		ChatTranslate.index(runs, text[0]);
 		List<ChatTranslate.Run<Style>> out = ChatTranslate.rewrite(runs, text[0]);
 		if (out == null) return message;
 		MutableComponent root = Compat.empty();
@@ -167,7 +181,7 @@ public final class ChatTranslateInput {
 	}
 	//#else
 	public static Component apply(Component message) {
-		if (!ChatTranslate.active()) return message;
+		if (!ChatTranslate.enabled()) return message;
 		List<ChatTranslate.Run<Style>> runs = new ArrayList<ChatTranslate.Run<Style>>();
 		String text = null;
 		for (Component part : message) {
@@ -176,9 +190,10 @@ public final class ChatTranslateInput {
 			Style style = part.getStyle().flatCopy();
 			ChatCopy.Data d = ChatCopy.data(part.getStyle());
 			((ChatCopy.Tagged) (Object) style).arctic$copyData(d);
-			runs.add(new ChatTranslate.Run<Style>(s, style));
+			runs.add(new ChatTranslate.Run<Style>(s, style, keeps(style, d), colorOf(style)));
 			if (text == null && d != null && !d.stamp) text = d.text;
 		}
+		ChatTranslate.index(runs, text);
 		List<ChatTranslate.Run<Style>> out = ChatTranslate.rewrite(runs, text);
 		if (out == null) return message;
 		Component root = Compat.empty();
