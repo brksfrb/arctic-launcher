@@ -57,6 +57,8 @@ pub struct Run {
     pub game_dir: PathBuf,
     pub log_file: Option<PathBuf>,
     pub started: SystemTime,
+    /// Launcher log lines logged before this launch began (see `logbook::lines_since`).
+    pub launcher_mark: u64,
     /// Game events that overtook their `Launched` event.
     early: Vec<GameEvent>,
     /// The crash, ready to send if the player agrees.
@@ -646,6 +648,7 @@ impl Runs {
             game_dir,
             log_file: None,
             started: SystemTime::now(),
+            launcher_mark: crate::logbook::total(),
             early: Vec::new(),
             crash_report: None,
             exit_diagnostics: ExitDiagnostics::default(),

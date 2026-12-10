@@ -334,6 +334,28 @@ fn civil_date(days: i64) -> (i64, i64, i64) {
     (year, month, day)
 }
 
+/// How many lines the launcher has logged so far (a mark for [`lines_since`]).
+pub fn total() -> u64 {
+    LOGBOOK
+        .get()
+        .and_then(|l| l.lines.lock().ok().map(|g| g.0))
+        .unwrap_or(0)
+}
+
+/// The launcher lines logged after `mark` (a value of [`total`]), as far as the buffer still has them.
+pub fn lines_since(mark: u64) -> Vec<String> {
+    let Some(Ok(guard)) = LOGBOOK.get().map(|l| l.lines.lock()) else {
+        return Vec::new();
+    };
+    let (total, lines) = &*guard;
+    let n = usize::try_from(total.saturating_sub(mark)).unwrap_or(usize::MAX);
+    lines
+        .iter()
+        .skip(lines.len().saturating_sub(n))
+        .map(|l| l.text.clone())
+        .collect()
+}
+
 /// Copy of the buffered launcher lines if anything was logged since
 /// `seen` (a count previously returned here); `None` when unchanged.
 pub fn snapshot_if_changed(seen: u64) -> Option<(u64, Vec<LogLine>)> {

@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft 需要你的 Microsoft 账户拥有 Xbox 个人资料（游戏标签），而此账户还没有。",
   "play.no_xbox_profile_steps": "请用同一个 Microsoft 账户登录一次 xbox.com，并完成游戏标签设置。然后回到这里重试。",
-  "play.open_xbox_com": "打开 xbox.com"
+  "play.open_xbox_com": "打开 xbox.com",
+  "play.the_game_never_started": "游戏从未启动",
+  "play.the_launcher_log_is_sent_instead": "没有游戏输出，因此改为发送这次启动的启动器日志。"
 }

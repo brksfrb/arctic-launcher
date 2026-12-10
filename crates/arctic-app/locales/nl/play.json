@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft heeft een Xbox-profiel (een gamertag) nodig op je Microsoft-account, en dit account heeft er nog geen.",
   "play.no_xbox_profile_steps": "Meld je één keer aan op xbox.com met hetzelfde Microsoft-account en rond de gamertag-instelling af. Kom daarna hier terug en probeer het opnieuw.",
-  "play.open_xbox_com": "xbox.com openen"
+  "play.open_xbox_com": "xbox.com openen",
+  "play.the_game_never_started": "De game is nooit gestart",
+  "play.the_launcher_log_is_sent_instead": "Er is geen game-uitvoer, dus het launcherlog van deze start wordt in plaats daarvan verzonden."
 }

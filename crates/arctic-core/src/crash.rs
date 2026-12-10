@@ -4511,6 +4511,40 @@ pub fn with_latest_log_tail(text: &str, game_dir: &Path, started: SystemTime) ->
     )
 }
 
+/// The log has something besides the launcher's own "──── Launching ... ────" header lines.
+/// Without it the game never produced output: it never started.
+pub fn has_game_output(text: &str) -> bool {
+    text.lines()
+        .map(str::trim)
+        .any(|l| !l.is_empty() && !l.starts_with("──── Launching "))
+}
+
+/// What "Send log" sends for a game run.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LogToSend {
+    /// The game's own log.
+    Game(String),
+    /// The game never started: the launcher's log of that launch attempt, with a note on top.
+    NeverStarted(String),
+    /// Nothing worth sending.
+    Nothing,
+}
+
+/// A game log with only the launch header (or nothing) shows the staff nothing about the game:
+/// the launcher's own lines from that launch attempt go instead, and the text says why.
+pub fn log_to_send(game_log: &str, launcher_lines: &[&str]) -> LogToSend {
+    if has_game_output(game_log) {
+        return LogToSend::Game(game_log.to_owned());
+    }
+    if launcher_lines.iter().all(|l| l.trim().is_empty()) {
+        return LogToSend::Nothing;
+    }
+    LogToSend::NeverStarted(format!(
+        "--- Arctic: the game never started (the log had only the launch header); this is the launcher log of that launch attempt ---\n{}",
+        launcher_lines.join("\n")
+    ))
+}
+
 /// A scrubbed log for staff, with repeated messages collapsed and both ends kept.
 pub fn scrubbed_shared_log(text: &str, max: usize) -> String {
     shared_log(text, max, &Own::this_pc())
@@ -8641,5 +8675,52 @@ mod native_tests {
         assert!(d.title.contains("voicechat"));
         assert!(d.detail.contains("bundled with voicechat"));
         assert!(native_diagnosis("exit code 1 (0x00000001)").is_none());
+    }
+
+    #[test]
+    fn a_log_with_only_the_launch_header_is_not_game_output() {
+        let header = "──── Launching Fabric 1.21 (1.21) as Steve ────";
+        assert!(!has_game_output(header));
+        assert!(!has_game_output(&format!("{header}\n\n  \n{header}\n")));
+        assert!(!has_game_output(""));
+        assert!(has_game_output(&format!(
+            "{header}\n[main/INFO]: Setting user"
+        )));
+    }
+
+    #[test]
+    fn a_header_only_log_sends_the_launcher_log_instead() {
+        let header = "──── Launching Fabric 1.21 (1.21) as Steve ────";
+        let launcher = [
+            "[1.00s] [INFO] checking files",
+            "[2.00s] [ERROR] java not found",
+        ];
+        match log_to_send(header, &launcher) {
+            LogToSend::NeverStarted(text) => {
+                assert!(text.contains("the game never started"));
+                assert!(text.ends_with("[2.00s] [ERROR] java not found"));
+                assert!(!text.contains("Launching"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_empty_log_sends_the_launcher_log_or_nothing() {
+        assert!(matches!(
+            log_to_send("", &["[1.00s] [INFO] x"]),
+            LogToSend::NeverStarted(_)
+        ));
+        assert_eq!(log_to_send("", &[]), LogToSend::Nothing);
+        assert_eq!(log_to_send("  \n", &["", " "]), LogToSend::Nothing);
+    }
+
+    #[test]
+    fn a_normal_log_is_sent_as_it_is() {
+        let log = "──── Launching Fabric 1.21 (1.21) as Steve ────\n[main/INFO]: Loading";
+        assert_eq!(
+            log_to_send(log, &["[1.00s] [INFO] x"]),
+            LogToSend::Game(log.to_owned())
+        );
     }
 }
