@@ -94,13 +94,15 @@ class PageMenuKeyTest {
 	}
 
 	@Test
-	void aTypingMenuKeyIsIgnoredWhileATextFieldHasTheKeyboard() {
+	void aTypingMenuKeyInsertsTextWhileATextFieldHasTheKeyboard() {
 		MenuKey.set("key.keyboard.m");
 		Probe page = new Probe();
 		page.build();
 		page.focusField();
 		calls.clear();
-		assertFalse(page.keyPressed(Keys.MENU, 0), "typing, not a shortcut");
+		assertFalse(page.keyPressed(Keys.MENU, 0));
+		assertTrue(page.charTyped('m'));
+		assertEquals("m", page.field.text());
 		assertEquals(0, page.menuKeys);
 		assertFalse(calls.contains("openPage") || calls.contains("openPageOver") || calls.contains("closePage"), calls.toString());
 	}

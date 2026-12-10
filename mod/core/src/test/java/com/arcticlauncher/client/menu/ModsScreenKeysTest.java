@@ -1,6 +1,7 @@
 package com.arcticlauncher.client.menu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.arcticlauncher.client.ArcticClient;
@@ -9,6 +10,7 @@ import com.arcticlauncher.client.MenuKey;
 import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.hud.Hud;
+import com.arcticlauncher.client.ui.KeyButton;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -33,6 +35,9 @@ class ModsScreenKeysTest {
 		field("platform").set(null, Proxy.newProxyInstance(Platform.class.getClassLoader(), new Class<?>[] {Platform.class},
 				(proxy, method, args) -> {
 					calls.add(method.getName());
+					if ("keyName".equals(method.getName())) {
+						return MenuKey.DEFAULT;
+					}
 					Class<?> t = method.getReturnType();
 					if (t == boolean.class) {
 						return "hasFeatures".equals(method.getName());
@@ -86,6 +91,32 @@ class ModsScreenKeysTest {
 		assertEquals(0, count("closePage"), calls.toString());
 		assertTrue(s.keyPressed(Keys.ESCAPE, 0));
 		assertEquals(1, count("closePage"), calls.toString());
+	}
+
+	@Test
+	void tabPageGivesTheMenuKeyToAListeningKeyButton() {
+		String[] binding = {KeyButton.UNBOUND};
+		KeyButton button = new KeyButton(new KeyButton.Binding() {
+			@Override public String get() { return binding[0]; }
+			@Override public void set(String key) { binding[0] = key; }
+		});
+		TabPage page = new TabPage(new MenuTab() {
+			@Override public String title() { return "Test"; }
+			@Override public String hint() { return ""; }
+			@Override public void build(Host host, int x, int top, int w, int bottom) {
+				host.add(button);
+				host.listenKeys(button);
+			}
+		});
+		page.init(854, 480);
+		assertTrue(button.click(0, 0, Keys.MOUSE_LEFT));
+		assertTrue(button.listening());
+		calls.clear();
+
+		assertTrue(page.keyPressed(Keys.MENU, 344));
+		assertEquals(MenuKey.DEFAULT, binding[0]);
+		assertFalse(button.listening());
+		assertEquals(0, count("closePage") + count("openPage") + count("openPageOver"));
 	}
 
 	private int count(String name) {
