@@ -873,5 +873,9 @@
   "mods.invert_vertical": "Інвертувати по вертикалі",
   "mods.invert_vertical_hint": "Лише Freelook: миша вгору — погляд униз, і навпаки.",
   "mods.invert_horizontal": "Інвертувати по горизонталі",
-  "mods.invert_horizontal_hint": "Лише Freelook: миша праворуч — погляд ліворуч, і навпаки."
+  "mods.invert_horizontal_hint": "Лише Freelook: миша праворуч — погляд ліворуч, і навпаки.",
+  "mods.potion_effects.hide": "Ефекти для приховування",
+  "mods.potion_effects.note": "Частинки зникають лише у ввімкнених тут ефектів. Решта лишається такою, як її малює гра.",
+  "mods.potion_effects.pick": "Вибір",
+  "mods.potion_effects.other": "Інші ефекти (з модів)"
 }

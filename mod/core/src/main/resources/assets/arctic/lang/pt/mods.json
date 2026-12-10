@@ -873,5 +873,9 @@
   "mods.invert_vertical": "Inverter vertical",
   "mods.invert_vertical_hint": "Só Freelook: mover o rato para cima olha para baixo e vice-versa.",
   "mods.invert_horizontal": "Inverter horizontal",
-  "mods.invert_horizontal_hint": "Só Freelook: mover o rato para a direita olha para a esquerda e vice-versa."
+  "mods.invert_horizontal_hint": "Só Freelook: mover o rato para a direita olha para a esquerda e vice-versa.",
+  "mods.potion_effects.hide": "Efeitos a ocultar",
+  "mods.potion_effects.note": "Só os efeitos ativados aqui perdem as partículas. Os outros ficam como o jogo os desenha.",
+  "mods.potion_effects.pick": "Escolher",
+  "mods.potion_effects.other": "Outros efeitos (de mods)"
 }

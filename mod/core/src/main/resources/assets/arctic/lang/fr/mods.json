@@ -873,5 +873,9 @@
   "mods.invert_vertical": "Inverser à la verticale",
   "mods.invert_vertical_hint": "Freelook uniquement : souris vers le haut = regard vers le bas, et inversement.",
   "mods.invert_horizontal": "Inverser à l'horizontale",
-  "mods.invert_horizontal_hint": "Freelook uniquement : souris vers la droite = regard vers la gauche, et inversement."
+  "mods.invert_horizontal_hint": "Freelook uniquement : souris vers la droite = regard vers la gauche, et inversement.",
+  "mods.potion_effects.hide": "Effets à masquer",
+  "mods.potion_effects.note": "Seuls les effets activés ici perdent leurs particules. Les autres restent comme le jeu les dessine.",
+  "mods.potion_effects.pick": "Choisir",
+  "mods.potion_effects.other": "Autres effets (des mods)"
 }

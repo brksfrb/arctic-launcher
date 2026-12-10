@@ -873,5 +873,9 @@
   "mods.invert_vertical": "Invert vertical",
   "mods.invert_vertical_hint": "Freelook only: moving the mouse up looks down, and the other way round.",
   "mods.invert_horizontal": "Invert horizontal",
-  "mods.invert_horizontal_hint": "Freelook only: moving the mouse right looks left, and the other way round."
+  "mods.invert_horizontal_hint": "Freelook only: moving the mouse right looks left, and the other way round.",
+  "mods.potion_effects.hide": "Effects to hide",
+  "mods.potion_effects.note": "Only the effects switched on here lose their swirl. The others stay as the game draws them.",
+  "mods.potion_effects.pick": "Pick",
+  "mods.potion_effects.other": "Other effects (from mods)"
 }
