@@ -25,6 +25,7 @@ mod game_defaults_options;
 pub mod gpu_preference;
 pub mod instances;
 pub mod java;
+pub mod jvm_stall;
 pub mod launch;
 pub mod loaders;
 pub mod migrate;

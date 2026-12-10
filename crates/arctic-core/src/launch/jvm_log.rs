@@ -1,0 +1,177 @@
+//! Safepoint and GC logging for game launches, so a whole-JVM stall leaves evidence.
+
+use std::path::Path;
+
+/// File name in the instance's `logs` folder (Java 8 and 9+ rotate it differently).
+pub const LOG_NAME: &str = "jvm-gc.log";
+
+/// Whether the player's own JVM arguments already configure GC or safepoint logging.
+fn user_configured(user_args: &[String]) -> bool {
+    user_args.iter().any(|arg| {
+        arg.starts_with("-Xlog")
+            || arg.starts_with("-Xloggc")
+            || arg == "-verbose:gc"
+            || arg.starts_with("-XX:Log")
+            || [
+                "PrintGC",
+                "PrintSafepoint",
+                "PrintApplicationStoppedTime",
+                "UseGCLogFileRotation",
+                "NumberOfGCLogFiles",
+                "GCLogFileSize",
+            ]
+            .iter()
+            .any(|flag| {
+                arg.strip_prefix("-XX:")
+                    .and_then(|rest| rest.strip_prefix(['+', '-']).or(Some(rest)))
+                    .is_some_and(|rest| rest.starts_with(flag))
+            })
+    })
+}
+
+/// JVM flags that write a small rotating safepoint/GC log to `logs_dir`. Empty when the Java
+/// version is unknown (a custom Java), when the player configured their own logging, or when
+/// the folder cannot be created.
+pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> Vec<String> {
+    let Some(major) = java_major else {
+        return Vec::new();
+    };
+    if user_configured(user_args) || std::fs::create_dir_all(logs_dir).is_err() {
+        return Vec::new();
+    }
+    let file = logs_dir.join(LOG_NAME);
+    let file = file.display();
+    if major >= 9 {
+        // Unified logging: pauses at info level only, three 5 MB files.
+        vec![format!(
+            "-Xlog:safepoint*=info,gc*=info:file={file}:time,uptime,level,tags:filecount=3,filesize=5m"
+        )]
+    } else {
+        // Java 8 has no safepoint log of its own; "application threads were stopped" covers it.
+        // PrintSafepointStatistics is left out: it writes to stdout and slows every safepoint.
+        vec![
+            format!("-Xloggc:{file}"),
+            "-XX:+PrintGCDetails".into(),
+            "-XX:+PrintGCDateStamps".into(),
+            "-XX:+PrintGCApplicationStoppedTime".into(),
+            "-XX:+UseGCLogFileRotation".into(),
+            "-XX:NumberOfGCLogFiles=3".into(),
+            "-XX:GCLogFileSize=5M".into(),
+        ]
+    }
+}
+
+/// The end of the newest GC log file this run wrote, as a report section (empty if none).
+pub fn report_section(
+    logs_dir: &Path,
+    since: std::time::SystemTime,
+    max_bytes: usize,
+) -> Option<String> {
+    let newest = std::fs::read_dir(logs_dir)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with(LOG_NAME))
+        .filter_map(|e| {
+            let meta = e.metadata().ok()?;
+            let modified = meta.modified().ok()?;
+            (meta.is_file() && modified >= since).then(|| (modified, e.path()))
+        })
+        .max_by_key(|(modified, _)| *modified)?
+        .1;
+    let bytes = std::fs::read(&newest).ok()?;
+    let mut start = bytes.len().saturating_sub(max_bytes);
+    // Begin on a line boundary.
+    if start > 0
+        && let Some(nl) = bytes[start..].iter().position(|&b| b == b'\n')
+    {
+        start += nl + 1;
+    }
+    let tail = String::from_utf8_lossy(&bytes[start..]);
+    let name = newest.file_name()?.to_string_lossy().into_owned();
+    Some(format!("---- logs/{name} (tail) ----\n{}", tail.trim_end()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir() -> tempfile::TempDir {
+        tempfile::tempdir().unwrap()
+    }
+
+    #[test]
+    fn java_9_plus_uses_one_rotating_unified_log() {
+        let tmp = dir();
+        for major in [9, 17, 21, 25] {
+            let args = flags(Some(major), tmp.path(), &[]);
+            assert_eq!(args.len(), 1);
+            assert!(args[0].starts_with("-Xlog:safepoint*=info,gc*=info:file="));
+            assert!(args[0].contains(LOG_NAME));
+            assert!(args[0].ends_with(":time,uptime,level,tags:filecount=3,filesize=5m"));
+        }
+    }
+
+    #[test]
+    fn java_8_uses_rotating_gc_log_flags() {
+        let tmp = dir();
+        let args = flags(Some(8), tmp.path(), &[]);
+        assert!(args[0].starts_with("-Xloggc:") && args[0].contains(LOG_NAME));
+        for want in [
+            "-XX:+PrintGCDetails",
+            "-XX:+PrintGCDateStamps",
+            "-XX:+PrintGCApplicationStoppedTime",
+            "-XX:+UseGCLogFileRotation",
+            "-XX:NumberOfGCLogFiles=3",
+            "-XX:GCLogFileSize=5M",
+        ] {
+            assert!(args.iter().any(|a| a == want), "{want}");
+        }
+        assert!(!args.iter().any(|a| a.starts_with("-Xlog:")));
+    }
+
+    #[test]
+    fn unknown_java_gets_no_flags() {
+        assert!(flags(None, dir().path(), &[]).is_empty());
+    }
+
+    #[test]
+    fn own_logging_arguments_win() {
+        let tmp = dir();
+        for own in [
+            "-Xlog:gc:file=x.log",
+            "-Xlog:disable",
+            "-Xloggc:gc.log",
+            "-verbose:gc",
+            "-XX:+PrintGCDetails",
+            "-XX:-PrintGCDateStamps",
+            "-XX:+UseGCLogFileRotation",
+            "-XX:GCLogFileSize=1M",
+            "-XX:+PrintSafepointStatistics",
+        ] {
+            for major in [8, 17] {
+                assert!(
+                    flags(Some(major), tmp.path(), &[own.to_owned()]).is_empty(),
+                    "{own} on Java {major}"
+                );
+            }
+        }
+        let unrelated = ["-XX:+UseG1GC".to_owned(), "-Xmx4G".to_owned()];
+        assert!(!flags(Some(17), tmp.path(), &unrelated).is_empty());
+    }
+
+    #[test]
+    fn report_section_takes_the_newest_file_tail_from_a_line_start() {
+        let tmp = dir();
+        let before = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+        assert!(report_section(tmp.path(), before, 100).is_none());
+        std::fs::write(
+            tmp.path().join("jvm-gc.log"),
+            "first line\nsecond line\nthird line\n",
+        )
+        .unwrap();
+        let section = report_section(tmp.path(), before, 20).unwrap();
+        assert_eq!(section, "---- logs/jvm-gc.log (tail) ----\nthird line");
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        assert!(report_section(tmp.path(), later, 100).is_none());
+    }
+}
