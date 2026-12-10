@@ -26,7 +26,8 @@ const DOT: f32 = 5.0;
 pub struct FriendsUi {
     view: Option<Outcome<FriendsView>>,
     /// Account the view is for.
-    account: Option<String>,
+    account: Option<(String, Option<String>)>,
+    generation: Option<arctic_core::arctic_account::Generation>,
     add_name: String,
     busy: bool,
     loading: bool,
@@ -51,9 +52,16 @@ impl ArcticApp {
             return;
         };
         let f = &mut self.friends;
-        if f.account.as_ref() != Some(&account.id) {
-            f.account = Some(account.id.clone());
+        let key = (account.id.clone(), account.arctic.clone());
+        if f.account.as_ref() != Some(&key)
+            || f.generation
+                .as_ref()
+                .is_none_or(|generation| !generation.is_current())
+        {
+            f.account = Some(key);
+            f.generation = Some(self.tasks.arctic_generation.clone());
             f.view = None;
+            f.loading = false;
             f.refreshed_at = None;
             f.seen_invites.clear();
         }
@@ -88,8 +96,13 @@ impl ArcticApp {
                 ui.label(RichText::new(t!("accounts.guests_have_no_friends")).color(p.muted));
                 ui.add_space(6.0);
                 if widgets::button(ui, p, None, t!("accounts.arctic_account"), true).clicked() {
-                    self.add_account =
-                        crate::app::AddAccount::Arctic(crate::ui::ArcticStep::SignIn);
+                    if self.arctic.info.is_some() {
+                        self.set_tab(crate::app::Tab::Accounts, ui.input(|input| input.time));
+                    } else {
+                        self.arctic.clear_form();
+                        self.add_account =
+                            crate::app::AddAccount::Arctic(crate::ui::ArcticStep::SignIn);
+                    }
                 }
             });
             return;
@@ -714,6 +727,19 @@ impl ArcticApp {
     }
 
     pub(crate) fn friends_overview(&self) -> Option<&Overview> {
+        if self
+            .friends
+            .generation
+            .as_ref()
+            .is_none_or(|generation| !generation.is_current())
+            || !self.accounts.active().is_some_and(|active| {
+                self.friends.account.as_ref().is_some_and(|(id, arctic)| {
+                    active.id == *id && active.arctic == *arctic && active.on_arctic()
+                })
+            })
+        {
+            return None;
+        }
         match &self.friends.view {
             Some(Ok((_, o))) => Some(o),
             _ => None,

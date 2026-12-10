@@ -28,7 +28,10 @@ pub enum ArcticEvent {
     IdentityRemoved(String, Outcome<()>),
     /// One of the account's instances was installed here: its name and the mods left out.
     CloudInstalled(Outcome<(String, Vec<String>)>),
-    SignedOut(Outcome<()>),
+    SignedOut {
+        saved: bool,
+        result: Outcome<()>,
+    },
 }
 
 /// A change to the signed-in account.
@@ -127,11 +130,10 @@ impl Tasks {
         });
     }
 
-    pub fn arctic_sign_out(&self, logout: Logout) {
-        // Revoke even if the UI has already moved to another profile.
+    pub fn arctic_sign_out(&self, logout: Logout, saved: bool) {
         self.run(move |t| {
             let result = logout.revoke(t.dirs()).map_err(|e| e.to_string());
-            t.arctic(ArcticEvent::SignedOut(result));
+            t.arctic(ArcticEvent::SignedOut { saved, result });
         });
     }
 
@@ -141,21 +143,14 @@ impl Tasks {
 
     pub fn arctic_remove_identity(&self, id: String) {
         self.run_arctic(move |t| {
-            let result = account::remove_identity(
-                t.dirs(),
-                &cosmetics::base_url(),
-                &t.arctic_generation,
-                &id,
-            )
-            .map_err(|e| e.to_string());
+            let result = t.with_arctic_session(|session| session.remove_identity(&id));
             t.arctic(ArcticEvent::IdentityRemoved(id, result));
         });
     }
 
     pub fn arctic_add_name(&self, name: String) {
         self.run_arctic(move |t| {
-            let result = account::add_name(t.dirs(), &cosmetics::base_url(), &name)
-                .map_err(|e| e.to_string());
+            let result = t.with_arctic_session(|session| session.add_name(&name));
             t.arctic(ArcticEvent::NameAdded(result));
         });
     }
@@ -165,49 +160,48 @@ impl Tasks {
     pub fn arctic_adopt(&self, local: Account) {
         self.run_arctic(move |t| {
             let id = local.id.clone();
-            let result = (|| {
+            let result = t.with_arctic_session(|session| {
                 let local = t.fresh_account(local)?;
-                let base = cosmetics::base_url();
-                let token = cosmetics::token_for(t.dirs(), &base, &local)?;
-                if !t.arctic_generation.is_current() {
-                    return Err(arctic_core::Error::Other(
-                        "the active session changed".into(),
-                    ));
-                }
-                account::adopt(t.dirs(), &base, &token)
-            })()
-            .map_err(|e| e.to_string());
+                let token = cosmetics::token_for(t.dirs(), &cosmetics::base_url(), &local)?;
+                session.adopt(&token)
+            });
             t.arctic(ArcticEvent::Adopted(id, result));
         });
     }
 
+    fn with_arctic_session<T>(
+        &self,
+        action: impl FnOnce(account::AccountSession<'_>) -> arctic_core::Result<T>,
+    ) -> Outcome<T> {
+        let base = cosmetics::base_url();
+        account::account_session(self.dirs(), &base, &self.arctic_generation)
+            .and_then(action)
+            .map_err(|e| e.to_string())
+    }
+
     pub fn arctic_change(&self, change: AccountChange) {
         self.run_arctic(move |t| {
-            let dirs = t.dirs();
-            let base = cosmetics::base_url();
-            let result = match change {
-                AccountChange::Password { old, new } => {
-                    account::change_password(dirs, &base, &old, &new)
-                        .map(|()| crate::t!("accounts.password_changed"))
-                }
-                AccountChange::Email { email, password } => {
-                    account::set_email(dirs, &base, &email, &password)
-                        .map(|()| crate::t!("accounts.code_sent_to_that_address"))
-                }
-                AccountChange::VerifyEmail(code) => account::verify_email(dirs, &base, &code)
+            let result = t.with_arctic_session(|session| match change {
+                AccountChange::Password { old, new } => session
+                    .change_password(&old, &new)
+                    .map(|()| crate::t!("accounts.password_changed")),
+                AccountChange::Email { email, password } => session
+                    .set_email(&email, &password)
+                    .map(|()| crate::t!("accounts.code_sent_to_that_address")),
+                AccountChange::VerifyEmail(code) => session
+                    .verify_email(&code)
                     .map(|()| crate::t!("accounts.recovery_address_confirmed")),
-                AccountChange::RemoveEmail { password } => {
-                    account::remove_email(dirs, &base, &password)
-                        .map(|()| crate::t!("accounts.recovery_address_removed"))
-                }
-                AccountChange::TotpEnable(code) => account::totp_enable(dirs, &base, &code)
+                AccountChange::RemoveEmail { password } => session
+                    .remove_email(&password)
+                    .map(|()| crate::t!("accounts.recovery_address_removed")),
+                AccountChange::TotpEnable(code) => session
+                    .totp_enable(&code)
                     .map(|()| crate::t!("accounts.two_step_sign_in_is_on")),
-                AccountChange::TotpDisable { password, code } => {
-                    account::totp_disable(dirs, &base, &password, &code)
-                        .map(|()| crate::t!("accounts.two_step_sign_in_is_off"))
-                }
+                AccountChange::TotpDisable { password, code } => session
+                    .totp_disable(&password, &code)
+                    .map(|()| crate::t!("accounts.two_step_sign_in_is_off")),
                 AccountChange::SharedLook { on, from } => {
-                    account::set_shared_look(dirs, &base, on, from.as_deref()).map(|()| {
+                    session.set_shared_look(on, from.as_deref()).map(|()| {
                         if on {
                             crate::t!("accounts.one_look_for_every_name")
                         } else {
@@ -215,18 +209,17 @@ impl Tasks {
                         }
                     })
                 }
-                AccountChange::SignOutOthers => account::sign_out_others(dirs, &base)
+                AccountChange::SignOutOthers => session
+                    .sign_out_others()
                     .map(|()| crate::t!("accounts.signed_out_everywhere_else")),
-            }
-            .map_err(|e| e.to_string());
+            });
             t.arctic(ArcticEvent::Changed(result));
         });
     }
 
     pub fn arctic_totp_setup(&self) {
         self.run_arctic(|t| {
-            let result =
-                account::totp_setup(t.dirs(), &cosmetics::base_url()).map_err(|e| e.to_string());
+            let result = t.with_arctic_session(|session| session.totp_setup());
             t.arctic(ArcticEvent::Totp(result));
         });
     }
@@ -234,7 +227,11 @@ impl Tasks {
     /// Sync settings and the instance list, as the Arctic account or, with none signed in, as
     /// the active Microsoft account.
     pub fn arctic_sync(&self, owner: SyncOwner, settings: Settings, active: Option<Account>) {
-        self.run_arctic(move |t| {
+        self.run(move |t| {
+            if !t.sync_generation.is_current() {
+                return;
+            }
+            let _content = t.content_lock();
             let base = cosmetics::base_url();
             let result = (|| {
                 let session = if let Some(session) = account::arctic_sync_session(t.dirs(), &base) {
@@ -251,19 +248,23 @@ impl Tasks {
                         "the active sync account changed".into(),
                     ));
                 }
-                account::sync_all(t.dirs(), &session, &t.arctic_generation, &settings)
+                account::sync_all(t.dirs(), &session, &t.sync_generation, &settings)
             })()
             .map_err(|e| e.to_string());
-            t.arctic(ArcticEvent::Synced(owner, Box::new(result)));
+            t.send(Event::Arctic(
+                t.sync_generation.clone(),
+                ArcticEvent::Synced(owner, Box::new(result)),
+            ));
         });
     }
 
     pub fn arctic_install_instance(&self, owner: SyncOwner, cloud: CloudInstance) {
-        self.run_arctic(move |t| {
+        self.run(move |t| {
+            let _content = t.content_lock();
             let result = account::install_cloud_instance(
                 t.dirs(),
                 &owner,
-                &t.arctic_generation,
+                &t.sync_generation,
                 &cloud,
                 &|_| {},
             )
@@ -274,7 +275,10 @@ impl Tasks {
                 )
             })
             .map_err(|e| e.to_string());
-            t.arctic(ArcticEvent::CloudInstalled(result));
+            t.send(Event::Arctic(
+                t.sync_generation.clone(),
+                ArcticEvent::CloudInstalled(result),
+            ));
         });
     }
 }

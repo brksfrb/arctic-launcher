@@ -115,6 +115,18 @@ mod tests {
     }
 
     #[test]
+    fn an_old_guest_link_is_repaired_when_the_arctic_account_is_unavailable() {
+        let mut store = super::super::AccountStore::default();
+        let mut linked = create("Pilot_02").unwrap();
+        linked.arctic = Some("0123456789ab8def0123456789abcdef".into());
+        store.upsert(linked);
+
+        assert!(store.release_arctic(|_| false));
+        assert!(store.accounts[0].guest);
+        assert!(!store.accounts[0].on_arctic());
+    }
+
+    #[test]
     fn create_trims() {
         let a = create("  Alex ").unwrap();
         assert_eq!(a.username, "Alex");

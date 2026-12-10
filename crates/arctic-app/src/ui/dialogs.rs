@@ -88,6 +88,9 @@ impl ArcticApp {
         if modal.should_close()
             && !(matches!(self.add_account, AddAccount::Arctic(_)) && self.arctic.busy)
         {
+            if matches!(self.add_account, AddAccount::Arctic(_)) {
+                self.arctic.clear_form();
+            }
             self.cancel_login();
             self.add_account = AddAccount::Closed;
         }
@@ -231,15 +234,33 @@ impl ArcticApp {
                 && let Ok(account) = offline::guest(&name)
             {
                 self.add_account = AddAccount::Closed;
-                self.toasts.push(
-                    Kind::Success,
-                    tf!("play.added", username = account.username),
-                    t!("accounts.guest_no_cosmetics_or_friends"),
-                );
-                self.accounts.upsert(account);
-                self.save_accounts();
+                self.add_guest(account);
             }
         });
+    }
+
+    #[cfg(feature = "offline-accounts")]
+    pub(crate) fn add_guest(&mut self, account: arctic_core::auth::Account) {
+        if self.accounts.accounts.iter().any(|existing| {
+            !existing.is_microsoft() && existing.uuid == account.uuid && existing.arctic.is_some()
+        }) {
+            self.toasts.push(
+                Kind::Info,
+                tf!(
+                    "accounts.is_in_your_arctic_account_now",
+                    name = account.username
+                ),
+                "",
+            );
+            return;
+        }
+        self.toasts.push(
+            Kind::Success,
+            tf!("play.added", username = account.username),
+            t!("accounts.guest_no_cosmetics_or_friends"),
+        );
+        self.accounts.upsert(account);
+        self.save_accounts();
     }
 
     fn microsoft_view(&mut self, ui: &mut egui::Ui) {

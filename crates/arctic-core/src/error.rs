@@ -37,8 +37,8 @@ pub enum Error {
     #[error("authentication failed: {0}")]
     Auth(String),
 
-    #[error("{0}")]
-    ArcticSignedOut(String),
+    #[error("the Arctic account session has ended")]
+    ArcticSignedOut,
 
     #[error("{0}")]
     NotConfigured(String),

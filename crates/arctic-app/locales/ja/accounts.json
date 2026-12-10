@@ -45,6 +45,7 @@
   "accounts.is_in_your_arctic_account_now": "{name} がArcticアカウントに入りました",
   "accounts.later": "あとで",
   "accounts.left_out": "除外: {mods}",
+  "accounts.manage_names_in_launcher": "Arcticアカウントの名前はランチャーで管理してください。",
   "accounts.move_in": "アカウントに移す",
   "accounts.move_in_explained": "フレンドとコスメはそのまま残ります。以降はどのPCでもArcticアカウントでサインインします。",
   "accounts.name_explained": "オフラインモードのサーバーで使う名前です。あとで追加できます。",

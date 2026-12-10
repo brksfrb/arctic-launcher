@@ -45,6 +45,7 @@
   "accounts.is_in_your_arctic_account_now": "{name} ya está en tu cuenta de Arctic",
   "accounts.later": "Más tarde",
   "accounts.left_out": "Se dejaron fuera: {mods}",
+  "accounts.manage_names_in_launcher": "Gestiona los nombres de tu cuenta de Arctic en el iniciador.",
   "accounts.move_in": "Pasar a la cuenta",
   "accounts.move_in_explained": "Conserva sus amigos y cosméticos. A partir de ahí inicia sesión con tu cuenta de Arctic en cualquier PC.",
   "accounts.name_explained": "El nombre con el que juegas en servidores en modo sin conexión. Puedes añadir más después.",

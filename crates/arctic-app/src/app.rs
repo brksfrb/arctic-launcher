@@ -665,7 +665,8 @@ impl ArcticApp {
             .unwrap_or_else(avatar::default_face)
     }
 
-    pub(crate) fn save_accounts(&mut self) {
+    pub(crate) fn save_accounts(&mut self) -> bool {
+        self.arctic_update_sync_owner();
         self.bridge.update(&self.accounts, &self.tasks);
         if let Err(e) = self.accounts.save(&self.dirs) {
             self.toasts.push(
@@ -673,7 +674,9 @@ impl ArcticApp {
                 t!("tasks.could_not_save_accounts"),
                 e.to_string(),
             );
+            return false;
         }
+        true
     }
 
     pub(crate) fn add_signed_in(&mut self, account: Account) {
@@ -1104,6 +1107,7 @@ impl ArcticApp {
                 && let Some(id) = self.accounts.find(query).map(|a| a.id.clone())
             {
                 self.accounts.set_active(&id);
+                self.arctic_update_sync_owner();
             }
             if let Some(request) = opts.launch_request() {
                 self.pending_launch = Some(request);
@@ -1299,8 +1303,14 @@ impl ArcticApp {
                     (*done, *total) = (p.bytes_done, p.bytes_total);
                 }
             }
-            Event::AccountRefreshed { previous, fresh } => {
-                if self.accounts.replace_refreshed(&previous, fresh) {
+            Event::AccountRefreshed {
+                profile,
+                previous,
+                fresh,
+            } => {
+                if self.dirs.profile_root() == profile
+                    && self.accounts.replace_refreshed(&previous, fresh)
+                {
                     self.save_accounts();
                 }
             }
@@ -1413,10 +1423,23 @@ impl ArcticApp {
             }
             Event::Arctic(generation, event) => {
                 if generation.is_current() {
-                    self.on_arctic(event, ctx);
+                    self.on_arctic(generation, event, ctx);
                 }
             }
-            Event::Friends(result) => self.on_friends(result),
+            Event::Friends {
+                generation,
+                account_id,
+                arctic_id,
+                result,
+            } => {
+                if generation.is_current()
+                    && self.accounts.active().is_some_and(|active| {
+                        active.id == account_id && active.arctic == arctic_id && active.on_arctic()
+                    })
+                {
+                    self.on_friends(result);
+                }
+            }
             Event::FriendDone(result) => self.on_friend_done(result),
             #[cfg(feature = "offline-accounts")]
             Event::RecoveryCode(result) => self.on_recovery_code(result),
@@ -1449,20 +1472,17 @@ impl ArcticApp {
                 self.login_from_game = true;
                 self.bridge.set_login_status("waiting", None, None);
             }
+            #[cfg(feature = "offline-accounts")]
             Event::AddOfflineFromGame(name) => {
                 // Outside an Arctic account a new offline name is a guest.
                 if let Ok(account) = arctic_core::auth::offline::guest(&name) {
-                    self.toasts.push(
-                        Kind::Success,
-                        tf!("tasks.added", username = account.username),
-                        "Guest, from the game",
-                    );
-                    self.accounts.upsert(account);
-                    self.save_accounts();
+                    self.add_guest(account);
                 }
             }
             Event::RemoveAccountFromGame(id) => {
-                if let Some(account) = self.accounts.accounts.iter().find(|a| a.id == id) {
+                if let Some(account) = self.accounts.accounts.iter().find(|a| a.id == id)
+                    && account.arctic.is_none()
+                {
                     self.toasts.push(
                         Kind::Info,
                         tf!("play.removed", username = account.username),

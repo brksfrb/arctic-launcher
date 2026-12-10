@@ -10,7 +10,7 @@
 //! memory, Java, window or device choices), and the list of instances with their Modrinth mods, so
 //! they can be installed again elsewhere. Worlds and game files are never uploaded.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,15 +20,18 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
+use crate::error::IoContext;
 use crate::instances::{self, Instance, InstanceIcon, Loader};
 use crate::net::agent;
 use crate::secret::Secret;
 use crate::settings::Settings;
-use crate::storage::{DataDirs, load_json, save_json};
+use crate::storage::{DataDirs, save_json, write_atomic};
 use crate::{Error, Result};
 
 const FILE: &str = "arctic-account.json";
 const MAX_BYTES: u64 = 1024 * 1024;
+const MAX_SYNC_BYTES: usize = 256 * 1024;
+const CLOUD_ORIGIN: &str = "arctic-sync-owner.json";
 
 /// One of the account's names or attached accounts, as the server lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,6 +81,10 @@ struct Stored {
     /// The old, unscoped sync fields are ignored when reading an older file.
     sync_accounts: BTreeMap<String, BTreeMap<String, OwnerSync>>,
     settings_owner: Option<SyncOwner>,
+    /// Portable settings from before this profile was first used for cloud sync.
+    settings_seed: Option<Value>,
+    /// Old offline keys stay disabled after a legacy name moves into an account.
+    moved_legacy_names: BTreeMap<String, BTreeSet<String>>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -94,7 +101,10 @@ fn path(dirs: &DataDirs) -> PathBuf {
 
 enum SessionOverride {
     Temporary(Box<SignedIn>),
-    Cleared(Option<String>),
+    Cleared {
+        error: Option<String>,
+        moved_legacy_names: BTreeMap<String, BTreeSet<String>>,
+    },
 }
 
 /// Serializes storage changes and keeps sessions that couldn't be persisted.
@@ -135,7 +145,24 @@ impl Generation {
 }
 
 fn load(dirs: &DataDirs) -> Stored {
-    load_json(&path(dirs)).ok().flatten().unwrap_or_default()
+    // Recovering an older copy could resurrect a session cleared by sign-out.
+    std::fs::read(path(dirs))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn write(dirs: &DataDirs, stored: &Stored) -> Result<()> {
+    write_atomic(&path(dirs), &serde_json::to_vec_pretty(stored)?)
+}
+
+fn remove_session_backup(dirs: &DataDirs) -> Result<()> {
+    let backup = dirs.profile_root().join(format!("{FILE}.bak"));
+    match std::fs::remove_file(&backup) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(Error::io(backup, e)),
+    }
 }
 
 fn read(dirs: &DataDirs, overrides: &BTreeMap<PathBuf, SessionOverride>) -> Stored {
@@ -146,9 +173,12 @@ fn read(dirs: &DataDirs, overrides: &BTreeMap<PathBuf, SessionOverride>) -> Stor
             stored.server = signed_in.base.clone();
             stored.info = Some(signed_in.info.clone());
         }
-        Some(SessionOverride::Cleared(_)) => {
+        Some(SessionOverride::Cleared {
+            moved_legacy_names, ..
+        }) => {
             stored.session = None;
             stored.info = None;
+            stored.moved_legacy_names = moved_legacy_names.clone();
         }
         None => {}
     }
@@ -164,7 +194,7 @@ fn save(
     if overrides.contains_key(&file) {
         stored.session = None;
     }
-    save_json(&file, &stored)
+    write(dirs, &stored)
 }
 
 impl Stored {
@@ -173,6 +203,21 @@ impl Stored {
             .then(|| self.session.as_ref().map(Secret::reveal))
             .flatten()
             .filter(|t| !t.is_empty())
+    }
+
+    fn remember_moved_names(&mut self) {
+        if let Some(info) = &self.info {
+            let names = self
+                .moved_legacy_names
+                .entry(self.server.clone())
+                .or_default();
+            names.extend(
+                info.identities
+                    .iter()
+                    .filter(|identity| identity.kind == "legacy")
+                    .map(|identity| identity.id.clone()),
+            );
+        }
     }
 }
 
@@ -183,21 +228,17 @@ pub fn signed_in(dirs: &DataDirs, base: &str) -> Option<AccountInfo> {
     stored.info
 }
 
+#[cfg(test)]
 fn session(dirs: &DataDirs, base: &str) -> Result<Zeroizing<String>> {
     read(dirs, &held())
         .token(base)
-        .ok_or_else(|| Error::Auth("sign in to your Arctic account first".into()))
-}
-
-#[cfg(any(feature = "offline-accounts", test))]
-pub(crate) fn has_session(dirs: &DataDirs, base: &str) -> bool {
-    session(dirs, base).is_ok()
+        .ok_or(Error::ArcticSignedOut)
 }
 
 /// Whether this profile's session was cleared during this run, with a local save error if any.
 pub fn cleared_session(dirs: &DataDirs) -> Option<Result<()>> {
     match held().get(&path(dirs)) {
-        Some(SessionOverride::Cleared(error)) => Some(match error {
+        Some(SessionOverride::Cleared { error, .. }) => Some(match error {
             Some(error) => Err(Error::Other(error.clone())),
             None => Ok(()),
         }),
@@ -210,13 +251,18 @@ fn clear_session(
     overrides: &mut BTreeMap<PathBuf, SessionOverride>,
     mut stored: Stored,
 ) -> Result<()> {
+    stored.remember_moved_names();
     stored.session = None;
     stored.info = None;
     let file = path(dirs);
-    let saved = save_json(&file, &stored);
+    let saved = write(dirs, &stored);
+    let saved = saved.and(remove_session_backup(dirs));
     overrides.insert(
         file,
-        SessionOverride::Cleared(saved.as_ref().err().map(ToString::to_string)),
+        SessionOverride::Cleared {
+            error: saved.as_ref().err().map(ToString::to_string),
+            moved_legacy_names: stored.moved_legacy_names,
+        },
     );
     saved
 }
@@ -238,12 +284,12 @@ fn request(
     body: Option<Value>,
 ) -> Result<std::result::Result<(u16, Value), Refusal>> {
     let a = agent();
-    let auth = token.map(|t| format!("Bearer {t}")).unwrap_or_default();
+    let auth = token.map(|t| Zeroizing::new(format!("Bearer {t}")));
     macro_rules! with_auth {
         ($req:expr) => {{
             let req = $req;
-            let req = if token.is_some() {
-                req.header("Authorization", &auth)
+            let req = if let Some(auth) = &auth {
+                req.header("Authorization", auth.as_str())
             } else {
                 req
             };
@@ -298,9 +344,9 @@ fn bearer_request(
     body: Option<Value>,
 ) -> Result<std::result::Result<(u16, Value), Refusal>> {
     match request(method, url, Some(token), body)? {
-        Err(r) if r.code == "signed_out" => {
+        Err(r) if r.status == 401 && r.code == "signed_out" => {
             invalidate(dirs, base, token);
-            Err(Error::ArcticSignedOut(r.message))
+            Err(Error::ArcticSignedOut)
         }
         other => Ok(other),
     }
@@ -316,17 +362,69 @@ fn invalidate(dirs: &DataDirs, base: &str, rejected: &str) {
     }
 }
 
-fn authed(
+/// Bind account work to the bearer that was active when the job started.
+pub struct AccountSession<'a> {
+    dirs: &'a DataDirs,
+    base: &'a str,
+    generation: &'a Generation,
+    token: Zeroizing<String>,
+}
+
+pub fn account_session<'a>(
+    dirs: &'a DataDirs,
+    base: &'a str,
+    generation: &'a Generation,
+) -> Result<AccountSession<'a>> {
+    let overrides = held();
+    generation.check()?;
+    let token = read(dirs, &overrides)
+        .token(base)
+        .ok_or(Error::ArcticSignedOut)?;
+    Ok(AccountSession {
+        dirs,
+        base,
+        generation,
+        token,
+    })
+}
+
+fn check_bearer(
     dirs: &DataDirs,
     base: &str,
-    method: &str,
-    path: &str,
-    body: Option<Value>,
-) -> Result<Value> {
-    let token = session(dirs, base)?;
-    bearer_request(dirs, &format!("{base}{path}"), base, &token, method, body)?
-        .map(|(_, value)| value)
+    token: &str,
+    overrides: &BTreeMap<PathBuf, SessionOverride>,
+) -> Result<()> {
+    if read(dirs, overrides)
+        .token(base)
+        .is_some_and(|active| active.as_str() == token)
+    {
+        Ok(())
+    } else {
+        Err(Error::ArcticSignedOut)
+    }
+}
+
+impl AccountSession<'_> {
+    fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<(u16, Value)> {
+        {
+            let overrides = held();
+            self.generation.check()?;
+            check_bearer(self.dirs, self.base, &self.token, &overrides)?;
+        }
+        bearer_request(
+            self.dirs,
+            &format!("{}{path}", self.base),
+            self.base,
+            &self.token,
+            method,
+            body,
+        )?
         .map_err(refused)
+    }
+
+    fn json(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
+        self.request(method, path, body).map(|(_, value)| value)
+    }
 }
 
 fn device_name() -> String {
@@ -349,8 +447,7 @@ impl SignedIn {
             .as_str()
             .filter(|token| !token.is_empty())
             .ok_or_else(|| Error::Other("the server sent no session".into()))?;
-        let info = serde_json::from_value(answer["account"].clone())
-            .map_err(|e| Error::Other(format!("unreadable account: {e}")))?;
+        let info = account_info(answer["account"].clone())?;
         Ok(Self {
             token: Secret::new(token),
             base: base.to_owned(),
@@ -362,18 +459,20 @@ impl SignedIn {
     pub fn remember(&self, dirs: &DataDirs) -> Result<bool> {
         let mut overrides = held();
         let file = path(dirs);
-        let mut stored = load(dirs);
+        let mut stored = read(dirs, &overrides);
+        stored.remember_moved_names();
         let remember = !self.token.unsaveable();
         stored.session = remember.then(|| self.token.clone());
         stored.server = self.base.clone();
         stored.info = Some(self.info.clone());
-        let saved = save_json(&file, &stored);
+        let saved = write(dirs, &stored);
         if remember {
             saved?;
             overrides.remove(&file);
         } else {
-            if let Err(e) = saved {
-                log::warn!("couldn't save Arctic account information: {e}");
+            // An old session must not come back on restart when the replacement is temporary.
+            if load(dirs).token(&self.base).is_some() {
+                saved?;
             }
             overrides.insert(file, SessionOverride::Temporary(Box::new(self.clone())));
         }
@@ -397,6 +496,13 @@ fn registration_body(
         body["owner_code"] = json!(code);
     }
     body
+}
+
+fn account_info(value: Value) -> Result<AccountInfo> {
+    serde_json::from_value::<AccountInfo>(value)
+        .ok()
+        .filter(|info| !info.id.is_empty() && !info.login.is_empty())
+        .ok_or_else(|| Error::Other("the server sent unreadable Arctic account information".into()))
 }
 
 pub fn register(
@@ -494,20 +600,9 @@ pub fn reset_finish(base: &str, login: &str, code: &str, password: &str) -> Resu
 
 /// The account as the server has it now (also refreshes what is kept on this PC).
 pub fn refresh(dirs: &DataDirs, base: &str, generation: &Generation) -> Result<AccountInfo> {
-    let token = session(dirs, base)?;
-    let value = bearer_request(
-        dirs,
-        &format!("{base}/v1/account"),
-        base,
-        &token,
-        "GET",
-        None,
-    )?
-    .map_err(refused)?
-    .1;
-    let info: AccountInfo = serde_json::from_value(value)
-        .map_err(|e| Error::Other(format!("unreadable account: {e}")))?;
-    update_info(dirs, base, &token, generation, |cached| {
+    let session = account_session(dirs, base, generation)?;
+    let info = account_info(session.json("GET", "/v1/account", None)?)?;
+    update_info(dirs, base, &session.token, generation, |cached| {
         *cached = info.clone()
     })?;
     Ok(info)
@@ -523,7 +618,7 @@ fn update_info(
     let mut overrides = held();
     generation.check()?;
     let mut stored = read(dirs, &overrides);
-    if !stored.token(base).is_some_and(|t| t.as_str() == token) {
+    if stored.token(base).is_none_or(|t| t.as_str() != token) {
         return Err(Error::Auth("the Arctic session changed".into()));
     }
     if let Some(info) = &mut stored.info {
@@ -551,7 +646,9 @@ pub fn begin_sign_out(dirs: &DataDirs, base: &str) -> (Logout, Result<()>) {
         identities: stored
             .info
             .iter()
-            .flat_map(|i| i.identities.iter().map(|n| n.id.clone()))
+            .flat_map(|i| &i.identities)
+            .filter(|identity| identity.kind != "microsoft")
+            .map(|identity| identity.id.clone())
             .collect(),
     };
     (logout, clear_session(dirs, &mut overrides, stored))
@@ -569,126 +666,177 @@ impl Logout {
             Some(&token),
             None,
         )? {
-            Ok(_) => Ok(()),
-            Err(r) if r.code == "signed_out" => Ok(()),
+            Ok((204, _)) => {}
+            Err(r) if r.status == 401 && r.code == "signed_out" => return Ok(()),
+            Ok((status, _)) => {
+                return Err(Error::Other(format!(
+                    "The Arctic server returned {status}."
+                )));
+            }
+            Err(r) => return Err(refused(r)),
+        }
+        // Some server versions acknowledge logout even when the session store failed.
+        match request(
+            "GET",
+            &format!("{}/v1/account", self.base),
+            Some(&token),
+            None,
+        )? {
+            Err(r) if r.status == 401 && r.code == "signed_out" => Ok(()),
             Err(r) => Err(refused(r)),
+            Ok(_) => Err(Error::Other("the server session is still active".into())),
         }
     }
 }
 
-pub fn sign_out_others(dirs: &DataDirs, base: &str) -> Result<()> {
-    authed(dirs, base, "POST", "/v1/account/logout-others", None).map(drop)
-}
-
-pub fn change_password(dirs: &DataDirs, base: &str, old: &str, new: &str) -> Result<()> {
-    let body = json!({ "old": old, "new": new });
-    authed(dirs, base, "POST", "/v1/account/password", Some(body)).map(drop)
-}
-
-/// Set the recovery address: a code is mailed to it and [`verify_email`] confirms it.
-pub fn set_email(dirs: &DataDirs, base: &str, email: &str, password: &str) -> Result<()> {
-    let body = json!({ "email": email.trim(), "password": password });
-    authed(dirs, base, "POST", "/v1/account/email", Some(body)).map(drop)
-}
-
-pub fn verify_email(dirs: &DataDirs, base: &str, code: &str) -> Result<()> {
-    let body = json!({ "code": code.trim() });
-    authed(dirs, base, "POST", "/v1/account/email/verify", Some(body)).map(drop)
-}
-
-pub fn remove_email(dirs: &DataDirs, base: &str, password: &str) -> Result<()> {
-    let body = json!({ "password": password });
-    authed(dirs, base, "POST", "/v1/account/email/remove", Some(body)).map(drop)
-}
-
 /// Start two-step sign-in: the secret to type (or scan as `uri`) into an authenticator app.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Deserialize)]
 pub struct TotpSetup {
     pub secret: String,
     pub uri: String,
 }
 
-pub fn totp_setup(dirs: &DataDirs, base: &str) -> Result<TotpSetup> {
-    serde_json::from_value(authed(dirs, base, "POST", "/v1/account/totp/setup", None)?)
-        .map_err(|e| Error::Other(format!("unreadable answer: {e}")))
-}
+impl AccountSession<'_> {
+    pub fn sign_out_others(&self) -> Result<()> {
+        self.request("POST", "/v1/account/logout-others", None)
+            .map(drop)
+    }
 
-pub fn totp_enable(dirs: &DataDirs, base: &str, code: &str) -> Result<()> {
-    let body = json!({ "code": code.trim() });
-    authed(dirs, base, "POST", "/v1/account/totp/enable", Some(body)).map(drop)
-}
+    pub fn change_password(&self, old: &str, new: &str) -> Result<()> {
+        let body = json!({ "old": old, "new": new });
+        self.request("POST", "/v1/account/password", Some(body))
+            .map(drop)
+    }
 
-pub fn totp_disable(dirs: &DataDirs, base: &str, password: &str, code: &str) -> Result<()> {
-    let body = json!({ "password": password, "code": code.trim() });
-    authed(dirs, base, "POST", "/v1/account/totp/disable", Some(body)).map(drop)
-}
+    /// Set the recovery address and request a code to confirm it.
+    pub fn set_email(&self, email: &str, password: &str) -> Result<()> {
+        let body = json!({ "email": email.trim(), "password": password });
+        self.request("POST", "/v1/account/email", Some(body))
+            .map(drop)
+    }
 
-/// One look for every offline name in the account (`from`: the name whose look the others take).
-pub fn set_shared_look(dirs: &DataDirs, base: &str, on: bool, from: Option<&str>) -> Result<()> {
-    let body = json!({ "on": on, "from": from });
-    authed(dirs, base, "POST", "/v1/account/shared-look", Some(body)).map(drop)
-}
+    pub fn verify_email(&self, code: &str) -> Result<()> {
+        let body = json!({ "code": code.trim() });
+        self.request("POST", "/v1/account/email/verify", Some(body))
+            .map(drop)
+    }
 
-/// A new in-game name inside the account.
-pub fn add_name(dirs: &DataDirs, base: &str, name: &str) -> Result<Identity> {
-    let body = json!({ "name": name.trim() });
-    serde_json::from_value(authed(
-        dirs,
-        base,
-        "POST",
-        "/v1/account/identities",
-        Some(body),
-    )?)
-    .map_err(|e| Error::Other(format!("unreadable answer: {e}")))
-}
+    pub fn remove_email(&self, password: &str) -> Result<()> {
+        let body = json!({ "password": password });
+        self.request("POST", "/v1/account/email/remove", Some(body))
+            .map(drop)
+    }
 
-/// Move an old offline name into the account (with its friends and look), or attach a Microsoft
-/// account. `token` is that account's own cosmetics token: the proof that it is this player's.
-pub fn adopt(dirs: &DataDirs, base: &str, token: &str) -> Result<Identity> {
-    let body = json!({ "token": token });
-    serde_json::from_value(authed(
-        dirs,
-        base,
-        "POST",
-        "/v1/account/identities/adopt",
-        Some(body),
-    )?)
-    .map_err(|e| Error::Other(format!("unreadable answer: {e}")))
-}
+    pub fn totp_setup(&self) -> Result<TotpSetup> {
+        serde_json::from_value(self.json("POST", "/v1/account/totp/setup", None)?)
+            .map_err(|_| Error::Other("the server sent an unreadable authenticator setup".into()))
+    }
 
-pub fn remove_identity(
-    dirs: &DataDirs,
-    base: &str,
-    generation: &Generation,
-    id: &str,
-) -> Result<()> {
-    let token = session(dirs, base)?;
-    let url = format!("{base}/v1/account/identities/{}", hex_only(id));
-    match bearer_request(dirs, &url, base, &token, "DELETE", None)? {
-        Ok((204, _)) => {
-            if let Err(e) = update_info(dirs, base, &token, generation, |info| {
-                info.identities.retain(|identity| identity.id != id);
-            }) {
-                log::warn!("couldn't update the saved list of Arctic identities: {e}");
-            }
-            Ok(())
+    pub fn totp_enable(&self, code: &str) -> Result<()> {
+        let body = json!({ "code": code.trim() });
+        self.request("POST", "/v1/account/totp/enable", Some(body))
+            .map(drop)
+    }
+
+    pub fn totp_disable(&self, password: &str, code: &str) -> Result<()> {
+        let body = json!({ "password": password, "code": code.trim() });
+        self.request("POST", "/v1/account/totp/disable", Some(body))
+            .map(drop)
+    }
+
+    /// One look for every offline name in the account (`from`: the name whose look the others take).
+    pub fn set_shared_look(&self, on: bool, from: Option<&str>) -> Result<()> {
+        let body = json!({ "on": on, "from": from });
+        self.request("POST", "/v1/account/shared-look", Some(body))
+            .map(drop)
+    }
+
+    pub fn add_name(&self, name: &str) -> Result<Identity> {
+        self.record_identity("/v1/account/identities", json!({ "name": name.trim() }))
+    }
+
+    /// Move an old name or attach a Microsoft account using that player's own cosmetics proof.
+    pub fn adopt(&self, token: &str) -> Result<Identity> {
+        self.record_identity("/v1/account/identities/adopt", json!({ "token": token }))
+    }
+
+    fn record_identity(&self, path: &str, body: Value) -> Result<Identity> {
+        let identity: Identity = serde_json::from_value(self.json("POST", path, Some(body))?)
+            .map_err(|_| Error::Other("the server sent an unreadable Arctic identity".into()))?;
+        self.update_identities(|identities| {
+            identities.retain(|known| known.id != identity.id);
+            identities.push(identity.clone());
+        });
+        Ok(identity)
+    }
+
+    pub fn remove_identity(&self, id: &str) -> Result<()> {
+        let id = identity_id(id)?;
+        let (status, _) = self.request("DELETE", &format!("/v1/account/identities/{id}"), None)?;
+        if status != 204 {
+            return Err(Error::Other(format!(
+                "The Arctic server returned {status}."
+            )));
         }
-        Ok((status, _)) => Err(Error::Other(format!(
-            "The Arctic server returned {status}."
-        ))),
-        Err(r) => Err(refused(r)),
+        self.update_identities(|identities| identities.retain(|identity| identity.id != id));
+        crate::cosmetics::forget_arctic_tokens(self.dirs, self.base, &[id.to_owned()]);
+        Ok(())
+    }
+
+    fn update_identities(&self, change: impl FnOnce(&mut Vec<Identity>)) {
+        if let Err(e) = update_info(self.dirs, self.base, &self.token, self.generation, |info| {
+            change(&mut info.identities);
+        }) {
+            log::warn!("couldn't update the saved list of Arctic identities: {e}");
+        }
     }
 }
 
-fn hex_only(id: &str) -> String {
-    id.chars().filter(char::is_ascii_hexdigit).collect()
+fn identity_id(id: &str) -> Result<&str> {
+    if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(id)
+    } else {
+        Err(Error::Other("invalid Arctic identity id".into()))
+    }
+}
+
+#[cfg(any(feature = "offline-accounts", test))]
+pub(crate) fn legacy_name_moved(dirs: &DataDirs, base: &str, id: &str) -> bool {
+    let mut stored = read(dirs, &held());
+    stored.remember_moved_names();
+    stored
+        .moved_legacy_names
+        .get(base)
+        .is_some_and(|ids| ids.contains(id))
+}
+
+#[cfg(any(feature = "offline-accounts", test))]
+pub(crate) fn identity_bearer(dirs: &DataDirs, base: &str, id: &str) -> Result<Zeroizing<String>> {
+    let stored = read(dirs, &held());
+    let token = stored.token(base).ok_or(Error::ArcticSignedOut)?;
+    if stored
+        .info
+        .is_some_and(|info| info.identities.iter().any(|identity| identity.id == id))
+    {
+        Ok(token)
+    } else {
+        Err(Error::Auth(
+            "this name is not in the signed-in Arctic account".into(),
+        ))
+    }
 }
 
 /// The cosmetics token for one of the account's names: `(token, expires)`.
 #[cfg(any(feature = "offline-accounts", test))]
-pub(crate) fn identity_session(dirs: &DataDirs, base: &str, id: &str) -> Result<(String, u64)> {
-    let path = format!("/v1/account/identities/{}/session", hex_only(id));
-    let answer = authed(dirs, base, "POST", &path, None)?;
+pub(crate) fn identity_session(
+    dirs: &DataDirs,
+    base: &str,
+    id: &str,
+    bearer: &str,
+) -> Result<(String, u64)> {
+    let id = identity_id(id)?;
+    let url = format!("{base}/v1/account/identities/{id}/session");
+    let (_, answer) = bearer_request(dirs, &url, base, bearer, "POST", None)?.map_err(refused)?;
     match (answer["token"].as_str(), answer["expires"].as_u64()) {
         (Some(token), Some(expires)) => Ok((token.to_owned(), expires)),
         _ => Err(Error::Other("the server sent no session".into())),
@@ -832,15 +980,24 @@ pub struct CloudInstance {
 ///
 /// The second list holds the ids of instances whose mods couldn't be read: they are left out of
 /// the first (an empty mod list would wipe the account's) and must be kept as the account has them.
-pub fn local_instances(dirs: &DataDirs) -> Result<(Vec<CloudInstance>, Vec<String>)> {
+fn local_instances(
+    dirs: &DataDirs,
+    owner: &SyncOwner,
+) -> Result<(Vec<CloudInstance>, Vec<String>)> {
     let mut out = Vec::new();
     let mut unreadable = Vec::new();
     for instance in instances::list_custom(dirs)? {
         if instance.builtin || instance.version.is_none() {
             continue;
         }
+        let folder = dirs.instance_dir(&instance.id);
+        if crate::storage::load_json::<SyncOwner>(&folder.join(CLOUD_ORIGIN))?
+            .is_some_and(|origin| origin != *owner)
+        {
+            continue;
+        }
         let mods_dir = instance.game_dir(dirs).join("mods");
-        let index = crate::mods::index_path(&dirs.instance_dir(&instance.id));
+        let index = crate::mods::index_path(&folder);
         let files = match crate::mods::list(&mods_dir, &index) {
             Ok(files) => files,
             Err(e) => {
@@ -952,21 +1109,46 @@ impl SyncOwner {
             .or_default()
     }
 
+    fn check_account(&self, stored: &Stored) -> Result<()> {
+        if let Some(id) = self.id.strip_prefix("arctic:")
+            && (stored.info.as_ref().is_none_or(|info| info.id != id)
+                || stored.token(&self.base).is_none())
+        {
+            return Err(Error::ArcticSignedOut);
+        }
+        Ok(())
+    }
+
     fn mark_settings(
         &self,
         dirs: &DataDirs,
         generation: &Generation,
         version: i64,
         hash: String,
+        original: &Settings,
     ) -> Result<()> {
         let overrides = held();
         generation.check()?;
         let mut stored = read(dirs, &overrides);
-        let state = &mut self.entry(&mut stored).settings;
+        self.check_account(&stored)?;
+        self.record_settings(&mut stored, version, hash, original);
+        save(dirs, stored, &overrides)
+    }
+
+    fn record_settings(
+        &self,
+        stored: &mut Stored,
+        version: i64,
+        hash: String,
+        original: &Settings,
+    ) {
+        if stored.settings_owner.is_none() {
+            stored.settings_seed = Some(synced_settings(original));
+        }
+        let state = &mut self.entry(stored).settings;
         state.version = version;
         state.hash = hash;
         stored.settings_owner = Some(self.clone());
-        save(dirs, stored, &overrides)
     }
 
     fn update_instances(
@@ -978,6 +1160,7 @@ impl SyncOwner {
         let overrides = held();
         generation.check()?;
         let mut stored = read(dirs, &overrides);
+        self.check_account(&stored)?;
         change(self.entry(&mut stored));
         save(dirs, stored, &overrides)
     }
@@ -1005,6 +1188,7 @@ pub fn sync_owner(
 pub struct SyncSession {
     pub owner: SyncOwner,
     token: Zeroizing<String>,
+    arctic: bool,
 }
 
 /// Prefer the Arctic session before looking up or refreshing a Microsoft bearer.
@@ -1013,6 +1197,7 @@ pub fn arctic_sync_session(dirs: &DataDirs, base: &str) -> Option<SyncSession> {
     Some(SyncSession {
         token: stored.token(base)?,
         owner: SyncOwner::arctic(base, &stored.info?.id),
+        arctic: true,
     })
 }
 
@@ -1024,6 +1209,7 @@ pub fn microsoft_sync_session(
     Ok(SyncSession {
         token: Zeroizing::new(crate::cosmetics::token_for(dirs, base, account)?),
         owner: SyncOwner::microsoft(base, account),
+        arctic: false,
     })
 }
 
@@ -1039,6 +1225,15 @@ fn sync_refused(r: Refusal) -> Error {
 }
 
 impl SyncSession {
+    fn check(&self, dirs: &DataDirs, generation: &Generation) -> Result<()> {
+        let overrides = held();
+        generation.check()?;
+        if self.arctic {
+            check_bearer(dirs, &self.owner.base, &self.token, &overrides)?;
+        }
+        Ok(())
+    }
+
     fn request(
         &self,
         dirs: &DataDirs,
@@ -1047,7 +1242,7 @@ impl SyncSession {
         kind: &str,
         body: Option<Value>,
     ) -> Result<std::result::Result<(u16, Value), Refusal>> {
-        generation.check()?;
+        self.check(dirs, generation)?;
         let base = &self.owner.base;
         bearer_request(
             dirs,
@@ -1063,7 +1258,11 @@ impl SyncSession {
         let (_, v) = self
             .request(dirs, generation, "GET", kind, None)?
             .map_err(sync_refused)?;
-        Ok((v["version"].as_i64().unwrap_or(0), v["data"].clone()))
+        match (v["version"].as_i64(), v.get("data")) {
+            (Some(0), Some(Value::Null)) => Ok((0, Value::Null)),
+            (Some(version), Some(data)) if version > 0 => Ok((version, data.clone())),
+            _ => Err(invalid_sync_reply()),
+        }
     }
 
     /// Store `data` on top of `base_version`; `None` when another PC got there first.
@@ -1075,13 +1274,24 @@ impl SyncSession {
         base_version: i64,
         data: &Value,
     ) -> Result<Option<i64>> {
+        if serde_json::to_vec(data)?.len() > MAX_SYNC_BYTES {
+            return Err(Error::Other("too much to sync".into()));
+        }
         let body = json!({ "base": base_version, "data": data });
         match self.request(dirs, generation, "PUT", kind, Some(body))? {
-            Ok((_, v)) => Ok(Some(v["version"].as_i64().unwrap_or(base_version + 1))),
+            Ok((_, v)) => v["version"]
+                .as_i64()
+                .filter(|&version| version > base_version)
+                .map(Some)
+                .ok_or_else(invalid_sync_reply),
             Err(r) if r.code == "stale" => Ok(None),
             Err(r) => Err(sync_refused(r)),
         }
     }
+}
+
+fn invalid_sync_reply() -> Error {
+    Error::Other("the server sent an unreadable sync reply".into())
 }
 
 /// Name of the copy of the synced local settings made before the first remote overwrite.
@@ -1114,19 +1324,23 @@ impl SettingsDownload {
         generation: &Generation,
         local: &mut Settings,
     ) -> Result<()> {
+        let overrides = held();
         generation.check()?;
+        let mut stored = read(dirs, &overrides);
+        self.owner.check_account(&stored)?;
         let merged = with_synced_settings(local, &self.remote);
         if self.first_sync && merged != *local {
             backup_local_settings(dirs, local);
         }
         merged.save(dirs)?;
-        *local = merged;
-        self.owner.mark_settings(
-            dirs,
-            generation,
+        self.owner.record_settings(
+            &mut stored,
             self.version,
-            hash_of(&synced_settings(local)),
-        )
+            hash_of(&synced_settings(&merged)),
+            local,
+        );
+        *local = merged;
+        save(dirs, stored, &overrides)
     }
 }
 
@@ -1138,14 +1352,21 @@ fn sync_settings(
     generation: &Generation,
     local: &Settings,
 ) -> Result<Option<SettingsDownload>> {
-    let (state, same_owner) = {
+    let (state, previous_owner, seed) = {
         let _held = held();
         let mut stored = load(dirs);
-        let same_owner = stored.settings_owner.as_ref() == Some(&session.owner);
-        (session.owner.take(&mut stored).settings, same_owner)
+        (
+            session.owner.take(&mut stored).settings,
+            stored.settings_owner,
+            stored.settings_seed,
+        )
     };
     let (version, remote) = session.get(dirs, generation, "settings")?;
-    if version > 0 && (version > state.version || !same_owner) && remote.is_object() {
+    if version > 0 && !remote.is_object() {
+        return Err(invalid_sync_reply());
+    }
+    let same_owner = previous_owner.as_ref() == Some(&session.owner);
+    if version > 0 && (version != state.version || !same_owner) {
         return Ok(Some(SettingsDownload {
             owner: session.owner.clone(),
             remote,
@@ -1153,13 +1374,37 @@ fn sync_settings(
             first_sync: state.version == 0,
         }));
     }
-    let mine = synced_settings(local);
+    let switches_to_empty_cloud = version == 0 && previous_owner.is_some() && !same_owner;
+    let mine = if switches_to_empty_cloud {
+        seed.or_else(|| {
+            crate::storage::load_json(&dirs.settings_file().with_file_name(SETTINGS_BACKUP))
+                .ok()
+                .flatten()
+        })
+        .filter(Value::is_object)
+        .unwrap_or_else(|| synced_settings(&Settings::default()))
+    } else {
+        synced_settings(local)
+    };
     let hash = hash_of(&mine);
     if version > 0 && hash == state.hash {
         return Ok(None);
     }
     match session.put(dirs, generation, "settings", version, &mine)? {
-        Some(new) => session.owner.mark_settings(dirs, generation, new, hash)?,
+        Some(new) if switches_to_empty_cloud => {
+            return Ok(Some(SettingsDownload {
+                owner: session.owner.clone(),
+                remote: mine,
+                version: new,
+                first_sync: state.version == 0,
+            }));
+        }
+        Some(new) => {
+            session.check(dirs, generation)?;
+            session
+                .owner
+                .mark_settings(dirs, generation, new, hash, local)?;
+        }
         // Another PC wrote in between: the next sync takes its version first.
         None => log::info!("settings sync: another device synced first"),
     }
@@ -1176,17 +1421,15 @@ fn sync_instances(
     let state = session.owner.load(dirs);
     let (version, remote) = session.get(dirs, generation, "instances")?;
     let remote: Vec<CloudInstance> = match remote {
-        Value::Array(items) => items
-            .into_iter()
-            .filter_map(|v| serde_json::from_value(v).ok())
-            .collect(),
-        _ => Vec::new(),
+        Value::Null if version == 0 => Vec::new(),
+        Value::Array(_) => serde_json::from_value(remote).map_err(|_| invalid_sync_reply())?,
+        _ => return Err(invalid_sync_reply()),
     };
-    let (local, unreadable) = local_instances(dirs)?;
+    let (local, unreadable) = local_instances(dirs, &session.owner)?;
     let (merged, elsewhere) = merge_instances(&remote, &local, &state.instances.known, &unreadable);
     let mut new_version = version;
     if merged != remote || version == 0 {
-        let data = serde_json::to_value(&merged).unwrap_or_default();
+        let data = serde_json::to_value(&merged)?;
         match session.put(dirs, generation, "instances", version, &data)? {
             Some(v) => new_version = v,
             None => {
@@ -1200,6 +1443,7 @@ fn sync_instances(
         .map(|l| l.id.clone())
         .chain(unreadable.iter().cloned())
         .collect();
+    session.check(dirs, generation)?;
     session.owner.update_instances(dirs, generation, |owner| {
         owner.instances.version = new_version;
         owner.instances.known = known;
@@ -1228,11 +1472,11 @@ pub fn sync_all(
     local: &Settings,
 ) -> Result<Synced> {
     let settings = match sync_settings(dirs, session, generation, local) {
-        Err(e @ Error::ArcticSignedOut(_)) => return Err(e),
+        Err(e @ Error::ArcticSignedOut) => return Err(e),
         other => without_account(other, None),
     };
     let elsewhere = match sync_instances(dirs, session, generation) {
-        Err(e @ Error::ArcticSignedOut(_)) => return Err(e),
+        Err(e @ Error::ArcticSignedOut) => return Err(e),
         other => without_account(other, Vec::new()),
     };
     Ok(Synced {
@@ -1250,19 +1494,23 @@ pub fn install_cloud_instance(
     cloud: &CloudInstance,
     progress: crate::Progress,
 ) -> Result<(Instance, Vec<crate::mods::Skipped>)> {
+    generation.check()?;
     let version = cloud
         .version
         .as_deref()
         .ok_or_else(|| Error::Other("this instance has no Minecraft version".into()))?;
     let name = instances::free_name(dirs, &cloud.name)?;
-    let mut instance = instances::create(dirs, &name, version, cloud.loader.clone())?;
+    let directory = dirs.instances();
+    std::fs::create_dir_all(&directory).at(&directory)?;
+    let staging = tempfile::tempdir_in(&directory).at(&directory)?;
+    let staged = DataDirs::new(staging.path());
+    let mut instance = instances::create(&staged, &name, version, cloud.loader.clone())?;
     instance.icon = cloud.icon;
     instance.arctic_mod = cloud.arctic_mod;
     instance.performance = cloud.performance;
     instance.shaders = cloud.shaders;
     instance.extras = cloud.extras.clone();
     instance.normalize();
-    instance.save(dirs)?;
     let mut skipped = Vec::new();
     if let (Some(loader), false) = (cloud.loader.kind(), cloud.mods.is_empty()) {
         let wanted: Vec<crate::mods::Wanted> = cloud
@@ -1280,23 +1528,41 @@ pub fn install_cloud_instance(
             &wanted,
             version,
             loader,
-            &instance.game_dir(dirs).join("mods"),
-            &crate::mods::index_path(&dirs.instance_dir(&instance.id)),
+            &instance.game_dir(&staged).join("mods"),
+            &crate::mods::index_path(&staged.instance_dir(&instance.id)),
             progress,
         )?;
         skipped = report.skipped;
     }
-    // It is here now. If it got another folder id than it has in the account (the name was taken),
-    // the account's entry counts as this PC's and goes at the next sync, replaced by the new one.
-    owner.update_instances(dirs, generation, |s| {
-        s.cloud_instances.retain(|c| c.id != cloud.id);
-        let st = &mut s.instances;
-        for id in [&cloud.id, &instance.id] {
-            if !st.known.contains(id) {
-                st.known.push(id.clone());
-            }
+    let overrides = held();
+    generation.check()?;
+    let mut stored = read(dirs, &overrides);
+    owner.check_account(&stored)?;
+    instance.name = instances::free_name(dirs, &cloud.name)?;
+    let source = staged.instance_dir(&instance.id);
+    instance.id = instances::unique_id(dirs, &instance.name);
+    let from = staged.instance_dir(&instance.id);
+    if source != from {
+        std::fs::rename(source, &from).at(&from)?;
+    }
+    instance.save(&staged)?;
+    save_json(&from.join(CLOUD_ORIGIN), owner)?;
+    let to = dirs.instance_dir(&instance.id);
+    std::fs::rename(&from, &to).at(&to)?;
+
+    // A name collision can give the installed copy a new id. The next sync replaces
+    // the original manifest with this PC's copy in that case.
+    let state = owner.entry(&mut stored);
+    state.cloud_instances.retain(|c| c.id != cloud.id);
+    for id in [&cloud.id, &instance.id] {
+        if !state.instances.known.contains(id) {
+            state.instances.known.push(id.clone());
         }
-    })?;
+    }
+    if let Err(e) = save(dirs, stored, &overrides) {
+        std::fs::rename(&to, &from).at(&to)?;
+        return Err(e);
+    }
     Ok((instance, skipped))
 }
 
@@ -1368,7 +1634,14 @@ mod tests {
         let signed_in = SignedIn {
             token: Secret::in_memory("current-token"),
             base: base.into(),
-            info: AccountInfo::default(),
+            info: AccountInfo {
+                identities: vec![Identity {
+                    id: "legacy-fixture".into(),
+                    kind: "legacy".into(),
+                    name: "Pilot_03".into(),
+                }],
+                ..Default::default()
+            },
         };
         assert!(!signed_in.remember(&dirs).unwrap());
         std::fs::remove_file(path(&dirs)).unwrap();
@@ -1377,6 +1650,7 @@ mod tests {
         assert!(saved.is_err());
         assert_eq!(logout.token.unwrap().as_str(), "current-token");
         assert!(session(&dirs, base).is_err());
+        assert!(legacy_name_moved(&dirs, base, "legacy-fixture"));
     }
 
     #[test]
@@ -1403,11 +1677,60 @@ mod tests {
     }
 
     #[test]
+    fn account_work_cannot_take_over_a_replacement_session() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let base = "https://example.invalid";
+        let generation = Generation::default();
+        let sign_in = |fixture| {
+            SignedIn {
+                token: Secret::in_memory(fixture),
+                base: base.into(),
+                info: AccountInfo::default(),
+            }
+            .remember(&dirs)
+            .unwrap();
+        };
+        sign_in("previous-fixture");
+        let previous = account_session(&dirs, base, &generation).unwrap();
+        sign_in("replacement-fixture");
+        assert!(matches!(
+            previous.sign_out_others(),
+            Err(Error::ArcticSignedOut)
+        ));
+        assert!(cleared_session(&dirs).is_none());
+    }
+
+    #[test]
+    fn local_sign_out_removes_the_previous_session_backup() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let backup = dirs.profile_root().join(format!("{FILE}.bak"));
+        let base = "https://example.invalid";
+        std::fs::write(&backup, br#"{"info":{"id":"previous-owner"}}"#).unwrap();
+        std::fs::write(path(&dirs), b"corrupt").unwrap();
+        assert!(load(&dirs).info.is_none());
+        begin_sign_out(&dirs, base).1.unwrap();
+        assert!(!backup.exists());
+        assert!(load(&dirs).info.is_none());
+    }
+
+    #[test]
     fn settings_marker_follows_local_save_and_belongs_to_one_owner() {
         let temp = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(temp.path());
         let generation = Generation::default();
         let owner = SyncOwner::arctic("https://example.invalid", "owner-a");
+        SignedIn {
+            token: Secret::in_memory("owner-fixture"),
+            base: owner.base.clone(),
+            info: AccountInfo {
+                id: "owner-a".into(),
+                ..Default::default()
+            },
+        }
+        .remember(&dirs)
+        .unwrap();
         let download = || SettingsDownload {
             owner: owner.clone(),
             remote: json!({"language": "tr"}),
@@ -1463,6 +1786,32 @@ mod tests {
         // Not on the account yet: nothing is invented.
         let (merged, _) = merge_instances(&[], &[], &[], &unreadable);
         assert!(merged.is_empty());
+    }
+
+    #[test]
+    fn an_installed_cloud_instance_stays_with_its_source_owner() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let base = "https://example.invalid";
+        let owner = SyncOwner::arctic(base, "owner-a");
+        SignedIn {
+            token: Secret::in_memory("owner-fixture"),
+            base: base.into(),
+            info: AccountInfo {
+                id: "owner-a".into(),
+                ..Default::default()
+            },
+        }
+        .remember(&dirs)
+        .unwrap();
+        let generation = Generation::default();
+        let remote = cloud("cloud-instance");
+        let (installed, _) =
+            install_cloud_instance(&dirs, &owner, &generation, &remote, &|_| {}).unwrap();
+        let (ours, _) = local_instances(&dirs, &owner).unwrap();
+        assert_eq!(ours[0].id, installed.id);
+        let (theirs, _) = local_instances(&dirs, &SyncOwner::arctic(base, "owner-b")).unwrap();
+        assert!(theirs.is_empty());
     }
 
     #[test]

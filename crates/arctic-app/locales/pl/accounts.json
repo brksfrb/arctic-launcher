@@ -45,6 +45,7 @@
   "accounts.is_in_your_arctic_account_now": "{name} jest teraz na twoim koncie Arctic",
   "accounts.later": "Później",
   "accounts.left_out": "Pominięto: {mods}",
+  "accounts.manage_names_in_launcher": "Zarządzaj nazwami konta Arctic w programie uruchamiającym.",
   "accounts.move_in": "Przenieś na konto",
   "accounts.move_in_explained": "Zachowuje znajomych i kosmetyki. Odtąd loguje się przez twoje konto Arctic na każdym komputerze.",
   "accounts.name_explained": "Nazwa, pod którą grasz na serwerach w trybie offline. Później możesz dodać kolejne.",

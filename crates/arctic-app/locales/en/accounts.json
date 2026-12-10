@@ -45,6 +45,7 @@
   "accounts.is_in_your_arctic_account_now": "{name} is in your Arctic account now",
   "accounts.later": "Later",
   "accounts.left_out": "Left out: {mods}",
+  "accounts.manage_names_in_launcher": "Manage Arctic account names in the launcher.",
   "accounts.move_in": "Move into account",
   "accounts.move_in_explained": "Keeps its friends and cosmetics. From then on it signs in with your Arctic account on any PC.",
   "accounts.name_explained": "The name you play with on offline-mode servers. You can add more later.",

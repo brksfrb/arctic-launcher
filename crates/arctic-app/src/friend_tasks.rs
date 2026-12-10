@@ -47,6 +47,11 @@ impl Tasks {
     /// The profile and friends; also "the launcher is open".
     pub fn friends_refresh(&self, account: Account) {
         self.run(move |t| {
+            if !t.arctic_generation.is_current() {
+                return;
+            }
+            let account_id = account.id.clone();
+            let arctic_id = account.arctic.clone();
             let result = (|| {
                 let (base, token) = t.arctic_token(account)?;
                 friends::presence(&base, &token)?;
@@ -56,7 +61,12 @@ impl Tasks {
                 ))
             })()
             .map_err(|e| e.to_string());
-            t.send(Event::Friends(result));
+            t.send(Event::Friends {
+                generation: t.arctic_generation.clone(),
+                account_id,
+                arctic_id,
+                result,
+            });
         });
     }
 

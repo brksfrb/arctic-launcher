@@ -45,6 +45,7 @@
   "accounts.is_in_your_arctic_account_now": "{name} est maintenant dans ton compte Arctic",
   "accounts.later": "Plus tard",
   "accounts.left_out": "Laissés de côté : {mods}",
+  "accounts.manage_names_in_launcher": "Gère les pseudos de ton compte Arctic dans le lanceur.",
   "accounts.move_in": "Déplacer dans le compte",
   "accounts.move_in_explained": "Garde ses amis et ses cosmétiques. Ensuite, il se connecte avec ton compte Arctic sur n'importe quel PC.",
   "accounts.name_explained": "Le pseudo avec lequel tu joues sur les serveurs en mode hors ligne. Tu pourras en ajouter d'autres plus tard.",

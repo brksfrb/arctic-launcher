@@ -59,7 +59,8 @@ fn main() {
         info.email_codes,
         "the test server should have mail logging on"
     );
-    account::verify_email(&a, &base, &mailed_code(&log, &email)).unwrap();
+    let session_a = account::account_session(&a, &base, &generation).unwrap();
+    session_a.verify_email(&mailed_code(&log, &email)).unwrap();
     let info = account::refresh(&a, &base, &generation).unwrap();
     assert!(
         info.email.is_some() && info.email_pending.is_none(),
@@ -68,7 +69,7 @@ fn main() {
     step("sign up, recovery address confirmed by mailed code");
 
     // A name inside the account signs in to cosmetics/friends through the account.
-    let pixel = account::add_name(&a, &base, "Pixel_01").unwrap();
+    let pixel = session_a.add_name("Pixel_01").unwrap();
     let pixel_local = offline::in_account(&pixel.id, &pixel.name).unwrap();
     let token = cosmetics::token_for(&a, &base, &pixel_local).unwrap();
     let profile = friends::profile(&base, &token).unwrap();
@@ -79,7 +80,7 @@ fn main() {
     let legacy = offline::create(&old_name).unwrap();
     let legacy_token = cosmetics::token_for(&a, &base, &legacy).unwrap();
     let old_code = friends::profile(&base, &legacy_token).unwrap().code;
-    let moved = account::adopt(&a, &base, &legacy_token).unwrap();
+    let moved = session_a.adopt(&legacy_token).unwrap();
     assert_eq!(moved.kind, "legacy");
     assert_eq!(moved.id, legacy.uuid);
     // It joined the account's friends profile, and another PC's key can't claim the name.
@@ -199,7 +200,10 @@ fn main() {
         .unwrap()
         .remember(&other)
         .unwrap();
-    let pixel2 = account::add_name(&other, &base, "Pixel_01").unwrap();
+    let pixel2 = account::account_session(&other, &base, &generation)
+        .unwrap()
+        .add_name("Pixel_01")
+        .unwrap();
     assert_ne!(pixel2.id, pixel.id);
     let token2 = cosmetics::token_for(
         &other,
@@ -211,7 +215,10 @@ fn main() {
     step("a second account uses the same in-game name as a separate player");
 
     // Changing the password on B signs A out.
-    account::change_password(&b, &base, password, "a brand new password").unwrap();
+    account::account_session(&b, &base, &generation)
+        .unwrap()
+        .change_password(password, "a brand new password")
+        .unwrap();
     assert!(account::refresh(&a, &base, &generation).is_err());
     assert!(account::signed_in(&a, &base).is_none());
     assert!(account::refresh(&b, &base, &generation).is_ok());

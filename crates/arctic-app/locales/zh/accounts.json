@@ -45,6 +45,7 @@
   "accounts.is_in_your_arctic_account_now": "{name} 现在已在你的 Arctic 账户中",
   "accounts.later": "稍后",
   "accounts.left_out": "未包含：{mods}",
+  "accounts.manage_names_in_launcher": "请在启动器中管理 Arctic 账号的名称。",
   "accounts.move_in": "移入账户",
   "accounts.move_in_explained": "保留它的好友和装扮。此后在任意电脑上都用你的 Arctic 账户登录。",
   "accounts.name_explained": "你在离线模式服务器上使用的名称。之后还可以添加更多。",

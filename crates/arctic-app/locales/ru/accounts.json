@@ -45,6 +45,7 @@
   "accounts.is_in_your_arctic_account_now": "{name} теперь в вашем аккаунте Arctic",
   "accounts.later": "Позже",
   "accounts.left_out": "Не вошло: {mods}",
+  "accounts.manage_names_in_launcher": "Управляйте именами учётной записи Arctic в лаунчере.",
   "accounts.move_in": "Перенести в аккаунт",
   "accounts.move_in_explained": "Друзья и косметика сохранятся. Дальше вход под этим именем идёт через ваш аккаунт Arctic на любом ПК.",
   "accounts.name_explained": "Имя, под которым вы играете на серверах в офлайн-режиме. Позже можно добавить ещё.",

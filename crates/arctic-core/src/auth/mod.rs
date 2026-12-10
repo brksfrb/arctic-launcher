@@ -240,6 +240,11 @@ impl AccountStore {
             if a.created_by_arctic {
                 gone.push(a.id.clone());
             } else {
+                // Older launchers cleared the guest bit on link. Only guests could be
+                // linked to an account-created name, whose server UUID uses version 8.
+                if !a.is_microsoft() && id.as_bytes().get(12) == Some(&b'8') {
+                    a.guest = true;
+                }
                 a.arctic = None;
             }
         }
