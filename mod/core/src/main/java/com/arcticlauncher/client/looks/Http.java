@@ -90,6 +90,11 @@ public final class Http {
 	}
 
 	/** Send requests through this proxy (null = directly). */
+	/** The route requests take (the proxy setting, or direct). */
+	public static java.net.Proxy proxy() {
+		return proxy;
+	}
+
 	public static void useProxy(com.arcticlauncher.client.config.ProxyConfig p) {
 		proxy = p == null ? java.net.Proxy.NO_PROXY
 				: new java.net.Proxy(p.isHttp() ? java.net.Proxy.Type.HTTP : java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress.createUnresolved(p.host(), p.port));

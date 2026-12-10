@@ -59,6 +59,10 @@ final class LegacySelfTest {
 			LegacyChatCopyTest.start();
 			return;
 		}
+		if ("chattranslate".equals(mode)) {
+			LegacyChatTranslateTest.start();
+			return;
+		}
 
 		//#endif
 		if (mode == null) {

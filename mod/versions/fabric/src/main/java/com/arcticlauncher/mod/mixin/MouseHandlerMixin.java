@@ -23,7 +23,7 @@ abstract class MouseHandlerMixin {
 	//#if MC >= 1.21.9
 	@Inject(method = "onButton", at = @At("HEAD"), cancellable = true)
 	private void arctic$click(long window, MouseButtonInfo info, int action, CallbackInfo ci) {
-		if (copyClicked(info.button(), action) || noticeClicked(action)) {
+		if (translateClicked(info.button(), action) || copyClicked(info.button(), action) || noticeClicked(action)) {
 			ci.cancel();
 			return;
 		}
@@ -32,7 +32,7 @@ abstract class MouseHandlerMixin {
 	//#else
 	@Inject(method = "onPress", at = @At("HEAD"), cancellable = true)
 	private void arctic$click(long window, int button, int action, int modifiers, CallbackInfo ci) {
-		if (copyClicked(button, action) || noticeClicked(action)) {
+		if (translateClicked(button, action) || copyClicked(button, action) || noticeClicked(action)) {
 			ci.cancel();
 			return;
 		}
@@ -66,6 +66,15 @@ abstract class MouseHandlerMixin {
 		return com.arcticlauncher.client.feature.HotbarScroll.wheel(current, wheel, false);
 	}
 	//#endif
+
+	/** The translate button on a chat message. */
+	private static boolean translateClicked(int button, int action) {
+		if (action != com.arcticlauncher.mod.compat.KeyCodes.PRESS) {
+			return false;
+		}
+		double[] at = Compat.guiMouse();
+		return com.arcticlauncher.mod.ChatTranslateInput.click(button, at[0], at[1]);
+	}
 
 	/** Dedicated chat target, or Shift + right-click on a message. */
 	private static boolean copyClicked(int button, int action) {
