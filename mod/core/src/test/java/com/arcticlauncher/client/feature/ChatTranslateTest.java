@@ -251,6 +251,71 @@ class ChatTranslateTest {
 		assertTrue(!ChatTranslate.sameLanguage("zh-CN", "zh-TW"));
 	}
 
+	private static ChatTranslate.Run<String> run(String text, String style, boolean keep, int color) {
+		return new ChatTranslate.Run<String>(text, style, keep, color);
+	}
+
+	@Test
+	void namesRanksAndClickablesStayWhenOnlyTheMessageIsTranslated() {
+		// "[MVP+] Steve" in colour, ": " white, the message gray with a clickable item in the middle.
+		List<ChatTranslate.Run<String>> in = new ArrayList<ChatTranslate.Run<String>>();
+		in.add(run("[MVP+] ", "rank", false, 0x55FFFF));
+		in.add(run("Steve", "name", true, 0x55FF55));
+		in.add(run(": ", "colon", false, 0xFFFFFF));
+		in.add(run("ich habe ", "msg", false, 0xAAAAAA));
+		in.add(run("[Diamond Sword]", "item", true, 0xFFFF55));
+		in.add(run(" gefunden", "msg", false, 0xAAAAAA));
+		String text = "[MVP+] Steve: ich habe [Diamond Sword] gefunden";
+		// Only the two plain spans are language.
+		ChatTranslate.index(in, text);
+		List<ChatTranslate.Run<String>> out = ChatTranslate.rewrite(in, text, new String[] {"I found", "'s"}, ChatTranslate.MODE_REPLACE);
+		assertEquals("[rank][MVP+] [name]Steve[colon]: [msg]I found[msg] [item][Diamond Sword][msg] [msg]'s", join(out));
+	}
+
+	@Test
+	void anUnknownColouredHeaderIsKept() {
+		// No sender pattern fits "Admin | Steve", but the coloured pieces are not plain text.
+		List<ChatTranslate.Run<String>> in = new ArrayList<ChatTranslate.Run<String>>();
+		in.add(run("Admin | Steve ", "name", false, 0xFF5555));
+		in.add(run("hola a todos", "msg", false, 0xFFFFFF));
+		List<ChatTranslate.Run<String>> out = ChatTranslate.rewrite(in, "Admin | Steve hola a todos", "hello all", ChatTranslate.MODE_REPLACE);
+		assertEquals("[name]Admin | Steve [msg]hello all", join(out));
+	}
+
+	@Test
+	void aWhollyColouredAnnouncementIsTranslated() {
+		List<ChatTranslate.Run<String>> in = new ArrayList<ChatTranslate.Run<String>>();
+		in.add(run("Server restart in 5 minutes", "msg", false, 0xFFFF55));
+		List<ChatTranslate.Run<String>> out = ChatTranslate.rewrite(in, "Server restart in 5 minutes", "Neustart in 5 Minuten", ChatTranslate.MODE_REPLACE);
+		assertEquals("[msg]Neustart in 5 Minuten", join(out));
+	}
+
+	@Test
+	void piecesAreSentOnePerLineAndComeBackSplit() throws Exception {
+		final AtomicReference<String> sent = new AtomicReference<String>();
+		ChatTranslate.useService((text, target) -> {
+			sent.set(text);
+			return new TranslationService.Result("A\nB", "de");
+		});
+		List<ChatTranslate.Run<String>> in = new ArrayList<ChatTranslate.Run<String>>();
+		in.add(run("ich habe ", "msg", false, -1));
+		in.add(run("Steve", "name", true, -1));
+		in.add(run(" gefunden", "msg", false, -1));
+		String text = "ich habe Steve gefunden";
+		ChatTranslate.index(in, text);
+		ChatTranslate.toggle(text);
+		waitFor(() -> ChatTranslate.entry(text).state == ChatTranslate.State.DONE);
+		assertEquals("ich habe\ngefunden", sent.get());
+		assertEquals(2, ChatTranslate.entry(text).parts.length);
+	}
+
+	@Test
+	void legacyColourNames() {
+		assertEquals(0x55FF55, ChatTranslate.legacyColor("§a"));
+		assertEquals(-1, ChatTranslate.legacyColor("§l"));
+		assertEquals(-1, ChatTranslate.legacyColor(null));
+	}
+
 	private static void waitFor(java.util.function.BooleanSupplier ok) throws InterruptedException {
 		long end = System.currentTimeMillis() + 5000;
 		while (!ok.getAsBoolean()) {

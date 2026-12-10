@@ -891,5 +891,7 @@
   "mods.chat_translate_show_translation": "Afficher la traduction",
   "mods.chat_translate_failed": "Traduction impossible",
   "mods.chat_translate_timed_out": "le traducteur a mis trop de temps",
-  "mods.chat_translate_offline": "pas de connexion au traducteur"
+  "mods.chat_translate_offline": "pas de connexion au traducteur",
+  "mods.chat_translate_only_other": "Seulement pour les autres langues",
+  "mods.chat_translate_only_other_hint": "Masquer le bouton sur les messages déjà dans ta langue (vérifié sur cet appareil)"
 }

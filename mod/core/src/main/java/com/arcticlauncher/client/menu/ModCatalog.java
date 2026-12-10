@@ -960,10 +960,15 @@ final class ModCatalog {
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.chat_translator"));
 					f.note(Lang.t("mods.chat_translate_toggle_hint"));
-					f.cycle(Lang.t("mods.chat_translate_target"), com.arcticlauncher.client.feature.ChatTranslate.targetNames(),
+					f.dropdown(Lang.t("mods.chat_translate_target"), com.arcticlauncher.client.feature.ChatTranslate.targetNames(),
 							() -> com.arcticlauncher.client.feature.ChatTranslate.targetIndex(c.chatTranslateTarget),
 							i -> {
 								c.chatTranslateTarget = com.arcticlauncher.client.feature.ChatTranslate.TARGETS[i];
+								com.arcticlauncher.client.feature.ChatTranslate.changed();
+							});
+					f.toggle(Lang.t("mods.chat_translate_only_other"), Lang.t("mods.chat_translate_only_other_hint"),
+							() -> c.chatTranslateOnlyOther, on -> {
+								c.chatTranslateOnlyOther = on;
 								com.arcticlauncher.client.feature.ChatTranslate.changed();
 							});
 					f.choice(Lang.t("mods.chat_translate_original"), new String[] {Lang.t("mods.chat_translate_mode_replace"),

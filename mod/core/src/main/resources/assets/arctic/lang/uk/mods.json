@@ -891,5 +891,7 @@
   "mods.chat_translate_show_translation": "Показати переклад",
   "mods.chat_translate_failed": "Не вдалося перекласти",
   "mods.chat_translate_timed_out": "перекладач відповідав надто довго",
-  "mods.chat_translate_offline": "немає з'єднання з перекладачем"
+  "mods.chat_translate_offline": "немає з'єднання з перекладачем",
+  "mods.chat_translate_only_other": "Лише для інших мов",
+  "mods.chat_translate_only_other_hint": "Ховати кнопку в повідомленнях вашою мовою (перевірка на цьому пристрої)"
 }
