@@ -243,6 +243,71 @@ class ChatTranslateTest {
 	}
 
 	@Test
+	void noNetworkUntilClickAndOneRequestPerClick() throws Exception {
+		final AtomicInteger calls = new AtomicInteger();
+		ChatTranslate.useService((text, target) -> {
+			calls.incrementAndGet();
+			return new TranslationService.Result("hello", "de");
+		});
+		// Wrapping, indexing and the button check for many messages: nothing is sent.
+		for (int i = 0; i < 200; i++) {
+			String t = "<P" + i + "> Guten Tag mein Freund " + i;
+			List<ChatTranslate.Run<String>> in = new ArrayList<ChatTranslate.Run<String>>();
+			in.add(run(t, "m", false, -1));
+			ChatTranslate.index(in, t);
+			ChatTranslate.fromOther(t);
+		}
+		assertEquals(0, calls.get());
+		ChatTranslate.toggle("Guten Tag");
+		waitFor(() -> ChatTranslate.entry("Guten Tag").state == ChatTranslate.State.DONE);
+		ChatTranslate.toggle("Guten Tag");
+		assertEquals(1, calls.get());
+	}
+
+	@Test
+	void buttonOnlyOnOtherPlayersMessages() {
+		assertEquals(true, ChatTranslate.fromOther("<Steve> hallo welt"));
+		assertEquals(true, ChatTranslate.fromOther("[VIP] Steve: hallo welt"));
+		assertEquals(false, ChatTranslate.fromOther("Server restarting soon"));
+		assertEquals(false, ChatTranslate.fromOther(""));
+	}
+
+	@Test
+	void rateLimitBacksOffWithoutHammering() throws Exception {
+		final AtomicInteger calls = new AtomicInteger();
+		ChatTranslate.useService((text, target) -> {
+			calls.incrementAndGet();
+			throw new TranslationService.RateLimited("HTTP 429", 30);
+		});
+		ChatTranslate.toggle("Guten Morgen");
+		waitFor(() -> ChatTranslate.entry("Guten Morgen").state == ChatTranslate.State.FAILED);
+		assertEquals("Translation busy, try again in a few seconds", ChatTranslate.entry("Guten Morgen").error);
+		// Clicks during the pause (this message or another) never reach the service.
+		ChatTranslate.toggle("Guten Morgen");
+		ChatTranslate.toggle("Guten Abend");
+		assertEquals(ChatTranslate.State.FAILED, ChatTranslate.entry("Guten Abend").state);
+		assertEquals(1, calls.get());
+	}
+
+	@Test
+	void googleMakesOneRequestAndKeepsRetryAfter() throws Exception {
+		final AtomicInteger hits = new AtomicInteger();
+		HttpServer server = serve(x -> {
+			hits.incrementAndGet();
+			x.getResponseHeaders().add("Retry-After", "9");
+			reply(x, 429, "no");
+		});
+		try {
+			TranslationService g = new TranslationService.Google("http://127.0.0.1:" + server.getAddress().getPort() + "/t");
+			TranslationService.RateLimited e = assertThrows(TranslationService.RateLimited.class, () -> g.translate("hallo", "en"));
+			assertEquals(9, e.retryAfterSec);
+			assertEquals(1, hits.get());
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	@Test
 	void sameLanguageIsNotReplaced() throws Exception {
 		ChatTranslate.useService((text, target) -> new TranslationService.Result(text, "en"));
 		ChatTranslate.toggle("hello there");

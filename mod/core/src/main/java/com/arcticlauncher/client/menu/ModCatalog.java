@@ -966,11 +966,6 @@ final class ModCatalog {
 								c.chatTranslateTarget = com.arcticlauncher.client.feature.ChatTranslate.TARGETS[i];
 								com.arcticlauncher.client.feature.ChatTranslate.changed();
 							});
-					f.toggle(Lang.t("mods.chat_translate_only_other"), Lang.t("mods.chat_translate_only_other_hint"),
-							() -> c.chatTranslateOnlyOther, on -> {
-								c.chatTranslateOnlyOther = on;
-								com.arcticlauncher.client.feature.ChatTranslate.changed();
-							});
 					f.choice(Lang.t("mods.chat_translate_original"), new String[] {Lang.t("mods.chat_translate_mode_replace"),
 							Lang.t("mods.chat_translate_mode_below")}, () -> c.chatTranslateMode, i -> {
 								c.chatTranslateMode = i;

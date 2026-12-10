@@ -892,6 +892,5 @@
   "mods.chat_translate_failed": "Übersetzung fehlgeschlagen",
   "mods.chat_translate_timed_out": "der Übersetzer hat zu lange gebraucht",
   "mods.chat_translate_offline": "keine Verbindung zum Übersetzer",
-  "mods.chat_translate_only_other": "Nur für andere Sprachen",
-  "mods.chat_translate_only_other_hint": "Knopf bei Nachrichten in deiner Sprache ausblenden (auf diesem Gerät geprüft)"
+  "mods.chat_translate_busy": "Übersetzer ausgelastet, versuch es in ein paar Sekunden erneut"
 }
