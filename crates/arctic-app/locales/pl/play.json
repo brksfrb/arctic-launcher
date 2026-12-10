@@ -266,5 +266,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft wymaga profilu Xbox (gamertagu) na Twoim koncie Microsoft, a to konto jeszcze go nie ma.",
   "play.no_xbox_profile_steps": "Zaloguj się raz na xbox.com tym samym kontem Microsoft i dokończ konfigurację gamertagu. Potem wróć tutaj i spróbuj ponownie.",
-  "play.open_xbox_com": "Otwórz xbox.com"
+  "play.open_xbox_com": "Otwórz xbox.com",
+  "play.the_game_never_started": "Gra nigdy się nie uruchomiła",
+  "play.the_launcher_log_is_sent_instead": "Brak danych wyjściowych gry, więc zamiast nich wysyłany jest log launchera z tego uruchomienia."
 }

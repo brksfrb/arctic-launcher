@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft, Microsoft hesabında bir Xbox profili (gamertag) gerektirir ve bu hesabın henüz profili yok.",
   "play.no_xbox_profile_steps": "Aynı Microsoft hesabıyla xbox.com'da bir kez oturum aç ve gamertag kurulumunu tamamla. Sonra buraya dön ve tekrar dene.",
-  "play.open_xbox_com": "xbox.com'u aç"
+  "play.open_xbox_com": "xbox.com'u aç",
+  "play.the_game_never_started": "Oyun hiç başlamadı",
+  "play.the_launcher_log_is_sent_instead": "Oyun çıktısı yok, bu yüzden bunun yerine bu denemenin başlatıcı günlüğü gönderiliyor."
 }

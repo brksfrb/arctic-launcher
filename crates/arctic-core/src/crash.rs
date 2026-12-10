@@ -2,7 +2,12 @@
 //! game log and crash report: missing or wrong-version mods, broken mixins,
 //! the wrong Java, running out of memory, graphics drivers.
 
-use std::{borrow::Cow, path::Path, sync::OnceLock, time::SystemTime};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+    time::SystemTime,
+};
 
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -1171,8 +1176,25 @@ fn reported_exit_code(text: &str) -> Option<i32> {
 }
 
 fn has_exit_caller(text: &str) -> bool {
+    exit_caller(text).is_some()
+}
+
+/// The first non-JDK frame that called `System.exit`/`Runtime.halt`, as the agent recorded it.
+fn exit_caller(text: &str) -> Option<&str> {
     text.lines()
-        .any(|l| l.starts_with("[Arctic diagnostics] exit caller "))
+        .rev()
+        .find_map(|l| l.strip_prefix("[Arctic diagnostics] exit caller "))
+        .map(str::trim)
+        .filter(|frame| !frame.is_empty())
+}
+
+/// "pid N (launch ID)" of a game still running on the same folder when this one started.
+fn other_instance(text: &str) -> Option<&str> {
+    let line = text.lines().rev().find(|l| l.starts_with(LAUNCH_LINE))?;
+    let who = line
+        .split_once("other game instance on this directory: ")?
+        .1;
+    (who.starts_with("pid ")).then_some(who.trim())
 }
 
 fn field<'a>(text: &'a str, line_start: &str, key: &str) -> Option<&'a str> {
@@ -1200,14 +1222,17 @@ pub fn exit_signals_summary(text: &str) -> Option<String> {
         out.push_str(&format!("  game pid {pid}, launch id {launch}\n"));
     }
     out.push_str(&format!("  shutdown hook: {}\n", hook.describe()));
-    out.push_str(&format!(
-        "  exit trace (System.exit/Runtime.halt caller): {}\n",
-        if has_exit_caller(text) {
-            "recorded"
-        } else {
-            "none recorded"
-        }
-    ));
+    match exit_caller(text) {
+        Some(frame) => out.push_str(&format!(
+            "  exit trace (System.exit/Runtime.halt caller): {frame}\n"
+        )),
+        None => out.push_str("  exit trace (System.exit/Runtime.halt caller): none recorded\n"),
+    }
+    if let Some(other) = other_instance(text) {
+        out.push_str(&format!(
+            "  another game was running on this game folder at launch: {other}\n"
+        ));
+    }
     Some(out)
 }
 
@@ -1234,10 +1259,7 @@ pub fn unexplained_exit(text: &str, code: i32) -> Option<Diagnosis> {
     {
         detail.push_str(" It ended before the game window opened.");
     }
-    if let Some(other) = text.lines().rev().find(|l| {
-        l.starts_with(LAUNCH_LINE) && l.contains("other game instance on this directory: pid ")
-    }) {
-        let who = other.split_once("directory: ").map_or("", |(_, w)| w);
+    if let Some(who) = other_instance(text) {
         detail.push_str(&format!(
             " Another game was still running on the same game folder when this one started ({who}); closing one launch can end the other's files or session, so check that only one copy was open."
         ));
@@ -1937,6 +1959,12 @@ fn native_library_owner<'a>(
         }
     }
 
+    java_frame_owner(report, inventory)
+}
+
+/// The mod whose package holds the first Java frame of an hs_err report.
+fn java_frame_owner<'a>(report: &str, inventory: &'a str) -> Option<&'a str> {
+    let mods = || inventory.lines().filter_map(|line| line.split_once(' '));
     // The first Java frame is the Java side of the native call. Later frames can
     // belong to callers in other mods.
     let frame = report
@@ -2043,6 +2071,37 @@ fn native_library_diagnosis(text: &str, report: &str, fatal: &str) -> Option<Dia
     ))
 }
 
+/// The crash is inside the Java runtime itself (`jvm.dll`, `libjvm.so`). The Java frames name only
+/// what was running at the time, so a mod found there is mentioned but never blamed.
+fn jvm_frame_diagnosis(text: &str, report: &str, fatal: &str) -> Option<Diagnosis> {
+    let signal = fatal.strip_prefix("# ")?.split_whitespace().next()?;
+    if !signal.starts_with("SIG") && !signal.starts_with("EXCEPTION_") {
+        return None;
+    }
+    let frame = crate::stability::problematic_frame(report)?;
+    let (_, rest) = frame.split_once('[')?;
+    let (frame_path, _) = rest.split_once(']')?;
+    let frame_path = frame_path.rsplit_once("+0x").map_or(frame_path, |(p, _)| p);
+    let library = frame_path.replace('\\', "/").rsplit('/').next()?.to_owned();
+    if !matches!(
+        library.to_ascii_lowercase().as_str(),
+        "libjvm.so" | "libjvm.dylib" | "libjvm.a" | "jvm.dll"
+    ) {
+        return None;
+    }
+    let inventory = compact_mod_inventory(text, text);
+    let running = java_frame_owner(report, &inventory).map_or_else(String::new, |id| {
+        format!(" It was running {id}'s code at the time, which does not make {id} the cause.")
+    });
+    Some(Diagnosis::new(
+        format!("The Java runtime crashed ({library})"),
+        format!(
+            "The game stopped with {signal} inside {library}, the Java runtime itself.{running} Try the Java runtime Arctic recommends for this Minecraft version, update your graphics driver, and turn off overlays. If it keeps happening, test your RAM."
+        ),
+        Vec::new(),
+    ))
+}
+
 pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     let (report, fatal) = java_fatal_error(text)?;
     let compiler_thread = report.lines().any(|line| {
@@ -2074,6 +2133,8 @@ pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         )
     } else if let Some(native) = native_library_diagnosis(text, report, fatal) {
         native
+    } else if let Some(jvm) = jvm_frame_diagnosis(text, report, fatal) {
+        jvm
     } else {
         diagnose_log_rules(report, None, None).map_or_else(
             || {
@@ -2567,11 +2628,15 @@ fn diagnose_log_rules(
             {
                 continue;
             }
-            if matches!(
+            // A WARN line, or a mixin target probe, never proves a mod failed.
+            if (matches!(
                 rule.pattern,
                 crate::crash_conflicts::FABRIC_MIXIN_APPLY_FAILURE
                     | crate::crash_conflicts::MIXIN_APPLY_FAILURE
-            ) && crate::crash_conflicts::mixin_warning(line)
+                    | crate::crash_conflicts::MIXIN_CONFIG_PATTERN
+                    | crate::crash_conflicts::EXPLICIT_MIXIN_FAILURE_PATTERN
+            ) || rule.pattern.starts_with("MixinTransformerError"))
+                && crate::crash_conflicts::mixin_warning(line)
             {
                 continue;
             }
@@ -3277,6 +3342,17 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
             matched,
         ));
     }
+    // Every thread was stopped together: the client thread's stack says nothing about the cause.
+    if let Some(evidence) = crate::jvm_stall::classify(snapshot, text) {
+        return Some((
+            Diagnosis::new(
+                crate::jvm_stall::TITLE,
+                crate::jvm_stall::DETAIL,
+                Vec::new(),
+            ),
+            format!("{summary}\n{evidence}"),
+        ));
+    }
     let short_menu_freeze = snapshot.contains("not in a world (menu/loading)")
         || snapshot.contains("no world (menu/loading screen)");
     // A first snapshot at about three seconds gives little evidence about who caused a menu stall.
@@ -3386,6 +3462,8 @@ pub struct ReportRun<'a> {
     pub diagnostics: Option<&'a ExitDiagnostics>,
     /// The instance's enabled mod files, one per line (see `instance_mod_files`).
     pub mods: Option<&'a str>,
+    /// Recent mod file changes, one per line (see `mods::history::report_lines`).
+    pub mod_updates: Option<&'a str>,
 }
 
 /// Lines of the game log's end that are sent.
@@ -3758,8 +3836,16 @@ impl Report {
         if let Some(files) = run.mods.filter(|files| !files.is_empty()) {
             priority.push_str(&inventory_section(
                 "instance mods",
-                "file names",
+                "file name | mod version, when known",
                 files,
+                INSTANCE_MODS_BYTES,
+            ));
+        }
+        if let Some(updates) = run.mod_updates.filter(|u| !u.is_empty()) {
+            priority.push_str(&inventory_section(
+                "recent mod updates",
+                "unix time | mod | old version (file) -> new version (file)",
+                updates,
                 INSTANCE_MODS_BYTES,
             ));
         }
@@ -4097,9 +4183,12 @@ fn mod_inventory_section(mods: &str) -> String {
 /// Readable size of the instance's mod file list; longer lists are sent compressed.
 const INSTANCE_MODS_BYTES: usize = 6 * 1024;
 
-/// The enabled mod jars in the instance's mods folder, one file name per line. Every loader and
-/// game version has this folder, also when the game died before its loader listed any mod.
-pub fn instance_mod_files(mods_dir: &Path) -> String {
+/// The enabled mod jars in the instance's mods folder, one per line: the file name, then
+/// ` | ` and the mod version when the jar's metadata or the launcher's mod index (`index`)
+/// has one. Every loader and game version has this folder, also when the game died before its
+/// loader listed any mod.
+pub fn instance_mod_files(mods_dir: &Path, index: &Path) -> String {
+    let versions = crate::mods::jar_versions(mods_dir, index);
     let mut files: Vec<String> = std::fs::read_dir(mods_dir)
         .into_iter()
         .flatten()
@@ -4109,7 +4198,13 @@ pub fn instance_mod_files(mods_dir: &Path) -> String {
         .filter(|name| name.to_ascii_lowercase().ends_with(".jar"))
         .collect();
     files.sort();
-    files.into_iter().map(|name| name + "\n").collect()
+    files
+        .into_iter()
+        .map(|name| match versions.get(&name) {
+            Some(version) => format!("{name} | {}\n", version.replace(['\n', '\r'], " ")),
+            None => name + "\n",
+        })
+        .collect()
 }
 
 fn inventory_section(name: &str, what: &str, mods: &str, readable: usize) -> String {
@@ -4511,6 +4606,40 @@ pub fn with_latest_log_tail(text: &str, game_dir: &Path, started: SystemTime) ->
     )
 }
 
+/// The log has something besides the launcher's own "──── Launching ... ────" header lines.
+/// Without it the game never produced output: it never started.
+pub fn has_game_output(text: &str) -> bool {
+    text.lines()
+        .map(str::trim)
+        .any(|l| !l.is_empty() && !l.starts_with("──── Launching "))
+}
+
+/// What "Send log" sends for a game run.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LogToSend {
+    /// The game's own log.
+    Game(String),
+    /// The game never started: the launcher's log of that launch attempt, with a note on top.
+    NeverStarted(String),
+    /// Nothing worth sending.
+    Nothing,
+}
+
+/// A game log with only the launch header (or nothing) shows the staff nothing about the game:
+/// the launcher's own lines from that launch attempt go instead, and the text says why.
+pub fn log_to_send(game_log: &str, launcher_lines: &[&str]) -> LogToSend {
+    if has_game_output(game_log) {
+        return LogToSend::Game(game_log.to_owned());
+    }
+    if launcher_lines.iter().all(|l| l.trim().is_empty()) {
+        return LogToSend::Nothing;
+    }
+    LogToSend::NeverStarted(format!(
+        "--- Arctic: the game never started (the log had only the launch header); this is the launcher log of that launch attempt ---\n{}",
+        launcher_lines.join("\n")
+    ))
+}
+
 /// A scrubbed log for staff, with repeated messages collapsed and both ends kept.
 pub fn scrubbed_shared_log(text: &str, max: usize) -> String {
     shared_log(text, max, &Own::this_pc())
@@ -4613,6 +4742,32 @@ fn log_timestamp(line: &str) -> (Option<&str>, &str) {
     } else {
         (None, line)
     }
+}
+
+/// The `hs_err_pid*.log` file a log points at ("An error report file ... is saved as"), trimmed like
+/// the attached copy. None if the log already holds the report's frames or the file is missing.
+pub(crate) fn referenced_hs_err(text: &str, game_dir: &Path) -> Option<String> {
+    if text.contains("Native frames:") || text.contains("Java frames:") {
+        return None;
+    }
+    static NAME: OnceLock<Regex> = OnceLock::new();
+    let re = NAME.get_or_init(|| {
+        Regex::new(r"(?m)^#?\s*([^\r\n]*hs_err_pid\d+\.log)\s*$").expect("valid pattern")
+    });
+    let path = re
+        .captures_iter(text)
+        .last()?
+        .get(1)?
+        .as_str()
+        .trim()
+        .to_owned();
+    let name = path.rsplit(['/', '\\']).next()?;
+    let candidates = [PathBuf::from(&path), game_dir.join(name)];
+    let file = candidates
+        .iter()
+        .find(|c| c.is_file() && std::fs::metadata(c).is_ok_and(|m| m.len() <= 4 * 1024 * 1024))?;
+    let report = trim_hs_err(&std::fs::read_to_string(file).ok()?);
+    report.contains(JAVA_FATAL_HEADER).then_some(report)
 }
 
 /// The part of Java's `hs_err_pid` file worth sending: the header, the summary (without the command line,
@@ -6600,6 +6755,54 @@ Caused by: java.lang.NullPointerException: Cannot invoke "net.minecraftforge.fml
 [Arctic diagnostics] process ended after 8100 ms; exit code 77 (0x0000004D; no known NTSTATUS name); pid=4242 launch=18f-1a-0; shutdown hook: did not run; window not opened";
 
     #[test]
+    fn exit_signals_name_the_exit_caller_hook_and_other_instance() {
+        let summary = exit_signals_summary(NATIVE_77).unwrap();
+        assert!(
+            summary.contains("game pid 4242, launch id 18f-1a-0"),
+            "{summary}"
+        );
+        assert!(summary.contains("shutdown hook: did not run"), "{summary}");
+        assert!(summary.contains("none recorded"), "{summary}");
+        assert!(summary.contains("pid 4100 (launch 18e-1a-0)"), "{summary}");
+        let with_caller = format!(
+            "{NATIVE_77}\n[Arctic diagnostics] exit caller other mod.Example.quit(Example.java:12)"
+        );
+        let summary = exit_signals_summary(&with_caller).unwrap();
+        assert!(
+            summary.contains("caller): other mod.Example.quit(Example.java:12)"),
+            "{summary}"
+        );
+        let alone = NATIVE_77.replace("pid 4100 (launch 18e-1a-0)", "none");
+        assert!(
+            !exit_signals_summary(&alone)
+                .unwrap()
+                .contains("another game")
+        );
+    }
+
+    #[test]
+    fn exit_signals_reach_the_report_even_when_the_log_tail_is_trimmed() {
+        let noise = "later noise";
+        let mut lines = vec![
+            "[Arctic diagnostics] launch id=a-1 pid=7 heap=512_MB; other game instance on this directory: pid 9 (launch z-0)",
+            "[Arctic diagnostics] exit caller other mod.Example.quit(Example.java:12)",
+        ];
+        lines.extend(std::iter::repeat_n(noise, 3000));
+        let report = Report::build(
+            "1.8.9",
+            "forge",
+            "",
+            &lines,
+            &[],
+            None,
+            Some("exit code 77"),
+        );
+        assert!(report.log.contains("Exit signals:"), "{}", report.log);
+        assert!(report.log.contains("mod.Example.quit(Example.java:12)"));
+        assert!(report.log.contains("pid 9 (launch z-0)"));
+    }
+
+    #[test]
     fn exit_77_without_hook_or_caller_is_unclear_not_a_mod() {
         let d = unexplained_exit(NATIVE_77, 77).unwrap();
         assert!(d.title.contains("cause is unclear"), "{}", d.title);
@@ -8234,9 +8437,10 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
             std::fs::write(dir.path().join(name), []).unwrap();
         }
         std::fs::create_dir(dir.path().join("folder.jar")).unwrap();
-        let files = instance_mod_files(dir.path());
+        let index = dir.path().join("none.json");
+        let files = instance_mod_files(dir.path(), &index);
         assert_eq!(files, "A-forge-1.8.9.JAR\nb-mod-1.2.3.4.jar\n");
-        assert_eq!(instance_mod_files(&dir.path().join("missing")), "");
+        assert_eq!(instance_mod_files(&dir.path().join("missing"), &index), "");
 
         // A Forge 1.8.9 game that died without printing anything still names its mods.
         let build = |mods| {
@@ -8254,16 +8458,84 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
             )
         };
         let log = build(Some(files.as_str())).log;
-        assert!(log.contains(&format!("---- instance mods (file names) ----\n{files}")));
+        assert!(log.contains(&format!(
+            "---- instance mods (file name | mod version, when known) ----\n{files}"
+        )));
         assert!(!build(Some("")).log.contains("instance mods"));
         assert!(!build(None).log.contains("instance mods"));
 
         let many: String = (0..400).map(|i| format!("mod-{i}-1.0.0.jar\n")).collect();
         let log = build(Some(many.as_str())).log;
         assert!(
-            log.contains("---- instance mods (gzip+base64; decoded lines are file names) ----")
+            log.contains("---- instance mods (gzip+base64; decoded lines are file name | mod version, when known) ----")
         );
         assert!(log.len() < 48 * 1024);
+    }
+
+    #[test]
+    fn mod_files_carry_versions_from_jar_metadata_or_the_index() {
+        use std::io::Write as _;
+        let dir = tempfile::tempdir().unwrap();
+        let jar = |name: &str, entry: &str, body: &str| {
+            let mut zip =
+                zip::ZipWriter::new(std::fs::File::create(dir.path().join(name)).unwrap());
+            zip.start_file(entry, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        };
+        jar(
+            "fab.jar",
+            "fabric.mod.json",
+            r#"{"id":"fab","version":"2.5.1"}"#,
+        );
+        jar(
+            "old.jar",
+            "mcmod.info",
+            r#"[{"modid":"old","version":"0.9"}]"#,
+        );
+        jar(
+            "forge.jar",
+            "META-INF/mods.toml",
+            "[[mods]]\nmodId=\"forge\"\nversion=\"3.0\"\n",
+        );
+        std::fs::write(dir.path().join("broken.jar"), b"not a zip").unwrap();
+        std::fs::write(dir.path().join("plain.jar"), b"not a zip").unwrap();
+        let index = dir.path().join("mods.json");
+        std::fs::write(
+            &index,
+            r#"{"mods":[{"project_id":"p","version_id":"v","title":"T","version_number":"7.7","file_name":"broken.jar","icon_url":null}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            instance_mod_files(dir.path(), &index),
+            "broken.jar | 7.7\nfab.jar | 2.5.1\nforge.jar | 3.0\nold.jar | 0.9\nplain.jar\n"
+        );
+    }
+
+    #[test]
+    fn reports_include_recent_mod_updates() {
+        let log = |updates| {
+            Report::build_with_run(
+                "1.8.9",
+                "Forge",
+                "unknown",
+                &[],
+                &[],
+                None,
+                ReportRun {
+                    mod_updates: updates,
+                    ..Default::default()
+                },
+            )
+            .log
+        };
+        let line = "1700000000 | Sodium | 1.0 (a.jar) -> 1.1 (b.jar)\n";
+        assert!(log(Some(line)).contains(&format!(
+            "---- recent mod updates (unix time | mod | old version (file) -> new version (file)) ----\n{line}"
+        )));
+        assert!(!log(Some("")).contains("recent mod updates"));
+        assert!(!log(None).contains("recent mod updates"));
     }
 
     #[test]
@@ -8535,7 +8807,9 @@ mod native_tests {
         );
 
         let jvm = fixture.replace("libSuperResolution+linux64+release.so", "libjvm.so");
-        assert_eq!(diagnose(&jvm).unwrap().title, "The Java runtime crashed");
+        let jvm = diagnose(&jvm).unwrap();
+        assert_eq!(jvm.title, "The Java runtime crashed (libjvm.so)");
+        assert!(jvm.mods.is_empty());
     }
 
     #[test]
@@ -8641,5 +8915,177 @@ mod native_tests {
         assert!(d.title.contains("voicechat"));
         assert!(d.detail.contains("bundled with voicechat"));
         assert!(native_diagnosis("exit code 1 (0x00000001)").is_none());
+    }
+
+    #[test]
+    fn a_log_with_only_the_launch_header_is_not_game_output() {
+        let header = "──── Launching Fabric 1.21 (1.21) as Steve ────";
+        assert!(!has_game_output(header));
+        assert!(!has_game_output(&format!("{header}\n\n  \n{header}\n")));
+        assert!(!has_game_output(""));
+        assert!(has_game_output(&format!(
+            "{header}\n[main/INFO]: Setting user"
+        )));
+    }
+
+    #[test]
+    fn a_header_only_log_sends_the_launcher_log_instead() {
+        let header = "──── Launching Fabric 1.21 (1.21) as Steve ────";
+        let launcher = [
+            "[1.00s] [INFO] checking files",
+            "[2.00s] [ERROR] java not found",
+        ];
+        match log_to_send(header, &launcher) {
+            LogToSend::NeverStarted(text) => {
+                assert!(text.contains("the game never started"));
+                assert!(text.ends_with("[2.00s] [ERROR] java not found"));
+                assert!(!text.contains("Launching"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_empty_log_sends_the_launcher_log_or_nothing() {
+        assert!(matches!(
+            log_to_send("", &["[1.00s] [INFO] x"]),
+            LogToSend::NeverStarted(_)
+        ));
+        assert_eq!(log_to_send("", &[]), LogToSend::Nothing);
+        assert_eq!(log_to_send("  \n", &["", " "]), LogToSend::Nothing);
+    }
+
+    #[test]
+    fn a_normal_log_is_sent_as_it_is() {
+        let log = "──── Launching Fabric 1.21 (1.21) as Steve ────\n[main/INFO]: Loading";
+        assert_eq!(
+            log_to_send(log, &["[1.00s] [INFO] x"]),
+            LogToSend::Game(log.to_owned())
+        );
+    }
+}
+
+#[cfg(test)]
+mod jvm_fatal_tests {
+    use super::*;
+
+    const LOG: &str = "[22:41:05] [main/INFO]: Loading Minecraft 1.20.1 with Fabric Loader 0.16.9\n[22:41:09] [Render thread/INFO]: Created: 1024x512x4 minecraft:textures/atlas/blocks.png-atlas\n";
+    const WARN: &str = "[22:41:07] [main/WARN]: Mixin apply for mod performant failed performant.mixins.json:LevelRendererMixin\n[22:41:07] [main/WARN]: InvalidInjectionException: @Inject target missing performant.mixins.json:LevelRendererMixin from mod performant\n";
+
+    fn hs_err(signal: &str, frame: &str, java: &str) -> String {
+        format!(
+            "#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  {signal} at pc=0x00007ffb86ea5e87, pid=13344, tid=17184\n#\n# Problematic frame:\n# {frame}\n#\n# An error report file with more information is saved as:\n# C:\\Arctic\\hs_err_pid13344.log\n\nJava frames: (J=compiled Java code, j=interpreted, Vv=VM code)\n{java}\n"
+        )
+    }
+
+    const ACCESS: &str = "EXCEPTION_ACCESS_VIOLATION (0xc0000005)";
+
+    #[test]
+    fn warn_mixin_lines_never_hide_a_jvm_access_violation() {
+        let text = format!("{LOG}{WARN}{}", hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", ""));
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
+        assert!(d.mods.is_empty());
+        assert!(!d.title.contains("failed to change"));
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert!(
+            d.detail
+                .contains("EXCEPTION_ACCESS_VIOLATION inside jvm.dll")
+        );
+    }
+
+    #[test]
+    fn warn_mixin_lines_alone_blame_nobody() {
+        let text = format!(
+            "{LOG}{WARN}[22:41:10] [main/WARN]: Mixin transformation of net.minecraft.A failed performant.mixins.json\n"
+        );
+        assert!(diagnose(&text).is_none());
+        let dir = tempfile::tempdir().unwrap();
+        let d = crate::crash_conflicts::diagnose_exit_in(&text, 1, &dir.path().join("mods"));
+        assert!(d.is_none_or(|d| !d.title.contains("failed to change") && d.mods.is_empty()));
+    }
+
+    #[test]
+    fn real_mixin_errors_still_blame_the_mod() {
+        let text = format!(
+            "{LOG}[22:41:10] [main/ERROR]: Mixin apply for mod performant failed performant.mixins.json:LevelRendererMixin\n"
+        );
+        assert!(diagnose(&text).unwrap().title.contains("erformant"));
+    }
+
+    #[test]
+    fn hs_err_frame_variants_name_the_library() {
+        for (frame, title, detail) in [
+            (
+                "C  [nvoglv64.dll+0x7a5e87]",
+                "The graphics driver crashed (nvoglv64.dll)",
+                None,
+            ),
+            ("C  [atio6axx.dll+0x1b2c3]", "(atio6axx.dll)", None),
+            ("C  [igvk64.dll+0x2a5e87]", "(igvk64.dll)", None),
+            (
+                "C  [lwjgl_opengl.dll+0x1234]",
+                "Minecraft crashed in native library lwjgl_opengl.dll",
+                None,
+            ),
+            (
+                "V  [libjvm.so+0x9a1b2c]  Symbol::equals+0x1",
+                "The Java runtime crashed (libjvm.so)",
+                Some("libjvm.so"),
+            ),
+        ] {
+            let signal = if frame.contains(".so") {
+                "SIGSEGV (0xb)"
+            } else {
+                ACCESS
+            };
+            let text = format!("{LOG}{WARN}{}", hs_err(signal, frame, ""));
+            let (d, _) = java_fatal_diagnosis(&text).unwrap();
+            assert!(
+                d.title.contains(title)
+                    || d.title.contains(frame.split(['[', '+']).nth(1).unwrap()),
+                "{frame}: {}",
+                d.title
+            );
+            assert!(d.mods.is_empty(), "{frame}");
+            if let Some(lib) = detail {
+                assert!(d.detail.contains(lib));
+            }
+            assert!(!d.title.contains("Performant") && !d.title.contains("performant"));
+        }
+    }
+
+    #[test]
+    fn java_frames_are_mentioned_but_not_blamed_for_a_jvm_crash() {
+        let mut text = format!(
+            "{LOG}[Arctic mixin mod] performant 1.0.0\n{}",
+            hs_err(
+                ACCESS,
+                "V  [jvm.dll+0x2a5e87]",
+                "J 1234 c2 com.performant.render.Culler.run()V (10 bytes) @ 0x0000"
+            )
+        );
+        text.push_str("\n---- full mod list (id version) ----\nperformant 1.0.0\n");
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert!(d.title.contains("jvm.dll"));
+        assert!(d.mods.is_empty());
+    }
+
+    #[test]
+    fn referenced_hs_err_file_is_read_before_mod_heuristics() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(
+            dir.path().join("hs_err_pid13344.log"),
+            hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", ""),
+        )
+        .unwrap();
+        let log = format!(
+            "{LOG}{WARN}[22:41:10] [main/ERROR]: Mixin apply for mod performant failed performant.mixins.json\n# An error report file with more information is saved as:\n# C:\\elsewhere\\hs_err_pid13344.log\n"
+        );
+        let d = crate::crash_conflicts::diagnose_exit_in(&log, 1, &mods).unwrap();
+        assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
+        assert!(referenced_hs_err("no report here", dir.path()).is_none());
     }
 }

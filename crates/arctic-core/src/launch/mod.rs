@@ -10,6 +10,7 @@ pub(crate) mod fabric_refresh;
 pub mod files;
 mod game_window;
 mod instance_probe;
+pub mod jvm_log;
 mod language;
 pub mod logparse;
 #[cfg(any(windows, test))]
@@ -1536,6 +1537,12 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
     } else {
         inst.version.java_version.as_ref().map(|j| j.major_version)
     };
+    // No guessing: with an unknown Java the GC log flags could stop the JVM from starting.
+    let gc_log_major = if custom_java.is_some() {
+        custom_major
+    } else {
+        inst.version.java_version.as_ref().map(|j| j.major_version)
+    };
     let opts = JvmOptions {
         min_memory_mb: settings.min_memory_mb.min(max_memory_mb),
         max_memory_mb,
@@ -1571,6 +1578,11 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             )
             .chain(preload_flags)
             .chain(agent_flags)
+            .chain(jvm_log::flags(
+                gc_log_major,
+                &inst.game_dir.join("logs"),
+                &user_args,
+            ))
             .chain(truststore::flags(
                 req.dirs,
                 inst.version

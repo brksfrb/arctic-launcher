@@ -917,6 +917,9 @@ impl ArcticApp {
             format!("{} · {}", instance.name, version.id),
             instance.game_dir(&self.dirs),
         );
+        if let Some(run) = self.runs.get_mut(id) {
+            run.instance_dir = Some(self.dirs.instance_dir(&instance.id));
+        }
         self.run_note(
             id,
             format!(

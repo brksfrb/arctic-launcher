@@ -13,6 +13,7 @@ pub mod discovery;
 pub mod duplicates;
 mod exact;
 mod files;
+pub mod history;
 mod identify;
 mod index;
 pub mod malware;
@@ -335,7 +336,14 @@ fn install_selected(
         Some(id) => resolve::resolve_version(id, target, &installed, &source)?,
         None => {
             let mut plan = resolve::resolve(project_id, target, &installed, &source)?;
-            let dropped = settle_breaks(&mut plan, mods_dir, target, &source);
+            let dropped = settle_breaks(
+                &mut plan,
+                mods_dir,
+                &owned_files(&current),
+                target,
+                &source,
+                &breaks::JarFacts::new(mods_dir),
+            );
             apply_dropped(&dropped, game_version, mods_dir, index, progress, true);
             plan
         }
@@ -359,6 +367,7 @@ fn finish_install(
     progress: Progress,
 ) -> Result<()> {
     record(current, mods, mods_dir)?.save(index)?;
+    history::record(index, &current.mods, mods);
     let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
     let removed = duplicates::remove_leftovers(mods_dir, &backup, mods);
     if !removed.is_empty() {
@@ -388,7 +397,14 @@ pub fn install_many(
     progress(ProgressInfo::stage("Finding mods"));
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
-    let (plan, failed, dropped) = plan_many(projects, game_version, loader, &installed, mods_dir);
+    let (plan, failed, dropped) = plan_many(
+        projects,
+        game_version,
+        loader,
+        &installed,
+        &owned_files(&current),
+        mods_dir,
+    );
     apply_dropped(&dropped, game_version, mods_dir, index, progress, true);
     if plan.is_empty() {
         return Ok((Vec::new(), failed));
@@ -412,9 +428,50 @@ pub fn updates_waiting(
     index: &Path,
     present: &dyn Fn(&str) -> bool,
 ) -> Result<Option<bool>> {
+    let loaders = modrinth::compatible_loaders(loader, game_version);
+    let target = Target {
+        loaders: &loaders,
+        game_version,
+        loader_name: loader.label(),
+    };
+    let source = resolve::Modrinth {
+        loaders: &loaders,
+        game_version,
+    };
+    updates_waiting_with(
+        projects,
+        target,
+        mods_dir,
+        index,
+        present,
+        &source,
+        &breaks::JarFacts::new(mods_dir),
+    )
+}
+
+/// [`updates_waiting`] with the version source and the jar facts given. The planned versions
+/// are settled like an install's (a newer Iris that needs a newer Sodium comes with it, or not
+/// at all), so only what would really be installed counts as waiting.
+fn updates_waiting_with(
+    projects: &[&str],
+    target: Target,
+    mods_dir: &Path,
+    index: &Path,
+    present: &dyn Fn(&str) -> bool,
+    source: &(dyn resolve::VersionSource + Sync),
+    inspect: &dyn breaks::Inspect,
+) -> Result<Option<bool>> {
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
-    let (plan, failed, _) = plan_many(projects, game_version, loader, &installed, mods_dir);
+    let (plan, failed, _) = plan_many_with(
+        projects,
+        target,
+        &installed,
+        &owned_files(&current),
+        mods_dir,
+        source,
+        inspect,
+    );
     if failed
         .iter()
         .any(|(_, e)| matches!(e, crate::Error::Http(_)))
@@ -464,7 +521,14 @@ pub fn available_updates(
         return Ok(Vec::new());
     }
     let installed = installed_projects(&current, mods_dir);
-    let (plan, _failed, _) = plan_many(&projects, game_version, loader, &installed, mods_dir);
+    let (plan, _failed, _) = plan_many(
+        &projects,
+        game_version,
+        loader,
+        &installed,
+        &owned_files(&current),
+        mods_dir,
+    );
     let mut updates: Vec<ModUpdate> = plan
         .iter()
         .filter_map(|planned| {
@@ -484,6 +548,11 @@ pub fn available_updates(
     Ok(updates)
 }
 
+/// The jar files the launcher put in the mods folder (the ones of the index).
+fn owned_files(index: &ModIndex) -> Vec<String> {
+    index.mods.iter().map(|m| m.file_name.clone()).collect()
+}
+
 /// What installing `projects` would download (looked up side by side), and
 /// the projects that can't be installed, with why.
 fn plan_many(
@@ -491,6 +560,7 @@ fn plan_many(
     game_version: &str,
     loader: LoaderKind,
     installed: &HashSet<String>,
+    owned: &[String],
     mods_dir: &Path,
 ) -> (Vec<Planned>, Vec<Failed>, Vec<breaks::Dropped>) {
     let loaders = modrinth::compatible_loaders(loader, game_version);
@@ -499,21 +569,41 @@ fn plan_many(
         game_version,
         loader_name: loader.label(),
     };
+    let source = resolve::Modrinth {
+        loaders: &loaders,
+        game_version,
+    };
+    plan_many_with(
+        projects,
+        target,
+        installed,
+        owned,
+        mods_dir,
+        &source,
+        &breaks::JarFacts::new(mods_dir),
+    )
+}
+
+/// [`plan_many`] with the version source and the jar facts given.
+fn plan_many_with(
+    projects: &[&str],
+    target: Target,
+    installed: &HashSet<String>,
+    owned: &[String],
+    mods_dir: &Path,
+    source: &(dyn resolve::VersionSource + Sync),
+    inspect: &dyn breaks::Inspect,
+) -> (Vec<Planned>, Vec<Failed>, Vec<breaks::Dropped>) {
     let offline = crate::net::offline::context();
     let results: Vec<(String, Result<Vec<Planned>>)> = std::thread::scope(|s| {
         let handles: Vec<_> = projects
             .iter()
             .map(|project| {
-                let loaders = &loaders;
                 s.spawn(move || {
                     let _offline = offline.enter();
-                    let source = resolve::Modrinth {
-                        loaders,
-                        game_version,
-                    };
                     (
                         (*project).to_owned(),
-                        resolve::resolve(project, target, installed, &source),
+                        resolve::resolve(project, target, installed, source),
                     )
                 })
             })
@@ -539,11 +629,7 @@ fn plan_many(
             Err(e) => failed.push((project, e)),
         }
     }
-    let source = resolve::Modrinth {
-        loaders: &loaders,
-        game_version,
-    };
-    let dropped = settle_breaks(&mut plan, mods_dir, target, &source);
+    let dropped = settle_breaks(&mut plan, mods_dir, owned, target, source, inspect);
     (plan, failed, dropped)
 }
 
@@ -553,12 +639,13 @@ fn plan_many(
 fn settle_breaks(
     plan: &mut Vec<Planned>,
     mods_dir: &Path,
+    owned: &[String],
     target: Target,
     source: &dyn resolve::VersionSource,
+    inspect: &dyn breaks::Inspect,
 ) -> Vec<breaks::Dropped> {
-    let inspect = breaks::JarFacts::new(mods_dir);
     let installed = crate::crash_conflicts::scan(mods_dir);
-    let dropped = breaks::settle(plan, &installed, target, source, &inspect);
+    let dropped = breaks::settle_owned(plan, &installed, owned, target, source, inspect);
     inspect.save();
     dropped
 }
@@ -581,9 +668,11 @@ fn apply_dropped(
     let scanned = crate::crash_conflicts::scan(mods_dir);
     let clashes = |m: &crate::crash_conflicts::InstalledMod, d: &breaks::Dropped| {
         m.id.eq_ignore_ascii_case(&d.id)
-            && (breaks::declares(&d.by_mod, m)
+            && (breaks::clashes(&d.by_mod, m)
+                || breaks::unmet(m, &d.by_mod)
                 || scanned.iter().any(|o| {
-                    o.file != m.file && (breaks::declares(o, m) || breaks::declares(m, o))
+                    o.file != m.file
+                        && (breaks::declares(o, m) || breaks::declares(m, o) || breaks::unmet(m, o))
                 }))
     };
     let files: Vec<String> = scanned
@@ -682,6 +771,29 @@ pub fn remove(mods_dir: &Path, index: &Path, file_name: &str) -> Result<()> {
 /// Icons over 2 MB are rejected.
 pub fn icon(url: &str, cache_dir: &Path) -> Result<Vec<u8>> {
     files::icon(url, cache_dir)
+}
+
+/// Version of each enabled jar in `mods_dir`, by file name: from the jar's own metadata
+/// (Fabric, Quilt, Forge, NeoForge, `mcmod.info`), else from the mod index. Jars with
+/// neither are left out.
+pub fn jar_versions(mods_dir: &Path, index: &Path) -> HashMap<String, String> {
+    let tracked = ModIndex::load(index).unwrap_or_default();
+    let mut versions = HashMap::new();
+    let Ok(entries) = std::fs::read_dir(mods_dir) else {
+        return versions;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let version = duplicates::jar_version(&entry.path())
+            .or_else(|| tracked.by_file(&name).map(|m| m.version_number.clone()))
+            .filter(|v| !v.trim().is_empty());
+        if let Some(version) = version {
+            versions.insert(name, version);
+        }
+    }
+    versions
 }
 
 /// Path of an instance's mod index.
