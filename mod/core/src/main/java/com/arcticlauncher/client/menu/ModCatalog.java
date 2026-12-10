@@ -62,7 +62,7 @@ final class ModCatalog {
 		group(Category.COMBAT, "combatfx", "tnttimer", "hitboxes", "rangeindicator", "durability", "hitcolor");
 		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll");
 		group(Category.MOVEMENT, "zoom", "freelook", "boatrotation", "snaplook", "sprint", "sneak", "portalscreens", "controller");
-		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "replays", "death", "leave", "reconnect");
+		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "panorama", "replays", "death", "leave", "reconnect");
 		group(Category.PLAYERS, "pingtags", "badgetags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
 		widgets("mods.hud_group.performance", "fps", "ping", "tps", "frametime", "lows", "cpu", "syscpu", "sysram", "alloc", "gpu", "vram", "memory",
 				"entities");
@@ -70,6 +70,25 @@ final class ModCatalog {
 		widgets("mods.hud_group.world", "coords", "direction", "speed", "biome", "light", "chunk", "day", "worldtime", "clock", "date", "compass",
 				"minimap", "death", "stopwatch", "aimed", "horse");
 		widgets("mods.hud_group.pvp", "cooldowns");
+	}
+
+	/** The Panorama card: the capture key (set here or in Controls), how to capture, and the folder of saved panoramas. */
+	private static Mod panorama(final Platform p) {
+		String key = p.panoramaKeyBinding();
+		boolean bound = key != null && !com.arcticlauncher.client.ui.KeyButton.UNBOUND.equals(key);
+		String description = bound ? Lang.t("mods.panorama_press_key", p.keyLabel(key)) : Lang.t("mods.panorama_set_a_key");
+		return new Mod("panorama", Lang.t("mods.panorama"), description, "camera", Category.GAMEPLAY,
+				"panorama 360 cube faces title screen background capture screenshot photo")
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.capture"));
+					f.key(Lang.t("mods.panorama_key"), Lang.t("mods.panorama_key_hint"),
+							Form.key(p::panoramaKeyBinding, p::setPanoramaKeyBinding));
+					// Capturing needs a world and no open menu, so there is no button here: press the key in the game.
+					f.note(Lang.t("mods.panorama_note"));
+					f.section(Lang.t("mods.panorama_saved"));
+					f.action(Lang.t("mods.panorama_folder"), Lang.t("looks.open_folder"),
+							() -> FolderOpener.open(new java.io.File(p.configDir().getAbsoluteFile().getParentFile(), com.arcticlauncher.client.feature.PanoramaCapture.ROOT)));
+				});
 	}
 
 	private static java.util.List<String> seen() {
@@ -367,6 +386,10 @@ final class ModCatalog {
 					f.note(Lang.t("mods.when_its_off_the_pop_up_has_a_copy_button"));
 					f.note(Lang.t("mods.inventory_to_free_the_mouse_then_click_it"));
 				}));
+		// The panorama key lives in the game's Controls (under Arctic); this card shows it, rebinds it and opens the folder.
+		if (p.panoramaKeyBinding() != null) {
+			out.add(panorama(p));
+		}
 		// Only where this version can record and play replays.
 		if (com.arcticlauncher.client.replay.Replays.canWatch()) {
 			out.add(new Mod("replays", Lang.t("mods.replays"), Lang.t("mods.instant_clips_start_stop_recording_and"), "replay", Category.GAMEPLAY,

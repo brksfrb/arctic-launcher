@@ -100,6 +100,14 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Bind the Arctic menu key in the game's Controls (and save the options). */
 	default void setMenuKeyBinding(String key) {}
 
+	/** The "Capture panorama" key as bound in the game's Controls (a Minecraft key name; "key.keyboard.unknown" when unbound), or null when this version has no such binding. */
+	default String panoramaKeyBinding() {
+		return null;
+	}
+
+	/** Bind the "Capture panorama" key in the game's Controls (and save the options). */
+	default void setPanoramaKeyBinding(String key) {}
+
 	/** The name of a game key binding ("Jump") that uses this key, or null when none does (or this version can't tell). */
 	default String keyUsedBy(String key) {
 		return null;

@@ -382,6 +382,23 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public String panoramaKeyBinding() {
+		return LegacyKeys.name(LegacyKeys.panoramaBinding().getCode());
+	}
+
+	@Override
+	public void setPanoramaKeyBinding(String key) {
+		KeyBinding binding = LegacyKeys.panoramaBinding();
+		int code = LegacyKeys.code(key);
+		if (binding.getCode() == code) {
+			return;
+		}
+		binding.setCode(code);
+		KeyBinding.updateKeysByCode();
+		mc().options.save();
+	}
+
+	@Override
 	public String keyUsedBy(String key) {
 		int code = LegacyKeys.code(key);
 		if (code == 0) {

@@ -361,6 +361,16 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public String panoramaKeyBinding() {
+		return MenuKeyMapping.panoramaName();
+	}
+
+	@Override
+	public void setPanoramaKeyBinding(String key) {
+		MenuKeyMapping.setPanorama(key);
+	}
+
+	@Override
 	public String keyUsedBy(String key) {
 		return Compat.keyUsedBy(key);
 	}

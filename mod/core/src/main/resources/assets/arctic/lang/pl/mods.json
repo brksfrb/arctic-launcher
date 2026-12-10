@@ -877,5 +877,14 @@
   "mods.invert_horizontal_hint": "Tylko Freelook: ruch myszy w prawo patrzy w lewo i odwrotnie.",
   "mods.search_shortcut": "Skrót wyszukiwania",
   "mods.search_shortcut_hint": "Otwiera wyszukiwanie. Kliknij i naciśnij klawisze; Backspace przywraca Ctrl+K.",
-  "mods.press_a_combo_esc_cancels": "Naciśnij klawisze… (Esc anuluje)"
+  "mods.press_a_combo_esc_cancels": "Naciśnij klawisze… (Esc anuluje)",
+  "mods.panorama": "Panorama",
+  "mods.panorama_press_key": "Naciśnij {0} w świecie, aby zapisać panoramę 360°",
+  "mods.panorama_set_a_key": "Ustaw klawisz, aby zapisywać panoramę 360°",
+  "mods.capture": "Przechwytywanie",
+  "mods.panorama_key": "Klawisz przechwytywania",
+  "mods.panorama_key_hint": "Także w Sterowaniu w sekcji Arctic",
+  "mods.panorama_note": "Zapisuje sześć obrazów twojego otoczenia w kolejności używanej przez ekran tytułowy. Działa tylko w świecie bez otwartego menu, więc naciśnij klawisz w grze.",
+  "mods.panorama_saved": "Zapisane panoramy",
+  "mods.panorama_folder": "Panoramy"
 }

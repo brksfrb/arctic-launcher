@@ -877,5 +877,14 @@
   "mods.invert_horizontal_hint": "フリールック専用：マウスを右に動かすと左を向き、その逆も同様です。",
   "mods.search_shortcut": "検索ショートカット",
   "mods.search_shortcut_hint": "検索を開きます。クリックしてキーを押します。Backspaceで Ctrl+K に戻します。",
-  "mods.press_a_combo_esc_cancels": "キーを押してください…(Escで取消)"
+  "mods.press_a_combo_esc_cancels": "キーを押してください…(Escで取消)",
+  "mods.panorama": "パノラマ",
+  "mods.panorama_press_key": "ワールドで {0} を押すと360°パノラマを保存します",
+  "mods.panorama_set_a_key": "キーを設定すると360°パノラマを保存できます",
+  "mods.capture": "撮影",
+  "mods.panorama_key": "撮影キー",
+  "mods.panorama_key_hint": "操作設定のArcticにもあります",
+  "mods.panorama_note": "周囲の6枚の画像を、タイトル画面と同じ順序で保存します。メニューを開いていないワールド内でのみ動作するので、ゲーム中にキーを押してください。",
+  "mods.panorama_saved": "保存したパノラマ",
+  "mods.panorama_folder": "パノラマ"
 }

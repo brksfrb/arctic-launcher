@@ -877,5 +877,14 @@
   "mods.invert_horizontal_hint": "Только Freelook: мышь вправо — взгляд влево, и наоборот.",
   "mods.search_shortcut": "Сочетание для поиска",
   "mods.search_shortcut_hint": "Открывает поиск. Нажмите и введите сочетание; Backspace вернёт Ctrl+K.",
-  "mods.press_a_combo_esc_cancels": "Нажмите клавиши… (Esc — отмена)"
+  "mods.press_a_combo_esc_cancels": "Нажмите клавиши… (Esc — отмена)",
+  "mods.panorama": "Панорама",
+  "mods.panorama_press_key": "Нажмите {0} в мире, чтобы сохранить панораму 360°",
+  "mods.panorama_set_a_key": "Назначьте клавишу, чтобы сохранять панораму 360°",
+  "mods.capture": "Съёмка",
+  "mods.panorama_key": "Клавиша съёмки",
+  "mods.panorama_key_hint": "Также в «Управлении», в разделе Arctic",
+  "mods.panorama_note": "Сохраняет шесть изображений окружения в порядке, который использует экран заголовка. Работает только в мире без открытого меню, поэтому нажмите клавишу прямо в игре.",
+  "mods.panorama_saved": "Сохранённые панорамы",
+  "mods.panorama_folder": "Панорамы"
 }

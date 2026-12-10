@@ -877,5 +877,14 @@
   "mods.invert_horizontal_hint": "Nur Freelook: Maus nach rechts schaut nach links und umgekehrt.",
   "mods.search_shortcut": "Such-Kürzel",
   "mods.search_shortcut_hint": "Öffnet die Suche. Anklicken, dann Tasten drücken; Rücktaste setzt auf Strg+K zurück.",
-  "mods.press_a_combo_esc_cancels": "Tasten drücken… (Esc bricht ab)"
+  "mods.press_a_combo_esc_cancels": "Tasten drücken… (Esc bricht ab)",
+  "mods.panorama": "Panorama",
+  "mods.panorama_press_key": "Drücke {0} in einer Welt, um ein 360°-Panorama zu speichern",
+  "mods.panorama_set_a_key": "Lege eine Taste fest, um ein 360°-Panorama zu speichern",
+  "mods.capture": "Aufnahme",
+  "mods.panorama_key": "Aufnahmetaste",
+  "mods.panorama_key_hint": "Auch unter Steuerung bei Arctic",
+  "mods.panorama_note": "Speichert sechs Bilder deiner Umgebung in der Reihenfolge, die der Titelbildschirm verwendet. Das geht nur in einer Welt ohne geöffnetes Menü, also drücke die Taste im Spiel.",
+  "mods.panorama_saved": "Gespeicherte Panoramen",
+  "mods.panorama_folder": "Panoramen"
 }

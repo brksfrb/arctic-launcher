@@ -877,5 +877,14 @@
   "mods.invert_horizontal_hint": "Alleen Freelook: de muis naar rechts kijkt naar links en andersom.",
   "mods.search_shortcut": "Zoeksnelkoppeling",
   "mods.search_shortcut_hint": "Opent de zoekfunctie. Klik en druk op de toetsen; Backspace zet terug naar Ctrl+K.",
-  "mods.press_a_combo_esc_cancels": "Druk op toetsen… (Esc annuleert)"
+  "mods.press_a_combo_esc_cancels": "Druk op toetsen… (Esc annuleert)",
+  "mods.panorama": "Panorama",
+  "mods.panorama_press_key": "Druk op {0} in een wereld om een 360°-panorama op te slaan",
+  "mods.panorama_set_a_key": "Kies een toets om een 360°-panorama op te slaan",
+  "mods.capture": "Opnemen",
+  "mods.panorama_key": "Opnametoets",
+  "mods.panorama_key_hint": "Ook bij Besturing onder Arctic",
+  "mods.panorama_note": "Slaat zes afbeeldingen van je omgeving op, in de volgorde die het titelscherm gebruikt. Het werkt alleen in een wereld zonder open menu, dus druk op de toets in het spel.",
+  "mods.panorama_saved": "Opgeslagen panorama's",
+  "mods.panorama_folder": "Panorama's"
 }

@@ -877,5 +877,14 @@
   "mods.invert_horizontal_hint": "仅限 Freelook：鼠标向右移动则向左看，反之亦然。",
   "mods.search_shortcut": "搜索快捷键",
   "mods.search_shortcut_hint": "打开搜索。点击后按下按键;退格键恢复为 Ctrl+K。",
-  "mods.press_a_combo_esc_cancels": "请按键…(Esc 取消)"
+  "mods.press_a_combo_esc_cancels": "请按键…(Esc 取消)",
+  "mods.panorama": "全景图",
+  "mods.panorama_press_key": "在世界中按 {0} 保存360°全景图",
+  "mods.panorama_set_a_key": "设置一个按键来保存360°全景图",
+  "mods.capture": "拍摄",
+  "mods.panorama_key": "拍摄按键",
+  "mods.panorama_key_hint": "也可在控制设置的Arctic下修改",
+  "mods.panorama_note": "按标题界面使用的顺序保存周围环境的六张图片。只能在没有打开菜单的世界中使用，所以请在游戏中按下按键。",
+  "mods.panorama_saved": "已保存的全景图",
+  "mods.panorama_folder": "全景图"
 }

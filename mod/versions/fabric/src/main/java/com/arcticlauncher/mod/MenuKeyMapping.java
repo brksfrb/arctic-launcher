@@ -90,11 +90,24 @@ public final class MenuKeyMapping {
 
 	/** Bind a key by its Minecraft name, and save the options. */
 	public static void set(String name) {
-		KeyMapping menu = mapping();
-		if (menu.saveString().equals(name)) {
+		bind(mapping(), name);
+	}
+
+	/** The "Capture panorama" key's Minecraft name ("key.keyboard.unknown" while unbound). */
+	public static String panoramaName() {
+		return panoramaKey().saveString();
+	}
+
+	/** Bind the "Capture panorama" key by its Minecraft name, and save the options. */
+	public static void setPanorama(String name) {
+		bind(panoramaKey(), name);
+	}
+
+	private static void bind(KeyMapping key, String name) {
+		if (key.saveString().equals(name)) {
 			return;
 		}
-		menu.setKey(InputConstants.getKey(name));
+		key.setKey(InputConstants.getKey(name));
 		KeyMapping.resetMapping();
 		Minecraft.getInstance().options.save();
 	}

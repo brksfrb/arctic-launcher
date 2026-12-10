@@ -877,5 +877,14 @@
   "mods.invert_horizontal_hint": "Yalnızca Freelook: fareyi sağa hareket ettirmek sola bakar, tersi de geçerlidir.",
   "mods.search_shortcut": "Arama kısayolu",
   "mods.search_shortcut_hint": "Aramayı açar. Tıklayıp tuşlara basın; Geri tuşu Ctrl+K'ya sıfırlar.",
-  "mods.press_a_combo_esc_cancels": "Tuşlara basın… (Esc iptal eder)"
+  "mods.press_a_combo_esc_cancels": "Tuşlara basın… (Esc iptal eder)",
+  "mods.panorama": "Panorama",
+  "mods.panorama_press_key": "Bir dünyada {0} tuşuna basarak 360° panorama kaydet",
+  "mods.panorama_set_a_key": "360° panorama kaydetmek için bir tuş ata",
+  "mods.capture": "Yakalama",
+  "mods.panorama_key": "Yakalama tuşu",
+  "mods.panorama_key_hint": "Kontroller'de Arctic altında da var",
+  "mods.panorama_note": "Çevrenin altı görüntüsünü başlık ekranının kullandığı sırayla kaydeder. Yalnızca hiçbir menü açık değilken bir dünyada çalışır, bu yüzden tuşa oyunun içinde bas.",
+  "mods.panorama_saved": "Kaydedilen panoramalar",
+  "mods.panorama_folder": "Panoramalar"
 }
