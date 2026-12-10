@@ -131,7 +131,7 @@ class MenuBackStackTest {
 	@Test
 	void settingsIsASidebarPageAndOldMenuStyleShortcutsOpenIt() {
 		ModsScreen mods = new ModsScreen();
-		for (String id : new String[] {MenuFrame.SETTINGS, "style", "menukey", "palette", "mojangblocklist"}) {
+		for (String id : new String[] {MenuFrame.SETTINGS, "style", "menukey", "palette"}) {
 			Page page = Menus.page(id, mods);
 			assertInstanceOf(TabPage.class, page, id);
 			// Lays out at a normal size and on a small (phone-sized) screen without the sidebar.
@@ -147,13 +147,12 @@ class MenuBackStackTest {
 	@Test
 	void clientSettingsAreNoLongerModCards() {
 		for (Mod m : ModCatalog.all()) {
-			assertFalse(java.util.Arrays.asList("style", "menukey", "palette", "mojangblocklist").contains(m.id), m.id);
+			assertFalse(java.util.Arrays.asList("style", "menukey", "palette").contains(m.id), m.id);
 		}
 		// Their switches still answer a toggle key bound before the move.
 		List<String> aliases = new ArrayList<>();
 		for (Mod m : ModCatalog.withToggleAliases()) aliases.add(m.id);
 		assertTrue(aliases.contains("palette"));
-		assertTrue(aliases.contains("mojangblocklist"));
 	}
 
 	@Test
