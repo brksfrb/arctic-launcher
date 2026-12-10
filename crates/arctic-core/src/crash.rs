@@ -1171,8 +1171,25 @@ fn reported_exit_code(text: &str) -> Option<i32> {
 }
 
 fn has_exit_caller(text: &str) -> bool {
+    exit_caller(text).is_some()
+}
+
+/// The first non-JDK frame that called `System.exit`/`Runtime.halt`, as the agent recorded it.
+fn exit_caller(text: &str) -> Option<&str> {
     text.lines()
-        .any(|l| l.starts_with("[Arctic diagnostics] exit caller "))
+        .rev()
+        .find_map(|l| l.strip_prefix("[Arctic diagnostics] exit caller "))
+        .map(str::trim)
+        .filter(|frame| !frame.is_empty())
+}
+
+/// "pid N (launch ID)" of a game still running on the same folder when this one started.
+fn other_instance(text: &str) -> Option<&str> {
+    let line = text.lines().rev().find(|l| l.starts_with(LAUNCH_LINE))?;
+    let who = line
+        .split_once("other game instance on this directory: ")?
+        .1;
+    (who.starts_with("pid ")).then_some(who.trim())
 }
 
 fn field<'a>(text: &'a str, line_start: &str, key: &str) -> Option<&'a str> {
@@ -1200,14 +1217,17 @@ pub fn exit_signals_summary(text: &str) -> Option<String> {
         out.push_str(&format!("  game pid {pid}, launch id {launch}\n"));
     }
     out.push_str(&format!("  shutdown hook: {}\n", hook.describe()));
-    out.push_str(&format!(
-        "  exit trace (System.exit/Runtime.halt caller): {}\n",
-        if has_exit_caller(text) {
-            "recorded"
-        } else {
-            "none recorded"
-        }
-    ));
+    match exit_caller(text) {
+        Some(frame) => out.push_str(&format!(
+            "  exit trace (System.exit/Runtime.halt caller): {frame}\n"
+        )),
+        None => out.push_str("  exit trace (System.exit/Runtime.halt caller): none recorded\n"),
+    }
+    if let Some(other) = other_instance(text) {
+        out.push_str(&format!(
+            "  another game was running on this game folder at launch: {other}\n"
+        ));
+    }
     Some(out)
 }
 
@@ -1234,10 +1254,7 @@ pub fn unexplained_exit(text: &str, code: i32) -> Option<Diagnosis> {
     {
         detail.push_str(" It ended before the game window opened.");
     }
-    if let Some(other) = text.lines().rev().find(|l| {
-        l.starts_with(LAUNCH_LINE) && l.contains("other game instance on this directory: pid ")
-    }) {
-        let who = other.split_once("directory: ").map_or("", |(_, w)| w);
+    if let Some(who) = other_instance(text) {
         detail.push_str(&format!(
             " Another game was still running on the same game folder when this one started ({who}); closing one launch can end the other's files or session, so check that only one copy was open."
         ));
@@ -6598,6 +6615,54 @@ Caused by: java.lang.NullPointerException: Cannot invoke "net.minecraftforge.fml
 [Arctic diagnostics] exit trace installed; pid=4242 launch=18f-1a-0; max heap=512 MB
 [main/WARN] [mixin/]: @Inject(@At(\"HEAD\")) Method foo in randommod.mixins.json from mod randommod was not found
 [Arctic diagnostics] process ended after 8100 ms; exit code 77 (0x0000004D; no known NTSTATUS name); pid=4242 launch=18f-1a-0; shutdown hook: did not run; window not opened";
+
+    #[test]
+    fn exit_signals_name_the_exit_caller_hook_and_other_instance() {
+        let summary = exit_signals_summary(NATIVE_77).unwrap();
+        assert!(
+            summary.contains("game pid 4242, launch id 18f-1a-0"),
+            "{summary}"
+        );
+        assert!(summary.contains("shutdown hook: did not run"), "{summary}");
+        assert!(summary.contains("none recorded"), "{summary}");
+        assert!(summary.contains("pid 4100 (launch 18e-1a-0)"), "{summary}");
+        let with_caller = format!(
+            "{NATIVE_77}\n[Arctic diagnostics] exit caller other mod.Example.quit(Example.java:12)"
+        );
+        let summary = exit_signals_summary(&with_caller).unwrap();
+        assert!(
+            summary.contains("caller): other mod.Example.quit(Example.java:12)"),
+            "{summary}"
+        );
+        let alone = NATIVE_77.replace("pid 4100 (launch 18e-1a-0)", "none");
+        assert!(
+            !exit_signals_summary(&alone)
+                .unwrap()
+                .contains("another game")
+        );
+    }
+
+    #[test]
+    fn exit_signals_reach_the_report_even_when_the_log_tail_is_trimmed() {
+        let noise = "later noise";
+        let mut lines = vec![
+            "[Arctic diagnostics] launch id=a-1 pid=7 heap=512_MB; other game instance on this directory: pid 9 (launch z-0)",
+            "[Arctic diagnostics] exit caller other mod.Example.quit(Example.java:12)",
+        ];
+        lines.extend(std::iter::repeat_n(noise, 3000));
+        let report = Report::build(
+            "1.8.9",
+            "forge",
+            "",
+            &lines,
+            &[],
+            None,
+            Some("exit code 77"),
+        );
+        assert!(report.log.contains("Exit signals:"), "{}", report.log);
+        assert!(report.log.contains("mod.Example.quit(Example.java:12)"));
+        assert!(report.log.contains("pid 9 (launch z-0)"));
+    }
 
     #[test]
     fn exit_77_without_hook_or_caller_is_unclear_not_a_mod() {
