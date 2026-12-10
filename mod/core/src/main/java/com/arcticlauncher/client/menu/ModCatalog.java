@@ -1133,6 +1133,13 @@ final class ModCatalog {
 	private static void social(List<Mod> out, ClientConfig c) {
 		out.add(new Mod("friends", Lang.t("mods.friends"), Lang.t("mods.whos_online_chat_screenshots_voice"), "friends", Category.SOCIAL, "voice duel invite")
 				.page(FriendsPage::new));
+		out.add(new Mod("voice", Lang.t("social.voice_chat"), Lang.t("social.voice_mod_description"), "friends", Category.SOCIAL, "voice mic microphone talk proximity push to talk")
+				.toggle(() -> ArcticClient.voice() != null && ArcticClient.voice().enabled(), on -> {
+					if (ArcticClient.voice() != null) {
+						ArcticClient.voice().setEnabled(on);
+					}
+				})
+				.settings(ChatForms::voice));
 		out.add(new Mod("proxy", Lang.t("social.account_tab.proxy"), Lang.t("social.use_a_proxy"), "account", Category.CLIENT,
 				"socks5 http vpn connection network login") // i18n-ignore
 				.page(ProxyPage::new));

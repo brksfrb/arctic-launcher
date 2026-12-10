@@ -19,6 +19,7 @@ import com.arcticlauncher.client.ui.KeyButton;
 import com.arcticlauncher.client.ui.Popup;
 import com.arcticlauncher.client.ui.Scroll;
 import com.arcticlauncher.client.ui.TextField;
+import com.arcticlauncher.client.ui.Toggle;
 import com.arcticlauncher.client.ui.Widget;
 import com.arcticlauncher.client.voice.VoiceLink;
 import com.google.gson.JsonObject;
@@ -35,6 +36,7 @@ final class FriendsTab {
 
 	private static final int BTN_H = 16;
 	private static final int BAR = 20;
+	private static final int VOICE_SWITCH_W = 38;
 	private static final int CARD = 30;
 	private static final int CARD_GAP = 3;
 	private static final int HEADER = 14;
@@ -273,14 +275,17 @@ final class FriendsTab {
 		int vx = x + 6;
 		boolean players = hasVoice && voice.active();
 		int duelW = !hasDuel ? 0 : duel.hosting() ? 74 : 74 + 4 + 86;
-		// Voice and duels share one line: on a narrow page the voice status shrinks to its dot (the tooltip still says it)
-		// and the key button gives up room; only when even that doesn't fit do duels get a line of their own.
-		int fixed = 6 + 4 + 4 + (players ? 74 : 0) + duelW + 10;
+		// On a narrow page, the voice status shrinks to its dot and the key button gives up room.
+		// If that still leaves too little room for the switch, duels get their own line.
+		int fixed = 6 + 4 + VOICE_SWITCH_W + 4 + 4 + (players ? 74 : 0) + duelW + 10;
 		boolean tight = hasVoice && hasDuel && fixed + 74 + 104 > w && fixed + 8 + 56 <= w;
 		if (hasVoice) {
 			voiceTextX = vx;
 			voiceTextW = tight ? 8 : 74;
 			vx += voiceTextW + 4;
+			host.add(new Toggle("", null, Form.binding(voice::enabled, voice::setEnabled)))
+					.bounds(vx, by, VOICE_SWITCH_W, BTN_H);
+			vx += VOICE_SWITCH_W + 4;
 			final com.arcticlauncher.client.config.ClientConfig c = ArcticClient.config();
 			KeyButton key = new KeyButton(new KeyButton.Binding() {
 				@Override
@@ -370,27 +375,17 @@ final class FriendsTab {
 	// ---- Game invites (join a server or a duel) ------------------------------
 
 	private int buildInvites(final Host host, final Social social, int x, int y, int w) {
-		final Duel duel = ArcticClient.duel();
 		int shown = 0;
 		for (final JsonObject inv : social.invites()) {
 			// One on a short page, so the list keeps a few rows.
 			if (shown++ == (bottom - y < 170 ? 1 : 2)) {
 				break;
 			}
-			final String target = inv.get("target").getAsString();
-			final String kind = inv.get("kind").getAsString();
 			int by = y + (INVITE_H - BTN_H) / 2;
-			if ("server".equals(kind)) {
-				host.add(new Button(Lang.t("social.join"), () -> {
-					social.dismissInvite(inv.get("id").getAsString());
-					join(social, target);
-				}).primary()).bounds(x + w - 6 - 22 - 4 - 44, by, 44, BTN_H);
-			} else if ("together".equals(kind) && duel != null) {
-				host.add(new Button(Lang.t("social.join"), () -> {
-					social.dismissInvite(inv.get("id").getAsString());
-					duel.join(target);
-				}).primary()).bounds(x + w - 6 - 22 - 4 - 44, by, 44, BTN_H);
-			}
+			host.add(new Button(Lang.t("social.join"), () -> {
+				social.joinInvite(inv);
+				host.rebuild();
+			}).primary()).bounds(x + w - 6 - 22 - 4 - 44, by, 44, BTN_H);
 			host.add(new Button("×", () -> {
 				social.dismissInvite(inv.get("id").getAsString());
 				host.rebuild();
@@ -784,17 +779,12 @@ final class FriendsTab {
 			boolean on = voice.active();
 			String state = !voice.enabled() ? Lang.t("social.voice_off") : !voice.active() ? Lang.t("social.voice_ready")
 					: voice.listenOnly() ? Lang.t("social.voice_listening") : Lang.t("social.voice_on");
-			String tip = !voice.enabled() ? Lang.t("social.voice_chat_off_turn_it_on_in_arctic_launcher")
-					: !voice.active() ? Lang.t("social.voice_chat_on_starts_on_a_server")
-					: voice.listenOnly() ? Lang.t("social.voice_chat_listening_only_microphone_blocked") : Lang.t("social.voice_chat_on_push_to_talk");
 			int color = on ? IN_GAME : voice.enabled() ? s.accent : OFFLINE;
 			Draw.disc(g, voiceTextX + DOT, ty + 4, DOT, color);
 			if (voiceTextW >= 30) {
 				g.text(Draw.fit(g, state, voiceTextW - 10), voiceTextX + 10, ty, on ? s.text : s.muted, false);
-				Hints.offer(tip, voiceTextX, toolbarY, voiceTextW, BAR);
-			} else {
-				Hints.offer(tip, voiceTextX - 4, toolbarY, 14, BAR);
 			}
+			Hints.offer(voice.statusText(), voiceTextX, toolbarY, voiceTextW + 4 + VOICE_SWITCH_W, BAR);
 		}
 		Duel duel = ArcticClient.duel();
 		if (duelTextX >= 0 && duel != null && duelTextW > 20) {
@@ -1305,8 +1295,14 @@ final class FriendsTab {
 			return "";
 		}
 		StringBuilder b = new StringBuilder().append(chatWith).append(social.available()).append(social.loaded()).append(social.invites().size());
+		for (JsonObject invite : social.invites()) {
+			b.append('|').append(invite);
+		}
 		VoiceLink voice = ArcticClient.voice();
 		b.append(voiceOpen).append(voice != null && voice.active());
+		if (voice != null) {
+			b.append(voice.statusText());
+		}
 		Duel duel = ArcticClient.duel();
 		b.append(duel != null && duel.hosting()).append(adding);
 		if (voice != null) {
