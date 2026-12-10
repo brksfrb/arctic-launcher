@@ -6,8 +6,16 @@ final class LegacyWindowSize {
 		void resize(int width, int height);
 	}
 
+	/** Arctic resizes since the last {@link #takeRepairs} (frame diagnostics). */
+	private static int repairs;
 	private int lastWidth;
 	private int lastHeight;
+
+	static int takeRepairs() {
+		int n = repairs;
+		repairs = 0;
+		return n;
+	}
 
 	/** Returns a real size change or an Arctic repair, for the cursor guard. */
 	boolean sync(boolean created, int width, int height, boolean fullscreen,
@@ -24,6 +32,7 @@ final class LegacyWindowSize {
 		boolean changed = lastWidth > 0 && (width != lastWidth || height != lastHeight);
 		boolean repaired = !fullscreen && (width != clientWidth || height != clientHeight);
 		if (repaired) {
+			repairs++;
 			resize.resize(width, height);
 		}
 		lastWidth = width;

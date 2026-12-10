@@ -28,6 +28,8 @@
 		"TitleKeyMixin",
 		"WindowSizeMixin",
 		"WindowedPacingMixin",
+		"FrameStatsMixin",
+		"FrameStatsRenderMixin",
 <% if (!forge) { %>		"ClientBrandMixin",
 <% } %>		"DebugHudMixin",
 		"KeyBindingMixin",
