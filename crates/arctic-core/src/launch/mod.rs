@@ -17,6 +17,7 @@ pub mod logparse;
 mod named_runtime;
 #[cfg(test)]
 mod offline_launch_tests;
+mod plan_cache;
 mod priority;
 pub mod process;
 pub mod progress;
@@ -239,6 +240,8 @@ pub struct Installation {
     pub game_dir: PathBuf,
     /// Libraries + client jar, in classpath order.
     classpath: Vec<PathBuf>,
+    /// The game's own jar.
+    client_jar: PathBuf,
     natives_dir: PathBuf,
     game_assets: PathBuf,
     asset_index: String,
@@ -331,12 +334,7 @@ fn install_with_repair(
     } = earlier;
     let clock = std::time::Instant::now();
     fs::create_dir_all(game_dir).at(game_dir)?;
-    // 1.8.9 lists this folder when a server sends a resource pack and crashes if it isn't there
-    // ("Parameter 'directory' is not a directory"); later versions make it themselves.
-    let server_packs = game_dir.join("server-resource-packs");
-    if !server_packs.exists() {
-        let _ = fs::create_dir_all(&server_packs);
-    }
+    ensure_server_packs(game_dir);
     let libs = files::resolve_libraries(dirs, &version, &RuleEnv::for_version(&version));
     let mut client = files::client_job(dirs, &version)?;
     // Fabric and Quilt can use the already-installed vanilla jar when their
@@ -435,11 +433,12 @@ fn install_with_repair(
     log::info!("install: done at {} ms", clock.elapsed().as_millis());
 
     let mut classpath = libs.classpath;
-    classpath.push(client_jar);
+    classpath.push(client_jar.clone());
     Ok(Installation {
         java,
         game_dir: game_dir.to_path_buf(),
         classpath,
+        client_jar,
         natives_dir,
         game_assets: assets.game_assets.clone(),
         asset_index: assets.index_name.clone(),
@@ -447,6 +446,15 @@ fn install_with_repair(
         version,
         later,
     })
+}
+
+/// 1.8.9 lists this folder when a server sends a resource pack and crashes if it isn't there
+/// ("Parameter 'directory' is not a directory"); later versions make it themselves.
+fn ensure_server_packs(game_dir: &Path) {
+    let server_packs = game_dir.join("server-resource-packs");
+    if !server_packs.exists() {
+        let _ = fs::create_dir_all(&server_packs);
+    }
 }
 
 /// The assets the game can start without, fetched on a thread of their own while it runs; all of
@@ -609,6 +617,13 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
         log::warn!("multiplayer warning: {e}");
     }
     timer.step("shared files sync");
+    // Nothing a full preparation of this folder depends on has changed since the last one:
+    // its outcome is used again, and Java starts without verifying, installing or syncing.
+    let repair_requested = repair.requested();
+    if let Some(cached) = plan_cache::lookup(req, game_dir, repair_requested) {
+        return prepare_cached(req, game_dir, cached, &proxy, timer, progress);
+    }
+    timer.step("launch plan cache");
     let java_override = req
         .instance
         .java_path
@@ -882,6 +897,57 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     let plan = finish_plan(req, game_dir, &proxy, &installation)?;
     repair.finish();
     timer.step("JVM arguments + startup cache");
+    // What this start verified serves the next one, for as long as nothing changes.
+    timed("keeping the launch plan", || {
+        plan_cache::remember(
+            req,
+            &installation,
+            &vanilla.id,
+            share_session,
+            repair_requested,
+        )
+    });
+    timer.done();
+    Ok(plan)
+}
+
+/// A start from the outcome of an earlier full preparation ([`plan_cache`]): what every start
+/// does for the player's own data still happens (the shared settings were synced just before,
+/// the worlds are backed up before a version change, the Arctic session is written), and the
+/// command line is built anew. Nothing is verified, downloaded or written into `mods/`.
+fn prepare_cached(
+    req: &LaunchRequest,
+    game_dir: &Path,
+    cached: plan_cache::Cached,
+    proxy: &ProxySettings,
+    mut timer: StepTimer,
+    progress: Progress,
+) -> Result<LaunchPlan> {
+    let plan_cache::Cached {
+        installation,
+        vanilla_id,
+        share_session,
+        mods,
+    } = cached;
+    progress(ProgressInfo::stage("Nothing changed: starting"));
+    // What every start puts right in the game folder itself, whatever was verified before.
+    ensure_server_packs(game_dir);
+    language::prepare(&installation.client_jar, game_dir)?;
+    backup_worlds(game_dir, &vanilla_id);
+    timer.step("launch plan cache (unchanged)");
+    let session = share_session.then(|| start_cosmetics_session(req, game_dir));
+    if let Some(finished) = session {
+        timed("waiting for the Arctic sign-in", || {
+            let _ = finished.recv_timeout(SESSION_WAIT);
+        });
+    }
+    timer.step("arctic session");
+    let plan = finish_plan(req, game_dir, proxy, &installation)?;
+    timer.step("JVM arguments + startup cache");
+    log::info!(
+        "launch plan cache: nothing changed since the last full check of {} ({mods} mods); skipped verify, install and sync",
+        installation.version.id
+    );
     timer.done();
     Ok(plan)
 }
@@ -1958,6 +2024,7 @@ mod tests {
             java: "java".into(),
             game_dir: temp.path().into(),
             classpath: Vec::new(),
+            client_jar: PathBuf::new(),
             natives_dir: temp.path().into(),
             game_assets: temp.path().into(),
             asset_index: String::new(),

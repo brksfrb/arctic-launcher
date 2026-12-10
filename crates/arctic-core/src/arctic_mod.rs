@@ -202,7 +202,7 @@ pub(crate) fn matches_bundled_sha256(entries: usize, sha256: &str) -> bool {
 static DEV_PACK_ID: OnceLock<u64> = OnceLock::new();
 
 /// Which pack the jars come from: the bundled one, or a developer pack.
-fn pack_id() -> u64 {
+pub(crate) fn pack_id() -> u64 {
     if option_env!("ARCTIC_DEV_PACK").is_some() {
         let _ = pack();
         if let Some(id) = DEV_PACK_ID.get() {
@@ -335,7 +335,7 @@ fn keep(dir: &Path, id: u64, build: &str, jar: &[u8]) {
 
 /// Next to the jar: which pack and target it came from, and its size, so a
 /// current jar is recognized without unpacking anything.
-const STAMP_NAME: &str = ".arctic-mod.stamp";
+pub(crate) const STAMP_NAME: &str = ".arctic-mod.stamp";
 
 /// Put the mod in `mods_dir` (when enabled and available) or take it out.
 pub fn sync(mods_dir: &Path, game_version: &str, enabled: bool) -> Result<()> {

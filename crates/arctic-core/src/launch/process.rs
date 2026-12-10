@@ -110,6 +110,22 @@ pub(super) fn spawn_with_session(
     session: Option<GameSession>,
     on_event: impl Fn(GameEvent) + Send + Sync + 'static,
 ) -> Result<GameHandle> {
+    // Until this game is seen to end without an error, what was kept of its preparation is
+    // not used again.
+    super::plan_cache::game_starting(&plan.game_dir);
+    let started = start_watched(plan, session, on_event);
+    if started.is_err() {
+        // Whatever kept the game from starting, the next Play checks everything in full.
+        super::plan_cache::forget(&plan.game_dir);
+    }
+    started
+}
+
+fn start_watched(
+    plan: &LaunchPlan,
+    session: Option<GameSession>,
+    on_event: impl Fn(GameEvent) + Send + Sync + 'static,
+) -> Result<GameHandle> {
     let spawn_started = std::time::Instant::now();
     log::info!("launching: {}", plan.redacted_command());
     let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
@@ -275,6 +291,10 @@ pub(super) fn spawn_with_session(
         };
         let runtime = started.elapsed();
         let exited_at = SystemTime::now();
+        // Before the folder is free for the next Play: only a game that ended by itself and
+        // without an error leaves its preparation to be used again.
+        let clean = code == Some(0) && !killed && !kill.load(Ordering::Relaxed);
+        super::plan_cache::game_ended(&game_dir, clean);
         // Save settings before slower crash diagnostics or pipe drainage can reorder exits.
         if let Some(session) = session
             && let Err(e) = session.finish()
@@ -546,6 +566,8 @@ fn exit_code(status: &std::process::ExitStatus) -> Option<i32> {
 /// to `plan.log_file` (no pipes), so the game keeps running and logging
 /// after a short-lived caller (e.g. the CLI) exits. Returns the pid.
 pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
+    // Nobody watches how this game ends, so its start is never taken on trust the next time.
+    super::plan_cache::forget(&plan.game_dir);
     log::info!("launching (detached): {}", plan.redacted_command());
     let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
     let runtime_lock = lock_launch_runtime(plan)?;
