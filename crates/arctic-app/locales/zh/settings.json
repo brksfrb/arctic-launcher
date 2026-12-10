@@ -75,6 +75,8 @@
   "settings.game_window": "游戏窗口",
   "settings.gb_to_copy": "需复制 {value} GB",
   "settings.gentle_launch": "温和启动",
+  "settings.class_cache": "类缓存（Java 25+，实验性）",
+  "settings.class_cache_hint": "为此实例的下次启动保留启动时加载的 Java 类（仅限 26.1 及更新版本）。首次启动会在游戏关闭时保存，需要几秒钟和约 150 MB 磁盘空间。",
   "settings.group.data": "数据",
   "settings.group.game": "游戏",
   "settings.group.general": "常规",

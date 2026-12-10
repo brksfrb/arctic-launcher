@@ -27,6 +27,43 @@ pub fn memory_for_mods(setting: u32, mods: usize) -> u32 {
         .map_or(setting, |(_, mb)| setting.max(*mb))
 }
 
+/// A PC with this much installed memory or less is a low-end one for the game's memory (what a
+/// "4 GB" PC reports is a little less).
+const LOW_END_TOTAL_MB: u64 = 4 * 1024;
+
+/// The game's memory on a low-end PC (4 GB installed or less) for a player who hasn't chosen one:
+/// what the version needs rather than the 2 to 4 GB meant for bigger PCs. A heap that big on such
+/// a PC leaves Windows paging (or Linux killing) the game and everything else while it starts;
+/// a smaller heap is set up and collected faster. `None` on any other PC.
+///
+/// 1.12.2 and older (and alpha/beta) run in 1 GB, as Mojang's own launcher gave them; 1.13 to
+/// 1.17 (the new world and rendering code) get 1.5 GB; 1.18 and newer (taller worlds) 2 GB.
+/// Never more than half of what is installed.
+pub fn low_end_memory_mb(total_mb: Option<u64>, game_version: &str) -> Option<u32> {
+    let total = total_mb.filter(|&t| t <= LOW_END_TOTAL_MB)?;
+    let needs = match release_minor(game_version) {
+        Some(minor) if minor <= 12 => 1024,
+        Some(minor) if minor <= 17 => 1536,
+        Some(_) => 2048,
+        // Alpha and beta (a1.2.6, b1.7.3, rd-132211, c0.30, inf-20100618).
+        None if game_version.starts_with(['a', 'b', 'c', 'r', 'i']) => 1024,
+        // 26.1 and newer, and snapshots: the newest kind.
+        None => 2048,
+    };
+    let half = u32::try_from(total / 2 / 256 * 256).unwrap_or(u32::MAX);
+    Some(needs.min(half).max(MIN_MEMORY_MB))
+}
+
+/// `12` for "1.12.2", `8` for "1.8.9" or "1.8-pre1"; `None` for anything not "1.<n>".
+fn release_minor(game_version: &str) -> Option<u32> {
+    game_version
+        .strip_prefix("1.")?
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()
+}
+
 /// Memory Windows can still hand out right now (what the other programs and the page file leave) is
 /// what the game's heap grows into. Kept free for them to grow while the game runs.
 const COMMIT_SPARE_MB: u64 = 1536;
@@ -456,6 +493,31 @@ mod tests {
         assert_eq!(memory_for_mods(4096, 300), 8192);
         // A bigger setting stays.
         assert_eq!(memory_for_mods(12288, 300), 12288);
+    }
+
+    #[test]
+    fn low_end_pcs_get_what_the_version_needs() {
+        // A "4 GB" PC reports a little less.
+        let pc = Some(3966);
+        assert_eq!(low_end_memory_mb(pc, "1.8.9"), Some(1024));
+        assert_eq!(low_end_memory_mb(pc, "1.12.2"), Some(1024));
+        assert_eq!(low_end_memory_mb(pc, "b1.7.3"), Some(1024));
+        assert_eq!(low_end_memory_mb(pc, "1.13"), Some(1536));
+        assert_eq!(low_end_memory_mb(pc, "1.16.5"), Some(1536));
+        assert_eq!(low_end_memory_mb(pc, "1.17.1"), Some(1536));
+        // Never more than half of what is installed (3966 / 2, in 256 MB steps).
+        assert_eq!(low_end_memory_mb(pc, "1.18"), Some(1792));
+        assert_eq!(low_end_memory_mb(pc, "1.21.11"), Some(1792));
+        assert_eq!(low_end_memory_mb(pc, "26.2"), Some(1792));
+        assert_eq!(low_end_memory_mb(pc, "25w14a"), Some(1792));
+        assert_eq!(low_end_memory_mb(Some(4096), "26.2"), Some(2048));
+        assert_eq!(low_end_memory_mb(Some(2048), "26.2"), Some(1024));
+        assert_eq!(low_end_memory_mb(Some(2048), "1.8.9"), Some(1024));
+        assert_eq!(low_end_memory_mb(Some(800), "1.8.9"), Some(MIN_MEMORY_MB));
+        // Bigger PCs, or memory that can't be read: the setting as it is.
+        assert_eq!(low_end_memory_mb(Some(4097), "1.8.9"), None);
+        assert_eq!(low_end_memory_mb(Some(16_384), "26.2"), None);
+        assert_eq!(low_end_memory_mb(None, "1.8.9"), None);
     }
 
     #[test]

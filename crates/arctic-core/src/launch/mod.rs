@@ -4,6 +4,7 @@
 //! `process::spawn` starts Minecraft as a child process and watches it from
 //! background threads.
 
+mod aot_cache;
 pub mod args;
 pub mod exit_diagnostics;
 pub(crate) mod fabric_refresh;
@@ -1346,6 +1347,31 @@ fn share_cosmetics_session(
     }
 }
 
+/// The launcher-wide memory for `game_version`: the setting, or on a low-end PC whose player
+/// hasn't chosen a memory (in Settings, or with `-Xmx` in the JVM arguments) what the version
+/// needs, when that is less.
+fn memory_setting(
+    settings: &Settings,
+    total_mb: Option<u64>,
+    game_version: &str,
+    custom_max_heap: bool,
+) -> u32 {
+    let setting = settings.max_memory_mb;
+    if custom_max_heap || settings.memory_is_own(total_mb) {
+        return setting;
+    }
+    match crate::system::low_end_memory_mb(total_mb, game_version) {
+        Some(low) if low < setting => {
+            log::info!(
+                "low-memory PC ({} MB installed): giving {game_version} {low} MB instead of {setting} MB (no memory chosen in Settings)",
+                total_mb.unwrap_or_default()
+            );
+            low
+        }
+        _ => setting,
+    }
+}
+
 const LAUNCHWRAPPER_MAIN_CLASS: &str = "net.minecraft.launchwrapper.Launch";
 
 fn incompatible_custom_java(version: &VersionJson, major: Option<u32>) -> Option<u32> {
@@ -1411,11 +1437,16 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
     let asked = match req.instance.max_memory_mb {
         Some(own) => own,
         None => {
-            let asked = crate::system::memory_for_mods(settings.max_memory_mb, mods);
-            if asked > settings.max_memory_mb && custom_max_heap.is_none() {
+            let setting = memory_setting(
+                settings,
+                crate::system::total_memory_mb(),
+                &req.version.id,
+                custom_max_heap.is_some(),
+            );
+            let asked = crate::system::memory_for_mods(setting, mods);
+            if asked > setting && custom_max_heap.is_none() {
                 log::info!(
-                    "{mods} mods: giving the game {asked} MB (more than the {} MB setting)",
-                    settings.max_memory_mb
+                    "{mods} mods: giving the game {asked} MB (more than the {setting} MB setting)"
                 );
             }
             asked
@@ -1465,7 +1496,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
     } else {
         inst.version.java_version.as_ref().map(|j| j.major_version)
     };
-    let opts = JvmOptions {
+    let mut opts = JvmOptions {
         min_memory_mb: settings.min_memory_mb.min(max_memory_mb),
         max_memory_mb,
         extra: args::java4shell_flags(java_major, native_x86_64, &user_args)
@@ -1524,6 +1555,17 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         resolution: (settings.window_width, settings.window_height),
         game_extra,
     };
+    let class_cache = aot_cache::flags(
+        settings.class_cache,
+        &aot_cache::Start {
+            game_dir: &inst.game_dir,
+            java: &inst.java,
+            java_major,
+            classpath: &inst.classpath,
+            jvm_flags: &opts.extra,
+        },
+    );
+    opts.extra.extend(class_cache);
     LaunchPlan {
         java: inst.java.clone(),
         args: args::build(&inst.version, &env, &vars, &opts),
@@ -1660,6 +1702,37 @@ fn placeholders(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_end_pcs_start_with_what_the_version_needs_unless_memory_was_chosen() {
+        let small = Some(3966);
+        let default = Settings::default();
+        assert_eq!(memory_setting(&default, small, "1.8.9", false), 1024);
+        assert_eq!(memory_setting(&default, small, "1.16.5", false), 1536);
+        assert_eq!(memory_setting(&default, small, "26.2", false), 1792);
+        // What setup recommended on that PC (2 GB) counts as no choice either.
+        let recommended = Settings {
+            max_memory_mb: crate::system::recommended_memory_mb(small),
+            ..Settings::default()
+        };
+        assert_eq!(memory_setting(&recommended, small, "1.8.9", false), 1024);
+        // Never more than the setting.
+        let low = Settings {
+            max_memory_mb: 1024,
+            ..Settings::default()
+        };
+        assert_eq!(memory_setting(&low, small, "26.2", false), 1024);
+        // Chosen in Settings, or -Xmx in the JVM arguments: the setting as it is.
+        let chosen = Settings {
+            memory_chosen: true,
+            ..Settings::default()
+        };
+        assert_eq!(memory_setting(&chosen, small, "1.8.9", false), 4096);
+        assert_eq!(memory_setting(&default, small, "1.8.9", true), 4096);
+        // A bigger PC, or memory that can't be read.
+        assert_eq!(memory_setting(&default, Some(8192), "1.8.9", false), 4096);
+        assert_eq!(memory_setting(&default, None, "1.8.9", false), 4096);
+    }
 
     #[test]
     fn newer_custom_java_conflicts_with_launchwrapper() {

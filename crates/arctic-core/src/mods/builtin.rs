@@ -28,18 +28,24 @@ fn is_ours(base: &str, ours: &[String]) -> bool {
         || ours.iter().any(|f| f == base)
 }
 
+/// Performance mods and the Fabric API modules put in for the slimmed API: the launcher's own
+/// jars by name. A start that took the modules for the player's would put them aside, and every
+/// start after it would cut the API down again.
+fn launcher_jars(game_dir: &Path) -> Vec<String> {
+    let mut ours = super::performance::installed_files(game_dir);
+    ours.extend(super::slim_api::generated_files(&game_dir.join("mods")));
+    ours
+}
+
 /// Whether the jar `file_name` (with or without `.disabled`) is the launcher's own in `game_dir`:
-/// the Arctic Client, Polarium, the slimmed API's stand-in or a Performance mod.
+/// the Arctic Client, Polarium, the slimmed API's stand-in and modules or a Performance mod.
 pub fn is_launcher_file(game_dir: &Path, file_name: &str) -> bool {
-    is_ours(
-        files::base_name(file_name),
-        &super::performance::installed_files(game_dir),
-    )
+    is_ours(files::base_name(file_name), &launcher_jars(game_dir))
 }
 
 /// What of `files` (a scan of `game_dir`'s `mods/`) is the player's: the launcher's own jars left out.
 pub fn user_mods(game_dir: &Path, files: Vec<super::ModFile>) -> Vec<super::ModFile> {
-    let ours = super::performance::installed_files(game_dir);
+    let ours = launcher_jars(game_dir);
     files
         .into_iter()
         .filter(|f| !is_ours(&f.file_name, &ours))
@@ -53,7 +59,7 @@ pub fn disable_user_mods(game_dir: &Path) -> Result<Vec<String>> {
     let Ok(entries) = std::fs::read_dir(&mods_dir) else {
         return Ok(Vec::new());
     };
-    let ours = super::performance::installed_files(game_dir);
+    let ours = launcher_jars(game_dir);
     let mut put_aside = Vec::new();
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -174,6 +180,25 @@ mod tests {
             .map(|f| f.file_name)
             .collect();
         assert_eq!(names, ["player-mod.jar"]);
+    }
+
+    #[test]
+    fn the_slimmed_fabric_api_modules_stay() {
+        let game = tempfile::tempdir().unwrap();
+        let mods = game.path().join("mods");
+        jar(&mods, super::super::slim_api::STUB, "stub");
+        jar(&mods, "fabric-api-base-2.0.5.jar", "module");
+        jar(&mods, "player-mod.jar", "theirs");
+        std::fs::write(
+            mods.join(".arctic-slim-api.json"),
+            r#"{"original":"fabric-api-0.1.jar","added":["fabric-api-base-2.0.5.jar","fabric-api-stub.jar"],"signature":"s","stub_version":4}"#,
+        )
+        .unwrap();
+        assert_eq!(disable_user_mods(game.path()).unwrap(), ["player-mod.jar"]);
+        assert!(mods.join("fabric-api-base-2.0.5.jar").is_file());
+        assert!(is_launcher_file(game.path(), "fabric-api-base-2.0.5.jar"));
+        // A second start finds nothing more to put aside.
+        assert!(disable_user_mods(game.path()).unwrap().is_empty());
     }
 
     #[test]
