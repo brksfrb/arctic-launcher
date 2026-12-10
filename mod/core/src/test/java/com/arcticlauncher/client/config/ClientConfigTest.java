@@ -209,4 +209,14 @@ class ClientConfigTest {
 		assertTrue(off.durabilityTiers.isEmpty(), "a null list from a hand-edited file is empty");
 		assertEquals(0, off.durabilityMode);
 	}
+
+	@Test
+	void removedKeysInOldConfigsAreIgnoredAndTheFileIsKept() throws Exception {
+		ClientConfig c = load("{\"ignoreMojangServerBlocklist\":false,\"modTileSize\":0}");
+		assertEquals(0, c.modTileSize);
+		assertTrue(Files.exists(dir.resolve("arctic.json")), "the old config file is kept");
+		try (java.util.stream.Stream<Path> files = Files.list(dir)) {
+			assertFalse(files.anyMatch(f -> f.getFileName().toString().contains("corrupt")));
+		}
+	}
 }

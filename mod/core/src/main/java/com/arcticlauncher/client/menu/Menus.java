@@ -73,13 +73,13 @@ public final class Menus {
 
 	/** Ids that open the client's Settings page: its own, and the old cards whose settings moved there. */
 	private static final java.util.Set<String> SETTINGS_IDS = new java.util.HashSet<String>(java.util.Arrays.asList(
-			MenuFrame.SETTINGS, "style", "menukey", "palette", "mojangblocklist"));
+			MenuFrame.SETTINGS, "style", "menukey", "palette"));
 
 	static boolean opensSettings(String id) {
 		return SETTINGS_IDS.contains(id);
 	}
 
-	/** The client's Settings page (Layout, Menu Style, Controls, Connection), whose back arrow returns to {@code from}. */
+	/** The client's Settings page (Layout, Menu Style, Controls), whose back arrow returns to {@code from}. */
 	static Page settingsPage(Page from) {
 		return new TabPage(new SettingsTab(), settings(), from);
 	}
