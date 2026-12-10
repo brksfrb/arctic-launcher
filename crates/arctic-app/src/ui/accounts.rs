@@ -103,34 +103,38 @@ impl ArcticApp {
         }
 
         // Remove button fades in on hover (bottom-right).
-        let trash = egui::Rect::from_center_size(
-            rect.right_bottom() + vec2(-22.0, -22.0),
-            vec2(28.0, 28.0),
-        );
-        let trash_response = ui.interact(trash, response.id.with("remove"), Sense::click());
-        if hover > 0.01 {
-            let color = if trash_response.hovered() {
-                p.error
-            } else {
-                p.muted
-            };
-            let painter = ui.painter();
-            painter.rect_filled(
-                trash,
-                CornerRadius::same(8),
-                p.surface_hover.gamma_multiply(hover),
+        let remove = if self.arctic_can_remove(&account) {
+            let trash = egui::Rect::from_center_size(
+                rect.right_bottom() + vec2(-22.0, -22.0),
+                vec2(28.0, 28.0),
             );
-            icons::draw(
-                painter,
-                Icon::Trash,
-                trash.shrink(7.0),
-                color.gamma_multiply(hover),
-            );
-        }
-        if trash_response
-            .on_hover_text(t!("accounts.remove_account"))
-            .clicked()
-        {
+            let trash_response = ui.interact(trash, response.id.with("remove"), Sense::click());
+            if hover > 0.01 {
+                let color = if trash_response.hovered() {
+                    p.error
+                } else {
+                    p.muted
+                };
+                let painter = ui.painter();
+                painter.rect_filled(
+                    trash,
+                    CornerRadius::same(8),
+                    p.surface_hover.gamma_multiply(hover),
+                );
+                icons::draw(
+                    painter,
+                    Icon::Trash,
+                    trash.shrink(7.0),
+                    color.gamma_multiply(hover),
+                );
+            }
+            trash_response
+                .on_hover_text(t!("accounts.remove_account"))
+                .clicked()
+        } else {
+            false
+        };
+        if remove {
             self.remove_confirm = Some(account.id.clone());
         } else if response.clicked() && !active {
             self.accounts.set_active(&account.id);

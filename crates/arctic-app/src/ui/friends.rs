@@ -82,7 +82,7 @@ impl ArcticApp {
         let Some(account) = self.accounts.active().cloned() else {
             return;
         };
-        if account.guest {
+        if !account.on_arctic() {
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(t!("accounts.guests_have_no_friends")).color(p.muted));

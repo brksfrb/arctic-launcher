@@ -38,6 +38,9 @@ pub enum Error {
     Auth(String),
 
     #[error("{0}")]
+    ArcticSignedOut(String),
+
+    #[error("{0}")]
     NotConfigured(String),
 
     /// Offline, and something this launch needs is not on disk yet.

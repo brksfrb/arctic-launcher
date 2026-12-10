@@ -85,7 +85,9 @@ impl ArcticApp {
                     AddAccount::Closed => {}
                 }
             });
-        if modal.should_close() {
+        if modal.should_close()
+            && !(matches!(self.add_account, AddAccount::Arctic(_)) && self.arctic.busy)
+        {
             self.cancel_login();
             self.add_account = AddAccount::Closed;
         }
@@ -113,7 +115,9 @@ impl ArcticApp {
         let arctic_desc = arctic.as_ref().map(|(_, d)| d.clone()).unwrap_or_default();
         #[cfg_attr(not(feature = "offline-accounts"), allow(unused_mut))]
         let mut options = Vec::new();
-        if let Some((title, _)) = arctic {
+        if let Some((title, _)) = arctic
+            && !self.arctic.busy
+        {
             options.push((
                 Choice::Arctic,
                 Icon::Star,
@@ -161,7 +165,6 @@ impl ArcticApp {
                 match choice {
                     Choice::Arctic => {
                         self.arctic.error = None;
-                        self.arctic.busy = false;
                         self.add_account = AddAccount::Arctic(if self.arctic.info.is_some() {
                             crate::ui::ArcticStep::Name
                         } else {
@@ -306,6 +309,10 @@ impl ArcticApp {
             self.remove_confirm = None;
             return;
         };
+        if !self.arctic_can_remove(&account) {
+            self.remove_confirm = None;
+            return;
+        }
         let p = self.palette();
         let modal = Modal::new(Id::new("remove_account"))
             .frame(dialog_frame(p))
@@ -328,22 +335,27 @@ impl ArcticApp {
                     if crate::widgets::button(ui, p, None, t!("play.cancel"), false).clicked() {
                         self.remove_confirm = None;
                     }
-                    if widgets::button(ui, p, Some(Icon::Trash), t!("play.remove_2"), true)
+                    let ready = account.arctic.is_none()
+                        || !self.arctic.busy && self.arctic.installing.is_none();
+                    if ui
+                        .add_enabled_ui(ready, |ui| {
+                            widgets::button(ui, p, Some(Icon::Trash), t!("play.remove_2"), true)
+                        })
+                        .inner
                         .clicked()
                     {
+                        self.remove_confirm = None;
                         if let Some(identity) = account.arctic.clone() {
-                            self.tasks.arctic_change(
-                                crate::arctic_tasks::AccountChange::RemoveIdentity(identity),
+                            self.arctic_remove_identity(identity);
+                        } else {
+                            self.accounts.remove(&id);
+                            self.save_accounts();
+                            self.toasts.push(
+                                Kind::Info,
+                                tf!("play.removed", username = account.username),
+                                "",
                             );
                         }
-                        self.accounts.remove(&id);
-                        self.save_accounts();
-                        self.remove_confirm = None;
-                        self.toasts.push(
-                            Kind::Info,
-                            tf!("play.removed", username = account.username),
-                            "",
-                        );
                     }
                 });
             });

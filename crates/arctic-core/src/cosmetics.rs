@@ -1019,7 +1019,7 @@ pub fn forget_arctic_tokens(dirs: &DataDirs, base: &str, ids: &[String]) {
 /// The server refused the session itself (not the request).
 pub fn refused(error: &Error) -> bool {
     match error {
-        Error::Auth(_) => true,
+        Error::Auth(_) | Error::ArcticSignedOut(_) => true,
         Error::Http(text) => text.contains("status: 401") || text.contains("status: 403"),
         _ => false,
     }
@@ -1056,10 +1056,14 @@ pub fn with_session<T>(
 
 /// A session token for `account`, reusing a stored one while it's valid.
 pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<String> {
-    if account.guest {
+    if !account.on_arctic() {
         return Err(Error::Other(GUEST.into()));
     }
     let _held = held();
+    #[cfg(any(feature = "offline-accounts", test))]
+    if account.arctic.is_some() && !crate::arctic_account::has_session(dirs, base) {
+        return Err(Error::Auth("sign in to your Arctic account first".into()));
+    }
     let who = format!("{base}|{}", session_id(account));
     if let Some(message) = cooling_down(&who) {
         return Err(Error::Other(message));

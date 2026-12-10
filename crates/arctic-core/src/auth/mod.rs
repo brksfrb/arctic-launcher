@@ -34,8 +34,7 @@ pub struct Account {
     /// and friends sign in through the account (see [`crate::arctic_account`]), not a key on this PC.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub arctic: Option<String>,
-    /// A guest name: plays like any offline account, with no cosmetics or friends, and never
-    /// talks to the Arctic server.
+    /// An offline guest when it is not linked to an Arctic account.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub guest: bool,
     /// The Arctic account itself made this entry (it wasn't on this PC before signing in): signing
@@ -82,7 +81,7 @@ impl Account {
     /// Whether this account has an identity on the Arctic server (cosmetics, friends): every
     /// account but a guest.
     pub fn on_arctic(&self) -> bool {
-        !self.guest
+        self.arctic.is_some() || !self.guest
     }
 
     pub fn kind_label(&self) -> &'static str {

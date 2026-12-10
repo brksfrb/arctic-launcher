@@ -98,6 +98,23 @@ mod tests {
     }
 
     #[test]
+    fn linked_guest_returns_to_guest_when_released() {
+        let mut store = super::super::AccountStore::default();
+        let mut linked = guest("Pilot_01").unwrap();
+        linked.arctic = Some("identity".into());
+        assert!(linked.on_arctic());
+        store.upsert(linked);
+
+        let mut loaded: super::super::AccountStore =
+            serde_json::from_str(&serde_json::to_string(&store).unwrap()).unwrap();
+        assert!(loaded.release_arctic(|_| false));
+        let released = &loaded.accounts[0];
+        assert!(released.guest);
+        assert!(!released.on_arctic());
+        assert!(released.arctic.is_none());
+    }
+
+    #[test]
     fn create_trims() {
         let a = create("  Alex ").unwrap();
         assert_eq!(a.username, "Alex");
