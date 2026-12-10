@@ -1,5 +1,6 @@
 //! "View mods": what a modpack version contains, read without installing it.
 
+use arctic_core::mods::ProjectType;
 use arctic_core::mods::pack_preview::{PackPreview, Side};
 use eframe::egui::{self, Id, Modal, RichText};
 
@@ -142,7 +143,12 @@ impl ArcticApp {
                 }
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
-                    let busy = self.inst.pack_installing.is_some();
+                    let busy = self.inst.pack_installing.is_some()
+                        || self.hub_content_busy(
+                            ProjectType::Modpack,
+                            &self.instance,
+                            &open.project_id,
+                        );
                     if ui
                         .add_enabled_ui(!busy && version_id.is_some(), |ui| {
                             widgets::button(ui, p, Some(Icon::Plus), t!("instances.install"), true)

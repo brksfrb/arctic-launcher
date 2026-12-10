@@ -120,14 +120,21 @@ impl ArcticApp {
                 }
                 ui.multiply_opacity(t);
                 ui.add_space((1.0 - t) * TAB_SLIDE);
-                if self.tab == Tab::Skins {
-                    // Scrolls inside itself: the character stays in view while the catalog scrolls.
+                let discover_content = self.tab == Tab::Discover;
+                if self.tab == Tab::Skins || discover_content {
+                    // The catalog scrolls inside these pages while their controls stay visible.
                     egui::Frame::new()
                         .inner_margin(egui::Margin {
                             right: PAGE_SIDE,
                             ..egui::Margin::ZERO
                         })
-                        .show(ui, |ui| self.skins_tab(ui));
+                        .show(ui, |ui| {
+                            if discover_content {
+                                self.discover_tab(ui);
+                            } else {
+                                self.skins_tab(ui);
+                            }
+                        });
                     return;
                 }
                 // A scroll position of its own for each page (one shared by all would carry the
@@ -145,9 +152,8 @@ impl ArcticApp {
                                 Tab::Play => self.play_tab(ui),
                                 Tab::Accounts => self.accounts_tab(ui),
                                 Tab::Instances => self.instances_tab(ui),
-                                Tab::Discover => self.discover_tab(ui),
+                                Tab::Discover | Tab::Skins => {}
                                 Tab::Bedrock => self.bedrock_tab(ui),
-                                Tab::Skins => self.skins_tab(ui),
                                 Tab::Together => self.together_tab(ui),
                                 Tab::Screenshots => self.screenshots_tab(ui),
                                 Tab::Stats => self.stats_tab(ui),
