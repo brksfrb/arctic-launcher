@@ -3,10 +3,12 @@ package com.arcticlauncher.legacy;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.feature.LightOverlay;
+import com.arcticlauncher.client.feature.SpawnSurface;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.world.LightType;
 import net.minecraft.world.World;
 import org.lwjgl.opengl.GL11;
@@ -21,13 +23,45 @@ public final class LegacyLightOverlay {
 	private static int listVersion = -1;
 	private static final BlockPos.Mutable POS = new BlockPos.Mutable();
 
+	/**
+	 * The game's placement rule (solid top below, not bedrock/barrier, no normal cube or liquid at the feet) says
+	 * nothing about glass, slabs, fences and the like in the mob's space, nor about liquid at its head: the game's
+	 * last checks before a spawn are that its box touches no collision and no liquid, so those are checked too. Blocks
+	 * only (the game also counts entities): a boat or minecart on a spot doesn't hide it, and no entity lists are read.
+	 */
+	private static final SpawnSurface.Grid GRID = new SpawnSurface.Grid() {
+		@Override
+		public boolean supports(int x, int y, int z) {
+			POS.setPosition(x, y, z);
+			return net.minecraft.entity.MobSpawnerHelper.isSpawnable(MobEntity.Location.ON_GROUND, MinecraftClient.getInstance().world, POS);
+		}
+
+		@Override
+		public boolean roomFor(int x, int y, int z) {
+			World w = MinecraftClient.getInstance().world;
+			// One box for both queries (the game's boxes can't be changed in place, so one per candidate spot).
+			Box box = new Box(x + 0.5 - SpawnSurface.HALF_WIDTH, y, z + 0.5 - SpawnSurface.HALF_WIDTH, x + 0.5 + SpawnSurface.HALF_WIDTH,
+					y + SpawnSurface.HEIGHT, z + 0.5 + SpawnSurface.HALF_WIDTH);
+			//#if MC >= 1.11
+			boolean blocked = w.method_11488(box);
+			//#else
+			boolean blocked = !w.method_3608(box).isEmpty();
+			//#endif
+			return !blocked && !w.containsFluid(box);
+		}
+	};
+
 	/** Hostile mobs spawn at a combined light of 7 or less here (the game compares block and sky light together). */
 	static final LightOverlay.Probe PROBE = new LightOverlay.Probe() {
 		@Override
 		public boolean canSpawn(int x, int y, int z) {
-			World w = MinecraftClient.getInstance().world;
-			POS.setPosition(x, y, z);
-			return w != null && net.minecraft.entity.MobSpawnerHelper.isSpawnable(MobEntity.Location.ON_GROUND, w, POS);
+			return MinecraftClient.getInstance().world != null && SpawnSurface.canStandAt(GRID, x, y, z);
+		}
+
+		@Override
+		public double[] viewer() {
+			Entity e = MinecraftClient.getInstance().getCameraEntity();
+			return e == null ? null : new double[] {e.x, e.y, e.z};
 		}
 
 		@Override
