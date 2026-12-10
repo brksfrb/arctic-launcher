@@ -218,7 +218,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "Oyun, Arctic'in menüleri, HUD'u, kozmetikleri ve tekrarları ile onlarla gelen hızlı açılış çalışması olmadan çalışır. Arctic ayarların korunur. İstediğin zaman tekrar açabilirsin.",
   "play.the_latest_minecraft_release_pure_vanilla": "En son Minecraft sürümü, saf vanilla.",
   "play.the_latest_minecraft_release_with_the_arctic": "En son Minecraft sürümü, Arctic Client ile.",
-  "play.the_log_you_are_looking_at_goes_to_the": "Baktığın günlük Arctic ekibine gider, böylece sen metin kopyalamadan okuyabilirler. Önce kullanıcı adın, klasörlerin, e-posta ve IP adreslerin ve oturum belirteçlerin çıkarılır. Oyunun günlüğe yazdığı sohbet satırları içindedir. Onlara vermen için kısa bir kod alırsın.",
+  "play.the_log_you_are_looking_at_goes_to_the": "Baktığın günlük Arctic ekibine gider, böylece sen metin kopyalamadan okuyabilirler. Önce kullanıcı adın, klasörlerin, e-posta ve IP adreslerin ve oturum belirteçlerin çıkarılır. Oyunun günlüğe yazdığı sohbet satırları içindedir. Onlara vermen için kısa bir kod alırsın. Oyun günlüğünün son 400 satırına kadarı da eklenir.",
   "play.the_running_game_asked_for_this_accounts": "Çalışan oyun bu hesabın girişini istedi. Yalnızca oyunun hesap menüsünde az önce bunu seçtiysen evet de. \"Her zaman\" bundan sonra bu hesap için bu soruyu atlar.",
   "play.the_update_failed": "Güncelleme başarısız oldu: {error}",
   "play.theme.aurora": "Aurora",
@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft, Microsoft hesabında bir Xbox profili (gamertag) gerektirir ve bu hesabın henüz profili yok.",
   "play.no_xbox_profile_steps": "Aynı Microsoft hesabıyla xbox.com'da bir kez oturum aç ve gamertag kurulumunu tamamla. Sonra buraya dön ve tekrar dene.",
-  "play.open_xbox_com": "xbox.com'u aç"
+  "play.open_xbox_com": "xbox.com'u aç",
+  "play.the_game_never_started": "Oyun hiç başlamadı",
+  "play.the_launcher_log_is_sent_instead": "Oyun çıktısı yok, bu yüzden bunun yerine bu denemenin başlatıcı günlüğü gönderiliyor."
 }

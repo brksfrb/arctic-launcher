@@ -196,6 +196,7 @@ typedef struct { int width, height, redBits, greenBits, blueBits, refreshRate; }
 
 typedef struct Window {
     int width, height;  // framebuffer size = window size (no HiDPI split on Android)
+    int size_announced; // the game was told the real size (it isn't the one it asked for)
     int should_close;
     int cursor_mode, sticky_keys, sticky_buttons, lock_mods, raw_motion, unlimited_buttons, ime;
     int focused;
@@ -328,7 +329,10 @@ API long arctic_glfw_frames(void) { return frame_counter; }
 static int load_egl(void) {
     if (egl.lib) return 1;
     const char *path = getenv("ARCTIC_MESA_EGL");
-    egl.lib = dlopen(path ? path : "libEGL_mesa.so", RTLD_NOW | RTLD_LOCAL);
+    // The runtime preloads Mesa and names its path (app storage isn't on the linker's search
+    // path). Without the path, only the soname finds the loaded library.
+    egl.lib = dlopen(path ? path : "libEGL_mesa.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!egl.lib && !path) egl.lib = dlopen("libEGL_mesa.so", RTLD_NOW | RTLD_LOCAL);
     if (!egl.lib) {
         error(GLFW_API_UNAVAILABLE, "Mesa EGL not loaded: %s", dlerror());
         return 0;
@@ -706,6 +710,13 @@ static float cursor_scale(void) {
 }
 
 static void dispatch(Window *w, Event *e) {
+    // ARCTIC_GLFW_TRACE=1 (android-env.txt): every input event as the game gets it.
+    static int trace = -1;
+    if (trace < 0) trace = getenv("ARCTIC_GLFW_TRACE") != NULL;
+    if (trace)
+        LOG("event %d: %d %d %d %d %.1f %.1f (cursor %.1f,%.1f mode 0x%x, callbacks: key %d button %d cursor %d)",
+            e->type, e->a, e->b, e->c, e->d, e->x, e->y, w->cx, w->cy, w->cursor_mode,
+            w->key_cb != NULL, w->button_cb != NULL, w->cursor_cb != NULL);
     switch (e->type) {
     case EV_KEY:
         if (e->a >= 0 && e->a <= GLFW_KEY_LAST) w->keys[e->a] = e->c != GLFW_RELEASE;
@@ -744,6 +755,14 @@ API void glfwPollEvents(void) {
     Window *w = g.window;
     if (!w) return;
     apply_resize(w);
+    // The window is as large as the screen, whatever size the game asked for. Minecraft keeps
+    // the size it asked for (854x480) until a size callback says otherwise, and places the
+    // mouse by it: every tap landed somewhere else than where the finger was.
+    if (!w->size_announced && w->size_cb) {
+        w->size_announced = 1;
+        w->size_cb(w, w->width, w->height);
+        if (w->fbsize_cb) w->fbsize_cb(w, w->width, w->height);
+    }
     for (;;) {
         pthread_mutex_lock(&lock);
         if (q_head == q_tail) { pthread_mutex_unlock(&lock); break; }

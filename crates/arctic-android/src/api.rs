@@ -342,6 +342,7 @@ fn prepare(dirs: &DataDirs, args: &Value) -> Result<Value, String> {
         force_gl: rt["forceGl"].as_bool().unwrap_or(false),
         lwjgl: None,
         lwjgl2: None,
+        sdl: None,
     };
     let options = PrepareOptions {
         instance: args["instance"].as_str().map(String::from),
@@ -568,8 +569,11 @@ mod tests {
         assert!(version_supported("26.1"));
         assert!(version_supported("26.2.1"));
         assert!(version_supported("26.1.2"));
-        // 26.3 and later open their window with SDL3, which this build doesn't have.
-        assert!(!version_supported("26.3"));
+        // 26.3 opens its window with SDL3 (LWJGL 3.4.3).
+        assert!(version_supported("26.3"));
+        assert!(version_supported("26.3.1"));
+        // Not run here yet.
+        assert!(!version_supported("26.4"));
         assert!(!version_supported("27.0"));
         assert!(!version_supported("26.3-snapshot-1"));
         // LWJGL 3.2.2 to 3.3.3.

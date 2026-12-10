@@ -154,6 +154,7 @@ fn install_missing(
         game_version,
         LoaderKind::Fabric,
         &existing,
+        &mods::owned_files(&current),
         &mods_dir,
     );
     mods::apply_dropped(

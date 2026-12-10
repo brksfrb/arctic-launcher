@@ -430,7 +430,7 @@ impl ArcticApp {
             self.tasks.cape_gallery_take(item, Some(request));
         }
         if blocked {
-            self.explain_wear_blocked();
+            self.explain_obstacle();
         }
     }
 

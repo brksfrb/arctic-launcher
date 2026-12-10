@@ -12,7 +12,9 @@ int arctic_runtime_preload(const char *path);
 // Writes what the device's Vulkan driver offers to the log (arctic_vk_probe.c).
 typedef void (*arctic_log_fn)(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void arctic_vk_probe(arctic_log_fn log);
-int arctic_runtime_load_glfw(const char *path);
+// Binds the surface and input calls below to the game's window library: SDL3 when the launch
+// file names it (Minecraft 26.3 and newer), else our GLFW at `glfw_path`.
+int arctic_runtime_load_window(const char *glfw_path, const char *launch_file);
 
 void arctic_runtime_set_surface(void *native_window, int width, int height);
 void arctic_runtime_set_scale(float scale);

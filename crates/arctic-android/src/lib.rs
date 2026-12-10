@@ -49,21 +49,21 @@ pub struct PrepareOptions {
 }
 
 /// The Minecraft releases this Android build can start: 1.8 to 1.12.2 (LWJGL 2, through our
-/// own layer), 1.14 to 1.21.x (LWJGL 3.2.2 to 3.3.3) and 26.1 to 26.2 (LWJGL 3.4.1). 1.13 uses
-/// LWJGL 3.1/3.2.1, which this build has no natives of, and 26.3 and later open their window
-/// with SDL3 instead of GLFW (this build has its own GLFW, no SDL3 yet). [`prepare`] also
-/// checks the game's real libraries.
+/// own layer), 1.14 to 1.21.x (LWJGL 3.2.2 to 3.3.3), 26.1 to 26.2 (LWJGL 3.4.1) and 26.3
+/// (LWJGL 3.4.3, whose window is SDL3 instead of GLFW: upstream SDL with our video driver,
+/// android/sdl). 1.13 uses LWJGL 3.1/3.2.1, which this build has no natives of. [`prepare`]
+/// also checks the game's real libraries.
 pub fn version_supported(id: &str) -> bool {
     let mut parts = id.split('.').map(|p| p.parse::<u32>().ok());
     match (parts.next().flatten(), parts.next().flatten()) {
-        (Some(26), Some(1 | 2)) => true,
+        (Some(26), Some(1..=3)) => true,
         (Some(1), Some(minor)) => (8..=12).contains(&minor) || (14..=21).contains(&minor),
         _ => false,
     }
 }
 
 /// [`version_supported`] in words, for "this version can't run here" messages.
-pub const SUPPORTED_VERSIONS: &str = "1.8 to 1.12, 1.14 to 1.21 and 26.1 to 26.2";
+pub const SUPPORTED_VERSIONS: &str = "1.8 to 1.12, 1.14 to 1.21 and 26.1 to 26.3";
 
 /// The LWJGL version of an older runtime's single set of natives, right in `natives/`.
 pub const NATIVES_LWJGL: &str = "3.4.1";
@@ -108,6 +108,15 @@ pub const LWJGL2_JAR: &str = "arctic-lwjgl2.jar";
 /// Minecraft 1.12.2 and older.
 pub fn uses_lwjgl2(classpath: &str) -> bool {
     classpath.contains("org/lwjgl/lwjgl/lwjgl/")
+}
+
+/// Our SDL3 build's file name, in the folder of the LWJGL natives it belongs to.
+pub const SDL_LIBRARY: &str = "libSDL3.so";
+
+/// True for a classpath with LWJGL's SDL bindings (`…/org/lwjgl/lwjgl-sdl/3.4.3/…`): Minecraft
+/// 26.3 and newer, which have no GLFW.
+pub fn uses_sdl(classpath: &str) -> bool {
+    classpath.contains("org/lwjgl/lwjgl-sdl/")
 }
 
 /// The LWJGL version of the jars on a classpath (`…/org/lwjgl/lwjgl/3.4.1/lwjgl-3.4.1.jar`).
@@ -180,15 +189,6 @@ pub fn prepare(
         .iter()
         .position(|a| a == "-cp" || a == "-classpath")
         .and_then(|i| plan.args.get(i + 1));
-    // 26.3 and later use SDL3 for the window and input; there's no libSDL3.so here yet.
-    if classpath.is_some_and(|cp| cp.contains("/org/lwjgl/lwjgl-sdl/"))
-        && !runtime.natives.join("libSDL3.so").is_file()
-    {
-        return Err(format!(
-            "Minecraft {id} opens its window with SDL3, which this Android build doesn't have \
-             yet. Minecraft {SUPPORTED_VERSIONS} work."
-        ));
-    }
     let mut runtime = runtime.clone();
     if classpath.is_some_and(|cp| uses_lwjgl2(cp)) {
         // 1.12.2 and older: LWJGL 2, whose window, input and natives are ours (android/lwjgl2).
@@ -211,6 +211,22 @@ pub fn prepare(
                 ));
             }
         }
+    }
+    // 26.3 and later open their window with SDL3: our build of it sits with the natives of
+    // the LWJGL version that binds it.
+    if classpath.is_some_and(|cp| uses_sdl(cp)) {
+        let sdl = runtime
+            .lwjgl
+            .as_ref()
+            .map(|dir| dir.join(SDL_LIBRARY))
+            .filter(|lib| lib.is_file());
+        if sdl.is_none() {
+            return Err(format!(
+                "Minecraft {id} opens its window with SDL3, which this Android build doesn't \
+                 have for it. Minecraft {SUPPORTED_VERSIONS} work."
+            ));
+        }
+        runtime.sdl = sdl;
     }
     let dir = plan
         .log_file
@@ -250,6 +266,10 @@ mod tests {
         assert!(uses_lwjgl2(two));
         assert!(!uses_lwjgl2(cp));
         assert!(!uses_lwjgl2(old));
+        assert!(!uses_sdl(cp));
+        assert!(uses_sdl(
+            "/d/libraries/org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3.jar:/d/libraries/org/lwjgl/lwjgl-sdl/3.4.3/lwjgl-sdl-3.4.3.jar"
+        ));
     }
 
     #[test]

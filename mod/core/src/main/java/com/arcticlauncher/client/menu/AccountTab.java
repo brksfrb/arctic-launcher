@@ -14,18 +14,20 @@ import java.util.List;
 
 import com.arcticlauncher.client.Lang;
 /**
- * The Account tab: switch accounts without restarting (through the
- * launcher), and the SOCKS5 proxy for server connections and Arctic's own
- * requests (the launcher sets the default; changes here win until the
- * launcher's setting changes again).
+ * The Account page (switch accounts without restarting, through the launcher)
+ * and the Proxy page (a SOCKS5 or HTTP proxy for server connections and Arctic's
+ * own requests; the launcher sets the default, changes here win until the
+ * launcher's setting changes again). Two pages of the Client category.
  */
 final class AccountTab {
-	private static final String[] PAGES = {"social.account_tab.accounts", "social.account_tab.proxy"};
-	private static final int PAGE_BAR = 20;
 	private static final int ACCOUNT_ROW = 22;
 	private static final int ADD_W = 120;
-	/** Remembered while the game runs. */
-	private static int page;
+	/** Whether this is the proxy form (its own page under Client) rather than the account list. */
+	private final boolean proxy;
+
+	AccountTab(boolean proxy) {
+		this.proxy = proxy;
+	}
 
 	private static final int FIELD_H = 18;
 	private static final int MAX_NAME = 16;
@@ -57,22 +59,11 @@ final class AccountTab {
 	private static final int FOOTER = ROW + 3 * ACCOUNT_ROW + 28;
 
 	void build(final Host host, int x, int top, int w, int bottom) {
-		int pageW = (w - 4) / PAGES.length;
-		for (int i = 0; i < PAGES.length; i++) {
-			final int p = i;
-			host.add(new Button(Lang.t(PAGES[i]), new Runnable() {
-				@Override
-				public void run() {
-					page = p;
-					host.rebuild();
-				}
-			}).selected(i == page)).bounds(x + i * (pageW + 4), top, pageW, 16);
+		if (proxy) {
+			buildProxy(host, x, top, w);
+		} else {
+			buildAccounts(host, x, top, w, bottom);
 		}
-		if (page == 0) {
-			buildAccounts(host, x, top + PAGE_BAR + 4, w, bottom);
-			return;
-		}
-		buildProxy(host, x, top + PAGE_BAR + 4, w);
 	}
 
 	/** One row per launcher account; the current one can't be picked. */
@@ -295,7 +286,7 @@ final class AccountTab {
 	}
 
 	void draw(Gfx g, Style s, int x, int w) {
-		if (page == 0) {
+		if (!proxy) {
 			drawAccounts(g, s, x, w);
 			return;
 		}

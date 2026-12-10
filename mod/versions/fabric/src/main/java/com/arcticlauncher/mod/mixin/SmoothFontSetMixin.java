@@ -38,7 +38,7 @@ abstract class SmoothFontSetMixin {
 
 	//#if MC < 1.19
 	/** Before 1.19 a space is always 4 GUI pixels wide, too wide between Inter's letters. */
-	private static final GlyphInfo ARCTIC_SPACE = () -> SmoothFont.SPACE;
+	private static final GlyphInfo ARCTIC_SPACE = () -> SmoothFont.space();
 
 	//#if MC < 1.16
 	@Inject(method = "getGlyphInfo(C)Lcom/mojang/blaze3d/font/GlyphInfo;", at = @At("HEAD"), cancellable = true)

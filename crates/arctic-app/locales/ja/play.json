@@ -218,7 +218,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "Arcticのメニュー、HUD、コスメ、リプレイ、およびそれに伴う高速起動なしでゲームが動きます。Arcticの設定は保持されます。いつでも戻せます。",
   "play.the_latest_minecraft_release_pure_vanilla": "最新のMinecraft正式版、純粋なバニラ。",
   "play.the_latest_minecraft_release_with_the_arctic": "最新のMinecraft正式版、Arctic Client付き。",
-  "play.the_log_you_are_looking_at_goes_to_the": "表示中のログは Arctic のスタッフに送られ、テキストをコピーしなくても読んでもらえます。ユーザー名、フォルダー、メールアドレスと IP アドレス、サインイントークンは先に取り除かれます。ゲームがログに書いたチャット行は含まれます。渡すための短いコードがもらえます。",
+  "play.the_log_you_are_looking_at_goes_to_the": "表示中のログは Arctic のスタッフに送られ、テキストをコピーしなくても読んでもらえます。ユーザー名、フォルダー、メールアドレスと IP アドレス、サインイントークンは先に取り除かれます。ゲームがログに書いたチャット行は含まれます。渡すための短いコードがもらえます。ゲームログの最後の最大 400 行も含まれます。",
   "play.the_running_game_asked_for_this_accounts": "起動中のゲームがこのアカウントのログインを求めています。ゲームのアカウントメニューで今これを選んだ場合だけ「はい」にしてください。「常に」を選ぶと、このアカウントでは今後この質問をしません。",
   "play.the_update_failed": "更新に失敗しました: {error}",
   "play.theme.aurora": "オーロラ",
@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft にはMicrosoftアカウントのXboxプロファイル(ゲーマータグ)が必要ですが、このアカウントにはまだありません。",
   "play.no_xbox_profile_steps": "同じMicrosoftアカウントでxbox.comに一度サインインし、ゲーマータグの設定を完了してください。その後ここに戻って再試行してください。",
-  "play.open_xbox_com": "xbox.comを開く"
+  "play.open_xbox_com": "xbox.comを開く",
+  "play.the_game_never_started": "ゲームが起動しませんでした",
+  "play.the_launcher_log_is_sent_instead": "ゲームの出力がないため、代わりにこの起動のランチャーログを送信します。"
 }

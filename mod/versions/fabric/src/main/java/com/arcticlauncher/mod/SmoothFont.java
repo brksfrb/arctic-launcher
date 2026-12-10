@@ -37,6 +37,11 @@ public final class SmoothFont {
 	private static final float SIZE = 8.5f;
 	/** Inter's space is narrow for Minecraft text; the 26.1+ pack uses this too. */
 	public static final float SPACE = 2.5f;
+
+	/** {@link #SPACE} in whole screen pixels at the current GUI scale (2.5 is half a pixel off at scales 1 and 3). */
+	public static float space() {
+		return wholePixels(SPACE);
+	}
 	//#if MC < 1.20.5
 	/**
 	 * STB places glyphs higher than FreeType does: down by this much to sit as there (measured
@@ -104,6 +109,16 @@ public final class SmoothFont {
 	public static float shadowOffset() {
 		int scale = Math.max(1, loadedScale);
 		return Math.max(1, Math.round(scale * 0.5f)) / (float) scale;
+	}
+
+	/**
+	 * A glyph advance (GUI pixels) rounded to a whole screen pixel at the scale Inter was rasterized at, for
+	 * STB before 1.20.5, which has no hinter to do it. Unrounded, letters start at fractions of a screen pixel
+	 * and the GPU snaps each one to the grid, leaving uneven gaps (see FontWeight.wholePixelAdvance).
+	 */
+	public static float wholePixels(float advance) {
+		int scale = loadedScale;
+		return scale <= 0 || !on() ? advance : Math.round(advance * scale) / (float) scale;
 	}
 
 	private static int guiScale() {

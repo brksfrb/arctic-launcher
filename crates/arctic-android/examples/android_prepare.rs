@@ -23,6 +23,7 @@ fn main() -> Result<(), String> {
         force_gl: false,
         lwjgl: None,
         lwjgl2: None,
+        sdl: None,
     };
     let account = offline::create("ArcticTester").map_err(|e| e.to_string())?;
     let options = PrepareOptions {

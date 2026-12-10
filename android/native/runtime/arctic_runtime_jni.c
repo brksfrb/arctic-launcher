@@ -16,7 +16,14 @@ static int with_path(JNIEnv *env, jstring s, int (*f)(const char *)) {
 }
 
 JNIEXPORT jint JNICALL FN(nativePreload)(JNIEnv *env, jclass c, jstring path) { return with_path(env, path, arctic_runtime_preload); }
-JNIEXPORT jint JNICALL FN(nativeLoadGlfw)(JNIEnv *env, jclass c, jstring path) { return with_path(env, path, arctic_runtime_load_glfw); }
+JNIEXPORT jint JNICALL FN(nativeLoadWindow)(JNIEnv *env, jclass c, jstring glfw, jstring launch) {
+    const char *g = (*env)->GetStringUTFChars(env, glfw, NULL);
+    const char *l = (*env)->GetStringUTFChars(env, launch, NULL);
+    int rc = arctic_runtime_load_window(g, l);
+    (*env)->ReleaseStringUTFChars(env, glfw, g);
+    (*env)->ReleaseStringUTFChars(env, launch, l);
+    return rc;
+}
 
 // The game ends the :game process when it's done, as the game's own exit would.
 static void on_game_exit(int code) {

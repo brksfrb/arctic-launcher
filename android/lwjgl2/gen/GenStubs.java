@@ -197,7 +197,15 @@ public class GenStubs {
             types.append(types.length() > 0 ? ", " : "").append("void **");
             call.append(call.length() > 0 ? ", " : "").append("&r");
         }
-        String cret = buffer || string ? (outParam ? "void" : "void *") : JNI.get(ret);
+        // OpenAL's alGetSourcei and its kin (one value of a source, buffer, listener, effect...)
+        // hand the value back through a last argument; LWJGL's natives return it.
+        boolean alValue = al && n.startsWith("nalGet") && (n.endsWith("i") || n.endsWith("f"))
+                && (ret == int.class || ret == float.class);
+        if (alValue) {
+            types.append(types.length() > 0 ? ", " : "").append(JNI.get(ret)).append(" *");
+            call.append(call.length() > 0 ? ", " : "").append("&r");
+        }
+        String cret = alValue ? "void" : buffer || string ? (outParam ? "void" : "void *") : JNI.get(ret);
         String jret = buffer ? "jobject" : string ? "jstring" : JNI.get(ret);
         String fn = al ? "f" : "(intptr_t)a" + (p.length - 1);
         String invoke = "((" + cret + " (*)(" + (types.length() > 0 ? types : "void") + "))" + fn + ")(" + call + ")";
@@ -216,6 +224,8 @@ public class GenStubs {
             s.append("    return arctic_buffer(env, r, ").append(size).append(", ").append(old ? "a" + (range ? end : end + 1) : "0").append(");\n");
         } else if (string) {
             s.append("    const char *r = ").append(invoke).append(";\n    return r ? (*env)->NewStringUTF(env, r) : 0;\n");
+        } else if (alValue) {
+            s.append("    ").append(JNI.get(ret)).append(" r = 0;\n    ").append(invoke).append(";\n    return r;\n");
         } else if (ret == void.class) {
             s.append("    ").append(invoke).append(";\n");
         } else {

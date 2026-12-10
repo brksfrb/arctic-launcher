@@ -218,7 +218,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "O jogo roda sem os menus, o HUD, os cosméticos e os replays do Arctic, e sem o início mais rápido que vem com eles. Suas configurações do Arctic são mantidas. Você pode ligar de novo quando quiser.",
   "play.the_latest_minecraft_release_pure_vanilla": "A versão mais recente do Minecraft, vanilla puro.",
   "play.the_latest_minecraft_release_with_the_arctic": "A versão mais recente do Minecraft, com o Arctic Client.",
-  "play.the_log_you_are_looking_at_goes_to_the": "O log que você está vendo vai para a equipe do Arctic, para que leiam sem você copiar texto. Seu nome de usuário, suas pastas, endereços de e-mail e IP e tokens de login são removidos antes. As linhas de chat que o jogo escreveu no log estão incluídas. Você recebe um código curto para passar a eles.",
+  "play.the_log_you_are_looking_at_goes_to_the": "O log que você está vendo vai para a equipe do Arctic, para que leiam sem você copiar texto. Seu nome de usuário, suas pastas, endereços de e-mail e IP e tokens de login são removidos antes. As linhas de chat que o jogo escreveu no log estão incluídas. Você recebe um código curto para passar a eles. Até as últimas 400 linhas do log do jogo também são incluídas.",
   "play.the_running_game_asked_for_this_accounts": "O jogo em execução pediu o login desta conta. Só diga sim se você acabou de escolhê-la no menu de contas do jogo. \"Sempre\" pula esta pergunta para esta conta daqui em diante.",
   "play.the_update_failed": "A atualização falhou: {error}",
   "play.theme.aurora": "Aurora",
@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "O Minecraft precisa de um perfil Xbox (uma gamertag) na sua conta Microsoft, e esta conta ainda não tem um.",
   "play.no_xbox_profile_steps": "Entre uma vez em xbox.com com a mesma conta Microsoft e conclua a configuração da gamertag. Depois volte aqui e tente novamente.",
-  "play.open_xbox_com": "Abrir xbox.com"
+  "play.open_xbox_com": "Abrir xbox.com",
+  "play.the_game_never_started": "O jogo nunca iniciou",
+  "play.the_launcher_log_is_sent_instead": "Não há saída do jogo, então o registro do launcher desta tentativa é enviado no lugar."
 }

@@ -385,6 +385,11 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public boolean boatRotationWorks() {
+		return true;
+	}
+
+	@Override
 	public boolean freelookWorks() {
 		// 1.13 sets the view up in GameRenderer/Camera code without the hooks Freelook needs.
 		//#if MC >= 1.14
@@ -1032,6 +1037,16 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public boolean hasItem(String path) {
+		return GameInfo.hasItem(path);
+	}
+
+	@Override
+	public java.util.List<String> damageableItems() {
+		return GameInfo.damageableItems();
+	}
+
+	@Override
 	public void mentionSound() {
 		//#if MC >= 1.14
 		mc().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
@@ -1050,6 +1065,37 @@ final class FabricPlatform implements Platform {
 	@Override
 	public boolean lastTargetDead() {
 		return GameInfo.lastTargetDead();
+	}
+
+	@Override
+	public float[] lastTargetVitals() {
+		return GameInfo.lastTargetVitals();
+	}
+
+	@Override
+	public boolean lastTargetIsPlayer() {
+		return GameInfo.lastTargetIsPlayer();
+	}
+
+	@Override
+	public double[] lastTargetDeathPos() {
+		return GameInfo.lastTargetDeathPos();
+	}
+
+	@Override
+	public void spawnKillEffect(int kind, int argb, int intensityPercent, double x, double y, double z, double height) {
+		KillEffectRenderer.spawn(kind, argb, intensityPercent, x, y, z, height);
+	}
+
+	@Override
+	public float killAudioScale() {
+		Minecraft mc = mc();
+		if (mc == null || mc.options == null) {
+			return 1f;
+		}
+		float master = mc.options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.MASTER);
+		float records = mc.options.getSoundSourceVolume(net.minecraft.sounds.SoundSource.RECORDS);
+		return Math.max(0f, Math.min(1f, master * records));
 	}
 
 	@Override
@@ -1407,6 +1453,15 @@ final class FabricPlatform implements Platform {
 		return true;
 		//#else
 		return false;
+		//#endif
+	}
+
+	@Override
+	public String motionBlurBlockedReason() {
+		//#if MC >= 26.1
+		return VulkanCompat.ACTIVE ? com.arcticlauncher.client.Lang.t("mods.motion_blur_vulkanmod") : null;
+		//#else
+		return null;
 		//#endif
 	}
 

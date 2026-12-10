@@ -50,6 +50,12 @@ public final class ClientConfig {
 	public boolean fullbrightSkipLight;
 	public boolean zoomEnabled = true;
 	public boolean freelookEnabled = true;
+	/** Freelook only: mouse (and stick) movement up/down is reversed on the freelook camera. */
+	public boolean freelookInvertVertical;
+	/** Freelook only: mouse (and stick) movement left/right is reversed on the freelook camera. */
+	public boolean freelookInvertHorizontal;
+	/** Riding a boat, your real look direction turns all the way round (vanilla stops it 105 degrees either side of the boat). */
+	public boolean boatRotation = true;
 	public String zoomKey = "key.keyboard.c";
 	/** OptiFine-style smooth (cinematic) camera while zoomed. */
 	public boolean zoomSmoothCamera = true;
@@ -139,6 +145,15 @@ public final class ClientConfig {
 	public boolean fancy;
 	/** The smooth font keeps its anti-aliased (in-between shade) edges; off = every pixel fully on or off. */
 	public boolean fontAntialias;
+	/** How big the Mods screen tiles are: 0 small, 1 medium, 2 big (default). */
+	public int modTileSize = TILE_BIG;
+	/**
+	 * The tile size was picked in Settings (or the old default was already moved to Big). False in a file saved while
+	 * Medium was the default: {@link #fillDefaults()} then turns an unpicked Medium into Big once.
+	 */
+	public boolean modTileSizeChosen;
+	public static final int TILE_MEDIUM = 1;
+	public static final int TILE_BIG = 2;
 	/** Mods whose "new" mark has been dealt with (opened or switched). */
 	public java.util.List<String> seenMods = new java.util.ArrayList<String>();
 	/** A smiley button at the end of the chat line opens a box of symbols. */
@@ -231,8 +246,6 @@ public final class ClientConfig {
 	public boolean tabGlowSelf;
 	/** Playing with a game controller. */
 	public com.arcticlauncher.client.controller.Controller.Settings controller = new com.arcticlauncher.client.controller.Controller.Settings();
-	/** Ignore Mojang's server address blocklist when connecting or pinging. */
-	public volatile boolean ignoreMojangServerBlocklist = true;
 	/** SOCKS5 proxy for server connections and Arctic's web requests. */
 	public ProxyConfig proxy = new ProxyConfig();
 	/** When the launcher's proxy choice was last applied (its timestamp). */
@@ -315,6 +328,20 @@ public final class ClientConfig {
 	public int timeLockOff = -1;
 	/** A pop-up when armor or the held tool is about to break. */
 	public boolean durabilityWarning = true;
+	/** Warn (and block) at or below this percent of durability left; 10 in a file saved before it was a setting. */
+	public int durabilityPercent = 10;
+	/** Also cancel mining / attacking / using the held tool or weapon below the threshold. Off unless chosen. */
+	public boolean durabilityBlockUse;
+	/** Old "diamond / netherite only" switch; {@link #fillDefaults()} turns it into {@link #durabilityTiers} and clears it. */
+	public boolean durabilityDiamondOnly;
+	/** 0: watch by type and material below; 1: watch only {@link #durabilityItems} (see DurabilityWatch.MODE_*). */
+	public int durabilityMode;
+	/** Item types watched (DurabilityWatch.TYPES); empty means every type. */
+	public java.util.List<String> durabilityTypes = new java.util.ArrayList<String>();
+	/** Material tiers watched (DurabilityWatch.TIERS); empty means every material. */
+	public java.util.List<String> durabilityTiers = new java.util.ArrayList<String>();
+	/** Registry paths ("diamond_pickaxe") of the items watched in chosen-items mode. */
+	public java.util.List<String> durabilityItems = new java.util.ArrayList<String>();
 	/**
 	 * Combat Feedback as a whole (the Mods tile): the marker, the sounds and the low-health warning.
 	 * Null in a file saved before the tile had its own switch. {@link #fillDefaults()} then turns it on
@@ -328,6 +355,18 @@ public final class ClientConfig {
 	/** Sound for a hit / a kill: 0 off, 1 ding, 2 orb, 3 level-up. */
 	public int hitSound;
 	public int killSound;
+	/** Client-side kill visual effect (see {@code KillEffects.EFFECTS}): 0 off, 1..6 effects. */
+	public int killEffect;
+	public int killEffectColor = 0xFF5CE1E6;
+	/** Effect particle scale/density in percent (50-200). */
+	public int killEffectIntensity = 100;
+	/** When true, kill effect and custom kill song trigger only when killing a player. */
+	public boolean killEffectPlayersOnly;
+	/** Custom track in {@code kill-sounds/}: "" built-in, "*" random track, else exact filename. */
+	public String killSong = "";
+	public int killSongVolume = 80;
+	/** Maximum playback seconds per kill (0 plays the whole track). */
+	public int killSongSeconds = 8;
 	public boolean lowHealthWarning;
 	/** The warning starts at this many hearts or fewer. */
 	public int lowHealthHearts = 3;
@@ -483,7 +522,49 @@ public final class ClientConfig {
 		}
 	}
 
+	/**
+	 * Big tiles became the default. Small and Big were only ever saved by picking them, so they stay; Medium was the old
+	 * default and could be either, so it becomes Big once. From then on the saved size is the player's choice.
+	 */
+	void migrateTileSize() {
+		modTileSize = Math.max(0, Math.min(TILE_BIG, modTileSize));
+		if (!modTileSizeChosen) {
+			if (modTileSize == TILE_MEDIUM) {
+				modTileSize = TILE_BIG;
+			}
+			modTileSizeChosen = true;
+		}
+	}
+
+	/** Set from the Settings page: the player picked it, so no later migration touches it. */
+	public void pickTileSize(int size) {
+		modTileSize = Math.max(0, Math.min(TILE_BIG, size));
+		modTileSizeChosen = true;
+	}
+
 	private void fillDefaults() {
+		// A file from before the setting has no value (the field keeps 10); a hand-edited one may be nonsense.
+		durabilityPercent = com.arcticlauncher.client.feature.DurabilityWatch.clampPercent(durabilityPercent);
+		if (durabilityTypes == null) {
+			durabilityTypes = new java.util.ArrayList<String>();
+		}
+		if (durabilityTiers == null) {
+			durabilityTiers = new java.util.ArrayList<String>();
+		}
+		if (durabilityItems == null) {
+			durabilityItems = new java.util.ArrayList<String>();
+		}
+		durabilityMode = durabilityMode == com.arcticlauncher.client.feature.DurabilityWatch.MODE_ITEMS
+				? com.arcticlauncher.client.feature.DurabilityWatch.MODE_ITEMS : com.arcticlauncher.client.feature.DurabilityWatch.MODE_TYPES;
+		if (durabilityDiamondOnly) {
+			// The old switch: diamond and netherite gear only.
+			durabilityDiamondOnly = false;
+			for (String tier : new String[] {"diamond", "netherite"}) {
+				if (!durabilityTiers.contains(tier)) {
+					durabilityTiers.add(tier);
+				}
+			}
+		}
 		if (hiddenPlayers == null) {
 			hiddenPlayers = new HashSet<String>();
 		}
@@ -591,8 +672,25 @@ public final class ClientConfig {
 			controller = new com.arcticlauncher.client.controller.Controller.Settings();
 		}
 		controller.migrateDefaults();
+		migrateTileSize();
+		if (killSong == null) {
+			killSong = "";
+		}
+		if (killEffect < 0) {
+			killEffect = 0;
+		}
+		if (killEffectIntensity <= 0) {
+			killEffectIntensity = 100;
+		} else {
+			killEffectIntensity = Math.max(50, Math.min(200, killEffectIntensity));
+		}
+		killSongVolume = Math.max(0, Math.min(100, killSongVolume));
+		if (killSongSeconds < 0) {
+			killSongSeconds = 8;
+		}
 		if (combatFeedback == null) {
-			combatFeedback = hitMarker || hitSound > 0 || killSound > 0 || lowHealthWarning;
+			combatFeedback = hitMarker || hitSound > 0 || killSound > 0 || lowHealthWarning
+					|| killEffect > 0 || !killSong.isEmpty();
 		}
 	}
 

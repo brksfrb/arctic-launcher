@@ -1,6 +1,6 @@
 """Names for both sides: mojmap for 1.14.4, intermediary and yarn for 1.13.2."""
-import re
-D=r'C:\Users\burak\AppData\Local\Temp'
+import os, re
+D=os.environ.get('MAPGEN_DATA') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
 def mojmap():
     """class obf->mojmap, and (obf class, obf member name, obf desc)->mojmap name."""
     cls={}; order=[]

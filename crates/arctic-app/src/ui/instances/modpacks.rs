@@ -6,29 +6,19 @@ use arctic_core::mods::ProjectHit;
 use eframe::egui::{self, RichText};
 
 use super::Load;
-use super::mods_page::mod_icon;
 use crate::app::ArcticApp;
 use crate::art::icons::Icon;
 use crate::toasts::Kind;
 use crate::widgets;
 use crate::{t, tf};
 
+/// Width kept free at the right of a modpack row for its select box and three buttons.
+const PACK_RESERVE: f32 = 380.0;
+
 impl ArcticApp {
-    pub(super) fn modpacks_page(&mut self, ui: &mut egui::Ui) {
+    /// The Discover tab.
+    pub(crate) fn discover_tab(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        if widgets::button(
-            ui,
-            p,
-            Some(Icon::ChevronLeft),
-            t!("instances.all_instances"),
-            false,
-        )
-        .clicked()
-        {
-            self.inst.modpacks_open = false;
-            return;
-        }
-        ui.add_space(8.0);
         crate::widgets::row(ui, |ui| {
             ui.vertical(|ui| {
                 widgets::page_header(
@@ -61,6 +51,7 @@ impl ArcticApp {
         self.hub_body(ui);
         self.project_preview_in_hub(ui.ctx());
         self.pack_preview_dialog(ui.ctx());
+        self.content_install_dialog(ui.ctx());
     }
 
     pub(super) fn pack_install_progress(&mut self, ui: &mut egui::Ui) {
@@ -93,77 +84,79 @@ impl ArcticApp {
     pub(super) fn pack_row(&mut self, ui: &mut egui::Ui, hit: &ProjectHit) {
         let p = self.palette();
         let mut open = false;
-        crate::widgets::row(ui, |ui| {
-            super::content_install::select_content(ui, &mut self.inst.search.selected, hit);
-            open |= ui
-                .scope(|ui| mod_icon(ui, self, hit.icon_url.as_deref()))
-                .response
-                .interact(egui::Sense::click())
-                .on_hover_text(t!("instances.preview_project"))
-                .clicked();
-            ui.vertical(|ui| {
-                ui.set_max_width(ui.available_width() - 130.0);
-                ui.horizontal(|ui| {
-                    open |= ui
-                        .add(
-                            egui::Label::new(RichText::new(&hit.title).strong().color(p.text))
-                                .sense(egui::Sense::click()),
-                        )
-                        .on_hover_text(t!("instances.preview_project"))
-                        .clicked();
-                    ui.label(
-                        RichText::new(tf!("common.by_author", author = hit.author))
-                            .small()
-                            .color(p.muted),
-                    );
-                });
-                ui.label(RichText::new(&hit.description).color(p.muted));
+        let icon = hit.icon_url.as_deref().and_then(|u| self.icon_uri(u));
+        let mut row = widgets::ListRow::begin(ui, super::mods_page::ICON, PACK_RESERVE);
+        row.middle(ui, |ui| {
+            ui.horizontal(|ui| {
+                open |= ui
+                    .add(
+                        egui::Label::new(RichText::new(&hit.title).strong().color(p.text))
+                            .sense(egui::Sense::click()),
+                    )
+                    .on_hover_text(t!("instances.preview_project"))
+                    .clicked();
                 ui.label(
-                    RichText::new(super::hub::stats_line(hit))
+                    RichText::new(tf!("common.by_author", author = hit.author))
                         .small()
                         .color(p.muted),
                 );
             });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let busy = self.inst.pack_installing.is_some();
-                if self.inst.pack_installing.as_deref() == Some(hit.project_id.as_str()) {
-                    ui.spinner();
-                } else {
-                    let install = ui
-                        .add_enabled_ui(!busy, |ui| {
-                            widgets::button(ui, p, Some(Icon::Plus), t!("instances.install"), true)
-                        })
-                        .inner;
-                    if install.clicked() {
-                        self.inst.pack_installing = Some(hit.project_id.clone());
-                        self.inst.install_progress = None;
-                        self.tasks.install_modpack(hit.project_id.clone(), None);
-                    }
-                }
-                if widgets::button(ui, p, None, t!("instances.view_mods"), false).clicked() {
-                    self.open_pack_preview(&hit.project_id, &hit.title, None);
-                }
-                let open = self.inst.pack_choosing.as_deref() == Some(hit.project_id.as_str());
-                let label = if open {
-                    t!("instances.hide_versions")
-                } else {
-                    t!("instances.versions")
-                };
-                if widgets::button(ui, p, None, label, false).clicked() {
-                    if open {
-                        self.inst.pack_choosing = None;
-                    } else {
-                        self.inst.pack_choosing = Some(hit.project_id.clone());
-                        if !self.inst.pack_versions.contains_key(&hit.project_id) {
-                            self.inst
-                                .pack_versions
-                                .insert(hit.project_id.clone(), Load::Loading);
-                            self.tasks.pack_versions(hit.project_id.clone());
-                        }
-                    }
-                }
-            });
+            ui.label(RichText::new(&hit.description).color(p.muted));
+            ui.label(
+                RichText::new(super::hub::stats_line(hit))
+                    .small()
+                    .color(p.muted),
+            );
         });
+        row.left(ui, |ui| {
+            open |= ui
+                .scope(|ui| super::mods_page::paint_mod_icon(ui, p, icon))
+                .response
+                .interact(egui::Sense::click())
+                .on_hover_text(t!("instances.preview_project"))
+                .clicked();
+        });
+        row.right(ui, |ui| {
+            super::content_install::select_content(ui, &mut self.inst.search.selected, hit);
+            let busy = self.inst.pack_installing.is_some();
+            if self.inst.pack_installing.as_deref() == Some(hit.project_id.as_str()) {
+                ui.spinner();
+            } else {
+                let install = ui
+                    .add_enabled_ui(!busy, |ui| {
+                        widgets::button(ui, p, Some(Icon::Plus), t!("instances.install"), true)
+                    })
+                    .inner;
+                if install.clicked() {
+                    self.inst.pack_installing = Some(hit.project_id.clone());
+                    self.inst.install_progress = None;
+                    self.tasks.install_modpack(hit.project_id.clone(), None);
+                }
+            }
+            if widgets::button(ui, p, None, t!("instances.view_mods"), false).clicked() {
+                self.open_pack_preview(&hit.project_id, &hit.title, None);
+            }
+            let open = self.inst.pack_choosing.as_deref() == Some(hit.project_id.as_str());
+            let label = if open {
+                t!("instances.hide_versions")
+            } else {
+                t!("instances.versions")
+            };
+            if widgets::button(ui, p, None, label, false).clicked() {
+                if open {
+                    self.inst.pack_choosing = None;
+                } else {
+                    self.inst.pack_choosing = Some(hit.project_id.clone());
+                    if !self.inst.pack_versions.contains_key(&hit.project_id) {
+                        self.inst
+                            .pack_versions
+                            .insert(hit.project_id.clone(), Load::Loading);
+                        self.tasks.pack_versions(hit.project_id.clone());
+                    }
+                }
+            }
+        });
+        row.end(ui);
         if open {
             let owner = self.instance.id.clone();
             self.open_project_preview_in(ui.ctx(), owner, hit.clone(), None, true);
@@ -265,7 +258,7 @@ impl ArcticApp {
                     tf!("instances.installed_4", name = instance.name),
                     "Press Play when you're ready.",
                 );
-                self.inst.modpacks_open = false;
+                self.set_tab_forget_discover(crate::app::Tab::Instances, 0.0);
                 self.open_instance(&instance.id);
             }
             Ok(None) => {}

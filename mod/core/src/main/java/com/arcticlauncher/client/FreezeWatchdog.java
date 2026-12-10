@@ -36,6 +36,9 @@ public final class FreezeWatchdog {
 	private static final int MAX_DEPTH = 60;
 	private static final int KEEP_FILES = 30;
 	private static final int ACTIVITY = 64;
+	private static final long SAMPLE_INTERVAL_NANOS = 500_000_000L;
+	private static final long STALL_SLOW_NANOS = 400_000_000L;
+	private static final long STALL_GAP_NANOS = 900_000_000L;
 
 	// Dev only: -Darctic.dev.freezeSleepMs=5000 [-Darctic.dev.freezeAfterMs=20000] sleeps once on the client thread.
 	private static final long DEV_SLEEP_MS = Long.getLong("arctic.dev.freezeSleepMs", 0L);
@@ -142,6 +145,7 @@ public final class FreezeWatchdog {
 
 		void freeze(long beat) throws InterruptedException {
 			Freeze f = new Freeze();
+			f.uptimeStartMs = jvmUptimeMs();
 			f.beat = beat;
 			f.wallStart = System.currentTimeMillis() - (System.nanoTime() - beat) / 1_000_000L;
 			f.focused = focused;
@@ -171,8 +175,7 @@ public final class FreezeWatchdog {
 						String blocked = blockedOn(client.getId());
 						if (!blocked.isEmpty()) f.blocked = blocked;
 					}
-					if (took > f.maxSampleNanos) f.maxSampleNanos = took;
-					if (lastSample != 0 && before - lastSample > f.maxGapNanos) f.maxGapNanos = before - lastSample;
+					f.sampled(lastSample == 0 ? 0 : before - lastSample, took);
 					lastSample = before;
 					if (all) {
 						all = false;
@@ -240,6 +243,15 @@ public final class FreezeWatchdog {
 			for (int i = 0; i < files.length - KEEP_FILES; i++) {
 				if (files[i].getName().startsWith("freeze-")) files[i].delete();
 			}
+		}
+	}
+
+	/** Milliseconds since JVM start (the clock the GC log's uptime decorator uses), or 0. */
+	private static long jvmUptimeMs() {
+		try {
+			return ManagementFactory.getRuntimeMXBean().getUptime();
+		} catch (Throwable e) {
+			return 0L;
 		}
 	}
 
@@ -386,6 +398,10 @@ public final class FreezeWatchdog {
 		}
 	}
 
+	static boolean wholeJvmStalled(long stallNanos, long freezeNanos) {
+		return stallNanos > 0 && freezeNanos > 0 && stallNanos * 2 >= freezeNanos;
+	}
+
 	/** One freeze: its samples, deduplicated. */
 	static final class Freeze {
 		long beat, end, wallStart;
@@ -394,7 +410,7 @@ public final class FreezeWatchdog {
 		MemoryUsage heapBefore, heapAfter;
 		String activity = "", others = "", name = "", blocked = "", screenClass = "unknown";
 		int samples;
-		long maxSampleNanos, maxGapNanos;
+		long maxSampleNanos, maxGapNanos, stallNanos, uptimeStartMs;
 		final Map<String, Integer> stacks = new LinkedHashMap<String, Integer>();
 		final Map<String, Integer> tops = new HashMap<String, Integer>();
 		final Map<String, Integer> frames = new HashMap<String, Integer>();
@@ -425,6 +441,27 @@ public final class FreezeWatchdog {
 			if (stacks.size() < 50 || stacks.containsKey(sb.toString())) bump(stacks, sb.toString());
 		}
 
+		/**
+		 * Time the sampler itself lost to a JVM-wide pause: a sample slower than expected (getStackTrace
+		 * needs a safepoint) or a gap well over the 500 ms sleep (the watchdog thread was stopped too).
+		 */
+		void sampled(long gapNanos, long tookNanos) {
+			if (tookNanos > maxSampleNanos) maxSampleNanos = tookNanos;
+			if (gapNanos > maxGapNanos) maxGapNanos = gapNanos;
+			stalled(gapNanos, tookNanos);
+		}
+
+		void stalled(long gapNanos, long tookNanos) {
+			long lost = Math.max(tookNanos > STALL_SLOW_NANOS ? tookNanos : 0L,
+					gapNanos > STALL_GAP_NANOS ? gapNanos - SAMPLE_INTERVAL_NANOS : 0L);
+			stallNanos += lost;
+		}
+
+		/** True when the sampler lost at least half of the freeze to JVM-wide pauses. */
+		boolean wholeJvmStalled(long now) {
+			return FreezeWatchdog.wholeJvmStalled(stallNanos, (long) (seconds(now) * 1e9));
+		}
+
 		static void bump(Map<String, Integer> m, String k) {
 			Integer v = m.get(k);
 			m.put(k, v == null ? 1 : v + 1);
@@ -450,8 +487,14 @@ public final class FreezeWatchdog {
 			String top = best(tops);
 			String arctic = best(arcticFrames);
 			StringBuilder sb = new StringBuilder(String.format(java.util.Locale.ROOT, "Arctic: game froze for %.1fs", seconds(System.nanoTime()))); // i18n-ignore
-			sb.append(top == null ? ", no stack captured" : ", mostly in " + top); // i18n-ignore
-			if (arctic != null && !arctic.equals(top)) sb.append(" (Arctic code: ").append(arctic).append(')');
+			if (wholeJvmStalled(System.nanoTime())) {
+				// Whatever the client thread was running was only waiting with everything else.
+				sb.append(", whole game paused (JVM-wide stall)"); // i18n-ignore
+				if (top != null) sb.append("; client thread last seen in ").append(top); // i18n-ignore
+			} else {
+				sb.append(top == null ? ", no stack captured" : ", mostly in " + top); // i18n-ignore
+				if (arctic != null && !arctic.equals(top)) sb.append(" (Arctic code: ").append(arctic).append(')');
+			}
 			String tag = tag();
 			if (!tag.isEmpty()) sb.append(" [").append(tag).append(']');
 			return sb.toString();
@@ -470,12 +513,16 @@ public final class FreezeWatchdog {
 			sb.append(summary()).append('\n');
 			sb.append(String.format(l, "started: %s%n", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS").format(new Date(wallStart))));
 			sb.append(String.format(l, "duration: %.2fs%s%n", seconds(now), complete ? "" : " (still frozen when written)")); // i18n-ignore
+			sb.append(String.format(l, "jvm uptime at start: %.3fs%n", uptimeStartMs / 1e3)); // i18n-ignore
 			sb.append("context: window ").append(focused ? "focused" : "NOT focused/minimized").append(", ") // i18n-ignore
 					.append(inWorld ? "in a world" : "no world (menu/loading screen)") // i18n-ignore: diagnostics
 					.append(", screen: ").append(screenClass).append('\n'); // i18n-ignore
 			sb.append("samples: ").append(samples).append(" client-thread stacks, one per ~500 ms; thread state at last sample ").append(lastState).append('\n'); // i18n-ignore
 			sb.append(String.format(l, "sampler: slowest getStackTrace %.0f ms, largest gap between samples %.0f ms%s%n", maxSampleNanos / 1e6, maxGapNanos / 1e6, // i18n-ignore
 					maxSampleNanos > 400_000_000L || maxGapNanos > 900_000_000L ? "  <- the whole JVM stalled (GC / safepoint / OS)" : "")); // i18n-ignore
+			if (wholeJvmStalled(now)) {
+				sb.append(String.format(l, "jvm stall: %.1fs of %.1fs lost to JVM-wide pauses (whole game paused)%n", stallNanos / 1e9, seconds(now))); // i18n-ignore
+			}
 			if (gcBefore != null && gcAfter != null) {
 				sb.append(String.format(l, "gc during freeze: %d collections, %d ms%n", gcAfter[0] - gcBefore[0], gcAfter[1] - gcBefore[1])); // i18n-ignore
 			}

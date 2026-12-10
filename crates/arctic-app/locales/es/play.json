@@ -218,7 +218,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "El juego funciona sin los menús, el HUD, los cosméticos y las repeticiones de Arctic, ni el inicio más rápido que los acompaña. Tus ajustes de Arctic se conservan. Puedes volver a activarlo cuando quieras.",
   "play.the_latest_minecraft_release_pure_vanilla": "La última versión de Minecraft, vanilla puro.",
   "play.the_latest_minecraft_release_with_the_arctic": "La última versión de Minecraft, con Arctic Client.",
-  "play.the_log_you_are_looking_at_goes_to_the": "El registro que estás viendo va al equipo de Arctic para que lo lean sin que copies texto. Antes se quitan tu nombre de usuario, tus carpetas, direcciones de correo e IP y los tokens de inicio de sesión. Las líneas de chat que el juego escribió en el registro van incluidas. Recibes un código corto para dárselo.",
+  "play.the_log_you_are_looking_at_goes_to_the": "El registro que estás viendo va al equipo de Arctic para que lo lean sin que copies texto. Antes se quitan tu nombre de usuario, tus carpetas, direcciones de correo e IP y los tokens de inicio de sesión. Las líneas de chat que el juego escribió en el registro van incluidas. Recibes un código corto para dárselo. También se incluyen hasta las últimas 400 líneas del registro del juego.",
   "play.the_running_game_asked_for_this_accounts": "El juego en marcha pidió el inicio de sesión de esta cuenta. Di que sí solo si acabas de elegirla en el menú de cuentas del juego. «Siempre» omite esta pregunta para esta cuenta a partir de ahora.",
   "play.the_update_failed": "La actualización falló: {error}",
   "play.theme.aurora": "Aurora",
@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft necesita un perfil de Xbox (un gamertag) en tu cuenta de Microsoft, y esta cuenta aún no tiene uno.",
   "play.no_xbox_profile_steps": "Inicia sesión una vez en xbox.com con la misma cuenta de Microsoft y termina de configurar el gamertag. Luego vuelve aquí e inténtalo de nuevo.",
-  "play.open_xbox_com": "Abrir xbox.com"
+  "play.open_xbox_com": "Abrir xbox.com",
+  "play.the_game_never_started": "El juego nunca se inició",
+  "play.the_launcher_log_is_sent_instead": "No hay salida del juego, así que se envía en su lugar el registro del launcher de este intento."
 }

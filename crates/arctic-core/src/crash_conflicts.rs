@@ -31,6 +31,9 @@ pub struct InstalledMod {
     pub mixins: Vec<String>,
     /// Mods (id, accepted version ranges) this one says it cannot run with.
     pub breaks: Vec<(String, Vec<String>)>,
+    /// Mods (id, accepted version ranges) this one needs: the hard `depends` of a
+    /// `fabric.mod.json` (not `recommends`/`suggests`).
+    pub depends: Vec<(String, Vec<String>)>,
 }
 
 /// Why two installed mods clash.
@@ -107,23 +110,28 @@ pub(crate) fn from_fabric_json(file: &str, text: &str) -> Option<InstalledMod> {
             mixins.push(s.to_owned());
         }
     }
-    let mut breaks = Vec::new();
-    for key in ["breaks", "conflicts"] {
-        let Some(map) = json.get(key).and_then(|b| b.as_object()) else {
-            continue;
-        };
-        for (other, ranges) in map {
-            let ranges = match ranges {
-                serde_json::Value::String(s) => vec![s.clone()],
-                serde_json::Value::Array(a) => a
-                    .iter()
-                    .filter_map(|s| s.as_str().map(str::to_owned))
-                    .collect(),
-                _ => continue,
+    let ranges_of = |keys: &[&str]| {
+        let mut out = Vec::new();
+        for key in keys {
+            let Some(map) = json.get(*key).and_then(|b| b.as_object()) else {
+                continue;
             };
-            breaks.push((other.to_lowercase(), ranges));
+            for (other, ranges) in map {
+                let ranges = match ranges {
+                    serde_json::Value::String(s) => vec![s.clone()],
+                    serde_json::Value::Array(a) => a
+                        .iter()
+                        .filter_map(|s| s.as_str().map(str::to_owned))
+                        .collect(),
+                    _ => continue,
+                };
+                out.push((other.to_lowercase(), ranges));
+            }
         }
-    }
+        out
+    };
+    let breaks = ranges_of(&["breaks", "conflicts"]);
+    let depends = ranges_of(&["depends"]);
     Some(InstalledMod {
         file: file.to_owned(),
         name: text_of("name").unwrap_or_else(|| id.clone()),
@@ -131,6 +139,7 @@ pub(crate) fn from_fabric_json(file: &str, text: &str) -> Option<InstalledMod> {
         id,
         mixins,
         breaks,
+        depends,
     })
 }
 
@@ -154,6 +163,7 @@ pub(crate) fn from_mods_toml(file: &str, text: &str) -> Option<InstalledMod> {
         id,
         mixins,
         breaks: Vec::new(),
+        depends: Vec::new(),
     })
 }
 
@@ -1105,6 +1115,14 @@ pub fn diagnose_exit_in_with_java(
     if let Some((disk_full, _)) = crate::crash::disk_full_diagnosis(text) {
         return Some(disk_full);
     }
+    // A JVM fatal error outranks every mod heuristic, so read its report if the log only points at it.
+    let hs_err = mods_dir
+        .parent()
+        .and_then(|game_dir| crate::crash::referenced_hs_err(text, game_dir));
+    let text = &match hs_err {
+        Some(report) => format!("{text}\n{report}"),
+        None => text.to_owned(),
+    };
     // The hook never ran: the JVM did not exit through Java, so a logged mod error is not the cause.
     // Without the tracer that proves nothing, so a real diagnosis outranks "unclear" then.
     let unclear = crate::crash::unexplained_exit(text, code);

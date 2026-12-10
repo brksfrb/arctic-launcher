@@ -14,7 +14,7 @@ import com.arcticlauncher.client.ui.Widget;
 import com.arcticlauncher.client.Lang;
 /**
  * What the one "Arctic" button opens (title screen, pause menu): Configure HUD as the big tile, then Mods,
- * Replays and Friends with a line about each, and Presets, Accounts and Menu Style as small icon tiles. Right
+ * Replays and Friends with a line about each, and Presets, Accounts and Settings as small icon tiles. Right
  * Shift still goes straight to the HUD screen or the Mods menu.
  */
 final class ArcticHub extends Page {
@@ -68,7 +68,7 @@ final class ArcticHub extends Page {
 		int half = (inner - GAP) / 2;
 		boolean replays = com.arcticlauncher.client.replay.Replays.canWatch();
 		add(new Tile("mods", Lang.t("mods.mods"), modsLine, news, false,
-				() -> ArcticClient.platform().openPage(new ModsScreen()))).bounds(x, y, replays ? half : inner, TILE_H);
+				() -> ArcticClient.platform().openPage(new ModsScreen(this)))).bounds(x, y, replays ? half : inner, TILE_H);
 		if (replays) {
 			add(new Tile("replay", Lang.t("mods.replays"), Lang.t("mods.watch_and_export_clips"), 0, false,
 					() -> ArcticClient.platform().openPage(Menus.page("replays")))).bounds(x + half + GAP, y, half, TILE_H);
@@ -83,8 +83,8 @@ final class ArcticHub extends Page {
 				() -> ArcticClient.platform().openPage(new Presets()))).bounds(x, y, third, SMALL_H);
 		add(new Tile("account", Lang.t("mods.accounts"), null, 0, false,
 				() -> ArcticClient.platform().openPage(Menus.page("account")))).bounds(x + third + GAP, y, third, SMALL_H);
-		add(new Tile("style", Lang.t("mods.menu_style"), null, 0, false,
-				() -> ArcticClient.platform().openPage(Menus.page("style")))).bounds(x + (third + GAP) * 2, y, inner - (third + GAP) * 2, SMALL_H);
+		add(new Tile("settings", Lang.t("mods.settings"), null, 0, false,
+				() -> ArcticClient.platform().openPage(Menus.settingsPage(this)))).bounds(x + (third + GAP) * 2, y, inner - (third + GAP) * 2, SMALL_H);
 		y += SMALL_H + PAD;
 		bottom = y;
 	}

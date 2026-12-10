@@ -1,6 +1,6 @@
-import sys,pickle,re
+import os, sys,pickle,re
 sys.path.insert(0,'.')
-D=r'C:\Users\burak\AppData\Local\Temp'
+D=os.environ.get('MAPGEN_DATA') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
 c,mem=pickle.load(open(D+r'\mm132\match.pkl','rb'))
 import names
 cls,members=names.mojmap()

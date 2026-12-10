@@ -1,6 +1,6 @@
 """analyze.py <run>... [--stacks] [--window S]: join time, first-60s FPS, 1% lows, time to stable, client CPU, GC per run."""
-import sys, evs, pathlib, collections, statistics, csv
-W = pathlib.Path('/home/claude/joinpass-work/runs')
+import os, sys, evs, pathlib, collections, statistics, csv
+W = pathlib.Path(os.environ.get('JOINPASS_WORK') or pathlib.Path(__file__).resolve().parent / 'joinpass-work') / 'runs'
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 STACKS = '--stacks' in sys.argv
 WIN = 60.0
