@@ -218,7 +218,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "The game runs without Arctic's menus, HUD, cosmetics and replays, and the faster-start work that comes with it. Your Arctic settings are kept. You can turn it back on any time.",
   "play.the_latest_minecraft_release_pure_vanilla": "The latest Minecraft release, pure vanilla.",
   "play.the_latest_minecraft_release_with_the_arctic": "The latest Minecraft release, with the Arctic Client.",
-  "play.the_log_you_are_looking_at_goes_to_the": "The log you are looking at goes to the Arctic staff, so they can read it without you copying text around. Your user name, your folders, e-mail and IP addresses and sign-in tokens are taken out first. Chat lines the game wrote to the log are in it. You get a short code to give them.",
+  "play.the_log_you_are_looking_at_goes_to_the": "The log you are looking at goes to the Arctic staff, so they can read it without you copying text around. Your user name, your folders, e-mail and IP addresses and sign-in tokens are taken out first. Chat lines the game wrote to the log are in it. You get a short code to give them. Up to the last 400 lines of the game log are included too.",
   "play.the_running_game_asked_for_this_accounts": "The running game asked for this account's login. Only say yes if you just picked it in the game's account menu. \"Always\" skips this question for this account from now on.",
   "play.the_update_failed": "The update failed: {error}",
   "play.theme.aurora": "Aurora",
@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft needs an Xbox profile (a gamertag) on your Microsoft account, and this account doesn't have one yet.",
   "play.no_xbox_profile_steps": "Sign in once at xbox.com with the same Microsoft account and finish the gamertag setup. Then come back here and try again.",
-  "play.open_xbox_com": "Open xbox.com"
+  "play.open_xbox_com": "Open xbox.com",
+  "play.the_game_never_started": "The game never started",
+  "play.the_launcher_log_is_sent_instead": "There is no game output, so the launcher log of this launch is sent instead."
 }

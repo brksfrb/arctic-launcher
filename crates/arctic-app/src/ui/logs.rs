@@ -96,19 +96,39 @@ impl ArcticApp {
     }
 
     /// The unfiltered game log or current launcher run, with its name and Minecraft version.
-    fn log_to_send(&self) -> (String, String, String) {
+    /// The flag is true when the game never started and the launcher log goes instead.
+    fn log_to_send(&self) -> (String, String, String, bool) {
         match self.log_source {
             LogSource::Game(id) => match self.runs.get(id) {
-                Some(run) => (
-                    tf!("play.minecraft", version = run.version),
-                    run.version.clone(),
-                    run.log
-                        .iter()
-                        .map(|l| l.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n"),
-                ),
-                None => (String::new(), String::new(), String::new()),
+                Some(run) => {
+                    let game_log = arctic_core::crash::with_latest_log_tail(
+                        &run.log
+                            .iter()
+                            .map(|l| l.text.as_str())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                        &run.game_dir,
+                        run.started,
+                    );
+                    let launcher = logbook::lines_since(run.launcher_mark);
+                    let launcher: Vec<&str> = launcher.iter().map(String::as_str).collect();
+                    match arctic_core::crash::log_to_send(&game_log, &launcher) {
+                        arctic_core::crash::LogToSend::Game(text) => (
+                            tf!("play.minecraft", version = run.version),
+                            run.version.clone(),
+                            text,
+                            false,
+                        ),
+                        arctic_core::crash::LogToSend::NeverStarted(text) => (
+                            t!("play.launcher").to_owned(),
+                            run.version.clone(),
+                            text,
+                            true,
+                        ),
+                        arctic_core::crash::LogToSend::Nothing => Default::default(),
+                    }
+                }
+                None => Default::default(),
             },
             LogSource::Launcher => (
                 t!("play.launcher").to_owned(),
@@ -118,6 +138,7 @@ impl ArcticApp {
                     .map(|l| l.text.as_str())
                     .collect::<Vec<_>>()
                     .join("\n"),
+                false,
             ),
         }
     }
@@ -154,12 +175,19 @@ impl ArcticApp {
                         self.log_send = LogSend::Idle;
                     }
                     if widgets::button(ui, p, Some(Icon::Share), t!("play.send"), true).clicked() {
-                        let (source, game, text) = self.log_to_send();
+                        let (source, game, text, never_started) = self.log_to_send();
                         if text.trim().is_empty() {
                             self.log_send = LogSend::Idle;
                             self.toasts
                                 .push(Kind::Info, t!("play.nothing_to_send_yet"), "");
                         } else {
+                            if never_started {
+                                self.toasts.push(
+                                    Kind::Info,
+                                    t!("play.the_game_never_started"),
+                                    t!("play.the_launcher_log_is_sent_instead"),
+                                );
+                            }
                             self.log_send = LogSend::Sending;
                             self.tasks.send_log(source, game, text);
                         }

@@ -42,6 +42,7 @@ public class TextField extends Widget {
 	private final int maxLength;
 	private final Filter filter;
 	private boolean password;
+	private boolean clearable;
 	private String text = "";
 	boolean focused;
 	/** Where typing goes, in chars of {@link #text}. */
@@ -64,6 +65,17 @@ public class TextField extends Widget {
 	public TextField password() {
 		password = true;
 		return this;
+	}
+
+	/** A × at the right end that clears the box (shown only while it has text). Search boxes use it. */
+	public TextField clearable() {
+		clearable = true;
+		return this;
+	}
+
+	/** The × is on screen now: the box is clearable and has text. */
+	private boolean showsClear() {
+		return clearable && !text.isEmpty();
 	}
 
 	public TextField text(String value) {
@@ -124,7 +136,8 @@ public class TextField extends Widget {
 	@Override
 	protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 		Skin.field(g, s, x, y, w, h, focused);
-		int room = w - 8;
+		boolean clear = showsClear();
+		int room = w - 8 - (clear ? ClearButton.WIDTH : 0);
 		int ty = y + (h - 8) / 2;
 		if (text.isEmpty() && !focused) {
 			g.text(Draw.fit(g, hint, room), x + 4, ty, s.muted, false);
@@ -165,6 +178,9 @@ public class TextField extends Widget {
 			int cx = x + 4 + edges[at] - (at > 0 ? 1 : 0);
 			g.fill(cx, ty - 1, cx + 1, ty + 9, s.text);
 		}
+		if (clear) {
+			ClearButton.draw(g, s, x, y, w, h, mx, my);
+		}
 	}
 
 	private static String repeat(char c, int n) {
@@ -191,6 +207,14 @@ public class TextField extends Widget {
 	public boolean click(double mx, double my, int button) {
 		if (!enabled || button != Keys.MOUSE_LEFT) {
 			return false;
+		}
+		if (showsClear() && ClearButton.hit(mx, my, x, y, w, h)) {
+			// Empties the box and keeps it focused (Page focuses it on the click).
+			set("");
+			cursor = 0;
+			anchor = 0;
+			scrollStart = 0;
+			return true;
 		}
 		cursor = indexAt(mx);
 		if (!ArcticClient.platform().shiftDown()) {

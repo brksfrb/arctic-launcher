@@ -221,7 +221,7 @@ final class LegacyChatCopyTest {
 			java.io.File newest = java.util.Arrays.stream(new java.io.File(mc.runDirectory, "screenshots").listFiles())
 					.filter(file -> file.getName().endsWith(".png")).max(java.util.Comparator.comparingLong(java.io.File::lastModified)).get();
 			java.nio.file.Files.copy(newest.toPath(), java.nio.file.Paths.get(System.getProperty("arctic.chatcopy.proof",
-					"/home/claude/chatcopy-proof"), "1.8.9-" + name + ".png"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+					System.getProperty("java.io.tmpdir") + "/chatcopy-proof"), "1.8.9-" + name + ".png"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 		} catch (Exception error) { throw new RuntimeException(error); }
 	}
 

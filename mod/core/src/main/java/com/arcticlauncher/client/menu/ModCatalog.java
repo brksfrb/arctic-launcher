@@ -8,10 +8,16 @@ import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.config.HudSlot;
 import com.arcticlauncher.client.feature.CombatFx;
+import com.arcticlauncher.client.feature.FilePicker;
+import com.arcticlauncher.client.feature.FolderOpener;
+import com.arcticlauncher.client.feature.KillAudio;
+import com.arcticlauncher.client.feature.KillEffects;
 import com.arcticlauncher.client.feature.DebugStyle;
+import com.arcticlauncher.client.feature.DurabilityWatch;
 import com.arcticlauncher.client.feature.QuickMessages;
 import com.arcticlauncher.client.hud.HudWidget;
 import com.arcticlauncher.client.menu.Mod.Category;
+import com.arcticlauncher.client.notice.Notices;
 import com.arcticlauncher.client.tiers.Tiers;
 
 import com.arcticlauncher.client.Lang;
@@ -57,7 +63,7 @@ final class ModCatalog {
 	static {
 		group(Category.COMBAT, "combatfx", "tnttimer", "hitboxes", "rangeindicator", "durability", "hitcolor");
 		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll");
-		group(Category.MOVEMENT, "zoom", "freelook", "snaplook", "sprint", "sneak", "portalscreens", "controller");
+		group(Category.MOVEMENT, "zoom", "freelook", "boatrotation", "snaplook", "sprint", "sneak", "portalscreens", "controller");
 		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "replays", "death", "leave", "reconnect");
 		group(Category.PLAYERS, "pingtags", "badgetags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
 		widgets("mods.hud_group.performance", "fps", "ping", "tps", "frametime", "lows", "cpu", "syscpu", "sysram", "alloc", "gpu", "vram", "memory",
@@ -66,7 +72,7 @@ final class ModCatalog {
 		widgets("mods.hud_group.world", "coords", "direction", "speed", "biome", "light", "chunk", "day", "worldtime", "clock", "date", "compass",
 				"minimap", "death", "stopwatch", "aimed", "horse");
 		widgets("mods.hud_group.pvp", "cooldowns");
-		for (String id : new String[] {"combatfx", "slotlocks", "invsearch", "invsort", "pickupfeed", "rangeindicator", "shulkerpeek", "particles", "helditem", "palette",
+		for (String id : new String[] {"combatfx", "slotlocks", "invsearch", "invsort", "pickupfeed", "rangeindicator", "shulkerpeek", "particles", "helditem",
 				"portalscreens", "tnttimer", "ownnametag", "ofcapes", "nohurtcam", "tabping", "badgetags", "hud.cpu", "hud.syscpu", "hud.sysram", "hud.alloc",
 				"hud.gpu", "hud.vram", "hud.frametime", "hud.lows", "hud.blocking", "hud.falldamage", "hud.pearl"}) {
 			NEW_IDS.add(id);
@@ -231,12 +237,27 @@ final class ModCatalog {
 		for (Mod card : cards) {
 			if (card.hudControls != null) controls.add(card.hudControls);
 		}
+		controls.addAll(settingsSwitches(ArcticClient.config(), ArcticClient.platform()));
 		return controls;
+	}
+
+	/**
+	 * Switches that were cards and now live on the Settings page (same ids and config fields), so a toggle key bound
+	 * to one before still flips it. Not shown in the grid.
+	 */
+	static List<Mod> settingsSwitches(final ClientConfig c, Platform p) {
+		List<Mod> out = new ArrayList<Mod>();
+		if (p.hasFeatures()) {
+			out.add(new Mod("palette", Lang.t("mods.command_palette"), Lang.t("mods.command_palette_hint"), "palette", Category.CLIENT, "")
+					.toggle(() -> c.commandPalette, on -> c.commandPalette = on));
+		}
+		return out;
 	}
 
 	private static void gameplay(List<Mod> out, final ClientConfig c, Platform p) {
 		out.add(new Mod("zoom", Lang.t("mods.zoom"), Lang.t("mods.hold_a_key_to_zoom_in_scroll_to_zoom_further"), "zoom", Category.GAMEPLAY, "optifine spyglass") // i18n-ignore
 				.toggle(() -> c.zoomEnabled, on -> c.zoomEnabled = on)
+				.inlineSettings()
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.key"));
 					f.key(Lang.t("mods.zoom_key"), Lang.t("mods.hold_it_to_zoom_scroll_while_zooming_to_go"), Form.key(() -> c.zoomKey, k -> c.zoomKey = k));
@@ -264,19 +285,35 @@ final class ModCatalog {
 		if (p.freelookWorks()) {
 			out.add(new Mod("freelook", Lang.t("mods.freelook"), Lang.t("mods.hold_a_key_to_look_around_without_turning"), "freelook", Category.GAMEPLAY, "perspective 360")
 					.toggle(() -> c.freelookEnabled, on -> c.freelookEnabled = on)
+					.inlineSettings()
 					.settings((host, f) -> {
 						f.section(Lang.t("mods.key"));
 						f.key(Lang.t("mods.freelook_key"), Lang.t("mods.hold_it_to_look_around"), Form.key(() -> c.freelookKey, k -> c.freelookKey = k));
+						f.section(Lang.t("mods.mouse"));
+						f.toggle(Lang.t("mods.invert_vertical"), Lang.t("mods.invert_vertical_hint"), () -> c.freelookInvertVertical, on -> c.freelookInvertVertical = on);
+						f.toggle(Lang.t("mods.invert_horizontal"), Lang.t("mods.invert_horizontal_hint"), () -> c.freelookInvertHorizontal, on -> c.freelookInvertHorizontal = on);
 						f.note(Lang.t("mods.some_servers_like_hypixel_dont_allow_it_it"));
 					}));
 			out.add(new Mod("snaplook", Lang.t("mods.snaplook"), Lang.t("mods.hold_a_key_to_see_yourself_from_the_front"), "snaplook", Category.GAMEPLAY,
 					"front view third person behind look back mirror")
 					.toggle(() -> c.snaplookEnabled, on -> c.snaplookEnabled = on)
+					.inlineSettings()
 					.settings((host, f) -> {
 						f.section(Lang.t("mods.key"));
 						f.key(Lang.t("mods.snaplook_key"), Lang.t("mods.hold_it_to_see_yourself_from_the_front"), Form.key(() -> c.snaplookKey, k -> c.snaplookKey = k));
 					}));
 		}
+		// Its own card, so it shows in the list and in a search for "boat". 1.8.9 lists it too, without a switch:
+		// its boats already let you turn all the way round, and the rider's facing steers the boat.
+		Mod boatRotation = new Mod("boatrotation", Lang.t("mods.boat_rotation"), Lang.t("mods.turn_all_the_way_round_in_a_boat"), "freelook", Category.GAMEPLAY,
+				"boat raft chest boat 360 rotation turn look around 210 limit");
+		if (p.boatRotationWorks()) {
+			boatRotation.toggle(() -> c.boatRotation, on -> c.boatRotation = on)
+					.settings((host, f) -> f.note(Lang.t("mods.boat_rotation_note")));
+		} else {
+			boatRotation.settings((host, f) -> f.note(Lang.t("mods.boat_rotation_unlimited")));
+		}
+		out.add(boatRotation);
 		out.add(new Mod("portalscreens", Lang.t("mods.portal_screens"), Lang.t("mods.keep_the_inventory_chat_and_menus_open_while"), "portalscreens",
 				Category.GAMEPLAY, "nether portal gui inventory chat menu close screen")
 				.toggle(() -> c.portalScreens, on -> c.portalScreens = on));
@@ -296,6 +333,7 @@ final class ModCatalog {
 		out.add(new Mod("screenshots", Lang.t("mods.screenshots"), Lang.t("mods.copy_new_screenshots_to_the_clipboard"), "camera", Category.GAMEPLAY,
 				"clipboard copy f2 picture")
 				.toggle(() -> c.copyScreenshots, on -> c.copyScreenshots = on)
+				.inlineSettings()
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.copy"));
 					f.toggle(Lang.t("mods.copy_automatically"), Lang.t("mods.every_new_screenshot_goes_onto_the_clipboard"), () -> c.copyScreenshots,
@@ -387,9 +425,18 @@ final class ModCatalog {
 				.toggle(() -> c.saturationBar, on -> c.saturationBar = on));
 		out.add(new Mod("durability", Lang.t("mods.low_durability"), Lang.t("mods.a_pop_up_when_armor_or_your_tool_is_about_to"), "durability",
 				Category.GAMEPLAY, "armor tool break warning")
-				.toggle(() -> c.durabilityWarning, on -> c.durabilityWarning = on));
+				.toggle(() -> c.durabilityWarning, on -> c.durabilityWarning = on)
+				.settings((host, f) -> {
+					f.stepper(Lang.t("mods.warn_at"), () -> c.durabilityPercent, v -> c.durabilityPercent = DurabilityWatch.clampPercent((int) v),
+							DurabilityWatch.MIN_PERCENT, DurabilityWatch.MAX_PERCENT, 1, "%.0f%%");
+					f.toggle(Lang.t("mods.block_using_low_items"), Lang.t("mods.cancels_mining_attacking_and_using_the_item_in"),
+							() -> c.durabilityBlockUse, on -> c.durabilityBlockUse = on);
+					DurabilityPicker.build(host, f, c, p);
+					f.note(Lang.t("mods.the_pop_up_shows_once_per_item_until_its_repaired"));
+					f.note(Lang.t("mods.blocked_swings_and_clicks_are_cancelled_on_your"));
+				}));
 		out.add(new Mod("combatfx", Lang.t("mods.combat_feedback"), Lang.t("mods.a_hit_marker_hit_and_kill_sounds_and_a_low"), "combatfx",
-				Category.GAMEPLAY, "hitmarker kill sound ding low health warning pvp")
+				Category.GAMEPLAY, "hitmarker kill sound ding low health warning pvp death effect lightning song music custom")
 				.toggle(() -> Boolean.TRUE.equals(c.combatFeedback), on -> c.combatFeedback = on)
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.hit_marker"));
@@ -399,6 +446,71 @@ final class ModCatalog {
 					f.section(Lang.t("mods.sounds"));
 					f.choice(Lang.t("mods.hit_sound"), Lang.all(CombatFx.SOUNDS), () -> c.hitSound, i -> c.hitSound = i);
 					f.choice(Lang.t("mods.kill_sound"), Lang.all(CombatFx.SOUNDS), () -> c.killSound, i -> c.killSound = i);
+					f.section(Lang.t("mods.kill_effects"));
+					f.choice(Lang.t("mods.kill_target"), Lang.all("mods.kill_target.any", "mods.kill_target.players"),
+							() -> c.killEffectPlayersOnly ? 1 : 0, i -> c.killEffectPlayersOnly = i == 1);
+					f.cycle(Lang.t("mods.kill_effect"), Lang.all(KillEffects.EFFECTS), () -> c.killEffect, i -> c.killEffect = i);
+					f.swatches(Lang.t("mods.color"), KillEffects.COLORS, () -> c.killEffectColor, i -> c.killEffectColor = i);
+					f.slider(Lang.t("mods.strength"), () -> c.killEffectIntensity, v -> c.killEffectIntensity = (int) Math.round(v), 50, 200, 25, "%.0f%%");
+					f.section(Lang.t("mods.custom_kill_song"));
+					final java.io.File soundsDir = ArcticClient.platform() == null ? null : ArcticClient.platform().killSoundsDir();
+					final String[] tracks = KillAudio.listTracks(soundsDir);
+					final String[] trackLabels = new String[2 + tracks.length];
+					trackLabels[0] = Lang.t("mods.kill_song.built_in");
+					trackLabels[1] = Lang.t("mods.kill_song.random");
+					System.arraycopy(tracks, 0, trackLabels, 2, tracks.length);
+					f.cycle(Lang.t("mods.kill_song"), trackLabels, () -> {
+						if (c.killSong == null || c.killSong.isEmpty()) {
+							return 0;
+						}
+						if (KillAudio.RANDOM_TRACK.equals(c.killSong)) {
+							return 1;
+						}
+						for (int i = 0; i < tracks.length; i++) {
+							if (tracks[i].equals(c.killSong)) {
+								return 2 + i;
+							}
+						}
+						return 0;
+					}, idx -> {
+						if (idx <= 0) {
+							c.killSong = "";
+						} else if (idx == 1) {
+							c.killSong = KillAudio.RANDOM_TRACK;
+						} else if (idx - 2 < tracks.length) {
+							c.killSong = tracks[idx - 2];
+						}
+					});
+					f.slider(Lang.t("mods.volume"), () -> c.killSongVolume, v -> c.killSongVolume = (int) Math.round(v), 0, 100, 5, "%.0f%%");
+					String[] lengthLabels = {
+							"3s", "5s", "8s", "15s", "30s", Lang.t("mods.kill_song.full")
+					};
+					f.cycle(Lang.t("mods.kill_song_length"), lengthLabels, () -> {
+						for (int i = 0; i < KillEffects.SONG_DURATIONS.length; i++) {
+							if (KillEffects.SONG_DURATIONS[i] == c.killSongSeconds) {
+								return i;
+							}
+						}
+						return 2;
+					}, idx -> c.killSongSeconds = KillEffects.SONG_DURATIONS[idx]);
+					f.actions(Lang.t("mods.kill_songs_folder"),
+							new String[] {Lang.t("mods.upload"), Lang.t("common.open_folder"), Lang.t("mods.refresh")},
+							new Runnable[] {
+									() -> uploadKillSound(c, soundsDir, host),
+									() -> FolderOpener.open(soundsDir),
+									host::rebuild
+							});
+					f.actions(Lang.t("mods.preview"),
+							new String[] {Lang.t("mods.preview"), Lang.t("mods.stop_song")},
+							new Runnable[] {
+									() -> {
+										if (ArcticClient.platform() != null) {
+											KillEffects.preview(c, ArcticClient.platform());
+										}
+									},
+									KillAudio::stop
+							});
+					f.note(Lang.t("mods.drop_wav_or_ogg_songs_into_kill_sounds"));
 					f.section(Lang.t("mods.low_health"));
 					f.toggle(Lang.t("mods.low_health_warning"), Lang.t("mods.a_red_pulse_at_the_screen_edges"), () -> c.lowHealthWarning,
 							on -> c.lowHealthWarning = on);
@@ -435,14 +547,6 @@ final class ModCatalog {
 					f.note(Lang.t("mods.like_items_are_merged_then_ordered_by_name"));
 					f.note(Lang.t("mods.in_your_inventory_only_the_27_slots_above"));
 					f.note(Lang.t("mods.it_clicks_one_slot_per_tick_like_you_would"));
-				}));
-		out.add(new Mod("palette", Lang.t("mods.command_palette"), Lang.t("mods.ctrl_k_search_mods_servers_and_friends_and"), "palette",
-				Category.CLIENT, "search command ctrl k quick find launcher")
-				.toggle(() -> c.commandPalette, on -> c.commandPalette = on)
-				.settings((host, f) -> {
-					f.section(Lang.t("mods.how_it_works"));
-					f.note(Lang.t("mods.press_ctrl_k_anywhere_in_the_game_type_and"));
-					f.note(Lang.t("mods.it_finds_mods_and_their_settings_saved"));
 				}));
 		out.add(new Mod("particles", Lang.t("mods.particle_control"), Lang.t("mods.show_only_a_share_of_the_particles_fewer"), "particles",
 				Category.VISUAL, "particles fps performance crit smoke explosion")
@@ -507,6 +611,7 @@ final class ModCatalog {
 		out.add(new Mod("reconnect", Lang.t("mods.auto_reconnect"), Lang.t("mods.lost_connection_join_the_server_again_by"), "reconnect", Category.GAMEPLAY,
 				"rejoin disconnect kicked timeout connection lost")
 				.toggle(() -> c.autoReconnect, on -> c.autoReconnect = on)
+				.inlineSettings()
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.reconnect"));
 					String[] delays = new String[com.arcticlauncher.client.servers.DisconnectedPage.DELAYS.length];
@@ -598,7 +703,12 @@ final class ModCatalog {
 						f.note(Lang.t("mods.only_what_you_see_blocking_itself_works_as"));
 					}));
 		}
-		if (p.motionBlurWorks()) {
+		if (p.motionBlurWorks() && p.motionBlurBlockedReason() != null) {
+			// Shown but off: the reason is the only thing on its page.
+			String why = p.motionBlurBlockedReason();
+			out.add(new Mod("motionblur", Lang.t("mods.motion_blur"), why, "motionblur", Category.VISUAL, "smooth trail") // i18n-ignore
+					.settings((host, f) -> f.note(why)));
+		} else if (p.motionBlurWorks()) {
 			out.add(new Mod("motionblur", Lang.t("mods.motion_blur"), Lang.t("mods.a_soft_blur_as_you_move_and_turn"), "motionblur", Category.VISUAL, "smooth trail") // i18n-ignore
 					.toggle(() -> c.motionBlur, on -> c.motionBlur = on)
 					.settings((host, f) -> {
@@ -687,7 +797,7 @@ final class ModCatalog {
 							() -> c.enchantDescriptionsAllItems ? 1 : 0, i -> c.enchantDescriptionsAllItems = i == 1);
 				}));
 		Mod armorHider = new Mod("armorhider", Lang.t("mods.armor_hider"), Lang.t("mods.armor_hider_help"),
-				"items", Category.VISUAL, "armor hide helmet chestplate leggings boots")
+				"armor", Category.VISUAL, "armor hide helmet chestplate leggings boots")
 				.toggle(() -> c.armorHider, on -> c.armorHider = on)
 				.settings((host, f) -> {
 					f.toggle(Lang.t("mods.hide_helmet"), "", () -> c.hideHelmet, on -> c.hideHelmet = on);
@@ -698,6 +808,8 @@ final class ModCatalog {
 					f.slider(Lang.t("mods.duration"), () -> c.showArmorSeconds, v -> c.showArmorSeconds = v,
 							0.5, 5.0, 0.1, "%.1f s");
 				});
+		armorHider.inlineSettings();
+		armorHider.detailHint = Lang.t("mods.armor_hider_detail");
 		armorHider.toggleKeyLabel = "mods.toggle_armor_hider";
 		out.add(armorHider);
 		if (p.tooltipScrollWorks()) {
@@ -868,24 +980,14 @@ final class ModCatalog {
 	private static void social(List<Mod> out, ClientConfig c) {
 		out.add(new Mod("friends", Lang.t("mods.friends"), Lang.t("mods.whos_online_chat_screenshots_voice"), "friends", Category.SOCIAL, "voice duel invite")
 				.page(FriendsPage::new));
-		out.add(new Mod("mojangblocklist", Lang.t("mods.ignore_mojang_server_blocklist"),
-				Lang.t("mods.allow_connections_to_servers_blocked_by_mojang"), "quickplay", Category.CLIENT,
-				"Mojang server blocklist multiplayer") // i18n-ignore
-				.toggle(() -> c.ignoreMojangServerBlocklist, on -> c.ignoreMojangServerBlocklist = on));
-		out.add(new Mod("account", Lang.t("mods.account"), Lang.t("mods.switch_accounts_or_use_a_proxy"), "account", Category.CLIENT, "proxy login") // i18n-ignore
+		out.add(new Mod("account", Lang.t("mods.account"), Lang.t("mods.switch_accounts_or_use_a_proxy"), "account", Category.CLIENT, "login") // i18n-ignore
 				.page(AccountPage::new));
+		out.add(new Mod("proxy", Lang.t("social.account_tab.proxy"), Lang.t("social.use_a_proxy"), "account", Category.CLIENT,
+				"socks5 http vpn connection network login") // i18n-ignore
+				.page(ProxyPage::new));
 		out.add(new Mod("lookscheck", Lang.t("mods.cosmetics_check"), Lang.t("mods.why_cant_others_see_my_look_what_this_game"), "looks", Category.CLIENT,
 				"cosmetics skin cape check-in debug missing invisible") // i18n-ignore
 				.page(LooksCheckTab::new));
-		out.add(new Mod("menukey", Lang.t("mods.menu_key"), Lang.t("mods.which_key_opens_and_closes_the_arctic_menu"), "keystrokes", Category.CLIENT,
-				"menu key rebind keybind open close right shift controls") // i18n-ignore
-				.settings((host, f) -> {
-					f.section(Lang.t("mods.key"));
-					f.key(Lang.t("mods.menu_key"), Lang.t("mods.also_in_minecrafts_controls_under_arctic_esc_restores"),
-							Form.key(com.arcticlauncher.client.MenuKey::current, com.arcticlauncher.client.MenuKey::set));
-				}));
-		out.add(new Mod("style", Lang.t("mods.menu_style"), Lang.t("mods.how_the_menus_look_smooth_font"), "style", Category.CLIENT, "theme font fancy")
-				.page(StyleTab::new));
 	}
 
 	/** One look for every HUD widget, with the FPS widget as the preview. */
@@ -993,6 +1095,47 @@ final class ModCatalog {
 			case "gpu": case "vram": return " graphics card video memory usage performance resource";
 			case "frametime": case "lows": return " stutter lag frame fps percentile performance resource";
 			default: return "";
+		}
+	}
+
+	private static void uploadKillSound(final ClientConfig c, final java.io.File soundsDir, final Host host) {
+		if (soundsDir == null) {
+			return;
+		}
+		FilePicker.pickFile(
+				Lang.t("mods.choose_kill_sound"),
+				Lang.t("mods.audio_files"),
+				soundsDir,
+				new String[] {"mp3", "wav", "ogg"},
+				chosen -> importKillSound(c, chosen, soundsDir, host, false),
+				() -> {
+					FolderOpener.open(soundsDir);
+					Notices.post(Lang.t("mods.custom_kill_song"), Lang.t("mods.no_file_picker"));
+				});
+	}
+
+	private static void importKillSound(
+			final ClientConfig c, final java.io.File chosen, final java.io.File soundsDir,
+			final Host host, boolean overwrite) {
+		try {
+			java.io.File imported = KillAudio.importTrack(chosen, soundsDir, overwrite);
+			c.killSong = imported.getName();
+			ArcticClient.saveConfig();
+			host.rebuild();
+			Notices.post(imported.getName(), Lang.t("mods.song_uploaded"));
+		} catch (KillAudio.FileTooLargeException e) {
+			Notices.post(chosen.getName(), Lang.t("mods.upload_too_large"));
+		} catch (KillAudio.TrackExistsException e) {
+			Notices.post(
+					chosen.getName(),
+					Lang.t("mods.song_exists_replace"),
+					null, 0, 0,
+					Lang.t("mods.replace"),
+					() -> importKillSound(c, chosen, soundsDir, host, true));
+		} catch (IllegalArgumentException e) {
+			Notices.post(chosen.getName(), Lang.t("mods.invalid_sound_file"));
+		} catch (Exception e) {
+			Notices.post(chosen.getName(), Lang.t("mods.upload_failed"));
 		}
 	}
 

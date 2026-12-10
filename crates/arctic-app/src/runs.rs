@@ -55,8 +55,12 @@ pub struct Run {
     /// Bumped whenever `log` changes (for the Logs tab cache).
     pub log_rev: u64,
     pub game_dir: PathBuf,
+    /// The launcher's folder for the instance (mod index, update history), once known.
+    pub instance_dir: Option<PathBuf>,
     pub log_file: Option<PathBuf>,
-    started: SystemTime,
+    pub started: SystemTime,
+    /// Launcher log lines logged before this launch began (see `logbook::lines_since`).
+    pub launcher_mark: u64,
     /// Game events that overtook their `Launched` event.
     early: Vec<GameEvent>,
     /// The crash, ready to send if the player agrees.
@@ -132,6 +136,7 @@ impl Run {
         }
         // Short freezes the in-game watchdog recorded this run (the same report, consent and scrubbing).
         let freezes = fresh_freeze_files(&self.game_dir, self.started);
+        let gc_log = fresh_gc_log(&self.game_dir, self.started);
         // The game's own log file often says more than what it printed (a mod that quits quietly writes
         // only there), and Java writes a file of its own when it dies.
         let own_log = latest_log_tail(&self.game_dir, self.started);
@@ -141,6 +146,10 @@ impl Run {
         }
         // Keep both bounded snapshots and the fatal hang summary within the report's 8 KB log tail.
         // Newest last, so its client stacks have priority if the report's budget changes.
+        // Before the freezes, so their summaries stay last. Pauses of the whole JVM: shows whether a freeze was a long safepoint or GC pause.
+        if !freezes.is_empty() {
+            lines.extend(gc_log.iter().map(String::as_str));
+        }
         for freeze in freezes.iter().rev() {
             lines.push(freeze);
         }
@@ -165,7 +174,12 @@ impl Run {
             ),
             None => format!("{j}\n{}", self.run_summary(written.is_some())),
         });
-        let mods = crash::instance_mod_files(&self.game_dir.join("mods"));
+        let instance_dir = self.instance_dir.as_deref();
+        let index = instance_dir
+            .map(arctic_core::mods::index_path)
+            .unwrap_or_default();
+        let mods = crash::instance_mod_files(&self.game_dir.join("mods"), &index);
+        let mod_updates = instance_dir.map(arctic_core::mods::history::report_lines);
         crash::Report::build_with_run(
             &self.version,
             "",
@@ -177,6 +191,7 @@ impl Run {
                 java: java.as_deref(),
                 diagnostics: Some(&self.exit_diagnostics),
                 mods: Some(&mods),
+                mod_updates: mod_updates.as_deref(),
             },
         )
     }
@@ -248,6 +263,11 @@ impl Run {
             text.push_str(&format!("\n{hang}"));
         }
         let freezes = fresh_freeze_files(&self.game_dir, self.started);
+        if !freezes.is_empty()
+            && let Some(gc_log) = fresh_gc_log(&self.game_dir, self.started)
+        {
+            text.push_str(&format!("\n{gc_log}"));
+        }
         for freeze in freezes.iter().rev() {
             text.push_str(&format!("\n{freeze}"));
         }
@@ -323,6 +343,11 @@ fn fresh_freeze_files(game_dir: &std::path::Path, since: SystemTime) -> Vec<Stri
             Some(format!("---- logs/arctic-freezes/{name} ----\n{head}"))
         })
         .collect()
+}
+
+/// The end of this run's GC/safepoint log, small enough to share the report's log tail.
+fn fresh_gc_log(game_dir: &std::path::Path, since: SystemTime) -> Option<String> {
+    arctic_core::launch::jvm_log::report_section(&game_dir.join("logs"), since, 2 * 1024)
 }
 
 /// Keep the header and lock/deadlock evidence before spending bytes on sampled stacks.
@@ -644,8 +669,10 @@ impl Runs {
             log: VecDeque::new(),
             log_rev: 0,
             game_dir,
+            instance_dir: None,
             log_file: None,
             started: SystemTime::now(),
+            launcher_mark: crate::logbook::total(),
             early: Vec::new(),
             crash_report: None,
             exit_diagnostics: ExitDiagnostics::default(),
@@ -1406,11 +1433,9 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
                 .contains("matched: #  EXCEPTION_ACCESS_VIOLATION")
         );
         assert!(report.log.contains(warning));
-        assert!(
-            report
-                .log
-                .contains("---- instance mods (file names) ----\nmantle-1.8.9.jar\n")
-        );
+        assert!(report.log.contains(
+            "---- instance mods (file name | mod version, when known) ----\nmantle-1.8.9.jar\n"
+        ));
     }
 
     #[test]

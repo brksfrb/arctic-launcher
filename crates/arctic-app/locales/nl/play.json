@@ -218,7 +218,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "Het spel draait zonder de menu's, HUD, cosmetica en replays van Arctic, en zonder de snellere start die daarbij hoort. Je Arctic-instellingen blijven bewaard. Je kunt het altijd weer aanzetten.",
   "play.the_latest_minecraft_release_pure_vanilla": "De nieuwste Minecraft-versie, puur vanilla.",
   "play.the_latest_minecraft_release_with_the_arctic": "De nieuwste Minecraft-versie, met de Arctic Client.",
-  "play.the_log_you_are_looking_at_goes_to_the": "Het logboek dat je bekijkt gaat naar het Arctic-team, zodat zij het kunnen lezen zonder dat jij tekst kopieert. Je gebruikersnaam, mappen, e-mail- en IP-adressen en inlogtokens worden eerst verwijderd. Chatregels die het spel in het logboek schreef, staan erin. Je krijgt een korte code om aan hen te geven.",
+  "play.the_log_you_are_looking_at_goes_to_the": "Het logboek dat je bekijkt gaat naar het Arctic-team, zodat zij het kunnen lezen zonder dat jij tekst kopieert. Je gebruikersnaam, mappen, e-mail- en IP-adressen en inlogtokens worden eerst verwijderd. Chatregels die het spel in het logboek schreef, staan erin. Je krijgt een korte code om aan hen te geven. Maximaal de laatste 400 regels van het spellogboek zijn ook inbegrepen.",
   "play.the_running_game_asked_for_this_accounts": "Het lopende spel vroeg om de login van dit account. Zeg alleen ja als je het net in het accountmenu van het spel hebt gekozen. \"Altijd\" slaat deze vraag voortaan over voor dit account.",
   "play.the_update_failed": "De update is mislukt: {error}",
   "play.theme.aurora": "Aurora",
@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft heeft een Xbox-profiel (een gamertag) nodig op je Microsoft-account, en dit account heeft er nog geen.",
   "play.no_xbox_profile_steps": "Meld je één keer aan op xbox.com met hetzelfde Microsoft-account en rond de gamertag-instelling af. Kom daarna hier terug en probeer het opnieuw.",
-  "play.open_xbox_com": "xbox.com openen"
+  "play.open_xbox_com": "xbox.com openen",
+  "play.the_game_never_started": "De game is nooit gestart",
+  "play.the_launcher_log_is_sent_instead": "Er is geen game-uitvoer, dus het launcherlog van deze start wordt in plaats daarvan verzonden."
 }

@@ -22,7 +22,7 @@ final class FreezeChatTest {
 		return thread;
 	});
 	private static final String VERSION = System.getProperty("arctic.freezechat.version", "fabric");
-	private static final java.io.File DIR = new java.io.File(System.getProperty("arctic.freezechat.proof", "/home/claude/freeze-proof"));
+	private static final java.io.File DIR = new java.io.File(System.getProperty("arctic.freezechat.proof", System.getProperty("java.io.tmpdir") + "/freeze-proof"));
 	private static PrintWriter log;
 
 	static void start() { later(8, () -> WorldTest.createTestWorld(() -> later(3, () -> { try { run(); } catch (Exception e) { throw new RuntimeException(e); } }))); }

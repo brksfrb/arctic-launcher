@@ -76,7 +76,7 @@ The Mods screen on current versions lists **128 built-in mods, including 53 HUD 
 
 **Social (4).** Friends, Emotes, Auto LAN (opens your singleplayer world to LAN while you host in Play together: survival, no cheats), Team View (scoreboard teammates outlined through walls; a box on 1.8.9).
 
-**Client (4).** Menu Style (Arctic, Aurora, Classic or Vanilla, plus the smooth font), Account (switch accounts, or the proxy), Command Palette (Ctrl+K: mods, servers, friends), Cosmetics Check.
+**Client (2).** Account (switch accounts, or the proxy), Cosmetics Check. The **Settings** button under the account card holds the client's own settings: Layout (Mods tile size, Big by default), Menu Style (Arctic, Aurora, Classic or Vanilla, plus the smooth font) and Controls (menu key, Command Palette on Ctrl+K: mods, servers, friends).
 
 **HUD (2, plus the 53 widgets).** Saturation Bar, HUD Style.
 

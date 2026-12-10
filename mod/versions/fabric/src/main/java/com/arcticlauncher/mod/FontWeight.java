@@ -74,6 +74,9 @@ public final class FontWeight {
 		// FreeType can ignore NO_HINTING on faces marked tricky unless NO_AUTOHINT is set too.
 		int load = (flags & ~FreeType.FT_LOAD_FORCE_AUTOHINT) | FreeType.FT_LOAD_NO_HINTING | FreeType.FT_LOAD_NO_AUTOHINT;
 		int error = original.load(face, glyph, load);
+		if (error == 0) {
+			wholePixelAdvance(face.glyph());
+		}
 		if (error != 0 || !smooth) {
 			return error;
 		}
@@ -93,6 +96,26 @@ public final class FontWeight {
 			sharpen(slot);
 		}
 		return rendered;
+	}
+
+	/**
+	 * The advance, rounded to a whole pixel of the face's raster: what the TrueType hinter used to do before it was
+	 * switched off (#216: hinting runs the font's bytecode, which a server's font pack could abuse). Unhinted, the
+	 * advance is a fraction of a pixel and the game adds it up along the line, so every letter starts at a
+	 * different fraction of a screen pixel; the GPU snaps each letter's quad to the pixel grid, so some letters sit
+	 * a whole pixel too close or too far from their neighbours. With whole-pixel advances, and the face rasterized at
+	 * the GUI scale (see {@link ArcticPacks#fontOversample}), every letter starts on a whole screen pixel.
+	 */
+	static void wholePixelAdvance(FT_GlyphSlot slot) {
+		if (slot != null) {
+			org.lwjgl.util.freetype.FT_Vector advance = slot.advance();
+			advance.x(roundToPixel(advance.x()));
+		}
+	}
+
+	/** FreeType's FT_PIX_ROUND: a 26.6 fixed-point length to the nearest whole pixel. */
+	static long roundToPixel(long value) {
+		return (value + 32) & ~63L;
 	}
 
 	/** Every pixel of the glyph fully on or off: no in-between shades. Below this much coverage a pixel is off. */

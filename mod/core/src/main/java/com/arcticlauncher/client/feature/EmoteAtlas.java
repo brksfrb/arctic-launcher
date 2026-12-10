@@ -9,7 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.arcticlauncher.client.Lang;
-/** Approved proposal 2. The private glyphs exist only in chat's layout copy, never on the wire. */
+/** The private glyphs exist only in chat's layout copy, never on the wire. */
 public final class EmoteAtlas {
 	public static final int MAX_CODE = 32;
 	public static final int FIRST_GLYPH = 0xE100;

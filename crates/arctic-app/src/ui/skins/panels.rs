@@ -168,6 +168,18 @@ impl ArcticApp {
         });
     }
 
+    /// The collection is visible from the public catalog, but wearing waits for this account's
+    /// own look; a spinner row says so.
+    fn signing_in_row(&self, ui: &mut egui::Ui, p: &Palette) {
+        let text =
+            RichText::new(t!("skins.signing_in_to_arctic_you_can_look_around")).color(p.muted);
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(text);
+        });
+        ui.add_space(6.0);
+    }
+
     fn account_notice(&mut self, ui: &mut egui::Ui, p: &Palette) {
         let Some(account) = self.accounts.active() else {
             ui.label(
@@ -196,17 +208,8 @@ impl ArcticApp {
                 }
             });
             ui.add_space(6.0);
-        } else if self.arctic_state().is_none() {
-            // The collection is already there (the public catalog), but nothing can be worn until
-            // this account's own look is: say so, or a click looks like it did nothing.
-            ui.horizontal(|ui| {
-                ui.spinner();
-                ui.label(
-                    RichText::new(t!("skins.signing_in_to_arctic_you_can_look_around"))
-                        .color(p.muted),
-                );
-            });
-            ui.add_space(6.0);
+        } else if !self.look_loaded() {
+            self.signing_in_row(ui, p);
         }
         // Logins can't be saved (the data folder isn't writable): they work until the launcher closes.
         if let Some(problem) = arctic_core::secret::problem() {

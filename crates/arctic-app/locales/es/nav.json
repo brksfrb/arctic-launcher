@@ -157,5 +157,6 @@
   "nav.whats_new": "Novedades",
   "nav.your_text_is_still_here": "{e}. Tu texto sigue aquí.",
   "nav.youre_on_the_latest_version": "Tienes la última versión.",
-  "nav.internal_test_build": "Versión de prueba interna"
+  "nav.internal_test_build": "Versión de prueba interna",
+  "nav.discover": "Descubrir"
 }

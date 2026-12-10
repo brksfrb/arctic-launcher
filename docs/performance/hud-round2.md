@@ -1,4 +1,4 @@
-# HUD round 2 — 2026-11-15/16 UTC
+# HUD performance pass
 
 Base: `origin/main` at `74fd5d8f`. Branch: `perf/hud-cost`.
 

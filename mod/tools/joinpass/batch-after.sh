@@ -1,6 +1,6 @@
 #!/bin/bash
 # Interleaved: base rep 2 and fix1 reps 1-2 (MP), fix1 SP, fix1 pack joins.
-cd /home/claude/joinpass-work
+cd "${JOINPASS_WORK:-$(dirname "$(readlink -f "$0")")/joinpass-work}" || exit 1
 one() { # set ver arm mode rep [extra]
   local set=$1 ver=$2 arm=$3 mode=$4 rep=$5; shift 5
   local mv=$([ $ver = 189 ] && echo 1.8.9 || ([ $ver = 1211 ] && echo 1.21.11 || echo 26.3))

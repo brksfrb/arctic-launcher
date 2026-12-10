@@ -19,9 +19,6 @@ skrifa = "0.44.0"
 eframe = { version = "0.36.2", default-features = false, features = ["accesskit", "glow", "links", "wayland", "x11"] }
 egui_extras = { version = "0.36", default-features = false, features = ["file", "image"] }
 discord-rich-presence = "1.1.0"
-# `wayland-data-control`: without it arboard only ever speaks X11, so copying a screenshot or
-# an address does nothing on a Wayland session (and only reaches X clients under XWayland).
-arboard = { version = "3.6.1", default-features = false, features = ["image-data", "wayland-data-control"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 log = "0.4.34"
 open = "5.4.4"
@@ -35,6 +32,13 @@ egui_commonmark = { version = "0.25", default-features = false }
 egui_commonmark_backend = { version = "0.25", default-features = false }
 html2text = "0.16"
 pulldown-cmark = { version = "0.13", default-features = false }
+
+# Clipboard. The `wayland-data-control` feature adds the Wayland protocol; without it only X11 is
+# spoken, and copies would not reach Wayland clients.
+[dependencies.arboard]
+version = "3.6.1"
+default-features = false
+features = ["image-data", "wayland-data-control"]
 
 [dev-dependencies]
 aes-gcm = "0.10.3"

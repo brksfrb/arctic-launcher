@@ -116,6 +116,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return true;
 	}
 
+	/** Boat rotation can work here: the version limits how far a boat rider turns (1.9 and later; 1.8.9 has no limit) and the hook exists. */
+	default boolean boatRotationWorks() {
+		return false;
+	}
+
 	/** The smooth font pack is on. */
 	boolean smoothFont();
 
@@ -356,8 +361,21 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
-	/** Worn armor and held items that wear out: {name, left, max, slot}. */
+	/**
+	 * Worn armor and held items that wear out: {name, left, max, slot, item}. The slot is "mainhand" for
+	 * the item in hand; the item is its registry path ("diamond_pickaxe").
+	 */
 	default java.util.List<Object[]> durability() {
+		return java.util.Collections.emptyList();
+	}
+
+	/** An item with this registry path ("diamond_pickaxe") exists on this version. */
+	default boolean hasItem(String path) {
+		return false;
+	}
+
+	/** The registry paths of every item that wears out on this version, sorted; empty where the game can't say yet (before a world is joined on newer versions). */
+	default java.util.List<String> damageableItems() {
 		return java.util.Collections.emptyList();
 	}
 
@@ -455,6 +473,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Motion blur works on this version. */
 	default boolean motionBlurWorks() {
 		return false;
+	}
+
+	/** Why motion blur is unavailable in this setup (a short sentence), or null when it isn't blocked. */
+	default String motionBlurBlockedReason() {
+		return null;
 	}
 
 	/** Chunk Borders can show the chunk edges: the game has its own F3+G drawing on this version. */
@@ -602,6 +625,39 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** The creature you last hit has died (it is no longer alive in your world). */
 	default boolean lastTargetDead() {
 		return false;
+	}
+
+	/**
+	 * What the client sees of the creature you last hit, read once per tick for kill credit:
+	 * {health, hurtTime (ticks of the red hurt flash left), burning (1 or 0)}, or null when there is
+	 * no living target. Plain synced entity state, so it means the same on every version.
+	 */
+	default float[] lastTargetVitals() {
+		return null;
+	}
+
+	/** Whether the creature you last hit is a player. */
+	default boolean lastTargetIsPlayer() {
+		return false;
+	}
+
+	/** Where the last attacked target died: {x, y, z, height}, or null if unknown. */
+	default double[] lastTargetDeathPos() {
+		return null;
+	}
+
+	/** Spawn a client-side kill effect around {@code (x, y, z)} for a target of {@code height} blocks. */
+	default void spawnKillEffect(int kind, int argb, int intensityPercent, double x, double y, double z, double height) {}
+
+	/** Folder of custom .mp3 / .wav / .ogg kill songs or sound clips. */
+	default java.io.File killSoundsDir() {
+		java.io.File dir = configDir();
+		return dir == null ? null : new java.io.File(dir, "kill-sounds");
+	}
+
+	/** Combined Minecraft Master * Records volume scale (0..1) applied to custom kill audio. */
+	default float killAudioScale() {
+		return 1f;
 	}
 
 	/** The registry name of the item in the main or off hand ("ender_pearl", "shield"), or null for none (or no off hand). */

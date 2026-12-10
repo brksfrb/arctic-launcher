@@ -218,7 +218,7 @@
   "play.the_game_runs_without_arctics_menus_hud": "Arctic의 메뉴, HUD, 치장, 리플레이와 그에 따른 빠른 시작 없이 게임이 실행됩니다. Arctic 설정은 유지됩니다. 언제든 다시 켤 수 있습니다.",
   "play.the_latest_minecraft_release_pure_vanilla": "최신 Minecraft 정식 버전, 순수 바닐라.",
   "play.the_latest_minecraft_release_with_the_arctic": "최신 Minecraft 정식 버전, Arctic 클라이언트 포함.",
-  "play.the_log_you_are_looking_at_goes_to_the": "보고 있는 로그가 Arctic 팀에 전송되어 텍스트를 복사하지 않아도 읽을 수 있습니다. 사용자 이름, 폴더, 이메일·IP 주소, 로그인 토큰은 먼저 지워집니다. 게임이 로그에 남긴 채팅 줄은 포함됩니다. 전달할 짧은 코드를 받게 됩니다.",
+  "play.the_log_you_are_looking_at_goes_to_the": "보고 있는 로그가 Arctic 팀에 전송되어 텍스트를 복사하지 않아도 읽을 수 있습니다. 사용자 이름, 폴더, 이메일·IP 주소, 로그인 토큰은 먼저 지워집니다. 게임이 로그에 남긴 채팅 줄은 포함됩니다. 전달할 짧은 코드를 받게 됩니다. 게임 로그의 마지막 최대 400줄도 함께 전송됩니다.",
   "play.the_running_game_asked_for_this_accounts": "실행 중인 게임이 이 계정의 로그인을 요청했습니다. 게임 계정 메뉴에서 방금 이 계정을 골랐을 때만 예를 누르세요. \"항상\"을 고르면 이 계정에 대해 앞으로 묻지 않습니다.",
   "play.the_update_failed": "업데이트 실패: {error}",
   "play.theme.aurora": "오로라",
@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft에는 Microsoft 계정의 Xbox 프로필(게이머태그)이 필요한데, 이 계정에는 아직 없습니다.",
   "play.no_xbox_profile_steps": "같은 Microsoft 계정으로 xbox.com에 한 번 로그인해 게이머태그 설정을 마치세요. 그런 다음 여기로 돌아와 다시 시도하세요.",
-  "play.open_xbox_com": "xbox.com 열기"
+  "play.open_xbox_com": "xbox.com 열기",
+  "play.the_game_never_started": "게임이 시작되지 않았습니다",
+  "play.the_launcher_log_is_sent_instead": "게임 출력이 없어 대신 이번 실행의 런처 로그를 보냅니다."
 }
