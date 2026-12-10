@@ -4,6 +4,8 @@ package com.arcticlauncher.legacy;
 final class LegacyCursorGuard {
 	interface Mouse {
 		boolean isGrabbed();
+		/** Whether LWJGL has received a real cursor position (it is 0,0 until the first move event). */
+		boolean hasPosition();
 		void setGrabbed(boolean grabbed);
 		void clearNativeCursor() throws Exception;
 	}
@@ -47,7 +49,9 @@ final class LegacyCursorGuard {
 		try {
 			// LWJGL can report false while Windows still has a stale ClipCursor rect. Setting
 			// false again is a no-op there: only an event warrants a true -> false transition.
-			if (force && !grabbed) {
+			// LWJGL 2 warps the OS cursor to its last known position on true -> false. Before any
+			// move event that position is 0,0 (bottom-left), so the cursor would jump there.
+			if (force && !grabbed && mouse.hasPosition()) {
 				mouse.setGrabbed(true);
 			}
 			mouse.setGrabbed(false);
