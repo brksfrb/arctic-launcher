@@ -94,7 +94,7 @@ final class Transformer implements ClassFileTransformer {
 				Agent.stop(foreign);
 				return null;
 			}
-			if (!Agent.active()) {
+			if (!Agent.active() || !Hooks.present()) {
 				return null;
 			}
 			if (name.startsWith("com/mojang/authlib/")) {
@@ -595,7 +595,7 @@ final class Transformer implements ClassFileTransformer {
 	/**
 	 * Whether a method reads {@code §} formatting codes ({@code iterateFormatted}). Text is reordered
 	 * by one such pass and drawn by a second one without codes ({@code iterate}), where the agent's
-	 * own glyph has no {@code §f} in front any more: only the first sees text as it was written.
+	 * own glyph has no marker in front any more: only the first sees text as it was written.
 	 */
 	static boolean parsesCodes(MethodNode m) {
 		for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {

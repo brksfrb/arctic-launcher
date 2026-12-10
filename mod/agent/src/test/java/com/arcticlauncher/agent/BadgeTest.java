@@ -175,13 +175,13 @@ class BadgeTest {
 	@Test
 	void flatTextKeepsTheNamesColourAfterTheBadge() {
 		String badge = BadgeFont.prefix(0, true);
-		assertEquals("§c§f" + BadgeFont.glyph(0, true) + "§cFrosty§r", Hooks.flat("§c" + badge + "Frosty§r"));
-		assertEquals("§c§l§f" + BadgeFont.glyph(0, true) + "§c§lFrosty", Hooks.flat("§c§l" + badge + "Frosty"));
+		assertEquals("§c" + BadgeFont.MARKER + BadgeFont.glyph(0, true) + "§cFrosty§r", Hooks.flat("§c" + badge + "Frosty§r"));
+		assertEquals("§c§l" + BadgeFont.MARKER + BadgeFont.glyph(0, true) + "§c§lFrosty", Hooks.flat("§c§l" + badge + "Frosty"));
 		assertEquals(badge + "Frosty", Hooks.flat(badge + "Frosty"), "nothing before it: the reset is right");
 		assertEquals("§r" + badge + "Frosty", Hooks.flat("§r" + badge + "Frosty"));
 		assertEquals("§cplain§r text", Hooks.flat("§cplain§r text"));
 		assertEquals("§c§fx§rFrosty", Hooks.flat("§c§fx§rFrosty"), "only after the badge");
-		assertEquals("§a" + "§f" + BadgeFont.glyph(1, false) + "§aA §b" + "§f" + BadgeFont.glyph(2, false) + "§bB",
+		assertEquals("§a" + BadgeFont.MARKER + BadgeFont.glyph(1, false) + "§aA §b" + BadgeFont.MARKER + BadgeFont.glyph(2, false) + "§bB",
 				Hooks.flat("§a" + BadgeFont.prefix(1, false) + "A §b" + BadgeFont.prefix(2, false) + "B"));
 	}
 
@@ -373,6 +373,31 @@ class BadgeTest {
 		Agent.stop("test");
 		String typed = "x" + BadgeFont.glyph(0, false);
 		assertSame(typed, Hooks.clean(typed), "agent stopped: text is left alone");
+	}
+
+	@Test
+	void forgedMarkersAreStripped() {
+		char g = BadgeFont.glyph(1, true);
+		String marker = BadgeFont.MARKER;
+		assertEquals(14, marker.length());
+		assertTrue(marker.endsWith("§f"));
+		// Only the glyph goes; colour codes stay (zero width).
+		assertEquals("§fA", Hooks.clean("§f" + g + "A"), "a plain §f, which servers make from &f");
+		assertEquals("§FA", Hooks.clean("§F" + g + "A"));
+		assertEquals("A", Hooks.clean(g + "A"), "no codes at all");
+		assertEquals("§c§fA", Hooks.clean("§c§f" + g + "A"));
+		char[] wrong = marker.toCharArray();
+		wrong[1] = wrong[1] == '0' ? '1' : '0';
+		assertEquals(new String(wrong) + "A", Hooks.clean(new String(wrong) + g + "A"), "a guessed marker with one wrong digit");
+		assertEquals(marker.toUpperCase() + "A", Hooks.clean(marker.toUpperCase() + g + "A"), "case-sensitive");
+		assertEquals(marker.substring(2) + "A", Hooks.clean(marker.substring(2) + g + "A"), "marker without its first code");
+		assertEquals(marker + g + "A", Hooks.clean(marker + g + "A"), "the session marker");
+		assertEquals("x" + marker + g + "A", Hooks.clean("x" + marker + g + "A"));
+		assertEquals("§1" + marker + g + "A", Hooks.clean("§1" + marker + g + "A"), "other codes in front are fine");
+		assertEquals("A" + marker + g, Hooks.clean(g + "A" + marker + g), "only the glyph that follows it stays");
+		assertEquals(marker + g + "§f" + "B", Hooks.clean(marker + g + "§f" + BadgeFont.glyph(2, true) + "B"));
+		assertEquals("§fA", Hooks.flat("§f" + g + "A"), "flat text too");
+		assertSame("plain", Hooks.clean("plain"));
 	}
 
 	@Test

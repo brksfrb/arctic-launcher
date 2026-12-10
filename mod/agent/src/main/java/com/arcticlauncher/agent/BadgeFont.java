@@ -20,16 +20,18 @@ import java.util.function.BiConsumer;
  * the glyphs are private-use characters no vanilla font has.
  *
  * <p>Glyph = {@link #TAG_BASE} or {@link #TAB_BASE} + {@link BadgeArt#variant}. The name text gets
- * {@code §f glyph §r} in front: white, so the badge keeps its own colours, then the name's own style
- * again.
+ * {@code MARKER glyph §r} in front ({@link #MARKER} ends in {@code §f}: white, so the badge keeps its
+ * own colours), then the name's own style again.
  *
  * <p>Known limits of drawing the badge as a character of a shared font: (1) the glyphs are
  * private-use characters, so a player typing or pasting U+F3A0-F3B1 or U+F3C0-F3D1 would make a
  * badge show. Every string the font draws or measures therefore goes through {@link Hooks#clean}
  * first (1.16+: the string decomposer; 1.13-1.15: the flat font's entry points; 1.8.9-1.12.2: the
  * font renderer, which draws no glyphs but is cleaned the same way), which drops a badge character
- * unless it follows {@code §f}, as {@link #prefix} writes it and as no player can type. A server
- * resource pack that defines the same characters is overridden by ours (they are listed first). A
+ * unless the text right before it ends with {@link #MARKER}, a per-process random run of colour codes that
+ * {@link #prefix} writes and nobody else can know (a plain {@code §f} is not enough: servers turn
+ * {@code &f} into it). Only text that knows the marker could fake a badge, i.e. nothing outside this
+ * process. A server resource pack that defines the same characters is overridden by ours (they are listed first). A
  * dedicated font id would be stricter, but the name is made into text by the game's own call
  * ({@code Component.literal(name)}), which cannot carry a style without rewriting every call site.
  * (2) 1.13-1.15 with "Force Unicode Font" on: the game drops every
@@ -74,6 +76,24 @@ final class BadgeFont {
 		return at.get();
 	}
 
+	/**
+	 * Written right before every glyph and required by {@link Hooks#clean}: six random colour codes
+	 * (0-9a-f, so they exist in every version) and {@code §f}, made once per process from a
+	 * {@link java.security.SecureRandom}. Nobody outside this process can know it, so no server or
+	 * player can write text that makes a badge show. Never logged, never leaves the agent (the hooks
+	 * are objects of the agent's own classes). Colour codes are zero width and the last one is white.
+	 */
+	static final String MARKER = marker();
+
+	private static String marker() {
+		java.security.SecureRandom random = new java.security.SecureRandom();
+		StringBuilder out = new StringBuilder(14);
+		for (int i = 0; i < 6; i++) {
+			out.append('§').append("0123456789abcdef".charAt(random.nextInt(16)));
+		}
+		return out.append("§f").toString();
+	}
+
 	static char glyph(int variant, boolean tab) {
 		return (char) ((tab ? TAB_BASE : TAG_BASE) + variant);
 	}
@@ -84,7 +104,7 @@ final class BadgeFont {
 
 	/** What goes in front of a name in 1.13+ text. */
 	static String prefix(int variant, boolean tab) {
-		return "§f" + glyph(variant, tab) + "§r";
+		return MARKER + glyph(variant, tab) + "§r";
 	}
 
 	boolean ready() {

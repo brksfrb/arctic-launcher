@@ -264,7 +264,7 @@ class TransformerTest {
 		String ours = BadgeFont.prefix(1, true);
 		c.getMethod("iterate", String.class, sinkType).invoke(null, "a" + BadgeFont.glyph(2, false) + "b", sink);
 		assertEquals("a" + BadgeFont.glyph(2, false) + "b", sink.text.toString(),
-				"the pass without § codes sees text already reordered (our glyph has lost its §f): left alone");
+				"the pass without § codes sees text already reordered (our glyph has lost its marker): left alone");
 		net.minecraft.fake.StringDecomposer.Collect formatted = new net.minecraft.fake.StringDecomposer.Collect();
 		c.getMethod("iterateFormatted", String.class, int.class, sinkType).invoke(null,
 				ours + "N" + BadgeFont.glyph(1, true) + "x" + BadgeFont.glyph(2, false), 0, formatted);
@@ -318,7 +318,7 @@ class TransformerTest {
 		String badge = BadgeFont.prefix(3, true);
 		assertEquals(6, c.getMethod("width", String.class).invoke(font, "§cName"));
 		c.getMethod("drawShadow", String.class, float.class, float.class, int.class).invoke(font, "§c" + badge + "Frosty§r", 0f, 0f, -1);
-		assertEquals("§c§f" + BadgeFont.glyph(3, true) + "§cFrosty§r", c.getField("lastDrawn").get(font));
+		assertEquals("§c" + BadgeFont.MARKER + BadgeFont.glyph(3, true) + "§cFrosty§r", c.getField("lastDrawn").get(font));
 	}
 
 	@Test

@@ -470,9 +470,10 @@ final class Hooks {
 	 * Text that anyone else could have written (chat, signs, books, anvil names, MOTDs, team and
 	 * scoreboard names, a name with odd characters) must not show the Arctic badge: the badge glyphs
 	 * are private-use characters of the shared font, so every string the game's font draws or
-	 * measures goes through here first. A glyph stays only right after {@code §f}, which is how
-	 * {@link BadgeFont#prefix} (the only thing that adds one) writes it, and the game never lets a
-	 * player type or paste {@code §}; every other badge character is dropped. The same string is
+	 * measures goes through here first. A glyph stays only right after {@link BadgeFont#MARKER}
+	 * (compared exactly, case-sensitive), which is how {@link BadgeFont#prefix} (the only thing that
+	 * adds one) writes it and which no one outside this process knows; every other badge character
+	 * (also after a plain or upper-case {@code §f}) is dropped. The same string is
 	 * returned when there is nothing to drop (no allocation per frame).
 	 */
 	static Object clean(Object text) {
@@ -492,7 +493,7 @@ final class Hooks {
 			StringBuilder out = null;
 			for (; i < n; i++) {
 				char c = s.charAt(i);
-				if (BadgeFont.isGlyph(c) && !(i >= 2 && s.charAt(i - 2) == '§' && Character.toLowerCase(s.charAt(i - 1)) == 'f')) {
+				if (BadgeFont.isGlyph(c) && !afterMarker(s, i)) {
 					if (out == null) {
 						out = new StringBuilder(n).append(s, 0, i);
 					}
@@ -504,6 +505,31 @@ final class Hooks {
 		} catch (Throwable t) {
 			return text;
 		}
+	}
+
+	private static final String[] ALL = {TEXTURES, PACKED, UNPACK, NAME, NAME_TAB, TEXT, DRAW, WIDTH, CLEAN, ALLOWED, FLAT,
+			PACK_STREAM, PACK_HAS, PACK_SUPPLIER, PACK_AT, PACK_LIST, EDITING};
+
+	/**
+	 * Whether every hook the transformed code calls is there. Patched code reads its hooks without a
+	 * null check (a branch would need stack map frames), so the transformer changes nothing unless
+	 * they all are: a missing hook means "no change", not an exception on every keystroke or draw.
+	 */
+	static boolean present() {
+		java.util.Properties p = System.getProperties();
+		for (String key : ALL) {
+			if (p.get(key) == null) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Whether the text right before index {@code at} ends with the session marker. */
+	private static boolean afterMarker(String s, int at) {
+		String m = BadgeFont.MARKER;
+		int start = at - m.length();
+		return start >= 0 && s.regionMatches(start, m, 0, m.length());
 	}
 
 	/** Whether a typed or pasted character is accepted: not one of the badge's (when the agent is on). */
@@ -541,21 +567,22 @@ final class Hooks {
 				if (c != '§') {
 					continue;
 				}
-				char code = Character.toLowerCase(s.charAt(i + 1));
-				boolean glyph = code == 'f' && i + 4 < s.length() && BadgeFont.isGlyph(s.charAt(i + 2))
-						&& s.charAt(i + 3) == '§' && Character.toLowerCase(s.charAt(i + 4)) == 'r';
-				if (glyph) {
+				String m = BadgeFont.MARKER;
+				int g = i + m.length();
+				if (s.startsWith(m, i) && g + 2 < s.length() && BadgeFont.isGlyph(s.charAt(g)) && s.charAt(g + 1) == '§'
+						&& Character.toLowerCase(s.charAt(g + 2)) == 'r') {
 					if (color != 0 || formats.length() > 0) {
 						if (out == null) {
 							out = new StringBuilder(s);
 						}
 						String restore = (color != 0 ? "§" + color : "§r") + formats;
 						int offset = out.length() - s.length();
-						out.replace(i + 3 + offset, i + 5 + offset, restore);
+						out.replace(g + 1 + offset, g + 3 + offset, restore);
 					}
-					i += 4;
+					i = g + 2;
 					continue;
 				}
+				char code = Character.toLowerCase(s.charAt(i + 1));
 				if (code >= '0' && code <= '9' || code >= 'a' && code <= 'f') {
 					color = code;
 					formats.setLength(0);
