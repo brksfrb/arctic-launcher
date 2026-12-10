@@ -4,6 +4,8 @@ import com.arcticlauncher.client.looks.Http;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Finds a video encoder for export: FFmpeg on the PATH, else what Arctic
@@ -16,11 +18,11 @@ public final class Ffmpeg {
 	private final String bridgeUrl;
 	private final String secret;
 	private final boolean nativeOnly;
-	private volatile File runner;
+	private final File runner = configured("arctic.video.runner");
+	private final File encoder;
+	private final File managed = configured("arctic.ffmpeg.managed");
 	private volatile boolean asking;
-	private volatile File found;
-	/** {@link #found} is Arctic Launcher's built-in encoder, not FFmpeg. */
-	private volatile boolean builtin;
+	private File found;
 	private volatile String state = "unknown";
 	private volatile float progress;
 	private volatile String error;
@@ -34,24 +36,20 @@ public final class Ffmpeg {
 		this.bridgeUrl = bridgePort > 0 && bridgeSecret != null ? "http://127.0.0.1:" + bridgePort : null;
 		this.secret = bridgeSecret;
 		this.nativeOnly = nativeOnly;
-		if (nativeOnly && bridgeUrl != null) ask("GET", null);
+		this.encoder = nativeOnly ? null : configured("arctic.video.encoder");
 	}
 
 	/** FFmpeg's path, or null while it's missing or downloading (then see {@link #state}). */
-	public File get() {
-		if (found != null) {
+	public synchronized File get() {
+		if (found != null && found.isFile()) {
 			return found;
 		}
-		String override = System.getProperty("arctic.ffmpeg");
-		if (override != null && new File(override).isFile()) {
-			found = new File(override);
-			return found;
-		}
-		File onPath = onPath();
-		if (onPath != null) {
-			found = onPath;
-			return found;
-		}
+		File override = configured("arctic.ffmpeg");
+		found = override != null && override.isFile() ? override : onPath();
+		if (found == null && encoder != null && encoder.isFile()) found = encoder;
+		if (found == null && managed != null && managed.isFile()) found = managed;
+		if (found != null) return found;
+
 		long now = System.currentTimeMillis();
 		if (!asking && now - checkedAt > POLL_MS) {
 			checkedAt = now;
@@ -62,12 +60,12 @@ public final class Ffmpeg {
 
 	/** Is {@code exe} the launcher's built-in encoder (which takes different arguments)? */
 	public boolean builtin(File exe) {
-		return builtin && exe != null && exe.equals(found);
+		return encoder != null && encoder.equals(exe);
 	}
 
 	/** "missing", "downloading", "ready", "unavailable" (no launcher) or "unknown". */
-	public String state() {
-		return bridgeUrl == null && found == null ? "unavailable" : state;
+	public synchronized String state() {
+		return found != null && found.isFile() ? "ready" : bridgeUrl == null ? "unavailable" : state;
 	}
 
 	public float progress() {
@@ -94,19 +92,7 @@ public final class Ffmpeg {
 		Thread t = new Thread(() -> {
 			try {
 				String json = Http.send(method, bridgeUrl + (nativeOnly ? "/v1/ffmpeg/capture" : "/v1/ffmpeg"), secret, body);
-				JsonObject o = new JsonParser().parse(json).getAsJsonObject();
-				state = o.has("state") ? o.get("state").getAsString() : "missing";
-				progress = o.has("progress") ? o.get("progress").getAsFloat() : 0;
-				error = o.has("error") && !o.get("error").isJsonNull() ? o.get("error").getAsString() : null;
-				if (o.has("runner") && !o.get("runner").isJsonNull()) runner = new File(o.get("runner").getAsString());
-				if (o.has("path") && !o.get("path").isJsonNull()) {
-					File f = new File(o.get("path").getAsString());
-					if (f.isFile()) {
-						builtin = o.has("builtin") && o.get("builtin").getAsBoolean();
-						found = f;
-						state = "ready";
-					}
-				}
+				updateStatus(new JsonParser().parse(json).getAsJsonObject());
 			} catch (Exception e) {
 				error = e.getMessage();
 			} finally { asking = false; }
@@ -115,9 +101,17 @@ public final class Ffmpeg {
 		t.start();
 	}
 
+	void updateStatus(JsonObject reply) {
+		// Readiness is determined locally. The bridge only reports download status.
+		String status = reply.has("state") ? reply.get("state").getAsString() : "missing";
+		state = "ready".equals(status) ? "missing" : status;
+		progress = reply.has("progress") ? reply.get("progress").getAsFloat() : 0;
+		error = reply.has("error") && !reply.get("error").isJsonNull() ? reply.get("error").getAsString() : null;
+	}
+
 	/** All tool work inherits a background process priority when the launcher is available. */
-	ProcessBuilder command(java.util.List<String> args) {
-		java.util.List<String> command = new java.util.ArrayList<String>();
+	ProcessBuilder command(List<String> args) {
+		List<String> command = new ArrayList<String>();
 		if (runner != null && runner.isFile()) {
 			command.add(runner.getAbsolutePath()); command.add("--video-tool");
 		} else if (!System.getProperty("os.name", "").toLowerCase().contains("win") && new File("/usr/bin/nice").isFile()) {
@@ -125,6 +119,11 @@ public final class Ffmpeg {
 		}
 		command.addAll(args);
 		return new ProcessBuilder(command);
+	}
+
+	private static File configured(String property) {
+		String path = System.getProperty(property);
+		return path == null || path.isEmpty() ? null : new File(path).getAbsoluteFile();
 	}
 
 	public static File onPath() {

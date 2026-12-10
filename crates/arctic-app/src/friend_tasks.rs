@@ -36,6 +36,27 @@ pub enum FriendAction {
 const DISCORD_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 const DISCORD_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
+fn https_url(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    scheme.eq_ignore_ascii_case("https")
+        && !rest.split(['/', '?', '#']).next().unwrap_or("").is_empty()
+        && !rest
+            .chars()
+            .any(|c| c == '\\' || c.is_whitespace() || c.is_control())
+}
+
+fn open_discord_login(url: &str) -> Result<()> {
+    if !https_url(url) {
+        return Err(arctic_core::Error::Other(
+            "Invalid Discord login URL".into(),
+        ));
+    }
+    open::that_detached(url)
+        .map_err(|e| arctic_core::Error::Other(format!("Could not open Discord login: {e}")))
+}
+
 impl Tasks {
     fn arctic_token(&self, account: Account) -> Result<(String, String)> {
         let account = self.fresh_account(account)?;
@@ -111,7 +132,7 @@ impl Tasks {
     fn discord_link(&self, account: Account) -> Result<String> {
         let (base, token) = self.arctic_token(account)?;
         let login = friends::discord_link_start(&base, &token)?;
-        let _ = open::that_detached(&login.url);
+        open_discord_login(&login.url)?;
         let started = std::time::Instant::now();
         while started.elapsed() < DISCORD_WAIT {
             std::thread::sleep(DISCORD_POLL);
@@ -131,7 +152,7 @@ impl Tasks {
     fn discord_recover(&self, account: &Account) -> Result<String> {
         let base = cosmetics::base_url();
         let restore = cosmetics::discord_restore_start(&base, account)?;
-        let _ = open::that_detached(&restore.login.url);
+        open_discord_login(&restore.login.url)?;
         let started = std::time::Instant::now();
         while started.elapsed() < DISCORD_WAIT {
             std::thread::sleep(DISCORD_POLL);
@@ -294,4 +315,28 @@ fn shrink_png(path: &std::path::Path) -> std::result::Result<Vec<u8>, String> {
         }
     }
     Err("that screenshot is too big to send".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::https_url;
+
+    #[test]
+    fn discord_login_requires_an_https_url() {
+        assert!(https_url(
+            "https://discord.com/oauth2/authorize?state=example"
+        ));
+        assert!(https_url("HTTPS://discord.com/"));
+        for url in [
+            "http://discord.com/",
+            "file:///example",
+            "discord://login",
+            "//discord.com",
+            "https:///example",
+            "https://discord.com/\n",
+            r"\\host\share\example",
+        ] {
+            assert!(!https_url(url));
+        }
+    }
 }

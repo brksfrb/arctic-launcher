@@ -58,7 +58,7 @@ pub fn claim(root: &Path, args: &[String]) -> Claim {
         Ok(listener) => {
             let token = uuid::Uuid::new_v4().simple().to_string();
             let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
-            if let Err(e) = std::fs::write(&port_file, format!("{port} {token}")) {
+            if let Err(e) = write_port_file(&port_file, port, &token) {
                 log::warn!("single instance: {e}");
             }
             std::thread::Builder::new()
@@ -69,6 +69,13 @@ pub fn claim(root: &Path, args: &[String]) -> Claim {
         Err(e) => log::warn!("single instance listener: {e}"),
     }
     Claim::Primary(rx)
+}
+
+fn write_port_file(path: &Path, port: u16, token: &str) -> std::io::Result<()> {
+    let mut file = arctic_share::open_private_file(path)?;
+    file.lock()?;
+    file.set_len(0)?;
+    write!(file, "{port} {token}")
 }
 
 fn read_port_file(path: &Path) -> Option<(u16, String)> {
@@ -150,6 +157,21 @@ mod tests {
         assert!(
             matches!(options.launch_request(), Some(crate::startup::LaunchRequest::Instance(id)) if id == "my-instance")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn port_file_is_owner_only_on_create_and_rewrite() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(PORT_FILE);
+        write_port_file(&path, 1000, "test").unwrap();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_port_file(&path, 2000, "new").unwrap();
+        assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(read_port_file(&path), Some((2000, "new".into())));
     }
 
     #[test]

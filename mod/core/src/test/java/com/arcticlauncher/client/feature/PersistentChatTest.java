@@ -201,6 +201,30 @@ class PersistentChatTest {
 		assertEquals("sent 0", sentAll.get(0));
 	}
 
+	@Test void archiveRollsAndPrunesOldestFiles() throws Exception {
+		Path root = Files.createDirectories(dir.resolve("chat-history"));
+		Path old = root.resolve("chat-2000-01.jsonl");
+		Files.write(old, new byte[400]);
+		Path unrelated = Files.createFile(root.resolve("unrelated.jsonl"));
+		PersistentChat history = open();
+		history.archiveBytes = 512;
+		history.segmentBytes = 150;
+		history.restore(new View());
+		for (int i = 0; i < 80; i++) history.message("incoming " + i);
+		history.flush();
+
+		assertFalse(Files.exists(old));
+		assertTrue(Files.exists(unrelated));
+		assertTrue(java.util.Arrays.stream(logs()).anyMatch(file -> file.getName().contains("_")));
+		assertTrue(java.util.Arrays.stream(logs()).mapToLong(java.io.File::length).sum() <= 512);
+
+		View view = new View();
+		open().restore(view);
+		List<String> retained = real(view.messages);
+		assertEquals("incoming 79", retained.get(retained.size() - 1));
+		assertFalse(retained.contains("incoming 0"));
+	}
+
 	@Test void sentHistoryDedupesConsecutiveOnlyAcrossRestartsToo() throws Exception {
 		PersistentChat a = open();
 		a.restore(new View());

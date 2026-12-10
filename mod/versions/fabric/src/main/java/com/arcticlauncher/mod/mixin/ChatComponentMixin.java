@@ -2,6 +2,8 @@ package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
+import com.arcticlauncher.client.feature.ChatHudBudget;
+import com.arcticlauncher.client.feature.ChatLog;
 import com.arcticlauncher.client.feature.PersistentChat;
 import java.util.List;
 import net.minecraft.ChatFormatting;
@@ -34,6 +36,9 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 		return font::width;
 		//#endif
 	}
+
+	@Unique
+	private final ChatHudBudget arctic$budget = new ChatHudBudget();
 
 	/** Lines (and display lines) put into the chat from the saved log: the history limit does not count them. */
 	@Unique
@@ -103,7 +108,9 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			java.util.Collections.rotate(allMessages, -(allMessages.size() - messagesBefore));
 			java.util.Collections.rotate((List) trimmedMessages, -(trimmedMessages.size() - linesBefore));
 			arctic$loadedLines += trimmedMessages.size() - linesBefore;
-			chatScrollbarPos = scroll;
+			arctic$budget.trim(allMessages, trimmedMessages);
+			arctic$loadedLines = Math.min(arctic$loadedLines, trimmedMessages.size());
+			chatScrollbarPos = Math.min(scroll, Math.max(0, trimmedMessages.size() - getLinesPerPage()));
 			newMessageSinceScroll = unread;
 		}
 	}
@@ -117,6 +124,7 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 	//#endif
 		com.arcticlauncher.client.feature.PersistentChat history = ArcticClient.persistentChat();
 		if (amount <= 0 || history == null || arctic$loading || history.restoring() || !history.hasOlder()
+				|| trimmedMessages.size() >= arctic$budget.limit()
 				|| trimmedMessages.size() - chatScrollbarPos > getLinesPerPage() * 3) {
 			return;
 		}
@@ -138,9 +146,11 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			java.util.Collections.rotate(allMessages, -(allMessages.size() - messagesBefore));
 			java.util.Collections.rotate((List) trimmedMessages, -(trimmedMessages.size() - linesBefore));
 			arctic$loadedLines += trimmedMessages.size() - linesBefore;
+			arctic$budget.trim(allMessages, trimmedMessages);
+			arctic$loadedLines = Math.min(arctic$loadedLines, trimmedMessages.size());
 		} finally {
 			arctic$loading = false;
-			chatScrollbarPos = scroll;
+			chatScrollbarPos = Math.min(scroll, Math.max(0, trimmedMessages.size() - getLinesPerPage()));
 			newMessageSinceScroll = unread;
 		}
 	}
@@ -208,8 +218,9 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 	@Override
 	public int arctic$historyLimit(int limit) {
 		ClientConfig c = ArcticClient.config();
-		return c == null ? limit : PersistentChat.historyLimit(limit,
+		int history = c == null ? limit : PersistentChat.historyLimit(limit,
 				arctic$loading, c.chatHistory, arctic$loadedLines);
+		return arctic$loading ? history : Math.min(history, arctic$budget.limit());
 	}
 
 	@Shadow
@@ -250,6 +261,7 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 	@Inject(method = "clearMessages", at = @At("RETURN"))
 	private void arctic$resetHistoryAfterClear(CallbackInfo ci) {
 		arctic$loadedLines = 0;
+		arctic$budget.clear();
 		com.arcticlauncher.client.feature.PersistentChat history = ArcticClient.persistentChat();
 		if (history != null) {
 			history.resetAfterGameClear();
@@ -285,24 +297,34 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 		}
 	}
 
-	@ModifyVariable(
+	@Unique
+	private static final String ARCTIC_ADD_MESSAGE =
 			//#if MC >= 26.1
-			method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/multiplayer/chat/GuiMessageSource;Lnet/minecraft/client/multiplayer/chat/GuiMessageTag;)V",
+			"addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/multiplayer/chat/GuiMessageSource;Lnet/minecraft/client/multiplayer/chat/GuiMessageTag;)V";
 			//#elif MC >= 1.19
-			// Before 26.1 there's no separate GuiMessageSource: one 3-arg entry point.
-			method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V",
+			"addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/GuiMessageTag;)V";
 			//#else
-			// Before 1.19 (no signed chat): new lines come through (message, id); the 4-arg one
-			// also re-adds old lines when the chat is rescaled.
-			method = "addMessage(Lnet/minecraft/network/chat/Component;I)V",
+			"addMessage(Lnet/minecraft/network/chat/Component;I)V";
 			//#endif
-			at = @At("HEAD"),
-			argsOnly = true)
+
+	@Inject(method = ARCTIC_ADD_MESSAGE, at = @At("RETURN"))
+	private void arctic$boundHistory(CallbackInfo ci) {
+		if (!arctic$loading) {
+			arctic$budget.trim(allMessages, trimmedMessages);
+			chatScrollbarPos = Math.min(chatScrollbarPos, Math.max(0, trimmedMessages.size() - getLinesPerPage()));
+		}
+	}
+
+	@ModifyVariable(method = ARCTIC_ADD_MESSAGE, at = @At("HEAD"), argsOnly = true)
 	private Component arctic$chat(Component message) {
-		com.arcticlauncher.client.FreezeWatchdog.note("chat line, chars", // i18n-ignore: diagnostics
-				 message.getString().length());
+		String text = message.getString();
+		com.arcticlauncher.client.FreezeWatchdog.note("chat line, chars", text.length()); // i18n-ignore: diagnostics
+		if (arctic$budget.record(text, message::toString)) {
+			text = ChatLog.cap(text);
+			message = com.arcticlauncher.mod.Compat.literal(text);
+		}
 		// Blank lines (a server clearing the chat) stay plain: no stack, timestamp, mention or archive entry.
-		if (com.arcticlauncher.client.feature.ChatStacker.isBlank(message.getString())) {
+		if (com.arcticlauncher.client.feature.ChatStacker.isBlank(text)) {
 			arctic$stacker.reset();
 			return message;
 		}
@@ -310,15 +332,14 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			if (ArcticClient.persistentChat().restoring()) {
 				long time = ArcticClient.persistentChat().restoringTime();
 				// Date lines and the session divider carry no time and no stamp.
-				return time <= 0 ? message : arctic$stamped(com.arcticlauncher.mod.ChatCopyComponents.tag(message, message.getString(), false),
-						message.getString(), new java.util.Date(time));
+				return time <= 0 ? message : arctic$stamped(com.arcticlauncher.mod.ChatCopyComponents.tag(message, text, false),
+						text, new java.util.Date(time));
 			}
-			if (!ArcticClient.chatHidden(message.getString())) {
+			if (!ArcticClient.chatHidden(text)) {
 				ArcticClient.persistentChat().message(com.arcticlauncher.mod.ChatHistoryText.encode(message));
 			}
 		}
 		ClientConfig c = ArcticClient.config();
-		String text = message.getString();
 		ArcticClient.chatLine(text);
 		Component out = com.arcticlauncher.mod.ChatCopyComponents.tag(message, text, false);
 		int arctic$count = c.chatStack ? arctic$stacker.next(text, c) : 1;
