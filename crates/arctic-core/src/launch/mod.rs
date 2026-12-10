@@ -1496,7 +1496,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
     } else {
         inst.version.java_version.as_ref().map(|j| j.major_version)
     };
-    let mut opts = JvmOptions {
+    let opts = JvmOptions {
         min_memory_mb: settings.min_memory_mb.min(max_memory_mb),
         max_memory_mb,
         extra: args::java4shell_flags(java_major, native_x86_64, &user_args)
@@ -1565,6 +1565,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             jvm_flags: &opts.extra,
         },
     );
+    let mut opts = opts;
     opts.extra.extend(class_cache);
     LaunchPlan {
         java: inst.java.clone(),
