@@ -1229,6 +1229,8 @@ impl LoaderSide<'_> {
             timed("putting the player's mods aside", || {
                 crate::mods::builtin::disable_user_mods(game_dir)
             })?;
+            // The piles older launchers left are settled without holding this start.
+            crate::mods::builtin::tidy_numbered_copies_later(game_dir);
         }
         timed("writing the Arctic Client's jar", || {
             arctic_mod::sync_cached(
@@ -2298,6 +2300,7 @@ mod tests {
             java: "java".into(),
             game_dir,
             classpath: Vec::new(),
+            client_jar: PathBuf::new(),
             natives_dir: temp.path().into(),
             game_assets: temp.path().into(),
             asset_index: String::new(),

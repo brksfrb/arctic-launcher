@@ -515,6 +515,9 @@ mod tests {
                 username: "Player".into(),
                 uuid: UUID.into(),
                 kind: crate::auth::AccountKind::Offline,
+                arctic: None,
+                guest: false,
+                created_by_arctic: false,
             };
             Self {
                 dirs,
