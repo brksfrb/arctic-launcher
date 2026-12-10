@@ -2,6 +2,7 @@ package com.arcticlauncher.client.ui;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Keys;
+import com.arcticlauncher.client.PaletteKey;
 import com.arcticlauncher.client.MenuKey;
 import com.arcticlauncher.client.gfx.Backdrop;
 import com.arcticlauncher.client.gfx.Draw;
@@ -339,6 +340,9 @@ public abstract class Page {
 			focusNext();
 			return true;
 		}
+		if (ArcticClient.paletteKey(key, paletteOver())) {
+			return true;
+		}
 		if (key == Keys.ESCAPE) {
 			Page outer = escapeTo();
 			if (outer != null) {
@@ -354,6 +358,11 @@ public abstract class Page {
 			return menuKey();
 		}
 		return false;
+	}
+
+	/** What Ctrl+K sees this page as (see {@link PaletteKey}); the palette itself says it is a text box. */
+	protected PaletteKey.Over paletteOver() {
+		return PaletteKey.Over.PAGE;
 	}
 
 	/** A text field has the keyboard (don't rebuild under the player's typing). */
