@@ -44,6 +44,17 @@ public interface TranslationService {
 
 	Result translate(String text, String target) throws IOException;
 
+	/** HTTP 429 or 503: the service asks for a pause. {@link #retryAfterSec} is its Retry-After (0 when none). */
+	final class RateLimited extends IOException {
+		private static final long serialVersionUID = 1L;
+		public final int retryAfterSec;
+
+		public RateLimited(String message, int retryAfterSec) {
+			super(message);
+			this.retryAfterSec = Math.max(0, retryAfterSec);
+		}
+	}
+
 	/** The backend for an endpoint setting: blank is Google's web endpoint, anything else Arctic's route. */
 	static TranslationService forEndpoint(String endpoint) {
 		String e = endpoint == null ? "" : endpoint.trim();
@@ -61,6 +72,10 @@ public interface TranslationService {
 
 		@Override
 		public Result translate(String text, String target) throws IOException {
+			return get(text, target);
+		}
+
+		private Result get(String text, String target) throws IOException {
 			String url = base + "?client=gtx&sl=auto&tl=" + enc(target) + "&dt=t&q=" + enc(text);
 			return parse(new String(Net.request("GET", url, null), StandardCharsets.UTF_8));
 		}
@@ -167,6 +182,15 @@ public interface TranslationService {
 						} catch (RuntimeException | IOException ignored) {
 							// The status alone.
 						}
+					}
+					if (status == 429 || status == 503) {
+						int wait = 0;
+						try {
+							wait = Integer.parseInt(c.getHeaderField("Retry-After").trim());
+						} catch (RuntimeException ignored) {
+							// No header, or a date: the caller's own backoff.
+						}
+						throw new RateLimited("HTTP " + status + detail, wait);
 					}
 					throw new IOException("HTTP " + status + detail);
 				}
