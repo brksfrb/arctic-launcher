@@ -3386,6 +3386,8 @@ pub struct ReportRun<'a> {
     pub diagnostics: Option<&'a ExitDiagnostics>,
     /// The instance's enabled mod files, one per line (see `instance_mod_files`).
     pub mods: Option<&'a str>,
+    /// Recent mod file changes, one per line (see `mods::history::report_lines`).
+    pub mod_updates: Option<&'a str>,
 }
 
 /// Lines of the game log's end that are sent.
@@ -3758,8 +3760,16 @@ impl Report {
         if let Some(files) = run.mods.filter(|files| !files.is_empty()) {
             priority.push_str(&inventory_section(
                 "instance mods",
-                "file names",
+                "file name | mod version, when known",
                 files,
+                INSTANCE_MODS_BYTES,
+            ));
+        }
+        if let Some(updates) = run.mod_updates.filter(|u| !u.is_empty()) {
+            priority.push_str(&inventory_section(
+                "recent mod updates",
+                "unix time | mod | old version (file) -> new version (file)",
+                updates,
                 INSTANCE_MODS_BYTES,
             ));
         }
@@ -4097,9 +4107,12 @@ fn mod_inventory_section(mods: &str) -> String {
 /// Readable size of the instance's mod file list; longer lists are sent compressed.
 const INSTANCE_MODS_BYTES: usize = 6 * 1024;
 
-/// The enabled mod jars in the instance's mods folder, one file name per line. Every loader and
-/// game version has this folder, also when the game died before its loader listed any mod.
-pub fn instance_mod_files(mods_dir: &Path) -> String {
+/// The enabled mod jars in the instance's mods folder, one per line: the file name, then
+/// ` | ` and the mod version when the jar's metadata or the launcher's mod index (`index`)
+/// has one. Every loader and game version has this folder, also when the game died before its
+/// loader listed any mod.
+pub fn instance_mod_files(mods_dir: &Path, index: &Path) -> String {
+    let versions = crate::mods::jar_versions(mods_dir, index);
     let mut files: Vec<String> = std::fs::read_dir(mods_dir)
         .into_iter()
         .flatten()
@@ -4109,7 +4122,13 @@ pub fn instance_mod_files(mods_dir: &Path) -> String {
         .filter(|name| name.to_ascii_lowercase().ends_with(".jar"))
         .collect();
     files.sort();
-    files.into_iter().map(|name| name + "\n").collect()
+    files
+        .into_iter()
+        .map(|name| match versions.get(&name) {
+            Some(version) => format!("{name} | {}\n", version.replace(['\n', '\r'], " ")),
+            None => name + "\n",
+        })
+        .collect()
 }
 
 fn inventory_section(name: &str, what: &str, mods: &str, readable: usize) -> String {
@@ -8234,9 +8253,10 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
             std::fs::write(dir.path().join(name), []).unwrap();
         }
         std::fs::create_dir(dir.path().join("folder.jar")).unwrap();
-        let files = instance_mod_files(dir.path());
+        let index = dir.path().join("none.json");
+        let files = instance_mod_files(dir.path(), &index);
         assert_eq!(files, "A-forge-1.8.9.JAR\nb-mod-1.2.3.4.jar\n");
-        assert_eq!(instance_mod_files(&dir.path().join("missing")), "");
+        assert_eq!(instance_mod_files(&dir.path().join("missing"), &index), "");
 
         // A Forge 1.8.9 game that died without printing anything still names its mods.
         let build = |mods| {
@@ -8254,16 +8274,84 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
             )
         };
         let log = build(Some(files.as_str())).log;
-        assert!(log.contains(&format!("---- instance mods (file names) ----\n{files}")));
+        assert!(log.contains(&format!(
+            "---- instance mods (file name | mod version, when known) ----\n{files}"
+        )));
         assert!(!build(Some("")).log.contains("instance mods"));
         assert!(!build(None).log.contains("instance mods"));
 
         let many: String = (0..400).map(|i| format!("mod-{i}-1.0.0.jar\n")).collect();
         let log = build(Some(many.as_str())).log;
         assert!(
-            log.contains("---- instance mods (gzip+base64; decoded lines are file names) ----")
+            log.contains("---- instance mods (gzip+base64; decoded lines are file name | mod version, when known) ----")
         );
         assert!(log.len() < 48 * 1024);
+    }
+
+    #[test]
+    fn mod_files_carry_versions_from_jar_metadata_or_the_index() {
+        use std::io::Write as _;
+        let dir = tempfile::tempdir().unwrap();
+        let jar = |name: &str, entry: &str, body: &str| {
+            let mut zip =
+                zip::ZipWriter::new(std::fs::File::create(dir.path().join(name)).unwrap());
+            zip.start_file(entry, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        };
+        jar(
+            "fab.jar",
+            "fabric.mod.json",
+            r#"{"id":"fab","version":"2.5.1"}"#,
+        );
+        jar(
+            "old.jar",
+            "mcmod.info",
+            r#"[{"modid":"old","version":"0.9"}]"#,
+        );
+        jar(
+            "forge.jar",
+            "META-INF/mods.toml",
+            "[[mods]]\nmodId=\"forge\"\nversion=\"3.0\"\n",
+        );
+        std::fs::write(dir.path().join("broken.jar"), b"not a zip").unwrap();
+        std::fs::write(dir.path().join("plain.jar"), b"not a zip").unwrap();
+        let index = dir.path().join("mods.json");
+        std::fs::write(
+            &index,
+            r#"{"mods":[{"project_id":"p","version_id":"v","title":"T","version_number":"7.7","file_name":"broken.jar","icon_url":null}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            instance_mod_files(dir.path(), &index),
+            "broken.jar | 7.7\nfab.jar | 2.5.1\nforge.jar | 3.0\nold.jar | 0.9\nplain.jar\n"
+        );
+    }
+
+    #[test]
+    fn reports_include_recent_mod_updates() {
+        let log = |updates| {
+            Report::build_with_run(
+                "1.8.9",
+                "Forge",
+                "unknown",
+                &[],
+                &[],
+                None,
+                ReportRun {
+                    mod_updates: updates,
+                    ..Default::default()
+                },
+            )
+            .log
+        };
+        let line = "1700000000 | Sodium | 1.0 (a.jar) -> 1.1 (b.jar)\n";
+        assert!(log(Some(line)).contains(&format!(
+            "---- recent mod updates (unix time | mod | old version (file) -> new version (file)) ----\n{line}"
+        )));
+        assert!(!log(Some("")).contains("recent mod updates"));
+        assert!(!log(None).contains("recent mod updates"));
     }
 
     #[test]
