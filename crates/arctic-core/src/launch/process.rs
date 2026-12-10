@@ -122,7 +122,7 @@ pub(super) fn spawn_with_session(
     let launch_id = super::instance_probe::new_launch_id();
     // Before the argfile (it holds the access token) exists: a refusal must leave none behind.
     let (mut exe, versions) = game_exe(plan)?;
-    let (args, argfile) = command_args(plan, &launch_id)?;
+    let (args, mut argfile) = command_args(plan, &launch_id)?;
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
         let mut cmd = Command::new(exe);
@@ -149,21 +149,9 @@ pub(super) fn spawn_with_session(
             );
             exe = plan.java.clone();
             crate::gpu_preference::apply(&exe, plan.high_performance_gpu);
-            match start(&plan.java) {
-                Ok(child) => child,
-                Err(e) => {
-                    if let Some(file) = &argfile {
-                        let _ = std::fs::remove_file(file);
-                    }
-                    return Err(crate::Error::io(&plan.java, e));
-                }
-            }
+            start(&plan.java).at(&plan.java)?
         }
         Err(e) => {
-            // The argument file holds the access token: not left behind when the game did not start.
-            if let Some(file) = &argfile {
-                let _ = std::fs::remove_file(file);
-            }
             return Err(crate::Error::io(&plan.java, e));
         }
     };
@@ -267,13 +255,21 @@ pub(super) fn spawn_with_session(
             }
             match child.try_wait() {
                 Ok(Some(status)) => break exit_code(&status),
-                Ok(None) => std::thread::sleep(WATCH_INTERVAL),
+                Ok(None) => {
+                    // These game messages can only appear after Java consumed the argument file.
+                    if ready_seen.load(Ordering::Relaxed) || watcher_window.load(Ordering::Relaxed)
+                    {
+                        remove_argfile(&mut argfile);
+                    }
+                    std::thread::sleep(WATCH_INTERVAL);
+                }
                 Err(e) => {
                     log::error!("lost track of the game process: {e}");
                     break None;
                 }
             }
         };
+        drop(argfile);
         let runtime = started.elapsed();
         let exited_at = SystemTime::now();
         // Save settings before slower crash diagnostics or pipe drainage can reorder exits.
@@ -363,10 +359,6 @@ pub(super) fn spawn_with_session(
             }
         }
         super::instance_probe::clear(&game_dir, &launch_id);
-        if let Some(file) = argfile {
-            // It holds the access token: gone with the game.
-            let _ = std::fs::remove_file(file);
-        }
         // Keep startup output and diagnostic markers even after the UI's ring buffer rolls over.
         if let Ok(file) = File::open(&log_path) {
             let mut evidence = String::new();
@@ -580,7 +572,7 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
             .stderr(log_err.try_clone()?)
             .spawn()
     };
-    let spawned = start(&exe).or_else(|e| {
+    let mut spawned = start(&exe).or_else(|e| {
         if exe == plan.java {
             return Err(e);
         }
@@ -609,14 +601,16 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
         // Grant foreground permission before waiting for Java to read its argument file.
         super::game_window::on_spawn(child.id(), plan.maximize_window);
     }
-    if let Some(file) = &argfile {
-        // Java reads it while it starts. It holds the access token, so it does not stay (the caller may
-        // exit before the game does, so nothing waits for the game itself).
-        if spawned.is_ok() {
-            std::thread::sleep(ARGFILE_READ_TIME);
+    if argfile.is_some()
+        && let Ok(child) = &mut spawned
+    {
+        // Give detached Java time to read the file, unless it already exited.
+        let deadline = std::time::Instant::now() + ARGFILE_READ_TIME;
+        while std::time::Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
+            std::thread::sleep(WATCH_INTERVAL);
         }
-        let _ = std::fs::remove_file(file);
     }
+    drop(argfile);
     let child = spawned.at(&plan.java)?;
     Ok(child.id())
 }
@@ -720,7 +714,10 @@ fn ended_line(
     )
 }
 
-fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Option<PathBuf>)> {
+fn command_args(
+    plan: &LaunchPlan,
+    launch_id: &str,
+) -> Result<(Vec<String>, Option<tempfile::TempPath>)> {
     // Portal instances run with home as cwd; keep diagnostics in the instance.
     let dir = std::path::absolute(&plan.game_dir).at(&plan.game_dir)?;
     let mut args = vec![
@@ -749,13 +746,101 @@ fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Opti
              C:\\ArcticData (Settings > Storage)."
         )));
     }
-    let file = plan.log_file.with_extension("args");
-    std::fs::write(&file, argfile_text(&args)).at(&file)?;
+    let dir = plan.log_file.parent().unwrap_or_else(|| Path::new("."));
+    let dir = std::path::absolute(dir).at(dir)?;
+    #[cfg(windows)]
+    clean_argfiles(&dir, dead_argfile_owner);
+    let mut file = tempfile::Builder::new()
+        .prefix(&format!("arctic-game-{}-", std::process::id()))
+        .suffix(".args")
+        .tempfile_in(&dir)
+        .at(&dir)?;
+    file.write_all(argfile_text(&args).as_bytes())
+        .at(file.path())?;
     log::info!(
         "command line of {length} characters: arguments passed in {}",
-        file.display()
+        file.path().display()
     );
-    Ok((vec![format!("@{}", file.display())], Some(file)))
+    Ok((
+        vec![format!("@{}", file.path().display())],
+        Some(file.into_temp_path()),
+    ))
+}
+
+fn remove_argfile(argfile: &mut Option<tempfile::TempPath>) {
+    let Some(file) = argfile.as_ref() else { return };
+    let path: &Path = file.as_ref();
+    if let Err(e) = std::fs::remove_file(path)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        return;
+    }
+    drop(argfile.take());
+}
+
+/// Remove Windows argument files left when a launcher was killed or lost power.
+#[cfg(windows)]
+pub fn cleanup_stale_argfiles(dirs: &crate::storage::DataDirs) {
+    fn directories(dir: &Path) -> impl Iterator<Item = PathBuf> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .map(|entry| entry.path())
+    }
+
+    let profiles = dirs.profiles_dir();
+    let profile_logs = directories(&profiles).map(|profile| profile.join("logs"));
+    for logs in std::iter::once(dirs.launcher_logs()).chain(profile_logs) {
+        clean_argfiles(&logs, dead_argfile_owner);
+        for copy_logs in directories(&logs.join("copies")) {
+            clean_argfiles(&copy_logs, dead_argfile_owner);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn dead_argfile_owner(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    // SAFETY: no pointers are passed, and a successful handle is closed here.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            GetLastError() == ERROR_INVALID_PARAMETER
+        } else {
+            CloseHandle(handle);
+            false
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+fn clean_argfiles(dir: &Path, owner_exited: impl Fn(u32) -> bool) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let Some(stem) = name.to_str().and_then(|name| name.strip_suffix(".args")) else {
+            continue;
+        };
+        let stale = if let Some(pid) = stem
+            .strip_prefix("arctic-game-")
+            .and_then(|rest| rest.split_once('-'))
+            .and_then(|(pid, _)| pid.parse::<u32>().ok())
+        {
+            owner_exited(pid)
+        } else {
+            stem.starts_with("game-")
+                // Legacy files have no owner PID. Allow time for concurrent startup.
+                && entry.metadata().and_then(|meta| meta.modified()).is_ok_and(|time| {
+                    time.elapsed().is_ok_and(|age| age >= Duration::from_secs(60))
+                })
+        };
+        if stale && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// One quoted argument per line; inside quotes a backslash starts an escape, so paths need theirs doubled.
@@ -1097,6 +1182,43 @@ fn is_window_marker(line: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn sweeps_only_abandoned_game_argfiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("arctic-game-1-live.args");
+        let abandoned = dir.path().join("arctic-game-2-abandoned.args");
+        let old = dir.path().join("game-legacy.args");
+        let recent = dir.path().join("game-recent.args");
+        let unrelated = dir.path().join("other.args");
+        for file in [&live, &abandoned, &old, &recent, &unrelated] {
+            File::create(file).unwrap();
+        }
+        File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(120))
+            .unwrap();
+
+        clean_argfiles(dir.path(), |pid| pid == 2);
+
+        assert!(!abandoned.exists());
+        assert!(!old.exists());
+        assert!(live.exists());
+        assert!(recent.exists());
+        assert!(unrelated.exists());
+    }
+
+    #[test]
+    fn removes_the_argfile_after_startup() {
+        let file = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        let path = file.to_path_buf();
+        let mut argfile = Some(file);
+        remove_argfile(&mut argfile);
+        assert!(argfile.is_none());
+        assert!(!path.exists());
+    }
+
+    #[test]
     fn exit_and_launch_lines_carry_ids_heap_and_other_instance() {
         use crate::crash::ShutdownHook;
         let other = super::super::instance_probe::OtherInstance {
@@ -1426,11 +1548,14 @@ mod tests {
             maximize_window: false,
             managed_runtime: Some(runtime),
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: Vec::new(),
         };
         let err = spawn(&plan, |_| {}).expect_err("refused");
         assert!(err.to_string().contains("damaged"), "{err}");
-        assert!(!game_dir.join("game.args").exists());
+        assert!(std::fs::read_dir(&game_dir).unwrap().all(|entry| {
+            entry.unwrap().path().extension() != Some(std::ffi::OsStr::new("args"))
+        }));
     }
 
     #[cfg(target_os = "linux")]

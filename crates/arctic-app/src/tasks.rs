@@ -666,7 +666,21 @@ impl Tasks {
             copy: start.copy,
             quick_play: start.quick_play,
         };
-        let prepared = launch::prepare_watched(&req, &progress)?;
+        let mut prepared = launch::prepare_watched(&req, &progress)?;
+        if req.bridge.is_some() {
+            let ffmpeg = arctic_core::ffmpeg::tool_path(&self.dirs);
+            let mut tools = Vec::new();
+            if let Ok(path) = std::path::absolute(ffmpeg) {
+                tools.push(format!("-Darctic.ffmpeg.managed={}", path.display()));
+            }
+            if let Ok(exe) = std::env::current_exe() {
+                tools.push(format!("-Darctic.video.runner={}", exe.display()));
+                if crate::video_encoder::available() {
+                    tools.push(format!("-Darctic.video.encoder={}", exe.display()));
+                }
+            }
+            prepared.plan.args.splice(..0, tools);
+        }
         drop(offline);
         if settings.check_mods_for_malware {
             progress(ProgressInfo::stage(t!("tasks.checking_mods_for_malware")));

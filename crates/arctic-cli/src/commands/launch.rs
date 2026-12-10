@@ -19,6 +19,8 @@ use crate::cli::LaunchArgs;
 use crate::output::parse_memory;
 
 pub fn run(ctx: &Ctx, args: &LaunchArgs) -> Result<i32> {
+    #[cfg(windows)]
+    arctic_core::launch::process::cleanup_stale_argfiles(&ctx.root);
     let settings = apply_overrides(Settings::load(&ctx.dirs)?, args)?;
     let manifest = VersionManifest::fetch_for_launch(&ctx.dirs)?;
     let instance = match &args.instance {
