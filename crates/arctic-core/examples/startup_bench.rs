@@ -4,7 +4,7 @@
 //! `cargo run -p arctic-core --features offline-accounts --example startup_bench -- <root> <version>
 //!  [--performance] [--without-client] [--profile vanilla|fabric|arctic] [--spawn]
 //!  [--window <seconds>] [--command-out <file>] [--prefetch-fabric] [--plain] [--pure-vanilla]
-//!  [--looks-off]`
+//!  [--looks-off] [--repeat <launches>]`
 //!
 //! `--profile` picks what the player would have: `vanilla` (no client, no performance mods),
 //! `fabric` (a Fabric instance with nothing in it) or `arctic` (the default instance: Arctic
@@ -88,58 +88,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         instance.version = Some(entry.id.clone());
         launch::prefetch_fabric_loaders(&dirs, std::slice::from_ref(&instance), Some(&entry.id));
     }
-    let started = Instant::now();
-    let plan = launch::prepare(
-        &LaunchRequest {
-            dirs: &dirs,
-            version: entry,
-            instance: &instance,
-            account: &account,
-            settings: &settings,
-            bridge: None,
-            copy: 0,
-            quick_play: None,
-        },
-        &|_| {},
-    )?;
-    println!("BENCH prepare_ms={}", started.elapsed().as_millis());
-    if let Some(i) = args.iter().position(|a| a == "--command-out") {
-        let out = args.get(i + 1).ok_or("--command-out needs a file")?;
-        let mut command = vec![plan.java.display().to_string()];
-        command.extend(plan.args.iter().cloned());
-        std::fs::write(out, serde_json::to_string(&command)?)?;
-        println!("BENCH game_dir={}", plan.game_dir.display());
-    }
-    if flag("--spawn") {
-        let spawn = Instant::now();
-        let (seen, window) = std::sync::mpsc::channel();
-        let game = launch::spawn(&plan, move |event| {
-            if matches!(
-                event,
-                launch::GameEvent::WindowReady | launch::GameEvent::Exited { .. }
-            ) {
-                let _ = seen.send(event);
-            }
-        })?;
+    // `--repeat N`: N launches in this one process, the way a launcher that stays open does them
+    // (the first is the launcher's cold one; what it keeps in memory serves the later ones).
+    let repeat: usize = value("--repeat").map_or(Ok(1), str::parse)?;
+    for run in 0..repeat.max(1) {
+        let started = Instant::now();
+        let plan = launch::prepare(
+            &LaunchRequest {
+                dirs: &dirs,
+                version: entry,
+                instance: &instance,
+                account: &account,
+                settings: &settings,
+                bridge: None,
+                copy: 0,
+                quick_play: None,
+            },
+            &|_| {},
+        )?;
         println!(
-            "BENCH spawn_ms={} total_ms={}",
-            spawn.elapsed().as_millis(),
+            "BENCH run={run} prepare_ms={}",
             started.elapsed().as_millis()
         );
-        if let Some(seconds) = value("--window") {
-            let wait = std::time::Duration::from_secs(seconds.parse()?);
-            match window.recv_timeout(wait) {
-                Ok(launch::GameEvent::WindowReady) => println!(
-                    "BENCH window_ms={} play_to_window_ms={}",
-                    spawn.elapsed().as_millis(),
-                    started.elapsed().as_millis()
-                ),
-                Ok(event) => println!("BENCH window=none ({event:?})"),
-                Err(_) => println!("BENCH window=none (timeout)"),
-            }
+        if let Some(i) = args.iter().position(|a| a == "--command-out") {
+            let out = args.get(i + 1).ok_or("--command-out needs a file")?;
+            let mut command = vec![plan.java.display().to_string()];
+            command.extend(plan.args.iter().cloned());
+            std::fs::write(out, serde_json::to_string(&command)?)?;
+            println!("BENCH game_dir={}", plan.game_dir.display());
         }
-        // The game-to-title time is measured separately; this covers only Play-to-process work.
-        game.terminate();
+        if flag("--spawn") {
+            let spawn = Instant::now();
+            let (seen, window) = std::sync::mpsc::channel();
+            let game = launch::spawn(&plan, move |event| {
+                if matches!(
+                    event,
+                    launch::GameEvent::WindowReady | launch::GameEvent::Exited { .. }
+                ) {
+                    let _ = seen.send(event);
+                }
+            })?;
+            println!(
+                "BENCH spawn_ms={} total_ms={}",
+                spawn.elapsed().as_millis(),
+                started.elapsed().as_millis()
+            );
+            if let Some(seconds) = value("--window") {
+                let wait = std::time::Duration::from_secs(seconds.parse()?);
+                match window.recv_timeout(wait) {
+                    Ok(launch::GameEvent::WindowReady) => println!(
+                        "BENCH window_ms={} play_to_window_ms={}",
+                        spawn.elapsed().as_millis(),
+                        started.elapsed().as_millis()
+                    ),
+                    Ok(event) => println!("BENCH window=none ({event:?})"),
+                    Err(_) => println!("BENCH window=none (timeout)"),
+                }
+            }
+            // The game-to-title time is measured separately; this covers only Play-to-process work.
+            game.terminate();
+        }
     }
     // A launcher keeps running while music and other languages download and the assets are
     // noted as checked; the next launch of a bench that left before that would check them all again.
