@@ -884,7 +884,19 @@
   "mods.capture": "Przechwytywanie",
   "mods.panorama_key": "Klawisz przechwytywania",
   "mods.panorama_key_hint": "Także w Sterowaniu w sekcji Arctic",
-  "mods.panorama_note": "Zapisuje sześć obrazów twojego otoczenia w kolejności używanej przez ekran tytułowy. Działa tylko w świecie bez otwartego menu, więc naciśnij klawisz w grze.",
+  "mods.panorama_note": "Zapisuje sześć obrazów twojego otoczenia w kolejności używanej przez ekran tytułowy.",
   "mods.panorama_saved": "Zapisane panoramy",
-  "mods.panorama_folder": "Panoramy"
+  "mods.panorama_folder": "Panoramy",
+  "mods.panorama_title_background": "Tło ekranu tytułowego",
+  "mods.panorama_none_yet": "Brak panoram: najpierw zrób jedną w świecie.",
+  "mods.panorama_usual_background": "Zwykłe",
+  "mods.panorama_background": "Tło",
+  "mods.panorama_background_note": "Ekran tytułowy obraca twoją panoramę tak, jak gra obraca swoją.",
+  "mods.panorama_video": "Wideo",
+  "mods.panorama_export": "Eksportuj",
+  "mods.panorama_video_note": "Otwiera {0} w Arctic Launcher, gotowe do zapisania jako MP4.",
+  "mods.panorama_video_needs_launcher": "Filmy tworzy Arctic Launcher: uruchom z niego grę, aby wyeksportować film.",
+  "mods.panorama_opened_in_launcher": "{0} jest otwarta w Arctic Launcher, gotowa do eksportu.",
+  "mods.panorama_launcher_failed": "Arctic Launcher nie odpowiedział: {0}",
+  "mods.panorama_note_world": "Działa tylko w świecie bez otwartego menu, więc naciśnij klawisz w grze."
 }

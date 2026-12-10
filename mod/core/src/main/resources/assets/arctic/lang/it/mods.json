@@ -884,7 +884,19 @@
   "mods.capture": "Cattura",
   "mods.panorama_key": "Tasto di cattura",
   "mods.panorama_key_hint": "Anche in Controlli, sotto Arctic",
-  "mods.panorama_note": "Salva sei immagini di ciò che ti circonda, nell'ordine usato dalla schermata del titolo. Funziona solo in un mondo senza menu aperti, quindi premi il tasto in gioco.",
+  "mods.panorama_note": "Salva sei immagini di ciò che ti circonda, nell'ordine usato dalla schermata del titolo.",
   "mods.panorama_saved": "Panorami salvati",
-  "mods.panorama_folder": "Panorami"
+  "mods.panorama_folder": "Panorami",
+  "mods.panorama_title_background": "Sfondo della schermata iniziale",
+  "mods.panorama_none_yet": "Ancora nessun panorama: catturane uno in un mondo.",
+  "mods.panorama_usual_background": "Solito",
+  "mods.panorama_background": "Sfondo",
+  "mods.panorama_background_note": "La schermata iniziale fa girare il tuo panorama come il gioco fa girare il suo.",
+  "mods.panorama_video": "Video",
+  "mods.panorama_export": "Esporta",
+  "mods.panorama_video_note": "Apre {0} in Arctic Launcher, pronto da salvare come MP4.",
+  "mods.panorama_video_needs_launcher": "I video li crea Arctic Launcher: avvia il gioco da lì per esportarne uno.",
+  "mods.panorama_opened_in_launcher": "{0} è aperto in Arctic Launcher, pronto da esportare.",
+  "mods.panorama_launcher_failed": "Arctic Launcher non ha risposto: {0}",
+  "mods.panorama_note_world": "Funziona solo in un mondo senza menu aperti, quindi premi il tasto in gioco."
 }

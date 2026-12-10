@@ -884,7 +884,19 @@
   "mods.capture": "Съёмка",
   "mods.panorama_key": "Клавиша съёмки",
   "mods.panorama_key_hint": "Также в «Управлении», в разделе Arctic",
-  "mods.panorama_note": "Сохраняет шесть изображений окружения в порядке, который использует экран заголовка. Работает только в мире без открытого меню, поэтому нажмите клавишу прямо в игре.",
+  "mods.panorama_note": "Сохраняет шесть изображений окружения в порядке, который использует экран заголовка.",
   "mods.panorama_saved": "Сохранённые панорамы",
-  "mods.panorama_folder": "Панорамы"
+  "mods.panorama_folder": "Панорамы",
+  "mods.panorama_title_background": "Фон главного экрана",
+  "mods.panorama_none_yet": "Панорам пока нет: сначала снимите одну в мире.",
+  "mods.panorama_usual_background": "Обычный",
+  "mods.panorama_background": "Фон",
+  "mods.panorama_background_note": "Главный экран вращает вашу панораму так же, как игра вращает свою.",
+  "mods.panorama_video": "Видео",
+  "mods.panorama_export": "Экспорт",
+  "mods.panorama_video_note": "Открывает {0} в Arctic Launcher, чтобы сохранить как MP4.",
+  "mods.panorama_video_needs_launcher": "Видео делает Arctic Launcher: запустите игру из него, чтобы экспортировать.",
+  "mods.panorama_opened_in_launcher": "{0} открыта в Arctic Launcher, можно экспортировать.",
+  "mods.panorama_launcher_failed": "Arctic Launcher не ответил: {0}",
+  "mods.panorama_note_world": "Работает только в мире без открытого меню, поэтому нажмите клавишу прямо в игре."
 }

@@ -214,6 +214,42 @@ final class SelfTest {
 			HotbarScrollCheck.start();
 			return;
 		}
+		if ("panorama".equals(System.getProperty("arctic.selftest"))) {
+			// A captured panorama behind the title screen (config titlePanorama), the Panorama card, then the usual background.
+			long[] at = {14};
+			java.util.function.BiConsumer<Long, Runnable> step = (secs, r) ->
+					TIMER.schedule(() -> Minecraft.getInstance().execute(r), secs, TimeUnit.SECONDS);
+			step.accept(at[0], () -> {
+				ArcticMod.LOG.info("panoramatest: chosen {} showing {}", com.arcticlauncher.client.feature.TitlePanorama.chosen(),
+						com.arcticlauncher.client.feature.TitlePanorama.showing());
+				shot("panorama-title-a");
+			});
+			step.accept(at[0] + 5, () -> shot("panorama-title-b"));
+			step.accept(at[0] + 7, () -> {
+				Menus.select("panorama");
+				Compat.setScreen(null);
+				ArcticClient.platform().openPage(Menus.selected());
+			});
+			step.accept(at[0] + 12, () -> shot("panorama-card"));
+			step.accept(at[0] + 14, () -> {
+				// The card's "Export" (only shown when the game came from the launcher): asks the launcher's bridge.
+				if (com.arcticlauncher.client.feature.TitlePanorama.launcherReachable()) {
+					ArcticMod.LOG.info("panoramatest: asking the launcher to export {}", com.arcticlauncher.client.feature.TitlePanorama.chosen());
+					com.arcticlauncher.client.feature.TitlePanorama.exportInLauncher(com.arcticlauncher.client.feature.TitlePanorama.chosen());
+				}
+				com.arcticlauncher.client.feature.TitlePanorama.reset();
+				Compat.setScreen(new net.minecraft.client.gui.screens.TitleScreen());
+			});
+			step.accept(at[0] + 19, () -> {
+				ArcticMod.LOG.info("panoramatest: after reset showing {}", com.arcticlauncher.client.feature.TitlePanorama.showing());
+				shot("panorama-title-reset");
+			});
+			step.accept(at[0] + 22, () -> {
+				ArcticMod.LOG.info("panoramatest: done");
+				Minecraft.getInstance().stop();
+			});
+			return;
+		}
 		if ("cosmetics".equals(System.getProperty("arctic.selftest"))) {
 			// The Cosmetics screen from the title screen (no world): each tab, then with things worn.
 			final String[] tabs = System.getProperty("arctic.selftest.tabs", "skins,capes,head,back,legacy").split(",");

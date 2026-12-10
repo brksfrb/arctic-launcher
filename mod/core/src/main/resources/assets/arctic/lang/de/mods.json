@@ -884,7 +884,19 @@
   "mods.capture": "Aufnahme",
   "mods.panorama_key": "Aufnahmetaste",
   "mods.panorama_key_hint": "Auch unter Steuerung bei Arctic",
-  "mods.panorama_note": "Speichert sechs Bilder deiner Umgebung in der Reihenfolge, die der Titelbildschirm verwendet. Das geht nur in einer Welt ohne geöffnetes Menü, also drücke die Taste im Spiel.",
+  "mods.panorama_note": "Speichert sechs Bilder deiner Umgebung in der Reihenfolge, die der Titelbildschirm verwendet.",
   "mods.panorama_saved": "Gespeicherte Panoramen",
-  "mods.panorama_folder": "Panoramen"
+  "mods.panorama_folder": "Panoramen",
+  "mods.panorama_title_background": "Titelbildschirm-Hintergrund",
+  "mods.panorama_none_yet": "Noch keine Panoramen: Nimm zuerst eines in einer Welt auf.",
+  "mods.panorama_usual_background": "Standard",
+  "mods.panorama_background": "Hintergrund",
+  "mods.panorama_background_note": "Der Titelbildschirm dreht dein Panorama so, wie das Spiel sein eigenes dreht.",
+  "mods.panorama_video": "Video",
+  "mods.panorama_export": "Export",
+  "mods.panorama_video_note": "Öffnet {0} im Arctic Launcher, bereit zum Speichern als MP4.",
+  "mods.panorama_video_needs_launcher": "Videos macht der Arctic Launcher: Starte das Spiel über ihn, um eines zu exportieren.",
+  "mods.panorama_opened_in_launcher": "{0} ist im Arctic Launcher geöffnet und bereit zum Export.",
+  "mods.panorama_launcher_failed": "Der Arctic Launcher hat nicht geantwortet: {0}",
+  "mods.panorama_note_world": "Das geht nur in einer Welt ohne geöffnetes Menü, also drücke die Taste im Spiel."
 }

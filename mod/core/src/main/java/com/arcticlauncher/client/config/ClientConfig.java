@@ -29,6 +29,10 @@ public final class ClientConfig {
 	public String style = "arctic";
 	/** When the launcher's style choice was last applied (its timestamp). */
 	public long styleFromLauncher;
+	/** A captured panorama's folder shown behind the title screen ("" = the style's own background). */
+	public String titlePanorama = "";
+	/** When the launcher's title panorama choice was last applied (its timestamp). */
+	public long titlePanoramaFromLauncher;
 	/** HUD widget id → placement. */
 	public Map<String, HudSlot> hud = new LinkedHashMap<String, HudSlot>();
 	/** Bumped whenever {@link #hud} is replaced or cleared (the HUD keeps its slots looked up until then). Not saved. */
@@ -547,6 +551,9 @@ public final class ClientConfig {
 	}
 
 	private void fillDefaults() {
+		if (titlePanorama == null) {
+			titlePanorama = "";
+		}
 		// A file from before the setting has no value (the field keeps 10); a hand-edited one may be nonsense.
 		durabilityPercent = com.arcticlauncher.client.feature.DurabilityWatch.clampPercent(durabilityPercent);
 		if (durabilityTypes == null) {

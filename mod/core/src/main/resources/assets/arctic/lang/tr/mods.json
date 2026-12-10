@@ -884,7 +884,19 @@
   "mods.capture": "Yakalama",
   "mods.panorama_key": "Yakalama tuşu",
   "mods.panorama_key_hint": "Kontroller'de Arctic altında da var",
-  "mods.panorama_note": "Çevrenin altı görüntüsünü başlık ekranının kullandığı sırayla kaydeder. Yalnızca hiçbir menü açık değilken bir dünyada çalışır, bu yüzden tuşa oyunun içinde bas.",
+  "mods.panorama_note": "Çevrenin altı görüntüsünü başlık ekranının kullandığı sırayla kaydeder.",
   "mods.panorama_saved": "Kaydedilen panoramalar",
-  "mods.panorama_folder": "Panoramalar"
+  "mods.panorama_folder": "Panoramalar",
+  "mods.panorama_title_background": "Başlık ekranı arka planı",
+  "mods.panorama_none_yet": "Henüz panorama yok: önce bir dünyada bir tane çek.",
+  "mods.panorama_usual_background": "Varsayılan",
+  "mods.panorama_background": "Arka plan",
+  "mods.panorama_background_note": "Başlık ekranı panoramanı oyunun kendi panoramasını döndürdüğü gibi döndürür.",
+  "mods.panorama_video": "Video",
+  "mods.panorama_export": "Dışa aktar",
+  "mods.panorama_video_note": "{0} panoramasını Arctic Launcher'da açar, MP4 olarak kaydetmeye hazır.",
+  "mods.panorama_video_needs_launcher": "Videoları Arctic Launcher yapar: dışa aktarmak için oyunu ondan başlat.",
+  "mods.panorama_opened_in_launcher": "{0} Arctic Launcher'da açıldı, dışa aktarmaya hazır.",
+  "mods.panorama_launcher_failed": "Arctic Launcher yanıt vermedi: {0}",
+  "mods.panorama_note_world": "Yalnızca hiçbir menü açık değilken bir dünyada çalışır, bu yüzden tuşa oyunun içinde bas."
 }

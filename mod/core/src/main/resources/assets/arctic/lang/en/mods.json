@@ -884,7 +884,19 @@
   "mods.capture": "Capture",
   "mods.panorama_key": "Capture key",
   "mods.panorama_key_hint": "Also in Controls under Arctic",
-  "mods.panorama_note": "Saves six pictures of what is around you, in the order the title screen uses. It only works in a world with no menu open, so press the key in the game.",
+  "mods.panorama_note": "Saves six pictures of what is around you, in the order the title screen uses.",
   "mods.panorama_saved": "Saved panoramas",
-  "mods.panorama_folder": "Panoramas"
+  "mods.panorama_folder": "Panoramas",
+  "mods.panorama_title_background": "Title screen background",
+  "mods.panorama_none_yet": "No panoramas yet: capture one in a world first.",
+  "mods.panorama_usual_background": "Usual",
+  "mods.panorama_background": "Background",
+  "mods.panorama_background_note": "The title screen spins your panorama the way the game spins its own.",
+  "mods.panorama_video": "Video",
+  "mods.panorama_export": "Export",
+  "mods.panorama_video_note": "Opens {0} in Arctic Launcher, ready to save as an MP4.",
+  "mods.panorama_video_needs_launcher": "Videos are made by Arctic Launcher: start the game from it to export one.",
+  "mods.panorama_opened_in_launcher": "{0} is open in Arctic Launcher, ready to export.",
+  "mods.panorama_launcher_failed": "Arctic Launcher didn't answer: {0}",
+  "mods.panorama_note_world": "It only works in a world with no menu open, so press the key in the game."
 }

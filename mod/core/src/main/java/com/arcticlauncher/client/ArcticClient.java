@@ -80,6 +80,9 @@ public final class ArcticClient {
 		persistentChat = new com.arcticlauncher.client.feature.PersistentChat(p.configDir());
 		persistentChat.readAhead();
 		applyLauncherStyle(session);
+		if (com.arcticlauncher.client.feature.TitlePanorama.fromLauncher(config, session.titlePanorama, session.titlePanoramaSet)) {
+			saveConfig();
+		}
 		applyLauncherProxy(session);
 		waypoints = com.arcticlauncher.client.waypoints.Waypoints.load(p.configDir());
 		timing.step("session + language + settings"); // i18n-ignore: startup log label
@@ -107,6 +110,7 @@ public final class ArcticClient {
 				com.arcticlauncher.client.packs.PackBrowser.Kind.SHADER, shaders);
 		packIcons = new com.arcticlauncher.client.packs.PackIcons(p, session.bridgePort, session.bridgeSecret);
 		screenshotCopy = new com.arcticlauncher.client.feature.ScreenshotCopy(session.bridgePort, session.bridgeSecret);
+		com.arcticlauncher.client.feature.TitlePanorama.bridge(session.bridgePort, session.bridgeSecret);
 		com.arcticlauncher.client.replay.Replays.init(p, session.bridgePort, session.bridgeSecret);
 		com.arcticlauncher.client.together.TogetherLink together =
 				new com.arcticlauncher.client.together.TogetherLink(session.bridgePort, session.bridgeSecret);

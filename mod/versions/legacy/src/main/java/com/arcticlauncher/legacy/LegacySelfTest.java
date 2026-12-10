@@ -38,6 +38,38 @@ final class LegacySelfTest {
 			return;
 		}
 		String mode = System.getProperty("arctic.selftest");
+		if ("panorama".equals(mode)) {
+			// A captured panorama behind the title screen (config titlePanorama), the Panorama card, then the usual background.
+			later(5, () -> {
+				ArcticLegacy.LOG.info("panoramatest: chosen {} showing {}", com.arcticlauncher.client.feature.TitlePanorama.chosen(),
+						com.arcticlauncher.client.feature.TitlePanorama.showing());
+				shot("panorama-title-a");
+			});
+			later(7, () -> shot("panorama-title-b"));
+			later(8, () -> {
+				com.arcticlauncher.client.menu.Menus.select("panorama");
+				ArcticClient.platform().openPage(com.arcticlauncher.client.menu.Menus.selected());
+			});
+			later(10, () -> shot("panorama-card"));
+			later(11, () -> {
+				// The card's "Export" (only shown when the game came from the launcher): asks the launcher's bridge.
+				if (com.arcticlauncher.client.feature.TitlePanorama.launcherReachable()) {
+					ArcticLegacy.LOG.info("panoramatest: asking the launcher to export {}", com.arcticlauncher.client.feature.TitlePanorama.chosen());
+					com.arcticlauncher.client.feature.TitlePanorama.exportInLauncher(com.arcticlauncher.client.feature.TitlePanorama.chosen());
+				}
+				com.arcticlauncher.client.feature.TitlePanorama.reset();
+				MinecraftClient.getInstance().setScreen(new net.minecraft.client.gui.screen.TitleScreen());
+			});
+			later(13, () -> {
+				ArcticLegacy.LOG.info("panoramatest: after reset showing {}", com.arcticlauncher.client.feature.TitlePanorama.showing());
+				shot("panorama-title-reset");
+			});
+			later(14, () -> {
+				ArcticLegacy.LOG.info("panoramatest: done");
+				MinecraftClient.getInstance().scheduleStop();
+			});
+			return;
+		}
 		if ("cosmetics".equals(mode)) {
 			// The Cosmetics screen from the title screen (no world): each tab, then with things worn.
 			final String[] tabs = System.getProperty("arctic.selftest.tabs", "skins,capes,head,back,legacy").split(",");

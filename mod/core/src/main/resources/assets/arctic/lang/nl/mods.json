@@ -884,7 +884,19 @@
   "mods.capture": "Opnemen",
   "mods.panorama_key": "Opnametoets",
   "mods.panorama_key_hint": "Ook bij Besturing onder Arctic",
-  "mods.panorama_note": "Slaat zes afbeeldingen van je omgeving op, in de volgorde die het titelscherm gebruikt. Het werkt alleen in een wereld zonder open menu, dus druk op de toets in het spel.",
+  "mods.panorama_note": "Slaat zes afbeeldingen van je omgeving op, in de volgorde die het titelscherm gebruikt.",
   "mods.panorama_saved": "Opgeslagen panorama's",
-  "mods.panorama_folder": "Panorama's"
+  "mods.panorama_folder": "Panorama's",
+  "mods.panorama_title_background": "Achtergrond titelscherm",
+  "mods.panorama_none_yet": "Nog geen panorama's: leg er eerst een vast in een wereld.",
+  "mods.panorama_usual_background": "Standaard",
+  "mods.panorama_background": "Achtergrond",
+  "mods.panorama_background_note": "Het titelscherm draait je panorama zoals het spel zijn eigen panorama draait.",
+  "mods.panorama_video": "Video",
+  "mods.panorama_export": "Exporteer",
+  "mods.panorama_video_note": "Opent {0} in Arctic Launcher, klaar om als MP4 op te slaan.",
+  "mods.panorama_video_needs_launcher": "Video's worden gemaakt door Arctic Launcher: start het spel vanuit de launcher om er een te exporteren.",
+  "mods.panorama_opened_in_launcher": "{0} is geopend in Arctic Launcher, klaar om te exporteren.",
+  "mods.panorama_launcher_failed": "Arctic Launcher gaf geen antwoord: {0}",
+  "mods.panorama_note_world": "Het werkt alleen in een wereld zonder open menu, dus druk op de toets in het spel."
 }

@@ -1,5 +1,6 @@
 package com.arcticlauncher.client.menu;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,6 +16,7 @@ import com.arcticlauncher.client.feature.KillEffects;
 import com.arcticlauncher.client.feature.DebugStyle;
 import com.arcticlauncher.client.feature.DurabilityWatch;
 import com.arcticlauncher.client.feature.QuickMessages;
+import com.arcticlauncher.client.feature.TitlePanorama;
 import com.arcticlauncher.client.hud.HudWidget;
 import com.arcticlauncher.client.menu.Mod.Category;
 import com.arcticlauncher.client.notice.Notices;
@@ -72,23 +74,89 @@ final class ModCatalog {
 		widgets("mods.hud_group.pvp", "cooldowns");
 	}
 
-	/** The Panorama card: the capture key (set here or in Controls), how to capture, and the folder of saved panoramas. */
+	/** Captures listed in the title background picker (newest first). */
+	private static final int TITLE_CHOICES = 20;
+
+	/**
+	 * The Panorama card: the capture key (set here or in Controls), how to capture, a capture as the title
+	 * screen's background, a video of one (made by Arctic Launcher) and the folder of saved panoramas.
+	 */
 	private static Mod panorama(final Platform p) {
 		String key = p.panoramaKeyBinding();
 		boolean bound = key != null && !com.arcticlauncher.client.ui.KeyButton.UNBOUND.equals(key);
 		String description = bound ? Lang.t("mods.panorama_press_key", p.keyLabel(key)) : Lang.t("mods.panorama_set_a_key");
-		return new Mod("panorama", Lang.t("mods.panorama"), description, "camera", Category.GAMEPLAY,
-				"panorama 360 cube faces title screen background capture screenshot photo")
+		return new Mod("panorama", Lang.t("mods.panorama"), description, "camera", Category.TOOLS,
+				"panorama 360 cube faces title screen background capture screenshot photo video mp4 export")
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.capture"));
 					f.key(Lang.t("mods.panorama_key"), Lang.t("mods.panorama_key_hint"),
 							Form.key(p::panoramaKeyBinding, p::setPanoramaKeyBinding));
 					// Capturing needs a world and no open menu, so there is no button here: press the key in the game.
 					f.note(Lang.t("mods.panorama_note"));
+					f.note(Lang.t("mods.panorama_note_world"));
+					final File root = TitlePanorama.capturesDir();
+					final List<File> captures = TitlePanorama.captures(root);
+					f.section(Lang.t("mods.panorama_title_background"));
+					if (captures.isEmpty()) {
+						f.note(Lang.t("mods.panorama_none_yet"));
+					} else {
+						final List<File> shown = new java.util.ArrayList<File>(captures.subList(0, Math.min(TITLE_CHOICES, captures.size())));
+						File chosen = TitlePanorama.chosen();
+						// A choice from elsewhere (the launcher, another instance) stays listed while it's chosen.
+						if (chosen != null && !containsFolder(shown, chosen)) {
+							shown.add(chosen);
+						}
+						String[] options = new String[shown.size() + 1];
+						options[0] = Lang.t("mods.panorama_usual_background");
+						for (int i = 0; i < shown.size(); i++) {
+							options[i + 1] = shown.get(i).getName();
+						}
+						f.cycle(Lang.t("mods.panorama_background"), options, () -> {
+							File now = TitlePanorama.chosen();
+							return now == null ? 0 : indexOfFolder(shown, now) + 1;
+						}, i -> {
+							if (i == 0) {
+								TitlePanorama.reset();
+							} else {
+								TitlePanorama.set(shown.get(i - 1));
+							}
+						});
+						f.note(Lang.t("mods.panorama_background_note"));
+					}
 					f.section(Lang.t("mods.panorama_saved"));
-					f.action(Lang.t("mods.panorama_folder"), Lang.t("looks.open_folder"),
-							() -> FolderOpener.open(new java.io.File(p.configDir().getAbsoluteFile().getParentFile(), com.arcticlauncher.client.feature.PanoramaCapture.ROOT)));
+					if (!captures.isEmpty()) {
+						// The chosen background, else the newest capture.
+						File chosen = TitlePanorama.chosen();
+						final File video = chosen != null && TitlePanorama.complete(chosen) ? chosen : captures.get(0);
+						if (TitlePanorama.launcherReachable()) {
+							f.actions(Lang.t("mods.panorama_video"), new String[] {Lang.t("mods.panorama_export")},
+									new Runnable[] {() -> TitlePanorama.exportInLauncher(video)});
+							f.note(Lang.t("mods.panorama_video_note", video.getName()));
+						} else {
+							f.note(Lang.t("mods.panorama_video_needs_launcher"));
+						}
+					}
+					// A full-width button: "Open folder" doesn't fit the narrow one in every language.
+					f.actions(Lang.t("mods.panorama_folder"), new String[] {Lang.t("looks.open_folder")}, new Runnable[] {() -> {
+						root.mkdirs();
+						FolderOpener.open(root);
+					}});
 				});
+	}
+
+	/** Index of {@code folder} in {@code list} by path, or -1. */
+	private static int indexOfFolder(List<File> list, File folder) {
+		String path = folder.getAbsolutePath();
+		for (int i = 0; i < list.size(); i++) {
+			if (list.get(i).getAbsolutePath().equals(path)) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	private static boolean containsFolder(List<File> list, File folder) {
+		return indexOfFolder(list, folder) >= 0;
 	}
 
 	private static java.util.List<String> seen() {
