@@ -87,7 +87,7 @@ public final class Menus {
 		return SETTINGS_IDS.contains(id);
 	}
 
-	/** The client's Settings page (Layout, Menu Style, Controls, Connection), whose back arrow returns to {@code from}. */
+	/** The client's Settings page (Layout, Menu Style, Controls), whose back arrow returns to {@code from}. */
 	static Page settingsPage(Page from) {
 		return new TabPage(new SettingsTab(), settings(), from);
 	}
