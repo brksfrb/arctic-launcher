@@ -121,6 +121,9 @@ final class Hooks {
 	 * give every player, the account too, an offline UUID made from the name, which Arctic doesn't
 	 * know for a Microsoft account.
 	 */
+	/** The UUID the account was last seen with in a world, and the one Presence checked in as. */
+	private volatile UUID world;
+	private volatile UUID checkedInAs;
 	private final Set<UUID> selfAliases = java.util.Collections.newSetFromMap(new ConcurrentHashMap<UUID, Boolean>());
 
 	Hooks(Looks looks, String server) {
@@ -144,17 +147,53 @@ final class Hooks {
 	 * UUID (same name, as offline-mode servers give it), else the profile's.
 	 */
 	UUID lookupId(UUID id, String name) {
-		if (self == null || id == null || id.equals(self)) {
+		if (self == null || id == null) {
 			return id;
 		}
-		if (name != null && name.equalsIgnoreCase(selfName)) {
+		boolean mine = id.equals(self) || name != null && name.equalsIgnoreCase(selfName);
+		if (mine) {
+			// The account's UUID in this world: what Presence checks in as.
+			world = id;
+		}
+		if (id.equals(self)) {
+			return id;
+		}
+		if (mine) {
+			if (id.equals(checkedInAs)) {
+				// On Arctic as this UUID: the server knows it (and its look) by exactly this one.
+				return id;
+			}
 			if (selfAliases.size() < 64 && selfAliases.add(id)) {
 				Log.info("this server gives your account the UUID " + id + " (an offline-mode server?); its Arctic look is asked for as "
 						+ self);
 			}
 			return self;
 		}
-		return selfAliases.contains(id) ? self : id;
+		return selfAliases.contains(id) && !id.equals(checkedInAs) ? self : id;
+	}
+
+	/** The UUID the account has in the world it was last seen in (null: not seen yet, or no account known). */
+	UUID worldSelf() {
+		return world;
+	}
+
+	/**
+	 * Arctic was told this account is on Arctic as {@code id}: from now on the server answers {@code arctic: true}
+	 * for that UUID, so the account's name is looked up by it (the look still comes with it).
+	 */
+	void checkedIn(UUID id) {
+		if (id == null || selfName == null) {
+			return;
+		}
+		boolean first = !id.equals(checkedInAs);
+		checkedInAs = id;
+		if (first) {
+			names.put(selfName, id);
+			looks.refresh(id);
+			if (!id.equals(self)) {
+				looks.refresh(self);
+			}
+		}
 	}
 
 	/** Where the game downloads a texture from. */

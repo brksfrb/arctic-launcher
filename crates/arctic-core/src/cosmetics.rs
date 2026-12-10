@@ -1672,6 +1672,30 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
     write_private(&path, &serde_json::to_vec_pretty(&contents)?)
 }
 
+/// Name of the file the agent reads its Arctic sign-in from (in the game's `config` folder).
+pub const AGENT_SESSION_FILE: &str = "arctic-agent-session.json";
+
+/// Contents of the agent's session file: the Arctic server and the sign-in token for it.
+fn agent_session_json(base: &str, token: &str) -> serde_json::Value {
+    serde_json::json!({ "url": base, "token": token })
+}
+
+/// Write the sign-in for ArcticAgent (a game without the Arctic Client) into `game_dir`: it lets the agent
+/// tell Arctic this player is on Arctic, which is what makes the badge show. The agent deletes the file once
+/// it has read it; like the Arctic Client's session file it is private to this user.
+pub fn write_agent_session(game_dir: &Path, base: &str, token: &str) -> Result<()> {
+    let path = game_dir.join("config").join(AGENT_SESSION_FILE);
+    write_private(
+        &path,
+        &serde_json::to_vec(&agent_session_json(base, token))?,
+    )
+}
+
+/// Remove a session file left by an earlier launch that never read it (the game never started the agent).
+pub fn clear_agent_session(game_dir: &Path) {
+    let _ = std::fs::remove_file(game_dir.join("config").join(AGENT_SESSION_FILE));
+}
+
 /// Write `bytes` to `path` for this user only (the session file holds the Arctic token, the proxy password
 /// and the bridge secret): through a temporary file, with no `.bak` of the previous contents, and without
 /// group or other access on Unix. The Arctic Client deletes the file once it has read it.
@@ -1830,6 +1854,30 @@ mod tests {
         assert_eq!(entry.expires, 0);
         assert_eq!(entry.key.as_deref(), Some("ab".repeat(32).as_str()));
         assert_eq!(entry.recovery.as_deref(), Some("abcd-efgh-ijkl-mnop"));
+    }
+
+    #[test]
+    fn the_agents_sign_in_is_written_privately_and_cleared() {
+        let game = tempfile::tempdir().unwrap();
+        super::write_agent_session(game.path(), "https://cosmetics.example", "tok-123456789")
+            .unwrap();
+        let path = game.path().join("config").join(super::AGENT_SESSION_FILE);
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["url"], "https://cosmetics.example");
+        assert_eq!(json["token"], "tok-123456789");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o077,
+                0
+            );
+        }
+        super::clear_agent_session(game.path());
+        assert!(!path.exists());
+        // Nothing to clear is fine.
+        super::clear_agent_session(game.path());
     }
 
     #[test]

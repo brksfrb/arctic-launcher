@@ -936,6 +936,17 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     }
     // The Arctic sign-in (a network round trip) runs while the game files are checked.
     let session = share_session.then(|| start_cosmetics_session(req, game_dir));
+    // A game that gets ArcticAgent instead of the Arctic Client is signed in to Arctic too, so the agent
+    // can say the player is on Arctic (without that the server never lets the badge show). Not waited for:
+    // the agent picks the token up when it lands.
+    crate::cosmetics::clear_agent_session(game_dir);
+    if !share_session
+        && !req.instance.starts_pure_vanilla()
+        && req.settings.arctic_looks_elsewhere
+        && !crate::arctic_agent::client_installed(game_dir)
+    {
+        start_agent_session(req, game_dir);
+    }
     let mut installation = match installed {
         Some(vanilla) => vanilla,
         None => install_with_repair(
@@ -1420,6 +1431,32 @@ fn start_cosmetics_session(req: &LaunchRequest, game_dir: &Path) -> std::sync::m
         let _ = done.send(());
     });
     finished
+}
+
+/// Sign in to Arctic on a thread of its own and leave the token for ArcticAgent (see
+/// [`crate::cosmetics::write_agent_session`]). Best effort: without it the game starts and the agent just
+/// can't say the player is on Arctic.
+fn start_agent_session(req: &LaunchRequest, game_dir: &Path) {
+    let dirs = req.dirs.clone();
+    let account = req.account.clone();
+    let game_dir = game_dir.to_path_buf();
+    let offline = crate::net::offline::context();
+    std::thread::spawn(move || {
+        let _offline = offline.enter();
+        if crate::net::offline::is_offline() {
+            log::info!("Arctic sign-in for the agent skipped: offline");
+            return;
+        }
+        let base = crate::cosmetics::base_url();
+        match crate::cosmetics::token_for(&dirs, &base, &account) {
+            Ok(token) => {
+                if let Err(e) = crate::cosmetics::write_agent_session(&game_dir, &base, &token) {
+                    log::warn!("arctic agent session file: {e}");
+                }
+            }
+            Err(e) => log::info!("Arctic sign-in for the agent unavailable: {e}"),
+        }
+    });
 }
 
 /// Tell the Arctic mod its menu style and let it publish looks as this
