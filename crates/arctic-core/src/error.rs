@@ -41,6 +41,9 @@ pub enum Error {
     #[error("your Microsoft login expired, sign in again")]
     ReauthRequired,
 
+    #[error("the Arctic account session has ended")]
+    ArcticSignedOut,
+
     #[error("{0}")]
     NotConfigured(String),
 

@@ -100,7 +100,10 @@ pub(crate) struct ModMalwareWarning {
 
 pub enum Event {
     /// The Arctic account's background work (sign-in, changes, sync).
-    Arctic(crate::arctic_tasks::ArcticEvent),
+    Arctic(
+        arctic_core::arctic_account::Generation,
+        crate::arctic_tasks::ArcticEvent,
+    ),
     /// A file dialog never appeared (no desktop portal or zenity on Linux).
     PickerMissing,
     /// A launch starts without internet, from the files already saved.
@@ -280,7 +283,12 @@ pub enum Event {
     /// The address typed into "Direct join" answered (or not).
     DirectPing(String, Outcome<arctic_core::servers::Status>),
     /// Profile and friends (refresh).
-    Friends(Outcome<crate::friend_tasks::FriendsView>),
+    Friends {
+        generation: arctic_core::arctic_account::Generation,
+        account_id: String,
+        arctic_id: Option<String>,
+        result: Outcome<crate::friend_tasks::FriendsView>,
+    },
     /// A friends action finished (what to say, or empty).
     FriendDone(Outcome<String>),
     FriendInvited(
@@ -312,6 +320,7 @@ pub enum Event {
     /// The game asked to add an account (show the sign-in).
     AddAccountFromGame,
     /// The game asked to add an offline account with this name.
+    #[cfg(feature = "offline-accounts")]
     AddOfflineFromGame(String),
     /// The game asked to remove this account (it confirmed with the player first).
     RemoveAccountFromGame(String),
@@ -391,6 +400,8 @@ pub struct Tasks {
     bridge: Option<Arc<arctic_core::bridge::BridgeInfo>>,
     content_lock: Arc<Mutex<()>>,
     account_refreshes: Arc<Mutex<AccountRefreshes>>,
+    pub(crate) arctic_generation: arctic_core::arctic_account::Generation,
+    pub(crate) sync_generation: arctic_core::arctic_account::Generation,
 }
 
 /// How a game starts beyond its instance: which copy it is, and where it
@@ -425,11 +436,17 @@ impl Tasks {
             bridge: None,
             content_lock: Arc::default(),
             account_refreshes: Arc::default(),
+            arctic_generation: Default::default(),
+            sync_generation: Default::default(),
         }
     }
 
     /// Same channel, different data folders (after a profile switch).
     pub fn with_dirs(&self, dirs: DataDirs) -> Self {
+        let mut arctic_generation = self.arctic_generation.clone();
+        arctic_generation.advance();
+        let mut sync_generation = self.sync_generation.clone();
+        sync_generation.advance();
         Self {
             tx: self.tx.clone(),
             ctx: self.ctx.clone(),
@@ -437,6 +454,8 @@ impl Tasks {
             bridge: self.bridge.clone(),
             content_lock: Arc::clone(&self.content_lock),
             account_refreshes: Arc::clone(&self.account_refreshes),
+            arctic_generation,
+            sync_generation,
         }
     }
 

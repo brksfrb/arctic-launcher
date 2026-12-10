@@ -957,7 +957,8 @@ fn held() -> std::sync::MutexGuard<'static, ()> {
 
 /// Sessions of this run, by server and account. Where the secret key file can't be written a token can't
 /// be saved, so the one just signed in is kept here and the next request doesn't sign in again.
-type Sessions = HashMap<(String, String), (String, u64)>;
+type SessionKey = (String, String, Option<[u8; 32]>);
+type Sessions = HashMap<SessionKey, (String, u64)>;
 
 fn sessions() -> std::sync::MutexGuard<'static, Sessions> {
     static SESSIONS: std::sync::OnceLock<std::sync::Mutex<Sessions>> = std::sync::OnceLock::new();
@@ -976,7 +977,8 @@ fn session_id(account: &Account) -> &str {
 /// Throw away the session for `account` (the server refused it): the next [`token_for`] signs in again.
 pub fn forget_token(dirs: &DataDirs, base: &str, account: &Account) {
     let _held = held();
-    sessions().remove(&(base.to_owned(), session_id(account).to_owned()));
+    let id = session_id(account);
+    sessions().retain(|(server, cached_id, _), _| server != base || cached_id != id);
     let path = credentials_path(dirs);
     if let Ok(Some(mut creds)) = load_json::<Credentials>(&path)
         && let Some(entry) = creds.accounts.get_mut(session_id(account))
@@ -995,13 +997,16 @@ pub fn forget_token(dirs: &DataDirs, base: &str, account: &Account) {
 /// ids there), in memory and in `cosmetics.json`. Keys and recovery codes stay.
 pub fn forget_arctic_tokens(dirs: &DataDirs, base: &str, ids: &[String]) {
     let _held = held();
-    sessions().retain(|(_, id), _| !ids.contains(id));
+    sessions().retain(|(server, id, _), _| server != base || !ids.contains(id));
     let path = credentials_path(dirs);
     if let Ok(Some(mut creds)) = load_json::<Credentials>(&path) {
         // Like forget_token: the session goes, the key and recovery code (which claim the name) stay.
         let mut changed = false;
         for (id, entry) in creds.accounts.iter_mut() {
-            if ids.contains(id) && (entry.token.is_some() || entry.expires != 0) {
+            if entry.server == base
+                && ids.contains(id)
+                && (entry.token.is_some() || entry.expires != 0)
+            {
                 entry.token = None;
                 entry.expires = 0;
                 changed = true;
@@ -1019,7 +1024,7 @@ pub fn forget_arctic_tokens(dirs: &DataDirs, base: &str, ids: &[String]) {
 /// The server refused the session itself (not the request).
 pub fn refused(error: &Error) -> bool {
     match error {
-        Error::Auth(_) => true,
+        Error::Auth(_) | Error::ArcticSignedOut => true,
         Error::Http(text) => text.contains("status: 401") || text.contains("status: 403"),
         _ => false,
     }
@@ -1056,15 +1061,31 @@ pub fn with_session<T>(
 
 /// A session token for `account`, reusing a stored one while it's valid.
 pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<String> {
-    if account.guest {
+    if !account.on_arctic() {
         return Err(Error::Other(GUEST.into()));
     }
     let _held = held();
+    #[cfg(any(feature = "offline-accounts", test))]
+    if !account.is_microsoft()
+        && account.arctic.is_none()
+        && crate::arctic_account::legacy_name_moved(dirs, base, &account.uuid)
+    {
+        return Err(Error::Auth(
+            "this name has moved into an Arctic account".into(),
+        ));
+    }
     let who = format!("{base}|{}", session_id(account));
     if let Some(message) = cooling_down(&who) {
         return Err(Error::Other(message));
     }
-    match token_for_locked(dirs, base, account) {
+    #[cfg(any(feature = "offline-accounts", test))]
+    let result = match &account.arctic {
+        Some(id) => identity_token_for_locked(dirs, base, id),
+        None => token_for_locked(dirs, base, account),
+    };
+    #[cfg(not(any(feature = "offline-accounts", test)))]
+    let result = token_for_locked(dirs, base, account);
+    match result {
         Ok(token) => {
             forget_failure(&who);
             Ok(token)
@@ -1074,6 +1095,30 @@ pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<Strin
             Err(e)
         }
     }
+}
+
+#[cfg(any(feature = "offline-accounts", test))]
+fn identity_token_for_locked(dirs: &DataDirs, base: &str, id: &str) -> Result<String> {
+    use crate::arctic_account::{identity_bearer, identity_session};
+    use sha2::{Digest, Sha256};
+
+    let bearer = identity_bearer(dirs, base, id)?;
+    let key = (
+        base.to_owned(),
+        id.to_owned(),
+        Some(Sha256::digest(bearer.as_bytes()).into()),
+    );
+    if let Some((token, expires)) = sessions().get(&key)
+        && *expires > now_secs() + TOKEN_MARGIN_SECS
+    {
+        return Ok(token.clone());
+    }
+    let (token, expires) = identity_session(dirs, base, id, &bearer)?;
+    if *identity_bearer(dirs, base, id)? != *bearer {
+        return Err(Error::ArcticSignedOut);
+    }
+    sessions().insert(key, (token.clone(), expires));
+    Ok(token)
 }
 
 /// What a guest name gets instead of a session: it never signs in anywhere.
@@ -1143,7 +1188,7 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
     {
         return Ok(token.clone());
     }
-    let session_key = (base.to_owned(), session_id(account).to_owned());
+    let session_key = (base.to_owned(), session_id(account).to_owned(), None);
     if let Some((token, expires)) = sessions().get(&session_key)
         && *expires > now_secs() + TOKEN_MARGIN_SECS
     {
@@ -1166,16 +1211,6 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
             &account.username,
         )
         .inspect_err(|e| log::warn!("Arctic sign-in for {} failed: {e}", account.username))?,
-        // A name inside an Arctic account: the account's session vouches for it, no key involved.
-        #[cfg(any(feature = "offline-accounts", test))]
-        AccountKind::Offline if account.arctic.is_some() => {
-            let id = account.arctic.as_deref().unwrap_or_default();
-            let (token, expires) = crate::arctic_account::identity_session(dirs, base, id)
-                .inspect_err(|e| {
-                    log::warn!("Arctic sign-in for {} failed: {e}", account.username)
-                })?;
-            Session { token, expires }
-        }
         #[cfg(any(feature = "offline-accounts", test))]
         AccountKind::Offline => {
             let key = usable_key(dirs, &account.uuid, &account.username, entry)?;

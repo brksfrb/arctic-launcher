@@ -221,6 +221,7 @@ impl bridge::Accounts for AppAccounts {
         Ok(())
     }
 
+    #[cfg(feature = "offline-accounts")]
     fn add_offline(&self, name: &str) -> arctic_core::Result<()> {
         // Same rule as the launcher's own "Add offline account".
         arctic_core::auth::offline::validate_username(name.trim())?;
@@ -238,8 +239,15 @@ impl bridge::Accounts for AppAccounts {
 
     fn remove(&self, id: &str) -> arctic_core::Result<()> {
         let shared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if !shared.accounts.iter().any(|a| a.id == id) {
-            return Err(arctic_core::Error::Other("no such account".into()));
+        let account = shared
+            .accounts
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or_else(|| arctic_core::Error::Other("no such account".into()))?;
+        if account.arctic.is_some() {
+            return Err(arctic_core::Error::Other(
+                crate::t!("accounts.manage_names_in_launcher").into(),
+            ));
         }
         shared
             .tasks

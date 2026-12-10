@@ -156,7 +156,7 @@ pub struct ArcticApp {
     /// Tabs left behind, for the mouse's back button.
     tab_history: Vec<Tab>,
     pub(crate) settings: Settings,
-    saved_settings: Settings,
+    pub(crate) saved_settings: Settings,
     /// Saved proxy settings (the Network section edits a draft of them).
     pub(crate) proxy: arctic_core::proxy::ProxySettings,
     pub(crate) network: crate::ui::NetworkUi,
@@ -539,7 +539,13 @@ impl ArcticApp {
         self.settings = data.settings;
         crate::i18n::set_language(&self.settings.language);
         self.accounts = data.accounts;
-        self.arctic = crate::ui::ArcticUi::load(&self.dirs);
+        self.arctic = crate::ui::ArcticUi::load(&self.dirs, self.accounts.active());
+        self.remove_confirm = None;
+        if let Some(info) = self.arctic.info.clone() {
+            self.arctic_take_names(&info);
+        } else if self.accounts.release_arctic(|_| false) {
+            self.save_accounts();
+        }
         self.instance = data.instance;
         self.custom_instances = data.custom_instances;
         self.faces = data.faces;
@@ -665,7 +671,8 @@ impl ArcticApp {
             .unwrap_or_else(avatar::default_face)
     }
 
-    pub(crate) fn save_accounts(&mut self) {
+    pub(crate) fn save_accounts(&mut self) -> bool {
+        self.arctic_update_sync_owner();
         self.bridge.update(&self.accounts, &self.tasks);
         if let Err(e) = self.accounts.save(&self.dirs) {
             self.toasts.push(
@@ -673,7 +680,9 @@ impl ArcticApp {
                 t!("tasks.could_not_save_accounts"),
                 e.to_string(),
             );
+            return false;
         }
+        true
     }
 
     fn update_profile_accounts(
@@ -1157,6 +1166,7 @@ impl ArcticApp {
                 && let Some(id) = self.accounts.find(query).map(|a| a.id.clone())
             {
                 self.accounts.set_active(&id);
+                self.arctic_update_sync_owner();
             }
             if let Some(request) = opts.launch_request() {
                 self.pending_launch = Some(request);
@@ -1474,8 +1484,25 @@ impl ArcticApp {
             Event::ServerStatus(request, address, status) => {
                 self.on_server_status(ctx, request, address, status)
             }
-            Event::Arctic(event) => self.on_arctic(event, ctx),
-            Event::Friends(result) => self.on_friends(result),
+            Event::Arctic(generation, event) => {
+                if generation.is_current() {
+                    self.on_arctic(generation, event, ctx);
+                }
+            }
+            Event::Friends {
+                generation,
+                account_id,
+                arctic_id,
+                result,
+            } => {
+                if generation.is_current()
+                    && self.accounts.active().is_some_and(|active| {
+                        active.id == account_id && active.arctic == arctic_id && active.on_arctic()
+                    })
+                {
+                    self.on_friends(result);
+                }
+            }
             Event::FriendDone(result) => self.on_friend_done(result),
             Event::FriendInvited(account, friend, to, result) => {
                 self.on_friend_invited(account, friend, to, result)
@@ -1512,20 +1539,17 @@ impl ArcticApp {
                 self.login_from_game = true;
                 self.bridge.set_login_status("waiting", None, None);
             }
+            #[cfg(feature = "offline-accounts")]
             Event::AddOfflineFromGame(name) => {
                 // Outside an Arctic account a new offline name is a guest.
                 if let Ok(account) = arctic_core::auth::offline::guest(&name) {
-                    self.toasts.push(
-                        Kind::Success,
-                        tf!("tasks.added", username = account.username),
-                        "Guest, from the game",
-                    );
-                    self.accounts.upsert(account);
-                    self.save_accounts();
+                    self.add_guest(account);
                 }
             }
             Event::RemoveAccountFromGame(id) => {
-                if let Some(account) = self.accounts.accounts.iter().find(|a| a.id == id) {
+                if let Some(account) = self.accounts.accounts.iter().find(|a| a.id == id)
+                    && account.arctic.is_none()
+                {
                     self.toasts.push(
                         Kind::Info,
                         tf!("play.removed", username = account.username),
