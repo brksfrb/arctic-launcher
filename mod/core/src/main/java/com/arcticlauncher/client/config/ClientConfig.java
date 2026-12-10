@@ -461,6 +461,8 @@ public final class ClientConfig {
 	public boolean deathNotice = true;
 	/** New screenshots go straight onto the clipboard. */
 	public boolean copyScreenshots;
+	/** Saved screenshots get Open / Copy / Folder / Delete buttons in the chat (off: the game's own message). */
+	public boolean screenshotButtons = true;
 	/** The HUD style preset last applied to every widget (see HudStyles). */
 	public String hudStyle = "clean";
 	/** Waypoints drawn where they are in the world (not just on the Compass). */

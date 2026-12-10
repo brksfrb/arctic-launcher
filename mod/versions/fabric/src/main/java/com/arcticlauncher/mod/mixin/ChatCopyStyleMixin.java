@@ -75,16 +75,26 @@ abstract class ChatCopyStyleMixin implements ChatCopy.Tagged {
 	@Inject(method = "getHoverEvent", at = @At("HEAD"), cancellable = true)
 	private void arctic$hover(CallbackInfoReturnable<net.minecraft.network.chat.HoverEvent> cir) {
 		ChatCopy.Data data = arctic$copyData();
+		if (data != null && data.hover != null) {
+			// A chat button (the screenshot line): its own tooltip.
+			cir.setReturnValue(arctic$tip(data.hover));
+			return;
+		}
 		if (data == null || !data.target) return;
 		if (!ChatCopy.enabled()) {
 			cir.setReturnValue(null);
 			return;
 		}
+		cir.setReturnValue(arctic$tip(Lang.t("platform.click_to_copy")));
+	}
+
+	@Unique
+	private static net.minecraft.network.chat.HoverEvent arctic$tip(String text) {
 		//#if MC >= 1.21.5
-		cir.setReturnValue(new net.minecraft.network.chat.HoverEvent.ShowText(com.arcticlauncher.mod.Compat.literal(Lang.t("platform.click_to_copy"))));
+		return new net.minecraft.network.chat.HoverEvent.ShowText(com.arcticlauncher.mod.Compat.literal(text));
 		//#else
-		cir.setReturnValue(new net.minecraft.network.chat.HoverEvent(net.minecraft.network.chat.HoverEvent.Action.SHOW_TEXT,
-				com.arcticlauncher.mod.Compat.literal(Lang.t("platform.click_to_copy"))));
+		return new net.minecraft.network.chat.HoverEvent(net.minecraft.network.chat.HoverEvent.Action.SHOW_TEXT,
+				com.arcticlauncher.mod.Compat.literal(text));
 		//#endif
 	}
 

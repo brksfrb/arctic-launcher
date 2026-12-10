@@ -124,6 +124,9 @@ public final class PersistentChat {
 
 	public interface Hud {
 		int arctic$historyLimit(int gameLimit);
+
+		/** Wrap every visible line again from the stored messages (one of them changed). */
+		void arctic$rewrap();
 	}
 
 	public PersistentChat(File instanceConfig) {

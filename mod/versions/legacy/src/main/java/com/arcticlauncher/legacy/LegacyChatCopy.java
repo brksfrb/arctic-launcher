@@ -9,7 +9,7 @@ public final class LegacyChatCopy {
 
 	public static boolean click(int button, int x, int y, boolean shift) {
 		net.minecraft.client.MinecraftClient mc = net.minecraft.client.MinecraftClient.getInstance();
-		if (!(mc.currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen) || !ChatCopy.enabled()) {
+		if (!(mc.currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen)) {
 			return false;
 		}
 		Text part = mc.inGameHud.getChatHud().getTextAt(x, y);

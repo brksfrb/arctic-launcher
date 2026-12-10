@@ -199,6 +199,11 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 	@Unique private boolean arctic$fontSeen;
 
 	@Override
+	public void arctic$rewrap() {
+		reset();
+	}
+
+	@Override
 	public int arctic$historyLimit(int limit) {
 		com.arcticlauncher.client.config.ClientConfig c = com.arcticlauncher.client.ArcticClient.config();
 		int history = c == null ? limit : PersistentChat.historyLimit(limit,
@@ -274,6 +279,16 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 			}
 		}
 		com.arcticlauncher.client.config.ClientConfig c = com.arcticlauncher.client.ArcticClient.config();
+		if (message instanceof net.minecraft.text.TranslatableText
+				&& "screenshot.success".equals(((net.minecraft.text.TranslatableText) message).getKey())) {
+			// The game's "Saved screenshot as ..." becomes Arctic's line with its buttons.
+			com.arcticlauncher.client.feature.ScreenshotChat.Line shot = com.arcticlauncher.client.feature.ScreenshotChat.replace(source);
+			if (shot != null) {
+				arctic$stacker.reset();
+				Text own = (Text) com.arcticlauncher.client.feature.ScreenshotChat.create(shot);
+				return LegacyHooks.stamped(own, own.asUnformattedString(), new java.util.Date());
+			}
+		}
 		Text base = message;
 		if (c != null && c.chatStack) {
 			int count = arctic$stacker.next(source, c);
