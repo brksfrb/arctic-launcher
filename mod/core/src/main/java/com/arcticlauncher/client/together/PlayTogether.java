@@ -3,10 +3,7 @@ package com.arcticlauncher.client.together;
 import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.NetworkInterface;
-import java.util.Collections;
 import java.util.Enumeration;
-import java.util.HashSet;
-import java.util.Set;
 
 import com.arcticlauncher.client.Lang;
 
@@ -18,10 +15,14 @@ import com.arcticlauncher.client.Lang;
  */
 public final class PlayTogether {
 	/** The launcher marks its announcements with this ending (arctic-share's GUEST_SUFFIX). */
-	public static final String SUFFIX = " · via Arctic";
+	public static final String SUFFIX = " · via Arctic"; // i18n-ignore: protocol marker, matched against the launcher's announcement
 
-	/** Ports the tunnel has been seen on (announced or reported by the launcher). */
-	private static final Set<Integer> PORTS = Collections.synchronizedSet(new HashSet<Integer>());
+	/** The launcher's stand-in name when the host gave none (arctic-share's), matched not shown. */
+	private static final String GENERIC_WORLD = "Friend's world"; // i18n-ignore: protocol marker
+
+	/** The port the tunnel is announced on now (0: none), and the one the launcher last joined on. */
+	private static volatile int announcedPort;
+	private static volatile int joinedPort;
 	private static volatile String lastFriend;
 	private static volatile String lastWorld;
 
@@ -41,16 +42,40 @@ public final class PlayTogether {
 		return m.trim();
 	}
 
-	/** The tunnel was seen on this port (kept to recognise it after it is gone). */
+	/** The tunnel is announced on this port (by this PC). */
 	public static void notePort(int port) {
 		if (port > 0 && port < 65536) {
-			PORTS.add(port);
+			announcedPort = port;
+		}
+	}
+
+	/** The launcher's joined session is on this port; kept after it ends, to recognise the dead tunnel. */
+	public static void noteJoinedPort(int port) {
+		if (port > 0 && port < 65536) {
+			joinedPort = port;
 		}
 	}
 
 	/** A real world was announced on this port: it isn't the tunnel (any more). */
 	public static void forgetPort(int port) {
-		PORTS.remove(port);
+		if (announcedPort == port) {
+			announcedPort = 0;
+		}
+		if (joinedPort == port) {
+			joinedPort = 0;
+		}
+	}
+
+	/** The launcher says nothing is shared or joined: no tunnel is announced now. */
+	public static void noteIdle() {
+		announcedPort = 0;
+	}
+
+	/** Forget every port and name. */
+	public static void reset() {
+		announcedPort = 0;
+		joinedPort = 0;
+		clearNames();
 	}
 
 	/** Who and what the launcher says the joined session is (null: not known). */
@@ -73,7 +98,7 @@ public final class PlayTogether {
 
 	/** The launcher's stand-in when the host had no name to give. */
 	private static boolean isGeneric(String world) {
-		return "Friend's world".equals(world.trim());
+		return GENERIC_WORLD.equals(world.trim());
 	}
 
 	/** The label for the session last reported by the launcher. */
@@ -102,7 +127,7 @@ public final class PlayTogether {
 		} catch (NumberFormatException e) {
 			return false;
 		}
-		return PORTS.contains(port) && isThisMachine(address.substring(0, colon));
+		return port > 0 && (port == announcedPort || port == joinedPort) && isThisMachine(address.substring(0, colon));
 	}
 
 	/** The port part of "host:port", or -1. */

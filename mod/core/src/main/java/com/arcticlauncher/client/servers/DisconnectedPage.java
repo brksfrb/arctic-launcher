@@ -108,11 +108,16 @@ public final class DisconnectedPage extends Page {
 		if (link == null || !link.available()) {
 			return Tunnel.NONE;
 		}
-		if (link.repliedAt() < shownAt) {
-			return System.currentTimeMillis() - shownAt > ASK_MS ? Tunnel.NONE : Tunnel.CHECKING;
+		return tunnelState(link.repliedAt(), shownAt, System.currentTimeMillis(), link.stateName(), link.port(),
+				PlayTogether.portOf(address));
+	}
+
+	/** The tunnel address's state, from what the launcher last answered (pure, for tests). */
+	static Tunnel tunnelState(long repliedAt, long shownAt, long now, String state, int linkPort, int addressPort) {
+		if (repliedAt < shownAt) {
+			return now - shownAt > ASK_MS ? Tunnel.NONE : Tunnel.CHECKING;
 		}
-		boolean joined = "joined".equals(link.stateName());
-		return joined && link.port() == PlayTogether.portOf(address) ? Tunnel.ALIVE : Tunnel.ENDED;
+		return "joined".equals(state) && linkPort == addressPort ? Tunnel.ALIVE : Tunnel.ENDED;
 	}
 
 	/** The session's address on this PC now, or null when the launcher has no joined session. */
@@ -453,8 +458,18 @@ public final class DisconnectedPage extends Page {
 		});
 	}
 
-	private void joinServer() {
+	/** One more try in a row (the count auto-reconnect gives up by). */
+	static void countTry() {
 		tries++;
+	}
+
+	/** Tries in a row so far. */
+	static int tries() {
+		return tries;
+	}
+
+	private void joinServer() {
+		countTry();
 		File gameDir = platform.configDir().getAbsoluteFile().getParentFile();
 		Servers servers = new Servers(platform, gameDir);
 		List<Servers.Entry> saved = servers.load();
