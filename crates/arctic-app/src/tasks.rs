@@ -716,7 +716,7 @@ impl Tasks {
         let log_file = prepared.plan.log_file.clone();
         let java = prepared.plan.java_summary();
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
-        let game = launch::timed("starting Java", || {
+        let game = launch::timed("starting the game process", || {
             prepared.spawn(move |event| {
                 let _ = tx.send(Event::Game(id, event));
                 ctx.request_repaint();
