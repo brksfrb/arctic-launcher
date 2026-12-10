@@ -503,6 +503,11 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public boolean fastLeavesWork() {
+		return true;
+	}
+
+	@Override
 	public boolean oldAnimationsWork() {
 		//#if MC < 1.9
 		return true;
@@ -702,24 +707,70 @@ public final class LegacyPlatform implements Platform {
 		return saved >= 0f && saved <= 1f ? saved : 0f;
 	}
 
+	/** Video Settings' "Use VBOs" as last seen this session (null: not looked at yet). */
+	private Boolean vboSeen;
+
 	/**
-	 * Vertex buffers: off in Minecraft's defaults, many more frames per second on. Switched on once
-	 * (before a world is open, so nothing has to be rebuilt); the player can turn them off again. Not with Polarium.
+	 * Vertex buffers: off in Minecraft's defaults, many more frames per second on. Switched on before a world
+	 * is open (so nothing has to be rebuilt), and switched on again when options.txt lost it: a newer version
+	 * sharing the same options.txt drops the 1.8.9-only useVbo line, which then reads back as off. Only a
+	 * player who turns "Use VBOs" off in Video Settings keeps it off. With a Polarium that draws its region
+	 * batches only from display lists (before its vertex buffer path), they stay off as before.
 	 */
 	private void vboOnce(GameOptions options) {
-		if (ArcticClient.config().legacyVboOn || mc().world != null) {
+		com.arcticlauncher.client.config.ClientConfig config = ArcticClient.config();
+		if (vboSeen != null) {
+			if (vboSeen != options.vbo) {
+				// changed while the game runs: the player's own choice in Video Settings
+				vboSeen = options.vbo;
+				if (config.legacyVboOff == options.vbo) {
+					config.legacyVboOff = !options.vbo;
+					ArcticClient.saveConfig();
+				}
+			}
 			return;
 		}
-		if (FabricLoader.getInstance().isModLoaded("polarium")) {
-			// Polarium draws a region of terrain per call from display lists, which vertex buffers would turn off
+		if (mc().world != null) {
+			vboSeen = options.vbo;
 			return;
 		}
-		ArcticClient.config().legacyVboOn = true;
-		ArcticClient.saveConfig();
+		vboSeen = options.vbo;
+		if (!polariumAllowsVbo()) {
+			return;
+		}
+		if (!config.legacyVboOn) {
+			config.legacyVboOn = true;
+			config.legacyVboOffKnown = true;
+			ArcticClient.saveConfig();
+		} else if (!config.legacyVboOffKnown) {
+			// first start after an older build switched them on once and then left them alone: off is the player's choice
+			config.legacyVboOffKnown = true;
+			config.legacyVboOff = !options.vbo;
+			ArcticClient.saveConfig();
+			if (config.legacyVboOff) {
+				return;
+			}
+		} else if (config.legacyVboOff) {
+			return;
+		}
 		if (!options.vbo) {
 			options.vbo = true;
+			vboSeen = true;
 			options.save();
 			ArcticLegacy.LOG.info("vertex buffers switched on (Video Settings: Use VBOs)");
+		}
+	}
+
+	/** No Polarium, or one whose region batches draw from vertex buffers too. */
+	static boolean polariumAllowsVbo() {
+		if (!FabricLoader.getInstance().isModLoaded("polarium")) {
+			return true;
+		}
+		try {
+			Class.forName("com.arcticlauncher.polarium.legacy.VboRegions", false, LegacyPlatform.class.getClassLoader());
+			return true;
+		} catch (ClassNotFoundException | LinkageError e) {
+			return false;
 		}
 	}
 
