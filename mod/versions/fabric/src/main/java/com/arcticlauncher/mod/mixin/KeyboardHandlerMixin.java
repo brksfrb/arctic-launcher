@@ -8,6 +8,9 @@ import net.minecraft.client.gui.components.EditBox;
 //#if MC >= 1.19.3
 import net.minecraft.client.gui.components.MultiLineEditBox;
 //#endif
+//#if MC >= 1.14
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+//#endif
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.screens.Screen;
@@ -99,19 +102,48 @@ abstract class KeyboardHandlerMixin {
 		return ArcticClient.screenKeyPressed(Input.key(key));
 	}
 
-	/** Screens where Right Shift is typing (or picking a key), not a shortcut. */
+	/**
+	 * Screens where Arctic's hotkeys (the menu key, Ctrl+K) are typing, not shortcuts: chat, signs,
+	 * books, key pickers, inventories (their search and rename boxes), and any screen whose focus,
+	 * however deeply nested, is a text box (server address, world name, command/structure blocks).
+	 */
 	private static boolean typing(Screen screen) {
-		GuiEventListener focused = screen.getFocused();
-		//#if MC >= 1.19.3
-		return focused instanceof EditBox || focused instanceof MultiLineEditBox
-				|| screen instanceof ChatScreen || screen instanceof AbstractSignEditScreen
-				|| screen instanceof BookEditScreen || screen instanceof KeyBindsScreen
-				|| screen instanceof AbstractContainerScreen;
+		if (screen instanceof ChatScreen || screen instanceof BookEditScreen || screen instanceof KeyBindsScreen
+				|| screen instanceof AbstractContainerScreen
+				//#if MC >= 1.19.3
+				|| screen instanceof AbstractSignEditScreen
+				//#else
+				|| screen instanceof SignEditScreen
+				//#endif
+		) {
+			return true;
+		}
+		return textBox(screen.getFocused());
+	}
+
+	/** The focused element is a text box, or a container whose own focus is (checked down the chain). */
+	private static boolean textBox(GuiEventListener focused) {
+		//#if MC >= 1.14
+		for (int depth = 0; focused != null && depth < 16; depth++) {
+			if (isTextBox(focused)) {
+				return true;
+			}
+			if (!(focused instanceof ContainerEventHandler)) {
+				return false;
+			}
+			focused = ((ContainerEventHandler) focused).getFocused();
+		}
+		return false;
 		//#else
-		return focused instanceof EditBox
-				|| screen instanceof ChatScreen || screen instanceof SignEditScreen
-				|| screen instanceof BookEditScreen || screen instanceof KeyBindsScreen
-				|| screen instanceof AbstractContainerScreen;
+		return isTextBox(focused);
+		//#endif
+	}
+
+	private static boolean isTextBox(GuiEventListener l) {
+		//#if MC >= 1.19.3
+		return l instanceof EditBox || l instanceof MultiLineEditBox;
+		//#else
+		return l instanceof EditBox;
 		//#endif
 	}
 }

@@ -80,9 +80,11 @@ class ModsScreenKeysTest {
 	}
 
 	@Test
-	void rightShiftClosesTheMenuAfterSlash() {
+	void rightShiftIsIgnoredWhileTheSearchHasTheKeyboard() {
 		ModsScreen s = searching();
-		assertTrue(s.keyPressed(Keys.MENU, 0));
+		assertTrue(s.keyPressed(Keys.MENU, 0), "swallowed, not passed on");
+		assertEquals(0, count("closePage"), calls.toString());
+		assertTrue(s.keyPressed(Keys.ESCAPE, 0));
 		assertEquals(1, count("closePage"), calls.toString());
 	}
 
