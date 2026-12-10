@@ -268,13 +268,126 @@ class TransformerTest {
 		net.minecraft.fake.StringDecomposer.Collect formatted = new net.minecraft.fake.StringDecomposer.Collect();
 		c.getMethod("iterateFormatted", String.class, int.class, sinkType).invoke(null,
 				ours + "N" + BadgeFont.glyph(1, true) + "x" + BadgeFont.glyph(2, false), 0, formatted);
-		assertEquals(BadgeFont.glyph(1, true) + "Nx", formatted.text.toString(),
-				"§ codes are read, the agent's badge stays, typed ones go");
+		assertEquals(BadgeFont.glyph(1, true) + "N" + " x" + " ", formatted.text.toString(),
+				"§ codes are read, the agent's badge stays, typed ones become spaces (indices stay valid)");
+		net.minecraft.fake.StringDecomposer.Collect skipped = new net.minecraft.fake.StringDecomposer.Collect();
+		c.getMethod("iterateFormatted", String.class, int.class, sinkType).invoke(null, "x" + BadgeFont.glyph(2, false) + "yz", 2, skipped);
+		assertEquals("yz", skipped.text.toString(), "skip is an index into the string as written: still right after a glyph was replaced");
 		assertEquals("x", c.getMethod("other", String.class).invoke(null, "x"), "not a decomposing method: untouched");
 		Agent.stop("test");
 		net.minecraft.fake.StringDecomposer.Collect off = new net.minecraft.fake.StringDecomposer.Collect();
 		c.getMethod("iterateFormatted", String.class, int.class, sinkType).invoke(null, "a" + BadgeFont.glyph(2, false), 0, off);
 		assertEquals("a" + BadgeFont.glyph(2, false), off.text.toString());
+	}
+
+	@Test
+	void theDecomposerHooksOnlyTheMostCommonSinkAndOnlyMethodsThatCompareTheSectionSign() throws Exception {
+		byte[] out = transformer.transform(null, "net/minecraft/fake/MixedDecomposer", null, null,
+				TestSupport.classBytes(net.minecraft.fake.MixedDecomposer.class));
+		assertNotNull(out);
+		Class<?> c = TestSupport.define(net.minecraft.fake.MixedDecomposer.class.getName(), out);
+		Class<?> a = Class.forName(net.minecraft.fake.MixedDecomposer.SinkA.class.getName(), true, c.getClassLoader());
+		Class<?> b = Class.forName(net.minecraft.fake.MixedDecomposer.SinkB.class.getName(), true, c.getClassLoader());
+		String typed = "x" + BadgeFont.glyph(2, false);
+		java.util.List<String> got = new java.util.ArrayList<String>();
+		Object sinkA = java.lang.reflect.Proxy.newProxyInstance(c.getClassLoader(), new Class<?>[] {a}, (p, m, args) -> got.add("A:" + args[0]));
+		Object sinkB = java.lang.reflect.Proxy.newProxyInstance(c.getClassLoader(), new Class<?>[] {b}, (p, m, args) -> got.add("B:" + args[0]));
+		c.getMethod("aFormatted", String.class, int.class, a).invoke(null, typed, 0, sinkA);
+		c.getMethod("bFormatted", String.class, int.class, b).invoke(null, typed, 0, sinkB);
+		c.getMethod("bNumber", String.class, b).invoke(null, typed, sinkB);
+		assertEquals(java.util.Arrays.asList("A:" + typed, "B:x "), got.subList(0, 2), "SinkB has three methods: its § reader is hooked, SinkA's is not");
+		assertEquals("B:" + typed + (char) 167, got.get(2), "a method that only holds 167 is not a § reader");
+	}
+
+	@Test
+	void everyStringEntryPointOfTheFlatFontCleansTypedBadgeCharacters() throws Exception {
+		byte[] out = transformer.transform(null, "net/minecraft/fake/FlatFontFull", null, null,
+				TestSupport.classBytes(net.minecraft.fake.FlatFontFull.class));
+		assertNotNull(out);
+		Class<?> c = TestSupport.define(net.minecraft.fake.FlatFontFull.class.getName(), out);
+		String typed = "hi " + BadgeFont.glyph(0, false) + BadgeFont.glyph(3, true);
+		int n = 0;
+		for (Method m : c.getDeclaredMethods()) {
+			if (m.getParameterTypes().length == 0 || m.getParameterTypes()[0] != String.class) {
+				continue;
+			}
+			Object[] args = new Object[m.getParameterTypes().length];
+			args[0] = typed;
+			for (int i = 1; i < args.length; i++) {
+				Class<?> t = m.getParameterTypes()[i];
+				args[i] = t == boolean.class ? (Object) Boolean.FALSE : t == float.class ? (Object) 0f : t == int.class ? (Object) 0 : null;
+			}
+			Object font = c.getConstructor().newInstance();
+			m.setAccessible(true);
+			if (!java.lang.reflect.Modifier.isPublic(m.getModifiers())) {
+				continue; // reached only through the public ones (draw() calls render())
+			}
+			c.getField("seen").set(font, null);
+			m.invoke(font, args);
+			assertEquals("hi ", c.getField("seen").get(font), m.getName() + " cleans its text");
+			n++;
+		}
+		assertEquals(13, n, "all the public string entry points were checked");
+		assertEquals(0f, c.getMethod("charWidth", char.class).invoke(c.getConstructor().newInstance(), 'x'));
+	}
+
+	@Test
+	void forgesCachedDisplayNameIsMadeAgainWhenTheBadgeBecomesKnown() throws Exception {
+		byte[] out = transformer.transform(null, "net/minecraft/fake/ForgePlayer", null, null, TestSupport.classBytes(net.minecraft.fake.ForgePlayer.class));
+		assertNotNull(out);
+		Class<?> c = TestSupport.define(net.minecraft.fake.ForgePlayer.class.getName(), out);
+		GameProfile late = new GameProfile(UUID.randomUUID(), "Lateborn");
+		source.looks.put(late.getId(), new Looks.Look(TestSupport.SKIN, true, null, true));
+		Object p = c.getConstructor(GameProfile.class).newInstance(late);
+		Method tag = c.getMethod("getDisplayName");
+		java.util.concurrent.Callable<String> shown = () -> ((Component) tag.invoke(p)).text();
+		// First call before the Arctic lookup answered and before the font was read: plain, cached.
+		assertEquals("Lateborn", TestSupport.onThread("Render thread", shown));
+		looks.runOnce(false);
+		assertEquals("Lateborn", TestSupport.onThread("Render thread", shown), "answer known, font not ready: still plain");
+		fontRead(hooks);
+		assertEquals(BadgeFont.prefix(0, false) + "Lateborn", TestSupport.onThread("Render thread", shown), "made again: one badge");
+		assertEquals(BadgeFont.prefix(0, false) + "Lateborn", TestSupport.onThread("Render thread", shown), "and kept (no double badge)");
+		assertEquals(2, c.getField("made").get(p), "made again once, not on every call");
+		assertEquals("Frosty", TestSupport.onThread("Server thread", () -> {
+			Object q = c.getConstructor(GameProfile.class).newInstance(arctic);
+			return ((Component) c.getMethod("getDisplayName").invoke(q)).text();
+		}), "other threads: as before");
+		// getName() alone is not a cache and stays as it was.
+		assertEquals(BadgeFont.prefix(0, false) + "Lateborn", TestSupport.onThread("Render thread",
+				() -> ((Component) c.getMethod("getOtherName").invoke(p)).text()));
+		Agent.stop("test");
+		assertEquals(BadgeFont.prefix(0, false) + "Lateborn", TestSupport.onThread("Render thread", shown), "agent stopped: whatever was cached stays");
+	}
+
+	@Test
+	void aDisplayNameCacheMadeWithTheBadgeIsLeftAloneWhenItIsAlreadyShowing() throws Exception {
+		byte[] out = transformer.transform(null, "net/minecraft/fake/ForgePlayer", null, null, TestSupport.classBytes(net.minecraft.fake.ForgePlayer.class));
+		Class<?> c = TestSupport.define(net.minecraft.fake.ForgePlayer.class.getName(), out);
+		fontRead(hooks);
+		Object p = c.getConstructor(GameProfile.class).newInstance(arctic);
+		Method m = c.getMethod("getDisplayName");
+		for (int i = 0; i < 3; i++) {
+			assertEquals(BadgeFont.prefix(0, false) + "Frosty", TestSupport.onThread("Render thread", () -> ((Component) m.invoke(p)).text()));
+		}
+		assertEquals(1, c.getField("made").get(p));
+		Object plainPlayer = c.getConstructor(GameProfile.class).newInstance(plain);
+		for (int i = 0; i < 3; i++) {
+			assertEquals("mojangPlain", TestSupport.onThread("Render thread", () -> ((Component) m.invoke(plainPlayer)).text()));
+		}
+		assertEquals(1, c.getField("made").get(plainPlayer), "players without Arctic look: never made again");
+	}
+
+	@Test
+	void everyMethodThatLooksLikeTheTypingCheckIsHooked() throws Exception {
+		byte[] out = transformer.transform(null, "net/minecraft/fake/ChatChars2", null, null,
+				TestSupport.classBytes(net.minecraft.fake.ChatChars2.class));
+		assertNotNull(out);
+		Class<?> c = TestSupport.define(net.minecraft.fake.ChatChars2.class.getName(), out);
+		assertEquals(false, c.getMethod("first", char.class).invoke(null, BadgeFont.glyph(0, false)));
+		assertEquals(false, c.getMethod("second", int.class).invoke(null, (int) BadgeFont.glyph(0, false)));
+		assertEquals(true, c.getMethod("first", char.class).invoke(null, 'a'));
+		assertEquals(true, c.getMethod("second", int.class).invoke(null, (int) 'a'));
 	}
 
 	@Test
