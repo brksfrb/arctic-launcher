@@ -37,6 +37,7 @@ public final class ArcticClient {
 	private static com.arcticlauncher.client.waypoints.Waypoints waypoints;
 	private static com.arcticlauncher.client.together.Duel duel;
 	private static com.arcticlauncher.client.together.LanAuto lanAuto;
+	private static com.arcticlauncher.client.together.TogetherLink togetherLink;
 	private static com.arcticlauncher.client.servers.LauncherJoin launcherJoin;
 	private static com.arcticlauncher.client.packs.PackIcons packIcons;
 	private static com.arcticlauncher.client.feature.ScreenshotCopy screenshotCopy;
@@ -114,6 +115,7 @@ public final class ArcticClient {
 		com.arcticlauncher.client.replay.Replays.init(p, session.bridgePort, session.bridgeSecret);
 		com.arcticlauncher.client.together.TogetherLink together =
 				new com.arcticlauncher.client.together.TogetherLink(session.bridgePort, session.bridgeSecret);
+		togetherLink = together;
 		launcherJoin = new com.arcticlauncher.client.servers.LauncherJoin(session.bridgePort, session.bridgeSecret, session.launchToken);
 		launcherJoin.start();
 		duel = new com.arcticlauncher.client.together.Duel(p, together, social);
@@ -414,6 +416,11 @@ public final class ArcticClient {
 
 	public static com.arcticlauncher.client.packs.ShaderPacks shaders() {
 		return shaders;
+	}
+
+	/** The link to the launcher's Play Together, or null before the client has started. */
+	public static com.arcticlauncher.client.together.TogetherLink together() {
+		return togetherLink;
 	}
 
 	public static com.arcticlauncher.client.together.Duel duel() {

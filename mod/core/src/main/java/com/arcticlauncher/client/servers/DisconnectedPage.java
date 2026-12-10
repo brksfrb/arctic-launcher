@@ -9,6 +9,8 @@ import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
 import com.arcticlauncher.client.notice.Notices;
 import com.arcticlauncher.client.style.Style;
+import com.arcticlauncher.client.together.PlayTogether;
+import com.arcticlauncher.client.together.TogetherLink;
 import com.arcticlauncher.client.ui.Button;
 import com.arcticlauncher.client.ui.Page;
 import java.io.File;
@@ -57,6 +59,9 @@ public final class DisconnectedPage extends Page {
 	private boolean refreshFailed;
 	private String nativeHint;
 	private int reconnectAttempt;
+	/** Play Together: how the tunnel stood when last drawn, to relayout when it changes. */
+	private Tunnel shownTunnel;
+	private boolean tunnelNoticed;
 	/** Lines the reason takes (known once drawn: the page lays itself out again if it changes). */
 	private int reasonLines = 1;
 
@@ -72,6 +77,91 @@ public final class DisconnectedPage extends Page {
 		this.invalidSession = InvalidSession.matches(shown, tr(InvalidSession.TRANSLATION_KEY, "Invalid session"));
 		String hint = invalidSession ? null : hint(shown);
 		this.reason = hint == null ? shown : shown + "\n\n§r" + hint;
+		if (address != null && PlayTogether.isTunnelAddress(address)) {
+			TogetherLink link = ArcticClient.together();
+			if (link != null && link.available()) {
+				link.refresh();
+			}
+		}
+	}
+
+	/** How Play Together's tunnel stands for this page's address. */
+	public enum Tunnel {
+		/** Not the tunnel (or the launcher can't say): everything works as for any server. */
+		NONE,
+		/** The tunnel's address, the launcher not asked back yet: no retry until it has answered. */
+		CHECKING,
+		/** The launcher's joined session is on this very port. */
+		ALIVE,
+		/** The session is gone or moved to another port: retrying this address is pointless. */
+		ENDED
+	}
+
+	/** How long to wait for the launcher before treating the address like any other server. */
+	private static final long ASK_MS = 3000;
+
+	public Tunnel tunnel() {
+		if (address == null || !PlayTogether.isTunnelAddress(address)) {
+			return Tunnel.NONE;
+		}
+		TogetherLink link = ArcticClient.together();
+		if (link == null || !link.available()) {
+			return Tunnel.NONE;
+		}
+		if (link.repliedAt() < shownAt) {
+			return System.currentTimeMillis() - shownAt > ASK_MS ? Tunnel.NONE : Tunnel.CHECKING;
+		}
+		boolean joined = "joined".equals(link.stateName());
+		return joined && link.port() == PlayTogether.portOf(address) ? Tunnel.ALIVE : Tunnel.ENDED;
+	}
+
+	/** The session's address on this PC now, or null when the launcher has no joined session. */
+	private String rejoinAddress() {
+		TogetherLink link = ArcticClient.together();
+		if (tunnel() != Tunnel.ENDED || link == null || !"joined".equals(link.stateName()) || link.port() <= 0) {
+			return null;
+		}
+		return "127.0.0.1:" + link.port();
+	}
+
+	/** The Play Together session this screen was about has ended. */
+	public boolean sessionEnded() {
+		return tunnel() == Tunnel.ENDED;
+	}
+
+	/** A joined session exists on another port: it can be joined from here. */
+	public boolean canRejoin() {
+		return rejoinAddress() != null;
+	}
+
+	/** Join the launcher's current Play Together session. */
+	public void rejoin() {
+		String now = rejoinAddress();
+		if (now == null || refreshingSession) {
+			return;
+		}
+		cancelled = true;
+		tries = 0;
+		platform.connectTo(now);
+	}
+
+	/** What the title says: the session ended, or the game's own. */
+	public String titleText() {
+		return sessionEnded() ? Lang.t("servers.play_together_ended") : title;
+	}
+
+	/** Said once on the game's own disconnect screen, which this page can't draw on. */
+	public void noticeEnded() {
+		if (!tunnelNoticed && sessionEnded()) {
+			tunnelNoticed = true;
+			Notices.post(Lang.t("servers.play_together_ended"), canRejoin()
+					? Lang.t("servers.play_together_rejoin_hint") : Lang.t("servers.play_together_gone"));
+		}
+	}
+
+	/** The address as shown: "Play Together: friend" for the tunnel, as it is otherwise. */
+	private String shownAddress() {
+		return address != null && PlayTogether.isTunnelAddress(address) ? PlayTogether.lastLabel() : address;
 	}
 
 	/**
@@ -156,6 +246,7 @@ public final class DisconnectedPage extends Page {
 	public boolean autoOn() {
 		ClientConfig c = ArcticClient.config();
 		return c.autoReconnect && address != null && !cancelled && tries < maxTries()
+				&& (tunnel() == Tunnel.NONE || tunnel() == Tunnel.ALIVE)
 				&& allowsAutoReconnect(invalidSession, this::offlineSession);
 	}
 
@@ -204,6 +295,7 @@ public final class DisconnectedPage extends Page {
 			}
 			nativeHint = hint;
 		}
+		noticeEnded();
 		if (autoOn() && millisLeft() == 0) {
 			reconnect(true);
 		}
@@ -242,9 +334,14 @@ public final class DisconnectedPage extends Page {
 		return new ServersPage();
 	}
 
+	/** Reconnect, or Rejoin: not for an ended Play Together session with nothing to rejoin. */
+	private boolean hasMainButton() {
+		return address != null && (!sessionEnded() || canRejoin());
+	}
+
 	private int buttons() {
 		// Reconnect (when there's an address), Back to Server List, and one row of smaller ones.
-		return 2 + (address != null ? 1 : 0);
+		return 2 + (hasMainButton() ? 1 : 0);
 	}
 
 	/**
@@ -272,8 +369,10 @@ public final class DisconnectedPage extends Page {
 	protected void build() {
 		int left = width / 2 - BUTTON_W / 2;
 		int y = layout()[4];
-		if (address != null) {
-			Button reconnect = new Button(Lang.t("servers.reconnect"), this::reconnect).primary();
+		if (hasMainButton()) {
+			Button reconnect = sessionEnded()
+					? new Button(Lang.t("servers.play_together_rejoin"), this::rejoin).primary()
+					: new Button(Lang.t("servers.reconnect"), this::reconnect).primary();
 			reconnect.enabled = !refreshingSession;
 			add(reconnect).bounds(left, y, BUTTON_W, BUTTON_H);
 			y += BUTTON_H + GAP;
@@ -303,6 +402,13 @@ public final class DisconnectedPage extends Page {
 
 	private void reconnect(boolean automatic) {
 		if (address == null || refreshingSession) {
+			return;
+		}
+		if (sessionEnded()) {
+			// The tunnel this address pointed at is gone: never retry it, only rejoin what's there now.
+			if (!automatic) {
+				rejoin();
+			}
 			return;
 		}
 		if (!invalidSession) {
@@ -363,8 +469,18 @@ public final class DisconnectedPage extends Page {
 
 	@Override
 	protected void drawBehind(Gfx g, Style s, int mx, int my) {
+		Tunnel tunnelNow = tunnel();
+		if (tunnelNow != shownTunnel) {
+			// The launcher answered: buttons, title and countdown change with it.
+			shownTunnel = tunnelNow;
+			noticeEnded();
+			rebuild();
+		}
 		String sessionHint = invalidSession ? sessionHint(true, offlineSession(), refreshFailed) : null;
 		String shown = sessionHint == null ? reason : sessionHint + "\n\n§r" + reason;
+		if (tunnelNow == Tunnel.ENDED) {
+			shown = Lang.t(canRejoin() ? "servers.play_together_rejoin_hint" : "servers.play_together_gone");
+		}
 		List<String> lines = wrap(g, shown, Math.min(width - 40, 360));
 		if (lines.size() != reasonLines) {
 			// The buttons go below however many lines the reason turned out to be.
@@ -372,14 +488,14 @@ public final class DisconnectedPage extends Page {
 			rebuild();
 		}
 		int[] at = layout();
-		Draw.centered(g, title, width / 2, at[0], s.text, true);
+		Draw.centered(g, titleText(), width / 2, at[0], s.text, true);
 		int y = at[1];
 		for (String line : lines) {
 			Draw.centered(g, line, width / 2, y, 0xFFAAAAAA, false);
 			y += LINE_H;
 		}
 		if (address != null) {
-			Draw.centered(g, address, width / 2, at[2], s.muted, false);
+			Draw.centered(g, shownAddress(), width / 2, at[2], s.muted, false);
 		}
 		if (autoOn()) {
 			long left = deadline() - System.currentTimeMillis();

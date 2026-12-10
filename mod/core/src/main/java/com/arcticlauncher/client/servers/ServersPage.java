@@ -732,8 +732,9 @@ public final class ServersPage extends Page {
 		Draw.round(g, x + 2, y + 2, x + 2 + ICON, y + 2 + ICON, 3, s.field);
 		Draw.centered(g, "LAN", x + 2 + ICON / 2, y + 14, s.accent, false);
 		int tx = x + ICON + 8;
-		g.text(Draw.fit(g, w.motd, LIST_W - ICON - 14), tx, y + 4, s.text, false);
-		g.text(w.address, tx, y + 15, s.muted, false);
+		g.text(Draw.fit(g, w.title(), LIST_W - ICON - 14), tx, y + 4, s.text, false);
+		// The tunnel's address is this PC's own LAN address: it says nothing, so say what it is.
+		g.text(w.tunnel ? Lang.t("servers.play_together_via") : w.address, tx, y + 15, s.muted, false);
 	}
 
 	private void drawTip(Gfx g, Style s) {
