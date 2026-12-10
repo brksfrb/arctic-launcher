@@ -564,6 +564,7 @@
   "mods.remove": "Remove",
   "mods.replays": "Replays",
   "mods.rescan": "Rescan",
+  "mods.reset_card": "Reset card",
   "mods.resource_packs_and_shaders_from_modrinth": "Resource packs and shaders from Modrinth",
   "mods.right_left": "Right / left",
   "mods.round": "Round",
@@ -980,5 +981,9 @@
   "mods.potion_effects.hide": "Effects to hide",
   "mods.potion_effects.note": "Only the effects switched on here lose their swirl. The others stay as the game draws them.",
   "mods.potion_effects.pick": "Pick",
-  "mods.potion_effects.other": "Other effects (from mods)"
+  "mods.potion_effects.other": "Other effects (from mods)",
+  "mods.alignment": "Text alignment",
+  "mods.left": "Left",
+  "mods.center": "Center",
+  "mods.right": "Right"
 }

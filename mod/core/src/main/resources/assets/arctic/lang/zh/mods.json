@@ -563,6 +563,7 @@
   "mods.remove": "移除",
   "mods.replays": "回放",
   "mods.rescan": "重新扫描",
+  "mods.reset_card": "重置卡片",
   "mods.resource_packs_and_shaders_from_modrinth": "来自 Modrinth 的资源包和光影",
   "mods.right_left": "右 / 左",
   "mods.round": "圆形",
@@ -980,5 +981,9 @@
   "mods.potion_effects.hide": "要隐藏的效果",
   "mods.potion_effects.note": "只有在此开启的效果会隐藏粒子，其余效果保持游戏原样。",
   "mods.potion_effects.pick": "选择",
-  "mods.potion_effects.other": "其他效果（来自模组）"
+  "mods.potion_effects.other": "其他效果（来自模组）",
+  "mods.alignment": "文字对齐",
+  "mods.left": "左",
+  "mods.center": "居中",
+  "mods.right": "右"
 }

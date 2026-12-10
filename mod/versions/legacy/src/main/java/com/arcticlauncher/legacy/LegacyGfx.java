@@ -186,6 +186,11 @@ final class LegacyGfx implements Gfx, MenuFont.DrawGlyph {
 		}
 		MenuFont menu = useMenuText ? MenuFont.at(pixelScale()) : null;
 		if (menu != null && menu.width(text) >= 0 && drawMenuText(menu, text, x, y, color, shadow)) return;
+		if ((color >>> 24) < 255) {
+			// A faded colour only fades with blending on.
+			GlStateManager.enableBlend();
+			GlStateManager.blendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
+		}
 		mc.textRenderer.draw(text, (float) x, (float) y, color, shadow);
 		GlStateManager.color(1f, 1f, 1f, 1f);
 	}

@@ -563,6 +563,7 @@
   "mods.remove": "Remover",
   "mods.replays": "Replays",
   "mods.rescan": "Procurar de novo",
+  "mods.reset_card": "Redefinir cartão",
   "mods.resource_packs_and_shaders_from_modrinth": "Pacotes de recursos e shaders do Modrinth",
   "mods.right_left": "Direita / esquerda",
   "mods.round": "Redondo",
@@ -980,5 +981,9 @@
   "mods.potion_effects.hide": "Efeitos a ocultar",
   "mods.potion_effects.note": "Só os efeitos ativados aqui perdem as partículas. Os outros ficam como o jogo os desenha.",
   "mods.potion_effects.pick": "Escolher",
-  "mods.potion_effects.other": "Outros efeitos (de mods)"
+  "mods.potion_effects.other": "Outros efeitos (de mods)",
+  "mods.alignment": "Alinhamento do texto",
+  "mods.left": "Esquerda",
+  "mods.center": "Centro",
+  "mods.right": "Direita"
 }

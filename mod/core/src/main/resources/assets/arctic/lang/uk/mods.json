@@ -563,6 +563,7 @@
   "mods.remove": "Прибрати",
   "mods.replays": "Повтори",
   "mods.rescan": "Шукати знову",
+  "mods.reset_card": "Скинути картку",
   "mods.resource_packs_and_shaders_from_modrinth": "Набори ресурсів і шейдери з Modrinth",
   "mods.right_left": "Праворуч / ліворуч",
   "mods.round": "Круглий",
@@ -980,5 +981,9 @@
   "mods.potion_effects.hide": "Ефекти для приховування",
   "mods.potion_effects.note": "Частинки зникають лише у ввімкнених тут ефектів. Решта лишається такою, як її малює гра.",
   "mods.potion_effects.pick": "Вибір",
-  "mods.potion_effects.other": "Інші ефекти (з модів)"
+  "mods.potion_effects.other": "Інші ефекти (з модів)",
+  "mods.alignment": "Вирівнювання тексту",
+  "mods.left": "Ліворуч",
+  "mods.center": "По центру",
+  "mods.right": "Праворуч"
 }

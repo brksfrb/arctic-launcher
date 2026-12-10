@@ -563,6 +563,7 @@
   "mods.remove": "削除",
   "mods.replays": "リプレイ",
   "mods.rescan": "再スキャン",
+  "mods.reset_card": "カードを元に戻す",
   "mods.resource_packs_and_shaders_from_modrinth": "Modrinthのリソースパックとシェーダー",
   "mods.right_left": "右 / 左",
   "mods.round": "丸",
@@ -980,5 +981,9 @@
   "mods.potion_effects.hide": "隠す効果",
   "mods.potion_effects.note": "ここでオンにした効果だけ、パーティクルが非表示になります。ほかはゲームの表示のままです。",
   "mods.potion_effects.pick": "選択",
-  "mods.potion_effects.other": "その他の効果（Mod）"
+  "mods.potion_effects.other": "その他の効果（Mod）",
+  "mods.alignment": "文字の配置",
+  "mods.left": "左",
+  "mods.center": "中央",
+  "mods.right": "右"
 }

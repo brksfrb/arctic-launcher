@@ -62,6 +62,10 @@ final class HudLookForm {
 					v -> s.backgroundColor = (s.backgroundColor & 0xFF000000) | (v & 0xFFFFFF));
 			f.stepper(Lang.t("mods.opacity"), () -> Math.round(((s.backgroundColor >>> 24) & 0xFF) / 2.55),
 					v -> s.backgroundColor = ((int) Math.round(v * 2.55) << 24) | (s.backgroundColor & 0xFFFFFF), 0, 100, 5, "%.0f%%");
+			if (widget instanceof TextWidget) {
+				f.choice(Lang.t("mods.alignment"), new String[] {Lang.t("mods.left"), Lang.t("mods.center"), Lang.t("mods.right")},
+						() -> s.align, v -> s.align = v);
+			}
 			f.toggle(Lang.t("mods.border"), Lang.t("mods.a_thin_line_around_the_box"), () -> s.border, on -> s.border = on);
 		}
 		f.section(Lang.t("mods.visibility"));

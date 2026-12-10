@@ -9,7 +9,7 @@ import com.arcticlauncher.client.Lang;
 /**
  * A label and a value in a box: "FPS: 144", "144 FPS" or "[FPS: 144]", as
  * the player set it, or an icon in place of the label (the mod's icon for it, or the item it is about).
- * Boxes share one minimum width, so a column of them lines up; the text sits in the middle.
+ * Boxes share one minimum width, so a column of them lines up; the text sits at the left, middle or right of the box as the player chose (left by default).
  */
 public abstract class TextWidget extends HudWidget {
 	private static final int PAD = 5;
@@ -246,13 +246,23 @@ public abstract class TextWidget extends HudWidget {
 		return itemStack;
 	}
 
+	/** Left edge of the text in a box {@code w} wide; flush left when there is no background. */
+	static int textX(int align, int w, int tw, boolean background) {
+		if (!background) {
+			return 0;
+		}
+		int x = align == HudSlot.CENTER ? (w - tw) / 2 : align == HudSlot.END ? w - PAD - tw : PAD;
+		return Math.max(0, x);
+	}
+
 	@Override
 	public void render(Gfx g, Style s, boolean preview) {
 		previewing = preview;
 		String[] p = measured(g, preview);
 		int w = width(g);
 		panel(g, s, 0, 0, w, HEIGHT);
-		int x = (w - textWidth(g)) / 2;
+		int tw = textWidth(g);
+		int x = textX(look.align, w, tw, background());
 		int y = (HEIGHT - 8) / 2;
 		if (iconMode()) {
 			if (iconItems != null) {

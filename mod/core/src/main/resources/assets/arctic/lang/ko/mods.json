@@ -563,6 +563,7 @@
   "mods.remove": "제거",
   "mods.replays": "리플레이",
   "mods.rescan": "다시 검색",
+  "mods.reset_card": "카드 위치 초기화",
   "mods.resource_packs_and_shaders_from_modrinth": "Modrinth의 리소스 팩과 셰이더",
   "mods.right_left": "오른쪽 / 왼쪽",
   "mods.round": "둥글게",
@@ -980,5 +981,9 @@
   "mods.potion_effects.hide": "숨길 효과",
   "mods.potion_effects.note": "여기서 켠 효과만 입자가 숨겨집니다. 나머지는 게임이 그리는 대로 보입니다.",
   "mods.potion_effects.pick": "선택",
-  "mods.potion_effects.other": "기타 효과 (모드)"
+  "mods.potion_effects.other": "기타 효과 (모드)",
+  "mods.alignment": "텍스트 정렬",
+  "mods.left": "왼쪽",
+  "mods.center": "가운데",
+  "mods.right": "오른쪽"
 }

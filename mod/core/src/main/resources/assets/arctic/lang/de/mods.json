@@ -563,6 +563,7 @@
   "mods.remove": "Entfernen",
   "mods.replays": "Replays",
   "mods.rescan": "Neu suchen",
+  "mods.reset_card": "Karte zurücksetzen",
   "mods.resource_packs_and_shaders_from_modrinth": "Ressourcenpakete und Shader von Modrinth",
   "mods.right_left": "Rechts / links",
   "mods.round": "Rund",
@@ -980,5 +981,9 @@
   "mods.potion_effects.hide": "Auszublendende Effekte",
   "mods.potion_effects.note": "Nur die hier aktivierten Effekte verlieren ihre Partikel. Die anderen bleiben, wie das Spiel sie zeichnet.",
   "mods.potion_effects.pick": "Auswahl",
-  "mods.potion_effects.other": "Andere Effekte (von Mods)"
+  "mods.potion_effects.other": "Andere Effekte (von Mods)",
+  "mods.alignment": "Textausrichtung",
+  "mods.left": "Links",
+  "mods.center": "Mitte",
+  "mods.right": "Rechts"
 }

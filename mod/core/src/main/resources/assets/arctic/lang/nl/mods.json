@@ -563,6 +563,7 @@
   "mods.remove": "Verwijderen",
   "mods.replays": "Replays",
   "mods.rescan": "Opnieuw zoeken",
+  "mods.reset_card": "Kaart herstellen",
   "mods.resource_packs_and_shaders_from_modrinth": "Resourcepacks en shaders van Modrinth",
   "mods.right_left": "Rechts / links",
   "mods.round": "Rond",
@@ -980,5 +981,9 @@
   "mods.potion_effects.hide": "Effecten om te verbergen",
   "mods.potion_effects.note": "Alleen de effecten die hier aan staan verliezen hun deeltjes. De rest blijft zoals het spel ze tekent.",
   "mods.potion_effects.pick": "Kiezen",
-  "mods.potion_effects.other": "Andere effecten (van mods)"
+  "mods.potion_effects.other": "Andere effecten (van mods)",
+  "mods.alignment": "Tekstuitlijning",
+  "mods.left": "Links",
+  "mods.center": "Midden",
+  "mods.right": "Rechts"
 }

@@ -563,6 +563,7 @@
   "mods.remove": "Kaldır",
   "mods.replays": "Tekrarlar",
   "mods.rescan": "Yeniden tara",
+  "mods.reset_card": "Kartı sıfırla",
   "mods.resource_packs_and_shaders_from_modrinth": "Modrinth'ten kaynak paketleri ve shader'lar",
   "mods.right_left": "Sağ / sol",
   "mods.round": "Yuvarlak",
@@ -980,5 +981,9 @@
   "mods.potion_effects.hide": "Gizlenecek etkiler",
   "mods.potion_effects.note": "Yalnızca burada açık olan etkiler parçacıklarını kaybeder. Diğerleri oyunun çizdiği gibi kalır.",
   "mods.potion_effects.pick": "Seç",
-  "mods.potion_effects.other": "Diğer etkiler (modlardan)"
+  "mods.potion_effects.other": "Diğer etkiler (modlardan)",
+  "mods.alignment": "Metin hizası",
+  "mods.left": "Sol",
+  "mods.center": "Orta",
+  "mods.right": "Sağ"
 }
