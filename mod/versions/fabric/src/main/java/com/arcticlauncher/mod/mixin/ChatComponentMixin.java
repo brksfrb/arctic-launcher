@@ -181,6 +181,7 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 	private long arctic$stackRefreshAt;
 
 	@Unique private boolean arctic$emojiWasOn = true;
+	@Unique private int arctic$translateSeen;
 
 	/** The font (and its width of a probe string) the visible lines were last wrapped with. */
 	@Unique private net.minecraft.client.gui.Font arctic$fontSeen;
@@ -204,7 +205,11 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 		boolean fontChanged = arctic$fontSeen != null && (font != arctic$fontSeen || probe != arctic$fontProbe);
 		arctic$fontSeen = font;
 		arctic$fontProbe = probe;
-		if (on == arctic$emojiWasOn && !fontChanged) return;
+		// A translation landed or was switched back: the lines are wrapped again with it.
+		int translated = com.arcticlauncher.client.feature.ChatTranslate.generation();
+		boolean translateChanged = translated != arctic$translateSeen;
+		arctic$translateSeen = translated;
+		if (on == arctic$emojiWasOn && !fontChanged && !translateChanged) return;
 		arctic$emojiWasOn = on;
 		//#if MC >= 1.20.6
 		refreshTrimmedMessages();

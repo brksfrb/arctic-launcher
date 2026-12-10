@@ -181,6 +181,8 @@
 <% } %>
 		"LightmapMixin",
 		"ChatComponentMixin",
+		"ChatTranslateChatAccess",
+		"ChatTranslateScreenMixin",
 		"ChatHistoryLimitMixin",
 <% if (emoteLayout) { %>		"ChatEmoteLayoutMixin",
 <% } %>

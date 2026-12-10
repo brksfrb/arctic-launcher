@@ -78,6 +78,10 @@ final class SelfTest {
 			ChatCopyTest.start();
 			return;
 		}
+		if ("chattranslate".equals(System.getProperty("arctic.selftest"))) {
+			ChatTranslateTest.start();
+			return;
+		}
 
 		//#endif
 		//#if MC >= 1.21.11
