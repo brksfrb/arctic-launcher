@@ -75,6 +75,8 @@
   "settings.game_window": "Game window",
   "settings.gb_to_copy": "{value} GB to copy",
   "settings.gentle_launch": "Gentle launch",
+  "settings.class_cache": "Class cache (Java 25+, experimental)",
+  "settings.class_cache_hint": "Keeps the Java classes a start loads ready for the next start of this instance (26.1 and newer only). The first start saves them as the game closes, which takes a few seconds and about 150 MB of disk.",
   "settings.group.data": "Data",
   "settings.group.game": "Game",
   "settings.group.general": "General",
