@@ -37,6 +37,8 @@ class ReplayInWorldTest {
 	}
 
 	private void run(boolean inWorld, boolean supported, boolean enabled, boolean expectStarted, String expectedNotice) throws Exception {
+		// These assertions use English prose, independent of which test initialized Lang first.
+		Lang.init(null, "en");
 		Recorder recorder = new Recorder(dir.toFile(), () -> 30, message -> {}, () -> (p, k) -> Category.ALWAYS, 1L << 20, 0, 10_000);
 		AtomicInteger begun = new AtomicInteger();
 		Field r = field(Replays.class, "recorder"), pl = field(Replays.class, "platform"), c = field(ArcticClient.class, "config");

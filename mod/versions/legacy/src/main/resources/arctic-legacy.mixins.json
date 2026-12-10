@@ -114,6 +114,8 @@
 		"FramerateLimitLegacyMixin",
 		"HeldItemTweakMixin",
 <% if (mc18) { %>		"OldAnimationsMixin",
+		"OldBlockingArmMixin",
+		"OldUseSwingMixin",
 		"OldSneakMixin",
 		"OldItemPositionMixin",
 		"OldHeldLayerMixin",
