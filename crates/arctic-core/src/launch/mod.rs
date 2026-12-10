@@ -1466,15 +1466,11 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
     } else {
         inst.version.java_version.as_ref().map(|j| j.major_version)
     };
+    // No guessing: with an unknown Java the GC log flags could stop the JVM from starting.
     let gc_log_major = if custom_java.is_some() {
         custom_major
     } else {
-        Some(
-            inst.version
-                .java_version
-                .as_ref()
-                .map_or(8, |j| j.major_version),
-        )
+        inst.version.java_version.as_ref().map(|j| j.major_version)
     };
     let opts = JvmOptions {
         min_memory_mb: settings.min_memory_mb.min(max_memory_mb),

@@ -29,6 +29,23 @@ fn user_configured(user_args: &[String]) -> bool {
     })
 }
 
+/// The path as `-Xlog` accepts it in `file=`: forward slashes, and `None` when it holds a
+/// character the option syntax would split on (`,` `=` `"`, or a `:` other than a Windows drive
+/// letter), so an odd game folder gets no log rather than a JVM that fails to start.
+fn xlog_path(path: &str) -> Option<String> {
+    let path = path.replace('\\', "/");
+    let bytes = path.as_bytes();
+    let rest = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        &path[2..]
+    } else {
+        &path[..]
+    };
+    if rest.contains([',', '=', '"', ':']) || path.contains('\n') {
+        return None;
+    }
+    Some(path)
+}
+
 /// JVM flags that write a small rotating safepoint/GC log to `logs_dir`. Empty when the Java
 /// version is unknown (a custom Java), when the player configured their own logging, or when
 /// the folder cannot be created.
@@ -40,8 +57,11 @@ pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> 
         return Vec::new();
     }
     let file = logs_dir.join(LOG_NAME);
-    let file = file.display();
+    let file = file.display().to_string();
     if major >= 9 {
+        let Some(file) = xlog_path(&file) else {
+            return Vec::new();
+        };
         // Unified logging: pauses at info level only, three 5 MB files.
         vec![format!(
             "-Xlog:safepoint*=info,gc*=info:file={file}:time,uptime,level,tags:filecount=3,filesize=5m"
@@ -127,6 +147,21 @@ mod tests {
             assert!(args.iter().any(|a| a == want), "{want}");
         }
         assert!(!args.iter().any(|a| a.starts_with("-Xlog:")));
+    }
+
+    #[test]
+    fn xlog_path_handles_windows_paths() {
+        assert_eq!(
+            xlog_path(r"C:\Users\Ann Lee\arctic\logs\jvm-gc.log").as_deref(),
+            Some("C:/Users/Ann Lee/arctic/logs/jvm-gc.log")
+        );
+        assert_eq!(
+            xlog_path("/home/a/logs/x.log").as_deref(),
+            Some("/home/a/logs/x.log")
+        );
+        for bad in [r"C:\a,b\x.log", r"D:\a=b\x.log", "/a:b/x.log", r"C:\a\C:x"] {
+            assert!(xlog_path(bad).is_none(), "{bad}");
+        }
     }
 
     #[test]

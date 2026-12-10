@@ -42,6 +42,20 @@ class FreezeWatchdogTest {
 		assertTrue(report.contains("jvm uptime at start: 12.345s"), report);
 	}
 
+	@Test void theSamplerLoopFeedsStallTimeThroughSampled() {
+		FreezeWatchdog.Freeze f = new FreezeWatchdog.Freeze();
+		f.beat = 1_000_000_000L;
+		f.end = 9_000_000_000L;
+		f.sampled(0, 1_000_000L);
+		f.sampled(500_000_000L, 2_000_000L); // ordinary sample
+		assertEquals(0, f.stallNanos);
+		f.sampled(7_000_000_000L, 3_000_000_000L); // JVM-wide pause during a sample
+		assertTrue(f.stallNanos >= 3_000_000_000L, "" + f.stallNanos);
+		assertEquals(3_000_000_000L, f.maxSampleNanos);
+		assertEquals(7_000_000_000L, f.maxGapNanos);
+		assertTrue(f.wholeJvmStalled(0));
+	}
+
 	@Test void aStalledClientLeavesEvidenceBeforeRecoveryAndRewritesTheSameFile() throws Exception {
 		final java.util.List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<String>();
 		FreezeWatchdog.logTo(new java.util.function.Consumer<String>() {
@@ -79,6 +93,9 @@ class FreezeWatchdogTest {
 		assertEquals(snapshot, files[0].toPath());
 		assertTrue(text.contains("Thread.sleep"), text);
 		assertTrue(text.contains("test event 7"), text);
+		// The real watchdog (not hand-set fields) must record the JVM uptime at freeze start.
+		assertTrue(text.contains("jvm uptime at start: "), text);
+		assertFalse(text.contains("jvm uptime at start: 0.000s"), text);
 		assertEquals(1, lines.size());
 		assertTrue(lines.get(0).startsWith("Arctic: game froze for "), lines.get(0));
 	}

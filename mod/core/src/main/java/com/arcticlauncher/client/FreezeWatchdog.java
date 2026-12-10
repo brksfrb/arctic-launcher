@@ -145,6 +145,7 @@ public final class FreezeWatchdog {
 
 		void freeze(long beat) throws InterruptedException {
 			Freeze f = new Freeze();
+			f.uptimeStartMs = jvmUptimeMs();
 			f.beat = beat;
 			f.wallStart = System.currentTimeMillis() - (System.nanoTime() - beat) / 1_000_000L;
 			f.focused = focused;
@@ -174,8 +175,7 @@ public final class FreezeWatchdog {
 						String blocked = blockedOn(client.getId());
 						if (!blocked.isEmpty()) f.blocked = blocked;
 					}
-					if (took > f.maxSampleNanos) f.maxSampleNanos = took;
-					if (lastSample != 0 && before - lastSample > f.maxGapNanos) f.maxGapNanos = before - lastSample;
+					f.sampled(lastSample == 0 ? 0 : before - lastSample, took);
 					lastSample = before;
 					if (all) {
 						all = false;
@@ -445,6 +445,12 @@ public final class FreezeWatchdog {
 		 * Time the sampler itself lost to a JVM-wide pause: a sample slower than expected (getStackTrace
 		 * needs a safepoint) or a gap well over the 500 ms sleep (the watchdog thread was stopped too).
 		 */
+		void sampled(long gapNanos, long tookNanos) {
+			if (tookNanos > maxSampleNanos) maxSampleNanos = tookNanos;
+			if (gapNanos > maxGapNanos) maxGapNanos = gapNanos;
+			stalled(gapNanos, tookNanos);
+		}
+
 		void stalled(long gapNanos, long tookNanos) {
 			long lost = Math.max(tookNanos > STALL_SLOW_NANOS ? tookNanos : 0L,
 					gapNanos > STALL_GAP_NANOS ? gapNanos - SAMPLE_INTERVAL_NANOS : 0L);
