@@ -7,14 +7,6 @@ plugins {
     id("com.android.application")
 }
 
-// Version = the Cargo workspace version, so the APK and the desktop launcher move together.
-// versionCode = major*10000 + minor*100 + patch (0.6.17 -> 617): monotonic as long as the workspace
-// version only grows, and minor/patch stay below 100.
-val workspaceVersion: String = Regex("""(?m)^version\s*=\s*"([^"]+)"""")
-    .find(rootProject.file("../Cargo.toml").readText())!!.groupValues[1]
-val workspaceVersionCode: Int = workspaceVersion.substringBefore('-').split('.').map { it.toInt() }
-    .let { (major, minor, patch) -> major * 10000 + minor * 100 + patch }
-
 // Release signing: env vars, or the untracked android/keystore.properties (never commit either).
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
@@ -32,8 +24,9 @@ android {
         // Android 10. Every native lib is checked against the NDK API 29 stubs; see the plan.
         minSdk = 29
         targetSdk = 36
-        versionCode = workspaceVersionCode
-        versionName = workspaceVersion
+        // This Android-only update must install over build 617 while Cargo stays at 0.6.17.
+        versionCode = 618
+        versionName = "0.6.18"
         ndk { abiFilters += "arm64-v8a" }
     }
 

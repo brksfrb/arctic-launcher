@@ -17,6 +17,9 @@ data class ReleaseRef(val tag: String, val manifestUrl: String)
 
 /** Pure update decisions (no Android classes, so they run in plain JVM tests). */
 object UpdateLogic {
+    internal fun matchesInstallSession(activeId: Int?, reportedId: Int): Boolean =
+        activeId != null && reportedId >= 0 && activeId == reportedId
+
     private val SHA256 = Regex("[0-9a-fA-F]{64}")
 
     fun isNewer(remoteCode: Int, installedCode: Long) = remoteCode > installedCode

@@ -3,9 +3,10 @@ package com.arcticlauncher.android.update
 import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -39,7 +40,7 @@ object UpdateUi {
     @Volatile private var busy = false
     /** Set while waiting for the user to allow "Install unknown apps"; onResume continues. */
     private var resumeInstall: (() -> Unit)? = null
-    private var receiver: BroadcastReceiver? = null
+    @Volatile private var installSessionId: Int? = null
     private var status: TextView? = null
 
     private class Fail(message: String) : Exception(message)
@@ -80,7 +81,7 @@ object UpdateUi {
     // ---- check ----
 
     private fun check(activity: Activity, manual: Boolean) {
-        if (busy) return
+        if (busy || resumeInstall != null || installSessionId != null) return
         busy = true
         if (manual) say(T.t("android.update_checking"))
         Tasks.run({ fetchManifest() }) { r ->
@@ -157,7 +158,7 @@ object UpdateUi {
     }
 
     private fun download(activity: Activity, m: UpdateManifest) {
-        if (busy) return
+        if (busy || resumeInstall != null || installSessionId != null) return
         busy = true
         val app = activity.applicationContext
         val file = File(updateDir(app), "arctic-update.apk")
@@ -248,47 +249,72 @@ object UpdateUi {
             }
             return
         }
+        busy = true
         say(T.t("android.update_installing"))
-        Tasks.run({ commit(app, file) }) { r -> r.onFailure { cleanup(app); say(T.t("android.update_failed")) } }
+        Tasks.run({ commit(app, file) }) { r ->
+            busy = false
+            r.onFailure { cleanup(app); say(T.t("android.update_failed")) }
+        }
     }
 
     private fun commit(app: Context, file: File) {
-        registerReceiver(app)
         val installer = app.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(app.packageName)
             setSize(file.length())
         }
         val id = installer.createSession(params)
-        installer.openSession(id).use { session ->
-            session.openWrite("arctic.apk", 0, file.length()).use { out ->
-                file.inputStream().use { it.copyTo(out) }
-                session.fsync(out)
+        installSessionId = id
+        try {
+            installer.openSession(id).use { session ->
+                session.openWrite("arctic.apk", 0, file.length()).use { out ->
+                    file.inputStream().use { it.copyTo(out) }
+                    session.fsync(out)
+                }
+                val intent = Intent(app, InstallStatusReceiver::class.java).setAction(ACTION_STATUS)
+                val pi = PendingIntent.getBroadcast(app, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
+                try {
+                    session.commit(pi.intentSender)
+                } catch (e: Exception) {
+                    pi.cancel()
+                    throw e
+                }
             }
-            val intent = Intent(ACTION_STATUS).setPackage(app.packageName)
-            val pi = PendingIntent.getBroadcast(app, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)
-            session.commit(pi.intentSender)
+        } catch (e: Exception) {
+            installSessionId = null
+            runCatching { installer.abandonSession(id) }
+            throw e
         }
     }
 
-    private fun registerReceiver(app: Context) {
-        if (receiver != null) return
-        val r = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, -1)) {
-                    PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                        @Suppress("DEPRECATION")
-                        val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                        runCatching { confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); context.startActivity(confirm) }
-                            .onFailure { say(T.t("android.update_failed")) }
-                    }
-                    PackageInstaller.STATUS_SUCCESS -> cleanup(context)
-                    else -> { cleanup(context); say(T.t("android.update_failed")) }
-                }
+    internal fun onInstallStatus(context: Context, intent: Intent) {
+        if (intent.action != ACTION_STATUS || !UpdateLogic.matchesInstallSession(
+                installSessionId, intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1),
+            )
+        ) return
+        val result = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+        if (result == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            val launched = runCatching {
+                @Suppress("DEPRECATION")
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                    ?: throw Fail("missing install confirmation")
+                val component = context.packageManager.resolveActivity(confirm, PackageManager.MATCH_SYSTEM_ONLY)
+                    ?.activityInfo ?: throw Fail("no system install confirmation")
+                if (component.applicationInfo.flags and ApplicationInfo.FLAG_SYSTEM == 0) throw Fail("unexpected install confirmation")
+                confirm.component = ComponentName(component.packageName, component.name)
+                context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            if (launched.isSuccess) return
+            installSessionId?.let { id ->
+                runCatching { context.packageManager.packageInstaller.abandonSession(id) }
             }
         }
-        val filter = IntentFilter(ACTION_STATUS)
-        if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(r, filter, Context.RECEIVER_NOT_EXPORTED) else app.registerReceiver(r, filter)
-        receiver = r
+        cleanup(context)
+        installSessionId = null
+        if (result != PackageInstaller.STATUS_SUCCESS) say(T.t("android.update_failed"))
     }
+}
+
+class InstallStatusReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) = UpdateUi.onInstallStatus(context, intent)
 }

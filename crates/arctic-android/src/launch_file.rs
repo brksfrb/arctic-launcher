@@ -189,7 +189,7 @@ pub fn launch_file(args: &[String], runtime: &Runtime) -> Result<String, String>
 
 fn push_line(out: &mut String, line: &str) -> Result<(), String> {
     if line.contains('\n') {
-        return Err(format!("argument with a line break: {line:?}"));
+        return Err("launch argument contains a line break".into());
     }
     out.push_str(line);
     out.push('\n');

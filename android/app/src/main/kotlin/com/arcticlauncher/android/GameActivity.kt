@@ -19,6 +19,8 @@ import java.io.File
  */
 class GameActivity : Activity(), SurfaceHolder.Callback {
     private var started = false
+    private lateinit var launchFile: File
+    private lateinit var logFile: File
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,6 +31,19 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
             finish()
             return
         }
+        val roots = listOf(filesDir, noBackupFilesDir, cacheDir, codeCacheDir, dataDir)
+        val launch = privateGamePath(intent.getStringExtra(EXTRA_LAUNCH), roots)
+        val log = privateGamePath(intent.getStringExtra(EXTRA_LOG), roots)
+        val runtime = privateGamePath(intent.getStringExtra(EXTRA_RUNTIME), roots)
+        if (launch == null || log == null || runtime == null ||
+            privateGamePath(log.path + ".exit", roots) == null ||
+            privateGamePath(log.path + ".glretry", roots) == null
+        ) {
+            finish()
+            return
+        }
+        launchFile = launch
+        logFile = log
         val surface = SurfaceView(this)
         surface.holder.addCallback(this)
         val root = FrameLayout(this)
@@ -49,26 +64,24 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
                 View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
         }
         try {
-            loadRuntime()
+            loadRuntime(runtime)
         } catch (e: Throwable) {
             // Nothing of the game ran yet: put the reason where the Logs tab shows it.
-            val log = intent.getStringExtra(EXTRA_LOG)!!
             runCatching {
-                File(log).appendText("[ArcticRuntime] the game runtime couldn't be loaded: ${android.util.Log.getStackTraceString(e)}\n")
-                File("$log.exit").writeText("2\n")
+                logFile.appendText("[ArcticRuntime] the game runtime couldn't be loaded: ${android.util.Log.getStackTraceString(e)}\n")
+                File(logFile.path + ".exit").writeText("2\n")
             }
             finish()
         }
     }
 
     /** Load Mesa and the game's window library (our GLFW, or SDL3) by path before the game asks for them (see arctic_runtime.c). */
-    private fun loadRuntime() {
-        val rt = File(intent.getStringExtra(EXTRA_RUNTIME)!!)
+    private fun loadRuntime(rt: File) {
         val mesa = File(rt, "mesa")
         for (lib in listOf("libgallium-26.3.1.so", "libEGL_mesa.so")) {
             check(GameBridge.nativePreload(File(mesa, lib).path) == 0) { "can't load $lib" }
         }
-        check(GameBridge.nativeLoadWindow(File(rt, "natives/libglfw.so").path, intent.getStringExtra(EXTRA_LAUNCH)!!) == 0) {
+        check(GameBridge.nativeLoadWindow(File(rt, "natives/libglfw.so").path, launchFile.path) == 0) {
             "can't load the game's window library (GLFW or SDL3)"
         }
         GameBridge.nativeSetScale(intent.getFloatExtra(EXTRA_SCALE, 0.5f))
@@ -81,10 +94,10 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         GameBridge.nativeSetSurface(holder.surface, width, height)
         if (!started) {
             started = true
-            val rc = GameBridge.nativeStart(intent.getStringExtra(EXTRA_LAUNCH)!!, intent.getStringExtra(EXTRA_LOG)!!)
+            val rc = GameBridge.nativeStart(launchFile.path, logFile.path)
             if (rc != 0) {
                 // The launch file couldn't be read; the launcher shows it as a failed game.
-                java.io.File(intent.getStringExtra(EXTRA_LOG)!! + ".exit").writeText("1\n")
+                File(logFile.path + ".exit").writeText("1\n")
                 finish()
             }
         }
@@ -96,12 +109,12 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onResume() {
         super.onResume()
-        GameBridge.nativeFocus(true)
+        if (::launchFile.isInitialized) GameBridge.nativeFocus(true)
     }
 
     override fun onPause() {
         super.onPause()
-        GameBridge.nativeFocus(false)
+        if (::launchFile.isInitialized) GameBridge.nativeFocus(false)
     }
 
     override fun onDestroy() {
