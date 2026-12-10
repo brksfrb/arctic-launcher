@@ -309,4 +309,22 @@ class ClientConfigTest {
 		ClientConfig gone = load("{\"playerActions\":null}");
 		assertEquals(3, gone.playerActions.size());
 	}
+
+	@Test
+	void cheapWinsSettingsDefaultAndSurviveAnOldFile() throws Exception {
+		ClientConfig old = load("{\"clearChatKey\":null}");
+		assertEquals("key.keyboard.unknown", old.clearChatKey);
+		assertFalse(old.menuBlur);
+		assertTrue(old.pickupEnchants);
+		old.clearChatKey = "key.keyboard.k";
+		old.menuBlur = true;
+		old.menuBlurStrength = 8;
+		old.pickupEnchants = false;
+		assertEquals(null, old.save());
+		ClientConfig back = ClientConfig.load(dir.toFile());
+		assertEquals("key.keyboard.k", back.clearChatKey);
+		assertTrue(back.menuBlur);
+		assertEquals(8, back.menuBlurStrength);
+		assertFalse(back.pickupEnchants);
+	}
 }
