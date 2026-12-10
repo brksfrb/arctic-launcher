@@ -22,6 +22,7 @@ pub mod process;
 pub mod progress;
 #[cfg(test)]
 mod repair_tests;
+mod runtime_identity;
 mod runtime_repair;
 pub(crate) mod session;
 pub mod startup;
