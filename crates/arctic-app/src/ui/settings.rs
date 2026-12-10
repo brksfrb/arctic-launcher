@@ -25,12 +25,19 @@ const THEMES: [(ThemeMode, &str); 4] = [
 ];
 
 /// The groups of the Settings page (text keys): one is shown at a time (picked with the chips at the top).
-const GROUPS: [&str; 4] = [
+const GROUPS: [&str; 5] = [
     "settings.group.general",
     "settings.group.game",
     "settings.group.network_voice",
     "settings.group.data",
+    "settings.experiments",
 ];
+
+/// Versions the Rust client can run: 1.8.9 is Arctic's own rewrite, 26.3 is Horizon's.
+const RUST_CLIENT_VERSIONS: [&str; 2] = ["1.8.9", "26.3"];
+
+/// Whether a Rust client is actually here yet. One line to flip when it is.
+const RUST_CLIENT_READY: bool = false;
 
 thread_local! {
     /// A pending section or control to reveal.
@@ -59,6 +66,7 @@ fn group_of(title: &str) -> usize {
         | "settings.java"
         | "settings.troubleshooting" => 1,
         "settings.network" | "settings.voice_chat" => 2,
+        "settings.experiments" => 4,
         _ => 3,
     }
 }
@@ -88,6 +96,11 @@ impl ArcticApp {
         let update_installed = matches!(self.update, crate::app::UpdateState::Installed { .. });
         let software_gl = self.software_gl;
         let internal_offered = self.internal_channel_offered();
+        // Read from the set the app already keeps: `installed_versions` walks the disk, and this
+        // runs on every painted frame.
+        let rust_client_version_installed = RUST_CLIENT_VERSIONS
+            .into_iter()
+            .any(|version| self.installed.contains(version));
         let s = &mut self.settings;
 
         section(ui, p, "settings.appearance", |ui| {
@@ -268,6 +281,54 @@ impl ArcticApp {
                 .on_hover_text(t!("settings.downloads_a_few_files_at_a_time_and_starts"));
             ui.checkbox(&mut s.class_cache, t!("settings.class_cache"))
                 .on_hover_text(t!("settings.class_cache_hint"));
+        });
+
+        section(ui, p, "settings.experiments", |ui| {
+            ui.label(
+                RichText::new(t!("settings.experiments_hint"))
+                    .small()
+                    .color(p.muted),
+            );
+            ui.add_space(6.0);
+
+            let usable = RUST_CLIENT_READY && rust_client_version_installed;
+            ui.add_enabled_ui(usable, |ui| {
+                ui.checkbox(&mut s.rust_client, t!("settings.rust_client"));
+            });
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(t!("settings.rust_client_hint"))
+                    .small()
+                    .color(p.muted),
+            );
+
+            if !RUST_CLIENT_READY {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(t!("settings.rust_client_unavailable"))
+                        .small()
+                        .color(p.warn),
+                );
+            } else if !rust_client_version_installed {
+                let [first, second] = RUST_CLIENT_VERSIONS;
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(tf!(
+                        "settings.rust_client_missing_versions",
+                        first = first,
+                        second = second
+                    ))
+                    .small()
+                    .color(p.warn),
+                );
+            }
+
+            ui.add_space(6.0);
+            ui.label(
+                RichText::new(t!("settings.rust_client_credit"))
+                    .small()
+                    .color(p.muted),
+            );
         });
 
         section(ui, p, "settings.memory", |ui| {
