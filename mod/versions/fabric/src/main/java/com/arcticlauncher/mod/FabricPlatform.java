@@ -1637,6 +1637,23 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public float[] mountedBars() {
+		return WorldStats.mountedBars();
+	}
+
+	@Override
+	public boolean vanillaFood(com.arcticlauncher.client.gfx.Gfx g, int top, int right) {
+		return g instanceof GfxImpl && VanillaBars.food(((GfxImpl) g).graphics(), top, right);
+	}
+
+	@Override
+	public void vanillaXp(com.arcticlauncher.client.gfx.Gfx g, int shift) {
+		if (g instanceof GfxImpl) {
+			VanillaBars.xp((GfxImpl) g, shift);
+		}
+	}
+
+	@Override
 	public boolean hungerBarShown() {
 		return WorldStats.hungerBarShown();
 	}

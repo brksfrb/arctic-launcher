@@ -1134,6 +1134,40 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public float[] mountedBars() {
+		MinecraftClient mc = mc();
+		if (mc.player == null || mc.interactionManager == null || !mc.interactionManager.hasStatusBars()) {
+			return null;
+		}
+		//#if MC >= 1.9
+		Entity mount = mc.player.getVehicle();
+		//#else
+		Entity mount = mc.player.vehicle;
+		//#endif
+		if (!(mount instanceof LivingEntity)) {
+			return null;
+		}
+		//#if MC >= 1.11
+		boolean jumps = mount instanceof net.minecraft.entity.AbstractHorseEntity;
+		//#else
+		boolean jumps = mount instanceof net.minecraft.entity.passive.HorseBaseEntity;
+		//#endif
+		// As the game lays out your hearts: max health plus absorption (rounded up from 1.9).
+		float health = mc.player.getMaxHealth() + (float) Math.ceil(mc.player.getAbsorption());
+		return new float[] {((LivingEntity) mount).getMaxHealth(), jumps ? 1f : 0f, health, mc.player.getArmorProtectionValue()};
+	}
+
+	@Override
+	public boolean vanillaFood(com.arcticlauncher.client.gfx.Gfx g, int top, int right) {
+		return LegacyVanillaBars.food(top, right);
+	}
+
+	@Override
+	public void vanillaXp(com.arcticlauncher.client.gfx.Gfx g, int shift) {
+		LegacyVanillaBars.xp(shift);
+	}
+
+	@Override
 	public float[] food() {
 		ClientPlayerEntity p = mc().player;
 		return p == null ? null : new float[] {p.getHungerManager().getFoodLevel(), p.getHungerManager().getSaturationLevel()};

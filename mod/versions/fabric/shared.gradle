@@ -383,6 +383,10 @@ ext.arcticProps = [
 		guiReplay: atLeast('26.1'),
 		// Before 1.21.2 the hotbar wraps inside Inventory.swapPaint. After that, MouseHandler.onScroll does.
 		inventoryHotbarScroll: !atLeast('1.21.2'),
+		// Rideable HUD: the game's hunger bar is a method of its own from 1.20.5 (see VanillaBars).
+		rideBarsAccess: atLeast('1.20.5'),
+		// Rideable HUD: from 1.21.6 the game draws the XP level over the jump bar too; it moves with the bar.
+		rideXpLevel: atLeast('1.21.6'),
 		cosmeticGlowPipeline: atLeast('1.21.11') && !atLeast('26.1'),
 		neoforge: neoforge,
 		// NeoForge 1.20.2+ reads minecraft:register itself: Arctic's hellos come from it (NeoForgeRegisterMixin).
