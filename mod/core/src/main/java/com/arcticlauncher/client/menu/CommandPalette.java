@@ -76,7 +76,7 @@ public final class CommandPalette extends Page {
 		}
 		all.add(new Entry(Lang.t("mods.mods"), Lang.t("mods.action"), Lang.t("mods.all_arctic_mods"), "menu", Menus::mods)); // i18n-ignore
 		all.add(new Entry(Lang.t("mods.settings"), Lang.t("mods.action"), Lang.t("mods.settings_hint"),
-				"settings client menu style theme font fancy tile size layout menu key controls command palette mojang blocklist", // i18n-ignore: search keywords
+				"settings client menu style theme font fancy tile size layout menu key controls command palette", // i18n-ignore: search keywords
 				() -> ArcticClient.platform().openPage(Menus.settingsPage(null))));
 		for (final com.arcticlauncher.client.servers.QuickJoin.Mode mode : com.arcticlauncher.client.servers.QuickJoin.all(ArcticClient.platform())) {
 			all.add(new Entry(mode.label, Lang.t("mods.quick_join"), mode.network + " - " + mode.command, "play game mode join " + mode.network, // i18n-ignore: search keywords

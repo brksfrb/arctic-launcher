@@ -361,9 +361,6 @@ final class ModCatalog {
 			out.add(new Mod("palette", Lang.t("mods.command_palette"), Lang.t("mods.command_palette_hint"), "palette", Category.CLIENT, "")
 					.toggle(() -> c.commandPalette, on -> c.commandPalette = on));
 		}
-		out.add(new Mod("mojangblocklist", Lang.t("mods.ignore_mojang_server_blocklist"),
-				Lang.t("mods.allow_connections_to_servers_blocked_by_mojang"), "quickplay", Category.CLIENT, "")
-				.toggle(() -> c.ignoreMojangServerBlocklist, on -> c.ignoreMojangServerBlocklist = on));
 		return out;
 	}
 

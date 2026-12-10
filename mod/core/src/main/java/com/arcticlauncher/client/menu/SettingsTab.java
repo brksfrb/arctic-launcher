@@ -11,7 +11,7 @@ import com.arcticlauncher.client.ui.Label;
 
 /**
  * The client's own settings, opened by the sidebar's Settings button: the Mods grid's tile size, how the menus look
- * (what the Menu Style card was), the client's keys and its connection switch. Mods' settings stay on their cards.
+ * (what the Menu Style card was), and the client's keys. Mods' settings stay on their cards.
  */
 final class SettingsTab implements MenuTab {
 	private static final int CARD_H = 66;
@@ -77,9 +77,6 @@ final class SettingsTab implements MenuTab {
 			f.toggle(Lang.t("mods.command_palette"), Lang.t("mods.command_palette_hint"), () -> c.commandPalette, on -> c.commandPalette = on);
 		}
 
-		f.section(Lang.t("mods.connection"));
-		f.toggle(Lang.t("mods.ignore_mojang_server_blocklist"), Lang.t("mods.allow_connections_to_servers_blocked_by_mojang"),
-				() -> c.ignoreMojangServerBlocklist, on -> c.ignoreMojangServerBlocklist = on);
 		f.done();
 	}
 }
