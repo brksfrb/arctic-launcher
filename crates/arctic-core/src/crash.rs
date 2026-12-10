@@ -3342,6 +3342,17 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
             matched,
         ));
     }
+    // Every thread was stopped together: the client thread's stack says nothing about the cause.
+    if let Some(evidence) = crate::jvm_stall::classify(snapshot, text) {
+        return Some((
+            Diagnosis::new(
+                crate::jvm_stall::TITLE,
+                crate::jvm_stall::DETAIL,
+                Vec::new(),
+            ),
+            format!("{summary}\n{evidence}"),
+        ));
+    }
     let short_menu_freeze = snapshot.contains("not in a world (menu/loading)")
         || snapshot.contains("no world (menu/loading screen)");
     // A first snapshot at about three seconds gives little evidence about who caused a menu stall.

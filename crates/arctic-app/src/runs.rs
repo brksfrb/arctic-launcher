@@ -136,6 +136,7 @@ impl Run {
         }
         // Short freezes the in-game watchdog recorded this run (the same report, consent and scrubbing).
         let freezes = fresh_freeze_files(&self.game_dir, self.started);
+        let gc_log = fresh_gc_log(&self.game_dir, self.started);
         // The game's own log file often says more than what it printed (a mod that quits quietly writes
         // only there), and Java writes a file of its own when it dies.
         let own_log = latest_log_tail(&self.game_dir, self.started);
@@ -145,6 +146,10 @@ impl Run {
         }
         // Keep both bounded snapshots and the fatal hang summary within the report's 8 KB log tail.
         // Newest last, so its client stacks have priority if the report's budget changes.
+        // Before the freezes, so their summaries stay last. Pauses of the whole JVM: shows whether a freeze was a long safepoint or GC pause.
+        if !freezes.is_empty() {
+            lines.extend(gc_log.iter().map(String::as_str));
+        }
         for freeze in freezes.iter().rev() {
             lines.push(freeze);
         }
@@ -258,6 +263,11 @@ impl Run {
             text.push_str(&format!("\n{hang}"));
         }
         let freezes = fresh_freeze_files(&self.game_dir, self.started);
+        if !freezes.is_empty()
+            && let Some(gc_log) = fresh_gc_log(&self.game_dir, self.started)
+        {
+            text.push_str(&format!("\n{gc_log}"));
+        }
         for freeze in freezes.iter().rev() {
             text.push_str(&format!("\n{freeze}"));
         }
@@ -333,6 +343,11 @@ fn fresh_freeze_files(game_dir: &std::path::Path, since: SystemTime) -> Vec<Stri
             Some(format!("---- logs/arctic-freezes/{name} ----\n{head}"))
         })
         .collect()
+}
+
+/// The end of this run's GC/safepoint log, small enough to share the report's log tail.
+fn fresh_gc_log(game_dir: &std::path::Path, since: SystemTime) -> Option<String> {
+    arctic_core::launch::jvm_log::report_section(&game_dir.join("logs"), since, 2 * 1024)
 }
 
 /// Keep the header and lock/deadlock evidence before spending bytes on sampled stacks.
