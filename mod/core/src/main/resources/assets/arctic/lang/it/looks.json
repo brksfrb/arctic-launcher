@@ -100,5 +100,10 @@
   "looks.turning_shaders_off": "Disattivazione degli shader…",
   "looks.undo": "Annulla",
   "looks.what_this_game_knows_about_looks_and_when_it": "Cosa sa questo gioco dei look e quando si è sincronizzato l'ultima volta.",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "Mantelli",
+  "looks.no_cape": "Nessun mantello",
+  "looks.equipped": "Equipaggiato",
+  "looks.in_a_world": "Entra in un mondo per vederti",
+  "looks.slot_back": "Schiena"
 }

@@ -7,6 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
+/// How often a hidden window wakes the logic pass to keep clock-driven work going.
+const HIDDEN_TICK: Duration = Duration::from_secs(1);
+
 /// How often worlds older than 14 days are purged from the world trash (also once at start).
 const WORLD_PURGE_EVERY: Duration = Duration::from_secs(3600);
 
@@ -444,10 +447,10 @@ impl ArcticApp {
         app.note_new_version();
         app.devshot_update_prompts();
         crate::auto_update::spawn(app.dirs.clone(), app.tasks.clone());
-        // Show, hide and close must reach the window whether or not this PC has a system tray.
-        crate::window::remember_context(&cc.egui_ctx);
-        // eframe only shows the window after the first frame is painted; make sure that happens.
-        crate::window::watch_until_painted(&cc.egui_ctx);
+        // Window control is wired up here so it works on machines without a tray as well.
+        crate::window::adopt_context(&cc.egui_ctx);
+        // The window stays hidden until a first frame exists; the watchdog makes sure one does.
+        crate::window::start_show_watchdog(&cc.egui_ctx);
         app
     }
 
@@ -906,7 +909,7 @@ impl ArcticApp {
         self.voice.forget_place();
         self.discord.game_started(
             tf!("tasks.minecraft", id = version.id),
-            instance.loader.label().to_owned(),
+            instance.kind_label().to_owned(),
         );
         let id = self.runs.start(
             &instance.id,
@@ -931,6 +934,80 @@ impl ArcticApp {
         self.bridge.allow(&account.id);
         self.tasks
             .launch(id, version, instance, account, self.settings.clone(), start);
+    }
+
+    /// Theme, zoom and back navigation, the first part of drawing once fonts are in.
+    fn apply_look(&mut self, ctx: &egui::Context, native: &mut eframe::Frame) {
+        self.update_theme(ctx, native);
+        crate::zoom::apply(ctx, self.settings.interface_size);
+        self.go_back(ctx);
+    }
+
+    /// The visible UI, then the per-frame bookkeeping that follows it.
+    fn draw_shell(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        self.shell(ui);
+        self.splash.show(ctx, self.palette());
+        self.autosave_settings(ctx);
+        self.pace_scenery(ctx);
+    }
+
+    /// The non-drawing half of a pass, in the order the launcher needs it.
+    fn background_pass(&mut self, ctx: &egui::Context, native: &mut eframe::Frame) {
+        arctic_core::cosmetics::set_reduce_cape_motion(self.settings.reduce_cape_motion);
+        while let Ok(incoming) = self.events.try_recv() {
+            self.handle_event(incoming, ctx);
+        }
+        if std::mem::take(&mut self.maximize_pending) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+        }
+        self.tick_minecraft_skin_sync(ctx);
+        self.window_and_tray(ctx, native);
+        if self.world_purge_at.elapsed() >= WORLD_PURGE_EVERY {
+            self.purge_world_trash();
+        }
+        ctx.request_repaint_after(WORLD_PURGE_EVERY.saturating_sub(self.world_purge_at.elapsed()));
+        self.probe_internal_channel();
+        crate::auto_update::sync(
+            self.settings.auto_install_updates,
+            self.settings.restart_hidden_for_updates,
+            self.settings.update_channel,
+            self.runs.any_active(),
+        );
+        let playing = self.runs.any_active();
+        if !playing {
+            self.voice.forget_place();
+        }
+        let together = self.together_status();
+        self.discord.sync(
+            self.settings.discord_presence,
+            playing,
+            together,
+            self.settings.discord_show_server,
+            self.voice.reported_server(),
+        );
+        // Server changes arrive on the bridge while this window is in the
+        // background. A slow tick is enough to notice them; Discord is only
+        // told when the text changes.
+        if playing && self.settings.discord_presence && self.settings.discord_show_server {
+            ctx.request_repaint_after(Duration::from_secs(1));
+        }
+        if let Some(muted) = self.voice.take_muted() {
+            self.settings.voice.muted = muted;
+            self.persist_settings();
+        }
+        self.voice
+            .update(&self.dirs, &self.settings.voice, self.accounts.active());
+        self.voice.tick();
+        self.together_bridge();
+        self.forget_idle_images();
+    }
+
+    /// While hidden nothing paints and nothing asks for another pass, so ask for one ourselves.
+    fn tick_while_hidden(&self, ctx: &egui::Context) {
+        let hidden = crate::window::hidden();
+        if hidden {
+            ctx.request_repaint_after(HIDDEN_TICK);
+        }
     }
 
     /// Tray icon, close-to-tray and starts forwarded from other processes.
@@ -1573,82 +1650,16 @@ impl ArcticApp {
 }
 
 impl eframe::App for ArcticApp {
-    /// Everything that isn't drawing. eframe runs no egui pass at all while it believes the window
-    /// is hidden, minimized or occluded (or while a Wayland compositor withholds frame callbacks),
-    /// and calls this instead — so the launcher's own work has to live here, not in [`Self::ui`],
-    /// or it would stop the moment the window went to the tray or behind a game: game events, the
-    /// tray menu, starts handed over by another copy, auto-update, Discord and voice all included.
-    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        arctic_core::cosmetics::set_reduce_cape_motion(self.settings.reduce_cape_motion);
-        while let Ok(event) = self.events.try_recv() {
-            self.handle_event(event, ctx);
-        }
-        if std::mem::take(&mut self.maximize_pending) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
-        }
-        self.tick_minecraft_skin_sync(ctx);
-        self.window_and_tray(ctx, frame);
-        if self.world_purge_at.elapsed() >= WORLD_PURGE_EVERY {
-            self.purge_world_trash();
-        }
-        ctx.request_repaint_after(WORLD_PURGE_EVERY.saturating_sub(self.world_purge_at.elapsed()));
-        self.probe_internal_channel();
-        crate::auto_update::sync(
-            self.settings.auto_install_updates,
-            self.settings.restart_hidden_for_updates,
-            self.settings.update_channel,
-            self.runs.any_active(),
-        );
-        let playing = self.runs.any_active();
-        if !playing {
-            self.voice.forget_place();
-        }
-        let together = self.together_status();
-        self.discord.sync(
-            self.settings.discord_presence,
-            playing,
-            together,
-            self.settings.discord_show_server,
-            self.voice.reported_server(),
-        );
-        // Server changes arrive on the bridge while this window is in the
-        // background. A slow tick is enough to notice them; Discord is only
-        // told when the text changes.
-        if playing && self.settings.discord_presence && self.settings.discord_show_server {
-            ctx.request_repaint_after(Duration::from_secs(1));
-        }
-        if let Some(muted) = self.voice.take_muted() {
-            self.settings.voice.muted = muted;
-            self.persist_settings();
-        }
-        self.voice
-            .update(&self.dirs, &self.settings.voice, self.accounts.active());
-        self.voice.tick();
-        self.together_bridge();
-        self.forget_idle_images();
-        // Hidden in the tray nothing draws, so nothing asks for the next pass either: a slow tick
-        // keeps the work that goes by the clock (auto-update, the open-time count) going.
-        if crate::window::hidden() {
-            ctx.request_repaint_after(Duration::from_secs(1));
-        }
-    }
-
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        // Counts frames: the watchdog in `window` watches for a window that never comes up.
-        crate::window::painted();
-        self.check_renderer(frame);
-        let ctx = ui.ctx().clone();
+    fn ui(&mut self, ui: &mut egui::Ui, native: &mut eframe::Frame) {
+        crate::window::count_frame();
+        self.check_renderer(native);
+        let ctx = egui::Context::clone(ui.ctx());
         // The language's script font, once it's needed (a profile switch can change the language).
         crate::i18n::ensure_fonts(&ctx);
-        self.update_theme(&ctx, frame);
-        crate::zoom::apply(&ctx, self.settings.interface_size);
-        self.go_back(&ctx);
+        self.apply_look(&ctx, native);
         #[cfg(windows)]
         self.build_signature.poll();
-        self.shell(ui);
-        self.splash.show(&ctx, self.palette());
-        self.autosave_settings(&ctx);
-        self.pace_scenery(&ctx);
+        self.draw_shell(ui, &ctx);
         if std::env::var("ARCTIC_DEVSHOT_PAGE").as_deref() == Ok("modpacks")
             && crate::devshot::enabled()
             && self.tab != Tab::Discover
@@ -1707,6 +1718,13 @@ impl eframe::App for ArcticApp {
         }
         self.devshot_share();
         self.devshot.update(&ctx);
+    }
+
+    /// Runs even when eframe skips the egui pass (window hidden, minimized, occluded, or no
+    /// Wayland frame callbacks), so everything that is not drawing belongs here.
+    fn logic(&mut self, ctx: &egui::Context, native: &mut eframe::Frame) {
+        self.background_pass(ctx, native);
+        self.tick_while_hidden(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

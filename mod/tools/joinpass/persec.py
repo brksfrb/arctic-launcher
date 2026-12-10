@@ -1,6 +1,6 @@
 """persec.py <run>...: per-second FPS (and client cpu ms/frame) from 5 s before in-game to +75 s."""
-import sys, evs, csv, pathlib
-W = pathlib.Path('/home/claude/joinpass-work/runs')
+import os, sys, evs, csv, pathlib
+W = pathlib.Path(os.environ.get('JOINPASS_WORK') or pathlib.Path(__file__).resolve().parent / 'joinpass-work') / 'runs'
 for run in sys.argv[1:]:
     ev = evs.events(W / run / 'events.csv')
     t0 = ev['ingame']; b = {}; c = {}

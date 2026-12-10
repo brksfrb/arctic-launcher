@@ -40,7 +40,8 @@ abstract class AbstractClientPlayerEntityMixin {
 		Identifier tex = look == null ? null : LegacyHooks.ready(look.cape);
 		if (look != null && ArcticClient.looks().cosmetics().wearsCape(look)) {
 			cir.setReturnValue(null);
-		} else if (tex != null) {
+		} else if (tex != null && (ArcticClient.looks().externalCape(look.cape)
+				|| !com.arcticlauncher.legacy.LegacyCosmeticLayer.hasElytra((AbstractClientPlayerEntity) (Object) this))) {
 			cir.setReturnValue(tex);
 		}
 	}

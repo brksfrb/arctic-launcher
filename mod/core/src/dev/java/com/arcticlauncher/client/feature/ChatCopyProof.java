@@ -110,7 +110,7 @@ public final class ChatCopyProof {
 	}
 
 	public static PrintWriter log(String version) throws Exception {
-		File dir = new File(System.getProperty("arctic.chatcopy.proof", "/home/claude/chatcopy-proof"));
+		File dir = new File(System.getProperty("arctic.chatcopy.proof", System.getProperty("java.io.tmpdir") + "/chatcopy-proof"));
 		dir.mkdirs();
 		return new PrintWriter(new FileWriter(new File(dir, version + "-results.txt")), true);
 	}

@@ -42,7 +42,7 @@ public final class ReplayTest {
 
 	static boolean requested() {
 		String mode = System.getProperty("arctic.selftest");
-		return "replay".equals(mode) || "replayopen".equals(mode) || "replayperf".equals(mode) || "replayperfopen".equals(mode) || "replaymid".equals(mode);
+		return "replay".equals(mode) || "replayopen".equals(mode) || "replayperf".equals(mode) || "replayperfopen".equals(mode) || "replaymid".equals(mode) || "replayexit".equals(mode);
 	}
 
 	static void start() {
@@ -57,6 +57,25 @@ public final class ReplayTest {
 		if ("replayperfopen".equals(System.getProperty("arctic.selftest"))) {
 			File file = new File(System.getProperty("arctic.replayfile", ""));
 			TIMER.schedule(() -> run(() -> perfOpen(file)), 10, TimeUnit.SECONDS);
+			return;
+		}
+		if ("replayexit".equals(System.getProperty("arctic.selftest"))) {
+			// -Darctic.replayfile=<a .mcpr>: open it, let it play, leave it, and time the leave.
+			File file = new File(System.getProperty("arctic.replayfile", ""));
+			TIMER.schedule(() -> run(() -> {
+				Replays.watch(file);
+				when("exit: watching", () -> Replays.viewer() != null && Replays.viewer().ready() && Replays.viewer().status() == null
+						&& Minecraft.getInstance().level != null && com.arcticlauncher.mod.Compat.screen() == null, () -> after(8, () -> {
+					long t0 = System.nanoTime();
+					Replays.stopWatching();
+					log("exit: stopWatching returned after " + (System.nanoTime() - t0) / 1_000_000 + " ms");
+					when("exit: title screen", () -> Minecraft.getInstance().level == null
+							&& com.arcticlauncher.mod.Compat.screen() instanceof net.minecraft.client.gui.screens.TitleScreen, () -> {
+						log("exit: title screen " + (System.nanoTime() - t0) / 1_000_000 + " ms after the click");
+						log("PASSED"); after(2, () -> Minecraft.getInstance().stop());
+					});
+				}));
+			}), 10, TimeUnit.SECONDS);
 			return;
 		}
 		if ("replayopen".equals(System.getProperty("arctic.selftest"))) {

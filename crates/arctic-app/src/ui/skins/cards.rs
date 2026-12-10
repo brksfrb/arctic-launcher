@@ -11,7 +11,7 @@ use eframe::egui::{
 };
 
 use super::model::{self, Pose};
-use super::{CapesView, Hover, Section, SkinsView};
+use super::{CapesView, Hover, Section, SkinsView, WearGate};
 use crate::app::ArcticApp;
 use crate::art::icons::Icon;
 use crate::art::lerp_color;
@@ -162,7 +162,7 @@ impl ArcticApp {
         };
         let mut wear: Option<SkinEntry> = None;
         let mut stop = false;
-        let mut blocked = false;
+        let mut gate = WearGate::new(can_wear);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(GAP, GAP);
             // Your Minecraft skin: wearing it means no Arctic skin.
@@ -187,13 +187,7 @@ impl ArcticApp {
                         self.skin_download_item(ui, key, t!("skins.minecraft_skin"));
                     });
                 }
-                if tile.clicked() && current.arctic_skin {
-                    if can_wear {
-                        stop = true;
-                    } else {
-                        blocked = true;
-                    }
-                }
+                stop |= tile.clicked() && current.arctic_skin && gate.permit();
             }
             // Adding one sits with the skins, where you look for it.
             if add_card(ui, p, SKIN_CARD, t!("skins.add_skin"))
@@ -207,12 +201,8 @@ impl ArcticApp {
                     || (worn_hash.is_some() && self.library_hash(&e.id) == worn_hash);
                 let tile =
                     self.skin_tile(ui, &format!("lib:{}", e.id), &e.name, Some(e.variant), worn);
-                if tile.clicked() && !worn {
-                    if can_wear {
-                        wear = Some(e.clone());
-                    } else {
-                        blocked = true;
-                    }
+                if tile.clicked() && !worn && gate.permit() {
+                    wear = Some(e.clone());
                 }
                 card_menu(ui, p, &tile, |ui| self.skin_menu(ui, e));
             }
@@ -223,9 +213,7 @@ impl ArcticApp {
         if let Some(entry) = wear {
             self.wear_skin(&entry);
         }
-        if blocked {
-            self.explain_wear_blocked();
-        }
+        self.explain_obstacle_if(gate.turned_away());
         ui.add_space(8.0);
         if self.skins.library.skins.is_empty() {
             ui.label(
@@ -518,9 +506,7 @@ impl ArcticApp {
         if let Some(png) = pick {
             self.wear_cape_image(png);
         }
-        if blocked {
-            self.explain_wear_blocked();
-        }
+        self.explain_obstacle_if(blocked);
     }
 
     /// No cape, your own image, the ones you made, and the cape you are wearing (an Arctic or
@@ -543,7 +529,7 @@ impl ArcticApp {
         let now = ui.input(|i| i.time);
         let mut pick: Option<(Option<CapeChoice>, Option<String>)> = None;
         let mut upload = false;
-        let mut blocked = false;
+        let mut gate = WearGate::new(can_wear);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(GAP, GAP);
             let r = cape_card(
@@ -558,12 +544,8 @@ impl ArcticApp {
             if r.hovered() {
                 self.skins.hover = Some(Hover::Cape(None));
             }
-            if r.clicked() && worn.is_some() {
-                if can_wear {
-                    pick = Some((None, None));
-                } else {
-                    blocked = true;
-                }
+            if r.clicked() && worn.is_some() && gate.permit() {
+                pick = Some((None, None));
             }
             let mut hovered_card = None;
             // Your own, up front: add one, then the ones you've added (newest first).
@@ -594,12 +576,8 @@ impl ArcticApp {
                     self.skins.hover = Some(Hover::Cape(Some(key.clone())));
                     hovered_card = Some(key.clone());
                 }
-                if r.clicked() && !active {
-                    if can_wear {
-                        wear_own = Some(hash.clone());
-                    } else {
-                        blocked = true;
-                    }
+                if r.clicked() && !active && gate.permit() {
+                    wear_own = Some(hash.clone());
                 }
                 card_menu(ui, p, &r, |ui| {
                     if self.cape_gallery_share_button(ui, hash) {
@@ -618,7 +596,7 @@ impl ArcticApp {
                     let click = self.preset_card(ui, &ctx, now, preset, worn.as_deref(), can_wear);
                     hovered_card = click.hovered.or_else(|| hovered_card.take());
                     pick = click.pick.or_else(|| pick.take());
-                    blocked |= click.blocked;
+                    gate.merge(click.blocked);
                 } else {
                     let key = format!("acape:{hash}");
                     let tex = self.cape_card_texture(&ctx, &key, None, now);
@@ -646,9 +624,7 @@ impl ArcticApp {
         if let Some((choice, key)) = pick {
             self.set_arctic_cape(choice, key);
         }
-        if blocked {
-            self.explain_wear_blocked();
-        }
+        self.explain_obstacle_if(gate.turned_away());
     }
 
     /// The name shown on the worn cape's card when it is not an Arctic cape or one of yours: the
@@ -843,15 +819,11 @@ impl ArcticApp {
     /// The category's cosmetics: pointing at one tries it on, clicking wears it
     /// (replacing what's in that slot) or takes it off.
     pub(super) fn cosmetics_header(&mut self, ui: &mut egui::Ui, title: &str) {
-        let hint = match self.wear_blocked() {
-            None => {
-                t!("skins.one_per_slot_point_at_one_to_try_it_on_click")
-            }
-            // An account is there, the look isn't: say so instead of asking for an account again.
-            Some(_) if self.accounts.active().is_some() => {
-                t!("skins.point_at_one_to_try_it_on_wearing_needs_your")
-            }
-            Some(_) => t!("skins.point_at_one_to_try_it_on_add_an_account_to"),
+        let has_account = self.accounts.active().is_some();
+        let hint = match (self.wear_obstacle().is_some(), has_account) {
+            (false, _) => t!("skins.one_per_slot_point_at_one_to_try_it_on_click"),
+            (true, true) => t!("skins.point_at_one_to_try_it_on_wearing_needs_your"),
+            (true, false) => t!("skins.point_at_one_to_try_it_on_add_an_account_to"),
         };
         self.list_header(ui, title, hint, true);
     }
@@ -880,7 +852,7 @@ impl ArcticApp {
             self.fit_controls(ui, &on.slot, &on.id, &on.name);
         }
         let mut pick: Option<Vec<String>> = None;
-        let mut blocked = false;
+        let mut gate = WearGate::new(can_wear);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(GAP, GAP);
             for entry in items {
@@ -905,21 +877,15 @@ impl ArcticApp {
                     )));
                     ctx.request_repaint();
                 }
-                if r.clicked() {
-                    if can_wear {
-                        pick = Some(wear_after(&entries, &worn_ids, entry, worn));
-                    } else {
-                        blocked = true;
-                    }
+                if r.clicked() && gate.permit() {
+                    pick = Some(wear_after(&entries, &worn_ids, entry, worn));
                 }
             }
         });
         if let Some(ids) = pick {
             self.set_cosmetics(ids);
         }
-        if blocked {
-            self.explain_wear_blocked();
-        }
+        self.explain_obstacle_if(gate.turned_away());
     }
 }
 

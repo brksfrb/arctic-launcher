@@ -2,7 +2,7 @@
 //! game log and crash report: missing or wrong-version mods, broken mixins,
 //! the wrong Java, running out of memory, graphics drivers.
 
-use std::{borrow::Cow, path::Path, sync::OnceLock};
+use std::{borrow::Cow, path::Path, sync::OnceLock, time::SystemTime};
 
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -112,6 +112,35 @@ pub fn memory_warning(given_mb: u32, mods: usize, total_mb: Option<u64>) -> Opti
     ))
 }
 
+const WINE_TITLE: &str = "Running under Wine/Winlator isn't supported";
+
+/// The log shows the game running through Wine, Winlator or Box64 (Windows emulation, usually on
+/// Android) rather than on Windows itself. A GPU name (Turnip, Adreno) alone is not a signal:
+/// Arctic runs natively on Android and on Snapdragon Windows laptops.
+fn under_wine(text: &str) -> bool {
+    static WINE: OnceLock<Regex> = OnceLock::new();
+    WINE.get_or_init(|| {
+        Regex::new(
+            r"(?i)winlator|\bwineprefix\b|\bwine[a-z_]*=|\bwine(?:64)?-\d|wine-(?:staging|proton|ge)|\bbox64\b|ntdll\.so",
+        )
+        .expect("wine pattern")
+    })
+    .is_match(text)
+}
+
+/// The launcher's own last library check found nothing to fetch again: every file passed its hash.
+fn files_verified(text: &str) -> bool {
+    // Only the current launch counts: a log can hold earlier launches, each with its own check.
+    let text = text.rfind("──── Launching ").map_or(text, |i| &text[i..]);
+    static CHECK: OnceLock<Regex> = OnceLock::new();
+    CHECK
+        .get_or_init(|| {
+            Regex::new(r"library check: [1-9]\d* checksummed[^\n]*?, 0 fetched again")
+                .expect("library check pattern")
+        })
+        .is_match(text)
+}
+
 /// Most crashes print one of these; each is a regex and what it means.
 struct Rule {
     pattern: &'static str,
@@ -142,7 +171,7 @@ const RULES: &[Rule] = &[
     Rule {
         // JVM entry points: this fails before the loader can report an uncaught exception.
         pattern: r"(?:Could not find or load main class|ClassNotFoundException:) (net\.fabricmc\.loader\.(?:impl\.)?launch\.knot\.KnotClient|org\.quiltmc\.loader\.impl\.launch\.knot\.KnotClient|cpw\.mods\.bootstraplauncher\.BootstrapLauncher|cpw\.mods\.modlauncher\.Launcher|net\.minecraft\.launchwrapper\.Launch)(?:\s|$)",
-        explain: |c, _| {
+        explain: |c, text| {
             let loader = if c[1].starts_with("net.fabricmc.") {
                 "Fabric"
             } else if c[1].starts_with("org.quiltmc.") {
@@ -152,6 +181,27 @@ const RULES: &[Rule] = &[
             } else {
                 "Forge/NeoForge"
             };
+            if under_wine(text) {
+                return Diagnosis::new(
+                    WINE_TITLE,
+                    format!(
+                        "Java couldn't load the {loader} loader's main class ({}) while the game runs under Wine/Winlator (Windows emulation, for example on Android). That setup isn't supported: the launcher can't start the game there. Use Arctic on Windows, macOS or Linux directly.",
+                        &c[1]
+                    ),
+                    Vec::new(),
+                );
+            }
+            if files_verified(text) {
+                // Every file passed its checksum at the last check: repairing again changes nothing.
+                return Diagnosis::new(
+                    format!("The {loader} loader couldn't start"),
+                    format!(
+                        "Java couldn't load the {loader} loader's main class ({}), but the game's files were checked and none is damaged. Please send the report.",
+                        &c[1]
+                    ),
+                    Vec::new(),
+                );
+            }
             Diagnosis {
                 repair: true,
                 ..Diagnosis::new(
@@ -176,15 +226,10 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
-        // Forge 1.20.x early loading window: old Intel drivers fail glGetString with no GL context.
+        // Forge 1.20.x early loading window (fmlearlydisplay): glGetString finds no GL context.
+        // Any vendor can hit this; only an old driver in the diagnostics line is blamed.
         pattern: r"(?is)No context is current.{0,3000}(?:fmlearlydisplay|DisplayWindow\.initRender)|(?:fmlearlydisplay|DisplayWindow\.initRender).{0,3000}No context is current",
-        explain: |_, _| {
-            Diagnosis::new(
-                "The graphics driver is too old for Forge's loading window",
-                "Forge's early loading window could not start because the graphics driver reported no OpenGL context (common with old Intel drivers). Update the GPU (Intel) driver, or set earlyWindowControl=false in the instance's config/fml.toml.",
-                Vec::new(),
-            )
-        },
+        explain: |_, text| forge_early_window_diagnosis(text),
     },
     Rule {
         pattern: r"OpenGL is not supported: Could not retrieve OpenGL functions",
@@ -2965,47 +3010,196 @@ fn graphics_driver_hang_frame<'a>(snapshot: &'a str, summary: &'a str) -> Option
         .map(|(_, _, line)| line)
 }
 
+/// One entry of the launcher's "display adapters=" diagnostics line.
+struct DisplayAdapter {
+    name: String,
+    version: Option<String>,
+    date: Option<chrono::NaiveDate>,
+    raw_date: Option<String>,
+}
+
+/// Drivers older than this many months count as old.
+const OLD_DRIVER_MONTHS: u32 = 18;
+
+fn display_adapters(text: &str) -> Vec<DisplayAdapter> {
+    static ADAPTER: OnceLock<Regex> = OnceLock::new();
+    let Some(list) = text.lines().rev().find_map(|line| {
+        let (_, adapters) = line
+            .split_once("[Arctic diagnostics] runtime:")?
+            .1
+            .split_once("display adapters=")?;
+        let (_, entries) = adapters.split_once(" [")?;
+        entries.rsplit_once(']').map(|(list, _)| list)
+    }) else {
+        return Vec::new();
+    };
+    let adapter = ADAPTER.get_or_init(|| {
+        Regex::new(r"([^,]+?)(?: \(driver ([^,)]*)(?:, ([^)]*))?\))?(?:, |$)").unwrap()
+    });
+    let mut out: Vec<DisplayAdapter> = Vec::new();
+    for entry in adapter.captures_iter(list) {
+        let name = entry[1].trim().to_owned();
+        let version = entry
+            .get(2)
+            .map(|v| v.as_str().trim().to_owned())
+            .filter(|v| !v.is_empty() && v != "unknown");
+        let raw_date = entry.get(3).map(|d| d.as_str().trim().to_owned());
+        // The registry gives m-d-Y; accept ISO dates too.
+        let date = raw_date.as_deref().and_then(|d| {
+            ["%m-%d-%Y", "%m/%d/%Y", "%Y-%m-%d"]
+                .iter()
+                .find_map(|f| chrono::NaiveDate::parse_from_str(d, f).ok())
+        });
+        if !name.is_empty()
+            && !out
+                .iter()
+                .any(|a| a.name == name && a.version == version && a.raw_date == raw_date)
+        {
+            out.push(DisplayAdapter {
+                name,
+                version,
+                date,
+                raw_date,
+            });
+        }
+    }
+    out
+}
+
+fn gpu_vendor(name: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    if lower.contains("nvidia") || lower.contains("geforce") || lower.contains("quadro") {
+        "NVIDIA"
+    } else if lower.contains("amd") || lower.contains("radeon") || lower.contains("ati ") {
+        "AMD"
+    } else if lower.contains("intel") {
+        "Intel"
+    } else {
+        "graphics"
+    }
+}
+
+fn is_old_driver(adapter: &DisplayAdapter, cutoff: Option<chrono::NaiveDate>) -> bool {
+    adapter
+        .date
+        .zip(cutoff)
+        .is_some_and(|(date, cutoff)| date < cutoff)
+}
+
+fn is_generic_adapter(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "basic display",
+        "basic render",
+        "remote",
+        "virtual",
+        "vmware",
+        "virtualbox",
+        "hyper-v",
+        "parsec",
+        "indirect display",
+        "mirror driver",
+    ]
+    .iter()
+    .any(|g| lower.contains(g))
+}
+
+fn forge_early_window_diagnosis(text: &str) -> Diagnosis {
+    use chrono::{Months, Utc};
+
+    let adapters = display_adapters(text);
+    let cutoff = Utc::now()
+        .date_naive()
+        .checked_sub_months(Months::new(OLD_DRIVER_MONTHS));
+    let describe = |a: &DisplayAdapter| match (&a.version, &a.raw_date) {
+        (Some(v), Some(d)) => format!("{} (driver {v}, {d})", a.name),
+        (Some(v), None) => format!("{} (driver {v})", a.name),
+        (None, Some(d)) => format!("{} (driver dated {d})", a.name),
+        (None, None) => a.name.clone(),
+    };
+    // Windows doesn't say which adapter the game uses, so blame the driver only when every real
+    // adapter is old. Generic and virtual adapters carry meaningless old dates; ignore them.
+    let real: Vec<&DisplayAdapter> = adapters
+        .iter()
+        .filter(|a| !is_generic_adapter(&a.name))
+        .collect();
+    let old: Vec<&DisplayAdapter> =
+        if !real.is_empty() && real.iter().all(|a| is_old_driver(a, cutoff)) {
+            real
+        } else {
+            Vec::new()
+        };
+    let fix = match text
+        .lines()
+        .find_map(|l| l.split_once("--gameDir ").map(|(_, rest)| rest.trim_start()))
+        .map(|rest| match rest.strip_prefix('"') {
+            Some(quoted) => quoted.split('"').next().unwrap_or(""),
+            None => rest.split_whitespace().next().unwrap_or(""),
+        })
+        .filter(|dir| !dir.is_empty())
+    {
+        Some(dir) => {
+            let sep = if dir.contains('\\') { '\\' } else { '/' };
+            format!("Set earlyWindowControl=false in {dir}{sep}config{sep}fml.toml")
+        }
+        None => "Set earlyWindowControl=false in the instance's config/fml.toml (instance folder → config → fml.toml)"
+            .to_owned(),
+    };
+    let detected = if adapters.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " The launcher detected {}.",
+            adapters.iter().map(describe).collect::<Vec<_>>().join(", ")
+        )
+    };
+    if old.is_empty() {
+        Diagnosis::new(
+            "Forge's loading window could not start",
+            format!(
+                "Forge's early loading window (fmlearlydisplay) could not get an OpenGL context, so the game closed.{detected} This is not necessarily an old driver. {fix} (add the line or change it, save, then play again); the game then loads without the early window."
+            ),
+            Vec::new(),
+        )
+    } else {
+        let mut vendors: Vec<&str> = old.iter().map(|a| gpu_vendor(&a.name)).collect();
+        vendors.dedup();
+        let vendor = match vendors[..] {
+            [v] if v != "graphics" => format!("the {v}"),
+            _ => "the".to_owned(),
+        };
+        Diagnosis::new(
+            "The graphics driver is too old for Forge's loading window",
+            format!(
+                "Forge's early loading window could not start because the graphics driver reported no OpenGL context.{detected} The driver is more than {OLD_DRIVER_MONTHS} months old: update {vendor} graphics driver. Or {}.",
+                fix.replacen("Set", "set", 1)
+            ),
+            Vec::new(),
+        )
+    }
+}
+
 fn graphics_driver_hang_detail(text: &str) -> String {
-    use chrono::{Months, NaiveDate, Utc};
+    use chrono::{Months, Utc};
 
     let mut detail = "The graphics driver hung while Minecraft was drawing.".to_owned();
-    let adapters = text.lines().rev().find_map(|line| {
-        let (_, runtime) = line.split_once("[Arctic diagnostics] runtime: ")?;
-        let (_, adapters) = runtime.split_once("display adapters=")?;
-        let (_, adapters) = adapters.split_once('[')?;
-        adapters.split_once(']').map(|(list, _)| list)
-    });
-    let mut old_drivers = false;
-    if let Some(adapters) = adapters {
-        static ADAPTER: OnceLock<Regex> = OnceLock::new();
-        let adapter = ADAPTER.get_or_init(|| {
-            Regex::new(r"([^,]+?)(?: \(driver [^,)]*(?:, ([^)]*))?\))?(?:, |$)").unwrap()
-        });
-        let cutoff = Utc::now().date_naive().checked_sub_months(Months::new(60));
-        let mut names = Vec::new();
-        // Windows reports display devices without identifying the adapter used by the game.
-        old_drivers = true;
-        for entry in adapter.captures_iter(adapters) {
-            let name = entry[1].trim();
-            let date = entry.get(2).map(|date| date.as_str());
-            let parsed_date =
-                date.and_then(|date| NaiveDate::parse_from_str(date, "%m-%d-%Y").ok());
-            old_drivers &= parsed_date
-                .zip(cutoff)
-                .is_some_and(|(date, cutoff)| date < cutoff);
-            let name = match (parsed_date, date) {
-                (Some(date), _) => format!("{name} (driver from {date})"),
-                (None, Some(date)) => format!("{name} (driver date {date})"),
-                (None, None) => name.to_owned(),
-            };
-            if !names.contains(&name) {
-                names.push(name);
-            }
+    let adapters = display_adapters(text);
+    let cutoff = Utc::now().date_naive().checked_sub_months(Months::new(60));
+    // Windows reports display devices without identifying the adapter used by the game.
+    let old_drivers = !adapters.is_empty() && adapters.iter().all(|a| is_old_driver(a, cutoff));
+    let mut names: Vec<String> = Vec::new();
+    for a in &adapters {
+        let name = match (a.date, &a.raw_date) {
+            (Some(date), _) => format!("{} (driver from {date})", a.name),
+            (None, Some(date)) => format!("{} (driver date {date})", a.name),
+            (None, None) => a.name.clone(),
+        };
+        if !names.contains(&name) {
+            names.push(name);
         }
-        old_drivers &= !names.is_empty();
-        if !names.is_empty() {
-            detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
-        }
+    }
+    if !names.is_empty() {
+        detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
     }
     detail.push_str(" Update your graphics driver.");
     if old_drivers {
@@ -4277,6 +4471,44 @@ fn tail_of(text: &str, max: usize) -> &str {
 /// The end of `text` (at most `max` bytes), with names and tokens taken out.
 pub fn scrubbed_tail(text: &str, max: usize) -> String {
     scrub(tail_of(text, max), &Own::this_pc())
+}
+
+/// How many lines of `latest.log` go along with a log that only has the launch line.
+pub const LATEST_LOG_TAIL_LINES: usize = 400;
+
+/// A log that is only the launch line (or nearly empty) shows the staff nothing: the end of the
+/// instance's `latest.log` (read from `game_dir`) is added to it, and the text says so. The result
+/// still has to go through [`scrubbed_shared_log`], which takes tokens and session IDs out.
+///
+/// Only a `latest.log` modified at or after `started` (the run's start) is used: an older one
+/// belongs to a previous run and would mislead.
+pub fn with_latest_log_tail(text: &str, game_dir: &Path, started: SystemTime) -> String {
+    let lines = text.lines().filter(|l| !l.trim().is_empty()).count();
+    if lines > 2 || text.len() > 400 {
+        return text.to_owned();
+    }
+    let path = game_dir.join("logs").join("latest.log");
+    let fresh = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|modified| modified >= started);
+    if !fresh {
+        return text.to_owned();
+    }
+    let Ok(bytes) = std::fs::read(&path) else {
+        return text.to_owned();
+    };
+    let latest = String::from_utf8_lossy(&bytes);
+    let all: Vec<&str> = latest.lines().collect();
+    let tail = &all[all.len().saturating_sub(LATEST_LOG_TAIL_LINES)..];
+    if tail.iter().all(|l| l.trim().is_empty()) {
+        return text.to_owned();
+    }
+    format!(
+        "{}\n--- Arctic: the log above was only the launch line, so the last {} lines of the instance's latest.log follow ---\n{}",
+        text.trim_end(),
+        tail.len(),
+        tail.join("\n")
+    )
 }
 
 /// A scrubbed log for staff, with repeated messages collapsed and both ends kept.
@@ -5693,19 +5925,183 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
         assert_eq!(matched, failure);
     }
 
-    #[test]
-    fn forge_early_window_no_context_beats_generic_exit_code() {
-        let text = "[main/INFO] [fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlydisplay\n\
+    const FORGE_EARLY_STACK: &str = "[main/INFO] [fml.loading.ImmediateWindowHandler/]: Loading ImmediateWindowProvider fmlearlydisplay\n\
 java.lang.IllegalStateException: No context is current\n\
 \tat org.lwjgl.opengl.GL.getCapabilities(GL.java:1)\n\
 \tat org.lwjgl.opengl.GL11C.glGetString(GL11C.java:1)\n\
 \tat net.minecraftforge.fml.earlydisplay.DisplayWindow.initRender(DisplayWindow.java:1)\n\
 exit code 1 (0x00000001)";
-        let d = diagnose(text).unwrap();
+
+    fn forge_early_log(adapters: &str, game_dir: bool) -> String {
+        let dir = if game_dir {
+            "launching Minecraft --gameDir \"C:\\Arctic\\instances\\forge\\minecraft\" --version 1.20.1\n"
+        } else {
+            ""
+        };
+        format!(
+            "{dir}[Arctic diagnostics] runtime: agent=true; display adapters=1 [{adapters}] (display devices, not a physical GPU inventory)\n{FORGE_EARLY_STACK}"
+        )
+    }
+
+    /// A date this many months before today, in the given chrono format.
+    fn months_ago(months: u32, format: &str) -> String {
+        chrono::Utc::now()
+            .date_naive()
+            .checked_sub_months(chrono::Months::new(months))
+            .unwrap()
+            .format(format)
+            .to_string()
+    }
+
+    fn forge_early_title(adapters: &str, game_dir: bool) -> String {
+        diagnose(&forge_early_log(adapters, game_dir))
+            .unwrap()
+            .title
+    }
+
+    const OLD_TITLE: &str = "The graphics driver is too old for Forge's loading window";
+    const NEUTRAL_TITLE: &str = "Forge's loading window could not start";
+
+    #[test]
+    fn forge_early_window_mixed_old_and_new_adapters_is_neutral() {
+        let adapters = format!(
+            "Intel(R) UHD Graphics (driver 10.18.10.4358, 5-30-2016), NVIDIA GeForce RTX 3060 (driver 32.0.15.6094, {})",
+            months_ago(1, "%m-%d-%Y")
+        );
+        assert_eq!(forge_early_title(&adapters, true), NEUTRAL_TITLE);
+    }
+
+    #[test]
+    fn forge_early_window_all_adapters_old_blames_driver() {
+        let adapters = "Intel(R) HD Graphics 4000 (driver 10.18.10.4358, 5-30-2016), NVIDIA GeForce GT 610 (driver 9.18.13.4195, 1-2-2017)";
+        let d = diagnose(&forge_early_log(adapters, true)).unwrap();
+        assert_eq!(d.title, OLD_TITLE);
+        assert!(d.detail.contains("update the graphics driver"));
+    }
+
+    #[test]
+    fn forge_early_window_generic_adapters_are_ignored() {
+        let new = months_ago(1, "%m-%d-%Y");
+        let old_intel = "Intel(R) HD Graphics 4000 (driver 10.18.10.4358, 5-30-2016)";
+        let basic = "Microsoft Basic Display Adapter (driver 10.0.19041.1, 6-21-2006)";
+        // Basic adapter next to a new GPU: new GPU decides.
+        assert_eq!(
+            forge_early_title(
+                &format!("{basic}, NVIDIA GeForce RTX 3060 (driver 1.2, {new})"),
+                true
+            ),
+            NEUTRAL_TITLE
+        );
+        // Basic adapter next to an old Intel: still old.
+        assert_eq!(
+            forge_early_title(&format!("{basic}, {old_intel}"), true),
+            OLD_TITLE
+        );
+        // Only generic adapters: nothing to blame.
+        assert_eq!(forge_early_title(basic, true), NEUTRAL_TITLE);
+    }
+
+    #[test]
+    fn forge_early_window_missing_or_unparseable_date_is_neutral() {
+        assert_eq!(
+            forge_early_title("Intel(R) HD Graphics 4000 (driver 1.2)", true),
+            NEUTRAL_TITLE
+        );
+        assert_eq!(
+            forge_early_title("Intel(R) HD Graphics 4000 (driver unknown)", true),
+            NEUTRAL_TITLE
+        );
+        let d = diagnose(&forge_early_log(
+            "Intel(R) HD Graphics 4000 (driver 1.2, sometime)",
+            true,
+        ))
+        .unwrap();
+        assert_eq!(d.title, NEUTRAL_TITLE);
+        assert!(d.detail.contains("driver 1.2, sometime"));
+    }
+
+    #[test]
+    fn forge_early_window_accepts_slash_and_iso_dates() {
+        assert_eq!(
+            forge_early_title("Intel(R) HD Graphics 4000 (driver 1.2, 05/30/2016)", true),
+            OLD_TITLE
+        );
+        assert_eq!(
+            forge_early_title("Intel(R) HD Graphics 4000 (driver 1.2, 2016-05-30)", true),
+            OLD_TITLE
+        );
+    }
+
+    #[test]
+    fn forge_early_window_eighteen_month_boundary() {
+        let intel = |date: String| format!("Intel(R) HD Graphics 4000 (driver 1.2, {date})");
+        // Exactly 18 months ago is not older than the cutoff.
+        assert_eq!(
+            forge_early_title(&intel(months_ago(18, "%Y-%m-%d")), true),
+            NEUTRAL_TITLE
+        );
+        assert_eq!(
+            forge_early_title(&intel(months_ago(19, "%Y-%m-%d")), true),
+            OLD_TITLE
+        );
+    }
+
+    #[test]
+    fn forge_early_window_without_game_dir_uses_generic_path() {
+        let d = diagnose(&forge_early_log(
+            "Intel(R) HD Graphics 4000 (driver 1.2, 5-30-2016)",
+            false,
+        ))
+        .unwrap();
+        assert!(d.detail.contains("instance's config/fml.toml"));
+    }
+
+    #[test]
+    fn forge_early_window_897_new_nvidia_driver_is_not_blamed() {
+        let log = forge_early_log(
+            &format!(
+                "NVIDIA GeForce GTX 1660 SUPER (driver 32.0.15.6094, {})",
+                months_ago(1, "%m-%d-%Y")
+            ),
+            true,
+        );
+        let d = diagnose(&log).unwrap();
+        assert_eq!(d.title, "Forge's loading window could not start");
+        assert!(d.detail.contains("NVIDIA GeForce GTX 1660 SUPER"));
+        assert!(d.detail.contains("32.0.15.6094"));
+        assert!(d.detail.contains("not necessarily an old driver"));
+        assert!(!d.detail.contains("too old"));
+        assert!(!d.detail.contains("Intel"));
+        assert!(!d.detail.contains("update the"));
+        assert!(d.detail.contains(
+            r"earlyWindowControl=false in C:\Arctic\instances\forge\minecraft\config\fml.toml"
+        ));
+    }
+
+    #[test]
+    fn forge_early_window_707_old_intel_driver_keeps_update_advice() {
+        let log = forge_early_log(
+            "Intel(R) HD Graphics 4000 (driver 10.18.10.4358, 5-30-2016)",
+            true,
+        );
+        let d = diagnose(&log).unwrap();
         assert_eq!(
             d.title,
             "The graphics driver is too old for Forge's loading window"
         );
+        assert!(d.detail.contains("Intel(R) HD Graphics 4000"));
+        assert!(d.detail.contains("update the Intel graphics driver"));
+        assert!(d.detail.contains("earlyWindowControl=false"));
+        assert!(d.detail.contains("config\\fml.toml"));
+    }
+
+    #[test]
+    fn forge_early_window_without_diagnostics_line_is_neutral() {
+        let d = diagnose(FORGE_EARLY_STACK).unwrap();
+        assert_eq!(d.title, "Forge's loading window could not start");
+        assert!(!d.detail.contains("too old"));
+        assert!(!d.detail.contains("Intel"));
+        assert!(!d.detail.contains("detected"));
         assert!(d.detail.contains("earlyWindowControl=false"));
         assert!(d.detail.contains("config/fml.toml"));
         assert!(diagnose("No context is current\nexit code 1").is_none());
@@ -6593,6 +6989,88 @@ USERNAME=someone
         // A malformed Java argument or a mod's missing class is not evidence of a damaged loader.
         assert!(diagnose("Error: Could not find or load main class Forge").is_none());
         assert!(diagnose("Error: Could not find or load main class com.example.Mod").is_none());
+    }
+
+    #[test]
+    fn loader_class_missing_under_winlator_is_not_blamed_on_a_damaged_file() {
+        // Crash #893 (1.11.2): Windows build run through Winlator on Android, Turnip Adreno driver.
+        let log = "[Arctic] Launching Fabric 1.11.2 as Player\nGPU: Turnip Adreno (TM) 740\nWINEPREFIX=/data/data/com.winlator/files/rootfs/home/xuser/.wine\nlibrary check: 42 checksummed (0 unchanged since an earlier check), 0 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient\n(exit code 1)";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "Running under Wine/Winlator isn't supported");
+        assert!(!d.repair);
+        assert!(!d.detail.contains("damaged"), "{}", d.detail);
+        assert!(d.detail.contains("KnotClient"));
+    }
+
+    #[test]
+    fn a_native_android_adreno_log_is_not_wine() {
+        let log = "GPU: Turnip Adreno (TM) 740\nlibrary check: 42 checksummed (0 unchanged since an earlier check), 1 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient";
+        assert!(!under_wine(log));
+        assert_ne!(diagnose(log).unwrap().title, WINE_TITLE);
+        assert!(under_wine("com.winlator launching"));
+    }
+
+    #[test]
+    fn only_the_current_launchs_library_check_counts() {
+        let old = "──── Launching Fabric 1.21 (1.21) as A ────\nlibrary check: 42 checksummed (0 unchanged since an earlier check), 0 fetched again\n";
+        let new = "──── Launching Fabric 1.21 (1.21) as A ────\nlibrary check: 42 checksummed (0 unchanged since an earlier check), 3 fetched again\n";
+        assert!(!files_verified(&format!("{old}{new}")));
+        assert!(files_verified(&format!("{new}{old}")));
+    }
+
+    #[test]
+    fn verified_files_are_never_called_damaged() {
+        let log = "library check: 42 checksummed (0 unchanged since an earlier check), 0 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient";
+        let d = diagnose(log).unwrap();
+        assert!(!d.repair);
+        assert!(!d.title.contains("damaged"), "{}", d.title);
+        assert!(!d.detail.contains("Arctic will repair"));
+        // A check that did fetch something again still points at a damaged file.
+        let log = "library check: 42 checksummed (0 unchanged since an earlier check), 1 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient";
+        assert!(diagnose(log).unwrap().repair);
+    }
+
+    #[test]
+    fn a_launch_line_only_log_gets_the_latest_log_tail_without_secrets() {
+        let dir = std::env::temp_dir().join(format!("arctic-sendlog-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let start = SystemTime::now() - std::time::Duration::from_secs(60);
+        let mut latest = String::from("[main/INFO]: Setting user: Player\n");
+        latest.push_str("[Render thread/INFO]: Session ID is token:abc123def456ghi789jkl012mno345pqr678stu901vwx234,uuid\n");
+        for i in 0..500 {
+            latest.push_str(&format!("[main/INFO]: line {i}\n"));
+        }
+        std::fs::write(dir.join("logs").join("latest.log"), &latest).unwrap();
+        let sent = with_latest_log_tail("Launching Fabric 1.21.11 as NAME", &dir, start);
+        assert!(sent.starts_with("Launching Fabric 1.21.11 as NAME"));
+        assert!(sent.contains("only the launch line"));
+        assert!(sent.contains("last 400 lines"));
+        assert!(sent.contains("line 499") && sent.contains("line 100"));
+        assert!(!sent.contains("line 99\n"));
+        // A real log is left alone.
+        let real = "a\nb\nc\nd";
+        assert_eq!(with_latest_log_tail(real, &dir, start), real);
+        // Tokens in the added part are taken out like in any other shared log.
+        std::fs::write(
+            dir.join("logs").join("latest.log"),
+            "[main/INFO]: Session ID is token:abc123def456ghi789jkl012mno345pqr678stu901vwx234,uuid\nnext\n",
+        )
+        .unwrap();
+        let scrubbed = scrubbed_shared_log(
+            &with_latest_log_tail("Launching Fabric 1.21.11 as NAME", &dir, start),
+            100_000,
+        );
+        assert!(scrubbed.contains("next"));
+        assert!(!scrubbed.contains("abc123def456"), "{scrubbed}");
+        // A latest.log from before this run started is not attached.
+        let later = SystemTime::now() + std::time::Duration::from_secs(3600);
+        assert_eq!(
+            with_latest_log_tail("Launching Fabric 1.21.11 as NAME", &dir, later),
+            "Launching Fabric 1.21.11 as NAME"
+        );
+        // No latest.log: the text stays as it is.
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(with_latest_log_tail("Launching", &dir, start), "Launching");
     }
 
     #[test]
@@ -7694,16 +8172,16 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
     #[test]
     fn reports_lose_what_is_personal() {
         let own = Own {
-            home: Some(r"C:\Users\Burak".into()),
-            user: Some("Burak".into()),
+            home: Some(r"C:\Users\brksfrb".into()),
+            user: Some("brksfrb".into()),
         };
-        let text = "Setting user: Steve\nat C:\\Users\\Burak\\AppData\\x.jar\n\
+        let text = "Setting user: Steve\nat C:\\Users\\brksfrb\\AppData\\x.jar\n\
                     --accessToken eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.abcdefghijk1 --uuid 1234\n\
-                    mail me at a.b@example.com from 192.168.1.20, Burak";
+                    mail me at a.b@example.com from 192.168.1.20, brksfrb";
         let clean = scrub(text, &own);
         for secret in [
             "Steve",
-            "Burak",
+            "brksfrb",
             "eyJhbG",
             "a.b@example.com",
             "192.168",

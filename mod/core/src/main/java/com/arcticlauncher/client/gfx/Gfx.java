@@ -12,12 +12,27 @@ public interface Gfx {
 
 	int height();
 
+	/** Scope the test font to menu lettering. Returns the previous value. */
+	default boolean menuText(boolean on) { return false; }
+
+	/** Scope opacity to the menu being animated. Returns the previous value. */
+	default float opacity(float value) { return 1f; }
+
 	/** Consecutive fills with one color; adapters may submit their quads together. */
 	default void beginFills(int color) {}
 
 	default void endFills() {}
 
 	void fill(int x0, int y0, int x1, int y1, int color);
+
+	/**
+	 * {@code n} non-overlapping fills as {@code x0, y0, x1, y1, color} runs in
+	 * {@code rects}, as one piece if this renderer can; false to have them
+	 * drawn one by one.
+	 */
+	default boolean fillBatch(int[] rects, int n) {
+		return false;
+	}
 
 	void gradient(int x0, int y0, int x1, int y1, int top, int bottom);
 

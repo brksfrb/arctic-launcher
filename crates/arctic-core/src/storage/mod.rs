@@ -52,7 +52,8 @@ pub fn root_source() -> Result<RootSource> {
     if let Some(dir) = std::env::var_os(DATA_DIR_ENV) {
         return Ok(RootSource::Env(dir.into()));
     }
-    let exe_dir = std::env::current_exe()
+    // From an AppImage the marker sits beside the `.AppImage`, not in its temporary mount.
+    let exe_dir = crate::update::launcher_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf));
     if let Some(exe_dir) = exe_dir

@@ -20,6 +20,7 @@
 		"GlassLegacyDamageMixin",
 		"GlassLegacyChunkCacheMixin",
 		"NativeMenuMixin",
+		"LanguageButtonMixin",
 		"TitleScreenMixin",
 		"TitleKeyMixin",
 		"WindowSizeMixin",
@@ -70,6 +71,8 @@
 		"PlayerTierMixin",
 		"ScreenClickInvoker",
 		"AbstractClientPlayerEntityMixin",
+<% if (!mc18) { %>		"ElytraFeatureMixin",
+<% } %>
 		"TextRendererMixin",
 		"SmoothTextRendererMixin",
 		"ButtonWidgetMixin",

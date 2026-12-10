@@ -1,6 +1,6 @@
 # Test checklist, 2026-10-15 batch
 
-Needs a build with the new client pack (commits `02a9f95` to `d4b7d00` on `codex/live-gameplay-video`).
+Needs a build with the new client pack (commits `02a9f95` to `d4b7d00`).
 Test on **26.3** and **1.8.9** at least; add 1.21.x and 1.16.5 if there's time.
 For each item: works / doesn't, the Minecraft version, and a screenshot or the log line if it fails.
 

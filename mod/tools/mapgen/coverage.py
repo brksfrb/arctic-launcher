@@ -1,10 +1,10 @@
 import sys,pickle,re,glob,os
 sys.path.insert(0,'.')
-D=r'C:\Users\burak\AppData\Local\Temp'
+D=os.environ.get('MAPGEN_DATA') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
 c,mem=pickle.load(open(D+r'\mm132\match.pkl','rb'))
 import names
 cls,members=names.mojmap()   # mojmap->obf
-root=r'C:\Users\burak\RustroverProjects\arctic-launcher\mod\versions\fabric\src\main\java'
+root=os.path.join(os.environ.get('ARCTIC_REPO') or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..')), 'mod', 'versions', 'fabric', 'src', 'main', 'java')
 used={}
 for f in glob.glob(root+'/**/*.java',recursive=True):
     t=open(f,encoding='utf-8').read()

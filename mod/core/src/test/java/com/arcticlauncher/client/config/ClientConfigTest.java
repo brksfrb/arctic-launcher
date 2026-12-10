@@ -20,6 +20,23 @@ class ClientConfigTest {
 	}
 
 	@Test
+	void tileSizeDefaultsToBigAndMigratesTheOldMediumDefaultOnce() throws Exception {
+		assertEquals(ClientConfig.TILE_BIG, ClientConfig.load(dir.toFile()).modTileSize);
+		assertEquals(ClientConfig.TILE_BIG, load("{}").modTileSize);
+		// Saved while Medium was the default: can't tell a pick from the default, so Big once.
+		assertEquals(ClientConfig.TILE_BIG, load("{\"modTileSize\":1}").modTileSize);
+		// Small could only have been picked: kept.
+		assertEquals(0, load("{\"modTileSize\":0}").modTileSize);
+		ClientConfig c = load("{\"modTileSize\":1}");
+		c.pickTileSize(ClientConfig.TILE_MEDIUM);
+		assertEquals(null, c.save());
+		ClientConfig again = ClientConfig.load(dir.toFile());
+		assertEquals(ClientConfig.TILE_MEDIUM, again.modTileSize);
+		assertTrue(again.modTileSizeChosen);
+		assertEquals(ClientConfig.TILE_BIG, load("{\"modTileSize\":9}").modTileSize);
+	}
+
+	@Test
 	void chatCopyDefaultsOnForOldConfigsAndPersistsOff() throws Exception {
 		assertTrue(ClientConfig.load(dir.toFile()).chatCopy);
 		ClientConfig c = load("{}");
@@ -206,5 +223,20 @@ class ClientConfigTest {
 		ClientConfig low = load("{\"zoomLevel\":0,\"zoomScrollPercent\":900}");
 		assertEquals(2f, low.zoomLevel);
 		assertEquals(ClientConfig.ZOOM_SCROLL_MAX, low.zoomScrollPercent);
+	}
+
+	@Test
+	void oldDiamondOnlySwitchBecomesTheDiamondAndNetheriteTiers() throws Exception {
+		ClientConfig c = load("{\"durabilityDiamondOnly\":true}");
+		assertFalse(c.durabilityDiamondOnly);
+		assertEquals(java.util.Arrays.asList("diamond", "netherite"), c.durabilityTiers);
+		assertTrue(c.durabilityTypes.isEmpty());
+		assertEquals(null, c.save());
+		ClientConfig again = ClientConfig.load(dir.toFile());
+		assertEquals(java.util.Arrays.asList("diamond", "netherite"), again.durabilityTiers);
+		assertFalse(again.durabilityDiamondOnly);
+		ClientConfig off = load("{\"durabilityDiamondOnly\":false,\"durabilityTiers\":null,\"durabilityMode\":7}");
+		assertTrue(off.durabilityTiers.isEmpty(), "a null list from a hand-edited file is empty");
+		assertEquals(0, off.durabilityMode);
 	}
 }

@@ -100,5 +100,10 @@
   "looks.turning_shaders_off": "Вимкнення шейдерів…",
   "looks.undo": "Скасувати",
   "looks.what_this_game_knows_about_looks_and_when_it": "Що ця гра знає про образи і коли востаннє синхронізувалася.",
-  "looks.windows_root": "Windows-ROOT"
+  "looks.windows_root": "Windows-ROOT",
+  "looks.capes": "Плащі",
+  "looks.no_cape": "Без плаща",
+  "looks.equipped": "Надягнуто",
+  "looks.in_a_world": "Зайдіть у світ, щоб побачити себе",
+  "looks.slot_back": "Спина"
 }

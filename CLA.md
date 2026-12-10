@@ -1,5 +1,7 @@
 # Contributor License Agreement
 
+Version 2.0, 2026-12-09
+
 Thank you for your interest in contributing to Arctic Launcher. This agreement
 (the "Agreement") is between you (the "Contributor") and Burak Yilmaz (brksfrb),
 the maintainer of Arctic Launcher (the "Maintainer").
@@ -10,9 +12,21 @@ the maintainer of Arctic Launcher (the "Maintainer").
 such as code, documentation, or other material, including pull requests, patches
 and commits.
 
-## 2. Copyright
+"Maintainer" includes the Maintainer's successors and assigns, including any
+company the Maintainer transfers the project to.
 
-You keep the copyright in your Contributions.
+## 2. Copyright assignment
+
+You assign to the Maintainer all right, title and interest, including copyright,
+in each Contribution. You may be listed as an author of your Contributions, but
+you do not keep ownership of them.
+
+If the law does not allow this assignment, the license grant in section 3 applies
+instead, and you agree not to enforce any rights in your Contributions against the
+Maintainer or its licensees.
+
+To the extent the law allows, you waive your moral rights in your Contributions,
+and agree not to assert them against the Maintainer or its licensees.
 
 ## 3. License grant
 
@@ -30,18 +44,21 @@ Contribution alone or in combination with the project.
 
 ## 4. Your rights to the code
 
-Nothing in this Agreement stops you from using, modifying or distributing your own
-Contributions, or from licensing them to others, in any way you choose. Contributions
-you receive from the project remain subject to the license terms that apply to the project.
+The Maintainer grants you a perpetual, worldwide, non-exclusive, royalty-free
+license to use, modify and distribute your own Contributions for any purpose.
+Contributions you receive from the project remain subject to the license terms
+that apply to the project.
 
 ## 5. Your representations
 
 You confirm that:
 
-- you have the legal right to make each Contribution and to grant the licenses above;
+- you have the legal right to make each Contribution and to assign it and grant
+  the rights above;
 - each Contribution is your original work, or you clearly identify in the pull request
   any part that is not, along with its license;
-- if your employer has rights to your work, you have obtained permission to contribute it.
+- if your employer has rights to your work, you have obtained permission to contribute
+  and assign it.
 
 ## 6. No obligation
 
@@ -56,3 +73,10 @@ permitted by law.
 
 You accept this Agreement by signing through CLA Assistant when you open a pull request.
 Each pull request must be signed before it can be merged.
+
+## 9. Versions
+
+This version 2.0 applies to Contributions submitted on or after 2026-12-09.
+If you sign version 2.0, it also applies to every Contribution you submitted
+before that date. If you do not sign version 2.0, your earlier Contributions
+stay under the version of this Agreement you signed.

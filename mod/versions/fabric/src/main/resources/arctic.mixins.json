@@ -14,9 +14,13 @@
 		"AbstractSliderButtonMixin",
 		"ButtonMixin",
 		"CheckboxMixin",
-		"EditBoxMixin",<% } %>
+		"EditBoxMixin",<% } %><% if (imageButtons) { %>
+		"ImageButtonMixin",<% } %>
 <% if (widgets13) { %>		"ScreenButtonsAccess",
+		"NativeButton13Mixin",
+		"LanguageButton13Mixin",
 <% } %>		"AbstractClientPlayerMixin",
+		"ElytraLayerMixin",
 		"FontMaskMixin",
 		"ServerFontDefinitionMixin",
 		"ServerFontFileMixin",<% if (serverFontPackSource) { %>
@@ -48,6 +52,7 @@
 		"OwnNametagMixin",
 		"ChatEmojiMixin",
 		"ChatSentHistoryMixin",
+		"UseBlockMixin",
 		"ScreenNoticesMixin",
 		"DebugScaleMixin",
 <% if (hurtCam) { %>		"NoHurtCamMixin",
@@ -98,7 +103,8 @@
 		"EffectsPackMixin",<% } %><% if (oldMotionBlur) { %>
 		"MotionBlurOldMixin",<% } %><% if (smoothFontSet) { %>
 		"SmoothFontSetMixin",
-		"SmoothFontGlyphMixin",<% } %><% if (fontWeight) { %>
+		"SmoothFontGlyphMixin",<% if (!fontWeight) { %>
+		"SmoothFontAdvanceMixin",<% } %><% } %><% if (fontWeight) { %>
 		"FontHintingMixin",
 		"FontBitmapHintingMixin",<% } %><% if (smoothFontManager) { %>
 		"SmoothFontManagerMixin",

@@ -127,7 +127,7 @@ public final class Ffmpeg {
 		return new ProcessBuilder(command);
 	}
 
-	private static File onPath() {
+	public static File onPath() {
 		String path = System.getenv("PATH");
 		if (path == null) {
 			return null;
