@@ -323,7 +323,7 @@ jobs:
           # A hand-run "only" wins over the pull request rule.
           only="${ONLY:-$picked}"
           echo "Targets: ${only:-all}"
-          echo "versions=$(jq -c --arg only "$only" '[.[].build | . as $b | select($only == "" or ($only | split(" ") | index($b)))]' mod/targets.json)" >> "$GITHUB_OUTPUT"
+          echo "versions=$(jq -c --arg only "$only" '[.[] | .build, (select(.neoforge) | "neoforge-" + .build) | . as $b | select($only == "" or ($only | split(" ") | index($b)))]' mod/targets.json)" >> "$GITHUB_OUTPUT"
 
   mod:
     needs: [mod-targets, gradle-warm]

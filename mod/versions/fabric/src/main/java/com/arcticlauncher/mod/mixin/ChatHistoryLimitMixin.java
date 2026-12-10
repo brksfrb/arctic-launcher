@@ -3,8 +3,8 @@ package com.arcticlauncher.mod.mixin;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.feature.PersistentChat;
+import com.arcticlauncher.mod.Mods;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.components.ChatComponent;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -23,7 +23,7 @@ abstract class ChatHistoryLimitMixin {
 			//#endif
 			at = @At(value = "CONSTANT", args = "intValue=100"))
 	private int arctic$history(int limit) {
-		return FabricLoader.getInstance().isModLoaded("morechathistory")
+		return Mods.loaded("morechathistory")
 				? limit : ((PersistentChat.Hud) this).arctic$historyLimit(limit);
 	}
 
@@ -32,7 +32,7 @@ abstract class ChatHistoryLimitMixin {
 	private int arctic$sentLimit(int limit) {
 		ClientConfig c = ArcticClient.config();
 		return limit == 100 && c != null && c.chatPersistent
-				&& !FabricLoader.getInstance().isModLoaded("morechathistory")
+				&& !Mods.loaded("morechathistory")
 				? PersistentChat.MAX_HUD_LINES : limit;
 	}
 }

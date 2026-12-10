@@ -4,6 +4,9 @@
 	"plugin": "com.arcticlauncher.mod.GlassRenderMixinPlugin",
 	"compatibilityLevel": "JAVA_${java}",
 	"client": [
+<% if (neoforge) { %>		"NeoForgeStartMixin",
+<% } %><% if (neoforgeRegister) { %>		"NeoForgeRegisterMixin",
+<% } %>
 <% if (resolver) { %>		"MojangBlocklistMixin",
 <% } else { %>		"LegacyMojangBlocklistMixin",
 <% } %>

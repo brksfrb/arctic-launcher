@@ -905,9 +905,28 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                     }
                     timer.step("performance mods");
                 } else {
-                    // NeoForge: no Arctic Client build. A jar an earlier Fabric run left in
-                    // mods/ would crash the game (and be attached as an agent): take it out.
-                    arctic_mod::remove_managed(&game_dir.join("mods"));
+                    // NeoForge instances: the Arctic Client's unofficial NeoForge build, where there is
+                    // one for this game and the instance's NeoForge is new enough for it.
+                    let supported = arctic_mod::supports_neoforge(&vanilla.id);
+                    let fits = arctic_mod::neoforge_fits(&vanilla.id, loader_version);
+                    if req.instance.arctic_mod && supported && !fits {
+                        log::warn!(
+                            "NeoForge {loader_version} is older than the Arctic Client on {} needs ({}); starting without it",
+                            vanilla.id,
+                            arctic_mod::min_neoforge(&vanilla.id).unwrap_or_default()
+                        );
+                    }
+                    progress(ProgressInfo::stage(CLIENT_STAGE));
+                    timed("writing the Arctic Client's jar", || {
+                        arctic_mod::sync_neoforge(
+                            &game_dir.join("mods"),
+                            &vanilla.id,
+                            loader_version,
+                            req.instance.arctic_mod,
+                        )
+                    })?;
+                    share_session = req.instance.arctic_mod && supported && fits;
+                    timer.step("arctic client");
                 }
                 // Shader packs and no Iris/Oculus: add it (best effort, never stops a start).
                 // Once only: a player who removes it afterwards isn't overruled at every start.

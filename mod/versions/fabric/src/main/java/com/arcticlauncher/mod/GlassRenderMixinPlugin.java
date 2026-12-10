@@ -7,9 +7,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
-import net.fabricmc.loader.api.FabricLoader;
 import org.apache.logging.log4j.LogManager;
-import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AnnotationNode;
@@ -39,7 +37,7 @@ public final class GlassRenderMixinPlugin implements IMixinConfigPlugin {
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-		if (skipsBoatRotation(mixinClassName, FabricLoader.getInstance()::isModLoaded)) {
+		if (skipsBoatRotation(mixinClassName, Mods::loaded)) {
 			if (boatWarned.compareAndSet(false, true)) {
 				LogManager.getLogger("Arctic").info("BoatView360 is installed: leaving boat rotation to it");
 			}
@@ -50,8 +48,8 @@ public final class GlassRenderMixinPlugin implements IMixinConfigPlugin {
 			IClassBytecodeProvider provider = MixinService.getService().getBytecodeProvider();
 			// Read the compiled selectors and callback types in the runtime namespace.
 			// This also checks the remapped jar used by the launcher.
-			ClassNode hooks = provider.getClassNode(mixinClassName, false, ClassReader.SKIP_CODE);
-			ClassNode target = provider.getClassNode(targetClassName, false, ClassReader.SKIP_CODE);
+			ClassNode hooks = provider.getClassNode(mixinClassName, false);
+			ClassNode target = provider.getClassNode(targetClassName, false);
 			if (matches(hooks, target)) return true;
 		} catch (ClassNotFoundException | IOException | RuntimeException | LinkageError ignored) {
 			// The vanilla renderer can run without these cosmetic hooks.

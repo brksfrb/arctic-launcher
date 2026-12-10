@@ -316,7 +316,7 @@
   "instances.that_file_doesnt_exist_the_managed_java_will": "Ten plik nie istnieje; zostanie użyta zarządzana Java.",
   "instances.that_instance_is_gone": "Tej instancji już nie ma.",
   "instances.the_arctic_client_is_off_for_every_instance": "Arctic Client jest wyłączony we wszystkich instancjach",
-  "instances.the_arctic_client_runs_on_vanilla_fabric_and": "Arctic Client działa na instancji Arctic, na instancjach Fabric i Quilt oraz na Forge 1.8.9. Na tym loaderze lub wersji jeszcze nie: graj na instancji Arctic lub utwórz instancję Fabric tej samej wersji, aby z niego korzystać.",
+  "instances.the_arctic_client_runs_on_vanilla_fabric_and": "Arctic Client działa na instancji Arctic, na instancjach Fabric i Quilt na Forge 1.8.9 oraz nieoficjalnie na NeoForge. Na tym loaderze lub wersji jeszcze nie: graj na instancji Arctic lub utwórz instancję Fabric tej samej wersji, aby z niego korzystać.",
   "instances.the_default_instance_plays_whichever_release": "Domyślna instancja uruchamia wersję wybraną w zakładce Graj.",
   "instances.the_folder_worlds_and_mods_included_is_moved": "Folder (ze światami i modami) trafia do instances/.trash, nie jest kasowany.",
   "instances.the_game_would_stop_while_loading_fix_them": "Gra zatrzymałaby się przy wczytywaniu {name}. Napraw to tutaj albo graj mimo to.",
@@ -438,5 +438,8 @@
   "instances.the_arctic_instance_always_plays_with_the_client": "W instancji Arctic zawsze włączony: menu, HUD i wygląd Arctic w grze. Do własnych modów utwórz instancję Fabric.",
   "instances.shaders_arent_available_on_this_version_iris_has": "Shadery nie są dostępne w Minecrafcie {version}: Iris nie ma dla niego wersji.",
   "instances.pure_vanilla": "Czysty vanilla",
-  "instances.pure_vanilla_help": "Uruchamia Minecrafta bez dodatków Arctic. Do speedrunów lub testów na czystym vanilla."
+  "instances.pure_vanilla_help": "Uruchamia Minecrafta bez dodatków Arctic. Do speedrunów lub testów na czystym vanilla.",
+  "instances.unofficial_on_neoforge_fabric_is_recommended": "Na NeoForge nieoficjalnie. Polecamy Fabric.",
+  "instances.the_arctic_client_on_neoforge_is_unofficial": "Arctic Client na NeoForge jest nieoficjalny. Oficjalnie wspieramy grę z nim na Fabric.",
+  "instances.needs_neoforge_or_newer": "Wymaga NeoForge {version} lub nowszego: wybierz nowszą wersję w sekcji Loader modów."
 }

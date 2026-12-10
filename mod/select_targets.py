@@ -4,7 +4,7 @@ Usage:  git diff --name-only BASE HEAD | python mod/select_targets.py
 Prints the builds, space-separated, for build.py --versions (or "all").
 
 Always 1.8.9 and 26.2 (oldest game flavour, newest). Plus every target of a project
-whose own folder changed (versions/legacy, versions/fabric13). versions/fabric and core
+whose own folder changed (versions/legacy, versions/fabric13, versions/neoforge). versions/fabric and core
 are shared by ~25 targets, so they add nothing beyond the two: the full build runs when
 the PR is ready (label "ready", not a draft) and on main. A change to the build itself
 (build.py, targets.json, gradle/) selects "all".
@@ -25,6 +25,8 @@ def select(targets, changed):
     projects = {p for f in changed for p in ("legacy", "fabric13") if f.startswith(f"mod/versions/{p}/")}
     chosen = {t["build"] for t in targets if t.get("project", "fabric") in projects} | set(ALWAYS)
     names = [t["build"] for t in targets if t["build"] in chosen]
+    if any(f.startswith("mod/versions/neoforge/") for f in changed):
+        names += [f"neoforge-{t['build']}" for t in targets if "neoforge" in t]
     return " ".join(names + (["forge-1.8.9"] if forge else []))
 
 

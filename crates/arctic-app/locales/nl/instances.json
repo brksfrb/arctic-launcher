@@ -316,7 +316,7 @@
   "instances.that_file_doesnt_exist_the_managed_java_will": "Dat bestand bestaat niet; de beheerde Java wordt gebruikt.",
   "instances.that_instance_is_gone": "Die instantie bestaat niet meer.",
   "instances.the_arctic_client_is_off_for_every_instance": "De Arctic Client staat uit voor alle instanties",
-  "instances.the_arctic_client_runs_on_vanilla_fabric_and": "De Arctic Client draait op de Arctic-instantie, op Fabric- en Quilt-instanties en op Forge 1.8.9. Nog niet op deze loader of versie: speel de Arctic-instantie of maak een Fabric-instantie van dezelfde versie om ermee te spelen.",
+  "instances.the_arctic_client_runs_on_vanilla_fabric_and": "De Arctic Client draait op de Arctic-instantie, op Fabric- en Quilt-instanties op Forge 1.8.9 en onofficieel op NeoForge. Nog niet op deze loader of versie: speel de Arctic-instantie of maak een Fabric-instantie van dezelfde versie om ermee te spelen.",
   "instances.the_default_instance_plays_whichever_release": "De standaardinstantie speelt de versie die je kiest op het tabblad Spelen.",
   "instances.the_folder_worlds_and_mods_included_is_moved": "De map (inclusief werelden en mods) wordt naar instances/.trash verplaatst, niet gewist.",
   "instances.the_game_would_stop_while_loading_fix_them": "Het spel zou stoppen bij het laden van {name}. Los het hier op, of speel toch.",
@@ -434,5 +434,8 @@
   "instances.the_arctic_instance_always_plays_with_the_client": "Altijd aan in de Arctic-instantie: de menu's, HUD en looks van Arctic in het spel. Voor je eigen mods maak je een Fabric-instantie.",
   "instances.shaders_arent_available_on_this_version_iris_has": "Shaders zijn niet beschikbaar in Minecraft {version}: Iris heeft er geen versie voor.",
   "instances.pure_vanilla": "Puur vanilla",
-  "instances.pure_vanilla_help": "Start Minecraft zonder Arctic-toevoegingen. Voor speedruns of testen in puur vanilla."
+  "instances.pure_vanilla_help": "Start Minecraft zonder Arctic-toevoegingen. Voor speedruns of testen in puur vanilla.",
+  "instances.unofficial_on_neoforge_fabric_is_recommended": "Onofficieel op NeoForge. We raden Fabric aan.",
+  "instances.the_arctic_client_on_neoforge_is_unofficial": "De Arctic Client op NeoForge is onofficieel. Met Fabric speel je ermee zoals bedoeld.",
+  "instances.needs_neoforge_or_newer": "Vereist NeoForge {version} of nieuwer: kies een nieuwere build onder Modloader."
 }
