@@ -1,0 +1,193 @@
+package com.arcticlauncher.mod;
+
+import com.arcticlauncher.client.feature.ChatCopy;
+import com.arcticlauncher.client.feature.ChatTranslate;
+import com.arcticlauncher.mod.mixin.ChatTranslateChatAccess;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.network.chat.Style;
+//#if MC >= 1.16
+import net.minecraft.network.chat.FormattedText;
+import net.minecraft.util.FormattedCharSequence;
+//#endif
+//#if MC >= 26.1
+import net.minecraft.client.multiplayer.chat.GuiMessage;
+//#else
+import net.minecraft.client.GuiMessage;
+//#endif
+
+/**
+ * The chat translator on Fabric: where the message under the mouse ends (the same geometry the chat is
+ * drawn with), the button's clicks, and the translated text put in when the chat lines are wrapped.
+ */
+public final class ChatTranslateInput {
+	private ChatTranslateInput() {}
+
+	private static ChatComponent chat(Minecraft mc) {
+		//#if MC >= 26.2
+		return mc.gui.hud.getChat();
+		//#else
+		return mc.gui.getChat();
+		//#endif
+	}
+
+	/** The message under the mouse (chat open), or null. */
+	public static ChatTranslate.Hover hover(int mx, int my) {
+		Minecraft mc = Minecraft.getInstance();
+		if (!(Compat.screen() instanceof ChatScreen) || !ChatTranslate.enabled()) return null;
+		ChatComponent chat = chat(mc);
+		ChatTranslateChatAccess access = (ChatTranslateChatAccess) chat;
+		List<?> lines = access.arctic$lines();
+		int scroll = access.arctic$scroll();
+		double s = access.arctic$scale();
+		//#if MC >= 1.19
+		double lh = access.arctic$lineHeight();
+		//#elif MC >= 1.16
+		double lh = 9.0 * (mc.options.chatLineSpacing + 1.0);
+		//#else
+		double lh = 9.0;
+		//#endif
+		int h = mc.getWindow().getGuiScaledHeight();
+		if (lines.isEmpty() || s <= 0 || lh <= 0) return null;
+		//#if MC >= 1.20
+		double base = s * Math.floor((h - 40) / s);
+		//#else
+		double base = h - 40;
+		//#endif
+		double row = (base - my) / (s * lh);
+		if (row < 0) return null;
+		int n = (int) Math.floor(row);
+		int shown = Math.min(chat.getLinesPerPage(), lines.size() - scroll);
+		if (n >= shown) return null;
+		int index = n + scroll;
+		String text = dataText(lines.get(index));
+		if (text == null) return null;
+		int end = index;
+		//#if MC >= 1.19
+		while (end > 0 && !((GuiMessage.Line) lines.get(end)).endOfEntry()) end--;
+		//#else
+		while (end > 0 && text.equals(dataText(lines.get(end - 1)))) end--;
+		//#endif
+		int endRow = end - scroll;
+		if (endRow < 0) return null;
+		double bottom = base - endRow * s * lh;
+		double top = bottom - s * lh;
+		int width = width(mc, lines.get(end));
+		int chatW = (int) Math.ceil(access.arctic$width() / s);
+		return new ChatTranslate.Hover(text, (int) Math.ceil(x(s, width)), (int) Math.round(top), (int) Math.round(bottom),
+				(int) Math.ceil(x(s, chatW + 4)));
+	}
+
+	/** Screen x of a chat-local x (the chat's own translate and scale). */
+	private static double x(double s, double local) {
+		//#if MC >= 1.20
+		return s * (4 + local);
+		//#elif MC >= 1.17
+		return 4 + s * local;
+		//#else
+		return 2 + s * local;
+		//#endif
+	}
+
+	private static int width(Minecraft mc, Object line) {
+		//#if MC >= 1.19
+		return mc.font.width(((GuiMessage.Line) line).content());
+		//#elif MC >= 1.16
+		return mc.font.width((FormattedCharSequence) ((GuiMessage<?>) line).getMessage());
+		//#else
+		return mc.font.width(((GuiMessage) line).getMessage().getColoredString());
+		//#endif
+	}
+
+	/** The text of the message a wrapped line belongs to (its copy tag), or null. */
+	static String dataText(Object line) {
+		final String[] found = {null};
+		//#if MC >= 1.16
+		//#if MC >= 1.19
+		FormattedCharSequence seq = ((GuiMessage.Line) line).content();
+		//#else
+		FormattedCharSequence seq = (FormattedCharSequence) ((GuiMessage<?>) line).getMessage();
+		//#endif
+		seq.accept((i, style, cp) -> {
+			ChatCopy.Data d = ChatCopy.data(style);
+			if (d != null && !d.stamp) {
+				found[0] = d.text;
+				return false;
+			}
+			return true;
+		});
+		//#else
+		for (Component part : ((GuiMessage) line).getMessage()) {
+			ChatCopy.Data d = ChatCopy.data(part.getStyle());
+			if (d != null && !d.stamp) {
+				found[0] = d.text;
+				break;
+			}
+		}
+		//#endif
+		return found[0];
+	}
+
+	/** A click in the chat screen (the game's button number, GUI pixels): true when it hit the button. */
+	public static boolean click(int button, double x, double y) {
+		// The game's own numbering (SDL's on 26.3, where left is 1).
+		int left = button == com.arcticlauncher.mod.compat.KeyCodes.MOUSE_LEFT ? 0 : -1;
+		return Compat.screen() instanceof ChatScreen && ChatTranslate.click((int) x, (int) y, left);
+	}
+
+	/** The chat screen draws: the button on the message under the mouse. */
+	public static void render(com.arcticlauncher.client.gfx.Gfx g, int mx, int my, int screenW) {
+		ChatTranslate.render(g, hover(mx, my), mx, my, screenW);
+	}
+
+	// ---- The translation in the wrapped lines -------------------------------------------------
+
+	//#if MC >= 1.16
+	public static FormattedText apply(FormattedText message) {
+		if (!(message instanceof Component) || !ChatTranslate.active()) return message;
+		Component c = (Component) message;
+		final List<ChatTranslate.Run<Style>> runs = new ArrayList<ChatTranslate.Run<Style>>();
+		final String[] text = {null};
+		c.visit((style, s) -> {
+			runs.add(new ChatTranslate.Run<Style>(s, style));
+			ChatCopy.Data d = ChatCopy.data(style);
+			if (text[0] == null && d != null && !d.stamp) text[0] = d.text;
+			return java.util.Optional.empty();
+		}, Style.EMPTY);
+		List<ChatTranslate.Run<Style>> out = ChatTranslate.rewrite(runs, text[0]);
+		if (out == null) return message;
+		MutableComponent root = Compat.empty();
+		for (ChatTranslate.Run<Style> r : out) root.append(Compat.literal(r.text).setStyle(r.style));
+		return root;
+	}
+	//#else
+	public static Component apply(Component message) {
+		if (!ChatTranslate.active()) return message;
+		List<ChatTranslate.Run<Style>> runs = new ArrayList<ChatTranslate.Run<Style>>();
+		String text = null;
+		for (Component part : message) {
+			String s = part.getContents();
+			if (s.isEmpty()) continue;
+			Style style = part.getStyle().flatCopy();
+			ChatCopy.Data d = ChatCopy.data(part.getStyle());
+			((ChatCopy.Tagged) (Object) style).arctic$copyData(d);
+			runs.add(new ChatTranslate.Run<Style>(s, style));
+			if (text == null && d != null && !d.stamp) text = d.text;
+		}
+		List<ChatTranslate.Run<Style>> out = ChatTranslate.rewrite(runs, text);
+		if (out == null) return message;
+		Component root = Compat.empty();
+		for (ChatTranslate.Run<Style> r : out) {
+			Style style = r.style.copy();
+			((ChatCopy.Tagged) (Object) style).arctic$copyData(ChatCopy.data(r.style));
+			root.append(Compat.literal(r.text).setStyle(style));
+		}
+		return root;
+	}
+	//#endif
+}

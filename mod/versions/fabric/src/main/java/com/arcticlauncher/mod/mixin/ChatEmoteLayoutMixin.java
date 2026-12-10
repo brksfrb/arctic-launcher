@@ -48,6 +48,7 @@ abstract class ChatEmoteLayoutMixin {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ComponentRenderUtils;wrapComponents(Lnet/minecraft/network/chat/FormattedText;ILnet/minecraft/client/gui/Font;)Ljava/util/List;"))
 	private List<FormattedCharSequence> arctic$layout(FormattedText message, int width, Font font,
 			Operation<List<FormattedCharSequence>> wrap) {
+		message = com.arcticlauncher.mod.ChatTranslateInput.apply(message);
 		Component stamp = message instanceof Component ? arctic$stamp((Component) message) : null;
 		if (stamp == null) return wrap.call(EmoteComponents.layout(message), width, font);
 		FormattedCharSequence time = stamp.getVisualOrderText();
@@ -86,6 +87,7 @@ abstract class ChatEmoteLayoutMixin {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/components/ComponentRenderUtils;wrapComponents(Lnet/minecraft/network/chat/Component;ILnet/minecraft/client/gui/Font;ZZ)Ljava/util/List;"))
 	private List<Component> arctic$layout(Component message, int width, Font font, boolean trimSpace, boolean colors,
 			Operation<List<Component>> wrap) {
+		message = com.arcticlauncher.mod.ChatTranslateInput.apply(message);
 		Component stamp = arctic$stamp(message);
 		if (stamp == null) return wrap.call(EmoteComponents.layout(message), width, font, trimSpace, colors);
 

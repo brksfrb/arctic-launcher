@@ -113,6 +113,7 @@
 		"OwnNametagLegacyMixin",
 		"ChatEmojiLegacyMixin",
 		"NbtTabLegacyMixin",
+		"ChatTranslateLegacyAccess",
 		"ScreenNoticesLegacyMixin",
 		"DebugScaleLegacyMixin",
 		"NoHurtCamLegacyMixin",

@@ -139,6 +139,7 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 	private final com.arcticlauncher.client.feature.ChatStacker arctic$stacker = new com.arcticlauncher.client.feature.ChatStacker();
 
 	@Unique private boolean arctic$emojiWasOn = true;
+	@Unique private int arctic$translateSeen;
 
 	// Timestamps get a slot of their own and chat emoji become pictures in the lines a message is wrapped into
 	// (1.7.10 wraps inside addMessage itself: no Texts.wrapLines to hold, so it has its own hooks below).
@@ -147,6 +148,7 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/Texts;wrapLines(Lnet/minecraft/text/Text;ILnet/minecraft/client/font/TextRenderer;ZZ)Ljava/util/List;"))
 	private List<Text> arctic$layout(Text message, int width, TextRenderer font, boolean trimSpace, boolean colors,
 			Operation<List<Text>> wrap) {
+		message = com.arcticlauncher.legacy.LegacyChatTranslate.apply(message);
 		List<Text> parts = message.getSiblings();
 		Text stamp = parts.isEmpty() ? null : parts.get(0);
 		ChatCopy.Data data = stamp == null ? null : ChatCopy.data(stamp.getStyle());
@@ -250,7 +252,11 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 		boolean fontChanged = arctic$fontSeen && probe != arctic$fontProbe;
 		arctic$fontSeen = font != null;
 		arctic$fontProbe = probe;
-		if (on != arctic$emojiWasOn || fontChanged) { arctic$emojiWasOn = on; reset(); }
+		// A translation landed or was switched back: the lines are wrapped again with it.
+		int translated = com.arcticlauncher.client.feature.ChatTranslate.generation();
+		boolean translateChanged = translated != arctic$translateSeen;
+		arctic$translateSeen = translated;
+		if (on != arctic$emojiWasOn || fontChanged || translateChanged) { arctic$emojiWasOn = on; reset(); }
 	}
 
 	/** The width of a probe string when the visible lines were last wrapped (0 before the first frame). */

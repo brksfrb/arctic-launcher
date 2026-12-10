@@ -1,0 +1,261 @@
+package com.arcticlauncher.client.feature;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.sun.net.httpserver.HttpServer;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetSocketAddress;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+class ChatTranslateTest {
+	@AfterEach
+	void clean() {
+		ChatTranslate.useService(null);
+		ChatTranslate.reset();
+	}
+
+	@Test
+	void senderPrefixIsKept() {
+		assertEquals("<Steve> ".length(), ChatTranslate.prefixLength("<Steve> hola amigos"));
+		assertEquals("[VIP] Steve: ".length(), ChatTranslate.prefixLength("[VIP] Steve: hola amigos"));
+		assertEquals("[Guild] [MVP+] Alex_01: ".length(), ChatTranslate.prefixLength("[Guild] [MVP+] Alex_01: wie geht's"));
+		assertEquals("Steve » ".length(), ChatTranslate.prefixLength("Steve » merhaba"));
+		assertEquals("[Steve -> me] ".length(), ChatTranslate.prefixLength("[Steve -> me] bonjour"));
+		assertEquals("From Notch: ".length(), ChatTranslate.prefixLength("From Notch: ciao"));
+		// No sender: everything is translated.
+		assertEquals(0, ChatTranslate.prefixLength("Bienvenue sur le serveur"));
+		// A prefix that would leave nothing to translate is not one.
+		assertEquals(0, ChatTranslate.prefixLength("<Steve> 123"));
+		assertEquals("hola amigos", ChatTranslate.body("§7<§bSteve§7> §fhola amigos "));
+	}
+
+	@Test
+	void gameLanguageToTarget() {
+		assertEquals("en", ChatTranslate.gameTarget("en_us"));
+		assertEquals("tr", ChatTranslate.gameTarget("tr_tr"));
+		assertEquals("zh-CN", ChatTranslate.gameTarget("zh_cn"));
+		assertEquals("zh-TW", ChatTranslate.gameTarget("zh_tw"));
+		assertEquals("pt", ChatTranslate.gameTarget("pt_BR"));
+		assertEquals("en", ChatTranslate.gameTarget(null));
+		assertEquals(0, ChatTranslate.targetIndex(""));
+		assertEquals("de", ChatTranslate.TARGETS[ChatTranslate.targetIndex("DE")]);
+	}
+
+	private static List<ChatTranslate.Run<String>> runs(String... textStyle) {
+		List<ChatTranslate.Run<String>> out = new ArrayList<ChatTranslate.Run<String>>();
+		for (int i = 0; i < textStyle.length; i += 2) out.add(new ChatTranslate.Run<String>(textStyle[i], textStyle[i + 1]));
+		return out;
+	}
+
+	private static String join(List<ChatTranslate.Run<String>> runs) {
+		StringBuilder b = new StringBuilder();
+		for (ChatTranslate.Run<String> r : runs) b.append('[').append(r.style).append(']').append(r.text);
+		return b.toString();
+	}
+
+	@Test
+	void replaceKeepsStampSenderAndCount() {
+		List<ChatTranslate.Run<String>> in = runs("[12:00] ", "stamp", "» ", "mention", "<Steve> hola amigos", "body", " (x3)", "count");
+		List<ChatTranslate.Run<String>> out = ChatTranslate.rewrite(in, "<Steve> hola amigos", "hello friends", ChatTranslate.MODE_REPLACE);
+		assertEquals("[stamp][12:00] [mention]» [body]<Steve> [body]hello friends[count] (x3)", join(out));
+	}
+
+	@Test
+	void replaceCarriesInlineCodes() {
+		// Server-style text: the colour is in the string, not the style.
+		List<ChatTranslate.Run<String>> in = runs("§7[§bVIP§7] §eSteve§7: §fhola", "body");
+		List<ChatTranslate.Run<String>> out = ChatTranslate.rewrite(in, "[VIP] Steve: hola", "hello", ChatTranslate.MODE_REPLACE);
+		assertEquals("[body]§7[§bVIP§7] §eSteve§7: [body]§fhello", join(out));
+	}
+
+	@Test
+	void belowAddsALine() {
+		List<ChatTranslate.Run<String>> in = runs("<Steve> ", "name", "hola", "body");
+		List<ChatTranslate.Run<String>> out = ChatTranslate.rewrite(in, "<Steve> hola", "hello", ChatTranslate.MODE_BELOW);
+		assertEquals("[name]<Steve> [body]hola[body]\n§8» §7hello", join(out));
+	}
+
+	@Test
+	void unknownTextIsLeftAlone() {
+		assertNull(ChatTranslate.rewrite(runs("something else", "s"), "hola", "hello", ChatTranslate.MODE_REPLACE));
+		// Nothing translated yet: nothing changes.
+		assertNull(ChatTranslate.rewrite(runs("hola", "s"), "hola"));
+	}
+
+	@Test
+	void codesAndCuts() {
+		assertEquals("§c§l", ChatTranslate.codesBefore("§a§lx§c§ly", 1));
+		assertEquals("", ChatTranslate.codesBefore("abc", 2));
+		assertEquals("§ab", ChatTranslate.cut("a§abc", 1, 2));
+	}
+
+	@Test
+	void googleAnswerParsed() throws IOException {
+		TranslationService.Result r = TranslationService.Google.parse(
+				"[[[\"Hello \",\"Hola \",null,null,10],[\"friends\",\"amigos\",null,null,10]],null,\"es\",null,null,null,1.0]");
+		assertEquals("Hello friends", r.text);
+		assertEquals("es", r.source);
+		assertThrows(IOException.class, () -> TranslationService.Google.parse("<html>rate limited</html>"));
+	}
+
+	@Test
+	void arcticAnswerParsed() throws IOException {
+		TranslationService.Result r = TranslationService.Arctic.parse("{\"text\":\"Hallo\",\"source\":\"en\"}");
+		assertEquals("Hallo", r.text);
+		assertEquals("en", r.source);
+		assertThrows(IOException.class, () -> TranslationService.Arctic.parse("{\"error\":\"quota\"}"));
+	}
+
+	private interface Handler {
+		void handle(com.sun.net.httpserver.HttpExchange x) throws IOException;
+	}
+
+	private static HttpServer serve(Handler h) throws IOException {
+		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/", x -> {
+			try {
+				h.handle(x);
+			} finally {
+				x.close();
+			}
+		});
+		server.start();
+		return server;
+	}
+
+	private static void reply(com.sun.net.httpserver.HttpExchange x, int status, String body) throws IOException {
+		byte[] b = body.getBytes(StandardCharsets.UTF_8);
+		x.sendResponseHeaders(status, b.length);
+		try (OutputStream out = x.getResponseBody()) {
+			out.write(b);
+		}
+	}
+
+	@Test
+	void googleEndpointOverHttp() throws Exception {
+		AtomicReference<String> query = new AtomicReference<String>();
+		HttpServer server = serve(x -> {
+			query.set(URLDecoder.decode(x.getRequestURI().getRawQuery(), "UTF-8"));
+			reply(x, 200, "[[[\"good morning\",\"günaydın\",null,null,1]],null,\"tr\"]");
+		});
+		try {
+			TranslationService g = new TranslationService.Google("http://127.0.0.1:" + server.getAddress().getPort() + "/translate_a/single");
+			TranslationService.Result r = g.translate("günaydın", "en");
+			assertEquals("good morning", r.text);
+			assertTrue(query.get().contains("client=gtx") && query.get().contains("sl=auto") && query.get().contains("tl=en")
+					&& query.get().contains("dt=t") && query.get().contains("q=günaydın"), query.get());
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	@Test
+	void arcticEndpointOverHttp() throws Exception {
+		AtomicReference<String> sent = new AtomicReference<String>();
+		HttpServer server = serve(x -> {
+			sent.set(x.getRequestMethod() + " " + x.getRequestURI().getPath() + " "
+					+ new String(readAll(x.getRequestBody()), StandardCharsets.UTF_8));
+			reply(x, 200, "{\"text\":\"Bonjour\",\"source\":\"en\"}");
+		});
+		try {
+			TranslationService a = TranslationService.forEndpoint("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/translate");
+			TranslationService.Result r = a.translate("Hello", "fr");
+			assertEquals("Bonjour", r.text);
+			assertEquals("POST /v1/translate {\"text\":\"Hello\",\"target\":\"fr\"}", sent.get());
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	@Test
+	void errorStatusIsReported() throws Exception {
+		HttpServer server = serve(x -> reply(x, 429, "{\"error\":\"slow down\"}"));
+		try {
+			TranslationService a = TranslationService.forEndpoint("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/translate");
+			IOException e = assertThrows(IOException.class, () -> a.translate("Hello", "fr"));
+			assertEquals("HTTP 429: slow down", e.getMessage());
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	private static byte[] readAll(java.io.InputStream in) throws IOException {
+		java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+		byte[] buf = new byte[4096];
+		int n;
+		while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+		return out.toByteArray();
+	}
+
+	@Test
+	void requestIsAsyncCachedAndToggles() throws Exception {
+		final AtomicInteger calls = new AtomicInteger();
+		final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+		ChatTranslate.useService((text, target) -> {
+			calls.incrementAndGet();
+			try {
+				release.await();
+			} catch (InterruptedException e) {
+				throw new IOException(e);
+			}
+			return new TranslationService.Result("hello friends", "es");
+		});
+		int before = ChatTranslate.generation();
+		ChatTranslate.toggle("<Steve> hola amigos");
+		// The caller is never blocked: the answer is still held back.
+		assertEquals(ChatTranslate.State.PENDING, ChatTranslate.entry("<Steve> hola amigos").state);
+		release.countDown();
+		waitFor(() -> ChatTranslate.entry("<Steve> hola amigos").state == ChatTranslate.State.DONE);
+		assertEquals("hello friends", ChatTranslate.entry("<Steve> hola amigos").text);
+		assertTrue(ChatTranslate.generation() != before);
+		// Same body from someone else: cached, no second request.
+		ChatTranslate.toggle("<Alex> hola amigos");
+		waitFor(() -> ChatTranslate.entry("<Alex> hola amigos").state == ChatTranslate.State.DONE);
+		assertEquals(1, calls.get());
+		// Clicking again shows the original.
+		ChatTranslate.toggle("<Steve> hola amigos");
+		assertTrue(ChatTranslate.entry("<Steve> hola amigos").original);
+	}
+
+	@Test
+	void failureIsShownAndRetried() throws Exception {
+		final AtomicInteger calls = new AtomicInteger();
+		ChatTranslate.useService((text, target) -> {
+			if (calls.incrementAndGet() == 1) throw new java.net.SocketTimeoutException("Read timed out");
+			return new TranslationService.Result("ok", "de");
+		});
+		ChatTranslate.toggle("Guten Tag");
+		waitFor(() -> ChatTranslate.entry("Guten Tag").state == ChatTranslate.State.FAILED);
+		ChatTranslate.toggle("Guten Tag");
+		waitFor(() -> ChatTranslate.entry("Guten Tag").state == ChatTranslate.State.DONE);
+		assertEquals(2, calls.get());
+	}
+
+	@Test
+	void sameLanguageIsNotReplaced() throws Exception {
+		ChatTranslate.useService((text, target) -> new TranslationService.Result(text, "en"));
+		ChatTranslate.toggle("hello there");
+		waitFor(() -> ChatTranslate.entry("hello there").state == ChatTranslate.State.SAME);
+		assertTrue(ChatTranslate.sameLanguage("en", "en"));
+		assertTrue(!ChatTranslate.sameLanguage("zh-CN", "zh-TW"));
+	}
+
+	private static void waitFor(java.util.function.BooleanSupplier ok) throws InterruptedException {
+		long end = System.currentTimeMillis() + 5000;
+		while (!ok.getAsBoolean()) {
+			if (System.currentTimeMillis() > end) throw new AssertionError("timed out");
+			Thread.sleep(10);
+		}
+	}
+}

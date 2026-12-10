@@ -511,6 +511,14 @@ public final class ClientConfig {
 	public boolean chatEmoji = true;
 	/** NBT Autocomplete: suggest NBT tags (and some values) while typing them in a command. */
 	public boolean nbtAutocomplete = true;
+	/** A translate button on chat messages (chat open, under the mouse). */
+	public boolean chatTranslate = true;
+	/** Language to translate into, a Google code ("de", "zh-CN"); "" follows the game's language. */
+	public String chatTranslateTarget = "";
+	/** 0: the translation replaces the message (click for the original); 1: it shows on a line under it. */
+	public int chatTranslateMode;
+	/** Translation backend: "" asks Google's web endpoint directly; a URL is Arctic's POST /v1/translate route. */
+	public String chatTranslateEndpoint = "";
 	/** Saved chat filters (the History tab and the filtered-chat HUD widget). */
 	public java.util.List<ChatFilter> chatFilters = new java.util.ArrayList<ChatFilter>();
 	/** The filter the filtered-chat widget shows (a name from {@link #chatFilters}). */
