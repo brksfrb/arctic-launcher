@@ -320,5 +320,11 @@
   "social.offline_now": "offline",
   "social.on_server": "auf {0}",
   "social.online_now": "online",
-  "social.players": "Spieler ("
+  "social.players": "Spieler (",
+  "social.you_and_are_friends_now": "Du und {0} seid jetzt Freunde",
+  "social.friend_request_sent": "Freundschaftsanfrage gesendet",
+  "social.will_see_it_in_arctic_launcher": "{0} sieht sie im Arctic Launcher.",
+  "social.friend_request_not_sent": "Freundschaftsanfrage nicht gesendet",
+  "social.friend_removed": "Freund entfernt",
+  "social.friend_not_removed": "Freund nicht entfernt"
 }

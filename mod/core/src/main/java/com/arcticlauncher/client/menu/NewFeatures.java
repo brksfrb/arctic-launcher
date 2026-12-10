@@ -24,7 +24,7 @@ final class NewFeatures {
 		put("0.6.0", "aimed", "alloc", "badgetags", "blocking", "chunkborders", "cooldowns", "cpu", "damagetint", "dynamicfps", "dynfov", "falldamage", "fog", "frametime", "glint", "gpu", "helditem", "horse", "hotbarscroll", "invsearch", "invsort", "items2d", "lanauto", "lightoverlay", "lows", "mobsize", "nohurtcam", "ofcapes", "oldanimations", "ownnametag", "palette", "particles", "pearl", "pickupfeed", "portalscreens", "quickplay", "rangeindicator", "shinypots", "shulkerpeek", "slotlocks", "snaplook", "soundchanger", "syscpu", "sysram", "tabping", "teamview", "titles", "tnttimer", "tooltipscroll", "vram", "watermark");
 		put("0.6.5", "offlinefriends");
 		put("0.6.7", "armorhider", "enchantdescriptions", "hideotherplayerspotionparticles", "hideownpotionparticles");
-		put("0.7.0", "boatrotation", "panorama");
+		put("0.7.0", "boatrotation", "panorama", "playermenu");
 	}
 
 	private NewFeatures() {}

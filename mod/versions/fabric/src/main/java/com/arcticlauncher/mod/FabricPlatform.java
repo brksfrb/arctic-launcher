@@ -887,6 +887,26 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public Object[] aimedPlayer() {
+		Minecraft mc = mc();
+		//#if MC >= 1.14
+		if (!(mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult)) {
+			return null;
+		}
+		net.minecraft.world.entity.Entity e = ((net.minecraft.world.phys.EntityHitResult) mc.hitResult).getEntity();
+		//#else
+		if (mc.hitResult == null || !"ENTITY".equals(String.valueOf(mc.hitResult.type))) { // i18n-ignore: enum name
+			return null;
+		}
+		net.minecraft.world.entity.Entity e = mc.hitResult.entity;
+		//#endif
+		if (!(e instanceof net.minecraft.world.entity.player.Player) || e == mc.player) {
+			return null;
+		}
+		return new Object[] {e.getUUID(), Compat.playerName((net.minecraft.world.entity.player.Player) e)};
+	}
+
+	@Override
 	public int aimKind() {
 		Minecraft mc = mc();
 		//#if MC >= 1.14

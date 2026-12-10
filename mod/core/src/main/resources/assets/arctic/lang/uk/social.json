@@ -320,5 +320,11 @@
   "social.offline_now": "не в мережі",
   "social.on_server": "на {0}",
   "social.online_now": "у мережі",
-  "social.players": "Гравці ("
+  "social.players": "Гравці (",
+  "social.you_and_are_friends_now": "Ти і {0} тепер друзі",
+  "social.friend_request_sent": "Запит у друзі надіслано",
+  "social.will_see_it_in_arctic_launcher": "{0} побачить його в Arctic Launcher.",
+  "social.friend_request_not_sent": "Запит у друзі не надіслано",
+  "social.friend_removed": "Друга видалено",
+  "social.friend_not_removed": "Друга не видалено"
 }

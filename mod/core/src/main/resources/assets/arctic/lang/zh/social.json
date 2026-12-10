@@ -320,5 +320,11 @@
   "social.offline_now": "离线",
   "social.on_server": "在 {0}",
   "social.online_now": "在线",
-  "social.players": "玩家（"
+  "social.players": "玩家（",
+  "social.you_and_are_friends_now": "你和 {0} 现在是好友了",
+  "social.friend_request_sent": "好友请求已发送",
+  "social.will_see_it_in_arctic_launcher": "{0} 会在 Arctic Launcher 中看到。",
+  "social.friend_request_not_sent": "好友请求未发送",
+  "social.friend_removed": "已删除好友",
+  "social.friend_not_removed": "未能删除好友"
 }

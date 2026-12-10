@@ -59,7 +59,17 @@ public final class Social {
 		 */
 		public volatile long lastSeen;
 
+		/** The Minecraft names they play as (those they let friends see). */
+		public final List<String> accounts;
+
 		Friend(JsonObject o) {
+			List<String> names = new ArrayList<String>();
+			for (JsonElement e : arr(o, "accounts")) {
+				if (e.isJsonObject() && !str(e.getAsJsonObject(), "name").isEmpty()) {
+					names.add(str(e.getAsJsonObject(), "name"));
+				}
+			}
+			accounts = Collections.unmodifiableList(names);
 			id = str(o, "id");
 			name = str(o, "name");
 			online = bool(o, "online");
@@ -79,6 +89,7 @@ public final class Social {
 			this.unread = unread;
 			this.takesInvites = takesInvites;
 			this.uuid = uuid;
+			this.accounts = Collections.emptyList();
 		}
 
 		/** The address of the server they play on, if it's one others can join. */
@@ -378,6 +389,47 @@ public final class Social {
 		});
 	}
 
+	/** Signed in to Arctic, so friends can be asked and removed from the game. */
+	public boolean signedIn() {
+		return looks.token() != null;
+	}
+
+	/** Your friend who plays as this Minecraft name (or whose Arctic name it is), or null. */
+	public Friend friendNamed(String name) {
+		return friendNamed(friends, name);
+	}
+
+	static Friend friendNamed(List<Friend> friends, String name) {
+		if (name == null || name.isEmpty()) {
+			return null;
+		}
+		for (Friend f : friends) {
+			for (String account : f.accounts) {
+				if (account.equalsIgnoreCase(name)) {
+					return f;
+				}
+			}
+		}
+		for (Friend f : friends) {
+			if (f.name.equalsIgnoreCase(name)) {
+				return f;
+			}
+		}
+		return null;
+	}
+
+	/** Ask a player to be your friend from the player menu. */
+	public void request(final String name) {
+		request(name, (ok, friends, message) -> {
+			if (ok) {
+				Notices.post(friends ? Lang.t("social.you_and_are_friends_now", name) : Lang.t("social.friend_request_sent"),
+						friends ? "" : Lang.t("social.will_see_it_in_arctic_launcher", name));
+			} else {
+				Notices.post(Lang.t("social.friend_request_not_sent"), message);
+			}
+		});
+	}
+
 	/** Send a friend request by friend code or Minecraft name; {@code then} runs on the worker thread. */
 	public void request(final String name, final Added then) {
 		if (demo) {
@@ -385,19 +437,23 @@ public final class Social {
 			return;
 		}
 		worker.execute(() -> {
+			boolean now;
+			String shown;
 			try {
 				JsonObject body = new JsonObject();
 				body.addProperty("name", name.trim());
 				JsonObject o = gson.fromJson(Http.send("POST", base() + "/v1/friends", token(), body.toString()), JsonObject.class);
-				boolean now = bool(o, "friends");
-				String shown = str(o, "name");
-				then.done(true, now, shown.isEmpty() ? name.trim() : shown);
-				pollFriends();
+				now = o != null && bool(o, "friends");
+				shown = str(o, "name");
 			} catch (Http.Failed e) {
 				then.done(false, false, requestError(e));
+				return;
 			} catch (Exception e) {
 				then.done(false, false, Lang.t("social.add_no_connection"));
+				return;
 			}
+			then.done(true, now, shown.isEmpty() ? name.trim() : shown);
+			refreshFriends();
 		});
 	}
 
@@ -419,15 +475,20 @@ public final class Social {
 
 	/** Accept a friend request. */
 	public void accept(final String profile) {
-		change("POST", "/v1/friends/" + profile + "/accept", profile, true);
+		change("POST", "/v1/friends/" + profile + "/accept", profile, true, null);
 	}
 
 	/** Decline a request, cancel yours, or unfriend. */
 	public void remove(final String profile) {
-		change("DELETE", "/v1/friends/" + profile, profile, false);
+		change("DELETE", "/v1/friends/" + profile, profile, false, null);
 	}
 
-	private void change(final String method, final String path, final String profile, final boolean accepted) {
+	/** Stop being friends from the player menu. */
+	public void unfriend(final Friend friend) {
+		change("DELETE", "/v1/friends/" + friend.id, friend.id, false, friend.name);
+	}
+
+	private void change(final String method, final String path, final String profile, final boolean accepted, final String removedName) {
 		// Shown at once; the next answer from the server puts it right if it went wrong.
 		final Person was = find(incoming, profile);
 		incoming = without(incoming, profile);
@@ -445,16 +506,20 @@ public final class Social {
 			return;
 		}
 		worker.execute(() -> {
+			boolean updated = false;
 			try {
 				Http.send(method, base() + path, token(), null);
+				updated = true;
+				if (removedName != null) {
+					Notices.post(Lang.t("social.friend_removed"), removedName);
+				}
 				pollFriends();
 			} catch (Exception e) {
 				status = Lang.t("social.change_failed") + e.getMessage();
-				try {
-					pollFriends();
-				} catch (Exception ignored) {
-					// Shown again at the next regular check.
+				if (!updated && removedName != null) {
+					Notices.post(Lang.t("social.friend_not_removed"), String.valueOf(e.getMessage()));
 				}
+				refreshFriends();
 			}
 		});
 	}
@@ -479,13 +544,15 @@ public final class Social {
 		if (demo || looks.token() == null) {
 			return;
 		}
-		worker.execute(() -> {
-			try {
-				pollFriends();
-			} catch (Exception e) {
-				platform.log(false, "Arctic friends: " + e);
-			}
-		});
+		worker.execute(this::refreshFriends);
+	}
+
+	private void refreshFriends() {
+		try {
+			pollFriends();
+		} catch (Exception e) {
+			platform.log(false, "Arctic friends: " + e);
+		}
 	}
 
 	/** Join a friend's server (or an invite's); false if this version can't. */
