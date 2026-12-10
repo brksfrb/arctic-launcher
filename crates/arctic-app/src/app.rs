@@ -904,6 +904,11 @@ impl ArcticApp {
         let Some(account) = self.accounts.active().cloned() else {
             return;
         };
+        // A dead Microsoft login: ask for the sign-in instead of failing in the launch.
+        if account.needs_relogin() {
+            self.start_login(true);
+            return;
+        }
         if self.runs.instance_active(&instance.id) {
             self.toasts.push(
                 Kind::Info,
@@ -1305,6 +1310,11 @@ impl ArcticApp {
             }
             Event::AccountRefreshed { previous, fresh } => {
                 if self.accounts.replace_refreshed(&previous, fresh) {
+                    self.save_accounts();
+                }
+            }
+            Event::AccountRetired(previous) => {
+                if self.accounts.retire(&previous) {
                     self.save_accounts();
                 }
             }

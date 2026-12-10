@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use crate::{t, tf};
 use arctic_core::auth::avatar::{self, Face};
@@ -23,7 +24,7 @@ use arctic_core::settings::Settings;
 use arctic_core::storage::DataDirs;
 use arctic_core::update::{self, UpdateChannel, UpdateInfo};
 use arctic_core::versions::{VersionEntry, VersionManifest};
-use arctic_core::{ProgressInfo, Result};
+use arctic_core::{Error, ProgressInfo, Result};
 use eframe::egui;
 /// Translate compatibility failures from the exact-version install paths.
 pub(crate) fn content_install_error(error: arctic_core::Error) -> String {
@@ -114,6 +115,8 @@ pub enum Event {
         previous: Account,
         fresh: Account,
     },
+    /// The failed Microsoft session needs a new sign-in.
+    AccountRetired(Account),
     /// Game process started (window not necessarily up yet). Carries the
     /// version id that was actually launched.
     /// The game, its log file, its version and how Java was started.
@@ -332,6 +335,45 @@ pub enum Event {
 struct AccountRefresh {
     /// The account from the UI and its replacement, while other jobs may still have the old copy.
     last: Option<(Account, Account)>,
+    failure: Option<RefreshFailure>,
+}
+
+struct RefreshFailure {
+    account: Account,
+    at: Instant,
+    attempts: usize,
+    message: String,
+}
+
+impl RefreshFailure {
+    fn wait_at(&self, now: Instant) -> bool {
+        const RETRY_AFTER_SECS: [u64; 3] = [15, 30, 60];
+        let wait = Duration::from_secs(
+            RETRY_AFTER_SECS[(self.attempts - 1).min(RETRY_AFTER_SECS.len() - 1)],
+        );
+        now.saturating_duration_since(self.at) < wait
+    }
+}
+
+#[cfg(all(test, feature = "offline-accounts"))]
+mod refresh_tests {
+    use super::*;
+
+    #[test]
+    fn background_refresh_backoff_stops_increasing_at_one_minute() {
+        let at = Instant::now();
+        let mut failure = RefreshFailure {
+            account: auth::offline::create("Alex").unwrap(),
+            at,
+            attempts: 1,
+            message: "busy".into(),
+        };
+        for (attempts, seconds) in [(1, 15), (2, 30), (3, 60), (4, 60)] {
+            failure.attempts = attempts;
+            assert!(failure.wait_at(at + Duration::from_secs(seconds - 1)));
+            assert!(!failure.wait_at(at + Duration::from_secs(seconds)));
+        }
+    }
 }
 
 type AccountRefreshes = HashMap<String, Arc<Mutex<AccountRefresh>>>;
@@ -406,11 +448,20 @@ impl Tasks {
     }
 
     pub(crate) fn fresh_account(&self, account: Account) -> Result<Account> {
-        self.refresh_account(account, false)
+        self.refresh_account_with_cooldown(account, false, true)
     }
 
-    /// Serialize refresh for each Microsoft account across game requests, launches and other jobs.
+    /// Play and explicit game requests can try even during the background cooldown.
     pub(crate) fn refresh_account(&self, account: Account, force: bool) -> Result<Account> {
+        self.refresh_account_with_cooldown(account, force, false)
+    }
+
+    fn refresh_account_with_cooldown(
+        &self,
+        account: Account,
+        force: bool,
+        respect_cooldown: bool,
+    ) -> Result<Account> {
         if !account.is_microsoft() {
             return if force {
                 Err(arctic_core::Error::OfflineSessionRefresh)
@@ -435,13 +486,41 @@ impl Tasks {
             }
             _ => &account,
         };
-        let (fresh, changed) = auth::refresh_session(&self.dirs, current, force)?;
+        let failure = refresh.failure.as_ref().filter(|f| f.account == *current);
+        if respect_cooldown
+            && current.needs_refresh(now_secs())
+            && let Some(failure) = failure
+            && failure.wait_at(Instant::now())
+        {
+            return Err(Error::Other(failure.message.clone()));
+        }
+        let (fresh, changed) = match auth::refresh_session(&self.dirs, current, force) {
+            Ok(result) => result,
+            Err(error) if error.is_reauth_required() => {
+                if !current.needs_relogin() {
+                    self.send(Event::AccountRetired(current.clone()));
+                }
+                refresh.last = None;
+                refresh.failure = None;
+                return Err(error);
+            }
+            Err(error) => {
+                refresh.failure = Some(RefreshFailure {
+                    account: current.clone(),
+                    at: Instant::now(),
+                    attempts: failure.map_or(1, |f| f.attempts.saturating_add(1)),
+                    message: error.to_string(),
+                });
+                return Err(error);
+            }
+        };
         if changed {
             self.send(Event::AccountRefreshed {
                 previous: current.clone(),
                 fresh: fresh.clone(),
             });
             refresh.last = Some((account, fresh.clone()));
+            refresh.failure = None;
         }
         Ok(fresh)
     }
@@ -624,6 +703,7 @@ impl Tasks {
                     path = path.display(),
                     error = source
                 )),
+                Err(Error::ReauthRequired) => Err(t!("accounts.microsoft_login_expired").into()),
                 Err(err) => Err(err.chain()),
             };
             t.send(Event::Launched(id, result));
@@ -661,7 +741,9 @@ impl Tasks {
         } else if account.needs_refresh(now_secs()) {
             progress(ProgressInfo::stage(t!("tasks.refreshing_microsoft_login")));
         }
-        let account = launch::timed("refreshing the login", || self.fresh_account(account))?;
+        let account = launch::timed("refreshing the login", || {
+            self.refresh_account(account, false)
+        })?;
         let req = LaunchRequest {
             dirs: &self.dirs,
             version,

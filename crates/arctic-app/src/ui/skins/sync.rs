@@ -289,6 +289,7 @@ mod tests {
                 access_token: Secret::new(""),
                 expires_at: 0,
                 xuid: None,
+                relogin: false,
             }),
             arctic: None,
             guest: false,

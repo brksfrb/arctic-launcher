@@ -164,7 +164,15 @@ impl arctic_core::bridge::Accounts for CliAccounts {
             .find(|a| a.id == id)
             .cloned()
             .ok_or_else(|| Error::Other("no such account".into()))?;
-        let (fresh, changed) = auth::refresh_session(&self.dirs, &account, force)?;
+        let (fresh, changed) = match auth::refresh_session(&self.dirs, &account, force) {
+            Err(error) if error.is_reauth_required() => {
+                if store.retire(&account) {
+                    store.save(&self.dirs)?;
+                }
+                return Err(error);
+            }
+            result => result?,
+        };
         if changed && store.replace_refreshed(&account, fresh.clone()) {
             store.save(&self.dirs)?;
         }
