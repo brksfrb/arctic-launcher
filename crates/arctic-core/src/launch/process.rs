@@ -175,6 +175,15 @@ pub(super) fn spawn_with_session(
     );
     super::instance_probe::record(&plan.game_dir, child.id(), &launch_id);
     let ids = launch_ids_line(&launch_id, child.id(), &plan.args, other_instance.as_ref());
+    if let Some(other) = &other_instance {
+        log::warn!(
+            "game pid {} (launch {launch_id}) started while game pid {} (launch {}) was still running on {}",
+            child.id(),
+            other.pid,
+            other.launch,
+            plan.game_dir.display()
+        );
+    }
     writeln!(log.lock().unwrap(), "{ids}").ok();
     on_event(GameEvent::Output(vec![LogLine {
         level: super::logparse::Level::Info,
@@ -286,6 +295,7 @@ pub(super) fn spawn_with_session(
                 hook,
                 watcher_window.load(Ordering::Relaxed),
             );
+            log::info!("{summary} (game folder {})", game_dir.display());
             writeln!(log.lock().unwrap(), "{summary}").ok();
             on_event(GameEvent::Output(vec![LogLine {
                 level: super::logparse::Level::Info,
@@ -585,6 +595,15 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     if let Ok(child) = &spawned {
         super::instance_probe::record(&plan.game_dir, child.id(), &launch_id);
         let ids = launch_ids_line(&launch_id, child.id(), &plan.args, other_instance.as_ref());
+        if let Some(other) = &other_instance {
+            log::warn!(
+                "game pid {} (launch {launch_id}) started while game pid {} (launch {}) was still running on {}",
+                child.id(),
+                other.pid,
+                other.launch,
+                plan.game_dir.display()
+            );
+        }
         writeln!(log, "{ids}").ok();
         // Grant foreground permission before waiting for Java to read its argument file.
         super::game_window::on_spawn(child.id(), plan.maximize_window);
