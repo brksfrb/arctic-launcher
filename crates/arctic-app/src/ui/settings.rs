@@ -53,7 +53,11 @@ fn group_of(title: &str) -> usize {
         | "settings.arctic_client"
         | "settings.launching"
         | "settings.updates" => 0,
-        "settings.memory" | "settings.versions" | "settings.game_window" | "settings.java" => 1,
+        "settings.memory"
+        | "settings.versions"
+        | "settings.game_window"
+        | "settings.java"
+        | "settings.troubleshooting" => 1,
         "settings.network" | "settings.voice_chat" => 2,
         _ => 3,
     }
@@ -348,6 +352,18 @@ impl ArcticApp {
                 ui.add(widgets::text_field(&mut s.extra_jvm_args).desired_width(320.0));
             });
             java_override(ui, p, s);
+        });
+
+        section(ui, p, "settings.troubleshooting", |ui| {
+            ui.checkbox(
+                &mut s.arctic_looks_elsewhere,
+                t!("settings.arctic_skins_on_non_arctic_instances"),
+            );
+            ui.label(
+                RichText::new(t!("settings.arctic_skins_on_non_arctic_instances_help"))
+                    .small()
+                    .color(p.muted),
+            );
         });
 
         section(ui, p, "settings.updates", |ui| {

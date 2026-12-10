@@ -238,5 +238,8 @@
   "settings.checked_files_the_old_folder_was_removed": "{n} 個のファイル ({size}) を確認しました。古いフォルダーは削除されました。",
   "settings.n_newer_settings_files_saved_in_old_state_backup": "古いフォルダーの新しい設定ファイル {n} 個を {to}/old-state-backup に保存しました。",
   "settings.moved_to_old_folder_kept": "{to} に移動しました。古いフォルダーは残しています",
-  "settings.kept_because_your_files_are_safe_in_both": "{old} を残しました。理由: {reason}。ファイルはどちらにも安全に残っています。"
+  "settings.kept_because_your_files_are_safe_in_both": "{old} を残しました。理由: {reason}。ファイルはどちらにも安全に残っています。",
+  "settings.troubleshooting": "詳細設定とトラブルシューティング",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic 以外のインスタンスでの Arctic スキン・マント・アイコン",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla、Fabric、Forge、NeoForge、Quilt インスタンスで Arctic プレイヤーのスキン、マント、Arctic アイコンを表示します。他のスキン MOD が正しく動かない場合はオフにしてください。"
 }

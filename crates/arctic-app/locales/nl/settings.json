@@ -238,5 +238,8 @@
   "settings.checked_files_the_old_folder_was_removed": "{n} bestanden gecontroleerd ({size}). De oude map is verwijderd.",
   "settings.n_newer_settings_files_saved_in_old_state_backup": "{n} nieuwere instellingenbestanden uit de oude map zijn opgeslagen in {to}/old-state-backup.",
   "settings.moved_to_old_folder_kept": "Verplaatst naar {to}; oude map bewaard",
-  "settings.kept_because_your_files_are_safe_in_both": "{old} is bewaard omdat {reason}. Je bestanden staan veilig op beide plekken."
+  "settings.kept_because_your_files_are_safe_in_both": "{old} is bewaard omdat {reason}. Je bestanden staan veilig op beide plekken.",
+  "settings.troubleshooting": "Geavanceerd en probleemoplossing",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic-skins, -capes en -icoon in niet-Arctic-instanties",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla-, Fabric-, Forge-, NeoForge- en Quilt-instanties tonen de skins, capes en het Arctic-icoon van Arctic-spelers. Zet dit uit als een andere skinmod problemen geeft."
 }

@@ -238,5 +238,8 @@
   "settings.checked_files_the_old_folder_was_removed": "Sprawdzono {n} plików ({size}). Stary folder został usunięty.",
   "settings.n_newer_settings_files_saved_in_old_state_backup": "Nowsze pliki ustawień ze starego folderu ({n}) zapisano w {to}/old-state-backup.",
   "settings.moved_to_old_folder_kept": "Przeniesiono do {to}; stary folder zachowano",
-  "settings.kept_because_your_files_are_safe_in_both": "Zachowano {old}, ponieważ {reason}. Twoje pliki są bezpieczne w obu miejscach."
+  "settings.kept_because_your_files_are_safe_in_both": "Zachowano {old}, ponieważ {reason}. Twoje pliki są bezpieczne w obu miejscach.",
+  "settings.troubleshooting": "Zaawansowane i rozwiązywanie problemów",
+  "settings.arctic_skins_on_non_arctic_instances": "Skiny, peleryny i ikona Arctic w instancjach innych niż Arctic",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Instancje Vanilla, Fabric, Forge, NeoForge i Quilt pokazują skiny, peleryny i ikonę Arctic graczy Arctic. Wyłącz, jeśli inny mod do skinów działa nieprawidłowo."
 }

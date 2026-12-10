@@ -165,7 +165,10 @@ fn snapshot_config(from: &Path, to: &Path) -> Result<()> {
         let entry = entry.at(from)?;
         let name = entry.file_name();
         let name_text = name.to_string_lossy();
-        if name_text == "arctic.lock" || name_text.starts_with("arctic-session.json") {
+        if name_text == "arctic.lock"
+            || name_text.starts_with("arctic-session.json")
+            || name_text.starts_with(crate::cosmetics::AGENT_SESSION_FILE)
+        {
             continue;
         }
         match crate::instances::copy_entry(&entry.path(), &to.join(name)) {

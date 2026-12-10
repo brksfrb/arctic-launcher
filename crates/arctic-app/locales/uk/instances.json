@@ -435,5 +435,7 @@
   "instances.hub.modpacks_create_instances": "Кожна збірка створює окремий екземпляр.",
   "instances.vanilla_stays_vanilla": "Vanilla залишається ванільною: без Arctic Client, модів продуктивності та шейдерів. Косметиці, значкам і Play Together потрібен клієнт: грайте в екземплярі Arctic або в екземплярі Fabric з увімкненим Arctic Client.",
   "instances.vanilla_try_fabric": "Потрібні моди продуктивності або шейдери? Створіть екземпляр Fabric.",
-  "instances.the_arctic_instance_always_plays_with_the_client": "У збірці Arctic завжди увімкнений: меню, HUD і вигляд Arctic у грі. Для власних модів створи збірку Fabric."
+  "instances.the_arctic_instance_always_plays_with_the_client": "У збірці Arctic завжди увімкнений: меню, HUD і вигляд Arctic у грі. Для власних модів створи збірку Fabric.",
+  "instances.pure_vanilla": "Чиста ваніль",
+  "instances.pure_vanilla_help": "Запускає Minecraft без доповнень Arctic. Для спідранів або тестів на чистій ванілі."
 }

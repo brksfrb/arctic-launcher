@@ -238,5 +238,8 @@
   "settings.checked_files_the_old_folder_was_removed": "Controllati {n} file ({size}). La vecchia cartella è stata rimossa.",
   "settings.n_newer_settings_files_saved_in_old_state_backup": "{n} file di impostazioni più recenti della vecchia cartella sono stati salvati in {to}/old-state-backup.",
   "settings.moved_to_old_folder_kept": "Spostato in {to}; vecchia cartella conservata",
-  "settings.kept_because_your_files_are_safe_in_both": "{old} è stata conservata perché {reason}. I tuoi file sono al sicuro in entrambi i posti."
+  "settings.kept_because_your_files_are_safe_in_both": "{old} è stata conservata perché {reason}. I tuoi file sono al sicuro in entrambi i posti.",
+  "settings.troubleshooting": "Avanzate e risoluzione dei problemi",
+  "settings.arctic_skins_on_non_arctic_instances": "Skin, mantelli e icona Arctic nelle istanze non Arctic",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Le istanze Vanilla, Fabric, Forge, NeoForge e Quilt mostrano skin, mantelli e l'icona Arctic dei giocatori Arctic. Disattivalo se un'altra mod di skin dà problemi."
 }

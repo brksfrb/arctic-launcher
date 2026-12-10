@@ -35,6 +35,12 @@ The Forge 1.8.9 build bundles (see `mod/forge/NOTICE`):
   https://github.com/google/guava/tree/v21.0
 - MixinExtras 0.3.5, MIT: https://github.com/LlamaLad7/MixinExtras/tree/0.3.5
 
+ArcticAgent (`mod/agent`, embedded in the launcher as `mod/dist/agent/arctic-agent.jar`;
+Arctic skins, capes and the Arctic badge artwork in games without the Arctic Client) bundles:
+
+- ASM 9.9, BSD-3-Clause, moved to `com.arcticlauncher.agent.asm` (see `mod/agent/NOTICE`):
+  https://gitlab.ow2.org/asm/asm/-/tree/ASM_9_9
+
 The chat emotes (`NOTICE-EMOTES.md`) use Twemoji graphics, Copyright Twitter, Inc.
 and other contributors, licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/),
 project https://github.com/twitter/twemoji.

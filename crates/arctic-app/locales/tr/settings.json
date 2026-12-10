@@ -238,5 +238,8 @@
   "settings.checked_files_the_old_folder_was_removed": "{n} dosya denetlendi ({size}). Eski klasör silindi.",
   "settings.n_newer_settings_files_saved_in_old_state_backup": "Eski klasördeki daha yeni {n} ayar dosyası {to}/old-state-backup içine kaydedildi.",
   "settings.moved_to_old_folder_kept": "{to} konumuna taşındı; eski klasör korundu",
-  "settings.kept_because_your_files_are_safe_in_both": "{old} korundu, çünkü {reason}. Dosyaların iki yerde de güvende."
+  "settings.kept_because_your_files_are_safe_in_both": "{old} korundu, çünkü {reason}. Dosyaların iki yerde de güvende.",
+  "settings.troubleshooting": "Gelişmiş ve sorun giderme",
+  "settings.arctic_skins_on_non_arctic_instances": "Arctic olmayan örneklerde Arctic skinleri, pelerinleri ve simgesi",
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge ve Quilt örnekleri Arctic oyuncularının skinlerini, pelerinlerini ve Arctic simgesini gösterir. Başka bir skin modu sorun çıkarırsa kapat."
 }
