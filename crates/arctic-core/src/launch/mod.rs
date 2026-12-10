@@ -586,20 +586,23 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     let repair = files::LibraryRepair::new(dirs)?;
     let mut timer = StepTimer::new();
     // First start of this game folder: the profile's default game settings.
-    match crate::game_defaults::Defaults::load(dirs)
-        .and_then(|d| d.apply_if_new(game_dir, Some(&req.version.id)))
-    {
+    match timed("default game settings", || {
+        crate::game_defaults::Defaults::load(dirs)
+            .and_then(|d| d.apply_if_new(game_dir, Some(&req.version.id)))
+    }) {
         Ok(true) => log::info!("applied default game settings to {}", game_dir.display()),
         Ok(false) => {}
         Err(e) => log::warn!("default game settings: {e}"),
     }
     timer.step("default settings");
     // What the profile's instances share: the newest copies, into this one.
-    if let Err(e) = crate::shared::sync_at(
-        dirs,
-        req.settings.shared,
-        Some((req.instance, &req.version.id, game_dir.to_path_buf())),
-    ) {
+    if let Err(e) = timed("sharing settings between instances", || {
+        crate::shared::sync_at(
+            dirs,
+            req.settings.shared,
+            Some((req.instance, &req.version.id, game_dir.to_path_buf())),
+        )
+    }) {
         log::warn!("sharing between instances: {e}");
     }
     if let Err(e) = crate::game_defaults::skip_multiplayer_warning(game_dir) {
@@ -612,7 +615,9 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
         .clone()
         .or_else(|| req.settings.java_override.clone());
     progress(ProgressInfo::stage("Reading version"));
-    let vanilla = load_version(dirs, req.version, &|_| {})?;
+    let vanilla = timed("reading the version file", || {
+        load_version(dirs, req.version, &|_| {})
+    })?;
     let runtime = match java_override.as_ref().filter(|p| p.is_file()) {
         Some(java) => java::managed_runtime(dirs, java),
         None => Some(java::runtime_dir(
@@ -625,13 +630,7 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
         runtime_repair::recover_detached(&runtime, &game_log_file(req), game_dir);
     }
     // Going up to a newer game version upgrades worlds for good: back the recent ones up first.
-    let backed_up = crate::worlds::backup_before_version_change(game_dir, &vanilla.id);
-    if backed_up > 0 {
-        log::info!(
-            "backing up {backed_up} recent world(s) before {}",
-            vanilla.id
-        );
-    }
+    backup_worlds(game_dir, &vanilla.id);
     timer.step("read version");
     // Plain Vanilla never touches mods/: leftovers from the old silent-Fabric path stay inert.
     let launcher_owned_vanilla = req.instance.loader.kind().is_none()
@@ -663,7 +662,9 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     // so the stages arrive in the order they always did. "Gentle launch" keeps one thing at a time.
     // A mods folder that can't be put right stops the start before anything is fetched.
     if launcher_owned_vanilla {
-        crate::mods::performance::recover_vanilla_api(game_dir)?;
+        timed("recovering the Fabric API", || {
+            crate::mods::performance::recover_vanilla_api(game_dir)
+        })?;
     }
     let (base, loader, done) = if req.settings.gentle_launch {
         let loader = side.pick_loader();
@@ -765,22 +766,27 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             } else {
                 let stage = format!("Installing {} {loader_version}", kind.label());
                 progress(ProgressInfo::stage(&stage));
-                let mut profile = loaders::install_profile(
-                    dirs,
-                    kind,
-                    loader_version,
-                    &vanilla,
-                    &base.java,
-                    progress,
-                )?;
+                let mut profile = timed(&stage, || {
+                    loaders::install_profile(
+                        dirs,
+                        kind,
+                        loader_version,
+                        &vanilla,
+                        &base.java,
+                        progress,
+                    )
+                })?;
                 timer.step("loader profile");
                 if kind == loaders::LoaderKind::Forge {
                     // Forge instances: the Arctic Client's Forge build, where there is one (1.8.9).
-                    arctic_mod::sync_forge(
-                        &game_dir.join("mods"),
-                        &vanilla.id,
-                        req.instance.arctic_mod,
-                    )?;
+                    progress(ProgressInfo::stage(CLIENT_STAGE));
+                    timed("writing the Arctic Client's jar", || {
+                        arctic_mod::sync_forge(
+                            &game_dir.join("mods"),
+                            &vanilla.id,
+                            req.instance.arctic_mod,
+                        )
+                    })?;
                     share_session =
                         req.instance.arctic_mod && arctic_mod::supports_forge(&vanilla.id);
                     if share_session {
@@ -790,12 +796,14 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                     // 1.8.9: Entity Culling for FPS (the Performance switch), and the Patcher older launchers
                     // installed taken out again; never stops a start.
                     progress(ProgressInfo::stage("Checking performance mods"));
-                    if let Err(e) = crate::mods::performance::sync_forge(
-                        game_dir,
-                        &vanilla.id,
-                        req.instance.performance,
-                        progress,
-                    ) {
+                    if let Err(e) = timed("performance mods for Forge", || {
+                        crate::mods::performance::sync_forge(
+                            game_dir,
+                            &vanilla.id,
+                            req.instance.performance,
+                            progress,
+                        )
+                    }) {
                         log::warn!("performance mods for Forge: {e}");
                     }
                     timer.step("performance mods");
@@ -815,11 +823,14 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     // Two jars of one mod stop Fabric/Forge at startup: settle them now, or say which files.
     if let Some((kind, _)) = &loader {
         let instance_dir = req.dirs.instance_dir(&req.instance.id);
-        let removed = crate::mods::duplicates::resolve_before_launch(
-            &game_dir.join("mods"),
-            &crate::mods::duplicates::backup_root(&instance_dir),
-            *kind,
-        )?;
+        progress(ProgressInfo::stage("Checking for duplicate mods"));
+        let removed = timed("checking for duplicate mods", || {
+            crate::mods::duplicates::resolve_before_launch(
+                &game_dir.join("mods"),
+                &crate::mods::duplicates::backup_root(&instance_dir),
+                *kind,
+            )
+        })?;
         if !removed.is_empty() {
             // The index describes the primary folder: a shared game copy never drops entries the primary still has.
             let index = crate::mods::index_path(&instance_dir);
@@ -863,19 +874,61 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             .push(game_dir.join("mods").join(arctic_mod::FILE_NAME));
     }
     if let Some(finished) = session {
-        let _ = finished.recv_timeout(SESSION_WAIT);
+        timed("waiting for the Arctic sign-in", || {
+            let _ = finished.recv_timeout(SESSION_WAIT);
+        });
     }
     timer.step("game files + arctic session");
-    if proxy.active().is_some() {
-        let hosts = game_dir.join(crate::proxy::HOSTS_FILE);
-        std::fs::write(&hosts, proxy.hosts_file()).map_err(|e| crate::Error::io(&hosts, e))?;
-    }
-    let plan = plan(req, &installation);
+    let plan = finish_plan(req, game_dir, &proxy, &installation)?;
     repair.finish();
     timer.step("JVM arguments + startup cache");
     timer.done();
     Ok(plan)
 }
+
+/// Going up to a newer game version upgrades worlds for good: back the recent ones up first.
+fn backup_worlds(game_dir: &Path, vanilla_id: &str) {
+    let backed_up = timed("backing up worlds", || {
+        crate::worlds::backup_before_version_change(game_dir, vanilla_id)
+    });
+    if backed_up > 0 {
+        log::info!("backing up {backed_up} recent world(s) before {vanilla_id}");
+    }
+}
+
+/// The last step of every preparation: the proxy's hosts file and the command line.
+fn finish_plan(
+    req: &LaunchRequest,
+    game_dir: &Path,
+    proxy: &ProxySettings,
+    installation: &Installation,
+) -> Result<LaunchPlan> {
+    if proxy.active().is_some() {
+        let hosts = game_dir.join(crate::proxy::HOSTS_FILE);
+        std::fs::write(&hosts, proxy.hosts_file()).map_err(|e| crate::Error::io(&hosts, e))?;
+    }
+    Ok(timed("building the command line", || {
+        plan(req, installation)
+    }))
+}
+
+/// From here a part of getting ready is worth a line in the log of its own.
+const SLOW_STEP: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// Run one part of getting ready; a slow one is logged with its name, so a start that hangs
+/// somewhere shows where.
+pub fn timed<T>(what: &str, work: impl FnOnce() -> T) -> T {
+    let started = std::time::Instant::now();
+    let out = work();
+    let took = started.elapsed();
+    if took >= SLOW_STEP {
+        log::info!("slow launch step: {what} took {} ms", took.as_millis());
+    }
+    out
+}
+
+/// Shown while the Arctic Client's jar and the instance's mods folder are made ready.
+const CLIENT_STAGE: &str = "Checking the Arctic Client";
 
 /// What a launch does about its loader, apart from the game's own files: pick it, and for
 /// Fabric and Quilt the profile, the Arctic Client's jar and the performance mods.
@@ -962,20 +1015,25 @@ impl LoaderSide<'_> {
         let dirs = req.dirs;
         let stage = format!("Installing {} {loader_version}", kind.label());
         progress(ProgressInfo::stage(&stage));
-        let profile = loaders::install_profile(
-            dirs,
-            kind,
-            loader_version,
-            vanilla,
-            java.unwrap_or(Path::new("")),
-            progress,
-        )?;
+        let profile = timed(&stage, || {
+            loaders::install_profile(
+                dirs,
+                kind,
+                loader_version,
+                vanilla,
+                java.unwrap_or(Path::new("")),
+                progress,
+            )
+        })?;
         timer.step("loader profile");
         self.still_wanted()?;
         on_profile(&profile);
         let vanilla_client = files::client_job(dirs, vanilla)?;
         // Quilt provides its own Fabric compatibility version, not its loader version.
-        let fits = arctic_mod_fits(dirs, &vanilla.id, kind, loader_version, &profile, progress)?;
+        progress(ProgressInfo::stage(CLIENT_STAGE));
+        let fits = timed("checking the loader fits the Arctic Client", || {
+            arctic_mod_fits(dirs, &vanilla.id, kind, loader_version, &profile, progress)
+        })?;
         if req.instance.arctic_mod && !fits {
             log::warn!(
                 "{} Loader {loader_version} cannot provide the Fabric Loader version needed by the Arctic Client on {}; starting without it",
@@ -985,14 +1043,18 @@ impl LoaderSide<'_> {
         }
         // The built-in Arctic instance runs no mods of the player's: they stay, set aside.
         if req.instance.is_default() {
-            crate::mods::builtin::disable_user_mods(game_dir)?;
+            timed("putting the player's mods aside", || {
+                crate::mods::builtin::disable_user_mods(game_dir)
+            })?;
         }
-        arctic_mod::sync_cached(
-            &game_dir.join("mods"),
-            &vanilla.id,
-            req.instance.arctic_mod && fits,
-            &dirs.cache().join(arctic_mod::JAR_CACHE),
-        )?;
+        timed("writing the Arctic Client's jar", || {
+            arctic_mod::sync_cached(
+                &game_dir.join("mods"),
+                &vanilla.id,
+                req.instance.arctic_mod && fits,
+                &dirs.cache().join(arctic_mod::JAR_CACHE),
+            )
+        })?;
         timer.step("arctic client");
         self.still_wanted()?;
         // Vanilla instances (on Fabric underneath) and Fabric/Quilt

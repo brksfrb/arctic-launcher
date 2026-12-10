@@ -645,7 +645,7 @@ impl Tasks {
         } else if account.needs_refresh(now_secs()) {
             progress(ProgressInfo::stage(t!("tasks.refreshing_microsoft_login")));
         }
-        let account = self.fresh_account(account)?;
+        let account = launch::timed("refreshing the login", || self.fresh_account(account))?;
         let req = LaunchRequest {
             dirs: &self.dirs,
             version,
@@ -662,7 +662,9 @@ impl Tasks {
             progress(ProgressInfo::stage(t!("tasks.checking_mods_for_malware")));
             let mods = prepared.plan.game_dir.join("mods");
             let instance_mods = instance.game_dir(&self.dirs).join("mods");
-            let mut findings = malware::scan_for_launch(&self.dirs, &mods);
+            let mut findings = launch::timed("checking mods for malware", || {
+                malware::scan_for_launch(&self.dirs, &mods)
+            });
             let mut disable_error = None;
             let mut dismiss_error = None;
             if !findings.is_empty() {
@@ -714,9 +716,11 @@ impl Tasks {
         let log_file = prepared.plan.log_file.clone();
         let java = prepared.plan.java_summary();
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
-        let game = prepared.spawn(move |event| {
-            let _ = tx.send(Event::Game(id, event));
-            ctx.request_repaint();
+        let game = launch::timed("starting Java", || {
+            prepared.spawn(move |event| {
+                let _ = tx.send(Event::Game(id, event));
+                ctx.request_repaint();
+            })
         })?;
         drop(content);
         // Every stage finished and the process started. A failure above never sends 100%.
