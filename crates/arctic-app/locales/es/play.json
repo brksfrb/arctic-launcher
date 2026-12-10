@@ -264,5 +264,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft necesita un perfil de Xbox (un gamertag) en tu cuenta de Microsoft, y esta cuenta aún no tiene uno.",
   "play.no_xbox_profile_steps": "Inicia sesión una vez en xbox.com con la misma cuenta de Microsoft y termina de configurar el gamertag. Luego vuelve aquí e inténtalo de nuevo.",
-  "play.open_xbox_com": "Abrir xbox.com"
+  "play.open_xbox_com": "Abrir xbox.com",
+  "play.the_game_never_started": "El juego nunca se inició",
+  "play.the_launcher_log_is_sent_instead": "No hay salida del juego, así que se envía en su lugar el registro del launcher de este intento."
 }

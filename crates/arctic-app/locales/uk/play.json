@@ -266,5 +266,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft потрібен профіль Xbox (ігровий тег) в обліковому записі Microsoft, а в цього запису його ще немає.",
   "play.no_xbox_profile_steps": "Один раз увійдіть на xbox.com з тим самим обліковим записом Microsoft і завершіть налаштування ігрового тегу. Потім поверніться сюди й спробуйте ще раз.",
-  "play.open_xbox_com": "Відкрити xbox.com"
+  "play.open_xbox_com": "Відкрити xbox.com",
+  "play.the_game_never_started": "Гра так і не запустилася",
+  "play.the_launcher_log_is_sent_instead": "Виводу гри немає, тому замість нього надсилається лог лаунчера цього запуску."
 }
