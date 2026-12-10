@@ -4,6 +4,9 @@
 //! (1.8.9-1.12.2), which can't do it itself: on Windows directly, on Linux through the X11
 //! window manager (Xorg, and XWayland under Wayland). On macOS the client does it alone.
 //! On Windows the same watcher also brings the game forward, whether maximized or not.
+//! On Windows the Arctic Client opens LWJGL 2 games borderless over the whole screen instead
+//! (LegacyBorderless): a window without a title bar is left as it is, since maximizing it would
+//! shrink it to the work area and bring back the slow composed (GDI) presentation.
 
 use std::time::Duration;
 
@@ -36,6 +39,17 @@ pub fn on_spawn(pid: u32, maximize: bool) {
     let _ = (pid, maximize);
 }
 
+/// `WS_CAPTION`: the title bar (`WS_BORDER | WS_DLGFRAME`).
+#[cfg(any(windows, test))]
+const WS_CAPTION: u32 = 0x00C0_0000;
+
+/// Maximize only a window with a title bar: one without is borderless over the screen already
+/// (the Arctic Client's LWJGL 2 window, or a game in fullscreen).
+#[cfg(any(windows, test))]
+fn should_maximize(maximize: bool, style: u32) -> bool {
+    maximize && style & WS_CAPTION == WS_CAPTION
+}
+
 /// Both actions use the same window discovery, including when maximizing is disabled.
 #[cfg(any(windows, test))]
 fn apply_windows_actions(maximize: bool, maximize_window: impl FnOnce(), focus: impl FnOnce()) {
@@ -51,8 +65,8 @@ mod imp {
 
     use windows_sys::Win32::Foundation::{HWND, LPARAM};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible, SW_MAXIMIZE,
-        SetForegroundWindow, ShowWindow,
+        EnumWindows, GWL_STYLE, GetClassNameW, GetWindowLongW, GetWindowThreadProcessId,
+        IsWindowVisible, SW_MAXIMIZE, SetForegroundWindow, ShowWindow,
     };
 
     use super::{POLL, WATCH_FOR};
@@ -71,8 +85,13 @@ mod imp {
             if let Some(hwnd) = find(pid) {
                 // SAFETY: a live top-level window of the game, found just now.
                 unsafe {
+                    let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
+                    let maximize_it = super::should_maximize(maximize, style);
+                    if maximize && !maximize_it {
+                        log::info!("the game window is borderless; not maximizing it");
+                    }
                     super::apply_windows_actions(
-                        maximize,
+                        maximize_it,
                         || {
                             ShowWindow(hwnd, SW_MAXIMIZE);
                             log::info!("maximized the game window");
@@ -229,8 +248,26 @@ mod imp {
 
 #[cfg(test)]
 mod tests {
-    use super::apply_windows_actions;
+    use super::{WS_CAPTION, apply_windows_actions, should_maximize};
     use std::cell::RefCell;
+
+    /// LWJGL 2's styles: a decorated resizable window (title bar, system menu, sizing frame,
+    /// minimize box), and its undecorated one (popup, visible, clip children and siblings).
+    const LWJGL_DECORATED: u32 = WS_CAPTION | 0x0008_0000 | 0x0004_0000 | 0x0002_0000;
+    const LWJGL_BORDERLESS: u32 = 0x8000_0000 | 0x1000_0000 | 0x0600_0000;
+
+    #[test]
+    fn windows_maximizes_a_titled_window() {
+        assert!(should_maximize(true, LWJGL_DECORATED));
+        assert!(!should_maximize(false, LWJGL_DECORATED));
+    }
+
+    #[test]
+    fn windows_leaves_a_borderless_window_at_full_screen() {
+        assert!(!should_maximize(true, LWJGL_BORDERLESS));
+        // A sizing frame alone (no title bar) is not a titled window either.
+        assert!(!should_maximize(true, LWJGL_BORDERLESS | 0x0004_0000));
+    }
 
     #[test]
     fn windows_focuses_without_maximize() {
