@@ -1221,7 +1221,12 @@ final class FabricPlatform implements Platform {
 
 	@Override
 	public String minimapPixels(int[] argb, int size) {
-		return minimapWorks() ? MinimapTexture.upload(argb, size) : null;
+		return minimapWorks() ? MinimapTexture.upload(argb, size, false) : null;
+	}
+
+	@Override
+	public String fullscreenMapPixels(int[] argb, int size) {
+		return minimapWorks() ? MinimapTexture.upload(argb, size, true) : null;
 	}
 
 	@Override

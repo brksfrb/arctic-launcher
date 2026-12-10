@@ -4,6 +4,7 @@ import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.config.Session;
 import com.arcticlauncher.client.feature.Features;
 import com.arcticlauncher.client.gfx.Gfx;
+import com.arcticlauncher.client.hud.FullscreenMap;
 import com.arcticlauncher.client.hud.Hud;
 import com.arcticlauncher.client.looks.Looks;
 import com.arcticlauncher.client.menu.Menus;
@@ -545,6 +546,10 @@ public final class ArcticClient {
 
 	/** A key went down with no screen open; true if Arctic used it. */
 	public static boolean keyPressed(int key) {
+		return keyPressed(key, -1);
+	}
+
+	public static boolean keyPressed(int key, int nativeKey) {
 		if (com.arcticlauncher.client.replay.Replays.watching()) {
 			if (key == Keys.MENU) {
 				return com.arcticlauncher.client.replay.Replays.key(Keys.ESCAPE);
@@ -555,7 +560,12 @@ public final class ArcticClient {
 			platform.openPage(Menus.home());
 			return true;
 		}
-		return paletteKey(key);
+		if (paletteKey(key)) {
+			return true;
+		}
+		return nativeKey >= 0 && config != null && hud != null
+				&& FullscreenMap.matches(config.fullscreenMapKey, platform.keyName(nativeKey))
+				&& platform.inWorld() && platform.minimapWorks() && hud.openFullscreenMap(platform);
 	}
 
 	/** The search shortcut (Ctrl+K unless rebound) opens the command palette (while playing). */

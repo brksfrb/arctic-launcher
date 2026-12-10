@@ -407,6 +407,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
+	/** Upload a separate texture for the open full-screen map. */
+	default String fullscreenMapPixels(int[] argb, int size) {
+		return null;
+	}
+
 	/** Show these pixels ({@code size}×{@code size} ARGB, row by row) as the minimap's texture: its key, or null. Game thread. */
 	default String minimapPixels(int[] argb, int size) {
 		return null;

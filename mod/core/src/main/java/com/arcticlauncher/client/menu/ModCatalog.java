@@ -250,6 +250,8 @@ final class ModCatalog {
 						}
 						if ("minimap".equals(w.id)) {
 							f.section(Lang.t("mods.map"));
+							f.key(Lang.t("mods.fullscreen_map_key"), Lang.t("mods.fullscreen_map_key_hint"),
+									Form.key(() -> c.fullscreenMapKey, k -> c.fullscreenMapKey = k), true);
 							f.choice(Lang.t("mods.shape"), new String[] {Lang.t("mods.square"), Lang.t("mods.round")}, () -> c.minimapRound ? 1 : 0, i -> c.minimapRound = i == 1);
 							f.toggle(Lang.t("mods.turn_with_me"), Lang.t("mods.the_way_you_face_stays_up_otherwise_north_is"), () -> c.minimapRotate,
 									on -> c.minimapRotate = on);

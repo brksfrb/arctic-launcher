@@ -34,12 +34,18 @@ public class KeyButton extends Widget {
 	public static final String UNBOUND = "key.keyboard.unknown";
 
 	private final Binding binding;
+	private final boolean keyboardOnly;
 	private boolean listening;
 	/** Shown before the key ("Push to talk: V"), or null. */
 	private String prefix;
 
 	public KeyButton(Binding binding) {
+		this(binding, false);
+	}
+
+	public KeyButton(Binding binding, boolean keyboardOnly) {
 		this.binding = binding;
+		this.keyboardOnly = keyboardOnly;
 	}
 
 	/** Say what the key does on the button itself. */
@@ -76,8 +82,7 @@ public class KeyButton extends Widget {
 
 	/**
 	 * Left click starts listening (and, while listening, cancels). While
-	 * listening, any other mouse button becomes the binding (Mouse 4 and 5
-	 * are popular for zoom).
+	 * listening, other mouse buttons cancel combos or set bindings that allow mouse input.
 	 */
 	@Override
 	public boolean click(double mx, double my, int button) {
@@ -88,7 +93,7 @@ public class KeyButton extends Widget {
 			listening = false;
 			return true;
 		}
-		if (listening && button != Keys.MOUSE_LEFT) {
+		if (listening && !keyboardOnly && button != Keys.MOUSE_LEFT) {
 			listening = false;
 			binding.set(mouseName(button));
 			ArcticClient.saveConfig();
