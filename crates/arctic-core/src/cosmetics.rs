@@ -1868,6 +1868,7 @@ mod tests {
 
     #[test]
     fn signing_out_of_arctic_keeps_the_name_key_and_recovery() {
+        let base = "https://example.invalid";
         let dir = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(dir.path().join("data"));
         let mut creds = Credentials::default();
@@ -1878,11 +1879,11 @@ mod tests {
                 recovery: Some("abcd-efgh-ijkl-mnop".into()),
                 token: Some("tok".into()),
                 expires: 99,
-                ..Credential::default()
+                server: base.into(),
             },
         );
         save_json(&credentials_path(&dirs), &creds).unwrap();
-        forget_arctic_tokens(&dirs, "https://example.invalid", &["id-1".to_owned()]);
+        forget_arctic_tokens(&dirs, base, &["id-1".to_owned()]);
         let back: Credentials = load_json(&credentials_path(&dirs)).unwrap().unwrap();
         let entry = &back.accounts["id-1"];
         assert_eq!(entry.token, None);
