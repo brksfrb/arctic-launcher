@@ -26,14 +26,20 @@
 #include <string.h>
 #include <unistd.h>
 
+static const char *log_token;
+
 // To logcat and to stderr, which is the game log in the app. Arguments are evaluated once
 // (dlerror() must not be called twice).
 __attribute__((format(printf, 1, 2))) static void log_line(const char *fmt, ...) {
     char buf[1024];
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(buf, sizeof buf, fmt, ap);
+    int len = vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
+    if (len < 0) return;
+    if (log_token && ((size_t)len >= sizeof buf || strstr(buf, log_token))) {
+        strcpy(buf, "[diagnostic omitted: possible access token]");
+    }
     __android_log_write(ANDROID_LOG_INFO, "ArcticRuntime", buf);
     fprintf(stderr, "[ArcticRuntime] %s\n", buf);
 }
@@ -96,8 +102,10 @@ static int read_launch(const char *path, Launch *l) {
             l->args[l->n_args++] = s;
         }
     }
+    int read_failed = ferror(f);
     free(line);
     fclose(f);
+    if (read_failed) { LOG("could not finish reading launch file"); return -1; }
     if (!l->java_home || !l->main_class) { LOG("%s: no java home or main class", path); return -1; }
     return 0;
 }
@@ -217,10 +225,26 @@ static void write_all(int fd, const char *s, size_t n) {
     }
 }
 
+static void write_log_line(const char *line, size_t len, size_t token_len) {
+    if (token_len) {
+        const char *match;
+        while ((match = memmem(line, len, log_token, token_len))) {
+            size_t prefix = (size_t)(match - line);
+            write_all(log_fd, line, prefix);
+            write_all(log_fd, "<redacted>", sizeof "<redacted>" - 1);
+            line = match + token_len;
+            len -= prefix + token_len;
+        }
+    }
+    write_all(log_fd, line, len);
+}
+
 static void *filter_output(void *arg) {
     int in = (int)(intptr_t)arg;
     static char buf[1 << 16];
     size_t have = 0;
+    size_t token_len = log_token ? strlen(log_token) : 0;
+    int skip_line = 0;
     long dropped = 0;
     int kept = 0;
     for (;;) {
@@ -230,18 +254,27 @@ static void *filter_output(void *arg) {
         size_t start = 0;
         for (;;) {
             char *nl = memchr(buf + start, '\n', have - start);
-            // A line longer than the buffer is written as it is, in pieces.
             size_t len = nl ? (size_t)(nl - (buf + start)) + 1 : (start == 0 && have == sizeof buf ? have : 0);
             if (!len) break;
-            if (!driver_line(buf + start, len)) write_all(log_fd, buf + start, len);
-            else if (kept < DRIVER_LINES_KEPT) { kept++; write_all(log_fd, buf + start, len); }
-            else dropped++;
+            // Keep redaction bounded even when a token could straddle two bufferfuls.
+            if (skip_line) {
+                if (nl) skip_line = 0;
+            } else if (token_len && !nl) {
+                static const char omitted[] = "[ArcticRuntime] oversized log line omitted\n";
+                write_all(log_fd, omitted, sizeof omitted - 1);
+                skip_line = 1;
+            } else if (!driver_line(buf + start, len)) {
+                write_log_line(buf + start, len, token_len);
+            } else if (kept < DRIVER_LINES_KEPT) {
+                kept++;
+                write_log_line(buf + start, len, token_len);
+            } else dropped++;
             start += len;
         }
         memmove(buf, buf + start, have - start);
         have -= start;
     }
-    if (have) write_all(log_fd, buf, have);
+    if (have && !skip_line) write_log_line(buf, have, token_len);
     if (dropped) {
         char note[128];
         int n = snprintf(note, sizeof note, "[ArcticRuntime] %ld more lines of the graphics driver left out\n", dropped);
@@ -251,10 +284,29 @@ static void *filter_output(void *arg) {
     return NULL;
 }
 
+static void discard_output(void) {
+    int fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
+    if (fd < 0) {
+        close(1);
+        close(2);
+        return;
+    }
+    dup2(fd, 1);
+    dup2(fd, 2);
+    if (fd > 2) close(fd);
+}
+
 static void redirect_output(const char *log_file) {
-    if (!log_file || !*log_file) return;
+    if (!log_file || !*log_file) {
+        if (log_token) discard_output();
+        return;
+    }
     int fd = open(log_file, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
-    if (fd < 0) { LOG("can't open log %s", log_file); return; }
+    if (fd < 0) {
+        LOG("can't open log %s", log_file);
+        if (log_token) discard_output();
+        return;
+    }
     int p[2];
     if (pipe2(p, O_CLOEXEC) == 0) {
         log_fd = fd;
@@ -269,6 +321,11 @@ static void redirect_output(const char *log_file) {
         close(p[0]);
         close(p[1]);
     }
+    if (log_token) {
+        close(fd);
+        discard_output();
+        return;
+    }
     dup2(fd, 1);
     dup2(fd, 2);
     log_fd = fd;
@@ -282,8 +339,12 @@ static void finish_output(void) {
     fflush(stdout);
     fflush(stderr);
     // The last writers of the pipe: closing them ends the filter once it has read everything.
-    dup2(log_fd, 1);
-    dup2(log_fd, 2);
+    if (log_token) {
+        discard_output();
+    } else {
+        dup2(log_fd, 1);
+        dup2(log_fd, 2);
+    }
     pthread_join(filter_thread, NULL);
 }
 
@@ -304,6 +365,11 @@ static void *game_thread(void *arg) {
 int arctic_runtime_start(const char *launch_file, const char *log_file, arctic_exit_cb done, int join) {
     Job *job = calloc(1, sizeof *job);
     if (read_launch(launch_file, &job->l) != 0) { free(job); return -1; }
+    // Window loading has already finished with this file. A GL retry prepares a new file.
+    const char *name = strrchr(launch_file, '/');
+    if (!strcmp(name ? name + 1 : launch_file, "android-launch.txt") && unlink(launch_file) != 0) {
+        LOG("could not remove consumed launch file: %s", strerror(errno));
+    }
     job->done = done;
     exit_cb = done;
     // No tagged heap pointers (Android 11+ puts a tag in the top byte of malloc'd addresses).
@@ -313,6 +379,18 @@ int arctic_runtime_start(const char *launch_file, const char *log_file, arctic_e
     // process (allowNativeHeapPointerTagging); this covers the test harness and is harmless
     // where the level can't be changed.
     mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, M_HEAP_TAGGING_LEVEL_NONE);
+    static const char token_option[] = "--accessToken=";
+    log_token = NULL;
+    for (int i = 0; i < job->l.n_args; i++) {
+        const char *arg = job->l.args[i];
+        if (!strcmp(arg, "--accessToken") && i + 1 < job->l.n_args) {
+            log_token = job->l.args[i + 1];
+        } else if (!strncmp(arg, token_option, sizeof token_option - 1)) {
+            log_token = arg + sizeof token_option - 1;
+        }
+        if (log_token && *log_token) break;
+        log_token = NULL;
+    }
     redirect_output(log_file);
     read_extra_env(launch_file);
     if (log_file && *log_file) {

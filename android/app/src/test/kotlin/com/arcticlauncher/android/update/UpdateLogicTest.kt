@@ -10,6 +10,14 @@ import org.junit.Test
 class UpdateLogicTest {
     private val sha = "a".repeat(64)
 
+    @Test fun installStatusRequiresTheActiveSession() {
+        assertTrue(UpdateLogic.matchesInstallSession(42, 42))
+        assertFalse(UpdateLogic.matchesInstallSession(42, 43))
+        assertFalse(UpdateLogic.matchesInstallSession(42, -1))
+        assertFalse(UpdateLogic.matchesInstallSession(-1, -1))
+        assertFalse(UpdateLogic.matchesInstallSession(null, 42))
+    }
+
     @Test fun versionCodeCompare() {
         assertTrue(UpdateLogic.isNewer(618, 617L))
         assertFalse(UpdateLogic.isNewer(617, 617L))

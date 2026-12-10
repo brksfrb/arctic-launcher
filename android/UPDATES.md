@@ -18,8 +18,8 @@ without a login) for the app to see releases.
 
 ## Publish
 
-1. Bump the Cargo workspace `version` (the APK's `versionName`; `versionCode` = major*10000 + minor*100 + patch,
-   so 0.6.18 -> 618). It must grow with every update.
+1. Bump Android’s `versionName` and `versionCode` in `app/build.gradle.kts`. Use major*10000 + minor*100 + patch
+   (0.6.18 -> 618) and increase the code with every update. Android-only updates can advance independently of Cargo.
 2. Build the release APK, signed with the release keystore (env vars or untracked `android/keystore.properties`:
    `ARCTIC_KEYSTORE`, `ARCTIC_KEYSTORE_PASSWORD`, `ARCTIC_KEY_ALIAS`, `ARCTIC_KEY_PASSWORD`):
    `cd android && ./gradlew clean assembleSideloadRelease`
