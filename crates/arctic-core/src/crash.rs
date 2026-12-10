@@ -2,7 +2,12 @@
 //! game log and crash report: missing or wrong-version mods, broken mixins,
 //! the wrong Java, running out of memory, graphics drivers.
 
-use std::{borrow::Cow, path::Path, sync::OnceLock, time::SystemTime};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+    time::SystemTime,
+};
 
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -1937,6 +1942,12 @@ fn native_library_owner<'a>(
         }
     }
 
+    java_frame_owner(report, inventory)
+}
+
+/// The mod whose package holds the first Java frame of an hs_err report.
+fn java_frame_owner<'a>(report: &str, inventory: &'a str) -> Option<&'a str> {
+    let mods = || inventory.lines().filter_map(|line| line.split_once(' '));
     // The first Java frame is the Java side of the native call. Later frames can
     // belong to callers in other mods.
     let frame = report
@@ -2043,6 +2054,37 @@ fn native_library_diagnosis(text: &str, report: &str, fatal: &str) -> Option<Dia
     ))
 }
 
+/// The crash is inside the Java runtime itself (`jvm.dll`, `libjvm.so`). The Java frames name only
+/// what was running at the time, so a mod found there is mentioned but never blamed.
+fn jvm_frame_diagnosis(text: &str, report: &str, fatal: &str) -> Option<Diagnosis> {
+    let signal = fatal.strip_prefix("# ")?.split_whitespace().next()?;
+    if !signal.starts_with("SIG") && !signal.starts_with("EXCEPTION_") {
+        return None;
+    }
+    let frame = crate::stability::problematic_frame(report)?;
+    let (_, rest) = frame.split_once('[')?;
+    let (frame_path, _) = rest.split_once(']')?;
+    let frame_path = frame_path.rsplit_once("+0x").map_or(frame_path, |(p, _)| p);
+    let library = frame_path.replace('\\', "/").rsplit('/').next()?.to_owned();
+    if !matches!(
+        library.to_ascii_lowercase().as_str(),
+        "libjvm.so" | "libjvm.dylib" | "libjvm.a" | "jvm.dll"
+    ) {
+        return None;
+    }
+    let inventory = compact_mod_inventory(text, text);
+    let running = java_frame_owner(report, &inventory).map_or_else(String::new, |id| {
+        format!(" It was running {id}'s code at the time, which does not make {id} the cause.")
+    });
+    Some(Diagnosis::new(
+        format!("The Java runtime crashed ({library})"),
+        format!(
+            "The game stopped with {signal} inside {library}, the Java runtime itself.{running} Try the Java runtime Arctic recommends for this Minecraft version, update your graphics driver, and turn off overlays. If it keeps happening, test your RAM."
+        ),
+        Vec::new(),
+    ))
+}
+
 pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     let (report, fatal) = java_fatal_error(text)?;
     let compiler_thread = report.lines().any(|line| {
@@ -2074,6 +2116,8 @@ pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         )
     } else if let Some(native) = native_library_diagnosis(text, report, fatal) {
         native
+    } else if let Some(jvm) = jvm_frame_diagnosis(text, report, fatal) {
+        jvm
     } else {
         diagnose_log_rules(report, None, None).map_or_else(
             || {
@@ -2567,11 +2611,15 @@ fn diagnose_log_rules(
             {
                 continue;
             }
-            if matches!(
+            // A WARN line, or a mixin target probe, never proves a mod failed.
+            if (matches!(
                 rule.pattern,
                 crate::crash_conflicts::FABRIC_MIXIN_APPLY_FAILURE
                     | crate::crash_conflicts::MIXIN_APPLY_FAILURE
-            ) && crate::crash_conflicts::mixin_warning(line)
+                    | crate::crash_conflicts::MIXIN_CONFIG_PATTERN
+                    | crate::crash_conflicts::EXPLICIT_MIXIN_FAILURE_PATTERN
+            ) || rule.pattern.starts_with("MixinTransformerError"))
+                && crate::crash_conflicts::mixin_warning(line)
             {
                 continue;
             }
@@ -4613,6 +4661,32 @@ fn log_timestamp(line: &str) -> (Option<&str>, &str) {
     } else {
         (None, line)
     }
+}
+
+/// The `hs_err_pid*.log` file a log points at ("An error report file ... is saved as"), trimmed like
+/// the attached copy. None if the log already holds the report's frames or the file is missing.
+pub(crate) fn referenced_hs_err(text: &str, game_dir: &Path) -> Option<String> {
+    if text.contains("Native frames:") || text.contains("Java frames:") {
+        return None;
+    }
+    static NAME: OnceLock<Regex> = OnceLock::new();
+    let re = NAME.get_or_init(|| {
+        Regex::new(r"(?m)^#?\s*([^\r\n]*hs_err_pid\d+\.log)\s*$").expect("valid pattern")
+    });
+    let path = re
+        .captures_iter(text)
+        .last()?
+        .get(1)?
+        .as_str()
+        .trim()
+        .to_owned();
+    let name = path.rsplit(['/', '\\']).next()?;
+    let candidates = [PathBuf::from(&path), game_dir.join(name)];
+    let file = candidates
+        .iter()
+        .find(|c| c.is_file() && std::fs::metadata(c).is_ok_and(|m| m.len() <= 4 * 1024 * 1024))?;
+    let report = trim_hs_err(&std::fs::read_to_string(file).ok()?);
+    report.contains(JAVA_FATAL_HEADER).then_some(report)
 }
 
 /// The part of Java's `hs_err_pid` file worth sending: the header, the summary (without the command line,
@@ -8535,7 +8609,9 @@ mod native_tests {
         );
 
         let jvm = fixture.replace("libSuperResolution+linux64+release.so", "libjvm.so");
-        assert_eq!(diagnose(&jvm).unwrap().title, "The Java runtime crashed");
+        let jvm = diagnose(&jvm).unwrap();
+        assert_eq!(jvm.title, "The Java runtime crashed (libjvm.so)");
+        assert!(jvm.mods.is_empty());
     }
 
     #[test]
@@ -8641,5 +8717,130 @@ mod native_tests {
         assert!(d.title.contains("voicechat"));
         assert!(d.detail.contains("bundled with voicechat"));
         assert!(native_diagnosis("exit code 1 (0x00000001)").is_none());
+    }
+}
+
+#[cfg(test)]
+mod jvm_fatal_tests {
+    use super::*;
+
+    const LOG: &str = "[22:41:05] [main/INFO]: Loading Minecraft 1.20.1 with Fabric Loader 0.16.9\n[22:41:09] [Render thread/INFO]: Created: 1024x512x4 minecraft:textures/atlas/blocks.png-atlas\n";
+    const WARN: &str = "[22:41:07] [main/WARN]: Mixin apply for mod performant failed performant.mixins.json:LevelRendererMixin\n[22:41:07] [main/WARN]: InvalidInjectionException: @Inject target missing performant.mixins.json:LevelRendererMixin from mod performant\n";
+
+    fn hs_err(signal: &str, frame: &str, java: &str) -> String {
+        format!(
+            "#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  {signal} at pc=0x00007ffb86ea5e87, pid=13344, tid=17184\n#\n# Problematic frame:\n# {frame}\n#\n# An error report file with more information is saved as:\n# C:\\Arctic\\hs_err_pid13344.log\n\nJava frames: (J=compiled Java code, j=interpreted, Vv=VM code)\n{java}\n"
+        )
+    }
+
+    const ACCESS: &str = "EXCEPTION_ACCESS_VIOLATION (0xc0000005)";
+
+    #[test]
+    fn warn_mixin_lines_never_hide_a_jvm_access_violation() {
+        let text = format!("{LOG}{WARN}{}", hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", ""));
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
+        assert!(d.mods.is_empty());
+        assert!(!d.title.contains("failed to change"));
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert!(
+            d.detail
+                .contains("EXCEPTION_ACCESS_VIOLATION inside jvm.dll")
+        );
+    }
+
+    #[test]
+    fn warn_mixin_lines_alone_blame_nobody() {
+        let text = format!(
+            "{LOG}{WARN}[22:41:10] [main/WARN]: Mixin transformation of net.minecraft.A failed performant.mixins.json\n"
+        );
+        assert!(diagnose(&text).is_none());
+        let dir = tempfile::tempdir().unwrap();
+        let d = crate::crash_conflicts::diagnose_exit_in(&text, 1, &dir.path().join("mods"));
+        assert!(d.is_none_or(|d| !d.title.contains("failed to change") && d.mods.is_empty()));
+    }
+
+    #[test]
+    fn real_mixin_errors_still_blame_the_mod() {
+        let text = format!(
+            "{LOG}[22:41:10] [main/ERROR]: Mixin apply for mod performant failed performant.mixins.json:LevelRendererMixin\n"
+        );
+        assert!(diagnose(&text).unwrap().title.contains("erformant"));
+    }
+
+    #[test]
+    fn hs_err_frame_variants_name_the_library() {
+        for (frame, title, detail) in [
+            (
+                "C  [nvoglv64.dll+0x7a5e87]",
+                "The graphics driver crashed (nvoglv64.dll)",
+                None,
+            ),
+            ("C  [atio6axx.dll+0x1b2c3]", "(atio6axx.dll)", None),
+            ("C  [igvk64.dll+0x2a5e87]", "(igvk64.dll)", None),
+            (
+                "C  [lwjgl_opengl.dll+0x1234]",
+                "Minecraft crashed in native library lwjgl_opengl.dll",
+                None,
+            ),
+            (
+                "V  [libjvm.so+0x9a1b2c]  Symbol::equals+0x1",
+                "The Java runtime crashed (libjvm.so)",
+                Some("libjvm.so"),
+            ),
+        ] {
+            let signal = if frame.contains(".so") {
+                "SIGSEGV (0xb)"
+            } else {
+                ACCESS
+            };
+            let text = format!("{LOG}{WARN}{}", hs_err(signal, frame, ""));
+            let (d, _) = java_fatal_diagnosis(&text).unwrap();
+            assert!(
+                d.title.contains(title)
+                    || d.title.contains(frame.split(['[', '+']).nth(1).unwrap()),
+                "{frame}: {}",
+                d.title
+            );
+            assert!(d.mods.is_empty(), "{frame}");
+            if let Some(lib) = detail {
+                assert!(d.detail.contains(lib));
+            }
+            assert!(!d.title.contains("Performant") && !d.title.contains("performant"));
+        }
+    }
+
+    #[test]
+    fn java_frames_are_mentioned_but_not_blamed_for_a_jvm_crash() {
+        let mut text = format!(
+            "{LOG}[Arctic mixin mod] performant 1.0.0\n{}",
+            hs_err(
+                ACCESS,
+                "V  [jvm.dll+0x2a5e87]",
+                "J 1234 c2 com.performant.render.Culler.run()V (10 bytes) @ 0x0000"
+            )
+        );
+        text.push_str("\n---- full mod list (id version) ----\nperformant 1.0.0\n");
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert!(d.title.contains("jvm.dll"));
+        assert!(d.mods.is_empty());
+    }
+
+    #[test]
+    fn referenced_hs_err_file_is_read_before_mod_heuristics() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(
+            dir.path().join("hs_err_pid13344.log"),
+            hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", ""),
+        )
+        .unwrap();
+        let log = format!(
+            "{LOG}{WARN}[22:41:10] [main/ERROR]: Mixin apply for mod performant failed performant.mixins.json\n# An error report file with more information is saved as:\n# C:\\elsewhere\\hs_err_pid13344.log\n"
+        );
+        let d = crate::crash_conflicts::diagnose_exit_in(&log, 1, &mods).unwrap();
+        assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
+        assert!(referenced_hs_err("no report here", dir.path()).is_none());
     }
 }

@@ -1115,6 +1115,14 @@ pub fn diagnose_exit_in_with_java(
     if let Some((disk_full, _)) = crate::crash::disk_full_diagnosis(text) {
         return Some(disk_full);
     }
+    // A JVM fatal error outranks every mod heuristic, so read its report if the log only points at it.
+    let hs_err = mods_dir
+        .parent()
+        .and_then(|game_dir| crate::crash::referenced_hs_err(text, game_dir));
+    let text = &match hs_err {
+        Some(report) => format!("{text}\n{report}"),
+        None => text.to_owned(),
+    };
     // The hook never ran: the JVM did not exit through Java, so a logged mod error is not the cause.
     // Without the tracer that proves nothing, so a real diagnosis outranks "unclear" then.
     let unclear = crate::crash::unexplained_exit(text, code);
