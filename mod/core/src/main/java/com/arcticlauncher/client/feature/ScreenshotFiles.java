@@ -20,6 +20,8 @@ public final class ScreenshotFiles {
 	}
 
 	private static final Set<File> RESERVED = new HashSet<>();
+	/** Files written but whose chat message hasn't come yet (the newest last). */
+	private static final java.util.LinkedList<File> SAVED = new java.util.LinkedList<>();
 	private static final ThreadPoolExecutor WRITER = new ThreadPoolExecutor(0, 1, 1, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), r -> {
 		Thread thread = new Thread(r, "arctic-screenshot");
 		// Finish accepted screenshots even if the game exits straight after F2.
@@ -43,6 +45,21 @@ public final class ScreenshotFiles {
 		return file;
 	}
 
+	/** The file a game "saved screenshot" chat message is about (found by its name in the text); null if unknown. */
+	public static synchronized File take(String message) {
+		if (message == null) {
+			return null;
+		}
+		for (java.util.Iterator<File> it = SAVED.iterator(); it.hasNext();) {
+			File f = it.next();
+			if (message.contains(f.getName())) {
+				it.remove();
+				return f;
+			}
+		}
+		return null;
+	}
+
 	/** Legacy's capture owns its BufferedImage before submitting; no framebuffer is used here. */
 	public static CompletableFuture<Void> submit(File file, Encoder encoder) {
 		return CompletableFuture.runAsync(() -> {
@@ -61,6 +78,12 @@ public final class ScreenshotFiles {
 			temporary = Files.createTempFile(file.getAbsoluteFile().getParentFile().toPath(), ".arctic-screenshot-", ".tmp");
 			encoder.write(temporary.toFile());
 			Files.move(temporary, file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+			synchronized (ScreenshotFiles.class) {
+				SAVED.add(file.getAbsoluteFile());
+				while (SAVED.size() > 16) {
+					SAVED.removeFirst();
+				}
+			}
 		} finally {
 			try {
 				if (temporary != null) {

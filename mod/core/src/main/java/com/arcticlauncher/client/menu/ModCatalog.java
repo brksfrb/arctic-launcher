@@ -341,6 +341,9 @@ final class ModCatalog {
 					f.section(Lang.t("mods.copy"));
 					f.toggle(Lang.t("mods.copy_automatically"), Lang.t("mods.every_new_screenshot_goes_onto_the_clipboard"), () -> c.copyScreenshots,
 							on -> c.copyScreenshots = on);
+					f.section(Lang.t("mods.chat"));
+					f.toggle(Lang.t("mods.chat_buttons"), Lang.t("mods.open_copy_folder_and_delete_buttons_in_chat"), () -> c.screenshotButtons,
+							on -> c.screenshotButtons = on);
 					f.note(Lang.t("mods.when_its_off_the_pop_up_has_a_copy_button"));
 					f.note(Lang.t("mods.inventory_to_free_the_mouse_then_click_it"));
 				}));
