@@ -199,5 +199,6 @@
   "tasks.iris_added_for_your_shader_packs": "Dodano Iris dla twoich paczek shaderów, więc działają w tej grze.",
   "tasks.shaders_arent_available_on_this_version_so_the": "Shadery nie są dostępne w tej wersji Minecrafta, więc paczka jest tylko zapisywana.",
   "tasks.cookie_request_title": "Serwer działa na innej wersji Minecrafta",
-  "tasks.cookie_request_detail": "Serwer wysłał pakiet, którego ta wersja Minecrafta nie potrafi odczytać (cookie_request). Zwykle oznacza to, że działa na innej wersji. Wybierz w launcherze wersję serwera i dołącz ponownie."
+  "tasks.cookie_request_detail": "Serwer wysłał pakiet, którego ta wersja Minecrafta nie potrafi odczytać (cookie_request). Zwykle oznacza to, że działa na innej wersji. Wybierz w launcherze wersję serwera i dołącz ponownie.",
+  "tasks.not_a_captured_panorama": "Ten folder nie jest zrobioną panoramą"
 }

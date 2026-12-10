@@ -197,5 +197,6 @@
   "tasks.iris_added_for_your_shader_packs": "Iris was added for your shader packs, so they work in this game.",
   "tasks.shaders_arent_available_on_this_version_so_the": "Shaders aren't available on this Minecraft version, so the pack is only stored.",
   "tasks.cookie_request_title": "The server runs a different Minecraft version",
-  "tasks.cookie_request_detail": "The server sent a packet this Minecraft version can't read (cookie_request), which usually means it runs a different version. Pick the server's Minecraft version in the launcher and join again."
+  "tasks.cookie_request_detail": "The server sent a packet this Minecraft version can't read (cookie_request), which usually means it runs a different version. Pick the server's Minecraft version in the launcher and join again.",
+  "tasks.not_a_captured_panorama": "That folder isn't a captured panorama"
 }

@@ -15,6 +15,8 @@ const NAV_WIDTH: f32 = 200.0;
 const TAB_SLIDE: f32 = 14.0;
 /// Space between a page and the right edge of the window (the scroll bar sits on the edge itself).
 const PAGE_SIDE: i8 = 28;
+/// A spinning panorama backdrop is redrawn about 30 times a second (vanilla turns 2° a second).
+const PANORAMA_FRAME: std::time::Duration = std::time::Duration::from_millis(33);
 
 impl ArcticApp {
     pub(crate) fn shell(&mut self, ui: &mut egui::Ui) {
@@ -24,7 +26,24 @@ impl ArcticApp {
         let backdrop = ctx.layer_painter(egui::LayerId::background());
         let mut painted = false;
         use arctic_core::settings::Backdrop;
-        let custom = (self.settings.backdrop == Backdrop::Custom)
+        // A captured panorama, spinning like the game's title screen (still when animations are off).
+        if let Some(dir) = self.settings.panorama_background().map(|d| d.to_path_buf()) {
+            let rect = ctx.content_rect();
+            let moving = self.animated() && !self.software_gl;
+            let spin = if moving {
+                crate::panorama_gl::spin_at(now, arctic_panorama::VANILLA_DPS)
+            } else {
+                0.0
+            };
+            if crate::panorama_gl::paint(&ctx, &backdrop, rect, &dir, spin) {
+                crate::art::world::dim(&backdrop, rect, p.bg);
+                painted = true;
+                if moving {
+                    ctx.request_repaint_after(PANORAMA_FRAME);
+                }
+            }
+        }
+        let custom = (self.settings.backdrop == Backdrop::Custom && !painted)
             .then(|| self.settings.custom_backdrop.clone())
             .flatten();
         if self.settings.backdrop == Backdrop::Picture || custom.is_some() {

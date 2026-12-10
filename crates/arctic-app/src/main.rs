@@ -26,6 +26,7 @@ mod migrate_tasks;
 mod mod_tasks;
 mod motion;
 mod pack_tasks;
+mod panorama_gl;
 mod runs;
 mod server_tasks;
 mod session;

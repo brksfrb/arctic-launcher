@@ -36,6 +36,8 @@ struct Shared {
     asks_made: u64,
     /// Running games by their launch token: what to tell each to join.
     games: HashMap<String, GameLink>,
+    /// A captured panorama the game asked to open (the app picks it up).
+    panorama_request: Option<std::path::PathBuf>,
 }
 
 /// How one launched game reaches the launcher for joins.
@@ -473,6 +475,35 @@ impl bridge::Accounts for AppAccounts {
         game.join.take()
     }
 
+    fn panorama(&self, request: &[u8]) -> arctic_core::Result<()> {
+        #[derive(serde::Deserialize)]
+        struct Body {
+            dir: String,
+            #[serde(default)]
+            action: String,
+        }
+        let body: Body = serde_json::from_slice(request)
+            .map_err(|_| arctic_core::Error::Other("bad request".into()))?; // i18n-ignore
+        if !matches!(body.action.as_str(), "" | "export") {
+            return Err(arctic_core::Error::Other("unknown action".into())); // i18n-ignore
+        }
+        let tasks = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tasks
+            .clone();
+        // Only a capture of one of this profile's instances (the path comes from the game).
+        let found = arctic_core::panoramas::find(tasks.dirs(), std::path::Path::new(&body.dir))
+            .ok_or_else(|| arctic_core::Error::Other(t!("tasks.not_a_captured_panorama").into()))?;
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .panorama_request = Some(found.dir);
+        tasks.wake();
+        Ok(())
+    }
+
     fn together(&self, request: &[u8]) -> arctic_core::Result<String> {
         let body: TogetherBody = serde_json::from_slice(request)
             .map_err(|_| arctic_core::Error::Other("bad request".into()))?; // i18n-ignore
@@ -509,6 +540,7 @@ impl BridgeHost {
             switch_ask: None,
             asks_made: 0,
             games: HashMap::new(),
+            panorama_request: None,
         }));
         let info = bridge::start(AppAccounts(Arc::clone(&shared)))
             .inspect_err(|e| log::warn!("account switcher bridge: {e}"))
@@ -610,6 +642,15 @@ impl BridgeHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .together_request
+            .take()
+    }
+
+    /// A captured panorama the game asked to open for a video, once.
+    pub fn take_panorama_request(&self) -> Option<std::path::PathBuf> {
+        self.shared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .panorama_request
             .take()
     }
 

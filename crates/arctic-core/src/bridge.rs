@@ -158,6 +158,14 @@ pub trait Accounts: Send + Sync + 'static {
             "play together runs in Arctic Launcher".into(),
         ))
     }
+
+    /// A captured panorama from the game: `{"dir": <its folder>, "action": "export"}` opens it on the
+    /// launcher's Panoramas page, ready to make a video. Only folders that are captures are taken.
+    fn panorama(&self, _request: &[u8]) -> Result<()> {
+        Err(crate::Error::Other(
+            "panorama videos are made in Arctic Launcher".into(),
+        ))
+    }
 }
 
 /// What a session request fails with while the player has not answered the launcher's question
@@ -398,6 +406,10 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
             Ok(reply) => ("200 OK", reply),
             Err(e) => error("501 Not Implemented", &e.to_string()),
         },
+        ("POST", "/v1/panorama") => match accounts.panorama(&request.body) {
+            Ok(()) => ("200 OK", "{}".to_owned()),
+            Err(e) => error("400 Bad Request", &e.to_string()),
+        },
         ("POST", path) => {
             let (path, force) = match path.split_once('?') {
                 Some((path, "force=1")) => (path, true),
@@ -620,6 +632,38 @@ mod tests {
         let none = start(Fake).unwrap();
         let unsupported = post(&none, "/v1/skins/add", &body("Ice Knight", &skin));
         assert!(unsupported.starts_with("HTTP/1.1 501"), "{unsupported}");
+    }
+
+    #[test]
+    fn panorama_requests_reach_the_launcher_side() {
+        struct Panoramas(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+        impl Accounts for Panoramas {
+            fn list(&self) -> Vec<AccountEntry> {
+                Vec::new()
+            }
+            fn session(&self, _id: &str, _force: bool) -> Result<SessionGrant> {
+                Err(Error::Other("no".into()))
+            }
+            fn panorama(&self, request: &[u8]) -> Result<()> {
+                let body = String::from_utf8_lossy(request).into_owned();
+                if !body.contains("\"dir\"") {
+                    return Err(Error::Other("not a capture".into()));
+                }
+                self.0.lock().unwrap().push(body);
+                Ok(())
+            }
+        }
+        let got = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let info = start(Panoramas(got.clone())).unwrap();
+        let ok = post(&info, "/v1/panorama", r#"{"dir":"/x","action":"export"}"#);
+        assert!(ok.starts_with("HTTP/1.1 200"), "{ok}");
+        assert_eq!(got.lock().unwrap().len(), 1);
+        let refused = post(&info, "/v1/panorama", r#"{"action":"export"}"#);
+        assert!(refused.starts_with("HTTP/1.1 400"), "{refused}");
+        assert!(call(&info, "POST", "/v1/panorama", "wrong").starts_with("HTTP/1.1 401"));
+        // Without a launcher side for it the request is refused, not dropped silently.
+        let none = start(Fake).unwrap();
+        assert!(post(&none, "/v1/panorama", r#"{"dir":"/x"}"#).starts_with("HTTP/1.1 400"));
     }
 
     #[test]

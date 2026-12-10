@@ -10,6 +10,8 @@ authors.workspace = true
 
 [dependencies]
 arctic-core = { path = "../arctic-core" }
+# Captured panoramas: frames and MP4 export (OpenH264 compiled in).
+arctic-panorama = { path = "../arctic-panorama" }
 arctic-share = { path = "../arctic-share" }
 arctic-voice = { path = "../arctic-voice" }
 memmap2 = "0.9"

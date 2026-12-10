@@ -197,5 +197,6 @@
   "tasks.iris_added_for_your_shader_packs": "Gölgelendirici paketlerin için Iris eklendi, böylece bu oyunda çalışırlar.",
   "tasks.shaders_arent_available_on_this_version_so_the": "Bu Minecraft sürümünde gölgelendiriciler kullanılamıyor, paket yalnızca saklanır.",
   "tasks.cookie_request_title": "Sunucu farklı bir Minecraft sürümü kullanıyor",
-  "tasks.cookie_request_detail": "Sunucu, bu Minecraft sürümünün okuyamadığı bir paket gönderdi (cookie_request). Bu genellikle sunucunun başka bir sürümde çalıştığı anlamına gelir. Başlatıcıda sunucunun Minecraft sürümünü seç ve tekrar katıl."
+  "tasks.cookie_request_detail": "Sunucu, bu Minecraft sürümünün okuyamadığı bir paket gönderdi (cookie_request). Bu genellikle sunucunun başka bir sürümde çalıştığı anlamına gelir. Başlatıcıda sunucunun Minecraft sürümünü seç ve tekrar katıl.",
+  "tasks.not_a_captured_panorama": "Bu klasör çekilmiş bir panorama değil"
 }

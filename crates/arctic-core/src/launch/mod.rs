@@ -1433,6 +1433,10 @@ fn share_cosmetics_session(
             } else {
                 &settings.language
             },
+            title_panorama: (
+                settings.title_panorama.as_deref(),
+                settings.title_panorama_set,
+            ),
         };
         if let Err(e) = crate::cosmetics::write_mod_session(game_dir, &session) {
             log::warn!("arctic session file: {e}");

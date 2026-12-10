@@ -227,6 +227,7 @@ pub struct ArcticApp {
     pub(crate) together: crate::ui::TogetherUi,
     pub(crate) sharing: crate::ui::ShareUi,
     pub(crate) shots: crate::ui::ScreenshotsUi,
+    pub(crate) panos: crate::ui::PanoramasUi,
     pub(crate) servers: crate::ui::ServersUi,
     pub(crate) bedrock: crate::ui::BedrockUi,
     pub(crate) discover: crate::ui::DiscoverUi,
@@ -353,6 +354,7 @@ impl ArcticApp {
             together: crate::ui::TogetherUi::default(),
             sharing: crate::ui::ShareUi::default(),
             shots: crate::ui::ScreenshotsUi::default(),
+            panos: crate::ui::PanoramasUi::default(),
             servers: crate::ui::ServersUi::default(),
             bedrock: crate::ui::BedrockUi::default(),
             discover: crate::ui::DiscoverUi::default(),
@@ -1005,6 +1007,7 @@ impl ArcticApp {
             .update(&self.dirs, &self.settings.voice, self.accounts.active());
         self.voice.tick();
         self.together_bridge();
+        self.panorama_bridge(ctx.input(|i| i.time));
         self.forget_idle_images();
     }
 
@@ -1436,6 +1439,7 @@ impl ArcticApp {
                 if let Some(path) = picked {
                     self.settings.custom_backdrop = Some(path);
                     self.settings.backdrop = arctic_core::settings::Backdrop::Custom;
+                    self.settings.panorama_backdrop_on = false;
                     self.persist_settings();
                 }
             }

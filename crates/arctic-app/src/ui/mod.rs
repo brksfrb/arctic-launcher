@@ -28,6 +28,8 @@ mod play;
 pub(crate) mod play_worlds;
 mod profiles;
 pub use migrate::MigrateUi;
+mod panoramas;
+pub use panoramas::PanoramasUi;
 mod screenshots;
 mod stats;
 pub use screenshots::ScreenshotsUi;

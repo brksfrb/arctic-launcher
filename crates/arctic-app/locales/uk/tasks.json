@@ -199,5 +199,6 @@
   "tasks.iris_added_for_your_shader_packs": "Iris додано для ваших пакетів шейдерів, тож вони працюють у цій грі.",
   "tasks.shaders_arent_available_on_this_version_so_the": "Шейдери недоступні в цій версії Minecraft, тож пакет лише зберігається.",
   "tasks.cookie_request_title": "Сервер працює на іншій версії Minecraft",
-  "tasks.cookie_request_detail": "Сервер надіслав пакет, який ця версія Minecraft не може прочитати (cookie_request). Зазвичай це означає, що сервер працює на іншій версії. Виберіть у лаунчері версію сервера та приєднайтеся знову."
+  "tasks.cookie_request_detail": "Сервер надіслав пакет, який ця версія Minecraft не може прочитати (cookie_request). Зазвичай це означає, що сервер працює на іншій версії. Виберіть у лаунчері версію сервера та приєднайтеся знову.",
+  "tasks.not_a_captured_panorama": "Ця тека не є знятою панорамою"
 }

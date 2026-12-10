@@ -197,5 +197,6 @@
   "tasks.iris_added_for_your_shader_packs": "O Iris foi adicionado para os seus pacotes de shaders, então eles funcionam neste jogo.",
   "tasks.shaders_arent_available_on_this_version_so_the": "Os shaders não estão disponíveis nesta versão do Minecraft, então o pacote só é guardado.",
   "tasks.cookie_request_title": "O servidor usa outra versão do Minecraft",
-  "tasks.cookie_request_detail": "O servidor enviou um pacote que esta versão do Minecraft não consegue ler (cookie_request), o que normalmente significa que ele usa outra versão. Escolhe a versão do servidor no launcher e entra de novo."
+  "tasks.cookie_request_detail": "O servidor enviou um pacote que esta versão do Minecraft não consegue ler (cookie_request), o que normalmente significa que ele usa outra versão. Escolhe a versão do servidor no launcher e entra de novo.",
+  "tasks.not_a_captured_panorama": "Essa pasta não é um panorama capturado"
 }

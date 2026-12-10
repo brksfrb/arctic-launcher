@@ -33,6 +33,7 @@ pub mod mods;
 mod native_crash;
 pub mod net;
 pub mod offline_keys;
+pub mod panoramas;
 pub mod playtime;
 pub mod profiles;
 pub mod proxy;

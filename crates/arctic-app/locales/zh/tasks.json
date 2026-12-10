@@ -197,5 +197,6 @@
   "tasks.iris_added_for_your_shader_packs": "已为你的光影包添加 Iris，它们可在此游戏中使用。",
   "tasks.shaders_arent_available_on_this_version_so_the": "此 Minecraft 版本不支持光影，因此该包仅被保存。",
   "tasks.cookie_request_title": "服务器运行的是另一个 Minecraft 版本",
-  "tasks.cookie_request_detail": "服务器发送了此 Minecraft 版本无法读取的数据包（cookie_request），通常说明服务器使用的是其他版本。请在启动器中选择服务器的 Minecraft 版本，然后重新加入。"
+  "tasks.cookie_request_detail": "服务器发送了此 Minecraft 版本无法读取的数据包（cookie_request），通常说明服务器使用的是其他版本。请在启动器中选择服务器的 Minecraft 版本，然后重新加入。",
+  "tasks.not_a_captured_panorama": "该文件夹不是拍摄的全景图"
 }

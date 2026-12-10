@@ -101,19 +101,42 @@ impl ArcticApp {
             widgets::field_row(ui, |ui| {
                 use arctic_core::settings::Backdrop;
                 ui.label(t!("settings.background"));
-                ui.selectable_value(
-                    &mut s.backdrop,
-                    Backdrop::Scenery,
-                    t!("settings.arctic_scenery"),
-                );
-                ui.selectable_value(
-                    &mut s.backdrop,
-                    Backdrop::Picture,
-                    t!("settings.your_screenshot"),
-                )
-                .on_hover_text(t!("settings.your_newest_screenshot_or_the_versions_title"));
+                let panorama = s.panorama_background().is_some();
                 if ui
-                    .selectable_label(s.backdrop == Backdrop::Custom, t!("settings.your_picture"))
+                    .selectable_value(
+                        &mut s.backdrop,
+                        Backdrop::Scenery,
+                        t!("settings.arctic_scenery"),
+                    )
+                    .clicked()
+                {
+                    s.panorama_backdrop_on = false;
+                }
+                if ui
+                    .selectable_value(
+                        &mut s.backdrop,
+                        Backdrop::Picture,
+                        t!("settings.your_screenshot"),
+                    )
+                    .on_hover_text(t!("settings.your_newest_screenshot_or_the_versions_title"))
+                    .clicked()
+                {
+                    s.panorama_backdrop_on = false;
+                }
+                // A captured panorama, set from the Screenshots page's Panoramas.
+                if let Some(dir) = s.panorama_backdrop.clone()
+                    && ui
+                        .selectable_label(panorama, t!("settings.panorama"))
+                        .on_hover_text(t!("settings.panorama_backdrop_hint"))
+                        .clicked()
+                {
+                    s.use_panorama_background(dir);
+                }
+                if ui
+                    .selectable_label(
+                        s.backdrop == Backdrop::Custom && !panorama,
+                        t!("settings.your_picture"),
+                    )
                     .on_hover_text(match &s.custom_backdrop {
                         Some(path) => {
                             tf!("settings.choose_another_picture_now", path = path.display())
@@ -123,7 +146,10 @@ impl ArcticApp {
                     .clicked()
                 {
                     match &s.custom_backdrop {
-                        Some(_) if s.backdrop != Backdrop::Custom => s.backdrop = Backdrop::Custom,
+                        Some(_) if s.backdrop != Backdrop::Custom || panorama => {
+                            s.backdrop = Backdrop::Custom;
+                            s.panorama_backdrop_on = false;
+                        }
                         _ => choose_picture = true,
                     }
                 }

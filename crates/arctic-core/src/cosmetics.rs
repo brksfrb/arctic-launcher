@@ -1612,6 +1612,9 @@ pub struct ModSession<'a> {
     pub replay: Option<serde_json::Value>,
     /// The language picked in the launcher ("tr"), or "" to follow the game's own.
     pub language: &'a str,
+    /// The title screen's panorama picked in the launcher (`None`: back to the usual one) and when (Unix
+    /// seconds); left out when it was never picked there (0).
+    pub title_panorama: (Option<&'a Path>, u64),
 }
 
 /// Write the session file for the Arctic mod in `game_dir`.
@@ -1629,6 +1632,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
         duel,
         replay,
         language,
+        title_panorama,
     } = session;
     let path = game_dir.join("config").join("arctic-session.json");
     let contents = serde_json::json!({
@@ -1657,6 +1661,13 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
         "duel": duel,
         "replay": replay,
         "language": language,
+        "title_panorama": match title_panorama {
+            (_, 0) => serde_json::Value::Null,
+            (dir, set) => serde_json::json!({
+                "dir": dir.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+                "set": set,
+            }),
+        },
     });
     write_private(&path, &serde_json::to_vec_pretty(&contents)?)
 }
@@ -1762,6 +1773,40 @@ pub fn cape_frames(width: u32, height: u32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn session_file_carries_the_title_panorama_only_once_picked() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = crate::proxy::ProxySettings::default();
+        let write = |title_panorama| {
+            let session = super::ModSession {
+                base: "https://example.invalid",
+                token: None,
+                style: crate::settings::ClientStyle::default(),
+                fancy: false,
+                style_set: 0,
+                proxy: &proxy,
+                bridge: None,
+                minecraft_refresh_at: None,
+                share_server: false,
+                duel: None,
+                replay: None,
+                language: "",
+                title_panorama,
+            };
+            super::write_mod_session(dir.path(), &session).unwrap();
+            let file = dir.path().join("config").join("arctic-session.json");
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(file).unwrap()).unwrap()
+        };
+        assert!(write((None, 0))["title_panorama"].is_null());
+        let set = write((Some(std::path::Path::new("/g/screenshots/panoramas/a")), 42));
+        assert_eq!(set["title_panorama"]["dir"], "/g/screenshots/panoramas/a");
+        assert_eq!(set["title_panorama"]["set"], 42);
+        // A reset in the launcher: an empty folder, with its time, so the game drops its choice once.
+        let reset = write((None, 43));
+        assert_eq!(reset["title_panorama"]["dir"], "");
+        assert_eq!(reset["title_panorama"]["set"], 43);
+    }
+
     #[test]
     fn signing_out_of_arctic_keeps_the_name_key_and_recovery() {
         let dir = tempfile::tempdir().unwrap();
