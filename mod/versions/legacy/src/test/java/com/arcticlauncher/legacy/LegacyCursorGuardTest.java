@@ -245,12 +245,22 @@ class LegacyCursorGuardTest {
 		assertFalse(tick(true, false, false));
 	}
 
+	@Test
+	void noGrabToggleBeforeLwjglKnowsTheCursorPosition() throws Exception {
+		mouse.hasPosition = false;
+		assertTrue(tick(false, false, false));
+		assertEquals(Arrays.asList("release", "default"), mouse.calls);
+		assertFalse(mouse.calls.contains("grab"), "true -> false would warp the cursor to 0,0");
+	}
+
 	private static final class FakeMouse implements LegacyCursorGuard.Mouse {
 		boolean grabbed;
 		boolean failClear;
+		boolean hasPosition = true;
 		final List<String> calls = new ArrayList<String>();
 
 		public boolean isGrabbed() { return grabbed; }
+		public boolean hasPosition() { return hasPosition; }
 		public void setGrabbed(boolean value) {
 			grabbed = value;
 			calls.add(value ? "grab" : "release");
