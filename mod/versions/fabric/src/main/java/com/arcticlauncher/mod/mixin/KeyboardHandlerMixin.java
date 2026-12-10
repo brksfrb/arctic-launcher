@@ -27,6 +27,7 @@ import net.minecraft.client.gui.screens.inventory.JigsawBlockEditScreen;
 //#endif
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
 import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
 //#if MC < 1.21.2
 import net.minecraft.client.gui.screens.recipebook.RecipeUpdateListener;
@@ -159,6 +160,7 @@ abstract class KeyboardHandlerMixin {
 		if (screen instanceof ChatScreen || screen instanceof BookEditScreen || screen instanceof KeyBindsScreen
 				|| screen instanceof AbstractContainerScreen
 				|| screen instanceof DirectJoinServerScreen || screen instanceof CreateWorldScreen || screen instanceof EditWorldScreen
+				|| screen instanceof SelectWorldScreen
 				|| screen instanceof AbstractCommandBlockEditScreen || screen instanceof StructureBlockEditScreen
 				//#if MC >= 1.14
 				|| screen instanceof JigsawBlockEditScreen
