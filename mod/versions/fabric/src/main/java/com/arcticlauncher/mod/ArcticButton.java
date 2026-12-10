@@ -76,10 +76,15 @@ public final class ArcticButton {
 				Button cancel = create(Lang.t("platform.cancel_auto"), reconnect::cancelReconnect); add.accept(cancel);
 				TICKS.put(screen, () -> {
 					cancel.visible = reconnect.autoOn();
+					// A Play Together session that ended: nothing to retry; offer the current one if there is one.
+					boolean ended = reconnect.sessionEnded();
+					join.visible = !ended || reconnect.canRejoin();
+					String joinLabel = ended ? Lang.t("servers.play_together_rejoin")
+							: reconnect.autoOn() ? Lang.t("platform.reconnect_2") + reconnect.countdown() : Lang.t("platform.reconnect");
 					//#if MC >= 1.16
-					join.setMessage(Compat.literal(reconnect.autoOn() ? Lang.t("platform.reconnect_2") + reconnect.countdown() : Lang.t("platform.reconnect")));
+					join.setMessage(Compat.literal(joinLabel));
 					//#else
-					Compat.setRawLabel(join, reconnect.autoOn() ? Lang.t("platform.reconnect_2") + reconnect.countdown() : Lang.t("platform.reconnect"));
+					Compat.setRawLabel(join, joinLabel);
 					//#endif
 					reconnect.tickReconnect();
 				});
