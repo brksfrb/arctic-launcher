@@ -13,6 +13,7 @@ pub mod discovery;
 pub mod duplicates;
 mod exact;
 mod files;
+pub mod history;
 mod identify;
 mod index;
 pub mod malware;
@@ -366,6 +367,7 @@ fn finish_install(
     progress: Progress,
 ) -> Result<()> {
     record(current, mods, mods_dir)?.save(index)?;
+    history::record(index, &current.mods, mods);
     let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
     let removed = duplicates::remove_leftovers(mods_dir, &backup, mods);
     if !removed.is_empty() {
@@ -769,6 +771,29 @@ pub fn remove(mods_dir: &Path, index: &Path, file_name: &str) -> Result<()> {
 /// Icons over 2 MB are rejected.
 pub fn icon(url: &str, cache_dir: &Path) -> Result<Vec<u8>> {
     files::icon(url, cache_dir)
+}
+
+/// Version of each enabled jar in `mods_dir`, by file name: from the jar's own metadata
+/// (Fabric, Quilt, Forge, NeoForge, `mcmod.info`), else from the mod index. Jars with
+/// neither are left out.
+pub fn jar_versions(mods_dir: &Path, index: &Path) -> HashMap<String, String> {
+    let tracked = ModIndex::load(index).unwrap_or_default();
+    let mut versions = HashMap::new();
+    let Ok(entries) = std::fs::read_dir(mods_dir) else {
+        return versions;
+    };
+    for entry in entries.flatten() {
+        let Ok(name) = entry.file_name().into_string() else {
+            continue;
+        };
+        let version = duplicates::jar_version(&entry.path())
+            .or_else(|| tracked.by_file(&name).map(|m| m.version_number.clone()))
+            .filter(|v| !v.trim().is_empty());
+        if let Some(version) = version {
+            versions.insert(name, version);
+        }
+    }
+    versions
 }
 
 /// Path of an instance's mod index.
