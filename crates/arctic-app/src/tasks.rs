@@ -112,11 +112,12 @@ pub enum Event {
     LaunchCancelled(LaunchId),
     UpdateProgress(ProgressSnapshot),
     AccountRefreshed {
+        dirs: DataDirs,
         previous: Account,
         fresh: Account,
     },
     /// The failed Microsoft session needs a new sign-in.
-    AccountRetired(Account),
+    AccountRetired(DataDirs, Account),
     /// Game process started (window not necessarily up yet). Carries the
     /// version id that was actually launched.
     /// The game, its log file, its version and how Java was started.
@@ -215,7 +216,7 @@ pub enum Event {
     InstanceDuplicated(Outcome<Instance>),
     /// A start found shader packs and added Iris: the instance's shaders were switched on (and
     /// saved) behind the page's back (instance id).
-    ShadersSwitchedOn(String),
+    ShadersSwitchedOn(LaunchId),
     /// Gallery search results (request id, result).
     Gallery(u64, Outcome<crate::gallery_tasks::GalleryResult>),
     /// A gallery skin was downloaded: (name, PNG, model, wear it).
@@ -376,7 +377,7 @@ mod refresh_tests {
     }
 }
 
-type AccountRefreshes = HashMap<String, Arc<Mutex<AccountRefresh>>>;
+type AccountRefreshes = HashMap<(PathBuf, String), Arc<Mutex<AccountRefresh>>>;
 
 /// Handle used by the UI to start background jobs.
 #[derive(Clone)]
@@ -433,7 +434,7 @@ impl Tasks {
             dirs,
             bridge: self.bridge.clone(),
             content_lock: Arc::clone(&self.content_lock),
-            account_refreshes: Arc::default(),
+            account_refreshes: Arc::clone(&self.account_refreshes),
         }
     }
 
@@ -470,11 +471,12 @@ impl Tasks {
             };
         }
         let slot = {
+            let key = (self.dirs.profile_root().to_owned(), account.id.clone());
             let mut refreshes = self
                 .account_refreshes
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            Arc::clone(refreshes.entry(account.id.clone()).or_default())
+            Arc::clone(refreshes.entry(key).or_default())
         };
         let mut refresh = slot.lock().unwrap_or_else(|e| e.into_inner());
         let current = match &refresh.last {
@@ -498,7 +500,7 @@ impl Tasks {
             Ok(result) => result,
             Err(error) if error.is_reauth_required() => {
                 if !current.needs_relogin() {
-                    self.send(Event::AccountRetired(current.clone()));
+                    self.send(Event::AccountRetired(self.dirs.clone(), current.clone()));
                 }
                 refresh.last = None;
                 refresh.failure = None;
@@ -516,6 +518,7 @@ impl Tasks {
         };
         if changed {
             self.send(Event::AccountRefreshed {
+                dirs: self.dirs.clone(),
                 previous: current.clone(),
                 fresh: fresh.clone(),
             });
@@ -826,7 +829,7 @@ impl Tasks {
             }
         }
         if prepared.plan.shaders_switched_on {
-            self.send(Event::ShadersSwitchedOn(instance.id.clone()));
+            self.send(Event::ShadersSwitchedOn(id));
         }
         let log_file = prepared.plan.log_file.clone();
         let java = prepared.plan.java_summary();

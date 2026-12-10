@@ -19,7 +19,6 @@
   "tasks.choose_a_world_archive": "Вибери архів світу",
   "tasks.choose_an_account_to_play": "Вибери обліковий запис для гри",
   "tasks.chosen_file_is_tagged_for_another": "Вибраний файл позначено для іншої версії Minecraft.",
-  "tasks.close_minecraft_before_switching_profiles": "Закрий Minecraft перед зміною профілю.",
   "tasks.closed": "{title} закрито",
   "tasks.closed_unexpectedly": "{title} несподівано закрився",
   "tasks.closed_while_iris_was_loading_shaders": "Гру закрито, поки Iris завантажував пакет шейдерів",

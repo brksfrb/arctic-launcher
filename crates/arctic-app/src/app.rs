@@ -370,7 +370,7 @@ impl ArcticApp {
             tray: None,
             window_known: false,
             hidden_since: None,
-            playtime: arctic_core::playtime::Stats::load(&dirs),
+            playtime: arctic_core::playtime::Stats::default(),
             open_flushed: std::time::Instant::now(),
             close_prompt: false,
             join_confirm: None,
@@ -549,11 +549,15 @@ impl ArcticApp {
         };
         self.proxy = data.proxy;
         self.bridge.update(&self.accounts, &self.tasks);
-        self.runs.clear();
+        self.playtime = arctic_core::playtime::Stats::load(&self.dirs);
         self.log_cache = None;
         self.load_suggestion_reports();
         // Instance pages and mod listings belong to the old profile.
-        self.inst = InstancesUi::default();
+        let restart_pending = std::mem::take(&mut self.inst.restart_pending);
+        self.inst = InstancesUi {
+            restart_pending,
+            ..Default::default()
+        };
         // Theme is per profile: force a re-apply on the next frame.
         self.applied_theme = None;
         self.theme_fade = None;
@@ -672,6 +676,29 @@ impl ArcticApp {
         }
     }
 
+    fn update_profile_accounts(
+        &mut self,
+        dirs: &DataDirs,
+        update: impl FnOnce(&mut AccountStore) -> bool,
+    ) {
+        if dirs.profile_root() == self.dirs.profile_root() {
+            if update(&mut self.accounts) {
+                self.save_accounts();
+            }
+        } else if let Err(e) = AccountStore::load(dirs).and_then(|mut accounts| {
+            if update(&mut accounts) {
+                accounts.save(dirs)?;
+            }
+            Ok(())
+        }) {
+            self.toasts.push(
+                Kind::Error,
+                t!("tasks.could_not_save_accounts"),
+                e.to_string(),
+            );
+        }
+    }
+
     pub(crate) fn add_signed_in(&mut self, account: Account) {
         if account.is_microsoft() {
             self.tasks.fetch_face(account.uuid.clone());
@@ -743,16 +770,15 @@ impl ArcticApp {
         self.launch_selected_as(None);
     }
 
-    /// The Join button of a server. A running game is brought to the front and told to connect (the
-    /// Arctic Client listens for that); without a running game, the player is asked (once, if they
-    /// like) before Minecraft starts. Returns false while that question is up.
+    /// The Join button of a server. Bring a running game in this profile to the front and tell it
+    /// to connect, or ask before Minecraft starts. Returns false while that question is up.
     pub(crate) fn join_server(&mut self, address: &str) -> bool {
         use crate::toasts::Kind;
         let running = self
             .runs
             .active()
-            .map(|r| (r.id, r.game().map(|g| g.pid())))
-            .next();
+            .find(|r| r.belongs_to(&self.dirs))
+            .map(|r| (r.id, r.game().map(|g| g.pid())));
         match running {
             Some((_, None)) => {
                 self.toasts.push(
@@ -909,14 +935,25 @@ impl ArcticApp {
             self.start_login(true);
             return;
         }
-        if self.runs.instance_active(&instance.id) {
+        let game_dir = instance.game_dir(&self.dirs);
+        if let Some(other) = self.runs.active().find(|r| {
+            !r.belongs_to(&self.dirs) && (r.primary_game_dir == game_dir || r.game_dir == game_dir)
+        }) {
+            self.toasts.push(
+                Kind::Info,
+                tf!("tasks.is_already_running", name = other.title),
+                "",
+            );
+            return;
+        }
+        if self.runs.instance_active(&self.dirs, &instance.id) {
             self.toasts.push(
                 Kind::Info,
                 tf!("tasks.is_already_running", name = instance.name),
                 t!("tasks.last_copy_keeps_settings"),
             );
         }
-        let copy = self.runs.next_copy(&instance.id);
+        let copy = self.runs.next_copy(&self.dirs, &instance.id);
         self.warn_if_proxy_misses_servers(&instance, &version.id);
         // A new launch isn't on the previous game's server yet.
         self.voice.forget_place();
@@ -925,10 +962,11 @@ impl ArcticApp {
             instance.kind_label().to_owned(),
         );
         let id = self.runs.start(
+            &self.dirs,
             &instance.id,
             &version.id,
             format!("{} · {}", instance.name, version.id),
-            instance.game_dir(&self.dirs),
+            game_dir,
         );
         if let Some(run) = self.runs.get_mut(id) {
             run.instance_dir = Some(self.dirs.instance_dir(&instance.id));
@@ -1031,21 +1069,24 @@ impl ArcticApp {
         }
     }
 
+    pub(crate) fn flush_launcher_time(&mut self) {
+        let secs = if crate::window::hidden() {
+            0
+        } else {
+            self.open_flushed.elapsed().as_secs().min(300)
+        };
+        if let Err(e) = arctic_core::playtime::add_launcher_time(&self.dirs, secs) {
+            log::warn!("launcher open time: {e}");
+        }
+        self.open_flushed = std::time::Instant::now();
+        self.playtime = arctic_core::playtime::Stats::load(&self.dirs);
+    }
+
     /// Tray icon, close-to-tray and starts forwarded from other processes.
     fn window_and_tray(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         // How long the launcher window is open, added to the stats once a minute.
-        let open = self.open_flushed.elapsed();
-        if open >= std::time::Duration::from_secs(60) {
-            let secs = if crate::window::hidden() {
-                0
-            } else {
-                open.as_secs().min(300)
-            };
-            if let Err(e) = arctic_core::playtime::add_launcher_time(&self.dirs, secs) {
-                log::warn!("launcher open time: {e}");
-            }
-            self.open_flushed = std::time::Instant::now();
-            self.playtime = arctic_core::playtime::Stats::load(&self.dirs);
+        if self.open_flushed.elapsed() >= std::time::Duration::from_secs(60) {
+            self.flush_launcher_time();
         }
         if !self.window_known {
             self.window_known = true;
@@ -1098,7 +1139,10 @@ impl ArcticApp {
             match action {
                 crate::tray::Action::Play => {
                     self.set_tab(Tab::Play, now);
-                    if !self.runs.instance_active(&self.selected_instance().id) {
+                    if !self
+                        .runs
+                        .instance_active(&self.dirs, &self.selected_instance().id)
+                    {
                         self.launch_selected();
                     }
                 }
@@ -1308,35 +1352,24 @@ impl ArcticApp {
                     (*done, *total) = (p.bytes_done, p.bytes_total);
                 }
             }
-            Event::AccountRefreshed { previous, fresh } => {
-                if self.accounts.replace_refreshed(&previous, fresh) {
-                    self.save_accounts();
-                }
+            Event::AccountRefreshed {
+                dirs,
+                previous,
+                fresh,
+            } => {
+                self.update_profile_accounts(&dirs, |accounts| {
+                    accounts.replace_refreshed(&previous, fresh)
+                });
             }
-            Event::AccountRetired(previous) => {
-                if self.accounts.retire(&previous) {
-                    self.save_accounts();
-                }
+            Event::AccountRetired(dirs, previous) => {
+                self.update_profile_accounts(&dirs, |accounts| accounts.retire(&previous));
             }
             Event::Launched(id, result) => {
                 let result = result.map(|(game, log_file, version, java)| {
                     self.installed.insert(version);
                     if let Some(run) = self.runs.get_mut(id) {
-                        run.java = Some(java);
                         run.log_file = Some(log_file);
-                        run.game_dir = game.game_dir().to_path_buf();
-                        if let Some(warning) = run.memory_warning() {
-                            run.push_log([arctic_core::launch::logparse::LogLine {
-                                level: arctic_core::launch::logparse::Level::Warn,
-                                text: format!("──── Arctic: {warning} ────"),
-                            }]);
-                            let title = run.title.clone();
-                            self.toasts.push(
-                                Kind::Info,
-                                tf!("tasks.not_much_memory", title = title),
-                                warning,
-                            );
-                        }
+                        run.java = Some(java);
                     }
                     game
                 });
@@ -1411,8 +1444,11 @@ impl ArcticApp {
             Event::InstanceDuplicated(result) => self.on_instance_duplicated(result),
             Event::ShadersSwitchedOn(id) => {
                 // Already saved by the launch; the page shows it from now on.
-                if let Some(instance) = self.instance_mut(&id) {
-                    instance.shaders = true;
+                if let Some(run) = self.runs.get(id).filter(|r| r.belongs_to(&self.dirs)) {
+                    let instance_id = run.instance_id.clone();
+                    if let Some(instance) = self.instance_mut(&instance_id) {
+                        instance.shaders = true;
+                    }
                 }
                 self.toasts.push(
                     crate::toasts::Kind::Info,

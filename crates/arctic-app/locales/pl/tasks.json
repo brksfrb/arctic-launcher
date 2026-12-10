@@ -19,7 +19,6 @@
   "tasks.choose_a_world_archive": "Wybierz archiwum świata",
   "tasks.choose_an_account_to_play": "Wybierz konto, by grać",
   "tasks.chosen_file_is_tagged_for_another": "Wybrany plik jest oznaczony dla innej wersji Minecrafta.",
-  "tasks.close_minecraft_before_switching_profiles": "Zamknij Minecrafta przed zmianą profilu.",
   "tasks.closed": "{title} zamknięto",
   "tasks.closed_unexpectedly": "{title} zamknął się niespodziewanie",
   "tasks.closed_while_iris_was_loading_shaders": "Gra została zamknięta podczas wczytywania pakietu shaderów przez Iris",

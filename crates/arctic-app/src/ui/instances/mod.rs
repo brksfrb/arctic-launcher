@@ -22,6 +22,7 @@ mod trash;
 mod worlds;
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use arctic_core::instances::{self, Instance};
 use arctic_core::loaders::{LoaderKind, LoaderVersion};
@@ -503,15 +504,18 @@ impl ArcticApp {
     /// Re-read after a local edit; coalesced if a scan is already running.
     /// Remember that mods changed, if (and only if) that instance's game is running now.
     pub(crate) fn note_mod_change(&mut self, id: &str) {
-        let running = self.runs.game_running(id);
-        self.inst.restart_pending.note(id, running);
+        let running = self.runs.game_running(&self.dirs, id);
+        self.inst
+            .restart_pending
+            .note(self.dirs.instance_dir(id), running);
     }
 
     /// The mod folder changed on a running instance and the game has not exited since.
     pub(crate) fn needs_restart(&self, id: &str) -> bool {
-        self.inst
-            .restart_pending
-            .shown(id, self.runs.game_running(id))
+        self.inst.restart_pending.shown(
+            &self.dirs.instance_dir(id),
+            self.runs.game_running(&self.dirs, id),
+        )
     }
 
     pub(crate) fn refresh_mods(&mut self, id: &str) {
@@ -727,25 +731,25 @@ impl ArcticApp {
 
 /// Instances whose mods changed while their game ran, so the game needs a restart.
 #[derive(Default)]
-pub struct RestartPending(HashSet<String>);
+pub struct RestartPending(HashSet<PathBuf>);
 
 impl RestartPending {
     /// A mod was added, removed or switched; counts only while the game is running.
-    pub fn note(&mut self, id: &str, game_running: bool) {
+    pub fn note(&mut self, instance_dir: PathBuf, game_running: bool) {
         if game_running {
-            self.0.insert(id.to_owned());
+            self.0.insert(instance_dir);
         }
     }
 
     /// A game of the instance exited; the notice ends with its last copy.
-    pub fn exited(&mut self, id: &str, still_running: bool) {
+    pub fn exited(&mut self, instance_dir: &Path, still_running: bool) {
         if !still_running {
-            self.0.remove(id);
+            self.0.remove(instance_dir);
         }
     }
 
-    pub fn shown(&self, id: &str, game_running: bool) -> bool {
-        game_running && self.0.contains(id)
+    pub fn shown(&self, instance_dir: &Path, game_running: bool) -> bool {
+        game_running && self.0.contains(instance_dir)
     }
 }
 
@@ -756,17 +760,26 @@ mod tests {
     #[test]
     fn restart_notice_follows_the_running_game() {
         let mut pending = RestartPending::default();
-        pending.note("a", false);
-        assert!(!pending.shown("a", false) && !pending.shown("a", true));
-        pending.note("a", true);
-        assert!(pending.shown("a", true));
-        assert!(!pending.shown("b", true), "other instances stay quiet");
-        pending.exited("a", true);
-        assert!(pending.shown("a", true), "another copy still runs");
-        pending.exited("a", false);
-        assert!(!pending.shown("a", true));
-        pending.note("a", false);
-        assert!(!pending.shown("a", true), "changes with no game stay quiet");
+        let instance = Path::new("profiles/default/instances/a");
+        let other_profile = Path::new("profiles/other/instances/a");
+        pending.note(instance.into(), false);
+        assert!(!pending.shown(instance, false) && !pending.shown(instance, true));
+        pending.note(instance.into(), true);
+        assert!(pending.shown(instance, true));
+        assert!(
+            !pending.shown(other_profile, true),
+            "other profiles stay quiet"
+        );
+        pending.exited(other_profile, false);
+        pending.exited(instance, true);
+        assert!(pending.shown(instance, true), "another copy still runs");
+        pending.exited(instance, false);
+        assert!(!pending.shown(instance, true));
+        pending.note(instance.into(), false);
+        assert!(
+            !pending.shown(instance, true),
+            "changes with no game stay quiet"
+        );
     }
 
     use arctic_core::mods::ProjectHit;
