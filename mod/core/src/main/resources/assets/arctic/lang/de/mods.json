@@ -862,7 +862,7 @@
   "mods.tile_small": "Klein",
   "mods.tile_medium": "Mittel",
   "mods.tile_big": "Groß",
-  "mods.settings_hint": "Die Einstellungen von Arctic Client: Layout, Menüstil, Tasten und Verbindung.",
+  "mods.settings_hint": "Die Einstellungen von Arctic Client: Layout, Menüstil und Tasten.",
   "mods.layout": "Layout",
   "mods.controls": "Steuerung",
   "mods.command_palette_hint": "Strg+K öffnet eine Suche nach Mods, Servern und Freunden.",

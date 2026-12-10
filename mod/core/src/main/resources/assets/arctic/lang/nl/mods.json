@@ -862,7 +862,7 @@
   "mods.tile_small": "Klein",
   "mods.tile_medium": "Middel",
   "mods.tile_big": "Groot",
-  "mods.settings_hint": "De instellingen van Arctic Client: indeling, menustijl, toetsen en verbinding.",
+  "mods.settings_hint": "De instellingen van Arctic Client: indeling, menustijl en toetsen.",
   "mods.layout": "Indeling",
   "mods.controls": "Besturing",
   "mods.command_palette_hint": "Ctrl+K opent een zoekvenster voor mods, servers en vrienden.",
