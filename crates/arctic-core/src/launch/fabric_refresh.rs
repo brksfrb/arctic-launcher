@@ -118,7 +118,7 @@ pub(super) fn fabric_loader(
         .map_or_else(|| known.to_owned(), |cached| cached.version)
 }
 
-pub(super) fn vanilla_uses_fabric(instance: &Instance, game: &str) -> bool {
+pub(crate) fn vanilla_uses_fabric(instance: &Instance, game: &str) -> bool {
     !instance.is_plain_vanilla()
         && ((instance.arctic_mod && arctic_mod::supports(game))
             || instance.performance

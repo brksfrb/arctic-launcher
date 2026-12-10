@@ -24,14 +24,17 @@ abstract class GameOptionsMixin {
 
 	@Inject(method = "load", at = @At("HEAD"))
 	private void arctic$menuKey(CallbackInfo ci) {
-		KeyBinding binding = LegacyKeys.menuBinding();
-		for (KeyBinding k : allKeys) {
-			if (k == binding) {
-				return;
+		KeyBinding[] extra = {LegacyKeys.menuBinding(), LegacyKeys.panoramaBinding()};
+		for (KeyBinding binding : extra) {
+			boolean present = false;
+			for (KeyBinding k : allKeys) {
+				present |= k == binding;
+			}
+			if (!present) {
+				KeyBinding[] all = java.util.Arrays.copyOf(allKeys, allKeys.length + 1);
+				all[allKeys.length] = binding;
+				allKeys = all;
 			}
 		}
-		KeyBinding[] all = java.util.Arrays.copyOf(allKeys, allKeys.length + 1);
-		all[allKeys.length] = binding;
-		allKeys = all;
 	}
 }

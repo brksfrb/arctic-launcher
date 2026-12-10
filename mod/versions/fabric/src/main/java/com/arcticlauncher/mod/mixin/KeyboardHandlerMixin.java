@@ -20,6 +20,7 @@ import net.minecraft.client.gui.screens.ManageServerScreen;
 import net.minecraft.client.gui.screens.EditServerScreen;
 //#endif
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractCommandBlockEditScreen;
 import net.minecraft.client.gui.screens.inventory.StructureBlockEditScreen;
 //#if MC >= 1.14
@@ -57,7 +58,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Arctic's keys: while playing, and Right Shift (the Arctic menu) over
  * Minecraft's own screens too, unless you're typing or in an inventory.
- * Arctic's pages get their keys through {@link com.arcticlauncher.mod.PageScreen}.
+ * Arctic's pages get their keys through {@link com.arcticlauncher.mod.PageScreen}, which asks the page
+ * (so Ctrl+K works there too, unless a text box has the keyboard).
  */
 @Mixin(KeyboardHandler.class)
 abstract class KeyboardHandlerMixin {
@@ -148,6 +150,9 @@ abstract class KeyboardHandlerMixin {
 		}
 		if (screen instanceof PageScreen || typing(screen)) {
 			return false;
+		}
+		if (screen instanceof TitleScreen) {
+			return ArcticClient.titleKeyPressed(Input.key(key));
 		}
 		return ArcticClient.screenKeyPressed(Input.key(key));
 	}

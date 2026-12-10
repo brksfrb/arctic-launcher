@@ -129,6 +129,9 @@ pub struct LaunchPlan {
     /// Maximize the game window once it opens.
     pub maximize_window: bool,
     custom_max_heap: bool,
+    /// The launch added Iris for the shader packs in the folder and switched the instance's
+    /// shaders on (saved): a running launcher updates what it shows.
+    pub shaders_switched_on: bool,
     /// Access token and proxy password, kept only to redact them from logs.
     secrets: Vec<String>,
 }
@@ -547,6 +550,50 @@ mod offline_tests {
     }
 }
 
+/// Switches the stored instance's shaders on, touching nothing else: the stored file is read
+/// again, so an edit made since the launch began (UI or CLI) isn't written over.
+fn save_shaders_on(dirs: &DataDirs, id: &str) -> crate::Result<()> {
+    let mut stored = crate::instances::find(dirs, id)?;
+    stored.shaders = true;
+    stored.save(dirs)
+}
+
+#[cfg(test)]
+mod shaders_on_tests {
+    use super::*;
+
+    #[test]
+    fn switching_shaders_on_keeps_edits_made_after_the_launch_began() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path().join("data"));
+        let mut fabric = crate::instances::create(
+            &dirs,
+            "F",
+            "1.21.1",
+            crate::instances::Loader::new(
+                Some(crate::loaders::LoaderKind::Fabric),
+                "0.18.0".into(),
+            ),
+        )
+        .unwrap();
+        fabric.shaders = false;
+        fabric.save(&dirs).unwrap();
+        // The launch holds this copy; meanwhile the player edits the stored one.
+        let stale = fabric.clone();
+        let mut edited = fabric;
+        edited.name = "Renamed".into();
+        edited.jvm_args = "-Xss2m".into();
+        edited.save(&dirs).unwrap();
+        save_shaders_on(&dirs, &stale.id).unwrap();
+        let stored = crate::instances::find(&dirs, &stale.id).unwrap();
+        assert!(stored.shaders);
+        assert_eq!(
+            (stored.name.as_str(), stored.jvm_args.as_str()),
+            ("Renamed", "-Xss2m")
+        );
+    }
+}
+
 fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
     // "Play with Arctic Client" is off in Settings: the game starts as if the instance had no client
     // (the mod is taken out of its mods folder, no client flags or login sharing).
@@ -564,6 +611,39 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             quick_play: req.quick_play.clone(),
         };
         return prepare_files(&without_client, game_dir, progress);
+    }
+    // Shader packs in the folder and no Iris: the instance's shaders go on (Iris and the Sodium
+    // it needs come with them), and stay on once Iris is really there.
+    if crate::mods::iris_auto::wanted_by_switch(req.instance, &req.version.id, game_dir)
+        && !crate::mods::iris_auto::auto_enable_done(&req.dirs.instance_dir(&req.instance.id))
+    {
+        let mut instance = req.instance.clone();
+        instance.shaders = true;
+        let with_iris = LaunchRequest {
+            instance: &instance,
+            ..req.clone()
+        };
+        let mut plan = prepare_files(&with_iris, game_dir, progress)?;
+        if crate::mods::iris_auto::shader_loader_installed(game_dir) {
+            match save_shaders_on(req.dirs, &req.instance.id) {
+                Ok(()) => {
+                    plan.shaders_switched_on = true;
+                    crate::mods::iris_auto::mark_auto_enable_done(
+                        &req.dirs.instance_dir(&req.instance.id),
+                    );
+                }
+                Err(e) => {
+                    log::warn!("Iris added for the shader packs, but the switch isn't saved: {e}")
+                }
+            }
+        } else {
+            log::warn!(
+                "shader packs found in {} but Iris could not be added for {} (offline, or no build yet); the game starts without it",
+                game_dir.display(),
+                req.version.id
+            );
+        }
+        return Ok(plan);
     }
     // "Gentle launch": few downloads at a time, and the game starts behind other programs.
     crate::net::set_gentle(req.settings.gentle_launch);
@@ -804,6 +884,31 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                     // mods/ would crash the game (and be attached as an agent): take it out.
                     arctic_mod::remove_managed(&game_dir.join("mods"));
                 }
+                // Shader packs and no Iris/Oculus: add it (best effort, never stops a start).
+                // Once only: a player who removes it afterwards isn't overruled at every start.
+                let dir = req.dirs.instance_dir(&req.instance.id);
+                if crate::mods::iris_auto::wanted(req.instance, &vanilla.id, game_dir)
+                    && !crate::mods::iris_auto::auto_enable_done(&dir)
+                {
+                    progress(ProgressInfo::stage("Adding shader support"));
+                    match crate::mods::install(
+                        crate::mods::packs::shader_mod(kind),
+                        &vanilla.id,
+                        kind,
+                        &game_dir.join("mods"),
+                        &crate::mods::index_path(&dir),
+                        progress,
+                    ) {
+                        Ok(_) => {
+                            if crate::mods::iris_auto::shader_loader_installed(game_dir) {
+                                crate::mods::iris_auto::mark_auto_enable_done(&dir);
+                            }
+                        }
+                        Err(e) => {
+                            log::warn!("shader support for {} not added: {e}", vanilla.id)
+                        }
+                    }
+                }
                 profile
             }
         }
@@ -832,6 +937,17 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     }
     // The Arctic sign-in (a network round trip) runs while the game files are checked.
     let session = share_session.then(|| start_cosmetics_session(req, game_dir));
+    // A game that gets ArcticAgent instead of the Arctic Client is signed in to Arctic too, so the agent
+    // can say the player is on Arctic (without that the server never lets the badge show). Not waited for:
+    // the agent picks the token up when it lands.
+    crate::cosmetics::clear_agent_session(game_dir);
+    if !share_session
+        && !req.instance.starts_pure_vanilla()
+        && req.settings.arctic_looks_elsewhere
+        && !crate::arctic_agent::client_installed(game_dir)
+    {
+        start_agent_session(req, game_dir);
+    }
     let mut installation = match installed {
         Some(vanilla) => vanilla,
         None => install_with_repair(
@@ -1109,6 +1225,27 @@ impl StepTimer {
     }
 }
 
+/// ArcticAgent for a game without the Arctic Client (see [`crate::arctic_agent`]): none for
+/// "Pure vanilla" instances, or when the client's own agent is attached or the client is in the
+/// mods folder (instances with "Play with Arctic Client" off have it removed from there).
+fn agent_flags(
+    instance: &Instance,
+    game_dir: &Path,
+    cache: &Path,
+    looks: bool,
+    client_agent: bool,
+    account: crate::arctic_agent::Account<'_>,
+) -> Vec<String> {
+    if instance.starts_pure_vanilla() {
+        log::info!("Pure vanilla: starting without ArcticAgent");
+        return Vec::new();
+    }
+    if client_agent {
+        return Vec::new();
+    }
+    crate::arctic_agent::flags(cache, game_dir, looks, Some(account))
+}
+
 /// Imports and shares keep the chosen Quilt loader; check its actual compatibility at launch.
 fn arctic_mod_fits(
     dirs: &DataDirs,
@@ -1297,6 +1434,32 @@ fn start_cosmetics_session(req: &LaunchRequest, game_dir: &Path) -> std::sync::m
     finished
 }
 
+/// Sign in to Arctic on a thread of its own and leave the token for ArcticAgent (see
+/// [`crate::cosmetics::write_agent_session`]). Best effort: without it the game starts and the agent just
+/// can't say the player is on Arctic.
+fn start_agent_session(req: &LaunchRequest, game_dir: &Path) {
+    let dirs = req.dirs.clone();
+    let account = req.account.clone();
+    let game_dir = game_dir.to_path_buf();
+    let offline = crate::net::offline::context();
+    std::thread::spawn(move || {
+        let _offline = offline.enter();
+        if crate::net::offline::is_offline() {
+            log::info!("Arctic sign-in for the agent skipped: offline");
+            return;
+        }
+        let base = crate::cosmetics::base_url();
+        match crate::cosmetics::token_for(&dirs, &base, &account) {
+            Ok(token) => {
+                if let Err(e) = crate::cosmetics::write_agent_session(&game_dir, &base, &token) {
+                    log::warn!("arctic agent session file: {e}");
+                }
+            }
+            Err(e) => log::info!("Arctic sign-in for the agent unavailable: {e}"),
+        }
+    });
+}
+
 /// Tell the Arctic mod its menu style and let it publish looks as this
 /// player. Best effort: without the cosmetics server the game still starts.
 /// The session file is written first without a token, so the game always finds a current one, and again
@@ -1329,6 +1492,10 @@ fn share_cosmetics_session(
             } else {
                 &settings.language
             },
+            title_panorama: (
+                settings.title_panorama.as_deref(),
+                settings.title_panorama_set,
+            ),
         };
         if let Err(e) = crate::cosmetics::write_mod_session(game_dir, &session) {
             log::warn!("arctic session file: {e}");
@@ -1376,8 +1543,10 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         substitute(template, &vars)
     });
     // The Arctic Client loads the classes a start needs ahead of the game on other cores
-    // (see startup_cache); it must be there to do it.
+    // (see startup_cache); it must be there to do it. Games without the client get ArcticAgent
+    // (Arctic skins, capes and icon), and "Pure vanilla" ones no agent at all.
     let preload_flags = match inst.version.java_version.as_ref() {
+        _ if req.instance.starts_pure_vanilla() => Vec::new(),
         Some(java)
             if req.instance.arctic_mod
                 && arctic_mod::agent_allowed(req.instance.loader.kind(), &req.version.id) =>
@@ -1392,6 +1561,17 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         }
         _ => Vec::new(),
     };
+    let agent_flags = agent_flags(
+        req.instance,
+        &inst.game_dir,
+        &req.dirs.cache(),
+        settings.arctic_looks_elsewhere,
+        !preload_flags.is_empty(),
+        crate::arctic_agent::Account {
+            uuid: &identity.uuid,
+            name: &identity.username,
+        },
+    );
     // Quoted values stay one argument (`-Dx="1.8.9 Forge"`). A leftover word is not passed on:
     // Java would take it as the main class.
     let user_args = split_jvm_args(&settings.extra_jvm_args)
@@ -1482,6 +1662,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             .chain(arctic_mod::jvm_flag())
             .chain(arctic_mod::brand_flag(req.instance))
             .chain(Some(arctic_mod::version_flag()))
+            .chain(Some(arctic_mod::iris_flag(req.instance, &inst.version.id)))
             // Capture anew for every launch, including after a DST/OS zone change.
             .chain(Some(format!(
                 "-Darctic.localUtcOffsetSeconds={}",
@@ -1506,6 +1687,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
                     .then(|| game_window::CLIENT_FLAG.to_owned()),
             )
             .chain(preload_flags)
+            .chain(agent_flags)
             .chain(jvm_log::flags(
                 gc_log_major,
                 &inst.game_dir.join("logs"),
@@ -1545,6 +1727,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         high_performance_gpu: settings.high_performance_gpu,
         maximize_window: settings.game_maximized && !settings.fullscreen,
         custom_max_heap: custom_max_heap.is_some(),
+        shaders_switched_on: false,
         secrets: vec![identity.access_token, proxy.password.clone()],
     }
 }
@@ -1870,6 +2053,9 @@ mod tests {
             username: "Test".into(),
             uuid: "0".into(),
             kind: crate::auth::AccountKind::Offline,
+            arctic: None,
+            guest: false,
+            created_by_arctic: false,
         };
         let version = VersionEntry {
             id: "1.20.1".into(),
@@ -1944,6 +2130,167 @@ mod tests {
         assert_eq!(crate::crash::max_memory_mb(&summary), Some(3584));
     }
 
+    /// The JVM flags of a 1.8.9 start of `instance` with `settings`; `client_in_mods` puts the
+    /// Arctic Client's jar into the game's mods folder first.
+    fn jvm_args_for(
+        instance: &Instance,
+        settings: &Settings,
+        client_in_mods: bool,
+    ) -> (tempfile::TempDir, Vec<String>) {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let account = Account {
+            id: "test".into(),
+            username: "Test".into(),
+            uuid: "00000000000030008000000000000001".into(),
+            kind: crate::auth::AccountKind::Offline,
+            arctic: None,
+            guest: false,
+            created_by_arctic: false,
+        };
+        let version = VersionEntry {
+            id: "1.8.9".into(),
+            kind: crate::versions::VersionKind::Release,
+            url: String::new(),
+            release_time: String::new(),
+            sha1: String::new(),
+        };
+        let game_dir = temp.path().join("game");
+        fs::create_dir_all(game_dir.join("mods")).unwrap();
+        if client_in_mods {
+            fs::write(game_dir.join("mods").join(arctic_mod::FILE_NAME), b"jar").unwrap();
+        }
+        let inst = Installation {
+            version: serde_json::from_str(
+                r#"{"id":"1.8.9","mainClass":"M","javaVersion":{"component":"jre-legacy","majorVersion":8},"arguments":{"jvm":["-cp","${classpath}"]}}"#,
+            )
+            .unwrap(),
+            java: "java".into(),
+            game_dir,
+            classpath: Vec::new(),
+            natives_dir: temp.path().into(),
+            game_assets: temp.path().into(),
+            asset_index: String::new(),
+            logging: None,
+            later: None,
+        };
+        let args = plan(
+            &LaunchRequest {
+                dirs: &dirs,
+                version: &version,
+                instance,
+                account: &account,
+                settings,
+                bridge: None,
+                copy: 0,
+                quick_play: None,
+            },
+            &inst,
+        )
+        .args;
+        (temp, args)
+    }
+
+    fn agents(args: &[String]) -> Vec<&String> {
+        args.iter()
+            .filter(|a| a.starts_with("-javaagent:"))
+            .collect()
+    }
+
+    #[test]
+    fn games_without_the_client_get_arctic_agent_unless_pure_vanilla() {
+        let vanilla = Instance {
+            builtin: false,
+            arctic_mod: false,
+            performance: false,
+            ..Instance::arctic_default()
+        };
+        let settings = Settings::default();
+        let (_temp, args) = jvm_args_for(&vanilla, &settings, false);
+        let attached = agents(&args);
+        assert_eq!(attached.len(), 1, "{args:?}");
+        assert!(attached[0].contains("arctic-agent-"), "{attached:?}");
+        assert!(!attached[0].contains("looks=off"), "{attached:?}");
+        // The account, so offline-mode servers (another UUID for it) still show its Arctic look.
+        assert!(
+            attached[0].contains("=self=") && attached[0].contains(",name="),
+            "{attached:?}"
+        );
+
+        let off = Settings {
+            arctic_looks_elsewhere: false,
+            ..Settings::default()
+        };
+        let (_temp, args) = jvm_args_for(&vanilla, &off, false);
+        assert!(agents(&args)[0].ends_with("=looks=off"), "{args:?}");
+
+        let pure = Instance {
+            pure_vanilla: true,
+            ..vanilla.clone()
+        };
+        let (_temp, args) = jvm_args_for(&pure, &settings, false);
+        assert!(
+            agents(&args).is_empty(),
+            "Pure vanilla: no agent at all: {args:?}"
+        );
+
+        let (_temp, args) = jvm_args_for(&Instance::arctic_default(), &settings, true);
+        assert!(
+            agents(&args).is_empty(),
+            "the Arctic instance has the client: {args:?}"
+        );
+        // "Play with Arctic Client" off took the client out of the mods folder: the Arctic
+        // instance is then a game without it like any other.
+        let (_temp, args) = jvm_args_for(&Instance::arctic_default(), &settings, false);
+        assert_eq!(agents(&args).len(), 1, "{args:?}");
+    }
+
+    #[test]
+    fn pure_vanilla_left_on_does_not_touch_arctic_client_instances() {
+        let stale = Instance {
+            pure_vanilla: true,
+            ..Instance::arctic_default()
+        };
+        assert!(!stale.starts_pure_vanilla());
+        let fabric_client = Instance {
+            builtin: false,
+            loader: crate::instances::Loader::Fabric {
+                version: "0.16.0".into(),
+            },
+            ..stale.clone()
+        };
+        assert!(fabric_client.arctic_client());
+        assert!(!fabric_client.starts_pure_vanilla());
+        let vanilla = Instance {
+            builtin: false,
+            arctic_mod: false,
+            ..stale.clone()
+        };
+        assert!(vanilla.starts_pure_vanilla());
+        // With the client jar in place its own agent decides; ArcticAgent stays off.
+        let (_temp, args) = jvm_args_for(&stale, &Settings::default(), true);
+        assert!(
+            !args.iter().any(|a| a.contains("arctic-agent-")),
+            "{args:?}"
+        );
+    }
+
+    #[test]
+    fn old_instance_files_load_without_pure_vanilla() {
+        let old = r#"{"id":"x","name":"X","loader":{"type":"vanilla"},"version":"1.8.9"}"#;
+        assert!(!serde_json::from_str::<Instance>(old).unwrap().pure_vanilla);
+        let mut instance = Instance {
+            builtin: false,
+            ..Instance::arctic_default()
+        };
+        let json = serde_json::to_string(&instance).unwrap();
+        assert!(!json.contains("pure_vanilla"), "left out while off: {json}");
+        instance.pure_vanilla = true;
+        let back: Instance =
+            serde_json::from_str(&serde_json::to_string(&instance).unwrap()).unwrap();
+        assert!(back.pure_vanilla);
+    }
+
     #[test]
     fn java_summary_names_flags_and_jars_but_not_folders_or_the_account() {
         let plan = LaunchPlan {
@@ -1971,6 +2318,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: vec!["SECRET123".into()],
         };
         let s = plan.java_summary();
@@ -2014,6 +2362,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: Vec::new(),
         };
         let s = plan.java_summary();
@@ -2042,6 +2391,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: vec!["SECRET123".into(), String::new()],
         };
         let cmd = plan.redacted_command();
@@ -2060,6 +2410,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: vec!["tok".into(), "hunter2".into()],
         };
         assert!(plan.redacted_command().ends_with("--proxyPass <redacted>"));

@@ -40,7 +40,25 @@ pub fn create(name: &str) -> Result<Account> {
         username: name.to_owned(),
         uuid: offline_uuid(name),
         kind: AccountKind::Offline,
+        arctic: None,
+        guest: false,
+        created_by_arctic: false,
     })
+}
+
+/// A guest name: plays offline like any other, with no cosmetics or friends.
+pub fn guest(name: &str) -> Result<Account> {
+    let mut account = create(name)?;
+    account.guest = true;
+    Ok(account)
+}
+
+/// A name inside the player's Arctic account (`id`: the name's id on the Arctic server).
+pub fn in_account(id: &str, name: &str) -> Result<Account> {
+    let mut account = create(name)?;
+    account.arctic = Some(id.to_owned());
+    account.created_by_arctic = true;
+    Ok(account)
 }
 
 #[cfg(test)]
@@ -59,6 +77,24 @@ mod tests {
         assert!(validate_username("").is_err());
         assert!(validate_username("has space").is_err());
         assert!(validate_username("abcdefghijklmnopq").is_err());
+    }
+
+    #[test]
+    fn guests_and_account_names_play_as_the_same_offline_player() {
+        let plain = create("Alex").unwrap();
+        let guest = guest("Alex").unwrap();
+        let named = in_account("0123456789ab8def0123456789abcdef", "Alex").unwrap();
+        assert_eq!(guest.uuid, plain.uuid);
+        assert_eq!(named.uuid, plain.uuid);
+        assert!(guest.guest && !guest.on_arctic());
+        assert!(named.on_arctic() && named.arctic.is_some());
+        // An account saved before these existed reads as an ordinary offline account.
+        let old: Account = serde_json::from_str(
+            r#"{"id":"x","username":"Alex","uuid":"u","kind":{"type":"offline"}}"#,
+        )
+        .unwrap();
+        assert!(!old.guest && old.arctic.is_none());
+        assert!(!serde_json::to_string(&plain).unwrap().contains("guest"));
     }
 
     #[test]

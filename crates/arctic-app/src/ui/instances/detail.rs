@@ -369,6 +369,7 @@ impl ArcticApp {
         match result {
             Ok(copy) => {
                 self.reload_instances();
+                self.select_instance(&copy.id);
                 self.toasts.push(
                     Kind::Success,
                     tf!("instances.made", name = copy.name),
@@ -603,6 +604,23 @@ impl ArcticApp {
                 .small()
                 .color(p.muted),
             );
+            // Instances with the Arctic Client run it on purpose; the others can run untouched.
+            if !instance.arctic_client() {
+                ui.add_space(6.0);
+                let mut pure = instance.pure_vanilla;
+                if ui
+                    .checkbox(&mut pure, t!("instances.pure_vanilla"))
+                    .changed()
+                {
+                    let id = instance.id.clone();
+                    self.update_instance(&id, |i| i.pure_vanilla = pure);
+                }
+                ui.label(
+                    RichText::new(t!("instances.pure_vanilla_help"))
+                        .small()
+                        .color(p.muted),
+                );
+            }
         });
     }
 

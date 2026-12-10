@@ -20,6 +20,8 @@ public class Button extends Widget {
 	/** When set, the first click shows this and only a second click acts. */
 	private String confirm;
 	private long armedUntil;
+	/** Shown when the mouse rests on it (why it's off, say), or null. */
+	private String tip;
 
 	public Button(String label, Runnable action) {
 		this.label = label;
@@ -43,13 +45,19 @@ public class Button extends Widget {
 		return this;
 	}
 
-	private boolean armed() {
+	protected boolean armed() {
 		return confirm != null && System.nanoTime() < armedUntil;
 	}
 
 	/** Under the Arctic style, draw like the Arctic menu's buttons (dark navy, thin light-blue outline). */
 	public Button menuStyle() {
 		menuStyle = true;
+		return this;
+	}
+
+	/** A tooltip, shown even while the button is off. */
+	public Button tip(String text) {
+		tip = text;
 		return this;
 	}
 
@@ -76,6 +84,9 @@ public class Button extends Widget {
 		}
 		String text = Draw.fitCentered(g, armed ? confirm : label, w - 6, x + w / 2, y + (h - 8) / 2);
 		Draw.centered(g, text, x + w / 2, y + (h - 8) / 2, textColor, !(primary || selected));
+		if (tip != null && contains(mx, my)) {
+			Hints.offer(tip, x, y, w, h);
+		}
 	}
 
 	@Override

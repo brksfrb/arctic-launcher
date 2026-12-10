@@ -69,8 +69,11 @@ public final class CommandPalette extends Page {
 		for (final Mod m : ModCatalog.all()) {
 			all.add(new Entry(m.name, Lang.t("mods.mod"), m.description, m.keywords, () -> ArcticClient.platform().openPage(Menus.pageFor(m, null))));
 		}
-		all.add(new Entry(Lang.t("mods.edit_hud"), Lang.t("mods.action"), Lang.t("mods.move_and_resize_your_hud_widgets"), "layout widgets", // i18n-ignore
-				() -> ArcticClient.platform().openPage(new HudEditor())));
+		// The HUD editor moves the live HUD, so it needs a world; from the title screen it is not offered.
+		if (ArcticClient.platform().inWorld()) {
+			all.add(new Entry(Lang.t("mods.edit_hud"), Lang.t("mods.action"), Lang.t("mods.move_and_resize_your_hud_widgets"), "layout widgets", // i18n-ignore
+					() -> ArcticClient.platform().openPage(new HudEditor())));
+		}
 		all.add(new Entry(Lang.t("mods.mods"), Lang.t("mods.action"), Lang.t("mods.all_arctic_mods"), "menu", Menus::mods)); // i18n-ignore
 		all.add(new Entry(Lang.t("mods.settings"), Lang.t("mods.action"), Lang.t("mods.settings_hint"),
 				"settings client menu style theme font fancy tile size layout menu key controls command palette", // i18n-ignore: search keywords
@@ -136,6 +139,11 @@ public final class CommandPalette extends Page {
 		py = Math.max(24, height / 5);
 		add(field).bounds(px + PAD, py + PAD, PANEL_W - PAD * 2, FIELD_H);
 		focus(field);
+	}
+
+	@Override
+	protected com.arcticlauncher.client.PaletteKey.Over paletteOver() {
+		return com.arcticlauncher.client.PaletteKey.Over.TEXT_FIELD;
 	}
 
 	@Override

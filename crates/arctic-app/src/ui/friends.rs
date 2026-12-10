@@ -46,7 +46,8 @@ pub struct FriendsUi {
 impl ArcticApp {
     /// Keep friends fresh, even on other tabs (invites, launcher presence).
     pub(crate) fn friends_tick(&mut self, now: f64, page_open: bool) {
-        let Some(account) = self.accounts.active().cloned() else {
+        // A guest has no friends profile: nothing is asked of the server.
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             return;
         };
         let f = &mut self.friends;
@@ -81,6 +82,18 @@ impl ArcticApp {
         let Some(account) = self.accounts.active().cloned() else {
             return;
         };
+        if account.guest {
+            theme::card(p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(t!("accounts.guests_have_no_friends")).color(p.muted));
+                ui.add_space(6.0);
+                if widgets::button(ui, p, None, t!("accounts.arctic_account"), true).clicked() {
+                    self.add_account =
+                        crate::app::AddAccount::Arctic(crate::ui::ArcticStep::SignIn);
+                }
+            });
+            return;
+        }
         // First on the page, on its own: it used to sit in the header of the list, where some
         // people never saw it.
         self.add_friend_card(ui);
@@ -550,6 +563,7 @@ impl ArcticApp {
                         match invite.kind.as_str() {
                             "together" => {
                                 self.together.code_input = invite.target.clone();
+                                self.together.join_friend = Some(invite.from.name.clone());
                                 self.start_joining();
                             }
                             _ => self.launch_into(QuickPlay::Server(invite.target.clone())),

@@ -76,10 +76,15 @@ public final class ArcticButton {
 				Button cancel = create(Lang.t("platform.cancel_auto"), reconnect::cancelReconnect); add.accept(cancel);
 				TICKS.put(screen, () -> {
 					cancel.visible = reconnect.autoOn();
+					// A Play Together session that ended: nothing to retry; offer the current one if there is one.
+					boolean ended = reconnect.sessionEnded();
+					join.visible = !ended || reconnect.canRejoin();
+					String joinLabel = ended ? Lang.t("servers.play_together_rejoin")
+							: reconnect.autoOn() ? Lang.t("platform.reconnect_2") + reconnect.countdown() : Lang.t("platform.reconnect");
 					//#if MC >= 1.16
-					join.setMessage(Compat.literal(reconnect.autoOn() ? Lang.t("platform.reconnect_2") + reconnect.countdown() : Lang.t("platform.reconnect")));
+					join.setMessage(Compat.literal(joinLabel));
 					//#else
-					Compat.setRawLabel(join, reconnect.autoOn() ? Lang.t("platform.reconnect_2") + reconnect.countdown() : Lang.t("platform.reconnect"));
+					Compat.setRawLabel(join, joinLabel);
 					//#endif
 					reconnect.tickReconnect();
 				});
@@ -111,11 +116,6 @@ public final class ArcticButton {
 			if (child instanceof Button && owns(child)) ours.add((Button) child);
 			else if (child instanceof AbstractWidget && ((AbstractWidget) child).visible) placed.add((AbstractWidget) child);
 		}
-		// Arctic's corner buttons go after the game's own corner icons that are really there (1.20.2+ only).
-		int nativeCorners = 0;
-		if (screen.getClass() == TitleScreen.class && ArcticClient.style() == Style.ARCTIC) {
-			nativeCorners = titleCorners(screen, placed);
-		}
 		for (Button button : ours) {
 			if (screen instanceof PauseScreen && MAIN.contains(button)) {
 				// D4 puts Arctic next to Options; otherwise (or when that row is taken) a full-width row.
@@ -132,7 +132,7 @@ public final class ArcticButton {
 			}
 			if (!button.visible) continue;
 			Integer corner = TITLE_CORNERS.get(button);
-			if (corner != null && titleCorner(screen, button, nativeCorners + cornerRank(ours, button, corner), placed)) {
+			if (corner != null && titleCorner(screen, button, cornerRank(ours, button, corner), placed)) {
 				placed.add(button);
 				continue;
 			}
@@ -175,23 +175,6 @@ public final class ArcticButton {
 			stamp = stamp * 31 + (widget.visible ? 1 : 0);
 		}
 		return stamp;
-	}
-
-	/** Move the game's own corner icons to the top right; the number of them now sitting there. */
-	private static int titleCorners(Screen screen, java.util.List<AbstractWidget> placed) {
-		int count = 0;
-		//#if MC >= 1.20.2
-		AbstractWidget language = null, accessibility = null;
-		for (AbstractWidget widget : placed) {
-			if (!(widget instanceof net.minecraft.client.gui.components.SpriteIconButton)) continue;
-			String key = Compat.labelKey(widget, NativeMenuButton.LABELS);
-			if ("options.language".equals(key)) language = widget;
-			if ("options.accessibility".equals(key)) accessibility = widget;
-		}
-		if (accessibility != null && titleCorner(screen, accessibility, count, placed)) count++;
-		if (language != null && titleCorner(screen, language, count, placed)) count++;
-		//#endif
-		return count;
 	}
 
 	/** The place of a corner button among the Arctic ones that are present, counted from the corner. */

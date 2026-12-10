@@ -72,7 +72,7 @@ final class TabPage extends Page {
 			catalog.selectCategory(next);
 			ArcticClient.platform().openPage(catalog);
 		}, () -> {
-			if (mod == null || !"account".equals(mod.id)) Menus.open("account", this);
+			if (!MenuFrame.ACCOUNTS.equals(sidebarPage())) Menus.open(MenuFrame.ACCOUNTS, back != null ? back : new ModsScreen());
 		}, sidebarPage(), id -> {
 			// From one sidebar page to another, Back still leads to the list (not through each page).
 			if (!id.equals(sidebarPage())) Menus.open(id, back != null ? back : new ModsScreen());
@@ -91,6 +91,11 @@ final class TabPage extends Page {
 			top += Form.ROW + 8;
 		}
 		tab.build(new Host() {
+			@Override
+			public Page page() {
+				return TabPage.this;
+			}
+
 			@Override
 			public Widget add(Widget w) {
 				return TabPage.this.add(w);
@@ -118,7 +123,7 @@ final class TabPage extends Page {
 	/** The Social, Cosmetics or Settings sidebar page this is, or null. */
 	private String sidebarPage() {
 		if (mod == null) return null;
-		return MenuFrame.SOCIAL.equals(mod.id) || MenuFrame.COSMETICS.equals(mod.id) || MenuFrame.SETTINGS.equals(mod.id) ? mod.id : null;
+		return MenuFrame.SOCIAL.equals(mod.id) || MenuFrame.COSMETICS.equals(mod.id) || MenuFrame.ACCOUNTS.equals(mod.id) || MenuFrame.SETTINGS.equals(mod.id) ? mod.id : null;
 	}
 
 	/** Every feature with a switch gets a key that flips it (the ones with a key of their own already show it). */
@@ -205,7 +210,10 @@ final class TabPage extends Page {
 
 	@Override
 	public boolean mouseScrolled(double mx, double my, double amount) {
-		return scroll != null && scroll.wheel(mx, my, amount);
+		if (FriendsTab.viewerOpen()) {
+			return true;
+		}
+		return tab.wheel(mx, my, amount) || scroll != null && scroll.wheel(mx, my, amount);
 	}
 
 	/** Escape goes back out, like the arrow. */
@@ -221,6 +229,9 @@ final class TabPage extends Page {
 			if (b.keyPressed(key, nativeKey)) {
 				return true;
 			}
+		}
+		if (key == com.arcticlauncher.client.Keys.ESCAPE && FriendsTab.closeViewer()) {
+			return true;
 		}
 		return super.keyPressed(key, nativeKey);
 	}
@@ -253,6 +264,7 @@ final class TabPage extends Page {
 
 	@Override
 	public void close() {
+		FriendsTab.resetViewer();
 		ArcticClient.saveConfig();
 		super.close();
 	}

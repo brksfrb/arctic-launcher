@@ -350,13 +350,18 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 
 	@Override
 	public void texture(String key, int x, int y, int w, int h, float u, float v, int regionW, int regionH, int texW, int texH) {
+		textureTinted(key, x, y, w, h, u, v, regionW, regionH, texW, texH, 0xFFFFFFFF);
+	}
+
+	@Override
+	public void textureTinted(String key, int x, int y, int w, int h, float u, float v, int regionW, int regionH, int texW, int texH, int color) {
 		Identifier id = key.startsWith("look:") ? look(key.substring(5))
 				: key.startsWith("asset:") ? assetKey(key)
 				: key.startsWith("dyn:") ? dynamic(key.substring(4)) : icon();
 		if (id == null) {
 			return;
 		}
-		blitTinted(id, x, y, w, h, u, v, regionW, regionH, texW, texH, tinted(0xFFFFFFFF));
+		blitTinted(id, x, y, w, h, u, v, regionW, regionH, texW, texH, tinted(color));
 	}
 
 	private void blitTinted(Identifier id, int x, int y, int w, int h, float u, float v, int regionW,

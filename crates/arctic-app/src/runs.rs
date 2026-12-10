@@ -985,6 +985,10 @@ impl ArcticApp {
                     detail,
                 )
             }
+            crash::COOKIE_REQUEST_TITLE => (
+                t!("tasks.cookie_request_title").into(),
+                t!("tasks.cookie_request_detail").into(),
+            ),
             "Java couldn't open the game folder" => (
                 t!("tasks.java_couldnt_open_the_game_folder").into(),
                 t!("tasks.java_game_folder_help").into(),

@@ -1,0 +1,49 @@
+plugins {
+	id 'java'
+	id 'com.gradleup.shadow' version '9.6.1'
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	// Shaded and moved under the agent's own package: Fabric, Forge and NeoForge ship their own ASM.
+	implementation 'org.ow2.asm:asm:9.9'
+	implementation 'org.ow2.asm:asm-tree:9.9'
+	testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+// The agent starts before every supported Minecraft, down to 1.8.9 on Java 8.
+tasks.withType(JavaCompile).configureEach {
+	options.release = 8
+	options.encoding = 'UTF-8'
+	options.compilerArgs += ['-Xlint:-options']
+}
+
+tasks.named('shadowJar') {
+	archiveFileName = 'arctic-agent.jar'
+	relocate 'org.objectweb.asm', 'com.arcticlauncher.agent.asm'
+	from('NOTICE') { into 'META-INF' }
+	exclude 'module-info.class', 'META-INF/versions/**', 'META-INF/maven/**', 'META-INF/LICENSE*'
+	manifest {
+		attributes('Premain-Class': 'com.arcticlauncher.agent.Agent')
+	}
+	// Same bytes for the same sources: the jar is committed.
+	preserveFileTimestamps = false
+	reproducibleFileOrder = true
+}
+
+// `gradlew -p mod/agent dist` writes the jar the launcher embeds.
+tasks.register('dist', Copy) {
+	from tasks.named('shadowJar')
+	into new File(projectDir, '../dist/agent')
+}
+
+tasks.named('test') {
+	useJUnitPlatform()
+	testLogging {
+		exceptionFormat = 'FULL'
+	}
+}

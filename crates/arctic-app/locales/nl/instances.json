@@ -431,5 +431,8 @@
   "instances.hub.modpacks_create_instances": "Elk modpack maakt een eigen instantie aan.",
   "instances.vanilla_stays_vanilla": "Vanilla blijft vanilla: geen Arctic Client, geen prestatiemods en geen shaders. Cosmetica, badges en Play Together hebben de client nodig: speel de Arctic-instantie of een Fabric-instantie met de Arctic Client aan.",
   "instances.vanilla_try_fabric": "Prestatiemods of shaders nodig? Maak een Fabric-instantie.",
-  "instances.the_arctic_instance_always_plays_with_the_client": "Altijd aan in de Arctic-instantie: de menu's, HUD en looks van Arctic in het spel. Voor je eigen mods maak je een Fabric-instantie."
+  "instances.the_arctic_instance_always_plays_with_the_client": "Altijd aan in de Arctic-instantie: de menu's, HUD en looks van Arctic in het spel. Voor je eigen mods maak je een Fabric-instantie.",
+  "instances.shaders_arent_available_on_this_version_iris_has": "Shaders zijn niet beschikbaar in Minecraft {version}: Iris heeft er geen versie voor.",
+  "instances.pure_vanilla": "Puur vanilla",
+  "instances.pure_vanilla_help": "Start Minecraft zonder Arctic-toevoegingen. Voor speedruns of testen in puur vanilla."
 }

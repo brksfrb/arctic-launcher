@@ -1,0 +1,3 @@
+// ArcticAgent for instances without the Arctic Client: Arctic skins, capes and the Arctic icon
+// on Vanilla, Fabric, Forge, NeoForge and Quilt. Built into mod/dist/agent/arctic-agent.jar.
+rootProject.name = 'arctic-agent'

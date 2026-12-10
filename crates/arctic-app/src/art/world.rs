@@ -100,17 +100,22 @@ impl WorldBackdrop {
         let [w, h] = tex.size().map(|v| v as f32);
         let uv = cover_uv(w / h, rect.width() / rect.height());
         painter.image(tex.id(), rect, uv, Color32::WHITE);
-        let top = with_alpha(base, 95);
-        let bottom = with_alpha(base, 210);
-        let mut mesh = Mesh::default();
-        mesh.colored_vertex(rect.left_top(), top);
-        mesh.colored_vertex(rect.right_top(), top);
-        mesh.colored_vertex(rect.right_bottom(), bottom);
-        mesh.colored_vertex(rect.left_bottom(), bottom);
-        mesh.add_triangle(0, 1, 2);
-        mesh.add_triangle(0, 2, 3);
-        painter.add(mesh);
+        dim(painter, rect, base);
     }
+}
+
+/// The backdrop picture's shade, darker toward the bottom, so the pages on it stay readable.
+pub fn dim(painter: &Painter, rect: Rect, base: Color32) {
+    let top = with_alpha(base, 95);
+    let bottom = with_alpha(base, 210);
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(mesh);
 }
 
 /// The part of an image with aspect `image` that covers an area with aspect `area`.

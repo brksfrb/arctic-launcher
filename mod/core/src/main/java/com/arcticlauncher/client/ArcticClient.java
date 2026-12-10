@@ -37,6 +37,7 @@ public final class ArcticClient {
 	private static com.arcticlauncher.client.waypoints.Waypoints waypoints;
 	private static com.arcticlauncher.client.together.Duel duel;
 	private static com.arcticlauncher.client.together.LanAuto lanAuto;
+	private static com.arcticlauncher.client.together.TogetherLink togetherLink;
 	private static com.arcticlauncher.client.servers.LauncherJoin launcherJoin;
 	private static com.arcticlauncher.client.packs.PackIcons packIcons;
 	private static com.arcticlauncher.client.feature.ScreenshotCopy screenshotCopy;
@@ -80,6 +81,9 @@ public final class ArcticClient {
 		persistentChat = new com.arcticlauncher.client.feature.PersistentChat(p.configDir());
 		persistentChat.readAhead();
 		applyLauncherStyle(session);
+		if (com.arcticlauncher.client.feature.TitlePanorama.fromLauncher(config, session.titlePanorama, session.titlePanoramaSet)) {
+			saveConfig();
+		}
 		applyLauncherProxy(session);
 		waypoints = com.arcticlauncher.client.waypoints.Waypoints.load(p.configDir());
 		timing.step("session + language + settings"); // i18n-ignore: startup log label
@@ -107,9 +111,11 @@ public final class ArcticClient {
 				com.arcticlauncher.client.packs.PackBrowser.Kind.SHADER, shaders);
 		packIcons = new com.arcticlauncher.client.packs.PackIcons(p, session.bridgePort, session.bridgeSecret);
 		screenshotCopy = new com.arcticlauncher.client.feature.ScreenshotCopy(session.bridgePort, session.bridgeSecret);
+		com.arcticlauncher.client.feature.TitlePanorama.bridge(session.bridgePort, session.bridgeSecret);
 		com.arcticlauncher.client.replay.Replays.init(p, session.bridgePort, session.bridgeSecret);
 		com.arcticlauncher.client.together.TogetherLink together =
 				new com.arcticlauncher.client.together.TogetherLink(session.bridgePort, session.bridgeSecret);
+		togetherLink = together;
 		launcherJoin = new com.arcticlauncher.client.servers.LauncherJoin(session.bridgePort, session.bridgeSecret, session.launchToken);
 		launcherJoin.start();
 		duel = new com.arcticlauncher.client.together.Duel(p, together, social);
@@ -334,6 +340,11 @@ public final class ArcticClient {
 		return com.arcticlauncher.client.feature.ChatMute.hidden(text, config);
 	}
 
+	/** You typed this (commands with their "/"): true when an Auto Text command alias took it, so it must not be sent. */
+	public static boolean typedAlias(String typed) {
+		return com.arcticlauncher.client.feature.AutoReplies.intercept(typed, config.autoReply, config.autoReplies, platform);
+	}
+
 	/** A chat line arrived (for Auto GG). */
 	public static void chatLine(String text) {
 		if (chatHidden(text)) {
@@ -407,6 +418,11 @@ public final class ArcticClient {
 		return shaders;
 	}
 
+	/** The link to the launcher's Play Together, or null before the client has started. */
+	public static com.arcticlauncher.client.together.TogetherLink together() {
+		return togetherLink;
+	}
+
 	public static com.arcticlauncher.client.together.Duel duel() {
 		return duel;
 	}
@@ -459,6 +475,9 @@ public final class ArcticClient {
 		}
 		if (com.arcticlauncher.client.replay.Replays.watching()) {
 			return;
+		}
+		if (social != null) {
+			social.tick();
 		}
 		if (duel != null) {
 			duel.tick();
@@ -535,10 +554,18 @@ public final class ArcticClient {
 		return paletteKey(key);
 	}
 
-	/** Ctrl+K opens the command palette. */
+	/** The search shortcut (Ctrl+K unless rebound) opens the command palette (while playing). */
 	private static boolean paletteKey(int key) {
-		if (key != Keys.K || config == null || !config.commandPalette || !platform.hasFeatures()
-				|| !(platform.isKeyDown("key.keyboard.left.control") || platform.isKeyDown("key.keyboard.right.control"))) {
+		return paletteKey(key, PaletteKey.Over.GAME);
+	}
+
+	/**
+	 * The search shortcut (Ctrl+K unless rebound) opens the command palette, over anything the adapter
+	 * says allows it ({@link PaletteKey.Over}); true if it opened.
+	 */
+	public static boolean paletteKey(int key, PaletteKey.Over over) {
+		if (!PaletteKey.opens(key, over) || config == null || !config.commandPalette
+				|| platform == null || !platform.hasFeatures()) {
 			return false;
 		}
 		com.arcticlauncher.client.menu.CommandPalette.open();
@@ -554,7 +581,16 @@ public final class ArcticClient {
 			platform.openPage(Menus.home());
 			return true;
 		}
-		return paletteKey(key);
+		return paletteKey(key, PaletteKey.Over.SCREEN);
+	}
+
+	/** A key over the title screen (the adapter says so): the menu key and the palette. */
+	public static boolean titleKeyPressed(int key) {
+		if (key == Keys.MENU) {
+			platform.openPage(Menus.home());
+			return true;
+		}
+		return paletteKey(key, PaletteKey.Over.TITLE);
 	}
 
 	/** A key in a chest or inventory screen (action: 0 release, 1 press, 2 repeat); true if Inventory Search used it. */

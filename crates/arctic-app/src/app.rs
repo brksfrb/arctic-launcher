@@ -111,6 +111,8 @@ pub enum AddAccount {
         device_code: Option<DeviceCode>,
         browser: bool,
     },
+    /// Signing in to, creating, or naming in the Arctic account.
+    Arctic(crate::ui::ArcticStep),
     Failed(String),
 }
 
@@ -171,6 +173,8 @@ pub struct ArcticApp {
     pub(crate) manifest: ManifestState,
     pub(crate) installed: HashSet<String>,
     pub(crate) add_account: AddAccount,
+    /// The Arctic account: sign-in forms, the account card and sync.
+    pub(crate) arctic: crate::ui::ArcticUi,
     pub(crate) remove_confirm: Option<String>,
     /// Instance whose performance mods are about to be turned off (asks first).
     pub(crate) performance_off_confirm: Option<String>,
@@ -223,6 +227,7 @@ pub struct ArcticApp {
     pub(crate) together: crate::ui::TogetherUi,
     pub(crate) sharing: crate::ui::ShareUi,
     pub(crate) shots: crate::ui::ScreenshotsUi,
+    pub(crate) panos: crate::ui::PanoramasUi,
     pub(crate) servers: crate::ui::ServersUi,
     pub(crate) bedrock: crate::ui::BedrockUi,
     pub(crate) discover: crate::ui::DiscoverUi,
@@ -349,6 +354,7 @@ impl ArcticApp {
             together: crate::ui::TogetherUi::default(),
             sharing: crate::ui::ShareUi::default(),
             shots: crate::ui::ScreenshotsUi::default(),
+            panos: crate::ui::PanoramasUi::default(),
             servers: crate::ui::ServersUi::default(),
             bedrock: crate::ui::BedrockUi::default(),
             discover: crate::ui::DiscoverUi::default(),
@@ -399,6 +405,7 @@ impl ArcticApp {
             instance: Instance::arctic_default(),
             manifest: ManifestState::Loading,
             add_account: AddAccount::Closed,
+            arctic: Default::default(),
             remove_confirm: None,
             performance_off_confirm: None,
             client_off_confirm: None,
@@ -532,6 +539,7 @@ impl ArcticApp {
         self.settings = data.settings;
         crate::i18n::set_language(&self.settings.language);
         self.accounts = data.accounts;
+        self.arctic = crate::ui::ArcticUi::load(&self.dirs);
         self.instance = data.instance;
         self.custom_instances = data.custom_instances;
         self.faces = data.faces;
@@ -1002,6 +1010,7 @@ impl ArcticApp {
             .update(&self.dirs, &self.settings.voice, self.accounts.active());
         self.voice.tick();
         self.together_bridge();
+        self.panorama_bridge(ctx.input(|i| i.time));
         self.forget_idle_images();
     }
 
@@ -1386,6 +1395,17 @@ impl ArcticApp {
             ),
             Event::ModpackInstalled(result) => self.on_modpack_installed(result),
             Event::InstanceDuplicated(result) => self.on_instance_duplicated(result),
+            Event::ShadersSwitchedOn(id) => {
+                // Already saved by the launch; the page shows it from now on.
+                if let Some(instance) = self.instance_mut(&id) {
+                    instance.shaders = true;
+                }
+                self.toasts.push(
+                    crate::toasts::Kind::Info,
+                    t!("tasks.iris_added_for_your_shader_packs"),
+                    "",
+                );
+            }
             Event::MigrateScanned(folder, result) => {
                 self.on_migrate_scanned(folder.is_some(), result)
             }
@@ -1402,6 +1422,7 @@ impl ArcticApp {
             Event::ServerStatus(request, address, status) => {
                 self.on_server_status(ctx, request, address, status)
             }
+            Event::Arctic(event) => self.on_arctic(event, ctx),
             Event::Friends(result) => self.on_friends(result),
             Event::FriendDone(result) => self.on_friend_done(result),
             #[cfg(feature = "offline-accounts")]
@@ -1421,10 +1442,12 @@ impl ArcticApp {
                 if let Some(path) = picked {
                     self.settings.custom_backdrop = Some(path);
                     self.settings.backdrop = arctic_core::settings::Backdrop::Custom;
+                    self.settings.panorama_backdrop_on = false;
                     self.persist_settings();
                 }
             }
             Event::WearSkinFromGame(id) => self.wear_skin_from_game(id),
+            Event::AddSkinFromGame(name, png, slim) => self.add_skin_from_game(&name, &png, slim),
             Event::AddAccountFromGame => {
                 // Straight to Microsoft's sign-in in the browser; the game
                 // follows along over the bridge, the launcher stays hidden.
@@ -1435,14 +1458,25 @@ impl ArcticApp {
                 self.bridge.set_login_status("waiting", None, None);
             }
             Event::AddOfflineFromGame(name) => {
-                if let Ok(account) = arctic_core::auth::offline::create(&name) {
+                // Outside an Arctic account a new offline name is a guest.
+                if let Ok(account) = arctic_core::auth::offline::guest(&name) {
                     self.toasts.push(
                         Kind::Success,
                         tf!("tasks.added", username = account.username),
-                        "Offline account, from the game",
+                        "Guest, from the game",
                     );
-                    self.offer_profile_link(&account);
                     self.accounts.upsert(account);
+                    self.save_accounts();
+                }
+            }
+            Event::RemoveAccountFromGame(id) => {
+                if let Some(account) = self.accounts.accounts.iter().find(|a| a.id == id) {
+                    self.toasts.push(
+                        Kind::Info,
+                        tf!("play.removed", username = account.username),
+                        "",
+                    );
+                    self.accounts.remove(&id);
                     self.save_accounts();
                 }
             }

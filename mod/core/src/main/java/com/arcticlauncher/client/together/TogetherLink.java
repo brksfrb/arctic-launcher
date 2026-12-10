@@ -23,6 +23,8 @@ public final class TogetherLink {
 	});
 
 	private volatile JsonObject state = new JsonObject();
+	/** When the launcher last answered (0: never, or only with failures). */
+	private volatile long repliedAt;
 
 	public TogetherLink(int bridgePort, String secret) {
 		this.url = bridgePort > 0 && secret != null ? "http://127.0.0.1:" + bridgePort + "/v1/together" : null;
@@ -64,6 +66,8 @@ public final class TogetherLink {
 				JsonObject reply = gson.fromJson(Http.send("POST", url, secret, body.toString()), JsonObject.class);
 				if (reply != null) {
 					state = reply;
+					repliedAt = System.currentTimeMillis();
+					seen(reply);
 				}
 			} catch (Exception e) {
 				JsonObject failed = new JsonObject();
@@ -72,6 +76,31 @@ public final class TogetherLink {
 				state = failed;
 			}
 		});
+	}
+
+	/** Remember the tunnel's port and names: they outlive the session. */
+	private static void seen(JsonObject reply) {
+		String st = reply.has("state") && !reply.get("state").isJsonNull() ? reply.get("state").getAsString() : "";
+		if ("idle".equals(st)) {
+			PlayTogether.noteIdle();
+			return;
+		}
+		if (!"joined".equals(st)) {
+			return;
+		}
+		if (reply.has("port") && !reply.get("port").isJsonNull()) {
+			PlayTogether.noteJoinedPort(reply.get("port").getAsInt());
+		}
+		PlayTogether.noteSession(text(reply, "friend"), text(reply, "motd"));
+	}
+
+	private static String text(JsonObject o, String key) {
+		return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : null;
+	}
+
+	/** When the launcher last answered, in epoch milliseconds (0 if never). */
+	public long repliedAt() {
+		return repliedAt;
 	}
 
 	/** "idle", "starting", "hosting", "joining" or "joined". */

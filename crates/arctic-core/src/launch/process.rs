@@ -1122,6 +1122,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: Vec::new(),
         };
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1272,6 +1273,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: Vec::new(),
         };
         let (args, file) = command_args(&plan, "test-launch").unwrap();
@@ -1335,6 +1337,7 @@ mod tests {
                 maximize_window: false,
                 managed_runtime: None,
                 custom_max_heap: false,
+                shaders_switched_on: false,
                 secrets: Vec::new(),
             };
             for error in [
