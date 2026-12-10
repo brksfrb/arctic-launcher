@@ -60,6 +60,8 @@ public final class ClientConfig {
 	public boolean freelookInvertHorizontal;
 	/** Riding a boat, your real look direction turns all the way round (vanilla stops it 105 degrees either side of the boat). */
 	public boolean boatRotation = true;
+	/** Look all the way round from a boat (camera only; the angles sent to the server stay vanilla). Off by default. */
+	public boolean boatFreeLook;
 	public String zoomKey = "key.keyboard.c";
 	/** OptiFine-style smooth (cinematic) camera while zoomed. */
 	public boolean zoomSmoothCamera = true;

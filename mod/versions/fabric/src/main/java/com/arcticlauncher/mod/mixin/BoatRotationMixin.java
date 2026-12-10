@@ -1,6 +1,7 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.feature.Features;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.client.Minecraft;
@@ -54,8 +55,10 @@ abstract class BoatRotationMixin {
 	private float arctic$noClamp(float value, float min, float max, Operation<Float> original) {
 		Entity rider = arctic$rider;
 		arctic$rider = null;
+		Features features = ArcticClient.features();
 		if (rider != null && rider == Minecraft.getInstance().player
-				&& ArcticClient.config() != null && ArcticClient.config().boatRotation) {
+				&& ArcticClient.config() != null && ArcticClient.config().boatRotation
+				&& (features == null || !features.boatLook())) {
 			return value;
 		}
 		return original.call(value, min, max);
