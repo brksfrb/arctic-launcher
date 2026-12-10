@@ -4,7 +4,7 @@
 //! `cargo run -p arctic-core --features offline-accounts --example startup_bench -- <root> <version>
 //!  [--performance] [--without-client] [--profile vanilla|fabric|arctic] [--spawn]
 //!  [--window <seconds>] [--command-out <file>] [--prefetch-fabric] [--plain] [--pure-vanilla]
-//!  [--looks-off] [--repeat <launches>]`
+//!  [--looks-off] [--repeat <launches>] [--class-cache]`
 //!
 //! `--profile` picks what the player would have: `vanilla` (no client, no performance mods),
 //! `fabric` (a Fabric instance with nothing in it) or `arctic` (the default instance: Arctic
@@ -13,6 +13,7 @@
 //! `--plain` makes the instance a player's own one instead of the built-in Arctic instance (so it
 //! gets ArcticAgent), `--pure-vanilla` turns on its "Pure vanilla" switch, and `--looks-off` turns
 //! off "Arctic skins, capes and icon on non-Arctic instances".
+//! `--class-cache` turns on Settings' class cache (Java 25 and newer).
 //! `--window` (with `--spawn`) waits for the game window and needs a display (Xvfb).
 //! `tools/launchbench/run.py` runs first installs, repeat launches and version switches with it.
 //!
@@ -82,6 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let account = offline::create("StartupOffline")?;
     let settings = Settings {
         arctic_looks_elsewhere: !flag("--looks-off"),
+        class_cache: flag("--class-cache"),
         ..Settings::default()
     };
     if flag("--prefetch-fabric") {

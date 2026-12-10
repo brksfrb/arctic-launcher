@@ -75,6 +75,8 @@
   "settings.game_window": "Окно игры",
   "settings.gb_to_copy": "Скопировать {value} ГБ",
   "settings.gentle_launch": "Бережный запуск",
+  "settings.class_cache": "Кэш классов (Java 25+, экспериментально)",
+  "settings.class_cache_hint": "Сохраняет классы Java, загружаемые при запуске, для следующего запуска этой сборки (только 26.1 и новее). Первый запуск сохраняет их при закрытии игры: это занимает несколько секунд и около 150 МБ.",
   "settings.group.data": "Данные",
   "settings.group.game": "Игра",
   "settings.group.general": "Общие",

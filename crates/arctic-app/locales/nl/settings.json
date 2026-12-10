@@ -75,6 +75,8 @@
   "settings.game_window": "Spelvenster",
   "settings.gb_to_copy": "{value} GB te kopiëren",
   "settings.gentle_launch": "Rustig starten",
+  "settings.class_cache": "Klassencache (Java 25+, experimenteel)",
+  "settings.class_cache_hint": "Houdt de Java-klassen die een start laadt klaar voor de volgende start van deze instantie (alleen 26.1 en nieuwer). De eerste start slaat ze op als het spel sluit; dat duurt een paar seconden en kost ongeveer 150 MB.",
   "settings.group.data": "Gegevens",
   "settings.group.game": "Spel",
   "settings.group.general": "Algemeen",

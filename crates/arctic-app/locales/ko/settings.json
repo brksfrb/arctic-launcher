@@ -75,6 +75,8 @@
   "settings.game_window": "게임 창",
   "settings.gb_to_copy": "복사할 용량 {value} GB",
   "settings.gentle_launch": "부드러운 시작",
+  "settings.class_cache": "클래스 캐시 (Java 25+, 실험적)",
+  "settings.class_cache_hint": "시작할 때 불러오는 Java 클래스를 이 인스턴스의 다음 시작을 위해 준비해 둡니다(26.1 이상만). 첫 시작에서는 게임을 닫을 때 저장하며, 몇 초와 약 150MB의 공간이 필요합니다.",
   "settings.group.data": "데이터",
   "settings.group.game": "게임",
   "settings.group.general": "일반",

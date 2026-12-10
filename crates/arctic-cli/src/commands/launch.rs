@@ -237,6 +237,7 @@ fn apply_overrides(settings: Settings, args: &LaunchArgs) -> Result<Settings> {
     };
     Ok(Settings {
         max_memory_mb,
+        memory_chosen: settings.memory_chosen || args.memory.is_some(),
         window_width: args.width.unwrap_or(settings.window_width),
         window_height: args.height.unwrap_or(settings.window_height),
         fullscreen: args.fullscreen || settings.fullscreen,

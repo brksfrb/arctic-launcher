@@ -75,6 +75,8 @@
   "settings.game_window": "Oyun penceresi",
   "settings.gb_to_copy": "Kopyalanacak {value} GB",
   "settings.gentle_launch": "Nazik başlatma",
+  "settings.class_cache": "Sınıf önbelleği (Java 25+, deneysel)",
+  "settings.class_cache_hint": "Bir açılışta yüklenen Java sınıflarını bu kurulumun bir sonraki açılışı için hazır tutar (yalnızca 26.1 ve üstü). İlk açılış bunları oyun kapanırken kaydeder; bu birkaç saniye sürer ve yaklaşık 150 MB yer kaplar.",
   "settings.group.data": "Veri",
   "settings.group.game": "Oyun",
   "settings.group.general": "Genel",

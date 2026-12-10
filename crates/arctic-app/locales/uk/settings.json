@@ -75,6 +75,8 @@
   "settings.game_window": "Вікно гри",
   "settings.gb_to_copy": "Скопіювати {value} ГБ",
   "settings.gentle_launch": "Обережний запуск",
+  "settings.class_cache": "Кеш класів (Java 25+, експериментально)",
+  "settings.class_cache_hint": "Зберігає класи Java, які завантажує запуск, для наступного запуску цієї збірки (лише 26.1 і новіші). Перший запуск зберігає їх під час закриття гри: це займає кілька секунд і близько 150 МБ.",
   "settings.group.data": "Дані",
   "settings.group.game": "Гра",
   "settings.group.general": "Загальні",

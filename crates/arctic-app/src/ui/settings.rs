@@ -238,10 +238,13 @@ impl ArcticApp {
         section(ui, p, "settings.launching", |ui| {
             ui.checkbox(&mut s.gentle_launch, t!("settings.gentle_launch"))
                 .on_hover_text(t!("settings.downloads_a_few_files_at_a_time_and_starts"));
+            ui.checkbox(&mut s.class_cache, t!("settings.class_cache"))
+                .on_hover_text(t!("settings.class_cache_hint"));
         });
 
         section(ui, p, "settings.memory", |ui| {
-            memory_slider(
+            // Moved once, the value is the player's: low-end PCs then stop choosing per version.
+            s.memory_chosen |= memory_slider(
                 ui,
                 t!("settings.maximum"),
                 &mut s.max_memory_mb,
@@ -649,15 +652,18 @@ pub(crate) fn memory_warning(ui: &mut egui::Ui, p: &Palette, chosen_mb: u32) {
     }
 }
 
-fn memory_slider(ui: &mut egui::Ui, label: &str, value: &mut u32, min: u32, max: u32) {
+/// Returns whether the player changed the value.
+fn memory_slider(ui: &mut egui::Ui, label: &str, value: &mut u32, min: u32, max: u32) -> bool {
     ui.horizontal(|ui| {
         ui.add_sized([80.0, 20.0], egui::Label::new(label));
         ui.add(
             egui::Slider::new(value, min..=max)
                 .step_by(MEMORY_STEP_MB)
                 .custom_formatter(|v, _| format!("{:.1} GB", v / 1024.0)),
-        );
-    });
+        )
+        .changed()
+    })
+    .inner
 }
 
 /// Mini preview of a theme: its sky, a mountain and the accent. Returns

@@ -75,6 +75,8 @@
   "settings.game_window": "Fenêtre du jeu",
   "settings.gb_to_copy": "{value} Go à copier",
   "settings.gentle_launch": "Lancement en douceur",
+  "settings.class_cache": "Cache de classes (Java 25+, expérimental)",
+  "settings.class_cache_hint": "Garde prêtes les classes Java chargées au démarrage pour le prochain lancement de cette instance (26.1 et plus récent uniquement). Le premier lancement les enregistre à la fermeture du jeu, ce qui prend quelques secondes et environ 150 Mo.",
   "settings.group.data": "Données",
   "settings.group.game": "Jeu",
   "settings.group.general": "Général",

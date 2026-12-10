@@ -75,6 +75,8 @@
   "settings.game_window": "Okno gry",
   "settings.gb_to_copy": "{value} GB do skopiowania",
   "settings.gentle_launch": "Łagodny start",
+  "settings.class_cache": "Pamięć podręczna klas (Java 25+, eksperymentalna)",
+  "settings.class_cache_hint": "Przechowuje klasy Javy wczytywane przy starcie na następne uruchomienie tej instancji (tylko 26.1 i nowsze). Pierwsze uruchomienie zapisuje je przy zamykaniu gry, co trwa kilka sekund i zajmuje około 150 MB.",
   "settings.group.data": "Dane",
   "settings.group.game": "Gra",
   "settings.group.general": "Ogólne",

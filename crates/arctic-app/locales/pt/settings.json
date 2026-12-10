@@ -75,6 +75,8 @@
   "settings.game_window": "Janela do jogo",
   "settings.gb_to_copy": "{value} GB para copiar",
   "settings.gentle_launch": "Início suave",
+  "settings.class_cache": "Cache de classes (Java 25+, experimental)",
+  "settings.class_cache_hint": "Mantém prontas as classes Java carregadas na inicialização para a próxima inicialização desta instância (só 26.1 e mais recentes). A primeira inicialização as salva quando o jogo fecha, o que leva alguns segundos e cerca de 150 MB.",
   "settings.group.data": "Dados",
   "settings.group.game": "Jogo",
   "settings.group.general": "Geral",

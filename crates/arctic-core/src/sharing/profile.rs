@@ -30,6 +30,7 @@ const SETTINGS: &[&str] = &[
     "fullscreen",
     "game_maximized",
     "max_memory_mb",
+    "memory_chosen",
     "min_memory_mb",
     "client_style",
     "client_fancy",

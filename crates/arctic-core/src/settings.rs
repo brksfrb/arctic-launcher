@@ -22,6 +22,9 @@ pub struct Settings {
     pub max_memory_mb: u32,
     /// `-Xms` in MiB.
     pub min_memory_mb: u32,
+    /// The player set `max_memory_mb` themselves (moved it in Settings). Until then a low-end PC
+    /// starts each version with what it needs ([`crate::system::low_end_memory_mb`]).
+    pub memory_chosen: bool,
     pub window_width: u32,
     pub window_height: u32,
     pub fullscreen: bool,
@@ -30,6 +33,9 @@ pub struct Settings {
     /// Prepare and start the game without using everything the PC has: a few downloads at a
     /// time and the game starting at low priority, for computers that freeze under load.
     pub gentle_launch: bool,
+    /// Keep the classes a start loads ready-made for the next one (Java's AOT class cache,
+    /// Java 25 and newer). Off by default: see `launch::aot_cache` for why.
+    pub class_cache: bool,
     /// On by default: a launcher waiting in the tray restarts into an installed update by itself.
     /// Off: use the update on the next launch, or with "Restart now" in Settings.
     pub restart_hidden_for_updates: bool,
@@ -317,11 +323,13 @@ impl Default for Settings {
         Self {
             max_memory_mb: DEFAULT_MAX_MEMORY_MB,
             min_memory_mb: MIN_MEMORY_MB,
+            memory_chosen: false,
             window_width: DEFAULT_WIDTH,
             window_height: DEFAULT_HEIGHT,
             fullscreen: false,
             game_maximized: false,
             gentle_launch: false,
+            class_cache: false,
             restart_hidden_for_updates: true,
             quiet_updates_migrated: true,
             extra_jvm_args: String::new(),
@@ -425,6 +433,15 @@ impl Settings {
         save_json(&dirs.settings_file(), &settings)
     }
 
+    /// Whether `max_memory_mb` is the player's own: moved in Settings, or anything but the
+    /// launcher's default and what setup recommended for a PC with `total_mb` installed (a
+    /// launcher from before [`Self::memory_chosen`] didn't note the choice).
+    pub fn memory_is_own(&self, total_mb: Option<u64>) -> bool {
+        self.memory_chosen
+            || (self.max_memory_mb != DEFAULT_MAX_MEMORY_MB
+                && self.max_memory_mb != crate::system::recommended_memory_mb(total_mb))
+    }
+
     /// Clamp values into ranges the JVM / game will accept.
     pub fn sanitized(self) -> Self {
         let max_memory_mb = self.max_memory_mb.max(MIN_MEMORY_MB);
@@ -441,6 +458,25 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_is_own_once_moved_or_not_a_default() {
+        let total = Some(3966);
+        let mut s = Settings::default();
+        assert!(!s.memory_is_own(total));
+        // What setup recommends for this PC.
+        s.max_memory_mb = crate::system::recommended_memory_mb(total);
+        assert!(!s.memory_is_own(total));
+        s.max_memory_mb = 3072;
+        assert!(s.memory_is_own(total));
+        s.max_memory_mb = DEFAULT_MAX_MEMORY_MB;
+        s.memory_chosen = true;
+        assert!(s.memory_is_own(total));
+        // Settings from before the choice was noted.
+        let old: Settings = serde_json::from_str(r#"{"max_memory_mb": 4096}"#).unwrap();
+        assert!(!old.memory_chosen);
+        assert!(!old.memory_is_own(total));
+    }
 
     #[test]
     fn quiet_updates_migrate_once_and_preserve_later_choices() {
