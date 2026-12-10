@@ -1,0 +1,16 @@
+diff --git a/src/java.base/unix/native/libjava/ProcessImpl_md.c b/src/java.base/unix/native/libjava/ProcessImpl_md.c
+index e473f5533..7053cea78 100644
+--- a/src/java.base/unix/native/libjava/ProcessImpl_md.c
++++ b/src/java.base/unix/native/libjava/ProcessImpl_md.c
+@@ -26,6 +26,11 @@
+ #undef  _LARGEFILE64_SOURCE
+ #define _LARGEFILE64_SOURCE 1
+ 
++#if defined(__ANDROID__) && !defined(_GNU_SOURCE)
++// Bionic declares pipe2() only for _GNU_SOURCE.
++#define _GNU_SOURCE
++#endif
++
+ #include "jni.h"
+ #include "jvm.h"
+ #include "jvm_md.h"

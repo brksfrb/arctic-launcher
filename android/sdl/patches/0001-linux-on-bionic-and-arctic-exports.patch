@@ -1,0 +1,25 @@
+diff -ru a/include/SDL3/SDL_platform_defines.h b/include/SDL3/SDL_platform_defines.h
+--- a/include/SDL3/SDL_platform_defines.h	2026-12-08 14:01:29.470732683 +0000
++++ b/include/SDL3/SDL_platform_defines.h	2026-12-08 14:01:29.474732724 +0000
+@@ -101,7 +101,9 @@
+ #define SDL_PLATFORM_LINUX 1
+ #endif
+ 
+-#if defined(ANDROID) || defined(__ANDROID__)
++/* Arctic: SDL_ARCTIC_LINUX_ON_BIONIC builds SDL's Linux code against Android's libc; the
++   window and input come from our own video driver, not from SDL's Java activity. */
++#if (defined(ANDROID) || defined(__ANDROID__)) && !defined(SDL_ARCTIC_LINUX_ON_BIONIC)
+ 
+ /**
+  * A preprocessor macro that is only defined if compiling for Android.
+diff -ru a/src/dynapi/SDL_dynapi.sym b/src/dynapi/SDL_dynapi.sym
+--- a/src/dynapi/SDL_dynapi.sym	2026-12-08 14:01:29.470732683 +0000
++++ b/src/dynapi/SDL_dynapi.sym	2026-12-08 14:01:29.474732724 +0000
+@@ -1271,6 +1271,7 @@
+     SDL_LoadSurface_IO;
+     SDL_LoadSurface;
+     SDL_SetWindowFillDocument;
++    arctic_sdl_*;
+     # extra symbols go here (don't modify this line)
+   local: *;
+ };

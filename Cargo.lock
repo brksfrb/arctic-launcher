@@ -315,6 +315,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "arctic-android"
+version = "0.6.17"
+dependencies = [
+ "arctic-core",
+ "jni 0.21.1",
+ "jni 0.22.4",
+ "log",
+ "rustls-platform-verifier",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "arctic-app"
 version = "0.6.17"
 dependencies = [

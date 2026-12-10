@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Only the sideloaded build installs its own updates (see android/UPDATES.md). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <permission android:name="${applicationId}.permission.UPDATE_STATUS" android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.UPDATE_STATUS" />
+    <queries>
+        <intent>
+            <action android:name="android.content.pm.action.CONFIRM_INSTALL" />
+        </intent>
+    </queries>
+    <application>
+        <receiver
+            android:name=".update.InstallStatusReceiver"
+            android:exported="false"
+            android:permission="${applicationId}.permission.UPDATE_STATUS" />
+    </application>
+</manifest>
