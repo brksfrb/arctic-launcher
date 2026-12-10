@@ -183,6 +183,36 @@ class ClientConfigTest {
 	}
 
 	@Test
+	void lightReadoutUsersGetTheGroundOverlayOnceAndF7() throws Exception {
+		// Had the Light readout on: the ground overlay comes on, and the unbound key becomes F7.
+		ClientConfig c = load("{\"hudVersion\": 2, \"hud\": {\"light\": {\"enabled\": true}}, \"lightKey\": \"key.keyboard.unknown\"}");
+		assertTrue(c.lightOverlay);
+		assertEquals("key.keyboard.f7", c.lightKey);
+		assertTrue(c.lightMigrated);
+		// Turned off afterwards: stays off.
+		c.lightOverlay = false;
+		assertEquals(null, c.save());
+		assertFalse(ClientConfig.load(dir.toFile()).lightOverlay);
+		// Readout off (or never used): the overlay stays off; a key of their own is kept.
+		ClientConfig other = load("{\"hudVersion\": 2, \"hud\": {\"light\": {\"enabled\": false}}, \"lightKey\": \"key.keyboard.l\"}");
+		assertFalse(other.lightOverlay);
+		assertEquals("key.keyboard.l", other.lightKey);
+		ClientConfig fresh = load("{}");
+		assertFalse(fresh.lightOverlay);
+		assertEquals("key.keyboard.f7", fresh.lightKey);
+		assertEquals(16, fresh.lightRange);
+		assertEquals(12, fresh.lightVertical);
+		assertEquals(40, fresh.lightCarpetAlpha);
+		// Ranges from the old 4 - 32 slider land on the nearest offered one; unknown styles and opacities are clamped.
+		ClientConfig odd = load("{\"lightRange\": 4, \"lightVertical\": 100, \"lightStyle\": 9, \"lightCarpetAlpha\": 0}");
+		assertEquals(8, odd.lightRange);
+		assertEquals(32, odd.lightVertical);
+		assertEquals(4, odd.lightStyle);
+		assertEquals(10, odd.lightCarpetAlpha);
+		assertEquals(32, load("{\"lightRange\": 30}").lightRange);
+	}
+
+	@Test
 	void zoomOptionsDefaultForOldConfigsAndAreClamped() throws Exception {
 		ClientConfig old = load("{}");
 		assertEquals(4f, old.zoomLevel);

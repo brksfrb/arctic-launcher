@@ -160,8 +160,9 @@
 <% } %>
 		"ShinyPotsMixin",
 <% if (chunkOwn13) { %>		"ChunkBorders13Mixin",
-<% } %><% if (lightOverlay) { %>		"LightOverlayMixin",
-<% } %>		"DynamicFovMixin",
+<% } %>		"LightOverlayMixin",
+		"LightOverlayBlockMixin",
+		"DynamicFovMixin",
 <% if (teamViewClient) { %>		"TeamViewClientMixin",
 <% } %><% if (teamViewEntity) { %>		"TeamViewEntityMixin",
 <% } %><% if (tooltipPositioner) { %>		"TooltipPositionMixin",
