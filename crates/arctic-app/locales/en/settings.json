@@ -273,5 +273,9 @@
   "settings.panorama_video_saved": "Video saved",
   "settings.troubleshooting": "Advanced and troubleshooting",
   "settings.arctic_skins_on_non_arctic_instances": "Arctic skins, capes and icon on non-Arctic instances",
-  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge and Quilt instances show Arctic players' skins, capes and the Arctic icon. Turn off if another skin mod misbehaves."
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge and Quilt instances show Arctic players' skins, capes and the Arctic icon. Turn off if another skin mod misbehaves.",
+  "settings.static_image": "Static image",
+  "settings.solid_colour": "Solid colour",
+  "settings.panorama_animation_hint": "Spin the panorama in the launcher.",
+  "settings.change_picture": "Change picture…"
 }

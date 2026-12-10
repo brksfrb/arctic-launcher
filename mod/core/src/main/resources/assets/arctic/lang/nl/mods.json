@@ -895,5 +895,7 @@
   "mods.panorama_video_needs_launcher": "Video's worden gemaakt door Arctic Launcher: start het spel vanuit de launcher om er een te exporteren.",
   "mods.panorama_opened_in_launcher": "{0} is geopend in Arctic Launcher, klaar om te exporteren.",
   "mods.panorama_launcher_failed": "Arctic Launcher gaf geen antwoord: {0}",
-  "mods.panorama_note_world": "Het werkt alleen in een wereld zonder open menu, dus druk op de toets in het spel."
+  "mods.panorama_note_world": "Het werkt alleen in een wereld zonder open menu, dus druk op de toets in het spel.",
+  "mods.panorama_static_image": "Statische afbeelding",
+  "mods.panorama_solid_colour": "Effen kleur"
 }

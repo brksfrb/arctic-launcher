@@ -895,5 +895,7 @@
   "mods.panorama_video_needs_launcher": "Відео створює Arctic Launcher: запустіть гру з нього, щоб експортувати.",
   "mods.panorama_opened_in_launcher": "{0} відкрито в Arctic Launcher, можна експортувати.",
   "mods.panorama_launcher_failed": "Arctic Launcher не відповів: {0}",
-  "mods.panorama_note_world": "Працює лише у світі без відкритого меню, тож натискайте клавішу в грі."
+  "mods.panorama_note_world": "Працює лише у світі без відкритого меню, тож натискайте клавішу в грі.",
+  "mods.panorama_static_image": "Статичне зображення",
+  "mods.panorama_solid_colour": "Суцільний колір"
 }

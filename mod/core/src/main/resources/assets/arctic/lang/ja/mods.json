@@ -895,5 +895,7 @@
   "mods.panorama_video_needs_launcher": "動画は Arctic Launcher が作ります。書き出すにはランチャーからゲームを起動してください。",
   "mods.panorama_opened_in_launcher": "{0} を Arctic Launcher で開きました。書き出しできます。",
   "mods.panorama_launcher_failed": "Arctic Launcher から応答がありません: {0}",
-  "mods.panorama_note_world": "メニューを開いていないワールド内でのみ動作するので、ゲーム中にキーを押してください。"
+  "mods.panorama_note_world": "メニューを開いていないワールド内でのみ動作するので、ゲーム中にキーを押してください。",
+  "mods.panorama_static_image": "静止画",
+  "mods.panorama_solid_colour": "単色"
 }

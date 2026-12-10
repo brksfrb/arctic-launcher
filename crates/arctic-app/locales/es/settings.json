@@ -273,5 +273,9 @@
   "settings.panorama_video_saved": "Vídeo guardado",
   "settings.troubleshooting": "Avanzado y solución de problemas",
   "settings.arctic_skins_on_non_arctic_instances": "Skins, capas e icono de Arctic en instancias que no son de Arctic",
-  "settings.arctic_skins_on_non_arctic_instances_help": "Las instancias Vanilla, Fabric, Forge, NeoForge y Quilt muestran las skins, capas y el icono de Arctic de los jugadores de Arctic. Desactívalo si otro mod de skins da problemas."
+  "settings.arctic_skins_on_non_arctic_instances_help": "Las instancias Vanilla, Fabric, Forge, NeoForge y Quilt muestran las skins, capas y el icono de Arctic de los jugadores de Arctic. Desactívalo si otro mod de skins da problemas.",
+  "settings.static_image": "Imagen fija",
+  "settings.solid_colour": "Color sólido",
+  "settings.panorama_animation_hint": "Girar el panorama en el iniciador.",
+  "settings.change_picture": "Cambiar imagen…"
 }

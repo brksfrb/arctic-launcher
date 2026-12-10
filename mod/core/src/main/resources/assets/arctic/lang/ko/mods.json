@@ -895,5 +895,7 @@
   "mods.panorama_video_needs_launcher": "동영상은 Arctic Launcher가 만듭니다. 내보내려면 런처에서 게임을 시작하세요.",
   "mods.panorama_opened_in_launcher": "{0}이(가) Arctic Launcher에 열렸습니다. 내보낼 수 있습니다.",
   "mods.panorama_launcher_failed": "Arctic Launcher가 응답하지 않았습니다: {0}",
-  "mods.panorama_note_world": "메뉴가 열려 있지 않은 월드에서만 작동하므로 게임 중에 키를 누르세요."
+  "mods.panorama_note_world": "메뉴가 열려 있지 않은 월드에서만 작동하므로 게임 중에 키를 누르세요.",
+  "mods.panorama_static_image": "정지 이미지",
+  "mods.panorama_solid_colour": "단색"
 }

@@ -26,8 +26,8 @@ impl ArcticApp {
         let backdrop = ctx.layer_painter(egui::LayerId::background());
         let mut painted = false;
         use arctic_core::settings::Backdrop;
-        // A captured panorama, spinning like the game's title screen (still when animations are off).
-        if let Some(dir) = self.settings.panorama_background().map(|d| d.to_path_buf()) {
+        if self.settings.uses_panorama_background() {
+            let dir = self.settings.panorama_background();
             let rect = ctx.content_rect();
             let moving = self.animated() && !self.software_gl;
             let spin = if moving {
@@ -35,7 +35,10 @@ impl ArcticApp {
             } else {
                 0.0
             };
-            if crate::panorama_gl::paint(&ctx, &backdrop, rect, &dir, spin) {
+            if crate::panorama_gl::paint(&ctx, &backdrop, rect, dir, spin)
+                || (dir.is_some_and(crate::panorama_gl::failed)
+                    && crate::panorama_gl::paint(&ctx, &backdrop, rect, None, spin))
+            {
                 crate::art::world::dim(&backdrop, rect, p.bg);
                 painted = true;
                 if moving {
@@ -61,15 +64,13 @@ impl ArcticApp {
                 painted = true;
             }
         }
-        // No picture yet (a new player): the painted arctic night.
         if !painted {
-            scenery::paint(
-                &backdrop,
-                ctx.content_rect(),
-                &p.scene,
-                now as f32,
-                self.animated(),
-            );
+            let rect = ctx.content_rect();
+            if self.settings.backdrop == Backdrop::Solid {
+                backdrop.rect_filled(rect, 0.0, p.bg);
+            } else {
+                scenery::paint(&backdrop, rect, &p.scene, 0.0, false);
+            }
         }
 
         // Glass: the backdrop, blurred, behind every card and the sidebar (found once laid out).

@@ -342,13 +342,17 @@ impl ArcticApp {
     /// The open capture: a live preview, the video settings and export, and the background buttons.
     fn panorama_detail(&mut self, ui: &mut egui::Ui, pano: &Panorama, now: f64) {
         let p = self.palette();
+        let spin = crate::panorama_gl::spin_at(now, self.panos.video.dps);
         theme::card(p).show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(PREVIEW_W, PREVIEW_H), Sense::hover());
+            let preview = |ui: &mut egui::Ui| {
+                let width = ui.available_width().min(PREVIEW_W);
+                let (rect, _) = ui.allocate_exact_size(
+                    vec2(width, width * PREVIEW_H / PREVIEW_W),
+                    Sense::hover(),
+                );
                 ui.painter()
                     .rect_filled(rect, CornerRadius::same(6), p.surface_hover);
-                let spin = crate::panorama_gl::spin_at(now, self.panos.video.dps);
-                if crate::panorama_gl::paint(ui.ctx(), ui.painter(), rect, &pano.dir, spin) {
+                if crate::panorama_gl::paint(ui.ctx(), ui.painter(), rect, Some(&pano.dir), spin) {
                     ui.ctx().request_repaint();
                 } else if crate::panorama_gl::failed(&pano.dir) {
                     ui.painter().text(
@@ -359,28 +363,50 @@ impl ArcticApp {
                         p.muted,
                     );
                 }
-                ui.add_space(14.0);
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(pano.name()).strong().size(16.0));
-                    ui.label(
-                        RichText::new(format!(
-                            "{} · {}",
-                            pano.instance_name,
-                            super::screenshots::when(pano.taken)
-                        ))
-                        .color(p.muted),
-                    );
-                    ui.add_space(8.0);
-                    self.panorama_video_controls(ui, pano);
+            };
+            let mut controls = |ui: &mut egui::Ui| {
+                ui.label(RichText::new(pano.name()).strong().size(16.0));
+                ui.label(
+                    RichText::new(format!(
+                        "{} · {}",
+                        pano.instance_name,
+                        super::screenshots::when(pano.taken)
+                    ))
+                    .color(p.muted),
+                );
+                ui.add_space(8.0);
+                self.panorama_video_controls(ui);
+            };
+            if ui.available_width() >= PREVIEW_W + 375.0 {
+                ui.horizontal_top(|ui| {
+                    preview(ui);
+                    ui.add_space(14.0);
+                    ui.vertical(controls);
+                });
+            } else {
+                preview(ui);
+                ui.add_space(8.0);
+                controls(ui);
+            }
+            ui.add_space(10.0);
+            ui.scope(|ui| {
+                ui.spacing_mut().interact_size.y = widgets::BUTTON_HEIGHT;
+                ui.horizontal_wrapped(|ui| {
+                    self.panorama_export_actions(ui, pano);
+                    self.panorama_background_buttons(ui, pano);
                 });
             });
-            ui.add_space(10.0);
-            self.panorama_background_buttons(ui, pano);
+            if let Some(video) = self.panos.videos.get(&pano.dir) {
+                ui.label(
+                    RichText::new(tf!("settings.panorama_saved_to", path = video.display()))
+                        .small()
+                        .color(p.muted),
+                );
+            }
         });
     }
 
-    fn panorama_video_controls(&mut self, ui: &mut egui::Ui, pano: &Panorama) {
-        let p = self.palette();
+    fn panorama_video_controls(&mut self, ui: &mut egui::Ui) {
         let busy = self.panos.export.is_some();
         ui.add_enabled_ui(!busy, |ui| {
             let v = &mut self.panos.video;
@@ -410,10 +436,12 @@ impl ArcticApp {
                         {
                             v.dps = arctic_panorama::cube::secs_per_rotation_to_dps(turn);
                         }
-                        if (v.dps - arctic_panorama::VANILLA_DPS).abs() > 1e-9
-                            && ui
-                                .small_button(t!("settings.panorama_vanilla_speed"))
-                                .clicked()
+                        if ui
+                            .add_enabled(
+                                (v.dps - arctic_panorama::VANILLA_DPS).abs() > 1e-9,
+                                egui::Button::new(t!("settings.panorama_vanilla_speed")),
+                            )
+                            .clicked()
                         {
                             v.dps = arctic_panorama::VANILLA_DPS;
                         }
@@ -462,30 +490,28 @@ impl ArcticApp {
                     ui.end_row();
                 });
         });
-        ui.add_space(6.0);
+    }
+
+    fn panorama_export_actions(&mut self, ui: &mut egui::Ui, pano: &Panorama) {
+        let p = self.palette();
         if let Some(job) = &self.panos.export {
             let done = job.done.load(Ordering::Relaxed);
             let here = job.dir == pano.dir;
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::ProgressBar::new(done as f32 / job.total.max(1) as f32)
-                        .desired_width(260.0)
-                        .text(if here {
-                            tf!("settings.panorama_frames", done = done, total = job.total)
-                        } else {
-                            t!("settings.panorama_busy").to_owned()
-                        }),
-                );
-                if widgets::button(ui, p, Some(Icon::Stop), t!("settings.cancel"), false).clicked()
-                {
-                    job.cancel.store(true, Ordering::Relaxed);
-                }
-            });
+            ui.add(
+                egui::ProgressBar::new(done as f32 / job.total.max(1) as f32)
+                    .desired_width(220.0)
+                    .text(if here {
+                        tf!("settings.panorama_frames", done = done, total = job.total)
+                    } else {
+                        t!("settings.panorama_busy").to_owned()
+                    }),
+            );
+            if widgets::button(ui, p, Some(Icon::Stop), t!("settings.cancel"), false).clicked() {
+                job.cancel.store(true, Ordering::Relaxed);
+            }
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(200));
-            return;
-        }
-        widgets::row(ui, |ui| {
+        } else {
             if widgets::button(
                 ui,
                 p,
@@ -497,7 +523,7 @@ impl ArcticApp {
             {
                 self.start_panorama_export(ui.ctx(), pano);
             }
-            if let Some(video) = self.panos.videos.get(&pano.dir).cloned()
+            if let Some(video) = self.panos.videos.get(&pano.dir)
                 && widgets::button(
                     ui,
                     p,
@@ -507,18 +533,19 @@ impl ArcticApp {
                 )
                 .clicked()
             {
-                let _ = open::that_detached(&video);
+                let _ = open::that_detached(video);
             }
-            if widgets::icon_button(ui, p, Icon::Folder, t!("settings.show_in_folder")).clicked() {
-                let _ = open::that_detached(&pano.dir);
-            }
-        });
-        if let Some(video) = self.panos.videos.get(&pano.dir) {
-            ui.label(
-                RichText::new(tf!("settings.panorama_saved_to", path = video.display()))
-                    .small()
-                    .color(p.muted),
-            );
+        }
+        if widgets::button(
+            ui,
+            p,
+            Some(Icon::Folder),
+            t!("settings.show_in_folder"),
+            false,
+        )
+        .clicked()
+        {
+            let _ = open::that_detached(&pano.dir);
         }
     }
 
@@ -559,71 +586,71 @@ impl ArcticApp {
         let p = self.palette();
         let launcher_on = self.settings.panorama_background() == Some(pano.dir.as_path());
         let game_on = self.settings.title_panorama.as_deref() == Some(pano.dir.as_path());
-        widgets::row(ui, |ui| {
-            if launcher_on {
-                if widgets::button(
-                    ui,
-                    p,
-                    Some(Icon::Close),
-                    t!("settings.panorama_reset_launcher"),
-                    false,
-                )
-                .clicked()
-                {
-                    self.settings.backdrop = Backdrop::Scenery;
-                    self.settings.panorama_backdrop_on = false;
-                    self.persist_settings();
-                }
-            } else if widgets::button(
+        if launcher_on {
+            if widgets::button(
                 ui,
                 p,
-                Some(Icon::Image),
-                t!("settings.panorama_set_launcher"),
+                Some(Icon::Close),
+                t!("settings.panorama_reset_launcher"),
                 false,
             )
-            .on_hover_text(t!("settings.panorama_set_launcher_hint"))
             .clicked()
             {
-                self.settings.use_panorama_background(pano.dir.clone());
+                self.settings.backdrop = Backdrop::Panorama;
+                self.settings.panorama_backdrop = None;
+                self.settings.panorama_backdrop_on = false;
                 self.persist_settings();
             }
-            let set_game = |app: &mut ArcticApp, dir: Option<PathBuf>| {
-                app.settings.title_panorama = dir;
-                app.settings.title_panorama_set = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(1, |d| d.as_secs());
-                app.persist_settings();
-                app.toasts.push(
-                    Kind::Success,
-                    t!("settings.panorama_title_set"),
-                    t!("settings.panorama_title_next_start"),
-                );
-            };
-            if game_on {
-                if widgets::button(
-                    ui,
-                    p,
-                    Some(Icon::Close),
-                    t!("settings.panorama_reset_title"),
-                    false,
-                )
-                .clicked()
-                {
-                    set_game(self, None);
-                }
-            } else if widgets::button(
+        } else if widgets::button(
+            ui,
+            p,
+            Some(Icon::Image),
+            t!("settings.panorama_set_launcher"),
+            false,
+        )
+        .on_hover_text(t!("settings.panorama_set_launcher_hint"))
+        .clicked()
+        {
+            self.settings.use_panorama_background(pano.dir.clone());
+            self.persist_settings();
+        }
+        let set_game = |app: &mut ArcticApp, dir: Option<PathBuf>| {
+            app.settings.title_panorama = dir;
+            app.settings.title_panorama_set = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(1, |d| d.as_secs())
+                .max(app.settings.title_panorama_set.saturating_add(1));
+            app.persist_settings();
+            app.toasts.push(
+                Kind::Success,
+                t!("settings.panorama_title_set"),
+                t!("settings.panorama_title_next_start"),
+            );
+        };
+        if game_on {
+            if widgets::button(
                 ui,
                 p,
-                Some(Icon::Cube),
-                t!("settings.panorama_set_title"),
+                Some(Icon::Close),
+                t!("settings.panorama_reset_title"),
                 false,
             )
-            .on_hover_text(t!("settings.panorama_set_title_hint"))
             .clicked()
             {
-                set_game(self, Some(pano.dir.clone()));
+                set_game(self, None);
             }
-        });
+        } else if widgets::button(
+            ui,
+            p,
+            Some(Icon::Cube),
+            t!("settings.panorama_set_title"),
+            false,
+        )
+        .on_hover_text(t!("settings.panorama_set_title_hint"))
+        .clicked()
+        {
+            set_game(self, Some(pano.dir.clone()));
+        }
     }
 }
 

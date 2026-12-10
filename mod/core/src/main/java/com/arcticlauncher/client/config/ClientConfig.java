@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.arcticlauncher.client.Lang;
+import com.arcticlauncher.client.feature.TitlePanorama.Background;
 /** Arctic Client settings, in {@code config/arctic.json}. */
 public final class ClientConfig {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -29,7 +30,9 @@ public final class ClientConfig {
 	public String style = "arctic";
 	/** When the launcher's style choice was last applied (its timestamp). */
 	public long styleFromLauncher;
-	/** A captured panorama's folder shown behind the title screen ("" = the style's own background). */
+	/** How the title screen draws its background. */
+	public Background titleBackground = Background.PANORAMA;
+	/** A captured panorama's folder shown behind the title screen ("" = the bundled panorama). */
 	public String titlePanorama = "";
 	/** When the launcher's title panorama choice was last applied (its timestamp). */
 	public long titlePanoramaFromLauncher;
@@ -549,6 +552,9 @@ public final class ClientConfig {
 	}
 
 	private void fillDefaults() {
+		if (titleBackground == null) {
+			titleBackground = Background.PANORAMA;
+		}
 		if (titlePanorama == null) {
 			titlePanorama = "";
 		}

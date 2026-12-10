@@ -1,4 +1,4 @@
-//! A captured panorama drawn live, spinning the way Minecraft's title screen spins its own: behind
+//! A bundled or captured panorama drawn live, spinning the way Minecraft's title screen spins its own: behind
 //! the launcher (Settings → Background → Panorama) and as the preview on the Panoramas page.
 //!
 //! One OpenGL paint callback per area. The fragment shader casts each pixel's ray exactly like
@@ -38,37 +38,37 @@ enum Load {
     Failed,
 }
 
-static IMAGES: Mutex<Option<HashMap<PathBuf, Load>>> = Mutex::new(None);
+static IMAGES: Mutex<Option<HashMap<Option<PathBuf>, Load>>> = Mutex::new(None);
 static GL: Mutex<Option<Renderer>> = Mutex::new(None);
 
-/// Paint the panorama in `dir` over `rect` at `spin` degrees (vanilla: 2° a second). Returns
+/// Paint the panorama over `rect` at `spin` degrees. `None` uses the bundled panorama. Returns
 /// false while its faces are still being read, or when they can't be (the caller draws something
 /// else); the window is asked to paint again when they are ready.
 pub fn paint(
     ctx: &egui::Context,
     painter: &egui::Painter,
     rect: Rect,
-    dir: &Path,
+    dir: Option<&Path>,
     spin: f32,
 ) -> bool {
     if !rect.is_positive() {
         return false;
     }
+    let dir = dir.map(Path::to_path_buf);
     let atlas = {
         let mut images = IMAGES.lock().unwrap_or_else(PoisonError::into_inner);
         let images = images.get_or_insert_with(HashMap::new);
-        match images.get(dir) {
+        match images.get(&dir) {
             Some(Load::Ready(atlas)) => Some(Arc::clone(atlas)),
             Some(Load::Uploaded) => None,
             Some(Load::Decoding | Load::Failed) => return false,
             None => {
-                images.insert(dir.to_path_buf(), Load::Decoding);
-                decode(ctx.clone(), dir.to_path_buf());
+                images.insert(dir.clone(), Load::Decoding);
+                decode(ctx.clone(), dir);
                 return false;
             }
         }
     };
-    let dir = dir.to_path_buf();
     let aspect = rect.width() / rect.height();
     painter.add(egui::PaintCallback {
         rect,
@@ -98,7 +98,7 @@ pub fn failed(dir: &Path) -> bool {
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .as_ref()
-        .is_some_and(|m| matches!(m.get(dir), Some(Load::Failed)))
+        .is_some_and(|m| matches!(m.get(&Some(dir.to_path_buf())), Some(Load::Failed)))
 }
 
 /// The panorama's spin `seconds` in at `dps` degrees a second, wrapped to a turn.
@@ -115,7 +115,7 @@ pub fn spin_at(seconds: f64, dps: f64) -> f32 {
 }
 
 /// Drop what is known about `dir`, so it is read again when next drawn.
-fn forget(dir: &Path) {
+fn forget(dir: &Option<PathBuf>) {
     if let Some(images) = IMAGES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -125,11 +125,11 @@ fn forget(dir: &Path) {
     }
 }
 
-fn decode(ctx: egui::Context, dir: PathBuf) {
+fn decode(ctx: egui::Context, dir: Option<PathBuf>) {
     std::thread::spawn(move || {
-        let result = atlas(&dir);
+        let result = atlas(dir.as_deref());
         if let Err(e) = &result {
-            log::warn!("panorama {}: {e}", dir.display());
+            log::warn!("panorama {dir:?}: {e}");
         }
         let mut images = IMAGES.lock().unwrap_or_else(PoisonError::into_inner);
         images.get_or_insert_with(HashMap::new).insert(
@@ -143,11 +143,29 @@ fn decode(ctx: egui::Context, dir: PathBuf) {
     });
 }
 
-fn atlas(dir: &Path) -> Result<Atlas, String> {
+const BUNDLED_FACES: [&[u8]; 6] = {
+    macro_rules! face {
+        ($i:literal) => {
+            include_bytes!(concat!(
+                "../../../mod/core/src/main/resources/assets/arctic/panorama/panorama_",
+                $i,
+                ".png"
+            ))
+        };
+    }
+    [face!(0), face!(1), face!(2), face!(3), face!(4), face!(5)]
+};
+
+fn atlas(dir: Option<&Path>) -> Result<Atlas, String> {
     let mut faces = Vec::with_capacity(6);
-    for i in 0..6 {
-        let path = dir.join(arctic_panorama::face_file(i));
-        let img = image::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    for (i, bundled) in BUNDLED_FACES.iter().enumerate() {
+        let img = match dir {
+            Some(dir) => {
+                let path = dir.join(arctic_panorama::face_file(i));
+                image::open(&path).map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            None => image::load_from_memory(bundled).map_err(|e| format!("face {i}: {e}"))?,
+        };
         faces.push(img.to_rgba8());
     }
     let face = faces
@@ -238,7 +256,7 @@ struct Renderer {
     program: glow::Program,
     quad: glow::Buffer,
     vao: glow::VertexArray,
-    textures: HashMap<PathBuf, Uploaded>,
+    textures: HashMap<Option<PathBuf>, Uploaded>,
     frame: u64,
     max_size: i32,
 }
@@ -279,7 +297,7 @@ impl Renderer {
     unsafe fn texture(
         &mut self,
         gl: &glow::Context,
-        dir: &Path,
+        dir: &Option<PathBuf>,
         atlas: Option<&Atlas>,
     ) -> Option<(glow::Texture, u32)> {
         unsafe {
@@ -338,7 +356,7 @@ impl Renderer {
                 }
             }
             self.textures.insert(
-                dir.to_path_buf(),
+                dir.clone(),
                 Uploaded {
                     texture,
                     face: atlas.face,
@@ -351,7 +369,7 @@ impl Renderer {
                 .unwrap_or_else(PoisonError::into_inner)
                 .as_mut()
             {
-                images.insert(dir.to_path_buf(), Load::Uploaded);
+                images.insert(dir.clone(), Load::Uploaded);
             }
             Some((texture, atlas.face))
         }
@@ -361,7 +379,7 @@ impl Renderer {
     unsafe fn draw(
         &mut self,
         gl: &glow::Context,
-        dir: &Path,
+        dir: &Option<PathBuf>,
         atlas: Option<&Atlas>,
         aspect: f32,
         spin: f32,

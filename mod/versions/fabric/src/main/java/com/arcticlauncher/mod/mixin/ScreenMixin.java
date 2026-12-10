@@ -1,7 +1,10 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.feature.TitlePanorama;
+//#if MC < 1.20.6
 import com.arcticlauncher.client.gfx.Backdrop;
+//#endif
 import com.arcticlauncher.mod.GfxImpl;
 import com.arcticlauncher.mod.VulkanCompat;
 //#if MC >= 1.20
@@ -14,8 +17,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Menus outside a world show the Arctic night instead of the panorama (1.20.6+) or the dirt
- * background (before; the title screen's own panorama is TitleScreenMixin's).
+ * The native out-of-world panorama shares the title screen's background setting.
+ * Earlier versions draw the title panorama separately (see TitleScreenMixin).
  */
 @Mixin(Screen.class)
 abstract class ScreenMixin {
@@ -55,11 +58,17 @@ abstract class ScreenMixin {
 	//#if MC >= 1.20.6
 	@Inject(method = "extractPanorama", at = @At("HEAD"), cancellable = true)
 	private void arctic$backdrop(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
-		// A captured panorama chosen as the background: the game's own spinning panorama, showing it (CubeMapMixin).
-		if (com.arcticlauncher.client.feature.TitlePanorama.showing()) {
-			return;
+		if (!VulkanCompat.ACTIVE && TitlePanorama.renderBackdrop(new GfxImpl(g))) {
+			ci.cancel();
 		}
-		arctic$draw(new GfxImpl(g), ci);
+	}
+
+	@Inject(method = "extractPanorama", at = @At("RETURN"))
+	private void arctic$vulkanBackdrop(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
+		// VulkanMod's menu blur needs the game's panorama to initialize the frame.
+		if (VulkanCompat.ACTIVE) {
+			TitlePanorama.renderBackdrop(new GfxImpl(g));
+		}
 	}
 	//#elif MC >= 1.20
 	@Inject(method = "renderDirtBackground", at = @At("HEAD"), cancellable = true)
@@ -79,6 +88,7 @@ abstract class ScreenMixin {
 	}
 	//#endif
 
+	//#if MC < 1.20.6
 	private static void arctic$draw(GfxImpl gfx, CallbackInfo ci) {
 		if (ArcticClient.restyles()) {
 			Backdrop.render(gfx, ArcticClient.style());
@@ -89,4 +99,5 @@ abstract class ScreenMixin {
 			}
 		}
 	}
+	//#endif
 }

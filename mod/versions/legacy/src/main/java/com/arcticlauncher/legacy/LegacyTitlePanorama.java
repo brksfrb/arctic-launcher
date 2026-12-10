@@ -4,12 +4,13 @@ import com.arcticlauncher.client.feature.PanoramaCapture;
 import com.arcticlauncher.client.feature.TitlePanorama;
 import com.arcticlauncher.client.gfx.RenderWork;
 import java.io.File;
+import java.io.InputStream;
 import javax.imageio.ImageIO;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.util.Identifier;
 
 /**
- * A captured panorama's faces as the title screen's panorama textures, 1.8.9-1.12.2 (Fabric and Forge; see core
+ * Arctic panorama faces as the title screen's panorama textures, 1.8.9-1.12.2 (Fabric and Forge; see core
  * {@link TitlePanorama}). Decoded off the render thread, uploaded between frames; the title screen's
  * {@code renderPanorama} binds them instead of vanilla's while {@link TitlePanorama#showing()}.
  */
@@ -50,7 +51,9 @@ public final class LegacyTitlePanorama implements TitlePanorama.Textures {
 			try {
 				final LegacyTextures.Pixels[] faces = new LegacyTextures.Pixels[PanoramaCapture.FACES];
 				for (int i = 0; i < faces.length; i++) {
-					faces[i] = LegacyTextures.pixels(ImageIO.read(TitlePanorama.face(folder, i)));
+					try (InputStream in = TitlePanorama.openFace(folder, i)) {
+						faces[i] = LegacyTextures.pixels(ImageIO.read(in));
+					}
 					if (faces[i] == null) {
 						throw new java.io.IOException("can't read face " + i); // i18n-ignore
 					}
