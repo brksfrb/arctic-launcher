@@ -116,7 +116,7 @@ pub enum Event {
     UpdateProgress(ProgressSnapshot),
     AccountRefreshed {
         dirs: DataDirs,
-        previous: Account,
+        previous: Box<Account>,
         fresh: Account,
     },
     /// The failed Microsoft session needs a new sign-in.
@@ -540,7 +540,7 @@ impl Tasks {
         if changed {
             self.send(Event::AccountRefreshed {
                 dirs: self.dirs.clone(),
-                previous: current.clone(),
+                previous: Box::new(current.clone()),
                 fresh: fresh.clone(),
             });
             refresh.last = Some((account, fresh.clone()));
