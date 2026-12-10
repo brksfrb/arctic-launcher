@@ -120,6 +120,8 @@ pub(super) fn spawn_with_session(
     rotate_game_log(&plan.log_file);
     let log = Arc::new(Mutex::new(File::create(&plan.log_file).at(&plan.log_file)?));
     let launch_id = super::instance_probe::new_launch_id();
+    // Before the argfile (it holds the access token) exists: a refusal must leave none behind.
+    let (mut exe, versions) = game_exe(plan)?;
     let (args, argfile) = command_args(plan, &launch_id)?;
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
@@ -133,7 +135,6 @@ pub(super) fn spawn_with_session(
         priority::boost(&mut cmd);
         cmd.spawn()
     };
-    let (mut exe, versions) = game_exe(plan)?;
     writeln!(log.lock().unwrap(), "{versions}").ok();
     let started = std::time::Instant::now();
     let launched_at = std::time::SystemTime::now();
@@ -808,7 +809,7 @@ fn read_release(java: &Path) -> Option<String> {
     std::fs::read_to_string(release).ok()
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 fn release_version(java: &Path) -> String {
     read_release(java)
         .and_then(|release| java_version(&release).map(str::to_owned))
@@ -1383,6 +1384,51 @@ mod tests {
                 "net.minecraft.client.Main"
             ]
         );
+    }
+
+    #[test]
+    fn a_damaged_runtime_leaves_no_argfile_with_the_token_behind() {
+        let temp = tempfile::tempdir().unwrap();
+        let runtime = temp.path().join("runtimes/java-runtime-epsilon");
+        let lib = if cfg!(windows) {
+            runtime.join("bin/server/jvm.dll")
+        } else {
+            runtime.join("lib/server/libjvm.so")
+        };
+        std::fs::create_dir_all(lib.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(runtime.join("bin")).unwrap();
+        std::fs::write(
+            runtime.join("release"),
+            "JAVA_VERSION=\"25.0.1\"\nJAVA_RUNTIME_VERSION=\"25.0.2+10-LTS\"\n",
+        )
+        .unwrap();
+        std::fs::write(&lib, b"OpenJDK 64-Bit Server VM 25.0.1+8-LTS").unwrap();
+        // An installed runtime: marker (a sha1) and its java executable.
+        std::fs::write(
+            runtime.join(".arctic-runtime"),
+            "0123456789abcdef0123456789abcdef01234567",
+        )
+        .unwrap();
+        let java = java::java_executable(&runtime);
+        std::fs::create_dir_all(java.parent().unwrap()).unwrap();
+        std::fs::write(&java, b"").unwrap();
+        let game_dir = temp.path().join("game");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        let plan = LaunchPlan {
+            java,
+            // Long enough that Windows passes it in an argfile.
+            args: vec!["--accessToken".into(), "x".repeat(40_000)],
+            game_dir: game_dir.clone(),
+            log_file: game_dir.join("game.log"),
+            high_performance_gpu: false,
+            maximize_window: false,
+            managed_runtime: Some(runtime),
+            custom_max_heap: false,
+            secrets: Vec::new(),
+        };
+        let err = spawn(&plan, |_| {}).expect_err("refused");
+        assert!(err.to_string().contains("damaged"), "{err}");
+        assert!(!game_dir.join("game.args").exists());
     }
 
     #[cfg(target_os = "linux")]

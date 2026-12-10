@@ -56,6 +56,7 @@ pub(super) struct Identity {
     release: Option<String>,
     jvm_library: Option<PathBuf>,
     jvm: Option<Stamp>,
+    modules_path: PathBuf,
     modules: Option<Stamp>,
 }
 
@@ -81,6 +82,7 @@ impl Identity {
             release,
             jvm: jvm_library.as_deref().and_then(Stamp::of),
             jvm_library,
+            modules_path: home.join(MODULES),
             modules: Stamp::of(&home.join(MODULES)),
         }
     }
@@ -122,14 +124,24 @@ impl Identity {
                 other.runtime_version()
             ));
         }
-        if self.jvm != other.jvm {
+        if !same_file(
+            self.jvm_library.as_deref(),
+            self.jvm,
+            other.jvm_library.as_deref(),
+            other.jvm,
+        ) {
             return Some(format!(
                 "JVM library differs ({} vs {})",
                 Stamp::describe(self.jvm),
                 Stamp::describe(other.jvm)
             ));
         }
-        if self.modules != other.modules {
+        if !same_file(
+            Some(&self.modules_path),
+            self.modules,
+            Some(&other.modules_path),
+            other.modules,
+        ) {
             return Some(format!(
                 "lib/modules differs ({} vs {})",
                 Stamp::describe(self.modules),
@@ -150,6 +162,11 @@ impl Identity {
     ///
     /// The library embeds its own version string ("25.0.1+8"). Only a clearly different string of
     /// the same major version counts: a library that shows none is not called damaged.
+    ///
+    /// Known limit: `lib/modules` is not checked. Its jimage resources are compressed in the
+    /// runtimes Mojang ships, so no build string can be read from it cheaply and reliably. A
+    /// `lib/modules` of another build than both `release` and the JVM library is therefore only
+    /// found after a crash (`Reference.get0` / `@IntrinsicCandidate`, see `runtime_repair`).
     fn inconsistency(&self) -> Option<String> {
         let release = self.release.as_deref()?;
         let runtime_version = release_field(release, "JAVA_RUNTIME_VERSION")?;
@@ -166,6 +183,47 @@ impl Identity {
                 "release says {wanted} but the JVM library is {}",
                 found.join(", ")
             )),
+        }
+    }
+}
+
+/// Whether two files are one: the same size and time, or, when only the time differs (a copy
+/// on a filesystem with coarser timestamps, such as FAT's two seconds), the same bytes.
+#[cfg(any(windows, test))]
+fn same_file(
+    a: Option<&Path>,
+    a_stamp: Option<Stamp>,
+    b: Option<&Path>,
+    b_stamp: Option<Stamp>,
+) -> bool {
+    match (a_stamp, b_stamp) {
+        (None, None) => true,
+        (Some(x), Some(y)) if x == y => true,
+        (Some(x), Some(y)) if x.len == y.len => match (a, b) {
+            (Some(a), Some(b)) => same_content(a, b).unwrap_or(false),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+#[cfg(any(windows, test))]
+fn same_content(a: &Path, b: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let (mut a, mut b) = (fs::File::open(a)?, fs::File::open(b)?);
+    let (mut left, mut right) = (vec![0u8; 1 << 16], vec![0u8; 1 << 16]);
+    loop {
+        let n = a.read(&mut left)?;
+        if n == 0 {
+            return Ok(b.read(&mut right)? == 0);
+        }
+        match b.read_exact(&mut right[..n]) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(false),
+            Err(e) => return Err(e),
+        }
+        if left[..n] != right[..n] {
+            return Ok(false);
         }
     }
 }
@@ -398,6 +456,37 @@ mod tests {
                 .unwrap()
                 .contains("JVM")
         );
+        // Same bytes with another modification time (a copy on a coarse-timestamp filesystem)
+        // is one file; the same size with other bytes is not.
+        fs::copy(ra.join("bin/server/jvm.dll"), rb.join("bin/server/jvm.dll")).unwrap();
+        let file = fs::File::options()
+            .write(true)
+            .open(rb.join("bin/server/jvm.dll"))
+            .unwrap();
+        let old = file.metadata().unwrap().modified().unwrap();
+        file.set_modified(old - std::time::Duration::from_millis(1500))
+            .unwrap();
+        drop(file);
+        assert_eq!(Identity::of_java(&jb).difference(&ia), None);
+        let mut bytes = fs::read(rb.join("bin/server/jvm.dll")).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        fs::write(rb.join("bin/server/jvm.dll"), bytes).unwrap();
+        // (A coarse clock can give both files one time; make the times differ.)
+        let file = fs::File::options()
+            .write(true)
+            .open(rb.join("bin/server/jvm.dll"))
+            .unwrap();
+        let now = file.metadata().unwrap().modified().unwrap();
+        file.set_modified(now - std::time::Duration::from_millis(1500))
+            .unwrap();
+        drop(file);
+        assert!(
+            Identity::of_java(&jb)
+                .difference(&ia)
+                .unwrap()
+                .contains("JVM")
+        );
+        fs::copy(ra.join("bin/server/jvm.dll"), rb.join("bin/server/jvm.dll")).unwrap();
         assert_eq!(ib.fingerprint(), ib.fingerprint());
         assert_ne!(Identity::of_java(&jb).fingerprint(), ia.fingerprint());
     }

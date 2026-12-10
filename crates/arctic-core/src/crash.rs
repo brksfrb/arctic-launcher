@@ -2739,12 +2739,13 @@ pub(crate) fn runtime_mixed_error(line: &str) -> bool {
         .is_match(line)
 }
 
-/// Arctic's launch line says whether the runtime was one it manages ("managed=false": the
-/// player's own Java, which Arctic can't reinstall). Logs without the line are taken as managed.
-fn runtime_unmanaged(text: &str) -> bool {
+/// Arctic's launch line says whether the runtime was one it manages ("managed=true"; otherwise
+/// the player's own Java, which Arctic can't reinstall). A log without the line (an older one)
+/// or with "managed=false" is not taken as managed.
+fn runtime_managed(text: &str) -> bool {
     text.lines()
         .filter(|line| line.contains("[Arctic diagnostics] runtime release:"))
-        .any(|line| line.contains("managed=false"))
+        .any(|line| line.contains("managed=true"))
 }
 
 pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
@@ -2770,7 +2771,7 @@ pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             head_of(line.trim(), 2048).to_owned(),
         ));
     }
-    if !runtime_unmanaged(text)
+    if runtime_managed(text)
         && let Some(line) = text.lines().find(|line| runtime_mixed_error(line))
     {
         return Some((
@@ -5832,11 +5833,14 @@ java.lang.UnsatisfiedLinkError: Failed to locate library: shaderc.dll\n\
             "OpenJDK 64-Bit Server VM warning: Intrinsic method java.lang.Object.hashCode is annotated with @IntrinsicCandidate, but no compiler intrinsic is defined for the method",
         ] {
             assert!(runtime_mixed_error(line), "{line}");
+            // Only a runtime known to be Arctic's own is one it could reinstall.
+            assert!(runtime_diagnosis(line).is_none(), "{line}");
+            let managed = format!("[Arctic diagnostics] runtime release: managed=true; x\n{line}");
             assert_eq!(
-                runtime_diagnosis(line).unwrap().0.title,
+                runtime_diagnosis(&managed).unwrap().0.title,
                 RUNTIME_MIXED_TITLE
             );
-            assert_eq!(diagnose(line).unwrap().title, RUNTIME_MIXED_TITLE);
+            assert_eq!(diagnose(&managed).unwrap().title, RUNTIME_MIXED_TITLE);
         }
         // Not a managed runtime: nothing Arctic could reinstall.
         let own = log.replace("managed=true", "managed=false");

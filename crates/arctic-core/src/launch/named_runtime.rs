@@ -794,7 +794,7 @@ mod tests {
         fs::rename(new, runtime.join("lib/modules")).unwrap();
         let why = super::prepare(&runtime, &java).unwrap().1.unwrap();
         assert!(
-            why.contains("Java build") || why.contains("modules"),
+            why.contains("different Java build: lib/modules differs"),
             "{why}"
         );
         assert_eq!(
