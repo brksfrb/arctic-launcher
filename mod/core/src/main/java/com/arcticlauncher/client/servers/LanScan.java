@@ -32,10 +32,10 @@ final class LanScan {
 		final boolean tunnel;
 		long seen;
 
-		World(String motd, String address) {
+		World(String motd, String address, boolean tunnel) {
 			this.motd = motd;
 			this.address = address;
-			this.tunnel = PlayTogether.isTunnelMotd(motd);
+			this.tunnel = tunnel;
 		}
 
 		/** What the list shows as the name: "Play Together: friend" for the tunnel, else the MOTD. */
@@ -97,6 +97,7 @@ final class LanScan {
 		}
 	}
 
+	/** The listener's handler (package-visible for tests). */
 	synchronized void heard(String message, String host) {
 		String motd = between(message, "[MOTD]", "[/MOTD]");
 		String port = between(message, "[AD]", "[/AD]");
@@ -105,15 +106,18 @@ final class LanScan {
 		}
 		String address = host + ":" + port.trim();
 		int number = Integer.parseInt(port.trim());
-		if (PlayTogether.isTunnelMotd(motd)) {
+		// Only this PC's own announcement can be the tunnel: another Arctic user's is just a world.
+		boolean local = PlayTogether.isThisMachineHost(host);
+		boolean tunnel = local && PlayTogether.isTunnelMotd(motd);
+		if (tunnel) {
 			PlayTogether.notePort(number);
-		} else if (PlayTogether.isThisMachineHost(host)) {
+		} else if (local) {
 			// A real world on this PC on a port the tunnel once used.
 			PlayTogether.forgetPort(number);
 		}
 		World w = worlds.get(address);
 		if (w == null) {
-			w = new World(motd, address);
+			w = new World(motd, address, tunnel);
 			worlds.put(address, w);
 		}
 		w.seen = System.currentTimeMillis();

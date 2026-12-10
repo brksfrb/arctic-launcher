@@ -15,7 +15,7 @@ class PlayTogetherTest {
 	@BeforeEach
 	void setUp() {
 		Lang.init(null, "en");
-		PlayTogether.clearNames();
+		PlayTogether.reset();
 	}
 
 	@Test
@@ -56,5 +56,31 @@ class PlayTogetherTest {
 		}
 		PlayTogether.forgetPort(51320);
 		assertFalse(PlayTogether.isTunnelAddress("127.0.0.1:51320"));
+	}
+
+	@Test
+	void onlyTheCurrentAndLastJoinedPortsAreKept() {
+		PlayTogether.notePort(51320);
+		PlayTogether.notePort(51330);
+		assertFalse(PlayTogether.isTunnelAddress("127.0.0.1:51320"));
+		assertTrue(PlayTogether.isTunnelAddress("127.0.0.1:51330"));
+		PlayTogether.noteJoinedPort(40000);
+		PlayTogether.noteJoinedPort(40001);
+		assertFalse(PlayTogether.isTunnelAddress("127.0.0.1:40000"));
+		assertTrue(PlayTogether.isTunnelAddress("127.0.0.1:40001"));
+		// The launcher reports idle: the announcement is gone, the last joined port still names the dead tunnel.
+		PlayTogether.noteIdle();
+		assertFalse(PlayTogether.isTunnelAddress("127.0.0.1:51330"));
+		assertTrue(PlayTogether.isTunnelAddress("127.0.0.1:40001"));
+		PlayTogether.forgetPort(40001);
+		assertFalse(PlayTogether.isTunnelAddress("127.0.0.1:40001"));
+	}
+
+	@Test
+	void normalServersAreNeverTheTunnel() {
+		assertFalse(PlayTogether.isTunnelAddress("127.0.0.1:25565"));
+		PlayTogether.notePort(51320);
+		assertFalse(PlayTogether.isTunnelAddress("127.0.0.1:25565"));
+		assertFalse(PlayTogether.isTunnelAddress("play.example.com:25565"));
 	}
 }

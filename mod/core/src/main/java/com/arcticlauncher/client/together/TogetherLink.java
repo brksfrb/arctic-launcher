@@ -80,11 +80,16 @@ public final class TogetherLink {
 
 	/** Remember the tunnel's port and names: they outlive the session. */
 	private static void seen(JsonObject reply) {
-		if (!reply.has("state") || !"joined".equals(reply.get("state").getAsString())) {
+		String st = reply.has("state") && !reply.get("state").isJsonNull() ? reply.get("state").getAsString() : "";
+		if ("idle".equals(st)) {
+			PlayTogether.noteIdle();
+			return;
+		}
+		if (!"joined".equals(st)) {
 			return;
 		}
 		if (reply.has("port") && !reply.get("port").isJsonNull()) {
-			PlayTogether.notePort(reply.get("port").getAsInt());
+			PlayTogether.noteJoinedPort(reply.get("port").getAsInt());
 		}
 		PlayTogether.noteSession(text(reply, "friend"), text(reply, "motd"));
 	}

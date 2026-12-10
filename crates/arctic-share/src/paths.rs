@@ -5,12 +5,21 @@
 
 use std::time::{Duration, Instant};
 
+use iroh::TransportAddr;
 use iroh::endpoint::Connection;
 
 /// How often a session that is up logs its path again.
 const REPORT_EVERY: Duration = Duration::from_secs(30);
 /// How often the selected path is looked at to notice a change.
 const CHECK_EVERY: Duration = Duration::from_secs(1);
+
+/// "relayed via https://host/": the relay's public URL as plain text (not the Debug form).
+fn relay_text(addr: &TransportAddr) -> String {
+    match addr {
+        TransportAddr::Relay(url) => format!("relayed via {url}"),
+        _ => "relayed".to_owned(),
+    }
+}
 
 /// The selected path of a connection: "direct", "relay <url>" or "none yet".
 fn selected(conn: &Connection) -> (String, Option<Duration>) {
@@ -21,8 +30,7 @@ fn selected(conn: &Connection) -> (String, Option<Duration>) {
         }
         let rtt = Some(path.rtt());
         return if path.is_relay() {
-            // Debug prints "Relay(<url>)": the relay's public address.
-            (format!("relayed via {:?}", path.remote_addr()), rtt)
+            (relay_text(path.remote_addr()), rtt)
         } else if path.is_ip() {
             ("direct".to_owned(), rtt)
         } else {
@@ -67,5 +75,19 @@ pub async fn watch(role: &'static str, conn: Connection) {
             log::info!("{text}");
             reported = Instant::now();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn relay_url_is_plain() {
+        let url = "https://euc1-1.relay.n0.iroh.link/".parse().unwrap();
+        assert_eq!(
+            relay_text(&TransportAddr::Relay(url)),
+            "relayed via https://euc1-1.relay.n0.iroh.link/"
+        );
     }
 }

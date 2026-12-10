@@ -95,6 +95,11 @@ public final class ServersPage extends Page {
 		entries = servers.load();
 		servers.pingStale(entries);
 		lan.start();
+		// The list's "Play Together: friend" label needs the launcher's current session (async).
+		com.arcticlauncher.client.together.TogetherLink together = ArcticClient.together();
+		if (together != null && together.available()) {
+			together.refresh();
+		}
 	}
 
 
