@@ -347,7 +347,32 @@ class BadgeTest {
 		String noCodes = "Frosty";
 		assertSame(noCodes, Hooks.flat(noCodes));
 		String glyphNoCodes = "" + BadgeFont.glyph(0, true) + "Frosty";
-		assertSame(glyphNoCodes, Hooks.flat(glyphNoCodes));
+		assertEquals("Frosty", Hooks.flat(glyphNoCodes), "a typed badge character is dropped");
+	}
+
+	@Test
+	void badgeCharactersNotMadeByTheAgentAreDropped() {
+		String ours = BadgeFont.prefix(2, true);
+		assertSame("hello", Hooks.clean("hello"));
+		String same = ours + "Frosty";
+		assertSame(same, Hooks.clean(same), "the agent's own badge is kept, same string");
+		assertSame(null, Hooks.clean(null));
+		assertEquals("hi there", Hooks.clean("hi " + BadgeFont.glyph(0, false) + "there"), "tag glyph typed");
+		assertEquals("hi there", Hooks.clean("hi " + BadgeFont.glyph(0, true) + "there"), "tab glyph typed");
+		StringBuilder every = new StringBuilder("<x> ");
+		for (char c = BadgeFont.TAG_BASE - 4; c < BadgeFont.TAB_BASE + BadgeArt.variants() + 4; c++) {
+			every.append(c);
+		}
+		String cleaned = (String) Hooks.clean(every.toString());
+		for (int i = 0; i < cleaned.length(); i++) {
+			assertFalse(BadgeFont.isGlyph(cleaned.charAt(i)));
+		}
+		assertEquals(ours + "A", Hooks.clean(ours + BadgeFont.glyph(1, false) + "A"), "a second glyph after ours is not ours");
+		assertEquals("§c" + "A", Hooks.clean("§c" + BadgeFont.glyph(1, false) + "A"), "other codes don't count");
+		assertEquals("A" + ours + "B", Hooks.clean(BadgeFont.glyph(1, true) + "A" + ours + BadgeFont.glyph(1, true) + "B"));
+		Agent.stop("test");
+		String typed = "x" + BadgeFont.glyph(0, false);
+		assertSame(typed, Hooks.clean(typed), "agent stopped: text is left alone");
 	}
 
 	@Test

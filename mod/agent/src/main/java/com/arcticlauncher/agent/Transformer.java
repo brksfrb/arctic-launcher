@@ -63,6 +63,13 @@ final class Transformer implements ClassFileTransformer {
 	private static final byte[] PROFILE_BYTES = ascii(GAME_PROFILE);
 	private static final byte[] FONT_BYTES = ascii("textures/font/unicode_page_");
 	private static final byte[] ASSETS_ROOT_BYTES = ascii(".mcassetsroot");
+	/** Names the 1.16+ string decomposer calls ({@code Character.isHighSurrogate} and friends). */
+	private static final byte[] HIGH_SURROGATE_BYTES = ascii("isHighSurrogate");
+	private static final byte[] LOW_SURROGATE_BYTES = ascii("isLowSurrogate");
+	private static final byte[] TO_CODE_POINT_BYTES = ascii("toCodePoint");
+	/** {@code sipush 167} ('§') and {@code bipush 127} in code: what the game's "may this character be typed" method compares with. */
+	private static final byte[] SIPUSH_SECTION = {0x11, 0, (byte) 167};
+	private static final byte[] BIPUSH_DEL = {0x10, 127};
 	private static final byte[] FLAT_FONT_BYTES = ascii("com/ibm/icu/text/ArabicShapingException");
 	static final String FLAT_DRAW = "(Ljava/lang/String;FFI)I";
 	/** Constant pool entries (tag 1, length, bytes) of the strings typed-text drawing has. */
@@ -100,8 +107,11 @@ final class Transformer implements ClassFileTransformer {
 						&& (contains(bytes, CURSOR_BYTES) || contains(bytes, SIGN_EDIT_BYTES));
 				boolean pack = vanillaPacks.contains(name) || contains(bytes, ASSETS_ROOT_BYTES);
 				boolean flat = !font && contains(bytes, FLAT_FONT_BYTES);
-				if (profile || font || typed || pack || flat) {
-					return game(name, bytes, profile, font, typed, pack, flat);
+				boolean decomposer = !font && !flat && contains(bytes, HIGH_SURROGATE_BYTES) && contains(bytes, LOW_SURROGATE_BYTES)
+						&& contains(bytes, TO_CODE_POINT_BYTES);
+				boolean input = !font && contains(bytes, SIPUSH_SECTION) && contains(bytes, BIPUSH_DEL);
+				if (profile || font || typed || pack || flat || decomposer || input) {
+					return game(name, bytes, profile, font, typed, pack, flat, decomposer, input);
 				}
 			}
 		} catch (Throwable t) {
@@ -149,8 +159,24 @@ final class Transformer implements ClassFileTransformer {
 
 	/** Font renderer and typed text (1.8.9-1.12.2), name → chat text call sites, vanilla pack and flat font (1.13+). */
 	byte[] game(String name, byte[] bytes, boolean profile, boolean font, boolean typed, boolean pack, boolean flat) {
+		return game(name, bytes, profile, font, typed, pack, flat, false);
+	}
+
+	byte[] game(String name, byte[] bytes, boolean profile, boolean font, boolean typed, boolean pack, boolean flat,
+			boolean decomposer) {
+		return game(name, bytes, profile, font, typed, pack, flat, decomposer, false);
+	}
+
+	byte[] game(String name, byte[] bytes, boolean profile, boolean font, boolean typed, boolean pack, boolean flat,
+			boolean decomposer, boolean input) {
 		ClassNode cn = read(bytes);
 		boolean changed = false;
+		if (input) {
+			changed |= inputFilter(name, cn);
+		}
+		if (decomposer) {
+			changed |= decomposer(name, cn);
+		}
 		if (pack) {
 			changed |= pack(name, cn);
 		}
@@ -479,6 +505,117 @@ final class Transformer implements ClassFileTransformer {
 		}
 	}
 
+	/**
+	 * 1.16+: the class every string the font draws or measures goes through ({@code StringDecomposer}:
+	 * only static methods {@code (String, ..., sink)boolean}, two or more of them with the same
+	 * game-class sink last). Their text is asked for the badge characters nobody but the agent may
+	 * add ({@link Hooks#clean}), so chat, signs, books, anvil names and the rest can't fake a badge.
+	 */
+	boolean decomposer(String name, ClassNode cn) {
+		if ((cn.access & Opcodes.ACC_INTERFACE) != 0) {
+			return false;
+		}
+		java.util.Map<String, Integer> sinks = new java.util.HashMap<String, Integer>();
+		for (MethodNode m : cn.methods) {
+			if (m.name.equals("<init>") || m.name.equals("<clinit>")) {
+				continue;
+			}
+			if ((m.access & Opcodes.ACC_STATIC) == 0) {
+				return false;
+			}
+			if (isDecomposing(m, name)) {
+				String sink = Type.getArgumentTypes(m.desc)[Type.getArgumentTypes(m.desc).length - 1].getInternalName();
+				Integer n = sinks.get(sink);
+				sinks.put(sink, n == null ? 1 : n + 1);
+			}
+		}
+		String sink = null;
+		for (java.util.Map.Entry<String, Integer> e : sinks.entrySet()) {
+			if (e.getValue() >= 2) {
+				sink = e.getKey();
+			}
+		}
+		if (sink == null) {
+			return false;
+		}
+		int n = 0;
+		for (MethodNode m : cn.methods) {
+			if (isDecomposing(m, name) && parsesCodes(m)
+					&& Type.getArgumentTypes(m.desc)[Type.getArgumentTypes(m.desc).length - 1].getInternalName().equals(sink)) {
+				m.instructions.insert(textFilter(0));
+				n++;
+			}
+		}
+		Log.info("badge: string decomposer " + name + " (" + n + " methods): badge characters in other text are dropped");
+		return n > 0;
+	}
+
+	/**
+	 * The game's "may this character be typed" method ({@code SharedConstants.isAllowedChatCharacter},
+	 * 1.8.9-1.12.2 {@code ChatAllowedCharacters.isAllowedCharacter}): a public static {@code (char)boolean}
+	 * or {@code (int)boolean} that compares with {@code §} (167) and DEL (127). Text fields, signs,
+	 * books and anvil names filter what is typed or pasted with it, so a badge character is not accepted
+	 * ({@code result & hook.test(c)}: no new branch).
+	 */
+	boolean inputFilter(String name, ClassNode cn) {
+		boolean changed = false;
+		for (MethodNode m : cn.methods) {
+			if ((m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != (Opcodes.ACC_STATIC | Opcodes.ACC_PUBLIC)
+					|| !(m.desc.equals("(C)Z") || m.desc.equals("(I)Z")) || m.instructions.size() > 60) {
+				continue;
+			}
+			boolean section = false;
+			boolean del = false;
+			for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+				if (insn instanceof org.objectweb.asm.tree.IntInsnNode) {
+					int v = ((org.objectweb.asm.tree.IntInsnNode) insn).operand;
+					section |= insn.getOpcode() == Opcodes.SIPUSH && v == 167;
+					del |= insn.getOpcode() == Opcodes.BIPUSH && v == 127;
+				}
+			}
+			if (!section || !del) {
+				continue;
+			}
+			for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+				if (insn.getOpcode() == Opcodes.IRETURN) {
+					InsnList call = new InsnList();
+					hook(call, Hooks.ALLOWED, "java/util/function/IntPredicate");
+					call.add(new VarInsnNode(Opcodes.ILOAD, 0));
+					call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/IntPredicate", "test", "(I)Z", true));
+					call.add(new InsnNode(Opcodes.IAND));
+					m.instructions.insertBefore(insn, call);
+				}
+			}
+			changed = true;
+			once("badge: " + name + "." + m.name + " (typed and pasted badge characters are not accepted)");
+		}
+		return changed;
+	}
+
+	/**
+	 * Whether a method reads {@code §} formatting codes ({@code iterateFormatted}). Text is reordered
+	 * by one such pass and drawn by a second one without codes ({@code iterate}), where the agent's
+	 * own glyph has no {@code §f} in front any more: only the first sees text as it was written.
+	 */
+	static boolean parsesCodes(MethodNode m) {
+		for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+			if (insn.getOpcode() == Opcodes.SIPUSH && ((org.objectweb.asm.tree.IntInsnNode) insn).operand == 167) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static boolean isDecomposing(MethodNode m, String owner) {
+		if ((m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != Opcodes.ACC_STATIC
+				|| !m.desc.startsWith("(Ljava/lang/String;") || Type.getReturnType(m.desc) != Type.BOOLEAN_TYPE) {
+			return false;
+		}
+		Type[] args = Type.getArgumentTypes(m.desc);
+		Type last = args[args.length - 1];
+		return args.length >= 2 && gameType(last) && !last.getInternalName().equals(owner);
+	}
+
 	/** 1.13-1.15 font (draws {@code (String, float, float, int)}): its public string methods get {@code text = flat(text)}. */
 	boolean flatFont(String name, ClassNode cn) {
 		boolean draws = false;
@@ -551,13 +688,22 @@ final class Transformer implements ClassFileTransformer {
 
 	/** At a method's start: text = hook.apply(text). */
 	static InsnList textFilter() {
+		return textFilter(Hooks.TEXT, 1);
+	}
+
+	/** At a static method's start: text (its first argument, local 0) = clean(text). */
+	static InsnList textFilter(int slot) {
+		return textFilter(Hooks.CLEAN, slot);
+	}
+
+	private static InsnList textFilter(String key, int slot) {
 		InsnList call = new InsnList();
-		hook(call, Hooks.TEXT, "java/util/function/Function");
-		call.add(new VarInsnNode(Opcodes.ALOAD, 1));
+		hook(call, key, "java/util/function/Function");
+		call.add(new VarInsnNode(Opcodes.ALOAD, slot));
 		call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/Function", "apply",
 				"(Ljava/lang/Object;)Ljava/lang/Object;", true));
 		call.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/lang/String"));
-		call.add(new VarInsnNode(Opcodes.ASTORE, 1));
+		call.add(new VarInsnNode(Opcodes.ASTORE, slot));
 		return call;
 	}
 

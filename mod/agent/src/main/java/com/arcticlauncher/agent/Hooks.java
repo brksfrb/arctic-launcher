@@ -41,6 +41,10 @@ final class Hooks {
 	static final String DRAW = "arctic.agent.hook.draw";
 	/** 1.8.9-1.12.2 font renderer width: width → width. */
 	static final String WIDTH = "arctic.agent.hook.width";
+	/** 1.16+ string decomposer (every string the font draws or measures): string → string without badge characters not made by the agent. */
+	static final String CLEAN = "arctic.agent.hook.clean";
+	/** The game's "may this character be typed or pasted" check (all versions): code point → whether the badge allows it. */
+	static final String ALLOWED = "arctic.agent.hook.allowed";
 	/** 1.13-1.15 font: string → string (the name's colour after the badge). */
 	static final String FLAT = "arctic.agent.hook.flat";
 	/** The vanilla resource pack's stream (1.13-1.19.2): (stream, location) → stream. */
@@ -202,6 +206,18 @@ final class Hooks {
 			@Override
 			public int applyAsInt(int width) {
 				return h.width(width);
+			}
+		});
+		p.put(CLEAN, new Function<Object, Object>() {
+			@Override
+			public Object apply(Object text) {
+				return clean(text);
+			}
+		});
+		p.put(ALLOWED, new java.util.function.IntPredicate() {
+			@Override
+			public boolean test(int c) {
+				return allowed(c);
 			}
 		});
 		p.put(FLAT, new Function<Object, Object>() {
@@ -451,10 +467,56 @@ final class Hooks {
 	}
 
 	/**
+	 * Text that anyone else could have written (chat, signs, books, anvil names, MOTDs, team and
+	 * scoreboard names, a name with odd characters) must not show the Arctic badge: the badge glyphs
+	 * are private-use characters of the shared font, so every string the game's font draws or
+	 * measures goes through here first. A glyph stays only right after {@code §f}, which is how
+	 * {@link BadgeFont#prefix} (the only thing that adds one) writes it, and the game never lets a
+	 * player type or paste {@code §}; every other badge character is dropped. The same string is
+	 * returned when there is nothing to drop (no allocation per frame).
+	 */
+	static Object clean(Object text) {
+		if (!(text instanceof String) || !Agent.active()) {
+			return text;
+		}
+		try {
+			String s = (String) text;
+			int n = s.length();
+			int i = 0;
+			while (i < n && !BadgeFont.isGlyph(s.charAt(i))) {
+				i++;
+			}
+			if (i == n) {
+				return text;
+			}
+			StringBuilder out = null;
+			for (; i < n; i++) {
+				char c = s.charAt(i);
+				if (BadgeFont.isGlyph(c) && !(i >= 2 && s.charAt(i - 2) == '§' && Character.toLowerCase(s.charAt(i - 1)) == 'f')) {
+					if (out == null) {
+						out = new StringBuilder(n).append(s, 0, i);
+					}
+				} else if (out != null) {
+					out.append(c);
+				}
+			}
+			return out == null ? text : out.toString();
+		} catch (Throwable t) {
+			return text;
+		}
+	}
+
+	/** Whether a typed or pasted character is accepted: not one of the badge's (when the agent is on). */
+	static boolean allowed(int c) {
+		return c > 0xffff || !BadgeFont.isGlyph((char) c) || !Agent.active();
+	}
+
+	/**
 	 * 1.13-1.15 flat text resets to the drawing colour at {@code §r}, which would also wipe a team
 	 * colour given before the name: the reset after a badge becomes the codes in force before it.
 	 */
 	static Object flat(Object text) {
+		text = clean(text);
 		if (!(text instanceof String)) {
 			return text;
 		}
@@ -513,6 +575,7 @@ final class Hooks {
 
 	/** 1.8.9-1.12.2: a string about to be measured or drawn; notes the badge if it's an Arctic player's name. */
 	Object text(Object text) {
+		text = clean(text);
 		if (!onRenderThread()) {
 			return text;
 		}
