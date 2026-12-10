@@ -13,6 +13,8 @@ import java.util.Locale;
 public final class ChatLog {
 	/** Lines kept; the oldest go first. */
 	public static final int MAX = 50_000;
+	static final int MAX_LINE = 4096;
+	static final int MAX_CHARS = 4 * 1024 * 1024;
 
 	/** One line: when, on which server, and what it said. */
 	public static final class Line {
@@ -27,11 +29,16 @@ public final class ChatLog {
 			this.text = text;
 			this.lower = text.toLowerCase(Locale.ROOT);
 		}
+
+		int chars() {
+			return text.length() + lower.length() + server.length();
+		}
 	}
 
 	private final Line[] ring = new Line[MAX];
 	private int start;
 	private int size;
+	private int chars;
 	private long added;
 
 	/** Add a line (formatting codes are taken out; empty lines are skipped). */
@@ -39,18 +46,20 @@ public final class ChatLog {
 		if (text == null) {
 			return;
 		}
-		String plain = strip(text).trim();
+		String plain = strip(cap(text)).trim();
 		if (plain.isEmpty()) {
 			return;
 		}
-		Line line = new Line(System.currentTimeMillis(), server == null ? "" : server, plain);
-		if (size < MAX) {
-			ring[(start + size) % MAX] = line;
-			size++;
-		} else {
-			ring[start] = line;
+		Line line = new Line(System.currentTimeMillis(), server == null ? "" : cap(server), plain);
+		chars += line.chars();
+		while (size == MAX || chars > MAX_CHARS) {
+			chars -= ring[start].chars();
+			ring[start] = null;
 			start = (start + 1) % MAX;
+			size--;
 		}
+		ring[(start + size) % MAX] = line;
+		size++;
 		added++;
 	}
 
@@ -67,6 +76,7 @@ public final class ChatLog {
 		java.util.Arrays.fill(ring, null);
 		start = 0;
 		size = 0;
+		chars = 0;
 		added++;
 	}
 
@@ -140,6 +150,13 @@ public final class ChatLog {
 			}
 			return false;
 		}
+	}
+
+	/** Bound retained text without cutting a UTF-16 surrogate pair in half. */
+	public static String cap(String text) {
+		if (text.length() <= MAX_LINE) return text;
+		int end = Character.isHighSurrogate(text.charAt(MAX_LINE - 1)) ? MAX_LINE - 1 : MAX_LINE;
+		return text.substring(0, end);
 	}
 
 	/** Without the game's formatting codes (a section sign and the character after it). */
