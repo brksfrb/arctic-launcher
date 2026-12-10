@@ -96,10 +96,99 @@ fn numbered_copy_of(name: &str) -> Option<&str> {
         .then_some(base)
 }
 
+/// A file's size and the SHA-1 of its bytes.
+type SizeAndDigest = (u64, [u8; 20]);
+
+/// A file's size and the SHA-1 of its bytes, read once and never held in memory whole.
+fn size_and_digest(path: &Path) -> Option<SizeAndDigest> {
+    use sha1::{Digest, Sha1};
+    use std::io::Read;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut hasher = Sha1::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    let mut size = 0u64;
+    loop {
+        let read = file.read(&mut chunk).ok()?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&chunk[..read]);
+        size += read as u64;
+    }
+    Some((size, hasher.finalize().into()))
+}
+
+/// Gives `copy` the name `plain` only if nothing has that name (a hard link never replaces a
+/// file, a rename would): another thread may have put a file there meanwhile.
+fn take_free_name(copy: &Path, plain: &Path) -> std::io::Result<()> {
+    match std::fs::hard_link(copy, plain) {
+        Ok(()) => std::fs::remove_file(copy),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+        // A file system without hard links (exFAT): the name was free a moment ago.
+        Err(_) if !plain.exists() => std::fs::rename(copy, plain),
+        Err(e) => Err(e),
+    }
+}
+
+/// Folders being tidied right now, so two starts never work on one at once.
+static TIDYING: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// [`tidy_numbered_copies`] on a thread of its own, when there is something to tidy.
+///
+/// It reads every piled-up copy, and a folder old launchers used for weeks holds hundreds of
+/// them, each one also looked at by a virus scanner as it is opened: done before the start it
+/// held Play for 20 seconds (464 copies) under a label of the step before it. Nothing a start
+/// does depends on it, since loaders never look at `.disabled` files.
+pub fn tidy_numbered_copies_later(game_dir: &Path) {
+    let mods_dir = game_dir.join("mods");
+    let any = std::fs::read_dir(&mods_dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| numbered_copy_of(&e.file_name().to_string_lossy()).is_some())
+    });
+    if !any {
+        return;
+    }
+    let game_dir = game_dir.to_path_buf();
+    {
+        let mut tidying = TIDYING.lock().unwrap_or_else(|e| e.into_inner());
+        if tidying.contains(&game_dir) {
+            return;
+        }
+        tidying.push(game_dir.clone());
+    }
+    let work = move || {
+        let started = std::time::Instant::now();
+        if let Err(e) = tidy_numbered_copies(&game_dir) {
+            log::warn!("tidying disabled jar copies failed: {e}");
+        }
+        let took = started.elapsed();
+        if took >= std::time::Duration::from_millis(500) {
+            log::info!(
+                "tidying disabled jar copies took {} ms (in the background, the start did not wait for it)",
+                took.as_millis()
+            );
+        }
+        TIDYING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|dir| dir != &game_dir);
+    };
+    if let Err(e) = std::thread::Builder::new()
+        .name("tidy-disabled-jars".into())
+        .spawn(work)
+    {
+        log::warn!("tidying disabled jar copies not started: {e}");
+    }
+}
+
 /// Settles the numbered `.jar.N.disabled` piles old launchers left: a copy with exactly the
 /// same bytes as the plain `.jar.disabled` is a provable duplicate and is deleted; one that
 /// differs (or has no plain copy to compare with) is moved to [`backup_dir`], never deleted.
 /// Returns (deleted duplicates, moved to the backup).
+///
+/// Each file is read once at most: the plain copy once for all of its numbered ones, and a
+/// numbered one only when its size is the plain one's (another size is another file).
 ///
 /// Purely cosmetic, so it never fails a start: an entry that can't be handled (a file locked by
 /// Windows or an antivirus) is logged and left for the next start.
@@ -119,18 +208,32 @@ pub fn tidy_numbered_copies(game_dir: &Path) -> Result<(usize, usize)> {
         .collect();
     numbered.sort();
     let (mut deleted, mut moved) = (0, 0);
+    // The plain copy of the base being worked on (the list is sorted by base), read once.
+    let mut plain_of: Option<(String, Option<SizeAndDigest>)> = None;
     for (base, name) in numbered {
         let copy = mods_dir.join(&name);
         let plain = mods_dir.join(format!("{base}.disabled"));
-        if plain.is_file() && same_content(&plain, &copy) {
+        if !plain.exists() {
+            // Nothing to compare with: the first one becomes the plain copy.
+            if let Err(e) = take_free_name(&copy, &plain).at(&plain) {
+                log::warn!("disabled jar copy left as is: {e}");
+            }
+            plain_of = None;
+            continue;
+        }
+        if plain_of.as_ref().is_none_or(|(known, _)| *known != base) {
+            let read = plain.is_file().then(|| size_and_digest(&plain)).flatten();
+            plain_of = Some((base.clone(), read));
+        }
+        let plain_read = plain_of.as_ref().and_then(|(_, read)| *read);
+        let same = plain_read.is_some_and(|(size, digest)| {
+            std::fs::metadata(&copy).is_ok_and(|meta| meta.len() == size)
+                && size_and_digest(&copy) == Some((size, digest))
+        });
+        if same {
             match std::fs::remove_file(&copy).at(&copy) {
                 Ok(()) => deleted += 1,
                 Err(e) => log::warn!("disabled jar copy left as is: {e}"),
-            }
-        } else if !plain.exists() {
-            // Nothing to compare with: the first one becomes the plain copy.
-            if let Err(e) = std::fs::rename(&copy, &plain).at(&plain) {
-                log::warn!("disabled jar copy left as is: {e}");
             }
         } else {
             match back_up(game_dir, &copy) {
@@ -184,10 +287,6 @@ pub fn disable_user_mods(game_dir: &Path) -> Result<Vec<String>> {
             put_aside.len(),
             put_aside.join(", ")
         );
-    }
-    // Cosmetic: a failure here must never stop the launch.
-    if let Err(e) = tidy_numbered_copies(game_dir) {
-        log::warn!("tidying disabled jar copies failed: {e}");
     }
     Ok(put_aside)
 }
@@ -300,6 +399,68 @@ mod tests {
         assert_eq!(disable_user_mods(game.path()).unwrap(), ["player-mod.jar"]);
         assert!(mods.join("fabric-api-base-0.4.jar").is_file());
         assert!(is_launcher_file(game.path(), "fabric-api-base-0.4.jar"));
+    }
+
+    #[test]
+    fn a_start_does_not_wait_for_the_pile_and_it_is_settled_in_the_background() {
+        let game = tempfile::tempdir().unwrap();
+        let mods = game.path().join("mods");
+        jar(&mods, "fabric-api-base-0.4.jar.disabled", "module");
+        for n in 2..=40 {
+            jar(
+                &mods,
+                &format!("fabric-api-base-0.4.jar.{n}.disabled"),
+                "module",
+            );
+        }
+        jar(&mods, "fabric-api-base-0.4.jar.41.disabled", "different");
+        let numbered = || {
+            std::fs::read_dir(&mods)
+                .unwrap()
+                .flatten()
+                .filter(|e| numbered_copy_of(&e.file_name().to_string_lossy()).is_some())
+                .count()
+        };
+        // What a start runs before the game: the pile is not its business.
+        assert!(disable_user_mods(game.path()).unwrap().is_empty());
+        assert_eq!(numbered(), 40);
+        tidy_numbered_copies_later(game.path());
+        // A second request while the first is at work is fine.
+        tidy_numbered_copies_later(game.path());
+        let waited = std::time::Instant::now();
+        while numbered() > 0 && waited.elapsed().as_secs() < 20 {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(numbered(), 0);
+        assert_eq!(
+            std::fs::read_to_string(mods.join("fabric-api-base-0.4.jar.disabled")).unwrap(),
+            "module"
+        );
+        assert_eq!(
+            std::fs::read_to_string(
+                backup_dir(game.path()).join("fabric-api-base-0.4.jar.41.disabled")
+            )
+            .unwrap(),
+            "different"
+        );
+    }
+
+    #[test]
+    fn a_numbered_copy_never_takes_a_name_that_is_in_use() {
+        let dir = tempfile::tempdir().unwrap();
+        let (copy, plain) = (
+            dir.path().join("a.jar.2.disabled"),
+            dir.path().join("a.jar.disabled"),
+        );
+        std::fs::write(&copy, "copy").unwrap();
+        std::fs::write(&plain, "already here").unwrap();
+        assert!(take_free_name(&copy, &plain).is_err());
+        assert_eq!(std::fs::read_to_string(&plain).unwrap(), "already here");
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "copy");
+        std::fs::remove_file(&plain).unwrap();
+        take_free_name(&copy, &plain).unwrap();
+        assert_eq!(std::fs::read_to_string(&plain).unwrap(), "copy");
+        assert!(!copy.exists());
     }
 
     #[test]

@@ -1090,6 +1090,8 @@ impl LoaderSide<'_> {
         // The built-in Arctic instance runs no mods of the player's: they stay, set aside.
         if req.instance.is_default() {
             crate::mods::builtin::disable_user_mods(game_dir)?;
+            // The piles older launchers left are settled without holding this start.
+            crate::mods::builtin::tidy_numbered_copies_later(game_dir);
         }
         arctic_mod::sync_cached(
             &game_dir.join("mods"),
