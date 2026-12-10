@@ -156,6 +156,16 @@ final class Looks {
 		return slot.look;
 	}
 
+	/** Asks the server about a player again now (its answer is old news: the player has checked in since). */
+	void refresh(UUID player) {
+		if (player == null) {
+			return;
+		}
+		Slot slot = slot(player);
+		slot.expires = 0;
+		request(player, slot);
+	}
+
 	/** Whether requests are paused after the Arctic server failed. */
 	boolean backingOff() {
 		return clock.now() < backoffUntil;

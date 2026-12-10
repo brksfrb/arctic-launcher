@@ -35,9 +35,7 @@ pub fn flags(
     looks: bool,
     account: Option<Account<'_>>,
 ) -> Vec<String> {
-    let mods = game_dir.join("mods");
-    if mods.join(crate::arctic_mod::FILE_NAME).is_file() || crate::mods::polarium::installed(&mods)
-    {
+    if client_installed(game_dir) {
         return Vec::new();
     }
     let path = match ensure(cache) {
@@ -70,6 +68,12 @@ pub fn flags(
     } else {
         vec![format!("-javaagent:{path}={}", options.join(","))]
     }
+}
+
+/// Whether the Arctic Client or Polarium is in the game's mods folder (the agent stays out then).
+pub fn client_installed(game_dir: &Path) -> bool {
+    let mods = game_dir.join("mods");
+    mods.join(crate::arctic_mod::FILE_NAME).is_file() || crate::mods::polarium::installed(&mods)
 }
 
 /// The account's UUID (32 lowercase hex digits) and name, when both are what Minecraft allows (they

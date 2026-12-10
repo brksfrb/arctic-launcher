@@ -48,7 +48,10 @@ public final class Agent {
 		}
 		Looks looks = new Looks(new Looks.HttpSource(options.server), Looks.SYSTEM_CLOCK);
 		LocalTextures local = LocalTextures.needed() ? LocalTextures.start(options.server, looks) : null;
-		Hooks.install(new Hooks(looks, options.server, local, options.self, options.name));
+		Hooks hooks = new Hooks(looks, options.server, local, options.self, options.name);
+		Hooks.install(hooks);
+		Presence.start(new Presence(hooks, new File(System.getProperty("user.dir", "."), "config"), options.server,
+				Presence.http(options.server), Looks.SYSTEM_CLOCK), options.self != null);
 		instrumentation.addTransformer(new Transformer(), false);
 		Log.info("Arctic skins, capes and badge on (" + options.server + ")");
 	}
