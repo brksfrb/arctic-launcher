@@ -24,12 +24,15 @@ import java.util.function.BiConsumer;
  * again.
  *
  * <p>Known limits of drawing the badge as a character of a shared font: (1) the glyphs are
- * private-use characters, so anyone can make an Arctic badge show by typing or pasting U+F3A0-F3B1
- * or U+F3C0-F3D1 into chat, a sign or a book (cosmetic and local: the badge is only a picture on
- * the viewer's screen), and a server resource pack that defines the same characters is overridden
- * by ours (they are listed first). A dedicated font id would avoid both, but the name is made into
- * text by the game's own call ({@code Component.literal(name)}), which cannot carry a style without
- * rewriting every call site. (2) 1.13-1.15 with "Force Unicode Font" on: the game drops every
+ * private-use characters, so a player typing or pasting U+F3A0-F3B1 or U+F3C0-F3D1 would make a
+ * badge show. Every string the font draws or measures therefore goes through {@link Hooks#clean}
+ * first (1.16+: the string decomposer; 1.13-1.15: the flat font's entry points; 1.8.9-1.12.2: the
+ * font renderer, which draws no glyphs but is cleaned the same way), which drops a badge character
+ * unless it follows {@code §f}, as {@link #prefix} writes it and as no player can type. A server
+ * resource pack that defines the same characters is overridden by ours (they are listed first). A
+ * dedicated font id would be stricter, but the name is made into text by the game's own call
+ * ({@code Component.literal(name)}), which cannot carry a style without rewriting every call site.
+ * (2) 1.13-1.15 with "Force Unicode Font" on: the game drops every
  * provider but the legacy unicode ones from the default font, so no badge is added then
  * ({@link #unicodeForced}).
  */

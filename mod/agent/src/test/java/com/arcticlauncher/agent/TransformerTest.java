@@ -254,6 +254,60 @@ class TransformerTest {
 	}
 
 	@Test
+	void theStringDecomposerDropsBadgeCharactersNobodyAddedButOurs() throws Exception {
+		byte[] out = transformer.transform(null, "net/minecraft/fake/StringDecomposer", null, null,
+				TestSupport.classBytes(net.minecraft.fake.StringDecomposer.class));
+		assertNotNull(out, "found by its shape: static (String, ..., sink) methods");
+		Class<?> c = TestSupport.define(net.minecraft.fake.StringDecomposer.class.getName(), out);
+		Class<?> sinkType = Class.forName(net.minecraft.fake.StringDecomposer.Sink.class.getName(), true, c.getClassLoader());
+		net.minecraft.fake.StringDecomposer.Collect sink = new net.minecraft.fake.StringDecomposer.Collect();
+		String ours = BadgeFont.prefix(1, true);
+		c.getMethod("iterate", String.class, sinkType).invoke(null, "a" + BadgeFont.glyph(2, false) + "b", sink);
+		assertEquals("a" + BadgeFont.glyph(2, false) + "b", sink.text.toString(),
+				"the pass without § codes sees text already reordered (our glyph has lost its §f): left alone");
+		net.minecraft.fake.StringDecomposer.Collect formatted = new net.minecraft.fake.StringDecomposer.Collect();
+		c.getMethod("iterateFormatted", String.class, int.class, sinkType).invoke(null,
+				ours + "N" + BadgeFont.glyph(1, true) + "x" + BadgeFont.glyph(2, false), 0, formatted);
+		assertEquals(BadgeFont.glyph(1, true) + "Nx", formatted.text.toString(),
+				"§ codes are read, the agent's badge stays, typed ones go");
+		assertEquals("x", c.getMethod("other", String.class).invoke(null, "x"), "not a decomposing method: untouched");
+		Agent.stop("test");
+		net.minecraft.fake.StringDecomposer.Collect off = new net.minecraft.fake.StringDecomposer.Collect();
+		c.getMethod("iterateFormatted", String.class, int.class, sinkType).invoke(null, "a" + BadgeFont.glyph(2, false), 0, off);
+		assertEquals("a" + BadgeFont.glyph(2, false), off.text.toString());
+	}
+
+	@Test
+	void typedAndPastedBadgeCharactersAreNotAccepted() throws Exception {
+		byte[] out = transformer.transform(null, "net/minecraft/fake/ChatChars", null, null,
+				TestSupport.classBytes(net.minecraft.fake.ChatChars.class));
+		assertNotNull(out);
+		Class<?> c = TestSupport.define(net.minecraft.fake.ChatChars.class.getName(), out);
+		java.lang.reflect.Method allowed = c.getMethod("isAllowedChatCharacter", char.class);
+		assertEquals(true, allowed.invoke(null, 'a'));
+		assertEquals(true, allowed.invoke(null, '\uf3ff'), "other private-use characters (server icon fonts) still typable");
+		assertEquals(false, allowed.invoke(null, '§'), "the game's own rule is kept");
+		assertEquals(false, allowed.invoke(null, BadgeFont.glyph(0, false)));
+		assertEquals(false, allowed.invoke(null, BadgeFont.glyph(5, true)));
+		assertEquals(true, c.getMethod("unrelated", char.class).invoke(null, BadgeFont.glyph(0, false)), "other methods untouched");
+		Agent.stop("test");
+		assertEquals(true, allowed.invoke(null, BadgeFont.glyph(0, false)), "agent stopped: as the game");
+	}
+
+	@Test
+	void theOldFontRendererDropsTypedBadgeCharactersToo() throws Exception {
+		hooks.legacy = new FakeLegacy();
+		byte[] out = transformer.transform(null, "net/minecraft/fake/FontRenderer", null, null, TestSupport.classBytes(FontRenderer.class));
+		Class<?> c = TestSupport.define(FontRenderer.class.getName(), out);
+		Object font = c.getConstructor().newInstance();
+		TestSupport.onThread("Render thread", () -> {
+			c.getMethod("drawString", String.class, float.class, float.class, int.class, boolean.class).invoke(font, "hi " + BadgeFont.glyph(0, false), 0f, 0f, -1, false);
+			return null;
+		});
+		assertEquals("hi ", c.getField("lastDrawn").get(font));
+	}
+
+	@Test
 	void theFlatFontKeepsTheTeamColourAfterTheBadge() throws Exception {
 		byte[] out = transformer.transform(null, "net/minecraft/fake/FlatFont", null, null,
 				TestSupport.classBytes(net.minecraft.fake.FlatFont.class));
