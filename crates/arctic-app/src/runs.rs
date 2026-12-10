@@ -1264,6 +1264,7 @@ mod tests {
         use arctic_core::net::sha1_file;
         use arctic_core::versions::{VersionEntry, VersionKind};
         use std::fs;
+        use std::io::Write;
         use std::os::unix::fs::PermissionsExt;
 
         // Prepare from cached vanilla metadata and use a local stand-in for Java. It waits
@@ -1277,11 +1278,18 @@ mod tests {
         let index = indexes.join("profile-test.json");
         let java = dirs.root().join("test-java");
         let url = "http://127.0.0.1:1/unused";
-        let jar_data = b"test jar";
         let index_data = br#"{"objects":{}}"#;
         fs::create_dir_all(&indexes).unwrap();
         fs::create_dir_all(&version_dir).unwrap();
-        fs::write(&jar, jar_data).unwrap();
+        let mut archive = zip::ZipWriter::new(fs::File::create(&jar).unwrap());
+        archive
+            .start_file(
+                "META-INF/MANIFEST.MF",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+        archive.write_all(b"Manifest-Version: 1.0\r\n\r\n").unwrap();
+        let jar_size = archive.finish().unwrap().metadata().unwrap().len();
         fs::write(&index, index_data).unwrap();
         fs::write(
             &metadata,
@@ -1294,7 +1302,7 @@ mod tests {
                     "sha1": sha1_file(&index).unwrap(), "size": index_data.len()
                 },
                 "downloads": {
-                    "client": {"url": url, "sha1": sha1_file(&jar).unwrap(), "size": jar_data.len()}
+                    "client": {"url": url, "sha1": sha1_file(&jar).unwrap(), "size": jar_size}
                 },
                 "libraries": []
             })

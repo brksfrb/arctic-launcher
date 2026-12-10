@@ -50,11 +50,11 @@ fn https_url(url: &str) -> bool {
 fn open_discord_login(url: &str) -> Result<()> {
     if !https_url(url) {
         return Err(arctic_core::Error::Other(
-            "Invalid Discord login URL".into(),
+            t!("tasks.invalid_discord_login_url").into(),
         ));
     }
     open::that_detached(url)
-        .map_err(|e| arctic_core::Error::Other(format!("Could not open Discord login: {e}")))
+        .map_err(|e| arctic_core::Error::Other(tf!("tasks.could_not_open_discord_login", e = e)))
 }
 
 impl Tasks {
