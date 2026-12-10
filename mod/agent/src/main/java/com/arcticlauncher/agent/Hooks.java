@@ -43,6 +43,10 @@ final class Hooks {
 	static final String WIDTH = "arctic.agent.hook.width";
 	/** 1.16+ string decomposer (every string the font draws or measures): string → string without badge characters not made by the agent. */
 	static final String CLEAN = "arctic.agent.hook.clean";
+	/** Like {@link #CLEAN} but keeps every index valid: a dropped glyph becomes a space (for code that walks the string by index). */
+	static final String CLEAN_SAME = "arctic.agent.hook.clean.same";
+	/** Forge's cached {@code Player.displayname}: (cached component or null, player) → the cache, or null when it was made before the badge state was known. */
+	static final String DISPLAY = "arctic.agent.hook.displayname";
 	/** The game's "may this character be typed or pasted" check (all versions): code point → whether the badge allows it. */
 	static final String ALLOWED = "arctic.agent.hook.allowed";
 	/** 1.13-1.15 font: string → string (the name's colour after the badge). */
@@ -212,6 +216,18 @@ final class Hooks {
 			@Override
 			public Object apply(Object text) {
 				return clean(text);
+			}
+		});
+		p.put(CLEAN_SAME, new Function<Object, Object>() {
+			@Override
+			public Object apply(Object text) {
+				return scrub(text, true);
+			}
+		});
+		p.put(DISPLAY, new BiFunction<Object, Object, Object>() {
+			@Override
+			public Object apply(Object cached, Object player) {
+				return h.displayName(cached, player);
 			}
 		});
 		p.put(ALLOWED, new java.util.function.IntPredicate() {
@@ -477,6 +493,11 @@ final class Hooks {
 	 * returned when there is nothing to drop (no allocation per frame).
 	 */
 	static Object clean(Object text) {
+		return scrub(text, false);
+	}
+
+	/** {@link #clean}; with {@code keepLength} a glyph that is not ours becomes a space instead of going, so indices into the string stay valid. */
+	static Object scrub(Object text, boolean keepLength) {
 		if (!(text instanceof String) || !Agent.active()) {
 			return text;
 		}
@@ -497,6 +518,9 @@ final class Hooks {
 					if (out == null) {
 						out = new StringBuilder(n).append(s, 0, i);
 					}
+					if (keepLength) {
+						out.append(' ');
+					}
 				} else if (out != null) {
 					out.append(c);
 				}
@@ -507,7 +531,7 @@ final class Hooks {
 		}
 	}
 
-	private static final String[] ALL = {TEXTURES, PACKED, UNPACK, NAME, NAME_TAB, TEXT, DRAW, WIDTH, CLEAN, ALLOWED, FLAT,
+	private static final String[] ALL = {TEXTURES, PACKED, UNPACK, NAME, NAME_TAB, TEXT, DRAW, WIDTH, CLEAN, CLEAN_SAME, DISPLAY, ALLOWED, FLAT,
 			PACK_STREAM, PACK_HAS, PACK_SUPPLIER, PACK_AT, PACK_LIST, EDITING};
 
 	/**
@@ -523,6 +547,82 @@ final class Hooks {
 			}
 		}
 		return true;
+	}
+
+	// ---- Forge's cached display name ------------------------------------------------------------
+
+	/** Player → whether the badge was known when its cached display name was made (render thread). */
+	private final Map<Object, Boolean> stamps = java.util.Collections.synchronizedMap(new java.util.WeakHashMap<Object, Boolean>());
+	private final ClassValue<java.lang.reflect.Field> profileFields = new ClassValue<java.lang.reflect.Field>() {
+		@Override
+		protected java.lang.reflect.Field computeValue(Class<?> c) {
+			for (Class<?> k = c; k != null && k != Object.class; k = k.getSuperclass()) {
+				for (java.lang.reflect.Field f : k.getDeclaredFields()) {
+					if (!java.lang.reflect.Modifier.isStatic(f.getModifiers()) && f.getType().getName().equals("com.mojang.authlib.GameProfile")) {
+						try {
+							f.setAccessible(true);
+							return f;
+						} catch (Throwable t) {
+							return null;
+						}
+					}
+				}
+			}
+			return null;
+		}
+	};
+
+	/**
+	 * Forge keeps {@code Player.getDisplayName()} in a field, filled once from {@code getName()} (where
+	 * the badge is added): a name made before the Arctic lookup answered stayed plain for good. Called
+	 * at the start of that method: the cache is emptied (null) when the badge became known after it
+	 * was made, so it is made again, once, through {@code getName()}. Nothing else is touched, and
+	 * the badge is only ever added in {@code getName()}, so it can't show twice.
+	 */
+	Object displayName(Object cached, Object player) {
+		try {
+			if (!Agent.active() || player == null || !onRenderThread()) {
+				return cached;
+			}
+			boolean known = badgeKnown(player);
+			Boolean stamp = stamps.get(player);
+			if (cached == null) {
+				stamps.put(player, known);
+				return null;
+			}
+			if ((stamp != null && stamp) == known) {
+				return cached;
+			}
+			stamps.put(player, known);
+			once("badge: display name made again for a player whose badge is " + (known ? "known now" : "gone"));
+			return null;
+		} catch (Throwable t) {
+			return cached;
+		}
+	}
+
+	private final Set<String> said = java.util.Collections.newSetFromMap(new ConcurrentHashMap<String, Boolean>());
+
+	private void once(String line) {
+		if (said.size() < 20 && said.add(line)) {
+			Log.info(line);
+		}
+	}
+
+	/** Whether {@link #name} would put the badge in front of this player's name now. */
+	private boolean badgeKnown(Object player) throws Exception {
+		java.lang.reflect.Field f = profileFields.get(player.getClass());
+		Object profile = f == null ? null : f.get(player);
+		if (profile == null) {
+			return false;
+		}
+		String name = Profiles.name(profile);
+		UUID id = lookupId(Profiles.id(profile), name);
+		if (id == null) {
+			return false;
+		}
+		Looks.Look look = looks.peek(id);
+		return look != null && look.arctic && font.ready();
 	}
 
 	/** Whether the text right before index {@code at} ends with the session marker. */

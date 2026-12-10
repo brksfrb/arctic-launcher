@@ -12,6 +12,7 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
@@ -176,6 +177,9 @@ final class Transformer implements ClassFileTransformer {
 		}
 		if (decomposer) {
 			changed |= decomposer(name, cn);
+		}
+		if (profile) {
+			changed |= displayName(name, cn);
 		}
 		if (pack) {
 			changed |= pack(name, cn);
@@ -529,10 +533,13 @@ final class Transformer implements ClassFileTransformer {
 				sinks.put(sink, n == null ? 1 : n + 1);
 			}
 		}
+		// The sink most methods take (ties: the smaller name), never the HashMap's order.
 		String sink = null;
+		int most = 1;
 		for (java.util.Map.Entry<String, Integer> e : sinks.entrySet()) {
-			if (e.getValue() >= 2) {
+			if (e.getValue() > most || e.getValue() == most && sink != null && e.getKey().compareTo(sink) < 0) {
 				sink = e.getKey();
+				most = e.getValue();
 			}
 		}
 		if (sink == null) {
@@ -542,7 +549,7 @@ final class Transformer implements ClassFileTransformer {
 		for (MethodNode m : cn.methods) {
 			if (isDecomposing(m, name) && parsesCodes(m)
 					&& Type.getArgumentTypes(m.desc)[Type.getArgumentTypes(m.desc).length - 1].getInternalName().equals(sink)) {
-				m.instructions.insert(textFilter(0));
+				m.instructions.insert(textFilter(Hooks.CLEAN_SAME, 0));
 				n++;
 			}
 		}
@@ -559,6 +566,7 @@ final class Transformer implements ClassFileTransformer {
 	 */
 	boolean inputFilter(String name, ClassNode cn) {
 		boolean changed = false;
+		java.util.List<MethodNode> wrapped = new java.util.ArrayList<MethodNode>();
 		for (MethodNode m : cn.methods) {
 			if ((m.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != (Opcodes.ACC_STATIC | Opcodes.ACC_PUBLIC)
 					|| !(m.desc.equals("(C)Z") || m.desc.equals("(I)Z")) || m.instructions.size() > 60) {
@@ -576,18 +584,27 @@ final class Transformer implements ClassFileTransformer {
 			if (!section || !del) {
 				continue;
 			}
-			for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-				if (insn.getOpcode() == Opcodes.IRETURN) {
-					InsnList call = new InsnList();
-					hook(call, Hooks.ALLOWED, "java/util/function/IntPredicate");
-					call.add(new VarInsnNode(Opcodes.ILOAD, 0));
-					call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/IntPredicate", "test", "(I)Z", true));
-					call.add(new InsnNode(Opcodes.IAND));
-					m.instructions.insertBefore(insn, call);
-				}
-			}
+			wrapped.add(m);
+		}
+		for (MethodNode m : wrapped) {
+			// The game's method keeps its code under another name (obfuscated stack map frames can mark
+			// the argument dead at the returns, so nothing may load it there); a new method of the old
+			// name and descriptor calls it: result & hook.test(c). No branches, so no frames.
+			MethodNode wrapper = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, m.name, m.desc, null, null);
+			m.name = m.name + "$arctic";
+			m.access = (m.access & ~(Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) | Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC;
+			wrapper.instructions.add(new VarInsnNode(Opcodes.ILOAD, 0));
+			wrapper.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, name, m.name, m.desc, (cn.access & Opcodes.ACC_INTERFACE) != 0));
+			hook(wrapper.instructions, Hooks.ALLOWED, "java/util/function/IntPredicate");
+			wrapper.instructions.add(new VarInsnNode(Opcodes.ILOAD, 0));
+			wrapper.instructions.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/IntPredicate", "test", "(I)Z", true));
+			wrapper.instructions.add(new InsnNode(Opcodes.IAND));
+			wrapper.instructions.add(new InsnNode(Opcodes.IRETURN));
+			wrapper.maxStack = 3;
+			wrapper.maxLocals = 1;
+			cn.methods.add(wrapper);
 			changed = true;
-			once("badge: " + name + "." + m.name + " (typed and pasted badge characters are not accepted)");
+			once("badge: " + name + "." + wrapper.name + " (typed and pasted badge characters are not accepted)");
 		}
 		return changed;
 	}
@@ -600,10 +617,89 @@ final class Transformer implements ClassFileTransformer {
 	static boolean parsesCodes(MethodNode m) {
 		for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
 			if (insn.getOpcode() == Opcodes.SIPUSH && ((org.objectweb.asm.tree.IntInsnNode) insn).operand == 167) {
-				return true;
+				// "c == '§'": the constant is compared, not just used.
+				AbstractInsnNode n = next(insn);
+				if (n != null && (n.getOpcode() == Opcodes.IF_ICMPNE || n.getOpcode() == Opcodes.IF_ICMPEQ)) {
+					return true;
+				}
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * Forge's cached display name: a class with a {@code GameProfile} field and a public no-argument
+	 * method that starts {@code if (this.F == null) ... this.F = ...} for a field {@code F} of its own
+	 * return type, and makes that value with another no-argument method of the class
+	 * ({@code Player.getDisplayName()}). At its start {@code this.F = hook(this.F, this)} runs: the
+	 * hook gives the cache back, or null when it is stale ({@link Hooks#displayName}). No branches.
+	 */
+	boolean displayName(String name, ClassNode cn) {
+		boolean profileField = false;
+		for (FieldNode f : cn.fields) {
+			profileField |= (f.access & Opcodes.ACC_STATIC) == 0 && f.desc.equals("L" + GAME_PROFILE + ";");
+		}
+		if (!profileField) {
+			return false;
+		}
+		boolean changed = false;
+		for (MethodNode m : cn.methods) {
+			if ((m.access & (Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != Opcodes.ACC_PUBLIC
+					|| !m.desc.startsWith("()L") || m.instructions.size() > 120) {
+				continue;
+			}
+			Type ret = Type.getReturnType(m.desc);
+			if (!gameType(ret)) {
+				continue;
+			}
+			AbstractInsnNode a = first(m);
+			AbstractInsnNode b = a == null ? null : next(a);
+			AbstractInsnNode c = b == null ? null : next(b);
+			if (!(a instanceof VarInsnNode) || a.getOpcode() != Opcodes.ALOAD || ((VarInsnNode) a).var != 0
+					|| !(b instanceof FieldInsnNode) || b.getOpcode() != Opcodes.GETFIELD || c == null || c.getOpcode() != Opcodes.IFNONNULL) {
+				continue;
+			}
+			FieldInsnNode cache = (FieldInsnNode) b;
+			if (!cache.owner.equals(name) || !cache.desc.equals(ret.getDescriptor())) {
+				continue;
+			}
+			boolean stores = false;
+			boolean makes = false;
+			for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+				if (insn.getOpcode() == Opcodes.PUTFIELD) {
+					FieldInsnNode put = (FieldInsnNode) insn;
+					stores |= put.owner.equals(name) && put.name.equals(cache.name) && put.desc.equals(cache.desc);
+				} else if (insn.getOpcode() == Opcodes.INVOKEVIRTUAL) {
+					MethodInsnNode call = (MethodInsnNode) insn;
+					makes |= call.owner.equals(name) && call.desc.equals(m.desc) && !call.name.equals(m.name);
+				}
+			}
+			if (!stores || !makes) {
+				continue;
+			}
+			InsnList call = new InsnList();
+			call.add(new VarInsnNode(Opcodes.ALOAD, 0));
+			hook(call, Hooks.DISPLAY, "java/util/function/BiFunction");
+			call.add(new VarInsnNode(Opcodes.ALOAD, 0));
+			call.add(new FieldInsnNode(Opcodes.GETFIELD, cache.owner, cache.name, cache.desc));
+			call.add(new VarInsnNode(Opcodes.ALOAD, 0));
+			call.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/function/BiFunction", "apply",
+					"(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;", true));
+			call.add(new TypeInsnNode(Opcodes.CHECKCAST, ret.getInternalName()));
+			call.add(new FieldInsnNode(Opcodes.PUTFIELD, cache.owner, cache.name, cache.desc));
+			m.instructions.insert(call);
+			changed = true;
+			once("badge: " + name + "." + m.name + " (the cached display name is made again when the badge becomes known)");
+		}
+		return changed;
+	}
+
+	private static AbstractInsnNode first(MethodNode m) {
+		AbstractInsnNode n = m.instructions.getFirst();
+		while (n != null && n.getOpcode() < 0) {
+			n = n.getNext();
+		}
+		return n;
 	}
 
 	private static boolean isDecomposing(MethodNode m, String owner) {
@@ -691,12 +787,8 @@ final class Transformer implements ClassFileTransformer {
 		return textFilter(Hooks.TEXT, 1);
 	}
 
-	/** At a static method's start: text (its first argument, local 0) = clean(text). */
-	static InsnList textFilter(int slot) {
-		return textFilter(Hooks.CLEAN, slot);
-	}
-
-	private static InsnList textFilter(String key, int slot) {
+	/** At a static method's start: text (its first argument, local 0) = hook(text). */
+	static InsnList textFilter(String key, int slot) {
 		InsnList call = new InsnList();
 		hook(call, key, "java/util/function/Function");
 		call.add(new VarInsnNode(Opcodes.ALOAD, slot));
@@ -708,7 +800,7 @@ final class Transformer implements ClassFileTransformer {
 	}
 
 	/** Pushes the hook object: {@code (type) System.getProperties().get(key)}. */
-	private static void hook(InsnList call, String key, String type) {
+	static void hook(InsnList call, String key, String type) {
 		call.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/System", "getProperties", "()Ljava/util/Properties;", false));
 		call.add(new LdcInsnNode(key));
 		call.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/util/Properties", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", false));
