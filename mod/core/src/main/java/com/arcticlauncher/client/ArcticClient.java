@@ -554,9 +554,18 @@ public final class ArcticClient {
 		return paletteKey(key);
 	}
 
-	/** The search shortcut (Ctrl+K unless rebound) opens the command palette. */
+	/** The search shortcut (Ctrl+K unless rebound) opens the command palette (while playing). */
 	private static boolean paletteKey(int key) {
-		if (key != Keys.SEARCH || config == null || !config.commandPalette || !platform.hasFeatures()) {
+		return paletteKey(key, PaletteKey.Over.GAME);
+	}
+
+	/**
+	 * The search shortcut (Ctrl+K unless rebound) opens the command palette, over anything the adapter
+	 * says allows it ({@link PaletteKey.Over}); true if it opened.
+	 */
+	public static boolean paletteKey(int key, PaletteKey.Over over) {
+		if (!PaletteKey.opens(key, over) || config == null || !config.commandPalette
+				|| platform == null || !platform.hasFeatures()) {
 			return false;
 		}
 		com.arcticlauncher.client.menu.CommandPalette.open();
@@ -572,7 +581,16 @@ public final class ArcticClient {
 			platform.openPage(Menus.home());
 			return true;
 		}
-		return paletteKey(key);
+		return paletteKey(key, PaletteKey.Over.SCREEN);
+	}
+
+	/** A key over the title screen (the adapter says so): the menu key and the palette. */
+	public static boolean titleKeyPressed(int key) {
+		if (key == Keys.MENU) {
+			platform.openPage(Menus.home());
+			return true;
+		}
+		return paletteKey(key, PaletteKey.Over.TITLE);
 	}
 
 	/** A key in a chest or inventory screen (action: 0 release, 1 press, 2 repeat); true if Inventory Search used it. */
