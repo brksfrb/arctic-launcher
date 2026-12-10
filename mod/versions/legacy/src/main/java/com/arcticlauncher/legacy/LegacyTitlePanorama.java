@@ -36,6 +36,11 @@ public final class LegacyTitlePanorama implements TitlePanorama.Textures {
 		return false;
 	}
 
+	@Override
+	public boolean failed(int generation) {
+		return failed == generation;
+	}
+
 	/** Vanilla's face id → the chosen panorama's, while it shows; anything else unchanged. */
 	public static Identifier remap(Identifier id) {
 		int index = id == null ? -1 : TitlePanorama.vanillaFace(id.getNamespace(), id.getPath());
@@ -60,7 +65,11 @@ public final class LegacyTitlePanorama implements TitlePanorama.Textures {
 				}
 				RenderWork.post(() -> upload(faces, generation));
 			} catch (Exception | OutOfMemoryError e) {
-				failed = generation;
+				RenderWork.post(() -> {
+					if (generation == TitlePanorama.generation()) {
+						failed = generation;
+					}
+				});
 				ArcticLegacy.LOG.warn("title panorama {}: {}", folder, e.toString());
 			}
 		}, "arctic-title-panorama");
@@ -87,6 +96,9 @@ public final class LegacyTitlePanorama implements TitlePanorama.Textures {
 		for (int i = 0; i < faces.length; i++) {
 			made[i] = new Identifier("arctic", TitlePanorama.texturePath(generation, i));
 			if (!LegacyTextures.register(made[i], faces[i])) {
+				for (int j = 0; j < i; j++) {
+					MinecraftClient.getInstance().getTextureManager().close(made[j]);
+				}
 				failed = generation;
 				return;
 			}

@@ -8,6 +8,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.resources.Identifier;
 
 /**
@@ -40,6 +41,11 @@ public final class TitlePanoramaTextures implements TitlePanorama.Textures {
 		return false;
 	}
 
+	@Override
+	public boolean failed(int generation) {
+		return failed == generation;
+	}
+
 	/** Vanilla's face (or cube) id → the chosen panorama's, while it shows; anything else unchanged. */
 	public static Identifier remap(Identifier id) {
 		if (id == null) {
@@ -54,7 +60,7 @@ public final class TitlePanoramaTextures implements TitlePanorama.Textures {
 		int index = TitlePanorama.vanillaFace(namespace, path);
 		boolean ours = index >= 0;
 		//#endif
-		if (!ours || !TitlePanorama.showing()) {
+		if (!ours || !(Compat.screen() instanceof TitleScreen) || !TitlePanorama.showing()) {
 			return id;
 		}
 		Identifier[] now = INSTANCE.ids;
@@ -68,14 +74,15 @@ public final class TitlePanoramaTextures implements TitlePanorama.Textures {
 				final NativeImage image = stack(folder);
 				RenderWork.post(() -> uploadCube(folder, image, generation));
 				//#else
-				final NativeImage[] faces = new NativeImage[PanoramaCapture.FACES];
-				for (int i = 0; i < faces.length; i++) {
-					faces[i] = read(folder, i);
-				}
+				final NativeImage[] faces = readFaces(folder);
 				RenderWork.post(() -> uploadFaces(faces, generation));
 				//#endif
 			} catch (Exception | OutOfMemoryError e) {
-				failed = generation;
+				RenderWork.post(() -> {
+					if (generation == TitlePanorama.generation()) {
+						failed = generation;
+					}
+				});
 				ArcticMod.LOG.warn("title panorama {}: {}", folder, e.toString());
 			}
 		}, "arctic-title-panorama");
@@ -101,6 +108,23 @@ public final class TitlePanoramaTextures implements TitlePanorama.Textures {
 	}
 
 	//#if MC < 1.21.6
+	private static NativeImage[] readFaces(File folder) throws IOException {
+		NativeImage[] faces = new NativeImage[PanoramaCapture.FACES];
+		try {
+			for (int i = 0; i < faces.length; i++) {
+				faces[i] = read(folder, i);
+			}
+			return faces;
+		} catch (IOException | RuntimeException | OutOfMemoryError e) {
+			for (NativeImage image : faces) {
+				if (image != null) {
+					image.close();
+				}
+			}
+			throw e;
+		}
+	}
+
 	private void uploadFaces(NativeImage[] faces, int generation) {
 		if (generation != TitlePanorama.generation()) {
 			for (NativeImage image : faces) {
@@ -112,11 +136,16 @@ public final class TitlePanoramaTextures implements TitlePanorama.Textures {
 		Identifier[] made = new Identifier[faces.length];
 		for (int i = 0; i < faces.length; i++) {
 			made[i] = Compat.id(ArcticMod.ID, TitlePanorama.texturePath(generation, i));
-			NativeImage image = faces[i];
 			try {
-				Minecraft.getInstance().getTextureManager().register(made[i], Compat.texture("Arctic title panorama " + i, image)); // i18n-ignore: a debug label
+				Minecraft.getInstance().getTextureManager().register(made[i], Compat.texture("Arctic title panorama " + i, faces[i])); // i18n-ignore: a debug label
 			} catch (RuntimeException e) {
-				image.close();
+				for (int j = 0; j < i; j++) {
+					Minecraft.getInstance().getTextureManager().release(made[j]);
+				}
+				for (int j = i; j < faces.length; j++) {
+					NativeImage image = faces[j];
+					image.close();
+				}
 				failed = generation;
 				ArcticMod.LOG.warn("title panorama face {}: {}", i, e.toString());
 				return;
@@ -152,7 +181,7 @@ public final class TitlePanoramaTextures implements TitlePanorama.Textures {
 				}
 			}
 			return out;
-		} catch (IOException | RuntimeException e) {
+		} catch (IOException | RuntimeException | OutOfMemoryError e) {
 			if (out != null) {
 				out.close();
 			}

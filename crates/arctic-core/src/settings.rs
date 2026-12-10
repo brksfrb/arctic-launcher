@@ -271,6 +271,8 @@ pub enum Backdrop {
     // "world" was saved by a test build that made the picture the default.
     #[serde(alias = "world")]
     Scenery,
+    /// A still frame of the painted arctic night.
+    Static,
     /// The active theme's background color.
     Solid,
     /// Your own Minecraft: the newest screenshot from the instance, or the
@@ -649,6 +651,7 @@ mod tests {
             ("picture", Backdrop::Picture),
             ("custom", Backdrop::Custom),
             ("solid", Backdrop::Solid),
+            ("static", Backdrop::Static),
         ] {
             let settings: Settings =
                 serde_json::from_value(serde_json::json!({ "backdrop": saved })).unwrap();

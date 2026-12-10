@@ -2,6 +2,7 @@ package com.arcticlauncher.client.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -515,7 +516,14 @@ public final class ClientConfig {
 	private static ClientConfig read(File file) {
 		try {
 			String json = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-			return GSON.fromJson(json, ClientConfig.class);
+			JsonObject saved = GSON.fromJson(json, JsonObject.class);
+			ClientConfig config = GSON.fromJson(saved, ClientConfig.class);
+			// An empty saved path used to select the menu style's own background.
+			if (config != null && !saved.has("titleBackground") && saved.has("titlePanorama")
+					&& config.titlePanorama != null && config.titlePanorama.trim().isEmpty()) {
+				config.titleBackground = Background.STYLE;
+			}
+			return config;
 		} catch (IOException e) {
 			return null;
 		} catch (RuntimeException e) {

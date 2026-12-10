@@ -389,12 +389,9 @@ impl ArcticApp {
                 controls(ui);
             }
             ui.add_space(10.0);
-            ui.scope(|ui| {
-                ui.spacing_mut().interact_size.y = widgets::BUTTON_HEIGHT;
-                ui.horizontal_wrapped(|ui| {
-                    self.panorama_export_actions(ui, pano);
-                    self.panorama_background_buttons(ui, pano);
-                });
+            widgets::field_row_wrapped(ui, |ui| {
+                self.panorama_export_actions(ui, pano);
+                self.panorama_background_buttons(ui, pano);
             });
             if let Some(video) = self.panos.videos.get(&pano.dir) {
                 ui.label(
@@ -410,85 +407,98 @@ impl ArcticApp {
         let busy = self.panos.export.is_some();
         ui.add_enabled_ui(!busy, |ui| {
             let v = &mut self.panos.video;
-            egui::Grid::new("panorama_video")
-                .num_columns(2)
-                .spacing(vec2(12.0, 6.0))
-                .show(ui, |ui| {
-                    ui.label(t!("settings.panorama_speed"));
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::DragValue::new(&mut v.dps)
-                                .range(0.1..=90.0)
-                                .speed(0.05)
-                                .fixed_decimals(1)
-                                .suffix(" °/s"),
-                        );
-                        let mut turn = arctic_panorama::cube::dps_to_secs_per_rotation(v.dps);
-                        if ui
-                            .add(
-                                egui::DragValue::new(&mut turn)
-                                    .range(4.0..=3600.0)
-                                    .speed(0.5)
-                                    .fixed_decimals(0)
-                                    .suffix(format!(" {}", t!("settings.panorama_s_per_turn"))),
-                            )
-                            .changed()
-                        {
-                            v.dps = arctic_panorama::cube::secs_per_rotation_to_dps(turn);
-                        }
-                        if ui
-                            .add_enabled(
-                                (v.dps - arctic_panorama::VANILLA_DPS).abs() > 1e-9,
-                                egui::Button::new(t!("settings.panorama_vanilla_speed")),
-                            )
-                            .clicked()
-                        {
-                            v.dps = arctic_panorama::VANILLA_DPS;
-                        }
-                    });
-                    ui.end_row();
-                    ui.label(t!("settings.panorama_size"));
-                    ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("panorama_size")
-                            .selected_text(format!("{}×{}", v.size.0, v.size.1))
-                            .show_ui(ui, |ui| {
-                                for s in SIZES {
-                                    ui.selectable_value(&mut v.size, s, format!("{}×{}", s.0, s.1));
-                                }
-                            });
-                        egui::ComboBox::from_id_salt("panorama_fps")
-                            .selected_text(tf!("settings.panorama_fps", n = v.fps))
-                            .show_ui(ui, |ui| {
-                                for f in FRAME_RATES {
-                                    ui.selectable_value(
-                                        &mut v.fps,
-                                        f,
-                                        tf!("settings.panorama_fps", n = f),
-                                    );
-                                }
-                            });
-                    });
-                    ui.end_row();
-                    ui.label(t!("settings.panorama_length"));
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut v.full_turn, t!("settings.panorama_one_turn"))
-                            .on_hover_text(t!("settings.panorama_one_turn_hint"));
-                        if !v.full_turn {
-                            ui.add(
-                                egui::DragValue::new(&mut v.seconds)
-                                    .range(1.0..=600.0)
-                                    .speed(0.5)
-                                    .fixed_decimals(0)
-                                    .suffix(" s"),
-                            );
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let label_width = [
+                t!("settings.panorama_speed"),
+                t!("settings.panorama_size"),
+                t!("settings.panorama_length"),
+            ]
+            .iter()
+            .map(|&label| {
+                ui.painter()
+                    .layout_no_wrap(label.to_owned(), font.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
+            })
+            .fold(0.0, f32::max);
+            let field_label = |ui: &mut egui::Ui, label| {
+                ui.allocate_ui_with_layout(
+                    vec2(label_width, ui.spacing().interact_size.y),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(label_width);
+                        ui.add(egui::Label::new(label).extend());
+                    },
+                );
+            };
+            widgets::field_row_wrapped(ui, |ui| {
+                field_label(ui, t!("settings.panorama_speed"));
+                ui.add(
+                    egui::DragValue::new(&mut v.dps)
+                        .range(0.1..=90.0)
+                        .speed(0.05)
+                        .fixed_decimals(1)
+                        .suffix(" °/s"),
+                );
+                let mut turn = arctic_panorama::cube::dps_to_secs_per_rotation(v.dps);
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut turn)
+                            .range(4.0..=3600.0)
+                            .speed(0.5)
+                            .fixed_decimals(0)
+                            .suffix(format!(" {}", t!("settings.panorama_s_per_turn"))),
+                    )
+                    .changed()
+                {
+                    v.dps = arctic_panorama::cube::secs_per_rotation_to_dps(turn);
+                }
+                if ui
+                    .add_enabled(
+                        (v.dps - arctic_panorama::VANILLA_DPS).abs() > 1e-9,
+                        egui::Button::new(t!("settings.panorama_vanilla_speed")),
+                    )
+                    .clicked()
+                {
+                    v.dps = arctic_panorama::VANILLA_DPS;
+                }
+            });
+            widgets::field_row_wrapped(ui, |ui| {
+                field_label(ui, t!("settings.panorama_size"));
+                egui::ComboBox::from_id_salt("panorama_size")
+                    .selected_text(format!("{}×{}", v.size.0, v.size.1))
+                    .show_ui(ui, |ui| {
+                        for s in SIZES {
+                            ui.selectable_value(&mut v.size, s, format!("{}×{}", s.0, s.1));
                         }
                     });
-                    ui.end_row();
-                    ui.label("");
-                    ui.checkbox(&mut v.blur, t!("settings.panorama_blur"))
-                        .on_hover_text(t!("settings.panorama_blur_hint"));
-                    ui.end_row();
-                });
+                egui::ComboBox::from_id_salt("panorama_fps")
+                    .selected_text(tf!("settings.panorama_fps", n = v.fps))
+                    .show_ui(ui, |ui| {
+                        for f in FRAME_RATES {
+                            ui.selectable_value(&mut v.fps, f, tf!("settings.panorama_fps", n = f));
+                        }
+                    });
+            });
+            widgets::field_row_wrapped(ui, |ui| {
+                field_label(ui, t!("settings.panorama_length"));
+                ui.checkbox(&mut v.full_turn, t!("settings.panorama_one_turn"))
+                    .on_hover_text(t!("settings.panorama_one_turn_hint"));
+                if !v.full_turn {
+                    ui.add(
+                        egui::DragValue::new(&mut v.seconds)
+                            .range(1.0..=600.0)
+                            .speed(0.5)
+                            .fixed_decimals(0)
+                            .suffix(" s"),
+                    );
+                }
+            });
+            widgets::field_row_wrapped(ui, |ui| {
+                field_label(ui, "");
+                ui.checkbox(&mut v.blur, t!("settings.panorama_blur"))
+                    .on_hover_text(t!("settings.panorama_blur_hint"));
+            });
         });
     }
 
@@ -500,6 +510,7 @@ impl ArcticApp {
             ui.add(
                 egui::ProgressBar::new(done as f32 / job.total.max(1) as f32)
                     .desired_width(220.0)
+                    .desired_height(widgets::BUTTON_HEIGHT)
                     .text(if here {
                         tf!("settings.panorama_frames", done = done, total = job.total)
                     } else {
@@ -665,6 +676,67 @@ fn thumbnail(dir: &Path) -> Result<egui::ColorImage, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn action_buttons_stay_aligned_and_inside_the_card_when_wrapped() {
+        for language in crate::i18n::LANGUAGES {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("locales")
+                .join(language.code)
+                .join("settings.json");
+            let labels: HashMap<String, String> =
+                serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let ctx = egui::Context::default();
+            crate::fonts::install_ui(&ctx);
+            crate::fonts::ensure_for(&ctx, language.name);
+            for width in [320.0, 1000.0] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(width, 300.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(raw, |ui| {
+                    let p = &theme::DEFAULT;
+                    let right = ui.max_rect().right();
+                    let rects = widgets::field_row_wrapped(ui, |ui| {
+                        [
+                            (Icon::Play, "settings.panorama_export_mp4"),
+                            (Icon::Folder, "settings.show_in_folder"),
+                            (Icon::Image, "settings.panorama_set_launcher"),
+                            (Icon::Cube, "settings.panorama_set_title"),
+                        ]
+                        .map(|(icon, key)| {
+                            widgets::button(ui, p, Some(icon), &labels[key], false).rect
+                        })
+                    })
+                    .inner;
+                    for rect in rects {
+                        assert_eq!(rect.height(), widgets::BUTTON_HEIGHT);
+                        assert!(
+                            rect.right() <= right,
+                            "{} at {width}: {rect:?}",
+                            language.code
+                        );
+                    }
+                    for pair in rects.windows(2) {
+                        if pair[1].left() > pair[0].left() {
+                            assert_eq!(
+                                pair[0].top(),
+                                pair[1].top(),
+                                "{} at {width}",
+                                language.code
+                            );
+                        } else {
+                            assert!(pair[1].top() >= pair[0].bottom());
+                        }
+                    }
+                });
+                output.textures_delta.clear();
+            }
+        }
+    }
 
     #[test]
     fn video_defaults_are_vanilla_and_loop() {

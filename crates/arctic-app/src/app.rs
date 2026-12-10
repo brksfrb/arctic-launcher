@@ -19,7 +19,7 @@ use arctic_core::auth::{Account, AccountStore};
 use arctic_core::instances::Instance;
 use arctic_core::launch::logparse::{Level, LogLine};
 use arctic_core::profiles::ProfileStore;
-use arctic_core::settings::{Settings, ThemeMode};
+use arctic_core::settings::{Backdrop, Settings, ThemeMode};
 use arctic_core::storage::DataDirs;
 use arctic_core::update::{UpdateChannel, UpdateInfo};
 use arctic_core::versions::{self, VersionManifest};
@@ -1664,7 +1664,8 @@ impl ArcticApp {
     /// Schedule the next frame for the animated backdrop. Must run inside
     /// the UI pass (repaint requests made outside it are dropped).
     fn pace_scenery(&self, ctx: &egui::Context) {
-        if !self.animated() {
+        if !self.animated() || matches!(self.settings.backdrop, Backdrop::Static | Backdrop::Solid)
+        {
             return;
         }
         // Nobody sees the scenery while the window is hidden in the tray or minimized: no frames.

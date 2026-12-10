@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.arcticlauncher.client.config.ClientConfig;
-import com.google.gson.Gson;
 import java.io.File;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -40,15 +39,22 @@ class TitlePanoramaTest {
 	}
 
 	@Test
-	void missingModeDefaultsToPanoramaAndSavedModesSurvive() {
-		Gson gson = new Gson();
-		assertEquals(TitlePanorama.Background.PANORAMA, gson.fromJson("{}", ClientConfig.class).titleBackground);
-		ClientConfig captured = gson.fromJson("{\"titlePanorama\":\"screenshots/panoramas/a\"}", ClientConfig.class);
+	void missingModeDefaultsToPanoramaAndSavedModesSurvive() throws Exception {
+		assertEquals(TitlePanorama.Background.PANORAMA, ClientConfig.load(dir.toFile()).titleBackground);
+		assertEquals(TitlePanorama.Background.PANORAMA, config("{}").titleBackground);
+		assertEquals(TitlePanorama.Background.STYLE, config("{\"titlePanorama\":\"\"}").titleBackground);
+		ClientConfig captured = config("{\"titlePanorama\":\"screenshots/panoramas/a\"}");
 		assertEquals(TitlePanorama.Background.PANORAMA, captured.titleBackground);
 		assertEquals("screenshots/panoramas/a", captured.titlePanorama);
-		ClientConfig c = new ClientConfig();
-		c.titleBackground = TitlePanorama.Background.SOLID;
-		assertEquals(c.titleBackground, gson.fromJson(gson.toJson(c), ClientConfig.class).titleBackground);
+		for (TitlePanorama.Background mode : TitlePanorama.Background.values()) {
+			ClientConfig c = config("{\"titleBackground\":\"" + mode.name() + "\",\"titlePanorama\":\"\"}");
+			assertEquals(mode, c.titleBackground);
+		}
+	}
+
+	private ClientConfig config(String json) throws Exception {
+		Files.write(dir.resolve("arctic.json"), json.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+		return ClientConfig.load(dir.toFile());
 	}
 
 	@Test

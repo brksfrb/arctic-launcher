@@ -108,6 +108,7 @@ final class ModCatalog {
 					options[0] = Lang.t("mods.panorama");
 					options[1] = Lang.t("mods.panorama_static_image");
 					options[2] = Lang.t("mods.panorama_solid_colour");
+					options[3] = Lang.t("mods.menu_style");
 					for (int i = 0; i < shown.size(); i++) {
 						options[builtIn.length + i] = shown.get(i).getName();
 					}
@@ -128,9 +129,10 @@ final class ModCatalog {
 						f.note(Lang.t("mods.panorama_background_note"));
 					}
 					f.section(Lang.t("mods.panorama_saved"));
-					if (!captures.isEmpty()) {
-						// The chosen background, else the newest capture.
-						final File video = chosen != null && TitlePanorama.complete(chosen) ? chosen : captures.get(0);
+					// The capture named below the action, which can be from a different instance.
+					final File video = chosen != null && TitlePanorama.complete(chosen)
+							? chosen : captures.isEmpty() ? null : captures.get(0);
+					if (video != null) {
 						if (TitlePanorama.launcherReachable()) {
 							f.actions(Lang.t("mods.panorama_video"), new String[] {Lang.t("mods.panorama_export")},
 									new Runnable[] {() -> TitlePanorama.exportInLauncher(video)});

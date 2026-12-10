@@ -1,10 +1,11 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+//#if MC >= 1.20.6
 import com.arcticlauncher.client.feature.TitlePanorama;
-//#if MC < 1.20.6
-import com.arcticlauncher.client.gfx.Backdrop;
+import net.minecraft.client.gui.screens.TitleScreen;
 //#endif
+import com.arcticlauncher.client.gfx.Backdrop;
 import com.arcticlauncher.mod.GfxImpl;
 import com.arcticlauncher.mod.VulkanCompat;
 //#if MC >= 1.20
@@ -17,8 +18,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * The native out-of-world panorama shares the title screen's background setting.
- * Earlier versions draw the title panorama separately (see TitleScreenMixin).
+ * Apply the title background choice to the title screen. Earlier versions draw its panorama
+ * separately (see TitleScreenMixin).
  */
 @Mixin(Screen.class)
 abstract class ScreenMixin {
@@ -58,7 +59,7 @@ abstract class ScreenMixin {
 	//#if MC >= 1.20.6
 	@Inject(method = "extractPanorama", at = @At("HEAD"), cancellable = true)
 	private void arctic$backdrop(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
-		if (!VulkanCompat.ACTIVE && TitlePanorama.renderBackdrop(new GfxImpl(g))) {
+		if (!VulkanCompat.ACTIVE && arctic$drawPanoramaBackdrop(g)) {
 			ci.cancel();
 		}
 	}
@@ -67,8 +68,19 @@ abstract class ScreenMixin {
 	private void arctic$vulkanBackdrop(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
 		// VulkanMod's menu blur needs the game's panorama to initialize the frame.
 		if (VulkanCompat.ACTIVE) {
-			TitlePanorama.renderBackdrop(new GfxImpl(g));
+			arctic$drawPanoramaBackdrop(g);
 		}
+	}
+
+	private boolean arctic$drawPanoramaBackdrop(GuiGraphicsExtractor g) {
+		if ((Object) this instanceof TitleScreen) {
+			return TitlePanorama.renderBackdrop(new GfxImpl(g));
+		}
+		if (ArcticClient.restyles()) {
+			Backdrop.render(new GfxImpl(g), ArcticClient.style());
+			return true;
+		}
+		return false;
 	}
 	//#elif MC >= 1.20
 	@Inject(method = "renderDirtBackground", at = @At("HEAD"), cancellable = true)
