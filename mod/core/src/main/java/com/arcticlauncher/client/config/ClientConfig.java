@@ -214,6 +214,7 @@ public final class ClientConfig {
 	public static final int[] MINIMAP_SIZES = {64, 96, 128};
 	public static final int[] MINIMAP_ZOOMS = {32, 64, 96, 128};
 	/** Minimap: shown size (GUI pixels), blocks across, round, turning with you, other players, coordinates under it. */
+	public String fullscreenMapKey = "key.keyboard.m";
 	public int minimapSize = 96;
 	public int minimapZoom = 64;
 	public boolean minimapRound;
@@ -581,6 +582,9 @@ public final class ClientConfig {
 			hud.clear();
 			hudChanged();
 			hudVersion = HUD_VERSION;
+		}
+		if (fullscreenMapKey == null) {
+			fullscreenMapKey = "key.keyboard.m";
 		}
 		if (zoomKey == null) {
 			zoomKey = "key.keyboard.c";

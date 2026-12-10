@@ -189,6 +189,24 @@ final class MinimapView {
 		}
 	}
 
+	int gridVersion() {
+		return gridVersion;
+	}
+
+	int gridX() {
+		return gridX0;
+	}
+
+	int gridZ() {
+		return gridZ0;
+	}
+
+	void copyTerrain(int[] pixels) {
+		for (int i = 0; i < grid.length; i++) {
+			pixels[i] = gridX0 == Integer.MIN_VALUE || grid[i] == 0 ? UNLOADED : grid[i];
+		}
+	}
+
 	/** The color of block (x, z), or 0 if it's outside the grid or not loaded. */
 	int colorAt(int x, int z) {
 		int gx = x - gridX0;

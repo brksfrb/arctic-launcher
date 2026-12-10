@@ -97,18 +97,22 @@ final class Form {
 	void toggleKey(String name, String hint, BooleanSupplier get, Consumer<Boolean> set, KeyButton.Binding key) {
 		int top = row(ROW);
 		put(new Toggle(name, hint, binding(get, set)), x, top, w - KEY_W - 6, ROW);
-		keyButton(key, top);
+		keyButton(key, top, false);
 	}
 
 	/** Just a key: its name and what it does, and the key button. */
 	void key(String name, String hint, KeyButton.Binding key) {
+		key(name, hint, key, false);
+	}
+
+	void key(String name, String hint, KeyButton.Binding key, boolean keyboardOnly) {
 		int top = row(ROW);
 		put(new Label(name, Label.Kind.TEXT), x + 4, top + 3, w - KEY_W - 10, 9);
 		put(new Label(hint, Label.Kind.MUTED), x + 4, top + 13, w - KEY_W - 10, 9);
-		keyButton(key, top);
+		keyButton(key, top, keyboardOnly);
 	}
 
-	private void keyButton(final KeyButton.Binding key, int top) {
+	private void keyButton(final KeyButton.Binding key, int top, boolean keyboardOnly) {
 		KeyButton button = put(new KeyButton(new KeyButton.Binding() {
 			@Override
 			public String get() {
@@ -120,7 +124,7 @@ final class Form {
 				key.set(k);
 				ArcticClient.saveConfig();
 			}
-		}), x + w - KEY_W, top + 3, KEY_W, ROW - 6);
+		}, keyboardOnly), x + w - KEY_W, top + 3, KEY_W, ROW - 6);
 		host.listenKeys(button);
 	}
 
