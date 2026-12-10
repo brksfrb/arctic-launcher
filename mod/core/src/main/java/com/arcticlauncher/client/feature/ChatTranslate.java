@@ -313,7 +313,7 @@ public final class ChatTranslate {
 		long wait = blockedUntil - System.currentTimeMillis();
 		if (wait > 0) {
 			// Still backing off from a rate limit: say so without asking again.
-			fail(e, new TranslationService.RateLimited("backing off", (int) ((wait + 999) / 1000)));
+			fail(e, new TranslationService.RateLimited("HTTP 429", (int) ((wait + 999) / 1000))); // i18n-ignore: internal, the user sees chat_translate_busy
 			return;
 		}
 		final TranslationService service = service(c);
