@@ -17,6 +17,9 @@ pub(super) fn mark_after_crash(
 ) -> Option<String> {
     let evidence = runtime_failure(runtime, log, game_dir, since)?;
     request(runtime, &uuid::Uuid::new_v4().to_string());
+    // Its copy is rebuilt from the runtime once that is verified.
+    #[cfg(windows)]
+    super::named_runtime::invalidate(runtime);
     Some(evidence)
 }
 
@@ -72,6 +75,10 @@ fn runtime_failure(
             .lines()
             .map_while(Result::ok)
             .find(|line| {
+                // Java's own native method that won't link: of this launch's runtime, no path needed.
+                if crash::runtime_mixed_error(line) {
+                    return true;
+                }
                 let Some(path) = crash::runtime_native_error(line) else {
                     return false;
                 };
@@ -127,6 +134,36 @@ fn normalized(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_runtime_errors_without_a_path_queue_a_repair_and_unrelated_ones_do_not() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let runtime = root.join("runtimes/java-runtime-epsilon");
+        fs::create_dir_all(&runtime).unwrap();
+        let log = root.join("game.log");
+        let started = SystemTime::now() - Duration::from_secs(1);
+        let pending = || runtime.join(".arctic-runtime-repair").exists();
+        for line in [
+            "java.lang.UnsatisfiedLinkError: 'org.lwjgl.system.JNI.callPP()'",
+            "java.lang.UnsatisfiedLinkError: 'long com.example.mod.Native.init(long)'",
+            "OpenJDK 64-Bit Server VM warning: some other warning",
+        ] {
+            fs::write(&log, line).unwrap();
+            assert!(
+                mark_after_crash(&runtime, &log, root, started).is_none(),
+                "{line}"
+            );
+            assert!(!pending());
+        }
+        let line = "Exception in thread \"main\" java.lang.UnsatisfiedLinkError: 'java.lang.Object java.lang.ref.Reference.get0()'";
+        fs::write(&log, format!("start\n{line}\n")).unwrap();
+        assert_eq!(
+            mark_after_crash(&runtime, &log, root, started).as_deref(),
+            Some(line)
+        );
+        assert!(pending());
+    }
 
     #[test]
     fn crash_report_schedules_repair_for_the_runtime_that_failed() {

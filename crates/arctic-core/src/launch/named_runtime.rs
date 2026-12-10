@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+use super::runtime_identity::Identity;
 use crate::java::{
     ensure_directory, file_metadata, is_link, is_runtime_control_file, require_directory,
 };
@@ -16,19 +17,30 @@ const STAGING: &str = ".staging-";
 
 /// Keep the existing copy until a complete replacement has been staged. The caller holds the
 /// runtime lock, so the source won't be updated and another launch can't publish at the same time.
-pub(super) fn prepare(runtime: &Path, java: &Path) -> io::Result<(PathBuf, bool)> {
+///
+/// The second value is why the copy was rebuilt, `None` when the existing one was reused.
+pub(super) fn prepare(runtime: &Path, java: &Path) -> io::Result<(PathBuf, Option<String>)> {
     #[cfg(windows)]
     let omit_system_dlls = crate::system::windows::can_use_system_ucrt();
     #[cfg(not(windows))]
     let omit_system_dlls = true;
-    prepare_mirror(runtime, java, omit_system_dlls)
+    prepare_detailed(runtime, java, omit_system_dlls)
 }
 
+#[cfg(test)]
 fn prepare_mirror(
     runtime: &Path,
     java: &Path,
     omit_system_dlls: bool,
 ) -> io::Result<(PathBuf, bool)> {
+    prepare_detailed(runtime, java, omit_system_dlls).map(|(exe, why)| (exe, why.is_some()))
+}
+
+fn prepare_detailed(
+    runtime: &Path,
+    java: &Path,
+    omit_system_dlls: bool,
+) -> io::Result<(PathBuf, Option<String>)> {
     if java.parent() != Some(runtime.join("bin").as_path()) {
         return Err(io::Error::other(
             "Java executable is outside the runtime's bin directory",
@@ -54,10 +66,13 @@ fn prepare_mirror(
     let named = parent.join(FOLDER);
     let branded = Path::new("bin").join(EXE);
     remove_control_stamps(&named);
-    match check_mirror(runtime, &named, java, &branded, omit_system_dlls) {
-        Ok(()) => return Ok((named.join(branded), false)),
-        Err(e) => log::info!("rebuilding named Java runtime {}: {e}", named.display()),
-    }
+    let why = match check_mirror(runtime, &named, java, &branded, omit_system_dlls) {
+        Ok(()) => return Ok((named.join(branded), None)),
+        Err(e) => {
+            log::info!("rebuilding named Java runtime {}: {e}", named.display());
+            e.to_string()
+        }
+    };
     let staging = tempfile::Builder::new()
         .prefix(STAGING)
         .tempdir_in(&parent)?;
@@ -84,7 +99,28 @@ fn prepare_mirror(
     if let Err(e) = staging.close() {
         log::info!("cleaning up the previous named Java runtime: {e}");
     }
-    Ok((named.join(branded), true))
+    Ok((named.join(branded), Some(why)))
+}
+
+/// Drop the named copy so the next launch builds it again (after a crash that points at the
+/// runtime's files). Best effort: a copy a running game holds stays, and is checked as usual.
+pub(super) fn invalidate(runtime: &Path) {
+    let (Some(runtimes), Some(name)) = (runtime.parent(), runtime.file_name()) else {
+        return;
+    };
+    let parent = runtimes.join(".named").join(name);
+    let named = parent.join(FOLDER);
+    if require_directory(&parent).is_err() || require_directory(&named).is_err() {
+        return;
+    }
+    let gone = parent.join(format!("{STAGING}invalidated-{}", std::process::id()));
+    match fs::rename(&named, &gone) {
+        Ok(()) => {
+            let _ = fs::remove_dir_all(&gone);
+            log::info!("dropped the named Java runtime {}", named.display());
+        }
+        Err(e) => log::info!("keeping the named Java runtime {}: {e}", named.display()),
+    }
 }
 
 /// Copies made by launchers before the runtime's own stamps were left out of the mirror still
@@ -116,6 +152,17 @@ fn check_mirror(
     branded: &Path,
     omit_system_dlls: bool,
 ) -> io::Result<()> {
+    // The build first: the same JAVA_VERSION can be another build, and its name says which.
+    let (source_build, copy_build) = (
+        Identity::of_java(java),
+        Identity::of_java(&dst.join(branded)),
+    );
+    if let Some(difference) = copy_build.difference(&source_build) {
+        return Err(mismatch(
+            dst,
+            &format!("different Java build: {difference}"),
+        ));
+    }
     // Validate the bin directory before accessing the branded executable.
     check_tree(src, dst, true, omit_system_dlls)?;
     let exe = dst.join(branded);
@@ -465,6 +512,10 @@ thread_local! {
 mod tests {
     use super::*;
 
+    fn prepare(runtime: &Path, java: &Path) -> io::Result<(PathBuf, bool)> {
+        super::prepare(runtime, java).map(|(exe, why)| (exe, why.is_some()))
+    }
+
     /// Checking an unchanged mirror opens no file but the branded executable (a copy, so
     /// compared by content): hard links are told by the folders' listings on Windows and by
     /// their inode elsewhere.
@@ -710,5 +761,75 @@ mod tests {
         directory_link(&outside, temp.path().join(".named")).unwrap();
         assert!(prepare(&runtime, &java).is_err());
         assert_eq!(fs::read_dir(outside).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn another_build_of_the_same_java_version_rebuilds_the_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let (runtime, java, named) = runtime(temp.path());
+        let release = |build: &str| {
+            let new = runtime.join("release.new");
+            fs::write(
+                &new,
+                format!("JAVA_VERSION=\"25.0.1\"\nJAVA_RUNTIME_VERSION=\"{build}\"\n"),
+            )
+            .unwrap();
+            fs::rename(new, runtime.join("release")).unwrap();
+        };
+        fs::create_dir_all(runtime.join("lib")).unwrap();
+        fs::write(runtime.join("lib/modules"), b"modules of build 8").unwrap();
+        release("25.0.1+8-LTS");
+        assert!(super::prepare(&runtime, &java).unwrap().1.is_some());
+        assert!(super::prepare(&runtime, &java).unwrap().1.is_none());
+
+        // The release file names another build; JAVA_VERSION is as it was.
+        release("25.0.1+9-LTS");
+        let why = super::prepare(&runtime, &java).unwrap().1.unwrap();
+        assert!(why.contains("25.0.1+9-LTS"), "{why}");
+        assert!(super::prepare(&runtime, &java).unwrap().1.is_none());
+
+        // The class library is replaced by another build's.
+        let new = runtime.join("lib/modules.new");
+        fs::write(&new, b"modules of the build 9, longer").unwrap();
+        fs::rename(new, runtime.join("lib/modules")).unwrap();
+        let why = super::prepare(&runtime, &java).unwrap().1.unwrap();
+        assert!(
+            why.contains("Java build") || why.contains("modules"),
+            "{why}"
+        );
+        assert_eq!(
+            fs::read(named.join("lib/modules")).unwrap(),
+            b"modules of the build 9, longer"
+        );
+
+        // So is the JVM library.
+        let new = runtime.join("jvm.new");
+        fs::write(&new, b"jvm of build 9, longer").unwrap();
+        fs::rename(new, runtime.join("bin/server/jvm.dll")).unwrap();
+        assert!(super::prepare(&runtime, &java).unwrap().1.is_some());
+        assert_eq!(
+            fs::read(named.join("bin/server/jvm.dll")).unwrap(),
+            b"jvm of build 9, longer"
+        );
+        assert!(super::prepare(&runtime, &java).unwrap().1.is_none());
+    }
+
+    #[test]
+    fn a_mixed_copy_is_never_used_and_invalidating_removes_it() {
+        let temp = tempfile::tempdir().unwrap();
+        let (runtime, java, named) = runtime(temp.path());
+        fs::create_dir_all(runtime.join("lib")).unwrap();
+        fs::write(runtime.join("lib/modules"), b"new modules").unwrap();
+        assert!(super::prepare(&runtime, &java).unwrap().1.is_some());
+        // The copy's class library is another build's (a copy, not a link to the runtime's).
+        fs::remove_file(named.join("lib/modules")).unwrap();
+        fs::write(named.join("lib/modules"), b"old modules, longer").unwrap();
+        assert!(super::prepare(&runtime, &java).unwrap().1.is_some());
+        assert_eq!(fs::read(named.join("lib/modules")).unwrap(), b"new modules");
+
+        invalidate(&runtime);
+        assert!(!named.exists());
+        assert_eq!(fs::read_dir(named.parent().unwrap()).unwrap().count(), 0);
+        assert!(super::prepare(&runtime, &java).unwrap().1.is_some());
     }
 }

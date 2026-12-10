@@ -2697,6 +2697,56 @@ pub(crate) fn runtime_native_error(line: &str) -> Option<regex::Match<'_>> {
     library.captures(line)?.name("runtime")
 }
 
+/// The launch's own lines about the Java it ran: the executable (the named copy or the
+/// runtime's own) and its build identity. Nothing else of the command line (it has the token).
+fn java_runtime_lines(log: &str) -> String {
+    log.lines()
+        .filter(|line| {
+            line.contains("[Arctic diagnostics] runtime release:")
+                || (line.contains("[Arctic diagnostics] cwd=") && line.contains("Java executable="))
+        })
+        .take(4)
+        .map(|line| head_of(line.trim(), 2048))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Title of the diagnosis for a runtime whose files are of two Java builds.
+pub const RUNTIME_MIXED_TITLE: &str =
+    "Java runtime is damaged (mixed versions), Arctic will reinstall it";
+
+/// A JDK's own native method that could not be linked, or the JIT saying a core method has no
+/// intrinsic: both mean the JVM library and the class library are of different Java builds.
+/// Native methods of mods, LWJGL, shaderc and so on are other classes, and errors about a library
+/// file (see [`runtime_native_error`]) are handled apart.
+pub(crate) fn runtime_mixed_error(line: &str) -> bool {
+    if line.contains("is annotated with @IntrinsicCandidate, but no compiler intrinsic is defined")
+    {
+        return true;
+    }
+    if !line.contains("UnsatisfiedLinkError") {
+        return false;
+    }
+    static METHOD: OnceLock<Regex> = OnceLock::new();
+    METHOD
+        .get_or_init(|| {
+            // UnsatisfiedLinkError: 'java.lang.Object java.lang.ref.Reference.get0()'
+            Regex::new(
+                r"UnsatisfiedLinkError:\s*'[\w.$\[\]]+\s+(?:java|javax|jdk|sun)\.[\w.$]+\.[\w$<>]+\([^)']*\)'",
+            )
+            .unwrap()
+        })
+        .is_match(line)
+}
+
+/// Arctic's launch line says whether the runtime was one it manages ("managed=false": the
+/// player's own Java, which Arctic can't reinstall). Logs without the line are taken as managed.
+fn runtime_unmanaged(text: &str) -> bool {
+    text.lines()
+        .filter(|line| line.contains("[Arctic diagnostics] runtime release:"))
+        .any(|line| line.contains("managed=false"))
+}
+
 pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     if let Some(line) = text.lines().find(|line| {
         [
@@ -2715,6 +2765,18 @@ pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             Diagnosis::new(
                 "Java couldn't open the game folder",
                 "If your Arctic data folder is under /run/user/<uid>/doc/, it uses a temporary document portal. Move it to a regular folder in Settings → Storage.",
+                Vec::new(),
+            ),
+            head_of(line.trim(), 2048).to_owned(),
+        ));
+    }
+    if !runtime_unmanaged(text)
+        && let Some(line) = text.lines().find(|line| runtime_mixed_error(line))
+    {
+        return Some((
+            Diagnosis::new(
+                RUNTIME_MIXED_TITLE,
+                "Java's own files are of two different builds. Arctic reinstalls the runtime and rebuilds its copy the next time you play: press Play again.",
                 Vec::new(),
             ),
             head_of(line.trim(), 2048).to_owned(),
@@ -3797,6 +3859,12 @@ impl Report {
                 priority.push_str(&scrub(head_of(&diagnosis.detail, 2048), &own));
                 priority.push('\n');
             }
+        }
+        let runtime_lines = java_runtime_lines(&all);
+        if !runtime_lines.is_empty() {
+            priority.push_str("\n---- Java runtime ----\n");
+            priority.push_str(&scrub(&runtime_lines, &own));
+            priority.push('\n');
         }
         #[cfg(windows)]
         {
@@ -5747,6 +5815,63 @@ java.lang.UnsatisfiedLinkError: Failed to locate library: shaderc.dll\n\
         assert!(
             diagnose("[Arctic diagnostics] cwd=/tmp/platform encoding not initialized").is_none()
         );
+    }
+
+    #[test]
+    fn mixed_java_builds_are_a_damaged_runtime_that_arctic_reinstalls() {
+        let log = include_str!("../tests/fixtures/crash-919-mixed-runtime.log");
+        let (d, matched) = runtime_diagnosis(log).expect("diagnosis");
+        assert_eq!(d.title, RUNTIME_MIXED_TITLE);
+        assert!(
+            matched.contains("is annotated with @IntrinsicCandidate"),
+            "{matched}"
+        );
+        for line in [
+            "Exception in thread \"main\" java.lang.UnsatisfiedLinkError: 'java.lang.Object java.lang.ref.Reference.get0()'",
+            "java.lang.UnsatisfiedLinkError: 'void jdk.internal.misc.Unsafe.registerNatives()'",
+            "OpenJDK 64-Bit Server VM warning: Intrinsic method java.lang.Object.hashCode is annotated with @IntrinsicCandidate, but no compiler intrinsic is defined for the method",
+        ] {
+            assert!(runtime_mixed_error(line), "{line}");
+            assert_eq!(
+                runtime_diagnosis(line).unwrap().0.title,
+                RUNTIME_MIXED_TITLE
+            );
+            assert_eq!(diagnose(line).unwrap().title, RUNTIME_MIXED_TITLE);
+        }
+        // Not a managed runtime: nothing Arctic could reinstall.
+        let own = log.replace("managed=true", "managed=false");
+        assert!(runtime_diagnosis(&own).is_none());
+    }
+
+    #[test]
+    fn unrelated_unsatisfied_link_errors_are_not_a_damaged_runtime() {
+        for line in [
+            "java.lang.UnsatisfiedLinkError: 'long org.lwjgl.system.JNI.callPPP(long, long)'",
+            "java.lang.UnsatisfiedLinkError: Failed to locate library: lwjgl_shaderc.dll",
+            "java.lang.UnsatisfiedLinkError: 'void com.example.mod.Native.init()'",
+            "java.lang.UnsatisfiedLinkError: no sodium in java.library.path",
+            "WARN: some method is annotated with @Intrinsic",
+        ] {
+            assert!(!runtime_mixed_error(line), "{line}");
+            assert!(runtime_diagnosis(line).is_none(), "{line}");
+        }
+    }
+
+    #[test]
+    fn reports_name_the_java_executable_and_build_but_not_the_token() {
+        let log = include_str!("../tests/fixtures/crash-919-mixed-runtime.log");
+        let secret = "--accessToken eyJhbGciOiJIUzI1NiJ9.secret";
+        let lines: Vec<&str> = log.lines().chain([secret]).collect();
+        let report = Report::build("26.4", "fabric", "", &lines, &[], None, None);
+        assert!(report.log.contains("---- Java runtime ----"));
+        assert!(
+            report
+                .log
+                .contains("source JAVA_RUNTIME_VERSION=25.0.2+10-LTS")
+        );
+        assert!(report.log.contains("Arctic Client.exe"));
+        let section = report.log.split("---- Java runtime ----").nth(1).unwrap();
+        assert!(!section.lines().take(3).any(|l| l.contains("secret")));
     }
 
     #[test]
