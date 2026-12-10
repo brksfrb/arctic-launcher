@@ -31,7 +31,10 @@ struct Atlas {
 
 enum Load {
     Decoding,
+    /// Decoded, waiting for its upload (the next frame that draws it).
     Ready(Arc<Atlas>),
+    /// On the GPU; the pixels were let go. Dropped from the GPU later, it is decoded again.
+    Uploaded,
     Failed,
 }
 
@@ -55,7 +58,8 @@ pub fn paint(
         let mut images = IMAGES.lock().unwrap_or_else(PoisonError::into_inner);
         let images = images.get_or_insert_with(HashMap::new);
         match images.get(dir) {
-            Some(Load::Ready(atlas)) => Arc::clone(atlas),
+            Some(Load::Ready(atlas)) => Some(Arc::clone(atlas)),
+            Some(Load::Uploaded) => None,
             Some(Load::Decoding | Load::Failed) => return false,
             None => {
                 images.insert(dir.to_path_buf(), Load::Decoding);
@@ -81,7 +85,7 @@ pub fn paint(
                 }
             }
             if let Some(r) = slot.as_mut() {
-                unsafe { r.draw(gl, &dir, &atlas, aspect, spin) };
+                unsafe { r.draw(gl, &dir, atlas.as_deref(), aspect, spin) };
             }
         })),
     });
@@ -108,6 +112,17 @@ pub fn spin_at(seconds: f64, dps: f64) -> f32 {
         return spin;
     }
     arctic_panorama::cube::spin_at(seconds, dps) as f32
+}
+
+/// Drop what is known about `dir`, so it is read again when next drawn.
+fn forget(dir: &Path) {
+    if let Some(images) = IMAGES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_mut()
+    {
+        images.remove(dir);
+    }
 }
 
 fn decode(ctx: egui::Context, dir: PathBuf) {
@@ -265,7 +280,7 @@ impl Renderer {
         &mut self,
         gl: &glow::Context,
         dir: &Path,
-        atlas: &Atlas,
+        atlas: Option<&Atlas>,
     ) -> Option<(glow::Texture, u32)> {
         unsafe {
             self.frame += 1;
@@ -273,6 +288,11 @@ impl Renderer {
                 t.used = self.frame;
                 return Some((t.texture, t.face));
             }
+            // Uploaded once but dropped since: read the faces again.
+            let Some(atlas) = atlas else {
+                forget(dir);
+                return None;
+            };
             let (w, h) = (atlas.face as i32 * 3, atlas.face as i32 * 2);
             if w > self.max_size || h > self.max_size {
                 log::warn!(
@@ -314,6 +334,7 @@ impl Renderer {
                 };
                 if let Some(t) = self.textures.remove(&oldest) {
                     gl.delete_texture(t.texture);
+                    forget(&oldest);
                 }
             }
             self.textures.insert(
@@ -324,6 +345,14 @@ impl Renderer {
                     used: self.frame,
                 },
             );
+            // The GPU has the pixels now.
+            if let Some(images) = IMAGES
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_mut()
+            {
+                images.insert(dir.to_path_buf(), Load::Uploaded);
+            }
             Some((texture, atlas.face))
         }
     }
@@ -333,7 +362,7 @@ impl Renderer {
         &mut self,
         gl: &glow::Context,
         dir: &Path,
-        atlas: &Atlas,
+        atlas: Option<&Atlas>,
         aspect: f32,
         spin: f32,
     ) {
