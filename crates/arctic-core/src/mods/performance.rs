@@ -261,6 +261,31 @@ fn state_path(game_dir: &Path) -> PathBuf {
     game_dir.join("arctic-performance-state.json")
 }
 
+/// The launcher's own records a start reads to decide what to do about the performance mods
+/// (some of them may not exist).
+pub(crate) fn launch_records(game_dir: &Path) -> Vec<PathBuf> {
+    vec![
+        index_path(game_dir),
+        state_path(game_dir),
+        forge_index_path(game_dir),
+        pending_path(game_dir),
+    ]
+}
+
+/// Whether the next full start has something to do that only it does: install the newer builds
+/// a background look found, or look at Modrinth again (weekly). A record that can't be read
+/// counts as due.
+pub(crate) fn recheck_due(game_dir: &Path) -> bool {
+    match load_json::<State>(&state_path(game_dir)) {
+        Ok(Some(state)) => {
+            state.update_waiting
+                || crate::auth::now_secs().saturating_sub(state.checked) >= RECHECK_SECS
+        }
+        Ok(None) => false,
+        Err(_) => true,
+    }
+}
+
 /// A recheck can run during a version switch. Serialize its state write with
 /// sync, keeping its network request outside the lock.
 fn lock(game_dir: &Path) -> Result<File> {

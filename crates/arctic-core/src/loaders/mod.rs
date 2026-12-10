@@ -145,6 +145,15 @@ pub fn install_profile(
     }
 }
 
+/// What a Forge or NeoForge installer left on disk for the profile `profile_id`, which the
+/// profile cannot run without; `None` when that can't be told.
+pub(crate) fn installer_outputs(
+    dirs: &DataDirs,
+    profile_id: &str,
+) -> Option<Vec<std::path::PathBuf>> {
+    forge::installed_outputs(dirs, profile_id)
+}
+
 /// Whether [`install_profile`] for this loader is one small download that needs neither Java
 /// nor the vanilla client jar, so it can run while the vanilla files are still being fetched.
 pub fn profile_needs_no_game_files(kind: LoaderKind) -> bool {
