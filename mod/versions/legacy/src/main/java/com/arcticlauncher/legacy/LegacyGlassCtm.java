@@ -1,6 +1,7 @@
 package com.arcticlauncher.legacy;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.ctm.GlassPacks;
 import com.arcticlauncher.client.ctm.GlassTiles;
 import java.util.AbstractList;
 import java.util.IdentityHashMap;
@@ -19,9 +20,9 @@ import net.minecraft.client.texture.Sprite;
 
 /** Terrain-only CTM context. Each meshing thread owns its scratch positions and neighbour cache. */
 public final class LegacyGlassCtm {
-	public static volatile com.arcticlauncher.client.ctm.GlassPacks packs = com.arcticlauncher.client.ctm.GlassPacks.EMPTY;
+	public static volatile GlassPacks packs = GlassPacks.EMPTY;
 	private static final boolean CONTINUITY = FabricLoader.getInstance().isModLoaded("continuity");
-	private static volatile Map<Sprite, Sprite[]> sprites = new IdentityHashMap<>();
+	private static volatile Map<Sprite, Sprite[][]> sprites = new IdentityHashMap<>();
 	private static boolean lastEnabled = true;
 	private static final ThreadLocal<Context> LOCAL = ThreadLocal.withInitial(Context::new);
 	private LegacyGlassCtm() {}
@@ -48,15 +49,23 @@ public final class LegacyGlassCtm {
 	public static void bind(Map<?, Sprite> atlas) {
 		Map<String, Sprite> names = new java.util.HashMap<>();
 		for (Map.Entry<?, Sprite> e : atlas.entrySet()) names.put(e.getKey().toString(), e.getValue());
-		Map<Sprite, Sprite[]> found = new IdentityHashMap<>();
+		Map<Sprite, Sprite[][]> found = new IdentityHashMap<>();
+		GlassPacks rules = LegacyGlassCtm.packs;
+		int count = tileCount();
 		for (Map.Entry<String, Sprite> e : names.entrySet()) {
-			if (GlassTiles.paneEdge(e.getKey())) { found.put(e.getValue(), new Sprite[]{e.getValue()}); continue; }
-			if (!GlassTiles.glass(e.getKey())) continue;
-			Sprite[] variants = new Sprite[GlassTiles.COUNT];
+			String name = e.getKey();
+			if (GlassTiles.paneEdge(name)) { found.put(e.getValue(), new Sprite[0][]); continue; }
+			if (!rules.acceptsSprite(name)) continue;
+			int[] banks = rules.variantBanks(name);
+			Sprite[][] variants = new Sprite[banks.length][];
 			boolean complete = true;
-			for (int i = 0; i < variants.length; i++) {
-				variants[i] = names.get(GlassTiles.variant(e.getKey(), i < tileCount() ? i : 0));
-				complete &= variants[i] != null;
+			for (int bank = 0; bank < banks.length; bank++) {
+				if (banks[bank] != bank) { variants[bank] = variants[banks[bank]]; continue; }
+				Sprite[] tiles = variants[bank] = new Sprite[count];
+				for (int i = 0; i < count; i++) {
+					tiles[i] = names.get(GlassTiles.variant(name, bank * GlassTiles.COUNT + i));
+					complete &= tiles[i] != null;
+				}
 			}
 			if (complete) found.put(e.getValue(), variants);
 		}
@@ -70,16 +79,11 @@ public final class LegacyGlassCtm {
 		// With Connected Glass off the glass still takes our texture (lone tile, clarity applied), it just joins to nothing.
 		if (c.damageDepth != 0 || !available()) return;
 		c.joined = enabled();
-		Integer type = c.blocks.get(block.getBlock());
-		if (type == null) {
-			String id = Block.REGISTRY.getIdentifier(block.getBlock()).toString();
-			boolean glass = id.equals("minecraft:stained_glass") || id.equals("minecraft:stained_glass_pane") || id.equals("minecraft:glass_pane") || id.endsWith("_stained_glass_pane") || GlassTiles.glass(id);
-			type = glass ? (id.endsWith("pane") ? 2 : 1) : 0;
-			c.blocks.put(block.getBlock(), type);
-		}
-		if (type == 0) return;
-		c.pane = type == 2;
+		int[] banks = c.blocks.computeIfAbsent(block.getBlock(), LegacyGlassCtm::blockBanks);
+		if (banks.length == 0) return;
 		c.world = world; c.block = block.getBlock(); c.data = c.block.getData(block);
+		c.bank = banks[banks.length == 1 ? 0 : c.data & 15];
+		c.pane = (c.bank & 1) != 0;
 		c.x = pos.getX(); c.y = pos.getY(); c.z = pos.getZ();
 		c.checked = 0; c.connected = 0; c.faces = 0; c.viewIndex = 0; c.active = true;
 		//#if DEV_SCENES
@@ -88,6 +92,16 @@ public final class LegacyGlassCtm {
 		//#endif
 		GlassFramesTest.meshing(c.x, c.y, c.z);
 		//#endif
+	}
+
+	private static int[] blockBanks(Block block) {
+		String id = Block.REGISTRY.getIdentifier(block).toString();
+		int bank = GlassTiles.bank(id, 0);
+		if (bank < 0) return new int[0];
+		if (!id.equals("minecraft:stained_glass") && !id.equals("minecraft:stained_glass_pane")) return new int[]{bank};
+		int[] banks = new int[16];
+		for (int data = 0; data < banks.length; data++) banks[data] = GlassTiles.bank(id, data);
+		return banks;
 	}
 
 	/** Damage rendering shares the terrain renderer, but must retain vanilla crack textures. */
@@ -139,12 +153,12 @@ public final class LegacyGlassCtm {
 	private static final class Context {
 		boolean active, pane, joined;
 		int damageDepth;
-		int data, x, y, z, checked, connected, faces, viewIndex;
+		int data, bank, x, y, z, checked, connected, faces, viewIndex;
 		Block block;
 		BlockView world;
 		final BlockPos.Mutable scratch = new BlockPos.Mutable();
 		final int[] masks = new int[6];
-		final IdentityHashMap<Block, Integer> blocks = new IdentityHashMap<>();
+		final IdentityHashMap<Block, int[]> blocks = new IdentityHashMap<>();
 		final QuadList[] views = new QuadList[32];
 		Context() { for (int i = 0; i < views.length; i++) views[i] = new QuadList(this); }
 		boolean same(int dx, int dy, int dz) {
@@ -212,7 +226,8 @@ public final class LegacyGlassCtm {
 			Variants variants = ((GlassQuad) (Object) quad).arctic$ctm();
 			if (variants == null || variants.edge) return quad;
 			int tile = GlassTiles.index(GlassTiles.orient(context.mask(variants.direction), variants.orientation));
-			return variants.quads[tile];
+			BakedQuad[] bank = variants.quads[context.bank];
+			return bank[bank.length == 1 ? 0 : tile];
 		}
 	}
 
@@ -242,25 +257,32 @@ public final class LegacyGlassCtm {
 		if (quad.getClass() != BakedQuad.class) return null;
 		if (!available() || sprites.isEmpty()) return null;
 		Sprite sprite = spriteOf(quad);
-		Sprite[] tiles = sprites.get(sprite);
+		Sprite[][] tiles = sprites.get(sprite);
 		return tiles == null ? null : new Variants(quad, sprite, tiles);
 	}
 
 	public static final class Variants {
-		final BakedQuad[] quads;
+		final BakedQuad[][] quads;
 		final boolean edge, boundary;
 		final Direction direction;
 		final int orientation;
-		Variants(BakedQuad quad, Sprite sprite, Sprite[] tiles) {
+		Variants(BakedQuad quad, Sprite sprite, Sprite[][] tiles) {
 			direction = quad.getFace();
-			edge = tiles.length == 1;
+			edge = tiles.length == 0;
 			int axis = direction == Direction.UP || direction == Direction.DOWN ? 1 : direction == Direction.NORTH || direction == Direction.SOUTH ? 2 : 0;
 			float plane = coordinate(quad, 0, axis);
 			boundary = Math.abs(plane) < 0.00001f || Math.abs(plane - 1) < 0.00001f;
 			orientation = orientation(quad, direction);
-			if (edge) { quads = new BakedQuad[]{quad}; return; }
-			quads = new BakedQuad[GlassTiles.COUNT];
-			for (int i = 0; i < quads.length; i++) quads[i] = remap(quad, sprite, tiles[i]);
+			quads = new BakedQuad[tiles.length][];
+			if (edge) return;
+			Map<Sprite[], BakedQuad[]> baked = new IdentityHashMap<>();
+			for (int bank = 0; bank < tiles.length; bank++) {
+				quads[bank] = baked.computeIfAbsent(tiles[bank], bankTiles -> {
+					BakedQuad[] variants = new BakedQuad[bankTiles.length];
+					for (int i = 0; i < variants.length; i++) variants[i] = remap(quad, sprite, bankTiles[i]);
+					return variants;
+				});
+			}
 		}
 	}
 

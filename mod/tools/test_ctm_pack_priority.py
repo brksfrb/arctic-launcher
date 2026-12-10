@@ -67,9 +67,9 @@ public class Identifier {
  public boolean equals(Object o){return o instanceof Identifier && name.equals(o.toString());}
 }""")
         write("net/minecraft/server/packs/resources/Resource.java", """package net.minecraft.server.packs.resources;
-public class Resource implements AutoCloseable {
- final byte[] bytes; final String owner; public static int closed;
- public Resource(byte[] b,String p){bytes=b;owner=p;}
+public class Resource implements java.io.Closeable {
+ final byte[] bytes; final String owner; public static int opened, closed;
+ public Resource(byte[] b,String p){bytes=b;owner=p;opened++;}
  public String getSourceName(){return owner;} public String sourcePackId(){return owner;}
  public java.io.InputStream getInputStream(){return new java.io.ByteArrayInputStream(bytes);}
  public java.io.InputStream open(){return getInputStream();} public void close() throws java.io.IOException {closed++;}
@@ -95,28 +95,28 @@ import com.arcticlauncher.client.ctm.GlassPacks;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.*;
 public class TestPriority {
- static void rule(ResourceManager m,String path,String owner,int color) throws Exception {
+ static void rule(ResourceManager m,String path,String owner,String selector,int color) throws Exception {
   Identifier id=new Identifier("minecraft:"+path+"/rule.properties");
-  m.data.put(id,("matchBlocks=glass\\ntiles=0-46\\n").getBytes("UTF-8")); m.owners.put(id,owner);
+  m.data.put(id,(selector+"\\ntiles=0-46\\n").getBytes("UTF-8")); m.owners.put(id,owner);
   java.awt.image.BufferedImage img=new java.awt.image.BufferedImage(1,1,2); img.setRGB(0,0,color);
   java.io.ByteArrayOutputStream png=new java.io.ByteArrayOutputStream(); javax.imageio.ImageIO.write(img,"png",png);
   for(int i=0;i<47;i++){Identifier tile=new Identifier("minecraft:"+path+"/"+i+".png"); m.data.put(tile,png.toByteArray()); m.owners.put(tile,owner);}
  }
  public static void main(String[] args) throws Exception {
   ResourceManager m=new ResourceManager();
-  rule(m,"optifine/ctm/a-base","base",0xff112233);
-  rule(m,"optifine/ctm/z-server","server",0xffabcdef);
+  rule(m,"optifine/ctm/a-base","base","matchBlocks=glass",0xff112233);
+  rule(m,"optifine/ctm/z-server","server","matchTiles=glass",0xffabcdef);
   GlassResources.reload(m);
   if(GlassResources.packs.tile("minecraft:glass",0).getRGB(0,0)!=0xffabcdef)throw new AssertionError("server lost to base filename");
   // Within one pack, filenames still decide, across both CTM directories.
-  rule(m,"mcpatcher/ctm/a-server","server",0xff445566);
+  rule(m,"mcpatcher/ctm/a-server","server","matchBlocks=glass",0xff445566);
   GlassResources.reload(m);
   if(GlassResources.packs.tile("minecraft:glass",0).getRGB(0,0)!=0xff445566)throw new AssertionError("filename tie break");
-  if(Boolean.parseBoolean(args[0]) && Resource.closed!=5)throw new AssertionError("unclosed ownership streams: "+Resource.closed);
   if(Boolean.parseBoolean(args[0])){
    m.broken.add(new Identifier("minecraft:mcpatcher/ctm/a-server/rule.properties"));
    GlassResources.reload(m);
    if(GlassResources.packs.tile("minecraft:glass",0).getRGB(0,0)!=0xffabcdef)throw new AssertionError("bad ownership lookup hid valid rule");
+   if(Resource.closed!=Resource.opened)throw new AssertionError("unclosed resources: "+(Resource.opened-Resource.closed));
   }
   m.failListing=true;
   GlassResources.reload(m);

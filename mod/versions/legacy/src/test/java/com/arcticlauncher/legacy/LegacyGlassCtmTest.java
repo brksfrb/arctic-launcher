@@ -1,8 +1,9 @@
 package com.arcticlauncher.legacy;
 
+import com.arcticlauncher.client.ctm.GlassTiles;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
-import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.render.model.BakedQuad;
 import net.minecraft.client.texture.Sprite;
@@ -22,14 +23,13 @@ class LegacyGlassCtmTest {
 		sprite.setWidth(16);
 		sprite.setHeight(16);
 		sprite.reInitialize(16, 16, 0, 0, false);
-		Map<Sprite, Sprite[]> atlas = new IdentityHashMap<>();
-		Sprite[] tiles = new Sprite[com.arcticlauncher.client.ctm.GlassTiles.COUNT];
-		java.util.Arrays.fill(tiles, sprite);
-		atlas.put(sprite, tiles);
+		Map<String, Sprite> atlas = new HashMap<>();
+		atlas.put(sprite.getName(), sprite);
+		for (int i = 0; i < GlassTiles.COUNT; i++) atlas.put(GlassTiles.variant(sprite.getName(), i), sprite);
 		Field sprites = LegacyGlassCtm.class.getDeclaredField("sprites");
 		sprites.setAccessible(true);
 		Object previous = sprites.get(null);
-		sprites.set(null, atlas);
+		LegacyGlassCtm.bind(atlas);
 		try {
 			int[] data = new int[28];
 			for (int i = 0; i < 4; i++) {
@@ -52,7 +52,8 @@ class LegacyGlassCtmTest {
 					: new Object[]{data, -1, Direction.NORTH, sprite});
 			LegacyGlassCtm.Variants variants = LegacyGlassCtm.prepare(vanilla);
 			assertNotNull(variants, "vanilla glass still gets connected variants");
-			assertEquals(tiles.length, variants.quads.length);
+			assertEquals(GlassTiles.COUNT, variants.quads[0].length);
+			assertSame(variants.quads[0], variants.quads[1], "equivalent block and pane banks share baked quads");
 		} finally {
 			sprites.set(null, previous);
 		}
