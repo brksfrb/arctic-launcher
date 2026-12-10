@@ -958,5 +958,9 @@
   "mods.chat_translate_failed": "Не удалось перевести",
   "mods.chat_translate_timed_out": "переводчик отвечал слишком долго",
   "mods.chat_translate_offline": "нет связи с переводчиком",
-  "mods.chat_translate_busy": "Переводчик занят, повторите через несколько секунд"
+  "mods.chat_translate_busy": "Переводчик занят, повторите через несколько секунд",
+  "mods.potion_effects.hide": "Скрываемые эффекты",
+  "mods.potion_effects.note": "Частицы пропадают только у включённых здесь эффектов. Остальные остаются такими, как их рисует игра.",
+  "mods.potion_effects.pick": "Выбор",
+  "mods.potion_effects.other": "Другие эффекты (из модов)"
 }

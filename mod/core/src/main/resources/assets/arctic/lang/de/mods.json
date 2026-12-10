@@ -958,5 +958,9 @@
   "mods.chat_translate_failed": "Übersetzung fehlgeschlagen",
   "mods.chat_translate_timed_out": "der Übersetzer hat zu lange gebraucht",
   "mods.chat_translate_offline": "keine Verbindung zum Übersetzer",
-  "mods.chat_translate_busy": "Übersetzer ausgelastet, versuch es in ein paar Sekunden erneut"
+  "mods.chat_translate_busy": "Übersetzer ausgelastet, versuch es in ein paar Sekunden erneut",
+  "mods.potion_effects.hide": "Auszublendende Effekte",
+  "mods.potion_effects.note": "Nur die hier aktivierten Effekte verlieren ihre Partikel. Die anderen bleiben, wie das Spiel sie zeichnet.",
+  "mods.potion_effects.pick": "Auswahl",
+  "mods.potion_effects.other": "Andere Effekte (von Mods)"
 }

@@ -958,5 +958,9 @@
   "mods.chat_translate_failed": "翻译失败",
   "mods.chat_translate_timed_out": "翻译服务响应超时",
   "mods.chat_translate_offline": "无法连接翻译服务",
-  "mods.chat_translate_busy": "翻译繁忙,请几秒后再试"
+  "mods.chat_translate_busy": "翻译繁忙,请几秒后再试",
+  "mods.potion_effects.hide": "要隐藏的效果",
+  "mods.potion_effects.note": "只有在此开启的效果会隐藏粒子，其余效果保持游戏原样。",
+  "mods.potion_effects.pick": "选择",
+  "mods.potion_effects.other": "其他效果（来自模组）"
 }

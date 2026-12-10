@@ -958,5 +958,9 @@
   "mods.chat_translate_failed": "Couldn't translate",
   "mods.chat_translate_timed_out": "the translator took too long",
   "mods.chat_translate_offline": "no connection to the translator",
-  "mods.chat_translate_busy": "Translation busy, try again in a few seconds"
+  "mods.chat_translate_busy": "Translation busy, try again in a few seconds",
+  "mods.potion_effects.hide": "Effects to hide",
+  "mods.potion_effects.note": "Only the effects switched on here lose their swirl. The others stay as the game draws them.",
+  "mods.potion_effects.pick": "Pick",
+  "mods.potion_effects.other": "Other effects (from mods)"
 }

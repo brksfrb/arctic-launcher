@@ -958,5 +958,9 @@
   "mods.chat_translate_failed": "翻訳できませんでした",
   "mods.chat_translate_timed_out": "翻訳サービスの応答が遅すぎます",
   "mods.chat_translate_offline": "翻訳サービスに接続できません",
-  "mods.chat_translate_busy": "翻訳が混み合っています。数秒後にもう一度お試しください"
+  "mods.chat_translate_busy": "翻訳が混み合っています。数秒後にもう一度お試しください",
+  "mods.potion_effects.hide": "隠す効果",
+  "mods.potion_effects.note": "ここでオンにした効果だけ、パーティクルが非表示になります。ほかはゲームの表示のままです。",
+  "mods.potion_effects.pick": "選択",
+  "mods.potion_effects.other": "その他の効果（Mod）"
 }

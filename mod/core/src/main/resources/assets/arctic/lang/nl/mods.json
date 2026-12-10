@@ -958,5 +958,9 @@
   "mods.chat_translate_failed": "Vertalen mislukt",
   "mods.chat_translate_timed_out": "de vertaler deed er te lang over",
   "mods.chat_translate_offline": "geen verbinding met de vertaler",
-  "mods.chat_translate_busy": "Vertaler druk, probeer het over een paar seconden opnieuw"
+  "mods.chat_translate_busy": "Vertaler druk, probeer het over een paar seconden opnieuw",
+  "mods.potion_effects.hide": "Effecten om te verbergen",
+  "mods.potion_effects.note": "Alleen de effecten die hier aan staan verliezen hun deeltjes. De rest blijft zoals het spel ze tekent.",
+  "mods.potion_effects.pick": "Kiezen",
+  "mods.potion_effects.other": "Andere effecten (van mods)"
 }

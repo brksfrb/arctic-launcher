@@ -958,5 +958,9 @@
   "mods.chat_translate_failed": "Nie udało się przetłumaczyć",
   "mods.chat_translate_timed_out": "tłumacz odpowiadał zbyt długo",
   "mods.chat_translate_offline": "brak połączenia z tłumaczem",
-  "mods.chat_translate_busy": "Tłumacz zajęty, spróbuj za kilka sekund"
+  "mods.chat_translate_busy": "Tłumacz zajęty, spróbuj za kilka sekund",
+  "mods.potion_effects.hide": "Efekty do ukrycia",
+  "mods.potion_effects.note": "Tylko włączone tu efekty tracą cząsteczki. Pozostałe zostają takie, jak rysuje je gra.",
+  "mods.potion_effects.pick": "Wybierz",
+  "mods.potion_effects.other": "Inne efekty (z modów)"
 }

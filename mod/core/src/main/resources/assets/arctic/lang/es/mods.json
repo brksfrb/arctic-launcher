@@ -958,5 +958,9 @@
   "mods.chat_translate_failed": "No se pudo traducir",
   "mods.chat_translate_timed_out": "el traductor tardó demasiado",
   "mods.chat_translate_offline": "sin conexión con el traductor",
-  "mods.chat_translate_busy": "Traductor ocupado, inténtalo de nuevo en unos segundos"
+  "mods.chat_translate_busy": "Traductor ocupado, inténtalo de nuevo en unos segundos",
+  "mods.potion_effects.hide": "Efectos a ocultar",
+  "mods.potion_effects.note": "Solo los efectos activados aquí pierden sus partículas. Los demás se quedan como los dibuja el juego.",
+  "mods.potion_effects.pick": "Elegir",
+  "mods.potion_effects.other": "Otros efectos (de mods)"
 }

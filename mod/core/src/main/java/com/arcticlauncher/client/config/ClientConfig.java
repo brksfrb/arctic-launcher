@@ -405,6 +405,12 @@ public final class ClientConfig {
 	public int particleAmount = 50;
 	public boolean hideOwnPotionParticles;
 	public boolean hideOtherPlayersPotionParticles;
+	/**
+	 * Which effects' swirls the two toggles above hide (bit per {@code PotionSwirl.IDS} entry, plus "other"); a config
+	 * from before the choice has no field and gets all of them, as the toggles always did.
+	 */
+	public long hideOwnPotionEffects = com.arcticlauncher.client.feature.PotionSwirl.ALL;
+	public long hideOtherPlayersPotionEffects = com.arcticlauncher.client.feature.PotionSwirl.ALL;
 	/** Particle kinds switched off (bit per {@code ParticleKinds.LABELS} entry). */
 	public int particleOff;
 	/** The search shortcut (see {@code SearchKey}): Ctrl+K unless rebound. */

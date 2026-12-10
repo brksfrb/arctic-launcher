@@ -958,5 +958,9 @@
   "mods.chat_translate_failed": "번역하지 못했습니다",
   "mods.chat_translate_timed_out": "번역 서비스 응답이 너무 늦습니다",
   "mods.chat_translate_offline": "번역 서비스에 연결할 수 없습니다",
-  "mods.chat_translate_busy": "번역기가 바쁩니다. 몇 초 후에 다시 시도하세요"
+  "mods.chat_translate_busy": "번역기가 바쁩니다. 몇 초 후에 다시 시도하세요",
+  "mods.potion_effects.hide": "숨길 효과",
+  "mods.potion_effects.note": "여기서 켠 효과만 입자가 숨겨집니다. 나머지는 게임이 그리는 대로 보입니다.",
+  "mods.potion_effects.pick": "선택",
+  "mods.potion_effects.other": "기타 효과 (모드)"
 }
