@@ -550,6 +550,7 @@ impl ArcticApp {
                         match invite.kind.as_str() {
                             "together" => {
                                 self.together.code_input = invite.target.clone();
+                                self.together.join_friend = Some(invite.from.name.clone());
                                 self.start_joining();
                             }
                             _ => self.launch_into(QuickPlay::Server(invite.target.clone())),
