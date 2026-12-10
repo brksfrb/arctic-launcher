@@ -26,6 +26,8 @@
 #include <string.h>
 #include <unistd.h>
 
+// Online credentials are well above this length. Offline accounts pass "0".
+#define MIN_LOG_TOKEN_LEN 16
 static const char *log_token;
 
 // To logcat and to stderr, which is the game log in the app. Arguments are evaluated once
@@ -380,16 +382,23 @@ int arctic_runtime_start(const char *launch_file, const char *log_file, arctic_e
     // where the level can't be changed.
     mallopt(M_BIONIC_SET_HEAP_TAGGING_LEVEL, M_HEAP_TAGGING_LEVEL_NONE);
     static const char token_option[] = "--accessToken=";
+    static const char session_option[] = "--session=";
     log_token = NULL;
     for (int i = 0; i < job->l.n_args; i++) {
         const char *arg = job->l.args[i];
-        if (!strcmp(arg, "--accessToken") && i + 1 < job->l.n_args) {
-            log_token = job->l.args[i + 1];
+        const char *token = NULL;
+        // Core substitutes the same credential for auth_access_token and auth_session.
+        if ((!strcmp(arg, "--accessToken") || !strcmp(arg, "--session")) && i + 1 < job->l.n_args) {
+            token = job->l.args[i + 1];
         } else if (!strncmp(arg, token_option, sizeof token_option - 1)) {
-            log_token = arg + sizeof token_option - 1;
+            token = arg + sizeof token_option - 1;
+        } else if (!strncmp(arg, session_option, sizeof session_option - 1)) {
+            token = arg + sizeof session_option - 1;
         }
-        if (log_token && *log_token) break;
-        log_token = NULL;
+        if (token && strlen(token) >= MIN_LOG_TOKEN_LEN) {
+            log_token = token;
+            break;
+        }
     }
     redirect_output(log_file);
     read_extra_env(launch_file);

@@ -66,6 +66,7 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         try {
             loadRuntime(runtime)
         } catch (e: Throwable) {
+            deleteLaunchFile()
             // Nothing of the game ran yet: put the reason where the Logs tab shows it.
             runCatching {
                 logFile.appendText("[ArcticRuntime] the game runtime couldn't be loaded: ${android.util.Log.getStackTraceString(e)}\n")
@@ -94,13 +95,22 @@ class GameActivity : Activity(), SurfaceHolder.Callback {
         GameBridge.nativeSetSurface(holder.surface, width, height)
         if (!started) {
             started = true
-            val rc = GameBridge.nativeStart(launchFile.path, logFile.path)
+            val rc = try {
+                GameBridge.nativeStart(launchFile.path, logFile.path)
+            } finally {
+                // Native startup reads the file synchronously. A GL retry prepares a new one.
+                deleteLaunchFile()
+            }
             if (rc != 0) {
                 // The launch file couldn't be read; the launcher shows it as a failed game.
                 File(logFile.path + ".exit").writeText("1\n")
                 finish()
             }
         }
+    }
+
+    private fun deleteLaunchFile() {
+        if (launchFile.name == "android-launch.txt") launchFile.delete()
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
