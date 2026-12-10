@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.arcticlauncher.android.update.UpdateUi
 import com.arcticlauncher.android.ui.AccountsPage
 import com.arcticlauncher.android.ui.DiscoverPage
 import com.arcticlauncher.android.ui.IconView
@@ -59,6 +60,7 @@ class MainActivity : Activity() {
                 ready = true
                 build(it.optString("version"), savedInstanceState?.getString(STATE_TAB) ?: "play")
                 launcher.checkLastGame()
+                if (BuildConfig.SELF_UPDATE) UpdateUi.checkOnLaunch(this)
             }.onFailure {
                 loading.addView(Theme.text(this, T.t("common.error") + ":\n" + Tasks.message(it), 16f, Theme.ERROR).apply {
                     gravity = Gravity.CENTER
@@ -170,6 +172,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!ready) return
+        if (BuildConfig.SELF_UPDATE) UpdateUi.onResume(this)
         launcher.checkLastGame()
         pages[currentTab]?.let { refresh(it) }
     }

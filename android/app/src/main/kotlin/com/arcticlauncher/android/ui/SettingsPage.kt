@@ -3,7 +3,9 @@ package com.arcticlauncher.android.ui
 import android.content.Context
 import android.os.Build
 import android.widget.Switch
+import com.arcticlauncher.android.BuildConfig
 import com.arcticlauncher.android.Launcher
+import com.arcticlauncher.android.update.UpdateUi
 import com.arcticlauncher.android.ui.Theme.add
 import com.arcticlauncher.android.ui.Theme.grow
 
@@ -51,5 +53,6 @@ class SettingsPage(context: Context, launcher: Launcher, version: String) :
         about.add(Theme.muted(context, T.t("android.about_device", "model" to "${Build.MANUFACTURER} ${Build.MODEL}",
             "release" to Build.VERSION.RELEASE, "sdk" to Build.VERSION.SDK_INT)), top = 4)
         content.add(about, top = 14)
+        if (BuildConfig.SELF_UPDATE) UpdateUi.addCard(context, content, version)
     }
 }

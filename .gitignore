@@ -42,3 +42,7 @@ __pycache__/
 
 # Game logs from running versions
 mod/versions/*/logs/
+
+# Android release signing (never commit)
+android/keystore.properties
+android/*.jks
