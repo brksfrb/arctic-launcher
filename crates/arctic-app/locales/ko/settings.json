@@ -275,5 +275,9 @@
   "settings.panorama_video_saved": "동영상 저장됨",
   "settings.troubleshooting": "고급 및 문제 해결",
   "settings.arctic_skins_on_non_arctic_instances": "Arctic이 아닌 인스턴스에서 Arctic 스킨, 망토, 아이콘 표시",
-  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge, Quilt 인스턴스에서 Arctic 플레이어의 스킨, 망토, Arctic 아이콘을 보여 줍니다. 다른 스킨 모드가 제대로 동작하지 않으면 끄세요."
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge, Quilt 인스턴스에서 Arctic 플레이어의 스킨, 망토, Arctic 아이콘을 보여 줍니다. 다른 스킨 모드가 제대로 동작하지 않으면 끄세요.",
+  "settings.static_image": "정지 이미지",
+  "settings.solid_colour": "단색",
+  "settings.panorama_animation_hint": "런처의 파노라마를 회전시킵니다.",
+  "settings.change_picture": "이미지 변경…"
 }

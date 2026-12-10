@@ -97,8 +97,8 @@ pub struct Settings {
     /// The panorama is the background. Stored with `backdrop: "custom"` rather than a backdrop of its own,
     /// so an older launcher reading these settings sees a value it knows.
     pub panorama_backdrop_on: bool,
-    /// A captured panorama folder the Arctic Client shows behind its title screen (`None`: its usual
-    /// background). Sent to the game when it starts; see [`Settings::title_panorama_set`].
+    /// A captured panorama folder the Arctic Client shows behind its title screen (`None`: the
+    /// bundled panorama when the choice is sent). See [`Settings::title_panorama_set`].
     pub title_panorama: Option<PathBuf>,
     /// When [`Settings::title_panorama`] was last changed here (Unix seconds; 0: never). The game takes the
     /// launcher's choice once per change, so a choice made in game afterwards stays.
@@ -270,11 +270,17 @@ pub enum CrashReports {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Backdrop {
+    /// The bundled Arctic panorama.
+    #[default]
+    Panorama,
     /// The painted arctic night (aurora, mountains, snow).
     // "world" was saved by a test build that made the picture the default.
-    #[default]
     #[serde(alias = "world")]
     Scenery,
+    /// A still frame of the painted arctic night.
+    Static,
+    /// The active theme's background color.
+    Solid,
     /// Your own Minecraft: the newest screenshot from the instance, or the
     /// title screen panorama of its version, dimmed.
     Picture,
@@ -354,7 +360,7 @@ impl Default for Settings {
             intro: true,
             start_maximized: false,
             theme: ThemeMode::Default,
-            backdrop: Backdrop::Scenery,
+            backdrop: Backdrop::default(),
             custom_backdrop: None,
             panorama_backdrop: None,
             panorama_backdrop_on: false,
@@ -417,6 +423,10 @@ impl Settings {
         (self.backdrop == Backdrop::Custom && self.panorama_backdrop_on)
             .then_some(self.panorama_backdrop.as_deref())
             .flatten()
+    }
+
+    pub fn uses_panorama_background(&self) -> bool {
+        self.backdrop == Backdrop::Panorama || self.panorama_background().is_some()
     }
 
     /// Make the captured panorama in `dir` the background.
@@ -664,6 +674,26 @@ mod tests {
         s.backdrop = Backdrop::Scenery;
         assert_eq!(s.panorama_background(), None);
         assert!(s.panorama_backdrop.is_some());
+    }
+
+    #[test]
+    fn bundled_panorama_is_default_and_saved_backdrops_are_retained() {
+        assert!(Settings::default().uses_panorama_background());
+        let missing: Settings = serde_json::from_str("{}").unwrap();
+        assert!(missing.uses_panorama_background());
+        for (saved, expected) in [
+            ("scenery", Backdrop::Scenery),
+            ("world", Backdrop::Scenery),
+            ("picture", Backdrop::Picture),
+            ("custom", Backdrop::Custom),
+            ("solid", Backdrop::Solid),
+            ("static", Backdrop::Static),
+        ] {
+            let settings: Settings =
+                serde_json::from_value(serde_json::json!({ "backdrop": saved })).unwrap();
+            assert_eq!(settings.backdrop, expected);
+            assert!(!settings.uses_panorama_background());
+        }
     }
 
     #[test]

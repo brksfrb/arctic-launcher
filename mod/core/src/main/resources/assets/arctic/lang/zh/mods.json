@@ -925,6 +925,8 @@
   "mods.panorama_opened_in_launcher": "{0} 已在 Arctic Launcher 中打开，可以导出。",
   "mods.panorama_launcher_failed": "Arctic Launcher 没有响应：{0}",
   "mods.panorama_note_world": "只能在没有打开菜单的世界中使用，所以请在游戏中按下按键。",
+  "mods.panorama_static_image": "静态图片",
+  "mods.panorama_solid_colour": "纯色",
   "mods.light_style.carpet": "地毯",
   "mods.light_style.dots": "圆点",
   "mods.carpet_opacity": "地毯不透明度",

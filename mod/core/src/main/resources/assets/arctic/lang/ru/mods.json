@@ -925,6 +925,8 @@
   "mods.panorama_opened_in_launcher": "{0} открыта в Arctic Launcher, можно экспортировать.",
   "mods.panorama_launcher_failed": "Arctic Launcher не ответил: {0}",
   "mods.panorama_note_world": "Работает только в мире без открытого меню, поэтому нажмите клавишу прямо в игре.",
+  "mods.panorama_static_image": "Статичное изображение",
+  "mods.panorama_solid_colour": "Сплошной цвет",
   "mods.light_style.carpet": "Ковёр",
   "mods.light_style.dots": "Точки",
   "mods.carpet_opacity": "Непрозрачность ковра",

@@ -16,9 +16,16 @@ public final class Backdrop {
 	private Backdrop() {}
 
 	public static void render(Gfx g, Style s) {
+		render(g, s, (System.currentTimeMillis() % 3600000L) / 1000.0);
+	}
+
+	public static void renderStill(Gfx g, Style s) {
+		render(g, s, 0.0);
+	}
+
+	private static void render(Gfx g, Style s, double t) {
 		int w = g.width();
 		int h = g.height();
-		double t = (System.currentTimeMillis() % 3600000L) / 1000.0;
 		g.gradient(0, 0, w, h, s.skyTop, s.skyBottom);
 		stars(g, w, h, t);
 		moon(g, s, (int) (w * 0.82), (int) (h * 0.17), Math.max(6, h / 26), h);

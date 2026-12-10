@@ -925,6 +925,8 @@
   "mods.panorama_opened_in_launcher": "{0} is geopend in Arctic Launcher, klaar om te exporteren.",
   "mods.panorama_launcher_failed": "Arctic Launcher gaf geen antwoord: {0}",
   "mods.panorama_note_world": "Het werkt alleen in een wereld zonder open menu, dus druk op de toets in het spel.",
+  "mods.panorama_static_image": "Statische afbeelding",
+  "mods.panorama_solid_colour": "Effen kleur",
   "mods.light_style.carpet": "Tapijt",
   "mods.light_style.dots": "Stippen",
   "mods.carpet_opacity": "Tapijtdekking",

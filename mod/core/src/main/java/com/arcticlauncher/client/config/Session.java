@@ -41,7 +41,7 @@ public final class Session {
 	public long replayAt;
 	/** The language picked in the launcher ("tr"); null or "" to follow the game's. */
 	public String language;
-	/** A captured panorama folder the launcher set as the title screen's background ("" = back to the usual one), or null. */
+	/** A captured panorama folder the launcher set as the title screen's background ("" = the bundled panorama), or null. */
 	public String titlePanorama;
 	/** When that was set in the launcher (seconds), 0 if never. */
 	public long titlePanoramaSet;

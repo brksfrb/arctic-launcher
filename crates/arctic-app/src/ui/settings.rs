@@ -102,64 +102,92 @@ impl ArcticApp {
             ui.add_space(6.0);
             crate::zoom::size_row(ui, &mut s.interface_size);
             language_row(ui, &mut s.language);
-            widgets::field_row(ui, |ui| {
+            widgets::field_row_wrapped(ui, |ui| {
                 use arctic_core::settings::Backdrop;
                 ui.label(t!("settings.background"));
-                let panorama = s.panorama_background().is_some();
-                if ui
-                    .selectable_value(
-                        &mut s.backdrop,
-                        Backdrop::Scenery,
-                        t!("settings.arctic_scenery"),
-                    )
-                    .clicked()
-                {
-                    s.panorama_backdrop_on = false;
-                }
-                if ui
-                    .selectable_value(
-                        &mut s.backdrop,
-                        Backdrop::Picture,
-                        t!("settings.your_screenshot"),
-                    )
-                    .on_hover_text(t!("settings.your_newest_screenshot_or_the_versions_title"))
-                    .clicked()
-                {
-                    s.panorama_backdrop_on = false;
-                }
-                // A captured panorama, set from the Screenshots page's Panoramas.
-                if let Some(dir) = s.panorama_backdrop.clone()
-                    && ui
-                        .selectable_label(panorama, t!("settings.panorama"))
-                        .on_hover_text(t!("settings.panorama_backdrop_hint"))
-                        .clicked()
-                {
-                    s.use_panorama_background(dir);
-                }
-                if ui
-                    .selectable_label(
-                        s.backdrop == Backdrop::Custom && !panorama,
-                        t!("settings.your_picture"),
-                    )
-                    .on_hover_text(match &s.custom_backdrop {
-                        Some(path) => {
-                            tf!("settings.choose_another_picture_now", path = path.display())
+                let capture = s.panorama_backdrop.clone();
+                let mut selected = if s.panorama_background().is_some() {
+                    None
+                } else {
+                    Some(s.backdrop)
+                };
+                let original = selected;
+                let label = |choice| match choice {
+                    Backdrop::Panorama => t!("settings.panorama"),
+                    Backdrop::Scenery => t!("settings.arctic_scenery"),
+                    Backdrop::Static => t!("settings.static_image"),
+                    Backdrop::Solid => t!("settings.solid_colour"),
+                    Backdrop::Picture => t!("settings.your_screenshot"),
+                    Backdrop::Custom => t!("settings.your_picture"),
+                };
+                let capture_name = capture
+                    .as_deref()
+                    .and_then(std::path::Path::file_name)
+                    .map(|name| name.to_string_lossy());
+                egui::ComboBox::from_id_salt("launcher_background")
+                    .selected_text(selected.map_or_else(
+                        || capture_name.as_deref().unwrap_or(t!("settings.panorama")),
+                        label,
+                    ))
+                    .show_ui(ui, |ui| {
+                        for mode in [
+                            Backdrop::Panorama,
+                            Backdrop::Scenery,
+                            Backdrop::Static,
+                            Backdrop::Solid,
+                            Backdrop::Picture,
+                            Backdrop::Custom,
+                        ] {
+                            let response =
+                                ui.selectable_value(&mut selected, Some(mode), label(mode));
+                            if mode == Backdrop::Picture {
+                                response.on_hover_text(t!(
+                                    "settings.your_newest_screenshot_or_the_versions_title"
+                                ));
+                            }
                         }
-                        None => t!("settings.choose_a_picture_of_your_own").to_owned(),
-                    })
-                    .clicked()
-                {
-                    match &s.custom_backdrop {
-                        Some(_) if s.backdrop != Backdrop::Custom || panorama => {
-                            s.backdrop = Backdrop::Custom;
+                        if let Some(name) = &capture_name {
+                            ui.selectable_value(&mut selected, None, name.as_ref())
+                                .on_hover_text(t!("settings.panorama_backdrop_hint"));
+                        }
+                    });
+                if selected != original {
+                    match selected {
+                        Some(Backdrop::Custom) if s.custom_backdrop.is_none() => {
+                            choose_picture = true;
+                        }
+                        Some(mode) => {
+                            s.backdrop = mode;
                             s.panorama_backdrop_on = false;
                         }
-                        _ => choose_picture = true,
+                        None => {
+                            if let Some(dir) = capture {
+                                s.use_panorama_background(dir);
+                            }
+                        }
+                    }
+                }
+                if selected == Some(Backdrop::Custom) && original == selected {
+                    let hint = s.custom_backdrop.as_ref().map_or_else(
+                        || t!("settings.choose_a_picture_of_your_own").to_owned(),
+                        |path| tf!("settings.choose_another_picture_now", path = path.display()),
+                    );
+                    if ui
+                        .button(t!("settings.change_picture"))
+                        .on_hover_text(hint)
+                        .clicked()
+                    {
+                        choose_picture = true;
                     }
                 }
             });
+            let animation_hint = if s.uses_panorama_background() {
+                t!("settings.panorama_animation_hint")
+            } else {
+                t!("settings.aurora_snowfall_and_shooting_stars_pauses")
+            };
             ui.checkbox(&mut s.animations, t!("settings.animated_background"))
-                .on_hover_text(t!("settings.aurora_snowfall_and_shooting_stars_pauses"));
+                .on_hover_text(animation_hint);
             if software_gl {
                 ui.label(
                     RichText::new(t!("settings.off_for_now_your_graphics_driver_draws_in"))

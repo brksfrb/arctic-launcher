@@ -8,9 +8,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 /**
- * The title panorama's cube map binds a captured panorama's faces instead of the resource pack's while one is
- * chosen (see {@code TitlePanorama}); vanilla's spin, view and overlay are untouched. Optional (require = 0):
- * a mod that rewrites the cube map just leaves the usual panorama.
+ * The title screen's cube map binds Arctic's bundled or captured panorama faces. Optional (require = 0):
+ * when another mod replaces the texture bind, the game keeps its panorama.
  */
 @Mixin(CubeMap.class)
 abstract class CubeMapMixin {

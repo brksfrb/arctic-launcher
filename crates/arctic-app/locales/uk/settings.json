@@ -275,5 +275,9 @@
   "settings.panorama_video_saved": "Відео збережено",
   "settings.troubleshooting": "Додатково та усунення несправностей",
   "settings.arctic_skins_on_non_arctic_instances": "Скіни, плащі та значок Arctic у збірках не Arctic",
-  "settings.arctic_skins_on_non_arctic_instances_help": "Збірки Vanilla, Fabric, Forge, NeoForge і Quilt показують скіни, плащі та значок Arctic у гравців Arctic. Вимкніть, якщо інший мод скінів працює неправильно."
+  "settings.arctic_skins_on_non_arctic_instances_help": "Збірки Vanilla, Fabric, Forge, NeoForge і Quilt показують скіни, плащі та значок Arctic у гравців Arctic. Вимкніть, якщо інший мод скінів працює неправильно.",
+  "settings.static_image": "Статичне зображення",
+  "settings.solid_colour": "Суцільний колір",
+  "settings.panorama_animation_hint": "Обертати панораму в лаунчері.",
+  "settings.change_picture": "Змінити зображення…"
 }

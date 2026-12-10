@@ -275,5 +275,9 @@
   "settings.panorama_video_saved": "Zapisano film",
   "settings.troubleshooting": "Zaawansowane i rozwiązywanie problemów",
   "settings.arctic_skins_on_non_arctic_instances": "Skiny, peleryny i ikona Arctic w instancjach innych niż Arctic",
-  "settings.arctic_skins_on_non_arctic_instances_help": "Instancje Vanilla, Fabric, Forge, NeoForge i Quilt pokazują skiny, peleryny i ikonę Arctic graczy Arctic. Wyłącz, jeśli inny mod do skinów działa nieprawidłowo."
+  "settings.arctic_skins_on_non_arctic_instances_help": "Instancje Vanilla, Fabric, Forge, NeoForge i Quilt pokazują skiny, peleryny i ikonę Arctic graczy Arctic. Wyłącz, jeśli inny mod do skinów działa nieprawidłowo.",
+  "settings.static_image": "Obraz statyczny",
+  "settings.solid_colour": "Jednolity kolor",
+  "settings.panorama_animation_hint": "Obracaj panoramę w launcherze.",
+  "settings.change_picture": "Zmień obraz…"
 }

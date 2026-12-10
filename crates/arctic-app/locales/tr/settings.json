@@ -275,5 +275,9 @@
   "settings.panorama_video_saved": "Video kaydedildi",
   "settings.troubleshooting": "Gelişmiş ve sorun giderme",
   "settings.arctic_skins_on_non_arctic_instances": "Arctic olmayan örneklerde Arctic skinleri, pelerinleri ve simgesi",
-  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge ve Quilt örnekleri Arctic oyuncularının skinlerini, pelerinlerini ve Arctic simgesini gösterir. Başka bir skin modu sorun çıkarırsa kapat."
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla, Fabric, Forge, NeoForge ve Quilt örnekleri Arctic oyuncularının skinlerini, pelerinlerini ve Arctic simgesini gösterir. Başka bir skin modu sorun çıkarırsa kapat.",
+  "settings.static_image": "Sabit görüntü",
+  "settings.solid_colour": "Düz renk",
+  "settings.panorama_animation_hint": "Başlatıcıda panoramayı döndür.",
+  "settings.change_picture": "Resmi değiştir…"
 }

@@ -1612,7 +1612,7 @@ pub struct ModSession<'a> {
     pub replay: Option<serde_json::Value>,
     /// The language picked in the launcher ("tr"), or "" to follow the game's own.
     pub language: &'a str,
-    /// The title screen's panorama picked in the launcher (`None`: back to the usual one) and when (Unix
+    /// The title screen's panorama picked in the launcher (`None`: the bundled panorama) and when (Unix
     /// seconds); left out when it was never picked there (0).
     pub title_panorama: (Option<&'a Path>, u64),
 }

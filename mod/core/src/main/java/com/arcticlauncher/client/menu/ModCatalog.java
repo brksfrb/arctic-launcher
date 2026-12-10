@@ -97,37 +97,42 @@ final class ModCatalog {
 					final File root = TitlePanorama.capturesDir();
 					final List<File> captures = TitlePanorama.captures(root);
 					f.section(Lang.t("mods.panorama_title_background"));
-					if (captures.isEmpty()) {
+					List<File> shown = new ArrayList<File>(captures.subList(0, Math.min(TITLE_CHOICES, captures.size())));
+					File chosen = TitlePanorama.chosen();
+					// Keep a capture set by the launcher selectable even if it is in another instance.
+					if (chosen != null && !containsFolder(shown, chosen)) {
+						shown.add(chosen);
+					}
+					TitlePanorama.Background[] builtIn = TitlePanorama.Background.values();
+					String[] options = new String[builtIn.length + shown.size()];
+					options[0] = Lang.t("mods.panorama");
+					options[1] = Lang.t("mods.panorama_static_image");
+					options[2] = Lang.t("mods.panorama_solid_colour");
+					options[3] = Lang.t("mods.menu_style");
+					for (int i = 0; i < shown.size(); i++) {
+						options[builtIn.length + i] = shown.get(i).getName();
+					}
+					f.cycle(Lang.t("mods.panorama_background"), options, () -> {
+						File now = TitlePanorama.chosen();
+						int capture = now == null ? -1 : indexOfFolder(shown, now);
+						return capture < 0 ? TitlePanorama.background().ordinal() : builtIn.length + capture;
+					}, i -> {
+						if (i < builtIn.length) {
+							TitlePanorama.setBackground(builtIn[i]);
+						} else {
+							TitlePanorama.set(shown.get(i - builtIn.length));
+						}
+					});
+					if (shown.isEmpty()) {
 						f.note(Lang.t("mods.panorama_none_yet"));
 					} else {
-						final List<File> shown = new java.util.ArrayList<File>(captures.subList(0, Math.min(TITLE_CHOICES, captures.size())));
-						File chosen = TitlePanorama.chosen();
-						// A choice from elsewhere (the launcher, another instance) stays listed while it's chosen.
-						if (chosen != null && !containsFolder(shown, chosen)) {
-							shown.add(chosen);
-						}
-						String[] options = new String[shown.size() + 1];
-						options[0] = Lang.t("mods.panorama_usual_background");
-						for (int i = 0; i < shown.size(); i++) {
-							options[i + 1] = shown.get(i).getName();
-						}
-						f.cycle(Lang.t("mods.panorama_background"), options, () -> {
-							File now = TitlePanorama.chosen();
-							return now == null ? 0 : indexOfFolder(shown, now) + 1;
-						}, i -> {
-							if (i == 0) {
-								TitlePanorama.reset();
-							} else {
-								TitlePanorama.set(shown.get(i - 1));
-							}
-						});
 						f.note(Lang.t("mods.panorama_background_note"));
 					}
 					f.section(Lang.t("mods.panorama_saved"));
-					if (!captures.isEmpty()) {
-						// The chosen background, else the newest capture.
-						File chosen = TitlePanorama.chosen();
-						final File video = chosen != null && TitlePanorama.complete(chosen) ? chosen : captures.get(0);
+					// The capture named below the action, which can be from a different instance.
+					final File video = chosen != null && TitlePanorama.complete(chosen)
+							? chosen : captures.isEmpty() ? null : captures.get(0);
+					if (video != null) {
 						if (TitlePanorama.launcherReachable()) {
 							f.actions(Lang.t("mods.panorama_video"), new String[] {Lang.t("mods.panorama_export")},
 									new Runnable[] {() -> TitlePanorama.exportInLauncher(video)});

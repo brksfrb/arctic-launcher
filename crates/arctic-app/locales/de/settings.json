@@ -275,5 +275,9 @@
   "settings.panorama_video_saved": "Video gespeichert",
   "settings.troubleshooting": "Erweitert und Fehlerbehebung",
   "settings.arctic_skins_on_non_arctic_instances": "Arctic-Skins, -Umhänge und -Symbol in Nicht-Arctic-Instanzen",
-  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla-, Fabric-, Forge-, NeoForge- und Quilt-Instanzen zeigen Skins, Umhänge und das Arctic-Symbol von Arctic-Spielern. Schalte es aus, wenn ein anderer Skin-Mod Probleme macht."
+  "settings.arctic_skins_on_non_arctic_instances_help": "Vanilla-, Fabric-, Forge-, NeoForge- und Quilt-Instanzen zeigen Skins, Umhänge und das Arctic-Symbol von Arctic-Spielern. Schalte es aus, wenn ein anderer Skin-Mod Probleme macht.",
+  "settings.static_image": "Standbild",
+  "settings.solid_colour": "Einfarbig",
+  "settings.panorama_animation_hint": "Das Panorama im Launcher drehen.",
+  "settings.change_picture": "Bild ändern…"
 }

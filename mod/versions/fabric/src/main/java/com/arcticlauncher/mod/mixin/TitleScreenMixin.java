@@ -7,7 +7,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 //#if MC < 1.20.6
-import com.arcticlauncher.client.gfx.Backdrop;
+import com.arcticlauncher.client.feature.TitlePanorama;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.renderer.PanoramaRenderer;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -156,10 +156,7 @@ abstract class TitleScreenMixin extends Screen {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/PanoramaRenderer;method_19176(F)V"))
 	private void arctic$backdrop(PanoramaRenderer panorama, float partialTick, Operation<Void> original) {
 		GfxImpl gfx = GfxImpl.of(new com.mojang.blaze3d.vertex.PoseStack());
-		// A captured panorama chosen as the background: the game's own spinning panorama, showing it.
-		if (ArcticClient.restyles() && !com.arcticlauncher.client.feature.TitlePanorama.showing()) {
-			Backdrop.render(gfx, ArcticClient.style());
-		} else {
+		if (!TitlePanorama.renderBackdrop(gfx)) {
 			original.call(panorama, partialTick);
 		}
 	}
@@ -178,10 +175,7 @@ abstract class TitleScreenMixin extends Screen {
 	private void arctic$backdrop(PanoramaRenderer panorama, float partialTick, float alpha, Operation<Void> original) {
 		GfxImpl gfx = GfxImpl.of(new com.mojang.blaze3d.vertex.PoseStack());
 	//#endif
-		// A captured panorama chosen as the background: the game's own spinning panorama, showing it.
-		if (ArcticClient.restyles() && !com.arcticlauncher.client.feature.TitlePanorama.showing()) {
-			Backdrop.render(gfx, ArcticClient.style());
-		} else {
+		if (!TitlePanorama.renderBackdrop(gfx)) {
 			original.call(panorama, partialTick, alpha);
 		}
 	}

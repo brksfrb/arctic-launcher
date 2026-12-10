@@ -2,6 +2,7 @@ package com.arcticlauncher.client.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.arcticlauncher.client.Lang;
+import com.arcticlauncher.client.feature.TitlePanorama.Background;
 /** Arctic Client settings, in {@code config/arctic.json}. */
 public final class ClientConfig {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -29,7 +31,9 @@ public final class ClientConfig {
 	public String style = "arctic";
 	/** When the launcher's style choice was last applied (its timestamp). */
 	public long styleFromLauncher;
-	/** A captured panorama's folder shown behind the title screen ("" = the style's own background). */
+	/** How the title screen draws its background. */
+	public Background titleBackground = Background.PANORAMA;
+	/** A captured panorama's folder shown behind the title screen ("" = the bundled panorama). */
 	public String titlePanorama = "";
 	/** When the launcher's title panorama choice was last applied (its timestamp). */
 	public long titlePanoramaFromLauncher;
@@ -566,7 +570,14 @@ public final class ClientConfig {
 	private static ClientConfig read(File file) {
 		try {
 			String json = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-			return GSON.fromJson(json, ClientConfig.class);
+			JsonObject saved = GSON.fromJson(json, JsonObject.class);
+			ClientConfig config = GSON.fromJson(saved, ClientConfig.class);
+			// An empty saved path used to select the menu style's own background.
+			if (config != null && !saved.has("titleBackground") && saved.has("titlePanorama")
+					&& config.titlePanorama != null && config.titlePanorama.trim().isEmpty()) {
+				config.titleBackground = Background.STYLE;
+			}
+			return config;
 		} catch (IOException e) {
 			return null;
 		} catch (RuntimeException e) {
@@ -603,6 +614,9 @@ public final class ClientConfig {
 	}
 
 	private void fillDefaults() {
+		if (titleBackground == null) {
+			titleBackground = Background.PANORAMA;
+		}
 		if (titlePanorama == null) {
 			titlePanorama = "";
 		}

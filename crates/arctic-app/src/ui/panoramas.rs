@@ -342,13 +342,17 @@ impl ArcticApp {
     /// The open capture: a live preview, the video settings and export, and the background buttons.
     fn panorama_detail(&mut self, ui: &mut egui::Ui, pano: &Panorama, now: f64) {
         let p = self.palette();
+        let spin = crate::panorama_gl::spin_at(now, self.panos.video.dps);
         theme::card(p).show(ui, |ui| {
-            ui.horizontal_top(|ui| {
-                let (rect, _) = ui.allocate_exact_size(vec2(PREVIEW_W, PREVIEW_H), Sense::hover());
+            let preview = |ui: &mut egui::Ui| {
+                let width = ui.available_width().min(PREVIEW_W);
+                let (rect, _) = ui.allocate_exact_size(
+                    vec2(width, width * PREVIEW_H / PREVIEW_W),
+                    Sense::hover(),
+                );
                 ui.painter()
                     .rect_filled(rect, CornerRadius::same(6), p.surface_hover);
-                let spin = crate::panorama_gl::spin_at(now, self.panos.video.dps);
-                if crate::panorama_gl::paint(ui.ctx(), ui.painter(), rect, &pano.dir, spin) {
+                if crate::panorama_gl::paint(ui.ctx(), ui.painter(), rect, Some(&pano.dir), spin) {
                     ui.ctx().request_repaint();
                 } else if crate::panorama_gl::failed(&pano.dir) {
                     ui.painter().text(
@@ -359,133 +363,166 @@ impl ArcticApp {
                         p.muted,
                     );
                 }
-                ui.add_space(14.0);
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(pano.name()).strong().size(16.0));
-                    ui.label(
-                        RichText::new(format!(
-                            "{} · {}",
-                            pano.instance_name,
-                            super::screenshots::when(pano.taken)
-                        ))
-                        .color(p.muted),
-                    );
-                    ui.add_space(8.0);
-                    self.panorama_video_controls(ui, pano);
+            };
+            let mut controls = |ui: &mut egui::Ui| {
+                ui.label(RichText::new(pano.name()).strong().size(16.0));
+                ui.label(
+                    RichText::new(format!(
+                        "{} · {}",
+                        pano.instance_name,
+                        super::screenshots::when(pano.taken)
+                    ))
+                    .color(p.muted),
+                );
+                ui.add_space(8.0);
+                self.panorama_video_controls(ui);
+            };
+            if ui.available_width() >= PREVIEW_W + 375.0 {
+                ui.horizontal_top(|ui| {
+                    preview(ui);
+                    ui.add_space(14.0);
+                    ui.vertical(controls);
                 });
-            });
+            } else {
+                preview(ui);
+                ui.add_space(8.0);
+                controls(ui);
+            }
             ui.add_space(10.0);
-            self.panorama_background_buttons(ui, pano);
+            widgets::field_row_wrapped(ui, |ui| {
+                self.panorama_export_actions(ui, pano);
+                self.panorama_background_buttons(ui, pano);
+            });
+            if let Some(video) = self.panos.videos.get(&pano.dir) {
+                ui.label(
+                    RichText::new(tf!("settings.panorama_saved_to", path = video.display()))
+                        .small()
+                        .color(p.muted),
+                );
+            }
         });
     }
 
-    fn panorama_video_controls(&mut self, ui: &mut egui::Ui, pano: &Panorama) {
-        let p = self.palette();
+    fn panorama_video_controls(&mut self, ui: &mut egui::Ui) {
         let busy = self.panos.export.is_some();
         ui.add_enabled_ui(!busy, |ui| {
             let v = &mut self.panos.video;
-            egui::Grid::new("panorama_video")
-                .num_columns(2)
-                .spacing(vec2(12.0, 6.0))
-                .show(ui, |ui| {
-                    ui.label(t!("settings.panorama_speed"));
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::DragValue::new(&mut v.dps)
-                                .range(0.1..=90.0)
-                                .speed(0.05)
-                                .fixed_decimals(1)
-                                .suffix(" °/s"),
-                        );
-                        let mut turn = arctic_panorama::cube::dps_to_secs_per_rotation(v.dps);
-                        if ui
-                            .add(
-                                egui::DragValue::new(&mut turn)
-                                    .range(4.0..=3600.0)
-                                    .speed(0.5)
-                                    .fixed_decimals(0)
-                                    .suffix(format!(" {}", t!("settings.panorama_s_per_turn"))),
-                            )
-                            .changed()
-                        {
-                            v.dps = arctic_panorama::cube::secs_per_rotation_to_dps(turn);
-                        }
-                        if (v.dps - arctic_panorama::VANILLA_DPS).abs() > 1e-9
-                            && ui
-                                .small_button(t!("settings.panorama_vanilla_speed"))
-                                .clicked()
-                        {
-                            v.dps = arctic_panorama::VANILLA_DPS;
-                        }
-                    });
-                    ui.end_row();
-                    ui.label(t!("settings.panorama_size"));
-                    ui.horizontal(|ui| {
-                        egui::ComboBox::from_id_salt("panorama_size")
-                            .selected_text(format!("{}×{}", v.size.0, v.size.1))
-                            .show_ui(ui, |ui| {
-                                for s in SIZES {
-                                    ui.selectable_value(&mut v.size, s, format!("{}×{}", s.0, s.1));
-                                }
-                            });
-                        egui::ComboBox::from_id_salt("panorama_fps")
-                            .selected_text(tf!("settings.panorama_fps", n = v.fps))
-                            .show_ui(ui, |ui| {
-                                for f in FRAME_RATES {
-                                    ui.selectable_value(
-                                        &mut v.fps,
-                                        f,
-                                        tf!("settings.panorama_fps", n = f),
-                                    );
-                                }
-                            });
-                    });
-                    ui.end_row();
-                    ui.label(t!("settings.panorama_length"));
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut v.full_turn, t!("settings.panorama_one_turn"))
-                            .on_hover_text(t!("settings.panorama_one_turn_hint"));
-                        if !v.full_turn {
-                            ui.add(
-                                egui::DragValue::new(&mut v.seconds)
-                                    .range(1.0..=600.0)
-                                    .speed(0.5)
-                                    .fixed_decimals(0)
-                                    .suffix(" s"),
-                            );
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let label_width = [
+                t!("settings.panorama_speed"),
+                t!("settings.panorama_size"),
+                t!("settings.panorama_length"),
+            ]
+            .iter()
+            .map(|&label| {
+                ui.painter()
+                    .layout_no_wrap(label.to_owned(), font.clone(), egui::Color32::WHITE)
+                    .size()
+                    .x
+            })
+            .fold(0.0, f32::max);
+            let field_label = |ui: &mut egui::Ui, label| {
+                ui.allocate_ui_with_layout(
+                    vec2(label_width, ui.spacing().interact_size.y),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(label_width);
+                        ui.add(egui::Label::new(label).extend());
+                    },
+                );
+            };
+            widgets::field_row_wrapped(ui, |ui| {
+                field_label(ui, t!("settings.panorama_speed"));
+                ui.add(
+                    egui::DragValue::new(&mut v.dps)
+                        .range(0.1..=90.0)
+                        .speed(0.05)
+                        .fixed_decimals(1)
+                        .suffix(" °/s"),
+                );
+                let mut turn = arctic_panorama::cube::dps_to_secs_per_rotation(v.dps);
+                if ui
+                    .add(
+                        egui::DragValue::new(&mut turn)
+                            .range(4.0..=3600.0)
+                            .speed(0.5)
+                            .fixed_decimals(0)
+                            .suffix(format!(" {}", t!("settings.panorama_s_per_turn"))),
+                    )
+                    .changed()
+                {
+                    v.dps = arctic_panorama::cube::secs_per_rotation_to_dps(turn);
+                }
+                if ui
+                    .add_enabled(
+                        (v.dps - arctic_panorama::VANILLA_DPS).abs() > 1e-9,
+                        egui::Button::new(t!("settings.panorama_vanilla_speed")),
+                    )
+                    .clicked()
+                {
+                    v.dps = arctic_panorama::VANILLA_DPS;
+                }
+            });
+            widgets::field_row_wrapped(ui, |ui| {
+                field_label(ui, t!("settings.panorama_size"));
+                egui::ComboBox::from_id_salt("panorama_size")
+                    .selected_text(format!("{}×{}", v.size.0, v.size.1))
+                    .show_ui(ui, |ui| {
+                        for s in SIZES {
+                            ui.selectable_value(&mut v.size, s, format!("{}×{}", s.0, s.1));
                         }
                     });
-                    ui.end_row();
-                    ui.label("");
-                    ui.checkbox(&mut v.blur, t!("settings.panorama_blur"))
-                        .on_hover_text(t!("settings.panorama_blur_hint"));
-                    ui.end_row();
-                });
+                egui::ComboBox::from_id_salt("panorama_fps")
+                    .selected_text(tf!("settings.panorama_fps", n = v.fps))
+                    .show_ui(ui, |ui| {
+                        for f in FRAME_RATES {
+                            ui.selectable_value(&mut v.fps, f, tf!("settings.panorama_fps", n = f));
+                        }
+                    });
+            });
+            widgets::field_row_wrapped(ui, |ui| {
+                field_label(ui, t!("settings.panorama_length"));
+                ui.checkbox(&mut v.full_turn, t!("settings.panorama_one_turn"))
+                    .on_hover_text(t!("settings.panorama_one_turn_hint"));
+                if !v.full_turn {
+                    ui.add(
+                        egui::DragValue::new(&mut v.seconds)
+                            .range(1.0..=600.0)
+                            .speed(0.5)
+                            .fixed_decimals(0)
+                            .suffix(" s"),
+                    );
+                }
+            });
+            widgets::field_row_wrapped(ui, |ui| {
+                field_label(ui, "");
+                ui.checkbox(&mut v.blur, t!("settings.panorama_blur"))
+                    .on_hover_text(t!("settings.panorama_blur_hint"));
+            });
         });
-        ui.add_space(6.0);
+    }
+
+    fn panorama_export_actions(&mut self, ui: &mut egui::Ui, pano: &Panorama) {
+        let p = self.palette();
         if let Some(job) = &self.panos.export {
             let done = job.done.load(Ordering::Relaxed);
             let here = job.dir == pano.dir;
-            ui.horizontal(|ui| {
-                ui.add(
-                    egui::ProgressBar::new(done as f32 / job.total.max(1) as f32)
-                        .desired_width(260.0)
-                        .text(if here {
-                            tf!("settings.panorama_frames", done = done, total = job.total)
-                        } else {
-                            t!("settings.panorama_busy").to_owned()
-                        }),
-                );
-                if widgets::button(ui, p, Some(Icon::Stop), t!("settings.cancel"), false).clicked()
-                {
-                    job.cancel.store(true, Ordering::Relaxed);
-                }
-            });
+            ui.add(
+                egui::ProgressBar::new(done as f32 / job.total.max(1) as f32)
+                    .desired_width(220.0)
+                    .desired_height(widgets::BUTTON_HEIGHT)
+                    .text(if here {
+                        tf!("settings.panorama_frames", done = done, total = job.total)
+                    } else {
+                        t!("settings.panorama_busy").to_owned()
+                    }),
+            );
+            if widgets::button(ui, p, Some(Icon::Stop), t!("settings.cancel"), false).clicked() {
+                job.cancel.store(true, Ordering::Relaxed);
+            }
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(200));
-            return;
-        }
-        widgets::row(ui, |ui| {
+        } else {
             if widgets::button(
                 ui,
                 p,
@@ -497,7 +534,7 @@ impl ArcticApp {
             {
                 self.start_panorama_export(ui.ctx(), pano);
             }
-            if let Some(video) = self.panos.videos.get(&pano.dir).cloned()
+            if let Some(video) = self.panos.videos.get(&pano.dir)
                 && widgets::button(
                     ui,
                     p,
@@ -507,18 +544,19 @@ impl ArcticApp {
                 )
                 .clicked()
             {
-                let _ = open::that_detached(&video);
+                let _ = open::that_detached(video);
             }
-            if widgets::icon_button(ui, p, Icon::Folder, t!("settings.show_in_folder")).clicked() {
-                let _ = open::that_detached(&pano.dir);
-            }
-        });
-        if let Some(video) = self.panos.videos.get(&pano.dir) {
-            ui.label(
-                RichText::new(tf!("settings.panorama_saved_to", path = video.display()))
-                    .small()
-                    .color(p.muted),
-            );
+        }
+        if widgets::button(
+            ui,
+            p,
+            Some(Icon::Folder),
+            t!("settings.show_in_folder"),
+            false,
+        )
+        .clicked()
+        {
+            let _ = open::that_detached(&pano.dir);
         }
     }
 
@@ -559,71 +597,71 @@ impl ArcticApp {
         let p = self.palette();
         let launcher_on = self.settings.panorama_background() == Some(pano.dir.as_path());
         let game_on = self.settings.title_panorama.as_deref() == Some(pano.dir.as_path());
-        widgets::row(ui, |ui| {
-            if launcher_on {
-                if widgets::button(
-                    ui,
-                    p,
-                    Some(Icon::Close),
-                    t!("settings.panorama_reset_launcher"),
-                    false,
-                )
-                .clicked()
-                {
-                    self.settings.backdrop = Backdrop::Scenery;
-                    self.settings.panorama_backdrop_on = false;
-                    self.persist_settings();
-                }
-            } else if widgets::button(
+        if launcher_on {
+            if widgets::button(
                 ui,
                 p,
-                Some(Icon::Image),
-                t!("settings.panorama_set_launcher"),
+                Some(Icon::Close),
+                t!("settings.panorama_reset_launcher"),
                 false,
             )
-            .on_hover_text(t!("settings.panorama_set_launcher_hint"))
             .clicked()
             {
-                self.settings.use_panorama_background(pano.dir.clone());
+                self.settings.backdrop = Backdrop::Panorama;
+                self.settings.panorama_backdrop = None;
+                self.settings.panorama_backdrop_on = false;
                 self.persist_settings();
             }
-            let set_game = |app: &mut ArcticApp, dir: Option<PathBuf>| {
-                app.settings.title_panorama = dir;
-                app.settings.title_panorama_set = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(1, |d| d.as_secs());
-                app.persist_settings();
-                app.toasts.push(
-                    Kind::Success,
-                    t!("settings.panorama_title_set"),
-                    t!("settings.panorama_title_next_start"),
-                );
-            };
-            if game_on {
-                if widgets::button(
-                    ui,
-                    p,
-                    Some(Icon::Close),
-                    t!("settings.panorama_reset_title"),
-                    false,
-                )
-                .clicked()
-                {
-                    set_game(self, None);
-                }
-            } else if widgets::button(
+        } else if widgets::button(
+            ui,
+            p,
+            Some(Icon::Image),
+            t!("settings.panorama_set_launcher"),
+            false,
+        )
+        .on_hover_text(t!("settings.panorama_set_launcher_hint"))
+        .clicked()
+        {
+            self.settings.use_panorama_background(pano.dir.clone());
+            self.persist_settings();
+        }
+        let set_game = |app: &mut ArcticApp, dir: Option<PathBuf>| {
+            app.settings.title_panorama = dir;
+            app.settings.title_panorama_set = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(1, |d| d.as_secs())
+                .max(app.settings.title_panorama_set.saturating_add(1));
+            app.persist_settings();
+            app.toasts.push(
+                Kind::Success,
+                t!("settings.panorama_title_set"),
+                t!("settings.panorama_title_next_start"),
+            );
+        };
+        if game_on {
+            if widgets::button(
                 ui,
                 p,
-                Some(Icon::Cube),
-                t!("settings.panorama_set_title"),
+                Some(Icon::Close),
+                t!("settings.panorama_reset_title"),
                 false,
             )
-            .on_hover_text(t!("settings.panorama_set_title_hint"))
             .clicked()
             {
-                set_game(self, Some(pano.dir.clone()));
+                set_game(self, None);
             }
-        });
+        } else if widgets::button(
+            ui,
+            p,
+            Some(Icon::Cube),
+            t!("settings.panorama_set_title"),
+            false,
+        )
+        .on_hover_text(t!("settings.panorama_set_title_hint"))
+        .clicked()
+        {
+            set_game(self, Some(pano.dir.clone()));
+        }
     }
 }
 
@@ -638,6 +676,67 @@ fn thumbnail(dir: &Path) -> Result<egui::ColorImage, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn action_buttons_stay_aligned_and_inside_the_card_when_wrapped() {
+        for language in crate::i18n::LANGUAGES {
+            let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("locales")
+                .join(language.code)
+                .join("settings.json");
+            let labels: HashMap<String, String> =
+                serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+            let ctx = egui::Context::default();
+            crate::fonts::install_ui(&ctx);
+            crate::fonts::ensure_for(&ctx, language.name);
+            for width in [320.0, 1000.0] {
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        vec2(width, 300.0),
+                    )),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(raw, |ui| {
+                    let p = &theme::DEFAULT;
+                    let right = ui.max_rect().right();
+                    let rects = widgets::field_row_wrapped(ui, |ui| {
+                        [
+                            (Icon::Play, "settings.panorama_export_mp4"),
+                            (Icon::Folder, "settings.show_in_folder"),
+                            (Icon::Image, "settings.panorama_set_launcher"),
+                            (Icon::Cube, "settings.panorama_set_title"),
+                        ]
+                        .map(|(icon, key)| {
+                            widgets::button(ui, p, Some(icon), &labels[key], false).rect
+                        })
+                    })
+                    .inner;
+                    for rect in rects {
+                        assert_eq!(rect.height(), widgets::BUTTON_HEIGHT);
+                        assert!(
+                            rect.right() <= right,
+                            "{} at {width}: {rect:?}",
+                            language.code
+                        );
+                    }
+                    for pair in rects.windows(2) {
+                        if pair[1].left() > pair[0].left() {
+                            assert_eq!(
+                                pair[0].top(),
+                                pair[1].top(),
+                                "{} at {width}",
+                                language.code
+                            );
+                        } else {
+                            assert!(pair[1].top() >= pair[0].bottom());
+                        }
+                    }
+                });
+                output.textures_delta.clear();
+            }
+        }
+    }
 
     #[test]
     fn video_defaults_are_vanilla_and_loop() {

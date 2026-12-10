@@ -925,6 +925,8 @@
   "mods.panorama_opened_in_launcher": "{0} is open in Arctic Launcher, ready to export.",
   "mods.panorama_launcher_failed": "Arctic Launcher didn't answer: {0}",
   "mods.panorama_note_world": "It only works in a world with no menu open, so press the key in the game.",
+  "mods.panorama_static_image": "Static image",
+  "mods.panorama_solid_colour": "Solid colour",
   "mods.light_style.carpet": "Carpet",
   "mods.light_style.dots": "Dots",
   "mods.carpet_opacity": "Carpet opacity",

@@ -925,6 +925,8 @@
   "mods.panorama_opened_in_launcher": "{0} відкрито в Arctic Launcher, можна експортувати.",
   "mods.panorama_launcher_failed": "Arctic Launcher не відповів: {0}",
   "mods.panorama_note_world": "Працює лише у світі без відкритого меню, тож натискайте клавішу в грі.",
+  "mods.panorama_static_image": "Статичне зображення",
+  "mods.panorama_solid_colour": "Суцільний колір",
   "mods.light_style.carpet": "Килим",
   "mods.light_style.dots": "Крапки",
   "mods.carpet_opacity": "Непрозорість килима",
