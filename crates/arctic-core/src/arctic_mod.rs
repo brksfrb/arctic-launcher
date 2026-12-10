@@ -383,6 +383,14 @@ fn sync_build(
         return Ok(());
     };
     fs::create_dir_all(mods_dir).at(mods_dir)?;
+    // The same bytes are already there (another launcher build with the same client for this
+    // version, or a lost stamp): the jar is left alone, with its modification time, so nothing
+    // that goes by it (virus scanners, the startup cache, the launch plan) sees a new file.
+    if fs::metadata(&path).is_ok_and(|meta| meta.len() == jar.len() as u64)
+        && fs::read(&path).is_ok_and(|current| current == *jar)
+    {
+        return fs::write(&stamp_path, stamp(jar.len() as u64)).at(&stamp_path);
+    }
     // Written next to it and moved into place, so a game that starts while this runs (two Play
     // clicks, a second launcher) never opens a half-written jar.
     let partial = mods_dir.join(format!("{FILE_NAME}.part"));
@@ -734,6 +742,29 @@ mod tests {
         // Unsupported versions never get it.
         sync(&mods, "1.7.10", true).unwrap();
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn an_identical_jar_is_not_written_again_when_only_the_stamp_differs() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        sync(&mods, "26.3", true).unwrap();
+        let path = mods.join(FILE_NAME);
+        let written = fs::metadata(&path).unwrap().modified().unwrap();
+        // Another launcher build's stamp (or none): the bytes are what counts.
+        for stamp in [Some("0000000000000000 other 1"), None] {
+            match stamp {
+                Some(text) => fs::write(mods.join(STAMP_NAME), text).unwrap(),
+                None => fs::remove_file(mods.join(STAMP_NAME)).unwrap(),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            sync(&mods, "26.3", true).unwrap();
+            assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), written);
+            assert!(!mods.join(format!("{FILE_NAME}.part")).exists());
+            // Stamped again, so the next start doesn't even read it.
+            let stamp = fs::read_to_string(mods.join(STAMP_NAME)).unwrap();
+            assert!(stamp.ends_with(&fs::metadata(&path).unwrap().len().to_string()));
+        }
     }
 
     #[test]
