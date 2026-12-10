@@ -43,6 +43,7 @@ FROM_LUCIDE = {
     "snaplook": "focus",
     "sounds": "volume-2",
     "emoji": "smile",
+    "translate": "languages",
     "alloc": "trending-up",
     "aimed": "eye",
     "cooldowns": "hourglass",
