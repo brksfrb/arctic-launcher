@@ -1324,9 +1324,9 @@ impl ArcticApp {
         }
     }
 
-    /// Whether the animated backdrop runs: chosen, and the GPU can afford it.
+    /// Whether the backdrop can animate without competing with a running game.
     pub(crate) fn animated(&self) -> bool {
-        self.settings.animations && !self.software_gl
+        self.settings.animations && !self.software_gl && !self.runs.any_game()
     }
 
     /// Once, on the first frame: ask the graphics driver what draws. Software rendering (llvmpipe on
@@ -1366,14 +1366,11 @@ impl ArcticApp {
         if crate::window::hidden() || ctx.input(|i| i.viewport().minimized == Some(true)) {
             return;
         }
-        let focused = ctx.input(|i| i.focused);
-        let game_running = self.runs.any_game();
-        match (focused, game_running) {
-            (true, _) => ctx.request_repaint_after(FRAME_FOCUSED),
-            (false, false) => ctx.request_repaint_after(FRAME_UNFOCUSED),
-            // Game has focus: stay idle so it gets the CPU/GPU.
-            (false, true) => {}
-        }
+        ctx.request_repaint_after(if ctx.input(|i| i.focused) {
+            FRAME_FOCUSED
+        } else {
+            FRAME_UNFOCUSED
+        });
     }
 }
 

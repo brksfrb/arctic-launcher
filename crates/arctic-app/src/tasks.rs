@@ -459,8 +459,15 @@ impl Tasks {
         let java = prepared.plan.java_summary();
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         let game = prepared.spawn(move |event| {
+            let output = matches!(&event, GameEvent::Output(_));
             let _ = tx.send(Event::Game(id, event));
-            ctx.request_repaint();
+            // Batch log-only wakeups during startup bursts. Lifecycle events still wake
+            // immediately so window visibility and exit handling stay responsive.
+            if output {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            } else {
+                ctx.request_repaint();
+            }
         })?;
         // Every stage finished and the process started. A failure above never sends 100%.
         let percent = tracker
