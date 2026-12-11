@@ -29,6 +29,10 @@ public final class ClientConfig {
 	public String style = "arctic";
 	/** When the launcher's style choice was last applied (its timestamp). */
 	public long styleFromLauncher;
+	/** A captured panorama's folder shown behind the title screen ("" = the default title background). */
+	public String titlePanorama = "";
+	/** When the launcher's title panorama choice was last applied (its timestamp). */
+	public long titlePanoramaFromLauncher;
 	/** HUD widget id → placement. */
 	public Map<String, HudSlot> hud = new LinkedHashMap<String, HudSlot>();
 	/** Bumped whenever {@link #hud} is replaced or cleared (the HUD keeps its slots looked up until then). Not saved. */
@@ -154,8 +158,8 @@ public final class ClientConfig {
 	public boolean modTileSizeChosen;
 	public static final int TILE_MEDIUM = 1;
 	public static final int TILE_BIG = 2;
-	/** Mods whose "new" mark has been dealt with (opened or switched). */
-	public java.util.List<String> seenMods = new java.util.ArrayList<String>();
+	/** Cleared "new" dots: "feature@version" per feature, "#new@version" for the New category (a new release shows them again). */
+	public java.util.List<String> seenNew = new java.util.ArrayList<String>();
 	/** A smiley button at the end of the chat line opens a box of symbols. */
 	public boolean emojiButton = true;
 	/** Your own name tag shows above your head in third person (the game leaves it out). */
@@ -398,7 +402,9 @@ public final class ClientConfig {
 	public boolean hideOtherPlayersPotionParticles;
 	/** Particle kinds switched off (bit per {@code ParticleKinds.LABELS} entry). */
 	public int particleOff;
-	/** Ctrl+K opens the command palette (mods, servers, friends). */
+	/** The search shortcut (see {@code SearchKey}): Ctrl+K unless rebound. */
+	public String searchKey = "ctrl+key.keyboard.k";
+	/** The search (command palette) for mods, servers, friends. */
 	public boolean commandPalette = true;
 	/** Saturation (the hidden part of hunger) drawn on the hunger bar. */
 	public boolean saturationBar;
@@ -543,6 +549,9 @@ public final class ClientConfig {
 	}
 
 	private void fillDefaults() {
+		if (titlePanorama == null) {
+			titlePanorama = "";
+		}
 		// A file from before the setting has no value (the field keeps 10); a hand-edited one may be nonsense.
 		durabilityPercent = com.arcticlauncher.client.feature.DurabilityWatch.clampPercent(durabilityPercent);
 		if (durabilityTypes == null) {

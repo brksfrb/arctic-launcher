@@ -967,13 +967,19 @@ fn sessions() -> std::sync::MutexGuard<'static, Sessions> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// What a session is kept under: a name inside an Arctic account by its id there (two accounts can hold
+/// the same in-game name, which gives both the same offline UUID), every other account by its UUID.
+fn session_id(account: &Account) -> &str {
+    account.arctic.as_deref().unwrap_or(&account.uuid)
+}
+
 /// Throw away the session for `account` (the server refused it): the next [`token_for`] signs in again.
 pub fn forget_token(dirs: &DataDirs, base: &str, account: &Account) {
     let _held = held();
-    sessions().remove(&(base.to_owned(), account.uuid.clone()));
+    sessions().remove(&(base.to_owned(), session_id(account).to_owned()));
     let path = credentials_path(dirs);
     if let Ok(Some(mut creds)) = load_json::<Credentials>(&path)
-        && let Some(entry) = creds.accounts.get_mut(&account.uuid)
+        && let Some(entry) = creds.accounts.get_mut(session_id(account))
         && entry.token.is_some()
     {
         entry.token = None;
@@ -982,7 +988,32 @@ pub fn forget_token(dirs: &DataDirs, base: &str, account: &Account) {
             log::warn!("couldn't clear the refused session: {e}");
         }
     }
-    forget_failure(&format!("{base}|{}", account.uuid));
+    forget_failure(&format!("{base}|{}", session_id(account)));
+}
+
+/// Signed out of the Arctic account: throw away the cached sessions of its names (keyed by their
+/// ids there), in memory and in `cosmetics.json`. Keys and recovery codes stay.
+pub fn forget_arctic_tokens(dirs: &DataDirs, base: &str, ids: &[String]) {
+    let _held = held();
+    sessions().retain(|(_, id), _| !ids.contains(id));
+    let path = credentials_path(dirs);
+    if let Ok(Some(mut creds)) = load_json::<Credentials>(&path) {
+        // Like forget_token: the session goes, the key and recovery code (which claim the name) stay.
+        let mut changed = false;
+        for (id, entry) in creds.accounts.iter_mut() {
+            if ids.contains(id) && (entry.token.is_some() || entry.expires != 0) {
+                entry.token = None;
+                entry.expires = 0;
+                changed = true;
+            }
+        }
+        if changed && let Err(e) = save_json(&path, &creds) {
+            log::warn!("couldn't clear the signed-out sessions: {e}");
+        }
+    }
+    for id in ids {
+        forget_failure(&format!("{base}|{id}"));
+    }
 }
 
 /// The server refused the session itself (not the request).
@@ -1025,8 +1056,11 @@ pub fn with_session<T>(
 
 /// A session token for `account`, reusing a stored one while it's valid.
 pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<String> {
+    if account.guest {
+        return Err(Error::Other(GUEST.into()));
+    }
     let _held = held();
-    let who = format!("{base}|{}", account.uuid);
+    let who = format!("{base}|{}", session_id(account));
     if let Some(message) = cooling_down(&who) {
         return Err(Error::Other(message));
     }
@@ -1041,6 +1075,10 @@ pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<Strin
         }
     }
 }
+
+/// What a guest name gets instead of a session: it never signs in anywhere.
+pub const GUEST: &str =
+    "Guests have no cosmetics or friends. Create an Arctic account to get them.";
 
 /// How long a failed sign-in is not tried again, doubling with each failure in a row. The friends page
 /// and the token refresh ask every few seconds; a name that is refused stays refused, and asking every
@@ -1093,7 +1131,10 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
     if std::fs::read_to_string(&path).is_ok_and(|t| crate::secret::has_plain(&t, &["token"])) {
         save_json(&path, &creds)?;
     }
-    let entry = creds.accounts.entry(account.uuid.clone()).or_default();
+    let entry = creds
+        .accounts
+        .entry(session_id(account).to_owned())
+        .or_default();
     // An empty token is no token: where the secret key file can't be written (read-only or missing data
     // folder) a saved token reads back empty, and sending `Bearer ` gets a 401 on every look request.
     if let Some(token) = entry.token.as_ref().filter(|t| !t.is_empty())
@@ -1102,7 +1143,7 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
     {
         return Ok(token.clone());
     }
-    let session_key = (base.to_owned(), account.uuid.clone());
+    let session_key = (base.to_owned(), session_id(account).to_owned());
     if let Some((token, expires)) = sessions().get(&session_key)
         && *expires > now_secs() + TOKEN_MARGIN_SECS
     {
@@ -1125,6 +1166,16 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
             &account.username,
         )
         .inspect_err(|e| log::warn!("Arctic sign-in for {} failed: {e}", account.username))?,
+        // A name inside an Arctic account: the account's session vouches for it, no key involved.
+        #[cfg(any(feature = "offline-accounts", test))]
+        AccountKind::Offline if account.arctic.is_some() => {
+            let id = account.arctic.as_deref().unwrap_or_default();
+            let (token, expires) = crate::arctic_account::identity_session(dirs, base, id)
+                .inspect_err(|e| {
+                    log::warn!("Arctic sign-in for {} failed: {e}", account.username)
+                })?;
+            Session { token, expires }
+        }
         #[cfg(any(feature = "offline-accounts", test))]
         AccountKind::Offline => {
             let key = usable_key(dirs, &account.uuid, &account.username, entry)?;
@@ -1195,11 +1246,15 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
     };
     log::info!("Arctic sign-in for {} worked", account.username);
     sessions().insert(session_key, (session.token.clone(), session.expires));
-    let entry = creds.accounts.entry(account.uuid.clone()).or_default();
+    let entry = creds
+        .accounts
+        .entry(session_id(account).to_owned())
+        .or_default();
     entry.token = Some(session.token.clone());
     entry.expires = session.expires;
     entry.server = base.to_owned();
-    let needs_recovery = !account.is_microsoft() && entry.recovery.is_none();
+    let needs_recovery =
+        !account.is_microsoft() && account.arctic.is_none() && entry.recovery.is_none();
     save_json(&path, &creds)?;
     if needs_recovery {
         save_recovery_code_locked(dirs, base, account, &session.token);
@@ -1557,6 +1612,9 @@ pub struct ModSession<'a> {
     pub replay: Option<serde_json::Value>,
     /// The language picked in the launcher ("tr"), or "" to follow the game's own.
     pub language: &'a str,
+    /// The title screen's panorama picked in the launcher (`None`: back to the usual one) and when (Unix
+    /// seconds); left out when it was never picked there (0).
+    pub title_panorama: (Option<&'a Path>, u64),
 }
 
 /// Write the session file for the Arctic mod in `game_dir`.
@@ -1574,6 +1632,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
         duel,
         replay,
         language,
+        title_panorama,
     } = session;
     let path = game_dir.join("config").join("arctic-session.json");
     let contents = serde_json::json!({
@@ -1602,6 +1661,13 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
         "duel": duel,
         "replay": replay,
         "language": language,
+        "title_panorama": match title_panorama {
+            (_, 0) => serde_json::Value::Null,
+            (dir, set) => serde_json::json!({
+                "dir": dir.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+                "set": set,
+            }),
+        },
     });
     write_private(&path, &serde_json::to_vec_pretty(&contents)?)
 }
@@ -1707,6 +1773,65 @@ pub fn cape_frames(width: u32, height: u32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn session_file_carries_the_title_panorama_only_once_picked() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = crate::proxy::ProxySettings::default();
+        let write = |title_panorama| {
+            let session = super::ModSession {
+                base: "https://example.invalid",
+                token: None,
+                style: crate::settings::ClientStyle::default(),
+                fancy: false,
+                style_set: 0,
+                proxy: &proxy,
+                bridge: None,
+                minecraft_refresh_at: None,
+                share_server: false,
+                duel: None,
+                replay: None,
+                language: "",
+                title_panorama,
+            };
+            super::write_mod_session(dir.path(), &session).unwrap();
+            let file = dir.path().join("config").join("arctic-session.json");
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(file).unwrap()).unwrap()
+        };
+        assert!(write((None, 0))["title_panorama"].is_null());
+        let set = write((Some(std::path::Path::new("/g/screenshots/panoramas/a")), 42));
+        assert_eq!(set["title_panorama"]["dir"], "/g/screenshots/panoramas/a");
+        assert_eq!(set["title_panorama"]["set"], 42);
+        // A reset in the launcher: an empty folder, with its time, so the game drops its choice once.
+        let reset = write((None, 43));
+        assert_eq!(reset["title_panorama"]["dir"], "");
+        assert_eq!(reset["title_panorama"]["set"], 43);
+    }
+
+    #[test]
+    fn signing_out_of_arctic_keeps_the_name_key_and_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path().join("data"));
+        let mut creds = Credentials::default();
+        creds.accounts.insert(
+            "id-1".into(),
+            Credential {
+                key: Some("ab".repeat(32)),
+                recovery: Some("abcd-efgh-ijkl-mnop".into()),
+                token: Some("tok".into()),
+                expires: 99,
+                ..Credential::default()
+            },
+        );
+        save_json(&credentials_path(&dirs), &creds).unwrap();
+        forget_arctic_tokens(&dirs, "https://example.invalid", &["id-1".to_owned()]);
+        let back: Credentials = load_json(&credentials_path(&dirs)).unwrap().unwrap();
+        let entry = &back.accounts["id-1"];
+        assert_eq!(entry.token, None);
+        assert_eq!(entry.expires, 0);
+        assert_eq!(entry.key.as_deref(), Some("ab".repeat(32).as_str()));
+        assert_eq!(entry.recovery.as_deref(), Some("abcd-efgh-ijkl-mnop"));
+    }
+
     #[test]
     fn an_empty_log_is_never_sent() {
         for log in ["", "  \n\t\n"] {

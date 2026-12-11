@@ -19,9 +19,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class TitleScreenMixin extends Screen {
 	@Inject(method = "renderBackground", at = @At("HEAD"), cancellable = true)
 	private void arctic$background(int mx, int my, float delta, CallbackInfo ci) {
-		if (ArcticClient.restyles()) {
+		// Let the game's spinning cube draw once the Arctic textures are ready.
+		if (ArcticClient.restyles() && !com.arcticlauncher.client.feature.TitlePanorama.showing()) {
 			Backdrop.render(LegacyHooks.gfx(), ArcticClient.style()); ci.cancel();
 		}
+	}
+
+	/** The panorama's faces: a captured panorama's while one is chosen (see TitlePanorama). Plain Mixin, so Forge too. */
+	@ModifyArg(method = "renderPanorama", require = 0, at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/texture/TextureManager;bindTexture(Lnet/minecraft/util/Identifier;)V"))
+	private net.minecraft.util.Identifier arctic$panoramaFace(net.minecraft.util.Identifier id) {
+		return com.arcticlauncher.legacy.LegacyTitlePanorama.remap(id);
 	}
 
 	@WrapWithCondition(method = "render", at = @At(value = "INVOKE",

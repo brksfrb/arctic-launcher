@@ -8,6 +8,11 @@
 <% } else { %>		"LegacyMojangBlocklistMixin",
 <% } %>
 		"ScreenshotMixin",
+		"CubeMapMixin",<% if (panoramaFog) { %>
+		"PanoramaFogMixin",<% } %><% if (panoramaFogEnvironment) { %>
+		"PanoramaFogEnvironmentMixin",<% } %><% if (panoramaAccess) { %>
+		"GameRendererPanoramaAccess",
+		"WindowSizeAccess",<% } %>
 		"OptionsKeyMixin",<% if (keyCategoryAccess) { %>
 		"KeyMappingAccess",<% } %><% if (restyleWidgets) { %>
 		"AbstractButtonMixin",

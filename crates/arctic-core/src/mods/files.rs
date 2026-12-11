@@ -160,7 +160,7 @@ pub(super) fn cached_image(
     limit: u64,
     cache_limit: Option<u64>,
 ) -> Result<Vec<u8>> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
+    if !url.starts_with("https://") {
         return Err(Error::Other(format!("invalid icon URL: {url}")));
     }
     let path = icon_cache_path(url, cache_dir);
@@ -216,10 +216,12 @@ fn store_capped(cache_dir: &Path, path: &Path, bytes: &[u8], cap: u64) -> Result
 }
 
 fn fetch_image(url: &str, limit: u64) -> Result<Vec<u8>> {
+    // Redirects are off: the caller checked this URL's host, and a hop could leave it.
     let mut resp = agent()
         .get(url)
         .header("User-Agent", user_agent())
         .config()
+        .max_redirects(0)
         .http_status_as_error(false)
         .build()
         .call()?;

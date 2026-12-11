@@ -361,6 +361,16 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public String panoramaKeyBinding() {
+		return MenuKeyMapping.panoramaName();
+	}
+
+	@Override
+	public void setPanoramaKeyBinding(String key) {
+		MenuKeyMapping.setPanorama(key);
+	}
+
+	@Override
 	public String keyUsedBy(String key) {
 		return Compat.keyUsedBy(key);
 	}
@@ -1190,6 +1200,11 @@ final class FabricPlatform implements Platform {
 	@Override
 	public String minimapPixels(int[] argb, int size) {
 		return minimapWorks() ? MinimapTexture.upload(argb, size) : null;
+	}
+
+	@Override
+	public String pixels(String name, int[] argb, int w, int h) {
+		return DynPixels.upload(name, argb, w, h);
 	}
 
 	@Override

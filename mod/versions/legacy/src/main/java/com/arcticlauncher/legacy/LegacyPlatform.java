@@ -382,6 +382,23 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public String panoramaKeyBinding() {
+		return LegacyKeys.name(LegacyKeys.panoramaBinding().getCode());
+	}
+
+	@Override
+	public void setPanoramaKeyBinding(String key) {
+		KeyBinding binding = LegacyKeys.panoramaBinding();
+		int code = LegacyKeys.code(key);
+		if (binding.getCode() == code) {
+			return;
+		}
+		binding.setCode(code);
+		KeyBinding.updateKeysByCode();
+		mc().options.save();
+	}
+
+	@Override
 	public String keyUsedBy(String key) {
 		int code = LegacyKeys.code(key);
 		if (code == 0) {
@@ -502,6 +519,11 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public String minimapPixels(int[] argb, int size) {
 		return LegacyMinimap.upload(argb, size) ? "dyn:" + LegacyMinimap.KEY : null;
+	}
+
+	@Override
+	public String pixels(String name, int[] argb, int w, int h) {
+		return LegacyPixels.upload(name, argb, w, h);
 	}
 
 	@Override

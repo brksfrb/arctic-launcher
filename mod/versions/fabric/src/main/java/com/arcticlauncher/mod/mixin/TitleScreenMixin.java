@@ -148,7 +148,8 @@ abstract class TitleScreenMixin extends Screen {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/PanoramaRenderer;method_19176(F)V"))
 	private void arctic$backdrop(PanoramaRenderer panorama, float partialTick, Operation<Void> original) {
 		GfxImpl gfx = GfxImpl.of(new com.mojang.blaze3d.vertex.PoseStack());
-		if (ArcticClient.restyles()) {
+		// Let the game's spinning cube draw once the Arctic textures are ready.
+		if (ArcticClient.restyles() && !com.arcticlauncher.client.feature.TitlePanorama.showing()) {
 			Backdrop.render(gfx, ArcticClient.style());
 		} else {
 			original.call(panorama, partialTick);
@@ -169,7 +170,8 @@ abstract class TitleScreenMixin extends Screen {
 	private void arctic$backdrop(PanoramaRenderer panorama, float partialTick, float alpha, Operation<Void> original) {
 		GfxImpl gfx = GfxImpl.of(new com.mojang.blaze3d.vertex.PoseStack());
 	//#endif
-		if (ArcticClient.restyles()) {
+		// Let the game's spinning cube draw once the Arctic textures are ready.
+		if (ArcticClient.restyles() && !com.arcticlauncher.client.feature.TitlePanorama.showing()) {
 			Backdrop.render(gfx, ArcticClient.style());
 		} else {
 			original.call(panorama, partialTick, alpha);

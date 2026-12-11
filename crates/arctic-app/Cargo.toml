@@ -10,6 +10,8 @@ authors.workspace = true
 
 [dependencies]
 arctic-core = { path = "../arctic-core" }
+# Captured panoramas: frames and MP4 export (OpenH264 compiled in).
+arctic-panorama = { path = "../arctic-panorama" }
 arctic-share = { path = "../arctic-share" }
 arctic-voice = { path = "../arctic-voice" }
 memmap2 = "0.9"
@@ -69,7 +71,7 @@ libc = "0.2"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_System_Memory", "Win32_System_ProcessStatus", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 tray-icon = { version = "0.25.1", default-features = false }
 # Windows' own H.264 encoder, for replay videos without FFmpeg; the Start menu shortcut (Shell).
-windows = { version = "0.62.2", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_UI_Shell"] }
+windows = { version = "0.62.2", features = ["Win32_Media_MediaFoundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell"] }
 
 [target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
 sevenz-rust2 = { version = "0.25", default-features = false }

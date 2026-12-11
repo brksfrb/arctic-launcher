@@ -98,6 +98,8 @@ pub(crate) struct ModMalwareWarning {
 }
 
 pub enum Event {
+    /// The Arctic account's background work (sign-in, changes, sync).
+    Arctic(crate::arctic_tasks::ArcticEvent),
     /// A file dialog never appeared (no desktop portal or zenity on Linux).
     PickerMissing,
     /// A launch starts without internet, from the files already saved.
@@ -208,6 +210,9 @@ pub enum Event {
     ModpackInstalled(Outcome<Option<Instance>>),
     /// An instance was duplicated (the copy).
     InstanceDuplicated(Outcome<Instance>),
+    /// A start found shader packs and added Iris: the instance's shaders were switched on (and
+    /// saved) behind the page's back (instance id).
+    ShadersSwitchedOn(String),
     /// Gallery search results (request id, result).
     Gallery(u64, Outcome<crate::gallery_tasks::GalleryResult>),
     /// A gallery skin was downloaded: (name, PNG, model, wear it).
@@ -296,8 +301,13 @@ pub enum Event {
     AddAccountFromGame,
     /// The game asked to add an offline account with this name.
     AddOfflineFromGame(String),
+    /// The game asked to remove this account (it confirmed with the player first).
+    RemoveAccountFromGame(String),
     /// The game's skin picker: wear this library skin (`None`: the Minecraft skin).
     WearSkinFromGame(Option<String>),
+    /// The game's "Add skin": this file into the library under this name, then worn
+    /// (`Some(true)`: slim arms, `None`: by the file).
+    AddSkinFromGame(String, Vec<u8>, Option<bool>),
     /// A share code was made.
     ShareCode(Outcome<String>),
     /// A share file was saved (`None` = cancelled).
@@ -710,6 +720,9 @@ impl Tasks {
                     findings = current;
                 }
             }
+        }
+        if prepared.plan.shaders_switched_on {
+            self.send(Event::ShadersSwitchedOn(instance.id.clone()));
         }
         let log_file = prepared.plan.log_file.clone();
         let java = prepared.plan.java_summary();

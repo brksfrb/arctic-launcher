@@ -528,7 +528,8 @@ impl ArcticApp {
 
     /// Fetch the active account's look and catalog, or the public collection when signed out.
     fn request_skin_state(&mut self, force: bool) {
-        let Some(account) = self.accounts.active().cloned() else {
+        // A guest sees the public collection, like someone signed out.
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             if (force || self.skins.public_catalog.is_none()) && !self.skin_state_busy() {
                 self.request_public_catalog();
             }
@@ -667,6 +668,22 @@ impl ArcticApp {
         match entry {
             Some(entry) => self.wear_skin(&entry),
             None => log::warn!("the game picked skin {id}, which isn't in the library"),
+        }
+    }
+
+    /// The game's "Add skin": into the library under its name (or found there already), then worn,
+    /// the same as adding and clicking it here.
+    pub(crate) fn add_skin_from_game(&mut self, name: &str, png: &[u8], slim: Option<bool>) {
+        self.ensure_skin_library();
+        let variant = slim.map(|slim| {
+            if slim {
+                Variant::Slim
+            } else {
+                Variant::Classic
+            }
+        });
+        if let Some(entry) = self.add_skin(name, png, variant) {
+            self.wear_skin_from_game(Some(entry.id));
         }
     }
 

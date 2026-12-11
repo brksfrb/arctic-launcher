@@ -2,6 +2,8 @@
 
 mod about;
 mod accounts;
+mod arctic;
+pub use arctic::{ArcticStep, ArcticUi};
 mod bedrock;
 pub use bedrock::BedrockUi;
 mod client_style;
@@ -26,6 +28,8 @@ mod play;
 pub(crate) mod play_worlds;
 mod profiles;
 pub use migrate::MigrateUi;
+mod panoramas;
+pub use panoramas::PanoramasUi;
 mod screenshots;
 mod stats;
 pub use screenshots::ScreenshotsUi;

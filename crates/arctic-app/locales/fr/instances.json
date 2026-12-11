@@ -431,5 +431,6 @@
   "instances.hub.modpacks_create_instances": "Chaque modpack crée sa propre instance.",
   "instances.vanilla_stays_vanilla": "Vanilla reste vanilla : sans Arctic Client, sans mods de performance et sans shaders. Les cosmétiques, les badges et Play Together en ont besoin : jouez l'instance Arctic ou une instance Fabric avec l'Arctic Client activé.",
   "instances.vanilla_try_fabric": "Envie de mods de performance ou de shaders ? Créez une instance Fabric.",
-  "instances.the_arctic_instance_always_plays_with_the_client": "Toujours activé dans l'instance Arctic : les menus, le HUD et le look d'Arctic en jeu. Pour tes propres mods, crée une instance Fabric."
+  "instances.the_arctic_instance_always_plays_with_the_client": "Toujours activé dans l'instance Arctic : les menus, le HUD et le look d'Arctic en jeu. Pour tes propres mods, crée une instance Fabric.",
+  "instances.shaders_arent_available_on_this_version_iris_has": "Les shaders ne sont pas disponibles sur Minecraft {version} : Iris n'a pas de version pour elle."
 }

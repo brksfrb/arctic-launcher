@@ -8,6 +8,9 @@ import com.arcticlauncher.client.ui.Widget;
 interface Host {
 	Widget add(Widget w);
 
+	/** The page this tab is shown on (a sub-page's Back returns to it); null when unknown. */
+	default com.arcticlauncher.client.ui.Page page() { return null; }
+
 	/** Lay the whole menu out again (keeps each tab's scroll position). */
 	void rebuild();
 

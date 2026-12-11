@@ -25,6 +25,8 @@ public final class Keys {
 	public static final int UP = 265;
 	/** Whatever key opens the Arctic menu (see {@link MenuKey}); adapters report it instead of the key's own code. */
 	public static final int MENU = 1000;
+	/** The search shortcut (see {@link SearchKey}) with its modifiers held; adapters report it instead of the key's own code. */
+	public static final int SEARCH = 1001;
 
 	public static final int MOUSE_LEFT = 0;
 	public static final int MOUSE_RIGHT = 1;

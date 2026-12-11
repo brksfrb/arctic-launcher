@@ -116,7 +116,11 @@ impl ArcticApp {
                         arctic_core::crash::LogToSend::Game(text) => (
                             tf!("play.minecraft", version = run.version),
                             run.version.clone(),
-                            text,
+                            arctic_core::crash::with_latest_log_header(
+                                &text,
+                                &run.game_dir,
+                                run.started,
+                            ),
                             false,
                         ),
                         arctic_core::crash::LogToSend::NeverStarted(text) => (
@@ -442,7 +446,7 @@ fn console<'a>(
             let selecting = ui.input(|i| i.pointer.primary_down());
             // Dragging a selection past the top or bottom edge scrolls on, faster the further out. The
             // previous frame's view tells where the edges and the offset are.
-            let memory_id = ui.id().with("log_drag_scroll");
+            let memory_id = ui.id().with(("log_drag_scroll", format!("{source:?}")));
             let last: Option<(f32, f32, f32)> = ui.data(|d| d.get_temp(memory_id));
             let mut scroll_to = None;
             if selecting
@@ -464,12 +468,37 @@ fn console<'a>(
                     ui.ctx().request_repaint();
                 }
             }
+            // Stick-to-bottom is our own state, driven by where the user leaves the view, never by our
+            // own jumps (egui's built-in stick fought the wheel every frame). Keyed per log source.
+            let source_key = format!("{source:?}");
+            let stick_id = ui.id().with(("log_stick", &source_key));
+            let mut stick: Stick = ui.data(|d| d.get_temp(stick_id)).unwrap_or_default();
+            // Shift+wheel scrolls sideways, which must not unstick.
+            let wheel_y = ui.input(|i| {
+                if i.modifiers.shift {
+                    0.0
+                } else {
+                    i.smooth_scroll_delta().y
+                }
+            });
+            let over = ui.rect_contains_pointer(ui.max_rect());
+            let spacing = ui.spacing().item_spacing.y;
+            let predicted_max = stick
+                .inner_height
+                .map(|h| (indices.len() as f32 * (row_height + spacing) - spacing - h).max(0.0));
+            let pin = stick.before_frame(follow, over && wheel_y > 0.0)
+                && !selecting
+                && scroll_to.is_none();
             let mut scroll = egui::ScrollArea::both()
                 .auto_shrink(false)
-                .max_height(height)
-                .stick_to_bottom(follow && !selecting);
+                .max_height(height);
+            let mut set = None;
             if let Some(offset) = scroll_to {
                 scroll = scroll.vertical_scroll_offset(offset);
+            } else if pin && let Some(max) = predicted_max {
+                // Instant jump to the bottom as of this frame's line count; never an unclamped value.
+                scroll = scroll.vertical_scroll_offset(max);
+                set = Some(max);
             }
             let area = scroll.show_rows(ui, row_height, indices.len(), |ui, range| {
                 for l in indices[range].iter().filter_map(|&i| line(i)) {
@@ -484,7 +513,17 @@ fn console<'a>(
                     );
                 }
             });
+            let max_offset = (area.content_size.y - area.inner_rect.height()).max(0.0);
+            stick.inner_height = Some(area.inner_rect.height());
+            // Pinning without a prediction yet (first frame): nothing to compare against.
+            let set = if pin && set.is_none() && scroll_to.is_none() {
+                Some(area.state.offset.y)
+            } else {
+                set
+            };
+            stick.after_frame(follow, area.state.offset.y, max_offset, set);
             ui.data_mut(|d| {
+                d.insert_temp(stick_id, stick);
                 d.insert_temp(
                     memory_id,
                     (
@@ -495,4 +534,220 @@ fn console<'a>(
                 )
             });
         });
+}
+
+/// Whether the log view is glued to the newest line.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+struct Stick {
+    stuck: bool,
+    was_following: bool,
+    /// Viewport height of the previous frame, to predict the bottom offset.
+    inner_height: Option<f32>,
+}
+
+/// Distance from the bottom, in points, at which the view pauses; resuming needs to be closer.
+const STICK_EPSILON: f32 = 4.0;
+
+impl Stick {
+    /// Before drawing: turning Auto-scroll on sticks once, turning it off unsticks. Returns whether
+    /// to pin the view to the bottom this frame; an upward wheel frame is left alone so slow
+    /// scrolls accumulate instead of being undone every frame.
+    fn before_frame(&mut self, follow: bool, wheel_up: bool) -> bool {
+        if follow && !self.was_following {
+            self.stuck = true;
+        }
+        if !follow {
+            self.stuck = false;
+        }
+        self.was_following = follow;
+        self.stuck && !wheel_up
+    }
+
+    /// After drawing, with the offset we pinned to (if any): pause when the user moved the view up by
+    /// at least the threshold (wheel, scrollbar, content or selection drag), resume once back within it.
+    fn after_frame(&mut self, follow: bool, offset: f32, max_offset: f32, set: Option<f32>) {
+        if !follow {
+            self.stuck = false;
+        } else if self.stuck {
+            let expected = set.map_or(max_offset, |s| s.min(max_offset));
+            if offset < expected - STICK_EPSILON {
+                self.stuck = false;
+            }
+        } else if offset > max_offset - STICK_EPSILON {
+            self.stuck = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod stick_tests {
+    use super::Stick;
+    use eframe::egui;
+
+    fn on() -> Stick {
+        let mut s = Stick::default();
+        assert!(s.before_frame(true, false));
+        s
+    }
+
+    #[test]
+    fn wheel_up_big_step_pauses_and_is_not_pinned() {
+        let mut s = on();
+        assert!(!s.before_frame(true, true));
+        s.after_frame(true, 100.0, 120.0, None);
+        assert!(!s.stuck);
+        // Content grew while paused: stays paused.
+        s.before_frame(true, false);
+        s.after_frame(true, 100.0, 150.0, None);
+        assert!(!s.stuck);
+    }
+
+    #[test]
+    fn slow_wheel_accumulates_before_pausing() {
+        let mut s = on();
+        for (i, off) in [119.0, 118.0, 117.0].into_iter().enumerate() {
+            assert!(!s.before_frame(true, true), "frame {i}");
+            s.after_frame(true, off, 120.0, None);
+            assert!(s.stuck, "frame {i}");
+        }
+        s.before_frame(true, true);
+        s.after_frame(true, 115.0, 120.0, None);
+        assert!(!s.stuck);
+    }
+
+    #[test]
+    fn small_wiggle_then_stop_stays_stuck() {
+        let mut s = on();
+        s.before_frame(true, true);
+        s.after_frame(true, 118.0, 120.0, None);
+        assert!(s.before_frame(true, false));
+        s.after_frame(true, 120.0, 120.0, Some(120.0));
+        assert!(s.stuck);
+    }
+
+    #[test]
+    fn scrollbar_or_content_drag_pauses() {
+        let mut s = on();
+        assert!(s.before_frame(true, false));
+        // We pinned to 120, but the drag left the view at 60.
+        s.after_frame(true, 60.0, 120.0, Some(120.0));
+        assert!(!s.stuck);
+        assert!(!s.before_frame(true, false));
+    }
+
+    #[test]
+    fn pinned_value_beyond_real_max_does_not_pause() {
+        let mut s = on();
+        s.after_frame(true, 118.0, 118.0, Some(125.0));
+        assert!(s.stuck);
+        // Underestimated pin: offset equals what we set.
+        s.after_frame(true, 110.0, 120.0, Some(110.0));
+        assert!(s.stuck);
+    }
+
+    #[test]
+    fn scrolling_back_to_bottom_resumes() {
+        let mut s = on();
+        s.before_frame(true, true);
+        s.after_frame(true, 60.0, 120.0, None);
+        assert!(!s.stuck);
+        s.before_frame(true, false);
+        s.after_frame(true, 110.0, 120.0, None);
+        assert!(!s.stuck);
+        s.before_frame(true, false);
+        s.after_frame(true, 118.0, 120.0, None);
+        assert!(s.stuck);
+    }
+
+    #[test]
+    fn disabled_never_sticks() {
+        let mut s = Stick::default();
+        assert!(!s.before_frame(false, false));
+        s.after_frame(false, 120.0, 120.0, None);
+        assert!(!s.stuck);
+    }
+
+    /// Drives the same ScrollArea + Stick glue through a headless egui context.
+    #[test]
+    fn headless_scroll_area_follows_appends_and_pauses_on_wheel() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(egui::FontDefinitions::default());
+        let mut stick = Stick::default();
+        let mut rows = 100usize;
+        let frame = |wheel: f32, rows: usize, stick: &mut Stick| -> (f32, f32) {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 300.0),
+                )),
+                ..Default::default()
+            };
+            input
+                .events
+                .push(egui::Event::PointerMoved(egui::pos2(100.0, 100.0)));
+            if wheel != 0.0 {
+                input.events.push(egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, wheel),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let mut out = (0.0, 0.0);
+            let mut full = ctx.run_ui(input, |ui| {
+                let rh = ui.text_style_height(&egui::TextStyle::Monospace);
+                let sp = ui.spacing().item_spacing.y;
+                let wheel_up = ui.input(|i| i.smooth_scroll_delta().y) > 0.0;
+                let pin = stick.before_frame(true, wheel_up);
+                let mut sa = egui::ScrollArea::both()
+                    .auto_shrink(false)
+                    .max_height(200.0);
+                let predicted = stick
+                    .inner_height
+                    .map(|h| (rows as f32 * (rh + sp) - sp - h).max(0.0));
+                let mut set = None;
+                if pin && let Some(m) = predicted {
+                    sa = sa.vertical_scroll_offset(m);
+                    set = Some(m);
+                }
+                let area = sa.show_rows(ui, rh, rows, |ui, r| {
+                    for i in r {
+                        ui.label(format!("{i}"));
+                    }
+                });
+                let max = (area.content_size.y - area.inner_rect.height()).max(0.0);
+                stick.inner_height = Some(area.inner_rect.height());
+                let set = if pin && set.is_none() {
+                    Some(area.state.offset.y)
+                } else {
+                    set
+                };
+                stick.after_frame(true, area.state.offset.y, max, set);
+                out = (area.state.offset.y, max);
+            });
+            full.textures_delta.clear();
+            out
+        };
+        for _ in 0..3 {
+            frame(0.0, rows, &mut stick);
+        }
+        for _ in 0..10 {
+            rows += 5;
+            let (off, max) = frame(0.0, rows, &mut stick);
+            assert!((off - max).abs() < 1.0, "off {off} max {max}");
+        }
+        let (off0, max) = frame(40.0, rows, &mut stick);
+        assert!(off0 < max - 4.0 && !stick.stuck, "off {off0} max {max}");
+        // egui smooths the wheel over a few frames; let it settle, then appends must not move the view.
+        let mut off = off0;
+        for _ in 0..30 {
+            off = frame(0.0, rows, &mut stick).0;
+        }
+        rows += 5;
+        let (off2, _) = frame(0.0, rows, &mut stick);
+        assert!(
+            (off2 - off).abs() < 1.0,
+            "view moved while paused: {off} -> {off2}"
+        );
+    }
 }

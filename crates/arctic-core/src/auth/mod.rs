@@ -30,6 +30,18 @@ pub struct Account {
     /// Minecraft profile UUID, without dashes.
     pub uuid: String,
     pub kind: AccountKind,
+    /// An in-game name inside the player's Arctic account: its id on the Arctic server. Cosmetics
+    /// and friends sign in through the account (see [`crate::arctic_account`]), not a key on this PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arctic: Option<String>,
+    /// A guest name: plays like any offline account, with no cosmetics or friends, and never
+    /// talks to the Arctic server.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guest: bool,
+    /// The Arctic account itself made this entry (it wasn't on this PC before signing in): signing
+    /// out removes it. An entry that was here first only loses its `arctic` tie.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub created_by_arctic: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +77,12 @@ pub struct LaunchIdentity {
 impl Account {
     pub fn is_microsoft(&self) -> bool {
         matches!(self.kind, AccountKind::Microsoft(_))
+    }
+
+    /// Whether this account has an identity on the Arctic server (cosmetics, friends): every
+    /// account but a guest.
+    pub fn on_arctic(&self) -> bool {
+        !self.guest
     }
 
     pub fn kind_label(&self) -> &'static str {
@@ -205,6 +223,33 @@ impl AccountStore {
         }
     }
 
+    /// Let go of Arctic names whose id `keep` refuses (signed out, or the name left the account).
+    /// An entry the account made is removed; one that was on this PC before only loses its tie and
+    /// stays as a plain offline account. A removed active account falls back to the first left.
+    /// Returns whether anything changed.
+    pub fn release_arctic(&mut self, keep: impl Fn(&str) -> bool) -> bool {
+        let mut changed = false;
+        let mut gone = Vec::new();
+        for a in &mut self.accounts {
+            let Some(id) = a.arctic.as_deref() else {
+                continue;
+            };
+            if keep(id) {
+                continue;
+            }
+            changed = true;
+            if a.created_by_arctic {
+                gone.push(a.id.clone());
+            } else {
+                a.arctic = None;
+            }
+        }
+        for id in gone {
+            self.remove(&id);
+        }
+        changed
+    }
+
     /// Find an account by local id, Minecraft UUID (with or without dashes)
     /// or username (case-insensitive).
     pub fn find(&self, query: &str) -> Option<&Account> {
@@ -315,6 +360,9 @@ mod tests {
                 expires_at,
                 xuid: None,
             }),
+            arctic: None,
+            guest: false,
+            created_by_arctic: false,
         }
     }
 
@@ -328,6 +376,43 @@ mod tests {
         assert_eq!(store.accounts.len(), 1);
         assert_eq!(store.active.as_deref(), Some(first_id.as_str()));
         assert!(matches!(&store.accounts[0].kind, AccountKind::Microsoft(s) if s.expires_at == 20));
+    }
+
+    #[test]
+    fn signing_out_keeps_names_that_were_here_first() {
+        let mut store = AccountStore::default();
+        let mut mine = offline::create("Steve").unwrap();
+        mine.arctic = Some("id-steve".into()); // tied after it already existed
+        let made = offline::in_account("id-alex", "Alex").unwrap();
+        let (mine_id, made_id) = (mine.id.clone(), made.id.clone());
+        store.upsert(made);
+        store.upsert(mine);
+        assert!(store.set_active(&made_id));
+        assert!(store.release_arctic(|_| false));
+        assert_eq!(store.accounts.len(), 1);
+        assert_eq!(store.accounts[0].id, mine_id);
+        assert!(store.accounts[0].arctic.is_none());
+        assert_eq!(store.active.as_deref(), Some(mine_id.as_str()));
+        assert!(!store.release_arctic(|_| false));
+    }
+
+    #[test]
+    fn released_names_only_those_the_account_no_longer_has() {
+        let mut store = AccountStore::default();
+        store.upsert(offline::in_account("a", "Alex").unwrap());
+        store.upsert(offline::in_account("b", "Bob").unwrap());
+        assert!(store.release_arctic(|id| id == "a"));
+        assert_eq!(store.accounts.len(), 1);
+        assert_eq!(store.accounts[0].username, "Alex");
+    }
+
+    #[test]
+    fn old_files_load_without_the_flag() {
+        let a: Account = serde_json::from_str(
+            r#"{"id":"x","username":"Steve","uuid":"u","kind":{"type":"offline"},"arctic":"i"}"#,
+        )
+        .unwrap();
+        assert!(!a.created_by_arctic);
     }
 
     #[test]
