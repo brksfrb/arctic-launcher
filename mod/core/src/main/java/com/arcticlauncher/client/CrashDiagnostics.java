@@ -111,7 +111,7 @@ public final class CrashDiagnostics {
                     long now = System.nanoTime();
                     if (hasDump && last != dumpedProgress) hasDump = false;
                     synchronized (CrashDiagnostics.class) {
-                        if (last == progress && last != startProgress && now - last >= 30_000_000_000L && (!hasDump || now - dumped >= 300_000_000_000L)) {
+                        if (last == progress && last != 0 && now - last >= 30_000_000_000L && (!hasDump || now - dumped >= 300_000_000_000L)) {
                             hung = true;
                             dumped = now;
                             dumpedProgress = last;

@@ -29,7 +29,7 @@ final class ServerTickWatchdog {
 
     static void warn(String message) {
         String reason = warningReason(message);
-        if (reason != null) warning.set(reason);
+        if (reason != null) warning.compareAndSet(null, reason);
     }
 
     static String warningReason(String message) {
@@ -56,7 +56,7 @@ final class ServerTickWatchdog {
         FreezeWatchdog.Watch output = new FreezeWatchdog.Watch(client, dir);
         FreezeWatchdog.Freeze freeze = null;
         long watchedTick = 0;
-        long lastCapture = 0;
+        long lastWarningCapture = 0;
         long nextWrite = 0;
         while (!CrashDiagnostics.stopped()) {
             try {
@@ -68,7 +68,6 @@ final class ServerTickWatchdog {
             try {
                 long active = tick;
                 long now = System.nanoTime();
-                String signal = warning.getAndSet(null);
                 if (freeze != null && (active != watchedTick || !server.isAlive())) {
                     freeze.end = now;
                     freeze.gcAfter = output.gc();
@@ -85,7 +84,9 @@ final class ServerTickWatchdog {
                     continue;
                 }
                 boolean slow = longTick(active, now);
-                if ((!slow && signal == null) || (lastCapture != 0 && now - lastCapture < COOLDOWN)) continue;
+                String signal = warning.get();
+                if (lastWarningCapture != 0 && now - lastWarningCapture < COOLDOWN) signal = null;
+                if (!slow && signal == null) continue;
                 Thread target = server;
                 if (target == null || !target.isAlive()) target = findServer();
                 if (target == null) continue;
@@ -93,14 +94,18 @@ final class ServerTickWatchdog {
                 // A tick can finish while the JVM is collecting our stack.
                 boolean ongoing = slow && active == tick && target == server && target.isAlive();
                 if (!ongoing && signal == null) continue;
-                lastCapture = now;
                 FreezeWatchdog.Freeze sample = output.begin(ongoing ? active : now);
                 sample.name += "-server";
                 sample.serverTrigger = ongoing ? "server tick exceeded 10 seconds" : signal; // i18n-ignore
                 sample.add(stack, target.getState());
                 sample.pairedThreads = pairedThreads(target, stack, client);
                 sample.blocked = FreezeWatchdog.blockedOn(target.getId());
-                output.write(sample, !ongoing);
+                if (!output.write(sample, !ongoing)) continue;
+                if (!ongoing) {
+                    // Coalesce warnings while a capture is pending. A long tick has its own sample.
+                    warning.compareAndSet(signal, null);
+                    lastWarningCapture = now;
+                }
                 if (ongoing) {
                     freeze = sample;
                     watchedTick = active;
