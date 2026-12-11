@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use super::{ModIndex, clear_pending, index_path, record_pending};
+use super::{ModIndex, blocked_by_vulkanmod, clear_pending, index_path, record_pending};
 use crate::error::IoContext;
 use crate::loaders::LoaderKind;
 use crate::migrate::{deps, detect};
@@ -69,16 +69,91 @@ fn missing(mods_dir: &Path, index: &ModIndex, loader: LoaderKind) -> BTreeMap<St
         .collect()
 }
 
+/// Find managed jars that conflict with VulkanMod, including dependents of skipped jars.
+fn vulkanmod_conflicts(
+    mods_dir: &Path,
+    entries: &[mods::InstalledMod],
+    loader: LoaderKind,
+    path_for: impl Fn(&str) -> std::path::PathBuf,
+) -> HashSet<String> {
+    let vulkan_conflicts: HashSet<_> = deps::jars(mods_dir)
+        .filter(|path| detect::fabric_mod_id(path).as_deref() == Some("vulkanmod"))
+        .flat_map(|path| deps::fabric_relations(&path, loader).2)
+        .collect();
+    let managed: Vec<_> = entries
+        .iter()
+        .map(|entry| {
+            let name = &entry.file_name;
+            let (ids, required, conflicts) = deps::fabric_relations(&path_for(name), loader);
+            let blocked = blocked_by_vulkanmod(&entry.project_id)
+                || ids.contains("sodium")
+                || conflicts.contains("vulkanmod")
+                || !ids.is_disjoint(&vulkan_conflicts);
+            (name, ids, required, blocked)
+        })
+        .collect();
+    let mut blocked_ids = HashSet::from([
+        "sodium".to_owned(),
+        "iris".to_owned(),
+        "immediatelyfast".to_owned(),
+    ]);
+    let mut skipped = HashSet::new();
+    loop {
+        let count = skipped.len();
+        for (name, ids, required, blocked) in &managed {
+            if (*blocked || !required.is_disjoint(&blocked_ids)) && skipped.insert((*name).clone())
+            {
+                blocked_ids.extend(ids.iter().cloned());
+            }
+        }
+        if count == skipped.len() {
+            return skipped;
+        }
+    }
+}
+
+pub(super) fn remove_vulkanmod_conflicts(game_dir: &Path, loader: LoaderKind) -> Result<()> {
+    let index_file = index_path(game_dir);
+    let mut index = ModIndex::load(&index_file)?;
+    let mods_dir = game_dir.join("mods");
+    for entry in &index.mods {
+        mods::files::check_file_name(&entry.file_name)?;
+    }
+    let skipped = vulkanmod_conflicts(&mods_dir, &index.mods, loader, |name| {
+        let path = mods_dir.join(name);
+        if path.is_file() {
+            path
+        } else {
+            mods_dir.join(format!("{name}.disabled"))
+        }
+    });
+    if !skipped.is_empty() {
+        for file in &skipped {
+            log::info!("{file} skipped because VulkanMod is installed");
+            mods::files::delete(&mods_dir, file)?;
+        }
+        index
+            .mods
+            .retain(|entry| !skipped.contains(&entry.file_name));
+        index.save(&index_file)?;
+    }
+    Ok(())
+}
+
 pub(super) fn check(
     game_dir: &Path,
     game_version: &str,
     loader: LoaderKind,
+    vulkanmod: bool,
     progress: Progress,
 ) -> Result<()> {
     let index_file = index_path(game_dir);
     let mods_dir = game_dir.join("mods");
     reconcile(&mods_dir, &index_file, game_version, loader, |id| {
-        install_missing(id, game_version, loader, game_dir, progress)
+        if vulkanmod && id == "sodium" {
+            return Err(Error::Other("Sodium conflicts with VulkanMod".into()));
+        }
+        install_missing(id, game_version, loader, game_dir, progress, vulkanmod)
     })
 }
 
@@ -143,6 +218,7 @@ fn install_missing(
     loader: LoaderKind,
     game_dir: &Path,
     progress: Progress,
+    vulkanmod: bool,
 ) -> Result<()> {
     let project = project_for(id);
     let mods_dir = game_dir.join("mods");
@@ -167,28 +243,73 @@ fn install_missing(
     let present: HashSet<_> = deps::jars(&mods_dir)
         .flat_map(|p| deps::fabric_ids(&p, loader).0)
         .collect();
-    install_plan(&plan, &current, game_dir, progress, |staging| {
-        let providers: Vec<_> = deps::jars(staging).collect();
-        if !providers
-            .iter()
-            .any(|path| deps::fabric_ids(path, loader).0.contains(id))
-        {
-            return Err(Error::Other(format!(
-                "project {project} does not provide {id}"
-            )));
-        }
-        // Resolving a mod id as a slug can find another build of an existing
-        // mod, including one the player installed by hand.
-        for jar in providers {
-            if let Some((mod_id, _)) = detect::mod_identity(&jar)
-                && present.contains(&mod_id)
+    let installed = install_plan(
+        &plan,
+        &current,
+        game_dir,
+        progress,
+        vulkanmod.then_some(loader),
+        |staging| {
+            let providers: Vec<_> = deps::jars(staging).collect();
+            if !providers
+                .iter()
+                .any(|path| deps::fabric_ids(path, loader).0.contains(id))
             {
-                return Err(Error::Other(format!("{mod_id} is already provided")));
+                return Err(Error::Other(format!(
+                    "project {project} does not provide {id}"
+                )));
+            }
+            // Resolving a mod id as a slug can find another build of an existing
+            // mod, including one the player installed by hand.
+            for jar in providers {
+                if let Some((mod_id, _)) = detect::mod_identity(&jar)
+                    && present.contains(&mod_id)
+                {
+                    return Err(Error::Other(format!("{mod_id} is already provided")));
+                }
+            }
+            Ok(())
+        },
+    )?;
+    if installed.is_empty() {
+        return Err(Error::Other(format!("{project} did not provide {id}")));
+    }
+    Ok(())
+}
+
+/// Drop known incompatible projects and roots that require them in Modrinth's plan.
+fn vulkanmod_plan(plan: &[Planned]) -> Vec<Planned> {
+    let mut projects = HashSet::new();
+    let mut versions = HashSet::new();
+    loop {
+        let count = projects.len();
+        for p in plan {
+            let version = &p.version;
+            if blocked_by_vulkanmod(&version.project_id)
+                || version.dependencies.iter().any(|dep| {
+                    dep.dependency_type == "required"
+                        && (dep
+                            .project_id
+                            .as_deref()
+                            .is_some_and(|id| blocked_by_vulkanmod(id) || projects.contains(id))
+                            || dep
+                                .version_id
+                                .as_deref()
+                                .is_some_and(|id| versions.contains(id)))
+                })
+            {
+                projects.insert(version.project_id.as_str());
+                versions.insert(version.id.as_str());
             }
         }
-        Ok(())
-    })?;
-    Ok(())
+        if count == projects.len() {
+            return plan
+                .iter()
+                .filter(|p| !projects.contains(p.version.project_id.as_str()))
+                .cloned()
+                .collect();
+        }
+    }
 }
 
 /// Download a batch outside the loader's view and validate it before
@@ -199,12 +320,20 @@ pub(super) fn install_plan(
     current: &ModIndex,
     game_dir: &Path,
     progress: Progress,
+    vulkanmod_loader: Option<LoaderKind>,
     validate: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<Vec<mods::InstalledMod>> {
+    let filtered;
+    let plan = if vulkanmod_loader.is_some() {
+        filtered = vulkanmod_plan(plan);
+        filtered.as_slice()
+    } else {
+        plan
+    };
+    let mods_dir = game_dir.join("mods");
     if plan.is_empty() {
         return Ok(Vec::new());
     }
-    let mods_dir = game_dir.join("mods");
     fs::create_dir_all(&mods_dir).at(&mods_dir)?;
     let staging = tempfile::Builder::new()
         .prefix(".arctic-performance-")
@@ -230,9 +359,28 @@ pub(super) fn install_plan(
             downloads.push(job);
         }
     }
-    let entries = mods::with_project_info(entries);
     crate::net::download_all("Downloading mods", downloads, progress)?;
+    let mut entries = entries;
+    if let Some(loader) = vulkanmod_loader {
+        let skipped = vulkanmod_conflicts(&mods_dir, &entries, loader, |name| {
+            let staged = staging.path().join(name);
+            if staged.is_file() {
+                staged
+            } else {
+                mods_dir.join(name)
+            }
+        });
+        for file in &skipped {
+            log::info!("{file} skipped because VulkanMod is installed");
+            let staged = staging.path().join(file);
+            if staged.is_file() {
+                fs::remove_file(&staged).at(&staged)?;
+            }
+        }
+        entries.retain(|entry| !skipped.contains(&entry.file_name));
+    }
     validate(staging.path())?;
+    let entries = mods::with_project_info(entries);
 
     record_pending(game_dir, &entries, current)?;
     let result = (|| {
@@ -275,6 +423,99 @@ mod tests {
             icon_url: None,
             dependency,
         }
+    }
+
+    #[test]
+    fn vulkanmod_resolution_rejects_required_projects_and_pinned_dependents() {
+        let planned = |project: &str, dependencies: Value| Planned {
+            version: serde_json::from_value(json!({
+                "id": format!("{project}-version"),
+                "project_id": project,
+                "version_number": "1",
+                "version_type": "release",
+                "game_versions": ["1.21.11"],
+                "loaders": ["fabric"],
+                "files": [],
+                "dependencies": dependencies,
+            }))
+            .unwrap(),
+            dependency: false,
+        };
+        let plan = [
+            planned(
+                "extension",
+                json!([{
+                    "version_id": "extra-version", "dependency_type": "required"
+                }]),
+            ),
+            planned(
+                "extra",
+                json!([{
+                    "project_id": super::super::SODIUM, "dependency_type": "required"
+                }]),
+            ),
+            planned(
+                "compatible",
+                json!([{
+                    "project_id": super::super::SODIUM, "dependency_type": "optional"
+                }]),
+            ),
+        ];
+        let filtered = vulkanmod_plan(&plan);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].version.project_id, "compatible");
+    }
+
+    #[test]
+    fn vulkanmod_skips_managed_conflicts_and_transitive_dependents() {
+        let game = tempfile::tempdir().unwrap();
+        let mods = game.path().join("mods");
+        fs::create_dir(&mods).unwrap();
+        let mut index = ModIndex::default();
+        let managed = [
+            (
+                "addon.jar",
+                json!({"id": "addon", "depends": {"sodium_extra": "*"}}),
+            ),
+            (
+                "extra.jar",
+                json!({"id": "sodium_extra", "depends": {"sodium": "*"}}),
+            ),
+            (
+                "conflict.jar",
+                json!({"id": "conflict", "conflicts": {"vulkanmod": "*"}}),
+            ),
+            ("reverse.jar", json!({"id": "reverse"})),
+            (
+                "lithium.jar",
+                json!({"id": "lithium", "recommends": {"sodium": "*"}}),
+            ),
+        ];
+        for (file, metadata) in managed {
+            jar(&mods.join(file), metadata);
+            index = index.with(entry(file, file, false));
+        }
+        jar(
+            &mods.join("renderer.jar"),
+            json!({"id": "vulkanmod", "breaks": {"reverse": "*"}}),
+        );
+        jar(
+            &mods.join("player.jar"),
+            json!({"id": "player", "depends": {"sodium": "*"}}),
+        );
+        index.save(&index_path(game.path())).unwrap();
+
+        remove_vulkanmod_conflicts(game.path(), LoaderKind::Fabric).unwrap();
+
+        for file in ["addon.jar", "extra.jar", "conflict.jar", "reverse.jar"] {
+            assert!(!mods.join(file).exists(), "{file}");
+        }
+        for file in ["renderer.jar", "player.jar", "lithium.jar"] {
+            assert!(mods.join(file).is_file(), "{file}");
+        }
+        let index = ModIndex::load(&index_path(game.path())).unwrap();
+        assert_eq!(index.mods.len(), 1);
+        assert!(index.by_file("lithium.jar").is_some());
     }
 
     #[test]

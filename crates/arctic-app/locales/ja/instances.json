@@ -334,6 +334,7 @@
   "instances.version": "バージョン",
   "instances.version_2": "{to_uppercase} バージョン",
   "instances.versions": "バージョン",
+  "instances.vulkanmod_skips_sodium": "VulkanMod がインストールされているため、Sodium はスキップされます。",
   "instances.watch": "見る",
   "instances.will_be_turned_off_not_deleted_they_dont": "{missing} はオフになります（削除はされません）。まだ {version} 向けのバージョンがありません。",
   "instances.will_be_turned_off_not_deleted_they_dont_2": "{missing} はオフになります（削除はしません）: まだ {label} 版がありません。",

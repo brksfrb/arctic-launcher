@@ -40,6 +40,7 @@ pub struct Missing {
 struct Ids {
     provided: HashSet<String>,
     required: Vec<(String, String)>,
+    conflicts: HashSet<String>,
 }
 
 /// Required mods that no jar in `mods_dir` (switched-off ones don't count)
@@ -83,6 +84,15 @@ pub(crate) fn jars(mods_dir: &Path) -> impl Iterator<Item = PathBuf> {
 /// Requirements and providers of a Fabric mod, including its bundled jars.
 /// Quilt also recognizes the ids in Quilt's metadata.
 pub(crate) fn fabric_ids(path: &Path, loader: LoaderKind) -> (HashSet<String>, HashSet<String>) {
+    let (provided, required, _) = fabric_relations(path, loader);
+    (provided, required)
+}
+
+/// Fabric providers, hard requirements, and declared conflicts, including nested jars.
+pub(crate) fn fabric_relations(
+    path: &Path,
+    loader: LoaderKind,
+) -> (HashSet<String>, HashSet<String>, HashSet<String>) {
     let mut ids = Ids::default();
     if let Ok(file) = std::fs::File::open(path) {
         read_jar(file, 0, Some(loader), true, &mut ids);
@@ -93,7 +103,7 @@ pub(crate) fn fabric_ids(path: &Path, loader: LoaderKind) -> (HashSet<String>, H
         .map(|(_, id)| id)
         .filter(|id| !BUILT_IN.contains(&id.as_str()))
         .collect();
-    (ids.provided, required)
+    (ids.provided, required, ids.conflicts)
 }
 
 /// Ids a jar provides (itself, `provides`, bundled jars) and, for the
@@ -180,6 +190,13 @@ fn read_jar<R: Read + Seek>(
         if fabric_needs && let Some(deps) = json.get("depends").and_then(Value::as_object) {
             ids.required
                 .extend(deps.keys().map(|d| (id.clone(), d.clone())));
+        }
+        if launch {
+            for field in ["breaks", "conflicts"] {
+                if let Some(conflicts) = json[field].as_object() {
+                    ids.conflicts.extend(conflicts.keys().cloned());
+                }
+            }
         }
         nested.extend(
             json.get("jars")

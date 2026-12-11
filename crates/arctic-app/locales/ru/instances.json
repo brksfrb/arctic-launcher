@@ -338,6 +338,7 @@
   "instances.version": "Версия",
   "instances.version_2": "ВЕРСИЯ {to_uppercase}",
   "instances.versions": "Версии",
+  "instances.vulkanmod_skips_sodium": "Установлен VulkanMod, поэтому Sodium пропускается.",
   "instances.watch": "Смотреть",
   "instances.will_be_turned_off_not_deleted_they_dont": "{missing} будут выключены (не удалены): у них пока нет версии для {version}.",
   "instances.will_be_turned_off_not_deleted_they_dont_2": "{missing} будут отключены (не удалены): у них ещё нет версии {label}.",

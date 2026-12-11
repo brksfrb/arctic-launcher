@@ -338,6 +338,7 @@
   "instances.version": "Версія",
   "instances.version_2": "ВЕРСІЯ {to_uppercase}",
   "instances.versions": "Версії",
+  "instances.vulkanmod_skips_sodium": "Встановлено VulkanMod, тому Sodium пропускається.",
   "instances.watch": "Дивитися",
   "instances.will_be_turned_off_not_deleted_they_dont": "{missing} буде вимкнено (не видалено): у них поки немає версії для {version}.",
   "instances.will_be_turned_off_not_deleted_they_dont_2": "{missing} буде вимкнено (не видалено): вони ще не мають версії {label}.",

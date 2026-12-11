@@ -334,6 +334,7 @@
   "instances.version": "版本",
   "instances.version_2": "{to_uppercase} 版本",
   "instances.versions": "版本",
+  "instances.vulkanmod_skips_sodium": "已安装 VulkanMod，因此会跳过 Sodium。",
   "instances.watch": "观看",
   "instances.will_be_turned_off_not_deleted_they_dont": "{missing} 将被关闭（不会删除）：它们还没有 {version} 的版本。",
   "instances.will_be_turned_off_not_deleted_they_dont_2": "{missing} 将被关闭（不会删除）：它们还没有 {label} 版本。",

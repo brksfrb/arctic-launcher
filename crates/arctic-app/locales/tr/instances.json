@@ -334,6 +334,7 @@
   "instances.version": "Sürüm",
   "instances.version_2": "{to_uppercase} SÜRÜMÜ",
   "instances.versions": "Sürümler",
+  "instances.vulkanmod_skips_sodium": "VulkanMod yüklü olduğu için Sodium atlanır.",
   "instances.watch": "İzle",
   "instances.will_be_turned_off_not_deleted_they_dont": "{missing} kapatılacak (silinmeyecek): henüz {version} için sürümleri yok.",
   "instances.will_be_turned_off_not_deleted_they_dont_2": "{missing} kapatılacak (silinmeyecek): henüz {label} sürümleri yok.",

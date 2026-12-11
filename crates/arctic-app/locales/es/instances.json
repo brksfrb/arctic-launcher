@@ -334,6 +334,7 @@
   "instances.version": "Versión",
   "instances.version_2": "VERSIÓN DE {to_uppercase}",
   "instances.versions": "Versiones",
+  "instances.vulkanmod_skips_sodium": "VulkanMod está instalado, así que se omite Sodium.",
   "instances.watch": "Ver",
   "instances.will_be_turned_off_not_deleted_they_dont": "{missing} se desactivarán (no se borran): aún no tienen versión para {version}.",
   "instances.will_be_turned_off_not_deleted_they_dont_2": "{missing} se desactivarán (no se borrarán): aún no tienen versión para {label}.",

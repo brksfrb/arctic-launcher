@@ -334,6 +334,7 @@
   "instances.version": "버전",
   "instances.version_2": "{to_uppercase} 버전",
   "instances.versions": "버전",
+  "instances.vulkanmod_skips_sodium": "VulkanMod가 설치되어 있어 Sodium을 건너뜁니다.",
   "instances.watch": "보기",
   "instances.will_be_turned_off_not_deleted_they_dont": "{missing}은(는) 꺼집니다(삭제되지 않음). 아직 {version} 버전이 없습니다.",
   "instances.will_be_turned_off_not_deleted_they_dont_2": "{missing}은(는) 꺼집니다(삭제되지 않음): 아직 {label} 버전이 없습니다.",

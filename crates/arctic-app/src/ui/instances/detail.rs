@@ -602,6 +602,30 @@ impl ArcticApp {
                 }
             }
             let game_dir = instance.game_dir(&self.dirs);
+            if !forge && (on || instance.shaders) {
+                // Opening every mod jar each frame is expensive on large instances.
+                let key = egui::Id::new(("performance-vulkanmod", &game_dir));
+                let now = ui.input(|input| input.time);
+                let cached = ui.data(|data| data.get_temp::<(f64, bool)>(key));
+                let installed = cached.filter(|(until, _)| now < *until).map_or_else(
+                    || {
+                        let installed =
+                            arctic_core::mods::performance::vulkanmod_installed(&game_dir);
+                        ui.data_mut(|data| data.insert_temp(key, (now + 2.0, installed)));
+                        installed
+                    },
+                    |(_, installed)| installed,
+                );
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_secs(2));
+                if installed {
+                    ui.label(
+                        RichText::new(t!("instances.vulkanmod_skips_sodium"))
+                            .small()
+                            .color(p.muted),
+                    );
+                }
+            }
             let mut installed = arctic_core::mods::performance::installed(&game_dir);
             if arctic_core::mods::polarium::installed(&game_dir.join("mods")) {
                 installed.push(arctic_core::mods::polarium::NAME.to_owned());

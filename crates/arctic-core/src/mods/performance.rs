@@ -19,16 +19,18 @@ use crate::error::IoContext;
 use crate::loaders::LoaderKind;
 use crate::storage::{load_json, save_json};
 
+const SODIUM: &str = "AANobbMI";
+const IMMEDIATELY_FAST: &str = "5ZwdcRci";
 const ENTITY_CULLING: &str = "NNAgCjsB";
 
 /// (Modrinth project id, name). Each is skipped if it has no build yet
 /// for the version; required dependencies come along automatically.
 pub const MODS: &[(&str, &str)] = &[
     ("nmDcB62a", "ModernFix"),
-    ("AANobbMI", "Sodium"),
+    (SODIUM, "Sodium"),
     ("gvQqBUqZ", "Lithium"),
     ("uXXizFIs", "FerriteCore"),
-    ("5ZwdcRci", "ImmediatelyFast"),
+    (IMMEDIATELY_FAST, "ImmediatelyFast"),
     (ENTITY_CULLING, "EntityCulling"),
     ("RSeLon5O", "Particle Core"),
     ("g96Z4WVZ", "BadOptimizations"),
@@ -48,13 +50,13 @@ pub const OPTIONAL: &[(&str, &str, &str)] = &[(
 fn provided_by(project: &str) -> (&'static [&'static str], &'static [&'static str]) {
     match project {
         "nmDcB62a" => (&["modernfix"], &[]),
-        "AANobbMI" => (
+        SODIUM => (
             &["sodium"],
             &["optifabric", "canvas", "embeddium", "rubidium"],
         ),
         "gvQqBUqZ" => (&["lithium"], &["canary", "radium"]),
         "uXXizFIs" => (&["ferritecore"], &[]),
-        "5ZwdcRci" => (&["immediatelyfast"], &[]),
+        IMMEDIATELY_FAST => (&["immediatelyfast"], &[]),
         ENTITY_CULLING => (&["entityculling"], &[]),
         "RSeLon5O" => (&["particle_core"], &[]),
         "g96Z4WVZ" => (&["badoptimizations"], &[]),
@@ -98,6 +100,17 @@ fn players_mod_ids(mods_dir: &Path, ours: &[String]) -> std::collections::HashSe
         })
         .filter_map(|path| crate::migrate::detect::mod_identity(&path).map(|(id, _)| id))
         .collect()
+}
+
+/// Whether an enabled jar declares the VulkanMod id.
+pub fn vulkanmod_installed(game_dir: &Path) -> bool {
+    crate::migrate::deps::jars(&game_dir.join("mods"))
+        .any(|path| crate::migrate::detect::fabric_mod_id(&path).as_deref() == Some("vulkanmod"))
+}
+
+fn blocked_by_vulkanmod(project: &str) -> bool {
+    // Iris requires Sodium. ImmediatelyFast declares a VulkanMod conflict.
+    matches!(project, SODIUM | IMMEDIATELY_FAST | super::packs::IRIS)
 }
 
 /// Leave out of `wanted` what the player already has; take out of the
@@ -367,6 +380,8 @@ struct State {
     /// Iris was included (shaders on).
     #[serde(default)]
     shaders: bool,
+    #[serde(default)]
+    vulkanmod: bool,
     /// The extras included (their project ids, sorted, joined by "+").
     #[serde(default)]
     extras: String,
@@ -454,12 +469,18 @@ fn unstash(game_dir: &Path, game_version: &str, shaders: bool, extras: &str) -> 
     }
     let mods_dir = game_dir.join("mods");
     fs::create_dir_all(&mods_dir).at(&mods_dir)?;
-    let tracked = ModIndex::load(&index)?;
+    let mut tracked = ModIndex::load(&index)?;
+    for m in &tracked.mods {
+        super::files::check_file_name(&m.file_name)?;
+    }
+    // A player can add a file with the same name while this set is stashed.
+    tracked
+        .mods
+        .retain(|m| !super::files::exists(&mods_dir, &m.file_name));
     // Keep the complete cache until every file is restored. Publish ownership
     // first so a retry can clear any files already restored.
     tracked.save(&index_path(game_dir))?;
     for m in tracked.mods {
-        super::files::check_file_name(&m.file_name)?;
         let mut name = m.file_name;
         if !from.join(&name).is_file() {
             name.push_str(".disabled");
@@ -576,6 +597,10 @@ fn sync_with_install(
     if wanted.is_empty() {
         return remove_all(game_dir);
     }
+    let vulkanmod = vulkanmod_installed(game_dir);
+    if vulkanmod {
+        wanted.retain(|(project, _)| !blocked_by_vulkanmod(project));
+    }
     let modded = loader.is_some();
     let loader = loader.unwrap_or(LoaderKind::Fabric);
     let check = || {
@@ -584,7 +609,7 @@ fn sync_with_install(
         if launcher_owned_vanilla {
             park_incompatible_vanilla(game_dir, game_version)?;
         }
-        dependencies::check(game_dir, game_version, loader, progress)
+        dependencies::check(game_dir, game_version, loader, vulkanmod, progress)
     };
     let same_set = state.game_version == game_version
         && state.shaders == shaders
@@ -599,6 +624,18 @@ fn sync_with_install(
         remove_all(game_dir)?;
         unstash(game_dir, game_version, shaders, &extras_key)?
     };
+    let mut state = if restored {
+        load_json::<State>(&state_path(game_dir))?.unwrap_or_default()
+    } else {
+        state
+    };
+    if vulkanmod {
+        dependencies::remove_vulkanmod_conflicts(game_dir, loader)?;
+        if (same_set || restored) && !state.vulkanmod {
+            state.vulkanmod = true;
+            save_json(&state_path(game_dir), &state)?;
+        }
+    }
     if game_version == "1.16" {
         if let Some(m) = ModIndex::load(&index)?.by_project(ENTITY_CULLING) {
             super::slim_api::undo(&mods_dir)?;
@@ -616,10 +653,14 @@ fn sync_with_install(
         }
         leave_players_mods(game_dir, &mut wanted)?;
     }
-    if restored || wanted.is_empty() {
+    if (restored && state.vulkanmod == vulkanmod) || wanted.is_empty() {
         return check();
     }
-    if same_set && !state.update_waiting && all_present(&index, &mods_dir)? {
+    if same_set
+        && state.vulkanmod == vulkanmod
+        && !state.update_waiting
+        && all_present(&index, &mods_dir)?
+    {
         if crate::auth::now_secs().saturating_sub(state.checked) >= RECHECK_SECS {
             // Due for a look at Modrinth: the game starts with what is here meanwhile,
             // and only a real update is installed (at the next start).
@@ -662,6 +703,7 @@ fn sync_with_install(
             &State {
                 game_version: game_version.to_owned(),
                 shaders,
+                vulkanmod,
                 extras: extras_key,
                 checked: crate::auth::now_secs(),
                 update_waiting: false,
@@ -704,7 +746,15 @@ fn install_wanted(
     }
     progress(crate::ProgressInfo::stage("Finding mods"));
     let (plan, failed) = super::plan_many(ids, game_version, LoaderKind::Fabric, &existing);
-    let installed = dependencies::install_plan(&plan, &current, game_dir, progress, |_| Ok(()))?;
+    let vulkanmod = vulkanmod_installed(game_dir);
+    let installed = dependencies::install_plan(
+        &plan,
+        &current,
+        game_dir,
+        progress,
+        vulkanmod.then_some(loader.unwrap_or(LoaderKind::Fabric)),
+        |_| Ok(()),
+    )?;
     Ok((installed, failed))
 }
 
@@ -1101,6 +1151,113 @@ mod tests {
     }
 
     #[test]
+    fn vulkanmod_is_detected_from_enabled_fabric_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        fs::create_dir(&mods).unwrap();
+        let jar = |id| fabric_jar(id, serde_json::json!({}), &[]);
+        fs::write(mods.join("vulkanmod.jar"), jar("other")).unwrap();
+        fs::write(mods.join("renderer.jar.disabled"), jar("vulkanmod")).unwrap();
+        assert!(!vulkanmod_installed(dir.path()));
+        fs::rename(
+            mods.join("renderer.jar.disabled"),
+            mods.join("renderer.jar"),
+        )
+        .unwrap();
+        assert!(vulkanmod_installed(dir.path()));
+    }
+
+    #[test]
+    fn vulkanmod_filters_performance_and_shaders_on_a_fresh_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        let mods = game.join("mods");
+        fs::create_dir(&mods).unwrap();
+        fs::write(
+            mods.join("renderer.jar"),
+            fabric_jar("vulkanmod", serde_json::json!({}), &[]),
+        )
+        .unwrap();
+        sync_with_install(
+            vanilla_target(game, "1.21.11"),
+            true,
+            true,
+            &[],
+            |_, ids| {
+                assert_eq!(
+                    ids,
+                    [
+                        "nmDcB62a",
+                        "gvQqBUqZ",
+                        "uXXizFIs",
+                        ENTITY_CULLING,
+                        "RSeLon5O",
+                        "g96Z4WVZ"
+                    ]
+                );
+                Ok((vec![tracked("compatible.jar")], vec![]))
+            },
+        )
+        .unwrap();
+        fs::remove_file(mods.join("renderer.jar")).unwrap();
+        sync_with_install(
+            vanilla_target(game, "1.21.11"),
+            true,
+            true,
+            &[],
+            |_, ids| {
+                assert!(ids.contains(&SODIUM));
+                assert!(ids.contains(&IMMEDIATELY_FAST));
+                assert!(ids.contains(&crate::mods::packs::IRIS));
+                Ok((vec![], vec![]))
+            },
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn vulkanmod_prunes_a_cached_set_even_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        let mods = game.join("mods");
+        installed_set(game, "1.21.11", "arctic-sodium.jar");
+        for (file, id) in [
+            ("arctic-sodium.jar", "sodium"),
+            ("player-sodium.jar", "sodium"),
+            ("renderer.jar", "vulkanmod"),
+        ] {
+            fs::write(mods.join(file), fabric_jar(id, serde_json::json!({}), &[])).unwrap();
+        }
+        sync_with_install(vanilla_target(game, "1.21.11"), true, false, &[], |_, _| {
+            panic!("the cached set can be pruned offline")
+        })
+        .unwrap();
+        assert!(!mods.join("arctic-sodium.jar").exists());
+        assert!(mods.join("player-sodium.jar").is_file());
+        assert!(mods.join("renderer.jar").is_file());
+    }
+
+    #[test]
+    fn vulkanmod_restore_preserves_a_player_jar_with_the_cached_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        installed_set(game, "1.21.11", "sodium.jar");
+        stash(game, &load_json(&state_path(game)).unwrap().unwrap()).unwrap();
+        let mods = game.join("mods");
+        let jar = |id| fabric_jar(id, serde_json::json!({}), &[]);
+        fs::write(mods.join("renderer.jar"), jar("vulkanmod")).unwrap();
+        let player = jar("sodium");
+        fs::write(mods.join("sodium.jar"), &player).unwrap();
+        installed_set(game, "26.2", "other.jar");
+        sync_with_install(vanilla_target(game, "1.21.11"), true, false, &[], |_, _| {
+            panic!("restoring a checked set should work offline")
+        })
+        .unwrap();
+        assert_eq!(fs::read(mods.join("sodium.jar")).unwrap(), player);
+        assert!(ModIndex::load(&index_path(game)).unwrap().mods.is_empty());
+    }
+
+    #[test]
     fn recent_check_for_the_same_version_skips_the_network() {
         let dir = tempfile::tempdir().unwrap();
         let mods = dir.path().join("mods");
@@ -1113,6 +1270,7 @@ mod tests {
         let state = State {
             game_version: "26.3".into(),
             shaders: false,
+            vulkanmod: false,
             extras: String::new(),
             checked: crate::auth::now_secs(),
             update_waiting: false,
@@ -1136,6 +1294,7 @@ mod tests {
         let state = State {
             game_version: "0.0-test".into(),
             shaders: false,
+            vulkanmod: false,
             extras: String::new(),
             checked: 0,
             update_waiting: false,
@@ -1160,6 +1319,7 @@ mod tests {
         let state = State {
             game_version: version.into(),
             shaders: false,
+            vulkanmod: false,
             extras: String::new(),
             checked: crate::auth::now_secs(),
             update_waiting: false,

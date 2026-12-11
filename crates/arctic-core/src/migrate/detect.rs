@@ -253,6 +253,26 @@ pub fn xmx_mb(args: &str) -> Option<u32> {
     crate::launch::args::heap_size_mb(size).filter(|&mb| mb > 0)
 }
 
+pub(crate) fn fabric_mod_id(path: &Path) -> Option<String> {
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(path).ok()?).ok()?;
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("fabric.mod.json").ok()?, &mut text).ok()?;
+    fabric_metadata(&text)?
+        .get("id")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+fn fabric_metadata(text: &str) -> Option<Value> {
+    // Some mods put raw newlines inside strings; lenient enough for id/version.
+    serde_json::from_str(
+        &text
+            .trim_start_matches('\u{feff}')
+            .replace(['\n', '\r', '\t'], " "),
+    )
+    .ok()
+}
+
 /// Mod id and version from a jar's `fabric.mod.json` / `quilt.mod.json`
 /// / `mods.toml`.
 pub(crate) fn mod_identity(path: &Path) -> Option<(String, String)> {
@@ -263,8 +283,7 @@ pub(crate) fn mod_identity(path: &Path) -> Option<(String, String)> {
         Some(s)
     };
     if let Some(text) = read("fabric.mod.json") {
-        // Some mods put raw newlines inside strings; lenient enough for id/version.
-        let json: Value = serde_json::from_str(&text.replace(['\n', '\r', '\t'], " ")).ok()?;
+        let json = fabric_metadata(&text)?;
         return Some((
             json.get("id")?.as_str()?.to_owned(),
             json.get("version")?.as_str()?.to_owned(),

@@ -334,6 +334,7 @@
   "instances.version": "Version",
   "instances.version_2": "{to_uppercase}-VERSION",
   "instances.versions": "Versionen",
+  "instances.vulkanmod_skips_sodium": "VulkanMod ist installiert, daher wird Sodium übersprungen.",
   "instances.watch": "Ansehen",
   "instances.will_be_turned_off_not_deleted_they_dont": "{missing} werden ausgeschaltet (nicht gelöscht): Sie haben noch keine Version für {version}.",
   "instances.will_be_turned_off_not_deleted_they_dont_2": "{missing} werden ausgeschaltet (nicht gelöscht): Sie haben noch keine {label}-Version.",
