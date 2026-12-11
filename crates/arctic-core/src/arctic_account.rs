@@ -121,9 +121,14 @@ struct SeedUpload {
     local_before_seed: Value,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 struct InstanceUpload {
     base: i64,
+    // Keep the payload hash and owned ids readable by previous launchers.
+    #[serde(default)]
+    hash: String,
+    #[serde(default)]
+    known: Vec<String>,
     // Older pending uploads only know the slugs. Leave their fingerprints empty.
     #[serde(default)]
     fingerprints: BTreeSet<String>,
@@ -184,7 +189,11 @@ impl OwnerSync {
             .pending_instances
             .iter()
             .chain(&self.earlier_instance_uploads)
-            .any(|put| put.base == upload.base && put.fingerprints == upload.fingerprints)
+            .any(|put| {
+                put.base == upload.base
+                    && put.hash == upload.hash
+                    && put.fingerprints == upload.fingerprints
+            })
         {
             return;
         }
@@ -440,12 +449,22 @@ fn request_with_timeout(
     }
     .map_err(account_request_error)?;
     let status = resp.status().as_u16();
-    let value: Value = match resp.body_mut().with_config().limit(MAX_BYTES).read_json() {
+    account_response(
+        status,
+        resp.body_mut().with_config().limit(MAX_BYTES).read_json(),
+    )
+}
+
+fn account_response(
+    status: u16,
+    body: std::result::Result<Value, ureq::Error>,
+) -> Result<std::result::Result<(u16, Value), Refusal>> {
+    let value = match body.map_err(account_request_error) {
         Ok(value) => value,
-        Err(error @ (ureq::Error::Timeout(_) | ureq::Error::Io(_)))
+        Err(error @ (Error::ArcticRequestTimedOut | Error::Http(_)))
             if (200..300).contains(&status) =>
         {
-            return Err(account_request_error(error));
+            return Err(error);
         }
         Err(_) => Value::Null,
     };
@@ -470,6 +489,11 @@ pub(crate) fn account_request_error(error: ureq::Error) -> Error {
         ureq::Error::Io(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {
             Error::ArcticRequestTimedOut
         }
+        ureq::Error::Json(ref e) if e.io_error_kind() == Some(std::io::ErrorKind::TimedOut) => {
+            Error::ArcticRequestTimedOut
+        }
+        // Streaming JSON can wrap a failed body read in a serde error.
+        ureq::Error::Json(ref e) if e.is_io() => error.into(),
         ureq::Error::Io(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
             error.into()
         }
@@ -942,9 +966,10 @@ impl AccountSession<'_> {
             "/v1/account/identities/adopt",
             Some(json!({ "token": token.as_str() })),
         )?;
-        let identity = decode_identity(reply)?;
+        let identity = decode_identity(reply)
+            .map_err(|error| Error::ArcticRequestTransient(error.to_string()))?;
         if identity.kind != "legacy" || identity.id != account.uuid {
-            return Err(Error::Other(
+            return Err(Error::ArcticRequestTransient(
                 "the server returned a different Arctic identity".into(),
             ));
         }
@@ -1786,6 +1811,13 @@ fn reconcile_instances(
         _ => return Err(invalid_sync_reply()),
     };
     let device = state.instance_device.unwrap_or_else(uuid::Uuid::new_v4);
+    // Older launchers also remembered fingerprints when installing from the cloud.
+    for entry in remote
+        .iter()
+        .filter(|entry| entry.sync_device != Some(device))
+    {
+        state.instance_fingerprints.remove(&entry.fingerprint());
+    }
     let local: Vec<_> = local
         .iter()
         .cloned()
@@ -1802,24 +1834,27 @@ fn reconcile_instances(
         .collect();
     let (merged, elsewhere) =
         merge_instances(&remote, &local, &state.instance_fingerprints, unreadable);
-    let fingerprints: BTreeSet<_> = local
+    let (fingerprints, mut known): (BTreeSet<_>, Vec<_>) = local
         .iter()
         .chain(remote.iter().filter(|r| unreadable.contains(&r.id)))
         .filter_map(|entry| {
             let fingerprint = entry.fingerprint();
-            (state.instance_fingerprints.contains(&fingerprint)
-                || entry.sync_device == Some(device) && !remote.contains(entry))
-            .then_some(fingerprint)
+            (entry.sync_device == Some(device)
+                && (state.instance_fingerprints.contains(&fingerprint) || !remote.contains(entry)))
+            .then(|| (fingerprint, entry.id.clone()))
         })
-        .collect();
+        .unzip();
     let new_version = if merged != remote || version == 0 {
         let upload = serde_json::to_value(&merged)?;
+        known.sort_unstable();
         session.owner.update_sync(dirs, generation, |owner| {
             // Persist recovered fingerprints before a correction whose reply may also be lost.
             owner.reconcile_instance_uploads(version);
             owner.instance_device = Some(device);
             owner.track_instance_upload(InstanceUpload {
                 base: version,
+                hash: hash_of(&upload),
+                known,
                 fingerprints: fingerprints.clone(),
             });
         })?;
@@ -1939,11 +1974,8 @@ pub fn install_cloud_instance(
     let to = dirs.instance_dir(&instance.id);
     std::fs::rename(&from, &to).at(&to)?;
 
-    // A name collision can give the installed copy a new id. The next sync replaces
-    // the original manifest with this PC's copy in that case.
     let state = owner.entry(&mut stored);
     state.cloud_instances.retain(|c| c.id != cloud.id);
-    state.instance_fingerprints.insert(cloud.fingerprint());
     if let Err(e) = save(dirs, stored, &overrides) {
         std::fs::rename(&to, &from).at(&to)?;
         return Err(e);
@@ -2013,6 +2045,36 @@ mod tests {
             refused(refusal(408)),
             Error::ArcticRequestTimedOut
         ));
+    }
+
+    #[test]
+    fn interrupted_claim_bodies_are_retryable() {
+        use std::io::{self, Read};
+
+        struct StalledBody;
+
+        impl Read for StalledBody {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(ureq::Error::Timeout(ureq::Timeout::RecvBody).into_io())
+            }
+        }
+
+        // This is the streaming JSON path ureq uses for a chunked body.
+        let interrupted = || {
+            serde_json::from_reader::<_, Value>(b"{\"partial\":".as_slice().chain(StalledBody))
+                .map_err(ureq::Error::from)
+        };
+        assert!(matches!(
+            account_request_error(interrupted().unwrap_err()),
+            Error::Http(_)
+        ));
+        assert!(matches!(
+            account_response(200, interrupted()),
+            Err(Error::Http(_))
+        ));
+        let refusal = account_response(403, interrupted()).unwrap().unwrap_err();
+        assert_eq!(refusal.status, 403);
+        assert!(matches!(refused(refusal), Error::Other(_)));
     }
 
     #[test]
@@ -2429,6 +2491,7 @@ mod tests {
             state.track_instance_upload(InstanceUpload {
                 base: 4,
                 fingerprints: BTreeSet::from([fingerprint.clone()]),
+                ..Default::default()
             });
         }
         state.reconcile_instance_uploads(5);
@@ -2439,14 +2502,78 @@ mod tests {
 
     #[test]
     fn legacy_instance_ids_are_ignored_when_recovering_tombstones() {
-        let mut state: OwnerSync = serde_json::from_value(json!({
-            "instances": {"version": 4, "known": ["same-slug"]},
-            "pending_instances": {"base": 4, "hash": "old-hash", "known": ["same-slug"]}
-        }))
-        .unwrap();
-        state.reconcile_instance_uploads(5);
-        assert!(state.instance_fingerprints.is_empty());
-        assert!(state.pending_instances.is_none());
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let owner = SyncOwner::arctic("https://example.invalid", "owner");
+        for pending in [
+            json!({"base": 4, "hash": "old-hash", "known": ["same-slug"]}),
+            json!({"base": 4}),
+        ] {
+            let file = json!({ "sync_accounts": { &owner.base: { &owner.id: {
+                "instances": {"version": 4, "known": ["same-slug"]},
+                "pending_instances": pending
+            } } } });
+            std::fs::write(path(&dirs), file.to_string()).unwrap();
+            let mut state = owner.load(&dirs);
+            assert_eq!(state.pending_instances.as_ref().unwrap().base, 4);
+            state.reconcile_instance_uploads(5);
+            assert!(state.instance_fingerprints.is_empty());
+            assert!(state.pending_instances.is_none());
+        }
+    }
+
+    #[test]
+    fn previous_launcher_can_read_pending_instance_uploads() {
+        #[derive(Deserialize)]
+        struct LegacyStored {
+            sync_accounts: BTreeMap<String, BTreeMap<String, LegacyOwnerSync>>,
+        }
+
+        #[derive(Deserialize)]
+        struct LegacyOwnerSync {
+            pending_instances: Option<LegacyInstanceUpload>,
+        }
+
+        // The pending-upload fields from 37077586, without serde defaults.
+        #[derive(Deserialize)]
+        struct LegacyInstanceUpload {
+            base: i64,
+            hash: String,
+            known: Vec<String>,
+        }
+
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let session = SyncSession {
+            owner: SyncOwner {
+                base: "https://example.invalid".into(),
+                id: "microsoft:fixture".into(),
+            },
+            token: Zeroizing::new(String::new()),
+            arctic: false,
+        };
+        let elsewhere = cloud("elsewhere");
+        let local = cloud("local");
+        let result = reconcile_instances(
+            &dirs,
+            &session,
+            &Generation::default(),
+            (4, json!([elsewhere])),
+            (&[local], &[]),
+            |base, upload| {
+                let file: LegacyStored =
+                    serde_json::from_slice(&std::fs::read(path(&dirs)).unwrap()).unwrap();
+                let record = file.sync_accounts[&session.owner.base][&session.owner.id]
+                    .pending_instances
+                    .as_ref()
+                    .unwrap();
+                assert_eq!(record.base, base);
+                assert_eq!(record.hash, hash_of(upload));
+                assert_eq!(record.known, ["local"]);
+                Err(Error::ArcticRequestTimedOut)
+            },
+        );
+        assert!(matches!(result, Err(Error::ArcticRequestTimedOut)));
     }
 
     #[test]
@@ -2669,6 +2796,57 @@ mod tests {
         assert_eq!(ours[0].id, installed.id);
         let (theirs, _) = local_instances(&dirs, &SyncOwner::arctic(base, "owner-b")).unwrap();
         assert!(theirs.is_empty());
+    }
+
+    #[test]
+    fn deleting_an_installed_copy_keeps_the_other_pcs_cloud_entry() {
+        let temp = tempfile::tempdir().unwrap();
+        let session = SyncSession {
+            owner: SyncOwner {
+                base: "https://example.invalid".into(),
+                id: "microsoft:fixture".into(),
+            },
+            token: Zeroizing::new(String::new()),
+            arctic: false,
+        };
+        let generation = Generation::default();
+        let mut remote = cloud("cloud-instance");
+        remote.sync_device = Some(uuid::Uuid::new_v4());
+        for collision in [false, true] {
+            let dirs = DataDirs::new(temp.path().join(collision.to_string()));
+            let existing = collision.then(|| {
+                instances::create(&dirs, &remote.name, "1.21.1", Loader::Vanilla).unwrap()
+            });
+            let (installed, _) =
+                install_cloud_instance(&dirs, &session.owner, &generation, &remote, &|_| {})
+                    .unwrap();
+            assert_eq!(installed.id != remote.id, collision);
+            assert!(session.owner.load(&dirs).instance_fingerprints.is_empty());
+            instances::remove(&dirs, &installed.id).unwrap();
+            if let Some(existing) = existing {
+                instances::remove(&dirs, &existing.id).unwrap();
+                // Simulate a fingerprint left behind by the previous launcher.
+                session
+                    .owner
+                    .update_sync(&dirs, &generation, |state| {
+                        state.instance_device = Some(uuid::Uuid::new_v4());
+                        state.instance_fingerprints.insert(remote.fingerprint());
+                    })
+                    .unwrap();
+            }
+            let (local, unreadable) = local_instances(&dirs, &session.owner).unwrap();
+            let elsewhere = reconcile_instances(
+                &dirs,
+                &session,
+                &generation,
+                (1, json!([remote])),
+                (&local, &unreadable),
+                |_, _| panic!("the other PC's entry must stay in the cloud"),
+            )
+            .unwrap();
+            assert_eq!(elsewhere, [remote.clone()]);
+            assert!(session.owner.load(&dirs).instance_fingerprints.is_empty());
+        }
     }
 
     #[test]

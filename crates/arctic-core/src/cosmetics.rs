@@ -1458,7 +1458,14 @@ pub(crate) fn offline_claim_proof(
         keys.insert(0, key);
         keys
     };
-    sign_in_with_keys(base, &account.username, &keys, None).map(|(session, _)| session.token)
+    sign_in_with_keys(base, &account.username, &keys, None)
+        .map(|(session, _)| session.token)
+        .map_err(|error| match error {
+            Error::Json(_) => {
+                Error::ArcticRequestTransient("the server sent an unreadable offline proof".into())
+            }
+            other => other,
+        })
 }
 
 /// Keep the profile's recovery code on this PC, made now when the profile has none (a code the player
