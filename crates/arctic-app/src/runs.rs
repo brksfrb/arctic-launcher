@@ -332,7 +332,14 @@ fn fresh_freeze_files(game_dir: &std::path::Path, since: SystemTime) -> Vec<Stri
             (modified >= since).then(|| (modified, e.path()))
         })
         .collect();
-    files.sort_by_key(|a| std::cmp::Reverse(a.0));
+    // A sampler rewrite can race with the fatal appender. Keep the warning-time pair.
+    files.sort_by_key(|(modified, path)| {
+        let fatal = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.ends_with("-watchdog-server.txt"));
+        std::cmp::Reverse((fatal, *modified))
+    });
     let mut render = Vec::new();
     let mut server = None;
     for (_, path) in files {
@@ -1263,6 +1270,38 @@ mod tests {
         assert!(bounded.contains("example.Client.draw"));
         assert!(bounded.contains("Owner \"world worker\""));
         assert!(freeze_at_exit(&bounded).is_none());
+    }
+
+    #[test]
+    fn fatal_watchdog_pair_survives_a_later_sampler_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let freezes = dir.path().join("logs/arctic-freezes");
+        std::fs::create_dir_all(&freezes).unwrap();
+        let server = "    at example.Server.atWarning(Server.java:42)\n".repeat(100);
+        let render = "    at example.Render.atWarning(Render.java:9)\n".repeat(100);
+        let fatal = freezes.join("freeze-fatal-watchdog-server.txt");
+        std::fs::write(
+            &fatal,
+            format!(
+                "server evidence: server watchdog warning\n\n== Server and client threads ==\n\
+                 thread \"Server thread\" BLOCKED\n{server}thread \"Render thread\" RUNNABLE\n{render}\
+                 \n== Blocked on ==\n  Owner \"world worker\"\n"
+            ),
+        )
+        .unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(fatal)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1))
+            .unwrap();
+        std::fs::write(freezes.join("freeze-sampler-server.txt"), "older pair").unwrap();
+
+        let snapshots = fresh_freeze_files(dir.path(), SystemTime::UNIX_EPOCH);
+        assert_eq!(snapshots.len(), 1);
+        assert!(snapshots[0].contains("example.Server.atWarning"));
+        assert!(snapshots[0].contains("example.Render.atWarning"));
+        assert!(snapshots[0].contains("Owner \"world worker\""));
     }
 
     #[test]

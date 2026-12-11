@@ -3537,6 +3537,14 @@ pub struct ReportRun<'a> {
 /// Lines of the game log's end that are sent.
 const REPORT_LOG_LINES: usize = 150;
 const FIRST_ERROR_HEADER: &str = "---- first error ----";
+const PREVIOUS_SUMMARY_HEADER: &str = "---- previous report summary ----";
+
+fn is_report_summary(line: &str) -> bool {
+    matches!(
+        line.trim_end(),
+        FIRST_ERROR_HEADER | PREVIOUS_SUMMARY_HEADER
+    )
+}
 /// Leave room under the server's 48 KB cap.
 const REPORT_BYTES: usize = 47 * 1024;
 const REPORT_LOG_BYTES: usize = 8 * 1024;
@@ -3661,7 +3669,7 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
         let mut lines = text.lines();
         while let Some(line) = lines.next() {
             if !report && exception_record_boundary(line) {
-                at_tail_start = false;
+                at_tail_start = line.starts_with("---- logs/") && line.ends_with(" ----");
                 warning = line.contains("/WARN]")
                     || line.contains("/INFO]")
                     || handled_log_record(
@@ -3791,14 +3799,14 @@ impl Report {
         let own = Own::this_pc();
         let raw_log = lines.join("\n");
         // Imported reports carry earlier summaries alongside the original evidence.
-        let all = if raw_log.lines().any(|line| line == FIRST_ERROR_HEADER) {
+        let all = if raw_log.lines().any(is_report_summary) {
             let mut in_summary = false;
             Cow::Owned(
                 raw_log
                     .split_inclusive('\n')
                     .filter(|line| {
                         if line.starts_with("---- ") {
-                            in_summary = line.trim_end() == FIRST_ERROR_HEADER;
+                            in_summary = is_report_summary(line);
                         }
                         !in_summary
                     })
@@ -4030,8 +4038,8 @@ impl Report {
         // Imported bundles can contain an older first-error summary inside the log excerpts.
         // Preserve its text under a separate header so it cannot be read as this report's summary.
         let text = scrub(&text, &own).replace(
-            "\n---- first error ----\n",
-            "\n---- previous report summary ----\n",
+            &format!("\n{FIRST_ERROR_HEADER}\n"),
+            &format!("\n{PREVIOUS_SUMMARY_HEADER}\n"),
         );
         let text = head_of(&text, remaining);
         let crash_details = head_of(
@@ -6278,6 +6286,45 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
             assert!(report.log.contains(evidence), "missing {evidence}");
         }
         assert!(report.log.len() <= REPORT_BYTES);
+    }
+
+    #[test]
+    fn importing_a_report_twice_ignores_its_preserved_summary() {
+        let stale = "java.io.IOException: No space left on device";
+        let original = format!(
+            "{FIRST_ERROR_HEADER}\n{stale}\n    at example.Game.old(Game.java:1)\n---- game log ----\nGame stopped"
+        );
+        let mut bundle = original;
+        for _ in 0..2 {
+            let report = Report::build("1.20.1", "Fabric", "", &[&bundle], &[], None, None);
+            assert!(!report.log.contains(FIRST_ERROR_HEADER));
+            assert_ne!(report.title, DISK_FULL_TITLE);
+            assert!(
+                report
+                    .log
+                    .contains(&format!("{PREVIOUS_SUMMARY_HEADER}\n{stale}"))
+            );
+            bundle = report.log;
+        }
+    }
+
+    #[test]
+    fn latest_log_header_keeps_clipped_stack_filtering() {
+        let auth = "com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401\n    at com.mojang.authlib.yggdrasil.YggdrasilUserApiService.fetchProperties(Service.java:1)";
+        let recipe = "com.google.gson.JsonSyntaxException: Unknown item 'example:missing'\n    at net.minecraft.world.item.crafting.RecipeManager.apply(RecipeManager.java:1)";
+        let fatal = "java.lang.IllegalStateException: mod initialization failed";
+        for clipped in [auth, recipe] {
+            let tail = format!("[main/INFO] Starting\n---- logs/latest.log ----\n{clipped}");
+            assert_eq!(first_java_error(&tail, None), None);
+            let log = format!(
+                "{tail}\n[main/FATAL] Game crashed\n{fatal}\n    at example.Game.run(Game.java:1)"
+            );
+            assert_eq!(first_java_error(&log, None), Some(fatal));
+        }
+        let wrapped = format!(
+            "---- logs/latest.log ----\n[main/FATAL] Game crashed\n{fatal}\n    at example.Game.run(Game.java:1)\nCaused by: {auth}"
+        );
+        assert_eq!(first_java_error(&wrapped, None), Some(fatal));
     }
 
     #[test]

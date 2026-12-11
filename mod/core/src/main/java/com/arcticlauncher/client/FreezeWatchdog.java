@@ -194,6 +194,10 @@ public final class FreezeWatchdog {
 		}
 
 		Freeze begin(long beat) {
+			return begin(beat, true);
+		}
+
+		Freeze begin(long beat, boolean includeContext) {
 			Freeze f = new Freeze();
 			long elapsedMs = (System.nanoTime() - beat) / 1_000_000L;
 			f.uptimeStartMs = Math.max(0, jvmUptimeMs() - elapsedMs);
@@ -202,9 +206,11 @@ public final class FreezeWatchdog {
 			f.focused = focused;
 			f.inWorld = inWorld;
 			f.screenClass = screenClass;
-			f.gcBefore = gc();
-			f.heapBefore = heap();
-			f.activity = activity();
+			if (includeContext) {
+				f.gcBefore = gc();
+				f.heapBefore = heap();
+				f.activity = activity();
+			}
 			f.name = new SimpleDateFormat("yyyyMMdd-HHmmss-SSS").format(new Date(f.wallStart));
 			return f;
 		}
@@ -287,6 +293,23 @@ public final class FreezeWatchdog {
 			for (int i = 0; i < s.length && i < 25; i++) sb.append("    at ").append(s[i]).append('\n');
 		}
 		return sb.toString();
+	}
+
+	/** Read only the sampled thread's lock details on the fatal logging path. */
+	static String waitedOn(long id) {
+		try {
+			ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(id, 0);
+			if (info == null) return "  Sampled thread exited before lock capture.\n"; // i18n-ignore
+			if (info.getLockInfo() == null) return "  No waited-on lock reported by JVM.\n"; // i18n-ignore
+			StringBuilder text = new StringBuilder("  Waiting on ").append(info.getLockInfo()).append('\n'); // i18n-ignore
+			if (info.getLockOwnerId() >= 0) {
+				text.append("  Owner \"").append(info.getLockOwnerName()).append("\" id=") // i18n-ignore
+						.append(info.getLockOwnerId()).append('\n');
+			}
+			return text.toString();
+		} catch (Throwable unavailable) {
+			return "  Lock diagnostics unavailable.\n"; // i18n-ignore
+		}
 	}
 
 	/** Best effort: unsupported management features must never prevent the freeze file. */

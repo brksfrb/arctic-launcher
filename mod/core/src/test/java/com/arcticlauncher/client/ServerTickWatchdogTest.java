@@ -50,24 +50,30 @@ class ServerTickWatchdogTest {
             Path dir = directory.resolve("logs/arctic-freezes");
             try (Stream<Path> files = Files.list(dir)) {
                 Path[] snapshots = files.filter(p -> p.toString().endsWith("-server.txt")).toArray(Path[]::new);
-                assertEquals(2, snapshots.length);
-                String first = read(snapshots[0]);
-                String second = read(snapshots[1]);
-                boolean firstIsWarning = first.contains("server evidence: server fell behind");
-                String warning = firstIsWarning ? first : second;
-                assertTrue(warning.contains("server evidence: server fell behind"), warning);
+                assertEquals(4, snapshots.length);
+                String warning = findSnapshot(snapshots, "server evidence: server fell behind");
                 assertFalse(warning.contains("(still frozen when written)"), warning);
-                String snapshot = firstIsWarning ? second : first;
-                assertTrue(snapshot.contains("server evidence: server watchdog warning"), snapshot);
+                String finished = findSnapshot(snapshots, "server evidence: server tick took ");
+                assertTrue(finished.contains("duration: 12."), finished);
+                assertFalse(finished.contains("(still frozen when written)"), finished);
+                String snapshot = findSnapshot(snapshots, "server evidence: server watchdog warning");
                 assertTrue(snapshot.contains("(still frozen when written)"), snapshot);
-                assertTrue(snapshot.contains("thread \"Server thread\""), snapshot);
+                assertTrue(snapshot.contains("thread \"Server thread\" BLOCKED"), snapshot);
                 assertTrue(snapshot.contains("thread \"Render thread\""), snapshot);
-                assertTrue(snapshot.contains("Deadlocks:"), snapshot);
+                assertTrue(snapshot.contains("Owner \"Render thread\""), snapshot);
             }
             assertFalse(Files.exists(directory.resolve("arctic-hang.txt")));
         } finally {
             child.destroyForcibly();
         }
+    }
+
+    private static String findSnapshot(Path[] snapshots, String evidence) throws Exception {
+        for (Path file : snapshots) {
+            String text = read(file);
+            if (text.contains(evidence)) return text;
+        }
+        throw new AssertionError("Missing " + evidence);
     }
 
     private static String location(Class<?> type) throws Exception {
@@ -82,46 +88,57 @@ class ServerTickWatchdogTest {
         public static void main(String[] args) throws Exception {
             Thread.currentThread().setName("Render thread");
             CrashDiagnostics.frame();
+            Field tick = ServerTickWatchdog.class.getDeclaredField("tick");
+            tick.setAccessible(true);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            Path directory = java.nio.file.Paths.get(System.getProperty("arctic.diagnostics.hangFile"))
+                    .resolveSibling("logs").resolve("arctic-freezes");
+            Thread completed = new Thread(() -> {
+                synchronized (ServerTickWatchdog.class) {
+                    CrashDiagnostics.serverTickStart();
+                    try {
+                        tick.setLong(null, System.nanoTime() - TimeUnit.SECONDS.toNanos(12));
+                    } catch (IllegalAccessException e) {
+                        throw new AssertionError(e);
+                    }
+                    CrashDiagnostics.serverTickEnd();
+                }
+            }, "Server thread");
+            completed.start();
+            completed.join();
+            if (!awaitSnapshots(directory, 1, deadline)) throw new AssertionError("finished tick not captured");
+
+            Object lock = new Object();
             Thread server = new Thread(() -> {
                 CrashDiagnostics.serverTickStart();
                 try {
                     Thread.sleep(60_000);
                 } catch (InterruptedException stopped) {
-                    Thread.currentThread().interrupt();
+                    synchronized (lock) {
+                        CrashDiagnostics.serverTickEnd();
+                    }
                 }
             }, "Server thread");
             server.start();
-            Field tick = ServerTickWatchdog.class.getDeclaredField("tick");
-            tick.setAccessible(true);
-            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
             while (tick.getLong(null) == 0 && System.nanoTime() < deadline) Thread.yield();
             if (tick.getLong(null) == 0) throw new AssertionError("tick did not start");
-            Path directory = java.nio.file.Paths.get(System.getProperty("arctic.diagnostics.hangFile"))
-                    .resolveSibling("logs").resolve("arctic-freezes");
             org.apache.logging.log4j.core.Logger root =
                     (org.apache.logging.log4j.core.Logger) LogManager.getRootLogger();
             root.setLevel(Level.WARN);
             root.warn("Can't keep up! Running 30530ms behind");
-            if (!awaitSnapshots(directory, 1, deadline)) throw new AssertionError("warning not captured");
+            if (!awaitSnapshots(directory, 2, deadline)) throw new AssertionError("warning not captured");
 
             // The warning starts a cooldown, but a long tick must still be captured immediately.
             tick.setLong(null, System.nanoTime() - ServerTickWatchdog.LONG_TICK);
-            if (!awaitSnapshots(directory, 2, deadline)) throw new AssertionError("long tick not captured");
-            root.warn("Can't keep up! Running 30530ms behind");
-            root.error("A single server tick has taken 44448, more than 40000 milliseconds");
-            do {
-                CrashDiagnostics.frame();
-                try (Stream<Path> files = Files.list(directory)) {
-                    for (Path file : (Iterable<Path>) files::iterator) {
-                        if (file.toString().endsWith("-server.txt")
-                                && read(file).contains("server evidence: server watchdog warning")) {
-                            Runtime.getRuntime().halt(77);
-                        }
-                    }
-                }
-                Thread.sleep(20);
-            } while (System.nanoTime() < deadline);
-            throw new AssertionError("fatal warning not captured");
+            if (!awaitSnapshots(directory, 3, deadline)) throw new AssertionError("long tick not captured");
+            synchronized (lock) {
+                server.interrupt();
+                while (server.getState() != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.yield();
+                if (server.getState() != Thread.State.BLOCKED) throw new AssertionError("server did not block");
+                root.error("A single server tick has taken 44448, more than 40000 milliseconds");
+                // The parent checks the file after the immediate halt, with no polling window.
+                Runtime.getRuntime().halt(77);
+            }
         }
 
         private static boolean awaitSnapshots(Path directory, int count, long deadline) throws Exception {
