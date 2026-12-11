@@ -32,4 +32,38 @@ class PlayerMenuTest {
 		assertEquals(0, PlayerMenu.pointed(W / 2.0, H / 2.0 + 90, W, H, 1));
 		assertEquals(0, PlayerMenu.pointed(W / 2.0 - 90, H / 2.0, W, H, 1));
 	}
+
+	@Test
+	void releaseChoosesTheActionOnce() {
+		PlayerMenu.Selection selection = new PlayerMenu.Selection();
+		double x = W / 2.0 + 90;
+		double y = H / 2.0;
+		assertEquals(1, selection.highlight(x, y, W, H, 4));
+		assertEquals(1, selection.release(x, y, W, H, 4));
+		assertEquals(-1, selection.release(x, y, W, H, 4));
+	}
+
+	@Test
+	void returningToTheDeadZoneCancelsEvenBetweenFrames() {
+		PlayerMenu.Selection selection = new PlayerMenu.Selection();
+		assertEquals(1, selection.highlight(W / 2.0 + 90, H / 2.0, W, H, 4));
+		assertEquals(-1, selection.release(W / 2.0 + 5, H / 2.0, W, H, 4));
+	}
+
+	@Test
+	void escapeCancelsTheHoldAndIgnoresTheLaterRelease() {
+		PlayerMenu.Selection selection = new PlayerMenu.Selection();
+		double x = W / 2.0;
+		double y = H / 2.0 - 90;
+		assertEquals(0, selection.highlight(x, y, W, H, 4));
+		selection.cancel();
+		assertEquals(-1, selection.highlight(x, y, W, H, 4));
+		assertEquals(-1, selection.release(x, y, W, H, 4));
+	}
+
+	@Test
+	void aTapBeforeTheFirstFrameCannotChooseAnAction() {
+		PlayerMenu.Selection selection = new PlayerMenu.Selection();
+		assertEquals(-1, selection.release(W / 2.0, H / 2.0 - 90, W, H, 4));
+	}
 }

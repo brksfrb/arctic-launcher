@@ -4,7 +4,7 @@ package com.arcticlauncher.client.config;
 public final class PlayerAction {
 	/** Shown on the wheel; empty shows the command itself. */
 	public String label = "";
-	/** A chat line or command; {player} becomes the name of the player you clicked. */
+	/** A chat line or command; {player} becomes the name of the player the wheel opened for. */
 	public String command = "";
 
 	public PlayerAction() {}

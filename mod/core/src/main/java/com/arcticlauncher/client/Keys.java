@@ -30,6 +30,21 @@ public final class Keys {
 
 	public static final int MOUSE_LEFT = 0;
 	public static final int MOUSE_RIGHT = 1;
+	public static final int MOUSE_MIDDLE = 2;
+
+	/** Minecraft's binding name for a core mouse button. */
+	public static String mouseName(int button) {
+		switch (button) {
+			case MOUSE_LEFT:
+				return "key.mouse.left";
+			case MOUSE_RIGHT:
+				return "key.mouse.right";
+			case MOUSE_MIDDLE:
+				return "key.mouse.middle";
+			default:
+				return "key.mouse." + (button + 1);
+		}
+	}
 
 	private Keys() {}
 }

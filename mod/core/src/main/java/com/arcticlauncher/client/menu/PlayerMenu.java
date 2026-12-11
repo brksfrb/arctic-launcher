@@ -17,9 +17,8 @@ import com.arcticlauncher.client.ui.Page;
 import java.util.List;
 
 /**
- * The player menu (middle click by default, while the crosshair is on another player): things to
- * do with them around a circle, their name in the middle. Click one, or press the key again (or
- * Escape) to close. It looks and opens like the emote wheel.
+ * Hold the player menu key while aiming at a player, point at an action, and release to select it.
+ * Release in the center or press Escape to cancel.
  */
 public final class PlayerMenu extends Page {
 	private static final int RADIUS = 92;
@@ -29,27 +28,38 @@ public final class PlayerMenu extends Page {
 	private static final long CONFIRM_NS = 3_000_000_000L;
 	/** The name in the middle is drawn no smaller than this to fit. */
 	private static final float MIN_NAME_SCALE = 0.7f;
+	/** Removing a friend takes two selections of that friend's entry. */
+	private static String removeFriendId;
+	private static long removeArmedUntil;
 
 	private final String player;
-	/** The key must be let go before pressing it again closes the wheel. */
-	private boolean keyWasDown = true;
-	/** "Remove friend" was clicked once: a second click before this removes them. */
-	private long removeArmedUntil;
+	private final String key;
+	private final String friendId;
+	/** Keep each action in the same sector for the whole gesture. */
+	private final List<Entry> entries;
+	private final Selection selection = new Selection();
 
-	public PlayerMenu(String player) {
+	private PlayerMenu(String player, String key) {
 		this.player = player;
+		this.key = key;
+		Social social = ArcticClient.social();
+		Social.Friend friend = social == null ? null : social.friendNamed(player);
+		friendId = friend == null ? null : friend.id;
+		char first = player.charAt(0);
+		boolean canFriend = socialAvailable(social) && (friend != null || (first != '.' && first != '*'));
+		entries = PlayerActions.entries(ArcticClient.config(), player, canFriend, friend != null);
 	}
 
 	/**
 	 * Open the menu for the player under the crosshair. False (and nothing opens, so the key keeps
 	 * whatever else it does, like pick block) when you aren't looking at one.
 	 */
-	public static boolean open(Platform platform) {
+	public static boolean open(Platform platform, String key) {
 		Object[] aimed = platform.aimedPlayer();
 		if (aimed == null || aimed.length < 2 || !(aimed[1] instanceof String) || !PlayerActions.validName((String) aimed[1])) {
 			return false;
 		}
-		platform.openPage(new PlayerMenu((String) aimed[1]));
+		platform.openPage(new PlayerMenu((String) aimed[1], key));
 		return true;
 	}
 
@@ -66,26 +76,8 @@ public final class PlayerMenu extends Page {
 	@Override
 	protected void build() {}
 
-	/**
-	 * The friend entry shows only when it can work: signed in to Arctic with its server answering,
-	 * and a name the server can look up (a Bedrock bridge's "." names it can't) or a friend already.
-	 */
-	private boolean canFriend() {
-		Social social = ArcticClient.social();
-		if (social == null || !social.signedIn() || !social.available()) {
-			return false;
-		}
-		char first = player.charAt(0);
-		return isFriend() || (first != '.' && first != '*');
-	}
-
-	private boolean isFriend() {
-		Social social = ArcticClient.social();
-		return social != null && social.friendNamed(player) != null;
-	}
-
-	private List<Entry> entries() {
-		return PlayerActions.entries(ArcticClient.config(), player, canFriend(), isFriend());
+	private static boolean socialAvailable(Social social) {
+		return social != null && social.signedIn() && social.available();
 	}
 
 	/** The entry the mouse points at, or -1. */
@@ -100,17 +92,38 @@ public final class PlayerMenu extends Page {
 		return ((i % count) + count) % count;
 	}
 
+	static final class Selection {
+		private boolean active = true;
+		private boolean shown;
+
+		int highlight(double mx, double my, int width, int height, int count) {
+			shown = true;
+			return active ? pointed(mx, my, width, height, count) : -1;
+		}
+
+		int release(double mx, double my, int width, int height, int count) {
+			// A tap that ends before the first frame cannot choose an action.
+			int index = active && shown ? pointed(mx, my, width, height, count) : -1;
+			cancel();
+			return index;
+		}
+
+		void cancel() {
+			active = false;
+		}
+	}
+
 	private boolean removeArmed() {
-		return System.nanoTime() < removeArmedUntil;
+		return friendId != null && friendId.equals(removeFriendId) && removeArmedUntil - System.nanoTime() > 0;
 	}
 
 	/** A built-in entry's name on the wheel. */
-	private String title(Entry e) {
+	private String title(Entry e, boolean armed) {
 		switch (e.kind) {
 			case ADD_FRIEND:
 				return Lang.t("mods.add_friend");
 			case REMOVE_FRIEND:
-				return removeArmed() ? Lang.t("mods.sure") : Lang.t("mods.remove_friend");
+				return armed ? Lang.t("mods.sure") : Lang.t("mods.remove_friend");
 			case COPY_NAME:
 				return Lang.t("mods.copy_name");
 			case MUTE:
@@ -122,13 +135,13 @@ public final class PlayerMenu extends Page {
 		}
 	}
 
-	/** What a click on the entry does, in a line above the wheel. */
-	private String detail(Entry e) {
+	/** What releasing on the entry does, in a line above the wheel. */
+	private String detail(Entry e, boolean armed) {
 		switch (e.kind) {
 			case ADD_FRIEND:
 				return Lang.t("mods.send_an_arctic_friend_request");
 			case REMOVE_FRIEND:
-				return removeArmed() ? Lang.t("mods.click_again_to_remove_them") : Lang.t("mods.remove_them_from_your_arctic_friends");
+				return armed ? Lang.t("mods.release_to_remove_friend") : Lang.t("mods.remove_them_from_your_arctic_friends");
 			case COPY_NAME:
 				return Lang.t("mods.copy_their_name_to_the_clipboard");
 			case MUTE:
@@ -144,18 +157,18 @@ public final class PlayerMenu extends Page {
 	protected void drawBehind(Gfx g, Style s, int mx, int my) {
 		int cx = width / 2;
 		int cy = height / 2;
-		List<Entry> entries = entries();
 		Draw.disc(g, cx, cy, RADIUS + ITEM_R + 6, Draw.alpha(s.panel, 0.85f));
-		int hovered = pointed(mx, my, width, height, entries.size());
+		int hovered = selection.highlight(mx, my, width, height, entries.size());
+		boolean armed = removeArmed();
 		for (int i = 0; i < entries.size(); i++) {
 			double a = i * 2 * Math.PI / entries.size() - Math.PI / 2;
 			int ex = cx + (int) Math.round(Math.cos(a) * RADIUS);
 			int ey = cy + (int) Math.round(Math.sin(a) * RADIUS);
 			boolean on = i == hovered;
 			Entry e = entries.get(i);
-			boolean danger = e.kind == Kind.REMOVE_FRIEND && removeArmed();
-			Draw.disc(g, ex, ey, ITEM_R, danger ? DANGER : on ? s.accent : s.button);
-			EmoteWheel.label(g, title(e), ex, ey, on || danger ? s.onAccent : s.text);
+			int highlight = e.kind == Kind.REMOVE_FRIEND && armed ? DANGER : s.accent;
+			Draw.disc(g, ex, ey, ITEM_R, on ? highlight : s.button);
+			EmoteWheel.label(g, title(e, armed), ex, ey, on ? s.onAccent : s.text);
 		}
 		// Who it is about.
 		Draw.disc(g, cx, cy, INNER - 4, Draw.alpha(s.button, 0.6f));
@@ -163,39 +176,35 @@ public final class PlayerMenu extends Page {
 		int nameWidth = g.textWidth(player);
 		float scale = nameWidth <= max ? 1f : Math.max(MIN_NAME_SCALE, max / (float) nameWidth);
 		Draw.big(g, player, Math.round(cx - nameWidth * scale / 2f), Math.round(cy - 9 * scale), scale, s.text);
-		String hint = hovered >= 0 ? title(entries.get(hovered)) : Lang.t("mods.pick_an_action");
+		String hint = hovered >= 0 ? title(entries.get(hovered), armed) : Lang.t("mods.pick_an_action");
 		Draw.centered(g, Draw.fit(g, hint, max), cx, cy + 4, s.muted, false);
-		if (hovered >= 0) {
-			// Above the wheel: below it would cover the hotbar.
-			String detail = Draw.fit(g, detail(entries.get(hovered)), Math.max(40, width - 16));
-			Draw.centered(g, detail, cx, Math.max(6, cy - RADIUS - ITEM_R - 22), s.text, true);
-		}
+		// Above the wheel: below it would cover the hotbar.
+		String info = hovered >= 0 ? detail(entries.get(hovered), armed) : Lang.t("mods.move_and_release_to_select");
+		Draw.centered(g, Draw.fit(g, info, Math.max(40, width - 16)), cx, Math.max(6, cy - RADIUS - ITEM_R - 22), s.text, true);
 	}
 
-	/** Do what the entry at the mouse says (once), and close. */
-	private void choose(double mx, double my) {
-		List<Entry> entries = entries();
-		int i = pointed(mx, my, width, height, entries.size());
-		if (i < 0) {
-			close();
-			return;
-		}
-		Entry e = entries.get(i);
+	private void choose(Entry e) {
 		Platform platform = ArcticClient.platform();
 		ClientConfig c = ArcticClient.config();
 		Social social = ArcticClient.social();
 		switch (e.kind) {
 			case ADD_FRIEND:
-				social.request(player);
+				if (socialAvailable(social) && social.friendNamed(player) == null) {
+					social.request(player);
+				}
 				break;
 			case REMOVE_FRIEND: {
-				if (!removeArmed()) {
-					removeArmedUntil = System.nanoTime() + CONFIRM_NS;
-					return;
+				Social.Friend friend = socialAvailable(social) ? social.friendNamed(player) : null;
+				if (friend == null || !friend.id.equals(friendId)) {
+					break;
 				}
-				Social.Friend friend = social.friendNamed(player);
-				if (friend != null) {
+				if (removeArmed()) {
+					removeFriendId = null;
 					social.unfriend(friend);
+				} else {
+					removeFriendId = friendId;
+					removeArmedUntil = System.nanoTime() + CONFIRM_NS;
+					Notices.post(Lang.t("mods.remove_friend"), Lang.t("mods.select_remove_friend_again"));
 				}
 				break;
 			}
@@ -217,30 +226,61 @@ public final class PlayerMenu extends Page {
 				PlayerActions.send(platform, e.line);
 				break;
 		}
+	}
+
+	private void release(double mx, double my) {
+		if (!selection.active) {
+			return;
+		}
+		Platform platform = ArcticClient.platform();
+		int index = platform.inWorld() && platform.windowFocused() && !platform.isKeyDown("key.keyboard.escape")
+				? selection.release(mx, my, width, height, entries.size()) : -1;
 		close();
+		if (index >= 0) {
+			choose(entries.get(index));
+		}
 	}
 
 	@Override
 	public void tick() {
 		Platform platform = ArcticClient.platform();
-		if (!platform.inWorld()) {
+		if (!platform.inWorld() || !platform.windowFocused()) {
 			close();
 			return;
 		}
-		boolean down = platform.isKeyDown(ArcticClient.config().playerMenuKey);
-		if (down && !keyWasDown) {
-			close();
+		if (!platform.isKeyDown(key)) {
+			// Keyboard bindings and screens that did not receive a mouse release event.
+			double[] cursor = platform.cursor();
+			if (cursor == null || cursor[2] <= 0 || cursor[3] <= 0) {
+				close();
+			} else {
+				release(cursor[0] * width / cursor[2], cursor[1] * height / cursor[3]);
+			}
 		}
-		keyWasDown = down;
 	}
 
 	@Override
-	public boolean mouseClicked(double mx, double my, int button) {
-		if (button != Keys.MOUSE_LEFT) {
+	public boolean mouseReleased(double mx, double my, int button) {
+		// Some adapters report -1 for middle and side buttons. They still track the binding's held state.
+		boolean released = button >= 0 ? key.equals(Keys.mouseName(button))
+				: key.startsWith("key.mouse.") && !ArcticClient.platform().isKeyDown(key);
+		if (!released) {
 			return false;
 		}
-		choose(mx, my);
+		release(mx, my);
 		return true;
+	}
+
+	@Override
+	public void close() {
+		selection.cancel();
+		super.close();
+	}
+
+	@Override
+	public void removed() {
+		selection.cancel();
+		super.removed();
 	}
 
 	@Override

@@ -391,7 +391,7 @@ final class ModCatalog {
 							Form.key(() -> c.emoteKey, k -> c.emoteKey = k));
 					f.note(Lang.t("mods.pick_your_look_and_emotes_in_arctic_launcher"));
 				}));
-		out.add(new Mod("playermenu", Lang.t("mods.player_menu"), Lang.t("mods.middle_click_a_player_for_a_wheel_of_things"), "playermenu",
+		out.add(new Mod("playermenu", Lang.t("mods.player_menu"), Lang.t("mods.hold_middle_mouse_for_player_actions"), "playermenu",
 				Category.SOCIAL, "player actions radial wheel middle click msg tpa party duel friend mute copy name command")
 				.toggle(() -> c.playerMenu, on -> c.playerMenu = on)
 				.settings(PlayerMenuForm::build));
