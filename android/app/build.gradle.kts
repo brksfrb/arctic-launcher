@@ -25,7 +25,7 @@ android {
         minSdk = 29
         targetSdk = 36
         // This Android-only update must install over build 617 while Cargo stays at 0.6.17.
-        versionCode = 618
+        versionCode = 619
         versionName = "0.6.18"
         ndk { abiFilters += "arm64-v8a" }
     }
