@@ -106,7 +106,7 @@ impl ArcticApp {
         // Signed in already: the tile adds another in-game name to the account.
         let arctic = match &self.arctic.info {
             Some(info) if cfg!(feature = "offline-accounts") => Some((
-                t!("accounts.new_name_in_your_arctic_account"),
+                t!("accounts.add_name"),
                 tf!("accounts.signed_in_to", login = info.login),
             )),
             Some(_) => None,
@@ -146,7 +146,7 @@ impl ArcticApp {
             ),
         ]);
         #[cfg(feature = "offline-accounts")]
-        {
+        if self.arctic.info.is_none() {
             options.push((
                 Choice::Offline,
                 Icon::User,
@@ -234,13 +234,13 @@ impl ArcticApp {
                 && let Ok(account) = offline::guest(&name)
             {
                 self.add_account = AddAccount::Closed;
-                self.add_guest(account);
+                self.add_guest(account, false);
             }
         });
     }
 
     #[cfg(feature = "offline-accounts")]
-    pub(crate) fn add_guest(&mut self, account: arctic_core::auth::Account) {
+    pub(crate) fn add_guest(&mut self, account: arctic_core::auth::Account, add_to_arctic: bool) {
         if self.accounts.accounts.iter().any(|existing| {
             !existing.is_microsoft() && existing.uuid == account.uuid && existing.arctic.is_some()
         }) {
@@ -254,12 +254,18 @@ impl ArcticApp {
             );
             return;
         }
-        self.toasts.push(
-            Kind::Success,
-            tf!("play.added", username = account.username),
-            t!("accounts.guest_no_cosmetics_or_friends"),
-        );
+        if self.arctic.info.is_none() {
+            self.toasts.push(
+                Kind::Success,
+                tf!("play.added", username = account.username),
+                t!("accounts.guest_no_cosmetics_or_friends"),
+            );
+        }
         self.accounts.upsert(account);
+        if add_to_arctic && let Some(local) = self.accounts.active.as_ref() {
+            self.accounts.arctic_removed.retain(|id| id != local);
+            self.arctic.retry_claim(local);
+        }
         self.save_accounts();
     }
 
@@ -345,8 +351,8 @@ impl ArcticApp {
                         .strong(),
                 );
                 // A name inside the Arctic account is removed from the account, not just this PC.
-                let note = if account.arctic.is_some() {
-                    t!("accounts.removing_a_name_explained")
+                let note = if let Some(identity) = &account.arctic {
+                    self.arctic_removal_note(identity)
                 } else {
                     t!("play.you_can_add_it_again_at_any_time")
                 };
@@ -356,8 +362,7 @@ impl ArcticApp {
                     if crate::widgets::button(ui, p, None, t!("play.cancel"), false).clicked() {
                         self.remove_confirm = None;
                     }
-                    let ready = account.arctic.is_none()
-                        || !self.arctic.busy && self.arctic.installing.is_none();
+                    let ready = account.arctic.is_none() || !self.arctic_name_change_busy();
                     if ui
                         .add_enabled_ui(ready, |ui| {
                             widgets::button(ui, p, Some(Icon::Trash), t!("play.remove_2"), true)

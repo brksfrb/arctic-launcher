@@ -199,9 +199,16 @@ pub enum Event {
     /// Another player's skin by name.
     PlayerSkin(String, Outcome<(Vec<u8>, arctic_core::skins::Variant)>),
     /// The Arctic look and catalog (account id, result).
-    ArcticLook(String, Outcome<crate::skin_tasks::LoadedArcticState>),
+    ArcticLook(
+        crate::ui::arctic_access::PlayerSession,
+        crate::ui::arctic_access::Request,
+        Outcome<crate::skin_tasks::LoadedArcticState>,
+    ),
     /// The result of publishing a change to an account's look.
-    ArcticLookSaved(String, Outcome<crate::skin_tasks::ArcticState>),
+    ArcticLookSaved(
+        crate::ui::arctic_access::PlayerSession,
+        Outcome<crate::skin_tasks::ArcticState>,
+    ),
     /// Public capes and cosmetics, available without an account.
     ArcticCatalog(Outcome<crate::skin_tasks::LoadedArcticState>),
     /// A picked cape image, or `None` if cancelled.
@@ -287,6 +294,7 @@ pub enum Event {
         generation: arctic_core::arctic_account::Generation,
         account_id: String,
         arctic_id: Option<String>,
+        request: Option<crate::ui::arctic_access::Request>,
         result: Outcome<crate::friend_tasks::FriendsView>,
     },
     /// A friends action finished (what to say, or empty).
@@ -298,18 +306,35 @@ pub enum Event {
         Outcome<String>,
     ),
     /// (friend profile, conversation)
-    ChatHistory(String, Outcome<Vec<arctic_core::friends::Message>>),
-    ChatSent(Outcome<arctic_core::friends::Message>),
+    ChatHistory(
+        String,
+        crate::ui::arctic_access::Request,
+        Outcome<Vec<arctic_core::friends::Message>>,
+    ),
+    ChatSent(
+        crate::ui::arctic_access::PlayerSession,
+        String,
+        crate::ui::arctic_access::Request,
+        Outcome<arctic_core::friends::Message>,
+    ),
     /// (attachment id, PNG)
     ChatImage(String, Outcome<Vec<u8>>),
     /// (polled after this id, new messages)
-    ChatNew(i64, Outcome<Vec<arctic_core::friends::Message>>),
+    ChatNew(
+        crate::ui::arctic_access::PlayerSession,
+        i64,
+        Outcome<Vec<arctic_core::friends::Message>>,
+    ),
     /// A new recovery code (shown once; offline accounts only).
     #[cfg(feature = "offline-accounts")]
     RecoveryCode(Outcome<String>),
     PublicServerIcon(String, Vec<u8>),
     PublicServers(Outcome<Vec<arctic_core::servers::public::PublicServer>>),
-    ServerSubmitted(Outcome<arctic_core::servers::public::Submitted>),
+    ServerSubmitted(
+        crate::ui::arctic_access::PlayerSession,
+        crate::ui::arctic_access::Request,
+        Outcome<arctic_core::servers::public::Submitted>,
+    ),
     /// A Bedrock tab job (see `bedrock_tasks`).
     Bedrock(crate::bedrock_tasks::BedrockEvent),
     Screenshots(Vec<arctic_core::screenshots::Shot>),

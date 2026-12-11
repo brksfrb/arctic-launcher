@@ -155,8 +155,8 @@ impl ArcticApp {
         let worn_hash = self
             .arctic_state()
             .and_then(|s| s.look.skin.clone())
-            .filter(|_| self.skins.trying.skin.is_none());
-        let trying_key = match &self.skins.trying.skin {
+            .filter(|_| self.trying_skin().is_none());
+        let trying_key = match self.trying_skin() {
             Some(Some((key, _))) => Some(key.clone()),
             _ => None,
         };
@@ -521,7 +521,7 @@ impl ArcticApp {
         let worn_cape = state.look.cape.clone();
         let can_wear = self.arctic_state().is_some();
         let ctx = ui.ctx().clone();
-        let worn = match &self.skins.trying.cape {
+        let worn = match self.trying_cape() {
             Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => worn_cape,
@@ -819,7 +819,7 @@ impl ArcticApp {
     /// The category's cosmetics: pointing at one tries it on, clicking wears it
     /// (replacing what's in that slot) or takes it off.
     pub(super) fn cosmetics_header(&mut self, ui: &mut egui::Ui, title: &str) {
-        let has_account = self.accounts.active().is_some();
+        let has_account = self.accounts.active().is_some_and(|a| a.on_arctic());
         let hint = match (self.wear_obstacle().is_some(), has_account) {
             (false, _) => t!("skins.one_per_slot_point_at_one_to_try_it_on_click"),
             (true, true) => t!("skins.point_at_one_to_try_it_on_wearing_needs_your"),

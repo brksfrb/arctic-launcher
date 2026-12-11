@@ -266,23 +266,32 @@ pub fn set_look(base: &str, token: &str, look: &NewLook) -> Result<Look> {
     Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
 }
 
-pub(crate) fn server_error(resp: &mut ureq::http::Response<ureq::Body>, status: u16) -> String {
-    #[derive(Deserialize)]
-    struct Body {
-        error: String,
-    }
-    let detail = resp
-        .body_mut()
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct ServerError {
+    error: String,
+    #[cfg(any(feature = "offline-accounts", test))]
+    code: String,
+}
+
+fn read_server_error(resp: &mut ureq::http::Response<ureq::Body>) -> ServerError {
+    resp.body_mut()
         .with_config()
         .limit(64 * 1024)
-        .read_json::<Body>()
-        .map(|b| b.error)
-        .unwrap_or_default();
+        .read_json()
+        .unwrap_or_default()
+}
+
+fn server_error_text(status: u16, detail: String) -> String {
     match (status, detail.is_empty()) {
         (_, false) => format!("Arctic: {detail}"),
         (429, true) => "Too many changes at once. Wait a minute and try again.".into(),
         _ => format!("The Arctic server returned {status}."),
     }
+}
+
+pub(crate) fn server_error(resp: &mut ureq::http::Response<ureq::Body>, status: u16) -> String {
+    server_error_text(status, read_server_error(resp).error)
 }
 
 // ---- Gallery ------------------------------------------------------------
@@ -1387,6 +1396,35 @@ fn wrong_key(error: &Error) -> bool {
     text.contains("used by another") || text.contains("invalid name or key")
 }
 
+/// Prove possession of a local offline identity for account adoption. Only the saved keys
+/// go to the server. An unclaimed identity can accept its first key, but this path cannot
+/// reclaim an enrolled device, redeem a recovery code, or substitute a different identity.
+#[cfg(feature = "offline-accounts")]
+pub(crate) fn offline_claim_proof(
+    dirs: &DataDirs,
+    base: &str,
+    account: &Account,
+) -> Result<String> {
+    if account.is_microsoft() || account.arctic.is_some() {
+        return Err(Error::Other("expected a local offline name".into()));
+    }
+    if crate::arctic_account::legacy_name_moved(dirs, base, &account.uuid) {
+        return Err(Error::ArcticNameOwned);
+    }
+    let keys = {
+        let _held = held();
+        let path = credentials_path(dirs);
+        let mut creds: Credentials = load_json(&path)?.unwrap_or_default();
+        let entry = creds.accounts.entry(account.uuid.clone()).or_default();
+        let key = usable_key(dirs, &account.uuid, &account.username, entry)?;
+        save_json(&path, &creds)?;
+        let mut keys = other_keys(dirs, &account.uuid, &key);
+        keys.insert(0, key);
+        keys
+    };
+    sign_in_with_keys(base, &account.username, &keys, None).map(|(session, _)| session.token)
+}
+
 /// Keep the profile's recovery code on this PC, made now when the profile has none (a code the player
 /// made themselves is never replaced behind their back). Quiet: it's retried at the next sign-in.
 fn save_recovery_code_locked(dirs: &DataDirs, base: &str, account: &Account, token: &str) {
@@ -1622,7 +1660,15 @@ fn sign_in_offline_with(base: &str, name: &str, key: &str, hint: Option<&str>) -
         .send_json(serde_json::json!({ "name": name, "key": key }))?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        return Err(Error::Other(server_error(&mut resp, status)));
+        let refusal = read_server_error(&mut resp);
+        if status == 403 && refusal.code == "in_account" {
+            return Err(Error::ArcticNameOwned);
+        }
+        let message = server_error_text(status, refusal.error);
+        return Err(match status {
+            408 | 429 | 500..=599 => Error::ArcticRequestTransient(message),
+            _ => Error::Other(message),
+        });
     }
     Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
 }
@@ -2164,6 +2210,23 @@ mod tests {
                 (keys[2].clone(), true)
             ]
         );
+    }
+
+    #[test]
+    #[cfg(feature = "offline-accounts")]
+    fn automatic_claim_never_reclaims_a_name_even_from_an_enrolled_pc() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let local = crate::auth::offline::guest("Alex").unwrap();
+        let held_key = "ff".repeat(32);
+        let server = key_server(&held_key, true);
+
+        assert!(offline_claim_proof(&dirs, &server.base, &local).is_err());
+        assert_eq!(*server.reclaims.lock().unwrap(), 0);
+        assert!(*server.stored.lock().unwrap() == held_key);
+        let requests = server.requests.lock().unwrap();
+        assert!(!requests.is_empty());
+        assert!(requests.iter().all(|(_, has_device)| !has_device));
     }
 
     #[test]

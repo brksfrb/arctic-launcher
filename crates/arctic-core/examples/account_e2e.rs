@@ -80,7 +80,7 @@ fn main() {
     let legacy = offline::create(&old_name).unwrap();
     let legacy_token = cosmetics::token_for(&a, &base, &legacy).unwrap();
     let old_code = friends::profile(&base, &legacy_token).unwrap().code;
-    let moved = session_a.adopt(&legacy_token).unwrap();
+    let moved = session_a.claim_offline_name(&legacy).unwrap();
     assert_eq!(moved.kind, "legacy");
     assert_eq!(moved.id, legacy.uuid);
     // It joined the account's friends profile, and another PC's key can't claim the name.

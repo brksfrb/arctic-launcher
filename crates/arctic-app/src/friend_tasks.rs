@@ -6,6 +6,7 @@ use arctic_core::friends::{self, InviteTo, Overview, Profile, Settings};
 use arctic_core::{Result, cosmetics};
 
 use crate::tasks::{Event, Tasks};
+use crate::ui::arctic_access::Request;
 use crate::{t, tf};
 /// Something the player did on the Friends page.
 #[derive(Debug, Clone)]
@@ -66,7 +67,7 @@ impl Tasks {
     }
 
     /// The profile and friends; also "the launcher is open".
-    pub fn friends_refresh(&self, account: Account) {
+    pub fn friends_refresh(&self, account: Account, request: Option<Request>) {
         self.run(move |t| {
             if !t.arctic_generation.is_current() {
                 return;
@@ -86,6 +87,7 @@ impl Tasks {
                 generation: t.arctic_generation.clone(),
                 account_id,
                 arctic_id,
+                request,
                 result,
             });
         });
@@ -138,7 +140,7 @@ impl Tasks {
                     }
                 }
             }
-            t.friends_refresh(account);
+            t.friends_refresh(account, None);
         });
     }
 
@@ -238,7 +240,7 @@ pub type FriendsView = (Profile, Overview);
 
 impl Tasks {
     /// The conversation with a friend (and mark it read).
-    pub fn chat_open(&self, account: Account, friend: String) {
+    pub fn chat_open(&self, account: Account, friend: String, request: Request) {
         self.run(move |t| {
             let result = t
                 .arctic_token(account)
@@ -248,23 +250,37 @@ impl Tasks {
                     Ok(list)
                 })
                 .map_err(|e| e.to_string());
-            t.send(Event::ChatHistory(friend, result));
+            t.send(Event::ChatHistory(friend, request, result));
         });
     }
 
-    pub fn chat_send(&self, account: Account, friend: String, text: String) {
+    pub fn chat_send(&self, account: Account, friend: String, request: Request, text: String) {
         self.run(move |t| {
+            let owner = t.player_session(&account);
             let result = t
-                .arctic_token(account)
-                .and_then(|(base, token)| friends::send(&base, &token, &friend, &text))
+                .check_chat_session()
+                .and_then(|()| t.arctic_token(account))
+                .and_then(|(base, token)| {
+                    t.check_chat_session()?;
+                    friends::send(&base, &token, &friend, &text)
+                })
                 .map_err(|e| e.to_string());
-            t.send(Event::ChatSent(result));
+            t.send(Event::ChatSent(owner, friend, request, result));
         });
+    }
+
+    fn check_chat_session(&self) -> Result<()> {
+        if self.arctic_generation.is_current() {
+            Ok(())
+        } else {
+            Err(arctic_core::Error::ArcticSignedOut)
+        }
     }
 
     /// Messages newer than `after`; `read_from` is the open chat (marked read).
     pub fn chat_poll(&self, account: Account, after: i64, read_from: Option<String>) {
         self.run(move |t| {
+            let key = t.player_session(&account);
             let result = t
                 .arctic_token(account)
                 .and_then(|(base, token)| {
@@ -275,7 +291,7 @@ impl Tasks {
                     Ok(list)
                 })
                 .map_err(|e| e.to_string());
-            t.send(Event::ChatNew(after, result));
+            t.send(Event::ChatNew(key, after, result));
         });
     }
 }
@@ -285,16 +301,26 @@ const SEND_WIDTHS: [u32; 3] = [1280, 960, 720];
 
 impl Tasks {
     /// Shrink a screenshot, upload it and send it to a friend.
-    pub fn chat_send_image(&self, account: Account, friend: String, path: std::path::PathBuf) {
+    pub fn chat_send_image(
+        &self,
+        account: Account,
+        friend: String,
+        request: Request,
+        path: std::path::PathBuf,
+    ) {
         self.run(move |t| {
+            let owner = t.player_session(&account);
             let result = (|| {
+                t.check_chat_session()?;
                 let png = shrink_png(&path).map_err(arctic_core::Error::Other)?;
                 let (base, token) = t.arctic_token(account)?;
+                t.check_chat_session()?;
                 let id = friends::upload(&base, &token, &png)?;
+                t.check_chat_session()?;
                 friends::send_with(&base, &token, &friend, "", Some(&id))
             })()
             .map_err(|e| e.to_string());
-            t.send(Event::ChatSent(result));
+            t.send(Event::ChatSent(owner, friend, request, result));
         });
     }
 

@@ -539,11 +539,21 @@ impl ArcticApp {
         self.settings = data.settings;
         crate::i18n::set_language(&self.settings.language);
         self.accounts = data.accounts;
+        let mut guests_changed = false;
+        for local in &mut self.accounts.accounts {
+            if !local.is_microsoft() && local.arctic.is_none() && !local.guest {
+                local.guest = true;
+                guests_changed = true;
+            }
+        }
         self.arctic = crate::ui::ArcticUi::load(&self.dirs, self.accounts.active());
         self.remove_confirm = None;
         if let Some(info) = self.arctic.info.clone() {
             self.arctic_take_names(&info);
         } else if self.accounts.release_arctic(|_| false) {
+            self.save_accounts();
+        }
+        if guests_changed {
             self.save_accounts();
         }
         self.instance = data.instance;
@@ -1493,6 +1503,7 @@ impl ArcticApp {
                 generation,
                 account_id,
                 arctic_id,
+                request,
                 result,
             } => {
                 if generation.is_current()
@@ -1500,7 +1511,7 @@ impl ArcticApp {
                         active.id == account_id && active.arctic == arctic_id && active.on_arctic()
                     })
                 {
-                    self.on_friends(result);
+                    self.on_friends(request, result);
                 }
             }
             Event::FriendDone(result) => self.on_friend_done(result),
@@ -1509,13 +1520,19 @@ impl ArcticApp {
             }
             #[cfg(feature = "offline-accounts")]
             Event::RecoveryCode(result) => self.on_recovery_code(result),
-            Event::ChatHistory(friend, result) => self.on_chat_history(friend, result),
-            Event::ChatSent(result) => self.on_chat_sent(result),
+            Event::ChatHistory(friend, request, result) => {
+                self.on_chat_history(friend, request, result)
+            }
+            Event::ChatSent(owner, friend, request, result) => {
+                self.on_chat_sent(owner, friend, request, result);
+            }
             Event::ChatImage(id, result) => self.on_chat_image(ctx, id, result),
-            Event::ChatNew(after, result) => self.on_chat_new(after, result),
+            Event::ChatNew(account, after, result) => self.on_chat_new(account, after, result),
             Event::PublicServerIcon(address, png) => self.on_public_server_icon(ctx, address, png),
             Event::PublicServers(list) => self.on_public_servers(list),
-            Event::ServerSubmitted(result) => self.on_server_submitted(result),
+            Event::ServerSubmitted(owner, request, result) => {
+                self.on_server_submitted(owner, request, result);
+            }
             Event::Bedrock(e) => self.on_bedrock_event(e),
             Event::Screenshots(list) => self.on_screenshot_list(list),
             Event::ScreenshotThumb(path, result) => self.on_screenshot_thumb(ctx, path, result),
@@ -1543,7 +1560,7 @@ impl ArcticApp {
             Event::AddOfflineFromGame(name) => {
                 // Outside an Arctic account a new offline name is a guest.
                 if let Ok(account) = arctic_core::auth::offline::guest(&name) {
-                    self.add_guest(account);
+                    self.add_guest(account, false);
                 }
             }
             Event::RemoveAccountFromGame(id) => {
