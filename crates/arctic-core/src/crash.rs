@@ -2821,11 +2821,42 @@ fn sodium_driver_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     ))
 }
 
+const FREEZE_SECTION: &str = "---- logs/arctic-freezes/";
+
+fn freeze_snapshots(text: &str) -> (Option<&str>, Option<&str>) {
+    let mut render = None;
+    let mut server = None;
+    let mut remaining = text;
+    while let Some((before, section)) = remaining.rsplit_once(FREEZE_SECTION) {
+        remaining = before;
+        let snapshot = section.split("\n---- ").next().unwrap_or(section);
+        if snapshot
+            .lines()
+            .next()
+            .is_some_and(|header| header.ends_with("-server.txt ----"))
+            || snapshot
+                .lines()
+                .any(|line| line.starts_with("server evidence: "))
+        {
+            server.get_or_insert(snapshot);
+        } else {
+            render.get_or_insert(snapshot);
+        }
+        if render.is_some() && server.is_some() {
+            break;
+        }
+    }
+    (render, server)
+}
+
 pub(crate) fn latest_freeze_snapshot(text: &str) -> &str {
-    text.rsplit_once("---- logs/arctic-freezes/")
-        .map_or(text, |(_, snapshot)| {
-            snapshot.split("\n---- ").next().unwrap_or(snapshot)
-        })
+    let (render, server) = freeze_snapshots(text);
+    if render.is_none() && server.is_some() && render_freeze_evidence(text, None) {
+        return text
+            .split_once(FREEZE_SECTION)
+            .map_or(text, |(before, _)| before);
+    }
+    render.or(server).unwrap_or(text)
 }
 
 pub(crate) fn freeze_hot_frames(snapshot: &str) -> impl Iterator<Item = (u8, &str, &str)> {
@@ -3324,9 +3355,11 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
             })
         })
         .unwrap_or("The run contains an unrecovered watchdog freeze.");
-    let snapshot = latest_freeze_snapshot(text);
-    if let Some(evidence) = server_stall_evidence(text, snapshot) {
-        return jvm_stall_diagnosis(snapshot, text, summary).or_else(|| {
+    let (render, server) = freeze_snapshots(text);
+    if !render_freeze_evidence(text, render)
+        && let Some(evidence) = server_stall_evidence(text, render, server)
+    {
+        return jvm_stall_diagnosis(server.unwrap_or(text), text, summary).or_else(|| {
             Some((
                 Diagnosis::new(
                     SERVER_STALL_TITLE,
@@ -3337,6 +3370,7 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
             ))
         });
     }
+    let snapshot = latest_freeze_snapshot(text);
     if let Some(frame) = jei_recipe_loading_frame(text, snapshot) {
         return Some((
             Diagnosis::new(
@@ -3615,9 +3649,11 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
         .get_or_init(|| Regex::new(r"(?:[\w$]+\.)*[\w$]*(?:Exception|Error)(?::|\s*$)").unwrap());
     let select = |text: &'a str, report: bool| {
         let mut warning = false;
+        let mut at_tail_start = true;
         let mut lines = text.lines();
         while let Some(line) = lines.next() {
-            if exception_record_boundary(line) {
+            if !report && exception_record_boundary(line) {
+                at_tail_start = false;
                 warning = line.contains("/WARN]")
                     || line.contains("/INFO]")
                     || handled_log_record(
@@ -3626,9 +3662,11 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
                     );
             }
             // A log tail may start inside the background request's stack trace.
-            if !warning
+            if !report
+                && at_tail_start
+                && !warning
                 && matches!(
-                    line.trim_start().trim_start_matches("Caused by: "),
+                    line.trim_start(),
                     "com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401"
                         | "com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401"
                 )
@@ -3636,14 +3674,15 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
                     .clone()
                     .take_while(|line| !exception_record_boundary(line))
                     .any(|line| {
-                        (line.contains("status=401,") && line.contains("path=/player/attributes,"))
+                        player_attributes_401(line)
                             || (line.trim_start().starts_with("at ")
                                 && line.contains(".YggdrasilUserApiService.fetchProperties("))
                     })
             {
                 warning = true;
             }
-            if !warning
+            if !report
+                && !warning
                 && line
                     .trim_start()
                     .starts_with("com.mojang.realmsclient.exception.RealmsServiceException: ")
@@ -3658,7 +3697,7 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
             {
                 warning = true;
             }
-            if services_key_failure(line) || player_attributes_401(line) {
+            if !report && services_key_failure(line) {
                 warning = true;
             }
             // A log tail may also start inside a recipe reload error.
@@ -4363,35 +4402,36 @@ fn server_watchdog_warning(text: &str) -> Option<&str> {
     })
 }
 
-fn server_stall_evidence<'a>(text: &'a str, snapshot: &'a str) -> Option<&'a str> {
-    let windows_hang_exit = text.contains("0xCFFFFFFF");
-    if (windows_hang_exit || snapshot.contains("(still frozen when written)"))
-        && let Some(line) = snapshot
-            .lines()
-            .find(|line| line.starts_with("server evidence: "))
-    {
-        return Some(line);
-    }
-    windows_hang_exit
-        .then(|| server_watchdog_warning(text))
-        .flatten()
+fn unfinished_freeze(snapshot: &str) -> bool {
+    snapshot
+        .lines()
+        .any(|line| line.starts_with("duration: ") && line.ends_with("(still frozen when written)"))
 }
 
-/// An unrecovered watchdog stall, or Windows hang termination with a fresh freeze snapshot.
-pub fn freeze_evidence(text: &str) -> bool {
-    if text.contains("0xCFFFFFFF")
-        && (text.contains("---- logs/arctic-freezes/") || server_watchdog_warning(text).is_some())
+fn server_stall_evidence<'a>(
+    text: &'a str,
+    render: Option<&str>,
+    server: Option<&'a str>,
+) -> Option<&'a str> {
+    if let Some(snapshot) = server {
+        return unfinished_freeze(snapshot)
+            .then(|| {
+                snapshot
+                    .lines()
+                    .find(|line| line.starts_with("server evidence: "))
+            })
+            .flatten();
+    }
+    if render.is_none() && text.contains("0xCFFFFFFF") {
+        return server_watchdog_warning(text);
+    }
+    None
+}
+
+fn render_freeze_evidence(text: &str, render: Option<&str>) -> bool {
+    if render.is_some_and(unfinished_freeze)
+        || (text.contains("Hang at exit:") && text.contains("no recovery recorded"))
     {
-        return true;
-    }
-    let snapshot = text
-        .rsplit("---- logs/arctic-freezes/")
-        .next()
-        .unwrap_or(text);
-    if snapshot.contains("duration:") && snapshot.contains("(still frozen when written)") {
-        return true;
-    }
-    if text.contains("Hang at exit:") && text.contains("no recovery recorded") {
         return true;
     }
     text.rfind("[Arctic diagnostics] hang begin")
@@ -4399,6 +4439,19 @@ pub fn freeze_evidence(text: &str) -> bool {
             text.rfind("[Arctic diagnostics] hang recovered")
                 .is_none_or(|recovered| recovered < hang)
         })
+}
+
+/// An unrecovered watchdog stall, or Windows hang termination with corroborating evidence.
+pub fn freeze_evidence(text: &str) -> bool {
+    let (render, server) = freeze_snapshots(text);
+    render_freeze_evidence(text, render)
+        || (render.is_some() && text.contains("0xCFFFFFFF"))
+        || if let Some(snapshot) = server {
+            unfinished_freeze(snapshot)
+        } else {
+            (render.is_none() && unfinished_freeze(text))
+                || (text.contains("0xCFFFFFFF") && server_watchdog_warning(text).is_some())
+        }
 }
 
 /// Require explicit shutdown evidence; a Stopping! line alone does not explain exit(1).
@@ -4448,25 +4501,33 @@ fn unknown_recipe_item(line: &str) -> bool {
 }
 
 fn handled_log_record<'a>(header: &'a str, body: impl Iterator<Item = &'a str> + Clone) -> bool {
-    if std::iter::once(header)
-        .chain(body.clone())
-        .any(player_attributes_401)
-        || (recipe_parse_header(header)
-            && std::iter::once(header)
-                .chain(body.clone())
-                .any(unknown_recipe_item))
+    if recipe_parse_header(header)
+        && std::iter::once(header)
+            .chain(body.clone())
+            .any(unknown_recipe_item)
     {
         return true;
     }
     if services_key_failure(header)
         || header.rsplit_once(']').is_some_and(|(_, message)| {
-            matches!(
-                message.trim_start_matches([' ', ':']),
-                "Failed to fetch user properties" | "Failed to fetch Realms feature flags"
-            )
+            match message.trim_start_matches([' ', ':']) {
+                "Failed to fetch user properties" | "Failed to fetch Realms feature flags" => true,
+                "Failed to fetch player attributes" => {
+                    header.contains("/ERROR]")
+                        && (header.contains("[Worker-") || header.contains("[Download-"))
+                        && body.clone().any(player_attributes_401)
+                }
+                _ => false,
+            }
         })
     {
         return true;
+    }
+    if std::iter::once(header)
+        .chain(body.clone())
+        .any(player_attributes_401)
+    {
+        return false;
     }
     static THREAD: OnceLock<Regex> = OnceLock::new();
     static AUTH: OnceLock<Regex> = OnceLock::new();
@@ -6018,7 +6079,39 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
             diagnose(text).unwrap().title,
             "Minecraft's integrated server stalled"
         );
-        assert!(diagnose(&text.replace(" (still frozen when written)", "")).is_none());
+        let recovered = text.replace(" (still frozen when written)", "");
+        assert!(diagnose(&recovered).is_none());
+        let exit = "(exit code -805306369 (0xCFFFFFFF))";
+        assert!(!freeze_evidence(&format!("{recovered}\n{exit}")));
+        let render = "---- logs/arctic-freezes/freeze-render.txt ----\n\
+            duration: 13.00s (still frozen when written)";
+        for server in [text, &recovered] {
+            let mixed = format!("{render}\n{server}\n{exit}");
+            assert!(latest_freeze_snapshot(&mixed).starts_with("freeze-render.txt"));
+            assert_ne!(diagnose(&mixed).unwrap().title, SERVER_STALL_TITLE);
+        }
+    }
+
+    #[test]
+    fn player_attributes_401_is_kept_in_fatal_records() {
+        let error = "java.lang.IllegalStateException: mod initialization failed";
+        let cause = "Caused by: com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401 (/player/attributes)";
+        let stack = format!(
+            "{error}\n    at example.Mod.init(Mod.java:1)\n{cause}\n    at example.Mod.fetch(Mod.java:2)"
+        );
+        for header in ["[main/ERROR]", "[Download-3/FATAL]"] {
+            let log = format!("{header} Mod initialization failed\n{stack}");
+            assert_eq!(first_java_error(&log, None), Some(error));
+            assert!(first_exceptions(&log).contains(cause));
+        }
+        let report =
+            format!("---- Minecraft Crash Report ----\nDescription: Initializing game\n\n{stack}");
+        assert_eq!(first_java_error("", Some(&report)), Some(cause));
+        let unmarked_report = cause.trim_start_matches("Caused by: ");
+        assert_eq!(
+            first_java_error("", Some(unmarked_report)),
+            Some(unmarked_report)
+        );
     }
 
     #[test]
