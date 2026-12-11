@@ -1390,15 +1390,20 @@ mod tests {
     fn a_damaged_runtime_leaves_no_argfile_with_the_token_behind() {
         let temp = tempfile::tempdir().unwrap();
         let runtime = temp.path().join("runtimes/java-runtime-epsilon");
+        let java = java::java_executable(&runtime);
+        let bin = java.parent().unwrap();
+        let home = bin.parent().unwrap();
         let lib = if cfg!(windows) {
-            runtime.join("bin/server/jvm.dll")
+            home.join("bin/server/jvm.dll")
+        } else if cfg!(target_os = "macos") {
+            home.join("lib/server/libjvm.dylib")
         } else {
-            runtime.join("lib/server/libjvm.so")
+            home.join("lib/server/libjvm.so")
         };
         std::fs::create_dir_all(lib.parent().unwrap()).unwrap();
-        std::fs::create_dir_all(runtime.join("bin")).unwrap();
+        std::fs::create_dir_all(bin).unwrap();
         std::fs::write(
-            runtime.join("release"),
+            home.join("release"),
             "JAVA_VERSION=\"25.0.1\"\nJAVA_RUNTIME_VERSION=\"25.0.2+10-LTS\"\n",
         )
         .unwrap();
@@ -1409,8 +1414,6 @@ mod tests {
             "0123456789abcdef0123456789abcdef01234567",
         )
         .unwrap();
-        let java = java::java_executable(&runtime);
-        std::fs::create_dir_all(java.parent().unwrap()).unwrap();
         std::fs::write(&java, b"").unwrap();
         let game_dir = temp.path().join("game");
         std::fs::create_dir_all(&game_dir).unwrap();
