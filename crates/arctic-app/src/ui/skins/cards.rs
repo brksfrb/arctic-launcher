@@ -819,7 +819,7 @@ impl ArcticApp {
     /// The category's cosmetics: pointing at one tries it on, clicking wears it
     /// (replacing what's in that slot) or takes it off.
     pub(super) fn cosmetics_header(&mut self, ui: &mut egui::Ui, title: &str) {
-        let has_account = self.accounts.active().is_some();
+        let has_account = self.accounts.active().is_some_and(|a| a.on_arctic());
         let hint = match (self.wear_obstacle().is_some(), has_account) {
             (false, _) => t!("skins.one_per_slot_point_at_one_to_try_it_on_click"),
             (true, true) => t!("skins.point_at_one_to_try_it_on_wearing_needs_your"),

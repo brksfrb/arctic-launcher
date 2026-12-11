@@ -215,7 +215,7 @@ pub type FriendsView = (Profile, Overview);
 
 impl Tasks {
     /// The conversation with a friend (and mark it read).
-    pub fn chat_open(&self, account: Account, friend: String) {
+    pub fn chat_open(&self, account: Account, friend: String, request: Request) {
         self.run(move |t| {
             let result = t
                 .arctic_token(account)
@@ -225,7 +225,7 @@ impl Tasks {
                     Ok(list)
                 })
                 .map_err(|e| e.to_string());
-            t.send(Event::ChatHistory(friend, result));
+            t.send(Event::ChatHistory(friend, request, result));
         });
     }
 
@@ -242,6 +242,7 @@ impl Tasks {
     /// Messages newer than `after`; `read_from` is the open chat (marked read).
     pub fn chat_poll(&self, account: Account, after: i64, read_from: Option<String>) {
         self.run(move |t| {
+            let key = (account.id.clone(), account.arctic.clone());
             let result = t
                 .arctic_token(account)
                 .and_then(|(base, token)| {
@@ -252,7 +253,7 @@ impl Tasks {
                     Ok(list)
                 })
                 .map_err(|e| e.to_string());
-            t.send(Event::ChatNew(after, result));
+            t.send(Event::ChatNew(key, after, result));
         });
     }
 }

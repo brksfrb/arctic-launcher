@@ -9,6 +9,7 @@ use crate::app::ArcticApp;
 use crate::tasks::Outcome;
 use crate::theme;
 use crate::toasts::{Kind, ToastAction};
+use crate::ui::arctic_access::{Access, Request};
 use crate::widgets;
 use crate::{t, tf};
 /// Seconds between checks for new messages: on the Friends page, and elsewhere.
@@ -85,7 +86,8 @@ pub struct ChatUi {
     /// (friend profile id, name) of the open conversation.
     open: Option<(String, String)>,
     messages: Vec<Message>,
-    loading: bool,
+    loading: Option<Request>,
+    load_error: Option<String>,
     draft: String,
     sending: bool,
     /// Newest message id seen; `None` until the first poll (which only
@@ -94,7 +96,7 @@ pub struct ChatUi {
     polling: bool,
     polled_at: Option<f64>,
     /// Account the chat state is for.
-    account: Option<String>,
+    account: Option<(String, Option<String>)>,
     /// Screenshots in the conversation, by attachment id.
     pictures: std::collections::HashMap<String, Picture>,
     /// When a conversation last drew its screenshots (they go from the GPU a while after).
@@ -124,15 +126,23 @@ impl ChatUi {
 impl ArcticApp {
     /// Keep polling for messages while the launcher runs.
     pub(crate) fn chat_tick(&mut self, now: f64, page_open: bool) {
-        let Some(account) = self.accounts.active().cloned() else {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
+            if self.chat.account.is_some() {
+                self.chat = ChatUi::default();
+            }
             return;
         };
         let c = &mut self.chat;
-        if c.account.as_ref() != Some(&account.id) {
+        let key = (account.id.clone(), account.arctic.clone());
+        if c.account.as_ref() != Some(&key) {
             *c = ChatUi {
-                account: Some(account.id.clone()),
+                account: Some(key),
                 ..ChatUi::default()
             };
+        }
+        if c.loading.is_some_and(Request::expired) {
+            c.loading = None;
+            c.load_error = Some(t!("accounts.request_timed_out").to_owned());
         }
         let every = if page_open { POLL_OPEN } else { POLL_AWAY };
         if c.polling || c.polled_at.is_some_and(|at| now - at < every) {
@@ -150,17 +160,22 @@ impl ArcticApp {
     }
 
     pub(crate) fn open_chat(&mut self, friend: String, name: String) {
-        let Some(account) = self.accounts.active().cloned() else {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             return;
         };
         self.chat.open = Some((friend.clone(), name));
         self.chat.messages.clear();
-        self.chat.loading = true;
-        self.tasks.chat_open(account, friend);
+        self.chat.load_error = None;
+        let request = Request::start();
+        self.chat.loading = Some(request);
+        self.tasks.chat_open(account, friend, request);
     }
 
     /// The open conversation, if any.
     pub(crate) fn chat_panel(&mut self, ui: &mut egui::Ui) {
+        if !self.accounts.active().is_some_and(|a| a.on_arctic()) {
+            return;
+        }
         let Some((friend, name)) = self.chat.open.clone() else {
             return;
         };
@@ -198,8 +213,12 @@ impl ArcticApp {
                 .auto_shrink([false, false])
                 .id_salt("chat_scroll")
                 .show(ui, |ui| {
-                    if self.chat.loading {
-                        ui.spinner();
+                    if self.chat.loading.is_some() {
+                        self.arctic_access_notice(ui, Access::Loading, t!("common.loading"));
+                    } else if let Some(error) = self.chat.load_error.clone() {
+                        if self.arctic_access_notice(ui, Access::Failed, &error) {
+                            self.open_chat(friend.clone(), name.clone());
+                        }
                     } else if self.chat.messages.is_empty() {
                         ui.label(RichText::new(t!("social.no_messages_yet_say_hi")).color(p.muted));
                     }
@@ -387,11 +406,18 @@ impl ArcticApp {
         self.chat.pictures.insert(id, picture);
     }
 
-    pub(crate) fn on_chat_history(&mut self, friend: String, result: Outcome<Vec<Message>>) {
-        if self.chat.open.as_ref().map(|(id, _)| id) != Some(&friend) {
+    pub(crate) fn on_chat_history(
+        &mut self,
+        friend: String,
+        request: Request,
+        result: Outcome<Vec<Message>>,
+    ) {
+        if self.chat.loading != Some(request)
+            || self.chat.open.as_ref().map(|(id, _)| id) != Some(&friend)
+        {
             return;
         }
-        self.chat.loading = false;
+        self.chat.loading = None;
         match result {
             Ok(list) => {
                 if let Some(last) = list.last() {
@@ -399,9 +425,7 @@ impl ArcticApp {
                 }
                 self.chat.messages = list;
             }
-            Err(e) => self
-                .toasts
-                .push(Kind::Error, t!("social.couldnt_load_the_chat"), e),
+            Err(_) => self.chat.load_error = Some(t!("social.couldnt_load_the_chat").to_owned()),
         }
     }
 
@@ -419,7 +443,19 @@ impl ArcticApp {
         }
     }
 
-    pub(crate) fn on_chat_new(&mut self, after: i64, result: Outcome<Vec<Message>>) {
+    pub(crate) fn on_chat_new(
+        &mut self,
+        account: (String, Option<String>),
+        after: i64,
+        result: Outcome<Vec<Message>>,
+    ) {
+        if !self
+            .accounts
+            .active()
+            .is_some_and(|a| a.on_arctic() && a.id == account.0 && a.arctic == account.1)
+        {
+            return;
+        }
         self.chat.polling = false;
         let Ok(list) = result else {
             return;

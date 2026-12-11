@@ -292,12 +292,20 @@ pub enum Event {
     /// A friends action finished (what to say, or empty).
     FriendDone(Outcome<String>),
     /// (friend profile, conversation)
-    ChatHistory(String, Outcome<Vec<arctic_core::friends::Message>>),
+    ChatHistory(
+        String,
+        crate::ui::arctic_access::Request,
+        Outcome<Vec<arctic_core::friends::Message>>,
+    ),
     ChatSent(Outcome<arctic_core::friends::Message>),
     /// (attachment id, PNG)
     ChatImage(String, Outcome<Vec<u8>>),
     /// (polled after this id, new messages)
-    ChatNew(i64, Outcome<Vec<arctic_core::friends::Message>>),
+    ChatNew(
+        (String, Option<String>),
+        i64,
+        Outcome<Vec<arctic_core::friends::Message>>,
+    ),
     /// A new recovery code (shown once; offline accounts only).
     #[cfg(feature = "offline-accounts")]
     RecoveryCode(Outcome<String>),

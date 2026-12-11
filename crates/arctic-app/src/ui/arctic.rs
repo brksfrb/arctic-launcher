@@ -62,6 +62,7 @@ fn next_name_claim<'a>(
 fn reconcile_names(store: &mut AccountStore, info: &AccountInfo) -> bool {
     use arctic_core::auth::offline;
     let mut changed = false;
+    let active = store.active.clone();
     for identity in info.identities.iter().filter(|i| i.kind != "microsoft") {
         if let Some(known) = store
             .accounts
@@ -105,6 +106,9 @@ fn reconcile_names(store: &mut AccountStore, info: &AccountInfo) -> bool {
         .collect();
     for id in removed {
         changed |= store.keep_removed_arctic_name(&id);
+    }
+    if let Some(active) = active {
+        store.set_active(&active);
     }
     changed
 }

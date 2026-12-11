@@ -1454,10 +1454,12 @@ impl ArcticApp {
             Event::FriendDone(result) => self.on_friend_done(result),
             #[cfg(feature = "offline-accounts")]
             Event::RecoveryCode(result) => self.on_recovery_code(result),
-            Event::ChatHistory(friend, result) => self.on_chat_history(friend, result),
+            Event::ChatHistory(friend, request, result) => {
+                self.on_chat_history(friend, request, result)
+            }
             Event::ChatSent(result) => self.on_chat_sent(result),
             Event::ChatImage(id, result) => self.on_chat_image(ctx, id, result),
-            Event::ChatNew(after, result) => self.on_chat_new(after, result),
+            Event::ChatNew(account, after, result) => self.on_chat_new(account, after, result),
             Event::PublicServerIcon(address, png) => self.on_public_server_icon(ctx, address, png),
             Event::PublicServers(list) => self.on_public_servers(list),
             Event::ServerSubmitted(result) => self.on_server_submitted(result),

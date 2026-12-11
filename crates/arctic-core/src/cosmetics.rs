@@ -1851,7 +1851,7 @@ mod tests {
                 recovery: Some("abcd-efgh-ijkl-mnop".into()),
                 token: Some("tok".into()),
                 expires: 99,
-                ..Credential::default()
+                server: "https://example.invalid".into(),
             },
         );
         save_json(&credentials_path(&dirs), &creds).unwrap();
