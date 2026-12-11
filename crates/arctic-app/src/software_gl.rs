@@ -42,7 +42,14 @@ fn verify_copy(
         hash.update(bytes);
         size += read as u64;
     }
-    if size != expected_size || hash.finalize().iter().map(|b| format!("{b:02x}")).collect::<String>() != expected_hash {
+    if size != expected_size
+        || hash
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+            != expected_hash
+    {
         return Err(io::Error::other("archive size or SHA-256 did not match")); // i18n-ignore
     }
     Ok(())
