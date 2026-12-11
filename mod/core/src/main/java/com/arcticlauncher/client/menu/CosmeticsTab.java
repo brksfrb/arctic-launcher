@@ -824,13 +824,10 @@ final class CosmeticsTab implements MenuTab {
 		private void picture(Gfx g, Style s, int bx, int by, int box) {
 			Looks looks = ArcticClient.looks();
 			if (kind == CAPE) {
-				// The cape's outside: (1, 1) 10×16 of the 64×32 layout, whatever its real size; animated ones play.
-				int capeH = box;
-				int capeW = capeH * 10 / 16;
-				if (looks.texture(picture)) {
-					g.texture("look:" + looks.frame(picture), bx + (box - capeW) / 2, by, capeW, capeH, 2f, 2f, 20, 32, 128, 64);
-				} else {
-					placeholder(g, s, bx + (box - capeW) / 2, by, capeW, capeH);
+				int capeW = box * 10 / 16;
+				int capeX = bx + (box - capeW) / 2;
+				if (!capeThumbnail(g, looks, picture, capeX, by, capeW, box)) {
+					placeholder(g, s, capeX, by, capeW, box);
 				}
 				return;
 			}
@@ -874,6 +871,15 @@ final class CosmeticsTab implements MenuTab {
 	/** Card pictures made textures this frame: a page of them coming in at once is spread over a few frames. */
 	private static int madeThisFrame;
 	private static final int MADE_PER_FRAME = 2;
+
+	/** Draw the outside face from the current 2:1 frame, using the logical cape layout at any resolution. */
+	static boolean capeThumbnail(Gfx g, Looks looks, String hash, int x, int y, int w, int h) {
+		if (!looks.capeTexture(hash)) {
+			return false;
+		}
+		g.texture("look:" + looks.frame(hash), x, y, w, h, 1f, 1f, 10, 16, 64, 32);
+		return true;
+	}
 
 	/**
 	 * A card's finished picture as a texture, made the first time it's drawn: null while it isn't drawn yet,

@@ -20,6 +20,8 @@ public final class ArcticButton {
 	/** Arctic's title corner buttons, nearest the corner first (0 = Replays, 1 = Edit HUD). */
 	private static final java.util.Map<Button, Integer> TITLE_CORNERS = new java.util.WeakHashMap<>();
 	private static final java.util.Map<Screen, Long> LAYOUTS = new java.util.WeakHashMap<>();
+	/** The original width of an Options button that was split for Arctic. */
+	private static final java.util.Map<AbstractWidget, OptionsSplit> OPTIONS_SPLITS = new java.util.WeakHashMap<>();
 	private static final int OWN_IDS = 9500;
 	private static final java.util.Map<net.minecraft.client.gui.screens.Screen, Runnable> TICKS = new java.util.WeakHashMap<>();
 
@@ -116,6 +118,20 @@ public final class ArcticButton {
 			if (child instanceof Button && owns(child)) ours.add((Button) child);
 			else if (child instanceof AbstractWidget && ((AbstractWidget) child).visible) placed.add((AbstractWidget) child);
 		}
+		if (screen instanceof PauseScreen) {
+			for (AbstractWidget widget : placed) {
+				OptionsSplit split = OPTIONS_SPLITS.get(widget);
+				if (split == null) continue;
+				int x = Compat.widgetX(widget);
+				if (x != split.x || Compat.widgetWidth(widget) != split.halfWidth) {
+					OPTIONS_SPLITS.remove(widget);
+				} else if (pauseSlotFree(x + split.halfWidth, x + split.fullWidth,
+						Compat.widgetY(widget), Compat.widgetHeight(widget), placed, widget)) {
+					widget.setWidth(split.fullWidth);
+					OPTIONS_SPLITS.remove(widget);
+				}
+			}
+		}
 		for (Button button : ours) {
 			if (screen instanceof PauseScreen && MAIN.contains(button)) {
 				// D4 puts Arctic next to Options; otherwise (or when that row is taken) a full-width row.
@@ -172,6 +188,7 @@ public final class ArcticButton {
 			stamp = stamp * 31 + Compat.widgetX(widget);
 			stamp = stamp * 31 + Compat.widgetY(widget);
 			stamp = stamp * 31 + Compat.widgetWidth(widget);
+			stamp = stamp * 31 + Compat.widgetHeight(widget);
 			stamp = stamp * 31 + (widget.visible ? 1 : 0);
 		}
 		return stamp;
@@ -199,22 +216,24 @@ public final class ArcticButton {
 
 	/** Fit Arctic into the native options row, keeping both original actions. */
 	private static boolean centerPauseAction(Screen screen, Button arctic, java.util.List<AbstractWidget> placed) {
-		net.minecraft.client.gui.components.AbstractWidget options = null, adjacent = null;
+		AbstractWidget options = null, adjacent = null, advancements = null, stats = null;
 		for (net.minecraft.client.gui.components.AbstractWidget widget : placed) {
-			if (widget.getClass() != arctic.getClass()) continue;
+			if (!(widget instanceof Button)) continue;
 			String key = Compat.labelKey(widget, NativeMenuButton.LABELS);
 			if ("menu.options".equals(key)) options = widget;
 			if ("menu.shareToLan".equals(key) || "options.worldOptions.button".equals(key)) adjacent = widget;
+			if ("gui.advancements".equals(key)) advancements = widget;
+			if ("gui.stats".equals(key)) stats = widget;
 		}
 		if (options == null) return false;
 		int x = Compat.widgetX(options), y = Compat.widgetY(options);
 		if (adjacent == null || Compat.widgetY(adjacent) != y) {
-			int w = Compat.widgetWidth(options);
-			if (!free(x + w + 4, y, w, placed, options, null)) return false;
-			bounds(arctic, x + w + 4, y, w);
-			return true;
+			return splitOptionsRow(screen, arctic, options, advancements, stats, placed);
 		}
 		int right = Compat.widgetX(adjacent) + Compat.widgetWidth(adjacent);
+		if (x < 0 || right > screen.width || Compat.widgetX(adjacent) <= x) return false;
+		if (advancements != null && stats != null && Compat.widgetY(advancements) == Compat.widgetY(stats)
+				&& (x != Compat.widgetX(advancements) || right != Compat.widgetX(stats) + Compat.widgetWidth(stats))) return false;
 		//#if MC >= 26.1
 		if (movePauseIcons(screen, y, placed)) {
 			int leftWidth = (right - x - 4) / 2;
@@ -230,6 +249,51 @@ public final class ArcticButton {
 		bounds(arctic, x + third + 4, y, third);
 		bounds(adjacent, x + (third + 4) * 2, y, right - x - (third + 4) * 2);
 		return true;
+	}
+
+	/** Match the two vanilla columns on a row with room for Arctic. */
+	private static boolean splitOptionsRow(Screen screen, Button arctic, AbstractWidget options,
+			AbstractWidget advancements, AbstractWidget stats, java.util.List<AbstractWidget> placed) {
+		if (advancements == null || stats == null || Compat.widgetY(advancements) != Compat.widgetY(stats)) return false;
+		int left = Compat.widgetX(advancements), rightX = Compat.widgetX(stats);
+		int leftWidth = Compat.widgetWidth(advancements), rightWidth = Compat.widgetWidth(stats);
+		int right = rightX + rightWidth;
+		int fullWidth = right - left;
+		int y = Compat.widgetY(options), height = Compat.widgetHeight(arctic);
+		int optionsWidth = Compat.widgetWidth(options);
+		if (left < 0 || leftWidth <= 0 || rightWidth <= 0 || rightX <= left + leftWidth || right > screen.width
+				|| y < 0 || y + height > screen.height || Compat.widgetHeight(options) != height
+				|| Compat.widgetX(options) != left || (optionsWidth != fullWidth && optionsWidth != leftWidth)) return false;
+		if (!pauseSlotFree(rightX, right, y, height, placed, options)) return false;
+		if (optionsWidth == fullWidth) {
+			OPTIONS_SPLITS.put(options, new OptionsSplit(left, fullWidth, leftWidth));
+			options.setWidth(leftWidth);
+		}
+		bounds(arctic, rightX, y, rightWidth);
+		return true;
+	}
+
+	private static boolean pauseSlotFree(int left, int right, int y, int height,
+			java.util.List<AbstractWidget> placed, AbstractWidget options) {
+		for (AbstractWidget widget : placed) {
+			if (widget == options) continue;
+			int wx = Compat.widgetX(widget), wy = Compat.widgetY(widget);
+			if (wx < right && wx + Compat.widgetWidth(widget) > left
+					&& wy < y + height && wy + Compat.widgetHeight(widget) > y) return false;
+		}
+		return true;
+	}
+
+	private static final class OptionsSplit {
+		final int x;
+		final int fullWidth;
+		final int halfWidth;
+
+		OptionsSplit(int x, int fullWidth, int halfWidth) {
+			this.x = x;
+			this.fullWidth = fullWidth;
+			this.halfWidth = halfWidth;
+		}
 	}
 
 	//#if MC >= 26.1

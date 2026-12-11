@@ -118,6 +118,7 @@ final class GalleryView {
 	static final int CHIP_ICON = 10;
 	/** Extra room before the tab chip, with a thin line in it: it is a place to find more, not one more kind of thing to wear. */
 	static final int CHIP_GAP = 7;
+	private static final int GLOBE_SIZE = 7;
 
 	/** The Gallery tab's chip: a small globe before the label, in the accent color. */
 	static Widget chip(final String label, final boolean selected, final Runnable action) {
@@ -135,7 +136,7 @@ final class GalleryView {
 				int tw = g.textWidth(label);
 				int left = x + Math.max(3, (w - tw - CHIP_ICON) / 2);
 				int ty = y + (h - 8) / 2;
-				globe(g, left, ty, selected ? s.onAccent : s.accent);
+				globe(g, left, y + (h - GLOBE_SIZE) / 2, selected ? s.onAccent : s.accent);
 				String text = Draw.fit(g, label, Math.max(0, x + w - 3 - (left + CHIP_ICON)));
 				g.text(text, left + CHIP_ICON, ty, color, !selected);
 			}
@@ -153,7 +154,7 @@ final class GalleryView {
 
 	/** A 7×7 globe (an outline, its equator and a meridian) at (x, y). */
 	private static void globe(Gfx g, int x, int y, int color) {
-		Draw.outline(g, x, y, x + 7, y + 7, 3, color);
+		Draw.outline(g, x, y, x + GLOBE_SIZE, y + GLOBE_SIZE, 3, color);
 		g.fill(x + 1, y + 3, x + 6, y + 4, color);
 		g.fill(x + 3, y + 1, x + 4, y + 6, color);
 	}
@@ -517,12 +518,10 @@ final class GalleryView {
 		private void picture(Gfx g, Style s, int bx, int by, int box) {
 			Looks looks = ArcticClient.looks();
 			if (cape) {
-				// The cape's outside: (1, 1) 10×16 of the 64×32 layout; animated ones play.
 				int capeW = box * 10 / 16;
-				if (looks.texture(item.texture)) {
-					g.texture("look:" + looks.frame(item.texture), bx + (box - capeW) / 2, by, capeW, box, 2f, 2f, 20, 32, 128, 64);
-				} else {
-					placeholder(g, s, bx + (box - capeW) / 2, by, capeW, box);
+				int capeX = bx + (box - capeW) / 2;
+				if (!CosmeticsTab.capeThumbnail(g, looks, item.texture, capeX, by, capeW, box)) {
+					placeholder(g, s, capeX, by, capeW, box);
 				}
 				return;
 			}
