@@ -19,6 +19,7 @@
   "accounts.confirm": "확인",
   "accounts.copy": "복사",
   "accounts.could_not_install_it": "설치할 수 없습니다",
+  "accounts.could_not_add_name_retry": "이름을 추가할 수 없습니다. 다시 시도해 주세요.",
   "accounts.could_not_revoke_session": "서버 세션을 취소하지 못했습니다",
   "accounts.create_account": "계정 만들기",
   "accounts.create_an_account_instead": "계정 만들기",

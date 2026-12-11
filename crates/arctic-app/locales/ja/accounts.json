@@ -19,6 +19,7 @@
   "accounts.confirm": "確認",
   "accounts.copy": "コピー",
   "accounts.could_not_install_it": "インストールできませんでした",
+  "accounts.could_not_add_name_retry": "名前を追加できませんでした。もう一度お試しください。",
   "accounts.could_not_revoke_session": "サーバー上のセッションを取り消せませんでした",
   "accounts.create_account": "アカウントを作成",
   "accounts.create_an_account_instead": "アカウントを作成",

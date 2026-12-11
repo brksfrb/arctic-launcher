@@ -19,6 +19,7 @@
   "accounts.confirm": "Bestätigen",
   "accounts.copy": "Kopieren",
   "accounts.could_not_install_it": "Konnte nicht installiert werden",
+  "accounts.could_not_add_name_retry": "Der Name konnte nicht hinzugefügt werden. Versuche es erneut.",
   "accounts.could_not_revoke_session": "Die Sitzung konnte auf dem Server nicht beendet werden",
   "accounts.create_account": "Konto erstellen",
   "accounts.create_an_account_instead": "Konto erstellen",

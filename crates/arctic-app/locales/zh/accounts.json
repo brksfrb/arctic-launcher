@@ -19,6 +19,7 @@
   "accounts.confirm": "确认",
   "accounts.copy": "复制",
   "accounts.could_not_install_it": "无法安装",
+  "accounts.could_not_add_name_retry": "无法添加名称。请重试。",
   "accounts.could_not_revoke_session": "无法撤销服务器端的会话",
   "accounts.create_account": "创建账户",
   "accounts.create_an_account_instead": "创建账户",

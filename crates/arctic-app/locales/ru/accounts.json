@@ -19,6 +19,7 @@
   "accounts.confirm": "Подтвердить",
   "accounts.copy": "Копировать",
   "accounts.could_not_install_it": "Не удалось установить",
+  "accounts.could_not_add_name_retry": "Не удалось добавить имя. Попробуйте ещё раз.",
   "accounts.could_not_revoke_session": "Не удалось отозвать сеанс на сервере",
   "accounts.create_account": "Создать аккаунт",
   "accounts.create_an_account_instead": "Создать аккаунт",

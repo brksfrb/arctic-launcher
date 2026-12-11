@@ -45,11 +45,7 @@ pub struct GalleryUi {
     pub pngs: HashMap<String, Vec<u8>>,
     typed_at: Option<f64>,
     pub busy: bool,
-    wear_request: Option<(
-        uuid::Uuid,
-        crate::ui::arctic_access::PlayerSession,
-        (String, Variant),
-    )>,
+    wear_request: Option<super::GalleryWear<(String, Variant)>>,
     /// A library skin about to be shared, and the name typed for it (asked first: no random file names).
     naming: Option<(arctic_core::skins::SkinEntry, String)>,
     /// The share is on its way to the server (the dialog stays open for its answer).
@@ -180,11 +176,15 @@ impl GalleryUi {
     pub(super) fn preview(&self, owner: &super::PlayerSession) -> Option<&(String, Variant)> {
         self.wear_request
             .as_ref()
-            .and_then(|(_, key, preview)| (key == owner).then_some(preview))
+            .and_then(|wear| (&wear.player == owner).then_some(&wear.preview))
     }
 
-    pub(super) fn cancel_wear(&mut self, owner: &super::PlayerSession) {
-        if self.preview(owner).is_some() {
+    pub(super) fn cancel_wear(&mut self, owner: &super::LookOwner) {
+        if self
+            .wear_request
+            .as_ref()
+            .is_some_and(|wear| &wear.owner == owner)
+        {
             self.wear_request = None;
             self.busy = false;
         }
@@ -305,13 +305,13 @@ impl ArcticApp {
             .color(p.muted),
         );
         if let Some(item) = wear
-            && let Some(owner) = self.active_player_session()
+            && let Some(selection) =
+                self.select_gallery_wear((format!("gal:{}", item.texture), item.variant()))
         {
             // Shown at once; worn for real once it's in the library.
-            let key = format!("gal:{}", item.texture);
             self.skins.gallery.busy = true;
-            let request = uuid::Uuid::new_v4();
-            self.skins.gallery.wear_request = Some((request, owner, (key, item.variant())));
+            let request = selection.id;
+            self.skins.gallery.wear_request = Some(selection);
             self.tasks.gallery_take(item, Some(request));
         }
         self.explain_obstacle_if(gate.turned_away());
@@ -574,18 +574,18 @@ impl ArcticApp {
             }
             Event::GalleryTaken(request, result) => {
                 let owner = if let Some(request) = request {
-                    if !g
-                        .wear_request
-                        .as_ref()
-                        .is_some_and(|(id, _, _)| *id == request)
-                    {
+                    let Some(wear) = g.wear_request.take_if(|wear| wear.id == request) else {
+                        return;
+                    };
+                    g.busy = false;
+                    if !self.gallery_wear_is_current(&wear) {
                         return;
                     }
-                    g.wear_request.take().map(|(_, owner, _)| owner)
+                    Some(wear.player)
                 } else {
+                    g.busy = false;
                     None
                 };
-                g.busy = false;
                 match result {
                     Ok((name, png, variant)) => {
                         let entry = self.add_skin(&name, &png, Some(variant));

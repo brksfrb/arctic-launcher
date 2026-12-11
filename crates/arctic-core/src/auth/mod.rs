@@ -245,26 +245,25 @@ impl AccountStore {
             return false;
         };
         let local = &self.accounts[index];
-        if let Some(guest) = self
+        let guest_index = self
             .accounts
             .iter()
-            .find(|a| !a.is_microsoft() && a.arctic.is_none() && a.uuid == local.uuid)
-        {
-            let guest_id = guest.id.clone();
-            let id = local.id.clone();
+            .position(|a| !a.is_microsoft() && a.arctic.is_none() && a.uuid == local.uuid);
+        let kept = &mut self.accounts[guest_index.unwrap_or(index)];
+        kept.arctic = None;
+        kept.guest = true;
+        kept.created_by_arctic = false;
+        let kept_id = kept.id.clone();
+        if !self.arctic_guest_only.contains(&kept_id) {
+            self.arctic_guest_only.push(kept_id.clone());
+        }
+        if guest_index.is_some() {
+            let id = self.accounts[index].id.clone();
             let was_active = self.active.as_deref() == Some(&id);
             self.remove(&id);
             if was_active {
-                self.active = Some(guest_id);
+                self.active = Some(kept_id);
             }
-            return true;
-        }
-        let local = &mut self.accounts[index];
-        local.arctic = None;
-        local.guest = true;
-        local.created_by_arctic = false;
-        if !self.arctic_guest_only.contains(&local.id) {
-            self.arctic_guest_only.push(local.id.clone());
         }
         true
     }

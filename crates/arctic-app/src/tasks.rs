@@ -207,7 +207,10 @@ pub enum Event {
         Outcome<crate::skin_tasks::ArcticState>,
     ),
     /// Public capes and cosmetics, available without an account.
-    ArcticCatalog(Outcome<crate::skin_tasks::LoadedArcticState>),
+    ArcticCatalog(
+        crate::ui::arctic_access::Request,
+        Outcome<crate::skin_tasks::LoadedArcticState>,
+    ),
     /// A picked cape image, or `None` if cancelled.
     CapeFile(Outcome<Option<Vec<u8>>>),
     /// A GIF chosen as a cape, already converted to the cape strip (shown as a preview first).

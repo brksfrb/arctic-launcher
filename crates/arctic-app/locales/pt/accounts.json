@@ -19,6 +19,7 @@
   "accounts.confirm": "Confirmar",
   "accounts.copy": "Copiar",
   "accounts.could_not_install_it": "Não foi possível instalar",
+  "accounts.could_not_add_name_retry": "Não foi possível adicionar o nome. Tente novamente.",
   "accounts.could_not_revoke_session": "Não foi possível revogar a sessão no servidor",
   "accounts.create_account": "Criar conta",
   "accounts.create_an_account_instead": "Criar uma conta",

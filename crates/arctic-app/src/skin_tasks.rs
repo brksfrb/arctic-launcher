@@ -15,6 +15,7 @@ use arctic_core::skins::Variant;
 use arctic_core::skins::api::{self, Profile};
 
 use crate::tasks::{Event, Tasks};
+use crate::ui::arctic_access::Request;
 use crate::{t, tf};
 /// The player's Arctic look and the preset capes, textures included.
 #[derive(Debug, Clone)]
@@ -125,13 +126,13 @@ fn previous_skin_change(
 
 impl Tasks {
     /// Load the public cape and cosmetic catalog for browsing without an account.
-    pub fn arctic_catalog(&self) {
-        self.run(|t| {
+    pub fn arctic_catalog(&self, request: Request) {
+        self.run(move |t| {
             let base = cosmetics::base_url();
             let result = t
-                .load_catalog_blocking(&base, Look::default())
+                .load_catalog_blocking(&base, Look::default(), request)
                 .map_err(|e| e.to_string());
-            t.send(Event::ArcticCatalog(result));
+            t.send(Event::ArcticCatalog(request, result));
         });
     }
 
@@ -219,13 +220,15 @@ impl Tasks {
         account: Account,
         key: crate::ui::arctic_access::PlayerSession,
         owner: crate::ui::arctic_access::LookOwner,
-        request: crate::ui::arctic_access::Request,
+        request: Request,
     ) {
         self.run(move |t| {
             if !t.is_current_player_session(&key) || request.expired() {
                 return;
             }
-            let result = t.arctic_look_blocking(account).map_err(|e| e.to_string());
+            let result = t
+                .arctic_look_blocking(account, request)
+                .map_err(|e| e.to_string());
             t.send(Event::ArcticLook(key, owner, request, result));
         });
     }
@@ -290,7 +293,11 @@ impl Tasks {
         })
     }
 
-    fn arctic_look_blocking(&self, account: Account) -> CoreResult<LoadedArcticState> {
+    fn arctic_look_blocking(
+        &self,
+        account: Account,
+        request: Request,
+    ) -> CoreResult<LoadedArcticState> {
         let base = cosmetics::base_url();
         let account = self.fresh_account(account)?;
         let look = cosmetics::with_session(self.dirs(), &base, &account, |token| {
@@ -299,15 +306,21 @@ impl Tasks {
             }
             cosmetics::my_look(&base, token)
         })?;
-        self.load_catalog_blocking(&base, look)
+        self.load_catalog_blocking(&base, look, request)
     }
 
-    fn load_catalog_blocking(&self, base: &str, look: Look) -> CoreResult<LoadedArcticState> {
+    fn load_catalog_blocking(
+        &self,
+        base: &str,
+        look: Look,
+        request: Request,
+    ) -> CoreResult<LoadedArcticState> {
+        check_catalog_deadline(request)?;
         let presets = cosmetics::catalog(base)?;
         // Models and textures never change once uploaded (they're named by
         // their hash): kept on disk, and fetched several at a time.
         let cache = self.dirs().cache().join("arctic-looks");
-        let catalog = load_cosmetic_catalog(base, &cache).map_err(|e| {
+        let catalog = load_cosmetic_catalog(base, &cache, request).map_err(|e| {
             log::warn!("3D cosmetics catalog: {e}");
             e.to_string()
         });
@@ -316,7 +329,9 @@ impl Tasks {
         wanted.extend(presets.iter().filter_map(|p| p.still.clone()));
         wanted.extend(look.skin.clone());
         wanted.extend(look.cape.clone());
-        let textures = load_textures(base, &cache, wanted);
+        check_catalog_deadline(request)?;
+        let textures = load_textures(base, &cache, wanted, request);
+        check_catalog_deadline(request)?;
         Ok(LoadedArcticState {
             look: ArcticState {
                 presets,
@@ -407,7 +422,19 @@ impl Tasks {
     }
 }
 
-fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog> {
+fn check_catalog_deadline(request: Request) -> CoreResult<()> {
+    if request.expired() {
+        return Err(Error::ArcticRequestTimedOut);
+    }
+    Ok(())
+}
+
+fn load_cosmetic_catalog(
+    base: &str,
+    cache: &Path,
+    request: Request,
+) -> CoreResult<CosmeticCatalog> {
+    check_catalog_deadline(request)?;
     let catalog = cosmetic_models::catalog(base)?;
     // Meshes: the mesh-only items, and the sculpted version of any cuboid item that has one.
     let mut mesh_items = catalog.meshes;
@@ -421,6 +448,7 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
         })
     }));
     let meshes = in_parallel(mesh_items, |item| {
+        check_catalog_deadline(request).ok()?;
         let bytes = cached(cache, &item.mesh, || {
             cosmetic_models::mesh_asset(base, &item.mesh)
         })?;
@@ -430,6 +458,7 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
         Some((item, std::sync::Arc::new(mesh)))
     });
     let items: Vec<CuboidAsset> = in_parallel(catalog.cosmetics, |item| {
+        check_catalog_deadline(request).ok()?;
         let bytes = cached(cache, &item.model, || {
             cosmetic_models::asset(base, &item.model)
         })?;
@@ -437,6 +466,7 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
             .inspect_err(|e| log::warn!("cosmetic {}: {e}", item.id))
             .ok()?;
         let animation = item.animation.as_ref().and_then(|hash| {
+            check_catalog_deadline(request).ok()?;
             let bytes = cached(cache, hash, || cosmetic_models::asset(base, hash))?;
             cosmetic_models::Animation::parse(&bytes)
                 .inspect_err(|e| log::warn!("cosmetic {} (idle): {e}", item.id))
@@ -458,6 +488,7 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
                 std::iter::once(asset.item.texture.clone()).chain(asset.item.glow.clone())
             })
             .collect(),
+        request,
     );
     Ok(CosmeticCatalog {
         items,
@@ -466,10 +497,16 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
     })
 }
 
-fn load_textures(base: &str, cache: &Path, mut wanted: Vec<String>) -> Vec<(String, Vec<u8>)> {
+fn load_textures(
+    base: &str,
+    cache: &Path,
+    mut wanted: Vec<String>,
+    request: Request,
+) -> Vec<(String, Vec<u8>)> {
     let mut seen = HashSet::new();
     wanted.retain(|h| seen.insert(h.clone()));
     in_parallel(wanted, |h| {
+        check_catalog_deadline(request).ok()?;
         let png = cached(cache, &h, || cosmetics::texture(base, &h))?;
         Some((h, png))
     })

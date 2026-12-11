@@ -49,6 +49,9 @@ pub enum Error {
     #[error("{0}")]
     ArcticRequestTransient(String),
 
+    #[error("the request timed out")]
+    ArcticRequestTimedOut,
+
     #[error("the Arctic server refused to remove this name")]
     ArcticRemovalRefused,
 

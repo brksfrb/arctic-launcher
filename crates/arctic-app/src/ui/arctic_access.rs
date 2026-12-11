@@ -26,7 +26,7 @@ impl Request {
         self.0 + TIMEOUT
     }
 
-    fn expired_at(self, now: Instant) -> bool {
+    pub(crate) fn expired_at(self, now: Instant) -> bool {
         now.saturating_duration_since(self.0) >= TIMEOUT
     }
 }

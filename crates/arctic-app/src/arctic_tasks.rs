@@ -19,13 +19,13 @@ pub enum ArcticEvent {
     /// A reset code was asked for.
     ResetSent(Outcome<()>),
     #[cfg(feature = "offline-accounts")]
-    NameAdded(Outcome<account::Identity>),
+    NameAdded(arctic_core::Result<account::Identity>),
     #[cfg(feature = "offline-accounts")]
     NameClaimed(String, arctic_core::Result<account::Identity>),
     /// A change to the account went through (the text to show) or didn't.
     Changed(Outcome<&'static str>),
     Totp(Outcome<TotpSetup>),
-    Synced(SyncOwner, Request, Box<Outcome<Synced>>),
+    Synced(SyncOwner, Request, Box<arctic_core::Result<Synced>>),
     IdentityRemoved(String, arctic_core::Result<()>),
     /// One of the account's instances was installed here: its name and the mods left out.
     CloudInstalled(Outcome<(String, Vec<String>)>),
@@ -154,7 +154,9 @@ impl Tasks {
     #[cfg(feature = "offline-accounts")]
     pub fn arctic_add_name(&self, name: String) {
         self.run_arctic(move |t| {
-            let result = t.with_arctic_session(|session| session.add_name(&name));
+            let result =
+                account::account_session(t.dirs(), &cosmetics::base_url(), &t.arctic_generation)
+                    .and_then(|session| session.add_name(&name));
             t.arctic(ArcticEvent::NameAdded(result));
         });
     }
@@ -259,8 +261,7 @@ impl Tasks {
                 }
                 let generation = t.sync_generation.before(request.deadline());
                 account::sync_all(t.dirs(), &session, &generation, &settings)
-            })()
-            .map_err(|e| e.to_string());
+            })();
             t.send(Event::Arctic(
                 t.sync_generation.clone(),
                 ArcticEvent::Synced(owner, request, Box::new(result)),

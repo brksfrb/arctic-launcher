@@ -19,6 +19,7 @@
   "accounts.confirm": "Onayla",
   "accounts.copy": "Kopyala",
   "accounts.could_not_install_it": "Kurulamadı",
+  "accounts.could_not_add_name_retry": "İsim eklenemedi. Tekrar deneyin.",
   "accounts.could_not_revoke_session": "Sunucudaki oturum sonlandırılamadı",
   "accounts.create_account": "Hesap oluştur",
   "accounts.create_an_account_instead": "Hesap oluştur",

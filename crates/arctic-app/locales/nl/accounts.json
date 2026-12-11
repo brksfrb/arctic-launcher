@@ -19,6 +19,7 @@
   "accounts.confirm": "Bevestigen",
   "accounts.copy": "Kopiëren",
   "accounts.could_not_install_it": "Kon het niet installeren",
+  "accounts.could_not_add_name_retry": "De naam kon niet worden toegevoegd. Probeer het opnieuw.",
   "accounts.could_not_revoke_session": "De sessie op de server kon niet worden ingetrokken",
   "accounts.create_account": "Account aanmaken",
   "accounts.create_an_account_instead": "Account aanmaken",

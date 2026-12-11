@@ -19,6 +19,7 @@
   "accounts.confirm": "Підтвердити",
   "accounts.copy": "Копіювати",
   "accounts.could_not_install_it": "Не вдалося встановити",
+  "accounts.could_not_add_name_retry": "Не вдалося додати ім’я. Спробуйте ще раз.",
   "accounts.could_not_revoke_session": "Не вдалося відкликати сеанс на сервері",
   "accounts.create_account": "Створити обліковий запис",
   "accounts.create_an_account_instead": "Створити обліковий запис",
