@@ -32,6 +32,29 @@ class ServerTickWatchdogTest {
     }
 
     @Test
+    void watchdogSnapshotIsPrunedAndCompletedOnTickEnd(@TempDir Path directory) throws Exception {
+        for (int i = 0; i < 100; i++) {
+            Files.createFile(directory.resolve("freeze-20000101-placeholder-" + i + ".txt"));
+        }
+        FreezeWatchdog.Watch output = new FreezeWatchdog.Watch(Thread.currentThread(), directory.toFile());
+        ServerTickWatchdog.tickStart();
+        Path snapshot;
+        try {
+            ServerTickWatchdog.warn("A single server tick took 60.00 seconds", output);
+            try (Stream<Path> files = Files.list(directory)) {
+                Path[] remaining = files.toArray(Path[]::new);
+                assertTrue(remaining.length < 100);
+                snapshot = Stream.of(remaining).filter(p -> p.toString().endsWith("-watchdog-server.txt"))
+                        .findFirst().orElseThrow(AssertionError::new);
+            }
+            assertTrue(read(snapshot).contains("(still frozen when written)"));
+        } finally {
+            ServerTickWatchdog.tickEnd();
+        }
+        assertFalse(read(snapshot).contains("(still frozen when written)"));
+    }
+
+    @Test
     void unfinishedSnapshotSurvivesAHaltWhileFramesContinue(@TempDir Path directory) throws Exception {
         String classpath = String.join(File.pathSeparator, location(CrashDiagnostics.class),
                 location(Probe.class), location(LogManager.class), location(AbstractAppender.class));
@@ -55,6 +78,8 @@ class ServerTickWatchdogTest {
                 assertFalse(warning.contains("(still frozen when written)"), warning);
                 String finished = findSnapshot(snapshots, "server evidence: server tick took ");
                 assertTrue(finished.contains("duration: 12."), finished);
+                assertTrue(finished.contains("samples: 0 server-thread stacks"), finished);
+                assertFalse(finished.contains("== Server and client threads =="), finished);
                 assertFalse(finished.contains("(still frozen when written)"), finished);
                 String snapshot = findSnapshot(snapshots, "server evidence: server watchdog warning");
                 assertTrue(snapshot.contains("(still frozen when written)"), snapshot);

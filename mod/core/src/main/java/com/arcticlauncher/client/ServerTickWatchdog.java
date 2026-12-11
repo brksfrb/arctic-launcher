@@ -12,6 +12,8 @@ final class ServerTickWatchdog {
     private static Thread server;
     private static volatile long tick;
     private static FinishedTick finished;
+    private static FreezeWatchdog.Freeze watchdogWarning;
+    private static FreezeWatchdog.Watch warningOutput;
     private static final AtomicReference<Warning> warning = new AtomicReference<>();
 
     private ServerTickWatchdog() {}
@@ -38,6 +40,7 @@ final class ServerTickWatchdog {
     }
 
     static synchronized void tickStart() {
+        finishWarning(System.nanoTime());
         server = Thread.currentThread();
         tick = System.nanoTime();
     }
@@ -47,6 +50,15 @@ final class ServerTickWatchdog {
         long now = System.nanoTime();
         if (longTick(tick, now)) finished = new FinishedTick(server, tick, now);
         tick = 0;
+        finishWarning(now);
+    }
+
+    private static void finishWarning(long now) {
+        if (watchdogWarning == null) return;
+        watchdogWarning.end = now;
+        warningOutput.write(watchdogWarning, true);
+        watchdogWarning = null;
+        warningOutput = null;
     }
 
     static boolean longTick(long start, long now) {
@@ -75,7 +87,19 @@ final class ServerTickWatchdog {
                 .format(new java.util.Date()) + "-" + Thread.currentThread().getId() + "-watchdog-server";
         sample.serverTrigger = reason;
         captureThreads(sample, target, output.client, true);
-        output.write(sample, false);
+        synchronized (ServerTickWatchdog.class) {
+            if (active == 0 || target != server || active != tick || !target.isAlive()) {
+                sample.end = System.nanoTime();
+                output.write(sample, true);
+            } else {
+                if (watchdogWarning != null) sample.name = watchdogWarning.name;
+                if (output.write(sample, false)) {
+                    watchdogWarning = sample;
+                    warningOutput = output;
+                    output.prune();
+                }
+            }
+        }
     }
 
     static String warningReason(String message) {
@@ -137,7 +161,7 @@ final class ServerTickWatchdog {
                     freeze = null;
                 }
                 if (ended != null) {
-                    writeFinished(output, ended, null);
+                    writeFinished(output, ended);
                 }
                 Thread warned = signal != null && signal.server != null ? signal.server : target;
                 if (freeze != null) {
@@ -167,7 +191,7 @@ final class ServerTickWatchdog {
                         }
                     }
                     if (ended != null) {
-                        writeFinished(output, ended, sample);
+                        writeFinished(output, ended);
                     } else if (output.write(sample, false)) {
                         freeze = sample;
                         watchedServer = target;
@@ -192,16 +216,12 @@ final class ServerTickWatchdog {
         }
     }
 
-    private static void writeFinished(FreezeWatchdog.Watch output, FinishedTick ended,
-                                      FreezeWatchdog.Freeze sample) {
-        if (sample == null) {
-            sample = output.begin(ended.start);
-            sample.name += "-server";
-            captureThreads(sample, ended.server, output.client, false);
-        }
+    private static void writeFinished(FreezeWatchdog.Watch output, FinishedTick ended) {
+        FreezeWatchdog.Freeze sample = output.begin(ended.start, false);
+        sample.name += "-server";
         sample.end = ended.end;
-        sample.serverTrigger = String.format(java.util.Locale.ROOT, "server tick took %.2f s",
-                (ended.end - ended.start) / 1e9); // i18n-ignore
+        sample.serverTrigger = String.format(java.util.Locale.ROOT, "server tick took %.2f s", // i18n-ignore
+                (ended.end - ended.start) / 1e9);
         output.write(sample, true);
     }
 

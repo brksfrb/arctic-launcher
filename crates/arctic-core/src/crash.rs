@@ -3537,12 +3537,13 @@ pub struct ReportRun<'a> {
 /// Lines of the game log's end that are sent.
 const REPORT_LOG_LINES: usize = 150;
 const FIRST_ERROR_HEADER: &str = "---- first error ----";
+const DIAGNOSIS_HEADER: &str = "---- diagnosis ----";
 const PREVIOUS_SUMMARY_HEADER: &str = "---- previous report summary ----";
 
 fn is_report_summary(line: &str) -> bool {
     matches!(
         line.trim_end(),
-        FIRST_ERROR_HEADER | PREVIOUS_SUMMARY_HEADER
+        FIRST_ERROR_HEADER | PREVIOUS_SUMMARY_HEADER | DIAGNOSIS_HEADER
     )
 }
 /// Leave room under the server's 48 KB cap.
@@ -3907,7 +3908,7 @@ impl Report {
         }
         if let Some((diagnosis, matched)) = &diagnosis {
             priority.push_str(&format!(
-                "\n---- diagnosis ----\n{}\nmatched: {}\n",
+                "\n{DIAGNOSIS_HEADER}\n{}\nmatched: {}\n",
                 diagnosis.title,
                 scrub(matched, &own)
             ));
@@ -4526,16 +4527,14 @@ fn player_attributes_401(line: &str) -> bool {
 }
 
 fn recipe_parse_header(line: &str) -> bool {
-    let lower = line.to_ascii_lowercase();
-    lower.contains("recipe")
-        && (lower.contains("parsing error")
-            || lower.contains("failed to parse")
-            || lower.contains("could not parse")
-            || lower.contains("error parsing"))
+    log_thread_message(line).is_some_and(|(thread, message)| {
+        thread.ends_with("/ERROR") && message.starts_with("Parsing error loading recipe ")
+    })
 }
 
 fn unknown_recipe_item(line: &str) -> bool {
-    line.contains("JsonSyntaxException") && line.contains("Unknown item")
+    line.trim_start()
+        .starts_with("com.google.gson.JsonSyntaxException: Unknown item ")
 }
 
 fn log_thread_message(header: &str) -> Option<(&str, &str)> {
@@ -4558,9 +4557,14 @@ fn offline_auth_header(header: &str) -> bool {
 
 fn handled_log_record<'a>(header: &'a str, body: impl Iterator<Item = &'a str> + Clone) -> bool {
     if recipe_parse_header(header)
-        && std::iter::once(header)
-            .chain(body.clone())
-            .any(unknown_recipe_item)
+        && body
+            .clone()
+            .find(|line| !line.trim().is_empty())
+            .is_some_and(unknown_recipe_item)
+        && !body.clone().any(|line| {
+            let line = line.trim_start();
+            line.starts_with("Caused by: ") || line.starts_with("Suppressed: ")
+        })
     {
         return true;
     }
@@ -6160,6 +6164,34 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
     }
 
     #[test]
+    fn fatal_and_nested_recipe_exceptions_are_reported() {
+        let parse_error = "com.google.gson.JsonSyntaxException: Unknown item 'example:removed'";
+        let reload_error = "java.lang.IllegalStateException: reload failed";
+        let stack = "    at example.Game.reload(Game.java:12)";
+        for (header, error, expected) in [
+            (
+                "[Server thread/FATAL]: Parsing error loading recipe example:broken",
+                format!("{parse_error}\n{stack}"),
+                parse_error,
+            ),
+            (
+                "[Server thread/ERROR]: Parsing error loading recipe example:broken",
+                format!("{reload_error}\n{stack}\nCaused by: {parse_error}\n{stack}"),
+                reload_error,
+            ),
+            (
+                "[Server thread/ERROR]: Reload failed: Parsing error loading recipe example:broken",
+                format!("{reload_error}\n{stack}\nCaused by: {parse_error}\n{stack}"),
+                reload_error,
+            ),
+        ] {
+            let log = format!("{header}\n{error}");
+            assert_eq!(first_java_error(&log, None), Some(expected));
+            assert!(first_exceptions(&log).contains(expected));
+        }
+    }
+
+    #[test]
     fn report_925_prefers_the_server_watchdog_over_handled_errors() {
         let bundle = include_str!("../tests/fixtures/crash-925-server-stall.log");
         let (records, _) = bundle
@@ -6292,7 +6324,7 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
     fn importing_a_report_twice_ignores_its_preserved_summary() {
         let stale = "java.io.IOException: No space left on device";
         let original = format!(
-            "{FIRST_ERROR_HEADER}\n{stale}\n    at example.Game.old(Game.java:1)\n---- game log ----\nGame stopped"
+            "{FIRST_ERROR_HEADER}\n{stale}\n    at example.Game.old(Game.java:1)\n\n{DIAGNOSIS_HEADER}\n{DISK_FULL_TITLE}\nmatched: {stale}\n\n---- memory ----\n8192 MB total, 4096 MB free\n\nGame stopped"
         );
         let mut bundle = original;
         for _ in 0..2 {

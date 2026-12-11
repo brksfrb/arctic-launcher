@@ -248,7 +248,7 @@ public final class FreezeWatchdog {
 		}
 
 		void prune() {
-			File[] files = dir.listFiles();
+			File[] files = dir.listFiles((parent, name) -> name.startsWith("freeze-") && name.endsWith(".txt"));
 			if (files == null || files.length <= KEEP_FILES) return;
 			java.util.Arrays.sort(files, new Comparator<File>() {
 				public int compare(File a, File b) {
@@ -256,7 +256,7 @@ public final class FreezeWatchdog {
 				}
 			});
 			for (int i = 0; i < files.length - KEEP_FILES; i++) {
-				if (files[i].getName().startsWith("freeze-")) files[i].delete();
+				files[i].delete();
 			}
 		}
 	}

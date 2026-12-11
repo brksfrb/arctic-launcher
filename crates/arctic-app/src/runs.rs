@@ -332,14 +332,7 @@ fn fresh_freeze_files(game_dir: &std::path::Path, since: SystemTime) -> Vec<Stri
             (modified >= since).then(|| (modified, e.path()))
         })
         .collect();
-    // A sampler rewrite can race with the fatal appender. Keep the warning-time pair.
-    files.sort_by_key(|(modified, path)| {
-        let fatal = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.ends_with("-watchdog-server.txt"));
-        std::cmp::Reverse((fatal, *modified))
-    });
+    files.sort_by(|(a_time, a_path), (b_time, b_path)| (b_time, b_path).cmp(&(a_time, a_path)));
     let mut render = Vec::new();
     let mut server = None;
     for (_, path) in files {
@@ -1273,7 +1266,7 @@ mod tests {
     }
 
     #[test]
-    fn fatal_watchdog_pair_survives_a_later_sampler_write() {
+    fn newest_server_snapshot_wins_over_a_watchdog_warning() {
         let dir = tempfile::tempdir().unwrap();
         let freezes = dir.path().join("logs/arctic-freezes");
         std::fs::create_dir_all(&freezes).unwrap();
@@ -1295,13 +1288,17 @@ mod tests {
             .unwrap()
             .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1))
             .unwrap();
-        std::fs::write(freezes.join("freeze-sampler-server.txt"), "older pair").unwrap();
 
         let snapshots = fresh_freeze_files(dir.path(), SystemTime::UNIX_EPOCH);
         assert_eq!(snapshots.len(), 1);
         assert!(snapshots[0].contains("example.Server.atWarning"));
         assert!(snapshots[0].contains("example.Render.atWarning"));
         assert!(snapshots[0].contains("Owner \"world worker\""));
+
+        std::fs::write(freezes.join("freeze-sampler-server.txt"), "recovered pair").unwrap();
+        let snapshots = fresh_freeze_files(dir.path(), SystemTime::UNIX_EPOCH);
+        assert_eq!(snapshots.len(), 1);
+        assert!(snapshots[0].contains("recovered pair"));
     }
 
     #[test]
