@@ -31,7 +31,7 @@ import java.util.Map;
 public final class FreezeWatchdog {
 	static final long THRESHOLD_NANOS = 2_000_000_000L;
 	private static final long POLL_MS = 250;
-	private static final long REWRITE_NANOS = 3_000_000_000L;
+	static final long REWRITE_NANOS = 3_000_000_000L;
 	private static final int MAX_SAMPLES = 2000;
 	private static final int MAX_DEPTH = 60;
 	private static final int KEEP_FILES = 30;
@@ -112,7 +112,7 @@ public final class FreezeWatchdog {
 		t.start();
 	}
 
-	private static final class Watch {
+	static final class Watch {
 		final Thread client;
 		final File dir;
 		final List<GarbageCollectorMXBean> gcs = new ArrayList<GarbageCollectorMXBean>();
@@ -126,7 +126,7 @@ public final class FreezeWatchdog {
 		}
 
 		void loop() {
-			while (true) {
+			while (!CrashDiagnostics.stopped()) {
 				try {
 					Thread.sleep(POLL_MS);
 				} catch (InterruptedException e) {
@@ -144,17 +144,7 @@ public final class FreezeWatchdog {
 		}
 
 		void freeze(long beat) throws InterruptedException {
-			Freeze f = new Freeze();
-			f.uptimeStartMs = jvmUptimeMs();
-			f.beat = beat;
-			f.wallStart = System.currentTimeMillis() - (System.nanoTime() - beat) / 1_000_000L;
-			f.focused = focused;
-			f.inWorld = inWorld;
-			f.screenClass = screenClass;
-			f.gcBefore = gc();
-			f.heapBefore = heap();
-			f.activity = activity();
-			f.name = new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date(f.wallStart));
+			Freeze f = begin(beat);
 			long nextWrite = beat + REWRITE_NANOS;
 			boolean all = true;
 			long lastSample = 0;
@@ -203,6 +193,28 @@ public final class FreezeWatchdog {
 			}
 		}
 
+		Freeze begin(long beat) {
+			return begin(beat, true);
+		}
+
+		Freeze begin(long beat, boolean includeContext) {
+			Freeze f = new Freeze();
+			long elapsedMs = (System.nanoTime() - beat) / 1_000_000L;
+			f.uptimeStartMs = Math.max(0, jvmUptimeMs() - elapsedMs);
+			f.beat = beat;
+			f.wallStart = System.currentTimeMillis() - elapsedMs;
+			f.focused = focused;
+			f.inWorld = inWorld;
+			f.screenClass = screenClass;
+			if (includeContext) {
+				f.gcBefore = gc();
+				f.heapBefore = heap();
+				f.activity = activity();
+			}
+			f.name = new SimpleDateFormat("yyyyMMdd-HHmmss-SSS").format(new Date(f.wallStart));
+			return f;
+		}
+
 		long[] gc() {
 			long count = 0, ms = 0;
 			for (GarbageCollectorMXBean g : gcs) {
@@ -221,19 +233,22 @@ public final class FreezeWatchdog {
 			}
 		}
 
-		void write(Freeze f, boolean last) {
+		boolean write(Freeze f, boolean last) {
 			try {
 				File out = new File(dir, "freeze-" + f.name + ".txt");
-				if (!dir.isDirectory() && !dir.mkdirs()) return;
+				Files.createDirectories(dir.toPath());
 				File tmp = new File(dir, "freeze-" + f.name + ".tmp");
 				Files.write(tmp.toPath(), f.render(last, System.nanoTime()).getBytes(StandardCharsets.UTF_8));
 				Files.move(tmp.toPath(), out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 				if (last) prune();
-			} catch (Exception ignored) { }
+				return true;
+			} catch (Exception ignored) {
+				return false;
+			}
 		}
 
 		void prune() {
-			File[] files = dir.listFiles();
+			File[] files = dir.listFiles((parent, name) -> name.startsWith("freeze-") && name.endsWith(".txt"));
 			if (files == null || files.length <= KEEP_FILES) return;
 			java.util.Arrays.sort(files, new Comparator<File>() {
 				public int compare(File a, File b) {
@@ -241,7 +256,7 @@ public final class FreezeWatchdog {
 				}
 			});
 			for (int i = 0; i < files.length - KEEP_FILES; i++) {
-				if (files[i].getName().startsWith("freeze-")) files[i].delete();
+				files[i].delete();
 			}
 		}
 	}
@@ -280,6 +295,23 @@ public final class FreezeWatchdog {
 		return sb.toString();
 	}
 
+	/** Read only the sampled thread's lock details on the fatal logging path. */
+	static String waitedOn(long id) {
+		try {
+			ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(id, 0);
+			if (info == null) return "  Sampled thread exited before lock capture.\n"; // i18n-ignore
+			if (info.getLockInfo() == null) return "  No waited-on lock reported by JVM.\n"; // i18n-ignore
+			StringBuilder text = new StringBuilder("  Waiting on ").append(info.getLockInfo()).append('\n'); // i18n-ignore
+			if (info.getLockOwnerId() >= 0) {
+				text.append("  Owner \"").append(info.getLockOwnerName()).append("\" id=") // i18n-ignore
+						.append(info.getLockOwnerId()).append('\n');
+			}
+			return text.toString();
+		} catch (Throwable unavailable) {
+			return "  Lock diagnostics unavailable.\n"; // i18n-ignore
+		}
+	}
+
 	/** Best effort: unsupported management features must never prevent the freeze file. */
 	static String blockedOn(long clientId) {
 		try {
@@ -295,9 +327,9 @@ public final class FreezeWatchdog {
 		try {
 			ThreadInfo client = threadInfo(bean, new long[] {clientId}, sb)[0];
 			if (client == null) {
-				sb.append("  Client thread exited before lock capture.\n"); // i18n-ignore: diagnostics
+				sb.append("  Sampled thread exited before lock capture.\n"); // i18n-ignore: diagnostics
 			} else {
-				sb.append("  Client "); // i18n-ignore: diagnostics
+				sb.append("  Sampled "); // i18n-ignore: diagnostics
 				threadLabel(sb, client);
 				if (client.getLockInfo() != null) {
 					sb.append("  Waiting on ").append(client.getLockInfo()).append('\n'); // i18n-ignore: diagnostics
@@ -409,6 +441,7 @@ public final class FreezeWatchdog {
 		long[] gcBefore, gcAfter;
 		MemoryUsage heapBefore, heapAfter;
 		String activity = "", others = "", name = "", blocked = "", screenClass = "unknown";
+		String serverTrigger = "", pairedThreads = "";
 		int samples;
 		long maxSampleNanos, maxGapNanos, stallNanos, uptimeStartMs;
 		final Map<String, Integer> stacks = new LinkedHashMap<String, Integer>();
@@ -419,6 +452,7 @@ public final class FreezeWatchdog {
 		Thread.State lastState = Thread.State.RUNNABLE;
 
 		void add(StackTraceElement[] stack, Thread.State state) {
+			if (samples >= MAX_SAMPLES) return;
 			samples++;
 			lastState = state;
 			StringBuilder sb = new StringBuilder();
@@ -486,11 +520,13 @@ public final class FreezeWatchdog {
 		String summary() {
 			String top = best(tops);
 			String arctic = best(arcticFrames);
-			StringBuilder sb = new StringBuilder(String.format(java.util.Locale.ROOT, "Arctic: game froze for %.1fs", seconds(System.nanoTime()))); // i18n-ignore
+			String subject = serverTrigger.isEmpty() ? "game froze" : "server tick stall"; // i18n-ignore
+			StringBuilder sb = new StringBuilder(String.format(java.util.Locale.ROOT, "Arctic: %s for %.1fs", subject, seconds(System.nanoTime()))); // i18n-ignore
 			if (wholeJvmStalled(System.nanoTime())) {
 				// Whatever the client thread was running was only waiting with everything else.
 				sb.append(", whole game paused (JVM-wide stall)"); // i18n-ignore
-				if (top != null) sb.append("; client thread last seen in ").append(top); // i18n-ignore
+				if (top != null) sb.append(serverTrigger.isEmpty() ? "; client thread last seen in " // i18n-ignore
+						: "; server thread last seen in ").append(top); // i18n-ignore // i18n-ignore
 			} else {
 				sb.append(top == null ? ", no stack captured" : ", mostly in " + top); // i18n-ignore
 				if (arctic != null && !arctic.equals(top)) sb.append(" (Arctic code: ").append(arctic).append(')');
@@ -517,7 +553,10 @@ public final class FreezeWatchdog {
 			sb.append("context: window ").append(focused ? "focused" : "NOT focused/minimized").append(", ") // i18n-ignore
 					.append(inWorld ? "in a world" : "no world (menu/loading screen)") // i18n-ignore: diagnostics
 					.append(", screen: ").append(screenClass).append('\n'); // i18n-ignore
-			sb.append("samples: ").append(samples).append(" client-thread stacks, one per ~500 ms; thread state at last sample ").append(lastState).append('\n'); // i18n-ignore
+			if (!serverTrigger.isEmpty()) sb.append("server evidence: ").append(serverTrigger).append('\n'); // i18n-ignore
+			sb.append("samples: ").append(samples)
+					.append(serverTrigger.isEmpty() ? " client-thread stacks, one per ~500 ms" : " server-thread stacks") // i18n-ignore
+					.append("; thread state at last sample ").append(lastState).append('\n'); // i18n-ignore
 			sb.append(String.format(l, "sampler: slowest getStackTrace %.0f ms, largest gap between samples %.0f ms%s%n", maxSampleNanos / 1e6, maxGapNanos / 1e6, // i18n-ignore
 					maxSampleNanos > 400_000_000L || maxGapNanos > 900_000_000L ? "  <- the whole JVM stalled (GC / safepoint / OS)" : "")); // i18n-ignore
 			if (wholeJvmStalled(now)) {
@@ -531,6 +570,7 @@ public final class FreezeWatchdog {
 				if (heapAfter != null) sb.append(String.format(l, ", %d MB at end", heapAfter.getUsed() >> 20)); // i18n-ignore
 				sb.append('\n');
 			}
+			if (!pairedThreads.isEmpty()) sb.append("\n== Server and client threads ==\n").append(pairedThreads); // i18n-ignore
 			sb.append("\n== Blocked on ==\n").append(blocked); // i18n-ignore: diagnostics
 			sb.append("\n== Where the time went (frames present in the most samples) ==\n");
 			List<Map.Entry<String, Integer>> top = sorted(frames);
@@ -544,14 +584,15 @@ public final class FreezeWatchdog {
 			for (int i = 0; i < top.size() && i < 12; i++) {
 				sb.append(String.format(l, "  %3d%%  %s%n", top.get(i).getValue() * 100 / Math.max(1, samples), top.get(i).getKey()));
 			}
-			sb.append("\n== Distinct client-thread stacks (count of samples) ==\n");
+			sb.append(serverTrigger.isEmpty() ? "\n== Distinct client-thread stacks (count of samples) ==\n"
+					: "\n== Distinct server-thread stacks (count of samples) ==\n");
 			int n = 0;
 			for (Map.Entry<String, Integer> e : sorted(stacks)) {
 				sb.append("\n[").append(e.getValue()).append("x] stack ").append(++n).append('\n').append(e.getKey());
 			}
 			sb.append("\n== Recent Arctic feature activity before the freeze (oldest first) ==\n");
 			sb.append(activity.isEmpty() ? "  (none recorded)\n" : activity); // i18n-ignore
-			sb.append("\n== All other threads (captured once, at the first sample) ==\n").append(others);
+			if (!others.isEmpty()) sb.append("\n== All other threads (captured once, at the first sample) ==\n").append(others);
 			return sb.toString();
 		}
 

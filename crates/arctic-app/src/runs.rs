@@ -145,7 +145,7 @@ impl Run {
             lines.extend(own_log.iter().map(String::as_str));
         }
         // Keep both bounded snapshots and the fatal hang summary within the report's 8 KB log tail.
-        // Newest last, so its client stacks have priority if the report's budget changes.
+        // Put the newest render snapshot last so its stacks have priority in the report tail.
         // Before the freezes, so their summaries stay last. Pauses of the whole JVM: shows whether a freeze was a long safepoint or GC pause.
         if !freezes.is_empty() {
             lines.extend(gc_log.iter().map(String::as_str));
@@ -332,17 +332,37 @@ fn fresh_freeze_files(game_dir: &std::path::Path, since: SystemTime) -> Vec<Stri
             (modified >= since).then(|| (modified, e.path()))
         })
         .collect();
-    files.sort_by_key(|a| std::cmp::Reverse(a.0));
-    files
-        .into_iter()
-        .take(2)
-        .filter_map(|(_, path)| {
-            let text = std::fs::read_to_string(&path).ok()?;
-            let name = path.file_name()?.to_string_lossy().into_owned();
-            let head = freeze_snapshot(&text);
-            Some(format!("---- logs/arctic-freezes/{name} ----\n{head}"))
-        })
-        .collect()
+    files.sort_by(|(a_time, a_path), (b_time, b_path)| (b_time, b_path).cmp(&(a_time, a_path)));
+    let mut render = Vec::new();
+    let mut server = None;
+    for (_, path) in files {
+        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let is_server = name.ends_with("-server.txt");
+        if (is_server && server.is_some()) || (!is_server && render.len() == 2) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let head = freeze_snapshot(&text);
+        let snapshot = format!("---- logs/arctic-freezes/{name} ----\n{head}");
+        if is_server {
+            server = Some(snapshot);
+        } else {
+            render.push(snapshot);
+        }
+        if render.len() == 2 && server.is_some() {
+            break;
+        }
+    }
+    // Keep the newest render capture first, with one slot for the latest server capture.
+    if let Some(server) = server {
+        render.truncate(1);
+        render.push(server);
+    }
+    render
 }
 
 /// The end of this run's GC/safepoint log, small enough to share the report's log tail.
@@ -364,6 +384,26 @@ fn freeze_snapshot(text: &str) -> String {
     let budget = LIMIT - TRUNCATED.len();
     let header_end = text.find("\n== ").unwrap_or(text.len());
     let (header, body) = text.split_at(header_end);
+    if let Some((_, paired)) = freeze_section(body, "\n== Server and client threads ==")
+        && let Some(client_start) = paired
+            .match_indices("\nthread \"")
+            .nth(1)
+            .map(|(i, _)| i + 1)
+    {
+        let mut snapshot = String::with_capacity(LIMIT);
+        append_snapshot_part(&mut snapshot, header, 700);
+        let (server, client) = paired.split_at(client_start);
+        let thread_budget = (budget - snapshot.len()) / 3;
+        let server_limit = snapshot.len() + thread_budget;
+        append_snapshot_lines(&mut snapshot, server, server_limit);
+        let client_limit = snapshot.len() + thread_budget;
+        append_snapshot_lines(&mut snapshot, client, client_limit);
+        if let Some((_, locks)) = freeze_section(body, "\n== Blocked on ==") {
+            append_snapshot_lines(&mut snapshot, locks, budget);
+        }
+        snapshot.push_str(TRUNCATED);
+        return snapshot;
+    }
     let blocked = freeze_section(body, "\n== Blocked on ==");
     let mut snapshot = String::with_capacity(LIMIT);
     // Keep both in full whenever they fit; reserve lock evidence for oversized headers/stacks.
@@ -502,8 +542,15 @@ fn append_snapshot_part(snapshot: &mut String, part: &str, limit: usize) {
 }
 
 /// An unfinished snapshot is a lower bound on the hang, not its final duration.
-/// Only call this for the newest freeze: a later recovered freeze rules out an older one at exit.
+/// Use the newest render freeze. A later recovered render freeze supersedes an older one.
 fn freeze_at_exit(text: &str) -> Option<String> {
+    // Server snapshots already describe their subject and duration in the header.
+    if text
+        .lines()
+        .any(|line| line.starts_with("server evidence: "))
+    {
+        return None;
+    }
     let duration = text.lines().find_map(|line| {
         line.strip_prefix("duration: ")?
             .strip_suffix(" (still frozen when written)")
@@ -1203,6 +1250,60 @@ impl Tasks {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn server_snapshot_keeps_both_thread_stacks_and_lock_details() {
+        let server = "    at example.Server.run(Server.java:42)\n".repeat(100);
+        let client = "    at example.Client.draw(Client.java:9)\n".repeat(100);
+        let snapshot = format!(
+            "Arctic: server tick stall for 12.0s\nduration: 12.00s (still frozen when written)\n\
+             server evidence: server tick exceeded 10 seconds\n\n\
+             == Server and client threads ==\nthread \"Server thread\" BLOCKED\n{server}\
+             thread \"Render thread\" RUNNABLE\n{client}\n== Blocked on ==\n  Owner \"world worker\"\n"
+        );
+        let bounded = freeze_snapshot(&snapshot);
+        assert!(bounded.len() <= 3 * 1024);
+        assert!(bounded.contains("example.Server.run"));
+        assert!(bounded.contains("example.Client.draw"));
+        assert!(bounded.contains("Owner \"world worker\""));
+        assert!(freeze_at_exit(&bounded).is_none());
+    }
+
+    #[test]
+    fn newest_server_snapshot_wins_over_a_watchdog_warning() {
+        let dir = tempfile::tempdir().unwrap();
+        let freezes = dir.path().join("logs/arctic-freezes");
+        std::fs::create_dir_all(&freezes).unwrap();
+        let server = "    at example.Server.atWarning(Server.java:42)\n".repeat(100);
+        let render = "    at example.Render.atWarning(Render.java:9)\n".repeat(100);
+        let fatal = freezes.join("freeze-fatal-watchdog-server.txt");
+        std::fs::write(
+            &fatal,
+            format!(
+                "server evidence: server watchdog warning\n\n== Server and client threads ==\n\
+                 thread \"Server thread\" BLOCKED\n{server}thread \"Render thread\" RUNNABLE\n{render}\
+                 \n== Blocked on ==\n  Owner \"world worker\"\n"
+            ),
+        )
+        .unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(fatal)
+            .unwrap()
+            .set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1))
+            .unwrap();
+
+        let snapshots = fresh_freeze_files(dir.path(), SystemTime::UNIX_EPOCH);
+        assert_eq!(snapshots.len(), 1);
+        assert!(snapshots[0].contains("example.Server.atWarning"));
+        assert!(snapshots[0].contains("example.Render.atWarning"));
+        assert!(snapshots[0].contains("Owner \"world worker\""));
+
+        std::fs::write(freezes.join("freeze-sampler-server.txt"), "recovered pair").unwrap();
+        let snapshots = fresh_freeze_files(dir.path(), SystemTime::UNIX_EPOCH);
+        assert_eq!(snapshots.len(), 1);
+        assert!(snapshots[0].contains("recovered pair"));
+    }
 
     #[test]
     fn unreadable_game_log_keeps_the_process_output_available() {
@@ -1909,6 +2010,25 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
             UNFINISHED_FREEZE,
         )
         .unwrap();
+        let render = freezes.join("freeze-20261113-120000.txt");
+        std::fs::File::options()
+            .write(true)
+            .open(render)
+            .unwrap()
+            .set_times(
+                std::fs::FileTimes::new().set_modified(SystemTime::now() - Duration::from_secs(30)),
+            )
+            .unwrap();
+        for name in [
+            "freeze-20261113-120010-server.txt",
+            "freeze-20261113-120020-server.txt",
+        ] {
+            std::fs::write(
+                freezes.join(name),
+                "duration: 0.00s\nserver evidence: server fell behind",
+            )
+            .unwrap();
+        }
         let mut runs = Runs::default();
         let id = runs.start("pack", "1.21.11", "Pack".into(), dir.path().into());
         let run = runs.get_mut(id).unwrap();
@@ -1934,6 +2054,13 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
         assert!(report.log.contains("0xCFFFFFFF"));
         assert!(run.exit_diagnosis(Some(0), false).is_none());
         assert!(run.exit_diagnosis(Some(-805306369), true).is_none());
+
+        for name in [
+            "freeze-20261113-120010-server.txt",
+            "freeze-20261113-120020-server.txt",
+        ] {
+            std::fs::remove_file(freezes.join(name)).unwrap();
+        }
 
         // Two large snapshots and a verbose on-disk log must retain the fatal stack and summary
         // within Report's byte limit, including when truncation lands inside a UTF-8 character.
