@@ -88,7 +88,8 @@ class Jar:
         chain = [cls]
         for _ in range(MAX_SUPERS):
             head = self.members(chain[-1]).split("{", 1)[0]
-            m = re.search(r"\bextends ([\w.$]+)", head)
+            # A type parameter bound can precede the superclass (e.g. <R extends Runnable>).
+            m = re.search(r"\b(?:class|interface) [\w.$]+(?:<.*>)? extends ([\w.$]+)", head)
             if not m or not m.group(1).startswith(("net.minecraft", "com.mojang")):
                 break
             chain.append(m.group(1))

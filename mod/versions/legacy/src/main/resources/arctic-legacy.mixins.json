@@ -27,6 +27,7 @@
 		"LanguageButtonMixin",
 		"TitleScreenMixin",
 		"TitleKeyMixin",
+		"CapsLockScreenMixin",
 		"WindowSizeMixin",
 <% if (!forge) { %>		"ClientBrandMixin",
 <% } %>		"DebugHudMixin",

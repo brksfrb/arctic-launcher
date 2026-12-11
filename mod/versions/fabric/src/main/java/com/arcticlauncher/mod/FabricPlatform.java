@@ -337,7 +337,8 @@ final class FabricPlatform implements Platform {
 
 	@Override
 	public boolean isKeyDown(String key) {
-		return Compat.keyDown(key);
+		return !(com.arcticlauncher.client.CapsLock.KEY.equals(key) && CapsLockInput.blocksShortcut())
+				&& Compat.keyDown(key);
 	}
 
 	@Override

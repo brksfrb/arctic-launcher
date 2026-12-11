@@ -1,50 +1,32 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+//#if MC >= 26.2
+import com.arcticlauncher.client.CapsLock;
+//#endif
+import com.arcticlauncher.client.CapsLock.Context;
+import com.arcticlauncher.client.WindowsCapsLock;
+import com.arcticlauncher.mod.CapsLockInput;
 import com.arcticlauncher.mod.Compat;
 import com.arcticlauncher.mod.Input;
 import com.arcticlauncher.mod.PageScreen;
-import net.minecraft.client.gui.components.EditBox;
-//#if MC >= 1.19.3
-import net.minecraft.client.gui.components.MultiLineEditBox;
-//#endif
-//#if MC >= 1.14
-import net.minecraft.client.gui.components.events.ContainerEventHandler;
-//#endif
-import net.minecraft.client.gui.components.events.GuiEventListener;
-import net.minecraft.client.gui.screens.ChatScreen;
-import net.minecraft.client.gui.screens.DirectJoinServerScreen;
-//#if MC >= 1.21.9
-import net.minecraft.client.gui.screens.ManageServerScreen;
+import com.arcticlauncher.mod.compat.KeyCodes;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+//#if MC >= 26.2
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
 //#else
-import net.minecraft.client.gui.screens.EditServerScreen;
+import net.minecraft.client.KeyMapping;
+import org.spongepowered.asm.mixin.injection.Slice;
 //#endif
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.AbstractCommandBlockEditScreen;
-import net.minecraft.client.gui.screens.inventory.StructureBlockEditScreen;
-//#if MC >= 1.14
-import net.minecraft.client.gui.screens.inventory.JigsawBlockEditScreen;
-//#endif
-import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
-import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
-import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
-import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
-//#if MC < 1.21.2
-import net.minecraft.client.gui.screens.recipebook.RecipeUpdateListener;
-//#endif
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-//#if MC >= 1.19.3
-import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
-//#else
-import net.minecraft.client.gui.screens.inventory.SignEditScreen;
-//#endif
-import net.minecraft.client.gui.screens.inventory.BookEditScreen;
 //#if MC >= 1.21
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 //#else
 import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
 //#endif
-import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyboardHandler;
 //#if MC >= 1.21.9
 import net.minecraft.client.input.KeyEvent;
@@ -64,7 +46,12 @@ abstract class KeyboardHandlerMixin {
 	//#if MC >= 1.21.9
 	@Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
 	private void arctic$key(long window, int action, KeyEvent event, CallbackInfo ci) {
-		if (container(event.key(), action) || handled(event.key(), action)) {
+		//#if MC >= 26.3
+		boolean ctrl = (event.modifiers() & org.lwjgl.sdl.SDLKeycode.SDL_KMOD_CTRL) != 0;
+		//#else
+		boolean ctrl = (event.modifiers() & org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL) != 0;
+		//#endif
+		if (handleKey(event.key(), action, ctrl)) {
 			ci.cancel();
 		}
 	}
@@ -72,14 +59,14 @@ abstract class KeyboardHandlerMixin {
 	/** Typing into Inventory Search. */
 	@Inject(method = "charTyped", at = @At("HEAD"), cancellable = true)
 	private void arctic$char(long window, net.minecraft.client.input.CharacterEvent event, CallbackInfo ci) {
-		if (containerShortcuts(Compat.screen()) && ArcticClient.containerChar(event.codepoint())) {
+		if (CapsLockInput.containerShortcuts(Compat.screen()) && ArcticClient.containerChar(event.codepoint())) {
 			ci.cancel();
 		}
 	}
 	//#else
 	@Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
 	private void arctic$key(long window, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
-		if (container(key, action) || handled(key, action)) {
+		if (handleKey(key, action, (modifiers & org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL) != 0)) {
 			ci.cancel();
 		}
 	}
@@ -87,123 +74,101 @@ abstract class KeyboardHandlerMixin {
 	/** Typing into Inventory Search. */
 	@Inject(method = "charTyped", at = @At("HEAD"), cancellable = true)
 	private void arctic$char(long window, int codePoint, int modifiers, CallbackInfo ci) {
-		if (containerShortcuts(Compat.screen()) && ArcticClient.containerChar(codePoint)) {
+		if (CapsLockInput.containerShortcuts(Compat.screen()) && ArcticClient.containerChar(codePoint)) {
 			ci.cancel();
 		}
 	}
 	//#endif
 
+	// Keep vanilla's screen dispatch, including cancellable loader events.
+	//#if MC >= 26.2
+	@WrapOperation(method = "keyPress", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/Minecraft;handleGlobalKeyPress(Lcom/mojang/blaze3d/platform/InputConstants$Key;Z)Z"))
+	private boolean arctic$globalShortcut(Minecraft game, InputConstants.Key key, boolean ctrl, Operation<Boolean> original) {
+		return !(CapsLock.KEY.equals(key.getName()) && capturing()) && original.call(game, key, ctrl);
+	}
+	//#else
+	//#if MC >= 1.21.9
+	private static final String MATCHES = "Lnet/minecraft/client/KeyMapping;matches(Lnet/minecraft/client/input/KeyEvent;)Z";
+	//#else
+	private static final String MATCHES = "Lnet/minecraft/client/KeyMapping;matches(II)Z";
+	//#endif
+	@WrapOperation(method = "keyPress", at = {
+			@At(value = "INVOKE", target = MATCHES, ordinal = 0, slice = "fullscreen"),
+			@At(value = "INVOKE", target = MATCHES, ordinal = 0, slice = "screenshot")},
+			slice = {
+					@Slice(id = "fullscreen", from = @At(value = "FIELD", target = "Lnet/minecraft/client/Options;keyFullscreen:Lnet/minecraft/client/KeyMapping;")),
+					@Slice(id = "screenshot", from = @At(value = "FIELD", target = "Lnet/minecraft/client/Options;keyScreenshot:Lnet/minecraft/client/KeyMapping;"))})
+	//#if MC >= 1.21.9
+	private boolean arctic$globalShortcut(KeyMapping binding, KeyEvent event, Operation<Boolean> original) {
+		return !(event.key() == KeyCodes.CAPS_LOCK && capturing()) && original.call(binding, event);
+	}
+	//#else
+	private boolean arctic$globalShortcut(KeyMapping binding, int key, int scancode, Operation<Boolean> original) {
+		return !(key == KeyCodes.CAPS_LOCK && capturing()) && original.call(binding, key, scancode);
+	}
+	//#endif
+	//#endif
+
+	@Inject(method = {"keyPress", "charTyped"}, at = @At("RETURN"))
+	private void arctic$inputContext(CallbackInfo ci) {
+		CapsLockInput.refresh();
+	}
+
+	private static boolean capturing() {
+		return CapsLockInput.context(Compat.screen()) == Context.REBIND;
+	}
+
+	private static boolean handleKey(int key, int action, boolean ctrl) {
+		if (key == KeyCodes.CAPS_LOCK && action != KeyCodes.RELEASE) {
+			Context context = CapsLockInput.inputContext(Compat.screen());
+			if (action == KeyCodes.PRESS) {
+				WindowsCapsLock.pressProcessed(context);
+			}
+			if (!CapsLockInput.focused()) {
+				return true;
+			}
+			if (context != Context.SHORTCUTS) {
+				// Text entry uses the OS toggle. A capture press takes the normal screen path.
+				return context == Context.TEXT || action != KeyCodes.PRESS;
+			}
+		}
+		boolean used = container(key, action, ctrl) || handled(key, action);
+		boolean searchKey = key == KeyCodes.F && action == KeyCodes.PRESS;
+		if (used || searchKey) {
+			CapsLockInput.refresh();
+		}
+		if (searchKey) {
+			WindowsCapsLock.searchKeyProcessed();
+		}
+		return used;
+	}
+
 	/** Inventory Search's keys in a chest or inventory screen. */
-	private static boolean container(int key, int action) {
-		if (!containerShortcuts(Compat.screen())) {
+	private static boolean container(int key, int action, boolean ctrl) {
+		if (!CapsLockInput.containerShortcuts(Compat.screen())) {
 			return false;
 		}
-		boolean used = ArcticClient.containerKey(Input.key(key), action);
-		if (!used && action == com.arcticlauncher.mod.compat.KeyCodes.PRESS) {
+		boolean used = ArcticClient.containerKey(Input.key(key), action, ctrl);
+		if (!used && action == KeyCodes.PRESS) {
 			// Client Sort's key.
 			ArcticClient.containerSort();
 		}
 		return used;
 	}
 
-	/** Some container text boxes track their own focus outside the screen's focus chain. */
-	private static boolean containerShortcuts(Screen screen) {
-		if (!(screen instanceof AbstractContainerScreen) || textBox(screen.getFocused())) {
-			return false;
-		}
-		if (screen instanceof CreativeSearchAccess && editing(((CreativeSearchAccess) screen).arctic$searchBox())) {
-			return false;
-		}
-		if (screen instanceof AnvilNameAccess && editing(((AnvilNameAccess) screen).arctic$nameBox())) {
-			return false;
-		}
-		//#if MC >= 1.21.2
-		RecipeBookComponent<?> book = screen instanceof RecipeBookScreenAccess
-				? ((RecipeBookScreenAccess) screen).arctic$recipeBook() : null;
-		//#else
-		RecipeBookComponent book = screen instanceof RecipeUpdateListener
-				? ((RecipeUpdateListener) screen).getRecipeBookComponent() : null;
-		//#endif
-		return !(book instanceof RecipeBookSearchAccess) || !book.isVisible()
-				|| !editing(((RecipeBookSearchAccess) book).arctic$searchBox());
-	}
-
-	private static boolean editing(EditBox box) {
-		//#if MC >= 1.14
-		return box != null && box.isVisible() && box.isFocused();
-		//#else
-		// In 1.13, keyPressed and charTyped both check method m() (isEditable in our mappings).
-		// The mouse focus setter writes the same field p. Field n controls the border.
-		return box != null && box.isVisible() && box.isEditable();
-		//#endif
-	}
-
 	private static boolean handled(int key, int action) {
-		if (action != com.arcticlauncher.mod.compat.KeyCodes.PRESS) {
+		if (action != KeyCodes.PRESS) {
 			return false;
 		}
 		Screen screen = Compat.screen();
 		if (screen == null) {
 			return ArcticClient.keyPressed(Input.key(key));
 		}
-		if (screen instanceof PageScreen || typing(screen)) {
+		if (screen instanceof PageScreen || screen instanceof AbstractContainerScreen
+				|| screen instanceof KeyBindsScreen || CapsLockInput.context(screen) == Context.TEXT) {
 			return false;
 		}
 		return ArcticClient.screenKeyPressed(Input.key(key));
-	}
-
-	/**
-	 * Screens that own text input or key capture, including editors that manage text focus
-	 * independently of Screen.getFocused(). Other screens use the nested focus chain.
-	 */
-	private static boolean typing(Screen screen) {
-		if (screen instanceof ChatScreen || screen instanceof BookEditScreen || screen instanceof KeyBindsScreen
-				|| screen instanceof AbstractContainerScreen
-				|| screen instanceof DirectJoinServerScreen || screen instanceof CreateWorldScreen || screen instanceof EditWorldScreen
-				|| screen instanceof SelectWorldScreen
-				|| screen instanceof AbstractCommandBlockEditScreen || screen instanceof StructureBlockEditScreen
-				//#if MC >= 1.14
-				|| screen instanceof JigsawBlockEditScreen
-				//#endif
-				//#if MC >= 1.21.9
-				|| screen instanceof ManageServerScreen
-				//#else
-				|| screen instanceof EditServerScreen
-				//#endif
-				//#if MC >= 1.19.3
-				|| screen instanceof AbstractSignEditScreen
-				//#else
-				|| screen instanceof SignEditScreen
-				//#endif
-		) {
-			return true;
-		}
-		return textBox(screen.getFocused());
-	}
-
-	/** The focused element is a text box, or a container whose own focus is (checked down the chain). */
-	private static boolean textBox(GuiEventListener focused) {
-		//#if MC >= 1.14
-		for (int depth = 0; focused != null && depth < 16; depth++) {
-			if (isTextBox(focused)) {
-				return true;
-			}
-			if (!(focused instanceof ContainerEventHandler)) {
-				return false;
-			}
-			focused = ((ContainerEventHandler) focused).getFocused();
-		}
-		return false;
-		//#else
-		return isTextBox(focused);
-		//#endif
-	}
-
-	private static boolean isTextBox(GuiEventListener l) {
-		//#if MC >= 1.19.3
-		return l instanceof EditBox || l instanceof MultiLineEditBox;
-		//#else
-		return l instanceof EditBox;
-		//#endif
 	}
 }
