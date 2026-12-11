@@ -5,10 +5,16 @@ import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.WString;
 import com.sun.jna.win32.StdCallLibrary;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /** Suppress the physical input before Windows changes its lock state. */
 final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
+	private static final Logger LOG = Logger.getLogger(JnaWindowsCapsLock.class.getName());
+	private static final int MAX_HOOK_FAILURES = 3;
+	private static final long RETRY_DELAY = TimeUnit.SECONDS.toNanos(1);
 	private static final int WH_KEYBOARD_LL = 13;
 	private static final int VK_CAPITAL = 0x14;
 	private static final int WM_KEYDOWN = 0x100;
@@ -30,9 +36,16 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 	private final WindowsCapsLock.Delivery delivery = new WindowsCapsLock.Delivery();
 	private Pointer window;
 	private Consumer<Boolean> sdlCapsLock;
+	private Runnable discardQueuedPresses;
 	private boolean suppress;
+	private boolean hasFocus;
+	private boolean sentPress;
+	private long focusLostAt = -1;
 	private Hook hook;
-	// The hook reads this immutable snapshot and owns the physical press until its release.
+	private int hookFailures;
+	private long retryAt;
+	private volatile int focusGeneration;
+	// The hook reads this snapshot. Only the window thread changes the active target.
 	private volatile Target target;
 
 	static WindowsCapsLock.Backend create() {
@@ -46,24 +59,33 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 	}
 
 	@Override
-	public void update(long hwnd, boolean suppress, Consumer<Boolean> sdlCapsLock) {
+	public void update(long hwnd, boolean suppress, Consumer<Boolean> sdlCapsLock, Runnable discardQueuedPresses) {
+		if (hook != null && hook.status == HookStatus.EXITED) {
+			hook = null;
+			invalidate();
+			recordHookFailure();
+		}
 		if (window != null && Pointer.nativeValue(window) != hwnd) {
 			stopHook();
-			invalidate();
+			loseFocus();
 			controls.RemoveWindowSubclass(window, windowProc, null);
 			window = null;
 		}
-		if (hwnd == 0) {
+		if (hwnd == 0 || hook == null && !canStartHook()) {
 			return;
 		}
 		if (window == null) {
 			Pointer handle = Pointer.createConstant(hwnd);
 			if (controls.SetWindowSubclass(handle, windowProc, null, null) == 0) {
+				LOG.warning("Caps Lock window subclass installation failed");
+				recordHookFailure();
 				return;
 			}
 			window = handle;
+			hasFocus = handle.equals(user.GetFocus());
 		}
 		this.sdlCapsLock = sdlCapsLock;
+		this.discardQueuedPresses = discardQueuedPresses;
 		this.suppress = suppress;
 		Target current = target;
 		if (current != null && (!suppress || hook.failedRelease == current)) {
@@ -76,10 +98,37 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 		publishTarget();
 	}
 
-	private void publishTarget() {
-		if (target == null && suppress && window.equals(user.GetFocus())) {
-			target = new Target(window, delivery.generation(), sdlCapsLock != null);
+	private boolean canStartHook() {
+		return hookFailures < MAX_HOOK_FAILURES && (hookFailures == 0 || System.nanoTime() - retryAt >= 0);
+	}
+
+	private void recordHookFailure() {
+		hookFailures++;
+		retryAt = System.nanoTime() + RETRY_DELAY;
+		if (hookFailures == MAX_HOOK_FAILURES) {
+			LOG.warning("Caps Lock hook retry limit reached");
 		}
+	}
+
+	private void publishTarget() {
+		if (target == null && suppress && hook != null && hook.status != HookStatus.EXITED && windowFocused()) {
+			target = new Target(window, delivery.generation(), focusGeneration, sdlCapsLock != null);
+		}
+	}
+
+	@Override
+	public boolean windowFocused() {
+		return window == null || hasFocus && focused(window);
+	}
+
+	@Override
+	public boolean legacyPressCurrent(long eventNanos) {
+		return windowFocused() && (focusLostAt < 0
+				|| WindowsCapsLock.postedAfterFocusLoss(eventNanos, focusLostAt, kernel.GetTickCount64()));
+	}
+
+	private boolean focused(Pointer hwnd) {
+		return hwnd.equals(user.GetFocus()) && hwnd.equals(user.GetForegroundWindow());
 	}
 
 	private void stopHook() {
@@ -94,27 +143,49 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 		release(delivery.invalidate());
 	}
 
+	private void loseFocus() {
+		hasFocus = false;
+		focusGeneration++;
+		invalidate();
+		discardSentPresses();
+	}
+
+	private void discardSentPresses() {
+		if (sentPress) {
+			sentPress = false;
+			focusLostAt = kernel.GetTickCount64();
+			if (discardQueuedPresses != null) {
+				discardQueuedPresses.run();
+			}
+		}
+	}
+
 	private Pointer windowMessage(Pointer hwnd, int message, Pointer wParam, Pointer lParam, Pointer id, Pointer data) {
 		if (message == inputMessage) {
 			int generation = (int) Pointer.nativeValue(wParam);
 			int flags = (int) Pointer.nativeValue(lParam);
 			if (flags < 0) {
 				release(delivery.release(generation));
-			} else if (target != null && delivery.press(generation,
-					hwnd.equals(user.GetFocus()) && hwnd.equals(user.GetForegroundWindow()), flags)) {
+			} else if (target != null && hook.status == HookStatus.INSTALLED
+					&& delivery.press(generation, windowFocused(), flags)) {
+				sentPress = true;
 				sendDown(hwnd, lParam);
 			}
 			return null;
 		}
 		if (message == WM_KILLFOCUS) {
 			// A queued press belongs to the old focus, even if the same HWND regains focus before dispatch.
-			invalidate();
+			loseFocus();
 		} else if (message == WM_SETFOCUS) {
+			hasFocus = true;
 			publishTarget();
 		} else if (message == WM_NCDESTROY) {
 			stopHook();
+			hasFocus = false;
+			focusGeneration++;
 			target = null;
 			delivery.invalidate();
+			discardSentPresses();
 			controls.RemoveWindowSubclass(hwnd, windowProc, id);
 			window = null;
 		}
@@ -144,10 +215,15 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 		}
 	}
 
+	private enum HookStatus {
+		STARTING, INSTALLED, EXITED
+	}
+
 	private final class Hook {
 		// JNA holds a weak reference to the callback. Keep it alive for the lifetime of the hook.
 		private final KeyboardProc callback = this::key;
 		private volatile boolean stopping;
+		private volatile HookStatus status = HookStatus.STARTING;
 		private volatile int threadId;
 		private volatile Target failedRelease;
 		private boolean down;
@@ -176,17 +252,34 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 				threadId = kernel.GetCurrentThreadId();
 				if (!stopping) {
 					handle = user.SetWindowsHookExW(WH_KEYBOARD_LL, callback, kernel.GetModuleHandleW(null), 0);
+					if (handle == null) {
+						LOG.warning("Caps Lock hook installation failed (Win32 error " + Native.getLastError() + ")");
+						return;
+					}
+					status = HookStatus.INSTALLED;
+					LOG.fine("Caps Lock hook installed");
 					// GetMessage also dispatches the sent messages carrying low-level hook callbacks.
-					while (handle != null && !stopping && user.GetMessageW(message, null, 0, 0) > 0) {
-						// The worker owns no windows.
+					while (!stopping) {
+						int result = user.GetMessageW(message, null, 0, 0);
+						if (result <= 0) {
+							if (!stopping) {
+								LOG.warning(result == 0 ? "Caps Lock hook worker received an unexpected quit message"
+										: "Caps Lock hook message loop failed (Win32 error " + Native.getLastError() + ")");
+							}
+							break;
+						}
 					}
 				}
 			} catch (RuntimeException | LinkageError failure) {
-				// The original input continues through Windows if the hook is unavailable.
+				LOG.log(Level.WARNING, "Caps Lock hook worker failed", failure);
 			} finally {
 				threadId = 0;
-				if (handle != null) {
-					user.UnhookWindowsHookEx(handle);
+				try {
+					if (handle != null) {
+						user.UnhookWindowsHookEx(handle);
+					}
+				} finally {
+					status = HookStatus.EXITED;
 				}
 			}
 		}
@@ -194,7 +287,12 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 		private Pointer key(int code, Pointer message, Pointer data) {
 			if (code == 0 && !stopping && data.getInt(0) == VK_CAPITAL) {
 				int flags = data.getInt(8);
+				Pointer foreground = user.GetForegroundWindow();
 				Target pressed = pressedIn;
+				if (pressed != null && (pressed.focusGeneration != focusGeneration || !pressed.window.equals(foreground))) {
+					pressedIn = null;
+					pressed = null;
+				}
 				if ((flags & LLKHF_UP) != 0) {
 					down = false;
 					pressedIn = null;
@@ -205,12 +303,12 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 						return handled;
 					}
 				} else if (pressed != null) {
-					// Suppress repeats of this physical press through focus and text-entry changes.
+					// Keep ownership through context changes within the same foreground focus.
 					return handled;
 				} else if (!down) {
 					down = true;
 					Target current = target;
-					if (current != null && current.window.equals(user.GetForegroundWindow())) {
+					if (current != null && current.focusGeneration == focusGeneration && current.window.equals(foreground)) {
 						// SDL resolves VK_CAPITAL itself when scan code is zero, even with raw input enabled.
 						int scan = current.sdl ? 0 : (data.getInt(4) & 0xff) << 16 | (flags & 1) << 24;
 						if (post(current, 1 | scan)) {
@@ -231,11 +329,13 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 	private static final class Target {
 		final Pointer window;
 		final Pointer generation;
+		final int focusGeneration;
 		final boolean sdl;
 
-		Target(Pointer window, int generation, boolean sdl) {
+		Target(Pointer window, int generation, int focusGeneration, boolean sdl) {
 			this.window = window;
 			this.generation = Pointer.createConstant(generation);
+			this.focusGeneration = focusGeneration;
 			this.sdl = sdl;
 		}
 	}
@@ -272,6 +372,7 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 
 	public interface Kernel32 extends StdCallLibrary {
 		int GetCurrentThreadId();
+		long GetTickCount64();
 		Pointer GetModuleHandleW(Pointer name);
 	}
 }

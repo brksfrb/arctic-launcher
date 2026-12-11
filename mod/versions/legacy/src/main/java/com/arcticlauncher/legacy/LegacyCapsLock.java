@@ -61,10 +61,11 @@ public final class LegacyCapsLock {
 		}
 		MinecraftClient game = MinecraftClient.getInstance();
 		if (!Display.isCreated() || game.options == null) {
-			WindowsCapsLock.update(0, false, Context.SHORTCUTS, null);
+			WindowsCapsLock.update(0, false, null, null);
 			return;
 		}
-		Context context = capsLockContext(game.currentScreen);
+		Screen screen = game.currentScreen;
+		Context context = capsLockContext(screen);
 		boolean bound = CapsLock.configured(ArcticClient.config());
 		if (!bound) {
 			for (KeyBinding binding : game.options.allKeys) {
@@ -74,7 +75,33 @@ public final class LegacyCapsLock {
 				}
 			}
 		}
-		WindowsCapsLock.update(context.needsHook(bound) ? windowHandle() : 0, bound, context, null);
+		boolean prepare = screen instanceof ControlsOptionsScreen
+				|| screen instanceof LegacyPageScreen && ((LegacyPageScreen) screen).page().hasKeyButtons();
+		long window = context.needsHook(bound) || prepare ? windowHandle() : 0;
+		WindowsCapsLock.update(window, context.suppressToggle(bound, true), null, LegacyCapsLock::releaseBinding);
+	}
+
+	private static void releaseBinding() {
+		KeyBinding.setKeyPressed(Keyboard.KEY_CAPITAL, false);
+		for (KeyBinding binding : MinecraftClient.getInstance().options.allKeys) {
+			if (binding.getCode() == Keyboard.KEY_CAPITAL) {
+				while (binding.wasPressed()) {
+					// Drop presses that the game has registered but has yet to act on.
+				}
+			}
+		}
+	}
+
+	/** LWJGL 2 can retain key-down across a complete loss and regain of focus. */
+	public static boolean nextKeyEvent() {
+		while (Keyboard.next()) {
+			if (Keyboard.getEventKey() != Keyboard.KEY_CAPITAL || !Keyboard.getEventKeyState()
+					|| !WindowsCapsLock.supported()
+					|| Display.isActive() && WindowsCapsLock.legacyPressCurrent(Keyboard.getEventNanoseconds())) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	private static long windowHandle() {
@@ -112,7 +139,8 @@ public final class LegacyCapsLock {
 	}
 
 	public static boolean blocksShortcut() {
-		return !Display.isActive() || capsLockContext(MinecraftClient.getInstance().currentScreen) != Context.SHORTCUTS;
+		return !Display.isActive() || !WindowsCapsLock.windowFocused()
+				|| capsLockContext(MinecraftClient.getInstance().currentScreen) != Context.SHORTCUTS;
 	}
 
 	/** Inventory Search still takes its keys and characters through HandledScreen. */

@@ -71,6 +71,16 @@ class CapsLockTest {
 	}
 
 	@Test
+	void lwjgl2PressesQueuedBeforeFocusLossStayStaleAcrossClockWrapAndRefocus() {
+		long focusLostAt = 0xffff_ffffL;
+		long now = focusLostAt + 2;
+		assertFalse(WindowsCapsLock.postedAfterFocusLoss(-2_000_000L, focusLostAt, now));
+		assertFalse(WindowsCapsLock.postedAfterFocusLoss(-1_000_000L, focusLostAt, now));
+		assertTrue(WindowsCapsLock.postedAfterFocusLoss(0, focusLostAt, now));
+		assertTrue(WindowsCapsLock.postedAfterFocusLoss(1_000_000L, focusLostAt, now));
+	}
+
+	@Test
 	void theWindowsEntryPointDisablesItselfWithoutJna() throws Exception {
 		URL core = WindowsCapsLock.class.getProtectionDomain().getCodeSource().getLocation();
 		try (URLClassLoader withoutJna = new URLClassLoader(new URL[] { core }, null)) {
@@ -82,11 +92,9 @@ class CapsLockTest {
 			} finally {
 				System.setProperty("os.name", os);
 			}
-			Class<?> context = withoutJna.loadClass(Context.class.getName());
-			Object rebind = context.getField("REBIND").get(null);
 			assertEquals(true, facade.getMethod("supported").invoke(null));
-			facade.getMethod("update", long.class, boolean.class, context, Consumer.class)
-					.invoke(null, 1L, false, rebind, null);
+			facade.getMethod("update", long.class, boolean.class, Consumer.class, Runnable.class)
+					.invoke(null, 1L, true, null, null);
 			assertEquals(false, facade.getMethod("supported").invoke(null));
 		}
 	}

@@ -1,12 +1,24 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+//#if MC >= 26.2
+import com.arcticlauncher.client.CapsLock;
+//#endif
 import com.arcticlauncher.client.CapsLock.Context;
 import com.arcticlauncher.mod.CapsLockInput;
 import com.arcticlauncher.mod.Compat;
 import com.arcticlauncher.mod.Input;
 import com.arcticlauncher.mod.PageScreen;
 import com.arcticlauncher.mod.compat.KeyCodes;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+//#if MC >= 26.2
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
+//#else
+import net.minecraft.client.KeyMapping;
+import org.spongepowered.asm.mixin.injection.Slice;
+//#endif
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 //#if MC >= 1.21
@@ -15,7 +27,6 @@ import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
 //#endif
 import net.minecraft.client.KeyboardHandler;
-import net.minecraft.client.Minecraft;
 //#if MC >= 1.21.9
 import net.minecraft.client.input.KeyEvent;
 //#endif
@@ -34,12 +45,12 @@ abstract class KeyboardHandlerMixin {
 	//#if MC >= 1.21.9
 	@Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
 	private void arctic$key(long window, int action, KeyEvent event, CallbackInfo ci) {
-		Context context = capsLockContext(event.key(), action);
-		if (context == Context.REBIND && action == KeyCodes.PRESS) {
-			Compat.screen().keyPressed(event);
-		}
-		if (context != Context.SHORTCUTS || container(event.key(), action) || handled(event.key(), action)) {
-			CapsLockInput.refresh();
+		//#if MC >= 26.3
+		boolean ctrl = (event.modifiers() & org.lwjgl.sdl.SDLKeycode.SDL_KMOD_CTRL) != 0;
+		//#else
+		boolean ctrl = (event.modifiers() & org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL) != 0;
+		//#endif
+		if (handleKey(event.key(), action, ctrl)) {
 			ci.cancel();
 		}
 	}
@@ -54,12 +65,7 @@ abstract class KeyboardHandlerMixin {
 	//#else
 	@Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
 	private void arctic$key(long window, int key, int scancode, int action, int modifiers, CallbackInfo ci) {
-		Context context = capsLockContext(key, action);
-		if (context == Context.REBIND && action == KeyCodes.PRESS) {
-			Compat.screen().keyPressed(key, scancode, modifiers);
-		}
-		if (context != Context.SHORTCUTS || container(key, action) || handled(key, action)) {
-			CapsLockInput.refresh();
+		if (handleKey(key, action, (modifiers & org.lwjgl.glfw.GLFW.GLFW_MOD_CONTROL) != 0)) {
 			ci.cancel();
 		}
 	}
@@ -73,25 +79,69 @@ abstract class KeyboardHandlerMixin {
 	}
 	//#endif
 
+	// Keep vanilla's screen dispatch, including cancellable loader events.
+	//#if MC >= 26.2
+	@WrapOperation(method = "keyPress", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/Minecraft;handleGlobalKeyPress(Lcom/mojang/blaze3d/platform/InputConstants$Key;Z)Z"))
+	private boolean arctic$globalShortcut(Minecraft game, InputConstants.Key key, boolean ctrl, Operation<Boolean> original) {
+		return !(CapsLock.KEY.equals(key.getName()) && capturing()) && original.call(game, key, ctrl);
+	}
+	//#else
+	//#if MC >= 1.21.9
+	private static final String MATCHES = "Lnet/minecraft/client/KeyMapping;matches(Lnet/minecraft/client/input/KeyEvent;)Z";
+	//#else
+	private static final String MATCHES = "Lnet/minecraft/client/KeyMapping;matches(II)Z";
+	//#endif
+	@WrapOperation(method = "keyPress", at = {
+			@At(value = "INVOKE", target = MATCHES, ordinal = 0, slice = "fullscreen"),
+			@At(value = "INVOKE", target = MATCHES, ordinal = 0, slice = "screenshot")},
+			slice = {
+					@Slice(id = "fullscreen", from = @At(value = "FIELD", target = "Lnet/minecraft/client/Options;keyFullscreen:Lnet/minecraft/client/KeyMapping;")),
+					@Slice(id = "screenshot", from = @At(value = "FIELD", target = "Lnet/minecraft/client/Options;keyScreenshot:Lnet/minecraft/client/KeyMapping;"))})
+	//#if MC >= 1.21.9
+	private boolean arctic$globalShortcut(KeyMapping binding, KeyEvent event, Operation<Boolean> original) {
+		return !(event.key() == KeyCodes.CAPS_LOCK && capturing()) && original.call(binding, event);
+	}
+	//#else
+	private boolean arctic$globalShortcut(KeyMapping binding, int key, int scancode, Operation<Boolean> original) {
+		return !(key == KeyCodes.CAPS_LOCK && capturing()) && original.call(binding, key, scancode);
+	}
+	//#endif
+	//#endif
+
 	@Inject(method = {"keyPress", "charTyped"}, at = @At("RETURN"))
 	private void arctic$inputContext(CallbackInfo ci) {
 		CapsLockInput.refresh();
 	}
 
-	/** Caps Lock has no character event. Keep the OS toggle while typing and route capture before global shortcuts. */
-	private static Context capsLockContext(int key, int action) {
-		if (key != KeyCodes.CAPS_LOCK || action == KeyCodes.RELEASE) {
-			return Context.SHORTCUTS;
+	private static boolean capturing() {
+		return CapsLockInput.context(Compat.screen()) == Context.REBIND;
+	}
+
+	private static boolean handleKey(int key, int action, boolean ctrl) {
+		if (key == KeyCodes.CAPS_LOCK && action != KeyCodes.RELEASE) {
+			if (!CapsLockInput.focused()) {
+				return true;
+			}
+			Context context = CapsLockInput.inputContext(Compat.screen());
+			if (context != Context.SHORTCUTS) {
+				// Text entry uses the OS toggle. A capture press takes the normal screen path.
+				return context == Context.TEXT || action != KeyCodes.PRESS;
+			}
 		}
-		return Minecraft.getInstance().isWindowActive() ? CapsLockInput.context(Compat.screen()) : Context.TEXT;
+		if (container(key, action, ctrl) || handled(key, action)) {
+			CapsLockInput.refresh();
+			return true;
+		}
+		return false;
 	}
 
 	/** Inventory Search's keys in a chest or inventory screen. */
-	private static boolean container(int key, int action) {
+	private static boolean container(int key, int action, boolean ctrl) {
 		if (!CapsLockInput.containerShortcuts(Compat.screen())) {
 			return false;
 		}
-		boolean used = ArcticClient.containerKey(Input.key(key), action);
+		boolean used = ArcticClient.containerKey(Input.key(key), action, ctrl);
 		if (!used && action == KeyCodes.PRESS) {
 			// Client Sort's key.
 			ArcticClient.containerSort();

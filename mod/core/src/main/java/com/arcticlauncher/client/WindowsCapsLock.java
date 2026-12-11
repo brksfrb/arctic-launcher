@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 public final class WindowsCapsLock {
 	private static final boolean WINDOWS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT).startsWith("windows");
 	private static boolean unavailable;
+	private static boolean updating;
 	private static Backend backend;
 
 	private WindowsCapsLock() {}
@@ -15,22 +16,32 @@ public final class WindowsCapsLock {
 		return WINDOWS && !unavailable;
 	}
 
-	/** Called on the window thread. SDL supplies a function to synchronize its Caps Lock modifier. */
-	public static void update(long hwnd, boolean bound, CapsLock.Context context, Consumer<Boolean> sdlCapsLock) {
-		if (!supported()) {
+	/** Called on the window thread. A nonzero HWND keeps the hook ready for capture. */
+	public static void update(long hwnd, boolean suppress, Consumer<Boolean> sdlCapsLock, Runnable discardQueuedPresses) {
+		if (!supported() || updating) {
 			return;
 		}
-		boolean needed = hwnd != 0 && context.needsHook(bound);
+		updating = true;
 		try {
-			if (backend == null && needed) {
+			if (backend == null && hwnd != 0) {
 				backend = JnaWindowsCapsLock.create();
 			}
 			if (backend != null) {
-				backend.update(needed ? hwnd : 0, context.suppressToggle(bound, true), sdlCapsLock);
+				backend.update(hwnd, suppress, sdlCapsLock, discardQueuedPresses);
 			}
 		} catch (RuntimeException | LinkageError failure) {
 			shutdown();
+		} finally {
+			updating = false;
 		}
+	}
+
+	public static boolean windowFocused() {
+		return backend == null || backend.windowFocused();
+	}
+
+	public static boolean legacyPressCurrent(long eventNanos) {
+		return backend == null || backend.legacyPressCurrent(eventNanos);
 	}
 
 	public static void shutdown() {
@@ -39,7 +50,7 @@ public final class WindowsCapsLock {
 		backend = null;
 		if (previous != null) {
 			try {
-				previous.update(0, false, null);
+				previous.update(0, false, null, null);
 			} catch (RuntimeException | LinkageError failure) {
 				// The game can keep using ordinary Caps Lock if the native backend fails.
 			}
@@ -47,7 +58,16 @@ public final class WindowsCapsLock {
 	}
 
 	interface Backend {
-		void update(long hwnd, boolean suppress, Consumer<Boolean> sdlCapsLock);
+		void update(long hwnd, boolean suppress, Consumer<Boolean> sdlCapsLock, Runnable discardQueuedPresses);
+		boolean windowFocused();
+		boolean legacyPressCurrent(long eventNanos);
+	}
+
+	/** WindowsKeyboard converts the 32-bit Win32 message time to nanoseconds. */
+	static boolean postedAfterFocusLoss(long eventNanos, long focusLostAt, long now) {
+		int eventMillis = (int) (eventNanos / 1_000_000);
+		long eventAge = Integer.toUnsignedLong((int) now - eventMillis);
+		return eventAge < now - focusLostAt;
 	}
 
 	/** Only the window thread accepts queued input and owns the delivered press. */

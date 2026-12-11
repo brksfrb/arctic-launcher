@@ -11,6 +11,7 @@ import com.arcticlauncher.mod.mixin.CreativeSearchAccess;
 import com.arcticlauncher.mod.mixin.RecipeBookScreenAccess;
 //#endif
 import com.arcticlauncher.mod.mixin.RecipeBookSearchAccess;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
@@ -53,6 +54,14 @@ import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 //#else
 import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
 //#endif
+//#if MC >= 26.3
+import org.lwjgl.sdl.SDLEvents;
+import org.lwjgl.sdl.SDLProperties;
+import org.lwjgl.sdl.SDLScancode;
+import org.lwjgl.sdl.SDLVideo;
+import org.lwjgl.sdl.SDL_EventFilter;
+import org.lwjgl.sdl.SDL_KeyboardEvent;
+//#endif
 
 /** Game-thread input context for GLFW and SDL. Only the native hook sees the published snapshot. */
 public final class CapsLockInput {
@@ -64,32 +73,58 @@ public final class CapsLockInput {
 		}
 		Minecraft game = Minecraft.getInstance();
 		if (game.options == null || game.getWindow() == null) {
-			WindowsCapsLock.update(0, false, Context.SHORTCUTS, null);
+			WindowsCapsLock.update(0, false, null, null);
 			return;
 		}
-		Context context = capsLockContext(Compat.screen());
+		Screen screen = Compat.screen();
+		Context context = inputContext(screen);
 		boolean bound = CapsLock.configured(ArcticClient.config()) || vanillaBound(game.options.keyMappings);
+		boolean prepare = screen instanceof KeyBindsScreen
+				|| screen instanceof PageScreen && ((PageScreen) screen).page().hasKeyButtons();
 		long window = Compat.windowHandle();
-		if (window == 0 || !context.needsHook(bound)) {
-			WindowsCapsLock.update(0, false, Context.SHORTCUTS, null);
+		if (window == 0 || !(context.needsHook(bound) || prepare)) {
+			WindowsCapsLock.update(0, false, null, null);
 			return;
 		}
+		boolean suppress = context.suppressToggle(bound, true);
 		try {
 			//#if MC >= 26.3
-			int properties = org.lwjgl.sdl.SDLVideo.SDL_GetWindowProperties(window);
-			long hwnd = org.lwjgl.sdl.SDLProperties.SDL_GetPointerProperty(properties,
-					org.lwjgl.sdl.SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0);
-			WindowsCapsLock.update(hwnd, bound, context, CapsLockInput::syncSdlCapsLock);
+			int properties = SDLVideo.SDL_GetWindowProperties(window);
+			long hwnd = SDLProperties.SDL_GetPointerProperty(properties, SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0);
+			WindowsCapsLock.update(hwnd, suppress, CapsLockInput::syncSdlCapsLock, () -> discardSdlPresses(window));
 			//#else
 			long hwnd = org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window(window);
-			WindowsCapsLock.update(hwnd, bound, context, null);
+			WindowsCapsLock.update(hwnd, suppress, null, CapsLockInput::releaseMapping);
 			//#endif
 		} catch (RuntimeException | LinkageError unavailable) {
 			WindowsCapsLock.shutdown();
 		}
 	}
 
+	private static void releaseMapping() {
+		KeyMapping.set(InputConstants.getKey(CapsLock.KEY), false);
+		for (KeyMapping binding : Minecraft.getInstance().options.keyMappings) {
+			if (CapsLock.KEY.equals(binding.saveString())) {
+				while (binding.consumeClick()) {
+					// Drop presses that the game has registered but has yet to act on.
+				}
+			}
+		}
+	}
+
 	//#if MC >= 26.3
+	private static void discardSdlPresses(long window) {
+		// SDL may already have queued key-down ahead of its own focus-loss event.
+		int windowId = SDLVideo.SDL_GetWindowID(window);
+		try (SDL_EventFilter filter = SDL_EventFilter.create((id, event) ->
+				SDL_KeyboardEvent.ntype(event) != SDLEvents.SDL_EVENT_KEY_DOWN
+				|| SDL_KeyboardEvent.nwindowID(event) != (int) id
+				|| SDL_KeyboardEvent.nscancode(event) != SDLScancode.SDL_SCANCODE_CAPSLOCK)) {
+			SDLEvents.SDL_FilterEvents(filter, Integer.toUnsignedLong(windowId));
+		}
+		releaseMapping();
+	}
+
 	private static void syncSdlCapsLock(boolean on) {
 		int modifiers = org.lwjgl.sdl.SDLKeyboard.SDL_GetModState();
 		int caps = org.lwjgl.sdl.SDLKeycode.SDL_KMOD_CAPS;
@@ -117,11 +152,15 @@ public final class CapsLockInput {
 	}
 
 	public static boolean blocksShortcut() {
-		return !Minecraft.getInstance().isWindowActive() || capsLockContext(Compat.screen()) != Context.SHORTCUTS;
+		return !focused() || inputContext(Compat.screen()) != Context.SHORTCUTS;
+	}
+
+	public static boolean focused() {
+		return Minecraft.getInstance().isWindowActive() && WindowsCapsLock.windowFocused();
 	}
 
 	/** Inventory Search still takes its keys and characters through the container input path. */
-	private static Context capsLockContext(Screen screen) {
+	public static Context inputContext(Screen screen) {
 		return screen instanceof AbstractContainerScreen && InventorySearch.active(ArcticClient.config())
 				? Context.TEXT : context(screen);
 	}

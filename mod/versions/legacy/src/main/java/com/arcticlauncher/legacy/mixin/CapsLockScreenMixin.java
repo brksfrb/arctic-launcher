@@ -9,10 +9,16 @@ import org.lwjgl.opengl.Display;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Screen.class)
 abstract class CapsLockScreenMixin {
+	@Redirect(method = "handleInput", at = @At(value = "INVOKE", target = "Lorg/lwjgl/input/Keyboard;next()Z"))
+	private boolean arctic$nextKeyEvent() {
+		return LegacyCapsLock.nextKeyEvent();
+	}
+
 	@Inject(method = "handleKeyboard", at = @At("HEAD"), cancellable = true)
 	private void arctic$capsLock(CallbackInfo ci) {
 		if (Keyboard.getEventKey() != Keyboard.KEY_CAPITAL || !Keyboard.getEventKeyState()) {

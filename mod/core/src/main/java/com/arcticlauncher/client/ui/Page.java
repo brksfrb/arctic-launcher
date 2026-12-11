@@ -361,6 +361,15 @@ public abstract class Page {
 		return focused != null;
 	}
 
+	public final boolean hasKeyButtons() {
+		for (Widget widget : widgets) {
+			if (widget instanceof KeyButton) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public final Context capsLockContext() {
 		for (Widget widget : widgets) {
 			if (widget instanceof KeyButton && ((KeyButton) widget).listening()) {
