@@ -36,10 +36,6 @@ pub struct Settings {
     /// Keep the classes a start loads ready-made for the next one (Java's AOT class cache,
     /// Java 25 and newer). Off by default: see `launch::aot_cache` for why.
     pub class_cache: bool,
-    /// Experiment: start the game in the Rust client instead of the Java one. Off until the
-    /// Rust client can run the installed version, and ignored by every other code path.
-    #[serde(default)]
-    pub rust_client: bool,
     /// On by default: a launcher waiting in the tray restarts into an installed update by itself.
     /// Off: use the update on the next launch, or with "Restart now" in Settings.
     pub restart_hidden_for_updates: bool,
@@ -340,7 +336,6 @@ impl Default for Settings {
             game_maximized: false,
             gentle_launch: false,
             class_cache: false,
-            rust_client: false,
             restart_hidden_for_updates: true,
             quiet_updates_migrated: true,
             extra_jvm_args: String::new(),
