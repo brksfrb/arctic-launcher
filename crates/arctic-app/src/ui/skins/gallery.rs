@@ -351,7 +351,7 @@ impl ArcticApp {
             ui.close();
         }
         self.skin_download_item(ui, key, &item.name);
-        if let Some(account) = self.accounts.active().cloned()
+        if let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned()
             && ui.button(t!("skins.report_this_skin")).clicked()
         {
             self.tasks.gallery_report(account, item.id.clone());
@@ -365,7 +365,7 @@ impl ArcticApp {
         ui: &mut egui::Ui,
         entry: &arctic_core::skins::SkinEntry,
     ) -> bool {
-        if self.accounts.active().is_none() {
+        if !self.accounts.active().is_some_and(|a| a.on_arctic()) {
             return false;
         }
         let checking = self
@@ -393,7 +393,7 @@ impl ArcticApp {
         let Some((entry, mut text)) = self.skins.gallery.naming.clone() else {
             return;
         };
-        let Some(account) = self.accounts.active().cloned() else {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             self.skins.gallery.naming = None;
             return;
         };
@@ -496,7 +496,7 @@ impl ArcticApp {
     /// Ask for the review state when it is time (whatever tab is open), and keep repainting for it.
     fn review_tick(&mut self, ctx: &egui::Context) {
         let now = self.skins.gallery.now;
-        let account = self.accounts.active().cloned();
+        let account = self.accounts.active().filter(|a| a.on_arctic()).cloned();
         let signed_in = account.is_some();
         if let Some(id) = super::review::poll(&mut self.skins.gallery.review, signed_in, now, ctx)
             && let Some(account) = account

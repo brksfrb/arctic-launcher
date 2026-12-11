@@ -1,14 +1,14 @@
 //! Background work for the Arctic account: signing in, managing it, and sync.
 
 use arctic_core::arctic_account::{
-    self as account, AccountInfo, CloudInstance, Identity, Logout, SignIn, SyncOwner, Synced,
-    TotpSetup,
+    self as account, AccountInfo, CloudInstance, Logout, SignIn, SyncOwner, Synced, TotpSetup,
 };
 use arctic_core::auth::Account;
 use arctic_core::cosmetics;
 use arctic_core::settings::Settings;
 
 use crate::tasks::{Event, Outcome, Tasks};
+use crate::ui::arctic_access::Request;
 
 /// What came back from the account's background work.
 pub enum ArcticEvent {
@@ -18,13 +18,12 @@ pub enum ArcticEvent {
     Info(Outcome<AccountInfo>),
     /// A reset code was asked for.
     ResetSent(Outcome<()>),
-    NameAdded(Outcome<Identity>),
-    /// A local account (by local id) was moved into, or attached to, the Arctic account.
-    Adopted(String, Outcome<Identity>),
+    #[cfg(feature = "offline-accounts")]
+    NameClaimed(String, arctic_core::Result<account::Identity>),
     /// A change to the account went through (the text to show) or didn't.
     Changed(Outcome<&'static str>),
     Totp(Outcome<TotpSetup>),
-    Synced(SyncOwner, Box<Outcome<Synced>>),
+    Synced(SyncOwner, Request, Box<Outcome<Synced>>),
     IdentityRemoved(String, Outcome<()>),
     /// One of the account's instances was installed here: its name and the mods left out.
     CloudInstalled(Outcome<(String, Vec<String>)>),
@@ -148,24 +147,13 @@ impl Tasks {
         });
     }
 
-    pub fn arctic_add_name(&self, name: String) {
+    #[cfg(feature = "offline-accounts")]
+    pub fn arctic_claim_name(&self, local: Account) {
         self.run_arctic(move |t| {
-            let result = t.with_arctic_session(|session| session.add_name(&name));
-            t.arctic(ArcticEvent::NameAdded(result));
-        });
-    }
-
-    /// Move an old offline name into the account, or attach a Microsoft account: its own
-    /// cosmetics sign-in is the proof that it is this player's.
-    pub fn arctic_adopt(&self, local: Account) {
-        self.run_arctic(move |t| {
-            let id = local.id.clone();
-            let result = t.with_arctic_session(|session| {
-                let local = t.fresh_account(local)?;
-                let token = cosmetics::token_for(t.dirs(), &cosmetics::base_url(), &local)?;
-                session.adopt(&token)
-            });
-            t.arctic(ArcticEvent::Adopted(id, result));
+            let base = cosmetics::base_url();
+            let result = account::account_session(t.dirs(), &base, &t.arctic_generation)
+                .and_then(|session| session.claim_offline_name(&local));
+            t.arctic(ArcticEvent::NameClaimed(local.id, result));
         });
     }
 
@@ -226,12 +214,21 @@ impl Tasks {
 
     /// Sync settings and the instance list, as the Arctic account or, with none signed in, as
     /// the active Microsoft account.
-    pub fn arctic_sync(&self, owner: SyncOwner, settings: Settings, active: Option<Account>) {
+    pub fn arctic_sync(
+        &self,
+        owner: SyncOwner,
+        request: Request,
+        settings: Settings,
+        active: Option<Account>,
+    ) {
         self.run(move |t| {
             if !t.sync_generation.is_current() {
                 return;
             }
             let _content = t.content_lock();
+            if request.expired() || !t.sync_generation.is_current() {
+                return;
+            }
             let base = cosmetics::base_url();
             let result = (|| {
                 let session = if let Some(session) = account::arctic_sync_session(t.dirs(), &base) {
@@ -253,7 +250,7 @@ impl Tasks {
             .map_err(|e| e.to_string());
             t.send(Event::Arctic(
                 t.sync_generation.clone(),
-                ArcticEvent::Synced(owner, Box::new(result)),
+                ArcticEvent::Synced(owner, request, Box::new(result)),
             ));
         });
     }

@@ -6,6 +6,7 @@ use arctic_core::friends::{self, InviteTo, Overview, Profile, Settings};
 use arctic_core::{Result, cosmetics};
 
 use crate::tasks::{Event, Tasks};
+use crate::ui::arctic_access::Request;
 use crate::{t, tf};
 /// Something the player did on the Friends page.
 #[derive(Debug, Clone)]
@@ -45,7 +46,7 @@ impl Tasks {
     }
 
     /// The profile and friends; also "the launcher is open".
-    pub fn friends_refresh(&self, account: Account) {
+    pub fn friends_refresh(&self, account: Account, request: Option<Request>) {
         self.run(move |t| {
             if !t.arctic_generation.is_current() {
                 return;
@@ -65,6 +66,7 @@ impl Tasks {
                 generation: t.arctic_generation.clone(),
                 account_id,
                 arctic_id,
+                request,
                 result,
             });
         });
@@ -113,7 +115,7 @@ impl Tasks {
                     t.send(Event::FriendDone(result));
                 }
             }
-            t.friends_refresh(account);
+            t.friends_refresh(account, None);
         });
     }
 

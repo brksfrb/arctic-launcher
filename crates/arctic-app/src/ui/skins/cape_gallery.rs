@@ -472,7 +472,7 @@ impl ArcticApp {
             self.download_cape(&item.name, key, Some(item.texture.clone()));
             ui.close();
         }
-        if let Some(account) = self.accounts.active().cloned()
+        if let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned()
             && ui.button(t!("skins.report_this_cape")).clicked()
         {
             self.tasks.cape_gallery_report(account, item.id.clone());
@@ -525,7 +525,7 @@ impl ArcticApp {
         let Some(mut dialog) = self.skins.cape_gallery.share.take() else {
             return;
         };
-        let Some(account) = self.accounts.active().cloned() else {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             return;
         };
         let p = self.palette();
@@ -615,7 +615,7 @@ impl ArcticApp {
     /// Ask for the review state when it is time (whatever tab is open), and keep repainting for it.
     fn cape_review_tick(&mut self, ctx: &egui::Context) {
         let now = self.skins.cape_gallery.now;
-        let account = self.accounts.active().cloned();
+        let account = self.accounts.active().filter(|a| a.on_arctic()).cloned();
         let signed_in = account.is_some();
         if let Some(id) =
             super::review::poll(&mut self.skins.cape_gallery.review, signed_in, now, ctx)

@@ -32,7 +32,14 @@ use crate::skin_tasks::{
 };
 use crate::tasks::Event;
 use crate::toasts::Kind;
+use crate::ui::arctic_access::{Access, Request};
 use crate::{t, tf};
+pub(crate) type LookAccount = (String, Option<String>);
+
+pub(crate) fn look_account(account: &Account) -> LookAccount {
+    (account.id.clone(), account.arctic.clone())
+}
+
 /// The category picked in the rail on the right.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Section {
@@ -174,11 +181,9 @@ pub struct SkinsUi {
     pub busy: bool,
     skin_sync: sync::SkinSync,
     /// Account id → Arctic look.
-    pub arctic: HashMap<String, Result<ArcticState, String>>,
+    arctic: HashMap<LookAccount, Result<ArcticState, String>>,
     pub arctic_busy: bool,
-    /// Time of the latest look request. Failed loads are re-requested from it (see
-    /// `LOOK_RETRY_EVERY`), so a single early failure is not permanent.
-    look_requested_at: Option<Instant>,
+    look_request: Option<(LookAccount, Request)>,
     /// Public catalog shown before sign-in (or when account look loading fails).
     public_catalog: Option<Result<ArcticState, String>>,
     public_catalog_busy: bool,
@@ -367,8 +372,10 @@ impl ArcticApp {
             self.skins.renaming = None;
         }
         self.skins.last_pass = Some(pass);
-        let refresh = self.catalog_refresh_due(ui.ctx(), opened);
-        self.request_skin_state(refresh);
+        if self.catalog_refresh_due(ui.ctx(), opened) {
+            self.request_public_catalog();
+        }
+        self.request_skin_state(false);
         self.skins_page(ui);
         self.accept_dropped_skins(ui.ctx());
         self.cape_preview_dialog(ui.ctx());
@@ -453,9 +460,48 @@ impl ArcticApp {
     }
 
     fn request_arctic_look(&mut self, account: Account) {
+        let request = Request::start();
         self.skins.arctic_busy = true;
-        self.skins.look_requested_at = Some(Instant::now());
-        self.tasks.arctic_look(account);
+        self.skins.look_request = Some((look_account(&account), request));
+        self.tasks.arctic_look(account, request);
+    }
+
+    pub(crate) fn skin_access_tick(&mut self) {
+        if self
+            .skins
+            .look_request
+            .as_ref()
+            .is_some_and(|(_, request)| request.expired())
+            && let Some((account, _)) = self.skins.look_request.take()
+        {
+            self.on_look_finished(
+                account,
+                Err(t!("accounts.request_timed_out").to_owned()),
+                false,
+            );
+            if self.skins.public_catalog.is_none() {
+                self.request_public_catalog();
+            }
+        }
+    }
+
+    fn look_access(&self) -> Access {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()) else {
+            return Access::Guest;
+        };
+        let key = look_account(account);
+        let state = self.skins.arctic.get(&key);
+        let pending = self
+            .skins
+            .look_request
+            .as_ref()
+            .is_some_and(|(loading, _)| *loading == key);
+        Access::status(
+            true,
+            pending,
+            state.is_some_and(Result::is_err),
+            state.is_some_and(Result::is_ok),
+        )
     }
 
     /// Whether the active account's own look is loaded (wearing needs it).
@@ -470,25 +516,17 @@ impl ArcticApp {
     }
 
     fn obstacle_reason(&self) -> WearObstacle {
-        let stored = self
-            .accounts
-            .active()
-            .map(|account| self.skins.arctic.get(&account.id));
-        match stored {
-            None => WearObstacle::final_answer(
+        match self.look_access() {
+            Access::Guest => WearObstacle::final_answer(
                 t!("skins.add_an_account_to_wear_this"),
-                t!("skins.skins_capes_and_cosmetics_are_worn_by_an"),
+                t!("skins.arctic_account_required"),
             ),
-            Some(Some(Err(e))) if e.starts_with("network error") => WearObstacle::worth_retrying(
-                NO_SERVER_TITLE,
-                "Nothing can be worn until it answers. Check your connection; the launcher keeps trying.",
+            Access::Failed => WearObstacle::worth_retrying(
+                t!("skins.arctic_looks_are_unavailable_2"),
+                t!("common.retry"),
             ),
-            Some(Some(Err(e))) => {
-                WearObstacle::worth_retrying(t!("skins.arctic_looks_are_unavailable_2"), e)
-            }
-            // Requested, not arrived yet.
-            Some(_) => WearObstacle::final_answer(
-                t!("skins.still_signing_in_to_arctic"),
+            _ => WearObstacle::final_answer(
+                t!("skins.loading_your_look"),
                 t!("skins.one_moment_your_look_is_loading"),
             ),
         }
@@ -521,8 +559,10 @@ impl ArcticApp {
     }
 
     fn request_public_catalog(&mut self) {
-        self.skins.public_catalog_busy = true;
-        self.tasks.arctic_catalog();
+        if !self.skins.public_catalog_busy {
+            self.skins.public_catalog_busy = true;
+            self.tasks.arctic_catalog();
+        }
     }
 
     /// Fetch the active account's look and catalog, or the public collection when signed out.
@@ -534,15 +574,8 @@ impl ArcticApp {
             }
             return;
         };
-        // Failed looks are retried on a timer; sign-in has its own back-off (`cosmetics::token_for`).
-        let failed = matches!(self.skins.arctic.get(&account.id), Some(Err(_)));
-        let due = match self.skins.look_requested_at {
-            Some(at) => at.elapsed() >= LOOK_RETRY_EVERY,
-            None => true,
-        };
-        let stale = failed && due && self.skins.cosmetic_catalog.error.is_none();
-        let unknown = !self.skins.arctic.contains_key(&account.id);
-        if (force || stale || unknown) && !self.skin_state_busy() {
+        let unknown = !self.skins.arctic.contains_key(&look_account(&account));
+        if (force || unknown) && !self.skins.arctic_busy {
             self.request_arctic_look(account.clone());
         }
         if account.is_microsoft()
@@ -567,8 +600,8 @@ impl ArcticApp {
     }
 
     pub(crate) fn arctic_state(&self) -> Option<&ArcticState> {
-        let account = self.accounts.active()?;
-        self.skins.arctic.get(&account.id)?.as_ref().ok()
+        let account = self.accounts.active().filter(|a| a.on_arctic())?;
+        self.skins.arctic.get(&look_account(account))?.as_ref().ok()
     }
 
     /// Preset capes and their textures; wearing still needs `arctic_state`.
@@ -638,6 +671,9 @@ impl ArcticApp {
 
     /// The game's skin picker chose a library skin (`None`: the Minecraft skin).
     pub(crate) fn wear_skin_from_game(&mut self, id: Option<String>) {
+        if !self.accounts.active().is_some_and(Account::on_arctic) {
+            return;
+        }
         let Some(id) = id else {
             if self.arctic_state().is_none() {
                 self.skins.from_game = Some(None);
@@ -1079,21 +1115,18 @@ impl ArcticApp {
     /// Show the server's look and send any change queued while the request was in progress.
     fn on_look_finished(
         &mut self,
-        account_id: String,
+        account: LookAccount,
         result: Result<ArcticState, String>,
         saving: bool,
     ) {
+        let account_id = &account.0;
         // Once, when the result is stored: the notice that shows it is drawn every frame.
         if let Err(e) = &result {
             log::info!("looks server: {e}");
         }
         self.skins.arctic_busy = false;
         self.skins.failed.clear();
-        let had_look = self
-            .skins
-            .arctic
-            .get(&account_id)
-            .is_some_and(Result::is_ok);
+        let had_look = self.skins.arctic.get(&account).is_some_and(Result::is_ok);
         let ok = result.is_ok();
         match result {
             Err(e) if had_look && saving => {
@@ -1102,18 +1135,21 @@ impl ArcticApp {
             }
             result => {
                 if let Ok(state) = &result {
-                    self.update_offline_face(&account_id, state);
+                    self.update_offline_face(account_id, state);
                     if saving {
-                        self.skins.skin_sync.saved(&account_id, &state.look);
+                        self.skins.skin_sync.saved(account_id, &state.look);
                     }
                 }
                 if ok || !had_look {
-                    self.skins.arctic.insert(account_id.clone(), result);
+                    self.skins.arctic.insert(account.clone(), result);
                 }
             }
         }
         let queued = self.skins.queued.take();
-        let active = self.accounts.active().filter(|a| a.id == account_id);
+        let active = self
+            .accounts
+            .active()
+            .filter(|a| a.on_arctic() && look_account(a) == account);
         let next_save = queued.zip(active).and_then(|(next, account)| {
             self.arctic_state()
                 .map(|state| (next, account.clone(), state.clone()))
@@ -1121,7 +1157,7 @@ impl ArcticApp {
         if saving && !ok {
             self.skins
                 .skin_sync
-                .save_failed(&account_id, next_save.is_some());
+                .save_failed(account_id, next_save.is_some());
         }
         if let Some((next, account, state)) = next_save {
             // A queued look is a complete replacement. It can still be saved if
@@ -1170,7 +1206,11 @@ impl ArcticApp {
                 }
                 self.skins.account.insert(account_id, result);
             }
-            Event::ArcticLook(account_id, result) => {
+            Event::ArcticLook(account, request, result) => {
+                if self.skins.look_request.as_ref() != Some(&(account.clone(), request)) {
+                    return;
+                }
+                self.skins.look_request = None;
                 let result = result.map(|loaded| {
                     self.on_catalog_loaded(loaded.catalog);
                     loaded.look
@@ -1178,13 +1218,13 @@ impl ArcticApp {
                 if result.is_err() {
                     self.request_public_catalog();
                 }
-                self.on_look_finished(account_id, result, false);
+                self.on_look_finished(account, result, false);
             }
             Event::MinecraftSkinSynced(root, account_id, result) => {
                 self.on_minecraft_skin_synced(root, account_id, result);
             }
-            Event::ArcticLookSaved(account_id, result) => {
-                self.on_look_finished(account_id, result, true);
+            Event::ArcticLookSaved(account, result) => {
+                self.on_look_finished(account, result, true);
             }
             Event::ArcticCatalog(result) => {
                 self.skins.public_catalog_busy = false;
@@ -1208,8 +1248,8 @@ impl ArcticApp {
                 }
                 if self.skins.from_game.is_some()
                     && !self.skin_state_busy()
-                    && let Some(account) = self.accounts.active().cloned()
-                    && !self.skins.arctic.contains_key(&account.id)
+                    && let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned()
+                    && !self.skins.arctic.contains_key(&look_account(&account))
                 {
                     self.request_arctic_look(account);
                 }
@@ -1508,12 +1548,6 @@ fn cape_width(key: &str) -> u32 {
 const UNUSED_TEXTURE: std::time::Duration = std::time::Duration::from_secs(20);
 /// The gallery's downloaded skins are let go this long after the last card showed one.
 const UNUSED_GALLERY: std::time::Duration = std::time::Duration::from_secs(60);
-/// Toast title when the looks server cannot be reached.
-const NO_SERVER_TITLE: &str = "Can't reach the Arctic looks server"; // i18n-ignore
-
-/// Minimum gap before a failed look is requested again.
-const LOOK_RETRY_EVERY: Duration = Duration::from_secs(30);
-
 /// Why nothing can be worn: a toast title, its detail, and whether trying again may help.
 pub(super) struct WearObstacle {
     title: &'static str,

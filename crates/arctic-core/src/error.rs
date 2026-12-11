@@ -40,6 +40,9 @@ pub enum Error {
     #[error("the Arctic account session has ended")]
     ArcticSignedOut,
 
+    #[error("that name is already in another Arctic account")]
+    ArcticNameOwned,
+
     #[error("{0}")]
     NotConfigured(String),
 

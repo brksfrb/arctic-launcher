@@ -89,9 +89,8 @@ impl ArcticApp {
             t!("skins.cosmetics"),
             t!("skins.skins_capes_and_cosmetics_every_arctic"),
             |ui| {
-                if self.skin_state_busy() {
-                    ui.add_sized([28.0, 28.0], egui::Spinner::new());
-                } else if widgets::icon_button(ui, p, Icon::Refresh, t!("skins.refresh")).clicked()
+                if !self.skin_state_busy()
+                    && widgets::icon_button(ui, p, Icon::Refresh, t!("skins.refresh")).clicked()
                 {
                     self.request_skin_state(true);
                 }
@@ -168,48 +167,21 @@ impl ArcticApp {
         });
     }
 
-    /// The collection is visible from the public catalog, but wearing waits for this account's
-    /// own look; a spinner row says so.
-    fn signing_in_row(&self, ui: &mut egui::Ui, p: &Palette) {
-        let text =
-            RichText::new(t!("skins.signing_in_to_arctic_you_can_look_around")).color(p.muted);
-        ui.horizontal(|ui| {
-            ui.spinner();
-            ui.label(text);
-        });
-        ui.add_space(6.0);
-    }
-
     fn account_notice(&mut self, ui: &mut egui::Ui, p: &Palette) {
-        let Some(account) = self.accounts.active() else {
-            ui.label(
-                RichText::new(t!("skins.explore_the_collection_below_add_an_account"))
-                    .color(p.muted),
-            );
-            ui.add_space(6.0);
-            return;
+        use crate::ui::arctic_access::Access;
+
+        let state = self.look_access();
+        let text = match state {
+            Access::Guest => t!("skins.arctic_account_required"),
+            Access::Loading => t!("skins.loading_your_look"),
+            Access::Failed => t!("skins.arctic_looks_are_unavailable_2"),
+            Access::Ready => "",
         };
-        let error = self
-            .skins
-            .arctic
-            .get(&account.id)
-            .and_then(|r| r.as_ref().err().cloned());
-        if let Some(e) = error {
-            ui.horizontal(|ui| {
-                // Connection problems get a plain message; details go to the log.
-                let text = if e.starts_with("network error") {
-                    "Can't reach the Arctic looks server right now.".to_owned()
-                } else {
-                    tf!("skins.arctic_looks_are_unavailable", e = e)
-                };
-                ui.label(RichText::new(text).color(p.muted));
-                if ui.link(t!("skins.retry")).clicked() {
-                    self.request_skin_state(true);
-                }
-            });
+        if state != Access::Ready {
+            if self.arctic_access_notice(ui, state, text) {
+                self.request_skin_state(true);
+            }
             ui.add_space(6.0);
-        } else if !self.look_loaded() {
-            self.signing_in_row(ui, p);
         }
         // Logins can't be saved (the data folder isn't writable): they work until the launcher closes.
         if let Some(problem) = arctic_core::secret::problem() {

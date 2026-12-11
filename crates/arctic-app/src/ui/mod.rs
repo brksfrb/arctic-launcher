@@ -3,6 +3,7 @@
 mod about;
 mod accounts;
 mod arctic;
+pub(crate) mod arctic_access;
 pub use arctic::{ArcticStep, ArcticUi};
 mod bedrock;
 pub use bedrock::BedrockUi;

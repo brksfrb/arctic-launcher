@@ -194,9 +194,16 @@ pub enum Event {
     /// Another player's skin by name.
     PlayerSkin(String, Outcome<(Vec<u8>, arctic_core::skins::Variant)>),
     /// The Arctic look and catalog (account id, result).
-    ArcticLook(String, Outcome<crate::skin_tasks::LoadedArcticState>),
+    ArcticLook(
+        crate::ui::skins::LookAccount,
+        crate::ui::arctic_access::Request,
+        Outcome<crate::skin_tasks::LoadedArcticState>,
+    ),
     /// The result of publishing a change to an account's look.
-    ArcticLookSaved(String, Outcome<crate::skin_tasks::ArcticState>),
+    ArcticLookSaved(
+        crate::ui::skins::LookAccount,
+        Outcome<crate::skin_tasks::ArcticState>,
+    ),
     /// Public capes and cosmetics, available without an account.
     ArcticCatalog(Outcome<crate::skin_tasks::LoadedArcticState>),
     /// A picked cape image, or `None` if cancelled.
@@ -279,6 +286,7 @@ pub enum Event {
         generation: arctic_core::arctic_account::Generation,
         account_id: String,
         arctic_id: Option<String>,
+        request: Option<crate::ui::arctic_access::Request>,
         result: Outcome<crate::friend_tasks::FriendsView>,
     },
     /// A friends action finished (what to say, or empty).

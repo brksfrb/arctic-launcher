@@ -139,6 +139,9 @@ pub struct AccountStore {
     pub active: Option<String>,
     /// Accounts the player let a running game switch to for good ("Yes, always"), by local id.
     pub game_switch_ok: Vec<String>,
+    /// Local guest entries explicitly removed from an Arctic account.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub arctic_removed: Vec<String>,
 }
 
 fn readable_accounts<'de, D: serde::Deserializer<'de>>(
@@ -217,14 +220,34 @@ impl AccountStore {
     pub fn remove(&mut self, id: &str) {
         self.accounts.retain(|a| a.id != id);
         self.game_switch_ok.retain(|i| i != id);
+        self.arctic_removed.retain(|local| local != id);
         if self.active.as_deref() == Some(id) {
             self.active = self.accounts.first().map(|a| a.id.clone());
         }
     }
 
+    /// Keep a name on this PC after its removal from the account. It can still play as a
+    /// guest, and automatic claims must leave it alone until the player adds it again.
+    pub fn keep_removed_arctic_name(&mut self, identity: &str) -> bool {
+        let Some(local) = self
+            .accounts
+            .iter_mut()
+            .find(|a| !a.is_microsoft() && a.arctic.as_deref() == Some(identity))
+        else {
+            return false;
+        };
+        local.arctic = None;
+        local.guest = true;
+        local.created_by_arctic = false;
+        if !self.arctic_removed.contains(&local.id) {
+            self.arctic_removed.push(local.id.clone());
+        }
+        true
+    }
+
     /// Let go of Arctic names whose id `keep` refuses (signed out, or the name left the account).
     /// An entry the account made is removed; one that was on this PC before only loses its tie and
-    /// stays as a plain offline account. A removed active account falls back to the first left.
+    /// stays as a local guest. A removed active account falls back to the first left.
     /// Returns whether anything changed.
     pub fn release_arctic(&mut self, keep: impl Fn(&str) -> bool) -> bool {
         let mut changed = false;
@@ -240,9 +263,7 @@ impl AccountStore {
             if a.created_by_arctic {
                 gone.push(a.id.clone());
             } else {
-                // Older launchers cleared the guest bit on link. Only guests could be
-                // linked to an account-created name, whose server UUID uses version 8.
-                if !a.is_microsoft() && id.as_bytes().get(12) == Some(&b'8') {
+                if !a.is_microsoft() {
                     a.guest = true;
                 }
                 a.arctic = None;

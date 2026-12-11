@@ -14,6 +14,7 @@ use crate::friend_tasks::{FriendAction, FriendsView};
 use crate::tasks::Outcome;
 use crate::theme;
 use crate::toasts::{Kind, ToastAction};
+use crate::ui::arctic_access::{Access, Request};
 use crate::widgets;
 use crate::{t, tf};
 /// Seconds between refreshes while the page is open, and otherwise (for
@@ -30,7 +31,7 @@ pub struct FriendsUi {
     generation: Option<arctic_core::arctic_account::Generation>,
     add_name: String,
     busy: bool,
-    loading: bool,
+    loading: Option<Request>,
     refreshed_at: Option<f64>,
     /// Invites already announced with a toast.
     seen_invites: HashSet<String>,
@@ -61,9 +62,13 @@ impl ArcticApp {
             f.account = Some(key);
             f.generation = Some(self.tasks.arctic_generation.clone());
             f.view = None;
-            f.loading = false;
+            f.loading = None;
             f.refreshed_at = None;
             f.seen_invites.clear();
+        }
+        if f.loading.is_some_and(Request::expired) {
+            f.loading = None;
+            f.view = Some(Err(t!("accounts.request_timed_out").to_owned()));
         }
         let every = if page_open {
             REFRESH_OPEN
@@ -71,11 +76,16 @@ impl ArcticApp {
             REFRESH_AWAY
         };
         let due = f.refreshed_at.is_none_or(|at| now - at >= every);
-        if due && !f.loading {
-            f.loading = true;
-            f.refreshed_at = Some(now);
-            self.tasks.friends_refresh(account);
+        if due && f.loading.is_none() && !matches!(&f.view, Some(Err(_))) {
+            self.refresh_friends(now, account);
         }
+    }
+
+    fn refresh_friends(&mut self, now: f64, account: arctic_core::auth::Account) {
+        let request = Request::start();
+        self.friends.loading = Some(request);
+        self.friends.refreshed_at = Some(now);
+        self.tasks.friends_refresh(account, Some(request));
     }
 
     fn friend_act(&mut self, action: FriendAction) {
@@ -87,48 +97,37 @@ impl ArcticApp {
 
     pub(crate) fn friends_card(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        let Some(account) = self.accounts.active().cloned() else {
-            return;
-        };
-        if !account.on_arctic() {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(t!("accounts.guests_have_no_friends")).color(p.muted));
-                ui.add_space(6.0);
-                if widgets::button(ui, p, None, t!("accounts.arctic_account"), true).clicked() {
-                    if self.arctic.info.is_some() {
-                        self.set_tab(crate::app::Tab::Accounts, ui.input(|input| input.time));
-                    } else {
-                        self.arctic.clear_form();
-                        self.add_account =
-                            crate::app::AddAccount::Arctic(crate::ui::ArcticStep::SignIn);
-                    }
-                }
+                self.arctic_access_notice(ui, Access::Guest, t!("accounts.guests_have_no_friends"));
             });
             return;
-        }
+        };
         // First on the page, on its own: it used to sit in the header of the list, where some
         // people never saw it.
         self.add_friend_card(ui);
         ui.add_space(12.0);
         theme::card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let state = Access::status(
+                true,
+                self.friends.loading.is_some(),
+                matches!(&self.friends.view, Some(Err(_))),
+                matches!(&self.friends.view, Some(Ok(_))),
+            );
             let view = match &self.friends.view {
-                None => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(RichText::new(t!("social.loading_friends")).color(p.muted));
-                    });
+                _ if state == Access::Loading => {
+                    self.arctic_access_notice(ui, state, t!("social.loading_friends"));
                     return;
                 }
+                None => return,
                 Some(Err(e)) => {
                     let e = e.clone();
-                    ui.label(
-                        RichText::new(tf!("social.friends_couldnt_be_loaded", e = e))
-                            .color(p.error),
-                    );
-                    // An offline name used on another PC: the recovery
-                    // code made there brings the profile here.
+                    let message = tf!("social.friends_couldnt_be_loaded", e = e);
+                    if self.arctic_access_notice(ui, Access::Failed, &message) {
+                        self.refresh_friends(ui.input(|input| input.time), account.clone());
+                    }
                     if !account.is_microsoft() && e.contains("used by another") {
                         ui.label(
                             RichText::new(t!(
@@ -255,7 +254,7 @@ impl ArcticApp {
                     self.friends.settings_open = !self.friends.settings_open;
                     self.friends.name_edit = profile.name.clone();
                 }
-                if self.friends.busy || self.friends.loading {
+                if self.friends.busy || self.friends.loading.is_some() {
                     ui.spinner();
                 }
             });
@@ -508,7 +507,7 @@ impl ArcticApp {
         let Some(Ok((profile, _))) = &self.friends.view else {
             return;
         };
-        let Some(into) = self.friends.account.clone() else {
+        let Some((into, _)) = self.friends.account.clone() else {
             return;
         };
         if into == added.id || profile.accounts.iter().any(|a| a.uuid == added.uuid) {
@@ -746,8 +745,11 @@ impl ArcticApp {
         }
     }
 
-    pub(crate) fn on_friends(&mut self, result: Outcome<FriendsView>) {
-        self.friends.loading = false;
+    pub(crate) fn on_friends(&mut self, request: Option<Request>, result: Outcome<FriendsView>) {
+        if self.friends.loading != request {
+            return;
+        }
+        self.friends.loading = None;
         if let Ok((profile, _)) = &result {
             // The next game start tells the Arctic Client whether to say
             // which server it's on.

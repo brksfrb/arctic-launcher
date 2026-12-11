@@ -42,7 +42,9 @@ impl ArcticApp {
             return;
         };
         let active = self.accounts.active.as_deref() == Some(id);
-        let (rect, response, hover) = widgets::hover_card(ui, p, CARD.into(), active);
+        let note = self.arctic.claim_note(id);
+        let size = vec2(CARD[0], CARD[1] + if note.is_some() { 36.0 } else { 0.0 });
+        let (rect, response, hover) = widgets::hover_card(ui, p, size, active);
         let painter = ui.painter();
         let face = egui::Rect::from_min_size(rect.left_top() + vec2(18.0, 20.0), vec2(56.0, 56.0));
         let frame = if active { p.accent } else { p.card_stroke };
@@ -93,6 +95,10 @@ impl ArcticApp {
             FontId::proportional(11.5),
             color,
         );
+        if let Some(note) = note {
+            let note = painter.layout(note.to_owned(), FontId::proportional(11.5), p.muted, 184.0);
+            painter.galley(rect.left_top() + vec2(18.0, 83.0), note, p.muted);
+        }
         if active {
             let check = egui::Rect::from_center_size(
                 rect.right_top() + vec2(-20.0, 20.0),

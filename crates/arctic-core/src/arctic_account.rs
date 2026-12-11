@@ -293,7 +293,10 @@ fn request(
             } else {
                 req
             };
-            req.config().http_status_as_error(false).build()
+            req.config()
+                .timeout_global(Some(std::time::Duration::from_secs(25)))
+                .http_status_as_error(false)
+                .build()
         }};
     }
     let mut resp = match (method, body) {
@@ -326,10 +329,10 @@ fn request(
 }
 
 fn refused(r: Refusal) -> Error {
-    if r.status == 401 {
-        Error::Auth(r.message)
-    } else {
-        Error::Other(r.message)
+    match (r.status, r.code.as_str()) {
+        (409, "owned") => Error::ArcticNameOwned,
+        (401, _) => Error::Auth(r.message),
+        _ => Error::Other(r.message),
     }
 }
 
@@ -751,23 +754,44 @@ impl AccountSession<'_> {
             .map(drop)
     }
 
+    /// Create a new, account-scoped identity. Its display name can exist in other accounts.
     pub fn add_name(&self, name: &str) -> Result<Identity> {
-        self.record_identity("/v1/account/identities", json!({ "name": name.trim() }))
+        let reply = self.json(
+            "POST",
+            "/v1/account/identities",
+            Some(json!({ "name": name.trim() })),
+        )?;
+        let identity = decode_identity(reply)?;
+        self.remember_identity(&identity);
+        Ok(identity)
     }
 
-    /// Move an old name or attach a Microsoft account using that player's own cosmetics proof.
-    pub fn adopt(&self, token: &str) -> Result<Identity> {
-        self.record_identity("/v1/account/identities/adopt", json!({ "token": token }))
+    /// Move a local offline identity using its player proof. The server checks its current owner.
+    #[cfg(feature = "offline-accounts")]
+    pub fn claim_offline_name(&self, account: &crate::auth::Account) -> Result<Identity> {
+        let token = Zeroizing::new(crate::cosmetics::offline_claim_proof(
+            self.dirs, self.base, account,
+        )?);
+        let reply = self.json(
+            "POST",
+            "/v1/account/identities/adopt",
+            Some(json!({ "token": token.as_str() })),
+        )?;
+        let identity = decode_identity(reply)?;
+        if identity.kind != "legacy" || identity.id != account.uuid {
+            return Err(Error::Other(
+                "the server returned a different Arctic identity".into(),
+            ));
+        }
+        self.remember_identity(&identity);
+        Ok(identity)
     }
 
-    fn record_identity(&self, path: &str, body: Value) -> Result<Identity> {
-        let identity: Identity = serde_json::from_value(self.json("POST", path, Some(body))?)
-            .map_err(|_| Error::Other("the server sent an unreadable Arctic identity".into()))?;
+    fn remember_identity(&self, identity: &Identity) {
         self.update_identities(|identities| {
             identities.retain(|known| known.id != identity.id);
             identities.push(identity.clone());
         });
-        Ok(identity)
     }
 
     pub fn remove_identity(&self, id: &str) -> Result<()> {
@@ -790,6 +814,11 @@ impl AccountSession<'_> {
             log::warn!("couldn't update the saved list of Arctic identities: {e}");
         }
     }
+}
+
+fn decode_identity(reply: Value) -> Result<Identity> {
+    serde_json::from_value(reply)
+        .map_err(|_| Error::Other("the server sent an unreadable Arctic identity".into()))
 }
 
 fn identity_id(id: &str) -> Result<&str> {
@@ -1593,6 +1622,19 @@ mod tests {
         }
         let body = registration_body("test_login", "test password", None, Some(" claim-code "));
         assert_eq!(body["owner_code"], "claim-code");
+    }
+
+    #[test]
+    fn another_owners_identity_is_an_owned_conflict() {
+        assert!(matches!(
+            refused(Refusal {
+                status: 409,
+                code: "owned".into(),
+                message: String::new(),
+                email: None,
+            }),
+            Error::ArcticNameOwned
+        ));
     }
 
     #[test]

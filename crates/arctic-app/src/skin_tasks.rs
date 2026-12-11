@@ -215,22 +215,22 @@ impl Tasks {
         }
     }
 
-    pub fn arctic_look(&self, account: Account) {
+    pub fn arctic_look(&self, account: Account, request: crate::ui::arctic_access::Request) {
         self.run(move |t| {
-            let id = account.id.clone();
+            let key = crate::ui::skins::look_account(&account);
             let result = t.arctic_look_blocking(account).map_err(|e| e.to_string());
-            t.send(Event::ArcticLook(id, result));
+            t.send(Event::ArcticLook(key, request, result));
         });
     }
 
     /// Save the look and fetch only its missing textures, so trying things on stays quick.
     pub fn save_arctic_look(&self, account: Account, change: NewLook, known: ArcticState) {
         self.run(move |t| {
-            let id = account.id.clone();
+            let key = crate::ui::skins::look_account(&account);
             let result = t
                 .save_look_blocking(account, change, known)
                 .map_err(|e| e.to_string());
-            t.send(Event::ArcticLookSaved(id, result));
+            t.send(Event::ArcticLookSaved(key, result));
         });
     }
 

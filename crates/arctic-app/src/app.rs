@@ -537,11 +537,21 @@ impl ArcticApp {
         self.settings = data.settings;
         crate::i18n::set_language(&self.settings.language);
         self.accounts = data.accounts;
+        let mut guests_changed = false;
+        for local in &mut self.accounts.accounts {
+            if !local.is_microsoft() && local.arctic.is_none() && !local.guest {
+                local.guest = true;
+                guests_changed = true;
+            }
+        }
         self.arctic = crate::ui::ArcticUi::load(&self.dirs, self.accounts.active());
         self.remove_confirm = None;
         if let Some(info) = self.arctic.info.clone() {
             self.arctic_take_names(&info);
         } else if self.accounts.release_arctic(|_| false) {
+            self.save_accounts();
+        }
+        if guests_changed {
             self.save_accounts();
         }
         self.instance = data.instance;
@@ -1430,6 +1440,7 @@ impl ArcticApp {
                 generation,
                 account_id,
                 arctic_id,
+                request,
                 result,
             } => {
                 if generation.is_current()
@@ -1437,7 +1448,7 @@ impl ArcticApp {
                         active.id == account_id && active.arctic == arctic_id && active.on_arctic()
                     })
                 {
-                    self.on_friends(result);
+                    self.on_friends(request, result);
                 }
             }
             Event::FriendDone(result) => self.on_friend_done(result),
@@ -1476,7 +1487,7 @@ impl ArcticApp {
             Event::AddOfflineFromGame(name) => {
                 // Outside an Arctic account a new offline name is a guest.
                 if let Ok(account) = arctic_core::auth::offline::guest(&name) {
-                    self.add_guest(account);
+                    self.add_guest(account, false);
                 }
             }
             Event::RemoveAccountFromGame(id) => {

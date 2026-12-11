@@ -169,6 +169,7 @@ impl ArcticApp {
         }
         self.friends_tick(now, self.tab == Tab::Together);
         self.arctic_tick(now);
+        self.skin_access_tick();
         self.chat_tick(now, self.tab == Tab::Together);
         if let Some(action) = self.toasts.show(&ctx, p) {
             match action {

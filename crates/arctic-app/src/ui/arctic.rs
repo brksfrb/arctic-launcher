@@ -6,6 +6,8 @@ use arctic_core::arctic_account::{
     self as account, AccountInfo, CloudInstance, SignIn, SyncOwner, TotpSetup,
 };
 use arctic_core::auth::Account;
+#[cfg(feature = "offline-accounts")]
+use arctic_core::auth::AccountStore;
 use arctic_core::settings::Settings;
 use arctic_core::storage::DataDirs;
 use eframe::egui::{self, RichText};
@@ -15,6 +17,7 @@ use crate::arctic_tasks::{AccountChange, ArcticEvent};
 use crate::art::icons::Icon;
 use crate::theme;
 use crate::toasts::Kind;
+use crate::ui::arctic_access::{Access, Request};
 use crate::widgets;
 use crate::{t, tf};
 
@@ -24,6 +27,87 @@ const SYNC_EVERY: f64 = 600.0;
 const SYNC_AFTER_CHANGE: f64 = 4.0;
 /// How often the account itself is looked at again (names added on another PC, sessions).
 const REFRESH_EVERY: f64 = 900.0;
+
+#[cfg(feature = "offline-accounts")]
+#[derive(Clone, Copy)]
+enum NameClaimFailure {
+    Owned,
+    Unavailable,
+}
+
+#[cfg(feature = "offline-accounts")]
+impl From<arctic_core::Error> for NameClaimFailure {
+    fn from(error: arctic_core::Error) -> Self {
+        match error {
+            arctic_core::Error::ArcticNameOwned => Self::Owned,
+            _ => Self::Unavailable,
+        }
+    }
+}
+
+#[cfg(feature = "offline-accounts")]
+fn next_name_claim<'a>(
+    store: &'a AccountStore,
+    failed: &std::collections::HashMap<String, NameClaimFailure>,
+) -> Option<&'a Account> {
+    store.accounts.iter().find(|local| {
+        !local.is_microsoft()
+            && local.arctic.is_none()
+            && !store.arctic_removed.contains(&local.id)
+            && !failed.contains_key(&local.id)
+    })
+}
+
+#[cfg(feature = "offline-accounts")]
+fn reconcile_names(store: &mut AccountStore, info: &AccountInfo) -> bool {
+    use arctic_core::auth::offline;
+    let mut changed = false;
+    for identity in info.identities.iter().filter(|i| i.kind != "microsoft") {
+        if let Some(known) = store
+            .accounts
+            .iter_mut()
+            .find(|a| a.arctic.as_deref() == Some(&identity.id))
+        {
+            if !known.created_by_arctic && !known.guest {
+                known.guest = true;
+                changed = true;
+            }
+            if known.username != identity.name {
+                known.username = identity.name.clone();
+                known.uuid = offline::offline_uuid(&identity.name);
+                changed = true;
+            }
+            continue;
+        }
+        let uuid = offline::offline_uuid(&identity.name);
+        if let Some(local) = store
+            .accounts
+            .iter_mut()
+            .find(|a| !a.is_microsoft() && a.uuid == uuid && a.arctic.is_none())
+        {
+            local.arctic = Some(identity.id.clone());
+            local.guest = true;
+            changed = true;
+            continue;
+        }
+        if let Ok(new) = offline::in_account(&identity.id, &identity.name) {
+            store.upsert(new);
+            changed = true;
+        }
+    }
+    // A name removed from the account on another PC goes here too.
+    let removed: Vec<_> = store
+        .accounts
+        .iter()
+        .filter_map(|local| local.arctic.as_ref())
+        .filter(|id| !info.identities.iter().any(|identity| &identity.id == *id))
+        .cloned()
+        .collect();
+    for id in removed {
+        changed |= store.keep_removed_arctic_name(&id);
+    }
+    changed
+}
 
 /// Where the "Add account" dialog is in the Arctic account flow.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +145,7 @@ pub struct ArcticUi {
     pub info: Option<AccountInfo>,
     pub busy: bool,
     pub error: Option<String>,
+    auth_request: Option<Request>,
     pub login: String,
     pub password: String,
     pub password2: String,
@@ -76,12 +161,16 @@ pub struct ArcticUi {
     pub installing: Option<String>,
     signing_out: bool,
     sync_owner: Option<SyncOwner>,
-    sync_busy: bool,
+    sync_request: Option<Request>,
     synced_at: Option<f64>,
     pub sync_error: Option<String>,
     /// The last sync that worked, for "Synced".
     pub sync_ok: bool,
     refreshed_at: Option<f64>,
+    refreshing: bool,
+    claiming: Option<String>,
+    #[cfg(feature = "offline-accounts")]
+    claim_failed: std::collections::HashMap<String, NameClaimFailure>,
     seen_settings: Option<Settings>,
     changed_at: Option<f64>,
 }
@@ -109,6 +198,24 @@ impl ArcticUi {
         self.code.clear();
         self.error = None;
         self.busy = false;
+        self.auth_request = None;
+    }
+
+    pub(crate) fn claim_note(&self, id: &str) -> Option<&'static str> {
+        #[cfg(not(feature = "offline-accounts"))]
+        let _ = id;
+        #[cfg(feature = "offline-accounts")]
+        match self.claim_failed.get(id) {
+            Some(NameClaimFailure::Owned) => return Some(t!("accounts.name_taken_by_account")),
+            Some(NameClaimFailure::Unavailable) => return Some(t!("accounts.name_unavailable")),
+            None => {}
+        }
+        None
+    }
+
+    #[cfg(feature = "offline-accounts")]
+    pub(crate) fn retry_claim(&mut self, local: &str) {
+        self.claim_failed.remove(local);
     }
 }
 
@@ -162,7 +269,7 @@ impl ArcticApp {
                 .map(|owner| owner.cloud_instances(&self.dirs))
                 .unwrap_or_default();
             self.arctic.sync_owner = owner;
-            self.arctic.sync_busy = false;
+            self.arctic.sync_request = None;
             self.arctic.installing = None;
             self.arctic.sync_ok = false;
             self.arctic.sync_error = None;
@@ -208,15 +315,38 @@ impl ArcticApp {
     pub(crate) fn arctic_tick(&mut self, now: f64) {
         self.arctic_check_session();
         self.arctic_update_sync_owner();
-        let a = &mut self.arctic;
-        if a.signing_out {
+        if self.arctic.auth_request.is_some_and(Request::expired) {
+            self.tasks.arctic_generation.advance();
+            self.arctic.auth_request = None;
+            self.arctic.busy = false;
+            self.arctic.error = Some(t!("accounts.sign_in_timed_out").to_owned());
+        }
+        if self.arctic.sync_request.is_some_and(Request::expired) {
+            self.arctic.sync_request = None;
+            self.arctic.sync_ok = false;
+            self.arctic.sync_error = Some(t!("accounts.request_timed_out").to_owned());
+        }
+        if self.arctic.signing_out {
             return;
         }
-        if !a.busy && a.info.is_some() && a.refreshed_at.is_none_or(|at| now - at >= REFRESH_EVERY)
-        {
-            a.refreshed_at = Some(now);
-            self.tasks.arctic_refresh();
+        if !self.arctic.busy && self.arctic.info.is_some() && self.arctic.claiming.is_none() {
+            if self
+                .arctic
+                .refreshed_at
+                .is_none_or(|at| now - at >= REFRESH_EVERY)
+            {
+                self.arctic.refreshed_at = Some(now);
+                self.arctic_refresh();
+            }
+            #[cfg(feature = "offline-accounts")]
+            if !self.arctic.refreshing
+                && let Some(local) = next_name_claim(&self.accounts, &self.arctic.claim_failed)
+            {
+                self.arctic.claiming = Some(local.id.clone());
+                self.tasks.arctic_claim_name(local.clone());
+            }
         }
+        let a = &mut self.arctic;
         if a.sync_owner.is_none() {
             return;
         }
@@ -229,8 +359,15 @@ impl ArcticApp {
             _ => false,
         };
         let due = a.synced_at.is_none_or(|at| now - at >= SYNC_EVERY) || changed;
-        if due && !a.sync_busy {
+        if due && a.sync_request.is_none() {
             self.arctic_sync_now(now);
+        }
+    }
+
+    fn arctic_refresh(&mut self) {
+        if self.arctic.claiming.is_none() && !self.arctic.refreshing {
+            self.arctic.refreshing = true;
+            self.tasks.arctic_refresh();
         }
     }
 
@@ -239,10 +376,12 @@ impl ArcticApp {
         let Some(owner) = self.arctic.sync_owner.clone() else {
             return;
         };
-        self.arctic.sync_busy = true;
+        let request = Request::start();
+        self.arctic.sync_request = Some(request);
         self.arctic.synced_at = Some(now);
         self.tasks.arctic_sync(
             owner,
+            request,
             self.settings.clone(),
             self.accounts.active().cloned(),
         );
@@ -260,6 +399,7 @@ impl ArcticApp {
         }
         match event {
             ArcticEvent::SignedIn(result) => {
+                self.arctic.auth_request = None;
                 self.arctic.busy = false;
                 if self.arctic.info.is_some() || !matches!(self.add_account, AddAccount::Arctic(_))
                 {
@@ -294,11 +434,16 @@ impl ArcticApp {
                 }
             }
             ArcticEvent::Info(Ok(info)) => {
+                self.arctic.refreshing = false;
                 self.arctic_take_names(&info);
                 self.arctic.info = Some(info);
             }
-            ArcticEvent::Info(Err(_)) => log::info!("Arctic account refresh failed"),
+            ArcticEvent::Info(Err(_)) => {
+                self.arctic.refreshing = false;
+                log::info!("Arctic account refresh failed");
+            }
             ArcticEvent::ResetSent(result) => {
+                self.arctic.auth_request = None;
                 self.arctic.busy = false;
                 if !matches!(self.add_account, AddAccount::Arctic(ArcticStep::ResetAsk)) {
                     return;
@@ -312,52 +457,21 @@ impl ArcticApp {
                     Err(e) => self.arctic.error = Some(e),
                 }
             }
-            ArcticEvent::NameAdded(result) => {
-                self.arctic.busy = false;
+            #[cfg(feature = "offline-accounts")]
+            ArcticEvent::NameClaimed(local, result) => {
+                self.arctic.claiming = None;
                 match result {
                     Ok(identity) => {
-                        self.arctic.name.clear();
-                        self.arctic.error = None;
-                        self.add_account = AddAccount::Closed;
-                        self.toasts.push(
-                            Kind::Success,
-                            tf!("play.added", username = identity.name),
-                            t!("accounts.in_your_arctic_account"),
-                        );
                         if let Some(info) = &mut self.arctic.info {
                             info.identities.retain(|known| known.id != identity.id);
                             info.identities.push(identity);
                             let info = info.clone();
                             self.arctic_take_names(&info);
                         }
-                        self.tasks.arctic_refresh();
                     }
-                    Err(e) => self.arctic.error = Some(e),
-                }
-            }
-            ArcticEvent::Adopted(local, result) => {
-                self.arctic.busy = false;
-                match result {
-                    Ok(identity) => {
-                        if let Some(a) = self.accounts.accounts.iter_mut().find(|a| a.id == local)
-                            && !a.is_microsoft()
-                        {
-                            a.arctic = Some(identity.id.clone());
-                        }
-                        self.save_accounts();
-                        self.toasts.push(
-                            Kind::Success,
-                            tf!(
-                                "accounts.is_in_your_arctic_account_now",
-                                name = identity.name
-                            ),
-                            "",
-                        );
-                        self.tasks.arctic_refresh();
+                    Err(error) => {
+                        self.arctic.claim_failed.insert(local, error.into());
                     }
-                    Err(e) => self
-                        .toasts
-                        .push(Kind::Error, t!("accounts.could_not_move_it"), e),
                 }
             }
             ArcticEvent::Changed(result) => {
@@ -373,7 +487,7 @@ impl ArcticApp {
                         self.arctic.totp = None;
                         self.arctic.clear_form();
                         self.toasts.push(Kind::Success, text, "");
-                        self.tasks.arctic_refresh();
+                        self.arctic_refresh();
                     }
                     Err(e) => {
                         if self.arctic.manage == Manage::None {
@@ -395,11 +509,13 @@ impl ArcticApp {
                     Err(e) => self.arctic.error = Some(e),
                 }
             }
-            ArcticEvent::Synced(owner, result) => {
-                self.arctic.sync_busy = false;
-                if self.arctic_sync_owner().as_ref() != Some(&owner) {
+            ArcticEvent::Synced(owner, request, result) => {
+                if self.arctic.sync_request != Some(request)
+                    || self.arctic_sync_owner().as_ref() != Some(&owner)
+                {
                     return;
                 }
+                self.arctic.sync_request = None;
                 let mut errors = Vec::new();
                 match *result {
                     Ok(synced) => {
@@ -441,7 +557,7 @@ impl ArcticApp {
                         if let Some(info) = &mut self.arctic.info {
                             info.identities.retain(|identity| identity.id != id);
                         }
-                        if self.accounts.release_arctic(|linked| linked != id) {
+                        if self.accounts.keep_removed_arctic_name(&id) {
                             self.save_accounts();
                         }
                         self.toasts.push(
@@ -449,7 +565,7 @@ impl ArcticApp {
                             t!("accounts.removed_from_your_account"),
                             "",
                         );
-                        self.tasks.arctic_refresh();
+                        self.arctic_refresh();
                     }
                     Err(e) => self
                         .toasts
@@ -515,15 +631,32 @@ impl ArcticApp {
             self.arctic.info.as_ref().is_some_and(|info| {
                 info.identities
                     .iter()
-                    .any(|identity| &identity.id == id && identity.kind != "legacy")
+                    .any(|identity| &identity.id == id && identity.kind != "microsoft")
             })
         })
     }
 
+    pub(crate) fn arctic_removal_note(&self, id: &str) -> &'static str {
+        if self.arctic.info.as_ref().is_some_and(|info| {
+            info.identities
+                .iter()
+                .any(|entry| entry.id == id && entry.kind == "legacy")
+        }) {
+            t!("accounts.legacy_removal_unavailable")
+        } else {
+            t!("accounts.removing_a_name_explained")
+        }
+    }
+
     pub(crate) fn arctic_remove_identity(&mut self, id: String) {
         self.tasks.arctic_generation.advance();
+        self.arctic.refreshing = false;
         self.arctic.busy = true;
         self.tasks.arctic_remove_identity(id);
+    }
+
+    pub(crate) fn arctic_name_change_busy(&self) -> bool {
+        self.arctic.busy || self.arctic.claiming.is_some() || self.arctic.installing.is_some()
     }
 
     fn arctic_signed_in(&mut self, info: AccountInfo) {
@@ -533,70 +666,19 @@ impl ArcticApp {
             tf!("accounts.signed_in_to", login = info.login),
             "",
         );
-        let has_names = info.identities.iter().any(|i| i.kind != "microsoft");
         self.arctic.info = Some(info.clone());
         self.arctic_take_names(&info);
-        self.arctic.sync_busy = false;
+        self.arctic.sync_request = None;
         self.arctic_update_sync_owner();
         // Sync right away: this may be a new PC waiting for its settings.
         self.arctic.synced_at = None;
         self.arctic.refreshed_at = None;
-        self.add_account = if has_names || !cfg!(feature = "offline-accounts") {
-            AddAccount::Closed
-        } else {
-            AddAccount::Arctic(ArcticStep::Name)
-        };
+        self.add_account = AddAccount::Closed;
     }
 
-    /// Every name in the account is an account on this PC: add the missing ones, and tie a local
-    /// offline account that is one of them (the same name) to it.
     #[cfg(feature = "offline-accounts")]
     pub(crate) fn arctic_take_names(&mut self, info: &AccountInfo) {
-        use arctic_core::auth::offline;
-        let mut changed = false;
-        for identity in info.identities.iter().filter(|i| i.kind != "microsoft") {
-            if let Some(known) = self
-                .accounts
-                .accounts
-                .iter_mut()
-                .find(|a| a.arctic.as_deref() == Some(&identity.id))
-            {
-                // Older builds cleared the guest bit when tying an existing guest to a new name.
-                if identity.kind == "name" && !known.created_by_arctic && !known.guest {
-                    known.guest = true;
-                    changed = true;
-                }
-                if known.username != identity.name {
-                    known.username = identity.name.clone();
-                    known.uuid = offline::offline_uuid(&identity.name);
-                    changed = true;
-                }
-                continue;
-            }
-            let uuid = offline::offline_uuid(&identity.name);
-            if let Some(local) = self
-                .accounts
-                .accounts
-                .iter_mut()
-                .find(|a| !a.is_microsoft() && a.uuid == uuid && a.arctic.is_none())
-            {
-                // A legacy name is only tied once the server moved it (its id is its UUID).
-                if local.guest || identity.kind == "legacy" {
-                    local.arctic = Some(identity.id.clone());
-                    changed = true;
-                }
-                continue;
-            }
-            if let Ok(new) = offline::in_account(&identity.id, &identity.name) {
-                self.accounts.upsert(new);
-                changed = true;
-            }
-        }
-        // A name removed from the account on another PC goes here too.
-        changed |= self
-            .accounts
-            .release_arctic(|id| info.identities.iter().any(|i| i.id == id));
-        if changed {
+        if reconcile_names(&mut self.accounts, info) {
             self.save_accounts();
         }
     }
@@ -779,7 +861,12 @@ impl ArcticApp {
             }
             let clicked = ui
                 .add_enabled_ui(ready && !busy, |ui| {
-                    widgets::button(ui, p, None, action, true)
+                    let label = if a.error.is_some() {
+                        t!("common.retry")
+                    } else {
+                        action
+                    };
+                    widgets::button(ui, p, None, label, true)
                 })
                 .inner
                 .clicked();
@@ -810,8 +897,18 @@ impl ArcticApp {
         if !go {
             return;
         }
+        if step == ArcticStep::Name {
+            #[cfg(feature = "offline-accounts")]
+            if let Ok(local) = arctic_core::auth::offline::guest(self.arctic.name.trim()) {
+                self.arctic.name.clear();
+                self.add_account = AddAccount::Closed;
+                self.add_guest(local, true);
+            }
+            return;
+        }
         let a = &mut self.arctic;
         a.busy = true;
+        a.auth_request = Some(Request::start());
         a.error = None;
         let code = Some(a.code.trim().to_owned());
         match step {
@@ -842,10 +939,7 @@ impl ArcticApp {
                 a.code.trim().to_owned(),
                 a.password.clone(),
             ),
-            ArcticStep::Name => {
-                self.tasks.arctic_generation.advance();
-                self.tasks.arctic_add_name(a.name.trim().to_owned());
-            }
+            ArcticStep::Name => unreachable!(),
         }
     }
 
@@ -861,47 +955,15 @@ impl ArcticApp {
                         .strong()
                         .color(p.text),
                 );
-                ui.label(RichText::new(t!("accounts.arctic_account_pitch")).color(p.muted));
-                ui.add_space(8.0);
-                widgets::row(ui, |ui| {
-                    if widgets::button(ui, p, Some(Icon::User), t!("accounts.sign_in"), true)
-                        .clicked()
-                    {
-                        self.arctic.clear_form();
-                        self.add_account = AddAccount::Arctic(ArcticStep::SignIn);
-                    }
-                    if widgets::button(
-                        ui,
-                        p,
-                        Some(Icon::Plus),
-                        t!("accounts.create_account"),
-                        false,
-                    )
-                    .clicked()
-                    {
-                        self.arctic.clear_form();
-                        self.add_account = AddAccount::Arctic(ArcticStep::Create);
-                    }
-                });
+                self.arctic_access_notice(ui, Access::Guest, t!("accounts.arctic_account_pitch"));
             });
             return;
         };
         let mut change: Option<AccountChange> = None;
-        let mut adopt: Option<Account> = None;
         let mut install: Option<CloudInstance> = None;
         let mut sign_out = false;
         let mut sync_now = false;
         let mut open: Option<Manage> = None;
-        // Old offline names and Microsoft accounts on this PC that aren't in the account yet.
-        let outside: Vec<Account> = self
-            .accounts
-            .accounts
-            .iter()
-            .filter(|a| {
-                !a.guest && a.arctic.is_none() && !info.identities.iter().any(|i| i.id == a.uuid)
-            })
-            .cloned()
-            .collect();
         let busy = self.arctic.busy;
         theme::card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -940,21 +1002,20 @@ impl ArcticApp {
                     {
                         sync_now = true;
                     }
-                    let status = if self.arctic.sync_busy {
+                    let status = if self.arctic.sync_request.is_some() {
                         t!("accounts.syncing")
                     } else if self.arctic.sync_ok {
                         t!("accounts.synced")
-                    } else if self.arctic.sync_error.is_some() {
-                        t!("accounts.sync_failed")
                     } else {
                         ""
                     };
-                    let label = ui.label(RichText::new(status).small().color(p.muted));
-                    if let Some(e) = &self.arctic.sync_error {
-                        label.on_hover_text(e);
-                    }
+                    ui.label(RichText::new(status).small().color(p.muted));
                 });
             });
+            if self.arctic.sync_request.is_none() && self.arctic.sync_error.is_some() {
+                sync_now |=
+                    self.arctic_access_notice(ui, Access::Failed, t!("accounts.sync_failed"));
+            }
             ui.label(
                 RichText::new(t!("accounts.settings_and_instances_follow_you"))
                     .small()
@@ -1062,32 +1123,6 @@ impl ArcticApp {
                 });
             });
 
-            if !outside.is_empty() {
-                ui.add_space(10.0);
-                ui.label(
-                    RichText::new(t!("accounts.not_in_your_account_yet"))
-                        .strong()
-                        .color(p.text),
-                );
-                for local in &outside {
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new(&local.username).color(p.text));
-                        let (label, hint) = if local.is_microsoft() {
-                            (t!("accounts.attach"), t!("accounts.attach_explained"))
-                        } else {
-                            (t!("accounts.move_in"), t!("accounts.move_in_explained"))
-                        };
-                        if ui
-                            .add_enabled(!busy, egui::Link::new(label))
-                            .on_hover_text(hint)
-                            .clicked()
-                        {
-                            adopt = Some(local.clone());
-                        }
-                    });
-                }
-            }
-
             if !self.arctic.elsewhere.is_empty() {
                 ui.add_space(10.0);
                 ui.label(
@@ -1139,20 +1174,13 @@ impl ArcticApp {
             self.arctic.busy = true;
             self.tasks.arctic_change(change);
         }
-        if let Some(local) = adopt
-            && !busy
-        {
-            self.tasks.arctic_generation.advance();
-            self.arctic.busy = true;
-            self.tasks.arctic_adopt(local);
-        }
         if let Some(cloud) = install
             && let Some(owner) = &self.arctic.sync_owner
         {
             self.arctic.installing = Some(cloud.id.clone());
             self.tasks.arctic_install_instance(owner.clone(), cloud);
         }
-        if sync_now && !self.arctic.sync_busy {
+        if sync_now && self.arctic.sync_request.is_none() {
             let now = ui.input(|i| i.time);
             self.arctic_sync_now(now);
         }
@@ -1161,7 +1189,7 @@ impl ArcticApp {
             self.tasks.sync_generation.advance();
             self.arctic.busy = true;
             self.arctic.signing_out = true;
-            self.arctic.sync_busy = false;
+            self.arctic.sync_request = None;
             let (logout, saved) =
                 account::begin_sign_out(&self.dirs, &arctic_core::cosmetics::base_url());
             if let Err(e) = &saved {
@@ -1351,5 +1379,71 @@ impl ArcticApp {
             self.arctic.totp = None;
             self.arctic.clear_form();
         }
+    }
+}
+
+#[cfg(all(test, feature = "offline-accounts"))]
+mod name_tests {
+    use super::*;
+    use arctic_core::arctic_account::Identity;
+    use arctic_core::auth::offline;
+
+    #[test]
+    fn an_owned_name_stays_a_guest_and_is_not_queued_again() {
+        let mut store = AccountStore::default();
+        store.upsert(offline::guest("AlreadyHeld").unwrap()); // i18n-ignore
+        let failed = std::collections::HashMap::from([(
+            next_name_claim(&store, &Default::default())
+                .unwrap()
+                .id
+                .clone(),
+            NameClaimFailure::from(arctic_core::Error::ArcticNameOwned),
+        )]);
+
+        assert!(matches!(
+            failed.values().next(),
+            Some(NameClaimFailure::Owned)
+        ));
+        assert!(next_name_claim(&store, &failed).is_none());
+        assert!(!store.active().unwrap().on_arctic());
+    }
+
+    #[test]
+    fn an_offline_name_added_after_sign_in_is_queued_and_keeps_its_local_identity_on_sign_out() {
+        let mut store = AccountStore::default();
+        let failed = Default::default();
+        assert!(next_name_claim(&store, &failed).is_none());
+
+        let local = offline::guest("NewPilot").unwrap(); // i18n-ignore
+        store.upsert(local.clone());
+        assert_eq!(next_name_claim(&store, &failed), Some(&local));
+        let info = AccountInfo {
+            identities: vec![Identity {
+                id: local.uuid.clone(),
+                name: local.username.clone(),
+                kind: "legacy".into(),
+            }],
+            ..Default::default()
+        };
+        assert!(reconcile_names(&mut store, &info));
+        assert!(store.active().unwrap().on_arctic());
+        assert!(next_name_claim(&store, &failed).is_none());
+
+        assert!(store.release_arctic(|_| false));
+        assert_eq!(store.active(), Some(&local));
+    }
+
+    #[test]
+    fn a_removed_name_remains_guest_only_across_reloads() {
+        let mut store = AccountStore::default();
+        let identity = "11223344556687778899aabbccddeeff";
+        store.upsert(offline::in_account(identity, "Pilot").unwrap()); // i18n-ignore
+
+        assert!(store.keep_removed_arctic_name(identity));
+        let store: AccountStore =
+            serde_json::from_slice(&serde_json::to_vec(&store).unwrap()).unwrap();
+        let local = store.active().unwrap();
+        assert!(local.guest && !local.on_arctic());
+        assert!(next_name_claim(&store, &Default::default()).is_none());
     }
 }
