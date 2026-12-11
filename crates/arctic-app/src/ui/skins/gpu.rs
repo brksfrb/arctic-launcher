@@ -8,6 +8,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use eframe::egui::{self, Pos2, Rect, TextureId};
 use eframe::egui_glow;
@@ -19,11 +20,41 @@ const DEPTH_RANGE: f32 = 200.0;
 /// Floats per vertex: clip x, y, z, then u, v, then r, g, b, a.
 const STRIDE: usize = 9;
 
+static PREVIEW_DEPTH: AtomicBool = AtomicBool::new(true);
+
+pub(crate) fn set_preview_depth(enabled: bool) {
+    PREVIEW_DEPTH.store(enabled, Ordering::Relaxed);
+}
+
 /// Paint `faces` (sorted far to near) into the painter's area, `project` giving each
 /// view-space point's place on the screen.
 pub fn draw(painter: &egui::Painter, faces: &[Face], project: &impl Fn(V3) -> Pos2) {
     let area = painter.clip_rect();
     if faces.is_empty() || !area.is_positive() {
+        return;
+    }
+    if !PREVIEW_DEPTH.load(Ordering::Relaxed) {
+        // The faces are already sorted back to front for drawing without depth.
+        let mut mesh = egui::Mesh::with_texture(faces[0].texture);
+        for face in faces {
+            if mesh.texture_id != face.texture {
+                painter.add(std::mem::replace(
+                    &mut mesh,
+                    egui::Mesh::with_texture(face.texture),
+                ));
+            }
+            let start = mesh.vertices.len() as u32;
+            for (corner, uv) in face.corners.iter().zip(face.uv) {
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos: project(*corner),
+                    uv,
+                    color: face.tint,
+                });
+            }
+            mesh.indices
+                .extend([start, start + 1, start + 2, start, start + 2, start + 3]);
+        }
+        painter.add(mesh);
         return;
     }
     let (vertices, batches) = vertices(faces, project, area);

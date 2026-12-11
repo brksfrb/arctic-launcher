@@ -12,6 +12,7 @@ mod cards;
 mod decode;
 mod gallery;
 mod gpu;
+pub(crate) use gpu::set_preview_depth;
 mod model;
 mod panels;
 mod review;
