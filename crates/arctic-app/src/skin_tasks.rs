@@ -5,8 +5,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
-#[cfg(feature = "offline-accounts")]
 use arctic_core::Error;
 use arctic_core::Result as CoreResult;
 use arctic_core::auth::{Account, AccountKind};
@@ -16,6 +16,7 @@ use arctic_core::skins::Variant;
 use arctic_core::skins::api::{self, Profile};
 
 use crate::tasks::{Event, Tasks};
+use crate::ui::arctic_access::Request;
 use crate::{t, tf};
 /// The player's Arctic look and the preset capes, textures included.
 #[derive(Debug, Clone)]
@@ -126,13 +127,13 @@ fn previous_skin_change(
 
 impl Tasks {
     /// Load the public cape and cosmetic catalog for browsing without an account.
-    pub fn arctic_catalog(&self) {
-        self.run(|t| {
+    pub fn arctic_catalog(&self, request: Request) {
+        self.run(move |t| {
             let base = cosmetics::base_url();
             let result = t
-                .load_catalog_blocking(&base, Look::default())
+                .load_catalog_blocking(&base, Look::default(), request)
                 .map_err(|e| e.to_string());
-            t.send(Event::ArcticCatalog(result));
+            t.send(Event::ArcticCatalog(request, result));
         });
     }
 
@@ -215,28 +216,49 @@ impl Tasks {
         }
     }
 
-    pub fn arctic_look(&self, account: Account) {
+    pub fn arctic_look(
+        &self,
+        account: Account,
+        key: crate::ui::arctic_access::PlayerSession,
+        owner: crate::ui::arctic_access::LookOwner,
+        request: Request,
+    ) {
         self.run(move |t| {
-            let id = account.id.clone();
-            let result = t.arctic_look_blocking(account).map_err(|e| e.to_string());
-            t.send(Event::ArcticLook(id, result));
+            if !t.is_current_look_owner(&owner) || request.expired() {
+                return;
+            }
+            let result = t
+                .arctic_look_blocking(account, request)
+                .map_err(|e| e.to_string());
+            t.send(Event::ArcticLook(key, owner, request, result));
         });
     }
 
     /// Save the look and fetch only its missing textures, so trying things on stays quick.
-    pub fn save_arctic_look(&self, account: Account, change: NewLook, known: ArcticState) {
+    pub fn save_arctic_look(
+        &self,
+        account: Account,
+        owner: crate::ui::arctic_access::LookOwner,
+        request: Request,
+        change: NewLook,
+        known: ArcticState,
+    ) {
         self.run(move |t| {
-            let id = account.id.clone();
+            if !t.is_current_look_owner(&owner) {
+                return;
+            }
             let result = t
-                .save_look_blocking(account, change, known)
+                .save_look_blocking(account, &owner, request.deadline(), change, known)
                 .map_err(|e| e.to_string());
-            t.send(Event::ArcticLookSaved(id, result));
+            t.send(Event::ArcticLookSaved(owner, request, result));
         });
     }
 
     fn save_look_blocking(
         &self,
         account: Account,
+        owner: &crate::ui::arctic_access::LookOwner,
+        deadline: Instant,
         change: NewLook,
         known: ArcticState,
     ) -> CoreResult<ArcticState> {
@@ -257,11 +279,16 @@ impl Tasks {
             }
         }
         let look = cosmetics::with_session(self.dirs(), &base, &account, |token| {
-            cosmetics::set_look(&base, token, &change)
+            self.write_arctic_look(owner, deadline, || {
+                cosmetics::set_look_before(&base, token, &change, deadline)
+            })
         })?;
         for hash in look.skin.iter().chain(look.cape.iter()) {
             if !textures.iter().any(|(h, _)| h == hash) {
-                textures.push((hash.clone(), cosmetics::texture(&base, hash)?));
+                textures.push((
+                    hash.clone(),
+                    cosmetics::texture_before(&base, hash, deadline)?,
+                ));
             }
         }
         Ok(ArcticState {
@@ -271,21 +298,47 @@ impl Tasks {
         })
     }
 
-    fn arctic_look_blocking(&self, account: Account) -> CoreResult<LoadedArcticState> {
+    fn write_arctic_look<T>(
+        &self,
+        owner: &crate::ui::arctic_access::LookOwner,
+        deadline: Instant,
+        write: impl FnOnce() -> CoreResult<T>,
+    ) -> CoreResult<T> {
+        let _write = self.look_write_lock(deadline)?;
+        if !self.is_current_look_owner(owner) {
+            return Err(Error::Other("the active session changed".into()));
+        }
+        write()
+    }
+
+    fn arctic_look_blocking(
+        &self,
+        account: Account,
+        request: Request,
+    ) -> CoreResult<LoadedArcticState> {
         let base = cosmetics::base_url();
         let account = self.fresh_account(account)?;
         let look = cosmetics::with_session(self.dirs(), &base, &account, |token| {
+            if !self.arctic_generation.is_current() {
+                return Err(Error::Other("the active session changed".into()));
+            }
             cosmetics::my_look(&base, token)
         })?;
-        self.load_catalog_blocking(&base, look)
+        self.load_catalog_blocking(&base, look, request)
     }
 
-    fn load_catalog_blocking(&self, base: &str, look: Look) -> CoreResult<LoadedArcticState> {
-        let presets = cosmetics::catalog(base)?;
+    fn load_catalog_blocking(
+        &self,
+        base: &str,
+        look: Look,
+        request: Request,
+    ) -> CoreResult<LoadedArcticState> {
+        check_catalog_deadline(request)?;
+        let presets = cosmetics::catalog_before(base, request.deadline())?;
         // Models and textures never change once uploaded (they're named by
         // their hash): kept on disk, and fetched several at a time.
         let cache = self.dirs().cache().join("arctic-looks");
-        let catalog = load_cosmetic_catalog(base, &cache).map_err(|e| {
+        let catalog = load_cosmetic_catalog(base, &cache, request).map_err(|e| {
             log::warn!("3D cosmetics catalog: {e}");
             e.to_string()
         });
@@ -294,7 +347,9 @@ impl Tasks {
         wanted.extend(presets.iter().filter_map(|p| p.still.clone()));
         wanted.extend(look.skin.clone());
         wanted.extend(look.cape.clone());
-        let textures = load_textures(base, &cache, wanted);
+        check_catalog_deadline(request)?;
+        let textures = load_textures(base, &cache, wanted, request);
+        check_catalog_deadline(request)?;
         Ok(LoadedArcticState {
             look: ArcticState {
                 presets,
@@ -385,8 +440,21 @@ impl Tasks {
     }
 }
 
-fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog> {
-    let catalog = cosmetic_models::catalog(base)?;
+fn check_catalog_deadline(request: Request) -> CoreResult<()> {
+    if request.expired() {
+        return Err(Error::ArcticRequestTimedOut);
+    }
+    Ok(())
+}
+
+fn load_cosmetic_catalog(
+    base: &str,
+    cache: &Path,
+    request: Request,
+) -> CoreResult<CosmeticCatalog> {
+    check_catalog_deadline(request)?;
+    let deadline = request.deadline();
+    let catalog = cosmetic_models::catalog_before(base, deadline)?;
     // Meshes: the mesh-only items, and the sculpted version of any cuboid item that has one.
     let mut mesh_items = catalog.meshes;
     mesh_items.extend(catalog.cosmetics.iter().filter_map(|i| {
@@ -399,8 +467,9 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
         })
     }));
     let meshes = in_parallel(mesh_items, |item| {
+        check_catalog_deadline(request).ok()?;
         let bytes = cached(cache, &item.mesh, || {
-            cosmetic_models::mesh_asset(base, &item.mesh)
+            cosmetic_models::mesh_asset_before(base, &item.mesh, deadline)
         })?;
         let mesh = cosmetic_models::mesh::parse(&bytes)
             .inspect_err(|e| log::warn!("cosmetic {} (mesh): {e}", item.id))
@@ -408,14 +477,18 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
         Some((item, std::sync::Arc::new(mesh)))
     });
     let items: Vec<CuboidAsset> = in_parallel(catalog.cosmetics, |item| {
+        check_catalog_deadline(request).ok()?;
         let bytes = cached(cache, &item.model, || {
-            cosmetic_models::asset(base, &item.model)
+            cosmetic_models::asset_before(base, &item.model, deadline)
         })?;
         let geometry = cosmetic_models::Geometry::parse(&bytes)
             .inspect_err(|e| log::warn!("cosmetic {}: {e}", item.id))
             .ok()?;
         let animation = item.animation.as_ref().and_then(|hash| {
-            let bytes = cached(cache, hash, || cosmetic_models::asset(base, hash))?;
+            check_catalog_deadline(request).ok()?;
+            let bytes = cached(cache, hash, || {
+                cosmetic_models::asset_before(base, hash, deadline)
+            })?;
             cosmetic_models::Animation::parse(&bytes)
                 .inspect_err(|e| log::warn!("cosmetic {} (idle): {e}", item.id))
                 .ok()
@@ -436,6 +509,7 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
                 std::iter::once(asset.item.texture.clone()).chain(asset.item.glow.clone())
             })
             .collect(),
+        request,
     );
     Ok(CosmeticCatalog {
         items,
@@ -444,11 +518,19 @@ fn load_cosmetic_catalog(base: &str, cache: &Path) -> CoreResult<CosmeticCatalog
     })
 }
 
-fn load_textures(base: &str, cache: &Path, mut wanted: Vec<String>) -> Vec<(String, Vec<u8>)> {
+fn load_textures(
+    base: &str,
+    cache: &Path,
+    mut wanted: Vec<String>,
+    request: Request,
+) -> Vec<(String, Vec<u8>)> {
     let mut seen = HashSet::new();
     wanted.retain(|h| seen.insert(h.clone()));
     in_parallel(wanted, |h| {
-        let png = cached(cache, &h, || cosmetics::texture(base, &h))?;
+        check_catalog_deadline(request).ok()?;
+        let png = cached(cache, &h, || {
+            cosmetics::texture_before(base, &h, request.deadline())
+        })?;
         Some((h, png))
     })
 }
@@ -634,6 +716,81 @@ mod tests {
     use super::*;
     use cosmetic_models::{Geometry, Item, Mesh, MeshItem};
     use std::sync::Arc;
+
+    #[test]
+    fn a_busy_look_lock_times_out_and_can_be_retried() {
+        use std::time::Duration;
+
+        let (events, _) = std::sync::mpsc::channel();
+        let tasks = Tasks::new(
+            events,
+            eframe::egui::Context::default(),
+            arctic_core::storage::DataDirs::new(Path::new(".")),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let guard = tasks.look_write_lock(deadline).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                assert!(matches!(
+                    tasks.look_write_lock(Instant::now() + Duration::from_millis(25)),
+                    Err(Error::ArcticRequestTimedOut)
+                ));
+            });
+        });
+        drop(guard);
+        assert!(tasks.look_write_lock(deadline).is_ok());
+    }
+
+    #[cfg(feature = "offline-accounts")]
+    #[test]
+    fn a_mode_change_waits_for_a_sent_save_and_invalidates_older_queued_saves() {
+        use std::sync::mpsc::{self, RecvTimeoutError};
+        use std::time::Duration;
+
+        let (events, _) = mpsc::channel();
+        let mut tasks = Tasks::new(
+            events,
+            eframe::egui::Context::default(),
+            arctic_core::storage::DataDirs::new(Path::new(".")),
+        );
+        let account = arctic_core::auth::offline::in_account("one", "Pilot").unwrap(); // i18n-ignore
+        let owner = tasks.look_owner(&tasks.player_session(&account), None);
+        let old_worker = tasks.clone();
+        let (saving, save_started) = mpsc::channel();
+        let (finish_save, finishing) = mpsc::channel();
+        let (toggle, toggle_started) = mpsc::channel();
+        let (changed, mode_changed) = mpsc::channel();
+        let deadline = Instant::now() + Duration::from_secs(5);
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                old_worker
+                    .write_arctic_look(&owner, deadline, move || {
+                        saving.send(()).unwrap();
+                        finishing.recv().unwrap();
+                        Ok(())
+                    })
+                    .unwrap();
+            });
+            save_started.recv().unwrap();
+            tasks.look_generation.advance();
+            scope.spawn(move || {
+                toggle.send(()).unwrap();
+                let _write = tasks.look_write_lock(deadline).unwrap();
+                changed.send(()).unwrap();
+            });
+            toggle_started.recv().unwrap();
+            let before_save_finished = mode_changed.recv_timeout(Duration::from_millis(50));
+            finish_save.send(()).unwrap();
+            assert_eq!(before_save_finished, Err(RecvTimeoutError::Timeout));
+            mode_changed.recv().unwrap();
+        });
+        assert!(
+            old_worker
+                .write_arctic_look::<()>(&owner, deadline, || panic!("stale save was sent"))
+                .is_err()
+        );
+    }
 
     #[test]
     fn undo_uses_only_the_active_skin_and_its_original_variant() {

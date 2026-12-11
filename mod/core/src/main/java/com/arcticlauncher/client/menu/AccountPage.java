@@ -39,6 +39,7 @@ final class AccountPage implements MenuTab {
 	private int notesY;
 	private int pagerY;
 	private String pagerLabel;
+	private boolean addOfflineAllowed;
 	/** Which screenful of accounts shows (the list pages when it doesn't fit). */
 	private int accountPage;
 
@@ -109,7 +110,9 @@ final class AccountPage implements MenuTab {
 		boolean inWorld = ArcticClient.platform().inWorld();
 		int y = top;
 		List<AccountSwitcher.Entry> all = switcher.accounts();
-		int perPage = Math.max(1, (bottom - top - FOOTER) / (ROW + ROW_GAP));
+		addOfflineAllowed = switcher.canAddOffline();
+		int footer = addOfflineAllowed ? FOOTER : FOOTER - ROW - FIELD_H - ROW_GAP;
+		int perPage = Math.max(1, (bottom - top - footer) / (ROW + ROW_GAP));
 		int pages = Math.max(1, (all.size() + perPage - 1) / perPage);
 		accountPage = Math.max(0, Math.min(accountPage, pages - 1));
 		for (int i = accountPage * perPage; i < Math.min(all.size(), (accountPage + 1) * perPage); i++) {
@@ -170,25 +173,26 @@ final class AccountPage implements MenuTab {
 		add.enabled = !switcher.signingIn();
 		host.add(add).bounds(x, y, Math.min(w, ADD_W), FIELD_H + 2);
 		y += ROW;
-		// An offline account: just a name (the launcher keeps it).
-		final TextField offline = new TextField(Lang.t("social.offline_name"), MAX_NAME, NAME_CHARS);
-		Runnable addOffline = new Runnable() {
-			@Override
-			public void run() {
-				String name = offline.text().trim();
-				if (!name.isEmpty()) {
-					switcher.addOffline(name);
-					offline.text("");
-					host.rebuild();
+		if (addOfflineAllowed) {
+			// An offline account: just a name (the launcher keeps it).
+			final TextField offline = new TextField(Lang.t("social.offline_name"), MAX_NAME, NAME_CHARS);
+			Runnable addOffline = new Runnable() {
+				@Override
+				public void run() {
+					String name = offline.text().trim();
+					if (!name.isEmpty()) {
+						switcher.addOffline(name);
+						offline.text("");
+						host.rebuild();
+					}
 				}
-			}
-		};
-		offline.onEnter(addOffline);
-		// The field and the button stack, same width as the sign-in button: the placeholder always has room.
-		host.add(offline).bounds(x, y, Math.min(w, ADD_W), FIELD_H);
-		y += FIELD_H + ROW_GAP;
-		host.add(new Button(Lang.t("social.add_offline"), addOffline)).bounds(x, y, Math.min(w, ADD_W), FIELD_H + 2);
-		y += ROW;
+			};
+			offline.onEnter(addOffline);
+			host.add(offline).bounds(x, y, Math.min(w, ADD_W), FIELD_H);
+			y += FIELD_H + ROW_GAP;
+			host.add(new Button(Lang.t("social.add_offline"), addOffline)).bounds(x, y, Math.min(w, ADD_W), FIELD_H + 2);
+			y += ROW;
+		}
 		notesY = y + 2;
 	}
 
@@ -204,12 +208,24 @@ final class AccountPage implements MenuTab {
 			g.text(Draw.fit(g, Lang.t("social.or_in_the_tray_to_switch_accounts_here"), w, x, y + 11), x, y + 11, s.muted, false);
 			return;
 		}
-		if (!switcher.status().isEmpty()) {
-			g.text(Draw.fit(g, switcher.status(), w, x, y), x, y, s.accent, false);
+		String status = switcher.status();
+		if (!status.isEmpty()) {
+			g.text(Draw.fit(g, status, w, x, y), x, y, s.accent, false);
 			y += 12;
 		}
 		if (ArcticClient.platform().inWorld()) {
 			g.text(Draw.fit(g, Lang.t("social.leave_the_world_to_switch_accounts"), w, x, y), x, y, s.muted, false);
+		}
+	}
+
+	@Override
+	public void tick(Host host) {
+		AccountSwitcher switcher = ArcticClient.accounts();
+		if (switcher != null && switcher.available()) {
+			switcher.refresh();
+			if (addOfflineAllowed != switcher.canAddOffline()) {
+				host.rebuild();
+			}
 		}
 	}
 

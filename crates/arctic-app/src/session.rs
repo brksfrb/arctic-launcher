@@ -94,6 +94,8 @@ impl ArcticApp {
             Some(t!("tasks.close_minecraft_before_switching_profiles"))
         } else if !matches!(self.add_account, AddAccount::Closed) {
             Some(t!("tasks.finish_adding_the_account_first"))
+        } else if self.arctic.busy || self.arctic.installing.is_some() {
+            Some(t!("accounts.one_moment"))
         } else {
             None
         }

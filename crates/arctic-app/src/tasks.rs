@@ -99,7 +99,10 @@ pub(crate) struct ModMalwareWarning {
 
 pub enum Event {
     /// The Arctic account's background work (sign-in, changes, sync).
-    Arctic(crate::arctic_tasks::ArcticEvent),
+    Arctic(
+        arctic_core::arctic_account::Generation,
+        crate::arctic_tasks::ArcticEvent,
+    ),
     /// A file dialog never appeared (no desktop portal or zenity on Linux).
     PickerMissing,
     /// A launch starts without internet, from the files already saved.
@@ -111,6 +114,7 @@ pub enum Event {
     LaunchCancelled(LaunchId),
     UpdateProgress(ProgressSnapshot),
     AccountRefreshed {
+        profile: PathBuf,
         previous: Account,
         fresh: Account,
     },
@@ -190,11 +194,23 @@ pub enum Event {
     /// Another player's skin by name.
     PlayerSkin(String, Outcome<(Vec<u8>, arctic_core::skins::Variant)>),
     /// The Arctic look and catalog (account id, result).
-    ArcticLook(String, Outcome<crate::skin_tasks::LoadedArcticState>),
+    ArcticLook(
+        crate::ui::arctic_access::PlayerSession,
+        crate::ui::arctic_access::LookOwner,
+        crate::ui::arctic_access::Request,
+        Outcome<crate::skin_tasks::LoadedArcticState>,
+    ),
     /// The result of publishing a change to an account's look.
-    ArcticLookSaved(String, Outcome<crate::skin_tasks::ArcticState>),
+    ArcticLookSaved(
+        crate::ui::arctic_access::LookOwner,
+        crate::ui::arctic_access::Request,
+        Outcome<crate::skin_tasks::ArcticState>,
+    ),
     /// Public capes and cosmetics, available without an account.
-    ArcticCatalog(Outcome<crate::skin_tasks::LoadedArcticState>),
+    ArcticCatalog(
+        crate::ui::arctic_access::Request,
+        Outcome<crate::skin_tasks::LoadedArcticState>,
+    ),
     /// A picked cape image, or `None` if cancelled.
     CapeFile(Outcome<Option<Vec<u8>>>),
     /// A GIF chosen as a cape, already converted to the cape strip (shown as a preview first).
@@ -274,22 +290,47 @@ pub enum Event {
     /// The address typed into "Direct join" answered (or not).
     DirectPing(String, Outcome<arctic_core::servers::Status>),
     /// Profile and friends (refresh).
-    Friends(Outcome<crate::friend_tasks::FriendsView>),
+    Friends {
+        generation: arctic_core::arctic_account::Generation,
+        account_id: String,
+        arctic_id: Option<String>,
+        request: crate::ui::arctic_access::Request,
+        result: Outcome<crate::friend_tasks::FriendsView>,
+    },
+    /// An action changed the Friends view and needs a fresh read.
+    FriendsRefresh(crate::ui::arctic_access::PlayerSession),
     /// A friends action finished (what to say, or empty).
     FriendDone(Outcome<String>),
     /// (friend profile, conversation)
-    ChatHistory(String, Outcome<Vec<arctic_core::friends::Message>>),
-    ChatSent(Outcome<arctic_core::friends::Message>),
+    ChatHistory(
+        String,
+        crate::ui::arctic_access::Request,
+        Outcome<Vec<arctic_core::friends::Message>>,
+    ),
+    ChatSent(
+        crate::ui::arctic_access::PlayerSession,
+        String,
+        crate::ui::arctic_access::Request,
+        Outcome<arctic_core::friends::Message>,
+    ),
     /// (attachment id, PNG)
     ChatImage(String, Outcome<Vec<u8>>),
     /// (polled after this id, new messages)
-    ChatNew(i64, Outcome<Vec<arctic_core::friends::Message>>),
+    ChatNew(
+        crate::ui::arctic_access::PlayerSession,
+        i64,
+        Outcome<Vec<arctic_core::friends::Message>>,
+    ),
     /// A new recovery code (shown once; offline accounts only).
     #[cfg(feature = "offline-accounts")]
     RecoveryCode(Outcome<String>),
     PublicServerIcon(String, Vec<u8>),
     PublicServers(Outcome<Vec<arctic_core::servers::public::PublicServer>>),
-    ServerSubmitted(Outcome<arctic_core::servers::public::Submitted>),
+    ServerSubmitted(
+        crate::ui::arctic_access::PlayerSession,
+        crate::ui::arctic_access::Request,
+        Outcome<arctic_core::servers::public::Submitted>,
+    ),
     /// A Bedrock tab job (see `bedrock_tasks`).
     Bedrock(crate::bedrock_tasks::BedrockEvent),
     Screenshots(Vec<arctic_core::screenshots::Shot>),
@@ -300,6 +341,7 @@ pub enum Event {
     /// The game asked to add an account (show the sign-in).
     AddAccountFromGame,
     /// The game asked to add an offline account with this name.
+    #[cfg(feature = "offline-accounts")]
     AddOfflineFromGame(String),
     /// The game asked to remove this account (it confirmed with the player first).
     RemoveAccountFromGame(String),
@@ -339,7 +381,11 @@ pub struct Tasks {
     /// The in-game account switcher's bridge, passed to launched games.
     bridge: Option<Arc<arctic_core::bridge::BridgeInfo>>,
     content_lock: Arc<Mutex<()>>,
+    look_write_lock: Arc<parking_lot::Mutex<()>>,
     account_refreshes: Arc<Mutex<AccountRefreshes>>,
+    pub(crate) arctic_generation: arctic_core::arctic_account::Generation,
+    pub(crate) look_generation: arctic_core::arctic_account::Generation,
+    pub(crate) sync_generation: arctic_core::arctic_account::Generation,
 }
 
 /// How a game starts beyond its instance: which copy it is, and where it
@@ -373,19 +419,31 @@ impl Tasks {
             dirs,
             bridge: None,
             content_lock: Arc::default(),
+            look_write_lock: Arc::default(),
             account_refreshes: Arc::default(),
+            arctic_generation: Default::default(),
+            look_generation: Default::default(),
+            sync_generation: Default::default(),
         }
     }
 
     /// Same channel, different data folders (after a profile switch).
     pub fn with_dirs(&self, dirs: DataDirs) -> Self {
+        let mut arctic_generation = self.arctic_generation.clone();
+        arctic_generation.advance();
+        let mut sync_generation = self.sync_generation.clone();
+        sync_generation.advance();
         Self {
             tx: self.tx.clone(),
             ctx: self.ctx.clone(),
             dirs,
             bridge: self.bridge.clone(),
             content_lock: Arc::clone(&self.content_lock),
+            look_write_lock: Arc::clone(&self.look_write_lock),
             account_refreshes: Arc::default(),
+            arctic_generation,
+            look_generation: Default::default(),
+            sync_generation,
         }
     }
 
@@ -397,6 +455,17 @@ impl Tasks {
     /// Installs that share a mod index or pack settings must not race.
     pub(crate) fn content_lock(&self) -> std::sync::MutexGuard<'_, ()> {
         self.content_lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A shared-look mode change and a look PUT must finish in order.
+    pub(crate) fn look_write_lock(
+        &self,
+        deadline: std::time::Instant,
+    ) -> Result<parking_lot::MutexGuard<'_, ()>> {
+        self.look_write_lock
+            .try_lock_until(deadline)
+            .filter(|_| std::time::Instant::now() < deadline)
+            .ok_or(arctic_core::Error::ArcticRequestTimedOut)
     }
 
     pub(crate) fn fresh_account(&self, account: Account) -> Result<Account> {
@@ -432,6 +501,7 @@ impl Tasks {
         let (fresh, changed) = auth::refresh_session(&self.dirs, current, force)?;
         if changed {
             self.send(Event::AccountRefreshed {
+                profile: self.dirs.profile_root().to_owned(),
                 previous: current.clone(),
                 fresh: fresh.clone(),
             });

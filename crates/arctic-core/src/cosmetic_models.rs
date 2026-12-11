@@ -4,13 +4,15 @@
 
 mod animation;
 
+use std::time::Instant;
+
 pub use animation::Animation;
 use serde::Deserialize;
 
 pub use arctic_mesh as mesh;
 pub use arctic_mesh::Mesh;
 
-use crate::net::agent;
+use crate::net::get_with_deadline;
 use crate::{Error, Result};
 
 const MAX_ITEMS: usize = 500;
@@ -77,7 +79,15 @@ pub struct Catalog {
 
 /// The catalog; items with bad ids or hashes are dropped.
 pub fn catalog(base: &str) -> Result<Catalog> {
-    let mut resp = agent().get(&format!("{base}/v1/cosmetics")).call()?;
+    catalog_with_deadline(base, None)
+}
+
+pub fn catalog_before(base: &str, deadline: Instant) -> Result<Catalog> {
+    catalog_with_deadline(base, Some(deadline))
+}
+
+fn catalog_with_deadline(base: &str, deadline: Option<Instant>) -> Result<Catalog> {
+    let mut resp = get_with_deadline(&format!("{base}/v1/cosmetics"), deadline)?;
     let mut catalog: Catalog = resp
         .body_mut()
         .with_config()
@@ -106,28 +116,28 @@ pub fn catalog(base: &str) -> Result<Catalog> {
 
 /// A mesh cosmetic's `.glb` by hash (still to be checked with `mesh::parse`).
 pub fn mesh_asset(base: &str, hash: &str) -> Result<Vec<u8>> {
-    if !is_hash(hash) {
-        return Err(Error::Other("bad asset hash".into()));
-    }
-    let mut resp = agent().get(&format!("{base}/v1/assets/{hash}")).call()?;
-    Ok(resp
-        .body_mut()
-        .with_config()
-        .limit(arctic_mesh::MAX_BYTES as u64)
-        .read_to_vec()?)
+    fetch_asset(base, hash, arctic_mesh::MAX_BYTES as u64, None)
+}
+
+pub fn mesh_asset_before(base: &str, hash: &str, deadline: Instant) -> Result<Vec<u8>> {
+    fetch_asset(base, hash, arctic_mesh::MAX_BYTES as u64, Some(deadline))
 }
 
 /// A geometry or animation file by hash.
 pub fn asset(base: &str, hash: &str) -> Result<Vec<u8>> {
+    fetch_asset(base, hash, MAX_JSON_BYTES, None)
+}
+
+pub fn asset_before(base: &str, hash: &str, deadline: Instant) -> Result<Vec<u8>> {
+    fetch_asset(base, hash, MAX_JSON_BYTES, Some(deadline))
+}
+
+fn fetch_asset(base: &str, hash: &str, limit: u64, deadline: Option<Instant>) -> Result<Vec<u8>> {
     if !is_hash(hash) {
         return Err(Error::Other("bad asset hash".into()));
     }
-    let mut resp = agent().get(&format!("{base}/v1/assets/{hash}")).call()?;
-    Ok(resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_JSON_BYTES)
-        .read_to_vec()?)
+    let mut resp = get_with_deadline(&format!("{base}/v1/assets/{hash}"), deadline)?;
+    Ok(resp.body_mut().with_config().limit(limit).read_to_vec()?)
 }
 
 fn is_id(s: &str) -> bool {

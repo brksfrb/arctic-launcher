@@ -191,7 +191,8 @@ impl ArcticApp {
             crate::glass::note_panes(&ctx, &[p.card_fill, p.nav_fill]);
         }
         self.friends_tick(now, self.tab == Tab::Together);
-        self.arctic_tick(now);
+        self.arctic_tick(now, &ctx);
+        self.skin_access_tick(&ctx);
         self.chat_tick(now, self.tab == Tab::Together);
         if let Some(action) = self.toasts.show(&ctx, p) {
             match action {

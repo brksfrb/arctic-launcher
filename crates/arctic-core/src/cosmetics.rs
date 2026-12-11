@@ -8,13 +8,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{Account, AccountKind, now_secs};
-use crate::net::agent;
+use crate::net::{agent, get_with_deadline};
 use crate::skins::Variant;
 use crate::storage::{DataDirs, load_json, save_json};
 use crate::{Error, Result};
@@ -203,6 +204,11 @@ pub fn catalog(base: &str) -> Result<Vec<Preset>> {
     get(&format!("{base}/v1/catalog"), None)
 }
 
+pub fn catalog_before(base: &str, deadline: Instant) -> Result<Vec<Preset>> {
+    let mut resp = get_with_deadline(&format!("{base}/v1/catalog"), Some(deadline))?;
+    Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
+}
+
 /// The name the server stores a PNG under (its SHA-1), so an uploaded or
 /// library image can be matched to a look without asking the server.
 pub fn texture_hash(png: &[u8]) -> String {
@@ -212,12 +218,18 @@ pub fn texture_hash(png: &[u8]) -> String {
 
 /// A texture by hash (PNG).
 pub fn texture(base: &str, hash: &str) -> Result<Vec<u8>> {
+    texture_with_deadline(base, hash, None)
+}
+
+pub fn texture_before(base: &str, hash: &str, deadline: Instant) -> Result<Vec<u8>> {
+    texture_with_deadline(base, hash, Some(deadline))
+}
+
+fn texture_with_deadline(base: &str, hash: &str, deadline: Option<Instant>) -> Result<Vec<u8>> {
     if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(Error::Other("bad texture hash".into()));
     }
-    let mut resp = agent()
-        .get(&format!("{base}/v1/textures/{hash}.png"))
-        .call()?;
+    let mut resp = get_with_deadline(&format!("{base}/v1/textures/{hash}.png"), deadline)?;
     Ok(resp
         .body_mut()
         .with_config()
@@ -231,6 +243,20 @@ pub fn my_look(base: &str, token: &str) -> Result<Look> {
 
 /// Replace the published look.
 pub fn set_look(base: &str, token: &str, look: &NewLook) -> Result<Look> {
+    set_look_before(base, token, look, Instant::now() + Duration::from_secs(25))
+}
+
+pub fn set_look_before(base: &str, token: &str, look: &NewLook, deadline: Instant) -> Result<Look> {
+    put_look_before(&agent(), base, token, look, deadline)
+}
+
+fn put_look_before(
+    agent: &ureq::Agent,
+    base: &str,
+    token: &str,
+    look: &NewLook,
+    deadline: Instant,
+) -> Result<Look> {
     let skin = look.skin.as_ref().map(|(texture, variant)| {
         let mut part = texture_json(texture);
         part["model"] = variant.api_name().into();
@@ -240,10 +266,15 @@ pub fn set_look(base: &str, token: &str, look: &NewLook) -> Result<Look> {
         CapeChoice::Preset(id) => serde_json::json!({ "preset": id }),
         CapeChoice::Custom(texture) => texture_json(texture),
     });
-    let mut resp = agent()
+    let remaining = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+        .ok_or(Error::ArcticRequestTimedOut)?;
+    let mut resp = agent
         .put(&format!("{base}/v1/look"))
         .header("Authorization", &format!("Bearer {token}"))
         .config()
+        .timeout_global(Some(remaining))
         .http_status_as_error(false)
         .build()
         .send_json({
@@ -255,7 +286,8 @@ pub fn set_look(base: &str, token: &str, look: &NewLook) -> Result<Look> {
                 body["fit"] = serde_json::json!(fit);
             }
             body
-        })?;
+        })
+        .map_err(crate::arctic_account::account_request_error)?;
     let status = resp.status().as_u16();
     if matches!(status, 401 | 403) {
         return Err(Error::Auth(server_error(&mut resp, status)));
@@ -263,26 +295,39 @@ pub fn set_look(base: &str, token: &str, look: &NewLook) -> Result<Look> {
     if !(200..300).contains(&status) {
         return Err(Error::Other(server_error(&mut resp, status)));
     }
-    Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
+    resp.body_mut()
+        .with_config()
+        .limit(MAX_BYTES)
+        .read_json()
+        .map_err(crate::arctic_account::account_request_error)
 }
 
-pub(crate) fn server_error(resp: &mut ureq::http::Response<ureq::Body>, status: u16) -> String {
-    #[derive(Deserialize)]
-    struct Body {
-        error: String,
-    }
-    let detail = resp
-        .body_mut()
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct ServerError {
+    error: String,
+    #[cfg(any(feature = "offline-accounts", test))]
+    code: String,
+}
+
+fn read_server_error(resp: &mut ureq::http::Response<ureq::Body>) -> ServerError {
+    resp.body_mut()
         .with_config()
         .limit(64 * 1024)
-        .read_json::<Body>()
-        .map(|b| b.error)
-        .unwrap_or_default();
+        .read_json()
+        .unwrap_or_default()
+}
+
+fn server_error_text(status: u16, detail: String) -> String {
     match (status, detail.is_empty()) {
         (_, false) => format!("Arctic: {detail}"),
         (429, true) => "Too many changes at once. Wait a minute and try again.".into(),
         _ => format!("The Arctic server returned {status}."),
     }
+}
+
+pub(crate) fn server_error(resp: &mut ureq::http::Response<ureq::Body>, status: u16) -> String {
+    server_error_text(status, read_server_error(resp).error)
 }
 
 // ---- Gallery ------------------------------------------------------------
@@ -957,7 +1002,8 @@ fn held() -> std::sync::MutexGuard<'static, ()> {
 
 /// Sessions of this run, by server and account. Where the secret key file can't be written a token can't
 /// be saved, so the one just signed in is kept here and the next request doesn't sign in again.
-type Sessions = HashMap<(String, String), (String, u64)>;
+type SessionKey = (String, String, Option<[u8; 32]>);
+type Sessions = HashMap<SessionKey, (String, u64)>;
 
 fn sessions() -> std::sync::MutexGuard<'static, Sessions> {
     static SESSIONS: std::sync::OnceLock<std::sync::Mutex<Sessions>> = std::sync::OnceLock::new();
@@ -976,7 +1022,8 @@ fn session_id(account: &Account) -> &str {
 /// Throw away the session for `account` (the server refused it): the next [`token_for`] signs in again.
 pub fn forget_token(dirs: &DataDirs, base: &str, account: &Account) {
     let _held = held();
-    sessions().remove(&(base.to_owned(), session_id(account).to_owned()));
+    let id = session_id(account);
+    sessions().retain(|(server, cached_id, _), _| server != base || cached_id != id);
     let path = credentials_path(dirs);
     if let Ok(Some(mut creds)) = load_json::<Credentials>(&path)
         && let Some(entry) = creds.accounts.get_mut(session_id(account))
@@ -995,13 +1042,16 @@ pub fn forget_token(dirs: &DataDirs, base: &str, account: &Account) {
 /// ids there), in memory and in `cosmetics.json`. Keys and recovery codes stay.
 pub fn forget_arctic_tokens(dirs: &DataDirs, base: &str, ids: &[String]) {
     let _held = held();
-    sessions().retain(|(_, id), _| !ids.contains(id));
+    sessions().retain(|(server, id, _), _| server != base || !ids.contains(id));
     let path = credentials_path(dirs);
     if let Ok(Some(mut creds)) = load_json::<Credentials>(&path) {
         // Like forget_token: the session goes, the key and recovery code (which claim the name) stay.
         let mut changed = false;
         for (id, entry) in creds.accounts.iter_mut() {
-            if ids.contains(id) && (entry.token.is_some() || entry.expires != 0) {
+            if entry.server == base
+                && ids.contains(id)
+                && (entry.token.is_some() || entry.expires != 0)
+            {
                 entry.token = None;
                 entry.expires = 0;
                 changed = true;
@@ -1019,7 +1069,7 @@ pub fn forget_arctic_tokens(dirs: &DataDirs, base: &str, ids: &[String]) {
 /// The server refused the session itself (not the request).
 pub fn refused(error: &Error) -> bool {
     match error {
-        Error::Auth(_) => true,
+        Error::Auth(_) | Error::ArcticSignedOut => true,
         Error::Http(text) => text.contains("status: 401") || text.contains("status: 403"),
         _ => false,
     }
@@ -1056,15 +1106,31 @@ pub fn with_session<T>(
 
 /// A session token for `account`, reusing a stored one while it's valid.
 pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<String> {
-    if account.guest {
+    if !account.on_arctic() {
         return Err(Error::Other(GUEST.into()));
     }
     let _held = held();
+    #[cfg(any(feature = "offline-accounts", test))]
+    if !account.is_microsoft()
+        && account.arctic.is_none()
+        && crate::arctic_account::legacy_name_moved(dirs, base, &account.uuid)
+    {
+        return Err(Error::Auth(
+            "this name has moved into an Arctic account".into(),
+        ));
+    }
     let who = format!("{base}|{}", session_id(account));
     if let Some(message) = cooling_down(&who) {
         return Err(Error::Other(message));
     }
-    match token_for_locked(dirs, base, account) {
+    #[cfg(any(feature = "offline-accounts", test))]
+    let result = match &account.arctic {
+        Some(id) => identity_token_for_locked(dirs, base, id),
+        None => token_for_locked(dirs, base, account),
+    };
+    #[cfg(not(any(feature = "offline-accounts", test)))]
+    let result = token_for_locked(dirs, base, account);
+    match result {
         Ok(token) => {
             forget_failure(&who);
             Ok(token)
@@ -1074,6 +1140,30 @@ pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<Strin
             Err(e)
         }
     }
+}
+
+#[cfg(any(feature = "offline-accounts", test))]
+fn identity_token_for_locked(dirs: &DataDirs, base: &str, id: &str) -> Result<String> {
+    use crate::arctic_account::{identity_bearer, identity_session};
+    use sha2::{Digest, Sha256};
+
+    let bearer = identity_bearer(dirs, base, id)?;
+    let key = (
+        base.to_owned(),
+        id.to_owned(),
+        Some(Sha256::digest(bearer.as_bytes()).into()),
+    );
+    if let Some((token, expires)) = sessions().get(&key)
+        && *expires > now_secs() + TOKEN_MARGIN_SECS
+    {
+        return Ok(token.clone());
+    }
+    let (token, expires) = identity_session(dirs, base, id, &bearer)?;
+    if *identity_bearer(dirs, base, id)? != *bearer {
+        return Err(Error::ArcticSignedOut);
+    }
+    sessions().insert(key, (token.clone(), expires));
+    Ok(token)
 }
 
 /// What a guest name gets instead of a session: it never signs in anywhere.
@@ -1143,7 +1233,7 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
     {
         return Ok(token.clone());
     }
-    let session_key = (base.to_owned(), session_id(account).to_owned());
+    let session_key = (base.to_owned(), session_id(account).to_owned(), None);
     if let Some((token, expires)) = sessions().get(&session_key)
         && *expires > now_secs() + TOKEN_MARGIN_SECS
     {
@@ -1166,16 +1256,6 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
             &account.username,
         )
         .inspect_err(|e| log::warn!("Arctic sign-in for {} failed: {e}", account.username))?,
-        // A name inside an Arctic account: the account's session vouches for it, no key involved.
-        #[cfg(any(feature = "offline-accounts", test))]
-        AccountKind::Offline if account.arctic.is_some() => {
-            let id = account.arctic.as_deref().unwrap_or_default();
-            let (token, expires) = crate::arctic_account::identity_session(dirs, base, id)
-                .inspect_err(|e| {
-                    log::warn!("Arctic sign-in for {} failed: {e}", account.username)
-                })?;
-            Session { token, expires }
-        }
         #[cfg(any(feature = "offline-accounts", test))]
         AccountKind::Offline => {
             let key = usable_key(dirs, &account.uuid, &account.username, entry)?;
@@ -1350,6 +1430,42 @@ fn other_keys(dirs: &DataDirs, uuid: &str, first: &str) -> Vec<String> {
 fn wrong_key(error: &Error) -> bool {
     let text = error.to_string();
     text.contains("used by another") || text.contains("invalid name or key")
+}
+
+/// Prove possession of a local offline identity for account adoption. Only the saved keys
+/// go to the server. An unclaimed identity can accept its first key, but this path cannot
+/// reclaim an enrolled device, redeem a recovery code, or substitute a different identity.
+#[cfg(feature = "offline-accounts")]
+pub(crate) fn offline_claim_proof(
+    dirs: &DataDirs,
+    base: &str,
+    account: &Account,
+) -> Result<String> {
+    if account.is_microsoft() || account.arctic.is_some() {
+        return Err(Error::Other("expected a local offline name".into()));
+    }
+    if crate::arctic_account::legacy_name_moved(dirs, base, &account.uuid) {
+        return Err(Error::ArcticNameOwned);
+    }
+    let keys = {
+        let _held = held();
+        let path = credentials_path(dirs);
+        let mut creds: Credentials = load_json(&path)?.unwrap_or_default();
+        let entry = creds.accounts.entry(account.uuid.clone()).or_default();
+        let key = usable_key(dirs, &account.uuid, &account.username, entry)?;
+        save_json(&path, &creds)?;
+        let mut keys = other_keys(dirs, &account.uuid, &key);
+        keys.insert(0, key);
+        keys
+    };
+    sign_in_with_keys(base, &account.username, &keys, None)
+        .map(|(session, _)| session.token)
+        .map_err(|error| match error {
+            Error::Json(_) => {
+                Error::ArcticRequestTransient("the server sent an unreadable offline proof".into())
+            }
+            other => other,
+        })
 }
 
 /// Keep the profile's recovery code on this PC, made now when the profile has none (a code the player
@@ -1573,6 +1689,8 @@ fn sign_in_with_keys(
 /// that doesn't know the header ignores it.
 #[cfg(any(feature = "offline-accounts", test))]
 fn sign_in_offline_with(base: &str, name: &str, key: &str, hint: Option<&str>) -> Result<Session> {
+    use crate::arctic_account::account_request_error;
+
     let request = agent().post(&format!("{base}/v1/auth/offline"));
     let request = match hint
         .filter(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
@@ -1584,12 +1702,25 @@ fn sign_in_offline_with(base: &str, name: &str, key: &str, hint: Option<&str>) -
         .config()
         .http_status_as_error(false)
         .build()
-        .send_json(serde_json::json!({ "name": name, "key": key }))?;
+        .send_json(serde_json::json!({ "name": name, "key": key }))
+        .map_err(account_request_error)?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        return Err(Error::Other(server_error(&mut resp, status)));
+        let refusal = read_server_error(&mut resp);
+        if status == 403 && refusal.code == "in_account" {
+            return Err(Error::ArcticNameOwned);
+        }
+        let message = server_error_text(status, refusal.error);
+        return Err(match status {
+            408 | 429 | 500..=599 => Error::ArcticRequestTransient(message),
+            _ => Error::Other(message),
+        });
     }
-    Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
+    resp.body_mut()
+        .with_config()
+        .limit(MAX_BYTES)
+        .read_json()
+        .map_err(account_request_error)
 }
 
 /// What the Arctic mod gets from the launcher for one game session.
@@ -1597,6 +1728,8 @@ pub struct ModSession<'a> {
     pub base: &'a str,
     /// Cosmetics session, so looks picked in game publish as this player.
     pub token: Option<&'a str>,
+    /// The launcher profile is signed in to an Arctic account.
+    pub arctic_signed_in: bool,
     pub style: crate::settings::ClientStyle,
     pub fancy: bool,
     pub style_set: u64,
@@ -1622,6 +1755,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
     let ModSession {
         base,
         token,
+        arctic_signed_in,
         style,
         fancy,
         style_set,
@@ -1638,6 +1772,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
     let contents = serde_json::json!({
         "url": base,
         "token": token,
+        "arctic_signed_in": arctic_signed_in,
         "style": style.id(),
         "fancy": fancy,
         "style_set": style_set,
@@ -1781,6 +1916,7 @@ mod tests {
             let session = super::ModSession {
                 base: "https://example.invalid",
                 token: None,
+                arctic_signed_in: false,
                 style: crate::settings::ClientStyle::default(),
                 fancy: false,
                 style_set: 0,
@@ -1819,7 +1955,7 @@ mod tests {
                 recovery: Some("abcd-efgh-ijkl-mnop".into()),
                 token: Some("tok".into()),
                 expires: 99,
-                ..Credential::default()
+                server: "https://example.invalid".into(),
             },
         );
         save_json(&credentials_path(&dirs), &creds).unwrap();
@@ -2080,6 +2216,23 @@ mod tests {
                 (keys[2].clone(), true)
             ]
         );
+    }
+
+    #[test]
+    #[cfg(feature = "offline-accounts")]
+    fn automatic_claim_never_reclaims_a_name_even_from_an_enrolled_pc() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let local = crate::auth::offline::guest("Alex").unwrap();
+        let held_key = "ff".repeat(32);
+        let server = key_server(&held_key, true);
+
+        assert!(offline_claim_proof(&dirs, &server.base, &local).is_err());
+        assert_eq!(*server.reclaims.lock().unwrap(), 0);
+        assert!(*server.stored.lock().unwrap() == held_key);
+        let requests = server.requests.lock().unwrap();
+        assert!(!requests.is_empty());
+        assert!(requests.iter().all(|(_, has_device)| !has_device));
     }
 
     #[test]
@@ -2350,6 +2503,85 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn an_expired_look_save_does_not_send_a_put() {
+        assert!(matches!(
+            set_look_before("unused", "", &NewLook::default(), Instant::now()),
+            Err(Error::ArcticRequestTimedOut)
+        ));
+    }
+
+    #[test]
+    fn a_stalled_look_put_body_times_out() {
+        use ureq::unversioned::resolver::DefaultResolver;
+        use ureq::unversioned::transport::{
+            Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport,
+        };
+        type TransportResult<T> = std::result::Result<T, ureq::Error>;
+
+        #[derive(Debug)]
+        struct StalledResponse {
+            buffers: LazyBuffers,
+            started: bool,
+        }
+
+        impl Transport for StalledResponse {
+            fn buffers(&mut self) -> &mut dyn Buffers {
+                &mut self.buffers
+            }
+
+            fn transmit_output(&mut self, _: usize, _: NextTimeout) -> TransportResult<()> {
+                Ok(())
+            }
+
+            fn await_input(&mut self, timeout: NextTimeout) -> TransportResult<bool> {
+                if self.started {
+                    assert_eq!(timeout.reason, ureq::Timeout::Global);
+                    assert!(*timeout.after <= Duration::from_secs(5));
+                    return Err(ureq::Error::Timeout(timeout.reason));
+                }
+                self.started = true;
+                let partial = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{";
+                self.buffers.input_append_buf()[..partial.len()].copy_from_slice(partial);
+                self.buffers.input_appended(partial.len());
+                Ok(true)
+            }
+
+            fn is_open(&mut self) -> bool {
+                true
+            }
+        }
+
+        #[derive(Debug)]
+        struct StalledConnector;
+
+        impl Connector for StalledConnector {
+            type Out = StalledResponse;
+
+            fn connect(
+                &self,
+                _: &ConnectionDetails,
+                _: Option<()>,
+            ) -> TransportResult<Option<Self::Out>> {
+                Ok(Some(StalledResponse {
+                    buffers: LazyBuffers::new(1024, 1024),
+                    started: false,
+                }))
+            }
+        }
+
+        let config = ureq::Agent::config_builder().proxy(None).build();
+        let agent = ureq::Agent::with_parts(config, StalledConnector, DefaultResolver::default());
+        let result = put_look_before(
+            &agent,
+            "http://127.0.0.1:9",
+            "",
+            &NewLook::default(),
+            Instant::now() + Duration::from_secs(5),
+        );
+        assert!(matches!(result, Err(Error::ArcticRequestTimedOut)));
+    }
 
     #[test]
     fn gallery_ids_stay_whole_but_cannot_escape_the_path() {

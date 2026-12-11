@@ -1417,10 +1417,12 @@ fn share_cosmetics_session(
 ) {
     let base = crate::cosmetics::base_url();
     let proxy = ProxySettings::load(dirs);
+    let arctic_signed_in = crate::arctic_account::signed_in(dirs, &base).is_some();
     let write = |token: Option<&str>| {
         let session = crate::cosmetics::ModSession {
             base: &base,
             token,
+            arctic_signed_in,
             style: settings.client_style,
             fancy: settings.client_fancy,
             style_set: settings.client_style_set,

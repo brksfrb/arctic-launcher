@@ -42,7 +42,9 @@ impl ArcticApp {
             return;
         };
         let active = self.accounts.active.as_deref() == Some(id);
-        let (rect, response, hover) = widgets::hover_card(ui, p, CARD.into(), active);
+        let note = self.arctic.claim_note(id);
+        let size = vec2(CARD[0], CARD[1] + if note.is_some() { 36.0 } else { 0.0 });
+        let (rect, response, hover) = widgets::hover_card(ui, p, size, active);
         let painter = ui.painter();
         let face = egui::Rect::from_min_size(rect.left_top() + vec2(18.0, 20.0), vec2(56.0, 56.0));
         let frame = if active { p.accent } else { p.card_stroke };
@@ -93,6 +95,10 @@ impl ArcticApp {
             FontId::proportional(11.5),
             color,
         );
+        if let Some(note) = note {
+            let note = painter.layout(note.to_owned(), FontId::proportional(11.5), p.muted, 184.0);
+            painter.galley(rect.left_top() + vec2(18.0, 83.0), note, p.muted);
+        }
         if active {
             let check = egui::Rect::from_center_size(
                 rect.right_top() + vec2(-20.0, 20.0),
@@ -103,34 +109,38 @@ impl ArcticApp {
         }
 
         // Remove button fades in on hover (bottom-right).
-        let trash = egui::Rect::from_center_size(
-            rect.right_bottom() + vec2(-22.0, -22.0),
-            vec2(28.0, 28.0),
-        );
-        let trash_response = ui.interact(trash, response.id.with("remove"), Sense::click());
-        if hover > 0.01 {
-            let color = if trash_response.hovered() {
-                p.error
-            } else {
-                p.muted
-            };
-            let painter = ui.painter();
-            painter.rect_filled(
-                trash,
-                CornerRadius::same(8),
-                p.surface_hover.gamma_multiply(hover),
+        let remove = if self.arctic_can_remove(&account) {
+            let trash = egui::Rect::from_center_size(
+                rect.right_bottom() + vec2(-22.0, -22.0),
+                vec2(28.0, 28.0),
             );
-            icons::draw(
-                painter,
-                Icon::Trash,
-                trash.shrink(7.0),
-                color.gamma_multiply(hover),
-            );
-        }
-        if trash_response
-            .on_hover_text(t!("accounts.remove_account"))
-            .clicked()
-        {
+            let trash_response = ui.interact(trash, response.id.with("remove"), Sense::click());
+            if hover > 0.01 {
+                let color = if trash_response.hovered() {
+                    p.error
+                } else {
+                    p.muted
+                };
+                let painter = ui.painter();
+                painter.rect_filled(
+                    trash,
+                    CornerRadius::same(8),
+                    p.surface_hover.gamma_multiply(hover),
+                );
+                icons::draw(
+                    painter,
+                    Icon::Trash,
+                    trash.shrink(7.0),
+                    color.gamma_multiply(hover),
+                );
+            }
+            trash_response
+                .on_hover_text(t!("accounts.remove_account"))
+                .clicked()
+        } else {
+            false
+        };
+        if remove {
             self.remove_confirm = Some(account.id.clone());
         } else if response.clicked() && !active {
             self.accounts.set_active(&account.id);

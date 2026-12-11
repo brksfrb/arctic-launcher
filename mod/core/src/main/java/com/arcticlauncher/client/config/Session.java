@@ -25,6 +25,8 @@ public final class Session {
 	/** Friends may see which server we're on. */
 	public boolean shareServer;
 	public String bridgeSecret;
+	/** The launcher profile is signed in to an Arctic account. */
+	public boolean arcticSignedIn;
 	/** Unix seconds when the launched Minecraft session should be refreshed. */
 	public long minecraftRefreshAt;
 	/** This launch's own token for the launcher's join queue (null = none). */
@@ -93,6 +95,7 @@ public final class Session {
 					number(o, "style_set"), proxy, proxySet);
 			Boolean share = bool(o, "share_server");
 			session.shareServer = share != null && share;
+			session.arcticSignedIn = Boolean.TRUE.equals(bool(o, "arctic_signed_in"));
 			session.language = string(o, "language");
 			session.minecraftRefreshAt = number(o, "minecraft_refresh_at");
 			JsonElement t = o.get("title_panorama");
