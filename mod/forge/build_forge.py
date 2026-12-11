@@ -140,7 +140,7 @@ def build():
     # 1. The Forge flavour of the legacy build, in Yarn names.
     gradlew = MOD / ("gradlew.bat" if sys.platform == "win32" else "gradlew")
     run([str(gradlew), "-p", "versions/legacy", "build", "-q", f"-Pminecraft_version={MC}", f"-Pcovers={MC}",
-         "-Pforge=true", f"-Pforge_jar={forge_jar.as_posix()}", *sys.argv[1:], "-PchatcopyDev=false"], cwd=MOD)
+         "-Pforge=true", f"-Pforge_jar={forge_jar.as_posix()}", *sys.argv[1:], "-PchatcopyDev=false", "-Pdevelopment_scenes=false"], cwd=MOD)
     dev_jar = MOD / f"versions/legacy/build/devlibs/arctic-forge-{MC}-1.0.0-dev.jar"
 
     # 2. Remap Yarn -> SRG.
@@ -150,6 +150,8 @@ def build():
                      f"{MC}-net.legacyfabric.yarn.1_8_9.{YARN_BUILD}/*.jar")
     sep = ";" if sys.platform == "win32" else ":"
     remapped = CACHE / "arctic-srg.jar"
+    # Tiny Remapper updates an existing zip, retaining removed development classes.
+    remapped.unlink(missing_ok=True)
     run(["java", "-cp", sep.join([str(remapper_jar), str(tool_classes)]), "Remap", str(dev_jar), str(remapped),
          str(tiny), "named", "srg", str(named_mc), *map(str, libraries())])
 

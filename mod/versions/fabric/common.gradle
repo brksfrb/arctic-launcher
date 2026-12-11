@@ -3,6 +3,8 @@
 // with -Pminecraft_version=1.21.11; code that differs between versions sits
 // in //#if MC >= 26.1 … //#else … //#endif blocks (see preprocess below).
 def mc = project.minecraft_version
+// Keep development scenes opt-in; chatcopyDev remains a compatible way to enable proofs.
+def developmentScenes = project.findProperty('development_scenes') == 'true' || project.findProperty('chatcopyDev') == 'true'
 // The sources and resources live in versions/fabric; versions/fabric13 builds them from its own folder.
 def adapterRoot = project.hasProperty('adapter_root') ? file(project.adapter_root) : projectDir
 
@@ -31,7 +33,7 @@ if (project.hasProperty('legacy_fabric')) {
 /** "MC >= 26.1 && MC < 26.3": comparisons joined by && or ||. */
 def evalCondition
 evalCondition = { String expr ->
-	if (expr == 'DEV') return project.findProperty('chatcopyDev') == 'true'
+	if (expr.trim() in ['DEV', 'DEV_SCENES']) return developmentScenes
 	if (expr.contains('||')) {
 		return expr.split(/\|\|/).any { evalCondition(it.trim()) }
 	}
@@ -181,11 +183,12 @@ tasks.register('preprocessJava') {
 		project.delete(outDir)
 		// Proof harnesses are opt-in; mod/build.py always forces this off for releases.
 		def roots = ['src/main/java']
-		if (project.findProperty('chatcopyDev') == 'true') roots += ['src/dev/java', '../../core/src/dev/java']
+		if (developmentScenes) roots += ['src/dev/java', '../../core/src/dev/java']
 		roots.each { source ->
 			def root = new File(adapterRoot, source)
 			root.eachFileRecurse(groovy.io.FileType.FILES) { f ->
 				def rel = root.toPath().relativize(f.toPath()).toString()
+				if (!developmentScenes && (f.name.endsWith('Test.java') || f.name.endsWith('Proof.java') || f.name.endsWith('HotbarScrollCheck.java'))) return
 				def target = new File(outDir, rel)
 				target.parentFile.mkdirs()
 				target.text = applyRenames(preprocessSource(f.getText('UTF-8'), rel))
@@ -208,6 +211,23 @@ sourceSets {
 
 tasks.named('compileJava') {
 	dependsOn 'preprocessJava'
+}
+
+// Exercise the pre-PathPackResources adapter against both loose files and an actual
+// jar filesystem. The latter catches accidental Path.toFile() and filesystem ownership bugs.
+if (atLeast('1.16') && !atLeast('1.19.3')) {
+	tasks.register('compileClientPackCheck', JavaCompile) {
+		dependsOn 'classes'
+		source = fileTree('src/check/java')
+		classpath = sourceSets.main.runtimeClasspath
+		destinationDirectory = layout.buildDirectory.dir('client-pack-check')
+	}
+	tasks.register('clientPackCheck', JavaExec) {
+		dependsOn 'compileClientPackCheck'
+		classpath = files(layout.buildDirectory.dir('client-pack-check')) + sourceSets.main.runtimeClasspath
+		mainClass = 'com.arcticlauncher.mod.ClientPackResourcesCheck'
+	}
+	tasks.named('check') { dependsOn 'clientPackCheck' }
 }
 
 dependencies {
@@ -308,6 +328,8 @@ processResources {
 			chatLine111: atLeast('1.21.11') && !atLeast('26.1'),
 			// Motion blur as a post effect (and its pack) before 26.1, for VulkanMod.
 			postBlur: atLeast('1.21.6') && !atLeast('26.1'),
+			// Required badge fonts from 1.16; later versions also carry post effects.
+			clientPack: atLeast('1.16') && !atLeast('26.1'),
 			// Before 26.1 the smooth font is put into the default font by code (SmoothFont): through
 			// the font itself, or from 1.21.9 (where a font no longer knows its name) the font manager.
 			smoothFontSet: !atLeast('1.21.9'),
@@ -389,11 +411,36 @@ processResources {
 	filesMatching(['fabric.mod.json', 'arctic.mixins.json']) {
 		expand props
 	}
-	// The resource packs are 26.1+ (the effects pack 1.21.6+); older builds keep only the smooth font's
-	// Inter (and its licence).
-	if (!atLeast('1.21.6')) {
-		exclude 'resourcepacks/client/**'
+	// Fabric Loader alone does not expose a mod's assets to Minecraft. The client
+	// pack is always enabled on these versions, even without Fabric Resource Loader
+	// (e.g. performance mods off). Publish the badge fonts and their pictures there
+	// too, from the same sources, so name tags never fall back to missing glyphs.
+	if (atLeast('1.16')) {
+		from('../../core/src/main/resources') {
+			include 'assets/arctic/font/*.json'
+			include 'assets/arctic/textures/font/*.png'
+			into 'resourcepacks/client'
+		}
 	}
+	// Older clients need only the badge pack, with their own resource format; shader
+	// JSONs target 1.21.6+ and must not be exposed to those resource loaders.
+	if (!atLeast('1.16')) {
+		exclude 'resourcepacks/client/**'
+	} else if (!atLeast('1.21.6')) {
+		exclude 'resourcepacks/client/assets/arctic/post_effect/**'
+		exclude 'resourcepacks/client/assets/arctic/shaders/**'
+		// Resource format values from each target's Minecraft version.json.
+		def packFormats = ['1.16.5': 6, '1.17.1': 7, '1.18.2': 8, '1.19.2': 9,
+				'1.19.3': 12, '1.19.4': 13, '1.20.1': 15, '1.20.2': 18,
+				'1.20.4': 22, '1.20.6': 32, '1.21.1': 34, '1.21.3': 42,
+				'1.21.4': 46, '1.21.5': 55]
+		if (!packFormats.containsKey(mc)) throw new GradleException("missing client pack format for ${mc}")
+		filesMatching('resourcepacks/client/pack.mcmeta') {
+			filter { line -> line.replace('63', packFormats[mc].toString())
+					.replace('Arctic Client effects (motion blur)', 'Arctic Client badge fonts') }
+		}
+	}
+	// Before 26.1 the smooth font is installed by code, retaining only Inter and its licence.
 	if (!atLeast('26.1')) {
 		exclude 'resourcepacks/smooth_font/pack.mcmeta'
 		exclude 'resourcepacks/smooth_font/assets/minecraft/**'

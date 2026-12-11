@@ -25,6 +25,11 @@ final class LegacySelfTest {
 	private LegacySelfTest() {}
 
 	static void maybeStart() {
+		if ("nametagproof".equals(System.getProperty("arctic.selftest"))) {
+			LegacyNametagProof.start();
+			return;
+		}
+		com.arcticlauncher.client.net.ProxySelfTest.maybeStart(ArcticClient.platform());
 
 		//#if DEV
 		if ("nametagfont".equals(System.getProperty("arctic.selftest"))) {

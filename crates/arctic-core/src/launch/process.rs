@@ -95,7 +95,8 @@ pub fn spawn(
         priority::boost(&mut cmd);
         cmd.spawn()
     };
-    let exe = game_exe(plan);
+    let mut exe = game_exe(plan);
+    let started = std::time::Instant::now();
     let mut child = match start(&exe) {
         Ok(child) => child,
         // The branded copy would not start: run the runtime's own Java.
@@ -105,6 +106,8 @@ pub fn spawn(
                 exe.display(),
                 plan.java.display()
             );
+            exe = plan.java.clone();
+            crate::gpu_preference::apply(&exe, plan.high_performance_gpu);
             match start(&plan.java) {
                 Ok(child) => child,
                 Err(e) => {
@@ -123,6 +126,27 @@ pub fn spawn(
             return Err(crate::Error::io(&plan.java, e));
         }
     };
+    let launch_context = format!(
+        "[Arctic diagnostics] runtime: agent={}; executable={}; high_performance_gpu={}",
+        plan.args
+            .iter()
+            .any(|a| a.starts_with("-javaagent:") && a.contains("arctic")),
+        if exe == plan.java {
+            "runtime java"
+        } else {
+            "branded Arctic Client"
+        },
+        plan.high_performance_gpu
+    );
+    let launch_context = format!(
+        "{launch_context}; {}",
+        crate::gpu_preference::diagnostics(&exe)
+    );
+    writeln!(log.lock().unwrap(), "{launch_context}").ok();
+    on_event(GameEvent::Output(vec![LogLine {
+        level: super::logparse::Level::Info,
+        text: launch_context,
+    }]));
     super::game_window::on_spawn(child.id(), plan.maximize_window);
 
     let on_event = Arc::new(on_event);
@@ -139,14 +163,10 @@ pub fn spawn(
                 ready: &ready,
             };
             tee_output(stream, &log, seen, &secrets, &*on_event)
-        });
+        })
     };
-    if let Some(out) = child.stdout.take() {
-        tee(Box::new(out));
-    }
-    if let Some(err) = child.stderr.take() {
-        tee(Box::new(err));
-    }
+    let out_reader = child.stdout.take().map(|out| tee(Box::new(out)));
+    let err_reader = child.stderr.take().map(|err| tee(Box::new(err)));
 
     let kill = Arc::new(AtomicBool::new(false));
     let handle = GameHandle {
@@ -154,9 +174,16 @@ pub fn spawn(
         kill: kill.clone(),
     };
     let game_dir = plan.game_dir.clone();
+    let log_path = plan.log_file.clone();
     std::thread::spawn(move || {
         let code = loop {
             if kill.swap(false, Ordering::Relaxed) {
+                let message = "[Arctic diagnostics] launcher force-close requested";
+                writeln!(log.lock().unwrap(), "{message}").ok();
+                on_event(GameEvent::Output(vec![LogLine {
+                    level: super::logparse::Level::Info,
+                    text: message.into(),
+                }]));
                 let _ = child.kill();
             }
             match child.try_wait() {
@@ -168,6 +195,27 @@ pub fn spawn(
                 }
             }
         };
+        drain_readers([out_reader, err_reader].into_iter().flatten().collect());
+        if let Some(c) = code {
+            let summary = format!(
+                "[Arctic diagnostics] process ended after {} ms; exit code {}",
+                started.elapsed().as_millis(),
+                crate::crash::exit_description(c)
+            );
+            writeln!(log.lock().unwrap(), "{summary}").ok();
+            on_event(GameEvent::Output(vec![LogLine {
+                level: super::logparse::Level::Info,
+                text: summary,
+            }]));
+        }
+        if code.is_some_and(|c| c != 0) && started.elapsed() < Duration::from_secs(5) {
+            let probe = runtime_probe(&exe);
+            writeln!(log.lock().unwrap(), "{probe}").ok();
+            on_event(GameEvent::Output(vec![LogLine {
+                level: super::logparse::Level::Info,
+                text: probe,
+            }]));
+        }
         if code.is_some_and(|c| c != 0) {
             super::startup_cache::drop_pack(&game_dir);
         }
@@ -175,9 +223,137 @@ pub fn spawn(
             // It holds the access token: gone with the game.
             let _ = std::fs::remove_file(file);
         }
+        // Keep startup output and diagnostic markers even after the UI's ring buffer rolls over.
+        if let Ok(file) = File::open(&log_path) {
+            let mut evidence = String::new();
+            let mut initial = 0;
+            for line in BufReader::new(file)
+                .lines()
+                .map_while(std::result::Result::ok)
+            {
+                let keep = line.contains("[Arctic diagnostics]")
+                    || line.contains("pack metadata")
+                    || line.contains("Missing metadata in pack")
+                    || line.contains("MalformedJsonException") && line.contains("$.pack");
+                if initial < 2048 || keep {
+                    initial += line.len();
+                    if evidence.len() < 64 * 1024 {
+                        evidence.push_str(&line);
+                        evidence.push('\n');
+                    }
+                }
+            }
+            let _ = std::fs::write(game_dir.join("arctic-launch-diagnostics.txt"), &evidence);
+            on_event(GameEvent::Output(vec![LogLine {
+                level: super::logparse::Level::Info,
+                text: evidence,
+            }]));
+        }
         on_event(GameEvent::Exited { code });
     });
     Ok(handle)
+}
+
+/// Descendants may inherit pipes: EOF is not guaranteed when the game exits.
+fn drain_readers(readers: Vec<std::thread::JoinHandle<()>>) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    while readers.iter().any(|reader| !reader.is_finished()) && std::time::Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for reader in readers {
+        if reader.is_finished() {
+            let _ = reader.join();
+        }
+        // Dropping an unfinished handle detaches it; exit reporting must proceed.
+    }
+}
+
+/// Bounded and invisible: same executable, no game or account arguments.
+fn runtime_probe(exe: &Path) -> String {
+    let mut cmd = Command::new(exe);
+    cmd.arg("-version")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let result = (|| -> std::io::Result<String> {
+        let mut probe = cmd.spawn()?;
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        // A custom Java wrapper can exit while a descendant still holds its pipes.
+        // Drain both concurrently, but do not let waiting for EOF outlive the probe.
+        let stdout = read_probe_output(probe.stdout.take().expect("piped stdout"));
+        let stderr = read_probe_output(probe.stderr.take().expect("piped stderr"));
+        let status = loop {
+            let status = probe.try_wait()?;
+            if let Some(status) = status
+                && stdout.is_finished()
+                && stderr.is_finished()
+            {
+                break status;
+            }
+            if std::time::Instant::now() >= deadline {
+                if status.is_none() {
+                    let _ = probe.kill();
+                    let _ = probe.wait();
+                }
+                // Dropping unfinished reader handles detaches them without waiting for
+                // a wrapper's descendants. Only the process we spawned is terminated.
+                return Ok("timed out after 3 s".into());
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let stdout = stdout
+            .join()
+            .map_err(|_| std::io::Error::other("runtime probe stdout reader panicked"))??;
+        let stderr = stderr
+            .join()
+            .map_err(|_| std::io::Error::other("runtime probe stderr reader panicked"))??;
+        let output = format!(
+            "{}{}",
+            String::from_utf8_lossy(&stdout),
+            String::from_utf8_lossy(&stderr)
+        );
+        Ok(format!(
+            "status={}; {}",
+            status,
+            crate::crash::scrubbed_tail(&output, 2048).replace('\n', " | ")
+        ))
+    })();
+    format!(
+        "[Arctic diagnostics] same-runtime java -version: {}",
+        result.unwrap_or_else(|e| format!("failed: {e}"))
+    )
+}
+
+// More than the final 2048-byte diagnostic tail, bounded even if a detached
+// reader's inherited pipe keeps receiving output after the probe times out.
+const PROBE_OUTPUT_BYTES: usize = 4096;
+
+fn read_probe_output(
+    mut stream: impl Read + Send + 'static,
+) -> std::thread::JoinHandle<std::io::Result<Vec<u8>>> {
+    std::thread::spawn(move || {
+        let mut output = Vec::with_capacity(PROBE_OUTPUT_BYTES);
+        let mut buffer = [0; PROBE_OUTPUT_BYTES];
+        loop {
+            let read = match stream.read(&mut buffer) {
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                result => result?,
+            };
+            if read == 0 {
+                break;
+            }
+            let excess = (output.len() + read).saturating_sub(PROBE_OUTPUT_BYTES);
+            output.drain(..excess);
+            output.extend_from_slice(&buffer[..read]);
+        }
+        Ok(output)
+    })
 }
 
 /// The game's exit code; a game the system stopped with a signal (Linux, macOS) counts as 128 plus the
@@ -302,14 +478,17 @@ const ARGFILE_READ_TIME: Duration = Duration::from_secs(5);
 /// long for Windows (a Forge or NeoForge classpath of 100+ libraries under a long data folder). Java 9+ reads
 /// `@file`; Java 8 can't, and gets a message about moving the data folder instead of an obscure spawn error.
 fn command_args(plan: &LaunchPlan) -> Result<(Vec<String>, Option<PathBuf>)> {
-    let length = plan
-        .args
-        .iter()
-        .map(|a| a.chars().count() + 3)
-        .sum::<usize>()
-        + plan.java.as_os_str().len();
+    let mut args = plan.args.clone();
+    // Portal instances run with home as cwd; keep diagnostics in the instance.
+    let hang_file = std::path::absolute(plan.game_dir.join("arctic-hang.txt")).at(&plan.game_dir)?;
+    args.insert(
+        0,
+        format!("-Darctic.diagnostics.hangFile={}", hang_file.display()),
+    );
+    let length =
+        args.iter().map(|a| a.chars().count() + 3).sum::<usize>() + plan.java.as_os_str().len();
     if !cfg!(windows) || length <= MAX_COMMAND_CHARS {
-        return Ok((plan.args.clone(), None));
+        return Ok((args, None));
     }
     if !java_reads_argfiles(&plan.java) {
         return Err(crate::Error::Other(format!(
@@ -319,7 +498,7 @@ fn command_args(plan: &LaunchPlan) -> Result<(Vec<String>, Option<PathBuf>)> {
         )));
     }
     let file = plan.log_file.with_extension("args");
-    std::fs::write(&file, argfile_text(&plan.args)).at(&file)?;
+    std::fs::write(&file, argfile_text(&args)).at(&file)?;
     log::info!(
         "command line of {length} characters: arguments passed in {}",
         file.display()
@@ -630,6 +809,120 @@ fn is_window_marker(line: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn runtime_probe_output_keeps_a_bounded_tail() {
+        let mut bytes = vec![b'x'; PROBE_OUTPUT_BYTES * 4];
+        let last = b"last runtime diagnostic\n";
+        bytes.extend_from_slice(last);
+        let output = read_probe_output(std::io::Cursor::new(bytes))
+            .join()
+            .unwrap()
+            .unwrap();
+        assert_eq!(output.len(), PROBE_OUTPUT_BYTES);
+        assert!(output.ends_with(last));
+        assert!(
+            output[..output.len() - last.len()]
+                .iter()
+                .all(|b| *b == b'x')
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runtime_probe_keeps_its_deadline_when_a_descendant_holds_the_pipes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let wrapper = dir.path().join("custom-java");
+        std::fs::write(
+            &wrapper,
+            "#!/bin/sh\nsleep 8 &\nprintf '%s\\n' \"$!\" > \"$0.child\"\nexit 0\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let started = std::time::Instant::now();
+        let result = runtime_probe(&wrapper);
+        let elapsed = started.elapsed();
+        // This PID was written by our own wrapper for its own sleep process. Clean it
+        // up before checking assertions, so even a failed assertion leaves no sleeper.
+        let pid = std::fs::read_to_string(wrapper.with_extension("child"))
+            .unwrap()
+            .trim()
+            .parse::<u32>()
+            .unwrap();
+        let _ = Command::new("kill")
+            .arg(pid.to_string())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        assert!(result.ends_with("timed out after 3 s"), "{result}");
+        assert!(elapsed < Duration::from_secs(5), "probe took {elapsed:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runtime_probe_preserves_status_and_both_output_streams() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let wrapper = dir.path().join("custom-java");
+        std::fs::write(
+            &wrapper,
+            "#!/bin/sh\nprintf 'runtime stdout\\n'\nprintf 'runtime stderr\\n' >&2\nexit 7\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let result = runtime_probe(&wrapper);
+        assert!(result.contains("exit status: 7"), "{result}");
+        assert!(
+            result.contains("runtime stdout | runtime stderr | "),
+            "{result}"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn inherited_pipe_does_not_block_exit_drain() {
+        let mut child = Command::new("sh")
+            .args(["-c", "sleep 8 & exit 0"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut out = child.stdout.take().unwrap();
+        let reader = std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            out.read_to_end(&mut bytes).unwrap();
+        });
+        child.wait().unwrap();
+        let started = std::time::Instant::now();
+        drain_readers(vec![reader]);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn hang_sidecar_argument_stays_in_the_instance() {
+        let game_dir = std::env::temp_dir().join("portal instance");
+        let plan = LaunchPlan {
+            java: PathBuf::from("java"),
+            args: vec!["net.minecraft.client.Main".into()],
+            game_dir: game_dir.clone(),
+            log_file: game_dir.join("game.log"),
+            high_performance_gpu: false,
+            maximize_window: false,
+            secrets: Vec::new(),
+        };
+        let (args, file) = command_args(&plan).unwrap();
+        assert!(file.is_none());
+        assert_eq!(
+            args[0],
+            format!(
+                "-Darctic.diagnostics.hangFile={}",
+                game_dir.join("arctic-hang.txt").display()
+            )
+        );
+        assert_eq!(args[1], "net.minecraft.client.Main");
+    }
+
     #[test]
     fn portal_folders_are_recognized() {
         assert!(is_portal_path(Path::new(

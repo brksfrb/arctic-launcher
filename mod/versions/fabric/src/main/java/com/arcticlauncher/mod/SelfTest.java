@@ -49,6 +49,11 @@ final class SelfTest {
 	private SelfTest() {}
 
 	static void maybeStart() {
+		if ("nametagproof".equals(System.getProperty("arctic.selftest"))) {
+			NametagProof.start();
+			return;
+		}
+		com.arcticlauncher.client.net.ProxySelfTest.maybeStart(ArcticClient.platform());
 		//#if DEV
 		if ("chatcopy".equals(System.getProperty("arctic.selftest"))) {
 			ChatCopyTest.start();

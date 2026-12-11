@@ -57,7 +57,7 @@
 		"ChatPlaceholderMixin",
 		"MinecraftTickMixin",
 		"ServerMenuScreenMixin",<% if (postBlur) { %>
-		"MotionBlurPostMixin",
+		"MotionBlurPostMixin",<% } %><% if (clientPack) { %>
 		"EffectsPackMixin",<% } %><% if (oldMotionBlur) { %>
 		"MotionBlurOldMixin",<% } %><% if (smoothFontSet) { %>
 		"SmoothFontSetMixin",
