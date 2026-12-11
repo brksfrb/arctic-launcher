@@ -15,6 +15,8 @@ dependencies {
 	// The proxy's SOCKS5 handler; 4.0.23 is what 1.8.9 ships (every later version has 4.0 or 4.1).
 	compileOnly 'io.netty:netty-all:4.0.23.Final'
 	testImplementation 'io.netty:netty-all:4.0.23.Final'
+	testImplementation 'org.apache.logging.log4j:log4j-core:2.0-beta9'
+	testImplementation 'org.apache.logging.log4j:log4j-api:2.0-beta9'
 	testImplementation 'com.google.code.gson:gson:2.2.4'
 	testImplementation 'com.google.guava:guava:17.0'
 	testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
