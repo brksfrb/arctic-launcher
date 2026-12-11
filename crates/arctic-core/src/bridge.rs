@@ -734,7 +734,7 @@ mod tests {
         assert!(refused.starts_with("HTTP/1.1 400"), "{refused}");
         assert!(call(&info, "POST", "/v1/panorama", "wrong").starts_with("HTTP/1.1 401"));
         // Without a launcher side for it the request is refused, not dropped silently.
-        let none = start(Fake).unwrap();
+        let none = start(Fake::default()).unwrap();
         assert!(post(&none, "/v1/panorama", r#"{"dir":"/x"}"#).starts_with("HTTP/1.1 400"));
     }
 

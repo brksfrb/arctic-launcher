@@ -1430,6 +1430,7 @@ mod tests {
             managed_runtime: Some(runtime),
             custom_max_heap: false,
             secrets: Vec::new(),
+            shaders_switched_on: false,
         };
         let err = spawn(&plan, |_| {}).expect_err("refused");
         assert!(err.to_string().contains("damaged"), "{err}");
