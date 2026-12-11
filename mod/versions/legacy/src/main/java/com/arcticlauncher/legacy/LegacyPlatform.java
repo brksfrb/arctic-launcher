@@ -351,7 +351,8 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean isKeyDown(String key) {
-		return LegacyKeys.isDown(key);
+		return !(com.arcticlauncher.client.CapsLock.KEY.equals(key) && LegacyCapsLock.blocksShortcut())
+				&& LegacyKeys.isDown(key);
 	}
 
 	@Override

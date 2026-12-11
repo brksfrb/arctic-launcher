@@ -1,6 +1,7 @@
 package com.arcticlauncher.client.ui;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.CapsLock.Context;
 import com.arcticlauncher.client.Keys;
 import com.arcticlauncher.client.MenuKey;
 import com.arcticlauncher.client.gfx.Backdrop;
@@ -358,6 +359,15 @@ public abstract class Page {
 	/** A text field has the keyboard (don't rebuild under the player's typing). */
 	protected boolean typing() {
 		return focused != null;
+	}
+
+	public final Context capsLockContext() {
+		for (Widget widget : widgets) {
+			if (widget instanceof KeyButton && ((KeyButton) widget).listening()) {
+				return Context.REBIND;
+			}
+		}
+		return typing() ? Context.TEXT : Context.SHORTCUTS;
 	}
 
 	/** The menu key: opens the Arctic menu over this page. */

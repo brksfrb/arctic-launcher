@@ -1,6 +1,7 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.mod.CapsLockInput;
 import com.arcticlauncher.mod.Compat;
 import com.arcticlauncher.mod.Input;
 //#if MC >= 1.21.2
@@ -39,6 +40,14 @@ abstract class MouseHandlerMixin {
 		pressed(button, action);
 	}
 	//#endif
+	//#if MC >= 1.21.9
+	@Inject(method = "onButton", at = @At("RETURN"))
+	//#else
+	@Inject(method = "onPress", at = @At("RETURN"))
+	//#endif
+	private void arctic$inputContext(CallbackInfo ci) {
+		CapsLockInput.refresh();
+	}
 
 	/** Scrolling while zoomed zooms (instead of changing the hotbar slot). */
 	@Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
