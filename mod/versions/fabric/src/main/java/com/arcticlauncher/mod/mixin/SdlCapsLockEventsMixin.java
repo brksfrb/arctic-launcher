@@ -13,6 +13,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(SDLEventHandler.class)
 abstract class SdlCapsLockEventsMixin {
+	// The bytecode names Minecraft as the owner of the inherited execute method for both key edges.
 	@WrapOperation(method = "handleKeyEvent", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/Minecraft;execute(Ljava/lang/Runnable;)V"))
 	private void arctic$discardStaleCapsLock(Minecraft game, Runnable dispatch, Operation<Void> original, SDL_Event event) {

@@ -240,8 +240,8 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 
 	private Pointer windowMessage(Pointer hwnd, int message, Pointer wParam, Pointer lParam, Pointer id, Pointer data) {
 		if (message == inputMessage) {
-			int generation = (int) Pointer.nativeValue(wParam);
-			int flags = (int) Pointer.nativeValue(lParam);
+			int generation = (int) pointerValue(wParam);
+			int flags = (int) pointerValue(lParam);
 			if (flags < 0) {
 				release(delivery.release(generation));
 			} else if (hook != null && hook.status == HookStatus.INSTALLED
@@ -258,7 +258,7 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 			return null;
 		}
 		if (message == WM_KILLFOCUS || message == WM_NCDESTROY
-				|| message == WM_ACTIVATEAPP && Pointer.nativeValue(wParam) == 0) {
+				|| message == WM_ACTIVATEAPP && pointerValue(wParam) == 0) {
 			// A queued press belongs to the old focus, even if the same HWND regains focus before dispatch.
 			loseFocus();
 			if (message == WM_NCDESTROY) {
@@ -280,7 +280,7 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 				return null;
 			}
 			if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) {
-				if ((Pointer.nativeValue(lParam) & KEY_REPEAT) == 0) {
+				if ((pointerValue(lParam) & KEY_REPEAT) == 0) {
 					physicalDown = true;
 					queuePress(true);
 				}
@@ -293,6 +293,11 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 			}
 		}
 		return controls.DefSubclassProc(hwnd, message, wParam, lParam);
+	}
+
+	private static long pointerValue(Pointer value) {
+		// JNA 3.4.0 passes zero as null and nativeValue dereferences it.
+		return value == null ? 0 : Pointer.nativeValue(value);
 	}
 
 	private void queuePress(boolean physical) {
