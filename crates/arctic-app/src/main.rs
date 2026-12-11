@@ -32,6 +32,8 @@ mod share_tasks;
 mod shot_tasks;
 mod single_instance;
 mod skin_tasks;
+#[cfg(any(all(windows, target_arch = "x86_64"), test))]
+mod software_gl;
 #[cfg(windows)]
 mod start_menu;
 mod startup;
@@ -180,7 +182,10 @@ fn main() {
     // app creator borrows the startup state and only takes it once the window is ready.
     let mut app_input = Some((dirs, profiles, startup, forwarded));
     let mut first_error = None;
-    for (name, depth_buffer, vsync) in GRAPHICS_STEPS {
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let mut all_steps_failed = false;
+    for step in GRAPHICS_STEPS {
+        let (name, depth_buffer, vsync) = step;
         let options = eframe::NativeOptions {
             viewport: viewport.clone(),
             depth_buffer,
@@ -214,11 +219,23 @@ fn main() {
         first_error.get_or_insert_with(|| {
             startup_error(desktop_error.as_deref(), &error.to_string()).to_owned()
         });
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            all_steps_failed = Some(&step) == GRAPHICS_STEPS.last();
+        }
         if matches!(error, eframe::Error::WinitEventLoop(_)) {
             break;
         }
     }
     if let Some(error) = first_error {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        let error = match software_gl::install_and_relaunch(all_steps_failed) {
+            Ok(()) => {
+                log::logger().flush();
+                std::process::exit(0);
+            }
+            Err(reason) => format!("{error}\nSoftware renderer could not be installed: {reason}"), // i18n-ignore
+        };
         report_startup_failure(&error);
         std::process::exit(1);
     }

@@ -41,6 +41,8 @@ default-features = false
 features = ["image-data", "wayland-data-control"]
 
 [dev-dependencies]
+sevenz-rust2 = { version = "0.25", default-features = false }
+sha2 = "0.11.0"
 aes-gcm = "0.10.3"
 zip = { version = "8.6.0", default-features = false, features = ["deflate"] }
 
@@ -68,3 +70,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Globa
 tray-icon = { version = "0.25.1", default-features = false }
 # Windows' own H.264 encoder, for replay videos without FFmpeg; the Start menu shortcut (Shell).
 windows = { version = "0.62.2", features = ["Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_UI_Shell"] }
+
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+sevenz-rust2 = { version = "0.25", default-features = false }
+sha2 = "0.11.0"
