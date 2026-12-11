@@ -30,7 +30,7 @@ final class JnaWindowsCapsLock implements WindowsCapsLock.Backend {
 	private final User32 user = (User32) Native.loadLibrary("user32", User32.class);
 	private final Kernel32 kernel = (Kernel32) Native.loadLibrary("kernel32", Kernel32.class);
 	private final Comctl32 controls = (Comctl32) Native.loadLibrary("comctl32", Comctl32.class);
-	private final int inputMessage = user.RegisterWindowMessageW(new WString("Arctic Caps Lock input"));
+	private final int inputMessage = user.RegisterWindowMessageW(new WString("Arctic Caps Lock input")); // i18n-ignore: internal Win32 window message name
 	// Keep the window callback alive as long as it is installed. It runs on the window thread.
 	private final SubclassProc windowProc = this::windowMessage;
 	private final WindowsCapsLock.Delivery delivery = new WindowsCapsLock.Delivery();
