@@ -5,6 +5,7 @@ import com.arcticlauncher.legacy.LegacyCapsLock;
 import com.arcticlauncher.legacy.LegacyKeys;
 import net.minecraft.client.gui.screen.Screen;
 import org.lwjgl.input.Keyboard;
+import org.lwjgl.opengl.Display;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -18,7 +19,7 @@ abstract class CapsLockScreenMixin {
 			return;
 		}
 		Context context = LegacyCapsLock.context((Screen) (Object) this);
-		if (context == Context.TEXT) {
+		if (!Display.isActive() || context == Context.TEXT) {
 			ci.cancel();
 		} else if (context == Context.REBIND) {
 			// Vanilla calls its global key handler again after the editor consumes the press.

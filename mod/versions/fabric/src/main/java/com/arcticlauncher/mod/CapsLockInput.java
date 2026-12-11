@@ -4,6 +4,7 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.CapsLock;
 import com.arcticlauncher.client.CapsLock.Context;
 import com.arcticlauncher.client.WindowsCapsLock;
+import com.arcticlauncher.client.feature.InventorySearch;
 import com.arcticlauncher.mod.mixin.AnvilNameAccess;
 import com.arcticlauncher.mod.mixin.CreativeSearchAccess;
 //#if MC >= 1.21.2
@@ -63,14 +64,14 @@ public final class CapsLockInput {
 		}
 		Minecraft game = Minecraft.getInstance();
 		if (game.options == null || game.getWindow() == null) {
+			WindowsCapsLock.update(0, false, Context.SHORTCUTS, null);
 			return;
 		}
-		Context context = context(Compat.screen());
-		boolean bound = context == Context.SHORTCUTS
-				&& (CapsLock.configured(ArcticClient.config()) || vanillaBound(game.options.keyMappings));
+		Context context = capsLockContext(Compat.screen());
+		boolean bound = CapsLock.configured(ArcticClient.config()) || vanillaBound(game.options.keyMappings);
 		long window = Compat.windowHandle();
-		if (window == 0) {
-			WindowsCapsLock.update(0, false, Context.SHORTCUTS, false);
+		if (window == 0 || !context.needsHook(bound)) {
+			WindowsCapsLock.update(0, false, Context.SHORTCUTS, null);
 			return;
 		}
 		try {
@@ -78,15 +79,23 @@ public final class CapsLockInput {
 			int properties = org.lwjgl.sdl.SDLVideo.SDL_GetWindowProperties(window);
 			long hwnd = org.lwjgl.sdl.SDLProperties.SDL_GetPointerProperty(properties,
 					org.lwjgl.sdl.SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0);
-			WindowsCapsLock.update(hwnd, bound, context, true);
+			WindowsCapsLock.update(hwnd, bound, context, CapsLockInput::syncSdlCapsLock);
 			//#else
 			long hwnd = org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window(window);
-			WindowsCapsLock.update(hwnd, bound, context, false);
+			WindowsCapsLock.update(hwnd, bound, context, null);
 			//#endif
 		} catch (RuntimeException | LinkageError unavailable) {
 			WindowsCapsLock.shutdown();
 		}
 	}
+
+	//#if MC >= 26.3
+	private static void syncSdlCapsLock(boolean on) {
+		int modifiers = org.lwjgl.sdl.SDLKeyboard.SDL_GetModState();
+		int caps = org.lwjgl.sdl.SDLKeycode.SDL_KMOD_CAPS;
+		org.lwjgl.sdl.SDLKeyboard.SDL_SetModState((short) ((modifiers & ~caps) | (on ? caps : 0)));
+	}
+	//#endif
 
 	private static boolean vanillaBound(KeyMapping[] bindings) {
 		for (KeyMapping binding : bindings) {
@@ -108,7 +117,13 @@ public final class CapsLockInput {
 	}
 
 	public static boolean blocksShortcut() {
-		return context(Compat.screen()) != Context.SHORTCUTS;
+		return !Minecraft.getInstance().isWindowActive() || capsLockContext(Compat.screen()) != Context.SHORTCUTS;
+	}
+
+	/** Inventory Search still takes its keys and characters through the container input path. */
+	private static Context capsLockContext(Screen screen) {
+		return screen instanceof AbstractContainerScreen && InventorySearch.active(ArcticClient.config())
+				? Context.TEXT : context(screen);
 	}
 
 	/** Some container text boxes track their own focus outside the screen's focus chain. */
