@@ -120,6 +120,8 @@ pub(super) fn spawn_with_session(
     rotate_game_log(&plan.log_file);
     let log = Arc::new(Mutex::new(File::create(&plan.log_file).at(&plan.log_file)?));
     let launch_id = super::instance_probe::new_launch_id();
+    // Before the argfile (it holds the access token) exists: a refusal must leave none behind.
+    let (mut exe, versions) = game_exe(plan)?;
     let (args, argfile) = command_args(plan, &launch_id)?;
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
@@ -133,7 +135,6 @@ pub(super) fn spawn_with_session(
         priority::boost(&mut cmd);
         cmd.spawn()
     };
-    let (mut exe, versions) = game_exe(plan);
     writeln!(log.lock().unwrap(), "{versions}").ok();
     let started = std::time::Instant::now();
     let launched_at = std::time::SystemTime::now();
@@ -554,7 +555,7 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     }
     rotate_game_log(&plan.log_file);
     let mut log = File::create(&plan.log_file).at(&plan.log_file)?;
-    let (exe, versions) = game_exe(plan);
+    let (exe, versions) = game_exe(plan)?;
     if plan.managed_runtime.is_some() {
         let id = uuid::Uuid::new_v4();
         let at = std::time::UNIX_EPOCH
@@ -808,6 +809,7 @@ fn read_release(java: &Path) -> Option<String> {
     std::fs::read_to_string(release).ok()
 }
 
+#[cfg(all(test, any(windows, target_os = "linux")))]
 fn release_version(java: &Path) -> String {
     read_release(java)
         .and_then(|release| java_version(&release).map(str::to_owned))
@@ -875,18 +877,77 @@ fn lock_launch_runtime(plan: &LaunchPlan) -> Result<Option<File>> {
         .transpose()
 }
 
-fn game_exe(plan: &LaunchPlan) -> (PathBuf, String) {
-    let (exe, named_version, rebuilt) = choose_game_exe(plan);
-    crate::gpu_preference::apply(&exe, plan.high_performance_gpu);
-    let source = release_version(&plan.java);
+fn game_exe(plan: &LaunchPlan) -> Result<(PathBuf, String)> {
+    // A runtime whose files are of two builds can't start Java: it is queued for reinstalling
+    // (once for these files) and this launch stops, so the next one runs on a whole runtime.
+    if let Some(runtime) = &plan.managed_runtime
+        && let super::runtime_identity::Source::Damaged(reason) =
+            super::runtime_identity::check_source(runtime, &plan.java, || {
+                java::request_repair_locked(runtime, &uuid::Uuid::new_v4().to_string())
+            })
+    {
+        #[cfg(windows)]
+        super::named_runtime::invalidate(runtime);
+        return Err(crate::Error::Other(format!(
+            "The Java runtime is damaged (mixed versions: {reason}). Arctic will reinstall it: press Play again."
+        )));
+    }
+    let chosen = choose_game_exe(plan);
+    crate::gpu_preference::apply(&chosen.exe, plan.high_performance_gpu);
+    let source = super::runtime_identity::Identity::of_java(&plan.java);
+    let used = super::runtime_identity::Identity::of_java(&chosen.exe);
     let versions = format!(
-        "[Arctic diagnostics] runtime release: source JAVA_VERSION={source}; named JAVA_VERSION={named_version}; named rebuilt={rebuilt}"
-    );
+        "[Arctic diagnostics] runtime release: managed={}; source JAVA_VERSION={}; source JAVA_RUNTIME_VERSION={}; named JAVA_VERSION={}; named JAVA_RUNTIME_VERSION={}; named rebuilt={}; rebuild reason={}; java executable={}; source build: {}; used build: {}",
+        plan.managed_runtime.is_some(),
+        source.version(),
+        source.runtime_version(),
+        chosen.version(&used),
+        chosen.runtime_version(&used),
+        chosen.rebuilt.is_some(),
+        chosen.rebuilt.as_deref().unwrap_or("none"),
+        chosen.exe.display(),
+        source.summary(),
+        used.summary(),
+    )
+    .replace(['\r', '\n'], " ");
     log::info!("{versions}");
-    (exe, versions)
+    Ok((chosen.exe, versions))
 }
 
-fn choose_game_exe(plan: &LaunchPlan) -> (PathBuf, String, bool) {
+/// The executable the game starts with, and what is known of how it was prepared.
+struct ChosenExe {
+    exe: PathBuf,
+    /// Why the named copy was rebuilt for this launch, `None` if it was not.
+    rebuilt: Option<String>,
+    /// The named copy was wanted but could not be used.
+    unavailable: bool,
+    /// Whether `exe` belongs to a named copy (rather than the runtime itself).
+    named: bool,
+}
+
+impl ChosenExe {
+    fn version(&self, used: &super::runtime_identity::Identity) -> String {
+        if self.unavailable {
+            "unavailable".into()
+        } else if self.named {
+            used.version()
+        } else {
+            "none".into()
+        }
+    }
+
+    fn runtime_version(&self, used: &super::runtime_identity::Identity) -> String {
+        if self.unavailable {
+            "unavailable".into()
+        } else if self.named {
+            used.runtime_version()
+        } else {
+            "none".into()
+        }
+    }
+}
+
+fn choose_game_exe(plan: &LaunchPlan) -> ChosenExe {
     #[cfg(windows)]
     if let Some(runtime) = &plan.managed_runtime {
         let started = std::time::Instant::now();
@@ -894,22 +955,42 @@ fn choose_game_exe(plan: &LaunchPlan) -> (PathBuf, String, bool) {
             Ok((exe, rebuilt)) => {
                 log::info!(
                     "[startup] named Java runtime {} in {} ms",
-                    if rebuilt { "rebuilt" } else { "checked" },
+                    if rebuilt.is_some() {
+                        "rebuilt"
+                    } else {
+                        "checked"
+                    },
                     started.elapsed().as_millis()
                 );
-                let version = release_version(&exe);
-                (exe, version, rebuilt)
+                ChosenExe {
+                    exe,
+                    rebuilt,
+                    unavailable: false,
+                    named: true,
+                }
             }
             Err(e) => {
+                // The previous copy stays as it was (it may be locked by a running game, which is
+                // why it can't be replaced) and is tried again next launch.
                 log::warn!(
-                    "named copy of the Java runtime unavailable, using {}: {e}",
+                    "named copy of the Java runtime unavailable, using {} (will retry next launch): {e}",
                     plan.java.display()
                 );
-                (plan.java.clone(), "unavailable".into(), false)
+                ChosenExe {
+                    exe: plan.java.clone(),
+                    rebuilt: None,
+                    unavailable: true,
+                    named: false,
+                }
             }
         };
     }
-    (branded_java(&plan.java), "none".into(), false)
+    ChosenExe {
+        exe: branded_java(&plan.java),
+        rebuilt: None,
+        unavailable: false,
+        named: false,
+    }
 }
 
 fn branded_java(java: &Path) -> PathBuf {
@@ -1305,6 +1386,54 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_damaged_runtime_leaves_no_argfile_with_the_token_behind() {
+        let temp = tempfile::tempdir().unwrap();
+        let runtime = temp.path().join("runtimes/java-runtime-epsilon");
+        let java = java::java_executable(&runtime);
+        let bin = java.parent().unwrap();
+        let home = bin.parent().unwrap();
+        let lib = if cfg!(windows) {
+            home.join("bin/server/jvm.dll")
+        } else if cfg!(target_os = "macos") {
+            home.join("lib/server/libjvm.dylib")
+        } else {
+            home.join("lib/server/libjvm.so")
+        };
+        std::fs::create_dir_all(lib.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(bin).unwrap();
+        std::fs::write(
+            home.join("release"),
+            "JAVA_VERSION=\"25.0.1\"\nJAVA_RUNTIME_VERSION=\"25.0.2+10-LTS\"\n",
+        )
+        .unwrap();
+        std::fs::write(&lib, b"OpenJDK 64-Bit Server VM 25.0.1+8-LTS").unwrap();
+        // An installed runtime: marker (a sha1) and its java executable.
+        std::fs::write(
+            runtime.join(".arctic-runtime"),
+            "0123456789abcdef0123456789abcdef01234567",
+        )
+        .unwrap();
+        std::fs::write(&java, b"").unwrap();
+        let game_dir = temp.path().join("game");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        let plan = LaunchPlan {
+            java,
+            // Long enough that Windows passes it in an argfile.
+            args: vec!["--accessToken".into(), "x".repeat(40_000)],
+            game_dir: game_dir.clone(),
+            log_file: game_dir.join("game.log"),
+            high_performance_gpu: false,
+            maximize_window: false,
+            managed_runtime: Some(runtime),
+            custom_max_heap: false,
+            secrets: Vec::new(),
+        };
+        let err = spawn(&plan, |_| {}).expect_err("refused");
+        assert!(err.to_string().contains("damaged"), "{err}");
+        assert!(!game_dir.join("game.args").exists());
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn portal_folders_are_recognized() {
@@ -1440,7 +1569,10 @@ mod tests {
         for launch in 0..2 {
             let (named, rebuilt) = super::super::named_runtime::prepare(&runtime, &java).unwrap();
             if launch == 1 {
-                assert!(!rebuilt, "second launch should reuse the named runtime");
+                assert!(
+                    rebuilt.is_none(),
+                    "second launch should reuse the named runtime"
+                );
             }
             assert_eq!(release_version(&java), release_version(&named));
             assert!(named.starts_with(runtime.parent().unwrap().join(".named")));
