@@ -253,8 +253,8 @@ pub struct ArcticApp {
     splash: Splash,
     applied_theme: Option<ThemeMode>,
     theme_fade: Option<crate::theme_fade::ThemeFade>,
-    /// Your own Minecraft behind the launcher (see `Settings::backdrop`).
     pub(crate) backdrop_clock: BackdropClock,
+    /// Your own Minecraft behind the launcher (see `Settings::backdrop`).
     pub(crate) world_backdrop: crate::art::world::WorldBackdrop,
     /// The Play tab's recent worlds.
     pub(crate) recent_worlds: crate::ui::play_worlds::RecentWorlds,
