@@ -270,5 +270,9 @@
   "settings.panorama_unreadable": "Bu resimler okunamıyor.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "Video yapılamadı",
-  "settings.panorama_video_saved": "Video kaydedildi"
+  "settings.panorama_video_saved": "Video kaydedildi",
+  "settings.static_image": "Sabit görüntü",
+  "settings.solid_colour": "Düz renk",
+  "settings.panorama_animation_hint": "Başlatıcıda panoramayı döndür.",
+  "settings.change_picture": "Resmi değiştir…"
 }

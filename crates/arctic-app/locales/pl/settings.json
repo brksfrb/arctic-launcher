@@ -270,5 +270,9 @@
   "settings.panorama_unreadable": "Nie można odczytać tych obrazów.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "Nie udało się utworzyć filmu",
-  "settings.panorama_video_saved": "Zapisano film"
+  "settings.panorama_video_saved": "Zapisano film",
+  "settings.static_image": "Obraz statyczny",
+  "settings.solid_colour": "Jednolity kolor",
+  "settings.panorama_animation_hint": "Obracaj panoramę w launcherze.",
+  "settings.change_picture": "Zmień obraz…"
 }

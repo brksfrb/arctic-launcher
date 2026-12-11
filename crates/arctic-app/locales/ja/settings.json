@@ -270,5 +270,9 @@
   "settings.panorama_unreadable": "この画像は読み込めません。",
   "settings.panorama_vanilla_speed": "バニラ",
   "settings.panorama_video_failed": "動画を作成できませんでした",
-  "settings.panorama_video_saved": "動画を保存しました"
+  "settings.panorama_video_saved": "動画を保存しました",
+  "settings.static_image": "静止画",
+  "settings.solid_colour": "単色",
+  "settings.panorama_animation_hint": "ランチャーのパノラマを回転させます。",
+  "settings.change_picture": "画像を変更…"
 }

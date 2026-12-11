@@ -270,5 +270,9 @@
   "settings.panorama_unreadable": "These pictures can't be read.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "The video couldn't be made",
-  "settings.panorama_video_saved": "Video saved"
+  "settings.panorama_video_saved": "Video saved",
+  "settings.static_image": "Static image",
+  "settings.solid_colour": "Solid colour",
+  "settings.panorama_animation_hint": "Spin the panorama in the launcher.",
+  "settings.change_picture": "Change picture…"
 }

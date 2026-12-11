@@ -270,5 +270,9 @@
   "settings.panorama_unreadable": "이 이미지를 읽을 수 없습니다.",
   "settings.panorama_vanilla_speed": "바닐라",
   "settings.panorama_video_failed": "동영상을 만들지 못했습니다",
-  "settings.panorama_video_saved": "동영상 저장됨"
+  "settings.panorama_video_saved": "동영상 저장됨",
+  "settings.static_image": "정지 이미지",
+  "settings.solid_colour": "단색",
+  "settings.panorama_animation_hint": "런처의 파노라마를 회전시킵니다.",
+  "settings.change_picture": "이미지 변경…"
 }

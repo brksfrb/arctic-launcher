@@ -270,5 +270,9 @@
   "settings.panorama_unreadable": "Ці зображення не читаються.",
   "settings.panorama_vanilla_speed": "Як у грі",
   "settings.panorama_video_failed": "Не вдалося створити відео",
-  "settings.panorama_video_saved": "Відео збережено"
+  "settings.panorama_video_saved": "Відео збережено",
+  "settings.static_image": "Статичне зображення",
+  "settings.solid_colour": "Суцільний колір",
+  "settings.panorama_animation_hint": "Обертати панораму в лаунчері.",
+  "settings.change_picture": "Змінити зображення…"
 }

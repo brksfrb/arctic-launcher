@@ -270,5 +270,9 @@
   "settings.panorama_unreadable": "Não é possível ler estas imagens.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "Não foi possível criar o vídeo",
-  "settings.panorama_video_saved": "Vídeo salvo"
+  "settings.panorama_video_saved": "Vídeo salvo",
+  "settings.static_image": "Imagem estática",
+  "settings.solid_colour": "Cor sólida",
+  "settings.panorama_animation_hint": "Girar o panorama no inicializador.",
+  "settings.change_picture": "Alterar imagem…"
 }

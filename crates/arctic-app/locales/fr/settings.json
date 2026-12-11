@@ -270,5 +270,9 @@
   "settings.panorama_unreadable": "Ces images sont illisibles.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "La vidéo n'a pas pu être créée",
-  "settings.panorama_video_saved": "Vidéo enregistrée"
+  "settings.panorama_video_saved": "Vidéo enregistrée",
+  "settings.static_image": "Image fixe",
+  "settings.solid_colour": "Couleur unie",
+  "settings.panorama_animation_hint": "Faire tourner le panorama dans le lanceur.",
+  "settings.change_picture": "Changer l’image…"
 }

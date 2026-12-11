@@ -348,7 +348,7 @@ impl ArcticApp {
                 ui.painter()
                     .rect_filled(rect, CornerRadius::same(6), p.surface_hover);
                 let spin = crate::panorama_gl::spin_at(now, self.panos.video.dps);
-                if crate::panorama_gl::paint(ui.ctx(), ui.painter(), rect, &pano.dir, spin) {
+                if crate::panorama_gl::paint(ui.ctx(), ui.painter(), rect, Some(&pano.dir), spin) {
                     ui.ctx().request_repaint();
                 } else if crate::panorama_gl::failed(&pano.dir) {
                     ui.painter().text(
@@ -570,7 +570,7 @@ impl ArcticApp {
                 )
                 .clicked()
                 {
-                    self.settings.backdrop = Backdrop::Scenery;
+                    self.settings.backdrop = Backdrop::default();
                     self.settings.panorama_backdrop_on = false;
                     self.persist_settings();
                 }

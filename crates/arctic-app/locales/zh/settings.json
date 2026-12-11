@@ -270,5 +270,9 @@
   "settings.panorama_unreadable": "无法读取这些图片。",
   "settings.panorama_vanilla_speed": "原版",
   "settings.panorama_video_failed": "无法制作视频",
-  "settings.panorama_video_saved": "视频已保存"
+  "settings.panorama_video_saved": "视频已保存",
+  "settings.static_image": "静态图片",
+  "settings.solid_colour": "纯色",
+  "settings.panorama_animation_hint": "在启动器中旋转全景。",
+  "settings.change_picture": "更换图片…"
 }

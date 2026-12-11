@@ -270,5 +270,9 @@
   "settings.panorama_unreadable": "Deze afbeeldingen kunnen niet worden gelezen.",
   "settings.panorama_vanilla_speed": "Vanilla",
   "settings.panorama_video_failed": "De video kon niet worden gemaakt",
-  "settings.panorama_video_saved": "Video opgeslagen"
+  "settings.panorama_video_saved": "Video opgeslagen",
+  "settings.static_image": "Statische afbeelding",
+  "settings.solid_colour": "Effen kleur",
+  "settings.panorama_animation_hint": "Laat het panorama draaien in de launcher.",
+  "settings.change_picture": "Afbeelding wijzigen…"
 }

@@ -33,9 +33,44 @@ use crate::theme::{self, Palette};
 use crate::toasts::{Kind, ToastAction, Toasts};
 use crate::ui::{InstancesUi, ProfileDialog};
 use crate::{t, tf};
-/// Backdrop frame interval when focused / unfocused.
-const FRAME_FOCUSED: Duration = Duration::from_millis(33);
-const FRAME_UNFOCUSED: Duration = Duration::from_millis(100);
+/// Animated backgrounds redraw about 30 times a second.
+const BACKDROP_FRAME: Duration = Duration::from_millis(33);
+
+#[derive(Default)]
+pub(crate) struct BackdropClock {
+    pub(crate) seconds: f64,
+    last_active: Option<f64>,
+}
+
+impl BackdropClock {
+    fn tick(&mut self, now: f64, active: bool) {
+        if let Some(previous) = self.last_active.replace(now)
+            && active
+        {
+            self.seconds += now - previous;
+        }
+        if !active {
+            self.last_active = None;
+        }
+    }
+
+    pub(crate) fn request_frame(&self, ctx: &egui::Context) {
+        if self.last_active.is_some() {
+            ctx.request_repaint_after(BACKDROP_FRAME);
+        }
+    }
+}
+
+fn backdrop_active(
+    animations: bool,
+    focused: bool,
+    hidden: bool,
+    minimized: Option<bool>,
+    occluded: Option<bool>,
+) -> bool {
+    animations && focused && !hidden && minimized != Some(true) && occluded != Some(true)
+}
+
 /// The update check at start waits this long, so opening the launcher isn't slowed by it.
 /// How many tabs the back button remembers.
 const TAB_HISTORY: usize = 20;
@@ -219,6 +254,7 @@ pub struct ArcticApp {
     applied_theme: Option<ThemeMode>,
     theme_fade: Option<crate::theme_fade::ThemeFade>,
     /// Your own Minecraft behind the launcher (see `Settings::backdrop`).
+    pub(crate) backdrop_clock: BackdropClock,
     pub(crate) world_backdrop: crate::art::world::WorldBackdrop,
     /// The Play tab's recent worlds.
     pub(crate) recent_worlds: crate::ui::play_worlds::RecentWorlds,
@@ -347,6 +383,7 @@ impl ArcticApp {
             splash: Splash::new(intro),
             applied_theme: None,
             theme_fade: None,
+            backdrop_clock: BackdropClock::default(),
             world_backdrop: Default::default(),
             recent_worlds: Default::default(),
             discord: crate::discord::Discord::new(),
@@ -956,7 +993,6 @@ impl ArcticApp {
         self.shell(ui);
         self.splash.show(ctx, self.palette());
         self.autosave_settings(ctx);
-        self.pace_scenery(ctx);
     }
 
     /// The non-drawing half of a pass, in the order the launcher needs it.
@@ -1660,27 +1696,6 @@ impl ArcticApp {
             }
         );
     }
-
-    /// Schedule the next frame for the animated backdrop. Must run inside
-    /// the UI pass (repaint requests made outside it are dropped).
-    fn pace_scenery(&self, ctx: &egui::Context) {
-        if !self.animated() {
-            return;
-        }
-        // Nobody sees the scenery while the window is hidden in the tray or minimized: no frames.
-        // (Wayland can't hide a window, only minimize it, and kept drawing it before.)
-        if crate::window::hidden() || ctx.input(|i| i.viewport().minimized == Some(true)) {
-            return;
-        }
-        let focused = ctx.input(|i| i.focused);
-        let game_running = self.runs.any_game();
-        match (focused, game_running) {
-            (true, _) => ctx.request_repaint_after(FRAME_FOCUSED),
-            (false, false) => ctx.request_repaint_after(FRAME_UNFOCUSED),
-            // Game has focus: stay idle so it gets the CPU/GPU.
-            (false, true) => {}
-        }
-    }
 }
 
 impl eframe::App for ArcticApp {
@@ -1759,6 +1774,21 @@ impl eframe::App for ArcticApp {
     fn logic(&mut self, ctx: &egui::Context, native: &mut eframe::Frame) {
         self.background_pass(ctx, native);
         self.tick_while_hidden(ctx);
+        // Wayland does not report minimization or occlusion, so focus loss also pauses it.
+        let (now, active) = ctx.input(|i| {
+            let viewport = i.viewport();
+            (
+                i.time,
+                backdrop_active(
+                    self.animated(),
+                    viewport.focused.unwrap_or(i.focused),
+                    crate::window::hidden(),
+                    viewport.minimized,
+                    viewport.occluded,
+                ),
+            )
+        });
+        self.backdrop_clock.tick(now, active);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -1811,5 +1841,34 @@ mod software_renderer_tests {
             "Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2)"
         ));
         assert!(!is_software_renderer("AMD Radeon RX 6800 XT"));
+    }
+}
+
+#[cfg(test)]
+mod backdrop_motion_tests {
+    use super::{BackdropClock, backdrop_active};
+
+    #[test]
+    fn background_pauses_for_each_inactive_state() {
+        assert!(backdrop_active(true, true, false, Some(false), Some(false)));
+        assert!(backdrop_active(true, true, false, None, None));
+        assert!(!backdrop_active(false, true, false, None, None));
+        assert!(!backdrop_active(true, false, false, None, None));
+        assert!(!backdrop_active(true, true, true, None, None));
+        assert!(!backdrop_active(true, true, false, Some(true), None));
+        assert!(!backdrop_active(true, true, false, None, Some(true)));
+    }
+
+    #[test]
+    fn background_clock_resumes_without_counting_paused_time() {
+        let mut clock = BackdropClock::default();
+        for (now, active) in [(1.0, true), (2.0, true), (3.0, false), (100.0, false)] {
+            clock.tick(now, active);
+        }
+        assert_eq!(clock.seconds, 1.0);
+        clock.tick(101.0, true);
+        assert_eq!(clock.seconds, 1.0);
+        clock.tick(102.0, true);
+        assert_eq!(clock.seconds, 2.0);
     }
 }
