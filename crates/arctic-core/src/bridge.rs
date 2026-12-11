@@ -61,6 +61,9 @@ pub struct SessionGrant {
 /// The launcher side: its accounts and how to get a fresh session.
 pub trait Accounts: Send + Sync + 'static {
     fn list(&self) -> Vec<AccountEntry>;
+    fn arctic_signed_in(&self) -> bool {
+        false
+    }
     fn session(&self, id: &str, force: bool) -> Result<SessionGrant>;
     /// Start adding an account: the launcher opens Microsoft's sign-in in
     /// the browser. Credentials never go through the game.
@@ -301,6 +304,14 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
             "200 OK",
             serde_json::to_string(&accounts.list()).unwrap_or_default(),
         ),
+        ("GET", "/v1/accounts?state=1") => (
+            "200 OK",
+            serde_json::json!({
+                "accounts": accounts.list(),
+                "arctic_signed_in": accounts.arctic_signed_in(),
+            })
+            .to_string(),
+        ),
         ("GET", "/v1/accounts/login") => ("200 OK", accounts.login()),
         ("GET", path) if path.starts_with("/v1/accounts/") && path.ends_with("/head") => {
             let id = path
@@ -320,6 +331,9 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
             Err(e) => error("501 Not Implemented", &e.to_string()),
         },
         ("POST", "/v1/accounts/offline") => {
+            if accounts.arctic_signed_in() {
+                return error("409 Conflict", "add names in Arctic Launcher");
+            }
             let name = serde_json::from_slice::<serde_json::Value>(&request.body)
                 .ok()
                 .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(str::to_owned));
@@ -474,7 +488,10 @@ fn skin_to_add(body: &[u8]) -> std::result::Result<(String, Vec<u8>, Option<bool
 mod tests {
     use super::*;
 
-    struct Fake;
+    #[derive(Default)]
+    struct Fake {
+        arctic_signed_in: bool,
+    }
 
     impl Accounts for Fake {
         fn capture_encoder(&self, start: bool) -> String {
@@ -499,6 +516,15 @@ mod tests {
             ]
         }
 
+        fn arctic_signed_in(&self) -> bool {
+            self.arctic_signed_in
+        }
+
+        fn add_offline(&self, _name: &str) -> Result<()> {
+            assert!(!self.arctic_signed_in);
+            Ok(())
+        }
+
         fn session(&self, id: &str, force: bool) -> Result<SessionGrant> {
             if id == "wait" {
                 return Err(Error::Other(WAITING.into()));
@@ -521,6 +547,41 @@ mod tests {
                 minecraft_refresh_at: microsoft.then_some(if force { 200 } else { 100 }),
                 arctic_token: None,
             })
+        }
+    }
+
+    #[test]
+    fn account_list_exposes_sign_in_state_and_offline_add_follows_it() {
+        for arctic_signed_in in [false, true] {
+            let accounts = Fake { arctic_signed_in };
+            let mut request = Request {
+                method: "GET".into(),
+                path: "/v1/accounts".into(),
+                authorized: true,
+                body: Vec::new(),
+            };
+            let (_, legacy) = respond(&request, &accounts);
+            let legacy: serde_json::Value = serde_json::from_str(&legacy).unwrap();
+            request.path = "/v1/accounts?state=1".into();
+            let (status, current) = respond(&request, &accounts);
+            let current: serde_json::Value = serde_json::from_str(&current).unwrap();
+            assert_eq!(status, "200 OK");
+            assert!(legacy.is_array());
+            assert_eq!(current["accounts"], legacy);
+            assert_eq!(current["arctic_signed_in"], arctic_signed_in);
+
+            request.method = "POST".into();
+            request.path = "/v1/accounts/offline".into();
+            request.body = br#"{"name":"Guest"}"#.to_vec();
+            let (status, _) = respond(&request, &accounts);
+            assert_eq!(
+                status,
+                if arctic_signed_in {
+                    "409 Conflict"
+                } else {
+                    "200 OK"
+                }
+            );
         }
     }
 
@@ -617,7 +678,7 @@ mod tests {
         );
         assert!(post(&info, "/v1/skins/add", &big).starts_with("HTTP/1.1 200"));
         // A launcher side that has no library says so (the game then uploads the skin itself).
-        let none = start(Fake).unwrap();
+        let none = start(Fake::default()).unwrap();
         let unsupported = post(&none, "/v1/skins/add", &body("Ice Knight", &skin));
         assert!(unsupported.starts_with("HTTP/1.1 501"), "{unsupported}");
     }
@@ -660,7 +721,7 @@ mod tests {
 
     #[test]
     fn lists_and_grants_only_with_the_secret() {
-        let info = start(Fake).unwrap();
+        let info = start(Fake::default()).unwrap();
         let listed = call(&info, "GET", "/v1/accounts", &info.secret);
         assert!(listed.starts_with("HTTP/1.1 200") && listed.contains("\"Alice\""));
         assert!(
@@ -685,7 +746,7 @@ mod tests {
 
     #[test]
     fn force_session_refresh_is_explicit_and_microsoft_only() {
-        let info = start(Fake).unwrap();
+        let info = start(Fake::default()).unwrap();
         let ordinary = call(&info, "POST", "/v1/accounts/a1/session", &info.secret);
         assert!(ordinary.contains(r#""minecraft_refresh_at":100"#));
         let forced = call(

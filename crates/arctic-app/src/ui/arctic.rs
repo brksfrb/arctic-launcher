@@ -13,7 +13,7 @@ use arctic_core::storage::DataDirs;
 use eframe::egui::{self, RichText};
 
 use crate::app::{AddAccount, ArcticApp};
-use crate::arctic_tasks::{AccountChange, ArcticEvent};
+use crate::arctic_tasks::{AccountChange, ArcticEvent, SharedLookRequest};
 use crate::art::icons::Icon;
 use crate::theme;
 use crate::toasts::Kind;
@@ -37,32 +37,25 @@ enum NameClaimFailure {
     Owned,
     Limit,
     Retry { failures: usize, at: f64 },
-    Unavailable,
 }
 
 #[cfg(feature = "offline-accounts")]
 impl NameClaimFailure {
     fn record(previous: Option<&Self>, error: arctic_core::Error, now: f64) -> Self {
-        const BACKOFF: [f64; 3] = [5.0, 15.0, 60.0];
+        const BACKOFF: [f64; 5] = [5.0, 15.0, 30.0, 60.0, 300.0];
         match error {
             arctic_core::Error::ArcticNameOwned => Self::CheckingOwner,
             arctic_core::Error::ArcticNameLimit => Self::Limit,
-            arctic_core::Error::Http(_)
-            | arctic_core::Error::ArcticRequestTransient(_)
-            | arctic_core::Error::ArcticRequestTimedOut => {
-                let failures = match previous {
-                    Some(Self::Retry { failures, .. }) => *failures,
+            _ => {
+                let step = match previous {
+                    Some(Self::Retry { failures, .. }) => (*failures).min(BACKOFF.len() - 1),
                     _ => 0,
                 };
-                match BACKOFF.get(failures) {
-                    Some(delay) => Self::Retry {
-                        failures: failures + 1,
-                        at: now + delay,
-                    },
-                    None => Self::Unavailable,
+                Self::Retry {
+                    failures: step + 1,
+                    at: now + BACKOFF[step],
                 }
             }
-            _ => Self::Unavailable,
         }
     }
 }
@@ -248,13 +241,31 @@ fn a_failed_shared_look_change_blocks_editing_until_the_mode_is_refreshed() {
     assert!(!arctic.look_mode_pending());
 }
 
+#[cfg(test)]
+#[test]
+fn shared_look_retry_keeps_the_request_from_before_switching_names() {
+    let mut arctic = ArcticUi::default();
+    let info = AccountInfo::default();
+    let original = ArcticUi::shared_look_request(true, Some("first"), &info);
+    arctic.finish_shared_look_change(original.clone(), false);
+    arctic.shared_look_change.finish_refresh(true);
+
+    let after_switch = ArcticUi::shared_look_request(true, Some("second"), &info);
+    assert_ne!(original, after_switch);
+    assert_eq!(arctic.shared_look_retry(info.shared_look), Some(&original));
+    assert_eq!(arctic.shared_look_retry(true), None);
+
+    arctic.finish_shared_look_change(original, true);
+    assert_eq!(arctic.shared_look_retry(info.shared_look), None);
+}
+
 #[derive(Default)]
 pub struct ArcticUi {
     /// The signed-in account, as last seen.
     pub info: Option<AccountInfo>,
     pub busy: bool,
     shared_look_change: SharedLookChange,
-    shared_look_retry: Option<bool>,
+    shared_look_retry: Option<SharedLookRequest>,
     pub error: Option<String>,
     auth_request: Option<Request>,
     pub login: String,
@@ -281,6 +292,8 @@ pub struct ArcticUi {
     pub sync_ok: bool,
     refresh_at: Option<f64>,
     refreshing: bool,
+    #[cfg(feature = "offline-accounts")]
+    claim_refresh_failed: bool,
     claiming: Option<String>,
     #[cfg(feature = "offline-accounts")]
     claim_failed: std::collections::HashMap<String, NameClaimFailure>,
@@ -291,6 +304,33 @@ pub struct ArcticUi {
 impl ArcticUi {
     pub(super) fn look_mode_pending(&self) -> bool {
         self.shared_look_change != SharedLookChange::Idle
+    }
+
+    fn finish_shared_look_change(&mut self, request: SharedLookRequest, success: bool) {
+        self.shared_look_change.finish_change(success);
+        self.shared_look_retry = (!success).then_some(request);
+    }
+
+    fn shared_look_request(
+        on: bool,
+        active: Option<&str>,
+        info: &AccountInfo,
+    ) -> SharedLookRequest {
+        SharedLookRequest {
+            on,
+            from: active.map(str::to_owned).or_else(|| {
+                info.identities
+                    .iter()
+                    .find(|i| i.kind != "microsoft")
+                    .map(|i| i.id.clone())
+            }),
+        }
+    }
+
+    fn shared_look_retry(&self, current: bool) -> Option<&SharedLookRequest> {
+        self.shared_look_retry
+            .as_ref()
+            .filter(|retry| retry.on != current)
     }
 
     pub fn load(dirs: &DataDirs, active: Option<&Account>) -> Self {
@@ -324,7 +364,6 @@ impl ArcticUi {
         #[cfg(feature = "offline-accounts")]
         match self.claim_failed.get(id) {
             Some(NameClaimFailure::Owned) => return Some(t!("accounts.name_taken_by_account")),
-            Some(NameClaimFailure::Unavailable) => return Some(t!("accounts.name_unavailable")),
             Some(NameClaimFailure::Limit) => return Some(t!("accounts.name_limit")),
             Some(NameClaimFailure::Retry { .. } | NameClaimFailure::CheckingOwner) | None => {}
         }
@@ -368,6 +407,19 @@ impl ArcticUi {
         for failure in self.claim_failed.values_mut() {
             if matches!(failure, NameClaimFailure::CheckingOwner) {
                 *failure = NameClaimFailure::Owned;
+            }
+        }
+    }
+
+    #[cfg(feature = "offline-accounts")]
+    fn claim_session_refreshed(&mut self, success: bool) {
+        let failed = std::mem::replace(&mut self.claim_refresh_failed, !success);
+        if !failed || !success {
+            return;
+        }
+        for failure in self.claim_failed.values_mut() {
+            if let NameClaimFailure::Retry { at, .. } = failure {
+                *at = 0.0;
             }
         }
     }
@@ -490,11 +542,23 @@ impl ArcticApp {
                 self.arctic_refresh();
             }
             #[cfg(feature = "offline-accounts")]
-            if !self.arctic.refreshing
-                && let Some(local) = next_name_claim(&self.accounts, &self.arctic.claim_failed, now)
-            {
-                self.arctic.claiming = Some(local.id.clone());
-                self.tasks.arctic_claim_name(local.clone());
+            if !self.arctic.refreshing {
+                if let Some(local) = next_name_claim(&self.accounts, &self.arctic.claim_failed, now)
+                {
+                    self.arctic.claiming = Some(local.id.clone());
+                    self.tasks.arctic_claim_name(local.clone());
+                } else if let Some(retry) = self
+                    .arctic
+                    .claim_failed
+                    .values()
+                    .filter_map(|failure| match failure {
+                        NameClaimFailure::Retry { at, .. } if *at > now => Some(*at),
+                        _ => None,
+                    })
+                    .min_by(f64::total_cmp)
+                {
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(retry - now));
+                }
             }
             if self.arctic.shared_look_change == SharedLookChange::Confirming
                 && !self.arctic.refreshing
@@ -603,6 +667,8 @@ impl ArcticApp {
                 self.arctic
                     .shared_look_change
                     .finish_refresh(result.is_ok());
+                #[cfg(feature = "offline-accounts")]
+                self.arctic.claim_session_refreshed(result.is_ok());
                 if let Ok(info) = result {
                     self.arctic_update_info(info);
                     #[cfg(feature = "offline-accounts")]
@@ -695,13 +761,14 @@ impl ArcticApp {
             }
             ArcticEvent::Changed(result, shared_look) => {
                 self.arctic.busy = false;
-                if let Some(on) = shared_look {
-                    self.arctic.shared_look_change.finish_change(result.is_ok());
-                    self.arctic.shared_look_retry = result.is_err().then_some(on);
+                let on = shared_look.as_ref().map(|request| request.on);
+                if let Some(request) = shared_look {
+                    self.arctic
+                        .finish_shared_look_change(request, result.is_ok());
                 }
                 match result {
                     Ok(text) => {
-                        if let Some(on) = shared_look
+                        if let Some(on) = on
                             && let Some(mut info) = self.arctic.info.clone()
                         {
                             info.shared_look = on;
@@ -719,7 +786,7 @@ impl ArcticApp {
                         self.arctic_refresh();
                     }
                     Err(e) => {
-                        if shared_look.is_some() {
+                        if on.is_some() {
                             self.arctic_refresh();
                         }
                         if self.arctic.manage == Manage::None {
@@ -1393,34 +1460,17 @@ impl ArcticApp {
                 let ready = !self.arctic_name_change_busy() && !self.arctic.look_mode_pending();
                 let mut on = info.shared_look;
                 let changed = widgets::switch(ui, p, &mut on).changed();
-                let retry = self
-                    .arctic
-                    .shared_look_retry
-                    .filter(|on| *on != info.shared_look);
-                let retry_clicked = retry.is_some()
+                if let Some(retry) = self.arctic.shared_look_retry(info.shared_look)
                     && ui
                         .add_enabled(ready, egui::Link::new(t!("common.retry")))
-                        .clicked();
-                if ready && (changed || retry_clicked) {
-                    // The active name's look is the one the others take.
-                    let from = self
-                        .accounts
-                        .active()
-                        .and_then(|a| a.arctic.clone())
-                        .or_else(|| {
-                            info.identities
-                                .iter()
-                                .find(|i| i.kind != "microsoft")
-                                .map(|i| i.id.clone())
-                        });
-                    change = Some(AccountChange::SharedLook {
-                        on: if retry_clicked {
-                            retry.unwrap_or(on)
-                        } else {
-                            on
-                        },
-                        from,
-                    });
+                        .clicked()
+                {
+                    change = Some(AccountChange::SharedLook(retry.clone()));
+                } else if ready && changed {
+                    let active = self.accounts.active().and_then(|a| a.arctic.as_deref());
+                    change = Some(AccountChange::SharedLook(ArcticUi::shared_look_request(
+                        on, active, &info,
+                    )));
                 }
                 ui.vertical(|ui| {
                     ui.label(RichText::new(t!("accounts.one_look_for_every_name")).color(p.text));
@@ -1480,7 +1530,7 @@ impl ArcticApp {
         if let Some(change) = change
             && !busy
         {
-            if matches!(change, AccountChange::SharedLook { .. }) {
+            if matches!(change, AccountChange::SharedLook(_)) {
                 self.arctic.shared_look_change = SharedLookChange::Changing;
                 self.invalidate_account_looks();
             }
@@ -1730,36 +1780,64 @@ mod name_tests {
     }
 
     #[test]
-    fn transient_failures_have_a_bounded_retry_schedule() {
+    fn transient_failures_keep_retrying_at_the_backoff_cap() {
         let mut store = AccountStore::default();
         let local = offline::guest("RetryPilot").unwrap(); // i18n-ignore
         store.upsert(local.clone());
         let mut failed = std::collections::HashMap::new();
 
-        for (now, next, error) in [
-            (0.0, 5.0, arctic_core::Error::Http(String::new())),
-            (
-                5.0,
-                20.0,
-                arctic_core::Error::ArcticRequestTransient(String::new()),
-            ),
-            (20.0, 80.0, arctic_core::Error::Http(String::new())),
-        ] {
+        let mut now = 0.0;
+        for (attempt, delay) in [5.0, 15.0, 30.0, 60.0, 300.0, 300.0, 300.0]
+            .into_iter()
+            .enumerate()
+        {
+            let error = match attempt % 3 {
+                0 => arctic_core::Error::Http(String::new()),
+                1 => arctic_core::Error::ArcticRequestTimedOut,
+                _ => arctic_core::Error::ArcticRequestTransient(String::new()),
+            };
             assert_eq!(next_name_claim(&store, &failed, now), Some(&local));
             let failure = NameClaimFailure::record(failed.get(&local.id), error, now);
             failed.insert(local.id.clone(), failure);
-            assert!(next_name_claim(&store, &failed, next - 0.01).is_none());
+            assert!(next_name_claim(&store, &failed, now + delay - 0.01).is_none());
+            now += delay;
         }
+        assert_eq!(next_name_claim(&store, &failed, now), Some(&local));
+    }
 
-        assert_eq!(next_name_claim(&store, &failed, 80.0), Some(&local));
-        let failure = NameClaimFailure::record(
-            failed.get(&local.id),
-            arctic_core::Error::Http(String::new()),
-            80.0,
-        );
-        assert!(matches!(failure, NameClaimFailure::Unavailable));
-        failed.insert(local.id.clone(), failure);
-        assert!(next_name_claim(&store, &failed, 10_000.0).is_none());
+    #[test]
+    fn recovering_the_session_makes_waiting_claims_due_without_resetting_conflicts() {
+        let mut ui = ArcticUi {
+            claim_failed: [
+                (
+                    "waiting".into(),
+                    NameClaimFailure::Retry {
+                        failures: 4,
+                        at: 300.0,
+                    },
+                ),
+                ("owned".into(), NameClaimFailure::Owned),
+                ("limit".into(), NameClaimFailure::Limit),
+            ]
+            .into(),
+            ..Default::default()
+        };
+        ui.claim_session_refreshed(true);
+        assert!(matches!(
+            ui.claim_failed["waiting"],
+            NameClaimFailure::Retry { at: 300.0, .. }
+        ));
+        ui.claim_session_refreshed(false);
+        ui.claim_session_refreshed(true);
+        assert!(matches!(
+            ui.claim_failed["waiting"],
+            NameClaimFailure::Retry {
+                failures: 4,
+                at: 0.0
+            }
+        ));
+        assert!(matches!(ui.claim_failed["owned"], NameClaimFailure::Owned));
+        assert!(matches!(ui.claim_failed["limit"], NameClaimFailure::Limit));
     }
 
     #[test]

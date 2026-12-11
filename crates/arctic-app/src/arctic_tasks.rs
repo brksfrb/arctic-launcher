@@ -25,7 +25,7 @@ pub enum ArcticEvent {
     #[cfg(feature = "offline-accounts")]
     NameClaimed(String, arctic_core::Result<account::Identity>),
     /// A change to the account went through (the text to show) or didn't.
-    Changed(Outcome<&'static str>, Option<bool>),
+    Changed(Outcome<&'static str>, Option<SharedLookRequest>),
     Totp(Outcome<TotpSetup>),
     Synced(SyncOwner, Request, Box<arctic_core::Result<Synced>>),
     IdentityRemoved(String, arctic_core::Result<()>),
@@ -45,8 +45,15 @@ pub enum AccountChange {
     RemoveEmail { password: String },
     TotpEnable(String),
     TotpDisable { password: String, code: String },
-    SharedLook { on: bool, from: Option<String> },
+    SharedLook(SharedLookRequest),
     SignOutOthers,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedLookRequest {
+    pub on: bool,
+    /// Identity whose look the server should copy.
+    pub from: Option<String>,
 }
 
 impl Tasks {
@@ -188,7 +195,7 @@ impl Tasks {
         let deadline = Instant::now() + Duration::from_secs(30);
         self.run_arctic(move |t| {
             let shared_look = match &change {
-                AccountChange::SharedLook { on, .. } => Some(*on),
+                AccountChange::SharedLook(request) => Some(request.clone()),
                 _ => None,
             };
             let generation = if shared_look.is_some() {
@@ -215,7 +222,7 @@ impl Tasks {
                 AccountChange::TotpDisable { password, code } => session
                     .totp_disable(&password, &code)
                     .map(|()| crate::t!("accounts.two_step_sign_in_is_off")),
-                AccountChange::SharedLook { on, from } => {
+                AccountChange::SharedLook(SharedLookRequest { on, from }) => {
                     let _write = t.look_write_lock(deadline)?;
                     session.set_shared_look(on, from.as_deref()).map(|()| {
                         if on {

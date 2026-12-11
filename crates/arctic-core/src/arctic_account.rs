@@ -161,16 +161,16 @@ impl OwnerSync {
         self.earlier_settings_uploads.clear();
     }
 
-    fn reconcile_instance_uploads(&mut self, version: i64, hash: &str) {
+    fn reconcile_instance_uploads(&mut self, version: i64) {
         self.earlier_instance_uploads
             .extend(self.pending_instances.take());
         self.earlier_instance_uploads.retain(|put| {
             if version <= put.base {
                 return true;
             }
-            if put.hash == hash {
-                self.instances.known.extend(put.known.iter().cloned());
-            }
+            // A later write from another PC can change the payload while still
+            // carrying an instance from this upload that was since deleted here.
+            self.instances.known.extend(put.known.iter().cloned());
             false
         });
         self.pending_instances = self.earlier_instance_uploads.pop();
@@ -1766,11 +1766,8 @@ fn reconcile_instances(
     (local, unreadable): (&[CloudInstance], &[String]),
     put: impl FnOnce(i64, &Value) -> Result<Option<i64>>,
 ) -> Result<Vec<CloudInstance>> {
-    let remote_hash = hash_of(&data);
     let mut state = session.owner.load(dirs);
-    // If the server has the payload of an unacknowledged PUT, recover the local
-    // instance IDs that went with it. Otherwise keep using the last confirmed IDs.
-    state.reconcile_instance_uploads(version, &remote_hash);
+    state.reconcile_instance_uploads(version);
     let remote: Vec<CloudInstance> = match data {
         Value::Null if version == 0 => Vec::new(),
         Value::Array(_) => serde_json::from_value(data).map_err(|_| invalid_sync_reply())?,
@@ -1783,29 +1780,28 @@ fn reconcile_instances(
         .chain(unreadable.iter().cloned())
         .collect();
     known.sort_unstable();
-    let (new_version, hash) = if merged != remote || version == 0 {
+    let new_version = if merged != remote || version == 0 {
         let upload = serde_json::to_value(&merged)?;
         let hash = hash_of(&upload);
         session.owner.update_sync(dirs, generation, |owner| {
             // Persist recovered IDs before attempting a correction whose reply may also be lost.
-            owner.reconcile_instance_uploads(version, &remote_hash);
+            owner.reconcile_instance_uploads(version);
             owner.track_instance_upload(InstanceUpload {
                 base: version,
                 hash: hash.clone(),
                 known: known.clone(),
             });
         })?;
-        let version = put(version, &upload)?.ok_or_else(|| {
+        put(version, &upload)?.ok_or_else(|| {
             Error::ArcticRequestTransient("the cloud instance list changed during sync".into())
-        })?;
-        (version, hash)
+        })?
     } else {
-        (version, remote_hash)
+        version
     };
     session.check(dirs, generation)?;
     session.owner.update_sync(dirs, generation, |owner| {
         // A no-op at the upload's base version leaves the upload unresolved.
-        owner.reconcile_instance_uploads(new_version, &hash);
+        owner.reconcile_instance_uploads(new_version);
         owner.instances.version = new_version;
         owner.instances.known = known;
         owner.cloud_instances = elsewhere.clone();
@@ -2293,25 +2289,41 @@ mod tests {
         assert_eq!(no_op, std::slice::from_ref(&elsewhere));
         assert!(session.owner.load(&dirs).pending_instances.is_some());
 
+        // The PUT commits, then another PC adds an instance. The hash now matches
+        // neither the original cloud list nor the timed-out upload.
+        let added = cloud("added-elsewhere");
+        let latest = serde_json::to_value([&added, &elsewhere, &uploaded]).unwrap();
         let corrected = reconcile_instances(
             &dirs,
             &session,
             &generation,
-            (5, after),
+            (6, latest.clone()),
             (&[], &[]),
             |base, data| {
-                assert_eq!(base, 5);
-                assert_eq!(data, &before);
-                Ok(Some(6))
+                assert_eq!(base, 6);
+                assert_eq!(data, &serde_json::to_value([&added, &elsewhere]).unwrap());
+                Ok(Some(7))
             },
         )
         .unwrap();
-        assert_eq!(corrected, [elsewhere]);
+        assert_eq!(corrected, [added.clone(), elsewhere.clone()]);
         assert!(session.owner.load(&dirs).pending_instances.is_none());
+
+        // Once the deletion is synced, another PC can create the same instance ID.
+        let recreated = reconcile_instances(
+            &dirs,
+            &session,
+            &generation,
+            (8, latest),
+            (&[], &[]),
+            |_, _| panic!("the recreated instance needs no PUT"),
+        )
+        .unwrap();
+        assert_eq!(recreated, [added, elsewhere, uploaded]);
     }
 
     #[test]
-    fn a_new_instance_upload_keeps_the_older_payload_recognizable() {
+    fn a_new_instance_upload_keeps_the_older_uploads_local_ids() {
         let mut state = OwnerSync::default();
         let first = serde_json::to_value([cloud("first")]).unwrap();
         let second = serde_json::to_value([cloud("second")]).unwrap();
@@ -2322,8 +2334,8 @@ mod tests {
                 known: vec![id.to_owned()],
             });
         }
-        state.reconcile_instance_uploads(5, &hash_of(&first));
-        assert_eq!(state.instances.known, ["first"]);
+        state.reconcile_instance_uploads(5);
+        assert_eq!(state.instances.known, ["first", "second"]);
         assert!(state.pending_instances.is_none());
         assert!(state.earlier_instance_uploads.is_empty());
     }

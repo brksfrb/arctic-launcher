@@ -7,6 +7,7 @@ import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -53,6 +54,8 @@ public final class AccountSwitcher {
 	private volatile boolean refreshing;
 	private volatile String status = "";
 	private volatile boolean signingIn;
+	private volatile boolean arcticSignedIn;
+	private volatile boolean legacyAccountList;
 	private volatile long lastRefresh;
 	private volatile long minecraftRefreshAt;
 	private final AtomicBoolean renewing = new AtomicBoolean();
@@ -65,11 +68,12 @@ public final class AccountSwitcher {
 	/** How long a switch waits for the player to answer the launcher's question. */
 	private static final long CONFIRM_MS = 60_000;
 
-	public AccountSwitcher(Platform platform, int port, String secret, long minecraftRefreshAt) {
+	public AccountSwitcher(Platform platform, int port, String secret, long minecraftRefreshAt, boolean arcticSignedIn) {
 		this.platform = platform;
 		this.bridgeUrl = port > 0 && secret != null ? "http://127.0.0.1:" + port : null;
 		this.secret = secret;
 		this.minecraftRefreshAt = minecraftRefreshAt;
+		this.arcticSignedIn = arcticSignedIn;
 	}
 
 	/** Head textures by account id: the key to draw ("look:..."), once the launcher sent the face. */
@@ -145,6 +149,10 @@ public final class AccountSwitcher {
 		return accounts;
 	}
 
+	public boolean canAddOffline() {
+		return !arcticSignedIn;
+	}
+
 	/** A switch is under way. */
 	public boolean busy() {
 		return busy;
@@ -166,8 +174,7 @@ public final class AccountSwitcher {
 			@Override
 			public void run() {
 				try {
-					JsonElement reply = GSON.fromJson(Http.getText(bridgeUrl + "/v1/accounts", secret), JsonElement.class);
-					accounts = parse(reply);
+					accounts = fetchAccounts();
 					status = accounts.isEmpty() ? Lang.t("social.the_launcher_has_no_accounts") : "";
 					loadHeads(accounts);
 				} catch (Exception e) {
@@ -213,7 +220,7 @@ public final class AccountSwitcher {
 
 	/** Add an offline account (just a name; no sign-in) to the launcher's accounts. */
 	public void addOffline(final String name) {
-		if (!available() || busy) {
+		if (!available() || busy || !canAddOffline()) {
 			return;
 		}
 		background(new Runnable() {
@@ -264,10 +271,26 @@ public final class AccountSwitcher {
 	/** {@link #refresh()} on this thread. */
 	private void refreshNow() {
 		try {
-			accounts = parse(GSON.fromJson(Http.getText(bridgeUrl + "/v1/accounts", secret), JsonElement.class));
+			accounts = fetchAccounts();
 		} catch (Exception e) {
 			// The next refresh gets it.
 		}
+	}
+
+	private List<Entry> fetchAccounts() throws IOException {
+		if (!legacyAccountList) {
+			try {
+				JsonObject reply = GSON.fromJson(Http.getText(bridgeUrl + "/v1/accounts?state=1", secret), JsonObject.class);
+				arcticSignedIn = reply.get("arctic_signed_in").getAsBoolean();
+				return parse(reply.get("accounts"));
+			} catch (Http.Failed e) {
+				if (e.status != 404) {
+					throw e;
+				}
+				legacyAccountList = true;
+			}
+		}
+		return parse(GSON.fromJson(Http.getText(bridgeUrl + "/v1/accounts", secret), JsonElement.class));
 	}
 
 	/**

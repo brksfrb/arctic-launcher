@@ -1714,6 +1714,8 @@ pub struct ModSession<'a> {
     pub base: &'a str,
     /// Cosmetics session, so looks picked in game publish as this player.
     pub token: Option<&'a str>,
+    /// The launcher profile is signed in to an Arctic account.
+    pub arctic_signed_in: bool,
     pub style: crate::settings::ClientStyle,
     pub fancy: bool,
     pub style_set: u64,
@@ -1736,6 +1738,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
     let ModSession {
         base,
         token,
+        arctic_signed_in,
         style,
         fancy,
         style_set,
@@ -1751,6 +1754,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
     let contents = serde_json::json!({
         "url": base,
         "token": token,
+        "arctic_signed_in": arctic_signed_in,
         "style": style.id(),
         "fancy": fancy,
         "style_set": style_set,

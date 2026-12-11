@@ -4,8 +4,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.arcticlauncher.client.Platform;
+import com.arcticlauncher.client.config.Session;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class AccountSwitcherTest {
 	@Test
@@ -17,7 +22,18 @@ class AccountSwitcherTest {
 					}
 					throw new AssertionError("offline renewal called " + method.getName());
 				});
-		assertFalse(new AccountSwitcher(offline, 1, "", 0).renewSession());
+		assertFalse(new AccountSwitcher(offline, 1, "", 0, false).renewSession());
+	}
+
+	@Test
+	void onlySignedOutProfilesCanAddAnOfflineAccount(@TempDir Path config) throws Exception {
+		Path file = config.resolve("arctic-session.json");
+		for (String json : new String[] {"{}", "{\"arctic_signed_in\":false}"}) {
+			Files.write(file, json.getBytes(StandardCharsets.UTF_8));
+			assertTrue(new AccountSwitcher(null, 0, null, 0, Session.read(config.toFile()).arcticSignedIn).canAddOffline());
+		}
+		Files.write(file, "{\"arctic_signed_in\":true}".getBytes(StandardCharsets.UTF_8));
+		assertFalse(new AccountSwitcher(null, 0, null, 0, Session.read(config.toFile()).arcticSignedIn).canAddOffline());
 	}
 
 	@Test

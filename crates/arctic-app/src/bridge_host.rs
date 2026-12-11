@@ -180,6 +180,17 @@ impl bridge::Accounts for AppAccounts {
             .collect()
     }
 
+    fn arctic_signed_in(&self) -> bool {
+        let dirs = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tasks
+            .dirs()
+            .clone();
+        arctic_core::arctic_account::signed_in(&dirs, &cosmetics::base_url()).is_some()
+    }
+
     fn session(&self, id: &str, force: bool) -> arctic_core::Result<SessionGrant> {
         let (account, tasks) = {
             let shared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
