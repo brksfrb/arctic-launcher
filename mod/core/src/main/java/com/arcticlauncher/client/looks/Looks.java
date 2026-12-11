@@ -918,6 +918,15 @@ public final class Looks {
 		return s;
 	}
 
+	/** Request a cape whose hash can come directly from the gallery, before it is worn. */
+	public boolean capeTexture(String hash) {
+		if (!isHash(hash)) {
+			return false;
+		}
+		capes.add(hash);
+		return texture(hash);
+	}
+
 	/** True once a texture can be drawn; starts the download on first ask. */
 	public boolean texture(final String hash) {
 		if (!isHash(hash)) {
