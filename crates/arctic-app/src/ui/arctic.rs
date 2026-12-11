@@ -34,7 +34,7 @@ const REFRESH_RETRY: f64 = 15.0;
 #[derive(Clone, Copy)]
 enum NameClaimFailure {
     CheckingOwner,
-    Owned,
+    Unavailable,
     Limit,
     Retry { failures: usize, at: f64 },
 }
@@ -46,7 +46,9 @@ impl NameClaimFailure {
         match error {
             arctic_core::Error::ArcticNameOwned => Self::CheckingOwner,
             arctic_core::Error::ArcticNameLimit => Self::Limit,
-            _ => {
+            arctic_core::Error::Http(_)
+            | arctic_core::Error::ArcticRequestTimedOut
+            | arctic_core::Error::ArcticRequestTransient(_) => {
                 let step = match previous {
                     Some(Self::Retry { failures, .. }) => (*failures).min(BACKOFF.len() - 1),
                     _ => 0,
@@ -56,6 +58,7 @@ impl NameClaimFailure {
                     at: now + BACKOFF[step],
                 }
             }
+            _ => Self::Unavailable,
         }
     }
 }
@@ -246,17 +249,24 @@ fn a_failed_shared_look_change_blocks_editing_until_the_mode_is_refreshed() {
 fn shared_look_retry_keeps_the_request_from_before_switching_names() {
     let mut arctic = ArcticUi::default();
     let info = AccountInfo::default();
-    let original = ArcticUi::shared_look_request(true, Some("first"), &info);
+    let original = arctic.shared_look_request(true, Some("first"), &info);
     arctic.finish_shared_look_change(original.clone(), false);
     arctic.shared_look_change.finish_refresh(true);
 
-    let after_switch = ArcticUi::shared_look_request(true, Some("second"), &info);
-    assert_ne!(original, after_switch);
+    let after_switch = arctic.shared_look_request(true, Some("second"), &info);
+    assert_eq!(original, after_switch);
     assert_eq!(arctic.shared_look_retry(info.shared_look), Some(&original));
     assert_eq!(arctic.shared_look_retry(true), None);
 
     arctic.finish_shared_look_change(original, true);
     assert_eq!(arctic.shared_look_retry(info.shared_look), None);
+    assert_eq!(
+        arctic
+            .shared_look_request(true, Some("second"), &info)
+            .from
+            .as_deref(),
+        Some("second")
+    );
 }
 
 #[derive(Default)]
@@ -312,10 +322,14 @@ impl ArcticUi {
     }
 
     fn shared_look_request(
+        &self,
         on: bool,
         active: Option<&str>,
         info: &AccountInfo,
     ) -> SharedLookRequest {
+        if let Some(retry) = self.shared_look_retry(!on) {
+            return retry.clone();
+        }
         SharedLookRequest {
             on,
             from: active.map(str::to_owned).or_else(|| {
@@ -363,9 +377,11 @@ impl ArcticUi {
         let _ = id;
         #[cfg(feature = "offline-accounts")]
         match self.claim_failed.get(id) {
-            Some(NameClaimFailure::Owned) => return Some(t!("accounts.name_taken_by_account")),
+            Some(NameClaimFailure::CheckingOwner | NameClaimFailure::Unavailable) => {
+                return Some(t!("accounts.name_unavailable"));
+            }
             Some(NameClaimFailure::Limit) => return Some(t!("accounts.name_limit")),
-            Some(NameClaimFailure::Retry { .. } | NameClaimFailure::CheckingOwner) | None => {}
+            Some(NameClaimFailure::Retry { .. }) | None => {}
         }
         None
     }
@@ -406,7 +422,7 @@ impl ArcticUi {
     fn confirm_claim_owners(&mut self) {
         for failure in self.claim_failed.values_mut() {
             if matches!(failure, NameClaimFailure::CheckingOwner) {
-                *failure = NameClaimFailure::Owned;
+                *failure = NameClaimFailure::Unavailable;
             }
         }
     }
@@ -1010,6 +1026,14 @@ impl ArcticApp {
     }
 
     fn arctic_update_info(&mut self, info: AccountInfo) {
+        if self
+            .arctic
+            .shared_look_retry
+            .as_ref()
+            .is_some_and(|retry| retry.on == info.shared_look)
+        {
+            self.arctic.shared_look_retry = None;
+        }
         if self.arctic.info.as_ref().is_none_or(|previous| {
             super::arctic_access::look_configuration_changed(previous, &info)
         }) {
@@ -1460,17 +1484,27 @@ impl ArcticApp {
                 let ready = !self.arctic_name_change_busy() && !self.arctic.look_mode_pending();
                 let mut on = info.shared_look;
                 let changed = widgets::switch(ui, p, &mut on).changed();
-                if let Some(retry) = self.arctic.shared_look_retry(info.shared_look)
-                    && ui
+                let mut retry_clicked = false;
+                if self.arctic.shared_look_retry(info.shared_look).is_some() {
+                    retry_clicked = ui
                         .add_enabled(ready, egui::Link::new(t!("common.retry")))
+                        .clicked();
+                    if ui
+                        .add_enabled(
+                            self.arctic.shared_look_change != SharedLookChange::Changing,
+                            egui::Link::new(t!("accounts.cancel")),
+                        )
                         .clicked()
-                {
-                    change = Some(AccountChange::SharedLook(retry.clone()));
-                } else if ready && changed {
+                    {
+                        self.arctic.shared_look_retry = None;
+                    }
+                }
+                if ready && (changed || retry_clicked) {
                     let active = self.accounts.active().and_then(|a| a.arctic.as_deref());
-                    change = Some(AccountChange::SharedLook(ArcticUi::shared_look_request(
-                        on, active, &info,
-                    )));
+                    let on = if retry_clicked { !info.shared_look } else { on };
+                    change = Some(AccountChange::SharedLook(
+                        self.arctic.shared_look_request(on, active, &info),
+                    ));
                 }
                 ui.vertical(|ui| {
                     ui.label(RichText::new(t!("accounts.one_look_for_every_name")).color(p.text));
@@ -1768,12 +1802,12 @@ mod name_tests {
                 .unwrap()
                 .id
                 .clone(),
-            NameClaimFailure::Owned,
+            NameClaimFailure::Unavailable,
         )]);
 
         assert!(matches!(
             failed.values().next(),
-            Some(NameClaimFailure::Owned)
+            Some(NameClaimFailure::Unavailable)
         ));
         assert!(next_name_claim(&store, &failed, 0.0).is_none());
         assert!(!store.active().unwrap().on_arctic());
@@ -1806,6 +1840,31 @@ mod name_tests {
     }
 
     #[test]
+    fn permanent_claim_refusals_show_the_unavailable_note_without_retrying() {
+        use arctic_core::Error;
+
+        let mut store = AccountStore::default();
+        let local = offline::guest("LocalPilot").unwrap(); // i18n-ignore
+        store.upsert(local.clone());
+        let mut ui = ArcticUi::default();
+        for error in [
+            Error::Auth("wrong key".into()),
+            Error::Other("name is held by another key".into()),
+            Error::ArcticNameOwned,
+            Error::Other("forbidden".into()),
+            Error::Other("invalid name".into()),
+        ] {
+            ui.claim_failed
+                .insert(local.id.clone(), NameClaimFailure::record(None, error, 0.0));
+            assert!(next_name_claim(&store, &ui.claim_failed, 10_000.0).is_none());
+            assert_eq!(
+                ui.claim_note(&local.id),
+                Some(t!("accounts.name_unavailable"))
+            );
+        }
+    }
+
+    #[test]
     fn recovering_the_session_makes_waiting_claims_due_without_resetting_conflicts() {
         let mut ui = ArcticUi {
             claim_failed: [
@@ -1816,7 +1875,7 @@ mod name_tests {
                         at: 300.0,
                     },
                 ),
-                ("owned".into(), NameClaimFailure::Owned),
+                ("owned".into(), NameClaimFailure::Unavailable),
                 ("limit".into(), NameClaimFailure::Limit),
             ]
             .into(),
@@ -1836,7 +1895,10 @@ mod name_tests {
                 at: 0.0
             }
         ));
-        assert!(matches!(ui.claim_failed["owned"], NameClaimFailure::Owned));
+        assert!(matches!(
+            ui.claim_failed["owned"],
+            NameClaimFailure::Unavailable
+        ));
         assert!(matches!(ui.claim_failed["limit"], NameClaimFailure::Limit));
     }
 
@@ -1949,7 +2011,7 @@ mod name_tests {
         ui.confirm_claim_owners();
         assert_eq!(
             ui.claim_note(&local.id),
-            Some(t!("accounts.name_taken_by_account"))
+            Some(t!("accounts.name_unavailable"))
         );
         assert_eq!(store.active(), Some(&local));
         assert!(store.set_active(&account_name_id));
@@ -1973,7 +2035,7 @@ mod name_tests {
         };
         for failure in [
             NameClaimFailure::record(None, arctic_core::Error::ArcticNameOwned, 0.0),
-            NameClaimFailure::Owned,
+            NameClaimFailure::Unavailable,
         ] {
             let mut store = store.clone();
             let mut ui = ArcticUi::default();

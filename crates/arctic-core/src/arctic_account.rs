@@ -68,8 +68,6 @@ struct SyncState {
     version: i64,
     /// Hash of what this PC had right after that sync.
     hash: String,
-    /// Instance ids this PC had then (one missing now was removed here).
-    known: Vec<String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -92,7 +90,10 @@ struct Stored {
 #[serde(default)]
 struct OwnerSync {
     settings: SyncState,
-    instances: SyncState,
+    /// Old sync files only stored slugs, which cannot identify this PC's entries.
+    instance_fingerprints: BTreeSet<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    instance_device: Option<uuid::Uuid>,
     cloud_instances: Vec<CloudInstance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pending_settings: Option<SettingsUpload>,
@@ -123,8 +124,9 @@ struct SeedUpload {
 #[derive(Debug, Serialize, Deserialize)]
 struct InstanceUpload {
     base: i64,
-    hash: String,
-    known: Vec<String>,
+    // Older pending uploads only know the slugs. Leave their fingerprints empty.
+    #[serde(default)]
+    fingerprints: BTreeSet<String>,
 }
 
 impl OwnerSync {
@@ -170,12 +172,11 @@ impl OwnerSync {
             }
             // A later write from another PC can change the payload while still
             // carrying an instance from this upload that was since deleted here.
-            self.instances.known.extend(put.known.iter().cloned());
+            self.instance_fingerprints
+                .extend(put.fingerprints.iter().cloned());
             false
         });
         self.pending_instances = self.earlier_instance_uploads.pop();
-        self.instances.known.sort_unstable();
-        self.instances.known.dedup();
     }
 
     fn track_instance_upload(&mut self, upload: InstanceUpload) {
@@ -183,9 +184,7 @@ impl OwnerSync {
             .pending_instances
             .iter()
             .chain(&self.earlier_instance_uploads)
-            .any(|put| {
-                put.base == upload.base && put.hash == upload.hash && put.known == upload.known
-            })
+            .any(|put| put.base == upload.base && put.fingerprints == upload.fingerprints)
         {
             return;
         }
@@ -466,12 +465,16 @@ fn request_with_timeout(
 }
 
 pub(crate) fn account_request_error(error: ureq::Error) -> Error {
-    if matches!(error, ureq::Error::Timeout(_))
-        || matches!(&error, ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::TimedOut)
-    {
-        Error::ArcticRequestTimedOut
-    } else {
-        error.into()
+    match error {
+        ureq::Error::Timeout(_) => Error::ArcticRequestTimedOut,
+        ureq::Error::Io(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {
+            Error::ArcticRequestTimedOut
+        }
+        ureq::Error::Io(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
+            error.into()
+        }
+        ureq::Error::Json(e) => Error::Json(e),
+        _ => Error::Other(error.to_string()),
     }
 }
 
@@ -1176,6 +1179,14 @@ pub struct CloudInstance {
     pub extras: Vec<String>,
     #[serde(default)]
     pub mods: Vec<CloudMod>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sync_device: Option<uuid::Uuid>,
+}
+
+impl CloudInstance {
+    fn fingerprint(&self) -> String {
+        hash_of(&serde_json::to_value(self).expect("a cloud instance is serializable as JSON"))
+    }
 }
 
 /// This PC's own instances (not the built-in one) as the account would remember them.
@@ -1233,6 +1244,7 @@ fn local_instances(
             shaders: instance.shaders,
             extras: instance.extras,
             mods,
+            sync_device: None,
         });
     }
     out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -1240,19 +1252,19 @@ fn local_instances(
 }
 
 /// What the account should hold after this PC's say: this PC's instances as they are now, plus the
-/// account's others, except those this PC had at the last sync and no longer has (removed here).
+/// account's others, except for exact entries removed on this PC.
 /// Also returns the account's instances that aren't on this PC. `unreadable` are instances here
 /// that couldn't be read: the account's entry for them stays as it is.
-pub fn merge_instances(
+fn merge_instances(
     remote: &[CloudInstance],
     local: &[CloudInstance],
-    known: &[String],
+    known: &BTreeSet<String>,
     unreadable: &[String],
 ) -> (Vec<CloudInstance>, Vec<CloudInstance>) {
     let here = |id: &str| local.iter().any(|l| l.id == id) || unreadable.contains(&id.to_owned());
     let elsewhere: Vec<CloudInstance> = remote
         .iter()
-        .filter(|r| !here(&r.id) && !known.contains(&r.id))
+        .filter(|r| !here(&r.id) && !known.contains(&r.fingerprint()))
         .cloned()
         .collect();
     let mut merged: Vec<CloudInstance> = local.to_vec();
@@ -1773,23 +1785,42 @@ fn reconcile_instances(
         Value::Array(_) => serde_json::from_value(data).map_err(|_| invalid_sync_reply())?,
         _ => return Err(invalid_sync_reply()),
     };
-    let (merged, elsewhere) = merge_instances(&remote, local, &state.instances.known, unreadable);
-    let mut known: Vec<String> = local
+    let device = state.instance_device.unwrap_or_else(uuid::Uuid::new_v4);
+    let local: Vec<_> = local
         .iter()
-        .map(|l| l.id.clone())
-        .chain(unreadable.iter().cloned())
+        .cloned()
+        .map(|mut entry| {
+            if let Some(other) = remote.iter().find(|other| other.id == entry.id) {
+                entry.sync_device = other.sync_device;
+                if entry == *other {
+                    return entry;
+                }
+            }
+            entry.sync_device = Some(device);
+            entry
+        })
         .collect();
-    known.sort_unstable();
+    let (merged, elsewhere) =
+        merge_instances(&remote, &local, &state.instance_fingerprints, unreadable);
+    let fingerprints: BTreeSet<_> = local
+        .iter()
+        .chain(remote.iter().filter(|r| unreadable.contains(&r.id)))
+        .filter_map(|entry| {
+            let fingerprint = entry.fingerprint();
+            (state.instance_fingerprints.contains(&fingerprint)
+                || entry.sync_device == Some(device) && !remote.contains(entry))
+            .then_some(fingerprint)
+        })
+        .collect();
     let new_version = if merged != remote || version == 0 {
         let upload = serde_json::to_value(&merged)?;
-        let hash = hash_of(&upload);
         session.owner.update_sync(dirs, generation, |owner| {
-            // Persist recovered IDs before attempting a correction whose reply may also be lost.
+            // Persist recovered fingerprints before a correction whose reply may also be lost.
             owner.reconcile_instance_uploads(version);
+            owner.instance_device = Some(device);
             owner.track_instance_upload(InstanceUpload {
                 base: version,
-                hash: hash.clone(),
-                known: known.clone(),
+                fingerprints: fingerprints.clone(),
             });
         })?;
         put(version, &upload)?.ok_or_else(|| {
@@ -1802,8 +1833,7 @@ fn reconcile_instances(
     session.owner.update_sync(dirs, generation, |owner| {
         // A no-op at the upload's base version leaves the upload unresolved.
         owner.reconcile_instance_uploads(new_version);
-        owner.instances.version = new_version;
-        owner.instances.known = known;
+        owner.instance_fingerprints = fingerprints;
         owner.cloud_instances = elsewhere.clone();
     })?;
     Ok(elsewhere)
@@ -1913,11 +1943,7 @@ pub fn install_cloud_instance(
     // the original manifest with this PC's copy in that case.
     let state = owner.entry(&mut stored);
     state.cloud_instances.retain(|c| c.id != cloud.id);
-    for id in [&cloud.id, &instance.id] {
-        if !state.instances.known.contains(id) {
-            state.instances.known.push(id.clone());
-        }
-    }
+    state.instance_fingerprints.insert(cloud.fingerprint());
     if let Err(e) = save(dirs, stored, &overrides) {
         std::fs::rename(&to, &from).at(&to)?;
         return Err(e);
@@ -1941,6 +1967,7 @@ mod tests {
             shaders: false,
             extras: Vec::new(),
             mods: Vec::new(),
+            sync_device: None,
         }
     }
 
@@ -1976,9 +2003,15 @@ mod tests {
             email: None,
         };
         assert!(matches!(refused(refusal(409)), Error::ArcticNameLimit));
+        for status in [429, 500, 503] {
+            assert!(matches!(
+                refused(refusal(status)),
+                Error::ArcticRequestTransient(_)
+            ));
+        }
         assert!(matches!(
-            refused(refusal(429)),
-            Error::ArcticRequestTransient(_)
+            refused(refusal(408)),
+            Error::ArcticRequestTimedOut
         ));
     }
 
@@ -2261,7 +2294,7 @@ mod tests {
         let uploaded = cloud("uploaded-here");
         let elsewhere = cloud("other-device");
         let before = serde_json::to_value([&elsewhere]).unwrap();
-        let after = serde_json::to_value([&elsewhere, &uploaded]).unwrap();
+        let mut after = Vec::<CloudInstance>::new();
         let result = reconcile_instances(
             &dirs,
             &session,
@@ -2270,11 +2303,14 @@ mod tests {
             (std::slice::from_ref(&uploaded), &[]),
             |base, data| {
                 assert_eq!(base, 4);
-                assert_eq!(data, &after);
+                after = serde_json::from_value(data.clone()).unwrap();
                 Err(Error::ArcticRequestTimedOut)
             },
         );
         assert!(matches!(result, Err(Error::ArcticRequestTimedOut)));
+        assert_eq!(after[0], elsewhere);
+        assert!(after[1].sync_device.is_some());
+        assert_eq!(after[1].id, uploaded.id);
 
         // The player deletes the instance while the PUT is still pending on the server.
         let no_op = reconcile_instances(
@@ -2292,12 +2328,12 @@ mod tests {
         // The PUT commits, then another PC adds an instance. The hash now matches
         // neither the original cloud list nor the timed-out upload.
         let added = cloud("added-elsewhere");
-        let latest = serde_json::to_value([&added, &elsewhere, &uploaded]).unwrap();
+        let latest = serde_json::to_value([&added, &elsewhere, &after[1]]).unwrap();
         let corrected = reconcile_instances(
             &dirs,
             &session,
             &generation,
-            (6, latest.clone()),
+            (6, latest),
             (&[], &[]),
             |base, data| {
                 assert_eq!(base, 6);
@@ -2314,7 +2350,10 @@ mod tests {
             &dirs,
             &session,
             &generation,
-            (8, latest),
+            (
+                8,
+                serde_json::to_value([&added, &elsewhere, &uploaded]).unwrap(),
+            ),
             (&[], &[]),
             |_, _| panic!("the recreated instance needs no PUT"),
         )
@@ -2323,21 +2362,91 @@ mod tests {
     }
 
     #[test]
-    fn a_new_instance_upload_keeps_the_older_uploads_local_ids() {
+    fn a_timed_out_upload_cannot_delete_another_pcs_entry_with_the_same_id() {
+        let temp = tempfile::tempdir().unwrap();
+        let generation = Generation::default();
+        let session = SyncSession {
+            owner: SyncOwner {
+                base: "https://example.invalid".into(),
+                id: "microsoft:fixture".into(),
+            },
+            token: Zeroizing::new(String::new()),
+            arctic: false,
+        };
+        for different in [false, true] {
+            let first = DataDirs::new(temp.path().join(format!("first-{different}")));
+            let second = DataDirs::new(temp.path().join(format!("second-{different}")));
+            let a = cloud("same-slug");
+            let mut attempted = Value::Null;
+            let result = reconcile_instances(
+                &first,
+                &session,
+                &generation,
+                (0, Value::Null),
+                (std::slice::from_ref(&a), &[]),
+                |_, data| {
+                    attempted = data.clone();
+                    Err(Error::ArcticRequestTimedOut)
+                },
+            );
+            assert!(matches!(result, Err(Error::ArcticRequestTimedOut)));
+
+            let mut b = a;
+            b.shaders = different;
+            let mut committed = Value::Null;
+            reconcile_instances(
+                &second,
+                &session,
+                &generation,
+                (0, Value::Null),
+                (std::slice::from_ref(&b), &[]),
+                |_, data| {
+                    committed = data.clone();
+                    Ok(Some(1))
+                },
+            )
+            .unwrap();
+            assert_ne!(attempted[0]["sync_device"], committed[0]["sync_device"]);
+
+            let elsewhere = reconcile_instances(
+                &first,
+                &session,
+                &generation,
+                (1, committed.clone()),
+                (&[], &[]),
+                |_, _| panic!("the other PC's entry must stay in the cloud"),
+            )
+            .unwrap();
+            assert_eq!(serde_json::to_value(elsewhere).unwrap(), committed);
+        }
+    }
+
+    #[test]
+    fn a_new_instance_upload_keeps_the_older_uploads_fingerprints() {
         let mut state = OwnerSync::default();
-        let first = serde_json::to_value([cloud("first")]).unwrap();
-        let second = serde_json::to_value([cloud("second")]).unwrap();
-        for (data, id) in [(&first, "first"), (&second, "second")] {
+        let fingerprints = [cloud("first").fingerprint(), cloud("second").fingerprint()];
+        for fingerprint in &fingerprints {
             state.track_instance_upload(InstanceUpload {
                 base: 4,
-                hash: hash_of(data),
-                known: vec![id.to_owned()],
+                fingerprints: BTreeSet::from([fingerprint.clone()]),
             });
         }
         state.reconcile_instance_uploads(5);
-        assert_eq!(state.instances.known, ["first", "second"]);
+        assert_eq!(state.instance_fingerprints, BTreeSet::from(fingerprints));
         assert!(state.pending_instances.is_none());
         assert!(state.earlier_instance_uploads.is_empty());
+    }
+
+    #[test]
+    fn legacy_instance_ids_are_ignored_when_recovering_tombstones() {
+        let mut state: OwnerSync = serde_json::from_value(json!({
+            "instances": {"version": 4, "known": ["same-slug"]},
+            "pending_instances": {"base": 4, "hash": "old-hash", "known": ["same-slug"]}
+        }))
+        .unwrap();
+        state.reconcile_instance_uploads(5);
+        assert!(state.instance_fingerprints.is_empty());
+        assert!(state.pending_instances.is_none());
     }
 
     #[test]
@@ -2497,7 +2606,9 @@ mod tests {
         assert!(!owner.load(&dirs).settings.hash.is_empty());
         owner
             .update_sync(&dirs, &generation, |state| {
-                state.instances.known.push("instance-a".into());
+                state
+                    .instance_fingerprints
+                    .insert(cloud("instance-a").fingerprint());
                 state.cloud_instances.push(cloud("instance-b"));
             })
             .unwrap();
@@ -2507,7 +2618,7 @@ mod tests {
         ] {
             let state = other.load(&dirs);
             assert_eq!(state.settings, SyncState::default());
-            assert!(state.instances.known.is_empty());
+            assert!(state.instance_fingerprints.is_empty());
             assert!(state.cloud_instances.is_empty());
         }
     }
@@ -2523,14 +2634,14 @@ mod tests {
             dependency: false,
         });
         let remote = vec![with_mods.clone(), cloud("b")];
-        let known = vec!["a".to_owned(), "b".to_owned()];
+        let known = remote.iter().map(CloudInstance::fingerprint).collect();
         let unreadable = vec!["a".to_owned()];
         // "a" is here but its mods can't be read; "b" is gone from here.
         let (merged, elsewhere) = merge_instances(&remote, &[], &known, &unreadable);
         assert_eq!(merged, vec![with_mods]);
         assert!(elsewhere.is_empty());
         // Not on the account yet: nothing is invented.
-        let (merged, _) = merge_instances(&[], &[], &[], &unreadable);
+        let (merged, _) = merge_instances(&[], &[], &BTreeSet::new(), &unreadable);
         assert!(merged.is_empty());
     }
 
@@ -2637,11 +2748,12 @@ mod tests {
     #[test]
     fn instances_merge_across_devices() {
         // First PC uploads two.
-        let (merged, elsewhere) = merge_instances(&[], &[cloud("a"), cloud("b")], &[], &[]);
+        let (merged, elsewhere) =
+            merge_instances(&[], &[cloud("a"), cloud("b")], &BTreeSet::new(), &[]);
         assert_eq!(merged.len(), 2);
         assert!(elsewhere.is_empty());
         // A second PC with one of its own keeps the first PC's and learns about them.
-        let (merged, elsewhere) = merge_instances(&merged, &[cloud("c")], &[], &[]);
+        let (merged, elsewhere) = merge_instances(&merged, &[cloud("c")], &BTreeSet::new(), &[]);
         assert_eq!(
             merged.iter().map(|m| &*m.id).collect::<Vec<_>>(),
             ["a", "b", "c"]
@@ -2652,7 +2764,7 @@ mod tests {
         );
         // The first PC removes "b": it had it at the last sync, so it goes from the account;
         // "c" (never here) stays.
-        let known = ["a".to_owned(), "b".to_owned()];
+        let known = [cloud("a").fingerprint(), cloud("b").fingerprint()].into();
         let (after, elsewhere) = merge_instances(&merged, &[cloud("a")], &known, &[]);
         assert_eq!(after.iter().map(|m| &*m.id).collect::<Vec<_>>(), ["a", "c"]);
         assert_eq!(elsewhere.iter().map(|m| &*m.id).collect::<Vec<_>>(), ["c"]);

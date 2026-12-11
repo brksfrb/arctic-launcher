@@ -52,7 +52,8 @@ public final class AccountSwitcher {
 	private volatile boolean busy;
 	/** Asking for the list: nothing waits on it, so nothing is greyed out. */
 	private volatile boolean refreshing;
-	private volatile String status = "";
+	private volatile ActionStatus actionStatus;
+	private volatile String pollStatus = "";
 	private volatile boolean signingIn;
 	private volatile boolean arcticSignedIn;
 	private volatile boolean legacyAccountList;
@@ -60,6 +61,7 @@ public final class AccountSwitcher {
 	private volatile long minecraftRefreshAt;
 	private final AtomicBoolean renewing = new AtomicBoolean();
 	private static final long REFRESH_MS = 5000;
+	private static final long ACTION_STATUS_MS = 20_000;
 	/** How long a browser sign-in may take. */
 	private static final long SIGN_IN_MS = 10 * 60 * 1000L;
 	private static final long POLL_MS = 1500;
@@ -67,6 +69,16 @@ public final class AccountSwitcher {
 	private static final long RENEW_MS = 15_000;
 	/** How long a switch waits for the player to answer the launcher's question. */
 	private static final long CONFIRM_MS = 60_000;
+
+	private static final class ActionStatus {
+		final String message;
+		final long expiresAt;
+
+		ActionStatus(String message, long durationMs) {
+			this.message = message;
+			this.expiresAt = System.currentTimeMillis() + durationMs;
+		}
+	}
 
 	public AccountSwitcher(Platform platform, int port, String secret, long minecraftRefreshAt, boolean arcticSignedIn) {
 		this.platform = platform;
@@ -114,12 +126,13 @@ public final class AccountSwitcher {
 		if (!available() || busy) {
 			return;
 		}
+		actionStatus = null;
 		background(new Runnable() {
 			@Override
 			public void run() {
 				try {
 					Http.send("POST", bridgeUrl + "/v1/accounts/" + entry.id + "/remove", secret, "{}");
-					status = Lang.t("social.removed", entry.name);
+					setStatus(Lang.t("social.removed", entry.name));
 					heads.remove(entry.id);
 					// The launcher takes a moment to drop it; ask again until it's gone.
 					for (int i = 0; i < 10; i++) {
@@ -134,7 +147,7 @@ public final class AccountSwitcher {
 						}
 					}
 				} catch (Exception e) {
-					status = Lang.t("social.couldnt_remove_it");
+					setStatus(Lang.t("social.couldnt_remove_it"));
 				}
 			}
 		});
@@ -159,7 +172,12 @@ public final class AccountSwitcher {
 	}
 
 	public String status() {
-		return status;
+		ActionStatus action = actionStatus;
+		return action != null && System.currentTimeMillis() < action.expiresAt ? action.message : pollStatus;
+	}
+
+	private void setStatus(String message) {
+		actionStatus = new ActionStatus(message, ACTION_STATUS_MS);
 	}
 
 	/** Ask the launcher for its accounts (at most every few seconds). */
@@ -174,11 +192,9 @@ public final class AccountSwitcher {
 			@Override
 			public void run() {
 				try {
-					accounts = fetchAccounts();
-					status = accounts.isEmpty() ? Lang.t("social.the_launcher_has_no_accounts") : "";
-					loadHeads(accounts);
+					loadHeads(refreshAccounts());
 				} catch (Exception e) {
-					status = Lang.t("social.couldnt_reach_the_launcher_keep_it_open_or");
+					pollStatus = Lang.t("social.couldnt_reach_the_launcher_keep_it_open_or");
 				} finally {
 					refreshing = false;
 				}
@@ -201,16 +217,16 @@ public final class AccountSwitcher {
 			return;
 		}
 		signingIn = true;
-		status = Lang.t("social.opening_microsoft_sign_in_in_your_browser");
+		actionStatus = new ActionStatus(Lang.t("social.opening_microsoft_sign_in_in_your_browser"), SIGN_IN_MS);
 		background(new Runnable() {
 			@Override
 			public void run() {
 				try {
 					Http.send("POST", bridgeUrl + "/v1/accounts/add", secret, "{}");
-					status = Lang.t("social.finish_signing_in_in_your_browser_then_come");
+					actionStatus = new ActionStatus(Lang.t("social.finish_signing_in_in_your_browser_then_come"), SIGN_IN_MS);
 					followSignIn();
 				} catch (Exception e) {
-					status = Lang.t("social.couldnt_reach_the_launcher_keep_it_open_or_2");
+					setStatus(Lang.t("social.couldnt_reach_the_launcher_keep_it_open_or_2"));
 				} finally {
 					signingIn = false;
 				}
@@ -220,9 +236,14 @@ public final class AccountSwitcher {
 
 	/** Add an offline account (just a name; no sign-in) to the launcher's accounts. */
 	public void addOffline(final String name) {
-		if (!available() || busy || !canAddOffline()) {
+		if (!available() || busy) {
 			return;
 		}
+		if (!canAddOffline()) {
+			setStatus(Lang.t("social.signed_in_add_names_in_launcher"));
+			return;
+		}
+		actionStatus = null;
 		background(new Runnable() {
 			@Override
 			public void run() {
@@ -230,14 +251,29 @@ public final class AccountSwitcher {
 					JsonObject body = new JsonObject();
 					body.addProperty("name", name);
 					Http.send("POST", bridgeUrl + "/v1/accounts/offline", secret, body.toString());
-					status = Lang.t("social.added") + name + ".";
-					lastRefresh = 0;
-					refresh();
+					setStatus(Lang.t("social.added") + name + ".");
+					refreshNow();
+				} catch (Http.Failed e) {
+					offlineAddRefused(e.status);
+					if (e.status == 409) {
+						refreshNow();
+					}
 				} catch (Exception e) {
-					status = Lang.t("social.couldnt_add_it_a_name_is_1_16_letters_digits");
+					setStatus(Lang.t("social.couldnt_reach_the_launcher_keep_it_open_or"));
 				}
 			}
 		});
+	}
+
+	synchronized void offlineAddRefused(int status) {
+		if (status == 409) {
+			arcticSignedIn = true;
+			setStatus(Lang.t("social.signed_in_add_names_in_launcher"));
+		} else if (status == 400) {
+			setStatus(Lang.t("social.couldnt_add_it_a_name_is_1_16_letters_digits"));
+		} else {
+			setStatus(Lang.t("social.couldnt_reach_the_launcher_keep_it_open_or"));
+		}
 	}
 
 	/** Poll the launcher until the sign-in ends (or gives up after a while). */
@@ -255,26 +291,32 @@ public final class AccountSwitcher {
 			String state = text(o, "state");
 			if ("done".equals(state)) {
 				String name = text(o, "name");
-				status = Lang.t("social.added") + (name == null ? Lang.t("social.the_account") : name) + Lang.t("social.click_it_to_play_as_them");
+				setStatus(Lang.t("social.added") + (name == null ? Lang.t("social.the_account") : name) + Lang.t("social.click_it_to_play_as_them"));
 				refreshNow();
 				return;
 			}
 			if ("failed".equals(state)) {
 				String why = text(o, "message");
-				status = Lang.t("social.sign_in_didnt_finish") + (why == null ? "." : ": " + why);
+				setStatus(Lang.t("social.sign_in_didnt_finish") + (why == null ? "." : ": " + why));
 				return;
 			}
 		}
-		status = Lang.t("social.sign_in_timed_out_try_add_account_again");
+		setStatus(Lang.t("social.sign_in_timed_out_try_add_account_again"));
 	}
 
 	/** {@link #refresh()} on this thread. */
 	private void refreshNow() {
 		try {
-			accounts = fetchAccounts();
+			refreshAccounts();
 		} catch (Exception e) {
 			// The next refresh gets it.
 		}
+	}
+
+	private synchronized List<Entry> refreshAccounts() throws IOException {
+		accounts = fetchAccounts();
+		pollStatus = accounts.isEmpty() ? Lang.t("social.the_launcher_has_no_accounts") : "";
+		return accounts;
 	}
 
 	private List<Entry> fetchAccounts() throws IOException {
@@ -307,7 +349,7 @@ public final class AccountSwitcher {
 		if (platform.inWorld()) {
 			platform.runOnGameThread(platform::leaveWorld);
 		}
-		status = Lang.t("social.signing_in_as") + entry.name + "...";
+		setStatus(Lang.t("social.signing_in_as") + entry.name + "...");
 		background(new Runnable() {
 			@Override
 			public void run() {
@@ -321,14 +363,14 @@ public final class AccountSwitcher {
 							break;
 						}
 						if (System.currentTimeMillis() > until) {
-							status = Lang.t("social.not_confirmed_in_arctic_launcher_pick", entry.name);
+							setStatus(Lang.t("social.not_confirmed_in_arctic_launcher_pick", entry.name));
 							return;
 						}
-						status = Lang.t("social.confirm_the_switch_to", entry.name);
+						setStatus(Lang.t("social.confirm_the_switch_to", entry.name));
 					}
 					apply(reply, rejoin ? server : null);
 				} catch (Exception e) {
-					status = Lang.t("social.couldnt_switch") + e.getMessage();
+					setStatus(Lang.t("social.couldnt_switch") + e.getMessage());
 				} finally {
 					busy = false;
 				}
@@ -457,7 +499,7 @@ public final class AccountSwitcher {
 		final String arcticToken = text(o, "arctic_token");
 		final long refreshAt = refreshAt(o);
 		if (!validName(name) || uuid == null || token == null || token.isEmpty()) {
-			status = Lang.t("social.the_launcher_sent_an_unusable_session");
+			setStatus(Lang.t("social.the_launcher_sent_an_unusable_session"));
 			return;
 		}
 		platform.runOnGameThread(new Runnable() {
@@ -465,14 +507,14 @@ public final class AccountSwitcher {
 			public void run() {
 				String problem = platform.switchAccount(name, uuid, token, xuid, microsoft);
 				if (problem != null) {
-					status = Lang.t("social.couldnt_switch") + problem;
+					setStatus(Lang.t("social.couldnt_switch") + problem);
 					com.arcticlauncher.client.notice.Notices.post(Lang.t("social.couldnt_switch_accounts"), problem);
 					return;
 				}
 				com.arcticlauncher.client.notice.Notices.post(Lang.t("social.playing_as") + name, rejoin != null ? Lang.t("social.joining_again", rejoin) : "");
 				minecraftRefreshAt = refreshAt;
 				ArcticClient.looks().useSession(arcticToken);
-				status = Lang.t("social.playing_as") + name + ".";
+				setStatus(Lang.t("social.playing_as") + name + ".");
 				if (rejoin != null) {
 					platform.connectTo(rejoin);
 				}

@@ -1682,6 +1682,8 @@ fn sign_in_with_keys(
 /// that doesn't know the header ignores it.
 #[cfg(any(feature = "offline-accounts", test))]
 fn sign_in_offline_with(base: &str, name: &str, key: &str, hint: Option<&str>) -> Result<Session> {
+    use crate::arctic_account::account_request_error;
+
     let request = agent().post(&format!("{base}/v1/auth/offline"));
     let request = match hint
         .filter(|h| h.len() == 64 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
@@ -1693,7 +1695,8 @@ fn sign_in_offline_with(base: &str, name: &str, key: &str, hint: Option<&str>) -
         .config()
         .http_status_as_error(false)
         .build()
-        .send_json(serde_json::json!({ "name": name, "key": key }))?;
+        .send_json(serde_json::json!({ "name": name, "key": key }))
+        .map_err(account_request_error)?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
         let refusal = read_server_error(&mut resp);
@@ -1706,7 +1709,11 @@ fn sign_in_offline_with(base: &str, name: &str, key: &str, hint: Option<&str>) -
             _ => Error::Other(message),
         });
     }
-    Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
+    resp.body_mut()
+        .with_config()
+        .limit(MAX_BYTES)
+        .read_json()
+        .map_err(account_request_error)
 }
 
 /// What the Arctic mod gets from the launcher for one game session.

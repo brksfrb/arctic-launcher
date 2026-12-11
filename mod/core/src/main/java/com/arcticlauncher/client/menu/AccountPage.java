@@ -208,8 +208,9 @@ final class AccountPage implements MenuTab {
 			g.text(Draw.fit(g, Lang.t("social.or_in_the_tray_to_switch_accounts_here"), w, x, y + 11), x, y + 11, s.muted, false);
 			return;
 		}
-		if (!switcher.status().isEmpty()) {
-			g.text(Draw.fit(g, switcher.status(), w, x, y), x, y, s.accent, false);
+		String status = switcher.status();
+		if (!status.isEmpty()) {
+			g.text(Draw.fit(g, status, w, x, y), x, y, s.accent, false);
 			y += 12;
 		}
 		if (ArcticClient.platform().inWorld()) {

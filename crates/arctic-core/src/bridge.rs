@@ -332,7 +332,14 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
         },
         ("POST", "/v1/accounts/offline") => {
             if accounts.arctic_signed_in() {
-                return error("409 Conflict", "add names in Arctic Launcher");
+                return (
+                    "409 Conflict",
+                    serde_json::json!({
+                        "error": "You are signed in to Arctic. Add names in Arctic Launcher.",
+                        "arctic_signed_in": true,
+                    })
+                    .to_string(),
+                );
             }
             let name = serde_json::from_slice::<serde_json::Value>(&request.body)
                 .ok()
@@ -573,7 +580,7 @@ mod tests {
             request.method = "POST".into();
             request.path = "/v1/accounts/offline".into();
             request.body = br#"{"name":"Guest"}"#.to_vec();
-            let (status, _) = respond(&request, &accounts);
+            let (status, body) = respond(&request, &accounts);
             assert_eq!(
                 status,
                 if arctic_signed_in {
@@ -582,6 +589,10 @@ mod tests {
                     "200 OK"
                 }
             );
+            if arctic_signed_in {
+                let conflict: serde_json::Value = serde_json::from_str(&body).unwrap();
+                assert_eq!(conflict["arctic_signed_in"], true);
+            }
         }
     }
 

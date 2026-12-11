@@ -1,8 +1,10 @@
 package com.arcticlauncher.client.account;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.arcticlauncher.client.Lang;
 import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.Session;
 import java.lang.reflect.Proxy;
@@ -34,6 +36,18 @@ class AccountSwitcherTest {
 		}
 		Files.write(file, "{\"arctic_signed_in\":true}".getBytes(StandardCharsets.UTF_8));
 		assertFalse(new AccountSwitcher(null, 0, null, 0, Session.read(config.toFile()).arcticSignedIn).canAddOffline());
+	}
+
+	@Test
+	void offlineAddConflictReportsSignInAndClosesTheOfflineForm() {
+		AccountSwitcher switcher = new AccountSwitcher(null, 0, null, 0, false);
+		switcher.offlineAddRefused(400);
+		assertTrue(switcher.canAddOffline());
+		assertEquals(Lang.t("social.couldnt_add_it_a_name_is_1_16_letters_digits"), switcher.status());
+
+		switcher.offlineAddRefused(409);
+		assertFalse(switcher.canAddOffline());
+		assertEquals(Lang.t("social.signed_in_add_names_in_launcher"), switcher.status());
 	}
 
 	@Test
