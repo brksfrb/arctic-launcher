@@ -227,7 +227,7 @@ public final class FreezeWatchdog {
 			}
 		}
 
-		void write(Freeze f, boolean last) {
+		boolean write(Freeze f, boolean last) {
 			try {
 				File out = new File(dir, "freeze-" + f.name + ".txt");
 				Files.createDirectories(dir.toPath());
@@ -235,7 +235,10 @@ public final class FreezeWatchdog {
 				Files.write(tmp.toPath(), f.render(last, System.nanoTime()).getBytes(StandardCharsets.UTF_8));
 				Files.move(tmp.toPath(), out.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 				if (last) prune();
-			} catch (Exception ignored) { }
+				return true;
+			} catch (Exception ignored) {
+				return false;
+			}
 		}
 
 		void prune() {

@@ -1,21 +1,21 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.CrashDiagnostics;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import java.util.function.BooleanSupplier;
 import net.minecraft.client.server.IntegratedServer;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(IntegratedServer.class)
 abstract class ServerTickDiagnosticsMixin {
-    @Inject(method = "tickServer", at = @At("HEAD"))
-    private void arctic$serverTickStart(CallbackInfo ci) {
+    @WrapMethod(method = "tickServer")
+    private void arctic$watchServerTick(BooleanSupplier haveTime, Operation<Void> original) {
         CrashDiagnostics.serverTickStart();
-    }
-
-    @Inject(method = "tickServer", at = @At("RETURN"))
-    private void arctic$serverTickEnd(CallbackInfo ci) {
-        CrashDiagnostics.serverTickEnd();
+        try {
+            original.call(haveTime);
+        } finally {
+            CrashDiagnostics.serverTickEnd();
+        }
     }
 }
