@@ -12,11 +12,16 @@ const TIMEOUT: Duration = Duration::from_secs(25);
 
 /// Identifies an in-flight request so a late reply cannot replace the result of a retry.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Request(Instant);
+pub(crate) struct Request(Instant, u64);
 
 impl Request {
     pub(crate) fn start() -> Self {
-        Self(Instant::now())
+        // The counter keeps two requests started within one clock tick distinct (Windows' clock is coarse).
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self(
+            Instant::now(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        )
     }
 
     pub(crate) fn expired(self) -> bool {
