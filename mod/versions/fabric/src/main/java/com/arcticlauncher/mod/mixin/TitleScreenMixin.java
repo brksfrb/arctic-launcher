@@ -7,7 +7,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 //#if MC < 1.20.6
-import com.arcticlauncher.client.gfx.Backdrop;
+import com.arcticlauncher.client.feature.TitlePanorama;
 import com.llamalad7.mixinextras.sugar.Local;
 import net.minecraft.client.renderer.PanoramaRenderer;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -124,10 +124,18 @@ abstract class TitleScreenMixin extends Screen {
 	//#endif
 	//#endif
 
-	//#if MC >= 26.1
+	// NeoForge draws its branding lines (and the game's version among them) in lambdas, named after
+	// Forge's names of the method on 1.20.1.
+	//#if MC >= 26.1 && NEOFORGE
+	@ModifyArg(method = "/lambda\\$.+/", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Ljava/lang/String;III)V"), index = 1)
+	//#elif MC >= 26.1
 	@ModifyArg(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Ljava/lang/String;III)V"), index = 1)
+	//#elif MC >= 1.21.6 && NEOFORGE
+	@ModifyArg(method = "/lambda\\$.+/", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;drawString(Lnet/minecraft/client/gui/Font;Ljava/lang/String;III)V"), index = 1)
 	//#elif MC >= 1.21.6
 	@ModifyArg(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;drawString(Lnet/minecraft/client/gui/Font;Ljava/lang/String;III)V"), index = 1)
+	//#elif MC >= 1.20 && NEOFORGE
+	@ModifyArg(method = "/lambda\\$.+/", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;drawString(Lnet/minecraft/client/gui/Font;Ljava/lang/String;III)I"), index = 1)
 	//#elif MC >= 1.20
 	@ModifyArg(method = "extractRenderState", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;drawString(Lnet/minecraft/client/gui/Font;Ljava/lang/String;III)I"), index = 1)
 	//#elif MC >= 1.16
@@ -148,9 +156,7 @@ abstract class TitleScreenMixin extends Screen {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/PanoramaRenderer;method_19176(F)V"))
 	private void arctic$backdrop(PanoramaRenderer panorama, float partialTick, Operation<Void> original) {
 		GfxImpl gfx = GfxImpl.of(new com.mojang.blaze3d.vertex.PoseStack());
-		if (ArcticClient.restyles()) {
-			Backdrop.render(gfx, ArcticClient.style());
-		} else {
+		if (!TitlePanorama.renderBackdrop(gfx)) {
 			original.call(panorama, partialTick);
 		}
 	}
@@ -169,9 +175,7 @@ abstract class TitleScreenMixin extends Screen {
 	private void arctic$backdrop(PanoramaRenderer panorama, float partialTick, float alpha, Operation<Void> original) {
 		GfxImpl gfx = GfxImpl.of(new com.mojang.blaze3d.vertex.PoseStack());
 	//#endif
-		if (ArcticClient.restyles()) {
-			Backdrop.render(gfx, ArcticClient.style());
-		} else {
+		if (!TitlePanorama.renderBackdrop(gfx)) {
 			original.call(panorama, partialTick, alpha);
 		}
 	}

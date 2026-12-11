@@ -27,6 +27,10 @@ final class LegacySelfTest {
 	static void maybeStart() {
 
 		//#if DEV
+		if ("hudcard".equals(System.getProperty("arctic.selftest"))) {
+			LegacyHudCardTest.start();
+			return;
+		}
 		if ("nametagfont".equals(System.getProperty("arctic.selftest"))) {
 			LegacyNametagFontTest.start();
 			return;
@@ -38,6 +42,73 @@ final class LegacySelfTest {
 			return;
 		}
 		String mode = System.getProperty("arctic.selftest");
+		if ("panorama".equals(mode)) {
+			// A captured panorama behind the title screen (config titlePanorama), the Panorama card, then the usual background.
+			later(5, () -> {
+				ArcticLegacy.LOG.info("panoramatest: chosen {} showing {}", com.arcticlauncher.client.feature.TitlePanorama.chosen(),
+						com.arcticlauncher.client.feature.TitlePanorama.showing());
+				shot("panorama-title-a");
+			});
+			later(7, () -> shot("panorama-title-b"));
+			later(8, () -> {
+				com.arcticlauncher.client.menu.Menus.select("panorama");
+				ArcticClient.platform().openPage(com.arcticlauncher.client.menu.Menus.selected());
+			});
+			later(10, () -> shot("panorama-card"));
+			later(11, () -> {
+				// The card's "Export" (only shown when the game came from the launcher): asks the launcher's bridge.
+				if (com.arcticlauncher.client.feature.TitlePanorama.launcherReachable()) {
+					ArcticLegacy.LOG.info("panoramatest: asking the launcher to export {}", com.arcticlauncher.client.feature.TitlePanorama.chosen());
+					com.arcticlauncher.client.feature.TitlePanorama.exportInLauncher(com.arcticlauncher.client.feature.TitlePanorama.chosen());
+				}
+				com.arcticlauncher.client.feature.TitlePanorama.reset();
+				MinecraftClient.getInstance().setScreen(new net.minecraft.client.gui.screen.TitleScreen());
+			});
+			later(13, () -> {
+				ArcticLegacy.LOG.info("panoramatest: after reset showing {}", com.arcticlauncher.client.feature.TitlePanorama.showing());
+				shot("panorama-title-reset");
+			});
+			later(14, () -> {
+				ArcticLegacy.LOG.info("panoramatest: done");
+				MinecraftClient.getInstance().scheduleStop();
+			});
+			return;
+		}
+		if ("cosmetics".equals(mode)) {
+			// The Cosmetics screen from the title screen (no world): each tab, then with things worn.
+			final String[] tabs = System.getProperty("arctic.selftest.tabs", "skins,capes,head,back,legacy").split(",");
+			int step = 4;
+			for (final String tab : tabs) {
+				later(step++, () -> {
+					com.arcticlauncher.client.menu.Menus.selectCosmetics(tab);
+					ArcticClient.platform().openPage(com.arcticlauncher.client.menu.Menus.selected());
+					ArcticLegacy.LOG.info("cosmeticstest: tab {}", tab);
+				});
+				later(step++, () -> shot("cosmetics-" + tab));
+			}
+			later(step++, () -> {
+				String wear = System.getProperty("arctic.selftest.wear", "");
+				ArcticLegacy.LOG.info("cosmeticstest: in world {}, signed in {}, wearing {}", ArcticClient.platform().inWorld(), ArcticClient.looks().signedIn(), wear);
+				if (!wear.isEmpty()) {
+					ArcticClient.looks().apply(com.arcticlauncher.client.looks.LookEdit.cosmetics(java.util.Arrays.asList(wear.split(","))));
+				}
+				String cape = System.getProperty("arctic.selftest.cape");
+				if (cape != null) {
+					ArcticClient.looks().wearCape(cape);
+				}
+			});
+			later(step++, () -> {
+				com.arcticlauncher.client.looks.Looks.Failure failure = ArcticClient.looks().failure();
+				ArcticLegacy.LOG.info("cosmeticstest: look {} failure {}", ArcticClient.looks().myLook() == null ? null : ArcticClient.looks().myLook().cosmetics,
+						failure == null ? null : failure.message);
+				shot("cosmetics-worn");
+			});
+			later(step, () -> {
+				ArcticLegacy.LOG.info("cosmeticstest: done");
+				MinecraftClient.getInstance().scheduleStop();
+			});
+			return;
+		}
 		//#if DEV
 		if ("chat-history".equals(System.getProperty("arctic.selftest"))) {
 			LegacyChatHistoryProof.start();
@@ -51,12 +122,20 @@ final class LegacySelfTest {
 			LegacyStampWidthTest.start();
 			return;
 		}
+		if ("friendsvc".equals(mode)) {
+			LegacyFriendsVcTest.start();
+			return;
+		}
 		if ("freezechat".equals(mode)) {
 			LegacyFreezeChatTest.start();
 			return;
 		}
 		if ("chatcopy".equals(mode)) {
 			LegacyChatCopyTest.start();
+			return;
+		}
+		if ("chattranslate".equals(mode)) {
+			LegacyChatTranslateTest.start();
 			return;
 		}
 

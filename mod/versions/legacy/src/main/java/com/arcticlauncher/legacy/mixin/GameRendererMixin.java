@@ -14,6 +14,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class GameRendererMixin {
 	@Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
 	private void arctic$zoom(float tickDelta, boolean changing, CallbackInfoReturnable<Float> cir) {
+		if (com.arcticlauncher.legacy.LegacyPanorama.capturing) {
+			cir.setReturnValue(90.0F);
+			return;
+		}
 		float replay = com.arcticlauncher.legacy.replay.LegacyReplayView.fov;
 		if (replay > 0 && changing) {
 			cir.setReturnValue(replay);
@@ -36,6 +40,12 @@ abstract class GameRendererMixin {
 	private void arctic$freelookEnd(float tickDelta, CallbackInfo ci) {
 		LegacyHooks.freelookCamera(false);
 		LegacyHooks.refreshVisibleChunks();
+	}
+
+	/** Each frame the smooth font reads the GL transform once more before following the game's matrix calls again. */
+	@Inject(method = "render(FJ)V", at = @At("HEAD"))
+	private void arctic$textTransformFrame(float tickDelta, long nanoTime, CallbackInfo ci) {
+		com.arcticlauncher.legacy.LegacySmoothFont.TRANSFORM.frame();
 	}
 
 	/** Motion blur: after the world, before the HUD. */

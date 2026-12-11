@@ -19,12 +19,12 @@
   "tasks.choose_a_world_archive": "Choose a world archive",
   "tasks.choose_an_account_to_play": "Choose an account to play",
   "tasks.chosen_file_is_tagged_for_another": "The chosen file is tagged for another Minecraft version.",
-  "tasks.close_minecraft_before_switching_profiles": "Close Minecraft before switching profiles.",
   "tasks.closed": "{title} closed",
   "tasks.closed_unexpectedly": "{title} closed unexpectedly",
   "tasks.closed_while_iris_was_loading_shaders": "The game was closed while Iris was loading a shader pack",
   "tasks.could_not_create_data_folders": "Could not create data folders",
   "tasks.could_not_load_the_vanilla_instance": "Could not load the Arctic instance",
+  "tasks.could_not_open_discord_login": "Could not open Discord login: {e}",
   "tasks.could_not_open_game_working_folder": "Could not open the game's working folder at {path}. {error}",
   "tasks.could_not_read": "Could not read {path}: {e}",
   "tasks.could_not_save": "Could not save {path}: {e}",
@@ -70,6 +70,7 @@
   "tasks.installed_but_not_switched_on": "Installed but not switched on: {e}",
   "tasks.installed_the_newest_file_tagged_for_another": "Installed the newest file tagged for another Minecraft version.",
   "tasks.instances": "Instances",
+  "tasks.invalid_discord_login_url": "Invalid Discord login URL",
   "tasks.invite_sent": "Invite sent",
   "tasks.iris_shader_loading_detail": "Shader packs can take a while to load, especially on slower graphics cards. Give Iris time to finish or try a lighter shader pack.",
   "tasks.iris_was_added_so_shaders_work": "Iris was added so shaders work.",
@@ -193,5 +194,10 @@
   "tasks.offline_launch_hint": "Starting from saved files. Online servers won't accept you until you're back online.",
   "tasks.offline_using_saved_files": "Offline: using saved files",
   "tasks.needs_internet_once": "No internet connection, and this version isn't downloaded yet. Connect once to download it; after that it launches offline.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Choose an image for your cape (PNG, JPG, WebP or GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Choose an image for your cape (PNG, JPG, WebP or GIF)",
+  "tasks.iris_added_for_your_shader_packs": "Iris was added for your shader packs, so they work in this game.",
+  "tasks.shaders_arent_available_on_this_version_so_the": "Shaders aren't available on this Minecraft version, so the pack is only stored.",
+  "tasks.cookie_request_title": "The server runs a different Minecraft version",
+  "tasks.cookie_request_detail": "The server sent a packet this Minecraft version can't read (cookie_request), which usually means it runs a different version. Pick the server's Minecraft version in the launcher and join again.",
+  "tasks.not_a_captured_panorama": "That folder isn't a captured panorama"
 }

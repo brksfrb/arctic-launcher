@@ -1,6 +1,10 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+//#if MC >= 1.20.6
+import com.arcticlauncher.client.feature.TitlePanorama;
+import net.minecraft.client.gui.screens.TitleScreen;
+//#endif
 import com.arcticlauncher.client.gfx.Backdrop;
 import com.arcticlauncher.mod.GfxImpl;
 import com.arcticlauncher.mod.VulkanCompat;
@@ -14,8 +18,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Menus outside a world show the Arctic night instead of the panorama (1.20.6+) or the dirt
- * background (before; the title screen's own panorama is TitleScreenMixin's).
+ * Apply the title background choice to the title screen. Earlier versions draw its panorama
+ * separately (see TitleScreenMixin).
  */
 @Mixin(Screen.class)
 abstract class ScreenMixin {
@@ -55,7 +59,28 @@ abstract class ScreenMixin {
 	//#if MC >= 1.20.6
 	@Inject(method = "extractPanorama", at = @At("HEAD"), cancellable = true)
 	private void arctic$backdrop(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
-		arctic$draw(new GfxImpl(g), ci);
+		if (!VulkanCompat.ACTIVE && arctic$drawPanoramaBackdrop(g)) {
+			ci.cancel();
+		}
+	}
+
+	@Inject(method = "extractPanorama", at = @At("RETURN"))
+	private void arctic$vulkanBackdrop(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
+		// VulkanMod's menu blur needs the game's panorama to initialize the frame.
+		if (VulkanCompat.ACTIVE) {
+			arctic$drawPanoramaBackdrop(g);
+		}
+	}
+
+	private boolean arctic$drawPanoramaBackdrop(GuiGraphicsExtractor g) {
+		if ((Object) this instanceof TitleScreen) {
+			return TitlePanorama.renderBackdrop(new GfxImpl(g));
+		}
+		if (ArcticClient.restyles()) {
+			Backdrop.render(new GfxImpl(g), ArcticClient.style());
+			return true;
+		}
+		return false;
 	}
 	//#elif MC >= 1.20
 	@Inject(method = "renderDirtBackground", at = @At("HEAD"), cancellable = true)
@@ -75,6 +100,7 @@ abstract class ScreenMixin {
 	}
 	//#endif
 
+	//#if MC < 1.20.6
 	private static void arctic$draw(GfxImpl gfx, CallbackInfo ci) {
 		if (ArcticClient.restyles()) {
 			Backdrop.render(gfx, ArcticClient.style());
@@ -85,4 +111,5 @@ abstract class ScreenMixin {
 			}
 		}
 	}
+	//#endif
 }

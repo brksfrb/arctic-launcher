@@ -15,6 +15,9 @@ public final class ChatCopy {
 		public final String text;
 		public final boolean target;
 		public final boolean stamp;
+		/** A chat button (see ScreenshotChat): what a click does, and its hover text. Not part of equality. */
+		public Runnable action;
+		public String hover;
 
 		public Data(String text, boolean target) {
 			this(text, target, false);
@@ -49,6 +52,13 @@ public final class ChatCopy {
 
 	public static boolean click(Object style, int button, boolean shift) {
 		Data data = data(style);
+		if (data != null && data.action != null) {
+			// Chat buttons work whatever the copy setting is; left click only.
+			if (button == 0) {
+				data.action.run();
+			}
+			return button == 0;
+		}
 		if (!enabled() || data == null || !(button == 0 && data.target || button == 1 && shift)) {
 			return false;
 		}

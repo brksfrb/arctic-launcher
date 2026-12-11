@@ -100,6 +100,14 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Bind the Arctic menu key in the game's Controls (and save the options). */
 	default void setMenuKeyBinding(String key) {}
 
+	/** The "Capture panorama" key as bound in the game's Controls (a Minecraft key name; "key.keyboard.unknown" when unbound), or null when this version has no such binding. */
+	default String panoramaKeyBinding() {
+		return null;
+	}
+
+	/** Bind the "Capture panorama" key in the game's Controls (and save the options). */
+	default void setPanoramaKeyBinding(String key) {}
+
 	/** The name of a game key binding ("Jump") that uses this key, or null when none does (or this version can't tell). */
 	default String keyUsedBy(String key) {
 		return null;
@@ -118,6 +126,16 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 
 	/** Boat rotation can work here: the version limits how far a boat rider turns (1.9 and later; 1.8.9 has no limit) and the hook exists. */
 	default boolean boatRotationWorks() {
+		return false;
+	}
+
+	/** Boat look can work here (versions where vanilla limits a boat rider's head turn, and the camera hooks exist). */
+	default boolean boatLookWorks() {
+		return false;
+	}
+
+	/** The player rides a boat, chest boat or raft (vanilla turns the rider's head only within a limit of the boat). False on versions without that limit. */
+	default boolean ridingBoat() {
 		return false;
 	}
 
@@ -326,6 +344,14 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	}
 
 	/**
+	 * The other player under the crosshair, as the game itself picked them (within reach, nothing in
+	 * the way): {uuid, name}, or null when you aim at anything else.
+	 */
+	default Object[] aimedPlayer() {
+		return null;
+	}
+
+	/**
 	 * Whether this version can talk to Simple Voice Chat servers (and the
 	 * Simple Voice Chat mod itself isn't installed).
 	 */
@@ -391,12 +417,26 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
+	/** Upload a separate texture for the open full-screen map. */
+	default String fullscreenMapPixels(int[] argb, int size) {
+		return null;
+	}
+
 	/** Show these pixels ({@code size}×{@code size} ARGB, row by row) as the minimap's texture: its key, or null. Game thread. */
 	default String minimapPixels(int[] argb, int size) {
 		return null;
 	}
 
 	/** The game's resource pack folder, or null. */
+	/**
+	 * Show a picture the core drew ({@code argb}, w×h, row by row) as a texture: returns the key to draw
+	 * it with ({@code dyn:<name>}, for {@code Gfx.texture}), or null if this game can't. The same name
+	 * again replaces the picture. Render thread only. Names are lowercase letters, digits, '_', '-' and '/'.
+	 */
+	default String pixels(String name, int[] argb, int w, int h) {
+		return null;
+	}
+
 	default java.io.File resourcePackDir() {
 		return null;
 	}
@@ -462,6 +502,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 
 	/** Hit color works on this version. */
 	default boolean hitColorWorks() {
+		return false;
+	}
+
+	/** Fast Leaves (leaves drawn as on Fast graphics while the rest stays Fancy) works on this version. */
+	default boolean fastLeavesWork() {
 		return false;
 	}
 
@@ -584,6 +629,28 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	}
 
 	/**
+	 * While you ride and the game hides your hunger bar (survival or adventure only): {the mount's max health
+	 * (0 when the game draws no mount hearts, as on 1.8.9's boats), 1 when the game also swaps the XP bar for the
+	 * jump bar (else 0), your max health plus absorption, your armor}. Null when not riding such a mount, or this
+	 * version doesn't tell.
+	 */
+	default float[] mountedBars() {
+		return null;
+	}
+
+	/**
+	 * Draw the game's own hunger bar (its sprites, hunger-effect look and shake) with its icons' top at {@code top}
+	 * and its right edge at {@code right}, through the game's own code where the version has a method for it.
+	 * False when this version can't.
+	 */
+	default boolean vanillaFood(com.arcticlauncher.client.gfx.Gfx g, int top, int right) {
+		return false;
+	}
+
+	/** Draw the game's own XP bar and level, {@code shift} pixels higher than the game puts them. */
+	default void vanillaXp(com.arcticlauncher.client.gfx.Gfx g, int shift) {}
+
+	/**
 	 * The food in your hand (main hand, else off hand) as {hunger it gives, saturation it adds}, or null when it
 	 * isn't food or this version doesn't tell (Saturation Bar flashes what eating it would do).
 	 */
@@ -605,6 +672,24 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	default boolean dead() {
 		return false;
 	}
+
+	/** The game blurs the world behind menus (1.20.5 and newer), so Menu Blur can set its strength. */
+	default boolean menuBlurWorks() {
+		return false;
+	}
+
+	/** {@link #enchantments} can read enchantments on this version. */
+	default boolean enchantInfoWorks() {
+		return false;
+	}
+
+	/** The enchantments of an item stack as "Sharpness V, Unbreaking III" (books too), or null when it has none. Game thread. */
+	default String enchantments(Object stack) {
+		return null;
+	}
+
+	/** Empty the chat on screen (the sent-message list and the saved history stay), even while "keep chat when leaving" is on. */
+	default void clearChat() {}
 
 	/** Send a chat message, or a command when it starts with "/". */
 	default void sendChat(String text) {}

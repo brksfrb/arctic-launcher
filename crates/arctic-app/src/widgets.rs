@@ -164,9 +164,11 @@ fn paint_progress_fill(
     }
 }
 
+pub(crate) const ICON_BUTTON_SIZE: f32 = 28.0;
+
 /// Borderless icon button with a soft hover background.
 pub fn icon_button(ui: &mut Ui, p: &Palette, icon: Icon, tooltip: &str) -> Response {
-    let (rect, response) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(ICON_BUTTON_SIZE), Sense::click());
     let hover = ui
         .ctx()
         .animate_bool(response.id.with("h"), response.hovered());
@@ -177,6 +179,10 @@ pub fn icon_button(ui: &mut Ui, p: &Palette, icon: Icon, tooltip: &str) -> Respo
     );
     let color = lerp_color(p.muted, p.text, hover);
     icons::draw(ui.painter(), icon, rect.shrink(7.0), color);
+    focus_ring(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), tooltip)
+    });
     response
         .on_hover_text(tooltip)
         .on_hover_cursor(CursorIcon::PointingHand)
@@ -273,6 +279,28 @@ pub fn button(
     button_with_height(ui, p, icon, label, primary, BUTTON_HEIGHT)
 }
 
+pub(crate) fn focus_ring(ui: &Ui, response: &Response) {
+    if response.has_focus() {
+        ui.painter().rect_stroke(
+            response.rect.shrink(1.0),
+            CornerRadius::same(5),
+            Stroke::new(2.0, ui.visuals().selection.stroke.color),
+            StrokeKind::Inside,
+        );
+    }
+}
+
+fn button_size(text_width: f32, icon: bool, height: f32) -> Vec2 {
+    vec2(text_width + if icon { 22.0 } else { 0.0 } + 28.0, height)
+}
+
+pub(crate) fn button_width(ui: &Ui, icon: bool, label: &str) -> f32 {
+    let text =
+        ui.painter()
+            .layout_no_wrap(label.to_owned(), FontId::proportional(14.0), Color32::WHITE);
+    button_size(text.size().x, icon, BUTTON_HEIGHT).x
+}
+
 fn button_with_height(
     ui: &mut Ui,
     p: &Palette,
@@ -281,16 +309,12 @@ fn button_with_height(
     primary: bool,
     height: f32,
 ) -> Response {
-    let (fg, bg) = if primary {
-        (p.on_accent, p.accent)
-    } else {
-        (p.text, p.surface)
-    };
+    let fg = if primary { p.on_accent } else { p.text };
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_owned(), FontId::proportional(14.0), fg);
     let icon_w = if icon.is_some() { 22.0 } else { 0.0 };
-    let size = vec2(galley.size().x + icon_w + 28.0, height);
+    let size = button_size(galley.size().x, icon.is_some(), height);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let hover = ui
         .ctx()
@@ -313,7 +337,10 @@ fn button_with_height(
     }
     ui.painter()
         .galley(pos2(x, rect.center().y - galley.size().y / 2.0), galley, fg);
-    let _ = bg;
+    focus_ring(ui, &response);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), label)
+    });
     response.on_hover_cursor(CursorIcon::PointingHand)
 }
 
@@ -527,7 +554,24 @@ pub fn field_combo(ui: &mut Ui, combo: egui::ComboBox, items: impl FnOnce(&mut U
     ui.scope(|ui| {
         ui.spacing_mut().interact_size.y = FIELD_HEIGHT;
         ui.spacing_mut().button_padding.y = 9.0;
-        combo.truncate().show_ui(ui, items).response
+        let response = combo.truncate().show_ui(ui, items).response;
+        focus_ring(ui, &response);
+        response
+    })
+    .inner
+}
+
+/// Dropdown that lines up with the buttons and chips in its row. egui's `ComboBox` lays itself out
+/// in a `ui.horizontal` that is only `interact_size.y` (18) tall, so beside a button-height
+/// control it hung a few px low (and a pixel short). The row is made as tall as a button
+/// (text + vertical padding) first.
+pub fn combo(ui: &mut Ui, combo: egui::ComboBox, items: impl FnOnce(&mut Ui)) -> Response {
+    ui.scope(|ui| {
+        let button =
+            ui.text_style_height(&egui::TextStyle::Button) + 2.0 * ui.spacing().button_padding.y;
+        let spacing = ui.spacing_mut();
+        spacing.interact_size.y = spacing.interact_size.y.max(button);
+        combo.show_ui(ui, items).response
     })
     .inner
 }
@@ -1281,5 +1325,93 @@ mod discover_alignment_tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod combo_align_tests {
+    use eframe::egui::{self, Pos2, Rect, vec2};
+
+    use super::{Icon, Ui};
+
+    /// Run two frames of `add` and return the rects it reported on the second.
+    fn rects(add: impl Fn(&mut Ui, &mut Vec<Rect>)) -> Vec<Rect> {
+        let ctx = egui::Context::default();
+        crate::fonts::install_ui(&ctx);
+        let mut out = vec![];
+        for _ in 0..2 {
+            out.clear();
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1000.0, 600.0))),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(raw, |ui| {
+                let p = crate::theme::palette(arctic_core::settings::ThemeMode::Default);
+                crate::theme::apply(ui.ctx(), p);
+                egui::CentralPanel::default().show(ui, |ui| add(ui, &mut out));
+            });
+            output.textures_delta.clear();
+        }
+        out
+    }
+
+    fn combo(ui: &mut Ui) -> Rect {
+        super::combo(
+            ui,
+            egui::ComboBox::from_id_salt("x").selected_text("Current run"),
+            |_| {},
+        )
+        .rect
+    }
+
+    fn assert_centered(rects: &[Rect], what: &str) {
+        let mid = rects[0].center().y;
+        for r in rects {
+            assert!(
+                (r.center().y - mid).abs() < 0.75,
+                "{what}: centers differ: {rects:?}"
+            );
+        }
+    }
+
+    /// The Logs toolbar: chips, the run dropdown, then icon buttons, in a wrapped row.
+    #[test]
+    fn combo_centers_in_wrapped_row() {
+        let r = rects(|ui, out| {
+            let p = crate::theme::palette(arctic_core::settings::ThemeMode::Default);
+            ui.horizontal_wrapped(|ui| {
+                let mut v = 1;
+                out.push(ui.selectable_value(&mut v, 1, "Launcher").rect);
+                out.push(combo(ui));
+                out.push(ui.selectable_value(&mut v, 2, "All").rect);
+                out.push(super::icon_button(ui, p, Icon::Copy, "x").rect);
+            });
+        });
+        assert_centered(&r, "wrapped row");
+    }
+
+    /// Beside a button in `widgets::row` (game defaults, pack search).
+    #[test]
+    fn combo_centers_in_button_row() {
+        let r = rects(|ui, out| {
+            let p = crate::theme::palette(arctic_core::settings::ThemeMode::Default);
+            super::row(ui, |ui| {
+                out.push(super::button(ui, p, None, "Open", false).rect);
+                out.push(combo(ui));
+            });
+        });
+        assert_centered(&r, "button row");
+    }
+
+    /// In a text-field-height row (resolution presets).
+    #[test]
+    fn combo_centers_in_field_row() {
+        let r = rects(|ui, out| {
+            super::field_row(ui, |ui| {
+                out.push(ui.label("Resolution").rect);
+                out.push(combo(ui));
+            });
+        });
+        assert_centered(&r, "field row");
     }
 }

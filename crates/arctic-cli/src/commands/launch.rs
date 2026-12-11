@@ -19,6 +19,8 @@ use crate::cli::LaunchArgs;
 use crate::output::parse_memory;
 
 pub fn run(ctx: &Ctx, args: &LaunchArgs) -> Result<i32> {
+    #[cfg(windows)]
+    arctic_core::launch::process::cleanup_stale_argfiles(&ctx.root);
     let settings = apply_overrides(Settings::load(&ctx.dirs)?, args)?;
     let manifest = VersionManifest::fetch_for_launch(&ctx.dirs)?;
     let instance = match &args.instance {
@@ -162,7 +164,15 @@ impl arctic_core::bridge::Accounts for CliAccounts {
             .find(|a| a.id == id)
             .cloned()
             .ok_or_else(|| Error::Other("no such account".into()))?;
-        let (fresh, changed) = auth::refresh_session(&self.dirs, &account, force)?;
+        let (fresh, changed) = match auth::refresh_session(&self.dirs, &account, force) {
+            Err(error) if error.is_reauth_required() => {
+                if store.retire(&account) {
+                    store.save(&self.dirs)?;
+                }
+                return Err(error);
+            }
+            result => result?,
+        };
         if changed && store.replace_refreshed(&account, fresh.clone()) {
             store.save(&self.dirs)?;
         }
@@ -235,6 +245,7 @@ fn apply_overrides(settings: Settings, args: &LaunchArgs) -> Result<Settings> {
     };
     Ok(Settings {
         max_memory_mb,
+        memory_chosen: settings.memory_chosen || args.memory.is_some(),
         window_width: args.width.unwrap_or(settings.window_width),
         window_height: args.height.unwrap_or(settings.window_height),
         fullscreen: args.fullscreen || settings.fullscreen,
@@ -250,7 +261,7 @@ fn apply_overrides(settings: Settings, args: &LaunchArgs) -> Result<Settings> {
 fn pick_account(ctx: &Ctx, args: &LaunchArgs) -> Result<Account> {
     #[cfg(feature = "offline-accounts")]
     if let Some(name) = &args.offline {
-        let account = offline::create(name)?;
+        let account = offline::guest(name)?;
         if args.save {
             let mut store = AccountStore::load(&ctx.dirs)?;
             store.upsert(account.clone());

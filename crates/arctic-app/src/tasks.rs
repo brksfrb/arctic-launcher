@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 use crate::{t, tf};
 use arctic_core::auth::avatar::{self, Face};
@@ -23,7 +24,7 @@ use arctic_core::settings::Settings;
 use arctic_core::storage::DataDirs;
 use arctic_core::update::{self, UpdateChannel, UpdateInfo};
 use arctic_core::versions::{VersionEntry, VersionManifest};
-use arctic_core::{ProgressInfo, Result};
+use arctic_core::{Error, ProgressInfo, Result};
 use eframe::egui;
 /// Translate compatibility failures from the exact-version install paths.
 pub(crate) fn content_install_error(error: arctic_core::Error) -> String {
@@ -98,6 +99,11 @@ pub(crate) struct ModMalwareWarning {
 }
 
 pub enum Event {
+    /// The Arctic account's background work (sign-in, changes, sync).
+    Arctic(
+        arctic_core::arctic_account::Generation,
+        crate::arctic_tasks::ArcticEvent,
+    ),
     /// A file dialog never appeared (no desktop portal or zenity on Linux).
     PickerMissing,
     /// A launch starts without internet, from the files already saved.
@@ -109,9 +115,12 @@ pub enum Event {
     LaunchCancelled(LaunchId),
     UpdateProgress(ProgressSnapshot),
     AccountRefreshed {
-        previous: Account,
+        dirs: DataDirs,
+        previous: Box<Account>,
         fresh: Account,
     },
+    /// The failed Microsoft session needs a new sign-in.
+    AccountRetired(DataDirs, Account),
     /// Game process started (window not necessarily up yet). Carries the
     /// version id that was actually launched.
     /// The game, its log file, its version and how Java was started.
@@ -151,8 +160,10 @@ pub enum Event {
     ModProgress(ProgressSnapshot),
     /// (instance id, project id, result)
     ModInstalled(String, String, Outcome<Vec<InstalledMod>>),
-    ContentProgress(crate::content_tasks::ContentProgress),
-    ContentInstalled(crate::content_tasks::ContentReport),
+    ContentProgress(u64, crate::content_tasks::ContentProgress),
+    ContentItemInstalled(u64, String),
+    ContentInstalled(u64, crate::content_tasks::ContentReport),
+    ContentRemoved(crate::content_tasks::ContentRemoval),
     /// What an instance's mods become on another version: (instance id, version, result).
     /// The newer builds of an instance's mods (from `mod_updates_check`).
     ModUpdatesChecked(String, Outcome<Vec<arctic_core::mods::ModUpdate>>),
@@ -188,9 +199,16 @@ pub enum Event {
     /// Another player's skin by name.
     PlayerSkin(String, Outcome<(Vec<u8>, arctic_core::skins::Variant)>),
     /// The Arctic look and catalog (account id, result).
-    ArcticLook(String, Outcome<crate::skin_tasks::LoadedArcticState>),
+    ArcticLook(
+        crate::ui::arctic_access::PlayerSession,
+        crate::ui::arctic_access::Request,
+        Outcome<crate::skin_tasks::LoadedArcticState>,
+    ),
     /// The result of publishing a change to an account's look.
-    ArcticLookSaved(String, Outcome<crate::skin_tasks::ArcticState>),
+    ArcticLookSaved(
+        crate::ui::arctic_access::PlayerSession,
+        Outcome<crate::skin_tasks::ArcticState>,
+    ),
     /// Public capes and cosmetics, available without an account.
     ArcticCatalog(Outcome<crate::skin_tasks::LoadedArcticState>),
     /// A picked cape image, or `None` if cancelled.
@@ -208,6 +226,9 @@ pub enum Event {
     ModpackInstalled(Outcome<Option<Instance>>),
     /// An instance was duplicated (the copy).
     InstanceDuplicated(Outcome<Instance>),
+    /// A start found shader packs and added Iris: the instance's shaders were switched on (and
+    /// saved) behind the page's back (instance id).
+    ShadersSwitchedOn(LaunchId),
     /// Gallery search results (request id, result).
     Gallery(u64, Outcome<crate::gallery_tasks::GalleryResult>),
     /// A gallery skin was downloaded: (name, PNG, model, wear it).
@@ -269,22 +290,51 @@ pub enum Event {
     /// The address typed into "Direct join" answered (or not).
     DirectPing(String, Outcome<arctic_core::servers::Status>),
     /// Profile and friends (refresh).
-    Friends(Outcome<crate::friend_tasks::FriendsView>),
+    Friends {
+        generation: arctic_core::arctic_account::Generation,
+        account_id: String,
+        arctic_id: Option<String>,
+        request: Option<crate::ui::arctic_access::Request>,
+        result: Outcome<crate::friend_tasks::FriendsView>,
+    },
     /// A friends action finished (what to say, or empty).
     FriendDone(Outcome<String>),
+    FriendInvited(
+        String,
+        String,
+        arctic_core::friends::InviteTo,
+        Outcome<String>,
+    ),
     /// (friend profile, conversation)
-    ChatHistory(String, Outcome<Vec<arctic_core::friends::Message>>),
-    ChatSent(Outcome<arctic_core::friends::Message>),
+    ChatHistory(
+        String,
+        crate::ui::arctic_access::Request,
+        Outcome<Vec<arctic_core::friends::Message>>,
+    ),
+    ChatSent(
+        crate::ui::arctic_access::PlayerSession,
+        String,
+        crate::ui::arctic_access::Request,
+        Outcome<arctic_core::friends::Message>,
+    ),
     /// (attachment id, PNG)
     ChatImage(String, Outcome<Vec<u8>>),
     /// (polled after this id, new messages)
-    ChatNew(i64, Outcome<Vec<arctic_core::friends::Message>>),
+    ChatNew(
+        crate::ui::arctic_access::PlayerSession,
+        i64,
+        Outcome<Vec<arctic_core::friends::Message>>,
+    ),
     /// A new recovery code (shown once; offline accounts only).
     #[cfg(feature = "offline-accounts")]
     RecoveryCode(Outcome<String>),
     PublicServerIcon(String, Vec<u8>),
     PublicServers(Outcome<Vec<arctic_core::servers::public::PublicServer>>),
-    ServerSubmitted(Outcome<arctic_core::servers::public::Submitted>),
+    ServerSubmitted(
+        crate::ui::arctic_access::PlayerSession,
+        crate::ui::arctic_access::Request,
+        Outcome<arctic_core::servers::public::Submitted>,
+    ),
     /// A Bedrock tab job (see `bedrock_tasks`).
     Bedrock(crate::bedrock_tasks::BedrockEvent),
     Screenshots(Vec<arctic_core::screenshots::Shot>),
@@ -295,9 +345,15 @@ pub enum Event {
     /// The game asked to add an account (show the sign-in).
     AddAccountFromGame,
     /// The game asked to add an offline account with this name.
+    #[cfg(feature = "offline-accounts")]
     AddOfflineFromGame(String),
+    /// The game asked to remove this account (it confirmed with the player first).
+    RemoveAccountFromGame(String),
     /// The game's skin picker: wear this library skin (`None`: the Minecraft skin).
     WearSkinFromGame(Option<String>),
+    /// The game's "Add skin": this file into the library under this name, then worn
+    /// (`Some(true)`: slim arms, `None`: by the file).
+    AddSkinFromGame(String, Vec<u8>, Option<bool>),
     /// A share code was made.
     ShareCode(Outcome<String>),
     /// A share file was saved (`None` = cancelled).
@@ -316,9 +372,48 @@ pub enum Event {
 struct AccountRefresh {
     /// The account from the UI and its replacement, while other jobs may still have the old copy.
     last: Option<(Account, Account)>,
+    failure: Option<RefreshFailure>,
 }
 
-type AccountRefreshes = HashMap<String, Arc<Mutex<AccountRefresh>>>;
+struct RefreshFailure {
+    account: Account,
+    at: Instant,
+    attempts: usize,
+    message: String,
+}
+
+impl RefreshFailure {
+    fn wait_at(&self, now: Instant) -> bool {
+        const RETRY_AFTER_SECS: [u64; 3] = [15, 30, 60];
+        let wait = Duration::from_secs(
+            RETRY_AFTER_SECS[(self.attempts - 1).min(RETRY_AFTER_SECS.len() - 1)],
+        );
+        now.saturating_duration_since(self.at) < wait
+    }
+}
+
+#[cfg(all(test, feature = "offline-accounts"))]
+mod refresh_tests {
+    use super::*;
+
+    #[test]
+    fn background_refresh_backoff_stops_increasing_at_one_minute() {
+        let at = Instant::now();
+        let mut failure = RefreshFailure {
+            account: auth::offline::create("Alex").unwrap(),
+            at,
+            attempts: 1,
+            message: "busy".into(),
+        };
+        for (attempts, seconds) in [(1, 15), (2, 30), (3, 60), (4, 60)] {
+            failure.attempts = attempts;
+            assert!(failure.wait_at(at + Duration::from_secs(seconds - 1)));
+            assert!(!failure.wait_at(at + Duration::from_secs(seconds)));
+        }
+    }
+}
+
+type AccountRefreshes = HashMap<(PathBuf, String), Arc<Mutex<AccountRefresh>>>;
 
 /// Handle used by the UI to start background jobs.
 #[derive(Clone)]
@@ -330,6 +425,8 @@ pub struct Tasks {
     bridge: Option<Arc<arctic_core::bridge::BridgeInfo>>,
     content_lock: Arc<Mutex<()>>,
     account_refreshes: Arc<Mutex<AccountRefreshes>>,
+    pub(crate) arctic_generation: arctic_core::arctic_account::Generation,
+    pub(crate) sync_generation: arctic_core::arctic_account::Generation,
 }
 
 /// How a game starts beyond its instance: which copy it is, and where it
@@ -364,18 +461,26 @@ impl Tasks {
             bridge: None,
             content_lock: Arc::default(),
             account_refreshes: Arc::default(),
+            arctic_generation: Default::default(),
+            sync_generation: Default::default(),
         }
     }
 
     /// Same channel, different data folders (after a profile switch).
     pub fn with_dirs(&self, dirs: DataDirs) -> Self {
+        let mut arctic_generation = self.arctic_generation.clone();
+        arctic_generation.advance();
+        let mut sync_generation = self.sync_generation.clone();
+        sync_generation.advance();
         Self {
             tx: self.tx.clone(),
             ctx: self.ctx.clone(),
             dirs,
             bridge: self.bridge.clone(),
             content_lock: Arc::clone(&self.content_lock),
-            account_refreshes: Arc::default(),
+            account_refreshes: Arc::clone(&self.account_refreshes),
+            arctic_generation,
+            sync_generation,
         }
     }
 
@@ -390,11 +495,20 @@ impl Tasks {
     }
 
     pub(crate) fn fresh_account(&self, account: Account) -> Result<Account> {
-        self.refresh_account(account, false)
+        self.refresh_account_with_cooldown(account, false, true)
     }
 
-    /// Serialize refresh for each Microsoft account across game requests, launches and other jobs.
+    /// Play and explicit game requests can try even during the background cooldown.
     pub(crate) fn refresh_account(&self, account: Account, force: bool) -> Result<Account> {
+        self.refresh_account_with_cooldown(account, force, false)
+    }
+
+    fn refresh_account_with_cooldown(
+        &self,
+        account: Account,
+        force: bool,
+        respect_cooldown: bool,
+    ) -> Result<Account> {
         if !account.is_microsoft() {
             return if force {
                 Err(arctic_core::Error::OfflineSessionRefresh)
@@ -403,11 +517,12 @@ impl Tasks {
             };
         }
         let slot = {
+            let key = (self.dirs.profile_root().to_owned(), account.id.clone());
             let mut refreshes = self
                 .account_refreshes
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
-            Arc::clone(refreshes.entry(account.id.clone()).or_default())
+            Arc::clone(refreshes.entry(key).or_default())
         };
         let mut refresh = slot.lock().unwrap_or_else(|e| e.into_inner());
         let current = match &refresh.last {
@@ -419,13 +534,42 @@ impl Tasks {
             }
             _ => &account,
         };
-        let (fresh, changed) = auth::refresh_session(&self.dirs, current, force)?;
+        let failure = refresh.failure.as_ref().filter(|f| f.account == *current);
+        if respect_cooldown
+            && current.needs_refresh(now_secs())
+            && let Some(failure) = failure
+            && failure.wait_at(Instant::now())
+        {
+            return Err(Error::Other(failure.message.clone()));
+        }
+        let (fresh, changed) = match auth::refresh_session(&self.dirs, current, force) {
+            Ok(result) => result,
+            Err(error) if error.is_reauth_required() => {
+                if !current.needs_relogin() {
+                    self.send(Event::AccountRetired(self.dirs.clone(), current.clone()));
+                }
+                refresh.last = None;
+                refresh.failure = None;
+                return Err(error);
+            }
+            Err(error) => {
+                refresh.failure = Some(RefreshFailure {
+                    account: current.clone(),
+                    at: Instant::now(),
+                    attempts: failure.map_or(1, |f| f.attempts.saturating_add(1)),
+                    message: error.to_string(),
+                });
+                return Err(error);
+            }
+        };
         if changed {
             self.send(Event::AccountRefreshed {
-                previous: current.clone(),
+                dirs: self.dirs.clone(),
+                previous: Box::new(current.clone()),
                 fresh: fresh.clone(),
             });
             refresh.last = Some((account, fresh.clone()));
+            refresh.failure = None;
         }
         Ok(fresh)
     }
@@ -608,6 +752,7 @@ impl Tasks {
                     path = path.display(),
                     error = source
                 )),
+                Err(Error::ReauthRequired) => Err(t!("accounts.microsoft_login_expired").into()),
                 Err(err) => Err(err.chain()),
             };
             t.send(Event::Launched(id, result));
@@ -645,7 +790,9 @@ impl Tasks {
         } else if account.needs_refresh(now_secs()) {
             progress(ProgressInfo::stage(t!("tasks.refreshing_microsoft_login")));
         }
-        let account = self.fresh_account(account)?;
+        let account = launch::timed("refreshing the login", || {
+            self.refresh_account(account, false)
+        })?;
         let req = LaunchRequest {
             dirs: &self.dirs,
             version,
@@ -656,13 +803,29 @@ impl Tasks {
             copy: start.copy,
             quick_play: start.quick_play,
         };
-        let prepared = launch::prepare_watched(&req, &progress)?;
+        let mut prepared = launch::prepare_watched(&req, &progress)?;
+        if req.bridge.is_some() {
+            let ffmpeg = arctic_core::ffmpeg::tool_path(&self.dirs);
+            let mut tools = Vec::new();
+            if let Ok(path) = std::path::absolute(ffmpeg) {
+                tools.push(format!("-Darctic.ffmpeg.managed={}", path.display()));
+            }
+            if let Ok(exe) = std::env::current_exe() {
+                tools.push(format!("-Darctic.video.runner={}", exe.display()));
+                if crate::video_encoder::available() {
+                    tools.push(format!("-Darctic.video.encoder={}", exe.display()));
+                }
+            }
+            prepared.plan.args.splice(..0, tools);
+        }
         drop(offline);
         if settings.check_mods_for_malware {
             progress(ProgressInfo::stage(t!("tasks.checking_mods_for_malware")));
             let mods = prepared.plan.game_dir.join("mods");
             let instance_mods = instance.game_dir(&self.dirs).join("mods");
-            let mut findings = malware::scan_for_launch(&self.dirs, &mods);
+            let mut findings = launch::timed("checking mods for malware", || {
+                malware::scan_for_launch(&self.dirs, &mods)
+            });
             let mut disable_error = None;
             let mut dismiss_error = None;
             if !findings.is_empty() {
@@ -711,12 +874,17 @@ impl Tasks {
                 }
             }
         }
+        if prepared.plan.shaders_switched_on {
+            self.send(Event::ShadersSwitchedOn(id));
+        }
         let log_file = prepared.plan.log_file.clone();
         let java = prepared.plan.java_summary();
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
-        let game = prepared.spawn(move |event| {
-            let _ = tx.send(Event::Game(id, event));
-            ctx.request_repaint();
+        let game = launch::timed("starting the game process", || {
+            prepared.spawn(move |event| {
+                let _ = tx.send(Event::Game(id, event));
+                ctx.request_repaint();
+            })
         })?;
         drop(content);
         // Every stage finished and the process started. A failure above never sends 100%.

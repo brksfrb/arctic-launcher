@@ -85,6 +85,15 @@ fn lookup(dirs: &DataDirs, game: &str, fallback: Option<CachedLoader>) -> Option
     }
 }
 
+/// The loader choice on record for `game`, without asking anyone: what [`automatic_loader`] and
+/// [`fabric_loader`] go by (not when it was last looked up, which changes on its own).
+pub(super) fn choice(dirs: &DataDirs, game: &str) -> String {
+    read_cache(dirs, game).map_or_else(
+        || "none".to_owned(),
+        |cached| format!("{} {}", cached.version, cached.prepared),
+    )
+}
+
 pub(crate) fn client_loader(dirs: &DataDirs, game: &str) -> Option<String> {
     match read_cache(dirs, game) {
         Some(cached) if cached.recent() => Some(cached.version),
@@ -118,7 +127,7 @@ pub(super) fn fabric_loader(
         .map_or_else(|| known.to_owned(), |cached| cached.version)
 }
 
-pub(super) fn vanilla_uses_fabric(instance: &Instance, game: &str) -> bool {
+pub(crate) fn vanilla_uses_fabric(instance: &Instance, game: &str) -> bool {
     !instance.is_plain_vanilla()
         && ((instance.arctic_mod && arctic_mod::supports(game))
             || instance.performance

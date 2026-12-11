@@ -1,5 +1,6 @@
 package com.arcticlauncher.client.menu;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,6 +16,7 @@ import com.arcticlauncher.client.feature.KillEffects;
 import com.arcticlauncher.client.feature.DebugStyle;
 import com.arcticlauncher.client.feature.DurabilityWatch;
 import com.arcticlauncher.client.feature.QuickMessages;
+import com.arcticlauncher.client.feature.TitlePanorama;
 import com.arcticlauncher.client.hud.HudWidget;
 import com.arcticlauncher.client.menu.Mod.Category;
 import com.arcticlauncher.client.notice.Notices;
@@ -45,8 +47,6 @@ final class ModCatalog {
 	private static final java.util.Map<String, Category> REGROUP = new java.util.HashMap<String, Category>();
 	/** The group of each HUD widget; the rest are "Info". */
 	private static final java.util.Map<String, String> WIDGET_GROUP = new java.util.HashMap<String, String>();
-	/** Features that came with the latest version: they carry a NEW mark until they are opened or switched. */
-	private static final java.util.Set<String> NEW_IDS = new java.util.HashSet<String>();
 
 	private static void group(Category category, String... ids) {
 		for (String id : ids) {
@@ -63,8 +63,8 @@ final class ModCatalog {
 	static {
 		group(Category.COMBAT, "combatfx", "tnttimer", "hitboxes", "rangeindicator", "durability", "hitcolor");
 		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll");
-		group(Category.MOVEMENT, "zoom", "freelook", "boatrotation", "snaplook", "sprint", "sneak", "portalscreens", "controller");
-		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "replays", "death", "leave", "reconnect");
+		group(Category.MOVEMENT, "zoom", "freelook", "boatrotation", "boatlook", "snaplook", "sprint", "sneak", "portalscreens", "controller");
+		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "panorama", "replays", "death", "leave", "reconnect");
 		group(Category.PLAYERS, "pingtags", "badgetags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
 		widgets("mods.hud_group.performance", "fps", "ping", "tps", "frametime", "lows", "cpu", "syscpu", "sysram", "alloc", "gpu", "vram", "memory",
 				"entities");
@@ -72,24 +72,134 @@ final class ModCatalog {
 		widgets("mods.hud_group.world", "coords", "direction", "speed", "biome", "light", "chunk", "day", "worldtime", "clock", "date", "compass",
 				"minimap", "death", "stopwatch", "aimed", "horse");
 		widgets("mods.hud_group.pvp", "cooldowns");
-		for (String id : new String[] {"combatfx", "slotlocks", "invsearch", "invsort", "pickupfeed", "rangeindicator", "shulkerpeek", "particles", "helditem",
-				"portalscreens", "tnttimer", "ownnametag", "ofcapes", "nohurtcam", "tabping", "badgetags", "hud.cpu", "hud.syscpu", "hud.sysram", "hud.alloc",
-				"hud.gpu", "hud.vram", "hud.frametime", "hud.lows", "hud.blocking", "hud.falldamage", "hud.pearl"}) {
-			NEW_IDS.add(id);
+	}
+
+	/** Captures listed in the title background picker (newest first). */
+	private static final int TITLE_CHOICES = 20;
+
+	/**
+	 * The Panorama card: the capture key (set here or in Controls), how to capture, a capture as the title
+	 * screen's background, a video of one (made by Arctic Launcher) and the folder of saved panoramas.
+	 */
+	private static Mod panorama(final Platform p) {
+		String key = p.panoramaKeyBinding();
+		boolean bound = key != null && !com.arcticlauncher.client.ui.KeyButton.UNBOUND.equals(key);
+		String description = bound ? Lang.t("mods.panorama_press_key", p.keyLabel(key)) : Lang.t("mods.panorama_set_a_key");
+		return new Mod("panorama", Lang.t("mods.panorama"), description, "camera", Category.TOOLS,
+				"panorama 360 cube faces title screen background capture screenshot photo video mp4 export")
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.capture"));
+					f.key(Lang.t("mods.panorama_key"), Lang.t("mods.panorama_key_hint"),
+							Form.key(p::panoramaKeyBinding, p::setPanoramaKeyBinding));
+					// Capturing needs a world and no open menu, so there is no button here: press the key in the game.
+					f.note(Lang.t("mods.panorama_note"));
+					f.note(Lang.t("mods.panorama_note_world"));
+					final File root = TitlePanorama.capturesDir();
+					final List<File> captures = TitlePanorama.captures(root);
+					f.section(Lang.t("mods.panorama_title_background"));
+					List<File> shown = new ArrayList<File>(captures.subList(0, Math.min(TITLE_CHOICES, captures.size())));
+					File chosen = TitlePanorama.chosen();
+					// Keep a capture set by the launcher selectable even if it is in another instance.
+					if (chosen != null && !containsFolder(shown, chosen)) {
+						shown.add(chosen);
+					}
+					TitlePanorama.Background[] builtIn = TitlePanorama.Background.values();
+					String[] options = new String[builtIn.length + shown.size()];
+					options[0] = Lang.t("mods.panorama");
+					options[1] = Lang.t("mods.panorama_static_image");
+					options[2] = Lang.t("mods.panorama_solid_colour");
+					options[3] = Lang.t("mods.menu_style");
+					for (int i = 0; i < shown.size(); i++) {
+						options[builtIn.length + i] = shown.get(i).getName();
+					}
+					f.cycle(Lang.t("mods.panorama_background"), options, () -> {
+						File now = TitlePanorama.chosen();
+						int capture = now == null ? -1 : indexOfFolder(shown, now);
+						return capture < 0 ? TitlePanorama.background().ordinal() : builtIn.length + capture;
+					}, i -> {
+						if (i < builtIn.length) {
+							TitlePanorama.setBackground(builtIn[i]);
+						} else {
+							TitlePanorama.set(shown.get(i - builtIn.length));
+						}
+					});
+					if (shown.isEmpty()) {
+						f.note(Lang.t("mods.panorama_none_yet"));
+					} else {
+						f.note(Lang.t("mods.panorama_background_note"));
+					}
+					f.section(Lang.t("mods.panorama_saved"));
+					// The capture named below the action, which can be from a different instance.
+					final File video = chosen != null && TitlePanorama.complete(chosen)
+							? chosen : captures.isEmpty() ? null : captures.get(0);
+					if (video != null) {
+						if (TitlePanorama.launcherReachable()) {
+							f.actions(Lang.t("mods.panorama_video"), new String[] {Lang.t("mods.panorama_export")},
+									new Runnable[] {() -> TitlePanorama.exportInLauncher(video)});
+							f.note(Lang.t("mods.panorama_video_note", video.getName()));
+						} else {
+							f.note(Lang.t("mods.panorama_video_needs_launcher"));
+						}
+					}
+					// A full-width button: "Open folder" doesn't fit the narrow one in every language.
+					f.actions(Lang.t("mods.panorama_folder"), new String[] {Lang.t("looks.open_folder")}, new Runnable[] {() -> {
+						root.mkdirs();
+						FolderOpener.open(root);
+					}});
+				});
+	}
+
+	/** Index of {@code folder} in {@code list} by path, or -1. */
+	private static int indexOfFolder(List<File> list, File folder) {
+		String path = folder.getAbsolutePath();
+		for (int i = 0; i < list.size(); i++) {
+			if (list.get(i).getAbsolutePath().equals(path)) {
+				return i;
+			}
 		}
+		return -1;
 	}
 
-	/** Has the NEW mark: a feature of the latest version nobody has opened or switched yet. */
-	static boolean isNew(String id) {
+	private static boolean containsFolder(List<File> list, File folder) {
+		return indexOfFolder(list, folder) >= 0;
+	}
+
+	private static java.util.List<String> seen() {
 		ClientConfig c = ArcticClient.config();
-		return NEW_IDS.contains(id) && (c.seenMods == null || !c.seenMods.contains(id));
+		if (c.seenNew == null) {
+			c.seenNew = new ArrayList<String>();
+		}
+		return c.seenNew;
 	}
 
-	/** How many NEW features nobody has opened yet. */
+	/** The dot on a feature's tile: new in the latest release and not opened or switched yet. */
+	static boolean isNew(String id) {
+		return NewFeatures.featureDot(NewFeatures.addedIn(id), id, ArcticClient.config().seenNew);
+	}
+
+	/** Features of the latest release, for the New category. */
+	static List<Mod> latest() {
+		List<Mod> out = new ArrayList<Mod>();
+		for (Mod m : all()) {
+			if (NewFeatures.isLatest(m.addedIn)) {
+				out.add(m);
+			}
+		}
+		return out;
+	}
+
+	/** The New category exists only when the latest release added something here. */
+	static boolean hasLatest() {
+		List<String> added = new ArrayList<String>();
+		for (Mod m : all()) added.add(m.addedIn);
+		return NewFeatures.anyNew(added);
+	}
+
+	/** How many features of the latest release nobody has opened yet. */
 	static int newCount() {
 		int n = 0;
-		for (String id : NEW_IDS) {
-			if (isNew(id)) {
+		for (Mod m : latest()) {
+			if (isNew(m.id)) {
 				n++;
 			}
 		}
@@ -97,24 +207,19 @@ final class ModCatalog {
 	}
 
 	static void markSeen(String id) {
-		ClientConfig c = ArcticClient.config();
-		if (NEW_IDS.contains(id) && isNew(id)) {
-			if (c.seenMods == null) {
-				c.seenMods = new java.util.ArrayList<String>();
-			}
-			c.seenMods.add(id);
+		if (NewFeatures.markFeature(NewFeatures.addedIn(id), id, seen())) {
 			ArcticClient.saveConfig();
 		}
 	}
 
-	/** The "Light" HUD widget (the old readout), or null. */
-	private static HudWidget lightReadout() {
-		for (HudWidget w : ArcticClient.hud().widgets()) {
-			if ("light".equals(w.id)) {
-				return w;
-			}
+	static void markCategorySeen() {
+		if (NewFeatures.markCategory(seen())) {
+			ArcticClient.saveConfig();
 		}
-		return null;
+	}
+
+	static boolean categoryDot() {
+		return NewFeatures.categoryDot(ArcticClient.config().seenNew);
 	}
 
 	static List<Mod> all() {
@@ -150,6 +255,8 @@ final class ModCatalog {
 						}
 						if ("minimap".equals(w.id)) {
 							f.section(Lang.t("mods.map"));
+							f.key(Lang.t("mods.fullscreen_map_key"), Lang.t("mods.fullscreen_map_key_hint"),
+									Form.key(() -> c.fullscreenMapKey, k -> c.fullscreenMapKey = k), true);
 							f.choice(Lang.t("mods.shape"), new String[] {Lang.t("mods.square"), Lang.t("mods.round")}, () -> c.minimapRound ? 1 : 0, i -> c.minimapRound = i == 1);
 							f.toggle(Lang.t("mods.turn_with_me"), Lang.t("mods.the_way_you_face_stays_up_otherwise_north_is"), () -> c.minimapRotate,
 									on -> c.minimapRotate = on);
@@ -189,7 +296,9 @@ final class ModCatalog {
 			for (Mod existing : out) {
 				// Merge semantic pairs by stable ids so the card set is the same in every locale.
 				if (("scoreboard".equals(w.id) && "scoreboard".equals(existing.id))
-						|| ("held".equals(w.id) && "helditem".equals(existing.id) && p.hasScreenHooks())) feature = existing;
+						|| ("held".equals(w.id) && "helditem".equals(existing.id) && p.hasScreenHooks())
+						// "Light": the ground overlay and the crosshair readout are one page.
+						|| ("light".equals(w.id) && "lightoverlay".equals(existing.id))) feature = existing;
 			}
 			if (feature == null) {
 				out.add(m);
@@ -201,7 +310,7 @@ final class ModCatalog {
 				feature.keywords += " " + m.name + " " + m.description + " " + m.keywords;
 				feature.settings((host, f) -> {
 					if (appearance != null) appearance.build(host, f);
-					f.section(w.name);
+					f.section("light".equals(w.id) ? Lang.t("mods.light_readout") : w.name);
 					f.toggle(Lang.t("mods.show"), w.description, () -> slot.enabled, on -> slot.enabled = on);
 					f.key(Lang.t("mods.toggle_key"), w.description, Form.key(() -> ToggleKeys.get(m), key -> ToggleKeys.set(m, key)));
 					hudSettings.build(host, f);
@@ -282,6 +391,10 @@ final class ModCatalog {
 							Form.key(() -> c.emoteKey, k -> c.emoteKey = k));
 					f.note(Lang.t("mods.pick_your_look_and_emotes_in_arctic_launcher"));
 				}));
+		out.add(new Mod("playermenu", Lang.t("mods.player_menu"), Lang.t("mods.hold_middle_mouse_for_player_actions"), "playermenu",
+				Category.SOCIAL, "player actions radial wheel middle click msg tpa party duel friend mute copy name command")
+				.toggle(() -> c.playerMenu, on -> c.playerMenu = on)
+				.settings(PlayerMenuForm::build));
 		if (p.freelookWorks()) {
 			out.add(new Mod("freelook", Lang.t("mods.freelook"), Lang.t("mods.hold_a_key_to_look_around_without_turning"), "freelook", Category.GAMEPLAY, "perspective 360")
 					.toggle(() -> c.freelookEnabled, on -> c.freelookEnabled = on)
@@ -294,6 +407,17 @@ final class ModCatalog {
 						f.toggle(Lang.t("mods.invert_horizontal"), Lang.t("mods.invert_horizontal_hint"), () -> c.freelookInvertHorizontal, on -> c.freelookInvertHorizontal = on);
 						f.note(Lang.t("mods.some_servers_like_hypixel_dont_allow_it_it"));
 					}));
+			// Its own card, so it shows in the list and in a search for "boat". 1.8.9 lists it too, without a switch:
+			// its boats already let you look all the way round, and the rider's facing steers the boat.
+			Mod boatLook = new Mod("boatlook", Lang.t("mods.boat_look"), Lang.t("mods.look_all_the_way_round_from_a_boat"), "freelook", Category.GAMEPLAY,
+					"boat raft chest boat 360 freelook camera look around");
+			if (p.boatLookWorks()) {
+				boatLook.toggle(() -> c.boatFreeLook, on -> c.boatFreeLook = on)
+						.settings((host, f) -> f.note(Lang.t("mods.boat_look_note")));
+			} else {
+				boatLook.settings((host, f) -> f.note(Lang.t("mods.boat_look_already_free")));
+			}
+			out.add(boatLook);
 			out.add(new Mod("snaplook", Lang.t("mods.snaplook"), Lang.t("mods.hold_a_key_to_see_yourself_from_the_front"), "snaplook", Category.GAMEPLAY,
 					"front view third person behind look back mirror")
 					.toggle(() -> c.snaplookEnabled, on -> c.snaplookEnabled = on)
@@ -338,9 +462,16 @@ final class ModCatalog {
 					f.section(Lang.t("mods.copy"));
 					f.toggle(Lang.t("mods.copy_automatically"), Lang.t("mods.every_new_screenshot_goes_onto_the_clipboard"), () -> c.copyScreenshots,
 							on -> c.copyScreenshots = on);
+					f.section(Lang.t("mods.chat"));
+					f.toggle(Lang.t("mods.chat_buttons"), Lang.t("mods.open_copy_folder_and_delete_buttons_in_chat"), () -> c.screenshotButtons,
+							on -> c.screenshotButtons = on);
 					f.note(Lang.t("mods.when_its_off_the_pop_up_has_a_copy_button"));
 					f.note(Lang.t("mods.inventory_to_free_the_mouse_then_click_it"));
 				}));
+		// The panorama key lives in the game's Controls (under Arctic); this card shows it, rebinds it and opens the folder.
+		if (p.panoramaKeyBinding() != null) {
+			out.add(panorama(p));
+		}
 		// Only where this version can record and play replays.
 		if (com.arcticlauncher.client.replay.Replays.canWatch()) {
 			out.add(new Mod("replays", Lang.t("mods.replays"), Lang.t("mods.instant_clips_start_stop_recording_and"), "replay", Category.GAMEPLAY,
@@ -398,8 +529,12 @@ final class ModCatalog {
 				Category.GAMEPLAY, "reach range crosshair hit attack distance pvp")
 				.toggle(() -> c.rangeIndicator, on -> c.rangeIndicator = on));
 		out.add(new Mod("pickupfeed", Lang.t("mods.pickup_display"), Lang.t("mods.items_you_pick_up_are_listed_at_the_right_of"), "items",
-				Category.GAMEPLAY, "pickup picked up item loot feed hud collect")
-				.toggle(() -> c.pickupFeed, on -> c.pickupFeed = on));
+				Category.GAMEPLAY, "pickup picked up item loot feed hud collect enchant enchantment enchanted book info")
+				.toggle(() -> c.pickupFeed, on -> c.pickupFeed = on)
+				.settings((host, f) -> {
+					f.toggle(Lang.t("mods.show_enchantments"), Lang.t("mods.a_small_line_with_the_enchantments_of_an_item_you"), () -> c.pickupEnchants,
+							on -> c.pickupEnchants = on);
+				}));
 		out.add(new Mod("hitboxes", Lang.t("mods.hitboxes"), Lang.t("mods.every_players_and_mobs_hitbox_as_a_box_like"), "hitboxes",
 				Category.GAMEPLAY, "hitbox combat box f3 reach")
 				.toggle(() -> c.hitboxes, on -> c.hitboxes = on));
@@ -423,6 +558,9 @@ final class ModCatalog {
 		out.add(new Mod("saturation", Lang.t("mods.saturation_bar"), Lang.t("mods.your_hidden_saturation_as_a_golden_glow_on"), "food",
 				Category.HUD, "hunger food appleskin saturation")
 				.toggle(() -> c.saturationBar, on -> c.saturationBar = on));
+		out.add(new Mod("ridinghud", Lang.t("mods.keep_hunger_and_xp_while_riding"), Lang.t("mods.keeps_hunger_and_xp_above_the_mount_s_health"), "food",
+				Category.HUD, "ride riding horse donkey mule camel llama strider hunger xp mount health jump")
+				.toggle(() -> c.keepBarsWhileRiding, on -> c.keepBarsWhileRiding = on));
 		out.add(new Mod("durability", Lang.t("mods.low_durability"), Lang.t("mods.a_pop_up_when_armor_or_your_tool_is_about_to"), "durability",
 				Category.GAMEPLAY, "armor tool break warning")
 				.toggle(() -> c.durabilityWarning, on -> c.durabilityWarning = on)
@@ -564,10 +702,12 @@ final class ModCatalog {
 				}));
 		out.add(new Mod("hideownpotionparticles", Lang.t("mods.hide_my_potion_particles"), Lang.t("mods.hide_my_potion_particles_description"), "particles",
 				Category.VISUAL, "self local player potion effect swirl beacon particles")
-				.toggle(() -> c.hideOwnPotionParticles, on -> c.hideOwnPotionParticles = on));
+				.toggle(() -> c.hideOwnPotionParticles, on -> c.hideOwnPotionParticles = on)
+				.settings((host, f) -> potionEffectPicker(f, () -> c.hideOwnPotionEffects, m -> c.hideOwnPotionEffects = m)));
 		out.add(new Mod("hideotherplayerspotionparticles", Lang.t("mods.hide_other_players_potion_particles"), Lang.t("mods.hide_other_players_potion_particles_description"), "particles",
 				Category.VISUAL, "remote other players potion effect swirl beacon particles")
-				.toggle(() -> c.hideOtherPlayersPotionParticles, on -> c.hideOtherPlayersPotionParticles = on));
+				.toggle(() -> c.hideOtherPlayersPotionParticles, on -> c.hideOtherPlayersPotionParticles = on)
+				.settings((host, f) -> potionEffectPicker(f, () -> c.hideOtherPlayersPotionEffects, m -> c.hideOtherPlayersPotionEffects = m)));
 		out.add(new Mod("helditem", Lang.t("mods.held_item"), Lang.t("mods.move_and_resize_your_hands_and_the_item_you"), "helditem",
 				Category.VISUAL, "hand item position size view model offset")
 				.toggle(() -> c.heldItem, on -> c.heldItem = on)
@@ -645,6 +785,11 @@ final class ModCatalog {
 					f.note(Lang.t("mods.works_with_connected_glass_on_or_off_joined"));
 					f.note(Lang.t("mods.applies_a_moment_after_you_let_go_without_a"));
 				}));
+		if (p.fastLeavesWork()) {
+			out.add(new Mod("fast-leaves", Lang.t("mods.fast_leaves"), Lang.t("mods.solid_leaves_like_fast_graphics_the_rest"), "fullbright", Category.VISUAL, "leaves trees forest fancy graphics fps lag performance")
+					.toggle(() -> c.fastLeaves, on -> c.fastLeaves = on)
+					.settings((host, f) -> f.note(Lang.t("mods.fancy_leaves_are_slow_to_redraw_while_you"))));
+		}
 		out.add(new Mod("fullbright", Lang.t("mods.fullbright"), Lang.t("mods.see_in_the_dark"), "fullbright", Category.VISUAL, "gamma brightness night vision")
 				.toggle(() -> c.fullbright, on -> c.fullbright = on)
 				.ownToggleKey()
@@ -719,6 +864,18 @@ final class ModCatalog {
 						f.note(Lang.t("mods.the_hud_and_menus_stay_sharp"));
 					}));
 		}
+		out.add(new Mod("menublur", Lang.t("mods.menu_blur"), Lang.t("mods.blur_the_world_behind_menus_the_inventory_and_the"), "motionblur",
+				Category.VISUAL, "background blur menu inventory pause screen frosted glass gui")
+				.toggle(() -> c.menuBlur, on -> c.menuBlur = on)
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.blur"));
+					f.slider(Lang.t("mods.strength"), () -> c.menuBlurStrength, v -> c.menuBlurStrength = (int) v, 0, com.arcticlauncher.client.feature.MenuBlur.MAX, 1, "%.0f");
+					if (p.menuBlurWorks()) {
+						f.note(Lang.t("mods.the_game_has_its_own_blur_setting_in_video"));
+					} else {
+						f.note(Lang.t("mods.this_version_has_no_menu_blur_so_the_world_behind"));
+					}
+				}));
 		if (p.itemPhysicsWorks()) {
 			out.add(new Mod("itemphysics", Lang.t("mods.item_physics"), Lang.t("mods.dropped_items_lie_flat_and_tumble_as_they"), "itemphysics",
 					Category.VISUAL, "drops ground realistic")
@@ -767,22 +924,21 @@ final class ModCatalog {
 					.toggle(() -> c.chunkBorders, on -> c.chunkBorders = on));
 		}
 		if (p.lightOverlayWorks()) {
-			out.add(new Mod("lightoverlay", Lang.t("mods.light_overlay"), Lang.t("mods.marks_the_ground_where_hostile_mobs_can"),
-					"target", Category.GAMEPLAY, "light level lighty spawn mob spawning dark cave lit")
+			// "Light": where mobs can spawn shown on the ground (like Lighty), with the crosshair readout (the "Light" HUD
+			// widget, merged into this page below) and the F7 key.
+			out.add(new Mod("lightoverlay", Lang.t("mods.light"), Lang.t("mods.light_levels_on_the_ground_where_mobs_can_spawn"),
+					"target", Category.GAMEPLAY, "light level lighty overlay spawn mob spawning dark cave lit torch readout ground")
 					.toggle(() -> c.lightOverlay, on -> c.lightOverlay = on)
+					.ownToggleKey()
 					.settings((host, f) -> {
-						f.section(Lang.t("mods.overlay"));
-						f.note(Lang.t("mods.red_mobs_spawn_here_now_yellow_only_at_night"));
-						f.slider(Lang.t("mods.range"), () -> c.lightRange, v -> c.lightRange = (int) v, 4, 32, 1, "%.0f");
-						f.choice(Lang.t("mods.style"), Lang.all(com.arcticlauncher.client.feature.LightOverlay.STYLES), () -> c.lightStyle, i -> c.lightStyle = i);
+						f.section(Lang.t("mods.on_the_ground"));
+						f.toggle(Lang.t("mods.show_on_ground"), Lang.t("mods.red_mobs_can_spawn_now_orange_at_night_green"), () -> c.lightOverlay,
+								on -> c.lightOverlay = on);
+						lightOverlayOptions(f, c);
 						f.toggle(Lang.t("mods.show_safe_blocks"), Lang.t("mods.green_markers_where_mobs_cant_spawn"), () -> c.lightShowSafe, on -> c.lightShowSafe = on);
+						f.toggle(Lang.t("mods.only_show_spawnable"), Lang.t("mods.only_red_no_orange_or_green"), () -> c.lightOnlySpawnable,
+								on -> c.lightOnlySpawnable = on);
 						f.key(Lang.t("mods.toggle_key"), Lang.t("mods.switches_the_overlay_on_and_off"), Form.key(() -> c.lightKey, k -> c.lightKey = k));
-						f.section(Lang.t("mods.readout"));
-						HudWidget readout = lightReadout();
-						if (readout != null) {
-							final HudSlot slot = ArcticClient.hud().slot(readout);
-							f.toggle(Lang.t("mods.light_readout"), Lang.t("mods.keep_the_light_8_sky_0_line_on_screen"), () -> slot.enabled, on -> slot.enabled = on);
-						}
 					}));
 		}
 		out.add(new Mod("enchantdescriptions", Lang.t("mods.enchant_descriptions"),
@@ -907,7 +1063,7 @@ final class ModCatalog {
 
 	private static void chat(List<Mod> out, final ClientConfig c) {
 		out.add(new Mod("chat", Lang.t("mods.chat"), Lang.t("mods.timestamps_stacked_lines_mentions"), "chat", Category.CHAT,
-				"timestamp stack mention ping copy clipboard")
+				"timestamp stack mention ping copy clipboard clear chat key wipe empty")
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.chat"));
 					f.toggle(Lang.t("mods.copy_chat_messages"), Lang.t("mods.click_the_timestamp_or_copy_shift_right"), () -> c.chatCopy, on -> c.chatCopy = on);
@@ -936,6 +1092,8 @@ final class ModCatalog {
 					f.section(Lang.t("mods.show"));
 					f.toggle(Lang.t("mods.hide_the_chat"), Lang.t("mods.no_chat_lines_on_screen_you_can_still_type"), () -> c.chatOff,
 							on -> c.chatOff = on);
+					f.key(Lang.t("mods.clear_chat_key"), Lang.t("mods.empties_the_chat_on_screen_the_saved_history_stays"),
+							Form.key(() -> c.clearChatKey, k -> c.clearChatKey = k));
 					f.section(Lang.t("mods.keep"));
 					f.toggle(Lang.t("mods.save_chat_across_restarts"), Lang.t("mods.keep_all_messages_and_sent_history_in_this"), () -> c.chatPersistent,
 							on -> c.chatPersistent = on);
@@ -950,6 +1108,25 @@ final class ModCatalog {
 					f.note(Lang.t("mods.players_whose_lines_never_show_and_words"));
 					chatField(f, Lang.t("mods.muted_players"), Lang.t("mods.steve_alex"), () -> c.chatMuted, v -> c.chatMuted = v);
 					chatField(f, Lang.t("mods.hidden_words"), "spam, lag", () -> c.chatHiddenWords, v -> c.chatHiddenWords = v);
+				}));
+		out.add(new Mod("chattranslate", Lang.t("mods.chat_translator"), Lang.t("mods.chat_translate_card_hint"), "translate", Category.CHAT,
+				"translate translation language google foreign") // i18n-ignore
+				.toggle(() -> c.chatTranslate, on -> { c.chatTranslate = on; com.arcticlauncher.client.feature.ChatTranslate.changed(); })
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.chat_translator"));
+					f.note(Lang.t("mods.chat_translate_toggle_hint"));
+					f.dropdown(Lang.t("mods.chat_translate_target"), com.arcticlauncher.client.feature.ChatTranslate.targetNames(),
+							() -> com.arcticlauncher.client.feature.ChatTranslate.targetIndex(c.chatTranslateTarget),
+							i -> {
+								c.chatTranslateTarget = com.arcticlauncher.client.feature.ChatTranslate.TARGETS[i];
+								com.arcticlauncher.client.feature.ChatTranslate.changed();
+							});
+					f.choice(Lang.t("mods.chat_translate_original"), new String[] {Lang.t("mods.chat_translate_mode_replace"),
+							Lang.t("mods.chat_translate_mode_below")}, () -> c.chatTranslateMode, i -> {
+								c.chatTranslateMode = i;
+								com.arcticlauncher.client.feature.ChatTranslate.changed();
+							});
+					f.note(Lang.t("mods.chat_translate_note"));
 				}));
 		out.add(new Mod("chathistory", Lang.t("mods.chat_history"), Lang.t("mods.search_every_line_filters_a_second_chat_and"), "search",
 				Category.CHAT, "search find filter log scrollback unlimited keyword second chat")
@@ -980,14 +1157,16 @@ final class ModCatalog {
 	private static void social(List<Mod> out, ClientConfig c) {
 		out.add(new Mod("friends", Lang.t("mods.friends"), Lang.t("mods.whos_online_chat_screenshots_voice"), "friends", Category.SOCIAL, "voice duel invite")
 				.page(FriendsPage::new));
-		out.add(new Mod("account", Lang.t("mods.account"), Lang.t("mods.switch_accounts_or_use_a_proxy"), "account", Category.CLIENT, "login") // i18n-ignore
-				.page(AccountPage::new));
+		out.add(new Mod("voice", Lang.t("social.voice_chat"), Lang.t("social.voice_mod_description"), "friends", Category.SOCIAL, "voice mic microphone talk proximity push to talk")
+				.toggle(() -> ArcticClient.voice() != null && ArcticClient.voice().enabled(), on -> {
+					if (ArcticClient.voice() != null) {
+						ArcticClient.voice().setEnabled(on);
+					}
+				})
+				.settings(ChatForms::voice));
 		out.add(new Mod("proxy", Lang.t("social.account_tab.proxy"), Lang.t("social.use_a_proxy"), "account", Category.CLIENT,
 				"socks5 http vpn connection network login") // i18n-ignore
 				.page(ProxyPage::new));
-		out.add(new Mod("lookscheck", Lang.t("mods.cosmetics_check"), Lang.t("mods.why_cant_others_see_my_look_what_this_game"), "looks", Category.CLIENT,
-				"cosmetics skin cape check-in debug missing invisible") // i18n-ignore
-				.page(LooksCheckTab::new));
 	}
 
 	/** One look for every HUD widget, with the FPS widget as the preview. */
@@ -1068,6 +1247,43 @@ final class ModCatalog {
 			}
 		}
 		return m;
+	}
+
+	/** The effects whose swirls a Hide Potion Particles toggle hides: a tile per effect (the game's icon and name for it, a checkbox), All / None above. */
+	private static void potionEffectPicker(Form f, java.util.function.LongSupplier get, java.util.function.LongConsumer set) {
+		final long all = com.arcticlauncher.client.feature.PotionSwirl.ALL;
+		f.section(Lang.t("mods.potion_effects.hide"));
+		f.note(Lang.t("mods.potion_effects.note"));
+		f.choice(Lang.t("mods.potion_effects.pick"), new String[] {Lang.t("mods.all"), Lang.t("common.none")},
+				() -> get.getAsLong() == all ? 0 : get.getAsLong() == 0 ? 1 : -1, i -> set.accept(i == 0 ? all : 0L));
+		Platform platform = ArcticClient.platform();
+		int columns = Form.tileColumns(f.w);
+		int count = com.arcticlauncher.client.feature.PotionSwirl.IDS.length;
+		String[] names = new String[count];
+		boolean any = false;
+		for (int bit = 0; bit < count; bit++) {
+			// The game names its own effects; one this version doesn't have has no name, and isn't listed.
+			names[bit] = platform.translate(com.arcticlauncher.client.feature.PotionSwirl.key(bit), null);
+			String old = com.arcticlauncher.client.feature.PotionSwirl.legacyKey(bit);
+			if (names[bit] == null && old != null) {
+				names[bit] = platform.translate(old, null);
+			}
+			any |= names[bit] != null;
+		}
+		int shown = 0;
+		for (int bit = 0; bit < count; bit++) {
+			if (names[bit] == null && any) {
+				continue;
+			}
+			final int b = bit;
+			f.tile(shown++, columns, names[bit] != null ? names[bit] : com.arcticlauncher.client.feature.PotionSwirl.plainName(bit),
+					platform.effectSprite("minecraft:" + com.arcticlauncher.client.feature.PotionSwirl.IDS[bit]),
+					() -> com.arcticlauncher.client.feature.PotionSwirl.hides(get.getAsLong(), b),
+					on -> set.accept(com.arcticlauncher.client.feature.PotionSwirl.with(get.getAsLong(), b, on)));
+		}
+		final int other = com.arcticlauncher.client.feature.PotionSwirl.OTHER;
+		f.tile(shown, columns, Lang.t("mods.potion_effects.other"), null, () -> com.arcticlauncher.client.feature.PotionSwirl.hides(get.getAsLong(), other),
+				on -> set.accept(com.arcticlauncher.client.feature.PotionSwirl.with(get.getAsLong(), other, on)));
 	}
 
 	private static String[] labels(int[] values, String unit) {
@@ -1155,5 +1371,40 @@ final class ModCatalog {
 			}
 		}
 		return -1;
+	}
+
+	/** The Light page's style, look and range rows. */
+	private static void lightOverlayOptions(Form f, ClientConfig c) {
+		final int[] order = com.arcticlauncher.client.feature.LightOverlay.STYLE_ORDER;
+		String[] names = new String[order.length];
+		for (int i = 0; i < order.length; i++) {
+			names[i] = Lang.t(com.arcticlauncher.client.feature.LightOverlay.STYLES[order[i]]);
+		}
+		f.cycle(Lang.t("mods.style"), names, () -> optionIndex(order, c.lightStyle), i -> c.lightStyle = order[i]);
+		if (c.lightStyle == com.arcticlauncher.client.feature.LightOverlay.CARPET) {
+			f.slider(Lang.t("mods.carpet_opacity"), () -> c.lightCarpetAlpha, v -> c.lightCarpetAlpha = (int) Math.round(v),
+					com.arcticlauncher.client.feature.LightOverlay.MIN_ALPHA, com.arcticlauncher.client.feature.LightOverlay.MAX_ALPHA, 5, "%.0f%%");
+		}
+		final int[] ranges = com.arcticlauncher.client.feature.LightOverlay.RANGES;
+		f.choice(Lang.t("mods.range"), numbers(ranges), () -> optionIndex(ranges, c.lightRange), i -> c.lightRange = ranges[i]);
+		final int[] verticals = com.arcticlauncher.client.feature.LightOverlay.VERTICALS;
+		f.choice(Lang.t("mods.up_and_down"), numbers(verticals), () -> optionIndex(verticals, c.lightVertical), i -> c.lightVertical = verticals[i]);
+	}
+
+	private static String[] numbers(int[] values) {
+		String[] out = new String[values.length];
+		for (int i = 0; i < values.length; i++) {
+			out[i] = String.valueOf(values[i]);
+		}
+		return out;
+	}
+
+	private static int optionIndex(int[] values, int v) {
+		for (int i = 0; i < values.length; i++) {
+			if (values[i] == v) {
+				return i;
+			}
+		}
+		return 0;
 	}
 }

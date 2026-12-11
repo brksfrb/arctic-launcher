@@ -22,6 +22,7 @@ mod trash;
 mod worlds;
 
 use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use arctic_core::instances::{self, Instance};
 use arctic_core::loaders::{LoaderKind, LoaderVersion};
@@ -75,6 +76,8 @@ pub struct SearchState {
     /// Where the page being fetched starts (0: a new search, which replaces the results; more:
     /// the next page, added to them).
     pub more_from: usize,
+    /// Number of API hits consumed, including any repeated across pages.
+    pub loaded: usize,
     /// Why the last next page failed; it's asked for again only on Retry, so a rate limit
     /// isn't hit again every frame.
     pub more_failed: Option<String>,
@@ -97,7 +100,7 @@ pub(super) fn more_on_scroll(
                 ui.label(
                     egui::RichText::new(tf!("instances.load_more_failed", e = e)).color(p.error),
                 );
-                ui.button(t!("instances.retry")).clicked()
+                crate::widgets::field_button(ui, p, t!("instances.retry"), true).clicked()
             })
             .inner;
         return next_page(search, shown, false, retry);
@@ -116,8 +119,8 @@ fn more_to_load(search: &SearchState) -> Option<usize> {
     let Some(Ok(page)) = &search.results else {
         return None;
     };
-    let shown = page.hits.len();
-    (shown > 0 && shown < page.total).then_some(shown)
+    let loaded = search.loaded.max(page.hits.len());
+    (loaded > 0 && loaded < page.total).then_some(loaded)
 }
 
 /// Whether to ask for the page after `shown`: when the list end comes into view, or after a
@@ -239,6 +242,11 @@ impl ArcticApp {
             .as_deref()
             .and_then(|id| self.custom_instances.iter().find(|i| i.id == id))
             .unwrap_or(&self.instance)
+    }
+
+    /// Make `id` the instance shown on the Play page (Arctic itself is stored as `None`).
+    pub(crate) fn select_instance(&mut self, id: &str) {
+        self.settings.last_instance = (id != self.instance.id).then(|| id.to_owned());
     }
 
     /// "Fabric 0.16.9 · Minecraft 1.21.4" / "Plays any release".
@@ -498,15 +506,18 @@ impl ArcticApp {
     /// Re-read after a local edit; coalesced if a scan is already running.
     /// Remember that mods changed, if (and only if) that instance's game is running now.
     pub(crate) fn note_mod_change(&mut self, id: &str) {
-        let running = self.runs.game_running(id);
-        self.inst.restart_pending.note(id, running);
+        let running = self.runs.game_running(&self.dirs, id);
+        self.inst
+            .restart_pending
+            .note(self.dirs.instance_dir(id), running);
     }
 
     /// The mod folder changed on a running instance and the game has not exited since.
     pub(crate) fn needs_restart(&self, id: &str) -> bool {
-        self.inst
-            .restart_pending
-            .shown(id, self.runs.game_running(id))
+        self.inst.restart_pending.shown(
+            &self.dirs.instance_dir(id),
+            self.runs.game_running(&self.dirs, id),
+        )
     }
 
     pub(crate) fn refresh_mods(&mut self, id: &str) {
@@ -582,8 +593,12 @@ impl ArcticApp {
                 self.create_form_defaults();
             }
             Event::HubTags(result) => self.on_hub_tags(result),
-            Event::ContentProgress(progress) => self.inst.content.progress = Some(progress),
-            Event::ContentInstalled(report) => self.on_content_installed(report),
+            Event::ContentProgress(job, progress) => self.inst.content.set_progress(job, progress),
+            Event::ContentItemInstalled(job, project) => {
+                self.on_content_item_installed(job, &project)
+            }
+            Event::ContentInstalled(job, report) => self.on_content_installed(job, report),
+            Event::ContentRemoved(removal) => self.on_hub_content_removed(removal),
             Event::ModSearch(request, result) => {
                 if let Ok(page) = &result {
                     for hit in &page.hits {
@@ -596,8 +611,15 @@ impl ArcticApp {
                 if request == self.inst.search.request {
                     let search = &mut self.inst.search;
                     search.loading = false;
-                    let more = std::mem::take(&mut search.more_from) > 0;
-                    match (more, &mut search.results, result) {
+                    let offset = std::mem::take(&mut search.more_from);
+                    if let Ok(page) = &result {
+                        search.loaded = if page.hits.is_empty() {
+                            page.total
+                        } else {
+                            offset + page.hits.len()
+                        };
+                    }
+                    match (offset > 0, &mut search.results, result) {
                         // The next page: added (a project already listed isn't listed twice).
                         (true, Some(Ok(shown)), Ok(page)) => {
                             for hit in page.hits {
@@ -625,7 +647,21 @@ impl ArcticApp {
                 self.inst.mod_updates.insert(instance, state);
             }
             Event::ModUpdatesApplied(instance, result) => {
-                self.inst.mod_updates.remove(&instance);
+                if let Some(mods_page::UpdateState::Applying {
+                    projects,
+                    mut prior,
+                }) = self.inst.mod_updates.remove(&instance)
+                {
+                    if let Ok((_, failed)) = &result {
+                        prior.retain(|update| {
+                            !projects.contains(&update.project_id)
+                                || failed.contains(&update.project_id)
+                        });
+                    }
+                    self.inst
+                        .mod_updates
+                        .insert(instance.clone(), mods_page::UpdateState::Ready(prior));
+                }
                 self.inst.install_progress = None;
                 match result {
                     Ok((installed, failed)) => {
@@ -637,20 +673,26 @@ impl ArcticApp {
                         } else {
                             tf!("instances.could_not_be_updated", count = failed.len())
                         };
-                        self.toasts.push(
-                            Kind::Success,
-                            tn!("instances.updated_file", installed),
-                            note,
-                        );
+                        if installed == 0 && !failed.is_empty() {
+                            self.toasts.push(
+                                Kind::Error,
+                                t!("instances.could_not_update_mods"),
+                                note,
+                            );
+                        } else {
+                            self.toasts.push(
+                                Kind::Success,
+                                tn!("instances.updated_file", installed),
+                                note,
+                            );
+                        }
                     }
                     Err(e) => {
                         self.toasts
                             .push(Kind::Error, t!("instances.could_not_update_mods"), e)
                     }
                 }
-                if self.inst.open.as_deref() == Some(instance.as_str()) {
-                    self.refresh_mods(&instance);
-                }
+                self.refresh_mods(&instance);
             }
             Event::RetargetChecked(instance, version, result) => {
                 self.on_retarget_checked(instance, version, result)
@@ -722,25 +764,25 @@ impl ArcticApp {
 
 /// Instances whose mods changed while their game ran, so the game needs a restart.
 #[derive(Default)]
-pub struct RestartPending(HashSet<String>);
+pub struct RestartPending(HashSet<PathBuf>);
 
 impl RestartPending {
     /// A mod was added, removed or switched; counts only while the game is running.
-    pub fn note(&mut self, id: &str, game_running: bool) {
+    pub fn note(&mut self, instance_dir: PathBuf, game_running: bool) {
         if game_running {
-            self.0.insert(id.to_owned());
+            self.0.insert(instance_dir);
         }
     }
 
     /// A game of the instance exited; the notice ends with its last copy.
-    pub fn exited(&mut self, id: &str, still_running: bool) {
+    pub fn exited(&mut self, instance_dir: &Path, still_running: bool) {
         if !still_running {
-            self.0.remove(id);
+            self.0.remove(instance_dir);
         }
     }
 
-    pub fn shown(&self, id: &str, game_running: bool) -> bool {
-        game_running && self.0.contains(id)
+    pub fn shown(&self, instance_dir: &Path, game_running: bool) -> bool {
+        game_running && self.0.contains(instance_dir)
     }
 }
 
@@ -751,17 +793,26 @@ mod tests {
     #[test]
     fn restart_notice_follows_the_running_game() {
         let mut pending = RestartPending::default();
-        pending.note("a", false);
-        assert!(!pending.shown("a", false) && !pending.shown("a", true));
-        pending.note("a", true);
-        assert!(pending.shown("a", true));
-        assert!(!pending.shown("b", true), "other instances stay quiet");
-        pending.exited("a", true);
-        assert!(pending.shown("a", true), "another copy still runs");
-        pending.exited("a", false);
-        assert!(!pending.shown("a", true));
-        pending.note("a", false);
-        assert!(!pending.shown("a", true), "changes with no game stay quiet");
+        let instance = Path::new("profiles/default/instances/a");
+        let other_profile = Path::new("profiles/other/instances/a");
+        pending.note(instance.into(), false);
+        assert!(!pending.shown(instance, false) && !pending.shown(instance, true));
+        pending.note(instance.into(), true);
+        assert!(pending.shown(instance, true));
+        assert!(
+            !pending.shown(other_profile, true),
+            "other profiles stay quiet"
+        );
+        pending.exited(other_profile, false);
+        pending.exited(instance, true);
+        assert!(pending.shown(instance, true), "another copy still runs");
+        pending.exited(instance, false);
+        assert!(!pending.shown(instance, true));
+        pending.note(instance.into(), false);
+        assert!(
+            !pending.shown(instance, true),
+            "changes with no game stay quiet"
+        );
     }
 
     use arctic_core::mods::ProjectHit;

@@ -40,6 +40,10 @@ public final class AutoReplies {
 			if (last != null && now - last < RULE_GAP_MS) {
 				continue;
 			}
+			if (r.when.trim().startsWith("/")) {
+				// A typed command alias, not a chat trigger.
+				continue;
+			}
 			if (text.contains(r.when.trim().toLowerCase(Locale.ROOT))) {
 				firedAt.put(r, now);
 				pending = r.say.trim();
@@ -57,5 +61,65 @@ public final class AutoReplies {
 			pending = null;
 			platform.sendChat(say);
 		}
+	}
+
+	/**
+	 * The answer for a typed command ("/wami a b") when a rule's trigger starting with "/" matches its
+	 * first word (case-insensitive, whole word), with {1} {2} ... and {args} replaced by the words typed
+	 * after it; null when no alias matches. Position placeholders are filled when it is sent.
+	 */
+	public static String alias(String typed, List<AutoReply> rules) {
+		if (typed == null || rules == null) {
+			return null;
+		}
+		String[] words = typed.trim().split("\\s+");
+		if (words.length == 0 || !words[0].startsWith("/")) {
+			return null;
+		}
+		for (AutoReply r : rules) {
+			if (r == null || r.when == null || r.say == null) {
+				continue;
+			}
+			String when = r.when.trim();
+			if (when.length() < 2 || !when.startsWith("/") || !when.equalsIgnoreCase(words[0])) {
+				continue;
+			}
+			String out = r.say.trim();
+			StringBuilder all = new StringBuilder();
+			for (int i = 1; i < words.length; i++) {
+				all.append(i > 1 ? " " : "").append(words[i]);
+			}
+			out = out.replace("{args}", all.toString());
+			for (int i = 9; i >= 1; i--) {
+				out = out.replace("{" + i + "}", i < words.length ? words[i] : "");
+			}
+			return out;
+		}
+		return null;
+	}
+
+	private static boolean expanding;
+
+	/**
+	 * A command or chat line you typed, with its leading "/" for commands. True when it was a command alias:
+	 * it is not sent, its answer is sent instead (once: an answer that is itself an alias goes out as typed).
+	 */
+	public static boolean intercept(String typed, boolean enabled, List<AutoReply> rules, Platform platform) {
+		if (!enabled || expanding || platform == null) {
+			return false;
+		}
+		String answer = alias(typed, rules);
+		if (answer == null) {
+			return false;
+		}
+		if (!answer.trim().isEmpty()) {
+			expanding = true;
+			try {
+				platform.sendChat(QuickMessages.fill(answer.trim(), platform));
+			} finally {
+				expanding = false;
+			}
+		}
+		return true;
 	}
 }

@@ -19,12 +19,12 @@
   "tasks.choose_a_world_archive": "Kies een wereldarchief",
   "tasks.choose_an_account_to_play": "Kies een account om te spelen",
   "tasks.chosen_file_is_tagged_for_another": "Het gekozen bestand is gemarkeerd voor een andere Minecraft-versie.",
-  "tasks.close_minecraft_before_switching_profiles": "Sluit Minecraft voordat je van profiel wisselt.",
   "tasks.closed": "{title} is afgesloten",
   "tasks.closed_unexpectedly": "{title} is onverwacht afgesloten",
   "tasks.closed_while_iris_was_loading_shaders": "Het spel werd gesloten terwijl Iris een shaderpack laadde",
   "tasks.could_not_create_data_folders": "Kon gegevensmappen niet maken",
   "tasks.could_not_load_the_vanilla_instance": "Kon de Arctic-instantie niet laden",
+  "tasks.could_not_open_discord_login": "Kan de aanmeldpagina van Discord niet openen: {e}",
   "tasks.could_not_open_game_working_folder": "Kan de werkmap van het spel op {path} niet openen. {error}",
   "tasks.could_not_read": "Kon {path} niet lezen: {e}",
   "tasks.could_not_save": "Kon {path} niet opslaan: {e}",
@@ -70,6 +70,7 @@
   "tasks.installed_but_not_switched_on": "Geïnstalleerd maar niet ingeschakeld: {e}",
   "tasks.installed_the_newest_file_tagged_for_another": "Het nieuwste bestand voor een andere Minecraft-versie is geïnstalleerd.",
   "tasks.instances": "Instanties",
+  "tasks.invalid_discord_login_url": "Ongeldige aanmeld-URL voor Discord",
   "tasks.invite_sent": "Uitnodiging verstuurd",
   "tasks.iris_shader_loading_detail": "Het laden van shaderpacks kan even duren, vooral op langzamere videokaarten. Wacht tot Iris klaar is of probeer een lichter shaderpack.",
   "tasks.iris_was_added_so_shaders_work": "Iris is toegevoegd zodat shaders werken.",
@@ -193,5 +194,10 @@
   "tasks.offline_launch_hint": "Starten met opgeslagen bestanden. Online servers laten je pas weer toe als je weer online bent.",
   "tasks.offline_using_saved_files": "Offline: opgeslagen bestanden worden gebruikt",
   "tasks.needs_internet_once": "Geen internetverbinding en deze versie is nog niet gedownload. Maak één keer verbinding om hem te downloaden; daarna start hij ook offline.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Kies een afbeelding voor je cape (PNG, JPG, WebP of GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Kies een afbeelding voor je cape (PNG, JPG, WebP of GIF)",
+  "tasks.iris_added_for_your_shader_packs": "Iris is toegevoegd voor je shaderpakketten, zodat ze in dit spel werken.",
+  "tasks.shaders_arent_available_on_this_version_so_the": "Shaders zijn niet beschikbaar in deze Minecraft-versie, dus het pakket wordt alleen opgeslagen.",
+  "tasks.cookie_request_title": "De server draait een andere Minecraft-versie",
+  "tasks.cookie_request_detail": "De server stuurde een pakket dat deze Minecraft-versie niet kan lezen (cookie_request). Meestal draait de server een andere versie. Kies in de launcher de versie van de server en maak opnieuw verbinding.",
+  "tasks.not_a_captured_panorama": "Die map is geen vastgelegd panorama"
 }

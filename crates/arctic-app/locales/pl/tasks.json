@@ -19,12 +19,12 @@
   "tasks.choose_a_world_archive": "Wybierz archiwum świata",
   "tasks.choose_an_account_to_play": "Wybierz konto, by grać",
   "tasks.chosen_file_is_tagged_for_another": "Wybrany plik jest oznaczony dla innej wersji Minecrafta.",
-  "tasks.close_minecraft_before_switching_profiles": "Zamknij Minecrafta przed zmianą profilu.",
   "tasks.closed": "{title} zamknięto",
   "tasks.closed_unexpectedly": "{title} zamknął się niespodziewanie",
   "tasks.closed_while_iris_was_loading_shaders": "Gra została zamknięta podczas wczytywania pakietu shaderów przez Iris",
   "tasks.could_not_create_data_folders": "Nie udało się utworzyć folderów danych",
   "tasks.could_not_load_the_vanilla_instance": "Nie udało się wczytać instancji Arctic",
+  "tasks.could_not_open_discord_login": "Nie udało się otworzyć strony logowania do Discorda: {e}",
   "tasks.could_not_open_game_working_folder": "Nie udało się otworzyć folderu roboczego gry pod ścieżką {path}. {error}",
   "tasks.could_not_read": "Nie udało się odczytać {path}: {e}",
   "tasks.could_not_save": "Nie udało się zapisać {path}: {e}",
@@ -70,6 +70,7 @@
   "tasks.installed_but_not_switched_on": "Zainstalowano, ale nie włączono: {e}",
   "tasks.installed_the_newest_file_tagged_for_another": "Zainstalowano najnowszy plik oznaczony dla innej wersji Minecrafta.",
   "tasks.instances": "Instancje",
+  "tasks.invalid_discord_login_url": "Nieprawidłowy adres URL logowania do Discorda",
   "tasks.invite_sent": "Wysłano zaproszenie",
   "tasks.iris_shader_loading_detail": "Wczytywanie pakietów shaderów może potrwać, zwłaszcza na wolniejszych kartach graficznych. Poczekaj, aż Iris zakończy wczytywanie, lub wypróbuj mniej wymagający pakiet.",
   "tasks.iris_was_added_so_shaders_work": "Dodano Iris, aby działały shadery.",
@@ -195,5 +196,10 @@
   "tasks.offline_launch_hint": "Uruchamianie z zapisanych plików. Serwery online nie przyjmą cię, dopóki nie wrócisz do sieci.",
   "tasks.offline_using_saved_files": "Offline: używam zapisanych plików",
   "tasks.needs_internet_once": "Brak połączenia z internetem, a ta wersja nie jest jeszcze pobrana. Połącz się raz, aby ją pobrać; potem uruchomi się także offline.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Wybierz obraz na swoją pelerynę (PNG, JPG, WebP lub GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Wybierz obraz na swoją pelerynę (PNG, JPG, WebP lub GIF)",
+  "tasks.iris_added_for_your_shader_packs": "Dodano Iris dla twoich paczek shaderów, więc działają w tej grze.",
+  "tasks.shaders_arent_available_on_this_version_so_the": "Shadery nie są dostępne w tej wersji Minecrafta, więc paczka jest tylko zapisywana.",
+  "tasks.cookie_request_title": "Serwer działa na innej wersji Minecrafta",
+  "tasks.cookie_request_detail": "Serwer wysłał pakiet, którego ta wersja Minecrafta nie potrafi odczytać (cookie_request). Zwykle oznacza to, że działa na innej wersji. Wybierz w launcherze wersję serwera i dołącz ponownie.",
+  "tasks.not_a_captured_panorama": "Ten folder nie jest zrobioną panoramą"
 }

@@ -1,0 +1,19 @@
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -3603,6 +3603,16 @@
+       goto fail;
+    }
+ 
++   /* Huawei's Maleoon driver (vendor 0x19e5) announces geometry shaders and can't build a
++    * pipeline that has one: vkCreateGraphicsPipelines fails with VK_ERROR_OUT_OF_HOST_MEMORY
++    * ("Loading shader from super cache or lto fails" in its own log), or the pipeline draws
++    * nothing. Zink leans on them for GL_QUADS and, without VK_EXT_provoking_vertex, for the
++    * last-vertex convention, so a game crashed in the driver on its first flat-shaded draw
++    * and drew no quad at all. Without the feature, quads become indexed triangles and
++    * flat-shaded values come from the first vertex. */
++   if (screen->info.props.vendorID == 0x19e5)
++      screen->info.feats.features.geometryShader = VK_FALSE;
++
+    if (!screen->info.rb2_feats.nullDescriptor) {
+       mesa_loge("Zink requires the nullDescriptor feature of KHR/EXT robustness2.");
+       goto fail;

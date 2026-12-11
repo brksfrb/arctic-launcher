@@ -3,12 +3,21 @@ package com.arcticlauncher.client.ctm;
 /** Resource-pack independent CTM topology and image synthesis. Pixel alpha occupies the high byte. */
 public final class GlassTiles {
 	public static final int COUNT = 47;
+	public static final int BANKS = 2 * (GlassPacks.COLORS.length + 2);
+	public static final int VARIANTS = COUNT * BANKS;
+	private static final String[] BANK_NAMES = new String[BANKS];
 	// OptiFine's standard 47-tile ordering. Bits, clockwise: W, SW, S, SE, E, NE, N, NW.
 	// Format reference: https://github.com/sp614x/optifine/blob/master/OptiFineDoc/doc/ctm.properties
 	private static final int[] MASKS = {0, 16, 17, 1, 20, 5, 84, 21, 117, 93, 215, 245, 4, 28, 31, 7, 80, 65, 81, 69, 213, 87, 95, 125, 68, 124, 255, 199, 92, 23, 116, 29, 247, 253, 119, 221, 64, 112, 241, 193, 113, 197, 209, 71, 223, 127, 85};
 	private static final int[] INDEX = new int[256];
 	private static final int[][] ORIENTED = new int[16][256];
 	static {
+		for (int bank = 0; bank < BANKS; bank++) {
+			int color = bank / 2 - 1;
+			String block = color < 0 ? "glass" : color == GlassPacks.COLORS.length
+					? "tinted_glass" : GlassPacks.COLORS[color] + "_stained_glass";
+			BANK_NAMES[bank] = (bank % 2 == 0 ? "block:" : "pane:") + "minecraft:" + block;
+		}
 		for (int i = 0; i < COUNT; i++) INDEX[normalize(MASKS[i])] = i;
 		for (int i = 0; i < 256; i++) INDEX[i] = INDEX[normalize(i)];
 		int[] dx = {-1, 0, 1, 0}, dy = {0, 1, 0, -1};
@@ -24,6 +33,21 @@ public final class GlassTiles {
 	}
 
 	private GlassTiles() {}
+
+	static String bankName(int bank) { return BANK_NAMES[bank]; }
+
+	/** Bank for a vanilla glass block, or -1 for an unsupported block. */
+	public static int bank(String block, int metadata) {
+		if (!block.startsWith("minecraft:")) return -1;
+		boolean pane = block.endsWith("_pane");
+		if (block.equals("minecraft:stained_glass") || block.equals("minecraft:stained_glass_pane")) {
+			if (metadata < 0 || metadata >= GlassPacks.COLORS.length) return -1;
+			return (metadata + 1) * 2 + (pane ? 1 : 0);
+		}
+		String key = (pane ? "pane:" : "block:") + GlassPacks.canonical(block);
+		for (int i = 0; i < BANKS; i++) if (BANK_NAMES[i].equals(key)) return i;
+		return -1;
+	}
 
 	public static int normalize(int mask) {
 		for (int i = 0; i < 4; i++) {
@@ -140,7 +164,7 @@ public final class GlassTiles {
 		lines = Math.max(0, Math.min(100, lines));
 		int reachX = lines == 0 ? 0 : Math.max(1, Math.round(lines * frameWidth / 200f));
 		int reachY = lines == 0 ? 0 : Math.max(1, Math.round(lines * frameHeight / 200f));
-		int mask = MASKS[tile];
+		int mask = MASKS[tile % COUNT];
 		if (mask == 0 || frameWidth < 4 || frameHeight < 4) return out;
 		for (int oy = 0; oy + frameHeight <= imageHeight; oy += frameHeight) {
 			for (int ox = 0; ox + frameWidth <= imageWidth; ox += frameWidth) {

@@ -229,6 +229,9 @@ pub fn sync_forge(
     Ok(())
 }
 
+/// Iris missing from a set that should have it is looked for again after this long.
+const IRIS_RETRY_SECS: u64 = 6 * 60 * 60;
+
 /// Look for new builds (and mods that were missing) at most this often.
 const RECHECK_SECS: u64 = 7 * 24 * 60 * 60;
 
@@ -259,6 +262,31 @@ fn index_path(game_dir: &Path) -> PathBuf {
 
 fn state_path(game_dir: &Path) -> PathBuf {
     game_dir.join("arctic-performance-state.json")
+}
+
+/// The launcher's own records a start reads to decide what to do about the performance mods
+/// (some of them may not exist).
+pub(crate) fn launch_records(game_dir: &Path) -> Vec<PathBuf> {
+    vec![
+        index_path(game_dir),
+        state_path(game_dir),
+        forge_index_path(game_dir),
+        pending_path(game_dir),
+    ]
+}
+
+/// Whether the next full start has something to do that only it does: install the newer builds
+/// a background look found, or look at Modrinth again (weekly). A record that can't be read
+/// counts as due.
+pub(crate) fn recheck_due(game_dir: &Path) -> bool {
+    match load_json::<State>(&state_path(game_dir)) {
+        Ok(Some(state)) => {
+            state.update_waiting
+                || crate::auth::now_secs().saturating_sub(state.checked) >= RECHECK_SECS
+        }
+        Ok(None) => false,
+        Err(_) => true,
+    }
 }
 
 /// A recheck can run during a version switch. Serialize its state write with
@@ -489,6 +517,11 @@ pub(crate) fn prepare_for_launch(
     };
     let synced = started.elapsed();
     let mods_dir = game_dir.join("mods");
+    if instance.shaders && !super::iris_auto::shader_loader_installed(game_dir) {
+        log::warn!(
+            "shaders are on but no Iris is installed for Minecraft {game_version} (no build, a conflicting Sodium, or Modrinth out of reach); it is looked for again at a later start"
+        );
+    }
     if let Err(e) = super::polarium::sync(&mods_dir, game_version, instance.performance) {
         log::warn!("polarium: {e}");
         complete = false;
@@ -634,7 +667,16 @@ fn sync_with_install(
     // A set on disk that declares its own break (Sodium 0.9.3 next to Iris 1.11.7) is not
     // settled, however fresh the check: it goes through the install, which swaps it.
     let clean = managed_conflicts(game_dir).is_empty();
-    if same_set && !state.update_waiting && clean && all_present(&index, &mods_dir)? {
+    // Iris is wanted but isn't in the set (no build yet, or Modrinth was out of reach): shaders
+    // are something the player asked for, so look again after hours, not after the weekly look.
+    let iris_missing = wanted.iter().any(|(id, _)| *id == super::packs::IRIS)
+        && ModIndex::load(&index)?
+            .by_project(super::packs::IRIS)
+            .is_none();
+    let retry_iris =
+        iris_missing && crate::auth::now_secs().saturating_sub(state.checked) >= IRIS_RETRY_SECS;
+    if same_set && !state.update_waiting && clean && !retry_iris && all_present(&index, &mods_dir)?
+    {
         let due = crate::auth::now_secs().saturating_sub(state.checked) >= RECHECK_SECS;
         if due {
             // Due for a look at Modrinth: the game starts with what is here meanwhile,
@@ -1618,6 +1660,57 @@ mod tests {
         assert!(sync_over(game, &world));
         assert_eq!(on_disk(game), ["iris-1.11.7.jar", "sodium-0.9.2.jar"]);
         assert!(managed_conflicts(game).is_empty());
+    }
+
+    /// What the built-in Arctic instance does at a start, in order: its folder is cleared of the
+    /// player's mods, then the Performance sync runs.
+    fn arctic_start(game: &Path, world: &World) -> bool {
+        crate::mods::builtin::disable_user_mods(game).unwrap();
+        sync_over(game, world)
+    }
+
+    #[test]
+    fn shaders_on_the_arctic_instance_load_iris_and_it_is_not_put_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        let world = World::new(&["s092", "s093", "i1117", "i1123"]);
+        fs::create_dir_all(game.join("mods")).unwrap();
+        // Fresh folder: the first start installs Sodium and a matching Iris.
+        assert!(arctic_start(game, &world));
+        assert_eq!(on_disk(game), ["iris-1.12.3.jar", "sodium-0.9.3.jar"]);
+        // The next starts keep them (tracked, so not "the player's"), and nothing is put aside.
+        for _ in 0..3 {
+            arctic_start(game, &world);
+            assert_eq!(on_disk(game), ["iris-1.12.3.jar", "sodium-0.9.3.jar"]);
+        }
+        let disabled = fs::read_dir(game.join("mods"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".disabled"))
+            .count();
+        assert_eq!(disabled, 0);
+    }
+
+    #[test]
+    fn an_iris_that_was_not_there_is_looked_for_again_after_hours() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        // Sodium is in, shaders are on, Iris is not (Modrinth had no build at the last look).
+        lay(game, &["s093"]);
+        let world = World::new(&["s093", "i1123"]);
+        let mut asked = false;
+        sync_with_install(vanilla_target(game, "26.3"), true, true, &[], |_, _| {
+            asked = true;
+            Ok((Vec::new(), Vec::new()))
+        })
+        .unwrap();
+        assert!(!asked, "a fresh look is not repeated at once");
+        // Hours later the same start asks again, and Iris comes.
+        let mut state: State = load_json(&state_path(game)).unwrap().unwrap();
+        state.checked = crate::auth::now_secs() - IRIS_RETRY_SECS - 60;
+        save_json(&state_path(game), &state).unwrap();
+        assert!(sync_over(game, &world));
+        assert_eq!(on_disk(game), ["iris-1.12.3.jar", "sodium-0.9.3.jar"]);
     }
 
     #[test]

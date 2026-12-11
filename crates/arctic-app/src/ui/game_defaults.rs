@@ -121,16 +121,18 @@ impl ArcticApp {
                 .iter()
                 .find(|(i, _)| *i == picked)
                 .map_or("", |(_, n)| n.as_str());
-            egui::ComboBox::from_id_salt("defaults_instance")
-                .selected_text(name)
-                .show_ui(ui, |ui| {
+            widgets::combo(
+                ui,
+                egui::ComboBox::from_id_salt("defaults_instance").selected_text(name),
+                |ui| {
                     for (id, name) in &all {
                         let mut sel = picked.clone();
                         if ui.selectable_value(&mut sel, id.clone(), name).clicked() {
                             self.game_defaults.instance = Some(sel);
                         }
                     }
-                });
+                },
+            );
             let instance = self.instance_by_id(&picked).cloned();
             if let Some(instance) = instance {
                 let game_dir = instance.game_dir(&self.dirs);
@@ -165,7 +167,7 @@ impl ArcticApp {
                     .on_hover_text(t!("play.puts_these_settings_into_that_instance_now"))
                     .clicked()
                 {
-                    if self.runs.instance_active(&instance.id) {
+                    if self.runs.instance_active(&self.dirs, &instance.id) {
                         self.toasts.push(
                             Toast::Info,
                             t!("play.close_that_game_first"),

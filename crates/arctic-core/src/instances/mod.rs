@@ -177,6 +177,10 @@ pub struct Instance {
     /// is `arctic`, or `vanilla` for one converted from the old default (see [`builtin`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builtin: bool,
+    /// "Pure vanilla": the game starts without ArcticAgent (no Arctic skins, capes or icon, no
+    /// class-loading agent). For speedruns and testing against the untouched game.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pure_vanilla: bool,
 }
 
 fn enabled() -> bool {
@@ -202,6 +206,7 @@ impl Instance {
             own_settings: false,
             game_folder: None,
             builtin: true,
+            pure_vanilla: false,
         }
     }
 
@@ -221,6 +226,12 @@ impl Instance {
         } else {
             self.arctic_mod
         }
+    }
+
+    /// "Pure vanilla" counts only while the instance runs without the Arctic Client: a flag left
+    /// on from before switching to the client changes nothing.
+    pub fn starts_pure_vanilla(&self) -> bool {
+        self.pure_vanilla && !self.arctic_client()
     }
 
     /// A plain Vanilla instance: not the built-in Arctic one and without a loader. It runs the
@@ -332,6 +343,7 @@ pub fn create(dirs: &DataDirs, name: &str, game_version: &str, loader: Loader) -
         own_settings: false,
         game_folder: None,
         builtin: false,
+        pure_vanilla: false,
     }
     .normalized();
     let mods = instance.game_dir(dirs).join("mods");
@@ -557,7 +569,7 @@ pub fn delete_trashed(dirs: &DataDirs, dir: &Path) -> Result<()> {
     std::fs::remove_dir_all(dir).map_err(|e| Error::io(dir, e))
 }
 
-fn unique_id(dirs: &DataDirs, name: &str) -> String {
+pub(crate) fn unique_id(dirs: &DataDirs, name: &str) -> String {
     let slug = name
         .to_lowercase()
         .chars()

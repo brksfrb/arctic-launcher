@@ -14,7 +14,6 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Options;
@@ -51,15 +50,12 @@ final class FabricPlatform implements Platform {
 
 	@Override
 	public String minecraftVersion() {
-		return FabricLoader.getInstance()
-				.getModContainer("minecraft")
-				.map(c -> c.getMetadata().getVersion().getFriendlyString())
-				.orElse("26.3");
+		return Mods.version("minecraft").orElse("26.3");
 	}
 
 	@Override
 	public File configDir() {
-		return FabricLoader.getInstance().getConfigDir().toFile();
+		return Mods.configDir();
 	}
 
 	@Override
@@ -361,6 +357,16 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public String panoramaKeyBinding() {
+		return MenuKeyMapping.panoramaName();
+	}
+
+	@Override
+	public void setPanoramaKeyBinding(String key) {
+		MenuKeyMapping.setPanorama(key);
+	}
+
+	@Override
 	public String keyUsedBy(String key) {
 		return Compat.keyUsedBy(key);
 	}
@@ -387,6 +393,28 @@ final class FabricPlatform implements Platform {
 	@Override
 	public boolean boatRotationWorks() {
 		return true;
+	}
+
+	@Override
+	public boolean boatLookWorks() {
+		return freelookWorks();
+	}
+
+	@Override
+	public boolean ridingBoat() {
+		LocalPlayer p = mc().player;
+		if (p == null) {
+			return false;
+		}
+		net.minecraft.world.entity.Entity v = p.getVehicle();
+		// Boat, chest boat and raft: one base class.
+		//#if MC >= 1.21.11
+		return v instanceof net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+		//#elif MC >= 1.21.2
+		return v instanceof net.minecraft.world.entity.vehicle.AbstractBoat;
+		//#else
+		return v instanceof net.minecraft.world.entity.vehicle.Boat;
+		//#endif
 	}
 
 	@Override
@@ -877,6 +905,26 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public Object[] aimedPlayer() {
+		Minecraft mc = mc();
+		//#if MC >= 1.14
+		if (!(mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult)) {
+			return null;
+		}
+		net.minecraft.world.entity.Entity e = ((net.minecraft.world.phys.EntityHitResult) mc.hitResult).getEntity();
+		//#else
+		if (mc.hitResult == null || !"ENTITY".equals(String.valueOf(mc.hitResult.type))) { // i18n-ignore: enum name
+			return null;
+		}
+		net.minecraft.world.entity.Entity e = mc.hitResult.entity;
+		//#endif
+		if (!(e instanceof net.minecraft.world.entity.player.Player) || e == mc.player) {
+			return null;
+		}
+		return new Object[] {e.getUUID(), Compat.playerName((net.minecraft.world.entity.player.Player) e)};
+	}
+
+	@Override
 	public int aimKind() {
 		Minecraft mc = mc();
 		//#if MC >= 1.14
@@ -915,9 +963,11 @@ final class FabricPlatform implements Platform {
 			return null;
 		}
 		float t = mc.getFrameTime();
+		// Arctic's 1.13.2 mapping has the entity's yRot and xRot swapped (yRot holds the pitch: seen in game,
+		// looking west at pitch 28 read yRot 28, xRot 90), so the yaw is xRot here.
 		double[] out = {view.xo + (view.x - view.xo) * t, view.yo + (view.y - view.yo) * t + view.getEyeHeight(),
-				view.zo + (view.z - view.zo) * t, view.yRotO + (view.yRot - view.yRotO) * t,
-				view.xRotO + (view.xRot - view.xRotO) * t, 0};
+				view.zo + (view.z - view.zo) * t, view.xRotO + (view.xRot - view.xRotO) * t,
+				view.yRotO + (view.yRot - view.yRotO) * t, 0};
 		//#else
 		//#if MC >= 26.2
 		net.minecraft.client.Camera cam = mc.gameRenderer.mainCamera();
@@ -1024,8 +1074,8 @@ final class FabricPlatform implements Platform {
 		mc.execute(() -> {
 			ClientPacketListener connection = mc.getConnection();
 			if (connection != null) {
-				for (com.arcticlauncher.mod.svc.SvcPayload p : com.arcticlauncher.mod.svc.SvcPayload.request()) {
-					connection.send(p.toPacket());
+				for (net.minecraft.network.protocol.Packet<?> p : com.arcticlauncher.mod.svc.SvcPayload.request()) {
+					connection.send(p);
 				}
 			}
 		});
@@ -1189,7 +1239,17 @@ final class FabricPlatform implements Platform {
 
 	@Override
 	public String minimapPixels(int[] argb, int size) {
-		return minimapWorks() ? MinimapTexture.upload(argb, size) : null;
+		return minimapWorks() ? MinimapTexture.upload(argb, size, false) : null;
+	}
+
+	@Override
+	public String fullscreenMapPixels(int[] argb, int size) {
+		return minimapWorks() ? MinimapTexture.upload(argb, size, true) : null;
+	}
+
+	@Override
+	public String pixels(String name, int[] argb, int w, int h) {
+		return DynPixels.upload(name, argb, w, h);
 	}
 
 	@Override
@@ -1525,19 +1585,13 @@ final class FabricPlatform implements Platform {
 
 	@Override
 	public boolean lightOverlayWorks() {
-		//#if MC >= 1.21.11 && MC < 26.1
 		return true;
-		//#else
-		return false;
-		//#endif
 	}
 
-	//#if MC >= 1.21.11 && MC < 26.1
 	@Override
 	public com.arcticlauncher.client.feature.LightOverlay.Probe lightProbe() {
 		return LightOverlayDraw.probe();
 	}
-	//#endif
 
 	@Override
 	public boolean itemPhysicsWorks() {
@@ -1583,6 +1637,23 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public float[] mountedBars() {
+		return WorldStats.mountedBars();
+	}
+
+	@Override
+	public boolean vanillaFood(com.arcticlauncher.client.gfx.Gfx g, int top, int right) {
+		return g instanceof GfxImpl && VanillaBars.food(((GfxImpl) g).graphics(), top, right);
+	}
+
+	@Override
+	public void vanillaXp(com.arcticlauncher.client.gfx.Gfx g, int shift) {
+		if (g instanceof GfxImpl) {
+			VanillaBars.xp((GfxImpl) g, shift);
+		}
+	}
+
+	@Override
 	public boolean hungerBarShown() {
 		return WorldStats.hungerBarShown();
 	}
@@ -1605,6 +1676,35 @@ final class FabricPlatform implements Platform {
 	@Override
 	public boolean dead() {
 		return WorldStats.dead();
+	}
+
+	@Override
+	public boolean menuBlurWorks() {
+		//#if MC >= 1.20.5
+		return true;
+		//#else
+		return false;
+		//#endif
+	}
+
+	@Override
+	public boolean enchantInfoWorks() {
+		return EnchantInfo.WORKS;
+	}
+
+	@Override
+	public String enchantments(Object stack) {
+		return EnchantInfo.summary(stack);
+	}
+
+	@Override
+	public void clearChat() {
+		//#if MC >= 26.2
+		final net.minecraft.client.gui.components.ChatComponent chat = mc().gui.hud.getChat();
+		//#else
+		final net.minecraft.client.gui.components.ChatComponent chat = mc().gui.getChat();
+		//#endif
+		com.arcticlauncher.client.feature.ChatClear.run(() -> chat.clearMessages(false));
 	}
 
 	@Override

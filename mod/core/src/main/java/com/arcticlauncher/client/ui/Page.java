@@ -2,6 +2,7 @@ package com.arcticlauncher.client.ui;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Keys;
+import com.arcticlauncher.client.PaletteKey;
 import com.arcticlauncher.client.MenuKey;
 import com.arcticlauncher.client.gfx.Backdrop;
 import com.arcticlauncher.client.gfx.Draw;
@@ -223,17 +224,18 @@ public abstract class Page {
 		drawChrome(g, s);
 		if (fades) g.opacity(content * closing);
 		drawBehind(g, s, mx, my);
+		Gfx wg = widgetGfx(g);
 		for (Widget w : snapshot()) {
 			if (!w.visible || !w.onScreen()) {
 				continue;
 			}
 			float before = fades && w.chrome ? g.opacity(chromeOpacity) : -1f;
 			if (w.clip != null) {
-				g.scissor(w.clip[0], w.clip[1], w.clip[2], w.clip[3]);
-				w.render(g, s, mx, my);
-				g.endScissor();
+				wg.scissor(w.clip[0], w.clip[1], w.clip[2], w.clip[3]);
+				w.render(wg, s, mx, my);
+				wg.endScissor();
 			} else {
-				w.render(g, s, mx, my);
+				w.render(wg, s, mx, my);
 			}
 			if (before >= 0f) g.opacity(before);
 		}
@@ -267,6 +269,11 @@ public abstract class Page {
 	}
 
 	protected void drawBehind(Gfx g, Style s, int mx, int my) {}
+
+	/** What the page's widgets draw on (a page can dim them). */
+	protected Gfx widgetGfx(Gfx g) {
+		return g;
+	}
 
 	protected void drawAbove(Gfx g, Style s, int mx, int my) {}
 
@@ -338,6 +345,9 @@ public abstract class Page {
 			focusNext();
 			return true;
 		}
+		if (ArcticClient.paletteKey(key, paletteOver())) {
+			return true;
+		}
 		if (key == Keys.ESCAPE) {
 			Page outer = escapeTo();
 			if (outer != null) {
@@ -353,6 +363,11 @@ public abstract class Page {
 			return menuKey();
 		}
 		return false;
+	}
+
+	/** What Ctrl+K sees this page as (see {@link PaletteKey}); the palette itself says it is a text box. */
+	protected PaletteKey.Over paletteOver() {
+		return PaletteKey.Over.PAGE;
 	}
 
 	/** A text field has the keyboard (don't rebuild under the player's typing). */

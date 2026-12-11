@@ -1,0 +1,88 @@
+java.desktop: logical fonts from /system/fonts on Android
+
+Android has no fontconfig library, so the JDK finds no fonts at all and any use of
+java.awt.Font fails ("Fontconfig head is null"). When fontconfig returns nothing, take
+Roboto, Noto Serif and a monospaced font from /system/fonts.
+
+diff --git a/src/java.desktop/unix/classes/sun/font/FontConfigManager.java b/src/java.desktop/unix/classes/sun/font/FontConfigManager.java
+index 4afa7a431..885d041b8 100644
+--- a/src/java.desktop/unix/classes/sun/font/FontConfigManager.java
++++ b/src/java.desktop/unix/classes/sun/font/FontConfigManager.java
+@@ -161,6 +161,67 @@ private static String getFCLocaleStr() {
+      * In that event this method would need to return directly the array
+      * to be used by the caller in case it subsequently changed.
+      */
++    /* Android has no fontconfig library: its fonts are the files in /system/fonts.
++     * The logical fonts get Roboto, Noto Serif and a monospaced font from there (or,
++     * on a device without those, any TrueType font it has).
++     */
++    private static void androidSystemFonts(FcCompFont[] fontArr) {
++        java.io.File dir = new java.io.File("/system/fonts");
++        String[] present = dir.list();
++        if (present == null) {
++            return;
++        }
++        java.util.Set<String> files = new java.util.HashSet<>(java.util.Arrays.asList(present));
++        String any = null;
++        for (String name : new String[] {"Roboto-Regular.ttf", "NotoSans-Regular.ttf", "DroidSans.ttf"}) {
++            if (any == null && files.contains(name)) {
++                any = name;
++            }
++        }
++        if (any == null) {
++            java.util.Arrays.sort(present);
++            for (String name : present) {
++                if (any == null && name.endsWith(".ttf")) {
++                    any = name;
++                }
++            }
++        }
++        if (any == null) {
++            return;
++        }
++        String[] styles = {"Regular", "Bold", "Italic", "BoldItalic"};
++        for (FcCompFont font : fontArr) {
++            String family;
++            String[] bases;
++            if ("serif".equals(font.fcFamily)) {
++                family = "Noto Serif";
++                bases = new String[] {"NotoSerif"};
++            } else if ("monospace".equals(font.fcFamily)) {
++                family = "Droid Sans Mono";
++                bases = new String[] {"DroidSansMono", "CutiveMono", "RobotoMono"};
++            } else {
++                family = "Roboto";
++                bases = new String[] {"Roboto"};
++            }
++            String style = styles[font.style & 3];
++            String file = null;
++            for (String base : bases) {
++                for (String name : new String[] {base + "-" + style + ".ttf", base + "-Regular.ttf", base + ".ttf"}) {
++                    if (file == null && files.contains(name)) {
++                        file = name;
++                    }
++                }
++            }
++            FontConfigFont found = new FontConfigFont();
++            found.familyName = file == null ? "Roboto" : family;
++            found.styleStr = style;
++            found.fullName = found.familyName + " " + style;
++            found.fontFile = new java.io.File(dir, file == null ? any : file).getPath();
++            font.firstFont = found;
++            font.allFonts = new FontConfigFont[] {found};
++        }
++    }
++
+     public synchronized void initFontConfigFonts(boolean includeFallbacks) {
+ 
+         if (fontConfigFonts != null) {
+@@ -189,6 +250,9 @@ public synchronized void initFontConfigFonts(boolean includeFallbacks) {
+             fontArr[i].style = i % 4; // depends on array order.
+         }
+         getFontConfig(getFCLocaleStr(), fcInfo, fontArr, includeFallbacks);
++        if (fontArr[0].firstFont == null) {
++            androidSystemFonts(fontArr);
++        }
+         FontConfigFont anyFont = null;
+         /* If don't find anything (eg no libfontconfig), then just return */
+         for (int i = 0; i< fontArr.length; i++) {

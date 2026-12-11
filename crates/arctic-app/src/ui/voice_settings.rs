@@ -137,18 +137,21 @@ fn device_combo(
 ) {
     ui.horizontal(|ui| {
         ui.label(label);
-        egui::ComboBox::from_id_salt(id)
-            .selected_text(
-                value
-                    .clone()
-                    .unwrap_or_else(|| t!("social.system_default").into()),
-            )
-            .width(260.0)
-            .show_ui(ui, |ui| {
+        crate::widgets::combo(
+            ui,
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(
+                    value
+                        .clone()
+                        .unwrap_or_else(|| t!("social.system_default").into()),
+                )
+                .width(260.0),
+            |ui| {
                 ui.selectable_value(value, None, t!("social.system_default"));
                 for n in names {
                     ui.selectable_value(value, Some(n.clone()), n);
                 }
-            });
+            },
+        );
     });
 }

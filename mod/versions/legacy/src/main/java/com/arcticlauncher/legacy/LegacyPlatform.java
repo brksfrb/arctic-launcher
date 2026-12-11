@@ -157,6 +157,21 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public boolean boatLookWorks() {
+		return boatRotationWorks();
+	}
+
+	@Override
+	public boolean ridingBoat() {
+		//#if MC >= 1.9
+		ClientPlayerEntity p = mc().player;
+		return p != null && p.getVehicle() instanceof net.minecraft.entity.vehicle.BoatEntity;
+		//#else
+		return false;
+		//#endif
+	}
+
+	@Override
 	public double[] position() {
 		ClientPlayerEntity p = mc().player;
 		return p == null ? null : new double[] {p.x, p.y, p.z, p.yaw, p.pitch};
@@ -382,6 +397,23 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public String panoramaKeyBinding() {
+		return LegacyKeys.name(LegacyKeys.panoramaBinding().getCode());
+	}
+
+	@Override
+	public void setPanoramaKeyBinding(String key) {
+		KeyBinding binding = LegacyKeys.panoramaBinding();
+		int code = LegacyKeys.code(key);
+		if (binding.getCode() == code) {
+			return;
+		}
+		binding.setCode(code);
+		KeyBinding.updateKeysByCode();
+		mc().options.save();
+	}
+
+	@Override
 	public String keyUsedBy(String key) {
 		int code = LegacyKeys.code(key);
 		if (code == 0) {
@@ -471,6 +503,11 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public boolean fastLeavesWork() {
+		return true;
+	}
+
+	@Override
 	public boolean oldAnimationsWork() {
 		//#if MC < 1.9
 		return true;
@@ -501,7 +538,17 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public String minimapPixels(int[] argb, int size) {
-		return LegacyMinimap.upload(argb, size) ? "dyn:" + LegacyMinimap.KEY : null;
+		return LegacyMinimap.upload(argb, size, false);
+	}
+
+	@Override
+	public String fullscreenMapPixels(int[] argb, int size) {
+		return LegacyMinimap.upload(argb, size, true);
+	}
+
+	@Override
+	public String pixels(String name, int[] argb, int w, int h) {
+		return LegacyPixels.upload(name, argb, w, h);
 	}
 
 	@Override
@@ -596,19 +643,13 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean lightOverlayWorks() {
-		//#if MC < 1.9
 		return true;
-		//#else
-		return false;
-		//#endif
 	}
 
-	//#if MC < 1.9
 	@Override
 	public com.arcticlauncher.client.feature.LightOverlay.Probe lightProbe() {
 		return LegacyLightOverlay.probe();
 	}
-	//#endif
 
 	@Override
 	public boolean itemPhysicsWorks() {
@@ -666,24 +707,70 @@ public final class LegacyPlatform implements Platform {
 		return saved >= 0f && saved <= 1f ? saved : 0f;
 	}
 
+	/** Video Settings' "Use VBOs" as last seen this session (null: not looked at yet). */
+	private Boolean vboSeen;
+
 	/**
-	 * Vertex buffers: off in Minecraft's defaults, many more frames per second on. Switched on once
-	 * (before a world is open, so nothing has to be rebuilt); the player can turn them off again. Not with Polarium.
+	 * Vertex buffers: off in Minecraft's defaults, many more frames per second on. Switched on before a world
+	 * is open (so nothing has to be rebuilt), and switched on again when options.txt lost it: a newer version
+	 * sharing the same options.txt drops the 1.8.9-only useVbo line, which then reads back as off. Only a
+	 * player who turns "Use VBOs" off in Video Settings keeps it off. With a Polarium that draws its region
+	 * batches only from display lists (before its vertex buffer path), they stay off as before.
 	 */
 	private void vboOnce(GameOptions options) {
-		if (ArcticClient.config().legacyVboOn || mc().world != null) {
+		com.arcticlauncher.client.config.ClientConfig config = ArcticClient.config();
+		if (vboSeen != null) {
+			if (vboSeen != options.vbo) {
+				// changed while the game runs: the player's own choice in Video Settings
+				vboSeen = options.vbo;
+				if (config.legacyVboOff == options.vbo) {
+					config.legacyVboOff = !options.vbo;
+					ArcticClient.saveConfig();
+				}
+			}
 			return;
 		}
-		if (FabricLoader.getInstance().isModLoaded("polarium")) {
-			// Polarium draws a region of terrain per call from display lists, which vertex buffers would turn off
+		if (mc().world != null) {
+			vboSeen = options.vbo;
 			return;
 		}
-		ArcticClient.config().legacyVboOn = true;
-		ArcticClient.saveConfig();
+		vboSeen = options.vbo;
+		if (!polariumAllowsVbo()) {
+			return;
+		}
+		if (!config.legacyVboOn) {
+			config.legacyVboOn = true;
+			config.legacyVboOffKnown = true;
+			ArcticClient.saveConfig();
+		} else if (!config.legacyVboOffKnown) {
+			// first start after an older build switched them on once and then left them alone: off is the player's choice
+			config.legacyVboOffKnown = true;
+			config.legacyVboOff = !options.vbo;
+			ArcticClient.saveConfig();
+			if (config.legacyVboOff) {
+				return;
+			}
+		} else if (config.legacyVboOff) {
+			return;
+		}
 		if (!options.vbo) {
 			options.vbo = true;
+			vboSeen = true;
 			options.save();
 			ArcticLegacy.LOG.info("vertex buffers switched on (Video Settings: Use VBOs)");
+		}
+	}
+
+	/** No Polarium, or one whose region batches draw from vertex buffers too. */
+	static boolean polariumAllowsVbo() {
+		if (!FabricLoader.getInstance().isModLoaded("polarium")) {
+			return true;
+		}
+		try {
+			Class.forName("com.arcticlauncher.polarium.legacy.VboRegions", false, LegacyPlatform.class.getClassLoader());
+			return true;
+		} catch (ClassNotFoundException | LinkageError e) {
+			return false;
 		}
 	}
 
@@ -897,7 +984,7 @@ public final class LegacyPlatform implements Platform {
 				continue;
 			}
 			String name = it.getCustomName();
-			String key = System.identityHashCode(it.getItem()) + ":" + it.getDamage() + ":" + name;
+			String key = System.identityHashCode(it.getItem()) + ":" + it.getDamage() + ":" + name + (it.hasEnchantments() ? "+" : "");
 			Object[] row = kinds.get(key);
 			if (row == null) {
 				kinds.put(key, new Object[] {key, it.copy(), name, count(it)});
@@ -973,6 +1060,16 @@ public final class LegacyPlatform implements Platform {
 			return mc().world.getBlockState(hit.getBlockPos()).getBlock().getTranslatedName();
 		}
 		return null;
+	}
+
+	@Override
+	public Object[] aimedPlayer() {
+		Entity e = aimedEntity();
+		if (!(e instanceof PlayerEntity) || e == mc().player) {
+			return null;
+		}
+		PlayerEntity p = (PlayerEntity) e;
+		return new Object[] {p.getUuid(), p.getGameProfile().getName()};
 	}
 
 	@Override
@@ -1085,6 +1182,40 @@ public final class LegacyPlatform implements Platform {
 		//#else
 		return !mc.player.hasVehicle() || !(mc.player.vehicle instanceof net.minecraft.entity.LivingEntity);
 		//#endif
+	}
+
+	@Override
+	public float[] mountedBars() {
+		MinecraftClient mc = mc();
+		if (mc.player == null || mc.interactionManager == null || !mc.interactionManager.hasStatusBars()) {
+			return null;
+		}
+		//#if MC >= 1.9
+		Entity mount = mc.player.getVehicle();
+		//#else
+		Entity mount = mc.player.vehicle;
+		//#endif
+		if (!(mount instanceof LivingEntity)) {
+			return null;
+		}
+		//#if MC >= 1.11
+		boolean jumps = mount instanceof net.minecraft.entity.AbstractHorseEntity;
+		//#else
+		boolean jumps = mount instanceof net.minecraft.entity.passive.HorseBaseEntity;
+		//#endif
+		// As the game lays out your hearts: max health plus absorption (rounded up from 1.9).
+		float health = mc.player.getMaxHealth() + (float) Math.ceil(mc.player.getAbsorption());
+		return new float[] {((LivingEntity) mount).getMaxHealth(), jumps ? 1f : 0f, health, mc.player.getArmorProtectionValue()};
+	}
+
+	@Override
+	public boolean vanillaFood(com.arcticlauncher.client.gfx.Gfx g, int top, int right) {
+		return LegacyVanillaBars.food(top, right);
+	}
+
+	@Override
+	public void vanillaXp(com.arcticlauncher.client.gfx.Gfx g, int shift) {
+		LegacyVanillaBars.xp(shift);
 	}
 
 	@Override
@@ -1366,6 +1497,55 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public Object connectionKey() {
 		return mc().getNetworkHandler();
+	}
+
+	@Override
+	public boolean enchantInfoWorks() {
+		return true;
+	}
+
+	@Override
+	public String enchantments(Object stack) {
+		if (!(stack instanceof ItemStack)) {
+			return null;
+		}
+		ItemStack it = (ItemStack) stack;
+		StringBuilder out = new StringBuilder();
+		addEnchants(out, it.getEnchantments());
+		if (it.getItem() instanceof net.minecraft.item.EnchantedBookItem) {
+			addEnchants(out, ((net.minecraft.item.EnchantedBookItem) it.getItem()).getEnchantmentNbt(it));
+		}
+		return out.length() == 0 ? null : out.toString();
+	}
+
+	private static void addEnchants(StringBuilder out, net.minecraft.nbt.NbtList list) {
+		if (list == null) {
+			return;
+		}
+		for (int i = 0; i < list.size(); i++) {
+			net.minecraft.nbt.NbtCompound tag = list.getCompound(i);
+			//#if MC >= 1.9
+			net.minecraft.enchantment.Enchantment e = net.minecraft.enchantment.Enchantment.byIndex(tag.getShort("id"));
+			//#else
+			net.minecraft.enchantment.Enchantment e = net.minecraft.enchantment.Enchantment.byRawId(tag.getShort("id"));
+			//#endif
+			if (e != null) {
+				if (out.length() > 0) {
+					out.append(", ");
+				}
+				out.append(e.getTranslatedName(tag.getShort("lvl")));
+			}
+		}
+	}
+
+	@Override
+	public void clearChat() {
+		final net.minecraft.client.gui.hud.ChatHud chat = mc().inGameHud.getChatHud();
+		//#if MC >= 1.11
+		com.arcticlauncher.client.feature.ChatClear.run(() -> chat.clear(false));
+		//#else
+		com.arcticlauncher.client.feature.ChatClear.run(() -> chat.clear());
+		//#endif
 	}
 
 	@Override

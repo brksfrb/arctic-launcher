@@ -24,7 +24,25 @@ impl ArcticApp {
         let backdrop = ctx.layer_painter(egui::LayerId::background());
         let mut painted = false;
         use arctic_core::settings::Backdrop;
-        let custom = (self.settings.backdrop == Backdrop::Custom)
+        let panorama = self.settings.uses_panorama_background();
+        if panorama {
+            let dir = self.settings.panorama_background();
+            let rect = ctx.content_rect();
+            let moving = self.animated();
+            let spin = if moving {
+                crate::panorama_gl::spin_at(now, arctic_panorama::VANILLA_DPS)
+            } else {
+                0.0
+            };
+            if crate::panorama_gl::paint(&ctx, &backdrop, rect, dir, spin)
+                || (dir.is_some_and(crate::panorama_gl::failed)
+                    && crate::panorama_gl::paint(&ctx, &backdrop, rect, None, spin))
+            {
+                crate::art::world::dim(&backdrop, rect, p.bg);
+                painted = true;
+            }
+        }
+        let custom = (self.settings.backdrop == Backdrop::Custom && !panorama)
             .then(|| self.settings.custom_backdrop.clone())
             .flatten();
         if self.settings.backdrop == Backdrop::Picture || custom.is_some() {
@@ -42,15 +60,15 @@ impl ArcticApp {
                 painted = true;
             }
         }
-        // No picture yet (a new player): the painted arctic night.
         if !painted {
-            scenery::paint(
-                &backdrop,
-                ctx.content_rect(),
-                &p.scene,
-                now as f32,
-                self.animated(),
-            );
+            let rect = ctx.content_rect();
+            let mode = self.settings.backdrop;
+            if mode == Backdrop::Solid {
+                backdrop.rect_filled(rect, 0.0, p.bg);
+            } else {
+                let moving = !panorama && mode != Backdrop::Static && self.animated();
+                scenery::paint(&backdrop, rect, &p.scene, now as f32, moving);
+            }
         }
 
         // Glass: the backdrop, blurred, behind every card and the sidebar (found once laid out).
@@ -101,14 +119,21 @@ impl ArcticApp {
                 }
                 ui.multiply_opacity(t);
                 ui.add_space((1.0 - t) * TAB_SLIDE);
-                if self.tab == Tab::Skins {
-                    // Scrolls inside itself: the character stays in view while the catalog scrolls.
+                let discover_content = self.tab == Tab::Discover;
+                if self.tab == Tab::Skins || discover_content {
+                    // The catalog scrolls inside these pages while their controls stay visible.
                     egui::Frame::new()
                         .inner_margin(egui::Margin {
                             right: PAGE_SIDE,
                             ..egui::Margin::ZERO
                         })
-                        .show(ui, |ui| self.skins_tab(ui));
+                        .show(ui, |ui| {
+                            if discover_content {
+                                self.discover_tab(ui);
+                            } else {
+                                self.skins_tab(ui);
+                            }
+                        });
                     return;
                 }
                 // A scroll position of its own for each page (one shared by all would carry the
@@ -126,9 +151,8 @@ impl ArcticApp {
                                 Tab::Play => self.play_tab(ui),
                                 Tab::Accounts => self.accounts_tab(ui),
                                 Tab::Instances => self.instances_tab(ui),
-                                Tab::Discover => self.discover_tab(ui),
+                                Tab::Discover | Tab::Skins => {}
                                 Tab::Bedrock => self.bedrock_tab(ui),
-                                Tab::Skins => self.skins_tab(ui),
                                 Tab::Together => self.together_tab(ui),
                                 Tab::Screenshots => self.screenshots_tab(ui),
                                 Tab::Stats => self.stats_tab(ui),
@@ -141,6 +165,7 @@ impl ArcticApp {
 
         self.onboarding_dialog(&ctx);
         self.add_account_dialog(&ctx);
+        self.arctic_manage_dialog(&ctx);
         self.remove_account_dialog(&ctx);
         self.performance_off_dialog(&ctx);
         self.gallery_name_dialog(&ctx);
@@ -167,6 +192,8 @@ impl ArcticApp {
             crate::glass::note_panes(&ctx, &[p.card_fill, p.nav_fill]);
         }
         self.friends_tick(now, self.tab == Tab::Together);
+        self.arctic_tick(now);
+        self.skin_access_tick();
         self.chat_tick(now, self.tab == Tab::Together);
         if let Some(action) = self.toasts.show(&ctx, p) {
             match action {
@@ -175,7 +202,7 @@ impl ArcticApp {
                 ToastAction::LinkAccount { into, other } => self.link_accounts(&into, &other),
                 ToastAction::SendCrash(id) => self.send_crash_report(id),
                 ToastAction::WhatsNew(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
-                ToastAction::Fix { instance, fix } => self.apply_crash_fix(&instance, &fix),
+                ToastAction::Fix { run, fix } => self.apply_crash_fix(run, &fix),
             }
         }
     }

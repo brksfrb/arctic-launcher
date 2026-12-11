@@ -2,7 +2,8 @@
 //! friends may see), friend requests, invites and the friend list with
 //! who's online and where, a Join button and invites.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
 use arctic_core::friends::{Friend, InviteTo, Overview, Profile, Settings};
 use arctic_core::launch::QuickPlay;
@@ -14,6 +15,7 @@ use crate::friend_tasks::{FriendAction, FriendsView};
 use crate::tasks::Outcome;
 use crate::theme;
 use crate::toasts::{Kind, ToastAction};
+use crate::ui::arctic_access::{Access, Request};
 use crate::widgets;
 use crate::{t, tf};
 /// Seconds between refreshes while the page is open, and otherwise (for
@@ -21,18 +23,21 @@ use crate::{t, tf};
 const REFRESH_OPEN: f64 = 20.0;
 const REFRESH_AWAY: f64 = 90.0;
 const DOT: f32 = 5.0;
+const INVITE_FEEDBACK: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 pub struct FriendsUi {
     view: Option<Outcome<FriendsView>>,
     /// Account the view is for.
-    account: Option<String>,
+    account: Option<(String, Option<String>)>,
+    generation: Option<arctic_core::arctic_account::Generation>,
     add_name: String,
     busy: bool,
-    loading: bool,
+    loading: Option<Request>,
     refreshed_at: Option<f64>,
     /// Invites already announced with a toast.
     seen_invites: HashSet<String>,
+    invites: InviteFlow,
     settings_open: bool,
     name_edit: String,
     /// Where the player's own game went (for "Invite to my server").
@@ -43,18 +48,128 @@ pub struct FriendsUi {
     restore_code: String,
 }
 
+/// Per-friend progress, scoped to the current account and invite destination.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum InviteProgress {
+    Starting,
+    Sending(InviteTo),
+    Sent(InviteTo, Instant),
+}
+
+#[derive(Default)]
+struct InviteFlow(HashMap<String, InviteProgress>);
+
+#[derive(Debug, PartialEq, Eq)]
+enum InviteStep {
+    StartSharing,
+    Send(InviteTo),
+}
+
+impl InviteFlow {
+    fn begin(&mut self, friend: &Friend, target: Option<InviteTo>) -> Option<InviteStep> {
+        if !friend.online || !friend.takes_invites || self.0.contains_key(&friend.id) {
+            return None;
+        }
+        let (progress, step) = match target {
+            Some(to) => (InviteProgress::Sending(to.clone()), InviteStep::Send(to)),
+            None => (InviteProgress::Starting, InviteStep::StartSharing),
+        };
+        self.0.insert(friend.id.clone(), progress);
+        Some(step)
+    }
+
+    /// A code becoming ready releases each queued invite once. A stopped or failed
+    /// share drops the queue so retrying cannot send an old invite later.
+    fn advance(
+        &mut self,
+        target: Option<InviteTo>,
+        starting: bool,
+    ) -> (Vec<(String, InviteTo)>, bool) {
+        let mut send = Vec::new();
+        let mut failed = false;
+        self.0.retain(|id, progress| match progress {
+            InviteProgress::Starting => {
+                if let Some(to @ InviteTo::Together(_)) = &target {
+                    send.push((id.clone(), to.clone()));
+                    *progress = InviteProgress::Sending(to.clone());
+                    true
+                } else {
+                    failed |= !starting;
+                    starting
+                }
+            }
+            InviteProgress::Sending(_) => true,
+            InviteProgress::Sent(to, sent) => {
+                target.as_ref() == Some(to) && sent.elapsed() < INVITE_FEEDBACK
+            }
+        });
+        (send, failed)
+    }
+
+    fn complete(
+        &mut self,
+        friend: &str,
+        to: &InviteTo,
+        result: &Outcome<String>,
+    ) -> Option<&'static str> {
+        if self.0.get(friend) == Some(&InviteProgress::Sending(to.clone())) {
+            if result.is_ok() {
+                self.0.insert(
+                    friend.to_owned(),
+                    InviteProgress::Sent(to.clone(), Instant::now()),
+                );
+            } else {
+                self.0.remove(friend);
+                return Some(t!("social.invite_send_failed"));
+            }
+        }
+        None
+    }
+
+    fn button(&self, friend: &Friend) -> Option<(&'static str, bool, Option<String>)> {
+        if !friend.online {
+            return None;
+        }
+        let progress = self.0.get(&friend.id);
+        let label = match progress {
+            Some(InviteProgress::Starting) => t!("social.starting"),
+            Some(InviteProgress::Sending(_)) => t!("social.sending_invite"),
+            Some(InviteProgress::Sent(_, _)) => t!("social.invited"),
+            None => t!("social.invite"),
+        };
+        let hint =
+            (!friend.takes_invites).then(|| tf!("social.invites_turned_off", name = friend.name));
+        Some((label, friend.takes_invites && progress.is_none(), hint))
+    }
+}
+
 impl ArcticApp {
     /// Keep friends fresh, even on other tabs (invites, launcher presence).
     pub(crate) fn friends_tick(&mut self, now: f64, page_open: bool) {
-        let Some(account) = self.accounts.active().cloned() else {
+        // A guest has no friends profile: nothing is asked of the server.
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             return;
         };
         let f = &mut self.friends;
-        if f.account.as_ref() != Some(&account.id) {
-            f.account = Some(account.id.clone());
+        let key = (account.id.clone(), account.arctic.clone());
+        if f.account.as_ref() != Some(&key)
+            || f.generation
+                .as_ref()
+                .is_none_or(|generation| !generation.is_current())
+        {
+            f.account = Some(key);
+            f.generation = Some(self.tasks.arctic_generation.clone());
             f.view = None;
+            f.loading = None;
             f.refreshed_at = None;
             f.seen_invites.clear();
+            f.invites = InviteFlow::default();
+        }
+        self.advance_friend_invites();
+        let f = &mut self.friends;
+        if f.loading.is_some_and(Request::expired) {
+            f.loading = None;
+            f.view = Some(Err(t!("accounts.request_timed_out").to_owned()));
         }
         let every = if page_open {
             REFRESH_OPEN
@@ -62,14 +177,24 @@ impl ArcticApp {
             REFRESH_AWAY
         };
         let due = f.refreshed_at.is_none_or(|at| now - at >= every);
-        if due && !f.loading {
-            f.loading = true;
-            f.refreshed_at = Some(now);
-            self.tasks.friends_refresh(account);
+        if due && f.loading.is_none() && !matches!(&f.view, Some(Err(_))) {
+            self.refresh_friends(now, account);
         }
     }
 
+    fn refresh_friends(&mut self, now: f64, account: arctic_core::auth::Account) {
+        let request = Request::start();
+        self.friends.loading = Some(request);
+        self.friends.refreshed_at = Some(now);
+        self.tasks.friends_refresh(account, Some(request));
+    }
+
     fn friend_act(&mut self, action: FriendAction) {
+        if let FriendAction::Dismiss(id) = &action
+            && let Some(Ok((_, overview))) = &mut self.friends.view
+        {
+            overview.invites.retain(|invite| &invite.id != id);
+        }
         if let Some(account) = self.accounts.active().cloned() {
             self.friends.busy = true;
             self.tasks.friends_action(account, action);
@@ -78,7 +203,11 @@ impl ArcticApp {
 
     pub(crate) fn friends_card(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        let Some(account) = self.accounts.active().cloned() else {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
+            theme::card(p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                self.arctic_access_notice(ui, Access::Guest, t!("accounts.guests_have_no_friends"));
+            });
             return;
         };
         // First on the page, on its own: it used to sit in the header of the list, where some
@@ -87,22 +216,24 @@ impl ArcticApp {
         ui.add_space(12.0);
         theme::card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let state = Access::status(
+                true,
+                self.friends.loading.is_some(),
+                matches!(&self.friends.view, Some(Err(_))),
+                matches!(&self.friends.view, Some(Ok(_))),
+            );
             let view = match &self.friends.view {
-                None => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(RichText::new(t!("social.loading_friends")).color(p.muted));
-                    });
+                _ if state == Access::Loading => {
+                    self.arctic_access_notice(ui, state, t!("social.loading_friends"));
                     return;
                 }
+                None => return,
                 Some(Err(e)) => {
                     let e = e.clone();
-                    ui.label(
-                        RichText::new(tf!("social.friends_couldnt_be_loaded", e = e))
-                            .color(p.error),
-                    );
-                    // An offline name used on another PC: the recovery
-                    // code made there brings the profile here.
+                    let message = tf!("social.friends_couldnt_be_loaded", e = e);
+                    if self.arctic_access_notice(ui, Access::Failed, &message) {
+                        self.refresh_friends(ui.input(|input| input.time), account.clone());
+                    }
                     if !account.is_microsoft() && e.contains("used by another") {
                         ui.label(
                             RichText::new(t!(
@@ -229,7 +360,7 @@ impl ArcticApp {
                     self.friends.settings_open = !self.friends.settings_open;
                     self.friends.name_edit = profile.name.clone();
                 }
-                if self.friends.busy || self.friends.loading {
+                if self.friends.busy || self.friends.loading.is_some() {
                     ui.spinner();
                 }
             });
@@ -482,7 +613,7 @@ impl ArcticApp {
         let Some(Ok((profile, _))) = &self.friends.view else {
             return;
         };
-        let Some(into) = self.friends.account.clone() else {
+        let Some((into, _)) = self.friends.account.clone() else {
             return;
         };
         if into == added.id || profile.accounts.iter().any(|a| a.uuid == added.uuid) {
@@ -499,7 +630,7 @@ impl ArcticApp {
                 username = added.username
             ),
             Some(ToastAction::LinkAccount {
-                into,
+                into: into.clone(),
                 other: added.id.clone(),
             }),
         );
@@ -547,13 +678,11 @@ impl ArcticApp {
                     }
                     if widgets::button(ui, p, Some(Icon::Play), t!("social.join"), true).clicked() {
                         act = Some(FriendAction::Dismiss(invite.id.clone()));
-                        match invite.kind.as_str() {
-                            "together" => {
-                                self.together.code_input = invite.target.clone();
-                                self.start_joining();
-                            }
-                            _ => self.launch_into(QuickPlay::Server(invite.target.clone())),
-                        }
+                        self.join_friend_invite(
+                            &invite.kind,
+                            &invite.target,
+                            Some(&invite.from.name),
+                        );
                     }
                 });
             });
@@ -642,20 +771,19 @@ impl ArcticApp {
                 if widgets::button(ui, p, None, &chat, f.unread > 0).clicked() {
                     self.open_chat(f.id.clone(), f.name.clone());
                 }
-                if f.takes_invites
-                    && let Some(to) = invite_to.clone()
-                {
-                    let tip = match &to {
-                        InviteTo::Server(s) => tf!("social.invite_to", s = s),
-                        InviteTo::Together(_) => {
-                            t!("social.invite_to_your_shared_world").to_owned()
-                        }
-                    };
-                    if widgets::button(ui, p, None, t!("social.invite"), false)
-                        .on_hover_text(tip)
+                if let Some((label, enabled, hint)) = self.friends.invites.button(f) {
+                    let tip = hint.unwrap_or_else(|| match &invite_to {
+                        Some(InviteTo::Server(s)) => tf!("social.invite_to", s = s),
+                        _ => t!("social.invite_to_your_shared_world").to_owned(),
+                    });
+                    if ui
+                        .add_enabled_ui(enabled, |ui| widgets::button(ui, p, None, label, false))
+                        .inner
+                        .on_disabled_hover_text(&tip)
+                        .on_hover_text(&tip)
                         .clicked()
                     {
-                        act = Some(FriendAction::Invite(f.id.clone(), to));
+                        self.invite_friend(f);
                     }
                 }
                 if f.online
@@ -686,6 +814,72 @@ impl ArcticApp {
         }
     }
 
+    fn invite_friend(&mut self, friend: &Friend) {
+        let target = self.invite_target();
+        match self.friends.invites.begin(friend, target) {
+            Some(InviteStep::Send(to)) => self.send_friend_invite(friend.id.clone(), to),
+            Some(InviteStep::StartSharing) => {
+                if self.together.session != super::together::Session::Starting {
+                    self.start_hosting();
+                }
+                self.advance_friend_invites();
+            }
+            None => {}
+        }
+    }
+
+    fn send_friend_invite(&self, friend: String, to: InviteTo) {
+        if let Some(account) = self.accounts.active().cloned() {
+            self.tasks
+                .friends_action(account, FriendAction::Invite(friend, to));
+        }
+    }
+
+    fn advance_friend_invites(&mut self) {
+        let target = self.invite_target();
+        let starting = self.together.session == super::together::Session::Starting;
+        let (send, failed) = self.friends.invites.advance(target, starting);
+        for (friend, to) in send {
+            self.send_friend_invite(friend, to);
+        }
+        if failed {
+            self.together.invite_sharing_failed();
+            self.toasts.push(
+                Kind::Error,
+                t!("social.invite_not_sent"),
+                t!("social.sharing_failed"),
+            );
+        }
+    }
+
+    pub(crate) fn on_friend_invited(
+        &mut self,
+        account: String,
+        friend: String,
+        to: InviteTo,
+        result: Outcome<String>,
+    ) {
+        if self.accounts.active().map(|a| &a.id) != Some(&account) {
+            return;
+        }
+        if let Some(error) = self.friends.invites.complete(&friend, &to, &result) {
+            self.toasts
+                .push(Kind::Error, t!("social.invite_not_sent"), error);
+        }
+    }
+
+    pub(crate) fn join_friend_invite(&mut self, kind: &str, target: &str, friend: Option<&str>) {
+        match kind {
+            "together" => {
+                self.together.code_input = target.to_owned();
+                self.together.join_friend = friend.map(str::to_owned);
+                self.start_joining();
+            }
+            "server" => self.launch_into(QuickPlay::Server(target.to_owned())),
+            _ => {}
+        }
+    }
+
     /// Where friends can be invited: the world you're sharing, or the
     /// server your running game joined.
     fn invite_target(&self) -> Option<InviteTo> {
@@ -701,14 +895,30 @@ impl ArcticApp {
     }
 
     pub(crate) fn friends_overview(&self) -> Option<&Overview> {
+        if self
+            .friends
+            .generation
+            .as_ref()
+            .is_none_or(|generation| !generation.is_current())
+            || !self.accounts.active().is_some_and(|active| {
+                self.friends.account.as_ref().is_some_and(|(id, arctic)| {
+                    active.id == *id && active.arctic == *arctic && active.on_arctic()
+                })
+            })
+        {
+            return None;
+        }
         match &self.friends.view {
             Some(Ok((_, o))) => Some(o),
             _ => None,
         }
     }
 
-    pub(crate) fn on_friends(&mut self, result: Outcome<FriendsView>) {
-        self.friends.loading = false;
+    pub(crate) fn on_friends(&mut self, request: Option<Request>, result: Outcome<FriendsView>) {
+        if self.friends.loading != request {
+            return;
+        }
+        self.friends.loading = None;
         if let Ok((profile, _)) = &result {
             // The next game start tells the Arctic Client whether to say
             // which server it's on.
@@ -734,7 +944,7 @@ impl ArcticApp {
                 self.toasts.push_with_action(
                     Kind::Info,
                     tf!("social.invited_you", name = invite.from.name),
-                    format!("to {what}"),
+                    tf!("social.invite_destination", what = what),
                     Some(ToastAction::OpenFriends),
                 );
             }
@@ -749,5 +959,125 @@ impl ArcticApp {
             Ok(msg) => self.toasts.push(Kind::Success, msg, ""),
             Err(e) => self.toasts.push(Kind::Error, t!("social.friends"), e),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn friend(online: bool, takes_invites: bool) -> Friend {
+        Friend {
+            id: "friend".into(),
+            name: "Alex".into(),
+            accounts: vec![],
+            online,
+            in_game: false,
+            server: None,
+            takes_invites,
+            verified: false,
+            unread: 0,
+        }
+    }
+
+    #[test]
+    fn invite_button_online_privacy_and_offline() {
+        let mut flow = InviteFlow::default();
+        assert_eq!(
+            flow.button(&friend(true, true)),
+            Some((t!("social.invite"), true, None))
+        );
+        assert_eq!(
+            flow.button(&friend(true, false)),
+            Some((
+                t!("social.invite"),
+                false,
+                Some(tf!("social.invites_turned_off", name = "Alex"))
+            ))
+        );
+        assert!(flow.button(&friend(false, true)).is_none());
+        assert!(flow.begin(&friend(false, true), None).is_none());
+        assert!(flow.begin(&friend(true, false), None).is_none());
+    }
+
+    #[test]
+    fn already_sharing_or_on_server_sends_without_starting() {
+        for target in [
+            InviteTo::Together("code".into()),
+            InviteTo::Server("example.org".into()),
+        ] {
+            let mut flow = InviteFlow::default();
+            let f = friend(true, true);
+            assert_eq!(
+                flow.begin(&f, Some(target.clone())),
+                Some(InviteStep::Send(target.clone()))
+            );
+            assert_eq!(flow.button(&f).unwrap().0, t!("social.sending_invite"));
+            assert!(!flow.button(&f).unwrap().1);
+            assert!(flow.begin(&f, Some(target.clone())).is_none());
+            flow.complete(&f.id, &target, &Ok(String::new()));
+            assert_eq!(flow.button(&f).unwrap().0, t!("social.invited"));
+            assert!(!flow.button(&f).unwrap().1);
+            flow.advance(None, false);
+            assert!(flow.button(&f).unwrap().1);
+        }
+    }
+
+    #[test]
+    fn sent_feedback_expires_so_a_friend_can_be_invited_again() {
+        let mut flow = InviteFlow::default();
+        let f = friend(true, true);
+        let to = InviteTo::Server("example.org".into());
+        flow.0.insert(
+            f.id.clone(),
+            InviteProgress::Sent(to.clone(), Instant::now() - INVITE_FEEDBACK),
+        );
+        flow.advance(Some(to.clone()), false);
+        assert_eq!(flow.begin(&f, Some(to.clone())), Some(InviteStep::Send(to)));
+    }
+
+    #[test]
+    fn one_click_starts_then_sends_once_when_code_is_ready() {
+        let mut flow = InviteFlow::default();
+        let f = friend(true, true);
+        assert_eq!(flow.begin(&f, None), Some(InviteStep::StartSharing));
+        assert_eq!(flow.button(&f).unwrap().0, t!("social.starting"));
+        assert!(!flow.button(&f).unwrap().1);
+        assert!(flow.begin(&f, None).is_none());
+        assert_eq!(flow.advance(None, true), (vec![], false));
+        assert_eq!(
+            flow.advance(Some(InviteTo::Server("new.example.org".into())), true),
+            (vec![], false)
+        );
+        let to = InviteTo::Together("ready-code".into());
+        assert_eq!(
+            flow.advance(Some(to.clone()), false),
+            (vec![(f.id.clone(), to.clone())], false)
+        );
+        assert_eq!(flow.advance(Some(to.clone()), false), (vec![], false));
+        flow.complete(&f.id, &to, &Ok(String::new()));
+        assert_eq!(flow.button(&f).unwrap().0, t!("social.invited"));
+    }
+
+    #[test]
+    fn failed_start_and_failed_send_allow_retry_without_late_invites() {
+        let mut flow = InviteFlow::default();
+        let f = friend(true, true);
+        flow.begin(&f, None);
+        assert_eq!(flow.advance(None, false), (vec![], true));
+        let to = InviteTo::Together("late-code".into());
+        assert_eq!(flow.advance(Some(to.clone()), false), (vec![], false));
+        assert!(flow.button(&f).unwrap().1);
+        flow.begin(&f, Some(to.clone()));
+        flow.complete(
+            &f.id,
+            &InviteTo::Together("old-code".into()),
+            &Ok(String::new()),
+        );
+        assert_eq!(flow.button(&f).unwrap().0, t!("social.sending_invite"));
+        let error = flow.complete(&f.id, &to, &Err("http 403: invites_disabled".into()));
+        assert_eq!(error, Some(t!("social.invite_send_failed")));
+        assert!(!error.unwrap().contains("403"));
+        assert!(flow.button(&f).unwrap().1);
     }
 }

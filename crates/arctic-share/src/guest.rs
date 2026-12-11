@@ -52,6 +52,7 @@ async fn session(
             );
         }
     };
+    let path_log = tokio::spawn(crate::paths::watch("guest", conn.clone()));
     let motd = world_name(&conn).await;
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0))
         .await
@@ -64,6 +65,7 @@ async fn session(
     let announcer = tokio::spawn(announce(format!("{motd}{GUEST_SUFFIX}"), port));
     let result = serve(&conn, &listener, stop).await;
     announcer.abort();
+    path_log.abort();
     conn.close(0u32.into(), b"bye");
     endpoint.close().await;
     result

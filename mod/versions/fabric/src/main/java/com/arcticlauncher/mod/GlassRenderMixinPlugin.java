@@ -6,8 +6,8 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 import org.apache.logging.log4j.LogManager;
-import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AnnotationNode;
@@ -22,19 +22,34 @@ import org.spongepowered.asm.service.IClassBytecodeProvider;
 import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.util.Annotations;
 
-/** Check the two connected-glass hooks together before Mixin applies either one. */
+/** Check the two connected-glass hooks together before Mixin applies either one; skip boat rotation next to BoatView360. */
 public final class GlassRenderMixinPlugin implements IMixinConfigPlugin {
 	private final AtomicBoolean warned = new AtomicBoolean();
+	private final AtomicBoolean boatWarned = new AtomicBoolean();
+
+	/**
+	 * BoatView360 has a required @Redirect on the same boat clamp call. Mixin lets only one redirect
+	 * take a call, so with it installed Arctic's boat rotation steps aside (BoatView360 does the job).
+	 */
+	static boolean skipsBoatRotation(String mixinClassName, Predicate<String> modLoaded) {
+		return mixinClassName.equals("com.arcticlauncher.mod.mixin.BoatRotationMixin") && modLoaded.test("boatview360");
+	}
 
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+		if (skipsBoatRotation(mixinClassName, Mods::loaded)) {
+			if (boatWarned.compareAndSet(false, true)) {
+				LogManager.getLogger("Arctic").info("BoatView360 is installed: leaving boat rotation to it");
+			}
+			return false;
+		}
 		if (!mixinClassName.equals("com.arcticlauncher.mod.mixin.GlassRenderMixin")) return true;
 		try {
 			IClassBytecodeProvider provider = MixinService.getService().getBytecodeProvider();
 			// Read the compiled selectors and callback types in the runtime namespace.
 			// This also checks the remapped jar used by the launcher.
-			ClassNode hooks = provider.getClassNode(mixinClassName, false, ClassReader.SKIP_CODE);
-			ClassNode target = provider.getClassNode(targetClassName, false, ClassReader.SKIP_CODE);
+			ClassNode hooks = provider.getClassNode(mixinClassName, false);
+			ClassNode target = provider.getClassNode(targetClassName, false);
 			if (matches(hooks, target)) return true;
 		} catch (ClassNotFoundException | IOException | RuntimeException | LinkageError ignored) {
 			// The vanilla renderer can run without these cosmetic hooks.

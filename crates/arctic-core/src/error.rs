@@ -37,6 +37,25 @@ pub enum Error {
     #[error("authentication failed: {0}")]
     Auth(String),
 
+    /// The Microsoft login is dead (refresh token refused): only a new sign-in fixes it.
+    #[error("your Microsoft login expired, sign in again")]
+    ReauthRequired,
+
+    #[error("the Arctic account session has ended")]
+    ArcticSignedOut,
+
+    #[error("that name is already in another Arctic account")]
+    ArcticNameOwned,
+
+    #[error("the Arctic account has reached its name limit")]
+    ArcticNameLimit,
+
+    #[error("{0}")]
+    ArcticRequestTransient(String),
+
+    #[error("the Arctic server refused to remove this name")]
+    ArcticRemovalRefused,
+
     #[error("{0}")]
     NotConfigured(String),
 
@@ -92,6 +111,11 @@ impl Error {
         ]
         .iter()
         .any(|marker| message.contains(marker))
+    }
+
+    /// True when the Microsoft login can't be refreshed any more and the player must sign in again.
+    pub fn is_reauth_required(&self) -> bool {
+        matches!(self, Self::ReauthRequired)
     }
 
     /// Display text plus every `source()` that it does not already end with.

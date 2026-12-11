@@ -3,6 +3,7 @@ package com.arcticlauncher.mod.mixin;
 import com.arcticlauncher.client.ctm.GlassTiles;
 import com.arcticlauncher.mod.GlassCtm;
 import com.arcticlauncher.mod.GlassImages;
+import com.arcticlauncher.mod.GlassResources;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.resources.Identifier;
@@ -23,10 +24,10 @@ abstract class GlassOldAtlasMixin {
 	//#if MC >= 1.14
 	@Inject(method = "getLoadedSprites", at = @At("RETURN"))
 	private void arctic$bind(CallbackInfoReturnable<java.util.List<TextureAtlasSprite>> cir) {
+		if (!arctic$blocks()) return;
 		java.util.Map<Identifier, TextureAtlasSprite> sprites = new java.util.HashMap<>();
-		boolean glass = false;
-		for (TextureAtlasSprite sprite : cir.getReturnValue()) { sprites.put(sprite.getName(), sprite); glass |= GlassTiles.glass(sprite.getName().toString()); }
-		if (glass) GlassCtm.bind(sprites);
+		for (TextureAtlasSprite sprite : cir.getReturnValue()) sprites.put(sprite.getName(), sprite);
+		GlassCtm.bind(sprites);
 	}
 	//#endif
 	//#if MC >= 1.15
@@ -39,7 +40,7 @@ abstract class GlassOldAtlasMixin {
 	//#endif
 	//#if MC >= 1.14
 	@Inject(method = "prepareToStitch", at = @At("HEAD"))
-	private void arctic$packs(CallbackInfoReturnable<?> cir, @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) net.minecraft.server.packs.resources.ResourceManager manager) { if (arctic$blocks()) com.arcticlauncher.mod.GlassResources.reload(manager); }
+	private void arctic$packs(CallbackInfoReturnable<?> cir, @com.llamalad7.mixinextras.sugar.Local(argsOnly = true) net.minecraft.server.packs.resources.ResourceManager manager) { if (arctic$blocks()) GlassResources.reload(manager); }
 	//#endif
 	@ModifyVariable(method = "getResourceLocation", at = @At("HEAD"), argsOnly = true)
 	private Identifier arctic$source(Identifier name) { return GlassImages.id(GlassTiles.original(name.toString())); }
@@ -51,9 +52,9 @@ abstract class GlassOldAtlasMixin {
 	private java.util.stream.Stream<Identifier> arctic$register(java.util.stream.Stream<Identifier> original) {
 		if (!GlassCtm.available() || !arctic$blocks()) return original;
 		return original.flatMap(name -> {
-			if (!GlassTiles.glass(name.toString())) return java.util.stream.Stream.of(name);
 			return java.util.stream.Stream.concat(java.util.stream.Stream.of(name),
-				java.util.stream.IntStream.range(0, GlassCtm.tileCount()).mapToObj(i -> GlassImages.id(GlassTiles.variant(name.toString(), i))));
+				GlassResources.packs.atlasTiles(name.toString(), GlassCtm.tileCount())
+						.mapToObj(i -> GlassImages.id(GlassTiles.variant(name.toString(), i))));
 		});
 	}
 	//#else
@@ -66,8 +67,8 @@ abstract class GlassOldAtlasMixin {
 			java.util.List<Identifier> names = new java.util.ArrayList<>();
 			for (Identifier name : original) {
 				names.add(name);
-				if (!GlassTiles.glass(name.toString())) continue;
-				for (int i = 0; i < GlassCtm.tileCount(); i++) names.add(GlassImages.id(GlassTiles.variant(name.toString(), i)));
+				GlassResources.packs.atlasTiles(name.toString(), GlassCtm.tileCount())
+						.forEach(i -> names.add(GlassImages.id(GlassTiles.variant(name.toString(), i))));
 			}
 			return names.iterator();
 		};
@@ -77,11 +78,11 @@ abstract class GlassOldAtlasMixin {
 	@Shadow @Final private Set<Identifier> sprites;
 	@Inject(method = "reload", at = @At("HEAD"))
 	private void arctic$tiles(net.minecraft.server.packs.resources.ResourceManager manager, CallbackInfo ci) {
-		com.arcticlauncher.mod.GlassResources.reload(manager);
+		GlassResources.reload(manager);
 		if (!GlassCtm.available()) return;
 		for (Identifier name : new ArrayList<>(sprites)) {
-			if (!GlassTiles.glass(name.toString())) continue;
-			for (int i = 0; i < GlassCtm.tileCount(); i++) sprites.add(GlassImages.id(GlassTiles.variant(name.toString(), i)));
+			GlassResources.packs.atlasTiles(name.toString(), GlassCtm.tileCount())
+					.forEach(i -> sprites.add(GlassImages.id(GlassTiles.variant(name.toString(), i))));
 		}
 	}
 	//#endif

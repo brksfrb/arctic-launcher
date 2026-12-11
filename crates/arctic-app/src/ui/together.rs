@@ -24,6 +24,8 @@ pub enum Session {
     Joined {
         motd: String,
         port: u16,
+        /// The friend whose invite was accepted, when it came from one.
+        friend: Option<String>,
     },
 }
 
@@ -35,11 +37,19 @@ pub struct TogetherUi {
     current: SessionId,
     pub session: Session,
     pub(crate) code_input: String,
+    /// Friend of the join in progress, kept for the joined state.
+    joining_friend: Option<String>,
+    /// Who the next join is with (set when the code came from a friend's invite).
+    pub(crate) join_friend: Option<String>,
     port_input: String,
     error: Option<String>,
 }
 
 impl TogetherUi {
+    pub(crate) fn invite_sharing_failed(&mut self) {
+        self.error = Some(t!("social.sharing_failed").into());
+    }
+
     /// The invite code while hosting.
     pub(crate) fn hosting_code(&self) -> Option<String> {
         match &self.session {
@@ -60,8 +70,7 @@ impl ArcticApp {
             }
             Some(TogetherRequest::Join(code)) => {
                 self.stop_together();
-                self.together.code_input = code;
-                self.start_joining();
+                self.join_friend_invite("together", &code, None);
             }
             Some(TogetherRequest::Stop) => self.stop_together(),
             _ => {}
@@ -218,7 +227,7 @@ impl ArcticApp {
         let p = self.palette();
         card_title(ui, p, t!("social.join_a_friend"));
         match self.together.session.clone() {
-            Session::Joined { motd, port } => {
+            Session::Joined { motd, port, .. } => {
                 ui.label(
                     RichText::new(tf!("social.connected_to", motd = motd))
                         .strong()
@@ -244,7 +253,9 @@ impl ArcticApp {
                 });
                 ui.add_space(8.0);
                 crate::widgets::row(ui, |ui| {
-                    let idle = !self.runs.instance_active(&self.selected_instance().id);
+                    let idle = !self
+                        .runs
+                        .instance_active(&self.dirs, &self.selected_instance().id);
                     let play = ui
                         .add_enabled_ui(idle, |ui| {
                             widgets::button(
@@ -359,6 +370,7 @@ impl ArcticApp {
 
     pub(crate) fn start_joining(&mut self) {
         let code = self.together.code_input.trim().to_owned();
+        self.together.joining_friend = self.together.join_friend.take();
         self.together.error = None;
         let Some(service) = self.share_service() else {
             return;
@@ -408,7 +420,8 @@ impl ArcticApp {
                 }
             }
             ShareEvent::Joined { motd, port } => {
-                t.session = Session::Joined { motd, port };
+                let friend = t.joining_friend.take();
+                t.session = Session::Joined { motd, port, friend };
                 self.toasts.push(
                     Kind::Success,
                     t!("social.connected"),
@@ -442,8 +455,8 @@ fn together_status_json(t: &TogetherUi) -> String {
             "world": world.as_ref().map(|w| w.motd.clone()),
         }),
         Session::Joining => serde_json::json!({"state": "joining"}),
-        Session::Joined { motd, port } => {
-            serde_json::json!({"state": "joined", "motd": motd, "port": port})
+        Session::Joined { motd, port, friend } => {
+            serde_json::json!({"state": "joined", "motd": motd, "port": port, "friend": friend})
         }
     };
     if let Some(e) = &t.error {
@@ -463,5 +476,47 @@ fn steps(ui: &mut egui::Ui, p: &Palette, lines: &[&str]) {
             ui.label(RichText::new(format!("{}.", i + 1)).color(p.accent));
             ui.label(RichText::new(*line).color(p.text));
         });
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+
+    #[test]
+    fn joined_status_names_the_friend_and_port() {
+        let t = TogetherUi {
+            session: Session::Joined {
+                motd: "Cave".into(),
+                port: 25067,
+                friend: Some("Alex".into()),
+            },
+            ..Default::default()
+        };
+        let v: serde_json::Value = serde_json::from_str(&together_status_json(&t)).unwrap();
+        assert_eq!(v["state"], "joined");
+        assert_eq!(v["port"], 25067);
+        assert_eq!(v["friend"], "Alex");
+        let idle = serde_json::from_str::<serde_json::Value>(&together_status_json(
+            &TogetherUi::default(),
+        ))
+        .unwrap();
+        assert_eq!(idle["state"], "idle");
+    }
+}
+
+#[cfg(test)]
+mod invite_tests {
+    use super::*;
+
+    #[test]
+    fn invite_start_failure_replaces_diagnostics_with_plain_words() {
+        let mut together = TogetherUi {
+            error: Some("network error: os error 101".into()),
+            ..TogetherUi::default()
+        };
+        together.invite_sharing_failed();
+        assert_eq!(together.error.as_deref(), Some(t!("social.sharing_failed")));
+        assert!(!together.error.unwrap().contains("101"));
     }
 }

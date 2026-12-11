@@ -266,23 +266,32 @@ pub fn set_look(base: &str, token: &str, look: &NewLook) -> Result<Look> {
     Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
 }
 
-pub(crate) fn server_error(resp: &mut ureq::http::Response<ureq::Body>, status: u16) -> String {
-    #[derive(Deserialize)]
-    struct Body {
-        error: String,
-    }
-    let detail = resp
-        .body_mut()
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct ServerError {
+    error: String,
+    #[cfg(any(feature = "offline-accounts", test))]
+    code: String,
+}
+
+fn read_server_error(resp: &mut ureq::http::Response<ureq::Body>) -> ServerError {
+    resp.body_mut()
         .with_config()
         .limit(64 * 1024)
-        .read_json::<Body>()
-        .map(|b| b.error)
-        .unwrap_or_default();
+        .read_json()
+        .unwrap_or_default()
+}
+
+fn server_error_text(status: u16, detail: String) -> String {
     match (status, detail.is_empty()) {
         (_, false) => format!("Arctic: {detail}"),
         (429, true) => "Too many changes at once. Wait a minute and try again.".into(),
         _ => format!("The Arctic server returned {status}."),
     }
+}
+
+pub(crate) fn server_error(resp: &mut ureq::http::Response<ureq::Body>, status: u16) -> String {
+    server_error_text(status, read_server_error(resp).error)
 }
 
 // ---- Gallery ------------------------------------------------------------
@@ -957,7 +966,8 @@ fn held() -> std::sync::MutexGuard<'static, ()> {
 
 /// Sessions of this run, by server and account. Where the secret key file can't be written a token can't
 /// be saved, so the one just signed in is kept here and the next request doesn't sign in again.
-type Sessions = HashMap<(String, String), (String, u64)>;
+type SessionKey = (String, String, Option<[u8; 32]>);
+type Sessions = HashMap<SessionKey, (String, u64)>;
 
 fn sessions() -> std::sync::MutexGuard<'static, Sessions> {
     static SESSIONS: std::sync::OnceLock<std::sync::Mutex<Sessions>> = std::sync::OnceLock::new();
@@ -967,13 +977,20 @@ fn sessions() -> std::sync::MutexGuard<'static, Sessions> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// What a session is kept under: a name inside an Arctic account by its id there (two accounts can hold
+/// the same in-game name, which gives both the same offline UUID), every other account by its UUID.
+fn session_id(account: &Account) -> &str {
+    account.arctic.as_deref().unwrap_or(&account.uuid)
+}
+
 /// Throw away the session for `account` (the server refused it): the next [`token_for`] signs in again.
 pub fn forget_token(dirs: &DataDirs, base: &str, account: &Account) {
     let _held = held();
-    sessions().remove(&(base.to_owned(), account.uuid.clone()));
+    let id = session_id(account);
+    sessions().retain(|(server, cached_id, _), _| server != base || cached_id != id);
     let path = credentials_path(dirs);
     if let Ok(Some(mut creds)) = load_json::<Credentials>(&path)
-        && let Some(entry) = creds.accounts.get_mut(&account.uuid)
+        && let Some(entry) = creds.accounts.get_mut(session_id(account))
         && entry.token.is_some()
     {
         entry.token = None;
@@ -982,13 +999,41 @@ pub fn forget_token(dirs: &DataDirs, base: &str, account: &Account) {
             log::warn!("couldn't clear the refused session: {e}");
         }
     }
-    forget_failure(&format!("{base}|{}", account.uuid));
+    forget_failure(&format!("{base}|{}", session_id(account)));
+}
+
+/// Signed out of the Arctic account: throw away the cached sessions of its names (keyed by their
+/// ids there), in memory and in `cosmetics.json`. Keys and recovery codes stay.
+pub fn forget_arctic_tokens(dirs: &DataDirs, base: &str, ids: &[String]) {
+    let _held = held();
+    sessions().retain(|(server, id, _), _| server != base || !ids.contains(id));
+    let path = credentials_path(dirs);
+    if let Ok(Some(mut creds)) = load_json::<Credentials>(&path) {
+        // Like forget_token: the session goes, the key and recovery code (which claim the name) stay.
+        let mut changed = false;
+        for (id, entry) in creds.accounts.iter_mut() {
+            if entry.server == base
+                && ids.contains(id)
+                && (entry.token.is_some() || entry.expires != 0)
+            {
+                entry.token = None;
+                entry.expires = 0;
+                changed = true;
+            }
+        }
+        if changed && let Err(e) = save_json(&path, &creds) {
+            log::warn!("couldn't clear the signed-out sessions: {e}");
+        }
+    }
+    for id in ids {
+        forget_failure(&format!("{base}|{id}"));
+    }
 }
 
 /// The server refused the session itself (not the request).
 pub fn refused(error: &Error) -> bool {
     match error {
-        Error::Auth(_) => true,
+        Error::Auth(_) | Error::ArcticSignedOut => true,
         Error::Http(text) => text.contains("status: 401") || text.contains("status: 403"),
         _ => false,
     }
@@ -1025,12 +1070,31 @@ pub fn with_session<T>(
 
 /// A session token for `account`, reusing a stored one while it's valid.
 pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<String> {
+    if !account.on_arctic() {
+        return Err(Error::Other(GUEST.into()));
+    }
     let _held = held();
-    let who = format!("{base}|{}", account.uuid);
+    #[cfg(any(feature = "offline-accounts", test))]
+    if !account.is_microsoft()
+        && account.arctic.is_none()
+        && crate::arctic_account::legacy_name_moved(dirs, base, &account.uuid)
+    {
+        return Err(Error::Auth(
+            "this name has moved into an Arctic account".into(),
+        ));
+    }
+    let who = format!("{base}|{}", session_id(account));
     if let Some(message) = cooling_down(&who) {
         return Err(Error::Other(message));
     }
-    match token_for_locked(dirs, base, account) {
+    #[cfg(any(feature = "offline-accounts", test))]
+    let result = match &account.arctic {
+        Some(id) => identity_token_for_locked(dirs, base, id),
+        None => token_for_locked(dirs, base, account),
+    };
+    #[cfg(not(any(feature = "offline-accounts", test)))]
+    let result = token_for_locked(dirs, base, account);
+    match result {
         Ok(token) => {
             forget_failure(&who);
             Ok(token)
@@ -1041,6 +1105,34 @@ pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<Strin
         }
     }
 }
+
+#[cfg(any(feature = "offline-accounts", test))]
+fn identity_token_for_locked(dirs: &DataDirs, base: &str, id: &str) -> Result<String> {
+    use crate::arctic_account::{identity_bearer, identity_session};
+    use sha2::{Digest, Sha256};
+
+    let bearer = identity_bearer(dirs, base, id)?;
+    let key = (
+        base.to_owned(),
+        id.to_owned(),
+        Some(Sha256::digest(bearer.as_bytes()).into()),
+    );
+    if let Some((token, expires)) = sessions().get(&key)
+        && *expires > now_secs() + TOKEN_MARGIN_SECS
+    {
+        return Ok(token.clone());
+    }
+    let (token, expires) = identity_session(dirs, base, id, &bearer)?;
+    if *identity_bearer(dirs, base, id)? != *bearer {
+        return Err(Error::ArcticSignedOut);
+    }
+    sessions().insert(key, (token.clone(), expires));
+    Ok(token)
+}
+
+/// What a guest name gets instead of a session: it never signs in anywhere.
+pub const GUEST: &str =
+    "Guests have no cosmetics or friends. Create an Arctic account to get them.";
 
 /// How long a failed sign-in is not tried again, doubling with each failure in a row. The friends page
 /// and the token refresh ask every few seconds; a name that is refused stays refused, and asking every
@@ -1093,7 +1185,10 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
     if std::fs::read_to_string(&path).is_ok_and(|t| crate::secret::has_plain(&t, &["token"])) {
         save_json(&path, &creds)?;
     }
-    let entry = creds.accounts.entry(account.uuid.clone()).or_default();
+    let entry = creds
+        .accounts
+        .entry(session_id(account).to_owned())
+        .or_default();
     // An empty token is no token: where the secret key file can't be written (read-only or missing data
     // folder) a saved token reads back empty, and sending `Bearer ` gets a 401 on every look request.
     if let Some(token) = entry.token.as_ref().filter(|t| !t.is_empty())
@@ -1102,7 +1197,7 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
     {
         return Ok(token.clone());
     }
-    let session_key = (base.to_owned(), account.uuid.clone());
+    let session_key = (base.to_owned(), session_id(account).to_owned(), None);
     if let Some((token, expires)) = sessions().get(&session_key)
         && *expires > now_secs() + TOKEN_MARGIN_SECS
     {
@@ -1195,11 +1290,15 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
     };
     log::info!("Arctic sign-in for {} worked", account.username);
     sessions().insert(session_key, (session.token.clone(), session.expires));
-    let entry = creds.accounts.entry(account.uuid.clone()).or_default();
+    let entry = creds
+        .accounts
+        .entry(session_id(account).to_owned())
+        .or_default();
     entry.token = Some(session.token.clone());
     entry.expires = session.expires;
     entry.server = base.to_owned();
-    let needs_recovery = !account.is_microsoft() && entry.recovery.is_none();
+    let needs_recovery =
+        !account.is_microsoft() && account.arctic.is_none() && entry.recovery.is_none();
     save_json(&path, &creds)?;
     if needs_recovery {
         save_recovery_code_locked(dirs, base, account, &session.token);
@@ -1295,6 +1394,35 @@ fn other_keys(dirs: &DataDirs, uuid: &str, first: &str) -> Vec<String> {
 fn wrong_key(error: &Error) -> bool {
     let text = error.to_string();
     text.contains("used by another") || text.contains("invalid name or key")
+}
+
+/// Prove possession of a local offline identity for account adoption. Only the saved keys
+/// go to the server. An unclaimed identity can accept its first key, but this path cannot
+/// reclaim an enrolled device, redeem a recovery code, or substitute a different identity.
+#[cfg(feature = "offline-accounts")]
+pub(crate) fn offline_claim_proof(
+    dirs: &DataDirs,
+    base: &str,
+    account: &Account,
+) -> Result<String> {
+    if account.is_microsoft() || account.arctic.is_some() {
+        return Err(Error::Other("expected a local offline name".into()));
+    }
+    if crate::arctic_account::legacy_name_moved(dirs, base, &account.uuid) {
+        return Err(Error::ArcticNameOwned);
+    }
+    let keys = {
+        let _held = held();
+        let path = credentials_path(dirs);
+        let mut creds: Credentials = load_json(&path)?.unwrap_or_default();
+        let entry = creds.accounts.entry(account.uuid.clone()).or_default();
+        let key = usable_key(dirs, &account.uuid, &account.username, entry)?;
+        save_json(&path, &creds)?;
+        let mut keys = other_keys(dirs, &account.uuid, &key);
+        keys.insert(0, key);
+        keys
+    };
+    sign_in_with_keys(base, &account.username, &keys, None).map(|(session, _)| session.token)
 }
 
 /// Keep the profile's recovery code on this PC, made now when the profile has none (a code the player
@@ -1532,7 +1660,15 @@ fn sign_in_offline_with(base: &str, name: &str, key: &str, hint: Option<&str>) -
         .send_json(serde_json::json!({ "name": name, "key": key }))?;
     let status = resp.status().as_u16();
     if !(200..300).contains(&status) {
-        return Err(Error::Other(server_error(&mut resp, status)));
+        let refusal = read_server_error(&mut resp);
+        if status == 403 && refusal.code == "in_account" {
+            return Err(Error::ArcticNameOwned);
+        }
+        let message = server_error_text(status, refusal.error);
+        return Err(match status {
+            408 | 429 | 500..=599 => Error::ArcticRequestTransient(message),
+            _ => Error::Other(message),
+        });
     }
     Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
 }
@@ -1557,6 +1693,9 @@ pub struct ModSession<'a> {
     pub replay: Option<serde_json::Value>,
     /// The language picked in the launcher ("tr"), or "" to follow the game's own.
     pub language: &'a str,
+    /// The title screen's panorama picked in the launcher (`None`: the bundled panorama) and when (Unix
+    /// seconds); left out when it was never picked there (0).
+    pub title_panorama: (Option<&'a Path>, u64),
 }
 
 /// Write the session file for the Arctic mod in `game_dir`.
@@ -1574,6 +1713,7 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
         duel,
         replay,
         language,
+        title_panorama,
     } = session;
     let path = game_dir.join("config").join("arctic-session.json");
     let contents = serde_json::json!({
@@ -1602,8 +1742,39 @@ pub fn write_mod_session(game_dir: &Path, session: &ModSession) -> Result<()> {
         "duel": duel,
         "replay": replay,
         "language": language,
+        "title_panorama": match title_panorama {
+            (_, 0) => serde_json::Value::Null,
+            (dir, set) => serde_json::json!({
+                "dir": dir.map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+                "set": set,
+            }),
+        },
     });
     write_private(&path, &serde_json::to_vec_pretty(&contents)?)
+}
+
+/// Name of the file the agent reads its Arctic sign-in from (in the game's `config` folder).
+pub const AGENT_SESSION_FILE: &str = "arctic-agent-session.json";
+
+/// Contents of the agent's session file: the Arctic server and the sign-in token for it.
+fn agent_session_json(base: &str, token: &str) -> serde_json::Value {
+    serde_json::json!({ "url": base, "token": token })
+}
+
+/// Write the sign-in for ArcticAgent (a game without the Arctic Client) into `game_dir`: it lets the agent
+/// tell Arctic this player is on Arctic, which is what makes the badge show. The agent deletes the file once
+/// it has read it; like the Arctic Client's session file it is private to this user.
+pub fn write_agent_session(game_dir: &Path, base: &str, token: &str) -> Result<()> {
+    let path = game_dir.join("config").join(AGENT_SESSION_FILE);
+    write_private(
+        &path,
+        &serde_json::to_vec(&agent_session_json(base, token))?,
+    )
+}
+
+/// Remove a session file left by an earlier launch that never read it (the game never started the agent).
+pub fn clear_agent_session(game_dir: &Path) {
+    let _ = std::fs::remove_file(game_dir.join("config").join(AGENT_SESSION_FILE));
 }
 
 /// Write `bytes` to `path` for this user only (the session file holds the Arctic token, the proxy password
@@ -1707,6 +1878,90 @@ pub fn cape_frames(width: u32, height: u32) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn session_file_carries_the_title_panorama_only_once_picked() {
+        let dir = tempfile::tempdir().unwrap();
+        let proxy = crate::proxy::ProxySettings::default();
+        let write = |title_panorama| {
+            let session = super::ModSession {
+                base: "https://example.invalid",
+                token: None,
+                style: crate::settings::ClientStyle::default(),
+                fancy: false,
+                style_set: 0,
+                proxy: &proxy,
+                bridge: None,
+                minecraft_refresh_at: None,
+                share_server: false,
+                duel: None,
+                replay: None,
+                language: "",
+                title_panorama,
+            };
+            super::write_mod_session(dir.path(), &session).unwrap();
+            let file = dir.path().join("config").join("arctic-session.json");
+            serde_json::from_slice::<serde_json::Value>(&std::fs::read(file).unwrap()).unwrap()
+        };
+        assert!(write((None, 0))["title_panorama"].is_null());
+        let set = write((Some(std::path::Path::new("/g/screenshots/panoramas/a")), 42));
+        assert_eq!(set["title_panorama"]["dir"], "/g/screenshots/panoramas/a");
+        assert_eq!(set["title_panorama"]["set"], 42);
+        // A reset in the launcher: an empty folder, with its time, so the game drops its choice once.
+        let reset = write((None, 43));
+        assert_eq!(reset["title_panorama"]["dir"], "");
+        assert_eq!(reset["title_panorama"]["set"], 43);
+    }
+
+    #[test]
+    fn signing_out_of_arctic_keeps_the_name_key_and_recovery() {
+        let base = "https://example.invalid";
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path().join("data"));
+        let mut creds = Credentials::default();
+        creds.accounts.insert(
+            "id-1".into(),
+            Credential {
+                key: Some("ab".repeat(32)),
+                recovery: Some("abcd-efgh-ijkl-mnop".into()),
+                token: Some("tok".into()),
+                expires: 99,
+                server: base.into(),
+            },
+        );
+        save_json(&credentials_path(&dirs), &creds).unwrap();
+        forget_arctic_tokens(&dirs, base, &["id-1".to_owned()]);
+        let back: Credentials = load_json(&credentials_path(&dirs)).unwrap().unwrap();
+        let entry = &back.accounts["id-1"];
+        assert_eq!(entry.token, None);
+        assert_eq!(entry.expires, 0);
+        assert_eq!(entry.key.as_deref(), Some("ab".repeat(32).as_str()));
+        assert_eq!(entry.recovery.as_deref(), Some("abcd-efgh-ijkl-mnop"));
+    }
+
+    #[test]
+    fn the_agents_sign_in_is_written_privately_and_cleared() {
+        let game = tempfile::tempdir().unwrap();
+        super::write_agent_session(game.path(), "https://cosmetics.example", "tok-123456789")
+            .unwrap();
+        let path = game.path().join("config").join(super::AGENT_SESSION_FILE);
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(json["url"], "https://cosmetics.example");
+        assert_eq!(json["token"], "tok-123456789");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o077,
+                0
+            );
+        }
+        super::clear_agent_session(game.path());
+        assert!(!path.exists());
+        // Nothing to clear is fine.
+        super::clear_agent_session(game.path());
+    }
+
     #[test]
     fn an_empty_log_is_never_sent() {
         for log in ["", "  \n\t\n"] {
@@ -1955,6 +2210,23 @@ mod tests {
                 (keys[2].clone(), true)
             ]
         );
+    }
+
+    #[test]
+    #[cfg(feature = "offline-accounts")]
+    fn automatic_claim_never_reclaims_a_name_even_from_an_enrolled_pc() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let local = crate::auth::offline::guest("Alex").unwrap();
+        let held_key = "ff".repeat(32);
+        let server = key_server(&held_key, true);
+
+        assert!(offline_claim_proof(&dirs, &server.base, &local).is_err());
+        assert_eq!(*server.reclaims.lock().unwrap(), 0);
+        assert!(*server.stored.lock().unwrap() == held_key);
+        let requests = server.requests.lock().unwrap();
+        assert!(!requests.is_empty());
+        assert!(requests.iter().all(|(_, has_device)| !has_device));
     }
 
     #[test]

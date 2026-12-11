@@ -152,10 +152,14 @@ struct Rule {
     explain: fn(&regex::Captures, &str) -> Diagnosis,
 }
 
+pub const COOKIE_REQUEST_TITLE: &str = "The server runs a different Minecraft version";
+pub const COOKIE_REQUEST_DETAIL: &str = "The server sent a packet this Minecraft version can't read (cookie_request), which usually means it runs a different version. Pick the server's Minecraft version in the launcher and join again.";
+
 const OUT_OF_MEMORY: &str = r"java\.lang\.OutOfMemoryError";
 const LINKAGE_ERROR: &str = r"java\.lang\.(NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|ClassNotFoundException|AbstractMethodError)";
 
-/// Checked in order: the most specific causes first.
+/// Checked in order: the most specific causes first. `collect` and `fabric_missing_dependencies` rely on
+/// the missing-dependency rule being the first.
 const RULES: &[Rule] = &[
     Rule {
         // Fabric: "- Mod 'Sodium Extra' (sodium-extra) 0.5 requires any version of fabric-api, which is missing!"
@@ -172,6 +176,12 @@ const RULES: &[Rule] = &[
                 missing,
             )
         },
+    },
+    Rule {
+        // A 1.20.5+ client reads a server login packet it has no decoder for: the server runs another version.
+        // "io.netty.handler.codec.DecoderException: Failed to decode packet 'clientbound/minecraft:cookie_request'"
+        pattern: r"Failed to decode packet 'clientbound/minecraft:cookie_request'",
+        explain: |_, _| Diagnosis::new(COOKIE_REQUEST_TITLE, COOKIE_REQUEST_DETAIL, Vec::new()),
     },
     Rule {
         // JVM entry points: this fails before the loader can report an uncaught exception.
@@ -2697,6 +2707,57 @@ pub(crate) fn runtime_native_error(line: &str) -> Option<regex::Match<'_>> {
     library.captures(line)?.name("runtime")
 }
 
+/// The launch's own lines about the Java it ran: the executable (the named copy or the
+/// runtime's own) and its build identity. Nothing else of the command line (it has the token).
+fn java_runtime_lines(log: &str) -> String {
+    log.lines()
+        .filter(|line| {
+            line.contains("[Arctic diagnostics] runtime release:")
+                || (line.contains("[Arctic diagnostics] cwd=") && line.contains("Java executable="))
+        })
+        .take(4)
+        .map(|line| head_of(line.trim(), 2048))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Title of the diagnosis for a runtime whose files are of two Java builds.
+pub const RUNTIME_MIXED_TITLE: &str =
+    "Java runtime is damaged (mixed versions), Arctic will reinstall it";
+
+/// A JDK's own native method that could not be linked, or the JIT saying a core method has no
+/// intrinsic: both mean the JVM library and the class library are of different Java builds.
+/// Native methods of mods, LWJGL, shaderc and so on are other classes, and errors about a library
+/// file (see [`runtime_native_error`]) are handled apart.
+pub(crate) fn runtime_mixed_error(line: &str) -> bool {
+    if line.contains("is annotated with @IntrinsicCandidate, but no compiler intrinsic is defined")
+    {
+        return true;
+    }
+    if !line.contains("UnsatisfiedLinkError") {
+        return false;
+    }
+    static METHOD: OnceLock<Regex> = OnceLock::new();
+    METHOD
+        .get_or_init(|| {
+            // UnsatisfiedLinkError: 'java.lang.Object java.lang.ref.Reference.get0()'
+            Regex::new(
+                r"UnsatisfiedLinkError:\s*'[\w.$\[\]]+\s+(?:java|javax|jdk|sun)\.[\w.$]+\.[\w$<>]+\([^)']*\)'",
+            )
+            .unwrap()
+        })
+        .is_match(line)
+}
+
+/// Arctic's launch line says whether the runtime was one it manages ("managed=true"; otherwise
+/// the player's own Java, which Arctic can't reinstall). A log without the line (an older one)
+/// or with "managed=false" is not taken as managed.
+fn runtime_managed(text: &str) -> bool {
+    text.lines()
+        .filter(|line| line.contains("[Arctic diagnostics] runtime release:"))
+        .any(|line| line.contains("managed=true"))
+}
+
 pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     if let Some(line) = text.lines().find(|line| {
         [
@@ -2715,6 +2776,18 @@ pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             Diagnosis::new(
                 "Java couldn't open the game folder",
                 "If your Arctic data folder is under /run/user/<uid>/doc/, it uses a temporary document portal. Move it to a regular folder in Settings → Storage.",
+                Vec::new(),
+            ),
+            head_of(line.trim(), 2048).to_owned(),
+        ));
+    }
+    if runtime_managed(text)
+        && let Some(line) = text.lines().find(|line| runtime_mixed_error(line))
+    {
+        return Some((
+            Diagnosis::new(
+                RUNTIME_MIXED_TITLE,
+                "Java's own files are of two different builds. Arctic reinstalls the runtime and rebuilds its copy the next time you play: press Play again.",
                 Vec::new(),
             ),
             head_of(line.trim(), 2048).to_owned(),
@@ -3798,6 +3871,12 @@ impl Report {
                 priority.push('\n');
             }
         }
+        let runtime_lines = java_runtime_lines(&all);
+        if !runtime_lines.is_empty() {
+            priority.push_str("\n---- Java runtime ----\n");
+            priority.push_str(&scrub(&runtime_lines, &own));
+            priority.push('\n');
+        }
         #[cfg(windows)]
         {
             priority.push_str("\n---- Windows ----\n");
@@ -4566,6 +4645,136 @@ fn tail_of(text: &str, max: usize) -> &str {
 /// The end of `text` (at most `max` bytes), with names and tokens taken out.
 pub fn scrubbed_tail(text: &str, max: usize) -> String {
     scrub(tail_of(text, max), &Own::this_pc())
+}
+
+/// How much of the start of a log goes along with it (the version, loader and mod list).
+pub const LOG_HEADER_MAX: usize = 4 * 1024;
+/// Lines kept as the header when the log has no mod list near its start.
+const LOG_HEADER_PLAIN_LINES: usize = 20;
+/// How far into the log a mod list is looked for.
+const LOG_HEADER_SEARCH_LINES: usize = 80;
+
+/// The start of a game log: everything up to and including Fabric's/Quilt's "Loading N mods:" list
+/// (so Minecraft version, loader and mods), or the first lines when there is no such list.
+/// Never more than [`LOG_HEADER_MAX`] bytes, and only whole lines unless the first line alone is longer.
+pub fn log_header(text: &str) -> &str {
+    let mut end = 0;
+    let mut in_list = false;
+    let mut found = None;
+    for (n, line) in text.split_inclusive('\n').enumerate() {
+        if n >= LOG_HEADER_SEARCH_LINES && !in_list {
+            break;
+        }
+        let trimmed = line.trim();
+        if in_list {
+            if trimmed.starts_with("- ") {
+                end += line.len();
+                continue;
+            }
+            found = Some(end);
+            break;
+        }
+        end += line.len();
+        if is_mod_list_title(trimmed) {
+            in_list = true;
+        }
+    }
+    if in_list && found.is_none() {
+        found = Some(end);
+    }
+    let end = found.unwrap_or_else(|| {
+        text.split_inclusive('\n')
+            .take(LOG_HEADER_PLAIN_LINES)
+            .map(str::len)
+            .sum()
+    });
+    let capped = head_of(&text[..end], LOG_HEADER_MAX);
+    if capped.len() == end {
+        return capped;
+    }
+    // Over the cap: keep whole lines (or, for one huge line, a cut).
+    match capped.rfind('\n') {
+        Some(i) => &capped[..=i],
+        None => capped,
+    }
+}
+
+/// "[main/INFO] (FabricLoader/GameProvider) Loading 52 mods:" (also "Loading 1 mod:").
+fn is_mod_list_title(line: &str) -> bool {
+    let Some(i) = line.rfind("Loading ") else {
+        return false;
+    };
+    let rest = &line[i + "Loading ".len()..];
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    digits > 0 && matches!(&rest[digits..], " mods:" | " mod:")
+}
+
+/// A log for staff or a suggestion: names and tokens taken out of the WHOLE text first, then, when it is
+/// longer than `max`, the header ([`log_header`]) + a "cut from the middle" line + the end. A log within `max`
+/// stays as it is.
+pub fn scrubbed_log_head_tail(text: &str, max: usize) -> String {
+    head_tail(&scrub(text, &Own::this_pc()), max)
+}
+
+fn head_tail(clean: &str, max: usize) -> String {
+    if clean.len() <= max {
+        return clean.to_owned();
+    }
+    let cut_marker =
+        |bytes: usize| format!("--- {} KB cut from the middle ---\n", bytes.div_ceil(1024));
+    let marker_budget = cut_marker(clean.len()).len();
+    let head = log_header(clean);
+    let head = if head.len() + marker_budget >= max {
+        ""
+    } else {
+        head
+    };
+    let mut tail = tail_of(clean, max.saturating_sub(head.len() + marker_budget));
+    let tail_start = clean.len() - tail.len();
+    if tail_start > 0
+        && clean.as_bytes()[tail_start - 1] != b'\n'
+        && let Some((_, rest)) = tail.split_once('\n')
+        && !rest.is_empty()
+    {
+        tail = rest;
+    }
+    if head.is_empty() {
+        return tail.to_owned();
+    }
+    let marker = cut_marker(clean.len() - head.len() - tail.len());
+    format!("{head}{marker}{tail}")
+}
+
+/// A run's in-memory log keeps only its last lines, so a long session loses the start of the game's output.
+/// When `text` lacks the header of the instance's `latest.log` (this run's, read from `game_dir`), that header
+/// is put in front of it with a line saying so. Without a fresh `latest.log` the text stays as it is.
+pub fn with_latest_log_header(text: &str, game_dir: &Path, started: SystemTime) -> String {
+    let path = game_dir.join("logs").join("latest.log");
+    let fresh = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|modified| modified >= started);
+    if !fresh {
+        return text.to_owned();
+    }
+    // Only the start of the file is needed: a log can be many MB.
+    let mut buf = Vec::new();
+    let read = std::fs::File::open(&path)
+        .and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, 64 * 1024), &mut buf));
+    if read.is_err() {
+        return text.to_owned();
+    }
+    let latest = String::from_utf8_lossy(&buf);
+    let header = log_header(&latest);
+    let Some(first) = header.lines().map(str::trim).find(|l| !l.is_empty()) else {
+        return text.to_owned();
+    };
+    if text.contains(first) {
+        return text.to_owned();
+    }
+    format!(
+        "{}\n--- Arctic: the start of this log was no longer in memory, the first lines of the instance's latest.log are above ---\n{text}",
+        header.trim_end()
+    )
 }
 
 /// How many lines of `latest.log` go along with a log that only has the launch line.
@@ -5747,6 +5956,66 @@ java.lang.UnsatisfiedLinkError: Failed to locate library: shaderc.dll\n\
         assert!(
             diagnose("[Arctic diagnostics] cwd=/tmp/platform encoding not initialized").is_none()
         );
+    }
+
+    #[test]
+    fn mixed_java_builds_are_a_damaged_runtime_that_arctic_reinstalls() {
+        let log = include_str!("../tests/fixtures/crash-919-mixed-runtime.log");
+        let (d, matched) = runtime_diagnosis(log).expect("diagnosis");
+        assert_eq!(d.title, RUNTIME_MIXED_TITLE);
+        assert!(
+            matched.contains("is annotated with @IntrinsicCandidate"),
+            "{matched}"
+        );
+        for line in [
+            "Exception in thread \"main\" java.lang.UnsatisfiedLinkError: 'java.lang.Object java.lang.ref.Reference.get0()'",
+            "java.lang.UnsatisfiedLinkError: 'void jdk.internal.misc.Unsafe.registerNatives()'",
+            "OpenJDK 64-Bit Server VM warning: Intrinsic method java.lang.Object.hashCode is annotated with @IntrinsicCandidate, but no compiler intrinsic is defined for the method",
+        ] {
+            assert!(runtime_mixed_error(line), "{line}");
+            // Only a runtime known to be Arctic's own is one it could reinstall.
+            assert!(runtime_diagnosis(line).is_none(), "{line}");
+            let managed = format!("[Arctic diagnostics] runtime release: managed=true; x\n{line}");
+            assert_eq!(
+                runtime_diagnosis(&managed).unwrap().0.title,
+                RUNTIME_MIXED_TITLE
+            );
+            assert_eq!(diagnose(&managed).unwrap().title, RUNTIME_MIXED_TITLE);
+        }
+        // Not a managed runtime: nothing Arctic could reinstall.
+        let own = log.replace("managed=true", "managed=false");
+        assert!(runtime_diagnosis(&own).is_none());
+    }
+
+    #[test]
+    fn unrelated_unsatisfied_link_errors_are_not_a_damaged_runtime() {
+        for line in [
+            "java.lang.UnsatisfiedLinkError: 'long org.lwjgl.system.JNI.callPPP(long, long)'",
+            "java.lang.UnsatisfiedLinkError: Failed to locate library: lwjgl_shaderc.dll",
+            "java.lang.UnsatisfiedLinkError: 'void com.example.mod.Native.init()'",
+            "java.lang.UnsatisfiedLinkError: no sodium in java.library.path",
+            "WARN: some method is annotated with @Intrinsic",
+        ] {
+            assert!(!runtime_mixed_error(line), "{line}");
+            assert!(runtime_diagnosis(line).is_none(), "{line}");
+        }
+    }
+
+    #[test]
+    fn reports_name_the_java_executable_and_build_but_not_the_token() {
+        let log = include_str!("../tests/fixtures/crash-919-mixed-runtime.log");
+        let secret = "--accessToken eyJhbGciOiJIUzI1NiJ9.secret";
+        let lines: Vec<&str> = log.lines().chain([secret]).collect();
+        let report = Report::build("26.4", "fabric", "", &lines, &[], None, None);
+        assert!(report.log.contains("---- Java runtime ----"));
+        assert!(
+            report
+                .log
+                .contains("source JAVA_RUNTIME_VERSION=25.0.2+10-LTS")
+        );
+        assert!(report.log.contains("Arctic Client.exe"));
+        let section = report.log.split("---- Java runtime ----").nth(1).unwrap();
+        assert!(!section.lines().take(3).any(|l| l.contains("secret")));
     }
 
     #[test]
@@ -7231,6 +7500,150 @@ USERNAME=someone
         // A check that did fetch something again still points at a damaged file.
         let log = "library check: 42 checksummed (0 unchanged since an earlier check), 1 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient";
         assert!(diagnose(log).unwrap().repair);
+    }
+
+    fn fabric_log(mods: usize, body_lines: usize) -> String {
+        let mut log = String::from(
+            "[12:00:00] [main/INFO]: Loading Minecraft 1.21.11 with Fabric Loader 0.18.1\n",
+        );
+        log.push_str(&format!("[12:00:01] [main/INFO]: Loading {mods} mods:\n"));
+        for i in 0..mods {
+            log.push_str(&format!("\t- mod{i} 1.0.{i}\n"));
+        }
+        log.push_str("[12:00:02] [main/INFO]: Setting user: Player\n");
+        for i in 0..body_lines {
+            log.push_str(&format!("[12:01:00] [Render thread/INFO]: body line {i}\n"));
+        }
+        log
+    }
+
+    #[test]
+    fn a_small_log_is_sent_unchanged() {
+        let log = fabric_log(3, 5);
+        assert_eq!(head_tail(&log, 16 * 1024), log);
+        assert!(!scrubbed_log_head_tail(&log, 16 * 1024).contains("cut from the middle"));
+    }
+
+    #[test]
+    fn a_big_log_keeps_the_header_a_marker_and_the_end() {
+        let log = fabric_log(5, 3000);
+        let sent = head_tail(&log, 16 * 1024);
+        assert!(sent.len() <= 16 * 1024, "{}", sent.len());
+        assert!(sent.starts_with("[12:00:00] [main/INFO]: Loading Minecraft 1.21.11 with Fabric"));
+        assert!(sent.contains("Loading 5 mods:\n\t- mod0 1.0.0\n"));
+        assert!(sent.contains("\t- mod4 1.0.4\n--- "));
+        assert!(sent.contains("KB cut from the middle ---\n"));
+        assert!(sent.ends_with("body line 2999\n"));
+        // The cut is on line boundaries and the early body is gone.
+        assert!(!sent.contains("body line 0\n"));
+        assert!(
+            sent.lines()
+                .all(|l| l.starts_with("[12:") || l.starts_with('\t') || l.starts_with("---"))
+        );
+    }
+
+    #[test]
+    fn the_header_ends_after_the_mod_list() {
+        let log = fabric_log(4, 10);
+        let header = log_header(&log);
+        assert!(header.ends_with("\t- mod3 1.0.3\n"), "{header}");
+        assert!(!header.contains("Setting user"));
+        // A Quilt-style list with nested entries and one mod.
+        let quilt = "a\n[main/INFO]: Loading 1 mod:\n - x 1\n   - y 2\nnext\n";
+        assert_eq!(
+            log_header(quilt),
+            "a\n[main/INFO]: Loading 1 mod:\n - x 1\n   - y 2\n"
+        );
+        // No mod list: the first lines only.
+        let plain: String = (0..100).map(|i| format!("line {i}\n")).collect();
+        assert_eq!(log_header(&plain).lines().count(), LOG_HEADER_PLAIN_LINES);
+        // A line that merely mentions loading mods is not a list.
+        assert_eq!(
+            log_header("Loading mods: none\nx\n"),
+            "Loading mods: none\nx\n"
+        );
+    }
+
+    #[test]
+    fn the_header_is_capped() {
+        let log = fabric_log(1000, 10);
+        let header = log_header(&log);
+        assert!(header.len() <= LOG_HEADER_MAX);
+        assert!(header.ends_with('\n') && header.contains("Loading 1000 mods:"));
+        assert!(!header.contains("mod999"));
+        let sent = head_tail(&fabric_log(1000, 3000), 16 * 1024);
+        assert!(sent.len() <= 16 * 1024);
+        assert!(sent.contains("Loading 1000 mods:") && sent.ends_with("body line 2999\n"));
+        // One enormous first line is cut rather than sent whole.
+        assert!(log_header(&"x".repeat(50_000)).len() <= LOG_HEADER_MAX);
+    }
+
+    #[test]
+    fn a_token_in_the_header_is_hidden() {
+        let mut log = fabric_log(2, 3000);
+        log = log.replacen(
+            "[12:00:02] [main/INFO]: Setting user: Player\n",
+            "[12:00:02] [main/INFO]: Setting user: Player\n[12:00:02] [main/INFO]: (Session ID is token:abc123def456ghi789jkl012mno345pqr678stu901vwx234,uuid)\nLaunch --accessToken abc123secretvalue999 --uuid 11111111-2222-3333-4444-555555555555 mail me@example.com from 203.0.113.7\n",
+            1,
+        );
+        let sent = head_tail(
+            &scrub(
+                &log,
+                &Own {
+                    home: None,
+                    user: None,
+                },
+            ),
+            16 * 1024,
+        );
+        assert!(sent.contains("Loading 2 mods:"));
+        for secret in [
+            "abc123def456",
+            "abc123secretvalue999",
+            "11111111-2222",
+            "me@example.com",
+            "203.0.113.7",
+        ] {
+            assert!(!sent.contains(secret), "{secret} leaked: {sent}");
+        }
+    }
+
+    #[test]
+    fn the_start_of_latest_log_is_added_when_the_run_log_lost_it() {
+        let dir = std::env::temp_dir().join(format!("arctic-loghdr-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let start = SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::write(dir.join("logs").join("latest.log"), fabric_log(3, 50)).unwrap();
+        let tail = "[12:01:00] [Render thread/INFO]: body line 40\n";
+        let sent = with_latest_log_header(tail, &dir, start);
+        assert!(sent.starts_with("[12:00:00] [main/INFO]: Loading Minecraft 1.21.11"));
+        assert!(sent.contains("\t- mod2 1.0.2") && sent.ends_with(tail));
+        // Already there: unchanged.
+        let full = fabric_log(3, 5);
+        assert_eq!(with_latest_log_header(&full, &dir, start), full);
+        // A latest.log from a previous run is not used.
+        let later = SystemTime::now() + std::time::Duration::from_secs(3600);
+        assert_eq!(with_latest_log_header(tail, &dir, later), tail);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cookie_request_decode_error_says_the_server_version_differs() {
+        let log = "[12:00:05] [Netty Client IO #0/ERROR]: Failed to decode packet 'clientbound/minecraft:cookie_request'\nio.netty.handler.codec.DecoderException: Failed to decode packet 'clientbound/minecraft:cookie_request'\n\tat net.minecraft.network.PacketDecoder.decode(PacketDecoder.java:41)\n";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, COOKIE_REQUEST_TITLE);
+        assert_eq!(d.detail, COOKIE_REQUEST_DETAIL);
+        // Other decoder errors, and other packets, are not this.
+        for other in [
+            "io.netty.handler.codec.DecoderException: Failed to decode packet 'clientbound/minecraft:level_chunk_with_light'",
+            "io.netty.handler.codec.DecoderException: java.io.IOException: Packet 0/9 was larger than I expected",
+            "Received cookie_request from the server",
+        ] {
+            assert!(
+                diagnose(other).is_none_or(|d| d.title != COOKIE_REQUEST_TITLE),
+                "{other}"
+            );
+        }
     }
 
     #[test]

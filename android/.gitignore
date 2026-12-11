@@ -1,0 +1,6 @@
+# Gradle and build output (native payload staged by scripts/package-runtime.sh)
+/build/
+/app/build/
+/.gradle/
+/.kotlin/
+/local.properties

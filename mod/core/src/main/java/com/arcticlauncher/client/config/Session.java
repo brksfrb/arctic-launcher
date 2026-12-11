@@ -41,6 +41,10 @@ public final class Session {
 	public long replayAt;
 	/** The language picked in the launcher ("tr"); null or "" to follow the game's. */
 	public String language;
+	/** A captured panorama folder the launcher set as the title screen's background ("" = the bundled panorama), or null. */
+	public String titlePanorama;
+	/** When that was set in the launcher (seconds), 0 if never. */
+	public long titlePanoramaSet;
 
 	private Session(String url, String token, String style, Boolean fancy, long styleSet, ProxyConfig proxy, long proxySet) {
 		this.proxy = proxy;
@@ -91,6 +95,11 @@ public final class Session {
 			session.shareServer = share != null && share;
 			session.language = string(o, "language");
 			session.minecraftRefreshAt = number(o, "minecraft_refresh_at");
+			JsonElement t = o.get("title_panorama");
+			if (t != null && t.isJsonObject()) {
+				session.titlePanorama = string(t.getAsJsonObject(), "dir");
+				session.titlePanoramaSet = number(t.getAsJsonObject(), "set");
+			}
 			JsonElement b = o.get("bridge");
 			if (b != null && b.isJsonObject()) {
 				long port = number(b.getAsJsonObject(), "port");

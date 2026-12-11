@@ -213,7 +213,7 @@ public final class GameInfo {
 				continue;
 			}
 			String name = it.getHoverName().getString();
-			String key = System.identityHashCode(it.getItem()) + ":" + name;
+			String key = System.identityHashCode(it.getItem()) + ":" + name + (it.isEnchanted() ? "+" : "");
 			Object[] row = kinds.get(key);
 			if (row == null) {
 				kinds.put(key, new Object[] {key, it.copy(), name, it.getCount()});
@@ -249,7 +249,12 @@ public final class GameInfo {
 		//#if MC >= 1.14
 		return BuiltInRegistries.MOB_EFFECT.getOptional(Identifier.tryParse(id)).map(GameInfo::spriteFor).orElse(null);
 		//#else
-		return null;
+		Identifier parsed = Identifier.tryParse(id);
+		if (parsed == null || !BuiltInRegistries.MOB_EFFECT.containsKey(parsed)) {
+			return null;
+		}
+		MobEffect effect = BuiltInRegistries.MOB_EFFECT.get(parsed);
+		return effect.getIconLevel() >= 0 ? Integer.valueOf(effect.getIconLevel()) : null;
 		//#endif
 	}
 

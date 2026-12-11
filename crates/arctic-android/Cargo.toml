@@ -1,0 +1,37 @@
+[package]
+name = "arctic-android"
+description = "Arctic Launcher on Android: arctic-core behind a JNI interface for the Kotlin app."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[lib]
+# cdylib: libarctic_android.so in the APK. rlib: the host example and tests.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+arctic-core = { path = "../arctic-core" }
+jni = { version = "0.21.1", default-features = false }
+log = "0.4.34"
+serde_json = "1.0.151"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[features]
+# Username-only accounts, for test builds (same rule as the desktop launcher).
+offline-accounts = ["arctic-core/offline-accounts"]
+
+[[example]]
+name = "android_prepare"
+required-features = ["offline-accounts"]
+
+# Android's certificate verifier for arctic-core's HTTPS (the same platform-verifier the
+# desktop uses), initialized with the app's Context. Its small JVM part comes from rustls
+# (org.rustls:rustls-platform-verifier in android/app/build.gradle.kts).
+[target.'cfg(target_os = "android")'.dependencies]
+jni022 = { package = "jni", version = "0.22.4", default-features = false }
+rustls-platform-verifier = "0.7.1"

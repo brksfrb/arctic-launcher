@@ -19,7 +19,7 @@ use arctic_core::auth::{Account, AccountStore};
 use arctic_core::instances::Instance;
 use arctic_core::launch::logparse::{Level, LogLine};
 use arctic_core::profiles::ProfileStore;
-use arctic_core::settings::{Settings, ThemeMode};
+use arctic_core::settings::{Backdrop, Settings, ThemeMode};
 use arctic_core::storage::DataDirs;
 use arctic_core::update::{UpdateChannel, UpdateInfo};
 use arctic_core::versions::{self, VersionManifest};
@@ -111,6 +111,8 @@ pub enum AddAccount {
         device_code: Option<DeviceCode>,
         browser: bool,
     },
+    /// Signing in to, creating, or naming in the Arctic account.
+    Arctic(crate::ui::ArcticStep),
     Failed(String),
 }
 
@@ -154,7 +156,7 @@ pub struct ArcticApp {
     /// Tabs left behind, for the mouse's back button.
     tab_history: Vec<Tab>,
     pub(crate) settings: Settings,
-    saved_settings: Settings,
+    pub(crate) saved_settings: Settings,
     /// Saved proxy settings (the Network section edits a draft of them).
     pub(crate) proxy: arctic_core::proxy::ProxySettings,
     pub(crate) network: crate::ui::NetworkUi,
@@ -171,6 +173,8 @@ pub struct ArcticApp {
     pub(crate) manifest: ManifestState,
     pub(crate) installed: HashSet<String>,
     pub(crate) add_account: AddAccount,
+    /// The Arctic account: sign-in forms, the account card and sync.
+    pub(crate) arctic: crate::ui::ArcticUi,
     pub(crate) remove_confirm: Option<String>,
     /// Instance whose performance mods are about to be turned off (asks first).
     pub(crate) performance_off_confirm: Option<String>,
@@ -223,6 +227,7 @@ pub struct ArcticApp {
     pub(crate) together: crate::ui::TogetherUi,
     pub(crate) sharing: crate::ui::ShareUi,
     pub(crate) shots: crate::ui::ScreenshotsUi,
+    pub(crate) panos: crate::ui::PanoramasUi,
     pub(crate) servers: crate::ui::ServersUi,
     pub(crate) bedrock: crate::ui::BedrockUi,
     pub(crate) discover: crate::ui::DiscoverUi,
@@ -349,6 +354,7 @@ impl ArcticApp {
             together: crate::ui::TogetherUi::default(),
             sharing: crate::ui::ShareUi::default(),
             shots: crate::ui::ScreenshotsUi::default(),
+            panos: crate::ui::PanoramasUi::default(),
             servers: crate::ui::ServersUi::default(),
             bedrock: crate::ui::BedrockUi::default(),
             discover: crate::ui::DiscoverUi::default(),
@@ -364,7 +370,7 @@ impl ArcticApp {
             tray: None,
             window_known: false,
             hidden_since: None,
-            playtime: arctic_core::playtime::Stats::load(&dirs),
+            playtime: arctic_core::playtime::Stats::default(),
             open_flushed: std::time::Instant::now(),
             close_prompt: false,
             join_confirm: None,
@@ -399,6 +405,7 @@ impl ArcticApp {
             instance: Instance::arctic_default(),
             manifest: ManifestState::Loading,
             add_account: AddAccount::Closed,
+            arctic: Default::default(),
             remove_confirm: None,
             performance_off_confirm: None,
             client_off_confirm: None,
@@ -532,6 +539,23 @@ impl ArcticApp {
         self.settings = data.settings;
         crate::i18n::set_language(&self.settings.language);
         self.accounts = data.accounts;
+        let mut guests_changed = false;
+        for local in &mut self.accounts.accounts {
+            if !local.is_microsoft() && local.arctic.is_none() && !local.guest {
+                local.guest = true;
+                guests_changed = true;
+            }
+        }
+        self.arctic = crate::ui::ArcticUi::load(&self.dirs, self.accounts.active());
+        self.remove_confirm = None;
+        if let Some(info) = self.arctic.info.clone() {
+            self.arctic_take_names(&info);
+        } else if self.accounts.release_arctic(|_| false) {
+            self.save_accounts();
+        }
+        if guests_changed {
+            self.save_accounts();
+        }
         self.instance = data.instance;
         self.custom_instances = data.custom_instances;
         self.faces = data.faces;
@@ -541,11 +565,15 @@ impl ArcticApp {
         };
         self.proxy = data.proxy;
         self.bridge.update(&self.accounts, &self.tasks);
-        self.runs.clear();
+        self.playtime = arctic_core::playtime::Stats::load(&self.dirs);
         self.log_cache = None;
         self.load_suggestion_reports();
         // Instance pages and mod listings belong to the old profile.
-        self.inst = InstancesUi::default();
+        let restart_pending = std::mem::take(&mut self.inst.restart_pending);
+        self.inst = InstancesUi {
+            restart_pending,
+            ..Default::default()
+        };
         // Theme is per profile: force a re-apply on the next frame.
         self.applied_theme = None;
         self.theme_fade = None;
@@ -653,9 +681,35 @@ impl ArcticApp {
             .unwrap_or_else(avatar::default_face)
     }
 
-    pub(crate) fn save_accounts(&mut self) {
+    pub(crate) fn save_accounts(&mut self) -> bool {
+        self.arctic_update_sync_owner();
         self.bridge.update(&self.accounts, &self.tasks);
         if let Err(e) = self.accounts.save(&self.dirs) {
+            self.toasts.push(
+                Kind::Error,
+                t!("tasks.could_not_save_accounts"),
+                e.to_string(),
+            );
+            return false;
+        }
+        true
+    }
+
+    fn update_profile_accounts(
+        &mut self,
+        dirs: &DataDirs,
+        update: impl FnOnce(&mut AccountStore) -> bool,
+    ) {
+        if dirs.profile_root() == self.dirs.profile_root() {
+            if update(&mut self.accounts) {
+                self.save_accounts();
+            }
+        } else if let Err(e) = AccountStore::load(dirs).and_then(|mut accounts| {
+            if update(&mut accounts) {
+                accounts.save(dirs)?;
+            }
+            Ok(())
+        }) {
             self.toasts.push(
                 Kind::Error,
                 t!("tasks.could_not_save_accounts"),
@@ -735,16 +789,15 @@ impl ArcticApp {
         self.launch_selected_as(None);
     }
 
-    /// The Join button of a server. A running game is brought to the front and told to connect (the
-    /// Arctic Client listens for that); without a running game, the player is asked (once, if they
-    /// like) before Minecraft starts. Returns false while that question is up.
+    /// The Join button of a server. Bring a running game in this profile to the front and tell it
+    /// to connect, or ask before Minecraft starts. Returns false while that question is up.
     pub(crate) fn join_server(&mut self, address: &str) -> bool {
         use crate::toasts::Kind;
         let running = self
             .runs
             .active()
-            .map(|r| (r.id, r.game().map(|g| g.pid())))
-            .next();
+            .find(|r| r.belongs_to(&self.dirs))
+            .map(|r| (r.id, r.game().map(|g| g.pid())));
         match running {
             Some((_, None)) => {
                 self.toasts.push(
@@ -896,14 +949,30 @@ impl ArcticApp {
         let Some(account) = self.accounts.active().cloned() else {
             return;
         };
-        if self.runs.instance_active(&instance.id) {
+        // A dead Microsoft login: ask for the sign-in instead of failing in the launch.
+        if account.needs_relogin() {
+            self.start_login(true);
+            return;
+        }
+        let game_dir = instance.game_dir(&self.dirs);
+        if let Some(other) = self.runs.active().find(|r| {
+            !r.belongs_to(&self.dirs) && (r.primary_game_dir == game_dir || r.game_dir == game_dir)
+        }) {
+            self.toasts.push(
+                Kind::Info,
+                tf!("tasks.is_already_running", name = other.title),
+                "",
+            );
+            return;
+        }
+        if self.runs.instance_active(&self.dirs, &instance.id) {
             self.toasts.push(
                 Kind::Info,
                 tf!("tasks.is_already_running", name = instance.name),
                 t!("tasks.last_copy_keeps_settings"),
             );
         }
-        let copy = self.runs.next_copy(&instance.id);
+        let copy = self.runs.next_copy(&self.dirs, &instance.id);
         self.warn_if_proxy_misses_servers(&instance, &version.id);
         // A new launch isn't on the previous game's server yet.
         self.voice.forget_place();
@@ -912,10 +981,11 @@ impl ArcticApp {
             instance.kind_label().to_owned(),
         );
         let id = self.runs.start(
+            &self.dirs,
             &instance.id,
             &version.id,
             format!("{} · {}", instance.name, version.id),
-            instance.game_dir(&self.dirs),
+            game_dir,
         );
         if let Some(run) = self.runs.get_mut(id) {
             run.instance_dir = Some(self.dirs.instance_dir(&instance.id));
@@ -998,10 +1068,15 @@ impl ArcticApp {
             self.settings.voice.muted = muted;
             self.persist_settings();
         }
+        if let Some(on) = self.voice.take_enabled() {
+            self.settings.voice.enabled = on;
+            self.persist_settings();
+        }
         self.voice
             .update(&self.dirs, &self.settings.voice, self.accounts.active());
         self.voice.tick();
         self.together_bridge();
+        self.panorama_bridge(ctx.input(|i| i.time));
         self.forget_idle_images();
     }
 
@@ -1013,21 +1088,24 @@ impl ArcticApp {
         }
     }
 
+    pub(crate) fn flush_launcher_time(&mut self) {
+        let secs = if crate::window::hidden() {
+            0
+        } else {
+            self.open_flushed.elapsed().as_secs().min(300)
+        };
+        if let Err(e) = arctic_core::playtime::add_launcher_time(&self.dirs, secs) {
+            log::warn!("launcher open time: {e}");
+        }
+        self.open_flushed = std::time::Instant::now();
+        self.playtime = arctic_core::playtime::Stats::load(&self.dirs);
+    }
+
     /// Tray icon, close-to-tray and starts forwarded from other processes.
     fn window_and_tray(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         // How long the launcher window is open, added to the stats once a minute.
-        let open = self.open_flushed.elapsed();
-        if open >= std::time::Duration::from_secs(60) {
-            let secs = if crate::window::hidden() {
-                0
-            } else {
-                open.as_secs().min(300)
-            };
-            if let Err(e) = arctic_core::playtime::add_launcher_time(&self.dirs, secs) {
-                log::warn!("launcher open time: {e}");
-            }
-            self.open_flushed = std::time::Instant::now();
-            self.playtime = arctic_core::playtime::Stats::load(&self.dirs);
+        if self.open_flushed.elapsed() >= std::time::Duration::from_secs(60) {
+            self.flush_launcher_time();
         }
         if !self.window_known {
             self.window_known = true;
@@ -1080,7 +1158,10 @@ impl ArcticApp {
             match action {
                 crate::tray::Action::Play => {
                     self.set_tab(Tab::Play, now);
-                    if !self.runs.instance_active(&self.selected_instance().id) {
+                    if !self
+                        .runs
+                        .instance_active(&self.dirs, &self.selected_instance().id)
+                    {
                         self.launch_selected();
                     }
                 }
@@ -1095,6 +1176,7 @@ impl ArcticApp {
                 && let Some(id) = self.accounts.find(query).map(|a| a.id.clone())
             {
                 self.accounts.set_active(&id);
+                self.arctic_update_sync_owner();
             }
             if let Some(request) = opts.launch_request() {
                 self.pending_launch = Some(request);
@@ -1290,30 +1372,24 @@ impl ArcticApp {
                     (*done, *total) = (p.bytes_done, p.bytes_total);
                 }
             }
-            Event::AccountRefreshed { previous, fresh } => {
-                if self.accounts.replace_refreshed(&previous, fresh) {
-                    self.save_accounts();
-                }
+            Event::AccountRefreshed {
+                dirs,
+                previous,
+                fresh,
+            } => {
+                self.update_profile_accounts(&dirs, |accounts| {
+                    accounts.replace_refreshed(&previous, fresh)
+                });
+            }
+            Event::AccountRetired(dirs, previous) => {
+                self.update_profile_accounts(&dirs, |accounts| accounts.retire(&previous));
             }
             Event::Launched(id, result) => {
                 let result = result.map(|(game, log_file, version, java)| {
                     self.installed.insert(version);
                     if let Some(run) = self.runs.get_mut(id) {
-                        run.java = Some(java);
                         run.log_file = Some(log_file);
-                        run.game_dir = game.game_dir().to_path_buf();
-                        if let Some(warning) = run.memory_warning() {
-                            run.push_log([arctic_core::launch::logparse::LogLine {
-                                level: arctic_core::launch::logparse::Level::Warn,
-                                text: format!("──── Arctic: {warning} ────"),
-                            }]);
-                            let title = run.title.clone();
-                            self.toasts.push(
-                                Kind::Info,
-                                tf!("tasks.not_much_memory", title = title),
-                                warning,
-                            );
-                        }
+                        run.java = Some(java);
                     }
                     game
                 });
@@ -1362,7 +1438,9 @@ impl ArcticApp {
             | Event::ModProgress(..)
             | Event::ModInstalled(..)
             | Event::ContentProgress(..)
+            | Event::ContentItemInstalled(..)
             | Event::ContentInstalled(..)
+            | Event::ContentRemoved(..)
             | Event::ModUpdatesChecked(..)
             | Event::ModUpdatesApplied(..)
             | Event::RetargetChecked(..)
@@ -1386,6 +1464,20 @@ impl ArcticApp {
             ),
             Event::ModpackInstalled(result) => self.on_modpack_installed(result),
             Event::InstanceDuplicated(result) => self.on_instance_duplicated(result),
+            Event::ShadersSwitchedOn(id) => {
+                // Already saved by the launch; the page shows it from now on.
+                if let Some(run) = self.runs.get(id).filter(|r| r.belongs_to(&self.dirs)) {
+                    let instance_id = run.instance_id.clone();
+                    if let Some(instance) = self.instance_mut(&instance_id) {
+                        instance.shaders = true;
+                    }
+                }
+                self.toasts.push(
+                    crate::toasts::Kind::Info,
+                    t!("tasks.iris_added_for_your_shader_packs"),
+                    "",
+                );
+            }
             Event::MigrateScanned(folder, result) => {
                 self.on_migrate_scanned(folder.is_some(), result)
             }
@@ -1402,17 +1494,45 @@ impl ArcticApp {
             Event::ServerStatus(request, address, status) => {
                 self.on_server_status(ctx, request, address, status)
             }
-            Event::Friends(result) => self.on_friends(result),
+            Event::Arctic(generation, event) => {
+                if generation.is_current() {
+                    self.on_arctic(generation, event, ctx);
+                }
+            }
+            Event::Friends {
+                generation,
+                account_id,
+                arctic_id,
+                request,
+                result,
+            } => {
+                if generation.is_current()
+                    && self.accounts.active().is_some_and(|active| {
+                        active.id == account_id && active.arctic == arctic_id && active.on_arctic()
+                    })
+                {
+                    self.on_friends(request, result);
+                }
+            }
             Event::FriendDone(result) => self.on_friend_done(result),
+            Event::FriendInvited(account, friend, to, result) => {
+                self.on_friend_invited(account, friend, to, result)
+            }
             #[cfg(feature = "offline-accounts")]
             Event::RecoveryCode(result) => self.on_recovery_code(result),
-            Event::ChatHistory(friend, result) => self.on_chat_history(friend, result),
-            Event::ChatSent(result) => self.on_chat_sent(result),
+            Event::ChatHistory(friend, request, result) => {
+                self.on_chat_history(friend, request, result)
+            }
+            Event::ChatSent(owner, friend, request, result) => {
+                self.on_chat_sent(owner, friend, request, result);
+            }
             Event::ChatImage(id, result) => self.on_chat_image(ctx, id, result),
-            Event::ChatNew(after, result) => self.on_chat_new(after, result),
+            Event::ChatNew(account, after, result) => self.on_chat_new(account, after, result),
             Event::PublicServerIcon(address, png) => self.on_public_server_icon(ctx, address, png),
             Event::PublicServers(list) => self.on_public_servers(list),
-            Event::ServerSubmitted(result) => self.on_server_submitted(result),
+            Event::ServerSubmitted(owner, request, result) => {
+                self.on_server_submitted(owner, request, result);
+            }
             Event::Bedrock(e) => self.on_bedrock_event(e),
             Event::Screenshots(list) => self.on_screenshot_list(list),
             Event::ScreenshotThumb(path, result) => self.on_screenshot_thumb(ctx, path, result),
@@ -1421,10 +1541,12 @@ impl ArcticApp {
                 if let Some(path) = picked {
                     self.settings.custom_backdrop = Some(path);
                     self.settings.backdrop = arctic_core::settings::Backdrop::Custom;
+                    self.settings.panorama_backdrop_on = false;
                     self.persist_settings();
                 }
             }
             Event::WearSkinFromGame(id) => self.wear_skin_from_game(id),
+            Event::AddSkinFromGame(name, png, slim) => self.add_skin_from_game(&name, &png, slim),
             Event::AddAccountFromGame => {
                 // Straight to Microsoft's sign-in in the browser; the game
                 // follows along over the bridge, the launcher stays hidden.
@@ -1434,15 +1556,23 @@ impl ArcticApp {
                 self.login_from_game = true;
                 self.bridge.set_login_status("waiting", None, None);
             }
+            #[cfg(feature = "offline-accounts")]
             Event::AddOfflineFromGame(name) => {
-                if let Ok(account) = arctic_core::auth::offline::create(&name) {
+                // Outside an Arctic account a new offline name is a guest.
+                if let Ok(account) = arctic_core::auth::offline::guest(&name) {
+                    self.add_guest(account, false);
+                }
+            }
+            Event::RemoveAccountFromGame(id) => {
+                if let Some(account) = self.accounts.accounts.iter().find(|a| a.id == id)
+                    && account.arctic.is_none()
+                {
                     self.toasts.push(
-                        Kind::Success,
-                        tf!("tasks.added", username = account.username),
-                        "Offline account, from the game",
+                        Kind::Info,
+                        tf!("play.removed", username = account.username),
+                        "",
                     );
-                    self.offer_profile_link(&account);
-                    self.accounts.upsert(account);
+                    self.accounts.remove(&id);
                     self.save_accounts();
                 }
             }
@@ -1633,7 +1763,8 @@ impl ArcticApp {
     /// Schedule the next frame for the animated backdrop. Must run inside
     /// the UI pass (repaint requests made outside it are dropped).
     fn pace_scenery(&self, ctx: &egui::Context) {
-        if !self.animated() {
+        if !self.animated() || matches!(self.settings.backdrop, Backdrop::Static | Backdrop::Solid)
+        {
             return;
         }
         // Nobody sees the scenery while the window is hidden in the tray or minimized: no frames.

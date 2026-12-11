@@ -18,7 +18,7 @@ abstract class MobSizeLegacyMixin {
 		ClientConfig c = ArcticClient.config();
 		if (c != null && c.mobSize && !(entity instanceof PlayerEntity)) {
 			float f = (float) Math.max(0.25, Math.min(3.0, c.mobSizeFactor));
-			org.lwjgl.opengl.GL11.glScalef(f, f, f);
+			com.mojang.blaze3d.platform.GlStateManager.scale(f, f, f);
 		}
 	}
 }

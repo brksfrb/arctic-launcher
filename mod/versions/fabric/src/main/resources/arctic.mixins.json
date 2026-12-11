@@ -4,10 +4,18 @@
 	"plugin": "com.arcticlauncher.mod.GlassRenderMixinPlugin",
 	"compatibilityLevel": "JAVA_${java}",
 	"client": [
+<% if (neoforge) { %>		"NeoForgeStartMixin",
+<% } %><% if (neoforgeRegister) { %>		"NeoForgeRegisterMixin",
+<% } %>
 <% if (resolver) { %>		"MojangBlocklistMixin",
 <% } else { %>		"LegacyMojangBlocklistMixin",
 <% } %>
 		"ScreenshotMixin",
+		"CubeMapMixin",<% if (panoramaFog) { %>
+		"PanoramaFogMixin",<% } %><% if (panoramaFogEnvironment) { %>
+		"PanoramaFogEnvironmentMixin",<% } %><% if (panoramaAccess) { %>
+		"GameRendererPanoramaAccess",
+		"WindowSizeAccess",<% } %>
 		"OptionsKeyMixin",<% if (keyCategoryAccess) { %>
 		"KeyMappingAccess",<% } %><% if (restyleWidgets) { %>
 		"AbstractButtonMixin",
@@ -56,6 +64,8 @@
 		"ScreenNoticesMixin",
 		"DebugScaleMixin",
 <% if (hurtCam) { %>		"NoHurtCamMixin",
+<% } %><% if (menuBlur) { %>		"MenuBlurMixin",
+<% } %><% if (!menuBlur) { %>		"MenuFrostMixin",
 <% } %><% if (framerateLimit) { %>		"FramerateLimitMixin",
 <% } %>		"LightmapRefreshMixin",
 <% if (framerateTracker) { %>		"FramerateTrackerMixin",
@@ -165,8 +175,9 @@
 <% } %>
 		"ShinyPotsMixin",
 <% if (chunkOwn13) { %>		"ChunkBorders13Mixin",
-<% } %><% if (lightOverlay) { %>		"LightOverlayMixin",
-<% } %>		"DynamicFovMixin",
+<% } %>		"LightOverlayMixin",
+		"LightOverlayBlockMixin",
+		"DynamicFovMixin",
 <% if (teamViewClient) { %>		"TeamViewClientMixin",
 <% } %><% if (teamViewEntity) { %>		"TeamViewEntityMixin",
 <% } %><% if (tooltipPositioner) { %>		"TooltipPositionMixin",
@@ -175,6 +186,8 @@
 <% } %>
 		"LightmapMixin",
 		"ChatComponentMixin",
+		"ChatTranslateChatAccess",
+		"ChatTranslateScreenMixin",
 		"ChatHistoryLimitMixin",
 <% if (emoteLayout) { %>		"ChatEmoteLayoutMixin",
 <% } %>
@@ -187,7 +200,9 @@
 		"LevelWeatherMixin",
 		"SoundVolumeMixin",
 		"TitleHideMixin",
-		"MobSizeMixin",
+<% if (rideBarsAccess) { %>		"RideBarsAccess",
+<% } %><% if (rideXpLevel) { %>		"RideXpLevelMixin",
+<% } %>		"MobSizeMixin",
 		"OfflineLanMixin",
 		"OfflineJoinMixin",
 <% if (hostedBans) { %>		"CommandSourceStackAccess",

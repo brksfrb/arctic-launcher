@@ -19,12 +19,12 @@
   "tasks.choose_a_world_archive": "Вибери архів світу",
   "tasks.choose_an_account_to_play": "Вибери обліковий запис для гри",
   "tasks.chosen_file_is_tagged_for_another": "Вибраний файл позначено для іншої версії Minecraft.",
-  "tasks.close_minecraft_before_switching_profiles": "Закрий Minecraft перед зміною профілю.",
   "tasks.closed": "{title} закрито",
   "tasks.closed_unexpectedly": "{title} несподівано закрився",
   "tasks.closed_while_iris_was_loading_shaders": "Гру закрито, поки Iris завантажував пакет шейдерів",
   "tasks.could_not_create_data_folders": "Не вдалося створити теки даних",
   "tasks.could_not_load_the_vanilla_instance": "Не вдалося завантажити збірку Arctic",
+  "tasks.could_not_open_discord_login": "Не вдалося відкрити сторінку входу в Discord: {e}",
   "tasks.could_not_open_game_working_folder": "Не вдалося відкрити робочу папку гри за шляхом {path}. {error}",
   "tasks.could_not_read": "Не вдалося прочитати {path}: {e}",
   "tasks.could_not_save": "Не вдалося зберегти {path}: {e}",
@@ -70,6 +70,7 @@
   "tasks.installed_but_not_switched_on": "Встановлено, але не ввімкнено: {e}",
   "tasks.installed_the_newest_file_tagged_for_another": "Встановлено найновіший файл, позначений для іншої версії Minecraft.",
   "tasks.instances": "Збірки",
+  "tasks.invalid_discord_login_url": "Недійсна URL-адреса для входу в Discord",
   "tasks.invite_sent": "Запрошення надіслано",
   "tasks.iris_shader_loading_detail": "Завантаження пакетів шейдерів може тривати деякий час, особливо на менш потужних відеокартах. Зачекайте, поки Iris завершить завантаження, або спробуйте менш вимогливий пакет.",
   "tasks.iris_was_added_so_shaders_work": "Додано Iris, щоб шейдери працювали.",
@@ -195,5 +196,10 @@
   "tasks.offline_launch_hint": "Запуск зі збережених файлів. Онлайн-сервери не приймуть вас, доки ви не підключитеся до інтернету.",
   "tasks.offline_using_saved_files": "Немає мережі: використовуються збережені файли",
   "tasks.needs_internet_once": "Немає підключення до інтернету, а ця версія ще не завантажена. Підключіться один раз, щоб завантажити її; після цього вона запускається і без мережі.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Виберіть зображення для плаща (PNG, JPG, WebP або GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Виберіть зображення для плаща (PNG, JPG, WebP або GIF)",
+  "tasks.iris_added_for_your_shader_packs": "Iris додано для ваших пакетів шейдерів, тож вони працюють у цій грі.",
+  "tasks.shaders_arent_available_on_this_version_so_the": "Шейдери недоступні в цій версії Minecraft, тож пакет лише зберігається.",
+  "tasks.cookie_request_title": "Сервер працює на іншій версії Minecraft",
+  "tasks.cookie_request_detail": "Сервер надіслав пакет, який ця версія Minecraft не може прочитати (cookie_request). Зазвичай це означає, що сервер працює на іншій версії. Виберіть у лаунчері версію сервера та приєднайтеся знову.",
+  "tasks.not_a_captured_panorama": "Ця тека не є знятою панорамою"
 }

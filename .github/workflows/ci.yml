@@ -1,9 +1,16 @@
 name: CI
 
+# Fmt, clippy and the Rust tests run on every push. The mod matrix checks every Minecraft version
+# only on main, in the merge queue, by hand, and for a pull request that is not a draft and has the
+# label "ready". Other pull requests check 1.8.9, 26.2 and the targets of the project folders they
+# changed (.github/scripts/pick-mod-targets.sh). Put "ready" on when the PR is done.
+
 on:
   push:
     branches: [main]
+  merge_group:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   # By hand too, to check a branch without a pull request.
   workflow_dispatch:
     inputs:
@@ -20,6 +27,11 @@ on:
         required: false
         default: ""
 
+concurrency:
+  # A non-"ready" label event skips every job: it gets its own group so it cannot cancel a real run.
+  group: ${{ github.workflow }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'ready') && github.run_id || github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -29,7 +41,7 @@ env:
 jobs:
   check:
     # Not when a few mod targets are being checked by hand (the "only" input).
-    if: ${{ inputs.only == '' }}
+    if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (inputs.only == '') }}
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +75,7 @@ jobs:
   # Mojang's Java runtimes ship ucrtbase.dll and api-ms-win-*.dll, which the named copy no longer
   # writes (security tools flag that). Prove Java still starts from the named copy without them.
   named-runtime:
-    if: ${{ inputs.only == '' }}
+    if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (inputs.only == '') }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -111,13 +123,14 @@ jobs:
 
   # Every text the launcher and the Arctic Client show is localized, every language complete.
   i18n:
+    if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - run: python3 tools/i18n_check.py
 
   gradle-warm:
-    if: ${{ inputs.only == '' }}
+    if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (inputs.only == '') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -218,7 +231,7 @@ jobs:
   # mixin checks against that version's game jar (no game is started).
   mod-core:
     needs: gradle-warm
-    if: ${{ !cancelled() && inputs.only == '' }}
+    if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (!cancelled() && inputs.only == '') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -274,7 +287,11 @@ jobs:
       - name: Live video integration tools
         run: bash .github/scripts/apt-install.sh --no-recommends ffmpeg
       - run: python3 -m unittest discover -s mod/tools -p 'test_mixin*.py'
+      - run: python3 -m unittest discover -s mod/tools -p 'test_pack_select.py'
       - run: chmod +x mod/gradlew && mod/gradlew -p mod/core test
+      # ArcticAgent (skins, capes, icon on instances without the Arctic Client): the launcher embeds the
+      # committed mod/dist/agent/arctic-agent.jar, so it must be exactly the build of mod/agent.
+      - run: mod/gradlew -p mod/agent test shadowJar && cmp mod/agent/build/libs/arctic-agent.jar mod/dist/agent/arctic-agent.jar
       # Successful main and manual runs populate target archives. PRs reuse the base branch's caches.
       - &save-target-cache
         name: Save this target's Gradle dependencies
@@ -285,19 +302,32 @@ jobs:
           key: ${{ steps.gradle-keys.outputs.target-key }}
 
   mod-targets:
+    if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') }}
     runs-on: ubuntu-latest
     outputs:
       versions: ${{ steps.list.outputs.versions }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - id: list
         env:
           ONLY: ${{ inputs.only }}
-        run: echo "versions=$(jq -c --arg only "$ONLY" '[.[].build | . as $b | select($only == "" or ($only | split(" ") | index($b)))]' mod/targets.json)" >> "$GITHUB_OUTPUT"
+          EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          picked=$(.github/scripts/pick-mod-targets.sh)
+          [ "$picked" = all ] && picked=""
+          # A hand-run "only" wins over the pull request rule.
+          only="${ONLY:-$picked}"
+          echo "Targets: ${only:-all}"
+          echo "versions=$(jq -c --arg only "$only" '[.[] | .build, (select(.neoforge) | "neoforge-" + .build) | . as $b | select($only == "" or ($only | split(" ") | index($b)))]' mod/targets.json)" >> "$GITHUB_OUTPUT"
 
   mod:
     needs: [mod-targets, gradle-warm]
-    if: ${{ !cancelled() && needs.mod-targets.result == 'success' }}
+    if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (!cancelled() && needs.mod-targets.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -349,7 +379,7 @@ jobs:
   # Legacy Fabric's vanilla classes can fail there at startup. Build the jar and check its hooks here.
   forge:
     needs: gradle-warm
-    if: ${{ !cancelled() && inputs.only == '' }}
+    if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (!cancelled() && inputs.only == '') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -380,3 +410,25 @@ jobs:
           path: mod/dist/arctic-forge-1.8.9.jar
           if-no-files-found: error
       - *save-target-cache
+
+  # Fails open otherwise: a non-draft PR that touches mod/** only gets the partial build until it is
+  # labelled "ready". Make this a required check. No-op everywhere but pull requests.
+  full-build-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - name: Non-draft mod change needs the "ready" label
+        if: github.event_name == 'pull_request'
+        env:
+          DRAFT: ${{ github.event.pull_request.draft }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$DRAFT" = true ] || [[ ",$LABELS," == *,ready,* ]]; then exit 0; fi
+          if git diff --name-only "origin/$BASE_REF...HEAD" | grep -q '^mod/'; then
+            echo "::error::This PR changes mod/** and is not a draft, but has no 'ready' label: the full pack build did not run. Add 'ready' (or mark it draft)."
+            exit 1
+          fi

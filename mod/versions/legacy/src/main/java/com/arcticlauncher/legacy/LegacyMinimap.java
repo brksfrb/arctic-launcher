@@ -14,7 +14,8 @@ import net.minecraft.world.chunk.Chunk;
  * map item), and the texture the core's finished picture is shown from (core {@code MinimapView}).
  */
 final class LegacyMinimap {
-	static final String KEY = "minimap";
+	private static final LegacyMinimap HUD = new LegacyMinimap("minimap");
+	private static final LegacyMinimap FULLSCREEN = new LegacyMinimap("fullscreen-map");
 	private static final int WATER_DEPTH_STEP = 2;
 	private static final int MAX_WATER_DEPTH = 10;
 	/** Map color shades: 0 darker, 1 normal, 2 lighter. */
@@ -22,10 +23,13 @@ final class LegacyMinimap {
 	private static final int NORMAL = 1;
 	private static final int HIGH = 2;
 
-	private static NativeImageBackedTexture texture;
-	private static int textureSize;
+	private final String name;
+	private NativeImageBackedTexture texture;
+	private int textureSize;
 
-	private LegacyMinimap() {}
+	private LegacyMinimap(String name) {
+		this.name = name;
+	}
 
 	/** Map colors (ARGB, 0 = not loaded) of the w×h columns from (x0, z0), row by row. Render thread. */
 	static boolean columns(int x0, int z0, int w, int h, int[] out) {
@@ -55,16 +59,20 @@ final class LegacyMinimap {
 	}
 
 	/** Show {@code argb} (size×size) as the minimap texture. Render thread. */
-	static boolean upload(int[] argb, int size) {
+	static String upload(int[] argb, int size, boolean fullscreen) {
+		return (fullscreen ? FULLSCREEN : HUD).upload(argb, size);
+	}
+
+	private String upload(int[] argb, int size) {
 		MinecraftClient mc = MinecraftClient.getInstance();
 		if (texture == null || textureSize != size) {
 			texture = new NativeImageBackedTexture(size, size);
 			textureSize = size;
-			mc.getTextureManager().loadTexture(LegacyTextures.dyn(KEY), texture);
+			mc.getTextureManager().loadTexture(LegacyTextures.dyn(name), texture);
 		}
 		System.arraycopy(argb, 0, texture.getPixels(), 0, size * size);
 		texture.upload();
-		return true;
+		return "dyn:" + name;
 	}
 
 	/** Like a map: lighter where the ground rises from the north, darker where it falls; deeper water darker. */

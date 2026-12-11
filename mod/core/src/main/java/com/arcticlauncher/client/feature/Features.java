@@ -39,6 +39,8 @@ public final class Features {
 	private boolean freelook;
 	/** Snaplook: held, the camera swings round to face you in third person (the player doesn't turn). */
 	private boolean snap;
+	/** Boat look: riding a boat with the setting on, the camera has its own angles and the player's (clamped, vanilla) angles are untouched. */
+	private boolean boatLook;
 	/** The camera is in third person for your emote (see {@link #emoteView}). */
 	private boolean emoteView;
 	/** The server we last said bans Freelook (said once per server). */
@@ -48,7 +50,9 @@ public final class Features {
 
 	private boolean fullbrightKeyWasDown;
 	private boolean streamerKeyWasDown;
+	private boolean clearChatKeyWasDown;
 	private boolean emoteKeyWasDown;
+	private boolean playerMenuKeyWasDown;
 	/** Held keys simulated by the self-test (no keyboard there). */
 	private boolean simulatedZoom;
 	private boolean simulatedLook;
@@ -99,6 +103,11 @@ public final class Features {
 		if (wantLook != freelook) {
 			setFreelook(wantLook);
 		}
+		boolean wantBoat = inGame && config.boatFreeLook && platform.boatLookWorks() && platform.ridingBoat()
+				&& ServerRules.allowed(ServerRules.FREELOOK, platform.server());
+		if (wantBoat != boatLook) {
+			setBoatLook(wantBoat);
+		}
 		boolean wantSnap = inGame && platform.freelookWorks() && !freelook && config.snaplookEnabled && down(config.snaplookKey);
 		if (wantSnap != snap) {
 			snap = wantSnap;
@@ -126,6 +135,19 @@ public final class Features {
 			platform.openPage(new com.arcticlauncher.client.menu.EmoteWheel(config.emoteWheelHold));
 		}
 		emoteKeyWasDown = emoteDown;
+		// Only when the crosshair is on a player does the key open anything: aimed elsewhere it is
+		// left alone, so a middle click still picks blocks. (On a player the game's pick does nothing.)
+		// Track the physical key even with a screen up so Escape cannot reopen the same hold.
+		boolean playerMenuDown = down(config.playerMenuKey);
+		if (!screenOpen && config.playerMenu && playerMenuDown && !playerMenuKeyWasDown && platform.windowFocused()) {
+			com.arcticlauncher.client.menu.PlayerMenu.open(platform, config.playerMenuKey);
+		}
+		playerMenuKeyWasDown = playerMenuDown;
+		boolean clearDown = inGame && down(config.clearChatKey);
+		if (clearDown && !clearChatKeyWasDown) {
+			platform.clearChat();
+		}
+		clearChatKeyWasDown = clearDown;
 	}
 
 	private boolean down(String key) {
@@ -163,11 +185,24 @@ public final class Features {
 			platform.setThirdPerson(false);
 		}
 		freelook = on;
-		if (on) {
+		// Already looking round from a boat: keep those angles, so the key neither jumps nor snaps back.
+		if (on && !boatLook) {
 			lookYaw = (float) p[3];
 			lookPitch = (float) p[4];
 		}
 		platform.setThirdPerson(on);
+	}
+
+	private void setBoatLook(boolean on) {
+		double[] p = platform.position();
+		if (on && p == null) {
+			return;
+		}
+		boatLook = on;
+		if (on && !freelook) {
+			lookYaw = (float) p[3];
+			lookPitch = (float) p[4];
+		}
 	}
 
 	/** For the self-test: act as if the Zoom/Freelook keys were held. */
@@ -340,18 +375,24 @@ public final class Features {
 	// ---- Freelook --------------------------------------------------------------
 
 	public boolean freelook() {
-		return freelook || snap;
+		return freelook || snap || boatLook;
+	}
+
+	/** The local rider uses a separate camera and keeps the vanilla player rotation clamp. */
+	public boolean boatLook() {
+		return boatLook;
 	}
 
 	/** Mouse movement while freelooking turns the camera, not the player. */
 	public boolean turn(double dx, double dy) {
-		if (!freelook) {
+		// Snaplook held (without Freelook) shows the front view: the mouse turns the player as before.
+		if (!freelook && (!boatLook || snap)) {
 			return false;
 		}
-		if (config.freelookInvertHorizontal) {
+		if (freelook && config.freelookInvertHorizontal) {
 			dx = -dx;
 		}
-		if (config.freelookInvertVertical) {
+		if (freelook && config.freelookInvertVertical) {
 			dy = -dy;
 		}
 		lookYaw += (float) (dx * TURN_SCALE);

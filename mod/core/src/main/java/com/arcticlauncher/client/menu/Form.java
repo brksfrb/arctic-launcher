@@ -97,18 +97,34 @@ final class Form {
 	void toggleKey(String name, String hint, BooleanSupplier get, Consumer<Boolean> set, KeyButton.Binding key) {
 		int top = row(ROW);
 		put(new Toggle(name, hint, binding(get, set)), x, top, w - KEY_W - 6, ROW);
-		keyButton(key, top);
+		keyButton(key, top, false);
 	}
 
 	/** Just a key: its name and what it does, and the key button. */
 	void key(String name, String hint, KeyButton.Binding key) {
+		key(name, hint, key, false);
+	}
+
+	void key(String name, String hint, KeyButton.Binding key, boolean keyboardOnly) {
 		int top = row(ROW);
 		put(new Label(name, Label.Kind.TEXT), x + 4, top + 3, w - KEY_W - 10, 9);
 		put(new Label(hint, Label.Kind.MUTED), x + 4, top + 13, w - KEY_W - 10, 9);
-		keyButton(key, top);
+		keyButton(key, top, keyboardOnly);
 	}
 
-	private void keyButton(final KeyButton.Binding key, int top) {
+	/** A key combo row (modifiers + key): the hint turns into a warning while another Arctic binding has the combo. */
+	void comboKey(String name, String hint, final KeyButton.Binding key, final java.util.function.Function<String, String> conflict) {
+		int top = row(ROW);
+		put(new Label(name, Label.Kind.TEXT), x + 4, top + 3, w - KEY_W - 10, 9);
+		Label note = put(new Label(hint, Label.Kind.MUTED), x + 4, top + 13, w - KEY_W - 10, 9);
+		String other = conflict.apply(key.get());
+		if (other != null) {
+			note.text(Lang.t("mods.also_used_by") + other + Lang.t("mods.it_still_works"));
+		}
+		keyButton(key, top, false);
+	}
+
+	private void keyButton(final KeyButton.Binding key, int top, boolean keyboardOnly) {
 		KeyButton button = put(new KeyButton(new KeyButton.Binding() {
 			@Override
 			public String get() {
@@ -119,8 +135,21 @@ final class Form {
 			public void set(String k) {
 				key.set(k);
 				ArcticClient.saveConfig();
+				if (key.combo()) {
+					host.rebuild();
+				}
 			}
-		}), x + w - KEY_W, top + 3, KEY_W, ROW - 6);
+
+			@Override
+			public boolean combo() {
+				return key.combo();
+			}
+
+			@Override
+			public String reset() {
+				return key.reset();
+			}
+		}, keyboardOnly), x + w - KEY_W, top + 3, KEY_W, ROW - 6);
 		host.listenKeys(button);
 	}
 
@@ -238,6 +267,23 @@ final class Form {
 		}, x + 4, row(16), w - 4, 16);
 	}
 
+	private static final int TILE_MIN_W = 76;
+	private static final int TILE_H = 46;
+	private static final int TILE_GAP = 4;
+
+	/** How many tile columns fit {@code width}: 6, else 4, else as many as still leave a tile its minimum width. */
+	static int tileColumns(int width) {
+		int fit = (width + TILE_GAP) / (TILE_MIN_W + TILE_GAP);
+		return fit >= 6 ? 6 : fit >= 4 ? 4 : Math.max(1, fit);
+	}
+
+	/** A tile for a setting: its icon (a game sprite, or null), name and checkbox.. */
+	void tile(int index, int columns, String name, Object icon, BooleanSupplier get, Consumer<Boolean> set) {
+		int tileW = (w - TILE_GAP * (columns - 1)) / columns;
+		int top = index % columns == 0 ? row(TILE_H + TILE_GAP) : y - TILE_H - TILE_GAP;
+		put(new EffectTile(name, icon, binding(get, set)), x + index % columns * (tileW + TILE_GAP), top, tileW, TILE_H);
+	}
+
 	/** "Label   [One] [Two] [Three]": pick one option. */
 	void choice(String label, String[] options, final java.util.function.IntSupplier get, final java.util.function.IntConsumer set) {
 		int top = row(ROW);
@@ -336,6 +382,18 @@ final class Form {
 		put(new com.arcticlauncher.client.ui.Button("<", () -> step(options, get, set, -1)), left, by, STEP_BTN, STEP_BTN);
 		put(value, left + STEP_BTN + 8, top, right - left - STEP_BTN * 2 - 16, ROW);
 		put(new com.arcticlauncher.client.ui.Button(">", () -> step(options, get, set, 1)), right - STEP_BTN, by, STEP_BTN, STEP_BTN);
+	}
+
+	/** "Label     [ Deutsch v ]": one of many options, picked from a list that opens over the page. */
+	void dropdown(String label, final String[] options, final java.util.function.IntSupplier get,
+			final java.util.function.IntConsumer set) {
+		int top = row(ROW);
+		rowLabel(top, label);
+		int left = x + LABEL_W;
+		put(new com.arcticlauncher.client.ui.Dropdown(options, get, set, () -> {
+			ArcticClient.saveConfig();
+			host.rebuild();
+		}, host::add, host::rebuild), left, top + (ROW - CHOICE_H) / 2, x + w - left, CHOICE_H);
 	}
 
 	private void step(String[] options, java.util.function.IntSupplier get, java.util.function.IntConsumer set, int by) {

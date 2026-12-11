@@ -14,9 +14,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::Result;
 use crate::secret::Secret;
 use crate::storage::{DataDirs, load_json, save_json};
+use crate::{Error, Result};
 
 /// Refresh Minecraft tokens this long before they actually expire.
 const REFRESH_MARGIN_SECS: u64 = 5 * 60;
@@ -30,6 +30,17 @@ pub struct Account {
     /// Minecraft profile UUID, without dashes.
     pub uuid: String,
     pub kind: AccountKind,
+    /// An in-game name inside the player's Arctic account: its id on the Arctic server. Cosmetics
+    /// and friends sign in through the account (see [`crate::arctic_account`]), not a key on this PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arctic: Option<String>,
+    /// An offline guest when it is not linked to an Arctic account.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guest: bool,
+    /// The Arctic account itself made this entry (it wasn't on this PC before signing in): signing
+    /// out removes it. An entry that was here first only loses its `arctic` tie.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub created_by_arctic: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -49,6 +60,10 @@ pub struct MicrosoftSession {
     /// Unix seconds when `access_token` expires.
     pub expires_at: u64,
     pub xuid: Option<String>,
+    /// Microsoft refused the refresh token for good: only a new sign-in helps.
+    /// The dead token is cleared, so it is never sent again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub relogin: bool,
 }
 
 /// Everything the launch pipeline needs to know about the player.
@@ -67,6 +82,12 @@ impl Account {
         matches!(self.kind, AccountKind::Microsoft(_))
     }
 
+    /// Whether this account has an identity on the Arctic server (cosmetics, friends): every
+    /// account but a guest.
+    pub fn on_arctic(&self) -> bool {
+        self.arctic.is_some() || !self.guest
+    }
+
     pub fn kind_label(&self) -> &'static str {
         match self.kind {
             #[cfg(any(feature = "offline-accounts", test))]
@@ -75,7 +96,7 @@ impl Account {
         }
     }
 
-    /// True when a Microsoft token is expired or about to expire.
+    /// True when a Microsoft token is expired or about to expire (and can still be refreshed).
     pub fn needs_refresh(&self, now: u64) -> bool {
         self.minecraft_refresh_at().is_some_and(|at| now >= at)
     }
@@ -85,7 +106,27 @@ impl Account {
         match &self.kind {
             #[cfg(any(feature = "offline-accounts", test))]
             AccountKind::Offline => None,
-            AccountKind::Microsoft(s) => Some(s.expires_at.saturating_sub(REFRESH_MARGIN_SECS)),
+            AccountKind::Microsoft(s) => {
+                (!s.relogin).then(|| s.expires_at.saturating_sub(REFRESH_MARGIN_SECS))
+            }
+        }
+    }
+
+    /// True when the Microsoft login is dead and the player has to sign in again.
+    pub fn needs_relogin(&self) -> bool {
+        match &self.kind {
+            #[cfg(any(feature = "offline-accounts", test))]
+            AccountKind::Offline => false,
+            AccountKind::Microsoft(s) => s.relogin,
+        }
+    }
+
+    /// Mark the Microsoft login as dead and drop its refresh token.
+    pub fn retire(&mut self) {
+        #[allow(irrefutable_let_patterns)]
+        if let AccountKind::Microsoft(s) = &mut self.kind {
+            s.relogin = true;
+            s.refresh_token = Secret::default();
         }
     }
 
@@ -122,6 +163,9 @@ pub struct AccountStore {
     pub active: Option<String>,
     /// Accounts the player let a running game switch to for good ("Yes, always"), by local id.
     pub game_switch_ok: Vec<String>,
+    /// Local guest entries explicitly removed from an Arctic account.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub arctic_removed: Vec<String>,
 }
 
 fn readable_accounts<'de, D: serde::Deserializer<'de>>(
@@ -200,9 +244,59 @@ impl AccountStore {
     pub fn remove(&mut self, id: &str) {
         self.accounts.retain(|a| a.id != id);
         self.game_switch_ok.retain(|i| i != id);
+        self.arctic_removed.retain(|local| local != id);
         if self.active.as_deref() == Some(id) {
             self.active = self.accounts.first().map(|a| a.id.clone());
         }
+    }
+
+    /// Keep a name on this PC after its removal from the account. It can still play as a
+    /// guest, and automatic claims must leave it alone until the player adds it again.
+    pub fn keep_removed_arctic_name(&mut self, identity: &str) -> bool {
+        let Some(local) = self
+            .accounts
+            .iter_mut()
+            .find(|a| !a.is_microsoft() && a.arctic.as_deref() == Some(identity))
+        else {
+            return false;
+        };
+        local.arctic = None;
+        local.guest = true;
+        local.created_by_arctic = false;
+        if !self.arctic_removed.contains(&local.id) {
+            self.arctic_removed.push(local.id.clone());
+        }
+        true
+    }
+
+    /// Let go of Arctic names whose id `keep` refuses (signed out, or the name left the account).
+    /// An entry the account made is removed; one that was on this PC before only loses its tie and
+    /// stays as a local guest. A removed active account falls back to the first left.
+    /// Returns whether anything changed.
+    pub fn release_arctic(&mut self, keep: impl Fn(&str) -> bool) -> bool {
+        let mut changed = false;
+        let mut gone = Vec::new();
+        for a in &mut self.accounts {
+            let Some(id) = a.arctic.as_deref() else {
+                continue;
+            };
+            if keep(id) {
+                continue;
+            }
+            changed = true;
+            if a.created_by_arctic {
+                gone.push(a.id.clone());
+            } else {
+                if !a.is_microsoft() {
+                    a.guest = true;
+                }
+                a.arctic = None;
+            }
+        }
+        for id in gone {
+            self.remove(&id);
+        }
+        changed
     }
 
     /// Find an account by local id, Minecraft UUID (with or without dashes)
@@ -220,6 +314,16 @@ impl AccountStore {
             })
     }
 
+    /// Retire the rejected session only if it is still the account's current login.
+    pub fn retire(&mut self, previous: &Account) -> bool {
+        if !previous.is_microsoft() || previous.needs_relogin() {
+            return false;
+        }
+        let mut retired = previous.clone();
+        retired.retire();
+        self.replace_refreshed(previous, retired)
+    }
+
     pub fn set_active(&mut self, id: &str) -> bool {
         let exists = self.accounts.iter().any(|a| a.id == id);
         if exists {
@@ -233,7 +337,14 @@ impl AccountStore {
 /// session when it is (about to be) expired. The bool says whether it
 /// changed (and should be saved).
 pub fn ensure_fresh(dirs: &DataDirs, account: &Account) -> Result<(Account, bool)> {
-    refresh_session(dirs, account, false)
+    let result = refresh_session(dirs, account, false);
+    if matches!(&result, Err(Error::ReauthRequired)) && !account.needs_relogin() {
+        let mut store = AccountStore::load(dirs)?;
+        if store.retire(account) {
+            store.save(dirs)?;
+        }
+    }
+    result
 }
 
 /// Ensure freshness, or mint a new Microsoft token after a server rejected the session.
@@ -255,6 +366,9 @@ fn refresh_session_with(
     refresh: impl FnOnce(&Account) -> Result<Account>,
     confirm_offline: impl FnOnce() -> bool,
 ) -> Result<(Account, bool)> {
+    if account.needs_relogin() {
+        return Err(Error::ReauthRequired);
+    }
     if force && !account.is_microsoft() {
         return Err(crate::Error::OfflineSessionRefresh);
     }
@@ -314,7 +428,11 @@ mod tests {
                 access_token: Secret::new("a"),
                 expires_at,
                 xuid: None,
+                relogin: false,
             }),
+            arctic: None,
+            guest: false,
+            created_by_arctic: false,
         }
     }
 
@@ -328,6 +446,43 @@ mod tests {
         assert_eq!(store.accounts.len(), 1);
         assert_eq!(store.active.as_deref(), Some(first_id.as_str()));
         assert!(matches!(&store.accounts[0].kind, AccountKind::Microsoft(s) if s.expires_at == 20));
+    }
+
+    #[test]
+    fn signing_out_keeps_names_that_were_here_first() {
+        let mut store = AccountStore::default();
+        let mut mine = offline::create("Steve").unwrap();
+        mine.arctic = Some("id-steve".into()); // tied after it already existed
+        let made = offline::in_account("id-alex", "Alex").unwrap();
+        let (mine_id, made_id) = (mine.id.clone(), made.id.clone());
+        store.upsert(made);
+        store.upsert(mine);
+        assert!(store.set_active(&made_id));
+        assert!(store.release_arctic(|_| false));
+        assert_eq!(store.accounts.len(), 1);
+        assert_eq!(store.accounts[0].id, mine_id);
+        assert!(store.accounts[0].arctic.is_none());
+        assert_eq!(store.active.as_deref(), Some(mine_id.as_str()));
+        assert!(!store.release_arctic(|_| false));
+    }
+
+    #[test]
+    fn released_names_only_those_the_account_no_longer_has() {
+        let mut store = AccountStore::default();
+        store.upsert(offline::in_account("a", "Alex").unwrap());
+        store.upsert(offline::in_account("b", "Bob").unwrap());
+        assert!(store.release_arctic(|id| id == "a"));
+        assert_eq!(store.accounts.len(), 1);
+        assert_eq!(store.accounts[0].username, "Alex");
+    }
+
+    #[test]
+    fn old_files_load_without_the_flag() {
+        let a: Account = serde_json::from_str(
+            r#"{"id":"x","username":"Steve","uuid":"u","kind":{"type":"offline"},"arctic":"i"}"#,
+        )
+        .unwrap();
+        assert!(!a.created_by_arctic);
     }
 
     #[test]
@@ -429,10 +584,10 @@ mod tests {
         let rejected = refresh_session_with(
             &expired,
             false,
-            |_| Err(crate::Error::Auth("invalid_grant".into())),
+            |_| Err(Error::ReauthRequired),
             || panic!("not asked"),
         );
-        assert!(rejected.is_err());
+        assert!(matches!(rejected, Err(Error::ReauthRequired)));
         // Online, the refresh is used as normal and the saved token is replaced.
         let (fresh, changed) = refresh_session_with(
             &expired,
@@ -489,6 +644,53 @@ mod tests {
         assert!(!store.replace_refreshed(&previous, fresh.clone()));
         store.remove(&fresh.id);
         assert!(!store.replace_refreshed(&fresh, fresh.clone()));
+    }
+
+    #[test]
+    fn retired_login_is_not_refreshed_and_survives_a_save() {
+        let mut account = ms("u", 1_000);
+        assert!(!account.needs_relogin());
+        account.retire();
+        assert!(account.needs_relogin());
+        assert!(!account.needs_refresh(u64::MAX / 2));
+        for force in [false, true] {
+            assert!(matches!(
+                refresh_session_with(&account, force, |_| panic!("retired login"), || false),
+                Err(Error::ReauthRequired)
+            ));
+        }
+        let AccountKind::Microsoft(s) = &account.kind else {
+            unreachable!()
+        };
+        assert!(s.refresh_token.is_empty());
+        let json = serde_json::to_string(&account).unwrap();
+        let back: Account = serde_json::from_str(&json).unwrap();
+        assert!(back.needs_relogin() && !back.needs_refresh(u64::MAX / 2));
+        // Files from before the flag still load.
+        let healthy = serde_json::to_string(&ms("u", 1_000)).unwrap();
+        assert!(!healthy.contains("relogin"));
+        assert!(
+            !serde_json::from_str::<Account>(&healthy)
+                .unwrap()
+                .needs_relogin()
+        );
+    }
+
+    #[test]
+    fn signing_in_again_replaces_the_retired_login() {
+        let mut store = AccountStore::default();
+        let old = ms("u1", 10);
+        let id = old.id.clone();
+        store.upsert(old.clone());
+        assert!(store.retire(&old));
+        assert!(!store.retire(&old));
+        assert!(store.accounts[0].needs_relogin());
+        store.upsert(ms("u1", 99_999_999_999));
+        assert!(!store.retire(&old));
+        assert_eq!(store.accounts.len(), 1);
+        assert_eq!(store.accounts[0].id, id);
+        assert!(!store.accounts[0].needs_relogin());
+        assert!(!store.accounts[0].needs_refresh(now_secs()));
     }
 
     #[test]

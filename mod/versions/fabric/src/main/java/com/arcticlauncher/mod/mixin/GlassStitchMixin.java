@@ -3,8 +3,8 @@ package com.arcticlauncher.mod.mixin;
 import com.arcticlauncher.client.ctm.GlassTiles;
 import com.arcticlauncher.mod.GlassCtm;
 import com.arcticlauncher.mod.GlassImages;
-import com.arcticlauncher.mod.GlassSpriteSource;
 import com.arcticlauncher.mod.GlassResources;
+import com.arcticlauncher.mod.GlassSpriteSource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -30,10 +30,10 @@ abstract class GlassStitchMixin {
 		List<SpriteContents> expanded = new ArrayList<>(original);
 		for (SpriteContents sprite : original) {
 			String name = sprite.name().toString();
-			if (!GlassTiles.glass(name)) continue;
-			GlassSpriteSource source = (GlassSpriteSource) sprite;
-			for (int tile = 0; tile < GlassCtm.tileCount(); tile++) {
-				expanded.add(source.arctic$variant(GlassImages.id(GlassTiles.variant(name, tile)), GlassImages.generate(source.arctic$image(), sprite.width(), sprite.height(), tile, name)));
+			for (int tile : GlassResources.packs.atlasTiles(name, GlassCtm.tileCount()).toArray()) {
+				GlassSpriteSource source = (GlassSpriteSource) sprite;
+				expanded.add(source.arctic$variant(GlassImages.id(GlassTiles.variant(name, tile)),
+						GlassImages.generate(source.arctic$image(), sprite.width(), sprite.height(), tile, name)));
 			}
 		}
 		return expanded;

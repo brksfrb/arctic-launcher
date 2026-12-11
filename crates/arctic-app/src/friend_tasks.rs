@@ -6,6 +6,7 @@ use arctic_core::friends::{self, InviteTo, Overview, Profile, Settings};
 use arctic_core::{Result, cosmetics};
 
 use crate::tasks::{Event, Tasks};
+use crate::ui::arctic_access::Request;
 use crate::{t, tf};
 /// Something the player did on the Friends page.
 #[derive(Debug, Clone)]
@@ -36,6 +37,27 @@ pub enum FriendAction {
 const DISCORD_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 const DISCORD_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
+fn https_url(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    scheme.eq_ignore_ascii_case("https")
+        && !rest.split(['/', '?', '#']).next().unwrap_or("").is_empty()
+        && !rest
+            .chars()
+            .any(|c| c == '\\' || c.is_whitespace() || c.is_control())
+}
+
+fn open_discord_login(url: &str) -> Result<()> {
+    if !https_url(url) {
+        return Err(arctic_core::Error::Other(
+            t!("tasks.invalid_discord_login_url").into(),
+        ));
+    }
+    open::that_detached(url)
+        .map_err(|e| arctic_core::Error::Other(tf!("tasks.could_not_open_discord_login", e = e)))
+}
+
 impl Tasks {
     fn arctic_token(&self, account: Account) -> Result<(String, String)> {
         let account = self.fresh_account(account)?;
@@ -45,8 +67,13 @@ impl Tasks {
     }
 
     /// The profile and friends; also "the launcher is open".
-    pub fn friends_refresh(&self, account: Account) {
+    pub fn friends_refresh(&self, account: Account, request: Option<Request>) {
         self.run(move |t| {
+            if !t.arctic_generation.is_current() {
+                return;
+            }
+            let account_id = account.id.clone();
+            let arctic_id = account.arctic.clone();
             let result = (|| {
                 let (base, token) = t.arctic_token(account)?;
                 friends::presence(&base, &token)?;
@@ -56,7 +83,13 @@ impl Tasks {
                 ))
             })()
             .map_err(|e| e.to_string());
-            t.send(Event::Friends(result));
+            t.send(Event::Friends {
+                generation: t.arctic_generation.clone(),
+                account_id,
+                arctic_id,
+                request,
+                result,
+            });
         });
     }
 
@@ -100,10 +133,14 @@ impl Tasks {
                     let result = t
                         .friend_action_blocking(account.clone(), &action)
                         .map_err(|e| e.to_string());
-                    t.send(Event::FriendDone(result));
+                    if let FriendAction::Invite(friend, to) = action {
+                        t.send(Event::FriendInvited(account.id.clone(), friend, to, result));
+                    } else {
+                        t.send(Event::FriendDone(result));
+                    }
                 }
             }
-            t.friends_refresh(account);
+            t.friends_refresh(account, None);
         });
     }
 
@@ -111,7 +148,7 @@ impl Tasks {
     fn discord_link(&self, account: Account) -> Result<String> {
         let (base, token) = self.arctic_token(account)?;
         let login = friends::discord_link_start(&base, &token)?;
-        let _ = open::that_detached(&login.url);
+        open_discord_login(&login.url)?;
         let started = std::time::Instant::now();
         while started.elapsed() < DISCORD_WAIT {
             std::thread::sleep(DISCORD_POLL);
@@ -131,7 +168,7 @@ impl Tasks {
     fn discord_recover(&self, account: &Account) -> Result<String> {
         let base = cosmetics::base_url();
         let restore = cosmetics::discord_restore_start(&base, account)?;
-        let _ = open::that_detached(&restore.login.url);
+        open_discord_login(&restore.login.url)?;
         let started = std::time::Instant::now();
         while started.elapsed() < DISCORD_WAIT {
             std::thread::sleep(DISCORD_POLL);
@@ -203,7 +240,7 @@ pub type FriendsView = (Profile, Overview);
 
 impl Tasks {
     /// The conversation with a friend (and mark it read).
-    pub fn chat_open(&self, account: Account, friend: String) {
+    pub fn chat_open(&self, account: Account, friend: String, request: Request) {
         self.run(move |t| {
             let result = t
                 .arctic_token(account)
@@ -213,23 +250,37 @@ impl Tasks {
                     Ok(list)
                 })
                 .map_err(|e| e.to_string());
-            t.send(Event::ChatHistory(friend, result));
+            t.send(Event::ChatHistory(friend, request, result));
         });
     }
 
-    pub fn chat_send(&self, account: Account, friend: String, text: String) {
+    pub fn chat_send(&self, account: Account, friend: String, request: Request, text: String) {
         self.run(move |t| {
+            let owner = t.player_session(&account);
             let result = t
-                .arctic_token(account)
-                .and_then(|(base, token)| friends::send(&base, &token, &friend, &text))
+                .check_chat_session()
+                .and_then(|()| t.arctic_token(account))
+                .and_then(|(base, token)| {
+                    t.check_chat_session()?;
+                    friends::send(&base, &token, &friend, &text)
+                })
                 .map_err(|e| e.to_string());
-            t.send(Event::ChatSent(result));
+            t.send(Event::ChatSent(owner, friend, request, result));
         });
+    }
+
+    fn check_chat_session(&self) -> Result<()> {
+        if self.arctic_generation.is_current() {
+            Ok(())
+        } else {
+            Err(arctic_core::Error::ArcticSignedOut)
+        }
     }
 
     /// Messages newer than `after`; `read_from` is the open chat (marked read).
     pub fn chat_poll(&self, account: Account, after: i64, read_from: Option<String>) {
         self.run(move |t| {
+            let key = t.player_session(&account);
             let result = t
                 .arctic_token(account)
                 .and_then(|(base, token)| {
@@ -240,7 +291,7 @@ impl Tasks {
                     Ok(list)
                 })
                 .map_err(|e| e.to_string());
-            t.send(Event::ChatNew(after, result));
+            t.send(Event::ChatNew(key, after, result));
         });
     }
 }
@@ -250,16 +301,26 @@ const SEND_WIDTHS: [u32; 3] = [1280, 960, 720];
 
 impl Tasks {
     /// Shrink a screenshot, upload it and send it to a friend.
-    pub fn chat_send_image(&self, account: Account, friend: String, path: std::path::PathBuf) {
+    pub fn chat_send_image(
+        &self,
+        account: Account,
+        friend: String,
+        request: Request,
+        path: std::path::PathBuf,
+    ) {
         self.run(move |t| {
+            let owner = t.player_session(&account);
             let result = (|| {
+                t.check_chat_session()?;
                 let png = shrink_png(&path).map_err(arctic_core::Error::Other)?;
                 let (base, token) = t.arctic_token(account)?;
+                t.check_chat_session()?;
                 let id = friends::upload(&base, &token, &png)?;
+                t.check_chat_session()?;
                 friends::send_with(&base, &token, &friend, "", Some(&id))
             })()
             .map_err(|e| e.to_string());
-            t.send(Event::ChatSent(result));
+            t.send(Event::ChatSent(owner, friend, request, result));
         });
     }
 
@@ -294,4 +355,28 @@ fn shrink_png(path: &std::path::Path) -> std::result::Result<Vec<u8>, String> {
         }
     }
     Err("that screenshot is too big to send".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::https_url;
+
+    #[test]
+    fn discord_login_requires_an_https_url() {
+        assert!(https_url(
+            "https://discord.com/oauth2/authorize?state=example"
+        ));
+        assert!(https_url("HTTPS://discord.com/"));
+        for url in [
+            "http://discord.com/",
+            "file:///example",
+            "discord://login",
+            "//discord.com",
+            "https:///example",
+            "https://discord.com/\n",
+            r"\\host\share\example",
+        ] {
+            assert!(!https_url(url));
+        }
+    }
 }

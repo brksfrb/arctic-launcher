@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use arctic_core::instances::Instance;
+use arctic_core::mods::iris_auto;
 use arctic_core::mods::pack_groups::PackGroups;
 use arctic_core::mods::packs::{self, Pack, PackKind};
 use arctic_core::mods::{ProjectHit, SearchPage, SearchQuery, SortBy};
@@ -146,13 +147,14 @@ impl ArcticApp {
         let list = self.inst.packs.installed.clone();
         theme::card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
-            let hint = match kind {
-                PackKind::Resource => {
-                    t!("instances.switched_on_packs_stack_the_last_one")
-                }
-                PackKind::Shader => {
-                    t!("instances.one_shader_at_a_time_shaders_run_through")
-                }
+            let hint: String = match kind {
+                PackKind::Resource => t!("instances.switched_on_packs_stack_the_last_one").into(),
+                // Truthful: Iris is added at the next start only where it exists.
+                PackKind::Shader if !game.is_empty() && !iris_auto::iris_available(&game) => tf!(
+                    "instances.shaders_arent_available_on_this_version_iris_has",
+                    version = game
+                ),
+                PackKind::Shader => t!("instances.one_shader_at_a_time_shaders_run_through").into(),
             };
             ui.label(RichText::new(hint).small().color(p.muted));
             if list.is_empty() {
@@ -239,12 +241,14 @@ impl ArcticApp {
     ) {
         let mut choice: Option<Option<String>> = None;
         let names = self.inst.packs.groups.names(kind);
-        egui::ComboBox::from_id_salt(("pack_group", &pack.file_name))
-            .selected_text(current.unwrap_or(t!("instances.group")))
-            .width(110.0)
-            // Only a click outside closes it: a click in the "New group…" field must not.
-            .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-            .show_ui(ui, |ui| {
+        widgets::combo(
+            ui,
+            egui::ComboBox::from_id_salt(("pack_group", &pack.file_name))
+                .selected_text(current.unwrap_or(t!("instances.group")))
+                .width(110.0)
+                // Only a click outside closes it: a click in the "New group…" field must not.
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside),
+            |ui| {
                 if ui
                     .selectable_label(current.is_none(), t!("instances.no_group"))
                     .clicked()
@@ -276,7 +280,8 @@ impl ArcticApp {
                     self.inst.packs.new_group.clear();
                     ui.close();
                 }
-            });
+            },
+        );
         if let Some(group) = choice {
             let mut groups = PackGroups::load(game_dir);
             groups.set(kind, &pack.file_name, group.as_deref());

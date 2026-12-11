@@ -1,6 +1,6 @@
 //! User settings persisted to `settings.json`. Contains no secrets.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +22,9 @@ pub struct Settings {
     pub max_memory_mb: u32,
     /// `-Xms` in MiB.
     pub min_memory_mb: u32,
+    /// The player set `max_memory_mb` themselves (moved it in Settings). Until then a low-end PC
+    /// starts each version with what it needs ([`crate::system::low_end_memory_mb`]).
+    pub memory_chosen: bool,
     pub window_width: u32,
     pub window_height: u32,
     pub fullscreen: bool,
@@ -30,6 +33,9 @@ pub struct Settings {
     /// Prepare and start the game without using everything the PC has: a few downloads at a
     /// time and the game starting at low priority, for computers that freeze under load.
     pub gentle_launch: bool,
+    /// Keep the classes a start loads ready-made for the next one (Java's AOT class cache,
+    /// Java 25 and newer). Off by default: see `launch::aot_cache` for why.
+    pub class_cache: bool,
     /// On by default: a launcher waiting in the tray restarts into an installed update by itself.
     /// Off: use the update on the next launch, or with "Restart now" in Settings.
     pub restart_hidden_for_updates: bool,
@@ -85,6 +91,18 @@ pub struct Settings {
     pub backdrop: Backdrop,
     /// The image used when the backdrop is [`Backdrop::Custom`].
     pub custom_backdrop: Option<PathBuf>,
+    /// A captured panorama folder behind the launcher, spinning like the title screen, while
+    /// [`Settings::panorama_backdrop_on`] (see [`Settings::panorama_background`]).
+    pub panorama_backdrop: Option<PathBuf>,
+    /// The panorama is the background. Stored with `backdrop: "custom"` rather than a backdrop of its own,
+    /// so an older launcher reading these settings sees a value it knows.
+    pub panorama_backdrop_on: bool,
+    /// A captured panorama folder the Arctic Client shows behind its title screen (`None`: the
+    /// bundled panorama when the choice is sent). See [`Settings::title_panorama_set`].
+    pub title_panorama: Option<PathBuf>,
+    /// When [`Settings::title_panorama`] was last changed here (Unix seconds; 0: never). The game takes the
+    /// launcher's choice once per change, so a choice made in game afterwards stays.
+    pub title_panorama_set: u64,
     pub on_game_start: GameStartAction,
     /// What happens to a crash report when the game crashes.
     pub crash_reports: CrashReports,
@@ -132,6 +150,9 @@ pub struct Settings {
     pub quick_tips: bool,
     /// Games start with the Arctic Client (the mod). Off: no instance gets it, whatever its own switch says.
     pub play_with_client: bool,
+    /// Instances without the Arctic Client (Vanilla, Fabric, Forge, NeoForge, Quilt) show Arctic
+    /// skins, plain capes and the Arctic icon through ArcticAgent (see `arctic_agent`).
+    pub arctic_looks_elsewhere: bool,
     /// How big the launcher's interface is, in percent on top of the system's display scaling;
     /// 0 is Auto (a little smaller on crowded screens, see arctic-app's zoom.rs).
     pub interface_size: u16,
@@ -249,15 +270,22 @@ pub enum CrashReports {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Backdrop {
+    /// The bundled Arctic panorama.
+    #[default]
+    Panorama,
     /// The painted arctic night (aurora, mountains, snow).
     // "world" was saved by a test build that made the picture the default.
-    #[default]
     #[serde(alias = "world")]
     Scenery,
+    /// A still frame of the painted arctic night.
+    Static,
+    /// The active theme's background color.
+    Solid,
     /// Your own Minecraft: the newest screenshot from the instance, or the
     /// title screen panorama of its version, dimmed.
     Picture,
-    /// An image the player chose ([`Settings::custom_backdrop`]), dimmed like the screenshot.
+    /// An image the player chose ([`Settings::custom_backdrop`]), dimmed like the screenshot; or a
+    /// captured panorama ([`Settings::panorama_background`]).
     Custom,
 }
 
@@ -301,11 +329,13 @@ impl Default for Settings {
         Self {
             max_memory_mb: DEFAULT_MAX_MEMORY_MB,
             min_memory_mb: MIN_MEMORY_MB,
+            memory_chosen: false,
             window_width: DEFAULT_WIDTH,
             window_height: DEFAULT_HEIGHT,
             fullscreen: false,
             game_maximized: false,
             gentle_launch: false,
+            class_cache: false,
             restart_hidden_for_updates: true,
             quiet_updates_migrated: true,
             extra_jvm_args: String::new(),
@@ -330,8 +360,12 @@ impl Default for Settings {
             intro: true,
             start_maximized: false,
             theme: ThemeMode::Default,
-            backdrop: Backdrop::Scenery,
+            backdrop: Backdrop::default(),
             custom_backdrop: None,
+            panorama_backdrop: None,
+            panorama_backdrop_on: false,
+            title_panorama: None,
+            title_panorama_set: 0,
             on_game_start: GameStartAction::KeepOpen,
             crash_reports: CrashReports::Ask,
             crash_contact: String::new(),
@@ -353,6 +387,7 @@ impl Default for Settings {
             show_sponsor: true,
             quick_tips: true,
             play_with_client: true,
+            arctic_looks_elsewhere: true,
             interface_size: 0,
             high_performance_gpu: true,
             voice: VoiceSettings::default(),
@@ -383,11 +418,38 @@ impl Settings {
         Ok(settings)
     }
 
+    /// The captured panorama behind the launcher, if that is the background.
+    pub fn panorama_background(&self) -> Option<&Path> {
+        (self.backdrop == Backdrop::Custom && self.panorama_backdrop_on)
+            .then_some(self.panorama_backdrop.as_deref())
+            .flatten()
+    }
+
+    pub fn uses_panorama_background(&self) -> bool {
+        self.backdrop == Backdrop::Panorama || self.panorama_background().is_some()
+    }
+
+    /// Make the captured panorama in `dir` the background.
+    pub fn use_panorama_background(&mut self, dir: PathBuf) {
+        self.backdrop = Backdrop::Custom;
+        self.panorama_backdrop = Some(dir);
+        self.panorama_backdrop_on = true;
+    }
+
     pub fn save(&self, dirs: &DataDirs) -> Result<()> {
         let mut settings = self.clone().sanitized();
         // A successful save commits the migration while preserving any later user choice.
         settings.quiet_updates_migrated = true;
         save_json(&dirs.settings_file(), &settings)
+    }
+
+    /// Whether `max_memory_mb` is the player's own: moved in Settings, or anything but the
+    /// launcher's default and what setup recommended for a PC with `total_mb` installed (a
+    /// launcher from before [`Self::memory_chosen`] didn't note the choice).
+    pub fn memory_is_own(&self, total_mb: Option<u64>) -> bool {
+        self.memory_chosen
+            || (self.max_memory_mb != DEFAULT_MAX_MEMORY_MB
+                && self.max_memory_mb != crate::system::recommended_memory_mb(total_mb))
     }
 
     /// Clamp values into ranges the JVM / game will accept.
@@ -406,6 +468,25 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_is_own_once_moved_or_not_a_default() {
+        let total = Some(3966);
+        let mut s = Settings::default();
+        assert!(!s.memory_is_own(total));
+        // What setup recommends for this PC.
+        s.max_memory_mb = crate::system::recommended_memory_mb(total);
+        assert!(!s.memory_is_own(total));
+        s.max_memory_mb = 3072;
+        assert!(s.memory_is_own(total));
+        s.max_memory_mb = DEFAULT_MAX_MEMORY_MB;
+        s.memory_chosen = true;
+        assert!(s.memory_is_own(total));
+        // Settings from before the choice was noted.
+        let old: Settings = serde_json::from_str(r#"{"max_memory_mb": 4096}"#).unwrap();
+        assert!(!old.memory_chosen);
+        assert!(!old.memory_is_own(total));
+    }
 
     #[test]
     fn quiet_updates_migrate_once_and_preserve_later_choices() {
@@ -552,6 +633,8 @@ mod tests {
         );
         let off: Settings = serde_json::from_str(r#"{"play_with_client": false}"#).unwrap();
         assert!(!off.play_with_client);
+        // Settings saved before the switch existed keep Arctic looks on other instances on.
+        assert!(off.arctic_looks_elsewhere);
     }
 
     #[test]
@@ -567,6 +650,50 @@ mod tests {
         assert_eq!(s.max_memory_mb, MIN_MEMORY_MB);
         assert_eq!(s.min_memory_mb, MIN_MEMORY_MB);
         assert_eq!((s.window_width, s.window_height), (MIN_WIDTH, MIN_HEIGHT));
+    }
+
+    #[test]
+    fn panorama_background_is_stored_as_a_backdrop_older_launchers_know() {
+        let mut s = Settings {
+            custom_backdrop: Some(PathBuf::from("/pics/mine.png")),
+            ..Settings::default()
+        };
+        assert_eq!(s.panorama_background(), None);
+        s.use_panorama_background(PathBuf::from("/game/screenshots/panoramas/a"));
+        assert_eq!(
+            s.panorama_background(),
+            Some(Path::new("/game/screenshots/panoramas/a"))
+        );
+        let json = serde_json::to_value(&s).unwrap();
+        // "custom" is a backdrop every launcher version reads; the panorama fields are extra.
+        assert_eq!(json["backdrop"], "custom");
+        assert_eq!(json["custom_backdrop"], "/pics/mine.png");
+        let back: Settings = serde_json::from_value(json).unwrap();
+        assert_eq!(back.panorama_background(), s.panorama_background());
+        // Another backdrop picked: the panorama is remembered but not shown.
+        s.backdrop = Backdrop::Scenery;
+        assert_eq!(s.panorama_background(), None);
+        assert!(s.panorama_backdrop.is_some());
+    }
+
+    #[test]
+    fn bundled_panorama_is_default_and_saved_backdrops_are_retained() {
+        assert!(Settings::default().uses_panorama_background());
+        let missing: Settings = serde_json::from_str("{}").unwrap();
+        assert!(missing.uses_panorama_background());
+        for (saved, expected) in [
+            ("scenery", Backdrop::Scenery),
+            ("world", Backdrop::Scenery),
+            ("picture", Backdrop::Picture),
+            ("custom", Backdrop::Custom),
+            ("solid", Backdrop::Solid),
+            ("static", Backdrop::Static),
+        ] {
+            let settings: Settings =
+                serde_json::from_value(serde_json::json!({ "backdrop": saved })).unwrap();
+            assert_eq!(settings.backdrop, expected);
+            assert!(!settings.uses_panorama_background());
+        }
     }
 
     #[test]

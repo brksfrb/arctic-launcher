@@ -43,6 +43,11 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 		return this;
 	}
 
+	/** The game's GUI drawing this draws through (for drawing the game's own HUD pieces). */
+	public GuiGraphicsExtractor graphics() {
+		return g;
+	}
+
 	//#if MC < 1.20
 	/** Before 1.20: drawing goes through the screen's PoseStack. */
 	public static GfxImpl of(com.mojang.blaze3d.vertex.PoseStack pose) {
@@ -350,13 +355,18 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 
 	@Override
 	public void texture(String key, int x, int y, int w, int h, float u, float v, int regionW, int regionH, int texW, int texH) {
+		textureTinted(key, x, y, w, h, u, v, regionW, regionH, texW, texH, 0xFFFFFFFF);
+	}
+
+	@Override
+	public void textureTinted(String key, int x, int y, int w, int h, float u, float v, int regionW, int regionH, int texW, int texH, int color) {
 		Identifier id = key.startsWith("look:") ? look(key.substring(5))
 				: key.startsWith("asset:") ? assetKey(key)
 				: key.startsWith("dyn:") ? dynamic(key.substring(4)) : icon();
 		if (id == null) {
 			return;
 		}
-		blitTinted(id, x, y, w, h, u, v, regionW, regionH, texW, texH, tinted(0xFFFFFFFF));
+		blitTinted(id, x, y, w, h, u, v, regionW, regionH, texW, texH, tinted(color));
 	}
 
 	private void blitTinted(Identifier id, int x, int y, int w, int h, float u, float v, int regionW,
@@ -456,10 +466,17 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 		//#elif MC >= 1.21.2
 		g.blitSprite(net.minecraft.client.renderer.RenderType::guiTextured,
 				(net.minecraft.client.renderer.texture.TextureAtlasSprite) sprite, x, y, w, h);
-		//#else
+		//#elif MC >= 1.14
 		// Before 1.21.2 there's no GUI sprite atlas lookup for arbitrary sprites:
 		// GameInfo hands back the actual TextureAtlasSprite (see effectSprite()).
 		g.blit(x, y, w, h, 0, (net.minecraft.client.renderer.texture.TextureAtlasSprite) sprite);
+		//#else
+		// 1.13 has no effect sprites: the icons are cells of the inventory texture (18 px, 8 a row from y = 198).
+		if (sprite instanceof Integer) {
+			int cell = (Integer) sprite;
+			g.blit(Compat.id("minecraft", "textures/gui/container/inventory.png"), x, y, w, h,
+					cell % 8 * 18, 198 + cell / 8 * 18, 18, 18, 256, 256);
+		}
 		//#endif
 	}
 

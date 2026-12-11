@@ -8,12 +8,15 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.RandomAccessFile;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.text.SimpleDateFormat;
@@ -25,17 +28,20 @@ import java.util.List;
 import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 import com.arcticlauncher.client.Lang;
 /**
- * Instance-local chat archive that keeps everything.
+ * Instance-local chat archive with a byte quota.
  *
  * <p>Layout, inside {@code <instance>/chat-history/}: {@code chat-YYYY-MM.jsonl} (one JSON object per
  * received line: {@code t} epoch ms, {@code s} server, {@code m} formatted text) and {@code sent-YYYY-MM.jsonl}
  * ({@code t}, {@code m}). Files are only ever appended to, by one background thread, one whole line per write, so
  * a hard kill can at worst leave a torn last line, which readers skip and the next append fences off with a newline.
- * Nothing is read at startup except one page from the end; older pages are read backwards on demand.
+ * Busy months roll over into numbered segments. Old files are pruned to stay within the quota.
+ * Only one page is loaded at startup. Older pages are read backwards on demand.
  */
 public final class PersistentChat {
 	/** Lines restored into the chat at startup (the rest is paged in when scrolling past the top). */
@@ -54,6 +60,14 @@ public final class PersistentChat {
 	private static final int MAX_TEXT = 32768;
 	private static final int MAX_LINE_BYTES = 1 << 20;
 	private static final int MAX_LEGACY_BYTES = 16 * 1024 * 1024;
+	private static final int ARCHIVE_BYTES = 128 * 1024 * 1024;
+	private static final int SEGMENT_BYTES = 8 * 1024 * 1024;
+	private static final int QUEUE_BYTES = 8 * 1024 * 1024;
+	private static final int BURST_BYTES = 1024 * 1024;
+	private static final int RECEIVED_BYTES_PER_SECOND = 128 * 1024;
+	private static final Object DISK_LOCK = new Object();
+	private static final Pattern ARCHIVE_NAME = Pattern.compile(
+			"(chat|sent)-[0-9]{4}-[0-9]{2}(-legacy|_[0-9]{8})?\\.jsonl");
 	private static final int CHUNK = 64 * 1024;
 	private static final long SYNC_EVERY_MS = 1000;
 	static final String LEGACY_NAME = "arctic-chat-history.json";
@@ -64,6 +78,9 @@ public final class PersistentChat {
 
 	private final File root;
 	private final File legacy;
+	private final File lockFile;
+	long archiveBytes = ARCHIVE_BYTES;
+	long segmentBytes = SEGMENT_BYTES;
 	private final Writer writer = new Writer();
 	private final Cursor chatCursor = new Cursor(CHAT);
 	private final Cursor sentCursor = new Cursor(SENT);
@@ -107,11 +124,15 @@ public final class PersistentChat {
 
 	public interface Hud {
 		int arctic$historyLimit(int gameLimit);
+
+		/** Wrap every visible line again from the stored messages (one of them changed). */
+		void arctic$rewrap();
 	}
 
 	public PersistentChat(File instanceConfig) {
 		root = new File(instanceConfig, "chat-history");
 		legacy = new File(instanceConfig, LEGACY_NAME);
+		lockFile = new File(instanceConfig, "arctic-chat-history.lock");
 	}
 
 	public static int historyLimit(int gameLimit, boolean loading, int history, int loadedLines) {
@@ -265,6 +286,11 @@ public final class PersistentChat {
 			}
 			List<String> sent = new ArrayList<String>();
 			List<Entry> messages = new ArrayList<Entry>();
+			try {
+				writer.prune();
+			} catch (IOException e) {
+				log("Could not prune chat history: " + e);
+			}
 			try {
 				chatCursor.open(root);
 				sentCursor.open(root);
@@ -533,7 +559,7 @@ public final class PersistentChat {
 		long now = System.currentTimeMillis();
 		o.addProperty("t", now);
 		if (server != null) {
-			o.addProperty("s", server);
+			o.addProperty("s", ChatLog.cap(server));
 		}
 		o.addProperty("m", cap(formatted));
 		submit(CHAT, now, o);
@@ -566,7 +592,7 @@ public final class PersistentChat {
 	}
 
 	private static String cap(String text) {
-		return text.length() <= MAX_TEXT ? text : text.substring(0, MAX_TEXT);
+		return text.length() <= MAX_TEXT ? text : text.substring(0, Character.isHighSurrogate(text.charAt(MAX_TEXT - 1)) ? MAX_TEXT - 1 : MAX_TEXT);
 	}
 
 	private static void log(String message) {
@@ -730,7 +756,13 @@ public final class PersistentChat {
 					}
 					continue;
 				}
-				position = readBackward(files[index], position, max - out.size(), out);
+				try {
+					position = readBackward(files[index], position, max - out.size(), out);
+				} catch (FileNotFoundException e) {
+					// The writer may have pruned this segment since the cursor was opened.
+					if (files[index].exists()) throw e;
+					position = 0;
+				}
 			}
 			// Collected newest-first: callers get oldest first.
 			Collections.reverse(out);
@@ -798,7 +830,7 @@ public final class PersistentChat {
 			JsonElement t = o.get("t");
 			JsonElement s = o.get("s");
 			out.add(new Entry(t != null && t.isJsonPrimitive() ? t.getAsLong() : 0, s != null && s.isJsonPrimitive() ? s.getAsString() : null,
-					m.getAsString(), false));
+					cap(m.getAsString()), false));
 			return true;
 		} catch (RuntimeException e) {
 			// A torn or hand-edited line: skip it.
@@ -811,7 +843,10 @@ public final class PersistentChat {
 	/** One daemon thread appends whole lines; callers (the game thread) only enqueue. */
 	private final class Writer {
 		private final LinkedBlockingQueue<Object> queue = new LinkedBlockingQueue<Object>();
-		private Thread thread;
+		private final Semaphore queuedBytes = new Semaphore(QUEUE_BYTES);
+		private long lastReceived = System.nanoTime();
+		private double receivedCredits = BURST_BYTES;
+		private volatile Thread thread;
 		private String openName;
 		private FileChannel channel;
 		private long lastSync;
@@ -819,8 +854,24 @@ public final class PersistentChat {
 
 		void append(String kind, long time, JsonObject record) {
 			byte[] line = (GSON.toJson(record) + "\n").getBytes(StandardCharsets.UTF_8);
-			queue.add(new Record(kind + "-" + month(time) + ".jsonl", line));
+			Record item = new Record(kind + "-" + month(time), line);
+			if (!queuedBytes.tryAcquire(item.cost())) return;
+			if (CHAT.equals(kind) && !allowReceived(line.length)) {
+				queuedBytes.release(item.cost());
+				return;
+			}
+			queue.add(item);
 			start();
+		}
+
+		private synchronized boolean allowReceived(int bytes) {
+			long now = System.nanoTime();
+			receivedCredits = Math.min(BURST_BYTES, receivedCredits
+					+ (now - lastReceived) / 1_000_000_000.0 * RECEIVED_BYTES_PER_SECOND);
+			lastReceived = now;
+			if (receivedCredits < bytes) return false;
+			receivedCredits -= bytes;
+			return true;
 		}
 
 		/** Wait until every queued record was written and synced. */
@@ -866,7 +917,12 @@ public final class PersistentChat {
 					if (item == null) {
 						sync();
 					} else if (item instanceof Record) {
-						write((Record) item);
+						Record record = (Record) item;
+						try {
+							write(record);
+						} finally {
+							queuedBytes.release(record.cost());
+						}
 					} else {
 						sync();
 						((CountDownLatch) item).countDown();
@@ -880,11 +936,74 @@ public final class PersistentChat {
 			}
 		}
 
+		void prune() throws IOException {
+			if (!root.isDirectory()) return;
+			synchronized (DISK_LOCK) {
+				try (FileChannel lock = openLock(); FileLock ignored = lock.lock()) {
+					makeRoom(archiveFiles(), null, 0);
+				}
+			}
+		}
+
+		private FileChannel openLock() throws IOException {
+			return FileChannel.open(lockFile.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+		}
+
+		private File[] archiveFiles() {
+			File[] files = root.listFiles(file -> ARCHIVE_NAME.matcher(file.getName()).matches()
+					&& Files.isRegularFile(file.toPath(), LinkOption.NOFOLLOW_LINKS));
+			if (files == null) return new File[0];
+			// Compare month and segment before record type, so the oldest segments are removed first.
+			Arrays.sort(files, (a, b) -> a.getName().substring(5).compareTo(b.getName().substring(5)));
+			return files;
+		}
+
+		private boolean makeRoom(File[] files, File target, long bytes) throws IOException {
+			long total = bytes;
+			for (File file : files) total += file.length();
+			for (File file : files) {
+				if (total <= archiveBytes) return true;
+				if (file.equals(target)) continue;
+				long size = file.length();
+				if (file.getName().equals(openName)) closeChannel();
+				if (Files.deleteIfExists(file.toPath())) total -= size;
+			}
+			return total <= archiveBytes;
+		}
+
+		private File destination(File[] files, Record record) {
+			String name = record.month + ".jsonl";
+			int segment = 0;
+			for (int i = files.length - 1; i >= 0; i--) {
+				String candidate = files[i].getName();
+				if (candidate.startsWith(record.month + "_")) {
+					name = candidate;
+					segment = Integer.parseInt(candidate.substring(record.month.length() + 1, candidate.length() - 6));
+					break;
+				}
+			}
+			File file = new File(root, name);
+			if (file.length() > 0 && file.length() + record.line.length + 1 > segmentBytes) {
+				String next = String.format(java.util.Locale.ROOT, "%s_%08d.jsonl", record.month, segment + 1);
+				file = new File(root, next);
+			}
+			return file;
+		}
+
 		private void write(Record record) throws IOException {
-			if (channel == null || !record.name.equals(openName)) {
+			Files.createDirectories(root.toPath());
+			synchronized (DISK_LOCK) {
+				try (FileChannel lock = openLock(); FileLock ignored = lock.lock()) {
+					File[] files = archiveFiles();
+					File file = destination(files, record);
+					if (makeRoom(files, file, record.line.length + 1L)) appendTo(file, record.line);
+				}
+			}
+		}
+
+		private void appendTo(File file, byte[] line) throws IOException {
+			if (channel == null || !file.getName().equals(openName) || !file.isFile()) {
 				closeChannel();
-				Files.createDirectories(root.toPath());
-				File file = new File(root, record.name);
 				boolean fence = false;
 				if (file.length() > 0) {
 					try (RandomAccessFile probe = new RandomAccessFile(file, "r")) {
@@ -894,12 +1013,12 @@ public final class PersistentChat {
 					}
 				}
 				channel = FileChannel.open(file.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND);
-				openName = record.name;
+				openName = file.getName();
 				if (fence) {
 					put(new byte[] {'\n'});
 				}
 			}
-			put(record.line);
+			put(line);
 			dirty = true;
 			if (System.currentTimeMillis() - lastSync >= SYNC_EVERY_MS) {
 				sync();
@@ -936,12 +1055,16 @@ public final class PersistentChat {
 	}
 
 	private static final class Record {
-		final String name;
+		final String month;
 		final byte[] line;
 
-		Record(String name, byte[] line) {
-			this.name = name;
+		Record(String month, byte[] line) {
+			this.month = month;
 			this.line = line;
+		}
+
+		int cost() {
+			return line.length + 128;
 		}
 	}
 

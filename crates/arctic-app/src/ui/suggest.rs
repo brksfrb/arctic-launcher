@@ -16,7 +16,8 @@ use crate::{t, tf};
 const MAX_CHARS: usize = 2000;
 const TEXT_HEIGHT: f32 = 150.0;
 /// Most of each log's end that is sent (bytes).
-const LOG_BYTES: usize = 12 * 1024;
+/// Per log: the header (up to 4 KB) and the end. The server keeps 48 KB of the whole text.
+const LOG_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, Clone, Default)]
 pub struct SuggestForm {
@@ -353,7 +354,7 @@ impl ArcticApp {
         let game_log = form.game_log.then(|| {
             let instance = self.selected_instance();
             self.runs
-                .for_instance(&instance.id)
+                .for_instance(&self.dirs, &instance.id)
                 .and_then(|run| run.log_file.clone())
                 .unwrap_or_else(|| {
                     instance
@@ -477,7 +478,7 @@ impl ArcticApp {
     }
 }
 
-/// The ends of the chosen logs, with names and tokens taken out.
+/// The start and end of the chosen logs, with names and tokens taken out.
 fn attached_logs(launcher: Option<&std::path::Path>, game: Option<&std::path::Path>) -> String {
     let mut out = String::new();
     for (title, path) in [
@@ -490,7 +491,9 @@ fn attached_logs(launcher: Option<&std::path::Path>, game: Option<&std::path::Pa
         let text = std::fs::read_to_string(path)
             .unwrap_or_else(|_| format!("(couldn't read {})", path.display()));
         out.push_str(&format!("==== {title} ====\n"));
-        out.push_str(&arctic_core::crash::scrubbed_tail(&text, LOG_BYTES));
+        out.push_str(&arctic_core::crash::scrubbed_log_head_tail(
+            &text, LOG_BYTES,
+        ));
         out.push_str("\n\n");
     }
     out

@@ -1,0 +1,37 @@
+diff --git a/src/hotspot/os/linux/os_linux.cpp b/src/hotspot/os/linux/os_linux.cpp
+index 2e1e8a48e..3aa04586b 100644
+--- a/src/hotspot/os/linux/os_linux.cpp
++++ b/src/hotspot/os/linux/os_linux.cpp
+@@ -660,8 +660,10 @@ void os::init_system_properties_values() {
+     // but can also be like this for a statically linked binary:
+     //   <jdk_path>/bin/<executable>
+     pslash = strrchr(buf, '/');
++    bool is_libjvm = false;
+     if (pslash != nullptr) {
+-      if (strncmp(pslash + 1, JVM_LIB_NAME, strlen(JVM_LIB_NAME)) == 0) {
++      is_libjvm = strncmp(pslash + 1, JVM_LIB_NAME, strlen(JVM_LIB_NAME)) == 0;
++      if (is_libjvm) {
+         // Binary name is libjvm.so. Get rid of /libjvm.so.
+         *pslash = '\0';
+       }
+@@ -677,14 +679,18 @@ void os::init_system_properties_values() {
+ 
+     // Get rid of /lib, if binary is libjvm.so,
+     // or cut off /bin, if it is a statically linked binary.
+-#ifndef __BIONIC__
++#ifdef __BIONIC__
++    // The Android static build keeps its executable in the java home itself; a dynamic
++    // libjvm.so lives in <java_home>/lib/server like on Linux.
++    if (pslash != nullptr && is_libjvm) {
++#else
+     if (pslash != nullptr) {
++#endif
+       pslash = strrchr(buf, '/');
+       if (pslash != nullptr) {
+         *pslash = '\0';
+       }
+     }
+-#endif
+     Arguments::set_java_home(buf);
+     if (!set_boot_path('/', ':')) {
+       vm_exit_during_initialization("Failed setting boot class path.", nullptr);

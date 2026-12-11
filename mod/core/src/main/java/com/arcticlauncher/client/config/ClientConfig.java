@@ -2,6 +2,7 @@ package com.arcticlauncher.client.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -12,6 +13,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.arcticlauncher.client.Lang;
+import com.arcticlauncher.client.feature.TitlePanorama.Background;
 /** Arctic Client settings, in {@code config/arctic.json}. */
 public final class ClientConfig {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -29,8 +31,17 @@ public final class ClientConfig {
 	public String style = "arctic";
 	/** When the launcher's style choice was last applied (its timestamp). */
 	public long styleFromLauncher;
+	/** How the title screen draws its background. */
+	public Background titleBackground = Background.PANORAMA;
+	/** A captured panorama's folder shown behind the title screen ("" = the bundled panorama). */
+	public String titlePanorama = "";
+	/** When the launcher's title panorama choice was last applied (its timestamp). */
+	public long titlePanoramaFromLauncher;
 	/** HUD widget id → placement. */
 	public Map<String, HudSlot> hud = new LinkedHashMap<String, HudSlot>();
+	/** The HUD editor's Arctic card: offset in GUI pixels from the screen center (0, 0 = centered). */
+	public int hudCardDx;
+	public int hudCardDy;
 	/** Bumped whenever {@link #hud} is replaced or cleared (the HUD keeps its slots looked up until then). Not saved. */
 	public transient int hudEpoch;
 
@@ -46,6 +57,8 @@ public final class ClientConfig {
 	/** Clear glass: how much of the white streaks and flecks in the glass texture stays, 0 (clear) to 100 (as vanilla). Joined neighbours lose their shared border either way. */
 	public static final int CLEAR_GLASS_LINES = 25;
 	public volatile int clearGlassLines = CLEAR_GLASS_LINES;
+	/** Fast leaves: leaves drawn the way Fast graphics draws them (solid, inner faces culled) while the rest stays Fancy. */
+	public volatile boolean fastLeaves;
 	/** With Fullbright: the client's light engine does no work (faster). Takes effect when you rejoin a world. */
 	public boolean fullbrightSkipLight;
 	public boolean zoomEnabled = true;
@@ -56,6 +69,8 @@ public final class ClientConfig {
 	public boolean freelookInvertHorizontal;
 	/** Riding a boat, your real look direction turns all the way round (vanilla stops it 105 degrees either side of the boat). */
 	public boolean boatRotation = true;
+	/** Look all the way round from a boat (camera only; the angles sent to the server stay vanilla). Off by default. */
+	public boolean boatFreeLook;
 	public String zoomKey = "key.keyboard.c";
 	/** OptiFine-style smooth (cinematic) camera while zoomed. */
 	public boolean zoomSmoothCamera = true;
@@ -104,6 +119,8 @@ public final class ClientConfig {
 	public String streamerName = Lang.t("hud.streamer");
 	/** Switches streamer mode. */
 	public String streamerKey = "key.keyboard.unknown";
+	/** Clear chat: empties the chat on screen (unbound by default; the saved history stays). */
+	public String clearChatKey = "key.keyboard.unknown";
 	/** Drops a waypoint where you stand. */
 	public String waypointKey = "key.keyboard.unknown";
 	/** Starts, stops and clears the stopwatch widget. */
@@ -132,6 +149,9 @@ public final class ClientConfig {
 	public boolean oldItemPosition;
 	public boolean oldThirdPerson;
 	public boolean clearWeather;
+	/** Menu Blur: blur the world behind menus with this strength (0 to 10) instead of the game's own setting. */
+	public boolean menuBlur;
+	public int menuBlurStrength = 5;
 	/** Motion blur, and how strong (1 low to 4 max). */
 	public boolean motionBlur;
 	public int motionBlurStrength = 2;
@@ -154,8 +174,8 @@ public final class ClientConfig {
 	public boolean modTileSizeChosen;
 	public static final int TILE_MEDIUM = 1;
 	public static final int TILE_BIG = 2;
-	/** Mods whose "new" mark has been dealt with (opened or switched). */
-	public java.util.List<String> seenMods = new java.util.ArrayList<String>();
+	/** Cleared "new" dots: "feature@version" per feature, "#new@version" for the New category (a new release shows them again). */
+	public java.util.List<String> seenNew = new java.util.ArrayList<String>();
 	/** A smiley button at the end of the chat line opens a box of symbols. */
 	public boolean emojiButton = true;
 	/** Your own name tag shows above your head in third person (the game leaves it out). */
@@ -206,6 +226,10 @@ public final class ClientConfig {
 	public int watermarkColor = 0xFFFFFFFF;
 	/** 1.8.9 - 1.12.2: vertex buffers were switched on once (they're off in Minecraft's defaults). */
 	public boolean legacyVboOn;
+	/** 1.8.9 - 1.12.2: the player turned "Use VBOs" off in Video Settings (kept off; not switched on again). */
+	public boolean legacyVboOff;
+	/** legacyVboOff is this build's record (older builds didn't keep it: carried over once from options.txt). */
+	public boolean legacyVboOffKnown;
 	/** 1.8.9 - 1.12.2: the brightness slider value from before Fullbright raised it (negative: not recorded). */
 	public float legacyGammaBefore = -1f;
 	/** The pause menu's leave button needs a second click. */
@@ -214,6 +238,7 @@ public final class ClientConfig {
 	public static final int[] MINIMAP_SIZES = {64, 96, 128};
 	public static final int[] MINIMAP_ZOOMS = {32, 64, 96, 128};
 	/** Minimap: shown size (GUI pixels), blocks across, round, turning with you, other players, coordinates under it. */
+	public String fullscreenMapKey = "key.keyboard.m";
 	public int minimapSize = 96;
 	public int minimapZoom = 64;
 	public boolean minimapRound;
@@ -253,6 +278,11 @@ public final class ClientConfig {
 	public CrosshairConfig crosshair = new CrosshairConfig();
 	/** Keys that send a message or command. */
 	public java.util.List<QuickMessage> quickMessages = new java.util.ArrayList<QuickMessage>();
+	/** Player menu: its key, while the crosshair is on another player, opens a wheel of things to do with them. */
+	public boolean playerMenu = true;
+	public String playerMenuKey = "key.mouse.middle";
+	/** Your own entries on the player menu (a name and a command). A config from before the menu gets the defaults; an emptied list stays empty. */
+	public java.util.List<PlayerAction> playerActions = com.arcticlauncher.client.feature.PlayerActions.defaults();
 	/** Say this when a minigame ends (Auto GG). */
 	public boolean autoGg;
 	public String autoGgMessage = "gg";
@@ -280,6 +310,8 @@ public final class ClientConfig {
 	public boolean rangeIndicator;
 	/** Items you pick up are listed on the HUD for a moment. */
 	public boolean pickupFeed;
+	/** The pickup list adds a small line with the item's enchantments. */
+	public boolean pickupEnchants = true;
 	/** A key in an inventory sorts the container under the mouse. */
 	public boolean inventorySort;
 	/** The game key name that sorts ("key.keyboard.r"). */
@@ -396,26 +428,48 @@ public final class ClientConfig {
 	public int particleAmount = 50;
 	public boolean hideOwnPotionParticles;
 	public boolean hideOtherPlayersPotionParticles;
+	/**
+	 * Which effects' swirls the two toggles above hide (bit per {@code PotionSwirl.IDS} entry, plus "other"); a config
+	 * from before the choice has no field and gets all of them, as the toggles always did.
+	 */
+	public long hideOwnPotionEffects = com.arcticlauncher.client.feature.PotionSwirl.ALL;
+	public long hideOtherPlayersPotionEffects = com.arcticlauncher.client.feature.PotionSwirl.ALL;
 	/** Particle kinds switched off (bit per {@code ParticleKinds.LABELS} entry). */
 	public int particleOff;
-	/** Ctrl+K opens the command palette (mods, servers, friends). */
+	/** The search shortcut (see {@code SearchKey}): Ctrl+K unless rebound. */
+	public String searchKey = "ctrl+key.keyboard.k";
+	/** The search (command palette) for mods, servers, friends. */
 	public boolean commandPalette = true;
 	/** Saturation (the hidden part of hunger) drawn on the hunger bar. */
 	public boolean saturationBar;
+	/** Rideable HUD: keep your hunger (and, on jumping mounts, XP) bars on screen, above the mount's health, while riding. Off by default. */
+	public boolean keepBarsWhileRiding;
 	/** Every entity's hitbox box drawn (like F3+B), from one switch. */
 	public boolean hitboxes;
 	/** Chunk Borders: the chunk edges as lines, like F3+G in one click. */
 	public boolean chunkBorders;
 	/** Light Overlay: markers on the ground where hostile mobs can spawn (red now, yellow at night, green safe). */
 	public boolean lightOverlay;
-	/** How far around you it marks, in blocks (4 to 32). */
+	/** How far around you it marks, in blocks (one of {@code LightOverlay.RANGES}: 8 to 64). */
 	public int lightRange = 16;
-	/** 0 colored squares, 1 crosses, 2 the block light as a number. */
+	/** How far above and below you it marks, in blocks (one of {@code LightOverlay.VERTICALS}: 4 to 32). */
+	public int lightVertical = 12;
+	/** 0 colored squares, 1 crosses, 2 the block light as a number, 3 a see-through carpet, 4 small dots. */
 	public int lightStyle;
+	/** How solid the carpet style is, in percent (10 to 90). */
+	public int lightCarpetAlpha = 40;
 	/** Also mark the safe (green) blocks. */
 	public boolean lightShowSafe = true;
-	/** Key that switches the overlay on and off. */
-	public String lightKey = "key.keyboard.unknown";
+	/** Mark only where mobs can spawn right now (red): no orange (at night) or green (safe). */
+	public boolean lightOnlySpawnable;
+	/** Key that switches the overlay on and off (F7, like Lighty). */
+	public String lightKey = LIGHT_KEY;
+	/**
+	 * The one-time move to "Light" = light on the ground: anyone who had the Light readout on gets the ground overlay
+	 * turned on (and the F7 key if they had none). Done once, so turning it off later stays off.
+	 */
+	public boolean lightMigrated;
+	public static final String LIGHT_KEY = "key.keyboard.f7";
 	/** Mob Size: creatures other than players drawn at this scale (0.25 to 3). */
 	public boolean mobSize;
 	/** Fog: stretch (1 to 10 times) or remove the fog. */
@@ -443,6 +497,8 @@ public final class ClientConfig {
 	public boolean deathNotice = true;
 	/** New screenshots go straight onto the clipboard. */
 	public boolean copyScreenshots;
+	/** Saved screenshots get Open / Copy / Folder / Delete buttons in the chat (off: the game's own message). */
+	public boolean screenshotButtons = true;
 	/** The HUD style preset last applied to every widget (see HudStyles). */
 	public String hudStyle = "clean";
 	/** Waypoints drawn where they are in the world (not just on the Compass). */
@@ -464,6 +520,14 @@ public final class ClientConfig {
 	public int chatHistory = 10_000;
 	/** Type ":heart:" and it sends the symbol. */
 	public boolean chatEmoji = true;
+	/** A translate button on chat messages (chat open, under the mouse). */
+	public boolean chatTranslate = true;
+	/** Language to translate into, a Google code ("de", "zh-CN"); "" follows the game's language. */
+	public String chatTranslateTarget = "";
+	/** 0: the translation replaces the message (click for the original); 1: it shows on a line under it. */
+	public int chatTranslateMode;
+	/** Translation backend: "" asks Google's web endpoint directly; a URL is Arctic's POST /v1/translate route. */
+	public String chatTranslateEndpoint = "";
 	/** Saved chat filters (the History tab and the filtered-chat HUD widget). */
 	public java.util.List<ChatFilter> chatFilters = new java.util.ArrayList<ChatFilter>();
 	/** The filter the filtered-chat widget shows (a name from {@link #chatFilters}). */
@@ -506,7 +570,14 @@ public final class ClientConfig {
 	private static ClientConfig read(File file) {
 		try {
 			String json = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-			return GSON.fromJson(json, ClientConfig.class);
+			JsonObject saved = GSON.fromJson(json, JsonObject.class);
+			ClientConfig config = GSON.fromJson(saved, ClientConfig.class);
+			// An empty saved path used to select the menu style's own background.
+			if (config != null && !saved.has("titleBackground") && saved.has("titlePanorama")
+					&& config.titlePanorama != null && config.titlePanorama.trim().isEmpty()) {
+				config.titleBackground = Background.STYLE;
+			}
+			return config;
 		} catch (IOException e) {
 			return null;
 		} catch (RuntimeException e) {
@@ -543,6 +614,12 @@ public final class ClientConfig {
 	}
 
 	private void fillDefaults() {
+		if (titleBackground == null) {
+			titleBackground = Background.PANORAMA;
+		}
+		if (titlePanorama == null) {
+			titlePanorama = "";
+		}
 		// A file from before the setting has no value (the field keeps 10); a hand-edited one may be nonsense.
 		durabilityPercent = com.arcticlauncher.client.feature.DurabilityWatch.clampPercent(durabilityPercent);
 		if (durabilityTypes == null) {
@@ -582,6 +659,9 @@ public final class ClientConfig {
 			hudChanged();
 			hudVersion = HUD_VERSION;
 		}
+		if (fullscreenMapKey == null) {
+			fullscreenMapKey = "key.keyboard.m";
+		}
 		if (zoomKey == null) {
 			zoomKey = "key.keyboard.c";
 		}
@@ -605,10 +685,16 @@ public final class ClientConfig {
 			waypointKey = "key.keyboard.unknown";
 		}
 		if (lightKey == null) {
-			lightKey = "key.keyboard.unknown";
+			lightKey = LIGHT_KEY;
 		}
-		lightRange = Math.max(4, Math.min(32, lightRange));
-		lightStyle = Math.max(0, Math.min(2, lightStyle));
+		if (!lightMigrated) {
+			migrateLight();
+		}
+		lightRange = com.arcticlauncher.client.feature.LightOverlay.snap(lightRange, com.arcticlauncher.client.feature.LightOverlay.RANGES);
+		lightVertical = com.arcticlauncher.client.feature.LightOverlay.snap(lightVertical, com.arcticlauncher.client.feature.LightOverlay.VERTICALS);
+		lightStyle = Math.max(0, Math.min(com.arcticlauncher.client.feature.LightOverlay.STYLES.length - 1, lightStyle));
+		lightCarpetAlpha = Math.max(com.arcticlauncher.client.feature.LightOverlay.MIN_ALPHA,
+				Math.min(com.arcticlauncher.client.feature.LightOverlay.MAX_ALPHA, lightCarpetAlpha));
 		if (stopwatchKey == null) {
 			stopwatchKey = "key.keyboard.unknown";
 		}
@@ -633,11 +719,25 @@ public final class ClientConfig {
 		if (quickMessages == null) {
 			quickMessages = new java.util.ArrayList<QuickMessage>();
 		}
+		if (playerActions == null) {
+			playerActions = com.arcticlauncher.client.feature.PlayerActions.defaults();
+		}
+		playerActions.removeIf(a -> a == null);
+		for (PlayerAction a : playerActions) {
+			a.label = a.label == null ? "" : a.label;
+			a.command = a.command == null ? "" : a.command;
+		}
+		if (playerMenuKey == null) {
+			playerMenuKey = "key.mouse.middle";
+		}
 		if (fullbrightKey == null) {
 			fullbrightKey = "key.keyboard.unknown";
 		}
 		if (emoteKey == null) {
 			emoteKey = "key.keyboard.b";
+		}
+		if (clearChatKey == null) {
+			clearChatKey = "key.keyboard.unknown";
 		}
 		if (streamerKey == null) {
 			streamerKey = "key.keyboard.unknown";
@@ -692,6 +792,18 @@ public final class ClientConfig {
 			combatFeedback = hitMarker || hitSound > 0 || killSound > 0 || lowHealthWarning
 					|| killEffect > 0 || !killSong.isEmpty();
 		}
+	}
+
+	/** See {@link #lightMigrated}. */
+	void migrateLight() {
+		HudSlot readout = hud == null ? null : hud.get("light");
+		if (readout != null && readout.enabled) {
+			lightOverlay = true;
+		}
+		if ("key.keyboard.unknown".equals(lightKey)) {
+			lightKey = LIGHT_KEY;
+		}
+		lightMigrated = true;
 	}
 
 	/**

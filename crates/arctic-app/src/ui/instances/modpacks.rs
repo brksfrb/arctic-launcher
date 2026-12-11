@@ -2,10 +2,11 @@
 //! Searching and filtering live in `hub.rs`.
 
 use arctic_core::instances::Instance;
-use arctic_core::mods::ProjectHit;
+use arctic_core::mods::{ProjectHit, ProjectType};
 use eframe::egui::{self, RichText};
 
 use super::Load;
+use super::content_install::{SELECT_SIZE, select_content};
 use crate::app::ArcticApp;
 use crate::art::icons::Icon;
 use crate::toasts::Kind;
@@ -83,18 +84,42 @@ impl ArcticApp {
 
     pub(super) fn pack_row(&mut self, ui: &mut egui::Ui, hit: &ProjectHit) {
         let p = self.palette();
+        let target = self.instance.clone();
+        let kind = ProjectType::Modpack;
+        let installed = self.hub_installed(ui.ctx(), kind, &target);
+        let action = self.hub_action(kind, &target, &hit.project_id, &installed);
+        let expanded = self.inst.pack_choosing.as_deref() == Some(hit.project_id.as_str());
+        let versions_label = if expanded {
+            t!("instances.hide_versions")
+        } else {
+            t!("instances.versions")
+        };
+        let controls_width = (action.width(ui)
+            + SELECT_SIZE
+            + widgets::button_width(ui, false, t!("instances.view_mods"))
+            + widgets::button_width(ui, false, versions_label)
+            + 3.0 * ui.spacing().item_spacing.x)
+            .max(PACK_RESERVE);
+        let stack = ui.available_width() < controls_width + 260.0;
         let mut open = false;
         let icon = hit.icon_url.as_deref().and_then(|u| self.icon_uri(u));
-        let mut row = widgets::ListRow::begin(ui, super::mods_page::ICON, PACK_RESERVE);
+        let mut row = widgets::ListRow::begin(
+            ui,
+            super::mods_page::ICON,
+            if stack { 0.0 } else { controls_width },
+        );
         row.middle(ui, |ui| {
-            ui.horizontal(|ui| {
-                open |= ui
+            ui.horizontal_wrapped(|ui| {
+                let title = ui
                     .add(
                         egui::Label::new(RichText::new(&hit.title).strong().color(p.text))
+                            .wrap()
                             .sense(egui::Sense::click()),
                     )
-                    .on_hover_text(t!("instances.preview_project"))
-                    .clicked();
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(t!("instances.preview_project"));
+                widgets::focus_ring(ui, &title);
+                open |= title.clicked();
                 ui.label(
                     RichText::new(tf!("common.by_author", author = hit.author))
                         .small()
@@ -112,38 +137,25 @@ impl ArcticApp {
             open |= ui
                 .scope(|ui| super::mods_page::paint_mod_icon(ui, p, icon))
                 .response
-                .interact(egui::Sense::click())
+                .interact(egui::Sense::CLICK)
                 .on_hover_text(t!("instances.preview_project"))
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked();
         });
-        row.right(ui, |ui| {
-            super::content_install::select_content(ui, &mut self.inst.search.selected, hit);
-            let busy = self.inst.pack_installing.is_some();
-            if self.inst.pack_installing.as_deref() == Some(hit.project_id.as_str()) {
-                ui.spinner();
-            } else {
-                let install = ui
-                    .add_enabled_ui(!busy, |ui| {
-                        widgets::button(ui, p, Some(Icon::Plus), t!("instances.install"), true)
-                    })
-                    .inner;
-                if install.clicked() {
-                    self.inst.pack_installing = Some(hit.project_id.clone());
-                    self.inst.install_progress = None;
-                    self.tasks.install_modpack(hit.project_id.clone(), None);
-                }
-            }
+        let controls = |ui: &mut egui::Ui| {
+            select_content(
+                ui,
+                p,
+                &mut self.inst.search.selected,
+                hit,
+                action.selectable(),
+            );
+            self.hub_install_button(ui, kind, &target, hit, action);
             if widgets::button(ui, p, None, t!("instances.view_mods"), false).clicked() {
                 self.open_pack_preview(&hit.project_id, &hit.title, None);
             }
-            let open = self.inst.pack_choosing.as_deref() == Some(hit.project_id.as_str());
-            let label = if open {
-                t!("instances.hide_versions")
-            } else {
-                t!("instances.versions")
-            };
-            if widgets::button(ui, p, None, label, false).clicked() {
-                if open {
+            if widgets::button(ui, p, None, versions_label, false).clicked() {
+                if expanded {
                     self.inst.pack_choosing = None;
                 } else {
                     self.inst.pack_choosing = Some(hit.project_id.clone());
@@ -155,11 +167,16 @@ impl ArcticApp {
                     }
                 }
             }
-        });
-        row.end(ui);
+        };
+        if stack {
+            row.end(ui);
+            ui.horizontal_wrapped(controls);
+        } else {
+            row.right(ui, controls);
+            row.end(ui);
+        }
         if open {
-            let owner = self.instance.id.clone();
-            self.open_project_preview_in(ui.ctx(), owner, hit.clone(), None, true);
+            self.open_discover_project(ui.ctx(), &target, hit, kind, None);
         }
         if self.inst.pack_choosing.as_deref() == Some(hit.project_id.as_str()) {
             self.pack_version_list(ui, &hit.project_id, &hit.title);
@@ -190,7 +207,8 @@ impl ArcticApp {
             );
             return;
         }
-        let busy = self.inst.pack_installing.is_some();
+        let busy = self.inst.pack_installing.is_some()
+            || self.hub_content_busy(ProjectType::Modpack, &self.instance, project_id);
         let mut chosen = None;
         let mut viewed = None;
         egui::ScrollArea::vertical()
@@ -253,6 +271,7 @@ impl ArcticApp {
         match result {
             Ok(Some(instance)) => {
                 self.reload_instances();
+                self.select_instance(&instance.id);
                 self.toasts.push(
                     Kind::Success,
                     tf!("instances.installed_4", name = instance.name),

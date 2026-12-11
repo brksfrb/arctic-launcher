@@ -326,7 +326,10 @@ impl ArcticApp {
     /// "Duplicate instance": a copy to try other mods in without touching this one.
     fn duplicate_card(&mut self, ui: &mut egui::Ui, instance: &Instance) {
         let p = self.palette();
-        let running = self.runs.active_for(&instance.id, None).is_some();
+        let running = self
+            .runs
+            .active_for(&self.dirs, &instance.id, None)
+            .is_some();
         ui.add_space(12.0);
         theme::card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -369,6 +372,7 @@ impl ArcticApp {
         match result {
             Ok(copy) => {
                 self.reload_instances();
+                self.select_instance(&copy.id);
                 self.toasts.push(
                     Kind::Success,
                     tf!("instances.made", name = copy.name),
@@ -447,8 +451,8 @@ impl ArcticApp {
         });
     }
 
-    /// Toggle for Arctic's companion mod (Fabric, Quilt and Forge 1.8.9). The Arctic instance
-    /// always has it and Vanilla ones never do, so they get a line saying so instead.
+    /// Toggle for Arctic's companion mod on Fabric, Quilt, Forge 1.8.9 and unofficially NeoForge.
+    /// The Arctic and Vanilla instances show their fixed behavior instead.
     fn arctic_mod_card(&mut self, ui: &mut egui::Ui, instance: &Instance) {
         use arctic_core::arctic_mod;
         use arctic_core::loaders::LoaderKind;
@@ -512,8 +516,10 @@ impl ArcticApp {
                 .as_deref()
                 .or(self.settings.last_version.as_deref())
                 .is_some_and(arctic_mod::supports_forge);
-        if !fabric_like && !forge_like {
-            // NeoForge, and Forge versions without a build: say why there's no switch, instead of leaving it a mystery.
+        // NeoForge: the client's unofficial NeoForge build (Fabric is recommended).
+        let neoforge = matches!(instance.loader.kind(), Some(LoaderKind::NeoForge));
+        if !fabric_like && !forge_like && !neoforge {
+            // Forge versions without a build: say why there's no switch, instead of leaving it a mystery.
             ui.add_space(12.0);
             theme::card(p).show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -534,10 +540,21 @@ impl ArcticApp {
         let supported = version.as_deref().is_some_and(|v| {
             if forge_like {
                 arctic_mod::supports_forge(v)
+            } else if neoforge {
+                arctic_mod::supports_neoforge(v)
             } else {
                 arctic_mod::supports(v)
             }
         });
+        // A NeoForge build older than the one the client was checked against starts without it.
+        let needs_neoforge = version
+            .as_deref()
+            .filter(|v| {
+                neoforge
+                    && supported
+                    && !arctic_mod::neoforge_fits(v, instance.loader.version().unwrap_or_default())
+            })
+            .and_then(arctic_mod::min_neoforge);
         let (title, about, toggle) = (
             t!("instances.arctic_mod"),
             t!("instances.shows_everyones_arctic_looks_skins_and_capes"),
@@ -557,10 +574,18 @@ impl ArcticApp {
                     self.client_off_confirm = Some(id);
                 }
             }
+            if neoforge {
+                neoforge_notice(ui, p);
+            }
             if !supported {
                 ui.label(
                     RichText::new(t!("instances.not_available_for_this_minecraft_version_yet"))
                         .color(p.muted),
+                );
+            } else if let Some(min) = needs_neoforge {
+                ui.label(
+                    RichText::new(tf!("instances.needs_neoforge_or_newer", version = min))
+                        .color(p.warn),
                 );
             }
         });
@@ -603,6 +628,23 @@ impl ArcticApp {
                 .small()
                 .color(p.muted),
             );
+            // Instances with the Arctic Client run it on purpose; the others can run untouched.
+            if !instance.arctic_client() {
+                ui.add_space(6.0);
+                let mut pure = instance.pure_vanilla;
+                if ui
+                    .checkbox(&mut pure, t!("instances.pure_vanilla"))
+                    .changed()
+                {
+                    let id = instance.id.clone();
+                    self.update_instance(&id, |i| i.pure_vanilla = pure);
+                }
+                ui.label(
+                    RichText::new(t!("instances.pure_vanilla_help"))
+                        .small()
+                        .color(p.muted),
+                );
+            }
         });
     }
 
@@ -712,16 +754,30 @@ impl ArcticApp {
     }
 
     /// A crash's "Fix it": switch off the mods it names, or update the instance's loader.
-    pub(crate) fn apply_crash_fix(&mut self, instance_id: &str, fix: &arctic_core::crash::Fix) {
-        let found = if self.instance.id == instance_id {
-            Some(self.instance.clone())
-        } else {
-            self.custom_instances
-                .iter()
-                .find(|i| i.id == instance_id)
-                .cloned()
-        };
-        let Some(mut instance) = found else {
+    pub(crate) fn apply_crash_fix(
+        &mut self,
+        id: crate::tasks::LaunchId,
+        fix: &arctic_core::crash::Fix,
+    ) {
+        let found = self.runs.get(id).and_then(|run| {
+            let current = run.belongs_to(&self.dirs);
+            let dirs = &run.dirs;
+            let instance = if current {
+                self.instance_by_id(&run.instance_id).cloned()
+            } else {
+                instances::peek_default(dirs)
+                    .filter(|i| i.id == run.instance_id)
+                    .or_else(|| {
+                        instances::list_custom(dirs)
+                            .ok()?
+                            .into_iter()
+                            .find(|i| i.id == run.instance_id)
+                    })
+            }?;
+            (instance.game_dir(dirs) == run.primary_game_dir)
+                .then(|| (dirs.clone(), instance, current))
+        });
+        let Some((dirs, mut instance, current)) = found else {
             self.toasts.push(
                 Kind::Error,
                 t!("instances.couldnt_fix_it"),
@@ -729,11 +785,12 @@ impl ArcticApp {
             );
             return;
         };
-        match arctic_core::crash_fix::apply(&self.dirs, &mut instance, fix) {
+        match arctic_core::crash_fix::apply(&dirs, &mut instance, fix) {
             Ok(done) => {
-                let loader = instance.loader.clone();
                 // A loader update is already saved; keep the open copy in step.
-                self.update_instance(instance_id, move |i| i.loader = loader);
+                if current && let Some(open) = self.instance_mut(&instance.id) {
+                    open.loader = instance.loader;
+                }
                 self.toasts.push(Kind::Success, t!("instances.fixed"), done);
             }
             Err(e) => self
@@ -781,4 +838,13 @@ impl ArcticApp {
             ),
         }
     }
+}
+
+/// The Arctic Client on NeoForge is unofficial: said wherever a player picks or looks at it there.
+pub(super) fn neoforge_notice(ui: &mut egui::Ui, p: &Palette) {
+    ui.label(
+        RichText::new(t!("instances.the_arctic_client_on_neoforge_is_unofficial"))
+            .small()
+            .color(p.warn),
+    );
 }

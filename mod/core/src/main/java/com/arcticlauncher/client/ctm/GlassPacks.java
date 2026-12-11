@@ -8,14 +8,16 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.stream.IntStream;
 import javax.imageio.ImageIO;
 
 /** Loads full-method OptiFine/MCPatcher glass tiles once per resource reload. */
@@ -51,13 +53,13 @@ public final class GlassPacks {
 		LOGGER.log(Level.WARNING, "[Arctic CTM] Skipping " + source + "; using default glass where needed", failure);
 	}
 
-	private static final String[] COLORS = {"white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"};
+	static final String[] COLORS = {"white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black"};
 	private final Map<String, BufferedImage[]> tiles;
 	public static final GlassPacks EMPTY = new GlassPacks(Collections.emptyMap());
 	private GlassPacks(Map<String, BufferedImage[]> tiles) { this.tiles = tiles; }
 
 	public static GlassPacks load(Resources resources) {
-		Map<String, BufferedImage[]> tiles = new HashMap<>();
+		Map<String, BufferedImage[]> tiles = new LinkedHashMap<>();
 		try {
 			List<String> paths = new ArrayList<>(resources.properties());
 			for (String path : paths) {
@@ -80,7 +82,7 @@ public final class GlassPacks {
 						String tile = resolve(path, names.get(i));
 						try (InputStream png = resources.open(tile)) {
 							images[i] = ImageIO.read(png);
-							if (images[i] == null) throw new IOException("Unsupported CTM image: " + tile);
+							if (images[i] == null) throw new IOException("Unsupported CTM image");
 						} catch (IOException | RuntimeException failure) {
 							throw new IOException("CTM tile " + tile, failure);
 						}
@@ -198,46 +200,108 @@ public final class GlassPacks {
 
 	/** Return ARGB pixels for a preferred tile, or null when synthesis should be used. */
 	public BufferedImage tile(String sprite, int tile) {
-		BufferedImage[] images = tiles.get(canonical(sprite));
-		return images == null ? null : images[tile];
+		BufferedImage[] images = select(canonical(sprite), tile / GlassTiles.COUNT);
+		return images == null ? null : images[tile % GlassTiles.COUNT];
+	}
+
+	private BufferedImage[] select(String texture, int bank) {
+		String block = GlassTiles.bankName(bank);
+		for (Map.Entry<String, BufferedImage[]> rule : tiles.entrySet()) {
+			String selectors = rule.getKey();
+			int separator = selectors.indexOf('|');
+			boolean blockMatches = selectors.startsWith("*|")
+					|| separator == block.length() && selectors.startsWith(block);
+			boolean textureMatches = selectors.length() == separator + 2 && selectors.charAt(separator + 1) == '*'
+					|| selectors.length() == separator + 1 + texture.length() && selectors.endsWith(texture);
+			if (blockMatches && textureMatches) return rule.getValue();
+		}
+		return null;
+	}
+
+	/** Map each block bank to the first bank using the same rule or synthesized tiles. */
+	public int[] variantBanks(String sprite) {
+		int[] banks = new int[GlassTiles.BANKS];
+		if (tiles.isEmpty()) return banks;
+		String texture = canonical(sprite);
+		Map<BufferedImage[], Integer> first = new IdentityHashMap<>();
+		for (int bank = 0; bank < banks.length; bank++) {
+			BufferedImage[] selected = select(texture, bank);
+			Integer earlier = first.putIfAbsent(selected, bank);
+			banks[bank] = earlier == null ? bank : earlier;
+		}
+		return banks;
+	}
+
+	/** List only the tiles that need an atlas entry, with one tile per bank when joining is off. */
+	public IntStream atlasTiles(String sprite, int tileCount) {
+		if (!acceptsSprite(sprite)) return IntStream.empty();
+		int[] banks = variantBanks(sprite);
+		return IntStream.range(0, banks.length).filter(bank -> banks[bank] == bank)
+				.flatMap(bank -> IntStream.range(bank * GlassTiles.COUNT, bank * GlassTiles.COUNT + tileCount));
+	}
+
+	public boolean acceptsSprite(String sprite) {
+		String texture = canonical(sprite);
+		if (texture.indexOf('/') < 0 && GlassTiles.glass(sprite)) return true;
+		String suffix = "|" + texture;
+		for (String key : tiles.keySet()) if (key.endsWith(suffix)) return true;
+		return false;
 	}
 
 	public static String canonical(String sprite) {
-		String name = sprite.substring(sprite.indexOf(':') + 1);
-		name = name.substring(name.lastIndexOf('/') + 1).replace(".png", "");
+		int colon = sprite.indexOf(':');
+		String namespace = colon < 0 ? "minecraft" : sprite.substring(0, colon);
+		String name = sprite.substring(colon + 1);
+		if (name.endsWith(".png")) name = name.substring(0, name.length() - 4);
+		if (name.startsWith("textures/block/") || name.startsWith("textures/blocks/")) name = name.substring(9);
+		if (name.startsWith("block/")) name = name.substring(6);
+		else if (name.startsWith("blocks/")) name = name.substring(7);
+		// Preserve namespaces and custom paths even when their basename is a glass texture.
+		if (!namespace.equals("minecraft") || name.contains("/")) return namespace + ":" + name;
 		if (name.equals("glass_pane")) name = "glass";
-		if (name.endsWith("_pane")) name = name.substring(0, name.length() - 5);
-		if (name.startsWith("glass_")) name = name.substring(6) + "_stained_glass";
-		name = name.replace("silver_stained_glass", "light_gray_stained_glass");
-		return "minecraft:" + name;
+		if (name.endsWith("_stained_glass_pane")) name = name.substring(0, name.length() - 5);
+		if (name.startsWith("glass_") && GlassTiles.glass("minecraft:" + name)) name = name.substring(6) + "_stained_glass";
+		if (name.equals("silver_stained_glass")) name = "light_gray_stained_glass";
+		return namespace + ":" + name;
 	}
 
 	private static List<String> matches(Properties p, String path) {
-		List<String> result = new ArrayList<>();
+		List<String> blockMatches = new ArrayList<>();
 		String blocks = p.getProperty("matchBlocks", "");
 		String meta = p.getProperty("metadata", "0-15");
 		for (String name : blocks.trim().split("\\s+")) {
 			if (name.isEmpty()) continue;
-			String bare = name.replace("minecraft:", "");
-			if (bare.equals("20") || bare.equals("102")) result.add("minecraft:glass");
-			else if (bare.matches("(?:95|160|stained_glass|stained_glass_pane)(?::[0-9-]+)?")) {
-				String data = bare.contains(":") ? bare.substring(bare.indexOf(':') + 1) : meta;
+			String bare = name.startsWith("minecraft:") ? name.substring(10) : name;
+			if (bare.equals("20") || bare.equals("102")) {
+				blockMatches.add(GlassTiles.bankName(bare.equals("20") ? 0 : 1));
+			} else if (bare.matches("(?:95|160|stained_glass|stained_glass_pane)(?::[0-9-]+)?")) {
+				int colon = bare.indexOf(':');
+				String base = colon < 0 ? bare : bare.substring(0, colon);
+				String data = colon < 0 ? meta : bare.substring(colon + 1);
+				String id = base.equals("160") || base.equals("stained_glass_pane")
+						? "minecraft:stained_glass_pane" : "minecraft:stained_glass";
 				for (String n : expand(data)) {
-					int i = Integer.parseInt(n);
-					if (i >= 0 && i < COLORS.length) result.add("minecraft:" + COLORS[i] + "_stained_glass");
+					int bank = GlassTiles.bank(id, Integer.parseInt(n));
+					if (bank >= 0) blockMatches.add(GlassTiles.bankName(bank));
 				}
 			} else {
-				String canonical = canonical(name);
-				if (GlassTiles.glass(canonical)) result.add(canonical);
+				int bank = GlassTiles.bank(name.indexOf(':') < 0 ? "minecraft:" + name : name, 0);
+				if (bank >= 0) blockMatches.add(GlassTiles.bankName(bank));
 			}
 		}
+		List<String> textureMatches = new ArrayList<>();
 		for (String name : p.getProperty("matchTiles", "").trim().split("\\s+")) {
-			if (!name.isEmpty() && GlassTiles.glass(canonical(name))) result.add(canonical(name));
+			if (!name.isEmpty()) textureMatches.add(canonical(name));
 		}
-		if (blocks.isEmpty() && !p.containsKey("matchTiles")) {
-			String name = canonical(path.substring(0, path.length() - ".properties".length()));
-			if (GlassTiles.glass(name)) result.add(name);
+		if (!p.containsKey("matchBlocks") && !p.containsKey("matchTiles")) {
+			String name = canonical(path.substring(0, path.indexOf(':') + 1)
+					+ path.substring(path.lastIndexOf('/') + 1, path.length() - ".properties".length()));
+			if (GlassTiles.glass(name)) textureMatches.add(name);
 		}
+		if (!p.containsKey("matchBlocks")) blockMatches.add("*");
+		if (!p.containsKey("matchTiles") && p.containsKey("matchBlocks")) textureMatches.add("*");
+		List<String> result = new ArrayList<>();
+		for (String block : blockMatches) for (String texture : textureMatches) result.add(block + "|" + texture);
 		return result;
 	}
 
@@ -263,6 +327,7 @@ public final class GlassPacks {
 		else if (tile.startsWith("textures/") || tile.startsWith("optifine/") || tile.startsWith("mcpatcher/")) path = tile;
 		else path = directory + (tile.startsWith("./") ? tile.substring(2) : tile);
 		if (tile.contains(":")) { namespace = tile.substring(0, tile.indexOf(':')); path = tile.substring(tile.indexOf(':') + 1); }
+		if (!namespace.matches("[a-z0-9_.-]+") || !path.matches("[a-z0-9/._-]+")) throw new IllegalArgumentException("Invalid CTM tile identifier: " + namespace + ":" + path);
 		return namespace + ":" + path + (path.endsWith(".png") ? "" : ".png");
 	}
 }

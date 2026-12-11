@@ -110,6 +110,22 @@ pub(super) fn spawn_with_session(
     session: Option<GameSession>,
     on_event: impl Fn(GameEvent) + Send + Sync + 'static,
 ) -> Result<GameHandle> {
+    // Until this game is seen to end without an error, what was kept of its preparation is
+    // not used again.
+    super::plan_cache::game_starting(&plan.game_dir);
+    let started = start_watched(plan, session, on_event);
+    if started.is_err() {
+        // Whatever kept the game from starting, the next Play checks everything in full.
+        super::plan_cache::forget(&plan.game_dir);
+    }
+    started
+}
+
+fn start_watched(
+    plan: &LaunchPlan,
+    session: Option<GameSession>,
+    on_event: impl Fn(GameEvent) + Send + Sync + 'static,
+) -> Result<GameHandle> {
     let spawn_started = std::time::Instant::now();
     log::info!("launching: {}", plan.redacted_command());
     let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
@@ -120,7 +136,9 @@ pub(super) fn spawn_with_session(
     rotate_game_log(&plan.log_file);
     let log = Arc::new(Mutex::new(File::create(&plan.log_file).at(&plan.log_file)?));
     let launch_id = super::instance_probe::new_launch_id();
-    let (args, argfile) = command_args(plan, &launch_id)?;
+    // Before the argfile (it holds the access token) exists: a refusal must leave none behind.
+    let (mut exe, versions) = game_exe(plan)?;
+    let (args, mut argfile) = command_args(plan, &launch_id)?;
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
         let mut cmd = Command::new(exe);
@@ -133,7 +151,6 @@ pub(super) fn spawn_with_session(
         priority::boost(&mut cmd);
         cmd.spawn()
     };
-    let (mut exe, versions) = game_exe(plan);
     writeln!(log.lock().unwrap(), "{versions}").ok();
     let started = std::time::Instant::now();
     let launched_at = std::time::SystemTime::now();
@@ -148,21 +165,9 @@ pub(super) fn spawn_with_session(
             );
             exe = plan.java.clone();
             crate::gpu_preference::apply(&exe, plan.high_performance_gpu);
-            match start(&plan.java) {
-                Ok(child) => child,
-                Err(e) => {
-                    if let Some(file) = &argfile {
-                        let _ = std::fs::remove_file(file);
-                    }
-                    return Err(crate::Error::io(&plan.java, e));
-                }
-            }
+            start(&plan.java).at(&plan.java)?
         }
         Err(e) => {
-            // The argument file holds the access token: not left behind when the game did not start.
-            if let Some(file) = &argfile {
-                let _ = std::fs::remove_file(file);
-            }
             return Err(crate::Error::io(&plan.java, e));
         }
     };
@@ -266,15 +271,27 @@ pub(super) fn spawn_with_session(
             }
             match child.try_wait() {
                 Ok(Some(status)) => break exit_code(&status),
-                Ok(None) => std::thread::sleep(WATCH_INTERVAL),
+                Ok(None) => {
+                    // These game messages can only appear after Java consumed the argument file.
+                    if ready_seen.load(Ordering::Relaxed) || watcher_window.load(Ordering::Relaxed)
+                    {
+                        remove_argfile(&mut argfile);
+                    }
+                    std::thread::sleep(WATCH_INTERVAL);
+                }
                 Err(e) => {
                     log::error!("lost track of the game process: {e}");
                     break None;
                 }
             }
         };
+        drop(argfile);
         let runtime = started.elapsed();
         let exited_at = SystemTime::now();
+        // Before the folder is free for the next Play: only a game that ended by itself and
+        // without an error leaves its preparation to be used again.
+        let clean = code == Some(0) && !killed && !kill.load(Ordering::Relaxed);
+        super::plan_cache::game_ended(&game_dir, clean);
         // Save settings before slower crash diagnostics or pipe drainage can reorder exits.
         if let Some(session) = session
             && let Err(e) = session.finish()
@@ -362,10 +379,6 @@ pub(super) fn spawn_with_session(
             }
         }
         super::instance_probe::clear(&game_dir, &launch_id);
-        if let Some(file) = argfile {
-            // It holds the access token: gone with the game.
-            let _ = std::fs::remove_file(file);
-        }
         // Keep startup output and diagnostic markers even after the UI's ring buffer rolls over.
         if let Ok(file) = File::open(&log_path) {
             let mut evidence = String::new();
@@ -546,6 +559,8 @@ fn exit_code(status: &std::process::ExitStatus) -> Option<i32> {
 /// to `plan.log_file` (no pipes), so the game keeps running and logging
 /// after a short-lived caller (e.g. the CLI) exits. Returns the pid.
 pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
+    // Nobody watches how this game ends, so its start is never taken on trust the next time.
+    super::plan_cache::forget(&plan.game_dir);
     log::info!("launching (detached): {}", plan.redacted_command());
     let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
     let runtime_lock = lock_launch_runtime(plan)?;
@@ -554,7 +569,7 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     }
     rotate_game_log(&plan.log_file);
     let mut log = File::create(&plan.log_file).at(&plan.log_file)?;
-    let (exe, versions) = game_exe(plan);
+    let (exe, versions) = game_exe(plan)?;
     if plan.managed_runtime.is_some() {
         let id = uuid::Uuid::new_v4();
         let at = std::time::UNIX_EPOCH
@@ -579,7 +594,7 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
             .stderr(log_err.try_clone()?)
             .spawn()
     };
-    let spawned = start(&exe).or_else(|e| {
+    let mut spawned = start(&exe).or_else(|e| {
         if exe == plan.java {
             return Err(e);
         }
@@ -608,14 +623,16 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
         // Grant foreground permission before waiting for Java to read its argument file.
         super::game_window::on_spawn(child.id(), plan.maximize_window);
     }
-    if let Some(file) = &argfile {
-        // Java reads it while it starts. It holds the access token, so it does not stay (the caller may
-        // exit before the game does, so nothing waits for the game itself).
-        if spawned.is_ok() {
-            std::thread::sleep(ARGFILE_READ_TIME);
+    if argfile.is_some()
+        && let Ok(child) = &mut spawned
+    {
+        // Give detached Java time to read the file, unless it already exited.
+        let deadline = std::time::Instant::now() + ARGFILE_READ_TIME;
+        while std::time::Instant::now() < deadline && matches!(child.try_wait(), Ok(None)) {
+            std::thread::sleep(WATCH_INTERVAL);
         }
-        let _ = std::fs::remove_file(file);
     }
+    drop(argfile);
     let child = spawned.at(&plan.java)?;
     Ok(child.id())
 }
@@ -719,7 +736,10 @@ fn ended_line(
     )
 }
 
-fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Option<PathBuf>)> {
+fn command_args(
+    plan: &LaunchPlan,
+    launch_id: &str,
+) -> Result<(Vec<String>, Option<tempfile::TempPath>)> {
     // Portal instances run with home as cwd; keep diagnostics in the instance.
     let dir = std::path::absolute(&plan.game_dir).at(&plan.game_dir)?;
     let mut args = vec![
@@ -748,13 +768,101 @@ fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Opti
              C:\\ArcticData (Settings > Storage)."
         )));
     }
-    let file = plan.log_file.with_extension("args");
-    std::fs::write(&file, argfile_text(&args)).at(&file)?;
+    let dir = plan.log_file.parent().unwrap_or_else(|| Path::new("."));
+    let dir = std::path::absolute(dir).at(dir)?;
+    #[cfg(windows)]
+    clean_argfiles(&dir, dead_argfile_owner);
+    let mut file = tempfile::Builder::new()
+        .prefix(&format!("arctic-game-{}-", std::process::id()))
+        .suffix(".args")
+        .tempfile_in(&dir)
+        .at(&dir)?;
+    file.write_all(argfile_text(&args).as_bytes())
+        .at(file.path())?;
     log::info!(
         "command line of {length} characters: arguments passed in {}",
-        file.display()
+        file.path().display()
     );
-    Ok((vec![format!("@{}", file.display())], Some(file)))
+    Ok((
+        vec![format!("@{}", file.path().display())],
+        Some(file.into_temp_path()),
+    ))
+}
+
+fn remove_argfile(argfile: &mut Option<tempfile::TempPath>) {
+    let Some(file) = argfile.as_ref() else { return };
+    let path: &Path = file.as_ref();
+    if let Err(e) = std::fs::remove_file(path)
+        && e.kind() != io::ErrorKind::NotFound
+    {
+        return;
+    }
+    drop(argfile.take());
+}
+
+/// Remove Windows argument files left when a launcher was killed or lost power.
+#[cfg(windows)]
+pub fn cleanup_stale_argfiles(dirs: &crate::storage::DataDirs) {
+    fn directories(dir: &Path) -> impl Iterator<Item = PathBuf> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+            .map(|entry| entry.path())
+    }
+
+    let profiles = dirs.profiles_dir();
+    let profile_logs = directories(&profiles).map(|profile| profile.join("logs"));
+    for logs in std::iter::once(dirs.launcher_logs()).chain(profile_logs) {
+        clean_argfiles(&logs, dead_argfile_owner);
+        for copy_logs in directories(&logs.join("copies")) {
+            clean_argfiles(&copy_logs, dead_argfile_owner);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn dead_argfile_owner(pid: u32) -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, GetLastError};
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+
+    // SAFETY: no pointers are passed, and a successful handle is closed here.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            GetLastError() == ERROR_INVALID_PARAMETER
+        } else {
+            CloseHandle(handle);
+            false
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+fn clean_argfiles(dir: &Path, owner_exited: impl Fn(u32) -> bool) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let Some(stem) = name.to_str().and_then(|name| name.strip_suffix(".args")) else {
+            continue;
+        };
+        let stale = if let Some(pid) = stem
+            .strip_prefix("arctic-game-")
+            .and_then(|rest| rest.split_once('-'))
+            .and_then(|(pid, _)| pid.parse::<u32>().ok())
+        {
+            owner_exited(pid)
+        } else {
+            stem.starts_with("game-")
+                // Legacy files have no owner PID. Allow time for concurrent startup.
+                && entry.metadata().and_then(|meta| meta.modified()).is_ok_and(|time| {
+                    time.elapsed().is_ok_and(|age| age >= Duration::from_secs(60))
+                })
+        };
+        if stale && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// One quoted argument per line; inside quotes a backslash starts an escape, so paths need theirs doubled.
@@ -808,6 +916,7 @@ fn read_release(java: &Path) -> Option<String> {
     std::fs::read_to_string(release).ok()
 }
 
+#[cfg(all(test, any(windows, target_os = "linux")))]
 fn release_version(java: &Path) -> String {
     read_release(java)
         .and_then(|release| java_version(&release).map(str::to_owned))
@@ -875,18 +984,77 @@ fn lock_launch_runtime(plan: &LaunchPlan) -> Result<Option<File>> {
         .transpose()
 }
 
-fn game_exe(plan: &LaunchPlan) -> (PathBuf, String) {
-    let (exe, named_version, rebuilt) = choose_game_exe(plan);
-    crate::gpu_preference::apply(&exe, plan.high_performance_gpu);
-    let source = release_version(&plan.java);
+fn game_exe(plan: &LaunchPlan) -> Result<(PathBuf, String)> {
+    // A runtime whose files are of two builds can't start Java: it is queued for reinstalling
+    // (once for these files) and this launch stops, so the next one runs on a whole runtime.
+    if let Some(runtime) = &plan.managed_runtime
+        && let super::runtime_identity::Source::Damaged(reason) =
+            super::runtime_identity::check_source(runtime, &plan.java, || {
+                java::request_repair_locked(runtime, &uuid::Uuid::new_v4().to_string())
+            })
+    {
+        #[cfg(windows)]
+        super::named_runtime::invalidate(runtime);
+        return Err(crate::Error::Other(format!(
+            "The Java runtime is damaged (mixed versions: {reason}). Arctic will reinstall it: press Play again."
+        )));
+    }
+    let chosen = choose_game_exe(plan);
+    crate::gpu_preference::apply(&chosen.exe, plan.high_performance_gpu);
+    let source = super::runtime_identity::Identity::of_java(&plan.java);
+    let used = super::runtime_identity::Identity::of_java(&chosen.exe);
     let versions = format!(
-        "[Arctic diagnostics] runtime release: source JAVA_VERSION={source}; named JAVA_VERSION={named_version}; named rebuilt={rebuilt}"
-    );
+        "[Arctic diagnostics] runtime release: managed={}; source JAVA_VERSION={}; source JAVA_RUNTIME_VERSION={}; named JAVA_VERSION={}; named JAVA_RUNTIME_VERSION={}; named rebuilt={}; rebuild reason={}; java executable={}; source build: {}; used build: {}",
+        plan.managed_runtime.is_some(),
+        source.version(),
+        source.runtime_version(),
+        chosen.version(&used),
+        chosen.runtime_version(&used),
+        chosen.rebuilt.is_some(),
+        chosen.rebuilt.as_deref().unwrap_or("none"),
+        chosen.exe.display(),
+        source.summary(),
+        used.summary(),
+    )
+    .replace(['\r', '\n'], " ");
     log::info!("{versions}");
-    (exe, versions)
+    Ok((chosen.exe, versions))
 }
 
-fn choose_game_exe(plan: &LaunchPlan) -> (PathBuf, String, bool) {
+/// The executable the game starts with, and what is known of how it was prepared.
+struct ChosenExe {
+    exe: PathBuf,
+    /// Why the named copy was rebuilt for this launch, `None` if it was not.
+    rebuilt: Option<String>,
+    /// The named copy was wanted but could not be used.
+    unavailable: bool,
+    /// Whether `exe` belongs to a named copy (rather than the runtime itself).
+    named: bool,
+}
+
+impl ChosenExe {
+    fn version(&self, used: &super::runtime_identity::Identity) -> String {
+        if self.unavailable {
+            "unavailable".into()
+        } else if self.named {
+            used.version()
+        } else {
+            "none".into()
+        }
+    }
+
+    fn runtime_version(&self, used: &super::runtime_identity::Identity) -> String {
+        if self.unavailable {
+            "unavailable".into()
+        } else if self.named {
+            used.runtime_version()
+        } else {
+            "none".into()
+        }
+    }
+}
+
+fn choose_game_exe(plan: &LaunchPlan) -> ChosenExe {
     #[cfg(windows)]
     if let Some(runtime) = &plan.managed_runtime {
         let started = std::time::Instant::now();
@@ -894,22 +1062,42 @@ fn choose_game_exe(plan: &LaunchPlan) -> (PathBuf, String, bool) {
             Ok((exe, rebuilt)) => {
                 log::info!(
                     "[startup] named Java runtime {} in {} ms",
-                    if rebuilt { "rebuilt" } else { "checked" },
+                    if rebuilt.is_some() {
+                        "rebuilt"
+                    } else {
+                        "checked"
+                    },
                     started.elapsed().as_millis()
                 );
-                let version = release_version(&exe);
-                (exe, version, rebuilt)
+                ChosenExe {
+                    exe,
+                    rebuilt,
+                    unavailable: false,
+                    named: true,
+                }
             }
             Err(e) => {
+                // The previous copy stays as it was (it may be locked by a running game, which is
+                // why it can't be replaced) and is tried again next launch.
                 log::warn!(
-                    "named copy of the Java runtime unavailable, using {}: {e}",
+                    "named copy of the Java runtime unavailable, using {} (will retry next launch): {e}",
                     plan.java.display()
                 );
-                (plan.java.clone(), "unavailable".into(), false)
+                ChosenExe {
+                    exe: plan.java.clone(),
+                    rebuilt: None,
+                    unavailable: true,
+                    named: false,
+                }
             }
         };
     }
-    (branded_java(&plan.java), "none".into(), false)
+    ChosenExe {
+        exe: branded_java(&plan.java),
+        rebuilt: None,
+        unavailable: false,
+        named: false,
+    }
 }
 
 fn branded_java(java: &Path) -> PathBuf {
@@ -1015,6 +1203,43 @@ fn is_window_marker(line: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sweeps_only_abandoned_game_argfiles() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = dir.path().join("arctic-game-1-live.args");
+        let abandoned = dir.path().join("arctic-game-2-abandoned.args");
+        let old = dir.path().join("game-legacy.args");
+        let recent = dir.path().join("game-recent.args");
+        let unrelated = dir.path().join("other.args");
+        for file in [&live, &abandoned, &old, &recent, &unrelated] {
+            File::create(file).unwrap();
+        }
+        File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(120))
+            .unwrap();
+
+        clean_argfiles(dir.path(), |pid| pid == 2);
+
+        assert!(!abandoned.exists());
+        assert!(!old.exists());
+        assert!(live.exists());
+        assert!(recent.exists());
+        assert!(unrelated.exists());
+    }
+
+    #[test]
+    fn removes_the_argfile_after_startup() {
+        let file = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        let path = file.to_path_buf();
+        let mut argfile = Some(file);
+        remove_argfile(&mut argfile);
+        assert!(argfile.is_none());
+        assert!(!path.exists());
+    }
+
     #[test]
     fn exit_and_launch_lines_carry_ids_heap_and_other_instance() {
         use crate::crash::ShutdownHook;
@@ -1122,6 +1347,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: Vec::new(),
         };
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1272,6 +1498,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: Vec::new(),
         };
         let (args, file) = command_args(&plan, "test-launch").unwrap();
@@ -1305,6 +1532,54 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_damaged_runtime_leaves_no_argfile_with_the_token_behind() {
+        let temp = tempfile::tempdir().unwrap();
+        let runtime = temp.path().join("runtimes/java-runtime-epsilon");
+        let lib = if cfg!(windows) {
+            runtime.join("bin/server/jvm.dll")
+        } else {
+            runtime.join("lib/server/libjvm.so")
+        };
+        std::fs::create_dir_all(lib.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(runtime.join("bin")).unwrap();
+        std::fs::write(
+            runtime.join("release"),
+            "JAVA_VERSION=\"25.0.1\"\nJAVA_RUNTIME_VERSION=\"25.0.2+10-LTS\"\n",
+        )
+        .unwrap();
+        std::fs::write(&lib, b"OpenJDK 64-Bit Server VM 25.0.1+8-LTS").unwrap();
+        // An installed runtime: marker (a sha1) and its java executable.
+        std::fs::write(
+            runtime.join(".arctic-runtime"),
+            "0123456789abcdef0123456789abcdef01234567",
+        )
+        .unwrap();
+        let java = java::java_executable(&runtime);
+        std::fs::create_dir_all(java.parent().unwrap()).unwrap();
+        std::fs::write(&java, b"").unwrap();
+        let game_dir = temp.path().join("game");
+        std::fs::create_dir_all(&game_dir).unwrap();
+        let plan = LaunchPlan {
+            java,
+            // Long enough that Windows passes it in an argfile.
+            args: vec!["--accessToken".into(), "x".repeat(40_000)],
+            game_dir: game_dir.clone(),
+            log_file: game_dir.join("game.log"),
+            high_performance_gpu: false,
+            maximize_window: false,
+            managed_runtime: Some(runtime),
+            custom_max_heap: false,
+            shaders_switched_on: false,
+            secrets: Vec::new(),
+        };
+        let err = spawn(&plan, |_| {}).expect_err("refused");
+        assert!(err.to_string().contains("damaged"), "{err}");
+        assert!(std::fs::read_dir(&game_dir).unwrap().all(|entry| {
+            entry.unwrap().path().extension() != Some(std::ffi::OsStr::new("args"))
+        }));
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn portal_folders_are_recognized() {
@@ -1335,6 +1610,7 @@ mod tests {
                 maximize_window: false,
                 managed_runtime: None,
                 custom_max_heap: false,
+                shaders_switched_on: false,
                 secrets: Vec::new(),
             };
             for error in [
@@ -1440,7 +1716,10 @@ mod tests {
         for launch in 0..2 {
             let (named, rebuilt) = super::super::named_runtime::prepare(&runtime, &java).unwrap();
             if launch == 1 {
-                assert!(!rebuilt, "second launch should reuse the named runtime");
+                assert!(
+                    rebuilt.is_none(),
+                    "second launch should reuse the named runtime"
+                );
             }
             assert_eq!(release_version(&java), release_version(&named));
             assert!(named.starts_with(runtime.parent().unwrap().join(".named")));

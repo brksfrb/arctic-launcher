@@ -61,6 +61,11 @@ const RESCAN_EVERY: f64 = 3.0;
 
 impl ArcticApp {
     pub(crate) fn screenshots_tab(&mut self, ui: &mut egui::Ui) {
+        self.screenshots_switch(ui);
+        if self.panos.showing {
+            self.panoramas_page(ui);
+            return;
+        }
         let p = self.palette();
         let now = ui.input(|i| i.time);
         // Shots taken in game appear on their own, without pressing Refresh.
@@ -141,14 +146,16 @@ impl ArcticApp {
             .as_ref()
             .and_then(|id| names.iter().find(|(i, _)| i == id))
             .map_or(t!("settings.all_instances").to_owned(), |(_, n)| n.clone());
-        egui::ComboBox::from_id_salt("shot_filter")
-            .selected_text(current)
-            .show_ui(ui, |ui| {
+        widgets::combo(
+            ui,
+            egui::ComboBox::from_id_salt("shot_filter").selected_text(current),
+            |ui| {
                 ui.selectable_value(&mut self.shots.filter, None, t!("settings.all_instances"));
                 for (id, name) in names {
                     ui.selectable_value(&mut self.shots.filter, Some(id), name);
                 }
-            });
+            },
+        );
     }
 
     fn thumbnail(&mut self, ui: &mut egui::Ui, shot: &Shot) {
@@ -566,7 +573,7 @@ fn zoom_and_pan(ui: &egui::Ui, image: &egui::Response, zoom: &mut f32, center: &
 }
 
 /// "5 min ago", "yesterday", or a date.
-fn when(t: std::time::SystemTime) -> String {
+pub(super) fn when(t: std::time::SystemTime) -> String {
     let secs = t.elapsed().map_or(0, |d| d.as_secs());
     match secs {
         0..60 => t!("settings.just_now").into(),
@@ -607,9 +614,8 @@ impl ArcticApp {
                 });
         });
         if let Some((id, name)) = picked
-            && let Some(account) = self.accounts.active().cloned()
+            && self.chat_send_screenshot(id, path.to_path_buf())
         {
-            self.tasks.chat_send_image(account, id, path.to_path_buf());
             self.toasts
                 .push(Kind::Info, tf!("settings.sending_to", name = name), "");
         }

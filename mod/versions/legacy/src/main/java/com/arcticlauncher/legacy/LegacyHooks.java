@@ -193,6 +193,11 @@ public final class LegacyHooks {
 		}
 
 		@Override
+		public boolean hasPosition() {
+			return org.lwjgl.input.Mouse.getX() != 0 || org.lwjgl.input.Mouse.getY() != 0;
+		}
+
+		@Override
 		public void setGrabbed(boolean grabbed) {
 			org.lwjgl.input.Mouse.setGrabbed(grabbed);
 		}
@@ -245,10 +250,23 @@ public final class LegacyHooks {
 		com.arcticlauncher.client.feature.ArmorHider.tick(MinecraftClient.getInstance().player,
 				MinecraftClient.getInstance().player == null ? 0 : MinecraftClient.getInstance().player.hurtTime);
 		ArcticClient.tick(screenOpen);
+		LegacyPanorama.tick(screenOpen);
 		LegacyTextures.reapBadges();
 		// Features can reassert bindings (e.g. toggled sneak); release after those updates.
 		// Keep ticking in-world as well, so window events recover keys even without chat.
 		cursorGuard(screenOpen || MinecraftClient.getInstance().currentScreen != null, resized);
+	}
+
+	/** No terrain meshing is going on: nothing waits to be rebuilt or uploaded. */
+	public static boolean terrainIdle() {
+		net.minecraft.client.render.WorldRenderer renderer = MinecraftClient.getInstance().worldRenderer;
+		if (renderer == null) {
+			return true;
+		}
+		com.arcticlauncher.legacy.mixin.WorldRendererTerrainAccess access = (com.arcticlauncher.legacy.mixin.WorldRendererTerrainAccess) renderer;
+		net.minecraft.client.render.chunk.ChunkBuilder builder = access.arctic$chunkBuilder();
+		return access.arctic$chunksToRebuild().isEmpty()
+				&& (builder == null || ((com.arcticlauncher.legacy.mixin.ChunkBuilderUploadAccess) builder).arctic$uploadQueue().isEmpty());
 	}
 
 	public static void drawArmorCheckboxes() {
@@ -479,7 +497,7 @@ public final class LegacyHooks {
 		return stamped(LegacyChatCopy.tag(message, source, false), source, new java.util.Date(time));
 	}
 
-	private static Text stamped(Text out, String source, java.util.Date when) {
+	public static Text stamped(Text out, String source, java.util.Date when) {
 		ClientConfig c = ArcticClient.config();
 		if (c.chatTimestamps) {
 			String shown = com.arcticlauncher.client.feature.ChatStamp.text(c, when);

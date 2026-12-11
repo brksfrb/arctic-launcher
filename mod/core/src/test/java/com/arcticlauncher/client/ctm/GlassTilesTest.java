@@ -69,6 +69,13 @@ class GlassTilesTest {
 		assertEquals(26, GlassTiles.index(255));
 	}
 
+	@Test void paneVariantBankUsesTheSameTopologiesForSynthesis() {
+		int[] source = framed(16, 1);
+		for (int tile = 0; tile < GlassTiles.COUNT; tile++)
+			assertArrayEquals(GlassTiles.generate(source, 16, 16, 16, 16, tile),
+					GlassTiles.generate(source, 16, 16, 16, 16, tile + GlassTiles.COUNT));
+	}
+
 	@Test void diagonalOnlyConnectionsCannotRemoveAnyBorder() {
 		assertEquals(0, GlassTiles.index(0xaa));
 		assertEquals(GlassTiles.index(1), GlassTiles.index(1 | 0xaa));
@@ -113,7 +120,7 @@ class GlassTilesTest {
 	}
 
 	@Test void variantNamesRoundTripAcrossTextureLayouts() {
-		for (String name : new String[]{"minecraft:blocks/glass_red", "minecraft:block/red_stained_glass", "minecraft:block/tinted_glass"}) for (int i = 0; i < 47; i++) {
+		for (String name : new String[]{"minecraft:blocks/glass_red", "minecraft:block/red_stained_glass", "minecraft:block/tinted_glass"}) for (int i = 0; i < GlassTiles.VARIANTS; i++) {
 			String variant = GlassTiles.variant(name, i);
 			assertEquals(name, GlassTiles.original(variant));
 			assertEquals(i, GlassTiles.tile(variant));
@@ -141,12 +148,124 @@ class GlassTilesTest {
 			}
 		};
 		GlassPacks packs = GlassPacks.load(access);
-		assertEquals(0xff00001a, packs.tile("minecraft:block/red_stained_glass", 26).getRGB(0, 0));
-		assertEquals(0xff000000, packs.tile("minecraft:blocks/glass_red", 0).getRGB(0, 0));
-		assertNull(packs.tile("minecraft:block/blue_stained_glass", 26));
+		int red = GlassTiles.bank("minecraft:red_stained_glass", 0) * GlassTiles.COUNT;
+		assertEquals(0xff00001a, packs.tile("minecraft:block/red_stained_glass", red + 26).getRGB(0, 0));
+		assertEquals(0xff000000, packs.tile("minecraft:blocks/glass_red", red).getRGB(0, 0));
+		assertNull(packs.tile("minecraft:block/blue_stained_glass", GlassTiles.bank("minecraft:blue_stained_glass", 0) * 47 + 26));
 		resources.remove("minecraft:optifine/ctm/glass/46.png");
-		assertNull(GlassPacks.load(access).tile("minecraft:block/red_stained_glass", 26));
+		assertNull(GlassPacks.load(access).tile("minecraft:block/red_stained_glass", red + 26));
 		assertEquals("minecraft:light_gray_stained_glass", GlassPacks.canonical("blocks/glass_silver"));
+	}
+
+	private static GlassPacks rules(String... selectors) throws Exception {
+		Map<String, byte[]> resources = new java.util.LinkedHashMap<>();
+		java.util.List<String> paths = new java.util.ArrayList<>();
+		for (int i = 0; i < selectors.length; i++) {
+			String base = "minecraft:optifine/ctm/r" + i + "/";
+			paths.add(base + "rule.properties");
+			resources.put(base + "rule.properties", ("tiles=0-46\n" + selectors[i] + "\n").getBytes(StandardCharsets.ISO_8859_1));
+			BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+			image.setRGB(0, 0, 0xff000000 | i);
+			ByteArrayOutputStream png = new ByteArrayOutputStream(); ImageIO.write(image, "png", png);
+			for (int tile = 0; tile < 47; tile++) resources.put(base + tile + ".png", png.toByteArray());
+		}
+		return GlassPacks.load(new GlassPacks.Resources() {
+			@Override public java.util.Collection<String> properties() { return paths; }
+			@Override public InputStream open(String name) throws java.io.IOException {
+				if (name.contains("BAD")) throw new RuntimeException("Minecraft identifier exception");
+				if (!resources.containsKey(name)) throw new java.io.FileNotFoundException(name);
+				return new ByteArrayInputStream(resources.get(name));
+			}
+		});
+	}
+
+	@Test void explicitNamespacesCannotSelectVanillaGlass() throws Exception {
+		for (String selector : Arrays.asList("matchBlocks=example:glass", "matchBlocks=example:red_stained_glass_pane")) {
+			GlassPacks packs = rules(selector);
+			for (String sprite : Arrays.asList("minecraft:block/glass", "minecraft:block/red_stained_glass", "example:block/red_stained_glass")) {
+				assertNull(packs.tile(sprite, 0), selector);
+				assertNull(packs.tile(sprite, 47), selector);
+			}
+		}
+		assertEquals("example:red_stained_glass", GlassPacks.canonical("example:block/red_stained_glass"));
+		assertNotNull(rules("matchTiles=minecraft:block/red_stained_glass").tile("minecraft:block/red_stained_glass", 0));
+	}
+
+	@Test void blockAndPaneSelectorsRemainIndependentIncludingLegacyIds() throws Exception {
+		for (String[] pair : new String[][]{{"glass", "glass_pane"}, {"20", "102"}, {"minecraft:red_stained_glass", "minecraft:red_stained_glass_pane"}, {"95:14", "160:14"}, {"stained_glass:14", "stained_glass_pane:14"}}) {
+			String sprite = pair[0].equals("glass") || pair[0].equals("20") ? "minecraft:block/glass" : "minecraft:block/red_stained_glass";
+			int bank = GlassTiles.bank(GlassPacks.canonical(sprite), 0) * 47;
+			assertNull(rules("matchBlocks=" + pair[0]).tile(sprite, bank + 47));
+			assertNull(rules("matchBlocks=" + pair[1]).tile(sprite, bank));
+			for (boolean reverse : new boolean[]{false, true}) {
+				GlassPacks packs = rules("matchBlocks=" + pair[reverse ? 1 : 0], "matchBlocks=" + pair[reverse ? 0 : 1]);
+				assertEquals(0xff000000 | (reverse ? 1 : 0), packs.tile(sprite, bank).getRGB(0, 0));
+				assertEquals(0xff000000 | (reverse ? 0 : 1), packs.tile(sprite, bank + 47).getRGB(0, 0));
+			}
+		}
+		GlassPacks texture = rules("matchTiles=blocks/glass_red");
+		assertNotNull(texture.tile("minecraft:block/red_stained_glass", 0));
+		assertNotNull(texture.tile("minecraft:block/red_stained_glass", 47));
+	}
+
+	@Test void combinedSelectorsRequireBothRestrictions() throws Exception {
+		for (String block : Arrays.asList("example:glass", "glass_pane", "glass", "102", "20")) {
+			GlassPacks packs = rules("matchBlocks=" + block + "\nmatchTiles=glass");
+			boolean pane = block.equals("glass_pane") || block.equals("102");
+			assertEquals(block.equals("glass") || block.equals("20"), packs.tile("minecraft:block/glass", 0) != null, block);
+			assertEquals(pane, packs.tile("minecraft:block/glass", 47) != null, block);
+		}
+		GlassPacks mismatch = rules("matchBlocks=red_stained_glass\nmatchTiles=glass");
+		assertNull(mismatch.tile("minecraft:block/glass", 0));
+		assertNull(mismatch.tile("minecraft:block/red_stained_glass", 0));
+	}
+
+	@Test void combinedSelectorsRetainRenderedBlockIdentity() throws Exception {
+		GlassPacks packs = rules("matchBlocks=glass\nmatchTiles=glass");
+		int red = GlassTiles.bank("minecraft:red_stained_glass", 0) * GlassTiles.COUNT;
+		assertNull(packs.tile("minecraft:block/glass", red));
+		assertNotNull(packs.tile("minecraft:block/glass", 0));
+		GlassPacks custom = rules("matchBlocks=red_stained_glass\nmatchTiles=example:custom/window");
+		assertNotNull(custom.tile("example:custom/window", red));
+		assertNull(custom.tile("example:custom/window", 0));
+		assertNull(custom.tile("minecraft:block/glass", red));
+		assertTrue(custom.acceptsSprite("example:custom/window"));
+		assertEquals(GlassTiles.bank("minecraft:red_stained_glass", 0), GlassTiles.bank("minecraft:stained_glass", 14));
+	}
+
+	@Test void blockBanksShareOnlyEquivalentAtlasPixelsAndKeepRulePriority() throws Exception {
+		String sprite = "minecraft:block/glass";
+		int red = GlassTiles.bank("minecraft:red_stained_glass", 0);
+		assertEquals(0, GlassPacks.EMPTY.variantBanks(sprite)[red]);
+		GlassPacks packs = rules("matchTiles=glass", "matchBlocks=red_stained_glass\nmatchTiles=glass");
+		assertEquals(0xff000000, packs.tile(sprite, red * GlassTiles.COUNT).getRGB(0, 0));
+		assertEquals(0, packs.variantBanks(sprite)[red]);
+		GlassPacks distinct = rules("matchBlocks=red_stained_glass\nmatchTiles=glass");
+		assertEquals(red, distinct.variantBanks(sprite)[red]);
+		assertEquals(0, distinct.variantBanks(sprite)[1]);
+		assertArrayEquals(new int[]{0, red * GlassTiles.COUNT}, distinct.atlasTiles(sprite, 1).toArray());
+		assertEquals(2 * GlassTiles.COUNT, distinct.atlasTiles(sprite, GlassTiles.COUNT).count());
+	}
+
+	@Test void invalidTileIdentifierFallsBackAndContinuesReload() throws Exception {
+		assertThrows(IllegalArgumentException.class, () -> GlassPacks.resolve("minecraft:optifine/ctm/rule.properties", "BAD"));
+		GlassPacks packs = rules("matchBlocks=glass\ntiles=BAD 1-46", "matchBlocks=glass");
+		assertEquals(0xff000001, packs.tile("minecraft:block/glass", 0).getRGB(0, 0));
+	}
+
+	@Test void explicitTexturePathsCannotAliasVanillaGlass() throws Exception {
+		for (String texture : Arrays.asList("minecraft:optifine/ctm/custom/glass", "mcpatcher/ctm/glass", "custom/glass", "textures/custom/glass.png")) {
+			GlassPacks packs = rules("matchTiles=" + texture);
+			assertNull(packs.tile("minecraft:block/glass", 0), texture);
+			assertNull(packs.tile("minecraft:block/glass", 47), texture);
+			assertNotEquals("minecraft:glass", GlassPacks.canonical(texture));
+		}
+		for (String texture : Arrays.asList("glass", "minecraft:block/glass", "blocks/glass", "textures/blocks/glass.png")) {
+			GlassPacks packs = rules("matchTiles=" + texture);
+			assertNotNull(packs.tile("minecraft:block/glass", 0), texture);
+			assertNotNull(packs.tile("minecraft:block/glass", 47), texture);
+			assertNull(packs.tile("minecraft:optifine/ctm/custom/glass", 0), texture);
+		}
 	}
 
 	@Test void uvRotationsAndMirrorsPreserveAll47Topologies() {

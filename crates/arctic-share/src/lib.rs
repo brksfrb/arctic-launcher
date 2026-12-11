@@ -9,8 +9,11 @@
 mod guest;
 mod host;
 pub mod lan;
+mod paths;
+mod private_file;
 pub mod voice;
 
+use std::io::{Read, Seek, Write};
 use std::path::Path;
 use std::str::FromStr;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,6 +24,7 @@ use tokio::runtime::Runtime;
 use tokio::sync::oneshot;
 
 pub use lan::LanWorld;
+pub use private_file::open_private_file;
 
 const ALPN: &[u8] = b"arctic/lan-tunnel/1";
 const KIND_INFO: u8 = 0;
@@ -135,16 +139,20 @@ fn endpoint_builder() -> iroh::endpoint::Builder {
 
 /// The host key, created on first use so the invite code stays the same.
 pub fn load_or_create_key(path: &Path) -> std::io::Result<[u8; 32]> {
-    if let Ok(bytes) = std::fs::read(path)
-        && let Ok(key) = <[u8; 32]>::try_from(bytes.as_slice())
-    {
+    if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut file = open_private_file(path)?;
+    file.lock()?;
+    let mut bytes = Vec::new();
+    (&mut file).take(33).read_to_end(&mut bytes)?;
+    if let Ok(key) = bytes.as_slice().try_into() {
         return Ok(key);
     }
     let key = SecretKey::generate().to_bytes();
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    std::fs::write(path, key)?;
+    file.rewind()?;
+    file.write_all(&key)?;
+    file.set_len(key.len() as u64)?;
     Ok(key)
 }
 
@@ -203,7 +211,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("arctic-share-test-{}", std::process::id()));
         let path = dir.join("share.key");
         let a = load_or_create_key(&path).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
         let b = load_or_create_key(&path).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+        }
         assert_eq!(a, b);
         let _ = std::fs::remove_dir_all(dir);
     }

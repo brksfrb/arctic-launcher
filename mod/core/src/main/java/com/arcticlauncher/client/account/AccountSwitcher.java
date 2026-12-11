@@ -72,6 +72,70 @@ public final class AccountSwitcher {
 		this.minecraftRefreshAt = minecraftRefreshAt;
 	}
 
+	/** Head textures by account id: the key to draw ("look:..."), once the launcher sent the face. */
+	private final java.util.concurrent.ConcurrentHashMap<String, String> heads = new java.util.concurrent.ConcurrentHashMap<String, String>();
+
+	/** The account's head as a texture key for {@code Gfx.texture} (an 8x8 face), or null until it arrived. */
+	public String headKey(Entry entry) {
+		return heads.get(entry.id);
+	}
+
+	private void loadHeads(List<Entry> list) {
+		for (Entry e : list) {
+			if (heads.containsKey(e.id)) {
+				continue;
+			}
+			try {
+				JsonElement reply = GSON.fromJson(Http.getText(bridgeUrl + "/v1/accounts/" + e.id + "/head", secret), JsonElement.class);
+				String png = reply != null && reply.isJsonObject() ? text(reply.getAsJsonObject(), "png") : null;
+				if (png == null) {
+					continue;
+				}
+				byte[] bytes = java.util.Base64.getDecoder().decode(png);
+				byte[] digest = java.security.MessageDigest.getInstance("SHA-1").digest(bytes);
+				StringBuilder hex = new StringBuilder("head-");
+				for (int i = 0; i < 8; i++) {
+					hex.append(String.format("%02x", digest[i]));
+				}
+				platform.registerTexture(hex.toString(), bytes, false);
+				heads.put(e.id, "look:" + hex); // i18n-ignore: a texture id
+			} catch (Exception ex) {
+				// No head: the row shows a letter.
+			}
+		}
+	}
+
+	/** Remove an account from the launcher (the screen asked the player first). */
+	public void remove(final Entry entry) {
+		if (!available() || busy) {
+			return;
+		}
+		background(new Runnable() {
+			@Override
+			public void run() {
+				try {
+					Http.send("POST", bridgeUrl + "/v1/accounts/" + entry.id + "/remove", secret, "{}");
+					status = Lang.t("social.removed", entry.name);
+					heads.remove(entry.id);
+					// The launcher takes a moment to drop it; ask again until it's gone.
+					for (int i = 0; i < 10; i++) {
+						Thread.sleep(300);
+						refreshNow();
+						boolean gone = true;
+						for (Entry e : accounts) {
+							gone &= !e.id.equals(entry.id);
+						}
+						if (gone) {
+							break;
+						}
+					}
+				} catch (Exception e) {
+					status = Lang.t("social.couldnt_remove_it");
+				}
+			}
+		});
+	}
+
 	/** Launched from a launcher that's still running (switching possible). */
 	public boolean available() {
 		return bridgeUrl != null;
@@ -105,6 +169,7 @@ public final class AccountSwitcher {
 					JsonElement reply = GSON.fromJson(Http.getText(bridgeUrl + "/v1/accounts", secret), JsonElement.class);
 					accounts = parse(reply);
 					status = accounts.isEmpty() ? Lang.t("social.the_launcher_has_no_accounts") : "";
+					loadHeads(accounts);
 				} catch (Exception e) {
 					status = Lang.t("social.couldnt_reach_the_launcher_keep_it_open_or");
 				} finally {

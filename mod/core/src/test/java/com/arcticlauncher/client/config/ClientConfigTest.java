@@ -183,6 +183,36 @@ class ClientConfigTest {
 	}
 
 	@Test
+	void lightReadoutUsersGetTheGroundOverlayOnceAndF7() throws Exception {
+		// Had the Light readout on: the ground overlay comes on, and the unbound key becomes F7.
+		ClientConfig c = load("{\"hudVersion\": 2, \"hud\": {\"light\": {\"enabled\": true}}, \"lightKey\": \"key.keyboard.unknown\"}");
+		assertTrue(c.lightOverlay);
+		assertEquals("key.keyboard.f7", c.lightKey);
+		assertTrue(c.lightMigrated);
+		// Turned off afterwards: stays off.
+		c.lightOverlay = false;
+		assertEquals(null, c.save());
+		assertFalse(ClientConfig.load(dir.toFile()).lightOverlay);
+		// Readout off (or never used): the overlay stays off; a key of their own is kept.
+		ClientConfig other = load("{\"hudVersion\": 2, \"hud\": {\"light\": {\"enabled\": false}}, \"lightKey\": \"key.keyboard.l\"}");
+		assertFalse(other.lightOverlay);
+		assertEquals("key.keyboard.l", other.lightKey);
+		ClientConfig fresh = load("{}");
+		assertFalse(fresh.lightOverlay);
+		assertEquals("key.keyboard.f7", fresh.lightKey);
+		assertEquals(16, fresh.lightRange);
+		assertEquals(12, fresh.lightVertical);
+		assertEquals(40, fresh.lightCarpetAlpha);
+		// Ranges from the old 4 - 32 slider land on the nearest offered one; unknown styles and opacities are clamped.
+		ClientConfig odd = load("{\"lightRange\": 4, \"lightVertical\": 100, \"lightStyle\": 9, \"lightCarpetAlpha\": 0}");
+		assertEquals(8, odd.lightRange);
+		assertEquals(32, odd.lightVertical);
+		assertEquals(4, odd.lightStyle);
+		assertEquals(10, odd.lightCarpetAlpha);
+		assertEquals(32, load("{\"lightRange\": 30}").lightRange);
+	}
+
+	@Test
 	void zoomOptionsDefaultForOldConfigsAndAreClamped() throws Exception {
 		ClientConfig old = load("{}");
 		assertEquals(4f, old.zoomLevel);
@@ -218,5 +248,83 @@ class ClientConfigTest {
 		try (java.util.stream.Stream<Path> files = Files.list(dir)) {
 			assertFalse(files.anyMatch(f -> f.getFileName().toString().contains("corrupt")));
 		}
+	}
+
+	@Test
+	void playerMenuStartsOnWithMiddleClickAndTheExampleActions() throws Exception {
+		for (ClientConfig c : new ClientConfig[] {new ClientConfig(), ClientConfig.load(dir.toFile()), load("{}"), load("{\"chatCopy\":false}")}) {
+			assertTrue(c.playerMenu);
+			assertEquals("key.mouse.middle", c.playerMenuKey);
+			assertEquals(3, c.playerActions.size());
+			assertEquals("/msg {player} hi", c.playerActions.get(0).command);
+			assertEquals("/tpa {player}", c.playerActions.get(1).command);
+			assertEquals("/party invite {player}", c.playerActions.get(2).command);
+		}
+	}
+
+	@Test
+	void playerActionsAreSavedInOrderAndLoadedBack() throws Exception {
+		ClientConfig c = load("{}");
+		c.playerMenu = false;
+		c.playerMenuKey = "key.keyboard.g";
+		c.playerActions.remove(0);
+		c.playerActions.add(0, new PlayerAction("Duel", "/duel {player}"));
+		c.playerActions.add(new PlayerAction("", "/trade {player}"));
+		java.util.Collections.swap(c.playerActions, 1, 2);
+		assertEquals(null, c.save());
+		ClientConfig back = ClientConfig.load(dir.toFile());
+		assertFalse(back.playerMenu);
+		assertEquals("key.keyboard.g", back.playerMenuKey);
+		assertEquals(4, back.playerActions.size());
+		assertEquals("Duel", back.playerActions.get(0).label);
+		assertEquals("/duel {player}", back.playerActions.get(0).command);
+		assertEquals("/party invite {player}", back.playerActions.get(1).command);
+		assertEquals("/tpa {player}", back.playerActions.get(2).command);
+		assertEquals("", back.playerActions.get(3).label);
+		assertEquals("/trade {player}", back.playerActions.get(3).command);
+	}
+
+	@Test
+	void deletedPlayerActionsStayDeleted() throws Exception {
+		ClientConfig c = load("{}");
+		c.playerActions.clear();
+		assertEquals(null, c.save());
+		assertTrue(new String(Files.readAllBytes(dir.resolve("arctic.json")), StandardCharsets.UTF_8).contains("\"playerActions\": []"));
+		assertTrue(ClientConfig.load(dir.toFile()).playerActions.isEmpty());
+		// The emptied list survives another save and load too.
+		ClientConfig again = ClientConfig.load(dir.toFile());
+		assertEquals(null, again.save());
+		assertTrue(ClientConfig.load(dir.toFile()).playerActions.isEmpty());
+	}
+
+	@Test
+	void damagedPlayerMenuSettingsAreRepairedOnLoad() throws Exception {
+		ClientConfig c = load("{\"playerMenuKey\":null,\"playerActions\":[null,{\"label\":null,\"command\":\"/tpa {player}\"},{\"label\":\"Empty\"}]}");
+		assertEquals("key.mouse.middle", c.playerMenuKey);
+		assertEquals(2, c.playerActions.size());
+		assertEquals("", c.playerActions.get(0).label);
+		assertEquals("/tpa {player}", c.playerActions.get(0).command);
+		assertEquals("Empty", c.playerActions.get(1).label);
+		assertEquals("", c.playerActions.get(1).command);
+		ClientConfig gone = load("{\"playerActions\":null}");
+		assertEquals(3, gone.playerActions.size());
+	}
+
+	@Test
+	void cheapWinsSettingsDefaultAndSurviveAnOldFile() throws Exception {
+		ClientConfig old = load("{\"clearChatKey\":null}");
+		assertEquals("key.keyboard.unknown", old.clearChatKey);
+		assertFalse(old.menuBlur);
+		assertTrue(old.pickupEnchants);
+		old.clearChatKey = "key.keyboard.k";
+		old.menuBlur = true;
+		old.menuBlurStrength = 8;
+		old.pickupEnchants = false;
+		assertEquals(null, old.save());
+		ClientConfig back = ClientConfig.load(dir.toFile());
+		assertEquals("key.keyboard.k", back.clearChatKey);
+		assertTrue(back.menuBlur);
+		assertEquals(8, back.menuBlurStrength);
+		assertFalse(back.pickupEnchants);
 	}
 }
