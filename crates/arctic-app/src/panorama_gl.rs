@@ -440,6 +440,13 @@ impl Renderer {
 mod tests {
     use super::*;
 
+    #[test]
+    fn bundled_title_faces_decode_into_the_shared_atlas() {
+        let atlas = atlas(None).unwrap();
+        assert!(atlas.face > 1);
+        assert_eq!(atlas.rgba.len(), (atlas.face * atlas.face * 6 * 4) as usize);
+    }
+
     /// The shader's camera matrix is the CPU renderer's `RotYᵀ·RotXᵀ`: the centre ray of a frame
     /// lands on the same face as `CubeMap::render` says.
     #[test]
