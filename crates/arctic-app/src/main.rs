@@ -32,6 +32,8 @@ mod share_tasks;
 mod shot_tasks;
 mod single_instance;
 mod skin_tasks;
+#[cfg(any(all(windows, target_arch = "x86_64"), test))]
+mod software_gl;
 #[cfg(windows)]
 mod start_menu;
 mod startup;
@@ -168,31 +170,84 @@ fn main() {
     if startup.hidden {
         window::started_hidden();
     }
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_visible(!startup.hidden)
-            .with_title(arctic_core::APP_NAME)
-            .with_app_id("com.arcticlauncher.ArcticLauncher")
-            .with_icon(Arc::new(icon))
-            .with_inner_size(DEFAULT_WINDOW)
-            .with_min_inner_size(MIN_WINDOW),
-        // The 3D skin and cosmetics previews draw with depth (ui/skins/gpu.rs).
-        depth_buffer: 24,
-        ..Default::default()
-    };
-    let result = eframe::run_native(
-        arctic_core::APP_NAME,
-        options,
-        Box::new(move |cc| {
-            Ok(Box::new(app::ArcticApp::new(
-                cc, dirs, profiles, startup, forwarded,
-            )))
-        }),
-    );
-    if let Err(e) = result {
-        report_startup_failure(&e.to_string());
+    let viewport = egui::ViewportBuilder::default()
+        .with_visible(!startup.hidden)
+        .with_title(arctic_core::APP_NAME)
+        .with_app_id("com.arcticlauncher.ArcticLauncher")
+        .with_icon(Arc::new(icon))
+        .with_inner_size(DEFAULT_WINDOW)
+        .with_min_inner_size(MIN_WINDOW);
+
+    // eframe's run-and-return path reuses its thread-local winit event loop. Each
+    // app creator borrows the startup state and only takes it once the window is ready.
+    let mut app_input = Some((dirs, profiles, startup, forwarded));
+    let mut first_error = None;
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    let mut all_steps_failed = false;
+    for step in GRAPHICS_STEPS {
+        let (name, depth_buffer, vsync) = step;
+        let options = eframe::NativeOptions {
+            viewport: viewport.clone(),
+            depth_buffer,
+            multisampling: 0,
+            stencil_buffer: 0,
+            glow_options: eframe::egui_glow::GlowConfiguration {
+                vsync,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let result = eframe::run_native(
+            arctic_core::APP_NAME,
+            options,
+            Box::new(|cc| {
+                let (dirs, profiles, startup, forwarded) =
+                    app_input.take().expect("launcher app already created");
+                ui::skins::set_preview_depth(depth_buffer != 0);
+                Ok(Box::new(app::ArcticApp::new(
+                    cc, dirs, profiles, startup, forwarded,
+                )))
+            }),
+        );
+        let Err(error) = result else { return };
+        log::warn!("graphics startup ({name}): {error}");
+        if app_input.is_none() {
+            report_startup_failure(&error.to_string());
+            std::process::exit(1);
+        }
+        let desktop_error = logbook::take_desktop_gl_error();
+        first_error.get_or_insert_with(|| {
+            startup_error(desktop_error.as_deref(), &error.to_string()).to_owned()
+        });
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        {
+            all_steps_failed = Some(&step) == GRAPHICS_STEPS.last();
+        }
+        if matches!(error, eframe::Error::WinitEventLoop(_)) {
+            break;
+        }
+    }
+    if let Some(error) = first_error {
+        #[cfg(all(windows, target_arch = "x86_64"))]
+        let error = match software_gl::install_and_relaunch(all_steps_failed) {
+            Ok(()) => {
+                log::logger().flush();
+                std::process::exit(0);
+            }
+            Err(reason) => format!("{error}\nSoftware renderer could not be installed: {reason}"), // i18n-ignore
+        };
+        report_startup_failure(&error);
         std::process::exit(1);
     }
+}
+
+// The relaxed config already allows any acceleration (eframe's Preferred
+// default). NativeOptions has no hook for selecting a desktop GL version.
+const GRAPHICS_STEPS: [(&str, u8, bool); 2] =
+    [("default", 24, true), ("reduced framebuffer", 0, false)]; // i18n-ignore: log label
+
+fn startup_error<'a>(desktop_gl: Option<&'a str>, returned: &'a str) -> &'a str {
+    desktop_gl.unwrap_or(returned)
 }
 
 /// The window or GL context could not be created (typically an old or basic graphics driver).
@@ -244,5 +299,22 @@ fn write_icon(args: &[String]) -> i32 {
             eprintln!("{out}: {e}");
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod graphics_tests {
+    use super::*;
+
+    #[test]
+    fn graphics_steps_relax_framebuffer_requirements() {
+        assert_eq!(GRAPHICS_STEPS[0], ("default", 24, true));
+        assert_eq!(GRAPHICS_STEPS[1], ("reduced framebuffer", 0, false)); // i18n-ignore: log label
+    }
+
+    #[test]
+    fn startup_error_prefers_desktop_gl_over_gles() {
+        assert_eq!(startup_error(Some("desktop GL"), "GLES"), "desktop GL");
+        assert_eq!(startup_error(None, "window creation"), "window creation");
     }
 }

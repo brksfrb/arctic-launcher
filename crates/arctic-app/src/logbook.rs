@@ -1,6 +1,7 @@
 //! Launcher logger: stderr + `logs/launcher.log` + an in-memory ring buffer
 //! shown on the Logs tab.
 
+use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
@@ -25,6 +26,22 @@ struct Logbook {
 
 static LOGBOOK: OnceLock<Logbook> = OnceLock::new();
 
+thread_local! {
+    static DESKTOP_GL_ERROR: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+pub fn take_desktop_gl_error() -> Option<String> {
+    DESKTOP_GL_ERROR.take()
+}
+
+fn desktop_gl_error(message: &str) -> Option<&str> {
+    // eframe logs the desktop context error before returning the GLES error.
+    message
+        .strip_prefix("Failed to create context using default context attributes ")?
+        .split_once(" due to error: ")
+        .map(|(_, error)| error)
+}
+
 impl log::Log for Logbook {
     fn enabled(&self, metadata: &log::Metadata) -> bool {
         // Our own crates at info+, dependencies only when they warn.
@@ -40,6 +57,12 @@ impl log::Log for Logbook {
     fn log(&self, record: &log::Record) {
         if !self.enabled(record.metadata()) {
             return;
+        }
+        if record.target() == "eframe::native::glow_integration"
+            && record.level() == log::Level::Warn
+            && let Some(error) = desktop_gl_error(&record.args().to_string())
+        {
+            DESKTOP_GL_ERROR.replace(Some(error.to_owned()));
         }
         let secs = self.start.elapsed().as_secs_f64();
         let text = format!("[{secs:>8.2}s] [{}] {}", record.level(), record.args());
@@ -367,6 +390,13 @@ pub fn snapshot_if_changed(seen: u64) -> Option<(u64, Vec<LogLine>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extracts_eframe_desktop_context_error() {
+        let message = "Failed to create context using default context attributes ContextAttributes { api: None } due to error: invalid version";
+        assert_eq!(desktop_gl_error(message), Some("invalid version"));
+        assert_eq!(desktop_gl_error("unrelated warning"), None);
+    }
 
     fn test_time() -> SystemTime {
         UNIX_EPOCH + Duration::from_secs(30 * 24 * 60 * 60)
