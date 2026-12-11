@@ -10,10 +10,10 @@ import com.arcticlauncher.client.config.PlayerAction;
 
 /**
  * The player menu's actions: what the wheel lists for a player, and what one of your own entries
- * sends. A click sends its line once, exactly as if you had typed it; nothing is ever sent on its own.
+ * sends. Releasing on an entry sends its line once, exactly as if you had typed it.
  */
 public final class PlayerActions {
-	/** Replaced by the name of the player you clicked. */
+	/** Replaced by the name of the player the wheel opened for. */
 	public static final String PLACEHOLDER = "{player}";
 	/** Your own entries at most: with the built-in ones they still fit one wheel. */
 	public static final int MAX = 8;
@@ -21,7 +21,7 @@ public final class PlayerActions {
 	public static final int MAX_COMMAND = 200;
 	/** Chat lines are cut to this (the game's limit). */
 	static final int MAX_LENGTH = 256;
-	/** Two clicks closer together than this send one line (a double click is not two commands). */
+	/** Minimum time between sending two lines from the wheel. */
 	static final long MIN_GAP_MS = 500;
 	private static final int MAX_NAME = 16;
 
@@ -35,7 +35,7 @@ public final class PlayerActions {
 		public final Kind kind;
 		/** For {@link Kind#COMMAND}: its name on the wheel. Built-in entries are named by the menu. */
 		public final String label;
-		/** For {@link Kind#COMMAND}: the line that a click sends, with the name filled in. */
+		/** For {@link Kind#COMMAND}: the line the action sends, with the name filled in. */
 		public final String line;
 
 		Entry(Kind kind, String label, String line) {

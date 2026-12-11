@@ -74,7 +74,9 @@ The Mods screen on current versions lists **129 built-in mods, including 53 HUD 
 
 **Players (7).** Tier Tags (PvPTiers or SubTiers, best tier or one mode, on the name tag and in the tab list, such as `HT3 Sword | Steve`), Ping Tags, Tab Ping, Find Me in Tab, Arctic Badge, Own Name Tag, OptiFine Capes (without OptiFine).
 
-**Social (5).** Friends, Emotes, Player Menu (middle-click a player for a wheel: add or remove an Arctic friend, copy the name, mute their chat, and your own commands such as `/msg {player} hi`, `/tpa {player}` or `/party invite {player}`; one click sends one command), Auto LAN (opens your singleplayer world to LAN while you host in Play together: survival, no cheats), Team View (scoreboard teammates outlined through walls; a box on 1.8.9).
+**Social (5).** Friends, Emotes, Player Menu, Auto LAN (opens your singleplayer world to LAN while you host in Play together: survival, no cheats), Team View (scoreboard teammates outlined through walls; a box on 1.8.9).
+
+For the Player Menu, aim at a player and hold the middle mouse button. Move toward an action and release to select it. Press Esc or release in the center to cancel. A quick tap without moving does nothing, and a tap that ends before the wheel appears also does nothing. The wheel can add or remove an Arctic friend, copy a name, mute chat, or send custom commands such as `/msg {player} hi`, `/tpa {player}`, and `/party invite {player}`. Select Remove Friend twice within three seconds to confirm.
 
 **Client (2).** Account (switch accounts, or the proxy), Cosmetics Check. The **Settings** button under the account card holds the client's own settings: Layout (Mods tile size, Big by default), Menu Style (Arctic, Aurora, Classic or Vanilla, plus the smooth font), Controls (menu key, Command Palette on Ctrl+K: mods, servers, friends) and Connection (ignore Mojang's server blocklist).
 

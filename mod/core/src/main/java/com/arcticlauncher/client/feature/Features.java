@@ -129,9 +129,10 @@ public final class Features {
 		emoteKeyWasDown = emoteDown;
 		// Only when the crosshair is on a player does the key open anything: aimed elsewhere it is
 		// left alone, so a middle click still picks blocks. (On a player the game's pick does nothing.)
-		boolean playerMenuDown = !screenOpen && config.playerMenu && down(config.playerMenuKey);
-		if (playerMenuDown && !playerMenuKeyWasDown) {
-			com.arcticlauncher.client.menu.PlayerMenu.open(platform);
+		// Track the physical key even with a screen up so Escape cannot reopen the same hold.
+		boolean playerMenuDown = down(config.playerMenuKey);
+		if (!screenOpen && config.playerMenu && playerMenuDown && !playerMenuKeyWasDown && platform.windowFocused()) {
+			com.arcticlauncher.client.menu.PlayerMenu.open(platform, config.playerMenuKey);
 		}
 		playerMenuKeyWasDown = playerMenuDown;
 	}

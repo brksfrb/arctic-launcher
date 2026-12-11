@@ -27,14 +27,14 @@ final class PlayerMenuForm {
 	static void build(final Host host, Form f) {
 		final ClientConfig c = ArcticClient.config();
 		f.section(Lang.t("mods.key"));
-		f.key(Lang.t("mods.player_menu_key"), Lang.t("mods.press_it_with_the_crosshair_on_a_player"),
+		f.key(Lang.t("mods.player_menu_key"), Lang.t("mods.hold_while_aiming_at_a_player"),
 				Form.key(() -> c.playerMenuKey, k -> c.playerMenuKey = k));
 		f.gap(2);
 		f.note(Lang.t("mods.aimed_anywhere_else_the_key_does_what_it"));
 
 		f.section(Lang.t("mods.your_actions"));
 		f.note(Lang.t("mods.a_name_for_the_wheel_and_the_chat_line_or"));
-		f.note(Lang.t("mods.player_becomes_their_name_one_click_sends_it"));
+		f.note(Lang.t("mods.player_becomes_their_name_release_sends_it"));
 		f.gap(4);
 		final List<PlayerAction> list = c.playerActions;
 		int nameX = f.x + (MOVE_W + 2) * 2 + GAP;
