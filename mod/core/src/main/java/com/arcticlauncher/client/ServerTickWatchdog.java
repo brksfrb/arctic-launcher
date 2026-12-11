@@ -8,19 +8,39 @@ import java.util.concurrent.atomic.AtomicReference;
 final class ServerTickWatchdog {
     static final long LONG_TICK = TimeUnit.SECONDS.toNanos(10);
     private static final long COOLDOWN = TimeUnit.SECONDS.toNanos(30);
+    private static final String FATAL_WARNING = "server watchdog warning"; // i18n-ignore
     private static volatile Thread server;
     private static volatile long tick;
-    private static final AtomicReference<String> warning = new AtomicReference<>();
+    private static final AtomicReference<Warning> warning = new AtomicReference<>();
 
     private ServerTickWatchdog() {}
 
-    static void tickStart() {
-        server = Thread.currentThread();
+    private static final class Warning {
+        final Thread server;
+        final String reason;
+
+        Warning(Thread server, String reason) {
+            this.server = server;
+            this.reason = reason;
+        }
+
+        boolean fatal() {
+            return FATAL_WARNING.equals(reason);
+        }
+    }
+
+    static synchronized void tickStart() {
+        Thread current = Thread.currentThread();
+        if (server != current) {
+            tick = 0;
+            warning.set(null);
+            server = current;
+        }
         tick = System.nanoTime();
     }
 
-    static void tickEnd() {
-        tick = 0;
+    static synchronized void tickEnd() {
+        if (server == Thread.currentThread()) tick = 0;
     }
 
     static boolean longTick(long start, long now) {
@@ -29,14 +49,22 @@ final class ServerTickWatchdog {
 
     static void warn(String message) {
         String reason = warningReason(message);
-        if (reason != null) warning.compareAndSet(null, reason);
+        if (reason != null) queueWarning(reason);
+    }
+
+    private static synchronized void queueWarning(String reason) {
+        Thread target = server;
+        if (target == null || !target.isAlive()) return;
+        Warning signal = new Warning(target, reason);
+        warning.getAndUpdate(pending -> pending == null || (signal.fatal() && !pending.fatal())
+                ? signal : pending);
     }
 
     static String warningReason(String message) {
         // Keep a fixed diagnostic label, never copy arbitrary log content into the snapshot.
         if (message.startsWith("Can't keep up!")) return "server fell behind"; // i18n-ignore
         if (message.startsWith("A single server tick took ") || message.startsWith("A single server tick has taken ")) {
-            return "server watchdog warning"; // i18n-ignore
+            return FATAL_WARNING;
         }
         return null;
     }
@@ -56,6 +84,8 @@ final class ServerTickWatchdog {
         FreezeWatchdog.Watch output = new FreezeWatchdog.Watch(client, dir);
         FreezeWatchdog.Freeze freeze = null;
         long watchedTick = 0;
+        Thread watchedServer = null;
+        Thread lastWarningServer = null;
         long lastWarningCapture = 0;
         long nextWrite = 0;
         while (!CrashDiagnostics.stopped()) {
@@ -66,62 +96,69 @@ final class ServerTickWatchdog {
                 return;
             }
             try {
+                Thread target = server;
                 long active = tick;
                 long now = System.nanoTime();
-                if (freeze != null && (active != watchedTick || !server.isAlive())) {
+                Warning signal = warning.get();
+                if (signal != null && (signal.server != server || !signal.server.isAlive())) {
+                    warning.compareAndSet(signal, null);
+                    signal = null;
+                }
+                if (target != server) continue;
+                if (freeze != null && (target != watchedServer || active != watchedTick || !target.isAlive())) {
                     freeze.end = now;
                     freeze.gcAfter = output.gc();
                     freeze.heapAfter = output.heap();
                     output.write(freeze, true);
                     freeze = null;
                 }
+                if (target == null || !target.isAlive()) continue;
+                if (signal != null && signal.server != target) signal = null;
+                if (signal != null && !signal.fatal() && (freeze != null
+                        || (lastWarningServer == target && now - lastWarningCapture < COOLDOWN))) {
+                    warning.compareAndSet(signal, null);
+                    signal = null;
+                }
                 if (freeze != null) {
-                    if (now >= nextWrite) {
-                        freeze.add(server.getStackTrace(), server.getState());
-                        output.write(freeze, false);
+                    if (signal != null || now >= nextWrite) {
+                        if (signal != null) freeze.serverTrigger = signal.reason;
+                        freeze.add(target.getStackTrace(), target.getState());
+                        if (output.write(freeze, false) && signal != null) warning.compareAndSet(signal, null);
                         nextWrite = now + FreezeWatchdog.REWRITE_NANOS;
                     }
                     continue;
                 }
                 boolean slow = longTick(active, now);
-                String signal = warning.get();
-                if (lastWarningCapture != 0 && now - lastWarningCapture < COOLDOWN) signal = null;
                 if (!slow && signal == null) continue;
-                Thread target = server;
-                if (target == null || !target.isAlive()) target = findServer();
-                if (target == null) continue;
                 StackTraceElement[] stack = target.getStackTrace();
                 // A tick can finish while the JVM is collecting our stack.
                 boolean ongoing = slow && active == tick && target == server && target.isAlive();
-                if (!ongoing && signal == null) continue;
+                if (target != server || !target.isAlive() || (!ongoing && signal == null)) continue;
                 FreezeWatchdog.Freeze sample = output.begin(ongoing ? active : now);
                 sample.name += "-server";
-                sample.serverTrigger = ongoing ? "server tick exceeded 10 seconds" : signal; // i18n-ignore
+                sample.serverTrigger = signal != null && (!ongoing || signal.fatal())
+                        ? signal.reason : "server tick exceeded 10 seconds"; // i18n-ignore
                 sample.add(stack, target.getState());
                 sample.pairedThreads = pairedThreads(target, stack, client);
                 sample.blocked = FreezeWatchdog.blockedOn(target.getId());
                 if (!output.write(sample, !ongoing)) continue;
-                if (!ongoing) {
-                    // Coalesce warnings while a capture is pending. A long tick has its own sample.
+                if (signal != null) {
                     warning.compareAndSet(signal, null);
-                    lastWarningCapture = now;
+                    if (!ongoing && !signal.fatal()) {
+                        lastWarningCapture = now;
+                        lastWarningServer = target;
+                    }
                 }
                 if (ongoing) {
                     freeze = sample;
                     watchedTick = active;
+                    watchedServer = target;
                     nextWrite = now + FreezeWatchdog.REWRITE_NANOS;
                 }
             } catch (RuntimeException ignored) {
                 // Diagnostics must not interfere with the game.
             }
         }
-    }
-
-    private static Thread findServer() {
-        for (Thread candidate : Thread.getAllStackTraces().keySet()) {
-            if ("Server thread".equals(candidate.getName())) return candidate; // i18n-ignore: vanilla thread name
-        }
-        return null;
     }
 
     static String pairedThreads(Thread server, StackTraceElement[] stack, Thread client) {

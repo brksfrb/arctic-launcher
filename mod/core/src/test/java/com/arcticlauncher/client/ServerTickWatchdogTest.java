@@ -58,7 +58,7 @@ class ServerTickWatchdogTest {
                 assertTrue(warning.contains("server evidence: server fell behind"), warning);
                 assertFalse(warning.contains("(still frozen when written)"), warning);
                 String snapshot = firstIsWarning ? second : first;
-                assertTrue(snapshot.contains("server evidence: server tick exceeded 10 seconds"), snapshot);
+                assertTrue(snapshot.contains("server evidence: server watchdog warning"), snapshot);
                 assertTrue(snapshot.contains("(still frozen when written)"), snapshot);
                 assertTrue(snapshot.contains("thread \"Server thread\""), snapshot);
                 assertTrue(snapshot.contains("thread \"Render thread\""), snapshot);
@@ -106,8 +106,22 @@ class ServerTickWatchdogTest {
 
             // The warning starts a cooldown, but a long tick must still be captured immediately.
             tick.setLong(null, System.nanoTime() - ServerTickWatchdog.LONG_TICK);
-            if (awaitSnapshots(directory, 2, deadline)) Runtime.getRuntime().halt(77);
-            Runtime.getRuntime().halt(1);
+            if (!awaitSnapshots(directory, 2, deadline)) throw new AssertionError("long tick not captured");
+            root.warn("Can't keep up! Running 30530ms behind");
+            root.error("A single server tick has taken 44448, more than 40000 milliseconds");
+            do {
+                CrashDiagnostics.frame();
+                try (Stream<Path> files = Files.list(directory)) {
+                    for (Path file : (Iterable<Path>) files::iterator) {
+                        if (file.toString().endsWith("-server.txt")
+                                && read(file).contains("server evidence: server watchdog warning")) {
+                            Runtime.getRuntime().halt(77);
+                        }
+                    }
+                }
+                Thread.sleep(20);
+            } while (System.nanoTime() < deadline);
+            throw new AssertionError("fatal warning not captured");
         }
 
         private static boolean awaitSnapshots(Path directory, int count, long deadline) throws Exception {

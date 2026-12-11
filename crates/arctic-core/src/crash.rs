@@ -3357,9 +3357,16 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
         .unwrap_or("The run contains an unrecovered watchdog freeze.");
     let (render, server) = freeze_snapshots(text);
     if !render_freeze_evidence(text, render)
-        && let Some(evidence) = server_stall_evidence(text, render, server)
+        && let Some(evidence) = server_stall_evidence(text, server)
     {
-        return jvm_stall_diagnosis(server.unwrap_or(text), text, summary).or_else(|| {
+        let jvm_stall = match server {
+            Some(snapshot) if unfinished_freeze(snapshot) => {
+                jvm_stall_diagnosis(snapshot, text, summary)
+            }
+            None => jvm_stall_diagnosis(text, text, summary),
+            _ => None,
+        };
+        return jvm_stall.or_else(|| {
             Some((
                 Diagnosis::new(
                     SERVER_STALL_TITLE,
@@ -3782,7 +3789,24 @@ impl Report {
     ) -> Self {
         let java = run.java;
         let own = Own::this_pc();
-        let all = lines.join("\n");
+        let raw_log = lines.join("\n");
+        // Imported reports carry earlier summaries alongside the original evidence.
+        let all = if raw_log.lines().any(|line| line == FIRST_ERROR_HEADER) {
+            let mut in_summary = false;
+            Cow::Owned(
+                raw_log
+                    .split_inclusive('\n')
+                    .filter(|line| {
+                        if line.starts_with("---- ") {
+                            in_summary = line.trim_end() == FIRST_ERROR_HEADER;
+                        }
+                        !in_summary
+                    })
+                    .collect::<String>(),
+            )
+        } else {
+            Cow::Borrowed(raw_log.as_str())
+        };
         // Reserve the resolved mod inventory and agent failure context before trimming verbose
         // logs/reports. Fabric's mod list often starts beyond the old 16 KB report prefix.
         let mods = compact_mod_inventory(&all, crash_report.unwrap_or(""));
@@ -3859,6 +3883,7 @@ impl Report {
                 .as_ref()
                 .filter(|(d, _)| d.title == SERVER_STALL_TITLE)
                 .map(|(_, matched)| matched.as_str())
+                .or(java_error)
         } else if java_error.is_some_and(secondary_mod_failure)
             || crash_exception(&diagnosis_text).is_some_and(secondary_stack)
         {
@@ -3951,10 +3976,19 @@ impl Report {
         let ram_free_mb = crate::system::free_memory_mb();
         priority.push_str(&memory_section(ram_total_mb, ram_free_mb));
 
+        let skip = lines.len().saturating_sub(REPORT_LOG_LINES);
+        let tail = lines[skip..].join("\n");
+        // The launcher attaches up to two bounded snapshots before the hang summary.
+        let mut freeze_headers = tail.rmatch_indices(FREEZE_SECTION);
+        let freeze_bytes = freeze_headers.next().map_or(0, |(last, _)| {
+            let start = freeze_headers.next().map_or(last, |(start, _)| start);
+            (tail.len() - start).min(REPORT_LOG_BYTES)
+        });
+
         // Reserve the completed priority sections first, and leave room for logs when stacks
         // are large and priority evidence is small.
         let crash_budget = REPORT_BYTES
-            .saturating_sub(priority.len())
+            .saturating_sub(priority.len() + freeze_bytes + usize::from(freeze_bytes != 0))
             .min(REPORT_CRASH_CORE_BYTES);
         let (crash_core, crash_details) = crash_report.map_or_else(
             || (String::new(), String::new()),
@@ -3962,19 +3996,13 @@ impl Report {
         );
         let priority_budget = REPORT_BYTES - crash_core.len();
         let remaining = priority_budget.saturating_sub(priority.len());
-        let skip = lines.len().saturating_sub(REPORT_LOG_LINES);
-        let tail = lines[skip..].join("\n");
-        // Preserve the latest bounded snapshot when earlier, handled errors fill their section.
-        let freeze_bytes = freeze_frame
-            .and_then(|_| tail.rfind("---- logs/arctic-freezes/"))
-            .map_or(0, |start| (tail.len() - start).min(REPORT_LOG_BYTES));
         let tail_bytes = REPORT_LOG_BYTES
             .saturating_sub(early.len())
             .max(REPORT_LOG_BYTES / 4)
             .max(freeze_bytes);
         let mut text = format!("\n{}", tail_of(&tail, tail_bytes));
         text.push_str("\n\n---- initial output ----\n");
-        text.push_str(head_of(&all, 2 * 1024));
+        text.push_str(head_of(&raw_log, 2 * 1024));
         let launcher_compact = launcher_lines
             .iter()
             .rev()
@@ -4421,21 +4449,13 @@ fn unfinished_freeze(snapshot: &str) -> bool {
         .any(|line| line.starts_with("duration: ") && line.ends_with("(still frozen when written)"))
 }
 
-fn server_stall_evidence<'a>(
-    text: &'a str,
-    render: Option<&str>,
-    server: Option<&'a str>,
-) -> Option<&'a str> {
-    if let Some(snapshot) = server {
-        return unfinished_freeze(snapshot)
-            .then(|| {
-                snapshot
-                    .lines()
-                    .find(|line| line.starts_with("server evidence: "))
-            })
-            .flatten();
+fn server_stall_evidence<'a>(text: &'a str, server: Option<&'a str>) -> Option<&'a str> {
+    if let Some(snapshot) = server.filter(|snapshot| unfinished_freeze(snapshot)) {
+        return snapshot
+            .lines()
+            .find(|line| line.starts_with("server evidence: "));
     }
-    if render.is_none() && text.contains("0xCFFFFFFF") {
+    if text.contains("0xCFFFFFFF") {
         return server_watchdog_warning(text);
     }
     None
@@ -4459,12 +4479,9 @@ pub fn freeze_evidence(text: &str) -> bool {
     let (render, server) = freeze_snapshots(text);
     render_freeze_evidence(text, render)
         || (render.is_some() && text.contains("0xCFFFFFFF"))
-        || if let Some(snapshot) = server {
-            unfinished_freeze(snapshot)
-        } else {
-            (render.is_none() && unfinished_freeze(text))
-                || (text.contains("0xCFFFFFFF") && server_watchdog_warning(text).is_some())
-        }
+        || server.is_some_and(unfinished_freeze)
+        || (render.is_none() && server.is_none() && unfinished_freeze(text))
+        || (text.contains("0xCFFFFFFF") && server_watchdog_warning(text).is_some())
 }
 
 /// Require explicit shutdown evidence; a Stopping! line alone does not explain exit(1).
@@ -6192,6 +6209,75 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
             assert!(latest_freeze_snapshot(&mixed).starts_with("freeze-render.txt"));
             assert_ne!(diagnose(&mixed).unwrap().title, SERVER_STALL_TITLE);
         }
+    }
+
+    #[test]
+    fn report_recovers_server_watchdog_evidence_after_a_completed_capture() {
+        let watchdog = "[Server Watchdog/ERROR]: A single server tick took 60.00 seconds";
+        let server = "---- logs/arctic-freezes/freeze-old-server.txt ----\n\
+            duration: 0.00s\nserver evidence: server fell behind\njvm stall: earlier pause";
+        let exit = "(exit code -805306369 (0xCFFFFFFF))";
+        let title = |lines: &[&str]| Report::build("1.20.1", "Fabric", "", lines, &[], None, None);
+        let report = title(&[watchdog, server, exit]);
+        assert_eq!(report.title, SERVER_STALL_TITLE);
+        assert!(
+            report
+                .log
+                .contains(&format!("{FIRST_ERROR_HEADER}\n{watchdog}"))
+        );
+
+        let render = "---- logs/arctic-freezes/freeze-render.txt ----\n\
+            duration: 13.00s (still frozen when written)";
+        assert_ne!(
+            title(&[watchdog, server, render, exit]).title,
+            SERVER_STALL_TITLE
+        );
+    }
+
+    #[test]
+    fn render_watchdog_report_keeps_both_snapshots_and_the_current_java_error() {
+        let old_summary = "---- first error ----\njava.lang.IllegalStateException: previous failure\n\
+            \tat example.Game.old(Game.java:1)\n---- game log ----";
+        let error = "java.lang.IllegalStateException: current failure";
+        let details = "Additional exception details\n".repeat(300);
+        let record = format!(
+            "[Server thread/ERROR]: Exception while ticking\n{error}\n\
+            \tat example.Game.run(Game.java:2)\n{details}"
+        );
+        let stacks = "    at example.Game.waitForTick(Game.java:3)\n".repeat(60);
+        let server = format!(
+            "---- logs/arctic-freezes/freeze-old-server.txt ----\nduration: 0.00s\n\
+            server evidence: server fell behind\n{stacks}server stack end"
+        );
+        let render = format!(
+            "---- logs/arctic-freezes/freeze-render.txt ----\n\
+            duration: 13.00s (still frozen when written)\n{stacks}render stack end"
+        );
+        assert_eq!(first_exceptions(&record).len(), FIRST_EXCEPTIONS_BYTES);
+        let report = Report::build(
+            "1.20.1",
+            "Fabric",
+            "",
+            &[old_summary, &record, &server, &render],
+            &[],
+            None,
+            None,
+        );
+        assert!(
+            report
+                .log
+                .contains(&format!("{FIRST_ERROR_HEADER}\n{error}"))
+        );
+        assert!(report.log.contains("---- previous report summary ----"));
+        for evidence in [
+            "---- logs/arctic-freezes/freeze-old-server.txt ----",
+            "server stack end",
+            "---- logs/arctic-freezes/freeze-render.txt ----",
+            "render stack end",
+        ] {
+            assert!(report.log.contains(evidence), "missing {evidence}");
+        }
+        assert!(report.log.len() <= REPORT_BYTES);
     }
 
     #[test]
