@@ -6,7 +6,6 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
-#[cfg(feature = "offline-accounts")]
 use arctic_core::Error;
 use arctic_core::Result as CoreResult;
 use arctic_core::auth::{Account, AccountKind};
@@ -219,6 +218,7 @@ impl Tasks {
         &self,
         account: Account,
         key: crate::ui::arctic_access::PlayerSession,
+        owner: crate::ui::arctic_access::LookOwner,
         request: crate::ui::arctic_access::Request,
     ) {
         self.run(move |t| {
@@ -226,7 +226,7 @@ impl Tasks {
                 return;
             }
             let result = t.arctic_look_blocking(account).map_err(|e| e.to_string());
-            t.send(Event::ArcticLook(key, request, result));
+            t.send(Event::ArcticLook(key, owner, request, result));
         });
     }
 
@@ -235,6 +235,7 @@ impl Tasks {
         &self,
         account: Account,
         key: crate::ui::arctic_access::PlayerSession,
+        owner: crate::ui::arctic_access::LookOwner,
         change: NewLook,
         known: ArcticState,
     ) {
@@ -245,7 +246,7 @@ impl Tasks {
             let result = t
                 .save_look_blocking(account, change, known)
                 .map_err(|e| e.to_string());
-            t.send(Event::ArcticLookSaved(key, result));
+            t.send(Event::ArcticLookSaved(key, owner, result));
         });
     }
 

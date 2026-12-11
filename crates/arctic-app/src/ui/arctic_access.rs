@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 use arctic_core::auth::Account;
 use eframe::egui::{self, RichText};
 
-use crate::app::{AddAccount, ArcticApp, Tab};
+use crate::app::{AddAccount, ArcticApp};
 use crate::ui::ArcticStep;
 use crate::{t, widgets};
 
@@ -39,16 +39,56 @@ pub(crate) struct PlayerSession {
     revision: u64,
 }
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) enum LookOwner {
+    Player(PlayerSession),
+    Shared(u64),
+}
+
+impl PlayerSession {
+    pub(crate) fn new(account: &Account, revision: u64) -> Self {
+        Self {
+            account_id: account.id.clone(),
+            arctic_id: account.arctic.clone(),
+            revision,
+        }
+    }
+
+    pub(crate) fn look_owner(
+        &self,
+        info: Option<&arctic_core::arctic_account::AccountInfo>,
+    ) -> LookOwner {
+        if info.is_some_and(|info| {
+            info.shared_look
+                && self.arctic_id.as_ref().is_some_and(|id| {
+                    info.identities
+                        .iter()
+                        .any(|identity| &identity.id == id && identity.kind != "microsoft")
+                })
+        }) {
+            LookOwner::Shared(self.revision)
+        } else {
+            LookOwner::Player(self.clone())
+        }
+    }
+}
+
 impl crate::tasks::Tasks {
     pub(crate) fn is_current_player_session(&self, session: &PlayerSession) -> bool {
         self.arctic_generation.is_current() && session.revision == self.arctic_generation.revision()
     }
 
     pub(crate) fn player_session(&self, account: &Account) -> PlayerSession {
-        PlayerSession {
-            account_id: account.id.clone(),
-            arctic_id: account.arctic.clone(),
-            revision: self.arctic_generation.revision(),
+        PlayerSession::new(account, self.arctic_generation.revision())
+    }
+
+    pub(crate) fn is_current_look_owner(&self, owner: &LookOwner) -> bool {
+        match owner {
+            LookOwner::Player(player) => self.is_current_player_session(player),
+            LookOwner::Shared(revision) => {
+                self.arctic_generation.is_current()
+                    && *revision == self.arctic_generation.revision()
+            }
         }
     }
 }
@@ -105,8 +145,14 @@ impl ArcticApp {
                 ui.label(RichText::new(message).color(p.muted));
                 widgets::row(ui, |ui| {
                     if self.arctic.info.is_some() {
-                        if widgets::button(ui, p, None, t!("accounts.accounts"), true).clicked() {
-                            self.set_tab(Tab::Accounts, ui.input(|input| input.time));
+                        if ui
+                            .add_enabled_ui(!self.arctic_name_change_busy(), |ui| {
+                                widgets::button(ui, p, None, t!("play.switch_account"), true)
+                            })
+                            .inner
+                            .clicked()
+                        {
+                            self.arctic_sign_out(true);
                         }
                     } else {
                         if widgets::button(ui, p, None, t!("accounts.sign_in"), true).clicked() {

@@ -19,6 +19,8 @@ pub enum ArcticEvent {
     /// A reset code was asked for.
     ResetSent(Outcome<()>),
     #[cfg(feature = "offline-accounts")]
+    NameAdded(Outcome<account::Identity>),
+    #[cfg(feature = "offline-accounts")]
     NameClaimed(String, arctic_core::Result<account::Identity>),
     /// A change to the account went through (the text to show) or didn't.
     Changed(Outcome<&'static str>),
@@ -146,6 +148,14 @@ impl Tasks {
                 account::account_session(t.dirs(), &cosmetics::base_url(), &t.arctic_generation)
                     .and_then(|session| session.remove_identity(&id));
             t.arctic(ArcticEvent::IdentityRemoved(id, result));
+        });
+    }
+
+    #[cfg(feature = "offline-accounts")]
+    pub fn arctic_add_name(&self, name: String) {
+        self.run_arctic(move |t| {
+            let result = t.with_arctic_session(|session| session.add_name(&name));
+            t.arctic(ArcticEvent::NameAdded(result));
         });
     }
 

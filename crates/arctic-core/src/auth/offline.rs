@@ -55,6 +55,7 @@ pub fn guest(name: &str) -> Result<Account> {
 
 /// A name inside the player's Arctic account (`id`: the name's id on the Arctic server).
 pub fn in_account(id: &str, name: &str) -> Result<Account> {
+    validate_username(name)?;
     let mut account = create(name)?;
     account.arctic = Some(id.to_owned());
     account.created_by_arctic = true;

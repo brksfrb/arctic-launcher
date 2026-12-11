@@ -278,7 +278,7 @@ impl ArcticApp {
         let catalog = self
             .catalog_state()
             .map(|s| (s.presets.clone(), s.look.cape.clone()));
-        let arctic_loading = catalog.is_none();
+        let arctic_unavailable = catalog.is_none();
         let (presets, worn_cape) = catalog.unwrap_or_default();
         let query = self.skins.cape_gallery.query.trim().to_owned();
         let (community, failed) = match &self.skins.cape_gallery.page {
@@ -287,11 +287,11 @@ impl ArcticApp {
             None => (Vec::new(), None),
         };
         let entries = combined_capes(&presets, &query, &community);
-        if arctic_loading {
-            ui.label(RichText::new(t!("skins.arctic_capes_are_loading")).color(p.muted));
+        if arctic_unavailable {
+            self.cape_catalog_notice(ui);
         }
         let loading = self.skins.cape_gallery.loading || self.skins.cape_gallery.page.is_none();
-        if entries.is_empty() && failed.is_none() && !arctic_loading && !loading {
+        if entries.is_empty() && failed.is_none() && !arctic_unavailable && !loading {
             ui.label(RichText::new(t!("skins.no_capes_match_this_search")).color(p.muted));
             return;
         }

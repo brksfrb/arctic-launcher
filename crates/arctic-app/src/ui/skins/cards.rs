@@ -514,7 +514,7 @@ impl ArcticApp {
     fn arctic_capes(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
         let Some(state) = self.catalog_state() else {
-            ui.label(RichText::new(t!("skins.arctic_capes_are_loading")).color(p.muted));
+            self.cape_catalog_notice(ui);
             return;
         };
         let all_presets = state.presets.clone();

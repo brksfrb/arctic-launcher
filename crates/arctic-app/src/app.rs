@@ -1511,7 +1511,7 @@ impl ArcticApp {
                         active.id == account_id && active.arctic == arctic_id && active.on_arctic()
                     })
                 {
-                    self.on_friends(request, result);
+                    self.on_friends(request, result, now);
                 }
             }
             Event::FriendDone(result) => self.on_friend_done(result),
@@ -1560,7 +1560,7 @@ impl ArcticApp {
             Event::AddOfflineFromGame(name) => {
                 // Outside an Arctic account a new offline name is a guest.
                 if let Ok(account) = arctic_core::auth::offline::guest(&name) {
-                    self.add_guest(account, false);
+                    self.add_guest(account);
                 }
             }
             Event::RemoveAccountFromGame(id) => {
