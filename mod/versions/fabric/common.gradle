@@ -430,6 +430,7 @@ processResources {
 			guiReplay: atLeast('26.1'),
 			// Before 1.21.2 the hotbar wraps inside Inventory.swapPaint. After that, MouseHandler.onScroll does.
 			inventoryHotbarScroll: !atLeast('1.21.2'),
+			sdlInput: atLeast('26.3'),
 			cosmeticGlowPipeline: atLeast('1.21.11') && !atLeast('26.1'),
 	]
 	inputs.properties props

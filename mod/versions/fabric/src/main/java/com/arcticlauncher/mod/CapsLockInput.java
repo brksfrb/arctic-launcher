@@ -63,7 +63,7 @@ import org.lwjgl.sdl.SDL_EventFilter;
 import org.lwjgl.sdl.SDL_KeyboardEvent;
 //#endif
 
-/** Game-thread input context for GLFW and SDL. Only the native hook sees the published snapshot. */
+/** Game-thread input context for GLFW and SDL. */
 public final class CapsLockInput {
 	private CapsLockInput() {}
 
@@ -73,7 +73,7 @@ public final class CapsLockInput {
 		}
 		Minecraft game = Minecraft.getInstance();
 		if (game.options == null || game.getWindow() == null) {
-			WindowsCapsLock.update(0, false, null, null);
+			WindowsCapsLock.update(0, Context.SHORTCUTS, false, false, null, null, null);
 			return;
 		}
 		Screen screen = Compat.screen();
@@ -83,18 +83,20 @@ public final class CapsLockInput {
 				|| screen instanceof PageScreen && ((PageScreen) screen).page().hasKeyButtons();
 		long window = Compat.windowHandle();
 		if (window == 0 || !(context.needsHook(bound) || prepare)) {
-			WindowsCapsLock.update(0, false, null, null);
+			WindowsCapsLock.update(0, Context.SHORTCUTS, false, false, null, null, null);
 			return;
 		}
-		boolean suppress = context.suppressToggle(bound, true);
+		boolean searchCanOpen = context == Context.SHORTCUTS && ArcticClient.config().containerSearch
+				&& containerShortcuts(screen);
 		try {
 			//#if MC >= 26.3
 			int properties = SDLVideo.SDL_GetWindowProperties(window);
 			long hwnd = SDLProperties.SDL_GetPointerProperty(properties, SDLVideo.SDL_PROP_WINDOW_WIN32_HWND_POINTER, 0);
-			WindowsCapsLock.update(hwnd, suppress, CapsLockInput::syncSdlCapsLock, () -> discardSdlPresses(window));
+			WindowsCapsLock.update(hwnd, context, bound, searchCanOpen, CapsLockInput::syncSdlCapsLock,
+					() -> discardSdlEvents(window), null);
 			//#else
 			long hwnd = org.lwjgl.glfw.GLFWNativeWin32.glfwGetWin32Window(window);
-			WindowsCapsLock.update(hwnd, suppress, null, CapsLockInput::releaseMapping);
+			WindowsCapsLock.update(hwnd, context, bound, searchCanOpen, null, CapsLockInput::releaseMapping, null);
 			//#endif
 		} catch (RuntimeException | LinkageError unavailable) {
 			WindowsCapsLock.shutdown();
@@ -113,13 +115,16 @@ public final class CapsLockInput {
 	}
 
 	//#if MC >= 26.3
-	private static void discardSdlPresses(long window) {
-		// SDL may already have queued key-down ahead of its own focus-loss event.
+	private static void discardSdlEvents(long window) {
+		// The Win32 release clears SDL's held key. Drop both edges queued for the old focus
+		// before KeyboardHandler can deliver either one to the current screen.
 		int windowId = SDLVideo.SDL_GetWindowID(window);
-		try (SDL_EventFilter filter = SDL_EventFilter.create((id, event) ->
-				SDL_KeyboardEvent.ntype(event) != SDLEvents.SDL_EVENT_KEY_DOWN
-				|| SDL_KeyboardEvent.nwindowID(event) != (int) id
-				|| SDL_KeyboardEvent.nscancode(event) != SDLScancode.SDL_SCANCODE_CAPSLOCK)) {
+		try (SDL_EventFilter filter = SDL_EventFilter.create((id, event) -> {
+			int type = SDL_KeyboardEvent.ntype(event);
+			return type != SDLEvents.SDL_EVENT_KEY_DOWN && type != SDLEvents.SDL_EVENT_KEY_UP
+					|| SDL_KeyboardEvent.nwindowID(event) != (int) id
+					|| SDL_KeyboardEvent.nscancode(event) != SDLScancode.SDL_SCANCODE_CAPSLOCK;
+		})) {
 			SDLEvents.SDL_FilterEvents(filter, Integer.toUnsignedLong(windowId));
 		}
 		releaseMapping();

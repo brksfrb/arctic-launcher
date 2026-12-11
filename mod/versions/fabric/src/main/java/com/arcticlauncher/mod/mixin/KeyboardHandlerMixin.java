@@ -5,6 +5,7 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.CapsLock;
 //#endif
 import com.arcticlauncher.client.CapsLock.Context;
+import com.arcticlauncher.client.WindowsCapsLock;
 import com.arcticlauncher.mod.CapsLockInput;
 import com.arcticlauncher.mod.Compat;
 import com.arcticlauncher.mod.Input;
@@ -120,20 +121,27 @@ abstract class KeyboardHandlerMixin {
 
 	private static boolean handleKey(int key, int action, boolean ctrl) {
 		if (key == KeyCodes.CAPS_LOCK && action != KeyCodes.RELEASE) {
+			Context context = CapsLockInput.inputContext(Compat.screen());
+			if (action == KeyCodes.PRESS) {
+				WindowsCapsLock.pressProcessed(context);
+			}
 			if (!CapsLockInput.focused()) {
 				return true;
 			}
-			Context context = CapsLockInput.inputContext(Compat.screen());
 			if (context != Context.SHORTCUTS) {
 				// Text entry uses the OS toggle. A capture press takes the normal screen path.
 				return context == Context.TEXT || action != KeyCodes.PRESS;
 			}
 		}
-		if (container(key, action, ctrl) || handled(key, action)) {
+		boolean used = container(key, action, ctrl) || handled(key, action);
+		boolean searchKey = key == KeyCodes.F && action == KeyCodes.PRESS;
+		if (used || searchKey) {
 			CapsLockInput.refresh();
-			return true;
 		}
-		return false;
+		if (searchKey) {
+			WindowsCapsLock.searchKeyProcessed();
+		}
+		return used;
 	}
 
 	/** Inventory Search's keys in a chest or inventory screen. */

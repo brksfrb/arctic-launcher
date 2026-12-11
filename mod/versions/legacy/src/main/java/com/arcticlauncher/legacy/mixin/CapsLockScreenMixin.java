@@ -1,6 +1,7 @@
 package com.arcticlauncher.legacy.mixin;
 
 import com.arcticlauncher.client.CapsLock.Context;
+import com.arcticlauncher.client.WindowsCapsLock;
 import com.arcticlauncher.legacy.LegacyCapsLock;
 import com.arcticlauncher.legacy.LegacyKeys;
 import net.minecraft.client.gui.screen.Screen;
@@ -33,7 +34,15 @@ abstract class CapsLockScreenMixin {
 		}
 	}
 
-	@Inject(method = {"handleKeyboard", "handleMouse"}, at = @At("RETURN"))
+	@Inject(method = "handleKeyboard", at = @At("RETURN"))
+	private void arctic$keyContext(CallbackInfo ci) {
+		LegacyCapsLock.refresh();
+		if (Keyboard.getEventKey() == Keyboard.KEY_F && Keyboard.getEventKeyState() && !Keyboard.isRepeatEvent()) {
+			WindowsCapsLock.searchKeyProcessed();
+		}
+	}
+
+	@Inject(method = "handleMouse", at = @At("RETURN"))
 	private void arctic$inputContext(CallbackInfo ci) {
 		LegacyCapsLock.refresh();
 	}

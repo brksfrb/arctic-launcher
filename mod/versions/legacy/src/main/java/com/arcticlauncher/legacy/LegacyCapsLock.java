@@ -34,6 +34,8 @@ public final class LegacyCapsLock {
 	// LWJGL 2 can replace the HWND on fullscreen transitions. Cache the accessor, not its result.
 	private static Object display;
 	private static Method hwnd;
+	private static Field keyboard;
+	private static Method handleKey;
 	private static boolean noWindowAccessor;
 
 	// Old screens own their text widgets directly and expose no focus chain.
@@ -60,8 +62,8 @@ public final class LegacyCapsLock {
 			return;
 		}
 		MinecraftClient game = MinecraftClient.getInstance();
-		if (!Display.isCreated() || game.options == null) {
-			WindowsCapsLock.update(0, false, null, null);
+		if (!Display.isCreated() || !Keyboard.isCreated() || game.options == null) {
+			WindowsCapsLock.update(0, Context.SHORTCUTS, false, false, null, null, null);
 			return;
 		}
 		Screen screen = game.currentScreen;
@@ -78,7 +80,10 @@ public final class LegacyCapsLock {
 		boolean prepare = screen instanceof ControlsOptionsScreen
 				|| screen instanceof LegacyPageScreen && ((LegacyPageScreen) screen).page().hasKeyButtons();
 		long window = context.needsHook(bound) || prepare ? windowHandle() : 0;
-		WindowsCapsLock.update(window, context.suppressToggle(bound, true), null, LegacyCapsLock::releaseBinding);
+		boolean searchCanOpen = screen instanceof HandledScreen && context == Context.SHORTCUTS
+				&& ArcticClient.config().containerSearch;
+		WindowsCapsLock.update(window, context, bound, searchCanOpen, null,
+				LegacyCapsLock::releaseBinding, LegacyCapsLock::sendCapsLock);
 	}
 
 	private static void releaseBinding() {
@@ -92,12 +97,16 @@ public final class LegacyCapsLock {
 		}
 	}
 
-	/** LWJGL 2 can retain key-down across a complete loss and regain of focus. */
+	/** LWJGL 2 can retain both halves of a key event across a loss and regain of focus. */
 	public static boolean nextKeyEvent() {
 		while (Keyboard.next()) {
-			if (Keyboard.getEventKey() != Keyboard.KEY_CAPITAL || !Keyboard.getEventKeyState()
-					|| !WindowsCapsLock.supported()
-					|| Display.isActive() && WindowsCapsLock.legacyPressCurrent(Keyboard.getEventNanoseconds())) {
+			if (Keyboard.getEventKey() != Keyboard.KEY_CAPITAL) {
+				return true;
+			}
+			if (WindowsCapsLock.legacyEventCurrent(Keyboard.getEventNanoseconds())) {
+				if (WindowsCapsLock.supported() && Keyboard.getEventKeyState() && !Keyboard.isRepeatEvent()) {
+					WindowsCapsLock.pressProcessed(capsLockContext(MinecraftClient.getInstance().currentScreen));
+				}
 				return true;
 			}
 		}
@@ -115,11 +124,27 @@ public final class LegacyCapsLock {
 				display = getDisplay.invoke(null);
 				hwnd = display.getClass().getDeclaredMethod("getHwnd");
 				hwnd.setAccessible(true);
+				keyboard = display.getClass().getDeclaredField("keyboard");
+				keyboard.setAccessible(true);
+				handleKey = keyboard.getType().getDeclaredMethod("handleKey", int.class, int.class, boolean.class,
+						byte.class, long.class, boolean.class);
+				handleKey.setAccessible(true);
 			}
 			return (Long) hwnd.invoke(display);
 		} catch (ReflectiveOperationException | SecurityException failure) {
 			noWindowAccessor = true;
 			return 0;
+		}
+	}
+
+	private static void sendCapsLock(boolean down, long eventMillis) {
+		try {
+			Object input = keyboard.get(display);
+			if (input != null) {
+				handleKey.invoke(input, 0x14, 0, false, (byte) (down ? 1 : 0), eventMillis, false);
+			}
+		} catch (ReflectiveOperationException | SecurityException failure) {
+			WindowsCapsLock.shutdown();
 		}
 	}
 

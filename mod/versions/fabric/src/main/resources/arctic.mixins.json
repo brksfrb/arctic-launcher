@@ -68,7 +68,8 @@
 <% } %>		"ContainerSearchMixin",
 		"NativeMenuMixin",
 		"HudMixin",
-		"KeyboardHandlerMixin",
+		"KeyboardHandlerMixin",<% if (sdlInput) { %>
+		"SdlCapsLockEventsMixin",<% } %>
 		"CreativeSearchAccess",
 		"AnvilNameAccess",
 		"RecipeBookSearchAccess",

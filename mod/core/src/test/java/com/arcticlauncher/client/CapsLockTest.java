@@ -71,13 +71,37 @@ class CapsLockTest {
 	}
 
 	@Test
-	void lwjgl2PressesQueuedBeforeFocusLossStayStaleAcrossClockWrapAndRefocus() {
-		long focusLostAt = 0xffff_ffffL;
-		long now = focusLostAt + 2;
-		assertFalse(WindowsCapsLock.postedAfterFocusLoss(-2_000_000L, focusLostAt, now));
-		assertFalse(WindowsCapsLock.postedAfterFocusLoss(-1_000_000L, focusLostAt, now));
-		assertTrue(WindowsCapsLock.postedAfterFocusLoss(0, focusLostAt, now));
-		assertTrue(WindowsCapsLock.postedAfterFocusLoss(1_000_000L, focusLostAt, now));
+	void lwjgl2EventsCarryTheirFocusGenerationIndependentlyOfTheWindowsClock() {
+		long oldDown = WindowsCapsLock.legacyEventMillis(12, 0) * 1_000_000;
+		long oldUp = WindowsCapsLock.legacyEventMillis(12, 1) * 1_000_000;
+		long freshDown = WindowsCapsLock.legacyEventMillis(13, 2) * 1_000_000;
+		assertEquals(12, WindowsCapsLock.legacyGeneration(oldDown));
+		assertEquals(12, WindowsCapsLock.legacyGeneration(oldUp));
+		assertEquals(13, WindowsCapsLock.legacyGeneration(freshDown));
+		assertEquals(-1, WindowsCapsLock.legacyGeneration(-1_000_000L));
+		assertEquals(-1, WindowsCapsLock.legacyGeneration(0xffff_ffffL * 1_000_000));
+		assertTrue(oldDown != oldUp);
+	}
+
+	@Test
+	void pendingCtrlFLeavesCapsLockInTheNativeQueueBehindIt() {
+		WindowsCapsLock.InputOrder input = new WindowsCapsLock.InputOrder();
+		assertTrue(input.suppress(Context.SHORTCUTS, true, true));
+		input.searchKeyQueued();
+		assertFalse(input.suppress(Context.SHORTCUTS, true, true));
+		input.searchKeyProcessed();
+		assertFalse(input.suppress(Context.TEXT, true, true));
+		assertTrue(input.suppress(Context.SHORTCUTS, true, true));
+	}
+
+	@Test
+	void physicalCapsLockAlreadyQueuedBehindAClickNeedsToggleRepairOnlyDuringCapture() {
+		WindowsCapsLock.InputOrder input = new WindowsCapsLock.InputOrder();
+		assertFalse(input.suppress(Context.SHORTCUTS, false, true));
+		assertTrue(WindowsCapsLock.InputOrder.restoreCaptureToggle(Context.REBIND, true, true));
+		assertFalse(WindowsCapsLock.InputOrder.restoreCaptureToggle(Context.REBIND, false, true));
+		assertFalse(WindowsCapsLock.InputOrder.restoreCaptureToggle(Context.REBIND, true, false));
+		assertFalse(WindowsCapsLock.InputOrder.restoreCaptureToggle(Context.TEXT, true, true));
 	}
 
 	@Test
@@ -93,8 +117,10 @@ class CapsLockTest {
 				System.setProperty("os.name", os);
 			}
 			assertEquals(true, facade.getMethod("supported").invoke(null));
-			facade.getMethod("update", long.class, boolean.class, Consumer.class, Runnable.class)
-					.invoke(null, 1L, true, null, null);
+			Class<?> context = withoutJna.loadClass(Context.class.getName());
+			Class<?> legacy = withoutJna.loadClass(WindowsCapsLock.LegacyKey.class.getName());
+			facade.getMethod("update", long.class, context, boolean.class, boolean.class, Consumer.class, Runnable.class, legacy)
+					.invoke(null, 1L, context.getField("SHORTCUTS").get(null), true, false, null, null, null);
 			assertEquals(false, facade.getMethod("supported").invoke(null));
 		}
 	}
