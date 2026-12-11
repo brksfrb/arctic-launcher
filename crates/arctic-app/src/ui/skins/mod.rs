@@ -167,6 +167,7 @@ pub struct SkinsUi {
     pub busy: bool,
     skin_sync: sync::SkinSync,
     looks: HashMap<LookOwner, AccountLook>,
+    from_game: HashMap<PlayerSession, Option<String>>,
     /// Public catalog shown before sign-in (or when account look loading fails).
     public_catalog: PublicCatalog,
     /// 3D assets are shared across accounts and the signed-out collection.
@@ -284,13 +285,13 @@ struct AccountLook {
     state: Option<ArcticState>,
     loading: Option<Request>,
     load_error: Option<&'static str>,
-    saving: bool,
+    saving: Option<(Request, PlayerSession)>,
+    save_error: Option<String>,
     trying: Trying,
     /// The newest look requested, including changes made while busy.
     intended: Option<NewLook>,
     queued_for: Option<PlayerSession>,
     saved_at: Option<f64>,
-    from_game: Option<Option<String>>,
     gallery_selection: Option<uuid::Uuid>,
 }
 
@@ -304,17 +305,18 @@ struct GalleryWear<T> {
 
 impl AccountLook {
     fn busy(&self) -> bool {
-        self.loading.is_some() || self.saving
+        self.loading.is_some() || self.saving.is_some()
     }
 
-    fn next_save(&mut self) -> Option<(NewLook, ArcticState)> {
+    fn next_save(&mut self) -> Option<(Request, NewLook, ArcticState)> {
         if self.busy() || self.queued_for.is_none() {
             return None;
         }
-        let next = (self.intended.clone()?, self.state.clone()?);
-        self.queued_for = None;
-        self.saving = true;
-        Some(next)
+        let (next, state) = (self.intended.clone()?, self.state.clone()?);
+        let request = Request::start();
+        self.saving = Some((request, self.queued_for.take()?));
+        self.save_error = None;
+        Some((request, next, state))
     }
 
     fn edit(
@@ -499,15 +501,15 @@ mod shared_look_tests {
         });
         let new_skin = Some((Texture::Png(vec![1, 2, 3]), Variant::Slim));
         look.edit(&first, |look| look.skin = new_skin.clone(), |_| ());
-        assert_eq!(look.next_save().unwrap().0.skin, new_skin);
+        assert_eq!(look.next_save().unwrap().1.skin, new_skin);
         let cape = Some(CapeChoice::Preset("new-cape".into()));
 
         let look = looks.entry(second.look_owner(Some(&info), 0)).or_default();
         look.edit(&second, |look| look.cape = cape.clone(), |_| ());
         assert!(look.next_save().is_none());
-        look.saving = false;
+        look.saving = None;
         assert!(look.queued_for.as_ref() == Some(&second));
-        let (next, _) = look.next_save().unwrap();
+        let (_, next, _) = look.next_save().unwrap();
         assert_eq!(next.skin, new_skin);
         assert_eq!(next.cape, cape);
 
@@ -835,26 +837,55 @@ impl ArcticApp {
         for key in expired {
             self.on_look_loaded(key, Err(t!("accounts.request_timed_out").to_owned()), true);
         }
+        let expired_saves: Vec<_> = self
+            .skins
+            .looks
+            .iter()
+            .filter_map(|(owner, look)| {
+                let (request, _) = look.saving.as_ref()?;
+                request.expired().then(|| (owner.clone(), *request))
+            })
+            .collect();
+        for (owner, request) in expired_saves {
+            self.on_look_saved(
+                owner,
+                request,
+                Err(t!("accounts.request_timed_out").to_owned()),
+            );
+        }
         if let Some(deadline) = self
             .skins
             .looks
             .values()
             .filter_map(|look| look.loading)
+            .chain(
+                self.skins
+                    .looks
+                    .values()
+                    .filter_map(|look| look.saving.as_ref().map(|(request, _)| *request)),
+            )
             .chain(self.skins.public_catalog.request)
             .map(Request::deadline)
             .min()
         {
             ctx.request_repaint_after(deadline.saturating_duration_since(Instant::now()));
         }
-        if let Some(player) = self.active_player_session()
-            && let Some(look) = self
-                .skins
-                .looks
-                .get_mut(&self.tasks.look_owner(&player, self.arctic.info.as_ref()))
-            && look.state.is_some()
-            && let Some(picked) = look.from_game.take()
+        self.skins
+            .from_game
+            .retain(|player, _| self.tasks.is_current_player_session(player));
+        if !self.arctic.look_mode_pending()
+            && let Some(player) = self.active_player_session()
+            && self.skins.from_game.contains_key(&player)
         {
-            self.wear_skin_from_game(picked);
+            if self.arctic_state().is_some() {
+                if let Some(picked) = self.skins.from_game.remove(&player) {
+                    self.wear_skin_from_game(picked);
+                }
+            } else if self.active_look().is_none()
+                && let Some(account) = self.accounts.active().cloned()
+            {
+                self.request_arctic_look(account);
+            }
         }
     }
 
@@ -1064,13 +1095,36 @@ impl ArcticApp {
                 self.accounts.accounts.iter().find(|account| {
                     account.on_arctic() && self.tasks.player_session(account) == player
                 })
-            && let Some((next, state)) = look.next_save()
+            && let Some((request, next, state)) = look.next_save()
         {
             self.tasks
-                .save_arctic_look(account.clone(), player, owner.clone(), next, state);
+                .save_arctic_look(account.clone(), owner.clone(), request, next, state);
             return true;
         }
         false
+    }
+
+    fn retry_look_save(&mut self) {
+        let Some(player) = self.active_player_session() else {
+            return;
+        };
+        let Some(owner) = self.active_look_owner() else {
+            return;
+        };
+        let Some(look) = self.skins.looks.get_mut(&owner) else {
+            return;
+        };
+        if look.trying.skin.is_some()
+            && let Some((Texture::Png(png), variant)) =
+                look.intended.as_ref().and_then(|l| l.skin.as_ref())
+            && let Some(account) = sync::sync_account(&self.settings, self.accounts.active())
+        {
+            self.skins
+                .skin_sync
+                .equip(&account.id, png, *variant, Instant::now());
+        }
+        look.queued_for = Some(player);
+        self.save_queued_look(&owner);
     }
 
     fn wear_skin(&mut self, entry: &SkinEntry) {
@@ -1124,25 +1178,22 @@ impl ArcticApp {
 
     /// The game's skin picker chose a library skin (`None`: the Minecraft skin).
     pub(crate) fn wear_skin_from_game(&mut self, id: Option<String>) {
-        let Some(owner) = self.active_player_session() else {
+        let Some(player) = self.active_player_session() else {
             return;
         };
+        self.ensure_skin_library();
         if self.arctic_state().is_none() {
-            self.skins
-                .looks
-                .entry(self.tasks.look_owner(&owner, self.arctic.info.as_ref()))
-                .or_default()
-                .from_game = Some(id);
+            self.skins.from_game.insert(player, id);
             if let Some(account) = self.accounts.active().cloned() {
                 self.request_arctic_look(account);
             }
             return;
         }
+        self.skins.from_game.remove(&player);
         let Some(id) = id else {
             self.stop_wearing_skin();
             return;
         };
-        self.ensure_skin_library();
         let entry = self
             .skins
             .library
@@ -1621,16 +1672,20 @@ impl ArcticApp {
 
     fn on_look_saved(
         &mut self,
-        player: PlayerSession,
         owner: LookOwner,
+        request: Request,
         result: Result<ArcticState, String>,
     ) {
         if !self.tasks.is_current_look_owner(&owner) {
             return;
         }
-        if !self.skins.looks.get(&owner).is_some_and(|look| look.saving) {
+        let Some(look) = self.skins.looks.get_mut(&owner) else {
             return;
-        }
+        };
+        let Some((_, player)) = look.saving.take_if(|(saving, _)| *saving == request) else {
+            return;
+        };
+        look.save_error = result.as_ref().err().cloned();
         let state = match result {
             Ok(state) => {
                 self.skins.failed.clear();
@@ -1645,21 +1700,21 @@ impl ArcticApp {
             }
         };
         let saved = state.is_some();
-        if let Some(look) = self.skins.looks.get_mut(&owner) {
-            look.saving = false;
-            if saved {
-                look.state = state;
-            }
+        if saved && let Some(look) = self.skins.looks.get_mut(&owner) {
+            look.state = state;
         }
         let queued = self.save_queued_look(&owner);
         if !saved {
             self.skins.skin_sync.save_failed(&player.account_id, queued);
         }
-        if !queued && let Some(look) = self.skins.looks.get_mut(&owner) {
+        if saved
+            && !queued
+            && let Some(look) = self.skins.looks.get_mut(&owner)
+        {
             look.intended = None;
             look.queued_for = None;
             look.trying = Trying::default();
-            look.saved_at = saved.then(now_secs_f64);
+            look.saved_at = Some(now_secs_f64());
         }
     }
 
@@ -1707,8 +1762,8 @@ impl ArcticApp {
             Event::MinecraftSkinSynced(root, account_id, result) => {
                 self.on_minecraft_skin_synced(root, account_id, result);
             }
-            Event::ArcticLookSaved(player, owner, result) => {
-                self.on_look_saved(player, owner, result);
+            Event::ArcticLookSaved(owner, request, result) => {
+                self.on_look_saved(owner, request, result);
             }
             Event::ArcticCatalog(request, result) => {
                 if self.skins.public_catalog.request != Some(request) {

@@ -202,8 +202,8 @@ pub enum Event {
     ),
     /// The result of publishing a change to an account's look.
     ArcticLookSaved(
-        crate::ui::arctic_access::PlayerSession,
         crate::ui::arctic_access::LookOwner,
+        crate::ui::arctic_access::Request,
         Outcome<crate::skin_tasks::ArcticState>,
     ),
     /// Public capes and cosmetics, available without an account.
@@ -378,7 +378,7 @@ pub struct Tasks {
     /// The in-game account switcher's bridge, passed to launched games.
     bridge: Option<Arc<arctic_core::bridge::BridgeInfo>>,
     content_lock: Arc<Mutex<()>>,
-    look_write_lock: Arc<Mutex<()>>,
+    look_write_lock: Arc<parking_lot::Mutex<()>>,
     account_refreshes: Arc<Mutex<AccountRefreshes>>,
     pub(crate) arctic_generation: arctic_core::arctic_account::Generation,
     pub(crate) look_generation: arctic_core::arctic_account::Generation,
@@ -455,10 +455,14 @@ impl Tasks {
     }
 
     /// A shared-look mode change and a look PUT must finish in order.
-    pub(crate) fn look_write_lock(&self) -> std::sync::MutexGuard<'_, ()> {
+    pub(crate) fn look_write_lock(
+        &self,
+        deadline: std::time::Instant,
+    ) -> Result<parking_lot::MutexGuard<'_, ()>> {
         self.look_write_lock
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .try_lock_until(deadline)
+            .filter(|_| std::time::Instant::now() < deadline)
+            .ok_or(arctic_core::Error::ArcticRequestTimedOut)
     }
 
     pub(crate) fn fresh_account(&self, account: Account) -> Result<Account> {

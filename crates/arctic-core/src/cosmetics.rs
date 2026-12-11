@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -243,6 +243,20 @@ pub fn my_look(base: &str, token: &str) -> Result<Look> {
 
 /// Replace the published look.
 pub fn set_look(base: &str, token: &str, look: &NewLook) -> Result<Look> {
+    set_look_before(base, token, look, Instant::now() + Duration::from_secs(25))
+}
+
+pub fn set_look_before(base: &str, token: &str, look: &NewLook, deadline: Instant) -> Result<Look> {
+    put_look_before(&agent(), base, token, look, deadline)
+}
+
+fn put_look_before(
+    agent: &ureq::Agent,
+    base: &str,
+    token: &str,
+    look: &NewLook,
+    deadline: Instant,
+) -> Result<Look> {
     let skin = look.skin.as_ref().map(|(texture, variant)| {
         let mut part = texture_json(texture);
         part["model"] = variant.api_name().into();
@@ -252,10 +266,15 @@ pub fn set_look(base: &str, token: &str, look: &NewLook) -> Result<Look> {
         CapeChoice::Preset(id) => serde_json::json!({ "preset": id }),
         CapeChoice::Custom(texture) => texture_json(texture),
     });
-    let mut resp = agent()
+    let remaining = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+        .ok_or(Error::ArcticRequestTimedOut)?;
+    let mut resp = agent
         .put(&format!("{base}/v1/look"))
         .header("Authorization", &format!("Bearer {token}"))
         .config()
+        .timeout_global(Some(remaining))
         .http_status_as_error(false)
         .build()
         .send_json({
@@ -267,7 +286,8 @@ pub fn set_look(base: &str, token: &str, look: &NewLook) -> Result<Look> {
                 body["fit"] = serde_json::json!(fit);
             }
             body
-        })?;
+        })
+        .map_err(crate::arctic_account::account_request_error)?;
     let status = resp.status().as_u16();
     if matches!(status, 401 | 403) {
         return Err(Error::Auth(server_error(&mut resp, status)));
@@ -275,7 +295,11 @@ pub fn set_look(base: &str, token: &str, look: &NewLook) -> Result<Look> {
     if !(200..300).contains(&status) {
         return Err(Error::Other(server_error(&mut resp, status)));
     }
-    Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
+    resp.body_mut()
+        .with_config()
+        .limit(MAX_BYTES)
+        .read_json()
+        .map_err(crate::arctic_account::account_request_error)
 }
 
 #[derive(Default, Deserialize)]
@@ -2415,6 +2439,85 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn an_expired_look_save_does_not_send_a_put() {
+        assert!(matches!(
+            set_look_before("unused", "", &NewLook::default(), Instant::now()),
+            Err(Error::ArcticRequestTimedOut)
+        ));
+    }
+
+    #[test]
+    fn a_stalled_look_put_body_times_out() {
+        use ureq::unversioned::resolver::DefaultResolver;
+        use ureq::unversioned::transport::{
+            Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport,
+        };
+        type TransportResult<T> = std::result::Result<T, ureq::Error>;
+
+        #[derive(Debug)]
+        struct StalledResponse {
+            buffers: LazyBuffers,
+            started: bool,
+        }
+
+        impl Transport for StalledResponse {
+            fn buffers(&mut self) -> &mut dyn Buffers {
+                &mut self.buffers
+            }
+
+            fn transmit_output(&mut self, _: usize, _: NextTimeout) -> TransportResult<()> {
+                Ok(())
+            }
+
+            fn await_input(&mut self, timeout: NextTimeout) -> TransportResult<bool> {
+                if self.started {
+                    assert_eq!(timeout.reason, ureq::Timeout::Global);
+                    assert!(*timeout.after <= Duration::from_secs(5));
+                    return Err(ureq::Error::Timeout(timeout.reason));
+                }
+                self.started = true;
+                let partial = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{";
+                self.buffers.input_append_buf()[..partial.len()].copy_from_slice(partial);
+                self.buffers.input_appended(partial.len());
+                Ok(true)
+            }
+
+            fn is_open(&mut self) -> bool {
+                true
+            }
+        }
+
+        #[derive(Debug)]
+        struct StalledConnector;
+
+        impl Connector for StalledConnector {
+            type Out = StalledResponse;
+
+            fn connect(
+                &self,
+                _: &ConnectionDetails,
+                _: Option<()>,
+            ) -> TransportResult<Option<Self::Out>> {
+                Ok(Some(StalledResponse {
+                    buffers: LazyBuffers::new(1024, 1024),
+                    started: false,
+                }))
+            }
+        }
+
+        let config = ureq::Agent::config_builder().proxy(None).build();
+        let agent = ureq::Agent::with_parts(config, StalledConnector, DefaultResolver::default());
+        let result = put_look_before(
+            &agent,
+            "http://127.0.0.1:9",
+            "",
+            &NewLook::default(),
+            Instant::now() + Duration::from_secs(5),
+        );
+        assert!(matches!(result, Err(Error::ArcticRequestTimedOut)));
+    }
 
     #[test]
     fn gallery_ids_stay_whole_but_cannot_escape_the_path() {

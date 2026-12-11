@@ -100,6 +100,8 @@ struct OwnerSync {
     earlier_settings_uploads: Vec<SettingsUpload>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pending_instances: Option<InstanceUpload>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    earlier_instance_uploads: Vec<InstanceUpload>,
 }
 
 /// A PUT can commit even when we time out waiting for its reply.
@@ -159,11 +161,36 @@ impl OwnerSync {
         self.earlier_settings_uploads.clear();
     }
 
-    fn known_instances(&self, version: i64, data: &Value) -> &[String] {
-        self.pending_instances
-            .as_ref()
-            .filter(|put| version > put.base && put.hash == hash_of(data))
-            .map_or(&self.instances.known, |put| &put.known)
+    fn reconcile_instance_uploads(&mut self, version: i64, hash: &str) {
+        self.earlier_instance_uploads
+            .extend(self.pending_instances.take());
+        self.earlier_instance_uploads.retain(|put| {
+            if version <= put.base {
+                return true;
+            }
+            if put.hash == hash {
+                self.instances.known.extend(put.known.iter().cloned());
+            }
+            false
+        });
+        self.pending_instances = self.earlier_instance_uploads.pop();
+        self.instances.known.sort_unstable();
+        self.instances.known.dedup();
+    }
+
+    fn track_instance_upload(&mut self, upload: InstanceUpload) {
+        if self
+            .pending_instances
+            .iter()
+            .chain(&self.earlier_instance_uploads)
+            .any(|put| {
+                put.base == upload.base && put.hash == upload.hash && put.known == upload.known
+            })
+        {
+            return;
+        }
+        self.earlier_instance_uploads
+            .extend(self.pending_instances.replace(upload));
     }
 }
 
@@ -438,7 +465,7 @@ fn request_with_timeout(
     }))
 }
 
-fn account_request_error(error: ureq::Error) -> Error {
+pub(crate) fn account_request_error(error: ureq::Error) -> Error {
     if matches!(error, ureq::Error::Timeout(_))
         || matches!(&error, ureq::Error::Io(e) if e.kind() == std::io::ErrorKind::TimedOut)
     {
@@ -1719,51 +1746,69 @@ fn sync_instances(
     session: &SyncSession,
     generation: &Generation,
 ) -> Result<Vec<CloudInstance>> {
-    let state = session.owner.load(dirs);
     let (version, remote) = session.get(dirs, generation, "instances")?;
+    let (local, unreadable) = local_instances(dirs, &session.owner)?;
+    reconcile_instances(
+        dirs,
+        session,
+        generation,
+        (version, remote),
+        (&local, &unreadable),
+        |base, data| session.put(dirs, generation, "instances", base, data),
+    )
+}
+
+fn reconcile_instances(
+    dirs: &DataDirs,
+    session: &SyncSession,
+    generation: &Generation,
+    (version, data): (i64, Value),
+    (local, unreadable): (&[CloudInstance], &[String]),
+    put: impl FnOnce(i64, &Value) -> Result<Option<i64>>,
+) -> Result<Vec<CloudInstance>> {
+    let remote_hash = hash_of(&data);
+    let mut state = session.owner.load(dirs);
     // If the server has the payload of an unacknowledged PUT, recover the local
     // instance IDs that went with it. Otherwise keep using the last confirmed IDs.
-    let previous_known = state.known_instances(version, &remote);
-    let remote: Vec<CloudInstance> = match remote {
+    state.reconcile_instance_uploads(version, &remote_hash);
+    let remote: Vec<CloudInstance> = match data {
         Value::Null if version == 0 => Vec::new(),
-        Value::Array(_) => serde_json::from_value(remote).map_err(|_| invalid_sync_reply())?,
+        Value::Array(_) => serde_json::from_value(data).map_err(|_| invalid_sync_reply())?,
         _ => return Err(invalid_sync_reply()),
     };
-    let (local, unreadable) = local_instances(dirs, &session.owner)?;
-    let (merged, elsewhere) = merge_instances(&remote, &local, previous_known, &unreadable);
-    let known: Vec<String> = local
+    let (merged, elsewhere) = merge_instances(&remote, local, &state.instances.known, unreadable);
+    let mut known: Vec<String> = local
         .iter()
         .map(|l| l.id.clone())
         .chain(unreadable.iter().cloned())
         .collect();
-    let mut new_version = version;
-    if merged != remote || version == 0 {
-        let data = serde_json::to_value(&merged)?;
+    known.sort_unstable();
+    let (new_version, hash) = if merged != remote || version == 0 {
+        let upload = serde_json::to_value(&merged)?;
+        let hash = hash_of(&upload);
         session.owner.update_sync(dirs, generation, |owner| {
-            owner.pending_instances = Some(InstanceUpload {
+            // Persist recovered IDs before attempting a correction whose reply may also be lost.
+            owner.reconcile_instance_uploads(version, &remote_hash);
+            owner.track_instance_upload(InstanceUpload {
                 base: version,
-                hash: hash_of(&data),
+                hash: hash.clone(),
                 known: known.clone(),
             });
         })?;
-        match session.put(dirs, generation, "instances", version, &data)? {
-            Some(v) => new_version = v,
-            None => {
-                session.owner.update_sync(dirs, generation, |owner| {
-                    owner.pending_instances = state.pending_instances;
-                })?;
-                return Err(Error::ArcticRequestTransient(
-                    "the cloud instance list changed during sync".into(),
-                ));
-            }
-        }
-    }
+        let version = put(version, &upload)?.ok_or_else(|| {
+            Error::ArcticRequestTransient("the cloud instance list changed during sync".into())
+        })?;
+        (version, hash)
+    } else {
+        (version, remote_hash)
+    };
     session.check(dirs, generation)?;
     session.owner.update_sync(dirs, generation, |owner| {
+        // A no-op at the upload's base version leaves the upload unresolved.
+        owner.reconcile_instance_uploads(new_version, &hash);
         owner.instances.version = new_version;
         owner.instances.known = known;
         owner.cloud_instances = elsewhere.clone();
-        owner.pending_instances = None;
     })?;
     Ok(elsewhere)
 }
@@ -2205,46 +2250,82 @@ mod tests {
     }
 
     #[test]
-    fn a_committed_instance_put_with_a_lost_reply_is_reconciled_on_retry() {
+    fn a_late_instance_upload_is_reconciled_after_a_no_op_retry() {
         let temp = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(temp.path());
-        let owner = SyncOwner {
-            base: "https://example.invalid".into(),
-            id: "microsoft:fixture".into(),
+        let session = SyncSession {
+            owner: SyncOwner {
+                base: "https://example.invalid".into(),
+                id: "microsoft:fixture".into(),
+            },
+            token: Zeroizing::new(String::new()),
+            arctic: false,
         };
         let generation = Generation::default();
         let uploaded = cloud("uploaded-here");
         let elsewhere = cloud("other-device");
         let before = serde_json::to_value([&elsewhere]).unwrap();
         let after = serde_json::to_value([&elsewhere, &uploaded]).unwrap();
-        owner
-            .update_sync(&dirs, &generation, |state| {
-                state.pending_instances = Some(InstanceUpload {
-                    base: 4,
-                    hash: hash_of(&after),
-                    known: vec![uploaded.id.clone()],
-                });
-            })
-            .unwrap();
-        // The deadline prevents acknowledging the PUT locally. In the meantime
-        // the player deletes the newly uploaded instance on this PC.
-        let expired = generation.before(Instant::now());
-        assert!(
-            owner
-                .update_sync(&dirs, &expired, |state| {
-                    state.pending_instances = None;
-                })
-                .is_err()
+        let result = reconcile_instances(
+            &dirs,
+            &session,
+            &generation,
+            (4, before.clone()),
+            (std::slice::from_ref(&uploaded), &[]),
+            |base, data| {
+                assert_eq!(base, 4);
+                assert_eq!(data, &after);
+                Err(Error::ArcticRequestTimedOut)
+            },
         );
-        let state = owner.load(&dirs);
-        assert!(state.known_instances(4, &before).is_empty());
-        assert!(state.known_instances(5, &before).is_empty());
-        let known = state.known_instances(5, &after);
-        let remote = [elsewhere.clone(), uploaded];
-        assert_eq!(
-            merge_instances(&remote, &[], known, &[]),
-            (vec![elsewhere.clone()], vec![elsewhere]),
-        );
+        assert!(matches!(result, Err(Error::ArcticRequestTimedOut)));
+
+        // The player deletes the instance while the PUT is still pending on the server.
+        let no_op = reconcile_instances(
+            &dirs,
+            &session,
+            &generation,
+            (4, before.clone()),
+            (&[], &[]),
+            |_, _| panic!("the old snapshot needs no PUT"),
+        )
+        .unwrap();
+        assert_eq!(no_op, std::slice::from_ref(&elsewhere));
+        assert!(session.owner.load(&dirs).pending_instances.is_some());
+
+        let corrected = reconcile_instances(
+            &dirs,
+            &session,
+            &generation,
+            (5, after),
+            (&[], &[]),
+            |base, data| {
+                assert_eq!(base, 5);
+                assert_eq!(data, &before);
+                Ok(Some(6))
+            },
+        )
+        .unwrap();
+        assert_eq!(corrected, [elsewhere]);
+        assert!(session.owner.load(&dirs).pending_instances.is_none());
+    }
+
+    #[test]
+    fn a_new_instance_upload_keeps_the_older_payload_recognizable() {
+        let mut state = OwnerSync::default();
+        let first = serde_json::to_value([cloud("first")]).unwrap();
+        let second = serde_json::to_value([cloud("second")]).unwrap();
+        for (data, id) in [(&first, "first"), (&second, "second")] {
+            state.track_instance_upload(InstanceUpload {
+                base: 4,
+                hash: hash_of(data),
+                known: vec![id.to_owned()],
+            });
+        }
+        state.reconcile_instance_uploads(5, &hash_of(&first));
+        assert_eq!(state.instances.known, ["first"]);
+        assert!(state.pending_instances.is_none());
+        assert!(state.earlier_instance_uploads.is_empty());
     }
 
     #[test]

@@ -609,13 +609,25 @@ impl ArcticApp {
     }
 
     /// "Saving…" while a change is on its way, "Saved" for a moment after.
-    fn save_note(&self, ui: &mut egui::Ui, p: &Palette) {
+    fn save_note(&mut self, ui: &mut egui::Ui, p: &Palette) {
         let Some(look) = self.active_look() else {
             return;
         };
         if look.intended.is_some() && look.busy() {
             ui.spinner();
             ui.label(RichText::new(t!("skins.saving")).small().color(p.muted));
+            return;
+        }
+        if let Some(error) = &look.save_error {
+            ui.label(
+                RichText::new(t!("skins.couldnt_save_your_look"))
+                    .small()
+                    .color(p.muted),
+            )
+            .on_hover_text(error);
+            if ui.link(t!("common.retry")).clicked() {
+                self.retry_look_save();
+            }
             return;
         }
         let Some(at) = look.saved_at else {

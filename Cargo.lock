@@ -336,6 +336,7 @@ dependencies = [
  "lzma-rs",
  "memmap2",
  "open",
+ "parking_lot",
  "png",
  "pulldown-cmark",
  "raw-window-handle",

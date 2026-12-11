@@ -201,7 +201,17 @@ impl Resolver for FallbackResolver {
             return Err(ureq::Error::Io(super::offline::refused()));
         }
         let started = Instant::now();
-        let system_error = match DefaultResolver::default().resolve(uri, config, timeout) {
+        let fallback = config.proxy().is_none() && std::env::var_os(OPT_OUT_ENV).is_none();
+        let bounded = fallback && !timeout.after.is_not_happening();
+        let system_timeout = if bounded {
+            NextTimeout {
+                after: (*timeout.after / 3).min(DOH_TIMEOUT).into(),
+                ..timeout
+            }
+        } else {
+            timeout
+        };
+        let system_error = match DefaultResolver::default().resolve(uri, config, system_timeout) {
             Ok(addrs) => {
                 if let Some(authority) = uri.authority() {
                     if !super::offline::is_local_host(authority.host()) {
@@ -216,7 +226,7 @@ impl Resolver for FallbackResolver {
             Err(e) => e,
         };
         // A proxy was asked for: a direct request to a resolver would go around it. Or the user opted out.
-        if config.proxy().is_some() || std::env::var_os(OPT_OUT_ENV).is_some() {
+        if !fallback {
             return Err(system_error);
         }
         let (Some(scheme), Some(authority)) = (uri.scheme(), uri.authority()) else {
@@ -233,7 +243,9 @@ impl Resolver for FallbackResolver {
         if remaining.is_zero() {
             return Err(ureq::Error::Timeout(timeout.reason));
         }
-        let (ips, how) = match self.lookup(host, now + DOH_TIMEOUT.min(remaining)) {
+        // Leave part of a bounded request for connecting with the fallback address.
+        let doh_budget = if bounded { remaining / 2 } else { remaining };
+        let (ips, how) = match self.lookup(host, now + DOH_TIMEOUT.min(doh_budget)) {
             Some(ips) => (ips, "DNS over HTTPS"),
             None if started.elapsed() >= *timeout.after => {
                 return Err(ureq::Error::Timeout(timeout.reason));

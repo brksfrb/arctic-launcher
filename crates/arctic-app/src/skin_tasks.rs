@@ -5,6 +5,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 use arctic_core::Error;
 use arctic_core::Result as CoreResult;
@@ -237,8 +238,8 @@ impl Tasks {
     pub fn save_arctic_look(
         &self,
         account: Account,
-        key: crate::ui::arctic_access::PlayerSession,
         owner: crate::ui::arctic_access::LookOwner,
+        request: Request,
         change: NewLook,
         known: ArcticState,
     ) {
@@ -247,9 +248,9 @@ impl Tasks {
                 return;
             }
             let result = t
-                .save_look_blocking(account, &owner, change, known)
+                .save_look_blocking(account, &owner, request.deadline(), change, known)
                 .map_err(|e| e.to_string());
-            t.send(Event::ArcticLookSaved(key, owner, result));
+            t.send(Event::ArcticLookSaved(owner, request, result));
         });
     }
 
@@ -257,6 +258,7 @@ impl Tasks {
         &self,
         account: Account,
         owner: &crate::ui::arctic_access::LookOwner,
+        deadline: Instant,
         change: NewLook,
         known: ArcticState,
     ) -> CoreResult<ArcticState> {
@@ -277,11 +279,16 @@ impl Tasks {
             }
         }
         let look = cosmetics::with_session(self.dirs(), &base, &account, |token| {
-            self.write_arctic_look(owner, || cosmetics::set_look(&base, token, &change))
+            self.write_arctic_look(owner, deadline, || {
+                cosmetics::set_look_before(&base, token, &change, deadline)
+            })
         })?;
         for hash in look.skin.iter().chain(look.cape.iter()) {
             if !textures.iter().any(|(h, _)| h == hash) {
-                textures.push((hash.clone(), cosmetics::texture(&base, hash)?));
+                textures.push((
+                    hash.clone(),
+                    cosmetics::texture_before(&base, hash, deadline)?,
+                ));
             }
         }
         Ok(ArcticState {
@@ -294,9 +301,10 @@ impl Tasks {
     fn write_arctic_look<T>(
         &self,
         owner: &crate::ui::arctic_access::LookOwner,
+        deadline: Instant,
         write: impl FnOnce() -> CoreResult<T>,
     ) -> CoreResult<T> {
-        let _write = self.look_write_lock();
+        let _write = self.look_write_lock(deadline)?;
         if !self.is_current_look_owner(owner) {
             return Err(Error::Other("the active session changed".into()));
         }
@@ -709,6 +717,30 @@ mod tests {
     use cosmetic_models::{Geometry, Item, Mesh, MeshItem};
     use std::sync::Arc;
 
+    #[test]
+    fn a_busy_look_lock_times_out_and_can_be_retried() {
+        use std::time::Duration;
+
+        let (events, _) = std::sync::mpsc::channel();
+        let tasks = Tasks::new(
+            events,
+            eframe::egui::Context::default(),
+            arctic_core::storage::DataDirs::new(Path::new(".")),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let guard = tasks.look_write_lock(deadline).unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                assert!(matches!(
+                    tasks.look_write_lock(Instant::now() + Duration::from_millis(25)),
+                    Err(Error::ArcticRequestTimedOut)
+                ));
+            });
+        });
+        drop(guard);
+        assert!(tasks.look_write_lock(deadline).is_ok());
+    }
+
     #[cfg(feature = "offline-accounts")]
     #[test]
     fn a_mode_change_waits_for_a_sent_save_and_invalidates_older_queued_saves() {
@@ -728,11 +760,12 @@ mod tests {
         let (finish_save, finishing) = mpsc::channel();
         let (toggle, toggle_started) = mpsc::channel();
         let (changed, mode_changed) = mpsc::channel();
+        let deadline = Instant::now() + Duration::from_secs(5);
 
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 old_worker
-                    .write_arctic_look(&owner, move || {
+                    .write_arctic_look(&owner, deadline, move || {
                         saving.send(()).unwrap();
                         finishing.recv().unwrap();
                         Ok(())
@@ -743,7 +776,7 @@ mod tests {
             tasks.look_generation.advance();
             scope.spawn(move || {
                 toggle.send(()).unwrap();
-                let _write = tasks.look_write_lock();
+                let _write = tasks.look_write_lock(deadline).unwrap();
                 changed.send(()).unwrap();
             });
             toggle_started.recv().unwrap();
@@ -754,7 +787,7 @@ mod tests {
         });
         assert!(
             old_worker
-                .write_arctic_look::<()>(&owner, || panic!("stale save was sent"))
+                .write_arctic_look::<()>(&owner, deadline, || panic!("stale save was sent"))
                 .is_err()
         );
     }

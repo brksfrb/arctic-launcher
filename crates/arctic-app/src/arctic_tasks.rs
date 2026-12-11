@@ -1,5 +1,7 @@
 //! Background work for the Arctic account: signing in, managing it, and sync.
 
+use std::time::{Duration, Instant};
+
 use arctic_core::arctic_account::{
     self as account, AccountInfo, CloudInstance, Logout, SignIn, SyncOwner, Synced, TotpSetup,
 };
@@ -173,21 +175,28 @@ impl Tasks {
 
     fn with_arctic_session<T>(
         &self,
+        generation: &account::Generation,
         action: impl FnOnce(account::AccountSession<'_>) -> arctic_core::Result<T>,
     ) -> Outcome<T> {
         let base = cosmetics::base_url();
-        account::account_session(self.dirs(), &base, &self.arctic_generation)
+        account::account_session(self.dirs(), &base, generation)
             .and_then(action)
             .map_err(|e| e.to_string())
     }
 
     pub fn arctic_change(&self, change: AccountChange) {
+        let deadline = Instant::now() + Duration::from_secs(30);
         self.run_arctic(move |t| {
             let shared_look = match &change {
                 AccountChange::SharedLook { on, .. } => Some(*on),
                 _ => None,
             };
-            let result = t.with_arctic_session(|session| match change {
+            let generation = if shared_look.is_some() {
+                t.arctic_generation.before(deadline)
+            } else {
+                t.arctic_generation.clone()
+            };
+            let result = t.with_arctic_session(&generation, |session| match change {
                 AccountChange::Password { old, new } => session
                     .change_password(&old, &new)
                     .map(|()| crate::t!("accounts.password_changed")),
@@ -207,7 +216,7 @@ impl Tasks {
                     .totp_disable(&password, &code)
                     .map(|()| crate::t!("accounts.two_step_sign_in_is_off")),
                 AccountChange::SharedLook { on, from } => {
-                    let _write = t.look_write_lock();
+                    let _write = t.look_write_lock(deadline)?;
                     session.set_shared_look(on, from.as_deref()).map(|()| {
                         if on {
                             crate::t!("accounts.one_look_for_every_name")
@@ -226,7 +235,8 @@ impl Tasks {
 
     pub fn arctic_totp_setup(&self) {
         self.run_arctic(|t| {
-            let result = t.with_arctic_session(|session| session.totp_setup());
+            let result =
+                t.with_arctic_session(&t.arctic_generation, |session| session.totp_setup());
             t.arctic(ArcticEvent::Totp(result));
         });
     }

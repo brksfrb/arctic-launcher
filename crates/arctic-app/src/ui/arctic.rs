@@ -254,6 +254,7 @@ pub struct ArcticUi {
     pub info: Option<AccountInfo>,
     pub busy: bool,
     shared_look_change: SharedLookChange,
+    shared_look_retry: Option<bool>,
     pub error: Option<String>,
     auth_request: Option<Request>,
     pub login: String,
@@ -694,8 +695,9 @@ impl ArcticApp {
             }
             ArcticEvent::Changed(result, shared_look) => {
                 self.arctic.busy = false;
-                if shared_look.is_some() {
+                if let Some(on) = shared_look {
                     self.arctic.shared_look_change.finish_change(result.is_ok());
+                    self.arctic.shared_look_retry = result.is_err().then_some(on);
                 }
                 match result {
                     Ok(text) => {
@@ -1388,11 +1390,18 @@ impl ArcticApp {
             ui.add_space(8.0);
             // One look for every name.
             ui.horizontal(|ui| {
+                let ready = !self.arctic_name_change_busy() && !self.arctic.look_mode_pending();
                 let mut on = info.shared_look;
-                if widgets::switch(ui, p, &mut on).changed()
-                    && !self.arctic_name_change_busy()
-                    && !self.arctic.look_mode_pending()
-                {
+                let changed = widgets::switch(ui, p, &mut on).changed();
+                let retry = self
+                    .arctic
+                    .shared_look_retry
+                    .filter(|on| *on != info.shared_look);
+                let retry_clicked = retry.is_some()
+                    && ui
+                        .add_enabled(ready, egui::Link::new(t!("common.retry")))
+                        .clicked();
+                if ready && (changed || retry_clicked) {
                     // The active name's look is the one the others take.
                     let from = self
                         .accounts
@@ -1404,7 +1413,14 @@ impl ArcticApp {
                                 .find(|i| i.kind != "microsoft")
                                 .map(|i| i.id.clone())
                         });
-                    change = Some(AccountChange::SharedLook { on, from });
+                    change = Some(AccountChange::SharedLook {
+                        on: if retry_clicked {
+                            retry.unwrap_or(on)
+                        } else {
+                            on
+                        },
+                        from,
+                    });
                 }
                 ui.vertical(|ui| {
                     ui.label(RichText::new(t!("accounts.one_look_for_every_name")).color(p.text));
