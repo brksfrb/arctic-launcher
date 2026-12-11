@@ -8,9 +8,30 @@ import net.minecraft.client.gui.components.EditBox;
 //#if MC >= 1.19.3
 import net.minecraft.client.gui.components.MultiLineEditBox;
 //#endif
+//#if MC >= 1.14
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+//#endif
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.DirectJoinServerScreen;
+//#if MC >= 1.21.9
+import net.minecraft.client.gui.screens.ManageServerScreen;
+//#else
+import net.minecraft.client.gui.screens.EditServerScreen;
+//#endif
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractCommandBlockEditScreen;
+import net.minecraft.client.gui.screens.inventory.StructureBlockEditScreen;
+//#if MC >= 1.14
+import net.minecraft.client.gui.screens.inventory.JigsawBlockEditScreen;
+//#endif
+import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.EditWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.client.gui.screens.recipebook.RecipeBookComponent;
+//#if MC < 1.21.2
+import net.minecraft.client.gui.screens.recipebook.RecipeUpdateListener;
+//#endif
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 //#if MC >= 1.19.3
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen;
@@ -51,7 +72,7 @@ abstract class KeyboardHandlerMixin {
 	/** Typing into Inventory Search. */
 	@Inject(method = "charTyped", at = @At("HEAD"), cancellable = true)
 	private void arctic$char(long window, net.minecraft.client.input.CharacterEvent event, CallbackInfo ci) {
-		if (Compat.screen() instanceof AbstractContainerScreen && ArcticClient.containerChar(event.codepoint())) {
+		if (containerShortcuts(Compat.screen()) && ArcticClient.containerChar(event.codepoint())) {
 			ci.cancel();
 		}
 	}
@@ -66,7 +87,7 @@ abstract class KeyboardHandlerMixin {
 	/** Typing into Inventory Search. */
 	@Inject(method = "charTyped", at = @At("HEAD"), cancellable = true)
 	private void arctic$char(long window, int codePoint, int modifiers, CallbackInfo ci) {
-		if (Compat.screen() instanceof AbstractContainerScreen && ArcticClient.containerChar(codePoint)) {
+		if (containerShortcuts(Compat.screen()) && ArcticClient.containerChar(codePoint)) {
 			ci.cancel();
 		}
 	}
@@ -74,7 +95,7 @@ abstract class KeyboardHandlerMixin {
 
 	/** Inventory Search's keys in a chest or inventory screen. */
 	private static boolean container(int key, int action) {
-		if (!(Compat.screen() instanceof AbstractContainerScreen)) {
+		if (!containerShortcuts(Compat.screen())) {
 			return false;
 		}
 		boolean used = ArcticClient.containerKey(Input.key(key), action);
@@ -83,6 +104,38 @@ abstract class KeyboardHandlerMixin {
 			ArcticClient.containerSort();
 		}
 		return used;
+	}
+
+	/** Some container text boxes track their own focus outside the screen's focus chain. */
+	private static boolean containerShortcuts(Screen screen) {
+		if (!(screen instanceof AbstractContainerScreen) || textBox(screen.getFocused())) {
+			return false;
+		}
+		if (screen instanceof CreativeSearchAccess && editing(((CreativeSearchAccess) screen).arctic$searchBox())) {
+			return false;
+		}
+		if (screen instanceof AnvilNameAccess && editing(((AnvilNameAccess) screen).arctic$nameBox())) {
+			return false;
+		}
+		//#if MC >= 1.21.2
+		RecipeBookComponent<?> book = screen instanceof RecipeBookScreenAccess
+				? ((RecipeBookScreenAccess) screen).arctic$recipeBook() : null;
+		//#else
+		RecipeBookComponent book = screen instanceof RecipeUpdateListener
+				? ((RecipeUpdateListener) screen).getRecipeBookComponent() : null;
+		//#endif
+		return !(book instanceof RecipeBookSearchAccess) || !book.isVisible()
+				|| !editing(((RecipeBookSearchAccess) book).arctic$searchBox());
+	}
+
+	private static boolean editing(EditBox box) {
+		//#if MC >= 1.14
+		return box != null && box.isVisible() && box.isFocused();
+		//#else
+		// In 1.13, keyPressed and charTyped both check method m() (isEditable in our mappings).
+		// The mouse focus setter writes the same field p. Field n controls the border.
+		return box != null && box.isVisible() && box.isEditable();
+		//#endif
 	}
 
 	private static boolean handled(int key, int action) {
@@ -99,19 +152,58 @@ abstract class KeyboardHandlerMixin {
 		return ArcticClient.screenKeyPressed(Input.key(key));
 	}
 
-	/** Screens where Right Shift is typing (or picking a key), not a shortcut. */
+	/**
+	 * Screens that own text input or key capture, including editors that manage text focus
+	 * independently of Screen.getFocused(). Other screens use the nested focus chain.
+	 */
 	private static boolean typing(Screen screen) {
-		GuiEventListener focused = screen.getFocused();
-		//#if MC >= 1.19.3
-		return focused instanceof EditBox || focused instanceof MultiLineEditBox
-				|| screen instanceof ChatScreen || screen instanceof AbstractSignEditScreen
-				|| screen instanceof BookEditScreen || screen instanceof KeyBindsScreen
-				|| screen instanceof AbstractContainerScreen;
+		if (screen instanceof ChatScreen || screen instanceof BookEditScreen || screen instanceof KeyBindsScreen
+				|| screen instanceof AbstractContainerScreen
+				|| screen instanceof DirectJoinServerScreen || screen instanceof CreateWorldScreen || screen instanceof EditWorldScreen
+				|| screen instanceof SelectWorldScreen
+				|| screen instanceof AbstractCommandBlockEditScreen || screen instanceof StructureBlockEditScreen
+				//#if MC >= 1.14
+				|| screen instanceof JigsawBlockEditScreen
+				//#endif
+				//#if MC >= 1.21.9
+				|| screen instanceof ManageServerScreen
+				//#else
+				|| screen instanceof EditServerScreen
+				//#endif
+				//#if MC >= 1.19.3
+				|| screen instanceof AbstractSignEditScreen
+				//#else
+				|| screen instanceof SignEditScreen
+				//#endif
+		) {
+			return true;
+		}
+		return textBox(screen.getFocused());
+	}
+
+	/** The focused element is a text box, or a container whose own focus is (checked down the chain). */
+	private static boolean textBox(GuiEventListener focused) {
+		//#if MC >= 1.14
+		for (int depth = 0; focused != null && depth < 16; depth++) {
+			if (isTextBox(focused)) {
+				return true;
+			}
+			if (!(focused instanceof ContainerEventHandler)) {
+				return false;
+			}
+			focused = ((ContainerEventHandler) focused).getFocused();
+		}
+		return false;
 		//#else
-		return focused instanceof EditBox
-				|| screen instanceof ChatScreen || screen instanceof SignEditScreen
-				|| screen instanceof BookEditScreen || screen instanceof KeyBindsScreen
-				|| screen instanceof AbstractContainerScreen;
+		return isTextBox(focused);
+		//#endif
+	}
+
+	private static boolean isTextBox(GuiEventListener l) {
+		//#if MC >= 1.19.3
+		return l instanceof EditBox || l instanceof MultiLineEditBox;
+		//#else
+		return l instanceof EditBox;
 		//#endif
 	}
 }

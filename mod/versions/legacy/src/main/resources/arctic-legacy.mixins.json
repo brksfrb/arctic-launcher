@@ -90,6 +90,10 @@
 		"PlayerInventoryMixin",
 		"SlotInvAccess",
 		"HandledScreenLockMixin",
+		"CreativeSearchAccess",
+		"AnvilNameAccess",
+<% if (recipeBook) { %>		"RecipeBookSearchAccess",
+<% } %>
 		"ParticleManagerMixin",
 		"LivingEntityPotionParticlesMixin",
 		"ClientPlayerPortalMixin",

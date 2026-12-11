@@ -69,6 +69,11 @@
 		"NativeMenuMixin",
 		"HudMixin",
 		"KeyboardHandlerMixin",
+		"CreativeSearchAccess",
+		"AnvilNameAccess",
+		"RecipeBookSearchAccess",
+<% if (recipeBookScreen) { %>		"RecipeBookScreenAccess",
+<% } %>
 		"MouseHandlerMixin",
 		"BoatRotationMixin",
 		"MouseHandlerInvoker",
