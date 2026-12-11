@@ -98,6 +98,7 @@ public final class Social {
 	/** Newest message id seen; -1 until the first check. */
 	private volatile long lastId = -1;
 	private int checks;
+	private final com.arcticlauncher.client.looks.AuthBackoff authBackoff = new com.arcticlauncher.client.looks.AuthBackoff();
 	/** The chat open in the menu (its messages don't pop up). */
 	private volatile String openChat;
 	private volatile String status = "";
@@ -254,23 +255,37 @@ public final class Social {
 	// ---- Background ---------------------------------------------------------
 
 	private void poll() {
-		if (looks.token() == null) {
+		String current = looks.token();
+		if (current == null) {
 			available = false;
 			return;
 		}
+		if (!authBackoff.ready(current, System.currentTimeMillis())) {
+			return;
+		}
 		try {
-			pollMessages();
-			if (checks++ % FRIENDS_EVERY == 0) {
-				pollFriends();
+			pollMessages(current);
+			if (checks % FRIENDS_EVERY == 0) {
+				pollFriends(current);
 			}
+			checks++;
+			authBackoff.reset();
 			available = true;
 		} catch (Exception e) {
+			if (Looks.authRejected(e)) {
+				looks.rejectToken(current);
+				available = false;
+				checks = 0;
+				if (!authBackoff.failed(current, System.currentTimeMillis())) {
+					return;
+				}
+			}
 			platform.log(false, "Arctic friends: " + e);
 		}
 	}
 
-	private void pollMessages() throws Exception {
-		String json = Http.getText(base() + "/v1/messages/new?after=" + lastId, token());
+	private void pollMessages(String current) throws Exception {
+		String json = Http.getText(base() + "/v1/messages/new?after=" + lastId, current);
 		JsonArray list = arr(gson.fromJson(json, JsonObject.class), "messages");
 		boolean first = lastId < 0;
 		for (JsonElement e : list) {
@@ -292,8 +307,8 @@ public final class Social {
 		}
 	}
 
-	private void pollFriends() throws Exception {
-		JsonObject o = gson.fromJson(Http.getText(base() + "/v1/friends", token()), JsonObject.class);
+	private void pollFriends(String current) throws Exception {
+		JsonObject o = gson.fromJson(Http.getText(base() + "/v1/friends", current), JsonObject.class);
 		List<Friend> list = new ArrayList<Friend>();
 		for (JsonElement e : arr(o, "friends")) {
 			list.add(new Friend(e.getAsJsonObject()));

@@ -59,6 +59,11 @@ pub struct SessionGrant {
 
 /// The launcher side: its accounts and how to get a fresh session.
 pub trait Accounts: Send + Sync + 'static {
+    /// Renew Arctic sign-in without returning a Minecraft access token.
+    fn arctic_session(&self, _uuid: &str, _server: &str, _rejected: bool) -> Result<String> {
+        Err(Error::Other("Arctic sign-in needs Arctic Launcher".into()))
+    }
+
     fn list(&self) -> Vec<AccountEntry>;
     fn session(&self, id: &str) -> Result<SessionGrant>;
     /// Start adding an account: the launcher opens Microsoft's sign-in in
@@ -291,6 +296,24 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
                 None => error("400 Bad Request", "no name"),
             }
         }
+        ("POST", "/v1/arctic/session") => {
+            #[derive(serde::Deserialize)]
+            struct Renewal {
+                uuid: String,
+                server: String,
+                rejected: bool,
+            }
+            let Ok(body) = serde_json::from_slice::<Renewal>(&request.body) else {
+                return error("400 Bad Request", "invalid Arctic session request");
+            };
+            match accounts.arctic_session(&body.uuid, &body.server, body.rejected) {
+                Ok(token) => ("200 OK", serde_json::json!({ "token": token }).to_string()),
+                Err(e) if e.to_string() == WAITING => {
+                    ("202 Accepted", r#"{"pending":true}"#.to_owned())
+                }
+                Err(e) => error("502 Bad Gateway", &e.to_string()),
+            }
+        }
         ("POST", "/v1/clipboard") => {
             let path = serde_json::from_slice::<serde_json::Value>(&request.body)
                 .ok()
@@ -388,6 +411,13 @@ mod tests {
         fn capture_encoder(&self, start: bool) -> String {
             serde_json::json!({ "state": if start { "downloading" } else { "ready" }, "builtin": false }).to_string()
         }
+        fn arctic_session(&self, uuid: &str, server: &str, rejected: bool) -> Result<String> {
+            assert_eq!(uuid, "u1");
+            assert_eq!(server, "https://arctic.example");
+            assert!(rejected);
+            Ok("renewed-arctic-token".into())
+        }
+
         fn list(&self) -> Vec<AccountEntry> {
             vec![AccountEntry {
                 id: "a1".into(),
@@ -428,6 +458,21 @@ mod tests {
         let mut out = String::new();
         s.read_to_string(&mut out).unwrap();
         out
+    }
+
+    #[test]
+    fn arctic_session_returns_only_the_arctic_token_to_authenticated_games() {
+        let mut request = Request {
+            method: "POST".into(),
+            path: "/v1/arctic/session".into(),
+            authorized: false,
+            body: br#"{"uuid":"u1","server":"https://arctic.example","rejected":true}"#.to_vec(),
+        };
+        assert_eq!(respond(&request, &Fake).0, "401 Unauthorized");
+        request.authorized = true;
+        let (status, body) = respond(&request, &Fake);
+        assert_eq!(status, "200 OK");
+        assert_eq!(body, r#"{"token":"renewed-arctic-token"}"#);
     }
 
     #[test]

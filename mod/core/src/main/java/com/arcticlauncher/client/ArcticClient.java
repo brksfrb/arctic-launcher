@@ -90,7 +90,7 @@ public final class ArcticClient {
 		timing.step("trust wait"); // i18n-ignore: startup log label
 		// Cosmetic files and textures named by their SHA-1 are kept between sessions (in the instance's .arctic folder).
 		com.arcticlauncher.client.looks.AssetCache.init(new java.io.File(p.configDir().getAbsoluteFile().getParentFile(), ".arctic/cache/looks"));
-		looks = new Looks(p, config, serverUrl(session), session.token);
+		looks = new Looks(p, config, serverUrl(session), session.token, session.bridgePort, session.bridgeSecret);
 		looks.shareServer(session.shareServer);
 		looks.start();
 		social = new com.arcticlauncher.client.social.Social(p, looks);

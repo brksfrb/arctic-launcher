@@ -137,6 +137,12 @@ public final class Looks {
 
 	private final Cosmetics cosmetics;
 	private volatile String token;
+	private volatile String rejectedToken;
+	private final AuthBackoff renewalBackoff = new AuthBackoff();
+	private final AuthBackoff checkInBackoff = new AuthBackoff();
+	private final String bridgeUrl;
+	private final String bridgeSecret;
+	private static final long RENEW_BEFORE_MS = TimeUnit.MINUTES.toMillis(30);
 	/**
 	 * The launcher was still signing in to Arctic when the game started (a slow server): the token comes into
 	 * the session file later and is read from there. Off after an account switch, which sets the token itself.
@@ -155,6 +161,12 @@ public final class Looks {
 	private volatile boolean shareServer;
 
 	public Looks(Platform platform, ClientConfig config, String baseUrl, String token) {
+		this(platform, config, baseUrl, token, 0, null);
+	}
+
+	public Looks(Platform platform, ClientConfig config, String baseUrl, String token, int bridgePort, String bridgeSecret) {
+		this.bridgeUrl = bridgePort > 0 && bridgeSecret != null ? "http://127.0.0.1:" + bridgePort + "/v1/arctic/session" : null;
+		this.bridgeSecret = bridgeSecret;
 		this.platform = platform;
 		this.config = config;
 		this.baseUrl = baseUrl;
@@ -219,24 +231,36 @@ public final class Looks {
 	 * has there (so others see the snowflake next to exactly that player),
 	 * and say so right away when leaving it.
 	 */
-	private void checkIn() {
+	void checkIn() {
 		if (token == null) {
 			adoptLauncherToken();
 		}
-		if (token == null) {
+		renewSession();
+		String current = token;
+		if (current == null) {
 			checkInResult = Lang.t("looks.not_signed_in_the_game_was_started_without");
 			return;
 		}
 		UUID inWorld = platform.inWorld() ? platform.worldPlayerId() : null;
 		String as = inWorld == null ? null : compact(inWorld);
 		long now = System.currentTimeMillis();
+		if (!checkInBackoff.ready(current, now)) {
+			return;
+		}
 		boolean changed = as == null ? playingAs != null : !as.equals(playingAs);
-		if (!changed && (as == null || now - lastCheckIn < CHECK_IN_MS)) {
+		if (!changed && (as == null || !current.equals(rejectedToken) && now - lastCheckIn < CHECK_IN_MS)) {
 			return;
 		}
 		lastCheckIn = now;
 		try {
-			sendCheckIn(as);
+			sendCheckIn(as, current);
+			checkInBackoff.reset();
+			if (!current.equals(token)) {
+				return;
+			}
+			if (current.equals(rejectedToken)) {
+				rejectedToken = null;
+			}
 			playingAs = as;
 			checkInAt = now;
 			checkInResult = as == null ? Lang.t("looks.signed_off_not_in_a_world") : "ok, as " + as; // i18n-ignore: diagnostics, read by support
@@ -248,7 +272,12 @@ public final class Looks {
 		} catch (Exception e) {
 			checkInAt = now;
 			checkInResult = "failed: " + e;
-			platform.log(false, "Arctic check-in: " + e);
+			if (!authRejected(e) || checkInBackoff.failed(current, System.currentTimeMillis())) {
+				platform.log(false, "Arctic check-in: " + e);
+			}
+			if (authRejected(e)) {
+				rejectToken(current);
+			}
 		}
 	}
 
@@ -306,14 +335,14 @@ public final class Looks {
 		version.incrementAndGet();
 	}
 
-	private void sendCheckIn(String as) throws java.io.IOException {
+	private void sendCheckIn(String as, String current) throws java.io.IOException {
 		JsonObject body = new JsonObject();
 		body.addProperty("as", as);
 		String server = as != null && shareServer ? platform.server() : null;
 		if (server != null && !"Singleplayer".equals(server)) {
 			body.addProperty("server", server);
 		}
-		Http.send("POST", baseUrl + "/v1/online", token, body.toString());
+		Http.send("POST", baseUrl + "/v1/online", current, body.toString());
 	}
 
 	/** The game is closing while in a world: sign off, briefly (never hold up quitting). */
@@ -325,7 +354,7 @@ public final class Looks {
 			@Override
 			public void run() {
 				try {
-					sendCheckIn(null);
+					sendCheckIn(null, token);
 				} catch (Exception e) {
 					// Best effort: the check-in expires on its own.
 				}
@@ -366,6 +395,12 @@ public final class Looks {
 
 	private boolean isMe(UUID player) {
 		return player.equals(platform.playerId()) || player.equals(platform.worldPlayerId());
+	}
+
+	/** The local account owns its look even when the server no longer knows its in-world UUID. */
+	private UUID localLookId(UUID player) {
+		UUID account = platform.playerId();
+		return account != null && isMe(player) ? account : player;
 	}
 
 	/** Show these cosmetics on you for a moment (call every frame while previewing). */
@@ -468,8 +503,9 @@ public final class Looks {
 		if (config.streamerMode && player.equals(platform.worldPlayerId())) {
 			return null;
 		}
-		Look look = players.get(player);
 		boolean mine = isMe(player);
+		player = localLookId(player);
+		Look look = players.get(player);
 		long now = System.currentTimeMillis();
 		long ttl = !mine ? othersTtl(look) : now < menuOpenUntil ? OWN_TTL_OPEN_MS : OWN_TTL_MS;
 		if (look == null) {
@@ -526,8 +562,10 @@ public final class Looks {
 		platform.log(false, message);
 	}
 
-	/** Whether this player is playing with Arctic (from the lookup cache; queues one if needed). */
+	/** Whether this player is playing with Arctic. Remote players are checked through the lookup cache. */
 	public boolean isArctic(UUID player) {
+		if (player == null) return false;
+		if (isMe(player)) return true;
 		Look look = players.get(player);
 		if (look == null) {
 			want(player);
@@ -540,6 +578,7 @@ public final class Looks {
 	/** Badges share the looks cache but refresh promptly when another wearer changes their choice. */
 	public int badgeStyle(UUID player) {
 		if (player == null) return 0;
+		player = localLookId(player);
 		Look look = players.get(player);
 		if (look == null) {
 			want(player);
@@ -557,8 +596,9 @@ public final class Looks {
 	 * Another account's Arctic session (after an in-game account switch);
 	 * null means none, so looks can't be changed until relaunching.
 	 */
-	public void useSession(String newToken) {
+	public synchronized void useSession(String newToken) {
 		waitingForLauncher = false;
+		rejectedToken = null;
 		token = Looks.isToken(newToken) ? newToken : null;
 		playingAs = null;
 		lastCheckIn = 0;
@@ -581,6 +621,61 @@ public final class Looks {
 			lastCheckIn = 0;
 			want(platform.playerId());
 			version.incrementAndGet();
+		}
+	}
+
+	public static boolean authRejected(Exception e) {
+		return e instanceof Http.Failed && ((Http.Failed) e).status == 401;
+	}
+
+	/** Let the check-in worker renew a credential rejected by another Arctic service. */
+	public void rejectToken(String rejected) {
+		if (rejected != null && rejected.equals(token)) {
+			rejectedToken = rejected;
+		}
+	}
+
+	static boolean expiresSoon(String current, long now) {
+		if (current == null) return false;
+		String[] parts = current.split("\\.", -1);
+		if (parts.length != 3) return false;
+		try {
+			return Long.parseLong(parts[1]) <= TimeUnit.MILLISECONDS.toSeconds(now + RENEW_BEFORE_MS);
+		} catch (NumberFormatException e) {
+			return false;
+		}
+	}
+
+	private void renewSession() {
+		String current = token;
+		boolean rejected = current != null && current.equals(rejectedToken);
+		long now = System.currentTimeMillis();
+		UUID account = platform.playerId();
+		if (bridgeUrl == null || account == null || !rejected && !expiresSoon(current, now)
+				|| !renewalBackoff.ready(current, now)) {
+			return;
+		}
+		JsonObject body = new JsonObject();
+		body.addProperty("uuid", compact(account));
+		body.addProperty("server", baseUrl);
+		body.addProperty("rejected", rejected);
+		try {
+			JsonObject reply = GSON.fromJson(Http.send("POST", bridgeUrl, bridgeSecret, body.toString()), JsonObject.class);
+			String fresh = reply != null && reply.has("token") ? reply.get("token").getAsString() : null;
+			if (!isToken(fresh) || fresh.equals(current)) {
+				throw new java.io.IOException("launcher did not supply a new Arctic session");
+			}
+			synchronized (this) {
+				if (current.equals(token) && account.equals(platform.playerId())) {
+					token = fresh;
+					lastCheckIn = 0;
+				}
+			}
+			renewalBackoff.reset();
+		} catch (Exception e) {
+			if (renewalBackoff.failed(current, System.currentTimeMillis())) {
+				platform.log(false, "Could not renew Arctic sign-in through the launcher: " + e);
+			}
 		}
 	}
 

@@ -21,8 +21,15 @@ class BadgeLooksTest {
 	private static final UUID B = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
 	private static Platform platform() {
+		return platform(A, false, new java.util.ArrayList<String>());
+	}
+
+	private static Platform platform(UUID world, boolean inWorld, java.util.List<String> logs) {
 		return (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(), new Class<?>[] {Platform.class}, (p, m, a) -> {
-			if (m.getName().equals("playerId") || m.getName().equals("worldPlayerId")) return A;
+			if (m.getName().equals("playerId")) return A;
+			if (m.getName().equals("worldPlayerId")) return world;
+			if (m.getName().equals("inWorld")) return inWorld;
+			if (m.getName().equals("log")) logs.add((String) a[1]);
 			if (m.getReturnType() == boolean.class) return false;
 			if (m.getReturnType() == int.class) return 0;
 			return null;
@@ -53,6 +60,92 @@ class BadgeLooksTest {
 		});
 		server.start();
 		return server;
+	}
+
+	@Test
+	void selfBadgeIsAvailableWithoutAnArcticSession() throws Exception {
+		Looks looks = new Looks(platform(B, true, new java.util.ArrayList<String>()), new ClientConfig(), "", null);
+		try {
+			assertTrue(looks.isArctic(A));
+			assertTrue(looks.isArctic(B));
+			assertFalse(looks.isArctic(null));
+		} finally { close(looks); }
+	}
+
+	@Test
+	void selfBadgeAndAccountCosmeticsSurviveUnauthorizedCheckInUnderAnAlias() throws Exception {
+		java.util.List<String> logs = new java.util.ArrayList<>();
+		HttpServer server = players(() -> "{\"" + Looks.compact(A) + "\":{\"badge_style\":1,\"cosmetics\":[\"test\"]}}", () -> 200);
+		server.createContext("/v1/online", ex -> {
+			ex.sendResponseHeaders(401, -1);
+			ex.close();
+		});
+		Looks looks = new Looks(platform(B, true, logs), new ClientConfig(), "http://127.0.0.1:" + server.getAddress().getPort(), "fixture");
+		try {
+			looks.checkIn();
+			looks.checkIn();
+			assertEquals(1, logs.size(), "only log the first check-in failure");
+			assertTrue(looks.isArctic(A));
+			assertTrue(looks.isArctic(B));
+			looks.badgeStyle(B);
+			lookUp(looks);
+			assertEquals(1, looks.badgeStyle(B));
+			assertNotNull(looks.lookFor(B));
+		} finally { close(looks); server.stop(0); }
+	}
+
+	@org.junit.jupiter.params.ParameterizedTest
+	@org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+	void renewsBeforeExpiryOrAfterRejection(boolean closeToExpiry) throws Exception {
+		java.util.List<String> online = new java.util.ArrayList<>();
+		java.util.List<String> bridgeAuth = new java.util.ArrayList<>();
+		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		server.createContext("/v1/online", ex -> {
+			String auth = ex.getRequestHeaders().getFirst("Authorization");
+			online.add(auth);
+			ex.sendResponseHeaders("Bearer fresh".equals(auth) ? 204 : 401, -1);
+			ex.close();
+		});
+		server.createContext("/v1/arctic/session", ex -> {
+			bridgeAuth.add(ex.getRequestHeaders().getFirst("Authorization"));
+			byte[] bytes = "{\"token\":\"fresh\"}".getBytes(StandardCharsets.UTF_8);
+			ex.sendResponseHeaders(200, bytes.length);
+			ex.getResponseBody().write(bytes);
+			ex.close();
+		});
+		server.start();
+		int port = server.getAddress().getPort();
+		String original = closeToExpiry ? "id." + (System.currentTimeMillis() / 1000 + 600) + ".sig" : "fixture";
+		Looks looks = new Looks(platform(A, true, new java.util.ArrayList<String>()),
+				new ClientConfig(), "http://127.0.0.1:" + port, original, port, "bridge-secret");
+		try {
+			looks.checkIn();
+			looks.checkIn();
+			assertEquals(closeToExpiry ? java.util.Collections.singletonList("Bearer fresh")
+					: java.util.Arrays.asList("Bearer fixture", "Bearer fresh"), online);
+			assertEquals(java.util.Collections.singletonList("Bearer bridge-secret"), bridgeAuth);
+			assertEquals("fresh", looks.token());
+		} finally { close(looks); server.stop(0); }
+	}
+
+	@Test
+	void expiryMarginAndAuthBackoff() {
+		assertTrue(Looks.expiresSoon("id.1800.sig", 0));
+		assertFalse(Looks.expiresSoon("id.1801.sig", 0));
+		assertFalse(Looks.expiresSoon("opaque", 0));
+		assertFalse(Looks.expiresSoon("id.invalid.sig", 0));
+
+		AuthBackoff backoff = new AuthBackoff();
+		long now = 100;
+		for (long delay : new long[] {10_000, 20_000, 40_000, 80_000, 160_000, 300_000, 300_000}) {
+			assertTrue(backoff.ready("old", now));
+			assertEquals(delay == 10_000, backoff.failed("old", now));
+			assertFalse(backoff.ready("old", now + delay - 1));
+			assertTrue(backoff.ready("new", now));
+			now += delay;
+		}
+		backoff.reset();
+		assertTrue(backoff.ready("old", 100));
 	}
 
 	@Test

@@ -199,6 +199,37 @@ impl bridge::Accounts for AppAccounts {
         })
     }
 
+    fn arctic_session(
+        &self,
+        uuid: &str,
+        server: &str,
+        rejected: bool,
+    ) -> arctic_core::Result<String> {
+        let base = cosmetics::base_url();
+        if server != base {
+            return Err(arctic_core::Error::Other("Arctic server mismatch".into()));
+        }
+        let (account, tasks) = {
+            let shared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let account = shared
+                .accounts
+                .iter()
+                .find(|a| a.uuid == uuid)
+                .cloned()
+                .ok_or_else(|| arctic_core::Error::Other("no such account".into()))?;
+            (account, shared.tasks.clone())
+        };
+        self.require_approval(&account, &tasks)?;
+        let account = tasks.fresh_account(account)?;
+        if rejected {
+            return cosmetics::with_session(tasks.dirs(), &base, &account, |token| {
+                cosmetics::my_look(&base, token)?;
+                Ok(token.to_owned())
+            });
+        }
+        cosmetics::token_for(tasks.dirs(), &base, &account)
+    }
+
     fn add(&self) -> arctic_core::Result<()> {
         let tasks = self
             .0
