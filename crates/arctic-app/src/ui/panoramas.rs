@@ -111,11 +111,19 @@ pub struct PanoramasUi {
     /// The open capture (its folder).
     selected: Option<PathBuf>,
     pub(crate) video: VideoSettings,
+    preview_clock: crate::app::BackdropClock,
     export: Option<Export>,
     /// The last video made, per capture folder.
     videos: HashMap<PathBuf, PathBuf>,
     /// Dev builds: `ARCTIC_DEVSHOT_PANORAMA=<capture folder>` was opened.
     dev_opened: bool,
+}
+
+impl PanoramasUi {
+    pub(crate) fn tick_preview(&mut self, now: f64, active: bool) {
+        self.preview_clock
+            .tick(now, active && self.showing && self.selected.is_some());
+    }
 }
 
 impl ArcticApp {
@@ -188,7 +196,7 @@ impl ArcticApp {
             .clone()
             .and_then(|d| list.iter().find(|x| x.dir == d).cloned())
         {
-            self.panorama_detail(ui, &open, now);
+            self.panorama_detail(ui, &open);
             ui.add_space(12.0);
         }
         ui.horizontal_wrapped(|ui| {
@@ -340,16 +348,19 @@ impl ArcticApp {
     }
 
     /// The open capture: a live preview, the video settings and export, and the background buttons.
-    fn panorama_detail(&mut self, ui: &mut egui::Ui, pano: &Panorama, now: f64) {
+    fn panorama_detail(&mut self, ui: &mut egui::Ui, pano: &Panorama) {
         let p = self.palette();
         theme::card(p).show(ui, |ui| {
             ui.horizontal_top(|ui| {
                 let (rect, _) = ui.allocate_exact_size(vec2(PREVIEW_W, PREVIEW_H), Sense::hover());
                 ui.painter()
                     .rect_filled(rect, CornerRadius::same(6), p.surface_hover);
-                let spin = crate::panorama_gl::spin_at(now, self.panos.video.dps);
+                let spin = crate::panorama_gl::spin_at(
+                    self.panos.preview_clock.seconds,
+                    self.panos.video.dps,
+                );
                 if crate::panorama_gl::paint(ui.ctx(), ui.painter(), rect, Some(&pano.dir), spin) {
-                    ui.ctx().request_repaint();
+                    self.panos.preview_clock.request_frame(ui.ctx());
                 } else if crate::panorama_gl::failed(&pano.dir) {
                     ui.painter().text(
                         rect.center(),

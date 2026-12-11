@@ -55,8 +55,9 @@ abstract class ScreenMixin {
 	//#if MC >= 1.20.6
 	@Inject(method = "extractPanorama", at = @At("HEAD"), cancellable = true)
 	private void arctic$backdrop(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
-		// A captured panorama chosen as the background: the game's own spinning panorama, showing it (CubeMapMixin).
-		if (com.arcticlauncher.client.feature.TitlePanorama.showing()) {
+		// Only the title screen uses the Arctic cube (see CubeMapMixin).
+		if ((Object) this instanceof net.minecraft.client.gui.screens.TitleScreen
+				&& com.arcticlauncher.client.feature.TitlePanorama.showing()) {
 			return;
 		}
 		arctic$draw(new GfxImpl(g), ci);

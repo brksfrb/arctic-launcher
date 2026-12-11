@@ -43,7 +43,7 @@ pub(crate) struct BackdropClock {
 }
 
 impl BackdropClock {
-    fn tick(&mut self, now: f64, active: bool) {
+    pub(crate) fn tick(&mut self, now: f64, active: bool) {
         if let Some(previous) = self.last_active.replace(now)
             && active
         {
@@ -254,6 +254,7 @@ pub struct ArcticApp {
     applied_theme: Option<ThemeMode>,
     theme_fade: Option<crate::theme_fade::ThemeFade>,
     pub(crate) backdrop_clock: BackdropClock,
+    window_focused: bool,
     /// Your own Minecraft behind the launcher (see `Settings::backdrop`).
     pub(crate) world_backdrop: crate::art::world::WorldBackdrop,
     /// The Play tab's recent worlds.
@@ -384,6 +385,7 @@ impl ArcticApp {
             applied_theme: None,
             theme_fade: None,
             backdrop_clock: BackdropClock::default(),
+            window_focused: false,
             world_backdrop: Default::default(),
             recent_worlds: Default::default(),
             discord: crate::discord::Discord::new(),
@@ -1772,23 +1774,26 @@ impl eframe::App for ArcticApp {
     /// Runs even when eframe skips the egui pass (window hidden, minimized, occluded, or no
     /// Wayland frame callbacks), so everything that is not drawing belongs here.
     fn logic(&mut self, ctx: &egui::Context, native: &mut eframe::Frame) {
-        self.background_pass(ctx, native);
-        self.tick_while_hidden(ctx);
-        // Wayland does not report minimization or occlusion, so focus loss also pauses it.
-        let (now, active) = ctx.input(|i| {
+        let (now, focused, minimized, occluded) = ctx.input(|i| {
             let viewport = i.viewport();
             (
                 i.time,
-                backdrop_active(
-                    self.animated(),
-                    viewport.focused.unwrap_or(i.focused),
-                    crate::window::hidden(),
-                    viewport.minimized,
-                    viewport.occluded,
-                ),
+                viewport.focused.unwrap_or(i.raw.focused),
+                viewport.minimized,
+                viewport.occluded,
             )
         });
-        self.backdrop_clock.tick(now, active);
+        if focused && !self.window_focused {
+            crate::window::restore_on_focus();
+        }
+        self.window_focused = focused;
+        self.background_pass(ctx, native);
+        self.tick_while_hidden(ctx);
+        // Wayland does not report minimization or occlusion, so focus loss also pauses it.
+        let active = backdrop_active(true, focused, crate::window::hidden(), minimized, occluded);
+        self.backdrop_clock.tick(now, active && self.animated());
+        self.panos
+            .tick_preview(now, active && self.tab == Tab::Screenshots);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

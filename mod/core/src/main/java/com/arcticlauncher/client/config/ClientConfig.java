@@ -29,7 +29,7 @@ public final class ClientConfig {
 	public String style = "arctic";
 	/** When the launcher's style choice was last applied (its timestamp). */
 	public long styleFromLauncher;
-	/** A captured panorama's folder shown behind the title screen ("" = the style's own background). */
+	/** A captured panorama's folder shown behind the title screen ("" = the default title background). */
 	public String titlePanorama = "";
 	/** When the launcher's title panorama choice was last applied (its timestamp). */
 	public long titlePanoramaFromLauncher;

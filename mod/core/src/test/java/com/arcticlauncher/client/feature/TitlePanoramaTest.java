@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.arcticlauncher.client.config.ClientConfig;
 import java.io.File;
+import java.io.InputStream;
+import javax.imageio.ImageIO;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -23,6 +25,17 @@ class TitlePanoramaTest {
 			Files.write(new File(folder, PanoramaCapture.fileName(i)).toPath(), new byte[] {1});
 		}
 		return folder;
+	}
+
+	@Test
+	void bundledFacesLoadWithTheSameDimensions() throws Exception {
+		for (int i = 0; i < PanoramaCapture.FACES; i++) {
+			try (InputStream in = TitlePanorama.openFace(null, i)) {
+				java.awt.image.BufferedImage face = ImageIO.read(in);
+				assertEquals(512, face.getWidth());
+				assertEquals(512, face.getHeight());
+			}
+		}
 	}
 
 	@Test

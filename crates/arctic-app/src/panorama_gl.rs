@@ -329,7 +329,8 @@ impl Renderer {
             } else {
                 gl.create_texture().ok()
             };
-            let Some(texture) = texture else {
+            let Some(texture) = texture.filter(|&texture| self.upload(gl, texture, atlas, w, h))
+            else {
                 if let Some(images) = IMAGES
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -339,27 +340,6 @@ impl Renderer {
                 }
                 return None;
             };
-            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
-            gl.tex_image_2d(
-                glow::TEXTURE_2D,
-                0,
-                glow::RGBA8 as i32,
-                w,
-                h,
-                0,
-                glow::RGBA,
-                glow::UNSIGNED_BYTE,
-                glow::PixelUnpackData::Slice(Some(&atlas.rgba)),
-            );
-            for (p, v) in [
-                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
-                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
-                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
-                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
-            ] {
-                gl.tex_parameter_i32(glow::TEXTURE_2D, p, v as i32);
-            }
             while self.textures.len() >= KEEP {
                 let Some(oldest) = self
                     .textures
@@ -391,6 +371,58 @@ impl Renderer {
                 images.insert(dir.clone(), Load::Uploaded);
             }
             Some((texture, atlas.face))
+        }
+    }
+
+    unsafe fn upload(
+        &self,
+        gl: &glow::Context,
+        texture: glow::Texture,
+        atlas: &Atlas,
+        w: i32,
+        h: i32,
+    ) -> bool {
+        unsafe {
+            // Clear prior errors so a failure elsewhere does not invalidate this texture.
+            loop {
+                match gl.get_error() {
+                    glow::NO_ERROR => break,
+                    glow::CONTEXT_LOST => {
+                        gl.delete_texture(texture);
+                        return false;
+                    }
+                    _ => {}
+                }
+            }
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                w,
+                h,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(Some(&atlas.rgba)),
+            );
+            for (p, v) in [
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, p, v as i32);
+            }
+            let error = gl.get_error();
+            if error == glow::NO_ERROR {
+                true
+            } else {
+                log::warn!("panorama: {w}x{h} atlas upload failed (GL error {error:#x})");
+                gl.delete_texture(texture);
+                false
+            }
         }
     }
 

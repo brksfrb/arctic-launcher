@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class TitleScreenMixin extends Screen {
 	@Inject(method = "renderBackground", at = @At("HEAD"), cancellable = true)
 	private void arctic$background(int mx, int my, float delta, CallbackInfo ci) {
-		// A captured panorama chosen as the background: the game's own spinning panorama, showing it.
+		// Let the game's spinning cube draw once the Arctic textures are ready.
 		if (ArcticClient.restyles() && !com.arcticlauncher.client.feature.TitlePanorama.showing()) {
 			Backdrop.render(LegacyHooks.gfx(), ArcticClient.style()); ci.cancel();
 		}
