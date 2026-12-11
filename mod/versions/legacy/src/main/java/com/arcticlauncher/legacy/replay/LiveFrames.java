@@ -10,7 +10,7 @@ import org.lwjgl.opengl.GL21;
 import org.lwjgl.opengl.GL30;
 
 /**
- * Downscale the finished framebuffer before crossing the GPU/CPU boundary. The pixels come back through two pixel
+ * Read the finished framebuffer at native size by default; optionally downscale before crossing the GPU/CPU boundary. The pixels come back through two pixel
  * buffers, one capture late: reading straight into memory makes the game wait for the GPU to finish the whole frame.
  */
 final class LiveFrames {
@@ -69,7 +69,7 @@ final class LiveFrames {
                 } else {
                     fresh = false;
                 }
-                GL15.glUnmapBuffer(GL21.GL_PIXEL_PACK_BUFFER);
+                if (mapped != null) GL15.glUnmapBuffer(GL21.GL_PIXEL_PACK_BUFFER);
                 pixels.rewind();
             }
             primed = true;
@@ -84,6 +84,6 @@ final class LiveFrames {
         if (fresh) {
             sink.frame(width, height, pixels, true);
         }
-        return true;
+        return fresh;
     }
 }

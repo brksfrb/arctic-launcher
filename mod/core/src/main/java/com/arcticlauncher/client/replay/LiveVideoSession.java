@@ -49,7 +49,7 @@ final class LiveVideoSession {
 		this.dir = new File(root, UUID.randomUUID().toString()); this.videos = videos;
 		this.encoder = encoder; this.tool = tool; this.codec = codec; this.backend = backend;
 		this.width = width; this.height = height; this.fps = fps; this.saves = saves; this.notice = notice;
-		for (int i = 0; i < 3; i++) available.add(new byte[width * height * 3]);
+		for (int i = 0; i < 3; i++) available.add(new byte[width * height * 4]);
 		Thread writer = new Thread(this::write, "arctic-gameplay-video");
 		writer.setDaemon(true); writer.setPriority(Thread.MIN_PRIORITY); writer.start();
 	}
@@ -66,16 +66,26 @@ final class LiveVideoSession {
 	void offer(int w, int h, ByteBuffer rgba, boolean bottomUp) {
 		byte[] rgb = available.poll();
 		if (rgb == null || finishing) { if (rgb != null) available.offer(rgb); return; }
-		double scale = Math.min((double) width / w, (double) height / h);
-		int dw = Math.max(1, (int) (w * scale)), dh = Math.max(1, (int) (h * scale));
-		int left = (width - dw) / 2, top = (height - dh) / 2, base = rgba.position();
-		Arrays.fill(rgb, (byte) 0);
-		for (int y = 0; y < dh; y++) {
-			int sy = y * h / dh, row = base + (bottomUp ? h - 1 - sy : sy) * w * 4;
-			int out = ((top + y) * width + left) * 3;
-			for (int x = 0; x < dw; x++) {
-				int at = row + x * w / dw * 4;
-				rgb[out++] = rgba.get(at); rgb[out++] = rgba.get(at + 1); rgb[out++] = rgba.get(at + 2);
+		int base = rgba.position();
+		if (w == width && h == height) {
+			// Bulk row copies avoid millions of per-channel reads on the render thread.
+			ByteBuffer source = rgba.duplicate();
+			for (int y = 0; y < height; y++) {
+				source.position(base + (bottomUp ? height - 1 - y : y) * width * 4);
+				source.get(rgb, y * width * 4, width * 4);
+			}
+		} else {
+			double scale = Math.min((double) width / w, (double) height / h);
+			int dw = Math.max(1, (int) (w * scale)), dh = Math.max(1, (int) (h * scale));
+			int left = (width - dw) / 2, top = (height - dh) / 2;
+			Arrays.fill(rgb, (byte) 0);
+			for (int y = 0; y < dh; y++) {
+				int row = base + (bottomUp ? h - 1 - y * h / dh : y * h / dh) * w * 4;
+				int out = ((top + y) * width + left) * 4;
+				for (int x = 0; x < dw; x++) {
+					int at = row + x * w / dw * 4;
+					for (int c = 0; c < 4; c++) rgb[out++] = rgba.get(at + c);
+				}
 			}
 		}
 		if (!frames.offer(rgb)) available.offer(rgb);
@@ -135,10 +145,10 @@ final class LiveVideoSession {
 			Files.write(new File(dir, ".owner").toPath(), "arctic-live-video-v1".getBytes(StandardCharsets.UTF_8));
 			audioServer = new ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")); audioServer.setSoTimeout(15000);
 			List<String> args = new ArrayList<String>(Arrays.asList(tool.getAbsolutePath(), "-y", "-loglevel", "error",
-					"-thread_queue_size", "8", "-probesize", "32", "-analyzeduration", "0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", width + "x" + height, "-r", "" + fps, "-i", "pipe:0",
+					"-thread_queue_size", "8", "-probesize", "32", "-analyzeduration", "0", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", width + "x" + height, "-r", "" + fps, "-i", "pipe:0",
 					"-thread_queue_size", "8", "-probesize", "32", "-analyzeduration", "0", "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "tcp://127.0.0.1:" + audioServer.getLocalPort(),
 					"-c:v", codec));
-			args.addAll(codecFlags(codec));
+			args.addAll(codecFlags(codec, width, height, fps));
 			args.addAll(Arrays.asList("-pix_fmt", "yuv420p", "-g", "" + fps, "-bf", "0", "-force_key_frames", "expr:gte(t,n_forced*1)",
 					"-c:a", "aac", "-b:a", "96k", "-f", "segment", "-segment_time", "1", "-reset_timestamps", "1",
 					"-segment_list", new File(dir, "segments.csv").getAbsolutePath(), "-segment_list_type", "csv",
@@ -314,19 +324,24 @@ final class LiveVideoSession {
 				|| f.getName().matches("concat-[0-9a-f-]+\\.txt"))) f.delete();
 		File marker = new File(dir, ".owner"); marker.delete(); dir.delete();
 	}
-	static List<String> codecFlags(String codec) {
-		if (codec.equals("h264_nvenc")) return Arrays.asList("-preset", "p1", "-rc", "vbr", "-cq", "26", "-b:v", "2500k", "-maxrate", "5M", "-bufsize", "10M");
-		if (codec.equals("h264_amf")) return Arrays.asList("-quality", "speed", "-b:v", "2500k", "-maxrate", "5M");
-		if (codec.equals("h264_videotoolbox")) return Arrays.asList("-realtime", "1", "-b:v", "2500k");
-		if (codec.equals("h264_qsv")) return Arrays.asList("-preset", "veryfast", "-b:v", "2500k", "-maxrate", "5M");
-		return Arrays.asList("-threads", "2", "-preset", "ultrafast", "-crf", "26", "-maxrate", "5M", "-bufsize", "10M");
+	static int bitrate(int width, int height, int fps) {
+		return (int) Math.max(2_000_000, Math.min(80_000_000, (double) width * height * fps * .18));
+	}
+	static List<String> codecFlags(String codec, int width, int height, int fps) {
+		int rate = bitrate(width, height, fps);
+		String target = Integer.toString(rate), peak = Long.toString(rate * 2L), buffer = Long.toString(rate * 4L);
+		if (codec.equals("h264_nvenc")) return Arrays.asList("-preset", "p5", "-rc", "vbr", "-cq", "19", "-b:v", target, "-maxrate", peak, "-bufsize", buffer);
+		if (codec.equals("h264_amf")) return Arrays.asList("-quality", "quality", "-rc", "vbr_peak", "-b:v", target, "-maxrate", peak);
+		if (codec.equals("h264_videotoolbox")) return Arrays.asList("-realtime", "1", "-b:v", target);
+		if (codec.equals("h264_qsv")) return Arrays.asList("-preset", "medium", "-global_quality", "19", "-b:v", target, "-maxrate", peak);
+		return Arrays.asList("-threads", "2", "-preset", "veryfast", "-crf", "18", "-maxrate", peak, "-bufsize", buffer);
 	}
 	static String chooseCodec(Ffmpeg encoder, File tool) {
 		String os = System.getProperty("os.name", "").toLowerCase();
 		String[] candidates = os.contains("mac") ? new String[]{"h264_videotoolbox"} : new String[]{"h264_nvenc", "h264_amf", "h264_qsv"};
 		for (String codec : candidates) {
 			List<String> args = new ArrayList<String>(Arrays.asList(tool.getAbsolutePath(), "-v", "error", "-f", "lavfi", "-i", "color=s=128x128:r=30", "-frames:v", "1", "-c:v", codec));
-			args.addAll(codecFlags(codec)); args.addAll(Arrays.asList("-f", "null", "-"));
+			args.addAll(codecFlags(codec, 1920, 1080, 60)); args.addAll(Arrays.asList("-f", "null", "-"));
 			Process p = null;
 			try {
 				p = encoder.command(args).redirectOutput(new File(os.contains("win") ? "NUL" : "/dev/null")).redirectError(new File(os.contains("win") ? "NUL" : "/dev/null")).start();

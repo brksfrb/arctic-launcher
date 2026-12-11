@@ -135,7 +135,7 @@ public final class LiveVideo {
 	}
 
 	public static int[] size(int w, int h, int height) {
-		double scale = Math.min(1, Math.min(height * 16.0 / (9 * w), (double) height / h));
+		double scale = height <= 0 ? 1 : Math.min(1, (double) height / h);
 		return new int[]{Math.max(2, (int) (w * scale) & ~1), Math.max(2, (int) (h * scale) & ~1)};
 	}
 	void audio(AudioEvent event) {

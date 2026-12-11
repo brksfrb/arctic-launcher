@@ -63,7 +63,7 @@ final class ReplaysTab implements MenuTab {
 		}
 		f.section("Gameplay videos" + (Replays.queuedVideos() > 0 ? " (" + Replays.queuedVideos() + " saving)" : ""));
 		f.toggle("Capture gameplay video", "Records the game window with audio while you play", () -> c.replayVideoEnabled, on -> c.replayVideoEnabled = on);
-		f.choice("Video resolution", new String[]{"720p", "1080p"}, () -> c.replayVideoHeight >= 1080 ? 1 : 0, i -> c.replayVideoHeight = i == 1 ? 1080 : 720);
+		f.choice("Video resolution", new String[]{"Native", "720p", "1080p"}, () -> !c.replayVideoLimitResolution ? 0 : c.replayVideoHeight >= 1080 ? 2 : 1, i -> { c.replayVideoLimitResolution = i != 0; c.replayVideoHeight = i == 2 ? 1080 : 720; });
 		f.choice("Video frame rate", new String[]{"30 FPS", "60 FPS"}, () -> c.replayVideoFps >= 60 ? 1 : 0, i -> c.replayVideoFps = i == 1 ? 60 : 30);
 		f.note("Changes apply on the next world join. Higher settings use more GPU, CPU and storage.");
 		if (Replays.liveVideo() != null) f.note(Replays.liveVideo().status());

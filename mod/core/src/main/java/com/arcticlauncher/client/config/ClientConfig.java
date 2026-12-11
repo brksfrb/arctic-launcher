@@ -372,6 +372,8 @@ public final class ClientConfig {
 	public boolean replayEnabled = true;
 	public boolean replayVideoEnabled = true;
 	public int replayVideoHeight = 720;
+	// Old configs saved 720 even when the user never chose a resolution.
+	public boolean replayVideoLimitResolution = false;
 	public int replayVideoFps = 30;
 	/** Saves only the recent rolling window, independently of manual recording. */
 	public String replayKey = "key.keyboard.f9";

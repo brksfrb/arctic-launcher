@@ -315,7 +315,7 @@ public final class Replays {
 		if (liveVideo != null && platform != null && ArcticClient.config() != null) {
 			com.arcticlauncher.client.config.ClientConfig c = ArcticClient.config();
 			liveVideo.frame(recorder == null ? null : recorder.current(), backend, viewer == null && platform.inWorld(),
-					c.replayEnabled && c.replayVideoEnabled, c.replayVideoHeight, c.replayVideoFps, c.clipSeconds);
+					c.replayEnabled && c.replayVideoEnabled, c.replayVideoLimitResolution ? c.replayVideoHeight : 0, c.replayVideoFps, c.clipSeconds);
 		}
 	}
 

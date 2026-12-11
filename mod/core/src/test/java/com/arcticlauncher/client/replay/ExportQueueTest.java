@@ -19,8 +19,8 @@ class ExportQueueTest {
 		q.remove(clip); assertEquals(0, new ExportQueue(dir.toFile()).size()); assertTrue(clip.isFile());
 	}
 	@Test void videoDimensionsAreBoundedEvenAndPreservePortraitOrientation() {
-		assertArrayEquals(new int[] {1280, 720}, VideoExport.outputSize(3840, 2160));
-		assertArrayEquals(new int[] {404, 720}, VideoExport.outputSize(1080, 1920));
+		assertArrayEquals(new int[] {3840, 2160}, VideoExport.outputSize(3840, 2160));
+		assertArrayEquals(new int[] {1080, 1920}, VideoExport.outputSize(1080, 1920));
 		assertArrayEquals(new int[] {854, 480}, VideoExport.outputSize(855, 481));
 	}
 }

@@ -100,10 +100,9 @@ public final class VideoExport implements ReplayBackend.FrameSink {
 
 	boolean readyForFrame() { return delivered >= requested; }
 
-	/** At most 720p, preserving aspect ratio and even encoder dimensions; never upscale. */
+	/** Native framebuffer dimensions, rounded down for H.264. */
 	static int[] outputSize(int w, int h) {
-		double scale = Math.min(1, Math.min(1280.0 / w, 720.0 / h));
-		return new int[] {Math.max(2, ((int) (w * scale)) & ~1), Math.max(2, ((int) (h * scale)) & ~1)};
+		return LiveVideo.size(w, h, 0);
 	}
 
 	/** A grabbed frame (render thread): copied, then queued for FFmpeg. */
@@ -161,7 +160,7 @@ public final class VideoExport implements ReplayBackend.FrameSink {
 				ffmpeg.getAbsolutePath(), "-y", "-loglevel", "error",
 				"-f", "rawvideo", "-pix_fmt", "rgba", "-s", w + "x" + h, "-r", Integer.toString(fps), "-i", "-",
 				"-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
-				"-filter_threads", "1", "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+				"-filter_threads", "1", "-c:v", "libx264", "-threads", "2", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
 				"-movflags", "+faststart", output.getAbsolutePath(),
 		};
 		for (String a : args) cmd.add(a);

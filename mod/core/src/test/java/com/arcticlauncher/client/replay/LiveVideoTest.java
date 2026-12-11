@@ -15,6 +15,17 @@ import org.junit.jupiter.api.io.TempDir;
 class LiveVideoTest {
 	@TempDir Path dir;
 
+	@Test void nativeResolutionAndRateScaleWithTheFramebuffer() {
+		assertArrayEquals(new int[]{1920, 1080}, LiveVideo.size(1920, 1080, 0));
+		assertArrayEquals(new int[]{3440, 1440}, LiveVideo.size(3440, 1440, 0));
+		assertArrayEquals(new int[]{1280, 720}, LiveVideo.size(1920, 1080, 720));
+		assertEquals(22_394_880, LiveVideoSession.bitrate(1920, 1080, 60));
+		assertEquals(2_000_000, LiveVideoSession.bitrate(16, 16, 1));
+		assertEquals(80_000_000, LiveVideoSession.bitrate(7680, 4320, 120));
+		com.arcticlauncher.client.config.ClientConfig old = new Gson().fromJson("{\"replayVideoHeight\":720}", com.arcticlauncher.client.config.ClientConfig.class);
+		assertFalse(old.replayVideoLimitResolution);
+	}
+
 	@Test void savesOverlappingInstantClipAndManualRecordingWithoutReplayingOrInterruptingCapture() throws Exception {
 		Ffmpeg encoder = new Ffmpeg(0, null, true); File tool = encoder.get();
 		assumeTrue(tool != null, "Native FFmpeg is required for the encoder integration test");
