@@ -170,11 +170,20 @@ impl ArcticApp {
     fn account_notice(&mut self, ui: &mut egui::Ui, p: &Palette) {
         use crate::ui::arctic_access::Access;
 
-        let state = self.look_access();
+        let mut state = self.look_access();
+        if self
+            .active_look()
+            .is_some_and(|look| look.state.is_some() && look.loading.is_some())
+        {
+            state = Access::Loading;
+        }
         let text = match state {
             Access::Guest => t!("skins.arctic_account_required"),
             Access::Loading => t!("skins.loading_your_look"),
-            Access::Failed => t!("skins.arctic_looks_are_unavailable_2"),
+            Access::Failed => self
+                .active_look()
+                .and_then(|look| look.load_error)
+                .unwrap_or(t!("skins.arctic_looks_are_unavailable_2")),
             Access::Ready => "",
         };
         if state != Access::Ready {
@@ -207,7 +216,7 @@ impl ArcticApp {
             ),
             _ => (None, None),
         };
-        let (skin_key, variant, arctic_skin) = match &self.skins.trying.skin {
+        let (skin_key, variant, arctic_skin) = match self.trying_skin() {
             Some(Some((key, v))) => (Some(key.clone()), Some(*v), true),
             Some(None) => {
                 let (k, v) = minecraft_skin();
@@ -229,7 +238,7 @@ impl ArcticApp {
             mc.and_then(|m| m.profile.active_cape())
                 .map(|c| format!("mccape:{}", c.id))
         };
-        let cape_key = match &self.skins.trying.cape {
+        let cape_key = match self.trying_cape() {
             Some(Some(key)) => Some(key.clone()),
             Some(None) => minecraft_cape(),
             None => match arctic.and_then(|s| s.look.cape.clone()) {
@@ -253,7 +262,11 @@ impl ArcticApp {
         {
             return ids.split(',').map(str::to_owned).collect();
         }
-        match (&self.skins.trying.cosmetics, self.arctic_state()) {
+        match (
+            self.active_look()
+                .and_then(|look| look.trying.cosmetics.as_ref()),
+            self.arctic_state(),
+        ) {
             (Some(ids), _) => ids.clone(),
             (None, Some(state)) => state.look.cosmetics.clone(),
             (None, None) => Vec::new(),
@@ -401,7 +414,7 @@ impl ArcticApp {
                 ctx.request_repaint();
             }
             None => {
-                let text = if self.skins.arctic_busy || self.skins.busy {
+                let text = if self.arctic_look_busy() || self.skins.busy {
                     t!("skins.loading")
                 } else {
                     t!("skins.no_skin_yet")
@@ -554,7 +567,7 @@ impl ArcticApp {
     /// The worn Arctic cape, when it can animate (it has a still to switch to).
     pub(super) fn worn_animated_cape(&self) -> Option<arctic_core::cosmetics::Preset> {
         let state = self.arctic_state()?;
-        let hash = match &self.skins.trying.cape {
+        let hash = match self.trying_cape() {
             Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => state.look.cape.clone(),
@@ -570,7 +583,7 @@ impl ArcticApp {
     /// (which can be taken off here).
     fn equipped_cape_name(&self) -> (String, bool) {
         let state = self.arctic_state();
-        let hash = match &self.skins.trying.cape {
+        let hash = match self.trying_cape() {
             Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => state.and_then(|s| s.look.cape.clone()),
@@ -597,12 +610,15 @@ impl ArcticApp {
 
     /// "Saving…" while a change is on its way, "Saved" for a moment after.
     fn save_note(&self, ui: &mut egui::Ui, p: &Palette) {
-        if self.skins.arctic_busy && self.skins.intended.is_some() {
+        let Some(look) = self.active_look() else {
+            return;
+        };
+        if look.intended.is_some() && look.busy() {
             ui.spinner();
             ui.label(RichText::new(t!("skins.saving")).small().color(p.muted));
             return;
         }
-        let Some(at) = self.skins.saved_at else {
+        let Some(at) = look.saved_at else {
             return;
         };
         let age = super::now_secs_f64() - at;

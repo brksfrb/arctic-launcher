@@ -46,6 +46,7 @@
   "accounts.manage_names_in_launcher": "Zarządzaj nazwami konta Arctic w programie uruchamiającym.",
   "accounts.name_explained": "Nazwa, pod którą grasz na serwerach w trybie offline. Później możesz dodać kolejne.",
   "accounts.name_taken_by_account": "Ta nazwa należy do innego konta Arctic",
+  "accounts.name_limit": "Twoje konto Arctic osiągnęło limit nazw.",
   "accounts.name_unavailable": "Nazwa jest niedostępna. Możesz grać jako gość.",
   "accounts.new_password_at_least_8": "Nowe hasło (co najmniej 8 znaków)",
   "accounts.no_recovery_address": "Brak e-maila odzyskiwania",

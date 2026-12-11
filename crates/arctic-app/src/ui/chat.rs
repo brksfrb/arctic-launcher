@@ -2,6 +2,8 @@
 //! under the friend list, new messages polled every few seconds (and shown
 //! as toasts when that chat isn't open).
 
+use std::collections::HashMap;
+
 use arctic_core::friends::Message;
 use eframe::egui::{self, Align, Layout, RichText, vec2};
 
@@ -9,7 +11,7 @@ use crate::app::ArcticApp;
 use crate::tasks::Outcome;
 use crate::theme;
 use crate::toasts::{Kind, ToastAction};
-use crate::ui::arctic_access::{Access, Request};
+use crate::ui::arctic_access::{Access, PlayerSession, Request};
 use crate::widgets;
 use crate::{t, tf};
 /// Seconds between checks for new messages: on the Friends page, and elsewhere.
@@ -89,14 +91,14 @@ pub struct ChatUi {
     loading: Option<Request>,
     load_error: Option<String>,
     draft: String,
-    sending: bool,
+    sending: HashMap<String, Request>,
     /// Newest message id seen; `None` until the first poll (which only
     /// sets it, so old messages don't pop up as new).
     last_id: Option<i64>,
     polling: bool,
     polled_at: Option<f64>,
     /// Account the chat state is for.
-    account: Option<(String, Option<String>)>,
+    account: Option<PlayerSession>,
     /// Screenshots in the conversation, by attachment id.
     pictures: std::collections::HashMap<String, Picture>,
     /// When a conversation last drew its screenshots (they go from the GPU a while after).
@@ -108,6 +110,15 @@ pub struct ChatUi {
 }
 
 impl ChatUi {
+    fn set_owner(&mut self, owner: PlayerSession) {
+        if self.account.as_ref() != Some(&owner) {
+            *self = Self {
+                account: Some(owner),
+                ..Self::default()
+            };
+        }
+    }
+
     /// Let go of the screenshots' textures once the conversation hasn't drawn them for `limit`.
     pub fn release_pictures(&mut self, now: std::time::Instant, limit: std::time::Duration) {
         if self.viewing.is_none() && crate::trim::is_idle(self.pictures_seen, now, limit) {
@@ -133,13 +144,7 @@ impl ArcticApp {
             return;
         };
         let c = &mut self.chat;
-        let key = (account.id.clone(), account.arctic.clone());
-        if c.account.as_ref() != Some(&key) {
-            *c = ChatUi {
-                account: Some(key),
-                ..ChatUi::default()
-            };
-        }
+        c.set_owner(self.tasks.player_session(&account));
         if c.loading.is_some_and(Request::expired) {
             c.loading = None;
             c.load_error = Some(t!("accounts.request_timed_out").to_owned());
@@ -163,6 +168,7 @@ impl ArcticApp {
         let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             return;
         };
+        self.chat.set_owner(self.tasks.player_session(&account));
         self.chat.open = Some((friend.clone(), name));
         self.chat.messages.clear();
         self.chat.load_error = None;
@@ -173,7 +179,7 @@ impl ArcticApp {
 
     /// The open conversation, if any.
     pub(crate) fn chat_panel(&mut self, ui: &mut egui::Ui) {
-        if !self.accounts.active().is_some_and(|a| a.on_arctic()) {
+        if self.chat.account.is_none() || self.chat.account != self.active_player_session() {
             return;
         }
         let Some((friend, name)) = self.chat.open.clone() else {
@@ -291,7 +297,8 @@ impl ArcticApp {
                         .desired_width(ui.available_width() - 90.0),
                 );
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                let ready = !self.chat.draft.trim().is_empty() && !self.chat.sending;
+                let ready =
+                    !self.chat.draft.trim().is_empty() && !self.chat.sending.contains_key(&friend);
                 let send = ui
                     .add_enabled_ui(ready, |ui| {
                         widgets::button(ui, p, None, t!("social.send"), true)
@@ -301,8 +308,9 @@ impl ArcticApp {
                 if (send || enter) && ready {
                     if let Some(account) = self.accounts.active().cloned() {
                         let text = std::mem::take(&mut self.chat.draft).trim().to_owned();
-                        self.chat.sending = true;
-                        self.tasks.chat_send(account, friend.clone(), text);
+                        let request = Request::start();
+                        self.chat.sending.insert(friend.clone(), request);
+                        self.tasks.chat_send(account, friend.clone(), request, text);
                     }
                     field.request_focus();
                 }
@@ -353,12 +361,28 @@ impl ArcticApp {
             });
         ui.add_space(4.0);
         if let Some(path) = chosen
-            && let Some(account) = self.accounts.active().cloned()
+            && self.chat_send_screenshot(friend.to_owned(), path)
         {
             self.chat.picking = false;
-            self.chat.sending = true;
-            self.tasks.chat_send_image(account, friend.to_owned(), path);
         }
+    }
+
+    pub(super) fn chat_send_screenshot(
+        &mut self,
+        friend: String,
+        path: std::path::PathBuf,
+    ) -> bool {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
+            return false;
+        };
+        self.chat.set_owner(self.tasks.player_session(&account));
+        if self.chat.sending.contains_key(&friend) {
+            return false;
+        }
+        let request = Request::start();
+        self.chat.sending.insert(friend.clone(), request);
+        self.tasks.chat_send_image(account, friend, request, path);
+        true
     }
 
     /// A chat screenshot shown large.
@@ -412,7 +436,8 @@ impl ArcticApp {
         request: Request,
         result: Outcome<Vec<Message>>,
     ) {
-        if self.chat.loading != Some(request)
+        if self.chat.account != self.active_player_session()
+            || self.chat.loading != Some(request)
             || self.chat.open.as_ref().map(|(id, _)| id) != Some(&friend)
         {
             return;
@@ -429,11 +454,26 @@ impl ArcticApp {
         }
     }
 
-    pub(crate) fn on_chat_sent(&mut self, result: Outcome<Message>) {
-        self.chat.sending = false;
+    pub(crate) fn on_chat_sent(
+        &mut self,
+        owner: PlayerSession,
+        friend: String,
+        request: Request,
+        result: Outcome<Message>,
+    ) {
+        if self.chat.account.as_ref() != Some(&owner)
+            || self.active_player_session().as_ref() != Some(&owner)
+            || self.chat.sending.get(&friend) != Some(&request)
+        {
+            return;
+        }
+        self.chat.sending.remove(&friend);
         match result {
             Ok(m) => {
-                if self.chat.open.as_ref().is_some_and(|(id, _)| *id == m.to) {
+                if self.chat.open.as_ref().is_some_and(|(id, _)| *id == friend)
+                    && m.to == friend
+                    && !self.chat.messages.iter().any(|message| message.id == m.id)
+                {
                     self.chat.messages.push(m);
                 }
             }
@@ -445,14 +485,12 @@ impl ArcticApp {
 
     pub(crate) fn on_chat_new(
         &mut self,
-        account: (String, Option<String>),
+        owner: PlayerSession,
         after: i64,
         result: Outcome<Vec<Message>>,
     ) {
-        if !self
-            .accounts
-            .active()
-            .is_some_and(|a| a.on_arctic() && a.id == account.0 && a.arctic == account.1)
+        if self.chat.account.as_ref() != Some(&owner)
+            || self.active_player_session().as_ref() != Some(&owner)
         {
             return;
         }

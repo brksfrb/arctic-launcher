@@ -46,6 +46,7 @@
   "accounts.manage_names_in_launcher": "Arcticアカウントの名前はランチャーで管理してください。",
   "accounts.name_explained": "オフラインモードのサーバーで使う名前です。あとで追加できます。",
   "accounts.name_taken_by_account": "この名前は別のArcticアカウントで使用されています",
+  "accounts.name_limit": "Arctic アカウントに登録できる名前の上限に達しました。",
   "accounts.name_unavailable": "この名前は利用できません。ゲストとしてプレイできます。",
   "accounts.new_password_at_least_8": "新しいパスワード（8文字以上）",
   "accounts.no_recovery_address": "回復用メールなし",

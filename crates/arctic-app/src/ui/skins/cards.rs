@@ -155,8 +155,8 @@ impl ArcticApp {
         let worn_hash = self
             .arctic_state()
             .and_then(|s| s.look.skin.clone())
-            .filter(|_| self.skins.trying.skin.is_none());
-        let trying_key = match &self.skins.trying.skin {
+            .filter(|_| self.trying_skin().is_none());
+        let trying_key = match self.trying_skin() {
             Some(Some((key, _))) => Some(key.clone()),
             _ => None,
         };
@@ -521,7 +521,7 @@ impl ArcticApp {
         let worn_cape = state.look.cape.clone();
         let can_wear = self.arctic_state().is_some();
         let ctx = ui.ctx().clone();
-        let worn = match &self.skins.trying.cape {
+        let worn = match self.trying_cape() {
             Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => worn_cape,

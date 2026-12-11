@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -123,6 +124,7 @@ fn held() -> std::sync::MutexGuard<'static, BTreeMap<PathBuf, SessionOverride>> 
 pub struct Generation {
     current: Arc<AtomicU64>,
     value: u64,
+    deadline: Option<Instant>,
 }
 
 impl Generation {
@@ -135,12 +137,35 @@ impl Generation {
         self.value == self.current.load(Ordering::Relaxed)
     }
 
-    fn check(&self) -> Result<()> {
-        if self.is_current() {
-            Ok(())
-        } else {
-            Err(Error::Other("the active session changed".into()))
+    pub fn revision(&self) -> u64 {
+        self.value
+    }
+
+    /// Limit a job without changing the generation shared by other jobs.
+    pub fn before(&self, deadline: Instant) -> Self {
+        Self {
+            deadline: Some(deadline),
+            ..self.clone()
         }
+    }
+
+    fn remaining(&self) -> Result<Duration> {
+        const TIMEOUT: Duration = Duration::from_secs(25);
+        match self.deadline {
+            Some(deadline) => deadline
+                .checked_duration_since(Instant::now())
+                .filter(|left| !left.is_zero())
+                .map(|left| left.min(TIMEOUT))
+                .ok_or_else(|| Error::ArcticRequestTransient("the request timed out".into())),
+            None => Ok(TIMEOUT),
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        if !self.is_current() {
+            return Err(Error::Other("the active session changed".into()));
+        }
+        self.remaining().map(|_| ())
     }
 }
 
@@ -283,6 +308,16 @@ fn request(
     token: Option<&str>,
     body: Option<Value>,
 ) -> Result<std::result::Result<(u16, Value), Refusal>> {
+    request_with_timeout(method, url, token, body, Duration::from_secs(25))
+}
+
+fn request_with_timeout(
+    method: &str,
+    url: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+    timeout: Duration,
+) -> Result<std::result::Result<(u16, Value), Refusal>> {
     let a = agent();
     let auth = token.map(|t| Zeroizing::new(format!("Bearer {t}")));
     macro_rules! with_auth {
@@ -294,7 +329,7 @@ fn request(
                 req
             };
             req.config()
-                .timeout_global(Some(std::time::Duration::from_secs(25)))
+                .timeout_global(Some(timeout))
                 .http_status_as_error(false)
                 .build()
         }};
@@ -307,12 +342,15 @@ fn request(
         (_, None) => with_auth!(a.post(url)).send_empty(),
     }?;
     let status = resp.status().as_u16();
-    let value: Value = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_BYTES)
-        .read_json()
-        .unwrap_or(Value::Null);
+    let value: Value = match resp.body_mut().with_config().limit(MAX_BYTES).read_json() {
+        Ok(value) => value,
+        Err(error @ (ureq::Error::Timeout(_) | ureq::Error::Io(_)))
+            if (200..300).contains(&status) =>
+        {
+            return Err(error.into());
+        }
+        Err(_) => Value::Null,
+    };
     if (200..300).contains(&status) {
         return Ok(Ok((status, value)));
     }
@@ -331,22 +369,21 @@ fn request(
 fn refused(r: Refusal) -> Error {
     match (r.status, r.code.as_str()) {
         (409, "owned") => Error::ArcticNameOwned,
+        (409, "too_many") => Error::ArcticNameLimit,
+        (408 | 429 | 500..=599, _) => Error::ArcticRequestTransient(r.message),
         (401, _) => Error::Auth(r.message),
         _ => Error::Other(r.message),
     }
 }
 
-/// Authenticated account and sync requests share the same invalidation path. An old reply can
-/// only clear the session whose bearer the server rejected.
-fn bearer_request(
+/// An old reply can only clear the session whose bearer the server rejected.
+fn bearer_response(
     dirs: &DataDirs,
-    url: &str,
     base: &str,
     token: &str,
-    method: &str,
-    body: Option<Value>,
+    result: std::result::Result<(u16, Value), Refusal>,
 ) -> Result<std::result::Result<(u16, Value), Refusal>> {
-    match request(method, url, Some(token), body)? {
+    match result {
         Err(r) if r.status == 401 && r.code == "signed_out" => {
             invalidate(dirs, base, token);
             Err(Error::ArcticSignedOut)
@@ -409,20 +446,29 @@ fn check_bearer(
 
 impl AccountSession<'_> {
     fn request(&self, method: &str, path: &str, body: Option<Value>) -> Result<(u16, Value)> {
+        let response = self.response(method, path, body)?;
+        response.map_err(refused)
+    }
+
+    fn response(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<std::result::Result<(u16, Value), Refusal>> {
         {
             let overrides = held();
             self.generation.check()?;
             check_bearer(self.dirs, self.base, &self.token, &overrides)?;
         }
-        bearer_request(
-            self.dirs,
-            &format!("{}{path}", self.base),
-            self.base,
-            &self.token,
+        let result = request_with_timeout(
             method,
+            &format!("{}{path}", self.base),
+            Some(&self.token),
             body,
-        )?
-        .map_err(refused)
+            self.generation.remaining()?,
+        )?;
+        bearer_response(self.dirs, self.base, &self.token, result)
     }
 
     fn json(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value> {
@@ -796,7 +842,12 @@ impl AccountSession<'_> {
 
     pub fn remove_identity(&self, id: &str) -> Result<()> {
         let id = identity_id(id)?;
-        let (status, _) = self.request("DELETE", &format!("/v1/account/identities/{id}"), None)?;
+        let (status, _) = self
+            .response("DELETE", &format!("/v1/account/identities/{id}"), None)?
+            .map_err(|r| match r.status {
+                400 => Error::ArcticRemovalRefused,
+                _ => refused(r),
+            })?;
         if status != 204 {
             return Err(Error::Other(format!(
                 "The Arctic server returned {status}."
@@ -865,7 +916,13 @@ pub(crate) fn identity_session(
 ) -> Result<(String, u64)> {
     let id = identity_id(id)?;
     let url = format!("{base}/v1/account/identities/{id}/session");
-    let (_, answer) = bearer_request(dirs, &url, base, bearer, "POST", None)?.map_err(refused)?;
+    let (_, answer) = bearer_response(
+        dirs,
+        base,
+        bearer,
+        request("POST", &url, Some(bearer), None)?,
+    )?
+    .map_err(refused)?;
     match (answer["token"].as_str(), answer["expires"].as_u64()) {
         (Some(token), Some(expires)) => Ok((token.to_owned(), expires)),
         _ => Err(Error::Other("the server sent no session".into())),
@@ -1161,6 +1218,7 @@ impl SyncOwner {
         let mut stored = read(dirs, &overrides);
         self.check_account(&stored)?;
         self.record_settings(&mut stored, version, hash, original);
+        generation.check()?;
         save(dirs, stored, &overrides)
     }
 
@@ -1191,6 +1249,7 @@ impl SyncOwner {
         let mut stored = read(dirs, &overrides);
         self.check_account(&stored)?;
         change(self.entry(&mut stored));
+        generation.check()?;
         save(dirs, stored, &overrides)
     }
 
@@ -1273,14 +1332,15 @@ impl SyncSession {
     ) -> Result<std::result::Result<(u16, Value), Refusal>> {
         self.check(dirs, generation)?;
         let base = &self.owner.base;
-        bearer_request(
-            dirs,
-            &format!("{base}/v1/sync/{kind}"),
-            base,
-            &self.token,
+        let result = request_with_timeout(
             method,
+            &format!("{base}/v1/sync/{kind}"),
+            Some(&self.token),
             body,
-        )
+            generation.remaining()?,
+        );
+        generation.check()?;
+        bearer_response(dirs, base, &self.token, result?)
     }
 
     fn get(&self, dirs: &DataDirs, generation: &Generation, kind: &str) -> Result<(i64, Value)> {
@@ -1358,9 +1418,11 @@ impl SettingsDownload {
         let mut stored = read(dirs, &overrides);
         self.owner.check_account(&stored)?;
         let merged = with_synced_settings(local, &self.remote);
+        generation.check()?;
         if self.first_sync && merged != *local {
             backup_local_settings(dirs, local);
         }
+        generation.check()?;
         merged.save(dirs)?;
         self.owner.record_settings(
             &mut stored,
@@ -1504,10 +1566,12 @@ pub fn sync_all(
         Err(e @ Error::ArcticSignedOut) => return Err(e),
         other => without_account(other, None),
     };
+    generation.check()?;
     let elsewhere = match sync_instances(dirs, session, generation) {
         Err(e @ Error::ArcticSignedOut) => return Err(e),
         other => without_account(other, Vec::new()),
     };
+    generation.check()?;
     Ok(Synced {
         settings,
         elsewhere,
@@ -1635,6 +1699,44 @@ mod tests {
             }),
             Error::ArcticNameOwned
         ));
+    }
+
+    #[test]
+    fn name_limit_and_rate_limit_are_distinct() {
+        let refusal = |status| Refusal {
+            status,
+            code: "too_many".into(),
+            message: String::new(),
+            email: None,
+        };
+        assert!(matches!(refused(refusal(409)), Error::ArcticNameLimit));
+        assert!(matches!(
+            refused(refusal(429)),
+            Error::ArcticRequestTransient(_)
+        ));
+    }
+
+    #[test]
+    fn expired_sync_cannot_record_settings_or_instances() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let owner = SyncOwner::arctic("https://example.invalid", "owner");
+        let generation = Generation::default();
+        let expired = generation.before(Instant::now());
+        let local = Settings::default();
+
+        assert!(matches!(
+            owner.mark_settings(&dirs, &expired, 1, String::new(), &local),
+            Err(Error::ArcticRequestTransient(_))
+        ));
+        assert!(matches!(
+            owner.update_instances(&dirs, &expired, |_| panic!(
+                "expired sync recorded instances"
+            )),
+            Err(Error::ArcticRequestTransient(_))
+        ));
+        assert!(!path(&dirs).exists());
+        assert!(generation.check().is_ok());
     }
 
     #[test]

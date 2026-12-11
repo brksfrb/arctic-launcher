@@ -91,7 +91,7 @@ pub struct CapeGalleryUi {
     fetching: HashSet<String>,
     typed_at: Option<f64>,
     pub busy: bool,
-    wear_request: Option<(uuid::Uuid, String)>,
+    wear_request: Option<(uuid::Uuid, crate::ui::arctic_access::PlayerSession, String)>,
     share: Option<ShareDialog>,
     pub(super) review: Option<ReviewWatch>,
     now: f64,
@@ -136,16 +136,19 @@ impl CapeGalleryUi {
             .is_some_and(|r| r.phase == Phase::Checking)
     }
 
-    pub(super) fn wear_pending(&self) -> bool {
-        self.wear_request.is_some()
-    }
-
     pub(super) fn now_or_zero(&self) -> f64 {
         self.now
     }
 
-    pub(super) fn cancel_wear(&mut self) {
-        if self.wear_request.take().is_some() {
+    pub(super) fn preview(&self, owner: &super::PlayerSession) -> Option<&String> {
+        self.wear_request
+            .as_ref()
+            .and_then(|(_, key, preview)| (key == owner).then_some(preview))
+    }
+
+    pub(super) fn cancel_wear(&mut self, owner: &super::PlayerSession) {
+        if self.preview(owner).is_some() {
+            self.wear_request = None;
             self.busy = false;
         }
     }
@@ -294,8 +297,11 @@ impl ArcticApp {
         }
         let can_wear_arctic = self.arctic_state().is_some();
         let can_wear_gallery = can_wear_arctic
-            && (!self.skins.cape_gallery.busy || self.skins.cape_gallery.wear_pending());
-        let worn_hash = match &self.skins.trying.cape {
+            && (!self.skins.cape_gallery.busy
+                || self
+                    .active_player_session()
+                    .is_some_and(|owner| self.skins.cape_gallery.preview(&owner).is_some()));
+        let worn_hash = match self.trying_cape() {
             Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => worn_cape,
@@ -420,13 +426,12 @@ impl ArcticApp {
             self.set_arctic_cape(choice, key);
         }
         if let Some(item) = wear
-            && let Some(account) = self.accounts.active()
+            && let Some(owner) = self.active_player_session()
         {
             let key = format!("galcape:{}", item.texture);
-            self.skins.trying.cape = Some(Some(key));
             self.skins.cape_gallery.busy = true;
             let request = uuid::Uuid::new_v4();
-            self.skins.cape_gallery.wear_request = Some((request, account.id.clone()));
+            self.skins.cape_gallery.wear_request = Some((request, owner, key));
             self.tasks.cape_gallery_take(item, Some(request));
         }
         if blocked {
@@ -659,28 +664,25 @@ impl ArcticApp {
                 cg.insert_textures(textures);
             }
             Event::CapeGalleryTaken(request, result) => {
-                let wear = if let Some(request) = request {
+                let owner = if let Some(request) = request {
                     if !cg
                         .wear_request
                         .as_ref()
-                        .is_some_and(|(id, _)| *id == request)
+                        .is_some_and(|(id, _, _)| *id == request)
                     {
                         return;
                     }
-                    let current = cg.wear_request.take();
-                    self.skins.trying.cape = None;
-                    self.accounts
-                        .active()
-                        .is_some_and(|account| current.is_some_and(|(_, id)| id == account.id))
+                    cg.wear_request.take().map(|(_, owner, _)| owner)
                 } else {
-                    false
+                    None
                 };
                 cg.busy = false;
                 match result {
                     Ok((hash, png)) => {
                         cg.insert_textures(vec![(hash.clone(), png)]);
-                        if wear {
-                            self.set_arctic_cape(
+                        if let Some(owner) = owner {
+                            self.set_account_cape(
+                                &owner,
                                 Some(CapeChoice::Custom(Texture::Hash(hash.clone()))),
                                 Some(format!("galcape:{hash}")),
                             );

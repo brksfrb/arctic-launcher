@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use arctic_core::auth::Account;
 use eframe::egui::{self, RichText};
 
 use crate::app::{AddAccount, ArcticApp, Tab};
@@ -21,8 +22,43 @@ impl Request {
         self.expired_at(Instant::now())
     }
 
+    pub(crate) fn deadline(self) -> Instant {
+        self.0 + TIMEOUT
+    }
+
     fn expired_at(self, now: Instant) -> bool {
         now.saturating_duration_since(self.0) >= TIMEOUT
+    }
+}
+
+/// A player identity in the current launcher profile and Arctic login.
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct PlayerSession {
+    pub(crate) account_id: String,
+    arctic_id: Option<String>,
+    revision: u64,
+}
+
+impl crate::tasks::Tasks {
+    pub(crate) fn is_current_player_session(&self, session: &PlayerSession) -> bool {
+        self.arctic_generation.is_current() && session.revision == self.arctic_generation.revision()
+    }
+
+    pub(crate) fn player_session(&self, account: &Account) -> PlayerSession {
+        PlayerSession {
+            account_id: account.id.clone(),
+            arctic_id: account.arctic.clone(),
+            revision: self.arctic_generation.revision(),
+        }
+    }
+}
+
+impl ArcticApp {
+    pub(crate) fn active_player_session(&self) -> Option<PlayerSession> {
+        self.accounts
+            .active()
+            .filter(|a| a.on_arctic())
+            .map(|a| self.tasks.player_session(a))
     }
 }
 

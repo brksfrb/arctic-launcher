@@ -46,6 +46,7 @@
   "accounts.manage_names_in_launcher": "Gerencie os nomes da sua conta Arctic no iniciador.",
   "accounts.name_explained": "O nome com que você joga em servidores em modo offline. Você pode adicionar mais depois.",
   "accounts.name_taken_by_account": "Este nome já pertence a outra conta Arctic",
+  "accounts.name_limit": "A sua conta Arctic atingiu o limite de nomes.",
   "accounts.name_unavailable": "Nome indisponível. Você pode jogar como convidado.",
   "accounts.new_password_at_least_8": "Nova senha (pelo menos 8 caracteres)",
   "accounts.no_recovery_address": "Sem e-mail de recuperação",

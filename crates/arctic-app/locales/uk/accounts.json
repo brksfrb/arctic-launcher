@@ -46,6 +46,7 @@
   "accounts.manage_names_in_launcher": "Керуйте іменами облікового запису Arctic у лаунчері.",
   "accounts.name_explained": "Ім'я, під яким ти граєш на серверах в офлайн-режимі. Пізніше можна додати ще.",
   "accounts.name_taken_by_account": "Це ім’я належить іншому обліковому запису Arctic",
+  "accounts.name_limit": "Ваш обліковий запис Arctic досяг ліміту імен.",
   "accounts.name_unavailable": "Ім’я недоступне. Можна грати як гість.",
   "accounts.new_password_at_least_8": "Новий пароль (щонайменше 8 символів)",
   "accounts.no_recovery_address": "Немає e-mail для відновлення",

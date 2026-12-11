@@ -46,6 +46,7 @@
   "accounts.manage_names_in_launcher": "Arctic hesap adlarını başlatıcıdan yönet.",
   "accounts.name_explained": "Çevrimdışı mod sunucularında oynadığın ad. Sonra başka adlar da ekleyebilirsin.",
   "accounts.name_taken_by_account": "Bu ad başka bir Arctic hesabına ait",
+  "accounts.name_limit": "Arctic hesabınız ad sınırına ulaştı.",
   "accounts.name_unavailable": "Bu ad kullanılamıyor. Misafir olarak oynayabilirsin.",
   "accounts.new_password_at_least_8": "Yeni parola (en az 8 karakter)",
   "accounts.no_recovery_address": "Kurtarma e-postası yok",

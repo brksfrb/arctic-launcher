@@ -46,6 +46,7 @@
   "accounts.manage_names_in_launcher": "Gère les pseudos de ton compte Arctic dans le lanceur.",
   "accounts.name_explained": "Le pseudo avec lequel tu joues sur les serveurs en mode hors ligne. Tu pourras en ajouter d'autres plus tard.",
   "accounts.name_taken_by_account": "Ce nom appartient à un autre compte Arctic",
+  "accounts.name_limit": "Ton compte Arctic a atteint la limite de noms.",
   "accounts.name_unavailable": "Nom indisponible. Tu peux jouer en tant qu’invité.",
   "accounts.new_password_at_least_8": "Nouveau mot de passe (au moins 8 caractères)",
   "accounts.no_recovery_address": "Pas d'e-mail de récupération",

@@ -607,9 +607,8 @@ impl ArcticApp {
                 });
         });
         if let Some((id, name)) = picked
-            && let Some(account) = self.accounts.active().cloned()
+            && self.chat_send_screenshot(id, path.to_path_buf())
         {
-            self.tasks.chat_send_image(account, id, path.to_path_buf());
             self.toasts
                 .push(Kind::Info, tf!("settings.sending_to", name = name), "");
         }

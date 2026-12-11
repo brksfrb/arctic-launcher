@@ -229,20 +229,33 @@ impl Tasks {
         });
     }
 
-    pub fn chat_send(&self, account: Account, friend: String, text: String) {
+    pub fn chat_send(&self, account: Account, friend: String, request: Request, text: String) {
         self.run(move |t| {
+            let owner = t.player_session(&account);
             let result = t
-                .arctic_token(account)
-                .and_then(|(base, token)| friends::send(&base, &token, &friend, &text))
+                .check_chat_session()
+                .and_then(|()| t.arctic_token(account))
+                .and_then(|(base, token)| {
+                    t.check_chat_session()?;
+                    friends::send(&base, &token, &friend, &text)
+                })
                 .map_err(|e| e.to_string());
-            t.send(Event::ChatSent(result));
+            t.send(Event::ChatSent(owner, friend, request, result));
         });
+    }
+
+    fn check_chat_session(&self) -> Result<()> {
+        if self.arctic_generation.is_current() {
+            Ok(())
+        } else {
+            Err(arctic_core::Error::ArcticSignedOut)
+        }
     }
 
     /// Messages newer than `after`; `read_from` is the open chat (marked read).
     pub fn chat_poll(&self, account: Account, after: i64, read_from: Option<String>) {
         self.run(move |t| {
-            let key = (account.id.clone(), account.arctic.clone());
+            let key = t.player_session(&account);
             let result = t
                 .arctic_token(account)
                 .and_then(|(base, token)| {
@@ -263,16 +276,26 @@ const SEND_WIDTHS: [u32; 3] = [1280, 960, 720];
 
 impl Tasks {
     /// Shrink a screenshot, upload it and send it to a friend.
-    pub fn chat_send_image(&self, account: Account, friend: String, path: std::path::PathBuf) {
+    pub fn chat_send_image(
+        &self,
+        account: Account,
+        friend: String,
+        request: Request,
+        path: std::path::PathBuf,
+    ) {
         self.run(move |t| {
+            let owner = t.player_session(&account);
             let result = (|| {
+                t.check_chat_session()?;
                 let png = shrink_png(&path).map_err(arctic_core::Error::Other)?;
                 let (base, token) = t.arctic_token(account)?;
+                t.check_chat_session()?;
                 let id = friends::upload(&base, &token, &png)?;
+                t.check_chat_session()?;
                 friends::send_with(&base, &token, &friend, "", Some(&id))
             })()
             .map_err(|e| e.to_string());
-            t.send(Event::ChatSent(result));
+            t.send(Event::ChatSent(owner, friend, request, result));
         });
     }
 
