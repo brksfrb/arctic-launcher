@@ -196,12 +196,14 @@ pub enum Event {
     /// The Arctic look and catalog (account id, result).
     ArcticLook(
         crate::ui::arctic_access::PlayerSession,
+        crate::ui::arctic_access::LookOwner,
         crate::ui::arctic_access::Request,
         Outcome<crate::skin_tasks::LoadedArcticState>,
     ),
     /// The result of publishing a change to an account's look.
     ArcticLookSaved(
         crate::ui::arctic_access::PlayerSession,
+        crate::ui::arctic_access::LookOwner,
         Outcome<crate::skin_tasks::ArcticState>,
     ),
     /// Public capes and cosmetics, available without an account.

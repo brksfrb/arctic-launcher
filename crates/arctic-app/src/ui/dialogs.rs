@@ -234,13 +234,13 @@ impl ArcticApp {
                 && let Ok(account) = offline::guest(&name)
             {
                 self.add_account = AddAccount::Closed;
-                self.add_guest(account, false);
+                self.add_guest(account);
             }
         });
     }
 
     #[cfg(feature = "offline-accounts")]
-    pub(crate) fn add_guest(&mut self, account: arctic_core::auth::Account, add_to_arctic: bool) {
+    pub(crate) fn add_guest(&mut self, account: arctic_core::auth::Account) {
         if self.accounts.accounts.iter().any(|existing| {
             !existing.is_microsoft() && existing.uuid == account.uuid && existing.arctic.is_some()
         }) {
@@ -261,11 +261,17 @@ impl ArcticApp {
                 t!("accounts.guest_no_cosmetics_or_friends"),
             );
         }
-        self.accounts.upsert(account);
-        if add_to_arctic && let Some(local) = self.accounts.active.as_ref() {
-            self.accounts.arctic_removed.retain(|id| id != local);
-            self.arctic.retry_claim(local);
+        // The game can explicitly add a guest while an Arctic account is signed in.
+        if self.arctic.info.is_some()
+            && !self
+                .accounts
+                .accounts
+                .iter()
+                .any(|a| !a.is_microsoft() && a.uuid == account.uuid)
+        {
+            self.accounts.arctic_guest_only.push(account.id.clone());
         }
+        self.accounts.upsert(account);
         self.save_accounts();
     }
 

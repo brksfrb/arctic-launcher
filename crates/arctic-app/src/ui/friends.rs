@@ -21,7 +21,29 @@ use crate::{t, tf};
 /// invites and "the launcher is open").
 const REFRESH_OPEN: f64 = 20.0;
 const REFRESH_AWAY: f64 = 90.0;
+const REFRESH_BACKOFF: [f64; 4] = [5.0, 15.0, 30.0, REFRESH_AWAY];
 const DOT: f32 = 5.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_refresh_retries_in_the_background() {
+        let mut friends = FriendsUi {
+            refreshed_at: Some(0.0),
+            ..Default::default()
+        };
+        friends.finish_refresh(1.0, Err(String::new()));
+        assert!(!friends.refresh_due(5.9, false));
+        assert!(friends.refresh_due(6.0, false));
+        friends.loading = Some(Request::start());
+        assert!(!friends.refresh_due(6.0, false));
+        friends.finish_refresh(7.0, Err(String::new()));
+        assert!(!friends.refresh_due(21.9, false));
+        assert!(friends.refresh_due(22.0, false));
+    }
+}
 
 #[derive(Default)]
 pub struct FriendsUi {
@@ -33,6 +55,8 @@ pub struct FriendsUi {
     busy: bool,
     loading: Option<Request>,
     refreshed_at: Option<f64>,
+    refresh_failures: usize,
+    retry_at: Option<f64>,
     /// Invites already announced with a toast.
     seen_invites: HashSet<String>,
     settings_open: bool,
@@ -43,6 +67,33 @@ pub struct FriendsUi {
     #[cfg(feature = "offline-accounts")]
     recovery_code: Option<String>,
     restore_code: String,
+}
+
+impl FriendsUi {
+    fn finish_refresh(&mut self, now: f64, result: Outcome<FriendsView>) {
+        self.loading = None;
+        if result.is_err() {
+            self.retry_at = Some(now + REFRESH_BACKOFF[self.refresh_failures]);
+            self.refresh_failures = (self.refresh_failures + 1).min(REFRESH_BACKOFF.len() - 1);
+        } else {
+            self.retry_at = None;
+            self.refresh_failures = 0;
+        }
+        self.view = Some(result);
+    }
+
+    fn refresh_due(&self, now: f64, page_open: bool) -> bool {
+        let every = if page_open {
+            REFRESH_OPEN
+        } else {
+            REFRESH_AWAY
+        };
+        self.loading.is_none()
+            && self.retry_at.map_or_else(
+                || self.refreshed_at.is_none_or(|at| now - at >= every),
+                |at| now >= at,
+            )
+    }
 }
 
 impl ArcticApp {
@@ -64,19 +115,14 @@ impl ArcticApp {
             f.view = None;
             f.loading = None;
             f.refreshed_at = None;
+            f.retry_at = None;
+            f.refresh_failures = 0;
             f.seen_invites.clear();
         }
         if f.loading.is_some_and(Request::expired) {
-            f.loading = None;
-            f.view = Some(Err(t!("accounts.request_timed_out").to_owned()));
+            f.finish_refresh(now, Err(t!("accounts.request_timed_out").to_owned()));
         }
-        let every = if page_open {
-            REFRESH_OPEN
-        } else {
-            REFRESH_AWAY
-        };
-        let due = f.refreshed_at.is_none_or(|at| now - at >= every);
-        if due && f.loading.is_none() && !matches!(&f.view, Some(Err(_))) {
+        if f.refresh_due(now, page_open) {
             self.refresh_friends(now, account);
         }
     }
@@ -117,7 +163,7 @@ impl ArcticApp {
                 matches!(&self.friends.view, Some(Ok(_))),
             );
             let view = match &self.friends.view {
-                _ if state == Access::Loading => {
+                None if state == Access::Loading => {
                     self.arctic_access_notice(ui, state, t!("social.loading_friends"));
                     return;
                 }
@@ -125,7 +171,12 @@ impl ArcticApp {
                 Some(Err(e)) => {
                     let e = e.clone();
                     let message = tf!("social.friends_couldnt_be_loaded", e = e);
-                    if self.arctic_access_notice(ui, Access::Failed, &message) {
+                    if ui
+                        .add_enabled_ui(self.friends.loading.is_none(), |ui| {
+                            self.arctic_access_notice(ui, Access::Failed, &message)
+                        })
+                        .inner
+                    {
                         self.refresh_friends(ui.input(|input| input.time), account.clone());
                     }
                     if !account.is_microsoft() && e.contains("used by another") {
@@ -745,11 +796,15 @@ impl ArcticApp {
         }
     }
 
-    pub(crate) fn on_friends(&mut self, request: Option<Request>, result: Outcome<FriendsView>) {
-        if self.friends.loading != request {
+    pub(crate) fn on_friends(
+        &mut self,
+        request: Option<Request>,
+        result: Outcome<FriendsView>,
+        now: f64,
+    ) {
+        if self.friends.loading != request || request.is_some_and(Request::expired) {
             return;
         }
-        self.friends.loading = None;
         if let Ok((profile, _)) = &result {
             // The next game start tells the Arctic Client whether to say
             // which server it's on.
@@ -780,7 +835,7 @@ impl ArcticApp {
                 );
             }
         }
-        self.friends.view = Some(result);
+        self.friends.finish_refresh(now, result);
     }
 
     pub(crate) fn on_friend_done(&mut self, result: Outcome<String>) {

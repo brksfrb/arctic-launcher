@@ -94,6 +94,25 @@ struct OwnerSync {
     settings: SyncState,
     instances: SyncState,
     cloud_instances: Vec<CloudInstance>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pending_instances: Option<InstanceUpload>,
+}
+
+/// A PUT can commit even when we time out waiting for its reply.
+#[derive(Debug, Serialize, Deserialize)]
+struct InstanceUpload {
+    base: i64,
+    hash: String,
+    known: Vec<String>,
+}
+
+impl OwnerSync {
+    fn known_instances(&self, version: i64, data: &Value) -> &[String] {
+        self.pending_instances
+            .as_ref()
+            .filter(|put| version > put.base && put.hash == hash_of(data))
+            .map_or(&self.instances.known, |put| &put.known)
+    }
 }
 
 fn path(dirs: &DataDirs) -> PathBuf {
@@ -808,6 +827,12 @@ impl AccountSession<'_> {
             Some(json!({ "name": name.trim() })),
         )?;
         let identity = decode_identity(reply)?;
+        identity_id(&identity.id)?;
+        if identity.kind != "name" {
+            return Err(Error::Other(
+                "the server returned a different Arctic identity".into(),
+            ));
+        }
         self.remember_identity(&identity);
         Ok(identity)
     }
@@ -1452,6 +1477,8 @@ fn sync_settings(
             stored.settings_seed,
         )
     };
+    // On retry, a committed PUT will appear as a newer remote version. Use the same
+    // remote-wins rule as when a different PC changed the settings.
     let (version, remote) = session.get(dirs, generation, "settings")?;
     if version > 0 && !remote.is_object() {
         return Err(invalid_sync_reply());
@@ -1511,34 +1538,49 @@ fn sync_instances(
 ) -> Result<Vec<CloudInstance>> {
     let state = session.owner.load(dirs);
     let (version, remote) = session.get(dirs, generation, "instances")?;
+    // If the server has the payload of an unacknowledged PUT, recover the local
+    // instance IDs that went with it. Otherwise keep using the last confirmed IDs.
+    let previous_known = state.known_instances(version, &remote);
     let remote: Vec<CloudInstance> = match remote {
         Value::Null if version == 0 => Vec::new(),
         Value::Array(_) => serde_json::from_value(remote).map_err(|_| invalid_sync_reply())?,
         _ => return Err(invalid_sync_reply()),
     };
     let (local, unreadable) = local_instances(dirs, &session.owner)?;
-    let (merged, elsewhere) = merge_instances(&remote, &local, &state.instances.known, &unreadable);
-    let mut new_version = version;
-    if merged != remote || version == 0 {
-        let data = serde_json::to_value(&merged)?;
-        match session.put(dirs, generation, "instances", version, &data)? {
-            Some(v) => new_version = v,
-            None => {
-                log::info!("instance sync: another device synced first");
-                return Ok(state.cloud_instances);
-            }
-        }
-    }
+    let (merged, elsewhere) = merge_instances(&remote, &local, previous_known, &unreadable);
     let known: Vec<String> = local
         .iter()
         .map(|l| l.id.clone())
         .chain(unreadable.iter().cloned())
         .collect();
+    let mut new_version = version;
+    if merged != remote || version == 0 {
+        let data = serde_json::to_value(&merged)?;
+        session.owner.update_instances(dirs, generation, |owner| {
+            owner.pending_instances = Some(InstanceUpload {
+                base: version,
+                hash: hash_of(&data),
+                known: known.clone(),
+            });
+        })?;
+        match session.put(dirs, generation, "instances", version, &data)? {
+            Some(v) => new_version = v,
+            None => {
+                session.owner.update_instances(dirs, generation, |owner| {
+                    owner.pending_instances = state.pending_instances;
+                })?;
+                return Err(Error::ArcticRequestTransient(
+                    "the cloud instance list changed during sync".into(),
+                ));
+            }
+        }
+    }
     session.check(dirs, generation)?;
     session.owner.update_instances(dirs, generation, |owner| {
         owner.instances.version = new_version;
         owner.instances.known = known;
         owner.cloud_instances = elsewhere.clone();
+        owner.pending_instances = None;
     })?;
     Ok(elsewhere)
 }
@@ -1737,6 +1779,49 @@ mod tests {
         ));
         assert!(!path(&dirs).exists());
         assert!(generation.check().is_ok());
+    }
+
+    #[test]
+    fn a_committed_instance_put_with_a_lost_reply_is_reconciled_on_retry() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let owner = SyncOwner {
+            base: "https://example.invalid".into(),
+            id: "microsoft:fixture".into(),
+        };
+        let generation = Generation::default();
+        let uploaded = cloud("uploaded-here");
+        let elsewhere = cloud("other-device");
+        let before = serde_json::to_value([&elsewhere]).unwrap();
+        let after = serde_json::to_value([&elsewhere, &uploaded]).unwrap();
+        owner
+            .update_instances(&dirs, &generation, |state| {
+                state.pending_instances = Some(InstanceUpload {
+                    base: 4,
+                    hash: hash_of(&after),
+                    known: vec![uploaded.id.clone()],
+                });
+            })
+            .unwrap();
+        // The deadline prevents acknowledging the PUT locally. In the meantime
+        // the player deletes the newly uploaded instance on this PC.
+        let expired = generation.before(Instant::now());
+        assert!(
+            owner
+                .update_instances(&dirs, &expired, |state| {
+                    state.pending_instances = None;
+                })
+                .is_err()
+        );
+        let state = owner.load(&dirs);
+        assert!(state.known_instances(4, &before).is_empty());
+        assert!(state.known_instances(5, &before).is_empty());
+        let known = state.known_instances(5, &after);
+        let remote = [elsewhere.clone(), uploaded];
+        assert_eq!(
+            merge_instances(&remote, &[], known, &[]),
+            (vec![elsewhere.clone()], vec![elsewhere]),
+        );
     }
 
     #[test]

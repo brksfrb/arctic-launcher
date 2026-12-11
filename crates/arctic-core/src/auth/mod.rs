@@ -139,9 +139,9 @@ pub struct AccountStore {
     pub active: Option<String>,
     /// Accounts the player let a running game switch to for good ("Yes, always"), by local id.
     pub game_switch_ok: Vec<String>,
-    /// Local guest entries explicitly removed from an Arctic account.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub arctic_removed: Vec<String>,
+    /// Guest entries excluded from automatic Arctic claims.
+    #[serde(rename = "arctic_removed", skip_serializing_if = "Vec::is_empty")]
+    pub arctic_guest_only: Vec<String>,
 }
 
 fn readable_accounts<'de, D: serde::Deserializer<'de>>(
@@ -176,11 +176,19 @@ impl AccountStore {
         self.accounts.iter().find(|a| a.id == id)
     }
 
-    /// Add an account (or replace one with the same kind + UUID, e.g. after
-    /// re-login) and make it active.
+    /// Add an account (or replace the same identity, e.g. after re-login) and make it active.
     pub fn upsert(&mut self, account: Account) {
-        let same =
-            |a: &Account| a.uuid == account.uuid && a.is_microsoft() == account.is_microsoft();
+        let same = |a: &Account| {
+            if a.is_microsoft() != account.is_microsoft() {
+                return false;
+            }
+            match (&a.arctic, &account.arctic) {
+                _ if a.is_microsoft() => a.uuid == account.uuid,
+                (Some(a), Some(b)) => a == b,
+                (None, None) => a.uuid == account.uuid,
+                _ => false,
+            }
+        };
         let existing_id = self.accounts.iter().find(|a| same(a)).map(|a| a.id.clone());
         let account = match existing_id {
             Some(id) => Account { id, ..account },
@@ -220,7 +228,7 @@ impl AccountStore {
     pub fn remove(&mut self, id: &str) {
         self.accounts.retain(|a| a.id != id);
         self.game_switch_ok.retain(|i| i != id);
-        self.arctic_removed.retain(|local| local != id);
+        self.arctic_guest_only.retain(|local| local != id);
         if self.active.as_deref() == Some(id) {
             self.active = self.accounts.first().map(|a| a.id.clone());
         }
@@ -229,18 +237,34 @@ impl AccountStore {
     /// Keep a name on this PC after its removal from the account. It can still play as a
     /// guest, and automatic claims must leave it alone until the player adds it again.
     pub fn keep_removed_arctic_name(&mut self, identity: &str) -> bool {
-        let Some(local) = self
+        let Some(index) = self
             .accounts
-            .iter_mut()
-            .find(|a| !a.is_microsoft() && a.arctic.as_deref() == Some(identity))
+            .iter()
+            .position(|a| !a.is_microsoft() && a.arctic.as_deref() == Some(identity))
         else {
             return false;
         };
+        let local = &self.accounts[index];
+        if let Some(guest) = self
+            .accounts
+            .iter()
+            .find(|a| !a.is_microsoft() && a.arctic.is_none() && a.uuid == local.uuid)
+        {
+            let guest_id = guest.id.clone();
+            let id = local.id.clone();
+            let was_active = self.active.as_deref() == Some(&id);
+            self.remove(&id);
+            if was_active {
+                self.active = Some(guest_id);
+            }
+            return true;
+        }
+        let local = &mut self.accounts[index];
         local.arctic = None;
         local.guest = true;
         local.created_by_arctic = false;
-        if !self.arctic_removed.contains(&local.id) {
-            self.arctic_removed.push(local.id.clone());
+        if !self.arctic_guest_only.contains(&local.id) {
+            self.arctic_guest_only.push(local.id.clone());
         }
         true
     }
