@@ -1664,7 +1664,11 @@ fn sign_in_offline_with(base: &str, name: &str, key: &str, hint: Option<&str>) -
         if status == 403 && refusal.code == "in_account" {
             return Err(Error::ArcticNameOwned);
         }
-        return Err(Error::Other(server_error_text(status, refusal.error)));
+        let message = server_error_text(status, refusal.error);
+        return Err(match status {
+            408 | 429 | 500..=599 => Error::ArcticRequestTransient(message),
+            _ => Error::Other(message),
+        });
     }
     Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
 }

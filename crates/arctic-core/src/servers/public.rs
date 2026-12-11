@@ -122,10 +122,32 @@ pub fn submit(
     description: &str,
     tags: &[String],
 ) -> Result<Submitted> {
+    submit_before(
+        base,
+        token,
+        address,
+        name,
+        description,
+        tags,
+        std::time::Instant::now() + std::time::Duration::from_secs(25),
+    )
+}
+
+/// Submit within the caller's remaining time, including the response.
+pub fn submit_before(
+    base: &str,
+    token: &str,
+    address: &str,
+    name: &str,
+    description: &str,
+    tags: &[String],
+    deadline: std::time::Instant,
+) -> Result<Submitted> {
     let mut resp = agent()
         .post(&format!("{base}/v1/servers"))
         .header("Authorization", &format!("Bearer {token}"))
         .config()
+        .timeout_global(Some(crate::net::time_remaining(deadline)?))
         .http_status_as_error(false)
         .build()
         .send_json(
