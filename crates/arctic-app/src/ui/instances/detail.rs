@@ -64,8 +64,7 @@ impl ArcticApp {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let play = widgets::button(ui, p, Some(Icon::Play), t!("instances.play"), true);
                     if play.clicked() {
-                        self.settings.last_instance =
-                            (!instance.is_default()).then(|| id.to_owned());
+                        self.set_last_instance((!instance.is_default()).then(|| id.to_owned()));
                         let now = ui.input(|i| i.time);
                         self.set_tab(Tab::Play, now);
                         self.launch_selected();
@@ -709,7 +708,7 @@ impl ArcticApp {
         match instances::remove(&self.dirs, id) {
             Ok(()) => {
                 if self.settings.last_instance.as_deref() == Some(id) {
-                    self.settings.last_instance = None;
+                    self.set_last_instance(None);
                 }
                 self.inst.open = None;
                 self.inst.confirm_delete = false;

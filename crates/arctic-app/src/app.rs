@@ -481,6 +481,7 @@ impl ArcticApp {
         self.accounts = data.accounts;
         self.instance = data.instance;
         self.custom_instances = data.custom_instances;
+        self.warn_if_selected_instance_missing();
         self.faces = data.faces;
         self.network = crate::ui::NetworkUi {
             draft: data.proxy.clone(),
@@ -497,18 +498,21 @@ impl ArcticApp {
         self.theme_fade = None;
     }
 
-    /// Save settings now if they changed.
-    pub(crate) fn persist_settings(&mut self) {
+    /// Save settings now if they changed. Returns whether the settings are saved.
+    pub(crate) fn persist_settings(&mut self) -> bool {
         if self.settings != self.saved_settings {
-            match self.settings.save(&self.dirs) {
-                Ok(()) => self.saved_settings = self.settings.clone(),
-                Err(e) => self.toasts.push(
+            if let Err(e) = self.settings.save(&self.dirs) {
+                self.toasts.push(
                     Kind::Error,
                     t!("tasks.could_not_save_settings"),
                     e.to_string(),
-                ),
+                );
+                log::warn!("couldn't save settings: {e}");
+                return false;
             }
+            self.saved_settings = self.settings.clone();
         }
+        true
     }
 
     pub(crate) fn palette(&self) -> &'static Palette {
@@ -1265,6 +1269,9 @@ impl ArcticApp {
             Event::UpdateInstalled(result) => self.on_update_installed(result),
             // The update thread installed one while the launcher was open.
             Event::UpdateApplied(required) => self.update = UpdateState::Installed { required },
+            Event::RestartUpdateIfUnnoticed => {
+                self.restart_if_unnoticed(false);
+            }
             Event::ReleaseNotes(result) => self.on_release_notes(result),
         }
     }
@@ -1294,26 +1301,23 @@ impl ArcticApp {
         let UpdateState::Installing { info, .. } = &self.update else {
             return;
         };
-        if result.is_ok() {
-            crate::auto_update::mark_installed();
-            if (self.settings.auto_install_updates || info.required)
-                && crate::auto_update::restart_if_unnoticed(info.required)
-            {
-                return;
-            }
-        }
-        self.update = match result {
-            Ok(()) => UpdateState::Installed {
-                required: info.required,
-            },
-            Err(error) => {
-                log::warn!("update install failed: {error}");
-                UpdateState::Failed {
-                    error,
-                    retry: Some(info.clone()),
+        let required = info.required;
+        match result {
+            Ok(()) => {
+                crate::auto_update::mark_installed();
+                self.update = UpdateState::Installed { required };
+                if self.settings.auto_install_updates || required {
+                    self.restart_if_unnoticed(required);
                 }
             }
-        };
+            Err(error) => {
+                log::warn!("update install failed: {error}");
+                self.update = UpdateState::Failed {
+                    error,
+                    retry: Some(info.clone()),
+                };
+            }
+        }
     }
 
     /// Persist settings once the user stops dragging a control.
@@ -1398,9 +1402,7 @@ impl eframe::App for ArcticApp {
         ctx.request_repaint_after(WORLD_PURGE_EVERY.saturating_sub(self.world_purge_at.elapsed()));
         crate::auto_update::sync(
             self.settings.auto_install_updates,
-            self.settings.restart_hidden_for_updates,
             self.settings.update_channel,
-            self.runs.any_active(),
         );
         let playing = self.runs.any_active();
         if !playing {

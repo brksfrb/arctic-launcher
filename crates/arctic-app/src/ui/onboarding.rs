@@ -663,7 +663,7 @@ impl ArcticApp {
                 self.open_migrate();
             }
             FirstPlay::Vanilla => {
-                self.settings.last_instance = None;
+                self.set_last_instance(None);
                 self.set_tab(Tab::Play, now);
             }
             FirstPlay::Modded => {

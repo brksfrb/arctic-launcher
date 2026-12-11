@@ -555,6 +555,27 @@ mod tests {
     }
 
     #[test]
+    fn last_instance_changes_are_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path());
+        let saved = Settings::default();
+        let selected = Settings {
+            last_instance: Some("fabric-instance".into()),
+            ..saved.clone()
+        };
+
+        assert_ne!(selected, saved);
+        selected.save(&dirs).unwrap();
+        assert_eq!(Settings::load(&dirs).unwrap(), selected);
+
+        let mut cleared = selected.clone();
+        cleared.last_instance = None;
+        assert_ne!(cleared, selected);
+        cleared.save(&dirs).unwrap();
+        assert_eq!(Settings::load(&dirs).unwrap(), saved);
+    }
+
+    #[test]
     fn save_then_load() {
         let dir = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(dir.path());

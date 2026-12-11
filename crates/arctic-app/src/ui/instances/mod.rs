@@ -241,11 +241,24 @@ impl ArcticApp {
 
     /// Instance chosen on the Play tab (falls back to Vanilla).
     pub(crate) fn selected_instance(&self) -> &Instance {
-        self.settings
-            .last_instance
-            .as_deref()
-            .and_then(|id| self.custom_instances.iter().find(|i| i.id == id))
-            .unwrap_or(&self.instance)
+        resolve_selected_instance(
+            &self.instance,
+            &self.custom_instances,
+            self.settings.last_instance.as_deref(),
+        )
+    }
+
+    pub(crate) fn set_last_instance(&mut self, id: Option<String>) {
+        self.settings.last_instance = id;
+        self.persist_settings();
+    }
+
+    pub(crate) fn warn_if_selected_instance_missing(&self) {
+        if let Some(id) = &self.settings.last_instance
+            && std::ptr::eq(self.selected_instance(), &self.instance)
+        {
+            log::warn!("Last selected instance {id:?} is unavailable; Play will use Vanilla");
+        }
     }
 
     /// "Fabric 0.16.9 · Minecraft 1.21.4" / "Plays any release".
@@ -266,6 +279,7 @@ impl ArcticApp {
 
     pub(crate) fn reload_instances(&mut self) {
         self.custom_instances = instances::list_custom(&self.dirs).unwrap_or_default();
+        self.warn_if_selected_instance_missing();
     }
 
     pub(crate) fn instances_tab(&mut self, ui: &mut egui::Ui) {
@@ -714,10 +728,40 @@ impl ArcticApp {
     }
 }
 
+fn resolve_selected_instance<'a>(
+    default: &'a Instance,
+    custom: &'a [Instance],
+    selected: Option<&str>,
+) -> &'a Instance {
+    selected
+        .and_then(|id| custom.iter().find(|instance| instance.id == id))
+        .unwrap_or(default)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use arctic_core::mods::ProjectHit;
+
+    #[test]
+    fn stale_selection_falls_back_to_vanilla() {
+        let vanilla = Instance::vanilla_default();
+        let custom = [Instance {
+            id: "fabric-instance".into(),
+            loader: instances::Loader::Fabric {
+                version: "0.16.9".into(),
+            },
+            ..vanilla.clone()
+        }];
+        assert!(std::ptr::eq(
+            resolve_selected_instance(&vanilla, &custom, Some("missing")),
+            &vanilla,
+        ));
+        assert!(std::ptr::eq(
+            resolve_selected_instance(&vanilla, &custom, Some("fabric-instance")),
+            &custom[0],
+        ));
+    }
 
     fn hit(id: &str) -> ProjectHit {
         ProjectHit {

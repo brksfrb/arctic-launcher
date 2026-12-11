@@ -298,7 +298,7 @@ impl ArcticApp {
                 create = ui.button(t!("play.new_instance")).clicked();
             });
         if let Some(id) = pick {
-            self.settings.last_instance = (id != self.instance.id).then_some(id);
+            self.set_last_instance((id != self.instance.id).then_some(id));
         }
         if create {
             self.open_create_dialog();

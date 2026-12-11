@@ -158,7 +158,7 @@ impl ArcticApp {
         if yes {
             self.world_confirm = None;
             if let Some(instance) = world.select {
-                self.settings.last_instance = instance;
+                self.set_last_instance(instance);
                 let now = ctx.input(|i| i.time);
                 self.set_tab(crate::app::Tab::Play, now);
             }

@@ -242,6 +242,9 @@ impl ArcticApp {
     }
 
     pub(crate) fn restart_after_update(&mut self, ctx: &egui::Context) {
+        if !self.persist_settings() {
+            return;
+        }
         if let Err(e) = arctic_core::update::restart() {
             // Keep the required flag so Play stays blocked on the old binary.
             self.toasts.push(

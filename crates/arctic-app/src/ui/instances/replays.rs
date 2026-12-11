@@ -224,8 +224,7 @@ impl ArcticApp {
                     let _ = open::that_detached(dir);
                 }
                 if widgets::button(ui, p, Some(Icon::Play), t!("instances.watch"), true).clicked() {
-                    self.settings.last_instance =
-                        (!instance.is_default()).then(|| instance.id.clone());
+                    self.set_last_instance((!instance.is_default()).then(|| instance.id.clone()));
                     let now = ui.input(|i| i.time);
                     self.set_tab(Tab::Play, now);
                     self.launch_into(QuickPlay::Replay(replay.path.clone()));

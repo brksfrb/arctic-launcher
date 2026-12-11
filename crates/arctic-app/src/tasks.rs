@@ -103,6 +103,7 @@ pub enum Event {
     UpdateInstalled(Outcome<()>),
     /// The background updater installed a new version (`true`: a required one).
     UpdateApplied(bool),
+    RestartUpdateIfUnnoticed,
     /// What's new since the version that ran before an update.
     ReleaseNotes(Outcome<update::ReleaseNotes>),
     /// Minecraft versions a loader supports.

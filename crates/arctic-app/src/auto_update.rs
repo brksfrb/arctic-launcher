@@ -21,19 +21,13 @@ const RECHECK: Duration = Duration::from_secs(6 * 60 * 60);
 /// Mirrors of the app's state for the update thread (the app refreshes them every frame).
 static AUTO_INSTALL: AtomicBool = AtomicBool::new(true);
 static BETA: AtomicBool = AtomicBool::new(false);
-/// A game (or a launch getting ready) is running: no restarting under it.
-static BUSY: AtomicBool = AtomicBool::new(false);
 /// A newer version is already swapped in; only a restart is left.
 static INSTALLED: AtomicBool = AtomicBool::new(false);
-/// The player lets a launcher in the tray restart itself into an installed update.
-static RESTART_HIDDEN: AtomicBool = AtomicBool::new(false);
 
 /// Every frame: what the update thread needs to know.
-pub fn sync(auto_install: bool, restart_hidden: bool, channel: UpdateChannel, busy: bool) {
+pub fn sync(auto_install: bool, channel: UpdateChannel) {
     AUTO_INSTALL.store(auto_install, Ordering::Relaxed);
-    RESTART_HIDDEN.store(restart_hidden, Ordering::Relaxed);
     BETA.store(channel == UpdateChannel::Beta, Ordering::Relaxed);
-    BUSY.store(busy, Ordering::Relaxed);
 }
 
 /// The new version is in place (by the app or the thread).
@@ -41,27 +35,26 @@ pub fn mark_installed() {
     INSTALLED.store(true, Ordering::Relaxed);
 }
 
-/// Restart into the new version now, if nobody would notice: hidden in the tray, nothing running,
-/// and the player allows it (or the update is required, `force`). Otherwise the new version is
-/// used the next time the launcher is opened, or from the banner's "Restart now".
-/// Returns whether the restart was started (the old launcher then closes).
-pub fn restart_if_unnoticed(force: bool) -> bool {
-    if !crate::window::hidden()
-        || BUSY.load(Ordering::Relaxed)
-        || !(force || RESTART_HIDDEN.load(Ordering::Relaxed))
-    {
-        return false;
-    }
-    match update::restart_with(&["--hidden"]) {
-        Ok(()) => {
-            log::info!("restarting into the installed update (hidden)");
-            crate::tray::set_quitting();
-            crate::window::close();
-            true
+impl crate::app::ArcticApp {
+    /// A hidden, idle launcher can switch to an installed update with the player's permission.
+    pub(crate) fn restart_if_unnoticed(&mut self, force: bool) {
+        if !crate::window::hidden()
+            || crate::tray::quitting()
+            || self.runs.any_active()
+            || !(force || self.settings.restart_hidden_for_updates)
+        {
+            return;
         }
-        Err(e) => {
-            log::warn!("couldn't restart into the update: {e}");
-            false
+        if !self.persist_settings() {
+            return;
+        }
+        match update::restart_with(&["--hidden"]) {
+            Ok(()) => {
+                log::info!("restarting into the installed update (hidden)");
+                crate::tray::set_quitting();
+                crate::window::close();
+            }
+            Err(e) => log::warn!("couldn't restart into the update: {e}"),
         }
     }
 }
@@ -79,8 +72,9 @@ pub fn spawn(dirs: DataDirs, tasks: Tasks) {
                 if AUTO_INSTALL.load(Ordering::Relaxed) && !INSTALLED.load(Ordering::Relaxed) {
                     check_and_install(&dirs, &tasks);
                 }
-                if INSTALLED.load(Ordering::Relaxed) && restart_if_unnoticed(false) {
-                    return;
+                if INSTALLED.load(Ordering::Relaxed) {
+                    // The app can flush its current settings before restarting.
+                    tasks.send(Event::RestartUpdateIfUnnoticed);
                 }
             }
         });
