@@ -89,7 +89,7 @@ final class BadgeTest {
         Minecraft mc = Minecraft.getInstance();
         mc.getSingleplayerServer().setUsesAuthentication(false);
         //#if MC >= 26.2
-        mc.getSingleplayerServer().publishServer(net.minecraft.server.MinecraftServer.MultiplayerScope.LAN, net.minecraft.world.level.GameType.CREATIVE, true, port);
+        mc.getSingleplayerServer().publishServer(net.minecraft.server.MinecraftServer.MultiplayerScope.LAN, true, port);
         //#else
         mc.getSingleplayerServer().publishServer(net.minecraft.world.level.GameType.CREATIVE, true, port);
         //#endif

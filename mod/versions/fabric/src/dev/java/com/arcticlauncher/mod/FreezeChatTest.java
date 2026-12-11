@@ -76,7 +76,7 @@ final class FreezeChatTest {
 		//#endif
 	}
 
-	private static void add(String text) { chat().addMessage(Compat.literal(text)); }
+	private static void add(String text) { chat().addClientSystemMessage(Compat.literal(text)); }
 
 	private static void flood(Minecraft mc) {
 		Random r = new Random(1);

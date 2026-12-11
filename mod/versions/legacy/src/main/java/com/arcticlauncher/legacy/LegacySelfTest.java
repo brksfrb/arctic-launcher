@@ -43,6 +43,10 @@ final class LegacySelfTest {
 			LegacyChatHistoryProof.start();
 			return;
 		}
+		if ("persistent-chat-replay".equals(System.getProperty("arctic.selftest"))) {
+			LegacyPersistentChatReplayProof.start();
+			return;
+		}
 		if ("persistent-chat".equals(System.getProperty("arctic.selftest"))) {
 			LegacyPersistentChatProof.start();
 			return;

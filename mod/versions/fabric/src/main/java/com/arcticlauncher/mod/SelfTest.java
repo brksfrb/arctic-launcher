@@ -62,6 +62,10 @@ final class SelfTest {
 			ChatHistoryProof.start();
 			return;
 		}
+		if ("persistent-chat-replay".equals(System.getProperty("arctic.selftest"))) {
+			PersistentChatReplayProof.start();
+			return;
+		}
 		if ("persistent-chat".equals(System.getProperty("arctic.selftest"))) {
 			PersistentChatProof.start();
 			return;
