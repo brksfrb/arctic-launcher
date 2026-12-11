@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn stalled_requests_expire_at_twenty_five_seconds() {
         let start = Instant::now();
-        let request = Request(start);
+        let request = Request(start, 0);
         assert!(!request.expired_at(start + TIMEOUT - Duration::from_millis(1)));
         assert!(request.expired_at(start + TIMEOUT));
     }
