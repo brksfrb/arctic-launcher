@@ -12,6 +12,7 @@ use crate::art::icons::Icon;
 use crate::server_tasks::SubmitForm;
 use crate::tasks::Outcome;
 use crate::toasts::Kind;
+use crate::ui::arctic_access::{Access as AccountAccess, PlayerSession, Request};
 use crate::widgets;
 use crate::{t, tf};
 
@@ -79,7 +80,7 @@ impl Sort {
 struct ListForm {
     fields: SubmitForm,
     tags: String,
-    busy: bool,
+    pending: Option<(PlayerSession, Request)>,
     /// What the last step said (error or state).
     message: Option<(bool, String)>,
 }
@@ -443,10 +444,34 @@ impl ArcticApp {
         ui.add_space(4.0);
         ui.label(RichText::new(t!(ABUSE)).small().color(p.muted));
         ui.add_space(10.0);
-        let account = self.accounts.active().cloned();
+        let Some(key) = self.active_player_session() else {
+            self.arctic_access_notice(
+                ui,
+                AccountAccess::Guest,
+                t!("instances.sign_in_to_list_your_server"),
+            );
+            if !matches!(self.add_account, crate::app::AddAccount::Closed)
+                || self.tab == crate::app::Tab::Accounts
+            {
+                self.discover.open = false;
+            }
+            return;
+        };
         let Some(form) = self.discover.form.as_mut() else {
             return;
         };
+        if let Some((owner, request)) = &form.pending {
+            if owner != &key {
+                form.pending = None;
+            } else if request.expired() {
+                form.pending = None;
+                form.message = Some((true, t!("accounts.request_timed_out").into()));
+            } else {
+                ui.ctx().request_repaint_after(
+                    request.deadline().saturating_duration_since(std::time::Instant::now()),
+                );
+            }
+        }
         egui::Grid::new("list_form")
             .num_columns(2)
             .spacing(vec2(12.0, 8.0))
@@ -482,39 +507,38 @@ impl ArcticApp {
                 ui.end_row();
             });
         ui.add_space(8.0);
-        crate::widgets::row(ui, |ui| {
-            let ready = !form.busy
-                && !form.fields.address.trim().is_empty()
-                && !form.fields.name.trim().is_empty();
-            let submit = ui
-                .add_enabled_ui(ready, |ui| {
-                    widgets::button(ui, p, None, t!("instances.submit_for_review"), true)
-                })
+        let ready = form.pending.is_none()
+            && !form.fields.address.trim().is_empty()
+            && !form.fields.name.trim().is_empty();
+        let failed = form.message.as_ref().is_some_and(|(error, _)| *error);
+        let label = if failed {
+            t!("common.retry")
+        } else {
+            t!("instances.submit_for_review")
+        };
+        let submit = crate::widgets::row(ui, |ui| {
+            let clicked = ui
+                .add_enabled_ui(ready, |ui| widgets::button(ui, p, None, label, true))
                 .inner
                 .clicked();
-            if form.busy {
+            if form.pending.is_some() {
                 ui.spinner();
             }
-            if submit {
-                match account.clone() {
-                    Some(account) => {
-                        form.fields.tags = form
-                            .tags
-                            .split(',')
-                            .map(|t| t.trim().to_owned())
-                            .filter(|t| !t.is_empty())
-                            .take(MAX_TAGS)
-                            .collect();
-                        form.busy = true;
-                        form.message = None;
-                        self.tasks.public_submit(account, form.fields.clone());
-                    }
-                    None => {
-                        form.message = Some((true, t!("instances.add_an_account_first").into()))
-                    }
-                }
-            }
-        });
+            clicked
+        }).inner;
+        if submit && let Some(account) = self.accounts.active().cloned() {
+            form.fields.tags = form
+                .tags
+                .split(',')
+                .map(|t| t.trim().to_owned())
+                .filter(|t| !t.is_empty())
+                .take(MAX_TAGS)
+                .collect();
+            let request = Request::start();
+            form.pending = Some((key, request));
+            form.message = None;
+            self.tasks.public_submit(account, request, form.fields.clone());
+        }
         if let Some((is_error, text)) = &form.message {
             ui.add_space(6.0);
             ui.label(RichText::new(text).color(if *is_error { p.error } else { p.accent }));
@@ -545,11 +569,22 @@ impl ArcticApp {
         set_server_icon(ctx, &mut self.discover.icons, "discover", &address, png);
     }
 
-    pub(crate) fn on_server_submitted(&mut self, result: Outcome<Submitted>) {
+    pub(crate) fn on_server_submitted(
+        &mut self,
+        owner: PlayerSession,
+        request: Request,
+        result: Outcome<Submitted>,
+    ) {
+        if request.expired() || self.active_player_session().as_ref() != Some(&owner) {
+            return;
+        }
         let Some(form) = self.discover.form.as_mut() else {
             return;
         };
-        form.busy = false;
+        if form.pending.as_ref() != Some(&(owner, request)) {
+            return;
+        }
+        form.pending = None;
         form.message = Some(match result {
             Ok(_) => (
                 false,

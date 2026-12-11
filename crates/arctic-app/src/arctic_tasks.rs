@@ -24,7 +24,7 @@ pub enum ArcticEvent {
     Changed(Outcome<&'static str>),
     Totp(Outcome<TotpSetup>),
     Synced(SyncOwner, Request, Box<Outcome<Synced>>),
-    IdentityRemoved(String, Outcome<()>),
+    IdentityRemoved(String, arctic_core::Result<()>),
     /// One of the account's instances was installed here: its name and the mods left out.
     CloudInstalled(Outcome<(String, Vec<String>)>),
     SignedOut {
@@ -142,7 +142,8 @@ impl Tasks {
 
     pub fn arctic_remove_identity(&self, id: String) {
         self.run_arctic(move |t| {
-            let result = t.with_arctic_session(|session| session.remove_identity(&id));
+            let result = account::account_session(t.dirs(), &cosmetics::base_url(), &t.arctic_generation)
+                .and_then(|session| session.remove_identity(&id));
             t.arctic(ArcticEvent::IdentityRemoved(id, result));
         });
     }
@@ -245,7 +246,8 @@ impl Tasks {
                         "the active sync account changed".into(),
                     ));
                 }
-                account::sync_all(t.dirs(), &session, &t.sync_generation, &settings)
+                let generation = t.sync_generation.before(request.deadline());
+                account::sync_all(t.dirs(), &session, &generation, &settings)
             })()
             .map_err(|e| e.to_string());
             t.send(Event::Arctic(

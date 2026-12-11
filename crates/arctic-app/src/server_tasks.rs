@@ -7,6 +7,7 @@ use arctic_core::proxy::ProxySettings;
 use arctic_core::servers;
 
 use crate::tasks::{Event, Tasks};
+use crate::ui::arctic_access::Request;
 
 impl Tasks {
     /// `request` tells answers for an older refresh (another instance) apart.
@@ -64,23 +65,36 @@ impl Tasks {
     }
 
     /// Submit the player's own server. It waits for a moderator.
-    pub fn public_submit(&self, account: arctic_core::auth::Account, form: SubmitForm) {
+    pub fn public_submit(&self, account: arctic_core::auth::Account, request: Request, form: SubmitForm) {
+        if !account.on_arctic() {
+            return;
+        }
         self.run(move |t| {
+            if request.expired() || !t.arctic_generation.is_current() {
+                return;
+            }
+            let key = t.player_session(&account);
             let result = (|| {
                 let account = t.fresh_account(account)?;
                 let base = arctic_core::cosmetics::base_url();
                 let token = arctic_core::cosmetics::token_for(t.dirs(), &base, &account)?;
-                servers::public::submit(
+                if request.expired() || !t.arctic_generation.is_current() {
+                    return Err(arctic_core::Error::Other(
+                        crate::t!("accounts.request_timed_out").into(),
+                    ));
+                }
+                servers::public::submit_before(
                     &base,
                     &token,
                     &form.address,
                     &form.name,
                     &form.description,
                     &form.tags,
+                    request.deadline(),
                 )
             })()
             .map_err(|e| e.to_string());
-            t.send(Event::ServerSubmitted(result));
+            t.send(Event::ServerSubmitted(key, request, result));
         });
     }
 }

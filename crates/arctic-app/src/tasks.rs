@@ -297,12 +297,17 @@ pub enum Event {
         crate::ui::arctic_access::Request,
         Outcome<Vec<arctic_core::friends::Message>>,
     ),
-    ChatSent(Outcome<arctic_core::friends::Message>),
+    ChatSent(
+        crate::ui::arctic_access::PlayerSession,
+        String,
+        crate::ui::arctic_access::Request,
+        Outcome<arctic_core::friends::Message>,
+    ),
     /// (attachment id, PNG)
     ChatImage(String, Outcome<Vec<u8>>),
     /// (polled after this id, new messages)
     ChatNew(
-        (String, Option<String>),
+        crate::ui::arctic_access::PlayerSession,
         i64,
         Outcome<Vec<arctic_core::friends::Message>>,
     ),
@@ -311,7 +316,11 @@ pub enum Event {
     RecoveryCode(Outcome<String>),
     PublicServerIcon(String, Vec<u8>),
     PublicServers(Outcome<Vec<arctic_core::servers::public::PublicServer>>),
-    ServerSubmitted(Outcome<arctic_core::servers::public::Submitted>),
+    ServerSubmitted(
+        crate::ui::arctic_access::PlayerSession,
+        crate::ui::arctic_access::Request,
+        Outcome<arctic_core::servers::public::Submitted>,
+    ),
     /// A Bedrock tab job (see `bedrock_tasks`).
     Bedrock(crate::bedrock_tasks::BedrockEvent),
     Screenshots(Vec<arctic_core::screenshots::Shot>),
