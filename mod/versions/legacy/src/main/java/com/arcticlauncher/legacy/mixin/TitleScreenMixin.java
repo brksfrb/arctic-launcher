@@ -1,6 +1,7 @@
 package com.arcticlauncher.legacy.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.feature.TitlePanorama;
 import com.arcticlauncher.client.gfx.Backdrop;
 import com.arcticlauncher.client.menu.TitleBranding;
 import com.arcticlauncher.legacy.LegacyHooks;
@@ -20,8 +21,9 @@ abstract class TitleScreenMixin extends Screen {
 	@Inject(method = "renderBackground", at = @At("HEAD"), cancellable = true)
 	private void arctic$background(int mx, int my, float delta, CallbackInfo ci) {
 		// Let the game's spinning cube draw once the Arctic textures are ready.
-		if (ArcticClient.restyles() && !com.arcticlauncher.client.feature.TitlePanorama.showing()) {
-			Backdrop.render(LegacyHooks.gfx(), ArcticClient.style()); ci.cancel();
+		if (TitlePanorama.background() == TitlePanorama.Background.BACKDROP) {
+			Backdrop.render(LegacyHooks.gfx(), ArcticClient.style());
+			ci.cancel();
 		}
 	}
 

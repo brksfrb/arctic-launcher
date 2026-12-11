@@ -39,6 +39,33 @@ class TitlePanoramaTest {
 	}
 
 	@Test
+	void enabledPanoramaUsesTheBackdropUntilTexturesAreReady() {
+		boolean[] uploaded = {false};
+		int[] requests = {0};
+		TitlePanorama.Textures textures = new TitlePanorama.Textures() {
+			@Override
+			public boolean ready(File folder, int generation) {
+				requests[0]++;
+				return uploaded[0];
+			}
+
+			@Override
+			public boolean failed(int generation) {
+				return false;
+			}
+		};
+
+		assertEquals(TitlePanorama.Background.VANILLA, TitlePanorama.background(textures, false, null));
+		assertEquals(0, requests[0]);
+		assertEquals(TitlePanorama.Background.BACKDROP, TitlePanorama.background(null, true, null));
+		assertEquals(TitlePanorama.Background.BACKDROP, TitlePanorama.background(textures, true, null));
+		assertEquals(1, requests[0]);
+
+		uploaded[0] = true;
+		assertEquals(TitlePanorama.Background.PANORAMA, TitlePanorama.background(textures, true, null));
+	}
+
+	@Test
 	void vanillaFaceIdsAreRecognised() {
 		for (int i = 0; i < 6; i++) {
 			assertEquals(i, TitlePanorama.vanillaFace("minecraft", "textures/gui/title/background/panorama_" + i + ".png"));

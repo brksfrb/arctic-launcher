@@ -29,13 +29,18 @@ public final class TitlePanorama {
 	public interface Textures {
 		/**
 		 * Starts loading the faces for {@code generation}; true once they can be drawn. A null folder
-		 * uses the bundled faces. Called each frame on the render thread.
+		 * uses the bundled faces. Called at client init and on the render thread.
 		 */
 		boolean ready(File folder, int generation);
 		boolean failed(int generation);
 	}
 
+	public enum Background {
+		VANILLA, BACKDROP, PANORAMA
+	}
+
 	private static Textures textures;
+	private static Background currentBackground = Background.BACKDROP;
 	/** The launcher's bridge (null when the game wasn't started from Arctic Launcher). */
 	private static String bridgeUrl;
 	private static String bridgeSecret;
@@ -51,6 +56,8 @@ public final class TitlePanorama {
 	/** Called once by the version's code. */
 	public static void install(Textures t) {
 		textures = t;
+		// Decode during startup and let the texture backend queue registration on the render thread.
+		background();
 	}
 
 	/** Where the launcher listens (from the session file). */
@@ -146,6 +153,7 @@ public final class TitlePanorama {
 
 	private static void choiceChanged() {
 		generation++;
+		currentBackground = Background.BACKDROP;
 		textureFolder = null;
 		captureFailed = false;
 		checkedPath = null;
@@ -161,35 +169,44 @@ public final class TitlePanorama {
 		return path;
 	}
 
-	/**
-	 * Whether Arctic's panorama textures are ready to render. Starts loading them when needed.
-	 */
+	/** Selects the title background and starts loading the current choice if needed. */
+	public static Background background() {
+		currentBackground = background(textures, ArcticClient.restyles(), chosen());
+		return currentBackground;
+	}
+
+	/** The decision made before drawing the cube, shared by all of its texture binds. */
 	public static boolean showing() {
-		Textures t = textures;
-		if (t == null || ArcticClient.config() == null) {
-			return false;
+		return currentBackground == Background.PANORAMA;
+	}
+
+	static Background background(Textures t, boolean restyles, File selected) {
+		if (!restyles && selected == null) {
+			return Background.VANILLA;
 		}
-		File folder = chosen();
+		if (t == null) {
+			return Background.BACKDROP;
+		}
+		File folder = selected;
 		if (folder != null && (captureFailed || !present(folder))) {
 			folder = null;
-		}
-		if (folder == null && !ArcticClient.restyles()) {
-			return false;
 		}
 		if (!Objects.equals(folder, textureFolder)) {
 			textureFolder = folder;
 			generation++;
 		}
 		if (t.ready(folder, generation)) {
-			return true;
+			return Background.PANORAMA;
 		}
 		if (folder != null && t.failed(generation)) {
 			captureFailed = true;
 			textureFolder = null;
 			generation++;
-			return ArcticClient.restyles() && t.ready(null, generation);
+			if (t.ready(null, generation)) {
+				return Background.PANORAMA;
+			}
 		}
-		return false;
+		return Background.BACKDROP;
 	}
 
 	/** The six faces are there (checked at most every couple of seconds). */
