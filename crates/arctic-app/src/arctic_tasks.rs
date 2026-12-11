@@ -23,7 +23,7 @@ pub enum ArcticEvent {
     #[cfg(feature = "offline-accounts")]
     NameClaimed(String, arctic_core::Result<account::Identity>),
     /// A change to the account went through (the text to show) or didn't.
-    Changed(Outcome<&'static str>),
+    Changed(Outcome<&'static str>, Option<bool>),
     Totp(Outcome<TotpSetup>),
     Synced(SyncOwner, Request, Box<arctic_core::Result<Synced>>),
     IdentityRemoved(String, arctic_core::Result<()>),
@@ -183,6 +183,10 @@ impl Tasks {
 
     pub fn arctic_change(&self, change: AccountChange) {
         self.run_arctic(move |t| {
+            let shared_look = match &change {
+                AccountChange::SharedLook { on, .. } => Some(*on),
+                _ => None,
+            };
             let result = t.with_arctic_session(|session| match change {
                 AccountChange::Password { old, new } => session
                     .change_password(&old, &new)
@@ -215,7 +219,7 @@ impl Tasks {
                     .sign_out_others()
                     .map(|()| crate::t!("accounts.signed_out_everywhere_else")),
             });
-            t.arctic(ArcticEvent::Changed(result));
+            t.arctic(ArcticEvent::Changed(result, shared_look));
         });
     }
 

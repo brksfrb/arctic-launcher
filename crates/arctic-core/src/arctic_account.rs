@@ -96,6 +96,8 @@ struct OwnerSync {
     cloud_instances: Vec<CloudInstance>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pending_settings: Option<SettingsUpload>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    earlier_settings_uploads: Vec<SettingsUpload>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pending_instances: Option<InstanceUpload>,
 }
@@ -125,9 +127,36 @@ struct InstanceUpload {
 
 impl OwnerSync {
     fn own_settings_upload(&self, version: i64, data: &Value) -> Option<&SettingsUpload> {
-        self.pending_settings
-            .as_ref()
-            .filter(|put| version > put.base && put.hash == hash_of(data))
+        let hash = hash_of(data);
+        self.settings_uploads()
+            .find(|put| version > put.base && put.hash == hash)
+    }
+
+    fn settings_uploads(&self) -> impl Iterator<Item = &SettingsUpload> {
+        self.earlier_settings_uploads
+            .iter()
+            .chain(self.pending_settings.iter())
+    }
+
+    fn track_settings_upload(&mut self, upload: SettingsUpload) {
+        if self
+            .settings_uploads()
+            .any(|put| put.base == upload.base && put.hash == upload.hash)
+        {
+            return;
+        }
+        let base = upload.base;
+        self.earlier_settings_uploads.retain(|put| put.base == base);
+        if let Some(previous) = self.pending_settings.replace(upload)
+            && previous.base == base
+        {
+            self.earlier_settings_uploads.push(previous);
+        }
+    }
+
+    fn clear_settings_uploads(&mut self) {
+        self.pending_settings = None;
+        self.earlier_settings_uploads.clear();
     }
 
     fn known_instances(&self, version: i64, data: &Value) -> &[String] {
@@ -1289,7 +1318,7 @@ impl SyncOwner {
         let owner = self.entry(stored);
         owner.settings.version = version;
         owner.settings.hash = hash;
-        owner.pending_settings = None;
+        owner.clear_settings_uploads();
         stored.settings_owner = Some(self.clone());
     }
 
@@ -1535,10 +1564,14 @@ fn sync_settings(
     generation: &Generation,
     local: &Settings,
 ) -> Result<Option<SettingsDownload>> {
-    let remote = session.get(dirs, generation, "settings")?;
-    reconcile_settings(dirs, session, generation, local, remote, |version, data| {
-        session.put(dirs, generation, "settings", version, data)
-    })
+    reconcile_settings(
+        dirs,
+        session,
+        generation,
+        local,
+        || session.get(dirs, generation, "settings"),
+        |version, data| session.put(dirs, generation, "settings", version, data),
+    )
 }
 
 fn reconcile_settings(
@@ -1546,9 +1579,34 @@ fn reconcile_settings(
     session: &SyncSession,
     generation: &Generation,
     local: &Settings,
+    mut get: impl FnMut() -> Result<(i64, Value)>,
+    mut put: impl FnMut(i64, &Value) -> Result<Option<i64>>,
+) -> Result<Option<SettingsDownload>> {
+    // A timed-out PUT can commit between our GET and PUT. Read the winner and
+    // compare it with the unresolved uploads before treating it as a remote edit.
+    for _ in 0..2 {
+        match sync_settings_version(dirs, session, generation, local, get()?, &mut put)? {
+            SettingsSync::Done(download) => return Ok(download),
+            SettingsSync::Stale => {}
+        }
+    }
+    log::info!("settings sync: the cloud version changed during both attempts");
+    Ok(None)
+}
+
+enum SettingsSync {
+    Done(Option<SettingsDownload>),
+    Stale,
+}
+
+fn sync_settings_version(
+    dirs: &DataDirs,
+    session: &SyncSession,
+    generation: &Generation,
+    local: &Settings,
     (version, remote): (i64, Value),
     put: impl FnOnce(i64, &Value) -> Result<Option<i64>>,
-) -> Result<Option<SettingsDownload>> {
+) -> Result<SettingsSync> {
     let (mut owner, previous_owner, seed) = {
         let _held = held();
         let mut stored = load(dirs);
@@ -1562,11 +1620,12 @@ fn reconcile_settings(
         return Err(invalid_sync_reply());
     }
     let same_owner = previous_owner.as_ref() == Some(&session.owner);
+    let first_sync = owner.settings.version == 0;
     let download = |remote, version, local_before_seed| SettingsDownload {
         owner: session.owner.clone(),
         remote,
         version,
-        first_sync: owner.settings.version == 0,
+        first_sync,
         local_before_seed,
     };
     let recovered_upload =
@@ -1578,11 +1637,11 @@ fn reconcile_settings(
             });
     if let Some(upload) = recovered_upload {
         if let Some(seed) = &upload.seed {
-            return Ok(Some(download(
+            return Ok(SettingsSync::Done(Some(download(
                 remote,
                 version,
                 Some(seed.local_before_seed.clone()),
-            )));
+            ))));
         }
         // Record this acknowledgement before trying another PUT. The next PUT may
         // also lose its reply, or fail before the server sees it.
@@ -1592,9 +1651,9 @@ fn reconcile_settings(
             .owner
             .mark_settings(dirs, generation, version, hash.clone(), &remote)?;
         owner.settings.hash = hash;
-        owner.pending_settings = None;
+        owner.clear_settings_uploads();
     } else if version > 0 && (version != owner.settings.version || !same_owner) {
-        return Ok(Some(download(remote, version, None)));
+        return Ok(SettingsSync::Done(Some(download(remote, version, None))));
     }
     let seed_upload =
         previous_owner
@@ -1615,16 +1674,14 @@ fn reconcile_settings(
         synced_settings(local)
     };
     let hash = hash_of(&mine);
-    if version > 0 && hash == owner.settings.hash {
-        if owner.pending_settings.is_some() {
-            session.owner.update_sync(dirs, generation, |owner| {
-                owner.pending_settings = None;
-            })?;
-        }
-        return Ok(None);
+    if version > 0
+        && hash == owner.settings.hash
+        && !owner.settings_uploads().any(|put| put.base == version)
+    {
+        return Ok(SettingsSync::Done(None));
     }
     session.owner.update_sync(dirs, generation, |owner| {
-        owner.pending_settings = Some(SettingsUpload {
+        owner.track_settings_upload(SettingsUpload {
             base: version,
             hash: hash.clone(),
             seed: seed_upload.clone(),
@@ -1633,22 +1690,26 @@ fn reconcile_settings(
     match put(version, &mine)? {
         Some(new) => {
             if let Some(seed) = seed_upload {
-                return Ok(Some(download(mine, new, Some(seed.local_before_seed))));
+                return Ok(SettingsSync::Done(Some(download(
+                    mine,
+                    new,
+                    Some(seed.local_before_seed),
+                ))));
             }
             session.check(dirs, generation)?;
             session
                 .owner
                 .mark_settings(dirs, generation, new, hash, &mine)?;
         }
-        // Another PC wrote in between: the next sync takes its version first.
         None => {
-            session.owner.update_sync(dirs, generation, |owner| {
-                owner.pending_settings = None;
+            session.owner.update_sync(dirs, generation, |stored| {
+                stored.pending_settings = owner.pending_settings;
+                stored.earlier_settings_uploads = owner.earlier_settings_uploads;
             })?;
-            log::info!("settings sync: another device synced first");
+            return Ok(SettingsSync::Stale);
         }
     }
-    Ok(None)
+    Ok(SettingsSync::Done(None))
 }
 
 /// Bring the account's instance list in line with this PC. Returns the instances that are in the
@@ -1952,7 +2013,7 @@ mod tests {
             &session,
             &generation,
             &uploaded,
-            (4, original_data),
+            || Ok((4, original_data.clone())),
             |base, data| {
                 assert_eq!(base, 4);
                 assert_eq!(data, &uploaded_data);
@@ -1972,7 +2033,7 @@ mod tests {
             &session,
             &generation,
             &latest,
-            (5, uploaded_data.clone()),
+            || Ok((5, uploaded_data.clone())),
             |base, data| {
                 assert_eq!(base, 5);
                 assert_eq!(data, &latest_data);
@@ -1987,7 +2048,7 @@ mod tests {
             &session,
             &generation,
             &latest,
-            (5, uploaded_data),
+            || Ok((5, uploaded_data.clone())),
             |base, data| {
                 assert_eq!(base, 5);
                 assert_eq!(data, &latest_data);
@@ -2007,13 +2068,76 @@ mod tests {
             &session,
             &generation,
             &local,
-            (7, synced_settings(&remote_edit)),
+            || Ok((7, synced_settings(&remote_edit))),
             |_, _| panic!("overwrote a remote edit"),
         )
         .unwrap()
         .unwrap();
         download.apply(&dirs, &generation, &mut local).unwrap();
         assert_eq!(local, remote_edit);
+    }
+
+    #[test]
+    fn a_timed_out_settings_put_committing_during_retry_keeps_newer_edits() {
+        let temp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(temp.path());
+        let generation = Generation::default();
+        let session = SyncSession {
+            owner: SyncOwner {
+                base: "https://example.invalid".into(),
+                id: "microsoft:fixture".into(),
+            },
+            token: Zeroizing::new(String::new()),
+            arctic: false,
+        };
+        let uploaded = Settings {
+            language: "tr".into(),
+            ..Default::default()
+        };
+        let latest = Settings {
+            language: "de".into(),
+            ..uploaded.clone()
+        };
+        let uploaded_data = synced_settings(&uploaded);
+        let latest_data = synced_settings(&latest);
+        let first = reconcile_settings(
+            &dirs,
+            &session,
+            &generation,
+            &uploaded,
+            || Ok((0, Value::Null)),
+            |base, data| {
+                assert_eq!((base, data), (0, &uploaded_data));
+                Err(Error::ArcticRequestTimedOut)
+            },
+        );
+        assert!(matches!(first, Err(Error::ArcticRequestTimedOut)));
+
+        let remote = std::cell::RefCell::new((0, Value::Null));
+        let retry = reconcile_settings(
+            &dirs,
+            &session,
+            &generation,
+            &latest,
+            || Ok(remote.borrow().clone()),
+            |base, data| {
+                assert_eq!(data, &latest_data);
+                if base == 0 {
+                    // The original request commits after the retry read version zero.
+                    let state = session.owner.load(&dirs);
+                    assert!(state.own_settings_upload(1, &uploaded_data).is_some());
+                    *remote.borrow_mut() = (1, uploaded_data.clone());
+                    return Ok(None);
+                }
+                assert_eq!(base, 1);
+                assert_eq!(session.owner.load(&dirs).settings.version, 1);
+                *remote.borrow_mut() = (2, data.clone());
+                Ok(Some(2))
+            },
+        );
+        assert!(retry.unwrap().is_none());
+        assert_eq!(remote.into_inner(), (2, latest_data));
+        assert_eq!(session.owner.load(&dirs).settings_uploads().count(), 0);
     }
 
     #[test]
@@ -2048,7 +2172,7 @@ mod tests {
             &session,
             &generation,
             &before,
-            (0, Value::Null),
+            || Ok((0, Value::Null)),
             |base, data| {
                 assert_eq!(base, 0);
                 assert_eq!(data, &seed);
@@ -2059,12 +2183,16 @@ mod tests {
 
         let mut local = before;
         local.voice.enabled = true;
-        let download =
-            reconcile_settings(&dirs, &session, &generation, &local, (1, seed), |_, _| {
-                panic!("the previous account's settings must not be uploaded")
-            })
-            .unwrap()
-            .unwrap();
+        let download = reconcile_settings(
+            &dirs,
+            &session,
+            &generation,
+            &local,
+            || Ok((1, seed.clone())),
+            |_, _| panic!("the previous account's settings must not be uploaded"),
+        )
+        .unwrap()
+        .unwrap();
         assert!(download.applies_seed());
         download.apply(&dirs, &generation, &mut local).unwrap();
         assert_eq!(local.language, Settings::default().language);

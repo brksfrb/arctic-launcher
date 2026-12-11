@@ -173,10 +173,19 @@ impl GalleryUi {
         self.wear_request.is_some()
     }
 
-    pub(super) fn preview(&self, owner: &super::PlayerSession) -> Option<&(String, Variant)> {
+    pub(super) fn preview(&self, owner: &super::LookOwner) -> Option<&(String, Variant)> {
         self.wear_request
             .as_ref()
-            .and_then(|wear| (&wear.player == owner).then_some(&wear.preview))
+            .and_then(|wear| (&wear.owner == owner).then_some(&wear.preview))
+    }
+
+    pub(super) fn may_wear(&self, owner: &super::LookOwner) -> bool {
+        !self.busy || self.preview(owner).is_some()
+    }
+
+    pub(super) fn begin_wear(&mut self, selection: super::GalleryWear<(String, Variant)>) {
+        self.busy = true;
+        self.wear_request = Some(selection);
     }
 
     pub(super) fn cancel_wear(&mut self, owner: &super::LookOwner) {
@@ -258,10 +267,9 @@ impl ArcticApp {
             Some(Ok(items)) => items.clone(),
         };
         let may_wear = self.arctic_state().is_some()
-            && (!self.skins.gallery.busy
-                || self
-                    .active_player_session()
-                    .is_some_and(|owner| self.skins.gallery.preview(&owner).is_some()));
+            && self
+                .active_look_owner()
+                .is_some_and(|owner| self.skins.gallery.may_wear(&owner));
         let trying = match self.trying_skin() {
             Some(Some((key, _))) => Some(key.clone()),
             _ => None,
@@ -309,9 +317,8 @@ impl ArcticApp {
                 self.select_gallery_wear((format!("gal:{}", item.texture), item.variant()))
         {
             // Shown at once; worn for real once it's in the library.
-            self.skins.gallery.busy = true;
             let request = selection.id;
-            self.skins.gallery.wear_request = Some(selection);
+            self.skins.gallery.begin_wear(selection);
             self.tasks.gallery_take(item, Some(request));
         }
         self.explain_obstacle_if(gate.turned_away());

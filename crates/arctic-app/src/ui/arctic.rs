@@ -211,6 +211,7 @@ pub struct ArcticUi {
     /// The signed-in account, as last seen.
     pub info: Option<AccountInfo>,
     pub busy: bool,
+    pub(super) changing_shared_look: bool,
     pub error: Option<String>,
     auth_request: Option<Request>,
     pub login: String,
@@ -629,10 +630,19 @@ impl ArcticApp {
                     }
                 }
             }
-            ArcticEvent::Changed(result) => {
+            ArcticEvent::Changed(result, shared_look) => {
                 self.arctic.busy = false;
+                if shared_look.is_some() {
+                    self.arctic.changing_shared_look = false;
+                }
                 match result {
                     Ok(text) => {
+                        if let Some(on) = shared_look
+                            && let Some(mut info) = self.arctic.info.clone()
+                        {
+                            info.shared_look = on;
+                            self.arctic_update_info(info);
+                        }
                         // A mailed code is typed in next; everything else is done.
                         self.arctic.manage = if self.arctic.manage == Manage::Email {
                             Manage::EmailCode
@@ -645,6 +655,9 @@ impl ArcticApp {
                         self.arctic_refresh();
                     }
                     Err(e) => {
+                        if shared_look.is_some() {
+                            self.arctic_refresh();
+                        }
                         if self.arctic.manage == Manage::None {
                             self.toasts
                                 .push(Kind::Error, t!("accounts.that_did_not_work"), e);
@@ -866,6 +879,11 @@ impl ArcticApp {
     }
 
     fn arctic_update_info(&mut self, info: AccountInfo) {
+        if self.arctic.info.as_ref().is_none_or(|previous| {
+            super::arctic_access::look_configuration_changed(previous, &info)
+        }) {
+            self.invalidate_account_looks();
+        }
         #[cfg(feature = "offline-accounts")]
         self.arctic.requeue_name_limits(&info);
         self.arctic.info = Some(info.clone());
@@ -1309,7 +1327,7 @@ impl ArcticApp {
             // One look for every name.
             ui.horizontal(|ui| {
                 let mut on = info.shared_look;
-                if widgets::switch(ui, p, &mut on).changed() && !busy {
+                if widgets::switch(ui, p, &mut on).changed() && !self.arctic_name_change_busy() {
                     // The active name's look is the one the others take.
                     let from = self
                         .accounts
@@ -1381,6 +1399,10 @@ impl ArcticApp {
         if let Some(change) = change
             && !busy
         {
+            if matches!(change, AccountChange::SharedLook { .. }) {
+                self.arctic.changing_shared_look = true;
+                self.invalidate_account_looks();
+            }
             self.arctic.busy = true;
             self.tasks.arctic_change(change);
         }

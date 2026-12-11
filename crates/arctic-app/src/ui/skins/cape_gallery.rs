@@ -140,10 +140,19 @@ impl CapeGalleryUi {
         self.now
     }
 
-    pub(super) fn preview(&self, owner: &super::PlayerSession) -> Option<&String> {
+    pub(super) fn preview(&self, owner: &super::LookOwner) -> Option<&String> {
         self.wear_request
             .as_ref()
-            .and_then(|wear| (&wear.player == owner).then_some(&wear.preview))
+            .and_then(|wear| (&wear.owner == owner).then_some(&wear.preview))
+    }
+
+    pub(super) fn may_wear(&self, owner: &super::LookOwner) -> bool {
+        !self.busy || self.preview(owner).is_some()
+    }
+
+    pub(super) fn begin_wear(&mut self, selection: super::GalleryWear<String>) {
+        self.busy = true;
+        self.wear_request = Some(selection);
     }
 
     pub(super) fn cancel_wear(&mut self, owner: &super::LookOwner) {
@@ -301,10 +310,9 @@ impl ArcticApp {
         }
         let can_wear_arctic = self.arctic_state().is_some();
         let can_wear_gallery = can_wear_arctic
-            && (!self.skins.cape_gallery.busy
-                || self
-                    .active_player_session()
-                    .is_some_and(|owner| self.skins.cape_gallery.preview(&owner).is_some()));
+            && self
+                .active_look_owner()
+                .is_some_and(|owner| self.skins.cape_gallery.may_wear(&owner));
         let worn_hash = match self.trying_cape() {
             Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
@@ -432,9 +440,8 @@ impl ArcticApp {
         if let Some(item) = wear
             && let Some(selection) = self.select_gallery_wear(format!("galcape:{}", item.texture))
         {
-            self.skins.cape_gallery.busy = true;
             let request = selection.id;
-            self.skins.cape_gallery.wear_request = Some(selection);
+            self.skins.cape_gallery.begin_wear(selection);
             self.tasks.cape_gallery_take(item, Some(request));
         }
         if blocked {

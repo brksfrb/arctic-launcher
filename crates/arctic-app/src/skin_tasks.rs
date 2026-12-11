@@ -223,7 +223,7 @@ impl Tasks {
         request: Request,
     ) {
         self.run(move |t| {
-            if !t.is_current_player_session(&key) || request.expired() {
+            if !t.is_current_look_owner(&owner) || request.expired() {
                 return;
             }
             let result = t
@@ -243,11 +243,11 @@ impl Tasks {
         known: ArcticState,
     ) {
         self.run(move |t| {
-            if !t.is_current_player_session(&key) {
+            if !t.is_current_look_owner(&owner) {
                 return;
             }
             let result = t
-                .save_look_blocking(account, change, known)
+                .save_look_blocking(account, &owner, change, known)
                 .map_err(|e| e.to_string());
             t.send(Event::ArcticLookSaved(key, owner, result));
         });
@@ -256,6 +256,7 @@ impl Tasks {
     fn save_look_blocking(
         &self,
         account: Account,
+        owner: &crate::ui::arctic_access::LookOwner,
         change: NewLook,
         known: ArcticState,
     ) -> CoreResult<ArcticState> {
@@ -276,7 +277,7 @@ impl Tasks {
             }
         }
         let look = cosmetics::with_session(self.dirs(), &base, &account, |token| {
-            if !self.arctic_generation.is_current() {
+            if !self.is_current_look_owner(owner) {
                 return Err(Error::Other("the active session changed".into()));
             }
             cosmetics::set_look(&base, token, &change)
@@ -316,7 +317,7 @@ impl Tasks {
         request: Request,
     ) -> CoreResult<LoadedArcticState> {
         check_catalog_deadline(request)?;
-        let presets = cosmetics::catalog(base)?;
+        let presets = cosmetics::catalog_before(base, request.deadline())?;
         // Models and textures never change once uploaded (they're named by
         // their hash): kept on disk, and fetched several at a time.
         let cache = self.dirs().cache().join("arctic-looks");
@@ -435,7 +436,8 @@ fn load_cosmetic_catalog(
     request: Request,
 ) -> CoreResult<CosmeticCatalog> {
     check_catalog_deadline(request)?;
-    let catalog = cosmetic_models::catalog(base)?;
+    let deadline = request.deadline();
+    let catalog = cosmetic_models::catalog_before(base, deadline)?;
     // Meshes: the mesh-only items, and the sculpted version of any cuboid item that has one.
     let mut mesh_items = catalog.meshes;
     mesh_items.extend(catalog.cosmetics.iter().filter_map(|i| {
@@ -450,7 +452,7 @@ fn load_cosmetic_catalog(
     let meshes = in_parallel(mesh_items, |item| {
         check_catalog_deadline(request).ok()?;
         let bytes = cached(cache, &item.mesh, || {
-            cosmetic_models::mesh_asset(base, &item.mesh)
+            cosmetic_models::mesh_asset_before(base, &item.mesh, deadline)
         })?;
         let mesh = cosmetic_models::mesh::parse(&bytes)
             .inspect_err(|e| log::warn!("cosmetic {} (mesh): {e}", item.id))
@@ -460,14 +462,16 @@ fn load_cosmetic_catalog(
     let items: Vec<CuboidAsset> = in_parallel(catalog.cosmetics, |item| {
         check_catalog_deadline(request).ok()?;
         let bytes = cached(cache, &item.model, || {
-            cosmetic_models::asset(base, &item.model)
+            cosmetic_models::asset_before(base, &item.model, deadline)
         })?;
         let geometry = cosmetic_models::Geometry::parse(&bytes)
             .inspect_err(|e| log::warn!("cosmetic {}: {e}", item.id))
             .ok()?;
         let animation = item.animation.as_ref().and_then(|hash| {
             check_catalog_deadline(request).ok()?;
-            let bytes = cached(cache, hash, || cosmetic_models::asset(base, hash))?;
+            let bytes = cached(cache, hash, || {
+                cosmetic_models::asset_before(base, hash, deadline)
+            })?;
             cosmetic_models::Animation::parse(&bytes)
                 .inspect_err(|e| log::warn!("cosmetic {} (idle): {e}", item.id))
                 .ok()
@@ -507,7 +511,9 @@ fn load_textures(
     wanted.retain(|h| seen.insert(h.clone()));
     in_parallel(wanted, |h| {
         check_catalog_deadline(request).ok()?;
-        let png = cached(cache, &h, || cosmetics::texture(base, &h))?;
+        let png = cached(cache, &h, || {
+            cosmetics::texture_before(base, &h, request.deadline())
+        })?;
         Some((h, png))
     })
 }

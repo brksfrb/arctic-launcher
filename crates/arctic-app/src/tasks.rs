@@ -378,6 +378,7 @@ pub struct Tasks {
     content_lock: Arc<Mutex<()>>,
     account_refreshes: Arc<Mutex<AccountRefreshes>>,
     pub(crate) arctic_generation: arctic_core::arctic_account::Generation,
+    pub(crate) look_generation: arctic_core::arctic_account::Generation,
     pub(crate) sync_generation: arctic_core::arctic_account::Generation,
 }
 
@@ -414,6 +415,7 @@ impl Tasks {
             content_lock: Arc::default(),
             account_refreshes: Arc::default(),
             arctic_generation: Default::default(),
+            look_generation: Default::default(),
             sync_generation: Default::default(),
         }
     }
@@ -432,6 +434,7 @@ impl Tasks {
             content_lock: Arc::clone(&self.content_lock),
             account_refreshes: Arc::default(),
             arctic_generation,
+            look_generation: Default::default(),
             sync_generation,
         }
     }

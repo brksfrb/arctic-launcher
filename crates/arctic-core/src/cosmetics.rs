@@ -8,13 +8,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::{Account, AccountKind, now_secs};
-use crate::net::agent;
+use crate::net::{agent, get_with_deadline};
 use crate::skins::Variant;
 use crate::storage::{DataDirs, load_json, save_json};
 use crate::{Error, Result};
@@ -203,6 +204,11 @@ pub fn catalog(base: &str) -> Result<Vec<Preset>> {
     get(&format!("{base}/v1/catalog"), None)
 }
 
+pub fn catalog_before(base: &str, deadline: Instant) -> Result<Vec<Preset>> {
+    let mut resp = get_with_deadline(&format!("{base}/v1/catalog"), Some(deadline))?;
+    Ok(resp.body_mut().with_config().limit(MAX_BYTES).read_json()?)
+}
+
 /// The name the server stores a PNG under (its SHA-1), so an uploaded or
 /// library image can be matched to a look without asking the server.
 pub fn texture_hash(png: &[u8]) -> String {
@@ -212,12 +218,18 @@ pub fn texture_hash(png: &[u8]) -> String {
 
 /// A texture by hash (PNG).
 pub fn texture(base: &str, hash: &str) -> Result<Vec<u8>> {
+    texture_with_deadline(base, hash, None)
+}
+
+pub fn texture_before(base: &str, hash: &str, deadline: Instant) -> Result<Vec<u8>> {
+    texture_with_deadline(base, hash, Some(deadline))
+}
+
+fn texture_with_deadline(base: &str, hash: &str, deadline: Option<Instant>) -> Result<Vec<u8>> {
     if hash.len() != 40 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(Error::Other("bad texture hash".into()));
     }
-    let mut resp = agent()
-        .get(&format!("{base}/v1/textures/{hash}.png"))
-        .call()?;
+    let mut resp = get_with_deadline(&format!("{base}/v1/textures/{hash}.png"), deadline)?;
     Ok(resp
         .body_mut()
         .with_config()
