@@ -321,5 +321,11 @@
   "social.offline_now": "오프라인",
   "social.on_server": "{0}에 있음",
   "social.online_now": "온라인",
-  "social.players": "플레이어 ("
+  "social.players": "플레이어 (",
+  "social.you_and_are_friends_now": "{0}님과 이제 친구입니다",
+  "social.friend_request_sent": "친구 요청을 보냈습니다",
+  "social.will_see_it_in_arctic_launcher": "{0}님이 Arctic Launcher에서 보게 됩니다.",
+  "social.friend_request_not_sent": "친구 요청을 보내지 못했습니다",
+  "social.friend_removed": "친구를 삭제했습니다",
+  "social.friend_not_removed": "친구를 삭제하지 못했습니다"
 }

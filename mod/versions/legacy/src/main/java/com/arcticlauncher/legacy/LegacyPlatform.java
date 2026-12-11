@@ -999,6 +999,16 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public Object[] aimedPlayer() {
+		Entity e = aimedEntity();
+		if (!(e instanceof PlayerEntity) || e == mc().player) {
+			return null;
+		}
+		PlayerEntity p = (PlayerEntity) e;
+		return new Object[] {p.getUuid(), p.getGameProfile().getName()};
+	}
+
+	@Override
 	public int aimKind() {
 		Entity e = aimedEntity();
 		if (e instanceof PlayerEntity) {

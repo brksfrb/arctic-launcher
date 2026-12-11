@@ -334,6 +334,14 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	}
 
 	/**
+	 * The other player under the crosshair, as the game itself picked them (within reach, nothing in
+	 * the way): {uuid, name}, or null when you aim at anything else.
+	 */
+	default Object[] aimedPlayer() {
+		return null;
+	}
+
+	/**
 	 * Whether this version can talk to Simple Voice Chat servers (and the
 	 * Simple Voice Chat mod itself isn't installed).
 	 */

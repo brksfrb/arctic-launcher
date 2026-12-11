@@ -321,5 +321,11 @@
   "social.offline_now": "çevrimdışı",
   "social.on_server": "sunucu: {0}",
   "social.online_now": "çevrimiçi",
-  "social.players": "Oyuncular ("
+  "social.players": "Oyuncular (",
+  "social.you_and_are_friends_now": "{0} ile artık arkadaşsınız",
+  "social.friend_request_sent": "Arkadaşlık isteği gönderildi",
+  "social.will_see_it_in_arctic_launcher": "{0} bunu Arctic Launcher'da görecek.",
+  "social.friend_request_not_sent": "Arkadaşlık isteği gönderilemedi",
+  "social.friend_removed": "Arkadaş çıkarıldı",
+  "social.friend_not_removed": "Arkadaş çıkarılamadı"
 }

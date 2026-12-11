@@ -90,7 +90,7 @@ public class KeyButton extends Widget {
 		}
 		if (listening && button != Keys.MOUSE_LEFT) {
 			listening = false;
-			binding.set(mouseName(button));
+			binding.set(Keys.mouseName(button));
 			ArcticClient.saveConfig();
 			return true;
 		}
@@ -99,20 +99,6 @@ public class KeyButton extends Widget {
 		}
 		listening = !listening;
 		return true;
-	}
-
-	/** Minecraft's name for a mouse button (0 left, 1 right, 2 middle, then 4, 5…). */
-	static String mouseName(int button) {
-		switch (button) {
-			case 0:
-				return "key.mouse.left";
-			case 1:
-				return "key.mouse.right";
-			case 2:
-				return "key.mouse.middle";
-			default:
-				return "key.mouse." + (button + 1);
-		}
 	}
 
 	/** Take a key press while listening; true if used. Escape (or Backspace) clears it, like Minecraft's controls. */

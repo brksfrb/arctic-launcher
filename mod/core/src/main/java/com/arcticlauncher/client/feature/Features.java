@@ -49,6 +49,7 @@ public final class Features {
 	private boolean fullbrightKeyWasDown;
 	private boolean streamerKeyWasDown;
 	private boolean emoteKeyWasDown;
+	private boolean playerMenuKeyWasDown;
 	/** Held keys simulated by the self-test (no keyboard there). */
 	private boolean simulatedZoom;
 	private boolean simulatedLook;
@@ -126,6 +127,14 @@ public final class Features {
 			platform.openPage(new com.arcticlauncher.client.menu.EmoteWheel(config.emoteWheelHold));
 		}
 		emoteKeyWasDown = emoteDown;
+		// Only when the crosshair is on a player does the key open anything: aimed elsewhere it is
+		// left alone, so a middle click still picks blocks. (On a player the game's pick does nothing.)
+		// Track the physical key even with a screen up so Escape cannot reopen the same hold.
+		boolean playerMenuDown = down(config.playerMenuKey);
+		if (!screenOpen && config.playerMenu && playerMenuDown && !playerMenuKeyWasDown && platform.windowFocused()) {
+			com.arcticlauncher.client.menu.PlayerMenu.open(platform, config.playerMenuKey);
+		}
+		playerMenuKeyWasDown = playerMenuDown;
 	}
 
 	private boolean down(String key) {

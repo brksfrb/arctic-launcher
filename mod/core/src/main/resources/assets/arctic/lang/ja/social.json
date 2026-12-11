@@ -321,5 +321,11 @@
   "social.offline_now": "オフライン",
   "social.on_server": "{0} にいます",
   "social.online_now": "オンライン",
-  "social.players": "プレイヤー（"
+  "social.players": "プレイヤー（",
+  "social.you_and_are_friends_now": "{0}とフレンドになりました",
+  "social.friend_request_sent": "フレンド申請を送りました",
+  "social.will_see_it_in_arctic_launcher": "{0}にはArctic Launcherで表示されます。",
+  "social.friend_request_not_sent": "フレンド申請を送れませんでした",
+  "social.friend_removed": "フレンドを削除しました",
+  "social.friend_not_removed": "フレンドを削除できませんでした"
 }
