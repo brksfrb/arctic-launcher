@@ -14,7 +14,7 @@ use crate::friend_tasks::{FriendAction, FriendsView};
 use crate::tasks::Outcome;
 use crate::theme;
 use crate::toasts::{Kind, ToastAction};
-use crate::ui::arctic_access::{Access, Request};
+use crate::ui::arctic_access::{Access, PlayerSession, Request};
 use crate::widgets;
 use crate::{t, tf};
 /// Seconds between refreshes while the page is open, and otherwise (for
@@ -43,6 +43,18 @@ mod tests {
         assert!(!friends.refresh_due(21.9, false));
         assert!(friends.refresh_due(22.0, false));
     }
+
+    #[test]
+    fn a_post_action_refresh_supersedes_a_pending_periodic_refresh() {
+        let mut friends = FriendsUi::default();
+        let periodic = friends.start_refresh(1.0);
+        let after_action = friends.start_refresh(2.0);
+        assert!(!friends.is_current_refresh(periodic));
+        assert!(friends.is_current_refresh(after_action));
+
+        friends.finish_refresh(3.0, Err(String::new()));
+        assert!(!friends.is_current_refresh(periodic));
+    }
 }
 
 #[derive(Default)]
@@ -70,6 +82,17 @@ pub struct FriendsUi {
 }
 
 impl FriendsUi {
+    fn start_refresh(&mut self, now: f64) -> Request {
+        let request = Request::start();
+        self.loading = Some(request);
+        self.refreshed_at = Some(now);
+        request
+    }
+
+    fn is_current_refresh(&self, request: Request) -> bool {
+        self.loading == Some(request) && !request.expired()
+    }
+
     fn finish_refresh(&mut self, now: f64, result: Outcome<FriendsView>) {
         self.loading = None;
         if result.is_err() {
@@ -128,10 +151,17 @@ impl ArcticApp {
     }
 
     fn refresh_friends(&mut self, now: f64, account: arctic_core::auth::Account) {
-        let request = Request::start();
-        self.friends.loading = Some(request);
-        self.friends.refreshed_at = Some(now);
-        self.tasks.friends_refresh(account, Some(request));
+        let request = self.friends.start_refresh(now);
+        self.tasks.friends_refresh(account, request);
+    }
+
+    pub(crate) fn on_friends_refresh(&mut self, player: PlayerSession, now: f64) {
+        if let Some(account) = self.accounts.active().filter(|a| a.on_arctic())
+            && self.tasks.player_session(account) == player
+            && self.tasks.is_current_player_session(&player)
+        {
+            self.refresh_friends(now, account.clone());
+        }
     }
 
     fn friend_act(&mut self, action: FriendAction) {
@@ -796,13 +826,8 @@ impl ArcticApp {
         }
     }
 
-    pub(crate) fn on_friends(
-        &mut self,
-        request: Option<Request>,
-        result: Outcome<FriendsView>,
-        now: f64,
-    ) {
-        if self.friends.loading != request || request.is_some_and(Request::expired) {
+    pub(crate) fn on_friends(&mut self, request: Request, result: Outcome<FriendsView>, now: f64) {
+        if !self.friends.is_current_refresh(request) {
             return;
         }
         if let Ok((profile, _)) = &result {

@@ -1451,6 +1451,7 @@ impl ArcticApp {
                     self.on_friends(request, result, now);
                 }
             }
+            Event::FriendsRefresh(player) => self.on_friends_refresh(player, now),
             Event::FriendDone(result) => self.on_friend_done(result),
             #[cfg(feature = "offline-accounts")]
             Event::RecoveryCode(result) => self.on_recovery_code(result),

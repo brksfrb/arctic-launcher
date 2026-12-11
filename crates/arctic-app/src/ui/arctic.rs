@@ -28,6 +28,7 @@ const SYNC_RETRY_AFTER_TIMEOUT: f64 = 5.0;
 const SYNC_AFTER_CHANGE: f64 = 4.0;
 /// How often the account itself is looked at again (names added on another PC, sessions).
 const REFRESH_EVERY: f64 = 900.0;
+const REFRESH_RETRY: f64 = 15.0;
 
 #[cfg(feature = "offline-accounts")]
 #[derive(Clone, Copy)]
@@ -206,12 +207,53 @@ pub enum Manage {
     TotpOff,
 }
 
+#[derive(Default, PartialEq, Eq)]
+enum SharedLookChange {
+    #[default]
+    Idle,
+    Changing,
+    Confirming,
+}
+
+impl SharedLookChange {
+    fn finish_change(&mut self, success: bool) {
+        *self = if success {
+            Self::Idle
+        } else {
+            Self::Confirming
+        };
+    }
+
+    fn finish_refresh(&mut self, success: bool) {
+        if *self == Self::Confirming && success {
+            *self = Self::Idle;
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_failed_shared_look_change_blocks_editing_until_the_mode_is_refreshed() {
+    let mut arctic = ArcticUi {
+        shared_look_change: SharedLookChange::Changing,
+        ..Default::default()
+    };
+    arctic.shared_look_change.finish_refresh(true);
+    assert!(arctic.look_mode_pending());
+    arctic.shared_look_change.finish_change(false);
+    assert!(arctic.look_mode_pending());
+    arctic.shared_look_change.finish_refresh(false);
+    assert!(arctic.look_mode_pending());
+    arctic.shared_look_change.finish_refresh(true);
+    assert!(!arctic.look_mode_pending());
+}
+
 #[derive(Default)]
 pub struct ArcticUi {
     /// The signed-in account, as last seen.
     pub info: Option<AccountInfo>,
     pub busy: bool,
-    pub(super) changing_shared_look: bool,
+    shared_look_change: SharedLookChange,
     pub error: Option<String>,
     auth_request: Option<Request>,
     pub login: String,
@@ -246,6 +288,10 @@ pub struct ArcticUi {
 }
 
 impl ArcticUi {
+    pub(super) fn look_mode_pending(&self) -> bool {
+        self.shared_look_change != SharedLookChange::Idle
+    }
+
     pub fn load(dirs: &DataDirs, active: Option<&Account>) -> Self {
         let base = arctic_core::cosmetics::base_url();
         let info = account::signed_in(dirs, &base);
@@ -449,6 +495,12 @@ impl ArcticApp {
                 self.arctic.claiming = Some(local.id.clone());
                 self.tasks.arctic_claim_name(local.clone());
             }
+            if self.arctic.shared_look_change == SharedLookChange::Confirming
+                && !self.arctic.refreshing
+                && let Some(retry) = self.arctic.refresh_at
+            {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(retry - now));
+            }
         }
         let a = &mut self.arctic;
         if a.sync_owner.is_none() {
@@ -473,7 +525,10 @@ impl ArcticApp {
     }
 
     fn arctic_refresh(&mut self) {
-        if self.arctic.claiming.is_none() && !self.arctic.refreshing {
+        if self.arctic.claiming.is_none()
+            && !self.arctic.refreshing
+            && self.arctic.shared_look_change != SharedLookChange::Changing
+        {
             self.arctic.refreshing = true;
             self.tasks.arctic_refresh();
         }
@@ -542,14 +597,21 @@ impl ArcticApp {
                     Err(e) => self.arctic.error = Some(e),
                 }
             }
-            ArcticEvent::Info(Ok(info)) => {
+            ArcticEvent::Info(result) => {
                 self.arctic.refreshing = false;
-                self.arctic_update_info(info);
-                #[cfg(feature = "offline-accounts")]
-                self.arctic.confirm_claim_owners();
-            }
-            ArcticEvent::Info(Err(_)) => {
-                self.arctic.refreshing = false;
+                self.arctic
+                    .shared_look_change
+                    .finish_refresh(result.is_ok());
+                if let Ok(info) = result {
+                    self.arctic_update_info(info);
+                    #[cfg(feature = "offline-accounts")]
+                    self.arctic.confirm_claim_owners();
+                    return;
+                }
+                let retry_at = ctx.input(|i| i.time) + REFRESH_RETRY;
+                if self.arctic.shared_look_change == SharedLookChange::Confirming {
+                    self.arctic.refresh_at = Some(retry_at);
+                }
                 #[cfg(feature = "offline-accounts")]
                 if self
                     .arctic
@@ -557,7 +619,7 @@ impl ArcticApp {
                     .values()
                     .any(|failure| matches!(failure, NameClaimFailure::CheckingOwner))
                 {
-                    self.arctic.refresh_at = Some(ctx.input(|i| i.time) + 15.0);
+                    self.arctic.refresh_at = Some(retry_at);
                 }
                 log::info!("Arctic account refresh failed");
             }
@@ -633,7 +695,7 @@ impl ArcticApp {
             ArcticEvent::Changed(result, shared_look) => {
                 self.arctic.busy = false;
                 if shared_look.is_some() {
-                    self.arctic.changing_shared_look = false;
+                    self.arctic.shared_look_change.finish_change(result.is_ok());
                 }
                 match result {
                     Ok(text) => {
@@ -1327,7 +1389,10 @@ impl ArcticApp {
             // One look for every name.
             ui.horizontal(|ui| {
                 let mut on = info.shared_look;
-                if widgets::switch(ui, p, &mut on).changed() && !self.arctic_name_change_busy() {
+                if widgets::switch(ui, p, &mut on).changed()
+                    && !self.arctic_name_change_busy()
+                    && !self.arctic.look_mode_pending()
+                {
                     // The active name's look is the one the others take.
                     let from = self
                         .accounts
@@ -1400,7 +1465,7 @@ impl ArcticApp {
             && !busy
         {
             if matches!(change, AccountChange::SharedLook { .. }) {
-                self.arctic.changing_shared_look = true;
+                self.arctic.shared_look_change = SharedLookChange::Changing;
                 self.invalidate_account_looks();
             }
             self.arctic.busy = true;

@@ -291,9 +291,11 @@ pub enum Event {
         generation: arctic_core::arctic_account::Generation,
         account_id: String,
         arctic_id: Option<String>,
-        request: Option<crate::ui::arctic_access::Request>,
+        request: crate::ui::arctic_access::Request,
         result: Outcome<crate::friend_tasks::FriendsView>,
     },
+    /// An action changed the Friends view and needs a fresh read.
+    FriendsRefresh(crate::ui::arctic_access::PlayerSession),
     /// A friends action finished (what to say, or empty).
     FriendDone(Outcome<String>),
     /// (friend profile, conversation)
@@ -376,6 +378,7 @@ pub struct Tasks {
     /// The in-game account switcher's bridge, passed to launched games.
     bridge: Option<Arc<arctic_core::bridge::BridgeInfo>>,
     content_lock: Arc<Mutex<()>>,
+    look_write_lock: Arc<Mutex<()>>,
     account_refreshes: Arc<Mutex<AccountRefreshes>>,
     pub(crate) arctic_generation: arctic_core::arctic_account::Generation,
     pub(crate) look_generation: arctic_core::arctic_account::Generation,
@@ -413,6 +416,7 @@ impl Tasks {
             dirs,
             bridge: None,
             content_lock: Arc::default(),
+            look_write_lock: Arc::default(),
             account_refreshes: Arc::default(),
             arctic_generation: Default::default(),
             look_generation: Default::default(),
@@ -432,6 +436,7 @@ impl Tasks {
             dirs,
             bridge: self.bridge.clone(),
             content_lock: Arc::clone(&self.content_lock),
+            look_write_lock: Arc::clone(&self.look_write_lock),
             account_refreshes: Arc::default(),
             arctic_generation,
             look_generation: Default::default(),
@@ -447,6 +452,13 @@ impl Tasks {
     /// Installs that share a mod index or pack settings must not race.
     pub(crate) fn content_lock(&self) -> std::sync::MutexGuard<'_, ()> {
         self.content_lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// A shared-look mode change and a look PUT must finish in order.
+    pub(crate) fn look_write_lock(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.look_write_lock
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn fresh_account(&self, account: Account) -> Result<Account> {

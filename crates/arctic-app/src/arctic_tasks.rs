@@ -207,6 +207,7 @@ impl Tasks {
                     .totp_disable(&password, &code)
                     .map(|()| crate::t!("accounts.two_step_sign_in_is_off")),
                 AccountChange::SharedLook { on, from } => {
+                    let _write = t.look_write_lock();
                     session.set_shared_look(on, from.as_deref()).map(|()| {
                         if on {
                             crate::t!("accounts.one_look_for_every_name")

@@ -46,7 +46,7 @@ impl Tasks {
     }
 
     /// The profile and friends; also "the launcher is open".
-    pub fn friends_refresh(&self, account: Account, request: Option<Request>) {
+    pub fn friends_refresh(&self, account: Account, request: Request) {
         self.run(move |t| {
             if !t.arctic_generation.is_current() {
                 return;
@@ -115,7 +115,7 @@ impl Tasks {
                     t.send(Event::FriendDone(result));
                 }
             }
-            t.friends_refresh(account, None);
+            t.send(Event::FriendsRefresh(t.player_session(&account)));
         });
     }
 

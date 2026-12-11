@@ -277,10 +277,7 @@ impl Tasks {
             }
         }
         let look = cosmetics::with_session(self.dirs(), &base, &account, |token| {
-            if !self.is_current_look_owner(owner) {
-                return Err(Error::Other("the active session changed".into()));
-            }
-            cosmetics::set_look(&base, token, &change)
+            self.write_arctic_look(owner, || cosmetics::set_look(&base, token, &change))
         })?;
         for hash in look.skin.iter().chain(look.cape.iter()) {
             if !textures.iter().any(|(h, _)| h == hash) {
@@ -292,6 +289,18 @@ impl Tasks {
             look,
             textures,
         })
+    }
+
+    fn write_arctic_look<T>(
+        &self,
+        owner: &crate::ui::arctic_access::LookOwner,
+        write: impl FnOnce() -> CoreResult<T>,
+    ) -> CoreResult<T> {
+        let _write = self.look_write_lock();
+        if !self.is_current_look_owner(owner) {
+            return Err(Error::Other("the active session changed".into()));
+        }
+        write()
     }
 
     fn arctic_look_blocking(
@@ -699,6 +708,56 @@ mod tests {
     use super::*;
     use cosmetic_models::{Geometry, Item, Mesh, MeshItem};
     use std::sync::Arc;
+
+    #[cfg(feature = "offline-accounts")]
+    #[test]
+    fn a_mode_change_waits_for_a_sent_save_and_invalidates_older_queued_saves() {
+        use std::sync::mpsc::{self, RecvTimeoutError};
+        use std::time::Duration;
+
+        let (events, _) = mpsc::channel();
+        let mut tasks = Tasks::new(
+            events,
+            eframe::egui::Context::default(),
+            arctic_core::storage::DataDirs::new(Path::new(".")),
+        );
+        let account = arctic_core::auth::offline::in_account("one", "Pilot").unwrap(); // i18n-ignore
+        let owner = tasks.look_owner(&tasks.player_session(&account), None);
+        let old_worker = tasks.clone();
+        let (saving, save_started) = mpsc::channel();
+        let (finish_save, finishing) = mpsc::channel();
+        let (toggle, toggle_started) = mpsc::channel();
+        let (changed, mode_changed) = mpsc::channel();
+
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                old_worker
+                    .write_arctic_look(&owner, move || {
+                        saving.send(()).unwrap();
+                        finishing.recv().unwrap();
+                        Ok(())
+                    })
+                    .unwrap();
+            });
+            save_started.recv().unwrap();
+            tasks.look_generation.advance();
+            scope.spawn(move || {
+                toggle.send(()).unwrap();
+                let _write = tasks.look_write_lock();
+                changed.send(()).unwrap();
+            });
+            toggle_started.recv().unwrap();
+            let before_save_finished = mode_changed.recv_timeout(Duration::from_millis(50));
+            finish_save.send(()).unwrap();
+            assert_eq!(before_save_finished, Err(RecvTimeoutError::Timeout));
+            mode_changed.recv().unwrap();
+        });
+        assert!(
+            old_worker
+                .write_arctic_look::<()>(&owner, || panic!("stale save was sent"))
+                .is_err()
+        );
+    }
 
     #[test]
     fn undo_uses_only_the_active_skin_and_its_original_variant() {

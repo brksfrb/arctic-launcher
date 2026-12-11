@@ -206,8 +206,6 @@ pub struct SkinsUi {
 struct PublicCatalog {
     state: Option<Result<ArcticState, CapeCatalogError>>,
     request: Option<Request>,
-    timed_out: bool,
-    retry: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,13 +226,10 @@ impl CapeCatalogError {
 impl PublicCatalog {
     fn start(&mut self) -> Option<Request> {
         if self.request.is_some() {
-            // The worker may still be unwinding after the deadline. Queue one retry.
-            self.retry |= self.timed_out;
             return None;
         }
         let request = Request::start();
         self.request = Some(request);
-        self.timed_out = false;
         Some(request)
     }
 
@@ -243,14 +238,14 @@ impl PublicCatalog {
             return false;
         }
         self.request = None;
-        !self.timed_out
+        true
     }
 
     fn expire(&mut self, now: Instant) -> bool {
-        if self.timed_out || !self.request.is_some_and(|request| request.expired_at(now)) {
+        if !self.request.is_some_and(|request| request.expired_at(now)) {
             return false;
         }
-        self.timed_out = true;
+        self.request = None;
         self.fail(CapeCatalogError::TimedOut);
         true
     }
@@ -264,7 +259,7 @@ impl PublicCatalog {
 
 #[cfg(test)]
 #[test]
-fn a_stalled_cape_catalog_queues_retry_until_the_worker_finishes() {
+fn a_stalled_cape_catalog_can_retry_before_the_old_worker_finishes() {
     let mut catalog = PublicCatalog::default();
     let request = catalog.start().unwrap();
     let deadline = request.deadline();
@@ -278,10 +273,6 @@ fn a_stalled_cape_catalog_queues_retry_until_the_worker_finishes() {
             .and_then(|state| state.as_ref().err()),
         Some(&CapeCatalogError::TimedOut)
     );
-    assert!(catalog.start().is_none());
-    assert!(catalog.request == Some(request));
-    assert!(!catalog.finish(request));
-    assert!(std::mem::take(&mut catalog.retry));
     let retry = catalog.start().unwrap();
     assert!(!catalog.finish(request));
     assert!(catalog.finish(retry));
@@ -783,6 +774,9 @@ impl ArcticApp {
     }
 
     fn active_look_owner(&self) -> Option<LookOwner> {
+        if self.arctic.look_mode_pending() {
+            return None;
+        }
         Some(
             self.tasks
                 .look_owner(&self.active_player_session()?, self.arctic.info.as_ref()),
@@ -805,7 +799,7 @@ impl ArcticApp {
     }
 
     fn request_arctic_look(&mut self, account: Account) {
-        if self.arctic.changing_shared_look {
+        if self.arctic.look_mode_pending() {
             return;
         }
         let player = self.tasks.player_session(&account);
@@ -846,12 +840,7 @@ impl ArcticApp {
             .looks
             .values()
             .filter_map(|look| look.loading)
-            .chain(
-                self.skins
-                    .public_catalog
-                    .request
-                    .filter(|_| !self.skins.public_catalog.timed_out),
-            )
+            .chain(self.skins.public_catalog.request)
             .map(Request::deadline)
             .min()
         {
@@ -873,7 +862,7 @@ impl ArcticApp {
         let look = self.active_look();
         Access::status(
             self.active_player_session().is_some(),
-            look.is_some_and(|look| look.loading.is_some()),
+            self.arctic.look_mode_pending() || look.is_some_and(|look| look.loading.is_some()),
             look.is_some_and(|look| look.load_error.is_some()),
             look.is_some_and(|look| look.state.is_some()),
         )
@@ -1006,7 +995,7 @@ impl ArcticApp {
     fn cape_catalog_notice(&mut self, ui: &mut egui::Ui) {
         let catalog = &self.skins.public_catalog;
         if let Some(Err(error)) = catalog.state
-            && (catalog.request.is_none() || catalog.timed_out && !catalog.retry)
+            && catalog.request.is_none()
         {
             if self.arctic_access_notice(ui, Access::Failed, error.message()) {
                 self.request_public_catalog();
@@ -1741,9 +1730,6 @@ impl ArcticApp {
                             self.skins.public_catalog.fail(error);
                         }
                     }
-                }
-                if std::mem::take(&mut self.skins.public_catalog.retry) {
-                    self.request_public_catalog();
                 }
             }
             Event::PlayerSkin(name, result) => {
