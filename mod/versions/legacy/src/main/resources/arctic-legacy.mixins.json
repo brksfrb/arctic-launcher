@@ -5,6 +5,7 @@
 	"minVersion": "0.8.7",
 	"plugin": "com.arcticlauncher.legacy.forge.ForgeMixinPlugin",<% } %>
 	"client": [
+		"ServerTickDiagnosticsMixin",
 		"LegacyMojangBlocklistMixin",
 		"ScreenshotMixin",
 		"ScreenshotKeyMixin",

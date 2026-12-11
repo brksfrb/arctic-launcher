@@ -2877,6 +2877,13 @@ fn freeze_group_frame<'a>(text: &'a str, snapshot: &'a str) -> Option<&'a str> {
             .split_once(", mostly in ")
             .map(|(_, frame)| frame)
     });
+    if let Some((_, stacks)) = snapshot.split_once("== Server and client threads ==\n") {
+        return stacks
+            .lines()
+            .skip(1)
+            .map_while(|line| line.trim_start().strip_prefix("at "))
+            .find_map(freeze_frame);
+    }
     let hot = freeze_hot_frames(snapshot).map(|(_, frame, _)| frame);
     let stack = snapshot
         .split_once("== Distinct client-thread stacks")
@@ -3273,6 +3280,21 @@ fn graphics_driver_hang_detail(text: &str) -> String {
     detail
 }
 
+const SERVER_STALL_TITLE: &str = "Minecraft's integrated server stalled";
+
+fn jvm_stall_diagnosis(snapshot: &str, text: &str, summary: &str) -> Option<(Diagnosis, String)> {
+    crate::jvm_stall::classify(snapshot, text).map(|evidence| {
+        (
+            Diagnosis::new(
+                crate::jvm_stall::TITLE,
+                crate::jvm_stall::DETAIL,
+                Vec::new(),
+            ),
+            format!("{summary}\n{evidence}"),
+        )
+    })
+}
+
 fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis, String)> {
     let text = tail_of(full_text, MAX_TEXT);
     if !freeze_evidence(text)
@@ -3303,6 +3325,18 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
         })
         .unwrap_or("The run contains an unrecovered watchdog freeze.");
     let snapshot = latest_freeze_snapshot(text);
+    if let Some(evidence) = server_stall_evidence(text, snapshot) {
+        return jvm_stall_diagnosis(snapshot, text, summary).or_else(|| {
+            Some((
+                Diagnosis::new(
+                    SERVER_STALL_TITLE,
+                    "The run recorded a long server tick or a server watchdog warning before the game stopped.",
+                    Vec::new(),
+                ),
+                head_of(evidence, 1024).to_owned(),
+            ))
+        });
+    }
     if let Some(frame) = jei_recipe_loading_frame(text, snapshot) {
         return Some((
             Diagnosis::new(
@@ -3343,15 +3377,8 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
         ));
     }
     // Every thread was stopped together: the client thread's stack says nothing about the cause.
-    if let Some(evidence) = crate::jvm_stall::classify(snapshot, text) {
-        return Some((
-            Diagnosis::new(
-                crate::jvm_stall::TITLE,
-                crate::jvm_stall::DETAIL,
-                Vec::new(),
-            ),
-            format!("{summary}\n{evidence}"),
-        ));
+    if let Some(diagnosis) = jvm_stall_diagnosis(snapshot, text, summary) {
+        return Some(diagnosis);
     }
     let short_menu_freeze = snapshot.contains("not in a world (menu/loading)")
         || snapshot.contains("no world (menu/loading screen)");
@@ -3593,7 +3620,7 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
             if exception_record_boundary(line) {
                 warning = line.contains("/WARN]")
                     || line.contains("/INFO]")
-                    || background_auth_record(
+                    || handled_log_record(
                         line,
                         lines.clone().take_while(|l| !exception_record_boundary(l)),
                     );
@@ -3631,7 +3658,17 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
             {
                 warning = true;
             }
-            if services_key_failure(line) {
+            if services_key_failure(line) || player_attributes_401(line) {
+                warning = true;
+            }
+            // A log tail may also start inside a recipe reload error.
+            if !report
+                && unknown_recipe_item(line)
+                && lines
+                    .clone()
+                    .take_while(|l| !exception_record_boundary(l))
+                    .any(|l| l.contains(".RecipeManager.") || l.contains(".RecipeManager("))
+            {
                 warning = true;
             }
             if warning || line.contains("pack.mcmeta") || line.contains("pack metadata") {
@@ -3775,7 +3812,12 @@ impl Report {
         {
             diagnosis.as_ref().map(|(_, matched)| matched.as_str())
         } else {
-            java_error
+            java_error.or_else(|| {
+                diagnosis
+                    .as_ref()
+                    .filter(|(d, _)| d.title == SERVER_STALL_TITLE)
+                    .map(|(_, matched)| matched.as_str())
+            })
         };
         if let Some(error) = error {
             priority.push_str(&format!(
@@ -4307,9 +4349,39 @@ fn compact_launch(line: &str) -> String {
     .into_owned()
 }
 
+fn server_watchdog_warning(text: &str) -> Option<&str> {
+    text.lines().rev().map(str::trim).find(|line| {
+        let message = line
+            .rsplit_once(']')
+            .map_or(*line, |(_, message)| message.trim_start_matches([' ', ':']));
+        (message.starts_with("A single server tick took ")
+            || message.starts_with("A single server tick has taken "))
+            && (line.contains("/WARN]")
+                || line.contains("/ERROR]")
+                || line.contains("/FATAL]")
+                || line.starts_with(message))
+    })
+}
+
+fn server_stall_evidence<'a>(text: &'a str, snapshot: &'a str) -> Option<&'a str> {
+    let windows_hang_exit = text.contains("0xCFFFFFFF");
+    if (windows_hang_exit || snapshot.contains("(still frozen when written)"))
+        && let Some(line) = snapshot
+            .lines()
+            .find(|line| line.starts_with("server evidence: "))
+    {
+        return Some(line);
+    }
+    windows_hang_exit
+        .then(|| server_watchdog_warning(text))
+        .flatten()
+}
+
 /// An unrecovered watchdog stall, or Windows hang termination with a fresh freeze snapshot.
 pub fn freeze_evidence(text: &str) -> bool {
-    if text.contains("0xCFFFFFFF") && text.contains("---- logs/arctic-freezes/") {
+    if text.contains("0xCFFFFFFF")
+        && (text.contains("---- logs/arctic-freezes/") || server_watchdog_warning(text).is_some())
+    {
         return true;
     }
     let snapshot = text
@@ -4357,7 +4429,35 @@ fn services_key_failure(line: &str) -> bool {
         && (line.contains("com.mojang.authlib.exceptions.") || line.contains("Failed to request"))
 }
 
-fn background_auth_record<'a>(header: &'a str, body: impl Iterator<Item = &'a str>) -> bool {
+fn player_attributes_401(line: &str) -> bool {
+    line.contains("/player/attributes")
+        && (line.contains("status=401") || line.contains("Status: 401"))
+}
+
+fn recipe_parse_header(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("recipe")
+        && (lower.contains("parsing error")
+            || lower.contains("failed to parse")
+            || lower.contains("could not parse")
+            || lower.contains("error parsing"))
+}
+
+fn unknown_recipe_item(line: &str) -> bool {
+    line.contains("JsonSyntaxException") && line.contains("Unknown item")
+}
+
+fn handled_log_record<'a>(header: &'a str, body: impl Iterator<Item = &'a str> + Clone) -> bool {
+    if std::iter::once(header)
+        .chain(body.clone())
+        .any(player_attributes_401)
+        || (recipe_parse_header(header)
+            && std::iter::once(header)
+                .chain(body.clone())
+                .any(unknown_recipe_item))
+    {
+        return true;
+    }
     if services_key_failure(header)
         || header.rsplit_once(']').is_some_and(|(_, message)| {
             matches!(
@@ -4397,7 +4497,7 @@ fn first_exceptions(text: &str) -> String {
         while let Some(next) = lines.next_if(|l| !exception_record_boundary(l)) {
             body.push(next);
         }
-        if background_auth_record(line, body.iter().copied())
+        if handled_log_record(line, body.iter().copied())
             || !body.iter().any(|l| l.trim_start().starts_with("at "))
         {
             continue;
@@ -5865,6 +5965,60 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
             native_first_error(fatal).as_deref(),
             Some("#  EXCEPTION_ACCESS_VIOLATION (0xc0000005)")
         );
+    }
+
+    #[test]
+    fn server_watchdog_outranks_recipe_and_offline_account_noise() {
+        let recipe = "[Server thread/ERROR]: Parsing error loading recipe example:broken\n\
+            com.google.gson.JsonSyntaxException: Unknown item 'example:removed'\n\
+            \tat net.minecraft.world.item.crafting.RecipeManager.apply(RecipeManager.java:50)";
+        let auth = "[Worker-Main-3/ERROR]: Failed to fetch player attributes\n\
+            com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401\n\
+            \tat com.mojang.authlib.minecraft.UserApiService.fetchProperties(UserApiService.java:42)\n\
+            response: status=401, path=/player/attributes, error=Unauthorized";
+        let watchdog = "[Server Watchdog/ERROR]: A single server tick has taken 44448, more than 40000 milliseconds";
+        let exit = "(exit code -805306369 (0xCFFFFFFF))";
+        let log = format!("{recipe}\n{auth}\n{watchdog}");
+        assert_eq!(first_java_error(&log, None), None);
+        assert!(first_exceptions(&log).is_empty());
+        assert!(diagnose(&log).is_none());
+        let report = Report::build(
+            "1.20.1",
+            "Fabric",
+            "unknown",
+            &[&log, exit],
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(report.title, "Minecraft's integrated server stalled");
+        assert!(
+            report
+                .log
+                .contains(&format!("---- first error ----\n{watchdog}"))
+        );
+        assert!(report.log.contains("Unknown item 'example:removed'"));
+        assert!(report.log.contains("/player/attributes"));
+        let other_error = "[Server thread/ERROR]: Failed to save world\n\
+            java.lang.IllegalStateException: unrelated failure\n\
+            \tat example.Game.save(Game.java:12)";
+        assert_eq!(
+            first_java_error(&format!("{recipe}\n{auth}\n{other_error}"), None),
+            Some("java.lang.IllegalStateException: unrelated failure")
+        );
+    }
+
+    #[test]
+    fn server_snapshot_overrides_generic_hang_without_a_render_freeze() {
+        let text = "---- logs/arctic-freezes/freeze-now-server.txt ----\n\
+            Arctic: server tick stall for 11.0s\n\
+            duration: 11.00s (still frozen when written)\n\
+            server evidence: server tick exceeded 10 seconds";
+        assert_eq!(
+            diagnose(text).unwrap().title,
+            "Minecraft's integrated server stalled"
+        );
+        assert!(diagnose(&text.replace(" (still frozen when written)", "")).is_none());
     }
 
     #[test]

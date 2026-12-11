@@ -364,6 +364,26 @@ fn freeze_snapshot(text: &str) -> String {
     let budget = LIMIT - TRUNCATED.len();
     let header_end = text.find("\n== ").unwrap_or(text.len());
     let (header, body) = text.split_at(header_end);
+    if let Some((_, paired)) = freeze_section(body, "\n== Server and client threads ==")
+        && let Some(client_start) = paired
+            .match_indices("\nthread \"")
+            .nth(1)
+            .map(|(i, _)| i + 1)
+    {
+        let mut snapshot = String::with_capacity(LIMIT);
+        append_snapshot_part(&mut snapshot, header, 700);
+        let (server, client) = paired.split_at(client_start);
+        let thread_budget = (budget - snapshot.len()) / 3;
+        let server_limit = snapshot.len() + thread_budget;
+        append_snapshot_lines(&mut snapshot, server, server_limit);
+        let client_limit = snapshot.len() + thread_budget;
+        append_snapshot_lines(&mut snapshot, client, client_limit);
+        if let Some((_, locks)) = freeze_section(body, "\n== Blocked on ==") {
+            append_snapshot_lines(&mut snapshot, locks, budget);
+        }
+        snapshot.push_str(TRUNCATED);
+        return snapshot;
+    }
     let blocked = freeze_section(body, "\n== Blocked on ==");
     let mut snapshot = String::with_capacity(LIMIT);
     // Keep both in full whenever they fit; reserve lock evidence for oversized headers/stacks.
@@ -504,6 +524,13 @@ fn append_snapshot_part(snapshot: &mut String, part: &str, limit: usize) {
 /// An unfinished snapshot is a lower bound on the hang, not its final duration.
 /// Only call this for the newest freeze: a later recovered freeze rules out an older one at exit.
 fn freeze_at_exit(text: &str) -> Option<String> {
+    // Server snapshots already describe their subject and duration in the header.
+    if text
+        .lines()
+        .any(|line| line.starts_with("server evidence: "))
+    {
+        return None;
+    }
     let duration = text.lines().find_map(|line| {
         line.strip_prefix("duration: ")?
             .strip_suffix(" (still frozen when written)")
@@ -1199,6 +1226,24 @@ impl Tasks {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn server_snapshot_keeps_both_thread_stacks_and_lock_details() {
+        let server = "    at example.Server.run(Server.java:42)\n".repeat(100);
+        let client = "    at example.Client.draw(Client.java:9)\n".repeat(100);
+        let snapshot = format!(
+            "Arctic: server tick stall for 12.0s\nduration: 12.00s (still frozen when written)\n\
+             server evidence: server tick exceeded 10 seconds\n\n\
+             == Server and client threads ==\nthread \"Server thread\" BLOCKED\n{server}\
+             thread \"Render thread\" RUNNABLE\n{client}\n== Blocked on ==\n  Owner \"world worker\"\n"
+        );
+        let bounded = freeze_snapshot(&snapshot);
+        assert!(bounded.len() <= 3 * 1024);
+        assert!(bounded.contains("example.Server.run"));
+        assert!(bounded.contains("example.Client.draw"));
+        assert!(bounded.contains("Owner \"world worker\""));
+        assert!(freeze_at_exit(&bounded).is_none());
+    }
 
     #[test]
     fn unreadable_game_log_keeps_the_process_output_available() {

@@ -39,6 +39,7 @@ abstract class MinecraftClientReplayMixin {
 
 	@Inject(method = "runGameLoop", at = @At("HEAD"))
 	private void arctic$replayFrame(CallbackInfo ci) {
+		com.arcticlauncher.client.CrashDiagnostics.frame();
 		// Outside a tick the hold is never on: let go of one a throwing tick left behind.
 		arctic$releaseHold();
 		com.arcticlauncher.legacy.LegacyHooks.runQueued();

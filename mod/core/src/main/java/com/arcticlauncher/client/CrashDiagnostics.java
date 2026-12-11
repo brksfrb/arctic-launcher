@@ -12,6 +12,7 @@ public final class CrashDiagnostics {
     private static final java.nio.file.Path HANG_FILE = java.nio.file.Paths.get(System.getProperty("arctic.diagnostics.hangFile", "arctic-hang.txt")).toAbsolutePath();
     private static volatile long progress;
     private static long startProgress;
+    private static volatile boolean started;
     private static volatile boolean stopped;
     private static volatile boolean hung;
     private static Logger logger;
@@ -92,7 +93,9 @@ public final class CrashDiagnostics {
     }
 
     /** Called once when the client starts; no watchdog work runs on the render thread. */
-    public static void start() {
+    public static synchronized void start() {
+        if (started) return;
+        started = true;
         install();
         progress = System.nanoTime();
         startProgress = progress;
@@ -108,7 +111,7 @@ public final class CrashDiagnostics {
                     long now = System.nanoTime();
                     if (hasDump && last != dumpedProgress) hasDump = false;
                     synchronized (CrashDiagnostics.class) {
-                        if (last == progress && last != 0 && now - last >= 30_000_000_000L && (!hasDump || now - dumped >= 300_000_000_000L)) {
+                        if (last == progress && last != startProgress && now - last >= 30_000_000_000L && (!hasDump || now - dumped >= 300_000_000_000L)) {
                             hung = true;
                             dumped = now;
                             dumpedProgress = last;
@@ -141,8 +144,22 @@ public final class CrashDiagnostics {
         }, "Arctic hang watchdog"); // i18n-ignore
         watcher.setDaemon(true);
         watcher.start();
-        java.nio.file.Path parent = HANG_FILE.getParent();
-        FreezeWatchdog.start(clientThread, new java.io.File((parent == null ? HANG_FILE.toAbsolutePath().getParent() : parent).toFile(), "logs" + java.io.File.separator + "arctic-freezes"));
+        java.io.File freezeDir = HANG_FILE.resolveSibling("logs").resolve("arctic-freezes").toFile();
+        FreezeWatchdog.start(clientThread, freezeDir);
+        ServerTickWatchdog.start(clientThread, freezeDir);
+        OUT.println(PREFIX + "client watchdogs started; " + identity()); // i18n-ignore: diagnostics
+    }
+
+    public static void serverTickStart() {
+        ServerTickWatchdog.tickStart();
+    }
+
+    public static void serverTickEnd() {
+        ServerTickWatchdog.tickEnd();
+    }
+
+    static boolean stopped() {
+        return stopped;
     }
 
     /** The client thread's last frame timestamp (System.nanoTime), 0 before the first frame. */
@@ -154,6 +171,7 @@ public final class CrashDiagnostics {
 
     /** One timestamp write per frame, including paused menus. */
     public static void frame() {
+        if (!started) start();
         progress = System.nanoTime();
         FreezeWatchdog.devFrame();
         if (hung) {
