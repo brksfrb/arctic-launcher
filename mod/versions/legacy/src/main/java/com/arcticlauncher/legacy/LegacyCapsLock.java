@@ -4,6 +4,7 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.CapsLock;
 import com.arcticlauncher.client.CapsLock.Context;
 import com.arcticlauncher.client.WindowsCapsLock;
+import com.arcticlauncher.client.feature.InventorySearch;
 //#if MC >= 1.12
 import com.arcticlauncher.legacy.mixin.RecipeBookSearchAccess;
 //#endif
@@ -21,6 +22,7 @@ import net.minecraft.client.gui.screen.RecipeBookScreen;
 //#endif
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.BookEditScreen;
+import net.minecraft.client.gui.screen.ingame.HandledScreen;
 import net.minecraft.client.gui.screen.ingame.SignEditScreen;
 import net.minecraft.client.gui.screen.options.ControlsOptionsScreen;
 import net.minecraft.client.gui.widget.TextFieldWidget;
@@ -59,12 +61,12 @@ public final class LegacyCapsLock {
 		}
 		MinecraftClient game = MinecraftClient.getInstance();
 		if (!Display.isCreated() || game.options == null) {
-			WindowsCapsLock.update(0, false, Context.SHORTCUTS, false);
+			WindowsCapsLock.update(0, false, Context.SHORTCUTS, null);
 			return;
 		}
-		Context context = context(game.currentScreen);
-		boolean bound = context == Context.SHORTCUTS && CapsLock.configured(ArcticClient.config());
-		if (context == Context.SHORTCUTS && !bound) {
+		Context context = capsLockContext(game.currentScreen);
+		boolean bound = CapsLock.configured(ArcticClient.config());
+		if (!bound) {
 			for (KeyBinding binding : game.options.allKeys) {
 				if (binding.getCode() == Keyboard.KEY_CAPITAL) {
 					bound = true;
@@ -72,7 +74,7 @@ public final class LegacyCapsLock {
 				}
 			}
 		}
-		WindowsCapsLock.update(windowHandle(), bound, context, false);
+		WindowsCapsLock.update(context.needsHook(bound) ? windowHandle() : 0, bound, context, null);
 	}
 
 	private static long windowHandle() {
@@ -110,7 +112,13 @@ public final class LegacyCapsLock {
 	}
 
 	public static boolean blocksShortcut() {
-		return context(MinecraftClient.getInstance().currentScreen) != Context.SHORTCUTS;
+		return !Display.isActive() || capsLockContext(MinecraftClient.getInstance().currentScreen) != Context.SHORTCUTS;
+	}
+
+	/** Inventory Search still takes its keys and characters through HandledScreen. */
+	private static Context capsLockContext(Screen screen) {
+		return screen instanceof HandledScreen && InventorySearch.active(ArcticClient.config())
+				? Context.TEXT : context(screen);
 	}
 
 	public static boolean blocksKeyEvent() {

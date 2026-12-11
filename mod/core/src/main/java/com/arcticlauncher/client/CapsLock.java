@@ -10,8 +10,12 @@ public final class CapsLock {
 	public enum Context {
 		SHORTCUTS, TEXT, REBIND;
 
+		public boolean needsHook(boolean bound) {
+			return bound || this == REBIND;
+		}
+
 		public boolean suppressToggle(boolean bound, boolean focused) {
-			return focused && (this == REBIND || (this == SHORTCUTS && bound));
+			return focused && this != TEXT && needsHook(bound);
 		}
 	}
 

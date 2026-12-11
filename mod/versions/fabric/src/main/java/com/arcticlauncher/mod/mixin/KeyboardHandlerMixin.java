@@ -15,6 +15,7 @@ import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
 import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
 //#endif
 import net.minecraft.client.KeyboardHandler;
+import net.minecraft.client.Minecraft;
 //#if MC >= 1.21.9
 import net.minecraft.client.input.KeyEvent;
 //#endif
@@ -79,8 +80,10 @@ abstract class KeyboardHandlerMixin {
 
 	/** Caps Lock has no character event. Keep the OS toggle while typing and route capture before global shortcuts. */
 	private static Context capsLockContext(int key, int action) {
-		return key == KeyCodes.CAPS_LOCK && action != KeyCodes.RELEASE
-				? CapsLockInput.context(Compat.screen()) : Context.SHORTCUTS;
+		if (key != KeyCodes.CAPS_LOCK || action == KeyCodes.RELEASE) {
+			return Context.SHORTCUTS;
+		}
+		return Minecraft.getInstance().isWindowActive() ? CapsLockInput.context(Compat.screen()) : Context.TEXT;
 	}
 
 	/** Inventory Search's keys in a chest or inventory screen. */
