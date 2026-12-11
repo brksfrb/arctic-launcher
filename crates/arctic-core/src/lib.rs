@@ -4,6 +4,7 @@
 //! (e.g. by a future CLI or Linux build). The egui app in `arctic-app` only
 //! drives these APIs from background threads.
 
+pub mod arctic_account;
 pub mod arctic_mod;
 pub mod auth;
 pub mod bedrock;

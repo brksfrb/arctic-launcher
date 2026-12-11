@@ -307,12 +307,41 @@ public final class Looks {
 		version.incrementAndGet();
 	}
 
+	/** The server's marks, worked out once per address (it looks the name up). */
+	private List<String> serverMarks() {
+		String server;
+		try {
+			server = platform.inWorld() ? platform.server() : null;
+		} catch (RuntimeException e) {
+			server = null;
+		}
+		String key = server == null ? "" : server;
+		if (!key.equals(marksFor)) {
+			marks = ServerMarks.of(server);
+			marksFor = key;
+		}
+		return marks;
+	}
+
+	private volatile String marksFor;
+	private volatile List<String> marks = Collections.emptyList();
+
 	private void sendCheckIn(String as) throws java.io.IOException {
 		JsonObject body = new JsonObject();
 		body.addProperty("as", as);
 		String server = as != null && shareServer ? platform.server() : null;
 		if (server != null && !"Singleplayer".equals(server)) {
 			body.addProperty("server", server);
+		}
+		// Hashes of where this is, sent whatever the sharing choice: they only tell apart players
+		// from different Arctic accounts who use the same name (see ServerMarks).
+		List<String> marks = as == null ? Collections.<String>emptyList() : serverMarks();
+		if (!marks.isEmpty()) {
+			com.google.gson.JsonArray at = new com.google.gson.JsonArray();
+			for (String mark : marks) {
+				at.add(new com.google.gson.JsonPrimitive(mark));
+			}
+			body.add("at", at);
 		}
 		Http.send("POST", baseUrl + "/v1/online", token, body.toString());
 	}
@@ -874,6 +903,19 @@ public final class Looks {
 		}
 	}
 
+	/** {@code &at=…} for a lookup: this server's marks, so the right one of two same-named players comes back. */
+	private String whereParam() {
+		List<String> here = serverMarks();
+		if (here.isEmpty()) {
+			return "";
+		}
+		StringBuilder out = new StringBuilder("&at=");
+		for (String mark : here) {
+			out.append(out.length() == 4 ? "" : ",").append(mark);
+		}
+		return out.toString();
+	}
+
 	private void flushLookups() {
 		if (pending.isEmpty() || System.currentTimeMillis() < lookupBackoffUntil) {
 			return;
@@ -889,7 +931,7 @@ public final class Looks {
 		}
 		long now = System.currentTimeMillis();
 		try {
-			JsonElement reply = GSON.fromJson(Http.getText(baseUrl + "/v1/players?uuids=" + ids, null), JsonElement.class);
+			JsonElement reply = GSON.fromJson(Http.getText(baseUrl + "/v1/players?uuids=" + ids + whereParam(), null), JsonElement.class);
 			JsonObject found = reply != null && reply.isJsonObject() ? reply.getAsJsonObject() : null;
 			if (found == null) {
 				throw new java.io.IOException("not a player list");

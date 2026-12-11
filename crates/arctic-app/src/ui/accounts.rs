@@ -19,6 +19,8 @@ impl ArcticApp {
             t!("accounts.accounts"),
             t!("accounts.click_an_account_to_play_as_it_sign_ins_stay"),
         );
+        self.arctic_card(ui);
+        ui.add_space(14.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
             let ids: Vec<String> = self
@@ -68,6 +70,10 @@ impl ArcticApp {
         );
         let (badge, color) = if account.is_microsoft() {
             ("Microsoft", p.accent)
+        } else if account.arctic.is_some() {
+            ("Arctic", p.accent)
+        } else if account.guest {
+            (t!("accounts.guest"), p.muted)
         } else {
             (t!("accounts.offline"), p.muted)
         };

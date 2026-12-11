@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod arctic_tasks;
 mod art;
 mod auto_update;
 mod bedrock_tasks;
