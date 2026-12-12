@@ -1464,6 +1464,7 @@ pub(crate) fn offline_claim_proof(
             Error::Json(_) => {
                 Error::ArcticRequestTransient("the server sent an unreadable offline proof".into())
             }
+            error if wrong_key(&error) => Error::ArcticNameOwned,
             other => other,
         })
 }

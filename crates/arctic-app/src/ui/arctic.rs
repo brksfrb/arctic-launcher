@@ -33,8 +33,9 @@ const REFRESH_RETRY: f64 = 15.0;
 #[cfg(feature = "offline-accounts")]
 #[derive(Clone, Copy)]
 enum NameClaimFailure {
-    CheckingOwner,
+    OlderServer,
     Unavailable,
+    Scoped,
     Limit,
     Retry { failures: usize, at: f64 },
 }
@@ -44,7 +45,7 @@ impl NameClaimFailure {
     fn record(previous: Option<&Self>, error: arctic_core::Error, now: f64) -> Self {
         const BACKOFF: [f64; 5] = [5.0, 15.0, 30.0, 60.0, 300.0];
         match error {
-            arctic_core::Error::ArcticNameOwned => Self::CheckingOwner,
+            arctic_core::Error::ArcticNameOwned => Self::OlderServer,
             arctic_core::Error::ArcticNameLimit => Self::Limit,
             arctic_core::Error::Http(_)
             | arctic_core::Error::ArcticRequestTimedOut
@@ -82,13 +83,10 @@ fn next_name_claim<'a>(
 #[cfg(feature = "offline-accounts")]
 fn add_name_error(error: &arctic_core::Error) -> &'static str {
     match error {
-        arctic_core::Error::ArcticNameOwned => t!("accounts.name_taken_by_account"),
+        arctic_core::Error::ArcticNameOwned => t!("accounts.older_server_shared_name"),
         arctic_core::Error::ArcticNameLimit => t!("accounts.name_limit"),
         arctic_core::Error::ArcticRequestTimedOut => t!("accounts.request_timed_out"),
-        arctic_core::Error::Http(_) | arctic_core::Error::ArcticRequestTransient(_) => {
-            t!("accounts.could_not_add_name_retry")
-        }
-        _ => t!("accounts.name_unavailable"),
+        _ => t!("accounts.could_not_add_name_retry"),
     }
 }
 
@@ -377,11 +375,14 @@ impl ArcticUi {
         let _ = id;
         #[cfg(feature = "offline-accounts")]
         match self.claim_failed.get(id) {
-            Some(NameClaimFailure::CheckingOwner | NameClaimFailure::Unavailable) => {
-                return Some(t!("accounts.name_unavailable"));
+            Some(NameClaimFailure::OlderServer) => {
+                return Some(t!("accounts.older_server_shared_name"));
+            }
+            Some(NameClaimFailure::Unavailable) => {
+                return Some(t!("accounts.could_not_add_name_retry"));
             }
             Some(NameClaimFailure::Limit) => return Some(t!("accounts.name_limit")),
-            Some(NameClaimFailure::Retry { .. }) | None => {}
+            Some(NameClaimFailure::Scoped | NameClaimFailure::Retry { .. }) | None => {}
         }
         None
     }
@@ -415,15 +416,6 @@ impl ArcticUi {
         }) {
             self.claim_failed
                 .retain(|_, failure| !matches!(failure, NameClaimFailure::Limit));
-        }
-    }
-
-    #[cfg(feature = "offline-accounts")]
-    fn confirm_claim_owners(&mut self) {
-        for failure in self.claim_failed.values_mut() {
-            if matches!(failure, NameClaimFailure::CheckingOwner) {
-                *failure = NameClaimFailure::Unavailable;
-            }
         }
     }
 
@@ -687,21 +679,10 @@ impl ArcticApp {
                 self.arctic.claim_session_refreshed(result.is_ok());
                 if let Ok(info) = result {
                     self.arctic_update_info(info);
-                    #[cfg(feature = "offline-accounts")]
-                    self.arctic.confirm_claim_owners();
                     return;
                 }
                 let retry_at = ctx.input(|i| i.time) + REFRESH_RETRY;
                 if self.arctic.shared_look_change == SharedLookChange::Confirming {
-                    self.arctic.refresh_at = Some(retry_at);
-                }
-                #[cfg(feature = "offline-accounts")]
-                if self
-                    .arctic
-                    .claim_failed
-                    .values()
-                    .any(|failure| matches!(failure, NameClaimFailure::CheckingOwner))
-                {
                     self.arctic.refresh_at = Some(retry_at);
                 }
                 log::info!("Arctic account refresh failed");
@@ -745,8 +726,11 @@ impl ArcticApp {
                             self.toasts
                                 .push(Kind::Success, tf!("play.added", username = name), "");
                         } else {
-                            self.toasts
-                                .push(Kind::Error, t!("accounts.name_unavailable"), "");
+                            self.toasts.push(
+                                Kind::Error,
+                                t!("accounts.could_not_add_name_retry"),
+                                "",
+                            );
                         }
                         self.arctic_refresh();
                     }
@@ -758,8 +742,26 @@ impl ArcticApp {
                 self.arctic.claiming = None;
                 match result {
                     Ok(identity) => {
-                        self.arctic.claim_failed.remove(&local);
+                        let scoped = identity.kind == "name";
+                        let id = identity.id.clone();
+                        if scoped {
+                            self.arctic
+                                .claim_failed
+                                .insert(local.clone(), NameClaimFailure::Scoped);
+                        } else {
+                            self.arctic.claim_failed.remove(&local);
+                        }
                         self.arctic_remember_identity(identity);
+                        if scoped && self.accounts.active.as_deref() == Some(&local) {
+                            let local_id = self.accounts.accounts.iter().find_map(|account| {
+                                (account.arctic.as_deref() == Some(&id)).then(|| account.id.clone())
+                            });
+                            if let Some(local_id) = local_id
+                                && self.accounts.set_active(&local_id)
+                            {
+                                self.save_accounts();
+                            }
+                        }
                     }
                     Err(error) => {
                         let failure = NameClaimFailure::record(
@@ -767,9 +769,9 @@ impl ArcticApp {
                             error,
                             ctx.input(|i| i.time),
                         );
-                        let check_owner = matches!(failure, NameClaimFailure::CheckingOwner);
+                        let refresh = matches!(failure, NameClaimFailure::OlderServer);
                         self.arctic.claim_failed.insert(local, failure);
-                        if check_owner {
+                        if refresh {
                             self.arctic_refresh();
                         }
                     }
@@ -1840,7 +1842,7 @@ mod name_tests {
     }
 
     #[test]
-    fn permanent_claim_refusals_show_the_unavailable_note_without_retrying() {
+    fn permanent_claim_refusals_show_an_error_without_retrying() {
         use arctic_core::Error;
 
         let mut store = AccountStore::default();
@@ -1850,7 +1852,6 @@ mod name_tests {
         for error in [
             Error::Auth("wrong key".into()),
             Error::Other("name is held by another key".into()),
-            Error::ArcticNameOwned,
             Error::Other("forbidden".into()),
             Error::Other("invalid name".into()),
         ] {
@@ -1859,7 +1860,7 @@ mod name_tests {
             assert!(next_name_claim(&store, &ui.claim_failed, 10_000.0).is_none());
             assert_eq!(
                 ui.claim_note(&local.id),
-                Some(t!("accounts.name_unavailable"))
+                Some(t!("accounts.could_not_add_name_retry"))
             );
         }
     }
@@ -2006,13 +2007,10 @@ mod name_tests {
         let account_name_id = account_name.id.clone();
 
         ui.claim_failed
-            .insert(local.id.clone(), NameClaimFailure::CheckingOwner);
+            .insert(local.id.clone(), NameClaimFailure::Scoped);
         assert!(!reconcile_names(&mut store, &info, &mut ui.claim_failed));
-        ui.confirm_claim_owners();
-        assert_eq!(
-            ui.claim_note(&local.id),
-            Some(t!("accounts.name_unavailable"))
-        );
+        assert!(next_name_claim(&store, &ui.claim_failed, 0.0).is_none());
+        assert!(ui.claim_note(&local.id).is_none());
         assert_eq!(store.active(), Some(&local));
         assert!(store.set_active(&account_name_id));
         assert!(store.keep_removed_arctic_name(scoped));
@@ -2042,7 +2040,6 @@ mod name_tests {
             ui.claim_failed.insert(local.id.clone(), failure);
             assert!(next_name_claim(&store, &ui.claim_failed, 0.0).is_none());
             assert!(reconcile_names(&mut store, &info, &mut ui.claim_failed));
-            ui.confirm_claim_owners();
             assert!(ui.claim_note(&local.id).is_none());
             assert_eq!(
                 store.active().unwrap().arctic.as_deref(),
@@ -2120,7 +2117,7 @@ mod name_tests {
         use arctic_core::Error;
         assert_eq!(
             add_name_error(&Error::ArcticNameOwned),
-            t!("accounts.name_taken_by_account")
+            t!("accounts.older_server_shared_name")
         );
         assert_eq!(
             add_name_error(&Error::ArcticNameLimit),

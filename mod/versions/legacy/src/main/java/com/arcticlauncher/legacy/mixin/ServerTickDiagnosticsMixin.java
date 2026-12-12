@@ -9,7 +9,9 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(MinecraftServer.class)
 abstract class ServerTickDiagnosticsMixin {
-    @WrapOperation(method = "run", at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;tick()V"))
+    // The mapped setupWorld method contains the server loop on 1.8.9–1.12.2.
+    @WrapOperation(method = "setupWorld()V", require = 0, expect = 0,
+        at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;tick()V"))
     private void arctic$watchServerTick(MinecraftServer server, Operation<Void> original) {
         CrashDiagnostics.serverTickStart();
         try {

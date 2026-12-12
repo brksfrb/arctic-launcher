@@ -174,8 +174,20 @@ impl Tasks {
     pub fn arctic_claim_name(&self, local: Account) {
         self.run_arctic(move |t| {
             let base = cosmetics::base_url();
-            let result = account::account_session(t.dirs(), &base, &t.arctic_generation)
-                .and_then(|session| session.claim_offline_name(&local));
+            let result = account::account_session(t.dirs(), &base, &t.arctic_generation).and_then(
+                |session| match session.claim_offline_name(&local) {
+                    Err(arctic_core::Error::ArcticNameOwned) => {
+                        // A legacy identity has one owner. Reuse or create a scoped name.
+                        let existing = account::signed_in(t.dirs(), &base).and_then(|info| {
+                            info.identities
+                                .into_iter()
+                                .find(|i| i.kind == "name" && i.name == local.username)
+                        });
+                        existing.map_or_else(|| session.add_name(&local.username), Ok)
+                    }
+                    result => result,
+                },
+            );
             t.arctic(ArcticEvent::NameClaimed(local.id, result));
         });
     }

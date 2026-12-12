@@ -1094,6 +1094,7 @@ const LOCAL_SETTINGS: &[&str] = &[
     "auto_install_updates",
     "restart_hidden_for_updates",
     "quiet_updates_migrated",
+    "panorama_backdrop_migrated",
     "launcher_version_seen",
     "bedrock_client",
     "start_maximized",

@@ -36,6 +36,9 @@ pub struct Settings {
     /// Whether the one-time quiet-update default migration has been applied.
     #[serde(default)]
     pub quiet_updates_migrated: bool,
+    /// Whether the one-time bundled panorama default migration has been applied.
+    #[serde(default)]
+    pub panorama_backdrop_migrated: bool,
     /// Extra JVM flags, whitespace separated.
     pub extra_jvm_args: String,
     /// Use this `java(w).exe` instead of a managed runtime.
@@ -327,6 +330,7 @@ impl Default for Settings {
             gentle_launch: false,
             restart_hidden_for_updates: true,
             quiet_updates_migrated: true,
+            panorama_backdrop_migrated: true,
             extra_jvm_args: String::new(),
             java_override: None,
             last_version: None,
@@ -394,14 +398,25 @@ impl Settings {
         let mut settings = load_json::<Self>(&dirs.settings_file())?
             .unwrap_or_default()
             .sanitized();
-        if !settings.quiet_updates_migrated {
+        let migrate_quiet_updates = !settings.quiet_updates_migrated;
+        let migrate_panorama = !settings.panorama_backdrop_migrated;
+        if migrate_quiet_updates {
             settings.restart_hidden_for_updates = true;
             settings.quiet_updates_migrated = true;
-            if let Err(error) = save(&settings) {
-                // Keep the loaded preferences usable, and retry migration on the next load/save.
-                settings.quiet_updates_migrated = false;
-                log::warn!("couldn't persist quiet-update settings migration: {error}");
+        }
+        if migrate_panorama {
+            if settings.backdrop == Backdrop::Scenery {
+                settings.backdrop = Backdrop::Panorama;
             }
+            settings.panorama_backdrop_migrated = true;
+        }
+        if (migrate_quiet_updates || migrate_panorama)
+            && let Err(error) = save(&settings)
+        {
+            // Keep the loaded preferences usable and retry persistence on the next load/save.
+            settings.quiet_updates_migrated = !migrate_quiet_updates;
+            settings.panorama_backdrop_migrated = !migrate_panorama;
+            log::warn!("couldn't persist settings migrations: {error}");
         }
         Ok(settings)
     }
@@ -428,6 +443,7 @@ impl Settings {
         let mut settings = self.clone().sanitized();
         // A successful save commits the migration while preserving any later user choice.
         settings.quiet_updates_migrated = true;
+        settings.panorama_backdrop_migrated = true;
         save_json(&dirs.settings_file(), &settings)
     }
 
@@ -512,6 +528,7 @@ mod tests {
             "restart_hidden_for_updates": false,
             "max_memory_mb": 8192,
             "theme": "light",
+            "backdrop": "scenery",
             "favorite_versions": ["1.21.1"],
             "auto_install_updates": false
         });
@@ -519,6 +536,7 @@ mod tests {
         let expected: Settings = serde_json::from_value(original.clone()).unwrap();
         let settings = Settings::load_with_save(&dirs, |migrated| {
             assert!(migrated.quiet_updates_migrated);
+            assert!(migrated.panorama_backdrop_migrated);
             Err(crate::Error::io(
                 dirs.settings_file(),
                 std::io::Error::from(std::io::ErrorKind::StorageFull),
@@ -529,6 +547,7 @@ mod tests {
             settings,
             Settings {
                 restart_hidden_for_updates: true,
+                backdrop: Backdrop::Panorama,
                 ..expected
             }
         );
@@ -537,6 +556,8 @@ mod tests {
 
         let retried = Settings::load(&dirs).unwrap();
         assert!(retried.quiet_updates_migrated);
+        assert!(retried.panorama_backdrop_migrated);
+        assert_eq!(retried.backdrop, Backdrop::Panorama);
         assert_eq!(retried.max_memory_mb, settings.max_memory_mb);
         let persisted: Settings = load_json(&dirs.settings_file()).unwrap().unwrap();
         assert_eq!(persisted, retried);
@@ -635,22 +656,40 @@ mod tests {
     }
 
     #[test]
-    fn bundled_panorama_is_default_and_saved_backdrops_are_retained() {
+    fn bundled_panorama_migrates_old_backdrops_once() {
         assert!(Settings::default().uses_panorama_background());
         let missing: Settings = serde_json::from_str("{}").unwrap();
         assert!(missing.uses_panorama_background());
         for (saved, expected) in [
-            ("scenery", Backdrop::Scenery),
-            ("world", Backdrop::Scenery),
+            ("scenery", Backdrop::Panorama),
+            ("world", Backdrop::Panorama),
             ("picture", Backdrop::Picture),
             ("custom", Backdrop::Custom),
             ("solid", Backdrop::Solid),
             ("static", Backdrop::Static),
         ] {
-            let settings: Settings =
-                serde_json::from_value(serde_json::json!({ "backdrop": saved })).unwrap();
+            let tmp = tempfile::tempdir().unwrap();
+            let dirs = DataDirs::new(tmp.path());
+            save_json(
+                &dirs.settings_file(),
+                &serde_json::json!({
+                    "backdrop": saved,
+                    "quiet_updates_migrated": true,
+                    "restart_hidden_for_updates": false
+                }),
+            )
+            .unwrap();
+
+            let mut settings = Settings::load(&dirs).unwrap();
             assert_eq!(settings.backdrop, expected);
-            assert!(!settings.uses_panorama_background());
+            assert!(!settings.restart_hidden_for_updates);
+            let persisted: Settings = load_json(&dirs.settings_file()).unwrap().unwrap();
+            assert!(persisted.panorama_backdrop_migrated);
+            assert_eq!(persisted.backdrop, expected);
+
+            settings.backdrop = Backdrop::Scenery;
+            settings.save(&dirs).unwrap();
+            assert_eq!(Settings::load(&dirs).unwrap().backdrop, Backdrop::Scenery);
         }
     }
 

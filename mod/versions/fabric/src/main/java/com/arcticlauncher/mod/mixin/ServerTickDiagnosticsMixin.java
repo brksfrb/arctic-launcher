@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.Mixin;
 
 @Mixin(IntegratedServer.class)
 abstract class ServerTickDiagnosticsMixin {
-    @WrapMethod(method = "tickServer")
+    @WrapMethod(method = "tickServer(Ljava/util/function/BooleanSupplier;)V", require = 0, expect = 0)
     private void arctic$watchServerTick(BooleanSupplier haveTime, Operation<Void> original) {
         CrashDiagnostics.serverTickStart();
         try {
