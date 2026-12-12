@@ -93,18 +93,10 @@ impl Tasks {
                     t.send(Event::FriendDone(result));
                 }
                 FriendAction::DiscordRecover => {
-                    t.send(Event::FriendDone(Ok(t!(
-                        "tasks.finish_the_discord_login_in_your_browser"
-                    )
-                    .to_owned())));
                     let result = t.discord_recover(&account).map_err(|e| e.to_string());
                     t.send(Event::FriendDone(result));
                 }
                 FriendAction::DiscordLink => {
-                    t.send(Event::FriendDone(Ok(t!(
-                        "tasks.finish_the_discord_login_in_your_browser"
-                    )
-                    .to_owned())));
                     let result = t.discord_link(account.clone()).map_err(|e| e.to_string());
                     t.send(Event::FriendDone(result));
                 }
@@ -119,11 +111,22 @@ impl Tasks {
         });
     }
 
+    fn open_discord_login(&self, url: &str) {
+        if open::that_detached(url).is_err() {
+            self.send(Event::DiscordLoginLink(url.to_owned()));
+        } else {
+            self.send(Event::FriendDone(Ok(t!(
+                "tasks.finish_the_discord_login_in_your_browser"
+            )
+            .to_owned())));
+        }
+    }
+
     /// Link the profile to a Discord account: open the login, then wait for the browser to finish it.
     fn discord_link(&self, account: Account) -> Result<String> {
         let (base, token) = self.arctic_token(account)?;
         let login = friends::discord_link_start(&base, &token)?;
-        let _ = open::that_detached(&login.url);
+        self.open_discord_login(&login.url);
         let started = std::time::Instant::now();
         while started.elapsed() < DISCORD_WAIT {
             std::thread::sleep(DISCORD_POLL);
@@ -143,7 +146,7 @@ impl Tasks {
     fn discord_recover(&self, account: &Account) -> Result<String> {
         let base = cosmetics::base_url();
         let restore = cosmetics::discord_restore_start(&base, account)?;
-        let _ = open::that_detached(&restore.login.url);
+        self.open_discord_login(&restore.login.url);
         let started = std::time::Instant::now();
         while started.elapsed() < DISCORD_WAIT {
             std::thread::sleep(DISCORD_POLL);
