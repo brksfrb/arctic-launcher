@@ -17,6 +17,7 @@
   "settings.arctic_client_settings_hud_crosshair_keys": "Arctic Clientの設定（HUD、クロスヘア、キー、ウェイポイント）",
   "settings.arctic_downloads_the_right_java_for_each": "Arcticはバージョンごとに適切なJavaを自動でダウンロードします。",
   "settings.arctic_restarts_when_its_done": "完了するとArcticが再起動します。",
+  "settings.aurora_backdrop": "オーロラ",
   "settings.arctic_scenery": "北極の風景",
   "settings.ask_before_launching_minecraft_to_join_a": "サーバーに参加するため Minecraft を起動する前に確認する",
   "settings.ask_me": "毎回確認",

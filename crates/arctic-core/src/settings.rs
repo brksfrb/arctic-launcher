@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use arctic_panorama::cube::normalize_dir;
 use serde::{Deserialize, Serialize};
 
 use crate::Result;
@@ -39,6 +40,8 @@ pub struct Settings {
     /// Whether the one-time bundled panorama default migration has been applied.
     #[serde(default)]
     pub panorama_backdrop_migrated: bool,
+    #[serde(default)]
+    pub default_panorama_migrated: bool,
     /// Extra JVM flags, whitespace separated.
     pub extra_jvm_args: String,
     /// Use this `java(w).exe` instead of a managed runtime.
@@ -264,9 +267,7 @@ pub enum CrashReports {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Backdrop {
-    /// The bundled Arctic panorama.
-    #[default]
-    Panorama,
+    Aurora,
     /// The painted arctic night (aurora, mountains, snow).
     // "world" was saved by a test build that made the picture the default.
     #[serde(alias = "world")]
@@ -281,6 +282,10 @@ pub enum Backdrop {
     /// An image the player chose ([`Settings::custom_backdrop`]), dimmed like the screenshot; or a
     /// captured panorama ([`Settings::panorama_background`]).
     Custom,
+    /// The bundled title screen panorama.
+    #[default]
+    #[serde(other)]
+    Panorama,
 }
 
 /// Launcher color theme.
@@ -331,6 +336,7 @@ impl Default for Settings {
             restart_hidden_for_updates: true,
             quiet_updates_migrated: true,
             panorama_backdrop_migrated: true,
+            default_panorama_migrated: true,
             extra_jvm_args: String::new(),
             java_override: None,
             last_version: None,
@@ -391,13 +397,40 @@ impl Default for Settings {
 
 impl Settings {
     pub fn load(dirs: &DataDirs) -> Result<Self> {
-        Self::load_with_save(dirs, |settings| settings.save(dirs))
+        Self::load_with_save(&dirs.settings_file(), |settings| settings.save(dirs))
     }
 
-    fn load_with_save(dirs: &DataDirs, save: impl FnOnce(&Self) -> Result<()>) -> Result<Self> {
-        let mut settings = load_json::<Self>(&dirs.settings_file())?
-            .unwrap_or_default()
-            .sanitized();
+    pub fn migrate_profiles(dirs: &DataDirs) {
+        let profiles = dirs.profiles_dir();
+        let entries = match std::fs::read_dir(&profiles) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(error) => {
+                log::warn!("couldn't list profiles in {}: {error}", profiles.display());
+                return;
+            }
+        };
+        for entry in entries {
+            let result = entry.and_then(|entry| Ok((entry.path(), entry.file_type()?)));
+            match result {
+                Ok((path, kind)) if kind.is_dir() => {
+                    let settings = path.join("settings.json");
+                    if settings.is_file()
+                        && let Err(error) =
+                            Self::load_with_save(&settings, |s| save_json(&settings, s))
+                    {
+                        log::warn!("couldn't load {}: {error}", settings.display());
+                    }
+                }
+                Err(error) => log::warn!("couldn't inspect profile: {error}"),
+                _ => {}
+            }
+        }
+    }
+
+    fn load_with_save(path: &Path, save: impl FnOnce(&Self) -> Result<()>) -> Result<Self> {
+        let original = load_json::<Self>(path)?.unwrap_or_default();
+        let mut settings = original.clone().sanitized();
         let migrate_quiet_updates = !settings.quiet_updates_migrated;
         let migrate_panorama = !settings.panorama_backdrop_migrated;
         if migrate_quiet_updates {
@@ -410,12 +443,21 @@ impl Settings {
             }
             settings.panorama_backdrop_migrated = true;
         }
-        if (migrate_quiet_updates || migrate_panorama)
+        if !settings.default_panorama_migrated {
+            if settings.backdrop == Backdrop::Scenery || settings.is_captured_backdrop() {
+                settings.backdrop = Backdrop::Panorama;
+            }
+            settings.panorama_backdrop = None;
+            settings.panorama_backdrop_on = false;
+            settings.default_panorama_migrated = true;
+        }
+        if settings != original
             && let Err(error) = save(&settings)
         {
             // Keep the loaded preferences usable and retry persistence on the next load/save.
             settings.quiet_updates_migrated = !migrate_quiet_updates;
             settings.panorama_backdrop_migrated = !migrate_panorama;
+            settings.default_panorama_migrated = original.default_panorama_migrated;
             log::warn!("couldn't persist settings migrations: {error}");
         }
         Ok(settings)
@@ -423,19 +465,25 @@ impl Settings {
 
     /// The captured panorama behind the launcher, if that is the background.
     pub fn panorama_background(&self) -> Option<&Path> {
-        (self.backdrop == Backdrop::Custom && self.panorama_backdrop_on)
+        self.is_captured_backdrop()
             .then_some(self.panorama_backdrop.as_deref())
             .flatten()
     }
 
+    fn is_captured_backdrop(&self) -> bool {
+        self.backdrop == Backdrop::Custom && self.panorama_backdrop_on
+    }
+
     pub fn uses_panorama_background(&self) -> bool {
-        self.backdrop == Backdrop::Panorama || self.panorama_background().is_some()
+        matches!(self.backdrop, Backdrop::Panorama | Backdrop::Aurora)
+            || self.is_captured_backdrop()
     }
 
     /// Make the captured panorama in `dir` the background.
     pub fn use_panorama_background(&mut self, dir: PathBuf) {
         self.backdrop = Backdrop::Custom;
-        self.panorama_backdrop = Some(dir);
+        self.panorama_backdrop = Some(normalize_dir(&dir));
+        self.default_panorama_migrated = true;
         self.panorama_backdrop_on = true;
     }
 
@@ -444,6 +492,7 @@ impl Settings {
         // A successful save commits the migration while preserving any later user choice.
         settings.quiet_updates_migrated = true;
         settings.panorama_backdrop_migrated = true;
+        settings.default_panorama_migrated = true;
         save_json(&dirs.settings_file(), &settings)
     }
 
@@ -455,6 +504,8 @@ impl Settings {
             min_memory_mb: self.min_memory_mb.clamp(MIN_MEMORY_MB, max_memory_mb),
             window_width: self.window_width.max(MIN_WIDTH),
             window_height: self.window_height.max(MIN_HEIGHT),
+            panorama_backdrop: self.panorama_backdrop.as_deref().map(normalize_dir),
+            title_panorama: self.title_panorama.as_deref().map(normalize_dir),
             ..self
         }
     }
@@ -534,7 +585,7 @@ mod tests {
         });
         save_json(&dirs.settings_file(), &original).unwrap();
         let expected: Settings = serde_json::from_value(original.clone()).unwrap();
-        let settings = Settings::load_with_save(&dirs, |migrated| {
+        let settings = Settings::load_with_save(&dirs.settings_file(), |migrated| {
             assert!(migrated.quiet_updates_migrated);
             assert!(migrated.panorama_backdrop_migrated);
             Err(crate::Error::io(
@@ -572,7 +623,7 @@ mod tests {
             &serde_json::json!({"restart_hidden_for_updates": false}),
         )
         .unwrap();
-        let mut settings = Settings::load_with_save(&dirs, |_| {
+        let mut settings = Settings::load_with_save(&dirs.settings_file(), |_| {
             Err(crate::Error::io(
                 dirs.settings_file(),
                 std::io::Error::from(std::io::ErrorKind::StorageFull),
@@ -653,6 +704,81 @@ mod tests {
         s.backdrop = Backdrop::Scenery;
         assert_eq!(s.panorama_background(), None);
         assert!(s.panorama_backdrop.is_some());
+    }
+
+    #[test]
+    fn aurora_backdrop_round_trips() {
+        assert_eq!(serde_json::to_value(Backdrop::Aurora).unwrap(), "aurora");
+        assert_eq!(
+            serde_json::from_str::<Backdrop>(r#""aurora""#).unwrap(),
+            Backdrop::Aurora
+        );
+    }
+
+    #[test]
+    fn default_panorama_migrates_each_profile_once() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(tmp.path());
+        for (id, saved, capture_on) in [
+            ("default", "panorama", false),
+            ("inactive", "scenery", false),
+            ("capture", "custom", true),
+            ("stale", "retired", true),
+            ("picture", "picture", false),
+            ("still", "static", false),
+            ("solid", "solid", false),
+            ("custom", "custom", false),
+            ("aurora", "aurora", false),
+        ] {
+            let profile = dirs.with_profile(id);
+            save_json(
+                &profile.settings_file(),
+                &serde_json::json!({
+                    "backdrop": saved,
+                    "panorama_backdrop_migrated": true,
+                    "panorama_backdrop": "old/capture",
+                    "panorama_backdrop_on": capture_on,
+                    "custom_backdrop": "picture.png"
+                }),
+            )
+            .unwrap();
+        }
+        let empty = dirs.with_profile("empty");
+        std::fs::create_dir_all(empty.profile_root()).unwrap();
+        Settings::migrate_profiles(&dirs);
+        assert!(!empty.settings_file().exists());
+        for (id, expected) in [
+            ("default", Backdrop::Panorama),
+            ("inactive", Backdrop::Panorama),
+            ("capture", Backdrop::Panorama),
+            ("stale", Backdrop::Panorama),
+            ("picture", Backdrop::Picture),
+            ("still", Backdrop::Static),
+            ("solid", Backdrop::Solid),
+            ("custom", Backdrop::Custom),
+            ("aurora", Backdrop::Aurora),
+        ] {
+            let profile = dirs.with_profile(id);
+            let settings: Settings = load_json(&profile.settings_file()).unwrap().unwrap();
+            assert!(settings.default_panorama_migrated, "{id}");
+            assert_eq!(settings.backdrop, expected, "{id}");
+            assert!(!settings.panorama_backdrop_on, "{id}");
+            assert_eq!(settings.panorama_backdrop, None, "{id}");
+            assert_eq!(settings.custom_backdrop, Some("picture.png".into()), "{id}");
+        }
+
+        let capture = dirs.with_profile("capture");
+        let mut settings = Settings::load(&capture).unwrap();
+        let path = PathBuf::from(r"new/capturesolder");
+        settings.use_panorama_background(path.clone());
+        settings.save(&capture).unwrap();
+        let before = std::fs::read(capture.settings_file()).unwrap();
+        Settings::migrate_profiles(&dirs);
+        assert_eq!(std::fs::read(capture.settings_file()).unwrap(), before);
+        assert_eq!(
+            Settings::load(&capture).unwrap().panorama_background(),
+            Some(normalize_dir(&path).as_path())
+        );
     }
 
     #[test]

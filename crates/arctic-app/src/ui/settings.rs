@@ -102,7 +102,7 @@ impl ArcticApp {
                 use arctic_core::settings::Backdrop;
                 ui.label(t!("settings.background"));
                 let capture = s.panorama_backdrop.clone();
-                let mut selected = if s.panorama_background().is_some() {
+                let mut selected = if s.backdrop == Backdrop::Custom && s.panorama_backdrop_on {
                     None
                 } else {
                     Some(s.backdrop)
@@ -110,6 +110,7 @@ impl ArcticApp {
                 let original = selected;
                 let label = |choice| match choice {
                     Backdrop::Panorama => t!("settings.panorama"),
+                    Backdrop::Aurora => t!("settings.aurora_backdrop"),
                     Backdrop::Scenery => t!("settings.arctic_scenery"),
                     Backdrop::Static => t!("settings.static_image"),
                     Backdrop::Solid => t!("settings.solid_colour"),
@@ -120,14 +121,25 @@ impl ArcticApp {
                     .as_deref()
                     .and_then(std::path::Path::file_name)
                     .map(|name| name.to_string_lossy());
+                use crate::panorama_gl::Source;
+                let display = if let Some(source) = Source::background(s) {
+                    match source.available_source() {
+                        Some(Source::Capture(_)) => {
+                            capture_name.as_deref().unwrap_or(label(Backdrop::Panorama))
+                        }
+                        Some(Source::Bundled) => label(Backdrop::Panorama),
+                        Some(Source::Aurora) => label(Backdrop::Aurora),
+                        None => label(Backdrop::Solid),
+                    }
+                } else {
+                    label(s.backdrop)
+                };
                 egui::ComboBox::from_id_salt("launcher_background")
-                    .selected_text(selected.map_or_else(
-                        || capture_name.as_deref().unwrap_or(t!("settings.panorama")),
-                        label,
-                    ))
+                    .selected_text(display)
                     .show_ui(ui, |ui| {
                         for mode in [
                             Backdrop::Panorama,
+                            Backdrop::Aurora,
                             Backdrop::Scenery,
                             Backdrop::Static,
                             Backdrop::Solid,

@@ -1095,6 +1095,11 @@ const LOCAL_SETTINGS: &[&str] = &[
     "restart_hidden_for_updates",
     "quiet_updates_migrated",
     "panorama_backdrop_migrated",
+    "default_panorama_migrated",
+    "panorama_backdrop",
+    "panorama_backdrop_on",
+    "title_panorama",
+    "title_panorama_set",
     "launcher_version_seen",
     "bedrock_client",
     "start_maximized",
@@ -2864,6 +2869,28 @@ mod tests {
         let merged = with_synced_settings(&here, &there);
         assert_eq!(merged.crash_contact, "me@example.com");
         assert!(!merged.check_mods_for_malware);
+    }
+
+    #[test]
+    fn panorama_paths_and_migration_stay_on_the_device() {
+        let mut here = Settings {
+            title_panorama: Some("local/title".into()),
+            title_panorama_set: 10,
+            ..Settings::default()
+        };
+        here.use_panorama_background("local/backdrop".into());
+        let stale = json!({
+            "default_panorama_migrated": false,
+            "panorama_backdrop": "remote/backdrop",
+            "panorama_backdrop_on": false,
+            "title_panorama": "remote/title",
+            "title_panorama_set": 20
+        });
+        let portable = synced_settings(&here);
+        for key in stale.as_object().unwrap().keys() {
+            assert!(portable.get(key).is_none(), "{key}");
+        }
+        assert_eq!(with_synced_settings(&here, &stale), here);
     }
 
     #[test]

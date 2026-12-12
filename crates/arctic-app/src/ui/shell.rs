@@ -6,6 +6,7 @@ use eframe::egui::{self, RichText};
 use crate::app::{ArcticApp, Tab, UpdateState};
 use crate::art::scenery;
 use crate::motion::{TAB_TRANSITION, eased, format_bytes};
+use crate::panorama_gl;
 use crate::theme;
 use crate::toasts::ToastAction;
 use crate::widgets;
@@ -26,17 +27,17 @@ impl ArcticApp {
         use arctic_core::settings::Backdrop;
         let animated = self.animated();
         let backdrop_time = self.backdrop_clock.seconds;
-        if self.settings.uses_panorama_background() {
+        if let Some(source) = panorama_gl::Source::background(&self.settings) {
             let rect = ctx.content_rect();
             let spin = if animated {
                 crate::panorama_gl::spin_at(backdrop_time, arctic_panorama::VANILLA_DPS)
             } else {
                 0.0
             };
-            let dir = self.settings.panorama_background();
-            if crate::panorama_gl::paint(&ctx, &backdrop, rect, dir, spin) {
+            backdrop.rect_filled(rect, 0.0, p.bg);
+            painted = true;
+            if panorama_gl::paint_background(&ctx, &backdrop, rect, source, spin) {
                 crate::art::world::dim(&backdrop, rect, p.bg);
-                painted = true;
                 if animated {
                     self.backdrop_clock.request_frame(&ctx);
                 }
@@ -63,7 +64,7 @@ impl ArcticApp {
         if !painted {
             let rect = ctx.content_rect();
             match self.settings.backdrop {
-                Backdrop::Solid | Backdrop::Panorama => {
+                Backdrop::Solid | Backdrop::Panorama | Backdrop::Aurora => {
                     backdrop.rect_filled(rect, 0.0, p.bg);
                 }
                 mode => {

@@ -359,9 +359,10 @@ impl ArcticApp {
                     self.panos.preview_clock.seconds,
                     self.panos.video.dps,
                 );
-                if crate::panorama_gl::paint(ui.ctx(), ui.painter(), rect, Some(&pano.dir), spin) {
+                let source = crate::panorama_gl::Source::capture(&pano.dir);
+                if crate::panorama_gl::paint(ui.ctx(), ui.painter(), rect, source.clone(), spin) {
                     self.panos.preview_clock.request_frame(ui.ctx());
-                } else if crate::panorama_gl::failed(&pano.dir) {
+                } else if crate::panorama_gl::failed(&source) {
                     ui.painter().text(
                         rect.center(),
                         egui::Align2::CENTER_CENTER,
@@ -568,8 +569,9 @@ impl ArcticApp {
     /// "Set as background" for the launcher and for the game's title screen (and their resets).
     fn panorama_background_buttons(&mut self, ui: &mut egui::Ui, pano: &Panorama) {
         let p = self.palette();
-        let launcher_on = self.settings.panorama_background() == Some(pano.dir.as_path());
-        let game_on = self.settings.title_panorama.as_deref() == Some(pano.dir.as_path());
+        let dir = arctic_panorama::cube::normalize_dir(&pano.dir);
+        let launcher_on = self.settings.panorama_background() == Some(dir.as_path());
+        let game_on = self.settings.title_panorama.as_deref() == Some(dir.as_path());
         widgets::row(ui, |ui| {
             if launcher_on {
                 if widgets::button(
@@ -599,7 +601,8 @@ impl ArcticApp {
                 self.persist_settings();
             }
             let set_game = |app: &mut ArcticApp, dir: Option<PathBuf>| {
-                app.settings.title_panorama = dir;
+                app.settings.title_panorama =
+                    dir.as_deref().map(arctic_panorama::cube::normalize_dir);
                 app.settings.title_panorama_set = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(1, |d| d.as_secs());

@@ -375,6 +375,7 @@ version = "0.7.0-beta.1"
 dependencies = [
  "aes-gcm",
  "arctic-mesh",
+ "arctic-panorama",
  "arctic-ping",
  "base64 0.23.1",
  "chrono",

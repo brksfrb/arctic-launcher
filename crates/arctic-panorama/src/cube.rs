@@ -198,8 +198,20 @@ impl CubeMap {
     }
 }
 
+fn normalize_separators(path: &str, separator: &str) -> String {
+    path.replace(['/', '\\'], separator)
+}
+
+pub fn normalize_dir(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.to_str().map_or_else(
+        || dir.to_path_buf(),
+        |path| normalize_separators(path, std::path::MAIN_SEPARATOR_STR).into(),
+    )
+}
+
 /// Load `panorama_0..5.png` from a directory.
 pub fn load_dir(dir: &std::path::Path) -> crate::Result<CubeMap> {
+    let dir = normalize_dir(dir);
     let paths: Vec<std::path::PathBuf> = (0..6).map(|i| dir.join(crate::face_file(i))).collect();
     load_paths(&paths)
 }
@@ -219,6 +231,19 @@ pub fn load_paths(paths: &[std::path::PathBuf]) -> crate::Result<CubeMap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn normalizes_mixed_windows_separators() {
+        let mixed = r"C:\Users\x\a\screenshots/panoramas\2026-12-10_14.59.33";
+        assert_eq!(
+            normalize_separators(mixed, "\\"),
+            r"C:\Users\x\a\screenshots\panoramas\2026-12-10_14.59.33"
+        );
+        assert_eq!(
+            normalize_separators(mixed, "/"),
+            "C:/Users/x/a/screenshots/panoramas/2026-12-10_14.59.33"
+        );
+    }
 
     fn solid(c: u8) -> Face {
         Face {

@@ -17,6 +17,7 @@
   "settings.arctic_client_settings_hud_crosshair_keys": "Arctic 客户端设置（HUD、准星、按键、路径点）",
   "settings.arctic_downloads_the_right_java_for_each": "Arctic 会为每个版本自动下载合适的 Java。",
   "settings.arctic_restarts_when_its_done": "完成后 Arctic 会重启。",
+  "settings.aurora_backdrop": "北极光",
   "settings.arctic_scenery": "极地风景",
   "settings.ask_before_launching_minecraft_to_join_a": "启动 Minecraft 加入服务器前先询问",
   "settings.ask_me": "询问我",

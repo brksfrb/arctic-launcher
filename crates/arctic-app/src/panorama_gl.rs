@@ -1,11 +1,10 @@
-//! A bundled or captured panorama drawn live, spinning the way Minecraft's title screen spins its own: behind
+//! A bundled or captured panorama that spins like Minecraft's title screen: behind
 //! the launcher (Settings → Background → Panorama) and as the preview on the Panoramas page.
 //!
 //! One OpenGL paint callback per area. The fragment shader casts each pixel's ray exactly like
 //! `arctic_panorama::CubeMap::render` (vanilla `CubeMap.render`: 85° vertical field of view,
 //! pitched 10° down, yaw = -spin) and samples the six faces, packed 3×2 into one texture. Faces are
-//! decoded off the UI thread; until they are ready nothing is drawn and the caller paints its usual
-//! background.
+//! decoded off the UI thread.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -38,33 +37,98 @@ enum Load {
     Failed,
 }
 
-static IMAGES: Mutex<Option<HashMap<Option<PathBuf>, Load>>> = Mutex::new(None);
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub enum Source {
+    Capture(PathBuf),
+    Bundled,
+    Aurora,
+}
+
+impl Source {
+    pub fn capture(dir: &Path) -> Self {
+        Self::Capture(arctic_panorama::cube::normalize_dir(dir))
+    }
+
+    pub fn background(settings: &arctic_core::settings::Settings) -> Option<Self> {
+        use arctic_core::settings::Backdrop;
+        if !settings.uses_panorama_background() {
+            return None;
+        }
+        Some(match settings.backdrop {
+            Backdrop::Aurora => Self::Aurora,
+            _ => settings
+                .panorama_background()
+                .map_or(Self::Bundled, Self::capture),
+        })
+    }
+
+    fn fallback(&self) -> Option<Self> {
+        match self {
+            Self::Capture(_) => Some(Self::Bundled),
+            Self::Bundled => Some(Self::Aurora),
+            Self::Aurora => None,
+        }
+    }
+
+    fn available(self, failed: impl Fn(&Self) -> bool) -> Option<Self> {
+        if failed(&self) {
+            self.fallback()?.available(failed)
+        } else {
+            Some(self)
+        }
+    }
+
+    pub fn available_source(self) -> Option<Self> {
+        self.available(failed)
+    }
+}
+
+static IMAGES: Mutex<Option<HashMap<Source, Load>>> = Mutex::new(None);
 static GL: Mutex<Option<Result<Renderer, ()>>> = Mutex::new(None);
 
-/// Paint the panorama over `rect` at `spin` degrees. `None` uses the bundled panorama. Returns
-/// false while its faces are still being read, or when they can't be (the caller draws something
-/// else); the window is asked to paint again when they are ready.
+/// Keep the background visible while a capture is loading.
+pub fn paint_background(
+    ctx: &egui::Context,
+    painter: &egui::Painter,
+    rect: Rect,
+    source: Source,
+    spin: f32,
+) -> bool {
+    let Some(source) = source.available_source() else {
+        return false;
+    };
+    if let Source::Capture(_) = source {
+        if paint(ctx, painter, rect, source, spin) {
+            return true;
+        }
+        return Source::Bundled
+            .available_source()
+            .is_some_and(|fallback| paint(ctx, painter, rect, fallback, spin));
+    }
+    paint(ctx, painter, rect, source, spin)
+}
+
+/// Paint the selected faces when ready and request a repaint when decoding finishes.
 pub fn paint(
     ctx: &egui::Context,
     painter: &egui::Painter,
     rect: Rect,
-    dir: Option<&Path>,
+    source: Source,
     spin: f32,
 ) -> bool {
     if !rect.is_positive() || renderer_failed() {
         return false;
     }
-    let dir = dir.map(Path::to_path_buf);
     let atlas = {
         let mut images = IMAGES.lock().unwrap_or_else(PoisonError::into_inner);
         let images = images.get_or_insert_with(HashMap::new);
-        match images.get(&dir) {
+        match images.get(&source) {
             Some(Load::Ready(atlas)) => Some(Arc::clone(atlas)),
             Some(Load::Uploaded) => None,
             Some(Load::Decoding | Load::Failed) => return false,
             None => {
-                images.insert(dir.clone(), Load::Decoding);
-                decode(ctx.clone(), dir);
+                images.insert(source.clone(), Load::Decoding);
+                decode(ctx.clone(), source);
                 return false;
             }
         }
@@ -83,7 +147,7 @@ pub fn paint(
                 })
             });
             if let Ok(r) = renderer
-                && !unsafe { r.draw(gl, &dir, atlas.as_deref(), aspect, spin) }
+                && !unsafe { r.draw(gl, &source, atlas.as_deref(), aspect, spin) }
             {
                 ctx.request_repaint();
             }
@@ -99,14 +163,14 @@ fn renderer_failed() -> bool {
     )
 }
 
-/// Whether `dir` couldn't be loaded or drawn.
-pub fn failed(dir: &Path) -> bool {
+/// Whether the source failed to load or render.
+pub fn failed(source: &Source) -> bool {
     renderer_failed()
         || IMAGES
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .as_ref()
-            .is_some_and(|m| matches!(m.get(&Some(dir.to_path_buf())), Some(Load::Failed)))
+            .is_some_and(|m| matches!(m.get(source), Some(Load::Failed)))
 }
 
 /// The panorama's spin `seconds` in at `dps` degrees a second, wrapped to a turn.
@@ -122,26 +186,26 @@ pub fn spin_at(seconds: f64, dps: f64) -> f32 {
     arctic_panorama::cube::spin_at(seconds, dps) as f32
 }
 
-/// Drop what is known about `dir`, so it is read again when next drawn.
-fn forget(dir: &Option<PathBuf>) {
+/// Clear the cache entry so its faces can be read again.
+fn forget(source: &Source) {
     if let Some(images) = IMAGES
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .as_mut()
     {
-        images.remove(dir);
+        images.remove(source);
     }
 }
 
-fn decode(ctx: egui::Context, dir: Option<PathBuf>) {
+fn decode(ctx: egui::Context, source: Source) {
     std::thread::spawn(move || {
-        let result = atlas(dir.as_deref());
+        let result = atlas(&source);
         if let Err(e) = &result {
-            log::warn!("panorama {dir:?}: {e}");
+            log::warn!("panorama {source:?}: {e}");
         }
         let mut images = IMAGES.lock().unwrap_or_else(PoisonError::into_inner);
         images.get_or_insert_with(HashMap::new).insert(
-            dir,
+            source,
             match result {
                 Ok(a) => Load::Ready(Arc::new(a)),
                 Err(_) => Load::Failed,
@@ -151,28 +215,41 @@ fn decode(ctx: egui::Context, dir: Option<PathBuf>) {
     });
 }
 
-const BUNDLED_FACES: [&[u8]; 6] = {
-    macro_rules! face {
-        ($i:literal) => {
-            include_bytes!(concat!(
-                "../../../mod/core/src/main/resources/assets/arctic/panorama/panorama_",
-                $i,
-                ".png"
-            ))
-        };
-    }
-    [face!(0), face!(1), face!(2), face!(3), face!(4), face!(5)]
-};
+macro_rules! faces {
+    ($dir:literal) => {{
+        macro_rules! face {
+            ($i:literal) => {
+                include_bytes!(concat!(
+                    "../../../mod/core/src/main/resources/assets/arctic/panorama/",
+                    $dir,
+                    "panorama_",
+                    $i,
+                    ".png"
+                ))
+            };
+        }
+        [face!(0), face!(1), face!(2), face!(3), face!(4), face!(5)]
+    }};
+}
+const BUNDLED_FACES: [&[u8]; 6] = faces!("");
+const AURORA_FACES: [&[u8]; 6] = faces!("aurora/");
 
-fn atlas(dir: Option<&Path>) -> Result<Atlas, String> {
+fn atlas(source: &Source) -> Result<Atlas, String> {
     let mut faces = Vec::with_capacity(6);
-    for (i, bundled) in BUNDLED_FACES.iter().enumerate() {
-        let img = match dir {
-            Some(dir) => {
+    for i in 0..6 {
+        let img = match source {
+            Source::Capture(dir) => {
                 let path = dir.join(arctic_panorama::face_file(i));
                 image::open(&path).map_err(|e| format!("{}: {e}", path.display()))?
             }
-            None => image::load_from_memory(bundled).map_err(|e| format!("face {i}: {e}"))?,
+            Source::Bundled | Source::Aurora => {
+                let bundled = if *source == Source::Aurora {
+                    AURORA_FACES
+                } else {
+                    BUNDLED_FACES
+                };
+                image::load_from_memory(bundled[i]).map_err(|e| format!("face {i}: {e}"))?
+            }
         };
         faces.push(img.to_rgba8());
     }
@@ -264,7 +341,7 @@ struct Renderer {
     program: glow::Program,
     quad: glow::Buffer,
     vao: glow::VertexArray,
-    textures: HashMap<Option<PathBuf>, Uploaded>,
+    textures: HashMap<Source, Uploaded>,
     frame: u64,
     max_size: i32,
 }
@@ -300,23 +377,23 @@ impl Renderer {
         }
     }
 
-    /// The atlas texture for `dir`, uploaded on first use; the least recently drawn ones beyond
+    /// The atlas texture for `source`, uploaded on first use; the least recently used ones beyond
     /// [`KEEP`] are dropped.
     unsafe fn texture(
         &mut self,
         gl: &glow::Context,
-        dir: &Option<PathBuf>,
+        source: &Source,
         atlas: Option<&Atlas>,
     ) -> Option<(glow::Texture, u32)> {
         unsafe {
             self.frame += 1;
-            if let Some(t) = self.textures.get_mut(dir) {
+            if let Some(t) = self.textures.get_mut(source) {
                 t.used = self.frame;
                 return Some((t.texture, t.face));
             }
             // Uploaded once but dropped since: read the faces again.
             let Some(atlas) = atlas else {
-                forget(dir);
+                forget(source);
                 return None;
             };
             let (w, h) = (atlas.face as i32 * 3, atlas.face as i32 * 2);
@@ -336,7 +413,7 @@ impl Renderer {
                     .unwrap_or_else(PoisonError::into_inner)
                     .as_mut()
                 {
-                    images.insert(dir.clone(), Load::Failed);
+                    images.insert(source.clone(), Load::Failed);
                 }
                 return None;
             };
@@ -355,7 +432,7 @@ impl Renderer {
                 }
             }
             self.textures.insert(
-                dir.clone(),
+                source.clone(),
                 Uploaded {
                     texture,
                     face: atlas.face,
@@ -368,7 +445,7 @@ impl Renderer {
                 .unwrap_or_else(PoisonError::into_inner)
                 .as_mut()
             {
-                images.insert(dir.clone(), Load::Uploaded);
+                images.insert(source.clone(), Load::Uploaded);
             }
             Some((texture, atlas.face))
         }
@@ -430,13 +507,13 @@ impl Renderer {
     unsafe fn draw(
         &mut self,
         gl: &glow::Context,
-        dir: &Option<PathBuf>,
+        source: &Source,
         atlas: Option<&Atlas>,
         aspect: f32,
         spin: f32,
     ) -> bool {
         unsafe {
-            let Some((texture, face)) = self.texture(gl, dir, atlas) else {
+            let Some((texture, face)) = self.texture(gl, source, atlas) else {
                 return false;
             };
             gl.disable(glow::BLEND);
@@ -474,9 +551,46 @@ mod tests {
 
     #[test]
     fn bundled_title_faces_decode_into_the_shared_atlas() {
-        let atlas = atlas(None).unwrap();
-        assert!(atlas.face > 1);
-        assert_eq!(atlas.rgba.len(), (atlas.face * atlas.face * 6 * 4) as usize);
+        for (source, size) in [(Source::Bundled, 768), (Source::Aurora, 512)] {
+            let atlas = atlas(&source).unwrap();
+            assert_eq!(atlas.face, size);
+            assert_eq!(atlas.rgba.len(), (size * size * 6 * 4) as usize);
+        }
+    }
+
+    #[test]
+    fn capture_loads_with_mixed_separators() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("captures").join("existing");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mixed = tmp.path().join(r"captures\existing");
+        let source = Source::capture(&mixed);
+        assert!(atlas(&source).is_err());
+        let image = image::RgbImage::from_pixel(2, 2, image::Rgb([10, 20, 30]));
+        for i in 0..6 {
+            image.save(dir.join(arctic_panorama::face_file(i))).unwrap();
+        }
+        let atlas = atlas(&source).unwrap();
+        assert_eq!(atlas.face, 2);
+        assert_eq!(&atlas.rgba[..4], &[10, 20, 30, 255]);
+    }
+
+    #[test]
+    fn background_falls_back_through_the_bundled_faces() {
+        let capture = Source::capture(Path::new("capture"));
+        assert_eq!(capture.clone().available(|_| false), Some(capture.clone()));
+        assert_eq!(
+            capture.clone().available(|source| *source == capture),
+            Some(Source::Bundled)
+        );
+        assert_eq!(
+            capture
+                .clone()
+                .available(|source| *source != Source::Aurora),
+            Some(Source::Aurora)
+        );
+        assert_eq!(Source::Bundled.available(|_| true), None);
+        assert_eq!(Source::Aurora.available(|_| true), None);
     }
 
     /// The shader's camera matrix is the CPU renderer's `RotYᵀ·RotXᵀ`: the centre ray of a frame

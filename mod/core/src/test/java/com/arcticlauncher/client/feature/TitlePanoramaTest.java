@@ -32,8 +32,8 @@ class TitlePanoramaTest {
 		for (int i = 0; i < PanoramaCapture.FACES; i++) {
 			try (InputStream in = TitlePanorama.openFace(null, i)) {
 				java.awt.image.BufferedImage face = ImageIO.read(in);
-				assertEquals(512, face.getWidth());
-				assertEquals(512, face.getHeight());
+				assertEquals(768, face.getWidth());
+				assertEquals(768, face.getHeight());
 			}
 		}
 	}

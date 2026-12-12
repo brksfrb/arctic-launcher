@@ -17,6 +17,7 @@
   "settings.arctic_client_settings_hud_crosshair_keys": "Arctic 클라이언트 설정 (HUD, 조준선, 키, 웨이포인트)",
   "settings.arctic_downloads_the_right_java_for_each": "Arctic은 각 버전에 맞는 Java를 자동으로 다운로드합니다.",
   "settings.arctic_restarts_when_its_done": "끝나면 Arctic이 다시 시작됩니다.",
+  "settings.aurora_backdrop": "오로라",
   "settings.arctic_scenery": "북극 풍경",
   "settings.ask_before_launching_minecraft_to_join_a": "서버에 참여하려고 Minecraft를 실행하기 전에 묻기",
   "settings.ask_me": "물어보기",

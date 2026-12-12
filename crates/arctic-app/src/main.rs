@@ -107,6 +107,7 @@ fn main() {
         single_instance::Claim::Forwarded => return,
         single_instance::Claim::Primary(rx) => rx,
     };
+    arctic_core::settings::Settings::migrate_profiles(&dirs);
     // Hidden in the tray (a hidden start, or the launcher handing the tray over): keep only the
     // icon, not a whole window's memory. Another start or the menu brings the launcher back.
     let early_settings = arctic_core::settings::Settings::load(&dirs).ok();

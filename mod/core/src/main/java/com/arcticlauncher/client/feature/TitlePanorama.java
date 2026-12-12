@@ -129,8 +129,9 @@ public final class TitlePanorama {
 		if (c == null || c.titlePanorama == null || c.titlePanorama.trim().isEmpty()) {
 			return null;
 		}
-		File f = new File(c.titlePanorama.trim());
-		return f.isAbsolute() ? f : new File(gameDir(), c.titlePanorama.trim());
+		String path = c.titlePanorama.trim().replace('\\', File.separatorChar).replace('/', File.separatorChar);
+		File f = new File(path);
+		return f.isAbsolute() ? f : new File(gameDir(), path);
 	}
 
 	/** Show {@code folder} behind the title screen (saved). */
