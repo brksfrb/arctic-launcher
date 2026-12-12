@@ -477,7 +477,10 @@ impl ArcticApp {
         };
         app.apply_profile_data(data);
         app.purge_world_trash();
-        app.maybe_start_onboarding(app.pending_launch.is_some());
+        let skip_onboarding = app.pending_launch.is_some();
+        #[cfg(debug_assertions)]
+        let skip_onboarding = app.devshot_accounts() || skip_onboarding;
+        app.maybe_start_onboarding(skip_onboarding);
         if let Some(query) = &startup.account {
             match app.accounts.find(query).map(|a| a.id.clone()) {
                 Some(id) => {
