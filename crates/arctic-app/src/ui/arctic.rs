@@ -2,6 +2,8 @@
 //! Accounts tab (recovery address, two-step sign-in, names, sync), and keeping settings and the
 //! instance list in sync.
 
+use std::cell::OnceCell;
+
 use arctic_core::arctic_account::{
     self as account, AccountInfo, CloudInstance, SignIn, SyncOwner, TotpSetup,
 };
@@ -11,6 +13,8 @@ use arctic_core::auth::AccountStore;
 use arctic_core::settings::Settings;
 use arctic_core::storage::DataDirs;
 use eframe::egui::{self, RichText};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use qrcode::{Color, QrCode};
 
 use crate::app::{AddAccount, ArcticApp};
 use crate::arctic_tasks::{AccountChange, ArcticEvent, SharedLookRequest};
@@ -29,6 +33,68 @@ const SYNC_AFTER_CHANGE: f64 = 4.0;
 /// How often the account itself is looked at again (names added on another PC, sessions).
 const REFRESH_EVERY: f64 = 900.0;
 const REFRESH_RETRY: f64 = 15.0;
+
+fn totp_uri(login: Option<&str>, secret: &str) -> String {
+    const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~');
+    let login = login
+        .filter(|login| !login.is_empty())
+        .unwrap_or(arctic_core::APP_NAME);
+    let login = utf8_percent_encode(login, COMPONENT);
+    let secret = utf8_percent_encode(secret, COMPONENT);
+    format!("otpauth://totp/Arctic:{login}?secret={secret}&issuer=Arctic")
+}
+
+struct TotpEnrollment {
+    setup: TotpSetup,
+    qr: OnceCell<Option<egui::TextureHandle>>,
+}
+
+impl TotpEnrollment {
+    fn new(setup: TotpSetup) -> Self {
+        Self {
+            setup,
+            qr: OnceCell::new(),
+        }
+    }
+
+    fn qr(&self, ctx: &egui::Context, login: Option<&str>) -> Option<&egui::TextureHandle> {
+        self.qr
+            .get_or_init(|| {
+                const QUIET_ZONE: usize = 4;
+                let code = QrCode::new(totp_uri(login, &self.setup.secret)).ok()?;
+                let side = code.width() + 2 * QUIET_ZONE;
+                let mut image = egui::ColorImage::filled([side, side], egui::Color32::WHITE);
+                for y in 0..code.width() {
+                    for x in 0..code.width() {
+                        if code[(x, y)] == Color::Dark {
+                            image[(x + QUIET_ZONE, y + QUIET_ZONE)] = egui::Color32::BLACK;
+                        }
+                    }
+                }
+                Some(ctx.load_texture("totp-qr", image, egui::TextureOptions::NEAREST))
+            })
+            .as_ref()
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn totp_uri_encodes_the_login_and_uses_the_arctic_issuer() {
+    assert_eq!(
+        totp_uri(Some("player_1 /é?#%:"), "JBSWY3DPEHPK3PXP"),
+        "otpauth://totp/Arctic:player_1%20%2F%C3%A9%3F%23%25%3A?secret=JBSWY3DPEHPK3PXP&issuer=Arctic"
+    );
+    for login in [None, Some("")] {
+        assert_eq!(
+            totp_uri(login, "JBSWY3DPEHPK3PXP"),
+            "otpauth://totp/Arctic:Arctic%20Launcher?secret=JBSWY3DPEHPK3PXP&issuer=Arctic"
+        );
+    }
+}
 
 #[cfg(feature = "offline-accounts")]
 #[derive(Clone, Copy)]
@@ -284,7 +350,9 @@ pub struct ArcticUi {
     pub code: String,
     pub name: String,
     pub manage: Manage,
-    pub totp: Option<TotpSetup>,
+    totp: Option<TotpEnrollment>,
+    #[cfg(debug_assertions)]
+    devshot: bool,
     /// Instances in the account that aren't on this PC.
     pub elsewhere: Vec<CloudInstance>,
     /// The one being installed (its id in the account).
@@ -466,6 +534,48 @@ fn password_ok(password: &str) -> bool {
 }
 
 impl ArcticApp {
+    #[cfg(debug_assertions)]
+    pub(crate) fn devshot_accounts(&mut self) -> bool {
+        if !crate::devshot::enabled() {
+            return false;
+        }
+        match std::env::var("ARCTIC_DEVSHOT_PAGE").as_deref() {
+            #[cfg(feature = "offline-accounts")]
+            Ok("accounts-notes") => {
+                use arctic_core::auth::offline;
+
+                self.accounts = AccountStore::default();
+                for (name, failure) in [
+                    ("PlayerLimit", NameClaimFailure::Limit),
+                    ("PlayerRetry", NameClaimFailure::Unavailable),
+                    ("LegacySlot", NameClaimFailure::OlderServer),
+                ] {
+                    let account = offline::guest(name).expect("valid sample account name");
+                    self.arctic.claim_failed.insert(account.id.clone(), failure);
+                    self.accounts.upsert(account);
+                }
+                self.accounts
+                    .upsert(offline::create("PlayerLocal").expect("valid sample account name"));
+                self.accounts.active = self.accounts.accounts.first().map(|a| a.id.clone());
+            }
+            Ok("totp-setup") => {
+                self.arctic.info = Some(AccountInfo {
+                    login: "player".to_owned(),
+                    ..Default::default()
+                });
+                self.arctic.manage = Manage::TotpOn;
+                self.arctic.totp = Some(TotpEnrollment::new(TotpSetup {
+                    secret: "JBSWY3DPEHPK3PXP".to_owned(),
+                    uri: String::new(),
+                }));
+            }
+            _ => return false,
+        }
+        self.arctic.devshot = true;
+        self.set_tab(crate::app::Tab::Accounts, 0.0);
+        true
+    }
+
     fn arctic_sync_owner(&self) -> Option<SyncOwner> {
         account::sync_owner(
             &arctic_core::cosmetics::base_url(),
@@ -528,6 +638,10 @@ impl ArcticApp {
 
     /// Keep the account fresh and settings and instances in sync, whatever tab is open.
     pub(crate) fn arctic_tick(&mut self, now: f64, ctx: &egui::Context) {
+        #[cfg(debug_assertions)]
+        if self.arctic.devshot {
+            return;
+        }
         self.arctic_check_session();
         self.arctic_update_sync_owner();
         if self.arctic.auth_request.is_some_and(Request::expired) {
@@ -820,7 +934,7 @@ impl ArcticApp {
                 self.arctic.busy = false;
                 match result {
                     Ok(setup) => {
-                        self.arctic.totp = Some(setup);
+                        self.arctic.totp = Some(TotpEnrollment::new(setup));
                         self.arctic.error = None;
                     }
                     Err(e) => self.arctic.error = Some(e),
@@ -1701,11 +1815,21 @@ impl ArcticApp {
                             });
                             false
                         }
-                        Some(setup) => {
+                        Some(enrollment) => {
                             ui.label(RichText::new(t!("accounts.totp_explained")).color(p.muted));
                             ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                ui.label(RichText::new(&setup.secret).monospace().color(p.text));
+                            let login = a.info.as_ref().map(|info| info.login.as_str());
+                            if let Some(qr) = enrollment.qr(ui.ctx(), login) {
+                                let pixels_per_point = ui.ctx().pixels_per_point();
+                                let modules = qr.size()[0] as f32;
+                                let scale = (168.0 * pixels_per_point / modules).round().max(1.0);
+                                let side = modules * scale / pixels_per_point;
+                                ui.image((qr.id(), egui::Vec2::splat(side)));
+                                ui.add_space(6.0);
+                            }
+                            let secret = &enrollment.setup.secret;
+                            widgets::row(ui, |ui| {
+                                ui.label(RichText::new(secret).monospace().color(p.text));
                                 if widgets::button(
                                     ui,
                                     p,
@@ -1715,7 +1839,7 @@ impl ArcticApp {
                                 )
                                 .clicked()
                                 {
-                                    ui.ctx().copy_text(setup.secret.clone());
+                                    ui.ctx().copy_text(secret.clone());
                                 }
                             });
                             ui.add_space(6.0);
