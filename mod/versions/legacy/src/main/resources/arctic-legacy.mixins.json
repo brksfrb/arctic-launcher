@@ -78,6 +78,7 @@
 <% } %>
 		"TextRendererMixin",
 		"SmoothTextRendererMixin",
+		"TextTransformGlMixin",
 		"ButtonWidgetMixin",
 		"OptionSliderWidgetMixin",
 		"SliderWidgetMixin",

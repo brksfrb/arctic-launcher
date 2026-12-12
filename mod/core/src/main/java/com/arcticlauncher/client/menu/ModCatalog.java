@@ -763,6 +763,11 @@ final class ModCatalog {
 					f.note(Lang.t("mods.works_with_connected_glass_on_or_off_joined"));
 					f.note(Lang.t("mods.applies_a_moment_after_you_let_go_without_a"));
 				}));
+		if (p.fastLeavesWork()) {
+			out.add(new Mod("fast-leaves", Lang.t("mods.fast_leaves"), Lang.t("mods.solid_leaves_like_fast_graphics_the_rest"), "fullbright", Category.VISUAL, "leaves trees forest fancy graphics fps lag performance")
+					.toggle(() -> c.fastLeaves, on -> c.fastLeaves = on)
+					.settings((host, f) -> f.note(Lang.t("mods.fancy_leaves_are_slow_to_redraw_while_you"))));
+		}
 		out.add(new Mod("fullbright", Lang.t("mods.fullbright"), Lang.t("mods.see_in_the_dark"), "fullbright", Category.VISUAL, "gamma brightness night vision")
 				.toggle(() -> c.fullbright, on -> c.fullbright = on)
 				.ownToggleKey()
