@@ -24,9 +24,19 @@ const REFRESH_AWAY: f64 = 90.0;
 const REFRESH_BACKOFF: [f64; 4] = [5.0, 15.0, 30.0, REFRESH_AWAY];
 const DOT: f32 = 5.0;
 
+fn discord_login_link_message(url: &str) -> String {
+    tf!("social.discord_login_link_copied", url = url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discord_login_link_message_preserves_the_full_url() {
+        let url = "https://example.com/discord?state=example%2Bvalue&mode=link";
+        assert!(discord_login_link_message(url).contains(url));
+    }
 
     #[test]
     fn a_failed_refresh_retries_in_the_background() {
@@ -870,5 +880,16 @@ impl ArcticApp {
             Ok(msg) => self.toasts.push(Kind::Success, msg, ""),
             Err(e) => self.toasts.push(Kind::Error, t!("social.friends"), e),
         }
+    }
+
+    pub(crate) fn on_discord_login_link(&mut self, ctx: &egui::Context, url: String) {
+        self.friends.busy = false;
+        let message = discord_login_link_message(&url);
+        ctx.copy_text(url);
+        self.toasts.push(
+            Kind::Error,
+            t!("social.could_not_open_your_browser"),
+            message,
+        );
     }
 }

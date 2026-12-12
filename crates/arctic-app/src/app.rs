@@ -1508,6 +1508,7 @@ impl ArcticApp {
             }
             Event::FriendsRefresh(player) => self.on_friends_refresh(player, now),
             Event::FriendDone(result) => self.on_friend_done(result),
+            Event::DiscordLoginLink(url) => self.on_discord_login_link(ctx, url),
             #[cfg(feature = "offline-accounts")]
             Event::RecoveryCode(result) => self.on_recovery_code(result),
             Event::ChatHistory(friend, request, result) => {
