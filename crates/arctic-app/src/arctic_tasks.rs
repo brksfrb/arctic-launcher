@@ -1,0 +1,329 @@
+//! Background work for the Arctic account: signing in, managing it, and sync.
+
+use std::time::{Duration, Instant};
+
+use arctic_core::arctic_account::{
+    self as account, AccountInfo, CloudInstance, Logout, SignIn, SyncOwner, Synced, TotpSetup,
+};
+use arctic_core::auth::Account;
+use arctic_core::cosmetics;
+use arctic_core::settings::Settings;
+
+use crate::tasks::{Event, Outcome, Tasks};
+use crate::ui::arctic_access::Request;
+
+/// What came back from the account's background work.
+pub enum ArcticEvent {
+    /// Signing in, signing up or a password reset finished (or needs a code).
+    SignedIn(Outcome<SignIn>),
+    /// The account as the server has it now.
+    Info(Outcome<AccountInfo>),
+    /// A reset code was asked for.
+    ResetSent(Outcome<()>),
+    #[cfg(feature = "offline-accounts")]
+    NameAdded(arctic_core::Result<account::Identity>),
+    #[cfg(feature = "offline-accounts")]
+    NameClaimed(String, arctic_core::Result<account::Identity>),
+    /// A change to the account went through (the text to show) or didn't.
+    Changed(Outcome<&'static str>, Option<SharedLookRequest>),
+    Totp(Outcome<TotpSetup>),
+    Synced(SyncOwner, Request, Box<arctic_core::Result<Synced>>),
+    IdentityRemoved(String, arctic_core::Result<()>),
+    /// One of the account's instances was installed here: its name and the mods left out.
+    CloudInstalled(Outcome<(String, Vec<String>)>),
+    SignedOut {
+        saved: bool,
+        result: Outcome<()>,
+    },
+}
+
+/// A change to the signed-in account.
+pub enum AccountChange {
+    Password { old: String, new: String },
+    Email { email: String, password: String },
+    VerifyEmail(String),
+    RemoveEmail { password: String },
+    TotpEnable(String),
+    TotpDisable { password: String, code: String },
+    SharedLook(SharedLookRequest),
+    SignOutOthers,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharedLookRequest {
+    pub on: bool,
+    /// Identity whose look the server should copy.
+    pub from: Option<String>,
+}
+
+impl Tasks {
+    fn arctic(&self, event: ArcticEvent) {
+        self.send(Event::Arctic(self.arctic_generation.clone(), event));
+    }
+
+    fn run_arctic(&self, job: impl FnOnce(&Tasks) + Send + 'static) {
+        self.run(move |t| {
+            if t.arctic_generation.is_current() {
+                job(t);
+            }
+        });
+    }
+
+    pub fn arctic_sign_in(
+        &self,
+        login: String,
+        password: String,
+        totp: Option<String>,
+        email_code: Option<String>,
+    ) {
+        self.run_arctic(move |t| {
+            let base = cosmetics::base_url();
+            let result = account::sign_in(
+                &base,
+                &login,
+                &password,
+                totp.as_deref(),
+                email_code.as_deref(),
+            )
+            .map_err(|e| e.to_string());
+            t.arctic(ArcticEvent::SignedIn(result));
+        });
+    }
+
+    pub fn arctic_register(
+        &self,
+        login: String,
+        password: String,
+        email: Option<String>,
+        owner_code: String,
+    ) {
+        self.run_arctic(move |t| {
+            let base = cosmetics::base_url();
+            let result = account::register(
+                &base,
+                &login,
+                &password,
+                email.as_deref(),
+                Some(&owner_code),
+            )
+            .map(Box::new)
+            .map(SignIn::Done)
+            .map_err(|e| e.to_string());
+            t.arctic(ArcticEvent::SignedIn(result));
+        });
+    }
+
+    pub fn arctic_reset_start(&self, login: String) {
+        self.run_arctic(move |t| {
+            let result =
+                account::reset_start(&cosmetics::base_url(), &login).map_err(|e| e.to_string());
+            t.arctic(ArcticEvent::ResetSent(result));
+        });
+    }
+
+    pub fn arctic_reset_finish(&self, login: String, code: String, password: String) {
+        self.run_arctic(move |t| {
+            let base = cosmetics::base_url();
+            let result = account::reset_finish(&base, &login, &code, &password)
+                .map(Box::new)
+                .map(SignIn::Done)
+                .map_err(|e| e.to_string());
+            t.arctic(ArcticEvent::SignedIn(result));
+        });
+    }
+
+    pub fn arctic_refresh(&self) {
+        self.run_arctic(|t| {
+            let result = account::refresh(t.dirs(), &cosmetics::base_url(), &t.arctic_generation)
+                .map_err(|e| e.to_string());
+            t.arctic(ArcticEvent::Info(result));
+        });
+    }
+
+    pub fn arctic_sign_out(&self, logout: Logout, saved: bool) {
+        self.run(move |t| {
+            let result = logout.revoke(t.dirs()).map_err(|e| e.to_string());
+            t.arctic(ArcticEvent::SignedOut { saved, result });
+        });
+    }
+
+    pub fn arctic_forget_tokens(&self, base: String, ids: Vec<String>) {
+        self.run(move |t| cosmetics::forget_arctic_tokens(t.dirs(), &base, &ids));
+    }
+
+    pub fn arctic_remove_identity(&self, id: String) {
+        self.run_arctic(move |t| {
+            let result =
+                account::account_session(t.dirs(), &cosmetics::base_url(), &t.arctic_generation)
+                    .and_then(|session| session.remove_identity(&id));
+            t.arctic(ArcticEvent::IdentityRemoved(id, result));
+        });
+    }
+
+    #[cfg(feature = "offline-accounts")]
+    pub fn arctic_add_name(&self, name: String) {
+        self.run_arctic(move |t| {
+            let result =
+                account::account_session(t.dirs(), &cosmetics::base_url(), &t.arctic_generation)
+                    .and_then(|session| session.add_name(&name));
+            t.arctic(ArcticEvent::NameAdded(result));
+        });
+    }
+
+    #[cfg(feature = "offline-accounts")]
+    pub fn arctic_claim_name(&self, local: Account) {
+        self.run_arctic(move |t| {
+            let base = cosmetics::base_url();
+            let result = account::account_session(t.dirs(), &base, &t.arctic_generation).and_then(
+                |session| match session.claim_offline_name(&local) {
+                    Err(arctic_core::Error::ArcticNameOwned) => {
+                        // A legacy identity has one owner. Reuse or create a scoped name.
+                        let existing = account::signed_in(t.dirs(), &base).and_then(|info| {
+                            info.identities
+                                .into_iter()
+                                .find(|i| i.kind == "name" && i.name == local.username)
+                        });
+                        existing.map_or_else(|| session.add_name(&local.username), Ok)
+                    }
+                    result => result,
+                },
+            );
+            t.arctic(ArcticEvent::NameClaimed(local.id, result));
+        });
+    }
+
+    fn with_arctic_session<T>(
+        &self,
+        generation: &account::Generation,
+        action: impl FnOnce(account::AccountSession<'_>) -> arctic_core::Result<T>,
+    ) -> Outcome<T> {
+        let base = cosmetics::base_url();
+        account::account_session(self.dirs(), &base, generation)
+            .and_then(action)
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn arctic_change(&self, change: AccountChange) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        self.run_arctic(move |t| {
+            let shared_look = match &change {
+                AccountChange::SharedLook(request) => Some(request.clone()),
+                _ => None,
+            };
+            let generation = if shared_look.is_some() {
+                t.arctic_generation.before(deadline)
+            } else {
+                t.arctic_generation.clone()
+            };
+            let result = t.with_arctic_session(&generation, |session| match change {
+                AccountChange::Password { old, new } => session
+                    .change_password(&old, &new)
+                    .map(|()| crate::t!("accounts.password_changed")),
+                AccountChange::Email { email, password } => session
+                    .set_email(&email, &password)
+                    .map(|()| crate::t!("accounts.code_sent_to_that_address")),
+                AccountChange::VerifyEmail(code) => session
+                    .verify_email(&code)
+                    .map(|()| crate::t!("accounts.recovery_address_confirmed")),
+                AccountChange::RemoveEmail { password } => session
+                    .remove_email(&password)
+                    .map(|()| crate::t!("accounts.recovery_address_removed")),
+                AccountChange::TotpEnable(code) => session
+                    .totp_enable(&code)
+                    .map(|()| crate::t!("accounts.two_step_sign_in_is_on")),
+                AccountChange::TotpDisable { password, code } => session
+                    .totp_disable(&password, &code)
+                    .map(|()| crate::t!("accounts.two_step_sign_in_is_off")),
+                AccountChange::SharedLook(SharedLookRequest { on, from }) => {
+                    let _write = t.look_write_lock(deadline)?;
+                    session.set_shared_look(on, from.as_deref()).map(|()| {
+                        if on {
+                            crate::t!("accounts.one_look_for_every_name")
+                        } else {
+                            crate::t!("accounts.each_name_has_its_own_look")
+                        }
+                    })
+                }
+                AccountChange::SignOutOthers => session
+                    .sign_out_others()
+                    .map(|()| crate::t!("accounts.signed_out_everywhere_else")),
+            });
+            t.arctic(ArcticEvent::Changed(result, shared_look));
+        });
+    }
+
+    pub fn arctic_totp_setup(&self) {
+        self.run_arctic(|t| {
+            let result =
+                t.with_arctic_session(&t.arctic_generation, |session| session.totp_setup());
+            t.arctic(ArcticEvent::Totp(result));
+        });
+    }
+
+    /// Sync settings and the instance list, as the Arctic account or, with none signed in, as
+    /// the active Microsoft account.
+    pub fn arctic_sync(
+        &self,
+        owner: SyncOwner,
+        request: Request,
+        settings: Settings,
+        active: Option<Account>,
+    ) {
+        self.run(move |t| {
+            if !t.sync_generation.is_current() {
+                return;
+            }
+            let _content = t.content_lock();
+            if request.expired() || !t.sync_generation.is_current() {
+                return;
+            }
+            let base = cosmetics::base_url();
+            let result = (|| {
+                let session = if let Some(session) = account::arctic_sync_session(t.dirs(), &base) {
+                    session
+                } else {
+                    let active = active.filter(Account::is_microsoft).ok_or_else(|| {
+                        arctic_core::Error::Other("no account to sync with".into())
+                    })?;
+                    let active = t.fresh_account(active)?;
+                    account::microsoft_sync_session(t.dirs(), &base, &active)?
+                };
+                if session.owner != owner {
+                    return Err(arctic_core::Error::Other(
+                        "the active sync account changed".into(),
+                    ));
+                }
+                let generation = t.sync_generation.before(request.deadline());
+                account::sync_all(t.dirs(), &session, &generation, &settings)
+            })();
+            t.send(Event::Arctic(
+                t.sync_generation.clone(),
+                ArcticEvent::Synced(owner, request, Box::new(result)),
+            ));
+        });
+    }
+
+    pub fn arctic_install_instance(&self, owner: SyncOwner, cloud: CloudInstance) {
+        self.run(move |t| {
+            let _content = t.content_lock();
+            let result = account::install_cloud_instance(
+                t.dirs(),
+                &owner,
+                &t.sync_generation,
+                &cloud,
+                &|_| {},
+            )
+            .map(|(instance, skipped)| {
+                (
+                    instance.name,
+                    skipped.into_iter().map(|s| s.title).collect::<Vec<_>>(),
+                )
+            })
+            .map_err(|e| e.to_string());
+            t.send(Event::Arctic(
+                t.sync_generation.clone(),
+                ArcticEvent::CloudInstalled(result),
+            ));
+        });
+    }
+}

@@ -145,13 +145,25 @@ pub(crate) fn time_remaining(deadline: Instant) -> Result<Duration> {
 }
 
 pub(crate) fn get_json_before<T: DeserializeOwned>(url: &str, deadline: Instant) -> Result<T> {
-    let mut resp = agent()
-        .get(url)
-        .config()
-        .timeout_global(Some(time_remaining(deadline)?))
-        .build()
-        .call()?;
+    let mut resp = get_with_deadline(url, Some(deadline))?;
     read_json_any_status(&mut resp)
+}
+
+pub(crate) fn get_with_deadline(
+    url: &str,
+    deadline: Option<Instant>,
+) -> Result<ureq::http::Response<ureq::Body>> {
+    let request = agent().get(url);
+    let response = if let Some(deadline) = deadline {
+        request
+            .config()
+            .timeout_global(Some(time_remaining(deadline)?))
+            .build()
+            .call()
+    } else {
+        request.call()
+    };
+    Ok(response?)
 }
 
 /// Read a JSON body regardless of HTTP status (used by OAuth/Xbox endpoints

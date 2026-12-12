@@ -302,6 +302,7 @@
   "instances.sort_by.recently_updated": "Недавно обновлённые",
   "instances.sort_by.relevance": "Релевантность",
   "instances.starting_the_download": "Начинаем загрузку",
+  "instances.sign_in_to_list_your_server": "Войдите в учётную запись Arctic, чтобы добавить свой сервер в список.",
   "instances.submit_for_review": "Отправить на проверку",
   "instances.submit_it_for_a_short_review_once_its": "Отправь на короткую проверку. После одобрения он появится у всех.",
   "instances.servers_are_reviewed_before_theyre_listed": "Серверы проверяются до добавления в список. Чтобы получить одобрение, сервер должен работать, быть действительно пригодным для игры (а не находиться ещё в разработке), не быть мошенничеством или копией другого сервера и соблюдать правила Minecraft. Cracked-серверы и маленькие серверы приветствуются.",
@@ -435,5 +436,6 @@
   "instances.hub.modpacks_create_instances": "Каждая сборка создаёт свой экземпляр.",
   "instances.vanilla_stays_vanilla": "Vanilla остаётся ванильной: без Arctic Client, модов производительности и шейдеров. Косметике, значкам и Play Together нужен клиент: играйте в экземпляре Arctic или в экземпляре Fabric с включённым Arctic Client.",
   "instances.vanilla_try_fabric": "Нужны моды производительности или шейдеры? Создайте экземпляр Fabric.",
-  "instances.the_arctic_instance_always_plays_with_the_client": "В сборке Arctic всегда включён: меню, HUD и внешний вид Arctic в игре. Для своих модов создайте сборку Fabric."
+  "instances.the_arctic_instance_always_plays_with_the_client": "В сборке Arctic всегда включён: меню, HUD и внешний вид Arctic в игре. Для своих модов создайте сборку Fabric.",
+  "instances.shaders_arent_available_on_this_version_iris_has": "Шейдеры недоступны в Minecraft {version}: для неё нет сборки Iris."
 }

@@ -250,7 +250,7 @@ fn apply_overrides(settings: Settings, args: &LaunchArgs) -> Result<Settings> {
 fn pick_account(ctx: &Ctx, args: &LaunchArgs) -> Result<Account> {
     #[cfg(feature = "offline-accounts")]
     if let Some(name) = &args.offline {
-        let account = offline::create(name)?;
+        let account = offline::guest(name)?;
         if args.save {
             let mut store = AccountStore::load(&ctx.dirs)?;
             store.upsert(account.clone());

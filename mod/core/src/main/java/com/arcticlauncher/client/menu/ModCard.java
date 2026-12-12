@@ -50,6 +50,10 @@ final class ModCard extends Widget {
 		Skin.outlined(g, x + 3, by, x + w - 3, y + h - 2, 1, barFill, barStroke);
 		Draw.centered(g, mod.hasSwitch() ? (on ? onLabel : offLabel) : openLabel, center, by + 2,
 				mod.hasSwitch() ? Draw.mix(s.muted, s.accent, toggle) : s.text, false);
+		if (ModCatalog.isNew(mod.id)) {
+			// The new-feature dot, top left (the settings gear is top right).
+			Draw.disc(g, x + 7, y + 7, h <= 63 ? 3 : 4, s.accent);
+		}
 		if (mod.hasSettings()) {
 			g.texture("asset:icons/settings", x + w - GEAR - 4, y + 4, GEAR, GEAR, 0, 0, 32, 32, 32, 32);
 		}

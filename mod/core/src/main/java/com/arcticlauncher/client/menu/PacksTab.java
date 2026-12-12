@@ -58,6 +58,12 @@ final class PacksTab implements MenuTab {
 	private static final String[][] DETAILS = {
 			{"", "8x-", "16x", "32x", "48x", "64x", "128x", "256x", "512x+"},
 			{"", "potato", "low", "medium", "high", "screenshot"}};
+	/** The Modrinth pack whose page is open (null: the list), and where the list was scrolled to. */
+	private static PackBrowser.Pack detailPack;
+	private static int listOffset;
+	private static int restoreOffset = -1;
+	/** The last frame's graphics, to measure text for the page's wrapping. */
+	private Gfx measure;
 	private int expandedFilter;
 	private Scroll currentScroll;
 	private long refreshedAt;
@@ -79,6 +85,7 @@ final class PacksTab implements MenuTab {
 
 	/** Open on a view (0 yours, 1 Modrinth) with a search typed in. */
 	static void show(int v, String search) {
+		detailPack = null;
 		shader = false;
 		view = v;
 		query = search == null ? "" : search;
@@ -86,6 +93,7 @@ final class PacksTab implements MenuTab {
 	}
 
 	static void showShaders(int v, String search) {
+		detailPack = null;
 		shader = true;
 		view = v;
 		query = search == null ? "" : search;
@@ -121,7 +129,7 @@ final class PacksTab implements MenuTab {
 
 	@Override
 	public String hint() {
-		return shader && !ArcticClient.shaders().available() ? Lang.t(ShaderPacks.NEEDS_IRIS)
+		return shader && !ArcticClient.shaders().available() ? Lang.t(ArcticClient.shaders().needsIrisKey())
 				: Lang.t("looks.turn_packs_on_and_off_or_find_new_ones_on");
 	}
 
@@ -152,6 +160,7 @@ final class PacksTab implements MenuTab {
 		for (int i = 0; i < 2; i++) {
 			final boolean shaders = i == 1;
 			host.add(new Button(shaders ? Lang.t("looks.shaders") : Lang.t("looks.resource_packs"), () -> {
+				closeDetail();
 				shader = shaders;
 				query = QUERIES[kind()];
 				search.text(query);
@@ -166,6 +175,7 @@ final class PacksTab implements MenuTab {
 		for (int i = 0; i < VIEWS.length; i++) {
 			final int v = i;
 			host.add(new Button(Lang.t(VIEWS[i]), () -> {
+				closeDetail();
 				view = v;
 				resetScroll();
 				host.rebuild();
@@ -182,9 +192,60 @@ final class PacksTab implements MenuTab {
 			} else {
 				yours(host, y, bottom);
 			}
+		} else if (detailPack != null && ArcticClient.platform() != null) {
+			detail(host, y, bottom);
 		} else {
 			browse(host, y, bottom);
 		}
+	}
+
+	// ---- A pack's page -----------------------------------------------------------------
+
+	private void closeDetail() {
+		if (detailPack != null) {
+			detailPack = null;
+			browser().closeDetail();
+		}
+	}
+
+	private void openDetail(Host host, PackBrowser.Pack pack) {
+		listOffset = currentScroll == null ? 0 : currentScroll.offset();
+		detailPack = pack;
+		browser().openDetail(pack);
+		resetScroll();
+		host.rebuild();
+	}
+
+	private void detail(final Host host, int y, int bottom) {
+		final PackBrowser browser = browser();
+		final PackBrowser.Pack pack = detailPack;
+		y = PackDetailPage.header(host, x, y, w, pack, action(host, browser, pack), () -> {
+			closeDetail();
+			restoreOffset = listOffset;
+			resetScroll();
+			host.rebuild();
+		});
+		listTop = y;
+		empty = false;
+		Scroll scroll = currentScroll = host.scroll(x, y, x + w, bottom);
+		if (measure == null) {
+			return;
+		}
+		PackDetailPage.content(host, scroll, x, y, w, measure, browser, pack, v -> versionButton(browser, pack, v));
+	}
+
+	/** Install this version (or say it's in, or for another game version). */
+	private Button versionButton(final PackBrowser browser, final PackBrowser.Pack pack, final PackBrowser.Version v) {
+		if (pack.id.equals(browser.busy())) {
+			return new Button(Lang.t("looks.installing"), () -> {}).enabled(false);
+		}
+		if (browser.versionInstalled(pack.id, v)) {
+			return new Button(Lang.t("looks.installed"), () -> {}).enabled(false);
+		}
+		return new Button(v.compatible ? Lang.t("looks.install") : Lang.t("looks.other_version"), () -> {
+			ArcticClient.shaders().clearStatus();
+			browser.install(pack, v);
+		}).primary().enabled(browser.busy() == null && v.compatible);
 	}
 
 	// ---- Groups --------------------------------------------------------------------
@@ -458,7 +519,7 @@ final class PacksTab implements MenuTab {
 				by = Lang.t("looks.not_listed_for_minecraft") + ArcticClient.platform().minecraftVersion() + " · " + by;
 			}
 			scroll.add(host.add(new PackRow(pack.title, by, () -> icons.remote(pack.iconUrl), ACTION_W + 4, false)
-					.bounds(x, ry, rowW, PackRow.H)));
+					.onClick(() -> openDetail(host, pack)).bounds(x, ry, rowW, PackRow.H)));
 			scroll.add(host.add(action(host, browser, pack).bounds(x + rowW - ACTION_W, ry + (PackRow.H - BTN_H) / 2, ACTION_W, BTN_H)));
 			ry += PackRow.H + 2;
 		}
@@ -467,6 +528,10 @@ final class PacksTab implements MenuTab {
 					.enabled(!browser.searching()).bounds(x + (w - 120) / 2, ry + 4, 120, BTN_H)));
 		}
 		scroll.settle();
+		if (restoreOffset >= 0) {
+			scroll.scrollTo(restoreOffset);
+			restoreOffset = -1;
+		}
 	}
 
 	/** Install, Installing…, Turn on, or On (click to turn off). */
@@ -518,11 +583,11 @@ final class PacksTab implements MenuTab {
 		return null;
 	}
 
-	private static String downloads(int n) {
+	static String downloads(int n) {
 		if (n >= 1_000_000) {
 			return String.format(Locale.ROOT, Lang.t("looks.m_downloads"), n / 1e6);
 		}
-		return n >= 1000 ? n / 1000 + "k downloads" : n + " downloads";
+		return n >= 1000 ? String.format(Locale.ROOT, Lang.t("looks.k_downloads"), n / 1000) : String.format(Locale.ROOT, Lang.t("looks.n_downloads"), n);
 	}
 
 	private static String label(String value) {
@@ -554,7 +619,8 @@ final class PacksTab implements MenuTab {
 
 	@Override
 	public void draw(Gfx g, Style s, int mx, int my) {
-		if (!empty || expandedFilter != 0) {
+		measure = g;
+		if (!empty || detailPack != null || expandedFilter != 0) {
 			return;
 		}
 		String text = view == 0 ? Lang.t("looks.no_packs_yet_browse_modrinth_or_drop_zips_in")
@@ -569,6 +635,9 @@ final class PacksTab implements MenuTab {
 				.append('/').append(b.hasMore()).append('/').append(applying).append('/');
 		if (shader) {
 			out.append(ArcticClient.shaders().active()).append('/').append(ArcticClient.shaders().changing()).append('/');
+		}
+		if (detailPack != null) {
+			out.append(measure != null).append(b.detail() != null).append(b.detailLoading()).append(b.detailError()).append('/');
 		}
 		for (PackBrowser.Pack p : b.results()) {
 			out.append(p.id).append(',');

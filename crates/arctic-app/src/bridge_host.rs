@@ -6,6 +6,9 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
+/// Widest or tallest remote icon decoded, in pixels.
+const MAX_ICON_SIDE: u32 = 4096;
+
 use arctic_core::auth::{Account, AccountKind, AccountStore};
 use arctic_core::bridge::{self, AccountEntry, BridgeInfo, SessionGrant};
 use arctic_core::cosmetics;
@@ -33,6 +36,8 @@ struct Shared {
     asks_made: u64,
     /// Running games by their launch token: what to tell each to join.
     games: HashMap<String, GameLink>,
+    /// A captured panorama the game asked to open (the app picks it up).
+    panorama_request: Option<std::path::PathBuf>,
 }
 
 /// How one launched game reaches the launcher for joins.
@@ -177,6 +182,17 @@ impl bridge::Accounts for AppAccounts {
             .collect()
     }
 
+    fn arctic_signed_in(&self) -> bool {
+        let dirs = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tasks
+            .dirs()
+            .clone();
+        arctic_core::arctic_account::signed_in(&dirs, &cosmetics::base_url()).is_some()
+    }
+
     fn session(&self, id: &str, force: bool) -> arctic_core::Result<SessionGrant> {
         let (account, tasks) = {
             let shared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -216,6 +232,7 @@ impl bridge::Accounts for AppAccounts {
         Ok(())
     }
 
+    #[cfg(feature = "offline-accounts")]
     fn add_offline(&self, name: &str) -> arctic_core::Result<()> {
         // Same rule as the launcher's own "Add offline account".
         arctic_core::auth::offline::validate_username(name.trim())?;
@@ -229,6 +246,49 @@ impl bridge::Accounts for AppAccounts {
             name.trim().to_owned(),
         ));
         Ok(())
+    }
+
+    fn remove(&self, id: &str) -> arctic_core::Result<()> {
+        let shared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let account = shared
+            .accounts
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or_else(|| arctic_core::Error::Other("no such account".into()))?;
+        if account.arctic.is_some() {
+            return Err(arctic_core::Error::Other(
+                crate::t!("accounts.manage_names_in_launcher").into(),
+            ));
+        }
+        shared
+            .tasks
+            .send(crate::tasks::Event::RemoveAccountFromGame(id.to_owned()));
+        Ok(())
+    }
+
+    fn head(&self, id: &str) -> arctic_core::Result<Vec<u8>> {
+        let (uuid, dirs) = {
+            let shared = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            let uuid = shared
+                .accounts
+                .iter()
+                .find(|a| a.id == id)
+                .map(|a| a.uuid.clone())
+                .ok_or_else(|| arctic_core::Error::Other("no such account".into()))?;
+            (uuid, shared.tasks.dirs().clone())
+        };
+        let face = arctic_core::auth::avatar::cached_face(&dirs, &uuid)
+            .unwrap_or_else(arctic_core::auth::avatar::default_face);
+        let mut rgba = image::RgbaImage::new(8, 8);
+        for y in 0..8 {
+            for x in 0..8 {
+                rgba.put_pixel(x as u32, y as u32, image::Rgba(face.pixel(x, y)));
+            }
+        }
+        let mut out = std::io::Cursor::new(Vec::new());
+        rgba.write_to(&mut out, image::ImageFormat::Png)
+            .map_err(|e| arctic_core::Error::Other(e.to_string()))?;
+        Ok(out.into_inner())
     }
 
     fn skins(&self) -> arctic_core::Result<String> {
@@ -252,6 +312,21 @@ impl bridge::Accounts for AppAccounts {
             .tasks
             .clone();
         tasks.send(crate::tasks::Event::WearSkinFromGame(id.map(str::to_owned)));
+        Ok(())
+    }
+
+    fn add_skin(&self, name: &str, png: &[u8], slim: Option<bool>) -> arctic_core::Result<()> {
+        let tasks = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tasks
+            .clone();
+        tasks.send(crate::tasks::Event::AddSkinFromGame(
+            name.to_owned(),
+            png.to_vec(),
+            slim,
+        ));
         Ok(())
     }
 
@@ -327,8 +402,8 @@ impl bridge::Accounts for AppAccounts {
         serde_json::json!({ "state": "downloading", "progress": 0.0 }).to_string()
     }
 
-    fn icon(&self, url: &str) -> arctic_core::Result<Vec<u8>> {
-        const SIZE: u32 = 64;
+    fn icon(&self, url: &str, size: u32) -> arctic_core::Result<Vec<u8>> {
+        let size = size.clamp(16, 640);
         if !url.starts_with("https://cdn.modrinth.com/") {
             return Err(arctic_core::Error::Other(
                 t!("tasks.only_modrinth_icons").into(),
@@ -341,9 +416,21 @@ impl bridge::Accounts for AppAccounts {
             .tasks
             .clone();
         let bytes = arctic_core::mods::icon(url, &tasks.dirs().cache().join("icons"))?;
-        let img = image::load_from_memory(&bytes)
-            .map_err(|e| arctic_core::Error::Other(tf!("tasks.unreadable_icon", e = e)))?
-            .resize(SIZE, SIZE, image::imageops::FilterType::Triangle);
+        let unreadable =
+            |e: image::ImageError| arctic_core::Error::Other(tf!("tasks.unreadable_icon", e = e));
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
+            .with_guessed_format()
+            .map_err(|e| arctic_core::Error::Other(tf!("tasks.unreadable_icon", e = e)))?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MAX_ICON_SIDE);
+        limits.max_image_height = Some(MAX_ICON_SIDE);
+        limits.max_alloc = Some(64 * 1024 * 1024);
+        reader.limits(limits);
+        let img = reader.decode().map_err(unreadable)?.resize(
+            size,
+            size,
+            image::imageops::FilterType::Triangle,
+        );
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, image::ImageFormat::Png)
             .map_err(|e| arctic_core::Error::Other(e.to_string()))?;
@@ -407,6 +494,35 @@ impl bridge::Accounts for AppAccounts {
         game.join.take()
     }
 
+    fn panorama(&self, request: &[u8]) -> arctic_core::Result<()> {
+        #[derive(serde::Deserialize)]
+        struct Body {
+            dir: String,
+            #[serde(default)]
+            action: String,
+        }
+        let body: Body = serde_json::from_slice(request)
+            .map_err(|_| arctic_core::Error::Other("bad request".into()))?; // i18n-ignore
+        if !matches!(body.action.as_str(), "" | "export") {
+            return Err(arctic_core::Error::Other("unknown action".into())); // i18n-ignore
+        }
+        let tasks = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tasks
+            .clone();
+        // Only a capture of one of this profile's instances (the path comes from the game).
+        let found = arctic_core::panoramas::find(tasks.dirs(), std::path::Path::new(&body.dir))
+            .ok_or_else(|| arctic_core::Error::Other(t!("tasks.not_a_captured_panorama").into()))?;
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .panorama_request = Some(found.dir);
+        tasks.wake();
+        Ok(())
+    }
+
     fn together(&self, request: &[u8]) -> arctic_core::Result<String> {
         let body: TogetherBody = serde_json::from_slice(request)
             .map_err(|_| arctic_core::Error::Other("bad request".into()))?; // i18n-ignore
@@ -443,6 +559,7 @@ impl BridgeHost {
             switch_ask: None,
             asks_made: 0,
             games: HashMap::new(),
+            panorama_request: None,
         }));
         let info = bridge::start(AppAccounts(Arc::clone(&shared)))
             .inspect_err(|e| log::warn!("account switcher bridge: {e}"))
@@ -544,6 +661,15 @@ impl BridgeHost {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .together_request
+            .take()
+    }
+
+    /// A captured panorama the game asked to open for a video, once.
+    pub fn take_panorama_request(&self) -> Option<std::path::PathBuf> {
+        self.shared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .panorama_request
             .take()
     }
 

@@ -14,23 +14,61 @@ use crate::friend_tasks::{FriendAction, FriendsView};
 use crate::tasks::Outcome;
 use crate::theme;
 use crate::toasts::{Kind, ToastAction};
+use crate::ui::arctic_access::{Access, PlayerSession, Request};
 use crate::widgets;
 use crate::{t, tf};
 /// Seconds between refreshes while the page is open, and otherwise (for
 /// invites and "the launcher is open").
 const REFRESH_OPEN: f64 = 20.0;
 const REFRESH_AWAY: f64 = 90.0;
+const REFRESH_BACKOFF: [f64; 4] = [5.0, 15.0, 30.0, REFRESH_AWAY];
 const DOT: f32 = 5.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_refresh_retries_in_the_background() {
+        let mut friends = FriendsUi {
+            refreshed_at: Some(0.0),
+            ..Default::default()
+        };
+        friends.finish_refresh(1.0, Err(String::new()));
+        assert!(!friends.refresh_due(5.9, false));
+        assert!(friends.refresh_due(6.0, false));
+        friends.loading = Some(Request::start());
+        assert!(!friends.refresh_due(6.0, false));
+        friends.finish_refresh(7.0, Err(String::new()));
+        assert!(!friends.refresh_due(21.9, false));
+        assert!(friends.refresh_due(22.0, false));
+    }
+
+    #[test]
+    fn a_post_action_refresh_supersedes_a_pending_periodic_refresh() {
+        let mut friends = FriendsUi::default();
+        let periodic = friends.start_refresh(1.0);
+        let after_action = friends.start_refresh(2.0);
+        assert!(!friends.is_current_refresh(periodic));
+        assert!(friends.is_current_refresh(after_action));
+
+        friends.finish_refresh(3.0, Err(String::new()));
+        assert!(!friends.is_current_refresh(periodic));
+    }
+}
 
 #[derive(Default)]
 pub struct FriendsUi {
     view: Option<Outcome<FriendsView>>,
     /// Account the view is for.
-    account: Option<String>,
+    account: Option<(String, Option<String>)>,
+    generation: Option<arctic_core::arctic_account::Generation>,
     add_name: String,
     busy: bool,
-    loading: bool,
+    loading: Option<Request>,
     refreshed_at: Option<f64>,
+    refresh_failures: usize,
+    retry_at: Option<f64>,
     /// Invites already announced with a toast.
     seen_invites: HashSet<String>,
     settings_open: bool,
@@ -43,29 +81,86 @@ pub struct FriendsUi {
     restore_code: String,
 }
 
-impl ArcticApp {
-    /// Keep friends fresh, even on other tabs (invites, launcher presence).
-    pub(crate) fn friends_tick(&mut self, now: f64, page_open: bool) {
-        let Some(account) = self.accounts.active().cloned() else {
-            return;
-        };
-        let f = &mut self.friends;
-        if f.account.as_ref() != Some(&account.id) {
-            f.account = Some(account.id.clone());
-            f.view = None;
-            f.refreshed_at = None;
-            f.seen_invites.clear();
+impl FriendsUi {
+    fn start_refresh(&mut self, now: f64) -> Request {
+        let request = Request::start();
+        self.loading = Some(request);
+        self.refreshed_at = Some(now);
+        request
+    }
+
+    fn is_current_refresh(&self, request: Request) -> bool {
+        self.loading == Some(request) && !request.expired()
+    }
+
+    fn finish_refresh(&mut self, now: f64, result: Outcome<FriendsView>) {
+        self.loading = None;
+        if result.is_err() {
+            self.retry_at = Some(now + REFRESH_BACKOFF[self.refresh_failures]);
+            self.refresh_failures = (self.refresh_failures + 1).min(REFRESH_BACKOFF.len() - 1);
+        } else {
+            self.retry_at = None;
+            self.refresh_failures = 0;
         }
+        self.view = Some(result);
+    }
+
+    fn refresh_due(&self, now: f64, page_open: bool) -> bool {
         let every = if page_open {
             REFRESH_OPEN
         } else {
             REFRESH_AWAY
         };
-        let due = f.refreshed_at.is_none_or(|at| now - at >= every);
-        if due && !f.loading {
-            f.loading = true;
-            f.refreshed_at = Some(now);
-            self.tasks.friends_refresh(account);
+        self.loading.is_none()
+            && self.retry_at.map_or_else(
+                || self.refreshed_at.is_none_or(|at| now - at >= every),
+                |at| now >= at,
+            )
+    }
+}
+
+impl ArcticApp {
+    /// Keep friends fresh, even on other tabs (invites, launcher presence).
+    pub(crate) fn friends_tick(&mut self, now: f64, page_open: bool) {
+        // A guest has no friends profile: nothing is asked of the server.
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
+            return;
+        };
+        let f = &mut self.friends;
+        let key = (account.id.clone(), account.arctic.clone());
+        if f.account.as_ref() != Some(&key)
+            || f.generation
+                .as_ref()
+                .is_none_or(|generation| !generation.is_current())
+        {
+            f.account = Some(key);
+            f.generation = Some(self.tasks.arctic_generation.clone());
+            f.view = None;
+            f.loading = None;
+            f.refreshed_at = None;
+            f.retry_at = None;
+            f.refresh_failures = 0;
+            f.seen_invites.clear();
+        }
+        if f.loading.is_some_and(Request::expired) {
+            f.finish_refresh(now, Err(t!("accounts.request_timed_out").to_owned()));
+        }
+        if f.refresh_due(now, page_open) {
+            self.refresh_friends(now, account);
+        }
+    }
+
+    fn refresh_friends(&mut self, now: f64, account: arctic_core::auth::Account) {
+        let request = self.friends.start_refresh(now);
+        self.tasks.friends_refresh(account, request);
+    }
+
+    pub(crate) fn on_friends_refresh(&mut self, player: PlayerSession, now: f64) {
+        if let Some(account) = self.accounts.active().filter(|a| a.on_arctic())
+            && self.tasks.player_session(account) == player
+            && self.tasks.is_current_player_session(&player)
+        {
+            self.refresh_friends(now, account.clone());
         }
     }
 
@@ -78,7 +173,11 @@ impl ArcticApp {
 
     pub(crate) fn friends_card(&mut self, ui: &mut egui::Ui) {
         let p = self.palette();
-        let Some(account) = self.accounts.active().cloned() else {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
+            theme::card(p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                self.arctic_access_notice(ui, Access::Guest, t!("accounts.guests_have_no_friends"));
+            });
             return;
         };
         // First on the page, on its own: it used to sit in the header of the list, where some
@@ -87,22 +186,29 @@ impl ArcticApp {
         ui.add_space(12.0);
         theme::card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let state = Access::status(
+                true,
+                self.friends.loading.is_some(),
+                matches!(&self.friends.view, Some(Err(_))),
+                matches!(&self.friends.view, Some(Ok(_))),
+            );
             let view = match &self.friends.view {
-                None => {
-                    ui.horizontal(|ui| {
-                        ui.spinner();
-                        ui.label(RichText::new(t!("social.loading_friends")).color(p.muted));
-                    });
+                None if state == Access::Loading => {
+                    self.arctic_access_notice(ui, state, t!("social.loading_friends"));
                     return;
                 }
+                None => return,
                 Some(Err(e)) => {
                     let e = e.clone();
-                    ui.label(
-                        RichText::new(tf!("social.friends_couldnt_be_loaded", e = e))
-                            .color(p.error),
-                    );
-                    // An offline name used on another PC: the recovery
-                    // code made there brings the profile here.
+                    let message = tf!("social.friends_couldnt_be_loaded", e = e);
+                    if ui
+                        .add_enabled_ui(self.friends.loading.is_none(), |ui| {
+                            self.arctic_access_notice(ui, Access::Failed, &message)
+                        })
+                        .inner
+                    {
+                        self.refresh_friends(ui.input(|input| input.time), account.clone());
+                    }
                     if !account.is_microsoft() && e.contains("used by another") {
                         ui.label(
                             RichText::new(t!(
@@ -229,7 +335,7 @@ impl ArcticApp {
                     self.friends.settings_open = !self.friends.settings_open;
                     self.friends.name_edit = profile.name.clone();
                 }
-                if self.friends.busy || self.friends.loading {
+                if self.friends.busy || self.friends.loading.is_some() {
                     ui.spinner();
                 }
             });
@@ -482,7 +588,7 @@ impl ArcticApp {
         let Some(Ok((profile, _))) = &self.friends.view else {
             return;
         };
-        let Some(into) = self.friends.account.clone() else {
+        let Some((into, _)) = self.friends.account.clone() else {
             return;
         };
         if into == added.id || profile.accounts.iter().any(|a| a.uuid == added.uuid) {
@@ -701,14 +807,29 @@ impl ArcticApp {
     }
 
     pub(crate) fn friends_overview(&self) -> Option<&Overview> {
+        if self
+            .friends
+            .generation
+            .as_ref()
+            .is_none_or(|generation| !generation.is_current())
+            || !self.accounts.active().is_some_and(|active| {
+                self.friends.account.as_ref().is_some_and(|(id, arctic)| {
+                    active.id == *id && active.arctic == *arctic && active.on_arctic()
+                })
+            })
+        {
+            return None;
+        }
         match &self.friends.view {
             Some(Ok((_, o))) => Some(o),
             _ => None,
         }
     }
 
-    pub(crate) fn on_friends(&mut self, result: Outcome<FriendsView>) {
-        self.friends.loading = false;
+    pub(crate) fn on_friends(&mut self, request: Request, result: Outcome<FriendsView>, now: f64) {
+        if !self.friends.is_current_refresh(request) {
+            return;
+        }
         if let Ok((profile, _)) = &result {
             // The next game start tells the Arctic Client whether to say
             // which server it's on.
@@ -739,7 +860,7 @@ impl ArcticApp {
                 );
             }
         }
-        self.friends.view = Some(result);
+        self.friends.finish_refresh(now, result);
     }
 
     pub(crate) fn on_friend_done(&mut self, result: Outcome<String>) {

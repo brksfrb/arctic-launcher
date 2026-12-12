@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.CapsLock.Context;
 import com.arcticlauncher.client.Keys;
 import com.arcticlauncher.client.MenuKey;
 import com.arcticlauncher.client.Platform;
@@ -111,11 +112,13 @@ class ModsScreenKeysTest {
 		page.init(854, 480);
 		assertTrue(button.click(0, 0, Keys.MOUSE_LEFT));
 		assertTrue(button.listening());
+		assertEquals(Context.REBIND, page.capsLockContext());
 		calls.clear();
 
 		assertTrue(page.keyPressed(Keys.MENU, 344));
 		assertEquals(MenuKey.DEFAULT, binding[0]);
 		assertFalse(button.listening());
+		assertEquals(Context.SHORTCUTS, page.capsLockContext());
 		assertEquals(0, count("closePage") + count("openPage") + count("openPageOver"));
 	}
 

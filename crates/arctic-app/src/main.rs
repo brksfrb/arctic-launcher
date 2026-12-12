@@ -2,6 +2,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod app;
+mod arctic_tasks;
 mod art;
 mod auto_update;
 mod bedrock_tasks;
@@ -25,6 +26,7 @@ mod migrate_tasks;
 mod mod_tasks;
 mod motion;
 mod pack_tasks;
+mod panorama_gl;
 mod runs;
 mod server_tasks;
 mod session;
@@ -105,6 +107,7 @@ fn main() {
         single_instance::Claim::Forwarded => return,
         single_instance::Claim::Primary(rx) => rx,
     };
+    arctic_core::settings::Settings::migrate_profiles(&dirs);
     // Hidden in the tray (a hidden start, or the launcher handing the tray over): keep only the
     // icon, not a whole window's memory. Another start or the menu brings the launcher back.
     let early_settings = arctic_core::settings::Settings::load(&dirs).ok();

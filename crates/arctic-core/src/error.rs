@@ -37,6 +37,24 @@ pub enum Error {
     #[error("authentication failed: {0}")]
     Auth(String),
 
+    #[error("the Arctic account session has ended")]
+    ArcticSignedOut,
+
+    #[error("that name is already in another Arctic account")]
+    ArcticNameOwned,
+
+    #[error("the Arctic account has reached its name limit")]
+    ArcticNameLimit,
+
+    #[error("{0}")]
+    ArcticRequestTransient(String),
+
+    #[error("the request timed out")]
+    ArcticRequestTimedOut,
+
+    #[error("the Arctic server refused to remove this name")]
+    ArcticRemovalRefused,
+
     #[error("{0}")]
     NotConfigured(String),
 

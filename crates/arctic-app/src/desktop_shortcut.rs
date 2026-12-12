@@ -23,6 +23,12 @@ pub fn create_instance(instance: &Instance) -> Result<PathBuf, String> {
     write_instance(&exe, &desktop()?, &instance.name, &instance.id)
 }
 
+/// Where the desktop launcher shortcut is, if there is a desktop folder (it may not exist).
+#[cfg(windows)]
+pub(crate) fn launcher_shortcut_path() -> Option<PathBuf> {
+    Some(desktop_folder()?.join(WINDOWS_LAUNCHER_SHORTCUT))
+}
+
 fn desktop() -> Result<PathBuf, String> {
     let desktop = desktop_folder().ok_or(t!("nav.couldnt_find_the_desktop_folder"))?;
     if !desktop.is_dir() {

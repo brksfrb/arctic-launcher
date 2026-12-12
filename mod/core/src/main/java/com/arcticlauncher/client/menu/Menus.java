@@ -60,6 +60,14 @@ public final class Menus {
 		if (MenuFrame.COSMETICS.equals(id)) {
 			return new TabPage(new CosmeticsTab(), cosmetics(), from);
 		}
+		if (TroubleLink.PAGE.equals(id)) {
+			// Not a catalog card: Cosmetics links here (Troubleshoot); the old id keeps working.
+			return new TabPage(new LooksCheckTab(), new Mod(TroubleLink.PAGE, com.arcticlauncher.client.Lang.t("mods.cosmetics_check"),
+					com.arcticlauncher.client.Lang.t("mods.why_cant_others_see_my_look_what_this_game"), "looks", Mod.Category.CLIENT, ""), from);
+		}
+		if (MenuFrame.ACCOUNTS.equals(id)) {
+			return new TabPage(new AccountPage(), accounts(), from);
+		}
 		if (opensSettings(id)) {
 			return settingsPage(from);
 		}
@@ -117,10 +125,24 @@ public final class Menus {
 		selectedId = "packs";
 	}
 
+	/** Cosmetics on one of its tabs ("skins", "capes", a slot, "legacy"). */
+	public static void selectCosmetics(String section) {
+		if (GalleryView.withGallery(com.arcticlauncher.client.looks.Wardrobe.sections()).contains(section)) {
+			CosmeticsTab.section = section;
+		}
+		selectedId = MenuFrame.COSMETICS;
+	}
+
 	/** Shaders on your packs or the Modrinth browser. */
 	public static void selectShaders(boolean browse, String search) {
 		PacksTab.showShaders(browse ? 1 : 0, search);
 		selectedId = "packs";
+	}
+
+	/** The Friends page's screenshot self-test: open it on a view, maybe with a menu open. */
+	public static void friendsDemo(String view) {
+		FriendsTab.demo(view);
+		open("friends");
 	}
 
 	public static Page selected() {
@@ -130,6 +152,11 @@ public final class Menus {
 	/** The Cosmetics page's header (not a card in the catalog: the sidebar button opens it). */
 	private static Mod cosmetics() {
 		return new Mod(MenuFrame.COSMETICS, com.arcticlauncher.client.Lang.t("mods.cosmetics"), "", "looks", Mod.Category.CLIENT, "");
+	}
+
+	/** The Accounts page's header (not a card in the catalog: the sidebar's account button opens it). */
+	private static Mod accounts() {
+		return new Mod(MenuFrame.ACCOUNTS, com.arcticlauncher.client.Lang.t("mods.accounts"), "", "account", Mod.Category.CLIENT, "");
 	}
 
 	/** The Settings page's header (opened from the sidebar button, not a card in the catalog). */

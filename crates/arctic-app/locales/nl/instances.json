@@ -302,6 +302,7 @@
   "instances.sort_by.recently_updated": "Onlangs bijgewerkt",
   "instances.sort_by.relevance": "Relevantie",
   "instances.starting_the_download": "Download starten",
+  "instances.sign_in_to_list_your_server": "Meld je aan bij een Arctic-account om je server te vermelden.",
   "instances.submit_for_review": "Ter beoordeling indienen",
   "instances.submit_it_for_a_short_review_once_its": "Dien het in voor een korte beoordeling. Na goedkeuring ziet iedereen het.",
   "instances.servers_are_reviewed_before_theyre_listed": "Servers worden beoordeeld voordat ze worden getoond. Om goedgekeurd te worden moet een server online zijn, echt speelbaar zijn (niet nog in aanbouw), geen oplichting of kopie van een andere server zijn en zich aan de regels van Minecraft houden. Cracked servers en kleine servers zijn welkom.",
@@ -431,5 +432,6 @@
   "instances.hub.modpacks_create_instances": "Elk modpack maakt een eigen instantie aan.",
   "instances.vanilla_stays_vanilla": "Vanilla blijft vanilla: geen Arctic Client, geen prestatiemods en geen shaders. Cosmetica, badges en Play Together hebben de client nodig: speel de Arctic-instantie of een Fabric-instantie met de Arctic Client aan.",
   "instances.vanilla_try_fabric": "Prestatiemods of shaders nodig? Maak een Fabric-instantie.",
-  "instances.the_arctic_instance_always_plays_with_the_client": "Altijd aan in de Arctic-instantie: de menu's, HUD en looks van Arctic in het spel. Voor je eigen mods maak je een Fabric-instantie."
+  "instances.the_arctic_instance_always_plays_with_the_client": "Altijd aan in de Arctic-instantie: de menu's, HUD en looks van Arctic in het spel. Voor je eigen mods maak je een Fabric-instantie.",
+  "instances.shaders_arent_available_on_this_version_iris_has": "Shaders zijn niet beschikbaar in Minecraft {version}: Iris heeft er geen versie voor."
 }

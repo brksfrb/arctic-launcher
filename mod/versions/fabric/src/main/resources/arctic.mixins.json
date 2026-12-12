@@ -4,10 +4,16 @@
 	"plugin": "com.arcticlauncher.mod.GlassRenderMixinPlugin",
 	"compatibilityLevel": "JAVA_${java}",
 	"client": [
+		"ServerTickDiagnosticsMixin",
 <% if (resolver) { %>		"MojangBlocklistMixin",
 <% } else { %>		"LegacyMojangBlocklistMixin",
 <% } %>
 		"ScreenshotMixin",
+		"CubeMapMixin",<% if (panoramaFog) { %>
+		"PanoramaFogMixin",<% } %><% if (panoramaFogEnvironment) { %>
+		"PanoramaFogEnvironmentMixin",<% } %><% if (panoramaAccess) { %>
+		"GameRendererPanoramaAccess",
+		"WindowSizeAccess",<% } %>
 		"OptionsKeyMixin",<% if (keyCategoryAccess) { %>
 		"KeyMappingAccess",<% } %><% if (restyleWidgets) { %>
 		"AbstractButtonMixin",
@@ -68,7 +74,8 @@
 <% } %>		"ContainerSearchMixin",
 		"NativeMenuMixin",
 		"HudMixin",
-		"KeyboardHandlerMixin",
+		"KeyboardHandlerMixin",<% if (sdlInput) { %>
+		"SdlCapsLockEventsMixin",<% } %>
 		"CreativeSearchAccess",
 		"AnvilNameAccess",
 		"RecipeBookSearchAccess",

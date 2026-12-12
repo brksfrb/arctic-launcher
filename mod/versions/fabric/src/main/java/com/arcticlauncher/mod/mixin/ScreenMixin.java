@@ -1,11 +1,15 @@
 package com.arcticlauncher.mod.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.feature.TitlePanorama;
 import com.arcticlauncher.client.gfx.Backdrop;
 import com.arcticlauncher.mod.GfxImpl;
 import com.arcticlauncher.mod.VulkanCompat;
 //#if MC >= 1.20
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+//#endif
+//#if MC >= 1.20.6
+import net.minecraft.client.gui.screens.TitleScreen;
 //#endif
 import net.minecraft.client.gui.screens.Screen;
 import org.spongepowered.asm.mixin.Mixin;
@@ -55,6 +59,13 @@ abstract class ScreenMixin {
 	//#if MC >= 1.20.6
 	@Inject(method = "extractPanorama", at = @At("HEAD"), cancellable = true)
 	private void arctic$backdrop(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
+		if ((Object) this instanceof TitleScreen) {
+			if (TitlePanorama.background() == TitlePanorama.Background.BACKDROP) {
+				Backdrop.render(new GfxImpl(g), ArcticClient.style());
+				ci.cancel();
+			}
+			return;
+		}
 		arctic$draw(new GfxImpl(g), ci);
 	}
 	//#elif MC >= 1.20

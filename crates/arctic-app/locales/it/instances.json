@@ -302,6 +302,7 @@
   "instances.sort_by.recently_updated": "Aggiornate di recente",
   "instances.sort_by.relevance": "Rilevanza",
   "instances.starting_the_download": "Avvio del download",
+  "instances.sign_in_to_list_your_server": "Accedi a un account Arctic per inserire il tuo server nell’elenco.",
   "instances.submit_for_review": "Invia per la revisione",
   "instances.submit_it_for_a_short_review_once_its": "Invialo per una breve revisione. Una volta approvato, lo vedranno tutti.",
   "instances.servers_are_reviewed_before_theyre_listed": "I server vengono controllati prima di essere elencati. Per essere approvato, un server deve essere online, davvero giocabile (non ancora in costruzione), non essere una truffa né una copia di un altro server e rispettare le regole di Minecraft. I server cracked e i server piccoli sono i benvenuti.",
@@ -431,5 +432,6 @@
   "instances.hub.modpacks_create_instances": "Ogni modpack crea una propria istanza.",
   "instances.vanilla_stays_vanilla": "Vanilla resta vanilla: senza Arctic Client, senza mod per le prestazioni e senza shader. Cosmetici, badge e Play Together lo richiedono: gioca l'istanza Arctic o un'istanza Fabric con l'Arctic Client attivo.",
   "instances.vanilla_try_fabric": "Vuoi mod per le prestazioni o shader? Crea un'istanza Fabric.",
-  "instances.the_arctic_instance_always_plays_with_the_client": "Sempre attivo nell'istanza Arctic: menu, HUD e look di Arctic in gioco. Per le tue mod, crea un'istanza Fabric."
+  "instances.the_arctic_instance_always_plays_with_the_client": "Sempre attivo nell'istanza Arctic: menu, HUD e look di Arctic in gioco. Per le tue mod, crea un'istanza Fabric.",
+  "instances.shaders_arent_available_on_this_version_iris_has": "Gli shader non sono disponibili su Minecraft {version}: Iris non ha una versione per essa."
 }

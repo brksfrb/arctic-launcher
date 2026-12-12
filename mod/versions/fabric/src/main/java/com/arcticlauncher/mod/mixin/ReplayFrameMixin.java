@@ -43,6 +43,7 @@ abstract class ReplayFrameMixin {
 
 	@Inject(method = "runTick", at = @At("HEAD"))
 	private void arctic$replayFrame(boolean advanceGameTime, CallbackInfo ci) {
+		com.arcticlauncher.client.CrashDiagnostics.frame();
 		//#if DEV_SCENES
 		com.arcticlauncher.mod.ReplayTest.frame();
 		//#endif

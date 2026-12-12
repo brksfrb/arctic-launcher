@@ -14,6 +14,14 @@ pub fn remember(window: &impl HasWindowHandle) {
         if let raw_window_handle::RawWindowHandle::Win32(win32) = handle.as_raw() {
             HANDLE.store(win32.hwnd.get(), Ordering::Relaxed);
         }
+        #[cfg(not(windows))]
+        WAYLAND.store(
+            matches!(
+                handle.as_raw(),
+                raw_window_handle::RawWindowHandle::Wayland(_)
+            ),
+            Ordering::Relaxed,
+        );
         imp::remembered();
     }
 }
@@ -29,6 +37,19 @@ pub fn hidden() -> bool {
     HIDDEN.load(Ordering::Relaxed)
 }
 
+#[cfg(not(windows))]
+static WAYLAND: AtomicBool = AtomicBool::new(false);
+#[cfg(not(windows))]
+static WAYLAND_TRAY_MINIMIZED: AtomicBool = AtomicBool::new(false);
+
+/// A Wayland tray hide minimizes the window, so the compositor can also restore it.
+pub fn restore_on_focus() {
+    #[cfg(not(windows))]
+    if WAYLAND_TRAY_MINIMIZED.swap(false, Ordering::Relaxed) {
+        HIDDEN.store(false, Ordering::Relaxed);
+    }
+}
+
 /// The window starts hidden (see `--hidden`).
 pub fn started_hidden() {
     HIDDEN.store(true, Ordering::Relaxed);
@@ -42,6 +63,10 @@ const HOLD_STEP: std::time::Duration = std::time::Duration::from_millis(50);
 /// Every frame: a window that should be hidden stays hidden.
 pub fn keep_hidden(ctx: &eframe::egui::Context) {
     if !HIDDEN.load(Ordering::Relaxed) {
+        return;
+    }
+    #[cfg(not(windows))]
+    if WAYLAND_TRAY_MINIMIZED.load(Ordering::Relaxed) {
         return;
     }
     ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Visible(false));
@@ -127,7 +152,7 @@ mod imp {
 
     use eframe::egui::{self, ViewportCommand};
 
-    use super::HIDDEN;
+    use super::{HIDDEN, WAYLAND, WAYLAND_TRAY_MINIMIZED};
 
     /// There's no native handle to keep here: the window is driven through
     /// egui (which keeps working while hidden, as the tray's events wake it).
@@ -149,6 +174,7 @@ mod imp {
     }
 
     pub fn show() {
+        WAYLAND_TRAY_MINIMIZED.store(false, Ordering::Relaxed);
         HIDDEN.store(false, Ordering::Relaxed);
         if let Some(ctx) = CTX.get() {
             ctx.send_viewport_cmd(ViewportCommand::Visible(true));
@@ -162,7 +188,8 @@ mod imp {
         HIDDEN.store(true, Ordering::Relaxed);
         if let Some(ctx) = CTX.get() {
             // Wayland can't hide a window from its own app: minimize instead.
-            let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+            let wayland = WAYLAND.load(Ordering::Relaxed);
+            WAYLAND_TRAY_MINIMIZED.store(wayland, Ordering::Relaxed);
             ctx.send_viewport_cmd(if wayland {
                 ViewportCommand::Minimized(true)
             } else {

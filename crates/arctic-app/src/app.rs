@@ -33,9 +33,44 @@ use crate::theme::{self, Palette};
 use crate::toasts::{Kind, ToastAction, Toasts};
 use crate::ui::{InstancesUi, ProfileDialog};
 use crate::{t, tf};
-/// Backdrop frame interval when focused / unfocused.
-const FRAME_FOCUSED: Duration = Duration::from_millis(33);
-const FRAME_UNFOCUSED: Duration = Duration::from_millis(100);
+/// Animated backgrounds redraw about 30 times a second.
+const BACKDROP_FRAME: Duration = Duration::from_millis(33);
+
+#[derive(Default)]
+pub(crate) struct BackdropClock {
+    pub(crate) seconds: f64,
+    last_active: Option<f64>,
+}
+
+impl BackdropClock {
+    pub(crate) fn tick(&mut self, now: f64, active: bool) {
+        if let Some(previous) = self.last_active.replace(now)
+            && active
+        {
+            self.seconds += now - previous;
+        }
+        if !active {
+            self.last_active = None;
+        }
+    }
+
+    pub(crate) fn request_frame(&self, ctx: &egui::Context) {
+        if self.last_active.is_some() {
+            ctx.request_repaint_after(BACKDROP_FRAME);
+        }
+    }
+}
+
+fn backdrop_active(
+    animations: bool,
+    focused: bool,
+    hidden: bool,
+    minimized: Option<bool>,
+    occluded: Option<bool>,
+) -> bool {
+    animations && focused && !hidden && minimized != Some(true) && occluded != Some(true)
+}
+
 /// The update check at start waits this long, so opening the launcher isn't slowed by it.
 /// How many tabs the back button remembers.
 const TAB_HISTORY: usize = 20;
@@ -111,6 +146,8 @@ pub enum AddAccount {
         device_code: Option<DeviceCode>,
         browser: bool,
     },
+    /// Signing in to, creating, or naming in the Arctic account.
+    Arctic(crate::ui::ArcticStep),
     Failed(String),
 }
 
@@ -154,7 +191,7 @@ pub struct ArcticApp {
     /// Tabs left behind, for the mouse's back button.
     tab_history: Vec<Tab>,
     pub(crate) settings: Settings,
-    saved_settings: Settings,
+    pub(crate) saved_settings: Settings,
     /// Saved proxy settings (the Network section edits a draft of them).
     pub(crate) proxy: arctic_core::proxy::ProxySettings,
     pub(crate) network: crate::ui::NetworkUi,
@@ -171,6 +208,8 @@ pub struct ArcticApp {
     pub(crate) manifest: ManifestState,
     pub(crate) installed: HashSet<String>,
     pub(crate) add_account: AddAccount,
+    /// The Arctic account: sign-in forms, the account card and sync.
+    pub(crate) arctic: crate::ui::ArcticUi,
     pub(crate) remove_confirm: Option<String>,
     /// Instance whose performance mods are about to be turned off (asks first).
     pub(crate) performance_off_confirm: Option<String>,
@@ -214,6 +253,8 @@ pub struct ArcticApp {
     splash: Splash,
     applied_theme: Option<ThemeMode>,
     theme_fade: Option<crate::theme_fade::ThemeFade>,
+    pub(crate) backdrop_clock: BackdropClock,
+    window_focused: bool,
     /// Your own Minecraft behind the launcher (see `Settings::backdrop`).
     pub(crate) world_backdrop: crate::art::world::WorldBackdrop,
     /// The Play tab's recent worlds.
@@ -223,6 +264,7 @@ pub struct ArcticApp {
     pub(crate) together: crate::ui::TogetherUi,
     pub(crate) sharing: crate::ui::ShareUi,
     pub(crate) shots: crate::ui::ScreenshotsUi,
+    pub(crate) panos: crate::ui::PanoramasUi,
     pub(crate) servers: crate::ui::ServersUi,
     pub(crate) bedrock: crate::ui::BedrockUi,
     pub(crate) discover: crate::ui::DiscoverUi,
@@ -342,6 +384,8 @@ impl ArcticApp {
             splash: Splash::new(intro),
             applied_theme: None,
             theme_fade: None,
+            backdrop_clock: BackdropClock::default(),
+            window_focused: false,
             world_backdrop: Default::default(),
             recent_worlds: Default::default(),
             discord: crate::discord::Discord::new(),
@@ -349,6 +393,7 @@ impl ArcticApp {
             together: crate::ui::TogetherUi::default(),
             sharing: crate::ui::ShareUi::default(),
             shots: crate::ui::ScreenshotsUi::default(),
+            panos: crate::ui::PanoramasUi::default(),
             servers: crate::ui::ServersUi::default(),
             bedrock: crate::ui::BedrockUi::default(),
             discover: crate::ui::DiscoverUi::default(),
@@ -399,6 +444,7 @@ impl ArcticApp {
             instance: Instance::arctic_default(),
             manifest: ManifestState::Loading,
             add_account: AddAccount::Closed,
+            arctic: Default::default(),
             remove_confirm: None,
             performance_off_confirm: None,
             client_off_confirm: None,
@@ -532,6 +578,23 @@ impl ArcticApp {
         self.settings = data.settings;
         crate::i18n::set_language(&self.settings.language);
         self.accounts = data.accounts;
+        let mut guests_changed = false;
+        for local in &mut self.accounts.accounts {
+            if !local.is_microsoft() && local.arctic.is_none() && !local.guest {
+                local.guest = true;
+                guests_changed = true;
+            }
+        }
+        self.arctic = crate::ui::ArcticUi::load(&self.dirs, self.accounts.active());
+        self.remove_confirm = None;
+        if let Some(info) = self.arctic.info.clone() {
+            self.arctic_take_names(&info);
+        } else if self.accounts.release_arctic(|_| false) {
+            self.save_accounts();
+        }
+        if guests_changed {
+            self.save_accounts();
+        }
         self.instance = data.instance;
         self.custom_instances = data.custom_instances;
         self.faces = data.faces;
@@ -653,7 +716,8 @@ impl ArcticApp {
             .unwrap_or_else(avatar::default_face)
     }
 
-    pub(crate) fn save_accounts(&mut self) {
+    pub(crate) fn save_accounts(&mut self) -> bool {
+        self.arctic_update_sync_owner();
         self.bridge.update(&self.accounts, &self.tasks);
         if let Err(e) = self.accounts.save(&self.dirs) {
             self.toasts.push(
@@ -661,7 +725,9 @@ impl ArcticApp {
                 t!("tasks.could_not_save_accounts"),
                 e.to_string(),
             );
+            return false;
         }
+        true
     }
 
     pub(crate) fn add_signed_in(&mut self, account: Account) {
@@ -951,7 +1017,6 @@ impl ArcticApp {
         self.shell(ui);
         self.splash.show(ctx, self.palette());
         self.autosave_settings(ctx);
-        self.pace_scenery(ctx);
     }
 
     /// The non-drawing half of a pass, in the order the launcher needs it.
@@ -1002,6 +1067,7 @@ impl ArcticApp {
             .update(&self.dirs, &self.settings.voice, self.accounts.active());
         self.voice.tick();
         self.together_bridge();
+        self.panorama_bridge(ctx.input(|i| i.time));
         self.forget_idle_images();
     }
 
@@ -1095,6 +1161,7 @@ impl ArcticApp {
                 && let Some(id) = self.accounts.find(query).map(|a| a.id.clone())
             {
                 self.accounts.set_active(&id);
+                self.arctic_update_sync_owner();
             }
             if let Some(request) = opts.launch_request() {
                 self.pending_launch = Some(request);
@@ -1290,8 +1357,14 @@ impl ArcticApp {
                     (*done, *total) = (p.bytes_done, p.bytes_total);
                 }
             }
-            Event::AccountRefreshed { previous, fresh } => {
-                if self.accounts.replace_refreshed(&previous, fresh) {
+            Event::AccountRefreshed {
+                profile,
+                previous,
+                fresh,
+            } => {
+                if self.dirs.profile_root() == profile
+                    && self.accounts.replace_refreshed(&previous, fresh)
+                {
                     self.save_accounts();
                 }
             }
@@ -1386,6 +1459,17 @@ impl ArcticApp {
             ),
             Event::ModpackInstalled(result) => self.on_modpack_installed(result),
             Event::InstanceDuplicated(result) => self.on_instance_duplicated(result),
+            Event::ShadersSwitchedOn(id) => {
+                // Already saved by the launch; the page shows it from now on.
+                if let Some(instance) = self.instance_mut(&id) {
+                    instance.shaders = true;
+                }
+                self.toasts.push(
+                    crate::toasts::Kind::Info,
+                    t!("tasks.iris_added_for_your_shader_packs"),
+                    "",
+                );
+            }
             Event::MigrateScanned(folder, result) => {
                 self.on_migrate_scanned(folder.is_some(), result)
             }
@@ -1402,17 +1486,43 @@ impl ArcticApp {
             Event::ServerStatus(request, address, status) => {
                 self.on_server_status(ctx, request, address, status)
             }
-            Event::Friends(result) => self.on_friends(result),
+            Event::Arctic(generation, event) => {
+                if generation.is_current() {
+                    self.on_arctic(generation, event, ctx);
+                }
+            }
+            Event::Friends {
+                generation,
+                account_id,
+                arctic_id,
+                request,
+                result,
+            } => {
+                if generation.is_current()
+                    && self.accounts.active().is_some_and(|active| {
+                        active.id == account_id && active.arctic == arctic_id && active.on_arctic()
+                    })
+                {
+                    self.on_friends(request, result, now);
+                }
+            }
+            Event::FriendsRefresh(player) => self.on_friends_refresh(player, now),
             Event::FriendDone(result) => self.on_friend_done(result),
             #[cfg(feature = "offline-accounts")]
             Event::RecoveryCode(result) => self.on_recovery_code(result),
-            Event::ChatHistory(friend, result) => self.on_chat_history(friend, result),
-            Event::ChatSent(result) => self.on_chat_sent(result),
+            Event::ChatHistory(friend, request, result) => {
+                self.on_chat_history(friend, request, result)
+            }
+            Event::ChatSent(owner, friend, request, result) => {
+                self.on_chat_sent(owner, friend, request, result);
+            }
             Event::ChatImage(id, result) => self.on_chat_image(ctx, id, result),
-            Event::ChatNew(after, result) => self.on_chat_new(after, result),
+            Event::ChatNew(account, after, result) => self.on_chat_new(account, after, result),
             Event::PublicServerIcon(address, png) => self.on_public_server_icon(ctx, address, png),
             Event::PublicServers(list) => self.on_public_servers(list),
-            Event::ServerSubmitted(result) => self.on_server_submitted(result),
+            Event::ServerSubmitted(owner, request, result) => {
+                self.on_server_submitted(owner, request, result);
+            }
             Event::Bedrock(e) => self.on_bedrock_event(e),
             Event::Screenshots(list) => self.on_screenshot_list(list),
             Event::ScreenshotThumb(path, result) => self.on_screenshot_thumb(ctx, path, result),
@@ -1421,10 +1531,12 @@ impl ArcticApp {
                 if let Some(path) = picked {
                     self.settings.custom_backdrop = Some(path);
                     self.settings.backdrop = arctic_core::settings::Backdrop::Custom;
+                    self.settings.panorama_backdrop_on = false;
                     self.persist_settings();
                 }
             }
             Event::WearSkinFromGame(id) => self.wear_skin_from_game(id),
+            Event::AddSkinFromGame(name, png, slim) => self.add_skin_from_game(&name, &png, slim),
             Event::AddAccountFromGame => {
                 // Straight to Microsoft's sign-in in the browser; the game
                 // follows along over the bridge, the launcher stays hidden.
@@ -1434,15 +1546,23 @@ impl ArcticApp {
                 self.login_from_game = true;
                 self.bridge.set_login_status("waiting", None, None);
             }
+            #[cfg(feature = "offline-accounts")]
             Event::AddOfflineFromGame(name) => {
-                if let Ok(account) = arctic_core::auth::offline::create(&name) {
+                // Outside an Arctic account a new offline name is a guest.
+                if let Ok(account) = arctic_core::auth::offline::guest(&name) {
+                    self.add_guest(account);
+                }
+            }
+            Event::RemoveAccountFromGame(id) => {
+                if let Some(account) = self.accounts.accounts.iter().find(|a| a.id == id)
+                    && account.arctic.is_none()
+                {
                     self.toasts.push(
-                        Kind::Success,
-                        tf!("tasks.added", username = account.username),
-                        "Offline account, from the game",
+                        Kind::Info,
+                        tf!("play.removed", username = account.username),
+                        "",
                     );
-                    self.offer_profile_link(&account);
-                    self.accounts.upsert(account);
+                    self.accounts.remove(&id);
                     self.save_accounts();
                 }
             }
@@ -1629,27 +1749,6 @@ impl ArcticApp {
             }
         );
     }
-
-    /// Schedule the next frame for the animated backdrop. Must run inside
-    /// the UI pass (repaint requests made outside it are dropped).
-    fn pace_scenery(&self, ctx: &egui::Context) {
-        if !self.animated() {
-            return;
-        }
-        // Nobody sees the scenery while the window is hidden in the tray or minimized: no frames.
-        // (Wayland can't hide a window, only minimize it, and kept drawing it before.)
-        if crate::window::hidden() || ctx.input(|i| i.viewport().minimized == Some(true)) {
-            return;
-        }
-        let focused = ctx.input(|i| i.focused);
-        let game_running = self.runs.any_game();
-        match (focused, game_running) {
-            (true, _) => ctx.request_repaint_after(FRAME_FOCUSED),
-            (false, false) => ctx.request_repaint_after(FRAME_UNFOCUSED),
-            // Game has focus: stay idle so it gets the CPU/GPU.
-            (false, true) => {}
-        }
-    }
 }
 
 impl eframe::App for ArcticApp {
@@ -1726,8 +1825,26 @@ impl eframe::App for ArcticApp {
     /// Runs even when eframe skips the egui pass (window hidden, minimized, occluded, or no
     /// Wayland frame callbacks), so everything that is not drawing belongs here.
     fn logic(&mut self, ctx: &egui::Context, native: &mut eframe::Frame) {
+        let (now, focused, minimized, occluded) = ctx.input(|i| {
+            let viewport = i.viewport();
+            (
+                i.time,
+                viewport.focused.unwrap_or(i.raw.focused),
+                viewport.minimized,
+                viewport.occluded,
+            )
+        });
+        if focused && !self.window_focused {
+            crate::window::restore_on_focus();
+        }
+        self.window_focused = focused;
         self.background_pass(ctx, native);
         self.tick_while_hidden(ctx);
+        // Wayland does not report minimization or occlusion, so focus loss also pauses it.
+        let active = backdrop_active(true, focused, crate::window::hidden(), minimized, occluded);
+        self.backdrop_clock.tick(now, active && self.animated());
+        self.panos
+            .tick_preview(now, active && self.tab == Tab::Screenshots);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
@@ -1780,5 +1897,34 @@ mod software_renderer_tests {
             "Mesa Intel(R) Iris(R) Xe Graphics (TGL GT2)"
         ));
         assert!(!is_software_renderer("AMD Radeon RX 6800 XT"));
+    }
+}
+
+#[cfg(test)]
+mod backdrop_motion_tests {
+    use super::{BackdropClock, backdrop_active};
+
+    #[test]
+    fn background_pauses_for_each_inactive_state() {
+        assert!(backdrop_active(true, true, false, Some(false), Some(false)));
+        assert!(backdrop_active(true, true, false, None, None));
+        assert!(!backdrop_active(false, true, false, None, None));
+        assert!(!backdrop_active(true, false, false, None, None));
+        assert!(!backdrop_active(true, true, true, None, None));
+        assert!(!backdrop_active(true, true, false, Some(true), None));
+        assert!(!backdrop_active(true, true, false, None, Some(true)));
+    }
+
+    #[test]
+    fn background_clock_resumes_without_counting_paused_time() {
+        let mut clock = BackdropClock::default();
+        for (now, active) in [(1.0, true), (2.0, true), (3.0, false), (100.0, false)] {
+            clock.tick(now, active);
+        }
+        assert_eq!(clock.seconds, 1.0);
+        clock.tick(101.0, true);
+        assert_eq!(clock.seconds, 1.0);
+        clock.tick(102.0, true);
+        assert_eq!(clock.seconds, 2.0);
     }
 }

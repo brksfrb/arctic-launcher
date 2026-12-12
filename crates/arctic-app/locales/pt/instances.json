@@ -302,6 +302,7 @@
   "instances.sort_by.recently_updated": "Atualizados recentemente",
   "instances.sort_by.relevance": "Relevância",
   "instances.starting_the_download": "Iniciando o download",
+  "instances.sign_in_to_list_your_server": "Inicie sessão numa conta Arctic para colocar o seu servidor na lista.",
   "instances.submit_for_review": "Enviar para análise",
   "instances.submit_it_for_a_short_review_once_its": "Envie para uma análise rápida. Depois de aprovado, aparece para todos.",
   "instances.servers_are_reviewed_before_theyre_listed": "Os servidores são analisados antes de serem listados. Para ser aprovado, um servidor precisa estar online, ser realmente jogável (não ainda em construção), não ser um golpe nem uma cópia de outro servidor e seguir as regras do Minecraft. Servidores cracked e servidores pequenos são bem-vindos.",
@@ -431,5 +432,6 @@
   "instances.hub.modpacks_create_instances": "Cada modpack cria uma instância própria.",
   "instances.vanilla_stays_vanilla": "Vanilla continua vanilla: sem Arctic Client, sem mods de desempenho e sem shaders. Cosméticos, emblemas e Play Together precisam do cliente: jogue a instância Arctic ou uma instância Fabric com o Arctic Client ativado.",
   "instances.vanilla_try_fabric": "Quer mods de desempenho ou shaders? Crie uma instância Fabric.",
-  "instances.the_arctic_instance_always_plays_with_the_client": "Sempre ligado na instância Arctic: os menus, o HUD e o visual do Arctic no jogo. Para seus próprios mods, crie uma instância Fabric."
+  "instances.the_arctic_instance_always_plays_with_the_client": "Sempre ligado na instância Arctic: os menus, o HUD e o visual do Arctic no jogo. Para seus próprios mods, crie uma instância Fabric.",
+  "instances.shaders_arent_available_on_this_version_iris_has": "Os shaders não estão disponíveis no Minecraft {version}: o Iris não tem versão para ele."
 }

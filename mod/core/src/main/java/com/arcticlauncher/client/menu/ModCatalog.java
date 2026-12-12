@@ -1,5 +1,6 @@
 package com.arcticlauncher.client.menu;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -15,6 +16,7 @@ import com.arcticlauncher.client.feature.KillEffects;
 import com.arcticlauncher.client.feature.DebugStyle;
 import com.arcticlauncher.client.feature.DurabilityWatch;
 import com.arcticlauncher.client.feature.QuickMessages;
+import com.arcticlauncher.client.feature.TitlePanorama;
 import com.arcticlauncher.client.hud.HudWidget;
 import com.arcticlauncher.client.menu.Mod.Category;
 import com.arcticlauncher.client.notice.Notices;
@@ -45,8 +47,6 @@ final class ModCatalog {
 	private static final java.util.Map<String, Category> REGROUP = new java.util.HashMap<String, Category>();
 	/** The group of each HUD widget; the rest are "Info". */
 	private static final java.util.Map<String, String> WIDGET_GROUP = new java.util.HashMap<String, String>();
-	/** Features that came with the latest version: they carry a NEW mark until they are opened or switched. */
-	private static final java.util.Set<String> NEW_IDS = new java.util.HashSet<String>();
 
 	private static void group(Category category, String... ids) {
 		for (String id : ids) {
@@ -64,7 +64,7 @@ final class ModCatalog {
 		group(Category.COMBAT, "combatfx", "tnttimer", "hitboxes", "rangeindicator", "durability", "hitcolor");
 		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll");
 		group(Category.MOVEMENT, "zoom", "freelook", "boatrotation", "snaplook", "sprint", "sneak", "portalscreens", "controller");
-		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "replays", "death", "leave", "reconnect");
+		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "panorama", "replays", "death", "leave", "reconnect");
 		group(Category.PLAYERS, "pingtags", "badgetags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
 		widgets("mods.hud_group.performance", "fps", "ping", "tps", "frametime", "lows", "cpu", "syscpu", "sysram", "alloc", "gpu", "vram", "memory",
 				"entities");
@@ -72,24 +72,129 @@ final class ModCatalog {
 		widgets("mods.hud_group.world", "coords", "direction", "speed", "biome", "light", "chunk", "day", "worldtime", "clock", "date", "compass",
 				"minimap", "death", "stopwatch", "aimed", "horse");
 		widgets("mods.hud_group.pvp", "cooldowns");
-		for (String id : new String[] {"combatfx", "slotlocks", "invsearch", "invsort", "pickupfeed", "rangeindicator", "shulkerpeek", "particles", "helditem",
-				"portalscreens", "tnttimer", "ownnametag", "ofcapes", "nohurtcam", "tabping", "badgetags", "hud.cpu", "hud.syscpu", "hud.sysram", "hud.alloc",
-				"hud.gpu", "hud.vram", "hud.frametime", "hud.lows", "hud.blocking", "hud.falldamage", "hud.pearl"}) {
-			NEW_IDS.add(id);
+	}
+
+	/** Captures listed in the title background picker (newest first). */
+	private static final int TITLE_CHOICES = 20;
+
+	/**
+	 * The Panorama card: the capture key (set here or in Controls), how to capture, a capture as the title
+	 * screen's background, a video of one (made by Arctic Launcher) and the folder of saved panoramas.
+	 */
+	private static Mod panorama(final Platform p) {
+		String key = p.panoramaKeyBinding();
+		boolean bound = key != null && !com.arcticlauncher.client.ui.KeyButton.UNBOUND.equals(key);
+		String description = bound ? Lang.t("mods.panorama_press_key", p.keyLabel(key)) : Lang.t("mods.panorama_set_a_key");
+		return new Mod("panorama", Lang.t("mods.panorama"), description, "camera", Category.TOOLS,
+				"panorama 360 cube faces title screen background capture screenshot photo video mp4 export")
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.capture"));
+					f.key(Lang.t("mods.panorama_key"), Lang.t("mods.panorama_key_hint"),
+							Form.key(p::panoramaKeyBinding, p::setPanoramaKeyBinding));
+					// Capturing needs a world and no open menu, so there is no button here: press the key in the game.
+					f.note(Lang.t("mods.panorama_note"));
+					f.note(Lang.t("mods.panorama_note_world"));
+					final File root = TitlePanorama.capturesDir();
+					final List<File> captures = TitlePanorama.captures(root);
+					f.section(Lang.t("mods.panorama_title_background"));
+					if (captures.isEmpty()) {
+						f.note(Lang.t("mods.panorama_none_yet"));
+					} else {
+						final List<File> shown = new java.util.ArrayList<File>(captures.subList(0, Math.min(TITLE_CHOICES, captures.size())));
+						File chosen = TitlePanorama.chosen();
+						// A choice from elsewhere (the launcher, another instance) stays listed while it's chosen.
+						if (chosen != null && !containsFolder(shown, chosen)) {
+							shown.add(chosen);
+						}
+						String[] options = new String[shown.size() + 1];
+						options[0] = Lang.t("mods.panorama_usual_background");
+						for (int i = 0; i < shown.size(); i++) {
+							options[i + 1] = shown.get(i).getName();
+						}
+						f.cycle(Lang.t("mods.panorama_background"), options, () -> {
+							File now = TitlePanorama.chosen();
+							return now == null ? 0 : indexOfFolder(shown, now) + 1;
+						}, i -> {
+							if (i == 0) {
+								TitlePanorama.reset();
+							} else {
+								TitlePanorama.set(shown.get(i - 1));
+							}
+						});
+						f.note(Lang.t("mods.panorama_background_note"));
+					}
+					f.section(Lang.t("mods.panorama_saved"));
+					if (!captures.isEmpty()) {
+						// The chosen background, else the newest capture.
+						File chosen = TitlePanorama.chosen();
+						final File video = chosen != null && TitlePanorama.complete(chosen) ? chosen : captures.get(0);
+						if (TitlePanorama.launcherReachable()) {
+							f.actions(Lang.t("mods.panorama_video"), new String[] {Lang.t("mods.panorama_export")},
+									new Runnable[] {() -> TitlePanorama.exportInLauncher(video)});
+							f.note(Lang.t("mods.panorama_video_note", video.getName()));
+						} else {
+							f.note(Lang.t("mods.panorama_video_needs_launcher"));
+						}
+					}
+					// A full-width button: "Open folder" doesn't fit the narrow one in every language.
+					f.actions(Lang.t("mods.panorama_folder"), new String[] {Lang.t("looks.open_folder")}, new Runnable[] {() -> {
+						root.mkdirs();
+						FolderOpener.open(root);
+					}});
+				});
+	}
+
+	/** Index of {@code folder} in {@code list} by path, or -1. */
+	private static int indexOfFolder(List<File> list, File folder) {
+		String path = folder.getAbsolutePath();
+		for (int i = 0; i < list.size(); i++) {
+			if (list.get(i).getAbsolutePath().equals(path)) {
+				return i;
+			}
 		}
+		return -1;
 	}
 
-	/** Has the NEW mark: a feature of the latest version nobody has opened or switched yet. */
-	static boolean isNew(String id) {
+	private static boolean containsFolder(List<File> list, File folder) {
+		return indexOfFolder(list, folder) >= 0;
+	}
+
+	private static java.util.List<String> seen() {
 		ClientConfig c = ArcticClient.config();
-		return NEW_IDS.contains(id) && (c.seenMods == null || !c.seenMods.contains(id));
+		if (c.seenNew == null) {
+			c.seenNew = new ArrayList<String>();
+		}
+		return c.seenNew;
 	}
 
-	/** How many NEW features nobody has opened yet. */
+	/** The dot on a feature's tile: new in the latest release and not opened or switched yet. */
+	static boolean isNew(String id) {
+		return NewFeatures.featureDot(NewFeatures.addedIn(id), id, ArcticClient.config().seenNew);
+	}
+
+	/** Features of the latest release, for the New category. */
+	static List<Mod> latest() {
+		List<Mod> out = new ArrayList<Mod>();
+		for (Mod m : all()) {
+			if (NewFeatures.isLatest(m.addedIn)) {
+				out.add(m);
+			}
+		}
+		return out;
+	}
+
+	/** The New category exists only when the latest release added something here. */
+	static boolean hasLatest() {
+		List<String> added = new ArrayList<String>();
+		for (Mod m : all()) added.add(m.addedIn);
+		return NewFeatures.anyNew(added);
+	}
+
+	/** How many features of the latest release nobody has opened yet. */
 	static int newCount() {
 		int n = 0;
-		for (String id : NEW_IDS) {
-			if (isNew(id)) {
+		for (Mod m : latest()) {
+			if (isNew(m.id)) {
 				n++;
 			}
 		}
@@ -97,14 +202,19 @@ final class ModCatalog {
 	}
 
 	static void markSeen(String id) {
-		ClientConfig c = ArcticClient.config();
-		if (NEW_IDS.contains(id) && isNew(id)) {
-			if (c.seenMods == null) {
-				c.seenMods = new java.util.ArrayList<String>();
-			}
-			c.seenMods.add(id);
+		if (NewFeatures.markFeature(NewFeatures.addedIn(id), id, seen())) {
 			ArcticClient.saveConfig();
 		}
+	}
+
+	static void markCategorySeen() {
+		if (NewFeatures.markCategory(seen())) {
+			ArcticClient.saveConfig();
+		}
+	}
+
+	static boolean categoryDot() {
+		return NewFeatures.categoryDot(ArcticClient.config().seenNew);
 	}
 
 	/** The "Light" HUD widget (the old readout), or null. */
@@ -282,6 +392,10 @@ final class ModCatalog {
 							Form.key(() -> c.emoteKey, k -> c.emoteKey = k));
 					f.note(Lang.t("mods.pick_your_look_and_emotes_in_arctic_launcher"));
 				}));
+		out.add(new Mod("playermenu", Lang.t("mods.player_menu"), Lang.t("mods.hold_middle_mouse_for_player_actions"), "playermenu",
+				Category.SOCIAL, "player actions radial wheel middle click msg tpa party duel friend mute copy name command")
+				.toggle(() -> c.playerMenu, on -> c.playerMenu = on)
+				.settings(PlayerMenuForm::build));
 		if (p.freelookWorks()) {
 			out.add(new Mod("freelook", Lang.t("mods.freelook"), Lang.t("mods.hold_a_key_to_look_around_without_turning"), "freelook", Category.GAMEPLAY, "perspective 360")
 					.toggle(() -> c.freelookEnabled, on -> c.freelookEnabled = on)
@@ -341,6 +455,10 @@ final class ModCatalog {
 					f.note(Lang.t("mods.when_its_off_the_pop_up_has_a_copy_button"));
 					f.note(Lang.t("mods.inventory_to_free_the_mouse_then_click_it"));
 				}));
+		// The panorama key lives in the game's Controls (under Arctic); this card shows it, rebinds it and opens the folder.
+		if (p.panoramaKeyBinding() != null) {
+			out.add(panorama(p));
+		}
 		// Only where this version can record and play replays.
 		if (com.arcticlauncher.client.replay.Replays.canWatch()) {
 			out.add(new Mod("replays", Lang.t("mods.replays"), Lang.t("mods.instant_clips_start_stop_recording_and"), "replay", Category.GAMEPLAY,
@@ -980,14 +1098,9 @@ final class ModCatalog {
 	private static void social(List<Mod> out, ClientConfig c) {
 		out.add(new Mod("friends", Lang.t("mods.friends"), Lang.t("mods.whos_online_chat_screenshots_voice"), "friends", Category.SOCIAL, "voice duel invite")
 				.page(FriendsPage::new));
-		out.add(new Mod("account", Lang.t("mods.account"), Lang.t("mods.switch_accounts_or_use_a_proxy"), "account", Category.CLIENT, "login") // i18n-ignore
-				.page(AccountPage::new));
 		out.add(new Mod("proxy", Lang.t("social.account_tab.proxy"), Lang.t("social.use_a_proxy"), "account", Category.CLIENT,
 				"socks5 http vpn connection network login") // i18n-ignore
 				.page(ProxyPage::new));
-		out.add(new Mod("lookscheck", Lang.t("mods.cosmetics_check"), Lang.t("mods.why_cant_others_see_my_look_what_this_game"), "looks", Category.CLIENT,
-				"cosmetics skin cape check-in debug missing invisible") // i18n-ignore
-				.page(LooksCheckTab::new));
 	}
 
 	/** One look for every HUD widget, with the FPS widget as the preview. */

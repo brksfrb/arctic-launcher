@@ -302,6 +302,7 @@
   "instances.sort_by.recently_updated": "Ostatnio zaktualizowane",
   "instances.sort_by.relevance": "Trafność",
   "instances.starting_the_download": "Rozpoczynanie pobierania",
+  "instances.sign_in_to_list_your_server": "Zaloguj się na konto Arctic, aby dodać swój serwer do listy.",
   "instances.submit_for_review": "Wyślij do sprawdzenia",
   "instances.submit_it_for_a_short_review_once_its": "Wyślij do krótkiej weryfikacji. Po zatwierdzeniu pojawi się dla wszystkich.",
   "instances.servers_are_reviewed_before_theyre_listed": "Serwery są weryfikowane przed dodaniem do listy. Aby zostać zatwierdzony, serwer musi być online, naprawdę nadawać się do gry (nie może być jeszcze w budowie), nie może być oszustwem ani kopią innego serwera i musi przestrzegać zasad Minecrafta. Serwery cracked i małe serwery są mile widziane.",
@@ -435,5 +436,6 @@
   "instances.hub.modpacks_create_instances": "Każda paczka modów tworzy osobną instancję.",
   "instances.vanilla_stays_vanilla": "Vanilla zostaje vanilla: bez Arctic Client, bez modów wydajnościowych i bez shaderów. Kosmetyki, odznaki i Play Together wymagają klienta: graj w instancji Arctic albo w instancji Fabric z włączonym Arctic Client.",
   "instances.vanilla_try_fabric": "Chcesz mody wydajnościowe lub shadery? Utwórz instancję Fabric.",
-  "instances.the_arctic_instance_always_plays_with_the_client": "W instancji Arctic zawsze włączony: menu, HUD i wygląd Arctic w grze. Do własnych modów utwórz instancję Fabric."
+  "instances.the_arctic_instance_always_plays_with_the_client": "W instancji Arctic zawsze włączony: menu, HUD i wygląd Arctic w grze. Do własnych modów utwórz instancję Fabric.",
+  "instances.shaders_arent_available_on_this_version_iris_has": "Shadery nie są dostępne w Minecrafcie {version}: Iris nie ma dla niego wersji."
 }

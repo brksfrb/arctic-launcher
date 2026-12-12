@@ -159,7 +159,7 @@ class FreezeWatchdogTest {
 			while (ManagementFactory.getThreadMXBean().findDeadlockedThreads() == null
 					&& System.nanoTime() < deadline) Thread.sleep(10);
 			String details = FreezeWatchdog.blockedOn(a.getId());
-			assertTrue(details.contains("Client \"cycle a\" id=" + a.getId() + " state=WAITING"), details);
+			assertTrue(details.contains("Sampled \"cycle a\" id=" + a.getId() + " state=WAITING"), details);
 			assertTrue(details.contains("Owner \"cycle b\" id=" + b.getId() + " state=WAITING"), details);
 			assertTrue(details.contains("Deadlocks: cycle(s) detected"), details);
 			assertTrue(details.contains("-> owner \"cycle a\" id=" + a.getId()), details);
@@ -188,7 +188,7 @@ class FreezeWatchdogTest {
 				});
 		String details = FreezeWatchdog.blockedOn(limited, Thread.currentThread().getId());
 		assertTrue(details.contains("using basic thread info"), details);
-		assertTrue(details.contains("Client \"" + Thread.currentThread().getName()), details);
+		assertTrue(details.contains("Sampled \"" + Thread.currentThread().getName()), details);
 		assertTrue(details.contains("Deadlocks (monitors only): none detected"), details);
 		ThreadMXBean denied = (ThreadMXBean) Proxy.newProxyInstance(
 				ThreadMXBean.class.getClassLoader(), new Class<?>[] {ThreadMXBean.class}, (proxy, method, args) -> {

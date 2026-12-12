@@ -351,7 +351,8 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean isKeyDown(String key) {
-		return LegacyKeys.isDown(key);
+		return !(com.arcticlauncher.client.CapsLock.KEY.equals(key) && LegacyCapsLock.blocksShortcut())
+				&& LegacyKeys.isDown(key);
 	}
 
 	@Override
@@ -372,6 +373,23 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public void setMenuKeyBinding(String key) {
 		KeyBinding binding = LegacyKeys.menuBinding();
+		int code = LegacyKeys.code(key);
+		if (binding.getCode() == code) {
+			return;
+		}
+		binding.setCode(code);
+		KeyBinding.updateKeysByCode();
+		mc().options.save();
+	}
+
+	@Override
+	public String panoramaKeyBinding() {
+		return LegacyKeys.name(LegacyKeys.panoramaBinding().getCode());
+	}
+
+	@Override
+	public void setPanoramaKeyBinding(String key) {
+		KeyBinding binding = LegacyKeys.panoramaBinding();
 		int code = LegacyKeys.code(key);
 		if (binding.getCode() == code) {
 			return;
@@ -502,6 +520,11 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public String minimapPixels(int[] argb, int size) {
 		return LegacyMinimap.upload(argb, size) ? "dyn:" + LegacyMinimap.KEY : null;
+	}
+
+	@Override
+	public String pixels(String name, int[] argb, int w, int h) {
+		return LegacyPixels.upload(name, argb, w, h);
 	}
 
 	@Override
@@ -973,6 +996,16 @@ public final class LegacyPlatform implements Platform {
 			return mc().world.getBlockState(hit.getBlockPos()).getBlock().getTranslatedName();
 		}
 		return null;
+	}
+
+	@Override
+	public Object[] aimedPlayer() {
+		Entity e = aimedEntity();
+		if (!(e instanceof PlayerEntity) || e == mc().player) {
+			return null;
+		}
+		PlayerEntity p = (PlayerEntity) e;
+		return new Object[] {p.getUuid(), p.getGameProfile().getName()};
 	}
 
 	@Override

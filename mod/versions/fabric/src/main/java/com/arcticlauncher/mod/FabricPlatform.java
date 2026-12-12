@@ -337,7 +337,8 @@ final class FabricPlatform implements Platform {
 
 	@Override
 	public boolean isKeyDown(String key) {
-		return Compat.keyDown(key);
+		return !(com.arcticlauncher.client.CapsLock.KEY.equals(key) && CapsLockInput.blocksShortcut())
+				&& Compat.keyDown(key);
 	}
 
 	@Override
@@ -358,6 +359,16 @@ final class FabricPlatform implements Platform {
 	@Override
 	public void setMenuKeyBinding(String key) {
 		MenuKeyMapping.set(key);
+	}
+
+	@Override
+	public String panoramaKeyBinding() {
+		return MenuKeyMapping.panoramaName();
+	}
+
+	@Override
+	public void setPanoramaKeyBinding(String key) {
+		MenuKeyMapping.setPanorama(key);
 	}
 
 	@Override
@@ -877,6 +888,26 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public Object[] aimedPlayer() {
+		Minecraft mc = mc();
+		//#if MC >= 1.14
+		if (!(mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult)) {
+			return null;
+		}
+		net.minecraft.world.entity.Entity e = ((net.minecraft.world.phys.EntityHitResult) mc.hitResult).getEntity();
+		//#else
+		if (mc.hitResult == null || !"ENTITY".equals(String.valueOf(mc.hitResult.type))) { // i18n-ignore: enum name
+			return null;
+		}
+		net.minecraft.world.entity.Entity e = mc.hitResult.entity;
+		//#endif
+		if (!(e instanceof net.minecraft.world.entity.player.Player) || e == mc.player) {
+			return null;
+		}
+		return new Object[] {e.getUUID(), Compat.playerName((net.minecraft.world.entity.player.Player) e)};
+	}
+
+	@Override
 	public int aimKind() {
 		Minecraft mc = mc();
 		//#if MC >= 1.14
@@ -1190,6 +1221,11 @@ final class FabricPlatform implements Platform {
 	@Override
 	public String minimapPixels(int[] argb, int size) {
 		return minimapWorks() ? MinimapTexture.upload(argb, size) : null;
+	}
+
+	@Override
+	public String pixels(String name, int[] argb, int w, int h) {
+		return DynPixels.upload(name, argb, w, h);
 	}
 
 	@Override

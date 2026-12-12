@@ -80,6 +80,9 @@ public final class ArcticClient {
 		persistentChat = new com.arcticlauncher.client.feature.PersistentChat(p.configDir());
 		persistentChat.readAhead();
 		applyLauncherStyle(session);
+		if (com.arcticlauncher.client.feature.TitlePanorama.fromLauncher(config, session.titlePanorama, session.titlePanoramaSet)) {
+			saveConfig();
+		}
 		applyLauncherProxy(session);
 		waypoints = com.arcticlauncher.client.waypoints.Waypoints.load(p.configDir());
 		timing.step("session + language + settings"); // i18n-ignore: startup log label
@@ -96,7 +99,8 @@ public final class ArcticClient {
 		looks.start();
 		social = new com.arcticlauncher.client.social.Social(p, looks);
 		social.start();
-		accounts = new com.arcticlauncher.client.account.AccountSwitcher(p, session.bridgePort, session.bridgeSecret, session.minecraftRefreshAt);
+		accounts = new com.arcticlauncher.client.account.AccountSwitcher(p, session.bridgePort, session.bridgeSecret,
+				session.minecraftRefreshAt, session.arcticSignedIn);
 		launcherSkins = new com.arcticlauncher.client.looks.LauncherSkins(p, session.bridgePort, session.bridgeSecret);
 		voice = new com.arcticlauncher.client.voice.VoiceLink(p, session.bridgePort, session.bridgeSecret);
 		voice.start();
@@ -107,6 +111,7 @@ public final class ArcticClient {
 				com.arcticlauncher.client.packs.PackBrowser.Kind.SHADER, shaders);
 		packIcons = new com.arcticlauncher.client.packs.PackIcons(p, session.bridgePort, session.bridgeSecret);
 		screenshotCopy = new com.arcticlauncher.client.feature.ScreenshotCopy(session.bridgePort, session.bridgeSecret);
+		com.arcticlauncher.client.feature.TitlePanorama.bridge(session.bridgePort, session.bridgeSecret);
 		com.arcticlauncher.client.replay.Replays.init(p, session.bridgePort, session.bridgeSecret);
 		com.arcticlauncher.client.together.TogetherLink together =
 				new com.arcticlauncher.client.together.TogetherLink(session.bridgePort, session.bridgeSecret);
@@ -334,6 +339,11 @@ public final class ArcticClient {
 		return com.arcticlauncher.client.feature.ChatMute.hidden(text, config);
 	}
 
+	/** You typed this (commands with their "/"): true when an Auto Text command alias took it, so it must not be sent. */
+	public static boolean typedAlias(String typed) {
+		return com.arcticlauncher.client.feature.AutoReplies.intercept(typed, config.autoReply, config.autoReplies, platform);
+	}
+
 	/** A chat line arrived (for Auto GG). */
 	public static void chatLine(String text) {
 		if (chatHidden(text)) {
@@ -420,7 +430,6 @@ public final class ArcticClient {
 
 	/** Each frame, before it's drawn (the game thread). */
 	public static void frame(boolean screenOpen) {
-		CrashDiagnostics.frame();
 		if (shaders != null) {
 			shaders.frame();
 		}
@@ -459,6 +468,9 @@ public final class ArcticClient {
 		}
 		if (com.arcticlauncher.client.replay.Replays.watching()) {
 			return;
+		}
+		if (social != null) {
+			social.tick();
 		}
 		if (duel != null) {
 			duel.tick();
@@ -535,10 +547,9 @@ public final class ArcticClient {
 		return paletteKey(key);
 	}
 
-	/** Ctrl+K opens the command palette. */
+	/** The search shortcut (Ctrl+K unless rebound) opens the command palette. */
 	private static boolean paletteKey(int key) {
-		if (key != Keys.K || config == null || !config.commandPalette || !platform.hasFeatures()
-				|| !(platform.isKeyDown("key.keyboard.left.control") || platform.isKeyDown("key.keyboard.right.control"))) {
+		if (key != Keys.SEARCH || config == null || !config.commandPalette || !platform.hasFeatures()) {
 			return false;
 		}
 		com.arcticlauncher.client.menu.CommandPalette.open();

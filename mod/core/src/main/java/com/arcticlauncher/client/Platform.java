@@ -100,6 +100,14 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Bind the Arctic menu key in the game's Controls (and save the options). */
 	default void setMenuKeyBinding(String key) {}
 
+	/** The "Capture panorama" key as bound in the game's Controls (a Minecraft key name; "key.keyboard.unknown" when unbound), or null when this version has no such binding. */
+	default String panoramaKeyBinding() {
+		return null;
+	}
+
+	/** Bind the "Capture panorama" key in the game's Controls (and save the options). */
+	default void setPanoramaKeyBinding(String key) {}
+
 	/** The name of a game key binding ("Jump") that uses this key, or null when none does (or this version can't tell). */
 	default String keyUsedBy(String key) {
 		return null;
@@ -326,6 +334,14 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	}
 
 	/**
+	 * The other player under the crosshair, as the game itself picked them (within reach, nothing in
+	 * the way): {uuid, name}, or null when you aim at anything else.
+	 */
+	default Object[] aimedPlayer() {
+		return null;
+	}
+
+	/**
 	 * Whether this version can talk to Simple Voice Chat servers (and the
 	 * Simple Voice Chat mod itself isn't installed).
 	 */
@@ -397,6 +413,15 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	}
 
 	/** The game's resource pack folder, or null. */
+	/**
+	 * Show a picture the core drew ({@code argb}, w×h, row by row) as a texture: returns the key to draw
+	 * it with ({@code dyn:<name>}, for {@code Gfx.texture}), or null if this game can't. The same name
+	 * again replaces the picture. Render thread only. Names are lowercase letters, digits, '_', '-' and '/'.
+	 */
+	default String pixels(String name, int[] argb, int w, int h) {
+		return null;
+	}
+
 	default java.io.File resourcePackDir() {
 		return null;
 	}
