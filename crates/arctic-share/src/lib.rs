@@ -9,6 +9,7 @@
 mod guest;
 mod host;
 pub mod lan;
+mod paths;
 pub mod voice;
 
 use std::path::Path;

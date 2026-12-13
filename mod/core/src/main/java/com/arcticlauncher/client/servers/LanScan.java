@@ -10,6 +10,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.together.PlayTogether;
+import com.arcticlauncher.client.together.TogetherLink;
+
 /**
  * Worlds opened to LAN nearby: the game announces them on a multicast group every second and
  * a half, as {@code [MOTD]name[/MOTD][AD]port[/AD]}. Listens while a server list is open.
@@ -24,11 +28,25 @@ final class LanScan {
 	static final class World {
 		final String motd;
 		final String address;
+		/** Play Together's tunnel (the launcher announces a friend's world like this). */
+		final boolean tunnel;
 		long seen;
 
-		World(String motd, String address) {
+		World(String motd, String address, boolean tunnel) {
 			this.motd = motd;
 			this.address = address;
+			this.tunnel = tunnel;
+		}
+
+		/** What the list shows as the name: "Play Together: friend" for the tunnel, else the MOTD. */
+		String title() {
+			if (!tunnel) {
+				return motd;
+			}
+			TogetherLink link = ArcticClient.together();
+			int port = PlayTogether.portOf(address);
+			boolean current = link != null && port > 0 && link.port() == port && "joined".equals(link.stateName());
+			return PlayTogether.labelFor(motd, current);
 		}
 	}
 
@@ -79,6 +97,7 @@ final class LanScan {
 		}
 	}
 
+	/** The listener's handler (package-visible for tests). */
 	synchronized void heard(String message, String host) {
 		String motd = between(message, "[MOTD]", "[/MOTD]");
 		String port = between(message, "[AD]", "[/AD]");
@@ -86,9 +105,19 @@ final class LanScan {
 			return;
 		}
 		String address = host + ":" + port.trim();
+		int number = Integer.parseInt(port.trim());
+		// Only this PC's own announcement can be the tunnel: another Arctic user's is just a world.
+		boolean local = PlayTogether.isThisMachineHost(host);
+		boolean tunnel = local && PlayTogether.isTunnelMotd(motd);
+		if (tunnel) {
+			PlayTogether.notePort(number);
+		} else if (local) {
+			// A real world on this PC on a port the tunnel once used.
+			PlayTogether.forgetPort(number);
+		}
 		World w = worlds.get(address);
 		if (w == null) {
-			w = new World(motd, address);
+			w = new World(motd, address, tunnel);
 			worlds.put(address, w);
 		}
 		w.seen = System.currentTimeMillis();

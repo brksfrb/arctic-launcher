@@ -135,9 +135,11 @@ async fn serve(
     sink(ShareEvent::Guests(
         guests.fetch_add(1, Ordering::SeqCst) + 1,
     ));
+    let path_log = tokio::spawn(crate::paths::watch("host", conn.clone()));
     while let Ok((send, recv)) = conn.accept_bi().await {
         tokio::spawn(stream(send, recv, world.clone()));
     }
+    path_log.abort();
     sink(ShareEvent::Guests(
         guests.fetch_sub(1, Ordering::SeqCst) - 1,
     ));

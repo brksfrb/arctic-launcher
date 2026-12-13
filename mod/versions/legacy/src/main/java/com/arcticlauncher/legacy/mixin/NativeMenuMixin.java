@@ -21,12 +21,13 @@ abstract class NativeMenuMixin extends Screen {
 	@Unique private final java.util.Map<ButtonWidget, Runnable> arctic$actions = new java.util.LinkedHashMap<>();
 	@Unique private com.arcticlauncher.client.servers.DisconnectedPage arctic$reconnect;
 	@Unique private ButtonWidget arctic$cancel;
+	@Unique private ButtonWidget arctic$join;
 	@Unique private ButtonWidget arctic$main;
 	@Unique private ButtonWidget arctic$hud;
 	@Unique private ButtonWidget arctic$replays;
 	@Inject(method = "init", at = @At("TAIL"))
 	private void arctic$init(CallbackInfo ci) {
-		arctic$actions.clear(); arctic$reconnect = null; arctic$cancel = null;
+		arctic$actions.clear(); arctic$reconnect = null; arctic$cancel = null; arctic$join = null;
 		arctic$main = arctic$add(ArcticClient.hubLabel(), () -> ArcticClient.platform().openPage(ArcticClient.hub()));
 		arctic$hud = null;
 		arctic$replays = null;
@@ -45,7 +46,7 @@ abstract class NativeMenuMixin extends Screen {
 			arctic$reconnect = new com.arcticlauncher.client.servers.DisconnectedPage(text[0], text[1],
 					() -> MinecraftClient.getInstance().currentScreen == screen);
 			if (arctic$reconnect.canReconnect()) {
-				arctic$add(Lang.t("platform.reconnect"), arctic$reconnect::reconnect);
+				arctic$join = arctic$add(Lang.t("platform.reconnect"), arctic$reconnect::reconnect);
 				arctic$cancel = arctic$add(Lang.t("platform.cancel_auto"), arctic$reconnect::cancelReconnect);
 			}
 		}
@@ -63,6 +64,12 @@ abstract class NativeMenuMixin extends Screen {
 	private void arctic$layout(int mouseX, int mouseY, float delta, CallbackInfo ci) {
 		if (arctic$reconnect != null) {
 			if (arctic$cancel != null) arctic$cancel.visible = arctic$reconnect.autoOn();
+			if (arctic$join != null) {
+				// A Play Together session that ended: nothing to retry; offer the current one if there is one.
+				boolean ended = arctic$reconnect.sessionEnded();
+				arctic$join.visible = !ended || arctic$reconnect.canRejoin();
+				arctic$join.message = Lang.t(ended ? "servers.play_together_rejoin" : "platform.reconnect");
+			}
 			arctic$reconnect.tickReconnect();
 		}
 		java.util.List<ButtonWidget> placed = new java.util.ArrayList<>();
