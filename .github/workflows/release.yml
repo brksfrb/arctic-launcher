@@ -267,6 +267,8 @@ jobs:
           # which we don't want in the notes or the Discord / website changelog.
           gh release create "$GITHUB_REF_NAME" dist/* --title "Arctic Launcher $GITHUB_REF_NAME" --notes-file notes.md --draft $prerelease
       - name: Verify draft checksums
+        # Report only: a failure here must not stop mac-assets from adding the Mac app.
+        continue-on-error: true
         run: bash .github/scripts/verify-release-checksums.sh "$GITHUB_REF_NAME"
 
   # The Mac app, into the release made above (draft or already published): its checksums join
