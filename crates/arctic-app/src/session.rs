@@ -114,6 +114,7 @@ impl ArcticApp {
         if !self.profiles.set_active(id) {
             return;
         }
+        self.friends.cancel_discord_login();
         if let Err(e) = self.profiles.save(&self.root) {
             self.toasts.push(
                 Kind::Error,

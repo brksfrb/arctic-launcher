@@ -1,6 +1,10 @@
 //! Background jobs for friends: refresh the profile and friend list (which
 //! also tells the Arctic server the launcher is open), and each action.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
 use arctic_core::auth::Account;
 use arctic_core::friends::{self, InviteTo, Overview, Profile, Settings};
 use arctic_core::{Result, cosmetics};
@@ -26,16 +30,23 @@ pub enum FriendAction {
     NewRecovery,
     /// Bring an offline profile to this PC with its recovery code.
     Recover(String),
-    /// Link the profile to a Discord account (a login in the browser).
-    DiscordLink,
     DiscordUnlink,
-    /// Bring an offline profile to this PC with the Discord account linked to it.
-    DiscordRecover,
+}
+
+pub(crate) enum DiscordAction {
+    Link,
+    Recover,
+}
+
+pub(crate) enum DiscordLoginEvent {
+    LinkReady(String),
+    BrowserOpenResult { failed: bool },
+    Finished(crate::tasks::Outcome<String>),
 }
 
 /// How long a Discord login may take in the browser, and how often it is asked about.
-const DISCORD_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-const DISCORD_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+const DISCORD_WAIT: Duration = Duration::from_secs(10 * 60);
+const DISCORD_POLL: Duration = Duration::from_secs(2);
 
 impl Tasks {
     fn arctic_token(&self, account: Account) -> Result<(String, String)> {
@@ -92,22 +103,6 @@ impl Tasks {
                         .map_err(|e| e.to_string());
                     t.send(Event::FriendDone(result));
                 }
-                FriendAction::DiscordRecover => {
-                    t.send(Event::FriendDone(Ok(t!(
-                        "tasks.finish_the_discord_login_in_your_browser"
-                    )
-                    .to_owned())));
-                    let result = t.discord_recover(&account).map_err(|e| e.to_string());
-                    t.send(Event::FriendDone(result));
-                }
-                FriendAction::DiscordLink => {
-                    t.send(Event::FriendDone(Ok(t!(
-                        "tasks.finish_the_discord_login_in_your_browser"
-                    )
-                    .to_owned())));
-                    let result = t.discord_link(account.clone()).map_err(|e| e.to_string());
-                    t.send(Event::FriendDone(result));
-                }
                 _ => {
                     let result = t
                         .friend_action_blocking(account.clone(), &action)
@@ -119,36 +114,112 @@ impl Tasks {
         });
     }
 
+    pub(crate) fn discord_login(
+        &self,
+        account: Account,
+        action: DiscordAction,
+        cancel: Arc<AtomicBool>,
+    ) {
+        let deadline = Instant::now() + DISCORD_WAIT;
+        self.run(move |t| {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            let result = match action {
+                DiscordAction::Link => t.discord_link(&account, &cancel, deadline),
+                DiscordAction::Recover => t.discord_recover(&account, &cancel, deadline),
+            };
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            let result = match result {
+                Ok(None) => return,
+                Ok(Some(message)) => Ok(message),
+                Err(e) => Err(e.to_string()),
+            };
+            t.send(Event::DiscordLogin(
+                cancel,
+                DiscordLoginEvent::Finished(result),
+            ));
+            t.send(Event::FriendsRefresh(t.player_session(&account)));
+        });
+    }
+
     /// Link the profile to a Discord account: open the login, then wait for the browser to finish it.
-    fn discord_link(&self, account: Account) -> Result<String> {
-        let (base, token) = self.arctic_token(account)?;
+    fn discord_link(
+        &self,
+        account: &Account,
+        cancel: &Arc<AtomicBool>,
+        deadline: Instant,
+    ) -> Result<Option<String>> {
+        let (base, token) = self.arctic_token(account.clone())?;
         let login = friends::discord_link_start(&base, &token)?;
-        let _ = open::that_detached(&login.url);
-        let started = std::time::Instant::now();
-        while started.elapsed() < DISCORD_WAIT {
-            std::thread::sleep(DISCORD_POLL);
-            if let Some(answer) = friends::discord_result(&base, &login)? {
+        self.wait_for_discord_login(&login.url, cancel, deadline, || {
+            Ok(friends::discord_result(&base, &login)?.map(|answer| {
                 let name = answer["discord"]
                     .as_str()
                     .unwrap_or(t!("tasks.your_discord_account"));
-                return Ok(tf!("tasks.discord_linked", name = name));
-            }
-        }
-        Err(arctic_core::Error::Other(
-            t!("tasks.the_discord_login_took_too_long_try_again").into(),
-        ))
+                tf!("tasks.discord_linked", name = name)
+            }))
+        })
     }
 
     /// An offline account on a new PC: the Discord login linked to its profile brings it here.
-    fn discord_recover(&self, account: &Account) -> Result<String> {
+    fn discord_recover(
+        &self,
+        account: &Account,
+        cancel: &Arc<AtomicBool>,
+        deadline: Instant,
+    ) -> Result<Option<String>> {
         let base = cosmetics::base_url();
         let restore = cosmetics::discord_restore_start(&base, account)?;
-        let _ = open::that_detached(&restore.login.url);
-        let started = std::time::Instant::now();
-        while started.elapsed() < DISCORD_WAIT {
-            std::thread::sleep(DISCORD_POLL);
-            if cosmetics::discord_restore_poll(self.dirs(), &base, account, &restore)? {
-                return Ok(t!("tasks.your_profile_and_friends_are_here_now").to_owned());
+        self.wait_for_discord_login(&restore.login.url, cancel, deadline, || {
+            Ok(
+                cosmetics::discord_restore_poll(self.dirs(), &base, account, &restore)?
+                    .then(|| t!("tasks.your_profile_and_friends_are_here_now").to_owned()),
+            )
+        })
+    }
+
+    fn wait_for_discord_login(
+        &self,
+        url: &str,
+        cancel: &Arc<AtomicBool>,
+        deadline: Instant,
+        mut poll: impl FnMut() -> Result<Option<String>>,
+    ) -> Result<Option<String>> {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(None);
+        }
+        if Instant::now() < deadline {
+            let url = url.to_owned();
+            self.send(Event::DiscordLogin(
+                cancel.clone(),
+                DiscordLoginEvent::LinkReady(url.clone()),
+            ));
+            let cancel = cancel.clone();
+            self.run(move |t| {
+                if !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
+                    let failed = open::that_detached(url).is_err();
+                    t.send(Event::DiscordLogin(
+                        cancel,
+                        DiscordLoginEvent::BrowserOpenResult { failed },
+                    ));
+                }
+            });
+        }
+        while Instant::now() < deadline {
+            std::thread::sleep(
+                DISCORD_POLL.min(deadline.saturating_duration_since(Instant::now())),
+            );
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            if Instant::now() >= deadline {
+                break;
+            }
+            if let Some(message) = poll()? {
+                return Ok(Some(message));
             }
         }
         Err(arctic_core::Error::Other(
@@ -162,9 +233,7 @@ impl Tasks {
         Ok(match action {
             #[cfg(feature = "offline-accounts")]
             FriendAction::NewRecovery => String::new(),
-            FriendAction::Recover(_) | FriendAction::DiscordRecover | FriendAction::DiscordLink => {
-                String::new()
-            }
+            FriendAction::Recover(_) => String::new(),
             FriendAction::DiscordUnlink => {
                 friends::discord_unlink(&base, &token)?;
                 t!("tasks.discord_unlinked").to_owned()
