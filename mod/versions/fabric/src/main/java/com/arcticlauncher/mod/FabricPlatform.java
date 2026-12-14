@@ -684,7 +684,12 @@ final class FabricPlatform implements Platform {
 
 	@Override
 	public boolean hudHidden() {
-		return Compat.hudHidden() || Compat.debugScreenShowing();
+		return guiHidden() || Compat.debugScreenShowing();
+	}
+
+	@Override
+	public boolean guiHidden() {
+		return Compat.hudHidden();
 	}
 
 	@Override

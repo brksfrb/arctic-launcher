@@ -291,6 +291,9 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** The vanilla HUD is hidden (F1) or covered by the debug screen. */
 	boolean hudHidden();
 
+	/** The vanilla HUD is hidden by F1. */
+	boolean guiHidden();
+
 	// ---- Screens ----------------------------------------------------------
 
 	/** Show a core page, returning to the current screen when it closes. */

@@ -254,9 +254,9 @@ public final class ArcticClient {
 		if (replay != null) {
 			// A replay shows its own controls, not your HUD.
 			com.arcticlauncher.client.replay.ReplayHud.render(g, style(), replay, platform.hudHidden());
-			if (replay.exporting() == null) {
+			if (!platform.guiHidden() && replay.exporting() == null) {
 				// Pop-ups would end up in the video.
-				com.arcticlauncher.client.notice.Notices.render(g, style());
+				Notices.render(g, style());
 			}
 			return;
 		}
@@ -283,7 +283,9 @@ public final class ArcticClient {
 				drawVoice(g);
 				PICKUPS.render(g, style());
 			}
-			com.arcticlauncher.client.notice.Notices.render(g, style());
+			if (!platform.guiHidden()) {
+				Notices.render(g, style());
+			}
 		}
 	}
 
@@ -309,6 +311,9 @@ public final class ArcticClient {
 
 	/** Draw the custom crosshair; false to let the game draw its own. */
 	public static boolean renderCrosshair(Gfx g) {
+		if (platform.guiHidden()) {
+			return true;
+		}
 		com.arcticlauncher.client.replay.ReplayViewer replay = com.arcticlauncher.client.replay.Replays.viewer();
 		if (replay != null && replay.mode() != com.arcticlauncher.client.replay.ReplayViewer.Mode.FIRST_PERSON) {
 			// Watching from a camera: no aim to show.
@@ -457,6 +462,13 @@ public final class ArcticClient {
 		if (platform != null) com.arcticlauncher.client.net.MeasuredPing.tick(platform);
 		com.arcticlauncher.client.feature.DynamicFps.tick(platform, screenOpen);
 		com.arcticlauncher.client.replay.Replays.tick(screenOpen);
+		if (!screenOpen && platform != null && platform.inWorld() && platform.guiHidden()) {
+			// Older Minecraft versions can skip the HUD render hook entirely while F1 is on.
+			com.arcticlauncher.client.replay.ReplayViewer replay = com.arcticlauncher.client.replay.Replays.viewer();
+			if (replay == null || replay.exporting() == null) {
+				Notices.ageWhileHidden();
+			}
+		}
 		// Gameplay ticks are skipped outside a world and while watching a replay.
 		if (features != null && (!platform.inWorld() || com.arcticlauncher.client.replay.Replays.watching())) {
 			features.stopZoom();

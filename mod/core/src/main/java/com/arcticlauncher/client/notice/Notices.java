@@ -128,12 +128,21 @@ public final class Notices {
 	}
 
 	public static synchronized void render(Gfx g, Style s) {
-		if (hidden) {
+		update(g, s, true);
+	}
+
+	/** Advance display timers while the game HUD is hidden. */
+	public static synchronized void ageWhileHidden() {
+		update(null, null, false);
+	}
+
+	private static void update(Gfx g, Style s, boolean visible) {
+		if (hidden || QUEUE.isEmpty()) {
 			return;
 		}
 		long now = System.currentTimeMillis();
 		com.arcticlauncher.client.Platform platform = com.arcticlauncher.client.ArcticClient.platform();
-		int y = MARGIN + (platform == null ? 0 : platform.toastsBottom());
+		int y = MARGIN + (!visible || platform == null ? 0 : platform.toastsBottom());
 		int shown = 0;
 		for (int i = 0; i < QUEUE.size() && shown < MAX_SHOWN; i++) {
 			Notice n = QUEUE.get(i);
@@ -146,11 +155,16 @@ public final class Notices {
 				QUEUE.remove(i--);
 				continue;
 			}
-			// In: slides in. Out (by itself or closed by a click): slides back out while fading.
-			float out = age > show ? (age - show) / (float) FADE_MS : 0f;
-			float alpha = 1f - out;
-			float slide = age > show ? 1f - out : Math.min(1f, age / 180f);
-			y += draw(g, s, n, y, alpha, slide) + GAP;
+			if (visible) {
+				// In: slides in. Out (by itself or closed by a click): slides back out while fading.
+				float out = age > show ? (age - show) / (float) FADE_MS : 0f;
+				float alpha = 1f - out;
+				float slide = age > show ? 1f - out : Math.min(1f, age / 180f);
+				y += draw(g, s, n, y, alpha, slide) + GAP;
+			} else {
+				n.card = null;
+				n.button = null;
+			}
 			shown++;
 		}
 	}
