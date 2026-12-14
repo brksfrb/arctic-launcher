@@ -3,6 +3,8 @@
 //! who's online and where, a Join button and invites.
 
 use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use arctic_core::friends::{Friend, InviteTo, Overview, Profile, Settings};
 use arctic_core::launch::QuickPlay;
@@ -10,10 +12,10 @@ use eframe::egui::{self, Color32, RichText, vec2};
 
 use crate::app::ArcticApp;
 use crate::art::icons::Icon;
-use crate::friend_tasks::{FriendAction, FriendsView};
+use crate::friend_tasks::{DiscordAction, DiscordLoginEvent, FriendAction, FriendsView};
 use crate::tasks::Outcome;
 use crate::theme;
-use crate::toasts::{Kind, ToastAction};
+use crate::toasts::{Kind, ToastAction, Toasts};
 use crate::ui::arctic_access::{Access, PlayerSession, Request};
 use crate::widgets;
 use crate::{t, tf};
@@ -24,18 +26,88 @@ const REFRESH_AWAY: f64 = 90.0;
 const REFRESH_BACKOFF: [f64; 4] = [5.0, 15.0, 30.0, REFRESH_AWAY];
 const DOT: f32 = 5.0;
 
-fn discord_login_link_message(url: &str) -> String {
-    tf!("social.discord_login_link_copied", url = url)
+fn show_friend_result(toasts: &mut Toasts, result: Outcome<String>) {
+    match result {
+        Ok(msg) if msg.is_empty() => {}
+        Ok(msg) => toasts.push(Kind::Success, msg, ""),
+        Err(e) => toasts.push(Kind::Error, t!("social.friends"), e),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::friend_tasks::open_discord_login;
 
     #[test]
-    fn discord_login_link_message_preserves_the_full_url() {
+    fn discord_browser_failure_shows_the_link_and_keeps_login_pending() {
         let url = "https://example.com/discord?state=example%2Bvalue&mode=link";
-        assert!(discord_login_link_message(url).contains(url));
+        for result in [
+            Ok(String::from("Linked")),
+            Err(String::from("Login failed")),
+        ] {
+            let ctx = egui::Context::default();
+            let mut friends = FriendsUi::default();
+            let mut toasts = Toasts::default();
+            let attempt = friends.start_discord_login();
+            assert!(friends.busy());
+
+            let event = open_discord_login(url, || Err(std::io::ErrorKind::NotFound.into()));
+            friends.on_discord_login(&ctx, &mut toasts, &attempt, event);
+            assert!(friends.busy());
+            assert!(
+                ctx.output_mut(|output| output.commands.iter().any(|command| {
+                    matches!(command, egui::OutputCommand::CopyText(text) if text == url)
+                }))
+            );
+
+            let palette = theme::palette(arctic_core::settings::ThemeMode::Default);
+            for time in [0.0, 0.5] {
+                let input = egui::RawInput {
+                    time: Some(time),
+                    ..Default::default()
+                };
+                let output = ctx.run_ui(input, |ui| {
+                    toasts.show(ui.ctx(), palette);
+                });
+                if time > 0.0 {
+                    assert!(output.shapes.iter().any(|shape| {
+                        matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().contains(url))
+                    }));
+                }
+                output.drop_without_applying_deltas();
+            }
+
+            friends.on_discord_login(
+                &ctx,
+                &mut toasts,
+                &attempt,
+                DiscordLoginEvent::Finished(result),
+            );
+            assert!(!friends.busy());
+        }
+    }
+
+    #[test]
+    fn cancelling_discord_login_clears_busy_and_ignores_its_late_result() {
+        let ctx = egui::Context::default();
+        let mut friends = FriendsUi::default();
+        let mut toasts = Toasts::default();
+        let first = friends.start_discord_login();
+        friends.cancel_discord_login();
+        assert!(first.load(Ordering::Relaxed));
+        assert!(!friends.busy());
+
+        let retry = friends.start_discord_login();
+        friends.on_discord_login(
+            &ctx,
+            &mut toasts,
+            &first,
+            DiscordLoginEvent::Finished(Ok(String::new())),
+        );
+        assert!(friends.busy());
+        friends.on_discord_login(&ctx, &mut toasts, &retry, DiscordLoginEvent::BrowserOpened);
+        assert!(friends.busy());
     }
 
     #[test]
@@ -74,7 +146,9 @@ pub struct FriendsUi {
     account: Option<(String, Option<String>)>,
     generation: Option<arctic_core::arctic_account::Generation>,
     add_name: String,
-    busy: bool,
+    action_busy: bool,
+    /// The current login's identity and cancellation flag.
+    discord_login: Option<Arc<AtomicBool>>,
     loading: Option<Request>,
     refreshed_at: Option<f64>,
     refresh_failures: usize,
@@ -92,6 +166,58 @@ pub struct FriendsUi {
 }
 
 impl FriendsUi {
+    fn busy(&self) -> bool {
+        self.action_busy || self.discord_login.is_some()
+    }
+
+    fn start_discord_login(&mut self) -> Arc<AtomicBool> {
+        let attempt = Arc::new(AtomicBool::new(false));
+        self.discord_login = Some(attempt.clone());
+        attempt
+    }
+
+    pub(crate) fn cancel_discord_login(&mut self) {
+        if let Some(attempt) = self.discord_login.take() {
+            attempt.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn on_discord_login(
+        &mut self,
+        ctx: &egui::Context,
+        toasts: &mut Toasts,
+        attempt: &Arc<AtomicBool>,
+        event: DiscordLoginEvent,
+    ) {
+        if !self
+            .discord_login
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, attempt))
+        {
+            return;
+        }
+        match event {
+            DiscordLoginEvent::BrowserOpened => toasts.push(
+                Kind::Success,
+                t!("tasks.finish_the_discord_login_in_your_browser"),
+                "",
+            ),
+            DiscordLoginEvent::BrowserFailed(url) => {
+                let message = tf!("social.discord_login_link_copied", url = url);
+                ctx.copy_text(url);
+                toasts.push(
+                    Kind::Error,
+                    t!("social.could_not_open_your_browser"),
+                    message,
+                );
+            }
+            DiscordLoginEvent::Finished(result) => {
+                self.discord_login = None;
+                show_friend_result(toasts, result);
+            }
+        }
+    }
+
     fn start_refresh(&mut self, now: f64) -> Request {
         let request = Request::start();
         self.loading = Some(request);
@@ -176,8 +302,17 @@ impl ArcticApp {
 
     fn friend_act(&mut self, action: FriendAction) {
         if let Some(account) = self.accounts.active().cloned() {
-            self.friends.busy = true;
+            self.friends.action_busy = true;
             self.tasks.friends_action(account, action);
+        }
+    }
+
+    fn start_discord_login(&mut self, action: DiscordAction) {
+        if !self.friends.busy()
+            && let Some(account) = self.accounts.active().cloned()
+        {
+            let attempt = self.friends.start_discord_login();
+            self.tasks.discord_login(account, action, attempt);
         }
     }
 
@@ -196,6 +331,15 @@ impl ArcticApp {
         ui.add_space(12.0);
         theme::card(p).show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if self.friends.discord_login.is_some() {
+                widgets::row(ui, |ui| {
+                    ui.spinner();
+                    ui.label(t!("social.discord"));
+                    if widgets::button(ui, p, None, t!("social.cancel"), false).clicked() {
+                        self.friends.cancel_discord_login();
+                    }
+                });
+            }
             let state = Access::status(
                 true,
                 self.friends.loading.is_some(),
@@ -277,7 +421,7 @@ impl ArcticApp {
             );
             ui.add_space(8.0);
             crate::widgets::row(ui, |ui| {
-                let can_add = !self.friends.add_name.trim().is_empty() && !self.friends.busy;
+                let can_add = !self.friends.add_name.trim().is_empty() && !self.friends.busy();
                 let field = ui.add(
                     widgets::text_field(&mut self.friends.add_name)
                         .hint_text(t!("social.friend_code_or_microsoft_name"))
@@ -291,7 +435,7 @@ impl ArcticApp {
                     .inner
                     .clicked();
                 let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if (add || (enter && can_add)) && !self.friends.busy {
+                if (add || (enter && can_add)) && !self.friends.busy() {
                     let name = std::mem::take(&mut self.friends.add_name).trim().to_owned();
                     self.friend_act(FriendAction::Request(name));
                 }
@@ -345,7 +489,7 @@ impl ArcticApp {
                     self.friends.settings_open = !self.friends.settings_open;
                     self.friends.name_edit = profile.name.clone();
                 }
-                if self.friends.busy || self.friends.loading.is_some() {
+                if self.friends.action_busy || self.friends.loading.is_some() {
                     ui.spinner();
                 }
             });
@@ -429,16 +573,20 @@ impl ArcticApp {
                                 .small()
                                 .color(p.muted),
                         );
-                        if widgets::button(
-                            ui,
-                            p,
-                            Some(Icon::Plus),
-                            t!("social.link_discord"),
-                            false,
-                        )
-                        .clicked()
+                        if ui
+                            .add_enabled_ui(!self.friends.busy(), |ui| {
+                                widgets::button(
+                                    ui,
+                                    p,
+                                    Some(Icon::Plus),
+                                    t!("social.link_discord"),
+                                    false,
+                                )
+                            })
+                            .inner
+                            .clicked()
                         {
-                            self.friend_act(FriendAction::DiscordLink);
+                            self.start_discord_login(DiscordAction::Link);
                         }
                     }
                 }
@@ -568,7 +716,7 @@ impl ArcticApp {
                     .hint_text("xxxx-xxxx-xxxx-xxxx")
                     .desired_width(200.0),
             );
-            let ready = !self.friends.restore_code.trim().is_empty() && !self.friends.busy;
+            let ready = !self.friends.restore_code.trim().is_empty() && !self.friends.busy();
             if ui
                 .add_enabled_ui(ready, |ui| {
                     widgets::button(ui, p, None, t!("social.restore"), true)
@@ -583,13 +731,13 @@ impl ArcticApp {
         ui.add_space(4.0);
         ui.label(RichText::new(t!("social.or_if_you_linked_your_discord")).color(p.muted));
         if ui
-            .add_enabled_ui(!self.friends.busy, |ui| {
+            .add_enabled_ui(!self.friends.busy(), |ui| {
                 widgets::button(ui, p, None, t!("social.restore_with_discord"), false)
             })
             .inner
             .clicked()
         {
-            self.friend_act(FriendAction::DiscordRecover);
+            self.start_discord_login(DiscordAction::Recover);
         }
     }
 
@@ -624,14 +772,14 @@ impl ArcticApp {
     pub(crate) fn link_accounts(&mut self, into: &str, other: &str) {
         let find = |id: &str| self.accounts.accounts.iter().find(|a| a.id == id).cloned();
         if let (Some(into), Some(other)) = (find(into), find(other)) {
-            self.friends.busy = true;
+            self.friends.action_busy = true;
             self.tasks.friends_action(into, FriendAction::Link(other));
         }
     }
 
     #[cfg(feature = "offline-accounts")]
     pub(crate) fn on_recovery_code(&mut self, result: Outcome<String>) {
-        self.friends.busy = false;
+        self.friends.action_busy = false;
         match result {
             Ok(code) => self.friends.recovery_code = Some(code),
             Err(e) => self
@@ -874,22 +1022,7 @@ impl ArcticApp {
     }
 
     pub(crate) fn on_friend_done(&mut self, result: Outcome<String>) {
-        self.friends.busy = false;
-        match result {
-            Ok(msg) if msg.is_empty() => {}
-            Ok(msg) => self.toasts.push(Kind::Success, msg, ""),
-            Err(e) => self.toasts.push(Kind::Error, t!("social.friends"), e),
-        }
-    }
-
-    pub(crate) fn on_discord_login_link(&mut self, ctx: &egui::Context, url: String) {
-        self.friends.busy = false;
-        let message = discord_login_link_message(&url);
-        ctx.copy_text(url);
-        self.toasts.push(
-            Kind::Error,
-            t!("social.could_not_open_your_browser"),
-            message,
-        );
+        self.friends.action_busy = false;
+        show_friend_result(&mut self.toasts, result);
     }
 }

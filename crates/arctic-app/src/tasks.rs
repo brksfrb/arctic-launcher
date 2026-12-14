@@ -301,8 +301,8 @@ pub enum Event {
     FriendsRefresh(crate::ui::arctic_access::PlayerSession),
     /// A friends action finished (what to say, or empty).
     FriendDone(Outcome<String>),
-    /// A Discord login URL to copy and display because the browser could not open.
-    DiscordLoginLink(String),
+    /// Progress or the final result of a Discord login.
+    DiscordLogin(Arc<AtomicBool>, crate::friend_tasks::DiscordLoginEvent),
     /// (friend profile, conversation)
     ChatHistory(
         String,
