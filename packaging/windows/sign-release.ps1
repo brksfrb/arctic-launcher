@@ -2,8 +2,7 @@
 #
 # Usage (SimplySign Desktop connected, from the repo):
 #     powershell -File packaging\windows\sign-release.ps1 v0.3.0-beta.4
-# Once signing and the mac-assets job are both done, verify from Bash (e.g. Git Bash):
-#     bash .github/scripts/verify-release-checksums.sh v0.3.0-beta.4 --with-macos
+# The script waits for mac-assets before uploading. Use -SkipMacWait for emergencies.
 #
 # A tag's release is made as a draft by .github/workflows/release.yml (the certificate lives in
 # Certum's cloud and needs SimplySign on this PC, so CI can't sign). This downloads the draft's
@@ -17,7 +16,8 @@ param(
 	[string]$SiteRevalidate = "https://arcticlauncher.com/api/revalidate",
 	# The release.yml run to check against; by default the newest run for the tag, finished or not
 	# (macOS may still be running: only the windows artifact of the build job is needed).
-	[string]$Run = ""
+	[string]$Run = "",
+	[switch]$SkipMacWait
 )
 $ErrorActionPreference = "Stop"
 
@@ -66,33 +66,82 @@ try {
 			throw "$($exe.Name) differs from the build job's artifact: not signing"
 		}
 	}
+	$signedHashes = @{}
 	foreach ($exe in $exes) {
 		& $signtool.FullName sign /sha1 $Thumbprint /tr $Timestamp /td sha256 /fd sha256 /d "Arctic Launcher" $exe.FullName
 		if ($LASTEXITCODE -ne 0) { throw "signing $($exe.Name) failed" }
 		& $signtool.FullName verify /pa $exe.FullName
 		if ($LASTEXITCODE -ne 0) { throw "$($exe.Name) doesn't verify" }
+		$signedHashes[$exe.Name] = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+	}
+
+	if ($SkipMacWait) {
+		Write-Warning "Skipping the mac-assets wait. Concurrent Mac uploads can overwrite the checksums or notes."
+	} else {
+		# The Mac job updates the notes after uploading its manifests. Wait for the job itself.
+		Write-Host "Waiting up to 40 minutes for mac-assets in release run $run to finish updating $Tag."
+		$wait = [Diagnostics.Stopwatch]::StartNew()
+		$macJob = $null
+		while ($wait.Elapsed.TotalMinutes -lt 40) {
+			$jobs = gh run view $run --json jobs
+			if ($LASTEXITCODE -eq 0) {
+				$macJob = (ConvertFrom-Json ($jobs -join "`n")).jobs | Where-Object {
+					$_.name -eq "mac-assets" -and $_.status -eq "completed"
+				}
+				if ($macJob) { break }
+			}
+			Start-Sleep -Seconds 15
+		}
+		if (-not $macJob) {
+			throw "Timed out waiting for mac-assets in run $run. Use -SkipMacWait only in an emergency."
+		}
+		if ($macJob.conclusion -ne "success") {
+			throw "mac-assets finished with $($macJob.conclusion) in run $run. Retry the job or use -SkipMacWait in an emergency."
+		}
 	}
 
 	gh release upload $Tag @($exes.FullName) --clobber
 	if ($LASTEXITCODE -ne 0) { throw "uploading the signed files failed" }
 
-	# The Mac job may have added entries since signing started. Replace only the signed exe hashes.
-	gh release download $Tag --pattern SHA256SUMS.txt --dir $work --clobber
-	if ($LASTEXITCODE -ne 0) { throw "couldn't refresh SHA256SUMS.txt for $Tag" }
-	$lines = @(Get-Content $sumsFile | Where-Object { -not ($_ -match $checksumLine -and $Matches[2] -in $exes.Name) })
-	$lines += $exes | ForEach-Object {
-		"{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+	# Replace only the Windows hashes in the current download manifest. The unsigned hashes record the CI build.
+	gh release download $Tag --pattern SHA256SUMS.txt --pattern SHA256SUMS-unsigned.txt --dir $work --clobber
+	if ($LASTEXITCODE -ne 0) { throw "couldn't refresh the checksum manifests for $Tag" }
+	$lines = Get-Content $sumsFile | ForEach-Object {
+		if ($_ -match $checksumLine -and $signedHashes.ContainsKey($Matches[2])) {
+			"{0}  {1}" -f $signedHashes[$Matches[2]], $Matches[2]
+		} else { $_ }
 	}
-	$lines = $lines | Sort-Object { $_ -replace $checksumLine, '$2' }
 	[IO.File]::WriteAllText($sumsFile, ($lines -join "`n") + "`n")
 
 	gh release upload $Tag $sumsFile --clobber
 	if ($LASTEXITCODE -ne 0) { throw "uploading SHA256SUMS.txt failed" }
 
+	$verifier = ".github/scripts/verify-release-checksums.sh"
+	$verifyOptions = @()
+	if (-not $SkipMacWait) { $verifyOptions = @("--with-macos") }
+	$bash = Join-Path $env:ProgramFiles "Git\bin\bash.exe"
+	if (-not (Test-Path $bash)) { $bash = (Get-Command bash -CommandType Application -ErrorAction SilentlyContinue).Source }
+	$canVerify = $false
+	if ($bash) {
+		try {
+			& $bash -c 'type -P gh awk mktemp rm >/dev/null && test -r .github/scripts/verify-release-checksums.sh' *> $null
+			$canVerify = $LASTEXITCODE -eq 0
+		} catch { $canVerify = $false }
+	}
+	if ($canVerify) {
+		& $bash $verifier $Tag @verifyOptions
+		if ($LASTEXITCODE -ne 0) { throw "release checksum verification failed for $Tag" }
+	} else {
+		$verifyCommand = "bash $verifier '$($Tag.Replace("'", "'\''"))'"
+		if ($verifyOptions) { $verifyCommand += " $verifyOptions" }
+		Write-Warning "Run from the repo in Bash to verify the release: $verifyCommand"
+	}
+
 	# The notes start with a checksum table: rebuild it for the signed files.
 	$table = @("### SHA-256", "", "| File | SHA-256 |", "|---|---|") +
 		($lines | ForEach-Object { if ($_ -match $checksumLine) { "| ``$($Matches[2])`` | ``$($Matches[1])`` |" } })
 	$body = gh release view $Tag --json body --jq .body
+	if ($LASTEXITCODE -ne 0) { throw "couldn't refresh release notes for $Tag" }
 	$notes = ($body -join "`n") -replace '(?s)### SHA-256.*?(?=\nCheck a download)', (($table -join "`n") + "`n")
 	$notesFile = Join-Path $work "notes.md"
 	[IO.File]::WriteAllText($notesFile, $notes)
