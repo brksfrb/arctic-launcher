@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::IoContext;
-use crate::net::{agent, body_timeout, get_json};
+use crate::net::{agent, body_timeout, releases};
 use crate::storage::DataDirs;
 use crate::{APP_VERSION, Error, Progress, ProgressInfo, Result};
 
@@ -190,15 +190,13 @@ struct Asset {
     digest: Option<String>,
 }
 
-/// Ask GitHub for the newest applicable release. `Ok(None)` = up to date. `Internal` here means
-/// the stable releases only; [`check_internal`] adds the internal builds.
+/// Check the public releases for the newest applicable release. `Ok(None)` = up to date.
+/// `Internal` here means the stable releases only; [`check_internal`] adds the internal builds.
 pub fn check(channel: UpdateChannel) -> Result<Option<UpdateInfo>> {
     if managed_by_flatpak() || PERSONAL_BUILD {
         return Ok(None);
     }
-    let url =
-        format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page={RELEASES_PER_PAGE}");
-    let releases: Vec<Release> = get_json(&url)?;
+    let releases = releases::fetch(GITHUB_REPO, RELEASES_PER_PAGE)?;
     let current = semver::Version::parse(APP_VERSION).map_err(|e| Error::Other(e.to_string()))?;
     Ok(pick_update(
         &releases,
@@ -237,9 +235,7 @@ pub fn internal_notes(dirs: &DataDirs) -> Option<ReleaseNotes> {
 /// What changed since `since` (the version that ran before an update), up to this version:
 /// every release in between, newest first. Pre-releases count only on the beta channel.
 pub fn notes_since(channel: UpdateChannel, since: &str) -> Result<ReleaseNotes> {
-    let url =
-        format!("https://api.github.com/repos/{GITHUB_REPO}/releases?per_page={RELEASES_PER_PAGE}");
-    let releases: Vec<Release> = get_json(&url)?;
+    let releases = releases::fetch(GITHUB_REPO, RELEASES_PER_PAGE)?;
     let current = semver::Version::parse(APP_VERSION).map_err(|e| Error::Other(e.to_string()))?;
     let since = parse_tag(since);
     Ok(collect_notes(&releases, channel, since.as_ref(), &current))
@@ -567,6 +563,48 @@ mod tests {
         assert_eq!(stable.sha256, "ab");
         let beta = pick_update(&rs, UpdateChannel::Beta, &v("0.1.0"), PLATFORM_ASSET).unwrap();
         assert_eq!(beta.version, v("0.3.0-beta.1"));
+    }
+
+    #[test]
+    fn proxy_listing_supplies_update_and_notes() {
+        let asset_url =
+            format!("https://github.com/{GITHUB_REPO}/releases/download/v0.8.0/{PLATFORM_ASSET}");
+        let digest = "ab".repeat(32);
+        let body = serde_json::json!([{
+            "tag_name": "v0.8.0",
+            "body": "### Fixed\n- Update checks",
+            "prerelease": false,
+            "draft": false,
+            "html_url": format!("https://github.com/{GITHUB_REPO}/releases/tag/v0.8.0"),
+            "assets": [{
+                "name": PLATFORM_ASSET,
+                "browser_download_url": asset_url,
+                "size": 123,
+                "digest": format!("sha256:{digest}")
+            }]
+        }]);
+        let releases =
+            releases::tests::proxy_listing(GITHUB_REPO, RELEASES_PER_PAGE, &body.to_string());
+        let update = pick_update(
+            &releases,
+            UpdateChannel::Stable,
+            &v("0.7.0"),
+            PLATFORM_ASSET,
+        )
+        .unwrap();
+        assert_eq!(update.version, v("0.8.0"));
+        assert_eq!(update.asset_url, asset_url);
+        assert_eq!(update.sha256, digest);
+        let notes = collect_notes(
+            &releases,
+            UpdateChannel::Stable,
+            Some(&v("0.7.0")),
+            &v("0.8.0"),
+        );
+        assert_eq!(
+            notes.fixed,
+            [notes::NoteLine::Bullet("Update checks".into())]
+        );
     }
 
     #[test]
