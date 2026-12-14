@@ -12,9 +12,10 @@ const PROXY_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Fetch a GitHub releases list for a repository supported by the Arctic server.
 pub(crate) fn fetch<T: DeserializeOwned>(repo: &str, per_page: u32) -> Result<Vec<T>> {
+    // Release metadata drives self-updates, so use the fixed HTTPS endpoint.
     fetch_from(
         &super::agent(),
-        &crate::cosmetics::base_url(),
+        crate::cosmetics::DEFAULT_URL,
         GITHUB_API,
         repo,
         per_page,
@@ -37,19 +38,15 @@ fn fetch_from<T: DeserializeOwned>(
         .max_redirects(0)
         .max_redirects_will_error(false)
         .build();
-    let proxy_error = match get_list(proxy) {
-        Ok(releases) => return Ok(releases),
-        Err(error) => error,
-    };
+    if let Ok(releases) = get_list(proxy) {
+        return Ok(releases);
+    }
 
     let github = agent.get(format!(
         "{github_base}/repos/{repo}/releases?per_page={per_page}"
     ));
     get_list(github).map_err(|github_error| {
-        if [&proxy_error, &github_error]
-            .iter()
-            .any(|error| matches!(error, ureq::Error::StatusCode(403 | 429)))
-        {
+        if matches!(github_error, ureq::Error::StatusCode(403 | 429)) {
             Error::Other("GitHub is rate limiting your network, try again later".into())
         } else {
             super::download::request_error(github_error)
@@ -179,9 +176,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn rate_limit_status_from_either_source_gets_a_friendly_error() {
-        for (proxy, github) in [(403, 403), (429, 500), (503, 429)] {
-            let error = local_listing::<Release>(REPO, PAGE_SIZE, (proxy, ""), Some((github, "")))
+    fn github_rate_limit_status_gets_a_friendly_error() {
+        for github in [403, 429] {
+            let error = local_listing::<Release>(REPO, PAGE_SIZE, (503, ""), Some((github, "")))
                 .unwrap_err();
             assert_eq!(
                 error.to_string(),
@@ -192,8 +189,13 @@ pub(crate) mod tests {
 
     #[test]
     fn other_failures_keep_the_github_error() {
-        let error =
-            local_listing::<Release>(REPO, PAGE_SIZE, (503, ""), Some((404, ""))).unwrap_err();
-        assert_eq!(error.to_string(), "network error: http status: 404");
+        for (proxy, github) in [(503, 404), (403, 404), (429, 500)] {
+            let error = local_listing::<Release>(REPO, PAGE_SIZE, (proxy, ""), Some((github, "")))
+                .unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("network error: http status: {github}")
+            );
+        }
     }
 }
