@@ -51,7 +51,7 @@ fn main() {
     let generation = Generation::default();
 
     // PC A: sign up with a recovery address and confirm it.
-    let signed_in = account::register(&base, &login, password, Some(&email), None).unwrap();
+    let signed_in = account::register(&a, &base, &login, password, Some(&email), None).unwrap();
     signed_in.remember(&a).unwrap();
     let info = signed_in.info;
     assert_eq!(info.login, login);
@@ -128,16 +128,16 @@ fn main() {
     step("PC A uploaded settings and its instance list");
 
     // PC B: the password alone isn't enough (recovery address set): a mailed code is needed.
-    assert!(account::sign_in(&base, &login, "wrong password!", None, None).is_err());
+    assert!(account::sign_in(&b, &base, &login, "wrong password!", None, None).is_err());
     let SignIn::NeedEmailCode(masked) =
-        account::sign_in(&base, &login, password, None, None).unwrap()
+        account::sign_in(&b, &base, &login, password, None, None).unwrap()
     else {
         panic!("expected a mailed code to be required");
     };
     assert!(masked.contains("***"), "{masked}");
     let code = mailed_code(&log, &email);
     let SignIn::Done(signed_in_b) =
-        account::sign_in(&base, &login, password, None, Some(&code)).unwrap()
+        account::sign_in(&b, &base, &login, password, None, Some(&code)).unwrap()
     else {
         panic!("sign-in with the mailed code should finish");
     };
@@ -196,7 +196,7 @@ fn main() {
 
     // The same name in a second account is its own player.
     let other = pc("pc-d");
-    account::register(&base, &format!("e2e2_{tag}"), password, None, None)
+    account::register(&other, &base, &format!("e2e2_{tag}"), password, None, None)
         .unwrap()
         .remember(&other)
         .unwrap();

@@ -1498,6 +1498,7 @@ impl ArcticApp {
                 self.on_server_status(ctx, request, address, status)
             }
             Event::Arctic(generation, event) => {
+                // Dropping a stale sign-in reply revokes the session it carries.
                 if generation.is_current() {
                     self.on_arctic(generation, event, ctx);
                 }

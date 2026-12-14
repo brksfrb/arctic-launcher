@@ -11,6 +11,7 @@
 //! they can be installed again elsewhere. Worlds and game files are never uploaded.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::{self, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -33,6 +34,9 @@ const FILE: &str = "arctic-account.json";
 const MAX_BYTES: u64 = 1024 * 1024;
 const MAX_SYNC_BYTES: usize = 256 * 1024;
 const CLOUD_ORIGIN: &str = "arctic-sync-owner.json";
+const ACCOUNTS_UNAVAILABLE: &str = "Arctic accounts aren't available on this server yet.";
+// Keep reading after the UI deadline so a late session can still be revoked.
+const SESSION_REPLY_TIMEOUT: Duration = Duration::from_secs(45);
 
 /// One of the account's names or attached accounts, as the server lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -408,13 +412,24 @@ pub struct Refusal {
     pub email: Option<String>,
 }
 
+enum RequestTimeout {
+    Standard(Duration),
+    SessionReply,
+}
+
 fn request(
     method: &str,
     url: &str,
     token: Option<&str>,
     body: Option<Value>,
 ) -> Result<std::result::Result<(u16, Value), Refusal>> {
-    request_with_timeout(method, url, token, body, Duration::from_secs(25))
+    request_with_timeout(
+        method,
+        url,
+        token,
+        body,
+        RequestTimeout::Standard(Duration::from_secs(25)),
+    )
 }
 
 fn request_with_timeout(
@@ -422,7 +437,7 @@ fn request_with_timeout(
     url: &str,
     token: Option<&str>,
     body: Option<Value>,
-    timeout: Duration,
+    timeout: RequestTimeout,
 ) -> Result<std::result::Result<(u16, Value), Refusal>> {
     let a = agent();
     let auth = token.map(|t| Zeroizing::new(format!("Bearer {t}")));
@@ -434,10 +449,14 @@ fn request_with_timeout(
             } else {
                 req
             };
-            req.config()
-                .timeout_global(Some(timeout))
-                .http_status_as_error(false)
-                .build()
+            let config = req.config().http_status_as_error(false);
+            match timeout {
+                RequestTimeout::Standard(timeout) => config.timeout_global(Some(timeout)),
+                RequestTimeout::SessionReply => config
+                    .timeout_global(Some(SESSION_REPLY_TIMEOUT))
+                    .timeout_recv_response(None),
+            }
+            .build()
         }};
     }
     let mut resp = match (method, body) {
@@ -476,7 +495,7 @@ fn account_response(
         status,
         code: text("code").unwrap_or_default(),
         message: text("error").unwrap_or_else(|| match status {
-            404 => "Arctic accounts aren't available on this server yet.".into(),
+            404 => ACCOUNTS_UNAVAILABLE.into(),
             _ => format!("The Arctic server returned {status}."),
         }),
         email: text("email"),
@@ -603,7 +622,7 @@ impl AccountSession<'_> {
             &format!("{}{path}", self.base),
             Some(&self.token),
             body,
-            self.generation.remaining()?,
+            RequestTimeout::Standard(self.generation.remaining()?),
         )?;
         bearer_response(self.dirs, self.base, &self.token, result)
     }
@@ -617,6 +636,53 @@ fn device_name() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "Arctic Launcher".into())
+}
+
+fn device_id(dirs: &DataDirs) -> io::Result<uuid::Uuid> {
+    let path = dirs.root().join("arctic-device-id");
+    let read = || {
+        std::fs::read_to_string(&path)?
+            .trim()
+            .parse::<uuid::Uuid>()
+            .ok()
+            .filter(|id| id.get_version() == Some(uuid::Version::Random))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid Arctic device ID"))
+    };
+    match read() {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        result => return result,
+    }
+    std::fs::create_dir_all(dirs.root())?;
+    let id = uuid::Uuid::new_v4();
+    let mut file = tempfile::NamedTempFile::new_in(dirs.root())?;
+    writeln!(file, "{id}")?;
+    file.as_file().sync_all()?;
+    match file.persist_noclobber(&path) {
+        Ok(_) => Ok(id),
+        // Another launcher process may have initialized the file first.
+        Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => read(),
+        Err(e) => Err(e.error),
+    }
+}
+
+fn session_request(
+    dirs: &DataDirs,
+    base: &str,
+    endpoint: &str,
+    mut body: Value,
+) -> Result<std::result::Result<(u16, Value), Refusal>> {
+    body["device"] = json!(device_name());
+    // The server accepts requests from launchers with an unwritable data directory too.
+    if let Ok(id) = device_id(dirs) {
+        body["device_id"] = json!(id);
+    }
+    request_with_timeout(
+        "POST",
+        &format!("{base}/v1/account/{endpoint}"),
+        None,
+        Some(body),
+        RequestTimeout::SessionReply,
+    )
 }
 
 /// A successful sign-in waiting for the caller to accept it on the current profile.
@@ -639,6 +705,17 @@ impl SignedIn {
             base: base.to_owned(),
             info,
         })
+    }
+
+    /// Revoke a reply the launcher discarded, without changing the local session.
+    pub fn revoke(self) {
+        let token = self.token.reveal();
+        let _ = request(
+            "POST",
+            &format!("{}/v1/account/logout", self.base),
+            Some(&token),
+            None,
+        );
     }
 
     /// Save this session. Returns false if the token is usable only for this run.
@@ -676,7 +753,6 @@ fn registration_body(
         "login": login.trim(),
         "password": password,
         "email": email.map(str::trim).filter(|e| !e.is_empty()),
-        "device": device_name(),
     });
     if let Some(code) = owner_code.map(str::trim).filter(|code| !code.is_empty()) {
         body["owner_code"] = json!(code);
@@ -692,17 +768,18 @@ fn account_info(value: Value) -> Result<AccountInfo> {
 }
 
 pub fn register(
+    dirs: &DataDirs,
     base: &str,
     login: &str,
     password: &str,
     email: Option<&str>,
     owner_code: Option<&str>,
 ) -> Result<SignedIn> {
-    match request(
-        "POST",
-        &format!("{base}/v1/account/register"),
-        None,
-        Some(registration_body(login, password, email, owner_code)),
+    match session_request(
+        dirs,
+        base,
+        "register",
+        registration_body(login, password, email, owner_code),
     )? {
         Ok((_, answer)) => SignedIn::from_reply(base, answer),
         Err(r) => Err(refused(r)),
@@ -720,6 +797,7 @@ pub enum SignIn {
 }
 
 pub fn sign_in(
+    dirs: &DataDirs,
     base: &str,
     login: &str,
     password: &str,
@@ -731,14 +809,8 @@ pub fn sign_in(
         "password": password,
         "totp": totp,
         "email_code": email_code,
-        "device": device_name(),
     });
-    match request(
-        "POST",
-        &format!("{base}/v1/account/login"),
-        None,
-        Some(body),
-    )? {
+    match session_request(dirs, base, "login", body)? {
         Ok((_, answer)) => SignedIn::from_reply(base, answer)
             .map(Box::new)
             .map(SignIn::Done),
@@ -766,19 +838,19 @@ pub fn reset_start(base: &str, login: &str) -> Result<()> {
 }
 
 /// Set a new password with a mailed code (or one a moderator gave after a manual check).
-pub fn reset_finish(base: &str, login: &str, code: &str, password: &str) -> Result<SignedIn> {
+pub fn reset_finish(
+    dirs: &DataDirs,
+    base: &str,
+    login: &str,
+    code: &str,
+    password: &str,
+) -> Result<SignedIn> {
     let body = json!({
         "login": login.trim(),
         "code": code.trim(),
         "password": password,
-        "device": device_name(),
     });
-    match request(
-        "POST",
-        &format!("{base}/v1/account/reset/finish"),
-        None,
-        Some(body),
-    )? {
+    match session_request(dirs, base, "reset/finish", body)? {
         Ok((_, answer)) => SignedIn::from_reply(base, answer),
         Err(r) => Err(Error::Other(r.message)),
     }
@@ -905,6 +977,15 @@ impl AccountSession<'_> {
         let body = json!({ "code": code.trim() });
         self.request("POST", "/v1/account/email/verify", Some(body))
             .map(drop)
+    }
+
+    /// Request a fresh code for the pending recovery address. Older servers return false.
+    pub fn resend_email(&self) -> Result<bool> {
+        match self.response("POST", "/v1/account/email/resend", Some(json!({})))? {
+            Ok(_) => Ok(true),
+            Err(r) if r.status == 404 && r.message == ACCOUNTS_UNAVAILABLE => Ok(false),
+            Err(r) => Err(refused(r)),
+        }
     }
 
     pub fn remove_email(&self, password: &str) -> Result<()> {
@@ -1491,7 +1572,7 @@ impl SyncSession {
             &format!("{base}/v1/sync/{kind}"),
             Some(&self.token),
             body,
-            generation.remaining()?,
+            RequestTimeout::Standard(generation.remaining()?),
         );
         generation.check()?;
         bearer_response(dirs, base, &self.token, result?)
@@ -2007,6 +2088,21 @@ mod tests {
             mods: Vec::new(),
             sync_device: None,
         }
+    }
+
+    #[test]
+    fn session_device_id_is_shared_by_profiles_and_local_to_the_data_root() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher-a");
+        let dirs = DataDirs::new(&root);
+        let id = device_id(&dirs.with_profile("first")).unwrap();
+        assert_eq!(id.get_version(), Some(uuid::Version::Random));
+        assert_eq!(id, device_id(&dirs.with_profile("second")).unwrap());
+        assert_eq!(id, device_id(&DataDirs::new(root)).unwrap());
+        assert_ne!(
+            id,
+            device_id(&DataDirs::new(temp.path().join("launcher-b"))).unwrap()
+        );
     }
 
     #[test]
