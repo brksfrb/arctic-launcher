@@ -17,7 +17,6 @@ import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 
 import com.arcticlauncher.client.Platform;
-import com.arcticlauncher.client.feature.ScreenshotFiles;
 import com.arcticlauncher.client.looks.Http;
 import com.arcticlauncher.client.looks.Looks;
 import com.arcticlauncher.client.notice.Notices;
@@ -767,7 +766,7 @@ public final class Social {
 		if (System.getProperty("arctic.selftest") != null) {
 			return;
 		}
-		File dir = screenshotsDir();
+		File dir = new File(platform.configDir().getParentFile(), "screenshots");
 		// Nothing was added since the last look: nothing to list.
 		long changed = dir.lastModified();
 		if (changed == screenshotsDirSeen) {
@@ -779,12 +778,9 @@ public final class Social {
 			return;
 		}
 		File newest = null;
-		boolean fromGame = false;
 		for (File f : files) {
-			boolean gameCapture = ScreenshotFiles.takeGameOrigin(f);
 			if (f.lastModified() > screenshotsSeen && (newest == null || f.lastModified() > newest.lastModified())) {
 				newest = f;
-				fromGame = gameCapture;
 			}
 		}
 		if (newest == null) {
@@ -815,15 +811,14 @@ public final class Social {
 			if (com.arcticlauncher.client.ArcticClient.config().copyScreenshots && copier != null) {
 				// The pop-up is up at once; its button says "Copying" until the picture really is
 				// on the clipboard, then "Copied" (or "Copy" to try again).
-				Notices.post(Lang.t("social.screenshot_saved"), shot.getName(), "look:" + hash, thumb.getWidth(), thumb.getHeight(), Lang.t("social.copying"), null, fromGame); // i18n-ignore: a texture id
+				Notices.post(Lang.t("social.screenshot_saved"), shot.getName(), "look:" + hash, thumb.getWidth(), thumb.getHeight(), Lang.t("social.copying"), null); // i18n-ignore: a texture id
 				copier.copy(shot, ok -> Notices.relabel(Lang.t("social.copying"), ok ? Lang.t("social.copied") : Lang.t("social.failed")));
 			} else {
 				Notices.post(Lang.t("social.screenshot_saved"), shot.getName(), "look:" + hash, thumb.getWidth(), thumb.getHeight(), Lang.t("social.copy"), // i18n-ignore: a texture id
-						copier == null ? null : () -> copier.copy(shot, ok -> Notices.relabel(Lang.t("social.copy"), ok ? Lang.t("social.copied") : Lang.t("social.failed"))),
-						fromGame);
+						copier == null ? null : () -> copier.copy(shot, ok -> Notices.relabel(Lang.t("social.copy"), ok ? Lang.t("social.copied") : Lang.t("social.failed"))));
 			}
 		} catch (Exception e) {
-			Notices.post(Lang.t("social.screenshot_saved"), newest.getName(), null, 0, 0, null, null, fromGame);
+			Notices.post(Lang.t("social.screenshot_saved"), newest.getName());
 		}
 	}
 

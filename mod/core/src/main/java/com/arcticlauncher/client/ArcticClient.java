@@ -28,9 +28,6 @@ public final class ArcticClient {
 	}
 
 	private static Platform platform;
-	private static volatile Thread gameThread;
-	/** Background notice producers use the context published by the client tick. */
-	private static volatile boolean gameContext;
 	private static ClientConfig config;
 	private static Hud hud;
 	private static Looks looks;
@@ -69,7 +66,6 @@ public final class ArcticClient {
 		trustWorker.setDaemon(true);
 		trustWorker.start();
 		platform = p;
-		gameThread = Thread.currentThread();
 		timing.step("diagnostics + trust worker"); // i18n-ignore: startup log label
 		FreezeWatchdog.logTo(new java.util.function.Consumer<String>() {
 			public void accept(String line) {
@@ -177,15 +173,6 @@ public final class ArcticClient {
 		return platform;
 	}
 
-	/** Whether the game or a replay is active. */
-	public static boolean inGame() {
-		return Thread.currentThread() == gameThread ? inGameNow() : gameContext;
-	}
-
-	private static boolean inGameNow() {
-		return com.arcticlauncher.client.replay.Replays.watching() || (platform != null && platform.inWorld());
-	}
-
 	/** Your launcher's skin library, to pick a skin in game. */
 	public static com.arcticlauncher.client.looks.LauncherSkins launcherSkins() {
 		return launcherSkins;
@@ -269,7 +256,7 @@ public final class ArcticClient {
 			com.arcticlauncher.client.replay.ReplayHud.render(g, style(), replay, platform.hudHidden());
 			if (replay.exporting() == null) {
 				// Pop-ups would end up in the video.
-				Notices.render(g, style());
+				com.arcticlauncher.client.notice.Notices.render(g, style());
 			}
 			return;
 		}
@@ -296,7 +283,7 @@ public final class ArcticClient {
 				drawVoice(g);
 				PICKUPS.render(g, style());
 			}
-			Notices.render(g, style());
+			com.arcticlauncher.client.notice.Notices.render(g, style());
 		}
 	}
 
@@ -470,12 +457,8 @@ public final class ArcticClient {
 		if (platform != null) com.arcticlauncher.client.net.MeasuredPing.tick(platform);
 		com.arcticlauncher.client.feature.DynamicFps.tick(platform, screenOpen);
 		com.arcticlauncher.client.replay.Replays.tick(screenOpen);
-		gameContext = inGameNow();
 		// F1 can skip the HUD render hook, including while a screen is open.
-		com.arcticlauncher.client.replay.ReplayViewer replay = com.arcticlauncher.client.replay.Replays.viewer();
-		if (replay == null || replay.exporting() == null) {
-			Notices.ageWhileHidden();
-		}
+		Notices.ageWhileHidden();
 		// Gameplay ticks are skipped outside a world and while watching a replay.
 		if (features != null && (!platform.inWorld() || com.arcticlauncher.client.replay.Replays.watching())) {
 			features.stopZoom();
