@@ -15,6 +15,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -100,34 +101,39 @@ class SnaplookTest {
 	}
 
 	@ParameterizedTest
-	@EnumSource(TickOrder.class)
-	void backToggleRestoresTheViewFromBeforeVanillaCyclesPerspective(TickOrder order) {
+	@CsvSource({"FABRIC, false", "FABRIC, true", "LEGACY, false", "LEGACY, true"})
+	void toggleRestoresTheViewFromBeforeVanillaCyclesPerspective(TickOrder order, boolean back) {
 		config.snaplookMode = ClientConfig.SNAPLOOK_TOGGLE;
+		String toggleKey = back ? BACK : MAIN;
 		for (int originalPerspective = 0; originalPerspective < 3; originalPerspective++) {
 			perspective = originalPerspective;
-			keys.add(BACK);
+			keys.add(toggleKey);
 			tickWithVanillaPerspectiveChange(order);
 			assertEquals(1, perspective);
-			key(BACK, false);
+			assertEquals(!back, features.freelook());
+			key(toggleKey, false);
 			tickWithVanillaPerspectiveChange(order);
 			assertEquals(1, perspective);
-			assertFalse(features.freelook());
-			keys.add(BACK);
+			assertEquals(!back, features.freelook());
+			keys.add(toggleKey);
 			tickWithVanillaPerspectiveChange(order);
 			assertEquals(originalPerspective, perspective);
-			key(BACK, false);
+			assertFalse(features.freelook());
+			key(toggleKey, false);
 		}
 	}
 
-	@Test
-	void defaultFrontHoldStillLetsVanillaCyclePerspective() {
+	@ParameterizedTest
+	@EnumSource(TickOrder.class)
+	void defaultFrontHoldStillLetsVanillaCyclePerspective(TickOrder order) {
+		config.snaplookBackKey = "key.keyboard.unknown";
 		perspective = 0;
 		keys.add(MAIN);
-		tickWithVanillaPerspectiveChange(TickOrder.FABRIC);
-		assertEquals(2, perspective);
+		tickWithVanillaPerspectiveChange(order);
+		assertEquals(order == TickOrder.FABRIC ? 2 : 1, perspective);
 		assertTrue(features.freelook());
 		key(MAIN, false);
-		assertEquals(0, perspective);
+		assertEquals(order == TickOrder.FABRIC ? 0 : 1, perspective);
 	}
 
 	@ParameterizedTest
@@ -201,6 +207,47 @@ class SnaplookTest {
 		emotePlaying = false;
 		tick(false);
 		assertEquals(2, perspective);
+	}
+
+	@Test
+	void emoteKeepsThirdPersonAfterBackHandsOffToFrontHold() {
+		perspective = 0;
+		emotePlaying = true;
+		tick(false);
+		assertEquals(1, perspective);
+
+		keys.add(MAIN);
+		key(BACK, true);
+		assertFalse(features.freelook());
+		assertEquals(1, perspective);
+		key(BACK, false);
+		assertTrue(features.freelook());
+		assertEquals(1, perspective);
+		key(MAIN, false);
+		assertFalse(features.freelook());
+		assertEquals(1, perspective);
+
+		emotePlaying = false;
+		tick(false);
+		assertEquals(0, perspective);
+	}
+
+	@Test
+	void freelookRestoresFirstPersonAfterTakingOverFromFrontHold() {
+		perspective = 0;
+		keys.add(MAIN);
+		key(BACK, true);
+		key(BACK, false);
+		assertTrue(features.freelook());
+
+		features.simulate(false, true);
+		key(MAIN, false);
+		assertTrue(features.turn(10, 10));
+		assertEquals(1, perspective);
+
+		features.simulate(false, false);
+		tick(false);
+		assertEquals(0, perspective);
 	}
 
 	@ParameterizedTest

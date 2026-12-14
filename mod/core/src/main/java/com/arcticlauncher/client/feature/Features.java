@@ -39,7 +39,7 @@ public final class Features {
 	private boolean zoomSmoothApplied;
 	private long lastFrame;
 
-	private enum CameraView { SNAP_FRONT, SNAP_BACK, FREELOOK, EMOTE }
+	private enum CameraView { SNAP_FRONT_DEFAULT, SNAP_FRONT_HOLD, SNAP_FRONT_TOGGLE, SNAP_BACK, FREELOOK, EMOTE }
 
 	private boolean freelook;
 	private CameraView snapView;
@@ -118,18 +118,18 @@ public final class Features {
 		boolean wasFreelook = freelook;
 		boolean wasEmoteView = emoteView;
 		CameraView previousSnap = snapView;
-		boolean wasToggleSnap = snapMode == ClientConfig.SNAPLOOK_TOGGLE && snapView != null;
 		if (wantLook != freelook) {
 			setFreelook(wantLook);
 		}
 		tickSnaplook(inGame && platform.freelookWorks() && !freelook && config.snaplookEnabled);
 		emoteView(screenOpen);
-		// Apply Back transitions after vanilla handles F5 on either loader.
-		if (cameraView != CameraView.SNAP_BACK && snapView != CameraView.SNAP_BACK) {
-			if (wasToggleSnap || (snapMode == ClientConfig.SNAPLOOK_TOGGLE && snapView != null)) {
-				updateCamera();
+		CameraView view = activeCameraView();
+		// Locked views start, update and end after vanilla handles F5 on both loaders.
+		if (!locksPerspective(cameraView) && !locksPerspective(view)) {
+			if (cameraView == CameraView.SNAP_FRONT_HOLD || view == CameraView.SNAP_FRONT_HOLD) {
+				updateCamera(view);
 			} else {
-				// These three features have always saved and restored the view in this order.
+				// Preserve the original transitions for default Front Hold, Freelook and emotes.
 				if (freelook != wasFreelook) {
 					if (freelook && wasEmoteView) {
 						platform.setThirdPerson(false);
@@ -143,7 +143,7 @@ public final class Features {
 				if (emoteView != wasEmoteView) {
 					platform.setThirdPerson(emoteView);
 				}
-				cameraView = activeCameraView();
+				cameraView = view;
 			}
 		}
 		boolean fullbrightDown = inGame && down(config.fullbrightKey);
@@ -208,7 +208,11 @@ public final class Features {
 			return;
 		}
 
-		CameraView selected = snapSelectedView == ClientConfig.SNAPLOOK_BACK ? CameraView.SNAP_BACK : CameraView.SNAP_FRONT;
+		CameraView selected = CameraView.SNAP_BACK;
+		if (snapSelectedView != ClientConfig.SNAPLOOK_BACK) {
+			selected = snapMode == ClientConfig.SNAPLOOK_TOGGLE ? CameraView.SNAP_FRONT_TOGGLE
+					: UNBOUND.equals(config.snaplookBackKey) ? CameraView.SNAP_FRONT_DEFAULT : CameraView.SNAP_FRONT_HOLD;
+		}
 		if (snapMode != ClientConfig.SNAPLOOK_TOGGLE) {
 			snapView = backDown ? CameraView.SNAP_BACK : mainDown ? selected : null;
 		} else if (mainPressed || backPressed) {
@@ -227,14 +231,22 @@ public final class Features {
 		return emoteView ? CameraView.EMOTE : null;
 	}
 
-	private void updateCamera() {
-		CameraView view = activeCameraView();
-		// A handoff reapplies third person, and Back corrects any vanilla perspective changes while active.
-		if (view != cameraView || view == CameraView.SNAP_BACK) {
+	private static boolean locksPerspective(CameraView view) {
+		return view == CameraView.SNAP_BACK || view == CameraView.SNAP_FRONT_TOGGLE;
+	}
+
+	private static boolean frontSnaplook(CameraView view) {
+		return view == CameraView.SNAP_FRONT_DEFAULT || view == CameraView.SNAP_FRONT_HOLD
+				|| view == CameraView.SNAP_FRONT_TOGGLE;
+	}
+
+	private void updateCamera(CameraView view) {
+		// Keep the original perspective until the last feature using third person releases it.
+		if (view != cameraView || locksPerspective(view)) {
 			if (view == null) {
 				platform.setThirdPerson(false);
 			} else {
-				int restoreView = view == CameraView.SNAP_BACK ? perspectiveAtTickStart : platform.cameraPerspective();
+				int restoreView = locksPerspective(view) ? perspectiveAtTickStart : platform.cameraPerspective();
 				platform.holdThirdPerson(restoreView);
 			}
 			cameraView = view;
@@ -246,22 +258,23 @@ public final class Features {
 		perspectiveAtTickStart = platform.cameraPerspective();
 	}
 
-	/** Finalize Back after vanilla input, or release Snaplook if gameplay ticks have stopped. */
+	/** Finalize locked views after vanilla input, or release Snaplook if gameplay ticks have stopped. */
 	public void finishCameraTick(boolean gameplay) {
 		if (!gameplay) {
-			if (cameraView == CameraView.SNAP_FRONT && snapView == CameraView.SNAP_FRONT
-					&& snapMode != ClientConfig.SNAPLOOK_TOGGLE && UNBOUND.equals(config.snaplookBackKey)) {
+			if (cameraView == CameraView.SNAP_FRONT_DEFAULT && snapView == CameraView.SNAP_FRONT_DEFAULT) {
 				return; // Front Hold at its defaults follows the gameplay tick's lifetime.
 			}
 			tickSnaplook(false);
-			if (cameraView == CameraView.SNAP_FRONT || cameraView == CameraView.SNAP_BACK) {
+			if (frontSnaplook(cameraView) || cameraView == CameraView.SNAP_BACK) {
 				// No gameplay tick is running to update the cached emote state.
 				emoteView = false;
-				platform.setThirdPerson(false);
-				cameraView = null;
+				updateCamera(null);
 			}
-		} else if (cameraView == CameraView.SNAP_BACK || snapView == CameraView.SNAP_BACK) {
-			updateCamera();
+		} else {
+			CameraView view = activeCameraView();
+			if (locksPerspective(cameraView) || locksPerspective(view)) {
+				updateCamera(view);
+			}
 		}
 	}
 
@@ -469,7 +482,7 @@ public final class Features {
 	// ---- Freelook --------------------------------------------------------------
 
 	public boolean freelook() {
-		return freelook || snapView == CameraView.SNAP_FRONT;
+		return freelook || frontSnaplook(snapView);
 	}
 
 	/** Mouse movement while freelooking turns the camera, not the player. */
@@ -489,12 +502,12 @@ public final class Features {
 	}
 
 	public float lookYaw() {
-		double[] p = snapView == CameraView.SNAP_FRONT ? platform.position() : null;
+		double[] p = frontSnaplook(snapView) ? platform.position() : null;
 		return p != null ? (float) p[3] + 180f : lookYaw;
 	}
 
 	public float lookPitch() {
-		double[] p = snapView == CameraView.SNAP_FRONT ? platform.position() : null;
+		double[] p = frontSnaplook(snapView) ? platform.position() : null;
 		return p != null ? -(float) p[4] : lookPitch;
 	}
 
