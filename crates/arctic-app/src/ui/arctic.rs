@@ -365,7 +365,8 @@ pub struct ArcticUi {
     pub error: Option<String>,
     auth_request: Option<Request>,
     resend_request: Option<Request>,
-    resend_at: Option<Instant>,
+    email_resend_at: Option<Instant>,
+    reset_resend_at: Option<Instant>,
     pub login: String,
     pub password: String,
     pub password2: String,
@@ -469,15 +470,19 @@ impl ArcticUi {
             && self.info.is_none()
     }
 
-    fn resend_link(&self, ui: &mut egui::Ui) -> bool {
-        let cooldown = self.resend_at.map_or(Duration::ZERO, |at| {
+    fn resend_ready(&self, ui: &egui::Ui, resend_at: Option<Instant>) -> bool {
+        let cooldown = resend_at.map_or(Duration::ZERO, |at| {
             at.saturating_duration_since(Instant::now())
         });
         if !cooldown.is_zero() {
             ui.ctx().request_repaint_after(cooldown);
         }
+        self.resend_request.is_none() && cooldown.is_zero()
+    }
+
+    fn resend_link(&self, ui: &mut egui::Ui, resend_at: Option<Instant>) -> bool {
         ui.add_enabled(
-            !self.busy && self.resend_request.is_none() && cooldown.is_zero(),
+            !self.busy && self.resend_ready(ui, resend_at),
             egui::Link::new(t!("accounts.resend_code")),
         )
         .clicked()
@@ -1268,11 +1273,13 @@ impl ArcticApp {
     fn arctic_resend_code(&mut self, reset_login: Option<String>) {
         let request = Request::start();
         self.arctic.resend_request = Some(request);
-        self.arctic.resend_at = Some(Instant::now() + RESEND_COOLDOWN);
+        let resend_at = Some(Instant::now() + RESEND_COOLDOWN);
         self.arctic.error = None;
         if let Some(login) = reset_login {
+            self.arctic.reset_resend_at = resend_at;
             self.tasks.arctic_reset_start(request, login);
         } else {
+            self.arctic.email_resend_at = resend_at;
             self.tasks.arctic_resend_email(request);
         }
     }
@@ -1415,11 +1422,11 @@ impl ArcticApp {
                 ui.add_enabled_ui(!busy, |ui| {
                     field(ui, &mut a.login, t!("accounts.username"), false, 24);
                 });
-                !a.login.trim().is_empty()
+                !a.login.trim().is_empty() && a.resend_ready(ui, a.reset_resend_at)
             }
             ArcticStep::ResetCode => {
                 ui.label(RichText::new(t!("accounts.reset_code_explained")).color(p.muted));
-                resend = a.resend_link(ui);
+                resend = a.resend_link(ui, a.reset_resend_at);
                 ui.add_space(6.0);
                 field(ui, &mut a.code, t!("accounts.code"), false, 8);
                 ui.add_space(6.0);
@@ -1530,16 +1537,21 @@ impl ArcticApp {
             }
             ArcticStep::Create => {
                 let email = Some(a.email.trim().to_owned()).filter(|e| !e.is_empty());
-                self.tasks.arctic_register(
+                let has_email = email.is_some();
+                let started = self.tasks.arctic_register(
                     request,
                     a.login.clone(),
                     a.password.clone(),
                     email,
                     a.owner_code.clone(),
-                )
+                );
+                if started && has_email {
+                    a.email_resend_at = Some(Instant::now() + RESEND_COOLDOWN);
+                }
+                started
             }
             ArcticStep::ResetAsk => {
-                a.resend_at = Some(Instant::now() + RESEND_COOLDOWN);
+                a.reset_resend_at = Some(Instant::now() + RESEND_COOLDOWN);
                 self.tasks.arctic_reset_start(request, a.login.clone());
                 true
             }
@@ -1892,7 +1904,7 @@ impl ArcticApp {
                         ui.label(
                             RichText::new(t!("accounts.enter_the_code_we_mailed")).color(p.muted),
                         );
-                        resend = a.resend_link(ui);
+                        resend = a.resend_link(ui, a.email_resend_at);
                         ui.add_space(6.0);
                         field(ui, &mut a.code, "123456", false, 8);
                         a.code.trim().len() >= 6
@@ -2024,6 +2036,9 @@ impl ArcticApp {
         if resend {
             self.arctic_resend_code(None);
         } else if let Some(change) = submit {
+            if matches!(change, AccountChange::Email { .. }) {
+                self.arctic.email_resend_at = Some(Instant::now() + RESEND_COOLDOWN);
+            }
             self.arctic.busy = true;
             self.arctic.error = None;
             self.tasks.arctic_change(change);
