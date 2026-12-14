@@ -460,6 +460,7 @@ public final class ArcticClient {
 		// Gameplay ticks are skipped outside a world and while watching a replay.
 		if (features != null && (!platform.inWorld() || com.arcticlauncher.client.replay.Replays.watching())) {
 			features.stopZoom();
+			features.stopCamera();
 		}
 		com.arcticlauncher.client.servers.DisconnectedPage.tick(platform);
 		PLAYTIME.tick(platform);

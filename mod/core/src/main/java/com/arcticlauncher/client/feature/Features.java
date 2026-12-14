@@ -6,7 +6,7 @@ import com.arcticlauncher.client.config.ClientConfig;
 
 import com.arcticlauncher.client.Lang;
 /**
- * Zoom (hold), Freelook (hold) and Fullbright (toggle). Adapters ask this
+ * Zoom, Freelook, Snaplook and Fullbright. Adapters ask this
  * for the FOV factor, gamma and camera angles; keys are polled each tick.
  */
 public final class Features {
@@ -36,11 +36,19 @@ public final class Features {
 	private boolean zoomSmoothApplied;
 	private long lastFrame;
 
+	private enum SnapView { FRONT, BACK }
+
 	private boolean freelook;
-	/** Snaplook: held, the camera swings round to face you in third person (the player doesn't turn). */
-	private boolean snap;
+	private SnapView snapView;
+	private boolean snapKeyWasDown;
+	private boolean snapBackKeyWasDown;
+	private boolean snapWaitForRelease;
+	private int snapMode;
+	private int snapSelectedView;
 	/** The camera is in third person for your emote (see {@link #emoteView}). */
 	private boolean emoteView;
+	/** A feature has temporarily switched the camera to third person. */
+	private boolean thirdPerson;
 	/** The server we last said bans Freelook (said once per server). */
 	private String toldFreelookBanned;
 	private float lookYaw;
@@ -64,6 +72,8 @@ public final class Features {
 		this.config = config;
 		this.factor = defaultFactor(config.zoomLevel);
 		this.shownFactor = factor;
+		this.snapMode = config.snaplookMode;
+		this.snapSelectedView = config.snaplookView;
 		combat.onHit(() -> combatFx.hit(config, platform));
 	}
 
@@ -100,12 +110,9 @@ public final class Features {
 		if (wantLook != freelook) {
 			setFreelook(wantLook);
 		}
-		boolean wantSnap = inGame && platform.freelookWorks() && !freelook && config.snaplookEnabled && down(config.snaplookKey);
-		if (wantSnap != snap) {
-			snap = wantSnap;
-			platform.setThirdPerson(snap);
-		}
+		tickSnaplook(inGame && platform.freelookWorks() && !freelook && config.snaplookEnabled);
 		emoteView(screenOpen);
+		updateCamera();
 		boolean fullbrightDown = inGame && down(config.fullbrightKey);
 		if (fullbrightDown && !fullbrightKeyWasDown) {
 			config.fullbright = !config.fullbright;
@@ -141,6 +148,57 @@ public final class Features {
 		return key != null && !UNBOUND.equals(key) && platform.isKeyDown(key);
 	}
 
+	private void tickSnaplook(boolean available) {
+		// Track physical keys while blocked so a press in a menu or during Freelook cannot toggle Snaplook later.
+		boolean mainDown = down(config.snaplookKey);
+		boolean backDown = down(config.snaplookBackKey);
+		boolean mainPressed = mainDown && !snapKeyWasDown;
+		boolean backPressed = backDown && !snapBackKeyWasDown;
+		snapKeyWasDown = mainDown;
+		snapBackKeyWasDown = backDown;
+
+		if (snapMode != config.snaplookMode || snapSelectedView != config.snaplookView) {
+			snapMode = config.snaplookMode;
+			snapSelectedView = config.snaplookView;
+			if (snapView != null) {
+				snapView = null;
+				snapWaitForRelease = mainDown || backDown;
+			}
+		}
+		if (!mainDown && !backDown) {
+			snapWaitForRelease = false;
+		}
+		if (!available || snapWaitForRelease) {
+			snapView = null;
+			return;
+		}
+
+		SnapView selected = snapSelectedView == ClientConfig.SNAPLOOK_BACK ? SnapView.BACK : SnapView.FRONT;
+		if (snapMode != ClientConfig.SNAPLOOK_TOGGLE) {
+			snapView = backDown ? SnapView.BACK : mainDown ? selected : null;
+		} else if (mainPressed || backPressed) {
+			SnapView pressed = backPressed ? SnapView.BACK : selected;
+			snapView = snapView == pressed ? null : pressed;
+		}
+	}
+
+	/** Each feature hands off the same temporary view without recapturing the previous perspective. */
+	private void updateCamera() {
+		boolean on = freelook || snapView != null || emoteView;
+		if (on != thirdPerson) {
+			platform.setThirdPerson(on);
+			thirdPerson = on;
+		}
+	}
+
+	/** End the temporary camera when gameplay ticks stop. */
+	public void stopCamera() {
+		freelook = false;
+		tickSnaplook(false);
+		emoteView = false;
+		updateCamera();
+	}
+
 	/**
 	 * Third person while your own emote plays (once no screen is up, so the
 	 * wheel's preview doesn't move the camera), and back when it ends.
@@ -149,10 +207,8 @@ public final class Features {
 		boolean playing = config.emoteThirdPerson && platform.hasFeatures() && ownEmotePlaying();
 		if (playing && !emoteView && !screenOpen && !freelook) {
 			emoteView = true;
-			platform.setThirdPerson(true);
 		} else if (!playing && emoteView) {
 			emoteView = false;
-			platform.setThirdPerson(false);
 		}
 	}
 
@@ -169,14 +225,12 @@ public final class Features {
 		if (on && emoteView) {
 			// Freelook takes the camera over; the emote's view ends here.
 			emoteView = false;
-			platform.setThirdPerson(false);
 		}
 		freelook = on;
 		if (on) {
 			lookYaw = (float) p[3];
 			lookPitch = (float) p[4];
 		}
-		platform.setThirdPerson(on);
 	}
 
 	/** For the self-test: act as if the Zoom/Freelook keys were held. */
@@ -349,7 +403,7 @@ public final class Features {
 	// ---- Freelook --------------------------------------------------------------
 
 	public boolean freelook() {
-		return freelook || snap;
+		return freelook || snapView == SnapView.FRONT;
 	}
 
 	/** Mouse movement while freelooking turns the camera, not the player. */
@@ -369,12 +423,12 @@ public final class Features {
 	}
 
 	public float lookYaw() {
-		double[] p = snap && !freelook ? platform.position() : null;
+		double[] p = snapView == SnapView.FRONT ? platform.position() : null;
 		return p != null ? (float) p[3] + 180f : lookYaw;
 	}
 
 	public float lookPitch() {
-		double[] p = snap && !freelook ? platform.position() : null;
+		double[] p = snapView == SnapView.FRONT ? platform.position() : null;
 		return p != null ? -(float) p[4] : lookPitch;
 	}
 
