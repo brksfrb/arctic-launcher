@@ -100,28 +100,13 @@ jobs:
         if: github.event_name == 'release'
         with:
           path: flatpak-output/site/
-      - name: Attach downloads and update release checksums
+      - name: Attach downloads
+        # Flatpak downloads have their own signing and checksum manifest.
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        shell: bash
-        run: |
-          gh release download "$TAG" --pattern SHA256SUMS.txt --pattern SHA256SUMS-unsigned.txt --dir current --clobber
-          # Reuse the bundle and ref hashes from packaging and include their manifest as an asset.
-          (cd flatpak-output/downloads && cat FLATPAK-SHA256SUMS.txt && sha256sum -- FLATPAK-SHA256SUMS.txt) > flatpak.sums
-          for sums in SHA256SUMS.txt SHA256SUMS-unsigned.txt; do
-            # Replace Flatpak entries on retry and keep the two Windows hash sets intact.
-            awk 'NR == FNR { updated[substr($0, 67)] = 1; print; next } !(substr($0, 67) in updated)' flatpak.sums "current/$sums" \
-              | LC_ALL=C sort -k2 > "$sums"
-          done
-          gh release upload "$TAG" flatpak-output/downloads/* SHA256SUMS.txt SHA256SUMS-unsigned.txt --clobber
-      - name: Verify release checksums
-        if: github.event_name == 'release'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: bash .github/scripts/verify-release-checksums.sh "$TAG"
+        run: gh release upload "$TAG" flatpak-output/downloads/* --clobber
     permissions:
       contents: write
 

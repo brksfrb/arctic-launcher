@@ -1,7 +1,9 @@
 name: Update Homebrew cask
 
 on:
-  # Run after sign-release.ps1 publishes the draft with signed Windows files and the Mac zip.
+  # After sign-release.ps1 publishes the release. Not on tag push: the
+  # Windows files are still unsigned then, and the Mac zip may not be
+  # attached yet (mac-assets can finish after publish).
   release:
     types: [published]
 
@@ -25,7 +27,7 @@ jobs:
             exit 0
           fi
           for i in $(seq 1 90); do
-            if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx 'arctic-launcher-macos.zip'; then
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx 'arctic-launcher-macos.zip'; then
               echo "Found arctic-launcher-macos.zip"
               break
             fi
