@@ -1040,7 +1040,12 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean hudHidden() {
-		return mc().options.hudHidden || mc().options.debugEnabled;
+		return guiHidden() || mc().options.debugEnabled;
+	}
+
+	@Override
+	public boolean guiHidden() {
+		return mc().options.hudHidden;
 	}
 
 	@Override
