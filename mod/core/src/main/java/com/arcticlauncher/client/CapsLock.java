@@ -27,6 +27,7 @@ public final class CapsLock {
 			return false;
 		}
 		if (KEY.equals(config.zoomKey) || KEY.equals(config.freelookKey) || KEY.equals(config.snaplookKey)
+				|| KEY.equals(config.snaplookBackKey)
 				|| KEY.equals(config.fullbrightKey) || KEY.equals(config.emoteKey) || KEY.equals(config.streamerKey)
 				|| KEY.equals(config.waypointKey) || KEY.equals(config.stopwatchKey) || KEY.equals(config.voiceKey)
 				|| KEY.equals(config.inventorySortKey) || KEY.equals(config.slotLockKey) || KEY.equals(config.shulkerPeekKey)

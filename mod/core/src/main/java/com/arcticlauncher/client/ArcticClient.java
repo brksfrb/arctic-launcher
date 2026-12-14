@@ -457,6 +457,8 @@ public final class ArcticClient {
 		if (platform != null) com.arcticlauncher.client.net.MeasuredPing.tick(platform);
 		com.arcticlauncher.client.feature.DynamicFps.tick(platform, screenOpen);
 		com.arcticlauncher.client.replay.Replays.tick(screenOpen);
+		// F1 can skip the HUD render hook, including while a screen is open.
+		Notices.ageWhileHidden();
 		// Gameplay ticks are skipped outside a world and while watching a replay.
 		if (features != null && (!platform.inWorld() || com.arcticlauncher.client.replay.Replays.watching())) {
 			features.stopZoom();
@@ -516,6 +518,20 @@ public final class ArcticClient {
 			com.arcticlauncher.client.servers.QuickJoin.tick(platform);
 			STOPWATCH.tick(!screenOpen && platform.isKeyDown(config.stopwatchKey));
 			LIGHT_OVERLAY.tick(platform, config, screenOpen);
+		}
+	}
+
+	/** Before vanilla has processed its perspective key. */
+	public static void beginCameraTick() {
+		if (features != null) {
+			features.beginCameraTick();
+		}
+	}
+
+	/** After vanilla has processed its perspective key. */
+	public static void finishCameraTick() {
+		if (features != null) {
+			features.finishCameraTick(platform.inWorld() && !com.arcticlauncher.client.replay.Replays.watching());
 		}
 	}
 
