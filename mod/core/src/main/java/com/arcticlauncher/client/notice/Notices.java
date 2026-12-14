@@ -3,8 +3,11 @@ package com.arcticlauncher.client.notice;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
+import com.arcticlauncher.client.replay.Replays;
 import com.arcticlauncher.client.style.Style;
 
 /**
@@ -34,6 +37,8 @@ public final class Notices {
 		final String image;
 		final int imageW;
 		final int imageH;
+		/** Keep following F1 if the world disappears during loading or disconnect. */
+		final boolean fromGame;
 		/** A button on the notice (clickable whenever the mouse is free), or null. */
 		String action;
 		Runnable onAction;
@@ -43,16 +48,21 @@ public final class Notices {
 		int[] card;
 		long shownAt;
 
-		Notice(String title, String body, String image, int imageW, int imageH) {
+		Notice(String title, String body, String image, int imageW, int imageH, boolean fromGame) {
 			this.title = title;
 			this.body = body;
 			this.image = image;
 			this.imageW = imageW;
 			this.imageH = imageH;
+			this.fromGame = fromGame;
 		}
 
 		long showMs() {
 			return action != null ? SHOW_ACTION_MS : SHOW_MS;
+		}
+
+		boolean expired(long now) {
+			return shownAt != 0 && now - shownAt >= showMs() + FADE_MS;
 		}
 
 		/** Start the way out now (no more than once). */
@@ -82,7 +92,7 @@ public final class Notices {
 
 	/** With a picture and a button ({@code action} labels it; {@code onAction} runs on click). */
 	public static synchronized void post(String title, String body, String image, int w, int h, String action, Runnable onAction) {
-		Notice n = new Notice(title, body == null ? "" : body, image, w, h);
+		Notice n = new Notice(title, body == null ? "" : body, image, w, h, inGame(ArcticClient.platform()));
 		n.action = action;
 		n.onAction = onAction;
 		QUEUE.add(n);
@@ -96,8 +106,18 @@ public final class Notices {
 	 * button runs it; anywhere else on a notice closes it. True if it hit one.
 	 */
 	public static synchronized boolean click(double mx, double my) {
-		for (int i = 0; i < QUEUE.size(); i++) {
-			Notice n = QUEUE.get(i);
+		if (hidden || QUEUE.isEmpty()) {
+			return false;
+		}
+		Platform platform = ArcticClient.platform();
+		boolean f1 = platform != null && platform.guiHidden();
+		boolean inGame = f1 && inGame(platform);
+		long now = System.currentTimeMillis();
+		for (Notice n : QUEUE) {
+			// Input can arrive after F1 changes and before the next tick or render.
+			if ((f1 && (inGame || n.fromGame)) || n.expired(now)) {
+				continue;
+			}
 			int[] b = n.button;
 			if (b != null && n.onAction != null && inside(b, mx, my)) {
 				Runnable run = n.onAction;
@@ -107,7 +127,7 @@ public final class Notices {
 			}
 			if (n.card != null && inside(n.card, mx, my)) {
 				// Closes the way a notice ends by itself: slides out and fades.
-				n.close(System.currentTimeMillis());
+				n.close(now);
 				return true;
 			}
 		}
@@ -116,6 +136,10 @@ public final class Notices {
 
 	private static boolean inside(int[] r, double mx, double my) {
 		return mx >= r[0] && mx < r[2] && my >= r[1] && my < r[3];
+	}
+
+	private static boolean inGame(Platform platform) {
+		return Replays.watching() || (platform != null && platform.inWorld());
 	}
 
 	/** Change a notice's button text after its click ("Copied"). */
@@ -128,43 +152,56 @@ public final class Notices {
 	}
 
 	public static synchronized void render(Gfx g, Style s) {
-		update(g, s, true);
+		update(g, s);
 	}
 
 	/** Advance display timers while the game HUD is hidden. */
 	public static synchronized void ageWhileHidden() {
-		update(null, null, false);
+		update(null, null);
 	}
 
-	private static void update(Gfx g, Style s, boolean visible) {
+	private static void update(Gfx g, Style s) {
 		if (hidden || QUEUE.isEmpty()) {
 			return;
 		}
+		Platform platform = ArcticClient.platform();
+		boolean f1 = platform != null && platform.guiHidden();
+		if (g == null && !f1) {
+			return;
+		}
+		boolean inGame = f1 && inGame(platform);
 		long now = System.currentTimeMillis();
-		com.arcticlauncher.client.Platform platform = com.arcticlauncher.client.ArcticClient.platform();
-		int y = MARGIN + (!visible || platform == null ? 0 : platform.toastsBottom());
+		int y = MARGIN + (g == null || inGame || platform == null ? 0 : platform.toastsBottom());
 		int shown = 0;
-		for (int i = 0; i < QUEUE.size() && shown < MAX_SHOWN; i++) {
+		for (int i = 0; i < QUEUE.size(); i++) {
 			Notice n = QUEUE.get(i);
-			if (n.shownAt == 0) {
-				n.shownAt = now;
+			boolean suppressed = f1 && (inGame || n.fromGame);
+			if (!suppressed && g == null) {
+				continue;
 			}
-			long age = now - n.shownAt;
-			long show = n.showMs();
-			if (age > show + FADE_MS) {
+			if (n.expired(now)) {
 				QUEUE.remove(i--);
 				continue;
 			}
-			if (visible) {
-				// In: slides in. Out (by itself or closed by a click): slides back out while fading.
-				float out = age > show ? (age - show) / (float) FADE_MS : 0f;
-				float alpha = 1f - out;
-				float slide = age > show ? 1f - out : Math.min(1f, age / 180f);
-				y += draw(g, s, n, y, alpha, slide) + GAP;
-			} else {
+			if (shown == MAX_SHOWN && !suppressed) {
 				n.card = null;
 				n.button = null;
+				continue;
 			}
+			if (n.shownAt == 0) {
+				n.shownAt = now;
+			}
+			if (suppressed) {
+				n.card = null;
+				n.button = null;
+				continue;
+			}
+			long age = now - n.shownAt;
+			long show = n.showMs();
+			// In: slides in. Out (by itself or closed by a click): slides back out while fading.
+			float out = age > show ? (age - show) / (float) FADE_MS : 0f;
+			float slide = age > show ? 1f - out : Math.min(1f, age / 180f);
+			y += draw(g, s, n, y, 1f - out, slide) + GAP;
 			shown++;
 		}
 	}
