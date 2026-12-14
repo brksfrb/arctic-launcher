@@ -3,6 +3,7 @@
 mod download;
 mod download_transport;
 pub mod offline;
+pub(crate) mod releases;
 mod resolver;
 
 pub use download::{Compressed, DownloadJob, download_all, set_gentle, sha1_file};
@@ -116,11 +117,7 @@ fn build_agent(proxy: Option<ureq::Proxy>) -> ureq::Agent {
 /// GET a URL and deserialize its JSON body.
 pub fn get_json<T: DeserializeOwned>(url: &str) -> Result<T> {
     let mut resp = agent().get(url).call().map_err(download::request_error)?;
-    resp.body_mut()
-        .with_config()
-        .limit(MAX_JSON_BYTES)
-        .read_json()
-        .map_err(download::request_error)
+    read_json(resp.body_mut()).map_err(download::request_error)
 }
 
 /// Try the official equivalent when a Java runtime document cannot be read.
@@ -171,9 +168,9 @@ pub(crate) fn get_with_deadline(
 pub(crate) fn read_json_any_status<T: DeserializeOwned>(
     resp: &mut ureq::http::Response<ureq::Body>,
 ) -> Result<T> {
-    Ok(resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_JSON_BYTES)
-        .read_json()?)
+    Ok(read_json(resp.body_mut())?)
+}
+
+fn read_json<T: DeserializeOwned>(body: &mut ureq::Body) -> std::result::Result<T, ureq::Error> {
+    body.with_config().limit(MAX_JSON_BYTES).read_json()
 }

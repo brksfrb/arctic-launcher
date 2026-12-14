@@ -154,10 +154,7 @@ fn pick(client: Client, releases: &[GhRelease]) -> Option<Release> {
 
 /// The newest release of `client`.
 pub fn latest(client: Client) -> Result<Release> {
-    let releases: Vec<GhRelease> = crate::net::get_json(&format!(
-        "https://api.github.com/repos/{}/releases?per_page=15",
-        client.repo()
-    ))?;
+    let releases = crate::net::releases::fetch(client.repo(), 15)?;
     pick(client, &releases)
         .ok_or_else(|| Error::Other(format!("{} has no release to download", client.name())))
 }
@@ -373,21 +370,23 @@ pub fn inject(_pid: u32, _dll: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::releases::tests::proxy_listing;
 
     fn listing() -> Vec<GhRelease> {
-        serde_json::from_str(
+        proxy_listing(
+            Client::Latite.repo(),
+            15,
             r#"[
               {"tag_name":"v2.7.0-rc1","published_at":"2026-05-01T10:00:00Z","prerelease":true,"draft":false,
                "assets":[{"name":"Latite.dll","browser_download_url":"https://example.invalid/rc.dll"}]},
               {"tag_name":"v2.6.2","published_at":"2026-03-04T12:30:00Z","prerelease":false,"draft":false,
                "assets":[{"name":"readme.txt","browser_download_url":"https://example.invalid/readme.txt"},
-                         {"name":"Latite.dll","browser_download_url":"https://example.invalid/Latite.dll",
+                         {"name":"Latite.dll","browser_download_url":"https://github.com/Imrglop/Latite-Releases/releases/download/v2.6.2/Latite.dll",
                           "digest":"sha256:ABCDEF"}]},
               {"tag_name":"v2.6.1","published_at":"2025-06-26T09:00:00Z","prerelease":false,"draft":false,
                "assets":[{"name":"Latite.dll","browser_download_url":"https://example.invalid/old.dll"}]}
             ]"#,
         )
-        .unwrap()
     }
 
     #[test]
@@ -395,17 +394,21 @@ mod tests {
         let release = pick(Client::Latite, &listing()).unwrap();
         assert_eq!(release.tag, "v2.6.2");
         assert_eq!(release.published, "2026-03-04");
-        assert_eq!(release.url, "https://example.invalid/Latite.dll");
+        assert_eq!(
+            release.url,
+            "https://github.com/Imrglop/Latite-Releases/releases/download/v2.6.2/Latite.dll"
+        );
         assert_eq!(release.sha256.as_deref(), Some("abcdef"));
     }
 
     #[test]
     fn flarial_takes_its_pre_releases() {
-        let releases: Vec<GhRelease> = serde_json::from_str(
+        let releases = proxy_listing(
+            Client::Flarial.repo(),
+            15,
             r#"[{"tag_name":"beta-5a80f3b","published_at":"2025-11-03T00:00:00Z","prerelease":true,"draft":false,
                  "assets":[{"name":"Flarial.dll","browser_download_url":"https://example.invalid/f.dll"}]}]"#,
-        )
-        .unwrap();
+        );
         assert_eq!(
             pick(Client::Flarial, &releases).unwrap().tag,
             "beta-5a80f3b"
