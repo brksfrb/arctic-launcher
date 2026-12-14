@@ -84,7 +84,7 @@ public final class Features {
 		combat.onHit(() -> combatFx.hit(config, platform));
 	}
 
-	/** 20 times a second while in a world, before the game ticks. */
+	/** 20 times a second during gameplay. */
 	public void tick(boolean screenOpen) {
 		if (platform.hasFeatures()) {
 			sprint.tick(config.toggleSprint, screenOpen);
@@ -119,7 +119,11 @@ public final class Features {
 		}
 		tickSnaplook(inGame && platform.freelookWorks() && !freelook && config.snaplookEnabled);
 		emoteView(screenOpen);
-		updateCamera();
+		// On Fabric, entering Back here saves the perspective before vanilla handles F5.
+		// Finish Back after vanilla, including restoration on the exit tick.
+		if (cameraView != CameraView.SNAP_BACK) {
+			updateCamera();
+		}
 		boolean fullbrightDown = inGame && down(config.fullbrightKey);
 		if (fullbrightDown && !fullbrightKeyWasDown) {
 			config.fullbright = !config.fullbright;
@@ -203,11 +207,17 @@ public final class Features {
 		}
 	}
 
-	/** End Snaplook when gameplay ticks stop. */
-	public void stopSnaplook() {
-		boolean active = snapView != null;
-		tickSnaplook(false);
-		if (active) {
+	/** Finalize Back after vanilla input, or release Snaplook if gameplay ticks have stopped. */
+	public void finishCameraTick(boolean gameplay) {
+		if (!gameplay) {
+			tickSnaplook(false);
+			if (cameraView == CameraView.SNAP_FRONT || cameraView == CameraView.SNAP_BACK) {
+				// No gameplay tick is running to update the cached emote state.
+				emoteView = false;
+				platform.setThirdPerson(false);
+				cameraView = null;
+			}
+		} else if (cameraView == CameraView.SNAP_BACK) {
 			updateCamera();
 		}
 	}

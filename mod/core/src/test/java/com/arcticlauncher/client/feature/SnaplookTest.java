@@ -78,7 +78,7 @@ class SnaplookTest {
 	void toggleSwitchesViewsOnPressAndRestoresOriginalPerspective() {
 		config.snaplookMode = ClientConfig.SNAPLOOK_TOGGLE;
 		key(MAIN, true);
-		features.tick(false);
+		tick(false);
 		assertTrue(features.freelook());
 		key(MAIN, false);
 		assertTrue(features.freelook());
@@ -91,18 +91,31 @@ class SnaplookTest {
 		assertEquals(2, perspective);
 	}
 
-	@Test
-	void backToggleCorrectsVanillaPerspectiveChangesAndRestoresTheOriginalView() {
-		perspective = 0;
+	@ParameterizedTest
+	@ValueSource(ints = {0, 1, 2})
+	void backToggleWinsWhenVanillaCyclesPerspectiveOnTheSameTick(int originalPerspective) {
+		perspective = originalPerspective;
 		config.snaplookMode = ClientConfig.SNAPLOOK_TOGGLE;
-		key(BACK, true);
-		key(BACK, false);
+		keys.add(BACK);
+		tickWithVanillaPerspectiveChange();
 		assertEquals(1, perspective);
-		perspective = 2; // F5 from rear third person
-		features.tick(false);
+		key(BACK, false);
+		tickWithVanillaPerspectiveChange();
 		assertEquals(1, perspective);
 		assertFalse(features.freelook());
-		key(BACK, true);
+		keys.add(BACK);
+		tickWithVanillaPerspectiveChange();
+		assertEquals(originalPerspective, perspective);
+	}
+
+	@Test
+	void defaultFrontHoldStillLetsVanillaCyclePerspective() {
+		perspective = 0;
+		keys.add(MAIN);
+		tickWithVanillaPerspectiveChange();
+		assertEquals(2, perspective);
+		assertTrue(features.freelook());
+		key(MAIN, false);
 		assertEquals(0, perspective);
 	}
 
@@ -110,38 +123,56 @@ class SnaplookTest {
 	void freelookReappliesRearThirdPersonAfterAnEmotePerspectiveChange() {
 		perspective = 0;
 		emotePlaying = true;
-		features.tick(false);
+		tick(false);
 		assertEquals(1, perspective);
 		perspective = 2; // An emote alone still lets F5 change the view.
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
 		features.simulate(false, true);
-		features.tick(false);
+		tick(false);
 		assertTrue(features.freelook());
 		assertEquals(1, perspective);
 		features.simulate(false, false);
-		features.tick(false);
+		tick(false);
 		assertFalse(features.freelook());
 		assertEquals(1, perspective);
 		emotePlaying = false;
-		features.tick(false);
+		tick(false);
 		assertEquals(0, perspective);
 	}
 
 	@Test
 	void snaplookAndAnEmoteHandOffWithoutLosingTheOriginalView() {
 		emotePlaying = true;
-		features.tick(false);
+		tick(false);
 		key(BACK, true);
 		emotePlaying = false;
-		features.tick(false);
+		tick(false);
 		assertEquals(1, perspective);
 		emotePlaying = true;
-		features.tick(false);
+		tick(false);
 		key(BACK, false);
 		assertEquals(1, perspective);
 		emotePlaying = false;
-		features.tick(false);
+		tick(false);
+		assertEquals(2, perspective);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {MAIN, BACK})
+	void endingGameplayRestoresSnaplookEvenWithAnEmoteStillPlaying(String key) {
+		config.snaplookMode = ClientConfig.SNAPLOOK_TOGGLE;
+		emotePlaying = true;
+		tick(false);
+		key(key, true);
+		assertEquals(1, perspective);
+
+		features.finishCameraTick(false); // No gameplay tick on world exit or during playback.
+		assertEquals(2, perspective);
+		assertFalse(features.freelook());
+
+		emotePlaying = false;
+		tick(false);
 		assertEquals(2, perspective);
 	}
 
@@ -149,16 +180,16 @@ class SnaplookTest {
 	void changingSettingsCancelsTheViewEvenWithTheKeyStillDown() {
 		key(MAIN, true);
 		config.snaplookView = ClientConfig.SNAPLOOK_BACK;
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
 		key(MAIN, false);
 		key(MAIN, true);
 		assertEquals(1, perspective);
 		assertFalse(features.freelook());
 		config.snaplookMode = ClientConfig.SNAPLOOK_TOGGLE;
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
 		key(MAIN, false);
 		key(MAIN, true);
@@ -169,13 +200,13 @@ class SnaplookTest {
 	@ValueSource(booleans = {false, true})
 	void changingViewInSettingsRequiresReleasingTheHoldBeforeItCanReactivate(boolean tickBeforeClosing) {
 		key(MAIN, true);
-		features.tick(true);
+		tick(true);
 		assertEquals(2, perspective);
 		config.snaplookView = ClientConfig.SNAPLOOK_BACK;
 		if (tickBeforeClosing) {
-			features.tick(true);
+			tick(true);
 		}
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
 		key(MAIN, false);
 		key(MAIN, true);
@@ -186,9 +217,9 @@ class SnaplookTest {
 	@Test
 	void holdResumesAfterClosingAnUnchangedScreen() {
 		key(MAIN, true);
-		features.tick(true);
+		tick(true);
 		assertEquals(2, perspective);
-		features.tick(false);
+		tick(false);
 		assertEquals(1, perspective);
 		assertTrue(features.freelook());
 	}
@@ -204,9 +235,9 @@ class SnaplookTest {
 		}
 		typing = true;
 		keys.add(CapsLock.KEY);
-		features.tick(true);
+		tick(true);
 		typing = false;
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
 		key(CapsLock.KEY, false);
 		key(CapsLock.KEY, true);
@@ -218,32 +249,32 @@ class SnaplookTest {
 	void interruptionsClearToggleAndRequireAFreshPress() {
 		config.snaplookMode = ClientConfig.SNAPLOOK_TOGGLE;
 		key(MAIN, true);
-		features.tick(true);
+		tick(true);
 		assertEquals(2, perspective);
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
 		key(MAIN, false);
 		key(MAIN, true);
 		features.simulate(false, true);
-		features.tick(false);
+		tick(false);
 		assertTrue(features.turn(10, 10));
 		features.simulate(false, false);
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
 		key(MAIN, false);
 		key(MAIN, true);
 		config.snaplookEnabled = false;
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
 		config.snaplookEnabled = true;
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
 		key(MAIN, false);
 		key(MAIN, true);
 		assertEquals(1, perspective);
-		features.stopSnaplook();
+		features.finishCameraTick(false);
 		assertEquals(2, perspective);
-		features.tick(false);
+		tick(false);
 		assertEquals(2, perspective);
 	}
 
@@ -274,6 +305,17 @@ class SnaplookTest {
 	private void key(String key, boolean down) {
 		if (down) keys.add(key);
 		else keys.remove(key);
+		tick(false);
+	}
+
+	private void tick(boolean screenOpen) {
+		features.tick(screenOpen);
+		features.finishCameraTick(true);
+	}
+
+	private void tickWithVanillaPerspectiveChange() {
 		features.tick(false);
+		perspective = (perspective + 1) % 3;
+		features.finishCameraTick(true);
 	}
 }

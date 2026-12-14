@@ -460,7 +460,6 @@ public final class ArcticClient {
 		// Gameplay ticks are skipped outside a world and while watching a replay.
 		if (features != null && (!platform.inWorld() || com.arcticlauncher.client.replay.Replays.watching())) {
 			features.stopZoom();
-			features.stopSnaplook();
 		}
 		com.arcticlauncher.client.servers.DisconnectedPage.tick(platform);
 		PLAYTIME.tick(platform);
@@ -517,6 +516,13 @@ public final class ArcticClient {
 			com.arcticlauncher.client.servers.QuickJoin.tick(platform);
 			STOPWATCH.tick(!screenOpen && platform.isKeyDown(config.stopwatchKey));
 			LIGHT_OVERLAY.tick(platform, config, screenOpen);
+		}
+	}
+
+	/** After vanilla has processed its perspective key. */
+	public static void finishCameraTick() {
+		if (features != null) {
+			features.finishCameraTick(platform.inWorld() && !com.arcticlauncher.client.replay.Replays.watching());
 		}
 	}
 

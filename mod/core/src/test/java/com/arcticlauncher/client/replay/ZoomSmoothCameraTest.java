@@ -17,8 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class ZoomSmoothCameraTest {
+	private static final String SNAPLOOK_KEY = "key.keyboard.g";
 	@TempDir Path dir;
 	private boolean smooth;
+	private boolean thirdPerson;
 	private boolean inWorld = true;
 	private boolean featureSupport = true;
 	private int writes;
@@ -33,6 +35,9 @@ class ZoomSmoothCameraTest {
 		if (name.equals("configDir")) return dir.resolve("config").toFile();
 		if (name.equals("inWorld")) return inWorld;
 		if (name.equals("hasFeatures")) return featureSupport;
+		if (name.equals("freelookWorks")) return true;
+		if (name.equals("isKeyDown")) return SNAPLOOK_KEY.equals(args[0]);
+		if (name.equals("setThirdPerson")) { thirdPerson = (Boolean) args[0]; return null; }
 		if (method.getReturnType() == boolean.class) return false;
 		if (method.getReturnType() == int.class) return 0;
 		if (method.getReturnType() == long.class) return 0L;
@@ -44,6 +49,15 @@ class ZoomSmoothCameraTest {
 
 	private void start() { features.simulate(true, false); features.tick(false); assertTrue(smooth); }
 	private void release() { features.simulate(false, false); features.tick(false); }
+
+	private void startWithBackSnaplook() {
+		config.snaplookEnabled = true;
+		config.snaplookKey = SNAPLOOK_KEY;
+		config.snaplookView = ClientConfig.SNAPLOOK_BACK;
+		start();
+		ArcticClient.finishCameraTick();
+		assertTrue(thirdPerson);
+	}
 
 	@Test void defaultIsSmoothAndReleaseRestores() {
 		assertTrue(config.zoomSmoothCamera);
@@ -78,7 +92,10 @@ class ZoomSmoothCameraTest {
 	}
 	@Test void worldLeaveAndDimensionGapRestoreThroughClientTick() throws Exception {
 		withClient(() -> {
-			start(); inWorld = false; ArcticClient.tick(false); assertFalse(smooth);
+			startWithBackSnaplook();
+			inWorld = false;
+			ArcticClient.tick(false); assertFalse(smooth);
+			ArcticClient.finishCameraTick(); assertFalse(thirdPerson);
 			ArcticClient.tick(false); assertFalse(smooth);
 			inWorld = true; features.tick(false); assertTrue(smooth);
 			release(); assertFalse(smooth);
@@ -97,8 +114,10 @@ class ZoomSmoothCameraTest {
 		Field v = field(Replays.class, "viewer"); Object old = v.get(null);
 		try {
 			withClient(() -> {
-				start(); v.set(null, viewer); assertTrue(Replays.watching());
+				startWithBackSnaplook();
+				v.set(null, viewer); assertTrue(Replays.watching());
 				ArcticClient.tick(false); assertFalse(smooth);
+				ArcticClient.finishCameraTick(); assertFalse(thirdPerson);
 				ArcticClient.tick(false); assertFalse(smooth);
 			});
 		} finally { v.set(null, old); data.close(); }

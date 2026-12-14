@@ -4,33 +4,37 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.arcticlauncher.client.config.ClientConfig;
-import com.arcticlauncher.client.feature.Features;
 import com.mojang.blaze3d.platform.InputConstants;
+import java.util.function.Function;
 import org.junit.jupiter.api.Test;
 
 class SnaplookInputTest {
 	@Test
-	void unsupportedBindingsAreSafeWithoutAGameWindow() {
-		FabricPlatform platform = new FabricPlatform();
-		ClientConfig config = new ClientConfig();
-		config.snaplookKey = "key.keyboard.yen";
-		config.snaplookBackKey = "key.keyboard.arctic.invalid";
-		new Features(platform, config).stopSnaplook();
-		assertFalse(platform.isKeyDown(config.snaplookKey));
-		assertFalse(platform.isKeyDown(config.snaplookBackKey));
-		assertEquals(config.snaplookKey, platform.keyLabel(config.snaplookKey));
+	void unsupportedAndMalformedNamesAreTreatedAsUnbound() {
+		// Some versions load LWJGL in InputConstants' static initializer.
+		Function<String, InputConstants.Key> lookup = name -> {
+			if (name.equals("key.keyboard")) {
+				throw new StringIndexOutOfBoundsException(name);
+			}
+			throw new IllegalArgumentException(name);
+		};
+		for (String name : new String[] {"key.keyboard.yen", "key.keyboard"}) {
+			assertFalse(Compat.keyDown(name, lookup));
+			assertEquals(name, Compat.keyLabel(name, lookup));
+		}
 	}
 
 	@Test
-	void aConfiguredMiddleButtonStillPollsThroughTheAdapter() {
-		FabricPlatform platform = new FabricPlatform();
+	void aResolvedMiddleButtonStillPollsThroughTheAdapter() {
+		int button = InputConstants.MOUSE_BUTTON_MIDDLE;
+		InputConstants.Key middle = InputConstants.Type.MOUSE.getOrCreate(button);
+		assertEquals("key.mouse.middle", middle.getName());
 		try {
-			Compat.mouseButton(InputConstants.MOUSE_BUTTON_MIDDLE, true);
-			assertTrue(platform.isKeyDown("key.mouse.middle"));
+			Compat.mouseButton(button, true);
+			assertTrue(Compat.keyDown(middle.getName(), name -> middle));
 		} finally {
-			Compat.mouseButton(InputConstants.MOUSE_BUTTON_MIDDLE, false);
+			Compat.mouseButton(button, false);
 		}
-		assertFalse(platform.isKeyDown("key.mouse.middle"));
+		assertFalse(Compat.keyDown(middle.getName(), name -> middle));
 	}
 }

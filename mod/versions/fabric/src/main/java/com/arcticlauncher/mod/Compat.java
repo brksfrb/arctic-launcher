@@ -187,18 +187,22 @@ public final class Compat {
 
 	// ---- Keys --------------------------------------------------------------------
 
-	private static InputConstants.Key knownKey(String name) {
+	private static InputConstants.Key knownKey(String name, java.util.function.Function<String, InputConstants.Key> lookup) {
 		try {
-			return InputConstants.getKey(name);
-		} catch (IllegalArgumentException unsupported) {
-			// A shared config can contain a key that only exists on another version.
+			return lookup.apply(name);
+		} catch (IllegalArgumentException | StringIndexOutOfBoundsException unsupported) {
+			// Saved names can be malformed or come from another version.
 			return null;
 		}
 	}
 
 	/** Is a key (by Minecraft name) held? */
 	public static boolean keyDown(String name) {
-		InputConstants.Key key = knownKey(name);
+		return keyDown(name, InputConstants::getKey);
+	}
+
+	static boolean keyDown(String name, java.util.function.Function<String, InputConstants.Key> lookup) {
+		InputConstants.Key key = knownKey(name, lookup);
 		// Unbound ("key.keyboard.unknown" is -1): asking GLFW about it logs a GL error every frame.
 		if (key == null || key.getValue() < 0) {
 			return false;
@@ -334,7 +338,11 @@ public final class Compat {
 	}
 
 	public static String keyLabel(String name) {
-		InputConstants.Key key = knownKey(name);
+		return keyLabel(name, InputConstants::getKey);
+	}
+
+	static String keyLabel(String name, java.util.function.Function<String, InputConstants.Key> lookup) {
+		InputConstants.Key key = knownKey(name, lookup);
 		if (key == null) {
 			return name;
 		}

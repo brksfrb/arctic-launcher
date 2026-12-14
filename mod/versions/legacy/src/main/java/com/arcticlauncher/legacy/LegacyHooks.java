@@ -245,6 +245,7 @@ public final class LegacyHooks {
 		com.arcticlauncher.client.feature.ArmorHider.tick(MinecraftClient.getInstance().player,
 				MinecraftClient.getInstance().player == null ? 0 : MinecraftClient.getInstance().player.hurtTime);
 		ArcticClient.tick(screenOpen);
+		ArcticClient.finishCameraTick();
 		LegacyPanorama.tick(screenOpen);
 		LegacyTextures.reapBadges();
 		// Features can reassert bindings (e.g. toggled sneak); release after those updates.
