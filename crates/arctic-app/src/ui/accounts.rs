@@ -43,8 +43,7 @@ impl ArcticApp {
         };
         let active = self.accounts.active.as_deref() == Some(id);
         let note = self.arctic.claim_note(id);
-        let size = vec2(CARD[0], CARD[1] + if note.is_some() { 36.0 } else { 0.0 });
-        let (rect, response, hover) = widgets::hover_card(ui, p, size, active);
+        let (rect, response, hover) = widgets::hover_card(ui, p, CARD.into(), active);
         let painter = ui.painter();
         let face = egui::Rect::from_min_size(rect.left_top() + vec2(18.0, 20.0), vec2(56.0, 56.0));
         let frame = if active { p.accent } else { p.card_stroke };
@@ -95,10 +94,18 @@ impl ArcticApp {
             FontId::proportional(11.5),
             color,
         );
-        if let Some(note) = note {
-            let note = painter.layout(note.to_owned(), FontId::proportional(11.5), p.muted, 184.0);
-            painter.galley(rect.left_top() + vec2(18.0, 83.0), note, p.muted);
-        }
+        let warning_clicked = note.is_some_and(|note| {
+            let center = rect.left_top() + vec2(178.0, 58.0);
+            let warning = egui::Rect::from_center_size(center, vec2(20.0, 20.0));
+            let stroke = Stroke::new(1.3, p.warn);
+            painter.circle_stroke(center, 7.0, stroke);
+            painter.line_segment([center - vec2(0.0, 3.5), center + vec2(0.0, 0.5)], stroke);
+            painter.circle_filled(center + vec2(0.0, 3.0), 0.9, p.warn);
+            ui.interact(warning, response.id.with("claim_note"), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::Help)
+                .on_hover_text(note)
+                .clicked()
+        });
         if active {
             let check = egui::Rect::from_center_size(
                 rect.right_top() + vec2(-20.0, 20.0),
@@ -142,7 +149,7 @@ impl ArcticApp {
         };
         if remove {
             self.remove_confirm = Some(account.id.clone());
-        } else if response.clicked() && !active {
+        } else if response.clicked() && !active && !warning_clicked {
             self.accounts.set_active(&account.id);
             self.save_accounts();
             self.toasts.push(
