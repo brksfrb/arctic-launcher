@@ -187,11 +187,24 @@ public final class Compat {
 
 	// ---- Keys --------------------------------------------------------------------
 
-	/** Is a keyboard key (by Minecraft name) held? */
+	private static InputConstants.Key knownKey(String name, java.util.function.Function<String, InputConstants.Key> lookup) {
+		try {
+			return lookup.apply(name);
+		} catch (IllegalArgumentException | StringIndexOutOfBoundsException unsupported) {
+			// Saved names can be malformed or come from another version.
+			return null;
+		}
+	}
+
+	/** Is a key (by Minecraft name) held? */
 	public static boolean keyDown(String name) {
-		InputConstants.Key key = InputConstants.getKey(name);
+		return keyDown(name, InputConstants::getKey);
+	}
+
+	static boolean keyDown(String name, java.util.function.Function<String, InputConstants.Key> lookup) {
+		InputConstants.Key key = knownKey(name, lookup);
 		// Unbound ("key.keyboard.unknown" is -1): asking GLFW about it logs a GL error every frame.
-		if (key.getValue() < 0) {
+		if (key == null || key.getValue() < 0) {
 			return false;
 		}
 		if (key.getType() == InputConstants.Type.MOUSE) {
@@ -325,11 +338,18 @@ public final class Compat {
 	}
 
 	public static String keyLabel(String name) {
+		return keyLabel(name, InputConstants::getKey);
+	}
+
+	static String keyLabel(String name, java.util.function.Function<String, InputConstants.Key> lookup) {
+		InputConstants.Key key = knownKey(name, lookup);
+		if (key == null) {
+			return name;
+		}
 		//#if MC >= 1.16
-		return InputConstants.getKey(name).getDisplayName().getString();
+		return key.getDisplayName().getString();
 		//#else
 		// Keys named by translation ("key.keyboard.f9"), else by the keyboard layout's letter.
-		InputConstants.Key key = InputConstants.getKey(name);
 		String label = net.minecraft.client.resources.language.I18n.get(key.getName());
 		if (!label.equals(key.getName())) {
 			return label;

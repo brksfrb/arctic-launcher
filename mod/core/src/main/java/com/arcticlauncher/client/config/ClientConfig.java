@@ -93,6 +93,11 @@ public final class ClientConfig {
 	/** Snaplook: hold the key to see yourself from the front (the player keeps looking where they were). */
 	public boolean snaplookEnabled;
 	public String snaplookKey = "key.keyboard.unknown";
+	public String snaplookBackKey = "key.keyboard.unknown";
+	public static final int SNAPLOOK_BACK = 1;
+	public static final int SNAPLOOK_TOGGLE = 1;
+	public int snaplookView; // Front (0), Back (1)
+	public int snaplookMode; // Hold (0), Toggle (1)
 	public String fullbrightKey = "key.keyboard.unknown";
 	/** Keys that switch a feature on and off, by the feature's id in the Mods list (unbound ones are left out). */
 	public Map<String, String> toggleKeys = new LinkedHashMap<String, String>();
@@ -609,6 +614,11 @@ public final class ClientConfig {
 		if (snaplookKey == null) {
 			snaplookKey = "key.keyboard.unknown";
 		}
+		if (snaplookBackKey == null) {
+			snaplookBackKey = "key.keyboard.unknown";
+		}
+		snaplookView = snaplookView == SNAPLOOK_BACK ? SNAPLOOK_BACK : 0;
+		snaplookMode = snaplookMode == SNAPLOOK_TOGGLE ? SNAPLOOK_TOGGLE : 0;
 		if (freelookKey == null) {
 			freelookKey = "key.keyboard.left.alt";
 		}

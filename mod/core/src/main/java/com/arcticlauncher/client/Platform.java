@@ -86,6 +86,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Is the key with this Minecraft name ("key.keyboard.c") held? */
 	boolean isKeyDown(String key);
 
+	/** Poll a named key even when the current input context suppresses shortcuts. */
+	default boolean physicalKeyDown(String key) {
+		return isKeyDown(key);
+	}
+
 	/** A key's label for menus ("C", "Left Alt"). */
 	String keyLabel(String key);
 
@@ -113,8 +118,14 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return null;
 	}
 
-	/** Switch to third person (true) or back to the view before (false). */
+	/** Switch to rear third person (true) or back to the view before (false). */
 	void setThirdPerson(boolean on);
+
+	/** The current vanilla camera perspective. */
+	int cameraPerspective();
+
+	/** Apply rear third person, keeping an existing restore view across Snaplook handoffs. */
+	void holdThirdPerson(int restorePerspective);
 
 	/** Zoom, Freelook, Fullbright and the other game features work on this version. */
 	boolean hasFeatures();

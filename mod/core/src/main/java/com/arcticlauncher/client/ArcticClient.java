@@ -519,6 +519,20 @@ public final class ArcticClient {
 		}
 	}
 
+	/** Before vanilla has processed its perspective key. */
+	public static void beginCameraTick() {
+		if (features != null) {
+			features.beginCameraTick();
+		}
+	}
+
+	/** After vanilla has processed its perspective key. */
+	public static void finishCameraTick() {
+		if (features != null) {
+			features.finishCameraTick(platform.inWorld() && !com.arcticlauncher.client.replay.Replays.watching());
+		}
+	}
+
 	/** Walking, jumping or sneaking ends your emote. */
 	private static void stopEmoteWhenMoving() {
 		java.util.UUID me = platform.worldPlayerId();
