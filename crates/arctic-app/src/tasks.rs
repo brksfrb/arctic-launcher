@@ -301,6 +301,8 @@ pub enum Event {
     FriendsRefresh(crate::ui::arctic_access::PlayerSession),
     /// A friends action finished (what to say, or empty).
     FriendDone(Outcome<String>),
+    /// Progress or the final result of a Discord login.
+    DiscordLogin(Arc<AtomicBool>, crate::friend_tasks::DiscordLoginEvent),
     /// (friend profile, conversation)
     ChatHistory(
         String,

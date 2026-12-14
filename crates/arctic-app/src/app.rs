@@ -720,6 +720,8 @@ impl ArcticApp {
     }
 
     pub(crate) fn save_accounts(&mut self) -> bool {
+        self.friends
+            .cancel_discord_login_if_account_changed(self.accounts.active.as_deref());
         self.arctic_update_sync_owner();
         self.bridge.update(&self.accounts, &self.tasks);
         if let Err(e) = self.accounts.save(&self.dirs) {
@@ -1120,7 +1122,11 @@ impl ArcticApp {
             self.tray = crate::tray::Tray::new(ctx);
         }
         let tray_on = self.settings.tray && self.tray.is_some();
-        if tray_on && !crate::tray::quitting() && ctx.input(|i| i.viewport().close_requested()) {
+        let close_requested = ctx.input(|i| i.viewport().close_requested());
+        if close_requested {
+            self.friends.cancel_discord_login();
+        }
+        if tray_on && !crate::tray::quitting() && close_requested {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if !self.settings.tray_asked && !self.close_prompt {
                 // The first time: ask what closing should do, with the window still up.
@@ -1164,6 +1170,8 @@ impl ArcticApp {
                 && let Some(id) = self.accounts.find(query).map(|a| a.id.clone())
             {
                 self.accounts.set_active(&id);
+                self.friends
+                    .cancel_discord_login_if_account_changed(self.accounts.active.as_deref());
                 self.arctic_update_sync_owner();
             }
             if let Some(request) = opts.launch_request() {
@@ -1512,6 +1520,10 @@ impl ArcticApp {
             }
             Event::FriendsRefresh(player) => self.on_friends_refresh(player, now),
             Event::FriendDone(result) => self.on_friend_done(result),
+            Event::DiscordLogin(attempt, event) => {
+                self.friends
+                    .on_discord_login(ctx, &mut self.toasts, &attempt, event);
+            }
             #[cfg(feature = "offline-accounts")]
             Event::RecoveryCode(result) => self.on_recovery_code(result),
             Event::ChatHistory(friend, request, result) => {
@@ -1853,6 +1865,7 @@ impl eframe::App for ArcticApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.cancel_login();
+        self.friends.cancel_discord_login();
         if self.settings.exit_games_with_launcher {
             for run in &mut self.runs.list {
                 run.force_close();
