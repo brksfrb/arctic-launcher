@@ -38,8 +38,10 @@ pub(crate) enum DiscordAction {
 }
 
 pub(crate) enum DiscordLoginEvent {
-    BrowserOpened,
-    BrowserFailed(String),
+    LinkReady {
+        url: String,
+        browser_open_failed: bool,
+    },
     Finished(crate::tasks::Outcome<String>),
 }
 
@@ -51,10 +53,10 @@ pub(crate) fn open_discord_login(
     url: &str,
     open: impl FnOnce() -> std::io::Result<()>,
 ) -> DiscordLoginEvent {
-    if open().is_err() {
-        DiscordLoginEvent::BrowserFailed(url.to_owned())
-    } else {
-        DiscordLoginEvent::BrowserOpened
+    // A successful detached launch does not guarantee that a browser opened.
+    DiscordLoginEvent::LinkReady {
+        url: url.to_owned(),
+        browser_open_failed: open().is_err(),
     }
 }
 
