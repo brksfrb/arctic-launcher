@@ -44,6 +44,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Check runner tools
+        # cargo-xwin supplies its clang-cl alias and can source LLVM tools from Rust's toolchain.
+        run: bash .github/scripts/preflight.sh ar as bash cargo cargo-xwin cc chmod clang cmake cp curl cut dirname env file git grep install ld llvm-rc make mkdir mktemp ninja pkg-config python3 ranlib readlink realpath rm rustc rustup sh sha256sum tar tee
+
       - name: Toolchain and build folder
         run: |
           rustup update stable --no-self-update
@@ -215,27 +219,25 @@ jobs:
           name: macos
           path: mac-dist/*
 
-  # Windows and Linux go out as soon as they're built (a draft, signed and published from the
-  # maintainer's PC); the Mac app is added when it's ready (mac-assets). Until then the Mac
-  # launcher sees no download for itself and doesn't offer the update.
+  # Stage all platforms in one draft before Windows signing can update the checksums and publish.
   publish:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build]
+    needs: [build, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v4
         with:
-          pattern: "{windows,linux}"
+          pattern: "{windows,linux,macos}"
           path: dist
           merge-multiple: true
-      - name: Publish GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Create GitHub release draft
         run: |
-          chmod +x dist/*linux*
+          chmod +x dist/*linux* dist/arctic-launcher-macos dist/arctic-macos
           # Checksums, so a download can be checked: a file next to the
           # downloads and a table at the top of the notes.
           (cd dist && sha256sum -- *) > SHA256SUMS.txt
@@ -262,43 +264,5 @@ jobs:
           # No --generate-notes: that appends GitHub's "What's Changed" PR list,
           # which we don't want in the notes or the Discord / website changelog.
           gh release create "$GITHUB_REF_NAME" dist/* --title "Arctic Launcher $GITHUB_REF_NAME" --notes-file notes.md --draft $prerelease
-
-  # The Mac app, into the release made above (draft or already published): its checksums join
-  # the file and the notes' table.
-  mac-assets:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [macos, publish]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: macos
-          path: mac
-      - name: Add the Mac app
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          chmod +x mac/arctic-launcher-macos mac/arctic-macos
-          gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS.txt --pattern SHA256SUMS-unsigned.txt --dir current --clobber
-          (cd mac && sha256sum -- *) > mac.sums
-          for sums in SHA256SUMS.txt SHA256SUMS-unsigned.txt; do
-            # Replace any existing Mac entries if this job is retried.
-            awk 'NR == FNR { mac[$2] = 1; print; next } !($2 in mac)' mac.sums "current/$sums" \
-              | sort -k2 > "$sums"
-          done
-          gh release upload "$GITHUB_REF_NAME" mac/* SHA256SUMS.txt SHA256SUMS-unsigned.txt --clobber
-          # The notes' checksum table, rebuilt from the file (as sign-release.ps1 does).
-          {
-            echo "### SHA-256"
-            echo
-            echo "| File | SHA-256 |"
-            echo "|---|---|"
-            while read -r hash name; do name=${name#\*}; echo "| \`$name\` | \`$hash\` |"; done < SHA256SUMS.txt
-            echo
-          } > table.md
-          gh release view "$GITHUB_REF_NAME" --json body --jq .body > body.md
-          python3 -c 'import re; b = open("body.md").read(); t = open("table.md").read(); open("notes.md", "w").write(re.sub(r"### SHA-256.*?(?=Check a download)", lambda _: t, b, count=1, flags=re.S))'
-          gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
+      - name: Verify release checksums
+        run: bash .github/scripts/verify-release-checksums.sh "$GITHUB_REF_NAME"

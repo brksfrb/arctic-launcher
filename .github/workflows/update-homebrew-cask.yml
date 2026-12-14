@@ -1,9 +1,7 @@
 name: Update Homebrew cask
 
 on:
-  # After sign-release.ps1 publishes the release. Not on tag push: the
-  # Windows files are still unsigned then, and the Mac zip may not be
-  # attached yet (mac-assets can finish after publish).
+  # Run after sign-release.ps1 publishes the draft with signed Windows files and the Mac zip.
   release:
     types: [published]
 

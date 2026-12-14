@@ -50,6 +50,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Check runner tools
+        # setup-java puts java and javac on PATH before the pack build.
+        run: bash .github/scripts/preflight.sh bash chmod cp env git gzip python3 sed sh tar tr uname xargs
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

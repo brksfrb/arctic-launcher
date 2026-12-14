@@ -13,8 +13,7 @@ param(
 	[string]$Thumbprint = "1CB4E723F6E1CE921BE5C2E6CBB7B22A131B57D4",
 	[string]$Timestamp = "http://time.certum.pl",
 	[string]$SiteRevalidate = "https://arcticlauncher.com/api/revalidate",
-	# The release.yml run to check against; by default the newest run for the tag, finished or not
-	# (macOS may still be running: only the windows artifact of the build job is needed).
+	# The release.yml run to check against; by default the newest run for the tag.
 	[string]$Run = ""
 )
 $ErrorActionPreference = "Stop"
@@ -25,6 +24,16 @@ if (-not $signtool) { throw "signtool.exe not found: install the Windows SDK" }
 if (-not (Get-ChildItem Cert:\CurrentUser\My | Where-Object Thumbprint -eq $Thumbprint)) {
 	throw "Certificate $Thumbprint not found: connect SimplySign Desktop first"
 }
+
+$run = $Run
+if (-not $run) {
+	$run = gh run list --workflow release.yml --branch $Tag --limit 1 --json databaseId --jq ".[0].databaseId"
+	if ($LASTEXITCODE -ne 0 -or -not $run) { throw "no release.yml run found for $Tag" }
+}
+$conclusion = gh run view $run --json conclusion --jq .conclusion
+if ($LASTEXITCODE -ne 0 -or $conclusion -ne "success") { throw "release.yml run $run must succeed before signing $Tag" }
+$draft = gh release view $Tag --json isDraft --jq .isDraft
+if ($LASTEXITCODE -ne 0 -or $draft -ne "true") { throw "$Tag must be a draft before signing" }
 
 $work = Join-Path ([IO.Path]::GetTempPath()) "arctic-sign-$Tag"
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
@@ -39,8 +48,7 @@ try {
 	# Sign only what CI built. The draft's files must match the checksums CI wrote next to them, and the
 	# Windows files must be byte for byte the build job's own artifact: a replaced asset in the draft
 	# (or a replaced checksum file) would otherwise be signed with the real certificate and published.
-	# The CI provenance manifest is published separately and can gain Mac entries
-	# while signing is in progress. Leave it out of the refreshed download checksums.
+	# Keep the CI manifest with hashes of the unsigned Windows binaries for provenance verification.
 	$checksumFiles = @("SHA256SUMS.txt", "SHA256SUMS-unsigned.txt")
 	$expected = @{}
 	$sumsFile = Join-Path $work "SHA256SUMS.txt"
@@ -51,11 +59,6 @@ try {
 	foreach ($file in Get-ChildItem $work -File | Where-Object { $_.Name -notin $checksumFiles }) {
 		$have = (Get-FileHash $file.FullName -Algorithm SHA256).Hash.ToLower()
 		if ($expected[$file.Name] -ne $have) { throw "$($file.Name) is not what CI built (checksum differs or is missing)" }
-	}
-	$run = $Run
-	if (-not $run) {
-		$run = gh run list --workflow release.yml --branch $Tag --limit 1 --json databaseId --jq ".[0].databaseId"
-		if ($LASTEXITCODE -ne 0 -or -not $run) { throw "no release.yml run found for $Tag" }
 	}
 	$ci = Join-Path $work "ci-artifact"
 	gh run download $run --name windows --dir $ci
