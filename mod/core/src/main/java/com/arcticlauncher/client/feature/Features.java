@@ -1,8 +1,10 @@
 package com.arcticlauncher.client.feature;
 
+import com.arcticlauncher.client.CapsLock;
 import com.arcticlauncher.client.GameKey;
 import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.ClientConfig;
+import java.util.function.BooleanSupplier;
 
 import com.arcticlauncher.client.Lang;
 /**
@@ -23,6 +25,7 @@ public final class Features {
 
 	private final Platform platform;
 	private final ClientConfig config;
+	private final BooleanSupplier ownEmotePlaying;
 
 	private boolean zooming;
 	private float zoom;
@@ -36,10 +39,10 @@ public final class Features {
 	private boolean zoomSmoothApplied;
 	private long lastFrame;
 
-	private enum SnapView { FRONT, BACK }
+	private enum CameraView { SNAP_FRONT, SNAP_BACK, FREELOOK, EMOTE }
 
 	private boolean freelook;
-	private SnapView snapView;
+	private CameraView snapView;
 	private boolean snapKeyWasDown;
 	private boolean snapBackKeyWasDown;
 	private boolean snapWaitForRelease;
@@ -47,8 +50,7 @@ public final class Features {
 	private int snapSelectedView;
 	/** The camera is in third person for your emote (see {@link #emoteView}). */
 	private boolean emoteView;
-	/** A feature has temporarily switched the camera to third person. */
-	private boolean thirdPerson;
+	private CameraView cameraView;
 	/** The server we last said bans Freelook (said once per server). */
 	private String toldFreelookBanned;
 	private float lookYaw;
@@ -68,8 +70,13 @@ public final class Features {
 	private final Toggle sneak = new Toggle(GameKey.SNEAK);
 
 	public Features(Platform platform, ClientConfig config) {
+		this(platform, config, () -> ownEmotePlaying(platform));
+	}
+
+	Features(Platform platform, ClientConfig config, BooleanSupplier ownEmotePlaying) {
 		this.platform = platform;
 		this.config = config;
+		this.ownEmotePlaying = ownEmotePlaying;
 		this.factor = defaultFactor(config.zoomLevel);
 		this.shownFactor = factor;
 		this.snapMode = config.snaplookMode;
@@ -152,20 +159,22 @@ public final class Features {
 		// Track physical keys while blocked so a press in a menu or during Freelook cannot toggle Snaplook later.
 		boolean mainDown = down(config.snaplookKey);
 		boolean backDown = down(config.snaplookBackKey);
+		boolean mainHeld = mainDown || (CapsLock.KEY.equals(config.snaplookKey) && platform.physicalKeyDown(config.snaplookKey));
+		boolean backHeld = backDown || (CapsLock.KEY.equals(config.snaplookBackKey) && platform.physicalKeyDown(config.snaplookBackKey));
 		boolean mainPressed = mainDown && !snapKeyWasDown;
 		boolean backPressed = backDown && !snapBackKeyWasDown;
-		snapKeyWasDown = mainDown;
-		snapBackKeyWasDown = backDown;
 
 		if (snapMode != config.snaplookMode || snapSelectedView != config.snaplookView) {
 			snapMode = config.snaplookMode;
 			snapSelectedView = config.snaplookView;
-			if (snapView != null) {
-				snapView = null;
-				snapWaitForRelease = mainDown || backDown;
-			}
+			// The settings screen may have already cleared the active view.
+			snapWaitForRelease |= snapView != null || !available
+					|| (mainHeld && snapKeyWasDown) || (backHeld && snapBackKeyWasDown);
+			snapView = null;
 		}
-		if (!mainDown && !backDown) {
+		snapKeyWasDown = mainHeld;
+		snapBackKeyWasDown = backHeld;
+		if (!mainHeld && !backHeld) {
 			snapWaitForRelease = false;
 		}
 		if (!available || snapWaitForRelease) {
@@ -173,30 +182,34 @@ public final class Features {
 			return;
 		}
 
-		SnapView selected = snapSelectedView == ClientConfig.SNAPLOOK_BACK ? SnapView.BACK : SnapView.FRONT;
+		CameraView selected = snapSelectedView == ClientConfig.SNAPLOOK_BACK ? CameraView.SNAP_BACK : CameraView.SNAP_FRONT;
 		if (snapMode != ClientConfig.SNAPLOOK_TOGGLE) {
-			snapView = backDown ? SnapView.BACK : mainDown ? selected : null;
+			snapView = backDown ? CameraView.SNAP_BACK : mainDown ? selected : null;
 		} else if (mainPressed || backPressed) {
-			SnapView pressed = backPressed ? SnapView.BACK : selected;
+			CameraView pressed = backPressed ? CameraView.SNAP_BACK : selected;
 			snapView = snapView == pressed ? null : pressed;
 		}
 	}
 
-	/** Each feature hands off the same temporary view without recapturing the previous perspective. */
 	private void updateCamera() {
-		boolean on = freelook || snapView != null || emoteView;
-		if (on != thirdPerson) {
-			platform.setThirdPerson(on);
-			thirdPerson = on;
+		CameraView view = freelook ? CameraView.FREELOOK : snapView;
+		if (view == null && emoteView) {
+			view = CameraView.EMOTE;
+		}
+		// A handoff reapplies third person, and Back corrects any vanilla perspective changes while active.
+		if (view != cameraView || view == CameraView.SNAP_BACK) {
+			platform.setThirdPerson(view != null);
+			cameraView = view;
 		}
 	}
 
-	/** End the temporary camera when gameplay ticks stop. */
-	public void stopCamera() {
-		freelook = false;
+	/** End Snaplook when gameplay ticks stop. */
+	public void stopSnaplook() {
+		boolean active = snapView != null;
 		tickSnaplook(false);
-		emoteView = false;
-		updateCamera();
+		if (active) {
+			updateCamera();
+		}
 	}
 
 	/**
@@ -204,7 +217,7 @@ public final class Features {
 	 * wheel's preview doesn't move the camera), and back when it ends.
 	 */
 	private void emoteView(boolean screenOpen) {
-		boolean playing = config.emoteThirdPerson && platform.hasFeatures() && ownEmotePlaying();
+		boolean playing = config.emoteThirdPerson && platform.hasFeatures() && ownEmotePlaying.getAsBoolean();
 		if (playing && !emoteView && !screenOpen && !freelook) {
 			emoteView = true;
 		} else if (!playing && emoteView) {
@@ -212,7 +225,7 @@ public final class Features {
 		}
 	}
 
-	private boolean ownEmotePlaying() {
+	private static boolean ownEmotePlaying(Platform platform) {
 		java.util.UUID me = platform.worldPlayerId();
 		return me != null && com.arcticlauncher.client.ArcticClient.looks().cosmetics().playingFor(me) != null;
 	}
@@ -403,7 +416,7 @@ public final class Features {
 	// ---- Freelook --------------------------------------------------------------
 
 	public boolean freelook() {
-		return freelook || snapView == SnapView.FRONT;
+		return freelook || snapView == CameraView.SNAP_FRONT;
 	}
 
 	/** Mouse movement while freelooking turns the camera, not the player. */
@@ -423,12 +436,12 @@ public final class Features {
 	}
 
 	public float lookYaw() {
-		double[] p = snapView == SnapView.FRONT ? platform.position() : null;
+		double[] p = snapView == CameraView.SNAP_FRONT ? platform.position() : null;
 		return p != null ? (float) p[3] + 180f : lookYaw;
 	}
 
 	public float lookPitch() {
-		double[] p = snapView == SnapView.FRONT ? platform.position() : null;
+		double[] p = snapView == CameraView.SNAP_FRONT ? platform.position() : null;
 		return p != null ? -(float) p[4] : lookPitch;
 	}
 

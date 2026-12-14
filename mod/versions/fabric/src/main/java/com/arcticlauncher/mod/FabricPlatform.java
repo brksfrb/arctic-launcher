@@ -338,7 +338,12 @@ final class FabricPlatform implements Platform {
 	@Override
 	public boolean isKeyDown(String key) {
 		return !(com.arcticlauncher.client.CapsLock.KEY.equals(key) && CapsLockInput.blocksShortcut())
-				&& Compat.keyDown(key);
+				&& physicalKeyDown(key);
+	}
+
+	@Override
+	public boolean physicalKeyDown(String key) {
+		return Compat.keyDown(key);
 	}
 
 	@Override
@@ -376,14 +381,19 @@ final class FabricPlatform implements Platform {
 		return Compat.keyUsedBy(key);
 	}
 
-	/** The camera before Freelook switched to third person (-1: none). */
+	/** The camera before a feature switched to third person (-1: none). */
 	private int before = -1;
 
 	@Override
 	public void setThirdPerson(boolean on) {
 		if (on) {
-			before = Compat.camera();
-			Compat.setCamera(1);
+			int current = Compat.camera();
+			if (before < 0) {
+				before = current;
+			}
+			if (current != 1) {
+				Compat.setCamera(1);
+			}
 		} else if (before >= 0) {
 			Compat.setCamera(before);
 			before = -1;

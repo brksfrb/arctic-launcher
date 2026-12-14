@@ -352,7 +352,12 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public boolean isKeyDown(String key) {
 		return !(com.arcticlauncher.client.CapsLock.KEY.equals(key) && LegacyCapsLock.blocksShortcut())
-				&& LegacyKeys.isDown(key);
+				&& physicalKeyDown(key);
+	}
+
+	@Override
+	public boolean physicalKeyDown(String key) {
+		return LegacyKeys.isDown(key);
 	}
 
 	@Override
@@ -417,7 +422,9 @@ public final class LegacyPlatform implements Platform {
 	public void setThirdPerson(boolean on) {
 		GameOptions options = mc().options;
 		if (on) {
-			perspectiveBefore = options.perspective;
+			if (perspectiveBefore < 0) {
+				perspectiveBefore = options.perspective;
+			}
 			options.perspective = 1;
 		} else if (perspectiveBefore >= 0) {
 			options.perspective = perspectiveBefore;

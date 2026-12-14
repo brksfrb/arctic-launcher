@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.arcticlauncher.client.CapsLock;
 import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.ClientConfig;
 import java.lang.reflect.Proxy;
@@ -13,6 +14,8 @@ import java.util.HashSet;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SnaplookTest {
 	private static final String MAIN = "key.keyboard.g";
@@ -22,18 +25,22 @@ class SnaplookTest {
 	private final Features features;
 	private int perspective = 2;
 	private int previousPerspective = -1;
+	private boolean typing;
+	private boolean emotePlaying;
 
 	SnaplookTest() {
 		Platform platform = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(), new Class<?>[] {Platform.class},
 				(proxy, method, args) -> {
 					String name = method.getName();
 					if (name.equals("hasFeatures") || name.equals("freelookWorks")) return true;
-					if (name.equals("isKeyDown")) return keys.contains(args[0]);
+					if (name.equals("isKeyDown")) return keys.contains(args[0]) && !(typing && CapsLock.KEY.equals(args[0]));
+					if (name.equals("physicalKeyDown")) return keys.contains(args[0]);
 					if (name.equals("position")) return new double[] {0, 0, 0, 35, -20};
 					if (name.equals("setThirdPerson")) {
 						if ((boolean) args[0]) {
-							assertEquals(-1, previousPerspective);
-							previousPerspective = perspective;
+							if (previousPerspective < 0) {
+								previousPerspective = perspective;
+							}
 							perspective = 1;
 						} else {
 							perspective = previousPerspective;
@@ -47,7 +54,7 @@ class SnaplookTest {
 		config.snaplookEnabled = true;
 		config.snaplookKey = MAIN;
 		config.snaplookBackKey = BACK;
-		features = new Features(platform, config);
+		features = new Features(platform, config, () -> emotePlaying);
 	}
 
 	@Test
@@ -85,6 +92,60 @@ class SnaplookTest {
 	}
 
 	@Test
+	void backToggleCorrectsVanillaPerspectiveChangesAndRestoresTheOriginalView() {
+		perspective = 0;
+		config.snaplookMode = ClientConfig.SNAPLOOK_TOGGLE;
+		key(BACK, true);
+		key(BACK, false);
+		assertEquals(1, perspective);
+		perspective = 2; // F5 from rear third person
+		features.tick(false);
+		assertEquals(1, perspective);
+		assertFalse(features.freelook());
+		key(BACK, true);
+		assertEquals(0, perspective);
+	}
+
+	@Test
+	void freelookReappliesRearThirdPersonAfterAnEmotePerspectiveChange() {
+		perspective = 0;
+		emotePlaying = true;
+		features.tick(false);
+		assertEquals(1, perspective);
+		perspective = 2; // An emote alone still lets F5 change the view.
+		features.tick(false);
+		assertEquals(2, perspective);
+		features.simulate(false, true);
+		features.tick(false);
+		assertTrue(features.freelook());
+		assertEquals(1, perspective);
+		features.simulate(false, false);
+		features.tick(false);
+		assertFalse(features.freelook());
+		assertEquals(1, perspective);
+		emotePlaying = false;
+		features.tick(false);
+		assertEquals(0, perspective);
+	}
+
+	@Test
+	void snaplookAndAnEmoteHandOffWithoutLosingTheOriginalView() {
+		emotePlaying = true;
+		features.tick(false);
+		key(BACK, true);
+		emotePlaying = false;
+		features.tick(false);
+		assertEquals(1, perspective);
+		emotePlaying = true;
+		features.tick(false);
+		key(BACK, false);
+		assertEquals(1, perspective);
+		emotePlaying = false;
+		features.tick(false);
+		assertEquals(2, perspective);
+	}
+
+	@Test
 	void changingSettingsCancelsTheViewEvenWithTheKeyStillDown() {
 		key(MAIN, true);
 		config.snaplookView = ClientConfig.SNAPLOOK_BACK;
@@ -102,6 +163,55 @@ class SnaplookTest {
 		key(MAIN, false);
 		key(MAIN, true);
 		assertEquals(1, perspective);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void changingViewInSettingsRequiresReleasingTheHoldBeforeItCanReactivate(boolean tickBeforeClosing) {
+		key(MAIN, true);
+		features.tick(true);
+		assertEquals(2, perspective);
+		config.snaplookView = ClientConfig.SNAPLOOK_BACK;
+		if (tickBeforeClosing) {
+			features.tick(true);
+		}
+		features.tick(false);
+		assertEquals(2, perspective);
+		key(MAIN, false);
+		key(MAIN, true);
+		assertEquals(1, perspective);
+		assertFalse(features.freelook());
+	}
+
+	@Test
+	void holdResumesAfterClosingAnUnchangedScreen() {
+		key(MAIN, true);
+		features.tick(true);
+		assertEquals(2, perspective);
+		features.tick(false);
+		assertEquals(1, perspective);
+		assertTrue(features.freelook());
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void capsLockHeldWhileClosingChatDoesNotToggleEitherBind(boolean backShortcut) {
+		config.snaplookMode = ClientConfig.SNAPLOOK_TOGGLE;
+		if (backShortcut) {
+			config.snaplookBackKey = CapsLock.KEY;
+		} else {
+			config.snaplookKey = CapsLock.KEY;
+		}
+		typing = true;
+		keys.add(CapsLock.KEY);
+		features.tick(true);
+		typing = false;
+		features.tick(false);
+		assertEquals(2, perspective);
+		key(CapsLock.KEY, false);
+		key(CapsLock.KEY, true);
+		assertEquals(1, perspective);
+		assertEquals(!backShortcut, features.freelook());
 	}
 
 	@Test
@@ -131,7 +241,7 @@ class SnaplookTest {
 		key(MAIN, false);
 		key(MAIN, true);
 		assertEquals(1, perspective);
-		features.stopCamera();
+		features.stopSnaplook();
 		assertEquals(2, perspective);
 		features.tick(false);
 		assertEquals(2, perspective);
