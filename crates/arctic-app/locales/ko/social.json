@@ -54,7 +54,7 @@
   "social.default_game_settings": "기본 게임 설정 ({count})",
   "social.direct_join_play_example_net": "직접 접속: play.example.net",
   "social.discord": "DISCORD",
-  "social.discord_login_link_copied": "Discord 로그인 링크를 복사했습니다. 브라우저에 붙여넣으세요.\n{url}",
+  "social.discord_login_link_copied": "Discord 로그인 링크를 복사했습니다. 브라우저에 붙여넣으세요.",
   "social.discover_servers": "서버 찾기",
   "social.dismiss": "닫기",
   "social.done": "완료",

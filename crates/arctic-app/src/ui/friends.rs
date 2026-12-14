@@ -37,37 +37,35 @@ fn show_friend_result(toasts: &mut Toasts, result: Outcome<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::friend_tasks::open_discord_login;
 
     #[test]
-    fn discord_login_shows_the_link_while_pending_for_either_browser_outcome() {
+    fn discord_login_shows_the_link_before_and_after_the_browser_result() {
         let url = "https://example.com/discord?state=example%2Bvalue&mode=link";
         let palette = theme::palette(arctic_core::settings::ThemeMode::Default);
-        for (browser_result, login_result) in [
-            (Ok(()), Ok(String::from("Linked"))),
-            (
-                Err(std::io::ErrorKind::NotFound.into()),
-                Err(String::from("Login failed")),
-            ),
+        for (browser_open_failed, login_result) in [
+            (false, Ok(String::from("Linked"))),
+            (true, Err(String::from("Login failed"))),
         ] {
             let ctx = egui::Context::default();
             let mut friends = FriendsUi::default();
             let mut toasts = Toasts::default();
-            let attempt = friends.start_discord_login();
+            let attempt = friends.start_discord_login("account");
             assert!(friends.busy());
 
-            let browser_open_failed = browser_result.is_err();
-            let event = open_discord_login(url, || browser_result);
-            friends.on_discord_login(&ctx, &mut toasts, &attempt, event);
-            assert!(friends.busy());
-            assert_eq!(
-                ctx.output_mut(|output| output.commands.iter().any(|command| {
-                    matches!(command, egui::OutputCommand::CopyText(text) if text == url)
-                })),
-                browser_open_failed,
+            friends.on_discord_login(
+                &ctx,
+                &mut toasts,
+                &attempt,
+                DiscordLoginEvent::LinkReady(url.into()),
             );
+            assert!(friends.busy());
 
-            for time in [0.0, 0.5] {
+            for (time, shows_browser_error) in [
+                (0.0, None),
+                (0.5, Some(false)),
+                (1.0, None),
+                (1.5, Some(browser_open_failed)),
+            ] {
                 let input = egui::RawInput {
                     time: Some(time),
                     ..Default::default()
@@ -76,7 +74,7 @@ mod tests {
                     friends.show_discord_login(ui, palette);
                     toasts.show(ui.ctx(), palette);
                 });
-                if time > 0.0 {
+                if let Some(shows_browser_error) = shows_browser_error {
                     let shows = |label| {
                         output.shapes.iter().any(|shape| {
                             matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label)
@@ -84,12 +82,29 @@ mod tests {
                     };
                     assert!(shows(url));
                     assert!(shows(t!("social.copy")));
+                    assert!(shows(t!("social.cancel")));
                     assert_eq!(
                         shows(t!("social.could_not_open_your_browser")),
-                        browser_open_failed,
+                        shows_browser_error,
                     );
                 }
                 output.drop_without_applying_deltas();
+                if time == 0.5 {
+                    friends.on_discord_login(
+                        &ctx,
+                        &mut toasts,
+                        &attempt,
+                        DiscordLoginEvent::BrowserOpenResult {
+                            failed: browser_open_failed,
+                        },
+                    );
+                    assert_eq!(
+                        ctx.output_mut(|output| output.commands.iter().any(|command| {
+                            matches!(command, egui::OutputCommand::CopyText(text) if text == url)
+                        })),
+                        browser_open_failed,
+                    );
+                }
             }
 
             friends.on_discord_login(
@@ -107,24 +122,24 @@ mod tests {
         let ctx = egui::Context::default();
         let mut friends = FriendsUi::default();
         let mut toasts = Toasts::default();
-        let first = friends.start_discord_login();
+        let first = friends.start_discord_login("account");
         let url = "https://example.com/discord";
         friends.on_discord_login(
             &ctx,
             &mut toasts,
             &first,
-            open_discord_login(url, || Ok(())),
+            DiscordLoginEvent::LinkReady(url.into()),
         );
         friends.cancel_discord_login();
         assert!(first.load(Ordering::Relaxed));
         assert!(!friends.busy());
 
-        let retry = friends.start_discord_login();
+        let retry = friends.start_discord_login("account");
         friends.on_discord_login(
             &ctx,
             &mut toasts,
             &first,
-            open_discord_login(url, || Ok(())),
+            DiscordLoginEvent::LinkReady(url.into()),
         );
         assert!(friends.discord_login.as_ref().unwrap().url.is_none());
         friends.on_discord_login(
@@ -138,13 +153,28 @@ mod tests {
             &ctx,
             &mut toasts,
             &retry,
-            open_discord_login(url, || Ok(())),
+            DiscordLoginEvent::LinkReady(url.into()),
         );
         assert!(friends.busy());
         assert_eq!(
             friends.discord_login.as_ref().unwrap().url.as_deref(),
             Some(url)
         );
+    }
+
+    #[test]
+    fn discord_login_cancels_when_the_active_account_changes_or_disappears() {
+        let mut friends = FriendsUi::default();
+        for switched_to in [Some("other"), None] {
+            let attempt = friends.start_discord_login("account");
+            friends.cancel_discord_login_if_account_changed(Some("account"));
+            assert!(friends.busy());
+            assert!(!attempt.load(Ordering::Relaxed));
+
+            friends.cancel_discord_login_if_account_changed(switched_to);
+            assert!(!friends.busy());
+            assert!(attempt.load(Ordering::Relaxed));
+        }
     }
 
     #[test]
@@ -177,6 +207,7 @@ mod tests {
 }
 
 struct DiscordLogin {
+    account_id: String,
     cancel: Arc<AtomicBool>,
     url: Option<String>,
 }
@@ -211,9 +242,10 @@ impl FriendsUi {
         self.action_busy || self.discord_login.is_some()
     }
 
-    fn start_discord_login(&mut self) -> Arc<AtomicBool> {
+    fn start_discord_login(&mut self, account_id: &str) -> Arc<AtomicBool> {
         let attempt = Arc::new(AtomicBool::new(false));
         self.discord_login = Some(DiscordLogin {
+            account_id: account_id.to_owned(),
             cancel: attempt.clone(),
             url: None,
         });
@@ -223,6 +255,16 @@ impl FriendsUi {
     pub(crate) fn cancel_discord_login(&mut self) {
         if let Some(login) = self.discord_login.take() {
             login.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub(crate) fn cancel_discord_login_if_account_changed(&mut self, account_id: Option<&str>) {
+        if self
+            .discord_login
+            .as_ref()
+            .is_some_and(|login| Some(login.account_id.as_str()) != account_id)
+        {
+            self.cancel_discord_login();
         }
     }
 
@@ -241,17 +283,17 @@ impl FriendsUi {
             return;
         };
         match event {
-            DiscordLoginEvent::LinkReady {
-                url,
-                browser_open_failed,
-            } => {
-                if browser_open_failed {
-                    let message = tf!("social.discord_login_link_copied", url = url);
+            DiscordLoginEvent::LinkReady(url) => login.url = Some(url),
+            DiscordLoginEvent::BrowserOpenResult { failed } => {
+                if failed {
+                    let Some(url) = &login.url else {
+                        return;
+                    };
                     ctx.copy_text(url.clone());
                     toasts.push(
                         Kind::Error,
                         t!("social.could_not_open_your_browser"),
-                        message,
+                        t!("social.discord_login_link_copied"),
                     );
                 } else {
                     toasts.push(
@@ -260,7 +302,6 @@ impl FriendsUi {
                         "",
                     );
                 }
-                login.url = Some(url);
             }
             DiscordLoginEvent::Finished(result) => {
                 self.discord_login = None;
@@ -383,7 +424,7 @@ impl ArcticApp {
         if !self.friends.busy()
             && let Some(account) = self.accounts.active().cloned()
         {
-            let attempt = self.friends.start_discord_login();
+            let attempt = self.friends.start_discord_login(&account.id);
             self.tasks.discord_login(account, action, attempt);
         }
     }

@@ -54,7 +54,7 @@
   "social.default_game_settings": "デフォルトのゲーム設定（{count}）",
   "social.direct_join_play_example_net": "直接参加: play.example.net",
   "social.discord": "DISCORD",
-  "social.discord_login_link_copied": "Discord ログインのリンクをコピーしました。ブラウザに貼り付けてください。\n{url}",
+  "social.discord_login_link_copied": "Discord ログインのリンクをコピーしました。ブラウザに貼り付けてください。",
   "social.discover_servers": "サーバーを探す",
   "social.dismiss": "閉じる",
   "social.done": "完了",

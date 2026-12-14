@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use arctic_core::auth::Account;
 use arctic_core::friends::{self, InviteTo, Overview, Profile, Settings};
@@ -38,27 +39,14 @@ pub(crate) enum DiscordAction {
 }
 
 pub(crate) enum DiscordLoginEvent {
-    LinkReady {
-        url: String,
-        browser_open_failed: bool,
-    },
+    LinkReady(String),
+    BrowserOpenResult { failed: bool },
     Finished(crate::tasks::Outcome<String>),
 }
 
 /// How long a Discord login may take in the browser, and how often it is asked about.
-const DISCORD_WAIT: std::time::Duration = std::time::Duration::from_secs(10 * 60);
-const DISCORD_POLL: std::time::Duration = std::time::Duration::from_secs(2);
-
-pub(crate) fn open_discord_login(
-    url: &str,
-    open: impl FnOnce() -> std::io::Result<()>,
-) -> DiscordLoginEvent {
-    // A successful detached launch does not guarantee that a browser opened.
-    DiscordLoginEvent::LinkReady {
-        url: url.to_owned(),
-        browser_open_failed: open().is_err(),
-    }
-}
+const DISCORD_WAIT: Duration = Duration::from_secs(10 * 60);
+const DISCORD_POLL: Duration = Duration::from_secs(2);
 
 impl Tasks {
     fn arctic_token(&self, account: Account) -> Result<(String, String)> {
@@ -132,11 +120,18 @@ impl Tasks {
         action: DiscordAction,
         cancel: Arc<AtomicBool>,
     ) {
+        let deadline = Instant::now() + DISCORD_WAIT;
         self.run(move |t| {
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
             let result = match action {
-                DiscordAction::Link => t.discord_link(&account, &cancel),
-                DiscordAction::Recover => t.discord_recover(&account, &cancel),
+                DiscordAction::Link => t.discord_link(&account, &cancel, deadline),
+                DiscordAction::Recover => t.discord_recover(&account, &cancel, deadline),
             };
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
             let result = match result {
                 Ok(None) => return,
                 Ok(Some(message)) => Ok(message),
@@ -151,10 +146,15 @@ impl Tasks {
     }
 
     /// Link the profile to a Discord account: open the login, then wait for the browser to finish it.
-    fn discord_link(&self, account: &Account, cancel: &Arc<AtomicBool>) -> Result<Option<String>> {
+    fn discord_link(
+        &self,
+        account: &Account,
+        cancel: &Arc<AtomicBool>,
+        deadline: Instant,
+    ) -> Result<Option<String>> {
         let (base, token) = self.arctic_token(account.clone())?;
         let login = friends::discord_link_start(&base, &token)?;
-        self.wait_for_discord_login(&login.url, cancel, || {
+        self.wait_for_discord_login(&login.url, cancel, deadline, || {
             Ok(friends::discord_result(&base, &login)?.map(|answer| {
                 let name = answer["discord"]
                     .as_str()
@@ -169,10 +169,11 @@ impl Tasks {
         &self,
         account: &Account,
         cancel: &Arc<AtomicBool>,
+        deadline: Instant,
     ) -> Result<Option<String>> {
         let base = cosmetics::base_url();
         let restore = cosmetics::discord_restore_start(&base, account)?;
-        self.wait_for_discord_login(&restore.login.url, cancel, || {
+        self.wait_for_discord_login(&restore.login.url, cancel, deadline, || {
             Ok(
                 cosmetics::discord_restore_poll(self.dirs(), &base, account, &restore)?
                     .then(|| t!("tasks.your_profile_and_friends_are_here_now").to_owned()),
@@ -184,18 +185,38 @@ impl Tasks {
         &self,
         url: &str,
         cancel: &Arc<AtomicBool>,
+        deadline: Instant,
         mut poll: impl FnMut() -> Result<Option<String>>,
     ) -> Result<Option<String>> {
         if cancel.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        let event = open_discord_login(url, || open::that_detached(url));
-        self.send(Event::DiscordLogin(cancel.clone(), event));
-        let started = std::time::Instant::now();
-        while started.elapsed() < DISCORD_WAIT {
-            std::thread::sleep(DISCORD_POLL);
+        if Instant::now() < deadline {
+            let url = url.to_owned();
+            self.send(Event::DiscordLogin(
+                cancel.clone(),
+                DiscordLoginEvent::LinkReady(url.clone()),
+            ));
+            let cancel = cancel.clone();
+            self.run(move |t| {
+                if !cancel.load(Ordering::Relaxed) && Instant::now() < deadline {
+                    let failed = open::that_detached(url).is_err();
+                    t.send(Event::DiscordLogin(
+                        cancel,
+                        DiscordLoginEvent::BrowserOpenResult { failed },
+                    ));
+                }
+            });
+        }
+        while Instant::now() < deadline {
+            std::thread::sleep(
+                DISCORD_POLL.min(deadline.saturating_duration_since(Instant::now())),
+            );
             if cancel.load(Ordering::Relaxed) {
                 return Ok(None);
+            }
+            if Instant::now() >= deadline {
+                break;
             }
             if let Some(message) = poll()? {
                 return Ok(Some(message));

@@ -54,7 +54,7 @@
   "social.default_game_settings": "Default game settings ({count})",
   "social.direct_join_play_example_net": "Direct join: play.example.net",
   "social.discord": "DISCORD",
-  "social.discord_login_link_copied": "The Discord login link was copied. Paste it into a browser.\n{url}",
+  "social.discord_login_link_copied": "The Discord login link was copied. Paste it into a browser.",
   "social.discover_servers": "Discover servers",
   "social.dismiss": "Dismiss",
   "social.done": "Done",

@@ -54,7 +54,7 @@
   "social.default_game_settings": "Ajustes de juego predeterminados ({count})",
   "social.direct_join_play_example_net": "Unirse directamente: play.example.net",
   "social.discord": "DISCORD",
-  "social.discord_login_link_copied": "Se copió el enlace de inicio de sesión de Discord. Pégalo en un navegador.\n{url}",
+  "social.discord_login_link_copied": "Se copió el enlace de inicio de sesión de Discord. Pégalo en un navegador.",
   "social.discover_servers": "Descubrir servidores",
   "social.dismiss": "Descartar",
   "social.done": "Listo",

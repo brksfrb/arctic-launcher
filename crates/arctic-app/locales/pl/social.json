@@ -56,7 +56,7 @@
   "social.default_game_settings": "Domyślne ustawienia gry ({count})",
   "social.direct_join_play_example_net": "Dołącz bezpośrednio: play.example.net",
   "social.discord": "DISCORD",
-  "social.discord_login_link_copied": "Link do logowania przez Discord został skopiowany. Wklej go w przeglądarce.\n{url}",
+  "social.discord_login_link_copied": "Link do logowania przez Discord został skopiowany. Wklej go w przeglądarce.",
   "social.discover_servers": "Odkrywaj serwery",
   "social.dismiss": "Zamknij",
   "social.done": "Gotowe",

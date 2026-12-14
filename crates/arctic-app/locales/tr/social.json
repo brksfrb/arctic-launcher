@@ -54,7 +54,7 @@
   "social.default_game_settings": "Varsayılan oyun ayarları ({count})",
   "social.direct_join_play_example_net": "Doğrudan katıl: play.example.net",
   "social.discord": "DISCORD",
-  "social.discord_login_link_copied": "Discord giriş bağlantısı kopyalandı. Bir tarayıcıya yapıştır.\n{url}",
+  "social.discord_login_link_copied": "Discord giriş bağlantısı kopyalandı. Bir tarayıcıya yapıştır.",
   "social.discover_servers": "Sunucu keşfet",
   "social.dismiss": "Kapat",
   "social.done": "Bitti",

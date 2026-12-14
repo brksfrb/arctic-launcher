@@ -54,7 +54,7 @@
   "social.default_game_settings": "Impostazioni di gioco predefinite ({count})",
   "social.direct_join_play_example_net": "Entra direttamente: play.example.net",
   "social.discord": "DISCORD",
-  "social.discord_login_link_copied": "Il link di accesso a Discord è stato copiato. Incollalo in un browser.\n{url}",
+  "social.discord_login_link_copied": "Il link di accesso a Discord è stato copiato. Incollalo in un browser.",
   "social.discover_servers": "Scopri server",
   "social.dismiss": "Ignora",
   "social.done": "Fatto",

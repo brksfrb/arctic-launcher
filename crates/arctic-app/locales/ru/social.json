@@ -56,7 +56,7 @@
   "social.default_game_settings": "Настройки игры по умолчанию ({count})",
   "social.direct_join_play_example_net": "Прямое подключение: play.example.net",
   "social.discord": "DISCORD",
-  "social.discord_login_link_copied": "Ссылка для входа через Discord скопирована. Вставьте её в браузер.\n{url}",
+  "social.discord_login_link_copied": "Ссылка для входа через Discord скопирована. Вставьте её в браузер.",
   "social.discover_servers": "Найти серверы",
   "social.dismiss": "Скрыть",
   "social.done": "Готово",

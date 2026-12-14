@@ -54,7 +54,7 @@
   "social.default_game_settings": "Standaard spelinstellingen ({count})",
   "social.direct_join_play_example_net": "Direct deelnemen: play.example.net",
   "social.discord": "DISCORD",
-  "social.discord_login_link_copied": "De Discord-inloglink is gekopieerd. Plak hem in een browser.\n{url}",
+  "social.discord_login_link_copied": "De Discord-inloglink is gekopieerd. Plak hem in een browser.",
   "social.discover_servers": "Servers ontdekken",
   "social.dismiss": "Sluiten",
   "social.done": "Klaar",

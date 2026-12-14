@@ -717,6 +717,8 @@ impl ArcticApp {
     }
 
     pub(crate) fn save_accounts(&mut self) -> bool {
+        self.friends
+            .cancel_discord_login_if_account_changed(self.accounts.active.as_deref());
         self.arctic_update_sync_owner();
         self.bridge.update(&self.accounts, &self.tasks);
         if let Err(e) = self.accounts.save(&self.dirs) {
@@ -1165,6 +1167,8 @@ impl ArcticApp {
                 && let Some(id) = self.accounts.find(query).map(|a| a.id.clone())
             {
                 self.accounts.set_active(&id);
+                self.friends
+                    .cancel_discord_login_if_account_changed(self.accounts.active.as_deref());
                 self.arctic_update_sync_owner();
             }
             if let Some(request) = opts.launch_request() {
