@@ -8,6 +8,7 @@ use arctic_core::arctic_account::{
 use arctic_core::auth::Account;
 use arctic_core::cosmetics;
 use arctic_core::settings::Settings;
+use arctic_core::storage::DataDirs;
 
 use crate::tasks::{Event, Outcome, Tasks};
 use crate::ui::arctic_access::Request;
@@ -15,11 +16,12 @@ use crate::ui::arctic_access::Request;
 /// What came back from the account's background work.
 pub enum ArcticEvent {
     /// Signing in, signing up or a password reset finished (or needs a code).
-    SignedIn(Outcome<SignIn>),
+    SignedIn(Request, SignInReply),
     /// The account as the server has it now.
     Info(Outcome<AccountInfo>),
     /// A reset code was asked for.
-    ResetSent(Outcome<()>),
+    ResetSent(Request, Outcome<()>),
+    CodeResent(Request, Outcome<()>),
     #[cfg(feature = "offline-accounts")]
     NameAdded(arctic_core::Result<account::Identity>),
     #[cfg(feature = "offline-accounts")]
@@ -35,6 +37,27 @@ pub enum ArcticEvent {
         saved: bool,
         result: Outcome<()>,
     },
+}
+
+/// Keep ownership of the server session until the UI has accepted and remembered it.
+pub struct SignInReply(Option<Outcome<SignIn>>);
+
+impl SignInReply {
+    pub fn accept(mut self, dirs: &DataDirs) -> Outcome<(SignIn, bool)> {
+        let remembered = match self.0.as_ref() {
+            Some(Ok(SignIn::Done(session))) => session.remember(dirs).map_err(|e| e.to_string())?,
+            _ => true,
+        };
+        self.0.take().unwrap().map(|result| (result, remembered))
+    }
+}
+
+impl Drop for SignInReply {
+    fn drop(&mut self) {
+        if let Some(Ok(SignIn::Done(session))) = self.0.take() {
+            let _ = std::thread::Builder::new().spawn(move || session.revoke());
+        }
+    }
 }
 
 /// A change to the signed-in account.
@@ -71,6 +94,7 @@ impl Tasks {
 
     pub fn arctic_sign_in(
         &self,
+        request: Request,
         login: String,
         password: String,
         totp: Option<String>,
@@ -79,6 +103,7 @@ impl Tasks {
         self.run_arctic(move |t| {
             let base = cosmetics::base_url();
             let result = account::sign_in(
+                t.dirs(),
                 &base,
                 &login,
                 &password,
@@ -86,12 +111,13 @@ impl Tasks {
                 email_code.as_deref(),
             )
             .map_err(|e| e.to_string());
-            t.arctic(ArcticEvent::SignedIn(result));
+            t.arctic(ArcticEvent::SignedIn(request, SignInReply(Some(result))));
         });
     }
 
     pub fn arctic_register(
         &self,
+        request: Request,
         login: String,
         password: String,
         email: Option<String>,
@@ -100,6 +126,7 @@ impl Tasks {
         self.run_arctic(move |t| {
             let base = cosmetics::base_url();
             let result = account::register(
+                t.dirs(),
                 &base,
                 &login,
                 &password,
@@ -109,26 +136,48 @@ impl Tasks {
             .map(Box::new)
             .map(SignIn::Done)
             .map_err(|e| e.to_string());
-            t.arctic(ArcticEvent::SignedIn(result));
+            t.arctic(ArcticEvent::SignedIn(request, SignInReply(Some(result))));
         });
     }
 
-    pub fn arctic_reset_start(&self, login: String) {
+    pub fn arctic_reset_start(&self, request: Request, login: String) {
         self.run_arctic(move |t| {
             let result =
                 account::reset_start(&cosmetics::base_url(), &login).map_err(|e| e.to_string());
-            t.arctic(ArcticEvent::ResetSent(result));
+            t.arctic(ArcticEvent::ResetSent(request, result));
         });
     }
 
-    pub fn arctic_reset_finish(&self, login: String, code: String, password: String) {
+    pub fn arctic_resend_code(&self, request: Request, reset_login: Option<String>) {
+        self.run_arctic(move |t| {
+            let result = if let Some(login) = reset_login {
+                account::reset_start(&cosmetics::base_url(), &login).map_err(|e| e.to_string())
+            } else {
+                t.with_arctic_session(&t.arctic_generation, |session| session.resend_email())
+                    .and_then(|available| {
+                        available
+                            .then_some(())
+                            .ok_or_else(|| crate::t!("accounts.could_not_resend_code").to_owned())
+                    })
+            };
+            t.arctic(ArcticEvent::CodeResent(request, result));
+        });
+    }
+
+    pub fn arctic_reset_finish(
+        &self,
+        request: Request,
+        login: String,
+        code: String,
+        password: String,
+    ) {
         self.run_arctic(move |t| {
             let base = cosmetics::base_url();
-            let result = account::reset_finish(&base, &login, &code, &password)
+            let result = account::reset_finish(t.dirs(), &base, &login, &code, &password)
                 .map(Box::new)
                 .map(SignIn::Done)
                 .map_err(|e| e.to_string());
-            t.arctic(ArcticEvent::SignedIn(result));
+            t.arctic(ArcticEvent::SignedIn(request, SignInReply(Some(result))));
         });
     }
 

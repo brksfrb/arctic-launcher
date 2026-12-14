@@ -3,6 +3,7 @@
 //! instance list in sync.
 
 use std::cell::OnceCell;
+use std::time::{Duration, Instant};
 
 use arctic_core::arctic_account::{
     self as account, AccountInfo, CloudInstance, SignIn, SyncOwner, TotpSetup,
@@ -27,6 +28,7 @@ use crate::{t, tf};
 
 /// Sync again this often while nothing changes.
 const SYNC_EVERY: f64 = 600.0;
+const RESEND_COOLDOWN: Duration = Duration::from_secs(30);
 const SYNC_RETRY_AFTER_TIMEOUT: f64 = 5.0;
 /// A changed setting is uploaded once it has been left alone this long.
 const SYNC_AFTER_CHANGE: f64 = 4.0;
@@ -293,6 +295,26 @@ impl SharedLookChange {
 
 #[cfg(test)]
 #[test]
+fn only_the_current_open_sign_in_attempt_can_accept_a_session() {
+    let request = Request::start();
+    let mut arctic = ArcticUi {
+        auth_request: Some(request),
+        ..Default::default()
+    };
+    let now = Instant::now();
+    assert!(arctic.accepts_sign_in(request, true, now));
+    assert!(!arctic.accepts_sign_in(request, false, now));
+    assert!(!arctic.accepts_sign_in(request, true, request.deadline()));
+    assert!(!arctic.accepts_sign_in(Request::start(), true, now));
+    arctic.info = Some(AccountInfo::default());
+    assert!(!arctic.accepts_sign_in(request, true, now));
+    arctic.info = None;
+    arctic.clear_form();
+    assert!(!arctic.accepts_sign_in(request, true, now));
+}
+
+#[cfg(test)]
+#[test]
 fn a_failed_shared_look_change_blocks_editing_until_the_mode_is_refreshed() {
     let mut arctic = ArcticUi {
         shared_look_change: SharedLookChange::Changing,
@@ -342,6 +364,8 @@ pub struct ArcticUi {
     shared_look_retry: Option<SharedLookRequest>,
     pub error: Option<String>,
     auth_request: Option<Request>,
+    resend_request: Option<Request>,
+    resend_at: Option<Instant>,
     pub login: String,
     pub password: String,
     pub password2: String,
@@ -436,6 +460,27 @@ impl ArcticUi {
         self.error = None;
         self.busy = false;
         self.auth_request = None;
+    }
+
+    fn accepts_sign_in(&self, request: Request, dialog_open: bool, now: Instant) -> bool {
+        self.auth_request == Some(request)
+            && !request.expired_at(now)
+            && dialog_open
+            && self.info.is_none()
+    }
+
+    fn resend_link(&self, ui: &mut egui::Ui) -> bool {
+        let cooldown = self.resend_at.map_or(Duration::ZERO, |at| {
+            at.saturating_duration_since(Instant::now())
+        });
+        if !cooldown.is_zero() {
+            ui.ctx().request_repaint_after(cooldown);
+        }
+        ui.add_enabled(
+            !self.busy && self.resend_request.is_none() && cooldown.is_zero(),
+            egui::Link::new(t!("accounts.resend_code")),
+        )
+        .clicked()
     }
 
     pub(crate) fn claim_note(&self, id: &str) -> Option<&'static str> {
@@ -647,6 +692,7 @@ impl ArcticApp {
         if self.arctic.auth_request.is_some_and(Request::expired) {
             self.tasks.arctic_generation.advance();
             self.arctic.auth_request = None;
+            self.arctic.resend_request = None;
             self.arctic.busy = false;
             self.arctic.error = Some(t!("accounts.sign_in_timed_out").to_owned());
         }
@@ -749,34 +795,38 @@ impl ArcticApp {
             return;
         }
         match event {
-            ArcticEvent::SignedIn(result) => {
-                self.arctic.auth_request = None;
-                self.arctic.busy = false;
-                if self.arctic.info.is_some() || !matches!(self.add_account, AddAccount::Arctic(_))
-                {
+            ArcticEvent::SignedIn(request, reply) => {
+                if !self.arctic.accepts_sign_in(
+                    request,
+                    matches!(self.add_account, AddAccount::Arctic(_)),
+                    Instant::now(),
+                ) {
                     return;
                 }
-                match result {
-                    Ok(SignIn::Done(signed_in)) => match signed_in.remember(&self.dirs) {
-                        Ok(remembered) => {
-                            self.tasks.arctic_generation.advance();
-                            self.arctic_signed_in(signed_in.info);
-                            if !remembered {
-                                self.toasts.push(
-                                    Kind::Info,
-                                    t!("accounts.session_not_remembered"),
-                                    "",
-                                );
-                            }
+                self.arctic.auth_request = None;
+                self.arctic.busy = false;
+                match reply.accept(&self.dirs) {
+                    Ok((SignIn::Done(signed_in), remembered)) => {
+                        let verify_email =
+                            matches!(self.add_account, AddAccount::Arctic(ArcticStep::Create))
+                                && signed_in.info.email_pending.is_some();
+                        self.tasks.arctic_generation.advance();
+                        self.arctic.resend_request = None;
+                        self.arctic_signed_in(signed_in.info);
+                        if verify_email {
+                            self.arctic.manage = Manage::EmailCode;
                         }
-                        Err(e) => self.arctic.error = Some(e.to_string()),
-                    },
-                    Ok(SignIn::NeedTotp) => {
+                        if !remembered {
+                            self.toasts
+                                .push(Kind::Info, t!("accounts.session_not_remembered"), "");
+                        }
+                    }
+                    Ok((SignIn::NeedTotp, _)) => {
                         self.arctic.code.clear();
                         self.arctic.error = None;
                         self.add_account = AddAccount::Arctic(ArcticStep::Totp);
                     }
-                    Ok(SignIn::NeedEmailCode(to)) => {
+                    Ok((SignIn::NeedEmailCode(to), _)) => {
                         self.arctic.code.clear();
                         self.arctic.error = None;
                         self.add_account = AddAccount::Arctic(ArcticStep::EmailCode(to));
@@ -801,12 +851,15 @@ impl ArcticApp {
                 }
                 log::info!("Arctic account refresh failed");
             }
-            ArcticEvent::ResetSent(result) => {
-                self.arctic.auth_request = None;
-                self.arctic.busy = false;
-                if !matches!(self.add_account, AddAccount::Arctic(ArcticStep::ResetAsk)) {
+            ArcticEvent::ResetSent(request, result) => {
+                if self.arctic.auth_request != Some(request)
+                    || request.expired()
+                    || !matches!(self.add_account, AddAccount::Arctic(ArcticStep::ResetAsk))
+                {
                     return;
                 }
+                self.arctic.auth_request = None;
+                self.arctic.busy = false;
                 match result {
                     Ok(()) => {
                         self.arctic.error = None;
@@ -814,6 +867,20 @@ impl ArcticApp {
                         self.add_account = AddAccount::Arctic(ArcticStep::ResetCode);
                     }
                     Err(e) => self.arctic.error = Some(e),
+                }
+            }
+            ArcticEvent::CodeResent(request, result) => {
+                if self.arctic.resend_request != Some(request) {
+                    return;
+                }
+                self.arctic.resend_request = None;
+                match result {
+                    Ok(()) => self
+                        .toasts
+                        .push(Kind::Success, t!("accounts.code_sent"), ""),
+                    Err(e) => self
+                        .toasts
+                        .push(Kind::Error, t!("accounts.that_did_not_work"), e),
                 }
             }
             #[cfg(feature = "offline-accounts")]
@@ -1186,6 +1253,14 @@ impl ArcticApp {
         !self.accounts.release_arctic(|_| false) || self.save_accounts()
     }
 
+    fn arctic_resend_code(&mut self, reset_login: Option<String>) {
+        let request = Request::start();
+        self.arctic.resend_request = Some(request);
+        self.arctic.resend_at = Some(Instant::now() + RESEND_COOLDOWN);
+        self.arctic.error = None;
+        self.tasks.arctic_resend_code(request, reset_login);
+    }
+
     /// The Arctic account pages of the "Add account" dialog.
     pub(crate) fn arctic_view(&mut self, ui: &mut egui::Ui, step: ArcticStep) {
         let p = self.palette();
@@ -1194,9 +1269,11 @@ impl ArcticApp {
             self.arctic_name_change_busy()
         } else {
             self.arctic.busy
+                || (step == ArcticStep::ResetCode && self.arctic.resend_request.is_some())
         };
         let mut go = false;
         let mut back = false;
+        let mut resend = false;
         let mut switch_to: Option<ArcticStep> = None;
         let (title, action) = match &step {
             ArcticStep::SignIn => (
@@ -1316,11 +1393,14 @@ impl ArcticApp {
             ArcticStep::ResetAsk => {
                 ui.label(RichText::new(t!("accounts.reset_explained")).color(p.muted));
                 ui.add_space(6.0);
-                field(ui, &mut a.login, t!("accounts.username"), false, 24);
+                ui.add_enabled_ui(!busy, |ui| {
+                    field(ui, &mut a.login, t!("accounts.username"), false, 24);
+                });
                 !a.login.trim().is_empty()
             }
             ArcticStep::ResetCode => {
                 ui.label(RichText::new(t!("accounts.reset_code_explained")).color(p.muted));
+                resend = a.resend_link(ui);
                 ui.add_space(6.0);
                 field(ui, &mut a.code, t!("accounts.code"), false, 8);
                 ui.add_space(6.0);
@@ -1392,6 +1472,10 @@ impl ArcticApp {
             };
             return;
         }
+        if resend {
+            self.arctic_resend_code(Some(self.arctic.login.clone()));
+            return;
+        }
         if !go {
             return;
         }
@@ -1406,34 +1490,39 @@ impl ArcticApp {
             return;
         }
         let a = &mut self.arctic;
+        let request = Request::start();
         a.busy = true;
-        a.auth_request = Some(Request::start());
+        a.auth_request = Some(request);
         a.error = None;
+        ui.ctx()
+            .request_repaint_after(request.deadline().saturating_duration_since(Instant::now()));
         let code = Some(a.code.trim().to_owned());
         match step {
             ArcticStep::SignIn => {
                 self.tasks
-                    .arctic_sign_in(a.login.clone(), a.password.clone(), None, None)
+                    .arctic_sign_in(request, a.login.clone(), a.password.clone(), None, None)
             }
             ArcticStep::Totp => {
                 self.tasks
-                    .arctic_sign_in(a.login.clone(), a.password.clone(), code, None)
+                    .arctic_sign_in(request, a.login.clone(), a.password.clone(), code, None)
             }
             ArcticStep::EmailCode(_) => {
                 self.tasks
-                    .arctic_sign_in(a.login.clone(), a.password.clone(), None, code)
+                    .arctic_sign_in(request, a.login.clone(), a.password.clone(), None, code)
             }
             ArcticStep::Create => {
                 let email = Some(a.email.trim().to_owned()).filter(|e| !e.is_empty());
                 self.tasks.arctic_register(
+                    request,
                     a.login.clone(),
                     a.password.clone(),
                     email,
                     a.owner_code.clone(),
                 )
             }
-            ArcticStep::ResetAsk => self.tasks.arctic_reset_start(a.login.clone()),
+            ArcticStep::ResetAsk => self.tasks.arctic_reset_start(request, a.login.clone()),
             ArcticStep::ResetCode => self.tasks.arctic_reset_finish(
+                request,
                 a.login.clone(),
                 a.code.trim().to_owned(),
                 a.password.clone(),
@@ -1523,7 +1612,7 @@ impl ArcticApp {
             ui.add_space(10.0);
 
             // Recovery address.
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 let text = match (&info.email, &info.email_pending) {
                     (Some(email), _) => tf!("accounts.recovery_address_is", email = email),
                     (None, Some(pending)) => {
@@ -1735,6 +1824,7 @@ impl ArcticApp {
         let manage = self.arctic.manage.clone();
         let mut submit: Option<AccountChange> = None;
         let mut close = false;
+        let mut resend = false;
         let modal = egui::Modal::new(egui::Id::new("arctic_manage"))
             .frame(super::dialog_frame(p))
             .show(ctx, |ui| {
@@ -1772,6 +1862,7 @@ impl ArcticApp {
                         ui.label(
                             RichText::new(t!("accounts.enter_the_code_we_mailed")).color(p.muted),
                         );
+                        resend = a.resend_link(ui);
                         ui.add_space(6.0);
                         field(ui, &mut a.code, "123456", false, 8);
                         a.code.trim().len() >= 6
@@ -1860,7 +1951,7 @@ impl ArcticApp {
                     ui.label(RichText::new(error).color(p.error));
                 }
                 ui.add_space(10.0);
-                let busy = a.busy;
+                let busy = a.busy || (manage == Manage::EmailCode && a.resend_request.is_some());
                 let mut go = false;
                 widgets::row(ui, |ui| {
                     if widgets::button(ui, p, None, t!("accounts.cancel"), false).clicked() {
@@ -1900,7 +1991,9 @@ impl ArcticApp {
                     });
                 }
             });
-        if let Some(change) = submit {
+        if resend {
+            self.arctic_resend_code(None);
+        } else if let Some(change) = submit {
             self.arctic.busy = true;
             self.arctic.error = None;
             self.tasks.arctic_change(change);
