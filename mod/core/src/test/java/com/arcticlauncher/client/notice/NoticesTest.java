@@ -6,15 +6,21 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.feature.Features;
+import com.arcticlauncher.client.feature.ScreenshotFiles;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
+import com.arcticlauncher.client.looks.Looks;
 import com.arcticlauncher.client.replay.ReplayBackend;
 import com.arcticlauncher.client.replay.ReplayData;
 import com.arcticlauncher.client.replay.ReplayViewer;
 import com.arcticlauncher.client.replay.Replays;
+import com.arcticlauncher.client.social.Social;
 import com.arcticlauncher.client.ui.Page;
+import java.awt.image.BufferedImage;
+import java.io.File;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,8 +28,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +41,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 class NoticesTest {
 	@TempDir Path dir;
+	private Thread gameThread;
 	private boolean inWorld = true;
 	private boolean f1;
 	private boolean copied;
@@ -43,9 +54,13 @@ class NoticesTest {
 	private final Platform platform = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(),
 			new Class<?>[] {Platform.class}, (proxy, method, args) -> {
 				switch (method.getName()) {
-					case "inWorld": return inWorld;
+					case "inWorld":
+						assertSame(gameThread, Thread.currentThread());
+						return inWorld;
 					case "hudHidden": return true; // F3 stays on throughout.
-					case "guiHidden": return f1;
+					case "guiHidden":
+						assertSame(gameThread, Thread.currentThread());
+						return f1;
 					case "configDir": return dir.resolve("config").toFile();
 					case "toastsBottom": return 0;
 					default:
@@ -61,9 +76,12 @@ class NoticesTest {
 
 	@BeforeEach
 	void setUp() throws Exception {
+		gameThread = Thread.currentThread();
 		ClientConfig config = new ClientConfig();
 		config.replayEnabled = false;
 		set(ArcticClient.class, null, "platform", platform);
+		set(ArcticClient.class, null, "gameThread", gameThread);
+		set(ArcticClient.class, null, "gameContext", false);
 		set(ArcticClient.class, null, "config", config);
 		set(ArcticClient.class, null, "features", new Features(platform, config));
 		set(Replays.class, null, "platform", platform);
@@ -167,6 +185,94 @@ class NoticesTest {
 		assertFalse(drawn.contains("look:shot"));
 		assertTrue(drawn.contains("Menu notice"));
 		assertTrue(Notices.click(menu.card[0], menu.card[1]));
+	}
+
+	@Test
+	void screenshotSavedAndWatchedAfterDisconnectStillFollowsF1() throws Exception {
+		Social social = new Social(platform, new Looks(platform, ArcticClient.config(), ArcticClient.DEFAULT_SERVER, null));
+		set(ArcticClient.class, null, "social", social);
+		set(Social.class, social, "screenshotsSeen", 0L);
+		f1 = true;
+		Consumer<String> callback = ScreenshotFiles.captureCallback(message -> {}, dir.toFile());
+		assertTrue(ScreenshotFiles.fromGame(callback));
+		Files.createDirectory(social.screenshotsDir().toPath());
+		File file = new File(social.screenshotsDir(), "delayed.png");
+
+		inWorld = false;
+		ArcticClient.tick(true);
+		Notices.post("Menu notice", "Ready");
+		Method watch = Social.class.getDeclaredMethod("watchScreenshots");
+		watch.setAccessible(true);
+		FutureTask<Void> saved = new FutureTask<>(() -> {
+			ScreenshotFiles.write(file, temp -> ImageIO.write(new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB), "png", temp),
+					ScreenshotFiles.fromGame(callback));
+			watch.invoke(social);
+			return null;
+		});
+		new Thread(saved, "screenshot-test-worker").start();
+		saved.get(5, TimeUnit.SECONDS);
+
+		assertEquals(file, social.lastScreenshot());
+		assertEquals(2, queue.size());
+		Notices.Notice screenshot = queue.get(1);
+		assertNotNull(screenshot.image);
+		Notices.render(gfx, ArcticClient.style()); // Loading or a stock screen.
+		ArcticClient.renderTitleNotices(gfx);
+		assertFalse(drawn.contains(screenshot.image));
+		assertNull(screenshot.card);
+		assertNull(screenshot.button);
+		assertTrue(drawn.contains("Menu notice"));
+
+		f1 = false;
+		ArcticClient.renderTitleNotices(gfx);
+		assertTrue(drawn.contains(screenshot.image));
+		int[] card = screenshot.card;
+		f1 = true;
+		assertFalse(Notices.click(card[0], card[1]));
+	}
+
+	@Test
+	void aBriefF1ToggleLeavesWaitingNoticeTimersUntouched() {
+		for (int i = 0; i < 5; i++) {
+			Notices.post("Notice " + i, "");
+		}
+		f1 = true;
+		ArcticClient.tick(false);
+		page.render(gfx, 0, 0);
+		assertTrue(drawn.isEmpty());
+		long started = queue.get(0).shownAt;
+		assertTrue(started > 0);
+		assertEquals(started, queue.get(2).shownAt);
+		assertEquals(0, queue.get(3).shownAt);
+		assertEquals(0, queue.get(4).shownAt);
+
+		f1 = false;
+		page.render(gfx, 0, 0);
+		assertFalse(drawn.contains("Notice 3"));
+		expire(queue.get(0));
+		expire(queue.get(1));
+		expire(queue.get(2));
+		page.render(gfx, 0, 0);
+		assertEquals(2, queue.size());
+		assertTrue(drawn.contains("Notice 3"));
+		assertTrue(drawn.contains("Notice 4"));
+	}
+
+	@Test
+	void workerPostsUseTheClientThreadsPublishedContext() throws Exception {
+		ArcticClient.tick(false);
+		FutureTask<Void> posted = new FutureTask<>(() -> {
+			Notices.post("Friend invite", "Join the world");
+			return null;
+		});
+		new Thread(posted, "notice-test-worker").start();
+		posted.get(5, TimeUnit.SECONDS);
+
+		inWorld = false;
+		f1 = true;
+		ArcticClient.renderTitleNotices(gfx);
+		assertEquals(1, queue.size());
+		assertTrue(drawn.isEmpty());
 	}
 
 	@Test

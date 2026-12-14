@@ -37,7 +37,8 @@ public final class LegacyScreenshots {
 
 	/** Vanilla has already detached the pixels into a new BufferedImage, never its reusable array. */
 	public static void write(File file, ScreenshotFiles.Encoder encoder) throws IOException {
-		CompletableFuture<Void> written = ScreenshotFiles.submit(file, encoder);
+		boolean fromGame = ScreenshotFiles.captureInGame(file.getAbsoluteFile().getParentFile());
+		CompletableFuture<Void> written = ScreenshotFiles.submit(file, encoder, fromGame);
 		Pending pending = CAPTURE.get();
 		if (pending != null) {
 			pending.written = written;

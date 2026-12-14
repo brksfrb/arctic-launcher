@@ -7,7 +7,6 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
-import com.arcticlauncher.client.replay.Replays;
 import com.arcticlauncher.client.style.Style;
 
 /**
@@ -91,8 +90,14 @@ public final class Notices {
 	}
 
 	/** With a picture and a button ({@code action} labels it; {@code onAction} runs on click). */
-	public static synchronized void post(String title, String body, String image, int w, int h, String action, Runnable onAction) {
-		Notice n = new Notice(title, body == null ? "" : body, image, w, h, inGame(ArcticClient.platform()));
+	public static void post(String title, String body, String image, int w, int h, String action, Runnable onAction) {
+		post(title, body, image, w, h, action, onAction, ArcticClient.inGame());
+	}
+
+	/** Use the capture's context when a screenshot is posted after the file is saved. */
+	public static synchronized void post(String title, String body, String image, int w, int h, String action,
+			Runnable onAction, boolean fromGame) {
+		Notice n = new Notice(title, body == null ? "" : body, image, w, h, fromGame);
 		n.action = action;
 		n.onAction = onAction;
 		QUEUE.add(n);
@@ -111,7 +116,7 @@ public final class Notices {
 		}
 		Platform platform = ArcticClient.platform();
 		boolean f1 = platform != null && platform.guiHidden();
-		boolean inGame = f1 && inGame(platform);
+		boolean inGame = f1 && ArcticClient.inGame();
 		long now = System.currentTimeMillis();
 		for (Notice n : QUEUE) {
 			// Input can arrive after F1 changes and before the next tick or render.
@@ -136,10 +141,6 @@ public final class Notices {
 
 	private static boolean inside(int[] r, double mx, double my) {
 		return mx >= r[0] && mx < r[2] && my >= r[1] && my < r[3];
-	}
-
-	private static boolean inGame(Platform platform) {
-		return Replays.watching() || (platform != null && platform.inWorld());
 	}
 
 	/** Change a notice's button text after its click ("Copied"). */
@@ -169,7 +170,7 @@ public final class Notices {
 		if (g == null && !f1) {
 			return;
 		}
-		boolean inGame = f1 && inGame(platform);
+		boolean inGame = f1 && ArcticClient.inGame();
 		long now = System.currentTimeMillis();
 		int y = MARGIN + (g == null || inGame || platform == null ? 0 : platform.toastsBottom());
 		int shown = 0;
@@ -183,18 +184,18 @@ public final class Notices {
 				QUEUE.remove(i--);
 				continue;
 			}
-			if (shown == MAX_SHOWN && !suppressed) {
+			if (suppressed || shown == MAX_SHOWN) {
+				// Hidden notices age in their usual queue slots. Menu notices can still
+				// use the visible slots on a screen outside the world.
+				if (suppressed && i < MAX_SHOWN && n.shownAt == 0) {
+					n.shownAt = now;
+				}
 				n.card = null;
 				n.button = null;
 				continue;
 			}
 			if (n.shownAt == 0) {
 				n.shownAt = now;
-			}
-			if (suppressed) {
-				n.card = null;
-				n.button = null;
-				continue;
 			}
 			long age = now - n.shownAt;
 			long show = n.showMs();
