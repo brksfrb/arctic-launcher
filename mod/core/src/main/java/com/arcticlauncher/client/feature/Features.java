@@ -51,6 +51,7 @@ public final class Features {
 	/** The camera is in third person for your emote (see {@link #emoteView}). */
 	private boolean emoteView;
 	private CameraView cameraView;
+	private int perspectiveAtTickStart;
 	/** The server we last said bans Freelook (said once per server). */
 	private String toldFreelookBanned;
 	private float lookYaw;
@@ -114,15 +115,36 @@ public final class Features {
 				com.arcticlauncher.client.notice.Notices.post(Lang.t("hud.freelook_is_off_here"), Lang.t("hud.this_servers_rules_dont_allow_it"));
 			}
 		}
+		boolean wasFreelook = freelook;
+		boolean wasEmoteView = emoteView;
+		CameraView previousSnap = snapView;
+		boolean wasToggleSnap = snapMode == ClientConfig.SNAPLOOK_TOGGLE && snapView != null;
 		if (wantLook != freelook) {
 			setFreelook(wantLook);
 		}
 		tickSnaplook(inGame && platform.freelookWorks() && !freelook && config.snaplookEnabled);
 		emoteView(screenOpen);
-		// On Fabric, entering Back here saves the perspective before vanilla handles F5.
-		// Finish Back after vanilla, including restoration on the exit tick.
-		if (cameraView != CameraView.SNAP_BACK) {
-			updateCamera();
+		// Apply Back transitions after vanilla handles F5 on either loader.
+		if (cameraView != CameraView.SNAP_BACK && snapView != CameraView.SNAP_BACK) {
+			if (wasToggleSnap || (snapMode == ClientConfig.SNAPLOOK_TOGGLE && snapView != null)) {
+				updateCamera();
+			} else {
+				// These three features have always saved and restored the view in this order.
+				if (freelook != wasFreelook) {
+					if (freelook && wasEmoteView) {
+						platform.setThirdPerson(false);
+						wasEmoteView = false;
+					}
+					platform.setThirdPerson(freelook);
+				}
+				if (snapView != previousSnap) {
+					platform.setThirdPerson(snapView != null);
+				}
+				if (emoteView != wasEmoteView) {
+					platform.setThirdPerson(emoteView);
+				}
+				cameraView = activeCameraView();
+			}
 		}
 		boolean fullbrightDown = inGame && down(config.fullbrightKey);
 		if (fullbrightDown && !fullbrightKeyWasDown) {
@@ -195,21 +217,42 @@ public final class Features {
 		}
 	}
 
-	private void updateCamera() {
-		CameraView view = freelook ? CameraView.FREELOOK : snapView;
-		if (view == null && emoteView) {
-			view = CameraView.EMOTE;
+	private CameraView activeCameraView() {
+		if (freelook) {
+			return CameraView.FREELOOK;
 		}
+		if (snapView != null) {
+			return snapView;
+		}
+		return emoteView ? CameraView.EMOTE : null;
+	}
+
+	private void updateCamera() {
+		CameraView view = activeCameraView();
 		// A handoff reapplies third person, and Back corrects any vanilla perspective changes while active.
 		if (view != cameraView || view == CameraView.SNAP_BACK) {
-			platform.setThirdPerson(view != null);
+			if (view == null) {
+				platform.setThirdPerson(false);
+			} else {
+				int restoreView = view == CameraView.SNAP_BACK ? perspectiveAtTickStart : platform.cameraPerspective();
+				platform.holdThirdPerson(restoreView);
+			}
 			cameraView = view;
 		}
+	}
+
+	/** Save the perspective before vanilla input, which runs before the Legacy gameplay hook. */
+	public void beginCameraTick() {
+		perspectiveAtTickStart = platform.cameraPerspective();
 	}
 
 	/** Finalize Back after vanilla input, or release Snaplook if gameplay ticks have stopped. */
 	public void finishCameraTick(boolean gameplay) {
 		if (!gameplay) {
+			if (cameraView == CameraView.SNAP_FRONT && snapView == CameraView.SNAP_FRONT
+					&& snapMode != ClientConfig.SNAPLOOK_TOGGLE && UNBOUND.equals(config.snaplookBackKey)) {
+				return; // Front Hold at its defaults follows the gameplay tick's lifetime.
+			}
 			tickSnaplook(false);
 			if (cameraView == CameraView.SNAP_FRONT || cameraView == CameraView.SNAP_BACK) {
 				// No gameplay tick is running to update the cached emote state.
@@ -217,7 +260,7 @@ public final class Features {
 				platform.setThirdPerson(false);
 				cameraView = null;
 			}
-		} else if (cameraView == CameraView.SNAP_BACK) {
+		} else if (cameraView == CameraView.SNAP_BACK || snapView == CameraView.SNAP_BACK) {
 			updateCamera();
 		}
 	}

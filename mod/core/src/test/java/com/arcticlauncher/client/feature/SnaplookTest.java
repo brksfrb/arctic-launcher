@@ -15,11 +15,14 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class SnaplookTest {
 	private static final String MAIN = "key.keyboard.g";
 	private static final String BACK = "key.keyboard.h";
+	private enum TickOrder { FABRIC, LEGACY }
+
 	private final Set<String> keys = new HashSet<>();
 	private final ClientConfig config = new ClientConfig();
 	private final Features features;
@@ -36,13 +39,18 @@ class SnaplookTest {
 					if (name.equals("isKeyDown")) return keys.contains(args[0]) && !(typing && CapsLock.KEY.equals(args[0]));
 					if (name.equals("physicalKeyDown")) return keys.contains(args[0]);
 					if (name.equals("position")) return new double[] {0, 0, 0, 35, -20};
+					if (name.equals("cameraPerspective")) return perspective;
+					if (name.equals("holdThirdPerson")) {
+						if (previousPerspective < 0) {
+							previousPerspective = (int) args[0];
+						}
+						perspective = 1;
+					}
 					if (name.equals("setThirdPerson")) {
 						if ((boolean) args[0]) {
-							if (previousPerspective < 0) {
-								previousPerspective = perspective;
-							}
+							previousPerspective = perspective;
 							perspective = 1;
-						} else {
+						} else if (previousPerspective >= 0) {
 							perspective = previousPerspective;
 							previousPerspective = -1;
 						}
@@ -92,31 +100,68 @@ class SnaplookTest {
 	}
 
 	@ParameterizedTest
-	@ValueSource(ints = {0, 1, 2})
-	void backToggleWinsWhenVanillaCyclesPerspectiveOnTheSameTick(int originalPerspective) {
-		perspective = originalPerspective;
+	@EnumSource(TickOrder.class)
+	void backToggleRestoresTheViewFromBeforeVanillaCyclesPerspective(TickOrder order) {
 		config.snaplookMode = ClientConfig.SNAPLOOK_TOGGLE;
-		keys.add(BACK);
-		tickWithVanillaPerspectiveChange();
-		assertEquals(1, perspective);
-		key(BACK, false);
-		tickWithVanillaPerspectiveChange();
-		assertEquals(1, perspective);
-		assertFalse(features.freelook());
-		keys.add(BACK);
-		tickWithVanillaPerspectiveChange();
-		assertEquals(originalPerspective, perspective);
+		for (int originalPerspective = 0; originalPerspective < 3; originalPerspective++) {
+			perspective = originalPerspective;
+			keys.add(BACK);
+			tickWithVanillaPerspectiveChange(order);
+			assertEquals(1, perspective);
+			key(BACK, false);
+			tickWithVanillaPerspectiveChange(order);
+			assertEquals(1, perspective);
+			assertFalse(features.freelook());
+			keys.add(BACK);
+			tickWithVanillaPerspectiveChange(order);
+			assertEquals(originalPerspective, perspective);
+			key(BACK, false);
+		}
 	}
 
 	@Test
 	void defaultFrontHoldStillLetsVanillaCyclePerspective() {
 		perspective = 0;
 		keys.add(MAIN);
-		tickWithVanillaPerspectiveChange();
+		tickWithVanillaPerspectiveChange(TickOrder.FABRIC);
 		assertEquals(2, perspective);
 		assertTrue(features.freelook());
 		key(MAIN, false);
 		assertEquals(0, perspective);
+	}
+
+	@ParameterizedTest
+	@EnumSource(TickOrder.class)
+	void defaultFrontHoldRestoresTheViewChosenDuringAnEmote(TickOrder order) {
+		config.snaplookBackKey = "key.keyboard.unknown";
+		perspective = 0;
+		emotePlaying = true;
+		tick(false);
+		assertEquals(1, perspective);
+		tickWithVanillaPerspectiveChange(order);
+		assertEquals(2, perspective);
+
+		key(MAIN, true);
+		assertTrue(features.freelook());
+		assertEquals(1, perspective);
+		key(MAIN, false);
+		assertFalse(features.freelook());
+		assertEquals(2, perspective);
+		tick(false);
+		assertEquals(2, perspective);
+	}
+
+	@Test
+	void defaultFrontHoldWaitsForTheNextGameplayTickToEnd() {
+		config.snaplookBackKey = "key.keyboard.unknown";
+		key(MAIN, true);
+		keys.remove(MAIN);
+		features.finishCameraTick(false);
+		assertEquals(1, perspective);
+		assertTrue(features.freelook());
+		tick(false);
+		assertEquals(2, perspective);
+		assertFalse(features.freelook());
 	}
 
 	@Test
@@ -309,13 +354,20 @@ class SnaplookTest {
 	}
 
 	private void tick(boolean screenOpen) {
+		features.beginCameraTick();
 		features.tick(screenOpen);
 		features.finishCameraTick(true);
 	}
 
-	private void tickWithVanillaPerspectiveChange() {
-		features.tick(false);
+	private void tickWithVanillaPerspectiveChange(TickOrder order) {
+		features.beginCameraTick();
+		if (order == TickOrder.FABRIC) {
+			features.tick(false);
+		}
 		perspective = (perspective + 1) % 3;
+		if (order == TickOrder.LEGACY) {
+			features.tick(false);
+		}
 		features.finishCameraTick(true);
 	}
 }

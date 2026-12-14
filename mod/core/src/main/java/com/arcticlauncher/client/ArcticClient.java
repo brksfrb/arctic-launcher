@@ -519,6 +519,13 @@ public final class ArcticClient {
 		}
 	}
 
+	/** Before vanilla has processed its perspective key. */
+	public static void beginCameraTick() {
+		if (features != null) {
+			features.beginCameraTick();
+		}
+	}
+
 	/** After vanilla has processed its perspective key. */
 	public static void finishCameraTick() {
 		if (features != null) {

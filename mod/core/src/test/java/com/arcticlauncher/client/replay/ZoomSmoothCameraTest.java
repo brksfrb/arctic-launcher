@@ -38,6 +38,7 @@ class ZoomSmoothCameraTest {
 		if (name.equals("freelookWorks")) return true;
 		if (name.equals("isKeyDown")) return SNAPLOOK_KEY.equals(args[0]);
 		if (name.equals("setThirdPerson")) { thirdPerson = (Boolean) args[0]; return null; }
+		if (name.equals("holdThirdPerson")) { thirdPerson = true; return null; }
 		if (method.getReturnType() == boolean.class) return false;
 		if (method.getReturnType() == int.class) return 0;
 		if (method.getReturnType() == long.class) return 0L;
@@ -54,6 +55,7 @@ class ZoomSmoothCameraTest {
 		config.snaplookEnabled = true;
 		config.snaplookKey = SNAPLOOK_KEY;
 		config.snaplookView = ClientConfig.SNAPLOOK_BACK;
+		ArcticClient.beginCameraTick();
 		start();
 		ArcticClient.finishCameraTick();
 		assertTrue(thirdPerson);

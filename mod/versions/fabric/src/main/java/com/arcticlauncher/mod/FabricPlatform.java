@@ -387,16 +387,26 @@ final class FabricPlatform implements Platform {
 	@Override
 	public void setThirdPerson(boolean on) {
 		if (on) {
-			int current = Compat.camera();
-			if (before < 0) {
-				before = current;
-			}
-			if (current != 1) {
-				Compat.setCamera(1);
-			}
+			before = Compat.camera();
+			Compat.setCamera(1);
 		} else if (before >= 0) {
 			Compat.setCamera(before);
 			before = -1;
+		}
+	}
+
+	@Override
+	public int cameraPerspective() {
+		return Compat.camera();
+	}
+
+	@Override
+	public void holdThirdPerson(int restorePerspective) {
+		if (before < 0) {
+			before = restorePerspective;
+		}
+		if (Compat.camera() != 1) {
+			Compat.setCamera(1);
 		}
 	}
 

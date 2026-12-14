@@ -118,8 +118,14 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return null;
 	}
 
-	/** Apply rear third person (true), saving the original view once, or restore that view (false). */
+	/** Switch to rear third person (true) or back to the view before (false). */
 	void setThirdPerson(boolean on);
+
+	/** The current vanilla camera perspective. */
+	int cameraPerspective();
+
+	/** Apply rear third person, keeping an existing restore view across Snaplook handoffs. */
+	void holdThirdPerson(int restorePerspective);
 
 	/** Zoom, Freelook, Fullbright and the other game features work on this version. */
 	boolean hasFeatures();

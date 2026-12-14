@@ -26,6 +26,7 @@ abstract class MinecraftTickMixin {
 
 	@Inject(method = "tick", at = @At("HEAD"))
 	private void arctic$tick(CallbackInfo ci) {
+		ArcticClient.beginCameraTick();
 		com.arcticlauncher.client.feature.ArmorHider.tick(Minecraft.getInstance().player,
 				Minecraft.getInstance().player == null ? 0 : Minecraft.getInstance().player.hurtTime);
 		ArcticClient.tick(Compat.screen() != null);

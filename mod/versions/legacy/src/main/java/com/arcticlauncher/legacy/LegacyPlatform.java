@@ -422,14 +422,25 @@ public final class LegacyPlatform implements Platform {
 	public void setThirdPerson(boolean on) {
 		GameOptions options = mc().options;
 		if (on) {
-			if (perspectiveBefore < 0) {
-				perspectiveBefore = options.perspective;
-			}
+			perspectiveBefore = options.perspective;
 			options.perspective = 1;
 		} else if (perspectiveBefore >= 0) {
 			options.perspective = perspectiveBefore;
 			perspectiveBefore = -1;
 		}
+	}
+
+	@Override
+	public int cameraPerspective() {
+		return mc().options.perspective;
+	}
+
+	@Override
+	public void holdThirdPerson(int restorePerspective) {
+		if (perspectiveBefore < 0) {
+			perspectiveBefore = restorePerspective;
+		}
+		mc().options.perspective = 1;
 	}
 
 	@Override
