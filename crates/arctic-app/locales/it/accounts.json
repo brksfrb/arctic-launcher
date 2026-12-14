@@ -80,7 +80,8 @@
   "accounts.removing_a_name_explained": "Il nome e il suo aspetto verranno rimossi dal tuo account Arctic su tutti i dispositivi. Su questo PC potrai continuare a giocare come ospite con questo nome.",
   "accounts.request_timed_out": "Tempo scaduto per la richiesta.",
   "accounts.resend_code": "Invia di nuovo il codice",
-  "accounts.reset_code_explained": "Inserisci il codice che hai ricevuto e scegli una nuova password. Tutti i dispositivi vengono disconnessi. Non trovi l'email? Controlla la cartella dello spam.",
+  "accounts.reset_code_requested": "Se all’account è associato un indirizzo email, è in arrivo un nuovo codice.",
+  "accounts.reset_code_explained": "Inserisci il codice di reimpostazione e scegli una nuova password. Tutti i dispositivi vengono disconnessi. Non trovi l'email? Controlla la cartella dello spam.",
   "accounts.reset_explained": "Un codice viene inviato all'email di recupero del tuo account. Nessuna email di recupero? Chiedi sul nostro Discord con l'account Discord collegato al tuo profilo.",
   "accounts.send_code": "Invia codice",
   "accounts.session_not_remembered": "L’accesso durerà solo fino alla chiusura del launcher.",
@@ -109,6 +110,7 @@
   "accounts.two_step_sign_in_is_on": "L'accesso in due passaggi è attivo",
   "accounts.username": "Nome utente",
   "accounts.username_rules": "3-24 caratteri: lettere, cifre, _ . oppure -. È quello con cui accedi, non il tuo nome in gioco.",
+  "accounts.waiting_for_previous_sign_in": "Il tentativo di accesso precedente è ancora in corso…",
   "accounts.waiting_for_the_code_sent_to": "In attesa del codice inviato a {email}. Non trovi l'email? Controlla la cartella dello spam.",
   "accounts.we_sent_a_code_to": "Abbiamo inviato un codice a {email}. Vale per 10 minuti. Non trovi l'email? Controlla la cartella dello spam.",
   "accounts.your_password": "La tua password"

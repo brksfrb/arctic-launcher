@@ -80,7 +80,8 @@
   "accounts.removing_a_name_explained": "Nazwa i jej wygląd zostaną usunięte z konta Arctic na wszystkich urządzeniach. Nadal możesz używać tej nazwy na tym komputerze, grając jako gość.",
   "accounts.request_timed_out": "Upłynął limit czasu żądania.",
   "accounts.resend_code": "Wyślij kod ponownie",
-  "accounts.reset_code_explained": "Wpisz otrzymany kod i wybierz nowe hasło. Każde urządzenie zostanie wylogowane. Nie widzisz wiadomości? Sprawdź folder ze spamem.",
+  "accounts.reset_code_requested": "Jeśli do konta przypisano adres e-mail, nowy kod jest w drodze.",
+  "accounts.reset_code_explained": "Wpisz kod resetowania i wybierz nowe hasło. Każde urządzenie zostanie wylogowane. Nie widzisz wiadomości? Sprawdź folder ze spamem.",
   "accounts.reset_explained": "Kod trafi na e-mail odzyskiwania twojego konta. Nie masz e-maila odzyskiwania? Napisz na naszym Discordzie z konta Discord powiązanego z twoim profilem.",
   "accounts.send_code": "Wyślij kod",
   "accounts.session_not_remembered": "Sesja logowania potrwa tylko do zamknięcia programu uruchamiającego.",
@@ -109,6 +110,7 @@
   "accounts.two_step_sign_in_is_on": "Logowanie dwuetapowe jest włączone",
   "accounts.username": "Nazwa użytkownika",
   "accounts.username_rules": "3–24 znaki: litery, cyfry, _ . lub -. Tym się logujesz, to nie jest twoja nazwa w grze.",
+  "accounts.waiting_for_previous_sign_in": "Wciąż czekamy na wynik poprzedniej próby logowania…",
   "accounts.waiting_for_the_code_sent_to": "Czekamy na kod wysłany na {email}. Nie widzisz wiadomości? Sprawdź folder ze spamem.",
   "accounts.we_sent_a_code_to": "Wysłaliśmy kod na {email}. Jest ważny 10 minut. Nie widzisz wiadomości? Sprawdź folder ze spamem.",
   "accounts.your_password": "Twoje hasło"

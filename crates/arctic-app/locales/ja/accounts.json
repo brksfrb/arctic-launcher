@@ -80,7 +80,8 @@
   "accounts.removing_a_name_explained": "すべての端末で、この名前と外見がArcticアカウントから削除されます。このPCでは引き続き、この名前でゲストとしてプレイできます。",
   "accounts.request_timed_out": "リクエストがタイムアウトしました。",
   "accounts.resend_code": "コードを再送",
-  "accounts.reset_code_explained": "届いたコードを入力して、新しいパスワードを決めてください。すべてのデバイスがサインアウトされます。メールが見つからない場合は、迷惑メールフォルダーを確認してください。",
+  "accounts.reset_code_requested": "アカウントにメールアドレスが登録されていれば、新しいコードが届きます。",
+  "accounts.reset_code_explained": "リセットコードを入力して、新しいパスワードを決めてください。すべてのデバイスがサインアウトされます。メールが見つからない場合は、迷惑メールフォルダーを確認してください。",
   "accounts.reset_explained": "アカウントの回復用メールにコードを送ります。回復用メールがない場合は、プロフィールにリンクしたDiscordアカウントで私たちのDiscordにお問い合わせください。",
   "accounts.send_code": "コードを送信",
   "accounts.session_not_remembered": "ランチャーを閉じると、このサインインは終了します。",
@@ -109,6 +110,7 @@
   "accounts.two_step_sign_in_is_on": "2段階サインインはオンです",
   "accounts.username": "ユーザー名",
   "accounts.username_rules": "3〜24文字: 英字、数字、_ . または -。サインインに使う名前で、ゲーム内の名前ではありません。",
+  "accounts.waiting_for_previous_sign_in": "前回のサインインの応答を待っています…",
   "accounts.waiting_for_the_code_sent_to": "{email} に送ったコードを待っています。メールが見つからない場合は、迷惑メールフォルダーを確認してください。",
   "accounts.we_sent_a_code_to": "{email} にコードを送りました。10分間有効です。メールが見つからない場合は、迷惑メールフォルダーを確認してください。",
   "accounts.your_password": "あなたのパスワード"

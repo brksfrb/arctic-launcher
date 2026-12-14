@@ -80,7 +80,8 @@
   "accounts.removing_a_name_explained": "Hiermee verwijder je de naam en het uiterlijk uit je Arctic-account op al je apparaten. Op deze pc kun je met die naam als gast blijven spelen.",
   "accounts.request_timed_out": "Het verzoek duurde te lang.",
   "accounts.resend_code": "Code opnieuw versturen",
-  "accounts.reset_code_explained": "Voer de code in die je hebt gekregen en kies een nieuw wachtwoord. Elk apparaat wordt afgemeld. Kun je de e-mail niet vinden? Kijk in je spammap.",
+  "accounts.reset_code_requested": "Als er een e-mailadres aan het account is gekoppeld, is er een nieuwe code onderweg.",
+  "accounts.reset_code_explained": "Voer je herstelcode in en kies een nieuw wachtwoord. Elk apparaat wordt afgemeld. Kun je de e-mail niet vinden? Kijk in je spammap.",
   "accounts.reset_explained": "Er gaat een code naar de herstel-e-mail van je account. Geen herstel-e-mail? Vraag het op onze Discord met het Discord-account dat aan je profiel is gekoppeld.",
   "accounts.send_code": "Code versturen",
   "accounts.session_not_remembered": "Je blijft alleen aangemeld totdat je de launcher sluit.",
@@ -109,6 +110,7 @@
   "accounts.two_step_sign_in_is_on": "Aanmelden in twee stappen staat aan",
   "accounts.username": "Gebruikersnaam",
   "accounts.username_rules": "3-24 tekens: letters, cijfers, _ . of -. Hiermee meld je je aan; het is niet je naam in het spel.",
+  "accounts.waiting_for_previous_sign_in": "De vorige aanmeldpoging is nog bezig…",
   "accounts.waiting_for_the_code_sent_to": "Wachten op de code die naar {email} is gestuurd. Kun je de e-mail niet vinden? Kijk in je spammap.",
   "accounts.we_sent_a_code_to": "We hebben een code naar {email} gestuurd. Die werkt 10 minuten. Kun je de e-mail niet vinden? Kijk in je spammap.",
   "accounts.your_password": "Je wachtwoord"

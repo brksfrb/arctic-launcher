@@ -80,7 +80,8 @@
   "accounts.removing_a_name_explained": "Le nom et son apparence seront retirés de ton compte Arctic sur tous tes appareils. Tu pourras toujours jouer avec ce nom en tant qu’invité sur ce PC.",
   "accounts.request_timed_out": "Le délai de la requête a expiré.",
   "accounts.resend_code": "Renvoyer le code",
-  "accounts.reset_code_explained": "Saisis le code que tu as reçu et choisis un nouveau mot de passe. Tous les appareils sont déconnectés. Tu ne trouves pas l'e-mail ? Vérifie tes courriers indésirables.",
+  "accounts.reset_code_requested": "Si une adresse e-mail est associée au compte, un nouveau code est en route.",
+  "accounts.reset_code_explained": "Saisis ton code de réinitialisation et choisis un nouveau mot de passe. Tous les appareils sont déconnectés. Tu ne trouves pas l'e-mail ? Vérifie tes courriers indésirables.",
   "accounts.reset_explained": "Un code est envoyé à l'e-mail de récupération de ton compte. Pas d'e-mail de récupération ? Demande sur notre Discord avec le compte Discord lié à ton profil.",
   "accounts.send_code": "Envoyer le code",
   "accounts.session_not_remembered": "Votre connexion prendra fin à la fermeture du lanceur.",
@@ -109,6 +110,7 @@
   "accounts.two_step_sign_in_is_on": "La connexion en deux étapes est activée",
   "accounts.username": "Nom d'utilisateur",
   "accounts.username_rules": "3 à 24 caractères : lettres, chiffres, _ . ou -. C'est ce qui te sert à te connecter, pas ton pseudo en jeu.",
+  "accounts.waiting_for_previous_sign_in": "La tentative de connexion précédente est toujours en cours…",
   "accounts.waiting_for_the_code_sent_to": "En attente du code envoyé à {email}. Tu ne trouves pas l'e-mail ? Vérifie tes courriers indésirables.",
   "accounts.we_sent_a_code_to": "On a envoyé un code à {email}. Il est valable 10 minutes. Tu ne trouves pas l'e-mail ? Vérifie tes courriers indésirables.",
   "accounts.your_password": "Ton mot de passe"

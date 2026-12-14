@@ -1,5 +1,7 @@
 //! Background work for the Arctic account: signing in, managing it, and sync.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use arctic_core::arctic_account::{
@@ -60,6 +62,52 @@ impl Drop for SignInReply {
     }
 }
 
+/// Holds the launcher-wide gate until a session-creating job settles.
+struct PendingSignIn(Arc<AtomicBool>);
+
+impl Drop for PendingSignIn {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn sign_in_gate_survives_the_ui_deadline_and_profile_switch() {
+    use std::sync::mpsc;
+
+    let (events, replies) = mpsc::channel();
+    let dirs = DataDirs::new("unused");
+    let mut tasks = Tasks::new(events, Default::default(), dirs.with_profile("first"));
+    let (started, wait_for_start) = mpsc::channel();
+    let (finish, wait_for_finish) = mpsc::channel();
+    let request = Request::start();
+    let wait = Duration::from_secs(5);
+    assert!(tasks.run_arctic_sign_in(request, move |_| {
+        started.send(()).unwrap();
+        wait_for_finish.recv().unwrap();
+        Err("HTTP timeout".into())
+    }));
+    wait_for_start.recv_timeout(wait).unwrap();
+
+    assert!(request.expired_at(request.deadline()));
+    tasks.arctic_generation.advance();
+    let switched = tasks.with_dirs(dirs.with_profile("second"));
+    assert!(switched.arctic_sign_in_pending());
+    let retry = Request::start();
+    assert!(!switched.run_arctic_sign_in(retry, |_| Ok(SignIn::NeedTotp)));
+
+    finish.send(()).unwrap();
+    let Event::Arctic(generation, ArcticEvent::SignedIn(..)) = replies.recv_timeout(wait).unwrap()
+    else {
+        panic!("expected a sign-in reply");
+    };
+    assert!(!generation.is_current());
+    assert!(!switched.arctic_sign_in_pending());
+    assert!(switched.run_arctic_sign_in(retry, |_| Ok(SignIn::NeedTotp)));
+    assert!(replies.recv_timeout(wait).is_ok());
+}
+
 /// A change to the signed-in account.
 pub enum AccountChange {
     Password { old: String, new: String },
@@ -92,6 +140,31 @@ impl Tasks {
         });
     }
 
+    pub(crate) fn arctic_sign_in_pending(&self) -> bool {
+        self.arctic_sign_in_pending.load(Ordering::Acquire)
+    }
+
+    fn run_arctic_sign_in(
+        &self,
+        request: Request,
+        job: impl FnOnce(&Tasks) -> Outcome<SignIn> + Send + 'static,
+    ) -> bool {
+        if self.arctic_sign_in_pending.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        let pending = PendingSignIn(Arc::clone(&self.arctic_sign_in_pending));
+        self.run(move |t| {
+            let result = t.arctic_generation.is_current().then(|| job(t));
+            drop(pending);
+            if let Some(result) = result {
+                t.arctic(ArcticEvent::SignedIn(request, SignInReply(Some(result))));
+            } else {
+                t.wake();
+            }
+        });
+        true
+    }
+
     pub fn arctic_sign_in(
         &self,
         request: Request,
@@ -99,10 +172,10 @@ impl Tasks {
         password: String,
         totp: Option<String>,
         email_code: Option<String>,
-    ) {
-        self.run_arctic(move |t| {
+    ) -> bool {
+        self.run_arctic_sign_in(request, move |t| {
             let base = cosmetics::base_url();
-            let result = account::sign_in(
+            account::sign_in(
                 t.dirs(),
                 &base,
                 &login,
@@ -110,9 +183,8 @@ impl Tasks {
                 totp.as_deref(),
                 email_code.as_deref(),
             )
-            .map_err(|e| e.to_string());
-            t.arctic(ArcticEvent::SignedIn(request, SignInReply(Some(result))));
-        });
+            .map_err(|e| e.to_string())
+        })
     }
 
     pub fn arctic_register(
@@ -122,10 +194,10 @@ impl Tasks {
         password: String,
         email: Option<String>,
         owner_code: String,
-    ) {
-        self.run_arctic(move |t| {
+    ) -> bool {
+        self.run_arctic_sign_in(request, move |t| {
             let base = cosmetics::base_url();
-            let result = account::register(
+            account::register(
                 t.dirs(),
                 &base,
                 &login,
@@ -135,9 +207,8 @@ impl Tasks {
             )
             .map(Box::new)
             .map(SignIn::Done)
-            .map_err(|e| e.to_string());
-            t.arctic(ArcticEvent::SignedIn(request, SignInReply(Some(result))));
-        });
+            .map_err(|e| e.to_string())
+        })
     }
 
     pub fn arctic_reset_start(&self, request: Request, login: String) {
@@ -148,18 +219,15 @@ impl Tasks {
         });
     }
 
-    pub fn arctic_resend_code(&self, request: Request, reset_login: Option<String>) {
+    pub fn arctic_resend_email(&self, request: Request) {
         self.run_arctic(move |t| {
-            let result = if let Some(login) = reset_login {
-                account::reset_start(&cosmetics::base_url(), &login).map_err(|e| e.to_string())
-            } else {
-                t.with_arctic_session(&t.arctic_generation, |session| session.resend_email())
-                    .and_then(|available| {
-                        available
-                            .then_some(())
-                            .ok_or_else(|| crate::t!("accounts.could_not_resend_code").to_owned())
-                    })
-            };
+            let result = t
+                .with_arctic_session(&t.arctic_generation, |session| session.resend_email())
+                .and_then(|available| {
+                    available
+                        .then_some(())
+                        .ok_or_else(|| crate::t!("accounts.could_not_resend_code").to_owned())
+                });
             t.arctic(ArcticEvent::CodeResent(request, result));
         });
     }
@@ -170,15 +238,14 @@ impl Tasks {
         login: String,
         code: String,
         password: String,
-    ) {
-        self.run_arctic(move |t| {
+    ) -> bool {
+        self.run_arctic_sign_in(request, move |t| {
             let base = cosmetics::base_url();
-            let result = account::reset_finish(t.dirs(), &base, &login, &code, &password)
+            account::reset_finish(t.dirs(), &base, &login, &code, &password)
                 .map(Box::new)
                 .map(SignIn::Done)
-                .map_err(|e| e.to_string());
-            t.arctic(ArcticEvent::SignedIn(request, SignInReply(Some(result))));
-        });
+                .map_err(|e| e.to_string())
+        })
     }
 
     pub fn arctic_refresh(&self) {

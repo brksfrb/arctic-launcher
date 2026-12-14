@@ -80,7 +80,8 @@
   "accounts.removing_a_name_explained": "El nombre y su apariencia se eliminarán de tu cuenta de Arctic en todos tus dispositivos. Puedes seguir jugando con ese nombre como invitado en este PC.",
   "accounts.request_timed_out": "Se agotó el tiempo de espera de la solicitud.",
   "accounts.resend_code": "Reenviar código",
-  "accounts.reset_code_explained": "Introduce el código que recibiste y elige una contraseña nueva. Se cierra la sesión en todos los dispositivos. ¿No encuentras el correo? Revisa la carpeta de correo no deseado.",
+  "accounts.reset_code_requested": "Si la cuenta tiene un correo asociado, hay un código nuevo en camino.",
+  "accounts.reset_code_explained": "Introduce el código de restablecimiento y elige una contraseña nueva. Se cierra la sesión en todos los dispositivos. ¿No encuentras el correo? Revisa la carpeta de correo no deseado.",
   "accounts.reset_explained": "Se envía un código al correo de recuperación de tu cuenta. ¿No tienes correo de recuperación? Pregunta en nuestro Discord con la cuenta de Discord vinculada a tu perfil.",
   "accounts.send_code": "Enviar código",
   "accounts.session_not_remembered": "La sesión solo durará hasta que cierres el iniciador.",
@@ -109,6 +110,7 @@
   "accounts.two_step_sign_in_is_on": "El inicio de sesión en dos pasos está activado",
   "accounts.username": "Nombre de usuario",
   "accounts.username_rules": "De 3 a 24 caracteres: letras, dígitos, _ . o -. Es con lo que inicias sesión, no tu nombre en el juego.",
+  "accounts.waiting_for_previous_sign_in": "Aún estamos esperando el intento de inicio de sesión anterior…",
   "accounts.waiting_for_the_code_sent_to": "Esperando el código enviado a {email}. ¿No encuentras el correo? Revisa la carpeta de correo no deseado.",
   "accounts.we_sent_a_code_to": "Enviamos un código a {email}. Vale durante 10 minutos. ¿No encuentras el correo? Revisa la carpeta de correo no deseado.",
   "accounts.your_password": "Tu contraseña"

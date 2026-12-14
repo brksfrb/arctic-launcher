@@ -80,7 +80,8 @@
   "accounts.removing_a_name_explained": "Dadurch werden der Name und sein Aussehen auf allen Geräten aus deinem Arctic-Konto entfernt. Auf diesem PC kannst du mit dem Namen weiterhin als Gast spielen.",
   "accounts.request_timed_out": "Zeitlimit für die Anfrage erreicht.",
   "accounts.resend_code": "Code erneut senden",
-  "accounts.reset_code_explained": "Gib den Code ein, den du bekommen hast, und wähle ein neues Passwort. Jedes Gerät wird abgemeldet. Du findest die E-Mail nicht? Schau im Spam-Ordner nach.",
+  "accounts.reset_code_requested": "Wenn für das Konto eine E-Mail-Adresse hinterlegt ist, ist ein neuer Code unterwegs.",
+  "accounts.reset_code_explained": "Gib deinen Code zum Zurücksetzen ein und wähle ein neues Passwort. Jedes Gerät wird abgemeldet. Du findest die E-Mail nicht? Schau im Spam-Ordner nach.",
   "accounts.reset_explained": "Ein Code geht an die Wiederherstellungs-E-Mail deines Kontos. Keine Wiederherstellungs-E-Mail? Frag auf unserem Discord mit dem Discord-Konto, das mit deinem Profil verknüpft ist.",
   "accounts.send_code": "Code senden",
   "accounts.session_not_remembered": "Diese Anmeldung wird nach dem Schließen des Launchers nicht gespeichert.",
@@ -109,6 +110,7 @@
   "accounts.two_step_sign_in_is_on": "Zweistufige Anmeldung ist an",
   "accounts.username": "Benutzername",
   "accounts.username_rules": "3-24 Zeichen: Buchstaben, Ziffern, _ . oder -. Damit meldest du dich an, das ist nicht dein Spielname.",
+  "accounts.waiting_for_previous_sign_in": "Wir warten noch auf die vorherige Anmeldung …",
   "accounts.waiting_for_the_code_sent_to": "Warte auf den Code, der an {email} ging. Du findest die E-Mail nicht? Schau im Spam-Ordner nach.",
   "accounts.we_sent_a_code_to": "Wir haben einen Code an {email} geschickt. Er gilt 10 Minuten. Du findest die E-Mail nicht? Schau im Spam-Ordner nach.",
   "accounts.your_password": "Dein Passwort"

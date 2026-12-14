@@ -80,7 +80,8 @@
   "accounts.removing_a_name_explained": "Ad ve görünümü tüm cihazlarında Arctic hesabından kaldırılır. Bu bilgisayarda aynı adla misafir olarak oynamaya devam edebilirsin.",
   "accounts.request_timed_out": "İstek zaman aşımına uğradı.",
   "accounts.resend_code": "Kodu yeniden gönder",
-  "accounts.reset_code_explained": "Sana gönderilen kodu gir ve yeni bir parola seç. Tüm cihazlarda oturum kapatılır. E-postayı bulamıyor musun? Spam klasörünü kontrol et.",
+  "accounts.reset_code_requested": "Hesaba bağlı bir e-posta adresi varsa yeni bir kod yolda.",
+  "accounts.reset_code_explained": "Sıfırlama kodunu gir ve yeni bir parola seç. Tüm cihazlarda oturum kapatılır. E-postayı bulamıyor musun? Spam klasörünü kontrol et.",
   "accounts.reset_explained": "Hesabının kurtarma e-postasına bir kod gider. Kurtarma e-postan yok mu? Profiline bağlı Discord hesabıyla Discord'umuzda sor.",
   "accounts.send_code": "Kod gönder",
   "accounts.session_not_remembered": "Oturumunuz yalnızca başlatıcıyı kapatana kadar açık kalacak.",
@@ -109,6 +110,7 @@
   "accounts.two_step_sign_in_is_on": "İki adımlı oturum açma açık",
   "accounts.username": "Kullanıcı adı",
   "accounts.username_rules": "3-24 karakter: harf, rakam, _ . veya -. Bu, oturum açarken kullandığın addır, oyun içi adın değil.",
+  "accounts.waiting_for_previous_sign_in": "Önceki oturum açma isteği hâlâ beklemede…",
   "accounts.waiting_for_the_code_sent_to": "{email} adresine gönderilen kod bekleniyor. E-postayı bulamıyor musun? Spam klasörünü kontrol et.",
   "accounts.we_sent_a_code_to": "{email} adresine bir kod gönderdik. 10 dakika geçerli. E-postayı bulamıyor musun? Spam klasörünü kontrol et.",
   "accounts.your_password": "Parolan"

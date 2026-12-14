@@ -80,7 +80,8 @@
   "accounts.removing_a_name_explained": "此操作会从你所有设备上的 Arctic 账号移除此名称及其外观。你仍可在此电脑上使用该名称以访客身份游玩。",
   "accounts.request_timed_out": "请求超时。",
   "accounts.resend_code": "重新发送代码",
-  "accounts.reset_code_explained": "输入你收到的代码并选择一个新密码。所有设备都会退出登录。找不到邮件？请查看垃圾邮件文件夹。",
+  "accounts.reset_code_requested": "如果该账号绑定了电子邮箱，新验证码正在发送。",
+  "accounts.reset_code_explained": "输入重置验证码并选择一个新密码。所有设备都会退出登录。找不到邮件？请查看垃圾邮件文件夹。",
   "accounts.reset_explained": "代码会发送到你账户的恢复邮箱。没有恢复邮箱？请用与你个人资料关联的 Discord 账户到我们的 Discord 上询问。",
   "accounts.send_code": "发送代码",
   "accounts.session_not_remembered": "关闭启动器后，本次登录将失效。",
@@ -109,6 +110,7 @@
   "accounts.two_step_sign_in_is_on": "两步登录已开启",
   "accounts.username": "用户名",
   "accounts.username_rules": "3-24 个字符：字母、数字、_ . 或 -。这是你登录用的名称，不是游戏内名称。",
+  "accounts.waiting_for_previous_sign_in": "仍在等待上一次登录请求的结果…",
   "accounts.waiting_for_the_code_sent_to": "正在等待发送到 {email} 的代码。找不到邮件？请查看垃圾邮件文件夹。",
   "accounts.we_sent_a_code_to": "我们已向 {email} 发送代码。10 分钟内有效。找不到邮件？请查看垃圾邮件文件夹。",
   "accounts.your_password": "你的密码"
