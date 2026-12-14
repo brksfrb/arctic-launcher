@@ -1,12 +1,14 @@
 package com.arcticlauncher.client.feature;
 
+import com.arcticlauncher.client.CapsLock;
 import com.arcticlauncher.client.GameKey;
 import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.ClientConfig;
+import java.util.function.BooleanSupplier;
 
 import com.arcticlauncher.client.Lang;
 /**
- * Zoom (hold), Freelook (hold) and Fullbright (toggle). Adapters ask this
+ * Zoom, Freelook, Snaplook and Fullbright. Adapters ask this
  * for the FOV factor, gamma and camera angles; keys are polled each tick.
  */
 public final class Features {
@@ -23,6 +25,7 @@ public final class Features {
 
 	private final Platform platform;
 	private final ClientConfig config;
+	private final BooleanSupplier ownEmotePlaying;
 
 	private boolean zooming;
 	private float zoom;
@@ -36,11 +39,19 @@ public final class Features {
 	private boolean zoomSmoothApplied;
 	private long lastFrame;
 
+	private enum CameraView { SNAP_FRONT_DEFAULT, SNAP_FRONT_HOLD, SNAP_FRONT_TOGGLE, SNAP_BACK, FREELOOK, EMOTE }
+
 	private boolean freelook;
-	/** Snaplook: held, the camera swings round to face you in third person (the player doesn't turn). */
-	private boolean snap;
+	private CameraView snapView;
+	private boolean snapKeyWasDown;
+	private boolean snapBackKeyWasDown;
+	private boolean snapWaitForRelease;
+	private int snapMode;
+	private int snapSelectedView;
 	/** The camera is in third person for your emote (see {@link #emoteView}). */
 	private boolean emoteView;
+	private CameraView cameraView;
+	private int perspectiveAtTickStart;
 	/** The server we last said bans Freelook (said once per server). */
 	private String toldFreelookBanned;
 	private float lookYaw;
@@ -60,14 +71,21 @@ public final class Features {
 	private final Toggle sneak = new Toggle(GameKey.SNEAK);
 
 	public Features(Platform platform, ClientConfig config) {
+		this(platform, config, () -> ownEmotePlaying(platform));
+	}
+
+	Features(Platform platform, ClientConfig config, BooleanSupplier ownEmotePlaying) {
 		this.platform = platform;
 		this.config = config;
+		this.ownEmotePlaying = ownEmotePlaying;
 		this.factor = defaultFactor(config.zoomLevel);
 		this.shownFactor = factor;
+		this.snapMode = config.snaplookMode;
+		this.snapSelectedView = config.snaplookView;
 		combat.onHit(() -> combatFx.hit(config, platform));
 	}
 
-	/** 20 times a second while in a world, before the game ticks. */
+	/** 20 times a second during gameplay. */
 	public void tick(boolean screenOpen) {
 		if (platform.hasFeatures()) {
 			sprint.tick(config.toggleSprint, screenOpen);
@@ -97,15 +115,37 @@ public final class Features {
 				com.arcticlauncher.client.notice.Notices.post(Lang.t("hud.freelook_is_off_here"), Lang.t("hud.this_servers_rules_dont_allow_it"));
 			}
 		}
+		boolean wasFreelook = freelook;
+		boolean wasEmoteView = emoteView;
+		CameraView previousSnap = snapView;
 		if (wantLook != freelook) {
 			setFreelook(wantLook);
 		}
-		boolean wantSnap = inGame && platform.freelookWorks() && !freelook && config.snaplookEnabled && down(config.snaplookKey);
-		if (wantSnap != snap) {
-			snap = wantSnap;
-			platform.setThirdPerson(snap);
-		}
+		tickSnaplook(inGame && platform.freelookWorks() && !freelook && config.snaplookEnabled);
 		emoteView(screenOpen);
+		CameraView view = activeCameraView();
+		// Locked views start, update and end after vanilla handles F5 on both loaders.
+		if (!locksPerspective(cameraView) && !locksPerspective(view)) {
+			if (cameraView == CameraView.SNAP_FRONT_HOLD || view == CameraView.SNAP_FRONT_HOLD) {
+				updateCamera(view);
+			} else {
+				// Preserve the original transitions for default Front Hold, Freelook and emotes.
+				if (freelook != wasFreelook) {
+					if (freelook && wasEmoteView) {
+						platform.setThirdPerson(false);
+						wasEmoteView = false;
+					}
+					platform.setThirdPerson(freelook);
+				}
+				if (snapView != previousSnap) {
+					platform.setThirdPerson(snapView != null);
+				}
+				if (emoteView != wasEmoteView) {
+					platform.setThirdPerson(emoteView);
+				}
+				cameraView = view;
+			}
+		}
 		boolean fullbrightDown = inGame && down(config.fullbrightKey);
 		if (fullbrightDown && !fullbrightKeyWasDown) {
 			config.fullbright = !config.fullbright;
@@ -141,22 +181,117 @@ public final class Features {
 		return key != null && !UNBOUND.equals(key) && platform.isKeyDown(key);
 	}
 
+	private void tickSnaplook(boolean available) {
+		// Track physical keys while blocked so a press in a menu or during Freelook cannot toggle Snaplook later.
+		boolean mainDown = down(config.snaplookKey);
+		boolean backDown = down(config.snaplookBackKey);
+		boolean mainHeld = mainDown || (CapsLock.KEY.equals(config.snaplookKey) && platform.physicalKeyDown(config.snaplookKey));
+		boolean backHeld = backDown || (CapsLock.KEY.equals(config.snaplookBackKey) && platform.physicalKeyDown(config.snaplookBackKey));
+		boolean mainPressed = mainDown && !snapKeyWasDown;
+		boolean backPressed = backDown && !snapBackKeyWasDown;
+
+		if (snapMode != config.snaplookMode || snapSelectedView != config.snaplookView) {
+			snapMode = config.snaplookMode;
+			snapSelectedView = config.snaplookView;
+			// The settings screen may have already cleared the active view.
+			snapWaitForRelease |= snapView != null || !available
+					|| (mainHeld && snapKeyWasDown) || (backHeld && snapBackKeyWasDown);
+			snapView = null;
+		}
+		snapKeyWasDown = mainHeld;
+		snapBackKeyWasDown = backHeld;
+		if (!mainHeld && !backHeld) {
+			snapWaitForRelease = false;
+		}
+		if (!available || snapWaitForRelease) {
+			snapView = null;
+			return;
+		}
+
+		CameraView selected = CameraView.SNAP_BACK;
+		if (snapSelectedView != ClientConfig.SNAPLOOK_BACK) {
+			selected = snapMode == ClientConfig.SNAPLOOK_TOGGLE ? CameraView.SNAP_FRONT_TOGGLE
+					: UNBOUND.equals(config.snaplookBackKey) ? CameraView.SNAP_FRONT_DEFAULT : CameraView.SNAP_FRONT_HOLD;
+		}
+		if (snapMode != ClientConfig.SNAPLOOK_TOGGLE) {
+			snapView = backDown ? CameraView.SNAP_BACK : mainDown ? selected : null;
+		} else if (mainPressed || backPressed) {
+			CameraView pressed = backPressed ? CameraView.SNAP_BACK : selected;
+			snapView = snapView == pressed ? null : pressed;
+		}
+	}
+
+	private CameraView activeCameraView() {
+		if (freelook) {
+			return CameraView.FREELOOK;
+		}
+		if (snapView != null) {
+			return snapView;
+		}
+		return emoteView ? CameraView.EMOTE : null;
+	}
+
+	private static boolean locksPerspective(CameraView view) {
+		return view == CameraView.SNAP_BACK || view == CameraView.SNAP_FRONT_TOGGLE;
+	}
+
+	private static boolean frontSnaplook(CameraView view) {
+		return view == CameraView.SNAP_FRONT_DEFAULT || view == CameraView.SNAP_FRONT_HOLD
+				|| view == CameraView.SNAP_FRONT_TOGGLE;
+	}
+
+	private void updateCamera(CameraView view) {
+		// Keep the original perspective until the last feature using third person releases it.
+		if (view != cameraView || locksPerspective(view)) {
+			if (view == null) {
+				platform.setThirdPerson(false);
+			} else {
+				int restoreView = locksPerspective(view) ? perspectiveAtTickStart : platform.cameraPerspective();
+				platform.holdThirdPerson(restoreView);
+			}
+			cameraView = view;
+		}
+	}
+
+	/** Save the perspective before vanilla input, which runs before the Legacy gameplay hook. */
+	public void beginCameraTick() {
+		perspectiveAtTickStart = platform.cameraPerspective();
+	}
+
+	/** Finalize locked views after vanilla input, or release Snaplook if gameplay ticks have stopped. */
+	public void finishCameraTick(boolean gameplay) {
+		if (!gameplay) {
+			if (cameraView == CameraView.SNAP_FRONT_DEFAULT && snapView == CameraView.SNAP_FRONT_DEFAULT) {
+				return; // Front Hold at its defaults follows the gameplay tick's lifetime.
+			}
+			tickSnaplook(false);
+			if (frontSnaplook(cameraView) || cameraView == CameraView.SNAP_BACK) {
+				// No gameplay tick is running to update the cached emote state.
+				emoteView = false;
+				updateCamera(null);
+			}
+		} else {
+			CameraView view = activeCameraView();
+			if (locksPerspective(cameraView) || locksPerspective(view)) {
+				updateCamera(view);
+			}
+		}
+	}
+
 	/**
 	 * Third person while your own emote plays (once no screen is up, so the
 	 * wheel's preview doesn't move the camera), and back when it ends.
 	 */
 	private void emoteView(boolean screenOpen) {
-		boolean playing = config.emoteThirdPerson && platform.hasFeatures() && ownEmotePlaying();
+		boolean playing = config.emoteThirdPerson && platform.hasFeatures() && ownEmotePlaying.getAsBoolean();
 		if (playing && !emoteView && !screenOpen && !freelook) {
 			emoteView = true;
-			platform.setThirdPerson(true);
 		} else if (!playing && emoteView) {
 			emoteView = false;
-			platform.setThirdPerson(false);
 		}
 	}
 
-	private boolean ownEmotePlaying() {
+	private static boolean ownEmotePlaying(Platform platform) {
 		java.util.UUID me = platform.worldPlayerId();
 		return me != null && com.arcticlauncher.client.ArcticClient.looks().cosmetics().playingFor(me) != null;
 	}
@@ -169,14 +304,12 @@ public final class Features {
 		if (on && emoteView) {
 			// Freelook takes the camera over; the emote's view ends here.
 			emoteView = false;
-			platform.setThirdPerson(false);
 		}
 		freelook = on;
 		if (on) {
 			lookYaw = (float) p[3];
 			lookPitch = (float) p[4];
 		}
-		platform.setThirdPerson(on);
 	}
 
 	/** For the self-test: act as if the Zoom/Freelook keys were held. */
@@ -349,7 +482,7 @@ public final class Features {
 	// ---- Freelook --------------------------------------------------------------
 
 	public boolean freelook() {
-		return freelook || snap;
+		return freelook || frontSnaplook(snapView);
 	}
 
 	/** Mouse movement while freelooking turns the camera, not the player. */
@@ -369,12 +502,12 @@ public final class Features {
 	}
 
 	public float lookYaw() {
-		double[] p = snap && !freelook ? platform.position() : null;
+		double[] p = frontSnaplook(snapView) ? platform.position() : null;
 		return p != null ? (float) p[3] + 180f : lookYaw;
 	}
 
 	public float lookPitch() {
-		double[] p = snap && !freelook ? platform.position() : null;
+		double[] p = frontSnaplook(snapView) ? platform.position() : null;
 		return p != null ? -(float) p[4] : lookPitch;
 	}
 

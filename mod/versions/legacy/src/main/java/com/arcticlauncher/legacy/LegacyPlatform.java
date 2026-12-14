@@ -352,7 +352,12 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public boolean isKeyDown(String key) {
 		return !(com.arcticlauncher.client.CapsLock.KEY.equals(key) && LegacyCapsLock.blocksShortcut())
-				&& LegacyKeys.isDown(key);
+				&& physicalKeyDown(key);
+	}
+
+	@Override
+	public boolean physicalKeyDown(String key) {
+		return LegacyKeys.isDown(key);
 	}
 
 	@Override
@@ -423,6 +428,19 @@ public final class LegacyPlatform implements Platform {
 			options.perspective = perspectiveBefore;
 			perspectiveBefore = -1;
 		}
+	}
+
+	@Override
+	public int cameraPerspective() {
+		return mc().options.perspective;
+	}
+
+	@Override
+	public void holdThirdPerson(int restorePerspective) {
+		if (perspectiveBefore < 0) {
+			perspectiveBefore = restorePerspective;
+		}
+		mc().options.perspective = 1;
 	}
 
 	@Override
@@ -1022,7 +1040,12 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean hudHidden() {
-		return mc().options.hudHidden || mc().options.debugEnabled;
+		return guiHidden() || mc().options.debugEnabled;
+	}
+
+	@Override
+	public boolean guiHidden() {
+		return mc().options.hudHidden;
 	}
 
 	@Override

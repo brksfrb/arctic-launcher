@@ -26,6 +26,11 @@ abstract class MinecraftClientMixin {
 	@Shadow
 	public ClientWorld world;
 
+	@Inject(method = "tick", at = @At("HEAD"))
+	private void arctic$beginCameraTick(CallbackInfo ci) {
+		ArcticClient.beginCameraTick();
+	}
+
 	@Inject(method = "tick", at = @At("TAIL"))
 	private void arctic$tick(CallbackInfo ci) {
 		LegacyHooks.tick(currentScreen != null);
