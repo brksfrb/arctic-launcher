@@ -11005,15 +11005,25 @@ mod known_wrong_diagnoses {
     fn crash_arc_b3benr_forge_1_8_9_injection_failure_is_not_update_your_mods() {
         let log = include_str!("../tests/fixtures/crash-ARC-B3BENR-injection-failure.log");
         let d = diagnose(log).unwrap();
-        assert_eq!(
-            d.title,
-            "Arctic Client failed to change the game (mixin injection)"
-        );
+        // Arctic's own mixins have their own rule (PR #60), which names the mixin.
+        assert_eq!(d.title, ARC_B3BENR_TITLE);
+        assert_eq!(d.mods, ["arctic"]);
         assert!(!d.detail.contains("Update your mods"));
+        assert!(d.detail.contains("not a mod made for another version"));
     }
 
     const ARC_B3BENR: &str =
         include_str!("../tests/fixtures/crash-ARC-B3BENR-injection-failure.log");
+    const ARC_B3BENR_TITLE: &str = "Arctic mixin OldItemPositionMixin failed to apply";
+    const OTHER_MOD_TITLE: &str = "not-enough-fps failed to change the game (mixin injection)";
+
+    /// ARC-B3BENR with another mod's mixin config in place of Arctic's: the general injection
+    /// rule's case (Arctic's own mixins are answered by their own rule first).
+    fn other_mods_injection_failure() -> String {
+        let log = ARC_B3BENR.replace("arctic-legacy.mixins.json", "not-enough-fps.mixins.json");
+        assert_eq!(title(&log), OTHER_MOD_TITLE);
+        log
+    }
 
     // The owner is the mixin config's whole name ("not-enough-fps", not "not"), and a log with
     // Windows line endings reads the same.
@@ -11032,10 +11042,7 @@ mod known_wrong_diagnoses {
             assert!(!d.detail.contains('\r'));
         }
         let crlf = ARC_B3BENR.replace('\n', "\r\n");
-        assert_eq!(
-            title(&crlf),
-            "Arctic Client failed to change the game (mixin injection)"
-        );
+        assert_eq!(title(&crlf), ARC_B3BENR_TITLE);
     }
 
     // An installed mod whose id starts the config's name owns it.
@@ -11057,7 +11064,8 @@ mod known_wrong_diagnoses {
     // class: the fatal stack decides, as it does for the other mixin rules.
     #[test]
     fn an_injection_failure_outside_the_fatal_stack_is_not_the_diagnosis() {
-        let unrelated = ARC_B3BENR
+        let other = other_mods_injection_failure();
+        let unrelated = other
             .replace(
                 "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n",
                 "java.lang.NoClassDefFoundError: com/example/other/Gadget\n",
@@ -11066,15 +11074,15 @@ mod known_wrong_diagnoses {
                 "Caused by: java.lang.ClassNotFoundException: net.minecraft.client.renderer.entity.RenderItem\n\tat net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:101)",
                 "Caused by: java.lang.ClassNotFoundException: com.example.other.Gadget\n\tat net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:101)",
             );
-        assert_ne!(unrelated, ARC_B3BENR);
+        assert_ne!(unrelated, other);
         let t = title(&unrelated);
         assert!(!t.contains("mixin injection"), "{t}");
         // A WARN-level injection line never counts either.
-        let warned = ARC_B3BENR.replace(
+        let warned = other.replace(
             "[Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError",
             "[Client thread/WARN] [mixin]: Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError",
         );
-        assert_ne!(warned, ARC_B3BENR);
+        assert_ne!(warned, other);
         let t = title(&warned);
         assert!(!t.contains("mixin injection"), "{t}");
     }
@@ -11084,7 +11092,8 @@ mod known_wrong_diagnoses {
     // class is what is compared, not the first word of the message.
     #[test]
     fn two_could_not_initialize_errors_for_different_classes_are_not_the_same_failure() {
-        let unrelated = ARC_B3BENR
+        let other = other_mods_injection_failure();
+        let unrelated = other
             .replace(
                 "java.lang.NoClassDefFoundError: Lnet/minecraft/client/renderer/entity/RenderItem;\n",
                 "java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.client.renderer.entity.RenderItem\n",
@@ -11112,12 +11121,12 @@ mod known_wrong_diagnoses {
             ["com.example.other.Gadget"]
         );
         // The same class on both sides is still one failure.
-        let same = ARC_B3BENR.replace(
+        let same = other.replace(
             "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n",
             "java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.client.renderer.entity.RenderItem\n",
         );
-        assert_ne!(same, ARC_B3BENR);
-        assert!(title(&same).contains("mixin injection"), "{}", title(&same));
+        assert_ne!(same, other);
+        assert_eq!(title(&same), OTHER_MOD_TITLE);
     }
 
     // The named-jar check knows every wording of a damaged zip the game-file guess knows. With
