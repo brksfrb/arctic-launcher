@@ -237,8 +237,9 @@ class SkyLayerTest {
 	void theSunsAngleIsTheGames() {
 		assertEquals(0f, SkyMath.celestial(6000, 0f), 1e-6f);
 		assertEquals(0.5f, SkyMath.celestial(18000, 0f), 1e-6f);
-		assertEquals(0.25f, SkyMath.celestial(12000, 0f), 1e-3f);
-		assertEquals(0.75f, SkyMath.celestial(0, 0f), 1e-3f);
+		// Sunset and sunrise sit a little off the quarters: the sun is slower near noon and midnight.
+		assertEquals(0.2155f, SkyMath.celestial(12000, 0f), 1e-4f);
+		assertEquals(0.7845f, SkyMath.celestial(0, 0f), 1e-4f);
 		assertEquals(SkyMath.celestial(6000, 0f), SkyMath.celestial(24000L * 9 + 6000, 0f), 1e-6f);
 		assertTrue(SkyMath.celestial(1000, 0.5f) > SkyMath.celestial(1000, 0f));
 	}

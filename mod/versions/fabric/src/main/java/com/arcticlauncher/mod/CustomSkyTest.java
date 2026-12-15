@@ -108,10 +108,15 @@ final class CustomSkyTest {
 		step(12000, () -> { });
 		view("13-after-reload", 6000, 0, -20);
 		if (Boolean.getBoolean("arctic.customsky.end")) {
-			step(100, () -> command("execute in minecraft:the_end run tp @s 0 200 0 0 -20"));
-			step(8000, () -> { });
+			// The rain counts in the End too (it shares the overworld's weather), and the test layer is a clear-weather one.
+			step(100, () -> command("weather clear"));
+			step(9000, () -> command("execute in minecraft:the_end run tp @s 0 200 0 0 -20"));
+			// While the dragon lives its boss bar fogs the whole view, sky included (newer versions).
+			step(6000, () -> command("kill @e[type=minecraft:ender_dragon]"));
+			step(16000, () -> { });
 			step(2200, () -> {
-				ArcticMod.LOG.info("customsky-proof: 14-end layers={}", CustomSky.loadedLayers());
+				ArcticMod.LOG.info("customsky-proof: 14-end layers={} rain={} dimension={}", CustomSky.loadedLayers(),
+						Minecraft.getInstance().level.getRainLevel(1f), Minecraft.getInstance().level.dimension());
 				WorldTest.shot("14-end");
 			});
 		}
