@@ -28,9 +28,29 @@ class CustomSkyTest {
 		String biome;
 		int biomeAsked;
 
+		int maxTexture = 8192;
+
+		/** A file with this text; "png" stands for a small picture. */
 		Pack file(String path, String text) {
+			if (text.equals("png")) {
+				return picture(path, 96, 64);
+			}
 			files.put("minecraft:" + path, text.getBytes(StandardCharsets.ISO_8859_1));
 			return this;
+		}
+
+		/** A PNG that is only its start: the header chunk with these sizes, which is as far as the shared code reads. */
+		Pack picture(String path, int width, int height) {
+			byte[] png = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n', 0, 0, 0, 13, 'I', 'H', 'D', 'R',
+					(byte) (width >>> 24), (byte) (width >>> 16), (byte) (width >>> 8), (byte) width,
+					(byte) (height >>> 24), (byte) (height >>> 16), (byte) (height >>> 8), (byte) height, 8, 6, 0, 0, 0};
+			files.put("minecraft:" + path, png);
+			return this;
+		}
+
+		@Override
+		public int maxTextureSize() {
+			return maxTexture;
 		}
 
 		@Override
@@ -251,5 +271,48 @@ class CustomSkyTest {
 		assertTrue(CustomSky.candidates("./My Sky.png", "optifine", "optifine/sky/world0", "sky3").isEmpty());
 		assertTrue(CustomSky.candidates("./../../../../../a.png", "optifine", "optifine/sky/world0", "sky3").isEmpty());
 		assertTrue(CustomSky.candidates("assets/", "optifine", "optifine/sky/world0", "sky3").isEmpty());
+	}
+
+	@Test
+	void picturesTooLargeAreRefusedFromTheirHeaderAlone() {
+		Pack pack = new Pack()
+				.file("optifine/sky/world0/sky1.properties", "source=./huge.png\n").picture("optifine/sky/world0/huge.png", 60000, 60000)
+				// Within every single limit but one: too many pixels in all.
+				.file("optifine/sky/world0/sky2.properties", "source=./wide.png\n").picture("optifine/sky/world0/wide.png", 16384, 16384)
+				.file("optifine/sky/world0/sky3.properties", "source=./card.png\n").picture("optifine/sky/world0/card.png", 8193, 16)
+				// Sizes past two thousand million read as negative.
+				.file("optifine/sky/world0/sky4.properties", "source=./wrapped.png\n").picture("optifine/sky/world0/wrapped.png", -16, 16)
+				.file("optifine/sky/world0/sky5.properties", "source=./empty.png\n").picture("optifine/sky/world0/empty.png", 0, 16)
+				.file("optifine/sky/world0/sky6.properties", "source=./short.png\n").file("optifine/sky/world0/short.png", "\u0089PNG")
+				.file("optifine/sky/world0/sky7.properties", "source=./largest.png\n").picture("optifine/sky/world0/largest.png", 8192, 8192)
+				.file("optifine/sky/world0/sky8.properties", "source=./fine.png\n").picture("optifine/sky/world0/fine.png", 3072, 2048);
+		SkyLayer[] layers = CustomSky.frame(pack, 0, 1000, 0f, 0f, 0f, 64);
+		assertNotNull(layers);
+		assertEquals(2, layers.length);
+		// Nothing but the two good ones was ever handed to the game to decode.
+		assertEquals(Arrays.asList("minecraft:optifine/sky/world0/largest.png", "minecraft:optifine/sky/world0/fine.png"), pack.loaded);
+		assertEquals(6, pack.warnings.size(), pack.warnings.toString());
+		assertTrue(pack.warnings.get(0).contains("sky1.properties") && pack.warnings.get(0).contains("60000x60000")
+				&& pack.warnings.get(0).contains("too large"), pack.warnings.get(0));
+		assertTrue(pack.warnings.get(1).contains("16384x16384") && pack.warnings.get(1).contains("too large"), pack.warnings.get(1));
+		assertTrue(pack.warnings.get(2).contains("8193x16") && pack.warnings.get(2).contains("graphics card"), pack.warnings.get(2));
+		assertTrue(pack.warnings.get(3).contains("sky4.properties") && pack.warnings.get(3).contains("impossible"), pack.warnings.get(3));
+		assertTrue(pack.warnings.get(4).contains("sky5.properties") && pack.warnings.get(4).contains("no size"), pack.warnings.get(4));
+		assertTrue(pack.warnings.get(5).contains("sky6.properties") && pack.warnings.get(5).contains("not a picture"), pack.warnings.get(5));
+	}
+
+	@Test
+	void aPictureSizeIsReadFromThePngHeader() throws IOException {
+		Pack pack = new Pack().picture("a.png", 3072, 2048).file("b.png", "GIF89a, not a PNG at all, whatever its name says");
+		int[] size = SkyPicture.size(pack.open("minecraft", "a.png"));
+		assertEquals(3072, size[0]);
+		assertEquals(2048, size[1]);
+		assertNull(SkyPicture.size(pack.open("minecraft", "b.png")));
+		assertNull(SkyPicture.size(new ByteArrayInputStream(new byte[0])));
+		assertNull(SkyPicture.refusal(12288, 8192, 16384));
+		assertNull(SkyPicture.refusal(12288, 8192, 0));
+		assertNotNull(SkyPicture.refusal(12289, 8192, 16384));
+		assertNotNull(SkyPicture.refusal(16385, 1, 0));
+		assertNotNull(SkyPicture.refusal(4096, 4096, 2048));
 	}
 }

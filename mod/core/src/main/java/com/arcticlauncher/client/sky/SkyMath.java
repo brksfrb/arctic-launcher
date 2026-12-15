@@ -172,4 +172,19 @@ public final class SkyMath {
 			}
 		}
 	}
+
+	/**
+	 * The far plane's distance of a perspective projection (16 floats, column-major, as OpenGL has it); not a
+	 * sensible distance (negative, infinite or NaN) for other kinds of matrix.
+	 */
+	public static float farPlane(float[] projection) {
+		return projection[14] / (projection[10] + 1f);
+	}
+
+	/** Makes what the matrix draws {@code scale} times the size, about its own middle (16 floats, column-major). */
+	public static void scale(float[] m, float scale) {
+		for (int i = 0; i < 12; i++) {
+			m[i] *= scale;
+		}
+	}
 }

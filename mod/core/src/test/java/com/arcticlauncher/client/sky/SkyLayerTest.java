@@ -104,6 +104,15 @@ class SkyLayerTest {
 		invalid("daysLoop=many", "daysLoop");
 		invalid("weather=sunny", "unknown weather");
 		invalid("heights=high", "heights");
+		invalid("heights=(-64-20", "heights");
+		invalid("heights=(-64)20", "heights");
+		invalid("heights=()-20", "heights");
+		invalid("heights=(--64)-20", "heights");
+		invalid("heights=20-(-64)", "backwards");
+		invalid("heights=(-1)-(-3)", "backwards");
+		invalid("heights=1-2-3", "heights");
+		invalid("days=(-1)-3", "days");
+		invalid("days=--3", "days");
 		invalid("minHeight=10\nmaxHeight=5", "above");
 		invalid("minHeight=ten", "whole number");
 		invalid("transition=-2", "negative");
@@ -197,6 +206,77 @@ class SkyLayerTest {
 		assertFalse(old.matchesPlace(null, 21));
 		SkyLayer below = layer("heights=-64-20 -70");
 		assertArrayEquals(new int[] {-64, 20, -70, -70}, below.heights);
+	}
+
+	@Test
+	void negativeHeightsMayBeWrittenInBrackets() throws Exception {
+		// OptiFine's own way of writing them (its documentation's example is "(-3)-(-1)").
+		SkyLayer l = layer("heights=(-64)-20 (-3)-(-1) (-70) (5)-(7) 300-");
+		assertArrayEquals(new int[] {-64, 20, -3, -1, -70, -70, 5, 7, 300, Integer.MAX_VALUE}, l.heights);
+		assertArrayEquals(new int[] {-100, Integer.MAX_VALUE}, layer("heights=(-100)-").heights);
+		assertTrue(l.matchesPlace(null, -64));
+		assertTrue(l.matchesPlace(null, 0));
+		assertTrue(l.matchesPlace(null, 20));
+		assertFalse(l.matchesPlace(null, 21));
+		assertTrue(l.matchesPlace(null, -70));
+		assertFalse(l.matchesPlace(null, -65));
+		assertArrayEquals(new int[] {-64, -10}, layer("heights=-64--10").heights);
+		assertArrayEquals(new int[] {-64, 320}, layer("heights=(-64)-320").heights);
+		// Days are never negative: there a leading dash is "up to".
+		SkyLayer days = layer("days=-2 5 7-");
+		assertArrayEquals(new int[] {0, 2, 5, 5, 7, Integer.MAX_VALUE}, days.days);
+		assertArrayEquals(new int[] {1, 3}, layer("days=(1)-(3)").days);
+	}
+
+	@Test
+	void aModsBiomeKeepsItsNamespace() throws Exception {
+		assertEquals("snowyplains", SkyLayer.biomeKey("minecraft:snowy_plains"));
+		assertEquals("snowyplains", SkyLayer.biomeKey("Snowy Plains"));
+		assertEquals("terralith:alps", SkyLayer.biomeKey("terralith:alps"));
+		assertEquals("biomesoplenty:alpinemeadow", SkyLayer.biomeKey("BiomesOPlenty:Alpine_Meadow"));
+		SkyLayer l = layer("biomes=terralith:alps plains");
+		assertTrue(l.matchesPlace(SkyLayer.biomeKey("terralith:alps"), 64));
+		assertTrue(l.matchesPlace(SkyLayer.biomeKey("minecraft:plains"), 64));
+		// Another mod's biome of the same name is another biome, and so is the game's own.
+		assertFalse(l.matchesPlace(SkyLayer.biomeKey("biomesoplenty:alps"), 64));
+		assertFalse(l.matchesPlace(SkyLayer.biomeKey("minecraft:alps"), 64));
+		assertFalse(l.matchesPlace(SkyLayer.biomeKey("othermod:plains"), 64));
+	}
+
+	@Test
+	void theBoxShrinksToFitAShortFarPlane() {
+		// Far enough for the corners (173 away): as it is.
+		assertEquals(1f, SkyBox.fit(256f));
+		assertEquals(1f, SkyBox.fit(SkyBox.REACH * 1.03f));
+		// 1.8.9 at 4 chunks draws the sky no farther than 128: the corners come in to just inside it.
+		float at128 = SkyBox.fit(128f);
+		assertTrue(at128 < 1f && SkyBox.REACH * at128 < 128f && SkyBox.REACH * at128 > 120f, String.valueOf(at128));
+		assertTrue(SkyBox.REACH * SkyBox.fit(64f) < 64f);
+		// Not a distance: left alone.
+		assertEquals(1f, SkyBox.fit(Float.NaN));
+		assertEquals(1f, SkyBox.fit(Float.POSITIVE_INFINITY));
+		assertEquals(1f, SkyBox.fit(-5f));
+		assertEquals(1f, SkyBox.fit(0.05f));
+		// The far plane comes back out of a projection as OpenGL writes it.
+		float near = 0.05f;
+		float far = 128f;
+		float[] projection = new float[16];
+		projection[0] = 1f;
+		projection[5] = 1.5f;
+		projection[10] = -(far + near) / (far - near);
+		projection[11] = -1f;
+		projection[14] = -2f * far * near / (far - near);
+		// (Floats: the far plane sits in the last digits of the matrix.)
+		assertEquals(128f, SkyMath.farPlane(projection), 0.5f);
+		float[] m = new float[16];
+		SkyMath.identity(m);
+		m[12] = 7f;
+		SkyMath.scale(m, 0.5f);
+		assertEquals(0.5f, m[0]);
+		assertEquals(0.5f, m[5]);
+		assertEquals(0.5f, m[10]);
+		assertEquals(7f, m[12]);
+		assertEquals(1f, m[15]);
 	}
 
 	@Test

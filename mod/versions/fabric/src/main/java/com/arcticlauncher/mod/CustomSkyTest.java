@@ -115,10 +115,30 @@ final class CustomSkyTest {
 			step(6000, () -> command("kill @e[type=minecraft:ender_dragon]"));
 			step(16000, () -> { });
 			step(2200, () -> {
-				ArcticMod.LOG.info("customsky-proof: 14-end layers={} rain={} dimension={}", CustomSky.loadedLayers(),
-						Minecraft.getInstance().level.getRainLevel(1f), Minecraft.getInstance().level.dimension());
+				ArcticMod.LOG.info("customsky-proof: 14-end layers={} rain={}", CustomSky.loadedLayers(),
+						Minecraft.getInstance().level.getRainLevel(1f));
 				WorldTest.shot("14-end");
 			});
+			// A reload while in the End: the layers' pictures are let go and loaded again, and the game's own End sky
+			// (whose picture a layer may share) has to come through it.
+			//#if MC >= 1.14
+			step(100, () -> Minecraft.getInstance().reloadResourcePacks());
+			//#else
+			step(100, () -> Minecraft.getInstance().reloadResources());
+			//#endif
+			step(12000, () -> { });
+			step(2200, () -> {
+				ArcticMod.LOG.info("customsky-proof: 15-end-after-reload layers={}", CustomSky.loadedLayers());
+				WorldTest.shot("15-end-after-reload");
+			});
+			// A blinded player has no sky at all (1.18+): the layers must stay out with it.
+			step(100, () -> command("effect give @s minecraft:blindness 60"));
+			step(4000, () -> { });
+			step(2200, () -> {
+				ArcticMod.LOG.info("customsky-proof: 16-end-blind layers={}", CustomSky.loadedLayers());
+				WorldTest.shot("16-end-blind");
+			});
+			step(100, () -> command("effect clear @s"));
 		}
 		step(500, () -> {
 			ArcticMod.LOG.info("customsky-proof: done");

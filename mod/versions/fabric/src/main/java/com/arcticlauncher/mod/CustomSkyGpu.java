@@ -41,7 +41,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import java.io.IOException;
 import java.io.InputStream;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.Identifier;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.world.level.Level;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
@@ -53,16 +53,6 @@ import org.joml.Vector4f;
  * pipeline per blend method built like the game's sun and moon pipeline.
  */
 public final class CustomSkyGpu {
-	/** A loaded picture: the game's texture for a pack file. */
-	private static final class Picture {
-		final Identifier id;
-		final net.minecraft.client.renderer.texture.AbstractTexture texture;
-
-		Picture(Identifier id, net.minecraft.client.renderer.texture.AbstractTexture texture) {
-			this.id = id;
-			this.texture = texture;
-		}
-	}
 
 	// SkyRenderPipeline is the game's RenderPipeline class (the build puts each version's in: the plain name is taken
 	// by a rule that turns it into the GUI's pipeline class on 26.4).
@@ -83,41 +73,60 @@ public final class CustomSkyGpu {
 			return resource.isPresent() ? resource.get().open() : null;
 		}
 
+		/**
+		 * A texture of our own, never the texture manager's for the file: that one is shared with whoever else draws
+		 * the file (a layer may name one of the game's own pictures, the End's sky for one), and letting go of it
+		 * would close it under them. Sharp pixels, no mipmaps, as OptiFine loads them.
+		 */
 		@Override
 		public Object loadTexture(String namespace, String path) {
+			NativeImage image = null;
 			try {
-				// Read it once here: the texture manager would quietly hand out its "missing" picture for a broken file.
 				InputStream in = open(namespace, path);
 				if (in == null) {
 					return null;
 				}
-				try (NativeImage image = NativeImage.read(in)) {
-					if (image.getWidth() <= 0 || image.getHeight() <= 0) {
-						return null;
-					}
+				try {
+					image = NativeImage.read(in);
 				} finally {
 					in.close();
 				}
-				Identifier id = Compat.id(namespace, path);
-				return new Picture(id, Minecraft.getInstance().getTextureManager().getTexture(id));
+				if (image.getWidth() <= 0 || image.getHeight() <= 0) {
+					return null;
+				}
+				String label = "Arctic custom sky " + namespace + ":" + path;
+				return new DynamicTexture(() -> label, image);
 			} catch (IOException e) {
 				warn("Custom sky: " + path + " could not be read: " + e);
 				return null;
 			} catch (RuntimeException e) {
 				warn("Custom sky: " + path + " could not be loaded: " + e);
 				return null;
+			} catch (OutOfMemoryError e) {
+				warn("Custom sky: " + path + " is too large to load");
+				return null;
+			} finally {
+				// The pixels are on the graphics card now (or never will be): the copy in memory isn't needed.
+				if (image != null) {
+					image.close();
+				}
 			}
 		}
 
 		@Override
+		public int maxTextureSize() {
+			return 0;
+		}
+
+		@Override
 		public void freeTexture(Object texture) {
-			Minecraft.getInstance().getTextureManager().release(((Picture) texture).id);
+			((DynamicTexture) texture).close();
 		}
 
 		@Override
 		public String biome() {
 			Minecraft mc = Minecraft.getInstance();
-			return mc.level == null ? null : Compat.biomeId(mc.level, camera(mc).blockPosition());
+			return mc.level == null ? null : Compat.biomeFullId(mc.level, camera(mc).blockPosition());
 		}
 
 		@Override
@@ -164,7 +173,9 @@ public final class CustomSkyGpu {
 			if ((id != CustomSky.OVERWORLD && id != CustomSky.END) || CustomSky.idle(id) || ShaderPackState.inUse()) {
 				return;
 			}
-			float celestial = (float) (sunAngle / (Math.PI * 2.0));
+			// The End has no day: the game doesn't even work its sun angle out (what the sky's state holds there is
+			// whatever the last overworld frame left), and it is 0 on every version before.
+			float celestial = id == CustomSky.END ? 0f : (float) (sunAngle / (Math.PI * 2.0));
 			celestial -= (float) Math.floor(celestial);
 			SkyLayer[] layers = CustomSky.frame(HOST, id, mc.level.getDefaultClockTime(), celestial, mc.level.getRainLevel(partialTick),
 					mc.level.getThunderLevel(partialTick), camera(mc).position().y);
@@ -198,6 +209,9 @@ public final class CustomSkyGpu {
 		if (slices.length < layers.length) {
 			slices = new GpuBufferSlice[layers.length];
 		}
+		// At the shortest render distances the box's corners would be past the far plane (the camera's own sum).
+		Minecraft mc = Minecraft.getInstance();
+		float fit = SkyBox.fit(Math.max(mc.options.getEffectiveRenderDistance() * 64f, mc.options.cloudRange().get() * 16f));
 		for (int i = 0; i < layers.length; i++) {
 			SkyLayer l = layers[i];
 			if (l.brightness <= 0f) {
@@ -205,7 +219,7 @@ public final class CustomSkyGpu {
 			}
 			MODEL.set(l.model);
 			// New objects, as the game's own sky makes: the uniform writer keeps what it is given to compare with the next.
-			Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewStack()).mul(MODEL);
+			Matrix4f modelView = new Matrix4f(RenderSystem.getModelViewStack()).mul(MODEL).scale(fit);
 			Vector4f color = new Vector4f(l.red, l.green, l.blue, l.alpha);
 			//#if MC >= 26.2
 			slices[i] = RenderSystem.getDynamicUniforms().writeTransform(modelView, color);
@@ -227,7 +241,7 @@ public final class CustomSkyGpu {
 			if (l.brightness <= 0f) {
 				continue;
 			}
-			Picture picture = (Picture) l.texture;
+			DynamicTexture picture = (DynamicTexture) l.texture;
 			//#if MC >= 26.4
 			pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline(l.blend), pass.activeSubpass()));
 			//#elif MC >= 26.3
@@ -238,11 +252,11 @@ public final class CustomSkyGpu {
 			RenderSystem.bindDefaultUniforms(pass);
 			pass.setUniform("DynamicTransforms", slices[i]);
 			//#if MC >= 26.4
-			pass.setUniform("Sampler0", picture.texture.textureView(), picture.texture.sampler());
+			pass.setUniform("Sampler0", picture.getTextureView(), picture.getSampler());
 			//#elif MC >= 26.3
-			pass.setUniform("Sampler0", picture.texture.getTextureView(), picture.texture.getSampler());
+			pass.setUniform("Sampler0", picture.getTextureView(), picture.getSampler());
 			//#else
-			pass.bindTexture("Sampler0", picture.texture.getTextureView(), picture.texture.getSampler());
+			pass.bindTexture("Sampler0", picture.getTextureView(), picture.getSampler());
 			//#endif
 			//#if MC >= 26.2
 			pass.setVertexBuffer(0, box.slice());

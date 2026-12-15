@@ -49,7 +49,26 @@ public final class SkyBox {
 		}
 	}
 
+	/** How far the box's corners are from its middle (the camera). */
+	public static final float REACH = (float) (100.0 * Math.sqrt(3.0));
+
 	private SkyBox() {}
+
+	/**
+	 * How much smaller the box has to be drawn to fit within the far plane the sky is drawn with (1: as it is).
+	 * The sides are 100 away but the corners 173, and at a short render distance the game stops drawing nearer than
+	 * that: the corners would be cut off, leaving holes. OptiFine moves the far plane out instead; with fog and depth
+	 * off, a smaller box around the camera looks the same.
+	 *
+	 * @param far the far plane's distance (anything that isn't a sensible distance: no change)
+	 */
+	public static float fit(float far) {
+		if (!(far >= 16f) || Float.isInfinite(far)) {
+			return 1f;
+		}
+		float scale = far * 0.98f / REACH;
+		return scale < 1f ? scale : 1f;
+	}
 
 	private static void face(int index, float[] m, int tile) {
 		float tx = (tile % 3) / 3f;

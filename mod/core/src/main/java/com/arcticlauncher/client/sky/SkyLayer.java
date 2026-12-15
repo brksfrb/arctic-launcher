@@ -41,7 +41,7 @@ public final class SkyLayer {
 	public final boolean weatherClear;
 	public final boolean weatherRain;
 	public final boolean weatherThunder;
-	/** Biomes the layer is for (names squeezed by {@link #biomeKey}); null for all. */
+	/** Biomes the layer is for (names as {@link #biomeKey} makes them); null for all. */
 	public final String[] biomes;
 	/** The list names the biomes it is NOT for. */
 	public final boolean biomesNegated;
@@ -127,7 +127,7 @@ public final class SkyLayer {
 			throw new Invalid("speed is negative");
 		}
 		float[] axis = axis(p.getProperty("axis"));
-		int[] days = ranges(p.getProperty("days"), "days");
+		int[] days = ranges(p.getProperty("days"), "days", false);
 		int daysLoop = 8;
 		String loop = trim(p.getProperty("daysLoop"));
 		if (loop != null) {
@@ -176,7 +176,7 @@ public final class SkyLayer {
 				biomes = names.toArray(new String[0]);
 			}
 		}
-		int[] heights = ranges(p.getProperty("heights"), "heights");
+		int[] heights = ranges(p.getProperty("heights"), "heights", true);
 		if (heights == null) {
 			String min = trim(p.getProperty("minHeight"));
 			String max = trim(p.getProperty("maxHeight"));
@@ -197,17 +197,26 @@ public final class SkyLayer {
 				clear, rain, thunder, biomes, negated, heights, transition);
 	}
 
-	/** A biome's name or id as the lists compare it: "minecraft:snowy_plains" and "Snowy Plains" are both "snowyplains". */
+	/**
+	 * A biome's name or id as the lists compare it: "minecraft:snowy_plains" and "Snowy Plains" are both
+	 * "snowyplains". A mod's biome keeps its namespace ("terralith:alps" is not "alps"): a name without one is the
+	 * game's own.
+	 */
 	public static String biomeKey(String name) {
 		if (name == null) {
 			return "";
 		}
 		String n = name.trim().toLowerCase(Locale.ROOT);
+		String namespace = "";
 		int colon = n.indexOf(':');
 		if (colon >= 0) {
+			namespace = n.substring(0, colon).trim();
 			n = n.substring(colon + 1);
 		}
-		StringBuilder out = new StringBuilder(n.length());
+		StringBuilder out = new StringBuilder(n.length() + namespace.length() + 1);
+		if (!namespace.isEmpty() && !namespace.equals("minecraft")) {
+			out.append(namespace).append(':');
+		}
 		for (int i = 0; i < n.length(); i++) {
 			char c = n.charAt(i);
 			if (c != ' ' && c != '_' && c != '-') {
@@ -364,25 +373,39 @@ public final class SkyLayer {
 		return new float[] {v[2], v[1], -v[0]};
 	}
 
-	/** "0-2 5 7-" as from-to pairs; null when the property isn't there. */
-	private static int[] ranges(String text, String key) throws Invalid {
+	/**
+	 * "0-2 5 7-" as from-to pairs, in OptiFine's way of writing them; null when the property isn't there. Where
+	 * numbers may be negative (heights) one is written in brackets, "(-64)-20" or "(-3)-(-1)", and a bare "-64-20"
+	 * is read the same; where they can't be (days) "-5" is everything up to 5.
+	 */
+	private static int[] ranges(String text, String key, boolean negatives) throws Invalid {
 		String t = trim(text);
 		if (t == null) {
 			return null;
 		}
 		String[] parts = t.split("[\\s,]+");
 		int[] out = new int[parts.length * 2];
+		int[] at = new int[1];
 		for (int i = 0; i < parts.length; i++) {
 			String part = parts[i];
-			// A minus may be a sign ("-5", "-64-20") or the dash of a range.
-			int dash = part.indexOf('-', 1);
 			try {
-				if (dash < 0) {
-					out[i * 2] = out[i * 2 + 1] = Integer.parseInt(part);
+				if (!negatives && part.startsWith("-")) {
+					at[0] = 1;
+					out[i * 2] = 0;
+					out[i * 2 + 1] = number(part, at, false);
 				} else {
-					out[i * 2] = Integer.parseInt(part.substring(0, dash));
-					String to = part.substring(dash + 1);
-					out[i * 2 + 1] = to.isEmpty() ? Integer.MAX_VALUE : Integer.parseInt(to);
+					at[0] = 0;
+					out[i * 2] = out[i * 2 + 1] = number(part, at, negatives);
+					if (at[0] < part.length()) {
+						if (part.charAt(at[0]) != '-') {
+							throw new NumberFormatException();
+						}
+						at[0]++;
+						out[i * 2 + 1] = at[0] == part.length() ? Integer.MAX_VALUE : number(part, at, negatives);
+					}
+				}
+				if (at[0] != part.length()) {
+					throw new NumberFormatException();
 				}
 			} catch (NumberFormatException e) {
 				throw new Invalid(key + " \"" + t + "\" is not a list of numbers and ranges");
@@ -392,5 +415,34 @@ public final class SkyLayer {
 			}
 		}
 		return out;
+	}
+
+	/** One number of a range from {@code at[0]} on, plain or in brackets; {@code at[0]} is moved past it. */
+	private static int number(String s, int[] at, boolean negatives) {
+		int i = at[0];
+		boolean bracket = i < s.length() && s.charAt(i) == '(';
+		if (bracket) {
+			i++;
+		}
+		int start = i;
+		if (negatives && i < s.length() && s.charAt(i) == '-') {
+			i++;
+		}
+		int digits = i;
+		while (i < s.length() && s.charAt(i) >= '0' && s.charAt(i) <= '9') {
+			i++;
+		}
+		if (i == digits) {
+			throw new NumberFormatException();
+		}
+		int value = Integer.parseInt(s.substring(start, i));
+		if (bracket) {
+			if (i >= s.length() || s.charAt(i) != ')') {
+				throw new NumberFormatException();
+			}
+			i++;
+		}
+		at[0] = i;
+		return value;
 	}
 }

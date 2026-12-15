@@ -4,6 +4,7 @@ package com.arcticlauncher.legacy;
 import com.arcticlauncher.client.sky.CustomSky;
 import com.arcticlauncher.client.sky.SkyBox;
 import com.arcticlauncher.client.sky.SkyLayer;
+import com.arcticlauncher.client.sky.SkyMath;
 import com.mojang.blaze3d.platform.GlStateManager;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -28,6 +29,7 @@ public final class LegacyCustomSky {
 	/** OptiFine draws these skies itself (Forge 1.8.9 with OptiFine installed): leave them to it. */
 	private static final boolean OPTIFINE = present("optifine.Config") || present("net.optifine.Config") || present("Config");
 	private static final FloatBuffer MATRIX = BufferUtils.createFloatBuffer(16);
+	private static final float[] PROJECTION = new float[16];
 	/** The box as a display list (0: not made yet). */
 	private static int box;
 	private static boolean failed;
@@ -75,6 +77,11 @@ public final class LegacyCustomSky {
 				warn("Custom sky: " + path + " is too large to load");
 				return null;
 			}
+		}
+
+		@Override
+		public int maxTextureSize() {
+			return GL11.glGetInteger(GL11.GL_MAX_TEXTURE_SIZE);
 		}
 
 		@Override
@@ -159,6 +166,12 @@ public final class LegacyCustomSky {
 			if (box == 0) {
 				box = compileBox();
 			}
+			// At a short render distance the sky is drawn no farther than 128 (4 chunks), and the box's corners are
+			// 173 away: they would be cut off, leaving holes when looking at one. Drawn smaller, it fits.
+			MATRIX.clear();
+			GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, MATRIX);
+			MATRIX.get(PROJECTION, 0, 16);
+			float fit = SkyBox.fit(SkyMath.farPlane(PROJECTION));
 			if (!inSky) {
 				GlStateManager.disableFog();
 				GlStateManager.depthMask(false);
@@ -184,6 +197,9 @@ public final class LegacyCustomSky {
 				MATRIX.put(l.model).flip();
 				GL11.glPushMatrix();
 				GL11.glMultMatrix(MATRIX);
+				if (fit != 1f) {
+					GL11.glScalef(fit, fit, fit);
+				}
 				GL11.glCallList(box);
 				GL11.glPopMatrix();
 			}

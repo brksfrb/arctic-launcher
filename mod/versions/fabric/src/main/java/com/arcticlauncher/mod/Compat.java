@@ -402,25 +402,32 @@ public final class Compat {
 	}
 
 	/** The biome's id path, like "snowy_plains". */
+	/** The biome's id without its namespace ("plains"). */
 	public static String biomeId(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos) {
+		String id = biomeFullId(level, pos);
+		return id == null ? null : id.substring(id.indexOf(':') + 1);
+	}
+
+	/** The biome's whole id ("minecraft:plains"; a mod's biome has the mod's namespace). */
+	public static String biomeFullId(net.minecraft.world.level.Level level, net.minecraft.core.BlockPos pos) {
 		//#if MC >= 1.18.2
 		return level.getBiome(pos).unwrapKey()
 				//#if MC >= 1.21.11
-				.map(key -> key.identifier().getPath())
+				.map(key -> key.identifier().toString())
 				//#else
-				.map(key -> key.location().getPath())
+				.map(key -> key.location().toString())
 				//#endif
 				.orElse(null);
 		//#elif MC >= 1.16.2
 		net.minecraft.resources.ResourceLocation id = level.registryAccess()
 				.registryOrThrow(net.minecraft.core.Registry.BIOME_REGISTRY).getKey(level.getBiome(pos));
-		return id == null ? null : id.getPath();
+		return id == null ? null : id.toString();
 		//#elif MC >= 1.14
 		net.minecraft.resources.ResourceLocation id = net.minecraft.core.Registry.BIOME.getKey(level.getBiome(pos));
-		return id == null ? null : id.getPath();
+		return id == null ? null : id.toString();
 		//#else
 		net.minecraft.resources.ResourceLocation id = net.minecraft.core.Registry.BIOME.getKey(level.method_8577(pos));
-		return id == null ? null : id.getPath();
+		return id == null ? null : id.toString();
 		//#endif
 	}
 

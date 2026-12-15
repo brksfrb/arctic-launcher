@@ -134,6 +134,11 @@ public final class CustomSkyGL {
 		}
 
 		@Override
+		public int maxTextureSize() {
+			return GL11.glGetInteger(GL11.GL_MAX_TEXTURE_SIZE);
+		}
+
+		@Override
 		public void freeTexture(Object texture) {
 			GL11.glDeleteTextures(((Integer) texture).intValue());
 		}
@@ -145,12 +150,12 @@ public final class CustomSkyGL {
 				return null;
 			}
 			//#if MC >= 1.21.11
-			return Compat.biomeId(mc.level, mc.gameRenderer.getMainCamera().blockPosition());
+			return Compat.biomeFullId(mc.level, mc.gameRenderer.getMainCamera().blockPosition());
 			//#elif MC >= 1.14
-			return Compat.biomeId(mc.level, mc.gameRenderer.getMainCamera().getBlockPosition());
+			return Compat.biomeFullId(mc.level, mc.gameRenderer.getMainCamera().getBlockPosition());
 			//#else
 			net.minecraft.world.entity.Entity view = mc.getCameraEntity();
-			return view == null ? null : Compat.biomeId(mc.level, new net.minecraft.core.BlockPos(view.x, view.y + view.getEyeHeight(), view.z));
+			return view == null ? null : Compat.biomeFullId(mc.level, new net.minecraft.core.BlockPos(view.x, view.y + view.getEyeHeight(), view.z));
 			//#endif
 		}
 
@@ -276,7 +281,8 @@ public final class CustomSkyGL {
 			net.minecraft.world.entity.Entity view = mc.getCameraEntity();
 			double y = view == null ? 64.0 : view.y + view.getEyeHeight();
 			//#endif
-			SkyLayer[] layers = CustomSky.frame(HOST, id, time, SkyMath.celestial(time, 0f),
+			// The End has no day: its sun angle stays 0 (as the game has it, and so OptiFine's layers there).
+			SkyLayer[] layers = CustomSky.frame(HOST, id, time, id == CustomSky.END ? 0f : SkyMath.celestial(time, 0f),
 					mc.level.getRainLevel(partialTick), mc.level.getThunderLevel(partialTick), y);
 			if (layers == null) {
 				return;
@@ -288,12 +294,44 @@ public final class CustomSkyGL {
 		}
 	}
 
+	//#if MC >= 1.21.5
+	/** A framebuffer of our own over the picture the game draws the world in. */
+	private static int framebuffer;
+
+	/**
+	 * From 1.21.5 the game draws in passes and binds the window's own framebuffer after each one, so between two of
+	 * them (where the layers go) nothing drawn would reach the frame: aims at the picture the sky's passes draw in.
+	 * Only its colour: the layers neither test nor write depth.
+	 *
+	 * @return whether there is something to draw in
+	 */
+	private static boolean bindTarget() {
+		com.mojang.blaze3d.pipeline.RenderTarget target = Minecraft.getInstance().getMainRenderTarget();
+		Object color = target == null ? null : target.getColorTexture();
+		if (!(color instanceof com.mojang.blaze3d.opengl.GlTexture)) {
+			return false;
+		}
+		if (framebuffer == 0) {
+			framebuffer = GL30.glGenFramebuffers();
+		}
+		GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, framebuffer);
+		// Every frame: the game makes a new picture when the window's size changes.
+		GL30.glFramebufferTexture2D(GL30.GL_FRAMEBUFFER, GL30.GL_COLOR_ATTACHMENT0, GL11.GL_TEXTURE_2D,
+				((com.mojang.blaze3d.opengl.GlTexture) color).glId(), 0);
+		return true;
+	}
+	//#endif
+
 	//#if MC >= 1.17
 	/** 1.17+ runs a core OpenGL context: a small shader of our own and the box in a vertex buffer. */
 	private static void render(SkyLayer[] layers) {
 		if (program == 0) {
 			setup();
 		}
+		//#if MC >= 1.21.5
+		int savedDrawFramebuffer = GL11.glGetInteger(GL30.GL_DRAW_FRAMEBUFFER_BINDING);
+		int savedReadFramebuffer = GL11.glGetInteger(GL30.GL_READ_FRAMEBUFFER_BINDING);
+		//#endif
 		int savedProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
 		int savedVertexArray = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING);
 		int savedActive = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
@@ -309,7 +347,14 @@ public final class CustomSkyGL {
 		boolean savedCull = GL11.glIsEnabled(GL11.GL_CULL_FACE);
 		boolean savedDepthMask = GL11.glGetInteger(GL11.GL_DEPTH_WRITEMASK) != 0;
 		try {
+			//#if MC >= 1.21.5
+			if (!bindTarget()) {
+				return;
+			}
+			//#endif
 			SkyMath.multiply(PROJECTION, 0, VIEW, 0, VIEW_PROJECTION, 0);
+			// At a short render distance the box's corners would be past the far plane.
+			float fit = SkyBox.fit(SkyMath.farPlane(PROJECTION));
 			GL20.glUseProgram(program);
 			GL30.glBindVertexArray(vertexArray);
 			// The game may leave a sampler object on unit 0 (1.21.x does); it would override the texture's own filtering.
@@ -325,6 +370,9 @@ public final class CustomSkyGL {
 					continue;
 				}
 				SkyMath.multiply(VIEW_PROJECTION, 0, l.model, 0, MVP, 0);
+				if (fit != 1f) {
+					SkyMath.scale(MVP, fit);
+				}
 				FLOATS.clear();
 				FLOATS.put(MVP).flip();
 				GL20.glUniformMatrix4fv(mvpUniform, false, FLOATS);
@@ -354,6 +402,10 @@ public final class CustomSkyGL {
 			setEnabled(GL11.GL_DEPTH_TEST, savedDepthTest);
 			setEnabled(GL11.GL_CULL_FACE, savedCull);
 			GL11.glDepthMask(savedDepthMask);
+			//#if MC >= 1.21.5
+			GL30.glBindFramebuffer(GL30.GL_DRAW_FRAMEBUFFER, savedDrawFramebuffer);
+			GL30.glBindFramebuffer(GL30.GL_READ_FRAMEBUFFER, savedReadFramebuffer);
+			//#endif
 		}
 	}
 
@@ -447,6 +499,11 @@ public final class CustomSkyGL {
 		float g = FLOATS.get(1);
 		float b = FLOATS.get(2);
 		float a = FLOATS.get(3);
+		// At a short render distance the box's corners would be past the far plane (the projection is OpenGL's own here).
+		FLOATS.clear();
+		GL11.glGetFloatv(GL11.GL_PROJECTION_MATRIX, FLOATS);
+		FLOATS.get(PROJECTION, 0, 16);
+		float fit = SkyBox.fit(SkyMath.farPlane(PROJECTION));
 		GL11.glMatrixMode(GL11.GL_MODELVIEW);
 		GL11.glPushMatrix();
 		try {
@@ -480,6 +537,9 @@ public final class CustomSkyGL {
 				FLOATS.clear();
 				FLOATS.put(l.model).flip();
 				GL11.glMultMatrixf(FLOATS);
+				if (fit != 1f) {
+					GL11.glScalef(fit, fit, fit);
+				}
 				GL11.glBegin(GL11.GL_QUADS);
 				for (int v = 0; v < SkyBox.VERTICES; v++) {
 					GL11.glTexCoord2f(SkyBox.UVS[v * 2], SkyBox.UVS[v * 2 + 1]);
@@ -494,8 +554,9 @@ public final class CustomSkyGL {
 			GL11.glMatrixMode(savedMode);
 			GL11.glColor4f(r, g, b, a);
 			GL11.glBindTexture(GL11.GL_TEXTURE_2D, savedTexture);
-			GL13.glActiveTexture(savedActive);
+			// Unit 0's own switch, so before the game's unit is made the active one again.
 			setEnabled(GL11.GL_TEXTURE_2D, savedTextures);
+			GL13.glActiveTexture(savedActive);
 			setEnabled(GL11.GL_ALPHA_TEST, savedAlphaTest);
 			setEnabled(GL11.GL_FOG, savedFog);
 			setEnabled(GL11.GL_BLEND, savedBlend);

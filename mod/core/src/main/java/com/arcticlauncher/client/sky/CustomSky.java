@@ -25,8 +25,15 @@ public final class CustomSky {
 		/** A file of the active resource packs (the top pack that has it), or null when none does. */
 		InputStream open(String namespace, String path) throws IOException;
 
-		/** Loads a picture for drawing; null when it can't be (missing, not a picture, of no size). */
+		/**
+		 * Loads a picture for drawing; null when it can't be (missing, not a picture, of no size). Only asked for
+		 * pictures whose size (read from the file's header) passed {@link SkyPicture#refusal}. The picture is the
+		 * caller's alone: {@link #freeTexture} may destroy it.
+		 */
 		Object loadTexture(String namespace, String path);
+
+		/** The longest side of a picture the graphics card takes, or 0 when unknown. */
+		int maxTextureSize();
 
 		/** Lets go of a picture {@link #loadTexture} gave. */
 		void freeTexture(Object texture);
@@ -261,7 +268,7 @@ public final class CustomSky {
 		}
 	}
 
-	private static Object texture(Host host, String source, String root, String folder, String ownName) {
+	private static Object texture(Host host, String source, String root, String folder, String ownName) throws SkyLayer.Invalid {
 		for (String candidate : candidates(source, root, folder, ownName)) {
 			Object known = TEXTURES.get(candidate);
 			if (known != null) {
@@ -270,8 +277,14 @@ public final class CustomSky {
 			int colon = candidate.indexOf(':');
 			String namespace = candidate.substring(0, colon);
 			String path = candidate.substring(colon + 1);
-			if (!exists(host, namespace, path)) {
+			int[] size = size(host, namespace, path);
+			if (size == null) {
 				continue;
+			}
+			// Before a single pixel is decoded: a picture that is far too large would take all the memory there is.
+			String refusal = SkyPicture.refusal(size[0], size[1], host.maxTextureSize());
+			if (refusal != null) {
+				throw new SkyLayer.Invalid("its texture \"" + path + "\" " + refusal);
 			}
 			Object texture = host.loadTexture(namespace, path);
 			if (texture != null) {
@@ -282,18 +295,22 @@ public final class CustomSky {
 		return null;
 	}
 
-	private static boolean exists(Host host, String namespace, String path) {
+	/** A picture's width and height from its file's header; null when it is missing or not a PNG. */
+	private static int[] size(Host host, String namespace, String path) {
 		try {
 			InputStream in = host.open(namespace, path);
 			if (in == null) {
-				return false;
+				return null;
 			}
-			in.close();
-			return true;
+			try {
+				return SkyPicture.size(in);
+			} finally {
+				in.close();
+			}
 		} catch (IOException e) {
-			return false;
+			return null;
 		} catch (RuntimeException e) {
-			return false;
+			return null;
 		}
 	}
 
