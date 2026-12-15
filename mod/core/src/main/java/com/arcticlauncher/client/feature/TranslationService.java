@@ -1,5 +1,7 @@
 package com.arcticlauncher.client.feature;
 
+import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.looks.Looks;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -17,13 +19,7 @@ import java.nio.charset.StandardCharsets;
  * Turns a line of chat into another language. Blocking: callers run it off the render and tick threads
  * ({@link ChatTranslate} does).
  *
- * <p>Two backends, switched by the endpoint setting:
- * <ul>
- * <li>empty: Google's keyless web endpoint, straight from the client (for testing before the server
- * route ships);</li>
- * <li>a URL: Arctic's own route. {@code POST <url>} with {@code {"text": "...", "target": "de"}},
- * answered with {@code {"text": "...", "source": "en"}} (HTTP 2xx), or {@code {"error": "..."}}.</li>
- * </ul>
+ * <p>POST to Arctic first. A server without the route (404) uses Google directly for the session.
  */
 public interface TranslationService {
 	/** Connect and read limit, each. */
@@ -55,10 +51,20 @@ public interface TranslationService {
 		}
 	}
 
-	/** The backend for an endpoint setting: blank is Google's web endpoint, anything else Arctic's route. */
 	static TranslationService forEndpoint(String endpoint) {
-		String e = endpoint == null ? "" : endpoint.trim();
-		return e.isEmpty() ? new Google(Google.URL) : new Arctic(e);
+		Looks looks = ArcticClient.looks();
+		String base = looks == null ? ArcticClient.DEFAULT_SERVER : looks.baseUrl();
+		String token = looks == null ? null : looks.token();
+		return forEndpoint(endpoint, base, token, new Google(Google.URL));
+	}
+
+	static TranslationService forEndpoint(String endpoint, String base, String token, TranslationService fallback) {
+		String url = endpoint == null ? "" : endpoint.trim();
+		String route = base == null || base.trim().isEmpty() ? "" : base.replaceAll("/+$", "") + "/v1/translate";
+		if (url.isEmpty()) url = route;
+		if (url.isEmpty()) return fallback;
+		// A translation override is never authority to send the player's session to another service.
+		return new Arctic(url, url.equals(route) ? token : null, fallback);
 	}
 
 	/** {@code translate.googleapis.com/translate_a/single?client=gtx}: no key, GET, a nested array back. */
@@ -77,7 +83,7 @@ public interface TranslationService {
 
 		private Result get(String text, String target) throws IOException {
 			String url = base + "?client=gtx&sl=auto&tl=" + enc(target) + "&dt=t&q=" + enc(text);
-			return parse(new String(Net.request("GET", url, null), StandardCharsets.UTF_8));
+			return parse(new String(Net.request("GET", url, null, null), StandardCharsets.UTF_8));
 		}
 
 		/** {@code [[["Hallo","Hello",null,null,10],...],null,"en",...]}: the pieces of [0], and [2] the source. */
@@ -106,19 +112,31 @@ public interface TranslationService {
 
 	/** Arctic's server: {@code POST {text, target}} → {@code {text, source}}. */
 	final class Arctic implements TranslationService {
+		// Services are created per click so a newly signed-in player's token is picked up.
+		private static final java.util.Set<String> MISSING = java.util.concurrent.ConcurrentHashMap.newKeySet();
 		private final String url;
+		private final String token;
+		private final TranslationService fallback;
 
-		public Arctic(String url) {
+		Arctic(String url, String token, TranslationService fallback) {
 			this.url = url;
+			this.token = token;
+			this.fallback = fallback;
 		}
 
 		@Override
 		public Result translate(String text, String target) throws IOException {
+			if (MISSING.contains(url)) return fallback.translate(text, target);
 			JsonObject req = new JsonObject();
 			req.addProperty("text", text);
 			req.addProperty("target", target);
-			String body = new String(Net.request("POST", url, req.toString().getBytes(StandardCharsets.UTF_8)), StandardCharsets.UTF_8);
-			return parse(body);
+			try {
+				byte[] body = Net.request("POST", url, req.toString().getBytes(StandardCharsets.UTF_8), token);
+				return parse(new String(body, StandardCharsets.UTF_8));
+			} catch (Net.MissingRoute e) {
+				MISSING.add(url);
+				return fallback.translate(text, target);
+			}
 		}
 
 		static Result parse(String body) throws IOException {
@@ -152,14 +170,20 @@ public interface TranslationService {
 
 		private Net() {}
 
+		static final class MissingRoute extends IOException {
+			private static final long serialVersionUID = 1L;
+		}
+
 		@SuppressWarnings("deprecation")
-		static byte[] request(String method, String url, byte[] body) throws IOException {
+		static byte[] request(String method, String url, byte[] body, String token) throws IOException {
 			URL target = new URL(url);
 			java.net.Proxy route = "127.0.0.1".equals(target.getHost()) || "localhost".equals(target.getHost())
 					? java.net.Proxy.NO_PROXY : com.arcticlauncher.client.looks.Http.proxy();
 			HttpURLConnection c = (HttpURLConnection) target.openConnection(route);
 			try {
 				c.setRequestMethod(method);
+				c.setInstanceFollowRedirects(false);
+				if (token != null && !token.isEmpty()) c.setRequestProperty("Authorization", "Bearer " + token);
 				c.setConnectTimeout(TIMEOUT_MS);
 				c.setReadTimeout(TIMEOUT_MS);
 				c.setRequestProperty("User-Agent", "arctic-client/1");
@@ -172,6 +196,7 @@ public interface TranslationService {
 					}
 				}
 				int status = c.getResponseCode();
+				if (status == 404 && body != null) throw new MissingRoute();
 				if (status / 100 != 2) {
 					InputStream err = c.getErrorStream();
 					String detail = "";

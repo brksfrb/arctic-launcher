@@ -517,7 +517,7 @@ public final class ClientConfig {
 	public String chatTranslateTarget = "";
 	/** 0: the translation replaces the message (click for the original); 1: it shows on a line under it. */
 	public int chatTranslateMode;
-	/** Translation backend: "" asks Google's web endpoint directly; a URL is Arctic's POST /v1/translate route. */
+	/** Optional translation URL override. Blank uses the launcher’s Arctic server (/v1/translate). */
 	public String chatTranslateEndpoint = "";
 	/** Saved chat filters (the History tab and the filtered-chat HUD widget). */
 	public java.util.List<ChatFilter> chatFilters = new java.util.ArrayList<ChatFilter>();
