@@ -809,7 +809,7 @@ final class ModCatalog {
 				.toggle(() -> c.lowFire, on -> c.lowFire = on));
 		if (p.oldAnimationsWork()) {
 			out.add(new Mod("oldanimations", "1.7 Animations", Lang.t("mods.the_old_pvp_animations"), "oldanim", Category.VISUAL, "blockhit block sword swing 1.7 old") // i18n-ignore
-					.toggle(() -> c.oldBlockHit || c.oldUseSwing || c.oldBow || c.oldSneak || c.oldItemPosition || c.oldThirdPerson, on -> {
+					.toggle(() -> c.oldAnimations(), on -> {
 						c.oldBlockHit = on;
 						c.oldUseSwing = on;
 						c.oldBow = on;

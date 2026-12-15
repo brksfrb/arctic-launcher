@@ -27,6 +27,10 @@ dependencies {
 
 // The core runs on every supported Minecraft, down to 1.8.9 on Java 8.
 tasks.withType(JavaCompile).configureEach {
+	// Always compile everything. An incremental compile takes classes it did not recompile from their
+	// class files, and javac then names an anonymous subclass's constructor parameters arg0, arg1 where a
+	// full compile copies the parent's names: the same sources gave different jars (the pack check).
+	it.options.incremental = false
 	options.release = 8
 	options.encoding = 'UTF-8'
 	options.compilerArgs += ['-Xlint:-options']

@@ -144,6 +144,14 @@ public final class ClientConfig {
 	/** 1.7 item position: how flat items sit in the hand, in first and in third person (1.8.9). */
 	public boolean oldItemPosition;
 	public boolean oldThirdPerson;
+
+	/**
+	 * 1.7 Animations is on: any of its parts is. What has no switch of its own follows this: armor flashes
+	 * red with its wearer when hit, as in 1.7 (1.8 left armor out of the flash).
+	 */
+	public boolean oldAnimations() {
+		return oldBlockHit || oldUseSwing || oldBow || oldSneak || oldItemPosition || oldThirdPerson;
+	}
 	public boolean clearWeather;
 	/** Motion blur, and how strong (1 low to 4 max). */
 	public boolean motionBlur;
