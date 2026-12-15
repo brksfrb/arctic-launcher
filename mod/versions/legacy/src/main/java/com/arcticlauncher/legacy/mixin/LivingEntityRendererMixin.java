@@ -20,17 +20,17 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 abstract class LivingEntityRendererMixin {
 	private static final String PUT = "Ljava/nio/FloatBuffer;put(F)Ljava/nio/FloatBuffer;";
 
-	@ModifyArg(method = "method_10252", at = @At(value = "INVOKE", target = PUT, ordinal = 0))
+	@ModifyArg(method = "method_10252", at = @At(value = "INVOKE", target = PUT, ordinal = 0), require = 0)
 	private float arctic$red(float value) {
 		return channel(value, 16);
 	}
 
-	@ModifyArg(method = "method_10252", at = @At(value = "INVOKE", target = PUT, ordinal = 1))
+	@ModifyArg(method = "method_10252", at = @At(value = "INVOKE", target = PUT, ordinal = 1), require = 0)
 	private float arctic$green(float value) {
 		return channel(value, 8);
 	}
 
-	@ModifyArg(method = "method_10252", at = @At(value = "INVOKE", target = PUT, ordinal = 2))
+	@ModifyArg(method = "method_10252", at = @At(value = "INVOKE", target = PUT, ordinal = 2), require = 0)
 	private float arctic$blue(float value) {
 		return channel(value, 0);
 	}

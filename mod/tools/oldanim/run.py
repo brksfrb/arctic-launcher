@@ -1,6 +1,7 @@
 """1.7 Animations check: held-item pose screenshots of vanilla 1.7.10 or Arctic 1.8.9, to compare side by side.
 
     W=<work dir> python3 run.py <1.7.10|1.8.9> <label> <outdir> [--jar arctic-mod.jar] [--on] [--no-perf]
+                                 [--root froot] [--mods OptiFine.jar,...]
                                  [--only sword,bow,eat,rod,items,third,hurt,punch,drop] [--cfg key=json,...]
 
 Each run starts a flat offline server and one client under its own Xvfb, gives the player a fixed set of
@@ -13,7 +14,8 @@ The work dir W holds (see setup1710.py for the vanilla parts):
     srv/<ver>/server.jar
     root/              a launcher data root prepared for 1.8.9 by the startup_bench example
                        (startup_bench <W>/root 1.8.9 --performance --command-out <W>/root/cmd.json)
-Only one 1.8.9 run at a time: they share root's game folder. The game command line (it holds the
+--root names another prepared root under W (a Forge one, say), --mods adds jars to its mods folder.
+Only one 1.8.9 run per root at a time: they share its game folder. The game command line (it holds the
 session token) is never printed. sheet.sh lays shots from several runs out in rows.
 """
 import json, os, shutil, signal, subprocess, sys, time
@@ -93,19 +95,27 @@ def main():
                        "--assetsDir", V + "/assets", "--assetIndex", "1.7.10", "--uuid", "8c9d2e515c7035319338ddc79f6a8b16",
                        "--accessToken", "0", "--userProperties", "{}", "--userType", "legacy"]
         else:
-            command = json.load(open(W + "/root/cmd.json"))
+            root = W + "/" + (opt("--root") or "root")
+            command = json.load(open(root + "/cmd.json"))
             game = command[command.index("--gameDir") + 1]
             open(game + "/options.txt", "w").write(options)
             mods = game + "/mods"
             if opt("--jar"):
                 shutil.copyfile(opt("--jar"), mods + "/arctic-mod.jar")
-            keep = W + "/polarium-arctic.jar"
+            # --mods a.jar,b.jar: other mods to play with (OptiFine...); the ones from the last run are removed.
+            for old in os.listdir(mods):
+                if old.startswith("extra-"):
+                    os.remove(mods + "/" + old)
+            for extra in (opt("--mods") or "").split(","):
+                if extra:
+                    shutil.copyfile(extra, mods + "/extra-" + os.path.basename(extra))
+            keep = root + "/polarium-arctic.jar"
             if os.path.exists(mods + "/polarium-arctic.jar") and not os.path.exists(keep):
                 shutil.copyfile(mods + "/polarium-arctic.jar", keep)
             if "--no-perf" in args:
                 if os.path.exists(mods + "/polarium-arctic.jar"):
                     os.remove(mods + "/polarium-arctic.jar")
-            elif not os.path.exists(mods + "/polarium-arctic.jar"):
+            elif os.path.exists(keep) and not os.path.exists(mods + "/polarium-arctic.jar"):
                 shutil.copyfile(keep, mods + "/polarium-arctic.jar")
             on = "--on" in args
             cfg = {k: on for k in ("oldBlockHit", "oldUseSwing", "oldBow", "oldSneak", "oldItemPosition", "oldThirdPerson", "oldRedArmor")}
@@ -127,7 +137,15 @@ def main():
         clog = open(work + "/client.log", "w")
         client = subprocess.Popen(command, cwd=game, env=env, stdout=clog, stderr=subprocess.STDOUT)
         procs.append(client)
-        if not slog_has("joined the game", 240):
+        joined = False
+        for _ in range(480):
+            if "joined the game" in open(work + "/server.log").read():
+                joined = True
+                break
+            if client.poll() is not None:
+                raise SystemExit("client exited before joining (code %s): see %s/client.log" % (client.returncode, work))
+            time.sleep(0.5)
+        if not joined:
             raise SystemExit("client did not join")
         time.sleep(10)
         for c in ("gamerule doDaylightCycle false", "time set 6000", "weather clear", "clear " + NAME,

@@ -17,18 +17,10 @@ import net.minecraft.util.UseAction;
 
 /**
  * 1.7 item position, 1.8.9: sets a held flat item the way 1.7.10 did (OldItemPose), in place of the item
- * model's own transform. Shared by the Fabric and the Forge hook (OldItemPositionMixin), which differ
- * only in where the game applies that transform.
+ * model's own transform (OldItemPositionMixin, the same under Legacy Fabric, Forge and OptiFine).
  */
 public final class LegacyOldItems {
 	private LegacyOldItems() {}
-
-	/** Not placed here: the model's own transform is to be applied. */
-	public static final int VANILLA = 0;
-	/** Placed the 1.7 way. */
-	public static final int PLACED = 1;
-	/** Placed the 1.7 way, flipped over (a negative size): its faces must be culled the other way round. */
-	public static final int PLACED_MIRRORED = 2;
 
 	/** The game's current matrix. */
 	public static final OldItemPose.Matrix GL = new OldItemPose.Matrix() {
@@ -49,31 +41,37 @@ public final class LegacyOldItems {
 	};
 
 	/**
-	 * Sets the 1.7 position for this draw if it is one of ours: a flat item (what 1.7 drew as a picture; a
-	 * block drawn as a block and a model of its own, like a banner's, keep theirs) in the first-person
-	 * hand, or in the hand of a player or mob in third person. Dropped items, item frames, heads and the
-	 * inventory are other modes and never come here.
+	 * Whether this draw gets the 1.7 position: a flat item (what 1.7 drew as a picture; a block drawn as a
+	 * block and a model of its own, like a banner's, keep theirs) in the first-person hand, or in the hand
+	 * of a player or mob in third person. Dropped items, item frames, heads and the inventory are other
+	 * modes and never get it.
 	 *
 	 * @param heldLayer the held-item layer of a player or mob is drawing (see OldHeldLayerMixin)
-	 * @return {@link #VANILLA}, {@link #PLACED} or {@link #PLACED_MIRRORED}
 	 */
-	public static int place(ItemStack stack, BakedModel model, LivingEntity holder, ModelTransformation.Mode mode, boolean heldLayer) {
+	public static boolean wanted(ItemStack stack, BakedModel model, ModelTransformation.Mode mode, boolean heldLayer) {
 		ClientConfig config = ArcticClient.config();
 		boolean first = mode == ModelTransformation.Mode.FIRST_PERSON && config.oldItemPosition;
 		boolean third = mode == ModelTransformation.Mode.THIRD_PERSON && config.oldThirdPerson && heldLayer;
-		if ((!first && !third) || stack == null || stack.getItem() == null || model == null || model.hasDepth() || model.isBuiltin()) {
-			return VANILLA;
-		}
+		return (first || third) && stack != null && stack.getItem() != null && model != null && !model.hasDepth() && !model.isBuiltin();
+	}
+
+	/**
+	 * Sets the 1.7 position on the current matrix, which must be the one from before the item model's own
+	 * transform (see OldItemPositionMixin). Only for a draw that is {@link #wanted}.
+	 *
+	 * @return the item is flipped over (a negative size): its faces must be culled the other way round
+	 */
+	public static boolean place(ItemStack stack, LivingEntity holder, ModelTransformation.Mode mode) {
 		Item item = stack.getItem();
-		if (first) {
+		if (mode == ModelTransformation.Mode.FIRST_PERSON) {
 			OldItemPose.firstPerson(GL, item.shouldRotate());
-			return PLACED;
+			return false;
 		}
 		OldItemPose.Hold hold = item == Items.BOW ? OldItemPose.Hold.BOW : item.isHandheld() ? OldItemPose.Hold.TOOL : OldItemPose.Hold.OTHER;
 		boolean blocking = holder instanceof PlayerEntity && ((PlayerEntity) holder).getItemUseTicks() > 0
 				&& stack.getUseAction() == UseAction.BLOCK;
 		OldItemPose.thirdPerson(GL, hold, item.shouldRotate(), blocking, holder instanceof SkeletonEntity);
-		return OldItemPose.mirrors(hold) ? PLACED_MIRRORED : PLACED;
+		return OldItemPose.mirrors(hold);
 	}
 
 	/**

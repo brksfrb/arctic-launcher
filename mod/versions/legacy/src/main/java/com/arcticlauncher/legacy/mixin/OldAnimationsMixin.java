@@ -42,7 +42,7 @@ abstract class OldAnimationsMixin {
 	@Shadow
 	private void applyBowTransformation(float partial, AbstractClientPlayerEntity player) {}
 
-	@Inject(method = "renderArmHoldingItem", at = @At("HEAD"))
+	@Inject(method = "renderArmHoldingItem", at = @At("HEAD"), require = 0)
 	private void arctic$partialTick(float partial, CallbackInfo ci) {
 		arctic$partial = partial;
 	}

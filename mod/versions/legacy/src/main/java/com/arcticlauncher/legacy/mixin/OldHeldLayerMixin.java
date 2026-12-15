@@ -19,12 +19,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(HeldItemRenderer.class)
 abstract class OldHeldLayerMixin {
-	@Inject(method = "render", at = @At("HEAD"))
+	@Inject(method = "render", at = @At("HEAD"), require = 0)
 	private void arctic$begin(LivingEntity entity, float a, float b, float c, float d, float e, float f, float g, CallbackInfo ci) {
 		LegacyHooks.heldLayerActive = true;
 	}
 
-	@Inject(method = "render", at = @At("RETURN"))
+	@Inject(method = "render", at = @At("RETURN"), require = 0)
 	private void arctic$end(LivingEntity entity, float a, float b, float c, float d, float e, float f, float g, CallbackInfo ci) {
 		LegacyHooks.heldLayerActive = false;
 	}

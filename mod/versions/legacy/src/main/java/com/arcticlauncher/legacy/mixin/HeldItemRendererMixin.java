@@ -18,7 +18,7 @@ abstract class HeldItemRendererMixin {
 	private static final String FIRE = "renderFireOverlay";
 	//#endif
 
-	@Inject(method = FIRE, at = @At("HEAD"))
+	@Inject(method = FIRE, at = @At("HEAD"), require = 0)
 	private void arctic$lowerStart(CallbackInfo ci) {
 		GlStateManager.pushMatrix();
 		if (ArcticClient.config().lowFire) {
@@ -26,7 +26,7 @@ abstract class HeldItemRendererMixin {
 		}
 	}
 
-	@Inject(method = FIRE, at = @At("RETURN"))
+	@Inject(method = FIRE, at = @At("RETURN"), require = 0)
 	private void arctic$lowerEnd(CallbackInfo ci) {
 		GlStateManager.popMatrix();
 	}
