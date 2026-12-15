@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "移动鼠标并松开即可选择，按 Esc 取消。",
   "mods.muted": "已屏蔽 {0}",
   "mods.unmuted": "已取消屏蔽 {0}",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "对方的聊天消息已隐藏。可在同一菜单中取消屏蔽。"
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "对方的聊天消息已隐藏。可在同一菜单中取消屏蔽。",
+  "mods.custom_sky": "自定义天空",
+  "mods.show_the_skies_of_resource_packs": "显示资源包自带的天空",
+  "mods.draws_the_skies_that_resource_packs_bring": "绘制资源包以 OptiFine 或 MCPatcher 格式提供的天空：图层，以及随时间、天气和生物群系的渐变。没有这类资源包时不会有任何变化。启用光影包时不绘制。"
 }

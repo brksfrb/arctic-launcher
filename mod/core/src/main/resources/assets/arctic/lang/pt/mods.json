@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "Mova o mouse e solte para escolher. Esc cancela.",
   "mods.muted": "{0} silenciado",
   "mods.unmuted": "{0} não está mais silenciado",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "As linhas de chat dele estão ocultas. Reative pelo mesmo menu."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "As linhas de chat dele estão ocultas. Reative pelo mesmo menu.",
+  "mods.custom_sky": "Céu personalizado",
+  "mods.show_the_skies_of_resource_packs": "Mostrar o céu dos pacotes de recursos",
+  "mods.draws_the_skies_that_resource_packs_bring": "Desenha o céu que os pacotes de recursos trazem no formato OptiFine ou MCPatcher: camadas, transições conforme a hora do dia, o clima e o bioma. Sem um pacote assim, nada muda. Não é desenhado enquanto um pacote de shaders estiver ativo."
 }

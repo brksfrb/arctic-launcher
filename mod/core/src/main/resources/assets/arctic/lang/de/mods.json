@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "Zum Auswählen Maus bewegen und loslassen. Esc bricht ab.",
   "mods.muted": "{0} stummgeschaltet",
   "mods.unmuted": "{0} nicht mehr stummgeschaltet",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Seine Chatzeilen sind ausgeblendet. Im selben Menü hebst du das wieder auf."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Seine Chatzeilen sind ausgeblendet. Im selben Menü hebst du das wieder auf.",
+  "mods.custom_sky": "Eigener Himmel",
+  "mods.show_the_skies_of_resource_packs": "Den Himmel von Ressourcenpaketen zeigen",
+  "mods.draws_the_skies_that_resource_packs_bring": "Zeichnet den Himmel, den Ressourcenpakete im OptiFine- oder MCPatcher-Format mitbringen: Ebenen, Überblendungen nach Tageszeit, Wetter und Biom. Ohne ein solches Paket ändert sich nichts. Wird nicht gezeichnet, solange ein Shaderpaket aktiv ist."
 }

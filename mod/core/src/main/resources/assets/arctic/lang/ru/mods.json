@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "Двиньте мышь и отпустите для выбора. Esc отменяет.",
   "mods.muted": "{0} заглушён",
   "mods.unmuted": "{0} больше не заглушён",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Строки чата этого игрока скрыты. Вернуть их можно в том же меню."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Строки чата этого игрока скрыты. Вернуть их можно в том же меню.",
+  "mods.custom_sky": "Своё небо",
+  "mods.show_the_skies_of_resource_packs": "Показывать небо из наборов ресурсов",
+  "mods.draws_the_skies_that_resource_packs_bring": "Рисует небо, которое наборы ресурсов приносят в формате OptiFine или MCPatcher: слои, переходы по времени суток, погоде и биому. Без такого набора ничего не меняется. Не рисуется, пока включён набор шейдеров."
 }

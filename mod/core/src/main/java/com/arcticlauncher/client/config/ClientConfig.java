@@ -47,6 +47,8 @@ public final class ClientConfig {
 	/** Features: Fullbright (on/off), and the keys (Minecraft key names). */
 	public boolean fullbright;
 	public volatile boolean connectedGlass = true;
+	/** Custom Sky: draw the skies resource packs bring in OptiFine's format (optifine/sky, mcpatcher/sky). */
+	public volatile boolean customSky = true;
 	/** Clear glass: how much of the white streaks and flecks in the glass texture stays, 0 (clear) to 100 (as vanilla). Joined neighbours lose their shared border either way. */
 	public static final int CLEAR_GLASS_LINES = 25;
 	public volatile int clearGlassLines = CLEAR_GLASS_LINES;

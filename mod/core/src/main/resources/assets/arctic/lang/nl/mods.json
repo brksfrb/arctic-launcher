@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "Beweeg de muis en laat los om te kiezen. Esc annuleert.",
   "mods.muted": "{0} gedempt",
   "mods.unmuted": "{0} niet meer gedempt",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Zijn chatregels zijn verborgen. In hetzelfde menu hef je dat weer op."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Zijn chatregels zijn verborgen. In hetzelfde menu hef je dat weer op.",
+  "mods.custom_sky": "Aangepaste lucht",
+  "mods.show_the_skies_of_resource_packs": "De lucht van resourcepacks tonen",
+  "mods.draws_the_skies_that_resource_packs_bring": "Tekent de lucht die resourcepacks meebrengen in het OptiFine- of MCPatcher-formaat: lagen, overgangen naar tijd van de dag, weer en bioom. Zonder zo'n pack verandert er niets. Wordt niet getekend zolang een shaderpack aan staat."
 }
