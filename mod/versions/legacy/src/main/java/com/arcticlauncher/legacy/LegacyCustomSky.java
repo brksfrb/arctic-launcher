@@ -173,7 +173,8 @@ public final class LegacyCustomSky {
 				if (l.blend.blend) {
 					GlStateManager.disableAlphaTest();
 					GlStateManager.enableBlend();
-					GlStateManager.blendFunc(l.blend.src, l.blend.dst);
+					// All four factors: the plain blendFunc leaves the state tracker's alpha factors stale.
+					GlStateManager.blendFuncSeparate(l.blend.src, l.blend.dst, l.blend.src, l.blend.dst);
 				} else {
 					GlStateManager.enableAlphaTest();
 					GlStateManager.disableBlend();

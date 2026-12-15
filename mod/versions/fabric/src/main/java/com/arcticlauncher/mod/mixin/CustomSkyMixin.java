@@ -42,12 +42,7 @@ abstract class CustomSkyMixin {
 		CustomSkyGL.projection(RenderSystem.getProjectionMatrix());
 		//#endif
 		CustomSkyGL.view(RenderSystem.getModelViewStack());
-		//#if MC >= 1.21.5
-		float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
-		//#else
-		float partialTick = Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false);
-		//#endif
-		CustomSkyGL.draw(partialTick, inSky);
+		CustomSkyGL.draw(Minecraft.getInstance().getDeltaTracker().getGameTimeDeltaPartialTick(false), inSky);
 	}
 }
 //#endif

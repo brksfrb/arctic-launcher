@@ -172,14 +172,18 @@ public final class CustomSkyGL {
 		int active = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
 		GL13.glActiveTexture(GL13.GL_TEXTURE0);
 		int bound = GL11.glGetInteger(GL11.GL_TEXTURE_BINDING_2D);
-		int unpackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
+		// Pixel buffers are OpenGL 2.1; a bound one would be read instead of our pixels.
+		boolean pixelBuffers = GL.getCapabilities().OpenGL21;
+		int unpackBuffer = pixelBuffers ? GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING) : 0;
 		int alignment = GL11.glGetInteger(GL11.GL_UNPACK_ALIGNMENT);
 		int rowLength = GL11.glGetInteger(GL11.GL_UNPACK_ROW_LENGTH);
 		int skipRows = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_ROWS);
 		int skipPixels = GL11.glGetInteger(GL11.GL_UNPACK_SKIP_PIXELS);
 		int id = GL11.glGenTextures();
 		try {
-			GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+			if (pixelBuffers) {
+				GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
+			}
 			GL11.glBindTexture(GL11.GL_TEXTURE_2D, id);
 			GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 1);
 			GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
@@ -196,7 +200,9 @@ public final class CustomSkyGL {
 			GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, rowLength);
 			GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_ROWS, skipRows);
 			GL11.glPixelStorei(GL11.GL_UNPACK_SKIP_PIXELS, skipPixels);
-			GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
+			if (pixelBuffers) {
+				GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
+			}
 			GL11.glBindTexture(GL11.GL_TEXTURE_2D, bound);
 			GL13.glActiveTexture(active);
 		}
