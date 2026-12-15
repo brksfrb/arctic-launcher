@@ -302,6 +302,7 @@
   "instances.sort_by.recently_updated": "Yakında güncellenen",
   "instances.sort_by.relevance": "Alaka",
   "instances.starting_the_download": "İndirme başlıyor",
+  "instances.sign_in_to_list_your_server": "Sunucunuzu listelemek için bir Arctic hesabında oturum açın.",
   "instances.submit_for_review": "İncelemeye gönder",
   "instances.submit_it_for_a_short_review_once_its": "Kısa bir inceleme için gönder. Onaylandığında herkese görünür.",
   "instances.servers_are_reviewed_before_theyre_listed": "Sunucular listelenmeden önce incelenir. Onaylanmak için bir sunucunun çevrimiçi olması, gerçekten oynanabilir olması (hâlâ yapım aşamasında olmaması), dolandırıcılık ya da başka bir sunucunun kopyası olmaması ve Minecraft kurallarına uyması gerekir. Cracked sunucular ve küçük sunucular da kabul edilir.",
@@ -431,5 +432,6 @@
   "instances.hub.modpacks_create_instances": "Her mod paketi ayrı bir örnek oluşturur.",
   "instances.vanilla_stays_vanilla": "Vanilla, vanilla kalır: Arctic Client, performans modları ve gölgelendirici yok. Kozmetikler, rozetler ve Play Together istemciyi gerektirir: Arctic örneğini ya da Arctic Client açık bir Fabric örneğini oynayın.",
   "instances.vanilla_try_fabric": "Performans modları veya gölgelendiriciler mi istiyorsunuz? Bir Fabric örneği oluşturun.",
-  "instances.the_arctic_instance_always_plays_with_the_client": "Arctic örneğinde her zaman açık: oyunda Arctic'in menüleri, HUD'u ve görünümleri. Kendi modların için bir Fabric örneği oluştur."
+  "instances.the_arctic_instance_always_plays_with_the_client": "Arctic örneğinde her zaman açık: oyunda Arctic'in menüleri, HUD'u ve görünümleri. Kendi modların için bir Fabric örneği oluştur.",
+  "instances.shaders_arent_available_on_this_version_iris_has": "Gölgelendiriciler Minecraft {version} sürümünde kullanılamıyor: Iris'in bu sürüm için yapısı yok."
 }

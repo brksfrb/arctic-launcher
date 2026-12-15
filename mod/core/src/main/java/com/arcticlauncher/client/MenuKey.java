@@ -18,7 +18,7 @@ public final class MenuKey {
 	private static final String KEYBOARD = "key.keyboard.";
 
 	/** Keys the pages use themselves (editing, moving, the replay's controls), so they can't open the menu. */
-	private static final Set<String> RESERVED = new HashSet<String>(Arrays.asList(
+	static final Set<String> RESERVED = new HashSet<String>(Arrays.asList(
 			"escape", "enter", "keypad.enter", "tab", "backspace", "delete", "home", "end", "left", "right", "up", "down",
 			"a", "c", "v", "x", "f", "k", "p"));
 
@@ -32,12 +32,17 @@ public final class MenuKey {
 
 	private MenuKey() {}
 
+	/** Is this key (a Minecraft key name) one the pages use themselves? The one list shared with {@code SearchKey}. */
+	static boolean reserved(String name) {
+		return name != null && name.startsWith(KEYBOARD) && RESERVED.contains(name.substring(KEYBOARD.length()));
+	}
+
 	/** Can this key (a Minecraft key name) open the menu? */
 	public static boolean allowed(String name) {
 		if (name == null || !name.startsWith(KEYBOARD) || name.endsWith(".unknown")) {
 			return false;
 		}
-		return !RESERVED.contains(name.substring(KEYBOARD.length()));
+		return !reserved(name);
 	}
 
 	/**

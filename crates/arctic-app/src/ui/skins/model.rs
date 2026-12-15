@@ -3,7 +3,7 @@
 //! with a depth buffer (see `gpu`). Worn 3D cosmetics are drawn with it,
 //! placed exactly as the game places them.
 
-use std::f32::consts::PI;
+use std::{cell::Cell, f32::consts::PI};
 
 use arctic_core::cosmetic_models::{Animation, Geometry, Mesh as MeshModel};
 use arctic_core::cosmetics::Fit;
@@ -107,6 +107,39 @@ fn fitted(p: V3, fit: Fit) -> V3 {
     ]
 }
 
+#[derive(Clone, Copy)]
+struct View<'a> {
+    transform: &'a dyn Fn(V3) -> V3,
+    fit: Fit,
+    radius: Option<&'a Cell<f32>>,
+}
+
+impl<'a> View<'a> {
+    fn new(transform: &'a dyn Fn(V3) -> V3) -> Self {
+        Self {
+            transform,
+            fit: Fit::default(),
+            radius: None,
+        }
+    }
+
+    fn point(self, p: V3) -> V3 {
+        (self.transform)(fitted(p, self.fit))
+    }
+
+    fn corners<const N: usize>(self, corners: [V3; N]) -> [V3; N] {
+        corners.map(|p| {
+            let p = fitted(p, self.fit);
+            if let Some(radius) = self.radius {
+                // Yaw preserves the horizontal distance to the turning axis. Measure it
+                // before pitch and culling so the fit holds as the whole model turns.
+                radius.set(radius.get().max(p[0].hypot(p[2])));
+            }
+            (self.transform)(p)
+        })
+    }
+}
+
 /// Where a piece that follows a limb turns (the shoulder or hip height in the preview) and which way:
 /// arms and legs swing in opposite directions, as `parts` has them.
 fn limb(root: &str, swing: f32) -> Option<(f32, f32)> {
@@ -180,13 +213,18 @@ pub fn paint_zoomed(
     // Zooming slides the figure down on screen (toward the face); tilt around the body point that
     // stays at the middle of the frame, or the pitch swings the figure around a point far below it.
     let pivot_y = (zoom.focus - HEIGHT / 2.0) * (zoom.factor - 1.0) / zoom.factor.max(0.1);
-    let view = |p: V3| -> V3 { rotate_view_about(p, pose, pivot_y) };
+    let radius = Cell::new(0.0);
+    let transform = |p| rotate_view_about(p, pose, pivot_y);
+    let view = View {
+        radius: Some(&radius),
+        ..View::new(&transform)
+    };
     let mut faces = build_faces(
         &parts(variant, has_overlay, pose.swing),
         skin,
         64.0,
         64.0,
-        &view,
+        view,
     );
     if let Some(cape) = cape.filter(|_| {
         !cosmetics.iter().any(|worn| {
@@ -201,27 +239,32 @@ pub fn paint_zoomed(
             cape,
             64.0,
             32.0,
-            &view,
+            view,
         ));
     }
     for worn in cosmetics {
-        faces.extend(cosmetic_faces(worn, &|p| view(fitted(p, worn.fit))));
+        faces.extend(cosmetic_faces(
+            worn,
+            View {
+                fit: worn.fit,
+                ..view
+            },
+        ));
     }
     for worn in meshes {
-        faces.extend(mesh_faces(worn, &|p| view(fitted(p, worn.fit))));
+        faces.extend(mesh_faces(
+            worn,
+            View {
+                fit: worn.fit,
+                ..view
+            },
+        ));
     }
     // One depth order for body, cape and cosmetics, so each hides the others
     // correctly; consecutive faces with the same texture share a mesh.
     faces.sort_by(|a, b| a.depth.total_cmp(&b.depth));
-    // A tall player sets the usual scale. Wide wings need a smaller one so
-    // their tips stay in the preview at every yaw, including three-quarter.
-    // Only what's the same at every yaw goes in (the distance from the turning
-    // axis, and the nearest any point can come: that distance), or the preview
-    // would zoom in and out as it turns.
-    let radius = faces
-        .iter()
-        .flat_map(|face| face.corners)
-        .fold(0.0_f32, |r, p| r.max(p[0].hypot(p[2])));
+    // Wide wings need a smaller scale so their tips fit even at three-quarter yaw.
+    let radius = radius.get();
     let perspective = CAMERA / (CAMERA - radius).max(1.0);
     let width_scale = if radius > 0.0 {
         1.08 * (rect.width() / 2.0 - 8.0).max(1.0) / (radius * perspective)
@@ -246,14 +289,14 @@ fn build_faces(
     texture: TextureId,
     tex_w: f32,
     tex_h: f32,
-    view: &impl Fn(V3) -> V3,
+    view: View<'_>,
 ) -> Vec<Face> {
     let mut faces = Vec::with_capacity(parts.len() * 3);
     for part in parts {
         for (corners, normal, uv) in box_faces(part) {
-            let place = |p: V3| view(part_transform(part, p));
-            let n = sub(place(normal), place([0.0; 3]));
-            let corners = corners.map(place);
+            let place = |p: V3| part_transform(part, p);
+            let n = sub(view.point(place(normal)), view.point(place([0.0; 3])));
+            let corners = view.corners(corners.map(place));
             if !faces_viewer(n, &corners) {
                 continue;
             }
@@ -466,7 +509,7 @@ fn cape_part(swing: f32) -> Part {
 /// Draw one cosmetic on its own, turning slowly, fitted to `rect`.
 pub fn paint_cosmetic(painter: &egui::Painter, rect: Rect, key: &str, worn: Worn, yaw: f32) {
     paint_turning(painter, rect, key, yaw, |view| {
-        cosmetic_faces(&worn, &|p| view(p))
+        cosmetic_faces(&worn, View::new(view))
     });
 }
 
@@ -479,7 +522,7 @@ pub fn paint_mesh_cosmetic(
     yaw: f32,
 ) {
     paint_turning(painter, rect, key, yaw, |view| {
-        mesh_faces(&worn, &|p| view(p))
+        mesh_faces(&worn, View::new(view))
     });
 }
 
@@ -573,7 +616,7 @@ fn paint_turning(
 /// node, and the preview's z is the model's z flipped. Lit from the front
 /// and above, on both sides (so a mesh reads the same whichever way its
 /// triangles wind).
-fn mesh_faces(worn: &WornMesh, view: &impl Fn(V3) -> V3) -> Vec<Face> {
+fn mesh_faces(worn: &WornMesh, view: View<'_>) -> Vec<Face> {
     use arctic_core::cosmetic_models::mesh::apply;
     let light = {
         let l: V3 = [0.35, 0.65, 0.68];
@@ -606,7 +649,7 @@ fn mesh_faces(worn: &WornMesh, view: &impl Fn(V3) -> V3) -> Vec<Face> {
                 let y = p[1] - pivot_y;
                 p = [p[0], pivot_y + y * c - p[2] * s, y * s + p[2] * c];
             }
-            view(p)
+            p
         };
         for tri in prim.indices.as_chunks::<3>().0 {
             // The travelling light (in the model's own space, as the game draws it).
@@ -629,7 +672,7 @@ fn mesh_faces(worn: &WornMesh, view: &impl Fn(V3) -> V3) -> Vec<Face> {
                 }
                 _ => 0.0,
             };
-            let (a, b, c) = (at(tri[0]), at(tri[1]), at(tri[2]));
+            let [a, b, c] = view.corners(tri.map(at));
             let (u, v) = (sub(b, a), sub(c, a));
             let mut n = [
                 u[1] * v[2] - u[2] * v[1],
@@ -753,7 +796,7 @@ fn flip(p: V3) -> V3 {
 
 /// Visible faces of a cosmetic: each bone placed like the game's model
 /// parts, each cube's faces laid out with the preview's box UVs.
-fn cosmetic_faces(worn: &Worn, view: &impl Fn(V3) -> V3) -> Vec<Face> {
+fn cosmetic_faces(worn: &Worn, view: View<'_>) -> Vec<Face> {
     let g = worn.geometry;
     let (tex_w, tex_h) = (g.texture_width as f32, g.texture_height as f32);
     let mut faces = Vec::new();
@@ -822,7 +865,7 @@ fn cube_faces(
     worn: &Worn,
     tex_w: f32,
     tex_h: f32,
-    view: &impl Fn(V3) -> V3,
+    view: View<'_>,
 ) -> Vec<Face> {
     let [w, h, d] = cube.size;
     // The cube in the bone's Java space (y down), grown by `inflate`.
@@ -874,16 +917,16 @@ fn cube_faces(
     };
     let place = |p: V3| {
         let world = at.apply(turn.apply(flip(p)));
-        view([world[0], JAVA_HEIGHT - world[1], -world[2]])
+        [world[0], JAVA_HEIGHT - world[1], -world[2]]
     };
-    let origin = place([0.0; 3]);
+    let origin = view.point(place([0.0; 3]));
     let mut out = Vec::new();
     for ((corners, normal, _), rect) in boxes.into_iter().zip(rects) {
         let Some([u, v, rw, rh]) = rect else {
             continue;
         };
-        let n = sub(place(normal), origin);
-        let corners = corners.map(place);
+        let n = sub(view.point(place(normal)), origin);
+        let corners = view.corners(corners.map(place));
         if !faces_viewer(n, &corners) {
             continue;
         }
@@ -940,7 +983,7 @@ mod tests {
             [0.0; 3],
             0.0,
         )];
-        let faces = build_faces(&head, TextureId::default(), 64.0, 64.0, &view);
+        let faces = build_faces(&head, TextureId::default(), 64.0, 64.0, View::new(&view));
         // The camera is level with the body's middle, below the head: its front, and the
         // underside of the chin; never the sides or the top.
         assert_eq!(faces.len(), 2, "{}", faces.len());
@@ -973,7 +1016,7 @@ mod tests {
             0.0,
         )];
         assert_eq!(
-            build_faces(&head, TextureId::default(), 64.0, 64.0, &view).len(),
+            build_faces(&head, TextureId::default(), 64.0, 64.0, View::new(&view)).len(),
             3
         );
     }
@@ -986,7 +1029,7 @@ mod tests {
             TextureId::default(),
             64.0,
             64.0,
-            &view,
+            View::new(&view),
         );
         assert!(faces.windows(2).all(|w| w[0].depth <= w[1].depth));
         assert!(!faces.is_empty());
@@ -996,6 +1039,37 @@ mod tests {
     fn legacy_skins_skip_body_overlays() {
         assert_eq!(parts(Variant::Classic, true, 0.0).len(), 12);
         assert_eq!(parts(Variant::Slim, false, 0.0).len(), 7);
+    }
+
+    #[test]
+    fn preview_fit_radius_is_constant_as_the_player_turns_and_tilts() {
+        let mut body = parts(Variant::Classic, true, 0.0);
+        // A wide, off-center piece must count even when its faces are turned away.
+        body.push(cuboid(
+            [12.0, 24.0, 1.0],
+            [8.0, 4.0, 4.0],
+            (0.0, 0.0),
+            0.0,
+            [0.0; 3],
+            0.0,
+        ));
+        let expected = 20.0_f32.hypot(5.0);
+        for yaw in [0.0, 0.7, PI] {
+            for pitch in [-45.0_f32, -30.0, -15.0, 0.0, 15.0, 30.0, 45.0] {
+                let pose = Pose {
+                    pitch: pitch.to_radians(),
+                    ..pose(yaw)
+                };
+                let radius = Cell::new(0.0);
+                let transform = |p| rotate_view_about(p, pose, 5.0);
+                let view = View {
+                    radius: Some(&radius),
+                    ..View::new(&transform)
+                };
+                assert!(!build_faces(&body, TextureId::default(), 64.0, 64.0, view).is_empty());
+                assert_eq!(radius.get(), expected, "yaw {yaw}, pitch {pitch}");
+            }
+        }
     }
 
     #[test]
@@ -1015,7 +1089,7 @@ mod tests {
             fit: Fit::default(),
         };
         let view = |p: V3| p;
-        let faces = cosmetic_faces(&worn, &view);
+        let faces = cosmetic_faces(&worn, View::new(&view));
         assert!(!faces.is_empty());
         // Above the head (top at 32), toward the front (+z in the preview).
         for face in &faces {
@@ -1067,7 +1141,7 @@ mod tests {
                 )
             };
             out.extend(
-                cosmetic_faces(&worn, &view)
+                cosmetic_faces(&worn, View::new(&view))
                     .into_iter()
                     .map(|f| (f.corners, f.uv)),
             );

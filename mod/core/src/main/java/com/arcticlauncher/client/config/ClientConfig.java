@@ -29,6 +29,10 @@ public final class ClientConfig {
 	public String style = "arctic";
 	/** When the launcher's style choice was last applied (its timestamp). */
 	public long styleFromLauncher;
+	/** A captured panorama's folder shown behind the title screen ("" = the default title background). */
+	public String titlePanorama = "";
+	/** When the launcher's title panorama choice was last applied (its timestamp). */
+	public long titlePanoramaFromLauncher;
 	/** HUD widget id → placement. */
 	public Map<String, HudSlot> hud = new LinkedHashMap<String, HudSlot>();
 	/** Bumped whenever {@link #hud} is replaced or cleared (the HUD keeps its slots looked up until then). Not saved. */
@@ -50,6 +54,8 @@ public final class ClientConfig {
 	public boolean fullbrightSkipLight;
 	public boolean zoomEnabled = true;
 	public boolean freelookEnabled = true;
+	public static final int FREELOOK_TOGGLE = 1;
+	public int freelookMode; // Hold (0), Toggle (1)
 	/** Freelook only: mouse (and stick) movement up/down is reversed on the freelook camera. */
 	public boolean freelookInvertVertical;
 	/** Freelook only: mouse (and stick) movement left/right is reversed on the freelook camera. */
@@ -89,6 +95,11 @@ public final class ClientConfig {
 	/** Snaplook: hold the key to see yourself from the front (the player keeps looking where they were). */
 	public boolean snaplookEnabled;
 	public String snaplookKey = "key.keyboard.unknown";
+	public String snaplookBackKey = "key.keyboard.unknown";
+	public static final int SNAPLOOK_BACK = 1;
+	public static final int SNAPLOOK_TOGGLE = 1;
+	public int snaplookView; // Front (0), Back (1)
+	public int snaplookMode; // Hold (0), Toggle (1)
 	public String fullbrightKey = "key.keyboard.unknown";
 	/** Keys that switch a feature on and off, by the feature's id in the Mods list (unbound ones are left out). */
 	public Map<String, String> toggleKeys = new LinkedHashMap<String, String>();
@@ -131,6 +142,14 @@ public final class ClientConfig {
 	/** 1.7 item position: how flat items sit in the hand, in first and in third person (1.8.9). */
 	public boolean oldItemPosition;
 	public boolean oldThirdPerson;
+
+	/**
+	 * 1.7 Animations is on: any of its parts is. What has no switch of its own follows this: armor flashes
+	 * red with its wearer when hit, as in 1.7 (1.8 left armor out of the flash).
+	 */
+	public boolean oldAnimations() {
+		return oldBlockHit || oldUseSwing || oldBow || oldSneak || oldItemPosition || oldThirdPerson;
+	}
 	public boolean clearWeather;
 	/** Motion blur, and how strong (1 low to 4 max). */
 	public boolean motionBlur;
@@ -154,8 +173,8 @@ public final class ClientConfig {
 	public boolean modTileSizeChosen;
 	public static final int TILE_MEDIUM = 1;
 	public static final int TILE_BIG = 2;
-	/** Mods whose "new" mark has been dealt with (opened or switched). */
-	public java.util.List<String> seenMods = new java.util.ArrayList<String>();
+	/** Cleared "new" dots: "feature@version" per feature, "#new@version" for the New category (a new release shows them again). */
+	public java.util.List<String> seenNew = new java.util.ArrayList<String>();
 	/** A smiley button at the end of the chat line opens a box of symbols. */
 	public boolean emojiButton = true;
 	/** Your own name tag shows above your head in third person (the game leaves it out). */
@@ -246,8 +265,6 @@ public final class ClientConfig {
 	public boolean tabGlowSelf;
 	/** Playing with a game controller. */
 	public com.arcticlauncher.client.controller.Controller.Settings controller = new com.arcticlauncher.client.controller.Controller.Settings();
-	/** Ignore Mojang's server address blocklist when connecting or pinging. */
-	public volatile boolean ignoreMojangServerBlocklist = true;
 	/** SOCKS5 proxy for server connections and Arctic's web requests. */
 	public ProxyConfig proxy = new ProxyConfig();
 	/** When the launcher's proxy choice was last applied (its timestamp). */
@@ -255,12 +272,17 @@ public final class ClientConfig {
 	public CrosshairConfig crosshair = new CrosshairConfig();
 	/** Keys that send a message or command. */
 	public java.util.List<QuickMessage> quickMessages = new java.util.ArrayList<QuickMessage>();
+	/** Player menu: its key, while the crosshair is on another player, opens a wheel of things to do with them. */
+	public boolean playerMenu = true;
+	public String playerMenuKey = "key.mouse.middle";
+	/** Your own entries on the player menu (a name and a command). A config from before the menu gets the defaults; an emptied list stays empty. */
+	public java.util.List<PlayerAction> playerActions = com.arcticlauncher.client.feature.PlayerActions.defaults();
 	/** Say this when a minigame ends (Auto GG). */
 	public boolean autoGg;
 	public String autoGgMessage = "gg";
 	/** The last Quickplay command, for Play again. */
 	public String quickplayLast = "";
-	/** Auto Text: answers sent when a chat line contains a trigger. */
+	/** Auto Respond: answers sent when a chat line contains a trigger. */
 	public boolean autoReply;
 	/** Chat Mute: players whose lines never show, and words that hide a line (comma-separated). */
 	public String chatMuted = "";
@@ -400,7 +422,9 @@ public final class ClientConfig {
 	public boolean hideOtherPlayersPotionParticles;
 	/** Particle kinds switched off (bit per {@code ParticleKinds.LABELS} entry). */
 	public int particleOff;
-	/** Ctrl+K opens the command palette (mods, servers, friends). */
+	/** The search shortcut (see {@code SearchKey}): Ctrl+K unless rebound. */
+	public String searchKey = "ctrl+key.keyboard.k";
+	/** The search (command palette) for mods, servers, friends. */
 	public boolean commandPalette = true;
 	/** Saturation (the hidden part of hunger) drawn on the hunger bar. */
 	public boolean saturationBar;
@@ -553,6 +577,9 @@ public final class ClientConfig {
 	}
 
 	private void fillDefaults() {
+		if (titlePanorama == null) {
+			titlePanorama = "";
+		}
 		// A file from before the setting has no value (the field keeps 10); a hand-edited one may be nonsense.
 		durabilityPercent = com.arcticlauncher.client.feature.DurabilityWatch.clampPercent(durabilityPercent);
 		if (durabilityTypes == null) {
@@ -605,6 +632,12 @@ public final class ClientConfig {
 		if (snaplookKey == null) {
 			snaplookKey = "key.keyboard.unknown";
 		}
+		if (snaplookBackKey == null) {
+			snaplookBackKey = "key.keyboard.unknown";
+		}
+		snaplookView = snaplookView == SNAPLOOK_BACK ? SNAPLOOK_BACK : 0;
+		snaplookMode = snaplookMode == SNAPLOOK_TOGGLE ? SNAPLOOK_TOGGLE : 0;
+		freelookMode = freelookMode == FREELOOK_TOGGLE ? FREELOOK_TOGGLE : 0;
 		if (freelookKey == null) {
 			freelookKey = "key.keyboard.left.alt";
 		}
@@ -642,6 +675,17 @@ public final class ClientConfig {
 		}
 		if (quickMessages == null) {
 			quickMessages = new java.util.ArrayList<QuickMessage>();
+		}
+		if (playerActions == null) {
+			playerActions = com.arcticlauncher.client.feature.PlayerActions.defaults();
+		}
+		playerActions.removeIf(a -> a == null);
+		for (PlayerAction a : playerActions) {
+			a.label = a.label == null ? "" : a.label;
+			a.command = a.command == null ? "" : a.command;
+		}
+		if (playerMenuKey == null) {
+			playerMenuKey = "key.mouse.middle";
 		}
 		if (fullbrightKey == null) {
 			fullbrightKey = "key.keyboard.unknown";

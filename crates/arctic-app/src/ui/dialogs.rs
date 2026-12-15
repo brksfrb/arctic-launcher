@@ -17,6 +17,7 @@ use crate::{t, tf};
 const DIALOG_WIDTH: f32 = 420.0;
 
 enum Choice {
+    Arctic,
     Browser,
     Code,
     #[cfg(feature = "offline-accounts")]
@@ -45,6 +46,10 @@ impl ArcticApp {
                     #[cfg(feature = "offline-accounts")]
                     AddAccount::Offline { .. } => self.offline_view(ui),
                     AddAccount::Microsoft { .. } => self.microsoft_view(ui),
+                    AddAccount::Arctic(step) => {
+                        let step = step.clone();
+                        self.arctic_view(ui, step)
+                    }
                     AddAccount::Failed(e) => {
                         let e = e.clone();
                         ui.label(
@@ -80,7 +85,12 @@ impl ArcticApp {
                     AddAccount::Closed => {}
                 }
             });
-        if modal.should_close() {
+        if modal.should_close()
+            && !(matches!(self.add_account, AddAccount::Arctic(_)) && self.arctic.busy)
+        {
+            if matches!(self.add_account, AddAccount::Arctic(_)) {
+                self.arctic.clear_form();
+            }
             self.cancel_login();
             self.add_account = AddAccount::Closed;
         }
@@ -93,8 +103,33 @@ impl ArcticApp {
         } else {
             Some(t!("play.microsoft_sign_in_isnt_available_in_this"))
         };
+        // Signed in already: the tile adds another in-game name to the account.
+        let arctic = match &self.arctic.info {
+            Some(info) if cfg!(feature = "offline-accounts") => Some((
+                t!("accounts.add_name"),
+                tf!("accounts.signed_in_to", login = info.login),
+            )),
+            Some(_) => None,
+            None => Some((
+                t!("accounts.arctic_account"),
+                t!("accounts.arctic_account_tile").to_owned(),
+            )),
+        };
+        let arctic_desc = arctic.as_ref().map(|(_, d)| d.clone()).unwrap_or_default();
         #[cfg_attr(not(feature = "offline-accounts"), allow(unused_mut))]
-        let mut options = vec![
+        let mut options = Vec::new();
+        if let Some((title, _)) = arctic
+            && !self.arctic.busy
+        {
+            options.push((
+                Choice::Arctic,
+                Icon::Star,
+                title,
+                arctic_desc.as_str(),
+                None,
+            ));
+        }
+        options.extend([
             (
                 Choice::Browser,
                 Icon::External,
@@ -109,14 +144,14 @@ impl ArcticApp {
                 t!("play.enter_a_short_code_on_any_device"),
                 ms_note,
             ),
-        ];
+        ]);
         #[cfg(feature = "offline-accounts")]
-        {
+        if self.arctic.info.is_none() {
             options.push((
                 Choice::Offline,
                 Icon::User,
-                t!("play.offline"),
-                t!("play.singleplayer_and_offline_mode_servers"),
+                t!("accounts.play_as_a_guest"),
+                t!("accounts.guest_tile"),
                 None,
             ));
         }
@@ -131,6 +166,14 @@ impl ArcticApp {
                 false,
             ) {
                 match choice {
+                    Choice::Arctic => {
+                        self.arctic.error = None;
+                        self.add_account = AddAccount::Arctic(if self.arctic.info.is_some() {
+                            crate::ui::ArcticStep::Name
+                        } else {
+                            crate::ui::ArcticStep::SignIn
+                        });
+                    }
                     Choice::Browser => self.start_login(true),
                     Choice::Code => self.start_login(false),
                     #[cfg(feature = "offline-accounts")]
@@ -188,19 +231,39 @@ impl ArcticApp {
                 .inner;
             if valid
                 && (add.clicked() || enter)
-                && let Ok(account) = offline::create(&name)
+                && let Ok(account) = offline::guest(&name)
             {
                 self.add_account = AddAccount::Closed;
-                self.toasts.push(
-                    Kind::Success,
-                    tf!("play.added", username = account.username),
-                    "Offline account",
-                );
-                self.offer_profile_link(&account);
-                self.accounts.upsert(account);
-                self.save_accounts();
+                self.add_guest(account);
             }
         });
+    }
+
+    #[cfg(feature = "offline-accounts")]
+    pub(crate) fn add_guest(&mut self, account: arctic_core::auth::Account) {
+        if self.arctic.info.is_some() {
+            return;
+        }
+        if self.accounts.accounts.iter().any(|existing| {
+            !existing.is_microsoft() && existing.uuid == account.uuid && existing.arctic.is_some()
+        }) {
+            self.toasts.push(
+                Kind::Info,
+                tf!(
+                    "accounts.is_in_your_arctic_account_now",
+                    name = account.username
+                ),
+                "",
+            );
+            return;
+        }
+        self.toasts.push(
+            Kind::Success,
+            tf!("play.added", username = account.username),
+            t!("accounts.guest_no_cosmetics_or_friends"),
+        );
+        self.accounts.upsert(account);
+        self.save_accounts();
     }
 
     fn microsoft_view(&mut self, ui: &mut egui::Ui) {
@@ -270,6 +333,10 @@ impl ArcticApp {
             self.remove_confirm = None;
             return;
         };
+        if !self.arctic_can_remove(&account) {
+            self.remove_confirm = None;
+            return;
+        }
         let p = self.palette();
         let modal = Modal::new(Id::new("remove_account"))
             .frame(dialog_frame(p))
@@ -280,23 +347,38 @@ impl ArcticApp {
                         .size(20.0)
                         .strong(),
                 );
-                ui.label(RichText::new(t!("play.you_can_add_it_again_at_any_time")).color(p.muted));
+                // A name inside the Arctic account is removed from the account, not just this PC.
+                let note = if let Some(identity) = &account.arctic {
+                    self.arctic_removal_note(identity)
+                } else {
+                    t!("play.you_can_add_it_again_at_any_time")
+                };
+                ui.label(RichText::new(note).color(p.muted));
                 ui.add_space(12.0);
                 crate::widgets::row(ui, |ui| {
                     if crate::widgets::button(ui, p, None, t!("play.cancel"), false).clicked() {
                         self.remove_confirm = None;
                     }
-                    if widgets::button(ui, p, Some(Icon::Trash), t!("play.remove_2"), true)
+                    let ready = account.arctic.is_none() || !self.arctic_name_change_busy();
+                    if ui
+                        .add_enabled_ui(ready, |ui| {
+                            widgets::button(ui, p, Some(Icon::Trash), t!("play.remove_2"), true)
+                        })
+                        .inner
                         .clicked()
                     {
-                        self.accounts.remove(&id);
-                        self.save_accounts();
                         self.remove_confirm = None;
-                        self.toasts.push(
-                            Kind::Info,
-                            tf!("play.removed", username = account.username),
-                            "",
-                        );
+                        if let Some(identity) = account.arctic.clone() {
+                            self.arctic_remove_identity(identity);
+                        } else {
+                            self.accounts.remove(&id);
+                            self.save_accounts();
+                            self.toasts.push(
+                                Kind::Info,
+                                tf!("play.removed", username = account.username),
+                                "",
+                            );
+                        }
                     }
                 });
             });

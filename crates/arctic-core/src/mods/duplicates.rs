@@ -83,6 +83,13 @@ fn scan(mods_dir: &Path) -> Vec<Jar> {
     jars
 }
 
+/// The version a jar declares for its first mod, if it declares one.
+pub(super) fn jar_version(path: &Path) -> Option<String> {
+    read_meta(path)
+        .map(|m| m.version)
+        .filter(|v| !v.is_empty() && !v.contains("${"))
+}
+
 fn read_meta(path: &Path) -> Option<Meta> {
     let mut zip = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
     let mut read = |name: &str| {

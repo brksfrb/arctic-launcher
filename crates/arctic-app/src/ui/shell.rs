@@ -6,6 +6,7 @@ use eframe::egui::{self, RichText};
 use crate::app::{ArcticApp, Tab, UpdateState};
 use crate::art::scenery;
 use crate::motion::{TAB_TRANSITION, eased, format_bytes};
+use crate::panorama_gl;
 use crate::theme;
 use crate::toasts::ToastAction;
 use crate::widgets;
@@ -24,7 +25,25 @@ impl ArcticApp {
         let backdrop = ctx.layer_painter(egui::LayerId::background());
         let mut painted = false;
         use arctic_core::settings::Backdrop;
-        let custom = (self.settings.backdrop == Backdrop::Custom)
+        let animated = self.animated();
+        let backdrop_time = self.backdrop_clock.seconds;
+        if let Some(source) = panorama_gl::Source::background(&self.settings) {
+            let rect = ctx.content_rect();
+            let spin = if animated {
+                crate::panorama_gl::spin_at(backdrop_time, arctic_panorama::VANILLA_DPS)
+            } else {
+                0.0
+            };
+            backdrop.rect_filled(rect, 0.0, p.bg);
+            painted = true;
+            if panorama_gl::paint_background(&ctx, &backdrop, rect, source, spin) {
+                crate::art::world::dim(&backdrop, rect, p.bg);
+                if animated {
+                    self.backdrop_clock.request_frame(&ctx);
+                }
+            }
+        }
+        let custom = (self.settings.backdrop == Backdrop::Custom && !painted)
             .then(|| self.settings.custom_backdrop.clone())
             .flatten();
         if self.settings.backdrop == Backdrop::Picture || custom.is_some() {
@@ -42,15 +61,20 @@ impl ArcticApp {
                 painted = true;
             }
         }
-        // No picture yet (a new player): the painted arctic night.
         if !painted {
-            scenery::paint(
-                &backdrop,
-                ctx.content_rect(),
-                &p.scene,
-                now as f32,
-                self.animated(),
-            );
+            let rect = ctx.content_rect();
+            match self.settings.backdrop {
+                Backdrop::Solid | Backdrop::Panorama | Backdrop::Aurora => {
+                    backdrop.rect_filled(rect, 0.0, p.bg);
+                }
+                mode => {
+                    let animated = animated && mode != Backdrop::Static;
+                    scenery::paint(&backdrop, rect, &p.scene, backdrop_time as f32, animated);
+                    if animated {
+                        self.backdrop_clock.request_frame(&ctx);
+                    }
+                }
+            }
         }
 
         // Glass: the backdrop, blurred, behind every card and the sidebar (found once laid out).
@@ -141,6 +165,7 @@ impl ArcticApp {
 
         self.onboarding_dialog(&ctx);
         self.add_account_dialog(&ctx);
+        self.arctic_manage_dialog(&ctx);
         self.remove_account_dialog(&ctx);
         self.performance_off_dialog(&ctx);
         self.gallery_name_dialog(&ctx);
@@ -167,6 +192,8 @@ impl ArcticApp {
             crate::glass::note_panes(&ctx, &[p.card_fill, p.nav_fill]);
         }
         self.friends_tick(now, self.tab == Tab::Together);
+        self.arctic_tick(now, &ctx);
+        self.skin_access_tick(&ctx);
         self.chat_tick(now, self.tab == Tab::Together);
         if let Some(action) = self.toasts.show(&ctx, p) {
             match action {

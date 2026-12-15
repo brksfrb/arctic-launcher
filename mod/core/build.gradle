@@ -9,10 +9,16 @@ repositories {
 dependencies {
 	// Every Minecraft version ships Gson; 2.2.4 is the oldest (1.8.9).
 	compileOnly 'com.google.code.gson:gson:2.2.4'
+	compileOnly 'org.apache.logging.log4j:log4j-core:2.0-beta9'
+	compileOnly 'org.apache.logging.log4j:log4j-api:2.0-beta9'
 	compileOnly 'com.google.guava:guava:17.0'
 	// The proxy's SOCKS5 handler; 4.0.23 is what 1.8.9 ships (every later version has 4.0 or 4.1).
 	compileOnly 'io.netty:netty-all:4.0.23.Final'
+	// The Windows Caps Lock hook uses the JNA already on the game's classpath.
+	compileOnly 'net.java.dev.jna:jna:3.4.0'
 	testImplementation 'io.netty:netty-all:4.0.23.Final'
+	testImplementation 'org.apache.logging.log4j:log4j-core:2.0-beta9'
+	testImplementation 'org.apache.logging.log4j:log4j-api:2.0-beta9'
 	testImplementation 'com.google.code.gson:gson:2.2.4'
 	testImplementation 'com.google.guava:guava:17.0'
 	testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
@@ -21,6 +27,10 @@ dependencies {
 
 // The core runs on every supported Minecraft, down to 1.8.9 on Java 8.
 tasks.withType(JavaCompile).configureEach {
+	// Always compile everything. An incremental compile takes classes it did not recompile from their
+	// class files, and javac then names an anonymous subclass's constructor parameters arg0, arg1 where a
+	// full compile copies the parent's names: the same sources gave different jars (the pack check).
+	it.options.incremental = false
 	options.release = 8
 	options.encoding = 'UTF-8'
 	options.compilerArgs += ['-Xlint:-options']

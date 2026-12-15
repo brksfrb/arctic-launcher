@@ -557,7 +557,7 @@ pub fn delete_trashed(dirs: &DataDirs, dir: &Path) -> Result<()> {
     std::fs::remove_dir_all(dir).map_err(|e| Error::io(dir, e))
 }
 
-fn unique_id(dirs: &DataDirs, name: &str) -> String {
+pub(crate) fn unique_id(dirs: &DataDirs, name: &str) -> String {
     let slug = name
         .to_lowercase()
         .chars()

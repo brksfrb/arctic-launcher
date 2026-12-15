@@ -99,6 +99,18 @@ def preprocessSource = { String text, String name ->
  * sources use today's names and older builds get the old ones.
  */
 def renames = [
+		// 26.4 separates GUI pipelines from the underlying GPU pipelines.
+		['MC >= 26.4', 'com.mojang.renderpearl.api.pipeline.RenderPipeline', 'net.minecraft.client.gui.GuiPipeline'],
+		['MC >= 26.4', 'RenderPipeline', 'GuiPipeline'],
+		['MC >= 26.4', 'net.minecraft.client.renderer.RenderPipelines', 'net.minecraft.client.gui.GuiPipeline'],
+		['MC >= 26.4', 'RenderPipelines.GUI_TEXTURED', 'GuiPipeline.TEXTURED'],
+		['MC >= 26.4', 'RenderPipelines.GUI', 'GuiPipeline.DEFAULT'],
+		['MC >= 26.4', 'net.minecraft.client.renderer.texture.DynamicTexture', 'com.arcticlauncher.mod.ClientTexture'],
+		['MC >= 26.4', 'DynamicTexture', 'ClientTexture'],
+		['MC >= 26.4', 'AbstractTexture', 'TextureHandle'],
+		['MC >= 26.4', 'isHoveredOrFocused', 'isHighlighted'],
+		['MC >= 26.4', 'net.minecraft.commands.SharedSuggestionProvider', 'net.minecraft.commands.suggestions.SuggestionContext'],
+		['MC >= 26.4', 'SharedSuggestionProvider', 'SuggestionContext'],
 		['MC < 26.1', 'GuiGraphicsExtractor', 'GuiGraphics'],
 		['MC < 26.1', 'extractRenderState', 'render'],
 		['MC < 26.1', 'extractLines', 'renderLines'],
@@ -307,6 +319,7 @@ processResources {
 			fogHook: atLeast('1.13') && !atLeast('1.21.5'),
 			fogBuffer: atLeast('1.21.5'),
 			recipeBookPeek: atLeast('1.21.6'),
+			recipeBookScreen: atLeast('1.21.2'),
 			chunkOwn13: atLeast('1.13') && !atLeast('1.14'),
 			// Light Overlay draws through 1.21.11's debug-quad pipeline (the render API changes from 26.1).
 			lightOverlay: atLeast('1.21.11') && !atLeast('26.1'),
@@ -423,12 +436,18 @@ processResources {
 			playerInfoRace: atLeast('1.21.9'),
 			// Controls' category sort order is a plain map before 1.21.9; Arctic's own category must be added to it.
 			keyCategoryAccess: !atLeast('1.21.9'),
+			// Panorama capture: the fog's sunset tint follows the look direction until 1.21.11 (see PanoramaFogMixin);
+			// the game renderer's panoramic mode and the window size need accessors before 1.17.
+			panoramaFog: !atLeast('1.21.6'),
+			panoramaFogEnvironment: atLeast('1.21.6') && !atLeast('1.21.11'),
+			panoramaAccess: !atLeast('1.17'),
 			// Toast slots were tracked from 1.19.
 			toastSlots: atLeast('1.19'),
 			// HUD widgets hand in last frame's GUI pieces again (26.1's GUI states).
 			guiReplay: atLeast('26.1'),
 			// Before 1.21.2 the hotbar wraps inside Inventory.swapPaint. After that, MouseHandler.onScroll does.
 			inventoryHotbarScroll: !atLeast('1.21.2'),
+			sdlInput: atLeast('26.3'),
 			cosmeticGlowPipeline: atLeast('1.21.11') && !atLeast('26.1'),
 	]
 	inputs.properties props

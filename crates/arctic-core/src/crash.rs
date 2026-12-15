@@ -2,7 +2,12 @@
 //! game log and crash report: missing or wrong-version mods, broken mixins,
 //! the wrong Java, running out of memory, graphics drivers.
 
-use std::{borrow::Cow, path::Path, sync::OnceLock, time::SystemTime};
+use std::{
+    borrow::Cow,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+    time::SystemTime,
+};
 
 use regex::Regex;
 use sha2::{Digest, Sha256};
@@ -147,10 +152,14 @@ struct Rule {
     explain: fn(&regex::Captures, &str) -> Diagnosis,
 }
 
+pub const COOKIE_REQUEST_TITLE: &str = "The server runs a different Minecraft version";
+pub const COOKIE_REQUEST_DETAIL: &str = "The server sent a packet this Minecraft version can't read (cookie_request), which usually means it runs a different version. Pick the server's Minecraft version in the launcher and join again.";
+
 const OUT_OF_MEMORY: &str = r"java\.lang\.OutOfMemoryError";
 const LINKAGE_ERROR: &str = r"java\.lang\.(NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|ClassNotFoundException|AbstractMethodError)";
 
-/// Checked in order: the most specific causes first.
+/// Checked in order: the most specific causes first. `collect` and `fabric_missing_dependencies` rely on
+/// the missing-dependency rule being the first.
 const RULES: &[Rule] = &[
     Rule {
         // Fabric: "- Mod 'Sodium Extra' (sodium-extra) 0.5 requires any version of fabric-api, which is missing!"
@@ -167,6 +176,12 @@ const RULES: &[Rule] = &[
                 missing,
             )
         },
+    },
+    Rule {
+        // A 1.20.5+ client reads a server login packet it has no decoder for: the server runs another version.
+        // "io.netty.handler.codec.DecoderException: Failed to decode packet 'clientbound/minecraft:cookie_request'"
+        pattern: r"Failed to decode packet 'clientbound/minecraft:cookie_request'",
+        explain: |_, _| Diagnosis::new(COOKIE_REQUEST_TITLE, COOKIE_REQUEST_DETAIL, Vec::new()),
     },
     Rule {
         // JVM entry points: this fails before the loader can report an uncaught exception.
@@ -392,6 +407,14 @@ const RULES: &[Rule] = &[
                 "Two files provide the same mod (often an old and a new version). Keep only the newest one.",
                 Vec::new(),
             )
+        },
+    },
+    Rule {
+        // One of Arctic's own mixins missed a required injection: name it, ahead of the missing
+        // class that follows from it ("A mod is for a different version").
+        pattern: crate::crash_conflicts::ARCTIC_INJECTION_FAILURE,
+        explain: |_, text| {
+            crate::crash_conflicts::diagnose_arctic_injection(text).unwrap_or_else(Diagnosis::none)
         },
     },
     Rule {
@@ -1171,8 +1194,25 @@ fn reported_exit_code(text: &str) -> Option<i32> {
 }
 
 fn has_exit_caller(text: &str) -> bool {
+    exit_caller(text).is_some()
+}
+
+/// The first non-JDK frame that called `System.exit`/`Runtime.halt`, as the agent recorded it.
+fn exit_caller(text: &str) -> Option<&str> {
     text.lines()
-        .any(|l| l.starts_with("[Arctic diagnostics] exit caller "))
+        .rev()
+        .find_map(|l| l.strip_prefix("[Arctic diagnostics] exit caller "))
+        .map(str::trim)
+        .filter(|frame| !frame.is_empty())
+}
+
+/// "pid N (launch ID)" of a game still running on the same folder when this one started.
+fn other_instance(text: &str) -> Option<&str> {
+    let line = text.lines().rev().find(|l| l.starts_with(LAUNCH_LINE))?;
+    let who = line
+        .split_once("other game instance on this directory: ")?
+        .1;
+    (who.starts_with("pid ")).then_some(who.trim())
 }
 
 fn field<'a>(text: &'a str, line_start: &str, key: &str) -> Option<&'a str> {
@@ -1200,14 +1240,17 @@ pub fn exit_signals_summary(text: &str) -> Option<String> {
         out.push_str(&format!("  game pid {pid}, launch id {launch}\n"));
     }
     out.push_str(&format!("  shutdown hook: {}\n", hook.describe()));
-    out.push_str(&format!(
-        "  exit trace (System.exit/Runtime.halt caller): {}\n",
-        if has_exit_caller(text) {
-            "recorded"
-        } else {
-            "none recorded"
-        }
-    ));
+    match exit_caller(text) {
+        Some(frame) => out.push_str(&format!(
+            "  exit trace (System.exit/Runtime.halt caller): {frame}\n"
+        )),
+        None => out.push_str("  exit trace (System.exit/Runtime.halt caller): none recorded\n"),
+    }
+    if let Some(other) = other_instance(text) {
+        out.push_str(&format!(
+            "  another game was running on this game folder at launch: {other}\n"
+        ));
+    }
     Some(out)
 }
 
@@ -1234,10 +1277,7 @@ pub fn unexplained_exit(text: &str, code: i32) -> Option<Diagnosis> {
     {
         detail.push_str(" It ended before the game window opened.");
     }
-    if let Some(other) = text.lines().rev().find(|l| {
-        l.starts_with(LAUNCH_LINE) && l.contains("other game instance on this directory: pid ")
-    }) {
-        let who = other.split_once("directory: ").map_or("", |(_, w)| w);
+    if let Some(who) = other_instance(text) {
         detail.push_str(&format!(
             " Another game was still running on the same game folder when this one started ({who}); closing one launch can end the other's files or session, so check that only one copy was open."
         ));
@@ -1937,6 +1977,12 @@ fn native_library_owner<'a>(
         }
     }
 
+    java_frame_owner(report, inventory)
+}
+
+/// The mod whose package holds the first Java frame of an hs_err report.
+fn java_frame_owner<'a>(report: &str, inventory: &'a str) -> Option<&'a str> {
+    let mods = || inventory.lines().filter_map(|line| line.split_once(' '));
     // The first Java frame is the Java side of the native call. Later frames can
     // belong to callers in other mods.
     let frame = report
@@ -2043,6 +2089,37 @@ fn native_library_diagnosis(text: &str, report: &str, fatal: &str) -> Option<Dia
     ))
 }
 
+/// The crash is inside the Java runtime itself (`jvm.dll`, `libjvm.so`). The Java frames name only
+/// what was running at the time, so a mod found there is mentioned but never blamed.
+fn jvm_frame_diagnosis(text: &str, report: &str, fatal: &str) -> Option<Diagnosis> {
+    let signal = fatal.strip_prefix("# ")?.split_whitespace().next()?;
+    if !signal.starts_with("SIG") && !signal.starts_with("EXCEPTION_") {
+        return None;
+    }
+    let frame = crate::stability::problematic_frame(report)?;
+    let (_, rest) = frame.split_once('[')?;
+    let (frame_path, _) = rest.split_once(']')?;
+    let frame_path = frame_path.rsplit_once("+0x").map_or(frame_path, |(p, _)| p);
+    let library = frame_path.replace('\\', "/").rsplit('/').next()?.to_owned();
+    if !matches!(
+        library.to_ascii_lowercase().as_str(),
+        "libjvm.so" | "libjvm.dylib" | "libjvm.a" | "jvm.dll"
+    ) {
+        return None;
+    }
+    let inventory = compact_mod_inventory(text, text);
+    let running = java_frame_owner(report, &inventory).map_or_else(String::new, |id| {
+        format!(" It was running {id}'s code at the time, which does not make {id} the cause.")
+    });
+    Some(Diagnosis::new(
+        format!("The Java runtime crashed ({library})"),
+        format!(
+            "The game stopped with {signal} inside {library}, the Java runtime itself.{running} Try the Java runtime Arctic recommends for this Minecraft version, update your graphics driver, and turn off overlays. If it keeps happening, test your RAM."
+        ),
+        Vec::new(),
+    ))
+}
+
 pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     let (report, fatal) = java_fatal_error(text)?;
     let compiler_thread = report.lines().any(|line| {
@@ -2074,6 +2151,8 @@ pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         )
     } else if let Some(native) = native_library_diagnosis(text, report, fatal) {
         native
+    } else if let Some(jvm) = jvm_frame_diagnosis(text, report, fatal) {
+        jvm
     } else {
         diagnose_log_rules(report, None, None).map_or_else(
             || {
@@ -2567,11 +2646,16 @@ fn diagnose_log_rules(
             {
                 continue;
             }
-            if matches!(
+            // A WARN line, or a mixin target probe, never proves a mod failed.
+            if (matches!(
                 rule.pattern,
-                crate::crash_conflicts::FABRIC_MIXIN_APPLY_FAILURE
+                crate::crash_conflicts::ARCTIC_INJECTION_FAILURE
+                    | crate::crash_conflicts::FABRIC_MIXIN_APPLY_FAILURE
                     | crate::crash_conflicts::MIXIN_APPLY_FAILURE
-            ) && crate::crash_conflicts::mixin_warning(line)
+                    | crate::crash_conflicts::MIXIN_CONFIG_PATTERN
+                    | crate::crash_conflicts::EXPLICIT_MIXIN_FAILURE_PATTERN
+            ) || rule.pattern.starts_with("MixinTransformerError"))
+                && crate::crash_conflicts::mixin_warning(line)
             {
                 continue;
             }
@@ -2596,6 +2680,15 @@ fn diagnose_log_rules(
                 (rule.explain)(&c, context)
             };
             if !diagnosis.title.is_empty() {
+                // Arctic's rule goes by the last failure in the log, not by its first match.
+                if rule.pattern == crate::crash_conflicts::ARCTIC_INJECTION_FAILURE {
+                    let used = if diagnosis.title.starts_with("Arctic mixin ") {
+                        crate::crash_conflicts::arctic_injection_line(text)
+                    } else {
+                        crate::crash_conflicts::mixin_failure_line(text)
+                    };
+                    return Some((diagnosis, head_of(used.unwrap_or(line), 2048).to_owned()));
+                }
                 // The mixin rules select the actual failure, which can differ from their first match.
                 if matches!(
                     rule.pattern,
@@ -2632,6 +2725,57 @@ pub(crate) fn runtime_native_error(line: &str) -> Option<regex::Match<'_>> {
     library.captures(line)?.name("runtime")
 }
 
+/// The launch's own lines about the Java it ran: the executable (the named copy or the
+/// runtime's own) and its build identity. Nothing else of the command line (it has the token).
+fn java_runtime_lines(log: &str) -> String {
+    log.lines()
+        .filter(|line| {
+            line.contains("[Arctic diagnostics] runtime release:")
+                || (line.contains("[Arctic diagnostics] cwd=") && line.contains("Java executable="))
+        })
+        .take(4)
+        .map(|line| head_of(line.trim(), 2048))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Title of the diagnosis for a runtime whose files are of two Java builds.
+pub const RUNTIME_MIXED_TITLE: &str =
+    "Java runtime is damaged (mixed versions), Arctic will reinstall it";
+
+/// A JDK's own native method that could not be linked, or the JIT saying a core method has no
+/// intrinsic: both mean the JVM library and the class library are of different Java builds.
+/// Native methods of mods, LWJGL, shaderc and so on are other classes, and errors about a library
+/// file (see [`runtime_native_error`]) are handled apart.
+pub(crate) fn runtime_mixed_error(line: &str) -> bool {
+    if line.contains("is annotated with @IntrinsicCandidate, but no compiler intrinsic is defined")
+    {
+        return true;
+    }
+    if !line.contains("UnsatisfiedLinkError") {
+        return false;
+    }
+    static METHOD: OnceLock<Regex> = OnceLock::new();
+    METHOD
+        .get_or_init(|| {
+            // UnsatisfiedLinkError: 'java.lang.Object java.lang.ref.Reference.get0()'
+            Regex::new(
+                r"UnsatisfiedLinkError:\s*'[\w.$\[\]]+\s+(?:java|javax|jdk|sun)\.[\w.$]+\.[\w$<>]+\([^)']*\)'",
+            )
+            .unwrap()
+        })
+        .is_match(line)
+}
+
+/// Arctic's launch line says whether the runtime was one it manages ("managed=true"; otherwise
+/// the player's own Java, which Arctic can't reinstall). A log without the line (an older one)
+/// or with "managed=false" is not taken as managed.
+fn runtime_managed(text: &str) -> bool {
+    text.lines()
+        .filter(|line| line.contains("[Arctic diagnostics] runtime release:"))
+        .any(|line| line.contains("managed=true"))
+}
+
 pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     if let Some(line) = text.lines().find(|line| {
         [
@@ -2650,6 +2794,18 @@ pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             Diagnosis::new(
                 "Java couldn't open the game folder",
                 "If your Arctic data folder is under /run/user/<uid>/doc/, it uses a temporary document portal. Move it to a regular folder in Settings → Storage.",
+                Vec::new(),
+            ),
+            head_of(line.trim(), 2048).to_owned(),
+        ));
+    }
+    if runtime_managed(text)
+        && let Some(line) = text.lines().find(|line| runtime_mixed_error(line))
+    {
+        return Some((
+            Diagnosis::new(
+                RUNTIME_MIXED_TITLE,
+                "Java's own files are of two different builds. Arctic reinstalls the runtime and rebuilds its copy the next time you play: press Play again.",
                 Vec::new(),
             ),
             head_of(line.trim(), 2048).to_owned(),
@@ -2756,11 +2912,42 @@ fn sodium_driver_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     ))
 }
 
+const FREEZE_SECTION: &str = "---- logs/arctic-freezes/";
+
+fn freeze_snapshots(text: &str) -> (Option<&str>, Option<&str>) {
+    let mut render = None;
+    let mut server = None;
+    let mut remaining = text;
+    while let Some((before, section)) = remaining.rsplit_once(FREEZE_SECTION) {
+        remaining = before;
+        let snapshot = section.split("\n---- ").next().unwrap_or(section);
+        if snapshot
+            .lines()
+            .next()
+            .is_some_and(|header| header.ends_with("-server.txt ----"))
+            || snapshot
+                .lines()
+                .any(|line| line.starts_with("server evidence: "))
+        {
+            server.get_or_insert(snapshot);
+        } else {
+            render.get_or_insert(snapshot);
+        }
+        if render.is_some() && server.is_some() {
+            break;
+        }
+    }
+    (render, server)
+}
+
 pub(crate) fn latest_freeze_snapshot(text: &str) -> &str {
-    text.rsplit_once("---- logs/arctic-freezes/")
-        .map_or(text, |(_, snapshot)| {
-            snapshot.split("\n---- ").next().unwrap_or(snapshot)
-        })
+    let (render, server) = freeze_snapshots(text);
+    if render.is_none() && server.is_some() && render_freeze_evidence(text, None) {
+        return text
+            .split_once(FREEZE_SECTION)
+            .map_or(text, |(before, _)| before);
+    }
+    render.or(server).unwrap_or(text)
 }
 
 pub(crate) fn freeze_hot_frames(snapshot: &str) -> impl Iterator<Item = (u8, &str, &str)> {
@@ -2812,6 +2999,13 @@ fn freeze_group_frame<'a>(text: &'a str, snapshot: &'a str) -> Option<&'a str> {
             .split_once(", mostly in ")
             .map(|(_, frame)| frame)
     });
+    if let Some((_, stacks)) = snapshot.split_once("== Server and client threads ==\n") {
+        return stacks
+            .lines()
+            .skip(1)
+            .map_while(|line| line.trim_start().strip_prefix("at "))
+            .find_map(freeze_frame);
+    }
     let hot = freeze_hot_frames(snapshot).map(|(_, frame, _)| frame);
     let stack = snapshot
         .split_once("== Distinct client-thread stacks")
@@ -3208,6 +3402,21 @@ fn graphics_driver_hang_detail(text: &str) -> String {
     detail
 }
 
+const SERVER_STALL_TITLE: &str = "Minecraft's integrated server stalled";
+
+fn jvm_stall_diagnosis(snapshot: &str, text: &str, summary: &str) -> Option<(Diagnosis, String)> {
+    crate::jvm_stall::classify(snapshot, text).map(|evidence| {
+        (
+            Diagnosis::new(
+                crate::jvm_stall::TITLE,
+                crate::jvm_stall::DETAIL,
+                Vec::new(),
+            ),
+            format!("{summary}\n{evidence}"),
+        )
+    })
+}
+
 fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis, String)> {
     let text = tail_of(full_text, MAX_TEXT);
     if !freeze_evidence(text)
@@ -3237,6 +3446,28 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
             })
         })
         .unwrap_or("The run contains an unrecovered watchdog freeze.");
+    let (render, server) = freeze_snapshots(text);
+    if !render_freeze_evidence(text, render)
+        && let Some(evidence) = server_stall_evidence(text, server)
+    {
+        let jvm_stall = match server {
+            Some(snapshot) if unfinished_freeze(snapshot) => {
+                jvm_stall_diagnosis(snapshot, text, summary)
+            }
+            None => jvm_stall_diagnosis(text, text, summary),
+            _ => None,
+        };
+        return jvm_stall.or_else(|| {
+            Some((
+                Diagnosis::new(
+                    SERVER_STALL_TITLE,
+                    "The run recorded a long server tick or a server watchdog warning before the game stopped.",
+                    Vec::new(),
+                ),
+                head_of(evidence, 1024).to_owned(),
+            ))
+        });
+    }
     let snapshot = latest_freeze_snapshot(text);
     if let Some(frame) = jei_recipe_loading_frame(text, snapshot) {
         return Some((
@@ -3276,6 +3507,10 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
             ),
             matched,
         ));
+    }
+    // Every thread was stopped together: the client thread's stack says nothing about the cause.
+    if let Some(diagnosis) = jvm_stall_diagnosis(snapshot, text, summary) {
+        return Some(diagnosis);
     }
     let short_menu_freeze = snapshot.contains("not in a world (menu/loading)")
         || snapshot.contains("no world (menu/loading screen)");
@@ -3386,10 +3621,22 @@ pub struct ReportRun<'a> {
     pub diagnostics: Option<&'a ExitDiagnostics>,
     /// The instance's enabled mod files, one per line (see `instance_mod_files`).
     pub mods: Option<&'a str>,
+    /// Recent mod file changes, one per line (see `mods::history::report_lines`).
+    pub mod_updates: Option<&'a str>,
 }
 
 /// Lines of the game log's end that are sent.
 const REPORT_LOG_LINES: usize = 150;
+const FIRST_ERROR_HEADER: &str = "---- first error ----";
+const DIAGNOSIS_HEADER: &str = "---- diagnosis ----";
+const PREVIOUS_SUMMARY_HEADER: &str = "---- previous report summary ----";
+
+fn is_report_summary(line: &str) -> bool {
+    matches!(
+        line.trim_end(),
+        FIRST_ERROR_HEADER | PREVIOUS_SUMMARY_HEADER | DIAGNOSIS_HEADER
+    )
+}
 /// Leave room under the server's 48 KB cap.
 const REPORT_BYTES: usize = 47 * 1024;
 const REPORT_LOG_BYTES: usize = 8 * 1024;
@@ -3510,20 +3757,24 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
         .get_or_init(|| Regex::new(r"(?:[\w$]+\.)*[\w$]*(?:Exception|Error)(?::|\s*$)").unwrap());
     let select = |text: &'a str, report: bool| {
         let mut warning = false;
+        let mut at_tail_start = true;
         let mut lines = text.lines();
         while let Some(line) = lines.next() {
-            if exception_record_boundary(line) {
+            if !report && exception_record_boundary(line) {
+                at_tail_start = line.starts_with("---- logs/") && line.ends_with(" ----");
                 warning = line.contains("/WARN]")
                     || line.contains("/INFO]")
-                    || background_auth_record(
+                    || handled_log_record(
                         line,
                         lines.clone().take_while(|l| !exception_record_boundary(l)),
                     );
             }
             // A log tail may start inside the background request's stack trace.
-            if !warning
+            if !report
+                && at_tail_start
+                && !warning
                 && matches!(
-                    line.trim_start().trim_start_matches("Caused by: "),
+                    line.trim_start(),
                     "com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401"
                         | "com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401"
                 )
@@ -3531,14 +3782,15 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
                     .clone()
                     .take_while(|line| !exception_record_boundary(line))
                     .any(|line| {
-                        (line.contains("status=401,") && line.contains("path=/player/attributes,"))
+                        player_attributes_401(line)
                             || (line.trim_start().starts_with("at ")
                                 && line.contains(".YggdrasilUserApiService.fetchProperties("))
                     })
             {
                 warning = true;
             }
-            if !warning
+            if !report
+                && !warning
                 && line
                     .trim_start()
                     .starts_with("com.mojang.realmsclient.exception.RealmsServiceException: ")
@@ -3553,7 +3805,23 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
             {
                 warning = true;
             }
-            if services_key_failure(line) {
+            if !report && services_key_failure(line) {
+                warning = true;
+            }
+            // A log tail may also start inside a recipe reload error.
+            if !report
+                && at_tail_start
+                && unknown_recipe_item(line)
+                && lines
+                    .clone()
+                    .take_while(|l| !exception_record_boundary(l))
+                    .any(|l| {
+                        l.trim_start().starts_with("at ")
+                            && (l.contains(".RecipeManager.")
+                                || l.contains(".RecipeManager(")
+                                || l.contains("net.minecraft.class_1863."))
+                    })
+            {
                 warning = true;
             }
             if warning || line.contains("pack.mcmeta") || line.contains("pack metadata") {
@@ -3621,7 +3889,24 @@ impl Report {
     ) -> Self {
         let java = run.java;
         let own = Own::this_pc();
-        let all = lines.join("\n");
+        let raw_log = lines.join("\n");
+        // Imported reports carry earlier summaries alongside the original evidence.
+        let all = if raw_log.lines().any(is_report_summary) {
+            let mut in_summary = false;
+            Cow::Owned(
+                raw_log
+                    .split_inclusive('\n')
+                    .filter(|line| {
+                        if line.starts_with("---- ") {
+                            in_summary = is_report_summary(line);
+                        }
+                        !in_summary
+                    })
+                    .collect::<String>(),
+            )
+        } else {
+            Cow::Borrowed(raw_log.as_str())
+        };
         // Reserve the resolved mod inventory and agent failure context before trimming verbose
         // logs/reports. Fabric's mod list often starts beyond the old 16 KB report prefix.
         let mods = compact_mod_inventory(&all, crash_report.unwrap_or(""));
@@ -3656,6 +3941,7 @@ impl Report {
         } else {
             None
         };
+        let is_watchdog = watchdog.is_some();
         let diagnosis = crash.or(watchdog);
         let failed_save = title == SAVE_FAILED_TITLE
             || diagnosis
@@ -3692,6 +3978,12 @@ impl Report {
             Some(error)
         } else if let Some((_, matched)) = wrong_java {
             Some(matched.as_str())
+        } else if is_watchdog {
+            diagnosis
+                .as_ref()
+                .filter(|(d, _)| d.title == SERVER_STALL_TITLE)
+                .map(|(_, matched)| matched.as_str())
+                .or(java_error)
         } else if java_error.is_some_and(secondary_mod_failure)
             || crash_exception(&diagnosis_text).is_some_and(secondary_stack)
         {
@@ -3701,13 +3993,13 @@ impl Report {
         };
         if let Some(error) = error {
             priority.push_str(&format!(
-                "\n---- first error ----\n{}\n",
+                "\n{FIRST_ERROR_HEADER}\n{}\n",
                 scrub(head_of(error, 2048), &own)
             ));
         }
         if let Some((diagnosis, matched)) = &diagnosis {
             priority.push_str(&format!(
-                "\n---- diagnosis ----\n{}\nmatched: {}\n",
+                "\n{DIAGNOSIS_HEADER}\n{}\nmatched: {}\n",
                 diagnosis.title,
                 scrub(matched, &own)
             ));
@@ -3719,6 +4011,12 @@ impl Report {
                 priority.push_str(&scrub(head_of(&diagnosis.detail, 2048), &own));
                 priority.push('\n');
             }
+        }
+        let runtime_lines = java_runtime_lines(&all);
+        if !runtime_lines.is_empty() {
+            priority.push_str("\n---- Java runtime ----\n");
+            priority.push_str(&scrub(&runtime_lines, &own));
+            priority.push('\n');
         }
         #[cfg(windows)]
         {
@@ -3758,8 +4056,16 @@ impl Report {
         if let Some(files) = run.mods.filter(|files| !files.is_empty()) {
             priority.push_str(&inventory_section(
                 "instance mods",
-                "file names",
+                "file name | mod version, when known",
                 files,
+                INSTANCE_MODS_BYTES,
+            ));
+        }
+        if let Some(updates) = run.mod_updates.filter(|u| !u.is_empty()) {
+            priority.push_str(&inventory_section(
+                "recent mod updates",
+                "unix time | mod | old version (file) -> new version (file)",
+                updates,
                 INSTANCE_MODS_BYTES,
             ));
         }
@@ -3776,10 +4082,19 @@ impl Report {
         let ram_free_mb = crate::system::free_memory_mb();
         priority.push_str(&memory_section(ram_total_mb, ram_free_mb));
 
+        let skip = lines.len().saturating_sub(REPORT_LOG_LINES);
+        let tail = lines[skip..].join("\n");
+        // The launcher attaches up to two bounded snapshots before the hang summary.
+        let mut freeze_headers = tail.rmatch_indices(FREEZE_SECTION);
+        let freeze_bytes = freeze_headers.next().map_or(0, |(last, _)| {
+            let start = freeze_headers.next().map_or(last, |(start, _)| start);
+            (tail.len() - start).min(REPORT_LOG_BYTES)
+        });
+
         // Reserve the completed priority sections first, and leave room for logs when stacks
         // are large and priority evidence is small.
         let crash_budget = REPORT_BYTES
-            .saturating_sub(priority.len())
+            .saturating_sub(priority.len() + freeze_bytes + usize::from(freeze_bytes != 0))
             .min(REPORT_CRASH_CORE_BYTES);
         let (crash_core, crash_details) = crash_report.map_or_else(
             || (String::new(), String::new()),
@@ -3787,19 +4102,13 @@ impl Report {
         );
         let priority_budget = REPORT_BYTES - crash_core.len();
         let remaining = priority_budget.saturating_sub(priority.len());
-        let skip = lines.len().saturating_sub(REPORT_LOG_LINES);
-        let tail = lines[skip..].join("\n");
-        // Preserve the latest bounded snapshot when earlier, handled errors fill their section.
-        let freeze_bytes = freeze_frame
-            .and_then(|_| tail.rfind("---- logs/arctic-freezes/"))
-            .map_or(0, |start| (tail.len() - start).min(REPORT_LOG_BYTES));
         let tail_bytes = REPORT_LOG_BYTES
             .saturating_sub(early.len())
             .max(REPORT_LOG_BYTES / 4)
             .max(freeze_bytes);
         let mut text = format!("\n{}", tail_of(&tail, tail_bytes));
         text.push_str("\n\n---- initial output ----\n");
-        text.push_str(head_of(&all, 2 * 1024));
+        text.push_str(head_of(&raw_log, 2 * 1024));
         let launcher_compact = launcher_lines
             .iter()
             .rev()
@@ -3824,7 +4133,12 @@ impl Report {
             text.push_str("\n\n---- java ----\n");
             text.push_str(head_of(java, REPORT_JAVA_BYTES));
         }
-        let text = scrub(&text, &own);
+        // Imported bundles can contain an older first-error summary inside the log excerpts.
+        // Preserve its text under a separate header so it cannot be read as this report's summary.
+        let text = scrub(&text, &own).replace(
+            &format!("\n{FIRST_ERROR_HEADER}\n"),
+            &format!("\n{PREVIOUS_SUMMARY_HEADER}\n"),
+        );
         let text = head_of(&text, remaining);
         let crash_details = head_of(
             &crash_details,
@@ -4097,9 +4411,12 @@ fn mod_inventory_section(mods: &str) -> String {
 /// Readable size of the instance's mod file list; longer lists are sent compressed.
 const INSTANCE_MODS_BYTES: usize = 6 * 1024;
 
-/// The enabled mod jars in the instance's mods folder, one file name per line. Every loader and
-/// game version has this folder, also when the game died before its loader listed any mod.
-pub fn instance_mod_files(mods_dir: &Path) -> String {
+/// The enabled mod jars in the instance's mods folder, one per line: the file name, then
+/// ` | ` and the mod version when the jar's metadata or the launcher's mod index (`index`)
+/// has one. Every loader and game version has this folder, also when the game died before its
+/// loader listed any mod.
+pub fn instance_mod_files(mods_dir: &Path, index: &Path) -> String {
+    let versions = crate::mods::jar_versions(mods_dir, index);
     let mut files: Vec<String> = std::fs::read_dir(mods_dir)
         .into_iter()
         .flatten()
@@ -4109,7 +4426,13 @@ pub fn instance_mod_files(mods_dir: &Path) -> String {
         .filter(|name| name.to_ascii_lowercase().ends_with(".jar"))
         .collect();
     files.sort();
-    files.into_iter().map(|name| name + "\n").collect()
+    files
+        .into_iter()
+        .map(|name| match versions.get(&name) {
+            Some(version) => format!("{name} | {}\n", version.replace(['\n', '\r'], " ")),
+            None => name + "\n",
+        })
+        .collect()
 }
 
 fn inventory_section(name: &str, what: &str, mods: &str, readable: usize) -> String {
@@ -4212,19 +4535,42 @@ fn compact_launch(line: &str) -> String {
     .into_owned()
 }
 
-/// An unrecovered watchdog stall, or Windows hang termination with a fresh freeze snapshot.
-pub fn freeze_evidence(text: &str) -> bool {
-    if text.contains("0xCFFFFFFF") && text.contains("---- logs/arctic-freezes/") {
-        return true;
+fn server_watchdog_warning(text: &str) -> Option<&str> {
+    text.lines().rev().map(str::trim).find(|line| {
+        let message = line
+            .rsplit_once(']')
+            .map_or(*line, |(_, message)| message.trim_start_matches([' ', ':']));
+        (message.starts_with("A single server tick took ")
+            || message.starts_with("A single server tick has taken "))
+            && (line.contains("/WARN]")
+                || line.contains("/ERROR]")
+                || line.contains("/FATAL]")
+                || line.starts_with(message))
+    })
+}
+
+fn unfinished_freeze(snapshot: &str) -> bool {
+    snapshot
+        .lines()
+        .any(|line| line.starts_with("duration: ") && line.ends_with("(still frozen when written)"))
+}
+
+fn server_stall_evidence<'a>(text: &'a str, server: Option<&'a str>) -> Option<&'a str> {
+    if let Some(snapshot) = server.filter(|snapshot| unfinished_freeze(snapshot)) {
+        return snapshot
+            .lines()
+            .find(|line| line.starts_with("server evidence: "));
     }
-    let snapshot = text
-        .rsplit("---- logs/arctic-freezes/")
-        .next()
-        .unwrap_or(text);
-    if snapshot.contains("duration:") && snapshot.contains("(still frozen when written)") {
-        return true;
+    if text.contains("0xCFFFFFFF") {
+        return server_watchdog_warning(text);
     }
-    if text.contains("Hang at exit:") && text.contains("no recovery recorded") {
+    None
+}
+
+fn render_freeze_evidence(text: &str, render: Option<&str>) -> bool {
+    if render.is_some_and(unfinished_freeze)
+        || (text.contains("Hang at exit:") && text.contains("no recovery recorded"))
+    {
         return true;
     }
     text.rfind("[Arctic diagnostics] hang begin")
@@ -4232,6 +4578,16 @@ pub fn freeze_evidence(text: &str) -> bool {
             text.rfind("[Arctic diagnostics] hang recovered")
                 .is_none_or(|recovered| recovered < hang)
         })
+}
+
+/// An unrecovered watchdog stall, or Windows hang termination with corroborating evidence.
+pub fn freeze_evidence(text: &str) -> bool {
+    let (render, server) = freeze_snapshots(text);
+    render_freeze_evidence(text, render)
+        || (render.is_some() && text.contains("0xCFFFFFFF"))
+        || server.is_some_and(unfinished_freeze)
+        || (render.is_none() && server.is_none() && unfinished_freeze(text))
+        || (text.contains("0xCFFFFFFF") && server_watchdog_warning(text).is_some())
 }
 
 /// Require explicit shutdown evidence; a Stopping! line alone does not explain exit(1).
@@ -4262,16 +4618,77 @@ fn services_key_failure(line: &str) -> bool {
         && (line.contains("com.mojang.authlib.exceptions.") || line.contains("Failed to request"))
 }
 
-fn background_auth_record<'a>(header: &'a str, body: impl Iterator<Item = &'a str>) -> bool {
-    if services_key_failure(header)
-        || header.rsplit_once(']').is_some_and(|(_, message)| {
-            matches!(
-                message.trim_start_matches([' ', ':']),
-                "Failed to fetch user properties" | "Failed to fetch Realms feature flags"
-            )
+fn player_attributes_401(line: &str) -> bool {
+    line.contains("/player/attributes")
+        && (line.contains("status=401") || line.contains("Status: 401"))
+}
+
+fn recipe_parse_header(line: &str) -> bool {
+    log_thread_message(line).is_some_and(|(thread, message)| {
+        thread.ends_with("/ERROR") && message.starts_with("Parsing error loading recipe ")
+    })
+}
+
+fn unknown_recipe_item(line: &str) -> bool {
+    line.trim_start()
+        .starts_with("com.google.gson.JsonSyntaxException: Unknown item ")
+}
+
+fn log_thread_message(header: &str) -> Option<(&str, &str)> {
+    let (mut thread, mut message) = header.strip_prefix('[')?.split_once(']')?;
+    if let Some(next) = message.trim_start().strip_prefix('[') {
+        (thread, message) = next.split_once(']')?;
+    }
+    Some((thread, message.trim_start_matches([' ', ':', '\t'])))
+}
+
+fn offline_auth_header(header: &str) -> bool {
+    matches!(
+        log_thread_message(header),
+        Some((
+            "Render thread/ERROR" | "main/ERROR",
+            "Failed to verify authentication"
+        ))
+    )
+}
+
+fn handled_log_record<'a>(header: &'a str, body: impl Iterator<Item = &'a str> + Clone) -> bool {
+    if recipe_parse_header(header)
+        && body
+            .clone()
+            .find(|line| !line.trim().is_empty())
+            .is_some_and(unknown_recipe_item)
+        && !body.clone().any(|line| {
+            let line = line.trim_start();
+            line.starts_with("Caused by: ") || line.starts_with("Suppressed: ")
         })
     {
         return true;
+    }
+    if (offline_auth_header(header)
+        && body.clone().any(|line| {
+            line.trim_start().starts_with("Caused by: ") && player_attributes_401(line)
+        }))
+        || services_key_failure(header)
+        || header.rsplit_once(']').is_some_and(|(_, message)| {
+            match message.trim_start_matches([' ', ':']) {
+                "Failed to fetch user properties" | "Failed to fetch Realms feature flags" => true,
+                "Failed to fetch player attributes" => {
+                    header.contains("/ERROR]")
+                        && (header.contains("[Worker-") || header.contains("[Download-"))
+                        && body.clone().any(player_attributes_401)
+                }
+                _ => false,
+            }
+        })
+    {
+        return true;
+    }
+    if std::iter::once(header)
+        .chain(body.clone())
+        .any(player_attributes_401)
+    {
+        return false;
     }
     static THREAD: OnceLock<Regex> = OnceLock::new();
     static AUTH: OnceLock<Regex> = OnceLock::new();
@@ -4302,7 +4719,7 @@ fn first_exceptions(text: &str) -> String {
         while let Some(next) = lines.next_if(|l| !exception_record_boundary(l)) {
             body.push(next);
         }
-        if background_auth_record(line, body.iter().copied())
+        if handled_log_record(line, body.iter().copied())
             || !body.iter().any(|l| l.trim_start().starts_with("at "))
         {
             continue;
@@ -4395,6 +4812,36 @@ fn diagnostic_evidence(text: &str, budget: usize) -> String {
             out.push('\n');
         }
     }
+    // Keep an example of each handled error even if it has scrolled out of the log tail.
+    type LineMatcher = fn(&str) -> bool;
+    let handled_errors: [(LineMatcher, LineMatcher); 2] = [
+        (offline_auth_header, |line| {
+            line.contains("InvalidCredentialsException: Status: 401")
+        }),
+        (recipe_parse_header, unknown_recipe_item),
+    ];
+    for (header_matches, exception_matches) in handled_errors {
+        let mut lines = text.lines();
+        while let Some(header) = lines.next() {
+            if !header_matches(header) {
+                continue;
+            }
+            let body = lines
+                .clone()
+                .take_while(|line| !exception_record_boundary(line));
+            if let Some(error) = body.clone().find(|line| exception_matches(line))
+                && handled_log_record(header, body)
+            {
+                if out.len() + header.len() + error.len() + 2 <= budget {
+                    out.push_str(header);
+                    out.push('\n');
+                    out.push_str(error);
+                    out.push('\n');
+                }
+                break;
+            }
+        }
+    }
     let packs: Vec<_> = text
         .lines()
         .filter(|l| {
@@ -4473,6 +4920,136 @@ pub fn scrubbed_tail(text: &str, max: usize) -> String {
     scrub(tail_of(text, max), &Own::this_pc())
 }
 
+/// How much of the start of a log goes along with it (the version, loader and mod list).
+pub const LOG_HEADER_MAX: usize = 4 * 1024;
+/// Lines kept as the header when the log has no mod list near its start.
+const LOG_HEADER_PLAIN_LINES: usize = 20;
+/// How far into the log a mod list is looked for.
+const LOG_HEADER_SEARCH_LINES: usize = 80;
+
+/// The start of a game log: everything up to and including Fabric's/Quilt's "Loading N mods:" list
+/// (so Minecraft version, loader and mods), or the first lines when there is no such list.
+/// Never more than [`LOG_HEADER_MAX`] bytes, and only whole lines unless the first line alone is longer.
+pub fn log_header(text: &str) -> &str {
+    let mut end = 0;
+    let mut in_list = false;
+    let mut found = None;
+    for (n, line) in text.split_inclusive('\n').enumerate() {
+        if n >= LOG_HEADER_SEARCH_LINES && !in_list {
+            break;
+        }
+        let trimmed = line.trim();
+        if in_list {
+            if trimmed.starts_with("- ") {
+                end += line.len();
+                continue;
+            }
+            found = Some(end);
+            break;
+        }
+        end += line.len();
+        if is_mod_list_title(trimmed) {
+            in_list = true;
+        }
+    }
+    if in_list && found.is_none() {
+        found = Some(end);
+    }
+    let end = found.unwrap_or_else(|| {
+        text.split_inclusive('\n')
+            .take(LOG_HEADER_PLAIN_LINES)
+            .map(str::len)
+            .sum()
+    });
+    let capped = head_of(&text[..end], LOG_HEADER_MAX);
+    if capped.len() == end {
+        return capped;
+    }
+    // Over the cap: keep whole lines (or, for one huge line, a cut).
+    match capped.rfind('\n') {
+        Some(i) => &capped[..=i],
+        None => capped,
+    }
+}
+
+/// "[main/INFO] (FabricLoader/GameProvider) Loading 52 mods:" (also "Loading 1 mod:").
+fn is_mod_list_title(line: &str) -> bool {
+    let Some(i) = line.rfind("Loading ") else {
+        return false;
+    };
+    let rest = &line[i + "Loading ".len()..];
+    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+    digits > 0 && matches!(&rest[digits..], " mods:" | " mod:")
+}
+
+/// A log for staff or a suggestion: names and tokens taken out of the WHOLE text first, then, when it is
+/// longer than `max`, the header ([`log_header`]) + a "cut from the middle" line + the end. A log within `max`
+/// stays as it is.
+pub fn scrubbed_log_head_tail(text: &str, max: usize) -> String {
+    head_tail(&scrub(text, &Own::this_pc()), max)
+}
+
+fn head_tail(clean: &str, max: usize) -> String {
+    if clean.len() <= max {
+        return clean.to_owned();
+    }
+    let cut_marker =
+        |bytes: usize| format!("--- {} KB cut from the middle ---\n", bytes.div_ceil(1024));
+    let marker_budget = cut_marker(clean.len()).len();
+    let head = log_header(clean);
+    let head = if head.len() + marker_budget >= max {
+        ""
+    } else {
+        head
+    };
+    let mut tail = tail_of(clean, max.saturating_sub(head.len() + marker_budget));
+    let tail_start = clean.len() - tail.len();
+    if tail_start > 0
+        && clean.as_bytes()[tail_start - 1] != b'\n'
+        && let Some((_, rest)) = tail.split_once('\n')
+        && !rest.is_empty()
+    {
+        tail = rest;
+    }
+    if head.is_empty() {
+        return tail.to_owned();
+    }
+    let marker = cut_marker(clean.len() - head.len() - tail.len());
+    format!("{head}{marker}{tail}")
+}
+
+/// A run's in-memory log keeps only its last lines, so a long session loses the start of the game's output.
+/// When `text` lacks the header of the instance's `latest.log` (this run's, read from `game_dir`), that header
+/// is put in front of it with a line saying so. Without a fresh `latest.log` the text stays as it is.
+pub fn with_latest_log_header(text: &str, game_dir: &Path, started: SystemTime) -> String {
+    let path = game_dir.join("logs").join("latest.log");
+    let fresh = std::fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .is_ok_and(|modified| modified >= started);
+    if !fresh {
+        return text.to_owned();
+    }
+    // Only the start of the file is needed: a log can be many MB.
+    let mut buf = Vec::new();
+    let read = std::fs::File::open(&path)
+        .and_then(|f| std::io::Read::read_to_end(&mut std::io::Read::take(f, 64 * 1024), &mut buf));
+    if read.is_err() {
+        return text.to_owned();
+    }
+    let latest = String::from_utf8_lossy(&buf);
+    let header = log_header(&latest);
+    let Some(first) = header.lines().map(str::trim).find(|l| !l.is_empty()) else {
+        return text.to_owned();
+    };
+    if text.contains(first) {
+        return text.to_owned();
+    }
+    format!(
+        "{}\n--- Arctic: the start of this log was no longer in memory, the first lines of the instance's latest.log are above ---\n{text}",
+        header.trim_end()
+    )
+}
+
 /// How many lines of `latest.log` go along with a log that only has the launch line.
 pub const LATEST_LOG_TAIL_LINES: usize = 400;
 
@@ -4509,6 +5086,40 @@ pub fn with_latest_log_tail(text: &str, game_dir: &Path, started: SystemTime) ->
         tail.len(),
         tail.join("\n")
     )
+}
+
+/// The log has something besides the launcher's own "──── Launching ... ────" header lines.
+/// Without it the game never produced output: it never started.
+pub fn has_game_output(text: &str) -> bool {
+    text.lines()
+        .map(str::trim)
+        .any(|l| !l.is_empty() && !l.starts_with("──── Launching "))
+}
+
+/// What "Send log" sends for a game run.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LogToSend {
+    /// The game's own log.
+    Game(String),
+    /// The game never started: the launcher's log of that launch attempt, with a note on top.
+    NeverStarted(String),
+    /// Nothing worth sending.
+    Nothing,
+}
+
+/// A game log with only the launch header (or nothing) shows the staff nothing about the game:
+/// the launcher's own lines from that launch attempt go instead, and the text says why.
+pub fn log_to_send(game_log: &str, launcher_lines: &[&str]) -> LogToSend {
+    if has_game_output(game_log) {
+        return LogToSend::Game(game_log.to_owned());
+    }
+    if launcher_lines.iter().all(|l| l.trim().is_empty()) {
+        return LogToSend::Nothing;
+    }
+    LogToSend::NeverStarted(format!(
+        "--- Arctic: the game never started (the log had only the launch header); this is the launcher log of that launch attempt ---\n{}",
+        launcher_lines.join("\n")
+    ))
 }
 
 /// A scrubbed log for staff, with repeated messages collapsed and both ends kept.
@@ -4613,6 +5224,32 @@ fn log_timestamp(line: &str) -> (Option<&str>, &str) {
     } else {
         (None, line)
     }
+}
+
+/// The `hs_err_pid*.log` file a log points at ("An error report file ... is saved as"), trimmed like
+/// the attached copy. None if the log already holds the report's frames or the file is missing.
+pub(crate) fn referenced_hs_err(text: &str, game_dir: &Path) -> Option<String> {
+    if text.contains("Native frames:") || text.contains("Java frames:") {
+        return None;
+    }
+    static NAME: OnceLock<Regex> = OnceLock::new();
+    let re = NAME.get_or_init(|| {
+        Regex::new(r"(?m)^#?\s*([^\r\n]*hs_err_pid\d+\.log)\s*$").expect("valid pattern")
+    });
+    let path = re
+        .captures_iter(text)
+        .last()?
+        .get(1)?
+        .as_str()
+        .trim()
+        .to_owned();
+    let name = path.rsplit(['/', '\\']).next()?;
+    let candidates = [PathBuf::from(&path), game_dir.join(name)];
+    let file = candidates
+        .iter()
+        .find(|c| c.is_file() && std::fs::metadata(c).is_ok_and(|m| m.len() <= 4 * 1024 * 1024))?;
+    let report = trim_hs_err(&std::fs::read_to_string(file).ok()?);
+    report.contains(JAVA_FATAL_HEADER).then_some(report)
 }
 
 /// The part of Java's `hs_err_pid` file worth sending: the header, the summary (without the command line,
@@ -5595,6 +6232,66 @@ java.lang.UnsatisfiedLinkError: Failed to locate library: shaderc.dll\n\
     }
 
     #[test]
+    fn mixed_java_builds_are_a_damaged_runtime_that_arctic_reinstalls() {
+        let log = include_str!("../tests/fixtures/crash-919-mixed-runtime.log");
+        let (d, matched) = runtime_diagnosis(log).expect("diagnosis");
+        assert_eq!(d.title, RUNTIME_MIXED_TITLE);
+        assert!(
+            matched.contains("is annotated with @IntrinsicCandidate"),
+            "{matched}"
+        );
+        for line in [
+            "Exception in thread \"main\" java.lang.UnsatisfiedLinkError: 'java.lang.Object java.lang.ref.Reference.get0()'",
+            "java.lang.UnsatisfiedLinkError: 'void jdk.internal.misc.Unsafe.registerNatives()'",
+            "OpenJDK 64-Bit Server VM warning: Intrinsic method java.lang.Object.hashCode is annotated with @IntrinsicCandidate, but no compiler intrinsic is defined for the method",
+        ] {
+            assert!(runtime_mixed_error(line), "{line}");
+            // Only a runtime known to be Arctic's own is one it could reinstall.
+            assert!(runtime_diagnosis(line).is_none(), "{line}");
+            let managed = format!("[Arctic diagnostics] runtime release: managed=true; x\n{line}");
+            assert_eq!(
+                runtime_diagnosis(&managed).unwrap().0.title,
+                RUNTIME_MIXED_TITLE
+            );
+            assert_eq!(diagnose(&managed).unwrap().title, RUNTIME_MIXED_TITLE);
+        }
+        // Not a managed runtime: nothing Arctic could reinstall.
+        let own = log.replace("managed=true", "managed=false");
+        assert!(runtime_diagnosis(&own).is_none());
+    }
+
+    #[test]
+    fn unrelated_unsatisfied_link_errors_are_not_a_damaged_runtime() {
+        for line in [
+            "java.lang.UnsatisfiedLinkError: 'long org.lwjgl.system.JNI.callPPP(long, long)'",
+            "java.lang.UnsatisfiedLinkError: Failed to locate library: lwjgl_shaderc.dll",
+            "java.lang.UnsatisfiedLinkError: 'void com.example.mod.Native.init()'",
+            "java.lang.UnsatisfiedLinkError: no sodium in java.library.path",
+            "WARN: some method is annotated with @Intrinsic",
+        ] {
+            assert!(!runtime_mixed_error(line), "{line}");
+            assert!(runtime_diagnosis(line).is_none(), "{line}");
+        }
+    }
+
+    #[test]
+    fn reports_name_the_java_executable_and_build_but_not_the_token() {
+        let log = include_str!("../tests/fixtures/crash-919-mixed-runtime.log");
+        let secret = "--accessToken eyJhbGciOiJIUzI1NiJ9.secret";
+        let lines: Vec<&str> = log.lines().chain([secret]).collect();
+        let report = Report::build("26.4", "fabric", "", &lines, &[], None, None);
+        assert!(report.log.contains("---- Java runtime ----"));
+        assert!(
+            report
+                .log
+                .contains("source JAVA_RUNTIME_VERSION=25.0.2+10-LTS")
+        );
+        assert!(report.log.contains("Arctic Client.exe"));
+        let section = report.log.split("---- Java runtime ----").nth(1).unwrap();
+        assert!(!section.lines().take(3).any(|l| l.contains("secret")));
+    }
+
+    #[test]
     fn runtime_native_errors_require_a_managed_library_path() {
         for line in [
             r"C:\Arctic Data\runtimes\java-runtime-epsilon\bin\server\jvm.dll: Can't find dependent libraries",
@@ -5709,6 +6406,283 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
         assert_eq!(
             native_first_error(fatal).as_deref(),
             Some("#  EXCEPTION_ACCESS_VIOLATION (0xc0000005)")
+        );
+    }
+
+    #[test]
+    fn server_watchdog_outranks_recipe_and_offline_account_noise() {
+        let recipe = "[Server thread/ERROR]: Parsing error loading recipe example:broken\n\
+            com.google.gson.JsonSyntaxException: Unknown item 'example:removed'\n\
+            \tat net.minecraft.world.item.crafting.RecipeManager.apply(RecipeManager.java:50)";
+        let auth = "[Worker-Main-3/ERROR]: Failed to fetch player attributes\n\
+            com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401\n\
+            \tat com.mojang.authlib.minecraft.UserApiService.fetchProperties(UserApiService.java:42)\n\
+            response: status=401, path=/player/attributes, error=Unauthorized";
+        let watchdog = "[Server Watchdog/ERROR]: A single server tick has taken 44448, more than 40000 milliseconds";
+        let exit = "(exit code -805306369 (0xCFFFFFFF))";
+        let log = format!("{recipe}\n{auth}\n{watchdog}");
+        assert_eq!(first_java_error(&log, None), None);
+        assert!(first_exceptions(&log).is_empty());
+        assert!(diagnose(&log).is_none());
+        let report = Report::build(
+            "1.20.1",
+            "Fabric",
+            "unknown",
+            &[&log, exit],
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(report.title, "Minecraft's integrated server stalled");
+        assert!(
+            report
+                .log
+                .contains(&format!("---- first error ----\n{watchdog}"))
+        );
+        assert!(report.log.contains("Unknown item 'example:removed'"));
+        assert!(report.log.contains("/player/attributes"));
+        let other_error = "[Server thread/ERROR]: Failed to save world\n\
+            java.lang.IllegalStateException: unrelated failure\n\
+            \tat example.Game.save(Game.java:12)";
+        assert_eq!(
+            first_java_error(&format!("{recipe}\n{auth}\n{other_error}"), None),
+            Some("java.lang.IllegalStateException: unrelated failure")
+        );
+    }
+
+    #[test]
+    fn fatal_and_nested_recipe_exceptions_are_reported() {
+        let parse_error = "com.google.gson.JsonSyntaxException: Unknown item 'example:removed'";
+        let reload_error = "java.lang.IllegalStateException: reload failed";
+        let stack = "    at example.Game.reload(Game.java:12)";
+        for (header, error, expected) in [
+            (
+                "[Server thread/FATAL]: Parsing error loading recipe example:broken",
+                format!("{parse_error}\n{stack}"),
+                parse_error,
+            ),
+            (
+                "[Server thread/ERROR]: Parsing error loading recipe example:broken",
+                format!("{reload_error}\n{stack}\nCaused by: {parse_error}\n{stack}"),
+                reload_error,
+            ),
+            (
+                "[Server thread/ERROR]: Reload failed: Parsing error loading recipe example:broken",
+                format!("{reload_error}\n{stack}\nCaused by: {parse_error}\n{stack}"),
+                reload_error,
+            ),
+        ] {
+            let log = format!("{header}\n{error}");
+            assert_eq!(first_java_error(&log, None), Some(expected));
+            assert!(first_exceptions(&log).contains(expected));
+        }
+    }
+
+    #[test]
+    fn report_925_prefers_the_server_watchdog_over_handled_errors() {
+        let bundle = include_str!("../tests/fixtures/crash-925-server-stall.log");
+        let (records, _) = bundle
+            .split_once("---- first exceptions ----\n")
+            .unwrap()
+            .1
+            .split_once("[08:48:09]")
+            .unwrap();
+        assert_eq!(first_java_error(records, None), None);
+        assert!(first_exceptions(records).is_empty());
+
+        let report = Report::build(
+            "1.20.1",
+            "Fabric",
+            "Game exited with code -805306369 (0xCFFFFFFF)",
+            &bundle.lines().collect::<Vec<_>>(),
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(report.title, SERVER_STALL_TITLE);
+        let first = report.log.split_once(FIRST_ERROR_HEADER).unwrap().1;
+        assert_eq!(
+            first.trim_start().lines().next(),
+            Some(
+                "[08:50:30] [ModernFix integrated server watchdog/ERROR]: A single server tick has taken 44448, more than 40000 milliseconds"
+            )
+        );
+        assert!(!first.contains(FIRST_ERROR_HEADER));
+        let body = first.split("\n---- ").next().unwrap();
+        assert!(!body.contains("Status: 401"));
+        assert!(!body.contains("Unknown item"));
+        assert!(report.log.contains("Status: 401"));
+        assert!(report.log.contains("Unknown item"));
+    }
+
+    #[test]
+    fn server_snapshot_overrides_generic_hang_without_a_render_freeze() {
+        let text = "---- logs/arctic-freezes/freeze-now-server.txt ----\n\
+            Arctic: server tick stall for 11.0s\n\
+            duration: 11.00s (still frozen when written)\n\
+            server evidence: server tick exceeded 10 seconds";
+        assert_eq!(
+            diagnose(text).unwrap().title,
+            "Minecraft's integrated server stalled"
+        );
+        let recovered = text.replace(" (still frozen when written)", "");
+        assert!(diagnose(&recovered).is_none());
+        let exit = "(exit code -805306369 (0xCFFFFFFF))";
+        assert!(!freeze_evidence(&format!("{recovered}\n{exit}")));
+        let render = "---- logs/arctic-freezes/freeze-render.txt ----\n\
+            duration: 13.00s (still frozen when written)";
+        for server in [text, &recovered] {
+            let mixed = format!("{render}\n{server}\n{exit}");
+            assert!(latest_freeze_snapshot(&mixed).starts_with("freeze-render.txt"));
+            assert_ne!(diagnose(&mixed).unwrap().title, SERVER_STALL_TITLE);
+        }
+    }
+
+    #[test]
+    fn report_recovers_server_watchdog_evidence_after_a_completed_capture() {
+        let watchdog = "[Server Watchdog/ERROR]: A single server tick took 60.00 seconds";
+        let server = "---- logs/arctic-freezes/freeze-old-server.txt ----\n\
+            duration: 0.00s\nserver evidence: server fell behind\njvm stall: earlier pause";
+        let exit = "(exit code -805306369 (0xCFFFFFFF))";
+        let title = |lines: &[&str]| Report::build("1.20.1", "Fabric", "", lines, &[], None, None);
+        let report = title(&[watchdog, server, exit]);
+        assert_eq!(report.title, SERVER_STALL_TITLE);
+        assert!(
+            report
+                .log
+                .contains(&format!("{FIRST_ERROR_HEADER}\n{watchdog}"))
+        );
+
+        let render = "---- logs/arctic-freezes/freeze-render.txt ----\n\
+            duration: 13.00s (still frozen when written)";
+        assert_ne!(
+            title(&[watchdog, server, render, exit]).title,
+            SERVER_STALL_TITLE
+        );
+    }
+
+    #[test]
+    fn render_watchdog_report_keeps_both_snapshots_and_the_current_java_error() {
+        let old_summary = "---- first error ----\njava.lang.IllegalStateException: previous failure\n\
+            \tat example.Game.old(Game.java:1)\n---- game log ----";
+        let error = "java.lang.IllegalStateException: current failure";
+        let details = "Additional exception details\n".repeat(300);
+        let record = format!(
+            "[Server thread/ERROR]: Exception while ticking\n{error}\n\
+            \tat example.Game.run(Game.java:2)\n{details}"
+        );
+        let stacks = "    at example.Game.waitForTick(Game.java:3)\n".repeat(60);
+        let server = format!(
+            "---- logs/arctic-freezes/freeze-old-server.txt ----\nduration: 0.00s\n\
+            server evidence: server fell behind\n{stacks}server stack end"
+        );
+        let render = format!(
+            "---- logs/arctic-freezes/freeze-render.txt ----\n\
+            duration: 13.00s (still frozen when written)\n{stacks}render stack end"
+        );
+        assert_eq!(first_exceptions(&record).len(), FIRST_EXCEPTIONS_BYTES);
+        let report = Report::build(
+            "1.20.1",
+            "Fabric",
+            "",
+            &[old_summary, &record, &server, &render],
+            &[],
+            None,
+            None,
+        );
+        assert!(
+            report
+                .log
+                .contains(&format!("{FIRST_ERROR_HEADER}\n{error}"))
+        );
+        assert!(report.log.contains("---- previous report summary ----"));
+        for evidence in [
+            "---- logs/arctic-freezes/freeze-old-server.txt ----",
+            "server stack end",
+            "---- logs/arctic-freezes/freeze-render.txt ----",
+            "render stack end",
+        ] {
+            assert!(report.log.contains(evidence), "missing {evidence}");
+        }
+        assert!(report.log.len() <= REPORT_BYTES);
+    }
+
+    #[test]
+    fn importing_a_report_twice_ignores_its_preserved_summary() {
+        let stale = "java.io.IOException: No space left on device";
+        let original = format!(
+            "{FIRST_ERROR_HEADER}\n{stale}\n    at example.Game.old(Game.java:1)\n\n{DIAGNOSIS_HEADER}\n{DISK_FULL_TITLE}\nmatched: {stale}\n\n---- memory ----\n8192 MB total, 4096 MB free\n\nGame stopped"
+        );
+        let mut bundle = original;
+        for _ in 0..2 {
+            let report = Report::build("1.20.1", "Fabric", "", &[&bundle], &[], None, None);
+            assert!(!report.log.contains(FIRST_ERROR_HEADER));
+            assert_ne!(report.title, DISK_FULL_TITLE);
+            assert!(
+                report
+                    .log
+                    .contains(&format!("{PREVIOUS_SUMMARY_HEADER}\n{stale}"))
+            );
+            bundle = report.log;
+        }
+    }
+
+    #[test]
+    fn latest_log_header_keeps_clipped_stack_filtering() {
+        let auth = "com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401\n    at com.mojang.authlib.yggdrasil.YggdrasilUserApiService.fetchProperties(Service.java:1)";
+        let recipe = "com.google.gson.JsonSyntaxException: Unknown item 'example:missing'\n    at net.minecraft.world.item.crafting.RecipeManager.apply(RecipeManager.java:1)";
+        let fatal = "java.lang.IllegalStateException: mod initialization failed";
+        for clipped in [auth, recipe] {
+            let tail = format!("[main/INFO] Starting\n---- logs/latest.log ----\n{clipped}");
+            assert_eq!(first_java_error(&tail, None), None);
+            let log = format!(
+                "{tail}\n[main/FATAL] Game crashed\n{fatal}\n    at example.Game.run(Game.java:1)"
+            );
+            assert_eq!(first_java_error(&log, None), Some(fatal));
+        }
+        let wrapped = format!(
+            "---- logs/latest.log ----\n[main/FATAL] Game crashed\n{fatal}\n    at example.Game.run(Game.java:1)\nCaused by: {auth}"
+        );
+        assert_eq!(first_java_error(&wrapped, None), Some(fatal));
+    }
+
+    #[test]
+    fn player_attributes_401_is_kept_in_fatal_records() {
+        let error = "java.lang.IllegalStateException: mod initialization failed";
+        let cause = "Caused by: com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401 (/player/attributes)";
+        let stack = format!(
+            "{error}\n    at example.Mod.init(Mod.java:1)\n{cause}\n    at example.Mod.fetch(Mod.java:2)"
+        );
+        for header in [
+            "[main/ERROR]",
+            "[Download-3/FATAL]",
+            "[08:44:51] [Render thread/ERROR]",
+        ] {
+            let log = format!("{header} Mod initialization failed\n{stack}");
+            assert_eq!(first_java_error(&log, None), Some(error));
+            assert!(first_exceptions(&log).contains(cause));
+        }
+        for (header, cause) in [
+            ("[Render thread/FATAL]", cause),
+            ("[Server thread/ERROR]", cause),
+            (
+                "[main/ERROR]",
+                "Caused by: java.io.IOException: Status: 401",
+            ),
+        ] {
+            let log = format!(
+                "{header} Failed to verify authentication\n{error}\n    at example.Mod.init(Mod.java:1)\n{cause}"
+            );
+            assert_eq!(first_java_error(&log, None), Some(error));
+            assert!(first_exceptions(&log).contains(cause));
+        }
+        let report =
+            format!("---- Minecraft Crash Report ----\nDescription: Initializing game\n\n{stack}");
+        assert_eq!(first_java_error("", Some(&report)), Some(cause));
+        let unmarked_report = cause.trim_start_matches("Caused by: ");
+        assert_eq!(
+            first_java_error("", Some(unmarked_report)),
+            Some(unmarked_report)
         );
     }
 
@@ -6600,6 +7574,54 @@ Caused by: java.lang.NullPointerException: Cannot invoke "net.minecraftforge.fml
 [Arctic diagnostics] process ended after 8100 ms; exit code 77 (0x0000004D; no known NTSTATUS name); pid=4242 launch=18f-1a-0; shutdown hook: did not run; window not opened";
 
     #[test]
+    fn exit_signals_name_the_exit_caller_hook_and_other_instance() {
+        let summary = exit_signals_summary(NATIVE_77).unwrap();
+        assert!(
+            summary.contains("game pid 4242, launch id 18f-1a-0"),
+            "{summary}"
+        );
+        assert!(summary.contains("shutdown hook: did not run"), "{summary}");
+        assert!(summary.contains("none recorded"), "{summary}");
+        assert!(summary.contains("pid 4100 (launch 18e-1a-0)"), "{summary}");
+        let with_caller = format!(
+            "{NATIVE_77}\n[Arctic diagnostics] exit caller other mod.Example.quit(Example.java:12)"
+        );
+        let summary = exit_signals_summary(&with_caller).unwrap();
+        assert!(
+            summary.contains("caller): other mod.Example.quit(Example.java:12)"),
+            "{summary}"
+        );
+        let alone = NATIVE_77.replace("pid 4100 (launch 18e-1a-0)", "none");
+        assert!(
+            !exit_signals_summary(&alone)
+                .unwrap()
+                .contains("another game")
+        );
+    }
+
+    #[test]
+    fn exit_signals_reach_the_report_even_when_the_log_tail_is_trimmed() {
+        let noise = "later noise";
+        let mut lines = vec![
+            "[Arctic diagnostics] launch id=a-1 pid=7 heap=512_MB; other game instance on this directory: pid 9 (launch z-0)",
+            "[Arctic diagnostics] exit caller other mod.Example.quit(Example.java:12)",
+        ];
+        lines.extend(std::iter::repeat_n(noise, 3000));
+        let report = Report::build(
+            "1.8.9",
+            "forge",
+            "",
+            &lines,
+            &[],
+            None,
+            Some("exit code 77"),
+        );
+        assert!(report.log.contains("Exit signals:"), "{}", report.log);
+        assert!(report.log.contains("mod.Example.quit(Example.java:12)"));
+        assert!(report.log.contains("pid 9 (launch z-0)"));
+    }
+
+    #[test]
     fn exit_77_without_hook_or_caller_is_unclear_not_a_mod() {
         let d = unexplained_exit(NATIVE_77, 77).unwrap();
         assert!(d.title.contains("cause is unclear"), "{}", d.title);
@@ -7028,6 +8050,150 @@ USERNAME=someone
         // A check that did fetch something again still points at a damaged file.
         let log = "library check: 42 checksummed (0 unchanged since an earlier check), 1 fetched again\nError: Could not find or load main class net.fabricmc.loader.launch.knot.KnotClient";
         assert!(diagnose(log).unwrap().repair);
+    }
+
+    fn fabric_log(mods: usize, body_lines: usize) -> String {
+        let mut log = String::from(
+            "[12:00:00] [main/INFO]: Loading Minecraft 1.21.11 with Fabric Loader 0.18.1\n",
+        );
+        log.push_str(&format!("[12:00:01] [main/INFO]: Loading {mods} mods:\n"));
+        for i in 0..mods {
+            log.push_str(&format!("\t- mod{i} 1.0.{i}\n"));
+        }
+        log.push_str("[12:00:02] [main/INFO]: Setting user: Player\n");
+        for i in 0..body_lines {
+            log.push_str(&format!("[12:01:00] [Render thread/INFO]: body line {i}\n"));
+        }
+        log
+    }
+
+    #[test]
+    fn a_small_log_is_sent_unchanged() {
+        let log = fabric_log(3, 5);
+        assert_eq!(head_tail(&log, 16 * 1024), log);
+        assert!(!scrubbed_log_head_tail(&log, 16 * 1024).contains("cut from the middle"));
+    }
+
+    #[test]
+    fn a_big_log_keeps_the_header_a_marker_and_the_end() {
+        let log = fabric_log(5, 3000);
+        let sent = head_tail(&log, 16 * 1024);
+        assert!(sent.len() <= 16 * 1024, "{}", sent.len());
+        assert!(sent.starts_with("[12:00:00] [main/INFO]: Loading Minecraft 1.21.11 with Fabric"));
+        assert!(sent.contains("Loading 5 mods:\n\t- mod0 1.0.0\n"));
+        assert!(sent.contains("\t- mod4 1.0.4\n--- "));
+        assert!(sent.contains("KB cut from the middle ---\n"));
+        assert!(sent.ends_with("body line 2999\n"));
+        // The cut is on line boundaries and the early body is gone.
+        assert!(!sent.contains("body line 0\n"));
+        assert!(
+            sent.lines()
+                .all(|l| l.starts_with("[12:") || l.starts_with('\t') || l.starts_with("---"))
+        );
+    }
+
+    #[test]
+    fn the_header_ends_after_the_mod_list() {
+        let log = fabric_log(4, 10);
+        let header = log_header(&log);
+        assert!(header.ends_with("\t- mod3 1.0.3\n"), "{header}");
+        assert!(!header.contains("Setting user"));
+        // A Quilt-style list with nested entries and one mod.
+        let quilt = "a\n[main/INFO]: Loading 1 mod:\n - x 1\n   - y 2\nnext\n";
+        assert_eq!(
+            log_header(quilt),
+            "a\n[main/INFO]: Loading 1 mod:\n - x 1\n   - y 2\n"
+        );
+        // No mod list: the first lines only.
+        let plain: String = (0..100).map(|i| format!("line {i}\n")).collect();
+        assert_eq!(log_header(&plain).lines().count(), LOG_HEADER_PLAIN_LINES);
+        // A line that merely mentions loading mods is not a list.
+        assert_eq!(
+            log_header("Loading mods: none\nx\n"),
+            "Loading mods: none\nx\n"
+        );
+    }
+
+    #[test]
+    fn the_header_is_capped() {
+        let log = fabric_log(1000, 10);
+        let header = log_header(&log);
+        assert!(header.len() <= LOG_HEADER_MAX);
+        assert!(header.ends_with('\n') && header.contains("Loading 1000 mods:"));
+        assert!(!header.contains("mod999"));
+        let sent = head_tail(&fabric_log(1000, 3000), 16 * 1024);
+        assert!(sent.len() <= 16 * 1024);
+        assert!(sent.contains("Loading 1000 mods:") && sent.ends_with("body line 2999\n"));
+        // One enormous first line is cut rather than sent whole.
+        assert!(log_header(&"x".repeat(50_000)).len() <= LOG_HEADER_MAX);
+    }
+
+    #[test]
+    fn a_token_in_the_header_is_hidden() {
+        let mut log = fabric_log(2, 3000);
+        log = log.replacen(
+            "[12:00:02] [main/INFO]: Setting user: Player\n",
+            "[12:00:02] [main/INFO]: Setting user: Player\n[12:00:02] [main/INFO]: (Session ID is token:abc123def456ghi789jkl012mno345pqr678stu901vwx234,uuid)\nLaunch --accessToken abc123secretvalue999 --uuid 11111111-2222-3333-4444-555555555555 mail me@example.com from 203.0.113.7\n",
+            1,
+        );
+        let sent = head_tail(
+            &scrub(
+                &log,
+                &Own {
+                    home: None,
+                    user: None,
+                },
+            ),
+            16 * 1024,
+        );
+        assert!(sent.contains("Loading 2 mods:"));
+        for secret in [
+            "abc123def456",
+            "abc123secretvalue999",
+            "11111111-2222",
+            "me@example.com",
+            "203.0.113.7",
+        ] {
+            assert!(!sent.contains(secret), "{secret} leaked: {sent}");
+        }
+    }
+
+    #[test]
+    fn the_start_of_latest_log_is_added_when_the_run_log_lost_it() {
+        let dir = std::env::temp_dir().join(format!("arctic-loghdr-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("logs")).unwrap();
+        let start = SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::write(dir.join("logs").join("latest.log"), fabric_log(3, 50)).unwrap();
+        let tail = "[12:01:00] [Render thread/INFO]: body line 40\n";
+        let sent = with_latest_log_header(tail, &dir, start);
+        assert!(sent.starts_with("[12:00:00] [main/INFO]: Loading Minecraft 1.21.11"));
+        assert!(sent.contains("\t- mod2 1.0.2") && sent.ends_with(tail));
+        // Already there: unchanged.
+        let full = fabric_log(3, 5);
+        assert_eq!(with_latest_log_header(&full, &dir, start), full);
+        // A latest.log from a previous run is not used.
+        let later = SystemTime::now() + std::time::Duration::from_secs(3600);
+        assert_eq!(with_latest_log_header(tail, &dir, later), tail);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_cookie_request_decode_error_says_the_server_version_differs() {
+        let log = "[12:00:05] [Netty Client IO #0/ERROR]: Failed to decode packet 'clientbound/minecraft:cookie_request'\nio.netty.handler.codec.DecoderException: Failed to decode packet 'clientbound/minecraft:cookie_request'\n\tat net.minecraft.network.PacketDecoder.decode(PacketDecoder.java:41)\n";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, COOKIE_REQUEST_TITLE);
+        assert_eq!(d.detail, COOKIE_REQUEST_DETAIL);
+        // Other decoder errors, and other packets, are not this.
+        for other in [
+            "io.netty.handler.codec.DecoderException: Failed to decode packet 'clientbound/minecraft:level_chunk_with_light'",
+            "io.netty.handler.codec.DecoderException: java.io.IOException: Packet 0/9 was larger than I expected",
+            "Received cookie_request from the server",
+        ] {
+            assert!(
+                diagnose(other).is_none_or(|d| d.title != COOKIE_REQUEST_TITLE),
+                "{other}"
+            );
+        }
     }
 
     #[test]
@@ -7762,6 +8928,212 @@ Stacktrace:
         }
     }
 
+    /// A real run: Forge 1.8.9 (11.15.1.2318) with OptiFine HD U M5 and the Arctic Client, whose
+    /// 1.7 item position mixin hooked a Forge call that OptiFine's RenderItem doesn't make.
+    const FORGE_ARCTIC_MIXIN: &str =
+        include_str!("../tests/fixtures/crash-forge189-optifine-arctic-mixin.log");
+
+    #[test]
+    fn forge_injection_error_from_an_arctic_mixin_names_the_mixin() {
+        for text in [
+            FORGE_ARCTIC_MIXIN.to_owned(),
+            FORGE_ARCTIC_MIXIN.replace('\n', "\r\n"),
+            // The lines of the report alone.
+            "Critical injection failure: Argument modifier method arctic$place(Lnet/minecraft/client/renderer/block/model/ItemCameraTransforms$TransformType;)Lnet/minecraft/client/renderer/block/model/ItemCameraTransforms$TransformType; in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded. Scanned 0 target(s). No refMap loaded.\nCaused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Argument modifier method arctic$place(Lnet/minecraft/client/renderer/block/model/ItemCameraTransforms$TransformType;)Lnet/minecraft/client/renderer/block/model/ItemCameraTransforms$TransformType; in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded. Scanned 0 target(s). No refMap loaded.\njava.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n\tat net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:480)\n".to_owned(),
+        ] {
+            let (d, matched) = diagnose_match(&text, None).unwrap();
+            assert_eq!(d.title, "Arctic mixin OldItemPositionMixin failed to apply", "{text}");
+            assert!(d.detail.contains("arctic-legacy.mixins.json"));
+            assert!(d.detail.contains("bug in Arctic"));
+            assert_eq!(d.mods, ["arctic"]);
+            assert!(matched.contains("InjectionError"));
+            assert_ne!(d.title, "A mod is for a different version");
+            assert!(!d.repair);
+            assert!(d.fix.is_none());
+        }
+        // Fabric's line names the owner between the mixin and "failed injection check".
+        let fabric = "[main/ERROR] (FabricLoader/Mixin) Mixin apply for mod arctic failed arctic-legacy.mixins.json:OldItemPositionMixin from mod arctic -> net.minecraft.class_918: org.spongepowered.asm.mixin.injection.throwables.InjectionError Critical injection failure: Callback method arctic$place(Lnet/minecraft/class_1799;Lnet/minecraft/class_1087;Lnet/minecraft/class_809$class_811;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V in arctic-legacy.mixins.json:OldItemPositionMixin from mod arctic failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap arctic-legacy-refmap.json\norg.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method arctic$place(Lnet/minecraft/class_1799;Lnet/minecraft/class_1087;Lnet/minecraft/class_809$class_811;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V in arctic-legacy.mixins.json:OldItemPositionMixin from mod arctic failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap arctic-legacy-refmap.json\n\tat org.spongepowered.asm.mixin.injection.struct.InjectionInfo.postInject(InjectionInfo.java:531)\n\tat org.spongepowered.asm.mixin.transformer.MixinTargetContext.applyInjections(MixinTargetContext.java:1490)\n";
+        for text in [fabric.to_owned(), fabric.replace('\n', "\r\n")] {
+            let (d, matched) = diagnose_match(&text, None).unwrap();
+            assert_eq!(
+                d.title, "Arctic mixin OldItemPositionMixin failed to apply",
+                "{text}"
+            );
+            assert_eq!(d.mods, ["arctic"]);
+            assert!(matched.contains("InjectionError: Critical injection failure"));
+        }
+        // Another mod's mixin is still that mod's, and a plain missing class is still generic.
+        let other = "Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Redirector method foo$bar(F)F in othermod.mixins.json:FooMixin failed injection check, (0/1) succeeded. Scanned 1 target(s). No refMap loaded.\njava.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n";
+        assert!(!diagnose(other).unwrap().title.starts_with("Arctic mixin"));
+        let plain = "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n\tat net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:480)\n";
+        assert_eq!(
+            diagnose(plain).unwrap().title,
+            "A mod is for a different version"
+        );
+    }
+
+    /// An Arctic mixin line in the log is not enough: it has to be what stopped the game.
+    #[test]
+    fn arctic_injection_line_is_blamed_only_when_it_is_the_failure() {
+        const ARCTIC: &str = "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Argument modifier method arctic$place(F)F in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded. Scanned 0 target(s). No refMap loaded.";
+        const OTHER: &str = "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Redirector method foo$bar(F)F in othermod.mixins.json:FooMixin from mod othermod failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap othermod-refmap.json";
+        const MISSING: &str = "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n\tat net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:480)";
+        let arctic_title = "Arctic mixin OldItemPositionMixin failed to apply";
+
+        // On its own it is the failure.
+        let alone = format!("{ARCTIC}\n{MISSING}\n");
+        assert_eq!(diagnose(&alone).unwrap().title, arctic_title);
+
+        // Arctic's mixin was skipped with a warning; another mod's mixin then really failed.
+        for warned in [
+            format!(
+                "[12:00:00] [main/WARN]: Mixin apply failed arctic-legacy.mixins.json:OldItemPositionMixin -> net.minecraft.client.renderer.entity.RenderItem: {ARCTIC}"
+            ),
+            format!("[12:00:00] [Client thread/WARN] [mixin]: {ARCTIC}"),
+        ] {
+            let text = format!("{warned}\n{OTHER}\n{MISSING}\n");
+            let (d, matched) = diagnose_match(&text, None).unwrap();
+            assert!(!d.title.starts_with("Arctic mixin"), "{}", d.title);
+            assert_eq!(d.mods, ["othermod"], "{}", d.title);
+            assert!(matched.contains("othermod.mixins.json"), "{matched}");
+            assert!(!d.mods.iter().any(|m| m == "arctic"));
+        }
+
+        // Only warned about (the mixin was skipped and the game went on): nothing to blame it for.
+        let warned_only = format!("[12:00:00] [Client thread/WARN] [mixin]: {ARCTIC}\n{MISSING}\n");
+        assert!(diagnose(&warned_only).is_none_or(|d| !d.mods.iter().any(|m| m == "arctic")));
+
+        // Both are real errors: the later one is what the game died of.
+        let both = format!("{ARCTIC}\n{OTHER}\n{MISSING}\n");
+        let d = diagnose(&both).unwrap();
+        assert!(!d.title.starts_with("Arctic mixin"), "{}", d.title);
+        assert_eq!(d.mods, ["othermod"]);
+        // Another mod's failure first, Arctic's after it: the general mixin diagnosis already names
+        // the other mod (its line says whose it is), and that is never replaced.
+        let reversed = format!("{OTHER}\n{ARCTIC}\n{MISSING}\n");
+        assert_eq!(diagnose(&reversed).unwrap().mods, ["othermod"]);
+
+        // A crash report about something else has its own cause.
+        let unrelated = format!(
+            "{ARCTIC}\n---- Minecraft Crash Report ----\n// Oops.\n\nTime: 12/15/26 11:27 AM\nDescription: Ticking entity\n\njava.lang.NullPointerException: Ticking entity\n\tat net.minecraft.entity.Entity.func_70071_h_(Entity.java:1)\n\nA detailed walkthrough of the error, its code path and all known details is as follows:\n"
+        );
+        assert!(
+            diagnose(&unrelated).is_none_or(|d| !d.title.starts_with("Arctic mixin")),
+            "an unrelated crash is not the mixin's"
+        );
+    }
+
+    const ARCTIC_INJECTION: &str = "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Argument modifier method arctic$place(F)F in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded. Scanned 0 target(s). No refMap loaded.";
+    const MISSING_RENDER_ITEM: &str = "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n\tat net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:480)";
+
+    /// A later mixin failure of any kind that belongs to another mod is that mod's crash.
+    #[test]
+    fn a_later_mixin_failure_of_another_mod_is_not_arctics() {
+        for later in [
+            // Another exception type, a config that isn't called *.mixins.json, an explicit owner.
+            "org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: @Inject annotation on other$title could not find any targets matching 'init' in net.minecraft.class_442. Using refmap othermod-refmap.json [PREINJECT Applicator Phase -> title-screen-hooks.json:TitleMixin from mod othermod -> Prepare Injections -> handler$zzz000$othermod$other$title]",
+            // No owner named, only the other mod's config.
+            "org.spongepowered.asm.mixin.throwables.MixinApplyError: Mixin [othermod.mixins.json:FooMixin] from phase [DEFAULT] in config [othermod.mixins.json] FAILED during APPLY",
+            "org.spongepowered.asm.mixin.transformer.throwables.InvalidMixinException: @Shadow field foo was not located in the target class. title-screen-hooks.json:TitleMixin",
+            "[main/ERROR] (FabricLoader/Mixin) Mixin apply for mod othermod failed othermod.mixins.json:FooMixin from mod othermod -> net.minecraft.class_442: org.spongepowered.asm.mixin.transformer.throwables.InvalidMixinException boom",
+        ] {
+            let text = format!("{ARCTIC_INJECTION}\n{later}\n{MISSING_RENDER_ITEM}\n");
+            let d = diagnose(&text);
+            assert!(
+                d.as_ref()
+                    .is_none_or(|d| !d.title.starts_with("Arctic mixin")
+                        && !d.mods.iter().any(|m| m == "arctic")),
+                "{later}\n-> {:?}",
+                d.map(|d| d.title)
+            );
+        }
+        // With an owner the general diagnosis names that mod, and it is not replaced.
+        let owned = format!(
+            "{ARCTIC_INJECTION}\norg.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: @Inject annotation on other$title could not find any targets matching 'init' in net.minecraft.class_442. Using refmap othermod-refmap.json [PREINJECT Applicator Phase -> title-screen-hooks.json:TitleMixin from mod othermod -> Prepare Injections -> handler$zzz000$othermod$other$title]\n{MISSING_RENDER_ITEM}\n"
+        );
+        let (d, matched) = diagnose_match(&owned, None).unwrap();
+        assert_eq!(d.mods, ["othermod"], "{}", d.title);
+        assert!(matched.contains("title-screen-hooks.json"), "{matched}");
+
+        // Arctic's own outer errors after its injection failure are the same failure.
+        let chain = format!(
+            "{ARCTIC_INJECTION}\norg.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered\n{MISSING_RENDER_ITEM}\n"
+        );
+        assert_eq!(
+            diagnose(&chain).unwrap().title,
+            "Arctic mixin OldItemPositionMixin failed to apply"
+        );
+    }
+
+    /// A WARN entry's exception lines carry no stamp of their own; they are still the warning.
+    #[test]
+    fn exception_lines_under_a_warning_are_not_arctics_failure() {
+        let text = format!(
+            "[12:00:00] [main/WARN]: Mixin apply failed arctic-legacy.mixins.json:OldItemPositionMixin -> net.minecraft.client.renderer.entity.RenderItem, the mixin was skipped\n{ARCTIC_INJECTION}\n\tat org.spongepowered.asm.mixin.injection.struct.InjectionInfo.postInject(InjectionInfo.java:468)\nCaused by: {ARCTIC_INJECTION}\n[12:00:01] [main/INFO]: Starting up\n{MISSING_RENDER_ITEM}\n"
+        );
+        let d = diagnose(&text);
+        assert!(
+            d.as_ref()
+                .is_none_or(|d| !d.mods.iter().any(|m| m == "arctic")),
+            "{:?}",
+            d.map(|d| d.title)
+        );
+        // The same lines under an ERROR entry are the failure.
+        let fatal = text.replace("main/WARN", "main/ERROR");
+        assert_eq!(
+            diagnose(&fatal).unwrap().title,
+            "Arctic mixin OldItemPositionMixin failed to apply"
+        );
+    }
+
+    /// Only Arctic's own configs and owner: a mod whose name merely starts with "arctic" is not Arctic.
+    #[test]
+    fn arctic_named_alike_is_not_arctic() {
+        for line in [
+            "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method fox$hook(F)V in arcticfox.mixins.json:FooMixin from mod arcticfox failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap arcticfox-refmap.json",
+            "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method fox$hook(F)V in arcticfox.mixins.json:FooMixin failed injection check, (0/1) succeeded. Scanned 1 target(s). No refMap loaded.",
+            "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method fox$hook(F)V in arctic-legacy.mixins.json:FooMixin from mod arcticfox failed injection check, (0/1) succeeded. Scanned 1 target(s).",
+        ] {
+            let text = format!("{line}\n{MISSING_RENDER_ITEM}\n");
+            let d = diagnose(&text);
+            assert!(
+                d.as_ref()
+                    .is_none_or(|d| !d.title.starts_with("Arctic mixin")
+                        && !d.mods.iter().any(|m| m == "arctic")),
+                "{line}\n-> {:?}",
+                d.map(|d| d.title)
+            );
+        }
+        for config in [
+            "arctic.mixins.json",
+            "arctic-legacy.mixins.json",
+            "arctic_forge.mixins.json",
+            "arctic.fabric13.mixins.json",
+        ] {
+            for owner in ["", " from mod arctic"] {
+                let text = format!(
+                    "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method arctic$hook(F)V in {config}:FooMixin{owner} failed injection check, (0/1) succeeded. Scanned 1 target(s).\n{MISSING_RENDER_ITEM}\n"
+                );
+                assert_eq!(
+                    diagnose(&text).unwrap().title,
+                    "Arctic mixin FooMixin failed to apply",
+                    "{config}{owner}"
+                );
+            }
+        }
+    }
+
+    /// The evidence shown is the line of the failure the diagnosis names, not the first match.
+    #[test]
+    fn arctic_injection_evidence_is_the_failure_used() {
+        let first = ARCTIC_INJECTION.replace("OldItemPositionMixin", "EarlierMixin");
+        let text = format!("{first}\n{ARCTIC_INJECTION}\n{MISSING_RENDER_ITEM}\n");
+        let (d, matched) = diagnose_match(&text, None).unwrap();
+        assert_eq!(d.title, "Arctic mixin OldItemPositionMixin failed to apply");
+        assert!(matched.contains("OldItemPositionMixin"), "{matched}");
+        assert!(!matched.contains("EarlierMixin"), "{matched}");
+    }
+
     const REPORT_323: &str = include_str!("../tests/fixtures/crash-323-title-redirect.log");
 
     #[test]
@@ -8234,9 +9606,10 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
             std::fs::write(dir.path().join(name), []).unwrap();
         }
         std::fs::create_dir(dir.path().join("folder.jar")).unwrap();
-        let files = instance_mod_files(dir.path());
+        let index = dir.path().join("none.json");
+        let files = instance_mod_files(dir.path(), &index);
         assert_eq!(files, "A-forge-1.8.9.JAR\nb-mod-1.2.3.4.jar\n");
-        assert_eq!(instance_mod_files(&dir.path().join("missing")), "");
+        assert_eq!(instance_mod_files(&dir.path().join("missing"), &index), "");
 
         // A Forge 1.8.9 game that died without printing anything still names its mods.
         let build = |mods| {
@@ -8254,16 +9627,84 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
             )
         };
         let log = build(Some(files.as_str())).log;
-        assert!(log.contains(&format!("---- instance mods (file names) ----\n{files}")));
+        assert!(log.contains(&format!(
+            "---- instance mods (file name | mod version, when known) ----\n{files}"
+        )));
         assert!(!build(Some("")).log.contains("instance mods"));
         assert!(!build(None).log.contains("instance mods"));
 
         let many: String = (0..400).map(|i| format!("mod-{i}-1.0.0.jar\n")).collect();
         let log = build(Some(many.as_str())).log;
         assert!(
-            log.contains("---- instance mods (gzip+base64; decoded lines are file names) ----")
+            log.contains("---- instance mods (gzip+base64; decoded lines are file name | mod version, when known) ----")
         );
         assert!(log.len() < 48 * 1024);
+    }
+
+    #[test]
+    fn mod_files_carry_versions_from_jar_metadata_or_the_index() {
+        use std::io::Write as _;
+        let dir = tempfile::tempdir().unwrap();
+        let jar = |name: &str, entry: &str, body: &str| {
+            let mut zip =
+                zip::ZipWriter::new(std::fs::File::create(dir.path().join(name)).unwrap());
+            zip.start_file(entry, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(body.as_bytes()).unwrap();
+            zip.finish().unwrap();
+        };
+        jar(
+            "fab.jar",
+            "fabric.mod.json",
+            r#"{"id":"fab","version":"2.5.1"}"#,
+        );
+        jar(
+            "old.jar",
+            "mcmod.info",
+            r#"[{"modid":"old","version":"0.9"}]"#,
+        );
+        jar(
+            "forge.jar",
+            "META-INF/mods.toml",
+            "[[mods]]\nmodId=\"forge\"\nversion=\"3.0\"\n",
+        );
+        std::fs::write(dir.path().join("broken.jar"), b"not a zip").unwrap();
+        std::fs::write(dir.path().join("plain.jar"), b"not a zip").unwrap();
+        let index = dir.path().join("mods.json");
+        std::fs::write(
+            &index,
+            r#"{"mods":[{"project_id":"p","version_id":"v","title":"T","version_number":"7.7","file_name":"broken.jar","icon_url":null}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            instance_mod_files(dir.path(), &index),
+            "broken.jar | 7.7\nfab.jar | 2.5.1\nforge.jar | 3.0\nold.jar | 0.9\nplain.jar\n"
+        );
+    }
+
+    #[test]
+    fn reports_include_recent_mod_updates() {
+        let log = |updates| {
+            Report::build_with_run(
+                "1.8.9",
+                "Forge",
+                "unknown",
+                &[],
+                &[],
+                None,
+                ReportRun {
+                    mod_updates: updates,
+                    ..Default::default()
+                },
+            )
+            .log
+        };
+        let line = "1700000000 | Sodium | 1.0 (a.jar) -> 1.1 (b.jar)\n";
+        assert!(log(Some(line)).contains(&format!(
+            "---- recent mod updates (unix time | mod | old version (file) -> new version (file)) ----\n{line}"
+        )));
+        assert!(!log(Some("")).contains("recent mod updates"));
+        assert!(!log(None).contains("recent mod updates"));
     }
 
     #[test]
@@ -8535,7 +9976,9 @@ mod native_tests {
         );
 
         let jvm = fixture.replace("libSuperResolution+linux64+release.so", "libjvm.so");
-        assert_eq!(diagnose(&jvm).unwrap().title, "The Java runtime crashed");
+        let jvm = diagnose(&jvm).unwrap();
+        assert_eq!(jvm.title, "The Java runtime crashed (libjvm.so)");
+        assert!(jvm.mods.is_empty());
     }
 
     #[test]
@@ -8641,5 +10084,177 @@ mod native_tests {
         assert!(d.title.contains("voicechat"));
         assert!(d.detail.contains("bundled with voicechat"));
         assert!(native_diagnosis("exit code 1 (0x00000001)").is_none());
+    }
+
+    #[test]
+    fn a_log_with_only_the_launch_header_is_not_game_output() {
+        let header = "──── Launching Fabric 1.21 (1.21) as Steve ────";
+        assert!(!has_game_output(header));
+        assert!(!has_game_output(&format!("{header}\n\n  \n{header}\n")));
+        assert!(!has_game_output(""));
+        assert!(has_game_output(&format!(
+            "{header}\n[main/INFO]: Setting user"
+        )));
+    }
+
+    #[test]
+    fn a_header_only_log_sends_the_launcher_log_instead() {
+        let header = "──── Launching Fabric 1.21 (1.21) as Steve ────";
+        let launcher = [
+            "[1.00s] [INFO] checking files",
+            "[2.00s] [ERROR] java not found",
+        ];
+        match log_to_send(header, &launcher) {
+            LogToSend::NeverStarted(text) => {
+                assert!(text.contains("the game never started"));
+                assert!(text.ends_with("[2.00s] [ERROR] java not found"));
+                assert!(!text.contains("Launching"));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_empty_log_sends_the_launcher_log_or_nothing() {
+        assert!(matches!(
+            log_to_send("", &["[1.00s] [INFO] x"]),
+            LogToSend::NeverStarted(_)
+        ));
+        assert_eq!(log_to_send("", &[]), LogToSend::Nothing);
+        assert_eq!(log_to_send("  \n", &["", " "]), LogToSend::Nothing);
+    }
+
+    #[test]
+    fn a_normal_log_is_sent_as_it_is() {
+        let log = "──── Launching Fabric 1.21 (1.21) as Steve ────\n[main/INFO]: Loading";
+        assert_eq!(
+            log_to_send(log, &["[1.00s] [INFO] x"]),
+            LogToSend::Game(log.to_owned())
+        );
+    }
+}
+
+#[cfg(test)]
+mod jvm_fatal_tests {
+    use super::*;
+
+    const LOG: &str = "[22:41:05] [main/INFO]: Loading Minecraft 1.20.1 with Fabric Loader 0.16.9\n[22:41:09] [Render thread/INFO]: Created: 1024x512x4 minecraft:textures/atlas/blocks.png-atlas\n";
+    const WARN: &str = "[22:41:07] [main/WARN]: Mixin apply for mod performant failed performant.mixins.json:LevelRendererMixin\n[22:41:07] [main/WARN]: InvalidInjectionException: @Inject target missing performant.mixins.json:LevelRendererMixin from mod performant\n";
+
+    fn hs_err(signal: &str, frame: &str, java: &str) -> String {
+        format!(
+            "#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  {signal} at pc=0x00007ffb86ea5e87, pid=13344, tid=17184\n#\n# Problematic frame:\n# {frame}\n#\n# An error report file with more information is saved as:\n# C:\\Arctic\\hs_err_pid13344.log\n\nJava frames: (J=compiled Java code, j=interpreted, Vv=VM code)\n{java}\n"
+        )
+    }
+
+    const ACCESS: &str = "EXCEPTION_ACCESS_VIOLATION (0xc0000005)";
+
+    #[test]
+    fn warn_mixin_lines_never_hide_a_jvm_access_violation() {
+        let text = format!("{LOG}{WARN}{}", hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", ""));
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
+        assert!(d.mods.is_empty());
+        assert!(!d.title.contains("failed to change"));
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert!(
+            d.detail
+                .contains("EXCEPTION_ACCESS_VIOLATION inside jvm.dll")
+        );
+    }
+
+    #[test]
+    fn warn_mixin_lines_alone_blame_nobody() {
+        let text = format!(
+            "{LOG}{WARN}[22:41:10] [main/WARN]: Mixin transformation of net.minecraft.A failed performant.mixins.json\n"
+        );
+        assert!(diagnose(&text).is_none());
+        let dir = tempfile::tempdir().unwrap();
+        let d = crate::crash_conflicts::diagnose_exit_in(&text, 1, &dir.path().join("mods"));
+        assert!(d.is_none_or(|d| !d.title.contains("failed to change") && d.mods.is_empty()));
+    }
+
+    #[test]
+    fn real_mixin_errors_still_blame_the_mod() {
+        let text = format!(
+            "{LOG}[22:41:10] [main/ERROR]: Mixin apply for mod performant failed performant.mixins.json:LevelRendererMixin\n"
+        );
+        assert!(diagnose(&text).unwrap().title.contains("erformant"));
+    }
+
+    #[test]
+    fn hs_err_frame_variants_name_the_library() {
+        for (frame, title, detail) in [
+            (
+                "C  [nvoglv64.dll+0x7a5e87]",
+                "The graphics driver crashed (nvoglv64.dll)",
+                None,
+            ),
+            ("C  [atio6axx.dll+0x1b2c3]", "(atio6axx.dll)", None),
+            ("C  [igvk64.dll+0x2a5e87]", "(igvk64.dll)", None),
+            (
+                "C  [lwjgl_opengl.dll+0x1234]",
+                "Minecraft crashed in native library lwjgl_opengl.dll",
+                None,
+            ),
+            (
+                "V  [libjvm.so+0x9a1b2c]  Symbol::equals+0x1",
+                "The Java runtime crashed (libjvm.so)",
+                Some("libjvm.so"),
+            ),
+        ] {
+            let signal = if frame.contains(".so") {
+                "SIGSEGV (0xb)"
+            } else {
+                ACCESS
+            };
+            let text = format!("{LOG}{WARN}{}", hs_err(signal, frame, ""));
+            let (d, _) = java_fatal_diagnosis(&text).unwrap();
+            assert!(
+                d.title.contains(title)
+                    || d.title.contains(frame.split(['[', '+']).nth(1).unwrap()),
+                "{frame}: {}",
+                d.title
+            );
+            assert!(d.mods.is_empty(), "{frame}");
+            if let Some(lib) = detail {
+                assert!(d.detail.contains(lib));
+            }
+            assert!(!d.title.contains("Performant") && !d.title.contains("performant"));
+        }
+    }
+
+    #[test]
+    fn java_frames_are_mentioned_but_not_blamed_for_a_jvm_crash() {
+        let mut text = format!(
+            "{LOG}[Arctic mixin mod] performant 1.0.0\n{}",
+            hs_err(
+                ACCESS,
+                "V  [jvm.dll+0x2a5e87]",
+                "J 1234 c2 com.performant.render.Culler.run()V (10 bytes) @ 0x0000"
+            )
+        );
+        text.push_str("\n---- full mod list (id version) ----\nperformant 1.0.0\n");
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert!(d.title.contains("jvm.dll"));
+        assert!(d.mods.is_empty());
+    }
+
+    #[test]
+    fn referenced_hs_err_file_is_read_before_mod_heuristics() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::write(
+            dir.path().join("hs_err_pid13344.log"),
+            hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", ""),
+        )
+        .unwrap();
+        let log = format!(
+            "{LOG}{WARN}[22:41:10] [main/ERROR]: Mixin apply for mod performant failed performant.mixins.json\n# An error report file with more information is saved as:\n# C:\\elsewhere\\hs_err_pid13344.log\n"
+        );
+        let d = crate::crash_conflicts::diagnose_exit_in(&log, 1, &mods).unwrap();
+        assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
+        assert!(referenced_hs_err("no report here", dir.path()).is_none());
     }
 }

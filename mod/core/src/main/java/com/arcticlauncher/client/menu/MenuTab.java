@@ -40,6 +40,11 @@ interface MenuTab {
 		return false;
 	}
 
+	/** The mouse wheel, before the tab's scroll box gets it: true when the tab used it (a zoom). */
+	default boolean wheel(double mx, double my, double amount) {
+		return false;
+	}
+
 	/** Called 20 times a second while the tab is open. */
 	default void tick(Host host) {}
 }

@@ -142,6 +142,9 @@ public final class LegacyKeys {
 		if (lwjgl > 0 && MenuKey.matches(name(lwjgl))) {
 			return Keys.MENU;
 		}
+		if (lwjgl > 0 && com.arcticlauncher.client.SearchKey.pressed(name(lwjgl))) {
+			return Keys.SEARCH;
+		}
 		switch (lwjgl) {
 			case Keyboard.KEY_ESCAPE:
 				return Keys.ESCAPE;
@@ -197,6 +200,16 @@ public final class LegacyKeys {
 			menuBinding = new net.minecraft.client.option.KeyBinding("Arctic menu", Keyboard.KEY_RSHIFT, "Arctic"); // i18n-ignore
 		}
 		return menuBinding;
+	}
+
+	private static net.minecraft.client.option.KeyBinding panoramaBinding;
+
+	/** The "Capture panorama" key binding: in Controls under "Arctic", unbound until the player picks a key. */
+	public static synchronized net.minecraft.client.option.KeyBinding panoramaBinding() {
+		if (panoramaBinding == null) {
+			panoramaBinding = new net.minecraft.client.option.KeyBinding("Capture panorama", Keyboard.KEY_NONE, "Arctic"); // i18n-ignore
+		}
+		return panoramaBinding;
 	}
 
 	/** The core's mouse button for an LWJGL 2 button. */

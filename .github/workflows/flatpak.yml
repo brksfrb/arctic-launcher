@@ -19,6 +19,10 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+      - name: Check runner tools
+        shell: bash
+        # setup-java puts the JDK on PATH before the game test build.
+        run: bash .github/scripts/preflight.sh ar as bash cargo cc chmod cmake cp env git gzip ld make mkdir pkg-config python3 ranlib rustc sed sh tar tr uname xargs
       - name: Build on Ryzen
         env:
           ARCTIC_MSA_CLIENT_ID: ${{ secrets.ARCTIC_MSA_CLIENT_ID }}
@@ -97,6 +101,7 @@ jobs:
         with:
           path: flatpak-output/site/
       - name: Attach downloads
+        # Flatpak downloads have their own signing and checksum manifest.
         if: github.event_name == 'release'
         env:
           GH_TOKEN: ${{ github.token }}

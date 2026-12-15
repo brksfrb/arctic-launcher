@@ -302,6 +302,7 @@
   "instances.sort_by.recently_updated": "最近更新",
   "instances.sort_by.relevance": "相关度",
   "instances.starting_the_download": "正在开始下载",
+  "instances.sign_in_to_list_your_server": "登录 Arctic 账号后即可提交你的服务器。",
   "instances.submit_for_review": "提交审核",
   "instances.submit_it_for_a_short_review_once_its": "提交进行简短审核。通过后所有人都能看到。",
   "instances.servers_are_reviewed_before_theyre_listed": "服务器在列出之前会经过审核。要获得批准，服务器必须在线、真正可玩（而不是仍在搭建中）、不是骗局或其他服务器的复制品，并且遵守 Minecraft 的规则。欢迎盗版（cracked）服务器和小型服务器。",
@@ -431,5 +432,6 @@
   "instances.hub.modpacks_create_instances": "每个整合包都会创建独立的实例。",
   "instances.vanilla_stays_vanilla": "原版就是纯原版：没有 Arctic Client、性能模组和光影。装饰、徽章和 Play Together 需要客户端：请使用 Arctic 实例，或开启 Arctic Client 的 Fabric 实例。",
   "instances.vanilla_try_fabric": "想要性能模组或光影？请创建 Fabric 实例。",
-  "instances.the_arctic_instance_always_plays_with_the_client": "在 Arctic 实例中始终开启：游戏内的 Arctic 菜单、HUD 和外观。如需使用自己的模组，请创建 Fabric 实例。"
+  "instances.the_arctic_instance_always_plays_with_the_client": "在 Arctic 实例中始终开启：游戏内的 Arctic 菜单、HUD 和外观。如需使用自己的模组，请创建 Fabric 实例。",
+  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version} 不支持光影：Iris 没有对应的版本。"
 }

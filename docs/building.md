@@ -75,6 +75,15 @@ client and the launcher at a local cosmetics server. Adding
 `-Darctic.selftest=true` to the instance's JVM arguments makes the client screenshot each
 of its screens and quit, which is handy after changing an adapter.
 
+The Cosmetics screen's player and the pictures on its cards are not drawn by the game: the
+core draws them itself (`looks/Doll`, `Raster`, `DollStudio`: the player model from the
+skin, the cape, and the cosmetics through the same `CuboidModel`/`MeshDraw` code the world
+uses) and hands each finished picture to the adapter as a texture (`Platform.pixels`). So
+there is no entity or world behind it, it shows on the title screen, and every version gets
+the same picture. With development-scene jars, `-Darctic.selftest=cosmetics` opens the
+screen from the title screen, screenshots its tabs, wears `-Darctic.selftest.wear=id,id`
+(and `-Darctic.selftest.cape=id`) and quits.
+
 ### D4 menu test switch
 
 In the test launcher, open the Minecraft instance's settings and add

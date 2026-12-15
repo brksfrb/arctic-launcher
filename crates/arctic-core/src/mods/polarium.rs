@@ -22,6 +22,10 @@ const MOD_ID: &str = "polarium";
 /// (Minecraft version, jar) for every version Polarium has a build for.
 pub(super) const JARS: &[(&str, &[u8])] = &[
     (
+        "26.4",
+        include_bytes!("../../../../mod/dist/polarium/polarium-26.4.jar"),
+    ),
+    (
         "26.3",
         include_bytes!("../../../../mod/dist/polarium/polarium-26.3.jar"),
     ),
@@ -171,6 +175,17 @@ mod tests {
     }
 
     #[test]
+    fn updating_to_26_4_installs_the_bundled_26_4_jar() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        sync(&mods, "26.3", true).unwrap();
+        sync(&mods, "26.4", true).unwrap();
+        let jar = mods.join(FILE_NAME);
+        assert_eq!(fs::read(&jar).unwrap(), jar_for("26.4").unwrap());
+        assert_eq!(minecraft_requirement(&jar).as_deref(), Some("26.4"));
+    }
+
+    #[test]
     fn added_for_a_covered_version_and_taken_out_when_off() {
         let dir = tempfile::tempdir().unwrap();
         let mods = dir.path().join("mods");
@@ -230,5 +245,27 @@ mod tests {
         sync(&mods, "26.2", true).unwrap();
         assert!(!installed(&mods));
         assert!(mods.join("polarium-mine.jar").exists());
+    }
+
+    /// Health Indicators keeps every entity's render state in one unsynchronized map while the game
+    /// makes it; Polarium making states on several threads broke the map and froze the game
+    /// (crashes 952, 957). Every 26.x jar must carry the list of mods it steps aside for.
+    #[test]
+    fn modern_jars_step_aside_for_health_indicators() {
+        for (version, jar) in JARS.iter().filter(|(v, _)| !v.starts_with("1.")) {
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(*jar)).unwrap();
+            let mut class = Vec::new();
+            archive
+                .by_name("com/arcticlauncher/polarium/SharedStateMods.class")
+                .unwrap_or_else(|_| {
+                    panic!("polarium-{version}.jar predates the Health Indicators fix")
+                })
+                .read_to_end(&mut class)
+                .unwrap();
+            assert!(
+                class.windows(16).any(|w| w == b"healthindicators"),
+                "polarium-{version}.jar doesn't know Health Indicators"
+            );
+        }
     }
 }

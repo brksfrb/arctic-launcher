@@ -253,6 +253,7 @@ impl ArcticApp {
         match result {
             Ok(Some(instance)) => {
                 self.reload_instances();
+                self.select_instance(&instance.id);
                 self.toasts.push(
                     Kind::Success,
                     tf!("instances.installed_4", name = instance.name),

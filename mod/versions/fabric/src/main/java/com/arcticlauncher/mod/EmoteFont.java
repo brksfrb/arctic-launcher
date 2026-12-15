@@ -102,7 +102,11 @@ public final class EmoteFont implements GlyphProvider {
 				texture,
 				//#endif
 				//#if MC >= 1.21.6
+				//#if MC >= 26.4
+				net.minecraft.client.Minecraft.getInstance().getTextureManager().getTexture(texture).textureView(),
+				//#else
 				net.minecraft.client.Minecraft.getInstance().getTextureManager().getTexture(texture).getTextureView(),
+				//#endif
 				//#endif
 				u0, u1, v0, v1, 0, 10, 0, 10);
 	}

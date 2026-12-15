@@ -28,7 +28,12 @@ abstract class ChatEmojiMixin {
 
 	@Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
 	//#if MC >= 1.20
+	//#if MC >= 26.4
+	private void arctic$emoji(GuiGraphicsExtractor g, CallbackInfo ci) {
+		int mouseX = g.mouseX(), mouseY = g.mouseY();
+	//#else
 	private void arctic$emoji(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+	//#endif
 		arctic$draw(new GfxImpl(g), mouseX, mouseY);
 	}
 	//#elif MC >= 1.16

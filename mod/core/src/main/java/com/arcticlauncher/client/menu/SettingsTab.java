@@ -3,13 +3,15 @@ package com.arcticlauncher.client.menu;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Lang;
 import com.arcticlauncher.client.MenuKey;
+import com.arcticlauncher.client.SearchKey;
+import com.arcticlauncher.client.ui.KeyButton;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.ui.Label;
 
 /**
  * The client's own settings, opened by the sidebar's Settings button: the Mods grid's tile size, how the menus look
- * (what the Menu Style card was), the client's keys and its connection switch. Mods' settings stay on their cards.
+ * (what the Menu Style card was), and the client's keys. Mods' settings stay on their cards.
  */
 final class SettingsTab implements MenuTab {
 	private static final int CARD_H = 66;
@@ -66,12 +68,15 @@ final class SettingsTab implements MenuTab {
 		f.key(Lang.t("mods.menu_key"), Lang.t("mods.also_in_minecrafts_controls_under_arctic_esc_restores"),
 				Form.key(MenuKey::current, MenuKey::set));
 		if (ArcticClient.platform().hasFeatures()) {
+			f.comboKey(Lang.t("mods.search_shortcut"), Lang.t("mods.search_shortcut_hint"), new KeyButton.Binding() {
+				@Override public String get() { return SearchKey.current(); }
+				@Override public void set(String k) { SearchKey.set(k); }
+				@Override public boolean combo() { return true; }
+				@Override public String reset() { return SearchKey.DEFAULT; }
+			}, SearchKey::conflict);
 			f.toggle(Lang.t("mods.command_palette"), Lang.t("mods.command_palette_hint"), () -> c.commandPalette, on -> c.commandPalette = on);
 		}
 
-		f.section(Lang.t("mods.connection"));
-		f.toggle(Lang.t("mods.ignore_mojang_server_blocklist"), Lang.t("mods.allow_connections_to_servers_blocked_by_mojang"),
-				() -> c.ignoreMojangServerBlocklist, on -> c.ignoreMojangServerBlocklist = on);
 		f.done();
 	}
 }

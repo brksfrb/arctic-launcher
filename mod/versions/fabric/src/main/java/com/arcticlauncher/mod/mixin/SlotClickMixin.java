@@ -15,9 +15,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Lock Slots: a click on a locked slot (or a number-key swap with one) goes nowhere; the lock key + click locks. */
 @Mixin(AbstractContainerScreen.class)
 abstract class SlotClickMixin {
+	//#if MC >= 26.4
+	@Inject(method = "slotClicked", at = @At("HEAD"), cancellable = true)
+	private void arctic$lock(net.minecraft.client.gui.components.inventory.SlotWidget widget, int slotId, int button,
+			ContainerInput type, CallbackInfo ci) {
+		Slot slot = widget == null ? null : widget.slot();
+	//#else
 	@Inject(method = "slotClicked(Lnet/minecraft/world/inventory/Slot;IILnet/minecraft/world/inventory/ContainerInput;)V",
 			at = @At("HEAD"), cancellable = true, require = 0)
 	private void arctic$lock(Slot slot, int slotId, int button, ContainerInput type, CallbackInfo ci) {
+	//#endif
 		if (ArcticClient.config() == null || ArcticClient.platform() == null) {
 			return;
 		}

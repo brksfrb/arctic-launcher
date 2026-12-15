@@ -4,7 +4,7 @@ import com.arcticlauncher.client.gfx.Gfx;
 import com.arcticlauncher.client.style.Style;
 
 import com.arcticlauncher.client.Lang;
-/** Friends as a page: who's online and where, chat, screenshots, voice, duels. */
+/** Friends as a page: who's online and where, requests, chat, screenshots, voice, duels. */
 final class FriendsPage implements MenuTab {
 	private final FriendsTab friends = new FriendsTab();
 	private int x;
@@ -31,7 +31,18 @@ final class FriendsPage implements MenuTab {
 
 	@Override
 	public void draw(Gfx g, Style s, int mx, int my) {
-		friends.draw(g, s, x, top, w);
+		friends.draw(g, s, x, top, w, mx, my);
+	}
+
+	@Override
+	public void tick(Host host) {
+		friends.tick(host);
+	}
+
+	/** Live search and answers to "Add friend" keep the text box typed in. */
+	@Override
+	public boolean rebuildWhileTyping() {
+		return true;
 	}
 
 	@Override

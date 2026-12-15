@@ -31,7 +31,7 @@ final class RoundedCorners {
 		if (id == null) {
 			id = Compat.id(ArcticMod.ID, "dyn/corner_" + r);
 			DynamicTexture texture = Compat.texture(Lang.t("platform.arctic_rounded_corner"), circle(r));
-			Minecraft.getInstance().getTextureManager().register(id, texture);
+			Compat.registerTexture(id, texture);
 			TEXTURES.put(r, id);
 		}
 		return id;

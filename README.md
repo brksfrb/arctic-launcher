@@ -7,7 +7,7 @@
 <p align="center">
   A Minecraft launcher with the Arctic Client built in.<br>
   The launcher runs every release, with mod loaders, mods, modpacks, accounts, servers and friends.<br>
-  The client adds 128 built-in mods, including 53 HUD widgets (52 on 1.8.9), plus Polarium, replays, cosmetics and voice.
+  The client adds 129 built-in mods, including 53 HUD widgets (52 on 1.8.9), plus Polarium, replays, cosmetics and voice.
 </p>
 
 <p align="center">
@@ -58,7 +58,7 @@ Press Right Shift in game for the client menu. The client is on by default for V
 
 ### Client mods
 
-The Mods screen on current versions lists **128 built-in mods, including 53 HUD widgets** (52 on 1.8.9, see below): every tile `ModCatalog` shows there. 1.8.9 also has 1.7 Animations, which is not in that 128. A version with no hook for a mod leaves that tile off, so an older version can show fewer. The names below are those tiles, in the category the screen uses.
+The Mods screen on current versions lists **129 built-in mods, including 53 HUD widgets** (52 on 1.8.9, see below): every tile `ModCatalog` shows there. 1.8.9 also has 1.7 Animations, which is not in that 129. A version with no hook for a mod leaves that tile off, so an older version can show fewer. The names below are those tiles, in the category the screen uses.
 
 **Combat (6).** Combat Feedback (hit marker, hit and kill sounds, low-health warning), Attack Range Indicator, Hitboxes, Hit Color, TNT Timer, Low Durability.
 
@@ -68,25 +68,27 @@ The Mods screen on current versions lists **128 built-in mods, including 53 HUD 
 
 **Visual (23).** Fullbright, Crosshair (shape, size, color, or your own picture), Time Changer, Clear Weather, Low Fire, Motion Blur, Item Physics, Block Outline, Glint Colorizer, Shiny Pots, 2D Items, Dynamic FOV, Fog, Mob Size, Hide Titles, Damage Tint, Scoreboard, Dynamic FPS, No Hurt Shake, Debug Screen (colored F3), Particle Control, Held Item, Packs & Shaders (resource packs and shaders from Modrinth, including from the in-game menu).
 
-**Chat (7).** Chat (timestamps, stacked lines, mentions, `{x}` `{y}` `{z}` placeholders, mute), Chat History (search, filters, a second chat, longer scrollback), Emoji and Symbols, Quick Messages, Auto Text, Auto GG, Streamer Mode.
+**Chat (7).** Chat (timestamps, stacked lines, mentions, `{x}` `{y}` `{z}` placeholders, mute), Chat History (search, filters, a second chat, longer scrollback), Emoji and Symbols, Auto Text (send a message or command with a hotkey), Auto Respond (reply to chat triggers), Auto GG, Streamer Mode.
 
 **Tools (7).** Waypoints, Screenshots (copy to the clipboard), Replays, Death Position, Confirm Leaving, Auto Reconnect, Quickplay (Hypixel `/play` groups: Bed Wars, SkyWars, Duels, Murder Mystery, TNT Games, Build Battle, Blitz SG, Mega Walls, Arcade, SkyBlock; other servers ignore commands they do not know).
 
 **Players (7).** Tier Tags (PvPTiers or SubTiers, best tier or one mode, on the name tag and in the tab list, such as `HT3 Sword | Steve`), Ping Tags, Tab Ping, Find Me in Tab, Arctic Badge, Own Name Tag, OptiFine Capes (without OptiFine).
 
-**Social (4).** Friends, Emotes, Auto LAN (opens your singleplayer world to LAN while you host in Play together: survival, no cheats), Team View (scoreboard teammates outlined through walls; a box on 1.8.9).
+**Social (5).** Friends, Emotes, Player Menu, Auto LAN (opens your singleplayer world to LAN while you host in Play together: survival, no cheats), Team View (scoreboard teammates outlined through walls; a box on 1.8.9).
 
-**Client (2).** Account (switch accounts, or the proxy), Cosmetics Check. The **Settings** button under the account card holds the client's own settings: Layout (Mods tile size, Big by default), Menu Style (Arctic, Aurora, Classic or Vanilla, plus the smooth font), Controls (menu key, Command Palette on Ctrl+K: mods, servers, friends) and Connection (ignore Mojang's server blocklist).
+For the Player Menu, aim at a player and hold the middle mouse button. Move toward an action and release to select it. Press Esc or release in the center to cancel. A quick tap without moving does nothing, and a tap that ends before the wheel appears also does nothing. The wheel can add or remove an Arctic friend, copy a name, mute chat, or send custom commands such as `/msg {player} hi`, `/tpa {player}`, and `/party invite {player}`. Select Remove Friend twice within three seconds to confirm.
+
+**Client (2).** Account (switch accounts, or the proxy), Cosmetics Check. The **Settings** button under the account card holds the client's own settings: Layout (Mods tile size, Big by default), Menu Style (Arctic, Aurora, Classic or Vanilla, plus the smooth font) and Controls (menu key, Command Palette on Ctrl+K: mods, servers, friends).
 
 **HUD (2, plus the 53 widgets).** Saturation Bar, HUD Style.
 
 **No category chip (3).** Chunk Borders, Scrollable Tooltips, Sound Changer. They are on the Mods screen; the old Gameplay chip is gone.
 
-Those groups are 75 tiles. With the 53 HUD widgets, that is 128.
+Those groups are 76 tiles. With the 53 HUD widgets, that is 129.
 
 ### HUD widgets
 
-There are **53 HUD widgets**, all part of the 128. 1.8.9 has no Cooldowns widget, so it has 52. Four looks, named Arctic, Clean, Minimal and Rainbow, apply to every widget at once. Widgets line up on their own and snap when you move them. The server scoreboard and boss bar move, resize and hide the same way.
+There are **53 HUD widgets**, all part of the 129. 1.8.9 has no Cooldowns widget, so it has 52. Four looks, named Arctic, Clean, Minimal and Rainbow, apply to every widget at once. Widgets line up on their own and snap when you move them. The server scoreboard and boss bar move, resize and hide the same way.
 
 **Performance (13).** FPS, Ping, TPS, Frame time, 1% low, CPU, PC CPU, PC RAM, Alloc, GPU, VRAM, Memory, Entities.
 
@@ -100,7 +102,7 @@ There are **53 HUD widgets**, all part of the 128. 1.8.9 has no Cooldowns widget
 
 One switch, on by default, adds optimization mods from Modrinth for that Minecraft version: ModernFix, Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, Particle Core and BadOptimizations. It applies to Vanilla (which runs on Fabric underneath) and to Fabric and Quilt instances, and it skips a mod you already have, or one that does the same job. A mod with no build for that version is skipped.
 
-The same switch installs **Polarium** where the launcher has a build: 1.8.9 on Fabric, and 26.1.2, 26.2 and 26.3. Polarium draws entities on the GPU and spreads their work across CPU cores, for servers with a lot of players. Forge 1.8.9 gets EntityCulling instead (Patcher and OneConfig are no longer installed; copies an older launcher put there are removed at launch, ones you added yourself stay). Wavey Capes is a separate optional mod, not part of this set.
+The same switch installs **Polarium** where the launcher has a build: 1.8.9 on Fabric, and 26.1.2, 26.2, 26.3 and 26.4. Polarium draws entities on the GPU and spreads their work across CPU cores, for servers with a lot of players. Forge 1.8.9 gets EntityCulling instead (Patcher and OneConfig are no longer installed; copies an older launcher put there are removed at launch, ones you added yourself stay). Wavey Capes is a separate optional mod, not part of this set.
 
 ### Social
 
@@ -186,7 +188,7 @@ arctic launch                          # latest release, active account
 arctic launch 1.20.1 --account Alex --memory 6G
 arctic launch latest --wait
 arctic install 1.21.4                  # download only
-arctic instances create "Fabric" --version 26.3 --loader fabric
+arctic instances create "Fabric" --version 26.4 --loader fabric
 arctic mods install sodium --instance fabric
 arctic launch --instance fabric
 arctic profiles create "Speedruns" --switch

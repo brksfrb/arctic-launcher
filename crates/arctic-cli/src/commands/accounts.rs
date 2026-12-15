@@ -19,7 +19,7 @@ pub fn run(ctx: &Ctx, command: &AccountsCommand) -> Result<i32> {
         AccountsCommand::List => list(ctx, &store),
         #[cfg(feature = "offline-accounts")]
         AccountsCommand::AddOffline { username } => {
-            let account = offline::create(username)?;
+            let account = offline::guest(username)?;
             store.upsert(account.clone());
             store.save(&ctx.dirs)?;
             ctx.out.emit(

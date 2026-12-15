@@ -1,0 +1,6 @@
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=25.0.1; source JAVA_RUNTIME_VERSION=25.0.2+10-LTS; named JAVA_VERSION=25.0.1; named JAVA_RUNTIME_VERSION=25.0.2+10-LTS; named rebuilt=false; rebuild reason=none; java executable=C:\Users\player\AppData\Roaming\Arctic\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe
+[00:00:00] [main/INFO]: Loading Minecraft 26.4 with Fabric Loader 0.18.1
+OpenJDK 64-Bit Server VM warning: Intrinsic method java.lang.ref.Reference.get0 is annotated with @IntrinsicCandidate, but no compiler intrinsic is defined for the method
+Exception in thread "main" java.lang.UnsatisfiedLinkError: 'java.lang.Object java.lang.ref.Reference.get0()'
+	at java.base/java.lang.ref.Reference.get0(Native Method)
+	at java.base/java.lang.ref.Reference.get(Reference.java:400)

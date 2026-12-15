@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Held Item: the hands are drawn inside a saved matrix with the player's offset and size applied. */
 @Mixin(HeldItemRenderer.class)
 abstract class HeldItemTweakMixin {
-	@Inject(method = "renderArmHoldingItem", at = @At("HEAD"))
+	@Inject(method = "renderArmHoldingItem", at = @At("HEAD"), require = 0)
 	private void arctic$start(float partial, CallbackInfo ci) {
 		GlStateManager.pushMatrix();
 		float[] v = HeldItemTweak.values(ArcticClient.config());
@@ -22,7 +22,7 @@ abstract class HeldItemTweakMixin {
 		}
 	}
 
-	@Inject(method = "renderArmHoldingItem", at = @At("RETURN"))
+	@Inject(method = "renderArmHoldingItem", at = @At("RETURN"), require = 0)
 	private void arctic$end(float partial, CallbackInfo ci) {
 		GlStateManager.popMatrix();
 	}

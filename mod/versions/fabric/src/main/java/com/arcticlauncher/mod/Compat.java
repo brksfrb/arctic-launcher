@@ -43,7 +43,10 @@ public final class Compat {
 		return id == null ? null : id.getPath();
 	}
 	/** GuiGraphics.blitSprite(pipeline, sprite, x, y, w, h, color). */
-	//#if MC >= 26.3
+	//#if MC >= 26.4
+	public static final String BLIT_SPRITE_TINTED = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIIII)V";
+	public static final String BLIT_SPRITE = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIII)V";
+	//#elif MC >= 26.3
 	public static final String BLIT_SPRITE_TINTED = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIIII)V";
 	public static final String BLIT_SPRITE = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V";
 	//#elif MC >= 1.21.6
@@ -63,6 +66,22 @@ public final class Compat {
 	public static final boolean FEATURES = true;
 
 	private Compat() {}
+
+	public static boolean visible(net.minecraft.client.gui.components.AbstractWidget widget) {
+		//#if MC >= 26.4
+		return widget.isVisible();
+		//#else
+		return widget.visible;
+		//#endif
+	}
+
+	public static void visible(net.minecraft.client.gui.components.AbstractWidget widget, boolean visible) {
+		//#if MC >= 26.4
+		widget.setVisible(visible);
+		//#else
+		widget.visible = visible;
+		//#endif
+	}
 
 	/** Plain text (Component.literal from 1.19; TextComponent before). */
 	public static net.minecraft.network.chat.MutableComponent literal(String text) {
@@ -187,11 +206,24 @@ public final class Compat {
 
 	// ---- Keys --------------------------------------------------------------------
 
-	/** Is a keyboard key (by Minecraft name) held? */
+	private static InputConstants.Key knownKey(String name, java.util.function.Function<String, InputConstants.Key> lookup) {
+		try {
+			return lookup.apply(name);
+		} catch (IllegalArgumentException | StringIndexOutOfBoundsException unsupported) {
+			// Saved names can be malformed or come from another version.
+			return null;
+		}
+	}
+
+	/** Is a key (by Minecraft name) held? */
 	public static boolean keyDown(String name) {
-		InputConstants.Key key = InputConstants.getKey(name);
+		return keyDown(name, InputConstants::getKey);
+	}
+
+	static boolean keyDown(String name, java.util.function.Function<String, InputConstants.Key> lookup) {
+		InputConstants.Key key = knownKey(name, lookup);
 		// Unbound ("key.keyboard.unknown" is -1): asking GLFW about it logs a GL error every frame.
-		if (key.getValue() < 0) {
+		if (key == null || key.getValue() < 0) {
 			return false;
 		}
 		if (key.getType() == InputConstants.Type.MOUSE) {
@@ -206,6 +238,14 @@ public final class Compat {
 		return InputConstants.isKeyDown(mc().getWindow().getWindow(), key.getValue());
 		//#else
 		return org.lwjgl.glfw.GLFW.glfwGetKey(mc().getWindow().getWindow(), key.getValue()) == org.lwjgl.glfw.GLFW.GLFW_PRESS;
+		//#endif
+	}
+
+	static void registerTexture(net.minecraft.resources.Identifier id, DynamicTexture texture) {
+		//#if MC >= 26.4
+		texture.register(mc().getTextureManager(), id);
+		//#else
+		mc().getTextureManager().register(id, texture);
 		//#endif
 	}
 
@@ -285,10 +325,14 @@ public final class Compat {
 	public static double[] guiMouse() {
 		Minecraft mc = mc();
 		com.mojang.blaze3d.platform.Window w = mc.getWindow();
+		//#if MC >= 26.4
+		return new double[] {mc.mouseHandler.getScaledXPos(w), mc.mouseHandler.getScaledYPos(w)};
+		//#else
 		return new double[] {
 				mc.mouseHandler.xpos() * w.getGuiScaledWidth() / Math.max(1, w.getScreenWidth()),
 				mc.mouseHandler.ypos() * w.getGuiScaledHeight() / Math.max(1, w.getScreenHeight()),
 		};
+		//#endif
 	}
 
 	/** Mouse buttons held right now (kept by MouseHandlerMixin; some versions can't be asked). */
@@ -325,11 +369,18 @@ public final class Compat {
 	}
 
 	public static String keyLabel(String name) {
+		return keyLabel(name, InputConstants::getKey);
+	}
+
+	static String keyLabel(String name, java.util.function.Function<String, InputConstants.Key> lookup) {
+		InputConstants.Key key = knownKey(name, lookup);
+		if (key == null) {
+			return name;
+		}
 		//#if MC >= 1.16
-		return InputConstants.getKey(name).getDisplayName().getString();
+		return key.getDisplayName().getString();
 		//#else
 		// Keys named by translation ("key.keyboard.f9"), else by the keyboard layout's letter.
-		InputConstants.Key key = InputConstants.getKey(name);
 		String label = net.minecraft.client.resources.language.I18n.get(key.getName());
 		if (!label.equals(key.getName())) {
 			return label;

@@ -19,6 +19,8 @@ impl ArcticApp {
             t!("accounts.accounts"),
             t!("accounts.click_an_account_to_play_as_it_sign_ins_stay"),
         );
+        self.arctic_card(ui);
+        ui.add_space(14.0);
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(14.0, 14.0);
             let ids: Vec<String> = self
@@ -40,6 +42,7 @@ impl ArcticApp {
             return;
         };
         let active = self.accounts.active.as_deref() == Some(id);
+        let note = self.arctic.claim_note(id);
         let (rect, response, hover) = widgets::hover_card(ui, p, CARD.into(), active);
         let painter = ui.painter();
         let face = egui::Rect::from_min_size(rect.left_top() + vec2(18.0, 20.0), vec2(56.0, 56.0));
@@ -68,6 +71,10 @@ impl ArcticApp {
         );
         let (badge, color) = if account.is_microsoft() {
             ("Microsoft", p.accent)
+        } else if account.arctic.is_some() {
+            ("Arctic", p.accent)
+        } else if account.guest {
+            (t!("accounts.guest"), p.muted)
         } else {
             (t!("accounts.offline"), p.muted)
         };
@@ -87,6 +94,18 @@ impl ArcticApp {
             FontId::proportional(11.5),
             color,
         );
+        let warning_clicked = note.is_some_and(|note| {
+            let center = rect.left_top() + vec2(178.0, 58.0);
+            let warning = egui::Rect::from_center_size(center, vec2(20.0, 20.0));
+            let stroke = Stroke::new(1.3, p.warn);
+            painter.circle_stroke(center, 7.0, stroke);
+            painter.line_segment([center - vec2(0.0, 3.5), center + vec2(0.0, 0.5)], stroke);
+            painter.circle_filled(center + vec2(0.0, 3.0), 0.9, p.warn);
+            ui.interact(warning, response.id.with("claim_note"), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::Help)
+                .on_hover_text(note)
+                .clicked()
+        });
         if active {
             let check = egui::Rect::from_center_size(
                 rect.right_top() + vec2(-20.0, 20.0),
@@ -97,36 +116,40 @@ impl ArcticApp {
         }
 
         // Remove button fades in on hover (bottom-right).
-        let trash = egui::Rect::from_center_size(
-            rect.right_bottom() + vec2(-22.0, -22.0),
-            vec2(28.0, 28.0),
-        );
-        let trash_response = ui.interact(trash, response.id.with("remove"), Sense::click());
-        if hover > 0.01 {
-            let color = if trash_response.hovered() {
-                p.error
-            } else {
-                p.muted
-            };
-            let painter = ui.painter();
-            painter.rect_filled(
-                trash,
-                CornerRadius::same(8),
-                p.surface_hover.gamma_multiply(hover),
+        let remove = if self.arctic_can_remove(&account) {
+            let trash = egui::Rect::from_center_size(
+                rect.right_bottom() + vec2(-22.0, -22.0),
+                vec2(28.0, 28.0),
             );
-            icons::draw(
-                painter,
-                Icon::Trash,
-                trash.shrink(7.0),
-                color.gamma_multiply(hover),
-            );
-        }
-        if trash_response
-            .on_hover_text(t!("accounts.remove_account"))
-            .clicked()
-        {
+            let trash_response = ui.interact(trash, response.id.with("remove"), Sense::click());
+            if hover > 0.01 {
+                let color = if trash_response.hovered() {
+                    p.error
+                } else {
+                    p.muted
+                };
+                let painter = ui.painter();
+                painter.rect_filled(
+                    trash,
+                    CornerRadius::same(8),
+                    p.surface_hover.gamma_multiply(hover),
+                );
+                icons::draw(
+                    painter,
+                    Icon::Trash,
+                    trash.shrink(7.0),
+                    color.gamma_multiply(hover),
+                );
+            }
+            trash_response
+                .on_hover_text(t!("accounts.remove_account"))
+                .clicked()
+        } else {
+            false
+        };
+        if remove {
             self.remove_confirm = Some(account.id.clone());
-        } else if response.clicked() && !active {
+        } else if response.clicked() && !active && !warning_clicked {
             self.accounts.set_active(&account.id);
             self.save_accounts();
             self.toasts.push(

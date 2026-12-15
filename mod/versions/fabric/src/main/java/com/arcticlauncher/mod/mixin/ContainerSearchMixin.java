@@ -17,12 +17,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Inventory Search: its line at the top of every chest and inventory screen. */
 @Mixin(AbstractContainerScreen.class)
 abstract class ContainerSearchMixin {
+	//#if MC < 26.4
 	@Shadow
 	protected Slot hoveredSlot;
+	//#endif
 
 	@Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
 	//#if MC >= 1.20
+	//#if MC >= 26.4
+	private void arctic$search(GuiGraphicsExtractor g, CallbackInfo ci) {
+		int mouseX = g.mouseX(), mouseY = g.mouseY();
+	//#else
 	private void arctic$search(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+	//#endif
 		arctic$line(new GfxImpl(g), mouseX, mouseY);
 	}
 	//#elif MC >= 1.16
@@ -36,6 +43,9 @@ abstract class ContainerSearchMixin {
 	//#endif
 
 	private void arctic$line(GfxImpl g, int mouseX, int mouseY) {
+		//#if MC >= 26.4
+		Slot hoveredSlot = ContainerOverlay.hovered(this);
+		//#endif
 		ContainerOverlay.draw(g, hoveredSlot, mouseX, mouseY);
 	}
 

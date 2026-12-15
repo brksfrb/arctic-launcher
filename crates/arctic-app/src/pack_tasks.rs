@@ -84,7 +84,12 @@ impl Tasks {
         };
         let mut note = String::new();
         let mut shaders_switched_on = false;
-        if kind == PackKind::Shader {
+        // No Iris build for this Minecraft version (1.8.9): the pack is only stored, and nothing
+        // is added or switched on for it.
+        let shaders_possible = game.is_empty() || mods::iris_auto::iris_available(game);
+        if kind == PackKind::Shader && !shaders_possible {
+            note = t!("tasks.shaders_arent_available_on_this_version_so_the").into();
+        } else if kind == PackKind::Shader {
             match instance.loader.kind() {
                 // Plain Vanilla has no shader support: the pack is only stored.
                 None if instance.is_plain_vanilla() => {}

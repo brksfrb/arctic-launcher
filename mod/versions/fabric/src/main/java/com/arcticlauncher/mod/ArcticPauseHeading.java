@@ -23,7 +23,11 @@ public final class ArcticPauseHeading extends StringWidget {
 	}
 
 	@Override
+	//#if MC >= 26.4
+	public void extractWidgetRenderState(GuiGraphicsExtractor graphics) {
+	//#else
 	public void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mx, int my, float delta) {
+	//#endif
 		if (gfx == null) gfx = new GfxImpl(graphics);
 		else gfx.bind(graphics);
 		gfx.menuText(Draw.TEST_MENU_FANCY);

@@ -17,6 +17,45 @@ import org.junit.jupiter.api.io.TempDir;
 class FreezeWatchdogTest {
 	@TempDir Path dir;
 
+	@Test void aFreezeMostlyLostToJvmPausesIsLabelledAsAWholeGamePause() {
+		assertFalse(FreezeWatchdog.wholeJvmStalled(0, 8_000_000_000L));
+		assertFalse(FreezeWatchdog.wholeJvmStalled(3_000_000_000L, 8_000_000_000L));
+		assertTrue(FreezeWatchdog.wholeJvmStalled(4_000_000_000L, 8_000_000_000L));
+		assertFalse(FreezeWatchdog.wholeJvmStalled(1, 0));
+
+		FreezeWatchdog.Freeze f = new FreezeWatchdog.Freeze();
+		f.beat = 1_000_000_000L;
+		f.end = 9_000_000_000L; // 8 s
+		f.uptimeStartMs = 12_345;
+		f.add(new StackTraceElement[] {new StackTraceElement("com.example.Mod", "tick", "Mod.java", 7)}, Thread.State.RUNNABLE);
+		f.stalled(0, 0);
+		f.stalled(1_000_000_000L, 100_000_000L); // a normal 500 ms sample interval is not a stall
+		assertFalse(f.wholeJvmStalled(0));
+		assertTrue(f.summary().contains("mostly in com.example.Mod.tick"), f.summary());
+		f.stalled(6_500_000_000L, 0); // the watchdog thread itself was stopped for 6 s
+		assertTrue(f.wholeJvmStalled(0));
+		String summary = f.summary();
+		assertTrue(summary.contains("whole game paused (JVM-wide stall)"), summary);
+		assertFalse(summary.contains("mostly in"), summary);
+		String report = f.render(true, 0);
+		assertTrue(report.contains("jvm stall: 6.5s of 8.0s"), report);
+		assertTrue(report.contains("jvm uptime at start: 12.345s"), report);
+	}
+
+	@Test void theSamplerLoopFeedsStallTimeThroughSampled() {
+		FreezeWatchdog.Freeze f = new FreezeWatchdog.Freeze();
+		f.beat = 1_000_000_000L;
+		f.end = 9_000_000_000L;
+		f.sampled(0, 1_000_000L);
+		f.sampled(500_000_000L, 2_000_000L); // ordinary sample
+		assertEquals(0, f.stallNanos);
+		f.sampled(7_000_000_000L, 3_000_000_000L); // JVM-wide pause during a sample
+		assertTrue(f.stallNanos >= 3_000_000_000L, "" + f.stallNanos);
+		assertEquals(3_000_000_000L, f.maxSampleNanos);
+		assertEquals(7_000_000_000L, f.maxGapNanos);
+		assertTrue(f.wholeJvmStalled(0));
+	}
+
 	@Test void aStalledClientLeavesEvidenceBeforeRecoveryAndRewritesTheSameFile() throws Exception {
 		final java.util.List<String> lines = new java.util.concurrent.CopyOnWriteArrayList<String>();
 		FreezeWatchdog.logTo(new java.util.function.Consumer<String>() {
@@ -54,6 +93,9 @@ class FreezeWatchdogTest {
 		assertEquals(snapshot, files[0].toPath());
 		assertTrue(text.contains("Thread.sleep"), text);
 		assertTrue(text.contains("test event 7"), text);
+		// The real watchdog (not hand-set fields) must record the JVM uptime at freeze start.
+		assertTrue(text.contains("jvm uptime at start: "), text);
+		assertFalse(text.contains("jvm uptime at start: 0.000s"), text);
 		assertEquals(1, lines.size());
 		assertTrue(lines.get(0).startsWith("Arctic: game froze for "), lines.get(0));
 	}
@@ -117,7 +159,7 @@ class FreezeWatchdogTest {
 			while (ManagementFactory.getThreadMXBean().findDeadlockedThreads() == null
 					&& System.nanoTime() < deadline) Thread.sleep(10);
 			String details = FreezeWatchdog.blockedOn(a.getId());
-			assertTrue(details.contains("Client \"cycle a\" id=" + a.getId() + " state=WAITING"), details);
+			assertTrue(details.contains("Sampled \"cycle a\" id=" + a.getId() + " state=WAITING"), details);
 			assertTrue(details.contains("Owner \"cycle b\" id=" + b.getId() + " state=WAITING"), details);
 			assertTrue(details.contains("Deadlocks: cycle(s) detected"), details);
 			assertTrue(details.contains("-> owner \"cycle a\" id=" + a.getId()), details);
@@ -146,7 +188,7 @@ class FreezeWatchdogTest {
 				});
 		String details = FreezeWatchdog.blockedOn(limited, Thread.currentThread().getId());
 		assertTrue(details.contains("using basic thread info"), details);
-		assertTrue(details.contains("Client \"" + Thread.currentThread().getName()), details);
+		assertTrue(details.contains("Sampled \"" + Thread.currentThread().getName()), details);
 		assertTrue(details.contains("Deadlocks (monitors only): none detected"), details);
 		ThreadMXBean denied = (ThreadMXBean) Proxy.newProxyInstance(
 				ThreadMXBean.class.getClassLoader(), new Class<?>[] {ThreadMXBean.class}, (proxy, method, args) -> {

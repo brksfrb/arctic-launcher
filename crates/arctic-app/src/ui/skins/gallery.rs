@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use arctic_core::cosmetics::{GalleryItem, GallerySort};
+use arctic_core::skins::Variant;
 use eframe::egui::{self, RichText, vec2};
 
 use crate::app::ArcticApp;
@@ -44,7 +45,7 @@ pub struct GalleryUi {
     pub pngs: HashMap<String, Vec<u8>>,
     typed_at: Option<f64>,
     pub busy: bool,
-    wear_request: Option<(uuid::Uuid, String)>,
+    wear_request: Option<super::GalleryWear<(String, Variant)>>,
     /// A library skin about to be shared, and the name typed for it (asked first: no random file names).
     naming: Option<(arctic_core::skins::SkinEntry, String)>,
     /// The share is on its way to the server (the dialog stays open for its answer).
@@ -172,8 +173,28 @@ impl GalleryUi {
         self.wear_request.is_some()
     }
 
-    pub(super) fn cancel_wear(&mut self) {
-        if self.wear_request.take().is_some() {
+    pub(super) fn preview(&self, owner: &super::LookOwner) -> Option<&(String, Variant)> {
+        self.wear_request
+            .as_ref()
+            .and_then(|wear| (&wear.owner == owner).then_some(&wear.preview))
+    }
+
+    pub(super) fn may_wear(&self, owner: &super::LookOwner) -> bool {
+        !self.busy || self.preview(owner).is_some()
+    }
+
+    pub(super) fn begin_wear(&mut self, selection: super::GalleryWear<(String, Variant)>) {
+        self.busy = true;
+        self.wear_request = Some(selection);
+    }
+
+    pub(super) fn cancel_wear(&mut self, owner: &super::LookOwner) {
+        if self
+            .wear_request
+            .as_ref()
+            .is_some_and(|wear| &wear.owner == owner)
+        {
+            self.wear_request = None;
             self.busy = false;
         }
     }
@@ -246,8 +267,10 @@ impl ArcticApp {
             Some(Ok(items)) => items.clone(),
         };
         let may_wear = self.arctic_state().is_some()
-            && (!self.skins.gallery.busy || self.skins.gallery.wear_pending());
-        let trying = match &self.skins.trying.skin {
+            && self
+                .active_look_owner()
+                .is_some_and(|owner| self.skins.gallery.may_wear(&owner));
+        let trying = match self.trying_skin() {
             Some(Some((key, _))) => Some(key.clone()),
             _ => None,
         };
@@ -290,14 +313,12 @@ impl ArcticApp {
             .color(p.muted),
         );
         if let Some(item) = wear
-            && let Some(account) = self.accounts.active()
+            && let Some(selection) =
+                self.select_gallery_wear((format!("gal:{}", item.texture), item.variant()))
         {
             // Shown at once; worn for real once it's in the library.
-            let key = format!("gal:{}", item.texture);
-            self.skins.trying.skin = Some(Some((key, item.variant())));
-            self.skins.gallery.busy = true;
-            let request = uuid::Uuid::new_v4();
-            self.skins.gallery.wear_request = Some((request, account.id.clone()));
+            let request = selection.id;
+            self.skins.gallery.begin_wear(selection);
             self.tasks.gallery_take(item, Some(request));
         }
         self.explain_obstacle_if(gate.turned_away());
@@ -351,7 +372,7 @@ impl ArcticApp {
             ui.close();
         }
         self.skin_download_item(ui, key, &item.name);
-        if let Some(account) = self.accounts.active().cloned()
+        if let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned()
             && ui.button(t!("skins.report_this_skin")).clicked()
         {
             self.tasks.gallery_report(account, item.id.clone());
@@ -365,7 +386,7 @@ impl ArcticApp {
         ui: &mut egui::Ui,
         entry: &arctic_core::skins::SkinEntry,
     ) -> bool {
-        if self.accounts.active().is_none() {
+        if !self.accounts.active().is_some_and(|a| a.on_arctic()) {
             return false;
         }
         let checking = self
@@ -393,7 +414,7 @@ impl ArcticApp {
         let Some((entry, mut text)) = self.skins.gallery.naming.clone() else {
             return;
         };
-        let Some(account) = self.accounts.active().cloned() else {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             self.skins.gallery.naming = None;
             return;
         };
@@ -496,7 +517,7 @@ impl ArcticApp {
     /// Ask for the review state when it is time (whatever tab is open), and keep repainting for it.
     fn review_tick(&mut self, ctx: &egui::Context) {
         let now = self.skins.gallery.now;
-        let account = self.accounts.active().cloned();
+        let account = self.accounts.active().filter(|a| a.on_arctic()).cloned();
         let signed_in = account.is_some();
         if let Some(id) = super::review::poll(&mut self.skins.gallery.review, signed_in, now, ctx)
             && let Some(account) = account
@@ -559,28 +580,29 @@ impl ArcticApp {
                 }
             }
             Event::GalleryTaken(request, result) => {
-                let wear = if let Some(request) = request {
-                    if !g
-                        .wear_request
-                        .as_ref()
-                        .is_some_and(|(id, _)| *id == request)
-                    {
+                let owner = if let Some(request) = request {
+                    let Some(wear) = g.wear_request.take_if(|wear| wear.id == request) else {
+                        return;
+                    };
+                    g.busy = false;
+                    if !self.gallery_wear_is_current(&wear) {
                         return;
                     }
-                    let current = g.wear_request.take();
-                    self.skins.trying.skin = None;
-                    self.accounts
-                        .active()
-                        .is_some_and(|account| current.is_some_and(|(_, id)| id == account.id))
+                    Some(wear.player)
                 } else {
-                    false
+                    g.busy = false;
+                    None
                 };
-                g.busy = false;
                 match result {
                     Ok((name, png, variant)) => {
                         let entry = self.add_skin(&name, &png, Some(variant));
-                        if wear && let Some(entry) = entry {
-                            self.wear_skin_png(format!("lib:{}", entry.id), png, variant);
+                        if let (Some(owner), Some(entry)) = (owner, entry) {
+                            self.wear_account_skin(
+                                &owner,
+                                format!("lib:{}", entry.id),
+                                png,
+                                variant,
+                            );
                         }
                     }
                     Err(e) => {

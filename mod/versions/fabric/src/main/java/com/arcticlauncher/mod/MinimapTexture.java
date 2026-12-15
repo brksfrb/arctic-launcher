@@ -72,7 +72,7 @@ final class MinimapTexture {
 			}
 			texture = Compat.texture(Lang.t("platform.arctic_minimap"), new NativeImage(size, size, false));
 			textureSize = size;
-			mc.getTextureManager().register(ID, texture);
+			Compat.registerTexture(ID, texture);
 		}
 		NativeImage image = texture.getPixels();
 		if (image == null) {

@@ -106,7 +106,7 @@ impl Secret {
         this
     }
 
-    fn in_memory(plain: &str) -> Self {
+    pub(crate) fn in_memory(plain: &str) -> Self {
         Self {
             sealed: Vec::new(),
             unsealed: Some(Zeroizing::new(plain.to_owned())),

@@ -121,7 +121,9 @@ public final class IntegratedBanCommands extends HostedBanCommands<ServerPlayer>
 		//#else
 		ServerOpListEntry op = source.getServer().getPlayerList().getOps().get(player.getGameProfile());
 		//#endif
-		//#if MC >= 1.21.11
+		//#if MC >= 26.4
+		return op != null && op.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN);
+		//#elif MC >= 1.21.11
 		return op != null && Commands.LEVEL_ADMINS.check(op.permissions());
 		//#else
 		return op != null && op.getLevel() >= 3;

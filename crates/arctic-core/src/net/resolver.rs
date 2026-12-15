@@ -85,11 +85,11 @@ impl FallbackResolver {
         (at.elapsed() < CACHE_FOR).then(|| ips.clone())
     }
 
-    fn lookup(&self, host: &str) -> Option<Vec<IpAddr>> {
+    fn lookup(&self, host: &str, deadline: Instant) -> Option<Vec<IpAddr>> {
         if let Some(ips) = self.cached(host) {
             return Some(ips);
         }
-        let ips = doh_lookup(host)?;
+        let ips = doh_lookup(host, deadline)?;
         self.cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -140,34 +140,42 @@ fn read_memory(file: &Path) -> HashMap<String, Vec<IpAddr>> {
 
 /// The IPv4 addresses of `host` according to the first DoH endpoint that answers, or `None` when
 /// none does.
-fn doh_lookup(host: &str) -> Option<Vec<IpAddr>> {
+fn doh_lookup(host: &str, deadline: Instant) -> Option<Vec<IpAddr>> {
+    if Instant::now() >= deadline {
+        return None;
+    }
     let (tx, rx) = mpsc::channel();
     for url in DOH_URLS {
         let tx = tx.clone();
         let host = host.to_owned();
         std::thread::spawn(move || {
-            let _ = tx.send(doh_query(url, &host));
+            let _ = tx.send(doh_query(url, &host, deadline));
         });
     }
     drop(tx);
     // Each answer (or failure) arrives as it happens; the first usable one wins.
-    rx.iter().flatten().find(|ips| !ips.is_empty())
+    std::iter::from_fn(|| {
+        let remaining = deadline.checked_duration_since(Instant::now())?;
+        rx.recv_timeout(remaining).ok()
+    })
+    .flatten()
+    .find(|ips| !ips.is_empty())
 }
 
-fn doh_query(url: &str, host: &str) -> Option<Vec<IpAddr>> {
+fn doh_query(url: &str, host: &str, deadline: Instant) -> Option<Vec<IpAddr>> {
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build();
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .tls_config(tls)
-        .timeout_global(Some(DOH_TIMEOUT))
-        .build()
-        .into();
+    let agent: ureq::Agent = ureq::Agent::config_builder().tls_config(tls).build().into();
+    let remaining = deadline.checked_duration_since(Instant::now())?;
     let mut response = agent
         .get(url)
         .query("name", host)
         .query("type", "A")
         .header("accept", "application/dns-json")
+        .config()
+        .timeout_global(Some(remaining))
+        .build()
         .call()
         .ok()?;
     let reply: DohReply = response.body_mut().read_json().ok()?;
@@ -181,6 +189,9 @@ impl Resolver for FallbackResolver {
         config: &Config,
         timeout: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        if timeout.after.is_zero() {
+            return Err(ureq::Error::Timeout(timeout.reason));
+        }
         // No connection was found at the start of this launch: fail now, not after the timeouts.
         if super::offline::is_offline()
             && !uri
@@ -189,7 +200,18 @@ impl Resolver for FallbackResolver {
         {
             return Err(ureq::Error::Io(super::offline::refused()));
         }
-        let system_error = match DefaultResolver::default().resolve(uri, config, timeout) {
+        let started = Instant::now();
+        let fallback = config.proxy().is_none() && std::env::var_os(OPT_OUT_ENV).is_none();
+        let bounded = fallback && !timeout.after.is_not_happening();
+        let system_timeout = if bounded {
+            NextTimeout {
+                after: (*timeout.after / 3).min(DOH_TIMEOUT).into(),
+                ..timeout
+            }
+        } else {
+            timeout
+        };
+        let system_error = match DefaultResolver::default().resolve(uri, config, system_timeout) {
             Ok(addrs) => {
                 if let Some(authority) = uri.authority() {
                     if !super::offline::is_local_host(authority.host()) {
@@ -204,7 +226,7 @@ impl Resolver for FallbackResolver {
             Err(e) => e,
         };
         // A proxy was asked for: a direct request to a resolver would go around it. Or the user opted out.
-        if config.proxy().is_some() || std::env::var_os(OPT_OUT_ENV).is_some() {
+        if !fallback {
             return Err(system_error);
         }
         let (Some(scheme), Some(authority)) = (uri.scheme(), uri.authority()) else {
@@ -216,8 +238,18 @@ impl Resolver for FallbackResolver {
             return Err(system_error);
         };
         let host = authority.host();
-        let (ips, how) = match self.lookup(host) {
+        let now = Instant::now();
+        let remaining = timeout.after.saturating_sub(now.duration_since(started));
+        if remaining.is_zero() {
+            return Err(ureq::Error::Timeout(timeout.reason));
+        }
+        // Leave part of a bounded request for connecting with the fallback address.
+        let doh_budget = if bounded { remaining / 2 } else { remaining };
+        let (ips, how) = match self.lookup(host, now + DOH_TIMEOUT.min(doh_budget)) {
             Some(ips) => (ips, "DNS over HTTPS"),
+            None if started.elapsed() >= *timeout.after => {
+                return Err(ureq::Error::Timeout(timeout.reason));
+            }
             None => match self.last_known(host) {
                 Some(ips) => (ips, "the address it had last time"),
                 None => {

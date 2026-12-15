@@ -16,6 +16,10 @@ public final class ArmorHider {
 			this.label = label;
 		}
 
+		public String tooltip() {
+			return Lang.t(label);
+		}
+
 		boolean hidden(ClientConfig config) {
 			switch (this) {
 				case HELMET: return config.hideHelmet;
@@ -93,7 +97,7 @@ public final class ArmorHider {
 	public static boolean drawTooltip(Gfx gfx, int left, int top, int mouseX, int mouseY) {
 		Piece piece = hoveredPiece(left, top, mouseX, mouseY);
 		if (piece == null) return false;
-		String label = Lang.t(piece.label);
+		String label = piece.tooltip();
 		int w = gfx.textWidth(label) + 8;
 		int x = Math.max(0, Math.min(mouseX + 8, gfx.width() - w));
 		int y = Math.max(0, Math.min(mouseY + 8, gfx.height() - 16));

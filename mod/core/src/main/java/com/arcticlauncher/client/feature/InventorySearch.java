@@ -54,6 +54,11 @@ public final class InventorySearch {
 		return active;
 	}
 
+	/** Whether the current configuration lets the search line take keys. */
+	public static boolean active(ClientConfig config) {
+		return config != null && config.containerSearch && active();
+	}
+
 	/** Whether a search is narrowing the items down right now. */
 	public static boolean filtering() {
 		return !lower.isEmpty();

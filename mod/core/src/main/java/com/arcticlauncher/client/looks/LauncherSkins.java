@@ -108,10 +108,82 @@ public final class LauncherSkins {
 			} catch (Exception e) {
 				problem = Lang.t("looks.couldnt_change_your_skin");
 				platform.log(false, "wear skin: " + e);
+				ArcticClient.looks().failed(Lang.t("looks.couldnt_reach_arctic_launcher"));
 			}
 		}, "arctic-skins");
 		t.setDaemon(true);
 		t.start();
+	}
+
+	/** What became of {@link #add}. */
+	public interface Added {
+		/** {@code inLibrary}: the launcher took it (it is in the library and worn); false: there is no launcher that can, wear it directly. */
+		void done(boolean inLibrary);
+
+		/** The launcher refused it (the name, the file): {@code why} in its own words. */
+		void refused(String why);
+	}
+
+	/**
+	 * Add a skin file to the launcher's library under {@code name} and wear it (the same as "Add skin…"
+	 * there). An older launcher doesn't know how, and a closed one can't: {@code then} hears false and the
+	 * game uploads it itself.
+	 */
+	public void add(final String name, final byte[] png, final boolean slim, final Added then) {
+		if (!available()) {
+			then.done(false);
+			return;
+		}
+		Thread t = new Thread(() -> {
+			try {
+				Http.send("POST", bridgeUrl + "/v1/skins/add", secret, addBody(name, png, slim));
+			} catch (Http.Failed e) {
+				platform.log(false, "add skin: " + e);
+				if (e.status == 400) {
+					then.refused(e.getMessage());
+				} else {
+					// 404 or 501: a launcher from before this could be asked.
+					then.done(false);
+				}
+				return;
+			} catch (Exception e) {
+				platform.log(false, "add skin: " + e);
+				then.done(false);
+				return;
+			}
+			then.done(true);
+			refreshNow();
+			try {
+				for (long wait : RECHECK_MS) {
+					Thread.sleep(wait);
+					ArcticClient.looks().refreshOwn();
+				}
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+		}, "arctic-skins");
+		t.setDaemon(true);
+		t.start();
+	}
+
+	/** The body of {@code POST /v1/skins/add}. */
+	static String addBody(String name, byte[] png, boolean slim) {
+		JsonObject body = new JsonObject();
+		body.addProperty("name", name.trim());
+		body.addProperty("slim", slim);
+		body.addProperty("png", Base64.getEncoder().encodeToString(png));
+		return body.toString();
+	}
+
+	/** Read the library again, here and now (on a background thread already). */
+	private void refreshNow() {
+		try {
+			skins = parse(GSON.fromJson(Http.getText(bridgeUrl + "/v1/skins", secret), JsonElement.class));
+			problem = null;
+			loaded = true;
+		} catch (Exception e) {
+			platform.log(false, "launcher skins: " + e);
+		}
 	}
 
 	private List<Skin> parse(JsonElement reply) throws Exception {
@@ -137,6 +209,7 @@ public final class LauncherSkins {
 			}
 			String texture = sha1(bytes);
 			ArcticClient.looks().registerOwn(texture, bytes);
+			ArcticClient.looks().studio().remember(texture, bytes);
 			String name = Looks.stringField(o, "name");
 			if (name == null || name.isEmpty()) {
 				name = Lang.t("looks.skin");

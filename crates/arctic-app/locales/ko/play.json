@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "게임이 사용할 수 있는 RAM 크기. 추천값은 대부분의 환경에 맞습니다.",
   "play.how_the_game_looks": "게임의 모습",
   "play.ill_decide_later": "나중에 정할게요",
+  "play.import_after_setup": "설정을 마치면 아래 런처와 클라이언트에서 복사할 항목을 선택할 수 있습니다. 원본은 그대로 유지됩니다.",
   "play.installed": "설치됨",
   "play.installed_2": "설치됨 ({installed})",
   "play.installed_3": "설치되었습니다. {countdown}",
@@ -264,5 +265,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft에는 Microsoft 계정의 Xbox 프로필(게이머태그)이 필요한데, 이 계정에는 아직 없습니다.",
   "play.no_xbox_profile_steps": "같은 Microsoft 계정으로 xbox.com에 한 번 로그인해 게이머태그 설정을 마치세요. 그런 다음 여기로 돌아와 다시 시도하세요.",
-  "play.open_xbox_com": "xbox.com 열기"
+  "play.open_xbox_com": "xbox.com 열기",
+  "play.the_game_never_started": "게임이 시작되지 않았습니다",
+  "play.the_launcher_log_is_sent_instead": "게임 출력이 없어 대신 이번 실행의 런처 로그를 보냅니다."
 }

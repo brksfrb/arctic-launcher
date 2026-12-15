@@ -378,6 +378,11 @@ pub(crate) fn check_runtime_ready(dir: &Path) -> Result<()> {
 
 pub(crate) fn request_repair(dir: &Path, id: &str) -> Result<()> {
     let _lock = lock_runtime(dir)?;
+    request_repair_locked(dir, id)
+}
+
+/// [`request_repair`] for a caller that already holds the runtime lock.
+pub(crate) fn request_repair_locked(dir: &Path, id: &str) -> Result<()> {
     require_directory(dir).at(dir)?;
     let installed = read_marker(&dir.join(MARKER))?.unwrap_or_default();
     let current = read_marker(&dir.join(REPAIR))?;

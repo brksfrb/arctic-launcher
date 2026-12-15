@@ -110,6 +110,21 @@ class PacketSorterTest {
 	}
 
 	@Test
+	void loginNegotiationPacketsAreDroppedBeforeConfiguration() {
+		String[] login = {"ClientboundKeyPacket", "ClientboundSetupCompressionPacket", "ClientboundApplyOptionsPacket",
+				"ClientboundLoginFinishedPacket"};
+		for (int i = 0; i < login.length; i++) login[i] = PacketSorter.nameOf(login[i]);
+		PacketSorter sorter = new PacketSorter(new String[][] {login, CONFIG, PLAY}, true, true);
+		long[] key = new long[1];
+		for (int id = 0; id < 3; id++) {
+			assertEquals(Category.DROP, sorter.classify(packet(id), key));
+			assertEquals(PacketSorter.LOGIN, sorter.phase());
+		}
+		assertEquals(Category.ALWAYS, sorter.classify(packet(3), key));
+		assertEquals(PacketSorter.CONFIGURATION, sorter.phase());
+	}
+
+	@Test
 	void screensAndKeepAlivesAreDropped() {
 		assertTrue(PacketSorter.dropped("open_screen"));
 		assertTrue(PacketSorter.dropped("keep_alive"));
