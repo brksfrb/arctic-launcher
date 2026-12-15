@@ -26,9 +26,35 @@ public final class CrashGuard {
 		return count > MAX_PARTICLE_COUNT && dropped("particles", "count " + count);
 	}
 
-	/** A position (absolute or relative) that is NaN, infinite or far outside any world. */
-	public static boolean badPosition(double x, double y, double z) {
-		return !inWorld(x, y, z) && dropped("position", x + ", " + y + ", " + z);
+	/**
+	 * A teleport that would leave the player at a position that is NaN, infinite or far outside any world.
+	 * A relative part is an offset from where the player is now, so only the place the player ends up is
+	 * checked: a jump from one side of the world to the other is a 60 million block offset and is fine.
+	 * Call on the client thread, with the player's current position.
+	 */
+	public static boolean badTeleport(double currentX, double currentY, double currentZ, double x, double y, double z,
+			boolean relativeX, boolean relativeY, boolean relativeZ) {
+		double toX = resolve(currentX, x, relativeX);
+		double toY = resolve(currentY, y, relativeY);
+		double toZ = resolve(currentZ, z, relativeZ);
+		return !inWorld(toX, toY, toZ) && dropped("position", toX + ", " + toY + ", " + toZ);
+	}
+
+	/**
+	 * The movement part of a teleport (1.21.2+), resolved the same way against the player's current movement.
+	 * Broken means NaN, infinite or far beyond anything that moves.
+	 */
+	public static boolean badTeleportMotion(double currentX, double currentY, double currentZ, double x, double y, double z,
+			boolean relativeX, boolean relativeY, boolean relativeZ) {
+		double toX = resolve(currentX, x, relativeX);
+		double toY = resolve(currentY, y, relativeY);
+		double toZ = resolve(currentZ, z, relativeZ);
+		return !inWorld(toX, toY, toZ) && dropped("position", "movement " + toX + ", " + toY + ", " + toZ);
+	}
+
+	/** What the game does with one teleport axis: a relative value is added to the current one. */
+	static double resolve(double current, double value, boolean relative) {
+		return relative ? current + value : value;
 	}
 
 	/** An explosion at a broken position or with a broken push on the player. */
