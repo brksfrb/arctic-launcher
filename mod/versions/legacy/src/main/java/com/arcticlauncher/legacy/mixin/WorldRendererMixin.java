@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyArgs;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
-/** Your block outline color and thickness. */
+/** Your block outline color and thickness; Fast Leaves. */
 @Mixin(WorldRenderer.class)
 abstract class WorldRendererMixin {
 	//#if MC >= 1.10
@@ -42,5 +42,11 @@ abstract class WorldRendererMixin {
 	private float arctic$width(float width) {
 		ClientConfig c = ArcticClient.config();
 		return width * c.outlineWidth;
+	}
+
+	/** Fast Leaves: reload() hands the leaves the graphics setting before it rebuilds the chunks; with it on they get Fast. */
+	@ModifyArg(method = "reload()V", at = @At(value = "INVOKE", target = "Lnet/minecraft/block/LeavesBlock;setGraphics(Z)V"))
+	private boolean arctic$fastLeaves(boolean fancy) {
+		return fancy && !com.arcticlauncher.legacy.LegacyFastLeaves.on();
 	}
 }

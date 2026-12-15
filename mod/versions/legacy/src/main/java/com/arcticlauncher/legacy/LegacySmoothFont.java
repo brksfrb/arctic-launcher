@@ -91,22 +91,38 @@ public final class LegacySmoothFont {
 	/** Set only by the explicit nametagfont self-test for a matching old-atlas screenshot. */
 	static boolean proofBaseline;
 
+	/** The GL transform as the game's matrix calls left it (see TextTransform), read from the driver only when lost. */
+	public static final com.arcticlauncher.client.feature.TextTransform TRANSFORM = new com.arcticlauncher.client.feature.TextTransform();
+
 	/**
-	 * Read the actual transform once per draw, shared by its shadow and foreground layers. Text rendering
-	 * changes colour, blending and textures, but never these matrices or the viewport. Keep the reads here
-	 * (rather than a cross-draw cache) so direct GL transforms from other mods are still observed.
+	 * The transform for this draw, shared by its shadow and foreground layers. Text rendering changes colour,
+	 * blending and textures, but never these matrices or the viewport. Followed from the game's matrix calls; the
+	 * driver is asked (a glGet waits for a threaded driver's GL thread) once a frame, and again only after a change
+	 * that cannot be followed, not for every string.
 	 */
 	public static void beginDraw() {
 		// The GUI-size atlas establishes the divisor, including the first draw after a GUI-scale change.
 		ready();
-		readTextTransform();
+		textTransform();
 	}
 
-	private static void readTextTransform() {
-		GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, MODEL);
-		GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, PROJECTION);
-		GL11.glGetInteger(GL11.GL_VIEWPORT, VIEWPORT);
-		com.arcticlauncher.client.feature.TextPixelScale.multiply(PROJECTION, MODEL, CLIP);
+	private static void textTransform() {
+		com.arcticlauncher.client.feature.TextTransform t = TRANSFORM;
+		if (t.needsModel()) {
+			GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, MODEL);
+			t.setModel(MODEL);
+		}
+		if (t.needsProjection()) {
+			GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, PROJECTION);
+			t.setProjection(PROJECTION);
+		}
+		if (t.needsViewport()) {
+			GL11.glGetInteger(GL11.GL_VIEWPORT, VIEWPORT);
+			t.setViewport(VIEWPORT.get(2), VIEWPORT.get(3));
+		}
+		t.clip(CLIP);
+		VIEWPORT.put(2, t.width());
+		VIEWPORT.put(3, t.height());
 	}
 
 	static boolean snapOrigin(float x, float y, float[] out) {
@@ -115,7 +131,7 @@ public final class LegacySmoothFont {
 	}
 
 	static float badgePixels(float x, float y) {
-		readTextTransform();
+		textTransform();
 		return projectedPixels(x, y);
 	}
 

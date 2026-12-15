@@ -94,7 +94,7 @@ public final class LegacyLightOverlay {
 		double camY = eye.prevTickY + (eye.y - eye.prevTickY) * tickDelta;
 		double camZ = eye.prevTickZ + (eye.z - eye.prevTickZ) * tickDelta;
 		GlStateManager.pushMatrix();
-		GL11.glTranslated(mesh.originX - camX, mesh.originY - camY, mesh.originZ - camZ);
+		GlStateManager.translate(mesh.originX - camX, mesh.originY - camY, mesh.originZ - camZ);
 		GlStateManager.disableTexture();
 		GlStateManager.disableLighting();
 		GlStateManager.disableCull();

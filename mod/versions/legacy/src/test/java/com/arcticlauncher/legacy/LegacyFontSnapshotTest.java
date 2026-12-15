@@ -2,6 +2,7 @@ package com.arcticlauncher.legacy;
 
 import com.arcticlauncher.client.feature.Badge;
 import com.arcticlauncher.client.feature.TextPixelScale;
+import com.arcticlauncher.client.feature.TextTransform;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.nio.FloatBuffer;
@@ -23,10 +24,11 @@ import static org.junit.jupiter.api.Assertions.*;
 /** Runs the compiled production snapshot methods headlessly; only GL and atlas creation are substituted. */
 public class LegacyFontSnapshotTest {
 	private Class<?> font;
+	private TextTransform transform;
 
 	@BeforeEach void loadSnapshotMethods() throws Exception {
 		String name = "com/arcticlauncher/legacy/LegacySmoothFont";
-		Set<String> fields = new HashSet<>(Arrays.asList("MODEL", "PROJECTION", "VIEWPORT", "CLIP", "drawScale", "scale",
+		Set<String> fields = new HashSet<>(Arrays.asList("MODEL", "PROJECTION", "VIEWPORT", "CLIP", "TRANSFORM", "drawScale", "scale",
 				"patcherCheckedAt", "patcherLooked", "patcherOptimized"));
 		ClassWriter writer = new ClassWriter(0);
 		try (InputStream in = getClass().getResourceAsStream("/" + name + ".class")) {
@@ -38,7 +40,7 @@ public class LegacyFontSnapshotTest {
 				}
 
 				@Override public MethodVisitor visitMethod(int access, String n, String desc, String sig, String[] exceptions) {
-					if (!n.equals("beginDraw") && !n.equals("preparing") && !n.equals("yieldPatcher") && !n.equals("readTextTransform") && !n.equals("projectedPixels") && !n.equals("badgePixels")) return null;
+					if (!n.equals("beginDraw") && !n.equals("preparing") && !n.equals("yieldPatcher") && !n.equals("textTransform") && !n.equals("projectedPixels") && !n.equals("badgePixels")) return null;
 					return new MethodVisitor(Opcodes.ASM9, super.visitMethod(access, n, desc, sig, exceptions)) {
 						@Override public void visitMethodInsn(int op, String owner, String method, String descriptor, boolean itf) {
 							if (owner.equals("org/lwjgl/opengl/GL11") || owner.equals(name) && method.equals("ready")
@@ -58,6 +60,8 @@ public class LegacyFontSnapshotTest {
 		set("PROJECTION", FloatBuffer.allocate(16));
 		set("VIEWPORT", IntBuffer.allocate(16));
 		set("CLIP", new float[16]);
+		transform = new TextTransform();
+		set("TRANSFORM", transform);
 		FakeGl.reads = 0;
 		FakeGl.clocks = 0;
 		FakeGl.nanos = 3_000_000_000L;
@@ -83,17 +87,35 @@ public class LegacyFontSnapshotTest {
 		assertEquals(3, FakeGl.reads, "two shadow layers previously required six driver reads");
 	}
 
-	@Test void separateDrawsObserveDirectTransformsAndViewportChanges() throws Exception {
+	@Test void drawsInOneFrameShareTheReadsAndANewFrameReadsAgain() throws Exception {
 		font.getMethod("beginDraw").invoke(null);
 		font.getMethod("preparing", float.class, float.class).invoke(null, 10f, 20f);
 		float first = scale();
+		for (int string = 0; string < 50; string++) {
+			font.getMethod("beginDraw").invoke(null);
+		}
+		assertEquals(3, FakeGl.reads, "50 more strings under the same transform read nothing");
 		FakeGl.model[14] = -12;
 		FakeGl.width = 1920;
+		transform.frame();
 		font.getMethod("beginDraw").invoke(null);
 		font.getMethod("preparing", float.class, float.class).invoke(null, 10f, 20f);
 		assertEquals(reference(10, 20), scale(), 0f);
 		assertNotEquals(first, scale());
 		assertEquals(6, FakeGl.reads);
+	}
+
+	@Test void reportedMatrixCallsAreFollowedWithoutReading() throws Exception {
+		font.getMethod("beginDraw").invoke(null);
+		// GlStateManager.translate(0, 0, -8) as the game would call it: the driver's matrix moves the same way
+		transform.translate(0, 0, -8);
+		FakeGl.model[14] += -8;
+		transform.viewport(1920, 720);
+		FakeGl.width = 1920;
+		font.getMethod("beginDraw").invoke(null);
+		font.getMethod("preparing", float.class, float.class).invoke(null, 10f, 20f);
+		assertEquals(reference(10, 20), scale(), 1e-6f);
+		assertEquals(3, FakeGl.reads);
 	}
 
 	@Test void badgeUsesProjectedPixelsWithoutTheGuiAtlasDivisor() throws Exception {
@@ -103,6 +125,7 @@ public class LegacyFontSnapshotTest {
 		float close = (Float) badgePixels.invoke(null, 0f, 0f);
 		assertEquals(reference(0, 0) * 2, close, 0f);
 		assertEquals(32, Badge.rasterSize(false, close));
+		transform.translate(0, 0, -8);
 		FakeGl.model[14] = -12;
 		float far = (Float) badgePixels.invoke(null, 0f, 0f);
 		assertEquals(reference(0, 0) * 2, far, 0f);
