@@ -163,5 +163,15 @@
   "looks.packs.no_versions": "Bu paket için sürüm listelenmemiş.",
   "looks.k_downloads": "%dB indirme",
   "looks.n_downloads": "%d indirme",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.mods.title": "Mod Bul",
+  "looks.mods.hint": "Modrinth'te mod bul ve bu kuruluma ekle. Eklenen modlar yeniden başlatınca yüklenir.",
+  "looks.mods.for": "Minecraft {0} · {1} için. Eklenen modlar oyun bir sonraki açılışta yüklenir.",
+  "looks.mods.blocked": "Yerleşik Arctic kurulumu mod almaz. Kendi modların için Arctic Client açık bir Fabric kurulumu oluştur.",
+  "looks.mods.no_loader": "Bu oyunda mod yükleyici yok, mod eklenemez.",
+  "looks.mods.added_restart": "{0} eklendi. Kullanmak için oyunu yeniden başlat.",
+  "looks.mods.restart_notice": "Modlarına eklendi. Yüklemek için Minecraft'ı yeniden başlat.",
+  "looks.mods.already_there": "{0} zaten mods klasöründe.",
+  "looks.mods.none_match": "Eşleşen mod yok. Başka bir arama dene.",
+  "looks.mods.search": "Modrinth'te mod ara"
 }

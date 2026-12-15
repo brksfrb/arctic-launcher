@@ -550,6 +550,14 @@ pub fn iris_flag(instance: &crate::instances::Instance, game_version: &str) -> S
     )
 }
 
+/// JVM flag telling the mod that this instance takes no mods of the player's (the built-in
+/// Arctic instance sets them aside at launch), so its in-game Modrinth page doesn't offer any.
+pub fn user_mods_flag(instance: &crate::instances::Instance) -> Option<String> {
+    instance
+        .is_default()
+        .then(|| "-Darctic.userMods=off".to_string())
+}
+
 /// JVM flag telling the mod which launcher started it, for the version it shows in menus.
 pub fn version_flag() -> String {
     format!("-Darctic.launcher={}", crate::APP_VERSION)

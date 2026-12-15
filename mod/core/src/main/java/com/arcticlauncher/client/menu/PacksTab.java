@@ -15,6 +15,7 @@ import com.arcticlauncher.client.packs.PackInfo;
 import com.arcticlauncher.client.packs.ShaderPacks;
 import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.ui.Button;
+import com.arcticlauncher.client.ui.Label;
 import com.arcticlauncher.client.ui.Scroll;
 import com.arcticlauncher.client.ui.TextField;
 import com.arcticlauncher.client.ui.Toggle;
@@ -43,21 +44,26 @@ final class PacksTab implements MenuTab {
 	private static int view;
 	private static String query = "";
 	private static boolean shader;
+	/** The page was opened as "Get Mods": Modrinth mods for this game, no packs or shaders. */
+	private static boolean mods;
 	/** The group the list is narrowed to: "" = every pack, NO_GROUP = the ones in none. */
 	private static String groupFilter = "";
 	private static final String NO_GROUP = "\u0000none";
 	private static final int GROUP_W = 44;
-	private static final String[] QUERIES = {"", ""};
-	private static final int[] SORT = {0, 0}, CATEGORY = {0, 0}, DETAIL = {0, 0};
-	private static final boolean[] THIS_VERSION = {true, true};
+	private static final String[] QUERIES = {"", "", ""};
+	private static final int[] SORT = {0, 0, 0}, CATEGORY = {0, 0, 0}, DETAIL = {0, 0, 0};
+	private static final boolean[] THIS_VERSION = {true, true, true};
 	private static final String[] SORT_IDS = {"downloads", "relevance", "updated", "newest"};
 	private static final String[] SORT_LABELS = {"looks.packs.sort.most_downloaded", "looks.packs.sort.best_match", "looks.packs.sort.recently_updated", "looks.packs.sort.newest"};
 	private static final String[][] CATEGORIES = {
 			{"", "combat", "cursed", "decoration", "modded", "realistic", "simplistic", "themed", "tweaks", "utility", "vanilla-like"},
-			{"", "cartoon", "cursed", "fantasy", "realistic", "semi-realistic", "vanilla-like"}};
+			{"", "cartoon", "cursed", "fantasy", "realistic", "semi-realistic", "vanilla-like"},
+			{"", "adventure", "decoration", "equipment", "food", "game-mechanics", "library", "magic", "management", "minigame", "mobs",
+					"optimization", "social", "storage", "technology", "transportation", "utility", "worldgen"}};
 	private static final String[][] DETAILS = {
 			{"", "8x-", "16x", "32x", "48x", "64x", "128x", "256x", "512x+"},
-			{"", "potato", "low", "medium", "high", "screenshot"}};
+			{"", "potato", "low", "medium", "high", "screenshot"},
+			{""}};
 	/** The Modrinth pack whose page is open (null: the list), and where the list was scrolled to. */
 	private static PackBrowser.Pack detailPack;
 	private static int listOffset;
@@ -70,7 +76,7 @@ final class PacksTab implements MenuTab {
 	/** What you've set (on packs, top first); null = nothing changed yet. */
 	private static List<String> pending;
 
-	private final TextField search = new TextField(Lang.t("looks.search_modrinth_packs"), MAX_QUERY, TextField.ANY).clearable();
+	private final TextField search = new TextField(Lang.t(mods ? "looks.mods.search" : "looks.search_modrinth_packs"), MAX_QUERY, TextField.ANY).clearable();
 	/** A new group's name, typed before its first pack's Group button is clicked. */
 	private final TextField newGroup = new TextField(Lang.t("looks.new_group_name"), 24, TextField.ANY);
 	private PackGroups groups;
@@ -86,6 +92,7 @@ final class PacksTab implements MenuTab {
 	/** Open on a view (0 yours, 1 Modrinth) with a search typed in. */
 	static void show(int v, String search) {
 		detailPack = null;
+		mods = false;
 		shader = false;
 		view = v;
 		query = search == null ? "" : search;
@@ -94,18 +101,44 @@ final class PacksTab implements MenuTab {
 
 	static void showShaders(int v, String search) {
 		detailPack = null;
+		mods = false;
 		shader = true;
 		view = v;
 		query = search == null ? "" : search;
 		QUERIES[1] = query;
 	}
 
+	/** The Packs & Shaders page. */
+	static PacksTab forPacks() {
+		if (mods) {
+			detailPack = null;
+			mods = false;
+			query = QUERIES[kind()];
+		}
+		return new PacksTab();
+	}
+
+	/** The Get Mods page: the same browser, on Modrinth's mods for this game version and loader. */
+	static PacksTab forMods() {
+		if (!mods) {
+			detailPack = null;
+			mods = true;
+			query = QUERIES[2];
+		}
+		return new PacksTab();
+	}
+
 	private static int kind() {
-		return shader ? 1 : 0;
+		return mods ? 2 : shader ? 1 : 0;
+	}
+
+	/** On the Modrinth list (the mods page has no other view). */
+	private static boolean browsing() {
+		return mods || view == 1;
 	}
 
 	private static PackBrowser browser() {
-		return shader ? ArcticClient.shaderBrowser() : ArcticClient.packs();
+		return mods ? ArcticClient.modBrowser() : shader ? ArcticClient.shaderBrowser() : ArcticClient.packs();
 	}
 
 	private static PackBrowser.Filters filters() {
@@ -124,11 +157,14 @@ final class PacksTab implements MenuTab {
 
 	@Override
 	public String title() {
-		return Lang.t("looks.packs_shaders");
+		return mods ? Lang.t("looks.mods.title") : Lang.t("looks.packs_shaders");
 	}
 
 	@Override
 	public String hint() {
+		if (mods) {
+			return Lang.t("looks.mods.hint");
+		}
 		return shader && !ArcticClient.shaders().available() ? Lang.t(ArcticClient.shaders().needsIrisKey())
 				: Lang.t("looks.turn_packs_on_and_off_or_find_new_ones_on");
 	}
@@ -138,6 +174,10 @@ final class PacksTab implements MenuTab {
 		if (applying != null) {
 			return applying;
 		}
+		if (mods) {
+			String s = browser().status();
+			return s.isEmpty() ? null : s;
+		}
 		if (shader && ArcticClient.shaders().changing()) {
 			return ArcticClient.shaders().status();
 		}
@@ -145,7 +185,7 @@ final class PacksTab implements MenuTab {
 		if (shader && browser().busy() == null && !ArcticClient.shaders().status().isEmpty()) {
 			return ArcticClient.shaders().status();
 		}
-		return view == 1 && !s.isEmpty() ? s : null;
+		return browsing() && !s.isEmpty() ? s : null;
 	}
 
 	@Override
@@ -157,7 +197,7 @@ final class PacksTab implements MenuTab {
 	public void build(final Host host, int x, int top, int w, int bottom) {
 		this.x = x;
 		this.w = w;
-		for (int i = 0; i < 2; i++) {
+		for (int i = 0; i < 2 && !mods; i++) {
 			final boolean shaders = i == 1;
 			host.add(new Button(shaders ? Lang.t("looks.shaders") : Lang.t("looks.resource_packs"), () -> {
 				closeDetail();
@@ -170,9 +210,11 @@ final class PacksTab implements MenuTab {
 				host.rebuild();
 			}).selected(shader == shaders)).bounds(x + i * (CHIP_W + GAP), top, CHIP_W, CHIP_H);
 		}
-		top += CHIP_H + GAP;
+		if (!mods) {
+			top += CHIP_H + GAP;
+		}
 		int viewWidth = Math.min(CHIP_W, (w - 80 - GAP * 2) / 2);
-		for (int i = 0; i < VIEWS.length; i++) {
+		for (int i = 0; i < VIEWS.length && !mods; i++) {
 			final int v = i;
 			host.add(new Button(Lang.t(VIEWS[i]), () -> {
 				closeDetail();
@@ -185,8 +227,8 @@ final class PacksTab implements MenuTab {
 		host.add(new Button(Lang.t("looks.open_folder"), () -> openFolder(folder))).bounds(x + w - 80, top, 80, CHIP_H);
 		int y = top + CHIP_H + 8;
 		listTop = y;
-		packs = shader ? new ArrayList<PackInfo>() : ArcticClient.platform().resourcePacks();
-		if (view == 0) {
+		packs = shader || mods ? new ArrayList<PackInfo>() : ArcticClient.platform().resourcePacks();
+		if (!browsing()) {
 			if (shader) {
 				shaders(host, y, bottom);
 			} else {
@@ -245,7 +287,7 @@ final class PacksTab implements MenuTab {
 		return new Button(v.compatible ? Lang.t("looks.install") : Lang.t("looks.other_version"), () -> {
 			ArcticClient.shaders().clearStatus();
 			browser.install(pack, v);
-		}).primary().enabled(browser.busy() == null && v.compatible);
+		}).primary().enabled(browser.busy() == null && v.compatible && (!mods || browser.modsAllowed()));
 	}
 
 	// ---- Groups --------------------------------------------------------------------
@@ -469,10 +511,11 @@ final class PacksTab implements MenuTab {
 		host.add(new Button(Lang.t("looks.refresh"), browser::retry).enabled(!browser.searching())).bounds(x + w - 56, y, 56, FIELD_H);
 		y += FIELD_H + GAP;
 		final int k = kind();
+		final int cols = mods ? 2 : 3;
 		int cw = (w - GAP * 2) / 3;
 		String[] titles = {Lang.t(SORT_LABELS[SORT[k]]), Lang.t("looks.category") + label(CATEGORIES[k][CATEGORY[k]]),
 				(shader ? Lang.t("looks.impact") : Lang.t("looks.resolution")) + label(DETAILS[k][DETAIL[k]])};
-		for (int i = 0; i < 3; i++) {
+		for (int i = 0; i < cols; i++) {
 			final int filter = i + 1;
 			host.add(new Button(titles[i] + " ▾", () -> {
 				expandedFilter = expandedFilter == filter ? 0 : filter;
@@ -481,7 +524,15 @@ final class PacksTab implements MenuTab {
 			}).selected(expandedFilter == filter)).bounds(x + i * (cw + GAP), y, cw, CHIP_H);
 		}
 		y += CHIP_H + GAP;
-		for (int i = 0; i < 2; i++) {
+		if (mods) {
+			// Mods are always for this game and loader; say which, and that they need a restart.
+			String loader = browser.loader();
+			String line = !browser.modsAllowed()
+					? Lang.t(loader.isEmpty() ? "looks.mods.no_loader" : "looks.mods.blocked")
+					: Lang.t("looks.mods.for", ArcticClient.platform().minecraftVersion(), com.arcticlauncher.client.packs.ModLoaders.label(loader));
+			host.add(new Label(line, browser.modsAllowed() ? Label.Kind.MUTED : Label.Kind.ACCENT)).bounds(x, y, w, CHIP_H);
+		}
+		for (int i = 0; i < 2 && !mods; i++) {
 			final boolean compatible = i == 0;
 			host.add(new Button(compatible ? "Minecraft " + ArcticClient.platform().minecraftVersion() : Lang.t("looks.all_versions"), () -> {
 				THIS_VERSION[k] = compatible;
@@ -545,7 +596,11 @@ final class PacksTab implements MenuTab {
 				ArcticClient.shaders().clearStatus();
 				browser.install(pack);
 			})
-					.primary().enabled(browser.busy() == null && pack.compatible);
+					.primary().enabled(browser.busy() == null && pack.compatible && (!mods || browser.modsAllowed()));
+		}
+		if (mods) {
+			// In the mods folder; the game loads it the next time it starts.
+			return new Button(Lang.t("looks.installed"), () -> {}).enabled(false);
 		}
 		if (shader) {
 			ShaderPacks shaders = ArcticClient.shaders();
@@ -606,12 +661,12 @@ final class PacksTab implements MenuTab {
 
 	@Override
 	public void tick(Host host) {
-		if (view == 1 && typedAt > 0 && System.currentTimeMillis() - typedAt > SEARCH_DELAY_MS) {
+		if (browsing() && typedAt > 0 && System.currentTimeMillis() - typedAt > SEARCH_DELAY_MS) {
 			typedAt = 0;
 			resetScroll();
 			browser().search(query, filters());
 		}
-		if (view == 0 && System.currentTimeMillis() - refreshedAt > 2000) {
+		if (!browsing() && System.currentTimeMillis() - refreshedAt > 2000) {
 			refreshedAt = System.currentTimeMillis();
 			host.rebuild();
 		}
@@ -623,15 +678,15 @@ final class PacksTab implements MenuTab {
 		if (!empty || detailPack != null || expandedFilter != 0) {
 			return;
 		}
-		String text = view == 0 ? Lang.t("looks.no_packs_yet_browse_modrinth_or_drop_zips_in")
-				: browser().searching() ? Lang.t("looks.searching") : Lang.t("looks.no_packs_match_adjust_the_filters_or_refresh");
+		String text = !browsing() ? Lang.t("looks.no_packs_yet_browse_modrinth_or_drop_zips_in")
+				: browser().searching() ? Lang.t("looks.searching") : mods ? Lang.t("looks.mods.none_match") : Lang.t("looks.no_packs_match_adjust_the_filters_or_refresh");
 		Draw.centered(g, text, x + w / 2, listTop + 30, s.muted, false);
 	}
 
 	@Override
 	public String state() {
 		PackBrowser b = browser();
-		StringBuilder out = new StringBuilder().append(shader).append('/').append(view).append('/').append(b.busy()).append('/').append(b.searching())
+		StringBuilder out = new StringBuilder().append(mods).append('/').append(shader).append('/').append(view).append('/').append(b.busy()).append('/').append(b.searching())
 				.append('/').append(b.hasMore()).append('/').append(applying).append('/');
 		if (shader) {
 			out.append(ArcticClient.shaders().active()).append('/').append(ArcticClient.shaders().changing()).append('/');

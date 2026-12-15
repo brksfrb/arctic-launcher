@@ -1594,6 +1594,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             .chain(arctic_mod::jvm_flag())
             .chain(arctic_mod::brand_flag(req.instance))
             .chain(Some(arctic_mod::version_flag()))
+            .chain(arctic_mod::user_mods_flag(req.instance))
             .chain(Some(arctic_mod::iris_flag(req.instance, &inst.version.id)))
             // Capture anew for every launch, including after a DST/OS zone change.
             .chain(Some(format!(
