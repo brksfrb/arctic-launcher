@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "ゲームが使えるRAMの量。おすすめの値はほとんどの環境に合います。",
   "play.how_the_game_looks": "ゲームの見た目",
   "play.ill_decide_later": "あとで決める",
+  "play.import_after_setup": "セットアップが完了したら、以下のランチャーやクライアントからコピーするデータを選べます。元のデータは変更されません。",
   "play.installed": "インストール済み",
   "play.installed_2": "インストール済み（{installed}）",
   "play.installed_3": "インストールしました。{countdown}",

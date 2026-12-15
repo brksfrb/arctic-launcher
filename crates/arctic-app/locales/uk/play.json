@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "Скільки ОЗП може використати гра. Рекомендація підходить більшості.",
   "play.how_the_game_looks": "Вигляд гри",
   "play.ill_decide_later": "Вирішу пізніше",
+  "play.import_after_setup": "Після налаштування можна буде вибрати, що скопіювати з цих лаунчерів і клієнтів. Оригінали залишаться без змін.",
   "play.installed": "Встановлено",
   "play.installed_2": "Встановлено ({installed})",
   "play.installed_3": "Встановлено. {countdown}",

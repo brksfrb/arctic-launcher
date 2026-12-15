@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use arctic_core::migrate::notice::{self, WhyNot};
-use arctic_core::migrate::{Category, Found, FoundClient, Launcher};
+use arctic_core::migrate::{Category, Found, FoundClient, Launcher, Scan};
 use eframe::egui::{self, Id, Modal, RichText};
 
 use crate::app::ArcticApp;
@@ -49,6 +49,10 @@ pub struct MigrateUi {
 
 impl ArcticApp {
     pub(crate) fn open_migrate(&mut self) {
+        self.open_migrate_with_scan(None);
+    }
+
+    pub(super) fn open_migrate_with_scan(&mut self, discovered: Option<Scan>) {
         self.migrate = Some(MigrateUi {
             stage: Stage::Scanning,
             found: None,
@@ -61,7 +65,7 @@ impl ArcticApp {
             why: None,
             why_other: String::new(),
         });
-        self.tasks.migrate_scan(None);
+        self.tasks.migrate_scan(discovered);
     }
 
     pub(crate) fn on_migrate_scanned(&mut self, from_folder: bool, result: ScanResult) {
