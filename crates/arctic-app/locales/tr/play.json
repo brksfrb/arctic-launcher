@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "Oyunun kullanabileceği RAM miktarı. Öneri çoğu kuruluma uyar.",
   "play.how_the_game_looks": "Oyun nasıl görünür",
   "play.ill_decide_later": "Sonra karar veririm",
+  "play.import_after_setup": "Kurulumdan sonra bu başlatıcılardan ve istemcilerden neleri kopyalayacağını seçebilirsin. Orijinaller değişmeden kalır.",
   "play.installed": "Kuruldu",
   "play.installed_2": "Kurulu ({installed})",
   "play.installed_3": "Kuruldu. {countdown}",

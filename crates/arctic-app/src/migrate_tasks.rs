@@ -43,21 +43,21 @@ pub struct Outcome {
 }
 
 impl Tasks {
-    /// Look for other launchers (or in `folder`).
-    pub fn migrate_scan(&self, folder: Option<PathBuf>) {
+    /// Reuse onboarding's discovery when available. Only measure sizes once import opens.
+    pub fn migrate_scan(&self, discovered: Option<Scan>) {
         self.run(move |t| {
-            let scan = match &folder {
-                Some(f) => migrate::scan_folder(f),
-                None => migrate::scan(),
-            };
-            let sizes = scan
-                .instances
-                .iter()
-                .map(Found::key)
-                .zip(migrate::measure_all(&scan.instances))
-                .collect();
-            t.send(Event::MigrateScanned(folder, ScanResult { scan, sizes }));
+            t.measure_migration(None, discovered.unwrap_or_else(migrate::scan));
         });
+    }
+
+    fn measure_migration(&self, folder: Option<PathBuf>, scan: Scan) {
+        let sizes = scan
+            .instances
+            .iter()
+            .map(Found::key)
+            .zip(migrate::measure_all(&scan.instances))
+            .collect();
+        self.send(Event::MigrateScanned(folder, ScanResult { scan, sizes }));
     }
 
     /// Ask for a folder to look in.
@@ -68,7 +68,8 @@ impl Tasks {
                 .pick_folder();
             t.note_if_picker_missing(&picked);
             if let Some(folder) = picked {
-                t.migrate_scan(Some(folder));
+                let scan = migrate::scan_folder(&folder);
+                t.measure_migration(Some(folder), scan);
             }
         });
     }
