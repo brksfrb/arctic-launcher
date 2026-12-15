@@ -468,7 +468,13 @@ public final class ArcticClient {
 		if (launcherJoin != null) {
 			launcherJoin.tick(platform);
 		}
-		if (com.arcticlauncher.client.replay.Replays.watching()) {
+		boolean watching = com.arcticlauncher.client.replay.Replays.watching();
+		if (watching || !platform.inWorld()) {
+			com.arcticlauncher.client.feature.TabBadge.reset();
+			knownBuffer.clear();
+			if (looks != null) looks.leftWorld();
+		}
+		if (watching) {
 			return;
 		}
 		if (social != null) {
@@ -486,10 +492,6 @@ public final class ArcticClient {
 		}
 		if (voice != null) {
 			voice.tick(config.voiceKey, screenOpen);
-		}
-		if (!platform.inWorld()) {
-			com.arcticlauncher.client.feature.TabBadge.reset();
-			knownBuffer.clear();
 		}
 		if (platform.inWorld()) {
 			// Looks of everyone on the server are fetched when the player list arrives, not when a name is first drawn.
