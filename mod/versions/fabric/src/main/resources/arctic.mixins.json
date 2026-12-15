@@ -95,6 +95,7 @@
 <% } %>		"ServerTimeMixin",
 		"ChatPlaceholderMixin",
 <% if (commandConfirm) { %>		"CommandConfirmMixin",
+		"ChatCommandClickMixin",
 <% } %>		"MinecraftTickMixin",
 <% if (badgeSpaces) { %>		"BadgeSpaceMixin",
 <% } %>		"GlassModelMixin",<% if (ctmPackOrder) { %>
