@@ -12,7 +12,9 @@ import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
@@ -21,8 +23,22 @@ class BadgeLooksTest {
 	private static final UUID B = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
 	private static Platform platform() {
+		return platform(false);
+	}
+
+	private static Platform platform(boolean inWorld) {
+		return platform(inWorld, null);
+	}
+
+	private static Platform platform(boolean inWorld, Runnable onServer) {
+		return platform(inWorld, onServer, A);
+	}
+
+	private static Platform platform(boolean inWorld, Runnable onServer, UUID me) {
 		return (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(), new Class<?>[] {Platform.class}, (p, m, a) -> {
-			if (m.getName().equals("playerId") || m.getName().equals("worldPlayerId")) return A;
+			if (m.getName().equals("playerId") || m.getName().equals("worldPlayerId")) return me;
+			if (m.getName().equals("inWorld")) return inWorld;
+			if (m.getName().equals("server") && onServer != null) onServer.run();
 			if (m.getReturnType() == boolean.class) return false;
 			if (m.getReturnType() == int.class) return 0;
 			return null;
@@ -186,6 +202,190 @@ class BadgeLooksTest {
 			assertNull(looks.lookFor(B));
 			assertNull(cosmetics.playingFor(B));
 		} finally { close(looks); }
+	}
+
+	@Test
+	void offlineMatchesExpireDuringBackoffButOtherAccountsKeepTheirBadges() throws Exception {
+		UUID wearer = UUID.fromString("00000000-0000-3000-0000-000000000002");
+		Looks looks = new Looks(platform(), new ClientConfig(), "", "fixture");
+		try {
+			java.lang.reflect.Field players = Looks.class.getDeclaredField("players");
+			players.setAccessible(true);
+			@SuppressWarnings("unchecked")
+			java.util.Map<UUID, Look> cache = (java.util.Map<UUID, Look>) players.get(looks);
+			java.lang.reflect.Field backoff = Looks.class.getDeclaredField("lookupBackoffUntil");
+			backoff.setAccessible(true);
+			backoff.setLong(looks, Long.MAX_VALUE);
+			JsonObject outfit = new JsonObject();
+			outfit.addProperty("skin", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+			outfit.addProperty("badge_style", 2);
+			outfit.addProperty("badge_role", "mod");
+			outfit.addProperty("arctic", true);
+			long now = System.currentTimeMillis();
+			cache.put(wearer, looks.parseLook(outfit, now - 40_000));
+			assertTrue(looks.isArctic(wearer));
+			assertNotNull(looks.lookFor(wearer));
+			Look stale = looks.parseLook(outfit, now - 90_000);
+			cache.put(wearer, stale);
+			cache.put(B, stale);
+			assertFalse(looks.peekArctic(wearer));
+			assertFalse(looks.isArctic(wearer));
+			assertNull(looks.lookFor(wearer));
+			assertEquals(0, looks.badgeStyle(wearer));
+			assertNull(looks.badgeRole(wearer));
+			assertTrue(looks.isArctic(B));
+			assertEquals(2, looks.badgeStyle(B));
+			assertNotNull(looks.lookFor(B));
+		} finally { close(looks); }
+	}
+
+	@Test
+	void expiredOfflineSessionDoesNotDelayOtherLookups() throws Exception {
+		UUID me = UUID.fromString("00000000-0000-3000-0000-000000000001");
+		HttpServer server = players(() -> "{\"" + Looks.compact(A) + "\":{\"arctic\":true},\""
+				+ Looks.compact(B) + "\":{\"arctic\":true}}", () -> 200);
+		java.util.concurrent.atomic.AtomicInteger attempts = new java.util.concurrent.atomic.AtomicInteger();
+		server.createContext("/v1/look", ex -> {
+			attempts.incrementAndGet();
+			ex.sendResponseHeaders(401, -1);
+			ex.close();
+		});
+		Looks looks = new Looks(platform(false, null, me), new ClientConfig(), "http://127.0.0.1:" + server.getAddress().getPort(), "expired");
+		try {
+			looks.refreshOwn();
+			looks.isArctic(A);
+			lookUp(looks);
+			assertNull(looks.myLook());
+			assertTrue(looks.peekArctic(A));
+			looks.refreshOwn();
+			looks.isArctic(B);
+			lookUp(looks);
+			assertTrue(looks.peekArctic(B));
+			assertEquals(1, attempts.get());
+		} finally { close(looks); server.stop(0); }
+	}
+
+	@Test
+	void worldOrAccountSwitchDuringHeartbeatPreparationDiscardsTheOldReport() throws Exception {
+		AtomicReference<Runnable> onServer = new AtomicReference<>();
+		Platform platform = platform(true, () -> {
+			Runnable change = onServer.getAndSet(null);
+			if (change != null) change.run();
+		});
+		HttpServer server = players(() -> "{}", () -> 200);
+		java.util.List<String> sent = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+		server.createContext("/v1/online", ex -> {
+			sent.add(ex.getRequestHeaders().getFirst("Authorization"));
+			ex.sendResponseHeaders(204, -1);
+			ex.close();
+		});
+		Looks looks = new Looks(platform, new ClientConfig(), "http://127.0.0.1:" + server.getAddress().getPort(), "first");
+		try {
+			java.lang.reflect.Method poll = Looks.class.getDeclaredMethod("checkIn");
+			poll.setAccessible(true);
+			looks.expect(java.util.Collections.emptyList());
+			onServer.set(() -> {
+				looks.leftWorld();
+				looks.expect(java.util.Collections.emptyList());
+			});
+			poll.invoke(looks);
+			assertTrue(sent.isEmpty(), "even a rejoin with the same UUID and tab invalidates the report");
+			onServer.set(() -> looks.useSession("second"));
+			poll.invoke(looks);
+			assertTrue(sent.isEmpty());
+			looks.expect(java.util.Collections.emptyList());
+			poll.invoke(looks);
+			assertEquals(java.util.Collections.singletonList("Bearer second"), sent);
+		} finally { close(looks); server.stop(0); }
+	}
+
+	@Test
+	void switchDuringFirstHeartbeatSignsOffTheOldSessionOnTheSameWorker() throws Exception {
+		HttpServer server = players(() -> "{}", () -> 200);
+		CountDownLatch arrived = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		java.util.List<String> sent = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+		server.createContext("/v1/online", ex -> {
+			try (java.util.Scanner scanner = new java.util.Scanner(ex.getRequestBody(), "UTF-8")) {
+				JsonObject body = new JsonParser().parse(scanner.nextLine()).getAsJsonObject();
+				sent.add(ex.getRequestHeaders().getFirst("Authorization") + " " + body.get("as"));
+				if (body.has("tab")) {
+					arrived.countDown();
+					try { release.await(5, TimeUnit.SECONDS); }
+					catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+				}
+			}
+			ex.sendResponseHeaders(204, -1);
+			ex.close();
+		});
+		Looks looks = new Looks(platform(true), new ClientConfig(), "http://127.0.0.1:" + server.getAddress().getPort(), "first");
+		try {
+			java.lang.reflect.Method poll = Looks.class.getDeclaredMethod("checkIn");
+			poll.setAccessible(true);
+			java.lang.reflect.Field field = Looks.class.getDeclaredField("worker");
+			field.setAccessible(true);
+			ScheduledExecutorService worker = (ScheduledExecutorService) field.get(looks);
+			looks.expect(java.util.Collections.emptyList());
+			worker.submit(() -> poll.invoke(looks));
+			assertTrue(arrived.await(3, TimeUnit.SECONDS));
+			looks.useSession("second");
+			release.countDown();
+			worker.submit(() -> {}).get(3, TimeUnit.SECONDS);
+			assertEquals(java.util.Arrays.asList("Bearer first \"" + Looks.compact(A) + "\"", "Bearer first null"), sent);
+		} finally { release.countDown(); close(looks); server.stop(0); }
+	}
+
+	@Test
+	void heartbeatUsesListedProfilesAndLookupUsesTheSameSession() throws Exception {
+		UUID wearer = UUID.fromString("00000000-0000-3000-0000-000000000002");
+		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		java.util.List<String> tabs = java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+		AtomicReference<String> auth = new AtomicReference<>();
+		server.createContext("/v1/online", ex -> {
+			try (java.util.Scanner scanner = new java.util.Scanner(ex.getRequestBody(), "UTF-8")) {
+				JsonObject body = new JsonParser().parse(scanner.nextLine()).getAsJsonObject();
+				tabs.add(body.get("as").isJsonNull() ? null : body.get("tab").getAsString());
+			}
+			ex.sendResponseHeaders(204, -1);
+			ex.close();
+		});
+		server.createContext("/v1/players", ex -> {
+			auth.set(ex.getRequestHeaders().getFirst("Authorization"));
+			byte[] bytes = ("{\"" + Looks.compact(wearer) + "\":{\"arctic\":true}}").getBytes(StandardCharsets.UTF_8);
+			ex.sendResponseHeaders(200, bytes.length);
+			ex.getResponseBody().write(bytes);
+			ex.close();
+		});
+		server.start();
+		ClientConfig config = new ClientConfig();
+		config.showCosmetics = false;
+		Looks looks = new Looks(platform(true), config, "http://127.0.0.1:" + server.getAddress().getPort(), "fixture");
+		try {
+			java.lang.reflect.Method poll = Looks.class.getDeclaredMethod("checkIn");
+			poll.setAccessible(true);
+			looks.expect(java.util.Collections.singletonList(wearer));
+			looks.expectSlow(java.util.Arrays.asList(wearer, B));
+			lookUp(looks);
+			assertFalse(looks.peekArctic(wearer), "no previous-world answers before our heartbeat");
+			poll.invoke(looks);
+			lookUp(looks);
+			assertEquals("Bearer fixture", auth.get());
+			assertTrue(looks.peekArctic(wearer));
+			looks.expect(java.util.Arrays.asList(A, wearer));
+			poll.invoke(looks);
+			assertEquals(java.util.Collections.singletonList(TabList.encode(A, java.util.Collections.singletonList(wearer))), tabs);
+			looks.expect(java.util.Collections.singletonList(B));
+			poll.invoke(looks);
+			assertEquals(2, tabs.size());
+			assertEquals(TabList.encode(A, java.util.Collections.singletonList(B)), tabs.get(1));
+			looks.leftWorld();
+			assertFalse(looks.peekArctic(wearer));
+			// During replay playback the platform still reports a world and player.
+			poll.invoke(looks);
+			poll.invoke(looks);
+			assertEquals(3, tabs.size());
+			assertNull(tabs.get(2));
+		} finally { close(looks); server.stop(0); }
 	}
 
 	@Test
