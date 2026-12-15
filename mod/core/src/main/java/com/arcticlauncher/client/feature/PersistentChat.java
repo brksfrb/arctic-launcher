@@ -32,7 +32,7 @@ import com.arcticlauncher.client.Lang;
  * Instance-local chat archive that keeps everything.
  *
  * <p>Layout, inside {@code <instance>/chat-history/}: {@code chat-YYYY-MM.jsonl} (one JSON object per
- * received line: {@code t} epoch ms, {@code s} server, {@code m} formatted text) and {@code sent-YYYY-MM.jsonl}
+ * received line: {@code t} epoch ms, {@code s} server, {@code m} formatted text, optional {@code chat} sender and body offsets) and {@code sent-YYYY-MM.jsonl}
  * ({@code t}, {@code m}). Files are only ever appended to, by one background thread, one whole line per write, so
  * a hard kill can at worst leave a torn last line, which readers skip and the next append fences off with a newline.
  * Nothing is read at startup except one page from the end; older pages are read backwards on demand.
@@ -71,6 +71,7 @@ public final class PersistentChat {
 	private volatile boolean restored;
 	private volatile boolean restoring;
 	private volatile long restoringTime;
+	private volatile ChatTranslate.Source restoringSource;
 	private String lastSent;
 	private long restoreNanos = -1;
 	private int loaded;
@@ -84,8 +85,14 @@ public final class PersistentChat {
 		public final String server;
 		public final String text;
 		public final boolean separator;
+		final ChatTranslate.Source source;
 
 		Entry(long time, String server, String text, boolean separator) {
+			this(time, server, text, separator, null);
+		}
+
+		Entry(long time, String server, String text, boolean separator, ChatTranslate.Source source) {
+			this.source = source;
 			this.time = time;
 			this.server = server;
 			this.text = text;
@@ -346,6 +353,7 @@ public final class PersistentChat {
 			pending.subList(from, pending.size()).clear();
 			for (Entry e : batch) {
 				restoringTime = e.separator ? 0 : e.time;
+				restoringSource = e.source;
 				view.message(e.text, restoringTime);
 			}
 		} catch (RuntimeException e) {
@@ -354,6 +362,7 @@ public final class PersistentChat {
 			sentCursor.stop();
 			log("Could not restore saved chat into the HUD: " + e);
 		} finally {
+			restoringSource = null;
 			restoringTime = 0;
 			restoring = false;
 			restoreNanos += System.nanoTime() - began;
@@ -378,9 +387,11 @@ public final class PersistentChat {
 		try {
 			for (Entry e : lines) {
 				restoringTime = e.separator ? 0 : e.time;
+				restoringSource = e.source;
 				view.message(e.text, restoringTime);
 			}
 		} finally {
+			restoringSource = null;
 			restoringTime = 0;
 			restoring = false;
 		}
@@ -388,6 +399,11 @@ public final class PersistentChat {
 
 	public boolean restoring() {
 		return restoring;
+	}
+
+	/** Sender and body span for the current archived line, or null for older records. */
+	public ChatTranslate.Source restoringSource() {
+		return restoringSource;
 	}
 
 	/** While restoring: when the line being re-added was originally received (epoch ms; 0 = unknown). */
@@ -525,6 +541,10 @@ public final class PersistentChat {
 	}
 
 	public void message(String formatted) {
+		message(formatted, null);
+	}
+
+	public void message(String formatted, ChatTranslate.Source source) {
 		if (!ready(formatted)) {
 			return;
 		}
@@ -536,6 +556,17 @@ public final class PersistentChat {
 			o.addProperty("s", server);
 		}
 		o.addProperty("m", cap(formatted));
+		if (source != null) {
+			JsonObject chat = new JsonObject();
+			if (source == ChatTranslate.Source.OUTGOING) {
+				chat.addProperty("outgoing", true);
+			} else {
+				chat.addProperty("sender", cap(source.sender));
+				chat.addProperty("start", source.start);
+				chat.addProperty("end", source.end);
+			}
+			o.add("chat", chat);
+		}
 		submit(CHAT, now, o);
 	}
 
@@ -781,6 +812,18 @@ public final class PersistentChat {
 		}
 	}
 
+	private static ChatTranslate.Source readSource(JsonElement value) {
+		if (value == null || !value.isJsonObject()) return null;
+		JsonObject chat = value.getAsJsonObject();
+		try {
+			if (chat.has("outgoing") && chat.get("outgoing").getAsBoolean()) return ChatTranslate.Source.OUTGOING;
+			return new ChatTranslate.Source(chat.get("sender").getAsString(), chat.get("start").getAsInt(), chat.get("end").getAsInt());
+		} catch (RuntimeException ignored) {
+			// A damaged optional field must not discard the archived message.
+			return null;
+		}
+	}
+
 	private static boolean parseInto(byte[] data, int from, int to, List<Entry> out) {
 		if (to - from > MAX_LINE_BYTES || to - from < 2) {
 			return false;
@@ -798,7 +841,7 @@ public final class PersistentChat {
 			JsonElement t = o.get("t");
 			JsonElement s = o.get("s");
 			out.add(new Entry(t != null && t.isJsonPrimitive() ? t.getAsLong() : 0, s != null && s.isJsonPrimitive() ? s.getAsString() : null,
-					m.getAsString(), false));
+					m.getAsString(), false, readSource(o.get("chat"))));
 			return true;
 		} catch (RuntimeException e) {
 			// A torn or hand-edited line: skip it.

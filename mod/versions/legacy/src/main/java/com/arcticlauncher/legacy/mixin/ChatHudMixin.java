@@ -336,16 +336,19 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 			arctic$stacker.reset();
 			return message;
 		}
-		if (ArcticClient.persistentChat() != null) {
-			if (ArcticClient.persistentChat().restoring()) {
-				return LegacyHooks.restoredChat(message, ArcticClient.persistentChat().restoringTime());
+		String source = message.asUnformattedString();
+		PersistentChat history = ArcticClient.persistentChat();
+		ChatCopy.Data data = history != null && history.restoringSource() != null
+				? new ChatCopy.Data(source, false, false, history.restoringSource()) : com.arcticlauncher.legacy.LegacyChatCopy.data(message, source);
+		if (history != null) {
+			if (history.restoring()) {
+				return LegacyHooks.restoredChat(message, history.restoringTime(), data);
 			}
-			if (!ArcticClient.chatHidden(message.asUnformattedString())) {
-				ArcticClient.persistentChat().message(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(message.asFormattedString()));
+			if (!ArcticClient.chatHidden(source)) {
+				history.message(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(message.asFormattedString()), data.source);
 			}
 		}
 		com.arcticlauncher.client.config.ClientConfig c = com.arcticlauncher.client.ArcticClient.config();
-		String source = message.asUnformattedString();
 		Text base = message;
 		if (c != null && c.chatStack) {
 			int count = arctic$stacker.next(message.asUnformattedString(), c);
@@ -358,6 +361,6 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 		} else {
 			arctic$stacker.reset();
 		}
-		return LegacyHooks.chat(base, source);
+		return LegacyHooks.chat(base, data);
 	}
 }

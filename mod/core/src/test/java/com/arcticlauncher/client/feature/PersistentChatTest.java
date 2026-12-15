@@ -120,6 +120,36 @@ class PersistentChatTest {
 		assertTrue(restart.messages.contains("new session"));
 	}
 
+	@Test void localizedChatMetadataSurvivesRestartAndPaging() {
+		PersistentChat first = open();
+		first.restore(new View());
+		String line = "Steve te murmure « hola »";
+		int start = line.indexOf("hola");
+		first.message("§7" + line, new ChatTranslate.Source("Steve", start, start + 4));
+		first.message("À Steve: hola", ChatTranslate.Source.OUTGOING);
+		first.message("old format");
+		first.flush();
+		PersistentChat next = open();
+		List<ChatTranslate.Source> sources = new ArrayList<>();
+		PersistentChat.View view = new PersistentChat.View() {
+			public void message(String text, long time) {
+				if (time > 0) sources.add(next.restoringSource());
+			}
+			public void sent(String text, int index) {}
+		};
+		next.restore(view);
+		assertEquals(3, sources.size());
+		assertEquals("Steve", sources.get(0).sender);
+		assertEquals("hola", line.substring(sources.get(0).start, sources.get(0).end));
+		assertFalse(ChatTranslate.fromOther(line, sources.get(0), "Steve"));
+		assertSame(ChatTranslate.Source.OUTGOING, sources.get(1));
+		assertNull(sources.get(2));
+		assertNull(next.restoringSource());
+		next.replay(java.util.Collections.singletonList(new PersistentChat.Entry(1, null, line, false, sources.get(0))), view);
+		assertSame(sources.get(0), sources.get(3));
+		assertNull(next.restoringSource());
+	}
+
 	@Test void restartRestoresMessagesWithTimesAndSentHistoryWithoutRearchiving() throws Exception {
 		PersistentChat first = open();
 		first.restore(new View());

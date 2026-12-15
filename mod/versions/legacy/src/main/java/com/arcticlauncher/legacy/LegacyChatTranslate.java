@@ -75,7 +75,7 @@ public final class LegacyChatTranslate {
 	}
 
 	public static void render(int mx, int my, int screenW, int screenH) {
-		ChatTranslate.render(new LegacyGfx(), hover(mx, my, screenH), mx, my, screenW);
+		ChatTranslate.render(new LegacyGfx(), hover(mx, my, screenH), mx, my, screenW, screenH);
 	}
 
 	/** The translation in place of (or under) the message, for wrapping. */

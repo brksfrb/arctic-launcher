@@ -92,6 +92,16 @@ public final class EmojiPicker {
 	private static boolean inside(int x, int y, int left, int top, int w, int h) {
 		return x >= left && x < left + w && y >= top && y < top + h;
 	}
+	/** Non-mutating hit test for mouse hooks that run before the chat screen handles the picker. */
+	public static boolean captures(ClientConfig c, int x, int y, int w, int h) {
+		if (c == null || !c.emojiButton) return false;
+		if (inside(x, y, buttonX(w), buttonY(h), BUTTON, BUTTON)) return true;
+		if (!open) return false;
+		float scale = panelScale(w, h);
+		return inside(x, y, panelX(w, scale), panelY(h, scale),
+				(int) Math.ceil(panelWidth() * scale), (int) Math.ceil(PANEL_H * scale));
+	}
+
 	/** Null lets chat handle the click; empty consumes a panel/button click. */
 	public static String click(ClientConfig c, int x, int y, int w, int h) {
 		if (!c.emojiButton) return null;
@@ -99,10 +109,9 @@ public final class EmojiPicker {
 		if (!open) return null;
 		float scale = panelScale(w, h);
 		int px = panelX(w, scale), py = panelY(h, scale);
-		if (x < px || y < py) { open = false; return null; }
+		if (!captures(c, x, y, w, h)) { open = false; return null; }
 		x = (int) ((x - px) / scale);
 		y = (int) ((y - py) / scale);
-		if (!inside(x, y, 0, 0, panelWidth(), PANEL_H)) { open = false; return null; }
 		for (Cell cell : CELLS) {
 			if (inside(x, y, cell.x, cell.y, CELL, CELL)) return cell.emote.shortcode();
 		}

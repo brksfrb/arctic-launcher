@@ -9,13 +9,12 @@ public final class LegacyChatCopy {
 	private LegacyChatCopy() {}
 
 	public static ChatCopy.Data data(Text message, String text) {
-		ChatTranslate.Source source = null;
-		if (message instanceof net.minecraft.text.TranslatableText) {
-			net.minecraft.text.TranslatableText translated = (net.minecraft.text.TranslatableText) message;
-			source = ChatTranslate.source(translated.getKey(), translated.getArgs(),
-					arg -> arg instanceof Text ? ((Text) arg).asUnformattedString() : String.valueOf(arg),
-					arg -> arg instanceof Text ? ((Text) arg).getStyle().getInsertion() : null);
-		}
+		net.minecraft.text.TranslatableText translated = message instanceof net.minecraft.text.TranslatableText
+				? (net.minecraft.text.TranslatableText) message : null;
+		ChatTranslate.Source source = ChatTranslate.formats((k, a) -> new net.minecraft.text.TranslatableText(k, a).asUnformattedString())
+				.source(text, translated == null ? null : translated.getKey(), translated == null ? null : translated.getArgs(),
+						arg -> arg instanceof Text ? ((Text) arg).asUnformattedString() : String.valueOf(arg),
+						arg -> arg instanceof Text ? ((Text) arg).getStyle().getInsertion() : null);
 		return new ChatCopy.Data(text, false, false, source);
 	}
 

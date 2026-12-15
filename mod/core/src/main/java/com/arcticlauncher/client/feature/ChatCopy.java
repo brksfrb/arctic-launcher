@@ -11,6 +11,7 @@ public final class ChatCopy {
 		void arctic$copyData(Data data);
 	}
 
+	/** Identity is the message boundary, including when adjacent messages have identical text. */
 	public static final class Data {
 		public final String text;
 		public final boolean target;
@@ -33,15 +34,6 @@ public final class ChatCopy {
 			this.text = text.replaceAll("§[0-9A-FK-ORa-fk-or]", "");
 			this.target = target;
 		}
-
-		@Override
-		public boolean equals(Object other) {
-			return other instanceof Data && target == ((Data) other).target && stamp == ((Data) other).stamp && text.equals(((Data) other).text)
-					&& source == ((Data) other).source;
-		}
-
-		@Override
-		public int hashCode() { return 31 * text.hashCode() + (target ? 1 : 0) + (stamp ? 2 : 0); }
 	}
 
 	private static long copiedNoticeAt;

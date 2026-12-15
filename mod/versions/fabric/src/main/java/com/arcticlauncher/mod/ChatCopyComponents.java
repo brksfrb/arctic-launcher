@@ -12,13 +12,15 @@ public final class ChatCopyComponents {
 
 	public static ChatCopy.Data data(Component message, String text) {
 		String key = Compat.translationKey(message);
-		if (key == null) return new ChatCopy.Data(text, false);
-		//#if MC >= 1.19
-		Object[] args = ((net.minecraft.network.chat.contents.TranslatableContents) message.getContents()).getArgs();
-		//#else
-		Object[] args = ((net.minecraft.network.chat.TranslatableComponent) message).getArgs();
-		//#endif
-		ChatTranslate.Source source = ChatTranslate.source(key, args,
+		Object[] args = null;
+		if (key != null) {
+			//#if MC >= 1.19
+			args = ((net.minecraft.network.chat.contents.TranslatableContents) message.getContents()).getArgs();
+			//#else
+			args = ((net.minecraft.network.chat.TranslatableComponent) message).getArgs();
+			//#endif
+		}
+		ChatTranslate.Source source = ChatTranslate.formats((k, a) -> Compat.translatable(k, a).getString()).source(text, key, args,
 				arg -> arg instanceof Component ? ((Component) arg).getString() : String.valueOf(arg),
 				arg -> arg instanceof Component ? ((Component) arg).getStyle().getInsertion() : null);
 		return new ChatCopy.Data(text, false, false, source);

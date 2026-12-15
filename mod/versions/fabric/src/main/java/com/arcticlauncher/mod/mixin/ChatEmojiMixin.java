@@ -61,7 +61,7 @@ abstract class ChatEmojiMixin {
 	//#if MC >= 1.21.9
 	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true, require = 0)
 	private void arctic$click(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
-		if (event.button() == 0) {
+		if (event.button() == com.arcticlauncher.mod.compat.KeyCodes.MOUSE_LEFT) {
 			arctic$handle((int) event.x(), (int) event.y(), cir);
 		}
 	}

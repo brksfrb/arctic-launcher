@@ -54,11 +54,7 @@ public final class ChatTranslateInput {
 		//#endif
 		int h = mc.getWindow().getGuiScaledHeight();
 		if (lines.isEmpty() || s <= 0 || lh <= 0) return null;
-		//#if MC >= 1.20
-		double base = s * Math.floor((h - 40) / s);
-		//#else
-		double base = h - 40;
-		//#endif
+		double base = baseline(h, s);
 		double row = (base - my) / (s * lh);
 		if (row < 0) return null;
 		int n = (int) Math.floor(row);
@@ -83,9 +79,18 @@ public final class ChatTranslateInput {
 				(int) Math.ceil(x(s, chatW + 4)));
 	}
 
+	/** From 1.19.3 the renderer rounds down in chat space before applying the scale. */
+	static double baseline(int h, double s) {
+		//#if MC >= 1.19.3
+		return s * Math.floor((h - 40) / s);
+		//#else
+		return h - 40;
+		//#endif
+	}
+
 	/** Screen x of a chat-local x (the chat's own translate and scale). */
-	private static double x(double s, double local) {
-		//#if MC >= 1.20
+	static double x(double s, double local) {
+		//#if MC >= 1.19.3
 		return s * (4 + local);
 		//#elif MC >= 1.17
 		return 4 + s * local;
@@ -147,7 +152,7 @@ public final class ChatTranslateInput {
 
 	/** The chat screen draws: the button on the message under the mouse. */
 	public static void render(com.arcticlauncher.client.gfx.Gfx g, int mx, int my, int screenW) {
-		ChatTranslate.render(g, hover(mx, my), mx, my, screenW);
+		ChatTranslate.render(g, hover(mx, my), mx, my, screenW, Minecraft.getInstance().getWindow().getGuiScaledHeight());
 	}
 
 	// ---- The translation in the wrapped lines -------------------------------------------------

@@ -41,9 +41,9 @@ public final class ChatTranslate {
 			"Italiano", "Nederlands", "Polski", "Русский", "Українська", "简体中文", "繁體中文", "日本語", "한국어", // i18n-ignore
 			"العربية", "Čeština", "Svenska", "Bahasa Indonesia", "Tiếng Việt", "हिन्दी"}; // i18n-ignore
 
-	public enum State { PENDING, DONE, SAME, FAILED }
+	public enum State { PENDING, DONE, SAME, EMPTY, FAILED }
 
-	/** One message's translation (all lines with the same text share it). */
+	/** One message's translation, shared by all its wrapped rows. */
 	public static final class Entry {
 		public volatile State state = State.PENDING;
 		public volatile String text = "";
@@ -70,7 +70,7 @@ public final class ChatTranslate {
 		/** The chat box's right edge: the mouse is still "on" the message up to here (or the button). */
 		public final int chatRight;
 
-		private final ChatCopy.Data data;
+		final ChatCopy.Data data;
 
 		public Hover(ChatCopy.Data data, int endX, int top, int bottom, int chatRight) {
 			this.data = data;
@@ -86,7 +86,7 @@ public final class ChatTranslate {
 	public static final class Run<S> {
 		public final String text;
 		public final S style;
-		/** Not language: a piece with a click or hover event (a name, an item, a link) stays as it is. */
+		/** Keep interactive items embedded within prose. A whole interactive body can still translate. */
 		public final boolean keep;
 		/** The style's own colour as RGB, or -1 for none (inline § codes add to it). */
 		public final int color;
@@ -110,8 +110,8 @@ public final class ChatTranslate {
 	private static final int MAX_ENTRIES = 300;
 	private static final Pattern CODE = Pattern.compile("§[0-9A-FK-ORa-fk-or]");
 
-	/** Message text -> state, for the current target. */
-	private static final Map<String, Entry> ENTRIES = lru(MAX_ENTRIES);
+	/** Per-message display state. Only completed service results are shared across messages. */
+	private static final Map<ChatCopy.Data, Entry> ENTRIES = lru(MAX_ENTRIES);
 	/** target + NUL + text -> result: the same line again (or the same text elsewhere) asks nobody. */
 	private static final Map<String, TranslationService.Result> CACHED = lru(CACHE);
 
@@ -136,12 +136,12 @@ public final class ChatTranslate {
 
 	private ChatTranslate() {}
 
-	private static <V> Map<String, V> lru(final int max) {
-		return java.util.Collections.synchronizedMap(new LinkedHashMap<String, V>(16, 0.75f, true) {
+	private static <K, V> Map<K, V> lru(final int max) {
+		return java.util.Collections.synchronizedMap(new LinkedHashMap<K, V>(16, 0.75f, true) {
 			private static final long serialVersionUID = 1L;
 
 			@Override
-			protected boolean removeEldestEntry(Map.Entry<String, V> eldest) {
+			protected boolean removeEldestEntry(Map.Entry<K, V> eldest) {
 				return size() > max;
 			}
 		});
@@ -229,31 +229,30 @@ public final class ChatTranslate {
 
 	// ---- The name in front -------------------------------------------------------------------
 
-	/** Vanilla supplies the sender and body separately, before the game's locale formats them. */
+	/** Sender and body offsets in the original visible text, independent of later HUD decorations. */
 	public static final class Source {
-		final String sender, body;
-		final boolean outgoing;
+		static final Source OUTGOING = new Source("", -1, -1);
+		final String sender;
+		final int start, end;
 
-		private Source(String sender, String body, boolean outgoing) {
+		Source(String sender, int start, int end) {
 			this.sender = strip(sender);
-			this.body = strip(body);
-			this.outgoing = outgoing;
+			this.start = start;
+			this.end = end;
 		}
 	}
 
-	public static Source source(String key, Object[] args, java.util.function.Function<Object, String> visible,
-			java.util.function.Function<Object, String> insertion) {
-		if ("commands.message.display.outgoing".equals(key) || "chat.type.team.sent".equals(key)) {
-			return new Source("", "", true);
+	private static ChatFormats formats;
+	private static String locale;
+
+	/** The client thread resolves the game's templates once per language, including for old archives. */
+	public static ChatFormats formats(java.util.function.BiFunction<String, Object[], String> render) {
+		String language = gameLanguage();
+		if (formats == null || !java.util.Objects.equals(locale, language)) {
+			formats = new ChatFormats(render);
+			locale = language;
 		}
-		boolean team = "chat.type.team.text".equals(key);
-		if (!team && !"chat.type.text".equals(key) && !"chat.type.text.narrate".equals(key) && !"chat.type.emote".equals(key)
-				&& !"chat.type.announcement".equals(key) && !"commands.message.display.incoming".equals(key)) return null;
-		int name = team ? 1 : 0;
-		if (args.length <= name + 1) return null;
-		String account = insertion.apply(args[name]);
-		return new Source(account == null || account.isEmpty() ? visible.apply(args[name]) : account,
-				visible.apply(args[name + 1]), false);
+		return formats;
 	}
 
 	private static final Pattern OUTGOING = Pattern.compile("(?i)^(?:To\\s+[A-Za-z0-9_]{1,16}:|You whisper to\\s|" // i18n-ignore
@@ -264,7 +263,7 @@ public final class ChatTranslate {
 			// <Steve> hi
 			Pattern.compile("^(?:\\[[^\\]]{1,32}\\]\\s?)*<[^<>]{1,40}>\\s*"),
 			// [Guild] [MVP+] Steve: hi · Steve » hi · VIP Steve > hi · [Steve -> me] hi
-			Pattern.compile("^(?:\\[[^\\]]{1,32}\\]\\s?)*(?:[^\\s:»>\\[\\]]{1,24}\\s)?[A-Za-z0-9_*~.]{2,24}\\s?(?::|»|>|->|➤|\\|)\\s*"),
+			Pattern.compile("^(?:\\[[^\\]]{1,32}\\]\\s?)*(?:[^\\s:»>\\[\\]]{1,24}\\s)?[A-Za-z0-9_*~.]{2,24}\\s?(?::|：|»|>|->|➤|\\|)\\s*"),
 			DIRECT,
 			// From Steve: hi · Steve whispers to you: hi
 			Pattern.compile("(?i)^From\\s[A-Za-z0-9_]{2,16}:\\s*"), // i18n-ignore
@@ -303,25 +302,19 @@ public final class ChatTranslate {
 
 	// ---- State ----------------------------------------------------------------------------------
 
-	public static Entry entry(String text) {
-		if (text == null) return null;
-		Entry e = ENTRIES.get(text);
+	static Entry entry(ChatCopy.Data data) {
+		Entry e = ENTRIES.get(data);
 		ClientConfig c = ArcticClient.config();
 		if (e != null && c != null && !e.target.equals(target(c))) {
 			// The target changed since: start over.
-			ENTRIES.remove(text);
+			ENTRIES.remove(data);
 			return null;
 		}
 		return e;
 	}
 
-	/** The button was clicked on the message with this text. */
-	public static void toggle(String text) {
-		toggle(new ChatCopy.Data(text, false));
-	}
-
 	static void toggle(ChatCopy.Data data) {
-		Entry e = entry(data.text);
+		Entry e = entry(data);
 		if (e == null || e.state == State.FAILED) {
 			request(data);
 		} else if (e.state == State.DONE) {
@@ -335,13 +328,13 @@ public final class ChatTranslate {
 		final String text = data.text;
 		final ClientConfig c = ArcticClient.config();
 		final String target = target(c);
-		// Missing layout can fall back to plain text. An indexed empty layout is explicitly protected.
+		// An indexed empty layout (e.g. only emotes) must never fall back to sending the raw text.
 		final String[] pieces = data.translationPieces == null ? plainPieces(text, data.source) : data.translationPieces;
 		final String body = payload(pieces);
 		final Entry e = new Entry(target);
-		ENTRIES.put(text, e);
+		ENTRIES.put(data, e);
 		if (!hasLetter(body)) {
-			e.state = State.SAME;
+			e.state = State.EMPTY;
 			return;
 		}
 		final String key = target + '\0' + body;
@@ -441,16 +434,16 @@ public final class ChatTranslate {
 	// ---- What a wrapped message shows -----------------------------------------------------------
 
 	/**
-	 * The message's pieces with the translation in: the sender, the timestamp, names, ranks and anything
-	 * clickable kept as they were, and only the plain message text replaced (in the style it had).
+	 * The message's pieces with the translation in: the sender, the timestamp, names, ranks and embedded
+	 * items kept as they were, and the message replaced in its original styles (including events).
 	 * Returns null when the original message should be displayed unchanged.
 	 */
 	public static <S> List<Run<S>> apply(List<Run<S>> runs, ChatCopy.Data data) {
 		if (data == null || runs == null || runs.isEmpty()) return null;
 		index(runs, data);
 		String text = data.text;
-		Entry e = ENTRIES.get(text);
-		if (e == null || e.state == State.PENDING || e.state == State.SAME) return null;
+		Entry e = ENTRIES.get(data);
+		if (e == null || e.state == State.PENDING || e.state == State.SAME || e.state == State.EMPTY) return null;
 		if (data.source != null && !fromOther(text, data.source, playerName())) return null;
 		ClientConfig c = ArcticClient.config();
 		if (c == null || !c.chatTranslate || !e.target.equals(target(c))) return null;
@@ -567,6 +560,7 @@ public final class ChatTranslate {
 		int n = vis.length();
 		// The colour and "kept" flag of every visible character.
 		int[] color = new int[n];
+		boolean[] interactive = new boolean[n];
 		boolean[] keep = new boolean[n];
 		boolean[] boundary = new boolean[n + 1];
 		int k = 0;
@@ -585,14 +579,14 @@ public final class ChatTranslate {
 					continue;
 				}
 				color[k] = cur;
-				keep[k] = r.keep;
+				interactive[k] = r.keep;
 				k++;
 			}
 		}
-		int prefix = source == null ? prefixLength(plain) : plain.lastIndexOf(source.body);
-		if (prefix < 0) return null;
+		int prefix = source == null ? prefixLength(plain) : source.start;
+		if (prefix < 0 || source != null && (source.end < prefix || source.end > plain.length())) return null;
 		int start = at + prefix;
-		int end = source == null ? at + plain.length() : start + source.body.length();
+		int end = at + (source == null ? plain.length() : source.end);
 		while (start < end && Character.isWhitespace(vis.charAt(start))) start++;
 		while (end > start && Character.isWhitespace(vis.charAt(end - 1))) end--;
 		Layout<S> l = new Layout<S>(runs, vis.toString());
@@ -606,6 +600,15 @@ public final class ChatTranslate {
 			if (EmoteAtlas.named(name) == null && !Emoji.codes().containsKey(name)) continue;
 			java.util.Arrays.fill(keep, i, close + 1, true);
 			i = close;
+		}
+		// Keep individual links, items and names when surrounded by ordinary prose. Some servers
+		// put a single click/hover action on the entire message. Its original style carries that
+		// action through replacement, and only its visible text goes to the service.
+		for (int i = start; i < end; i++) {
+			if (!keep[i] && !interactive[i] && Character.isLetter(l.visible.codePointAt(i))) {
+				for (int j = start; j < end; j++) keep[j] |= interactive[j];
+				break;
+			}
 		}
 		// A coloured name or rank the sender pattern didn't know: skip it when plain text follows soon.
 		boolean unknownHeader = source == null && (prefix == 0 || plain.substring(0, prefix).trim().endsWith("|")
@@ -638,7 +641,7 @@ public final class ChatTranslate {
 	static <S> void index(List<Run<S>> runs, ChatCopy.Data data) {
 		if (data.translationPieces != null) return;
 		Layout<S> l = layout(runs, data.text, data.source);
-		if (l != null) data.translationPieces = pieces(l);
+		data.translationPieces = l == null ? new String[0] : pieces(l);
 	}
 
 	private static String[] pieces(Layout<?> l) {
@@ -756,7 +759,7 @@ public final class ChatTranslate {
 	static boolean fromOther(String text, Source source, String me) {
 		String sender;
 		if (source != null) {
-			if (source.outgoing) return false;
+			if (source == Source.OUTGOING) return false;
 			sender = source.sender;
 		} else {
 			String plain = strip(text == null ? "" : text);
@@ -787,7 +790,7 @@ public final class ChatTranslate {
 	}
 
 	/** Draw the button for the message under the mouse (null: none). Call from the chat screen's render. */
-	public static void render(Gfx g, Hover h, int mx, int my, int screenW) {
+	public static void render(Gfx g, Hover h, int mx, int my, int screenW, int screenH) {
 		button = null;
 		buttonData = null;
 		if (h == null || !enabled() || !holds(h, mx, my)) return;
@@ -795,8 +798,10 @@ public final class ChatTranslate {
 		int s = size(h);
 		int x = Math.min(h.endX + 2, screenW - s - 1);
 		int y = h.top + (h.bottom - h.top - s) / 2;
+		if (EmojiPicker.captures(ArcticClient.config(), mx, my, screenW, screenH)
+				|| EmojiPicker.captures(ArcticClient.config(), x + s - 1, y + s - 1, screenW, screenH)) return;
 		boolean over = mx >= x && mx < x + s && my >= y && my < y + s;
-		Entry e = entry(h.text);
+		Entry e = entry(h.data);
 		State st = e == null ? null : e.state;
 		int bg;
 		if (st == State.FAILED) bg = over ? 0xC0E05050 : 0x90A03030;
@@ -824,6 +829,7 @@ public final class ChatTranslate {
 			case PENDING: return Lang.t("mods.chat_translate_working");
 			case FAILED: return Lang.t("mods.chat_translate_retry", e.error);
 			case SAME: return Lang.t("mods.chat_translate_same");
+			case EMPTY: return Lang.t("mods.chat_translate_empty");
 			default:
 				String from = e.source.isEmpty() ? "" : " (" + e.source + ")";
 				return e.original ? Lang.t("mods.chat_translate_show_translation") + from

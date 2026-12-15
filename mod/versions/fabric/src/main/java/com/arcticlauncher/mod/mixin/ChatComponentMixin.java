@@ -331,21 +331,22 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			arctic$stacker.reset();
 			return message;
 		}
-		if (ArcticClient.persistentChat() != null) {
-			if (ArcticClient.persistentChat().restoring()) {
-				long time = ArcticClient.persistentChat().restoringTime();
+		String text = message.getString();
+		PersistentChat history = ArcticClient.persistentChat();
+		ChatCopy.Data data = history != null && history.restoringSource() != null
+				? new ChatCopy.Data(text, false, false, history.restoringSource()) : ChatCopyComponents.data(message, text);
+		if (history != null) {
+			if (history.restoring()) {
+				long time = history.restoringTime();
 				// Date lines and the session divider carry no time and no stamp.
-				return time <= 0 ? message : arctic$stamped(ChatCopyComponents.tag(message, message.getString(), false),
-						message.getString(), new java.util.Date(time));
+				return time <= 0 ? message : arctic$stamped(ChatCopyComponents.tag(message, data), text, new java.util.Date(time));
 			}
-			if (!ArcticClient.chatHidden(message.getString())) {
-				ArcticClient.persistentChat().message(com.arcticlauncher.mod.ChatHistoryText.encode(message));
+			if (!ArcticClient.chatHidden(text)) {
+				history.message(com.arcticlauncher.mod.ChatHistoryText.encode(message), data.source);
 			}
 		}
 		ClientConfig c = ArcticClient.config();
-		String text = message.getString();
 		ArcticClient.chatLine(text);
-		ChatCopy.Data data = ChatCopyComponents.data(message, text);
 		Component out = ChatCopyComponents.tag(message, data);
 		int arctic$count = c.chatStack ? arctic$stacker.next(text, c) : 1;
 		if (!c.chatStack) {

@@ -20,7 +20,7 @@ public final class ChatTranslateProof {
 	public static final String WRAP = "§7[§6VIP§7] §eAlex§7: §festa es una frase bastante larga que ocupa más de una línea en el chat"
 			+ " para comprobar dónde aparece el botón de traducir";
 	public static final String WRAP_PLAIN = ChatTranslate.strip(WRAP);
-	public static final String GERMAN = "Guten Morgen zusammen, wie geht es euch heute?";
+	public static final String GERMAN = "<Alex> Guten Morgen zusammen, wie geht es euch heute?";
 	public static final String LAST = "ok";
 
 	/** What the version adapter does for the proof. */
@@ -119,17 +119,23 @@ public final class ChatTranslateProof {
 					return;
 				}
 				// A real click: the game's own mouse handling (MouseHandler on Fabric, the chat screen on 1.8.9–1.12.2).
-				String before = sig(text);
+				ChatCopy.Data message = game.hover(at[0], at[1]).data;
+				String before = sig(message);
 				ArcticClient.platform().mouseButton(0, true);
 				ArcticClient.platform().mouseButton(0, false);
-				check(on != null && !before.equals(sig(text)), "a real click on the button acts (" + before + " -> " + sig(text) + ")");
+				check(on != null && !before.equals(sig(message)), "a real click on the button acts (" + before + " -> " + sig(message) + ")");
 				then.run();
 			});
 		});
 	}
 
-	private static String sig(String text) {
-		ChatTranslate.Entry e = ChatTranslate.entry(text);
+	private static ChatTranslate.Entry entry(Game game, String text) {
+		int[] row = rowOf(game, text);
+		return row == null ? null : ChatTranslate.entry(game.hover(row[0], row[1]).data);
+	}
+
+	private static String sig(ChatCopy.Data message) {
+		ChatTranslate.Entry e = ChatTranslate.entry(message);
 		return e == null ? "none" : e.state + (e.original ? "/original" : "");
 	}
 
@@ -217,7 +223,7 @@ public final class ChatTranslateProof {
 
 	private static void translated(final Game game) {
 		String chat = joined(game);
-		ChatTranslate.Entry e = ChatTranslate.entry(SENDER);
+		ChatTranslate.Entry e = entry(game, SENDER);
 		check(e != null && e.state == ChatTranslate.State.DONE, "the translation arrived (" + (e == null ? "none" : e.state) + ")");
 		check(chat.contains("<Steve> hello friends, how are you?"), "the translation replaced the message, sender kept");
 		check(!chat.contains(SENDER_BODY), "the original body is gone from the chat");
@@ -263,7 +269,7 @@ public final class ChatTranslateProof {
 		ArcticClient.config().chatTranslateMode = ChatTranslate.MODE_REPLACE;
 		ChatTranslate.changed();
 		game.later(1, () -> clickButtonOf(game, GERMAN, null, () -> game.later(6, () -> {
-			ChatTranslate.Entry e = ChatTranslate.entry(GERMAN);
+			ChatTranslate.Entry e = entry(game, GERMAN);
 			String state = e == null ? "none" : e.state + " text='" + e.text + "' source=" + e.source + " error=" + e.error;
 			note("real request: " + state);
 			check(e != null && (e.state == ChatTranslate.State.DONE || e.state == ChatTranslate.State.FAILED),
