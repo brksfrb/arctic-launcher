@@ -306,6 +306,7 @@ jobs:
       - run: python3 -m unittest discover -s mod/tools -p 'test_mixin*.py'
       - run: python3 -m unittest discover -s mod/tools -p 'test_pack_select.py'
       - run: python3 -m unittest discover -s mod/tools -p 'test_check.py'
+      - run: python3 mod/tools/test_crash_recovery.py
       - run: chmod +x mod/gradlew && mod/gradlew -p mod/core test
       # Successful main and manual runs populate target archives. PRs reuse the base branch's caches.
       - &save-target-cache
