@@ -19,6 +19,16 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 class ChatTranslateTest {
+	private static final ChatFormats FORMATS = new ChatFormats((key, a) -> {
+		switch (key) {
+			case "commands.message.display.incoming": return a[0] + " te murmure « " + a[1] + " »";
+			case "commands.message.display.outgoing": return "À " + a[0] + ": " + a[1];
+			case "chat.type.team.text": return a[0] + "・" + a[1] + "・" + a[2];
+			case "chat.type.text": return "<" + a[0] + "> " + a[1];
+			default: return key;
+		}
+	});
+
 	@AfterEach
 	void clean() {
 		ChatTranslate.useService(null);
@@ -30,6 +40,7 @@ class ChatTranslateTest {
 		assertEquals("<Steve> ".length(), ChatTranslate.prefixLength("<Steve> hola amigos"));
 		assertEquals("[VIP] Steve: ".length(), ChatTranslate.prefixLength("[VIP] Steve: hola amigos"));
 		assertEquals("[Guild] [MVP+] Alex_01: ".length(), ChatTranslate.prefixLength("[Guild] [MVP+] Alex_01: wie geht's"));
+		assertEquals("Steve：".length(), ChatTranslate.prefixLength("Steve：你好"));
 		assertEquals("Steve » ".length(), ChatTranslate.prefixLength("Steve » merhaba"));
 		assertEquals("[Steve -> me] ".length(), ChatTranslate.prefixLength("[Steve -> me] bonjour"));
 		assertEquals("From Notch: ".length(), ChatTranslate.prefixLength("From Notch: ciao"));
@@ -43,7 +54,7 @@ class ChatTranslateTest {
 	@Test
 	void localizedSenderAndBodyUseVanillaArguments() {
 		String line = "Steve te murmure « hola »";
-		ChatTranslate.Source incoming = ChatTranslate.source("commands.message.display.incoming",
+		ChatTranslate.Source incoming = FORMATS.source(line, "commands.message.display.incoming",
 				new Object[] {"Steve", "hola"}, String::valueOf, arg -> null);
 		assertTrue(ChatTranslate.fromOther(line, incoming, "Alex"));
 		assertEquals(false, ChatTranslate.fromOther(line, incoming, "steve"));
@@ -53,7 +64,7 @@ class ChatTranslateTest {
 		assertEquals("hola", ChatTranslate.payload(data.translationPieces));
 		assertEquals("[chat]Steve te murmure « [chat]hello[chat] »",
 				join(ChatTranslate.rewrite(in, line, incoming, new String[] {"hello"}, ChatTranslate.MODE_REPLACE)));
-		ChatTranslate.Source team = ChatTranslate.source("chat.type.team.text",
+		ChatTranslate.Source team = FORMATS.source("Alex・Alias・😀", "chat.type.team.text",
 				new Object[] {"Alex", "Alias", "😀"}, String::valueOf, arg -> "Steve");
 		assertTrue(ChatTranslate.fromOther("Alex・Alias・😀", team, "Alex"));
 		assertEquals(false, ChatTranslate.fromOther("Alex・Alias・😀", team, "Steve"));
@@ -61,7 +72,7 @@ class ChatTranslateTest {
 
 	@Test
 	void outgoingWhispersNeverUseTheRecipientAsSender() {
-		ChatTranslate.Source sent = ChatTranslate.source("commands.message.display.outgoing",
+		ChatTranslate.Source sent = FORMATS.source("À Steve: hola", "commands.message.display.outgoing",
 				new Object[] {"Steve", "hola"}, String::valueOf, arg -> null);
 		assertEquals(false, ChatTranslate.fromOther("À Steve: hola", sent, "Alex"));
 		assertEquals(false, ChatTranslate.fromOther("§7To Steve: hola"));
@@ -72,25 +83,127 @@ class ChatTranslateTest {
 	}
 
 	@Test
-	void protectedBodyNeverFallsBackToSendingTheFullMessage() throws Exception {
-		String text = "<Steve> private link";
+	void flattenedMessagesUseLocalizedTemplatesAndSenderOnly() {
+		String line = "Steve te murmure « Alex »";
+		ChatTranslate.Source source = FORMATS.source("§7" + line, null, null, String::valueOf, arg -> null);
+		assertTrue(ChatTranslate.fromOther(line, source, "Alex"));
+		assertEquals(false, ChatTranslate.fromOther(line, source, "Steve"));
+		assertEquals("Alex", line.substring(source.start, source.end));
+		assertEquals(false, ChatTranslate.fromOther("À Steve: hola", FORMATS.flattened("À Steve: hola"), "Alex"));
+		assertTrue(ChatTranslate.fromOther("Alex・Steve・hola", FORMATS.flattened("Alex・Steve・hola"), "Alex"));
+		ChatFormats reversed = new ChatFormats((key, a) -> key.equals("chat.type.text") ? a[1] + "（" + a[0] + "）" : key);
+		ChatTranslate.Source reordered = reversed.flattened("hola（Steve）");
+		assertEquals("Steve", reordered.sender);
+		assertEquals(0, reordered.start);
+		assertEquals(4, reordered.end);
+	}
+
+	@Test
+	void flattenedChatKeepsTheOuterSenderAndRankedPrefixes() {
+		ChatFormats formats = new ChatFormats((key, a) -> {
+			switch (key) {
+				case "chat.type.text": return "<" + a[0] + "> " + a[1];
+				case "chat.type.team.text": return a[0] + " <" + a[1] + "> " + a[2];
+				case "chat.type.announcement": return "[" + a[0] + "] " + a[1];
+				default: return key;
+			}
+		});
+		String quoted = "<Alex> quoting <Steve> hola";
+		assertEquals(false, ChatTranslate.fromOther(quoted, formats.flattened(quoted), "Alex"));
+		String ranked = "[VIP] Alex: hola";
+		assertEquals(false, ChatTranslate.fromOther(ranked, formats.flattened(ranked), "Alex"));
+		String direct = "[Steve -> Alex] hola";
+		assertTrue(ChatTranslate.fromOther(direct, formats.flattened(direct), "Alex"));
+	}
+
+	@Test
+	void repeatedBodyIsReplacedOnlyAtItsArgument() {
+		for (String sender : new String[] {"Steve", "hola"}) {
+			String prefix = "<" + sender + "> ";
+			String text = prefix + "hola [hola]";
+			ChatTranslate.Source source = FORMATS.source(text, "chat.type.text",
+					new Object[] {sender, "hola"}, String::valueOf, arg -> null);
+			List<ChatTranslate.Run<String>> in = runs(prefix, "name", "§ahola", "body", " [hola]", "suffix");
+			assertEquals("[name]" + prefix + "[body]§ahello[suffix] [hola]",
+					join(ChatTranslate.rewrite(in, text, source, new String[] {"hello"}, ChatTranslate.MODE_REPLACE)));
+		}
+	}
+
+	@Test
+	void fullyInteractiveBodyTranslatesWithEventsAndIndependentDisplayState() throws Exception {
+		String text = "<Steve> hola :heart:";
+		AtomicInteger calls = new AtomicInteger();
+		AtomicReference<String> sent = new AtomicReference<>();
+		ChatTranslate.useService((body, target) -> {
+			calls.incrementAndGet();
+			sent.set(body);
+			return new TranslationService.Result("hello", "");
+		});
+		List<ChatTranslate.Run<String>> in = runs("<Steve> ", "name");
+		in.add(run("§ahola :heart:", "click+hover", true, -1));
+		ChatCopy.Data interactive = new ChatCopy.Data(text, false);
+		ChatCopy.Data plain = new ChatCopy.Data(text, false);
+		ChatTranslate.index(in, interactive);
+		ChatTranslate.index(runs(text, "plain"), plain);
+		ChatTranslate.toggle(interactive);
+		waitFor(() -> ChatTranslate.entry(interactive).state == ChatTranslate.State.DONE);
+		assertEquals("hola", sent.get());
+		for (int mode : new int[] {ChatTranslate.MODE_REPLACE, ChatTranslate.MODE_BELOW}) {
+			String out = join(ChatTranslate.rewrite(in, text, ChatTranslate.entry(interactive).parts, mode));
+			assertTrue(out.contains("[click+hover]§ahello") && out.contains(":heart:"), out);
+		}
+		assertNull(ChatTranslate.entry(plain));
+		ChatTranslate.toggle(plain);
+		assertEquals(ChatTranslate.State.DONE, ChatTranslate.entry(plain).state);
+		ChatTranslate.toggle(interactive);
+		assertTrue(ChatTranslate.entry(interactive).original);
+		assertEquals(false, ChatTranslate.entry(plain).original);
+		assertEquals(1, calls.get());
+	}
+
+	@Test
+	void emptyLayoutDoesNotClaimSameLanguageOrBlockAnIdenticalLine() throws Exception {
 		AtomicInteger calls = new AtomicInteger();
 		ChatTranslate.useService((body, target) -> {
 			calls.incrementAndGet();
-			return new TranslationService.Result("translated", "");
+			return new TranslationService.Result("hello", "");
 		});
-		List<ChatTranslate.Run<String>> in = runs("<Steve> ", "name");
-		in.add(run("private link", "event", true, -1));
-		ChatCopy.Data data = new ChatCopy.Data(text, false);
-		ChatTranslate.index(in, data);
-		ChatTranslate.toggle(data);
-		assertEquals(ChatTranslate.State.SAME, ChatTranslate.entry(text).state);
+		String line = "<Steve> :heart: hola";
+		ChatCopy.Data empty = new ChatCopy.Data(line, false, false, new ChatTranslate.Source("Steve", 8, 15));
+		ChatTranslate.index(runs(line, "event"), empty);
+		ChatTranslate.toggle(empty);
+		assertEquals(ChatTranslate.State.EMPTY, ChatTranslate.entry(empty).state);
 		assertEquals(0, calls.get());
-		assertNull(ChatTranslate.rewrite(in, text, "translated", ChatTranslate.MODE_REPLACE));
-		// A different message without any layout information still has a plain text fallback.
-		ChatTranslate.toggle("<Alex> hello");
-		waitFor(() -> ChatTranslate.entry("<Alex> hello").state == ChatTranslate.State.DONE);
+		ChatCopy.Data other = new ChatCopy.Data(line, false);
+		ChatTranslate.toggle(other);
+		waitFor(() -> ChatTranslate.entry(other).state == ChatTranslate.State.DONE);
 		assertEquals(1, calls.get());
+	}
+
+	@Test
+	void pickerCoversTheButtonWithoutStartingATranslation() throws Exception {
+		java.lang.reflect.Field field = com.arcticlauncher.client.ArcticClient.class.getDeclaredField("config");
+		field.setAccessible(true);
+		Object previous = field.get(null);
+		com.arcticlauncher.client.config.ClientConfig config = new com.arcticlauncher.client.config.ClientConfig();
+		field.set(null, config);
+		EmojiPicker.closed();
+		try {
+			EmojiPicker.Cell cell = EmojiPicker.layout().get(0);
+			int x = 640 - EmojiPicker.panelWidth() - 4 + cell.x + 2;
+			int y = 360 - 14 - EmojiPicker.panelHeight() - 4 + cell.y + 2;
+			ChatCopy.Data data = new ChatCopy.Data("<Steve> hola", false);
+			ChatTranslate.Hover hover = new ChatTranslate.Hover(data, x - 2, y, y + 10, 640);
+			EmojiPicker.click(config, 630, 349, 640, 360);
+			ChatTranslate.render(null, hover, x, y, 640, 360);
+			assertNull(ChatTranslate.button());
+			assertEquals(false, ChatTranslate.click(x, y, 0));
+			assertEquals(cell.emote.shortcode(), EmojiPicker.click(config, x, y, 640, 360));
+			assertNull(ChatTranslate.entry(data));
+		} finally {
+			EmojiPicker.closed();
+			field.set(null, previous);
+		}
 	}
 
 	@Test
@@ -175,9 +288,9 @@ class ChatTranslateTest {
 		ChatCopy.Data data = new ChatCopy.Data(line, false);
 		ChatTranslate.index(in, data);
 		ChatTranslate.toggle(data);
-		waitFor(() -> ChatTranslate.entry(line).state == ChatTranslate.State.DONE);
+		waitFor(() -> ChatTranslate.entry(data).state == ChatTranslate.State.DONE);
 		assertEquals("Hola\nmundo\nhoy", sent.get());
-		String[] parts = ChatTranslate.entry(line).parts;
+		String[] parts = ChatTranslate.entry(data).parts;
 		for (int mode : new int[] {ChatTranslate.MODE_REPLACE, ChatTranslate.MODE_BELOW}) {
 			String out = join(ChatTranslate.rewrite(in, line, parts, mode));
 			assertTrue(out.contains("[chat]§cHello") && out.contains("[chat]§f§lworld") && out.endsWith("[italic]today"), out);
@@ -351,6 +464,8 @@ class ChatTranslateTest {
 
 	@Test
 	void requestIsAsyncCachedAndToggles() throws Exception {
+		ChatCopy.Data first = new ChatCopy.Data("<Steve> hola amigos", false);
+		ChatCopy.Data second = new ChatCopy.Data("<Alex> hola amigos", false);
 		final AtomicInteger calls = new AtomicInteger();
 		final java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
 		ChatTranslate.useService((text, target) -> {
@@ -363,38 +478,40 @@ class ChatTranslateTest {
 			return new TranslationService.Result("hello friends", "es");
 		});
 		int before = ChatTranslate.generation();
-		ChatTranslate.toggle("<Steve> hola amigos");
+		ChatTranslate.toggle(first);
 		// The caller is never blocked: the answer is still held back.
-		assertEquals(ChatTranslate.State.PENDING, ChatTranslate.entry("<Steve> hola amigos").state);
+		assertEquals(ChatTranslate.State.PENDING, ChatTranslate.entry(first).state);
 		release.countDown();
-		waitFor(() -> ChatTranslate.entry("<Steve> hola amigos").state == ChatTranslate.State.DONE);
-		assertEquals("hello friends", ChatTranslate.entry("<Steve> hola amigos").text);
+		waitFor(() -> ChatTranslate.entry(first).state == ChatTranslate.State.DONE);
+		assertEquals("hello friends", ChatTranslate.entry(first).text);
 		assertTrue(ChatTranslate.generation() != before);
 		// Same body from someone else: cached, no second request.
-		ChatTranslate.toggle("<Alex> hola amigos");
-		waitFor(() -> ChatTranslate.entry("<Alex> hola amigos").state == ChatTranslate.State.DONE);
+		ChatTranslate.toggle(second);
+		waitFor(() -> ChatTranslate.entry(second).state == ChatTranslate.State.DONE);
 		assertEquals(1, calls.get());
 		// Clicking again shows the original.
-		ChatTranslate.toggle("<Steve> hola amigos");
-		assertTrue(ChatTranslate.entry("<Steve> hola amigos").original);
+		ChatTranslate.toggle(first);
+		assertTrue(ChatTranslate.entry(first).original);
 	}
 
 	@Test
 	void failureIsShownAndRetried() throws Exception {
+		ChatCopy.Data first = new ChatCopy.Data("Guten Tag", false);
 		final AtomicInteger calls = new AtomicInteger();
 		ChatTranslate.useService((text, target) -> {
 			if (calls.incrementAndGet() == 1) throw new java.net.SocketTimeoutException("Read timed out");
 			return new TranslationService.Result("ok", "de");
 		});
-		ChatTranslate.toggle("Guten Tag");
-		waitFor(() -> ChatTranslate.entry("Guten Tag").state == ChatTranslate.State.FAILED);
-		ChatTranslate.toggle("Guten Tag");
-		waitFor(() -> ChatTranslate.entry("Guten Tag").state == ChatTranslate.State.DONE);
+		ChatTranslate.toggle(first);
+		waitFor(() -> ChatTranslate.entry(first).state == ChatTranslate.State.FAILED);
+		ChatTranslate.toggle(first);
+		waitFor(() -> ChatTranslate.entry(first).state == ChatTranslate.State.DONE);
 		assertEquals(2, calls.get());
 	}
 
 	@Test
 	void noNetworkUntilClickAndOneRequestPerClick() throws Exception {
+		ChatCopy.Data first = new ChatCopy.Data("Guten Tag", false);
 		final AtomicInteger calls = new AtomicInteger();
 		ChatTranslate.useService((text, target) -> {
 			calls.incrementAndGet();
@@ -409,9 +526,9 @@ class ChatTranslateTest {
 			ChatTranslate.fromOther(t);
 		}
 		assertEquals(0, calls.get());
-		ChatTranslate.toggle("Guten Tag");
-		waitFor(() -> ChatTranslate.entry("Guten Tag").state == ChatTranslate.State.DONE);
-		ChatTranslate.toggle("Guten Tag");
+		ChatTranslate.toggle(first);
+		waitFor(() -> ChatTranslate.entry(first).state == ChatTranslate.State.DONE);
+		ChatTranslate.toggle(first);
 		assertEquals(1, calls.get());
 	}
 
@@ -425,19 +542,21 @@ class ChatTranslateTest {
 
 	@Test
 	void rateLimitBacksOffWithoutHammering() throws Exception {
+		ChatCopy.Data first = new ChatCopy.Data("Guten Morgen", false);
+		ChatCopy.Data second = new ChatCopy.Data("Guten Abend", false);
 		com.arcticlauncher.client.Lang.init(null, "en");
 		final AtomicInteger calls = new AtomicInteger();
 		ChatTranslate.useService((text, target) -> {
 			calls.incrementAndGet();
 			throw new TranslationService.RateLimited("HTTP 429", 30);
 		});
-		ChatTranslate.toggle("Guten Morgen");
-		waitFor(() -> ChatTranslate.entry("Guten Morgen").state == ChatTranslate.State.FAILED);
-		assertEquals("Translation limit reached. Try again later.", ChatTranslate.entry("Guten Morgen").error);
+		ChatTranslate.toggle(first);
+		waitFor(() -> ChatTranslate.entry(first).state == ChatTranslate.State.FAILED);
+		assertEquals("Translation limit reached. Try again later.", ChatTranslate.entry(first).error);
 		// Clicks during the pause (this message or another) never reach the service.
-		ChatTranslate.toggle("Guten Morgen");
-		ChatTranslate.toggle("Guten Abend");
-		assertEquals(ChatTranslate.State.FAILED, ChatTranslate.entry("Guten Abend").state);
+		ChatTranslate.toggle(first);
+		ChatTranslate.toggle(second);
+		assertEquals(ChatTranslate.State.FAILED, ChatTranslate.entry(second).state);
 		assertEquals(1, calls.get());
 	}
 
@@ -461,9 +580,10 @@ class ChatTranslateTest {
 
 	@Test
 	void sameLanguageIsNotReplaced() throws Exception {
+		ChatCopy.Data first = new ChatCopy.Data("hello there", false);
 		ChatTranslate.useService((text, target) -> new TranslationService.Result(text, "en"));
-		ChatTranslate.toggle("hello there");
-		waitFor(() -> ChatTranslate.entry("hello there").state == ChatTranslate.State.SAME);
+		ChatTranslate.toggle(first);
+		waitFor(() -> ChatTranslate.entry(first).state == ChatTranslate.State.SAME);
 	}
 
 	@Test
@@ -471,8 +591,9 @@ class ChatTranslateTest {
 		for (String source : new String[] {"", "en"}) {
 			String line = "<Steve> hola " + source;
 			ChatTranslate.useService((text, target) -> new TranslationService.Result("hello", source));
-			ChatTranslate.toggle(line);
-			waitFor(() -> ChatTranslate.entry(line).state == ChatTranslate.State.DONE);
+			ChatCopy.Data data = new ChatCopy.Data(line, false);
+			ChatTranslate.toggle(data);
+			waitFor(() -> ChatTranslate.entry(data).state == ChatTranslate.State.DONE);
 		}
 	}
 
@@ -530,9 +651,9 @@ class ChatTranslateTest {
 		ChatCopy.Data data = new ChatCopy.Data(text, false);
 		ChatTranslate.index(in, data);
 		ChatTranslate.toggle(data);
-		waitFor(() -> ChatTranslate.entry(text).state == ChatTranslate.State.DONE);
+		waitFor(() -> ChatTranslate.entry(data).state == ChatTranslate.State.DONE);
 		assertEquals("ich habe\ngefunden", sent.get());
-		assertEquals(2, ChatTranslate.entry(text).parts.length);
+		assertEquals(2, ChatTranslate.entry(data).parts.length);
 	}
 
 	@Test

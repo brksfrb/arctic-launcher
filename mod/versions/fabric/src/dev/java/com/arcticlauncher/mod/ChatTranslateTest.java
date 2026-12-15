@@ -27,6 +27,16 @@ final class ChatTranslateTest {
 	private ChatTranslateTest() {}
 
 	static void start() {
+		// A fractional scale exposes both origin changes even when the test game runs at 100%.
+		//#if MC >= 1.19.3
+		if (ChatTranslateInput.baseline(301, 0.625) != 260.625 || ChatTranslateInput.x(0.625, 20) != 15) {
+			throw new AssertionError("Incorrect scaled chat origin");
+		}
+		//#elif MC >= 1.17
+		if (ChatTranslateInput.baseline(301, 0.625) != 261 || ChatTranslateInput.x(0.625, 20) != 16.5) {
+			throw new AssertionError("Incorrect unscaled chat origin");
+		}
+		//#endif
 		later(8, () -> WorldTest.createTestWorld(() -> ChatTranslateProof.start(new Game(), VERSION)));
 	}
 

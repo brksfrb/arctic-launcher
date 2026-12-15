@@ -468,30 +468,28 @@ public final class LegacyHooks {
 	}
 
 	/** A chat line arrives: timestamps, mentions, Auto GG. */
-	public static Text chat(Text message, String source) {
+	public static Text chat(Text message, com.arcticlauncher.client.feature.ChatCopy.Data data) {
 		ClientConfig c = ArcticClient.config();
 		if (c == null) {
 			return message;
 		}
 		String text = message.asUnformattedString();
 		ArcticClient.chatLine(text);
-		com.arcticlauncher.client.feature.ChatCopy.Data data = LegacyChatCopy.data(message, source);
 		Text out = LegacyChatCopy.tag(message, data);
 		if (c.chatMentions && Mentions.mentions(text, ArcticClient.platform().playerName())) {
 			out = LegacyChatCopy.tag(new LiteralText("§e» §r"), data).append(out);
 			ArcticClient.platform().mentionSound();
 		}
-		return stamped(out, source, new java.util.Date());
+		return stamped(out, data.text, new java.util.Date());
 	}
 
 	/** A line restored from the saved chat: no sound or stacking, but the time it arrived (0: no stamp). */
-	public static Text restoredChat(Text message, long time) {
+	public static Text restoredChat(Text message, long time, com.arcticlauncher.client.feature.ChatCopy.Data data) {
 		ClientConfig c = ArcticClient.config();
 		if (c == null || time <= 0) {
 			return message;
 		}
-		String source = message.asUnformattedString();
-		return stamped(LegacyChatCopy.tag(message, source, false), source, new java.util.Date(time));
+		return stamped(LegacyChatCopy.tag(message, data), data.text, new java.util.Date(time));
 	}
 
 	private static Text stamped(Text out, String source, java.util.Date when) {
