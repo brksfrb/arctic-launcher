@@ -112,7 +112,8 @@ public final class Features {
 				platform.smoothCamera(true);
 			}
 		}
-		boolean wantLook = wantsFreelook(inGame && platform.freelookWorks() && config.freelookEnabled);
+		boolean lookSupported = platform.freelookWorks();
+		boolean wantLook = lookSupported && wantsFreelook(inGame && config.freelookEnabled);
 		if (wantLook && !ServerRules.allowed(ServerRules.FREELOOK, platform.server())) {
 			wantLook = false;
 			String server = platform.server();
@@ -127,7 +128,7 @@ public final class Features {
 		if (wantLook != freelook) {
 			setFreelook(wantLook);
 		}
-		tickSnaplook(inGame && platform.snaplookWorks() && !freelook && config.snaplookEnabled);
+		tickSnaplook(inGame && lookSupported && !freelook && config.snaplookEnabled);
 		emoteView(screenOpen);
 		CameraView view = activeCameraView();
 		// Locked views start, update and end after vanilla handles F5 on both loaders.
@@ -193,7 +194,7 @@ public final class Features {
 
 	/** The key that dismissed a screen may have gone down between gameplay polls. */
 	public void screenClosed() {
-		if (config.freelookMode == ClientConfig.FREELOOK_TOGGLE) {
+		if (config.freelookMode == ClientConfig.FREELOOK_TOGGLE && platform.freelookWorks()) {
 			lookKeyWasDown = physicallyHeld(config.freelookKey, down(config.freelookKey));
 		}
 	}
@@ -307,7 +308,9 @@ public final class Features {
 			if (freelook && freelookMode == ClientConfig.FREELOOK_TOGGLE) {
 				setFreelook(false);
 			}
-			wantsFreelook(false);
+			if (platform.freelookWorks()) {
+				wantsFreelook(false);
+			}
 			if (snapView == CameraView.SNAP_FRONT_DEFAULT && frontSnaplook(cameraView)) {
 				return; // Front Hold at its defaults follows the gameplay tick's lifetime.
 			}
@@ -358,7 +361,7 @@ public final class Features {
 
 	private void setFreelook(boolean on) {
 		if (on) {
-			double[] p = platform.freelookPosition();
+			double[] p = platform.position();
 			if (p == null) {
 				return;
 			}

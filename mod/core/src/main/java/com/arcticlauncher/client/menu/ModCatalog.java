@@ -411,8 +411,6 @@ final class ModCatalog {
 						f.toggle(Lang.t("mods.invert_horizontal"), Lang.t("mods.invert_horizontal_hint"), () -> c.freelookInvertHorizontal, on -> c.freelookInvertHorizontal = on);
 						f.note(Lang.t("mods.some_servers_like_hypixel_dont_allow_it_it"));
 					}));
-		}
-		if (p.snaplookWorks()) {
 			out.add(new Mod("snaplook", Lang.t("mods.snaplook"), Lang.t("mods.snaplook_description"), "snaplook", Category.GAMEPLAY,
 					"front view third person behind look back mirror hold toggle")
 					.toggle(() -> c.snaplookEnabled, on -> c.snaplookEnabled = on)

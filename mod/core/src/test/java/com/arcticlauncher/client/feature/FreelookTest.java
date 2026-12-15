@@ -42,16 +42,17 @@ class FreelookTest extends CameraTest {
 		}
 	}
 
-	@Test
-	void freelookWorksWithoutEnablingSnaplook() {
-		snaplookWorks = false;
-		config.freelookMode = ClientConfig.FREELOOK_TOGGLE;
+	@ParameterizedTest
+	@ValueSource(ints = {0, ClientConfig.FREELOOK_TOGGLE})
+	void missingCameraHooksDisableFreelookAndSnaplook(int mode) {
+		freelookWorks = false;
+		config.freelookMode = mode;
+		look(true);
+		assertRestored(2);
+		look(false);
 		key(MAIN, true);
 		assertRestored(2);
-		look(true);
-		look(false);
-		assertTrue(features.turn(10, 10));
-		look(true);
+		key(BACK, true);
 		assertRestored(2);
 	}
 

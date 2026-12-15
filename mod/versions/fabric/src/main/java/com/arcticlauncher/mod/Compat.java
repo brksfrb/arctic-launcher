@@ -1,8 +1,6 @@
 package com.arcticlauncher.mod;
 
-import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.feature.Badge;
-import com.arcticlauncher.client.feature.Features;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
 import net.minecraft.client.Minecraft;
@@ -494,19 +492,6 @@ public final class Compat {
 		//#endif
 	}
 
-	//#if MC < 1.14
-	/** 1.13 has no Camera instance to supply the rendered angles to other consumers. */
-	public static float cameraYaw(float vanilla) {
-		Features f = ArcticClient.features();
-		return f != null && f.freelook() ? f.lookYaw() : vanilla;
-	}
-
-	public static float cameraPitch(float vanilla) {
-		Features f = ArcticClient.features();
-		return f != null && f.freelook() ? f.lookPitch() : vanilla;
-	}
-	//#endif
-
 	/** The angle about the up axis (radians) that turns a flat item to face the camera. */
 	public static float faceCamera() {
 		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
@@ -522,8 +507,7 @@ public final class Compat {
 		float yaw = cam.getYRot();
 		//#endif
 		//#else
-		net.minecraft.world.entity.Entity view = mc.getCameraEntity();
-		float yaw = view == null ? 0F : cameraYaw(view.getViewYRot(mc.getFrameTime()));
+		float yaw = mc.getCameraEntity() == null ? 0F : mc.getCameraEntity().yRot;
 		//#endif
 		return (float) Math.PI - yaw * ((float) Math.PI / 180F);
 	}

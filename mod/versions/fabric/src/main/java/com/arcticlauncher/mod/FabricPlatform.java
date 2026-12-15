@@ -163,21 +163,6 @@ final class FabricPlatform implements Platform {
 		return new double[] {Compat.x(p), Compat.y(p), Compat.z(p), Compat.yRot(p), Compat.xRot(p)};
 	}
 
-	//#if MC < 1.14
-	@Override
-	public double[] freelookPosition() {
-		// The 1.13 mappings mix up the rotation fields. Start Freelook at vanilla's view angles.
-		LocalPlayer p = mc().player;
-		return p == null ? null : new double[] {Compat.x(p), Compat.y(p), Compat.z(p), p.getViewYRot(1), p.getViewXRot(1)};
-	}
-
-	@Override
-	public boolean snaplookWorks() {
-		// The 1.13 camera hooks were added for Freelook only.
-		return false;
-	}
-	//#endif
-
 	@Override
 	public boolean keyDown(GameKey key) {
 		return mapping(mc().options, key).isDown();
@@ -453,6 +438,16 @@ final class FabricPlatform implements Platform {
 	@Override
 	public boolean boatRotationWorks() {
 		return true;
+	}
+
+	@Override
+	public boolean freelookWorks() {
+		// 1.13 sets the view up in GameRenderer/Camera code without the hooks Freelook needs.
+		//#if MC >= 1.14
+		return true;
+		//#else
+		return false;
+		//#endif
 	}
 
 	@Override
@@ -997,8 +992,8 @@ final class FabricPlatform implements Platform {
 		}
 		float t = mc.getFrameTime();
 		double[] out = {view.xo + (view.x - view.xo) * t, view.yo + (view.y - view.yo) * t + view.getEyeHeight(),
-				view.zo + (view.z - view.zo) * t, Compat.cameraYaw(view.getViewYRot(t)),
-				Compat.cameraPitch(view.getViewXRot(t)), 0};
+				view.zo + (view.z - view.zo) * t, view.yRotO + (view.yRot - view.yRotO) * t,
+				view.xRotO + (view.xRot - view.xRotO) * t, 0};
 		//#else
 		//#if MC >= 26.2
 		net.minecraft.client.Camera cam = mc.gameRenderer.mainCamera();

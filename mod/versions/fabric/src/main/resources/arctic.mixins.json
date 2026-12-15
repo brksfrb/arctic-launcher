@@ -179,10 +179,6 @@
 <% } %><% if (tooltipPositioner) { %>		"TooltipPositionMixin",
 <% } %><% if (tooltipScreen) { %>		"TooltipScreenMixin",
 <% } %><% if (cameraClass) { %>		"CameraMixin",
-<% } else { %>		"FreelookCamera13Mixin",
-		"FreelookTerrain13Mixin",
-		"FreelookParticles13Mixin",
-		"FreelookDispatcher13Mixin",
 <% } %>
 		"LightmapMixin",
 		"ChatComponentMixin",

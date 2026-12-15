@@ -21,7 +21,7 @@ class FreelookInvertTest {
 		String name = method.getName();
 		if (name.equals("configDir")) return dir.resolve("config").toFile();
 		if (name.equals("inWorld") || name.equals("hasFeatures") || name.equals("freelookWorks")) return true;
-		if (name.equals("freelookPosition")) return new double[] {0, 0, 0, 0, 0};
+		if (name.equals("position")) return new double[] {0, 0, 0, 0, 0};
 		if (method.getReturnType() == boolean.class) return false;
 		if (method.getReturnType() == int.class) return 0;
 		if (method.getReturnType() == long.class) return 0L;

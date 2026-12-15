@@ -35,7 +35,7 @@ class ZoomSmoothCameraTest {
 		if (name.equals("configDir")) return dir.resolve("config").toFile();
 		if (name.equals("inWorld")) return inWorld;
 		if (name.equals("hasFeatures")) return featureSupport;
-		if (name.equals("freelookWorks") || name.equals("snaplookWorks")) return true;
+		if (name.equals("freelookWorks")) return true;
 		if (name.equals("isKeyDown")) return SNAPLOOK_KEY.equals(args[0]);
 		if (name.equals("setThirdPerson")) { thirdPerson = (Boolean) args[0]; return null; }
 		if (name.equals("holdThirdPerson")) { thirdPerson = true; return null; }
