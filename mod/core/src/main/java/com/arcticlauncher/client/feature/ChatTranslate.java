@@ -246,8 +246,7 @@ public final class ChatTranslate {
 		for (Pattern p : PREFIXES) {
 			Matcher m = p.matcher(text);
 			if (m.find() && m.end() > 0) {
-				String rest = text.substring(m.end());
-				if (hasLetter(rest)) return m.end();
+				if (m.end() < text.length()) return m.end();
 			}
 		}
 		return 0;
@@ -255,7 +254,7 @@ public final class ChatTranslate {
 
 	private static boolean hasLetter(String s) {
 		for (int i = 0; i < s.length(); i++) {
-			if (Character.isLetter(s.charAt(i))) return true;
+			if (Character.isLetter(s.codePointAt(i))) return true;
 		}
 		return false;
 	}
@@ -307,7 +306,7 @@ public final class ChatTranslate {
 		final String key = target + '\0' + body;
 		TranslationService.Result hit = CACHED.get(key);
 		if (hit != null) {
-			finish(e, body, pieces, target, hit);
+			finish(e, body, pieces, hit);
 			return;
 		}
 		long wait = blockedUntil - System.currentTimeMillis();
@@ -320,10 +319,15 @@ public final class ChatTranslate {
 		try {
 			POOL.execute(() -> {
 				try {
+					// A previous click may have received a 429 while this one was queued.
+					if (blockedUntil > System.currentTimeMillis()) {
+						fail(e, new TranslationService.RateLimited("", 0));
+						return;
+					}
 					TranslationService.Result r = service.translate(body, target);
 					limitStreak = 0;
 					CACHED.put(key, r);
-					finish(e, body, pieces, target, r);
+					finish(e, body, pieces, r);
 				} catch (TranslationService.RateLimited ex) {
 					backOff(ex.retryAfterSec);
 					fail(e, ex);
@@ -354,22 +358,15 @@ public final class ChatTranslate {
 		return b.length() > TranslationService.MAX_CHARS ? b.substring(0, TranslationService.MAX_CHARS) : b.toString();
 	}
 
-	private static void finish(Entry e, String body, String[] pieces, String target, TranslationService.Result r) {
+	private static void finish(Entry e, String body, String[] pieces, TranslationService.Result r) {
 		String out = r.text.trim();
 		e.source = r.source;
 		e.text = out;
 		String[] split = out.split("\\s*\\n\\s*", -1);
 		e.parts = pieces != null && pieces.length > 1 && split.length == pieces.length ? split : new String[] {out.replace('\n', ' ')};
-		boolean same = out.equalsIgnoreCase(body) || !r.source.isEmpty() && sameLanguage(r.source, target);
-		e.state = same ? State.SAME : State.DONE;
+		// Source is optional metadata. A provider may omit it or report the wrong language.
+		e.state = out.equalsIgnoreCase(body) ? State.SAME : State.DONE;
 		generation++;
-	}
-
-	static boolean sameLanguage(String a, String b) {
-		String x = a.toLowerCase(Locale.ROOT), y = b.toLowerCase(Locale.ROOT);
-		if (x.equals(y)) return true;
-		// "zh-CN" and "zh-TW" are different scripts: only a bare match counts for those.
-		return !x.startsWith("zh") && !y.startsWith("zh") && x.split("-")[0].equals(y.split("-")[0]);
 	}
 
 	private static void fail(Entry e, Exception ex) {
@@ -435,25 +432,47 @@ public final class ChatTranslate {
 		Layout<S> l = layout(runs, text);
 		if (l == null || translated == null || translated.length == 0) return null;
 		List<Run<S>> out = new ArrayList<Run<S>>();
-		if (mode == MODE_BELOW) {
+		boolean below = mode == MODE_BELOW;
+		int first = l.ranges.get(0)[0];
+		if (below) {
 			out.addAll(runs);
-			StringBuilder all = new StringBuilder();
-			for (String t : translated) all.append(all.length() == 0 ? "" : " ").append(t);
-			out.add(new Run<S>("\n§8» §7" + all, l.styleAt(l.ranges.get(0)[0]))); // i18n-ignore
-			return out;
+			out.add(new Run<S>("\n§8» ", l.styleAt(first))); // i18n-ignore
 		}
-		int at = 0;
+		int at = below ? first : 0;
+		if (translated.length != l.ranges.size()) {
+			// Some providers merge lines. Keep the full answer and spread it over the original styles.
+			translated = redistribute(String.join(" ", translated), l.ranges);
+		}
 		for (int i = 0; i < l.ranges.size(); i++) {
 			int[] r = l.ranges.get(i);
-			// More pieces than translations (it came back merged): the first takes it all, the rest go.
-			String part = i < translated.length ? translated[i] : "";
-			if (translated.length < l.ranges.size() && translated.length == 1 && i > 0) part = "";
 			out.addAll(slice(runs, at, r[0]));
-			if (!part.isEmpty()) out.add(new Run<S>(codesAt(runs, r[0]) + part, l.styleAt(r[0])));
+			if (!translated[i].isEmpty()) out.add(new Run<S>(codesAt(runs, r[0]) + translated[i], l.styleAt(r[0])));
 			at = r[1];
 		}
-		out.addAll(slice(runs, at, Integer.MAX_VALUE));
+		if (!below) out.addAll(slice(runs, at, Integer.MAX_VALUE));
 		return out;
+	}
+
+	private static String[] redistribute(String text, List<int[]> ranges) {
+		int total = 0;
+		for (int[] r : ranges) total += r[1] - r[0];
+		int used = 0, start = 0;
+		String[] parts = new String[ranges.size()];
+		for (int i = 0; i < parts.length; i++) {
+			int[] r = ranges.get(i);
+			used += r[1] - r[0];
+			int end = Math.max(start, (int) Math.round((double) text.length() * used / total));
+			if (end < text.length() && Character.isLowSurrogate(text.charAt(end))) end++;
+			// Prefer a nearby word boundary when the original spans were separated by a space.
+			if (i + 1 < parts.length && r[1] < ranges.get(i + 1)[0]) {
+				int left = text.lastIndexOf(' ', end), right = text.indexOf(' ', end);
+				if (left > start && (right < 0 || end - left <= right - end)) end = left;
+				else if (right >= 0) end = right;
+			}
+			parts[i] = text.substring(start, end).trim();
+			start = end;
+		}
+		return parts;
 	}
 
 	/** What a wrapped message holds: where its language is, in visible (code-free) positions. */
@@ -501,11 +520,15 @@ public final class ChatTranslate {
 		// The colour and "kept" flag of every visible character.
 		int[] color = new int[n];
 		boolean[] keep = new boolean[n];
+		boolean[] boundary = new boolean[n + 1];
 		int k = 0;
 		for (Run<S> r : runs) {
+			// Each component and each inline format change begins a separately styled span.
+			boundary[k] = true;
 			int cur = r.color;
 			for (int i = 0; i < r.text.length(); i++) {
 				if (isCode(r.text, i)) {
+					boundary[k] = true;
 					char code = Character.toLowerCase(r.text.charAt(i + 1));
 					int digit = Character.digit(code, 16);
 					if (digit >= 0) cur = LEGACY_RGB[digit];
@@ -518,13 +541,16 @@ public final class ChatTranslate {
 				k++;
 			}
 		}
-		int start = at + prefixLength(plain);
+		int prefix = prefixLength(plain);
+		int start = at + prefix;
 		while (start < at + plain.length() && Character.isWhitespace(vis.charAt(start))) start++;
 		int end = at + plain.length();
 		while (end > start && Character.isWhitespace(vis.charAt(end - 1))) end--;
 		// A coloured name or rank the sender pattern didn't know: skip it when plain text follows soon.
+		boolean unknownHeader = prefix == 0 || plain.substring(0, prefix).trim().endsWith("|")
+				&& start < end && color[start] == color[at];
 		int spaces = 0;
-		for (int i = start; i < end && i - start <= HEADER_MAX && spaces <= 2; i++) {
+		for (int i = start; unknownHeader && i < end && i - start <= HEADER_MAX && spaces <= 2; i++) {
 			char ch = vis.charAt(i);
 			if (!keep[i] && neutral(color[i]) && Character.isLetter(ch)) {
 				start = i;
@@ -536,14 +562,14 @@ public final class ChatTranslate {
 		int from = -1;
 		for (int i = start; i <= end; i++) {
 			boolean in = i < end && !keep[i];
-			if (in && from < 0) from = i;
-			if (!in && from >= 0) {
+			if (from >= 0 && (!in || boundary[i])) {
 				int a = from, b = i;
 				while (a < b && Character.isWhitespace(vis.charAt(a))) a++;
 				while (b > a && Character.isWhitespace(vis.charAt(b - 1))) b--;
 				if (hasLetter(vis.substring(a, b))) l.ranges.add(new int[] {a, b});
 				from = -1;
 			}
+			if (in && from < 0) from = i;
 		}
 		return l.ranges.isEmpty() ? null : l;
 	}

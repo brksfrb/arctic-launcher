@@ -35,8 +35,8 @@ class ChatTranslateTest {
 		assertEquals("From Notch: ".length(), ChatTranslate.prefixLength("From Notch: ciao"));
 		// No sender: everything is translated.
 		assertEquals(0, ChatTranslate.prefixLength("Bienvenue sur le serveur"));
-		// A prefix that would leave nothing to translate is not one.
-		assertEquals(0, ChatTranslate.prefixLength("<Steve> 123"));
+		assertTrue(ChatTranslate.fromOther("<Steve> 123"));
+		assertTrue(ChatTranslate.fromOther("<Steve> 😀"));
 		assertEquals("hola amigos", ChatTranslate.body("§7<§bSteve§7> §fhola amigos "));
 	}
 
@@ -83,7 +83,29 @@ class ChatTranslateTest {
 	void belowAddsALine() {
 		List<ChatTranslate.Run<String>> in = runs("<Steve> ", "name", "hola", "body");
 		List<ChatTranslate.Run<String>> out = ChatTranslate.rewrite(in, "<Steve> hola", "hello", ChatTranslate.MODE_BELOW);
-		assertEquals("[name]<Steve> [body]hola[body]\n§8» §7hello", join(out));
+		assertEquals("[name]<Steve> [body]hola[body]\n§8» [body]hello", join(out));
+	}
+
+	@Test
+	void mixedInlineAndComponentStylesSurviveBothModes() throws Exception {
+		String line = "<Alex> Hola mundo hoy";
+		List<ChatTranslate.Run<String>> in = runs("<Alex> §cHola §f§lmundo", "chat", " hoy", "italic");
+		AtomicReference<String> sent = new AtomicReference<>();
+		ChatTranslate.useService((text, target) -> {
+			sent.set(text);
+			return new TranslationService.Result("Hello\nworld\ntoday", "");
+		});
+		ChatTranslate.index(in, line);
+		ChatTranslate.toggle(line);
+		waitFor(() -> ChatTranslate.entry(line).state == ChatTranslate.State.DONE);
+		assertEquals("Hola\nmundo\nhoy", sent.get());
+		String[] parts = ChatTranslate.entry(line).parts;
+		for (int mode : new int[] {ChatTranslate.MODE_REPLACE, ChatTranslate.MODE_BELOW}) {
+			String out = join(ChatTranslate.rewrite(in, line, parts, mode));
+			assertTrue(out.contains("[chat]§cHello") && out.contains("[chat]§f§lworld") && out.endsWith("[italic]today"), out);
+		}
+		String merged = join(ChatTranslate.rewrite(in, line, "Hello world today", ChatTranslate.MODE_REPLACE));
+		assertTrue(merged.contains("§cHello") && merged.contains("§f§lworld") && merged.endsWith("[italic]today"), merged);
 	}
 
 	@Test
@@ -173,6 +195,57 @@ class ChatTranslateTest {
 			TranslationService.Result r = a.translate("Hello", "fr");
 			assertEquals("Bonjour", r.text);
 			assertEquals("POST /v1/translate {\"text\":\"Hello\",\"target\":\"fr\"}", sent.get());
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	@Test
+	void missingRouteFallsBackOncePerSessionAndNeverForwardsToken() throws Exception {
+		AtomicInteger posts = new AtomicInteger(), gets = new AtomicInteger();
+		AtomicReference<String> token = new AtomicReference<>(), leaked = new AtomicReference<>();
+		HttpServer server = serve(x -> {
+			String auth = x.getRequestHeaders().getFirst("Authorization");
+			if ("/v1/translate".equals(x.getRequestURI().getPath())) {
+				posts.incrementAndGet();
+				token.set(auth);
+				reply(x, 404, "not deployed");
+			} else {
+				gets.incrementAndGet();
+				if (auth != null) leaked.set(auth);
+				reply(x, 200, "[[[\"Hello\"]]]");
+			}
+		});
+		try {
+			String base = "http://127.0.0.1:" + server.getAddress().getPort();
+			TranslationService fallback = new TranslationService.Google(base + "/google");
+			for (String line : new String[] {"hola", "bonjour"}) {
+				TranslationService service = TranslationService.forEndpoint("", base + "/", "test", fallback);
+				assertEquals("Hello", service.translate(line, "en").text);
+			}
+			assertEquals(1, posts.get());
+			assertEquals(2, gets.get());
+			assertEquals("Bearer test", token.get());
+			assertNull(leaked.get());
+		} finally {
+			server.stop(0);
+		}
+	}
+
+	@Test
+	void overrideGetsNoCredentialsAnd429DoesNotFallBack() throws Exception {
+		AtomicReference<String> token = new AtomicReference<>();
+		HttpServer server = serve(x -> {
+			token.set(x.getRequestHeaders().getFirst("Authorization"));
+			x.getResponseHeaders().add("Retry-After", "60");
+			reply(x, 429, "{}");
+		});
+		try {
+			String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/custom";
+			TranslationService service = TranslationService.forEndpoint(url, "https://example.invalid", "test",
+					(text, target) -> { throw new AssertionError("unexpected fallback"); });
+			assertEquals(60, assertThrows(TranslationService.RateLimited.class, () -> service.translate("hola", "en")).retryAfterSec);
+			assertNull(token.get());
 		} finally {
 			server.stop(0);
 		}
@@ -274,6 +347,7 @@ class ChatTranslateTest {
 
 	@Test
 	void rateLimitBacksOffWithoutHammering() throws Exception {
+		com.arcticlauncher.client.Lang.init(null, "en");
 		final AtomicInteger calls = new AtomicInteger();
 		ChatTranslate.useService((text, target) -> {
 			calls.incrementAndGet();
@@ -281,7 +355,7 @@ class ChatTranslateTest {
 		});
 		ChatTranslate.toggle("Guten Morgen");
 		waitFor(() -> ChatTranslate.entry("Guten Morgen").state == ChatTranslate.State.FAILED);
-		assertEquals("Translation busy, try again in a few seconds", ChatTranslate.entry("Guten Morgen").error);
+		assertEquals("Translation limit reached. Try again later.", ChatTranslate.entry("Guten Morgen").error);
 		// Clicks during the pause (this message or another) never reach the service.
 		ChatTranslate.toggle("Guten Morgen");
 		ChatTranslate.toggle("Guten Abend");
@@ -312,8 +386,16 @@ class ChatTranslateTest {
 		ChatTranslate.useService((text, target) -> new TranslationService.Result(text, "en"));
 		ChatTranslate.toggle("hello there");
 		waitFor(() -> ChatTranslate.entry("hello there").state == ChatTranslate.State.SAME);
-		assertTrue(ChatTranslate.sameLanguage("en", "en"));
-		assertTrue(!ChatTranslate.sameLanguage("zh-CN", "zh-TW"));
+	}
+
+	@Test
+	void changedAnswerWorksWithUnknownOrMisidentifiedSource() throws Exception {
+		for (String source : new String[] {"", "en"}) {
+			String line = "<Steve> hola " + source;
+			ChatTranslate.useService((text, target) -> new TranslationService.Result("hello", source));
+			ChatTranslate.toggle(line);
+			waitFor(() -> ChatTranslate.entry(line).state == ChatTranslate.State.DONE);
+		}
 	}
 
 	private static ChatTranslate.Run<String> run(String text, String style, boolean keep, int color) {

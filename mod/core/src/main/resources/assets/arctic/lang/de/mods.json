@@ -900,7 +900,7 @@
   "mods.chat_translate_failed": "Übersetzung fehlgeschlagen",
   "mods.chat_translate_timed_out": "der Übersetzer hat zu lange gebraucht",
   "mods.chat_translate_offline": "keine Verbindung zum Übersetzer",
-  "mods.chat_translate_busy": "Übersetzer ausgelastet, versuch es in ein paar Sekunden erneut",
+  "mods.chat_translate_busy": "Übersetzungslimit erreicht. Versuche es später erneut.",
   "mods.search_shortcut": "Such-Kürzel",
   "mods.search_shortcut_hint": "Öffnet die Suche. Anklicken, dann Tasten drücken; Rücktaste setzt auf Strg+K zurück.",
   "mods.press_a_combo_esc_cancels": "Tasten drücken… (Esc bricht ab)",

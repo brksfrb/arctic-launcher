@@ -900,7 +900,7 @@
   "mods.chat_translate_failed": "Vertalen mislukt",
   "mods.chat_translate_timed_out": "de vertaler deed er te lang over",
   "mods.chat_translate_offline": "geen verbinding met de vertaler",
-  "mods.chat_translate_busy": "Vertaler druk, probeer het over een paar seconden opnieuw",
+  "mods.chat_translate_busy": "Vertaallimiet bereikt. Probeer het later opnieuw.",
   "mods.search_shortcut": "Zoeksnelkoppeling",
   "mods.search_shortcut_hint": "Opent de zoekfunctie. Klik en druk op de toetsen; Backspace zet terug naar Ctrl+K.",
   "mods.press_a_combo_esc_cancels": "Druk op toetsen… (Esc annuleert)",

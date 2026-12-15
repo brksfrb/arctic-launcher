@@ -900,7 +900,7 @@
   "mods.chat_translate_failed": "翻訳できませんでした",
   "mods.chat_translate_timed_out": "翻訳サービスの応答が遅すぎます",
   "mods.chat_translate_offline": "翻訳サービスに接続できません",
-  "mods.chat_translate_busy": "翻訳が混み合っています。数秒後にもう一度お試しください",
+  "mods.chat_translate_busy": "翻訳の上限に達しました。しばらくしてからもう一度お試しください。",
   "mods.search_shortcut": "検索ショートカット",
   "mods.search_shortcut_hint": "検索を開きます。クリックしてキーを押します。Backspaceで Ctrl+K に戻します。",
   "mods.press_a_combo_esc_cancels": "キーを押してください…(Escで取消)",

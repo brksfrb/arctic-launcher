@@ -900,7 +900,7 @@
   "mods.chat_translate_failed": "Çevrilemedi",
   "mods.chat_translate_timed_out": "çevirmen çok uzun sürdü",
   "mods.chat_translate_offline": "çevirmene bağlantı yok",
-  "mods.chat_translate_busy": "Çeviri meşgul, birkaç saniye sonra tekrar dene",
+  "mods.chat_translate_busy": "Çeviri sınırına ulaşıldı. Daha sonra tekrar dene.",
   "mods.search_shortcut": "Arama kısayolu",
   "mods.search_shortcut_hint": "Aramayı açar. Tıklayıp tuşlara basın; Geri tuşu Ctrl+K'ya sıfırlar.",
   "mods.press_a_combo_esc_cancels": "Tuşlara basın… (Esc iptal eder)",

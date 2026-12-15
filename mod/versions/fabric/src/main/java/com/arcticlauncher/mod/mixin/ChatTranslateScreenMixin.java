@@ -18,7 +18,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ChatTranslateScreenMixin {
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
 	//#if MC >= 1.20
+	//#if MC >= 26.4
+	private void arctic$translate(GuiGraphicsExtractor g, CallbackInfo ci) {
+		int mouseX = g.mouseX(), mouseY = g.mouseY();
+	//#else
 	private void arctic$translate(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+	//#endif
 		ChatTranslateInput.render(new GfxImpl(g), mouseX, mouseY, ((Screen) (Object) this).width);
 	}
 	//#elif MC >= 1.16

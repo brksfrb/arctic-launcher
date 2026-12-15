@@ -900,7 +900,7 @@
   "mods.chat_translate_failed": "Couldn't translate",
   "mods.chat_translate_timed_out": "the translator took too long",
   "mods.chat_translate_offline": "no connection to the translator",
-  "mods.chat_translate_busy": "Translation busy, try again in a few seconds",
+  "mods.chat_translate_busy": "Translation limit reached. Try again later.",
   "mods.search_shortcut": "Search shortcut",
   "mods.search_shortcut_hint": "Opens the search. Click, then press the keys; Backspace resets to Ctrl+K.",
   "mods.press_a_combo_esc_cancels": "Press keys… (Esc cancels)",

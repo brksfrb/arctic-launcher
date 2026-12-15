@@ -900,7 +900,7 @@
   "mods.chat_translate_failed": "翻译失败",
   "mods.chat_translate_timed_out": "翻译服务响应超时",
   "mods.chat_translate_offline": "无法连接翻译服务",
-  "mods.chat_translate_busy": "翻译繁忙,请几秒后再试",
+  "mods.chat_translate_busy": "已达到翻译次数上限，请稍后再试。",
   "mods.search_shortcut": "搜索快捷键",
   "mods.search_shortcut_hint": "打开搜索。点击后按下按键;退格键恢复为 Ctrl+K。",
   "mods.press_a_combo_esc_cancels": "请按键…(Esc 取消)",

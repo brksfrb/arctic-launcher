@@ -166,7 +166,11 @@ public final class ChatTranslateInput {
 		Component c = (Component) message;
 		final List<ChatTranslate.Run<Style>> runs = new ArrayList<ChatTranslate.Run<Style>>();
 		final String[] text = {null};
+		//#if MC >= 26.4
+		c.visitWithoutResult((style, s) -> {
+		//#else
 		c.visit((style, s) -> {
+		//#endif
 			ChatCopy.Data d = ChatCopy.data(style);
 			runs.add(new ChatTranslate.Run<Style>(s, style, keeps(style, d), colorOf(style)));
 			if (text[0] == null && d != null && !d.stamp) text[0] = d.text;
