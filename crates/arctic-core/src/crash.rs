@@ -410,6 +410,12 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
+        // One of Arctic's own mixins missed a required injection: name it, ahead of the missing
+        // class that follows from it ("A mod is for a different version").
+        pattern: crate::crash_conflicts::ARCTIC_INJECTION_FAILURE,
+        explain: crate::crash_conflicts::diagnose_arctic_injection,
+    },
+    Rule {
         // Fabric's root injection failure owns the blame, ahead of outer Mixin errors.
         pattern: crate::crash_conflicts::EXPLICIT_MIXIN_FAILURE_PATTERN,
         explain: |_, text| {
@@ -8908,6 +8914,39 @@ Stacktrace:
             assert!(!d.repair);
             assert!(d.fix.is_none());
         }
+    }
+
+    /// A real run: Forge 1.8.9 (11.15.1.2318) with OptiFine HD U M5 and the Arctic Client, whose
+    /// 1.7 item position mixin hooked a Forge call that OptiFine's RenderItem doesn't make.
+    const FORGE_ARCTIC_MIXIN: &str =
+        include_str!("../tests/fixtures/crash-forge189-optifine-arctic-mixin.log");
+
+    #[test]
+    fn forge_injection_error_from_an_arctic_mixin_names_the_mixin() {
+        for text in [
+            FORGE_ARCTIC_MIXIN.to_owned(),
+            FORGE_ARCTIC_MIXIN.replace('\n', "\r\n"),
+            // The lines of the report alone.
+            "Critical injection failure: Argument modifier method arctic$place(Lnet/minecraft/client/renderer/block/model/ItemCameraTransforms$TransformType;)Lnet/minecraft/client/renderer/block/model/ItemCameraTransforms$TransformType; in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded. Scanned 0 target(s). No refMap loaded.\nCaused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Argument modifier method arctic$place(Lnet/minecraft/client/renderer/block/model/ItemCameraTransforms$TransformType;)Lnet/minecraft/client/renderer/block/model/ItemCameraTransforms$TransformType; in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded. Scanned 0 target(s). No refMap loaded.\njava.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n\tat net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:480)\n".to_owned(),
+        ] {
+            let (d, matched) = diagnose_match(&text, None).unwrap();
+            assert_eq!(d.title, "Arctic mixin OldItemPositionMixin failed to apply", "{text}");
+            assert!(d.detail.contains("arctic-legacy.mixins.json"));
+            assert!(d.detail.contains("bug in Arctic"));
+            assert_eq!(d.mods, ["arctic"]);
+            assert!(matched.contains("InjectionError"));
+            assert_ne!(d.title, "A mod is for a different version");
+            assert!(!d.repair);
+            assert!(d.fix.is_none());
+        }
+        // Another mod's mixin is still that mod's, and a plain missing class is still generic.
+        let other = "Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Redirector method foo$bar(F)F in othermod.mixins.json:FooMixin failed injection check, (0/1) succeeded. Scanned 1 target(s). No refMap loaded.\njava.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n";
+        assert!(!diagnose(other).unwrap().title.starts_with("Arctic mixin"));
+        let plain = "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n\tat net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:480)\n";
+        assert_eq!(
+            diagnose(plain).unwrap().title,
+            "A mod is for a different version"
+        );
     }
 
     const REPORT_323: &str = include_str!("../tests/fixtures/crash-323-title-redirect.log");

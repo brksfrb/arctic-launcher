@@ -317,6 +317,31 @@ struct MixinFailure<'a> {
 pub(crate) const MIXIN_CONFIG_PATTERN: &str = r"[\w.-]+\.mixins\.json|mixins\.[\w.-]+\.json";
 pub(crate) const EXPLICIT_MIXIN_FAILURE_PATTERN: &str =
     r"(?:InjectionError|InvalidInjectionException):[^\r\n]*\bfrom mod [\w-]+";
+/// Mixin's fatal injection check on one of Arctic's own mixins, as legacy Forge prints it (no
+/// "from mod"): "InjectionError: Critical injection failure: Argument modifier method arctic$place(...)
+/// in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded."
+pub(crate) const ARCTIC_INJECTION_FAILURE: &str = r"InjectionError: Critical injection failure:[^\r\n]*\bin (arctic[\w.-]*\.mixins\.json):([\w$.]+) failed injection check";
+
+/// Names the Arctic mixin whose required injection found no place. The class the mixin changes
+/// then fails to load, so the crash itself reads as a missing class (NoClassDefFoundError), which
+/// on its own looks like a mod made for another version.
+pub(crate) fn diagnose_arctic_injection(c: &regex::Captures, text: &str) -> Diagnosis {
+    // A named clash with another mod, or the proxy hook's own answer, says more.
+    if let Some(d) = diagnose_mixin(text, &[])
+        && (!d.title.ends_with(" failed to change the game") || d.title.starts_with("Arctic's "))
+    {
+        return d;
+    }
+    let (config, mixin) = (&c[1], &c[2]);
+    Diagnosis::new(
+        format!("Arctic mixin {mixin} failed to apply"),
+        format!(
+            "Arctic's own change to the game, {mixin} ({config}), could not be applied: the game code it changes isn't what Arctic expects. Another mod that replaces the same part of the game (OptiFine, for example) is the usual reason. This is a bug in Arctic, not a mod made for another version. Update Arctic, or report this crash."
+        ),
+        vec!["arctic".to_owned()],
+    )
+}
+
 pub(crate) const FABRIC_MIXIN_APPLY_FAILURE: &str = r"Mixin apply for mod ([\w-]+) failed\b";
 pub(crate) const MIXIN_APPLY_FAILURE: &str = r"Mixin \[[^\]\r\n]+\] from mod ([\w-]+) failed\b";
 
