@@ -54,6 +54,8 @@ public final class ClientConfig {
 	public boolean fullbrightSkipLight;
 	public boolean zoomEnabled = true;
 	public boolean freelookEnabled = true;
+	public static final int FREELOOK_TOGGLE = 1;
+	public int freelookMode; // Hold (0), Toggle (1)
 	/** Freelook only: mouse (and stick) movement up/down is reversed on the freelook camera. */
 	public boolean freelookInvertVertical;
 	/** Freelook only: mouse (and stick) movement left/right is reversed on the freelook camera. */
@@ -619,6 +621,7 @@ public final class ClientConfig {
 		}
 		snaplookView = snaplookView == SNAPLOOK_BACK ? SNAPLOOK_BACK : 0;
 		snaplookMode = snaplookMode == SNAPLOOK_TOGGLE ? SNAPLOOK_TOGGLE : 0;
+		freelookMode = freelookMode == FREELOOK_TOGGLE ? FREELOOK_TOGGLE : 0;
 		if (freelookKey == null) {
 			freelookKey = "key.keyboard.left.alt";
 		}

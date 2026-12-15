@@ -160,7 +160,12 @@ final class FabricPlatform implements Platform {
 		if (p == null) {
 			return null;
 		}
+		//#if MC < 1.14
+		// The 1.13 mappings mix up the rotation fields. Read the current angles through vanilla.
+		return new double[] {Compat.x(p), Compat.y(p), Compat.z(p), p.getViewYRot(1), p.getViewXRot(1)};
+		//#else
 		return new double[] {Compat.x(p), Compat.y(p), Compat.z(p), Compat.yRot(p), Compat.xRot(p)};
+		//#endif
 	}
 
 	@Override
@@ -406,6 +411,16 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public Object cameraPlayer() {
+		return mc().player;
+	}
+
+	@Override
+	public Object cameraWorld() {
+		return mc().level;
+	}
+
+	@Override
 	public int cameraPerspective() {
 		return Compat.camera();
 	}
@@ -428,16 +443,6 @@ final class FabricPlatform implements Platform {
 	@Override
 	public boolean boatRotationWorks() {
 		return true;
-	}
-
-	@Override
-	public boolean freelookWorks() {
-		// 1.13 sets the view up in GameRenderer/Camera code without the hooks Freelook needs.
-		//#if MC >= 1.14
-		return true;
-		//#else
-		return false;
-		//#endif
 	}
 
 	@Override

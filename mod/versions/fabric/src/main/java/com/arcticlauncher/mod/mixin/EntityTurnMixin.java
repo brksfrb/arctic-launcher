@@ -10,7 +10,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Mouse look for the local player: while Freelook is held the camera turns
+ * Mouse look for the local player: while Freelook is active the camera turns
  * instead of the player, and while zoomed the mouse is slower.
  */
 @Mixin(Entity.class)

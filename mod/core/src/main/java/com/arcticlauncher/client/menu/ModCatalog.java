@@ -397,12 +397,15 @@ final class ModCatalog {
 				.toggle(() -> c.playerMenu, on -> c.playerMenu = on)
 				.settings(PlayerMenuForm::build));
 		if (p.freelookWorks()) {
-			out.add(new Mod("freelook", Lang.t("mods.freelook"), Lang.t("mods.hold_a_key_to_look_around_without_turning"), "freelook", Category.GAMEPLAY, "perspective 360")
+			out.add(new Mod("freelook", Lang.t("mods.freelook"), Lang.t("mods.freelook_description"), "freelook", Category.GAMEPLAY, "perspective 360 hold toggle")
 					.toggle(() -> c.freelookEnabled, on -> c.freelookEnabled = on)
 					.inlineSettings()
 					.settings((host, f) -> {
+						f.choice(Lang.t("mods.mode"), Lang.all("mods.snaplook_hold", "mods.snaplook_toggle"),
+								() -> c.freelookMode, i -> c.freelookMode = i);
+						f.note(Lang.t("mods.snaplook_mode_hint"));
 						f.section(Lang.t("mods.key"));
-						f.key(Lang.t("mods.freelook_key"), Lang.t("mods.hold_it_to_look_around"), Form.key(() -> c.freelookKey, k -> c.freelookKey = k));
+						f.key(Lang.t("mods.freelook_key"), Lang.t("mods.freelook_key_hint"), Form.key(() -> c.freelookKey, k -> c.freelookKey = k));
 						f.section(Lang.t("mods.mouse"));
 						f.toggle(Lang.t("mods.invert_vertical"), Lang.t("mods.invert_vertical_hint"), () -> c.freelookInvertVertical, on -> c.freelookInvertVertical = on);
 						f.toggle(Lang.t("mods.invert_horizontal"), Lang.t("mods.invert_horizontal_hint"), () -> c.freelookInvertHorizontal, on -> c.freelookInvertHorizontal = on);

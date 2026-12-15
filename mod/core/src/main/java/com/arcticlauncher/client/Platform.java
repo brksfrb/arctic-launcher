@@ -121,6 +121,10 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Switch to rear third person (true) or back to the view before (false). */
 	void setThirdPerson(boolean on);
 
+	/** Instance identities change on respawn and world replacement, even with the same UUID or server. */
+	Object cameraPlayer();
+	Object cameraWorld();
+
 	/** The current vanilla camera perspective. */
 	int cameraPerspective();
 
