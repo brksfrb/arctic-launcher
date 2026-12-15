@@ -9,6 +9,9 @@ import java.util.List;
 /** Shared note names and nearby block search. Only remember positions: tuning a block or
  * replacing its support should change the text immediately, even between scans. */
 public final class NoteBlocks {
+	/** World units per font pixel. */
+	public static final float LABEL_SCALE = 0.012f;
+
 	private static final String[] NAMES = {"F#", "G", "G#", "A", "A#", "B", "C", "C#", "D", "D#", "E", "F"}; // i18n-ignore: scientific pitch notation
 	private static final String[] NOTES = new String[25];
 	private static final int RADIUS = 8;

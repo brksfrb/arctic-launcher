@@ -3,6 +3,7 @@ package com.arcticlauncher.legacy;
 import com.arcticlauncher.client.feature.NoteBlocks;
 import com.arcticlauncher.client.feature.NoteBlocks.Support;
 import com.mojang.blaze3d.platform.GlStateManager;
+import java.util.List;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
@@ -78,19 +79,29 @@ public final class LegacyNoteBlocks {
 		MinecraftClient mc = MinecraftClient.getInstance();
 		if (mc.world == null || mc.player == null) return;
 		EntityRenderDispatcher camera = mc.getEntityRenderManager();
-		for (BlockPos pos : NEARBY.get(mc.world, mc.player.x, mc.player.y, mc.player.z)) {
-			String text = label(mc.world, pos);
-			if (text == null) continue;
-			GlStateManager.pushMatrix();
-			GlStateManager.translate(pos.getX() + 0.5 - camera.cameraX, pos.getY() + 1.22 - camera.cameraY, pos.getZ() + 0.5 - camera.cameraZ);
-			GlStateManager.rotate(-camera.yaw, 0, 1, 0);
-			GlStateManager.rotate(mc.options.perspective == 2 ? -camera.pitch : camera.pitch, 1, 0, 0);
-			GlStateManager.scale(-0.012f, -0.012f, 0.012f);
-			GlStateManager.disableLighting();
-			GlStateManager.enableDepthTest();
-			mc.textRenderer.draw(text, -mc.textRenderer.getStringWidth(text) / 2, 0, -1);
+		List<BlockPos> blocks = NEARBY.get(mc.world, camera.cameraX, camera.cameraY, camera.cameraZ);
+		if (blocks.isEmpty()) return;
+		// Vanilla keeps the depth test on but turns off writes just before renderWeather.
+		GlStateManager.depthMask(true);
+		try {
+			for (BlockPos pos : blocks) {
+				String text = label(mc.world, pos);
+				if (text == null) continue;
+				GlStateManager.pushMatrix();
+				try {
+					GlStateManager.translate(pos.getX() + 0.5 - camera.cameraX, pos.getY() + 1.22 - camera.cameraY,
+							pos.getZ() + 0.5 - camera.cameraZ);
+					GlStateManager.rotate(-camera.yaw, 0, 1, 0);
+					GlStateManager.rotate(mc.options.perspective == 2 ? -camera.pitch : camera.pitch, 1, 0, 0);
+					GlStateManager.scale(-NoteBlocks.LABEL_SCALE, -NoteBlocks.LABEL_SCALE, NoteBlocks.LABEL_SCALE);
+					mc.textRenderer.draw(text, -mc.textRenderer.getStringWidth(text) / 2, 0, -1);
+				} finally {
+					GlStateManager.popMatrix();
+				}
+			}
+		} finally {
 			GlStateManager.color(1f, 1f, 1f, 1f);
-			GlStateManager.popMatrix();
+			GlStateManager.depthMask(false);
 		}
 	}
 }

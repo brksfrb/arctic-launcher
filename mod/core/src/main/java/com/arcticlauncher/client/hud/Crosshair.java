@@ -26,6 +26,17 @@ public final class Crosshair {
 	private static int imageW;
 	private static int imageH;
 
+	/** Distance below center reserved for the crosshair, including the vanilla cooldown bar. */
+	public static int bottomExtent(CrosshairConfig c) {
+		if (!c.enabled) return 13;
+		int extent = (Math.max(1, c.thickness) + 1) / 2;
+		if (!"dot".equals(c.style)) extent += c.gap + c.size;
+		if (c.outline) extent++;
+		// A missing image falls back to the configured cross.
+		if ("image".equals(c.style)) extent = Math.max(extent, MAX_IMAGE / 2);
+		return Math.max(13, extent);
+	}
+
 	/** Draw centered at (cx, cy). */
 	public static void render(Gfx g, CrosshairConfig c, int cx, int cy) {
 		int color = color(c);
