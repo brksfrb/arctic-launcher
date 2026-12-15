@@ -310,14 +310,18 @@ mod tests {
     #[test]
     fn a_non_ascii_game_folder_still_gets_the_quoted_log_flag() {
         let tmp = dir();
-        let logs = tmp.path().join("Üñï Çødé 目录").join("logs");
-        let args = flags(Some(21), Path::new("/nowhere"), &logs, &[]);
+        let game = tmp.path().join("Üñï Çødé 目录");
+        let logs = game.join("logs");
+        let args = flags(Some(21), &game, &logs, &[]);
         assert_eq!(args.len(), 1, "{args:?}");
-        assert!(
-            args[0].contains("/Üñï Çødé 目录/logs/jvm-gc.log\":time"),
-            "{}",
-            args[0]
-        );
+        let file = xlog_file(&args[0]);
+        // The full path wherever the command line keeps it (always, outside Windows); on a
+        // Windows whose code page lacks one of these letters, the path from the game folder.
+        if code_page_keeps(&game.display().to_string()) {
+            assert!(file.ends_with("/Üñï Çødé 目录/logs/jvm-gc.log"), "{file}");
+        } else {
+            assert_eq!(file, "logs/jvm-gc.log");
+        }
     }
 
     /// Stands in for a Western system code page: ASCII and Latin-1 letters only.
@@ -428,7 +432,17 @@ mod tests {
     fn real_jvms_start_from_a_folder_no_code_page_holds() {
         let javas = installed_javas();
         if cfg!(windows) && std::env::var_os("GITHUB_ACTIONS").is_some() {
-            assert!(!javas.is_empty(), "no Java 9+ on a GitHub Windows runner");
+            // The runner images carry Java 17 and 21, the versions the game mostly runs on:
+            // there this test must not pass by skipping them.
+            let announced: Vec<_> = ["JAVA_HOME_17_X64", "JAVA_HOME_21_X64"]
+                .into_iter()
+                .filter_map(std::env::var_os)
+                .map(|home| Path::new(&home).join("bin").join("java"))
+                .collect();
+            assert!(!announced.is_empty(), "no Java 17 or 21 on this runner");
+            for java in announced {
+                assert!(javas.contains(&java), "{} does not run", java.display());
+            }
         }
         for java in javas {
             let tmp = dir();
