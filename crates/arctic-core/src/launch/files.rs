@@ -204,6 +204,11 @@ impl LibraryRepair {
         })
     }
 
+    /// A crash asked for every library to be checked in full at this start.
+    pub(super) fn requested(&self) -> bool {
+        self.request.is_some()
+    }
+
     pub(super) fn check(
         &self,
         jobs: &[DownloadJob],

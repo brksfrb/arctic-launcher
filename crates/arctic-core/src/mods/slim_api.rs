@@ -57,7 +57,7 @@ fn state_path(mods_dir: &Path) -> PathBuf {
     mods_dir.join(STATE)
 }
 
-pub(super) fn stash_dir(mods_dir: &Path) -> PathBuf {
+pub(crate) fn stash_dir(mods_dir: &Path) -> PathBuf {
     mods_dir.parent().unwrap_or(mods_dir).join(STASH)
 }
 
