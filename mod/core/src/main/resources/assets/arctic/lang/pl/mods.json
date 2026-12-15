@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "Nie wybrano przedmiotów: nic nie jest śledzone.",
   "mods.nothing_picked_means_every_type_and_material": "Bez wyboru liczą się wszystkie rodzaje i materiały.",
   "mods.nothing_in_your_hand": "Nic nie trzymasz w ręce.",
+  "mods.skip_command_confirmation": "Pomiń potwierdzanie poleceń",
+  "mods.skip_command_confirmation_hint": "Uruchamiaj kliknięte polecenia z czatu od razu, bez ekranu potwierdzenia",
   "mods.that_item_does_not_wear_out": "Ten przedmiot się nie zużywa.",
   "mods.durability_type.pickaxe": "Kilof",
   "mods.durability_type.axe": "Siekiera",

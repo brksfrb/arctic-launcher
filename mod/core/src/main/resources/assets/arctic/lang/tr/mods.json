@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "Hiç eşya seçilmedi: hiçbir şey izlenmiyor.",
   "mods.nothing_picked_means_every_type_and_material": "Hiçbiri seçilmezse tüm türler ve malzemeler sayılır.",
   "mods.nothing_in_your_hand": "Elinde bir şey yok.",
+  "mods.skip_command_confirmation": "Komut onayını atla",
+  "mods.skip_command_confirmation_hint": "Sohbette tıklanan komutları \"Komut Yürütmeyi Onayla\" ekranı olmadan hemen çalıştır",
   "mods.that_item_does_not_wear_out": "Bu eşya aşınmaz.",
   "mods.durability_type.pickaxe": "Kazma",
   "mods.durability_type.axe": "Balta",

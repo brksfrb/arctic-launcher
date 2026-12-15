@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "未选择物品:不会监测任何物品。",
   "mods.nothing_picked_means_every_type_and_material": "不选择时,所有类型和材质都生效。",
   "mods.nothing_in_your_hand": "你手里没有东西。",
+  "mods.skip_command_confirmation": "跳过命令确认",
+  "mods.skip_command_confirmation_hint": "直接运行在聊天中点击的命令，不显示确认界面",
   "mods.that_item_does_not_wear_out": "该物品不会磨损。",
   "mods.durability_type.pickaxe": "镐",
   "mods.durability_type.axe": "斧",

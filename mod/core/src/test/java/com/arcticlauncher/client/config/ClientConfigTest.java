@@ -37,6 +37,16 @@ class ClientConfigTest {
 	}
 
 	@Test
+	void skipCommandConfirmationDefaultsOffAndPersistsOn() throws Exception {
+		assertFalse(ClientConfig.load(dir.toFile()).chatSkipCommandConfirm);
+		ClientConfig c = load("{}");
+		assertFalse(c.chatSkipCommandConfirm);
+		c.chatSkipCommandConfirm = true;
+		assertEquals(null, c.save());
+		assertTrue(ClientConfig.load(dir.toFile()).chatSkipCommandConfirm);
+	}
+
+	@Test
 	void chatCopyDefaultsOnForOldConfigsAndPersistsOff() throws Exception {
 		assertTrue(ClientConfig.load(dir.toFile()).chatCopy);
 		ClientConfig c = load("{}");

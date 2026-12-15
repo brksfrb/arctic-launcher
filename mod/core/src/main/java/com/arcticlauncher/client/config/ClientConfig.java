@@ -326,6 +326,8 @@ public final class ClientConfig {
 	public java.util.List<AutoReply> autoReplies = new java.util.ArrayList<AutoReply>();
 	/** {x} {y} {z}... also work in chat you type. */
 	public boolean chatPlaceholders = true;
+	/** Clicked chat commands run without Minecraft's "Confirm Command Execution" screen (1.21.6+). Off: vanilla. */
+	public boolean chatSkipCommandConfirm;
 	/** Scoreboard: its red numbers, its dark background, or none of it. */
 	public boolean scoreboardNumbers = true;
 	public boolean scoreboardBackground = true;

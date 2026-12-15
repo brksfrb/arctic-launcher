@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "Geen voorwerpen gekozen: er wordt niets bewaakt.",
   "mods.nothing_picked_means_every_type_and_material": "Zonder keuze tellen alle soorten en materialen.",
   "mods.nothing_in_your_hand": "Je houdt niets vast.",
+  "mods.skip_command_confirmation": "Opdrachtbevestiging overslaan",
+  "mods.skip_command_confirmation_hint": "Voer aangeklikte chatopdrachten meteen uit, zonder het bevestigingsscherm",
   "mods.that_item_does_not_wear_out": "Dat voorwerp slijt niet.",
   "mods.durability_type.pickaxe": "Pikhouweel",
   "mods.durability_type.axe": "Bijl",
