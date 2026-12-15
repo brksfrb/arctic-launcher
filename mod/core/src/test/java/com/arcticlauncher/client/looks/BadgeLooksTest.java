@@ -25,9 +25,14 @@ class BadgeLooksTest {
 	}
 
 	private static Platform platform(boolean inWorld) {
+		return platform(inWorld, null);
+	}
+
+	private static Platform platform(boolean inWorld, Runnable onServer) {
 		return (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(), new Class<?>[] {Platform.class}, (p, m, a) -> {
 			if (m.getName().equals("playerId") || m.getName().equals("worldPlayerId")) return A;
 			if (m.getName().equals("inWorld")) return inWorld;
+			if (m.getName().equals("server") && onServer != null) onServer.run();
 			if (m.getReturnType() == boolean.class) return false;
 			if (m.getReturnType() == int.class) return 0;
 			return null;
@@ -191,6 +196,75 @@ class BadgeLooksTest {
 			assertNull(looks.lookFor(B));
 			assertNull(cosmetics.playingFor(B));
 		} finally { close(looks); }
+	}
+
+	@Test
+	void offlineMatchesExpireDuringBackoffButOtherAccountsKeepTheirBadges() throws Exception {
+		UUID wearer = UUID.fromString("00000000-0000-3000-0000-000000000002");
+		Looks looks = new Looks(platform(), new ClientConfig(), "", "fixture");
+		try {
+			java.lang.reflect.Field players = Looks.class.getDeclaredField("players");
+			players.setAccessible(true);
+			@SuppressWarnings("unchecked")
+			java.util.Map<UUID, Look> cache = (java.util.Map<UUID, Look>) players.get(looks);
+			java.lang.reflect.Field backoff = Looks.class.getDeclaredField("lookupBackoffUntil");
+			backoff.setAccessible(true);
+			backoff.setLong(looks, Long.MAX_VALUE);
+			JsonObject outfit = new JsonObject();
+			outfit.addProperty("skin", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+			outfit.addProperty("badge_style", 2);
+			outfit.addProperty("badge_role", "mod");
+			outfit.addProperty("arctic", true);
+			long now = System.currentTimeMillis();
+			cache.put(wearer, looks.parseLook(outfit, now - 40_000));
+			assertTrue(looks.isArctic(wearer));
+			assertNotNull(looks.lookFor(wearer));
+			Look stale = looks.parseLook(outfit, now - 90_000);
+			cache.put(wearer, stale);
+			cache.put(B, stale);
+			assertFalse(looks.peekArctic(wearer));
+			assertFalse(looks.isArctic(wearer));
+			assertNull(looks.lookFor(wearer));
+			assertEquals(0, looks.badgeStyle(wearer));
+			assertNull(looks.badgeRole(wearer));
+			assertTrue(looks.isArctic(B));
+			assertEquals(2, looks.badgeStyle(B));
+			assertNotNull(looks.lookFor(B));
+		} finally { close(looks); }
+	}
+
+	@Test
+	void worldOrAccountSwitchDuringHeartbeatPreparationDiscardsTheOldReport() throws Exception {
+		AtomicReference<Runnable> onServer = new AtomicReference<>();
+		Platform platform = platform(true, () -> {
+			Runnable change = onServer.getAndSet(null);
+			if (change != null) change.run();
+		});
+		HttpServer server = players(() -> "{}", () -> 200);
+		java.util.List<String> sent = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+		server.createContext("/v1/online", ex -> {
+			sent.add(ex.getRequestHeaders().getFirst("Authorization"));
+			ex.sendResponseHeaders(204, -1);
+			ex.close();
+		});
+		Looks looks = new Looks(platform, new ClientConfig(), "http://127.0.0.1:" + server.getAddress().getPort(), "first");
+		try {
+			java.lang.reflect.Method poll = Looks.class.getDeclaredMethod("checkIn");
+			poll.setAccessible(true);
+			looks.expect(java.util.Collections.emptyList());
+			onServer.set(() -> {
+				looks.leftWorld();
+				looks.expect(java.util.Collections.emptyList());
+			});
+			poll.invoke(looks);
+			assertTrue(sent.isEmpty(), "even a rejoin with the same UUID and tab invalidates the report");
+			onServer.set(() -> looks.useSession("second"));
+			poll.invoke(looks);
+			assertTrue(sent.isEmpty());
+			looks.expect(java.util.Collections.emptyList());
+			poll.invoke(looks);
+			assertEquals(java.util.Collections.singletonList("Bearer second"), sent);
+		} finally { close(looks); server.stop(0); }
 	}
 
 	@Test
