@@ -10,7 +10,8 @@ import net.minecraft.client.MinecraftClient;
 /**
  * Offline-only visual scene for Custom Sky ({@code -Darctic.selftest=customsky}, with a resource pack that has
  * optifine/sky layers switched on): the sky at noon, dusk and midnight, every side of the box, the feature off and
- * on again, and rain; a screenshot and the number of loaded layers at each step.
+ * on again, and rain; a screenshot and the number of loaded layers at each step. {@code -Darctic.customsky.blends=true}
+ * (with a pack of one layer per blend) looks at each blend method instead.
  */
 final class LegacyCustomSkyTest {
 	private static final ScheduledExecutorService TIMER = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -64,6 +65,18 @@ final class LegacyCustomSkyTest {
 		ArcticClient.config().customSky = true;
 		at = 0;
 		step(5000, () -> command("fill -3 198 -3 3 198 3 minecraft:stone"));
+		if (Boolean.getBoolean("arctic.customsky.blends")) {
+			// A pack with one layer per blend method, each alone in its own hour from 8:00.
+			String[] blends = {"add", "subtract", "multiply", "dodge", "burn", "screen", "replace", "overlay", "alpha"};
+			for (int i = 0; i < blends.length; i++) {
+				view("b" + (i + 1) + "-" + blends[i], (8 + i - 6) * 1000 + 500, 0, -20);
+			}
+			step(500, () -> {
+				ArcticLegacy.LOG.info("customsky-proof: done");
+				mc.scheduleStop();
+			});
+			return;
+		}
 		view("01-noon-south", 6000, 0, -20);
 		view("02-noon-west", 6000, 90, -20);
 		view("03-noon-north", 6000, 180, -20);

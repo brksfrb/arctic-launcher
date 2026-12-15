@@ -62,11 +62,11 @@ final class LightOverlayTest {
 		if (Boolean.getBoolean("arctic.lo.fps")) {
 			at(60, () -> ArcticClient.config().lightOverlay = false);
 			for (int i = 0; i < 12; i++) {
-				at(62 + i, () -> FPS.add(-Minecraft.getInstance().getFps()));
+				at(62 + i, () -> FPS.add(-Compat.fps()));
 			}
 			at(75, () -> ArcticClient.config().lightOverlay = true);
 			for (int i = 0; i < 12; i++) {
-				at(78 + i, () -> FPS.add(Minecraft.getInstance().getFps()));
+				at(78 + i, () -> FPS.add(Compat.fps()));
 			}
 			at(92, () -> {
 				double off = 0, on = 0; int no = 0, nn = 0;

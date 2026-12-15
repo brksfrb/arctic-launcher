@@ -1,3 +1,4 @@
+// i18n-ignore-file: log lines and class names, nothing people read in the game.
 package com.arcticlauncher.legacy;
 
 import com.arcticlauncher.client.sky.CustomSky;
@@ -65,8 +66,10 @@ public final class LegacyCustomSky {
 				// As OptiFine loads them: sharp pixels, no mipmaps.
 				return Integer.valueOf(TextureUtil.method_5860(GL11.glGenTextures(), image, false, false));
 			} catch (IOException e) {
+				warn("Custom sky: " + path + " could not be read: " + e);
 				return null;
 			} catch (RuntimeException e) {
+				warn("Custom sky: " + path + " could not be loaded: " + e);
 				return null;
 			} catch (OutOfMemoryError e) {
 				warn("Custom sky: " + path + " is too large to load");
@@ -143,7 +146,7 @@ public final class LegacyCustomSky {
 			int id = worldId(world);
 			// Worlds with an overworld-like sky are drawn from its middle; the End's layers come after its own sky.
 			boolean end = id == CustomSky.END;
-			if (!inSky && !end) {
+			if ((!inSky && !end) || CustomSky.idle(id)) {
 				return;
 			}
 			Entity camera = mc.getCameraEntity();

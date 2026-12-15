@@ -48,6 +48,8 @@ public final class CustomSkyGL {
 	private static final float[] VIEW_PROJECTION = new float[16];
 	private static final float[] MVP = new float[16];
 	private static boolean failed;
+	/** OptiFine itself (through OptiFabric) draws these skies: leave them to it. */
+	private static final boolean OPTIFINE = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("optifabric");
 	//#if MC >= 1.17
 	private static int program;
 	private static int mvpUniform;
@@ -113,8 +115,10 @@ public final class CustomSkyGL {
 				}
 				return Integer.valueOf(upload(pixels, width, height));
 			} catch (IOException e) {
+				warn("Custom sky: " + path + " could not be read: " + e);
 				return null;
 			} catch (RuntimeException e) {
+				warn("Custom sky: " + path + " could not be loaded: " + e);
 				return null;
 			} catch (OutOfMemoryError e) {
 				warn("Custom sky: " + path + " is too large to load");
@@ -249,12 +253,12 @@ public final class CustomSkyGL {
 	 */
 	public static void draw(float partialTick, boolean inSky) {
 		Minecraft mc = Minecraft.getInstance();
-		if (failed || mc.level == null || VulkanCompat.ACTIVE || ShaderPackState.inUse()) {
+		if (failed || mc.level == null || VulkanCompat.ACTIVE || OPTIFINE) {
 			return;
 		}
 		try {
 			int id = worldId(mc.level);
-			if (inSky ? id == CustomSky.END : id != CustomSky.END) {
+			if ((inSky ? id == CustomSky.END : id != CustomSky.END) || CustomSky.idle(id) || ShaderPackState.inUse()) {
 				return;
 			}
 			long time = Compat.dayTime(mc.level);

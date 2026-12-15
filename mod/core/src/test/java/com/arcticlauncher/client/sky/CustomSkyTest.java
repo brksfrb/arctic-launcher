@@ -81,6 +81,10 @@ class CustomSkyTest {
 		assertEquals(0, CustomSky.loadedLayers());
 		assertTrue(pack.warnings.isEmpty());
 		assertEquals(0, pack.biomeAsked);
+		// Once read, the game's side is told so before it gathers anything for a frame.
+		assertTrue(CustomSky.idle(0));
+		CustomSky.invalidate();
+		assertTrue(!CustomSky.idle(0));
 	}
 
 	@Test

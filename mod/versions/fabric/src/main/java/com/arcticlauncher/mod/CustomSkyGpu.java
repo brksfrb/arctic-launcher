@@ -71,6 +71,9 @@ public final class CustomSkyGpu {
 	private static GpuBufferSlice[] slices = new GpuBufferSlice[8];
 	private static GpuBuffer box;
 	private static boolean failed;
+	/** What prepare() worked out for the frame being drawn, and whether it is the End's. */
+	private static SkyLayer[] pending;
+	private static boolean pendingEnd;
 
 	private static final CustomSky.Host HOST = new CustomSky.Host() {
 		@Override
@@ -98,8 +101,10 @@ public final class CustomSkyGpu {
 				Identifier id = Compat.id(namespace, path);
 				return new Picture(id, Minecraft.getInstance().getTextureManager().getTexture(id));
 			} catch (IOException e) {
+				warn("Custom sky: " + path + " could not be read: " + e);
 				return null;
 			} catch (RuntimeException e) {
+				warn("Custom sky: " + path + " could not be loaded: " + e);
 				return null;
 			}
 		}
@@ -112,7 +117,7 @@ public final class CustomSkyGpu {
 		@Override
 		public String biome() {
 			Minecraft mc = Minecraft.getInstance();
-			return mc.level == null ? null : Compat.biomeId(mc.level, mc.gameRenderer.getMainCamera().blockPosition());
+			return mc.level == null ? null : Compat.biomeId(mc.level, camera(mc).blockPosition());
 		}
 
 		@Override
@@ -122,6 +127,14 @@ public final class CustomSkyGpu {
 	};
 
 	private CustomSkyGpu() {}
+
+	private static net.minecraft.client.Camera camera(Minecraft mc) {
+		//#if MC >= 26.2
+		return mc.gameRenderer.mainCamera();
+		//#else
+		return mc.gameRenderer.getMainCamera();
+		//#endif
+	}
 
 	/** The world folder for the world being drawn, or a number no pack uses (worlds mods add have no folder). */
 	private static int worldId(Level level) {
@@ -135,25 +148,49 @@ public final class CustomSkyGpu {
 	}
 
 	/**
-	 * This frame's layers, or null when there is nothing to draw.
+	 * Before the frame is drawn (while the sky's state is gathered): works out this frame's layers and loads what they
+	 * need. Pictures and buffers can't be uploaded once a render pass is open, and the sky is drawn inside one.
 	 *
-	 * @param inSky asked from the middle of the overworld's sky; otherwise after the End's
 	 * @param sunAngle the sun's angle in radians
 	 */
-	private static SkyLayer[] frame(boolean inSky, float sunAngle) {
+	public static void prepare(float partialTick, float sunAngle) {
+		pending = null;
 		Minecraft mc = Minecraft.getInstance();
-		if (failed || mc.level == null || ShaderPackState.inUse()) {
+		if (failed || mc.level == null) {
+			return;
+		}
+		try {
+			int id = worldId(mc.level);
+			if ((id != CustomSky.OVERWORLD && id != CustomSky.END) || CustomSky.idle(id) || ShaderPackState.inUse()) {
+				return;
+			}
+			float celestial = (float) (sunAngle / (Math.PI * 2.0));
+			celestial -= (float) Math.floor(celestial);
+			SkyLayer[] layers = CustomSky.frame(HOST, id, mc.level.getDefaultClockTime(), celestial, mc.level.getRainLevel(partialTick),
+					mc.level.getThunderLevel(partialTick), camera(mc).position().y);
+			if (layers != null && box == null) {
+				box = buildBox();
+			}
+			pending = layers;
+			pendingEnd = id == CustomSky.END;
+		} catch (RuntimeException e) {
+			failed = true;
+			ArcticMod.LOG.warn("Custom sky turned off: {}", e.toString());
+		}
+	}
+
+	/**
+	 * The layers {@link #prepare} left for this frame, once.
+	 *
+	 * @param inSky asked from the middle of the overworld's sky; otherwise after the End's
+	 */
+	private static SkyLayer[] take(boolean inSky) {
+		SkyLayer[] layers = pending;
+		if (layers == null || failed || inSky == pendingEnd) {
 			return null;
 		}
-		int id = worldId(mc.level);
-		if (inSky ? id == CustomSky.END : id != CustomSky.END) {
-			return null;
-		}
-		float celestial = (float) (sunAngle / (Math.PI * 2.0));
-		celestial -= (float) Math.floor(celestial);
-		float partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
-		return CustomSky.frame(HOST, id, mc.level.getDefaultClockTime(), celestial, mc.level.getRainLevel(partialTick),
-				mc.level.getThunderLevel(partialTick), mc.gameRenderer.getMainCamera().position().y);
+		pending = null;
+		return layers;
 	}
 
 	/** Each visible layer's turn and colour written for the shaders (before a pass is opened, where we open it). */
@@ -179,9 +216,6 @@ public final class CustomSkyGpu {
 	}
 
 	private static void drawLayers(RenderPass pass, SkyLayer[] layers) {
-		if (box == null) {
-			box = buildBox();
-		}
 		//#if MC >= 26.2
 		RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 		//#else
@@ -224,9 +258,9 @@ public final class CustomSkyGpu {
 
 	//#if MC >= 26.3
 	/** Inside the game's own sky pass. */
-	public static void draw(RenderPass pass, boolean inSky, float sunAngle) {
+	public static void draw(RenderPass pass, boolean inSky) {
 		try {
-			SkyLayer[] layers = frame(inSky, sunAngle);
+			SkyLayer[] layers = take(inSky);
 			if (layers == null) {
 				return;
 			}
@@ -239,9 +273,9 @@ public final class CustomSkyGpu {
 	}
 	//#else
 	/** Between the game's sky passes (each of its sky parts is a pass of its own here): one pass for all layers. */
-	public static void draw(com.mojang.blaze3d.pipeline.RenderTarget target, boolean inSky, float sunAngle) {
+	public static void draw(com.mojang.blaze3d.pipeline.RenderTarget target, boolean inSky) {
 		try {
-			SkyLayer[] layers = frame(inSky, sunAngle);
+			SkyLayer[] layers = take(inSky);
 			if (layers == null || target == null) {
 				return;
 			}

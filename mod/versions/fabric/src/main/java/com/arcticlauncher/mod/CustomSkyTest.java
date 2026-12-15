@@ -10,7 +10,8 @@ import net.minecraft.client.Minecraft;
 /**
  * Offline-only visual scene for Custom Sky ({@code -Darctic.selftest=customsky}, with a resource pack that has
  * optifine/sky layers switched on); the same steps as the 1.8.9 one: the sky at noon, dusk and midnight, every
- * side of the box, the feature off and on again, rain, and a resource reload.
+ * side of the box, the feature off and on again, rain, and a resource reload. {@code -Darctic.customsky.blends=true}
+ * (with a pack of one layer per blend) looks at each blend method instead; {@code -Darctic.customsky.end=true} adds the End.
  */
 final class CustomSkyTest {
 	private static final ScheduledExecutorService TIMER = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -71,6 +72,18 @@ final class CustomSkyTest {
 			Minecraft.getInstance().options.hideGui = true;
 			//#endif
 		});
+		if (Boolean.getBoolean("arctic.customsky.blends")) {
+			// A pack with one layer per blend method, each alone in its own hour from 8:00.
+			String[] blends = {"add", "subtract", "multiply", "dodge", "burn", "screen", "replace", "overlay", "alpha"};
+			for (int i = 0; i < blends.length; i++) {
+				view("b" + (i + 1) + "-" + blends[i], (8 + i - 6) * 1000 + 500, 0, -20);
+			}
+			step(500, () -> {
+				ArcticMod.LOG.info("customsky-proof: done");
+				Minecraft.getInstance().stop();
+			});
+			return;
+		}
 		view("01-noon-south", 6000, 0, -20);
 		view("02-noon-west", 6000, 90, -20);
 		view("03-noon-north", 6000, 180, -20);

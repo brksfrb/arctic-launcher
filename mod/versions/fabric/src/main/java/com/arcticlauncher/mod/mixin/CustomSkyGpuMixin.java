@@ -22,16 +22,23 @@ abstract class CustomSkyGpuMixin {
 		com.arcticlauncher.client.sky.CustomSky.invalidate();
 	}
 
+	/** The frame's layers are worked out (and their pictures loaded) with the rest of the sky's state, before any pass is open. */
+	@Inject(method = "extractRenderState", at = @At("RETURN"), require = 0)
+	private void arctic$customSkyPrepare(net.minecraft.client.multiplayer.ClientLevel level, float partialTicks, net.minecraft.client.Camera camera,
+			net.minecraft.client.renderer.state.level.SkyRenderState state, CallbackInfo ci) {
+		CustomSkyGpu.prepare(partialTicks, state.sunAngle);
+	}
+
 	//#if MC >= 26.3
 	@Inject(method = "renderSunMoonAndStars", at = @At("HEAD"), require = 0)
 	private void arctic$customSky(com.mojang.renderpearl.api.commands.RenderPass pass, PoseStack pose, float sunAngle, float moonAngle, float starAngle,
 			MoonPhase moonPhase, float rainBrightness, float starBrightness, CallbackInfo ci) {
-		CustomSkyGpu.draw(pass, true, sunAngle);
+		CustomSkyGpu.draw(pass, true);
 	}
 
 	@Inject(method = "renderEndSky", at = @At("RETURN"), require = 0)
 	private void arctic$customEndSky(com.mojang.renderpearl.api.commands.RenderPass pass, CallbackInfo ci) {
-		CustomSkyGpu.draw(pass, false, 0f);
+		CustomSkyGpu.draw(pass, false);
 	}
 	//#else
 	//#if MC >= 26.2
@@ -41,12 +48,12 @@ abstract class CustomSkyGpuMixin {
 	@Inject(method = "renderSunMoonAndStars", at = @At("HEAD"), require = 0)
 	private void arctic$customSky(PoseStack pose, float sunAngle, float moonAngle, float starAngle, MoonPhase moonPhase, float rainBrightness,
 			float starBrightness, CallbackInfo ci) {
-		CustomSkyGpu.draw(arctic$target(), true, sunAngle);
+		CustomSkyGpu.draw(arctic$target(), true);
 	}
 
 	@Inject(method = "renderEndSky", at = @At("RETURN"), require = 0)
 	private void arctic$customEndSky(CallbackInfo ci) {
-		CustomSkyGpu.draw(arctic$target(), false, 0f);
+		CustomSkyGpu.draw(arctic$target(), false);
 	}
 
 	private com.mojang.blaze3d.pipeline.RenderTarget arctic$target() {

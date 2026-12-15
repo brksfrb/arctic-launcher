@@ -67,6 +67,18 @@ public final class CustomSky {
 		dirty = true;
 	}
 
+	/**
+	 * Whether there is certainly nothing to draw for this world: the feature is off, or the packs were read and have
+	 * no sky for it. The game's side asks this first, so a frame without custom skies costs next to nothing.
+	 */
+	public static boolean idle(int world) {
+		ClientConfig config = ArcticClient.config();
+		if (config != null && !config.customSky) {
+			return true;
+		}
+		return !dirty && world == lastWorld && lastLayers.length == 0;
+	}
+
 	/** How many layers the world last drawn has (for the self-tests). */
 	public static int loadedLayers() {
 		return lastLayers.length;
