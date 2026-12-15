@@ -16,7 +16,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class CrashGuardMixin {
 	@Inject(method = "handleParticleEvent", at = @At("HEAD"), cancellable = true)
 	private void arctic$guardParticles(ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
-		if (CrashGuard.badParticles(packet.getCount())) {
+		//#if MC >= 26.3
+		int count = packet.count();
+		//#else
+		int count = packet.getCount();
+		//#endif
+		if (CrashGuard.badParticles(count)) {
 			ci.cancel();
 		}
 	}
@@ -37,7 +42,11 @@ abstract class CrashGuardMixin {
 
 	@Inject(method = "handleExplosion", at = @At("HEAD"), cancellable = true)
 	private void arctic$guardExplosion(ClientboundExplodePacket packet, CallbackInfo ci) {
-		//#if MC >= 1.21.2
+		//#if MC >= 26.4
+		Vec3 at = packet.center();
+		Vec3 push = Vec3.ZERO; // the push moved out of this packet
+		boolean bad = CrashGuard.badExplosion(at.x, at.y, at.z, push.x, push.y, push.z);
+		//#elif MC >= 1.21.2
 		Vec3 at = packet.center();
 		Vec3 push = packet.playerKnockback().orElse(Vec3.ZERO);
 		boolean bad = CrashGuard.badExplosion(at.x, at.y, at.z, push.x, push.y, push.z);
