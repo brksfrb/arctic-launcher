@@ -124,6 +124,7 @@ public final class Looks {
 	/** Lookups wait for this time after one failed (the badges already known stay as they are). */
 	private volatile long lookupBackoffUntil;
 	private volatile int lookupFailures;
+	private volatile long ownLookRetryAt;
 	private volatile long lastPrefetch;
 	/** When each player was last told to be on Arctic (to ride out one answer that says otherwise). */
 	private final Map<UUID, Long> arcticSeen = new ConcurrentHashMap<UUID, Long>();
@@ -257,10 +258,12 @@ public final class Looks {
 		try {
 			// Address resolution may block. Recheck after it, without holding the game thread up for HTTP.
 			String body = checkInBody(as, tab);
-			UUID current = platform.inWorld() ? platform.worldPlayerId() : null;
+			// A replay still has a world and a camera player. A cleared snapshot can always sign off.
+			UUID current = inWorld != null && platform.inWorld() ? platform.worldPlayerId() : null;
 			synchronized (this) {
 				if (generation != worldGeneration || !session.equals(token)
-						|| !Objects.equals(inWorld, current) || !Objects.equals(snapshot, listed)) return;
+						|| !Objects.equals(inWorld, current) || !Objects.equals(inWorld, listedAs)
+						|| !Objects.equals(snapshot, listed)) return;
 				lastCheckIn = now;
 			}
 			Http.send("POST", baseUrl + "/v1/online", session, body);
@@ -268,6 +271,7 @@ public final class Looks {
 				if (!session.equals(token)) return;
 				// If we left during the POST, the next poll still needs to sign off.
 				playingAs = as;
+				if (as == null) lastCheckIn = 0;
 				if (generation != worldGeneration) return;
 				reportedTab = tab;
 			}
@@ -335,8 +339,8 @@ public final class Looks {
 
 	/** Check in again now instead of at the next poll (the page's button). */
 	public void checkInNow() {
-		lastCheckIn = 0;
-		playingAs = null;
+		// Force a new report without forgetting a pending sign-off.
+		reportedTab = null;
 		for (UUID known : players.keySet()) {
 			want(known);
 		}
@@ -382,21 +386,21 @@ public final class Looks {
 		return body.toString();
 	}
 
+	private void signOff(String session) {
+		try {
+			Http.send("POST", baseUrl + "/v1/online", session, checkInBody(null, null));
+		} catch (Exception e) {
+			// Best effort: the check-in expires on its own.
+		}
+	}
+
 	/** The game is closing while in a world: sign off, briefly (never hold up quitting). */
 	private void signOffOnQuit() {
-		if (token == null || playingAs == null) {
+		String session = token;
+		if (session == null || playingAs == null) {
 			return;
 		}
-		Thread off = new Thread(new Runnable() {
-			@Override
-			public void run() {
-				try {
-					Http.send("POST", baseUrl + "/v1/online", token, checkInBody(null, null));
-				} catch (Exception e) {
-					// Best effort: the check-in expires on its own.
-				}
-			}
-		}, "arctic-sign-off-send");
+		Thread off = new Thread(() -> signOff(session), "arctic-sign-off-send");
 		off.setDaemon(true);
 		off.start();
 		try {
@@ -478,7 +482,8 @@ public final class Looks {
 	/** Ask about this player now: a lookup goes out within a moment (the one-a-second poll is only the backstop). */
 	private void want(UUID player) {
 		// Sign-in queues our first authenticated lookup. Until then there is no account lookup to make.
-		if (token == null && player.version() == 3 && player.equals(ownId())) return;
+		if (player.version() == 3 && (token == null || System.currentTimeMillis() < ownLookRetryAt)
+				&& player.equals(ownId())) return;
 		if (pending.add(player)) {
 			kick();
 		}
@@ -701,12 +706,19 @@ public final class Looks {
 	 * null means none, so looks can't be changed until relaunching.
 	 */
 	public synchronized void useSession(String newToken) {
+		String old = token;
+		// lastCheckIn is set before the POST, even for a first heartbeat still in flight.
+		// Queue on the same single worker so the old heartbeat cannot undo the sign-off.
+		if (old != null && lastCheckIn != 0) {
+			worker.execute(() -> signOff(old));
+		}
 		worldGeneration++;
 		reportedTab = null;
 		listedAs = null;
 		listed = null;
 		waitingForLauncher = false;
 		token = Looks.isToken(newToken) ? newToken : null;
+		ownLookRetryAt = 0;
 		playingAs = null;
 		lastCheckIn = 0;
 		players.clear();
@@ -970,6 +982,20 @@ public final class Looks {
 		JsonObject look = GSON.fromJson(Http.getText(baseUrl + "/v1/look", session), JsonObject.class);
 		if (look == null) throw new java.io.IOException("not a look");
 		return look;
+	}
+
+	/** An expired account token must not back off or requeue other players. */
+	private JsonObject lookupOwnLook(String session) {
+		if (System.currentTimeMillis() < ownLookRetryAt) return null;
+		try {
+			return fetchOwnLook(session);
+		} catch (Exception | StackOverflowError e) {
+			synchronized (this) {
+				if (session.equals(token)) ownLookRetryAt = System.currentTimeMillis() + OWN_TTL_MS;
+			}
+			platform.log(false, "own look: " + e);
+			return null;
+		}
 	}
 
 	/** Send one change on top of what the server has; returns what it has afterwards. */
@@ -1264,7 +1290,10 @@ public final class Looks {
 				boolean offline = player.version() == 3;
 				JsonElement entry = found.get(compact(player));
 				if (offline && player.equals(me)) {
-					if (fetchMine || entry == null || !entry.isJsonObject()) entry = fetchOwnLook(session);
+					if (fetchMine || entry == null || !entry.isJsonObject()) {
+						entry = lookupOwnLook(session);
+						if (entry == null) continue;
+					}
 				} else if (offline && (session == null || tab == null)) {
 					entry = null;
 				}
