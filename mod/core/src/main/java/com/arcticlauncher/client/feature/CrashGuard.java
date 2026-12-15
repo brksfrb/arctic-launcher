@@ -30,7 +30,8 @@ public final class CrashGuard {
 	 * A teleport that would leave the player at a position that is NaN, infinite or far outside any world.
 	 * A relative part is an offset from where the player is now, so only the place the player ends up is
 	 * checked: a jump from one side of the world to the other is a 60 million block offset and is fine.
-	 * Call on the client thread, with the player's current position.
+	 * Call on the client thread, with the player's current position. For the versions before 1.21.2, which
+	 * add the offset inside the packet handler; later ones use {@link #badTeleportResult}.
 	 */
 	public static boolean badTeleport(double currentX, double currentY, double currentZ, double x, double y, double z,
 			boolean relativeX, boolean relativeY, boolean relativeZ) {
@@ -41,15 +42,16 @@ public final class CrashGuard {
 	}
 
 	/**
-	 * The movement part of a teleport (1.21.2+), resolved the same way against the player's current movement.
-	 * Broken means NaN, infinite or far beyond anything that moves.
+	 * A teleport on 1.21.2 and later, where it also sets the player's movement and may turn it with the view.
+	 * The numbers are the position and movement the game itself resolved from the packet (its own
+	 * {@code PositionMoveRotation.calculateAbsolute}), so nothing is worked out a second time here.
+	 * Broken means NaN, infinite, outside any world or faster than anything moves.
 	 */
-	public static boolean badTeleportMotion(double currentX, double currentY, double currentZ, double x, double y, double z,
-			boolean relativeX, boolean relativeY, boolean relativeZ) {
-		double toX = resolve(currentX, x, relativeX);
-		double toY = resolve(currentY, y, relativeY);
-		double toZ = resolve(currentZ, z, relativeZ);
-		return !inWorld(toX, toY, toZ) && dropped("position", "movement " + toX + ", " + toY + ", " + toZ);
+	public static boolean badTeleportResult(double x, double y, double z, double moveX, double moveY, double moveZ) {
+		if (!inWorld(x, y, z)) {
+			return dropped("position", x + ", " + y + ", " + z);
+		}
+		return !inWorld(moveX, moveY, moveZ) && dropped("position", "movement " + moveX + ", " + moveY + ", " + moveZ);
 	}
 
 	/** What the game does with one teleport axis: a relative value is added to the current one. */
