@@ -108,12 +108,46 @@ class ChatTranslateTest {
 				default: return key;
 			}
 		});
-		String quoted = "<Alex> quoting <Steve> hola";
-		assertEquals(false, ChatTranslate.fromOther(quoted, formats.flattened(quoted), "Alex"));
-		String ranked = "[VIP] Alex: hola";
-		assertEquals(false, ChatTranslate.fromOther(ranked, formats.flattened(ranked), "Alex"));
+		for (String prefix : new String[] {"Alex: ", "<Alex> ", "[VIP] Alex: ", "[Alex -> me] "}) {
+			for (String body : new String[] {"quoting <Steve> hola", "<Steve> hola"}) {
+				String line = prefix + body;
+				ChatTranslate.Source source = formats.flattened(line);
+				assertEquals(false, ChatTranslate.fromOther(line, source, "Alex"), line);
+				assertTrue(ChatTranslate.fromOther(line, source, "Steve"), line);
+				ChatCopy.Data data = new ChatCopy.Data(line, false, false, source);
+				ChatTranslate.index(runs(line, "chat"), data);
+				assertEquals(body, ChatTranslate.payload(data.translationPieces), line);
+			}
+		}
+		String team = "[Alex] <Steve> hola";
+		assertTrue(ChatTranslate.fromOther(team, formats.flattened(team), "Alex"));
+		assertEquals(false, ChatTranslate.fromOther(team, formats.flattened(team), "Steve"));
 		String direct = "[Steve -> Alex] hola";
 		assertTrue(ChatTranslate.fromOther(direct, formats.flattened(direct), "Alex"));
+	}
+
+	@Test
+	void archivedWhispersRecoverSenderAndBodyWithoutTheOriginalLocale() {
+		for (String line : new String[] {"Steve vous chuchote : hola", "Steve te murmure « hola »",
+				"Steve sana fısıldıyor: hola", "Steve size fısıldıyor: hola", "Steve悄悄地对你说：hola",
+				"Steveにささやかれました：hola", "Steve flüstert dir zu: hola", "आप Steve फुसफुसाते हुए: hola"}) {
+			String formatted = "§r§@minecraft:default;§#aaaaaa" + line.replace("hola", "§ahola");
+			PersistentChat.Entry old = new PersistentChat.Entry(1, null, formatted, false);
+			ChatTranslate.Source source = old.replaySource();
+			assertEquals("Steve", source.sender, line);
+			assertTrue(ChatTranslate.fromOther(line, source, "Alex"), line);
+			assertEquals(false, ChatTranslate.fromOther(line, source, "Steve"), line);
+			assertEquals("hola", line.substring(source.start, source.end), line);
+			assertEquals(formatted, old.text);
+		}
+		for (String outgoing : new String[] {"Vous chuchotez à Steve : quoting <Alex> hola", "आप Steve: hola के लिए कानाफूसी"}) {
+			assertEquals(ChatTranslate.Source.OUTGOING, new PersistentChat.Entry(1, null, outgoing, false).replaySource());
+		}
+		String line = "Steve te susurra: hola";
+		assertNull(new PersistentChat.Entry(1, null, "Alex: " + line, false).replaySource());
+		assertNull(new PersistentChat.Entry(1, null, "Server restart in: 5", false).replaySource());
+		assertEquals(ChatTranslate.Source.OUTGOING,
+				new PersistentChat.Entry(1, null, line, false, ChatTranslate.Source.OUTGOING).replaySource());
 	}
 
 	@Test
@@ -126,6 +160,20 @@ class ChatTranslateTest {
 			List<ChatTranslate.Run<String>> in = runs(prefix, "name", "§ahola", "body", " [hola]", "suffix");
 			assertEquals("[name]" + prefix + "[body]§ahello[suffix] [hola]",
 					join(ChatTranslate.rewrite(in, text, source, new String[] {"hello"}, ChatTranslate.MODE_REPLACE)));
+		}
+	}
+
+	@Test
+	void failureNoticesNeverInheritServerActions() {
+		String line = "<Steve> hola";
+		List<ChatTranslate.Run<String>> in = runs("<Steve> ", "name");
+		in.add(run("§ahola", "click+hover+insertion", true, 0x55FF55));
+		for (String error : new String[] {"Translation limit reached. Try again later.", "Timed out"}) {
+			List<ChatTranslate.Run<String>> out = ChatTranslate.note(in, line, FORMATS.flattened(line), error);
+			assertEquals(in, out.subList(0, in.size()));
+			ChatTranslate.Run<String> notice = out.get(in.size());
+			assertNull(notice.style);
+			assertEquals("\n§8» §c" + error, notice.text);
 		}
 	}
 

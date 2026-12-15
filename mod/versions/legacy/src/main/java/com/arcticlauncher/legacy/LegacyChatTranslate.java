@@ -96,7 +96,10 @@ public final class LegacyChatTranslate {
 		if (out == null) return message;
 		Text root = new LiteralText("");
 		// deepCopy resolves inherited formatting and keeps the copy tag (ChatCopyStyleMixin).
-		for (ChatTranslate.Run<Style> r : out) root.append(new LiteralText(r.text).setStyle(r.style.deepCopy()));
+		for (ChatTranslate.Run<Style> r : out) {
+			root.append(r.style == null ? LegacyChatCopy.tag(new LiteralText(r.text), data)
+					: new LiteralText(r.text).setStyle(r.style.deepCopy()));
+		}
 		return root;
 	}
 }

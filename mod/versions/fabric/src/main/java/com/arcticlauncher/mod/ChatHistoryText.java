@@ -95,7 +95,8 @@ public final class ChatHistoryText {
 		}
 		return out.append(Compat.literal(part.toString()).setStyle(style));
 		//#else
-		return Compat.literal(text);
+		// Keep visible body offsets aligned when replaying a modern archive on 1.13–1.15.
+		return Compat.literal(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(text));
 		//#endif
 	}
 }

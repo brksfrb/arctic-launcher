@@ -85,6 +85,7 @@ public final class ChatTranslate {
 	/** A styled piece of a message: its text (may hold § codes) and the version's own style object. */
 	public static final class Run<S> {
 		public final String text;
+		/** Null on generated notices. Adapters tag a fresh literal for retry without server events. */
 		public final S style;
 		/** Keep interactive items embedded within prose. A whole interactive body can still translate. */
 		public final boolean keep;
@@ -260,11 +261,12 @@ public final class ChatTranslate {
 	private static final Pattern DIRECT = Pattern.compile("^\\[([^\\]]{1,40}?)(?:->|→|➜)[^\\]]{1,40}\\]\\s*");
 
 	private static final Pattern[] PREFIXES = {
+			// A direct message can itself start with a quoted sender.
+			DIRECT,
 			// <Steve> hi
 			Pattern.compile("^(?:\\[[^\\]]{1,32}\\]\\s?)*<[^<>]{1,40}>\\s*"),
-			// [Guild] [MVP+] Steve: hi · Steve » hi · VIP Steve > hi · [Steve -> me] hi
+			// [Guild] [MVP+] Steve: hi · Steve » hi · VIP Steve > hi
 			Pattern.compile("^(?:\\[[^\\]]{1,32}\\]\\s?)*(?:[^\\s:»>\\[\\]]{1,24}\\s)?[A-Za-z0-9_*~.]{2,24}\\s?(?::|：|»|>|->|➤|\\|)\\s*"),
-			DIRECT,
 			// From Steve: hi · Steve whispers to you: hi
 			Pattern.compile("(?i)^From\\s[A-Za-z0-9_]{2,16}:\\s*"), // i18n-ignore
 			Pattern.compile("^[A-Za-z0-9_]{2,16} whispers(?: to you)?:\\s*"), // i18n-ignore
@@ -457,7 +459,7 @@ public final class ChatTranslate {
 		Layout<S> l = layout(runs, text, source);
 		if (l == null || l.ranges.isEmpty() || note == null || note.isEmpty()) return null;
 		List<Run<S>> out = new ArrayList<Run<S>>(runs);
-		out.add(new Run<S>("\n§8» §c" + note, l.styleAt(l.ranges.get(0)[0]))); // i18n-ignore
+		out.add(new Run<S>("\n§8» §c" + note, null)); // i18n-ignore
 		return out;
 	}
 

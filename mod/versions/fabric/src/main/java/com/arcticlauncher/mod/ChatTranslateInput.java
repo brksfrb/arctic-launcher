@@ -189,7 +189,10 @@ public final class ChatTranslateInput {
 		List<ChatTranslate.Run<Style>> out = ChatTranslate.apply(runs, data[0]);
 		if (out == null) return message;
 		MutableComponent root = Compat.empty();
-		for (ChatTranslate.Run<Style> r : out) root.append(Compat.literal(r.text).setStyle(r.style));
+		for (ChatTranslate.Run<Style> r : out) {
+			root.append(r.style == null ? ChatCopyComponents.tag(Compat.literal(r.text), data[0])
+					: Compat.literal(r.text).setStyle(r.style));
+		}
 		return root;
 	}
 	//#else
@@ -210,6 +213,10 @@ public final class ChatTranslateInput {
 		if (out == null) return message;
 		Component root = Compat.empty();
 		for (ChatTranslate.Run<Style> r : out) {
+			if (r.style == null) {
+				root.append(ChatCopyComponents.tag(Compat.literal(r.text), data));
+				continue;
+			}
 			Style style = r.style.copy();
 			((ChatCopy.Tagged) (Object) style).arctic$copyData(ChatCopy.data(r.style));
 			root.append(Compat.literal(r.text).setStyle(style));
