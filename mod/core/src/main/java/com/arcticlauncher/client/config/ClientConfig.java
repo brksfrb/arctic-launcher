@@ -140,6 +140,8 @@ public final class ClientConfig {
 	/** 1.7 item position: how flat items sit in the hand, in first and in third person (1.8.9). */
 	public boolean oldItemPosition;
 	public boolean oldThirdPerson;
+	/** 1.7 red armor: armor flashes red with its wearer when hit (1.8 left it out of the flash). 1.8.9. */
+	public boolean oldRedArmor;
 	public boolean clearWeather;
 	/** Motion blur, and how strong (1 low to 4 max). */
 	public boolean motionBlur;

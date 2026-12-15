@@ -673,6 +673,8 @@
   "mods.their_best": "最好成绩",
   "mods.thickness": "粗细",
   "mods.third_person": "第三人称",
+  "mods.red_armor": "红色盔甲",
+  "mods.armor_flashes_red_with_its_wearer_when_hit": "受击时盔甲会和穿戴者一起闪红，与 1.7 相同",
   "mods.this_world_has_already": "这个世界已经有 {0} 个了。",
   "mods.tier_list": "段位榜",
   "mods.tier_tags": "段位标签",

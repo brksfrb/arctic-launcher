@@ -673,6 +673,8 @@
   "mods.their_best": "Su mejor",
   "mods.thickness": "Grosor",
   "mods.third_person": "Tercera persona",
+  "mods.red_armor": "Armadura roja",
+  "mods.armor_flashes_red_with_its_wearer_when_hit": "La armadura parpadea en rojo con quien la lleva al recibir un golpe, como en 1.7",
   "mods.this_world_has_already": "Este mundo ya tiene {0}.",
   "mods.tier_list": "Lista de tiers",
   "mods.tier_tags": "Etiquetas de tier",

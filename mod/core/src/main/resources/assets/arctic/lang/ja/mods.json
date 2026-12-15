@@ -673,6 +673,8 @@
   "mods.their_best": "最高記録",
   "mods.thickness": "太さ",
   "mods.third_person": "三人称",
+  "mods.red_armor": "赤い防具",
+  "mods.armor_flashes_red_with_its_wearer_when_hit": "攻撃を受けると防具も着用者と一緒に赤く光ります（1.7 と同じ）",
   "mods.this_world_has_already": "このワールドにはすでに {0} 個あります。",
   "mods.tier_list": "ティアリスト",
   "mods.tier_tags": "ティアタグ",

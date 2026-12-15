@@ -673,6 +673,8 @@
   "mods.their_best": "En iyileri",
   "mods.thickness": "Kalınlık",
   "mods.third_person": "Üçüncü şahıs",
+  "mods.red_armor": "Kırmızı zırh",
+  "mods.armor_flashes_red_with_its_wearer_when_hit": "Vurulunca zırh da oyuncuyla birlikte kırmızı yanar, 1.7'deki gibi",
   "mods.this_world_has_already": "Bu dünyada zaten {0} tane var.",
   "mods.tier_list": "Seviye listesi",
   "mods.tier_tags": "Seviye Etiketleri",

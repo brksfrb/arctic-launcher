@@ -673,6 +673,8 @@
   "mods.their_best": "최고 기록",
   "mods.thickness": "두께",
   "mods.third_person": "3인칭",
+  "mods.red_armor": "빨간 갑옷",
+  "mods.armor_flashes_red_with_its_wearer_when_hit": "맞으면 갑옷도 착용자와 함께 빨갛게 번쩍입니다 (1.7처럼)",
   "mods.this_world_has_already": "이 세계에는 이미 {0}개가 있습니다.",
   "mods.tier_list": "티어 목록",
   "mods.tier_tags": "티어 태그",
