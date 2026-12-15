@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "Move and release to select. Esc cancels.",
   "mods.muted": "Muted {0}",
   "mods.unmuted": "Unmuted {0}",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Their chat lines are hidden. Unmute them from the same menu."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Their chat lines are hidden. Unmute them from the same menu.",
+  "mods.custom_sky": "Custom Sky",
+  "mods.show_the_skies_of_resource_packs": "Show the skies of resource packs",
+  "mods.draws_the_skies_that_resource_packs_bring": "Draws the skies that resource packs bring in the OptiFine or MCPatcher format: layers, fades by time of day, weather and biome. Without such a pack nothing changes. Not drawn while a shader pack is on."
 }

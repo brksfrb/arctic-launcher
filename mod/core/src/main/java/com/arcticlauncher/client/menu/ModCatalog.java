@@ -773,6 +773,15 @@ final class ModCatalog {
 					f.note(Lang.t("mods.works_with_connected_glass_on_or_off_joined"));
 					f.note(Lang.t("mods.applies_a_moment_after_you_let_go_without_a"));
 				}));
+		out.add(new Mod("customsky", Lang.t("mods.custom_sky"), Lang.t("mods.show_the_skies_of_resource_packs"), "day", Category.VISUAL, "sky skybox optifine pack mcpatcher resource texture stars sun moon night clouds video looks") // i18n-ignore
+				.toggle(() -> c.customSky, on -> {
+					c.customSky = on;
+					if (!on) {
+						// Release private textures even when no world is open.
+						com.arcticlauncher.client.sky.CustomSky.invalidate();
+					}
+				})
+				.settings((host, f) -> f.note(Lang.t("mods.draws_the_skies_that_resource_packs_bring"))));
 		out.add(new Mod("fullbright", Lang.t("mods.fullbright"), Lang.t("mods.see_in_the_dark"), "fullbright", Category.VISUAL, "gamma brightness night vision")
 				.toggle(() -> c.fullbright, on -> c.fullbright = on)
 				.ownToggleKey()

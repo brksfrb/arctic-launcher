@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "Seçmek için fareyi hareket ettirip tuşu bırak. Esc iptal eder.",
   "mods.muted": "{0} susturuldu",
   "mods.unmuted": "{0} artık susturulmuyor",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Sohbet satırları gizlendi. Aynı menüden susturmayı kaldırabilirsin."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Sohbet satırları gizlendi. Aynı menüden susturmayı kaldırabilirsin.",
+  "mods.custom_sky": "Özel Gökyüzü",
+  "mods.show_the_skies_of_resource_packs": "Kaynak paketlerinin gökyüzünü göster",
+  "mods.draws_the_skies_that_resource_packs_bring": "Kaynak paketlerinin OptiFine veya MCPatcher biçiminde getirdiği gökyüzünü çizer: katmanlar, günün saatine, havaya ve biyoma göre geçişler. Böyle bir paket yoksa hiçbir şey değişmez. Gölgelendirici paketi açıkken çizilmez."
 }

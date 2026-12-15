@@ -48,6 +48,10 @@ class ClientTexture implements AutoCloseable {
 		return resources.textureView();
 	}
 
+	com.mojang.renderpearl.api.textures.GpuSampler getSampler() {
+		return resources.sampler();
+	}
+
 	void upload() {
 		image.writeToGpuTexture(RenderSystem.getDevice().createCommandEncoder(), resources.texture());
 	}

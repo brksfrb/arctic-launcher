@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "Déplace la souris et relâche pour choisir. Échap annule.",
   "mods.muted": "{0} est en sourdine",
   "mods.unmuted": "{0} n'est plus en sourdine",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Ses lignes de chat sont masquées. Le même menu les réaffiche."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Ses lignes de chat sont masquées. Le même menu les réaffiche.",
+  "mods.custom_sky": "Ciel personnalisé",
+  "mods.show_the_skies_of_resource_packs": "Afficher le ciel des packs de ressources",
+  "mods.draws_the_skies_that_resource_packs_bring": "Dessine le ciel que les packs de ressources apportent au format OptiFine ou MCPatcher : calques, fondus selon l'heure, la météo et le biome. Sans un tel pack, rien ne change. N'est pas dessiné tant qu'un pack de shaders est actif."
 }

@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "마우스를 움직이고 놓으면 선택됩니다. Esc로 취소합니다.",
   "mods.muted": "{0} 음소거됨",
   "mods.unmuted": "{0} 음소거 해제됨",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "이 플레이어의 채팅이 숨겨집니다. 같은 메뉴에서 해제할 수 있습니다."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "이 플레이어의 채팅이 숨겨집니다. 같은 메뉴에서 해제할 수 있습니다.",
+  "mods.custom_sky": "커스텀 하늘",
+  "mods.show_the_skies_of_resource_packs": "리소스 팩의 하늘 표시",
+  "mods.draws_the_skies_that_resource_packs_bring": "리소스 팩이 OptiFine 또는 MCPatcher 형식으로 제공하는 하늘을 그립니다. 레이어와 시간, 날씨, 생물 군계에 따른 전환을 지원합니다. 그런 팩이 없으면 아무것도 바뀌지 않습니다. 셰이더 팩이 켜져 있는 동안에는 그려지지 않습니다."
 }

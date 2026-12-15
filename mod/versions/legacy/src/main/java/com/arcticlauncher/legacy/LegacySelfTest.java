@@ -171,6 +171,12 @@ final class LegacySelfTest {
 			//#endif
 			return;
 		}
+		if ("customsky".equals(System.getProperty("arctic.selftest"))) {
+			//#if DEV_SCENES
+			LegacyCustomSkyTest.start();
+			//#endif
+			return;
+		}
 		if (LegacyFogTest.requested()) {
 			//#if DEV_SCENES
 			LegacyFogTest.start();

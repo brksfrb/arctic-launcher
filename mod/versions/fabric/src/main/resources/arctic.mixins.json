@@ -171,6 +171,10 @@
 		"ArmorStateExtractionMixin",
 <% } %>
 		"ShinyPotsMixin",
+<% if (customSkyOld) { %>		"CustomSkyOldMixin",
+<% } %><% if (customSky) { %>		"CustomSkyMixin",
+<% } %><% if (customSkyGpu) { %>		"CustomSkyGpuMixin",
+<% } %>		"CustomSkyReloadMixin",
 <% if (chunkOwn13) { %>		"ChunkBorders13Mixin",
 <% } %><% if (lightOverlay) { %>		"LightOverlayMixin",
 <% } %>		"DynamicFovMixin",

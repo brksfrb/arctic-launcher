@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "Przesuń mysz i puść, aby wybrać. Esc anuluje.",
   "mods.muted": "Wyciszono: {0}",
   "mods.unmuted": "Wyłączono wyciszenie: {0}",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Jego linie czatu są ukryte. Wyciszenie wyłączysz w tym samym menu."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Jego linie czatu są ukryte. Wyciszenie wyłączysz w tym samym menu.",
+  "mods.custom_sky": "Własne niebo",
+  "mods.show_the_skies_of_resource_packs": "Pokazuj niebo z paczek zasobów",
+  "mods.draws_the_skies_that_resource_packs_bring": "Rysuje niebo, które paczki zasobów przynoszą w formacie OptiFine lub MCPatcher: warstwy, przejścia zależne od pory dnia, pogody i biomu. Bez takiej paczki nic się nie zmienia. Nie jest rysowane, gdy włączona jest paczka shaderów."
 }

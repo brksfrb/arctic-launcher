@@ -938,5 +938,8 @@
   "mods.move_and_release_to_select": "マウスを動かして離すと選択。Esc でキャンセル。",
   "mods.muted": "{0}をミュートしました",
   "mods.unmuted": "{0}のミュートを解除しました",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "このプレイヤーのチャットは表示されません。同じメニューで解除できます。"
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "このプレイヤーのチャットは表示されません。同じメニューで解除できます。",
+  "mods.custom_sky": "カスタムスカイ",
+  "mods.show_the_skies_of_resource_packs": "リソースパックの空を表示する",
+  "mods.draws_the_skies_that_resource_packs_bring": "リソースパックが OptiFine または MCPatcher 形式で用意した空を描画します。レイヤー、時刻・天候・バイオームによるフェードに対応します。そうしたパックがなければ何も変わりません。シェーダーパックが有効な間は描画されません。"
 }
