@@ -62,6 +62,7 @@ class FreelookTest extends CameraTest {
 		assertTrue(features.turn(10, 10));
 		tick(true);
 		assertRestored(2);
+		features.screenClosed();
 		tick(false);
 		assertTrue(features.turn(10, 10));
 		look(false);
@@ -137,6 +138,21 @@ class FreelookTest extends CameraTest {
 		look(false);
 		look(true);
 		assertTrue(features.freelook());
+	}
+
+	@Test
+	void keyThatClosesChatBetweenPollsCannotToggleFreelook() {
+		config.freelookMode = ClientConfig.FREELOOK_TOGGLE;
+		config.freelookKey = "key.keyboard.enter";
+		tick(true);
+		keys.add(config.freelookKey);
+		screenOpen = false;
+		features.screenClosed();
+		tick(false);
+		assertRestored(2);
+		look(false);
+		look(true);
+		assertTrue(features.turn(10, 10));
 	}
 
 	@Test
@@ -262,5 +278,35 @@ class FreelookTest extends CameraTest {
 		emotePlaying = false;
 		tick(false);
 		assertRestored(2);
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	void defaultFrontHoldAndEmoteShareTheViewAfterToggle(boolean releaseSnapFirst) {
+		config.freelookMode = ClientConfig.FREELOOK_TOGGLE;
+		config.snaplookBackKey = "key.keyboard.unknown";
+		perspective = 0;
+		emotePlaying = true;
+		tick(false);
+		look(true);
+		look(false);
+		key(MAIN, true);
+		assertTrue(features.turn(10, 10));
+		look(true);
+		assertTrue(features.freelook());
+		assertFalse(features.turn(10, 10));
+		assertEquals(1, perspective);
+
+		if (releaseSnapFirst) {
+			key(MAIN, false);
+		} else {
+			emotePlaying = false;
+			tick(false);
+		}
+		assertEquals(!releaseSnapFirst, features.freelook());
+		assertEquals(1, perspective);
+		emotePlaying = false;
+		key(MAIN, false);
+		assertRestored(0);
 	}
 }

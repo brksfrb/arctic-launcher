@@ -997,8 +997,8 @@ final class FabricPlatform implements Platform {
 		}
 		float t = mc.getFrameTime();
 		double[] out = {view.xo + (view.x - view.xo) * t, view.yo + (view.y - view.yo) * t + view.getEyeHeight(),
-				view.zo + (view.z - view.zo) * t, view.yRotO + (view.yRot - view.yRotO) * t,
-				view.xRotO + (view.xRot - view.xRotO) * t, 0};
+				view.zo + (view.z - view.zo) * t, Compat.cameraYaw(view.getViewYRot(t)),
+				Compat.cameraPitch(view.getViewXRot(t)), 0};
 		//#else
 		//#if MC >= 26.2
 		net.minecraft.client.Camera cam = mc.gameRenderer.mainCamera();

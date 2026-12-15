@@ -191,6 +191,13 @@ public final class Features {
 		return down || (CapsLock.KEY.equals(key) && platform.physicalKeyDown(key));
 	}
 
+	/** The key that dismissed a screen may have gone down between gameplay polls. */
+	public void screenClosed() {
+		if (config.freelookMode == ClientConfig.FREELOOK_TOGGLE) {
+			lookKeyWasDown = physicallyHeld(config.freelookKey, down(config.freelookKey));
+		}
+	}
+
 	private boolean wantsFreelook(boolean available) {
 		// Keep sampling through menus, including Caps Lock while chat suppresses shortcuts.
 		boolean keyDown = simulatedLook || down(config.freelookKey);
@@ -255,6 +262,12 @@ public final class Features {
 		if (freelook) {
 			return freelookMode == ClientConfig.FREELOOK_TOGGLE ? CameraView.FREELOOK_TOGGLE : CameraView.FREELOOK;
 		}
+		// A hold inherited from Toggle shares its saved perspective with the emote
+		// until both end. A fresh default Front Hold still follows vanilla F5.
+		if (snapView == CameraView.SNAP_FRONT_DEFAULT
+				&& (cameraView == CameraView.FREELOOK_TOGGLE || cameraView == CameraView.SNAP_FRONT_HOLD)) {
+			return CameraView.SNAP_FRONT_HOLD;
+		}
 		if (snapView != null) {
 			return snapView;
 		}
@@ -295,7 +308,7 @@ public final class Features {
 				setFreelook(false);
 			}
 			wantsFreelook(false);
-			if (cameraView == CameraView.SNAP_FRONT_DEFAULT && snapView == CameraView.SNAP_FRONT_DEFAULT) {
+			if (snapView == CameraView.SNAP_FRONT_DEFAULT && frontSnaplook(cameraView)) {
 				return; // Front Hold at its defaults follows the gameplay tick's lifetime.
 			}
 			tickSnaplook(false);

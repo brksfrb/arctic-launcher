@@ -521,6 +521,13 @@ public final class ArcticClient {
 		}
 	}
 
+	/** Called after vanilla has installed or dismissed a screen. */
+	public static void screenChanged() {
+		if (features != null && platform.noScreen()) {
+			features.screenClosed();
+		}
+	}
+
 	/** Before vanilla has processed its perspective key. */
 	public static void beginCameraTick() {
 		if (features != null) {

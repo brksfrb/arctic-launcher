@@ -1,8 +1,7 @@
 package com.arcticlauncher.mod.mixin;
 
 //#if MC < 1.14
-import com.arcticlauncher.client.ArcticClient;
-import com.arcticlauncher.client.feature.Features;
+import com.arcticlauncher.mod.Compat;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.client.renderer.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -15,16 +14,14 @@ abstract class FreelookCamera13Mixin {
 			@At(value = "FIELD", target = "Lnet/minecraft/world/entity/Entity;xRot:F"),
 			@At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewYRot(F)F")})
 	private float arctic$lookYaw(float original) {
-		Features f = ArcticClient.features();
-		return f != null && f.freelook() ? f.lookYaw() : original;
+		return Compat.cameraYaw(original);
 	}
 
 	@ModifyExpressionValue(method = "method_19084", at = {
 			@At(value = "FIELD", target = "Lnet/minecraft/world/entity/Entity;yRotO:F"),
 			@At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;getViewXRot(F)F")})
 	private float arctic$lookPitch(float original) {
-		Features f = ArcticClient.features();
-		return f != null && f.freelook() ? f.lookPitch() : original;
+		return Compat.cameraPitch(original);
 	}
 }
 //#endif
