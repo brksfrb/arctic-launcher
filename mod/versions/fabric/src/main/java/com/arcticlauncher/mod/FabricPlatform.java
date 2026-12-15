@@ -1033,22 +1033,24 @@ final class FabricPlatform implements Platform {
 		if (mc.level != null) {
 			leaveWorld(mc);
 		} else {
-			//#if MC >= 1.14
-			net.minecraft.client.multiplayer.ClientPacketListener listener = mc.getConnection();
+			ClientPacketListener listener = mc.getConnection();
 			net.minecraft.client.server.IntegratedServer server = mc.getSingleplayerServer();
 			if (listener == null && server == null) {
 				return false;
 			}
-			// Leaving a level is what closes its connection and with that stops its server; without a level nothing does.
+			// There is no level to close its connection for us.
 			if (listener != null) {
 				listener.getConnection().disconnect(Compat.empty());
 			}
+			//#if MC < 26.1
+			// From 26.1 disconnect itself halts the server, even without a level.
 			if (server != null) {
+				//#if MC < 1.14
+				// 1.13.2's connect(null) only drops the reference.
+				server.close();
+				//#else
 				server.halt(false);
-			}
-			//#else
-			if (mc.getConnection() == null && mc.getSingleplayerServer() == null) {
-				return false;
+				//#endif
 			}
 			//#endif
 			disconnect(mc);

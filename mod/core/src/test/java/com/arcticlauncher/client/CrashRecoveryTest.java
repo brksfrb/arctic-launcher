@@ -69,7 +69,7 @@ class CrashRecoveryTest {
 
 	/** The game's window surface: taken at the start of a frame, given back only by presenting it. */
 	private static final class FakeSurface implements CrashRecovery.Surface {
-		boolean acquired, blitted, renderPassOpen;
+		boolean acquired, blitted, submitted, renderPassOpen;
 		int presented;
 
 		@Override public boolean acquired() {
@@ -83,12 +83,17 @@ class CrashRecoveryTest {
 			blitted = true;
 		}
 
-		@Override public void submit() {}
+		@Override public void submit() {
+			if (!blitted) throw new IllegalStateException("No surface copy to submit");
+			submitted = true;
+		}
 
 		@Override public void present() {
 			if (!acquired) throw new IllegalStateException("Cannot present to a surface if it isn't acquired");
 			if (!blitted) throw new IllegalStateException("Must blit to surface before presenting!");
+			if (!submitted) throw new IllegalStateException("Surface copy was never submitted");
 			acquired = false;
+			blitted = submitted = false;
 			presented++;
 		}
 
@@ -98,8 +103,8 @@ class CrashRecoveryTest {
 				return false;
 			}
 			acquired = true;
-			blitted = false;
 			blit();
+			submit();
 			present();
 			return true;
 		}
@@ -108,7 +113,7 @@ class CrashRecoveryTest {
 	private final class FakeGame implements CrashRecovery.Game {
 		final FakeSurface surface = new FakeSurface();
 		final List<String> calls = new ArrayList<String>();
-		boolean level, player, server;
+		boolean level, player;
 
 		@Override public String writeReport(Throwable error) {
 			calls.add("report");
@@ -123,10 +128,9 @@ class CrashRecoveryTest {
 		@Override public void leaveWorld() {
 			calls.add("leaveWorld");
 			// Leaving draws (the saving screen): only possible once the surface was given back.
-			assertTrue(!(level || server) || surface.renderFrame(), "leaving the world can draw its frames");
+			assertTrue(!level || surface.renderFrame(), "leaving the world can draw its frames");
 			level = false;
 			player = false;
-			server = false;
 		}
 
 		@Override public void quit() {}
@@ -222,9 +226,10 @@ class CrashRecoveryTest {
 		assertTrue(game.calls.contains("leaveWorld"));
 	}
 
-	@Test void aServerWithoutALevelYetIsStoppedToo() {
-		game.server = true;
+	@Test void recoveryAsksTheAdapterToLeaveEvenBeforeALevelExists() {
+		// The version-specific server lifetime is exercised against FabricPlatform in test_crash_recovery.py.
 		assertTrue(CrashRecovery.recover(new NullPointerException(), game));
-		assertFalse(game.server);
+		assertTrue(game.calls.contains("leaveWorld"));
+		assertTrue(opened instanceof CrashPage);
 	}
 }
