@@ -39,9 +39,14 @@ public final class Features {
 	private boolean zoomSmoothApplied;
 	private long lastFrame;
 
-	private enum CameraView { SNAP_FRONT_DEFAULT, SNAP_FRONT_HOLD, SNAP_FRONT_TOGGLE, SNAP_BACK, FREELOOK, EMOTE }
+	private enum CameraView { SNAP_FRONT_DEFAULT, SNAP_FRONT_HOLD, SNAP_FRONT_TOGGLE, SNAP_BACK, FREELOOK, FREELOOK_TOGGLE, EMOTE }
 
 	private boolean freelook;
+	private int freelookMode;
+	private boolean lookKeyWasDown;
+	private boolean lookWaitForRelease;
+	private Object lookPlayer;
+	private Object lookWorld;
 	private CameraView snapView;
 	private boolean snapKeyWasDown;
 	private boolean snapBackKeyWasDown;
@@ -80,6 +85,7 @@ public final class Features {
 		this.ownEmotePlaying = ownEmotePlaying;
 		this.factor = defaultFactor(config.zoomLevel);
 		this.shownFactor = factor;
+		this.freelookMode = config.freelookMode;
 		this.snapMode = config.snaplookMode;
 		this.snapSelectedView = config.snaplookView;
 		combat.onHit(() -> combatFx.hit(config, platform));
@@ -106,7 +112,8 @@ public final class Features {
 				platform.smoothCamera(true);
 			}
 		}
-		boolean wantLook = inGame && platform.freelookWorks() && config.freelookEnabled && (simulatedLook || down(config.freelookKey));
+		boolean lookSupported = platform.freelookWorks();
+		boolean wantLook = lookSupported && wantsFreelook(inGame && config.freelookEnabled);
 		if (wantLook && !ServerRules.allowed(ServerRules.FREELOOK, platform.server())) {
 			wantLook = false;
 			String server = platform.server();
@@ -121,7 +128,7 @@ public final class Features {
 		if (wantLook != freelook) {
 			setFreelook(wantLook);
 		}
-		tickSnaplook(inGame && platform.freelookWorks() && !freelook && config.snaplookEnabled);
+		tickSnaplook(inGame && lookSupported && !freelook && config.snaplookEnabled);
 		emoteView(screenOpen);
 		CameraView view = activeCameraView();
 		// Locked views start, update and end after vanilla handles F5 on both loaders.
@@ -181,12 +188,43 @@ public final class Features {
 		return key != null && !UNBOUND.equals(key) && platform.isKeyDown(key);
 	}
 
+	private boolean physicallyHeld(String key, boolean down) {
+		return down || (CapsLock.KEY.equals(key) && platform.physicalKeyDown(key));
+	}
+
+	/** The key that dismissed a screen may have gone down between gameplay polls. */
+	public void screenClosed() {
+		if (config.freelookMode == ClientConfig.FREELOOK_TOGGLE && platform.freelookWorks()) {
+			lookKeyWasDown = physicallyHeld(config.freelookKey, down(config.freelookKey));
+		}
+	}
+
+	private boolean wantsFreelook(boolean available) {
+		// Keep sampling through menus, including Caps Lock while chat suppresses shortcuts.
+		boolean keyDown = simulatedLook || down(config.freelookKey);
+		boolean held = physicallyHeld(config.freelookKey, keyDown);
+		boolean pressed = keyDown && !lookKeyWasDown;
+		if (freelookMode != config.freelookMode) {
+			freelookMode = config.freelookMode;
+			lookWaitForRelease = freelook || !available || lookKeyWasDown;
+		}
+		lookKeyWasDown = held;
+		lookWaitForRelease &= held;
+		if (!available || lookWaitForRelease) {
+			return false;
+		}
+		if (freelookMode != ClientConfig.FREELOOK_TOGGLE) {
+			return keyDown;
+		}
+		return !platform.dead() && (pressed ? !freelook : freelook);
+	}
+
 	private void tickSnaplook(boolean available) {
 		// Track physical keys while blocked so a press in a menu or during Freelook cannot toggle Snaplook later.
 		boolean mainDown = down(config.snaplookKey);
 		boolean backDown = down(config.snaplookBackKey);
-		boolean mainHeld = mainDown || (CapsLock.KEY.equals(config.snaplookKey) && platform.physicalKeyDown(config.snaplookKey));
-		boolean backHeld = backDown || (CapsLock.KEY.equals(config.snaplookBackKey) && platform.physicalKeyDown(config.snaplookBackKey));
+		boolean mainHeld = physicallyHeld(config.snaplookKey, mainDown);
+		boolean backHeld = physicallyHeld(config.snaplookBackKey, backDown);
 		boolean mainPressed = mainDown && !snapKeyWasDown;
 		boolean backPressed = backDown && !snapBackKeyWasDown;
 
@@ -223,7 +261,13 @@ public final class Features {
 
 	private CameraView activeCameraView() {
 		if (freelook) {
-			return CameraView.FREELOOK;
+			return freelookMode == ClientConfig.FREELOOK_TOGGLE ? CameraView.FREELOOK_TOGGLE : CameraView.FREELOOK;
+		}
+		// A hold inherited from Toggle shares its saved perspective with the emote
+		// until both end. A fresh default Front Hold still follows vanilla F5.
+		if (snapView == CameraView.SNAP_FRONT_DEFAULT
+				&& (cameraView == CameraView.FREELOOK_TOGGLE || cameraView == CameraView.SNAP_FRONT_HOLD)) {
+			return CameraView.SNAP_FRONT_HOLD;
 		}
 		if (snapView != null) {
 			return snapView;
@@ -232,7 +276,7 @@ public final class Features {
 	}
 
 	private static boolean locksPerspective(CameraView view) {
-		return view == CameraView.SNAP_BACK || view == CameraView.SNAP_FRONT_TOGGLE;
+		return view == CameraView.SNAP_BACK || view == CameraView.SNAP_FRONT_TOGGLE || view == CameraView.FREELOOK_TOGGLE;
 	}
 
 	private static boolean frontSnaplook(CameraView view) {
@@ -258,24 +302,43 @@ public final class Features {
 		perspectiveAtTickStart = platform.cameraPerspective();
 	}
 
-	/** Finalize locked views after vanilla input, or release Snaplook if gameplay ticks have stopped. */
+	/** Finalize locked views after vanilla input, even when gameplay ticks have stopped. */
 	public void finishCameraTick(boolean gameplay) {
 		if (!gameplay) {
-			if (cameraView == CameraView.SNAP_FRONT_DEFAULT && snapView == CameraView.SNAP_FRONT_DEFAULT) {
+			if (freelook && freelookMode == ClientConfig.FREELOOK_TOGGLE) {
+				setFreelook(false);
+			}
+			if (platform.freelookWorks()) {
+				wantsFreelook(false);
+			}
+			if (snapView == CameraView.SNAP_FRONT_DEFAULT && frontSnaplook(cameraView)) {
 				return; // Front Hold at its defaults follows the gameplay tick's lifetime.
 			}
 			tickSnaplook(false);
-			if (frontSnaplook(cameraView) || cameraView == CameraView.SNAP_BACK) {
+			if (frontSnaplook(cameraView) || cameraView == CameraView.SNAP_BACK || cameraView == CameraView.FREELOOK_TOGGLE) {
 				// No gameplay tick is running to update the cached emote state.
 				emoteView = false;
 				updateCamera(null);
 			}
 		} else {
+			// Fabric handles F5 and opens screens after tick(), Legacy before it. A controller
+			// perspective tap also changes the vanilla view without a physical F5 press.
+			if (freelook && freelookMode == ClientConfig.FREELOOK_TOGGLE && freelookInterrupted()) {
+				setFreelook(false);
+				updateCamera(null);
+				return;
+			}
 			CameraView view = activeCameraView();
 			if (locksPerspective(cameraView) || locksPerspective(view)) {
 				updateCamera(view);
 			}
 		}
+	}
+
+	private boolean freelookInterrupted() {
+		return !platform.noScreen() || platform.dead() || !config.freelookEnabled
+				|| platform.cameraPlayer() != lookPlayer || platform.cameraWorld() != lookWorld
+				|| (cameraView == CameraView.FREELOOK_TOGGLE && platform.cameraPerspective() != 1);
 	}
 
 	/**
@@ -297,19 +360,20 @@ public final class Features {
 	}
 
 	private void setFreelook(boolean on) {
-		double[] p = platform.position();
-		if (on && p == null) {
-			return;
-		}
-		if (on && emoteView) {
+		if (on) {
+			double[] p = platform.position();
+			if (p == null) {
+				return;
+			}
 			// Freelook takes the camera over; the emote's view ends here.
 			emoteView = false;
-		}
-		freelook = on;
-		if (on) {
 			lookYaw = (float) p[3];
 			lookPitch = (float) p[4];
 		}
+		freelook = on;
+		boolean toggled = on && freelookMode == ClientConfig.FREELOOK_TOGGLE;
+		lookPlayer = toggled ? platform.cameraPlayer() : null;
+		lookWorld = toggled ? platform.cameraWorld() : null;
 	}
 
 	/** For the self-test: act as if the Zoom/Freelook keys were held. */

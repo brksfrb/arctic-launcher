@@ -406,6 +406,16 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public Object cameraPlayer() {
+		return mc().player;
+	}
+
+	@Override
+	public Object cameraWorld() {
+		return mc().level;
+	}
+
+	@Override
 	public int cameraPerspective() {
 		return Compat.camera();
 	}

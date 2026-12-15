@@ -42,6 +42,7 @@ abstract class MinecraftClientMixin {
 	@Inject(method = "setScreen", at = @At("RETURN"))
 	private void arctic$inputContext(CallbackInfo ci) {
 		LegacyCapsLock.refresh();
+		ArcticClient.screenChanged();
 	}
 
 	//#if MC < 1.9

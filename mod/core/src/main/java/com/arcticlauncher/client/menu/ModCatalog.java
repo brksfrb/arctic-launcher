@@ -397,12 +397,15 @@ final class ModCatalog {
 				.toggle(() -> c.playerMenu, on -> c.playerMenu = on)
 				.settings(PlayerMenuForm::build));
 		if (p.freelookWorks()) {
-			out.add(new Mod("freelook", Lang.t("mods.freelook"), Lang.t("mods.hold_a_key_to_look_around_without_turning"), "freelook", Category.GAMEPLAY, "perspective 360")
+			out.add(new Mod("freelook", Lang.t("mods.freelook"), Lang.t("mods.freelook_description"), "freelook", Category.GAMEPLAY, "perspective 360 hold toggle")
 					.toggle(() -> c.freelookEnabled, on -> c.freelookEnabled = on)
 					.inlineSettings()
 					.settings((host, f) -> {
+						f.choice(Lang.t("mods.mode"), Lang.all("mods.snaplook_hold", "mods.snaplook_toggle"),
+								() -> c.freelookMode, i -> c.freelookMode = i);
+						f.note(Lang.t("mods.snaplook_mode_hint"));
 						f.section(Lang.t("mods.key"));
-						f.key(Lang.t("mods.freelook_key"), Lang.t("mods.hold_it_to_look_around"), Form.key(() -> c.freelookKey, k -> c.freelookKey = k));
+						f.key(Lang.t("mods.freelook_key"), Lang.t("mods.freelook_key_hint"), Form.key(() -> c.freelookKey, k -> c.freelookKey = k));
 						f.section(Lang.t("mods.mouse"));
 						f.toggle(Lang.t("mods.invert_vertical"), Lang.t("mods.invert_vertical_hint"), () -> c.freelookInvertVertical, on -> c.freelookInvertVertical = on);
 						f.toggle(Lang.t("mods.invert_horizontal"), Lang.t("mods.invert_horizontal_hint"), () -> c.freelookInvertHorizontal, on -> c.freelookInvertHorizontal = on);
@@ -1083,13 +1086,14 @@ final class ModCatalog {
 				"unicode emoji symbols heart star shortcode")
 				.toggle(() -> c.chatEmoji, on -> c.chatEmoji = on)
 				.page(EmojiTab::new));
-		out.add(new Mod("messages", Lang.t("mods.quick_messages"), Lang.t("mods.keys_that_send_a_line_or_a_command"), "messages", Category.CHAT, "macro bind") // i18n-ignore
+		out.add(new Mod("messages", Lang.t("mods.quick_messages"), Lang.t("mods.keys_that_send_a_line_or_a_command"), "messages", Category.CHAT,
+				"macro bind auto text autotext hotkey keybind key chat message command send spam gg quick messages") // i18n-ignore
 				.settings(ChatForms::quickMessages));
 		out.add(new Mod("quickplay", Lang.t("mods.quickplay"), Lang.t("mods.join_a_minigame_with_a_click_bed_wars"), "quickplay", Category.CHAT,
 				"minigame play lobby bedwars skywars duels hypixel queue")
 				.settings(QuickplayForm::build));
 		out.add(new Mod("autotext", Lang.t("mods.auto_text"), Lang.t("mods.answer_a_chat_line_by_itself_when_it_says_x"), "autotext", Category.CHAT,
-				"auto reply answer trigger macro respond")
+				"auto text auto reply respond answer trigger macro")
 				.toggle(() -> c.autoReply, on -> c.autoReply = on)
 				.settings(ChatForms::autoText));
 		out.add(new Mod("autogg", Lang.t("mods.auto_gg"), Lang.t("mods.say_gg_when_a_minigame_ends"), "autogg", Category.CHAT, "good game hypixel")

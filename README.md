@@ -68,7 +68,7 @@ The Mods screen on current versions lists **129 built-in mods, including 53 HUD 
 
 **Visual (23).** Fullbright, Crosshair (shape, size, color, or your own picture), Time Changer, Clear Weather, Low Fire, Motion Blur, Item Physics, Block Outline, Glint Colorizer, Shiny Pots, 2D Items, Dynamic FOV, Fog, Mob Size, Hide Titles, Damage Tint, Scoreboard, Dynamic FPS, No Hurt Shake, Debug Screen (colored F3), Particle Control, Held Item, Packs & Shaders (resource packs and shaders from Modrinth, including from the in-game menu).
 
-**Chat (7).** Chat (timestamps, stacked lines, mentions, `{x}` `{y}` `{z}` placeholders, mute), Chat History (search, filters, a second chat, longer scrollback), Emoji and Symbols, Quick Messages, Auto Text, Auto GG, Streamer Mode.
+**Chat (7).** Chat (timestamps, stacked lines, mentions, `{x}` `{y}` `{z}` placeholders, mute), Chat History (search, filters, a second chat, longer scrollback), Emoji and Symbols, Auto Text (send a message or command with a hotkey), Auto Respond (reply to chat triggers), Auto GG, Streamer Mode.
 
 **Tools (7).** Waypoints, Screenshots (copy to the clipboard), Replays, Death Position, Confirm Leaving, Auto Reconnect, Quickplay (Hypixel `/play` groups: Bed Wars, SkyWars, Duels, Murder Mystery, TNT Games, Build Battle, Blitz SG, Mega Walls, Arcade, SkyBlock; other servers ignore commands they do not know).
 

@@ -12,7 +12,7 @@ import com.arcticlauncher.client.ui.Label;
 import com.arcticlauncher.client.ui.TextField;
 
 import com.arcticlauncher.client.Lang;
-/** Settings forms for the chat mods: quick messages, Auto GG, streamer mode. */
+/** Settings forms for the chat mods: Auto Text, Auto Respond, Auto GG, Streamer Mode. */
 final class ChatForms {
 	private static final int FIELD_H = 18;
 	private static final int GAP = 4;

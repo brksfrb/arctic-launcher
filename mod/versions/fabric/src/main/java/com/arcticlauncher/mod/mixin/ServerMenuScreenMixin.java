@@ -1,5 +1,6 @@
 package com.arcticlauncher.mod.mixin;
 
+import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.mod.CapsLockInput;
 import com.arcticlauncher.mod.ServerMenus;
 import net.minecraft.client.gui.screens.Screen;
@@ -28,5 +29,6 @@ abstract class ServerMenuScreenMixin {
 	@Inject(method = "setScreen", at = @At("RETURN"))
 	private void arctic$inputContext(CallbackInfo ci) {
 		CapsLockInput.refresh();
+		ArcticClient.screenChanged();
 	}
 }
