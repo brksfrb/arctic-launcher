@@ -44,6 +44,73 @@ fn xlog_path(path: &str) -> Option<String> {
     Some(path)
 }
 
+/// Whether `arg` reaches the JVM as written. `java.exe` (17 and 21 too) takes its command line
+/// in the system code page, so on Windows a character outside that page arrives as `?` or as a
+/// look-alike letter: another path, which for an `-Xlog` file means a JVM that does not start.
+/// Elsewhere arguments are passed as they are.
+fn code_page_keeps(arg: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Globalization::{
+            CP_ACP, CP_UTF8, GetACP, WC_NO_BEST_FIT_CHARS, WideCharToMultiByte,
+        };
+        if arg.is_ascii() {
+            return true;
+        }
+        let wide: Vec<u16> = arg.encode_utf16().collect();
+        let Ok(len) = i32::try_from(wide.len()) else {
+            return false;
+        };
+        let mut replaced = 0;
+        // SAFETY: plain Win32 calls; `wide` outlives them, no output buffer is given (size 0),
+        // and `replaced` is a valid BOOL to write to.
+        unsafe {
+            // A UTF-8 system code page holds everything (and takes no "replaced" pointer).
+            if GetACP() == CP_UTF8 {
+                return true;
+            }
+            // No best fit: "Ā" turned into "A" is as wrong a path as "?".
+            let size = WideCharToMultiByte(
+                CP_ACP,
+                WC_NO_BEST_FIT_CHARS,
+                wide.as_ptr(),
+                len,
+                std::ptr::null_mut(),
+                0,
+                std::ptr::null(),
+                &mut replaced,
+            );
+            size > 0 && replaced == 0
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = arg;
+        true
+    }
+}
+
+/// `file` as the value of an `-Xlog` `file="..."` that the JVM is sure to read as that file, for
+/// a JVM started in `cwd`. The full path when the command line keeps it. Otherwise the path
+/// relative to `cwd`: a folder outside the code page (an instance or a Windows user named in
+/// another script) is then never spelled out, and `logs/jvm-gc.log` is plain ASCII. `None` when
+/// neither form is safe; the caller leaves the option out.
+pub(super) fn xlog_file_arg(file: &Path, cwd: &Path) -> Option<String> {
+    xlog_file_arg_with(file, cwd, code_page_keeps)
+}
+
+fn xlog_file_arg_with(file: &Path, cwd: &Path, keeps: impl Fn(&str) -> bool) -> Option<String> {
+    let full = xlog_path(&file.display().to_string())?;
+    if keeps(&full) {
+        return Some(full);
+    }
+    let relative = file.strip_prefix(cwd).ok()?;
+    if relative.as_os_str().is_empty() || !relative.is_relative() {
+        return None;
+    }
+    xlog_path(&relative.display().to_string()).filter(|relative| keeps(relative))
+}
+
 /// Whether the JVM will be able to open `file` as its `-Xlog` output. Java 9+ refuses to start
 /// when it cannot: something that is not a file sits at that path, the file cannot be written,
 /// or the folder does not accept a new file. (A log it cannot rotate is only a warning.)
@@ -80,11 +147,27 @@ fn folder_accepts_new_files(dir: &Path) -> bool {
     made
 }
 
-/// JVM flags that write a small rotating safepoint/GC log to `logs_dir`. Empty when the Java
-/// version is unknown (a custom Java), when the player configured their own logging, when the
-/// folder cannot be created, or (Java 9+) when the JVM could not open the log file: a logging
-/// flag must never be the reason the game does not start.
-pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> Vec<String> {
+/// JVM flags that write a small rotating safepoint/GC log to `logs_dir`, for a game started in
+/// `cwd`. Empty when the Java version is unknown (a custom Java), when the player configured
+/// their own logging, when the folder cannot be created, or (Java 9+) when the JVM could not
+/// open the log file or be told where it is: a logging flag must never be the reason the game
+/// does not start.
+pub fn flags(
+    java_major: Option<u32>,
+    cwd: &Path,
+    logs_dir: &Path,
+    user_args: &[String],
+) -> Vec<String> {
+    flags_with(java_major, cwd, logs_dir, user_args, code_page_keeps)
+}
+
+fn flags_with(
+    java_major: Option<u32>,
+    cwd: &Path,
+    logs_dir: &Path,
+    user_args: &[String],
+    keeps: impl Fn(&str) -> bool,
+) -> Vec<String> {
     let Some(major) = java_major else {
         return Vec::new();
     };
@@ -92,9 +175,8 @@ pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> 
         return Vec::new();
     }
     let path = logs_dir.join(LOG_NAME);
-    let file = path.display().to_string();
     if major >= 9 {
-        let Some(file) = xlog_path(&file) else {
+        let Some(file) = xlog_file_arg_with(&path, cwd, keeps) else {
             return Vec::new();
         };
         if !xlog_file_usable(&path) {
@@ -103,14 +185,17 @@ pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> 
         // Unified logging: pauses at info level only, three 5 MB files.
         // The file name is quoted: unquoted, the JVM splits `C:/Users/...` at the drive colon,
         // reads the rest of the path as decorators and refuses to start (crash #1027).
+        // It is relative to the game folder when the full path would not survive the command
+        // line (see `xlog_file_arg`).
         vec![format!(
             "-Xlog:safepoint*=info,gc*=info:file=\"{file}\":time,uptime,level,tags:filecount=3,filesize=5m"
         )]
     } else {
         // Java 8 has no safepoint log of its own; "application threads were stopped" covers it.
         // PrintSafepointStatistics is left out: it writes to stdout and slows every safepoint.
+        // Java 8 only warns about a log it cannot open, so the full path is always given.
         vec![
-            format!("-Xloggc:{file}"),
+            format!("-Xloggc:{}", path.display()),
             "-XX:+PrintGCDetails".into(),
             "-XX:+PrintGCDateStamps".into(),
             "-XX:+PrintGCApplicationStoppedTime".into(),
@@ -163,7 +248,7 @@ mod tests {
     fn java_9_plus_uses_one_rotating_unified_log() {
         let tmp = dir();
         for major in [9, 17, 21, 25] {
-            let args = flags(Some(major), tmp.path(), &[]);
+            let args = flags(Some(major), Path::new("/nowhere"), tmp.path(), &[]);
             assert_eq!(args.len(), 1);
             // Quoted, so a Windows drive colon is not read as an option separator (#1027).
             assert!(args[0].starts_with("-Xlog:safepoint*=info,gc*=info:file=\""));
@@ -176,7 +261,7 @@ mod tests {
     #[test]
     fn java_8_uses_rotating_gc_log_flags() {
         let tmp = dir();
-        let args = flags(Some(8), tmp.path(), &[]);
+        let args = flags(Some(8), Path::new("/nowhere"), tmp.path(), &[]);
         assert!(args[0].starts_with("-Xloggc:") && args[0].contains(LOG_NAME));
         for want in [
             "-XX:+PrintGCDetails",
@@ -226,7 +311,7 @@ mod tests {
     fn a_non_ascii_game_folder_still_gets_the_quoted_log_flag() {
         let tmp = dir();
         let logs = tmp.path().join("Üñï Çødé 目录").join("logs");
-        let args = flags(Some(21), &logs, &[]);
+        let args = flags(Some(21), Path::new("/nowhere"), &logs, &[]);
         assert_eq!(args.len(), 1, "{args:?}");
         assert!(
             args[0].contains("/Üñï Çødé 目录/logs/jvm-gc.log\":time"),
@@ -235,39 +320,177 @@ mod tests {
         );
     }
 
-    /// The real JVM takes the quoted flag for a folder with spaces and non-ASCII letters,
-    /// starts, and writes the log there. Skipped when no `java` (9+) is installed.
+    /// Stands in for a Western system code page: ASCII and Latin-1 letters only.
+    fn western(arg: &str) -> bool {
+        arg.chars().all(|c| (c as u32) < 0x100)
+    }
+
+    fn xlog_file(flag: &str) -> &str {
+        let from = flag.find("file=\"").expect("quoted file") + 6;
+        &flag[from..from + flag[from..].find('"').expect("closing quote")]
+    }
+
+    /// `java.exe` gets its arguments in the system code page: a game folder with letters outside
+    /// it would reach the JVM as another path, and the JVM does not start without its log file.
+    /// The log is then named relative to the game folder, which the JVM is started in.
     #[test]
-    fn a_real_jvm_starts_with_the_flag_for_a_non_ascii_folder() {
-        let version = std::process::Command::new("java").arg("-version").output();
-        let Ok(version) = version else { return };
-        let banner = String::from_utf8_lossy(&version.stderr).into_owned();
-        if !version.status.success() || banner.contains("version \"1.") {
-            return;
-        }
+    fn a_folder_outside_the_code_page_gets_a_log_path_relative_to_the_game_folder() {
         let tmp = dir();
-        // java.exe takes its command line in the system code page, so on Windows the folder
-        // keeps to letters of the usual Western one; elsewhere anything goes.
-        let folder = if cfg!(windows) {
-            "Üñï Çødé"
-        } else {
-            "Üñï Çødé 目录"
-        };
-        let logs = tmp.path().join(folder).join("logs");
-        let args = flags(Some(17), &logs, &[]);
-        assert_eq!(args.len(), 1);
-        let run = std::process::Command::new("java")
-            .args(&args)
-            .arg("-version")
-            .output()
-            .unwrap();
-        assert!(
-            run.status.success(),
-            "{}{}",
-            String::from_utf8_lossy(&run.stdout),
-            String::from_utf8_lossy(&run.stderr)
+        let game = tmp.path().join("Игры 目录").join("minecraft");
+        let logs = game.join("logs");
+        let args = flags_with(Some(21), &game, &logs, &[], western);
+        assert_eq!(
+            args,
+            [
+                "-Xlog:safepoint*=info,gc*=info:file=\"logs/jvm-gc.log\":time,uptime,level,tags:filecount=3,filesize=5m"
+            ]
         );
-        assert!(logs.join(LOG_NAME).is_file());
+        assert!(logs.is_dir());
+        // Java 8 only warns about a log it cannot open and keeps its flags.
+        assert_eq!(flags_with(Some(8), &game, &logs, &[], western).len(), 7);
+    }
+
+    /// GC logging is not lost for a non-ASCII folder the code page does hold: full path as before.
+    #[test]
+    fn a_non_ascii_folder_inside_the_code_page_keeps_the_full_log_path() {
+        let tmp = dir();
+        let game = tmp.path().join("Üñï Çødé");
+        let logs = game.join("logs");
+        let args = flags_with(Some(17), &game, &logs, &[], western);
+        assert_eq!(args.len(), 1, "{args:?}");
+        let file = xlog_file(&args[0]);
+        assert!(file.ends_with("/Üñï Çødé/logs/jvm-gc.log"), "{file}");
+        assert!(Path::new(file).is_absolute() || file.as_bytes()[1] == b':');
+    }
+
+    /// When the log is not under the folder the game starts in and its path would not survive,
+    /// only the GC log option is left out; nothing that could stop the JVM is passed.
+    #[test]
+    fn a_log_that_cannot_be_named_safely_is_left_out() {
+        let tmp = dir();
+        let logs = tmp.path().join("目录").join("logs");
+        let elsewhere = tmp.path().join("elsewhere");
+        assert!(flags_with(Some(21), &elsewhere, &logs, &[], western).is_empty());
+        // The relative part must survive too.
+        let game = tmp.path().join("game");
+        let odd = game.join("журнал");
+        assert!(flags_with(Some(21), &game, &odd, &[], western).is_empty());
+        assert_eq!(
+            xlog_file_arg_with(&game.join("logs").join("x.log"), &game, |_| false),
+            None
+        );
+        assert_eq!(
+            xlog_file_arg_with(&game, &game, western),
+            xlog_path(&game.display().to_string())
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_code_page_check_asks_windows() {
+        use windows_sys::Win32::Globalization::{CP_UTF8, GetACP};
+        assert!(code_page_keeps(
+            r"C:\Users\Test User\arctic\logs\jvm-gc.log"
+        ));
+        // No code page but UTF-8 holds Cyrillic, Thai, Hebrew and Chinese together.
+        // SAFETY: no arguments, no state.
+        let utf8 = unsafe { GetACP() } == CP_UTF8;
+        assert_eq!(code_page_keeps("C:/Жก א目/logs/jvm-gc.log"), utf8);
+    }
+
+    /// Every Java 9+ this machine offers: the one on PATH and the ones CI images announce.
+    fn installed_javas() -> Vec<std::path::PathBuf> {
+        let mut javas = vec![std::path::PathBuf::from("java")];
+        for (name, home) in std::env::vars_os() {
+            let name = name.to_string_lossy().into_owned();
+            if name == "JAVA_HOME" || (name.starts_with("JAVA_HOME_") && name.ends_with("_X64")) {
+                javas.push(Path::new(&home).join("bin").join("java"));
+            }
+        }
+        javas.retain(|java| {
+            std::process::Command::new(java)
+                .arg("-version")
+                .output()
+                .is_ok_and(|out| {
+                    out.status.success()
+                        && !String::from_utf8_lossy(&out.stderr).contains("version \"1.")
+                })
+        });
+        javas
+    }
+
+    /// Real JVMs start with the generated flag from a game folder with spaces and letters of
+    /// several scripts, and write the log there. On Windows the folder is outside every system
+    /// code page but UTF-8, which is the case that used to stop the launch; elsewhere the
+    /// relative form is forced, so the same flag is run. Skipped where no Java 9+ is installed,
+    /// except on GitHub's Windows runners, which always have one.
+    #[test]
+    fn real_jvms_start_from_a_folder_no_code_page_holds() {
+        let javas = installed_javas();
+        if cfg!(windows) && std::env::var_os("GITHUB_ACTIONS").is_some() {
+            assert!(!javas.is_empty(), "no Java 9+ on a GitHub Windows runner");
+        }
+        for java in javas {
+            let tmp = dir();
+            let game = tmp.path().join("Üñï Жก א目录");
+            let logs = game.join("logs");
+            let args = if cfg!(windows) {
+                flags(Some(17), &game, &logs, &[])
+            } else {
+                flags_with(Some(17), &game, &logs, &[], str::is_ascii)
+            };
+            assert_eq!(args.len(), 1, "{args:?}");
+            if !code_page_keeps(&game.display().to_string()) || !cfg!(windows) {
+                assert_eq!(xlog_file(&args[0]), "logs/jvm-gc.log");
+            }
+            let run = std::process::Command::new(&java)
+                .args(&args)
+                .arg("-version")
+                .current_dir(&game)
+                .output()
+                .unwrap();
+            assert!(
+                run.status.success(),
+                "{}: {}{}",
+                java.display(),
+                String::from_utf8_lossy(&run.stdout),
+                String::from_utf8_lossy(&run.stderr)
+            );
+            assert!(logs.join(LOG_NAME).is_file(), "{}", java.display());
+        }
+    }
+
+    /// The full-path form with a real JVM, for a folder with spaces and non-ASCII letters that
+    /// a Western code page holds (and any letters where arguments are not converted).
+    #[test]
+    fn real_jvms_start_with_the_full_path_of_a_non_ascii_folder() {
+        for java in installed_javas() {
+            let tmp = dir();
+            let folder = if cfg!(windows) {
+                "Üñï Çødé"
+            } else {
+                "Üñï Çødé 目录"
+            };
+            let game = tmp.path().join(folder);
+            let logs = game.join("logs");
+            let args = flags(Some(17), &game, &logs, &[]);
+            assert_eq!(args.len(), 1);
+            // Started somewhere else, so only the full path can find the log.
+            let run = std::process::Command::new(&java)
+                .args(&args)
+                .arg("-version")
+                .current_dir(tmp.path())
+                .output()
+                .unwrap();
+            assert!(
+                run.status.success(),
+                "{}: {}{}",
+                java.display(),
+                String::from_utf8_lossy(&run.stdout),
+                String::from_utf8_lossy(&run.stderr)
+            );
+            assert!(logs.join(LOG_NAME).is_file(), "{}", java.display());
+        }
     }
 
     #[test]
@@ -275,19 +498,25 @@ mod tests {
         let tmp = dir();
         // Something that is not a file sits where the log goes.
         std::fs::create_dir(tmp.path().join(LOG_NAME)).unwrap();
-        assert!(flags(Some(17), tmp.path(), &[]).is_empty());
+        assert!(flags(Some(17), Path::new("/nowhere"), tmp.path(), &[]).is_empty());
         // Java 8 only warns about a log it cannot open, so it keeps its flags.
-        assert!(!flags(Some(8), tmp.path(), &[]).is_empty());
+        assert!(!flags(Some(8), Path::new("/nowhere"), tmp.path(), &[]).is_empty());
     }
 
     #[test]
     fn the_usable_check_leaves_the_folder_as_it_found_it() {
         let tmp = dir();
         let log = tmp.path().join(LOG_NAME);
-        assert_eq!(flags(Some(21), tmp.path(), &[]).len(), 1);
+        assert_eq!(
+            flags(Some(21), Path::new("/nowhere"), tmp.path(), &[]).len(),
+            1
+        );
         assert!(!log.exists(), "no empty file for the JVM to rotate");
         std::fs::write(&log, "old run\n").unwrap();
-        assert_eq!(flags(Some(21), tmp.path(), &[]).len(), 1);
+        assert_eq!(
+            flags(Some(21), Path::new("/nowhere"), tmp.path(), &[]).len(),
+            1
+        );
         assert_eq!(std::fs::read_to_string(&log).unwrap(), "old run\n");
         let names: Vec<_> = std::fs::read_dir(tmp.path())
             .unwrap()
@@ -305,7 +534,10 @@ mod tests {
         let probe = tmp.path().join(format!("{LOG_NAME}.probe"));
         std::fs::write(&log, "old run\n").unwrap();
         std::fs::write(&probe, "somebody's file\n").unwrap();
-        assert_eq!(flags(Some(21), tmp.path(), &[]).len(), 1);
+        assert_eq!(
+            flags(Some(21), Path::new("/nowhere"), tmp.path(), &[]).len(),
+            1
+        );
         assert_eq!(
             std::fs::read_to_string(&probe).unwrap(),
             "somebody's file\n"
@@ -333,12 +565,12 @@ mod tests {
             return;
         }
         // No log yet and none can be made: Java 9+ would not start.
-        assert!(flags(Some(21), &logs, &[]).is_empty());
+        assert!(flags(Some(21), Path::new("/nowhere"), &logs, &[]).is_empty());
         read_only(false);
         std::fs::write(logs.join(LOG_NAME), "old run\n").unwrap();
         read_only(true);
         // An existing writable log is appended to even when it cannot be rotated.
-        assert_eq!(flags(Some(21), &logs, &[]).len(), 1);
+        assert_eq!(flags(Some(21), Path::new("/nowhere"), &logs, &[]).len(), 1);
         read_only(false);
         let names: Vec<_> = std::fs::read_dir(&logs)
             .unwrap()
@@ -353,7 +585,7 @@ mod tests {
 
     #[test]
     fn unknown_java_gets_no_flags() {
-        assert!(flags(None, dir().path(), &[]).is_empty());
+        assert!(flags(None, Path::new("/nowhere"), dir().path(), &[]).is_empty());
     }
 
     #[test]
@@ -372,13 +604,19 @@ mod tests {
         ] {
             for major in [8, 17] {
                 assert!(
-                    flags(Some(major), tmp.path(), &[own.to_owned()]).is_empty(),
+                    flags(
+                        Some(major),
+                        Path::new("/nowhere"),
+                        tmp.path(),
+                        &[own.to_owned()]
+                    )
+                    .is_empty(),
                     "{own} on Java {major}"
                 );
             }
         }
         let unrelated = ["-XX:+UseG1GC".to_owned(), "-Xmx4G".to_owned()];
-        assert!(!flags(Some(17), tmp.path(), &unrelated).is_empty());
+        assert!(!flags(Some(17), Path::new("/nowhere"), tmp.path(), &unrelated).is_empty());
     }
 
     #[test]

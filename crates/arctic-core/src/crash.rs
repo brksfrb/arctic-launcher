@@ -156,16 +156,20 @@ fn vulkanmod_present(text: &str) -> bool {
         // "vulkanmod 0.6.8", "- vulkanmod 0.6.8", "vulkanmod: VulkanMod 0.6.8", "VulkanMod-0.6.8.jar"
         Regex::new(r"(?i)^[\s|+\\-]*vulkanmod(?:: VulkanMod)?[ _@-]+v?\d").unwrap()
     });
+    // Its code running, as a stack frame. Any other line that names a `net.vulkanmod.` class
+    // is somebody talking about VulkanMod: a missing-class error, a class probe, or another
+    // mod's optional "@Mixin target net.vulkanmod.X was not found" warning.
+    static FRAME: OnceLock<Regex> = OnceLock::new();
+    let frame = FRAME.get_or_init(|| {
+        Regex::new(r"(?:^|\s)at (?:[^\s()]*/)?net\.vulkanmod\.[\w.$]+\([^()]*\)").unwrap()
+    });
     text.lines().any(|line| {
         if line.contains("──── Arctic:") {
             return false;
         }
         line.contains("-- VulkanMod Device Report --")
             || listed.is_match(line)
-            || (line.contains("net.vulkanmod.")
-                && !line.contains("ClassNotFoundException")
-                && !line.contains("NoClassDefFoundError")
-                && !class_loading_warning(line))
+            || frame.is_match(line)
     })
 }
 
@@ -2504,19 +2508,28 @@ fn launchwrapper_java_mismatch(text: &str) -> Option<(Diagnosis, String)> {
     ))
 }
 
+/// A zip that is damaged on disk, in every wording the JDK uses: `ZipFile$Source` says "zip END
+/// header not found" and "invalid CEN header (...)", a read of an entry says "ZipFile invalid LOC
+/// header (bad signature)", the stream reader plain "invalid LOC header". The named-jar check
+/// and the guess about the game's own files must agree on these: a wording only the guess knew
+/// turned a damaged mod jar the log names into a repair of the game.
+fn broken_zip() -> &'static Regex {
+    static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
+    BROKEN_ZIP.get_or_init(|| {
+        Regex::new(
+            r"(?i)\bZipException:[ \t]+(?:ZipFile[ \t]+)?(?:zip END header not found|invalid LOC header|invalid CEN header|zip file is empty)",
+        )
+        .unwrap()
+    })
+}
+
 fn damaged_jar_diagnosis(text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis, String)> {
     static READING_JAR: OnceLock<Regex> = OnceLock::new();
-    static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
     let reading_jar = READING_JAR.get_or_init(|| {
         Regex::new(r#"(?i)\berror reading[ \t]+["']?(.+?\.jar)(?:["']?[ \t]*$|["']?[:!)])"#)
             .unwrap()
     });
-    let broken_zip = BROKEN_ZIP.get_or_init(|| {
-        Regex::new(
-            r"(?i)\bZipException:[ \t]+(?:zip END header not found|invalid LOC header|zip file is empty)\b",
-        )
-        .unwrap()
-    });
+    let broken_zip = broken_zip();
     let mut suspect = None;
     for line in text.lines().map(str::trim_start) {
         let broken = broken_zip.is_match(line);
@@ -2561,7 +2574,6 @@ fn damaged_jar_diagnosis(text: &str, mods_dir: Option<&Path>) -> Option<(Diagnos
 fn damaged_game_jar_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     static REMAPPING: OnceLock<Regex> = OnceLock::new();
     static LIBRARY_CLASS: OnceLock<Regex> = OnceLock::new();
-    static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
     let remapping = REMAPPING.get_or_init(|| {
         Regex::new(r"(?i)error remapping game jars \[[^\]\r\n]*[/\\]versions[/\\][^\]\r\n]*\]")
             .unwrap()
@@ -2572,12 +2584,7 @@ fn damaged_game_jar_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         )
         .unwrap()
     });
-    let broken_zip = BROKEN_ZIP.get_or_init(|| {
-        Regex::new(
-            r"(?i)\bZipException:[ \t]+(?:ZipFile[ \t]+)?(?:zip END header not found|invalid LOC header|invalid CEN header|zip file is empty)",
-        )
-        .unwrap()
-    });
+    let broken_zip = broken_zip();
     let line_of = |at: usize| {
         let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
         head_of(text[start..].lines().next().unwrap_or(""), 2048).to_owned()
@@ -2848,7 +2855,34 @@ fn mod_for_package<'a>(segment: &str, ids: &'a [String]) -> Option<&'a str> {
     let segment = plain(segment);
     ids.iter()
         .map(String::as_str)
-        .find(|id| plain(id) == segment)
+        .find(|id| !built_in_mod_id(id) && plain(id) == segment)
+}
+
+/// Entries every mod list carries that are not mods a player installed or can remove: the game,
+/// Java and the loaders themselves. `x.compat.minecraft.` or `x.compat.forge.` is a mod's code
+/// for the game or the loader, never a conflict between two mods.
+fn built_in_mod_id(id: &str) -> bool {
+    matches!(
+        id.replace('-', "_").to_ascii_lowercase().as_str(),
+        "minecraft"
+            | "java"
+            | "vanilla"
+            | "mcp"
+            | "fml"
+            | "forge"
+            | "neoforge"
+            | "lowcodefml"
+            | "javafml"
+            | "fabricloader"
+            | "fabric_loader"
+            | "quilt_loader"
+            | "quilt_base"
+            | "mixinextras"
+            | "mixin"
+            | "mixins"
+            | "common"
+            | "client"
+    )
 }
 
 /// A crash inside one mod's compatibility code for another mod (`<mod>.compat.<other>.`), e.g.
@@ -2861,7 +2895,9 @@ fn compat_conflict_diagnosis(
 ) -> Option<(Diagnosis, String)> {
     static FRAME: OnceLock<Regex> = OnceLock::new();
     let frame = FRAME.get_or_init(|| {
-        Regex::new(r"(?m)^.*\bat (?:[\w.]+//)?(?:[a-z_][\w$]*\.)*?([a-z_][\w$]*)\.compat\.([a-z_][\w$]*)\.[\w$.]+\([^)\r\n]*\)").unwrap()
+        // The frame may carry a loader/module prefix: "knot//", "app//",
+        // "TRANSFORMER/shouldersurfing@4.1.0/" (Forge and NeoForge).
+        Regex::new(r"(?m)^.*\bat (?:[^\s()]*/)?(?:[a-z_][\w$]*\.)*?([a-z_][\w$]*)\.compat\.([a-z_][\w$]*)\.[\w$.]+\([^)\r\n]*\)").unwrap()
     });
     let mut ids = None;
     for c in frame.captures_iter(text) {
@@ -2908,7 +2944,9 @@ fn missing_classes(text: &str) -> impl Iterator<Item = String> + '_ {
     static MISSING: OnceLock<Regex> = OnceLock::new();
     MISSING
         .get_or_init(|| {
-            Regex::new(r"(?:NoClassDefFoundError|ClassNotFoundException): ([\w/.$]+)(;?)").unwrap()
+            // "Could not initialize class X" is how the JVM words every later use of a class
+            // whose static initializer failed: the class is X, not the word "Could".
+            Regex::new(r"(?:NoClassDefFoundError|ClassNotFoundException): (?:Could not initialize class )?([\w/.$]+)(;?)").unwrap()
         })
         .captures_iter(text)
         .map(|c| {
@@ -10815,6 +10853,158 @@ mod known_wrong_diagnoses {
         assert_ne!(warned, ARC_B3BENR);
         let t = title(&warned);
         assert!(!t.contains("mixin injection"), "{t}");
+    }
+
+    // The JVM says "Could not initialize class X" for every later use of a class whose static
+    // initializer failed. Two such errors for different classes have nothing in common: the
+    // class is what is compared, not the first word of the message.
+    #[test]
+    fn two_could_not_initialize_errors_for_different_classes_are_not_the_same_failure() {
+        let unrelated = ARC_B3BENR
+            .replace(
+                "java.lang.NoClassDefFoundError: Lnet/minecraft/client/renderer/entity/RenderItem;\n",
+                "java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.client.renderer.entity.RenderItem\n",
+            )
+            .replace(
+                "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n",
+                "java.lang.NoClassDefFoundError: Could not initialize class com.example.other.Gadget\n",
+            )
+            .replace(
+                "Caused by: java.lang.ClassNotFoundException: net.minecraft.client.renderer.entity.RenderItem\n\tat net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:101)",
+                "Caused by: java.lang.ClassNotFoundException: com.example.other.Gadget\n\tat net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:101)",
+            );
+        assert_eq!(
+            unrelated.matches("Could not initialize class").count(),
+            2,
+            "both replacements took"
+        );
+        let t = title(&unrelated);
+        assert!(!t.contains("mixin injection"), "{t}");
+        assert_eq!(
+            missing_classes(
+                "java.lang.NoClassDefFoundError: Could not initialize class com.example.other.Gadget"
+            )
+            .collect::<Vec<_>>(),
+            ["com.example.other.Gadget"]
+        );
+        // The same class on both sides is still one failure.
+        let same = ARC_B3BENR.replace(
+            "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n",
+            "java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.client.renderer.entity.RenderItem\n",
+        );
+        assert_ne!(same, ARC_B3BENR);
+        assert!(title(&same).contains("mixin injection"), "{}", title(&same));
+    }
+
+    // The named-jar check knows every wording of a damaged zip the game-file guess knows. With
+    // a wording it missed, the mod jar the log names was passed over and the unrelated class
+    // failure after it became a repair of the game (which also turns the startup agent off).
+    #[test]
+    fn a_named_damaged_mod_is_recognised_in_every_zip_wording() {
+        let later = "[12:00:05] [Render thread/ERROR] Error executing task on Client\njava.lang.RuntimeException: Failed to load class file for 'net.minecraft.class_407'!\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getPreMixinClassByteArray(KnotClassDelegate.java:471)\nCaused by: java.util.zip.ZipException: ZipFile invalid LOC header (bad signature)\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getRawClassByteArray(KnotClassDelegate.java:515)\n";
+        for wording in [
+            "ZipFile invalid LOC header (bad signature)",
+            "invalid LOC header (bad signature)",
+            "invalid CEN header (bad signature)",
+            "ZipFile invalid CEN header (encrypted entry)",
+            "zip END header not found",
+            "zip file is empty",
+        ] {
+            let named = format!(
+                "[12:00:00] [main/ERROR] Error reading C:/Users/someone/AppData/Local/ArcticLauncher/profiles/default/instances/pack/minecraft/mods/coolmod-1.2.jar:\njava.util.zip.ZipException: {wording}\n\tat java.base/java.util.zip.ZipFile$Source.initCEN(ZipFile.java:1637)\n"
+            );
+            for log in [
+                format!("{named}{later}"),
+                format!("{named}{later}{NATIVE_EXIT}"),
+            ] {
+                let d = diagnose(&log).unwrap();
+                assert_eq!(d.title, "A game file was damaged", "{wording}");
+                assert!(
+                    d.detail.contains("coolmod-1.2.jar"),
+                    "{wording}: {}",
+                    d.detail
+                );
+                assert!(!d.repair, "{wording}: a player's mod is not a game repair");
+                let dir = tempfile::tempdir().unwrap();
+                let d = crate::crash_conflicts::diagnose_in(&log, dir.path()).unwrap();
+                assert!(
+                    d.detail.contains("coolmod-1.2.jar"),
+                    "{wording}: {}",
+                    d.detail
+                );
+                assert!(!d.repair, "{wording}");
+            }
+        }
+    }
+
+    // The game, Java and the loader are in every Fabric mod list. Code a mod keeps under
+    // `compat.minecraft.` or `compat.java.` is not a conflict with an installed mod.
+    #[test]
+    fn the_game_java_and_the_loader_are_never_one_side_of_a_mod_conflict() {
+        let listed = "[12:00:00] [main/INFO]: Loading 6 mods:\n\t- fabricloader 0.16.14\n\t- java 21\n\t- minecraft 1.21.1\n\t- mixinextras 0.4.1\n\t- shouldersurfing 4.0\n\t- sodium 0.6\n[12:00:01] [main/FATAL]: Minecraft has crashed!\n";
+        for other in ["minecraft", "java", "fabricloader", "mixinextras"] {
+            let crash = COMPAT_CRASH.replace(".compat.iris.", &format!(".compat.{other}."));
+            assert_ne!(crash, COMPAT_CRASH);
+            let t = title(&format!("{listed}{crash}"));
+            assert!(!t.starts_with("Mod conflict"), "{other}: {t}");
+        }
+        // A built-in entry as the owner is no conflict either.
+        let crash = "java.lang.NoSuchMethodError: a.b.C.d()V\n\tat knot//net.minecraft.compat.sodium.Hooks.init(Hooks.java:15)\n";
+        let t = title(&format!("{listed}{crash}"));
+        assert!(!t.starts_with("Mod conflict"), "{t}");
+        // Two real mods from the same list still are.
+        let crash = COMPAT_CRASH.replace(".compat.iris.", ".compat.sodium.");
+        assert_eq!(
+            title(&format!("{listed}{crash}")),
+            "Mod conflict: shouldersurfing and sodium don't work together"
+        );
+    }
+
+    // Forge and NeoForge put "TRANSFORMER/<mod>@<version>/" in front of a frame's class.
+    #[test]
+    fn a_forge_transformer_frame_is_a_compat_frame_too() {
+        let table = "\tMod List: \n\t\tshouldersurfing-4.1.0.jar                         |Shoulder Surfing Reloaded     |shouldersurfing               |4.1.0               |DONE      |Manifest: NOSIGNATURE\n\t\toculus-1.8.0.jar                                  |Oculus                        |oculus                        |1.8.0               |DONE      |Manifest: NOSIGNATURE\n";
+        let crash = "---- Minecraft Crash Report ----\nDescription: Unexpected error\n\njava.lang.NoSuchMethodError: 'void a.b.C.d()'\n\tat TRANSFORMER/shouldersurfing@4.1.0/com.github.exopandora.shouldersurfing.compat.oculus.OculusCompat.init(OculusCompat.java:15) ~[shouldersurfing-4.1.0.jar%23201!/:4.1.0] {re:classloading}\n\tat TRANSFORMER/minecraft@1.20.1/net.minecraft.client.Minecraft.m_91383_(Minecraft.java:1146) ~[client-1.20.1-srg.jar%23196!/:?] {re:classloading}\n";
+        let d = diagnose(&format!("{crash}{table}")).unwrap();
+        assert_eq!(
+            d.title,
+            "Mod conflict: shouldersurfing and oculus don't work together"
+        );
+        assert_eq!(d.mods, ["shouldersurfing", "oculus"]);
+        // NeoForge's "app//"-less module form, and the plain form, keep working.
+        for prefix in ["TRANSFORMER/shouldersurfing@4.1.0/", "knot//", "app//", ""] {
+            let crash = crash.replace("TRANSFORMER/shouldersurfing@4.1.0/", prefix);
+            let t = title(&format!("{crash}{table}"));
+            assert!(
+                t.starts_with("Mod conflict: shouldersurfing and oculus"),
+                "{prefix:?}: {t}"
+            );
+        }
+    }
+
+    // Another mod's optional mixin for VulkanMod logs its missing target class by name. That
+    // is the opposite of VulkanMod being installed.
+    #[test]
+    fn a_missing_mixin_target_in_vulkanmod_does_not_install_vulkanmod() {
+        let error = "java.lang.IllegalStateException: Vulkan call failed: VK_ERROR_DEVICE_LOST\n\tat com.mojang.blaze3d.systems.RenderSystem.flipFrame(RenderSystem.java:1)\n";
+        for mention in [
+            "[10:30:12] [main/WARN]: @Mixin target net.vulkanmod.render.chunk.WorldRenderer was not found sodium-extra.mixins.json:vulkanmod.MixinWorldRenderer from mod sodium-extra\n",
+            "[10:30:12] [main/WARN] [mixin]: @Mixin target net.vulkanmod.vulkan.Renderer was not found example.mixins.json:compat.RendererMixin\n",
+            "[10:30:12] [main/INFO]: Compat for net.vulkanmod.vulkan.Renderer is off: VulkanMod is not installed\n",
+            "java.lang.NoClassDefFoundError: net.vulkanmod.vulkan.Renderer\n",
+        ] {
+            assert!(!vulkanmod_present(mention), "{mention}");
+            let d = diagnose(&format!("{mention}{error}")).unwrap();
+            assert_eq!(d.title, "The graphics driver failed (Vulkan)", "{mention}");
+            assert!(d.mods.is_empty());
+        }
+        for frame in [
+            "\tat knot//net.vulkanmod.vulkan.Renderer.endFrame(Renderer.java:1)\n",
+            "\tat net.vulkanmod.vulkan.Renderer.endFrame(Renderer.java:1)\n",
+            "[10:30:12] [Render thread/ERROR]: \tat TRANSFORMER/vulkanmod@0.5.3/net.vulkanmod.vulkan.Renderer.endFrame(Renderer.java:1)\n",
+        ] {
+            assert!(vulkanmod_present(frame), "{frame}");
+        }
     }
 
     #[test]
