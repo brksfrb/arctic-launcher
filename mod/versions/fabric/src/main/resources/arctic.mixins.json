@@ -145,7 +145,8 @@
 		"ScaledFontTextureMixin",<% } %><% if (gpuFontTexture && !scaledFont) { %>
 		"FontTextureMixin",<% } %><% if (textShader) { %>
 		"TextShaderMixin",<% } %><% if (textShaderOld) { %>
-		"TextShaderOldMixin",<% } %><% if (startupTiming) { %>
+		"TextShaderOldMixin",<% } %><% if (workerPriority) { %>
+		"WorkerPriorityMixin",<% } %><% if (startupTiming) { %>
 		"MainStartMixin",
 		"MinecraftReadyMixin",
 		"FirstScreenMixin",

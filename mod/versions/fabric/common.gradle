@@ -375,6 +375,8 @@ processResources {
 			// The startup timeline, class pre-loader and the agent behind it: Java 17+ (1.18 and later).
 			startup: atLeast('1.18'),
 			startupTiming: atLeast('1.14'),
+			// Background workers below the main thread's priority; the worker pool exists from 1.14.
+			workerPriority: atLeast('1.14'),
 			// 3D cosmetics: a layer on the player renderer (three shapes across versions), and emotes.
 			cosmeticsSubmit: atLeast('1.21.9'),
 			cosmeticsBuffers: !atLeast('1.21.9'),
