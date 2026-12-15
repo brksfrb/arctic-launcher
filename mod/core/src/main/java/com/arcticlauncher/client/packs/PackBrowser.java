@@ -837,7 +837,7 @@ public final class PackBrowser {
 			status = Lang.t("looks.mods.already_there", pack.title);
 			return;
 		}
-		Map<String, JsonObject> plan = withRequired(pack.id, release);
+		InstallPlan plan = withRequired(pack.id, release);
 		Map<String, JsonObject> files = toAdd(pack, plan);
 		if (files == null) {
 			status = Lang.t("looks.mods.already_there", pack.title);
@@ -856,6 +856,10 @@ public final class PackBrowser {
 			if (files == null) {
 				status = Lang.t("looks.mods.already_there", pack.title);
 				return;
+			}
+			if (!partials.keySet().containsAll(files.keySet())) {
+				// A dependency that was in the folder before the downloads is now missing.
+				throw new Refused("looks.mods.cant_check", "", false);
 			}
 			// What it needs goes in first, so the mod is never there without it.
 			List<String> order = new ArrayList<String>(files.keySet());
@@ -927,13 +931,24 @@ public final class PackBrowser {
 	 * @throws Refused when a needed mod is there but off or for another game, or a different file
 	 *         has the name one of them would get (most likely another build of that mod)
 	 */
-	private Map<String, JsonObject> toAdd(Pack pack, Map<String, JsonObject> plan) throws IOException {
+	private Map<String, JsonObject> toAdd(Pack pack, InstallPlan plan) throws IOException {
 		look();
+		for (String name : plan.external) {
+			Jar jar = inFolder.get(name.toLowerCase(java.util.Locale.ROOT));
+			if (jar == null || !jar.enabled) {
+				throw new Refused("looks.mods.needs_outside", name, false);
+			}
+		}
+		for (String project : plan.installed) {
+			if (!have(project, plan)) {
+				throw new Refused("looks.mods.cant_check", "", false);
+			}
+		}
 		Map<String, JsonObject> out = new java.util.LinkedHashMap<String, JsonObject>();
-		for (Map.Entry<String, JsonObject> e : plan.entrySet()) {
+		for (Map.Entry<String, JsonObject> e : plan.releases.entrySet()) {
 			String project = e.getKey();
 			boolean main = project.equals(pack.id);
-			if (main ? present.containsKey(project) : have(project)) {
+			if (main ? present.containsKey(project) : have(project, plan)) {
 				if (main) {
 					return null;
 				}
@@ -1022,17 +1037,26 @@ public final class PackBrowser {
 		}
 	}
 
+	/** Keep requirements that need no download so both folder scans can validate them. */
+	private static final class InstallPlan {
+		final Map<String, JsonObject> releases = new java.util.LinkedHashMap<String, JsonObject>();
+		final java.util.Set<String> installed = new java.util.LinkedHashSet<String>();
+		final java.util.Set<String> external = new java.util.LinkedHashSet<String>();
+		/** Project → required release's primary file hash, when the named version fits this game. */
+		final Map<String, String> pins = new java.util.HashMap<String, String>();
+	}
+
 	/**
 	 * {@code release} of {@code project} and, before a restart can load it, every mod it requires
 	 * that isn't in the mods folder: each one's newest version for this game and loader (the one
 	 * the mod names, when that fits), and what those require in turn. In the order found.
 	 *
 	 * @throws MissingDependency when a required mod has no version for this game and loader
-	 * @throws Refused when a required mod is in the folder but can't be used, or isn't on Modrinth
+	 * @throws Refused when a required mod is unusable or two requirements conflict
 	 */
-	Map<String, JsonObject> withRequired(String project, JsonObject release) throws IOException {
-		Map<String, JsonObject> plan = new java.util.LinkedHashMap<String, JsonObject>();
-		plan.put(project, release);
+	private InstallPlan withRequired(String project, JsonObject release) throws IOException {
+		InstallPlan plan = new InstallPlan();
+		plan.releases.put(project, release);
 		java.util.ArrayDeque<JsonObject> queue = new java.util.ArrayDeque<JsonObject>();
 		queue.add(release);
 		String mc = platform.minecraftVersion();
@@ -1050,35 +1074,40 @@ public final class PackBrowser {
 				if (needed.isEmpty() && versionId.isEmpty()) {
 					// A file from outside Modrinth: nothing to fetch, so it has to be in the folder, turned on.
 					String outside = plainName(str(entry.getAsJsonObject(), "file_name"));
-					Jar there = outside.isEmpty() ? null : inFolder.get(outside.toLowerCase(java.util.Locale.ROOT));
-					if (there != null && there.enabled) {
-						continue;
-					}
 					if (outside.isEmpty()) {
 						throw new IOException("it needs a mod that isn't on Modrinth");
 					}
-					throw new Refused("looks.mods.needs_outside", outside, false);
-				}
-				JsonObject named = null;
-				if (!versionId.isEmpty() && (needed.isEmpty() || !known(plan, needed))) {
-					try {
-						named = gson.fromJson(net.get(API + "/version/" + enc(versionId)), JsonObject.class);
-					} catch (IOException | RuntimeException e) {
-						if (needed.isEmpty()) {
-							throw new IOException("couldn't look up a mod it needs");
-						}
-					}
-					if (needed.isEmpty() && named != null) {
-						needed = str(named, "project_id");
-					}
-					if (needed.isEmpty()) {
-						throw new IOException("couldn't look up a mod it needs");
-					}
-				}
-				if (known(plan, needed)) {
+					plan.external.add(outside);
 					continue;
 				}
-				JsonObject chosen = named != null && fits(named, mc, kind, loader) ? named : null;
+				JsonObject chosen = null;
+				if (!versionId.isEmpty()) {
+					// An installed project can be a different release, even on the same game and loader.
+					JsonObject named = gson.fromJson(net.get(API + "/version/" + enc(versionId)), JsonObject.class);
+					String owner = named == null ? "" : str(named, "project_id");
+					if (owner.isEmpty() || (!needed.isEmpty() && !needed.equals(owner))) {
+						throw new IOException("couldn't look up a mod it needs");
+					}
+					needed = owner;
+					// Like the launcher, ignore a stale pin for another game or loader.
+					if (fits(named, mc, kind, loader)) {
+						chosen = named;
+						String hash = expectedSha1(primaryFile(named.getAsJsonArray("files")));
+						String previous = plan.pins.put(needed, hash);
+						JsonObject planned = plan.releases.get(needed);
+						if ((previous != null && !previous.equals(hash)) || (planned != null
+								&& !expectedSha1(primaryFile(planned.getAsJsonArray("files"))).equals(hash))) {
+							throw new Refused("looks.mods.needs_version", needed, true);
+						}
+					}
+				}
+				if (plan.releases.containsKey(needed)) {
+					continue;
+				}
+				if (have(needed, plan)) {
+					plan.installed.add(needed);
+					continue;
+				}
 				if (chosen == null) {
 					try {
 						chosen = newestRelease(needed);
@@ -1086,26 +1115,22 @@ public final class PackBrowser {
 						throw new MissingDependency(needed);
 					}
 				}
-				if (plan.size() > MAX_NEEDED) {
+				if (plan.releases.size() > MAX_NEEDED) {
 					throw new IOException("it needs too many other mods");
 				}
-				plan.put(needed, chosen);
+				plan.releases.put(needed, chosen);
 				queue.add(chosen);
 			}
 		}
 		return plan;
 	}
 
-	private boolean known(Map<String, JsonObject> plan, String project) throws Refused {
-		return plan.containsKey(project) || have(project);
-	}
-
 	/**
 	 * Whether a needed project is in the mods folder ready to load. One that is there but turned
-	 * off, or in a version for another game or loader, is no use, and a second jar of it can't go
-	 * beside it: that stops the install, and says which.
+	 * off, for another game or loader, or different from a required release can't go
+	 * beside a second copy. Stop the install and say why.
 	 */
-	private boolean have(String project) throws Refused {
+	private boolean have(String project, InstallPlan plan) throws Refused {
 		Jar jar = present.get(project);
 		if (jar == null) {
 			return false;
@@ -1115,6 +1140,10 @@ public final class PackBrowser {
 		}
 		if (!jar.fits) {
 			throw new Refused("looks.mods.needs_unfit", project, true);
+		}
+		String pinned = plan.pins.get(project);
+		if (pinned != null && !pinned.equals(jar.sha1)) {
+			throw new Refused("looks.mods.needs_version", project, true);
 		}
 		return true;
 	}

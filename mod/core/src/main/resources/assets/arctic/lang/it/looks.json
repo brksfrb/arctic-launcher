@@ -211,6 +211,7 @@
   "looks.mods.needs_missing": "{0} richiede {1}, che non ha un file per questo gioco. Non è stato aggiunto nulla.",
   "looks.mods.needs_off": "{0} richiede {1}, che è disattivato nella tua cartella delle mod. Attivalo e riprova. Non è stato aggiunto nulla.",
   "looks.mods.needs_unfit": "{0} richiede {1}, ma quello nella tua cartella delle mod non è per questo gioco. Non è stato aggiunto nulla.",
+  "looks.mods.needs_version": "{0} richiede una versione diversa di {1}. Non è stato aggiunto nulla.",
   "looks.mods.needs_outside": "{0} richiede {1}, che non è su Modrinth. Aggiungilo prima tu. Non è stato aggiunto nulla.",
   "looks.mods.name_taken": "Un altro file chiamato {1} è già nella tua cartella delle mod, quindi {0} non è stato aggiunto.",
   "looks.mods.cant_check": "Impossibile controllare la tua cartella delle mod, quindi {0} non è stato aggiunto. Riprova."

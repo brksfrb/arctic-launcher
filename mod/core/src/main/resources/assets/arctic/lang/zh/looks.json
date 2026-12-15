@@ -211,6 +211,7 @@
   "looks.mods.needs_missing": "{0} 需要 {1}，但后者没有适用于此游戏的文件。未添加任何内容。",
   "looks.mods.needs_off": "{0} 需要 {1}，但它在你的 mods 文件夹中已被停用。请启用后重试。未添加任何内容。",
   "looks.mods.needs_unfit": "{0} 需要 {1}，但你的 mods 文件夹中的版本不适用于此游戏。未添加任何内容。",
+  "looks.mods.needs_version": "{0} 需要其他版本的 {1}。未添加任何内容。",
   "looks.mods.needs_outside": "{0} 需要 {1}，但 Modrinth 上没有它。请先自行添加。未添加任何内容。",
   "looks.mods.name_taken": "你的 mods 文件夹中已有另一个名为 {1} 的文件，因此未添加 {0}。",
   "looks.mods.cant_check": "无法检查你的 mods 文件夹，因此未添加 {0}。请重试。"

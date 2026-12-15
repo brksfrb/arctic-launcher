@@ -308,6 +308,80 @@ class ModInstallTest {
 	// ---- What the mod needs is there, but no use ---------------------------------------
 
 	@Test
+	void anInstalledReleaseMustMatchARequiredVersionPin() throws Exception {
+		FakeModrinth modrinth = chain();
+		modrinth.projectVersions.put("A", "[" + release("a.jar", MC, "fabric",
+				"{\"project_id\":\"B\",\"version_id\":\"b2\",\"dependency_type\":\"required\"}") + "]");
+		modrinth.versions.put("b2", "{\"project_id\":\"B\",\"id\":\"b2\"," + release("b-2.jar", MC, "fabric").substring(1));
+		put("existing.jar", "jar b-1.jar");
+		modrinth.hashOwners.put(hash("jar b-1.jar"), "B");
+		PackBrowser browser = browser(modrinth, "fabric", MC);
+
+		browser.install(pack("A"));
+		finish(browser);
+		assertEquals(new TreeSet<String>(Arrays.asList("existing.jar")), jars());
+		assertEquals(Lang.t("looks.mods.needs_version", "Mod A", "Title of B"), browser.status());
+		assertTrue(modrinth.downloaded.isEmpty());
+		assertNull(browser.installedFile("A"));
+
+		put("existing.jar", "jar b-2.jar");
+		modrinth.hashOwners.put(hash("jar b-2.jar"), "B");
+		browser.install(pack("A"));
+		finish(browser);
+		assertEquals(new TreeSet<String>(Arrays.asList("a.jar", "existing.jar")), jars());
+	}
+
+	@Test
+	void aPinIsCheckedAgainIfItsJarChangesDuringDownload() throws Exception {
+		FakeModrinth modrinth = chain();
+		modrinth.projectVersions.put("A", "[" + release("a.jar", MC, "fabric",
+				"{\"version_id\":\"b2\",\"dependency_type\":\"required\"}") + "]");
+		modrinth.versions.put("b2", "{\"project_id\":\"B\",\"id\":\"b2\"," + release("b-2.jar", MC, "fabric").substring(1));
+		put("existing.jar", "jar b-2.jar");
+		modrinth.hashOwners.put(hash("jar b-2.jar"), "B");
+		modrinth.hashOwners.put(hash("jar b-1.jar"), "B");
+		modrinth.duringDownload = () -> {
+			try {
+				put("existing.jar", "jar b-1.jar");
+			} catch (IOException e) {
+				throw new IllegalStateException(e);
+			}
+		};
+		PackBrowser browser = browser(modrinth, "fabric", MC);
+
+		browser.install(pack("A"));
+		finish(browser);
+
+		assertEquals(new TreeSet<String>(Arrays.asList("existing.jar")), jars());
+		assertEquals("jar b-1.jar", read("existing.jar"));
+		assertEquals(Lang.t("looks.mods.needs_version", "Mod A", "Title of B"), browser.status());
+	}
+
+	@Test
+	void aRequiredFileRemovedDuringDownloadStopsTheInstall() throws Exception {
+		for (boolean external : new boolean[] {false, true}) {
+			FakeModrinth modrinth = chain();
+			if (external) {
+				modrinth.projectVersions.put("A", "[" + release("a.jar", MC, "fabric",
+						"{\"file_name\":\"existing.jar\",\"dependency_type\":\"required\"}") + "]");
+			} else {
+				modrinth.hashOwners.put(hash("jar b.jar"), "B");
+			}
+			put("existing.jar", "jar b.jar");
+			modrinth.duringDownload = () -> assertTrue(new File(mods(), "existing.jar").delete());
+			PackBrowser browser = browser(modrinth, "fabric", MC);
+
+			browser.install(pack("A"));
+			finish(browser);
+
+			assertEquals(new TreeSet<String>(), jars());
+			assertNull(browser.installedFile("A"));
+			assertEquals(external ? Lang.t("looks.mods.needs_outside", "Mod A", "existing.jar")
+					: Lang.t("looks.mods.cant_check", "Mod A"), browser.status());
+		}
+	}
+
+	@Test
 	void aNeededModThatIsTurnedOffStopsTheInstall() throws Exception {
 		FakeModrinth modrinth = chain();
 		put("my-b.jar.disabled", "b, off");

@@ -211,6 +211,7 @@
   "looks.mods.needs_missing": "{0} için {1} gerekli, ama bu oyun için dosyası yok. Hiçbir şey eklenmedi.",
   "looks.mods.needs_off": "{0} için {1} gerekli, ama mods klasöründe kapalı. Onu aç ve tekrar dene. Hiçbir şey eklenmedi.",
   "looks.mods.needs_unfit": "{0} için {1} gerekli, ama mods klasöründeki bu oyun için değil. Hiçbir şey eklenmedi.",
+  "looks.mods.needs_version": "{0} için {1} modunun farklı bir sürümü gerekli. Hiçbir şey eklenmedi.",
   "looks.mods.needs_outside": "{0} için {1} gerekli, ama Modrinth'te yok. Önce onu kendin ekle. Hiçbir şey eklenmedi.",
   "looks.mods.name_taken": "Mods klasöründe {1} adında başka bir dosya zaten var, bu yüzden {0} eklenmedi.",
   "looks.mods.cant_check": "Mods klasörü kontrol edilemedi, bu yüzden {0} eklenmedi. Tekrar dene."

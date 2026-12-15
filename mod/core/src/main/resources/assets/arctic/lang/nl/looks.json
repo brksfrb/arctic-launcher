@@ -211,6 +211,7 @@
   "looks.mods.needs_missing": "{0} heeft {1} nodig, maar daarvoor is geen bestand voor dit spel. Er is niets toegevoegd.",
   "looks.mods.needs_off": "{0} heeft {1} nodig, maar die staat uit in je mods-map. Zet hem aan en probeer het opnieuw. Er is niets toegevoegd.",
   "looks.mods.needs_unfit": "{0} heeft {1} nodig, maar die in je mods-map is niet voor dit spel. Er is niets toegevoegd.",
+  "looks.mods.needs_version": "{0} heeft een andere versie van {1} nodig. Er is niets toegevoegd.",
   "looks.mods.needs_outside": "{0} heeft {1} nodig, maar dat staat niet op Modrinth. Voeg het eerst zelf toe. Er is niets toegevoegd.",
   "looks.mods.name_taken": "Er staat al een ander bestand met de naam {1} in je mods-map, dus {0} is niet toegevoegd.",
   "looks.mods.cant_check": "Je mods-map kon niet worden gecontroleerd, dus {0} is niet toegevoegd. Probeer het opnieuw."
