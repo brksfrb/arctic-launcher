@@ -21,7 +21,6 @@ const MOD_ID: &str = "polarium";
 
 /// (Minecraft version, jar) for every version Polarium has a build for.
 pub(super) const JARS: &[(&str, &[u8])] = &[
-    #[cfg(polarium_26_4)]
     (
         "26.4",
         include_bytes!("../../../../mod/dist/polarium/polarium-26.4.jar"),
@@ -176,17 +175,14 @@ mod tests {
     }
 
     #[test]
-    fn updating_to_26_4_never_reuses_the_26_3_jar() {
+    fn updating_to_26_4_installs_the_bundled_26_4_jar() {
         let dir = tempfile::tempdir().unwrap();
         let mods = dir.path().join("mods");
         sync(&mods, "26.3", true).unwrap();
         sync(&mods, "26.4", true).unwrap();
-        if cfg!(polarium_26_4) {
-            let requirement = minecraft_requirement(&mods.join(FILE_NAME)).unwrap();
-            assert!(requirement.contains("26.4"));
-        } else {
-            assert!(!installed(&mods));
-        }
+        let jar = mods.join(FILE_NAME);
+        assert_eq!(fs::read(&jar).unwrap(), jar_for("26.4").unwrap());
+        assert_eq!(minecraft_requirement(&jar).as_deref(), Some("26.4"));
     }
 
     #[test]

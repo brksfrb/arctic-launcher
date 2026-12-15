@@ -11,7 +11,7 @@ versions with the development scenes and self-tests (-Pdevelopment_scenes=true,
 which releases never have), keeps those jars under build/scenes-dist and packs
 them into OUT.pack. dist/ and the committed pack are left alone, and the
 launcher only reads such a pack when built with ARCTIC_DEV_PACK=1.
-`--versions "1.8.9 26.4"` is the fast route for testing: only
+`--versions "1.8.9 26.2"` is the fast route for testing: only
 those targets are built, and every other target in the pack is copied from a base pack
 (`--base-pack PATH`; default: mod/dist/arctic-client.pack as on origin/main), so the pack
 still holds every version. Name `forge-1.8.9` to rebuild the Forge jar too. Without it,

@@ -16,17 +16,19 @@ TARGETS = json.loads((MOD / "targets.json").read_text(encoding="utf-8"))
 
 class SelectTargets(unittest.TestCase):
     def test_shared_sources_build_only_the_two(self):
-        self.assertEqual(select_targets.select(TARGETS, ["mod/versions/fabric/src/main/java/A.java"]), "26.4 1.8.9")
+        self.assertEqual(select_targets.select(TARGETS, ["mod/versions/fabric/src/main/java/A.java"]), "26.2 1.8.9")
 
     def test_legacy_project_adds_its_targets(self):
         got = select_targets.select(TARGETS, ["mod/versions/legacy/src/X.java"]).split()
-        self.assertEqual(set(got), {"26.4", "1.12.2", "1.11.2", "1.10.2", "1.9.4", "1.8.9"})
+        self.assertEqual(set(got), {"26.2", "1.12.2", "1.11.2", "1.10.2", "1.9.4", "1.8.9"})
 
     def test_build_changes_select_all(self):
         self.assertEqual(select_targets.select(TARGETS, ["mod/build.py"]), "all")
+        self.assertEqual(select_targets.select(TARGETS, ["mod/targets.json"]), "all")
+        self.assertEqual(build.select(TARGETS, ["26.4"]), {"26.4"})
 
     def test_forge_changes_select_forge(self):
-        self.assertEqual(select_targets.select(TARGETS, ["mod/forge/build_forge.py"]), "26.4 1.8.9 forge-1.8.9")
+        self.assertEqual(select_targets.select(TARGETS, ["mod/forge/build_forge.py"]), "26.2 1.8.9 forge-1.8.9")
 
     def test_unknown_version_is_an_error(self):
         with self.assertRaises(SystemExit):

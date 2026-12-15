@@ -4,6 +4,11 @@ package com.arcticlauncher.mod.replay;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.arcticlauncher.client.replay.ReplayData;
+//#if MC >= 26.4
+import com.arcticlauncher.client.replay.PacketSorter;
+import net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket;
+import net.minecraft.network.protocol.login.ConnectionOptionsPacket;
+//#endif
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.lang.reflect.Proxy;
 import java.io.DataOutputStream;
@@ -171,6 +176,24 @@ class ReplayProtocolTest {
 
 		public void close() { channel.finishAndReleaseAll(); }
 	}
+
+	//#if MC >= 26.4
+	@Test void loginSkipsTransportNegotiationAndClearsBothOptions() {
+		var login = java.util.Arrays.asList(ReplayCodec.names()[PacketSorter.LOGIN]);
+		for (String name : List.of("key", "setup_compression", "apply_options")) {
+			assertTrue(login.contains(name), name);
+			assertTrue(PacketSorter.dropped(name), name);
+		}
+		var profile = new GameProfile(new UUID(0, 1), "Replay");
+		var camera = new GameProfile(new UUID(0, 2), "Camera");
+		byte options = ConnectionOptionsPacket.FLAG_ENCRYPTION | ConnectionOptionsPacket.FLAG_COMPRESSION;
+		var recorded = new ClientboundLoginFinishedPacket(profile, new UUID(0, 3), options);
+		var rewritten = (ClientboundLoginFinishedPacket) ReplayCompat.loginFinished(recorded, camera);
+		assertEquals(camera, rewritten.gameProfile());
+		assertEquals(recorded.sessionId(), rewritten.sessionId());
+		assertEquals(0, rewritten.options());
+	}
+	//#endif
 
 	@Test void recordedReconfigurationCanReturnToPlayRepeatedly() throws Exception {
 		//#if MC >= 1.20.5

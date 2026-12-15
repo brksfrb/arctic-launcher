@@ -33,7 +33,8 @@ DEPENDENCY_ERROR = re.compile(
 )
 OFFLINE_CACHE_MISS = re.compile(
     r"No cached .* available for offline mode"
-    r"|Failed download after \d+ attempts"
+    r"|Failed (?:to )?download (?:https?://\S+ )?after \d+ attempts"
+    r"|Unable to download \S+ in offline mode"  # Loom 1.19+ includes the URL
     r"|Failed to setup Minecraft, .*Failed (?:to )?download"
 )
 

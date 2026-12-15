@@ -7,7 +7,7 @@ name: Pack fresh
 #
 # Full build (every version) only on main, in the merge queue, before a release, and for a pull
 # request that is not a draft and has the label "ready". Any other pull request builds just 1.8.9,
-# 26.4 and the targets of the project folders it changed (.github/scripts/pick-mod-targets.sh);
+# 26.2 and the targets of the project folders it changed (.github/scripts/pick-mod-targets.sh);
 # the rest of the pack is taken from the committed one. Put "ready" on when the PR is done.
 
 on:

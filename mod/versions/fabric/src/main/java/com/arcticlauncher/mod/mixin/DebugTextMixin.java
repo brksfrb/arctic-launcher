@@ -10,16 +10,20 @@ import org.spongepowered.asm.mixin.injection.At;
 //#if MC < 1.21.9
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+//#elif MC >= 26.4
+import com.arcticlauncher.mod.DebugGroupStyle;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.debug.DebugColumn;
+import net.minecraft.client.gui.components.debug.DebugGroupContents;
 //#else
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 //#endif
 
 /** The Debug Screen mod: the F3 screen's two columns of text, with colored labels and values. */
-//#if MC >= 26.4
-@Mixin(net.minecraft.client.gui.components.debug.DebugColumn.class)
-//#else
 @Mixin(DebugScreenOverlay.class)
-//#endif
 abstract class DebugTextMixin {
 	//#if MC < 1.21.9
 	@Inject(method = "getGameInformation", at = @At("RETURN"), cancellable = true, require = 0)
@@ -32,16 +36,12 @@ abstract class DebugTextMixin {
 		cir.setReturnValue(DebugStyle.apply(cir.getReturnValue(), ArcticClient.config()));
 	}
 	//#elif MC >= 26.4
-	// Each group now has both free-form lines and separate label/value pairs.
-	@ModifyVariable(method = "add", at = @At("HEAD"), argsOnly = true)
-	private net.minecraft.client.gui.components.debug.DebugGroupContents arctic$group(
-			net.minecraft.client.gui.components.debug.DebugGroupContents group) {
-		var config = ArcticClient.config();
-		if (config == null || !config.debugStyle) return group;
-		List<String> lines = new java.util.ArrayList<>(group.lines());
-		for (var fact : group.facts()) lines.add(fact.getFirst() + ": " + fact.getSecond().getString());
-		return new net.minecraft.client.gui.components.debug.DebugGroupContents(group.group(),
-				DebugStyle.apply(lines, config), List.of(), group.customRenderers());
+	@WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/gui/components/debug/DebugColumn;add(Lnet/minecraft/client/gui/components/debug/DebugGroupContents;Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;I)V"))
+	private void arctic$group(DebugColumn column, DebugGroupContents group, GuiGraphicsExtractor graphics,
+			Font font, int width, Operation<Void> original) {
+		var styled = DebugGroupStyle.apply(group, ArcticClient.config());
+		if (styled != null) original.call(column, styled, graphics, font, width);
 	}
 	//#else
 	/** 1.21.9 and newer build the lines from entries; the two columns meet in one draw call. */

@@ -3,7 +3,7 @@
 Usage:  git diff --name-only BASE HEAD | python mod/select_targets.py
 Prints the builds, space-separated, for build.py --versions (or "all").
 
-Always 1.8.9 and 26.4 (oldest game flavour, newest). Plus every target of a project
+Always 1.8.9 and 26.2. Plus every target of a project
 whose own folder changed (versions/legacy, versions/fabric13). versions/fabric and core
 are shared by ~25 targets, so they add nothing beyond the two: the full build runs when
 the PR is ready (label "ready", not a draft) and on main. A change to the build itself
@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 MOD = Path(__file__).resolve().parent
-ALWAYS = ["1.8.9", "26.4"]
+ALWAYS = ["1.8.9", "26.2"]
 EVERYTHING = ("mod/build.py", "mod/targets.json", "mod/gradle/", "mod/gradlew")
 
 

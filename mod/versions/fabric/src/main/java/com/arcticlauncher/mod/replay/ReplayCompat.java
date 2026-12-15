@@ -300,7 +300,8 @@ public final class ReplayCompat {
 	static Packet<?> loginFinished(Packet<?> packet, GameProfile camera) {
 		//#if MC >= 26.4
 		var login = (net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket) packet;
-		return new net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket(camera, login.sessionId(), login.options());
+		// The replay already supplies decoded packets, with no encryption or compression negotiated.
+		return new net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket(camera, login.sessionId(), (byte) 0);
 		//#elif MC >= 26.2
 		return new net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket(camera,
 				((net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket) packet).sessionId());

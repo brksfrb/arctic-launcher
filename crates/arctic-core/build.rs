@@ -12,13 +12,6 @@ fn main() {
     let pack_path = mod_dir.join("dist/arctic-client.pack");
     println!("cargo:rerun-if-changed={}", targets_path.display());
     println!("cargo:rerun-if-changed={}", pack_path.display());
-    // Watch the directory so adding or removing the optional 26.4 build triggers a rebuild.
-    let polarium = mod_dir.join("dist/polarium");
-    println!("cargo:rerun-if-changed={}", polarium.display());
-    println!("cargo:rustc-check-cfg=cfg(polarium_26_4)");
-    if polarium.join("polarium-26.4.jar").is_file() {
-        println!("cargo:rustc-cfg=polarium_26_4");
-    }
     let text = std::fs::read_to_string(&targets_path).expect("mod/targets.json");
     let targets: serde_json::Value = serde_json::from_str(&text).expect("valid targets.json");
     let packed = packed_builds(&pack_path);

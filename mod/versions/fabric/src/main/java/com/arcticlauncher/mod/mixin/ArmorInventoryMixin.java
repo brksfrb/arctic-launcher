@@ -40,7 +40,15 @@ abstract class ArmorInventoryMixin {
 		if ((Object) this instanceof InventoryScreen) {
 			ArmorHider.drawCheckboxes(new GfxImpl(graphics), leftPos, topPos);
 			//#if MC >= 26.4
-			ArmorHider.drawTooltip(new GfxImpl(graphics), leftPos, topPos, graphics.mouseX(), graphics.mouseY());
+			int x = graphics.mouseX();
+			int y = graphics.mouseY();
+			var piece = ArmorHider.hoveredPiece(leftPos, topPos, x, y);
+			if (piece != null && isHovering(x - leftPos, y - topPos, 1, 1, x, y)) {
+				// SlotWidget has already queued the item tooltip. Replace it in the same deferred pass.
+				var text = net.minecraft.network.chat.Component.literal(piece.tooltip()).getVisualOrderText();
+				graphics.setTooltipForNextFrame(net.minecraft.client.Minecraft.getInstance().font, java.util.List.of(text),
+						net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner.INSTANCE, x, y, true);
+			}
 			//#endif
 		}
 	}
