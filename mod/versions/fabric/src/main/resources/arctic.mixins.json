@@ -146,7 +146,8 @@
 		"FontTextureMixin",<% } %><% if (textShader) { %>
 		"TextShaderMixin",<% } %><% if (textShaderOld) { %>
 		"TextShaderOldMixin",<% } %><% if (workerPriority) { %>
-		"WorkerPriorityMixin",<% } %><% if (startupTiming) { %>
+		"WorkerPriorityMixin",<% } %><% if (workerCommonPool) { %>
+		"WorkerCommonPoolMixin",<% } %><% if (startupTiming) { %>
 		"MainStartMixin",
 		"MinecraftReadyMixin",
 		"FirstScreenMixin",
