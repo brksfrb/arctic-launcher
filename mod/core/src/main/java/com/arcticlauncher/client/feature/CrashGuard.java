@@ -28,7 +28,7 @@ public final class CrashGuard {
 
 	/** A position (absolute or relative) that is NaN, infinite or far outside any world. */
 	public static boolean badPosition(double x, double y, double z) {
-		return !inWorld(x, y, z) && dropped("player position", x + ", " + y + ", " + z);
+		return !inWorld(x, y, z) && dropped("position", x + ", " + y + ", " + z);
 	}
 
 	/** An explosion at a broken position or with a broken push on the player. */
