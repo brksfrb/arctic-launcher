@@ -59,4 +59,25 @@ class PackBrowserTest {
 		assertTrue(new PackBrowser.Pack(result, "1.21.11").compatible);
 		assertFalse(new PackBrowser.Pack(result, "1.20.1").compatible);
 	}
+
+	@Test
+	void modsAreSearchedForThisVersionAndLoaderOnly() {
+		String facets = new PackBrowser.Filters("downloads", false, "", "").facets(PackBrowser.Kind.MOD, "1.8.9", "forge");
+		assertEquals("[[\"project_type:mod\"],[\"categories:forge\"],[\"versions:1.8.9\"]]", facets);
+	}
+
+	@Test
+	void modFilesMustMatchTheLoaderAndAreSavedAsJars() throws IOException {
+		JsonArray versions = new Gson().fromJson("[{\"game_versions\":[\"1.21.11\"],\"loaders\":[\"forge\"],\"files\":[{\"filename\":\"a-forge.jar\"}]},"
+				+ "{\"game_versions\":[\"1.21.11\"],\"loaders\":[\"fabric\"],\"files\":[{\"filename\":\"a-fabric.jar\"}]}]", JsonArray.class);
+		assertEquals("a-fabric.jar", PackBrowser.compatibleFile(versions, "1.21.11", PackBrowser.Kind.MOD, "fabric").get("filename").getAsString());
+		assertThrows(IOException.class, () -> PackBrowser.compatibleFile(versions, "1.21.11", PackBrowser.Kind.MOD, "neoforge"));
+		assertEquals("evil.exe.jar", PackBrowser.safeName("../../evil.exe", PackBrowser.Kind.MOD));
+		assertEquals("pack.zip", PackBrowser.safeName("pack.zip"));
+		assertEquals("legacy-fabric", ModLoaders.name(false, true, false, "1.8.9"));
+		assertEquals("fabric", ModLoaders.name(false, true, false, "26.4"));
+		assertEquals("fabric", ModLoaders.name(false, true, false, "1.16.5"));
+		assertEquals("neoforge", ModLoaders.name(true, false, true, "1.21.1"));
+		assertEquals("forge", ModLoaders.name(false, false, true, "1.8.9"));
+	}
 }

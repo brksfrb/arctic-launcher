@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "Sposta il mouse e rilascia per scegliere. Esc annulla.",
   "mods.muted": "{0} silenziato",
   "mods.unmuted": "{0} non è più silenziato",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Le sue righe di chat sono nascoste. Riattivalo dallo stesso menu."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Le sue righe di chat sono nascoste. Riattivalo dallo stesso menu.",
+  "mods.get_mods": "Ottieni mod",
+  "mods.find_and_add_mods_from_modrinth": "Trova e aggiungi mod da Modrinth"
 }

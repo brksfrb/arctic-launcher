@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "Рухай мишу й відпусти для вибору. Esc скасовує.",
   "mods.muted": "{0} заглушено",
   "mods.unmuted": "{0} більше не заглушено",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Рядки чату цього гравця приховано. Повернути їх можна в тому ж меню."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Рядки чату цього гравця приховано. Повернути їх можна в тому ж меню.",
+  "mods.get_mods": "Отримати моди",
+  "mods.find_and_add_mods_from_modrinth": "Знайти й додати моди з Modrinth"
 }

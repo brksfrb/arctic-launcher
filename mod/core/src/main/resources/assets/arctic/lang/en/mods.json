@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "Move and release to select. Esc cancels.",
   "mods.muted": "Muted {0}",
   "mods.unmuted": "Unmuted {0}",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Their chat lines are hidden. Unmute them from the same menu."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Their chat lines are hidden. Unmute them from the same menu.",
+  "mods.get_mods": "Get Mods",
+  "mods.find_and_add_mods_from_modrinth": "Find and add mods from Modrinth"
 }

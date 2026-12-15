@@ -1020,7 +1020,9 @@ final class ModCatalog {
 					}));
 		}
 		out.add(new Mod("packs", Lang.t("mods.packs_shaders"), Lang.t("mods.resource_packs_and_shaders_from_modrinth"), "packs", Category.VISUAL,
-				"texture resource pack shader iris modrinth").page(PacksTab::new));
+				"texture resource pack shader iris modrinth").page(PacksTab::forPacks));
+		out.add(new Mod("getmods", Lang.t("mods.get_mods"), Lang.t("mods.find_and_add_mods_from_modrinth"), "packs", Category.VISUAL,
+				"modrinth mod mods download add install browse fabric forge").page(PacksTab::forMods));
 	}
 
 	private static void chatField(Form f, String label, String hint, java.util.function.Supplier<String> get,

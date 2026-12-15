@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "Seçmek için fareyi hareket ettirip tuşu bırak. Esc iptal eder.",
   "mods.muted": "{0} susturuldu",
   "mods.unmuted": "{0} artık susturulmuyor",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Sohbet satırları gizlendi. Aynı menüden susturmayı kaldırabilirsin."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Sohbet satırları gizlendi. Aynı menüden susturmayı kaldırabilirsin.",
+  "mods.get_mods": "Mod Bul",
+  "mods.find_and_add_mods_from_modrinth": "Modrinth'ten mod bul ve ekle"
 }

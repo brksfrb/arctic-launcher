@@ -43,6 +43,7 @@ public final class ArcticClient {
 	private static com.arcticlauncher.client.packs.PackBrowser packs;
 	private static com.arcticlauncher.client.packs.PackBrowser shaderBrowser;
 	private static com.arcticlauncher.client.packs.ShaderPacks shaders;
+	private static com.arcticlauncher.client.packs.PackBrowser modBrowser;
 	/** A duel request from the launcher counts for this long after launching. */
 	private static final long DUEL_REQUEST_SECONDS = 180;
 	private static boolean waypointKeyWasDown;
@@ -107,6 +108,8 @@ public final class ArcticClient {
 		timing.step("looks + social + voice"); // i18n-ignore: startup log label
 		packs = new com.arcticlauncher.client.packs.PackBrowser(p, p.configDir());
 		shaders = new com.arcticlauncher.client.packs.ShaderPacks(p);
+		modBrowser = new com.arcticlauncher.client.packs.PackBrowser(p, p.configDir(),
+				com.arcticlauncher.client.packs.PackBrowser.Kind.MOD, null);
 		shaderBrowser = new com.arcticlauncher.client.packs.PackBrowser(p, p.configDir(),
 				com.arcticlauncher.client.packs.PackBrowser.Kind.SHADER, shaders);
 		packIcons = new com.arcticlauncher.client.packs.PackIcons(p, session.bridgePort, session.bridgeSecret);
@@ -407,6 +410,11 @@ public final class ArcticClient {
 
 	public static com.arcticlauncher.client.packs.PackBrowser packs() {
 		return packs;
+	}
+
+	/** Modrinth mods for this game version and loader, added to the instance's mods folder. */
+	public static com.arcticlauncher.client.packs.PackBrowser modBrowser() {
+		return modBrowser;
 	}
 
 	public static com.arcticlauncher.client.packs.PackBrowser shaderBrowser() {

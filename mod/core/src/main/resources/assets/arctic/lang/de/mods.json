@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "Zum Auswählen Maus bewegen und loslassen. Esc bricht ab.",
   "mods.muted": "{0} stummgeschaltet",
   "mods.unmuted": "{0} nicht mehr stummgeschaltet",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Seine Chatzeilen sind ausgeblendet. Im selben Menü hebst du das wieder auf."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Seine Chatzeilen sind ausgeblendet. Im selben Menü hebst du das wieder auf.",
+  "mods.get_mods": "Mods holen",
+  "mods.find_and_add_mods_from_modrinth": "Mods auf Modrinth finden und hinzufügen"
 }

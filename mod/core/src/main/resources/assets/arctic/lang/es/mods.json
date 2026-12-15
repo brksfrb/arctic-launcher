@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "Mueve el ratón y suelta para elegir. Esc cancela.",
   "mods.muted": "{0} silenciado",
   "mods.unmuted": "{0} ya no está silenciado",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Sus líneas de chat están ocultas. Deja de silenciarlo desde el mismo menú."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Sus líneas de chat están ocultas. Deja de silenciarlo desde el mismo menú.",
+  "mods.get_mods": "Obtener mods",
+  "mods.find_and_add_mods_from_modrinth": "Busca y añade mods de Modrinth"
 }
