@@ -22,6 +22,33 @@ import net.minecraft.util.UseAction;
 public final class LegacyOldItems {
 	private LegacyOldItems() {}
 
+	/**
+	 * OldItemPositionMixin's two hooks have both run: the 1.7 position really is being set. They are
+	 * optional (another mod can leave them no place), and what goes with the 1.7 position (the blocking
+	 * arm, where the fishing line starts, the stick for a cast rod) must not be put on the game's own
+	 * position when they are missing. See {@link #placing()}.
+	 */
+	private static boolean savedOnce;
+	private static boolean placedOnce;
+
+	/** OldItemPositionMixin: its hook before the model transform ran. */
+	public static void sawSave() {
+		savedOnce = true;
+	}
+
+	/** OldItemPositionMixin: its hook before the model is drawn ran. */
+	public static void sawPlace() {
+		placedOnce = true;
+	}
+
+	/**
+	 * Whether held items can get the 1.7 position in this game. False until the first item has been drawn
+	 * through both hooks (a frame at most), and for good if either hook found no place.
+	 */
+	public static boolean placing() {
+		return savedOnce && placedOnce;
+	}
+
 	/** The game's current matrix. */
 	public static final OldItemPose.Matrix GL = new OldItemPose.Matrix() {
 		@Override
@@ -80,7 +107,7 @@ public final class LegacyOldItems {
 	 */
 	public static ItemStack heldInThirdPerson(LivingEntity holder, ItemStack stack) {
 		if (stack != null && stack.getItem() == Items.FISHING_ROD && holder instanceof PlayerEntity
-				&& ((PlayerEntity) holder).fishHook != null && ArcticClient.config().oldThirdPerson) {
+				&& ((PlayerEntity) holder).fishHook != null && ArcticClient.config().oldThirdPerson && placing()) {
 			return new ItemStack(Items.STICK);
 		}
 		return stack;

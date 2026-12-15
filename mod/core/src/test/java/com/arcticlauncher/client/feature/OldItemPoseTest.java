@@ -331,6 +331,36 @@ class OldItemPoseTest {
 		assertEquals(1f, OldItemPose.bowPull(500f), "never past full");
 	}
 
+	/** 1.7.10 and 1.8.9, LivingEntity: the swing's length, and swingItem's rule for starting one. */
+	@Test
+	void swing_length_follows_haste_and_mining_fatigue() {
+		assertEquals(6, OldItemPose.swingTicks(0, 0));
+		assertEquals(5, OldItemPose.swingTicks(1, 0), "Haste I");
+		assertEquals(4, OldItemPose.swingTicks(2, 0), "Haste II");
+		assertEquals(8, OldItemPose.swingTicks(0, 1), "Mining Fatigue I");
+		assertEquals(12, OldItemPose.swingTicks(0, 3), "Mining Fatigue III");
+		assertEquals(4, OldItemPose.swingTicks(2, 3), "Haste wins over Mining Fatigue");
+	}
+
+	@Test
+	void a_held_attack_restarts_the_swing_at_half_its_length() {
+		assertTrue(OldItemPose.startsSwing(false, 0, 6), "no swing running");
+		assertTrue(OldItemPose.startsSwing(true, -1, 6));
+		for (int ticks = 0; ticks < 3; ticks++) {
+			assertTrue(!OldItemPose.startsSwing(true, ticks, 6), "first half at normal speed, tick " + ticks);
+		}
+		assertTrue(OldItemPose.startsSwing(true, 3, 6));
+		// Mining Fatigue III: 12 ticks, so tick 3 to 5 is still the first half (3 was the old fixed threshold).
+		int slow = OldItemPose.swingTicks(0, 3);
+		assertTrue(!OldItemPose.startsSwing(true, 3, slow));
+		assertTrue(!OldItemPose.startsSwing(true, 5, slow));
+		assertTrue(OldItemPose.startsSwing(true, 6, slow));
+		// Haste II: 4 ticks, restarts from tick 2.
+		int fast = OldItemPose.swingTicks(2, 0);
+		assertTrue(!OldItemPose.startsSwing(true, 1, fast));
+		assertTrue(OldItemPose.startsSwing(true, 2, fast));
+	}
+
 	private static double sq(double v) {
 		return v * v;
 	}

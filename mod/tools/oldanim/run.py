@@ -118,7 +118,7 @@ def main():
             elif os.path.exists(keep) and not os.path.exists(mods + "/polarium-arctic.jar"):
                 shutil.copyfile(keep, mods + "/polarium-arctic.jar")
             on = "--on" in args
-            cfg = {k: on for k in ("oldBlockHit", "oldUseSwing", "oldBow", "oldSneak", "oldItemPosition", "oldThirdPerson", "oldRedArmor")}
+            cfg = {k: on for k in ("oldBlockHit", "oldUseSwing", "oldBow", "oldSneak", "oldItemPosition", "oldThirdPerson")}
             for kv in (opt("--cfg") or "").split(","):
                 if kv:
                     k, v = kv.split("=")

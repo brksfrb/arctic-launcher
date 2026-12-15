@@ -10,7 +10,8 @@ the call that applies an item model's transform, in any of its forms: vanilla's 
 RenderItem, and Forge's own (ForgeHooksClient.handleCameraTransforms) is gone from OptiFine's copy of that
 class, which calls it by reflection. Either one crashed the game at startup ("Critical injection failure ...
 0/1"). The mixin's hooks must also all be optional (require = 0), so a place it cannot find costs the
-feature and not the start of the game.
+feature and not the start of the game. And it must hook the two places it does use (the step before the
+transform and the draw of the model), under RenderItem's real SRG names.
 It also checks that every @Shadow field was renamed to its SRG name: Mixin looks shadows up by name at
 runtime (no refmap), so a field left with its Yarn name fails only when Forge applies the mixin in game.
 """
@@ -46,6 +47,19 @@ def srg_classes():
     with zipfile.ZipFile(SRG_ZIP) as z:
         lines = z.read("joined.srg").decode().splitlines()
     return dict(line.split()[1:3] for line in lines if line.startswith("CL: "))
+
+
+def srg_methods(owner):
+    """(SRG name, SRG descriptor) of every method of an SRG class (joined.srg)."""
+    with zipfile.ZipFile(SRG_ZIP) as z:
+        lines = z.read("joined.srg").decode().splitlines()
+    found = set()
+    for line in lines:
+        if line.startswith("MD: "):
+            name, desc = line.split()[3:5]
+            if name.rsplit("/", 1)[0] == owner:
+                found.add((name.rsplit("/", 1)[1], desc))
+    return found
 
 
 def srg_fields():
@@ -134,6 +148,19 @@ def main():
     elif any("ForgeHooksClient" in t or "isNegativeScale" in t or "ModelTransformation;apply" in t
              or "func_183005_a" in t or "func_181689_a" in t for t in item):
         bad("OldItemPositionMixin hooks the model transform call itself, which Forge or OptiFine replaces")
+    else:
+        # What it must hook instead: the call before the transform and the call that draws the model, both
+        # RenderItem's own methods under their real SRG names. Without both it places nothing.
+        methods = srg_methods("net/minecraft/client/renderer/entity/RenderItem")
+        stack, model = "Lnet/minecraft/item/ItemStack;", "Lnet/minecraft/client/resources/model/IBakedModel;"
+        for what, desc in (("the step before the model transform", f"({stack})V"), ("the model draw", f"({stack}{model})V")):
+            hits = [t for t in item if t.startswith("Lnet/minecraft/client/renderer/entity/RenderItem;") and t.endswith(desc)]
+            if not hits:
+                bad(f"OldItemPositionMixin has no hook on {what} (RenderItem method {desc})")
+            for t in hits:
+                method = t.split(";", 1)[1].split("(", 1)[0]
+                if (method, desc) not in methods:
+                    bad(f"OldItemPositionMixin hooks RenderItem.{method}{desc}, which is not a method of RenderItem")
     for name in OPTIONAL:
         if name in listings and required_hooks(listings[name]):
             bad(f"{name}: {required_hooks(listings[name])} hook(s) without require = 0 (a miss would crash the game)")

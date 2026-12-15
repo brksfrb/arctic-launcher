@@ -806,14 +806,13 @@ final class ModCatalog {
 				.toggle(() -> c.lowFire, on -> c.lowFire = on));
 		if (p.oldAnimationsWork()) {
 			out.add(new Mod("oldanimations", "1.7 Animations", Lang.t("mods.the_old_pvp_animations"), "oldanim", Category.VISUAL, "blockhit block sword swing 1.7 old") // i18n-ignore
-					.toggle(() -> c.oldBlockHit || c.oldUseSwing || c.oldBow || c.oldSneak || c.oldItemPosition || c.oldThirdPerson || c.oldRedArmor, on -> {
+					.toggle(() -> c.oldAnimations(), on -> {
 						c.oldBlockHit = on;
 						c.oldUseSwing = on;
 						c.oldBow = on;
 						c.oldSneak = on;
 						c.oldItemPosition = on;
 						c.oldThirdPerson = on;
-						c.oldRedArmor = on;
 					})
 					.settings((host, f) -> {
 						f.section(Lang.t("mods.hand"));
@@ -826,8 +825,6 @@ final class ModCatalog {
 								on -> c.oldItemPosition = on);
 						f.toggle(Lang.t("mods.third_person"), Lang.t("mods.players_hold_their_items_the_1_7_way_a"),
 								() -> c.oldThirdPerson, on -> c.oldThirdPerson = on);
-						f.toggle(Lang.t("mods.red_armor"), Lang.t("mods.armor_flashes_red_with_its_wearer_when_hit"),
-								() -> c.oldRedArmor, on -> c.oldRedArmor = on);
 						f.section(Lang.t("mods.camera"));
 						f.toggle(Lang.t("mods.smooth_sneaking"), Lang.t("mods.the_view_sinks_and_rises_when_you_sneak_not"), () -> c.oldSneak,
 								on -> c.oldSneak = on);

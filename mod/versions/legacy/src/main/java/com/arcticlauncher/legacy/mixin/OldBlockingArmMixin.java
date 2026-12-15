@@ -2,6 +2,7 @@
 package com.arcticlauncher.legacy.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.legacy.LegacyOldItems;
 import net.minecraft.client.render.entity.model.BiPedModel;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.Constant;
@@ -16,7 +17,8 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
 abstract class OldBlockingArmMixin {
 	@ModifyConstant(method = "setAngles", constant = @Constant(floatValue = -0.5235988f), require = 0)
 	private float arctic$blockingYaw(float inward) {
-		return ArcticClient.config().oldThirdPerson ? 0f : inward;
+		// Only together with the 1.7 sword position: on the game's own, the 1.8 arm is the one that fits.
+		return ArcticClient.config().oldThirdPerson && LegacyOldItems.placing() ? 0f : inward;
 	}
 }
 //#endif

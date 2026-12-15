@@ -3,9 +3,12 @@ package com.arcticlauncher.legacy.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
+import com.arcticlauncher.client.feature.OldItemPose;
 import net.minecraft.block.material.Material;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.particle.ParticleManager;
+import net.minecraft.entity.effect.StatusEffect;
+import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.player.ClientPlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.UseAction;
@@ -51,11 +54,19 @@ abstract class OldUseSwingMixin {
 			return;
 		}
 		particleManager.addBlockBreakingParticles(aim.getBlockPos(), aim.direction);
-		// LivingEntity.swingHand without ClientPlayerEntity's packet: a new swing once the last is half done.
-		if (!me.handSwinging || me.handSwingTicks >= 3 || me.handSwingTicks < 0) {
+		// LivingEntity.swingHand without ClientPlayerEntity's packet: a new swing once the last is half done,
+		// by the swing's real length (Haste shortens it, Mining Fatigue stretches it).
+		int duration = OldItemPose.swingTicks(level(me, StatusEffect.HASTE), level(me, StatusEffect.MINING_FATIGUE));
+		if (OldItemPose.startsSwing(me.handSwinging, me.handSwingTicks, duration)) {
 			me.handSwingTicks = -1;
 			me.handSwinging = true;
 		}
+	}
+
+	/** The level of an effect on the player (its amplifier + 1), 0 without it. */
+	private static int level(ClientPlayerEntity me, StatusEffect effect) {
+		StatusEffectInstance on = me.hasStatusEffect(effect) ? me.getEffectInstance(effect) : null;
+		return on == null ? 0 : on.getAmplifier() + 1;
 	}
 }
 //#endif

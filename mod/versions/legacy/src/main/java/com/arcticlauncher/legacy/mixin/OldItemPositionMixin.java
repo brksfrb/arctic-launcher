@@ -69,6 +69,7 @@ abstract class OldItemPositionMixin {
 
 	@Inject(method = WITH_MODEL, at = @At(value = "INVOKE", target = BEFORE_TRANSFORM, shift = At.Shift.AFTER), require = 0)
 	private void arctic$save(ItemStack stack, BakedModel model, ModelTransformation.Mode mode, CallbackInfo ci) {
+		LegacyOldItems.sawSave();
 		arctic$saved = LegacyOldItems.wanted(stack, model, mode, LegacyHooks.heldLayerActive);
 		if (arctic$saved) {
 			arctic$before.clear();
@@ -78,6 +79,7 @@ abstract class OldItemPositionMixin {
 
 	@Inject(method = WITH_MODEL, at = @At(value = "INVOKE", target = DRAW), require = 0)
 	private void arctic$place(ItemStack stack, BakedModel model, ModelTransformation.Mode mode, CallbackInfo ci) {
+		LegacyOldItems.sawPlace();
 		if (!arctic$saved) {
 			return;
 		}

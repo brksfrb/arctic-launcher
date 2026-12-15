@@ -130,6 +130,31 @@ public final class OldItemPose {
 		return pull > 1f ? 1f : pull;
 	}
 
+	/**
+	 * How many ticks an arm swing lasts (LivingEntity's own rule, the same in 1.7.10 and 1.8.9): 6, one
+	 * less per level of Haste, or two more per level of Mining Fatigue when there is no Haste.
+	 *
+	 * @param haste the Haste level (amplifier + 1), 0 without it
+	 * @param fatigue the Mining Fatigue level (amplifier + 1), 0 without it
+	 */
+	public static int swingTicks(int haste, int fatigue) {
+		if (haste > 0) {
+			return 6 - haste;
+		}
+		return fatigue > 0 ? 6 + fatigue * 2 : 6;
+	}
+
+	/**
+	 * Whether a swing asked for now starts one (the game's swingItem): not while one is in its first half.
+	 *
+	 * @param swinging a swing is running
+	 * @param ticks how far it is
+	 * @param duration its length ({@link #swingTicks})
+	 */
+	public static boolean startsSwing(boolean swinging, int ticks, int duration) {
+		return !swinging || ticks >= duration / 2 || ticks < 0;
+	}
+
 	/** Takes out the doubling 1.8.9 gives a flat item before its model transform. */
 	private static void undoFlatScale(Matrix m) {
 		float undo = 1f / GAME_FLAT_SCALE;

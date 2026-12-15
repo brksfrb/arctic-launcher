@@ -12,8 +12,8 @@ import org.spongepowered.asm.mixin.injection.Redirect;
 //#endif
 
 /**
- * Hit color: the tint on hurt mobs and players (red, green, blue of the overlay). 1.7 red armor (1.8.9):
- * armor takes that tint too, as it did in 1.7, where the hurt flash was drawn over the body and each armor
+ * Hit color: the tint on hurt mobs and players (red, green, blue of the overlay). With 1.7 Animations on
+ * (1.8.9) armor takes that tint too, as it did in 1.7, where the hurt flash was drawn over the body and each armor
  * piece (not over the held item, which stays as it is in both versions).
  */
 @Mixin(LivingEntityRenderer.class)
@@ -45,7 +45,7 @@ abstract class LivingEntityRendererMixin {
 	@Redirect(method = "renderFeatures", require = 0, at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/render/entity/feature/FeatureRenderer;combineTextures()Z"))
 	private boolean arctic$redArmor(FeatureRenderer<?> feature) {
-		return feature.combineTextures() || (feature instanceof ArmorRenderer && ArcticClient.config().oldRedArmor);
+		return feature.combineTextures() || (feature instanceof ArmorRenderer && ArcticClient.config().oldAnimations());
 	}
 	//#endif
 }
