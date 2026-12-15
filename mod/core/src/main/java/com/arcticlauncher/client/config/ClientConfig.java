@@ -274,7 +274,7 @@ public final class ClientConfig {
 	public String autoGgMessage = "gg";
 	/** The last Quickplay command, for Play again. */
 	public String quickplayLast = "";
-	/** Auto Text: answers sent when a chat line contains a trigger. */
+	/** Auto Respond: answers sent when a chat line contains a trigger. */
 	public boolean autoReply;
 	/** Chat Mute: players whose lines never show, and words that hide a line (comma-separated). */
 	public String chatMuted = "";

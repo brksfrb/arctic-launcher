@@ -43,6 +43,19 @@ class FreelookTest extends CameraTest {
 	}
 
 	@Test
+	void freelookWorksWithoutEnablingSnaplook() {
+		snaplookWorks = false;
+		config.freelookMode = ClientConfig.FREELOOK_TOGGLE;
+		key(MAIN, true);
+		assertRestored(2);
+		look(true);
+		look(false);
+		assertTrue(features.turn(10, 10));
+		look(true);
+		assertRestored(2);
+	}
+
+	@Test
 	void holdStillResumesAfterAScreenAndEndsOnRelease() {
 		assertEquals("key.keyboard.left.alt", config.freelookKey);
 		look(true);

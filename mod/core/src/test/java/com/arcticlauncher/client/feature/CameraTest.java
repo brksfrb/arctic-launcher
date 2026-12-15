@@ -21,6 +21,7 @@ abstract class CameraTest {
 	boolean typing;
 	boolean screenOpen;
 	boolean dead;
+	boolean snaplookWorks = true;
 	Object player = new Object();
 	Object world = new Object();
 	boolean emotePlaying;
@@ -30,9 +31,10 @@ abstract class CameraTest {
 				(proxy, method, args) -> {
 					String name = method.getName();
 					if (name.equals("hasFeatures") || name.equals("freelookWorks")) return true;
+					if (name.equals("snaplookWorks")) return snaplookWorks;
 					if (name.equals("isKeyDown")) return keys.contains(args[0]) && !(typing && CapsLock.KEY.equals(args[0]));
 					if (name.equals("physicalKeyDown")) return keys.contains(args[0]);
-					if (name.equals("position")) return new double[] {0, 0, 0, 35, -20};
+					if (name.equals("position") || name.equals("freelookPosition")) return new double[] {0, 0, 0, 35, -20};
 					if (name.equals("noScreen")) return !screenOpen;
 					if (name.equals("dead")) return dead;
 					if (name.equals("cameraPlayer")) return player;

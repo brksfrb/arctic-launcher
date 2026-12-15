@@ -339,7 +339,7 @@ public final class ArcticClient {
 		return com.arcticlauncher.client.feature.ChatMute.hidden(text, config);
 	}
 
-	/** You typed this (commands with their "/"): true when an Auto Text command alias took it, so it must not be sent. */
+	/** You typed this (commands with their "/"): true when an Auto Respond command alias took it, so it must not be sent. */
 	public static boolean typedAlias(String typed) {
 		return com.arcticlauncher.client.feature.AutoReplies.intercept(typed, config.autoReply, config.autoReplies, platform);
 	}
@@ -347,7 +347,7 @@ public final class ArcticClient {
 	/** A chat line arrived (for Auto GG). */
 	public static void chatLine(String text) {
 		if (chatHidden(text)) {
-			// Muted lines leave no trace: not in the history, the search, Auto GG or Auto Text.
+			// Muted lines leave no trace: not in the history, the search, Auto GG or Auto Respond.
 			return;
 		}
 		AUTO_GG.onChat(text, config.autoGg, config.autoGgMessage);

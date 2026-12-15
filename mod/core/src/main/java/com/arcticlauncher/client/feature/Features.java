@@ -127,7 +127,7 @@ public final class Features {
 		if (wantLook != freelook) {
 			setFreelook(wantLook);
 		}
-		tickSnaplook(inGame && platform.freelookWorks() && !freelook && config.snaplookEnabled);
+		tickSnaplook(inGame && platform.snaplookWorks() && !freelook && config.snaplookEnabled);
 		emoteView(screenOpen);
 		CameraView view = activeCameraView();
 		// Locked views start, update and end after vanilla handles F5 on both loaders.
@@ -345,7 +345,7 @@ public final class Features {
 
 	private void setFreelook(boolean on) {
 		if (on) {
-			double[] p = platform.position();
+			double[] p = platform.freelookPosition();
 			if (p == null) {
 				return;
 			}

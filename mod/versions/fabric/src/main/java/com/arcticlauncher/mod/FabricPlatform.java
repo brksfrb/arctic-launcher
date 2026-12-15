@@ -160,13 +160,23 @@ final class FabricPlatform implements Platform {
 		if (p == null) {
 			return null;
 		}
-		//#if MC < 1.14
-		// The 1.13 mappings mix up the rotation fields. Read the current angles through vanilla.
-		return new double[] {Compat.x(p), Compat.y(p), Compat.z(p), p.getViewYRot(1), p.getViewXRot(1)};
-		//#else
 		return new double[] {Compat.x(p), Compat.y(p), Compat.z(p), Compat.yRot(p), Compat.xRot(p)};
-		//#endif
 	}
+
+	//#if MC < 1.14
+	@Override
+	public double[] freelookPosition() {
+		// The 1.13 mappings mix up the rotation fields. Start Freelook at vanilla's view angles.
+		LocalPlayer p = mc().player;
+		return p == null ? null : new double[] {Compat.x(p), Compat.y(p), Compat.z(p), p.getViewYRot(1), p.getViewXRot(1)};
+	}
+
+	@Override
+	public boolean snaplookWorks() {
+		// The 1.13 camera hooks were added for Freelook only.
+		return false;
+	}
+	//#endif
 
 	@Override
 	public boolean keyDown(GameKey key) {

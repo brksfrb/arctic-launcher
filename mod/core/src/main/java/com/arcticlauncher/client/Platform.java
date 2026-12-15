@@ -134,9 +134,18 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Zoom, Freelook, Fullbright and the other game features work on this version. */
 	boolean hasFeatures();
 
-	/** Freelook and Snaplook can turn the camera on this version (they need a hook into how the view is set up). */
+	/** Initial Freelook pose, in the same format as position(). */
+	default double[] freelookPosition() {
+		return position();
+	}
+
+	/** Freelook can turn the camera on this version. */
 	default boolean freelookWorks() {
 		return true;
+	}
+
+	default boolean snaplookWorks() {
+		return freelookWorks();
 	}
 
 	/** Boat rotation can work here: the version limits how far a boat rider turns (1.9 and later; 1.8.9 has no limit) and the hook exists. */

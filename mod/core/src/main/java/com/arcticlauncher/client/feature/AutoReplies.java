@@ -7,8 +7,8 @@ import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.AutoReply;
 
 /**
- * Auto Text: when a chat line contains your trigger text, send the answer
- * (a message or a command) a moment later. Placeholders work as in Quick Messages.
+ * Auto Respond: when a chat line contains your trigger text, send the answer
+ * (a message or a command) a moment later. Placeholders work as in Auto Text.
  */
 public final class AutoReplies {
 	public static final int MAX = 8;
