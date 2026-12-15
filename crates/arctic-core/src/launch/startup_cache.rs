@@ -214,7 +214,8 @@ fn class_list_flags(dir: &Path, key: &str) -> Vec<String> {
         .map_or(0, |d| d.as_millis());
     let log = dir.join(format!("{LOG_PREFIX}{stamp}.log"));
     flags.extend([
-        format!("-Xlog:class+load=info:file={}", path_arg(log.clone())),
+        // Quoted like the GC log: an unquoted `C:/...` is split at the drive colon (#1027).
+        format!("-Xlog:class+load=info:file=\"{}\"", path_arg(log.clone())),
         format!("-Darctic.classlog={}", path_arg(log)),
         format!("-Darctic.classlist={}", path_arg(list)),
         format!("-Darctic.classkey={key}"),

@@ -98,8 +98,10 @@ pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> 
             return Vec::new();
         }
         // Unified logging: pauses at info level only, three 5 MB files.
+        // The file name is quoted: unquoted, the JVM splits `C:/Users/...` at the drive colon,
+        // reads the rest of the path as decorators and refuses to start (crash #1027).
         vec![format!(
-            "-Xlog:safepoint*=info,gc*=info:file={file}:time,uptime,level,tags:filecount=3,filesize=5m"
+            "-Xlog:safepoint*=info,gc*=info:file=\"{file}\":time,uptime,level,tags:filecount=3,filesize=5m"
         )]
     } else {
         // Java 8 has no safepoint log of its own; "application threads were stopped" covers it.
@@ -160,7 +162,9 @@ mod tests {
         for major in [9, 17, 21, 25] {
             let args = flags(Some(major), tmp.path(), &[]);
             assert_eq!(args.len(), 1);
-            assert!(args[0].starts_with("-Xlog:safepoint*=info,gc*=info:file="));
+            // Quoted, so a Windows drive colon is not read as an option separator (#1027).
+            assert!(args[0].starts_with("-Xlog:safepoint*=info,gc*=info:file=\""));
+            assert!(args[0].contains("jvm-gc.log\":time"));
             assert!(args[0].contains(LOG_NAME));
             assert!(args[0].ends_with(":time,uptime,level,tags:filecount=3,filesize=5m"));
         }

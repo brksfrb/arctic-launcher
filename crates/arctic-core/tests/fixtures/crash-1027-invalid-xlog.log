@@ -1,0 +1,13 @@
+Exit signals:
+  launch id=1a279bab701-1270-7 pid=3752 heap=2048_MB; other game instance on this directory: none
+  game pid 3752, launch id 1a279bab701-1270-7
+  shutdown hook: exit tracer was not running, so this is unknown
+  exit trace (System.exit/Runtime.halt caller): none recorded
+
+
+---- child stdout/stderr ----
+[stdout] [0.004s][warning][logging] Ignoring excess -Xlog options: "filecount=3,filesize=5m"
+[stdout] [0.004s][error  ][logging] Invalid decorator '/Users/<user>/AppData/Local/ArcticLauncher/profiles/default/instances/fabric-1-17-1/copies/1/logs/jvm-gc.log'.
+[stderr] Invalid -Xlog option '-Xlog:safepoint*=info,gc*=info:file=<home>/AppData/Local/ArcticLauncher/profiles/default/instances/fabric-1-17-1/copies/1/logs/jvm-gc.log:time,uptime,level,tags:filecount=3,filesize=5m', see error log for details.
+---- instance mods (file name | mod version, when known) ----
+HCsCR-2.1.14+1.17.1-fabric.jar | 2.1.14+1.17.1-fabric
