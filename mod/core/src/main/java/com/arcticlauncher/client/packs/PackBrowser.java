@@ -75,7 +75,12 @@ public final class PackBrowser {
 				facet(all, "categories:iris");
 			}
 			if (kind == Kind.MOD && !loader.isEmpty()) {
-				facet(all, "categories:" + loader);
+				// One group: a project listed under any of the names this loader takes.
+				JsonArray group = new JsonArray();
+				for (String name : ModLoaders.accepted(loader)) {
+					group.add(new JsonPrimitive("categories:" + name));
+				}
+				all.add(group);
 			}
 			if (thisVersion || kind == Kind.MOD) {
 				facet(all, "versions:" + version);
@@ -125,7 +130,8 @@ public final class PackBrowser {
 		public final List<String> loaders;
 		public final String fileName;
 		public final boolean compatible;
-		private final JsonObject file;
+		/** The whole version as Modrinth sent it (its files and what it needs). */
+		private final JsonObject release;
 
 		Version(JsonObject o, JsonObject file, String mc, Kind kind, String loader) {
 			String number = str(o, "version_number");
@@ -134,10 +140,10 @@ public final class PackBrowser {
 			type = str(o, "version_type");
 			games = strings(o.getAsJsonArray("game_versions"));
 			loaders = strings(o.getAsJsonArray("loaders"));
-			this.file = file;
+			this.release = o;
 			fileName = safeName(str(file, "filename"), kind);
 			compatible = games.contains(mc) && (kind != Kind.SHADER || loaders.contains("iris"))
-					&& (kind != Kind.MOD || loaders.contains(loader));
+					&& (kind != Kind.MOD || ModLoaders.runsOn(loaders, loader));
 		}
 	}
 
@@ -188,6 +194,7 @@ public final class PackBrowser {
 	private final File indexFile;
 	/** Mods only: the loader this game runs ("fabric", "legacy-fabric", "forge", "neoforge"; "" unknown). */
 	private final String loader;
+	private final Net net;
 	private final Gson gson = new Gson();
 	private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "arctic-packs");
@@ -221,17 +228,73 @@ public final class PackBrowser {
 	private final Map<String, String> present = new ConcurrentHashMap<String, String>();
 	private boolean scanned;
 	private static final int MAX_SCANNED = 500;
+	/** A mod that needs more other mods than this isn't added in game. */
+	static final int MAX_NEEDED = 24;
+	/** Where the launcher keeps the whole Fabric API while a cut-down one is in the mods folder (slim_api.rs). */
+	private static final String API_STASH = "mods-full-api";
+
+	/** The network, so tests can stand in for Modrinth. */
+	interface Net {
+		String get(String url) throws IOException;
+
+		String post(String url, String json) throws IOException;
+
+		/** Save {@code url} to {@code file}; returns the SHA-1 (hex) of what arrived. */
+		String download(String url, File file, long maxBytes) throws IOException;
+	}
+
+	private static final Net HTTP = new Net() {
+		@Override
+		public String get(String url) throws IOException {
+			return Http.getText(url, null);
+		}
+
+		@Override
+		public String post(String url, String json) throws IOException {
+			return Http.send("POST", url, null, json);
+		}
+
+		@Override
+		public String download(String url, File file, long maxBytes) throws IOException {
+			return Http.downloadTo(url, file, maxBytes);
+		}
+	};
+
+	/** A mod this one can't run without has no file for this game and loader. */
+	static final class MissingDependency extends IOException {
+		private static final long serialVersionUID = 1L;
+		final String project;
+
+		MissingDependency(String project) {
+			super("a mod it needs has no file for this game");
+			this.project = project;
+		}
+	}
+
+	/** The project has no file for this game version and loader. */
+	static final class NoCompatibleFile extends IOException {
+		private static final long serialVersionUID = 1L;
+
+		NoCompatibleFile(String message) {
+			super(message);
+		}
+	}
 
 	public PackBrowser(Platform platform, File configDir) {
 		this(platform, configDir, Kind.RESOURCE, null);
 	}
 
 	public PackBrowser(Platform platform, File configDir, Kind kind, ShaderPacks shaders) {
+		this(platform, configDir, kind, shaders, kind == Kind.MOD ? ModLoaders.current(platform.minecraftVersion()) : "", HTTP);
+	}
+
+	PackBrowser(Platform platform, File configDir, Kind kind, ShaderPacks shaders, String loader, Net net) {
 		this.platform = platform;
 		this.kind = kind;
 		this.shaders = shaders;
 		this.indexFile = new File(configDir, kind.indexFile);
-		this.loader = kind == Kind.MOD ? ModLoaders.current(platform.minecraftVersion()) : "";
+		this.loader = loader;
+		this.net = net;
 		loadIndex();
 	}
 
@@ -361,10 +424,16 @@ public final class PackBrowser {
 	 */
 	private void scanMods() {
 		File dir = folder();
-		File[] files = dir == null ? null : dir.listFiles();
-		if (files == null) {
+		File[] inFolder = dir == null ? null : dir.listFiles();
+		if (inFolder == null) {
 			scanned = true;
 			return;
+		}
+		List<File> files = new ArrayList<File>(java.util.Arrays.asList(inFolder));
+		// The whole Fabric API waits here while the launcher's cut-down one is loaded: it is installed.
+		File[] stashed = new File(dir.getAbsoluteFile().getParentFile(), API_STASH).listFiles();
+		if (stashed != null) {
+			files.addAll(java.util.Arrays.asList(stashed));
 		}
 		try {
 			Map<String, String> byHash = new java.util.HashMap<String, String>();
@@ -383,7 +452,7 @@ public final class PackBrowser {
 				}
 				ask.add("hashes", hashes);
 				ask.addProperty("algorithm", "sha1");
-				JsonObject answer = gson.fromJson(Http.send("POST", API + "/version_files", null, gson.toJson(ask)), JsonObject.class);
+				JsonObject answer = gson.fromJson(net.post(API + "/version_files", gson.toJson(ask)), JsonObject.class);
 				for (Map.Entry<String, JsonElement> e : answer.entrySet()) {
 					String project = str(e.getValue().getAsJsonObject(), "project_id");
 					String file = byHash.get(e.getKey().toLowerCase(java.util.Locale.ROOT));
@@ -418,7 +487,7 @@ public final class PackBrowser {
 	private List<Pack> find(String query, int offset, Filters filters) throws IOException {
 		String url = API + "/search?limit=" + PAGE + "&offset=" + offset + "&index=" + enc(filters.sort)
 				+ "&query=" + enc(query) + "&facets=" + enc(filters.facets(kind, platform.minecraftVersion(), loader));
-		JsonObject answer = gson.fromJson(Http.getText(url, null), JsonObject.class);
+		JsonObject answer = gson.fromJson(net.get(url), JsonObject.class);
 		List<Pack> out = new ArrayList<Pack>();
 		for (JsonElement e : answer.getAsJsonArray("hits")) {
 			out.add(new Pack(e.getAsJsonObject(), platform.minecraftVersion()));
@@ -450,9 +519,9 @@ public final class PackBrowser {
 		detailLoading = true;
 		detailWorker.execute(() -> {
 			try {
-				JsonObject project = gson.fromJson(Http.getText(API + "/project/" + enc(pack.id), null), JsonObject.class);
+				JsonObject project = gson.fromJson(net.get(API + "/project/" + enc(pack.id)), JsonObject.class);
 				String loaders = kind == Kind.SHADER ? "?loaders=" + enc("[\"iris\"]") : "";
-				JsonArray list = gson.fromJson(Http.getText(API + "/project/" + enc(pack.id) + "/version" + loaders, null), JsonArray.class);
+				JsonArray list = gson.fromJson(net.get(API + "/project/" + enc(pack.id) + "/version" + loaders), JsonArray.class);
 				List<Version> versions = parseVersions(list, platform.minecraftVersion(), kind, loader);
 				if (id == detailSeq) {
 					detail = new Detail(pack.id, project, versions);
@@ -504,12 +573,24 @@ public final class PackBrowser {
 		return v.fileName.equals(installedFile(projectId));
 	}
 
+	/**
+	 * Whether this version's Install button does anything: it is for this game (and loader), nothing
+	 * is being installed, and for mods the project isn't in the mods folder yet in any version
+	 * (two jars of one mod stop the game from starting).
+	 */
+	public boolean canInstall(String projectId, Version v) {
+		return busy == null && v.compatible && (kind != Kind.MOD || (modsAllowed() && installedFile(projectId) == null));
+	}
+
 	/** Download one chosen version and turn it on. */
 	public void install(final Pack pack, final Version version) {
 		if (busy != null || !version.compatible || (kind == Kind.MOD && !modsAllowed())) {
 			return;
 		}
-		doInstall(pack, () -> version.file);
+		if (alreadyAdded(pack)) {
+			return;
+		}
+		doInstall(pack, () -> version.release);
 	}
 
 	/** Download the newest file for this version and turn it on. */
@@ -517,66 +598,39 @@ public final class PackBrowser {
 		if (busy != null || !pack.compatible || (kind == Kind.MOD && !modsAllowed())) {
 			return;
 		}
-		doInstall(pack, () -> newestFile(pack.id));
+		if (alreadyAdded(pack)) {
+			return;
+		}
+		doInstall(pack, () -> newestRelease(pack.id));
 	}
 
-	private interface FileSource {
+	/** Mods only: the project is in the mods folder already (any version); says so. */
+	private boolean alreadyAdded(Pack pack) {
+		if (kind != Kind.MOD || installedFile(pack.id) == null) {
+			return false;
+		}
+		status = Lang.t("looks.mods.already_there", pack.title);
+		return true;
+	}
+
+	/** The version to install, as Modrinth lists it. */
+	private interface ReleaseSource {
 		JsonObject get() throws IOException;
 	}
 
-	private void doInstall(final Pack pack, final FileSource source) {
+	private void doInstall(final Pack pack, final ReleaseSource source) {
 		busy = pack.id;
 		status = Lang.t("looks.downloading") + pack.title + "…";
 		worker.execute(() -> {
 			try {
-				JsonObject file = source.get();
-				if (!ModrinthUrls.allowed(str(file, "url"))) {
-					throw new IOException("not a Modrinth download");
-				}
-				String name = safeName(str(file, "filename"), kind);
-				File dir = folder();
-				if (dir == null || name.isEmpty()) {
-					throw new IOException("no pack folder");
-				}
-				dir.mkdirs();
-				File target = new File(dir, name);
-				if (kind == Kind.MOD && (target.exists() || new File(dir, name + ".disabled").exists())) {
-					// Never replace a jar the running game may have open, or one that was turned off.
-					index.put(pack.id, name);
-					saveIndex();
-					status = Lang.t("looks.mods.already_there", pack.title);
-					return;
-				}
-				File partial = File.createTempFile("arctic-pack-", ".part", dir);
-				String expected = file.getAsJsonObject("hashes").get("sha1").getAsString();
-				if (!expected.matches("[0-9a-fA-F]{40}")) {
-					throw new IOException("the file has no checksum");
-				}
-				try {
-					String got = Http.downloadTo(str(file, "url"), partial, MAX_PACK_BYTES);
-					if (!got.equalsIgnoreCase(expected)) {
-						throw new IOException("the download was damaged, try again");
-					}
-					Files.move(partial.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-				} finally {
-					partial.delete();
-				}
-				index.put(pack.id, name);
-				saveIndex();
 				if (kind == Kind.MOD) {
-					present.put(pack.id, name);
-					status = Lang.t("looks.mods.added_restart", pack.title);
-					Notices.post(pack.title, Lang.t("looks.mods.restart_notice"));
-				} else if (kind == Kind.SHADER) {
-					status = Lang.t("looks.pack_installed", pack.title) + (shaders.available() ? Lang.t("looks.select_turn_on_to_use_it") : Lang.t(shaders.needsIrisKey()));
-					if (!shaders.available() && shaders.irisExists()) {
-						// Iris is added at the next start: say so where it can't be missed.
-						Notices.post(pack.title, Lang.t(ShaderPacks.READY_RESTART));
-					}
+					installMod(pack, source.get());
 				} else {
-					platform.runOnGameThread(() -> platform.enableResourcePack(name));
-					status = pack.title + Lang.t("looks.is_on_the_game_is_loading_it");
+					installPack(pack, primaryFile(source.get().getAsJsonArray("files")));
 				}
+			} catch (MissingDependency e) {
+				// Adding the mod alone would leave a game that doesn't start: add nothing, and say why.
+				status = Lang.t("looks.mods.needs_missing", pack.title, title(e.project));
 			} catch (IOException | RuntimeException e) {
 				status = Lang.t("looks.couldnt_install") + pack.title + ": " + e.getMessage();
 			} finally {
@@ -585,14 +639,263 @@ public final class PackBrowser {
 		});
 	}
 
+	/** A resource or shader pack: one file, replaced if it is there. */
+	private void installPack(final Pack pack, JsonObject file) throws IOException {
+		if (!ModrinthUrls.allowed(str(file, "url"))) {
+			throw new IOException("not a Modrinth download");
+		}
+		final String name = safeName(str(file, "filename"), kind);
+		File dir = folder();
+		if (dir == null || name.isEmpty()) {
+			throw new IOException("no pack folder");
+		}
+		dir.mkdirs();
+		File target = new File(dir, name);
+		File partial = fetch(file, dir);
+		try {
+			Files.move(partial.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+		} finally {
+			partial.delete();
+		}
+		index.put(pack.id, name);
+		saveIndex();
+		if (kind == Kind.SHADER) {
+			status = Lang.t("looks.pack_installed", pack.title) + (shaders.available() ? Lang.t("looks.select_turn_on_to_use_it") : Lang.t(shaders.needsIrisKey()));
+			if (!shaders.available() && shaders.irisExists()) {
+				// Iris is added at the next start: say so where it can't be missed.
+				Notices.post(pack.title, Lang.t(ShaderPacks.READY_RESTART));
+			}
+		} else {
+			platform.runOnGameThread(() -> platform.enableResourcePack(name));
+			status = pack.title + Lang.t("looks.is_on_the_game_is_loading_it");
+		}
+	}
+
+	/** Download a Modrinth file next to where it will go and check it; the caller moves or deletes it. */
+	private File fetch(JsonObject file, File dir) throws IOException {
+		if (!ModrinthUrls.allowed(str(file, "url"))) {
+			throw new IOException("not a Modrinth download");
+		}
+		JsonObject hashes = file.has("hashes") && file.get("hashes").isJsonObject() ? file.getAsJsonObject("hashes") : new JsonObject();
+		String expected = str(hashes, "sha1");
+		if (!expected.matches("[0-9a-fA-F]{40}")) {
+			throw new IOException("the file has no checksum");
+		}
+		File partial = File.createTempFile("arctic-pack-", ".part", dir);
+		boolean ok = false;
+		try {
+			String got = net.download(str(file, "url"), partial, MAX_PACK_BYTES);
+			if (!expected.equalsIgnoreCase(got)) {
+				throw new IOException("the download was damaged, try again");
+			}
+			ok = true;
+			return partial;
+		} finally {
+			if (!ok) {
+				partial.delete();
+			}
+		}
+	}
+
+	/**
+	 * A mod, with every mod it can't run without. Nothing goes into the mods folder unless all of
+	 * it arrived whole, no jar already there is replaced, and a project that is there (in any
+	 * version) is left as it is.
+	 */
+	private void installMod(Pack pack, JsonObject release) throws IOException {
+		File dir = folder();
+		if (dir == null) {
+			throw new IOException("no mods folder");
+		}
+		dir.mkdirs();
+		if (!scanned) {
+			scanMods();
+		}
+		if (installedFile(pack.id) != null) {
+			status = Lang.t("looks.mods.already_there", pack.title);
+			return;
+		}
+		Map<String, JsonObject> plan = withRequired(pack.id, release);
+		Map<String, String> names = new java.util.LinkedHashMap<String, String>();
+		Map<String, JsonObject> files = new java.util.LinkedHashMap<String, JsonObject>();
+		for (Map.Entry<String, JsonObject> e : plan.entrySet()) {
+			JsonObject file = primaryFile(e.getValue().getAsJsonArray("files"));
+			String name = safeName(str(file, "filename"), kind);
+			if (new File(dir, name).exists() || new File(dir, name + ".disabled").exists()) {
+				// Never replace a jar the running game may have open, or one that was turned off.
+				index.put(e.getKey(), name);
+				if (e.getKey().equals(pack.id)) {
+					saveIndex();
+					status = Lang.t("looks.mods.already_there", pack.title);
+					return;
+				}
+				continue;
+			}
+			names.put(e.getKey(), name);
+			files.put(e.getKey(), file);
+		}
+		Map<String, File> partials = new java.util.LinkedHashMap<String, File>();
+		List<String> added = new ArrayList<String>();
+		boolean main = false;
+		try {
+			for (Map.Entry<String, JsonObject> e : files.entrySet()) {
+				partials.put(e.getKey(), fetch(e.getValue(), dir));
+			}
+			// What it needs goes in first, so the mod is never there without it.
+			List<String> order = new ArrayList<String>(partials.keySet());
+			order.remove(pack.id);
+			order.add(pack.id);
+			for (String project : order) {
+				String name = names.get(project);
+				try {
+					placeNew(partials.get(project).toPath(), new File(dir, name).toPath());
+					if (project.equals(pack.id)) {
+						main = true;
+					} else {
+						added.add(project);
+					}
+				} catch (java.nio.file.FileAlreadyExistsException e) {
+					// Put there while this was downloading: that file stays.
+				}
+				index.put(project, name);
+				present.put(project, name);
+			}
+		} finally {
+			for (File partial : partials.values()) {
+				partial.delete();
+			}
+			saveIndex();
+		}
+		if (!main) {
+			status = Lang.t("looks.mods.already_there", pack.title);
+			return;
+		}
+		status = added.isEmpty() ? Lang.t("looks.mods.added_restart", pack.title)
+				: Lang.t("looks.mods.added_with_needed", pack.title, titles(added));
+		Notices.post(pack.title, Lang.t("looks.mods.restart_notice"));
+	}
+
+	/**
+	 * Put a finished download in place under {@code target} only if nothing is there: one step, so
+	 * a file that appears between the look and the move is never replaced. (A plain move isn't
+	 * that: it looks first, or replaces.) A hard link is; where the folder can't have links, the
+	 * copy that refuses to open an existing file is.
+	 */
+	static void placeNew(java.nio.file.Path partial, java.nio.file.Path target) throws IOException {
+		try {
+			Files.createLink(target, partial);
+			return;
+		} catch (java.nio.file.FileAlreadyExistsException e) {
+			throw e;
+		} catch (IOException | UnsupportedOperationException | SecurityException e) {
+			// No hard links here (FAT, some network folders): copy instead.
+		}
+		try {
+			Files.copy(partial, target);
+		} catch (java.nio.file.FileAlreadyExistsException e) {
+			throw e;
+		} catch (IOException e) {
+			// Half a jar would stop the game from starting.
+			Files.deleteIfExists(target);
+			throw e;
+		}
+	}
+
+	/**
+	 * {@code release} of {@code project} and, before a restart can load it, every mod it requires
+	 * that isn't in the mods folder: each one's newest version for this game and loader (the one
+	 * the mod names, when that fits), and what those require in turn. In the order found.
+	 *
+	 * @throws MissingDependency when a required mod has no version for this game and loader
+	 */
+	Map<String, JsonObject> withRequired(String project, JsonObject release) throws IOException {
+		Map<String, JsonObject> plan = new java.util.LinkedHashMap<String, JsonObject>();
+		plan.put(project, release);
+		java.util.ArrayDeque<JsonObject> queue = new java.util.ArrayDeque<JsonObject>();
+		queue.add(release);
+		String mc = platform.minecraftVersion();
+		while (!queue.isEmpty()) {
+			JsonObject from = queue.poll();
+			if (!from.has("dependencies") || !from.get("dependencies").isJsonArray()) {
+				continue;
+			}
+			for (JsonElement entry : from.getAsJsonArray("dependencies")) {
+				if (!entry.isJsonObject() || !"required".equals(str(entry.getAsJsonObject(), "dependency_type"))) {
+					continue;
+				}
+				String needed = str(entry.getAsJsonObject(), "project_id");
+				String versionId = str(entry.getAsJsonObject(), "version_id");
+				if (needed.isEmpty() && versionId.isEmpty()) {
+					// A file from outside Modrinth: nothing to fetch (the launcher passes these by too).
+					continue;
+				}
+				JsonObject named = null;
+				if (!versionId.isEmpty() && (needed.isEmpty() || !known(plan, needed))) {
+					try {
+						named = gson.fromJson(net.get(API + "/version/" + enc(versionId)), JsonObject.class);
+					} catch (IOException | RuntimeException e) {
+						if (needed.isEmpty()) {
+							throw new IOException("couldn't look up a mod it needs");
+						}
+					}
+					if (needed.isEmpty() && named != null) {
+						needed = str(named, "project_id");
+					}
+					if (needed.isEmpty()) {
+						throw new IOException("couldn't look up a mod it needs");
+					}
+				}
+				if (known(plan, needed)) {
+					continue;
+				}
+				JsonObject chosen = named != null && fits(named, mc, kind, loader) ? named : null;
+				if (chosen == null) {
+					try {
+						chosen = newestRelease(needed);
+					} catch (NoCompatibleFile e) {
+						throw new MissingDependency(needed);
+					}
+				}
+				if (plan.size() > MAX_NEEDED) {
+					throw new IOException("it needs too many other mods");
+				}
+				plan.put(needed, chosen);
+				queue.add(chosen);
+			}
+		}
+		return plan;
+	}
+
+	private boolean known(Map<String, JsonObject> plan, String project) {
+		return plan.containsKey(project) || installedFile(project) != null;
+	}
+
+	/** A project's name for a message; its id when Modrinth can't be asked. */
+	private String title(String project) {
+		try {
+			String title = str(gson.fromJson(net.get(API + "/project/" + enc(project)), JsonObject.class), "title");
+			return title.isEmpty() ? project : title;
+		} catch (IOException | RuntimeException e) {
+			return project;
+		}
+	}
+
+	private String titles(List<String> projects) {
+		StringBuilder out = new StringBuilder();
+		for (String project : projects) {
+			out.append(out.length() == 0 ? "" : ", ").append(title(project));
+		}
+		return out.toString();
+	}
+
 	/** Installation always requires a file for the running game, even when browsing all versions. */
-	private JsonObject newestFile(String projectId) throws IOException {
+	private JsonObject newestRelease(String projectId) throws IOException {
 		String versions = gson.toJson(new String[] {platform.minecraftVersion()});
 		String loaders = kind == Kind.SHADER ? "&loaders=" + enc("[\"iris\"]")
-				: kind == Kind.MOD ? "&loaders=" + enc(gson.toJson(new String[] {loader})) : "";
-		JsonArray list = gson.fromJson(Http.getText(API + "/project/" + projectId + "/version?game_versions=" + enc(versions) + loaders, null),
+				: kind == Kind.MOD ? "&loaders=" + enc(gson.toJson(ModLoaders.accepted(loader))) : "";
+		JsonArray list = gson.fromJson(net.get(API + "/project/" + enc(projectId) + "/version?game_versions=" + enc(versions) + loaders),
 				JsonArray.class);
-		return compatibleFile(list, platform.minecraftVersion(), kind, loader);
+		return compatibleRelease(list, platform.minecraftVersion(), kind, loader);
 	}
 
 	static JsonObject compatibleFile(JsonArray versions, String version, Kind kind) throws IOException {
@@ -600,15 +903,25 @@ public final class PackBrowser {
 	}
 
 	static JsonObject compatibleFile(JsonArray versions, String version, Kind kind, String loader) throws IOException {
-		for (JsonElement entry : versions) {
-			JsonObject release = entry.getAsJsonObject();
-			if (contains(release.getAsJsonArray("game_versions"), version)
-					&& (kind != Kind.SHADER || contains(release.getAsJsonArray("loaders"), "iris"))
-					&& (kind != Kind.MOD || contains(release.getAsJsonArray("loaders"), loader))) {
-				return primaryFile(release.getAsJsonArray("files"));
+		return primaryFile(compatibleRelease(versions, version, kind, loader).getAsJsonArray("files"));
+	}
+
+	/** The first (newest) version listed for this game, and for mods for a loader name this game takes. */
+	static JsonObject compatibleRelease(JsonArray versions, String version, Kind kind, String loader) throws IOException {
+		if (versions != null) {
+			for (JsonElement entry : versions) {
+				if (entry.isJsonObject() && fits(entry.getAsJsonObject(), version, kind, loader)) {
+					return entry.getAsJsonObject();
+				}
 			}
 		}
-		throw new IOException("no compatible " + (kind == Kind.SHADER ? "Iris " : "") + "file for Minecraft " + version);
+		throw new NoCompatibleFile("no compatible " + (kind == Kind.SHADER ? "Iris " : "") + "file for Minecraft " + version);
+	}
+
+	private static boolean fits(JsonObject release, String version, Kind kind, String loader) {
+		return contains(release.getAsJsonArray("game_versions"), version)
+				&& (kind != Kind.SHADER || contains(release.getAsJsonArray("loaders"), "iris"))
+				&& (kind != Kind.MOD || ModLoaders.runsOn(strings(release.getAsJsonArray("loaders")), loader));
 	}
 
 	private static boolean contains(JsonArray values, String wanted) {

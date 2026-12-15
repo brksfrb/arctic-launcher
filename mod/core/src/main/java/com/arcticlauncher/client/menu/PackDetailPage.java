@@ -59,7 +59,7 @@ final class PackDetailPage {
 		StringBuilder meta = new StringBuilder(Lang.t("looks.gallery_by_author", pack.author));
 		meta.append(" · ").append(PacksTab.downloads(d.downloads));
 		for (String c : d.categories) {
-			meta.append(" · ").append(capitalise(c));
+			meta.append(" · ").append(PacksTab.label(c));
 		}
 		ImageBox icon = new ImageBox(() -> icons.remote(iconUrl), pack.title);
 		put(host, scroll, icon, x, y, ICON, ICON);
@@ -124,10 +124,6 @@ final class PackDetailPage {
 			out.append(" · ").append(Lang.t("looks.packs.iris"));
 		}
 		return out.append(" · ").append(v.type).toString();
-	}
-
-	private static String capitalise(String s) {
-		return s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1).replace('-', ' ').toLowerCase(Locale.ROOT);
 	}
 
 	/** Placed first, then handed to the scroll box, which records where it sits unscrolled. */

@@ -55,15 +55,17 @@ final class PacksTab implements MenuTab {
 	private static final boolean[] THIS_VERSION = {true, true, true};
 	private static final String[] SORT_IDS = {"downloads", "relevance", "updated", "newest"};
 	private static final String[] SORT_LABELS = {"looks.packs.sort.most_downloaded", "looks.packs.sort.best_match", "looks.packs.sort.recently_updated", "looks.packs.sort.newest"};
-	private static final String[][] CATEGORIES = {
+	static final String[][] CATEGORIES = {
 			{"", "combat", "cursed", "decoration", "modded", "realistic", "simplistic", "themed", "tweaks", "utility", "vanilla-like"},
 			{"", "cartoon", "cursed", "fantasy", "realistic", "semi-realistic", "vanilla-like"},
 			{"", "adventure", "decoration", "equipment", "food", "game-mechanics", "library", "magic", "management", "minigame", "mobs",
 					"optimization", "social", "storage", "technology", "transportation", "utility", "worldgen"}};
-	private static final String[][] DETAILS = {
+	static final String[][] DETAILS = {
 			{"", "8x-", "16x", "32x", "48x", "64x", "128x", "256x", "512x+"},
 			{"", "potato", "low", "medium", "high", "screenshot"},
 			{""}};
+	/** Each category's name is under this plus its Modrinth id. */
+	static final String CATEGORY_KEY = "looks.cat.";
 	/** The Modrinth pack whose page is open (null: the list), and where the list was scrolled to. */
 	private static PackBrowser.Pack detailPack;
 	private static int listOffset;
@@ -287,7 +289,7 @@ final class PacksTab implements MenuTab {
 		return new Button(v.compatible ? Lang.t("looks.install") : Lang.t("looks.other_version"), () -> {
 			ArcticClient.shaders().clearStatus();
 			browser.install(pack, v);
-		}).primary().enabled(browser.busy() == null && v.compatible && (!mods || browser.modsAllowed()));
+		}).primary().enabled(browser.canInstall(pack.id, v));
 	}
 
 	// ---- Groups --------------------------------------------------------------------
@@ -565,7 +567,7 @@ final class PacksTab implements MenuTab {
 		empty = list.isEmpty();
 		int rowW = w - 8;
 		for (final PackBrowser.Pack pack : list) {
-			String by = "by " + pack.author + " · " + downloads(pack.downloads) + " · " + pack.description;
+			String by = summary(pack.author, pack.downloads, pack.description);
 			if (!pack.compatible) {
 				by = Lang.t("looks.not_listed_for_minecraft") + ArcticClient.platform().minecraftVersion() + " · " + by;
 			}
@@ -638,6 +640,11 @@ final class PacksTab implements MenuTab {
 		return null;
 	}
 
+	/** A result's second line: who made it, how often it was downloaded, what it is. */
+	static String summary(String author, int downloads, String description) {
+		return Lang.t("looks.gallery_by_author", author) + " · " + downloads(downloads) + " · " + description;
+	}
+
 	static String downloads(int n) {
 		if (n >= 1_000_000) {
 			return String.format(Locale.ROOT, Lang.t("looks.m_downloads"), n / 1e6);
@@ -645,11 +652,18 @@ final class PacksTab implements MenuTab {
 		return n >= 1000 ? String.format(Locale.ROOT, Lang.t("looks.k_downloads"), n / 1000) : String.format(Locale.ROOT, Lang.t("looks.n_downloads"), n);
 	}
 
-	private static String label(String value) {
+	/** A Modrinth category as the player reads it: translated; a resolution ("32x") as it is. */
+	static String label(String value) {
 		if (value.isEmpty()) {
 			return Lang.t("looks.all");
 		}
-		return Character.isDigit(value.charAt(0)) ? value : Character.toUpperCase(value.charAt(0)) + value.substring(1).replace('-', ' ');
+		if (Character.isDigit(value.charAt(0))) {
+			return value;
+		}
+		String key = CATEGORY_KEY + value;
+		String text = Lang.t(key);
+		// A category Modrinth added since: its own name, tidied.
+		return text.equals(key) ? Character.toUpperCase(value.charAt(0)) + value.substring(1).replace('-', ' ') : text;
 	}
 
 	private static void openFolder(java.io.File folder) {

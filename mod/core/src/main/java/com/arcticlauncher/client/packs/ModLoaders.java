@@ -11,14 +11,47 @@ public final class ModLoaders {
 				present("net.minecraftforge.fml.common.Mod") || present("cpw.mods.fml.common.Mod"), minecraftVersion);
 	}
 
+	/**
+	 * Forge is asked about before Fabric: the Forge build of this client carries a
+	 * stand-in {@code FabricLoader} class (mod/forge/shim), so that class being there says nothing,
+	 * while a Fabric game never has Forge's own classes.
+	 */
 	static String name(boolean neoForge, boolean fabric, boolean forge, String minecraftVersion) {
 		if (neoForge) {
 			return "neoforge";
 		}
+		if (forge) {
+			return "forge";
+		}
 		if (fabric) {
 			return legacy(minecraftVersion) ? "legacy-fabric" : "fabric";
 		}
-		return forge ? "forge" : "";
+		return "";
+	}
+
+	/**
+	 * The loader names a Modrinth file may be listed under to run on {@code loader}. Legacy Fabric
+	 * (1.13.2 and older) also takes files listed under plain "fabric" for its game version, the
+	 * same as the launcher does (crates/arctic-core/src/mods/modrinth.rs, compatible_loaders).
+	 */
+	public static java.util.List<String> accepted(String loader) {
+		if (loader == null || loader.isEmpty()) {
+			return java.util.Collections.emptyList();
+		}
+		if ("legacy-fabric".equals(loader)) {
+			return java.util.Collections.unmodifiableList(java.util.Arrays.asList("legacy-fabric", "fabric"));
+		}
+		return java.util.Collections.singletonList(loader);
+	}
+
+	/** Whether a file listed under {@code fileLoaders} runs on {@code loader}. */
+	public static boolean runsOn(java.util.Collection<String> fileLoaders, String loader) {
+		for (String name : accepted(loader)) {
+			if (fileLoaders.contains(name)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** 1.13.2 and older run on Legacy Fabric, whose mods Modrinth lists apart from Fabric's. */
