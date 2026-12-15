@@ -13,6 +13,7 @@
 		"ChunkBuilderUploadAccess",
 		"ScreenshotKeyMixin",
 		"MinecraftClientMixin",
+		"CrashRecoveryMixin",
 		"MainSessionLogMixin",
 		"GlassLegacyAtlasMixin",
 		"GlassLegacyPackAccess",

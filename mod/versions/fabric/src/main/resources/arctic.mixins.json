@@ -157,6 +157,7 @@
 		"WindowMaximizeMixin",
 		"WindowTitleMixin",
 		"MinecraftMaximizeMixin",
+		"CrashRecoveryMixin",
 		"EntityTurnMixin"<% if (features) { %>,
 <% if (fogHook) { %>		"FogMixin",
 <% } %><% if (fogBuffer) { %>		"FogBufferMixin",
