@@ -56,6 +56,8 @@ public final class ClientConfig {
 	public boolean fullbrightSkipLight;
 	public boolean zoomEnabled = true;
 	public boolean freelookEnabled = true;
+	public static final int FREELOOK_TOGGLE = 1;
+	public int freelookMode; // Hold (0), Toggle (1)
 	/** Freelook only: mouse (and stick) movement up/down is reversed on the freelook camera. */
 	public boolean freelookInvertVertical;
 	/** Freelook only: mouse (and stick) movement left/right is reversed on the freelook camera. */
@@ -274,7 +276,7 @@ public final class ClientConfig {
 	public String autoGgMessage = "gg";
 	/** The last Quickplay command, for Play again. */
 	public String quickplayLast = "";
-	/** Auto Text: answers sent when a chat line contains a trigger. */
+	/** Auto Respond: answers sent when a chat line contains a trigger. */
 	public boolean autoReply;
 	/** Chat Mute: players whose lines never show, and words that hide a line (comma-separated). */
 	public String chatMuted = "";
@@ -621,6 +623,7 @@ public final class ClientConfig {
 		}
 		snaplookView = snaplookView == SNAPLOOK_BACK ? SNAPLOOK_BACK : 0;
 		snaplookMode = snaplookMode == SNAPLOOK_TOGGLE ? SNAPLOOK_TOGGLE : 0;
+		freelookMode = freelookMode == FREELOOK_TOGGLE ? FREELOOK_TOGGLE : 0;
 		if (freelookKey == null) {
 			freelookKey = "key.keyboard.left.alt";
 		}

@@ -339,7 +339,7 @@ public final class ArcticClient {
 		return com.arcticlauncher.client.feature.ChatMute.hidden(text, config);
 	}
 
-	/** You typed this (commands with their "/"): true when an Auto Text command alias took it, so it must not be sent. */
+	/** You typed this (commands with their "/"): true when an Auto Respond command alias took it, so it must not be sent. */
 	public static boolean typedAlias(String typed) {
 		return com.arcticlauncher.client.feature.AutoReplies.intercept(typed, config.autoReply, config.autoReplies, platform);
 	}
@@ -347,7 +347,7 @@ public final class ArcticClient {
 	/** A chat line arrived (for Auto GG). */
 	public static void chatLine(String text) {
 		if (chatHidden(text)) {
-			// Muted lines leave no trace: not in the history, the search, Auto GG or Auto Text.
+			// Muted lines leave no trace: not in the history, the search, Auto GG or Auto Respond.
 			return;
 		}
 		AUTO_GG.onChat(text, config.autoGg, config.autoGgMessage);
@@ -468,7 +468,13 @@ public final class ArcticClient {
 		if (launcherJoin != null) {
 			launcherJoin.tick(platform);
 		}
-		if (com.arcticlauncher.client.replay.Replays.watching()) {
+		boolean watching = com.arcticlauncher.client.replay.Replays.watching();
+		if (watching || !platform.inWorld()) {
+			com.arcticlauncher.client.feature.TabBadge.reset();
+			knownBuffer.clear();
+			if (looks != null) looks.leftWorld();
+		}
+		if (watching) {
 			return;
 		}
 		if (social != null) {
@@ -486,10 +492,6 @@ public final class ArcticClient {
 		}
 		if (voice != null) {
 			voice.tick(config.voiceKey, screenOpen);
-		}
-		if (!platform.inWorld()) {
-			com.arcticlauncher.client.feature.TabBadge.reset();
-			knownBuffer.clear();
 		}
 		if (platform.inWorld()) {
 			// Looks of everyone on the server are fetched when the player list arrives, not when a name is first drawn.
@@ -518,6 +520,13 @@ public final class ArcticClient {
 			com.arcticlauncher.client.servers.QuickJoin.tick(platform);
 			STOPWATCH.tick(!screenOpen && platform.isKeyDown(config.stopwatchKey));
 			LIGHT_OVERLAY.tick(platform, config, screenOpen);
+		}
+	}
+
+	/** Called after vanilla has installed or dismissed a screen. */
+	public static void screenChanged() {
+		if (features != null && platform.noScreen()) {
+			features.screenClosed();
 		}
 	}
 

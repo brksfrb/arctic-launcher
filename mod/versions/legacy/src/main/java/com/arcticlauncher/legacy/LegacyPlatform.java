@@ -431,6 +431,16 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public Object cameraPlayer() {
+		return mc().player;
+	}
+
+	@Override
+	public Object cameraWorld() {
+		return mc().world;
+	}
+
+	@Override
 	public int cameraPerspective() {
 		return mc().options.perspective;
 	}

@@ -4,6 +4,9 @@
 //! Shown once per profile, on top of the normal window so theme changes
 //! preview live behind it.
 
+use std::sync::mpsc;
+
+use arctic_core::migrate::{self, Scan};
 use arctic_core::settings::{ClientStyle, GameStartAction, ThemeMode};
 use arctic_core::system;
 use eframe::egui::{
@@ -52,22 +55,51 @@ enum Step {
     Look,
     Behavior,
     Account,
+    Import,
     Client,
     Heard,
 }
 
 impl Step {
-    const ALL: [Step; 6] = [
+    const ALL: [Step; 7] = [
         Step::Welcome,
         Step::Look,
         Step::Behavior,
         Step::Account,
+        Step::Import,
         Step::Client,
         Step::Heard,
     ];
 
-    fn index(self) -> usize {
-        Self::ALL.iter().position(|s| *s == self).unwrap_or(0)
+    fn visible(offer_import: bool, heard_asked: bool) -> impl Iterator<Item = Step> + Clone {
+        Self::ALL.into_iter().filter(move |step| match step {
+            Step::Import => offer_import,
+            Step::Heard => !heard_asked,
+            _ => true,
+        })
+    }
+}
+
+struct ImportOffer {
+    scan: Scan,
+    names: Vec<&'static str>,
+}
+
+impl ImportOffer {
+    fn from_scan(scan: Scan) -> Option<Self> {
+        // A launcher in `seen` alone has nothing the player can bring over.
+        let mut names = Vec::new();
+        for launcher in scan
+            .instances
+            .iter()
+            .map(|f| f.launcher)
+            .chain(scan.clients.iter().map(|c| c.launcher))
+        {
+            if !names.contains(&launcher.name()) {
+                names.push(launcher.name());
+            }
+        }
+        (!names.is_empty()).then_some(Self { scan, names })
     }
 }
 
@@ -96,11 +128,32 @@ pub struct Onboarding {
     /// Put a launcher shortcut on the desktop when setup ends (on by default; the Start menu one
     /// is made automatically on Windows).
     desktop_shortcut: bool,
+    pending_scan: Option<mpsc::Receiver<ImportOffer>>,
+    import_offer: Option<ImportOffer>,
+    import_after_setup: bool,
     step: Step,
     changed_at: f64,
     /// Free bytes on the drive with Arctic's files, when under `system::LOW_DISK_BYTES` and the
     /// folder can be moved: the first step says so and offers another folder.
     low_disk: Option<u64>,
+}
+
+impl Onboarding {
+    fn poll_import(&mut self) {
+        // Once past Account, a late result mustn't insert a step behind the player.
+        if matches!(self.step, Step::Client | Step::Heard) {
+            self.pending_scan = None;
+        } else if let Some(pending) = &self.pending_scan {
+            match pending.try_recv() {
+                Ok(offer) => {
+                    self.import_offer = Some(offer);
+                    self.pending_scan = None;
+                }
+                Err(mpsc::TryRecvError::Disconnected) => self.pending_scan = None,
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+    }
 }
 
 impl ArcticApp {
@@ -128,7 +181,7 @@ impl ArcticApp {
             .ok()
             .filter(|_| crate::devshot::enabled())
             .and_then(|n| n.parse::<usize>().ok())
-            .and_then(|n| Step::ALL.get(n).copied())
+            .and_then(|n| Step::visible(false, self.settings.heard_asked).nth(n))
             .unwrap_or(Step::Welcome);
         // Debug builds: `ARCTIC_DEVSHOT_LOW_DISK=<GB>` pretends the drive has that much free.
         let fake_free = std::env::var("ARCTIC_DEVSHOT_LOW_DISK")
@@ -143,7 +196,18 @@ impl ArcticApp {
         } else {
             None
         };
+        let (send, pending_scan) = mpsc::channel();
+        self.tasks.run(move |tasks| {
+            if let Some(offer) = ImportOffer::from_scan(migrate::scan())
+                && send.send(offer).is_ok()
+            {
+                tasks.wake();
+            }
+        });
         self.onboarding = Some(Onboarding {
+            pending_scan: Some(pending_scan),
+            import_offer: None,
+            import_after_setup: false,
             heard: None,
             heard_other: String::new(),
             desktop_shortcut: true,
@@ -154,20 +218,23 @@ impl ArcticApp {
     }
 
     pub(crate) fn onboarding_dialog(&mut self, ctx: &egui::Context) {
-        let Some(step) = self.onboarding.as_ref().map(|o| o.step) else {
+        let Some(o) = &mut self.onboarding else {
             return;
         };
-        let p = self.palette();
+        let step = o.step;
+        o.poll_import();
+        let mut steps = Step::visible(o.import_offer.is_some(), self.settings.heard_asked);
+        let index = steps.clone().position(|s| s == step).unwrap_or(0);
+        let count = steps.clone().count();
         let now = ctx.input(|i| i.time);
-        let t = self
-            .onboarding
-            .as_ref()
-            .map_or(1.0, |o| eased(now, o.changed_at, STEP_TRANSITION));
+        let t = eased(now, o.changed_at, STEP_TRANSITION);
+        let p = self.palette();
         if t < 1.0 {
             ctx.request_repaint();
         }
         let mut go: Option<isize> = None;
         let mut finish = false;
+        let mut import = false;
         let mut more_options = false;
         // The card's height apart from the step area, measured last frame (it doesn't depend on
         // the step area's height).
@@ -177,13 +244,13 @@ impl ArcticApp {
             .unwrap_or(CARD_CHROME_GUESS);
         let fits = ctx.content_rect().height() - 2.0 * SCREEN_GAP - chrome;
         let step_height = STEP_HEIGHT.min(fits).max(80.0).floor();
-        // Clicking outside or Escape doesn't dismiss setup; "Skip" does.
+        // Clicking outside or Escape doesn't dismiss setup; "Skip setup" does.
         Modal::new(Id::new("onboarding"))
             .frame(super::dialogs::dialog_frame(p).inner_margin(CARD_MARGIN))
             .show(ctx, |ui| {
                 ui.set_width(WIDTH);
                 let top = ui.cursor().top();
-                progress_dots(ui, p, step.index(), self.last_step().index() + 1);
+                progress_dots(ui, p, index, count);
                 ui.add_space(14.0);
                 // Every step gets the same area (scrolling if a language or a large interface
                 // size needs more), so the card never resizes and the buttons never move.
@@ -198,7 +265,7 @@ impl ArcticApp {
                 let clip = area.expand2(vec2(4.0, 0.0)).intersect(ui.clip_rect());
                 step_ui.set_clip_rect(clip);
                 egui::ScrollArea::vertical()
-                    .id_salt(("onboarding_step", step.index()))
+                    .id_salt(("onboarding_step", index))
                     .max_height(step_height)
                     .auto_shrink([false, false])
                     .show(&mut step_ui, |ui| {
@@ -211,6 +278,7 @@ impl ArcticApp {
                             Step::Look => self.look_step(ui),
                             Step::Behavior => self.behavior_step(ui),
                             Step::Account => self.account_step(ui),
+                            Step::Import => self.import_step(ui),
                             Step::Client => more_options = self.client_step(ui),
                             Step::Heard => more_options = self.heard_step(ui),
                         }
@@ -226,21 +294,28 @@ impl ArcticApp {
                         go = Some(-1);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let last = self.last_step();
+                        let last = index + 1 == count;
                         let (label, icon) = match step {
                             Step::Welcome => (t!("play.get_started"), Icon::Play),
-                            s if s == last => (t!("play.start_playing"), Icon::Check),
+                            Step::Import => (t!("settings.import"), Icon::Import),
+                            _ if last => (t!("play.start_playing"), Icon::Check),
                             Step::Account if self.accounts.active().is_none() => {
                                 (t!("play.skip_for_now"), Icon::Play)
                             }
                             _ => (t!("play.next"), Icon::Play),
                         };
                         if widgets::button(ui, p, Some(icon), label, true).clicked() {
-                            if step == last {
+                            import = step == Step::Import;
+                            if last {
                                 finish = true;
                             } else {
                                 go = Some(1);
                             }
+                        }
+                        if step == Step::Import
+                            && widgets::button(ui, p, None, t!("common.skip"), false).clicked()
+                        {
+                            go = Some(1);
                         }
                     });
                 });
@@ -259,9 +334,12 @@ impl ArcticApp {
         } else if let Some(delta) = go
             && let Some(o) = &mut self.onboarding
         {
-            let next = step.index().saturating_add_signed(delta);
-            if let Some(s) = Step::ALL.get(next) {
-                o.step = *s;
+            if step == Step::Import {
+                o.import_after_setup = import;
+            }
+            let next = index.saturating_add_signed(delta);
+            if let Some(s) = steps.nth(next) {
+                o.step = s;
                 o.changed_at = now;
             }
         }
@@ -515,6 +593,26 @@ impl ArcticApp {
         );
     }
 
+    fn import_step(&self, ui: &mut egui::Ui) {
+        let p = self.palette();
+        heading(
+            ui,
+            p,
+            t!("play.bring_my_stuff_over"),
+            t!("play.import_after_setup"),
+        );
+        ui.add_space(12.0);
+        if let Some(offer) = self
+            .onboarding
+            .as_ref()
+            .and_then(|o| o.import_offer.as_ref())
+        {
+            for name in &offer.names {
+                ui.label(RichText::new(*name).strong().color(p.text));
+            }
+        }
+    }
+
     /// Returns true when "More options" was clicked (only shown when this is the last step).
     fn client_step(&mut self, ui: &mut egui::Ui) -> bool {
         let p = self.palette();
@@ -574,7 +672,7 @@ impl ArcticApp {
         hint(ui, p, t!("play.adds_sodium_lithium_and_friends_to_vanilla"));
         // Setup run again skips the question step, so this one ends it.
         let mut more_options = false;
-        if self.last_step() == Step::Client {
+        if self.settings.heard_asked {
             ui.add_space(16.0);
             more_options = self.finish_options(ui);
         }
@@ -588,16 +686,6 @@ impl ArcticApp {
             );
         }
         more_options
-    }
-
-    /// The step with the finishing button: the question about where they heard of us comes last,
-    /// once (setup run again skips it).
-    fn last_step(&self) -> Step {
-        if self.settings.heard_asked {
-            Step::Client
-        } else {
-            Step::Heard
-        }
     }
 
     /// Returns true when "More options" was clicked (finish setup and open Settings).
@@ -703,6 +791,12 @@ impl ArcticApp {
         // Setup starts them on the Arctic instance.
         self.settings.last_instance = None;
         self.set_tab(Tab::Play, now);
+        if let Some(o) = onboarding
+            && o.import_after_setup
+            && let Some(offer) = o.import_offer
+        {
+            self.open_migrate_with_scan(Some(offer.scan));
+        }
     }
 }
 
@@ -925,5 +1019,71 @@ fn pixel_text(painter: &egui::Painter, center: Pos2, text: &str, px: f32, color:
             }
             x += (glyph[0].len() + 1) as f32 * px;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arctic_core::migrate::{FoundClient, Launcher};
+    use arctic_core::sharing::{ClientPart, Part};
+
+    #[test]
+    fn offer_requires_importable_data_and_lists_each_client_once() {
+        let mut scan = Scan::default();
+        scan.seen.push((Launcher::Official, String::new()));
+        assert!(ImportOffer::from_scan(scan.clone()).is_none());
+
+        let client = FoundClient {
+            launcher: Launcher::Lunar,
+            profile: String::new(),
+            settings: ClientPart {
+                part: Part::Hud,
+                values: Default::default(),
+            },
+            unsure: Vec::new(),
+            notes: Vec::new(),
+        };
+        scan.clients = vec![client.clone(), client];
+        let offer = ImportOffer::from_scan(scan).unwrap();
+        assert_eq!(offer.names, [Launcher::Lunar.name()]);
+    }
+
+    #[test]
+    fn import_is_optional_between_account_and_client() {
+        use Step::*;
+        assert!(Step::visible(false, false).eq([Welcome, Look, Behavior, Account, Client, Heard]));
+        assert!(Step::visible(true, false).eq(Step::ALL));
+        assert!(Step::visible(true, true).eq([Welcome, Look, Behavior, Account, Import, Client]));
+    }
+
+    #[test]
+    fn late_scan_cannot_add_a_step_on_the_way_back() {
+        let (send, pending) = mpsc::channel();
+        let mut setup = Onboarding {
+            pending_scan: Some(pending),
+            import_offer: None,
+            import_after_setup: false,
+            step: Step::Account,
+            heard: None,
+            heard_other: String::new(),
+            desktop_shortcut: true,
+            changed_at: 0.0,
+            low_disk: None,
+        };
+        setup.poll_import();
+        assert!(setup.import_offer.is_none());
+        setup.step = Step::Client;
+        setup.poll_import();
+        assert!(
+            send.send(ImportOffer {
+                scan: Scan::default(),
+                names: vec![Launcher::Prism.name()],
+            })
+            .is_err()
+        );
+        setup.step = Step::Account;
+        setup.poll_import();
+        assert!(setup.import_offer.is_none());
     }
 }

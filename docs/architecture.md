@@ -160,6 +160,24 @@ Arctic. That gives an HMAC-signed token that expires after a week. Before launch
 client, the launcher writes `config/arctic-session.json` (server, token, and the menu style
 picked in the launcher) so cape changes made in game publish as that player.
 
+The client sends its Arctic bearer token on player lookups. For offline UUIDs,
+the server shows another account's look and badge only when both live check-ins
+list each other's in-world UUID. An older wearer with no list stays hidden.
+Address hashes remain for older viewers and the existing non-offline lookup.
+
+Every 10 seconds the check-in worker checks the latest listed profiles. It sends
+`POST /v1/online` once a minute or when the reported set changes. The `tab` field
+contains self first, then up to 255 other distinct UUIDs in Java UUID order.
+Each contributes the first eight bytes of SHA-256 over ASCII `arctic-tab|` plus
+its lowercase undashed UUID. One padded Base64 string carries the bytes (at
+most 2,732 characters). No names are sent in the list. Hashes obscure UUIDs
+but offline names can be guessed.
+
+The legacy adapter reads the network player list. Fabric, including the shared
+1.13 source, uses the listed subset where available. Hidden entries, fake slots
+and truncation can hide badges. A fabricated pair of UUIDs can mimic mutual
+visibility. The client never infers co-presence from display names.
+
 ## The Arctic Client (`mod/`)
 
 The built-in Arctic instance (`instances::builtin`; every profile has one, and older

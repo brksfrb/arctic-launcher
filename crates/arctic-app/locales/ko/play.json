@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "게임이 사용할 수 있는 RAM 크기. 추천값은 대부분의 환경에 맞습니다.",
   "play.how_the_game_looks": "게임의 모습",
   "play.ill_decide_later": "나중에 정할게요",
+  "play.import_after_setup": "설정을 마치면 아래 런처와 클라이언트에서 복사할 항목을 선택할 수 있습니다. 원본은 그대로 유지됩니다.",
   "play.installed": "설치됨",
   "play.installed_2": "설치됨 ({installed})",
   "play.installed_3": "설치되었습니다. {countdown}",

@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "La RAM que le jeu peut utiliser. La suggestion convient à la plupart des configurations.",
   "play.how_the_game_looks": "Apparence du jeu",
   "play.ill_decide_later": "Je déciderai plus tard",
+  "play.import_after_setup": "Une fois la configuration terminée, tu pourras choisir les éléments à copier depuis ces launchers et clients. Les originaux resteront intacts.",
   "play.installed": "Installé",
   "play.installed_2": "Installées ({installed})",
   "play.installed_3": "Installé. {countdown}",

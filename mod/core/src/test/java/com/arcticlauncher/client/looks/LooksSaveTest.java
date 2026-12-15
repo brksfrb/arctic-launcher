@@ -33,7 +33,7 @@ import org.junit.jupiter.api.Test;
  * back and says why (without the sign-in in it).
  */
 class LooksSaveTest {
-	private static final UUID ME = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
+	private UUID me = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
 	private static final String TOKEN = "secret-session-token-123";
 	private static final String SKIN = "1111111111111111111111111111111111111111";
 	private static final String CAPE = "2222222222222222222222222222222222222222";
@@ -51,7 +51,7 @@ class LooksSaveTest {
 
 	private Platform platform() {
 		return (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(), new Class<?>[] {Platform.class}, (p, m, a) -> {
-			if (m.getName().equals("playerId")) return ME;
+			if (m.getName().equals("playerId")) return me;
 			if (m.getName().equals("log")) {
 				logged.add(String.valueOf(a[1]));
 				return null;
@@ -74,6 +74,11 @@ class LooksSaveTest {
 	private void start() throws Exception {
 		server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
 		server.createContext("/v1/look", ex -> {
+			if (!("Bearer " + TOKEN).equals(ex.getRequestHeaders().getFirst("Authorization"))) {
+				ex.sendResponseHeaders(401, -1);
+				ex.close();
+				return;
+			}
 			String body = read(ex.getRequestBody());
 			if ("PUT".equals(ex.getRequestMethod())) {
 				bodies.add(body);
@@ -112,7 +117,9 @@ class LooksSaveTest {
 			ex.close();
 		});
 		server.createContext("/v1/players", ex -> {
-			byte[] reply = ("{\"" + Looks.compact(ME) + "\":" + stored + "}").getBytes(StandardCharsets.UTF_8);
+			// Without a heartbeat the server has no wearer for a name-derived UUID.
+			String found = me.version() == 3 ? "{}" : "{\"" + Looks.compact(me) + "\":" + stored + "}";
+			byte[] reply = found.getBytes(StandardCharsets.UTF_8);
 			ex.sendResponseHeaders(200, reply.length);
 			ex.getResponseBody().write(reply);
 			ex.close();
@@ -120,15 +127,19 @@ class LooksSaveTest {
 		server.start();
 		looks = new Looks(platform(), new ClientConfig(), "http://127.0.0.1:" + server.getAddress().getPort(), TOKEN);
 		// Your look as the game knows it before the screen opens.
+		looks.refreshOwn();
+		awaitOwnLook();
+		Http.resetBackoff();
+	}
+
+	private void awaitOwnLook() throws Exception {
 		java.lang.reflect.Method flush = Looks.class.getDeclaredMethod("flushLookups");
 		flush.setAccessible(true);
-		looks.refreshOwn();
 		for (int i = 0; i < 100 && looks.myLook() == null; i++) {
 			flush.invoke(looks);
 			Thread.sleep(20);
 		}
 		assertNotNull(looks.myLook());
-		Http.resetBackoff();
 	}
 
 	@AfterEach
@@ -151,6 +162,38 @@ class LooksSaveTest {
 			Thread.sleep(10);
 		}
 		assertFalse(looks.busy(), "the save finished");
+	}
+
+	@Test
+	void offlineAccountKeepsItsSkinAndCapeWhenEditingOutsideAWorld() throws Exception {
+		me = UUID.fromString("00000000-0000-3000-0000-0000000000aa");
+		start();
+		assertEquals(SKIN, looks.myLook().skin);
+		assertEquals(CAPE, looks.myLook().cape);
+		looks.expect(Collections.emptyList());
+		looks.leftWorld();
+		assertEquals(SKIN, looks.myLook().skin);
+		looks.apply(LookEdit.cosmetics(Collections.singletonList("wings")));
+		settle();
+		assertNull(looks.failure());
+		JsonObject sent = new JsonParser().parse(bodies.get(0)).getAsJsonObject();
+		assertEquals(SKIN, sent.getAsJsonObject("skin").get("hash").getAsString());
+		assertEquals(CAPE, sent.getAsJsonObject("cape").get("hash").getAsString());
+	}
+
+	@Test
+	void offlineAccountWaitsForSignInInsteadOfCachingAnEmptyLook() throws Exception {
+		me = UUID.fromString("00000000-0000-3000-0000-0000000000aa");
+		start();
+		looks.useSession(null);
+		java.lang.reflect.Method flush = Looks.class.getDeclaredMethod("flushLookups");
+		flush.setAccessible(true);
+		flush.invoke(looks);
+		assertNull(looks.myLook(), "an unknown look must stay unknown");
+		looks.useSession(TOKEN);
+		awaitOwnLook();
+		assertEquals(SKIN, looks.myLook().skin);
+		assertEquals(CAPE, looks.myLook().cape);
 	}
 
 	@Test

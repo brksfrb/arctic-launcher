@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "Hoeveel RAM het spel mag gebruiken. De suggestie past bij de meeste systemen.",
   "play.how_the_game_looks": "Hoe het spel eruitziet",
   "play.ill_decide_later": "Ik beslis later",
+  "play.import_after_setup": "Na de installatie kun je kiezen wat je uit deze launchers en clients wilt kopiëren. De originelen blijven ongewijzigd.",
   "play.installed": "Geïnstalleerd",
   "play.installed_2": "Geïnstalleerd ({installed})",
   "play.installed_3": "Geïnstalleerd. {countdown}",
