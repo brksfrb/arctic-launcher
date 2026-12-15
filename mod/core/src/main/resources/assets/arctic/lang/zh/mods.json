@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "移动鼠标并松开即可选择，按 Esc 取消。",
   "mods.muted": "已屏蔽 {0}",
   "mods.unmuted": "已取消屏蔽 {0}",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "对方的聊天消息已隐藏。可在同一菜单中取消屏蔽。"
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "对方的聊天消息已隐藏。可在同一菜单中取消屏蔽。",
+  "mods.get_mods": "获取模组",
+  "mods.find_and_add_mods_from_modrinth": "从 Modrinth 查找并添加模组"
 }

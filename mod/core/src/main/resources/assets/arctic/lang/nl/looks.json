@@ -163,5 +163,15 @@
   "looks.packs.no_versions": "Geen versies vermeld voor dit pakket.",
   "looks.k_downloads": "%dk downloads",
   "looks.n_downloads": "%d downloads",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.mods.title": "Mods ophalen",
+  "looks.mods.hint": "Zoek mods op Modrinth en voeg ze toe aan deze instantie. Toegevoegde mods laden na een herstart.",
+  "looks.mods.for": "Voor Minecraft {0} · {1}. Toegevoegde mods laden de volgende keer dat het spel start.",
+  "looks.mods.blocked": "De ingebouwde Arctic-instantie neemt geen mods aan. Maak een Fabric-instantie met Arctic Client aan om je eigen mods toe te voegen.",
+  "looks.mods.no_loader": "Dit spel heeft geen modloader, dus er kunnen geen mods worden toegevoegd.",
+  "looks.mods.added_restart": "{0} toegevoegd. Herstart het spel om het te gebruiken.",
+  "looks.mods.restart_notice": "Toegevoegd aan je mods. Herstart Minecraft om het te laden.",
+  "looks.mods.already_there": "{0} staat al in je mods-map.",
+  "looks.mods.none_match": "Geen mods gevonden. Probeer een andere zoekopdracht.",
+  "looks.mods.search": "Modrinth-mods zoeken"
 }

@@ -163,5 +163,15 @@
   "looks.packs.no_versions": "此资源包没有列出任何版本。",
   "looks.k_downloads": "%dk 次下载",
   "looks.n_downloads": "%d 次下载",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.mods.title": "获取模组",
+  "looks.mods.hint": "在 Modrinth 上查找模组并添加到此实例。添加的模组在重启后加载。",
+  "looks.mods.for": "适用于 Minecraft {0} · {1}。添加的模组将在下次启动游戏时加载。",
+  "looks.mods.blocked": "内置的 Arctic 实例不接受模组。请创建一个开启 Arctic Client 的 Fabric 实例来添加你自己的模组。",
+  "looks.mods.no_loader": "此游戏没有模组加载器，无法添加模组。",
+  "looks.mods.added_restart": "已添加 {0}。重启游戏后即可使用。",
+  "looks.mods.restart_notice": "已添加到你的模组。重启 Minecraft 以加载。",
+  "looks.mods.already_there": "{0} 已在你的 mods 文件夹中。",
+  "looks.mods.none_match": "没有匹配的模组。换个搜索试试。",
+  "looks.mods.search": "搜索 Modrinth 模组"
 }

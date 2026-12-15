@@ -163,5 +163,15 @@
   "looks.packs.no_versions": "このパックにはバージョンが登録されていません。",
   "looks.k_downloads": "%dk ダウンロード",
   "looks.n_downloads": "%d ダウンロード",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.mods.title": "Modを入手",
+  "looks.mods.hint": "ModrinthでModを探してこのインスタンスに追加します。追加したModは再起動後に読み込まれます。",
+  "looks.mods.for": "Minecraft {0} · {1} 用。追加したModは次回のゲーム起動時に読み込まれます。",
+  "looks.mods.blocked": "内蔵のArcticインスタンスにはModを追加できません。自分のModを使うには、Arctic Clientを有効にしたFabricインスタンスを作成してください。",
+  "looks.mods.no_loader": "このゲームにはModローダーがないため、Modを追加できません。",
+  "looks.mods.added_restart": "{0} を追加しました。使うにはゲームを再起動してください。",
+  "looks.mods.restart_notice": "Modに追加しました。読み込むにはMinecraftを再起動してください。",
+  "looks.mods.already_there": "{0} はすでにmodsフォルダにあります。",
+  "looks.mods.none_match": "一致するModがありません。別の検索を試してください。",
+  "looks.mods.search": "ModrinthのModを検索"
 }

@@ -163,5 +163,15 @@
   "looks.packs.no_versions": "이 팩에 등록된 버전이 없습니다.",
   "looks.k_downloads": "%dk 다운로드",
   "looks.n_downloads": "%d 다운로드",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.mods.title": "모드 받기",
+  "looks.mods.hint": "Modrinth에서 모드를 찾아 이 인스턴스에 추가합니다. 추가한 모드는 재시작 후 적용됩니다.",
+  "looks.mods.for": "Minecraft {0} · {1} 용. 추가한 모드는 다음에 게임을 시작할 때 로드됩니다.",
+  "looks.mods.blocked": "내장 Arctic 인스턴스는 모드를 받지 않습니다. 직접 모드를 추가하려면 Arctic Client를 켠 Fabric 인스턴스를 만드세요.",
+  "looks.mods.no_loader": "이 게임에는 모드 로더가 없어 모드를 추가할 수 없습니다.",
+  "looks.mods.added_restart": "{0} 추가됨. 사용하려면 게임을 재시작하세요.",
+  "looks.mods.restart_notice": "모드에 추가되었습니다. 로드하려면 Minecraft를 재시작하세요.",
+  "looks.mods.already_there": "{0}은(는) 이미 mods 폴더에 있습니다.",
+  "looks.mods.none_match": "일치하는 모드가 없습니다. 다른 검색어를 시도하세요.",
+  "looks.mods.search": "Modrinth 모드 검색"
 }

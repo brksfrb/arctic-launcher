@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "Beweeg de muis en laat los om te kiezen. Esc annuleert.",
   "mods.muted": "{0} gedempt",
   "mods.unmuted": "{0} niet meer gedempt",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Zijn chatregels zijn verborgen. In hetzelfde menu hef je dat weer op."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Zijn chatregels zijn verborgen. In hetzelfde menu hef je dat weer op.",
+  "mods.get_mods": "Mods ophalen",
+  "mods.find_and_add_mods_from_modrinth": "Mods van Modrinth zoeken en toevoegen"
 }

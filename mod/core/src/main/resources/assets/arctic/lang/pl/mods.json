@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "Przesuń mysz i puść, aby wybrać. Esc anuluje.",
   "mods.muted": "Wyciszono: {0}",
   "mods.unmuted": "Wyłączono wyciszenie: {0}",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Jego linie czatu są ukryte. Wyciszenie wyłączysz w tym samym menu."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Jego linie czatu są ukryte. Wyciszenie wyłączysz w tym samym menu.",
+  "mods.get_mods": "Pobierz mody",
+  "mods.find_and_add_mods_from_modrinth": "Znajdź i dodaj mody z Modrinth"
 }

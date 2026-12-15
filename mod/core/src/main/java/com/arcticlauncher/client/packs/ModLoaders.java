@@ -38,7 +38,7 @@ public final class ModLoaders {
 	public static String label(String loader) {
 		switch (loader) {
 			case "fabric": return "Fabric";
-			case "legacy-fabric": return "Legacy Fabric";
+			case "legacy-fabric": return "Legacy Fabric"; // i18n-ignore
 			case "neoforge": return "NeoForge";
 			case "forge": return "Forge";
 			default: return loader;

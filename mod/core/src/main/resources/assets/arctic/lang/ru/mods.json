@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "Двиньте мышь и отпустите для выбора. Esc отменяет.",
   "mods.muted": "{0} заглушён",
   "mods.unmuted": "{0} больше не заглушён",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Строки чата этого игрока скрыты. Вернуть их можно в том же меню."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Строки чата этого игрока скрыты. Вернуть их можно в том же меню.",
+  "mods.get_mods": "Получить моды",
+  "mods.find_and_add_mods_from_modrinth": "Найти и добавить моды с Modrinth"
 }

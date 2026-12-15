@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "マウスを動かして離すと選択。Esc でキャンセル。",
   "mods.muted": "{0}をミュートしました",
   "mods.unmuted": "{0}のミュートを解除しました",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "このプレイヤーのチャットは表示されません。同じメニューで解除できます。"
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "このプレイヤーのチャットは表示されません。同じメニューで解除できます。",
+  "mods.get_mods": "Modを入手",
+  "mods.find_and_add_mods_from_modrinth": "ModrinthからModを探して追加"
 }

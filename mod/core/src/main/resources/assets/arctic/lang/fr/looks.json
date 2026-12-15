@@ -163,5 +163,15 @@
   "looks.packs.no_versions": "Aucune version listée pour ce pack.",
   "looks.k_downloads": "%dk téléchargements",
   "looks.n_downloads": "%d téléchargements",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.mods.title": "Obtenir des mods",
+  "looks.mods.hint": "Trouve des mods sur Modrinth et ajoute-les à cette instance. Les mods ajoutés se chargent après un redémarrage.",
+  "looks.mods.for": "Pour Minecraft {0} · {1}. Les mods ajoutés se chargent au prochain lancement du jeu.",
+  "looks.mods.blocked": "L'instance Arctic intégrée n'accepte pas de mods. Crée une instance Fabric avec Arctic Client activé pour ajouter les tiens.",
+  "looks.mods.no_loader": "Ce jeu n'a pas de chargeur de mods, impossible d'ajouter des mods.",
+  "looks.mods.added_restart": "{0} ajouté. Redémarre le jeu pour l'utiliser.",
+  "looks.mods.restart_notice": "Ajouté à tes mods. Redémarre Minecraft pour le charger.",
+  "looks.mods.already_there": "{0} est déjà dans ton dossier mods.",
+  "looks.mods.none_match": "Aucun mod ne correspond. Essaie une autre recherche.",
+  "looks.mods.search": "Rechercher des mods Modrinth"
 }

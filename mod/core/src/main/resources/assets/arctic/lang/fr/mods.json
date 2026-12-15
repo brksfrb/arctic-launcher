@@ -938,5 +938,7 @@
   "mods.move_and_release_to_select": "Déplace la souris et relâche pour choisir. Échap annule.",
   "mods.muted": "{0} est en sourdine",
   "mods.unmuted": "{0} n'est plus en sourdine",
-  "mods.their_chat_lines_are_hidden_unmute_them_from": "Ses lignes de chat sont masquées. Le même menu les réaffiche."
+  "mods.their_chat_lines_are_hidden_unmute_them_from": "Ses lignes de chat sont masquées. Le même menu les réaffiche.",
+  "mods.get_mods": "Obtenir des mods",
+  "mods.find_and_add_mods_from_modrinth": "Trouver et ajouter des mods depuis Modrinth"
 }
