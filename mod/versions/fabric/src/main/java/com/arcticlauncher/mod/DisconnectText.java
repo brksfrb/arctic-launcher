@@ -15,7 +15,11 @@ public final class DisconnectText {
 	static String formatted(Component component) {
 		//#if MC >= 1.16
 		StringBuilder out = new StringBuilder();
+		//#if MC >= 26.4
+		component.visitWithoutResult((style, text) -> {
+		//#else
 		component.visit((style, text) -> {
+		//#endif
 			net.minecraft.network.chat.TextColor color = style.getColor();
 			out.append("§r");
 			if (color != null) {

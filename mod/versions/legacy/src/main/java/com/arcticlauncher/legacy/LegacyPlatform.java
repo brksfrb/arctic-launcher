@@ -351,6 +351,12 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean isKeyDown(String key) {
+		return !(com.arcticlauncher.client.CapsLock.KEY.equals(key) && LegacyCapsLock.blocksShortcut())
+				&& physicalKeyDown(key);
+	}
+
+	@Override
+	public boolean physicalKeyDown(String key) {
 		return LegacyKeys.isDown(key);
 	}
 
@@ -372,6 +378,23 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public void setMenuKeyBinding(String key) {
 		KeyBinding binding = LegacyKeys.menuBinding();
+		int code = LegacyKeys.code(key);
+		if (binding.getCode() == code) {
+			return;
+		}
+		binding.setCode(code);
+		KeyBinding.updateKeysByCode();
+		mc().options.save();
+	}
+
+	@Override
+	public String panoramaKeyBinding() {
+		return LegacyKeys.name(LegacyKeys.panoramaBinding().getCode());
+	}
+
+	@Override
+	public void setPanoramaKeyBinding(String key) {
+		KeyBinding binding = LegacyKeys.panoramaBinding();
 		int code = LegacyKeys.code(key);
 		if (binding.getCode() == code) {
 			return;
@@ -405,6 +428,29 @@ public final class LegacyPlatform implements Platform {
 			options.perspective = perspectiveBefore;
 			perspectiveBefore = -1;
 		}
+	}
+
+	@Override
+	public Object cameraPlayer() {
+		return mc().player;
+	}
+
+	@Override
+	public Object cameraWorld() {
+		return mc().world;
+	}
+
+	@Override
+	public int cameraPerspective() {
+		return mc().options.perspective;
+	}
+
+	@Override
+	public void holdThirdPerson(int restorePerspective) {
+		if (perspectiveBefore < 0) {
+			perspectiveBefore = restorePerspective;
+		}
+		mc().options.perspective = 1;
 	}
 
 	@Override
@@ -502,6 +548,11 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public String minimapPixels(int[] argb, int size) {
 		return LegacyMinimap.upload(argb, size) ? "dyn:" + LegacyMinimap.KEY : null;
+	}
+
+	@Override
+	public String pixels(String name, int[] argb, int w, int h) {
+		return LegacyPixels.upload(name, argb, w, h);
 	}
 
 	@Override
@@ -976,6 +1027,16 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public Object[] aimedPlayer() {
+		Entity e = aimedEntity();
+		if (!(e instanceof PlayerEntity) || e == mc().player) {
+			return null;
+		}
+		PlayerEntity p = (PlayerEntity) e;
+		return new Object[] {p.getUuid(), p.getGameProfile().getName()};
+	}
+
+	@Override
 	public int aimKind() {
 		Entity e = aimedEntity();
 		if (e instanceof PlayerEntity) {
@@ -989,7 +1050,12 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean hudHidden() {
-		return mc().options.hudHidden || mc().options.debugEnabled;
+		return guiHidden() || mc().options.debugEnabled;
+	}
+
+	@Override
+	public boolean guiHidden() {
+		return mc().options.hudHidden;
 	}
 
 	@Override

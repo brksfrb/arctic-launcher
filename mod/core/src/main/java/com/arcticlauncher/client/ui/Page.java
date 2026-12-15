@@ -1,6 +1,7 @@
 package com.arcticlauncher.client.ui;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.CapsLock.Context;
 import com.arcticlauncher.client.Keys;
 import com.arcticlauncher.client.MenuKey;
 import com.arcticlauncher.client.gfx.Backdrop;
@@ -326,12 +327,11 @@ public abstract class Page {
 				focusNext();
 				return true;
 			}
-			// A menu key that types (a rebound "M") just types here. One that doesn't (Right Shift)
-			// would otherwise be dead while a field has the keyboard, and typing "/" at the same
-			// moment focuses the search, leaving the menu with no way to close it.
-			if (key == Keys.MENU && !MenuKey.types(MenuKey.current())) {
-				focus(null);
-				return menuKey();
+			// While a field has the keyboard the menu key is not a shortcut: a typing key (a rebound
+			// "M") types, and one that doesn't (Right Shift) is ignored. Escape still leaves the field
+			// and then closes the page, so the menu can always be closed.
+			if (key == Keys.MENU) {
+				return !MenuKey.types(MenuKey.current()) || focused.keyPressed(key);
 			}
 			return focused.keyPressed(key);
 		}
@@ -359,6 +359,24 @@ public abstract class Page {
 	/** A text field has the keyboard (don't rebuild under the player's typing). */
 	protected boolean typing() {
 		return focused != null;
+	}
+
+	public final boolean hasKeyButtons() {
+		for (Widget widget : widgets) {
+			if (widget instanceof KeyButton) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public final Context capsLockContext() {
+		for (Widget widget : widgets) {
+			if (widget instanceof KeyButton && ((KeyButton) widget).listening()) {
+				return Context.REBIND;
+			}
+		}
+		return typing() ? Context.TEXT : Context.SHORTCUTS;
 	}
 
 	/** The menu key: opens the Arctic menu over this page. */

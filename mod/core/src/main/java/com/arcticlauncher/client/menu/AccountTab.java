@@ -1,7 +1,6 @@
 package com.arcticlauncher.client.menu;
 
 import com.arcticlauncher.client.ArcticClient;
-import com.arcticlauncher.client.account.AccountSwitcher;
 import com.arcticlauncher.client.config.ProxyConfig;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
@@ -9,19 +8,14 @@ import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.ui.Button;
 import com.arcticlauncher.client.ui.TextField;
 import com.arcticlauncher.client.ui.Toggle;
-import com.arcticlauncher.client.ui.Widget;
-import java.util.List;
 
 import com.arcticlauncher.client.Lang;
 /**
- * The Account page (switch accounts without restarting, through the launcher)
- * and the Proxy page (a SOCKS5 or HTTP proxy for server connections and Arctic's
+ * The Proxy page (a SOCKS5 or HTTP proxy for server connections and Arctic's
  * own requests; the launcher sets the default, changes here win until the
  * launcher's setting changes again). Two pages of the Client category.
  */
 final class AccountTab {
-	private static final int ACCOUNT_ROW = 22;
-	private static final int ADD_W = 120;
 	/** Whether this is the proxy form (its own page under Client) rather than the account list. */
 	private final boolean proxy;
 
@@ -30,14 +24,6 @@ final class AccountTab {
 	}
 
 	private static final int FIELD_H = 18;
-	private static final int MAX_NAME = 16;
-	/** What a Minecraft name may hold. */
-	private static final TextField.Filter NAME_CHARS = new TextField.Filter() {
-		@Override
-		public boolean accepts(int c) {
-			return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-		}
-	};
 	private static final int GAP = 6;
 	private static final int PORT_W = 44;
 	private static final int MAX_HOST = 253;
@@ -51,109 +37,9 @@ final class AccountTab {
 	private String note = "";
 	private boolean noteIsProblem;
 	private int notesY;
-	/** Which screenful of accounts shows (the list pages when it doesn't fit). */
-	private int accountPage;
-	private String pagerLabel;
-	private int pagerY;
-	/** Room kept under the list: the pager, Add account, the offline row and two note lines. */
-	private static final int FOOTER = ROW + 3 * ACCOUNT_ROW + 28;
 
 	void build(final Host host, int x, int top, int w, int bottom) {
-		if (proxy) {
-			buildProxy(host, x, top, w);
-		} else {
-			buildAccounts(host, x, top, w, bottom);
-		}
-	}
-
-	/** One row per launcher account; the current one can't be picked. */
-	private void buildAccounts(final Host host, int x, int top, int w, int bottom) {
-		final AccountSwitcher switcher = ArcticClient.accounts();
-		notesY = top;
-		if (switcher == null || !switcher.available()) {
-			return;
-		}
-		// Fresh every time the page opens (an account may have been added).
-		switcher.refresh();
-		String current = ArcticClient.platform().playerName();
-		boolean inWorld = ArcticClient.platform().inWorld();
-		int y = top;
-		List<AccountSwitcher.Entry> all = switcher.accounts();
-		int perPage = Math.max(1, (bottom - top - FOOTER) / ACCOUNT_ROW);
-		int pages = Math.max(1, (all.size() + perPage - 1) / perPage);
-		accountPage = Math.max(0, Math.min(accountPage, pages - 1));
-		for (int i = accountPage * perPage; i < Math.min(all.size(), (accountPage + 1) * perPage); i++) {
-			final AccountSwitcher.Entry entry = all.get(i);
-			boolean isCurrent = isPlaying(entry, current);
-			Button b = new Button(isCurrent ? entry.name + "  (playing)" : entry.name + (entry.microsoft ? "" : "  (offline)"),
-					new Runnable() {
-						@Override
-						public void run() {
-							switcher.switchTo(entry);
-						}
-					});
-			if (inWorld && !isCurrent) {
-				// Switching means leaving; ask once, then rejoin as the new account.
-				b.confirm(Lang.t("social.click_again_leave_switch_and_rejoin"));
-			}
-			b.enabled = !isCurrent && !switcher.busy();
-			host.add(b).bounds(x, y, w, ACCOUNT_ROW - 4);
-			y += ACCOUNT_ROW;
-		}
-		if (pages > 1) {
-			final int last = pages - 1;
-			Button prev = new Button("<", new Runnable() {
-				@Override
-				public void run() {
-					accountPage = Math.max(0, accountPage - 1);
-					host.rebuild();
-				}
-			});
-			prev.enabled = accountPage > 0;
-			Button next = new Button(">", new Runnable() {
-				@Override
-				public void run() {
-					accountPage = Math.min(last, accountPage + 1);
-					host.rebuild();
-				}
-			});
-			next.enabled = accountPage < last;
-			host.add(prev).bounds(x, y, 40, ACCOUNT_ROW - 4);
-			host.add(next).bounds(x + w - 40, y, 40, ACCOUNT_ROW - 4);
-			pagerLabel = Lang.t("social.accounts", accountPage + 1, pages);
-			pagerY = y + 5;
-			y += ACCOUNT_ROW;
-		} else {
-			pagerLabel = null;
-		}
-		Button add = new Button(switcher.signingIn() ? Lang.t("social.signing_in") : Lang.t("social.add_account"), new Runnable() {
-			@Override
-			public void run() {
-				switcher.addAccount();
-			}
-		});
-		add.enabled = !switcher.signingIn();
-		host.add(add).bounds(x, y, Math.min(w, ADD_W), ACCOUNT_ROW - 4);
-		y += ACCOUNT_ROW;
-		// An offline account: just a name (the launcher keeps it).
-		final TextField offline = new TextField(Lang.t("social.offline_name"), MAX_NAME, NAME_CHARS);
-		Runnable addOffline = new Runnable() {
-			@Override
-			public void run() {
-				String name = offline.text().trim();
-				if (!name.isEmpty()) {
-					switcher.addOffline(name);
-					offline.text("");
-					host.rebuild();
-				}
-			}
-		};
-		offline.onEnter(addOffline);
-		int fieldW = Math.max(60, Math.min(w, ADD_W + 60) - ADD_W - GAP);
-		host.add(offline).bounds(x, y, fieldW, FIELD_H);
-		host.add(new Button(Lang.t("social.add_offline"), addOffline)).bounds(x + fieldW + GAP, y, ADD_W, FIELD_H);
-		y += ACCOUNT_ROW;
-		notesY = y + 4;
+		buildProxy(host, x, top, w);
 	}
 
 	private void buildProxy(final Host host, int x, int top, int w) {
@@ -237,24 +123,6 @@ final class AccountTab {
 		notesY = y + 26;
 	}
 
-	/**
-	 * The account the game runs as: the name matches and so does the kind (an offline account is the
-	 * one whose id is the name-derived one, so an offline and a Microsoft account of the same name
-	 * aren't both "playing").
-	 */
-	private static boolean isPlaying(AccountSwitcher.Entry entry, String current) {
-		if (!entry.name.equalsIgnoreCase(current)) {
-			return false;
-		}
-		java.util.UUID id = ArcticClient.platform().playerId();
-		if (id == null) {
-			return true;
-		}
-		java.util.UUID offline = java.util.UUID.nameUUIDFromBytes(
-				("OfflinePlayer:" + entry.name).getBytes(java.nio.charset.StandardCharsets.UTF_8)); // i18n-ignore
-		return id.equals(offline) != entry.microsoft;
-	}
-
 	private static int parsePort(String s) {
 		try {
 			return s.isEmpty() ? 0 : Integer.parseInt(s);
@@ -286,10 +154,6 @@ final class AccountTab {
 	}
 
 	void draw(Gfx g, Style s, int x, int w) {
-		if (!proxy) {
-			drawAccounts(g, s, x, w);
-			return;
-		}
 		int y = notesY;
 		if (!note.isEmpty()) {
 			g.text(Draw.fit(g, note, w, x, y), x, y, noteIsProblem ? WARN : s.accent, false);
@@ -297,25 +161,5 @@ final class AccountTab {
 		}
 		g.text(Draw.fit(g, Lang.t("social.some_servers_block_proxies_and_vpns"), w, x, y), x, y, s.muted, false);
 		g.text(Draw.fit(g, Lang.t("social.minecrafts_own_login_services_switch_at_the"), w, x, y + 11), x, y + 11, s.muted, false);
-	}
-
-	private void drawAccounts(Gfx g, Style s, int x, int w) {
-		AccountSwitcher switcher = ArcticClient.accounts();
-		if (pagerLabel != null) {
-			g.text(pagerLabel, x + (w - g.textWidth(pagerLabel)) / 2, pagerY, s.muted, false);
-		}
-		int y = notesY;
-		if (switcher == null || !switcher.available()) {
-			g.text(Draw.fit(g, Lang.t("social.start_the_game_from_arctic_launcher_and_keep"), w, x, y), x, y, s.muted, false);
-			g.text(Draw.fit(g, Lang.t("social.or_in_the_tray_to_switch_accounts_here"), w, x, y + 11), x, y + 11, s.muted, false);
-			return;
-		}
-		if (!switcher.status().isEmpty()) {
-			g.text(Draw.fit(g, switcher.status(), w, x, y), x, y, s.accent, false);
-			y += 12;
-		}
-		if (ArcticClient.platform().inWorld()) {
-			g.text(Draw.fit(g, Lang.t("social.leave_the_world_to_switch_accounts"), w, x, y), x, y, s.muted, false);
-		}
 	}
 }

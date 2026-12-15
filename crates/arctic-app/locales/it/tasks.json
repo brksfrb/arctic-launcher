@@ -193,5 +193,10 @@
   "tasks.offline_launch_hint": "Avvio con i file salvati. I server online non ti accetteranno finché non torni online.",
   "tasks.offline_using_saved_files": "Offline: uso dei file salvati",
   "tasks.needs_internet_once": "Nessuna connessione a internet e questa versione non è ancora scaricata. Connettiti una volta per scaricarla; poi si avvia anche offline.",
-  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Scegli un'immagine per il tuo mantello (PNG, JPG, WebP o GIF)"
+  "tasks.choose_a_cape_image_png_jpg_webp_or_gif": "Scegli un'immagine per il tuo mantello (PNG, JPG, WebP o GIF)",
+  "tasks.iris_added_for_your_shader_packs": "Iris è stato aggiunto per i tuoi pacchetti shader, quindi funzionano in questo gioco.",
+  "tasks.shaders_arent_available_on_this_version_so_the": "Gli shader non sono disponibili in questa versione di Minecraft, quindi il pacchetto viene solo salvato.",
+  "tasks.cookie_request_title": "Il server usa un'altra versione di Minecraft",
+  "tasks.cookie_request_detail": "Il server ha inviato un pacchetto che questa versione di Minecraft non riesce a leggere (cookie_request): di solito significa che usa un'altra versione. Scegli la versione del server nel launcher e riprova a entrare.",
+  "tasks.not_a_captured_panorama": "Quella cartella non è un panorama catturato"
 }

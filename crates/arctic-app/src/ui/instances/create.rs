@@ -313,6 +313,7 @@ impl ArcticApp {
             Ok(instance) => {
                 let id = instance.id.clone();
                 self.reload_instances();
+                self.select_instance(&id);
                 self.toasts.push(
                     Kind::Success,
                     tf!("instances.created", name = instance.name),

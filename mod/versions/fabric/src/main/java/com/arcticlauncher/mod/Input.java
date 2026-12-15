@@ -26,8 +26,12 @@ public final class Input {
 	}
 
 	public static int key(int key) {
-		if (MenuKey.matches(Compat.keyName(key))) {
+		String keyName = Compat.keyName(key);
+		if (MenuKey.matches(keyName)) {
 			return Keys.MENU;
+		}
+		if (com.arcticlauncher.client.SearchKey.pressed(keyName)) {
+			return Keys.SEARCH;
 		}
 		switch (key) {
 			case com.arcticlauncher.mod.compat.KeyCodes.ESCAPE:

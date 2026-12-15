@@ -1,5 +1,7 @@
 package com.arcticlauncher.client.menu;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -11,6 +13,7 @@ import com.arcticlauncher.client.hud.Hud;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -40,7 +43,9 @@ class ModNamesTest {
 					config.set(null, c);
 					hud.set(null, new Hud(c));
 					Map<String, String> names = new HashMap<String, String>();
-					for (Mod m : ModCatalog.all()) {
+					List<Mod> cards = ModCatalog.all();
+					if (mask == 1) checkChatCards(cards, language);
+					for (Mod m : cards) {
 						String prior = names.put(m.name, m.id);
 						if (prior != null) duplicates.add(language + ": " + prior + " / " + m.id + " = " + m.name);
 						if (m.id.equals("scoreboard") && (capabilities & 4) != 0) {
@@ -59,6 +64,19 @@ class ModNamesTest {
 			hud.set(null, oldH);
 			Lang.init((Platform) oldP, oldLanguage);
 		}
+	}
+
+	private static void checkChatCards(List<Mod> cards, String language) {
+		Mod messages = cards.stream().filter(m -> m.id.equals("messages")).findFirst().get();
+		Mod replies = cards.stream().filter(m -> m.id.equals("autotext")).findFirst().get();
+		assertEquals(language.equals("en") ? "Auto Text" : Lang.t("mods.quick_messages"), messages.name);
+		assertEquals(language.equals("en") ? "Auto Respond" : Lang.t("mods.auto_text"), replies.name);
+		assertTrue(messages.matches("quick messages"));
+		assertTrue(messages.matches("auto text"));
+		assertTrue(messages.matches("autotext"));
+		assertFalse(replies.matches("quick messages"));
+		assertTrue(replies.matches("auto text"));
+		assertTrue(replies.matches("auto reply"));
 	}
 
 	@Test

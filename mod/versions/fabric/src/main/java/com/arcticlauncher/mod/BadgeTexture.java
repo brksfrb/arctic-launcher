@@ -22,6 +22,10 @@ import net.minecraft.client.gui.font.glyphs.BakedSheetGlyph;
 
 /** Draws a full-texture quad at the spacer's position in the vanilla text batch. */
 public final class BadgeTexture {
+	/** Placeholder glyphs that keep a badge's advance on 1.13-1.15 (tab badge and tag badge). Kept here: mixin classes can't share non-private statics. */
+	public static final char ARCTIC_BLANK = '\uE0C0';
+	public static final char ARCTIC_BLANK_TAG = '\uE0C1';
+
 	public static final char SPACER = '\uE002';
 	private static final int PLACEMENTS = 2;
 	//#if MC < 1.20.5
@@ -213,8 +217,7 @@ public final class BadgeTexture {
 		}
 		Identifier id = Compat.id(ArcticMod.ID, "dyn/badge_" + slot + "_" + resolution + "_" + (++uploadSeq));
 		DynamicTexture texture = Compat.smoothTexture(Lang.t("platform.arctic_badge"), image);
-		TextureManager textures = Minecraft.getInstance().getTextureManager();
-		textures.register(id, texture);
+		Compat.registerTexture(id, texture);
 		//#if MC >= 1.21.11
 		LINEAR_GUI_VIEWS.add(texture.getTextureView());
 		//#endif
@@ -356,6 +359,9 @@ public final class BadgeTexture {
 		//#endif
 		if (id != null) {
 			Minecraft.getInstance().getTextureManager().release(id);
+			//#if MC >= 26.4
+			ClientTexture.release(id);
+			//#endif
 			return;
 		}
 		Compat.closeQuietly(texture);
@@ -413,7 +419,7 @@ public final class BadgeTexture {
 		}
 		Identifier id = Compat.id(ArcticMod.ID, "dyn/badge_master_" + style + "_" + role);
 		DynamicTexture texture = Compat.smoothTexture(Lang.t("platform.arctic_badge"), image);
-		Minecraft.getInstance().getTextureManager().register(id, texture);
+		Compat.registerTexture(id, texture);
 		//#if MC >= 1.21.11
 		LINEAR_GUI_VIEWS.add(texture.getTextureView());
 		//#endif

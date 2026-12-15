@@ -54,6 +54,11 @@ public final class LegacyScreenshots {
 		}
 	}
 
+	/** Drops the message a {@link #capture} left for the calling thread, when no vanilla chat line will consume it. */
+	public static void discardMessage() {
+		MESSAGE.remove();
+	}
+
 	/** The caller schedules the final chat message onto the client thread, without waiting for I/O. */
 	public static void message(Text message, Consumer<Text> display) {
 		Pending pending = MESSAGE.get();

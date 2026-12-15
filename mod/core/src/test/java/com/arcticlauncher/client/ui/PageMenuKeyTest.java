@@ -71,23 +71,38 @@ class PageMenuKeyTest {
 	}
 
 	@Test
-	void aNonTypingMenuKeyStillWorksWhileATextFieldHasTheKeyboard() {
+	void aNonTypingMenuKeyIsIgnoredWhileATextFieldHasTheKeyboard() {
 		Probe page = new Probe();
 		page.build();
 		page.focusField();
-		assertTrue(page.keyPressed(Keys.MENU, 0), "Right Shift types nothing, so it must still close the menu");
-		assertEquals(1, page.menuKeys);
-		assertFalse(page.typing(), "the field lets go of the keyboard");
+		calls.clear();
+		assertTrue(page.keyPressed(Keys.MENU, 0), "Right Shift is swallowed, not passed on");
+		assertEquals(0, page.menuKeys);
+		assertTrue(page.typing(), "the field keeps the keyboard");
+		assertFalse(calls.contains("openPage") || calls.contains("openPageOver") || calls.contains("closePage"), calls.toString());
 	}
 
 	@Test
-	void aTypingMenuKeyIsIgnoredWhileATextFieldHasTheKeyboard() {
+	void escapeStillLeavesTheFieldAndThenTheMenuKeyWorksAgain() {
+		Probe page = new Probe();
+		page.build();
+		page.focusField();
+		assertTrue(page.keyPressed(Keys.ESCAPE, 0));
+		assertFalse(page.typing());
+		assertTrue(page.keyPressed(Keys.MENU, 0));
+		assertEquals(1, page.menuKeys);
+	}
+
+	@Test
+	void aTypingMenuKeyInsertsTextWhileATextFieldHasTheKeyboard() {
 		MenuKey.set("key.keyboard.m");
 		Probe page = new Probe();
 		page.build();
 		page.focusField();
 		calls.clear();
-		assertFalse(page.keyPressed(Keys.MENU, 0), "typing, not a shortcut");
+		assertFalse(page.keyPressed(Keys.MENU, 0));
+		assertTrue(page.charTyped('m'));
+		assertEquals("m", page.field.text());
 		assertEquals(0, page.menuKeys);
 		assertFalse(calls.contains("openPage") || calls.contains("openPageOver") || calls.contains("closePage"), calls.toString());
 	}

@@ -32,9 +32,24 @@ abstract class ArmorInventoryMixin {
 
 	//#if MC >= 1.21.6
 	@Inject(method = "extractContents", at = @At("TAIL"))
+	//#if MC >= 26.4
+	private void arctic$buttons(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+	//#else
 	private void arctic$buttons(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+	//#endif
 		if ((Object) this instanceof InventoryScreen) {
 			ArmorHider.drawCheckboxes(new GfxImpl(graphics), leftPos, topPos);
+			//#if MC >= 26.4
+			int x = graphics.mouseX();
+			int y = graphics.mouseY();
+			var piece = ArmorHider.hoveredPiece(leftPos, topPos, x, y);
+			if (piece != null && isHovering(x - leftPos, y - topPos, 1, 1, x, y)) {
+				// SlotWidget has already queued the item tooltip. Replace it in the same deferred pass.
+				var text = net.minecraft.network.chat.Component.literal(piece.tooltip()).getVisualOrderText();
+				graphics.setTooltipForNextFrame(net.minecraft.client.Minecraft.getInstance().font, java.util.List.of(text),
+						net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner.INSTANCE, x, y, true);
+			}
+			//#endif
 		}
 	}
 	//#else
@@ -72,6 +87,7 @@ abstract class ArmorInventoryMixin {
 	}
 	//#endif
 
+	//#if MC < 26.4
 	//#if MC >= 26.1
 	@Inject(method = "extractTooltip", at = @At("HEAD"), cancellable = true)
 	//#else
@@ -96,6 +112,7 @@ abstract class ArmorInventoryMixin {
 		//#endif
 		ci.cancel();
 	}
+	//#endif
 
 	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
 	//#if MC >= 1.21.9

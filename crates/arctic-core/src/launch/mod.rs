@@ -11,6 +11,7 @@ pub(crate) mod fabric_refresh;
 pub mod files;
 mod game_window;
 mod instance_probe;
+pub mod jvm_log;
 mod language;
 pub mod logparse;
 #[cfg(any(windows, test))]
@@ -22,6 +23,7 @@ pub mod process;
 pub mod progress;
 #[cfg(test)]
 mod repair_tests;
+mod runtime_identity;
 mod runtime_repair;
 pub(crate) mod session;
 pub mod startup;
@@ -129,6 +131,9 @@ pub struct LaunchPlan {
     /// Maximize the game window once it opens.
     pub maximize_window: bool,
     custom_max_heap: bool,
+    /// The launch added Iris for the shader packs in the folder and switched the instance's
+    /// shaders on (saved): a running launcher updates what it shows.
+    pub shaders_switched_on: bool,
     /// Access token and proxy password, kept only to redact them from logs.
     secrets: Vec<String>,
 }
@@ -547,6 +552,50 @@ mod offline_tests {
     }
 }
 
+/// Switches the stored instance's shaders on, touching nothing else: the stored file is read
+/// again, so an edit made since the launch began (UI or CLI) isn't written over.
+fn save_shaders_on(dirs: &DataDirs, id: &str) -> crate::Result<()> {
+    let mut stored = crate::instances::find(dirs, id)?;
+    stored.shaders = true;
+    stored.save(dirs)
+}
+
+#[cfg(test)]
+mod shaders_on_tests {
+    use super::*;
+
+    #[test]
+    fn switching_shaders_on_keeps_edits_made_after_the_launch_began() {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = DataDirs::new(dir.path().join("data"));
+        let mut fabric = crate::instances::create(
+            &dirs,
+            "F",
+            "1.21.1",
+            crate::instances::Loader::new(
+                Some(crate::loaders::LoaderKind::Fabric),
+                "0.18.0".into(),
+            ),
+        )
+        .unwrap();
+        fabric.shaders = false;
+        fabric.save(&dirs).unwrap();
+        // The launch holds this copy; meanwhile the player edits the stored one.
+        let stale = fabric.clone();
+        let mut edited = fabric;
+        edited.name = "Renamed".into();
+        edited.jvm_args = "-Xss2m".into();
+        edited.save(&dirs).unwrap();
+        save_shaders_on(&dirs, &stale.id).unwrap();
+        let stored = crate::instances::find(&dirs, &stale.id).unwrap();
+        assert!(stored.shaders);
+        assert_eq!(
+            (stored.name.as_str(), stored.jvm_args.as_str()),
+            ("Renamed", "-Xss2m")
+        );
+    }
+}
+
 fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Result<LaunchPlan> {
     // "Play with Arctic Client" is off in Settings: the game starts as if the instance had no client
     // (the mod is taken out of its mods folder, no client flags or login sharing).
@@ -564,6 +613,39 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             quick_play: req.quick_play.clone(),
         };
         return prepare_files(&without_client, game_dir, progress);
+    }
+    // Shader packs in the folder and no Iris: the instance's shaders go on (Iris and the Sodium
+    // it needs come with them), and stay on once Iris is really there.
+    if crate::mods::iris_auto::wanted_by_switch(req.instance, &req.version.id, game_dir)
+        && !crate::mods::iris_auto::auto_enable_done(&req.dirs.instance_dir(&req.instance.id))
+    {
+        let mut instance = req.instance.clone();
+        instance.shaders = true;
+        let with_iris = LaunchRequest {
+            instance: &instance,
+            ..req.clone()
+        };
+        let mut plan = prepare_files(&with_iris, game_dir, progress)?;
+        if crate::mods::iris_auto::shader_loader_installed(game_dir) {
+            match save_shaders_on(req.dirs, &req.instance.id) {
+                Ok(()) => {
+                    plan.shaders_switched_on = true;
+                    crate::mods::iris_auto::mark_auto_enable_done(
+                        &req.dirs.instance_dir(&req.instance.id),
+                    );
+                }
+                Err(e) => {
+                    log::warn!("Iris added for the shader packs, but the switch isn't saved: {e}")
+                }
+            }
+        } else {
+            log::warn!(
+                "shader packs found in {} but Iris could not be added for {} (offline, or no build yet); the game starts without it",
+                game_dir.display(),
+                req.version.id
+            );
+        }
+        return Ok(plan);
     }
     // "Gentle launch": few downloads at a time, and the game starts behind other programs.
     crate::net::set_gentle(req.settings.gentle_launch);
@@ -803,6 +885,31 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                     // NeoForge: no Arctic Client build. A jar an earlier Fabric run left in
                     // mods/ would crash the game (and be attached as an agent): take it out.
                     arctic_mod::remove_managed(&game_dir.join("mods"));
+                }
+                // Shader packs and no Iris/Oculus: add it (best effort, never stops a start).
+                // Once only: a player who removes it afterwards isn't overruled at every start.
+                let dir = req.dirs.instance_dir(&req.instance.id);
+                if crate::mods::iris_auto::wanted(req.instance, &vanilla.id, game_dir)
+                    && !crate::mods::iris_auto::auto_enable_done(&dir)
+                {
+                    progress(ProgressInfo::stage("Adding shader support"));
+                    match crate::mods::install(
+                        crate::mods::packs::shader_mod(kind),
+                        &vanilla.id,
+                        kind,
+                        &game_dir.join("mods"),
+                        &crate::mods::index_path(&dir),
+                        progress,
+                    ) {
+                        Ok(_) => {
+                            if crate::mods::iris_auto::shader_loader_installed(game_dir) {
+                                crate::mods::iris_auto::mark_auto_enable_done(&dir);
+                            }
+                        }
+                        Err(e) => {
+                            log::warn!("shader support for {} not added: {e}", vanilla.id)
+                        }
+                    }
                 }
                 profile
             }
@@ -1311,10 +1418,12 @@ fn share_cosmetics_session(
 ) {
     let base = crate::cosmetics::base_url();
     let proxy = ProxySettings::load(dirs);
+    let arctic_signed_in = crate::arctic_account::signed_in(dirs, &base).is_some();
     let write = |token: Option<&str>| {
         let session = crate::cosmetics::ModSession {
             base: &base,
             token,
+            arctic_signed_in,
             style: settings.client_style,
             fancy: settings.client_fancy,
             style_set: settings.client_style_set,
@@ -1329,6 +1438,10 @@ fn share_cosmetics_session(
             } else {
                 &settings.language
             },
+            title_panorama: (
+                settings.title_panorama.as_deref(),
+                settings.title_panorama_set,
+            ),
         };
         if let Err(e) = crate::cosmetics::write_mod_session(game_dir, &session) {
             log::warn!("arctic session file: {e}");
@@ -1496,6 +1609,12 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
     } else {
         inst.version.java_version.as_ref().map(|j| j.major_version)
     };
+    // No guessing: with an unknown Java the GC log flags could stop the JVM from starting.
+    let gc_log_major = if custom_java.is_some() {
+        custom_major
+    } else {
+        inst.version.java_version.as_ref().map(|j| j.major_version)
+    };
     let opts = JvmOptions {
         min_memory_mb: settings.min_memory_mb.min(max_memory_mb),
         max_memory_mb,
@@ -1506,6 +1625,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             .chain(arctic_mod::jvm_flag())
             .chain(arctic_mod::brand_flag(req.instance))
             .chain(Some(arctic_mod::version_flag()))
+            .chain(Some(arctic_mod::iris_flag(req.instance, &inst.version.id)))
             // Capture anew for every launch, including after a DST/OS zone change.
             .chain(Some(format!(
                 "-Darctic.localUtcOffsetSeconds={}",
@@ -1530,6 +1650,11 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
                     .then(|| game_window::CLIENT_FLAG.to_owned()),
             )
             .chain(preload_flags)
+            .chain(jvm_log::flags(
+                gc_log_major,
+                &inst.game_dir.join("logs"),
+                &user_args,
+            ))
             .chain(truststore::flags(
                 req.dirs,
                 inst.version
@@ -1576,6 +1701,7 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         high_performance_gpu: settings.high_performance_gpu,
         maximize_window: settings.game_maximized && !settings.fullscreen,
         custom_max_heap: custom_max_heap.is_some(),
+        shaders_switched_on: false,
         secrets: vec![identity.access_token, proxy.password.clone()],
     }
 }
@@ -1932,6 +2058,9 @@ mod tests {
             username: "Test".into(),
             uuid: "0".into(),
             kind: crate::auth::AccountKind::Offline,
+            arctic: None,
+            guest: false,
+            created_by_arctic: false,
         };
         let version = VersionEntry {
             id: "1.20.1".into(),
@@ -2033,6 +2162,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: vec!["SECRET123".into()],
         };
         let s = plan.java_summary();
@@ -2076,6 +2206,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: Vec::new(),
         };
         let s = plan.java_summary();
@@ -2104,6 +2235,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: vec!["SECRET123".into(), String::new()],
         };
         let cmd = plan.redacted_command();
@@ -2122,6 +2254,7 @@ mod tests {
             maximize_window: false,
             managed_runtime: None,
             custom_max_heap: false,
+            shaders_switched_on: false,
             secrets: vec!["tok".into(), "hunter2".into()],
         };
         assert!(plan.redacted_command().ends_with("--proxyPass <redacted>"));

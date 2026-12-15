@@ -27,7 +27,7 @@ jobs:
             exit 0
           fi
           for i in $(seq 1 90); do
-            if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -qx 'arctic-launcher-macos.zip'; then
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -qx 'arctic-launcher-macos.zip'; then
               echo "Found arctic-launcher-macos.zip"
               break
             fi

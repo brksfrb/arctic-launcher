@@ -86,6 +86,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Is the key with this Minecraft name ("key.keyboard.c") held? */
 	boolean isKeyDown(String key);
 
+	/** Poll a named key even when the current input context suppresses shortcuts. */
+	default boolean physicalKeyDown(String key) {
+		return isKeyDown(key);
+	}
+
 	/** A key's label for menus ("C", "Left Alt"). */
 	String keyLabel(String key);
 
@@ -100,13 +105,31 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Bind the Arctic menu key in the game's Controls (and save the options). */
 	default void setMenuKeyBinding(String key) {}
 
+	/** The "Capture panorama" key as bound in the game's Controls (a Minecraft key name; "key.keyboard.unknown" when unbound), or null when this version has no such binding. */
+	default String panoramaKeyBinding() {
+		return null;
+	}
+
+	/** Bind the "Capture panorama" key in the game's Controls (and save the options). */
+	default void setPanoramaKeyBinding(String key) {}
+
 	/** The name of a game key binding ("Jump") that uses this key, or null when none does (or this version can't tell). */
 	default String keyUsedBy(String key) {
 		return null;
 	}
 
-	/** Switch to third person (true) or back to the view before (false). */
+	/** Switch to rear third person (true) or back to the view before (false). */
 	void setThirdPerson(boolean on);
+
+	/** Instance identities change on respawn and world replacement, even with the same UUID or server. */
+	Object cameraPlayer();
+	Object cameraWorld();
+
+	/** The current vanilla camera perspective. */
+	int cameraPerspective();
+
+	/** Apply rear third person, keeping an existing restore view across Snaplook handoffs. */
+	void holdThirdPerson(int restorePerspective);
 
 	/** Zoom, Freelook, Fullbright and the other game features work on this version. */
 	boolean hasFeatures();
@@ -283,6 +306,9 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** The vanilla HUD is hidden (F1) or covered by the debug screen. */
 	boolean hudHidden();
 
+	/** The vanilla HUD is hidden by F1. */
+	boolean guiHidden();
+
 	// ---- Screens ----------------------------------------------------------
 
 	/** Show a core page, returning to the current screen when it closes. */
@@ -323,6 +349,14 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** What you're aiming at: 0 nothing, 1 a player, 2 a hostile mob, 3 another creature. */
 	default int aimKind() {
 		return 0;
+	}
+
+	/**
+	 * The other player under the crosshair, as the game itself picked them (within reach, nothing in
+	 * the way): {uuid, name}, or null when you aim at anything else.
+	 */
+	default Object[] aimedPlayer() {
+		return null;
 	}
 
 	/**
@@ -397,6 +431,15 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	}
 
 	/** The game's resource pack folder, or null. */
+	/**
+	 * Show a picture the core drew ({@code argb}, w×h, row by row) as a texture: returns the key to draw
+	 * it with ({@code dyn:<name>}, for {@code Gfx.texture}), or null if this game can't. The same name
+	 * again replaces the picture. Render thread only. Names are lowercase letters, digits, '_', '-' and '/'.
+	 */
+	default String pixels(String name, int[] argb, int w, int h) {
+		return null;
+	}
+
 	default java.io.File resourcePackDir() {
 		return null;
 	}

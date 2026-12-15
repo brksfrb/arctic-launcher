@@ -10,6 +10,7 @@ authors.workspace = true
 
 [dependencies]
 arctic-mesh = { path = "../arctic-mesh" }
+arctic-panorama = { path = "../arctic-panorama" }
 arctic-ping = { path = "../arctic-ping" }
 base64 = "0.23.1"
 # Read the OS local offset, independently of the bundled game JRE's tzdb.
@@ -81,4 +82,8 @@ required-features = ["offline-accounts"]
 
 [[example]]
 name = "startup_bench"
+required-features = ["offline-accounts"]
+
+[[example]]
+name = "account_e2e"
 required-features = ["offline-accounts"]

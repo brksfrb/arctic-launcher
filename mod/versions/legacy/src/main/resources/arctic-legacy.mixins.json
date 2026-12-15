@@ -5,8 +5,12 @@
 	"minVersion": "0.8.7",
 	"plugin": "com.arcticlauncher.legacy.forge.ForgeMixinPlugin",<% } %>
 	"client": [
+		"ServerTickDiagnosticsMixin",
 		"LegacyMojangBlocklistMixin",
 		"ScreenshotMixin",
+		"PanoramaFogLegacyMixin",
+		"WorldRendererTerrainAccess",
+		"ChunkBuilderUploadAccess",
 		"ScreenshotKeyMixin",
 		"MinecraftClientMixin",
 		"MainSessionLogMixin",
@@ -23,6 +27,7 @@
 		"LanguageButtonMixin",
 		"TitleScreenMixin",
 		"TitleKeyMixin",
+		"CapsLockScreenMixin",
 		"WindowSizeMixin",
 <% if (!forge) { %>		"ClientBrandMixin",
 <% } %>		"DebugHudMixin",
@@ -90,6 +95,10 @@
 		"PlayerInventoryMixin",
 		"SlotInvAccess",
 		"HandledScreenLockMixin",
+		"CreativeSearchAccess",
+		"AnvilNameAccess",
+<% if (recipeBook) { %>		"RecipeBookSearchAccess",
+<% } %>
 		"ParticleManagerMixin",
 		"LivingEntityPotionParticlesMixin",
 		"ClientPlayerPortalMixin",

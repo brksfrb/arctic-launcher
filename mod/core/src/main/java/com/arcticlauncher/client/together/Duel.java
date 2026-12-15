@@ -46,7 +46,7 @@ public final class Duel {
 	}
 
 	public boolean available() {
-		return link.available() && platform.canDuel();
+		return (link.available() || com.arcticlauncher.client.social.Social.demoMode()) && platform.canDuel();
 	}
 
 	/** Make a duel world; the friend (may be null) is invited when it's ready. */

@@ -355,7 +355,7 @@ impl Blur {
     }
 }
 
-unsafe fn program(
+pub(crate) unsafe fn program(
     gl: &glow::Context,
     version: egui_glow::ShaderVersion,
     fragment: &str,
@@ -435,7 +435,7 @@ unsafe fn texture(gl: &glow::Context, w: i32, h: i32) -> Result<glow::Texture, S
     }
 }
 
-unsafe fn set_rect(gl: &glow::Context, p: glow::Program, r: [f32; 4]) {
+pub(crate) unsafe fn set_rect(gl: &glow::Context, p: glow::Program, r: [f32; 4]) {
     unsafe {
         gl.uniform_4_f32(
             gl.get_uniform_location(p, "u_rect").as_ref(),
@@ -447,19 +447,19 @@ unsafe fn set_rect(gl: &glow::Context, p: glow::Program, r: [f32; 4]) {
     }
 }
 
-unsafe fn set2(gl: &glow::Context, p: glow::Program, name: &str, x: f32, y: f32) {
+pub(crate) unsafe fn set2(gl: &glow::Context, p: glow::Program, name: &str, x: f32, y: f32) {
     unsafe { gl.uniform_2_f32(gl.get_uniform_location(p, name).as_ref(), x, y) }
 }
 
-unsafe fn set1(gl: &glow::Context, p: glow::Program, name: &str, x: f32) {
+pub(crate) unsafe fn set1(gl: &glow::Context, p: glow::Program, name: &str, x: f32) {
     unsafe { gl.uniform_1_f32(gl.get_uniform_location(p, name).as_ref(), x) }
 }
 
-unsafe fn set_sampler(gl: &glow::Context, p: glow::Program) {
+pub(crate) unsafe fn set_sampler(gl: &glow::Context, p: glow::Program) {
     unsafe { gl.uniform_1_i32(gl.get_uniform_location(p, "u_tex").as_ref(), 0) }
 }
 
-fn bytes(v: &[f32]) -> &[u8] {
+pub(crate) fn bytes(v: &[f32]) -> &[u8] {
     // SAFETY: f32s are plain data; the slice covers exactly their bytes.
     unsafe { std::slice::from_raw_parts(v.as_ptr().cast(), std::mem::size_of_val(v)) }
 }

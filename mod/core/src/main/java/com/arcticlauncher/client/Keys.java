@@ -25,9 +25,26 @@ public final class Keys {
 	public static final int UP = 265;
 	/** Whatever key opens the Arctic menu (see {@link MenuKey}); adapters report it instead of the key's own code. */
 	public static final int MENU = 1000;
+	/** The search shortcut (see {@link SearchKey}) with its modifiers held; adapters report it instead of the key's own code. */
+	public static final int SEARCH = 1001;
 
 	public static final int MOUSE_LEFT = 0;
 	public static final int MOUSE_RIGHT = 1;
+	public static final int MOUSE_MIDDLE = 2;
+
+	/** Minecraft's binding name for a core mouse button. */
+	public static String mouseName(int button) {
+		switch (button) {
+			case MOUSE_LEFT:
+				return "key.mouse.left";
+			case MOUSE_RIGHT:
+				return "key.mouse.right";
+			case MOUSE_MIDDLE:
+				return "key.mouse.middle";
+			default:
+				return "key.mouse." + (button + 1);
+		}
+	}
 
 	private Keys() {}
 }

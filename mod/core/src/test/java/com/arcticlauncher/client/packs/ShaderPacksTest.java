@@ -54,6 +54,33 @@ public class ShaderPacksTest {
 	}
 
 	@Test
+	void theLauncherFlagOrTheVersionTableSaysWhetherIrisExists() {
+		assertTrue(ShaderPacks.irisExists("1", "1.8.9"));
+		assertFalse(ShaderPacks.irisExists("0", "26.2"));
+		// No flag: the same table as the launcher (Iris from 1.16.5).
+		assertFalse(ShaderPacks.irisExists(null, "1.8.9"));
+		assertFalse(ShaderPacks.irisExists(null, "1.12.2"));
+		assertFalse(ShaderPacks.irisExists(null, "1.16.4"));
+		assertTrue(ShaderPacks.irisExists(null, "1.16.5"));
+		assertTrue(ShaderPacks.irisExists(null, "1.21.11"));
+		assertTrue(ShaderPacks.irisExists(null, "26.2"));
+		assertFalse(ShaderPacks.irisExists(null, null));
+	}
+
+	@Test
+	void noIrisOnThisVersionSaysShadersAreNotAvailableNotRestart() {
+		String old = System.getProperty("arctic.iris");
+		try {
+			System.setProperty("arctic.iris", "0");
+			assertEquals(ShaderPacks.UNAVAILABLE, new ShaderPacks(platform, null).needsIrisKey());
+			System.setProperty("arctic.iris", "1");
+			assertEquals(ShaderPacks.READY_RESTART, new ShaderPacks(platform, null).needsIrisKey());
+		} finally {
+			if (old == null) System.clearProperty("arctic.iris"); else System.setProperty("arctic.iris", old);
+		}
+	}
+
+	@Test
 	void noIrisStillListsDownloadsWithoutChangingConfiguration() throws Exception {
 		Files.createFile(Iris.folder.resolve("pack.zip"));
 		Files.createFile(Iris.folder.resolve("pack.zip.txt"));
@@ -63,7 +90,7 @@ public class ShaderPacksTest {
 		assertFalse(packs.available());
 		assertEquals(2, packs.installed().size());
 		packs.select("pack.zip");
-		assertEquals(Lang.t(ShaderPacks.NEEDS_IRIS), packs.status());
+		assertEquals(Lang.t(packs.needsIrisKey()), packs.status());
 		assertNull(packs.active());
 	}
 

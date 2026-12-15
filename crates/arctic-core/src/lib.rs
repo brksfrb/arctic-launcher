@@ -4,6 +4,7 @@
 //! (e.g. by a future CLI or Linux build). The egui app in `arctic-app` only
 //! drives these APIs from background threads.
 
+pub mod arctic_account;
 pub mod arctic_mod;
 pub mod auth;
 pub mod bedrock;
@@ -25,6 +26,7 @@ mod game_defaults_options;
 pub mod gpu_preference;
 pub mod instances;
 pub mod java;
+pub mod jvm_stall;
 pub mod launch;
 pub mod loaders;
 pub mod migrate;
@@ -32,6 +34,7 @@ pub mod mods;
 mod native_crash;
 pub mod net;
 pub mod offline_keys;
+pub mod panoramas;
 pub mod playtime;
 pub mod profiles;
 pub mod proxy;

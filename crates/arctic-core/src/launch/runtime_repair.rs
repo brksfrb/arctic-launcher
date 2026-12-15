@@ -17,6 +17,9 @@ pub(super) fn mark_after_crash(
 ) -> Option<String> {
     let evidence = runtime_failure(runtime, log, game_dir, since)?;
     request(runtime, &uuid::Uuid::new_v4().to_string());
+    // Its copy is rebuilt from the runtime once that is verified.
+    #[cfg(windows)]
+    super::named_runtime::invalidate(runtime);
     Some(evidence)
 }
 
@@ -66,12 +69,24 @@ fn runtime_failure(
         .ok()?;
         normalized(&path.to_string_lossy())
     };
+    let fresh = |p: &Path| {
+        fs::symlink_metadata(p)
+            .and_then(|m| m.modified())
+            .is_ok_and(|at| at >= since)
+    };
     let find = |path: &Path| {
         crate::java::file_metadata(path).ok()??;
+        // The mixed-build messages carry no path: only a file written during this run counts, so
+        // a stale warning left in an older log can't blame this run's unrelated crash.
+        let current = fresh(path);
         BufReader::new(File::open(path).ok()?)
             .lines()
             .map_while(Result::ok)
             .find(|line| {
+                // Java's own native method that won't link: of this launch's runtime, no path needed.
+                if crash::runtime_mixed_error(line) {
+                    return current;
+                }
                 let Some(path) = crash::runtime_native_error(line) else {
                     return false;
                 };
@@ -87,11 +102,6 @@ fn runtime_failure(
                     }
                 }
             })
-    };
-    let fresh = |p: &Path| {
-        fs::symlink_metadata(p)
-            .and_then(|m| m.modified())
-            .is_ok_and(|at| at >= since)
     };
     find(log)
         .or_else(|| {
@@ -127,6 +137,55 @@ fn normalized(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_runtime_errors_without_a_path_queue_a_repair_and_unrelated_ones_do_not() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let runtime = root.join("runtimes/java-runtime-epsilon");
+        fs::create_dir_all(&runtime).unwrap();
+        let log = root.join("game.log");
+        let started = SystemTime::now() - Duration::from_secs(1);
+        let pending = || runtime.join(".arctic-runtime-repair").exists();
+        for line in [
+            "java.lang.UnsatisfiedLinkError: 'org.lwjgl.system.JNI.callPP()'",
+            "java.lang.UnsatisfiedLinkError: 'long com.example.mod.Native.init(long)'",
+            "OpenJDK 64-Bit Server VM warning: some other warning",
+        ] {
+            fs::write(&log, line).unwrap();
+            assert!(
+                mark_after_crash(&runtime, &log, root, started).is_none(),
+                "{line}"
+            );
+            assert!(!pending());
+        }
+        let line = "Exception in thread \"main\" java.lang.UnsatisfiedLinkError: 'java.lang.Object java.lang.ref.Reference.get0()'";
+        fs::write(&log, format!("start\n{line}\n")).unwrap();
+        assert_eq!(
+            mark_after_crash(&runtime, &log, root, started).as_deref(),
+            Some(line)
+        );
+        assert!(pending());
+    }
+
+    #[test]
+    fn a_mixed_build_warning_from_before_this_run_is_not_evidence() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let runtime = root.join("runtimes/java-runtime-epsilon");
+        fs::create_dir_all(&runtime).unwrap();
+        let log = root.join("game.log");
+        fs::write(
+            &log,
+            "OpenJDK 64-Bit Server VM warning: Intrinsic method java.lang.Object.hashCode is annotated with @IntrinsicCandidate, but no compiler intrinsic is defined for the method\n",
+        )
+        .unwrap();
+        let later = SystemTime::now() + Duration::from_secs(600);
+        assert!(mark_after_crash(&runtime, &log, root, later).is_none());
+        assert!(!runtime.join(".arctic-runtime-repair").exists());
+        let earlier = SystemTime::now() - Duration::from_secs(600);
+        assert!(mark_after_crash(&runtime, &log, root, earlier).is_some());
+    }
 
     #[test]
     fn crash_report_schedules_repair_for_the_runtime_that_failed() {

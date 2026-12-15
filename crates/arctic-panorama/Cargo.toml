@@ -1,0 +1,19 @@
+[package]
+name = "arctic-panorama"
+description = "Minecraft's rotating title panorama from six cube faces: frames and H.264 MP4 export (no FFmpeg)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+# Cisco's OpenH264, compiled from source into the launcher (BSD-2-Clause; no prebuilt binary is downloaded).
+openh264 = "0.9.10"
+# Pure-Rust MP4 muxer.
+mp4 = "0.14.0"
+
+[dev-dependencies]
+tempfile = "3.27.0"

@@ -92,7 +92,10 @@ public final class AccountSwap {
 			return UserApiService.OFFLINE;
 		}
 		try {
-			//#if MC >= 26.3
+			//#if MC >= 26.4
+			return MinecraftServicesDiscoveryService.create(access.arctic$proxy(), false,
+					net.minecraft.SharedConstants.getCurrentVersion().id()).createUserApiService(token);
+			//#elif MC >= 26.3
 			return MinecraftServicesDiscoveryService.create(access.arctic$proxy(), false).createUserApiService(token);
 			//#else
 			return new YggdrasilAuthenticationService(access.arctic$proxy()).createUserApiService(token);

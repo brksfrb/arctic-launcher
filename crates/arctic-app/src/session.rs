@@ -94,6 +94,8 @@ impl ArcticApp {
             Some(t!("tasks.close_minecraft_before_switching_profiles"))
         } else if !matches!(self.add_account, AddAccount::Closed) {
             Some(t!("tasks.finish_adding_the_account_first"))
+        } else if self.arctic.busy || self.arctic.installing.is_some() {
+            Some(t!("accounts.one_moment"))
         } else {
             None
         }
@@ -112,6 +114,7 @@ impl ArcticApp {
         if !self.profiles.set_active(id) {
             return;
         }
+        self.friends.cancel_discord_login();
         if let Err(e) = self.profiles.save(&self.root) {
             self.toasts.push(
                 Kind::Error,

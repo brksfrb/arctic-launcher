@@ -104,7 +104,7 @@ impl ArcticApp {
         };
         if !pending.saved
             || self.skins.busy
-            || self.skins.arctic_busy
+            || self.arctic_look_busy()
             || self.skins.gallery.wear_pending()
         {
             return;
@@ -290,6 +290,9 @@ mod tests {
                 expires_at: 0,
                 xuid: None,
             }),
+            arctic: None,
+            guest: false,
+            created_by_arctic: false,
         };
         let mut settings: Settings = serde_json::from_str("{}").unwrap();
         assert!(sync_account(&settings, Some(&premium)).is_some());

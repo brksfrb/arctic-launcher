@@ -16,6 +16,7 @@ public final class KeyCodes {
 	public static final int TAB = InputConstants.KEY_TAB;
 	public static final int BACKSPACE = InputConstants.KEY_BACKSPACE;
 	public static final int RIGHT_SHIFT = InputConstants.KEY_RSHIFT;
+	public static final int CAPS_LOCK = InputConstants.KEY_CAPSLOCK;
 	public static final int K = InputConstants.KEY_K;
 	public static final int P = InputConstants.KEY_P;
 	public static final int V = InputConstants.KEY_V;
@@ -40,6 +41,7 @@ public final class KeyCodes {
 	public static final int TAB = 258;
 	public static final int BACKSPACE = 259;
 	public static final int RIGHT_SHIFT = 344;
+	public static final int CAPS_LOCK = 280;
 	public static final int K = 75;
 	public static final int P = 80;
 	public static final int V = 86;

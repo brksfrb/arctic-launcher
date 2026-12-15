@@ -125,7 +125,7 @@ public final class EmoteWheel extends Page {
 	 * An emote's name inside its circle: on one line when it fits, else on two (split between
 	 * words), each cut to the circle's width, so neighbours never overlap.
 	 */
-	private static void label(Gfx g, String name, int x, int y, int color) {
+	static void label(Gfx g, String name, int x, int y, int color) {
 		int max = ITEM_R * 2 - 4;
 		int width = g.textWidth(name);
 		if (width <= max) {

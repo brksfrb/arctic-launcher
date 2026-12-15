@@ -3,8 +3,11 @@ package com.arcticlauncher.client.notice;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
+import com.arcticlauncher.client.replay.Replays;
 import com.arcticlauncher.client.style.Style;
 
 /**
@@ -96,6 +99,11 @@ public final class Notices {
 	 * button runs it; anywhere else on a notice closes it. True if it hit one.
 	 */
 	public static synchronized boolean click(double mx, double my) {
+		// Input can arrive before the next tick or render after F1 changes.
+		if (!QUEUE.isEmpty() && hiddenInGame(ArcticClient.platform())) {
+			clearHitBoxes();
+			return false;
+		}
 		for (int i = 0; i < QUEUE.size(); i++) {
 			Notice n = QUEUE.get(i);
 			int[] b = n.button;
@@ -118,6 +126,17 @@ public final class Notices {
 		return mx >= r[0] && mx < r[2] && my >= r[1] && my < r[3];
 	}
 
+	private static boolean hiddenInGame(Platform platform) {
+		return platform != null && platform.guiHidden() && (platform.inWorld() || Replays.watching());
+	}
+
+	private static void clearHitBoxes() {
+		for (Notice n : QUEUE) {
+			n.card = null;
+			n.button = null;
+		}
+	}
+
 	/** Change a notice's button text after its click ("Copied"). */
 	public static synchronized void relabel(String oldLabel, String newLabel) {
 		for (Notice n : QUEUE) {
@@ -128,12 +147,27 @@ public final class Notices {
 	}
 
 	public static synchronized void render(Gfx g, Style s) {
-		if (hidden) {
+		update(g, s);
+	}
+
+	/** Keep display slots aging when F1 hides the game HUD. */
+	public static synchronized void ageWhileHidden() {
+		update(null, null);
+	}
+
+	private static void update(Gfx g, Style s) {
+		if (hidden || QUEUE.isEmpty()) {
+			return;
+		}
+		Platform platform = ArcticClient.platform();
+		boolean suppressed = hiddenInGame(platform);
+		if (suppressed) {
+			clearHitBoxes();
+		} else if (g == null) {
 			return;
 		}
 		long now = System.currentTimeMillis();
-		com.arcticlauncher.client.Platform platform = com.arcticlauncher.client.ArcticClient.platform();
-		int y = MARGIN + (platform == null ? 0 : platform.toastsBottom());
+		int y = MARGIN + (suppressed || platform == null ? 0 : platform.toastsBottom());
 		int shown = 0;
 		for (int i = 0; i < QUEUE.size() && shown < MAX_SHOWN; i++) {
 			Notice n = QUEUE.get(i);
@@ -146,11 +180,13 @@ public final class Notices {
 				QUEUE.remove(i--);
 				continue;
 			}
-			// In: slides in. Out (by itself or closed by a click): slides back out while fading.
-			float out = age > show ? (age - show) / (float) FADE_MS : 0f;
-			float alpha = 1f - out;
-			float slide = age > show ? 1f - out : Math.min(1f, age / 180f);
-			y += draw(g, s, n, y, alpha, slide) + GAP;
+			if (!suppressed) {
+				// In: slides in. Out (by itself or closed by a click): slides back out while fading.
+				float out = age > show ? (age - show) / (float) FADE_MS : 0f;
+				float alpha = 1f - out;
+				float slide = age > show ? 1f - out : Math.min(1f, age / 180f);
+				y += draw(g, s, n, y, alpha, slide) + GAP;
+			}
 			shown++;
 		}
 	}

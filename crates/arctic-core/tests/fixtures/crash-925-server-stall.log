@@ -1,0 +1,104 @@
+---- first error ----
+com.google.gson.JsonSyntaxException: Unknown item 'biomeswevegone:brimstone_nether_gold_ore'
+
+---- first exceptions ----
+[08:44:51] [Render thread/ERROR] Failed to verify authentication
+    com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401
+    	at knot//com.mojang.authlib.exceptions.MinecraftClientHttpException.toAuthenticationException(MinecraftClientHttpException.java:56)
+    	at knot//com.mojang.authlib.yggdrasil.YggdrasilUserApiService.fetchProperties(YggdrasilUserApiService.java:156)
+    	at knot//com.mojang.authlib.yggdrasil.YggdrasilUserApiService.<init>(YggdrasilUserApiService.java:55)
+    	at knot//com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService.createUserApiService(YggdrasilAuthenticationService.java:124)
+    	at knot//net.minecraft.class_310.method_31382(class_310.java:733)
+    	at knot//net.minecraft.class_310.<init>(class_310.java:442)
+    	at knot//net.minecraft.client.main.Main.main(Main.java:211)
+    	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)
+    	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)
+    	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+    Caused by: MinecraftClientHttpException[type=HTTP_ERROR, status=401, response=ErrorResponse[path='/player/attributes', error='null', details=null, errorMessage='null']]
+    	at knot//com.mojang.authlib.minecraft.client.MinecraftClient.readInputStream(MinecraftClient.java:85)
+    	at knot//com.mojang.authlib.minecraft.client.MinecraftClient.get(MinecraftClient.java:48)
+    	at knot//com.mojang.authlib.yggdrasil.YggdrasilUserApiService.fetchProperties(YggdrasilUserApiService.java:129)
+[08:47:17] [Render thread/ERROR] Parsing error loading recipe create:crushing/compat/biomeswevegone/brimstone_nether_gold_ore
+    com.google.gson.JsonSyntaxException: Unknown item 'biomeswevegone:brimstone_nether_gold_ore'
+    	at knot//net.minecraft.class_1869.method_17878(class_1869.java:272)
+    	at java.base/java.util.Optional.orElseThrow(Optional.java:403)
+    	at knot//net.minecraft.class_1869.method_8155(class_1869.java:272)
+    	at knot//net.minecraft.class_1856.method_8107(class_1856.java:160)
+    	at knot//net.minecraft.class_1856.method_8102(class_1856.java:143)
+    	at knot//net.minecraft.class_1856.method_52177(class_1856.java:135)
+    	at knot//com.simibubi.create.content.processing.recipe.ProcessingRecipeSerializer.readFromJson(ProcessingRecipeSerializer.java:67)
+    	at knot//com.simibubi.create.content.processing.recipe.ProcessingRecipeSerializer.fromJson(ProcessingRecipeSerializer.java:155)
+    	at knot//com.simibubi.create.content.processing.recipe.ProcessingRecipeSerializer.method_8121(ProcessingRecipeSerializer.java:22)
+    	at knot//net.minecraft.class_1863.method_17720(class_1863.java:135)
+    	at knot//net.minecraft.class_1863.method_20705(class_1863.java:56)
+    	at knot//net.minecraft.class_1863.method_18788(class_1863.java:35)
+    	at knot//net.minecraft.class_4080.method_18790(class_4080.java:13)
+    	at java.base/java.util.concurrent.CompletableFuture$UniAccept.tryFire(CompletableFuture.java:718)
+    	at java.base/java.util.concurrent.CompletableFuture$Completion.run(CompletableFuture.java:482)
+    	at knot//net.minecraft.class_4014.method_18365(class_4014.java:69)
+    	at knot//net.minecraft.class_1255.method_18859(class_1255.java:156)
+    	at knot//net.minecraft.class_4093.method_18859(class_4093.java:23)
+    	at knot//net.minecraft.class_1255.method_16075(class_1255.java:130)
+    	at knot//net.minecraft.class_1255.method_18857(class_1255.java:139)
+    	at knot//net.minecraft.class_310.method_18857(class_310.java:28517)
+    	at knot//net.minecraft.class_7196.method_45694(class_7196.java:188)
+    	at knot//net.minecraft.class_7196.method_41891(class_7196.java:123)
+    	at knot//net.minecraft.class_7196.method_41899(class_7196.java:202)
+    	at knot//net.minecraft.class_7196.method_41894(class_7196.java:64)
+[08:47:17] [Render thread/ERROR] Parsing error loading recipe delightfulchefs:sous_table_from_crafting_shaped
+    com.google.gson.JsonSyntaxException: Unknown item 'farmersdelight:cutting_table'
+    	at knot//net.minecraft.class_1869.method_17878(class_1869.java:272)
+    	at java.base/java.util.Optional.orElseThrow(Optional.java:403)
+    	at knot//net.minecraft.class_1869.method_8155(class_1869.java:272)
+    	at knot//net.minecraft.class_1856.method_8107(class_1856.java:160)
+    	at knot//net.minecraft.class_1856.method_8102(class_1856.java:143)
+    	at knot//net.minecraft.class_1869.method_8157(class_1869.java:252)
+    	at knot//net.minecraft.class_1869$class_1870.method_8164(class_1869.java:285)
+    	at knot//net.minecraft.class_1869$class_1870.method_8121(class_1869.java:279)
+    	at knot//net.minecraft.class_1863.method_17720(class_1863.java:135)
+    	at knot//net.minecraft.class_1863.method_20705(class_1863.java:56)
+    	at knot//net.minecraft.class_1863.method_18788(class_1863.java:35)
+    	at knot//net.minecraft.class_4080.method_18790(class_4080.java:13)
+    	at java.base/java.util.concurrent.CompletableFuture$UniAccept.tryFire(CompletableFuture.java:718)
+    	at java.base/java.util.concurrent.CompletableFuture$Completion.run(CompletableFuture.java:482)
+    	at knot//net.minecraft.class_4014.method_18365(class_4014.java:69)
+    	at knot//net.minecraft.class_1255.method_18859(class_1255.java:156)
+    	at knot//net.minecraft.class_4093.method_18859(class_4093.java:23)
+    	at knot//net.minecraft.class_1255.method_16075(class_1255.java:130)
+    	at knot//net.minecraft.class_1255.method_18857(class_1255.java:139)
+    	at knot//net.minecraft.class_310.method_18857(class_310.java:28517)
+    	at knot//net.minecraft.class_7196.method_45694(class_7196.java:188)
+    	at knot//net.minecraft.class_7196.method_41891(class_7196.java:123)
+    	at knot//net.minecraft.class_7196.method_41899(class_7196.java:202)
+    	at knot//net.minecraft.class_7196.method_41894(class_7196.java:64)
+    	at knot//net.minecraft.class_528$class_4272.method_20174(class_528.java:590)
+
+[08:48:09] [Render thread/INFO]: [STDOUT]: Finalizing fluid block registration
+[08:48:09] [Render thread/INFO]: Loaded 2556 advancements
+[08:48:09] [Render thread/WARN]: Time from main menu to in-game was 50.40167 seconds
+[08:48:09] [Render thread/WARN]: Total time to load game and open world was 212.79668 seconds
+[08:48:18] [Server thread/INFO]: RecipeTrie of depth 7 with 1867 nodes built with 4889 variants, 988 ingredients, and 2508 recipes
+[08:48:29] [Server thread/INFO]: RecipeTrie of depth 4 with 511 nodes built with 672 variants, 504 ingredients, and 533 recipes
+[08:48:39] [Server thread/WARN]: Can't keep up! Is the server overloaded? Running 30530ms or 610 ticks behind
+[08:48:58] [Render thread/INFO]: Exception when loading create:fake_track texture, using material colour.
+[08:48:58] [Render thread/INFO]: No texture minecraft:textures/missingno.png
+[08:49:00] [Render thread/WARN]: Received passengers for unknown entity
+[08:50:30] [ModernFix integrated server watchdog/ERROR]: A single server tick has taken 44448, more than 40000 milliseconds
+
+---- initial output ----
+[08:44:23] [main/INFO] Loading Minecraft 1.20.1 with Fabric Loader 0.20.1
+[08:44:23] [ForkJoinPool-1-worker-10/WARN] The mod "bakery" contains invalid entries in its mod json:
+- Unsupported root entry "credits" at line 10 column 12
+[08:44:23] [ForkJoinPool-1-worker-12/WARN] The mod "brewery" contains invalid entries in its mod json:
+- Unsupported root entry "credits" at line 10 column 12
+[08:44:23] [ForkJoinPool-1-worker-12/WARN] The mod "candlelight" contains invalid entries in its mod json:
+- Unsupported root entry "credits" at line 10 column 12
+[08:44:23] [ForkJoinPool-1-worker-1/WARN] Mod oceansdelight uses the version fdrf-fabric-1.0.2-1.20 which isn't compatible with Loader's extended semantic version format (Could not parse version number component 'fdrf'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version
+[08:44:24] [main/INFO] Loading 335 mods:
+	- addonslib 1.20.1-1.11
+	- alexsmobs 2.3.0
+	- architectury 9.2.14
+	- azurelib 3.2.11
+	- bakery 2.0.6
+(exit code -805306369 (0xCFFFFFFF; undocumented Windows exit code; hang termination or native failure, not enough evidence to distinguish))
+run: ended after 390 s; 12669 lines printed; logs/latest.log: 450824 bytes; crash report or hs_err: none

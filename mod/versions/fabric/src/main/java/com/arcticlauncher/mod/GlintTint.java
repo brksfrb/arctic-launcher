@@ -85,8 +85,8 @@ public final class GlintTint {
 				found = true;
 				NativeImage image = NativeImage.read(new ByteArrayInputStream(want == 0 ? png : tinted(png, want)));
 				DynamicTexture texture = Compat.texture("Arctic glint", image); // i18n-ignore: a texture label
-				textures.register(IDS[i], texture);
-				ours[i] = want == 0 ? null : texture;
+				Compat.registerTexture(IDS[i], texture);
+				ours[i] = want == 0 ? null : textures.getTexture(IDS[i]);
 			} catch (Exception e) {
 				ArcticMod.LOG.warn("Arctic glint ({}): {}", NAMES[i], e.toString());
 				ours[i] = null;

@@ -241,6 +241,11 @@ impl ArcticApp {
             .unwrap_or(&self.instance)
     }
 
+    /// Make `id` the instance shown on the Play page (Arctic itself is stored as `None`).
+    pub(crate) fn select_instance(&mut self, id: &str) {
+        self.settings.last_instance = (id != self.instance.id).then(|| id.to_owned());
+    }
+
     /// "Fabric 0.16.9 · Minecraft 1.21.4" / "Plays any release".
     pub(crate) fn instance_subtitle(instance: &Instance) -> String {
         match (&instance.version, instance.loader.version()) {

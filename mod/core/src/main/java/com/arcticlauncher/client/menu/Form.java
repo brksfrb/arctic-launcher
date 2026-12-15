@@ -108,6 +108,18 @@ final class Form {
 		keyButton(key, top);
 	}
 
+	/** A key combo row (modifiers + key): the hint turns into a warning while another Arctic binding has the combo. */
+	void comboKey(String name, String hint, final KeyButton.Binding key, final java.util.function.Function<String, String> conflict) {
+		int top = row(ROW);
+		put(new Label(name, Label.Kind.TEXT), x + 4, top + 3, w - KEY_W - 10, 9);
+		Label note = put(new Label(hint, Label.Kind.MUTED), x + 4, top + 13, w - KEY_W - 10, 9);
+		String other = conflict.apply(key.get());
+		if (other != null) {
+			note.text(Lang.t("mods.also_used_by") + other + Lang.t("mods.it_still_works"));
+		}
+		keyButton(key, top);
+	}
+
 	private void keyButton(final KeyButton.Binding key, int top) {
 		KeyButton button = put(new KeyButton(new KeyButton.Binding() {
 			@Override
@@ -119,6 +131,19 @@ final class Form {
 			public void set(String k) {
 				key.set(k);
 				ArcticClient.saveConfig();
+				if (key.combo()) {
+					host.rebuild();
+				}
+			}
+
+			@Override
+			public boolean combo() {
+				return key.combo();
+			}
+
+			@Override
+			public String reset() {
+				return key.reset();
 			}
 		}), x + w - KEY_W, top + 3, KEY_W, ROW - 6);
 		host.listenKeys(button);

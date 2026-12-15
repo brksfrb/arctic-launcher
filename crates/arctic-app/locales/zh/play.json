@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "游戏可使用的内存大小。建议值适合大多数配置。",
   "play.how_the_game_looks": "游戏的外观",
   "play.ill_decide_later": "以后再决定",
+  "play.import_after_setup": "完成设置后，你可以选择要从以下启动器和客户端复制的内容。原始数据将保持不变。",
   "play.installed": "已安装",
   "play.installed_2": "已安装（{installed}）",
   "play.installed_3": "已安装。{countdown}",
@@ -264,5 +265,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft 需要你的 Microsoft 账户拥有 Xbox 个人资料（游戏标签），而此账户还没有。",
   "play.no_xbox_profile_steps": "请用同一个 Microsoft 账户登录一次 xbox.com，并完成游戏标签设置。然后回到这里重试。",
-  "play.open_xbox_com": "打开 xbox.com"
+  "play.open_xbox_com": "打开 xbox.com",
+  "play.the_game_never_started": "游戏从未启动",
+  "play.the_launcher_log_is_sent_instead": "没有游戏输出，因此改为发送这次启动的启动器日志。"
 }

@@ -64,7 +64,7 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 			iconLoaded = true;
 			try (InputStream in = GfxImpl.class.getResourceAsStream("/assets/arctic/icon.png")) {
 				NativeImage image = NativeImage.read(in);
-				Minecraft.getInstance().getTextureManager().register(ICON, Compat.texture(Lang.t("platform.arctic_icon"), image));
+				Compat.registerTexture(ICON, Compat.texture(Lang.t("platform.arctic_icon"), image));
 			} catch (Exception e) {
 				ArcticMod.LOG.warn("Arctic icon: {}", e.toString());
 			}
@@ -86,7 +86,7 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 			// The spinning snowflake's pictures are drawn turned, so they must filter linearly.
 			DynamicTexture texture = name.startsWith("icon-") ? Compat.smoothTexture("Arctic " + name, image)
 					: Compat.texture("Arctic " + name, image);
-			Minecraft.getInstance().getTextureManager().register(id, texture);
+			Compat.registerTexture(id, texture);
 		} catch (Exception e) {
 			ArcticMod.LOG.warn("Arctic asset {}: {}", name, e.toString());
 			// A file that failed to load draws nothing, not the purple missing texture.
@@ -123,7 +123,7 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 			image.setPixelRGBA(x, y, color);
 			//#endif
 		}
-		Minecraft.getInstance().getTextureManager().register(id, smooth
+		Compat.registerTexture(id, smooth
 				? Compat.smoothTexture("Arctic " + name, image) : Compat.texture("Arctic " + name, image));
 		BRANDS.put(name, id);
 		return id;
@@ -167,7 +167,7 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 				}
 			}
 			id = Compat.id(ArcticMod.ID, "menu_font/" + ready.scale());
-			Minecraft.getInstance().getTextureManager().register(id, Compat.smoothTexture("Arctic Menu", image)); // i18n-ignore
+			Compat.registerTexture(id, Compat.smoothTexture("Arctic Menu", image)); // i18n-ignore
 			MENU_ATLASES[index] = id;
 		}
 		menuAtlas = id;
@@ -350,13 +350,18 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 
 	@Override
 	public void texture(String key, int x, int y, int w, int h, float u, float v, int regionW, int regionH, int texW, int texH) {
+		textureTinted(key, x, y, w, h, u, v, regionW, regionH, texW, texH, 0xFFFFFFFF);
+	}
+
+	@Override
+	public void textureTinted(String key, int x, int y, int w, int h, float u, float v, int regionW, int regionH, int texW, int texH, int color) {
 		Identifier id = key.startsWith("look:") ? look(key.substring(5))
 				: key.startsWith("asset:") ? assetKey(key)
 				: key.startsWith("dyn:") ? dynamic(key.substring(4)) : icon();
 		if (id == null) {
 			return;
 		}
-		blitTinted(id, x, y, w, h, u, v, regionW, regionH, texW, texH, tinted(0xFFFFFFFF));
+		blitTinted(id, x, y, w, h, u, v, regionW, regionH, texW, texH, tinted(color));
 	}
 
 	private void blitTinted(Identifier id, int x, int y, int w, int h, float u, float v, int regionW,
@@ -421,7 +426,10 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 		if (player == null) {
 			return;
 		}
-		//#if MC >= 26.1
+		//#if MC >= 26.4
+		net.minecraft.client.gui.screens.social.EntityPortraitWidget.extractEntityInInventoryFollowsMouse(g, x0, y0, x1, y1, scale,
+				0.0625f, player);
+		//#elif MC >= 26.1
 		net.minecraft.client.gui.screens.inventory.InventoryScreen.extractEntityInInventoryFollowsMouse(g, x0, y0, x1, y1, scale,
 				0.0625f, mouseX, mouseY, player);
 		//#elif MC >= 1.20.2

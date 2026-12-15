@@ -204,6 +204,11 @@ public abstract class TextWidget extends HudWidget {
 		return p;
 	}
 
+	/** The icon's tint: the label color (or chroma), opaque when the color carries no alpha. */
+	static int iconTint(int color) {
+		return (color >>> 24) == 0 ? color | 0xFF000000 : color;
+	}
+
 	/** The room the icon takes in front of the value (0 without one). */
 	private int iconRoom() {
 		if (!iconMode()) {
@@ -256,7 +261,7 @@ public abstract class TextWidget extends HudWidget {
 					g.itemIcon(stack, x, 0);
 				}
 			} else {
-				g.texture("asset:icons/" + iconNameOrDefault(), x, (HEIGHT - ICON) / 2, ICON, ICON, 0, 0, 64, 64, 64, 64);
+				g.textureTinted("asset:icons/" + iconNameOrDefault(), x, (HEIGHT - ICON) / 2, ICON, ICON, 0, 0, 64, 64, 64, 64, iconTint(accent()));
 			}
 			x += iconRoom();
 		}

@@ -6,11 +6,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.arcticlauncher.client.Platform;
+import com.arcticlauncher.client.config.ClientConfig;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -42,6 +51,39 @@ class AssetCacheTest {
 		assertArrayEquals(model, AssetCache.get(hash, server));
 		assertEquals(1, downloads.get());
 		assertTrue(AssetCache.file(hash).isFile());
+	}
+
+	@Test
+	void aGalleryCapeKeepsItsFrameLayoutOnFirstRequest() throws Exception {
+		AssetCache.use(dir);
+		for (int width : new int[] {64, 256}) {
+			int frames = width == 64 ? 1 : 2;
+			int height = width / 2 * frames;
+			BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+			// A pixel on the cape's last row of art.
+			int lastArtRow = 17 * (width / 64) - 1;
+			image.setRGB(width / 64, lastArtRow, 0xFF2266BB);
+			ByteArrayOutputStream out = new ByteArrayOutputStream();
+			ImageIO.write(image, "png", out);
+			byte[] png = out.toByteArray();
+			String hash = AssetCache.sha1(png);
+			AssetCache.get(hash, () -> png);
+			CompletableFuture<Object[]> upload = new CompletableFuture<Object[]>();
+			Platform platform = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(),
+					new Class<?>[] {Platform.class}, (proxy, method, args) -> {
+						if (method.getName().equals("registerTexture")) upload.complete(args);
+						return null;
+					});
+			Looks looks = new Looks(platform, new ClientConfig(), "http://localhost", null);
+			assertFalse(looks.capeTexture(hash));
+			Object[] args = upload.get(5, TimeUnit.SECONDS);
+			assertEquals(hash, args[0]);
+			assertEquals(Boolean.TRUE, args[2]);
+			BufferedImage registered = ImageIO.read(new ByteArrayInputStream((byte[]) args[1]));
+			assertEquals(width, registered.getWidth());
+			assertEquals(height, registered.getHeight());
+			assertEquals(0xFF2266BB, registered.getRGB(width / 64, lastArtRow));
+		}
 	}
 
 	@Test

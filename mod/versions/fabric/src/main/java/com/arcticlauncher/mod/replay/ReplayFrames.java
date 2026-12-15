@@ -30,12 +30,20 @@ final class ReplayFrames {
 		}
 		final com.mojang.renderpearl.api.buffers.GpuBuffer buffer = RenderSystem.getDevice().createBuffer(() -> Lang.t("platform.arctic_replay_frame"),
 				READ_BACK, (long) width * height * texture.getFormat().blockSize());
-		RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(texture, buffer, 0L, () -> {
+		Runnable deliver = () -> {
 			try (com.mojang.renderpearl.api.buffers.GpuBufferSlice.MappedView read = buffer.map(true, false)) {
 				sink.frame(width, height, read.data(), true);
+			} finally {
+				buffer.close();
 			}
-			buffer.close();
-		}, 0);
+		};
+		var encoder = RenderSystem.getDevice().createCommandEncoder();
+		//#if MC >= 26.4
+		encoder.copyTextureToBuffer(texture, buffer, 0L, 0);
+		RenderSystem.queueFencedTask(deliver);
+		//#else
+		encoder.copyTextureToBuffer(texture, buffer, 0L, deliver, 0);
+		//#endif
 		//#elif MC >= 26.2
 		final com.mojang.blaze3d.textures.GpuTexture texture = target.getColorTexture();
 		if (texture == null) {

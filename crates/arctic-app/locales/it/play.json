@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "Quanta RAM può usare il gioco. Il valore suggerito va bene per quasi tutti.",
   "play.how_the_game_looks": "Aspetto del gioco",
   "play.ill_decide_later": "Decido dopo",
+  "play.import_after_setup": "Al termine della configurazione potrai scegliere cosa copiare da questi launcher e client. Gli originali resteranno intatti.",
   "play.installed": "Installata",
   "play.installed_2": "Installate ({installed})",
   "play.installed_3": "Installato. {countdown}",
@@ -264,5 +265,7 @@
   "play.arctic": "Arctic",
   "play.no_xbox_profile_explain": "Minecraft richiede un profilo Xbox (un gamertag) sul tuo account Microsoft, e questo account non ne ha ancora uno.",
   "play.no_xbox_profile_steps": "Accedi una volta a xbox.com con lo stesso account Microsoft e completa la configurazione del gamertag. Poi torna qui e riprova.",
-  "play.open_xbox_com": "Apri xbox.com"
+  "play.open_xbox_com": "Apri xbox.com",
+  "play.the_game_never_started": "Il gioco non è mai partito",
+  "play.the_launcher_log_is_sent_instead": "Non c'è output del gioco, quindi viene inviato il log del launcher di questo avvio."
 }

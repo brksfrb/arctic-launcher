@@ -9,7 +9,11 @@ public final class ChatHistoryText {
 	public static String encode(Component message) {
 		//#if MC >= 1.16
 		StringBuilder out = new StringBuilder();
+		//#if MC >= 26.4
+		message.visitWithoutResult((style, text) -> {
+		//#else
 		message.visit((style, text) -> {
+		//#endif
 			out.append("§r");
 			// Resource identifiers cannot contain ';', so this stays unambiguous in the archive.
 			//#if MC >= 1.21.9

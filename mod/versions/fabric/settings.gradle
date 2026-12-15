@@ -1,4 +1,13 @@
 pluginManagement {
+	// 26.4 ships LWJGL 3.4.3-mojang. Loom 1.17 parses its patch number as an integer.
+	resolutionStrategy {
+		eachPlugin {
+			if (minecraft_version == '26.4' && requested.id.id.startsWith('net.fabricmc.fabric-loom')) {
+				useVersion('1.19.7')
+			}
+		}
+	}
+
 	repositories {
 		maven {
 			name = 'Fabric'
@@ -10,5 +19,5 @@ pluginManagement {
 }
 
 // Arctic Client for every Fabric version of Minecraft. Build from mod/:
-// ./gradlew -p versions/fabric build -Pminecraft_version=26.3
+// ./gradlew -p versions/fabric build -Pminecraft_version=26.4
 rootProject.name = 'arctic-mod'

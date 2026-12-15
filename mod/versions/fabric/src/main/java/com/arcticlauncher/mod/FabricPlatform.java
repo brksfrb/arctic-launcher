@@ -54,7 +54,11 @@ final class FabricPlatform implements Platform {
 		return FabricLoader.getInstance()
 				.getModContainer("minecraft")
 				.map(c -> c.getMetadata().getVersion().getFriendlyString())
+				//#if MC >= 26.4
+				.orElseGet(() -> net.minecraft.SharedConstants.getCurrentVersion().id());
+				//#else
 				.orElse("26.3");
+				//#endif
 	}
 
 	@Override
@@ -258,7 +262,13 @@ final class FabricPlatform implements Platform {
 	@Override
 	public double[] cursor() {
 		com.mojang.blaze3d.platform.Window w = mc().getWindow();
+		//#if MC >= 26.4
+		double[] pos = Compat.guiMouse();
+		return new double[] {pos[0] * w.getScreenWidth() / Math.max(1, w.getGuiScaledWidth()),
+				pos[1] * w.getScreenHeight() / Math.max(1, w.getGuiScaledHeight()), w.getScreenWidth(), w.getScreenHeight()};
+		//#else
 		return new double[] {mc().mouseHandler.xpos(), mc().mouseHandler.ypos(), w.getScreenWidth(), w.getScreenHeight()};
+		//#endif
 	}
 
 	@Override
@@ -337,6 +347,12 @@ final class FabricPlatform implements Platform {
 
 	@Override
 	public boolean isKeyDown(String key) {
+		return !(com.arcticlauncher.client.CapsLock.KEY.equals(key) && CapsLockInput.blocksShortcut())
+				&& physicalKeyDown(key);
+	}
+
+	@Override
+	public boolean physicalKeyDown(String key) {
 		return Compat.keyDown(key);
 	}
 
@@ -361,11 +377,21 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public String panoramaKeyBinding() {
+		return MenuKeyMapping.panoramaName();
+	}
+
+	@Override
+	public void setPanoramaKeyBinding(String key) {
+		MenuKeyMapping.setPanorama(key);
+	}
+
+	@Override
 	public String keyUsedBy(String key) {
 		return Compat.keyUsedBy(key);
 	}
 
-	/** The camera before Freelook switched to third person (-1: none). */
+	/** The camera before a feature switched to third person (-1: none). */
 	private int before = -1;
 
 	@Override
@@ -376,6 +402,31 @@ final class FabricPlatform implements Platform {
 		} else if (before >= 0) {
 			Compat.setCamera(before);
 			before = -1;
+		}
+	}
+
+	@Override
+	public Object cameraPlayer() {
+		return mc().player;
+	}
+
+	@Override
+	public Object cameraWorld() {
+		return mc().level;
+	}
+
+	@Override
+	public int cameraPerspective() {
+		return Compat.camera();
+	}
+
+	@Override
+	public void holdThirdPerson(int restorePerspective) {
+		if (before < 0) {
+			before = restorePerspective;
+		}
+		if (Compat.camera() != 1) {
+			Compat.setCamera(1);
 		}
 	}
 
@@ -509,11 +560,11 @@ final class FabricPlatform implements Platform {
 		com.arcticlauncher.client.gfx.RenderWork.post(() -> {
 			try {
 				net.minecraft.resources.Identifier texture = GfxImpl.look("cosmetic/" + id);
-				mc().getTextureManager().register(texture, Compat.texture(Lang.t("platform.arctic_cosmetic") + id, image));
+				Compat.registerTexture(texture, Compat.texture(Lang.t("platform.arctic_cosmetic") + id, image));
 				net.minecraft.resources.Identifier glow = null;
 				if (glowFinal != null) {
 					glow = GfxImpl.look("cosmetic/" + id + "_glow");
-					mc().getTextureManager().register(glow, Compat.texture(Lang.t("platform.arctic_cosmetic_glow") + id, glowFinal));
+					Compat.registerTexture(glow, Compat.texture(Lang.t("platform.arctic_cosmetic_glow") + id, glowFinal));
 				}
 				com.arcticlauncher.mod.cosmetic.CosmeticModels.bake(id, geometry, item == null ? null : item.idle, texture, glow);
 				ArcticClient.looks().cosmetics().ready(id);
@@ -673,7 +724,12 @@ final class FabricPlatform implements Platform {
 
 	@Override
 	public boolean hudHidden() {
-		return Compat.hudHidden() || Compat.debugScreenShowing();
+		return guiHidden() || Compat.debugScreenShowing();
+	}
+
+	@Override
+	public boolean guiHidden() {
+		return Compat.hudHidden();
 	}
 
 	@Override
@@ -814,7 +870,7 @@ final class FabricPlatform implements Platform {
 	/** Upload on the render thread; a failure is logged, never thrown into the game loop. */
 	private static boolean register(String key, NativeImage image) {
 		try {
-			mc().getTextureManager().register(GfxImpl.look(key), Compat.texture("Arctic " + key, image));
+			Compat.registerTexture(GfxImpl.look(key), Compat.texture("Arctic " + key, image));
 			return true;
 		} catch (Exception e) {
 			image.close();
@@ -874,6 +930,26 @@ final class FabricPlatform implements Platform {
 		}
 		//#endif
 		return null;
+	}
+
+	@Override
+	public Object[] aimedPlayer() {
+		Minecraft mc = mc();
+		//#if MC >= 1.14
+		if (!(mc.hitResult instanceof net.minecraft.world.phys.EntityHitResult)) {
+			return null;
+		}
+		net.minecraft.world.entity.Entity e = ((net.minecraft.world.phys.EntityHitResult) mc.hitResult).getEntity();
+		//#else
+		if (mc.hitResult == null || !"ENTITY".equals(String.valueOf(mc.hitResult.type))) { // i18n-ignore: enum name
+			return null;
+		}
+		net.minecraft.world.entity.Entity e = mc.hitResult.entity;
+		//#endif
+		if (!(e instanceof net.minecraft.world.entity.player.Player) || e == mc.player) {
+			return null;
+		}
+		return new Object[] {e.getUUID(), Compat.playerName((net.minecraft.world.entity.player.Player) e)};
 	}
 
 	@Override
@@ -1050,7 +1126,11 @@ final class FabricPlatform implements Platform {
 	public void mentionSound() {
 		//#if MC >= 1.14
 		mc().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+				//#if MC >= 26.4
+				net.minecraft.core.Holder.direct(net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP), PING_PITCH, PING_VOLUME));
+				//#else
 				net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP, PING_PITCH, PING_VOLUME));
+				//#endif
 		//#else
 		mc().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
 				net.minecraft.sound.Sounds.ENTITY_EXPERIENCE_ORB_PICKUP, PING_PITCH, PING_VOLUME));
@@ -1103,7 +1183,10 @@ final class FabricPlatform implements Platform {
 		boolean ding = kind == 1;
 		boolean levelUp = kind == 3;
 		mc().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
-				//#if MC >= 1.14
+				//#if MC >= 26.4
+				net.minecraft.core.Holder.direct(ding ? net.minecraft.sounds.SoundEvents.ARROW_HIT_PLAYER
+						: levelUp ? net.minecraft.sounds.SoundEvents.PLAYER_LEVELUP : net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP),
+				//#elif MC >= 1.14
 				ding ? net.minecraft.sounds.SoundEvents.ARROW_HIT_PLAYER
 						: levelUp ? net.minecraft.sounds.SoundEvents.PLAYER_LEVELUP : net.minecraft.sounds.SoundEvents.EXPERIENCE_ORB_PICKUP,
 				//#else
@@ -1190,6 +1273,11 @@ final class FabricPlatform implements Platform {
 	@Override
 	public String minimapPixels(int[] argb, int size) {
 		return minimapWorks() ? MinimapTexture.upload(argb, size) : null;
+	}
+
+	@Override
+	public String pixels(String name, int[] argb, int w, int h) {
+		return DynPixels.upload(name, argb, w, h);
 	}
 
 	@Override
@@ -1404,6 +1492,14 @@ final class FabricPlatform implements Platform {
 		//#else
 		Minecraft mc = mc();
 		mc.execute(() -> {
+			//#if MC >= 26.4
+			// The overlay no longer keeps CPU pixels. Only replace the eight hurt-tint rows.
+			try (var pixels = new com.mojang.blaze3d.platform.NativeImage(16, 8, false)) {
+				pixels.fillRect(0, 0, 16, 8, HIT_ALPHA | (rgb == 0 ? HIT_RED : rgb & 0xFFFFFF));
+				pixels.writeToGpuTexture(com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder(),
+						mc.gameRenderer.overlayTexture().getTextureView().texture(), 0, 0, 0, 0);
+			}
+			//#else
 			net.minecraft.client.renderer.texture.DynamicTexture texture =
 					((com.arcticlauncher.mod.mixin.OverlayTextureAccess) mc.gameRenderer.overlayTexture()).arctic$texture();
 			com.mojang.blaze3d.platform.NativeImage pixels = texture.getPixels();
@@ -1423,6 +1519,7 @@ final class FabricPlatform implements Platform {
 				}
 			}
 			texture.upload();
+			//#endif
 		});
 		//#endif
 	}

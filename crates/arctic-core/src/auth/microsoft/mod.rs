@@ -86,5 +86,8 @@ fn complete_login(tokens: MsaTokens, live: bool) -> Result<Account> {
             expires_at: now_secs() + mc.expires_in,
             xuid: xsts.xuid,
         }),
+        arctic: None,
+        guest: false,
+        created_by_arctic: false,
     })
 }

@@ -10,6 +10,13 @@ import net.minecraft.world.inventory.Slot;
 public final class ContainerOverlay {
 	private ContainerOverlay() {}
 
+	//#if MC >= 26.4
+	public static Slot hovered(Object screen) {
+		var widget = ((com.arcticlauncher.mod.mixin.ContainerHoverAccess) screen).arctic$hoveredWidget();
+		return widget == null ? null : widget.slot();
+	}
+	//#endif
+
 	/** The search line and Shulker Peek over a container screen ({@code hovered}: the slot under the cursor, or null). */
 	public static void draw(GfxImpl g, Slot hovered, int mouseX, int mouseY) {
 		InventorySearch.seen();

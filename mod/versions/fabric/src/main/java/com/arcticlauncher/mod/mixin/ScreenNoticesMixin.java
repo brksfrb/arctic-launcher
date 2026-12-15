@@ -23,7 +23,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ScreenNoticesMixin {
 	@Inject(method = "extractRenderState", at = @At("TAIL"), require = 0)
 	//#if MC >= 1.20
+	//#if MC >= 26.4
+	private void arctic$notices(GuiGraphicsExtractor g, CallbackInfo ci) {
+	//#else
 	private void arctic$notices(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+	//#endif
 		arctic$draw(new GfxImpl(g));
 	}
 	//#elif MC >= 1.16

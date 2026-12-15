@@ -534,6 +534,22 @@ pub fn brand_flag(instance: &crate::instances::Instance) -> Option<String> {
     mod_free.then(|| "-Darctic.brand=vanilla".to_owned())
 }
 
+/// JVM flag telling the mod whether an Iris build exists for `game_version` (`1`/`0`), so its
+/// shader hints say "restart once" where shaders can work and "not available" where they can't
+/// (1.8.9). The same table the launcher adds Iris by ([`crate::mods::iris_auto::iris_available`]).
+///
+/// Forge uses Oculus, which has no build past 1.20.1, so there the flag is `0` from 1.20.2 on.
+pub fn iris_flag(instance: &crate::instances::Instance, game_version: &str) -> String {
+    let oculus_gap = matches!(
+        instance.loader.kind(),
+        Some(crate::loaders::LoaderKind::Forge)
+    ) && crate::loaders::util::compare_versions(game_version, "1.20.1").is_gt();
+    format!(
+        "-Darctic.iris={}",
+        u8::from(crate::mods::iris_auto::iris_available(game_version) && !oculus_gap)
+    )
+}
+
 /// JVM flag telling the mod which launcher started it, for the version it shows in menus.
 pub fn version_flag() -> String {
     format!("-Darctic.launcher={}", crate::APP_VERSION)
@@ -544,6 +560,20 @@ mod tests {
     use std::io::Read;
 
     use super::*;
+
+    #[test]
+    fn forge_past_oculus_gets_no_iris_hint() {
+        let mut forge = crate::instances::Instance::arctic_default();
+        forge.builtin = false;
+        forge.loader = crate::instances::Loader::Forge {
+            version: "47.2.0".into(),
+        };
+        assert_eq!(iris_flag(&forge, "1.20.1"), "-Darctic.iris=1");
+        assert_eq!(iris_flag(&forge, "1.21.1"), "-Darctic.iris=0");
+        assert_eq!(iris_flag(&forge, "1.8.9"), "-Darctic.iris=0");
+        let arctic = crate::instances::Instance::arctic_default();
+        assert_eq!(iris_flag(&arctic, "1.21.1"), "-Darctic.iris=1");
+    }
 
     fn plain_vanilla() -> crate::instances::Instance {
         let mut i = crate::instances::Instance::arctic_default();
@@ -749,6 +779,22 @@ mod tests {
         let mut zip = zip::ZipArchive::new(Cursor::new(jar.as_slice())).unwrap();
         assert!(zip.by_name("fabric.mod.json").is_ok());
         assert!(min_loader("26.3").is_some());
+    }
+
+    #[test]
+    fn minecraft_26_4_gets_its_own_java_25_client() {
+        assert!(supports("26.4"));
+        assert!(loader_fits("26.4", "0.20.1"));
+        assert_ne!(build_for("26.3"), build_for("26.4"));
+        let jar = jar_for("26.4").unwrap();
+        let mut zip = zip::ZipArchive::new(Cursor::new(jar.as_slice())).unwrap();
+        let metadata: serde_json::Value =
+            serde_json::from_reader(zip.by_name("fabric.mod.json").unwrap()).unwrap();
+        assert_eq!(
+            metadata["depends"]["minecraft"],
+            serde_json::json!(["26.4"])
+        );
+        assert_eq!(metadata["depends"]["java"], ">=25");
     }
 
     #[test]

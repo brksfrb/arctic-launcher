@@ -30,6 +30,17 @@ pub struct Account {
     /// Minecraft profile UUID, without dashes.
     pub uuid: String,
     pub kind: AccountKind,
+    /// An in-game name inside the player's Arctic account: its id on the Arctic server. Cosmetics
+    /// and friends sign in through the account (see [`crate::arctic_account`]), not a key on this PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub arctic: Option<String>,
+    /// An offline guest when it is not linked to an Arctic account.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub guest: bool,
+    /// The Arctic account itself made this entry (it wasn't on this PC before signing in): signing
+    /// out removes it. An entry that was here first only loses its `arctic` tie.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub created_by_arctic: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -65,6 +76,12 @@ pub struct LaunchIdentity {
 impl Account {
     pub fn is_microsoft(&self) -> bool {
         matches!(self.kind, AccountKind::Microsoft(_))
+    }
+
+    /// Whether this account has an identity on the Arctic server (cosmetics, friends): every
+    /// account but a guest.
+    pub fn on_arctic(&self) -> bool {
+        self.arctic.is_some() || !self.guest
     }
 
     pub fn kind_label(&self) -> &'static str {
@@ -122,6 +139,9 @@ pub struct AccountStore {
     pub active: Option<String>,
     /// Accounts the player let a running game switch to for good ("Yes, always"), by local id.
     pub game_switch_ok: Vec<String>,
+    /// Guest entries excluded from automatic Arctic claims.
+    #[serde(rename = "arctic_removed", skip_serializing_if = "Vec::is_empty")]
+    pub arctic_guest_only: Vec<String>,
 }
 
 fn readable_accounts<'de, D: serde::Deserializer<'de>>(
@@ -156,11 +176,19 @@ impl AccountStore {
         self.accounts.iter().find(|a| a.id == id)
     }
 
-    /// Add an account (or replace one with the same kind + UUID, e.g. after
-    /// re-login) and make it active.
+    /// Add an account (or replace the same identity, e.g. after re-login) and make it active.
     pub fn upsert(&mut self, account: Account) {
-        let same =
-            |a: &Account| a.uuid == account.uuid && a.is_microsoft() == account.is_microsoft();
+        let same = |a: &Account| {
+            if a.is_microsoft() != account.is_microsoft() {
+                return false;
+            }
+            match (&a.arctic, &account.arctic) {
+                _ if a.is_microsoft() => a.uuid == account.uuid,
+                (Some(a), Some(b)) => a == b,
+                (None, None) => a.uuid == account.uuid,
+                _ => false,
+            }
+        };
         let existing_id = self.accounts.iter().find(|a| same(a)).map(|a| a.id.clone());
         let account = match existing_id {
             Some(id) => Account { id, ..account },
@@ -200,9 +228,74 @@ impl AccountStore {
     pub fn remove(&mut self, id: &str) {
         self.accounts.retain(|a| a.id != id);
         self.game_switch_ok.retain(|i| i != id);
+        self.arctic_guest_only.retain(|local| local != id);
         if self.active.as_deref() == Some(id) {
             self.active = self.accounts.first().map(|a| a.id.clone());
         }
+    }
+
+    /// Keep a name on this PC after its removal from the account. It can still play as a
+    /// guest, and automatic claims must leave it alone until the player adds it again.
+    pub fn keep_removed_arctic_name(&mut self, identity: &str) -> bool {
+        let Some(index) = self
+            .accounts
+            .iter()
+            .position(|a| !a.is_microsoft() && a.arctic.as_deref() == Some(identity))
+        else {
+            return false;
+        };
+        let local = &self.accounts[index];
+        let guest_index = self
+            .accounts
+            .iter()
+            .position(|a| !a.is_microsoft() && a.arctic.is_none() && a.uuid == local.uuid);
+        let kept = &mut self.accounts[guest_index.unwrap_or(index)];
+        kept.arctic = None;
+        kept.guest = true;
+        kept.created_by_arctic = false;
+        let kept_id = kept.id.clone();
+        if !self.arctic_guest_only.contains(&kept_id) {
+            self.arctic_guest_only.push(kept_id.clone());
+        }
+        if guest_index.is_some() {
+            let id = self.accounts[index].id.clone();
+            let was_active = self.active.as_deref() == Some(&id);
+            self.remove(&id);
+            if was_active {
+                self.active = Some(kept_id);
+            }
+        }
+        true
+    }
+
+    /// Let go of Arctic names whose id `keep` refuses (signed out, or the name left the account).
+    /// An entry the account made is removed; one that was on this PC before only loses its tie and
+    /// stays as a local guest. A removed active account falls back to the first left.
+    /// Returns whether anything changed.
+    pub fn release_arctic(&mut self, keep: impl Fn(&str) -> bool) -> bool {
+        let mut changed = false;
+        let mut gone = Vec::new();
+        for a in &mut self.accounts {
+            let Some(id) = a.arctic.as_deref() else {
+                continue;
+            };
+            if keep(id) {
+                continue;
+            }
+            changed = true;
+            if a.created_by_arctic {
+                gone.push(a.id.clone());
+            } else {
+                if !a.is_microsoft() {
+                    a.guest = true;
+                }
+                a.arctic = None;
+            }
+        }
+        for id in gone {
+            self.remove(&id);
+        }
+        changed
     }
 
     /// Find an account by local id, Minecraft UUID (with or without dashes)
@@ -315,6 +408,9 @@ mod tests {
                 expires_at,
                 xuid: None,
             }),
+            arctic: None,
+            guest: false,
+            created_by_arctic: false,
         }
     }
 
@@ -328,6 +424,43 @@ mod tests {
         assert_eq!(store.accounts.len(), 1);
         assert_eq!(store.active.as_deref(), Some(first_id.as_str()));
         assert!(matches!(&store.accounts[0].kind, AccountKind::Microsoft(s) if s.expires_at == 20));
+    }
+
+    #[test]
+    fn signing_out_keeps_names_that_were_here_first() {
+        let mut store = AccountStore::default();
+        let mut mine = offline::create("Steve").unwrap();
+        mine.arctic = Some("id-steve".into()); // tied after it already existed
+        let made = offline::in_account("id-alex", "Alex").unwrap();
+        let (mine_id, made_id) = (mine.id.clone(), made.id.clone());
+        store.upsert(made);
+        store.upsert(mine);
+        assert!(store.set_active(&made_id));
+        assert!(store.release_arctic(|_| false));
+        assert_eq!(store.accounts.len(), 1);
+        assert_eq!(store.accounts[0].id, mine_id);
+        assert!(store.accounts[0].arctic.is_none());
+        assert_eq!(store.active.as_deref(), Some(mine_id.as_str()));
+        assert!(!store.release_arctic(|_| false));
+    }
+
+    #[test]
+    fn released_names_only_those_the_account_no_longer_has() {
+        let mut store = AccountStore::default();
+        store.upsert(offline::in_account("a", "Alex").unwrap());
+        store.upsert(offline::in_account("b", "Bob").unwrap());
+        assert!(store.release_arctic(|id| id == "a"));
+        assert_eq!(store.accounts.len(), 1);
+        assert_eq!(store.accounts[0].username, "Alex");
+    }
+
+    #[test]
+    fn old_files_load_without_the_flag() {
+        let a: Account = serde_json::from_str(
+            r#"{"id":"x","username":"Steve","uuid":"u","kind":{"type":"offline"},"arctic":"i"}"#,
+        )
+        .unwrap();
+        assert!(!a.created_by_arctic);
     }
 
     #[test]

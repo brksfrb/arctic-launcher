@@ -61,7 +61,11 @@ public final class PageScreen extends Screen {
 
 	//#if MC >= 1.20.2
 	@Override
+	//#if MC >= 26.4
+	public void extractBackground(GuiGraphicsExtractor g) {
+	//#else
 	public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+	//#endif
 		// Pages with their own backdrop draw it with the rest.
 		if (!page.ownBackground() && page.dimWorld()) {
 			if (page.arcticMenu()) {
@@ -71,7 +75,11 @@ public final class PageScreen extends Screen {
 				if (Compat.screen() == this && !VulkanCompat.ACTIVE) super.extractBackground(g, mouseX, mouseY, delta);
 				//#endif
 			} else {
+				//#if MC >= 26.4
+				super.extractBackground(g);
+				//#else
 				super.extractBackground(g, mouseX, mouseY, delta);
+				//#endif
 			}
 		}
 	}
@@ -101,7 +109,12 @@ public final class PageScreen extends Screen {
 
 	//#if MC >= 1.20
 	@Override
+	//#if MC >= 26.4
+	public void extractRenderState(GuiGraphicsExtractor g) {
+		int mouseX = g.mouseX(), mouseY = g.mouseY();
+	//#else
 	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+	//#endif
 		if (gfx == null) gfx = new GfxImpl(g);
 		else gfx.bind(g);
 		page.render(gfx, mouseX, mouseY);

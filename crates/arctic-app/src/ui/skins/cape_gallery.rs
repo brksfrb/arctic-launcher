@@ -91,7 +91,7 @@ pub struct CapeGalleryUi {
     fetching: HashSet<String>,
     typed_at: Option<f64>,
     pub busy: bool,
-    wear_request: Option<(uuid::Uuid, String)>,
+    wear_request: Option<super::GalleryWear<String>>,
     share: Option<ShareDialog>,
     pub(super) review: Option<ReviewWatch>,
     now: f64,
@@ -136,16 +136,32 @@ impl CapeGalleryUi {
             .is_some_and(|r| r.phase == Phase::Checking)
     }
 
-    pub(super) fn wear_pending(&self) -> bool {
-        self.wear_request.is_some()
-    }
-
     pub(super) fn now_or_zero(&self) -> f64 {
         self.now
     }
 
-    pub(super) fn cancel_wear(&mut self) {
-        if self.wear_request.take().is_some() {
+    pub(super) fn preview(&self, owner: &super::LookOwner) -> Option<&String> {
+        self.wear_request
+            .as_ref()
+            .and_then(|wear| (&wear.owner == owner).then_some(&wear.preview))
+    }
+
+    pub(super) fn may_wear(&self, owner: &super::LookOwner) -> bool {
+        !self.busy || self.preview(owner).is_some()
+    }
+
+    pub(super) fn begin_wear(&mut self, selection: super::GalleryWear<String>) {
+        self.busy = true;
+        self.wear_request = Some(selection);
+    }
+
+    pub(super) fn cancel_wear(&mut self, owner: &super::LookOwner) {
+        if self
+            .wear_request
+            .as_ref()
+            .is_some_and(|wear| &wear.owner == owner)
+        {
+            self.wear_request = None;
             self.busy = false;
         }
     }
@@ -275,7 +291,7 @@ impl ArcticApp {
         let catalog = self
             .catalog_state()
             .map(|s| (s.presets.clone(), s.look.cape.clone()));
-        let arctic_loading = catalog.is_none();
+        let arctic_unavailable = catalog.is_none();
         let (presets, worn_cape) = catalog.unwrap_or_default();
         let query = self.skins.cape_gallery.query.trim().to_owned();
         let (community, failed) = match &self.skins.cape_gallery.page {
@@ -284,18 +300,20 @@ impl ArcticApp {
             None => (Vec::new(), None),
         };
         let entries = combined_capes(&presets, &query, &community);
-        if arctic_loading {
-            ui.label(RichText::new(t!("skins.arctic_capes_are_loading")).color(p.muted));
+        if arctic_unavailable {
+            self.cape_catalog_notice(ui);
         }
         let loading = self.skins.cape_gallery.loading || self.skins.cape_gallery.page.is_none();
-        if entries.is_empty() && failed.is_none() && !arctic_loading && !loading {
+        if entries.is_empty() && failed.is_none() && !arctic_unavailable && !loading {
             ui.label(RichText::new(t!("skins.no_capes_match_this_search")).color(p.muted));
             return;
         }
         let can_wear_arctic = self.arctic_state().is_some();
         let can_wear_gallery = can_wear_arctic
-            && (!self.skins.cape_gallery.busy || self.skins.cape_gallery.wear_pending());
-        let worn_hash = match &self.skins.trying.cape {
+            && self
+                .active_look_owner()
+                .is_some_and(|owner| self.skins.cape_gallery.may_wear(&owner));
+        let worn_hash = match self.trying_cape() {
             Some(Some(key)) => super::cape_hash(key).map(str::to_owned),
             Some(None) => None,
             None => worn_cape,
@@ -420,13 +438,10 @@ impl ArcticApp {
             self.set_arctic_cape(choice, key);
         }
         if let Some(item) = wear
-            && let Some(account) = self.accounts.active()
+            && let Some(selection) = self.select_gallery_wear(format!("galcape:{}", item.texture))
         {
-            let key = format!("galcape:{}", item.texture);
-            self.skins.trying.cape = Some(Some(key));
-            self.skins.cape_gallery.busy = true;
-            let request = uuid::Uuid::new_v4();
-            self.skins.cape_gallery.wear_request = Some((request, account.id.clone()));
+            let request = selection.id;
+            self.skins.cape_gallery.begin_wear(selection);
             self.tasks.cape_gallery_take(item, Some(request));
         }
         if blocked {
@@ -472,7 +487,7 @@ impl ArcticApp {
             self.download_cape(&item.name, key, Some(item.texture.clone()));
             ui.close();
         }
-        if let Some(account) = self.accounts.active().cloned()
+        if let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned()
             && ui.button(t!("skins.report_this_cape")).clicked()
         {
             self.tasks.cape_gallery_report(account, item.id.clone());
@@ -525,7 +540,7 @@ impl ArcticApp {
         let Some(mut dialog) = self.skins.cape_gallery.share.take() else {
             return;
         };
-        let Some(account) = self.accounts.active().cloned() else {
+        let Some(account) = self.accounts.active().filter(|a| a.on_arctic()).cloned() else {
             return;
         };
         let p = self.palette();
@@ -615,7 +630,7 @@ impl ArcticApp {
     /// Ask for the review state when it is time (whatever tab is open), and keep repainting for it.
     fn cape_review_tick(&mut self, ctx: &egui::Context) {
         let now = self.skins.cape_gallery.now;
-        let account = self.accounts.active().cloned();
+        let account = self.accounts.active().filter(|a| a.on_arctic()).cloned();
         let signed_in = account.is_some();
         if let Some(id) =
             super::review::poll(&mut self.skins.cape_gallery.review, signed_in, now, ctx)
@@ -659,28 +674,27 @@ impl ArcticApp {
                 cg.insert_textures(textures);
             }
             Event::CapeGalleryTaken(request, result) => {
-                let wear = if let Some(request) = request {
-                    if !cg
-                        .wear_request
-                        .as_ref()
-                        .is_some_and(|(id, _)| *id == request)
-                    {
+                let owner = if let Some(request) = request {
+                    let Some(wear) = cg.wear_request.take_if(|wear| wear.id == request) else {
+                        return;
+                    };
+                    cg.busy = false;
+                    if !self.gallery_wear_is_current(&wear) {
                         return;
                     }
-                    let current = cg.wear_request.take();
-                    self.skins.trying.cape = None;
-                    self.accounts
-                        .active()
-                        .is_some_and(|account| current.is_some_and(|(_, id)| id == account.id))
+                    Some(wear.player)
                 } else {
-                    false
+                    cg.busy = false;
+                    None
                 };
-                cg.busy = false;
                 match result {
                     Ok((hash, png)) => {
-                        cg.insert_textures(vec![(hash.clone(), png)]);
-                        if wear {
-                            self.set_arctic_cape(
+                        self.skins
+                            .cape_gallery
+                            .insert_textures(vec![(hash.clone(), png)]);
+                        if let Some(owner) = owner {
+                            self.set_account_cape(
+                                &owner,
                                 Some(CapeChoice::Custom(Texture::Hash(hash.clone()))),
                                 Some(format!("galcape:{hash}")),
                             );

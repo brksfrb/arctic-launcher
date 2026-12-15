@@ -246,7 +246,7 @@ public final class VoiceLink {
 	}
 
 	public boolean available() {
-		return bridgeUrl != null;
+		return bridgeUrl != null || com.arcticlauncher.client.social.Social.demoMode();
 	}
 
 	public boolean enabled() {
