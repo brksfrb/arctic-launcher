@@ -1023,10 +1023,48 @@ final class FabricPlatform implements Platform {
 		Compat.setScreen(new net.minecraft.client.gui.screens.TitleScreen());
 	}
 
+	/**
+	 * Leave whatever a crash left of a world, to the title screen: a level (with or without a
+	 * player in it yet), or, while the world was still being set up, only its connection or
+	 * singleplayer server. False: there was nothing to leave.
+	 */
+	static boolean leaveWorldAfterCrash() {
+		Minecraft mc = mc();
+		if (mc.level != null) {
+			leaveWorld(mc);
+		} else {
+			//#if MC >= 1.14
+			net.minecraft.client.multiplayer.ClientPacketListener listener = mc.getConnection();
+			net.minecraft.client.server.IntegratedServer server = mc.getSingleplayerServer();
+			if (listener == null && server == null) {
+				return false;
+			}
+			// Leaving a level is what closes its connection and with that stops its server; without a level nothing does.
+			if (listener != null) {
+				listener.getConnection().disconnect(Compat.empty());
+			}
+			if (server != null) {
+				server.halt(false);
+			}
+			//#else
+			if (mc.getConnection() == null && mc.getSingleplayerServer() == null) {
+				return false;
+			}
+			//#endif
+			disconnect(mc);
+		}
+		Compat.setScreen(new net.minecraft.client.gui.screens.TitleScreen());
+		return true;
+	}
+
 	private static void leaveWorld(Minecraft mc) {
 		if (mc.level == null) {
 			return;
 		}
+		disconnect(mc);
+	}
+
+	private static void disconnect(Minecraft mc) {
 		Compat.quitLevel();
 		//#if MC >= 1.21.9
 		mc.disconnectFromWorld(com.arcticlauncher.mod.Compat.empty());

@@ -34,6 +34,26 @@ public final class LegacyCrashRecovery implements CrashRecovery.Game {
 	}
 
 	@Override
+	public void finishFrame() {
+		// The window isn't held between the start and the end of a frame on these versions.
+	}
+
+	@Override
+	public void leaveWorld() {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (mc.world != null) {
+			// With or without a player in it yet.
+			LegacyPlatform.leave(mc);
+		} else if (mc.getServer() != null || mc.getNetworkHandler() != null) {
+			// The world was still being set up: no level to leave, but its server or connection is there.
+			mc.connect(null);
+		} else {
+			return;
+		}
+		mc.setScreen(new net.minecraft.client.gui.screen.TitleScreen());
+	}
+
+	@Override
 	public void quit() {
 		MinecraftClient.getInstance().scheduleStop();
 	}

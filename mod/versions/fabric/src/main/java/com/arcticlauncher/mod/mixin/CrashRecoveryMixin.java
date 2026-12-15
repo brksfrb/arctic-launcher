@@ -6,11 +6,10 @@ import org.spongepowered.asm.mixin.Mixin;
 /**
  * A crash in the game loop goes to CrashRecovery first; whatever it doesn't take is thrown on, to
  * the game's own handling around the loop. Optional: where the hook doesn't fit (another mod took
- * the call), crashes are the game's as before. 1.14 and newer.
+ * the call), crashes are the game's as before.
  */
 @Mixin(Minecraft.class)
 abstract class CrashRecoveryMixin {
-	//#if MC >= 1.14
 	@org.spongepowered.asm.mixin.Shadow
 	private void runTick(boolean advanceGameTime) {}
 
@@ -25,5 +24,4 @@ abstract class CrashRecoveryMixin {
 			}
 		}
 	}
-	//#endif
 }

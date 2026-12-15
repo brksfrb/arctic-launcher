@@ -1,4 +1,3 @@
-//#if MC >= 1.14
 package com.arcticlauncher.mod;
 
 import com.arcticlauncher.client.CrashRecovery;
@@ -45,8 +44,47 @@ public final class FabricCrashRecovery implements CrashRecovery.Game {
 	}
 
 	@Override
+	public void finishFrame() {
+		//#if MC >= 26.2
+		final Minecraft mc = Minecraft.getInstance();
+		if (!mc.windowSurface().isAcquired()) {
+			return;
+		}
+		// The end of the game's own renderFrame, which the crash never reached.
+		CrashRecovery.release(new CrashRecovery.Surface() {
+			@Override
+			public boolean acquired() {
+				return mc.windowSurface().isAcquired();
+			}
+
+			@Override
+			public void blit() {
+				mc.windowSurface().blitFromTexture(com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder(),
+						mc.gameRenderer.mainRenderTarget().getColorTextureView());
+			}
+
+			@Override
+			public void submit() {
+				com.mojang.blaze3d.systems.RenderSystem.getDevice().createCommandEncoder().submit();
+			}
+
+			@Override
+			public void present() {
+				mc.windowSurface().present();
+			}
+		});
+		com.mojang.blaze3d.systems.RenderSystem.getDynamicUniforms().reset();
+		mc.levelRenderer.endFrame();
+		//#endif
+	}
+
+	@Override
+	public void leaveWorld() {
+		FabricPlatform.leaveWorldAfterCrash();
+	}
+
+	@Override
 	public void quit() {
 		Minecraft.getInstance().stop();
 	}
 }
-//#endif
