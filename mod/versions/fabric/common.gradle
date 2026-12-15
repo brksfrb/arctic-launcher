@@ -455,11 +455,10 @@ processResources {
 			sdlInput: atLeast('26.3'),
 			cosmeticGlowPipeline: atLeast('1.21.11') && !atLeast('26.1'),
 			// Custom Sky: the sky is a method of LevelRenderer up to 1.21.1 and SkyRenderer after (plain OpenGL until
-			// 1.21.11, the game's render passes from 26.1); resource reloads reach the level renderer until 26.1.
+			// 1.21.11, the game's render passes from 26.1).
 			customSkyOld: !atLeast('1.21.2'),
 			customSky: atLeast('1.21.2') && !atLeast('26.1'),
 			customSkyGpu: atLeast('26.1'),
-			customSkyReload: !atLeast('26.2'),
 	]
 	inputs.properties props
 	filesMatching(['fabric.mod.json', 'arctic.mixins.json']) {
@@ -493,7 +492,14 @@ processResources {
 	if (!atLeast('1.21.6')) {
 		exclude 'resourcepacks/client/**'
 	}
-	if (!atLeast('26.1')) {
+	// The shader include syntax and varying locations changed in 26.3.
+	if (atLeast('26.3')) {
+		exclude '**/custom_sky_replace_gl.fsh'
+	} else if (atLeast('26.1')) {
+		exclude '**/custom_sky_replace.fsh'
+		rename 'custom_sky_replace_gl[.]fsh', 'custom_sky_replace.fsh'
+	} else {
+		exclude 'resourcepacks/client/assets/arctic/shaders/core/custom_sky_replace*.fsh'
 		exclude 'resourcepacks/smooth_font/pack.mcmeta'
 		exclude 'resourcepacks/smooth_font/assets/minecraft/**'
 		exclude 'resourcepacks/smooth_font/assets/arctic/font/*.json'

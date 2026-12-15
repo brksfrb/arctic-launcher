@@ -12,16 +12,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Custom Sky on 26.1 and later: resource packs' sky layers go in where OptiFine puts them, after the sky's colour
- * and the sunrise and before the sun, moon and stars; the End's go over its own sky. The sky renderer is made anew
- * when resource packs reload, which is when the layers are read again.
+ * and the sunrise and before the sun, moon and stars; the End's go over its own sky.
  */
 @Mixin(SkyRenderer.class)
 abstract class CustomSkyGpuMixin {
-	@Inject(method = "<init>", at = @At("RETURN"), require = 0)
-	private void arctic$customSkyReload(CallbackInfo ci) {
-		com.arcticlauncher.client.sky.CustomSky.invalidate();
-	}
-
 	/** The frame's layers are worked out (and their pictures loaded) with the rest of the sky's state, before any pass is open. */
 	@Inject(method = "extractRenderState", at = @At("RETURN"), require = 0)
 	private void arctic$customSkyPrepare(net.minecraft.client.multiplayer.ClientLevel level, float partialTicks, net.minecraft.client.Camera camera,

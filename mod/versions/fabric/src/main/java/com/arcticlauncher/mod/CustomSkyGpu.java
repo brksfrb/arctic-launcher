@@ -20,6 +20,7 @@ import com.mojang.renderpearl.api.pipeline.BlendFactor;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 //#elif MC >= 26.2
 import com.mojang.blaze3d.PrimitiveTopology;
 import com.mojang.blaze3d.buffers.GpuBuffer;
@@ -28,6 +29,7 @@ import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.platform.BlendFactor;
 import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.textures.GpuTextureView;
 //#else
 import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
@@ -36,6 +38,7 @@ import com.mojang.blaze3d.pipeline.ColorTargetState;
 import com.mojang.blaze3d.platform.DestFactor;
 import com.mojang.blaze3d.platform.SourceFactor;
 import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
 //#endif
 import java.io.IOException;
@@ -60,10 +63,8 @@ public final class CustomSkyGpu {
 	private static final Matrix4f MODEL = new Matrix4f();
 	private static GpuBufferSlice[] slices = new GpuBufferSlice[8];
 	private static GpuBuffer box;
-	private static boolean failed;
-	/** What prepare() worked out for the frame being drawn, and whether it is the End's. */
-	private static SkyLayer[] pending;
-	private static boolean pendingEnd;
+	private static final PendingFrame FRAME = new PendingFrame();
+	private static boolean warned;
 
 	private static final CustomSky.Host HOST = new CustomSky.Host() {
 		@Override
@@ -129,6 +130,8 @@ public final class CustomSkyGpu {
 
 		@Override
 		public void freeTexture(Object texture) {
+			// Invalidation may run between extraction and drawing. Drop the frame before its first picture closes.
+			FRAME.clear();
 			((DynamicTexture) texture).close();
 		}
 
@@ -179,12 +182,12 @@ public final class CustomSkyGpu {
 	 * @param sunAngle the sun's angle in radians
 	 */
 	public static void prepare(float partialTick, float sunAngle) {
-		pending = null;
 		Minecraft mc = Minecraft.getInstance();
-		if (failed || mc.level == null) {
-			return;
-		}
 		try {
+			FRAME.begin(CustomSky::invalidate);
+			if (mc.level == null) {
+				return;
+			}
 			int id = worldId(mc.level);
 			if ((id != CustomSky.OVERWORLD && id != CustomSky.END) || CustomSky.idle(id) || ShaderPackState.inUse()) {
 				return;
@@ -198,26 +201,55 @@ public final class CustomSkyGpu {
 			if (layers != null && box == null) {
 				box = buildBox();
 			}
-			pending = layers;
-			pendingEnd = id == CustomSky.END;
+			FRAME.set(layers, id == CustomSky.END);
 		} catch (RuntimeException e) {
-			failed = true;
-			ArcticMod.LOG.warn("Custom sky turned off: {}", e.toString());
+			warnOnce(e);
 		}
 	}
 
-	/**
-	 * The layers {@link #prepare} left for this frame, once.
-	 *
-	 * @param inSky asked from the middle of the overworld's sky; otherwise after the End's
-	 */
-	private static SkyLayer[] take(boolean inSky) {
-		SkyLayer[] layers = pending;
-		if (layers == null || failed || inSky == pendingEnd) {
-			return null;
+	/** A draw may be inside a render pass. Defer replacing a lost texture until the next extraction. */
+	static final class PendingFrame {
+		private SkyLayer[] layers;
+		private boolean end;
+		private boolean reload;
+
+		void begin(Runnable invalidate) {
+			clear();
+			if (reload) {
+				reload = false;
+				invalidate.run();
+			}
 		}
-		pending = null;
-		return layers;
+
+		void set(SkyLayer[] layers, boolean end) {
+			this.layers = layers;
+			this.end = end;
+		}
+
+		void clear() {
+			layers = null;
+		}
+
+		void textureLost() {
+			clear();
+			reload = true;
+		}
+
+		SkyLayer[] take(boolean inSky) {
+			if (inSky == end) {
+				return null;
+			}
+			SkyLayer[] result = layers;
+			clear();
+			return result;
+		}
+	}
+
+	private static void warnOnce(RuntimeException e) {
+		if (!warned) {
+			warned = true;
+			ArcticMod.LOG.warn("Custom sky skipped a frame: {}", e.toString());
+		}
 	}
 
 	/** Each visible layer's turn and colour written for the shaders (before a pass is opened, where we open it). */
@@ -258,6 +290,18 @@ public final class CustomSkyGpu {
 				continue;
 			}
 			DynamicTexture picture = (DynamicTexture) l.texture;
+			// Older DynamicTextures throw after close. On 26.4 the view itself can be closed.
+			GpuTextureView view;
+			try {
+				view = picture.getTextureView();
+				if (view.isClosed() || view.texture().isClosed()) {
+					FRAME.textureLost();
+					return;
+				}
+			} catch (IllegalStateException closed) {
+				FRAME.textureLost();
+				return;
+			}
 			//#if MC >= 26.4
 			pass.setPipeline(RenderSystem.getCompiledPipeline(pipeline(l.blend), pass.activeSubpass()));
 			//#elif MC >= 26.3
@@ -267,12 +311,10 @@ public final class CustomSkyGpu {
 			//#endif
 			RenderSystem.bindDefaultUniforms(pass);
 			pass.setUniform("DynamicTransforms", slices[i]);
-			//#if MC >= 26.4
-			pass.setUniform("Sampler0", picture.getTextureView(), picture.getSampler());
-			//#elif MC >= 26.3
-			pass.setUniform("Sampler0", picture.getTextureView(), picture.getSampler());
+			//#if MC >= 26.3
+			pass.setUniform("Sampler0", view, picture.getSampler());
 			//#else
-			pass.bindTexture("Sampler0", picture.getTextureView(), picture.getSampler());
+			pass.bindTexture("Sampler0", view, picture.getSampler());
 			//#endif
 			//#if MC >= 26.2
 			pass.setVertexBuffer(0, box.slice());
@@ -290,22 +332,21 @@ public final class CustomSkyGpu {
 	/** Inside the game's own sky pass. */
 	public static void draw(RenderPass pass, boolean inSky) {
 		try {
-			SkyLayer[] layers = take(inSky);
+			SkyLayer[] layers = FRAME.take(inSky);
 			if (layers == null) {
 				return;
 			}
 			transforms(layers);
 			drawLayers(pass, layers);
 		} catch (RuntimeException e) {
-			failed = true;
-			ArcticMod.LOG.warn("Custom sky turned off: {}", e.toString());
+			warnOnce(e);
 		}
 	}
 	//#else
 	/** Between the game's sky passes (each of its sky parts is a pass of its own here): one pass for all layers. */
 	public static void draw(com.mojang.blaze3d.pipeline.RenderTarget target, boolean inSky) {
 		try {
-			SkyLayer[] layers = take(inSky);
+			SkyLayer[] layers = FRAME.take(inSky);
 			if (layers == null || target == null) {
 				return;
 			}
@@ -320,8 +361,7 @@ public final class CustomSkyGpu {
 				drawLayers(pass, layers);
 			}
 		} catch (RuntimeException e) {
-			failed = true;
-			ArcticMod.LOG.warn("Custom sky turned off: {}", e.toString());
+			warnOnce(e);
 		}
 	}
 	//#endif
@@ -343,6 +383,11 @@ public final class CustomSkyGpu {
 		}
 	}
 
+	/** REPLACE tests the faded alpha. The game's shader only rejects transparent texels before modulation. */
+	static net.minecraft.resources.Identifier fragmentShader(SkyBlend blend) {
+		return blend == SkyBlend.REPLACE ? Compat.id("arctic", "core/custom_sky_replace") : Compat.id("minecraft", "core/position_tex");
+	}
+
 	//#if MC >= 26.4
 	private static SkyRenderPipeline pipeline(SkyBlend blend) {
 		SkyRenderPipeline made = PIPELINES[blend.ordinal()];
@@ -352,7 +397,7 @@ public final class CustomSkyGpu {
 					.withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.DYNAMIC_TRANSFORMS)
 					.withLocation(Compat.id("arctic", "pipeline/custom_sky_" + blend.name().toLowerCase(java.util.Locale.ROOT)))
 					.withVertexShader("core/position_tex")
-					.withFragmentShader("core/position_tex")
+					.withFragmentShader(fragmentShader(blend))
 					.withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.SAMPLER0)
 					.withColorTargetState(target(blend))
 					.withCull(false)
@@ -373,7 +418,7 @@ public final class CustomSkyGpu {
 					.withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.DYNAMIC_TRANSFORMS)
 					.withLocation(Compat.id("arctic", "pipeline/custom_sky_" + blend.name().toLowerCase(java.util.Locale.ROOT)))
 					.withVertexShader("core/position_tex")
-					.withFragmentShader("core/position_tex")
+					.withFragmentShader(fragmentShader(blend))
 					.withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.SAMPLER0)
 					.withColorTargetState(target(blend))
 					.withCull(false)
@@ -393,7 +438,7 @@ public final class CustomSkyGpu {
 					.withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.MATRICES_PROJECTION)
 					.withLocation(Compat.id("arctic", "pipeline/custom_sky_" + blend.name().toLowerCase(java.util.Locale.ROOT)))
 					.withVertexShader("core/position_tex")
-					.withFragmentShader("core/position_tex")
+					.withFragmentShader(fragmentShader(blend))
 					.withBindGroupLayout(net.minecraft.client.renderer.BindGroupLayouts.SAMPLER0)
 					.withColorTargetState(target(blend))
 					.withCull(false)
@@ -413,7 +458,7 @@ public final class CustomSkyGpu {
 					.withUniform("Projection", com.mojang.blaze3d.shaders.UniformType.UNIFORM_BUFFER)
 					.withLocation(Compat.id("arctic", "pipeline/custom_sky_" + blend.name().toLowerCase(java.util.Locale.ROOT)))
 					.withVertexShader("core/position_tex")
-					.withFragmentShader("core/position_tex")
+					.withFragmentShader(fragmentShader(blend))
 					.withSampler("Sampler0")
 					.withColorTargetState(target(blend))
 					.withCull(false)
