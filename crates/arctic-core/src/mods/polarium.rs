@@ -246,4 +246,26 @@ mod tests {
         assert!(!installed(&mods));
         assert!(mods.join("polarium-mine.jar").exists());
     }
+
+    /// Health Indicators keeps every entity's render state in one unsynchronized map while the game
+    /// makes it; Polarium making states on several threads broke the map and froze the game
+    /// (crashes 952, 957). Every 26.x jar must carry the list of mods it steps aside for.
+    #[test]
+    fn modern_jars_step_aside_for_health_indicators() {
+        for (version, jar) in JARS.iter().filter(|(v, _)| !v.starts_with("1.")) {
+            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(*jar)).unwrap();
+            let mut class = Vec::new();
+            archive
+                .by_name("com/arcticlauncher/polarium/SharedStateMods.class")
+                .unwrap_or_else(|_| {
+                    panic!("polarium-{version}.jar predates the Health Indicators fix")
+                })
+                .read_to_end(&mut class)
+                .unwrap();
+            assert!(
+                class.windows(16).any(|w| w == b"healthindicators"),
+                "polarium-{version}.jar doesn't know Health Indicators"
+            );
+        }
+    }
 }
