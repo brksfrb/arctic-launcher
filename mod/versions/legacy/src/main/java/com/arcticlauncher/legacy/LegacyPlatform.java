@@ -1012,6 +1012,11 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public String aimedNote() {
+		return LegacyNoteBlocks.aimed(mc());
+	}
+
+	@Override
 	public String aimedName() {
 		BlockHitResult hit = mc().result;
 		if (hit == null || mc().world == null) {

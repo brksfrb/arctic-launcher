@@ -907,6 +907,11 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public String aimedNote() {
+		return FabricNoteBlocks.aimed(mc());
+	}
+
+	@Override
 	public String aimedName() {
 		Minecraft mc = mc();
 		if (mc.level == null || mc.hitResult == null) {

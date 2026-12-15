@@ -55,6 +55,7 @@
 <% if (!mc18) { %>		"BoatRotationLegacyMixin",
 <% } %>		"ClientPlayerInteractionManagerMixin",
 		"WorldMixin",
+		"NoteBlockPitchMixin",
 		"SoundVolumeMixin",
 		"MobSizeLegacyMixin",
 		"FogLegacyMixin",

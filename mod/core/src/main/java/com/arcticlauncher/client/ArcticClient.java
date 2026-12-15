@@ -4,6 +4,7 @@ import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.config.Session;
 import com.arcticlauncher.client.feature.Features;
 import com.arcticlauncher.client.gfx.Gfx;
+import com.arcticlauncher.client.hud.Crosshair;
 import com.arcticlauncher.client.hud.Hud;
 import com.arcticlauncher.client.looks.Looks;
 import com.arcticlauncher.client.menu.Menus;
@@ -261,6 +262,15 @@ public final class ArcticClient {
 			return;
 		}
 		if (platform.inWorld() && !platform.hudHidden()) {
+			if (config.noteBlockDisplay) {
+				String note = platform.aimedNote();
+				if (note != null) {
+					int x = (g.width() - g.textWidth(note)) / 2;
+					int y = g.height() / 2 + Crosshair.bottomExtent(config.crosshair) + 3;
+					g.fill(x - 3, y - 2, g.width() - x + 3, y + 10, 0x90000000);
+					g.text(note, x, y, 0xFFFFFFFF, true);
+				}
+			}
 			if (config.waypointsInWorld) {
 				com.arcticlauncher.client.waypoints.WorldMarkers.render(g, style(), platform, waypoints.here(platform));
 			}
@@ -315,12 +325,12 @@ public final class ArcticClient {
 			return true;
 		}
 		if (config.rangeIndicator && platform.hasFeatures()) {
-			com.arcticlauncher.client.hud.Crosshair.range(g, g.width() / 2, g.height() / 2);
+			Crosshair.range(g, g.width() / 2, g.height() / 2);
 		}
 		if (!config.crosshair.enabled || !platform.hasFeatures()) {
 			return false;
 		}
-		com.arcticlauncher.client.hud.Crosshair.render(g, config.crosshair, g.width() / 2, g.height() / 2);
+		Crosshair.render(g, config.crosshair, g.width() / 2, g.height() / 2);
 		return true;
 	}
 

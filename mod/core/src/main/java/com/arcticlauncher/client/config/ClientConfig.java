@@ -196,6 +196,8 @@ public final class ClientConfig {
 	public int dynFpsMenu = 60;
 	/** Digits after the point in the XYZ widget (0 = whole blocks). */
 	public int coordDecimals;
+	/** Pitch and instrument at the crosshair and above nearby note blocks. */
+	public boolean noteBlockDisplay;
 	/** Lit TNT shows its seconds left above it. */
 	public boolean tntTimer;
 	/** Screens (inventory, chat, menus) stay open while standing in a nether portal. */
