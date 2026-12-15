@@ -158,6 +158,44 @@ pub const COOKIE_REQUEST_DETAIL: &str = "The server sent a packet this Minecraft
 const OUT_OF_MEMORY: &str = r"java\.lang\.OutOfMemoryError";
 const LINKAGE_ERROR: &str = r"java\.lang\.(NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|ClassNotFoundException|AbstractMethodError)";
 
+/// A `VK_ERROR_*` code from a Vulkan renderer that is not VulkanMod: what the code means for
+/// the player, with no mod blamed.
+fn vulkan_error(code: &str) -> Diagnosis {
+    let what = match code {
+        "VK_ERROR_DEVICE_LOST" => {
+            "The graphics driver stopped responding while the game was drawing. This is usually a driver crash, an overheating or overclocked card, or the driver being updated while the game ran."
+        }
+        "VK_ERROR_OUT_OF_DEVICE_MEMORY"
+        | "VK_ERROR_OUT_OF_POOL_MEMORY"
+        | "VK_ERROR_FRAGMENTED_POOL" => {
+            "The graphics card ran out of video memory. Lower the render distance and texture pack resolution, and close other programs that use the graphics card."
+        }
+        "VK_ERROR_OUT_OF_HOST_MEMORY" => {
+            "The graphics driver ran out of system memory. Close other programs and try again."
+        }
+        "VK_ERROR_INCOMPATIBLE_DRIVER"
+        | "VK_ERROR_FEATURE_NOT_PRESENT"
+        | "VK_ERROR_EXTENSION_NOT_PRESENT"
+        | "VK_ERROR_FORMAT_NOT_SUPPORTED" => {
+            "This graphics card or its driver doesn't support what the Vulkan renderer needs."
+        }
+        "VK_ERROR_SURFACE_LOST_KHR"
+        | "VK_ERROR_OUT_OF_DATE_KHR"
+        | "VK_ERROR_NATIVE_WINDOW_IN_USE_KHR"
+        | "VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT" => {
+            "The graphics driver lost the game window, often while switching fullscreen, changing the display, or with an overlay program attached."
+        }
+        _ => "The graphics driver reported a Vulkan error.",
+    };
+    Diagnosis::new(
+        "The graphics driver failed (Vulkan)",
+        format!(
+            "{what} ({code}) Update your graphics driver; if it keeps happening, switch the game back to the OpenGL renderer."
+        ),
+        Vec::new(),
+    )
+}
+
 /// Checked in order: the most specific causes first. `collect` and `fabric_missing_dependencies` rely on
 /// the missing-dependency rule being the first.
 const RULES: &[Rule] = &[
@@ -497,6 +535,11 @@ const RULES: &[Rule] = &[
         explain: |c, text| {
             if !(c[0].starts_with("VK_ERROR") || text.contains("vulkanmod")) {
                 return Diagnosis::none();
+            }
+            // A Vulkan error with no VulkanMod anywhere in the log: the driver or the card
+            // failed under another Vulkan renderer, so don't blame a mod that isn't there.
+            if c[0].starts_with("VK_ERROR") && !text.to_ascii_lowercase().contains("vulkanmod") {
+                return vulkan_error(&c[0]);
             }
             // A window it can't draw to: usually the wrong one of two graphics cards.
             let card = Regex::new(r"Backend API: Vulkan [\d.]+, (\w+)")
@@ -7852,11 +7895,11 @@ USERNAME=someone
         // #03, #09-16, #04: VulkanMod and its driver.
         assert_eq!(
             title(
-                "java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED"
+                "java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED\n\tat net.vulkanmod.vulkan.framebuffer.SwapChain.createSwapChain(SwapChain.java:1)"
             ),
             "VulkanMod crashed"
         );
-        let d = diagnose("java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED\n\tBackend API: Vulkan 1.4.354, AMD").unwrap();
+        let d = diagnose("java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED\n\tat net.vulkanmod.vulkan.framebuffer.SwapChain.createSwapChain(SwapChain.java:1)\n\tBackend API: Vulkan 1.4.354, AMD").unwrap();
         assert!(
             d.detail.contains("used the AMD graphics card"),
             "{}",
@@ -7868,6 +7911,24 @@ USERNAME=someone
 	at net.vulkanmod.render.chunk.WorldRenderer.allChanged(WorldRenderer.java:1)"
             ),
             "VulkanMod crashed"
+        );
+        // #1021: a Vulkan error without VulkanMod is the driver's, and no mod is blamed.
+        let d = diagnose("java.lang.IllegalStateException: Vulkan call failed: VK_ERROR_DEVICE_LOST\n\tat com.mojang.blaze3d.systems.RenderSystem.flipFrame(RenderSystem.java:1)").unwrap();
+        assert_eq!(d.title, "The graphics driver failed (Vulkan)");
+        assert!(d.detail.contains("stopped responding"), "{}", d.detail);
+        assert!(d.detail.contains("(VK_ERROR_DEVICE_LOST)"), "{}", d.detail);
+        assert!(d.mods.is_empty(), "{:?}", d.mods);
+        let d = diagnose(
+            "[Render thread/ERROR]: vkAllocateMemory failed: VK_ERROR_OUT_OF_DEVICE_MEMORY",
+        )
+        .unwrap();
+        assert!(d.detail.contains("video memory"), "{}", d.detail);
+        let d = diagnose("RuntimeException: VK_ERROR_SOMETHING_NEW").unwrap();
+        assert_eq!(d.title, "The graphics driver failed (Vulkan)");
+        assert!(
+            d.detail.contains("(VK_ERROR_SOMETHING_NEW)"),
+            "{}",
+            d.detail
         );
         // The heap really full is still about memory.
         assert_eq!(
@@ -9936,6 +9997,40 @@ mod jvm_fatal_tests {
         assert!(
             d.detail
                 .contains("EXCEPTION_ACCESS_VIOLATION inside jvm.dll")
+        );
+    }
+
+    // Crash 537: Java 8, Forge 1.16.5 with ProjectE and Performant. The only "mixin" lines are
+    // WARN-level and the JVM itself died in jvm.dll; Performant must not be blamed.
+    #[test]
+    fn crash_537_forge_1_16_5_java_8_access_violation_beats_performant_warns() {
+        let log = "[14:02:11] [main/INFO] [cp.mo.mo.Launcher/MODLAUNCHING]: ModLauncher running: args [--gameDir, ., --launchTarget, fmlclient, --fml.forgeVersion, 36.2.39, --fml.mcVersion, 1.16.5]\n\
+[14:02:11] [main/INFO] [cp.mo.mo.Launcher/MODLAUNCHING]: ModLauncher 8.1.3+8.1.3+main-8.1.x.c94d18ec starting: java version 1.8.0_51 by Oracle Corporation\n\
+[14:02:14] [main/WARN] [mixin/]: Error loading class: net/minecraft/client/renderer/WorldRenderer (java.lang.ClassNotFoundException: net.minecraft.client.renderer.WorldRenderer)\n\
+[14:02:14] [main/WARN] [mixin/]: @Mixin target net.minecraft.client.renderer.WorldRenderer was not found performant.mixins.json:client.WorldRendererMixin\n\
+[14:02:14] [main/WARN] [mixin/]: Mixin apply for mod performant failed performant.mixins.json:entity.MobEntityMixin from mod performant -> net.minecraft.entity.MobEntity: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException @Inject target missing\n\
+[14:03:40] [Render thread/INFO] [moze_intel.projecte.PECore/]: Loading EMC mappings\n";
+        let fatal = "#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x000000006d0a5e87, pid=9120, tid=0x0000000000002a14\n#\n# JRE version: Java(TM) SE Runtime Environment (8.0_51-b16) (build 1.8.0_51-b16)\n# Java VM: Java HotSpot(TM) 64-Bit Server VM (25.51-b03 mixed mode windows-amd64 compressed oops)\n# Problematic frame:\n# V  [jvm.dll+0x2a5e87]\n#\n# An error report file with more information is saved as:\n# C:\\Arctic\\instances\\projecte\\hs_err_pid9120.log\n";
+        // Alone, the WARN lines blame nobody.
+        if let Some(d) = diagnose(log) {
+            assert!(!d.title.contains("Performant"), "{}", d.title);
+        }
+        let text = format!("{log}{fatal}");
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
+        assert!(
+            !d.title.contains("failed to change the game"),
+            "{}",
+            d.title
+        );
+        assert!(!d.detail.contains("Performant"), "{}", d.detail);
+        assert!(d.mods.is_empty(), "{:?}", d.mods);
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert!(
+            d.detail
+                .contains("EXCEPTION_ACCESS_VIOLATION inside jvm.dll"),
+            "{}",
+            d.detail
         );
     }
 

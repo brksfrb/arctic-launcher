@@ -32,23 +32,55 @@ fn user_configured(user_args: &[String]) -> bool {
 /// The path as `-Xlog` accepts it in `file=`: forward slashes, and `None` when it holds a
 /// character the option syntax would split on (`,` `=` `"`, or a `:` other than a Windows drive
 /// letter), so an odd game folder gets no log rather than a JVM that fails to start.
+/// A Windows path with non-ASCII characters is refused too: java.exe reads its command line in
+/// the system code page, a character outside it turns into `?`, the file cannot be opened, and
+/// an `-Xlog` output that cannot be opened stops the JVM before the game starts.
 fn xlog_path(path: &str) -> Option<String> {
     let path = path.replace('\\', "/");
     let bytes = path.as_bytes();
-    let rest = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        &path[2..]
-    } else {
-        &path[..]
-    };
+    let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    let rest = if drive { &path[2..] } else { &path[..] };
     if rest.contains([',', '=', '"', ':']) || path.contains('\n') {
+        return None;
+    }
+    if (drive || cfg!(windows)) && !path.is_ascii() {
         return None;
     }
     Some(path)
 }
 
+/// Whether the JVM will be able to open `file` as its `-Xlog` output. Java 9+ refuses to start
+/// when it cannot: the file is read-only, something else sits at that path, or (on Windows) a
+/// second game running from the same folder holds it, so the rotation at startup cannot rename it.
+fn xlog_file_usable(file: &Path) -> bool {
+    let existed = file.exists();
+    if std::fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(file)
+        .is_err()
+    {
+        return false;
+    }
+    if !existed {
+        // Leave nothing behind for the JVM to rotate.
+        let _ = std::fs::remove_file(file);
+        return true;
+    }
+    // The JVM renames an existing log when it starts; make sure that is allowed right now.
+    let mut probe = file.as_os_str().to_owned();
+    probe.push(".probe");
+    let probe = std::path::PathBuf::from(probe);
+    if std::fs::rename(file, &probe).is_err() {
+        return false;
+    }
+    std::fs::rename(&probe, file).is_ok()
+}
+
 /// JVM flags that write a small rotating safepoint/GC log to `logs_dir`. Empty when the Java
-/// version is unknown (a custom Java), when the player configured their own logging, or when
-/// the folder cannot be created.
+/// version is unknown (a custom Java), when the player configured their own logging, when the
+/// folder cannot be created, or (Java 9+) when the JVM could not open the log file: a logging
+/// flag must never be the reason the game does not start.
 pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> Vec<String> {
     let Some(major) = java_major else {
         return Vec::new();
@@ -56,12 +88,15 @@ pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> 
     if user_configured(user_args) || std::fs::create_dir_all(logs_dir).is_err() {
         return Vec::new();
     }
-    let file = logs_dir.join(LOG_NAME);
-    let file = file.display().to_string();
+    let path = logs_dir.join(LOG_NAME);
+    let file = path.display().to_string();
     if major >= 9 {
         let Some(file) = xlog_path(&file) else {
             return Vec::new();
         };
+        if !xlog_file_usable(&path) {
+            return Vec::new();
+        }
         // Unified logging: pauses at info level only, three 5 MB files.
         vec![format!(
             "-Xlog:safepoint*=info,gc*=info:file={file}:time,uptime,level,tags:filecount=3,filesize=5m"
@@ -162,6 +197,41 @@ mod tests {
         for bad in [r"C:\a,b\x.log", r"D:\a=b\x.log", "/a:b/x.log", r"C:\a\C:x"] {
             assert!(xlog_path(bad).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn xlog_path_refuses_non_ascii_windows_paths() {
+        assert!(xlog_path("C:\\Users\\Çağrı\\arctic\\logs\\jvm-gc.log").is_none());
+        assert!(xlog_path("D:\\Игры\\logs\\jvm-gc.log").is_none());
+        if !cfg!(windows) {
+            assert!(xlog_path("/home/çağrı/logs/jvm-gc.log").is_some());
+        }
+    }
+
+    #[test]
+    fn java_9_plus_gets_no_flags_when_the_log_file_cannot_be_opened() {
+        let tmp = dir();
+        // Something that is not a file sits where the log goes.
+        std::fs::create_dir(tmp.path().join(LOG_NAME)).unwrap();
+        assert!(flags(Some(17), tmp.path(), &[]).is_empty());
+        // Java 8 only warns about a log it cannot open, so it keeps its flags.
+        assert!(!flags(Some(8), tmp.path(), &[]).is_empty());
+    }
+
+    #[test]
+    fn the_usable_check_leaves_the_folder_as_it_found_it() {
+        let tmp = dir();
+        let log = tmp.path().join(LOG_NAME);
+        assert_eq!(flags(Some(21), tmp.path(), &[]).len(), 1);
+        assert!(!log.exists(), "no empty file for the JVM to rotate");
+        std::fs::write(&log, "old run\n").unwrap();
+        assert_eq!(flags(Some(21), tmp.path(), &[]).len(), 1);
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "old run\n");
+        let names: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, [std::ffi::OsString::from(LOG_NAME)]);
     }
 
     #[test]
