@@ -317,29 +317,69 @@ struct MixinFailure<'a> {
 pub(crate) const MIXIN_CONFIG_PATTERN: &str = r"[\w.-]+\.mixins\.json|mixins\.[\w.-]+\.json";
 pub(crate) const EXPLICIT_MIXIN_FAILURE_PATTERN: &str =
     r"(?:InjectionError|InvalidInjectionException):[^\r\n]*\bfrom mod [\w-]+";
-/// Mixin's fatal injection check on one of Arctic's own mixins, as legacy Forge prints it (no
-/// "from mod"): "InjectionError: Critical injection failure: Argument modifier method arctic$place(...)
-/// in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded."
-pub(crate) const ARCTIC_INJECTION_FAILURE: &str = r"InjectionError: Critical injection failure:[^\r\n]*\bin (arctic[\w.-]*\.mixins\.json):([\w$.]+) failed injection check";
+/// Mixin's fatal injection check on one of Arctic's own mixins:
+/// "InjectionError: Critical injection failure: Argument modifier method arctic$place(...) in
+/// arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded." Legacy
+/// Forge prints it like that; Fabric adds the owner ("...:OldItemPositionMixin from mod arctic failed
+/// injection check").
+pub(crate) const ARCTIC_INJECTION_FAILURE: &str = r"InjectionError: Critical injection failure:[^\r\n]*\bin (arctic[\w.-]*\.mixins\.json):([\w$.]+)(?: from mod [\w-]+)? failed injection check";
+
+/// The same line from any mod: its mixin config and mixin class.
+const INJECTION_CHECK_FAILURE: &str = r"InjectionError: Critical injection failure:[^\r\n]*\bin ([\w.-]+\.mixins\.json|mixins\.[\w.-]+\.json):([\w$.]+)(?: from mod [\w-]+)? failed injection check";
+
+/// The Arctic mixin (config, class) whose required injection is what stopped the game, if that is
+/// what this log shows:
+/// - the line is the error itself, not a WARN about a mixin that was skipped;
+/// - it is the last injection failure in the log: a later one from another mod is that mod's;
+/// - the crash, if a report names one, is what such a failure leaves behind: the class the mixin
+///   changes can't be loaded (NoClassDefFoundError, ClassNotFoundException), or Mixin's own error.
+///   Any other exception has its own cause.
+fn arctic_injection_failure(text: &str) -> Option<(&str, &str)> {
+    let failure = Regex::new(INJECTION_CHECK_FAILURE).ok()?;
+    let last = text
+        .lines()
+        .rev()
+        .filter(|line| !mixin_warning(line))
+        .find_map(|line| failure.captures(line))?;
+    let (config, mixin) = (last.get(1)?.as_str(), last.get(2)?.as_str());
+    if !config.starts_with("arctic") {
+        return None;
+    }
+    if let Some(stack) = crate::crash::crash_exception(text) {
+        let follows = stack.lines().any(|line| {
+            let line = line.trim_start();
+            !line.starts_with("at ")
+                && (line.contains("NoClassDefFoundError")
+                    || line.contains("ClassNotFoundException")
+                    || line.contains("InjectionError")
+                    || line.contains("org.spongepowered.asm.mixin."))
+        });
+        if !follows {
+            return None;
+        }
+    }
+    Some((config, mixin))
+}
 
 /// Names the Arctic mixin whose required injection found no place. The class the mixin changes
 /// then fails to load, so the crash itself reads as a missing class (NoClassDefFoundError), which
-/// on its own looks like a mod made for another version.
-pub(crate) fn diagnose_arctic_injection(c: &regex::Captures, text: &str) -> Diagnosis {
-    // A named clash with another mod, or the proxy hook's own answer, says more.
+/// on its own looks like a mod made for another version. No answer (the later rules decide) unless
+/// the log shows that this is what stopped the game: see `arctic_injection_failure`.
+pub(crate) fn diagnose_arctic_injection(text: &str) -> Option<Diagnosis> {
+    let (config, mixin) = arctic_injection_failure(text)?;
+    // A clash with another mod that the log names, or the proxy hook's own answer, says more.
     if let Some(d) = diagnose_mixin(text, &[])
         && (!d.title.ends_with(" failed to change the game") || d.title.starts_with("Arctic's "))
     {
-        return d;
+        return Some(d);
     }
-    let (config, mixin) = (&c[1], &c[2]);
-    Diagnosis::new(
+    Some(Diagnosis::new(
         format!("Arctic mixin {mixin} failed to apply"),
         format!(
             "Arctic's own change to the game, {mixin} ({config}), could not be applied: the game code it changes isn't what Arctic expects. Another mod that replaces the same part of the game (OptiFine, for example) is the usual reason. This is a bug in Arctic, not a mod made for another version. Update Arctic, or report this crash."
         ),
         vec!["arctic".to_owned()],
-    )
+    ))
 }
 
 pub(crate) const FABRIC_MIXIN_APPLY_FAILURE: &str = r"Mixin apply for mod ([\w-]+) failed\b";

@@ -413,7 +413,9 @@ const RULES: &[Rule] = &[
         // One of Arctic's own mixins missed a required injection: name it, ahead of the missing
         // class that follows from it ("A mod is for a different version").
         pattern: crate::crash_conflicts::ARCTIC_INJECTION_FAILURE,
-        explain: crate::crash_conflicts::diagnose_arctic_injection,
+        explain: |_, text| {
+            crate::crash_conflicts::diagnose_arctic_injection(text).unwrap_or_else(Diagnosis::none)
+        },
     },
     Rule {
         // Fabric's root injection failure owns the blame, ahead of outer Mixin errors.
@@ -2647,7 +2649,8 @@ fn diagnose_log_rules(
             // A WARN line, or a mixin target probe, never proves a mod failed.
             if (matches!(
                 rule.pattern,
-                crate::crash_conflicts::FABRIC_MIXIN_APPLY_FAILURE
+                crate::crash_conflicts::ARCTIC_INJECTION_FAILURE
+                    | crate::crash_conflicts::FABRIC_MIXIN_APPLY_FAILURE
                     | crate::crash_conflicts::MIXIN_APPLY_FAILURE
                     | crate::crash_conflicts::MIXIN_CONFIG_PATTERN
                     | crate::crash_conflicts::EXPLICIT_MIXIN_FAILURE_PATTERN
@@ -8939,6 +8942,17 @@ Stacktrace:
             assert!(!d.repair);
             assert!(d.fix.is_none());
         }
+        // Fabric's line names the owner between the mixin and "failed injection check".
+        let fabric = "[main/ERROR] (FabricLoader/Mixin) Mixin apply for mod arctic failed arctic-legacy.mixins.json:OldItemPositionMixin from mod arctic -> net.minecraft.class_918: org.spongepowered.asm.mixin.injection.throwables.InjectionError Critical injection failure: Callback method arctic$place(Lnet/minecraft/class_1799;Lnet/minecraft/class_1087;Lnet/minecraft/class_809$class_811;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V in arctic-legacy.mixins.json:OldItemPositionMixin from mod arctic failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap arctic-legacy-refmap.json\norg.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method arctic$place(Lnet/minecraft/class_1799;Lnet/minecraft/class_1087;Lnet/minecraft/class_809$class_811;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V in arctic-legacy.mixins.json:OldItemPositionMixin from mod arctic failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap arctic-legacy-refmap.json\n\tat org.spongepowered.asm.mixin.injection.struct.InjectionInfo.postInject(InjectionInfo.java:531)\n\tat org.spongepowered.asm.mixin.transformer.MixinTargetContext.applyInjections(MixinTargetContext.java:1490)\n";
+        for text in [fabric.to_owned(), fabric.replace('\n', "\r\n")] {
+            let (d, matched) = diagnose_match(&text, None).unwrap();
+            assert_eq!(
+                d.title, "Arctic mixin OldItemPositionMixin failed to apply",
+                "{text}"
+            );
+            assert_eq!(d.mods, ["arctic"]);
+            assert!(matched.contains("InjectionError: Critical injection failure"));
+        }
         // Another mod's mixin is still that mod's, and a plain missing class is still generic.
         let other = "Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Redirector method foo$bar(F)F in othermod.mixins.json:FooMixin failed injection check, (0/1) succeeded. Scanned 1 target(s). No refMap loaded.\njava.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n";
         assert!(!diagnose(other).unwrap().title.starts_with("Arctic mixin"));
@@ -8946,6 +8960,55 @@ Stacktrace:
         assert_eq!(
             diagnose(plain).unwrap().title,
             "A mod is for a different version"
+        );
+    }
+
+    /// An Arctic mixin line in the log is not enough: it has to be what stopped the game.
+    #[test]
+    fn arctic_injection_line_is_blamed_only_when_it_is_the_failure() {
+        const ARCTIC: &str = "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Argument modifier method arctic$place(F)F in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded. Scanned 0 target(s). No refMap loaded.";
+        const OTHER: &str = "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Redirector method foo$bar(F)F in othermod.mixins.json:FooMixin from mod othermod failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap othermod-refmap.json";
+        const MISSING: &str = "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n\tat net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:480)";
+        let arctic_title = "Arctic mixin OldItemPositionMixin failed to apply";
+
+        // On its own it is the failure.
+        let alone = format!("{ARCTIC}\n{MISSING}\n");
+        assert_eq!(diagnose(&alone).unwrap().title, arctic_title);
+
+        // Arctic's mixin was skipped with a warning; another mod's mixin then really failed.
+        for warned in [
+            format!(
+                "[12:00:00] [main/WARN]: Mixin apply failed arctic-legacy.mixins.json:OldItemPositionMixin -> net.minecraft.client.renderer.entity.RenderItem: {ARCTIC}"
+            ),
+            format!("[12:00:00] [Client thread/WARN] [mixin]: {ARCTIC}"),
+        ] {
+            let text = format!("{warned}\n{OTHER}\n{MISSING}\n");
+            let (d, matched) = diagnose_match(&text, None).unwrap();
+            assert!(!d.title.starts_with("Arctic mixin"), "{}", d.title);
+            assert_eq!(d.mods, ["othermod"], "{}", d.title);
+            assert!(matched.contains("othermod.mixins.json"), "{matched}");
+            assert!(!d.mods.iter().any(|m| m == "arctic"));
+        }
+
+        // Only warned about (the mixin was skipped and the game went on): nothing to blame it for.
+        let warned_only = format!("[12:00:00] [Client thread/WARN] [mixin]: {ARCTIC}\n{MISSING}\n");
+        assert!(diagnose(&warned_only).is_none_or(|d| !d.mods.iter().any(|m| m == "arctic")));
+
+        // Both are real errors: the later one is what the game died of.
+        let both = format!("{ARCTIC}\n{OTHER}\n{MISSING}\n");
+        let d = diagnose(&both).unwrap();
+        assert!(!d.title.starts_with("Arctic mixin"), "{}", d.title);
+        assert_eq!(d.mods, ["othermod"]);
+        let reversed = format!("{OTHER}\n{ARCTIC}\n{MISSING}\n");
+        assert_eq!(diagnose(&reversed).unwrap().title, arctic_title);
+
+        // A crash report about something else has its own cause.
+        let unrelated = format!(
+            "{ARCTIC}\n---- Minecraft Crash Report ----\n// Oops.\n\nTime: 12/15/26 11:27 AM\nDescription: Ticking entity\n\njava.lang.NullPointerException: Ticking entity\n\tat net.minecraft.entity.Entity.func_70071_h_(Entity.java:1)\n\nA detailed walkthrough of the error, its code path and all known details is as follows:\n"
+        );
+        assert!(
+            diagnose(&unrelated).is_none_or(|d| !d.title.starts_with("Arctic mixin")),
+            "an unrelated crash is not the mixin's"
         );
     }
 
