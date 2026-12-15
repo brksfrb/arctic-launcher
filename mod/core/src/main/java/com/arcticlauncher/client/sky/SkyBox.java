@@ -63,11 +63,30 @@ public final class SkyBox {
 	 * @param far the far plane's distance (anything that isn't a sensible distance: no change)
 	 */
 	public static float fit(float far) {
-		if (!(far >= 16f) || Float.isInfinite(far)) {
+		if (!sensible(far)) {
 			return 1f;
 		}
 		float scale = far * 0.98f / REACH;
 		return scale < 1f ? scale : 1f;
+	}
+
+	/**
+	 * The same for the far plane the game says it draws the sky with ({@code far}, from its own sum over the render
+	 * distance) and the one the projection in use really has: the nearer of the two, so a projection something else
+	 * has changed still fits, and one that reads farther than the game's own (rounding) doesn't count.
+	 *
+	 * @param projection 16 floats, column-major; null when there is none to read
+	 */
+	public static float fit(float far, float[] projection) {
+		float real = projection == null ? Float.NaN : SkyMath.farPlane(projection);
+		if (!sensible(far)) {
+			return fit(real);
+		}
+		return fit(sensible(real) ? Math.min(far, real) : far);
+	}
+
+	private static boolean sensible(float far) {
+		return far >= 16f && !Float.isInfinite(far);
 	}
 
 	private static void face(int index, float[] m, int tile) {

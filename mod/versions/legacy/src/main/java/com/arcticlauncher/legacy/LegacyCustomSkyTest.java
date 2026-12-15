@@ -48,8 +48,9 @@ final class LegacyCustomSkyTest {
 		});
 		step(2200, () -> {
 			MinecraftClient mc = MinecraftClient.getInstance();
-			ArcticLegacy.LOG.info("customsky-proof: {} layers={} on={} time={} rain={}", label, CustomSky.loadedLayers(),
-					ArcticClient.config().customSky, mc.world.getTimeOfDay(), mc.world.getRainGradient(1f));
+			ArcticLegacy.LOG.info("customsky-proof: {} layers={} on={} time={} rain={} {}", label, CustomSky.loadedLayers(),
+					ArcticClient.config().customSky, mc.world.getTimeOfDay(), mc.world.getRainGradient(1f),
+					LegacyCustomSky.farPlanes());
 			LegacyWorldTest.shot(label);
 		});
 	}
@@ -86,6 +87,8 @@ final class LegacyCustomSkyTest {
 		view("07-dusk", 12500, 90, -20);
 		view("08-midnight", 18000, 0, -40);
 		view("09-midnight-up", 18000, 0, -90);
+		// Towards a corner of the box: the farthest point of it, the first to be cut off by a near far plane.
+		view("09b-noon-corner", 6000, 45, -35);
 		step(100, () -> ArcticClient.config().customSky = false);
 		view("10-off", 18000, 0, -40);
 		step(100, () -> ArcticClient.config().customSky = true);

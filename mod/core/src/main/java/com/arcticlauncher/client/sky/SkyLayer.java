@@ -258,13 +258,21 @@ public final class SkyLayer {
 
 	/** Whether the layer is for this place: {@code biome} as {@link #biomeKey} makes it (null: unknown, counts as a match). */
 	public boolean matchesPlace(String biome, int y) {
+		return matchesPlace(biome, null, y);
+	}
+
+	/**
+	 * The same for a biome known two ways: by its id and by the name old versions show ({@code name}, null when
+	 * there is none). A list matches either.
+	 */
+	public boolean matchesPlace(String biome, String name, int y) {
 		if (heights != null && !inRanges(heights, y)) {
 			return false;
 		}
 		if (biomes != null && biome != null) {
 			boolean listed = false;
 			for (String b : biomes) {
-				if (b.equals(biome)) {
+				if (b.equals(biome) || b.equals(name)) {
 					listed = true;
 					break;
 				}

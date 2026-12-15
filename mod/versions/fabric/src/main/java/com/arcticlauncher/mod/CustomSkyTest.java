@@ -47,10 +47,19 @@ final class CustomSkyTest {
 		});
 		step(2200, () -> {
 			Minecraft mc = Minecraft.getInstance();
-			ArcticMod.LOG.info("customsky-proof: {} layers={} on={} time={} rain={}", label, CustomSky.loadedLayers(),
-					ArcticClient.config().customSky, Compat.dayTime(mc.level), mc.level.getRainLevel(1f));
+			ArcticMod.LOG.info("customsky-proof: {} layers={} on={} time={} rain={} {}", label, CustomSky.loadedLayers(),
+					ArcticClient.config().customSky, Compat.dayTime(mc.level), mc.level.getRainLevel(1f), limits());
 			WorldTest.shot(label);
 		});
+	}
+
+	/** The numbers the box is fitted with (the far plane) or its pictures checked against (the device's limit). */
+	private static String limits() {
+		//#if MC >= 26.1
+		return "maxTexture=" + CustomSkyGpu.maxTextureSize();
+		//#else
+		return CustomSkyGL.farPlanes();
+		//#endif
 	}
 
 	private static void scene() {
@@ -93,6 +102,28 @@ final class CustomSkyTest {
 		view("07-dusk", 12500, 90, -20);
 		view("08-midnight", 18000, 0, -40);
 		view("09-midnight-up", 18000, 0, -90);
+		// Towards a corner of the box: the farthest point of it, the first to be cut off by a near far plane.
+		view("09b-noon-corner", 6000, 45, -35);
+		//#if MC >= 1.17 && MC < 26.1
+		if (Boolean.getBoolean("arctic.customsky.walk")) {
+			// Walking with view bobbing on: the bob is multiplied into the projection, the far plane stays where it is.
+			step(100, () -> {
+				command("fill -16 198 -3 2 198 16 minecraft:stone");
+				command("tp @s 0 199 0 45 -35");
+				Minecraft.getInstance().options.keyUp.setDown(true);
+			});
+			for (int i = 0; i < 6; i++) {
+				int n = i;
+				step(400, () -> {
+					ArcticMod.LOG.info("customsky-proof: walking {} {}", n, limits());
+					if (n == 3) {
+						WorldTest.shot("09c-walking-corner");
+					}
+				});
+			}
+			step(100, () -> Minecraft.getInstance().options.keyUp.setDown(false));
+		}
+		//#endif
 		step(100, () -> ArcticClient.config().customSky = false);
 		view("10-off", 18000, 0, -40);
 		step(100, () -> ArcticClient.config().customSky = true);

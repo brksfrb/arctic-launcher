@@ -82,6 +82,13 @@ class CustomSkyTest {
 			return biome;
 		}
 
+		String biomeName;
+
+		@Override
+		public String biomeName() {
+			return biomeName;
+		}
+
 		@Override
 		public void warn(String message) {
 			warnings.add(message);
@@ -191,8 +198,6 @@ class CustomSkyTest {
 		// One picture shared by both layers.
 		assertSame(before[0].texture, before[1].texture);
 		assertEquals(1, pack.loaded.size());
-		// (What an earlier test left loaded was freed by the first frame.)
-		pack.freed.clear();
 		pack.files.remove("minecraft:optifine/sky/world0/sky2.properties");
 		CustomSky.invalidate();
 		SkyLayer[] after = CustomSky.frame(pack, 0, 0, 0f, 0f, 0f, 64);
@@ -253,6 +258,79 @@ class CustomSkyTest {
 	}
 
 	@Test
+	void aBiomeIsMatchedByItsIdOrItsOldName() {
+		Pack pack = new Pack()
+				.file("optifine/sky/world0/sky1.properties", "biomes=IcePlains\ntransition=0\n")
+				.file("optifine/sky/world0/sky1.png", "png")
+				.file("optifine/sky/world0/sky2.properties", "biomes=terralith:alps\ntransition=0\n")
+				.file("optifine/sky/world0/sky2.png", "png")
+				.file("optifine/sky/world0/sky3.properties", "biomes=alps\ntransition=0\n")
+				.file("optifine/sky/world0/sky3.png", "png");
+		// 1.12.2: the id is "ice_flats", the name is "Ice Plains", which packs list as IcePlains.
+		pack.biome = "minecraft:ice_flats";
+		pack.biomeName = "Ice Plains";
+		SkyLayer[] layers = CustomSky.frame(pack, 0, 0, 0f, 0f, 0f, 64);
+		assertNotNull(layers);
+		assertTrue(layers[0].brightness > 0f);
+		assertEquals(0f, layers[1].brightness);
+		// A mod's biome goes by its id, namespace and all; its bare name is the game's own biome of that name.
+		CustomSky.invalidate();
+		pack.biome = "terralith:alps";
+		pack.biomeName = "Alps";
+		layers = CustomSky.frame(pack, 0, 0, 0f, 0f, 0f, 64);
+		assertNotNull(layers);
+		assertEquals(0f, layers[0].brightness);
+		assertTrue(layers[1].brightness > 0f);
+		assertEquals(0f, layers[2].brightness);
+	}
+
+	@Test
+	void turningItOffOrReloadingFreesThePicturesAtOnce() throws Exception {
+		Pack pack = new Pack().file("optifine/sky/world0/sky1.properties", "").file("optifine/sky/world0/sky1.png", "png");
+		assertNotNull(CustomSky.frame(pack, 0, 0, 0f, 0f, 0f, 64));
+		assertEquals(1, CustomSky.loadedLayers());
+		pack.freed.clear();
+		// A reload heard off the render thread frees nothing there...
+		Thread other = new Thread(CustomSky::invalidate);
+		other.start();
+		other.join();
+		assertTrue(pack.freed.isEmpty());
+		assertEquals(1, CustomSky.loadedLayers());
+		// ...and one on it frees at once, with no frame drawn in between (the feature may be off, or no world open).
+		CustomSky.invalidate();
+		assertEquals(Arrays.asList((Object) "tex:optifine/sky/world0/sky1.png"), pack.freed);
+		assertEquals(0, CustomSky.loadedLayers());
+
+		java.lang.reflect.Field field = com.arcticlauncher.client.ArcticClient.class.getDeclaredField("config");
+		field.setAccessible(true);
+		Object before = field.get(null);
+		com.arcticlauncher.client.config.ClientConfig config = new com.arcticlauncher.client.config.ClientConfig();
+		field.set(null, config);
+		try {
+			assertNotNull(CustomSky.frame(pack, 0, 0, 0f, 0f, 0f, 64));
+			pack.freed.clear();
+			// Off: the next look at it lets go of everything, though nothing is drawn any more.
+			config.customSky = false;
+			assertTrue(CustomSky.idle(0));
+			assertEquals(1, pack.freed.size());
+			assertEquals(0, CustomSky.loadedLayers());
+			assertNull(CustomSky.frame(pack, 0, 0, 0f, 0f, 0f, 64));
+			assertEquals(1, pack.freed.size());
+			// A reload while off has nothing left to free, and turning it on reads the packs again.
+			CustomSky.invalidate();
+			config.customSky = true;
+			assertNotNull(CustomSky.frame(pack, 0, 0, 0f, 0f, 0f, 64));
+			assertEquals(3, pack.loaded.size());
+			// The switch itself frees (no frame needed).
+			pack.freed.clear();
+			CustomSky.invalidate();
+			assertEquals(1, pack.freed.size());
+		} finally {
+			field.set(null, before);
+		}
+	}
+
+	@Test
 	void sourcesResolveLikeOptifine() {
 		assertEquals(Arrays.asList("minecraft:optifine/sky/world0/sky3.png"), CustomSky.candidates(null, "optifine", "optifine/sky/world0", "sky3"));
 		assertEquals(Arrays.asList("minecraft:optifine/sky/world0/a.png"), CustomSky.candidates("./a.png", "optifine", "optifine/sky/world0", "sky3"));
@@ -309,6 +387,7 @@ class CustomSkyTest {
 		assertEquals(2048, size[1]);
 		assertNull(SkyPicture.size(pack.open("minecraft", "b.png")));
 		assertNull(SkyPicture.size(new ByteArrayInputStream(new byte[0])));
+		assertNotNull(SkyPicture.refusal(12288, 8192, 8192));
 		assertNull(SkyPicture.refusal(12288, 8192, 16384));
 		assertNull(SkyPicture.refusal(12288, 8192, 0));
 		assertNotNull(SkyPicture.refusal(12289, 8192, 16384));

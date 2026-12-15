@@ -174,11 +174,19 @@ public final class SkyMath {
 	}
 
 	/**
-	 * The far plane's distance of a perspective projection (16 floats, column-major, as OpenGL has it); not a
-	 * sensible distance (negative, infinite or NaN) for other kinds of matrix.
+	 * How far the far plane of a projection (16 floats, column-major, as OpenGL has it) is from the point the
+	 * camera stands on. It is the plane's own distance, so whatever the game multiplied into the matrix after the
+	 * perspective (view bobbing, the hurt tilt, nausea's wobble) is taken as it is: reading the distance from two
+	 * of the matrix's numbers, as for a bare perspective, is off by several blocks as soon as the view bobs. Not a
+	 * sensible distance (negative, infinite or NaN) for a matrix without a far plane ahead.
 	 */
 	public static float farPlane(float[] projection) {
-		return projection[14] / (projection[10] + 1f);
+		// Clip space keeps what has z <= w: the far plane is (row 3 - row 2) . (x, y, z, 1) = 0.
+		float a = projection[3] - projection[2];
+		float b = projection[7] - projection[6];
+		float c = projection[11] - projection[10];
+		float d = projection[15] - projection[14];
+		return d / (float) Math.sqrt(a * a + b * b + c * c);
 	}
 
 	/** Makes what the matrix draws {@code scale} times the size, about its own middle (16 floats, column-major). */

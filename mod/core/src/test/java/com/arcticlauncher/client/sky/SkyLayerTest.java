@@ -268,6 +268,24 @@ class SkyLayerTest {
 		projection[14] = -2f * far * near / (far - near);
 		// (Floats: the far plane sits in the last digits of the matrix.)
 		assertEquals(128f, SkyMath.farPlane(projection), 0.5f);
+		// With view bobbing multiplied in (1.15 and later do, half a degree here) the plane is still 128 away,
+		// where the two numbers a bare perspective keeps it in would say 134.
+		float[] bob = new float[16];
+		SkyMath.identity(bob);
+		SkyMath.rotate(bob, 0.5f, 1f, 0f, 0f, new float[32]);
+		bob[12] = 0.02f;
+		bob[13] = -0.03f;
+		float[] bobbed = new float[16];
+		SkyMath.multiply(projection, 0, bob, 0, bobbed, 0);
+		assertTrue(bobbed[14] / (bobbed[10] + 1f) > 133f);
+		assertEquals(128f, SkyMath.farPlane(bobbed), 0.5f);
+		// The game's own far plane and the matrix's: the nearer counts; one that isn't a distance doesn't.
+		assertEquals(SkyBox.fit(128f), SkyBox.fit(128f, null));
+		assertEquals(SkyBox.fit(128f), SkyBox.fit(128f, new float[16]));
+		assertEquals(SkyBox.fit(128f), SkyBox.fit(512f, bobbed), 0.005f);
+		assertEquals(SkyBox.fit(64f), SkyBox.fit(64f, bobbed));
+		assertEquals(SkyBox.fit(128f), SkyBox.fit(Float.NaN, bobbed), 0.005f);
+		assertEquals(1f, SkyBox.fit(Float.NaN, null));
 		float[] m = new float[16];
 		SkyMath.identity(m);
 		m[12] = 7f;

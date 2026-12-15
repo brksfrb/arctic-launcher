@@ -294,6 +294,30 @@ public final class CustomSkyGL {
 		}
 	}
 
+	/**
+	 * The far plane the game draws the sky with, by its own sum over the render distance (not read back from the
+	 * projection: view bobbing is multiplied into that one from 1.15 on).
+	 */
+	private static float skyFar() {
+		net.minecraft.client.renderer.GameRenderer renderer = Minecraft.getInstance().gameRenderer;
+		//#if MC >= 1.17
+		return renderer.getDepthFar();
+		//#elif MC >= 1.15
+		// The world's own projection.
+		return renderer.getRenderDistance() * 4f;
+		//#else
+		// The sky has a projection of its own here, twice the render distance deep.
+		return renderer.getRenderDistance() * 2f;
+		//#endif
+	}
+
+	//#if DEV_SCENES
+	/** For the self-test: the far plane by the game's sum, as the last projection has it, and as two of its numbers alone would say. */
+	static String farPlanes() {
+		return "game=" + skyFar() + " matrix=" + SkyMath.farPlane(PROJECTION) + " bare=" + PROJECTION[14] / (PROJECTION[10] + 1f);
+	}
+	//#endif
+
 	//#if MC >= 1.21.5
 	/** A framebuffer of our own over the picture the game draws the world in. */
 	private static int framebuffer;
@@ -354,7 +378,7 @@ public final class CustomSkyGL {
 			//#endif
 			SkyMath.multiply(PROJECTION, 0, VIEW, 0, VIEW_PROJECTION, 0);
 			// At a short render distance the box's corners would be past the far plane.
-			float fit = SkyBox.fit(SkyMath.farPlane(PROJECTION));
+			float fit = SkyBox.fit(skyFar(), PROJECTION);
 			GL20.glUseProgram(program);
 			GL30.glBindVertexArray(vertexArray);
 			// The game may leave a sampler object on unit 0 (1.21.x does); it would override the texture's own filtering.
@@ -503,7 +527,7 @@ public final class CustomSkyGL {
 		FLOATS.clear();
 		GL11.glGetFloatv(GL11.GL_PROJECTION_MATRIX, FLOATS);
 		FLOATS.get(PROJECTION, 0, 16);
-		float fit = SkyBox.fit(SkyMath.farPlane(PROJECTION));
+		float fit = SkyBox.fit(skyFar(), PROJECTION);
 		GL11.glMatrixMode(GL11.GL_MODELVIEW);
 		GL11.glPushMatrix();
 		try {

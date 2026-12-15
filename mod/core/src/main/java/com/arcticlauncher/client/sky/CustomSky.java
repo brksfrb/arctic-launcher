@@ -38,8 +38,19 @@ public final class CustomSky {
 		/** Lets go of a picture {@link #loadTexture} gave. */
 		void freeTexture(Object texture);
 
-		/** The biome at the camera (its name or id), or null when unknown. Asked a few times a second at most. */
+		/**
+		 * The biome at the camera, or null when unknown: its id ("minecraft:plains"; a mod's biome has the mod's
+		 * namespace) where the version has ids, else its name. Asked a few times a second at most.
+		 */
 		String biome();
+
+		/**
+		 * The biome's name as the game shows it ("Ice Plains"), on the versions whose packs list biomes that way
+		 * (before 1.13, where OptiFine goes by the name); null elsewhere. Asked together with {@link #biome}.
+		 */
+		default String biomeName() {
+			return null;
+		}
 
 		void warn(String message);
 	}
@@ -65,13 +76,25 @@ public final class CustomSky {
 	private static long lastBiomeAt;
 	private static String lastBiomeRaw;
 	private static String lastBiome;
+	private static String lastBiomeNameRaw;
+	private static String lastBiomeName;
+	/** Only the thread that loaded these textures may release them. */
+	private static Host owner;
+	private static volatile Thread ownerThread;
 	private static final float[] TMP = new float[32];
 
 	private CustomSky() {}
 
-	/** Resource packs changed: read the skies again (at the next frame). Safe from any thread. */
+	/** Release on reload or disable. A reload from another thread defers cleanup to the next render frame. */
 	public static void invalidate() {
 		dirty = true;
+		releaseIfOwner();
+	}
+
+	private static void releaseIfOwner() {
+		if (Thread.currentThread() == ownerThread) {
+			release(owner);
+		}
 	}
 
 	/**
@@ -81,6 +104,8 @@ public final class CustomSky {
 	public static boolean idle(int world) {
 		ClientConfig config = ArcticClient.config();
 		if (config != null && !config.customSky) {
+			// Turned off some other way than its switch (which frees at once): nothing stays loaded.
+			releaseIfOwner();
 			return true;
 		}
 		return !dirty && world == lastWorld && lastLayers.length == 0;
@@ -105,6 +130,7 @@ public final class CustomSky {
 	public static SkyLayer[] frame(Host host, int world, long worldTime, float celestial, float rain, float thunder, double y) {
 		ClientConfig config = ArcticClient.config();
 		if (config != null && !config.customSky) {
+			releaseIfOwner();
 			return null;
 		}
 		if (config != null && config.timeLock >= 0) {
@@ -113,7 +139,7 @@ public final class CustomSky {
 		}
 		if (dirty) {
 			dirty = false;
-			release(host);
+			releaseIfOwner();
 		}
 		SkyLayer[] layers;
 		if (world == lastWorld) {
@@ -122,6 +148,8 @@ public final class CustomSky {
 			Integer key = Integer.valueOf(world);
 			layers = WORLDS.get(key);
 			if (layers == null) {
+				owner = host;
+				ownerThread = Thread.currentThread();
 				layers = load(host, world);
 				WORLDS.put(key, layers);
 			}
@@ -141,6 +169,7 @@ public final class CustomSky {
 		boolean snap = lastFrame == 0L || dt > 1f || dt < 0f;
 		lastFrame = now;
 		String biome = null;
+		String biomeName = null;
 		if (lastPlaced) {
 			if (now - lastBiomeAt > BIOME_NANOS || lastBiomeAt == 0L) {
 				lastBiomeAt = now;
@@ -152,8 +181,18 @@ public final class CustomSky {
 					lastBiomeRaw = raw;
 					lastBiome = SkyLayer.biomeKey(raw);
 				}
+				// A bare pack name belongs to Minecraft. Never let a modded id match it by display name.
+				String rawName = raw != null && raw.startsWith("minecraft:") ? host.biomeName() : null;
+				if (rawName == null) {
+					lastBiomeNameRaw = null;
+					lastBiomeName = null;
+				} else if (!rawName.equals(lastBiomeNameRaw)) {
+					lastBiomeNameRaw = rawName;
+					lastBiomeName = SkyLayer.biomeKey(rawName);
+				}
 			}
 			biome = lastBiome;
+			biomeName = lastBiomeName;
 		}
 		int height = (int) Math.floor(y);
 		boolean any = false;
@@ -161,7 +200,7 @@ public final class CustomSky {
 			SkyLayer l = layers[i];
 			float b = 1f;
 			if (l.placed()) {
-				float target = l.matchesPlace(biome, height) ? 1f : 0f;
+				float target = l.matchesPlace(biome, biomeName, height) ? 1f : 0f;
 				l.position = snap || l.position < 0f ? target : SkyMath.approach(l.position, target, dt, l.transition);
 				b = l.position;
 			}
@@ -204,6 +243,8 @@ public final class CustomSky {
 		lastWorld = Integer.MIN_VALUE;
 		lastLayers = NONE;
 		lastBiomeAt = 0L;
+		owner = null;
+		ownerThread = null;
 	}
 
 	/** Every usable layer of a world, in the order of their numbers. Bad files are named in the log and left out. */

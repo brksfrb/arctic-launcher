@@ -113,9 +113,18 @@ public final class CustomSkyGpu {
 			}
 		}
 
+		/** The device's own limit (whichever backend it is), so a picture it can't take isn't even decoded. */
 		@Override
 		public int maxTextureSize() {
-			return 0;
+			try {
+				//#if MC >= 26.2
+				return RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize();
+				//#else
+				return RenderSystem.getDevice().getMaxTextureSize();
+				//#endif
+			} catch (RuntimeException e) {
+				return 0;
+			}
 		}
 
 		@Override
@@ -136,6 +145,13 @@ public final class CustomSkyGpu {
 	};
 
 	private CustomSkyGpu() {}
+
+	//#if DEV_SCENES
+	/** For the self-test: the device's limit as the layers' pictures are checked against. */
+	static int maxTextureSize() {
+		return HOST.maxTextureSize();
+	}
+	//#endif
 
 	private static net.minecraft.client.Camera camera(Minecraft mc) {
 		//#if MC >= 26.2

@@ -4,7 +4,6 @@ package com.arcticlauncher.legacy;
 import com.arcticlauncher.client.sky.CustomSky;
 import com.arcticlauncher.client.sky.SkyBox;
 import com.arcticlauncher.client.sky.SkyLayer;
-import com.arcticlauncher.client.sky.SkyMath;
 import com.mojang.blaze3d.platform.GlStateManager;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -89,18 +88,36 @@ public final class LegacyCustomSky {
 			GlStateManager.deleteTexture(((Integer) texture).intValue());
 		}
 
+		/** The biome's registry id from 1.9 on ("minecraft:ice_flats", a mod's with its namespace); 1.8.9 has only names. */
 		@Override
 		public String biome() {
-			MinecraftClient mc = MinecraftClient.getInstance();
-			Entity camera = mc.getCameraEntity();
-			if (mc.world == null || camera == null) {
+			//#if MC >= 1.9
+			net.minecraft.world.biome.Biome biome = cameraBiome();
+			Identifier id = biome == null ? null : net.minecraft.world.biome.Biome.REGISTRY.getIdentifier(biome);
+			return id == null ? biomeName() : id.toString();
+			//#else
+			return biomeName();
+			//#endif
+		}
+
+		/** The name ("Ice Plains"): what OptiFine compares on these versions, so what their packs list. */
+		@Override
+		public String biomeName() {
+			net.minecraft.world.biome.Biome biome = cameraBiome();
+			if (biome == null) {
 				return null;
 			}
 			//#if MC >= 1.9
-			return mc.world.getBiome(new BlockPos(camera)).getName();
+			return biome.getName();
 			//#else
-			return mc.world.getBiome(new BlockPos(camera)).name;
+			return biome.name;
 			//#endif
+		}
+
+		private net.minecraft.world.biome.Biome cameraBiome() {
+			MinecraftClient mc = MinecraftClient.getInstance();
+			Entity camera = mc.getCameraEntity();
+			return mc.world == null || camera == null ? null : mc.world.getBiome(new BlockPos(camera));
 		}
 
 		@Override
@@ -119,6 +136,13 @@ public final class LegacyCustomSky {
 			return false;
 		}
 	}
+
+	//#if DEV_SCENES
+	/** For the self-test: the far plane by the game's sum, and as the last projection has it. */
+	static String farPlanes() {
+		return "game=" + MinecraftClient.getInstance().options.viewDistance * 32f + " matrix=" + com.arcticlauncher.client.sky.SkyMath.farPlane(PROJECTION);
+	}
+	//#endif
 
 	/** Resource packs changed. */
 	public static void reload() {
@@ -167,11 +191,13 @@ public final class LegacyCustomSky {
 				box = compileBox();
 			}
 			// At a short render distance the sky is drawn no farther than 128 (4 chunks), and the box's corners are
-			// 173 away: they would be cut off, leaving holes when looking at one. Drawn smaller, it fits.
+			// 173 away: they would be cut off, leaving holes when looking at one. Drawn smaller, it fits. The far
+			// plane is the game's own sum (the sky's projection is twice the render distance deep), and no farther
+			// than the projection in use really has it.
 			MATRIX.clear();
 			GL11.glGetFloat(GL11.GL_PROJECTION_MATRIX, MATRIX);
 			MATRIX.get(PROJECTION, 0, 16);
-			float fit = SkyBox.fit(SkyMath.farPlane(PROJECTION));
+			float fit = SkyBox.fit(mc.options.viewDistance * 32f, PROJECTION);
 			if (!inSky) {
 				GlStateManager.disableFog();
 				GlStateManager.depthMask(false);
