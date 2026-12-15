@@ -44,7 +44,7 @@
 [Arctic diagnostics] vanilla crash trace 	Suppressed: java.lang.NoClassDefFoundError: Could not initialize class net.spell_engine.api.render.CustomLayers
 [Arctic diagnostics] vanilla crash trace 		at knot//net.skill_tree_rpgs.client.effect.HolyChargeEffectRenderer.<clinit>(HolyChargeEffectRenderer.java:15)
 [Arctic diagnostics] vanilla crash trace 		at knot//net.skill_tree_rpgs.client.SkillTreeClientMod.registerEffectRenderers(SkillTreeClientMod.java:212)
----- mods ----
+---- full mod list (id version) ----
 iris 1.12.3+mc26.3
 shouldersurfing 5.3.1
 sodium 0.9.4+mc26.3

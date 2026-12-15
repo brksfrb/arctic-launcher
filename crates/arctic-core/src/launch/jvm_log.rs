@@ -29,52 +29,55 @@ fn user_configured(user_args: &[String]) -> bool {
     })
 }
 
-/// The path as `-Xlog` accepts it in `file=`: forward slashes, and `None` when it holds a
-/// character the option syntax would split on (`,` `=` `"`, or a `:` other than a Windows drive
-/// letter), so an odd game folder gets no log rather than a JVM that fails to start.
-/// A Windows path with non-ASCII characters is refused too: java.exe reads its command line in
-/// the system code page, a character outside it turns into `?`, the file cannot be opened, and
-/// an `-Xlog` output that cannot be opened stops the JVM before the game starts.
+/// The path as `-Xlog` accepts it inside `file="..."`: forward slashes, and `None` when it holds a
+/// character the option syntax would still split on (`,` `=` `"`, or a `:` other than a Windows
+/// drive letter), so an odd game folder gets no log rather than a JVM that fails to start.
+/// Non-ASCII characters and spaces are fine in the quoted form.
 fn xlog_path(path: &str) -> Option<String> {
     let path = path.replace('\\', "/");
     let bytes = path.as_bytes();
     let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
     let rest = if drive { &path[2..] } else { &path[..] };
-    if rest.contains([',', '=', '"', ':']) || path.contains('\n') {
-        return None;
-    }
-    if (drive || cfg!(windows)) && !path.is_ascii() {
+    if rest.contains([',', '=', '"', ':']) || path.contains(['\n', '\r']) {
         return None;
     }
     Some(path)
 }
 
 /// Whether the JVM will be able to open `file` as its `-Xlog` output. Java 9+ refuses to start
-/// when it cannot: the file is read-only, something else sits at that path, or (on Windows) a
-/// second game running from the same folder holds it, so the rotation at startup cannot rename it.
+/// when it cannot: something that is not a file sits at that path, the file cannot be written,
+/// or the folder does not accept a new file. (A log it cannot rotate is only a warning.)
+/// Looks only: no existing file is created, renamed, truncated or removed.
 fn xlog_file_usable(file: &Path) -> bool {
-    let existed = file.exists();
-    if std::fs::OpenOptions::new()
-        .append(true)
-        .create(true)
-        .open(file)
-        .is_err()
-    {
-        return false;
+    match std::fs::metadata(file) {
+        // Opening for append changes neither the content nor the name.
+        Ok(meta) => meta.is_file() && std::fs::OpenOptions::new().append(true).open(file).is_ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            file.parent().is_some_and(folder_accepts_new_files)
+        }
+        Err(_) => false,
     }
-    if !existed {
-        // Leave nothing behind for the JVM to rotate.
-        let _ = std::fs::remove_file(file);
-        return true;
+}
+
+/// Whether a new file can be made in `dir`, tried with a file of our own: the name is unique to
+/// this process and moment and it is only ever created new, so nothing that exists is touched.
+fn folder_accepts_new_files(dir: &Path) -> bool {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let own = dir.join(format!(
+        ".arctic-write-check-{}-{nanos}",
+        std::process::id()
+    ));
+    let made = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&own)
+        .is_ok();
+    if made {
+        let _ = std::fs::remove_file(&own);
     }
-    // The JVM renames an existing log when it starts; make sure that is allowed right now.
-    let mut probe = file.as_os_str().to_owned();
-    probe.push(".probe");
-    let probe = std::path::PathBuf::from(probe);
-    if std::fs::rename(file, &probe).is_err() {
-        return false;
-    }
-    std::fs::rename(&probe, file).is_ok()
+    made
 }
 
 /// JVM flags that write a small rotating safepoint/GC log to `logs_dir`. Empty when the Java
@@ -191,8 +194,8 @@ mod tests {
     #[test]
     fn xlog_path_handles_windows_paths() {
         assert_eq!(
-            xlog_path(r"C:\Users\Ann Lee\arctic\logs\jvm-gc.log").as_deref(),
-            Some("C:/Users/Ann Lee/arctic/logs/jvm-gc.log")
+            xlog_path(r"C:\Users\Test User\arctic\logs\jvm-gc.log").as_deref(),
+            Some("C:/Users/Test User/arctic/logs/jvm-gc.log")
         );
         assert_eq!(
             xlog_path("/home/a/logs/x.log").as_deref(),
@@ -204,12 +207,67 @@ mod tests {
     }
 
     #[test]
-    fn xlog_path_refuses_non_ascii_windows_paths() {
-        assert!(xlog_path("C:\\Users\\Çağrı\\arctic\\logs\\jvm-gc.log").is_none());
-        assert!(xlog_path("D:\\Игры\\logs\\jvm-gc.log").is_none());
-        if !cfg!(windows) {
-            assert!(xlog_path("/home/çağrı/logs/jvm-gc.log").is_some());
+    fn xlog_path_keeps_non_ascii_paths() {
+        assert_eq!(
+            xlog_path("C:\\Users\\Üñï Çødé\\arctic\\logs\\jvm-gc.log").as_deref(),
+            Some("C:/Users/Üñï Çødé/arctic/logs/jvm-gc.log")
+        );
+        assert_eq!(
+            xlog_path("D:\\Игры\\目录\\logs\\jvm-gc.log").as_deref(),
+            Some("D:/Игры/目录/logs/jvm-gc.log")
+        );
+        assert_eq!(
+            xlog_path("/home/üñï/logs/jvm-gc.log").as_deref(),
+            Some("/home/üñï/logs/jvm-gc.log")
+        );
+    }
+
+    #[test]
+    fn a_non_ascii_game_folder_still_gets_the_quoted_log_flag() {
+        let tmp = dir();
+        let logs = tmp.path().join("Üñï Çødé 目录").join("logs");
+        let args = flags(Some(21), &logs, &[]);
+        assert_eq!(args.len(), 1, "{args:?}");
+        assert!(
+            args[0].contains("/Üñï Çødé 目录/logs/jvm-gc.log\":time"),
+            "{}",
+            args[0]
+        );
+    }
+
+    /// The real JVM takes the quoted flag for a folder with spaces and non-ASCII letters,
+    /// starts, and writes the log there. Skipped when no `java` (9+) is installed.
+    #[test]
+    fn a_real_jvm_starts_with_the_flag_for_a_non_ascii_folder() {
+        let version = std::process::Command::new("java").arg("-version").output();
+        let Ok(version) = version else { return };
+        let banner = String::from_utf8_lossy(&version.stderr).into_owned();
+        if !version.status.success() || banner.contains("version \"1.") {
+            return;
         }
+        let tmp = dir();
+        // java.exe takes its command line in the system code page, so on Windows the folder
+        // keeps to letters of the usual Western one; elsewhere anything goes.
+        let folder = if cfg!(windows) {
+            "Üñï Çødé"
+        } else {
+            "Üñï Çødé 目录"
+        };
+        let logs = tmp.path().join(folder).join("logs");
+        let args = flags(Some(17), &logs, &[]);
+        assert_eq!(args.len(), 1);
+        let run = std::process::Command::new("java")
+            .args(&args)
+            .arg("-version")
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert!(logs.join(LOG_NAME).is_file());
     }
 
     #[test]
@@ -236,6 +294,61 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, [std::ffi::OsString::from(LOG_NAME)]);
+    }
+
+    /// The check used to move the log to `jvm-gc.log.probe` and back, which replaced whatever
+    /// already had that name. Nothing next to the log may be touched.
+    #[test]
+    fn the_usable_check_never_touches_other_files() {
+        let tmp = dir();
+        let log = tmp.path().join(LOG_NAME);
+        let probe = tmp.path().join(format!("{LOG_NAME}.probe"));
+        std::fs::write(&log, "old run\n").unwrap();
+        std::fs::write(&probe, "somebody's file\n").unwrap();
+        assert_eq!(flags(Some(21), tmp.path(), &[]).len(), 1);
+        assert_eq!(
+            std::fs::read_to_string(&probe).unwrap(),
+            "somebody's file\n"
+        );
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "old run\n");
+    }
+
+    /// With the old move-and-move-back check a folder that stops accepting renames half way
+    /// stranded the log under another name. A folder that cannot be written is only looked at.
+    #[cfg(unix)]
+    #[test]
+    fn a_read_only_folder_gets_no_flags_and_keeps_its_log() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = dir();
+        let logs = tmp.path().join("logs");
+        std::fs::create_dir(&logs).unwrap();
+        let read_only = |on: bool| {
+            let mode = if on { 0o555 } else { 0o755 };
+            std::fs::set_permissions(&logs, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        read_only(true);
+        // root ignores permissions; nothing to check then.
+        if std::fs::write(logs.join("x"), "").is_ok() {
+            read_only(false);
+            return;
+        }
+        // No log yet and none can be made: Java 9+ would not start.
+        assert!(flags(Some(21), &logs, &[]).is_empty());
+        read_only(false);
+        std::fs::write(logs.join(LOG_NAME), "old run\n").unwrap();
+        read_only(true);
+        // An existing writable log is appended to even when it cannot be rotated.
+        assert_eq!(flags(Some(21), &logs, &[]).len(), 1);
+        read_only(false);
+        let names: Vec<_> = std::fs::read_dir(&logs)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, [std::ffi::OsString::from(LOG_NAME)]);
+        assert_eq!(
+            std::fs::read_to_string(logs.join(LOG_NAME)).unwrap(),
+            "old run\n"
+        );
     }
 
     #[test]

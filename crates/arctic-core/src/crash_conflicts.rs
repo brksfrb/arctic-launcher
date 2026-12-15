@@ -1060,7 +1060,7 @@ pub fn diagnose_in(text: &str, mods_dir: &Path) -> Option<Diagnosis> {
     if crate::crash::logged_vanilla_crash_save_failure(text).is_some() {
         return diagnose_exit_in(text, -2, mods_dir);
     }
-    if let Some((native, _)) = crate::crash::native_diagnosis(text) {
+    if let Some((native, _)) = crate::crash::native_or_damaged_diagnosis(text, Some(mods_dir)) {
         return Some(native);
     }
     diagnose_with_mods(text, mods_dir, &scan(mods_dir), None).or_else(|| suspect_in(text, mods_dir))
