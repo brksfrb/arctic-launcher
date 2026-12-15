@@ -5,6 +5,7 @@
 	"compatibilityLevel": "JAVA_${java}",
 	"client": [
 		"ServerTickDiagnosticsMixin",
+		"NoteBlockDisplayMixin",
 <% if (resolver) { %>		"MojangBlocklistMixin",
 <% } else { %>		"LegacyMojangBlocklistMixin",
 <% } %>

@@ -42,6 +42,11 @@ abstract class GameRendererMixin {
 		LegacyHooks.refreshVisibleChunks();
 	}
 
+	@Inject(method = "renderWorld(IFJ)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/render/GameRenderer;renderWeather(F)V"))
+	private void arctic$notes(CallbackInfo ci) {
+		com.arcticlauncher.legacy.LegacyNoteBlocks.draw();
+	}
+
 	/** Motion blur: after the world, before the HUD. */
 	@Inject(method = "render(FJ)V", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/render/WorldRenderer;drawEntityOutlineFramebuffer()V", shift = At.Shift.AFTER))

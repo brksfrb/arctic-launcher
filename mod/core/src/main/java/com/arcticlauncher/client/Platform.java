@@ -295,6 +295,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return null;
 	}
 
+	/** The targeted note block's pitch and instrument, or null. */
+	default String aimedNote() {
+		return null;
+	}
+
 	/** The name of the block or creature under the crosshair (within reach), or null. */
 	default String aimedName() {
 		return null;

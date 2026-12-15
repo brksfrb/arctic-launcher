@@ -441,6 +441,9 @@ final class ModCatalog {
 		out.add(new Mod("portalscreens", Lang.t("mods.portal_screens"), Lang.t("mods.keep_the_inventory_chat_and_menus_open_while"), "portalscreens",
 				Category.GAMEPLAY, "nether portal gui inventory chat menu close screen")
 				.toggle(() -> c.portalScreens, on -> c.portalScreens = on));
+		out.add(new Mod("noteblockdisplay", Lang.t("mods.note_block_display"), Lang.t("mods.note_block_display_help"),
+				"sounds", Category.GAMEPLAY, "note block noteblock music pitch instrument redstone")
+				.toggle(() -> c.noteBlockDisplay, on -> c.noteBlockDisplay = on));
 		out.add(new Mod("tnttimer", Lang.t("mods.tnt_timer"), Lang.t("mods.the_seconds_left_on_a_lit_tnt_floating_above"), "tnt", Category.GAMEPLAY,
 				"tnt explosion fuse countdown timer bomb")
 				.toggle(() -> c.tntTimer, on -> c.tntTimer = on));

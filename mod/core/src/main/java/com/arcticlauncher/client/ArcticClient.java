@@ -261,6 +261,15 @@ public final class ArcticClient {
 			return;
 		}
 		if (platform.inWorld() && !platform.hudHidden()) {
+			if (config.noteBlockDisplay) {
+				String note = platform.aimedNote();
+				if (note != null) {
+					int x = (g.width() - g.textWidth(note)) / 2;
+					int y = g.height() / 2 + 14;
+					g.fill(x - 3, y - 2, g.width() - x + 3, y + 10, 0x90000000);
+					g.text(note, x, y, 0xFFFFFFFF, true);
+				}
+			}
 			if (config.waypointsInWorld) {
 				com.arcticlauncher.client.waypoints.WorldMarkers.render(g, style(), platform, waypoints.here(platform));
 			}
