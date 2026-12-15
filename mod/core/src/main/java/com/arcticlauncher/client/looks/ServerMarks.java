@@ -10,9 +10,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Fingerprints of the server being played on. Two Arctic accounts can use the same in-game name,
- * and on offline-mode servers a player's UUID comes from the name alone, so the Arctic server
- * tells them apart by where each one plays: a check-in carries these, and so does a lookup.
+ * Fingerprints for older viewers and non-offline lookups. Signed-in clients use mutual
+ * tab-list reports for offline UUIDs, even if the server marks happen to match.
  * Only hashes leave the game (never the address), whatever the "show friends my server" choice;
  * they are kept while the player is in the world and shown to no one.
  *

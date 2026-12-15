@@ -21,8 +21,13 @@ class BadgeLooksTest {
 	private static final UUID B = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
 	private static Platform platform() {
+		return platform(false);
+	}
+
+	private static Platform platform(boolean inWorld) {
 		return (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(), new Class<?>[] {Platform.class}, (p, m, a) -> {
 			if (m.getName().equals("playerId") || m.getName().equals("worldPlayerId")) return A;
+			if (m.getName().equals("inWorld")) return inWorld;
 			if (m.getReturnType() == boolean.class) return false;
 			if (m.getReturnType() == int.class) return 0;
 			return null;
@@ -186,6 +191,54 @@ class BadgeLooksTest {
 			assertNull(looks.lookFor(B));
 			assertNull(cosmetics.playingFor(B));
 		} finally { close(looks); }
+	}
+
+	@Test
+	void heartbeatUsesListedProfilesAndLookupUsesTheSameSession() throws Exception {
+		UUID wearer = UUID.fromString("00000000-0000-3000-0000-000000000002");
+		HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+		java.util.List<String> tabs = java.util.Collections.synchronizedList(new java.util.ArrayList<String>());
+		AtomicReference<String> auth = new AtomicReference<>();
+		server.createContext("/v1/online", ex -> {
+			try (java.util.Scanner scanner = new java.util.Scanner(ex.getRequestBody(), "UTF-8")) {
+				JsonObject body = new JsonParser().parse(scanner.nextLine()).getAsJsonObject();
+				tabs.add(body.get("tab").getAsString());
+			}
+			ex.sendResponseHeaders(204, -1);
+			ex.close();
+		});
+		server.createContext("/v1/players", ex -> {
+			auth.set(ex.getRequestHeaders().getFirst("Authorization"));
+			byte[] bytes = ("{\"" + Looks.compact(wearer) + "\":{\"arctic\":true}}").getBytes(StandardCharsets.UTF_8);
+			ex.sendResponseHeaders(200, bytes.length);
+			ex.getResponseBody().write(bytes);
+			ex.close();
+		});
+		server.start();
+		ClientConfig config = new ClientConfig();
+		config.showCosmetics = false;
+		Looks looks = new Looks(platform(true), config, "http://127.0.0.1:" + server.getAddress().getPort(), "fixture");
+		try {
+			java.lang.reflect.Method poll = Looks.class.getDeclaredMethod("checkIn");
+			poll.setAccessible(true);
+			looks.expect(java.util.Collections.singletonList(wearer));
+			looks.expectSlow(java.util.Arrays.asList(wearer, B));
+			lookUp(looks);
+			assertFalse(looks.peekArctic(wearer), "no previous-world answers before our heartbeat");
+			poll.invoke(looks);
+			lookUp(looks);
+			assertEquals("Bearer fixture", auth.get());
+			assertTrue(looks.peekArctic(wearer));
+			looks.expect(java.util.Arrays.asList(A, wearer));
+			poll.invoke(looks);
+			assertEquals(java.util.Collections.singletonList(TabList.encode(A, java.util.Collections.singletonList(wearer))), tabs);
+			looks.expect(java.util.Collections.singletonList(B));
+			poll.invoke(looks);
+			assertEquals(2, tabs.size());
+			assertEquals(TabList.encode(A, java.util.Collections.singletonList(B)), tabs.get(1));
+			looks.leftWorld();
+			assertFalse(looks.peekArctic(wearer));
+		} finally { close(looks); server.stop(0); }
 	}
 
 	@Test

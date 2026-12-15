@@ -490,6 +490,7 @@ public final class ArcticClient {
 		if (!platform.inWorld()) {
 			com.arcticlauncher.client.feature.TabBadge.reset();
 			knownBuffer.clear();
+			if (looks != null) looks.leftWorld();
 		}
 		if (platform.inWorld()) {
 			// Looks of everyone on the server are fetched when the player list arrives, not when a name is first drawn.

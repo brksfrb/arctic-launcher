@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -35,9 +36,9 @@ public final class Looks {
 	/**
 	 * Someone not on Arctic is asked about again this soon: a player who just joined checks in
 	 * a few seconds after you first see them, and the first answer would otherwise hide their
-	 * snowflake for the whole {@link #TTL_MS}.
+	 * snowflake for the whole {@link #TTL_MS}. Offline matches can also change as players leave.
 	 */
-	private static final long NOT_ARCTIC_TTL_MS = TimeUnit.SECONDS.toMillis(20);
+	private static final long PRESENCE_TTL_MS = TimeUnit.SECONDS.toMillis(20);
 	/** Your own look, changed in the launcher, shows in the game this soon. */
 	private static final long OWN_TTL_MS = TimeUnit.SECONDS.toMillis(15);
 	/** While the Looks menu is open, sooner. */
@@ -147,6 +148,10 @@ public final class Looks {
 	private volatile long lastCheckIn;
 	/** The in-world UUID last reported (compact), or null when not in a world. */
 	private volatile String playingAs;
+	/** Game-thread snapshot. The check-in worker never iterates live Minecraft collections. */
+	private volatile Set<UUID> listed;
+	private volatile String reportedTab;
+	private volatile int worldGeneration;
 	private volatile boolean busy;
 	private volatile String status = "";
 	private volatile List<Preset> presets = Collections.emptyList();
@@ -216,32 +221,48 @@ public final class Looks {
 	}
 
 	/**
-	 * While in a world, tell the server every minute which UUID this player
-	 * has there (so others see the snowflake next to exactly that player),
-	 * and say so right away when leaving it.
+	 * Check in every minute, or on the next ten-second poll if the UUID
+	 * or reported tab set changed. Leaving sends a sign-off instead.
 	 */
 	private void checkIn() {
 		if (token == null) {
 			adoptLauncherToken();
 		}
-		if (token == null) {
+		int generation = worldGeneration;
+		String session = token;
+		if (session == null) {
 			checkInResult = Lang.t("looks.not_signed_in_the_game_was_started_without");
 			return;
 		}
 		UUID inWorld = platform.inWorld() ? platform.worldPlayerId() : null;
 		String as = inWorld == null ? null : compact(inWorld);
 		long now = System.currentTimeMillis();
-		boolean changed = as == null ? playingAs != null : !as.equals(playingAs);
+		Set<UUID> snapshot = listed;
+		String tab = inWorld == null ? null : TabList.encode(inWorld,
+				snapshot == null ? Collections.<UUID>emptySet() : snapshot);
+		boolean joined = as != null && (reportedTab == null || !as.equals(playingAs));
+		boolean changed = as == null ? playingAs != null : joined || !tab.equals(reportedTab);
 		if (!changed && (as == null || now - lastCheckIn < CHECK_IN_MS)) {
 			return;
 		}
 		lastCheckIn = now;
 		try {
-			sendCheckIn(as);
-			playingAs = as;
+			sendCheckIn(as, tab, session);
+			synchronized (this) {
+				if (!session.equals(token)) return;
+				playingAs = as;
+				if (generation != worldGeneration) return;
+				reportedTab = tab;
+			}
 			checkInAt = now;
 			checkInResult = as == null ? Lang.t("looks.signed_off_not_in_a_world") : "ok, as " + as; // i18n-ignore: diagnostics, read by support
-			if (inWorld != null && changed) {
+			if (joined) {
+				// The first lookup can beat our heartbeat. Retry offline rows now that the server knows us.
+				if (snapshot != null) {
+					for (UUID id : snapshot) {
+						if (id != null && id.version() == 3) want(id);
+					}
+				}
 				// Show our own snowflake without waiting for the cache.
 				players.remove(inWorld);
 				want(inWorld);
@@ -326,15 +347,15 @@ public final class Looks {
 	private volatile String marksFor;
 	private volatile List<String> marks = Collections.emptyList();
 
-	private void sendCheckIn(String as) throws java.io.IOException {
+	private void sendCheckIn(String as, String tab, String session) throws java.io.IOException {
 		JsonObject body = new JsonObject();
 		body.addProperty("as", as);
+		if (tab != null) body.addProperty("tab", tab);
 		String server = as != null && shareServer ? platform.server() : null;
 		if (server != null && !"Singleplayer".equals(server)) {
 			body.addProperty("server", server);
 		}
-		// Hashes of where this is, sent whatever the sharing choice: they only tell apart players
-		// from different Arctic accounts who use the same name (see ServerMarks).
+		// Keep address marks for older viewers and non-offline lookups.
 		List<String> marks = as == null ? Collections.<String>emptyList() : serverMarks();
 		if (!marks.isEmpty()) {
 			com.google.gson.JsonArray at = new com.google.gson.JsonArray();
@@ -343,7 +364,7 @@ public final class Looks {
 			}
 			body.add("at", at);
 		}
-		Http.send("POST", baseUrl + "/v1/online", token, body.toString());
+		Http.send("POST", baseUrl + "/v1/online", session, body.toString());
 	}
 
 	/** The game is closing while in a world: sign off, briefly (never hold up quitting). */
@@ -355,7 +376,7 @@ public final class Looks {
 			@Override
 			public void run() {
 				try {
-					sendCheckIn(null);
+					sendCheckIn(null, null, token);
 				} catch (Exception e) {
 					// Best effort: the check-in expires on its own.
 				}
@@ -472,11 +493,31 @@ public final class Looks {
 		}
 	}
 
-	/** Everyone in the player list has a look coming before they are drawn (called every tick). */
-	public void expect(java.util.Collection<UUID> players) {
+	/** Drop offline names on disconnect, even if we rejoin as the same UUID before the next poll. */
+	public synchronized void leftWorld() {
+		if (listed == null && reportedTab == null) return;
+		worldGeneration++;
+		listed = null;
+		reportedTab = null;
+		players.keySet().removeIf(id -> id.version() == 3);
+	}
+
+	/** Only listed profiles count for presence. Hidden profiles in expectSlow are lookup hints only. */
+	public synchronized void expect(java.util.Collection<UUID> players) {
+		Set<UUID> previous = listed;
+		Set<UUID> current = new HashSet<UUID>(players);
+		listed = current;
+		if (previous != null) {
+			for (UUID id : previous) {
+				if (id != null && id.version() == 3 && !current.contains(id) && !isMe(id)) {
+					this.players.remove(id);
+				}
+			}
+		}
 		for (UUID player : players) {
+			if (player == null) continue;
 			Look look = this.players.get(player);
-			if (look == null && player != null) {
+			if (look == null) {
 				want(player);
 			}
 		}
@@ -501,7 +542,7 @@ public final class Looks {
 		Look look = players.get(player);
 		boolean mine = isMe(player);
 		long now = System.currentTimeMillis();
-		long ttl = !mine ? othersTtl(look) : now < menuOpenUntil ? OWN_TTL_OPEN_MS : OWN_TTL_MS;
+		long ttl = !mine ? othersTtl(player, look) : now < menuOpenUntil ? OWN_TTL_OPEN_MS : OWN_TTL_MS;
 		if (look == null) {
 			want(player);
 		} else if (now - look.fetched > ttl) {
@@ -562,7 +603,7 @@ public final class Looks {
 		Look look = players.get(player);
 		if (look == null) {
 			want(player);
-		} else if (System.currentTimeMillis() - look.fetched > othersTtl(look)) {
+		} else if (System.currentTimeMillis() - look.fetched > othersTtl(player, look)) {
 			refresh(player);
 		}
 		return look != null && look.arctic;
@@ -618,15 +659,18 @@ public final class Looks {
 		}
 	}
 
-	private static long othersTtl(Look look) {
-		return look != null && look.arctic ? TTL_MS : NOT_ARCTIC_TTL_MS;
+	private static long othersTtl(UUID player, Look look) {
+		return look != null && look.arctic && player.version() != 3 ? TTL_MS : PRESENCE_TTL_MS;
 	}
 
 	/**
 	 * Another account's Arctic session (after an in-game account switch);
 	 * null means none, so looks can't be changed until relaunching.
 	 */
-	public void useSession(String newToken) {
+	public synchronized void useSession(String newToken) {
+		worldGeneration++;
+		reportedTab = null;
+		listed = null;
 		waitingForLauncher = false;
 		token = Looks.isToken(newToken) ? newToken : null;
 		playingAs = null;
@@ -1133,7 +1177,7 @@ public final class Looks {
 		}
 	}
 
-	/** {@code &at=…} for a lookup: this server's marks, so the right one of two same-named players comes back. */
+	/** Keep the existing address hints for non-offline UUIDs in the batch. */
 	private String whereParam() {
 		List<String> here = serverMarks();
 		if (here.isEmpty()) {
@@ -1161,24 +1205,38 @@ public final class Looks {
 		}
 		long now = System.currentTimeMillis();
 		try {
-			JsonElement reply = GSON.fromJson(Http.getText(baseUrl + "/v1/players?uuids=" + ids + whereParam(), null), JsonElement.class);
+			int generation = worldGeneration;
+			String session = token;
+			String tab = reportedTab;
+			JsonElement reply = GSON.fromJson(Http.getText(baseUrl + "/v1/players?uuids=" + ids + whereParam(), session), JsonElement.class);
 			JsonObject found = reply != null && reply.isJsonObject() ? reply.getAsJsonObject() : null;
 			if (found == null) {
 				throw new java.io.IOException("not a player list");
 			}
 			UUID me = ownId();
 			for (UUID player : batch) {
-				Look look = keepArctic(player, parseLook(found.get(compact(player)), now), now);
-				if (player.equals(me)) {
-					synchronized (saveLock) {
-						serverLook = look;
-						if (!unsaved()) {
-							players.put(player, look);
-						}
+				// Never reuse anonymous or pre-check-in results for offline names.
+				boolean offline = player.version() == 3;
+				JsonElement entry = offline && (session == null || tab == null) ? null : found.get(compact(player));
+				Look look = parseLook(entry, now);
+				synchronized (this) {
+					if (generation != worldGeneration) continue;
+					Set<UUID> current = listed;
+					if (offline && look.arctic && (current == null || !current.contains(player)) && !isMe(player)) {
+						look = parseLook(null, now);
 					}
-					// (While a change is unsaved, what was just picked stays on you until its save has an answer.)
-				} else {
-					players.put(player, look);
+					look = keepArctic(player, look, now);
+					if (player.equals(me)) {
+						synchronized (saveLock) {
+							serverLook = look;
+							if (!unsaved()) {
+								players.put(player, look);
+							}
+						}
+						// (While a change is unsaved, what was just picked stays on you until its save has an answer.)
+					} else {
+						players.put(player, look);
+					}
 				}
 				if (look.arctic && !look.cosmetics.isEmpty() && config.showCosmetics) {
 					cosmetics.preload(look.cosmetics);
@@ -1202,6 +1260,8 @@ public final class Looks {
 
 	/** {@code fresh}, unless it calls a player not on Arctic whom the server called on Arctic a moment ago. */
 	private Look keepArctic(UUID player, Look fresh, long now) {
+		// A missing offline look can mean a different wearer or a lost mutual match.
+		if (player.version() == 3) return fresh;
 		if (fresh.arctic) {
 			arcticSeen.put(player, now);
 			return fresh;
