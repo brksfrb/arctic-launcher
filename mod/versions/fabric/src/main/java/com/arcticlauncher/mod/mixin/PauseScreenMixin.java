@@ -59,7 +59,7 @@ abstract class PauseScreenMixin extends Screen {
 		if (showPauseMenu) {
 		//#endif
 			Button button = ArcticButton.create();
-			button.visible = false;
+			com.arcticlauncher.mod.Compat.visible(button, false);
 			addRenderableWidget(button);
 		}
 	}

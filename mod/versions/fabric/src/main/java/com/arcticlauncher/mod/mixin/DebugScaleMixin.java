@@ -26,7 +26,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * Debug Screen text size: each column of the F3 screen is drawn inside a scale, the left one grown from its top-left
  * corner and the right one from its top-right, so both stay in their corners.
  */
+//#if MC >= 26.4
+@Mixin(net.minecraft.client.gui.components.debug.DebugGroupContents.class)
+//#else
 @Mixin(DebugScreenOverlay.class)
+//#endif
 abstract class DebugScaleMixin {
 	/** Whether the column being drawn was scaled (so it is put back). */
 	private static boolean arctic$scaled;
@@ -39,7 +43,30 @@ abstract class DebugScaleMixin {
 		return left ? 0f : Minecraft.getInstance().getWindow().getGuiScaledWidth() * (1f - factor);
 	}
 
-	//#if MC >= 1.21.9
+	//#if MC >= 26.4
+	@Inject(method = "extract", at = @At("HEAD"))
+	private void arctic$start(GuiGraphicsExtractor g, int top, net.minecraft.client.gui.Font font,
+			net.minecraft.client.gui.components.debug.DebugColumn.Side side, int width,
+			org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<net.minecraft.client.renderer.Rect2i> ci) {
+		float factor = arctic$factor();
+		if (factor != 1f) {
+			arctic$scaled = true;
+			g.pose().pushMatrix();
+			if (side == net.minecraft.client.gui.components.debug.DebugColumn.Side.RIGHT) g.pose().translate(width * (1f - factor), 0f);
+			g.pose().scale(factor);
+		}
+	}
+
+	@Inject(method = "extract", at = @At("RETURN"))
+	private void arctic$end(GuiGraphicsExtractor g, int top, net.minecraft.client.gui.Font font,
+			net.minecraft.client.gui.components.debug.DebugColumn.Side side, int width,
+			org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable<net.minecraft.client.renderer.Rect2i> ci) {
+		if (arctic$scaled) {
+			arctic$scaled = false;
+			g.pose().popMatrix();
+		}
+	}
+	//#elif MC >= 1.21.9
 	@Inject(method = "extractLines", at = @At("HEAD"), require = 0)
 	//#if MC >= 26.3
 	private void arctic$start(GuiGraphicsExtractor g, List<String> lines, boolean left, int top, CallbackInfo ci) {

@@ -233,7 +233,7 @@ mod tests {
     fn plain_vanilla_never_uses_fabric_whatever_its_flags() {
         let dir = tempfile::tempdir().unwrap();
         let dirs = DataDirs::new(dir.path());
-        for game in ["1.8.9", "1.21.11", "26.3"] {
+        for game in ["1.8.9", "1.21.11", "26.3", "26.4"] {
             // Not normalized on purpose: a stale in-memory instance.
             let mut old = Instance::arctic_default();
             old.builtin = false;

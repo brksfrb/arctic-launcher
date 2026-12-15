@@ -2,7 +2,7 @@ name: CI
 
 # Fmt, clippy and the Rust tests run on every push. The mod matrix checks every Minecraft version
 # only on main, in the merge queue, by hand, and for a pull request that is not a draft and has the
-# label "ready". Other pull requests check 1.8.9, 26.2 and the targets of the project folders they
+# label "ready". Other pull requests check 1.8.9, 26.4 and the targets of the project folders they
 # changed (.github/scripts/pick-mod-targets.sh). Put "ready" on when the PR is done.
 
 on:

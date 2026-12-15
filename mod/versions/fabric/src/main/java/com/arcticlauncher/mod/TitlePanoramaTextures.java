@@ -196,12 +196,21 @@ public final class TitlePanoramaTextures implements TitlePanorama.Textures {
 		}
 		releaseOld();
 		Identifier id = Compat.id(ArcticMod.ID, TitlePanorama.texturePath(generation, -1));
+		//#if MC >= 26.4
+		var manager = Minecraft.getInstance().getTextureManager();
+		try {
+			manager.registerProvider(id, new Cube(folder, image));
+			manager.getTexture(id); // Consume the decoded image now, before a resource reload.
+		} catch (RuntimeException e) {
+			manager.release(id);
+		//#else
 		Cube cube = new Cube(id, folder);
 		try {
 			cube.apply(Cube.contents(image));
 			Minecraft.getInstance().getTextureManager().register(id, cube);
 		} catch (RuntimeException e) {
 			cube.close();
+		//#endif
 			failed = generation;
 			ArcticMod.LOG.warn("title panorama: {}", e.toString());
 			return;
@@ -211,6 +220,24 @@ public final class TitlePanoramaTextures implements TitlePanorama.Textures {
 	}
 
 	/** The cube texture: on a resource reload it reads the faces from the source again. */
+	//#if MC >= 26.4
+	static final class Cube extends net.minecraft.client.renderer.texture.CubemapTextureProvider {
+		private final File folder;
+		private NativeImage first;
+
+		Cube(File folder, NativeImage first) {
+			this.folder = folder;
+			this.first = first;
+		}
+
+		@Override
+		public net.minecraft.client.renderer.texture.TextureContents prepareState(
+				net.minecraft.server.packs.resources.ResourceManager resources, Identifier id) throws IOException {
+			NativeImage image = first;
+			first = null;
+			return contents(image != null ? image : stack(folder));
+		}
+	//#else
 	static final class Cube extends net.minecraft.client.renderer.texture.CubeMapTexture {
 		private final File folder;
 
@@ -224,6 +251,7 @@ public final class TitlePanoramaTextures implements TitlePanorama.Textures {
 				throws IOException {
 			return contents(stack(folder));
 		}
+	//#endif
 
 		/** Vanilla's cube map metadata: blurred (linear), not clamped. */
 		static net.minecraft.client.renderer.texture.TextureContents contents(NativeImage image) {

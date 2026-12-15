@@ -49,7 +49,11 @@ abstract class TitleScreenMixin extends Screen {
 
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
 	//#if MC >= 1.20
+	//#if MC >= 26.4
+	private void arctic$branding(GuiGraphicsExtractor g, CallbackInfo ci) {
+	//#else
 	private void arctic$branding(GuiGraphicsExtractor g, int mx, int my, float delta, CallbackInfo ci) {
+	//#endif
 		GfxImpl gfx = new GfxImpl(g);
 	//#elif MC >= 1.16
 	private void arctic$branding(com.mojang.blaze3d.vertex.PoseStack pose, int mx, int my, float delta, CallbackInfo ci) {

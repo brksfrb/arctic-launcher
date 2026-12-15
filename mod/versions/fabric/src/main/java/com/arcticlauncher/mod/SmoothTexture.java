@@ -14,6 +14,9 @@ import net.minecraft.client.renderer.texture.DynamicTexture;
 /** A dynamic texture that keeps linear filtering when the render state binds it. */
 final class SmoothTexture extends DynamicTexture {
 	SmoothTexture(String name, NativeImage image) {
+		//#if MC >= 26.4
+		super(() -> name, image, true);
+		//#else
 		//#if MC >= 1.21.5
 		super(() -> name, image);
 		//#else
@@ -23,6 +26,7 @@ final class SmoothTexture extends DynamicTexture {
 		this.sampler = RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR);
 		//#else
 		setFilter(true, false);
+		//#endif
 		//#endif
 	}
 

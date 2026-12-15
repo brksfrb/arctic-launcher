@@ -95,7 +95,11 @@ final class RoundedPanel implements GuiElementRenderState {
 			return false;
 		}
 		AbstractTexture texture = Minecraft.getInstance().getTextureManager().getTexture(texture(r));
+		//#if MC >= 26.4
+		TextureSetup setup = TextureSetup.singleTexture(texture.textureView(), texture.sampler());
+		//#else
 		TextureSetup setup = TextureSetup.singleTexture(texture.getTextureView(), texture.getSampler());
+		//#endif
 		RoundedPanel panel = new RoundedPanel(setup, new Matrix3x2f(g.pose()), x0, y0, x1, y1, r, color, scissor);
 		((com.arcticlauncher.mod.mixin.GuiGraphicsStateAccess) g).arctic$guiRenderState().addGuiElement(panel);
 		return true;
@@ -160,7 +164,7 @@ final class RoundedPanel implements GuiElementRenderState {
 		if (id == null) {
 			id = Compat.id(ArcticMod.ID, "dyn/panel_" + r);
 			DynamicTexture texture = Compat.texture(Lang.t("platform.arctic_rounded_panel"), image(r));
-			Minecraft.getInstance().getTextureManager().register(id, texture);
+			Compat.registerTexture(id, texture);
 			TEXTURES.put(r, id);
 		}
 		return id;

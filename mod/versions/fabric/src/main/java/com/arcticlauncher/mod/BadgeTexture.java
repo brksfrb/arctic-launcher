@@ -217,8 +217,7 @@ public final class BadgeTexture {
 		}
 		Identifier id = Compat.id(ArcticMod.ID, "dyn/badge_" + slot + "_" + resolution + "_" + (++uploadSeq));
 		DynamicTexture texture = Compat.smoothTexture(Lang.t("platform.arctic_badge"), image);
-		TextureManager textures = Minecraft.getInstance().getTextureManager();
-		textures.register(id, texture);
+		Compat.registerTexture(id, texture);
 		//#if MC >= 1.21.11
 		LINEAR_GUI_VIEWS.add(texture.getTextureView());
 		//#endif
@@ -360,6 +359,9 @@ public final class BadgeTexture {
 		//#endif
 		if (id != null) {
 			Minecraft.getInstance().getTextureManager().release(id);
+			//#if MC >= 26.4
+			ClientTexture.release(id);
+			//#endif
 			return;
 		}
 		Compat.closeQuietly(texture);
@@ -417,7 +419,7 @@ public final class BadgeTexture {
 		}
 		Identifier id = Compat.id(ArcticMod.ID, "dyn/badge_master_" + style + "_" + role);
 		DynamicTexture texture = Compat.smoothTexture(Lang.t("platform.arctic_badge"), image);
-		Minecraft.getInstance().getTextureManager().register(id, texture);
+		Compat.registerTexture(id, texture);
 		//#if MC >= 1.21.11
 		LINEAR_GUI_VIEWS.add(texture.getTextureView());
 		//#endif

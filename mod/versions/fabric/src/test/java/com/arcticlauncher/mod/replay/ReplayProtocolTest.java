@@ -68,7 +68,11 @@ class ReplayProtocolTest {
 
 		Session() {
 			ClientLoginPacketListener login = (ClientLoginPacketListener) listener(ConnectionProtocol.LOGIN, ClientLoginPacketListener.class);
-			//#if MC >= 1.20.5
+			//#if MC >= 26.4
+			connection.initiateServerboundPlayConnection(new net.minecraft.network.ServerConnectionDetails(
+					"replay.arctic", 25565, net.minecraft.network.QueryProperties.EMPTY),
+					LoginProtocols.SERVERBOUND, LoginProtocols.CLIENTBOUND, login, false);
+			//#elif MC >= 1.20.5
 			connection.initiateServerboundPlayConnection("replay.arctic", 25565, LoginProtocols.SERVERBOUND, LoginProtocols.CLIENTBOUND, login, false);
 			//#else
 			connection.initiateServerboundPlayConnection("replay.arctic", 25565, login);
@@ -199,7 +203,9 @@ class ReplayProtocolTest {
 			if (i == 0) cycle.addAll(configPackets);
 		}
 		GameProfile profile = new GameProfile(new UUID(0, 1), "Replay");
-		//#if MC >= 26.2
+		//#if MC >= 26.4
+		Packet<?> login = new net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket(profile, new UUID(0, 2), (byte) 0);
+		//#elif MC >= 26.2
 		Packet<?> login = new net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket(profile, new UUID(0, 2));
 		//#elif MC >= 1.21.2
 		Packet<?> login = new net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket(profile);

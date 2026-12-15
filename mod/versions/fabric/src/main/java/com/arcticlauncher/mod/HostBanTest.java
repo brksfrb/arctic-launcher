@@ -40,7 +40,14 @@ final class HostBanTest {
 			PlayerList players = server.getPlayerList();
 			ServerPlayer host = players.getPlayers().get(0);
 			CommandSourceStack source = host.createCommandSourceStack();
+			//#if MC >= 26.4
+			// 26.4 discards the dispatcher after building its parse and suggestion trees.
+			CommandDispatcher<CommandSourceStack> commands = new CommandDispatcher<>();
+			net.minecraft.commands.Commands.registerVanillaCommands(commands, net.minecraft.commands.Commands.CommandSelection.INTEGRATED,
+					net.minecraft.commands.CommandBuildContext.simple(server.getWorldData().enabledFeatures()));
+			//#else
 			CommandDispatcher<CommandSourceStack> commands = server.getCommands().getDispatcher();
+			//#endif
 			NameAndId guest = NameAndId.createOffline("ArcticBanProbe");
 			NameAndId other = NameAndId.createOffline("OtherBanProbe");
 			InetSocketAddress tunnel = new InetSocketAddress("127.0.0.8", 45501);

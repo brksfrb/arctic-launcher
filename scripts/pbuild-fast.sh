@@ -2,8 +2,8 @@
 # Proposal: the operator's personal Windows test build, faster.
 #   scripts/pbuild-fast.sh BRANCH NAME        -> /home/claude/out/NAME-personal.exe
 # Differences from the old script:
-#  - the mod pack builds only $PACK_VERSIONS (default "1.8.9 26.2"); every other version is copied
-#    from origin/main's pack, so the exe still runs them all (PACK_VERSIONS="1.8.9 1.21.11 26.2")
+#  - the mod pack builds only $PACK_VERSIONS (default "1.8.9 26.4"); every other version is copied
+#    from origin/main's pack, so the exe still runs them all (PACK_VERSIONS="1.8.9 1.21.11 26.4")
 #  - ONE persistent cargo target dir, so Rust builds are incremental (kept after the run). It is reused
 #    by every branch, and --locked keeps Cargo.lock honest.
 #  - The whole build (build.py through the exe copy) holds one flock, so two never share the target dir
@@ -12,7 +12,7 @@
 #    with --no-daemon, so no daemon is left behind and other sessions' daemons are never touched.
 set -euo pipefail
 B=$1; N=$2
-PACK_VERSIONS=${PACK_VERSIONS:-1.8.9 26.2}
+PACK_VERSIONS=${PACK_VERSIONS:-1.8.9 26.4}
 for v in $PACK_VERSIONS; do
   [[ $v =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || { echo "bad PACK_VERSIONS name: $v" >&2; exit 2; }
 done

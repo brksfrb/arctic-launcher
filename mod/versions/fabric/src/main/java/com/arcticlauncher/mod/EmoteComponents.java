@@ -25,7 +25,11 @@ public final class EmoteComponents {
 		StringBuilder chars = new StringBuilder();
 		List<Style> styles = new ArrayList<>();
 		//#if MC >= 1.16
+		//#if MC >= 26.4
+		message.visitWithoutResult((style, text) -> {
+		//#else
 		message.visit((style, text) -> {
+		//#endif
 			net.minecraft.util.StringDecomposer.iterateFormatted(text, style, (index, resolved, cp) -> {
 				chars.appendCodePoint(cp);
 				for (int i = 0; i < Character.charCount(cp); i++) styles.add(resolved);

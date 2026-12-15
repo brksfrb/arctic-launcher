@@ -102,7 +102,7 @@ There are **53 HUD widgets**, all part of the 129. 1.8.9 has no Cooldowns widget
 
 One switch, on by default, adds optimization mods from Modrinth for that Minecraft version: ModernFix, Sodium, Lithium, FerriteCore, ImmediatelyFast, EntityCulling, Particle Core and BadOptimizations. It applies to Vanilla (which runs on Fabric underneath) and to Fabric and Quilt instances, and it skips a mod you already have, or one that does the same job. A mod with no build for that version is skipped.
 
-The same switch installs **Polarium** where the launcher has a build: 1.8.9 on Fabric, and 26.1.2, 26.2 and 26.3. Polarium draws entities on the GPU and spreads their work across CPU cores, for servers with a lot of players. Forge 1.8.9 gets EntityCulling instead (Patcher and OneConfig are no longer installed; copies an older launcher put there are removed at launch, ones you added yourself stay). Wavey Capes is a separate optional mod, not part of this set.
+The same switch installs **Polarium** where the launcher has a build: 1.8.9 on Fabric, and 26.1.2, 26.2 and 26.3. On 26.4 the switch installs Polarium only if the launcher includes its matching 26.4 jar. Polarium draws entities on the GPU and spreads their work across CPU cores, for servers with a lot of players. Forge 1.8.9 gets EntityCulling instead (Patcher and OneConfig are no longer installed; copies an older launcher put there are removed at launch, ones you added yourself stay). Wavey Capes is a separate optional mod, not part of this set.
 
 ### Social
 
@@ -188,7 +188,7 @@ arctic launch                          # latest release, active account
 arctic launch 1.20.1 --account Alex --memory 6G
 arctic launch latest --wait
 arctic install 1.21.4                  # download only
-arctic instances create "Fabric" --version 26.3 --loader fabric
+arctic instances create "Fabric" --version 26.4 --loader fabric
 arctic mods install sodium --instance fabric
 arctic launch --instance fabric
 arctic profiles create "Speedruns" --switch

@@ -43,7 +43,10 @@ public final class Compat {
 		return id == null ? null : id.getPath();
 	}
 	/** GuiGraphics.blitSprite(pipeline, sprite, x, y, w, h, color). */
-	//#if MC >= 26.3
+	//#if MC >= 26.4
+	public static final String BLIT_SPRITE_TINTED = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIIII)V";
+	public static final String BLIT_SPRITE = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lnet/minecraft/client/gui/GuiPipeline;Lnet/minecraft/resources/Identifier;IIII)V";
+	//#elif MC >= 26.3
 	public static final String BLIT_SPRITE_TINTED = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIIII)V";
 	public static final String BLIT_SPRITE = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V";
 	//#elif MC >= 1.21.6
@@ -63,6 +66,22 @@ public final class Compat {
 	public static final boolean FEATURES = true;
 
 	private Compat() {}
+
+	public static boolean visible(net.minecraft.client.gui.components.AbstractWidget widget) {
+		//#if MC >= 26.4
+		return widget.isVisible();
+		//#else
+		return widget.visible;
+		//#endif
+	}
+
+	public static void visible(net.minecraft.client.gui.components.AbstractWidget widget, boolean visible) {
+		//#if MC >= 26.4
+		widget.setVisible(visible);
+		//#else
+		widget.visible = visible;
+		//#endif
+	}
 
 	/** Plain text (Component.literal from 1.19; TextComponent before). */
 	public static net.minecraft.network.chat.MutableComponent literal(String text) {
@@ -222,6 +241,14 @@ public final class Compat {
 		//#endif
 	}
 
+	static void registerTexture(net.minecraft.resources.Identifier id, DynamicTexture texture) {
+		//#if MC >= 26.4
+		texture.register(mc().getTextureManager(), id);
+		//#else
+		mc().getTextureManager().register(id, texture);
+		//#endif
+	}
+
 	/** Like {@link #texture}, but filtered linearly: for a picture that is drawn turned. */
 	public static DynamicTexture smoothTexture(String name, NativeImage image) {
 		return new SmoothTexture(name, image);
@@ -298,10 +325,14 @@ public final class Compat {
 	public static double[] guiMouse() {
 		Minecraft mc = mc();
 		com.mojang.blaze3d.platform.Window w = mc.getWindow();
+		//#if MC >= 26.4
+		return new double[] {mc.mouseHandler.getScaledXPos(w), mc.mouseHandler.getScaledYPos(w)};
+		//#else
 		return new double[] {
 				mc.mouseHandler.xpos() * w.getGuiScaledWidth() / Math.max(1, w.getScreenWidth()),
 				mc.mouseHandler.ypos() * w.getGuiScaledHeight() / Math.max(1, w.getScreenHeight()),
 		};
+		//#endif
 	}
 
 	/** Mouse buttons held right now (kept by MouseHandlerMixin; some versions can't be asked). */

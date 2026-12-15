@@ -25,7 +25,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class ScreenMixin {
 	@Inject(method = "extractRenderState", at = @At("HEAD"))
 	//#if MC >= 1.20
+	//#if MC >= 26.4
+	private void arctic$layout(GuiGraphicsExtractor g, CallbackInfo ci) {
+	//#else
 	private void arctic$layout(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+	//#endif
 	//#elif MC >= 1.16
 	private void arctic$layout(com.mojang.blaze3d.vertex.PoseStack pose, int mouseX, int mouseY, float delta, CallbackInfo ci) {
 	//#else
@@ -37,7 +41,11 @@ abstract class ScreenMixin {
 	/** The pause menu names Arctic in its corner. */
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
 	//#if MC >= 1.20
+	//#if MC >= 26.4
+	private void arctic$badge(GuiGraphicsExtractor g, CallbackInfo ci) {
+	//#else
 	private void arctic$badge(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+	//#endif
 		if ((Object) this instanceof net.minecraft.client.gui.screens.PauseScreen) {
 			com.arcticlauncher.client.menu.Badge.drawCorner(new GfxImpl(g), ((Screen) (Object) this).width, ((Screen) (Object) this).height);
 		}
@@ -58,7 +66,11 @@ abstract class ScreenMixin {
 
 	//#if MC >= 1.20.6
 	@Inject(method = "extractPanorama", at = @At("HEAD"), cancellable = true)
+	//#if MC >= 26.4
+	private void arctic$backdrop(GuiGraphicsExtractor g, CallbackInfo ci) {
+	//#else
 	private void arctic$backdrop(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
+	//#endif
 		if ((Object) this instanceof TitleScreen) {
 			if (TitlePanorama.background() == TitlePanorama.Background.BACKDROP) {
 				Backdrop.render(new GfxImpl(g), ArcticClient.style());

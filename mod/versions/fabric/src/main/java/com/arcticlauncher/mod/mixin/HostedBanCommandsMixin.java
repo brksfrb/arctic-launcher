@@ -13,6 +13,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(Commands.class)
 abstract class HostedBanCommandsMixin {
+	//#if MC >= 26.4
+	@Inject(method = "registerVanillaCommands", at = @At("RETURN"))
+	private static void arctic$register(com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack> dispatcher,
+			Commands.CommandSelection selection, CommandBuildContext context, CallbackInfo ci) {
+		if (selection == Commands.CommandSelection.INTEGRATED) IntegratedBanCommands.register(dispatcher);
+	}
+	//#else
 	@Inject(method = "<init>", at = @At("RETURN"))
 	private void arctic$register(
 			//#if MC >= 1.16
@@ -32,5 +39,6 @@ abstract class HostedBanCommandsMixin {
 			IntegratedBanCommands.register(((Commands) (Object) this).getDispatcher());
 		}
 	}
+	//#endif
 }
 //#endif

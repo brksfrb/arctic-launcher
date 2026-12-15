@@ -77,7 +77,7 @@ public final class ArcticButton {
 				Button join = create(Lang.t("platform.reconnect"), reconnect::reconnect); add.accept(join);
 				Button cancel = create(Lang.t("platform.cancel_auto"), reconnect::cancelReconnect); add.accept(cancel);
 				TICKS.put(screen, () -> {
-					cancel.visible = reconnect.autoOn();
+					Compat.visible(cancel, reconnect.autoOn());
 					//#if MC >= 1.16
 					join.setMessage(Compat.literal(reconnect.autoOn() ? Lang.t("platform.reconnect_2") + reconnect.countdown() : Lang.t("platform.reconnect")));
 					//#else
@@ -111,7 +111,7 @@ public final class ArcticButton {
 		java.util.List<Button> ours = new java.util.ArrayList<>();
 		for (Object child : children) {
 			if (child instanceof Button && owns(child)) ours.add((Button) child);
-			else if (child instanceof AbstractWidget && ((AbstractWidget) child).visible) placed.add((AbstractWidget) child);
+			else if (child instanceof AbstractWidget && Compat.visible((AbstractWidget) child)) placed.add((AbstractWidget) child);
 		}
 		if (screen instanceof PauseScreen) {
 			for (AbstractWidget widget : placed) {
@@ -131,17 +131,17 @@ public final class ArcticButton {
 			if (screen instanceof PauseScreen && MAIN.contains(button)) {
 				// D4 puts Arctic next to Options; otherwise (or when that row is taken) a full-width row.
 				if (ArcticClient.style() == Style.ARCTIC && screen.getClass() == PauseScreen.class) {
-					button.visible = true;
+					Compat.visible(button, true);
 					if (centerPauseAction(screen, button, placed)) {
 						placed.add(button);
 						continue;
 					}
 				}
 				layoutPauseAction(screen, button, placed);
-				if (button.visible) placed.add(button);
+				if (Compat.visible(button)) placed.add(button);
 				continue;
 			}
-			if (!button.visible) continue;
+			if (!Compat.visible(button)) continue;
 			Integer corner = TITLE_CORNERS.get(button);
 			if (corner != null && titleCorner(screen, button, cornerRank(ours, button, corner), placed)) {
 				placed.add(button);
@@ -184,7 +184,7 @@ public final class ArcticButton {
 			stamp = stamp * 31 + Compat.widgetY(widget);
 			stamp = stamp * 31 + Compat.widgetWidth(widget);
 			stamp = stamp * 31 + Compat.widgetHeight(widget);
-			stamp = stamp * 31 + (widget.visible ? 1 : 0);
+			stamp = stamp * 31 + (Compat.visible(widget) ? 1 : 0);
 		}
 		return stamp;
 	}
@@ -194,7 +194,7 @@ public final class ArcticButton {
 		int rank = 0;
 		for (Button other : ours) {
 			Integer o = TITLE_CORNERS.get(other);
-			if (other != button && o != null && o < order && other.visible) rank++;
+			if (other != button && o != null && o < order && Compat.visible(other)) rank++;
 		}
 		return rank;
 	}
@@ -324,7 +324,7 @@ public final class ArcticButton {
 		}
 		if (back == null) back = leave;
 		if (back == null) {
-			arctic.visible = false;
+			Compat.visible(arctic, false);
 			return;
 		}
 		if (leave == null) leave = back;
@@ -339,8 +339,8 @@ public final class ArcticButton {
 			layout.avoid(Compat.widgetX(widget), Compat.widgetY(widget), Compat.widgetWidth(widget), Compat.widgetHeight(widget));
 		}
 		int y = layout.findY(Compat.widgetY(back), Compat.widgetY(leave) + Compat.widgetHeight(leave));
-		arctic.visible = width > 0 && y >= 0;
-		if (arctic.visible) bounds(arctic, x, y, width);
+		Compat.visible(arctic, width > 0 && y >= 0);
+		if (Compat.visible(arctic)) bounds(arctic, x, y, width);
 	}
 
 	/** Resize the two vanilla actions in place; their callbacks and third-party widgets stay intact. */

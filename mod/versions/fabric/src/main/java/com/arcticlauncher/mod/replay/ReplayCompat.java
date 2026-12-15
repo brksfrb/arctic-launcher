@@ -278,7 +278,12 @@ public final class ReplayCompat {
 	/** Start the replay connection's login (the phase and listener are set; nothing is sent anywhere). */
 	static void startLogin(Connection conn, ClientHandshakePacketListenerImpl login) {
 		//#if MC >= 1.20.5
+		//#if MC >= 26.4
+		conn.initiateServerboundPlayConnection(new net.minecraft.network.ServerConnectionDetails(
+				"replay.arctic", 25565, net.minecraft.network.QueryProperties.EMPTY),
+		//#else
 		conn.initiateServerboundPlayConnection("replay.arctic", 25565,
+		//#endif
 				net.minecraft.network.protocol.login.LoginProtocols.SERVERBOUND,
 				net.minecraft.network.protocol.login.LoginProtocols.CLIENTBOUND, login, false);
 		//#elif MC >= 1.20.2
@@ -293,7 +298,10 @@ public final class ReplayCompat {
 
 	/** The login finished packet, for the camera's profile instead of the recording player's. */
 	static Packet<?> loginFinished(Packet<?> packet, GameProfile camera) {
-		//#if MC >= 26.2
+		//#if MC >= 26.4
+		var login = (net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket) packet;
+		return new net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket(camera, login.sessionId(), login.options());
+		//#elif MC >= 26.2
 		return new net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket(camera,
 				((net.minecraft.network.protocol.login.ClientboundLoginFinishedPacket) packet).sessionId());
 		//#elif MC >= 1.21.2
@@ -416,9 +424,9 @@ public final class ReplayCompat {
 
 	//#if MC >= 1.20.2
 	private static CommonPlayerSpawnInfo spectator(CommonPlayerSpawnInfo i) {
-		//#if MC >= 26.3
-		return new CommonPlayerSpawnInfo(i.dimensionType(), i.dimension(), i.seed(), GameType.SPECTATOR, i.previousGameType(),
-				i.isDebug(), i.isFlat(), i.lastDeathLocation(), i.portalCooldown(), i.seaLevel());
+		//#if MC >= 26.4
+		return new CommonPlayerSpawnInfo(i.dimensionType(), i.dimension(), GameType.SPECTATOR, i.previousGameType(),
+				i.isFlat(), i.lastDeathLocation(), i.portalCooldown(), i.seaLevel());
 		//#elif MC >= 1.21.2
 		return new CommonPlayerSpawnInfo(i.dimensionType(), i.dimension(), i.seed(), GameType.SPECTATOR, i.previousGameType(),
 				i.isDebug(), i.isFlat(), i.lastDeathLocation(), i.portalCooldown(), i.seaLevel());

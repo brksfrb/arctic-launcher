@@ -32,9 +32,16 @@ abstract class ArmorInventoryMixin {
 
 	//#if MC >= 1.21.6
 	@Inject(method = "extractContents", at = @At("TAIL"))
+	//#if MC >= 26.4
+	private void arctic$buttons(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+	//#else
 	private void arctic$buttons(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta, CallbackInfo ci) {
+	//#endif
 		if ((Object) this instanceof InventoryScreen) {
 			ArmorHider.drawCheckboxes(new GfxImpl(graphics), leftPos, topPos);
+			//#if MC >= 26.4
+			ArmorHider.drawTooltip(new GfxImpl(graphics), leftPos, topPos, graphics.mouseX(), graphics.mouseY());
+			//#endif
 		}
 	}
 	//#else
@@ -72,6 +79,7 @@ abstract class ArmorInventoryMixin {
 	}
 	//#endif
 
+	//#if MC < 26.4
 	//#if MC >= 26.1
 	@Inject(method = "extractTooltip", at = @At("HEAD"), cancellable = true)
 	//#else
@@ -96,6 +104,7 @@ abstract class ArmorInventoryMixin {
 		//#endif
 		ci.cancel();
 	}
+	//#endif
 
 	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
 	//#if MC >= 1.21.9

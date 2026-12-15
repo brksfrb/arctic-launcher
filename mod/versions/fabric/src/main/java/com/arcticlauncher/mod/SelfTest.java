@@ -565,7 +565,11 @@ final class SelfTest {
 					//#if MC >= 26.3
 					Minecraft mc = Minecraft.getInstance();
 					mc.keyboardHandler.keyPress(mc.getWindow().handle(), com.arcticlauncher.mod.compat.KeyCodes.PRESS,
+							//#if MC >= 26.4
+							new net.minecraft.client.input.KeyEvent(com.arcticlauncher.mod.compat.KeyCodes.RIGHT_SHIFT, 0, 0, false));
+							//#else
 							new net.minecraft.client.input.KeyEvent(com.arcticlauncher.mod.compat.KeyCodes.RIGHT_SHIFT, 0, 0));
+							//#endif
 					ArcticMod.LOG.info("selftest: right shift over options opened {}",
 							Compat.screen() instanceof PageScreen ? ((PageScreen) Compat.screen()).page().getClass().getSimpleName()
 									: name(Compat.screen()));
