@@ -73,7 +73,23 @@ final class ChatTranslateTest {
 			//#endif
 		}
 
-		public ChatTranslate.Hover hover(int x, int y) { return ChatTranslateInput.hover(x, y); }
+		public ChatTranslate.Hover hover(int x, int y) {
+			ChatTranslate.Hover h = ChatTranslateInput.hover(x, y);
+			//#if MC < 1.16
+			if (h != null && ChatTranslateProof.WRAP_PLAIN.equals(h.text)) {
+				com.arcticlauncher.mod.mixin.ChatTranslateChatAccess access = (com.arcticlauncher.mod.mixin.ChatTranslateChatAccess) chat();
+				double scale = access.arctic$scale();
+				int row = (int) ((height() - 40 - (h.top + h.bottom) / 2.0) / (scale * 9));
+				Object line = access.arctic$lines().get(row + access.arctic$scroll());
+				ChatStampLegacyLine stamped = (ChatStampLegacyLine) ((net.minecraft.client.GuiMessage) line).getMessage();
+				int body = Minecraft.getInstance().font.width(stamped.body.getColoredString());
+				if (h.endX != (int) Math.ceil(2 + scale * (stamped.slot + body))) {
+					throw new AssertionError("Wrapped button overlaps the timestamp column");
+				}
+			}
+			//#endif
+			return h;
+		}
 
 		public void cursor(int x, int y) {
 			Minecraft mc = Minecraft.getInstance();

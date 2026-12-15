@@ -514,9 +514,10 @@ public final class LegacyHooks {
 		}
 		String text = message.asUnformattedString();
 		ArcticClient.chatLine(text);
-		Text out = LegacyChatCopy.tag(message, source, false);
+		com.arcticlauncher.client.feature.ChatCopy.Data data = LegacyChatCopy.data(message, source);
+		Text out = LegacyChatCopy.tag(message, data);
 		if (c.chatMentions && Mentions.mentions(text, ArcticClient.platform().playerName())) {
-			out = LegacyChatCopy.tag(new LiteralText("§e» §r"), source, false).append(out);
+			out = LegacyChatCopy.tag(new LiteralText("§e» §r"), data).append(out);
 			ArcticClient.platform().mentionSound();
 		}
 		return stamped(out, source, new java.util.Date());

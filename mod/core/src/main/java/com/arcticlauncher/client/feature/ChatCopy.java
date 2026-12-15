@@ -15,12 +15,20 @@ public final class ChatCopy {
 		public final String text;
 		public final boolean target;
 		public final boolean stamp;
+		public final ChatTranslate.Source source;
+		// Each wrapped message owns its layout, even if another has identical text but different events.
+		String[] translationPieces;
 
 		public Data(String text, boolean target) {
 			this(text, target, false);
 		}
 
 		public Data(String text, boolean target, boolean stamp) {
+			this(text, target, stamp, null);
+		}
+
+		public Data(String text, boolean target, boolean stamp, ChatTranslate.Source source) {
+			this.source = source;
 			this.stamp = stamp;
 			this.text = text.replaceAll("§[0-9A-FK-ORa-fk-or]", "");
 			this.target = target;
@@ -28,7 +36,8 @@ public final class ChatCopy {
 
 		@Override
 		public boolean equals(Object other) {
-			return other instanceof Data && target == ((Data) other).target && stamp == ((Data) other).stamp && text.equals(((Data) other).text);
+			return other instanceof Data && target == ((Data) other).target && stamp == ((Data) other).stamp && text.equals(((Data) other).text)
+					&& source == ((Data) other).source;
 		}
 
 		@Override

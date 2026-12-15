@@ -1,6 +1,7 @@
 package com.arcticlauncher.legacy;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.legacy.mixin.ChatTranslateLegacyAccess;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.ArrayList;
@@ -123,21 +124,31 @@ final class LegacyChatHistoryProof {
 
 	private static void scrollUp() {
 		open("");
+		// Trigger the same rewrap as a completed translation while older pages remain on disk.
+		MinecraftClient.getInstance().inGameHud.getChatHud().scroll(1);
+		ChatTranslateLegacyAccess access = (ChatTranslateLegacyAccess) MinecraftClient.getInstance().inGameHud.getChatHud();
+		int offset = access.arctic$scroll();
 		int before = chatTexts().size();
-		later(2, () -> { shot("chat-open"); later(6, () -> {
-			request("KEY:Prior:" + System.getProperty("arctic.chathist.pages", "140"));
-			until(() -> chatTexts().stream().anyMatch(l -> l.contains(OLDEST)), 150, () -> {
-				List<String> lines = chatTexts();
-				dump("scrolled", lines);
-				boolean found = lines.stream().anyMatch(l -> l.contains(OLDEST));
-				check(found, "scrolled back with PageUp: oldest line '" + OLDEST + "' loaded from disk (" + before + " -> " + lines.size() + " messages)");
-				check(lines.stream().anyMatch(l -> l.contains("S2 message live")), "line sent after restart is still there");
-				later(3, () -> {
-					shot("scrolled-top");
-					later(3, LegacyChatHistoryProof::upArrow);
+		com.arcticlauncher.client.feature.ChatTranslate.changed();
+		later(2, () -> {
+			check(offset > 0 && access.arctic$scroll() == offset, "translation rewrap preserves scroll");
+			check(chatTexts().size() == before, "translation rewrap does not load another history page");
+			shot("chat-open");
+			later(6, () -> {
+				request("KEY:Prior:" + System.getProperty("arctic.chathist.pages", "140"));
+				until(() -> chatTexts().stream().anyMatch(l -> l.contains(OLDEST)), 150, () -> {
+					List<String> lines = chatTexts();
+					dump("scrolled", lines);
+					boolean found = lines.stream().anyMatch(l -> l.contains(OLDEST));
+					check(found, "scrolled back with PageUp: oldest line '" + OLDEST + "' loaded from disk (" + before + " -> " + lines.size() + " messages)");
+					check(lines.stream().anyMatch(l -> l.contains("S2 message live")), "line sent after restart is still there");
+					later(3, () -> {
+						shot("scrolled-top");
+						later(3, LegacyChatHistoryProof::upArrow);
+					});
 				});
 			});
-		}); });
+		});
 	}
 
 	private static void upArrow() {
