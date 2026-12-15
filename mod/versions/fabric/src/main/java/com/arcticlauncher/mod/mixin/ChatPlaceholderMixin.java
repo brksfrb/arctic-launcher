@@ -7,7 +7,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Also: a typed "/alias" from Auto Text is swallowed (its answer is sent instead). {x} {y} {z} and friends are filled in when you send chat or a command (before signing). */
+/** Also: a typed "/alias" from Auto Respond is swallowed (its answer is sent instead). {x} {y} {z} and friends are filled in when you send chat or a command (before signing). */
 //#if MC >= 1.19.3
 @Mixin(net.minecraft.client.multiplayer.ClientPacketListener.class)
 abstract class ChatPlaceholderMixin {

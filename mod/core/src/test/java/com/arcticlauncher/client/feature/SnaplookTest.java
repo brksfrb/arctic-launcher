@@ -6,12 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.arcticlauncher.client.CapsLock;
-import com.arcticlauncher.client.Platform;
 import com.arcticlauncher.client.config.ClientConfig;
-import java.lang.reflect.Proxy;
 import java.nio.file.Path;
-import java.util.HashSet;
-import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,53 +15,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-class SnaplookTest {
-	private static final String MAIN = "key.keyboard.g";
-	private static final String BACK = "key.keyboard.h";
-	private enum TickOrder { FABRIC, LEGACY }
-
-	private final Set<String> keys = new HashSet<>();
-	private final ClientConfig config = new ClientConfig();
-	private final Features features;
-	private int perspective = 2;
-	private int previousPerspective = -1;
-	private boolean typing;
-	private boolean emotePlaying;
-
-	SnaplookTest() {
-		Platform platform = (Platform) Proxy.newProxyInstance(Platform.class.getClassLoader(), new Class<?>[] {Platform.class},
-				(proxy, method, args) -> {
-					String name = method.getName();
-					if (name.equals("hasFeatures") || name.equals("freelookWorks")) return true;
-					if (name.equals("isKeyDown")) return keys.contains(args[0]) && !(typing && CapsLock.KEY.equals(args[0]));
-					if (name.equals("physicalKeyDown")) return keys.contains(args[0]);
-					if (name.equals("position")) return new double[] {0, 0, 0, 35, -20};
-					if (name.equals("cameraPerspective")) return perspective;
-					if (name.equals("holdThirdPerson")) {
-						if (previousPerspective < 0) {
-							previousPerspective = (int) args[0];
-						}
-						perspective = 1;
-					}
-					if (name.equals("setThirdPerson")) {
-						if ((boolean) args[0]) {
-							previousPerspective = perspective;
-							perspective = 1;
-						} else if (previousPerspective >= 0) {
-							perspective = previousPerspective;
-							previousPerspective = -1;
-						}
-					}
-					if (method.getReturnType() == boolean.class) return false;
-					if (method.getReturnType() == int.class) return 0;
-					return null;
-				});
-		config.snaplookEnabled = true;
-		config.snaplookKey = MAIN;
-		config.snaplookBackKey = BACK;
-		features = new Features(platform, config, () -> emotePlaying);
-	}
-
+class SnaplookTest extends CameraTest {
 	@Test
 	void holdUsesTheFrontCameraAndBackKeyOverridesUntilReleased() {
 		key(MAIN, true);
@@ -392,29 +342,5 @@ class SnaplookTest {
 		assertEquals(0, saved.snaplookView);
 		assertEquals(0, saved.snaplookMode);
 		assertEquals("key.keyboard.unknown", saved.snaplookBackKey);
-	}
-
-	private void key(String key, boolean down) {
-		if (down) keys.add(key);
-		else keys.remove(key);
-		tick(false);
-	}
-
-	private void tick(boolean screenOpen) {
-		features.beginCameraTick();
-		features.tick(screenOpen);
-		features.finishCameraTick(true);
-	}
-
-	private void tickWithVanillaPerspectiveChange(TickOrder order) {
-		features.beginCameraTick();
-		if (order == TickOrder.FABRIC) {
-			features.tick(false);
-		}
-		perspective = (perspective + 1) % 3;
-		if (order == TickOrder.LEGACY) {
-			features.tick(false);
-		}
-		features.finishCameraTick(true);
 	}
 }
