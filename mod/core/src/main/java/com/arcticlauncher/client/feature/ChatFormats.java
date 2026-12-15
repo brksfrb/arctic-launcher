@@ -79,10 +79,56 @@ public final class ChatFormats {
 			Format format = entry.getValue();
 			Matcher m = format.flat.matcher(plain);
 			if (!m.matches()) continue;
-			// A rank or a direct-message header can look just like the vanilla "[name] message".
-			if (entry.getKey().equals("chat.type.announcement") && ChatTranslate.prefixLength(plain) > 0) continue;
+			// Don't let a wildcard absorb a server prefix and take the sender from a quote
+			// in the body. A real "[team] <name> " still ends at the same boundary.
+			int prefix = ChatTranslate.prefixLength(plain);
+			if (prefix > 0 && (m.end("sender") > prefix || m.start("body") > prefix
+					|| entry.getKey().equals("chat.type.announcement"))) continue;
 			if (format.outgoing) return ChatTranslate.Source.OUTGOING;
 			return new ChatTranslate.Source(m.group("sender"), m.start("body"), m.end("body"));
+		}
+		return null;
+	}
+
+	// Older archives have no locale. Only recognize explicit whisper headers with
+	// a plain account name. Leave unknown lines to the active game's formats and prefixes.
+	private static final String ACCOUNT = "[A-Za-z0-9_]{1,16}"; // i18n-ignore
+	private static final Pattern OLD_INCOMING = Pattern.compile("^(" + ACCOUNT + ")" + alternatives(
+			" whispers to you: ", " sana fısıldıyor: ", " size fısıldıyor: ", " flüstert dir zu: ", // i18n-ignore
+			" vous chuchote : ", " te susurra: ", " sussurrou para você: ", " sussurrou para ti: ", " sussurrou-te: ", // i18n-ignore
+			" ti ha sussurrato: ", " fluistert naar jou: ", " szepcze do ciebie: ", " прошептал вам: ", // i18n-ignore
+			" шепчет вам: ", " шепоче до вас: ", "悄悄地对你说：", " 悄悄對您說： ", " 悄悄對您說：", // i18n-ignore
+			" にささやかれました: ", "にささやかれました：", "의 메시지: ", "에게서 받은 귓속말: ", " يهمس لك: ", // i18n-ignore
+			" ti pošeptal: ", " viskar till dig: ", " berbisik kepada anda: ", " berbisik kepada Anda: ", // i18n-ignore
+			" thì thầm tới bạn: ", " nói thầm với bạn: ", " चुपके से कहा: ")); // i18n-ignore
+	private static final Pattern[] OLD_WRAPPED = {
+			Pattern.compile("(" + ACCOUNT + ") te murmure « (.+) »", Pattern.DOTALL), // i18n-ignore
+			Pattern.compile("आप (" + ACCOUNT + ") फुसफुसाते हुए: (.+)", Pattern.DOTALL) // i18n-ignore
+	};
+	private static final Pattern OLD_SENT_WRAPPED = Pattern.compile("आप " + ACCOUNT + ": .+ के लिए कानाफूसी", Pattern.DOTALL); // i18n-ignore
+	private static final Pattern OLD_OUTGOING = Pattern.compile("^" + alternatives(
+			"You whisper to %s: ", "%s'a fısıldadın: ", "%s kişisine fısıldadınız: ", "Du flüsterst %s zu: ", // i18n-ignore
+			"À %s: ", "Vous chuchotez à %s : ", "Le has susurrado a %s: ", "Você sussurrou para %s: ", "Sussurraste para %s:", // i18n-ignore
+			"Hai sussurrato a %s: ", "Je fluistert naar %s: ", "Szepczesz do gracza %s: ", "Вы прошептали %s: ", // i18n-ignore
+			"Ви шепочете до %s: ", "你悄悄地对%s说：", "您悄悄對%s說：", "您悄悄對 %s 說：", // i18n-ignore
+			"%s にささやきました: ", "%sにささやきました：", "%s에게 보낸 메시지: ", "%s에게 보낸 귓속말: ", // i18n-ignore
+			"أنت الهمس إلى %s: ", "Zašeptal jsi hráči %s: ", "Hráči %s pošeptáno: ", "Du viskar till %s: ", // i18n-ignore
+			"Anda berbisik kepada %s: ", "Bạn thì thầm tới %s: ", "Bạn nói thầm với %s: ", "आप चुपके से %s को कहा: ")); // i18n-ignore
+
+	private static String alternatives(String... headers) {
+		for (int i = 0; i < headers.length; i++) {
+			headers[i] = Pattern.quote(headers[i]).replace("%s", "\\E" + ACCOUNT + "\\Q");
+		}
+		return "(?:" + String.join("|", headers) + ")";
+	}
+
+	static ChatTranslate.Source archivedWhisper(String plain) {
+		if (OLD_OUTGOING.matcher(plain).find() || OLD_SENT_WRAPPED.matcher(plain).matches()) return ChatTranslate.Source.OUTGOING;
+		Matcher m = OLD_INCOMING.matcher(plain);
+		if (m.find()) return new ChatTranslate.Source(m.group(1), m.end(), plain.length());
+		for (Pattern pattern : OLD_WRAPPED) {
+			m = pattern.matcher(plain);
+			if (m.matches()) return new ChatTranslate.Source(m.group(1), m.start(2), m.end(2));
 		}
 		return null;
 	}

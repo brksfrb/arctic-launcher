@@ -98,6 +98,11 @@ public final class PersistentChat {
 			this.text = text;
 			this.separator = separator;
 		}
+
+		ChatTranslate.Source replaySource() {
+			if (source != null || separator) return source;
+			return ChatFormats.archivedWhisper(ChatTranslate.strip(ChatArchiveText.toLegacy(text)));
+		}
 	}
 
 	public interface View {
@@ -353,7 +358,7 @@ public final class PersistentChat {
 			pending.subList(from, pending.size()).clear();
 			for (Entry e : batch) {
 				restoringTime = e.separator ? 0 : e.time;
-				restoringSource = e.source;
+				restoringSource = e.replaySource();
 				view.message(e.text, restoringTime);
 			}
 		} catch (RuntimeException e) {
@@ -387,7 +392,7 @@ public final class PersistentChat {
 		try {
 			for (Entry e : lines) {
 				restoringTime = e.separator ? 0 : e.time;
-				restoringSource = e.source;
+				restoringSource = e.replaySource();
 				view.message(e.text, restoringTime);
 			}
 		} finally {
@@ -401,7 +406,7 @@ public final class PersistentChat {
 		return restoring;
 	}
 
-	/** Sender and body span for the current archived line, or null for older records. */
+	/** Sender and body span for the current archived line, or null to try the active game's formats. */
 	public ChatTranslate.Source restoringSource() {
 		return restoringSource;
 	}
