@@ -93,6 +93,7 @@
 		"TitleScreenMixin",
 <% if (widgetAlpha) { %>		"WidgetAlphaAccess",
 <% } %>		"ServerTimeMixin",
+		"CrashGuardMixin",
 		"ChatPlaceholderMixin",
 		"MinecraftTickMixin",
 <% if (badgeSpaces) { %>		"BadgeSpaceMixin",

@@ -1,0 +1,65 @@
+package com.arcticlauncher.client.feature;
+
+import org.apache.logging.log4j.LogManager;
+
+/**
+ * Always-on guards against server data that freezes or breaks the client. Each check answers "drop this
+ * packet?"; the limits sit far above anything a real server sends, so normal play is never touched.
+ */
+public final class CrashGuard {
+	/** The particle engine keeps a few thousand particles at most; the spawn loop still runs once per count. */
+	public static final int MAX_PARTICLE_COUNT = 100_000;
+	/** The world border cannot go past 30 million blocks; this leaves room above it. */
+	public static final double MAX_COORDINATE = 3.2e7;
+	/** Blocks per tick. Real knockback is single digits. */
+	public static final double MAX_KNOCKBACK = 1.0e4;
+	private static final long LOG_EVERY_NANOS = 10_000_000_000L;
+
+	private static long lastLog;
+	private static boolean logged;
+
+	private CrashGuard() {
+	}
+
+	/** A particle packet whose count would stall the client in the spawn loop. */
+	public static boolean badParticles(int count) {
+		return count > MAX_PARTICLE_COUNT && dropped("particles", "count " + count);
+	}
+
+	/** A position (absolute or relative) that is NaN, infinite or far outside any world. */
+	public static boolean badPosition(double x, double y, double z) {
+		return !inWorld(x, y, z) && dropped("player position", x + ", " + y + ", " + z);
+	}
+
+	/** An explosion at a broken position or with a broken push on the player. */
+	public static boolean badExplosion(double x, double y, double z, double pushX, double pushY, double pushZ) {
+		if (inWorld(x, y, z) && within(pushX, MAX_KNOCKBACK) && within(pushY, MAX_KNOCKBACK) && within(pushZ, MAX_KNOCKBACK)) {
+			return false;
+		}
+		return dropped("explosion", "at " + x + ", " + y + ", " + z + " push " + pushX + ", " + pushY + ", " + pushZ);
+	}
+
+	static boolean inWorld(double x, double y, double z) {
+		return within(x, MAX_COORDINATE) && within(y, MAX_COORDINATE) && within(z, MAX_COORDINATE);
+	}
+
+	/** False for NaN and infinities too. */
+	static boolean within(double value, double limit) {
+		return Math.abs(value) <= limit;
+	}
+
+	/** Always true; logs at most one line every ten seconds. */
+	private static synchronized boolean dropped(String what, String detail) {
+		long now = System.nanoTime();
+		if (!logged || now - lastLog >= LOG_EVERY_NANOS) {
+			logged = true;
+			lastLog = now;
+			try {
+				LogManager.getLogger("Arctic").warn("Dropped a bad {} packet from the server ({})", what, detail);
+			} catch (Throwable ignored) {
+				// logging must never be the reason a guard fails
+			}
+		}
+		return true;
+	}
+}

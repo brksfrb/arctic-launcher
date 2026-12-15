@@ -47,6 +47,7 @@
 <% } %>		"ShinyPotsLegacyMixin",
 		"DynamicFovLegacyMixin",
 		"ClientPlayNetworkHandlerMixin",
+		"CrashGuardMixin",
 		"ClientCustomPayloadMixin",
 		"GameRendererMixin",
 		"FreelookBillboardCameraMixin",
