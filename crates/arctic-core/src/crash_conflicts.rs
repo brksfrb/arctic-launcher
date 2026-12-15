@@ -322,27 +322,94 @@ pub(crate) const EXPLICIT_MIXIN_FAILURE_PATTERN: &str =
 /// arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded." Legacy
 /// Forge prints it like that; Fabric adds the owner ("...:OldItemPositionMixin from mod arctic failed
 /// injection check").
-pub(crate) const ARCTIC_INJECTION_FAILURE: &str = r"InjectionError: Critical injection failure:[^\r\n]*\bin (arctic[\w.-]*\.mixins\.json):([\w$.]+)(?: from mod [\w-]+)? failed injection check";
+///
+/// Arctic's configs are arctic.mixins.json and arctic-<part>.mixins.json (also with "." or "_"):
+/// "arcticfox.mixins.json" is someone else's. An owner, when the line gives one, must be "arctic".
+pub(crate) const ARCTIC_INJECTION_FAILURE: &str = r"InjectionError: Critical injection failure:[^\r\n]*\bin (arctic(?:[-._][\w.-]+)?\.mixins\.json):([\w$.]+)(?: from mod arctic)? failed injection check";
 
-/// The same line from any mod: its mixin config and mixin class.
-const INJECTION_CHECK_FAILURE: &str = r"InjectionError: Critical injection failure:[^\r\n]*\bin ([\w.-]+\.mixins\.json|mixins\.[\w.-]+\.json):([\w$.]+)(?: from mod [\w-]+)? failed injection check";
+/// A line of the game's log starts with its bracketed stamp ("[12:00:00] [main/WARN]: ...",
+/// "[main/ERROR] (FabricLoader/Mixin) ..."); the lines of an exception printed under it don't.
+fn log_entry_start(line: &str) -> bool {
+    line.starts_with('[')
+}
 
-/// The Arctic mixin (config, class) whose required injection is what stopped the game, if that is
-/// what this log shows:
-/// - the line is the error itself, not a WARN about a mixin that was skipped;
-/// - it is the last injection failure in the log: a later one from another mod is that mod's;
+/// The log's lines that are not part of a warning: a WARN entry's own line, and the exception
+/// lines printed under it, say what was skipped, not what stopped the game. A blank line or a
+/// report header ends the entry.
+fn failure_lines(text: &str) -> Vec<&str> {
+    let mut warned = false;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if log_entry_start(line) {
+            warned = mixin_warning(line);
+        } else if line.trim().is_empty() || line.starts_with("----") {
+            warned = false;
+        } else if mixin_warning(line) {
+            // An unstamped warning line of its own.
+            continue;
+        }
+        if !warned {
+            out.push(line);
+        }
+    }
+    out
+}
+
+/// Whether this line is a mixin failure of any kind that belongs to a mod other than Arctic: it
+/// names another owner ("from mod x", "Mixin apply for mod x") or a mixin config that is not one
+/// of Arctic's (whatever the file is called: "title-screen-hooks.json:TitleMixin").
+fn other_mods_mixin_failure(line: &str) -> bool {
+    static FAILURE: OnceLock<Regex> = OnceLock::new();
+    static OWNER: OnceLock<Regex> = OnceLock::new();
+    static CONFIG: OnceLock<Regex> = OnceLock::new();
+    static ARCTIC_CONFIG: OnceLock<Regex> = OnceLock::new();
+    let failure = FAILURE.get_or_init(|| {
+        Regex::new(r"InjectionError|InvalidInjectionException|InvalidMixinException|MixinApplyError|MixinTransformerError|MixinPreProcessorException|MixinTargetAlreadyLoadedException|Critical injection failure|Mixin apply (?:for mod [\w-]+ )?failed|Mixin \[[^\]\r\n]+\][^\r\n]*\b(?:failed|FAILED)\b|Mixin transformation of ").unwrap()
+    });
+    if !failure.is_match(line) {
+        return false;
+    }
+    let owner =
+        OWNER.get_or_init(|| Regex::new(r"\b(?:from mod|Mixin apply for mod) ([\w-]+)").unwrap());
+    if owner
+        .captures_iter(line)
+        .any(|c| !c[1].eq_ignore_ascii_case("arctic"))
+    {
+        return true;
+    }
+    // "config.json:SomeMixin", or a config named on its own ("in config [x.mixins.json]").
+    let config = CONFIG.get_or_init(|| {
+        Regex::new(r"([\w.-]+\.json):[\w$.]+|([\w.-]+\.mixins\.json|mixins\.[\w.-]+\.json)")
+            .unwrap()
+    });
+    let arctic = ARCTIC_CONFIG
+        .get_or_init(|| Regex::new(r"^arctic(?:[-._][\w.-]+)?\.mixins\.json$").unwrap());
+    config.captures_iter(line).any(|c| {
+        let name = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str());
+        !arctic.is_match(name) && !name.ends_with("refmap.json")
+    })
+}
+
+/// The Arctic mixin (config, class) whose required injection is what stopped the game, and the
+/// log line that says so, if that is what this log shows:
+/// - the line is the error itself, not part of a WARN about a mixin that was skipped;
+/// - no mixin failure of any kind after it belongs to another mod: that one is that mod's;
 /// - the crash, if a report names one, is what such a failure leaves behind: the class the mixin
 ///   changes can't be loaded (NoClassDefFoundError, ClassNotFoundException), or Mixin's own error.
 ///   Any other exception has its own cause.
-fn arctic_injection_failure(text: &str) -> Option<(&str, &str)> {
-    let failure = Regex::new(INJECTION_CHECK_FAILURE).ok()?;
-    let last = text
-        .lines()
+fn arctic_injection_failure(text: &str) -> Option<(&str, &str, &str)> {
+    static FAILURE: OnceLock<Regex> = OnceLock::new();
+    let failure = FAILURE.get_or_init(|| Regex::new(ARCTIC_INJECTION_FAILURE).unwrap());
+    let lines = failure_lines(text);
+    let (at, found) = lines
+        .iter()
+        .enumerate()
         .rev()
-        .filter(|line| !mixin_warning(line))
-        .find_map(|line| failure.captures(line))?;
-    let (config, mixin) = (last.get(1)?.as_str(), last.get(2)?.as_str());
-    if !config.starts_with("arctic") {
+        .find_map(|(i, line)| failure.captures(line).map(|c| (i, c)))?;
+    if lines[at + 1..]
+        .iter()
+        .any(|line| other_mods_mixin_failure(line))
+    {
         return None;
     }
     if let Some(stack) = crate::crash::crash_exception(text) {
@@ -358,7 +425,20 @@ fn arctic_injection_failure(text: &str) -> Option<(&str, &str)> {
             return None;
         }
     }
-    Some((config, mixin))
+    Some((found.get(1)?.as_str(), found.get(2)?.as_str(), lines[at]))
+}
+
+/// Arctic as the general mixin diagnosis names it: its mod id, or (when the log gives no owner) the
+/// stem of one of its configs ("arctic-legacy" for arctic-legacy.mixins.json).
+fn arctic_id(id: &str) -> bool {
+    static ID: OnceLock<Regex> = OnceLock::new();
+    ID.get_or_init(|| Regex::new(r"(?i)^arctic(?:[-._][\w.-]+)?$").unwrap())
+        .is_match(id)
+}
+
+/// The log line `diagnose_arctic_injection` goes by.
+pub(crate) fn arctic_injection_line(text: &str) -> Option<&str> {
+    arctic_injection_failure(text).map(|(_, _, line)| line)
 }
 
 /// Names the Arctic mixin whose required injection found no place. The class the mixin changes
@@ -366,12 +446,13 @@ fn arctic_injection_failure(text: &str) -> Option<(&str, &str)> {
 /// on its own looks like a mod made for another version. No answer (the later rules decide) unless
 /// the log shows that this is what stopped the game: see `arctic_injection_failure`.
 pub(crate) fn diagnose_arctic_injection(text: &str) -> Option<Diagnosis> {
-    let (config, mixin) = arctic_injection_failure(text)?;
-    // A clash with another mod that the log names, or the proxy hook's own answer, says more.
-    if let Some(d) = diagnose_mixin(text, &[])
-        && (!d.title.ends_with(" failed to change the game") || d.title.starts_with("Arctic's "))
-    {
-        return Some(d);
+    let (config, mixin, _) = arctic_injection_failure(text)?;
+    if let Some(d) = diagnose_mixin(text, &[]) {
+        // The general mixin diagnosis names another mod (alone, or in a clash with Arctic): that
+        // stands. So does Arctic's own more specific answer (the proxy hook).
+        if d.mods.iter().any(|m| !arctic_id(m)) || d.title.starts_with("Arctic's ") {
+            return Some(d);
+        }
     }
     Some(Diagnosis::new(
         format!("Arctic mixin {mixin} failed to apply"),

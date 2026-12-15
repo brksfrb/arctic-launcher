@@ -2680,6 +2680,15 @@ fn diagnose_log_rules(
                 (rule.explain)(&c, context)
             };
             if !diagnosis.title.is_empty() {
+                // Arctic's rule goes by the last failure in the log, not by its first match.
+                if rule.pattern == crate::crash_conflicts::ARCTIC_INJECTION_FAILURE {
+                    let used = if diagnosis.title.starts_with("Arctic mixin ") {
+                        crate::crash_conflicts::arctic_injection_line(text)
+                    } else {
+                        crate::crash_conflicts::mixin_failure_line(text)
+                    };
+                    return Some((diagnosis, head_of(used.unwrap_or(line), 2048).to_owned()));
+                }
                 // The mixin rules select the actual failure, which can differ from their first match.
                 if matches!(
                     rule.pattern,
@@ -8999,8 +9008,10 @@ Stacktrace:
         let d = diagnose(&both).unwrap();
         assert!(!d.title.starts_with("Arctic mixin"), "{}", d.title);
         assert_eq!(d.mods, ["othermod"]);
+        // Another mod's failure first, Arctic's after it: the general mixin diagnosis already names
+        // the other mod (its line says whose it is), and that is never replaced.
         let reversed = format!("{OTHER}\n{ARCTIC}\n{MISSING}\n");
-        assert_eq!(diagnose(&reversed).unwrap().title, arctic_title);
+        assert_eq!(diagnose(&reversed).unwrap().mods, ["othermod"]);
 
         // A crash report about something else has its own cause.
         let unrelated = format!(
@@ -9010,6 +9021,117 @@ Stacktrace:
             diagnose(&unrelated).is_none_or(|d| !d.title.starts_with("Arctic mixin")),
             "an unrelated crash is not the mixin's"
         );
+    }
+
+    const ARCTIC_INJECTION: &str = "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Argument modifier method arctic$place(F)F in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded. Scanned 0 target(s). No refMap loaded.";
+    const MISSING_RENDER_ITEM: &str = "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n\tat net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:480)";
+
+    /// A later mixin failure of any kind that belongs to another mod is that mod's crash.
+    #[test]
+    fn a_later_mixin_failure_of_another_mod_is_not_arctics() {
+        for later in [
+            // Another exception type, a config that isn't called *.mixins.json, an explicit owner.
+            "org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: @Inject annotation on other$title could not find any targets matching 'init' in net.minecraft.class_442. Using refmap othermod-refmap.json [PREINJECT Applicator Phase -> title-screen-hooks.json:TitleMixin from mod othermod -> Prepare Injections -> handler$zzz000$othermod$other$title]",
+            // No owner named, only the other mod's config.
+            "org.spongepowered.asm.mixin.throwables.MixinApplyError: Mixin [othermod.mixins.json:FooMixin] from phase [DEFAULT] in config [othermod.mixins.json] FAILED during APPLY",
+            "org.spongepowered.asm.mixin.transformer.throwables.InvalidMixinException: @Shadow field foo was not located in the target class. title-screen-hooks.json:TitleMixin",
+            "[main/ERROR] (FabricLoader/Mixin) Mixin apply for mod othermod failed othermod.mixins.json:FooMixin from mod othermod -> net.minecraft.class_442: org.spongepowered.asm.mixin.transformer.throwables.InvalidMixinException boom",
+        ] {
+            let text = format!("{ARCTIC_INJECTION}\n{later}\n{MISSING_RENDER_ITEM}\n");
+            let d = diagnose(&text);
+            assert!(
+                d.as_ref()
+                    .is_none_or(|d| !d.title.starts_with("Arctic mixin")
+                        && !d.mods.iter().any(|m| m == "arctic")),
+                "{later}\n-> {:?}",
+                d.map(|d| d.title)
+            );
+        }
+        // With an owner the general diagnosis names that mod, and it is not replaced.
+        let owned = format!(
+            "{ARCTIC_INJECTION}\norg.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException: @Inject annotation on other$title could not find any targets matching 'init' in net.minecraft.class_442. Using refmap othermod-refmap.json [PREINJECT Applicator Phase -> title-screen-hooks.json:TitleMixin from mod othermod -> Prepare Injections -> handler$zzz000$othermod$other$title]\n{MISSING_RENDER_ITEM}\n"
+        );
+        let (d, matched) = diagnose_match(&owned, None).unwrap();
+        assert_eq!(d.mods, ["othermod"], "{}", d.title);
+        assert!(matched.contains("title-screen-hooks.json"), "{matched}");
+
+        // Arctic's own outer errors after its injection failure are the same failure.
+        let chain = format!(
+            "{ARCTIC_INJECTION}\norg.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered\n{MISSING_RENDER_ITEM}\n"
+        );
+        assert_eq!(
+            diagnose(&chain).unwrap().title,
+            "Arctic mixin OldItemPositionMixin failed to apply"
+        );
+    }
+
+    /// A WARN entry's exception lines carry no stamp of their own; they are still the warning.
+    #[test]
+    fn exception_lines_under_a_warning_are_not_arctics_failure() {
+        let text = format!(
+            "[12:00:00] [main/WARN]: Mixin apply failed arctic-legacy.mixins.json:OldItemPositionMixin -> net.minecraft.client.renderer.entity.RenderItem, the mixin was skipped\n{ARCTIC_INJECTION}\n\tat org.spongepowered.asm.mixin.injection.struct.InjectionInfo.postInject(InjectionInfo.java:468)\nCaused by: {ARCTIC_INJECTION}\n[12:00:01] [main/INFO]: Starting up\n{MISSING_RENDER_ITEM}\n"
+        );
+        let d = diagnose(&text);
+        assert!(
+            d.as_ref()
+                .is_none_or(|d| !d.mods.iter().any(|m| m == "arctic")),
+            "{:?}",
+            d.map(|d| d.title)
+        );
+        // The same lines under an ERROR entry are the failure.
+        let fatal = text.replace("main/WARN", "main/ERROR");
+        assert_eq!(
+            diagnose(&fatal).unwrap().title,
+            "Arctic mixin OldItemPositionMixin failed to apply"
+        );
+    }
+
+    /// Only Arctic's own configs and owner: a mod whose name merely starts with "arctic" is not Arctic.
+    #[test]
+    fn arctic_named_alike_is_not_arctic() {
+        for line in [
+            "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method fox$hook(F)V in arcticfox.mixins.json:FooMixin from mod arcticfox failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap arcticfox-refmap.json",
+            "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method fox$hook(F)V in arcticfox.mixins.json:FooMixin failed injection check, (0/1) succeeded. Scanned 1 target(s). No refMap loaded.",
+            "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method fox$hook(F)V in arctic-legacy.mixins.json:FooMixin from mod arcticfox failed injection check, (0/1) succeeded. Scanned 1 target(s).",
+        ] {
+            let text = format!("{line}\n{MISSING_RENDER_ITEM}\n");
+            let d = diagnose(&text);
+            assert!(
+                d.as_ref()
+                    .is_none_or(|d| !d.title.starts_with("Arctic mixin")
+                        && !d.mods.iter().any(|m| m == "arctic")),
+                "{line}\n-> {:?}",
+                d.map(|d| d.title)
+            );
+        }
+        for config in [
+            "arctic.mixins.json",
+            "arctic-legacy.mixins.json",
+            "arctic_forge.mixins.json",
+            "arctic.fabric13.mixins.json",
+        ] {
+            for owner in ["", " from mod arctic"] {
+                let text = format!(
+                    "org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method arctic$hook(F)V in {config}:FooMixin{owner} failed injection check, (0/1) succeeded. Scanned 1 target(s).\n{MISSING_RENDER_ITEM}\n"
+                );
+                assert_eq!(
+                    diagnose(&text).unwrap().title,
+                    "Arctic mixin FooMixin failed to apply",
+                    "{config}{owner}"
+                );
+            }
+        }
+    }
+
+    /// The evidence shown is the line of the failure the diagnosis names, not the first match.
+    #[test]
+    fn arctic_injection_evidence_is_the_failure_used() {
+        let first = ARCTIC_INJECTION.replace("OldItemPositionMixin", "EarlierMixin");
+        let text = format!("{first}\n{ARCTIC_INJECTION}\n{MISSING_RENDER_ITEM}\n");
+        let (d, matched) = diagnose_match(&text, None).unwrap();
+        assert_eq!(d.title, "Arctic mixin OldItemPositionMixin failed to apply");
+        assert!(matched.contains("OldItemPositionMixin"), "{matched}");
+        assert!(!matched.contains("EarlierMixin"), "{matched}");
     }
 
     const REPORT_323: &str = include_str!("../tests/fixtures/crash-323-title-redirect.log");
