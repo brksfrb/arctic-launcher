@@ -208,5 +208,10 @@
   "looks.cat.high": "High",
   "looks.cat.screenshot": "Screenshot",
   "looks.mods.added_with_needed": "{0} added with the mods it needs ({1}). Restart the game to use them.",
-  "looks.mods.needs_missing": "{0} needs {1}, which has no file for this game. Nothing was added."
+  "looks.mods.needs_missing": "{0} needs {1}, which has no file for this game. Nothing was added.",
+  "looks.mods.needs_off": "{0} needs {1}, which is turned off in your mods folder. Turn it on and try again. Nothing was added.",
+  "looks.mods.needs_unfit": "{0} needs {1}, but the one in your mods folder is not for this game. Nothing was added.",
+  "looks.mods.needs_outside": "{0} needs {1}, which is not on Modrinth. Add it yourself first. Nothing was added.",
+  "looks.mods.name_taken": "Another file named {1} is already in your mods folder, so {0} was not added.",
+  "looks.mods.cant_check": "Couldn't check your mods folder, so {0} was not added. Try again."
 }

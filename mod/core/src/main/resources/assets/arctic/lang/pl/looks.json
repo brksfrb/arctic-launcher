@@ -208,5 +208,10 @@
   "looks.cat.high": "Wysokie",
   "looks.cat.screenshot": "Zrzut ekranu",
   "looks.mods.added_with_needed": "Dodano {0} wraz z potrzebnymi modami ({1}). Uruchom grę ponownie, aby ich użyć.",
-  "looks.mods.needs_missing": "{0} wymaga {1}, który nie ma pliku dla tej gry. Niczego nie dodano."
+  "looks.mods.needs_missing": "{0} wymaga {1}, który nie ma pliku dla tej gry. Niczego nie dodano.",
+  "looks.mods.needs_off": "{0} wymaga {1}, który jest wyłączony w twoim folderze modów. Włącz go i spróbuj ponownie. Nic nie zostało dodane.",
+  "looks.mods.needs_unfit": "{0} wymaga {1}, ale ten w twoim folderze modów nie jest dla tej gry. Nic nie zostało dodane.",
+  "looks.mods.needs_outside": "{0} wymaga {1}, którego nie ma na Modrinth. Najpierw dodaj go samodzielnie. Nic nie zostało dodane.",
+  "looks.mods.name_taken": "Inny plik o nazwie {1} jest już w twoim folderze modów, więc {0} nie został dodany.",
+  "looks.mods.cant_check": "Nie udało się sprawdzić twojego folderu modów, więc {0} nie został dodany. Spróbuj ponownie."
 }

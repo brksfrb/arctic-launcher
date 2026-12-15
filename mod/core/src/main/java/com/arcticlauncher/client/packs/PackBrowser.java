@@ -224,14 +224,45 @@ public final class PackBrowser {
 	/** Modrinth project → the file it was saved as. */
 	private final Map<String, String> index = new ConcurrentHashMap<String, String>();
 
-	/** Mods only: Modrinth project → a jar already in the mods folder (the launcher's or the player's own). */
-	private final Map<String, String> present = new ConcurrentHashMap<String, String>();
-	private boolean scanned;
-	private static final int MAX_SCANNED = 500;
+	/** Mods only: a jar in the mods folder, known by what is in it (its SHA-1), never by its name. */
+	static final class Jar {
+		final File path;
+		final String sha1;
+		/** Not set aside as {@code .jar.disabled}: the game loads it. */
+		final boolean enabled;
+		/** Its Modrinth version is for this game and loader. */
+		final boolean fits;
+
+		Jar(File path, String sha1, boolean enabled, boolean fits) {
+			this.path = path;
+			this.sha1 = sha1;
+			this.enabled = enabled;
+			this.fits = fits;
+		}
+	}
+
+	/** Mods only: Modrinth project → its jar in the mods folder (the launcher's or the player's own), as last looked. */
+	private volatile Map<String, Jar> present = Collections.emptyMap();
+	/** Mods only: every jar in the mods folder itself as last looked, by lower-case file name. */
+	private volatile Map<String, Jar> inFolder = Collections.emptyMap();
+	/** SHA-1 → the project Modrinth says the file is ({@link #NOT_MODRINTH}: none) and whether it fits. Worker thread only. */
+	private final Map<String, String[]> owners = new java.util.HashMap<String, String[]>();
+	/** File name, size and time → SHA-1, for the looks that only label results. Worker thread only. */
+	private final Map<String, String> hashed = new java.util.HashMap<String, String>();
+	private static final String[] NOT_MODRINTH = new String[0];
+	/** Hashes asked about in one request. */
+	private static final int ASK_AT_ONCE = 300;
 	/** A mod that needs more other mods than this isn't added in game. */
 	static final int MAX_NEEDED = 24;
 	/** Where the launcher keeps the whole Fabric API while a cut-down one is in the mods folder (slim_api.rs). */
 	private static final String API_STASH = "mods-full-api";
+
+	/** Puts a finished download in place; tests stand in to fail or to race. */
+	interface Placer {
+		void place(java.nio.file.Path partial, java.nio.file.Path target) throws IOException;
+	}
+
+	Placer placer = PackBrowser::placeNew;
 
 	/** The network, so tests can stand in for Modrinth. */
 	interface Net {
@@ -267,6 +298,22 @@ public final class PackBrowser {
 
 		MissingDependency(String project) {
 			super("a mod it needs has no file for this game");
+			this.project = project;
+		}
+	}
+
+	/** The mod can't be added as the mods folder is; {@code key} is the message that says why. */
+	static final class Refused extends IOException {
+		private static final long serialVersionUID = 1L;
+		final String key;
+		/** A project id (looked up for its title) or, with {@code project} false, a file name. */
+		final String subject;
+		final boolean project;
+
+		Refused(String key, String subject, boolean project) {
+			super(key);
+			this.key = key;
+			this.subject = subject;
 			this.project = project;
 		}
 	}
@@ -344,12 +391,9 @@ public final class PackBrowser {
 		String name = index.get(projectId);
 		File dir = folder();
 		if (kind == Kind.MOD) {
-			String found = present.get(projectId);
-			if (found != null) {
-				return found;
-			}
-			return name != null && name.equals(safeName(name, kind)) && dir != null
-					&& (new File(dir, name).isFile() || new File(dir, name + ".disabled").isFile()) ? name : null;
+			// Only what the last look through the folder found by its contents: a file name proves nothing.
+			Jar jar = present.get(projectId);
+			return jar != null && jar.path.isFile() ? jar.path.getName() : null;
 		}
 		return name != null && name.equals(safeName(name, kind)) && dir != null && new File(dir, name).isFile() ? name : null;
 	}
@@ -394,8 +438,12 @@ public final class PackBrowser {
 		}
 		worker.execute(() -> {
 			try {
-				if (kind == Kind.MOD && !scanned) {
-					scanMods();
+				if (kind == Kind.MOD) {
+					try {
+						scanMods(false);
+					} catch (IOException | RuntimeException e) {
+						// Only costs "Installed" labels here; adding a mod looks again and insists.
+					}
 				}
 				List<Pack> found = find(query, offset, filters);
 				if (id != searchId) {
@@ -419,51 +467,122 @@ public final class PackBrowser {
 	}
 
 	/**
-	 * Ask Modrinth which projects the jars already in the mods folder belong to (by SHA-1), so
-	 * mods the launcher or the player put there show as installed too. Worker thread only.
+	 * Look through the mods folder: hash every jar (turned off ones too) and ask Modrinth which
+	 * project and version each is, so mods the launcher or the player put there count as installed
+	 * and are known to fit this game or not. Jars this page added are known by the hash it kept,
+	 * should Modrinth no longer list them. Worker thread only.
+	 *
+	 * @param fresh hash every file again (before adding a mod) rather than trust name, size and time
+	 * @throws IOException when a jar can't be read or Modrinth can't be asked: what was learned so
+	 *         far is kept for the labels, but the folder isn't known well enough to add a mod
 	 */
-	private void scanMods() {
+	private void scanMods(boolean fresh) throws IOException {
 		File dir = folder();
-		File[] inFolder = dir == null ? null : dir.listFiles();
-		if (inFolder == null) {
-			scanned = true;
+		if (dir == null) {
+			throw new IOException("no mods folder");
+		}
+		List<Jar> jars = new ArrayList<Jar>();
+		Map<String, Jar> names = new java.util.HashMap<String, Jar>();
+		hashJars(dir, fresh, jars, names);
+		// The whole Fabric API waits here while the launcher's cut-down one is loaded: it is installed.
+		hashJars(new File(dir.getAbsoluteFile().getParentFile(), API_STASH), fresh, jars, null);
+		IOException failed = null;
+		try {
+			List<String> ask = new ArrayList<String>();
+			for (Jar jar : jars) {
+				if (!owners.containsKey(jar.sha1) && !ask.contains(jar.sha1)) {
+					ask.add(jar.sha1);
+				}
+			}
+			for (int from = 0; from < ask.size(); from += ASK_AT_ONCE) {
+				askOwners(ask.subList(from, Math.min(ask.size(), from + ASK_AT_ONCE)));
+			}
+		} catch (IOException e) {
+			failed = e;
+		} catch (RuntimeException e) {
+			failed = new IOException(e);
+		}
+		Map<String, Jar> found = new java.util.HashMap<String, Jar>();
+		for (Jar jar : jars) {
+			String[] owner = owners.get(jar.sha1);
+			if (owner != null && owner != NOT_MODRINTH) {
+				keepBest(found, owner[0], new Jar(jar.path, jar.sha1, jar.enabled, "y".equals(owner[1])));
+				continue;
+			}
+			for (Map.Entry<String, String> e : index.entrySet()) {
+				String[] kept = e.getValue().split("\\|", -1);
+				if (kept.length == 4 && kept[1].equals(jar.sha1)) {
+					boolean fits = kept[2].equals(platform.minecraftVersion()) && kept[3].equals(loader);
+					keepBest(found, e.getKey(), new Jar(jar.path, jar.sha1, jar.enabled, fits));
+				}
+			}
+		}
+		inFolder = names;
+		present = found;
+		if (failed != null) {
+			throw failed;
+		}
+	}
+
+	/** Two jars of one project: the one the game can use is the one that counts. */
+	private static void keepBest(Map<String, Jar> found, String project, Jar jar) {
+		Jar other = found.get(project);
+		if (other == null || (jar.enabled && jar.fits && !(other.enabled && other.fits))) {
+			found.put(project, jar);
+		}
+	}
+
+	private void hashJars(File dir, boolean fresh, List<Jar> jars, Map<String, Jar> names) throws IOException {
+		File[] files = dir.listFiles();
+		if (files == null) {
+			if (dir.isDirectory()) {
+				throw new IOException("the mods folder can't be read");
+			}
 			return;
 		}
-		List<File> files = new ArrayList<File>(java.util.Arrays.asList(inFolder));
-		// The whole Fabric API waits here while the launcher's cut-down one is loaded: it is installed.
-		File[] stashed = new File(dir.getAbsoluteFile().getParentFile(), API_STASH).listFiles();
-		if (stashed != null) {
-			files.addAll(java.util.Arrays.asList(stashed));
+		for (File f : files) {
+			String lower = f.getName().toLowerCase(java.util.Locale.ROOT);
+			boolean off = lower.endsWith(".jar.disabled");
+			if (!f.isFile() || !(off || lower.endsWith(".jar"))) {
+				continue;
+			}
+			String key = f.getAbsolutePath() + '|' + f.length() + '|' + f.lastModified();
+			String hash = fresh ? null : hashed.get(key);
+			if (hash == null) {
+				hash = sha1(f);
+				hashed.put(key, hash);
+			}
+			Jar jar = new Jar(f, hash, !off, false);
+			jars.add(jar);
+			if (names != null) {
+				names.put(lower, jar);
+			}
 		}
-		try {
-			Map<String, String> byHash = new java.util.HashMap<String, String>();
-			for (File f : files) {
-				String lower = f.getName().toLowerCase(java.util.Locale.ROOT);
-				if (byHash.size() < MAX_SCANNED && f.isFile() && f.length() <= MAX_PACK_BYTES
-						&& (lower.endsWith(".jar") || lower.endsWith(".jar.disabled"))) {
-					byHash.put(sha1(f), f.getName());
-				}
+	}
+
+	private void askOwners(List<String> hashes) throws IOException {
+		JsonObject ask = new JsonObject();
+		JsonArray list = new JsonArray();
+		for (String hash : hashes) {
+			list.add(new JsonPrimitive(hash));
+		}
+		ask.add("hashes", list);
+		ask.addProperty("algorithm", "sha1");
+		JsonObject answer = gson.fromJson(net.post(API + "/version_files", gson.toJson(ask)), JsonObject.class);
+		if (answer == null) {
+			throw new IOException("no answer from Modrinth");
+		}
+		Map<String, String[]> got = new java.util.HashMap<String, String[]>();
+		for (Map.Entry<String, JsonElement> e : answer.entrySet()) {
+			JsonObject version = e.getValue().getAsJsonObject();
+			String project = str(version, "project_id");
+			if (!project.isEmpty()) {
+				got.put(e.getKey().toLowerCase(java.util.Locale.ROOT),
+						new String[] {project, fits(version, platform.minecraftVersion(), kind, loader) ? "y" : "n"});
 			}
-			if (!byHash.isEmpty()) {
-				JsonObject ask = new JsonObject();
-				JsonArray hashes = new JsonArray();
-				for (String hash : byHash.keySet()) {
-					hashes.add(new JsonPrimitive(hash));
-				}
-				ask.add("hashes", hashes);
-				ask.addProperty("algorithm", "sha1");
-				JsonObject answer = gson.fromJson(net.post(API + "/version_files", gson.toJson(ask)), JsonObject.class);
-				for (Map.Entry<String, JsonElement> e : answer.entrySet()) {
-					String project = str(e.getValue().getAsJsonObject(), "project_id");
-					String file = byHash.get(e.getKey().toLowerCase(java.util.Locale.ROOT));
-					if (!project.isEmpty() && file != null) {
-						present.put(project, file);
-					}
-				}
-			}
-			scanned = true;
-		} catch (IOException | RuntimeException e) {
-			// Only costs the "Installed" labels of mods added outside the game; tried again on the next search.
+		}
+		for (String hash : hashes) {
+			owners.put(hash, got.containsKey(hash) ? got.get(hash) : NOT_MODRINTH);
 		}
 	}
 
@@ -570,7 +689,8 @@ public final class PackBrowser {
 
 	/** The file a project's version was installed as, if it's still in the folder. */
 	public boolean versionInstalled(String projectId, Version v) {
-		return v.fileName.equals(installedFile(projectId));
+		String file = installedFile(projectId);
+		return file != null && v.fileName.equals(file.endsWith(".disabled") ? file.substring(0, file.length() - ".disabled".length()) : file);
 	}
 
 	/**
@@ -631,6 +751,8 @@ public final class PackBrowser {
 			} catch (MissingDependency e) {
 				// Adding the mod alone would leave a game that doesn't start: add nothing, and say why.
 				status = Lang.t("looks.mods.needs_missing", pack.title, title(e.project));
+			} catch (Refused e) {
+				status = Lang.t(e.key, pack.title, e.project ? title(e.subject) : e.subject);
 			} catch (IOException | RuntimeException e) {
 				status = Lang.t("looks.couldnt_install") + pack.title + ": " + e.getMessage();
 			} finally {
@@ -699,8 +821,10 @@ public final class PackBrowser {
 
 	/**
 	 * A mod, with every mod it can't run without. Nothing goes into the mods folder unless all of
-	 * it arrived whole, no jar already there is replaced, and a project that is there (in any
-	 * version) is left as it is.
+	 * it arrived whole and every jar found its place (else what was placed is taken out again), no
+	 * jar already there is replaced, and a project that is there (in any version) is left as it is.
+	 * What is there is told by a look through the folder made now, and again once the downloads
+	 * are in: by each jar's contents, never by its name.
 	 */
 	private void installMod(Pack pack, JsonObject release) throws IOException {
 		File dir = folder();
@@ -708,71 +832,155 @@ public final class PackBrowser {
 			throw new IOException("no mods folder");
 		}
 		dir.mkdirs();
-		if (!scanned) {
-			scanMods();
-		}
-		if (installedFile(pack.id) != null) {
+		look();
+		if (present.containsKey(pack.id)) {
 			status = Lang.t("looks.mods.already_there", pack.title);
 			return;
 		}
 		Map<String, JsonObject> plan = withRequired(pack.id, release);
-		Map<String, String> names = new java.util.LinkedHashMap<String, String>();
-		Map<String, JsonObject> files = new java.util.LinkedHashMap<String, JsonObject>();
-		for (Map.Entry<String, JsonObject> e : plan.entrySet()) {
-			JsonObject file = primaryFile(e.getValue().getAsJsonArray("files"));
-			String name = safeName(str(file, "filename"), kind);
-			if (new File(dir, name).exists() || new File(dir, name + ".disabled").exists()) {
-				// Never replace a jar the running game may have open, or one that was turned off.
-				index.put(e.getKey(), name);
-				if (e.getKey().equals(pack.id)) {
-					saveIndex();
-					status = Lang.t("looks.mods.already_there", pack.title);
-					return;
-				}
-				continue;
-			}
-			names.put(e.getKey(), name);
-			files.put(e.getKey(), file);
+		Map<String, JsonObject> files = toAdd(pack, plan);
+		if (files == null) {
+			status = Lang.t("looks.mods.already_there", pack.title);
+			return;
 		}
 		Map<String, File> partials = new java.util.LinkedHashMap<String, File>();
 		List<String> added = new ArrayList<String>();
-		boolean main = false;
+		Map<String, Jar> placed = new java.util.LinkedHashMap<String, Jar>();
+		boolean done = false;
 		try {
 			for (Map.Entry<String, JsonObject> e : files.entrySet()) {
 				partials.put(e.getKey(), fetch(e.getValue(), dir));
 			}
+			// The folder may have changed while that ran.
+			files = toAdd(pack, plan);
+			if (files == null) {
+				status = Lang.t("looks.mods.already_there", pack.title);
+				return;
+			}
 			// What it needs goes in first, so the mod is never there without it.
-			List<String> order = new ArrayList<String>(partials.keySet());
+			List<String> order = new ArrayList<String>(files.keySet());
 			order.remove(pack.id);
 			order.add(pack.id);
 			for (String project : order) {
-				String name = names.get(project);
+				JsonObject file = files.get(project);
+				File target = new File(dir, safeName(str(file, "filename"), kind));
+				String expected = expectedSha1(file);
 				try {
-					placeNew(partials.get(project).toPath(), new File(dir, name).toPath());
-					if (project.equals(pack.id)) {
-						main = true;
-					} else {
+					placer.place(partials.get(project).toPath(), target.toPath());
+					placed.put(project, new Jar(target, expected, true, true));
+					if (!project.equals(pack.id)) {
 						added.add(project);
 					}
 				} catch (java.nio.file.FileAlreadyExistsException e) {
-					// Put there while this was downloading: that file stays.
+					// Put there since the look: it stays, and only the very same file will do.
+					if (!target.isFile() || !expected.equals(sha1(target))) {
+						throw new Refused("looks.mods.name_taken", target.getName(), false);
+					}
 				}
-				index.put(project, name);
-				present.put(project, name);
 			}
+			done = true;
 		} finally {
+			if (!done) {
+				// Part of it would be a mod without what it needs: take out what this put in.
+				for (Jar jar : placed.values()) {
+					removeOwn(jar);
+				}
+			}
 			for (File partial : partials.values()) {
 				partial.delete();
 			}
-			saveIndex();
 		}
-		if (!main) {
+		Map<String, Jar> now = new java.util.HashMap<String, Jar>(present);
+		Map<String, Jar> names = new java.util.HashMap<String, Jar>(inFolder);
+		for (Map.Entry<String, Jar> e : placed.entrySet()) {
+			Jar jar = e.getValue();
+			owners.put(jar.sha1, new String[] {e.getKey(), "y"});
+			now.put(e.getKey(), jar);
+			names.put(jar.path.getName().toLowerCase(java.util.Locale.ROOT), jar);
+			index.put(e.getKey(), jar.path.getName() + '|' + jar.sha1 + '|' + platform.minecraftVersion() + '|' + loader);
+		}
+		present = now;
+		inFolder = names;
+		saveIndex();
+		if (!placed.containsKey(pack.id)) {
 			status = Lang.t("looks.mods.already_there", pack.title);
 			return;
 		}
 		status = added.isEmpty() ? Lang.t("looks.mods.added_restart", pack.title)
 				: Lang.t("looks.mods.added_with_needed", pack.title, titles(added));
 		Notices.post(pack.title, Lang.t("looks.mods.restart_notice"));
+	}
+
+	/** A fresh look through the mods folder; without one nothing is added (it could double a mod). */
+	private void look() throws IOException {
+		try {
+			scanMods(true);
+		} catch (IOException | RuntimeException e) {
+			throw new Refused("looks.mods.cant_check", "", false);
+		}
+	}
+
+	/**
+	 * What of {@code plan} still has to go into the mods folder as it is right now, each with its
+	 * file; null when the mod itself is there. A needed mod that is there and usable is left out.
+	 *
+	 * @throws Refused when a needed mod is there but off or for another game, or a different file
+	 *         has the name one of them would get (most likely another build of that mod)
+	 */
+	private Map<String, JsonObject> toAdd(Pack pack, Map<String, JsonObject> plan) throws IOException {
+		look();
+		Map<String, JsonObject> out = new java.util.LinkedHashMap<String, JsonObject>();
+		for (Map.Entry<String, JsonObject> e : plan.entrySet()) {
+			String project = e.getKey();
+			boolean main = project.equals(pack.id);
+			if (main ? present.containsKey(project) : have(project)) {
+				if (main) {
+					return null;
+				}
+				continue;
+			}
+			JsonObject file = primaryFile(e.getValue().getAsJsonArray("files"));
+			String name = safeName(str(file, "filename"), kind).toLowerCase(java.util.Locale.ROOT);
+			Jar there = inFolder.get(name);
+			if (there == null) {
+				there = inFolder.get(name + ".disabled");
+			}
+			if (there == null) {
+				out.put(project, file);
+				continue;
+			}
+			if (!there.sha1.equals(expectedSha1(file))) {
+				throw new Refused("looks.mods.name_taken", there.path.getName(), false);
+			}
+			// The very file, though Modrinth didn't say so: it is this project.
+			if (main) {
+				return null;
+			}
+			if (!there.enabled) {
+				throw new Refused("looks.mods.needs_off", project, true);
+			}
+		}
+		return out;
+	}
+
+	private static String expectedSha1(JsonObject file) throws IOException {
+		JsonObject hashes = file.has("hashes") && file.get("hashes").isJsonObject() ? file.getAsJsonObject("hashes") : new JsonObject();
+		String expected = str(hashes, "sha1").toLowerCase(java.util.Locale.ROOT);
+		if (!expected.matches("[0-9a-f]{40}")) {
+			throw new IOException("the file has no checksum");
+		}
+		return expected;
+	}
+
+	/** Take back a jar this installation placed, unless it has since become some other file. */
+	private static void removeOwn(Jar jar) {
+		try {
+			if (jar.path.isFile() && jar.sha1.equals(sha1(jar.path))) {
+				Files.deleteIfExists(jar.path.toPath());
+			}
+		} catch (IOException e) {
+			// Can't be read, so can't be told to be ours: it stays.
+		}
 	}
 
 	/**
@@ -790,11 +998,24 @@ public final class PackBrowser {
 		} catch (IOException | UnsupportedOperationException | SecurityException e) {
 			// No hard links here (FAT, some network folders): copy instead.
 		}
+		copyNew(partial, target);
+	}
+
+	/**
+	 * Copy into a file that this call itself creates, or not at all. Only once the create has
+	 * succeeded is {@code target} this call's to delete when the copy fails; before that, whatever
+	 * is under that name is somebody else's.
+	 */
+	static void copyNew(java.nio.file.Path partial, java.nio.file.Path target) throws IOException {
+		java.io.OutputStream out = Files.newOutputStream(target, java.nio.file.StandardOpenOption.CREATE_NEW,
+				java.nio.file.StandardOpenOption.WRITE);
 		try {
-			Files.copy(partial, target);
-		} catch (java.nio.file.FileAlreadyExistsException e) {
-			throw e;
-		} catch (IOException e) {
+			try {
+				Files.copy(partial, out);
+			} finally {
+				out.close();
+			}
+		} catch (IOException | RuntimeException e) {
 			// Half a jar would stop the game from starting.
 			Files.deleteIfExists(target);
 			throw e;
@@ -807,6 +1028,7 @@ public final class PackBrowser {
 	 * the mod names, when that fits), and what those require in turn. In the order found.
 	 *
 	 * @throws MissingDependency when a required mod has no version for this game and loader
+	 * @throws Refused when a required mod is in the folder but can't be used, or isn't on Modrinth
 	 */
 	Map<String, JsonObject> withRequired(String project, JsonObject release) throws IOException {
 		Map<String, JsonObject> plan = new java.util.LinkedHashMap<String, JsonObject>();
@@ -826,8 +1048,16 @@ public final class PackBrowser {
 				String needed = str(entry.getAsJsonObject(), "project_id");
 				String versionId = str(entry.getAsJsonObject(), "version_id");
 				if (needed.isEmpty() && versionId.isEmpty()) {
-					// A file from outside Modrinth: nothing to fetch (the launcher passes these by too).
-					continue;
+					// A file from outside Modrinth: nothing to fetch, so it has to be in the folder, turned on.
+					String outside = plainName(str(entry.getAsJsonObject(), "file_name"));
+					Jar there = outside.isEmpty() ? null : inFolder.get(outside.toLowerCase(java.util.Locale.ROOT));
+					if (there != null && there.enabled) {
+						continue;
+					}
+					if (outside.isEmpty()) {
+						throw new IOException("it needs a mod that isn't on Modrinth");
+					}
+					throw new Refused("looks.mods.needs_outside", outside, false);
 				}
 				JsonObject named = null;
 				if (!versionId.isEmpty() && (needed.isEmpty() || !known(plan, needed))) {
@@ -866,8 +1096,27 @@ public final class PackBrowser {
 		return plan;
 	}
 
-	private boolean known(Map<String, JsonObject> plan, String project) {
-		return plan.containsKey(project) || installedFile(project) != null;
+	private boolean known(Map<String, JsonObject> plan, String project) throws Refused {
+		return plan.containsKey(project) || have(project);
+	}
+
+	/**
+	 * Whether a needed project is in the mods folder ready to load. One that is there but turned
+	 * off, or in a version for another game or loader, is no use, and a second jar of it can't go
+	 * beside it: that stops the install, and says which.
+	 */
+	private boolean have(String project) throws Refused {
+		Jar jar = present.get(project);
+		if (jar == null) {
+			return false;
+		}
+		if (!jar.enabled) {
+			throw new Refused("looks.mods.needs_off", project, true);
+		}
+		if (!jar.fits) {
+			throw new Refused("looks.mods.needs_unfit", project, true);
+		}
+		return true;
 	}
 
 	/** A project's name for a message; its id when Modrinth can't be asked. */
