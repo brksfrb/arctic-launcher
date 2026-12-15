@@ -6,8 +6,14 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ForkJoinPool;
@@ -16,6 +22,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 
 class WorkerPriorityTest {
@@ -148,7 +155,7 @@ class WorkerPriorityTest {
 		for (int round = 0; round < 20; round++) {
 			Thread ran = onWorker(() -> {
 				CompletableFuture<Thread> on = new CompletableFuture<>();
-				WorkerPriority.COMMON_POOL.execute(() -> on.complete(Thread.currentThread()));
+				WorkerPriority.atNormal((Executor) ForkJoinPool.commonPool()).execute(() -> on.complete(Thread.currentThread()));
 				return on.get(10, TimeUnit.SECONDS);
 			});
 			assertEquals(Thread.NORM_PRIORITY, ran.getPriority());
@@ -156,6 +163,161 @@ class WorkerPriorityTest {
 					"not on the worker pool");
 		}
 		assertEquals(LOWERED, (int) onWorker(() -> Thread.currentThread().getPriority()));
+	}
+
+	/** The executor given is the one that gets the work: each task once, unchanged, handed over at normal priority. */
+	@Test void theWrappedExecutorIsTheOneThatGetsTheWork() throws Exception {
+		List<Runnable> got = Collections.synchronizedList(new ArrayList<Runnable>());
+		List<Integer> priorityAtHandOver = Collections.synchronizedList(new ArrayList<Integer>());
+		List<Thread> handedOverOn = Collections.synchronizedList(new ArrayList<Thread>());
+		Executor games = task -> {
+			got.add(task);
+			priorityAtHandOver.add(Thread.currentThread().getPriority());
+			handedOverOn.add(Thread.currentThread());
+		};
+		Executor wrapped = WorkerPriority.atNormal(games);
+		List<Runnable> sent = new ArrayList<>();
+		for (int i = 0; i < 5; i++) {
+			Runnable task = () -> { };
+			sent.add(task);
+			Thread worker = onWorker(() -> {
+				wrapped.execute(task);
+				return Thread.currentThread();
+			});
+			assertSame(worker, handedOverOn.get(i), "handed over on the calling thread, no thread in between");
+		}
+		assertEquals(sent.size(), got.size());
+		for (int i = 0; i < sent.size(); i++) {
+			assertSame(sent.get(i), got.get(i), "the task itself, not a wrapper run somewhere else");
+			assertEquals(Thread.NORM_PRIORITY, (int) priorityAtHandOver.get(i));
+		}
+		assertNull(WorkerPriority.atNormal((Executor) null));
+	}
+
+	/**
+	 * What the second review found: with two processors the common pool has one thread, and Java 25 still uses it
+	 * for a future continued without an executor (older Java starts a thread per task there). The hook must keep
+	 * whichever the running Java uses. Checked in a two-processor JVM of the Java running the tests (25 in CI).
+	 */
+	@Test void onTwoCoresTheContinuationRunsWhereTheRunningJavaWouldRunIt() throws Exception {
+		Assumptions.assumeTrue(hasDefaultExecutor(), "Java 9+ (the hooked versions run on Java 21 and 25)");
+		String classPath = Paths.get(WorkerPriority.class.getProtectionDomain().getCodeSource().getLocation().toURI())
+				+ System.getProperty("path.separator")
+				+ Paths.get(TwoCoreProbe.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+		Process probe = new ProcessBuilder(Paths.get(System.getProperty("java.home"), "bin", "java").toString(),
+				"-XX:ActiveProcessorCount=2", "-cp", classPath, TwoCoreProbe.class.getName())
+				.redirectErrorStream(true).start();
+		String out = new String(readAll(probe.getInputStream()), StandardCharsets.UTF_8);
+		assertTrue(probe.waitFor(60, TimeUnit.SECONDS), out);
+		assertEquals(0, probe.exitValue(), out);
+		assertTrue(out.contains("cpus=2 "), out);
+		assertTrue(out.contains(" commonPoolParallelism=1 "), out);
+		// The same executor as the game's own call, and the same kind of thread.
+		assertTrue(out.contains(" hookedExecutorIsTheFuturesDefault=true "), out);
+		assertTrue(out.contains(" hookedOnCommonPool=" + value(out, "vanillaOnCommonPool") + " "), out);
+		assertTrue(out.contains(" hookedPriorities=[" + Thread.NORM_PRIORITY + "] "), out);
+		if ("true".equals(value(out, "defaultIsCommonPool"))) {
+			// Java 25: the pool's one thread is reused, not a new thread per continuation.
+			assertEquals("true", value(out, "hookedOnCommonPool"), out);
+			assertEquals(value(out, "vanillaThreads"), value(out, "hookedThreads"), out);
+			assertEquals("1", value(out, "hookedThreads"), out);
+		}
+		if (javaFeatureVersion() >= 25) {
+			assertEquals("true", value(out, "defaultIsCommonPool"), out);
+		}
+	}
+
+	private static String value(String out, String key) {
+		int at = out.indexOf(" " + key + "=");
+		assertTrue(at >= 0, key + " missing in: " + out);
+		int from = at + key.length() + 2;
+		return out.substring(from, out.indexOf(' ', from));
+	}
+
+	private static byte[] readAll(java.io.InputStream in) throws Exception {
+		java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+		byte[] buf = new byte[4096];
+		for (int n; (n = in.read(buf)) > 0;) {
+			out.write(buf, 0, n);
+		}
+		return out.toByteArray();
+	}
+
+	private static boolean hasDefaultExecutor() {
+		try {
+			CompletableFuture.class.getMethod("defaultExecutor");
+			return true;
+		} catch (NoSuchMethodException e) {
+			return false;
+		}
+	}
+
+	private static int javaFeatureVersion() {
+		String v = System.getProperty("java.specification.version");
+		return v.startsWith("1.") ? Integer.parseInt(v.substring(2)) : Integer.parseInt(v);
+	}
+
+	/**
+	 * Run in its own JVM (two processors): the 26.1.x model-loading pattern, a future completed by a lowered
+	 * worker and continued without an executor, once as the game writes it and once as the hook rewrites it.
+	 * Prints one line of facts for the test above. (The core is compiled for Java 8, hence the reflection.)
+	 */
+	public static final class TwoCoreProbe {
+		private static final int ROUNDS = 30;
+
+		public static void main(String[] args) throws Exception {
+			ForkJoinPool workers = new ForkJoinPool(1,
+					WorkerPriority.lower(ForkJoinPool.defaultForkJoinWorkerThreadFactory), null, true);
+			Executor defaultExecutor = defaultExecutor(new CompletableFuture<Object>());
+			// The hook first, so no pool thread exists yet when a lowered worker first hands work over.
+			Set<Thread> hooked = new HashSet<>();
+			Set<Integer> hookedPriorities = new java.util.TreeSet<>();
+			boolean sameExecutor = true;
+			for (int i = 0; i < ROUNDS; i++) {
+				CompletableFuture<Object> loaded = new CompletableFuture<>();
+				Executor own = defaultExecutor(loaded);
+				sameExecutor &= own == defaultExecutor;
+				CompletableFuture<Thread> then = loaded.thenApplyAsync(x -> Thread.currentThread(), WorkerPriority.atNormal(own));
+				workers.execute(() -> loaded.complete("models"));
+				Thread ran = then.get(10, TimeUnit.SECONDS);
+				hooked.add(ran);
+				hookedPriorities.add(ran.getPriority());
+				Thread.sleep(5);
+			}
+			Set<Thread> vanilla = new HashSet<>();
+			for (int i = 0; i < ROUNDS; i++) {
+				CompletableFuture<Object> loaded = new CompletableFuture<>();
+				CompletableFuture<Thread> then = loaded.thenApplyAsync(x -> Thread.currentThread());
+				workers.execute(() -> loaded.complete("models"));
+				vanilla.add(then.get(10, TimeUnit.SECONDS));
+				Thread.sleep(5);
+			}
+			System.out.println("java=" + System.getProperty("java.specification.version")
+					+ " cpus=" + Runtime.getRuntime().availableProcessors()
+					+ " commonPoolParallelism=" + ForkJoinPool.getCommonPoolParallelism()
+					+ " defaultIsCommonPool=" + (defaultExecutor == ForkJoinPool.commonPool())
+					+ " hookedExecutorIsTheFuturesDefault=" + sameExecutor
+					+ " vanillaOnCommonPool=" + allOnCommonPool(vanilla)
+					+ " hookedOnCommonPool=" + allOnCommonPool(hooked)
+					+ " vanillaThreads=" + vanilla.size()
+					+ " hookedThreads=" + hooked.size()
+					+ " hookedPriorities=" + hookedPriorities.toString().replace(" ", "")
+					+ " end");
+			workers.shutdownNow();
+		}
+
+		private static Executor defaultExecutor(CompletableFuture<?> future) throws Exception {
+			return (Executor) CompletableFuture.class.getMethod("defaultExecutor").invoke(future);
+		}
+
+		private static boolean allOnCommonPool(Set<Thread> threads) {
+			for (Thread t : threads) {
+				if (!(t instanceof ForkJoinWorkerThread) || ((ForkJoinWorkerThread) t).getPool() != ForkJoinPool.commonPool()) {
+					return false;
+				}
+			}
+			return true;
+		}
 	}
 
 	private static String adapter(String relative) throws Exception {
@@ -187,7 +349,8 @@ class WorkerPriorityTest {
 	@Test void theCommonPoolHookCoversTheVersionsWithAnExecutorlessContinuation() throws Exception {
 		String mixin = adapter("src/main/java/com/arcticlauncher/mod/mixin/WorkerCommonPoolMixin.java");
 		assertTrue(mixin.startsWith("//#if MC >= 1.20.5 && MC < 1.21 || MC >= 26.1 && MC < 26.2"));
-		assertTrue(mixin.contains("thenApplyAsync(then, WorkerPriority.COMMON_POOL)"));
+		// The future's own default executor, not one picked here (see the two-core test above).
+		assertTrue(mixin.contains("future.thenApplyAsync(then, WorkerPriority.atNormal(future.defaultExecutor()))"));
 		assertTrue(adapter("common.gradle").contains(
 				"workerCommonPool: (atLeast('1.20.5') && !atLeast('1.21')) || (atLeast('26.1') && !atLeast('26.2'))"));
 		assertTrue(adapter("src/main/resources/arctic.mixins.json").matches("(?s).*<% if \\(workerCommonPool\\) \\{ %>\\s+\"WorkerCommonPoolMixin\".*"));

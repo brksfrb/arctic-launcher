@@ -4,7 +4,6 @@ import java.util.Collections;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinPool.ForkJoinWorkerThreadFactory;
 import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.ThreadFactory;
@@ -19,7 +18,7 @@ import java.util.concurrent.ThreadFactory;
  * pools: the first chunk scan sent to the I/O pool makes an "IO-Worker", a future continued without an executor
  * makes a common-pool thread. Those must not end up lowered as well. So a thread that a lowered worker makes for
  * another pool gets the normal priority that worker would have passed on unchanged: {@link #normal} for a pool
- * with its own thread factory, {@link #COMMON_POOL} for the JDK's shared pool (no factory to wrap there).
+ * with its own thread factory, {@link #atNormal(Executor)} for the JDK's shared pool (no factory to wrap there).
  * Threads made by any other thread are left exactly as the game makes them (an "IO-Worker" first needed by the
  * render thread has always run at that thread's raised priority).
  */
@@ -28,20 +27,6 @@ public final class WorkerPriority {
 
 	/** The workers lowered here (weakly held): the only threads whose children are corrected. */
 	private static final Set<Thread> LOWERED = Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<Thread, Boolean>()));
-
-	/**
-	 * What a future without an executor runs on (the common pool, or a thread per task when that pool has no
-	 * real parallelism, as in the JDK), handed over from a lowered worker as if it were a normal thread. The pool
-	 * makes its threads while the task is handed over, on the calling thread; a thread made later is made by a
-	 * pool thread, which by then is a normal one.
-	 */
-	public static final Executor COMMON_POOL = task -> atNormal(() -> {
-		if (ForkJoinPool.getCommonPoolParallelism() > 1) {
-			ForkJoinPool.commonPool().execute(task);
-		} else {
-			new Thread(task).start();
-		}
-	});
 
 	private WorkerPriority() {
 	}
@@ -75,6 +60,20 @@ public final class WorkerPriority {
 			}
 			return thread;
 		};
+	}
+
+	/**
+	 * The same executor, handed its work by a lowered worker as if by a normal thread. For a future continued
+	 * without an executor: pass the future's own default executor, so the work runs exactly where the game would
+	 * have run it (the JDK decides that: the common pool, or on some Java versions a thread per task when that
+	 * pool has no real parallelism). Nothing is chosen or created here. A pool makes its threads while the task
+	 * is handed over, on the calling thread; a thread made later is made by a pool thread, by then a normal one.
+	 */
+	public static Executor atNormal(Executor executor) {
+		if (executor == null) {
+			return null;
+		}
+		return task -> atNormal(() -> executor.execute(task));
 	}
 
 	/** Runs the action with a lowered worker at normal priority for that long, so threads made in it are normal. */
