@@ -1,150 +1,95 @@
 //#if MC < 1.9
 package com.arcticlauncher.legacy.mixin;
 
-import com.arcticlauncher.client.ArcticClient;
-import com.arcticlauncher.client.config.ClientConfig;
+import java.nio.FloatBuffer;
+
 import com.arcticlauncher.legacy.LegacyHooks;
+import com.arcticlauncher.legacy.LegacyOldItems;
 import com.mojang.blaze3d.platform.GlStateManager;
 import net.minecraft.client.render.item.ItemRenderer;
 import net.minecraft.client.render.model.BakedModel;
 import net.minecraft.client.render.model.json.ModelTransformation;
-import net.minecraft.client.render.model.json.Transformation;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.entity.player.PlayerEntity;
-import net.minecraft.item.BlockItem;
-import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
-import net.minecraft.item.Items;
-import net.minecraft.util.UseAction;
+import org.lwjgl.BufferUtils;
+import org.lwjgl.opengl.GL11;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * 1.7 item position, 1.8.9: flat items (tools, swords, food, bows) are held the way 1.7 held them, in
  * first person and in third person. 1.7 drew an item as a flat picture with one fixed turn and offset, and
- * set it into the hand with a few more per kind of item; 1.8 gave each item model its own. Both are
- * written out here from 1.7.10's code and swapped in for the model's own, with the model's frame
- * (centered, half size) taken into account.
+ * set it into the hand with a few more per kind of item; 1.8 gave each item model its own. 1.7.10's are
+ * swapped in for the model's own here; the steps themselves, and how the model is fitted to 1.7's
+ * picture, are in OldItemPose (core), and which draws get them in LegacyOldItems.
+ *
+ * <p>The game applies the model's own transform differently under each loader: vanilla calls
+ * ModelTransformation.apply, Forge calls ForgeHooksClient.handleCameraTransforms, and OptiFine's copy of
+ * this class calls Forge's by reflection. A hook on any one of those calls is missing under the others
+ * (the Forge one crashed the game at startup with OptiFine installed). So none of them is touched: the
+ * matrix is saved before the transform, whatever applies it, and put back before the model is drawn, with
+ * 1.7's steps on it. Both places are calls every variant of this method has. Every hook is optional: if
+ * one finds no place, items keep the game's own position and the game starts.
  */
 @Mixin(ItemRenderer.class)
 abstract class OldItemPositionMixin {
+	private static final String WITH_ENTITY = "renderItem(Lnet/minecraft/item/ItemStack;Lnet/minecraft/entity/LivingEntity;"
+			+ "Lnet/minecraft/client/render/model/json/ModelTransformation$Mode;)V";
 	private static final String WITH_MODEL = "renderItem(Lnet/minecraft/item/ItemStack;Lnet/minecraft/client/render/model/BakedModel;"
 			+ "Lnet/minecraft/client/render/model/json/ModelTransformation$Mode;)V";
+	/** The last step before the model's transform: flat items are doubled here. */
+	private static final String BEFORE_TRANSFORM = "Lnet/minecraft/client/render/item/ItemRenderer;preRenderGuiItemModel(Lnet/minecraft/item/ItemStack;)V";
+	/** The first step after it: the model is drawn. */
+	private static final String DRAW = "Lnet/minecraft/client/render/item/ItemRenderer;renderItem(Lnet/minecraft/item/ItemStack;"
+			+ "Lnet/minecraft/client/render/model/BakedModel;)V";
+	private static final int GL_FRONT = 1028;
+	private static final int GL_BACK = 1029;
 
-	/** What is being drawn (this frame's draw call on this thread). */
-	@Unique
-	private static ItemStack arctic$stack;
-	@Unique
-	private static BakedModel arctic$model;
+	/** Who holds what is being drawn (this frame's draw call on this thread). */
 	@Unique
 	private static LivingEntity arctic$entity;
-	/** The item's turn mirrors it (a negative size), so its faces must be culled the other way round. */
+	/** The matrix before the model's own transform, and whether this draw saved one. */
 	@Unique
-	private static boolean arctic$mirrored;
+	private static final FloatBuffer arctic$before = BufferUtils.createFloatBuffer(16);
+	@Unique
+	private static boolean arctic$saved;
 
-	@Shadow
-	private boolean isNegativeScale(Transformation transformation) {
-		return false;
-	}
-
-	@Inject(method = "renderItem(Lnet/minecraft/item/ItemStack;Lnet/minecraft/entity/LivingEntity;"
-			+ "Lnet/minecraft/client/render/model/json/ModelTransformation$Mode;)V", at = @At("HEAD"))
+	@Inject(method = WITH_ENTITY, at = @At("HEAD"), require = 0)
 	private void arctic$entity(ItemStack stack, LivingEntity entity, ModelTransformation.Mode mode, CallbackInfo ci) {
 		arctic$entity = entity;
 	}
 
-	@Inject(method = WITH_MODEL, at = @At("HEAD"))
-	private void arctic$model(ItemStack stack, BakedModel model, ModelTransformation.Mode mode, CallbackInfo ci) {
-		arctic$stack = stack;
-		arctic$model = model;
-		arctic$mirrored = false;
+	@Inject(method = WITH_ENTITY, at = @At("RETURN"), require = 0)
+	private void arctic$entityDone(ItemStack stack, LivingEntity entity, ModelTransformation.Mode mode, CallbackInfo ci) {
+		arctic$entity = null;
 	}
 
-	@Redirect(method = WITH_MODEL, at = @At(value = "INVOKE",
-			target = "Lnet/minecraft/client/render/item/ItemRenderer;isNegativeScale(Lnet/minecraft/client/render/model/json/Transformation;)Z"))
-	private boolean arctic$culling(ItemRenderer self, Transformation transformation) {
-		return isNegativeScale(transformation) ^ arctic$mirrored;
+	@Inject(method = WITH_MODEL, at = @At(value = "INVOKE", target = BEFORE_TRANSFORM, shift = At.Shift.AFTER), require = 0)
+	private void arctic$save(ItemStack stack, BakedModel model, ModelTransformation.Mode mode, CallbackInfo ci) {
+		LegacyOldItems.sawSave();
+		arctic$saved = LegacyOldItems.wanted(stack, model, mode, LegacyHooks.heldLayerActive);
+		if (arctic$saved) {
+			arctic$before.clear();
+			GL11.glGetFloat(GL11.GL_MODELVIEW_MATRIX, arctic$before);
+		}
 	}
 
-	@Redirect(method = WITH_MODEL, at = @At(value = "INVOKE",
-			target = "Lnet/minecraft/client/render/model/json/ModelTransformation;apply(Lnet/minecraft/client/render/model/json/ModelTransformation$Mode;)V"))
-	private void arctic$place(ModelTransformation transformation, ModelTransformation.Mode mode) {
-		ClientConfig config = ArcticClient.config();
-		ItemStack stack = arctic$stack;
-		BakedModel model = arctic$model;
-		boolean first = mode == ModelTransformation.Mode.FIRST_PERSON && config.oldItemPosition;
-		boolean third = mode == ModelTransformation.Mode.THIRD_PERSON && config.oldThirdPerson && LegacyHooks.heldLayerActive;
-		if ((!first && !third) || stack == null || model == null || model.hasDepth() || model.isBuiltin()
-				|| stack.getItem() instanceof BlockItem) {
-			transformation.apply(mode);
+	@Inject(method = WITH_MODEL, at = @At(value = "INVOKE", target = DRAW), require = 0)
+	private void arctic$place(ItemStack stack, BakedModel model, ModelTransformation.Mode mode, CallbackInfo ci) {
+		LegacyOldItems.sawPlace();
+		if (!arctic$saved) {
 			return;
 		}
-		Item item = stack.getItem();
-		if (third) {
-			// The bow's and the tools' turns flip the item (a negative size); other items' don't.
-			arctic$mirrored = item == Items.BOW || item.isHandheld();
-			heldInThirdPerson(item, stack, arctic$entity);
-		} else if (item.shouldRotate()) {
-			// Fishing rods and carrots on a sticks are turned around in the hand.
-			GlStateManager.rotate(180f, 0f, 1f, 0f);
-		}
-		flatItem();
-	}
-
-	/** How 1.7 set an item into the hand in third person (RenderPlayer): by kind. */
-	@Unique
-	private static void heldInThirdPerson(Item item, ItemStack stack, LivingEntity holder) {
-		if (item == Items.BOW) {
-			GlStateManager.translate(0f, 0.125f, 0.3125f);
-			GlStateManager.rotate(-20f, 0f, 1f, 0f);
-			GlStateManager.scale(0.625f, -0.625f, 0.625f);
-			GlStateManager.rotate(-100f, 1f, 0f, 0f);
-			GlStateManager.rotate(45f, 0f, 1f, 0f);
-		} else if (item.isHandheld()) {
-			if (item.shouldRotate()) {
-				GlStateManager.rotate(180f, 0f, 0f, 1f);
-				GlStateManager.translate(0f, -0.125f, 0f);
-			}
-			if (holder instanceof PlayerEntity && ((PlayerEntity) holder).getItemUseTicks() > 0
-					&& stack.getUseAction() == UseAction.BLOCK) {
-				// Blocking with a sword: held across the body.
-				GlStateManager.translate(0.05f, 0f, -0.1f);
-				GlStateManager.rotate(-50f, 0f, 1f, 0f);
-				GlStateManager.rotate(-10f, 1f, 0f, 0f);
-				GlStateManager.rotate(-60f, 0f, 0f, 1f);
-			}
-			GlStateManager.translate(0f, 0.1875f, 0f);
-			GlStateManager.scale(0.625f, -0.625f, 0.625f);
-			GlStateManager.rotate(-100f, 1f, 0f, 0f);
-			GlStateManager.rotate(45f, 0f, 1f, 0f);
-		} else {
-			GlStateManager.translate(0.25f, 0.1875f, -0.1875f);
-			GlStateManager.scale(0.375f, 0.375f, 0.375f);
-			GlStateManager.rotate(60f, 0f, 0f, 1f);
-			GlStateManager.rotate(-90f, 1f, 0f, 0f);
-			GlStateManager.rotate(20f, 0f, 0f, 1f);
-		}
-	}
-
-	/**
-	 * 1.7's flat item (ItemRenderer.renderItem): a picture from (0,0) to (1,1), 1/16 thick behind it, set
-	 * with a fixed offset, size and turn. The model here is centered on (0.5, 0.5, 0.5) and drawn at half
-	 * size, with its two faces 1/16 apart around the middle, so those are put back first.
-	 */
-	@Unique
-	private static void flatItem() {
-		GlStateManager.translate(0f, -0.3f, 0f);
-		GlStateManager.scale(1.5f, 1.5f, 1.5f);
-		GlStateManager.rotate(50f, 0f, 1f, 0f);
-		GlStateManager.rotate(335f, 0f, 0f, 1f);
-		GlStateManager.translate(-0.9375f, -0.0625f, 0f);
-		GlStateManager.translate(0.5f, 0.5f, -0.03125f);
-		GlStateManager.scale(2f, 2f, 2f);
+		arctic$saved = false;
+		// Still inside the game's own pushMatrix for this item: its popMatrix undoes this as it would its own.
+		arctic$before.clear();
+		GL11.glLoadMatrix(arctic$before);
+		boolean mirrored = LegacyOldItems.place(stack, arctic$entity, mode);
+		// The game picked the culling side for its own transform; the game puts GL_BACK back after the draw.
+		GlStateManager.cullFace(mirrored ? GL_FRONT : GL_BACK);
 	}
 }
 //#endif
