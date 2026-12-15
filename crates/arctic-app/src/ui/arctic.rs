@@ -371,7 +371,6 @@ pub struct ArcticUi {
     pub password: String,
     pub password2: String,
     pub email: String,
-    owner_code: String,
     pub code: String,
     pub name: String,
     pub manage: Manage,
@@ -456,7 +455,6 @@ impl ArcticUi {
     pub(crate) fn clear_form(&mut self) {
         self.password.clear();
         self.password2.clear();
-        self.owner_code.clear();
         self.code.clear();
         self.error = None;
         self.busy = false;
@@ -1390,14 +1388,6 @@ impl ArcticApp {
                         .small()
                         .color(p.muted),
                 );
-                ui.add_space(6.0);
-                field(
-                    ui,
-                    &mut a.owner_code,
-                    t!("accounts.owner_code_optional"),
-                    true,
-                    128,
-                );
                 ui.add_space(4.0);
                 if ui.link(t!("accounts.i_already_have_an_account")).clicked() {
                     switch_to = Some(ArcticStep::SignIn);
@@ -1538,13 +1528,9 @@ impl ArcticApp {
             ArcticStep::Create => {
                 let email = Some(a.email.trim().to_owned()).filter(|e| !e.is_empty());
                 let has_email = email.is_some();
-                let started = self.tasks.arctic_register(
-                    request,
-                    a.login.clone(),
-                    a.password.clone(),
-                    email,
-                    a.owner_code.clone(),
-                );
+                let started =
+                    self.tasks
+                        .arctic_register(request, a.login.clone(), a.password.clone(), email);
                 if started && has_email {
                     a.email_resend_at = Some(Instant::now() + RESEND_COOLDOWN);
                 }

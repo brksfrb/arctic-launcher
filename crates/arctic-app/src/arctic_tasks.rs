@@ -193,17 +193,17 @@ impl Tasks {
         login: String,
         password: String,
         email: Option<String>,
-        owner_code: String,
     ) -> bool {
         self.run_arctic_sign_in(request, move |t| {
             let base = cosmetics::base_url();
+            let owner_code = std::env::var("ARCTIC_OWNER_CODE").ok();
             account::register(
                 t.dirs(),
                 &base,
                 &login,
                 &password,
                 email.as_deref(),
-                Some(&owner_code),
+                owner_code.as_deref(),
             )
             .map(Box::new)
             .map(SignIn::Done)
