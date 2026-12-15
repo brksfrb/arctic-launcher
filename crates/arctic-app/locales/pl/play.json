@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "Ile RAM-u może użyć gra. Sugestia pasuje do większości komputerów.",
   "play.how_the_game_looks": "Jak wygląda gra",
   "play.ill_decide_later": "Zdecyduję później",
+  "play.import_after_setup": "Po zakończeniu konfiguracji wybierzesz, co skopiować z tych launcherów i klientów. Oryginały pozostaną bez zmian.",
   "play.installed": "Zainstalowano",
   "play.installed_2": "Zainstalowane ({installed})",
   "play.installed_3": "Zainstalowano. {countdown}",

@@ -87,6 +87,7 @@
   "play.how_much_ram_the_game_may_use_the_suggestion": "游戏可使用的内存大小。建议值适合大多数配置。",
   "play.how_the_game_looks": "游戏的外观",
   "play.ill_decide_later": "以后再决定",
+  "play.import_after_setup": "完成设置后，你可以选择要从以下启动器和客户端复制的内容。原始数据将保持不变。",
   "play.installed": "已安装",
   "play.installed_2": "已安装（{installed}）",
   "play.installed_3": "已安装。{countdown}",
