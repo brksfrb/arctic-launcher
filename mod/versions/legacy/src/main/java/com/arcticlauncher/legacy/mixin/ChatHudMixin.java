@@ -36,6 +36,9 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 	@Unique
 	private boolean arctic$loading;
 
+	/** Vanilla can call scroll while it is still iterating the message list. */
+	@Unique private boolean arctic$rewrapping;
+
 	@Unique
 	private static final int ARCTIC_PAGE = 200;
 
@@ -93,7 +96,7 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 	@Inject(method = "scroll", at = @At("RETURN"))
 	private void arctic$older(int amount, CallbackInfo ci) {
 		com.arcticlauncher.client.feature.PersistentChat history = ArcticClient.persistentChat();
-		if (amount <= 0 || history == null || arctic$loading || history.restoring() || !history.hasOlder()
+		if (amount <= 0 || arctic$rewrapping || history == null || arctic$loading || history.restoring() || !history.hasOlder()
 				|| visibleMessages.size() - scrolledLines > getVisibleLineCount() * 3) {
 			return;
 		}
@@ -187,7 +190,24 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 		int translated = com.arcticlauncher.client.feature.ChatTranslate.generation();
 		boolean translateChanged = translated != arctic$translateSeen;
 		arctic$translateSeen = translated;
-		if (on != arctic$emojiWasOn || fontChanged || translateChanged) { arctic$emojiWasOn = on; reset(); }
+		if (on == arctic$emojiWasOn && !fontChanged && !translateChanged) return;
+		arctic$emojiWasOn = on;
+		arctic$rewrap();
+	}
+
+	@Unique
+	private void arctic$rewrap() {
+		int scroll = scrolledLines;
+		boolean unread = hasUnreadNewMessages;
+		arctic$rewrapping = true;
+		try {
+			scrolledLines = 0;
+			reset();
+		} finally {
+			arctic$rewrapping = false;
+			scrolledLines = Math.max(0, Math.min(scroll, visibleMessages.size() - getVisibleLineCount()));
+			hasUnreadNewMessages = scrolledLines > 0 && unread;
+		}
 	}
 
 	/** The width of a probe string when the visible lines were last wrapped (0 before the first frame). */
@@ -263,7 +283,7 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 			if (count > 1 && !messages.isEmpty()) {
 				// The newest message is first: replace it with a counted copy.
 				messages.remove(0);
-				reset();
+				arctic$rewrap();
 				base = message.copy().append(new net.minecraft.text.LiteralText("§7 (x" + count + ")"));
 			}
 		} else {

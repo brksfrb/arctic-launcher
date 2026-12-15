@@ -3,6 +3,8 @@ package com.arcticlauncher.mod.mixin;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.feature.PersistentChat;
+import com.arcticlauncher.client.feature.ChatCopy;
+import com.arcticlauncher.mod.ChatCopyComponents;
 import java.util.List;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.ChatComponent;
@@ -42,6 +44,9 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 	/** True while saved lines are put into the chat (the history limit is lifted for that). */
 	@Unique
 	private boolean arctic$loading;
+
+	/** Vanilla can call scroll while it is still iterating the message list. */
+	@Unique private boolean arctic$rewrapping;
 
 	@Unique
 	private static final int ARCTIC_PAGE = 200;
@@ -116,7 +121,7 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 	private void arctic$older(double amount, CallbackInfo ci) {
 	//#endif
 		com.arcticlauncher.client.feature.PersistentChat history = ArcticClient.persistentChat();
-		if (amount <= 0 || history == null || arctic$loading || history.restoring() || !history.hasOlder()
+		if (amount <= 0 || arctic$rewrapping || history == null || arctic$loading || history.restoring() || !history.hasOlder()
 				|| trimmedMessages.size() - chatScrollbarPos > getLinesPerPage() * 3) {
 			return;
 		}
@@ -201,13 +206,28 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 		arctic$translateSeen = translated;
 		if (on == arctic$emojiWasOn && !fontChanged && !translateChanged) return;
 		arctic$emojiWasOn = on;
-		//#if MC >= 1.20.6
-		refreshTrimmedMessages();
-		//#elif MC >= 1.19
-		refreshTrimmedMessage();
-		//#else
-		rescaleChat();
-		//#endif
+		arctic$rewrap();
+	}
+
+	@Unique
+	private void arctic$rewrap() {
+		int scroll = chatScrollbarPos;
+		boolean unread = newMessageSinceScroll;
+		arctic$rewrapping = true;
+		try {
+			chatScrollbarPos = 0;
+			//#if MC >= 1.20.6
+			refreshTrimmedMessages();
+			//#elif MC >= 1.19
+			refreshTrimmedMessage();
+			//#else
+			rescaleChat();
+			//#endif
+		} finally {
+			arctic$rewrapping = false;
+			chatScrollbarPos = Math.max(0, Math.min(scroll, trimmedMessages.size() - getLinesPerPage()));
+			newMessageSinceScroll = chatScrollbarPos > 0 && unread;
+		}
 	}
 
 	@Override
@@ -315,7 +335,7 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			if (ArcticClient.persistentChat().restoring()) {
 				long time = ArcticClient.persistentChat().restoringTime();
 				// Date lines and the session divider carry no time and no stamp.
-				return time <= 0 ? message : arctic$stamped(com.arcticlauncher.mod.ChatCopyComponents.tag(message, message.getString(), false),
+				return time <= 0 ? message : arctic$stamped(ChatCopyComponents.tag(message, message.getString(), false),
 						message.getString(), new java.util.Date(time));
 			}
 			if (!ArcticClient.chatHidden(message.getString())) {
@@ -325,7 +345,8 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 		ClientConfig c = ArcticClient.config();
 		String text = message.getString();
 		ArcticClient.chatLine(text);
-		Component out = com.arcticlauncher.mod.ChatCopyComponents.tag(message, text, false);
+		ChatCopy.Data data = ChatCopyComponents.data(message, text);
+		Component out = ChatCopyComponents.tag(message, data);
 		int arctic$count = c.chatStack ? arctic$stacker.next(text, c) : 1;
 		if (!c.chatStack) {
 			arctic$stacker.reset();
@@ -343,23 +364,17 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			long now = System.currentTimeMillis();
 			if (allMessages.size() <= STACK_REFRESH_ALWAYS || now - arctic$stackRefreshAt >= STACK_REFRESH_MS) {
 				arctic$stackRefreshAt = now;
-				//#if MC >= 1.20.6
-				refreshTrimmedMessages();
-				//#elif MC >= 1.19
-				refreshTrimmedMessage();
-				//#else
-				rescaleChat();
-				//#endif
+				arctic$rewrap();
 			}
-			out = com.arcticlauncher.mod.ChatCopyComponents.tag(message, text, false).append(com.arcticlauncher.mod.ChatCopyComponents.tag(
-					com.arcticlauncher.mod.Compat.literal(" (x" + arctic$repeats + ")").withStyle(ChatFormatting.GRAY), text, false));
+			out = ChatCopyComponents.tag(message, data).append(ChatCopyComponents.tag(
+					com.arcticlauncher.mod.Compat.literal(" (x" + arctic$repeats + ")").withStyle(ChatFormatting.GRAY), data));
 		}
 		if (c.chatMentions && com.arcticlauncher.client.feature.Mentions.mentions(text, ArcticClient.platform().playerName())) {
 			// Side by side under a plain parent: as the parent, the marker's color
 			// would spread to every part of the message without its own.
 			out = com.arcticlauncher.mod.Compat.empty()
-					.append(com.arcticlauncher.mod.ChatCopyComponents.tag(
-							com.arcticlauncher.mod.Compat.literal("» ").withStyle(ChatFormatting.YELLOW), text, false)).append(out);
+					.append(ChatCopyComponents.tag(
+							com.arcticlauncher.mod.Compat.literal("» ").withStyle(ChatFormatting.YELLOW), data)).append(out);
 			ArcticClient.platform().mentionSound();
 		}
 		return arctic$stamped(out, text, new java.util.Date());
@@ -378,11 +393,11 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			if (c.chatStampItalic) {
 				stamp = stamp.withStyle(ChatFormatting.ITALIC);
 			}
-			out = com.arcticlauncher.mod.Compat.empty().append(com.arcticlauncher.mod.ChatCopyComponents.tag(
+			out = com.arcticlauncher.mod.Compat.empty().append(ChatCopyComponents.tag(
 					stamp, new com.arcticlauncher.client.feature.ChatCopy.Data(text, true, true))).append(out);
 		} else if (c.chatCopy) {
 			out = com.arcticlauncher.mod.Compat.empty()
-					.append(com.arcticlauncher.mod.ChatCopyComponents.tag(
+					.append(ChatCopyComponents.tag(
 							com.arcticlauncher.mod.Compat.literal("[Copy] ").withStyle(ChatFormatting.DARK_GRAY), text, true)).append(out);
 		}
 		return out;

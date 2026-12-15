@@ -65,13 +65,13 @@ public final class ChatTranslateInput {
 		int shown = Math.min(chat.getLinesPerPage(), lines.size() - scroll);
 		if (n >= shown) return null;
 		int index = n + scroll;
-		String text = dataText(lines.get(index));
-		if (text == null) return null;
+		ChatCopy.Data data = lineData(lines.get(index));
+		if (data == null) return null;
 		int end = index;
 		//#if MC >= 1.19
 		while (end > 0 && !((GuiMessage.Line) lines.get(end)).endOfEntry()) end--;
 		//#else
-		while (end > 0 && text.equals(dataText(lines.get(end - 1)))) end--;
+		while (end > 0 && data.equals(lineData(lines.get(end - 1)))) end--;
 		//#endif
 		int endRow = end - scroll;
 		if (endRow < 0) return null;
@@ -79,7 +79,7 @@ public final class ChatTranslateInput {
 		double top = bottom - s * lh;
 		int width = width(mc, lines.get(end));
 		int chatW = (int) Math.ceil(access.arctic$width() / s);
-		return new ChatTranslate.Hover(text, (int) Math.ceil(x(s, width)), (int) Math.round(top), (int) Math.round(bottom),
+		return new ChatTranslate.Hover(data, (int) Math.ceil(x(s, width)), (int) Math.round(top), (int) Math.round(bottom),
 				(int) Math.ceil(x(s, chatW + 4)));
 	}
 
@@ -100,13 +100,18 @@ public final class ChatTranslateInput {
 		//#elif MC >= 1.16
 		return mc.font.width((FormattedCharSequence) ((GuiMessage<?>) line).getMessage());
 		//#else
-		return mc.font.width(((GuiMessage) line).getMessage().getColoredString());
+		Component row = ((GuiMessage) line).getMessage();
+		if (row instanceof ChatStampLegacyLine) {
+			ChatStampLegacyLine stamped = (ChatStampLegacyLine) row;
+			return stamped.slot + mc.font.width(stamped.body.getColoredString());
+		}
+		return mc.font.width(row.getColoredString());
 		//#endif
 	}
 
 	/** The text of the message a wrapped line belongs to (its copy tag), or null. */
-	static String dataText(Object line) {
-		final String[] found = {null};
+	private static ChatCopy.Data lineData(Object line) {
+		final ChatCopy.Data[] found = {null};
 		//#if MC >= 1.16
 		//#if MC >= 1.19
 		FormattedCharSequence seq = ((GuiMessage.Line) line).content();
@@ -115,8 +120,8 @@ public final class ChatTranslateInput {
 		//#endif
 		seq.accept((i, style, cp) -> {
 			ChatCopy.Data d = ChatCopy.data(style);
-			if (d != null && !d.stamp) {
-				found[0] = d.text;
+			if (d != null && !d.target && !d.stamp) {
+				found[0] = d;
 				return false;
 			}
 			return true;
@@ -124,8 +129,8 @@ public final class ChatTranslateInput {
 		//#else
 		for (Component part : ((GuiMessage) line).getMessage()) {
 			ChatCopy.Data d = ChatCopy.data(part.getStyle());
-			if (d != null && !d.stamp) {
-				found[0] = d.text;
+			if (d != null && !d.target && !d.stamp) {
+				found[0] = d;
 				break;
 			}
 		}
@@ -165,7 +170,7 @@ public final class ChatTranslateInput {
 		if (!(message instanceof Component) || !ChatTranslate.enabled()) return message;
 		Component c = (Component) message;
 		final List<ChatTranslate.Run<Style>> runs = new ArrayList<ChatTranslate.Run<Style>>();
-		final String[] text = {null};
+		final ChatCopy.Data[] data = {null};
 		//#if MC >= 26.4
 		c.visitWithoutResult((style, s) -> {
 		//#else
@@ -173,11 +178,10 @@ public final class ChatTranslateInput {
 		//#endif
 			ChatCopy.Data d = ChatCopy.data(style);
 			runs.add(new ChatTranslate.Run<Style>(s, style, keeps(style, d), colorOf(style)));
-			if (text[0] == null && d != null && !d.stamp) text[0] = d.text;
+			if (data[0] == null && d != null && !d.target && !d.stamp) data[0] = d;
 			return java.util.Optional.empty();
 		}, Style.EMPTY);
-		ChatTranslate.index(runs, text[0]);
-		List<ChatTranslate.Run<Style>> out = ChatTranslate.rewrite(runs, text[0]);
+		List<ChatTranslate.Run<Style>> out = ChatTranslate.apply(runs, data[0]);
 		if (out == null) return message;
 		MutableComponent root = Compat.empty();
 		for (ChatTranslate.Run<Style> r : out) root.append(Compat.literal(r.text).setStyle(r.style));
@@ -187,7 +191,7 @@ public final class ChatTranslateInput {
 	public static Component apply(Component message) {
 		if (!ChatTranslate.enabled()) return message;
 		List<ChatTranslate.Run<Style>> runs = new ArrayList<ChatTranslate.Run<Style>>();
-		String text = null;
+		ChatCopy.Data data = null;
 		for (Component part : message) {
 			String s = part.getContents();
 			if (s.isEmpty()) continue;
@@ -195,10 +199,9 @@ public final class ChatTranslateInput {
 			ChatCopy.Data d = ChatCopy.data(part.getStyle());
 			((ChatCopy.Tagged) (Object) style).arctic$copyData(d);
 			runs.add(new ChatTranslate.Run<Style>(s, style, keeps(style, d), colorOf(style)));
-			if (text == null && d != null && !d.stamp) text = d.text;
+			if (data == null && d != null && !d.target && !d.stamp) data = d;
 		}
-		ChatTranslate.index(runs, text);
-		List<ChatTranslate.Run<Style>> out = ChatTranslate.rewrite(runs, text);
+		List<ChatTranslate.Run<Style>> out = ChatTranslate.apply(runs, data);
 		if (out == null) return message;
 		Component root = Compat.empty();
 		for (ChatTranslate.Run<Style> r : out) {

@@ -44,17 +44,17 @@ public final class LegacyChatTranslate {
 		int shown = Math.min(chat.getVisibleLineCount(), lines.size() - scroll);
 		if (n >= shown) return null;
 		int index = n + scroll;
-		String text = dataText(lines.get(index).getText());
-		if (text == null) return null;
+		ChatCopy.Data data = lineData(lines.get(index).getText());
+		if (data == null) return null;
 		int end = index;
-		while (end > 0 && text.equals(dataText(lines.get(end - 1).getText()))) end--;
+		while (end > 0 && data.equals(lineData(lines.get(end - 1).getText()))) end--;
 		int endRow = end - scroll;
 		if (endRow < 0) return null;
 		double bottom = base - endRow * s * lh;
 		double top = bottom - s * lh;
 		int width = width(mc, lines.get(end).getText());
 		int chatW = (int) Math.ceil(chat.getWidth() / s);
-		return new ChatTranslate.Hover(text, (int) Math.ceil(2 + s * width), (int) Math.round(top), (int) Math.round(bottom),
+		return new ChatTranslate.Hover(data, (int) Math.ceil(2 + s * width), (int) Math.round(top), (int) Math.round(bottom),
 				(int) Math.ceil(2 + s * (chatW + 4)));
 	}
 
@@ -66,10 +66,10 @@ public final class LegacyChatTranslate {
 		return mc.textRenderer.getStringWidth(line.asFormattedString());
 	}
 
-	static String dataText(Text line) {
+	private static ChatCopy.Data lineData(Text line) {
 		for (Text part : line) {
 			ChatCopy.Data d = ChatCopy.data(part.getStyle());
-			if (d != null && !d.stamp) return d.text;
+			if (d != null && !d.target && !d.stamp) return d;
 		}
 		return null;
 	}
@@ -82,7 +82,7 @@ public final class LegacyChatTranslate {
 	public static Text apply(Text message) {
 		if (!ChatTranslate.enabled()) return message;
 		List<ChatTranslate.Run<Style>> runs = new ArrayList<ChatTranslate.Run<Style>>();
-		String text = null;
+		ChatCopy.Data data = null;
 		for (Text part : message) {
 			String raw = part instanceof LiteralText ? ((LiteralText) part).getRawString() : part.asUnformattedString();
 			if (part instanceof LegacyStampedLine.Gap || raw.isEmpty()) continue;
@@ -90,10 +90,9 @@ public final class LegacyChatTranslate {
 			Style st = part.getStyle();
 			boolean keep = st.getClickEvent() != null || st.getHoverEvent() != null && !(d != null && d.target);
 			runs.add(new ChatTranslate.Run<Style>(raw, st, keep, ChatTranslate.legacyColor(st.getColor())));
-			if (text == null && d != null && !d.stamp) text = d.text;
+			if (data == null && d != null && !d.target && !d.stamp) data = d;
 		}
-		ChatTranslate.index(runs, text);
-		List<ChatTranslate.Run<Style>> out = ChatTranslate.rewrite(runs, text);
+		List<ChatTranslate.Run<Style>> out = ChatTranslate.apply(runs, data);
 		if (out == null) return message;
 		Text root = new LiteralText("");
 		// deepCopy resolves inherited formatting and keeps the copy tag (ChatCopyStyleMixin).
