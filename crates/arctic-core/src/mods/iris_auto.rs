@@ -188,6 +188,7 @@ mod tests {
         assert!(iris_available("1.16.5"));
         assert!(iris_available("1.21.11"));
         assert!(iris_available("26.2"));
+        assert!(iris_available("26.4"));
     }
 
     #[test]

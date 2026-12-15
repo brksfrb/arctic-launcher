@@ -24,6 +24,8 @@ class SelectTargets(unittest.TestCase):
 
     def test_build_changes_select_all(self):
         self.assertEqual(select_targets.select(TARGETS, ["mod/build.py"]), "all")
+        self.assertEqual(select_targets.select(TARGETS, ["mod/targets.json"]), "all")
+        self.assertEqual(build.select(TARGETS, ["26.4"]), {"26.4"})
 
     def test_forge_changes_select_forge(self):
         self.assertEqual(select_targets.select(TARGETS, ["mod/forge/build_forge.py"]), "26.2 1.8.9 forge-1.8.9")

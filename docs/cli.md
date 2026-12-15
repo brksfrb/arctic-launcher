@@ -40,7 +40,8 @@ Lists releases, newest first. `--all` includes snapshots and old alpha/beta vers
 `--installed` shows only downloaded versions.
 
 ```text
-26.3                   2026-09-15  installed  latest
+26.4                   2026-12-08  installed  latest
+26.3                   2026-09-15
 26.2                   2026-06-16
 ```
 
@@ -102,8 +103,8 @@ it is, for one that already holds a game. `default` brings it back inside the in
 A game folder elsewhere is left alone when the instance is removed.
 
 ```text
-arctic instances create "Fabric" --version 26.3 --loader fabric
-Created Fabric (Fabric 0.19.5, Minecraft 26.3). Start it with: arctic launch --instance fabric
+arctic instances create "Fabric" --version 26.4 --loader fabric
+Created Fabric (Fabric 0.20.1, Minecraft 26.4). Start it with: arctic launch --instance fabric
 ```
 
 JSON (`list`): `{"id","name","version","loader","loader_version"}` per instance.
@@ -348,7 +349,7 @@ events:
 
 ```json
 {"event":"progress","stage":"Downloading game files","files_done":812,"files_total":5634,"bytes_done":201326592,"bytes_total":695500800}
-{"event":"launched","version":"26.3","account":"Steve","pid":12345,"log":"C:\\...\\logs\\game-vanilla.log"}
+{"event":"launched","version":"26.4","account":"Steve","pid":12345,"log":"C:\\...\\logs\\game-vanilla.log"}
 ```
 
 With `launch --wait --json` you also get the parsed game output and the exit:

@@ -31,7 +31,7 @@ public final class TitleCompatTest {
 			assertTitle(false);
 			//#if MC >= 1.14
 			for (Object child : screen.children()) {
-				if (child instanceof AbstractWidget && ((AbstractWidget) child).visible
+				if (child instanceof AbstractWidget && Compat.visible((AbstractWidget) child)
 						&& ((com.arcticlauncher.mod.mixin.WidgetAlphaAccess) child).arctic$alpha() < .99f)
 					throw new IllegalStateException("Transparent title label on first frame: " + ((AbstractWidget) child).getMessage().getString());
 			}
@@ -177,7 +177,7 @@ public final class TitleCompatTest {
 		for (Object child : Compat.screen().children()) {
 			if (child instanceof AbstractWidget && label.equals(((AbstractWidget) child).getMessage().getString())) {
 				AbstractWidget button = (AbstractWidget) child;
-				if (!button.visible || !button.active) throw new IllegalStateException("Unavailable button: " + label);
+				if (!Compat.visible(button) || !button.active) throw new IllegalStateException("Unavailable button: " + label);
 				Compat.click(Compat.screen(), button.getX() + button.getWidth() / 2.0, button.getY() + button.getHeight() / 2.0);
 				return;
 			}
@@ -199,7 +199,7 @@ public final class TitleCompatTest {
 			// which is always the case on a fresh profile.
 			if (label.matches("Arctic( \\(\\d+\\+?\\))?")) arctic = (AbstractWidget) child;
 		}
-		if (arctic == null || !arctic.active || !arctic.visible || Math.abs(arctic.getX() + arctic.getWidth() / 2.0 - screen.width / 2.0) > 1)
+		if (arctic == null || !arctic.active || !Compat.visible(arctic) || Math.abs(arctic.getX() + arctic.getWidth() / 2.0 - screen.width / 2.0) > 1)
 			throw new IllegalStateException("Arctic button is not centered and available: " + (arctic == null ? "missing" :
 					arctic.getClass().getName() + " at " + arctic.getX() + "," + arctic.getY() + " width " + arctic.getWidth()) + " on width " + screen.width + " widgets " + labels);
 	}
@@ -210,7 +210,7 @@ public final class TitleCompatTest {
 			for (Object child : Compat.screen().children()) {
 				if (java.util.Arrays.asList(widgetTypes).contains(child.getClass().getName()) && child instanceof AbstractWidget) {
 					AbstractWidget button = (AbstractWidget) child;
-					if (!button.visible || !button.active) throw new IllegalStateException("Unavailable button: " + child.getClass().getName());
+					if (!Compat.visible(button) || !button.active) throw new IllegalStateException("Unavailable button: " + child.getClass().getName());
 					Compat.click(Compat.screen(), button.getX() + button.getWidth() / 2.0, button.getY() + button.getHeight() / 2.0);
 					return;
 				}

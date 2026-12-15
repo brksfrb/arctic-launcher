@@ -62,7 +62,11 @@ abstract class AbstractButtonMixin {
 	@Inject(method = "renderButton", at = @At("HEAD"), cancellable = true)
 	//#endif
 	//#if MC >= 1.20
+	//#if MC >= 26.4
+	private void arctic$native(GuiGraphicsExtractor graphics, CallbackInfo ci) {
+	//#else
 	private void arctic$native(GuiGraphicsExtractor graphics, int mx, int my, float delta, CallbackInfo ci) {
+	//#endif
 	//#elif MC >= 1.16
 	private void arctic$native(com.mojang.blaze3d.vertex.PoseStack pose, int mx, int my, float delta, CallbackInfo ci) {
 	//#else

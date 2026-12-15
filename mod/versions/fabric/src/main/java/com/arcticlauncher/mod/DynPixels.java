@@ -26,7 +26,7 @@ final class DynPixels {
 			}
 			texture = Compat.texture("Arctic " + name, new NativeImage(w, h, false));
 			TEXTURES.put(name, texture);
-			Minecraft.getInstance().getTextureManager().register(Compat.id(ArcticMod.ID, "dyn/" + name), texture);
+			Compat.registerTexture(Compat.id(ArcticMod.ID, "dyn/" + name), texture);
 			image = texture.getPixels();
 			if (image == null) {
 				return null;

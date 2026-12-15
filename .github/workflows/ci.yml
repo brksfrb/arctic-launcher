@@ -180,6 +180,19 @@ jobs:
         run: |
           mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
           cat .github/gradle.properties >> "${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties"
+      # Loom stores game downloads outside modules-2. Keep them out of the shared
+      # artifact sent to every job. The merged and mapped jars can be rebuilt offline.
+      - name: Restore Loom downloads for 26.4
+        if: steps.warm-cache.outputs.cache-hit != 'true'
+        id: loom-264
+        uses: actions/cache/restore@v4
+        with: &loom-264-inputs
+          path: |
+            ~/.gradle/caches/fabric-loom/mojang_versions_manifest.json
+            ~/.gradle/caches/fabric-loom/26.4/mojang_minecraft_info.json
+            ~/.gradle/caches/fabric-loom/26.4/minecraft-client.jar
+            ~/.gradle/caches/fabric-loom/26.4/minecraft-server.jar
+          key: loom-downloads-26.4-v1
       - name: Resolve Gradle dependencies for every target
         id: warm-resolve
         if: steps.warm-cache.outputs.cache-hit != 'true'
@@ -199,6 +212,10 @@ jobs:
           done 3<<< "$targets"
           mod/gradlew --stop
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
+      - name: Save Loom downloads for 26.4
+        if: steps.warm-resolve.outputs.complete == 'true' && steps.loom-264.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: *loom-264-inputs
       - name: Archive the shared Gradle dependencies
         shell: bash
         run: |
@@ -288,6 +305,7 @@ jobs:
         run: bash .github/scripts/apt-install.sh --no-recommends ffmpeg
       - run: python3 -m unittest discover -s mod/tools -p 'test_mixin*.py'
       - run: python3 -m unittest discover -s mod/tools -p 'test_pack_select.py'
+      - run: python3 -m unittest discover -s mod/tools -p 'test_check.py'
       - run: chmod +x mod/gradlew && mod/gradlew -p mod/core test
       # Successful main and manual runs populate target archives. PRs reuse the base branch's caches.
       - &save-target-cache
@@ -346,6 +364,10 @@ jobs:
       - *extract-warm-artifact
       - *restore-warm-cache
       - *gradle-network
+      - name: Restore Loom downloads for 26.4
+        if: matrix.version == '26.4'
+        uses: actions/cache/restore@v4
+        with: *loom-264-inputs
       - name: Compile and check mod hooks
         shell: bash
         run: |

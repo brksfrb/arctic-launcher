@@ -34,7 +34,11 @@ abstract class HudCrosshairMixin {
 			//#endif
 			at = @At("HEAD"), cancellable = true)
 	//#if MC >= 1.21
+	//#if MC >= 26.4
+	private void arctic$crosshair(GuiGraphicsExtractor g, CallbackInfo ci) {
+	//#else
 	private void arctic$crosshair(GuiGraphicsExtractor g, DeltaTracker delta, CallbackInfo ci) {
+	//#endif
 	//#elif MC >= 1.20.6
 	private void arctic$crosshair(GuiGraphicsExtractor g, float delta, CallbackInfo ci) {
 	//#elif MC >= 1.20

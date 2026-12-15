@@ -50,7 +50,11 @@ abstract class BoatRotationMixin {
 		arctic$rider = rider;
 	}
 
+	//#if MC >= 26.4
+	@WrapOperation(method = "clampRotation", at = @At(value = "INVOKE", target = "Ljava/lang/Math;clamp(FFF)F"))
+	//#else
 	@WrapOperation(method = "clampRotation", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/Mth;clamp(FFF)F"))
+	//#endif
 	private float arctic$noClamp(float value, float min, float max, Operation<Float> original) {
 		Entity rider = arctic$rider;
 		arctic$rider = null;

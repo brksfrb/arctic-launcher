@@ -16,8 +16,25 @@ public final class DebugStyle {
 	private static final int MAX_LABEL = 26;
 	private static final char SECTION = '§';
 
-	/** A group of F3 lines that can be hidden: its name (a text key), and what its lines start with. */
-	public static final class Group {
+	/** Keep this order: each ordinal is a saved bit in debugHidden and a row in the menu. */
+	public enum Group {
+		VERSION("mods.f3_group.version", "Minecraft "), // i18n-ignore: F3 line prefixes
+		FPS("FPS"), // i18n-ignore: F3 line prefixes
+		COORDINATES("mods.f3_group.coordinates", "XYZ:", "Block:", "Chunk:", "Chunk Relative", "Chunk Coordinates", "Section-relative"), // i18n-ignore: F3 line prefixes
+		FACING("mods.f3_group.facing", "Facing:", "Rotation:"), // i18n-ignore: F3 line prefixes
+		LIGHT("mods.f3_group.light", "Client Light", "Server Light", "Light:", "Light (Server)", "CH ", "SH ", "Highest Block"), // i18n-ignore: F3 line prefixes
+		BIOME_AND_DIFFICULTY("mods.f3_group.biome_and_difficulty", "Biome:", "Local Difficulty", "Days Played"), // i18n-ignore: F3 line prefixes
+		ENTITIES_AND_PARTICLES("mods.f3_group.entities_and_particles", "E:", "P:", "Entities", "Monsters:", "Creatures:", "Ambient:", "Water Creatures:", // i18n-ignore: F3 line prefixes
+				"Water Ambient:", "Misc:", "Particles:", "Axolotls:"), // i18n-ignore: F3 line prefixes
+		CHUNKS("mods.f3_group.chunks", "C:", "Chunk Culling", "Chunk Sections", "Pending Chunks", "Pending Uploads", "Available Buffers", // i18n-ignore: F3 line prefixes
+				"Client Chunk Cache", "Loaded Chunks", "Forceloaded", "Spawn Chunks", "Server Chunks"), // i18n-ignore: F3 line prefixes
+		SOUNDS("mods.f3_group.sounds", "Sounds:", "Ambient Sounds"), // i18n-ignore: F3 line prefixes
+		SERVER_AND_NETWORK("mods.f3_group.server_and_network", "Integrated server", "Packets", "Server:"), // i18n-ignore: F3 line prefixes
+		SYSTEM("mods.f3_group.system", "Java:", "Java Version", "Mem:", "Memory", "Allocated:", "Allocation rate", "Off-Heap", "CPU:", // i18n-ignore: F3 line prefixes
+				"Display:", "GPU", "OpenGL", "Vulkan", "NVIDIA", "AMD", "Intel", "GL_"), // i18n-ignore: F3 line prefixes
+		TARGETED_BLOCK("mods.f3_group.targeted_block", "Targeted Block", "Targeted Fluid", "Targeted Entity", "minecraft:", "#minecraft:"), // i18n-ignore: F3 line prefixes
+		HELP("mods.f3_group.help", "Debug charts", "For help", "To edit:", "Pie Graph", "FPS / TPS"); // i18n-ignore: F3 line prefixes
+
 		public final String label;
 		private final String[] starts;
 
@@ -34,30 +51,13 @@ public final class DebugStyle {
 			}
 			return false;
 		}
+
+		public boolean hidden(ClientConfig config) {
+			return DebugStyle.hidden(config, ordinal());
+		}
 	}
 
-	/** Marks the group whose line is the frame rate ("144 fps T: ..."): a number, then "fps". */
-	private static final String FPS = "<fps>";
-
-	/** The groups of lines, in the order the menu lists them (the hidden ones are kept as bits of {@code debugHidden}). */
-	public static final Group[] GROUPS = {
-			new Group("mods.f3_group.version", "Minecraft "), // i18n-ignore: F3 line prefixes
-			new Group("FPS", FPS), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.coordinates", "XYZ:", "Block:", "Chunk:", "Chunk Relative", "Chunk Coordinates", "Section-relative"), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.facing", "Facing:", "Rotation:"), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.light", "Client Light", "Server Light", "Light:", "Light (Server)", "CH ", "SH ", "Highest Block"), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.biome_and_difficulty", "Biome:", "Local Difficulty", "Days Played"), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.entities_and_particles", "E:", "P:", "Entities", "Monsters:", "Creatures:", "Ambient:", "Water Creatures:", // i18n-ignore: F3 line prefixes
-					"Water Ambient:", "Misc:", "Particles:", "Axolotls:"), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.chunks", "C:", "Chunk Culling", "Chunk Sections", "Pending Chunks", "Pending Uploads", "Available Buffers", // i18n-ignore: F3 line prefixes
-					"Client Chunk Cache", "Loaded Chunks", "Forceloaded", "Spawn Chunks", "Server Chunks"), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.sounds", "Sounds:", "Ambient Sounds"), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.server_and_network", "Integrated server", "Packets", "Server:"), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.system", "Java:", "Java Version", "Mem:", "Memory", "Allocated:", "Allocation rate", "Off-Heap", "CPU:", // i18n-ignore: F3 line prefixes
-					"Display:", "GPU", "OpenGL", "Vulkan", "NVIDIA", "AMD", "Intel", "GL_"), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.targeted_block", "Targeted Block", "Targeted Fluid", "Targeted Entity", "minecraft:", "#minecraft:"), // i18n-ignore: F3 line prefixes
-			new Group("mods.f3_group.help", "Debug charts", "For help", "To edit:", "Pie Graph", "FPS / TPS"), // i18n-ignore: F3 line prefixes
-	};
+	public static final Group[] GROUPS = Group.values();
 
 	private DebugStyle() {}
 
@@ -81,14 +81,17 @@ public final class DebugStyle {
 		if (lines == null || config == null || !config.debugStyle) {
 			return lines;
 		}
-		char label = code(config.debugLabelColor);
-		char value = code(config.debugValueColor);
 		List<String> kept = config.debugHidden == 0 ? lines : without(lines, config.debugHidden);
 		List<String> out = new ArrayList<String>(kept.size());
 		for (String line : kept) {
-			out.add(line(line, label, value));
+			out.add(color(line, config));
 		}
 		return out;
+	}
+
+	/** Color a line whose visibility has already been decided from a structured debug group. */
+	public static String color(String text, ClientConfig config) {
+		return line(text, code(config.debugLabelColor), code(config.debugValueColor));
 	}
 
 	/** The text with its color codes taken out. */
@@ -111,7 +114,7 @@ public final class DebugStyle {
 	static int groupOf(String plain) {
 		boolean fps = plain.matches("^[0-9]+ fps.*");
 		for (int i = 0; i < GROUPS.length; i++) {
-			boolean isFps = GROUPS[i].starts[0].equals(FPS);
+			boolean isFps = GROUPS[i] == Group.FPS;
 			if (isFps ? fps : !fps && GROUPS[i].matches(plain)) {
 				return i;
 			}

@@ -6,7 +6,6 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-import com.arcticlauncher.client.Lang;
 /**
  * Sorts recorded packets by their protocol names ("level_chunk_with_light",
  * "move_entity_pos"...), which stay the same across Minecraft versions: each
@@ -69,6 +68,7 @@ public final class PacketSorter implements ReplayBackend.Classifier {
 				"select_advancements_tab", "award_stats", "recipe_book_add", "recipe_book_remove",
 				"recipe_book_settings", "recipe", "place_ghost_recipe", "custom_payload", "custom_report_details",
 				"server_links", "low_disk_space_warning", "player_rotation", "hello", "login_compression",
+				"key", "setup_compression", "apply_options",
 				"custom_query", "code_of_conduct", "pong_response", "container_ack", "player_combat",
 				"set_display_chat_preview"}) {
 			DROPPED.add(n);
@@ -126,11 +126,13 @@ public final class PacketSorter implements ReplayBackend.Classifier {
 			inner = simple.substring(dollar + 1);
 			simple = simple.substring(0, dollar);
 		}
-		if (simple.startsWith("Clientbound")) {
-			simple = simple.substring(Lang.t("replay.clientbound").length());
+		String prefix = "Clientbound"; // i18n-ignore: protocol class name
+		String suffix = "Packet"; // i18n-ignore: protocol class name
+		if (simple.startsWith(prefix)) {
+			simple = simple.substring(prefix.length());
 		}
-		if (simple.endsWith("Packet")) {
-			simple = simple.substring(0, simple.length() - Lang.t("replay.packet").length());
+		if (simple.endsWith(suffix)) {
+			simple = simple.substring(0, simple.length() - suffix.length());
 		}
 		String name = snake(simple);
 		return inner.isEmpty() ? name : name + "_" + snake(inner);

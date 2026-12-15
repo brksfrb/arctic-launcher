@@ -782,6 +782,22 @@ mod tests {
     }
 
     #[test]
+    fn minecraft_26_4_gets_its_own_java_25_client() {
+        assert!(supports("26.4"));
+        assert!(loader_fits("26.4", "0.20.1"));
+        assert_ne!(build_for("26.3"), build_for("26.4"));
+        let jar = jar_for("26.4").unwrap();
+        let mut zip = zip::ZipArchive::new(Cursor::new(jar.as_slice())).unwrap();
+        let metadata: serde_json::Value =
+            serde_json::from_reader(zip.by_name("fabric.mod.json").unwrap()).unwrap();
+        assert_eq!(
+            metadata["depends"]["minecraft"],
+            serde_json::json!(["26.4"])
+        );
+        assert_eq!(metadata["depends"]["java"], ">=25");
+    }
+
+    #[test]
     fn a_rebuilt_jar_is_the_same_every_time() {
         let pack = pack().unwrap();
         assert_eq!(pack.jar("1.8.9"), pack.jar("1.8.9"));

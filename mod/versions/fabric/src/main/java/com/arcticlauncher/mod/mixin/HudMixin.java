@@ -25,7 +25,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class HudMixin {
 	@Inject(method = "extractRenderState", at = @At("TAIL"))
 	//#if MC >= 1.21
+	//#if MC >= 26.4
+	private void arctic$hud(GuiGraphicsExtractor g, CallbackInfo ci) {
+	//#else
 	private void arctic$hud(GuiGraphicsExtractor g, DeltaTracker delta, CallbackInfo ci) {
+	//#endif
 		ArcticClient.renderHud(new GfxImpl(g));
 	}
 	//#elif MC >= 1.20

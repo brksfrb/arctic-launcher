@@ -99,6 +99,18 @@ def preprocessSource = { String text, String name ->
  * sources use today's names and older builds get the old ones.
  */
 def renames = [
+		// 26.4 separates GUI pipelines from the underlying GPU pipelines.
+		['MC >= 26.4', 'com.mojang.renderpearl.api.pipeline.RenderPipeline', 'net.minecraft.client.gui.GuiPipeline'],
+		['MC >= 26.4', 'RenderPipeline', 'GuiPipeline'],
+		['MC >= 26.4', 'net.minecraft.client.renderer.RenderPipelines', 'net.minecraft.client.gui.GuiPipeline'],
+		['MC >= 26.4', 'RenderPipelines.GUI_TEXTURED', 'GuiPipeline.TEXTURED'],
+		['MC >= 26.4', 'RenderPipelines.GUI', 'GuiPipeline.DEFAULT'],
+		['MC >= 26.4', 'net.minecraft.client.renderer.texture.DynamicTexture', 'com.arcticlauncher.mod.ClientTexture'],
+		['MC >= 26.4', 'DynamicTexture', 'ClientTexture'],
+		['MC >= 26.4', 'AbstractTexture', 'TextureHandle'],
+		['MC >= 26.4', 'isHoveredOrFocused', 'isHighlighted'],
+		['MC >= 26.4', 'net.minecraft.commands.SharedSuggestionProvider', 'net.minecraft.commands.suggestions.SuggestionContext'],
+		['MC >= 26.4', 'SharedSuggestionProvider', 'SuggestionContext'],
 		['MC < 26.1', 'GuiGraphicsExtractor', 'GuiGraphics'],
 		['MC < 26.1', 'extractRenderState', 'render'],
 		['MC < 26.1', 'extractLines', 'renderLines'],

@@ -369,7 +369,11 @@ public final class ReplayPlayback implements ReplayBackend {
 			bodyTime = s.time;
 		} else if (s.time - bodyTime >= BODY_STEP_MS) {
 			ReplayCompat.glide(body, s.x, s.y, s.z, s.yaw, s.pitch);
+			//#if MC >= 26.4
+			body.lerpHeadTo(s.headYaw);
+			//#else
 			body.lerpHeadTo(s.headYaw, HEAD_STEPS);
+			//#endif
 			bodyTime = s.time;
 		}
 		pose(body, s);
