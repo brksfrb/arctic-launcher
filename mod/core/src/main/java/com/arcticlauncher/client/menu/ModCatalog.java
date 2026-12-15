@@ -1046,6 +1046,10 @@ final class ModCatalog {
 					f.toggle(Lang.t("mods.placeholders"), Lang.t("mods.type_and_it_sends_your_position"), () -> c.chatPlaceholders,
 							on -> c.chatPlaceholders = on);
 					f.note(Lang.t("mods.also") + QuickMessages.PLACEHOLDERS);
+					if (ArcticClient.platform() != null && ArcticClient.platform().commandConfirmExists()) {
+						f.toggle(Lang.t("mods.skip_command_confirmation"), Lang.t("mods.skip_command_confirmation_hint"), () -> c.chatSkipCommandConfirm,
+								on -> c.chatSkipCommandConfirm = on);
+					}
 					f.section(Lang.t("mods.stacking"));
 					f.toggle(Lang.t("mods.only_within_a_time_frame"), Lang.t("mods.same_line_again_after_a_pause_starts_a_new"), () -> c.chatStackTimed,
 							on -> c.chatStackTimed = on);

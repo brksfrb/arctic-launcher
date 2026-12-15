@@ -94,7 +94,8 @@
 <% if (widgetAlpha) { %>		"WidgetAlphaAccess",
 <% } %>		"ServerTimeMixin",
 		"ChatPlaceholderMixin",
-		"MinecraftTickMixin",
+<% if (commandConfirm) { %>		"CommandConfirmMixin",
+<% } %>		"MinecraftTickMixin",
 <% if (badgeSpaces) { %>		"BadgeSpaceMixin",
 <% } %>		"GlassModelMixin",<% if (ctmPackOrder) { %>
 		"GlassPackOrderMixin",<% } %>

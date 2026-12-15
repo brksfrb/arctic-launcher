@@ -135,6 +135,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	boolean hasFeatures();
 
 	/** Freelook and Snaplook can turn the camera on this version (they need a hook into how the view is set up). */
+	/** Whether this Minecraft asks before running a clicked chat command (1.21.6+). */
+	default boolean commandConfirmExists() {
+		return false;
+	}
+
 	default boolean freelookWorks() {
 		return true;
 	}

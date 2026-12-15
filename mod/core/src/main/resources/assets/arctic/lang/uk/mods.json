@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "Предмети не вибрано: нічого не відстежується.",
   "mods.nothing_picked_means_every_type_and_material": "Якщо нічого не вибрано, враховуються всі типи й матеріали.",
   "mods.nothing_in_your_hand": "У вас нічого немає в руці.",
+  "mods.skip_command_confirmation": "Пропускати підтвердження команд",
+  "mods.skip_command_confirmation_hint": "Одразу виконувати команди, натиснуті в чаті, без екрана підтвердження",
   "mods.that_item_does_not_wear_out": "Цей предмет не зношується.",
   "mods.durability_type.pickaxe": "Кирка",
   "mods.durability_type.axe": "Сокира",

@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "Nessun oggetto scelto: non viene controllato nulla.",
   "mods.nothing_picked_means_every_type_and_material": "Senza selezione contano tutti i tipi e i materiali.",
   "mods.nothing_in_your_hand": "Non hai nulla in mano.",
+  "mods.skip_command_confirmation": "Salta la conferma dei comandi",
+  "mods.skip_command_confirmation_hint": "Esegui subito i comandi cliccati in chat, senza la schermata di conferma",
   "mods.that_item_does_not_wear_out": "Questo oggetto non si consuma.",
   "mods.durability_type.pickaxe": "Piccone",
   "mods.durability_type.axe": "Ascia",

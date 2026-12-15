@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "Nichts gewählt: nichts wird überwacht.",
   "mods.nothing_picked_means_every_type_and_material": "Ohne Auswahl zählen alle Typen und Materialien.",
   "mods.nothing_in_your_hand": "Du hältst nichts in der Hand.",
+  "mods.skip_command_confirmation": "Befehlsbestätigung überspringen",
+  "mods.skip_command_confirmation_hint": "Angeklickte Chat-Befehle sofort ausführen, ohne den Bestätigungsbildschirm",
   "mods.that_item_does_not_wear_out": "Dieser Gegenstand nutzt sich nicht ab.",
   "mods.durability_type.pickaxe": "Spitzhacke",
   "mods.durability_type.axe": "Axt",

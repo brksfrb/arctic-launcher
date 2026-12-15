@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "선택한 아이템이 없어 아무것도 감시하지 않습니다.",
   "mods.nothing_picked_means_every_type_and_material": "아무것도 고르지 않으면 모든 종류와 재질이 해당됩니다.",
   "mods.nothing_in_your_hand": "손에 든 것이 없습니다.",
+  "mods.skip_command_confirmation": "명령어 확인 건너뛰기",
+  "mods.skip_command_confirmation_hint": "채팅에서 클릭한 명령어를 확인 화면 없이 바로 실행",
   "mods.that_item_does_not_wear_out": "이 아이템은 닳지 않습니다.",
   "mods.durability_type.pickaxe": "곡괭이",
   "mods.durability_type.axe": "도끼",

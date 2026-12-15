@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "Nenhum item escolhido: nada é vigiado.",
   "mods.nothing_picked_means_every_type_and_material": "Sem seleção, todos os tipos e materiais contam.",
   "mods.nothing_in_your_hand": "Não tens nada na mão.",
+  "mods.skip_command_confirmation": "Pular confirmação de comandos",
+  "mods.skip_command_confirmation_hint": "Executa na hora os comandos clicados no chat, sem a tela de confirmação",
   "mods.that_item_does_not_wear_out": "Esse item não se desgasta.",
   "mods.durability_type.pickaxe": "Picareta",
   "mods.durability_type.axe": "Machado",

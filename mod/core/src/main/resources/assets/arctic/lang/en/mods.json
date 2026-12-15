@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "No items chosen: nothing is watched.",
   "mods.nothing_picked_means_every_type_and_material": "Nothing picked means every type and material.",
   "mods.nothing_in_your_hand": "You are not holding anything.",
+  "mods.skip_command_confirmation": "Skip command confirmation",
+  "mods.skip_command_confirmation_hint": "Run clicked chat commands right away, without the \"Confirm Command Execution\" screen",
   "mods.that_item_does_not_wear_out": "That item does not wear out.",
   "mods.durability_type.pickaxe": "Pickaxe",
   "mods.durability_type.axe": "Axe",

@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "Предметы не выбраны: ничто не отслеживается.",
   "mods.nothing_picked_means_every_type_and_material": "Если ничего не выбрано, учитываются все типы и материалы.",
   "mods.nothing_in_your_hand": "У вас ничего нет в руке.",
+  "mods.skip_command_confirmation": "Пропускать подтверждение команд",
+  "mods.skip_command_confirmation_hint": "Сразу выполнять команды, нажатые в чате, без экрана подтверждения",
   "mods.that_item_does_not_wear_out": "Этот предмет не изнашивается.",
   "mods.durability_type.pickaxe": "Кирка",
   "mods.durability_type.axe": "Топор",

@@ -75,6 +75,8 @@
   "mods.nothing_chosen_nothing_is_watched": "アイテムが未選択のため、何も監視されません。",
   "mods.nothing_picked_means_every_type_and_material": "何も選ばない場合は、すべての種類と素材が対象です。",
   "mods.nothing_in_your_hand": "何も持っていません。",
+  "mods.skip_command_confirmation": "コマンドの確認を省略",
+  "mods.skip_command_confirmation_hint": "チャットでクリックしたコマンドを確認画面なしですぐに実行する",
   "mods.that_item_does_not_wear_out": "このアイテムは耐久値がありません。",
   "mods.durability_type.pickaxe": "ツルハシ",
   "mods.durability_type.axe": "斧",

@@ -441,6 +441,15 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public boolean commandConfirmExists() {
+		//#if MC >= 1.21.6
+		return true;
+		//#else
+		return false;
+		//#endif
+	}
+
+	@Override
 	public boolean freelookWorks() {
 		// 1.13 sets the view up in GameRenderer/Camera code without the hooks Freelook needs.
 		//#if MC >= 1.14
