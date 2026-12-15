@@ -3,7 +3,8 @@ package com.arcticlauncher.legacy.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
-import com.mojang.blaze3d.platform.GlStateManager;
+import com.arcticlauncher.client.feature.OldItemPose;
+import com.arcticlauncher.legacy.LegacyOldItems;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
 import net.minecraft.client.render.item.HeldItemRenderer;
@@ -86,20 +87,8 @@ abstract class OldAnimationsMixin {
 		if (!config.oldBow || mainHand == null) {
 			return;
 		}
-		float drawn = (mainHand.getMaxUseTime() - (player.getItemUseTicks() - partial + 1f)) / 20f;
-		drawn = (drawn * drawn + drawn * 2f) / 3f;
-		if (drawn > 1f) {
-			drawn = 1f;
-		}
-		float stretch = 1f + drawn * 0.2f;
-		GlStateManager.scale(1f, 1f, 1f / stretch);
-		GlStateManager.rotate(-335f, 0f, 0f, 1f);
-		GlStateManager.rotate(-50f, 0f, 1f, 0f);
-		GlStateManager.translate(0f, 0.5f, 0f);
-		GlStateManager.scale(1f, 1f, stretch);
-		GlStateManager.translate(0f, -0.5f, 0f);
-		GlStateManager.rotate(50f, 0f, 1f, 0f);
-		GlStateManager.rotate(335f, 0f, 0f, 1f);
+		float pulled = mainHand.getMaxUseTime() - (player.getItemUseTicks() - partial + 1f);
+		OldItemPose.bowStretch(LegacyOldItems.GL, OldItemPose.bowPull(pulled));
 	}
 }
 //#endif
