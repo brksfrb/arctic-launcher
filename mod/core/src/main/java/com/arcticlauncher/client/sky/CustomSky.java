@@ -284,7 +284,7 @@ public final class CustomSky {
 			// Before a single pixel is decoded: a picture that is far too large would take all the memory there is.
 			String refusal = SkyPicture.refusal(size[0], size[1], host.maxTextureSize());
 			if (refusal != null) {
-				throw new SkyLayer.Invalid("its texture \"" + path + "\" " + refusal);
+				throw new SkyLayer.Invalid("its texture \"" + path + "\" " + refusal); // i18n-ignore: a log line
 			}
 			Object texture = host.loadTexture(namespace, path);
 			if (texture != null) {

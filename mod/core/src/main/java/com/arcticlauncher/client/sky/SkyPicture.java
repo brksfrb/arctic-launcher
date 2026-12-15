@@ -1,4 +1,4 @@
-package com.arcticlauncher.client.sky;
+package com.arcticlauncher.client.sky; // i18n-ignore-file: reasons for the log, nothing people read in the game.
 
 import java.io.IOException;
 import java.io.InputStream;
