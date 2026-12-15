@@ -234,6 +234,16 @@ class SkyLayerTest {
 	}
 
 	@Test
+	void theSunsAngleIsTheGames() {
+		assertEquals(0f, SkyMath.celestial(6000, 0f), 1e-6f);
+		assertEquals(0.5f, SkyMath.celestial(18000, 0f), 1e-6f);
+		assertEquals(0.25f, SkyMath.celestial(12000, 0f), 1e-3f);
+		assertEquals(0.75f, SkyMath.celestial(0, 0f), 1e-3f);
+		assertEquals(SkyMath.celestial(6000, 0f), SkyMath.celestial(24000L * 9 + 6000, 0f), 1e-6f);
+		assertTrue(SkyMath.celestial(1000, 0.5f) > SkyMath.celestial(1000, 0f));
+	}
+
+	@Test
 	void rotationMatchesOpenGl() {
 		float[] m = new float[16];
 		float[] tmp = new float[32];

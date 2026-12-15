@@ -1,0 +1,110 @@
+package com.arcticlauncher.mod;
+
+import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.sky.CustomSky;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import net.minecraft.client.Minecraft;
+
+/**
+ * Offline-only visual scene for Custom Sky ({@code -Darctic.selftest=customsky}, with a resource pack that has
+ * optifine/sky layers switched on); the same steps as the 1.8.9 one: the sky at noon, dusk and midnight, every
+ * side of the box, the feature off and on again, rain, and a resource reload.
+ */
+final class CustomSkyTest {
+	private static final ScheduledExecutorService TIMER = Executors.newSingleThreadScheduledExecutor(r -> {
+		Thread t = new Thread(r, "arctic-customsky-proof");
+		t.setDaemon(true);
+		return t;
+	});
+	private static long at;
+
+	private CustomSkyTest() {}
+
+	static void start() {
+		TIMER.schedule(() -> run(() -> WorldTest.createTestWorld(CustomSkyTest::scene)), 10, TimeUnit.SECONDS);
+	}
+
+	private static void run(Runnable r) {
+		Minecraft.getInstance().execute(r);
+	}
+
+	private static void command(String s) {
+		Compat.sendChat("/" + s);
+	}
+
+	private static void step(long ms, Runnable r) {
+		at += ms;
+		TIMER.schedule(() -> run(r), at, TimeUnit.MILLISECONDS);
+	}
+
+	private static void view(String label, int time, int yaw, int pitch) {
+		step(300, () -> {
+			command("time set " + time);
+			command("tp @s 0 200 0 " + yaw + " " + pitch);
+		});
+		step(2200, () -> {
+			Minecraft mc = Minecraft.getInstance();
+			ArcticMod.LOG.info("customsky-proof: {} layers={} on={} time={} rain={}", label, CustomSky.loadedLayers(),
+					ArcticClient.config().customSky, Compat.dayTime(mc.level), mc.level.getRainLevel(1f));
+			WorldTest.shot(label);
+		});
+	}
+
+	private static void scene() {
+		command("gamemode creative");
+		// The rule's name changed over the years; the one this version doesn't know is refused, which is fine.
+		command("gamerule advance_time false");
+		command("gamerule doDaylightCycle false");
+		command("weather clear");
+		command("tp @s 0 200 0 0 0");
+		ArcticClient.config().customSky = true;
+		at = 0;
+		step(5000, () -> {
+			command("fill -3 198 -3 3 198 3 minecraft:stone");
+			//#if MC >= 26.2
+			if (!Compat.hudHidden()) {
+				Minecraft.getInstance().gui.hud.toggle();
+			}
+			//#else
+			Minecraft.getInstance().options.hideGui = true;
+			//#endif
+		});
+		view("01-noon-south", 6000, 0, -20);
+		view("02-noon-west", 6000, 90, -20);
+		view("03-noon-north", 6000, 180, -20);
+		view("04-noon-east", 6000, 270, -20);
+		view("05-noon-up", 6000, 0, -90);
+		view("06-noon-down", 6000, 0, 60);
+		view("07-dusk", 12500, 90, -20);
+		view("08-midnight", 18000, 0, -40);
+		view("09-midnight-up", 18000, 0, -90);
+		step(100, () -> ArcticClient.config().customSky = false);
+		view("10-off", 18000, 0, -40);
+		step(100, () -> ArcticClient.config().customSky = true);
+		view("11-on-again", 18000, 0, -40);
+		step(100, () -> command("weather rain"));
+		step(9000, () -> { });
+		view("12-rain-noon", 6000, 0, -20);
+		//#if MC >= 1.14
+		step(100, () -> Minecraft.getInstance().reloadResourcePacks());
+		//#else
+		step(100, () -> Minecraft.getInstance().reloadResources());
+		//#endif
+		step(12000, () -> { });
+		view("13-after-reload", 6000, 0, -20);
+		if (Boolean.getBoolean("arctic.customsky.end")) {
+			step(100, () -> command("execute in minecraft:the_end run tp @s 0 200 0 0 -20"));
+			step(8000, () -> { });
+			step(2200, () -> {
+				ArcticMod.LOG.info("customsky-proof: 14-end layers={}", CustomSky.loadedLayers());
+				WorldTest.shot("14-end");
+			});
+		}
+		step(500, () -> {
+			ArcticMod.LOG.info("customsky-proof: done");
+			Minecraft.getInstance().stop();
+		});
+	}
+}

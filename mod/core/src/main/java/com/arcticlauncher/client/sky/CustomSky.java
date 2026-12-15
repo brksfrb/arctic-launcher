@@ -88,6 +88,10 @@ public final class CustomSky {
 		if (config != null && !config.customSky) {
 			return null;
 		}
+		if (config != null && config.timeLock >= 0) {
+			// The player's own time of day (Time Changer): the fades follow what the sky shows.
+			worldTime = config.timeLock;
+		}
 		if (dirty) {
 			dirty = false;
 			release(host);

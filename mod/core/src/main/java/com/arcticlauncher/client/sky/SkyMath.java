@@ -100,6 +100,14 @@ public final class SkyMath {
 		return 360f * (start + celestial * speed);
 	}
 
+	/** The sun's angle (0-1, 0 at noon) at a day time, as the game works it out: a little slower around noon and midnight. */
+	public static float celestial(long worldTime, float partialTick) {
+		double d = ((worldTime % DAY) + partialTick) / (double) DAY - 0.25;
+		d -= Math.floor(d);
+		double e = 0.5 - Math.cos(d * Math.PI) / 2.0;
+		return (float) (d * 2.0 + e) / 3f;
+	}
+
 	public static float clamp(float v) {
 		return v != v || v < 0f ? 0f : Math.min(v, 1f);
 	}

@@ -162,6 +162,12 @@ final class SelfTest {
 			//#endif
 			return;
 		}
+		if ("customsky".equals(System.getProperty("arctic.selftest"))) {
+			//#if DEV_SCENES
+			CustomSkyTest.start();
+			//#endif
+			return;
+		}
 		if ("lightoverlay".equals(System.getProperty("arctic.selftest"))) {
 			//#if DEV_SCENES
 			LightOverlayTest.start();

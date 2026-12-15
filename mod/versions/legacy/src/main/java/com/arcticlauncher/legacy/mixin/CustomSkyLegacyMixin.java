@@ -10,8 +10,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Custom Sky: resource packs' sky layers go in where OptiFine puts them, after the sky's colour and the sunrise and
- * just before the sun (the rain strength is read right there). The End's go over its own sky, and a world without a
- * sky (the Nether) gets them on their own.
+ * just before the sun (the rain strength is read right there). The End's go over its own sky.
  */
 @Mixin(WorldRenderer.class)
 abstract class CustomSkyLegacyMixin {

@@ -20,7 +20,7 @@ import org.lwjgl.opengl.GL11;
 
 /**
  * Custom Sky on 1.8.9-1.12.2: resource packs' OptiFine/MCPatcher sky layers, drawn where OptiFine draws them (over
- * the sky's colour and sunrise, under the sun, moon and stars; fog off, nothing written to the depth buffer). What to
+ * the sky's colour and sunrise, under the sun, moon and stars; fog off, nothing written to the depth buffer; the End's over its own sky). What to
  * draw comes from the shared {@link CustomSky}; this only loads the pictures and draws the boxes.
  */
 public final class LegacyCustomSky {
@@ -141,9 +141,9 @@ public final class LegacyCustomSky {
 		}
 		try {
 			int id = worldId(world);
-			// Worlds with an overworld-like sky were drawn from its middle; the End's and sky-less worlds' come after.
+			// Worlds with an overworld-like sky are drawn from its middle; the End's layers come after its own sky.
 			boolean end = id == CustomSky.END;
-			if (!inSky && !end && world.dimension.canPlayersSleep()) {
+			if (!inSky && !end) {
 				return;
 			}
 			Entity camera = mc.getCameraEntity();
@@ -194,9 +194,6 @@ public final class LegacyCustomSky {
 				GlStateManager.disableBlend();
 				GlStateManager.enableAlphaTest();
 				GlStateManager.depthMask(true);
-				if (!end) {
-					GlStateManager.enableFog();
-				}
 			}
 		} catch (RuntimeException e) {
 			failed = true;
