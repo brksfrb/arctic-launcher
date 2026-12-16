@@ -4,6 +4,7 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.GameKey;
 import com.arcticlauncher.client.MenuAction;
 import com.arcticlauncher.client.Platform;
+import com.arcticlauncher.client.hud.Crosshair.Aim;
 import com.arcticlauncher.client.looks.Looks;
 import com.arcticlauncher.client.ui.Page;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -41,6 +42,15 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
+//#if MC >= 1.14
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.HitResult;
+//#else
+import net.minecraft.item.Items;
+//#endif
 
 import com.arcticlauncher.client.Lang;
 /** {@link Platform} for Minecraft 26.3. */
@@ -950,6 +960,72 @@ final class FabricPlatform implements Platform {
 			return null;
 		}
 		return new Object[] {e.getUUID(), Compat.playerName((net.minecraft.world.entity.player.Player) e)};
+	}
+
+	@Override
+	public Aim crosshairAim() {
+		Minecraft mc = mc();
+		LocalPlayer p = mc.player;
+		if (p == null || mc.level == null || mc.hitResult == null) return Aim.HIDDEN;
+		if (p.isSpectator()) return null;
+		// A modern MISS can itself be a BlockHitResult. Check the type before the position.
+		//#if MC >= 1.14
+		HitResult.Type type = mc.hitResult.getType();
+		if (type == HitResult.Type.MISS) return Aim.HIDDEN;
+		boolean entity = type == HitResult.Type.ENTITY;
+		//#else
+		String type = String.valueOf(mc.hitResult.type);
+		if ("MISS".equals(type)) return Aim.HIDDEN; // i18n-ignore: enum name
+		boolean entity = "ENTITY".equals(type); // i18n-ignore: enum name
+		//#endif
+		Aim ranged = rangedAim(p);
+		if (entity) return ranged != null ? ranged : Aim.ENTITY;
+		//#if MC >= 1.14
+		net.minecraft.core.BlockPos pos = ((net.minecraft.world.phys.BlockHitResult) mc.hitResult).getBlockPos();
+		//#else
+		net.minecraft.core.BlockPos pos = mc.hitResult.getBlockPos();
+		//#endif
+		BlockState state = mc.level.getBlockState(pos);
+		if (state.isAir()) return Aim.HIDDEN;
+		if (ranged != null) return ranged;
+		if (state.getDestroySpeed(mc.level, pos) < 0) return Aim.WRONG_TOOL;
+		//#if MC >= 1.16
+		return p.hasCorrectToolForDrops(state) ? Aim.HARVEST : Aim.WRONG_TOOL;
+		//#else
+		return p.canDestroy(state) ? Aim.HARVEST : Aim.WRONG_TOOL;
+		//#endif
+	}
+
+	private static Aim rangedAim(LocalPlayer p) {
+		// Prefer the hand actually drawing, then the main hand, then the offhand.
+		ItemStack stack = p.getUseItem();
+		int ticks = p.getTicksUsingItem();
+		if (!ranged(stack)) {
+			stack = p.getMainHandItem();
+			if (!ranged(stack)) stack = p.getOffhandItem();
+			if (!ranged(stack)) return null;
+			ticks = 0;
+		}
+		if (stack.getItem() == Items.BOW) return Aim.ranged(net.minecraft.world.item.BowItem.getPowerForTime(ticks));
+		//#if MC >= 1.14
+		if (stack.getItem() == Items.CROSSBOW) {
+			if (CrossbowItem.isCharged(stack)) return Aim.ranged(1);
+			//#if MC >= 1.21
+			int duration = CrossbowItem.getChargeDuration(stack, p);
+			//#else
+			int duration = CrossbowItem.getChargeDuration(stack);
+			//#endif
+			return Aim.ranged(ticks / (float) Math.max(1, duration));
+		}
+		//#endif
+		return Aim.ranged(ticks / 10f); // Tridents can be thrown after ten ticks.
+	}
+
+	private static boolean ranged(ItemStack stack) {
+		//#if MC >= 1.14
+		if (stack.getItem() == Items.CROSSBOW) return true;
+		//#endif
+		return stack.getItem() == Items.BOW || stack.getItem() == Items.TRIDENT;
 	}
 
 	@Override

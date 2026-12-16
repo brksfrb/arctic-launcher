@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "Kon het niet toevoegen",
   "mods.counted_items": "Getelde voorwerpen",
   "mods.crosshair": "Richtkruis",
+  "mods.crosshair.dynamic": "Dynamisch",
+  "mods.crosshair.dynamic_hint": "Verdwijnt als je op lucht richt en verandert met je doel en het voorwerp in je hand",
   "mods.crosshair.shape.both": "Beide",
   "mods.crosshair.shape.circle": "Cirkel",
   "mods.crosshair.shape.cross": "Kruis",

@@ -4,6 +4,7 @@ import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.config.Session;
 import com.arcticlauncher.client.feature.Features;
 import com.arcticlauncher.client.gfx.Gfx;
+import com.arcticlauncher.client.hud.Crosshair;
 import com.arcticlauncher.client.hud.Hud;
 import com.arcticlauncher.client.looks.Looks;
 import com.arcticlauncher.client.menu.Menus;
@@ -305,6 +306,19 @@ public final class ArcticClient {
 			g.text("♪ " + name, 8, y + 2, s.text, false);
 			y += 14;
 		}
+	}
+
+	/** Called only where vanilla would draw its normal crosshair sprite. */
+	public static Crosshair.Aim dynamicCrosshair() {
+		if (config == null || !config.crosshair.dynamic || !platform.hasFeatures()) return null;
+		if (platform.guiHidden() || platform.cameraPerspective() != 0 || !platform.noScreen()) {
+			return Crosshair.Aim.HIDDEN;
+		}
+		com.arcticlauncher.client.replay.ReplayViewer replay = com.arcticlauncher.client.replay.Replays.viewer();
+		if (replay != null && replay.mode() != com.arcticlauncher.client.replay.ReplayViewer.Mode.FIRST_PERSON) {
+			return Crosshair.Aim.HIDDEN;
+		}
+		return platform.crosshairAim();
 	}
 
 	/** Draw the custom crosshair; false to let the game draw its own. */

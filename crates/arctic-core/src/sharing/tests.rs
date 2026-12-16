@@ -108,7 +108,7 @@ fn hud_is_rebuilt_with_safe_values() {
 #[test]
 fn crosshair_and_keys_are_checked() {
     let ok = json!({"arctic_share": 1, "kind": "client", "data": {
-        "crosshair": {"enabled": true, "style": "dot", "size": 3, "color": -1},
+        "crosshair": {"enabled": true, "dynamic": true, "style": "dot", "size": 3, "color": -1},
         "zoomKey": "key.keyboard.z",
         "style": "aurora"
     }});
@@ -116,7 +116,9 @@ fn crosshair_and_keys_are_checked() {
         panic!()
     };
     assert_eq!(part.values["crosshair"]["gap"], 2);
+    assert_eq!(part.values["crosshair"]["dynamic"], true);
     for bad in [
+        json!({"crosshair": {"dynamic": 1}}),
         json!({"crosshair": {"size": 99}}),
         json!({"crosshair": {"style": "skull"}}),
         json!({"zoomKey": "rm -rf"}),

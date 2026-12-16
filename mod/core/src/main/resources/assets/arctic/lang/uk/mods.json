@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "Не вдалося додати",
   "mods.counted_items": "Підраховувані предмети",
   "mods.crosshair": "Приціл",
+  "mods.crosshair.dynamic": "Динамічний",
+  "mods.crosshair.dynamic_hint": "Зникає при погляді в порожнечу та змінюється залежно від цілі й предмета в руці",
   "mods.crosshair.shape.both": "Обидва",
   "mods.crosshair.shape.circle": "Коло",
   "mods.crosshair.shape.cross": "Хрест",

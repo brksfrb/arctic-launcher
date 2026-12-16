@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "Impossibile aggiungerlo",
   "mods.counted_items": "Oggetti contati",
   "mods.crosshair": "Mirino",
+  "mods.crosshair.dynamic": "Dinamico",
+  "mods.crosshair.dynamic_hint": "Scompare nel vuoto e cambia in base al bersaglio e all’oggetto in mano",
   "mods.crosshair.shape.both": "Entrambi",
   "mods.crosshair.shape.circle": "Cerchio",
   "mods.crosshair.shape.cross": "Croce",

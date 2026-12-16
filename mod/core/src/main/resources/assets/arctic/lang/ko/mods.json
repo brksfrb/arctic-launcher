@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "추가할 수 없습니다",
   "mods.counted_items": "셀 아이템",
   "mods.crosshair": "조준점",
+  "mods.crosshair.dynamic": "동적 조준점",
+  "mods.crosshair.dynamic_hint": "허공을 보면 사라지고 대상과 손에 든 아이템에 따라 바뀝니다",
   "mods.crosshair.shape.both": "둘 다",
   "mods.crosshair.shape.circle": "원",
   "mods.crosshair.shape.cross": "십자",

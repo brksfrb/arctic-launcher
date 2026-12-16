@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "Couldn't add it",
   "mods.counted_items": "Counted items",
   "mods.crosshair": "Crosshair",
+  "mods.crosshair.dynamic": "Dynamic",
+  "mods.crosshair.dynamic_hint": "Hides on air and changes with your target and held item",
   "mods.crosshair.shape.both": "Both",
   "mods.crosshair.shape.circle": "Circle",
   "mods.crosshair.shape.cross": "Cross",

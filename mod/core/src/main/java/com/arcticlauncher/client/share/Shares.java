@@ -260,6 +260,7 @@ public final class Shares {
 		JsonObject o = el.getAsJsonObject();
 		CrosshairConfig c = new CrosshairConfig();
 		c.enabled = bool(o, "enabled", false);
+		c.dynamic = bool(o, "dynamic", false);
 		if (o.has("style")) {
 			String style = string(o.get("style"));
 			if (!Arrays.asList(CrosshairConfig.STYLES).contains(style)) {

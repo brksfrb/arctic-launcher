@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "追加できませんでした",
   "mods.counted_items": "数えるアイテム",
   "mods.crosshair": "照準",
+  "mods.crosshair.dynamic": "ダイナミック",
+  "mods.crosshair.dynamic_hint": "空中では非表示になり、狙う対象や手持ちのアイテムに応じて変化します",
   "mods.crosshair.shape.both": "両方",
   "mods.crosshair.shape.circle": "円",
   "mods.crosshair.shape.cross": "十字",

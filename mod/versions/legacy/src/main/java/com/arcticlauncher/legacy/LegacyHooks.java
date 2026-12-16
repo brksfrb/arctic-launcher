@@ -5,6 +5,7 @@ import java.util.Date;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
+import com.arcticlauncher.client.hud.Crosshair.Aim;
 import com.arcticlauncher.client.feature.ArmorHider;
 import com.arcticlauncher.client.feature.Badge;
 import com.arcticlauncher.client.feature.Features;
@@ -296,7 +297,17 @@ public final class LegacyHooks {
 	public static void renderHud() {
 		LegacyGfx g = new LegacyGfx();
 		ArcticClient.renderHud(g);
-		if ((ownCrosshair() || ArcticClient.config().rangeIndicator) && MinecraftClient.getInstance().options.perspective == 0) {
+		Aim aim = pendingAim;
+		pendingAim = null;
+		if (aim != null && aim != Aim.HIDDEN) {
+			try {
+				aim.render(g);
+			} finally {
+				GlStateManager.color(1, 1, 1, 1);
+				GlStateManager.disableBlend();
+			}
+		} else if (!ArcticClient.config().crosshair.dynamic && (ownCrosshair() || ArcticClient.config().rangeIndicator)
+				&& MinecraftClient.getInstance().options.perspective == 0) {
 			ArcticClient.renderCrosshair(g);
 		}
 	}
@@ -461,10 +472,23 @@ public final class LegacyHooks {
 		return c != null && p != null && com.arcticlauncher.client.feature.SlotLocks.drop(c, p.inventory.selectedSlot);
 	}
 
-	/** Arctic draws the crosshair (the game's is hidden). */
+	// Only queue a draw when vanilla actually reaches the crosshair. Draw it
+	// with the other HUD elements, after vanilla has finished using icons.png.
+	private static Aim pendingAim;
+
+	public static boolean replaceDynamicCrosshair() {
+		pendingAim = ArcticClient.dynamicCrosshair();
+		return pendingAim != null && pendingAim.replacesVanilla(ArcticClient.config().crosshair);
+	}
+
+	public static int cooldownShift() {
+		return pendingAim == null ? 0 : pendingAim.cooldownShift(ArcticClient.config().crosshair);
+	}
+
+	/** Only the original, static mode cancels the whole vanilla pass. */
 	public static boolean ownCrosshair() {
 		ClientConfig c = ArcticClient.config();
-		return c != null && c.crosshair.enabled;
+		return c != null && c.crosshair.enabled && !c.crosshair.dynamic;
 	}
 
 	/** A chat line arrives: timestamps, mentions, Auto GG. */

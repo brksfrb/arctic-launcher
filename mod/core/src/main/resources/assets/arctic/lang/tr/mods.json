@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "Eklenemedi",
   "mods.counted_items": "Sayılan eşyalar",
   "mods.crosshair": "Nişangah",
+  "mods.crosshair.dynamic": "Dinamik",
+  "mods.crosshair.dynamic_hint": "Boşluğa bakınca gizlenir, hedefe ve eldeki eşyaya göre değişir",
   "mods.crosshair.shape.both": "İkisi de",
   "mods.crosshair.shape.circle": "Daire",
   "mods.crosshair.shape.cross": "Artı",

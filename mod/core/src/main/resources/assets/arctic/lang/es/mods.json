@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "No se pudo añadir",
   "mods.counted_items": "Objetos contados",
   "mods.crosshair": "Mira",
+  "mods.crosshair.dynamic": "Dinámica",
+  "mods.crosshair.dynamic_hint": "Se oculta al apuntar al aire y cambia según el objetivo y el objeto en la mano",
   "mods.crosshair.shape.both": "Ambos",
   "mods.crosshair.shape.circle": "Círculo",
   "mods.crosshair.shape.cross": "Cruz",

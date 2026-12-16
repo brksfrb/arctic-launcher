@@ -271,6 +271,7 @@ fn check_crosshair(v: &Value) -> Option<Value> {
     };
     Some(serde_json::json!({
         "enabled": flag("enabled", false)?,
+        "dynamic": flag("dynamic", false)?,
         "style": style,
         "size": num("size", 1, 12, 5)?,
         "gap": num("gap", 0, 8, 2)?,

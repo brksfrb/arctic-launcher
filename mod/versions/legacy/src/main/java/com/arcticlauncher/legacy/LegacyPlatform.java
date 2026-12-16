@@ -12,6 +12,7 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.GameKey;
 import com.arcticlauncher.client.MenuAction;
 import com.arcticlauncher.client.Platform;
+import com.arcticlauncher.client.hud.Crosshair.Aim;
 import com.arcticlauncher.client.looks.Looks;
 import com.arcticlauncher.client.ui.Page;
 import net.fabricmc.loader.api.FabricLoader;
@@ -1034,6 +1035,41 @@ public final class LegacyPlatform implements Platform {
 		}
 		PlayerEntity p = (PlayerEntity) e;
 		return new Object[] {p.getUuid(), p.getGameProfile().getName()};
+	}
+
+	@Override
+	public Aim crosshairAim() {
+		MinecraftClient mc = mc();
+		ClientPlayerEntity p = mc.player;
+		BlockHitResult hit = mc.result;
+		if (p == null || mc.world == null || hit == null || hit.type == BlockHitResult.Type.MISS) return Aim.HIDDEN;
+		if (p.isSpectator()) return null;
+		if (hit.type == BlockHitResult.Type.BLOCK && mc.world.isAir(hit.getBlockPos())) return Aim.HIDDEN;
+		//#if MC >= 1.9
+		if (bow(p.getMainHandStack()) || bow(p.getOffHandStack())) {
+			// Active stack and elapsed use time (the remaining ticks are method_13065).
+			return Aim.ranged(bow(p.method_13064()) ? p.method_13066() / 20f : 0);
+		}
+		//#else
+		if (bow(p.getMainHandStack())) {
+			// Despite its mapped name this returns max use time minus ticks left.
+			return Aim.ranged(p.getRemainingUseTime() / 20f);
+		}
+		//#endif
+		if (hit.type == BlockHitResult.Type.ENTITY) return Aim.ENTITY;
+		BlockPos pos = hit.getBlockPos();
+		net.minecraft.block.BlockState state = mc.world.getBlockState(pos);
+		//#if MC >= 1.9
+		// PlayerInventory's harvest check, including blocks that need no tool.
+		boolean harvest = state.getBlock().getHardness(state, mc.world, pos) >= 0 && p.method_13265(state);
+		//#else
+		boolean harvest = state.getBlock().getStrength(mc.world, pos) >= 0 && p.isUsingEffectiveTool(state.getBlock());
+		//#endif
+		return harvest ? Aim.HARVEST : Aim.WRONG_TOOL;
+	}
+
+	private static boolean bow(ItemStack stack) {
+		return present(stack) && stack.getItem() == net.minecraft.item.Items.BOW;
 	}
 
 	@Override

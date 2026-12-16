@@ -330,8 +330,6 @@ processResources {
 			enchantComponents: atLeast('1.20.5'),
 			enchantLegacyBook: !atLeast('1.14'),
 			armorRenderState: atLeast('1.21.2'),
-			// 1.13 draws the crosshair inline in Gui.render and its buttons have no alpha.
-			crosshairHook: atLeast('1.14'),
 			widgetAlpha: atLeast('1.14'),
 			lightEngine: atLeast('1.14'),
 			// Needs the FreeType font code of 26.1+ (older versions use STB).

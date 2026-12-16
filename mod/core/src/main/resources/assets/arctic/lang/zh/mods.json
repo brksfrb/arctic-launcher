@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "无法添加",
   "mods.counted_items": "计数的物品",
   "mods.crosshair": "准星",
+  "mods.crosshair.dynamic": "动态准星",
+  "mods.crosshair.dynamic_hint": "瞄准空气时隐藏，随目标和手持物品变化",
   "mods.crosshair.shape.both": "两者",
   "mods.crosshair.shape.circle": "圆圈",
   "mods.crosshair.shape.cross": "十字",

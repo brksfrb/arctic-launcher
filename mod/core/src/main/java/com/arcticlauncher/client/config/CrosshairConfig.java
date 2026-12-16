@@ -8,6 +8,8 @@ public final class CrosshairConfig {
 	public static final int[] COLORS = {0xFFFFFFFF, 0xFF7DD3FC, 0xFF86EFAC, 0xFFFDE047, 0xFFF87171, 0xFFE879F9, 0xFF000000};
 
 	public boolean enabled;
+	/** Adapt the custom or vanilla crosshair to the current hit and held item. */
+	public boolean dynamic;
 	public String style = "cross";
 	/** Arm length in GUI pixels. */
 	public int size = 5;

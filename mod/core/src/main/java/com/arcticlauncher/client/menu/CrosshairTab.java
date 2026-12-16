@@ -57,6 +57,7 @@ final class CrosshairTab implements MenuTab {
 		f.toggle(Lang.t("mods.outline"), Lang.t("mods.a_dark_edge_so_it_shows_on_bright_blocks"), () -> c.outline, on -> c.outline = on);
 		f.toggle(Lang.t("mods.color_by_target"), Lang.t("mods.red_on_players_orange_on_hostile_mobs_green"),
 				() -> c.targetColors, on -> c.targetColors = on);
+		f.toggle(Lang.t("mods.crosshair.dynamic"), Lang.t("mods.crosshair.dynamic_hint"), () -> c.dynamic, on -> c.dynamic = on);
 		f.done();
 		bx = x + w - PREVIEW;
 		by = top;
@@ -82,7 +83,7 @@ final class CrosshairTab implements MenuTab {
 		g.gradient(bx, by, bx + PREVIEW, by + PREVIEW, 0xFF7FB2FF, 0xFFB5D3FF);
 		g.fill(bx, by + PREVIEW * 2 / 3, bx + PREVIEW, by + PREVIEW, 0xFF5E9E3B);
 		Draw.outline(g, bx, by, bx + PREVIEW, by + PREVIEW, 1, s.border);
-		Crosshair.render(g, ArcticClient.config().crosshair, bx + PREVIEW / 2, by + PREVIEW / 2);
+		Crosshair.preview(g, ArcticClient.config().crosshair, bx + PREVIEW / 2, by + PREVIEW / 2);
 	}
 
 	@Override

@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "Nie udało się dodać",
   "mods.counted_items": "Liczone przedmioty",
   "mods.crosshair": "Celownik",
+  "mods.crosshair.dynamic": "Dynamiczny",
+  "mods.crosshair.dynamic_hint": "Znika, gdy celujesz w powietrze, i zmienia się zależnie od celu i przedmiotu w dłoni",
   "mods.crosshair.shape.both": "Oba",
   "mods.crosshair.shape.circle": "Okrąg",
   "mods.crosshair.shape.cross": "Krzyżyk",

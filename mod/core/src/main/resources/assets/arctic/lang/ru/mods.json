@@ -168,6 +168,8 @@
   "mods.couldnt_add_it": "Не удалось добавить",
   "mods.counted_items": "Считаемые предметы",
   "mods.crosshair": "Прицел",
+  "mods.crosshair.dynamic": "Динамический",
+  "mods.crosshair.dynamic_hint": "Исчезает при взгляде в пустоту и меняется в зависимости от цели и предмета в руке",
   "mods.crosshair.shape.both": "Оба",
   "mods.crosshair.shape.circle": "Круг",
   "mods.crosshair.shape.cross": "Крест",
