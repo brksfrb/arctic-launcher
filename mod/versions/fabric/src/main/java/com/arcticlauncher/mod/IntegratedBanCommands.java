@@ -117,7 +117,7 @@ public final class IntegratedBanCommands extends HostedBanCommands<ServerPlayer>
 		}
 	}
 
-	static boolean allowed(CommandSourceStack source) {
+	private static boolean allowed(CommandSourceStack source) {
 		if (!(source.getServer() instanceof IntegratedServer) || !(source.getEntity() instanceof ServerPlayer)) {
 			return false;
 		}
