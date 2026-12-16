@@ -311,7 +311,7 @@ public final class ArcticClient {
 	/** Called only where vanilla would draw its normal crosshair sprite. */
 	public static Crosshair.Aim dynamicCrosshair() {
 		if (config == null || !config.crosshair.dynamic || !platform.hasFeatures()) return null;
-		if (platform.guiHidden() || platform.cameraPerspective() != 0 || !platform.noScreen()) {
+		if (platform.hudHidden() || platform.cameraPerspective() != 0 || !platform.noScreen()) {
 			return Crosshair.Aim.HIDDEN;
 		}
 		com.arcticlauncher.client.replay.ReplayViewer replay = com.arcticlauncher.client.replay.Replays.viewer();

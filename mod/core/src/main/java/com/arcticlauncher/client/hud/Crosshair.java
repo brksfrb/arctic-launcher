@@ -126,7 +126,7 @@ public final class Crosshair {
 		/** Vanilla starts the cooldown nine pixels below center. Leave a pixel of clearance. */
 		public int cooldownShift(CrosshairConfig c) {
 			if (this == HIDDEN || (block() && !c.enabled)) return 0;
-			int extent = radius(c.enabled ? c : VANILLA);
+			int extent = radius(c);
 			// The range brackets can occupy the lower corners even with a tiny reticle.
 			if (!block()) extent = Math.max(extent, RANGE_DISTANCE + 1);
 			return Math.max(0, extent + 2 - 9);
@@ -140,7 +140,7 @@ public final class Crosshair {
 
 		void draw(Gfx g, CrosshairConfig config, int x, int y, int kind, boolean showRange) {
 			if (this == HIDDEN) return;
-			CrosshairConfig c = config.enabled ? config : VANILLA;
+			CrosshairConfig c = block() && !config.enabled ? VANILLA : config;
 			int paint = c.targetColors ? targetColor(c, kind) : c.color;
 			if (block()) {
 				if (c.enabled) Crosshair.render(g, c, x, y, paint);

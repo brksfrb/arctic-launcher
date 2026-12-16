@@ -149,16 +149,21 @@ abstract class HudCrosshairMixin {
 		} finally {
 			com.mojang.blaze3d.systems.RenderSystem.disableBlend();
 		}
-		//#elif MC >= 1.20
+		//#elif MC >= 1.21.2
 		aim.render(new GfxImpl(g));
 		//#else
 		//#if MC < 1.16
 		com.mojang.blaze3d.vertex.PoseStack pose = new com.mojang.blaze3d.vertex.PoseStack();
 		//#endif
 		try {
+			//#if MC >= 1.20
+			aim.render(new GfxImpl(g));
+			//#else
 			aim.render(GfxImpl.of(pose));
+			//#endif
 		} finally {
-			// Immediate GUI fills disable blending. The rest of the HUD expects it on.
+			// Both immediate fills and GuiGraphics' translucent batch flush disable blending.
+			// Through 1.20.4 the rest of the HUD expects it on.
 			//#if MC >= 1.15
 			com.mojang.blaze3d.systems.RenderSystem.enableBlend();
 			com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();

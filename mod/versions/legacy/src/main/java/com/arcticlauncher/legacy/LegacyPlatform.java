@@ -1059,13 +1059,27 @@ public final class LegacyPlatform implements Platform {
 		if (hit.type == BlockHitResult.Type.ENTITY) return Aim.ENTITY;
 		BlockPos pos = hit.getBlockPos();
 		net.minecraft.block.BlockState state = mc.world.getBlockState(pos);
-		//#if MC >= 1.9
-		// PlayerInventory's harvest check, including blocks that need no tool.
-		boolean harvest = state.getBlock().getHardness(state, mc.world, pos) >= 0 && p.method_13265(state);
+		if (mc.interactionManager == null) return Aim.WRONG_TOOL;
+		ItemStack stack = p.getMainHandStack();
+		// Mirror attackBlock's Adventure check, including tools with a CanDestroy tag.
+		//#if MC >= 1.10
+		boolean restricted = mc.interactionManager.method_9667().isAdventure();
 		//#else
-		boolean harvest = state.getBlock().getStrength(mc.world, pos) >= 0 && p.isUsingEffectiveTool(state.getBlock());
+		boolean restricted = mc.interactionManager.getCurrentGameMode().shouldLimitWorldModification();
 		//#endif
-		return harvest ? Aim.HARVEST : Aim.WRONG_TOOL;
+		if (restricted && !p.canModifyWorld() && (!present(stack) || !stack.canDestroy(state.getBlock()))) {
+			return Aim.WRONG_TOOL;
+		}
+		// The inventory's harvest check alone accepts every item on hand-mineable blocks.
+		//#if MC >= 1.9
+		boolean effective = state.getBlock().getHardness(state, mc.world, pos) >= 0 && p.method_13265(state)
+				&& (!present(stack) || stack.getBlockBreakingSpeed(state) > 1 || stack.method_11396(state));
+		//#else
+		net.minecraft.block.Block block = state.getBlock();
+		boolean effective = block.getStrength(mc.world, pos) >= 0 && p.isUsingEffectiveTool(block)
+				&& (!present(stack) || stack.getMiningSpeedMultiplier(block) > 1 || stack.isEffectiveOn(block));
+		//#endif
+		return effective ? Aim.HARVEST : Aim.WRONG_TOOL;
 	}
 
 	private static boolean bow(ItemStack stack) {

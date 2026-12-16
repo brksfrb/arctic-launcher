@@ -988,12 +988,28 @@ final class FabricPlatform implements Platform {
 		BlockState state = mc.level.getBlockState(pos);
 		if (state.isAir()) return Aim.HIDDEN;
 		if (ranged != null) return ranged;
-		if (state.getDestroySpeed(mc.level, pos) < 0) return Aim.WRONG_TOOL;
-		//#if MC >= 1.16
-		return p.hasCorrectToolForDrops(state) ? Aim.HARVEST : Aim.WRONG_TOOL;
+		if (mc.gameMode == null || state.getDestroySpeed(mc.level, pos) < 0) return Aim.WRONG_TOOL;
+		ItemStack stack = p.getMainHandItem();
+		//#if MC >= 1.14
+		if (p.blockActionRestricted(mc.level, pos, mc.gameMode.getPlayerMode())) return Aim.WRONG_TOOL;
 		//#else
-		return p.canDestroy(state) ? Aim.HARVEST : Aim.WRONG_TOOL;
+		// 1.13 checks CanDestroy inline in MultiPlayerGameMode.startDestroyBlock.
+		if (mc.gameMode.getPlayerMode().isBlockPlacingRestricted() && !p.mayBuild()
+				&& (stack.isEmpty() || !stack.hasAdventureModeBreakTagForBlock(mc.level.getTagManager(),
+						new net.minecraft.world.level.block.state.pattern.BlockInWorld(mc.level, pos, false)))) {
+			return Aim.WRONG_TOOL;
+		}
 		//#endif
+		// The player check enforces the required tier, but accepts anything on hand-mineable blocks.
+		// A held item must also mine faster than a bare hand or be the block's designated tool.
+		//#if MC >= 1.16
+		boolean effective = p.hasCorrectToolForDrops(state)
+				&& (stack.isEmpty() || stack.getDestroySpeed(state) > 1 || stack.isCorrectToolForDrops(state));
+		//#else
+		boolean effective = p.canDestroy(state)
+				&& (stack.isEmpty() || stack.getDestroySpeed(state) > 1 || stack.canDestroySpecial(state));
+		//#endif
+		return effective ? Aim.HARVEST : Aim.WRONG_TOOL;
 	}
 
 	private static Aim rangedAim(LocalPlayer p) {

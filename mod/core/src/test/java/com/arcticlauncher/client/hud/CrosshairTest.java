@@ -32,15 +32,34 @@ class CrosshairTest {
 		ClientConfig source = new ClientConfig();
 		assertFalse(source.crosshair.dynamic);
 		source.crosshair.dynamic = true;
+		source.crosshair.targetColors = true;
+		source.crosshair.playerColor = 0xFF123456;
+		source.crosshair.hostileColor = 0xFF654321;
+		source.crosshair.passiveColor = 0x7F00FF00;
 		JsonObject bundle = Shares.bundle(Shares.CROSSHAIR, source);
 		ClientConfig target = new ClientConfig();
 		Shares.apply(Shares.parse(Shares.toText(bundle)), target);
 		assertTrue(target.crosshair.dynamic);
 		assertFalse(target.crosshair.enabled);
+		assertTrue(target.crosshair.targetColors);
+		assertEquals(source.crosshair.playerColor, target.crosshair.playerColor);
+		assertEquals(source.crosshair.hostileColor, target.crosshair.hostileColor);
+		assertEquals(source.crosshair.passiveColor, target.crosshair.passiveColor);
 		JsonObject data = bundle.getAsJsonObject("data").getAsJsonObject("crosshair");
 		data.remove("dynamic");
+		data.remove("targetColors");
+		data.remove("playerColor");
+		data.remove("hostileColor");
+		data.remove("passiveColor");
 		Shares.apply(bundle, target);
 		assertFalse(target.crosshair.dynamic);
+		assertFalse(target.crosshair.targetColors);
+		assertEquals(c.playerColor, target.crosshair.playerColor);
+		assertEquals(c.hostileColor, target.crosshair.hostileColor);
+		assertEquals(c.passiveColor, target.crosshair.passiveColor);
+		data.addProperty("playerColor", 2147483648L);
+		assertThrows(Shares.ShareException.class, () -> Shares.apply(bundle, target));
+		data.remove("playerColor");
 		data.addProperty("dynamic", 1);
 		assertThrows(Shares.ShareException.class, () -> Shares.apply(bundle, target));
 	}
@@ -59,6 +78,28 @@ class CrosshairTest {
 		Aim.HARVEST.draw(g, c, 0, 0, 0, false);
 		assertTrue(fills.stream().allMatch(r -> r[0] > 8));
 		assertTrue(fills.stream().anyMatch(r -> r[4] == 0xFFFFFFFF));
+	}
+
+	@Test
+	void dynamicReticlesKeepSettingsWithVanillaBlockSprite() {
+		c.style = "image";
+		c.size = 12;
+		c.gap = 8;
+		c.thickness = 4;
+		c.outline = false;
+		c.color = 0xFF123456;
+		c.playerColor = 0xFF654321;
+		for (Aim aim : new Aim[] {Aim.ENTITY, Aim.ranged(0)}) {
+			for (boolean byTarget : new boolean[] {false, true}) {
+				fills.clear();
+				c.targetColors = byTarget;
+				aim.draw(g, c, 0, 0, 1, false);
+				assertTrue(fills.stream().allMatch(r -> r[4] == (byTarget ? c.playerColor : c.color)));
+				int bottom = fills.stream().mapToInt(r -> r[3]).max().getAsInt();
+				assertEquals(aim == Aim.ENTITY ? 24 : 29, bottom);
+				assertTrue(bottom < 9 + aim.cooldownShift(c));
+			}
+		}
 	}
 
 	@Test
