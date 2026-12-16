@@ -67,12 +67,25 @@ public final class IntegratedBanCommands extends HostedBanCommands<ServerPlayer>
 	}
 
 	private static LiteralArgumentBuilder<CommandSourceStack> root(Action action) {
+		//#if MC >= 26.4
+		// 26.4 only accepts PermissionProviderCheck as a requirement (CommandBox.canNodeRun throws for
+		// anything else, which fails every world load). It sees permissions, not the entity, so the
+		// nodes always pass and run() and the suggestions apply allowed().
+		return Commands.literal(action.command).requires(net.minecraft.server.permissions.PermissionProviderCheck.ALWAYS_PASS.cast());
+		//#else
 		return Commands.literal(action.command).requires(IntegratedBanCommands::allowed);
+		//#endif
 	}
 
 	private static RequiredArgumentBuilder<CommandSourceStack, String> target(Action action, StringArgumentType type) {
-		return Commands.argument("target", type).suggests((ctx, builder) ->
-				SharedSuggestionProvider.suggest(commands(ctx.getSource()).suggestions(action), builder));
+		return Commands.argument("target", type).suggests((ctx, builder) -> {
+			//#if MC >= 26.4
+			if (!allowed(ctx.getSource())) {
+				return builder.buildFuture();
+			}
+			//#endif
+			return SharedSuggestionProvider.suggest(commands(ctx.getSource()).suggestions(action), builder);
+		});
 	}
 
 	private static String value(CommandContext<CommandSourceStack> ctx) {
@@ -85,6 +98,11 @@ public final class IntegratedBanCommands extends HostedBanCommands<ServerPlayer>
 
 	private static int run(CommandSourceStack source, Action action, String target, String reason)
 			throws CommandSyntaxException {
+		//#if MC >= 26.4
+		if (!allowed(source)) {
+			throw CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand().create();
+		}
+		//#endif
 		try {
 			return commands(source).run(action, target, reason, message -> {
 				Component text = Compat.literal(message);
@@ -99,7 +117,7 @@ public final class IntegratedBanCommands extends HostedBanCommands<ServerPlayer>
 		}
 	}
 
-	private static boolean allowed(CommandSourceStack source) {
+	static boolean allowed(CommandSourceStack source) {
 		if (!(source.getServer() instanceof IntegratedServer) || !(source.getEntity() instanceof ServerPlayer)) {
 			return false;
 		}
