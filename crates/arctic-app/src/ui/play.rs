@@ -264,14 +264,23 @@ impl ArcticApp {
             ui.ctx().content_rect().height(),
         );
         Popup::from_toggle_button_response(&response)
-            .close_behavior(PopupCloseBehavior::CloseOnClick)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .width(300.0)
             .gap(6.0)
             .show(|ui| {
-                // Long lists scroll instead of running off the window.
+                // Long lists scroll instead of running off the window. The
+                // scrollbar matches the nav list's subtle floating style.
+                ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                    bar_width: 4.0,
+                    floating: true,
+                    ..ui.spacing().scroll
+                };
                 egui::ScrollArea::vertical()
                     .max_height(list_height)
                     .auto_shrink([false, true])
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    )
                     .show(ui, |ui| {
                         for option in &all {
                             let (rect, row) = ui.allocate_exact_size(
@@ -306,11 +315,15 @@ impl ArcticApp {
                             );
                             if row.clicked() {
                                 pick = Some(option.id.clone());
+                                ui.close();
                             }
                         }
                     });
                 ui.separator();
                 create = ui.button(t!("play.new_instance")).clicked();
+                if create {
+                    ui.close();
+                }
             });
         if let Some(id) = pick {
             self.settings.last_instance = (id != self.instance.id).then_some(id);
