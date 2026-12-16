@@ -95,9 +95,10 @@ public final class Crosshair {
 			this.spread = spread;
 		}
 
-		/** Quantize to GUI pixels, so drawing never needs a per-frame allocation. */
+		/** Keep at least one pixel of spread until the item is fully charged. */
 		public static Aim ranged(float charge) {
-			return RANGED[5 - Math.round(5 * Math.max(0, Math.min(1, charge)))];
+			if (charge >= 1) return RANGED[0];
+			return RANGED[Math.max(1, 5 - Math.round(5 * Math.max(0, charge)))];
 		}
 
 		private boolean block() {

@@ -1000,6 +1000,12 @@ final class FabricPlatform implements Platform {
 			return Aim.WRONG_TOOL;
 		}
 		//#endif
+		// Mirror MultiPlayerGameMode.destroyBlock: even an effective tool can forbid breaking.
+		//#if MC >= 1.21.5
+		if (!stack.canDestroyBlock(state, mc.level, pos, p)) return Aim.WRONG_TOOL;
+		//#else
+		if (!stack.getItem().canAttackBlock(state, mc.level, pos, p)) return Aim.WRONG_TOOL;
+		//#endif
 		// The player check enforces the required tier, but accepts anything on hand-mineable blocks.
 		// A held item must also mine faster than a bare hand or be the block's designated tool.
 		//#if MC >= 1.16

@@ -141,6 +141,18 @@ class CrosshairTest {
 	}
 
 	@Test
+	void onlyFullChargeClosesTheLastPixelOfSpread() {
+		c.outline = false;
+		int readyEdge = c.gap + 2 + c.size + 1;
+		for (float charge : new float[] {9 / 10f, 23 / 25f, 24 / 25f, Math.nextDown(1f), 1f, 1.5f}) {
+			fills.clear();
+			Aim.ranged(charge).draw(g, c, 0, 0, 0, false);
+			int edge = fills.stream().mapToInt(r -> r[2]).max().getAsInt();
+			assertEquals(charge < 1 ? readyEdge + 1 : readyEdge, edge, "charge " + charge);
+		}
+	}
+
+	@Test
 	void armsContractAndLeaveTheCooldownClear() {
 		c.enabled = true;
 		c.thickness = 4;

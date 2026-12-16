@@ -1061,12 +1061,17 @@ public final class LegacyPlatform implements Platform {
 		net.minecraft.block.BlockState state = mc.world.getBlockState(pos);
 		if (mc.interactionManager == null) return Aim.WRONG_TOOL;
 		ItemStack stack = p.getMainHandStack();
-		// Mirror attackBlock's Adventure check, including tools with a CanDestroy tag.
+		// Legacy checks Creative swords directly, alongside Adventure's CanDestroy restriction.
 		//#if MC >= 1.10
-		boolean restricted = mc.interactionManager.method_9667().isAdventure();
+		net.minecraft.world.GameMode mode = mc.interactionManager.method_9667();
+		boolean restricted = mode.isAdventure();
 		//#else
-		boolean restricted = mc.interactionManager.getCurrentGameMode().shouldLimitWorldModification();
+		net.minecraft.world.level.LevelInfo.GameMode mode = mc.interactionManager.getCurrentGameMode();
+		boolean restricted = mode.shouldLimitWorldModification();
 		//#endif
+		if (mode.isCreative() && present(stack) && stack.getItem() instanceof net.minecraft.item.SwordItem) {
+			return Aim.WRONG_TOOL;
+		}
 		if (restricted && !p.canModifyWorld() && (!present(stack) || !stack.canDestroy(state.getBlock()))) {
 			return Aim.WRONG_TOOL;
 		}
