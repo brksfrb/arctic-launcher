@@ -3074,17 +3074,56 @@ const POLARIUM_EXTRACT_HANG_DETAIL: &str = "Polarium, Arctic's entity rendering 
 
 /// The render thread parked in Polarium's `Workers.join` from `ParallelExtract`: it is waiting for
 /// a helper thread that never finishes (crash 1061). The client thread's stack is Polarium's
-/// wait, and a JVM-wide stall or a logged resource error in the same run is not the cause.
+/// wait, so a logged resource error in the same run is not the cause. A JVM-wide stall is only
+/// set aside when a busy helper shows what the render thread waits for; memory pressure always
+/// wins, since helpers allocating render states stall in GC too.
 fn polarium_extract_hang(snapshot: &str, text: &str, summary: &str) -> Option<(Diagnosis, String)> {
-    let hot = |name: &str| {
-        freeze_hot_frames(snapshot)
-            .find(|(percent, frame, _)| *percent >= 50 && frame.contains(name))
-    };
-    let (_, _, join) = hot("com.arcticlauncher.polarium.Workers.join(")?;
-    hot("com.arcticlauncher.polarium.ParallelExtract.")?;
+    // An earlier, recovered freeze says nothing about the hang that ended the run.
+    if !unfinished_freeze(snapshot) {
+        return None;
+    }
+    let dump = text
+        .rsplit_once("[Arctic diagnostics] hang begin")
+        .map(|(_, dump)| dump);
+    if let Some(dump) = dump {
+        if dump.contains("[Arctic diagnostics] hang recovered") {
+            return None;
+        }
+        // The long-hang dump lists the client thread first; when it has a stack, it must be the same wait.
+        let mut lines = dump
+            .lines()
+            .skip_while(|line| !line.starts_with("[Arctic diagnostics] thread \""));
+        if let Some(thread) = lines.next()
+            && (thread.contains("\"Render thread\"") || thread.contains("\"Client thread\""))
+        {
+            let frames: Vec<&str> = lines
+                .map_while(|line| line.trim_start().strip_prefix("at "))
+                .collect();
+            if !frames.is_empty()
+                && !frames
+                    .iter()
+                    .any(|frame| frame.contains("com.arcticlauncher.polarium.Workers.join("))
+            {
+                return None;
+            }
+        }
+    }
+    let join = polarium_join_wait(snapshot)?;
+    // The render thread runs batches itself inside join; time spent there is not a wait.
+    if freeze_hot_frames(snapshot).any(|(percent, frame, _)| {
+        percent >= 50 && frame.contains("com.arcticlauncher.polarium.Workers$Batch.drain(")
+    }) {
+        return None;
+    }
+    let stuck = stuck_polarium_worker(snapshot).or_else(|| dump.and_then(stuck_polarium_worker));
+    if memory_pressure(text).is_some()
+        || (stuck.is_none() && crate::jvm_stall::classify(snapshot, text).is_some())
+    {
+        return None;
+    }
     let mut matched = format!("{summary}\n{join}");
     let mut mods = vec!["polarium".to_owned()];
-    if let Some(stuck) = stuck_polarium_worker(snapshot).or_else(|| stuck_polarium_worker(text)) {
+    if let Some(stuck) = stuck {
         matched.push_str(&format!("\nPolarium Worker stuck in {stuck}"));
         // A mixin handler names its mod: handler$abc000$modid$method.
         let handler = Regex::new(r"\$[a-z]{3}\d{3}\$([a-z0-9_\-]+)\$").unwrap();
@@ -3102,6 +3141,63 @@ fn polarium_extract_hang(snapshot: &str, text: &str, summary: &str) -> Option<(D
         ),
         matched,
     ))
+}
+
+/// The `Workers.join` frame of a distinct client-thread stack, in at least half the samples, that
+/// is parked directly in `Workers.join` called from `ParallelExtract`.
+fn polarium_join_wait(snapshot: &str) -> Option<&str> {
+    let (_, stacks) = snapshot.split_once("== Distinct client-thread stacks")?;
+    let stacks = stacks
+        .lines()
+        .skip(1)
+        .take_while(|line| !line.starts_with("== "))
+        .collect::<Vec<_>>();
+    let mut parsed = Vec::new();
+    let mut index = 0;
+    while index < stacks.len() {
+        let line = stacks[index].trim();
+        index += 1;
+        let Some(count) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.split_once("x]"))
+            .and_then(|(count, _)| count.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        let frames: Vec<&str> = stacks[index..]
+            .iter()
+            .map_while(|line| line.trim_start().strip_prefix("at "))
+            .collect();
+        index += frames.len();
+        parsed.push((count, frames));
+    }
+    let samples = snapshot
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("samples: ")?
+                .split_once(' ')?
+                .0
+                .parse::<u32>()
+                .ok()
+        })
+        .unwrap_or_else(|| parsed.iter().map(|(count, _)| count).sum());
+    parsed.into_iter().find_map(|(count, frames)| {
+        if samples == 0 || count * 2 < samples {
+            return None;
+        }
+        let park = |frame: &&&str| {
+            frame.contains("jdk.internal.misc.Unsafe.park(")
+                || frame.contains("java.util.concurrent.locks.LockSupport.park")
+        };
+        let parked = frames.iter().take_while(park).count();
+        let join = frames.get(parked)?;
+        (parked > 0
+            && join.contains("com.arcticlauncher.polarium.Workers.join(")
+            && frames[parked + 1..]
+                .iter()
+                .any(|frame| frame.contains("com.arcticlauncher.polarium.ParallelExtract.")))
+        .then_some(*join)
+    })
 }
 
 /// The first frame outside Java and Polarium of a busy `Polarium Worker` thread (one inside a
@@ -3480,6 +3576,28 @@ fn jvm_stall_diagnosis(snapshot: &str, text: &str, summary: &str) -> Option<(Dia
     })
 }
 
+/// A heap at 90% or more of its maximum, or a freeze with heavy GC: the matched line.
+fn memory_pressure(text: &str) -> Option<&str> {
+    let heap =
+        Regex::new(r"heap: (\d+) MB used of (\d+) MB max(?: at start, (\d+) MB at end)?").unwrap();
+    let gc = Regex::new(r"gc during freeze: (\d+) collections, (\d+) ms").unwrap();
+    heap.captures_iter(text)
+        .find(|c| {
+            let used = c[1]
+                .parse::<u64>()
+                .unwrap_or(0)
+                .max(c.get(3).and_then(|m| m.as_str().parse().ok()).unwrap_or(0));
+            let max = c[2].parse::<u64>().unwrap_or(0);
+            max > 0 && used * 100 >= max * 90
+        })
+        .or_else(|| {
+            gc.captures_iter(text).find(|c| {
+                c[1].parse::<u64>().unwrap_or(0) >= 10 && c[2].parse::<u64>().unwrap_or(0) >= 1000
+            })
+        })
+        .map(|c| c.get(0).unwrap().as_str())
+}
+
 fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis, String)> {
     let text = tail_of(full_text, MAX_TEXT);
     if !freeze_evidence(text)
@@ -3532,7 +3650,7 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
         });
     }
     let snapshot = latest_freeze_snapshot(text);
-    // Before the JVM-stall check: a helper spinning forever can itself stall the JVM.
+    // Before the JVM-stall check: a busy helper shows what the parked render thread waits for.
     if let Some(diagnosis) = polarium_extract_hang(snapshot, text, summary) {
         return Some(diagnosis);
     }
@@ -3608,24 +3726,7 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
             format!("{summary}\n{}", culprit.sample),
         ));
     }
-    let heap =
-        Regex::new(r"heap: (\d+) MB used of (\d+) MB max(?: at start, (\d+) MB at end)?").unwrap();
-    let gc = Regex::new(r"gc during freeze: (\d+) collections, (\d+) ms").unwrap();
-    let memory = heap
-        .captures_iter(text)
-        .find(|c| {
-            let used = c[1]
-                .parse::<u64>()
-                .unwrap_or(0)
-                .max(c.get(3).and_then(|m| m.as_str().parse().ok()).unwrap_or(0));
-            let max = c[2].parse::<u64>().unwrap_or(0);
-            max > 0 && used * 100 >= max * 90
-        })
-        .or_else(|| {
-            gc.captures_iter(text).find(|c| {
-                c[1].parse::<u64>().unwrap_or(0) >= 10 && c[2].parse::<u64>().unwrap_or(0) >= 1000
-            })
-        });
+    let memory = memory_pressure(text);
     if let Some(memory) = memory {
         let cap = if text.contains("is more than this computer can spare: using") {
             " Arctic capped the memory because this computer could not spare the requested amount."
@@ -3640,7 +3741,7 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
                 ),
                 Vec::new(),
             ),
-            format!("{summary}\nmatched: {}", &memory[0]),
+            format!("{summary}\nmatched: {memory}"),
         ))
     } else {
         let create_world = short_menu_freeze
@@ -5751,13 +5852,22 @@ mod tests {
         assert!(!report.log.contains(crate::jvm_stall::TITLE));
     }
 
-    #[test]
-    fn polarium_extract_hang_needs_polarium_waiting_in_the_samples() {
-        // Without the busy helper's stack: still Polarium's hang, with no other mod named.
+    /// HANG_1061 without the "All other threads" list, so no busy Polarium Worker is known.
+    fn hang_1061_without_workers() -> String {
         let (without_workers, _) = HANG_1061.split_once("== All other threads").unwrap();
         let rest = HANG_1061.split_once("\nHang at exit:").unwrap().1;
-        let (diagnosis, matched) =
-            diagnose_match(&format!("{without_workers}\nHang at exit:{rest}"), None).unwrap();
+        format!("{without_workers}\nHang at exit:{rest}")
+    }
+
+    const HANG_1061_JVM_STALL: &str =
+        "jvm stall: 12.2s of 21.6s lost to JVM-wide pauses (whole game paused)\n";
+
+    #[test]
+    fn polarium_extract_hang_needs_polarium_waiting_in_the_samples() {
+        // Without the busy helper's stack and without a JVM stall: still Polarium's hang, with no
+        // other mod named.
+        let text = hang_1061_without_workers().replace(HANG_1061_JVM_STALL, "");
+        let (diagnosis, matched) = diagnose_match(&text, None).unwrap();
         assert_eq!(diagnosis.title, POLARIUM_EXTRACT_HANG_TITLE);
         assert_eq!(diagnosis.mods, ["polarium"]);
         assert!(!matched.contains("stuck in"));
@@ -5782,6 +5892,110 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn polarium_extract_hang_needs_the_render_thread_parked_in_join() {
+        // The render thread runs a batch itself inside join and is stuck in mod code there: no
+        // helper is involved, so the mod in the samples is the culprit.
+        let park = "java.base/jdk.internal.misc.Unsafe.park(Native Method)";
+        let lock = "java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:223)";
+        let working = [
+            "knot//net.minecraft.client.renderer.entity.LivingEntityRenderer.handler$bpd000$healthindicators$onExtractRenderState(LivingEntityRenderer.java:3557)",
+            "knot//com.arcticlauncher.polarium.ParallelExtract.made(ParallelExtract.java:239)",
+            "knot//com.arcticlauncher.polarium.Workers$Batch.drain(Workers.java:106)",
+        ];
+        let text = HANG_1061
+            .replace(
+                &format!("  100%  {park}\n  100%  {lock}\n"),
+                &working.map(|f| format!("  100%  {f}\n")).concat(),
+            )
+            .replace(
+                &format!("[6x] stack 1\n    at {park}\n    at {lock}\n"),
+                &format!(
+                    "[6x] stack 1\n{}",
+                    working.map(|f| format!("    at {f}\n")).concat()
+                ),
+            )
+            .replace(HANG_1061_JVM_STALL, "");
+        assert!(polarium_join_wait(latest_freeze_snapshot(&text)).is_none());
+        let diagnosis = diagnose(&text).unwrap();
+        assert_ne!(diagnosis.title, POLARIUM_EXTRACT_HANG_TITLE);
+
+        // Park and join hot in different stacks is not one parked wait either.
+        let split = HANG_1061.replace(
+            &format!("[6x] stack 1\n    at {park}\n    at {lock}\n"),
+            &format!(
+                "[3x] stack 1\n    at {park}\n    at knot//example.Other.wait(Other.java:1)\n\n[3x] stack 2\n    at knot//example.Spin.run(Spin.java:1)\n"
+            ),
+        );
+        assert!(polarium_join_wait(latest_freeze_snapshot(&split)).is_none());
+        assert_ne!(diagnose(&split).unwrap().title, POLARIUM_EXTRACT_HANG_TITLE);
+    }
+
+    #[test]
+    fn polarium_extract_hang_gives_way_to_memory_and_jvm_stalls() {
+        // No busy helper: a JVM-wide stall is the better explanation.
+        let diagnosis = diagnose(&hang_1061_without_workers()).unwrap();
+        assert_eq!(diagnosis.title, crate::jvm_stall::TITLE);
+
+        // A full heap wins even with a busy helper, which may just be stalled in GC.
+        let full = "heap: 10900 MB used of 11320 MB max at start";
+        let text = HANG_1061
+            .replace("heap: 8448 MB used of 11320 MB max at start", full)
+            .replace(HANG_1061_JVM_STALL, "");
+        assert!(polarium_extract_hang(latest_freeze_snapshot(&text), &text, "").is_none());
+        assert_ne!(diagnose(&text).unwrap().title, POLARIUM_EXTRACT_HANG_TITLE);
+
+        let gc = HANG_1061.replace(
+            HANG_1061_JVM_STALL,
+            "gc during freeze: 40 collections, 15000 ms\n",
+        );
+        assert_ne!(diagnose(&gc).unwrap().title, POLARIUM_EXTRACT_HANG_TITLE);
+    }
+
+    #[test]
+    fn polarium_extract_hang_needs_the_snapshot_still_frozen() {
+        // An earlier freeze in Workers.join recovered; the run then hung somewhere else.
+        let (before, _) = HANG_1061.split_once("\nHang at exit:").unwrap();
+        let recovered = format!(
+            "{}\n\n---- diagnostics ----\n[Arctic diagnostics] hang begin; no render progress for 30012 ms\n[Arctic diagnostics] thread \"Render thread\" RUNNABLE\n    at knot//example.Spin.run(Spin.java:12)\n    at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1274)\n",
+            before.replace(" (still frozen when written)", "")
+        );
+        let diagnosis = diagnose(&recovered).unwrap();
+        assert_ne!(diagnosis.title, POLARIUM_EXTRACT_HANG_TITLE);
+
+        // The final hang dump shows the render thread elsewhere: the snapshot is not this hang.
+        let elsewhere = format!(
+            "{before}\n\n---- diagnostics ----\n[Arctic diagnostics] hang begin; no render progress for 30012 ms\n[Arctic diagnostics] thread \"Render thread\" RUNNABLE\n    at knot//example.Spin.run(Spin.java:12)\n"
+        );
+        assert_ne!(
+            diagnose(&elsewhere).unwrap().title,
+            POLARIUM_EXTRACT_HANG_TITLE
+        );
+
+        // A hang that recovered later is not a hang that ended the run.
+        let later = HANG_1061.replace(
+            "[Arctic diagnostics] hang begin; no render progress for 30012 ms",
+            "[Arctic diagnostics] hang begin; no render progress for 30012 ms\n[Arctic diagnostics] hang recovered after 31000 ms",
+        );
+        assert!(polarium_extract_hang(latest_freeze_snapshot(&later), &later, "").is_none());
+    }
+
+    #[test]
+    fn stuck_polarium_worker_stays_within_this_freeze() {
+        // An older dump in the log names another mod's busy helper; this freeze has none.
+        let old = "[Arctic diagnostics] old dump\nthread \"Polarium Worker\" RUNNABLE\n    at knot//example.Other.handler$abc000$othermod$extract(Other.java:1)\n    at knot//com.arcticlauncher.polarium.Workers$Batch.drain(Workers.java:106)\n";
+        let text = hang_1061_without_workers()
+            .replace(HANG_1061_JVM_STALL, "")
+            .replace(
+                "---- game log ----\n",
+                &format!("---- game log ----\n{old}"),
+            );
+        let (diagnosis, matched) = diagnose_match(&text, None).unwrap();
+        assert_eq!(diagnosis.title, POLARIUM_EXTRACT_HANG_TITLE);
+        assert_eq!(diagnosis.mods, ["polarium"]);
+        assert!(!matched.contains("othermod"));
     }
 
     #[test]
