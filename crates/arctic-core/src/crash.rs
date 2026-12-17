@@ -146,6 +146,33 @@ fn files_verified(text: &str) -> bool {
         .is_match(text)
 }
 
+/// Whether VulkanMod is really in this run: its code in a stack, its entry in a mod list or
+/// its jar, or its own device report. A bare mention is not enough: the launcher's own earlier
+/// headline and advice ("VulkanMod crashed", #1021) and another mod probing for VulkanMod's
+/// classes ("Error loading class: net/vulkanmod/...") both name a mod that is not there.
+fn vulkanmod_present(text: &str) -> bool {
+    static LISTED: OnceLock<Regex> = OnceLock::new();
+    let listed = LISTED.get_or_init(|| {
+        // "vulkanmod 0.6.8", "- vulkanmod 0.6.8", "vulkanmod: VulkanMod 0.6.8", "VulkanMod-0.6.8.jar"
+        Regex::new(r"(?i)^[\s|+\\-]*vulkanmod(?:: VulkanMod)?[ _@-]+v?\d").unwrap()
+    });
+    // Its code running, as a stack frame. Any other line that names a `net.vulkanmod.` class
+    // is somebody talking about VulkanMod: a missing-class error, a class probe, or another
+    // mod's optional "@Mixin target net.vulkanmod.X was not found" warning.
+    static FRAME: OnceLock<Regex> = OnceLock::new();
+    let frame = FRAME.get_or_init(|| {
+        Regex::new(r"(?:^|\s)at (?:[^\s()]*/)?net\.vulkanmod\.[\w.$]+\([^()]*\)").unwrap()
+    });
+    text.lines().any(|line| {
+        if line.contains("──── Arctic:") {
+            return false;
+        }
+        line.contains("-- VulkanMod Device Report --")
+            || listed.is_match(line)
+            || frame.is_match(line)
+    })
+}
+
 /// Most crashes print one of these; each is a regex and what it means.
 struct Rule {
     pattern: &'static str,
@@ -157,6 +184,48 @@ pub const COOKIE_REQUEST_DETAIL: &str = "The server sent a packet this Minecraft
 
 const OUT_OF_MEMORY: &str = r"java\.lang\.OutOfMemoryError";
 const LINKAGE_ERROR: &str = r"java\.lang\.(NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|ClassNotFoundException|AbstractMethodError)";
+
+/// A `VK_ERROR_*` code from a Vulkan renderer that is not VulkanMod: what the code means for
+/// the player, with no mod blamed.
+fn vulkan_error(code: &str) -> Diagnosis {
+    let what = match code {
+        "VK_ERROR_DEVICE_LOST" => {
+            "The graphics driver stopped responding while the game was drawing. This is usually a driver crash, an overheating or overclocked card, or the driver being updated while the game ran."
+        }
+        "VK_ERROR_OUT_OF_DEVICE_MEMORY" => {
+            "The graphics card ran out of video memory. Lower the render distance and texture pack resolution, and close other programs that use the graphics card."
+        }
+        // A pool is a fixed-size block the renderer set aside for itself (descriptors, memory
+        // sub-allocations). A full or fragmented pool says nothing about how much video memory
+        // the card has left.
+        "VK_ERROR_OUT_OF_POOL_MEMORY" | "VK_ERROR_FRAGMENTED_POOL" | "VK_ERROR_FRAGMENTATION" => {
+            "The Vulkan renderer could not get space from one of its own internal pools. That is a fault in the renderer or the graphics driver, not a sign that the graphics card is out of video memory."
+        }
+        "VK_ERROR_OUT_OF_HOST_MEMORY" => {
+            "The graphics driver ran out of system memory. Close other programs and try again."
+        }
+        "VK_ERROR_INCOMPATIBLE_DRIVER"
+        | "VK_ERROR_FEATURE_NOT_PRESENT"
+        | "VK_ERROR_EXTENSION_NOT_PRESENT"
+        | "VK_ERROR_FORMAT_NOT_SUPPORTED" => {
+            "This graphics card or its driver doesn't support what the Vulkan renderer needs."
+        }
+        "VK_ERROR_SURFACE_LOST_KHR"
+        | "VK_ERROR_OUT_OF_DATE_KHR"
+        | "VK_ERROR_NATIVE_WINDOW_IN_USE_KHR"
+        | "VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT" => {
+            "The graphics driver lost the game window, often while switching fullscreen, changing the display, or with an overlay program attached."
+        }
+        _ => "The graphics driver reported a Vulkan error.",
+    };
+    Diagnosis::new(
+        "The graphics driver failed (Vulkan)",
+        format!(
+            "{what} ({code}) Update your graphics driver; if it keeps happening, switch the game back to the OpenGL renderer."
+        ),
+        Vec::new(),
+    )
+}
 
 /// Checked in order: the most specific causes first. `collect` and `fabric_missing_dependencies` rely on
 /// the missing-dependency rule being the first.
@@ -503,8 +572,14 @@ const RULES: &[Rule] = &[
         // VulkanMod (or the Vulkan driver under it) failed: a lost device, no swap chain, its own bugs.
         pattern: r"VK_ERROR_[A-Z_]+|at net\.vulkanmod\.|No GLCapabilities instance set for the current thread",
         explain: |c, text| {
-            if !(c[0].starts_with("VK_ERROR") || text.contains("vulkanmod")) {
+            let installed = vulkanmod_present(text);
+            if !(c[0].starts_with("VK_ERROR") || installed) {
                 return Diagnosis::none();
+            }
+            // A Vulkan error with no VulkanMod anywhere in the log: the driver or the card
+            // failed under another Vulkan renderer, so don't blame a mod that isn't there.
+            if c[0].starts_with("VK_ERROR") && !installed {
+                return vulkan_error(&c[0]);
             }
             // A window it can't draw to: usually the wrong one of two graphics cards.
             let card = Regex::new(r"Backend API: Vulkan [\d.]+, (\w+)")
@@ -1316,7 +1391,39 @@ fn resolver_causes(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// What Fabric's English resolver lines say is wrong with the mods (see the rule that calls this).
+pub const WRONG_JAVA_FOR_MOD_TITLE: &str = "A mod needs a different Java version";
+
+/// Fabric's resolver says a mod depends on a Java version other than the one running (#807).
+fn resolver_wrong_java(text: &str) -> Option<Diagnosis> {
+    static DEPENDS: OnceLock<Regex> = OnceLock::new();
+    static HAVE: OnceLock<Regex> = OnceLock::new();
+    let depends = DEPENDS.get_or_init(|| {
+        // Only the immediate reason: a Java dependency further down the list is not what
+        // stopped the game when another dependency failed first (crashes 930, 977).
+        Regex::new(r"Immediate reason: \[HARD_DEP(?:_\w+)? (\S+) (\S+) \{depends java @ \[([^\]\r\n]+)\]\}").unwrap()
+    });
+    let have = HAVE.get_or_init(|| Regex::new(r"replace \[\[java (\d+)\]").unwrap());
+    let c = depends.captures(text)?;
+    let need = c[3]
+        .trim_start_matches(['>', '=', '<', '~', '^'])
+        .to_owned();
+    let running = have
+        .captures(text)
+        .map_or(String::new(), |h| format!(" (Java {})", &h[1]));
+    Some(Diagnosis::new(
+        WRONG_JAVA_FOR_MOD_TITLE,
+        format!(
+            "The mod {} {} needs Java {need} ({}), but this Minecraft version runs on another Java{running}. Updating mods will not help: use a version of the mod made for this Minecraft version, or remove it.",
+            &c[1], &c[2], &c[3]
+        ),
+        vec![c[1].to_owned()],
+    ))
+}
+
 fn resolution_log(text: &str) -> Diagnosis {
+    if let Some(java) = resolver_wrong_java(text) {
+        return java;
+    }
     let updates = resolver_updates(text);
     let mut for_other_minecraft: Vec<String> = Vec::new();
     let mut needs_newer_loader = false;
@@ -2409,19 +2516,28 @@ fn launchwrapper_java_mismatch(text: &str) -> Option<(Diagnosis, String)> {
     ))
 }
 
+/// A zip that is damaged on disk, in every wording the JDK uses: `ZipFile$Source` says "zip END
+/// header not found" and "invalid CEN header (...)", a read of an entry says "ZipFile invalid LOC
+/// header (bad signature)", the stream reader plain "invalid LOC header". The named-jar check
+/// and the guess about the game's own files must agree on these: a wording only the guess knew
+/// turned a damaged mod jar the log names into a repair of the game.
+fn broken_zip() -> &'static Regex {
+    static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
+    BROKEN_ZIP.get_or_init(|| {
+        Regex::new(
+            r"(?i)\bZipException:[ \t]+(?:ZipFile[ \t]+)?(?:zip END header not found|invalid LOC header|invalid CEN header|zip file is empty)",
+        )
+        .unwrap()
+    })
+}
+
 fn damaged_jar_diagnosis(text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis, String)> {
     static READING_JAR: OnceLock<Regex> = OnceLock::new();
-    static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
     let reading_jar = READING_JAR.get_or_init(|| {
         Regex::new(r#"(?i)\berror reading[ \t]+["']?(.+?\.jar)(?:["']?[ \t]*$|["']?[:!)])"#)
             .unwrap()
     });
-    let broken_zip = BROKEN_ZIP.get_or_init(|| {
-        Regex::new(
-            r"(?i)\bZipException:[ \t]+(?:zip END header not found|invalid LOC header|zip file is empty)\b",
-        )
-        .unwrap()
-    });
+    let broken_zip = broken_zip();
     let mut suspect = None;
     for line in text.lines().map(str::trim_start) {
         let broken = broken_zip.is_match(line);
@@ -2461,10 +2577,11 @@ fn damaged_jar_diagnosis(text: &str, mods_dir: Option<&Path>) -> Option<(Diagnos
 
 /// A damaged game jar that the log doesn't name with an "error reading" line: the loader's
 /// remapping of the client jar, or a library class that can't be read from its (broken) jar.
+/// A zip error in a class loader's stack is not enough on its own: the same loaders read the
+/// player's mod jars, and a repair of the game's files would not touch those.
 fn damaged_game_jar_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     static REMAPPING: OnceLock<Regex> = OnceLock::new();
     static LIBRARY_CLASS: OnceLock<Regex> = OnceLock::new();
-    static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
     let remapping = REMAPPING.get_or_init(|| {
         Regex::new(r"(?i)error remapping game jars \[[^\]\r\n]*[/\\]versions[/\\][^\]\r\n]*\]")
             .unwrap()
@@ -2475,12 +2592,7 @@ fn damaged_game_jar_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         )
         .unwrap()
     });
-    let broken_zip = BROKEN_ZIP.get_or_init(|| {
-        Regex::new(
-            r"(?i)\bZipException:[ \t]+(?:ZipFile[ \t]+)?(?:zip END header not found|invalid LOC header|invalid CEN header|zip file is empty)",
-        )
-        .unwrap()
-    });
+    let broken_zip = broken_zip();
     let line_of = |at: usize| {
         let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
         head_of(text[start..].lines().next().unwrap_or(""), 2048).to_owned()
@@ -2547,19 +2659,88 @@ fn damaged_jar_location(path: &str, mods_dir: Option<&Path>) -> Option<(String, 
     (repair || player_mod).then(|| (file.to_owned(), repair))
 }
 
+/// A native fault, unless files that went bad on disk explain it: the game's own class and
+/// resource reads fail from then on and the native crash (often only at shutdown, crash #975)
+/// is what follows. A jar the log names outranks the guess about the game's own files.
+pub(crate) fn native_or_damaged_diagnosis(
+    text: &str,
+    mods_dir: Option<&Path>,
+) -> Option<(Diagnosis, String)> {
+    let native = native_diagnosis(text)?;
+    let tail = tail_of(text, MAX_TEXT);
+    Some(
+        damaged_jar_diagnosis(tail, mods_dir)
+            .or_else(|| damaged_game_jar_diagnosis(tail))
+            .unwrap_or(native),
+    )
+}
+
+pub const JVM_OPTION_TITLE: &str = "Java refused to start because of a launch option";
+
+/// The JVM rejected one of its own command-line options and never started the game
+/// (crash #1027: `Invalid -Xlog option ...`). Names the option instead of "exit code 1".
+fn jvm_option_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    static REFUSED: OnceLock<Regex> = OnceLock::new();
+    let refused = REFUSED.get_or_init(|| {
+        Regex::new(
+            r"(?m)^(?:\[std(?:err|out)\] )?(?:Invalid (-Xlog) option '[^\r\n]*|Unrecognized (?:VM )?option:? '?(\S+?)'?[ \t]*|Improperly specified VM option '?(\S+?)'?[ \t]*|Invalid (?:maximum|initial) heap size: (\S+)[^\r\n]*|Conflicting collector combinations in option list[^\r\n]*)\r?$",
+        )
+        .unwrap()
+    });
+    let c = refused.captures(text)?;
+    // Only when the JVM really gave up: these lines come before any game output.
+    if !text.contains("Could not create the Java Virtual Machine")
+        && !text.contains("see error log for details")
+    {
+        return None;
+    }
+    let line = c.get(0)?.as_str().trim_end();
+    let option = (1..=4).find_map(|i| c.get(i)).map_or("", |m| m.as_str());
+    let detail = if option == "-Xlog" {
+        // Whose option it is, and whether Java could not read it or could not open its file.
+        let ours = (line.contains("-Xlog:safepoint*=info,gc*=info:file=")
+            && line.contains(crate::launch::jvm_log::LOG_NAME))
+            || (line.contains("-Xlog:class+load=info:file=") && line.contains("class-load-"));
+        let unopened = text.contains("Initialization of output 'file=")
+            || text.contains("Error opening log file");
+        match (ours, unopened) {
+            (true, false) => "Java rejected the launcher's own log option (-Xlog) before the game could start, because of how the log file path was written. This is a launcher bug, not your mods or your files: update Arctic Launcher.",
+            (true, true) => "Java could not open the log file the launcher asked it to write in the instance's logs folder, so it refused to start. Make sure the instance folder can be written to (not read-only, not blocked by an antivirus or a sync program) and that no other program holds its logs open.",
+            (false, true) => "Java could not open the log file named in a -Xlog option, so it refused to start. Check the file path in the -Xlog option in the instance's Java arguments: the folder must exist and be writable.",
+            (false, false) => "Java rejected a -Xlog option before the game could start. Check the -Xlog option in the Java arguments in the instance settings: fix its syntax or remove it.",
+        }
+        .to_owned()
+    } else if option.is_empty() {
+        "Java rejected its startup options before the game could start. Check the Java arguments in the instance settings and remove any you added.".to_owned()
+    } else {
+        format!(
+            "Java rejected the option {option} before the game could start. This Java version does not accept it: remove it from the Java arguments in the instance settings."
+        )
+    };
+    Some((
+        Diagnosis::new(JVM_OPTION_TITLE, detail, Vec::new()),
+        head_of(line, 2048).to_owned(),
+    ))
+}
+
 fn diagnose_rules(
     text: &str,
     java: Option<&str>,
     mods_dir: Option<&Path>,
     mods: &[crate::crash_conflicts::InstalledMod],
 ) -> Option<(Diagnosis, String)> {
+    // Evidence is ranked by severity: a JVM that refused to start, then JVM fatal errors,
+    // then exceptions, then mixin failures. Warnings never decide the headline.
+    if let Some(refused) = jvm_option_diagnosis(text) {
+        return Some(refused);
+    }
     if let Some(fatal) = java_fatal_diagnosis(text) {
         return Some(fatal);
     }
     if let Some(runtime) = runtime_diagnosis(text) {
         return Some(runtime);
     }
-    if let Some(native) = native_diagnosis(text) {
+    if let Some(native) = native_or_damaged_diagnosis(text, mods_dir) {
         return Some(native);
     }
     if let Some(driver) = graphics_driver_crash_diagnosis(text) {
@@ -2623,7 +2804,277 @@ fn diagnose_rules(
         return Some((config, head_of(evidence, 2048).to_owned()));
     }
 
-    diagnose_log_rules(text, java, mods_dir)
+    let found = diagnose_log_rules(text, java, mods_dir);
+    // "A mod is for a different version" is only a guess from a missing class or method. A
+    // compat-layer crash or a failed mixin injection in the same log is the stronger evidence.
+    if found
+        .as_ref()
+        .is_none_or(|(d, _)| d.title == GENERIC_LINKAGE_TITLE)
+    {
+        if let Some(conflict) = compat_conflict_diagnosis(text, mods) {
+            return Some(conflict);
+        }
+        if let Some(mixin) = mixin_injection_diagnosis(text, mods) {
+            return Some(mixin);
+        }
+    }
+    found
+}
+
+const GENERIC_LINKAGE_TITLE: &str = "A mod is for a different version";
+
+/// The ids of the mods this run really had, lower case: the scanned mods folder, the loader's
+/// or the crash report's mod list, and a report's "full mod list" section. A word that merely
+/// appears somewhere in the log (a JVM flag, a path, a message) is not an installed mod.
+fn installed_mod_ids(text: &str, mods: &[crate::crash_conflicts::InstalledMod]) -> Vec<String> {
+    let mut ids: Vec<String> = mods.iter().map(|m| m.id.to_ascii_lowercase()).collect();
+    ids.extend(
+        crate::crash_conflicts::from_crash_report(text)
+            .into_iter()
+            .map(|m| m.id),
+    );
+    ids.extend(
+        compact_mod_inventory(text, text)
+            .lines()
+            .filter_map(|line| line.split(' ').next())
+            .map(str::to_owned),
+    );
+    let mut listed = false;
+    for line in text.lines() {
+        if line.starts_with("---- ") {
+            listed = line.starts_with("---- full mod list");
+        } else if listed
+            && let Some((id, _)) = line.split_once(' ')
+            && !id.is_empty()
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
+        {
+            ids.push(id.to_owned());
+        }
+    }
+    ids
+}
+
+/// The installed mod id a Java package segment stands for ("shouldersurfing" is the mod
+/// `shouldersurfing` or `shoulder-surfing`), compared whole, never as a substring.
+fn mod_for_package<'a>(segment: &str, ids: &'a [String]) -> Option<&'a str> {
+    let plain = |s: &str| s.replace(['-', '_'], "").to_ascii_lowercase();
+    let segment = plain(segment);
+    ids.iter()
+        .map(String::as_str)
+        .find(|id| !built_in_mod_id(id) && plain(id) == segment)
+}
+
+/// Entries every mod list carries that are not mods a player installed or can remove: the game,
+/// Java and the loaders themselves. `x.compat.minecraft.` or `x.compat.forge.` is a mod's code
+/// for the game or the loader, never a conflict between two mods.
+fn built_in_mod_id(id: &str) -> bool {
+    matches!(
+        id.replace('-', "_").to_ascii_lowercase().as_str(),
+        "minecraft"
+            | "java"
+            | "vanilla"
+            | "mcp"
+            | "fml"
+            | "forge"
+            | "neoforge"
+            | "lowcodefml"
+            | "javafml"
+            | "fabricloader"
+            | "fabric_loader"
+            | "quilt_loader"
+            | "quilt_base"
+            | "mixinextras"
+            | "mixin"
+            | "mixins"
+            | "common"
+            | "client"
+    )
+}
+
+/// A crash inside one mod's compatibility code for another mod (`<mod>.compat.<other>.`), e.g.
+/// Shoulder Surfing's Iris hooks (#999): the two installed versions do not fit together.
+/// Only a frame of the exception that ended the game counts (a compatibility failure a mod
+/// caught and logged did not stop anything), and only between two mods in the mod list.
+fn compat_conflict_diagnosis(
+    text: &str,
+    mods: &[crate::crash_conflicts::InstalledMod],
+) -> Option<(Diagnosis, String)> {
+    static FRAME: OnceLock<Regex> = OnceLock::new();
+    let frame = FRAME.get_or_init(|| {
+        // The frame may carry a loader/module prefix: "knot//", "app//",
+        // "TRANSFORMER/shouldersurfing@4.1.0/" (Forge and NeoForge).
+        Regex::new(r"(?m)^.*\bat (?:[^\s()]*/)?(?:[a-z_][\w$]*\.)*?([a-z_][\w$]*)\.compat\.([a-z_][\w$]*)\.[\w$.]+\([^)\r\n]*\)").unwrap()
+    });
+    let mut ids = None;
+    for c in frame.captures_iter(text) {
+        let at = c.get(1)?.start();
+        if c[1].eq_ignore_ascii_case(&c[2]) || !fatal_linkage(text, at) {
+            continue;
+        }
+        let ids = ids.get_or_insert_with(|| installed_mod_ids(text, mods));
+        let (Some(owner), Some(other)) = (mod_for_package(&c[1], ids), mod_for_package(&c[2], ids))
+        else {
+            continue;
+        };
+        if owner == other {
+            continue;
+        }
+        return Some((
+            Diagnosis::new(
+                format!("Mod conflict: {owner} and {other} don't work together"),
+                format!(
+                    "The game crashed inside {owner}'s support code for {other}: the installed versions of these two mods don't fit each other. Update both to versions made for this Minecraft version, or remove one of them."
+                ),
+                vec![owner.to_owned(), other.to_owned()],
+            ),
+            head_of(c[0].trim(), 2048).to_owned(),
+        ));
+    }
+    None
+}
+
+/// The message of a log line without its `[time] [thread/LEVEL] [logger]:` prefixes.
+fn log_message(line: &str) -> &str {
+    let mut message = line.trim_start();
+    while let Some((_, rest)) = message
+        .strip_prefix('[')
+        .and_then(|prefix| prefix.split_once(']'))
+    {
+        message = rest.trim_start_matches(':').trim_start();
+    }
+    message
+}
+
+/// The classes `text` says could not be found or defined, as dotted names.
+fn missing_classes(text: &str) -> impl Iterator<Item = String> + '_ {
+    static MISSING: OnceLock<Regex> = OnceLock::new();
+    MISSING
+        .get_or_init(|| {
+            // "Could not initialize class X" is how the JVM words every later use of a class
+            // whose static initializer failed: the class is X, not the word "Could".
+            Regex::new(r"(?:NoClassDefFoundError|ClassNotFoundException): (?:Could not initialize class )?([\w/.$]+)(;?)").unwrap()
+        })
+        .captures_iter(text)
+        .map(|c| {
+            let name = if c[2].is_empty() {
+                &c[1]
+            } else {
+                c[1].strip_prefix('L').unwrap_or(&c[1])
+            };
+            name.replace('/', ".")
+        })
+}
+
+/// The injection failure that ended the game. The existing filter decides first: with a crash
+/// report it accepts only a failure in the report's own stack. One more case is as certain
+/// (ARC-B3BENR): the report says a class could not be found, and the log holds the first
+/// attempt to load that same class, whose cause chain ends in the injection failure. A failure
+/// a mod survived, or one for another class, explains nothing.
+fn fatal_injection_failure<'a>(text: &'a str, failure: &Regex) -> Option<&'a str> {
+    if let Some(line) =
+        crate::crash_conflicts::mixin_failure_line(text).filter(|line| failure.is_match(line))
+    {
+        return Some(line);
+    }
+    let stack = crash_exception(text).filter(|stack| !secondary_stack(stack))?;
+    let fatal: Vec<String> = missing_classes(stack).collect();
+    if fatal.is_empty() {
+        return None;
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    lines.iter().enumerate().find_map(|(at, line)| {
+        if !failure.is_match(line) || crate::crash_conflicts::mixin_warning(line) {
+            return None;
+        }
+        // Up through the "at"/"Caused by:" lines to the exception this failure is the cause of.
+        let mut head = at;
+        while head > 0 && at - head < 400 && {
+            let message = log_message(lines[head]);
+            ["at ", "... ", "Caused by:", "Suppressed:"]
+                .iter()
+                .any(|part| message.starts_with(part))
+        } {
+            head -= 1;
+        }
+        lines[head..at]
+            .iter()
+            .flat_map(|line| missing_classes(line))
+            .any(|class| fatal.contains(&class))
+            .then_some(*line)
+    })
+}
+
+/// A mixin injection that failed critically: a mod could not patch the game class it expected
+/// (wrong game or loader version, or another mod changed the same code first). Names the mixin
+/// config's owner, and never tells the player to "update your mods" blindly.
+fn mixin_injection_diagnosis(
+    text: &str,
+    mods: &[crate::crash_conflicts::InstalledMod],
+) -> Option<(Diagnosis, String)> {
+    static FAILURE: OnceLock<Regex> = OnceLock::new();
+    let failure = FAILURE.get_or_init(|| {
+        Regex::new(r"(?:InjectionError: Critical injection failure|InvalidInjectionException)[^\r\n]*? in ([\w.-]+\.json):([\w.$]+)").unwrap()
+    });
+    let line = fatal_injection_failure(text, failure)?;
+    let c = failure.captures(line)?;
+    let (config, mixin) = (&c[1], &c[2]);
+    // "better-fps.mixins.json" and "mixins.better-fps.json" are both the mod "better-fps".
+    let stem = config
+        .strip_suffix(".mixins.json")
+        .or_else(|| config.strip_prefix("mixins.")?.strip_suffix(".json"))
+        .unwrap_or_else(|| config.strip_suffix(".json").unwrap_or(config));
+    let said = line
+        .split_once(" from mod ")
+        .map(|(_, rest)| {
+            let end = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+                .unwrap_or(rest.len());
+            &rest[..end]
+        })
+        .filter(|id| !id.is_empty());
+    let ids = installed_mod_ids(text, mods);
+    let lower = stem.to_ascii_lowercase();
+    // The log's own answer, else the installed mod whose id starts the config's name, else
+    // the config's whole name: an id is never cut at its first hyphen.
+    let owner = said.map(str::to_owned).unwrap_or_else(|| {
+        ids.iter()
+            .filter(|id| {
+                lower
+                    .strip_prefix(id.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '.', '_']))
+            })
+            .max_by_key(|id| id.len())
+            .cloned()
+            .unwrap_or_else(|| stem.to_owned())
+    });
+    let ours = ["arctic", "polarium"].iter().any(|own| {
+        lower
+            .strip_prefix(own)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '.', '_']))
+    });
+    let (title, detail, owner) = if ours {
+        (
+            "Arctic Client failed to change the game (mixin injection)".to_owned(),
+            format!(
+                "Arctic's own game patch {mixin} ({config}) could not be applied to this game version or next to the installed mods. This is a bug in Arctic Client, not something to fix by updating your mods: please send the report."
+            ),
+            "arctic".to_owned(),
+        )
+    } else {
+        (
+            format!("{owner} failed to change the game (mixin injection)"),
+            format!(
+                "The mod's game patch {mixin} ({config}) could not be applied: the mod is not made for this game or loader version, or another mod changed the same code. Update or remove {owner}."
+            ),
+            owner,
+        )
+    };
+    Some((
+        Diagnosis::new(title, detail, vec![owner]),
+        head_of(line.trim(), 2048).to_owned(),
+    ))
 }
 
 fn diagnose_log_rules(
@@ -4183,7 +4634,7 @@ impl Report {
         };
         let title = java_fatal_diagnosis(&diagnosis_text)
             .or_else(|| runtime_diagnosis(&diagnosis_text))
-            .or_else(|| native_diagnosis(&diagnosis_text))
+            .or_else(|| native_or_damaged_diagnosis(&diagnosis_text, None))
             .map_or(title, |(d, _)| d.title);
         let title = if crash_report.is_none()
             && (title.is_empty()
@@ -7870,11 +8321,11 @@ USERNAME=someone
         // #03, #09-16, #04: VulkanMod and its driver.
         assert_eq!(
             title(
-                "java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED"
+                "java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED\n\tat net.vulkanmod.vulkan.framebuffer.SwapChain.createSwapChain(SwapChain.java:1)"
             ),
             "VulkanMod crashed"
         );
-        let d = diagnose("java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED\n\tBackend API: Vulkan 1.4.354, AMD").unwrap();
+        let d = diagnose("java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED\n\tat net.vulkanmod.vulkan.framebuffer.SwapChain.createSwapChain(SwapChain.java:1)\n\tBackend API: Vulkan 1.4.354, AMD").unwrap();
         assert!(
             d.detail.contains("used the AMD graphics card"),
             "{}",
@@ -7886,6 +8337,24 @@ USERNAME=someone
 	at net.vulkanmod.render.chunk.WorldRenderer.allChanged(WorldRenderer.java:1)"
             ),
             "VulkanMod crashed"
+        );
+        // #1021: a Vulkan error without VulkanMod is the driver's, and no mod is blamed.
+        let d = diagnose("java.lang.IllegalStateException: Vulkan call failed: VK_ERROR_DEVICE_LOST\n\tat com.mojang.blaze3d.systems.RenderSystem.flipFrame(RenderSystem.java:1)").unwrap();
+        assert_eq!(d.title, "The graphics driver failed (Vulkan)");
+        assert!(d.detail.contains("stopped responding"), "{}", d.detail);
+        assert!(d.detail.contains("(VK_ERROR_DEVICE_LOST)"), "{}", d.detail);
+        assert!(d.mods.is_empty(), "{:?}", d.mods);
+        let d = diagnose(
+            "[Render thread/ERROR]: vkAllocateMemory failed: VK_ERROR_OUT_OF_DEVICE_MEMORY",
+        )
+        .unwrap();
+        assert!(d.detail.contains("video memory"), "{}", d.detail);
+        let d = diagnose("RuntimeException: VK_ERROR_SOMETHING_NEW").unwrap();
+        assert_eq!(d.title, "The graphics driver failed (Vulkan)");
+        assert!(
+            d.detail.contains("(VK_ERROR_SOMETHING_NEW)"),
+            "{}",
+            d.detail
         );
         // The heap really full is still about memory.
         assert_eq!(
@@ -10163,6 +10632,40 @@ mod jvm_fatal_tests {
         );
     }
 
+    // Crash 537: Java 8, Forge 1.16.5 with ProjectE and Performant. The only "mixin" lines are
+    // WARN-level and the JVM itself died in jvm.dll; Performant must not be blamed.
+    #[test]
+    fn crash_537_forge_1_16_5_java_8_access_violation_beats_performant_warns() {
+        let log = "[14:02:11] [main/INFO] [cp.mo.mo.Launcher/MODLAUNCHING]: ModLauncher running: args [--gameDir, ., --launchTarget, fmlclient, --fml.forgeVersion, 36.2.39, --fml.mcVersion, 1.16.5]\n\
+[14:02:11] [main/INFO] [cp.mo.mo.Launcher/MODLAUNCHING]: ModLauncher 8.1.3+8.1.3+main-8.1.x.c94d18ec starting: java version 1.8.0_51 by Oracle Corporation\n\
+[14:02:14] [main/WARN] [mixin/]: Error loading class: net/minecraft/client/renderer/WorldRenderer (java.lang.ClassNotFoundException: net.minecraft.client.renderer.WorldRenderer)\n\
+[14:02:14] [main/WARN] [mixin/]: @Mixin target net.minecraft.client.renderer.WorldRenderer was not found performant.mixins.json:client.WorldRendererMixin\n\
+[14:02:14] [main/WARN] [mixin/]: Mixin apply for mod performant failed performant.mixins.json:entity.MobEntityMixin from mod performant -> net.minecraft.entity.MobEntity: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException @Inject target missing\n\
+[14:03:40] [Render thread/INFO] [moze_intel.projecte.PECore/]: Loading EMC mappings\n";
+        let fatal = "#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x000000006d0a5e87, pid=9120, tid=0x0000000000002a14\n#\n# JRE version: Java(TM) SE Runtime Environment (8.0_51-b16) (build 1.8.0_51-b16)\n# Java VM: Java HotSpot(TM) 64-Bit Server VM (25.51-b03 mixed mode windows-amd64 compressed oops)\n# Problematic frame:\n# V  [jvm.dll+0x2a5e87]\n#\n# An error report file with more information is saved as:\n# C:\\Arctic\\instances\\projecte\\hs_err_pid9120.log\n";
+        // Alone, the WARN lines blame nobody.
+        if let Some(d) = diagnose(log) {
+            assert!(!d.title.contains("Performant"), "{}", d.title);
+        }
+        let text = format!("{log}{fatal}");
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
+        assert!(
+            !d.title.contains("failed to change the game"),
+            "{}",
+            d.title
+        );
+        assert!(!d.detail.contains("Performant"), "{}", d.detail);
+        assert!(d.mods.is_empty(), "{:?}", d.mods);
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert!(
+            d.detail
+                .contains("EXCEPTION_ACCESS_VIOLATION inside jvm.dll"),
+            "{}",
+            d.detail
+        );
+    }
+
     #[test]
     fn warn_mixin_lines_alone_blame_nobody() {
         let text = format!(
@@ -10256,5 +10759,575 @@ mod jvm_fatal_tests {
         let d = crate::crash_conflicts::diagnose_exit_in(&log, 1, &mods).unwrap();
         assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
         assert!(referenced_hs_err("no report here", dir.path()).is_none());
+    }
+}
+
+/// Corpus harness: run the diagnoser over a folder of crash logs and print one headline per
+/// crash id. Not part of the normal run:
+/// `ARCTIC_CRASH_CORPUS=/path/to/logs cargo test -p arctic-core corpus_headlines -- --ignored --nocapture`
+#[cfg(test)]
+mod corpus_harness {
+    #[test]
+    #[ignore = "needs ARCTIC_CRASH_CORPUS pointing at a folder of crash logs"]
+    fn corpus_headlines() {
+        let dir = std::env::var("ARCTIC_CRASH_CORPUS").expect("set ARCTIC_CRASH_CORPUS");
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .expect("corpus folder")
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.is_file())
+            .collect();
+        files.sort();
+        for file in files {
+            let id = file
+                .file_stem()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let text =
+                String::from_utf8_lossy(&std::fs::read(&file).unwrap_or_default()).into_owned();
+            // The first line may be a `META: {...}` record with the stored title; skip it.
+            let body = match text.strip_prefix("META:") {
+                Some(rest) => rest.split_once('\n').map_or("", |(_, body)| body),
+                None => &text,
+            };
+            // Drop the stored "---- diagnosis ----" section so an old headline is not evidence.
+            let mut keep = true;
+            let body: String = body
+                .lines()
+                .filter(|line| {
+                    if line.starts_with("---- ") {
+                        keep = *line != "---- diagnosis ----";
+                    }
+                    keep
+                })
+                .flat_map(|line| [line, "\n"])
+                .collect();
+            let body = body.as_str();
+            let found = super::diagnose_match(body, None).filter(|(d, _)| !d.title.is_empty());
+            let headline = found
+                .as_ref()
+                .map_or("(no diagnosis)", |(d, _)| d.title.as_str());
+            // ARCTIC_CRASH_CORPUS_EVIDENCE=1 adds the log line the headline was decided on.
+            if std::env::var_os("ARCTIC_CRASH_CORPUS_EVIDENCE").is_some() {
+                let evidence = found
+                    .as_ref()
+                    .map_or("", |(_, e)| e.lines().next().unwrap_or(""));
+                println!("{id}\t{headline}\t{}", super::head_of(evidence, 300));
+            } else {
+                println!("{id}\t{headline}");
+            }
+        }
+    }
+}
+
+/// Known wrong diagnoses from the crash backlog, each from the real (trimmed) log.
+#[cfg(test)]
+mod known_wrong_diagnoses {
+    use super::*;
+
+    fn title(log: &str) -> String {
+        diagnose(log).map(|d| d.title).unwrap_or_default()
+    }
+
+    #[test]
+    fn crash_975_corrupt_game_jar_beats_the_openal_crash_at_shutdown() {
+        let log = include_str!("../tests/fixtures/crash-975-game-jar-corrupt.log");
+        assert!(log.contains("native fault: module=OpenAL.dll"));
+        // The log has what makes the native diagnosis fire (the native exit code): without
+        // the ordering this test is about, every path below answers "OpenAL.dll".
+        let (native, _) = native_diagnosis(log).unwrap();
+        assert_eq!(
+            native.title,
+            "Minecraft crashed in native code (OpenAL.dll)"
+        );
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "A game file was damaged");
+        assert!(d.repair);
+        assert!(d.mods.is_empty());
+        // The exit dialog, the game-stopped check and the uploaded report agree.
+        let dir = tempfile::tempdir().unwrap();
+        let d = crate::crash_conflicts::diagnose_in(log, dir.path()).unwrap();
+        assert_eq!(d.title, "A game file was damaged");
+        assert!(d.repair);
+        let d = crate::crash_conflicts::diagnose_exit_in(log, -1073740791, dir.path()).unwrap();
+        assert_eq!(d.title, "A game file was damaged");
+        let lines: Vec<&str> = log.lines().collect();
+        for title in ["", "Minecraft crashed in native code (OpenAL.dll)"] {
+            let report = Report::build("1.21.11", "Fabric", title, &lines, &[], None, None);
+            assert_eq!(report.title, "A game file was damaged", "from {title:?}");
+        }
+    }
+
+    const NATIVE_EXIT: &str = "[Arctic diagnostics] process ended after 1000 ms; exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast)\n[Arctic diagnostics] native fault: module=OpenAL.dll; version=1.0; exception=0xc0000409; offset=0x1\n";
+
+    // Class loaders read mod jars too: a mod's class that cannot be read from its own broken
+    // jar is no reason to repair the game's files (which also turns the startup agent off).
+    #[test]
+    fn a_mod_class_unreadable_from_its_jar_is_not_a_game_file_repair() {
+        let log = format!(
+            "[12:00:00] [Render thread/ERROR] Error executing task on Client\njava.lang.RuntimeException: Failed to load class file for 'com.example.mod.Screen'!\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getPreMixinClassByteArray(KnotClassDelegate.java:471)\nCaused by: java.util.zip.ZipException: ZipFile invalid LOC header (bad signature)\n\tat java.base/java.util.zip.ZipFile$ZipFileInputStream.initDataOffset(ZipFile.java:935)\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getRawClassByteArray(KnotClassDelegate.java:515)\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getPreMixinClassByteArray(KnotClassDelegate.java:469)\n\tat java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:1)\n\tat java.net.URLClassLoader.findClass(URLClassLoader.java:1)\n{NATIVE_EXIT}"
+        );
+        let d = diagnose(&log).unwrap();
+        assert_eq!(d.title, "Minecraft crashed in native code (OpenAL.dll)");
+        assert!(!d.repair);
+        let dir = tempfile::tempdir().unwrap();
+        let d = crate::crash_conflicts::diagnose_in(&log, dir.path()).unwrap();
+        assert!(!d.repair, "{}", d.title);
+    }
+
+    // A jar the log names is the damaged file, whatever the class loader trips over later.
+    #[test]
+    fn a_named_damaged_player_mod_outranks_the_guess_about_game_files() {
+        let named = "[12:00:00] [main/ERROR] Error reading C:/Users/someone/AppData/Local/ArcticLauncher/profiles/default/instances/pack/minecraft/mods/coolmod-1.2.jar:\njava.util.zip.ZipException: zip END header not found\n\tat java.base/java.util.zip.ZipFile$Source.findEND(ZipFile.java:1637)\n";
+        let later = "[12:00:05] [Render thread/ERROR] Error executing task on Client\njava.lang.RuntimeException: Failed to load class file for 'net.minecraft.class_407'!\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getPreMixinClassByteArray(KnotClassDelegate.java:471)\nCaused by: java.util.zip.ZipException: ZipFile invalid LOC header (bad signature)\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getRawClassByteArray(KnotClassDelegate.java:515)\n";
+        for log in [
+            format!("{named}{later}"),
+            format!("{named}{later}{NATIVE_EXIT}"),
+        ] {
+            let d = diagnose(&log).unwrap();
+            assert_eq!(d.title, "A game file was damaged");
+            assert!(d.detail.contains("coolmod-1.2.jar"), "{}", d.detail);
+            assert!(!d.repair, "a player's mod is not fixed by a game repair");
+            let dir = tempfile::tempdir().unwrap();
+            let d = crate::crash_conflicts::diagnose_in(&log, dir.path()).unwrap();
+            assert!(d.detail.contains("coolmod-1.2.jar"), "{}", d.detail);
+            assert!(!d.repair);
+        }
+    }
+
+    #[test]
+    fn a_mod_reading_its_own_broken_zip_is_not_a_damaged_game_file() {
+        let log = "java.util.zip.ZipException: zip END header not found\n\tat java.base/java.util.zip.ZipFile$Source.findEND(ZipFile.java:1637)\n\tat com.example.mod.Packs.open(Packs.java:10)\n";
+        assert_ne!(title(log), "A game file was damaged");
+    }
+
+    #[test]
+    fn crash_807_mod_needing_java_25_is_a_java_problem_not_a_mod_update() {
+        let log = include_str!("../tests/fixtures/crash-807-mod-needs-java-25.log");
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, WRONG_JAVA_FOR_MOD_TITLE);
+        assert!(
+            d.detail.contains("Java 25") && d.detail.contains("Java 21"),
+            "{}",
+            d.detail
+        );
+        assert_eq!(d.mods, ["snow"]);
+    }
+
+    #[test]
+    fn a_java_dependency_behind_another_failed_dependency_is_not_the_headline() {
+        let log = "[16:14:10] [main/WARN]: Mod resolution failed\n[16:14:10] [main/INFO]: Immediate reason: [HARD_DEP_NO_CANDIDATE iris 1.8.14 {depends sodium @ [0.8.x]}, ROOT_FORCELOAD_SINGLE iris 1.8.14]\n[16:14:10] [main/INFO]: Reason: [HARD_DEP iris 1.8.14 {depends sodium @ [0.8.x]}, HARD_DEP c2me 0.3.0 {depends java @ [>=22]}]\n";
+        assert_ne!(title(log), WRONG_JAVA_FOR_MOD_TITLE);
+    }
+
+    #[test]
+    fn crash_999_shoulder_surfing_iris_is_a_mod_conflict() {
+        let log = include_str!("../tests/fixtures/crash-999-shouldersurfing-iris.log");
+        let d = diagnose(log).unwrap();
+        assert_eq!(
+            d.title,
+            "Mod conflict: shouldersurfing and iris don't work together"
+        );
+        assert_eq!(d.mods, ["shouldersurfing", "iris"]);
+    }
+
+    #[test]
+    fn a_compat_frame_for_a_mod_that_is_not_installed_blames_nobody() {
+        let log = "java.lang.NoSuchMethodError: a.b.C.d()V\n\tat knot//com.example.shouldersurfing.compat.iris.IrisCompat.init(IrisCompat.java:15)\n";
+        assert!(!title(log).starts_with("Mod conflict"));
+    }
+
+    const COMPAT_CRASH: &str = "java.lang.NoSuchMethodError: a.b.C.d()V\n\tat knot//com.example.shouldersurfing.compat.iris.IrisCompat.init(IrisCompat.java:15)\n";
+
+    // A word in the log is not an installed mod: "-Darctic.iris=0", a path, a message.
+    #[test]
+    fn a_mod_only_mentioned_in_the_log_is_not_part_of_a_conflict() {
+        for mention in [
+            "[Arctic diagnostics] launch args: -Darctic.iris=0 -Dshouldersurfing.debug=1\n",
+            "[12:00:00] [main/INFO]: Loading config/iris.properties and config/shouldersurfing.json\n",
+            "[12:00:00] [main/INFO]: shouldersurfing: no iris found, shader support is off\n",
+            "---- instance mods (file names) ----\nnot-iris-shouldersurfing-addon.jar\n",
+        ] {
+            let t = title(&format!("{COMPAT_CRASH}{mention}"));
+            assert!(!t.starts_with("Mod conflict"), "{mention}: {t}");
+        }
+        // The loader's mod list is what counts, with the ids as the list writes them.
+        let listed = "[12:00:00] [main/INFO]: Loading 3 mods:\n\t- iris 1.8.0\n\t- shoulder-surfing 4.0\n\t- sodium 0.6\n[12:00:01] [main/FATAL]: Minecraft has crashed!\n";
+        let d = diagnose(&format!("{listed}{COMPAT_CRASH}")).unwrap();
+        assert_eq!(
+            d.title,
+            "Mod conflict: shoulder-surfing and iris don't work together"
+        );
+        assert_eq!(d.mods, ["shoulder-surfing", "iris"]);
+    }
+
+    // A compatibility failure a mod caught and logged did not end the game: the freeze that
+    // did is still the diagnosis.
+    #[test]
+    fn a_handled_compat_failure_does_not_displace_a_freeze() {
+        let hang = include_str!("../tests/fixtures/crash-436-customrecipe-hang.log");
+        let freeze = diagnose(hang).unwrap();
+        let handled = "[12:00:00] [main/INFO]: Loading 2 mods:\n\t- iris 1.8.0\n\t- shouldersurfing 4.0\n[12:00:01] [Render thread/ERROR]: Could not set up shader support, continuing without it\njava.lang.NoSuchMethodError: a.b.C.d()V\n\tat knot//com.example.shouldersurfing.compat.iris.IrisCompat.init(IrisCompat.java:15)\n[12:00:02] [Render thread/INFO]: Shoulder Surfing started\n";
+        let d = diagnose(&format!("{handled}{hang}")).unwrap();
+        assert_eq!(d.title, freeze.title);
+        assert_eq!(d.mods, freeze.mods);
+    }
+
+    #[test]
+    fn crash_1021_device_lost_without_vulkanmod_is_the_driver_even_after_our_own_headline() {
+        let log = include_str!("../tests/fixtures/crash-1021-device-lost-banner.log");
+        assert!(log.contains("Arctic: VulkanMod crashed"));
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "The graphics driver failed (Vulkan)");
+        assert!(d.detail.contains("VK_ERROR_DEVICE_LOST"));
+        assert!(d.mods.is_empty());
+    }
+
+    #[test]
+    fn crash_1027_invalid_xlog_option_is_named_instead_of_exit_code_1() {
+        let log = include_str!("../tests/fixtures/crash-1027-invalid-xlog.log");
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, JVM_OPTION_TITLE);
+        assert!(d.detail.contains("-Xlog"));
+        assert!(d.mods.is_empty());
+    }
+
+    #[test]
+    fn an_unrecognized_vm_option_names_the_option() {
+        let log = "Unrecognized VM option 'UseZGCC'\nError: Could not create the Java Virtual Machine.\nError: A fatal exception has occurred. Program will exit.\n";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, JVM_OPTION_TITLE);
+        assert!(d.detail.contains("UseZGCC"), "{}", d.detail);
+    }
+
+    #[test]
+    fn crash_arc_b3benr_forge_1_8_9_injection_failure_is_not_update_your_mods() {
+        let log = include_str!("../tests/fixtures/crash-ARC-B3BENR-injection-failure.log");
+        let d = diagnose(log).unwrap();
+        // Arctic's own mixins have their own rule (PR #60), which names the mixin.
+        assert_eq!(d.title, ARC_B3BENR_TITLE);
+        assert_eq!(d.mods, ["arctic"]);
+        assert!(!d.detail.contains("Update your mods"));
+        assert!(d.detail.contains("not a mod made for another version"));
+    }
+
+    const ARC_B3BENR: &str =
+        include_str!("../tests/fixtures/crash-ARC-B3BENR-injection-failure.log");
+    const ARC_B3BENR_TITLE: &str = "Arctic mixin OldItemPositionMixin failed to apply";
+    const OTHER_MOD_TITLE: &str = "not-enough-fps failed to change the game (mixin injection)";
+
+    /// ARC-B3BENR with another mod's mixin config in place of Arctic's: the general injection
+    /// rule's case (Arctic's own mixins are answered by their own rule first).
+    fn other_mods_injection_failure() -> String {
+        let log = ARC_B3BENR.replace("arctic-legacy.mixins.json", "not-enough-fps.mixins.json");
+        assert_eq!(title(&log), OTHER_MOD_TITLE);
+        log
+    }
+
+    // The owner is the mixin config's whole name ("not-enough-fps", not "not"), and a log with
+    // Windows line endings reads the same.
+    #[test]
+    fn another_mods_injection_failure_names_that_mod_whole_also_with_crlf() {
+        let unix = ARC_B3BENR.replace("arctic-legacy.mixins.json", "not-enough-fps.mixins.json");
+        let windows = unix.replace('\n', "\r\n");
+        for log in [unix, windows] {
+            let d = diagnose(&log).unwrap();
+            assert_eq!(
+                d.title,
+                "not-enough-fps failed to change the game (mixin injection)"
+            );
+            assert_eq!(d.mods, ["not-enough-fps"]);
+            assert!(d.detail.contains("OldItemPositionMixin"), "{}", d.detail);
+            assert!(!d.detail.contains('\r'));
+        }
+        let crlf = ARC_B3BENR.replace('\n', "\r\n");
+        assert_eq!(title(&crlf), ARC_B3BENR_TITLE);
+    }
+
+    // An installed mod whose id starts the config's name owns it.
+    #[test]
+    fn an_injection_failure_is_attributed_to_the_installed_mod_that_owns_the_config() {
+        let log = format!(
+            "[20:06:00] [main/INFO]: Loading 2 mods:\n\t- better-fps 1.0\n\t- better 2.0\n{}",
+            ARC_B3BENR.replace("arctic-legacy.mixins.json", "better-fps-common.mixins.json")
+        );
+        let d = diagnose(&log).unwrap();
+        assert_eq!(
+            d.title,
+            "better-fps failed to change the game (mixin injection)"
+        );
+        assert_eq!(d.mods, ["better-fps"]);
+    }
+
+    // An injection failure the game survived says nothing about a later crash over another
+    // class: the fatal stack decides, as it does for the other mixin rules.
+    #[test]
+    fn an_injection_failure_outside_the_fatal_stack_is_not_the_diagnosis() {
+        let other = other_mods_injection_failure();
+        let unrelated = other
+            .replace(
+                "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n",
+                "java.lang.NoClassDefFoundError: com/example/other/Gadget\n",
+            )
+            .replace(
+                "Caused by: java.lang.ClassNotFoundException: net.minecraft.client.renderer.entity.RenderItem\n\tat net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:101)",
+                "Caused by: java.lang.ClassNotFoundException: com.example.other.Gadget\n\tat net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:101)",
+            );
+        assert_ne!(unrelated, other);
+        let t = title(&unrelated);
+        assert!(!t.contains("mixin injection"), "{t}");
+        // A WARN-level injection line never counts either.
+        let warned = other.replace(
+            "[Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError",
+            "[Client thread/WARN] [mixin]: Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError",
+        );
+        assert_ne!(warned, other);
+        let t = title(&warned);
+        assert!(!t.contains("mixin injection"), "{t}");
+    }
+
+    // The JVM says "Could not initialize class X" for every later use of a class whose static
+    // initializer failed. Two such errors for different classes have nothing in common: the
+    // class is what is compared, not the first word of the message.
+    #[test]
+    fn two_could_not_initialize_errors_for_different_classes_are_not_the_same_failure() {
+        let other = other_mods_injection_failure();
+        let unrelated = other
+            .replace(
+                "java.lang.NoClassDefFoundError: Lnet/minecraft/client/renderer/entity/RenderItem;\n",
+                "java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.client.renderer.entity.RenderItem\n",
+            )
+            .replace(
+                "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n",
+                "java.lang.NoClassDefFoundError: Could not initialize class com.example.other.Gadget\n",
+            )
+            .replace(
+                "Caused by: java.lang.ClassNotFoundException: net.minecraft.client.renderer.entity.RenderItem\n\tat net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:101)",
+                "Caused by: java.lang.ClassNotFoundException: com.example.other.Gadget\n\tat net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:101)",
+            );
+        assert_eq!(
+            unrelated.matches("Could not initialize class").count(),
+            2,
+            "both replacements took"
+        );
+        let t = title(&unrelated);
+        assert!(!t.contains("mixin injection"), "{t}");
+        assert_eq!(
+            missing_classes(
+                "java.lang.NoClassDefFoundError: Could not initialize class com.example.other.Gadget"
+            )
+            .collect::<Vec<_>>(),
+            ["com.example.other.Gadget"]
+        );
+        // The same class on both sides is still one failure.
+        let same = other.replace(
+            "java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem\n",
+            "java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.client.renderer.entity.RenderItem\n",
+        );
+        assert_ne!(same, other);
+        assert_eq!(title(&same), OTHER_MOD_TITLE);
+    }
+
+    // The named-jar check knows every wording of a damaged zip the game-file guess knows. With
+    // a wording it missed, the mod jar the log names was passed over and the unrelated class
+    // failure after it became a repair of the game (which also turns the startup agent off).
+    #[test]
+    fn a_named_damaged_mod_is_recognised_in_every_zip_wording() {
+        let later = "[12:00:05] [Render thread/ERROR] Error executing task on Client\njava.lang.RuntimeException: Failed to load class file for 'net.minecraft.class_407'!\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getPreMixinClassByteArray(KnotClassDelegate.java:471)\nCaused by: java.util.zip.ZipException: ZipFile invalid LOC header (bad signature)\n\tat net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getRawClassByteArray(KnotClassDelegate.java:515)\n";
+        for wording in [
+            "ZipFile invalid LOC header (bad signature)",
+            "invalid LOC header (bad signature)",
+            "invalid CEN header (bad signature)",
+            "ZipFile invalid CEN header (encrypted entry)",
+            "zip END header not found",
+            "zip file is empty",
+        ] {
+            let named = format!(
+                "[12:00:00] [main/ERROR] Error reading C:/Users/someone/AppData/Local/ArcticLauncher/profiles/default/instances/pack/minecraft/mods/coolmod-1.2.jar:\njava.util.zip.ZipException: {wording}\n\tat java.base/java.util.zip.ZipFile$Source.initCEN(ZipFile.java:1637)\n"
+            );
+            for log in [
+                format!("{named}{later}"),
+                format!("{named}{later}{NATIVE_EXIT}"),
+            ] {
+                let d = diagnose(&log).unwrap();
+                assert_eq!(d.title, "A game file was damaged", "{wording}");
+                assert!(
+                    d.detail.contains("coolmod-1.2.jar"),
+                    "{wording}: {}",
+                    d.detail
+                );
+                assert!(!d.repair, "{wording}: a player's mod is not a game repair");
+                let dir = tempfile::tempdir().unwrap();
+                let d = crate::crash_conflicts::diagnose_in(&log, dir.path()).unwrap();
+                assert!(
+                    d.detail.contains("coolmod-1.2.jar"),
+                    "{wording}: {}",
+                    d.detail
+                );
+                assert!(!d.repair, "{wording}");
+            }
+        }
+    }
+
+    // The game, Java and the loader are in every Fabric mod list. Code a mod keeps under
+    // `compat.minecraft.` or `compat.java.` is not a conflict with an installed mod.
+    #[test]
+    fn the_game_java_and_the_loader_are_never_one_side_of_a_mod_conflict() {
+        let listed = "[12:00:00] [main/INFO]: Loading 6 mods:\n\t- fabricloader 0.16.14\n\t- java 21\n\t- minecraft 1.21.1\n\t- mixinextras 0.4.1\n\t- shouldersurfing 4.0\n\t- sodium 0.6\n[12:00:01] [main/FATAL]: Minecraft has crashed!\n";
+        for other in ["minecraft", "java", "fabricloader", "mixinextras"] {
+            let crash = COMPAT_CRASH.replace(".compat.iris.", &format!(".compat.{other}."));
+            assert_ne!(crash, COMPAT_CRASH);
+            let t = title(&format!("{listed}{crash}"));
+            assert!(!t.starts_with("Mod conflict"), "{other}: {t}");
+        }
+        // A built-in entry as the owner is no conflict either.
+        let crash = "java.lang.NoSuchMethodError: a.b.C.d()V\n\tat knot//net.minecraft.compat.sodium.Hooks.init(Hooks.java:15)\n";
+        let t = title(&format!("{listed}{crash}"));
+        assert!(!t.starts_with("Mod conflict"), "{t}");
+        // Two real mods from the same list still are.
+        let crash = COMPAT_CRASH.replace(".compat.iris.", ".compat.sodium.");
+        assert_eq!(
+            title(&format!("{listed}{crash}")),
+            "Mod conflict: shouldersurfing and sodium don't work together"
+        );
+    }
+
+    // Forge and NeoForge put "TRANSFORMER/<mod>@<version>/" in front of a frame's class.
+    #[test]
+    fn a_forge_transformer_frame_is_a_compat_frame_too() {
+        let table = "\tMod List: \n\t\tshouldersurfing-4.1.0.jar                         |Shoulder Surfing Reloaded     |shouldersurfing               |4.1.0               |DONE      |Manifest: NOSIGNATURE\n\t\toculus-1.8.0.jar                                  |Oculus                        |oculus                        |1.8.0               |DONE      |Manifest: NOSIGNATURE\n";
+        let crash = "---- Minecraft Crash Report ----\nDescription: Unexpected error\n\njava.lang.NoSuchMethodError: 'void a.b.C.d()'\n\tat TRANSFORMER/shouldersurfing@4.1.0/com.github.exopandora.shouldersurfing.compat.oculus.OculusCompat.init(OculusCompat.java:15) ~[shouldersurfing-4.1.0.jar%23201!/:4.1.0] {re:classloading}\n\tat TRANSFORMER/minecraft@1.20.1/net.minecraft.client.Minecraft.m_91383_(Minecraft.java:1146) ~[client-1.20.1-srg.jar%23196!/:?] {re:classloading}\n";
+        let d = diagnose(&format!("{crash}{table}")).unwrap();
+        assert_eq!(
+            d.title,
+            "Mod conflict: shouldersurfing and oculus don't work together"
+        );
+        assert_eq!(d.mods, ["shouldersurfing", "oculus"]);
+        // NeoForge's "app//"-less module form, and the plain form, keep working.
+        for prefix in ["TRANSFORMER/shouldersurfing@4.1.0/", "knot//", "app//", ""] {
+            let crash = crash.replace("TRANSFORMER/shouldersurfing@4.1.0/", prefix);
+            let t = title(&format!("{crash}{table}"));
+            assert!(
+                t.starts_with("Mod conflict: shouldersurfing and oculus"),
+                "{prefix:?}: {t}"
+            );
+        }
+    }
+
+    // Another mod's optional mixin for VulkanMod logs its missing target class by name. That
+    // is the opposite of VulkanMod being installed.
+    #[test]
+    fn a_missing_mixin_target_in_vulkanmod_does_not_install_vulkanmod() {
+        let error = "java.lang.IllegalStateException: Vulkan call failed: VK_ERROR_DEVICE_LOST\n\tat com.mojang.blaze3d.systems.RenderSystem.flipFrame(RenderSystem.java:1)\n";
+        for mention in [
+            "[10:30:12] [main/WARN]: @Mixin target net.vulkanmod.render.chunk.WorldRenderer was not found sodium-extra.mixins.json:vulkanmod.MixinWorldRenderer from mod sodium-extra\n",
+            "[10:30:12] [main/WARN] [mixin]: @Mixin target net.vulkanmod.vulkan.Renderer was not found example.mixins.json:compat.RendererMixin\n",
+            "[10:30:12] [main/INFO]: Compat for net.vulkanmod.vulkan.Renderer is off: VulkanMod is not installed\n",
+            "java.lang.NoClassDefFoundError: net.vulkanmod.vulkan.Renderer\n",
+        ] {
+            assert!(!vulkanmod_present(mention), "{mention}");
+            let d = diagnose(&format!("{mention}{error}")).unwrap();
+            assert_eq!(d.title, "The graphics driver failed (Vulkan)", "{mention}");
+            assert!(d.mods.is_empty());
+        }
+        for frame in [
+            "\tat knot//net.vulkanmod.vulkan.Renderer.endFrame(Renderer.java:1)\n",
+            "\tat net.vulkanmod.vulkan.Renderer.endFrame(Renderer.java:1)\n",
+            "[10:30:12] [Render thread/ERROR]: \tat TRANSFORMER/vulkanmod@0.5.3/net.vulkanmod.vulkan.Renderer.endFrame(Renderer.java:1)\n",
+        ] {
+            assert!(vulkanmod_present(frame), "{frame}");
+        }
+    }
+
+    #[test]
+    fn a_rejected_xlog_option_is_blamed_on_whoever_wrote_it() {
+        let end = "Error: Could not create the Java Virtual Machine.\nError: A fatal exception has occurred. Program will exit.\n";
+        let detail = |log: String| {
+            let d = diagnose(&log).unwrap();
+            assert_eq!(d.title, JVM_OPTION_TITLE);
+            d.detail
+        };
+        // The launcher's option, unreadable: the launcher's bug (#1027).
+        let ours = detail(format!(
+            "[0.004s][error  ][logging] Invalid decorator '/Users/someone/logs/jvm-gc.log'.\nInvalid -Xlog option '-Xlog:safepoint*=info,gc*=info:file=C:/Users/someone/logs/jvm-gc.log:time,uptime,level,tags:filecount=3,filesize=5m', see error log for details.\n{end}"
+        ));
+        assert!(ours.contains("launcher bug"), "{ours}");
+        // The player's own option with a typo: not the launcher's doing.
+        let own = detail(format!(
+            "[0.000s][error][logging] Invalid level 'bogus' in log selection.\nInvalid -Xlog option '-Xlog:gc*=bogus', see error log for details.\n{end}"
+        ));
+        assert!(
+            !own.contains("launcher bug") && !own.contains("launcher's own"),
+            "{own}"
+        );
+        assert!(own.contains("Java arguments"), "{own}");
+        // The launcher's option, well written, but the file could not be opened.
+        let unopened = detail(format!(
+            "[0.000s][error][logging] Error opening log file 'C:/Games/logs/jvm-gc.log': Permission denied\n[0.000s][error][logging] Initialization of output 'file=C:/Games/logs/jvm-gc.log' using options 'filecount=3,filesize=5m' failed.\nInvalid -Xlog option '-Xlog:safepoint*=info,gc*=info:file=\"C:/Games/logs/jvm-gc.log\":time,uptime,level,tags:filecount=3,filesize=5m', see error log for details.\n{end}"
+        ));
+        assert!(!unopened.contains("launcher bug"), "{unopened}");
+        assert!(
+            unopened.contains("could not open the log file"),
+            "{unopened}"
+        );
+        assert!(unopened.contains("instance folder"), "{unopened}");
+        // The player's own log file that cannot be opened.
+        let own_file = detail(format!(
+            "[0.000s][error][logging] Initialization of output 'file=Z:/nowhere/gc.log' using options '(null)' failed.\nInvalid -Xlog option '-Xlog:gc:file=Z:/nowhere/gc.log', see error log for details.\n{end}"
+        ));
+        assert!(!own_file.contains("launcher"), "{own_file}");
+        assert!(own_file.contains("Java arguments"), "{own_file}");
+    }
+
+    #[test]
+    fn vulkanmod_is_only_blamed_when_it_is_really_installed() {
+        let error = "java.lang.IllegalStateException: Vulkan call failed: VK_ERROR_DEVICE_LOST\n\tat com.mojang.blaze3d.systems.RenderSystem.flipFrame(RenderSystem.java:1)\n";
+        // Our own earlier advice and another mod's class probe do not install VulkanMod.
+        for mention in [
+            "VulkanMod or the graphics driver under it failed (VK_ERROR_DEVICE_LOST). Update your graphics driver and VulkanMod, or remove VulkanMod to play with the game's own renderer.\n",
+            "---- diagnosis ----\nVulkanMod crashed\n",
+            "[10:30:12] [main/WARN]: Error loading class: net/vulkanmod/vulkan/Renderer (java.lang.ClassNotFoundException: net/vulkanmod/vulkan/Renderer)\n",
+            "[10:30:12] [main/WARN]: Error loading class: net.vulkanmod.vulkan.Renderer (java.lang.ClassNotFoundException: net.vulkanmod.vulkan.Renderer)\n",
+        ] {
+            let d = diagnose(&format!("{mention}{error}")).unwrap();
+            assert_eq!(d.title, "The graphics driver failed (Vulkan)", "{mention}");
+            assert!(d.mods.is_empty());
+        }
+        for installed in [
+            "\t- vulkanmod 0.6.8+26.1.2\n",
+            "vulkanmod 0.6.8+26.1.2\n",
+            "VulkanMod-0.6.8+26.1.2.jar\n",
+            "[stdout]  -- VulkanMod Device Report --\n",
+            "\tat knot//net.vulkanmod.vulkan.Renderer.endFrame(Renderer.java:1)\n",
+        ] {
+            let d = diagnose(&format!("{installed}{error}")).unwrap();
+            assert_eq!(d.title, "VulkanMod crashed", "{installed}");
+        }
+    }
+
+    #[test]
+    fn a_full_or_fragmented_vulkan_pool_is_not_called_out_of_video_memory() {
+        for code in [
+            "VK_ERROR_OUT_OF_POOL_MEMORY",
+            "VK_ERROR_FRAGMENTED_POOL",
+            "VK_ERROR_FRAGMENTATION",
+        ] {
+            let d = diagnose(&format!(
+                "[Render thread/ERROR]: vkAllocateDescriptorSets failed: {code}"
+            ))
+            .unwrap();
+            assert_eq!(d.title, "The graphics driver failed (Vulkan)");
+            assert!(d.detail.contains(&format!("({code})")), "{}", d.detail);
+            assert!(d.detail.contains("internal pools"), "{}", d.detail);
+            for wrong in ["ran out of video memory", "render distance", "texture pack"] {
+                assert!(!d.detail.contains(wrong), "{code}: {}", d.detail);
+            }
+        }
+        let d = diagnose(
+            "[Render thread/ERROR]: vkAllocateMemory failed: VK_ERROR_OUT_OF_DEVICE_MEMORY",
+        )
+        .unwrap();
+        assert!(d.detail.contains("ran out of video memory"), "{}", d.detail);
     }
 }

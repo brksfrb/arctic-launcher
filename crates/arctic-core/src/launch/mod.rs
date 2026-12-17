@@ -1621,6 +1621,8 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
             .chain(preload_flags)
             .chain(jvm_log::flags(
                 gc_log_major,
+                // The game is started in its folder (`process::validated_game_cwd`).
+                &inst.game_dir,
                 &inst.game_dir.join("logs"),
                 &user_args,
             ))

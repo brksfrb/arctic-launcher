@@ -1,0 +1,141 @@
+[20:07:01] [Client thread/INFO] Holder lookups applied
+[20:07:01] [Client thread/INFO] Injecting itemstacks
+[20:07:01] [Client thread/INFO] Itemstack injection complete
+[20:07:01] [Client thread/INFO] [OptiFine] *** Reloading textures ***
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: java.lang.NoClassDefFoundError: Lnet/minecraft/client/renderer/entity/RenderItem;
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at java.lang.Class.getDeclaredFields0(Native Method)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at java.lang.Class.privateGetDeclaredFields(Class.java:2583)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at java.lang.Class.getDeclaredFields(Class.java:1916)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at net.optifine.reflect.FieldLocatorType.getField(FieldLocatorType.java:55)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at net.optifine.reflect.ReflectorField.getTargetField(ReflectorField.java:63)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at net.optifine.reflect.Reflector.getFieldValue(Reflector.java:872)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at Config.getDefaultResourcePack(Config.java:1352)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at Config.getResourcePackNames(Config.java:1333)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at net.minecraft.client.renderer.texture.TextureManager.func_110549_a(TextureManager.java:182)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at net.minecraft.client.resources.SimpleReloadableResourceManager.func_110542_a(SimpleReloadableResourceManager.java:120)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:419)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at net.minecraft.client.Minecraft.func_99999_d(Minecraft.java:329)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at net.minecraft.client.main.Main.main(SourceFile:124)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at sun.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at sun.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:62)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at sun.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at java.lang.reflect.Method.invoke(Method.java:497)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at net.minecraft.launchwrapper.Launch.launch(Launch.java:135)
+[20:07:01] [Client thread/INFO] [net.optifine.reflect.FieldLocatorType:getField:85]: 	at net.minecraft.launchwrapper.Launch.main(Launch.java:28)
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:634]: Caused by: java.lang.ClassNotFoundException: net.minecraft.client.renderer.entity.RenderItem
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:634]: 	at net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:191)
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:634]: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:424)
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:634]: 	at java.lang.ClassLoader.loadClass(ClassLoader.java:357)
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:634]: 	... 19 more
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:643]: Caused by: org.spongepowered.asm.mixin.transformer.throwables.MixinTransformerError: An unexpected critical error was encountered
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:643]: 	at org.spongepowered.asm.mixin.transformer.MixinProcessor.applyMixins(MixinProcessor.java:392)
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:643]: 	at org.spongepowered.asm.mixin.transformer.MixinTransformer.transformClass(MixinTransformer.java:234)
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:643]: 	at org.spongepowered.asm.mixin.transformer.MixinTransformer.transformClassBytes(MixinTransformer.java:202)
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:643]: 	at org.spongepowered.asm.mixin.transformer.Proxy.transform(Proxy.java:72)
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:643]: 	at net.minecraft.launchwrapper.LaunchClassLoader.runTransformers(LaunchClassLoader.java:279)
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:643]: 	at net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:176)
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:643]: 	... 21 more
+[20:07:01] [Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Argument modifier method arctic$place(Lnet/minecraft/client/renderer/block/model/ItemCameraTransforms$TransformType;)Lnet/minecraft/client/renderer/block/model/ItemCameraTransforms$TransformType; in arctic-legacy.mixins.json:OldItemPositionMixin failed injection check, (0/1) succeeded. Scanned 0 target(s). No refMap loaded.
+[20:07:02] [Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: 	at org.spongepowered.asm.mixin.injection.struct.InjectionInfo.postInject(InjectionInfo.java:531)
+[20:07:02] [Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: 	at org.spongepowered.asm.mixin.transformer.MixinTargetContext.applyInjections(MixinTargetContext.java:1464)
+[20:07:02] [Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: 	at org.spongepowered.asm.mixin.transformer.MixinApplicatorStandard.applyInjections(MixinApplicatorStandard.java:749)
+[20:07:02] [Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: 	at org.spongepowered.asm.mixin.transformer.MixinApplicatorStandard.applyMixin(MixinApplicatorStandard.java:328)
+[20:07:02] [Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: 	at org.spongepowered.asm.mixin.transformer.MixinApplicatorStandard.apply(MixinApplicatorStandard.java:244)
+[20:07:02] [Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: 	at org.spongepowered.asm.mixin.transformer.TargetClassContext.apply(TargetClassContext.java:398)
+[20:07:02] [Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: 	at org.spongepowered.asm.mixin.transformer.TargetClassContext.applyMixins(TargetClassContext.java:380)
+[20:07:02] [Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: 	at org.spongepowered.asm.mixin.transformer.MixinProcessor.applyMixins(MixinProcessor.java:363)
+[20:07:02] [Client thread/INFO] [java.lang.Throwable:printStackTrace:667]: 	... 26 more
+[20:07:02] [Client thread/INFO] [OptiFine] Resource packs: Default
+[20:07:02] [Sound Library Loader/INFO] Starting up SoundSystem...
+[20:07:02] [Thread-9/INFO] Initializing LWJGL OpenAL
+[20:07:02] [Thread-9/INFO] (The LWJGL binding of OpenAL.  For more information, see http://www.lwjgl.org)
+[20:07:02] [Thread-9/INFO] OpenAL initialized.
+[20:07:02] [Sound Library Loader/INFO] Sound engine started
+[20:07:07] [Client thread/INFO] [OptiFine] Multitexture: false
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/0_glass_white/glass_pane_white.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/0_glass_white/glass_white.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/10_glass_purple/glass_pane_purple.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/10_glass_purple/glass_purple.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/11_glass_blue/glass_blue.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/11_glass_blue/glass_pane_blue.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/12_glass_brown/glass_brown.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/12_glass_brown/glass_pane_brown.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/13_glass_green/glass_green.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/13_glass_green/glass_pane_green.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/14_glass_red/glass_pane_red.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/14_glass_red/glass_red.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/15_glass_black/glass_black.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/15_glass_black/glass_pane_black.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/1_glass_orange/glass_orange.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/1_glass_orange/glass_pane_orange.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/2_glass_magenta/glass_magenta.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/2_glass_magenta/glass_pane_magenta.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/3_glass_light_blue/glass_light_blue.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/3_glass_light_blue/glass_pane_light_blue.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/4_glass_yellow/glass_pane_yellow.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/4_glass_yellow/glass_yellow.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/5_glass_lime/glass_lime.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/5_glass_lime/glass_pane_lime.properties
+[20:07:07] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/6_glass_pink/glass_pane_pink.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/6_glass_pink/glass_pink.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/7_glass_gray/glass_gray.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/7_glass_gray/glass_pane_gray.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/8_glass_silver/glass_pane_silver.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/8_glass_silver/glass_silver.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/9_glass_cyan/glass_cyan.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/9_glass_cyan/glass_pane_cyan.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/bookshelf.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/glass.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/glasspane.properties
+[20:07:08] [Client thread/INFO] [OptiFine] ConnectedTextures: mcpatcher/ctm/default/sandstone.properties
+[20:07:08] [Client thread/INFO] [OptiFine] Multipass connected textures: false
+[20:07:08] [Client thread/INFO] [OptiFine] BetterGrass: Parsing default configuration optifine/bettergrass.properties
+[20:07:08] [Client thread/INFO] Created: 8x8 textures-atlas
+[20:07:08] [Client thread/INFO] [OptiFine] Animated sprites: 0
+[20:07:08] [Client thread/INFO] [startup] CTM atlas bound: 0 source sprites, 47 tiles per face
+[20:07:10] [Client thread/INFO] [net.minecraft.init.Bootstrap:func_179870_a:529]: ---- Minecraft Crash Report ----
+
+WARNING: coremods are present:
+Contact their authors BEFORE contacting forge
+
+// Hi. I'm Minecraft, and I'm a crashaholic.
+
+Time: 12/15/26 8:07 PM
+Description: Initializing game
+
+java.lang.NoClassDefFoundError: net/minecraft/client/renderer/entity/RenderItem
+	at net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:480)
+	at net.minecraft.client.Minecraft.func_99999_d(Minecraft.java:329)
+	at net.minecraft.client.main.Main.main(SourceFile:124)
+	at sun.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at sun.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:62)
+	at sun.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.lang.reflect.Method.invoke(Method.java:497)
+	at net.minecraft.launchwrapper.Launch.launch(Launch.java:135)
+	at net.minecraft.launchwrapper.Launch.main(Launch.java:28)
+Caused by: java.lang.ClassNotFoundException: net.minecraft.client.renderer.entity.RenderItem
+	at net.minecraft.launchwrapper.LaunchClassLoader.findClass(LaunchClassLoader.java:101)
+	at java.lang.ClassLoader.loadClass(ClassLoader.java:424)
+	at java.lang.ClassLoader.loadClass(ClassLoader.java:357)
+	... 9 more
+
+... repeated 1 more times
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Stacktrace:
+	at net.minecraft.client.Minecraft.func_71384_a(Minecraft.java:480)
+
+-- Initialization --
+Details:
+Stacktrace:
+	at net.minecraft.client.Minecraft.func_99999_d(Minecraft.java:329)
+	at net.minecraft.client.main.Main.main(SourceFile:124)
+	at sun.reflect.NativeMethodAccessorImpl.invoke0(Native Method)
+	at sun.reflect.NativeMethodAccessorImpl.invoke(NativeMethodAccessorImpl.java:62)
+	at sun.reflect.DelegatingMethodAccessorImpl.invoke(DelegatingMethodAccessorImpl.java:43)
+	at java.lang.reflect.Method.invoke(Method.java:497)
+	at net.minecraft.launchwrapper.Launch.launch(Launch.java:135)
+	at net.minecraft.launchwrapper.Launch.main(Launch.java:28)
+

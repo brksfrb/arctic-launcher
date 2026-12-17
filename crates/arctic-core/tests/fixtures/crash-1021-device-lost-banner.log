@@ -1,0 +1,30 @@
+──── Arctic: VulkanMod crashed — VulkanMod or the graphics driver under it failed (VK_ERROR_DEVICE_LOST). ────
+    	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)
+    	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)
+    	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+    Caused by: com.mojang.renderpearl.api.device.GpuDeviceLossException: VK_ERROR_DEVICE_LOST: Failed to wait for semaphore
+    Queue 0x2bf006d14d0
+    	at knot//com.mojang.renderpearl.backend.vulkan.VulkanUtils.crashIfFailure(VulkanUtils.java:37)
+    	at knot//com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder.awaitSubmitCompletion(VulkanCommandEncoder.java:580)
+    	at knot//com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder$1.awaitCompletion(VulkanCommandEncoder.java:598)
+    	at knot//net.minecraft.client.renderer.StagedVertexBuffer$GpuBufferPool$PendingRecycle.tryRecycle(StagedVertexBuffer.java:326)
+    	at knot//net.minecraft.client.renderer.StagedVertexBuffer$GpuBufferPool.lambda$tryRecycleBuffers$0(StagedVertexBuffer.java:259)
+    	at java.base/java.util.ArrayList.removeIf(ArrayList.java:1763)
+    	at java.base/java.util.ArrayList.removeIf(ArrayList.java:1751)
+    	at knot//net.minecraft.client.renderer.StagedVertexBuffer$GpuBufferPool.tryRecycleBuffers(StagedVertexBuffer.java:258)
+    	at knot//net.minecraft.client.renderer.StagedVertexBuffer$GpuBufferPool.endFrame(StagedVertexBuffer.java:311)
+    	at knot//net.minecraft.client.renderer.StagedVertexBuffer.endFrame(StagedVertexBuffer.java:225)
+    	at knot//net.minecraft.client.gui.render.GuiRenderer.render(GuiRenderer.java:152)
+    	at knot//net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:515)
+    	at knot//net.minecraft.client.Minecraft.renderFrame(Minecraft.java:1376)
+    	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1274)
+[01:19:45] [Render thread/ERROR]: Reported exception thrown!
+net.minecraft.ReportedException: Render Frame
+	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1280)
+	at knot//net.minecraft.client.Minecraft.run(Minecraft.java:967)
+	at knot//net.minecraft.client.main.Main.main(Main.java:292)
+	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+Caused by: com.mojang.renderpearl.api.device.GpuDeviceLossException: VK_ERROR_DEVICE_LOST: Failed to wait for semaphore
+Queue 0x2bf006d14d0

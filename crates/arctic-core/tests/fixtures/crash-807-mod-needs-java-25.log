@@ -1,0 +1,10 @@
+[21:27:38] [main/INFO]: Loading Minecraft 1.21.11 with Fabric Loader 0.20.1
+[21:27:39] [main/WARN]: Mod resolution failed
+[21:27:39] [main/INFO]: Immediate reason: [HARD_DEP_INCOMPATIBLE_PRESELECTED snow 1.0.0 {depends java @ [>=25]}, ROOT_FORCELOAD_SINGLE snow 1.0.0]
+[21:27:39] [main/INFO]: Reason: [HARD_DEP snow 1.0.0 {depends java @ [>=25]}]
+[21:27:39] [main/INFO]: Fix: add [], remove [], replace [[java 21] -> add:java 25 ([[25,∞)])]
+[21:27:39] [main/ERROR]: Incompatible mods found!
+net.fabricmc.loader.impl.FormattedException: Some of your mods are incompatible with the game or each other!
+Một giải pháp tiềm năng đã được xác định:
+	 - Thay thế 'OpenJDK 64-Bit Server VM' (java) 21 với phiên bản 25 trở lên.
+Danh sách phụ thuộc chưa được đáp ứng:

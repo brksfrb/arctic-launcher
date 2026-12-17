@@ -153,7 +153,7 @@ pub fn flags(
     }
     let key = key(game_dir, game_version, java_major);
     let mut flags = vec![format!("-javaagent:{}", path_arg(agent))];
-    flags.extend(class_list_flags(&dir, &key));
+    flags.extend(class_list_flags(game_dir, &dir, &key));
     if keep_classes {
         flags.push(format!(
             "-Darctic.mixincache={}",
@@ -188,7 +188,7 @@ fn pack_path(game_dir: &Path, dir: &Path, key: &str) -> PathBuf {
     dir.join(name)
 }
 
-fn class_list_flags(dir: &Path, key: &str) -> Vec<String> {
+fn class_list_flags(game_dir: &Path, dir: &Path, key: &str) -> Vec<String> {
     let list = dir.join(LIST);
     if list.is_file() && fs::read_to_string(dir.join(KEY)).is_ok_and(|k| k.trim() == key) {
         return vec![format!("-Darctic.preload={}", path_arg(list))];
@@ -213,8 +213,14 @@ fn class_list_flags(dir: &Path, key: &str) -> Vec<String> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
     let log = dir.join(format!("{LOG_PREFIX}{stamp}.log"));
+    // Quoted like the GC log: an unquoted `C:/...` is split at the drive colon (#1027). And like
+    // the GC log, relative to the game folder when the command line would not keep the full
+    // path; when no form is safe nothing is recorded this time.
+    let Some(xlog_file) = super::jvm_log::xlog_file_arg(&log, game_dir) else {
+        return flags;
+    };
     flags.extend([
-        format!("-Xlog:class+load=info:file={}", path_arg(log.clone())),
+        format!("-Xlog:class+load=info:file=\"{xlog_file}\""),
         format!("-Darctic.classlog={}", path_arg(log)),
         format!("-Darctic.classlist={}", path_arg(list)),
         format!("-Darctic.classkey={key}"),
