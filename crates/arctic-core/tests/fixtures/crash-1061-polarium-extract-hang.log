@@ -1,0 +1,97 @@
+---- full mod list (id version) ----
+better_nature 2.3.0
+entityculling 1.12.3
+fabric-api 0.169.4+26.3
+notenoughanimations 1.12.0
+polarium 0.32.1+healthindicators
+sodium 0.9.4+mc26.3
+
+---- game log ----
+[06:42:17] [Worker-Main-2/ERROR]: Failed to load blockstate definition minecraft:campfire from pack better_nature
+com.google.gson.JsonSyntaxException: com.google.gson.stream.MalformedJsonException: Unterminated array at line 21 column 7 path $.variants.facing=north,lit=true[1]
+	at knot//com.google.gson.internal.Streams.parse(Streams.java:60)
+	at knot//com.google.gson.JsonParser.parseReader(JsonParser.java:144)
+	at knot//net.minecraft.util.StrictJsonParser.parse(StrictJsonParser.java:27)
+	at knot//net.minecraft.client.resources.model.BlockStateModelLoader.lambda$loadBlockStates$2(BlockStateModelLoader.java:53)
+	at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:187)
+Caused by: com.google.gson.stream.MalformedJsonException: Unterminated array at line 21 column 7 path $.variants.facing=north,lit=true[1]
+	at knot//com.google.gson.stream.JsonReader.syntaxError(JsonReader.java:1817)
+	at knot//com.google.gson.internal.Streams.parse(Streams.java:48)
+[06:43:40] [Render thread/INFO]: Polarium: entity render states made on several threads
+
+---- logs/arctic-freezes/freeze-20261217-064347-333.txt ----
+Arctic: game froze for 21.6s, whole game paused (JVM-wide stall); client thread last seen in java.base/jdk.internal.misc.Unsafe.park(Native Method)
+started: 2026-12-17 06:43:47.333
+duration: 21.61s (still frozen when written)
+jvm uptime at start: 118.022s
+context: window focused, in a world, screen: none
+samples: 6 client-thread stacks, one per ~500 ms; thread state at last sample WAITING
+sampler: slowest getStackTrace 0 ms, largest gap between samples 3740 ms  <- the whole JVM stalled (GC / safepoint / OS)
+jvm stall: 12.2s of 21.6s lost to JVM-wide pauses (whole game paused)
+heap: 8448 MB used of 11320 MB max at start
+
+== Blocked on ==
+  Sampled "Render thread" id=3 state=WAITING
+  Waiting on java.lang.Class@291926f3
+  Owner unavailable (unowned wait/park or JVM did not report one).
+  Deadlocks: none detected
+
+== Where the time went (frames present in the most samples) ==
+  100%  java.base/jdk.internal.misc.Unsafe.park(Native Method)
+  100%  java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:223)
+  100%  knot//com.arcticlauncher.polarium.Workers.join(Workers.java:263)
+  100%  knot//com.arcticlauncher.polarium.ParallelExtract.finishLevel(ParallelExtract.java:251)
+  100%  knot//com.arcticlauncher.polarium.ParallelExtract.finish(ParallelExtract.java:346)
+  100%  knot//net.minecraft.client.renderer.GameRenderer.handler$hhh000$polarium$entitiesIn(GameRenderer.java:9944)
+  100%  knot//net.minecraft.client.renderer.GameRenderer.extract(GameRenderer.java:467)
+  100%  knot//net.minecraft.client.Minecraft.renderFrame(Minecraft.java:1368)
+  100%  knot//net.minecraft.client.Minecraft.mixinextras$bridge$renderFrame$401(Minecraft.java)
+  100%  knot//net.minecraft.client.Minecraft.wrapOperation$hhi000$polarium$renderFrame(Minecraft.java:23698)
+  100%  knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1274)
+  100%  knot//net.minecraft.client.Minecraft.mixinextras$bridge$runTick$400(Minecraft.java)
+
+== Distinct client-thread stacks (count of samples) ==
+
+[6x] stack 1
+    at java.base/jdk.internal.misc.Unsafe.park(Native Method)
+    at java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:223)
+    at knot//com.arcticlauncher.polarium.Workers.join(Workers.java:263)
+    at knot//com.arcticlauncher.polarium.ParallelExtract.finishLevel(ParallelExtract.java:251)
+    at knot//com.arcticlauncher.polarium.ParallelExtract.finish(ParallelExtract.java:346)
+    at knot//net.minecraft.client.renderer.GameRenderer.handler$hhh000$polarium$entitiesIn(GameRenderer.java:9944)
+    at knot//net.minecraft.client.renderer.GameRenderer.extract(GameRenderer.java:467)
+
+== Recent Arctic feature activity before the freeze (oldest first) ==
+  (none recorded)
+
+== All other threads (captured once, at the first sample) ==
+thread "Worker-Main-1" WAITING
+    at java.base/jdk.internal.misc.Unsafe.park(Native Method)
+    at java.base/java.util.concurrent.ForkJoinPool.awaitWork(ForkJoinPool.java:2170)
+    at java.base/java.util.concurrent.ForkJoinWorkerThread.run(ForkJoinWorkerThread.java:187)
+thread "Polarium Worker" WAITING
+    at java.base/jdk.internal.misc.Unsafe.park(Native Method)
+    at java.base/java.util.concurrent.locks.LockSupport.park(LockSupport.java:223)
+    at knot//com.arcticlauncher.polarium.Workers$Helper.run(Workers.java:144)
+thread "Polarium Worker" RUNNABLE
+    at java.base/java.util.WeakHashMap.put(WeakHashMap.java:466)
+    at knot//net.minecraft.client.renderer.entity.LivingEntityRenderer.handler$bpd000$healthindicators$onExtractRenderState(LivingEntityRenderer.java:3557)
+    at knot//net.minecraft.client.renderer.entity.LivingEntityRenderer.extractRenderState(LivingEntityRenderer.java:320)
+    at knot//net.minecraft.client.renderer.entity.CowRenderer.extractRenderState(CowRenderer.java:46)
+    at knot//net.minecraft.client.renderer.entity.EntityRenderer.createRenderState(EntityRenderer.java:157)
+    at knot//net.minecraft.client.renderer.entity.EntityRenderDispatcher.extractEntity(EntityRenderDispatcher.java:128)
+    at knot//net.minecraft.client.renderer.extract.LevelExtractor.extractEntity(LevelExtractor.java:324)
+    at knot//com.arcticlauncher.polarium.ParallelExtract.made(ParallelExtract.java:239)
+    at knot//com.arcticlauncher.polarium.ParallelExtract.lambda$extractLevel$0(ParallelExtract.java:203)
+    at knot//com.arcticlauncher.polarium.Workers$Batch.drain(Workers.java:106)
+    at knot//com.arcticlauncher.polarium.Workers$Helper.run(Workers.java:144)
+thread "Server thread" TIMED_WAITING
+    at java.base/jdk.internal.misc.Unsafe.park(Native Method)
+    at java.base/java.util.concurrent.locks.LockSupport.parkNanos(LockSupport.java:271)
+    at knot//net.minecraft.util.thread.BlockableEventLoop.waitForTasks(BlockableEventLoop.java:191)
+    at knot//net.minecraft.server.MinecraftServer.waitUntilNextTick(MinecraftServer.java:1225)
+
+Hang at exit: client hung for at least 21.61s; still frozen at the last watchdog snapshot, no recovery recorded.
+
+---- diagnostics ----
+[Arctic diagnostics] hang begin; no render progress for 30012 ms
