@@ -1,0 +1,104 @@
+Exit signals:
+  game pid 18044, launch id 1a2c4f1e310-5c1-2
+  shutdown hook: ran
+  exit trace (System.exit/Runtime.halt caller): recorded
+
+
+---- first error ----
+java.lang.IllegalArgumentException: Pipeline was compiled for Subpass 'Color + Depth' from RenderPassLayout 'Color + Depth' which is not compatible with active Subpass 'hand' from RenderPassLayout 'TaCZ hand stencil'
+
+---- Windows ----
+Windows 11 Home (version 10.0, build 26100)
+
+---- child stdout/stderr ----
+[stdout] [21:40:02] [main/INFO]: Loading Minecraft 26.4 with Fabric Loader 0.20.1
+[stdout] [21:40:02] [main/INFO]: Loading 99 mods:
+[stdout] 	- arctic 1.0.0
+[stdout] 	- distanthorizons 3.0.1-b
+[stdout] 	- fabric-api 0.169.4+26.4
+[stdout] 	- immediatelyfast 1.18.0+26.4
+[stdout] 	- lithium 0.27.0+mc26.4
+[stdout] 	- minecraft 26.4
+[stdout] 	- polarium 0.33.1
+[stdout] 	- sodium 0.9.4+mc26.4
+[stdout] 	- tacz 0.8.7+fabric26.4.fix2
+[stdout] #@!@# Game crashed! Crash report saved to: #@!@# <home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4\minecraft\crash-reports\crash-2026-12-15_21.52.47-client.txt
+[stderr] [Arctic diagnostics] exit Runtime.exit() called with status: -1
+[stderr] [Arctic diagnostics] exit caller vanilla knot//net.minecraft.client.Minecraft.emergencySaveAndCrash(Minecraft.java:1022)
+[stderr] [Arctic diagnostics] shutdown hook ran; pid=18044 launch=1a2c4f1e310-5c1-2; minecraft stop started=false; minecraft stop complete=false
+
+---- full mod list (id version) ----
+arctic 1.0.0
+distanthorizons 3.0.1-b
+fabric-api 0.169.4+26.4
+immediatelyfast 1.18.0+26.4
+lithium 0.27.0+mc26.4
+polarium 0.33.1
+sodium 0.9.4+mc26.4
+tacz 0.8.7+fabric26.4.fix2
+
+---- first exceptions ----
+[21:52:44] [Render thread/ERROR] Polarium: drawing models on the GPU failed; models are drawn the game's way from now on
+    java.lang.IllegalArgumentException: Pipeline was compiled for Subpass 'Color + Depth' from RenderPassLayout 'Color + Depth' which is not compatible with active Subpass 'hand' from RenderPassLayout 'TaCZ hand stencil'
+    	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline(FrontendRenderPass.java:151)
+    	at knot//com.arcticlauncher.polarium.gpu.GpuBatches.drawInto(GpuBatches.java:472)
+    	at knot//com.arcticlauncher.polarium.gpu.GpuBatches.executeGroup(GpuBatches.java:287)
+    	at knot//com.arcticlauncher.polarium.gpu.GpuBatches.executeGroup(GpuBatches.java:261)
+    	at knot//net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer.handler$cbm000$polarium$drawGroup(RenderTypeFeatureRenderer.java:543)
+    	at knot//net.minecraft.client.renderer.feature.RenderTypeFeatureRenderer.executeGroup(RenderTypeFeatureRenderer.java)
+    	at knot//net.minecraft.client.renderer.feature.FeatureRenderDispatcher$PreparedGroup.execute(FeatureRenderDispatcher.java:355)
+    	at knot//net.minecraft.client.renderer.feature.FeatureRenderDispatcher$PreparedFrame.executePhase(FeatureRenderDispatcher.java:223)
+    	at knot//net.minecraft.client.renderer.feature.FeatureRenderDispatcher$PreparedFrame.executeTranslucent(FeatureRenderDispatcher.java:191)
+    	at knot//net.minecraft.client.renderer.feature.FeatureRenderDispatcher$PreparedFrame.renderAllFeatures(FeatureRenderDispatcher.java:160)
+    	at knot//net.minecraft.client.renderer.GameRenderer.renderItemInHand(GameRenderer.java:400)
+    	at knot//net.minecraft.client.renderer.GameRenderer.renderLevel(GameRenderer.java:712)
+    	at knot//net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:503)
+    	at knot//net.minecraft.client.Minecraft.renderFrame(Minecraft.java:1384)
+[21:52:47] [Render thread/ERROR] Reported exception thrown!
+    net.minecraft.ReportedException: Render Frame
+    	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1288)
+    	at knot//net.minecraft.client.Minecraft.mixinextras$bridge$runTick$311(Minecraft.java)
+    	at knot//net.minecraft.client.Minecraft.wrapOperation$cpn000$polarium$runTick(Minecraft.java:11233)
+    	at knot//net.minecraft.client.Minecraft.run(Minecraft.java:984)
+    	at knot//net.minecraft.client.main.Main.main(Main.java:292)
+    	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)
+    	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)
+    	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+    Caused by: java.lang.IllegalStateException: Render pass had debug groups left open!
+    	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.close(FrontendRenderPass.java:85)
+    	at knot//net.minecraft.client.renderer.GameRenderer.renderItemInHand(GameRenderer.java:401)
+    	at knot//net.minecraft.client.renderer.GameRenderer.renderLevel(GameRenderer.java:712)
+    	at knot//net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:503)
+    	at knot//net.minecraft.client.Minecraft.renderFrame(Minecraft.java:1384)
+    	at knot//net.minecraft.client.Minecraft.mixinextras$bridge$renderFrame$312(Minecraft.java)
+    	at knot//net.minecraft.client.Minecraft.wrapOperation$cpn000$polarium$renderFrame(Minecraft.java:11240)
+    	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1282)
+
+---- crash report ----
+---- Minecraft Crash Report ----
+// Who set us up the TNT?
+
+Time: 2026-12-15 21:52:47
+Description: Render Frame
+
+java.lang.IllegalStateException: Render pass had debug groups left open!
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.close(FrontendRenderPass.java:85)
+	at knot//net.minecraft.client.renderer.GameRenderer.renderItemInHand(GameRenderer.java:401)
+	at knot//net.minecraft.client.renderer.GameRenderer.renderLevel(GameRenderer.java:712)
+	at knot//net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:503)
+	at knot//net.minecraft.client.Minecraft.renderFrame(Minecraft.java:1384)
+	at knot//net.minecraft.client.Minecraft.mixinextras$bridge$renderFrame$312(Minecraft.java)
+	at knot//net.minecraft.client.Minecraft.wrapOperation$cpn000$polarium$renderFrame(Minecraft.java:11240)
+	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1282)
+	at knot//net.minecraft.client.Minecraft.mixinextras$bridge$runTick$311(Minecraft.java)
+	at knot//net.minecraft.client.Minecraft.wrapOperation$cpn000$polarium$runTick(Minecraft.java:11233)
+	at knot//net.minecraft.client.Minecraft.run(Minecraft.java:984)
+	at knot//net.minecraft.client.main.Main.main(Main.java:292)
+
+-- System Details --
+Details:
+	Minecraft Version: 26.4
+	Operating System: Windows 11 (amd64) version 10.0
+	Java Version: 25.0.1, Eclipse Adoptium
+	Graphics card #0 name: Intel(R) UHD Graphics
+	Launched Version: fabric-loader-0.20.1-26.4

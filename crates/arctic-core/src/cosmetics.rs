@@ -1120,7 +1120,8 @@ pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<Strin
         ));
     }
     let who = format!("{base}|{}", session_id(account));
-    if let Some(message) = cooling_down(&who) {
+    let credential = credential_fingerprint(account);
+    if let Some(message) = cooling_down(&who, credential) {
         return Err(Error::Other(message));
     }
     #[cfg(any(feature = "offline-accounts", test))]
@@ -1136,7 +1137,16 @@ pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<Strin
             Ok(token)
         }
         Err(e) => {
-            remember_failure(&who, &e.to_string());
+            let (count, wait) = remember_failure(&who, credential, &e);
+            // The friends page and the token refresh keep asking: say it once per streak, not every try.
+            if count == 1 {
+                log::warn!("Arctic sign-in for {} failed: {e}", account.username);
+            } else {
+                log::debug!(
+                    "Arctic sign-in for {} failed again ({count} in a row, next try in {wait} s): {e}",
+                    account.username
+                );
+            }
             Err(e)
         }
     }
@@ -1175,7 +1185,21 @@ pub const GUEST: &str =
 /// four seconds only fills the log and loads the server.
 const RETRY_AFTER_SECS: [u64; 4] = [15, 30, 60, 60];
 
-type Failures = HashMap<String, (std::time::Instant, usize, String)>;
+/// The same for Mojang refusing to vouch for the Microsoft session (a 403: multiplayer turned off for the
+/// account, a ban, or a token Mojang no longer takes). Trying again a minute later changes nothing, so it
+/// backs off to half an hour; a new Microsoft token (signing in again, a refresh) is tried at once.
+const MOJANG_RETRY_AFTER_SECS: [u64; 4] = [60, 300, 900, 1800];
+
+struct Failure {
+    at: Instant,
+    count: usize,
+    message: String,
+    /// [`credential_fingerprint`] of the account the failure was for.
+    credential: u64,
+    mojang: bool,
+}
+
+type Failures = HashMap<String, Failure>;
 
 fn failures() -> std::sync::MutexGuard<'static, Failures> {
     static FAILURES: std::sync::OnceLock<std::sync::Mutex<Failures>> = std::sync::OnceLock::new();
@@ -1185,21 +1209,67 @@ fn failures() -> std::sync::MutexGuard<'static, Failures> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The earlier failure's message while it's too soon to try again.
-fn cooling_down(who: &str) -> Option<String> {
-    let failures = failures();
-    let (at, count, message) = failures.get(who)?;
-    let wait = RETRY_AFTER_SECS[(count - 1).min(RETRY_AFTER_SECS.len() - 1)];
-    (at.elapsed().as_secs() < wait).then(|| message.clone())
+/// Mojang itself refused the Microsoft session (see [`sign_in_microsoft`]).
+fn mojang_refusal(error: &Error) -> bool {
+    matches!(error, Error::Auth(text) if text.starts_with(MOJANG_REFUSED))
 }
 
-fn remember_failure(who: &str, message: &str) {
+/// Stands for the Microsoft access token (0 for other accounts): a refused session is retried at once
+/// when the token changes. Kept in memory only.
+fn credential_fingerprint(account: &Account) -> u64 {
+    use std::hash::{Hash, Hasher};
+    match &account.kind {
+        AccountKind::Microsoft(ms) => {
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            ms.access_token.reveal().hash(&mut hasher);
+            hasher.finish() | 1
+        }
+        #[allow(unreachable_patterns)]
+        _ => 0,
+    }
+}
+
+fn retry_after(count: usize, mojang: bool) -> u64 {
+    let steps: &[u64] = if mojang {
+        &MOJANG_RETRY_AFTER_SECS
+    } else {
+        &RETRY_AFTER_SECS
+    };
+    steps[count.saturating_sub(1).min(steps.len() - 1)]
+}
+
+/// The earlier failure's message while it's too soon to try again.
+fn cooling_down(who: &str, credential: u64) -> Option<String> {
+    let failures = failures();
+    let failure = failures.get(who)?;
+    if failure.credential != credential {
+        return None;
+    }
+    (failure.at.elapsed().as_secs() < retry_after(failure.count, failure.mojang))
+        .then(|| failure.message.clone())
+}
+
+/// Returns how many failures in a row this is and how long until the next try.
+fn remember_failure(who: &str, credential: u64, error: &Error) -> (usize, u64) {
     let mut failures = failures();
-    let count = failures.get(who).map_or(0, |(_, n, _)| *n) + 1;
+    let mojang = mojang_refusal(error);
+    // A different token or a different kind of failure starts a new streak.
+    let count = failures
+        .get(who)
+        .filter(|f| f.credential == credential && f.mojang == mojang)
+        .map_or(0, |f| f.count)
+        + 1;
     failures.insert(
         who.to_owned(),
-        (std::time::Instant::now(), count, message.to_owned()),
+        Failure {
+            at: Instant::now(),
+            count,
+            message: error.to_string(),
+            credential,
+            mojang,
+        },
     );
+    (count, retry_after(count, mojang))
 }
 
 fn forget_failure(who: &str) {
@@ -1254,8 +1324,7 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
             &ms.access_token.reveal(),
             &account.uuid,
             &account.username,
-        )
-        .inspect_err(|e| log::warn!("Arctic sign-in for {} failed: {e}", account.username))?,
+        )?,
         #[cfg(any(feature = "offline-accounts", test))]
         AccountKind::Offline => {
             let key = usable_key(dirs, &account.uuid, &account.username, entry)?;
@@ -1294,7 +1363,7 @@ fn token_for_locked(dirs: &DataDirs, base: &str, account: &Account) -> Result<St
                     session
                 }
                 Err(e) => {
-                    log::warn!("Arctic sign-in for {} failed: {e}", account.username);
+                    // token_for logs the failure (once per streak).
                     // The name is held by a key this PC no longer has, but this PC saved the profile's
                     // recovery code: it takes its own name back, no one has to do anything.
                     let saved = creds
@@ -1614,6 +1683,8 @@ pub fn discord_restore_poll(
     Ok(true)
 }
 
+const MOJANG_REFUSED: &str = "Mojang refused the session";
+
 fn sign_in_microsoft(base: &str, access_token: &str, uuid: &str, name: &str) -> Result<Session> {
     #[derive(Deserialize)]
     struct Challenge {
@@ -1632,7 +1703,7 @@ fn sign_in_microsoft(base: &str, access_token: &str, uuid: &str, name: &str) -> 
         }))?;
     if !joined.status().is_success() {
         return Err(Error::Auth(format!(
-            "Mojang refused the session ({})",
+            "{MOJANG_REFUSED} ({})",
             joined.status().as_u16()
         )));
     }
@@ -1988,14 +2059,47 @@ mod tests {
     #[test]
     fn a_refused_sign_in_is_not_asked_again_at_once() {
         let who = "https://example.invalid|test-account";
-        assert_eq!(cooling_down(who), None);
-        remember_failure(who, "this name is used by another Arctic player");
+        assert_eq!(cooling_down(who, 0), None);
+        let refused = Error::Auth("this name is used by another Arctic player".into());
+        assert_eq!(remember_failure(who, 0, &refused), (1, 15));
         assert_eq!(
-            cooling_down(who).as_deref(),
-            Some("this name is used by another Arctic player")
+            cooling_down(who, 0).as_deref(),
+            Some("authentication failed: this name is used by another Arctic player")
         );
         forget_failure(who);
-        assert_eq!(cooling_down(who), None);
+        assert_eq!(cooling_down(who, 0), None);
+    }
+
+    #[test]
+    fn a_mojang_refusal_backs_off_to_half_an_hour_until_the_token_changes() {
+        // Player logs showed "Mojang refused the session (403)" every ~90 s for a whole session: the
+        // friends refresh asked again as soon as the 60 s cool-down ran out.
+        let who = "https://example.invalid|mojang-403";
+        let refused = Error::Auth(format!("{MOJANG_REFUSED} (403)"));
+        let waits: Vec<u64> = (0..6)
+            .map(|_| remember_failure(who, 7, &refused).1)
+            .collect();
+        assert_eq!(waits, [60, 300, 900, 1800, 1800, 1800]);
+        assert!(
+            cooling_down(who, 7)
+                .unwrap()
+                .contains("Mojang refused the session")
+        );
+        // A new Microsoft token (a refresh, signing in again) is tried at once and starts a new streak.
+        assert_eq!(cooling_down(who, 9), None);
+        assert_eq!(remember_failure(who, 9, &refused), (1, 60));
+        // Other failures keep the short steps.
+        assert_eq!(
+            remember_failure(who, 9, &Error::Other("timed out".into())),
+            (1, 15)
+        );
+        forget_failure(who);
+    }
+
+    #[test]
+    fn the_credential_fingerprint_follows_the_microsoft_token() {
+        let offline = crate::auth::offline::create("Alex").unwrap();
+        assert_eq!(credential_fingerprint(&offline), 0);
     }
 
     #[test]

@@ -2577,6 +2577,10 @@ fn diagnose_rules(
     if let Some(mismatch) = launchwrapper_java_mismatch(tail_of(text, MAX_TEXT)) {
         return Some(mismatch);
     }
+    if let Some((diagnosis, error)) = crate::crash_suspect::diagnose_foreign_render_pass(text, mods)
+    {
+        return Some((diagnosis, head_of(error, 2048).to_owned()));
+    }
     if let Some((diagnosis, error)) = crate::crash_suspect::diagnose_threading(text, mods_dir, mods)
     {
         return Some((diagnosis, head_of(error, 2048).to_owned()));

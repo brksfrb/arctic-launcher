@@ -53,6 +53,14 @@ abstract class ReplayFrameMixin {
 	}
 
 	//#if MC >= 26.1
+	// 26.1+ also draws frames outside runTick: the singleplayer world load loop, disconnect and
+	// setScreenAndShow call renderFrame directly. Without a heartbeat there, the freeze watchdog called
+	// every slow world load a freeze although the loading screen kept drawing.
+	@Inject(method = "renderFrame", at = @At("HEAD"))
+	private void arctic$frameHeartbeat(boolean advanceGameTime, CallbackInfo ci) {
+		com.arcticlauncher.client.CrashDiagnostics.frame();
+	}
+
 	@Inject(method = "runTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/Minecraft;renderFrame(Z)V", shift = At.Shift.AFTER))
 	private void arctic$replayFrameDone(boolean advanceGameTime, CallbackInfo ci) {
 		Replays.afterFrame();

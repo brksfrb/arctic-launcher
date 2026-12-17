@@ -71,6 +71,10 @@ public final class ArcticClient {
 			public void accept(String line) {
 				p.log(true, line);
 			}
+		}, new java.util.function.Consumer<String>() {
+			public void accept(String line) {
+				p.log(false, line);
+			}
 		});
 		com.arcticlauncher.client.config.RunningLock.hold(p.configDir());
 		Session session = Session.read(p.configDir());
