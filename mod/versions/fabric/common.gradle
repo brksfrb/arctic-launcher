@@ -535,6 +535,8 @@ if (atLeast('1.18')) {
 		testImplementation 'org.ow2.asm:asm:9.9'
 		testImplementation 'org.ow2.asm:asm-tree:9.9'
 		testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+		// The real Fabric Command API validators (CommandsMixin.validateArgumentType), called by the ban command test.
+		if (atLeast('26.4')) testImplementation('net.fabricmc.fabric-api:fabric-command-api-v2:4.0.5+ba26b90c72') { transitive = false }
 	}
 	tasks.named('test') {
 		useJUnitPlatform()
