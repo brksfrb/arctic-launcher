@@ -77,13 +77,14 @@ The Flatpak (`packaging/flatpak/build.sh`) also redistributes, as separate progr
 and libraries next to the launcher:
 
 - Flite text-to-speech libraries (`libflite*`, used by Minecraft's narrator), CMU
-  BSD-style license; text installed at `share/licenses/flite/copyright`.
+  BSD-style license; text installed at `share/licenses/flite/COPYING`.
   https://github.com/festvox/flite
 - `xrandr` (x11-xserver-utils), MIT/X11 license; text installed at
   `share/licenses/xrandr/copyright`. https://gitlab.freedesktop.org/xorg/app/xrandr
 
-Their source code is available from Debian: https://sources.debian.org/ (packages
-`flite` and `x11-xserver-utils`) and from the upstream links above.
+Flite is built from the upstream v2.2 source release (baseline x86-64). The source of the
+other programs is available from Debian: https://sources.debian.org/ (package
+`x11-xserver-utils`) and from the upstream links above.
 
 ## 6. Android build: OpenJDK and Mesa, with source offer
 

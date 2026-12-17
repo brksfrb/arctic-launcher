@@ -29,12 +29,34 @@ install -Dm644 "$input/icon.png" "$build/files/share/icons/hicolor/256x256/apps/
 install -Dm644 "$here/$app.desktop" "$build/files/share/applications/$app.desktop"
 install -Dm644 "$here/../../LICENSE" "$build/files/share/licenses/$app/LICENSE"
 install -Dm644 "$here/../../THIRD_PARTY_NOTICES" "$build/files/share/licenses/$app/THIRD_PARTY_NOTICES"
-# Minecraft's narrator loads Flite dynamically; it is not in the base runtime.
+# Minecraft's narrator loads Flite dynamically; it is not in the base runtime. The distro libflite
+# is built with AVX and raises SIGILL on CPUs without it (Celeron, Pentium Silver), so build the
+# pinned upstream release for baseline x86-64 instead of copying the host libraries.
+flite_version=2.2
+flite_sha256=ab1555fe5adc3f99f1d4a1a0eb1596d329fd6d74f1464a0097c81f53c0cf9e5c
+flite_work="$output/flite-work"
+mkdir -p "$flite_work/src"
+curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o "$flite_work/flite.tar.gz" \
+  "https://github.com/festvox/flite/archive/refs/tags/v$flite_version.tar.gz"
+echo "$flite_sha256  $flite_work/flite.tar.gz" | sha256sum -c -
+tar -xzf "$flite_work/flite.tar.gz" -C "$flite_work/src" --strip-components=1
+(
+  # Ignore any CFLAGS/CPPFLAGS/LDFLAGS/-march from the environment so nothing can add AVX.
+  unset CFLAGS CPPFLAGS CXXFLAGS LDFLAGS CC CXX
+  cd "$flite_work/src"
+  baseline='-O2 -fPIC -march=x86-64 -mtune=generic -mno-avx -mno-avx2'
+  CFLAGS="$baseline" ./configure --enable-shared --with-audio=none >/dev/null
+  # Serial build: the top-level makefile races on generated sources with -j.
+  make >/dev/null
+)
 mkdir -p "$build/files/lib"
-cp -a /usr/lib/x86_64-linux-gnu/libflite*.so* "$build/files/lib/"
-ln -s libflite.so.1 "$build/files/lib/libflite.so"
-ln -s libflite_cmu_us_kal.so.1 "$build/files/lib/libflite_cmu_us_kal.so"
-install -Dm644 /usr/share/doc/libflite1/copyright "$build/files/share/licenses/flite/copyright"
+cp -a "$flite_work"/src/build/*/lib/libflite*.so "$flite_work"/src/build/*/lib/libflite*.so.* "$build/files/lib/"
+install -Dm644 "$flite_work/src/COPYING" "$build/files/share/licenses/flite/COPYING"
+rm -rf -- "$flite_work"
+test -e "$build/files/lib/libflite.so.1" -a -e "$build/files/lib/libflite_cmu_us_kal.so.1"
+# Fail the package build if anything bundled needs AVX.
+bash "$here/check-no-avx-selftest.sh"
+bash "$here/check-no-avx.sh" "$build/files/lib"
 # Legacy Fabric's LWJGL 2 checks for the xrandr executable before enabling its
 # display backend. The base runtime has the library but does not ship this tool.
 install -Dm755 /usr/bin/xrandr "$build/files/bin/xrandr"
