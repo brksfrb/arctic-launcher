@@ -231,37 +231,34 @@ pub(super) fn install_plan(
 enum Occupant {
     /// Nothing, or this project's own indexed copy: installed as always.
     Ours,
-    /// The very file Modrinth serves (same SHA-1), untracked or indexed under
-    /// another project: taken over as it is, nothing downloaded.
+    /// Ours under another project, and the very file Modrinth serves (same
+    /// SHA-1): moved over to this project as it is, nothing downloaded.
     SameFile,
-    /// Some other jar with that name: downloaded, then taken over only when
-    /// the download is the same mod (same mod id).
+    /// Ours under another project, another file: downloaded, then moved over
+    /// only when the download is the same mod (same mod id).
     Unknown,
 }
 
+/// `None`: the name is taken by a jar that isn't ours (dropped in by the
+/// player, installed through the instance's own mod list, or a leftover), or
+/// only by a switched-off copy. Such a jar is left exactly as it is: owning it
+/// would let a version switch or turning Performance off delete it. A jar of
+/// that name is usually the mod itself, so the loader still finds it.
 fn occupant(
     mods_dir: &Path,
     entry: &mods::InstalledMod,
     sha1: Option<&str>,
     current: &ModIndex,
-    players: &[String],
 ) -> Option<Occupant> {
-    if !mods::files::exists(mods_dir, &entry.file_name)
-        || current
-            .by_file(&entry.file_name)
-            .is_some_and(|m| m.project_id == entry.project_id)
-    {
+    if !mods::files::exists(mods_dir, &entry.file_name) {
+        return Some(Occupant::Ours);
+    }
+    let owner = current.by_file(&entry.file_name)?;
+    if owner.project_id == entry.project_id {
         return Some(Occupant::Ours);
     }
     let on_disk = mods_dir.join(&entry.file_name);
-    // A switched-off copy that isn't ours, or a jar the player installed through the
-    // instance's own mod list: the player's, left alone (taking it over would let a
-    // version switch or turning Performance off remove it).
-    if !on_disk.is_file()
-        || players
-            .iter()
-            .any(|f| f.eq_ignore_ascii_case(&entry.file_name))
-    {
+    if !on_disk.is_file() {
         return None;
     }
     let same = sha1.is_some_and(|want| {
@@ -277,10 +274,11 @@ fn occupant(
 /// [`install_plan`] with the downloads and the title lookup given.
 ///
 /// A planned file name that is already taken does not stop the batch (crash
-/// #1074: an untracked Fzzy Config jar kept Fabric Language Kotlin out). The
-/// same file, or the same mod under that name, is taken into the index; a
-/// different mod under that name keeps its place and only that entry is left
-/// out, so the rest of the batch (and the dependency check after it) goes on.
+/// #1074: a leftover Fzzy Config jar kept Fabric Language Kotlin out). Only
+/// that entry is affected: a jar that isn't ours is left as it is and not
+/// downloaded again, one of ours under another project is moved over when it
+/// is the same file or the same mod, and anything else keeps its place. The
+/// rest of the batch (and the dependency check after it) goes on.
 pub(super) fn install_plan_with(
     plan: &[Planned],
     current: &ModIndex,
@@ -299,11 +297,6 @@ pub(super) fn install_plan_with(
         .tempdir_in(&mods_dir)
         .at(&mods_dir)?;
     let (entries, jobs) = mods::prepare(plan, &mods_dir)?;
-    // The instance's own mod list (`mods.json` next to the game folder).
-    let players = game_dir
-        .parent()
-        .map(|instance| mods::tracked_files(&mods::index_path(instance)))
-        .unwrap_or_default();
     let mut kept: Vec<(mods::InstalledMod, Occupant)> = Vec::new();
     let mut downloads = Vec::new();
     for (entry, mut job) in entries.into_iter().zip(jobs) {
@@ -324,24 +317,16 @@ pub(super) fn install_plan_with(
             }
             continue;
         }
-        let Some(occupant) = occupant(&mods_dir, &entry, job.sha1.as_deref(), current, &players)
-        else {
+        let Some(occupant) = occupant(&mods_dir, &entry, job.sha1.as_deref(), current) else {
             log::warn!(
-                "performance mods: {} is the player's own copy; {} left out",
-                entry.file_name,
-                entry.project_id
+                "performance mods: {} is already in the mods folder and isn't ours; left as it is",
+                entry.file_name
             );
             continue;
         };
         let fetch = match occupant {
             Occupant::Ours => !job.is_satisfied(),
-            Occupant::SameFile => {
-                log::info!(
-                    "performance mods: {} is already in the mods folder; taken over",
-                    entry.file_name
-                );
-                false
-            }
+            Occupant::SameFile => false,
             Occupant::Unknown => true,
         };
         if fetch {
@@ -351,7 +336,7 @@ pub(super) fn install_plan_with(
         kept.push((entry, occupant));
     }
     download(downloads)?;
-    // A jar of another name than ours is replaced only by the same mod.
+    // One of ours under another project is replaced only by the same mod.
     kept.retain(|(entry, occupant)| {
         if *occupant != Occupant::Unknown {
             return true;
@@ -359,14 +344,9 @@ pub(super) fn install_plan_with(
         let staged = staging.path().join(&entry.file_name);
         let theirs = detect::mod_identity(&mods_dir.join(&entry.file_name)).map(|(id, _)| id);
         let same = theirs.is_some() && theirs == detect::mod_identity(&staged).map(|(id, _)| id);
-        if same {
-            log::info!(
-                "performance mods: {} is another build of the same mod; replaced and taken over",
-                entry.file_name
-            );
-        } else {
+        if !same {
             log::warn!(
-                "performance mods: mod file already in use by another mod: {}; {} left out",
+                "performance mods: {} is another of our mods' file; {} left out",
                 entry.file_name,
                 entry.project_id
             );
@@ -376,6 +356,19 @@ pub(super) fn install_plan_with(
     });
     if kept.is_empty() {
         return Ok(Vec::new());
+    }
+    // A file moved over to another project no longer counts as its old
+    // project's: recording that project's new build must not delete it.
+    let mut base = current.clone();
+    for (entry, occupant) in &kept {
+        if *occupant != Occupant::Ours {
+            log::info!(
+                "performance mods: {} now counts as {}'s",
+                entry.file_name,
+                entry.project_id
+            );
+            base = base.without_file(&entry.file_name);
+        }
     }
     let entries = project_info(kept.into_iter().map(|(entry, _)| entry).collect());
     validate(staging.path())?;
@@ -389,7 +382,7 @@ pub(super) fn install_plan_with(
                 fs::rename(&from, &to).at(&to)?;
             }
         }
-        mods::record(current, &entries, &mods_dir)?.save(&index_path(game_dir))
+        mods::record(&base, &entries, &mods_dir)?.save(&index_path(game_dir))
     })();
     clear_pending(game_dir)?;
     result?;
@@ -691,6 +684,25 @@ mod taken_names {
         ModIndex::load(&index_path(game)).unwrap()
     }
 
+    fn ours(project: &str, file: &str) -> mods::InstalledMod {
+        mods::InstalledMod {
+            project_id: project.into(),
+            version_id: "v".into(),
+            title: project.into(),
+            version_number: "1".into(),
+            file_name: file.into(),
+            icon_url: None,
+            dependency: true,
+        }
+    }
+
+    fn fzzy_and_kotlin(shelf: &Shelf) -> [Planned; 2] {
+        [
+            shelf.planned("fzzy-263", true),
+            shelf.planned("flk-263", true),
+        ]
+    }
+
     fn no_staging_left(game: &Path) {
         let left: Vec<_> = fs::read_dir(game.join("mods"))
             .unwrap()
@@ -701,133 +713,160 @@ mod taken_names {
         assert!(!game.join(".arctic/performance-pending.json").exists());
     }
 
+    /// The reported case: Fzzy Config's jar is there but not in the index. It is left as it is
+    /// (it may be the player's) and Kotlin, which it needs, still installs.
     #[test]
-    fn an_untracked_copy_of_the_same_jar_is_taken_over_and_the_rest_installed() {
+    fn a_jar_that_isnt_ours_is_left_as_it_is_and_the_rest_installs() {
+        let shelf = shelf();
+        let same = shelf.releases[0].bytes.clone();
+        let other_mod = jar("something_else", "1", json!({}));
+        let other_build = jar("fzzy_config", "0.7.6", json!({}));
+        for theirs in [same, other_mod, other_build] {
+            let (_dir, game) = game();
+            let mods = game.join("mods");
+            fs::write(mods.join(FZZY), &theirs).unwrap();
+            let installed = shelf
+                .install(&fzzy_and_kotlin(&shelf), &ModIndex::default(), &game)
+                .unwrap();
+            assert_eq!(installed.len(), 1);
+            assert_eq!(installed[0].file_name, KOTLIN);
+            assert_eq!(fs::read(mods.join(FZZY)).unwrap(), theirs, "untouched");
+            let index = index(&game);
+            assert!(index.by_file(FZZY).is_none(), "not taken over");
+            assert_eq!(index.by_file(KOTLIN).unwrap().project_id, "flk");
+            assert!(mods.join(KOTLIN).is_file());
+            no_staging_left(&game);
+        }
+        assert_eq!(
+            shelf.fetched(),
+            [KOTLIN, KOTLIN, KOTLIN],
+            "Fzzy is never fetched"
+        );
+    }
+
+    #[test]
+    fn our_same_jar_under_another_project_is_moved_over_without_a_download() {
         let (_dir, game) = game();
         let shelf = shelf();
         let mods = game.join("mods");
         let bytes = shelf.releases[0].bytes.clone();
         fs::write(mods.join(FZZY), &bytes).unwrap();
-        let plan = [
-            shelf.planned("fzzy-263", true),
-            shelf.planned("flk-263", true),
-        ];
-        let installed = shelf.install(&plan, &ModIndex::default(), &game).unwrap();
-        assert_eq!(installed.len(), 2);
-        assert_eq!(
-            shelf.fetched(),
-            [KOTLIN],
-            "the jar that is there isn't fetched"
-        );
+        let current = ModIndex::default().with(ours("old-fzzy", FZZY));
+        current.save(&index_path(&game)).unwrap();
+        shelf
+            .install(&fzzy_and_kotlin(&shelf), &current, &game)
+            .unwrap();
+        assert_eq!(shelf.fetched(), [KOTLIN]);
         assert_eq!(fs::read(mods.join(FZZY)).unwrap(), bytes);
-        assert!(mods.join(KOTLIN).is_file());
-        let index = index(&game);
-        assert_eq!(index.by_file(FZZY).unwrap().project_id, "fzzy");
-        assert!(index.by_file(FZZY).unwrap().dependency);
-        assert_eq!(index.by_file(KOTLIN).unwrap().project_id, "flk");
-        no_staging_left(&game);
-    }
-
-    #[test]
-    fn the_same_mod_tracked_under_another_project_is_replaced_and_taken_over() {
-        let (_dir, game) = game();
-        let shelf = shelf();
-        let mods = game.join("mods");
-        // Another build of Fzzy Config with the same name, from another project id.
-        let old = jar("fzzy_config", "0.7.6", json!({}));
-        fs::write(mods.join(FZZY), &old).unwrap();
-        let mut stale = ModIndex::default();
-        stale.mods.push(mods::InstalledMod {
-            project_id: "old-fzzy".into(),
-            version_id: "v".into(),
-            title: "Fzzy".into(),
-            version_number: "0.7.6".into(),
-            file_name: FZZY.into(),
-            icon_url: None,
-            dependency: true,
-        });
-        stale.save(&index_path(&game)).unwrap();
-        let plan = [
-            shelf.planned("fzzy-263", true),
-            shelf.planned("flk-263", true),
-        ];
-        shelf.install(&plan, &stale, &game).unwrap();
-        assert_eq!(shelf.fetched(), [FZZY, KOTLIN]);
-        assert_eq!(
-            fs::read(mods.join(FZZY)).unwrap(),
-            shelf.releases[0].bytes,
-            "the new build replaced the old one"
-        );
         let index = index(&game);
         assert_eq!(index.mods.len(), 2);
         assert_eq!(index.by_file(FZZY).unwrap().project_id, "fzzy");
         assert!(index.by_project("old-fzzy").is_none());
-        assert!(mods.join(KOTLIN).is_file());
         no_staging_left(&game);
     }
 
     #[test]
-    fn another_mod_under_the_name_is_left_alone_and_the_rest_still_installs() {
+    fn our_other_build_of_the_same_mod_under_another_project_is_replaced() {
+        let (_dir, game) = game();
+        let shelf = shelf();
+        let mods = game.join("mods");
+        fs::write(mods.join(FZZY), jar("fzzy_config", "0.7.6", json!({}))).unwrap();
+        let current = ModIndex::default().with(ours("old-fzzy", FZZY));
+        current.save(&index_path(&game)).unwrap();
+        shelf
+            .install(&fzzy_and_kotlin(&shelf), &current, &game)
+            .unwrap();
+        assert_eq!(shelf.fetched(), [FZZY, KOTLIN]);
+        assert_eq!(fs::read(mods.join(FZZY)).unwrap(), shelf.releases[0].bytes);
+        let index = index(&game);
+        assert_eq!(index.mods.len(), 2);
+        assert_eq!(index.by_file(FZZY).unwrap().project_id, "fzzy");
+        assert!(index.by_project("old-fzzy").is_none());
+        no_staging_left(&game);
+    }
+
+    #[test]
+    fn another_of_our_mods_under_the_name_keeps_it_and_the_rest_still_installs() {
         let (_dir, game) = game();
         let shelf = shelf();
         let mods = game.join("mods");
         let theirs = jar("something_else", "1", json!({}));
         fs::write(mods.join(FZZY), &theirs).unwrap();
-        let plan = [
-            shelf.planned("fzzy-263", true),
-            shelf.planned("flk-263", true),
-        ];
-        let installed = shelf.install(&plan, &ModIndex::default(), &game).unwrap();
+        let current = ModIndex::default().with(ours("else", FZZY));
+        current.save(&index_path(&game)).unwrap();
+        let installed = shelf
+            .install(&fzzy_and_kotlin(&shelf), &current, &game)
+            .unwrap();
         assert_eq!(installed.len(), 1);
         assert_eq!(installed[0].file_name, KOTLIN);
         assert_eq!(fs::read(mods.join(FZZY)).unwrap(), theirs, "not replaced");
         let index = index(&game);
-        assert!(index.by_file(FZZY).is_none());
+        assert_eq!(index.by_file(FZZY).unwrap().project_id, "else");
         assert_eq!(index.by_file(KOTLIN).unwrap().project_id, "flk");
         no_staging_left(&game);
 
-        // Nothing left to install: no error, nothing recorded.
+        // Nothing left to install: no error, nothing changed.
         let only = [shelf.planned("fzzy-263", true)];
         assert!(shelf.install(&only, &index, &game).unwrap().is_empty());
         assert_eq!(fs::read(mods.join(FZZY)).unwrap(), theirs);
         no_staging_left(&game);
     }
 
+    /// The project that had the name before gets a build with another name in the same batch:
+    /// recording it must not delete the file just moved over.
     #[test]
-    fn the_players_own_copies_are_not_taken_over() {
-        let (dir, game) = game();
-        let shelf = shelf();
+    fn a_moved_file_survives_its_old_projects_update() {
+        let (_dir, game) = game();
+        let shelf = shelf().add(
+            "old-fzzy",
+            "old-fzzy-2",
+            "26.3",
+            "old-fzzy-2.jar",
+            &[],
+            jar("old_fzzy", "2", json!({})),
+        );
         let mods = game.join("mods");
-        let bytes = shelf.releases[0].bytes.clone();
-        // Installed through the instance's own mod list.
-        fs::write(mods.join(FZZY), &bytes).unwrap();
-        let mut players = ModIndex::default();
-        players.mods.push(mods::InstalledMod {
-            project_id: "fzzy".into(),
-            version_id: "fzzy-263".into(),
-            title: "Fzzy Config".into(),
-            version_number: "0.7.7".into(),
-            file_name: FZZY.into(),
-            icon_url: None,
-            dependency: false,
-        });
-        players.save(&mods::index_path(dir.path())).unwrap();
-        // And a switched-off jar with the name of another planned file.
-        fs::write(mods.join(format!("{KOTLIN}.disabled")), b"off").unwrap();
+        fs::write(mods.join(FZZY), &shelf.releases[0].bytes).unwrap();
+        let current = ModIndex::default().with(ours("old-fzzy", FZZY));
+        current.save(&index_path(&game)).unwrap();
         let plan = [
             shelf.planned("fzzy-263", true),
-            shelf.planned("flk-263", true),
+            shelf.planned("old-fzzy-2", true),
         ];
-        assert!(
-            shelf
-                .install(&plan, &ModIndex::default(), &game)
-                .unwrap()
-                .is_empty()
+        shelf.install(&plan, &current, &game).unwrap();
+        assert!(mods.join(FZZY).is_file());
+        assert!(mods.join("old-fzzy-2.jar").is_file());
+        let index = index(&game);
+        assert_eq!(index.mods.len(), 2);
+        assert_eq!(index.by_file(FZZY).unwrap().project_id, "fzzy");
+        assert_eq!(
+            index.by_project("old-fzzy").unwrap().file_name,
+            "old-fzzy-2.jar"
         );
-        assert!(shelf.fetched().is_empty());
-        assert_eq!(fs::read(mods.join(FZZY)).unwrap(), bytes);
+    }
+
+    #[test]
+    fn a_switched_off_copy_is_left_alone() {
+        let (_dir, game) = game();
+        let shelf = shelf();
+        let mods = game.join("mods");
+        fs::write(mods.join(format!("{KOTLIN}.disabled")), b"off").unwrap();
+        // Even when it was ours under another project.
+        let current = ModIndex::default().with(ours("old-kotlin", KOTLIN));
+        let installed = shelf
+            .install(&fzzy_and_kotlin(&shelf), &current, &game)
+            .unwrap();
+        assert_eq!(installed.len(), 1);
+        assert_eq!(installed[0].file_name, FZZY);
         assert!(!mods.join(KOTLIN).exists());
-        assert!(index(&game).mods.is_empty());
+        assert_eq!(
+            fs::read(mods.join(format!("{KOTLIN}.disabled"))).unwrap(),
+            b"off"
+        );
+        assert_eq!(
+            index(&game).by_file(KOTLIN).unwrap().project_id,
+            "old-kotlin"
+        );
         no_staging_left(&game);
     }
 

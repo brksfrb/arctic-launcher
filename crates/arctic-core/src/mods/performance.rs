@@ -2469,8 +2469,8 @@ mod tests {
 
         /// The reported case, and what the next start does for an instance it already broke:
         /// the 26.2 set moves to 26.3 while Fzzy Config's 26.3 jar is already in the folder,
-        /// untracked. It is taken over and Fabric Language Kotlin, which it now needs, is
-        /// installed with it.
+        /// untracked. It is left as it is and Fabric Language Kotlin, which it now needs, is
+        /// installed with the rest of the set.
         #[test]
         fn moving_to_26_3_over_a_left_fzzy_config_jar_installs_kotlin() {
             let dir = tempfile::tempdir().unwrap();
@@ -2500,8 +2500,8 @@ mod tests {
             assert_eq!(on_disk(game), [KOTLIN, FZZY, "rootmod-2.0+26.3.jar"]);
             assert_eq!(shelf.fetched(), ["rootmod-2.0+26.3.jar", KOTLIN]);
             let index = ModIndex::load(&index_path(game)).unwrap();
-            assert_eq!(index.mods.len(), 3);
-            assert!(index.by_file(FZZY).unwrap().dependency);
+            assert_eq!(index.mods.len(), 2);
+            assert!(index.by_file(FZZY).is_none(), "not ours, not taken over");
             assert!(index.by_project("flk").unwrap().dependency);
             // The loader would find everything it needs.
             assert!(
