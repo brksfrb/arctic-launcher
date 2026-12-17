@@ -669,7 +669,7 @@ pub(crate) fn diagnose_foreign_render_pass<'a>(
         None => format!("{polarium} clashed with {FOREIGN_PASS_UNKNOWN}'s rendering"),
     };
     let detail = format!(
-        "{polarium} drew models inside a render pass that {who} set up for its own drawing{pass}, which the game refuses, and the frame failed. This is a {polarium} bug; a fixed {polarium} comes with a launcher update. Until then, turn off Performance for this instance, or remove {who} from it."
+        "{polarium} drew models inside a render pass that {who} set up for its own drawing{pass}, which the game refuses, and the frame failed. This is a {polarium} bug. To play, turn off Performance for this instance, or remove {who} from it."
     );
     Some((Diagnosis::new(title, detail, mods), error.trim()))
 }

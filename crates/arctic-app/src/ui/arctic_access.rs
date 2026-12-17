@@ -201,12 +201,20 @@ impl ArcticApp {
                 });
             }
             Access::Failed => {
-                return ui
+                let retry = ui
                     .horizontal_wrapped(|ui| {
                         ui.label(RichText::new(message).color(p.error));
                         widgets::button(ui, p, None, t!("common.retry"), false).clicked()
                     })
                     .inner;
+                // The player asked: the background sign-in cool-down must not answer for the server.
+                if retry && let Some(account) = self.accounts.active() {
+                    arctic_core::cosmetics::retry_sign_in_now(
+                        &arctic_core::cosmetics::base_url(),
+                        account,
+                    );
+                }
+                return retry;
             }
             Access::Ready => {}
         }

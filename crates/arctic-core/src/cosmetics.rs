@@ -1105,7 +1105,31 @@ pub fn with_session<T>(
 }
 
 /// A session token for `account`, reusing a stored one while it's valid.
+///
+/// For background asks (friends and presence refresh, pages polling): after a failure it answers with
+/// that failure until the cool-down runs out, without asking the server.
 pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<String> {
+    token_for_with(dirs, base, account, true)
+}
+
+/// [`token_for`] for a game launch: it ignores the background cool-down. The session file is written once
+/// per launch, so skipping the sign-in here would leave that whole session without cosmetics or friends.
+pub fn token_for_launch(dirs: &DataDirs, base: &str, account: &Account) -> Result<String> {
+    token_for_with(dirs, base, account, false)
+}
+
+/// The player asked to try again (a Retry button): forget `account`'s remembered sign-in failure so the
+/// next [`token_for`] asks the server at once.
+pub fn retry_sign_in_now(base: &str, account: &Account) {
+    forget_failure(&format!("{base}|{}", session_id(account)));
+}
+
+fn token_for_with(
+    dirs: &DataDirs,
+    base: &str,
+    account: &Account,
+    respect_cool_down: bool,
+) -> Result<String> {
     if !account.on_arctic() {
         return Err(Error::Other(GUEST.into()));
     }
@@ -1121,7 +1145,7 @@ pub fn token_for(dirs: &DataDirs, base: &str, account: &Account) -> Result<Strin
     }
     let who = format!("{base}|{}", session_id(account));
     let credential = credential_fingerprint(account);
-    if let Some(message) = cooling_down(&who, credential) {
+    if respect_cool_down && let Some(message) = cooling_down(&who, credential) {
         return Err(Error::Other(message));
     }
     #[cfg(any(feature = "offline-accounts", test))]
@@ -1185,8 +1209,9 @@ pub const GUEST: &str =
 /// four seconds only fills the log and loads the server.
 const RETRY_AFTER_SECS: [u64; 4] = [15, 30, 60, 60];
 
-/// The same for Mojang refusing to vouch for the Microsoft session (a 403: multiplayer turned off for the
-/// account, a ban, or a token Mojang no longer takes). Trying again a minute later changes nothing, so it
+/// The same for Mojang refusing to vouch for the Microsoft session (a 401/403: multiplayer turned off for
+/// the account, a ban, or a token Mojang no longer takes). Only those: a 429 or a 5xx from Mojang is
+/// passing trouble and keeps the short steps. Trying again a minute later changes nothing, so it
 /// backs off to half an hour; a new Microsoft token (signing in again, a refresh) is tried at once.
 const MOJANG_RETRY_AFTER_SECS: [u64; 4] = [60, 300, 900, 1800];
 
@@ -1209,9 +1234,14 @@ fn failures() -> std::sync::MutexGuard<'static, Failures> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Mojang itself refused the Microsoft session (see [`sign_in_microsoft`]).
+/// Mojang itself refused the Microsoft session (a 401 or 403 from [`sign_in_microsoft`]); rate limits and
+/// server errors are not refusals.
 fn mojang_refusal(error: &Error) -> bool {
-    matches!(error, Error::Auth(text) if text.starts_with(MOJANG_REFUSED))
+    let Error::Auth(text) = error else {
+        return false;
+    };
+    text.strip_prefix(MOJANG_REFUSED)
+        .is_some_and(|rest| matches!(rest.trim(), "(401)" | "(403)"))
 }
 
 /// Stands for the Microsoft access token (0 for other accounts): a refused session is retried at once
@@ -2100,6 +2130,82 @@ mod tests {
     fn the_credential_fingerprint_follows_the_microsoft_token() {
         let offline = crate::auth::offline::create("Alex").unwrap();
         assert_eq!(credential_fingerprint(&offline), 0);
+        let microsoft = |token: &str| Account {
+            id: "local".into(),
+            username: "Steve".into(),
+            uuid: "00000000000000000000000000000001".into(),
+            kind: AccountKind::Microsoft(crate::auth::MicrosoftSession {
+                refresh_token: crate::secret::Secret::new("refresh"),
+                access_token: crate::secret::Secret::new(token),
+                expires_at: 0,
+                xuid: None,
+            }),
+            arctic: None,
+            guest: false,
+            created_by_arctic: false,
+        };
+        let first = credential_fingerprint(&microsoft("token-one"));
+        let second = credential_fingerprint(&microsoft("token-two"));
+        assert_ne!(first, 0);
+        assert_ne!(second, 0);
+        assert_ne!(first, second);
+        // The same token gives the same fingerprint, so its cool-down still applies.
+        assert_eq!(credential_fingerprint(&microsoft("token-one")), first);
+    }
+
+    #[test]
+    fn only_a_mojang_401_or_403_gets_the_long_backoff() {
+        let who = "https://example.invalid|mojang-status";
+        for status in [401, 403] {
+            let refused = Error::Auth(format!("{MOJANG_REFUSED} ({status})"));
+            assert!(mojang_refusal(&refused), "{status}");
+            assert_eq!(remember_failure(who, 3, &refused), (1, 60), "{status}");
+            assert_eq!(remember_failure(who, 3, &refused), (2, 300), "{status}");
+            forget_failure(who);
+        }
+        for status in [429, 500, 502, 503] {
+            let busy = Error::Auth(format!("{MOJANG_REFUSED} ({status})"));
+            assert!(!mojang_refusal(&busy), "{status}");
+            let waits: Vec<u64> = (0..5).map(|_| remember_failure(who, 3, &busy).1).collect();
+            assert_eq!(
+                waits,
+                RETRY_AFTER_SECS
+                    .iter()
+                    .copied()
+                    .chain([60])
+                    .collect::<Vec<_>>(),
+                "{status}"
+            );
+            forget_failure(who);
+        }
+    }
+
+    #[test]
+    fn a_launch_signs_in_during_a_cool_down() {
+        // Nothing listens on port 9: a real sign-in fails with a network error, the cool-down answers
+        // with the remembered failure without asking.
+        let base = "http://127.0.0.1:9";
+        let (_dir, dirs) = key_dirs();
+        let account = crate::auth::offline::create("Coolingdown").unwrap();
+        let who = format!("{base}|{}", session_id(&account));
+        let remembered = Error::Auth(format!("{MOJANG_REFUSED} (403)"));
+        remember_failure(&who, credential_fingerprint(&account), &remembered);
+
+        let background = token_for(&dirs, base, &account).unwrap_err().to_string();
+        assert!(background.contains(MOJANG_REFUSED), "{background}");
+        let launch = token_for_launch(&dirs, base, &account)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            !launch.contains(MOJANG_REFUSED),
+            "the launch was held back: {launch}"
+        );
+
+        // A Retry from the player clears the cool-down for the background asks too.
+        remember_failure(&who, credential_fingerprint(&account), &remembered);
+        retry_sign_in_now(base, &account);
+        assert_eq!(cooling_down(&who, credential_fingerprint(&account)), None);
+        forget_failure(&who);
     }
 
     #[test]
