@@ -506,6 +506,19 @@ const RULES: &[Rule] = &[
             if !(c[0].starts_with("VK_ERROR") || text.contains("vulkanmod")) {
                 return Diagnosis::none();
             }
+            // 26.x renders through Vulkan itself: a Vulkan error without VulkanMod (its mod id and
+            // package are "vulkanmod") is the driver under the game's own renderer (crash #1034:
+            // VK_ERROR_DEVICE_LOST, no VulkanMod installed).
+            if !text.contains("vulkanmod") {
+                return Diagnosis::new(
+                    "The graphics driver failed",
+                    format!(
+                        "The graphics driver stopped working under the game's Vulkan renderer ({}). Update your graphics driver; if it keeps happening, close other programs using the graphics card and lower the video settings.",
+                        &c[0]
+                    ),
+                    Vec::new(),
+                );
+            }
             // A window it can't draw to: usually the wrong one of two graphics cards.
             let card = Regex::new(r"Backend API: Vulkan [\d.]+, (\w+)")
                 .ok()
@@ -7874,11 +7887,19 @@ USERNAME=someone
         // #03, #09-16, #04: VulkanMod and its driver.
         assert_eq!(
             title(
-                "java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED"
+                "java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED\n\tat net.vulkanmod.vulkan.Vulkan.init(Vulkan.java:1)"
             ),
             "VulkanMod crashed"
         );
-        let d = diagnose("java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED\n\tBackend API: Vulkan 1.4.354, AMD").unwrap();
+        // #1034: the game's own Vulkan renderer (26.x) without VulkanMod is the driver, not VulkanMod.
+        let own = "Caused by: com.mojang.renderpearl.api.device.GpuDeviceLossException: VK_ERROR_DEVICE_LOST: Failed to wait for semaphore\n\tat knot//com.mojang.renderpearl.backend.vulkan.VulkanUtils.crashIfFailure(VulkanUtils.java:37)";
+        let d = diagnose(own).unwrap();
+        assert_eq!(d.title, "The graphics driver failed");
+        assert!(
+            d.detail.contains("VK_ERROR_DEVICE_LOST") && d.mods.is_empty(),
+            "{d:?}"
+        );
+        let d = diagnose("java.lang.RuntimeException: Failed to create swap chain: VK_ERROR_INITIALIZATION_FAILED\n\tBackend API: Vulkan 1.4.354, AMD\n\tat net.vulkanmod.vulkan.Vulkan.init(Vulkan.java:1)").unwrap();
         assert!(
             d.detail.contains("used the AMD graphics card"),
             "{}",
