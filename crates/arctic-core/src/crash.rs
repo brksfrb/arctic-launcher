@@ -3068,6 +3068,65 @@ fn iris_shader_loading_frame(snapshot: &str) -> Option<&str> {
     })
 }
 
+pub(crate) const POLARIUM_EXTRACT_HANG_TITLE: &str =
+    "Polarium's parallel entity rendering stopped the game (Arctic bug)";
+const POLARIUM_EXTRACT_HANG_DETAIL: &str = "Polarium, Arctic's entity rendering mod, makes entity render states on helper threads and waits for them every frame. One helper never finished, most likely stuck in another mod's code that only works on the render thread, so the game waited forever. This is an Arctic bug, not a memory or world problem. An Arctic update makes Polarium stop waiting after a few seconds and keep such entities on the render thread. Until then, adding -Dpolarium.parallelExtract=false to this instance's Java arguments avoids it.";
+
+/// The render thread parked in Polarium's `Workers.join` from `ParallelExtract`: it is waiting for
+/// a helper thread that never finishes (crash 1061). The client thread's stack is Polarium's
+/// wait, and a JVM-wide stall or a logged resource error in the same run is not the cause.
+fn polarium_extract_hang(snapshot: &str, text: &str, summary: &str) -> Option<(Diagnosis, String)> {
+    let hot = |name: &str| {
+        freeze_hot_frames(snapshot)
+            .find(|(percent, frame, _)| *percent >= 50 && frame.contains(name))
+    };
+    let (_, _, join) = hot("com.arcticlauncher.polarium.Workers.join(")?;
+    hot("com.arcticlauncher.polarium.ParallelExtract.")?;
+    let mut matched = format!("{summary}\n{join}");
+    let mut mods = vec!["polarium".to_owned()];
+    if let Some(stuck) = stuck_polarium_worker(snapshot).or_else(|| stuck_polarium_worker(text)) {
+        matched.push_str(&format!("\nPolarium Worker stuck in {stuck}"));
+        // A mixin handler names its mod: handler$abc000$modid$method.
+        let handler = Regex::new(r"\$[a-z]{3}\d{3}\$([a-z0-9_\-]+)\$").unwrap();
+        if let Some(id) = handler.captures(stuck).map(|c| c[1].to_owned())
+            && id != "polarium"
+        {
+            mods.push(id);
+        }
+    }
+    Some((
+        Diagnosis::new(
+            POLARIUM_EXTRACT_HANG_TITLE,
+            POLARIUM_EXTRACT_HANG_DETAIL,
+            mods,
+        ),
+        matched,
+    ))
+}
+
+/// The first frame outside Java and Polarium of a busy `Polarium Worker` thread (one inside a
+/// batch, `Workers$Batch.drain`), from the freeze snapshot's thread list or a hang dump.
+fn stuck_polarium_worker(text: &str) -> Option<&str> {
+    text.match_indices("thread \"Polarium Worker\"")
+        .find_map(|(start, _)| {
+            let frames: Vec<&str> = text[start..]
+                .lines()
+                .skip(1)
+                .map_while(|line| line.trim_start().strip_prefix("at "))
+                .collect();
+            if !frames
+                .iter()
+                .any(|f| f.contains("polarium.Workers$Batch.drain("))
+            {
+                return None;
+            }
+            frames.into_iter().find(|frame| {
+                freeze_frame(frame)
+                    .is_some_and(|call| !call.starts_with("com.arcticlauncher.polarium."))
+            })
+        })
+}
+
 const JEI_RECIPE_LOADING_TITLE: &str = "JEI was still loading recipes";
 
 fn jei_recipe_loading_frame<'a>(text: &'a str, snapshot: &'a str) -> Option<&'a str> {
@@ -3473,6 +3532,10 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
         });
     }
     let snapshot = latest_freeze_snapshot(text);
+    // Before the JVM-stall check: a helper spinning forever can itself stall the JVM.
+    if let Some(diagnosis) = polarium_extract_hang(snapshot, text, summary) {
+        return Some(diagnosis);
+    }
     if let Some(frame) = jei_recipe_loading_frame(text, snapshot) {
         return Some((
             Diagnosis::new(
@@ -3985,7 +4048,9 @@ impl Report {
         } else if is_watchdog {
             diagnosis
                 .as_ref()
-                .filter(|(d, _)| d.title == SERVER_STALL_TITLE)
+                .filter(|(d, _)| {
+                    d.title == SERVER_STALL_TITLE || d.title == POLARIUM_EXTRACT_HANG_TITLE
+                })
                 .map(|(_, matched)| matched.as_str())
                 .or(java_error)
         } else if java_error.is_some_and(secondary_mod_failure)
@@ -5356,6 +5421,9 @@ mod tests {
     const HANG_487: &str = include_str!("../tests/fixtures/crash-487-iris-shader-hang.log");
     const HANG_489: &str = include_str!("../tests/fixtures/crash-489-gl-fence-hang.log");
     const HANG_516: &str = include_str!("../tests/fixtures/crash-516-jei-hang.log");
+    /// Crash 1061 (also 952, 1046): the render thread parked in Polarium's Workers.join for good,
+    /// trimmed; the busy helper's stack is the one crash 952's hang dump kept.
+    const HANG_1061: &str = include_str!("../tests/fixtures/crash-1061-polarium-extract-hang.log");
     const FREEZE_440: &str = include_str!("../tests/fixtures/crash-440-create-world-freeze.log");
     const SODIUM_490: &str = include_str!("../tests/fixtures/crash-490-sodium-driver.log");
 
@@ -5637,6 +5705,83 @@ mod tests {
         )));
         assert!(!report.log.contains("porting_lib_base failed"));
         assert!(!report.log.contains("failed to change the game"));
+    }
+
+    #[test]
+    fn report_1061_is_a_polarium_extract_hang_not_a_jvm_stall_or_json_error() {
+        let (diagnosis, matched) = diagnose_match(HANG_1061, None).unwrap();
+        assert_eq!(diagnosis.title, POLARIUM_EXTRACT_HANG_TITLE);
+        assert!(diagnosis.detail.contains("This is an Arctic bug"));
+        assert!(
+            diagnosis
+                .detail
+                .contains("-Dpolarium.parallelExtract=false")
+        );
+        assert_eq!(diagnosis.mods, ["polarium", "healthindicators"]);
+        assert!(matched.contains("com.arcticlauncher.polarium.Workers.join(Workers.java:263)"));
+        assert!(matched.contains(
+            "Polarium Worker stuck in knot//net.minecraft.client.renderer.entity.LivingEntityRenderer.handler$bpd000$healthindicators$onExtractRenderState("
+        ));
+
+        let lines: Vec<_> = HANG_1061.lines().collect();
+        let report = Report::build(
+            "26.3",
+            "Fabric",
+            "The game froze and was closed",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(report.title, POLARIUM_EXTRACT_HANG_TITLE);
+        assert!(report.log.contains("Error: Watchdog freeze at exit"));
+        let first = report
+            .log
+            .split_once("---- first error ----\n")
+            .unwrap()
+            .1
+            .split("\n---- ")
+            .next()
+            .unwrap();
+        assert!(first.contains("Workers.join"), "{first}");
+        assert!(!first.contains("MalformedJsonException"), "{first}");
+        assert!(report.log.contains(&format!(
+            "---- diagnosis ----\n{POLARIUM_EXTRACT_HANG_TITLE}\nmatched:"
+        )));
+        assert!(!report.log.contains(crate::jvm_stall::TITLE));
+    }
+
+    #[test]
+    fn polarium_extract_hang_needs_polarium_waiting_in_the_samples() {
+        // Without the busy helper's stack: still Polarium's hang, with no other mod named.
+        let (without_workers, _) = HANG_1061.split_once("== All other threads").unwrap();
+        let rest = HANG_1061.split_once("\nHang at exit:").unwrap().1;
+        let (diagnosis, matched) =
+            diagnose_match(&format!("{without_workers}\nHang at exit:{rest}"), None).unwrap();
+        assert_eq!(diagnosis.title, POLARIUM_EXTRACT_HANG_TITLE);
+        assert_eq!(diagnosis.mods, ["polarium"]);
+        assert!(!matched.contains("stuck in"));
+
+        // Another wait in the same stall is not Polarium's: the JVM-wide stall rule still applies.
+        let other = HANG_1061
+            .replace(
+                "com.arcticlauncher.polarium.Workers.join",
+                "example.Pool.join",
+            )
+            .replace(
+                "com.arcticlauncher.polarium.ParallelExtract",
+                "example.Extract",
+            );
+        let diagnosis = diagnose(&other).unwrap();
+        assert_eq!(diagnosis.title, crate::jvm_stall::TITLE);
+
+        // An idle Polarium helper is not the stuck one.
+        assert_eq!(
+            stuck_polarium_worker(
+                "thread \"Polarium Worker\" WAITING\n    at java.base/jdk.internal.misc.Unsafe.park(Native Method)\n    at knot//com.arcticlauncher.polarium.Workers$Helper.run(Workers.java:144)\n"
+            ),
+            None
+        );
     }
 
     #[test]
