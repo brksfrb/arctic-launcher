@@ -1451,7 +1451,7 @@ fn share_cosmetics_session(
         log::info!("Arctic cosmetics skipped: offline");
         return;
     }
-    let token = crate::cosmetics::token_for(dirs, &base, account)
+    let token = crate::cosmetics::token_for_launch(dirs, &base, account)
         .inspect_err(|e| log::info!("Arctic cosmetics unavailable: {e}"))
         .ok();
     if token.is_some() {

@@ -57,10 +57,12 @@ public final class BadgeTexture {
 			java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Object, Boolean>());
 	/** Textures evicted this tick; released on the next tick so in-flight quads stay valid. */
 	private static final int GRAVE_CAP = 128;
-	private static final Identifier[] GRAVE_IDS = new Identifier[GRAVE_CAP];
-	private static final DynamicTexture[] GRAVE_TEX = new DynamicTexture[GRAVE_CAP];
-	private static final int[] GRAVE_SLOT = new int[GRAVE_CAP];
-	private static final int[] GRAVE_SIZE = new int[GRAVE_CAP];
+	/** Past this many evictions in one tick, an evicted texture is closed at once (never reached in practice). */
+	private static final int GRAVE_MAX = 8192;
+	private static Identifier[] GRAVE_IDS = new Identifier[GRAVE_CAP];
+	private static DynamicTexture[] GRAVE_TEX = new DynamicTexture[GRAVE_CAP];
+	private static int[] GRAVE_SLOT = new int[GRAVE_CAP];
+	private static int[] GRAVE_SIZE = new int[GRAVE_CAP];
 	private static int graveCount;
 	private static final java.util.Set<Object> RETIRED_NAMETAG_GLYPHS =
 			java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Object, Boolean>());
@@ -333,6 +335,16 @@ public final class BadgeTexture {
 
 	private static void bury(Identifier id, DynamicTexture texture, int slot, int resolution) {
 		if (id == null && texture == null) return;
+		// A texture evicted now may already be in a quad queued this frame: it must wait for the next tick.
+		// A crowd at many distances can evict more than GRAVE_CAP in one tick (high FPS, many frames per
+		// tick), so the graveyard grows instead of closing a texture the GPU is still to draw.
+		if (graveCount == GRAVE_IDS.length && GRAVE_IDS.length < GRAVE_MAX) {
+			int size = Math.min(GRAVE_MAX, GRAVE_IDS.length * 2);
+			GRAVE_IDS = java.util.Arrays.copyOf(GRAVE_IDS, size);
+			GRAVE_TEX = java.util.Arrays.copyOf(GRAVE_TEX, size);
+			GRAVE_SLOT = java.util.Arrays.copyOf(GRAVE_SLOT, size);
+			GRAVE_SIZE = java.util.Arrays.copyOf(GRAVE_SIZE, size);
+		}
 		if (graveCount < GRAVE_IDS.length) {
 			GRAVE_IDS[graveCount] = id;
 			GRAVE_TEX[graveCount] = texture;

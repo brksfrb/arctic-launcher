@@ -392,10 +392,11 @@ public final class Compat {
 
 	// ---- World -------------------------------------------------------------------
 
-	/** World time in ticks (26.1 moved day time to world clocks; game time is close). */
+	/** World time in ticks: the overworld's day clock, as getDayTime() was before 26.1 moved it to world clocks. */
 	public static long dayTime(net.minecraft.world.level.Level level) {
 		//#if MC >= 26.1
-		return level.getLevelData().getGameTime();
+		// Not game time: that keeps counting through /time set and with the daylight cycle off.
+		return level.getOverworldClockTime();
 		//#else
 		return level.getDayTime();
 		//#endif

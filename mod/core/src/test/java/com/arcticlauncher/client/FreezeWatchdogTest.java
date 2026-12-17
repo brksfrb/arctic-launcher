@@ -42,6 +42,33 @@ class FreezeWatchdogTest {
 		assertTrue(report.contains("jvm uptime at start: 12.345s"), report);
 	}
 
+	@Test void freezesThatMayBeNormalAreNotesNotWarnings() {
+		final java.util.List<String> warnings = new java.util.ArrayList<String>();
+		final java.util.List<String> notes = new java.util.ArrayList<String>();
+		FreezeWatchdog.logTo(warnings::add, notes::add);
+		try {
+			FreezeWatchdog.Freeze loading = new FreezeWatchdog.Freeze();
+			loading.focused = true;
+			loading.inWorld = false; // world loading screen, menus
+			FreezeWatchdog.report(loading);
+			FreezeWatchdog.Freeze unfocused = new FreezeWatchdog.Freeze();
+			unfocused.focused = false;
+			unfocused.inWorld = true;
+			FreezeWatchdog.report(unfocused);
+			assertTrue(warnings.isEmpty(), warnings.toString());
+			assertEquals(2, notes.size());
+			assertTrue(notes.get(0).contains("may be normal"), notes.get(0));
+			FreezeWatchdog.Freeze playing = new FreezeWatchdog.Freeze();
+			playing.focused = true;
+			playing.inWorld = true;
+			FreezeWatchdog.report(playing);
+			assertEquals(1, warnings.size());
+			assertTrue(warnings.get(0).startsWith("Arctic: game froze for "), warnings.get(0));
+		} finally {
+			FreezeWatchdog.logTo(null);
+		}
+	}
+
 	@Test void theSamplerLoopFeedsStallTimeThroughSampled() {
 		FreezeWatchdog.Freeze f = new FreezeWatchdog.Freeze();
 		f.beat = 1_000_000_000L;

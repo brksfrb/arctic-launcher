@@ -39,7 +39,13 @@ final class ReplayFrames {
 		};
 		var encoder = RenderSystem.getDevice().createCommandEncoder();
 		//#if MC >= 26.4
-		encoder.copyTextureToBuffer(texture, buffer, 0L, 0);
+		try {
+			encoder.copyTextureToBuffer(texture, buffer, 0L, 0);
+		} catch (RuntimeException e) {
+			// Nothing will read it back (e.g. the device was lost): don't leak the frame-sized buffer.
+			buffer.close();
+			throw e;
+		}
 		RenderSystem.queueFencedTask(deliver);
 		//#else
 		encoder.copyTextureToBuffer(texture, buffer, 0L, deliver, 0);

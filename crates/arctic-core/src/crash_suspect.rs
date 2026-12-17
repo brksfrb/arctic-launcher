@@ -582,6 +582,98 @@ fn threading_worker_frame(report: &str) -> Option<Frame> {
     None
 }
 
+/// Title of [`diagnose_foreign_render_pass`] without a mod to name.
+const FOREIGN_PASS_UNKNOWN: &str = "another mod";
+
+/// Polarium drew into a render pass another mod opened with a layout of its own (crash #1058: TaCZ's
+/// "hand stencil" pass on 26.4). The game refuses the pipeline ("not compatible with active Subpass"),
+/// Polarium falls back, but the pass is left with a debug group open and the frame dies later with
+/// "Render pass had debug groups left open!" in vanilla code, so the stack names no mod and the exit
+/// was only "Game exited with code -1".
+pub(crate) fn diagnose_foreign_render_pass<'a>(
+    text: &'a str,
+    installed: &[InstalledMod],
+) -> Option<(Diagnosis, &'a str)> {
+    const SUBPASS: &str = "not compatible with active Subpass";
+    const LEFT_OPEN: &str = "Render pass had debug groups left open";
+    // Fatal: the frame died on the open debug group, or the refused pipeline itself is in the report.
+    let report = text
+        .rsplit_once("---- Minecraft Crash Report ----")
+        .map(|(_, r)| r);
+    if !text.contains(LEFT_OPEN) && !report.is_some_and(|r| r.contains(SUBPASS)) {
+        return None;
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let error = lines.iter().enumerate().find_map(|(i, line)| {
+        if !line.contains(SUBPASS) && !line.contains(LEFT_OPEN) {
+            return None;
+        }
+        // Polarium's own classes near the top: it was drawing. Its wrappers around runTick/renderFrame
+        // (`wrapOperation$...$polarium$...`) are in nearly every render-thread trace and prove nothing.
+        let polarium = lines[i + 1..]
+            .iter()
+            .take_while(|l| l.trim_start().starts_with("at "))
+            .take(6)
+            .filter_map(|l| frame(l))
+            .any(|f| f.class.starts_with(POLARIUM_PACKAGE));
+        polarium.then_some(*line)
+    })?;
+    static LAYOUT: OnceLock<Regex> = OnceLock::new();
+    let layout = LAYOUT
+        .get_or_init(|| {
+            Regex::new(
+                r"(?m)active Subpass\s+'[^'\r\n]*'\s+from RenderPassLayout\s+'?([^'\r\n]*?)'?\s*$",
+            )
+            .unwrap()
+        })
+        .captures(text)
+        .map(|c| c[1].trim().to_owned())
+        .filter(|l| !l.is_empty());
+    let other = layout.as_deref().and_then(|layout| {
+        let wanted = norm(layout);
+        installed
+            .iter()
+            .filter(|m| !is_arctic_id(&m.id) && !is_library(&m.id, false) && m.id != "minecraft")
+            .filter(|m| {
+                let id = norm(&m.id);
+                let name = norm(&m.name);
+                (id.len() >= 3 && wanted.contains(&id))
+                    || (name.len() >= 3 && wanted.contains(&name))
+            })
+            .max_by_key(|m| m.id.len())
+            .map(|m| m.name.clone())
+            .or_else(|| {
+                // Not in the mods folder (or no folder given): a word of the layout's name that is a
+                // mod id from the log's mod list, spelled as the layout spells it ("TaCZ").
+                let inventory = crate::crash::compact_mod_inventory(text, "");
+                let ids: Vec<String> = inventory
+                    .lines()
+                    .chain(uploaded_mod_inventory(text).lines())
+                    .filter_map(|line| line.split_whitespace().next())
+                    .filter(|id| !is_arctic_id(id) && !is_library(id, false) && *id != "minecraft")
+                    .map(norm)
+                    .collect();
+                layout
+                    .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
+                    .find(|word| word.len() >= 3 && ids.contains(&norm(word)))
+                    .map(str::to_owned)
+            })
+    });
+    let who = other.as_deref().unwrap_or(FOREIGN_PASS_UNKNOWN);
+    let pass = layout.map_or_else(String::new, |l| format!(" (\"{l}\")"));
+    let polarium = crate::mods::polarium::NAME;
+    let mut mods = vec![polarium.to_owned()];
+    mods.extend(other.clone());
+    let title = match &other {
+        Some(name) => format!("{polarium} clashed with {name}'s rendering"),
+        None => format!("{polarium} clashed with {FOREIGN_PASS_UNKNOWN}'s rendering"),
+    };
+    let detail = format!(
+        "{polarium} drew models inside a render pass that {who} set up for its own drawing{pass}, which the game refuses, and the frame failed. This is a {polarium} bug. To play, turn off Performance for this instance, or remove {who} from it."
+    );
+    Some((Diagnosis::new(title, detail, mods), error.trim()))
+}
+
 pub(crate) fn diagnose_threading<'a>(
     text: &'a str,
     mods_dir: Option<&Path>,
@@ -1362,6 +1454,72 @@ java.lang.IllegalStateException: Failed to create window\n\
         // A logged (non-fatal) exception in a mod is not the reason for a native exit.
         let log = "[main/WARN]: caught\njava.io.IOException: x\n\tat foundationgames.enhancedblockentities.util.ResourceUtil.a(R.java:1)\n[main/INFO]: bye\n";
         assert!(suspect(log, &scan(dir.path())).is_none());
+    }
+
+    const REPORT_1058: &str =
+        include_str!("../tests/fixtures/crash-1058-polarium-tacz-subpass.log");
+
+    #[test]
+    fn report_1058_polarium_in_a_tacz_render_pass_names_both() {
+        // Was only "Game exited with code -1 (0xFFFFFFFF)": the fatal stack is vanilla's.
+        let dir = pack();
+        let d = diagnose_exit_in(REPORT_1058, -1, dir.path()).unwrap();
+        assert_eq!(d.title, "Polarium clashed with TaCZ's rendering");
+        assert_eq!(d.mods, ["Polarium", "TaCZ"]);
+        assert!(d.detail.contains("\"TaCZ hand stencil\""), "{}", d.detail);
+        assert!(d.fix.is_none());
+        // Without a mods folder the log's mod list still names it.
+        assert_eq!(
+            crate::crash::diagnose(REPORT_1058).unwrap().title,
+            "Polarium clashed with TaCZ's rendering"
+        );
+        // With TaCZ in the mods folder its own name is used.
+        jar(
+            dir.path(),
+            "tacz-fabric-0.8.7.jar",
+            "tacz",
+            "Timeless and Classics Zero",
+            &["com.tacz.guns.client"],
+            "",
+        );
+        let d = diagnose_exit_in(REPORT_1058, -1, dir.path()).unwrap();
+        assert_eq!(
+            d.title,
+            "Polarium clashed with Timeless and Classics Zero's rendering"
+        );
+    }
+
+    #[test]
+    fn a_render_pass_error_without_polarium_frames_is_not_blamed_on_polarium() {
+        let dir = pack();
+        let without = REPORT_1058
+            .replace(
+                "com.arcticlauncher.polarium.gpu.GpuBatches",
+                "com.example.Batches",
+            )
+            .replace("$polarium$", "$other$");
+        let d = diagnose_exit_in(&without, -1, dir.path());
+        assert!(d.is_none_or(|d| !d.title.contains("Polarium")));
+        // Polarium's runTick/renderFrame wrappers are in every render-thread trace (#951: a vanilla OIT
+        // crash with Polarium installed): they alone don't make it Polarium's.
+        let wrappers_only = REPORT_1058.replace(
+            "com.arcticlauncher.polarium.gpu.GpuBatches",
+            "com.example.Batches",
+        );
+        assert!(wrappers_only.contains("wrapOperation$cpn000$polarium$renderFrame"));
+        let d = diagnose_exit_in(&wrappers_only, -1, dir.path());
+        assert!(d.is_none_or(|d| !d.title.contains("Polarium")));
+        // A layout no installed or listed mod is named after still gets the Polarium diagnosis.
+        let unknown = REPORT_1058.replace("'TaCZ hand stencil'", "'Mystery pass'");
+        let d = diagnose_exit_in(&unknown, -1, dir.path()).unwrap();
+        assert_eq!(d.title, "Polarium clashed with another mod's rendering");
+        assert_eq!(d.mods, ["Polarium"]);
+        // Polarium logged the refusal but the game did not die of it: not this diagnosis.
+        let survived = REPORT_1058.split_once("[21:52:47]").unwrap().0.to_owned();
+        assert!(
+            crate::crash::diagnose(&survived)
+                .is_none_or(|d| !d.title.starts_with("Polarium clashed"))
+        );
     }
 
     #[test]
