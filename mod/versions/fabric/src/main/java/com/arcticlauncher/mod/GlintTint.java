@@ -4,11 +4,11 @@ package com.arcticlauncher.mod;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.mojang.blaze3d.platform.NativeImage;
-import java.awt.image.BufferedImage;
+import com.arcticlauncher.client.gfx.GlintPaint;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import javax.imageio.ImageIO;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureManager;
@@ -34,6 +34,8 @@ public final class GlintTint {
 		}
 	}
 	private static final long CHECK_MS = 1000;
+	/** Recoloring the same color failing this often stops the retries until the color changes. */
+	private static final int MAX_FAILURES = 3;
 	/** The color in the game's copy now (0: the pack's own). */
 	private static int applied;
 	/** What was put in for each name, to notice a reload replacing it. */
@@ -41,14 +43,36 @@ public final class GlintTint {
 	/** This game has none of the textures: nothing to color, said once. */
 	private static boolean unsupported;
 	private static long checkedAt;
+	/** Recoloring running on the glint thread, for {@link #pendingWant} from the pack pictures {@link #pendingSource}. */
+	private static CompletableFuture<byte[][]> pending;
+	private static int pendingWant;
+	private static byte[][] pendingSource;
+	/** The last recoloring done: a reload with the same pack and color puts it back without painting again. */
+	private static byte[][] cachedSource;
+	private static byte[][] cachedResult;
+	private static int cachedWant;
+	private static int failedWant;
+	private static int failures;
 
 	private GlintTint() {}
 
-	/** Each game tick (cheap: looks about once a second). */
+	/**
+	 * Each game tick (cheap: looks about once a second). The picture work runs on the glint thread
+	 * ({@link GlintPaint}); this thread only reads the pack's bytes and uploads finished pictures.
+	 */
 	public static void tick() {
 		ClientConfig c = ArcticClient.config();
+		if (c == null || unsupported) {
+			return;
+		}
+		if (pending != null) {
+			if (!pending.isDone()) {
+				return;
+			}
+			finish(c.glintColor & 0xFFFFFF);
+		}
 		long now = System.currentTimeMillis();
-		if (c == null || unsupported || now - checkedAt < CHECK_MS) {
+		if (now - checkedAt < CHECK_MS) {
 			return;
 		}
 		checkedAt = now;
@@ -74,16 +98,88 @@ public final class GlintTint {
 		if (want != 0 && want == applied && stillOurs) {
 			return;
 		}
+		if (want != 0 && want == failedWant && failures >= MAX_FAILURES) {
+			return;
+		}
+		byte[][] source = new byte[IDS.length][];
 		boolean found = false;
 		for (int i = 0; i < IDS.length; i++) {
 			try {
-				byte[] png = original(IDS[i]);
-				if (png == null) {
-					ours[i] = null;
-					continue;
-				}
-				found = true;
-				NativeImage image = NativeImage.read(new ByteArrayInputStream(want == 0 ? png : tinted(png, want)));
+				source[i] = original(IDS[i]);
+				found |= source[i] != null;
+			} catch (Exception e) {
+				ArcticMod.LOG.warn("Arctic glint ({}): {}", NAMES[i], e.toString());
+			}
+		}
+		if (!found) {
+			unsupported = true;
+			ArcticMod.LOG.warn("Arctic glint: this version has no glint texture to color");
+			return;
+		}
+		if (want == 0) {
+			upload(source, 0); // the pack's own pictures back: nothing to paint
+			return;
+		}
+		if (want == cachedWant && java.util.Arrays.deepEquals(source, cachedSource)) {
+			upload(cachedResult, want);
+			return;
+		}
+		final int target = want;
+		pendingWant = want;
+		pendingSource = source;
+		pending = GlintPaint.submit(() -> paint(source, target));
+	}
+
+	/** Takes the glint thread's finished work and uploads it if that color is still the one wanted. */
+	private static void finish(int want) {
+		CompletableFuture<byte[][]> done = pending;
+		pending = null;
+		byte[][] result;
+		try {
+			result = done.join();
+		} catch (Exception e) {
+			failures = failedWant == pendingWant ? failures + 1 : 1;
+			failedWant = pendingWant;
+			Throwable cause = e.getCause() != null ? e.getCause() : e;
+			ArcticMod.LOG.warn("Arctic glint: {}", cause.toString());
+			return;
+		}
+		failures = 0;
+		cachedWant = pendingWant;
+		cachedSource = pendingSource;
+		cachedResult = result;
+		if (want == pendingWant) {
+			upload(result, want);
+		} else {
+			checkedAt = 0; // the color changed meanwhile: start on the new one at once
+		}
+	}
+
+	/** Recolors each pack picture (glint thread). */
+	private static byte[][] paint(byte[][] source, int want) throws java.io.IOException {
+		byte[][] out = new byte[source.length][];
+		for (int i = 0; i < source.length; i++) {
+			if (source[i] != null) {
+				//#if MC < 1.15
+				out[i] = GlintPaint.encode(GlintPaint.tint(GlintPaint.decode(source[i]), want, true));
+				//#else
+				out[i] = GlintPaint.encode(GlintPaint.tint(GlintPaint.decode(source[i]), want, false));
+				//#endif
+			}
+		}
+		return out;
+	}
+
+	/** Puts the pictures in as the game's glint textures (render thread; decoding a PNG in memory, no ImageIO). */
+	private static void upload(byte[][] pngs, int want) {
+		TextureManager textures = Minecraft.getInstance().getTextureManager();
+		for (int i = 0; i < IDS.length; i++) {
+			if (pngs[i] == null) {
+				ours[i] = null;
+				continue;
+			}
+			try {
+				NativeImage image = NativeImage.read(new ByteArrayInputStream(pngs[i]));
 				DynamicTexture texture = Compat.texture("Arctic glint", image); // i18n-ignore: a texture label
 				Compat.registerTexture(IDS[i], texture);
 				ours[i] = want == 0 ? null : textures.getTexture(IDS[i]);
@@ -91,10 +187,6 @@ public final class GlintTint {
 				ArcticMod.LOG.warn("Arctic glint ({}): {}", NAMES[i], e.toString());
 				ours[i] = null;
 			}
-		}
-		if (!found) {
-			unsupported = true;
-			ArcticMod.LOG.warn("Arctic glint: this version has no glint texture to color");
 		}
 		applied = want;
 	}
@@ -115,56 +207,6 @@ public final class GlintTint {
 		} catch (java.io.FileNotFoundException e) {
 			return null;
 		}
-	}
-
-	/** The same pattern with the average pixel the target color (brighter pixels go up from it, darker ones down). */
-	private static byte[] tinted(byte[] png, int target) throws java.io.IOException {
-		BufferedImage image = ImageIO.read(new ByteArrayInputStream(png));
-		int w = image.getWidth();
-		int h = image.getHeight();
-		double total = 0;
-		for (int y = 0; y < h; y++) {
-			for (int x = 0; x < w; x++) {
-				total += luma(image.getRGB(x, y));
-			}
-		}
-		double mean = Math.max(1e-3, total / (w * h));
-		int tr = target >> 16 & 0xFF;
-		int tg = target >> 8 & 0xFF;
-		int tb = target & 0xFF;
-		//#if MC < 1.15
-		// The game multiplies by its purple: divide it out (brightness kept at about 60% of the pick, as the game's purple is).
-		double[] factor = {
-				Math.min(1, tr / 255.0 / 0.5 * 0.6),
-				Math.min(1, tg / 255.0 / 0.25 * 0.6),
-				Math.min(1, tb / 255.0 / 0.8 * 0.6)};
-		tr = 255;
-		tg = 255;
-		tb = 255;
-		//#endif
-		BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-		for (int y = 0; y < h; y++) {
-			for (int x = 0; x < w; x++) {
-				int argb = image.getRGB(x, y);
-				double t = luma(argb) / mean;
-				//#if MC < 1.15
-				out.setRGB(x, y, (argb & 0xFF000000) | clamp(tr * t * factor[0]) << 16 | clamp(tg * t * factor[1]) << 8 | clamp(tb * t * factor[2]));
-				//#else
-				out.setRGB(x, y, (argb & 0xFF000000) | clamp(tr * t) << 16 | clamp(tg * t) << 8 | clamp(tb * t));
-				//#endif
-			}
-		}
-		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-		ImageIO.write(out, "png", bytes);
-		return bytes.toByteArray();
-	}
-
-	private static double luma(int argb) {
-		return 0.299 * (argb >> 16 & 0xFF) + 0.587 * (argb >> 8 & 0xFF) + 0.114 * (argb & 0xFF);
-	}
-
-	private static int clamp(double v) {
-		return (int) Math.max(0, Math.min(255, Math.round(v)));
 	}
 }
 //#endif
