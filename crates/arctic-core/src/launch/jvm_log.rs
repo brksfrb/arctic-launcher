@@ -127,7 +127,16 @@ mod tests {
     #[test]
     fn java_9_plus_uses_one_rotating_unified_log() {
         let tmp = dir();
-        for major in [9, 17, 21, 25] {
+        // Java 9-16 cannot take a drive-letter path (the Windows temp folder): no log there.
+        let drive_letter = xlog_path(&tmp.path().display().to_string(), 16).is_none();
+        for major in [9, 16] {
+            assert_eq!(
+                flags(Some(major), tmp.path(), &[]).is_empty(),
+                drive_letter,
+                "Java {major}"
+            );
+        }
+        for major in [17, 21, 25] {
             let args = flags(Some(major), tmp.path(), &[]);
             assert_eq!(args.len(), 1);
             assert!(args[0].starts_with("-Xlog:safepoint*=info,gc*=info:file="));
