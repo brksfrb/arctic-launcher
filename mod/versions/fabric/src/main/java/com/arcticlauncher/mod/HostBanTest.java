@@ -56,8 +56,20 @@ final class HostBanTest {
 			String message = Lang.t("social.hostban_disconnect", reason);
 			Path folder = server.getWorldPath(LevelResource.ROOT);
 
+			//#if MC >= 26.4
+			// The node always passes on 26.4, so the rejection happens when the command runs.
+			try {
+				commands.execute("ban " + guest.name(), source.withSource(CommandSource.NULL));
+				throw new AssertionError("host entity without a host command source");
+			} catch (CommandSyntaxException ex) {
+				require(ex.getType() == CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand(),
+						"unknown command for a foreign source");
+			}
+			require(new WorldBanStore(folder).entries().isEmpty(), "no ban stored for a foreign source");
+			//#else
 			require(!commands.getRoot().getChild("ban").canUse(source.withSource(CommandSource.NULL)),
 					"host entity without a host command source");
+			//#endif
 			expectRejected(commands, source, "ban " + Compat.playerName(host), Lang.t("social.hostban_host"));
 			expectRejected(commands, source, "ban-ip ::1", Lang.t("social.hostban_tunnel_ip"));
 			commands.execute("ban " + guest.name() + " " + reason, source);
