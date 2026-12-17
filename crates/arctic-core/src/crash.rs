@@ -472,6 +472,24 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
+        // A Java 8 told the options newer games start with (Java 9+ modules, 22+ native access): a
+        // custom Java too old for this version (crash #860: Java 8 set for 26.3).
+        pattern: r"Unrecognized option: --(?:enable-native-access|add-opens|add-exports|add-modules)\b",
+        explain: |_, text| {
+            let major = Regex::new(r"Java major=(\d+)")
+                .ok()
+                .and_then(|re| re.captures_iter(text).last().map(|c| c[1].to_owned()));
+            Diagnosis::new(
+                match major {
+                    Some(major) => format!("This version needs a newer Java than Java {major}"),
+                    None => "This version needs a newer Java".to_owned(),
+                },
+                CUSTOM_JAVA_FIX,
+                Vec::new(),
+            )
+        },
+    },
+    Rule {
         // Not the heap: a thread ran out of its own stack (endless recursion in a mod, or a driver).
         pattern: r"OutOfMemoryError: Out of stack space|java\.lang\.StackOverflowError",
         explain: |_, text| {
@@ -8772,6 +8790,17 @@ Fix: add [], remove [], replace [[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 (
     fn java_version() {
         let log = "java.lang.UnsupportedClassVersionError: x has been compiled by a more recent version of the Java Runtime (class file version 65.0), this version of the Java Runtime only recognizes class file versions up to 61.0";
         assert_eq!(title(log), "This needs Java 21");
+    }
+
+    #[test]
+    fn crash_860_explains_a_custom_java_too_old_for_the_version() {
+        let log = "[Arctic diagnostics] cwd=C:\\g; canonical cwd=C:\\g; Java executable=C:\\jdk8\\bin\\javaw.exe; Java major=8\n[stderr] Unrecognized option: --enable-native-access=ALL-UNNAMED\n[stderr] Error: Could not create the Java Virtual Machine.";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "This version needs a newer Java than Java 8");
+        assert_eq!(d.detail, CUSTOM_JAVA_FIX);
+        let unknown = "Unrecognized option: --add-opens=java.base/java.lang=ALL-UNNAMED";
+        assert_eq!(title(unknown), "This version needs a newer Java");
+        assert!(diagnose("Unrecognized option: --foo").is_none());
     }
 
     #[test]
