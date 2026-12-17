@@ -9,7 +9,10 @@ import com.arcticlauncher.mod.mixin.CommandSourceStackAccess;
 import com.mojang.authlib.GameProfile;
 //#endif
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.ArgumentType;
+//#if MC < 26.4
 import com.mojang.brigadier.arguments.StringArgumentType;
+//#endif
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -24,6 +27,10 @@ import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
+//#if MC >= 26.4
+import net.minecraft.commands.arguments.StringArgument;
+import net.minecraft.commands.suggestions.SuggestionProviders;
+//#endif
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 //#if MC >= 1.21.9
@@ -39,19 +46,56 @@ public final class IntegratedBanCommands extends HostedBanCommands<ServerPlayer>
 		this.server = server;
 	}
 
+	// 26.4 only accepts argument types that wrap a SerializableArgument (Fabric's Commands.argument hook calls
+	// SerializableArgument.castOrThrow), so Brigadier's StringArgumentType is replaced by vanilla's StringArgument.
+	private static ArgumentType<String> word() {
+		//#if MC >= 26.4
+		return StringArgument.word();
+		//#else
+		return StringArgumentType.word();
+		//#endif
+	}
+
+	private static ArgumentType<String> greedy() {
+		//#if MC >= 26.4
+		return StringArgument.greedyString();
+		//#else
+		return StringArgumentType.greedyString();
+		//#endif
+	}
+
+	private static String text(CommandContext<CommandSourceStack> ctx, String name) {
+		//#if MC >= 26.4
+		return StringArgument.getString(ctx, name);
+		//#else
+		return StringArgumentType.getString(ctx, name);
+		//#endif
+	}
+
+	private static final org.apache.logging.log4j.Logger LOG = org.apache.logging.log4j.LogManager.getLogger("Arctic");
+
+	/** Registers the commands; a failure is logged and never aborts the world load that is building the dispatcher. */
+	public static void registerSafely(CommandDispatcher<CommandSourceStack> dispatcher) {
+		try {
+			register(dispatcher);
+		} catch (Throwable t) {
+			LOG.warn("Could not register the host ban commands", t);
+		}
+	}
+
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(root(Action.BAN)
-				.then(target(Action.BAN, StringArgumentType.word())
+				.then(target(Action.BAN, word())
 						.executes(ctx -> run(ctx.getSource(), Action.BAN, value(ctx), null))
-						.then(Commands.argument("reason", StringArgumentType.greedyString())
+						.then(Commands.argument("reason", greedy())
 								.executes(ctx -> run(ctx.getSource(), Action.BAN, value(ctx),
-										StringArgumentType.getString(ctx, "reason"))))));
+										text(ctx, "reason"))))));
 		dispatcher.register(root(Action.PARDON)
-				.then(target(Action.PARDON, StringArgumentType.word())
+				.then(target(Action.PARDON, word())
 						.executes(ctx -> run(ctx.getSource(), Action.PARDON, value(ctx), null))));
 		// A greedy argument accepts bare IPv6 literals. Only the first word is the target.
 		dispatcher.register(root(Action.BAN_IP)
-				.then(target(Action.BAN_IP, StringArgumentType.greedyString()).executes(ctx -> {
+				.then(target(Action.BAN_IP, greedy()).executes(ctx -> {
 					String value = value(ctx);
 					int space = value.indexOf(' ');
 					String ip = space < 0 ? value : value.substring(0, space);
@@ -59,7 +103,7 @@ public final class IntegratedBanCommands extends HostedBanCommands<ServerPlayer>
 					return run(ctx.getSource(), Action.BAN_IP, ip, reason.isEmpty() ? null : reason);
 				})));
 		dispatcher.register(root(Action.PARDON_IP)
-				.then(target(Action.PARDON_IP, StringArgumentType.greedyString())
+				.then(target(Action.PARDON_IP, greedy())
 						.executes(ctx -> run(ctx.getSource(), Action.PARDON_IP, value(ctx).trim(), null))));
 		dispatcher.register(root(Action.LIST).executes(ctx -> run(ctx.getSource(), Action.LIST, null, null))
 				.then(Commands.literal("players").executes(ctx -> run(ctx.getSource(), Action.LIST, "players", null)))
@@ -77,19 +121,26 @@ public final class IntegratedBanCommands extends HostedBanCommands<ServerPlayer>
 		//#endif
 	}
 
-	private static RequiredArgumentBuilder<CommandSourceStack, String> target(Action action, StringArgumentType type) {
-		return Commands.argument("target", type).suggests((ctx, builder) -> {
-			//#if MC >= 26.4
-			if (!allowed(ctx.getSource())) {
+	private static RequiredArgumentBuilder<CommandSourceStack, String> target(Action action, ArgumentType<String> type) {
+		//#if MC >= 26.4
+		// Suggestions must also be vanilla CustomSuggestions (Fabric calls CustomSuggestion.castOrThrow on
+		// them), so a lambda is wrapped by SuggestionProviders.serverOnly. The suggestion context is not a
+		// CommandSourceStack, so the host check uses its entity.
+		return Commands.argument("target", type).suggests(SuggestionProviders.serverOnly((server, ctx, builder) -> {
+			if (!(server instanceof IntegratedServer) || !(ctx.getSource().entity() instanceof ServerPlayer)
+					|| !allowed(server, (ServerPlayer) ctx.getSource().entity())) {
 				return builder.buildFuture();
 			}
-			//#endif
-			return SharedSuggestionProvider.suggest(commands(ctx.getSource()).suggestions(action), builder);
-		});
+			return SharedSuggestionProvider.suggest(new IntegratedBanCommands((IntegratedServer) server).suggestions(action), builder);
+		}));
+		//#else
+		return Commands.argument("target", type).suggests((ctx, builder) ->
+				SharedSuggestionProvider.suggest(commands(ctx.getSource()).suggestions(action), builder));
+		//#endif
 	}
 
 	private static String value(CommandContext<CommandSourceStack> ctx) {
-		return StringArgumentType.getString(ctx, "target");
+		return text(ctx, "target");
 	}
 
 	private static IntegratedBanCommands commands(CommandSourceStack source) {
@@ -131,13 +182,17 @@ public final class IntegratedBanCommands extends HostedBanCommands<ServerPlayer>
 		//#endif
 			return false;
 		}
+		return allowed(source.getServer(), player);
+	}
+
+	private static boolean allowed(net.minecraft.server.MinecraftServer server, ServerPlayer player) {
 		if (address(player) instanceof LocalAddress) {
 			return true;
 		}
 		//#if MC >= 1.21.9
-		ServerOpListEntry op = source.getServer().getPlayerList().getOps().get(new NameAndId(player.getGameProfile()));
+		ServerOpListEntry op = server.getPlayerList().getOps().get(new NameAndId(player.getGameProfile()));
 		//#else
-		ServerOpListEntry op = source.getServer().getPlayerList().getOps().get(player.getGameProfile());
+		ServerOpListEntry op = server.getPlayerList().getOps().get(player.getGameProfile());
 		//#endif
 		//#if MC >= 26.4
 		return op != null && op.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_ADMIN);
