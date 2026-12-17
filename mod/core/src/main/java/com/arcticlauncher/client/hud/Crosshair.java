@@ -88,6 +88,8 @@ public final class Crosshair {
 		public static final Aim HARVEST = new Aim(-1);
 		public static final Aim WRONG_TOOL = new Aim(-1);
 		public static final Aim ENTITY = new Aim(-1);
+		/** The ordinary crosshair (custom if enabled, else the game's), with no dynamic extras. */
+		public static final Aim NORMAL = new Aim(-1);
 		private static final Aim[] RANGED = {new Aim(0), new Aim(1), new Aim(2), new Aim(3), new Aim(4), new Aim(5)};
 		private final int spread;
 
@@ -102,7 +104,16 @@ public final class Crosshair {
 		}
 
 		private boolean block() {
-			return this == HARVEST || this == WRONG_TOOL;
+			return this == HARVEST || this == WRONG_TOOL || this == NORMAL;
+		}
+
+		/** Swap the states the player switched off for the ordinary crosshair. */
+		public Aim filter(CrosshairConfig c) {
+			if (this == HIDDEN) return c.dynamicHideAir ? this : NORMAL;
+			if (this == HARVEST || this == WRONG_TOOL) return c.dynamicToolIndicator ? this : NORMAL;
+			if (this == ENTITY) return c.dynamicEntityBrackets ? this : NORMAL;
+			if (spread >= 0) return c.dynamicRanged ? this : NORMAL;
+			return this;
 		}
 
 		public boolean replacesVanilla(CrosshairConfig c) {
@@ -145,7 +156,11 @@ public final class Crosshair {
 			int paint = c.targetColors ? targetColor(c, kind) : c.color;
 			if (block()) {
 				if (c.enabled) Crosshair.render(g, c, x, y, paint);
-				tool(g, x + radius(c) + 5, y, this == HARVEST, c.outline, paint);
+				if (this == NORMAL) {
+					if (showRange) range(g, config, x, y, kind, RANGE_DISTANCE);
+				} else {
+					tool(g, x + radius(c) + 5, y, this == HARVEST, c.outline, paint);
+				}
 				return;
 			}
 			// Range corners sit off the axes of a ranged reticle. Avoid stacking two
@@ -205,8 +220,9 @@ public final class Crosshair {
 			return;
 		}
 		long time = System.currentTimeMillis() % 6000;
-		Aim aim = time < 1500 ? Aim.HARVEST : time < 3000 ? Aim.WRONG_TOOL
-				: time < 4500 ? Aim.ENTITY : Aim.ranged((time - 4500) / 1000f);
+		Aim aim = (time < 1500 ? Aim.HARVEST : time < 3000 ? Aim.WRONG_TOOL
+				: time < 4500 ? Aim.ENTITY : Aim.ranged((time - 4500) / 1000f)).filter(c);
+		boolean entity = time >= 3000 && time < 4500;
 		if (!c.enabled && aim.block()) {
 			// The menu has no vanilla sprite. Approximate it with a white plus.
 			g.fill(x - 8, y - 1, x + 9, y + 2, OUTLINE);
@@ -214,7 +230,7 @@ public final class Crosshair {
 			g.fill(x - 7, y, x + 8, y + 1, VANILLA.color);
 			g.fill(x, y - 7, x + 1, y + 8, VANILLA.color);
 		}
-		aim.draw(g, c, x, y, aim == Aim.ENTITY ? 2 : 0, false);
+		aim.draw(g, c, x, y, entity ? 2 : 0, false);
 	}
 
 	/** The player's own picture, reloaded when the file changes; false if none. */

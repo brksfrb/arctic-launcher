@@ -169,4 +169,31 @@ class CrosshairTest {
 			last = bottom;
 		}
 	}
+
+	@Test
+	void dynamicSwitchesFallBackToNormal() throws Exception {
+		assertTrue(c.dynamicHideAir && c.dynamicToolIndicator && c.dynamicEntityBrackets && c.dynamicRanged);
+		assertEquals(Aim.HIDDEN, Aim.HIDDEN.filter(c));
+		assertEquals(Aim.ENTITY, Aim.ENTITY.filter(c));
+		c.dynamicHideAir = false;
+		c.dynamicToolIndicator = false;
+		c.dynamicEntityBrackets = false;
+		c.dynamicRanged = false;
+		assertEquals(Aim.NORMAL, Aim.HIDDEN.filter(c));
+		assertEquals(Aim.NORMAL, Aim.HARVEST.filter(c));
+		assertEquals(Aim.NORMAL, Aim.WRONG_TOOL.filter(c));
+		assertEquals(Aim.NORMAL, Aim.ENTITY.filter(c));
+		assertEquals(Aim.NORMAL, Aim.ranged(0.5f).filter(c));
+		assertFalse(Aim.NORMAL.replacesVanilla(c));
+		c.enabled = true;
+		assertTrue(Aim.NORMAL.replacesVanilla(c));
+		Aim.NORMAL.draw(g, c, 0, 0, 0, false);
+		assertFalse(fills.isEmpty());
+		ClientConfig source = new ClientConfig();
+		source.crosshair.dynamicRanged = false;
+		ClientConfig target = new ClientConfig();
+		Shares.apply(Shares.parse(Shares.toText(Shares.bundle(Shares.CROSSHAIR, source))), target);
+		assertFalse(target.crosshair.dynamicRanged);
+		assertTrue(target.crosshair.dynamicHideAir);
+	}
 }

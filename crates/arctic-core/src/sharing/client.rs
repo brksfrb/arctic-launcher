@@ -275,6 +275,10 @@ fn check_crosshair(v: &Value) -> Option<Value> {
     Some(serde_json::json!({
         "enabled": flag("enabled", false)?,
         "dynamic": flag("dynamic", false)?,
+        "dynamicHideAir": flag("dynamicHideAir", true)?,
+        "dynamicToolIndicator": flag("dynamicToolIndicator", true)?,
+        "dynamicEntityBrackets": flag("dynamicEntityBrackets", true)?,
+        "dynamicRanged": flag("dynamicRanged", true)?,
         "style": style,
         "size": num("size", 1, 12, 5)?,
         "gap": num("gap", 0, 8, 2)?,

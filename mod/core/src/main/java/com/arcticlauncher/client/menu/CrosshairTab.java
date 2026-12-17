@@ -57,7 +57,16 @@ final class CrosshairTab implements MenuTab {
 		f.toggle(Lang.t("mods.outline"), Lang.t("mods.a_dark_edge_so_it_shows_on_bright_blocks"), () -> c.outline, on -> c.outline = on);
 		f.toggle(Lang.t("mods.color_by_target"), Lang.t("mods.red_on_players_orange_on_hostile_mobs_green"),
 				() -> c.targetColors, on -> c.targetColors = on);
+		f.section(Lang.t("mods.crosshair.dynamic_section"));
 		f.toggle(Lang.t("mods.crosshair.dynamic"), Lang.t("mods.crosshair.dynamic_hint"), () -> c.dynamic, on -> c.dynamic = on);
+		f.toggle(Lang.t("mods.crosshair.dynamic_hide_air"), Lang.t("mods.crosshair.dynamic_hide_air_hint"),
+				() -> c.dynamicHideAir, on -> c.dynamicHideAir = on);
+		f.toggle(Lang.t("mods.crosshair.dynamic_tool"), Lang.t("mods.crosshair.dynamic_tool_hint"),
+				() -> c.dynamicToolIndicator, on -> c.dynamicToolIndicator = on);
+		f.toggle(Lang.t("mods.crosshair.dynamic_brackets"), Lang.t("mods.crosshair.dynamic_brackets_hint"),
+				() -> c.dynamicEntityBrackets, on -> c.dynamicEntityBrackets = on);
+		f.toggle(Lang.t("mods.crosshair.dynamic_ranged"), Lang.t("mods.crosshair.dynamic_ranged_hint"),
+				() -> c.dynamicRanged, on -> c.dynamicRanged = on);
 		f.done();
 		bx = x + w - PREVIEW;
 		by = top;

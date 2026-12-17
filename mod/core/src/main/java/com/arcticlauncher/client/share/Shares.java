@@ -261,6 +261,10 @@ public final class Shares {
 		CrosshairConfig c = new CrosshairConfig();
 		c.enabled = bool(o, "enabled", false);
 		c.dynamic = bool(o, "dynamic", false);
+		c.dynamicHideAir = bool(o, "dynamicHideAir", true);
+		c.dynamicToolIndicator = bool(o, "dynamicToolIndicator", true);
+		c.dynamicEntityBrackets = bool(o, "dynamicEntityBrackets", true);
+		c.dynamicRanged = bool(o, "dynamicRanged", true);
 		if (o.has("style")) {
 			String style = string(o.get("style"));
 			if (!Arrays.asList(CrosshairConfig.STYLES).contains(style)) {

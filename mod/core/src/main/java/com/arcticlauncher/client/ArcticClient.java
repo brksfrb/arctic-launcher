@@ -318,7 +318,8 @@ public final class ArcticClient {
 		if (replay != null && replay.mode() != com.arcticlauncher.client.replay.ReplayViewer.Mode.FIRST_PERSON) {
 			return Crosshair.Aim.HIDDEN;
 		}
-		return platform.crosshairAim();
+		Crosshair.Aim aim = platform.crosshairAim();
+		return aim == null ? null : aim.filter(config.crosshair);
 	}
 
 	/** Draw the custom crosshair; false to let the game draw its own. */
