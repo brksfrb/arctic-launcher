@@ -8,6 +8,16 @@ public final class CrosshairConfig {
 	public static final int[] COLORS = {0xFFFFFFFF, 0xFF7DD3FC, 0xFF86EFAC, 0xFFFDE047, 0xFFF87171, 0xFFE879F9, 0xFF000000};
 
 	public boolean enabled;
+	/** Adapt the custom or vanilla crosshair to the current hit and held item. */
+	public boolean dynamic;
+	/** Dynamic: hide the crosshair when aiming at air or nothing in reach. */
+	public boolean dynamicHideAir = true;
+	/** Dynamic: the check / X for tool effectiveness on blocks. */
+	public boolean dynamicToolIndicator = true;
+	/** Dynamic: corner brackets on mobs and players. */
+	public boolean dynamicEntityBrackets = true;
+	/** Dynamic: the closing-arms style while holding a bow, crossbow or trident. */
+	public boolean dynamicRanged = true;
 	public String style = "cross";
 	/** Arm length in GUI pixels. */
 	public int size = 5;

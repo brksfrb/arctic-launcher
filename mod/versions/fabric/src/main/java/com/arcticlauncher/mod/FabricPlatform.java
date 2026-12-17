@@ -4,6 +4,7 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.GameKey;
 import com.arcticlauncher.client.MenuAction;
 import com.arcticlauncher.client.Platform;
+import com.arcticlauncher.client.hud.Crosshair.Aim;
 import com.arcticlauncher.client.looks.Looks;
 import com.arcticlauncher.client.ui.Page;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -41,6 +42,15 @@ import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
+//#if MC >= 1.14
+import net.minecraft.world.item.CrossbowItem;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.phys.HitResult;
+//#else
+import net.minecraft.item.Items;
+//#endif
 
 import com.arcticlauncher.client.Lang;
 /** {@link Platform} for Minecraft 26.3. */
@@ -950,6 +960,109 @@ final class FabricPlatform implements Platform {
 			return null;
 		}
 		return new Object[] {e.getUUID(), Compat.playerName((net.minecraft.world.entity.player.Player) e)};
+	}
+
+	@Override
+	public Aim crosshairAim() {
+		Minecraft mc = mc();
+		LocalPlayer p = mc.player;
+		if (p == null || mc.level == null || mc.hitResult == null) return Aim.HIDDEN;
+		if (p.isSpectator()) return null;
+		// A modern MISS can itself be a BlockHitResult. Check the type before the position.
+		//#if MC >= 1.14
+		HitResult.Type type = mc.hitResult.getType();
+		if (type == HitResult.Type.MISS) return missAim(p);
+		boolean entity = type == HitResult.Type.ENTITY;
+		//#else
+		String type = String.valueOf(mc.hitResult.type);
+		if ("MISS".equals(type)) return missAim(p); // i18n-ignore: enum name
+		boolean entity = "ENTITY".equals(type); // i18n-ignore: enum name
+		//#endif
+		Aim ranged = rangedWanted() ? rangedAim(p) : null;
+		if (entity) return ranged != null ? ranged : Aim.ENTITY;
+		//#if MC >= 1.14
+		net.minecraft.core.BlockPos pos = ((net.minecraft.world.phys.BlockHitResult) mc.hitResult).getBlockPos();
+		//#else
+		net.minecraft.core.BlockPos pos = mc.hitResult.getBlockPos();
+		//#endif
+		BlockState state = mc.level.getBlockState(pos);
+		if (state.isAir()) return ranged != null && !hideAir() ? ranged : Aim.HIDDEN;
+		if (ranged != null) return ranged;
+		if (mc.gameMode == null || state.getDestroySpeed(mc.level, pos) < 0) return Aim.WRONG_TOOL;
+		ItemStack stack = p.getMainHandItem();
+		//#if MC >= 1.14
+		if (p.blockActionRestricted(mc.level, pos, mc.gameMode.getPlayerMode())) return Aim.WRONG_TOOL;
+		//#else
+		// 1.13 checks CanDestroy inline in MultiPlayerGameMode.startDestroyBlock.
+		if (mc.gameMode.getPlayerMode().isBlockPlacingRestricted() && !p.mayBuild()
+				&& (stack.isEmpty() || !stack.hasAdventureModeBreakTagForBlock(mc.level.getTagManager(),
+						new net.minecraft.world.level.block.state.pattern.BlockInWorld(mc.level, pos, false)))) {
+			return Aim.WRONG_TOOL;
+		}
+		//#endif
+		// Mirror MultiPlayerGameMode.destroyBlock: even an effective tool can forbid breaking.
+		//#if MC >= 1.21.5
+		if (!stack.canDestroyBlock(state, mc.level, pos, p)) return Aim.WRONG_TOOL;
+		//#else
+		if (!stack.getItem().canAttackBlock(state, mc.level, pos, p)) return Aim.WRONG_TOOL;
+		//#endif
+		// The player check enforces the required tier, but accepts anything on hand-mineable blocks.
+		// A held item must also mine faster than a bare hand or be the block's designated tool.
+		//#if MC >= 1.16
+		boolean effective = p.hasCorrectToolForDrops(state)
+				&& (stack.isEmpty() || stack.getDestroySpeed(state) > 1 || stack.isCorrectToolForDrops(state));
+		//#else
+		boolean effective = p.canDestroy(state)
+				&& (stack.isEmpty() || stack.getDestroySpeed(state) > 1 || stack.canDestroySpecial(state));
+		//#endif
+		return effective ? Aim.HARVEST : Aim.WRONG_TOOL;
+	}
+
+	private static boolean rangedWanted() {
+		return ArcticClient.config().crosshair.dynamicRanged;
+	}
+
+	private static boolean hideAir() {
+		return ArcticClient.config().crosshair.dynamicHideAir;
+	}
+
+	/** Nothing in reach: hidden, unless air stays visible and a ranged weapon is held. */
+	private static Aim missAim(LocalPlayer p) {
+		if (hideAir() || !rangedWanted()) return Aim.HIDDEN;
+		Aim ranged = rangedAim(p);
+		return ranged != null ? ranged : Aim.HIDDEN;
+	}
+
+	private static Aim rangedAim(LocalPlayer p) {
+		// Prefer the hand actually drawing, then the main hand, then the offhand.
+		ItemStack stack = p.getUseItem();
+		int ticks = p.getTicksUsingItem();
+		if (!ranged(stack)) {
+			stack = p.getMainHandItem();
+			if (!ranged(stack)) stack = p.getOffhandItem();
+			if (!ranged(stack)) return null;
+			ticks = 0;
+		}
+		if (stack.getItem() == Items.BOW) return Aim.ranged(net.minecraft.world.item.BowItem.getPowerForTime(ticks));
+		//#if MC >= 1.14
+		if (stack.getItem() == Items.CROSSBOW) {
+			if (CrossbowItem.isCharged(stack)) return Aim.ranged(1);
+			//#if MC >= 1.21
+			int duration = CrossbowItem.getChargeDuration(stack, p);
+			//#else
+			int duration = CrossbowItem.getChargeDuration(stack);
+			//#endif
+			return Aim.ranged(ticks / (float) Math.max(1, duration));
+		}
+		//#endif
+		return Aim.ranged(ticks / 10f); // Tridents can be thrown after ten ticks.
+	}
+
+	private static boolean ranged(ItemStack stack) {
+		//#if MC >= 1.14
+		if (stack.getItem() == Items.CROSSBOW) return true;
+		//#endif
+		return stack.getItem() == Items.BOW || stack.getItem() == Items.TRIDENT;
 	}
 
 	@Override

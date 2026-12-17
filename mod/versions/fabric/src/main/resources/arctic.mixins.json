@@ -189,8 +189,8 @@
 		${chatCopyStyleAccess}
 <% if (chatLine111) { %>		"ChatLine111Mixin",
 <% } %>
-<% if (crosshairHook) { %>		"HudCrosshairMixin",
-<% } %>		<% if (fireOverlay) { %>"ScreenEffectRendererMixin",<% } else { %>"FireOldMixin",<% } %>
+		"HudCrosshairMixin",
+		<% if (fireOverlay) { %>"ScreenEffectRendererMixin",<% } else { %>"FireOldMixin",<% } %>
 		"LevelWeatherMixin",
 		"SoundVolumeMixin",
 		"TitleHideMixin",

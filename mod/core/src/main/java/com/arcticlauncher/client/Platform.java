@@ -346,6 +346,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Mojang session join, to prove who we are to the Arctic server. */
 	void joinServer(String serverId) throws Exception;
 
+	/** The current pick only. Null leaves spectator and debug rendering to Minecraft. */
+	default com.arcticlauncher.client.hud.Crosshair.Aim crosshairAim() {
+		return null;
+	}
+
 	/** What you're aiming at: 0 nothing, 1 a player, 2 a hostile mob, 3 another creature. */
 	default int aimKind() {
 		return 0;
