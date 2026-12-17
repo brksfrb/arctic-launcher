@@ -2,9 +2,12 @@ package com.arcticlauncher.legacy;
 
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
+import com.arcticlauncher.client.gfx.GlintPaint;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
-import javax.imageio.ImageIO;
+import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.util.Identifier;
 
@@ -17,20 +20,42 @@ import net.minecraft.util.Identifier;
 public final class LegacyGlintTint {
 	private static final Identifier GLINT = new Identifier("textures/misc/enchanted_item_glint.png");
 	private static final long CHECK_MS = 1000;
-	/** The game's purple per channel. */
-	private static final double[] GAME = {0.5, 0.25, 0.8};
+	/** Recoloring the same color failing this often stops the retries until the color changes. */
+	private static final int MAX_FAILURES = 3;
 	private static int applied;
 	private static Object ours;
 	private static long checkedAt;
+	/** Decoding/recoloring running on the glint thread ({@link GlintPaint}), for {@link #pendingWant}. */
+	private static CompletableFuture<LegacyTextures.Pixels> pending;
+	private static int pendingWant;
+	private static byte[] pendingSource;
+	/** The last result: a reload with the same pack and color puts it back without painting again. */
+	private static byte[] cachedSource;
+	private static LegacyTextures.Pixels cachedResult;
+	private static int cachedWant = -1;
+	private static int failedWant;
+	private static int failures;
 
 	private LegacyGlintTint() {}
 
-	/** Each frame (cheap: looks about once a second). */
+	/**
+	 * Each frame (cheap: looks about once a second). Decoding and recoloring run on the glint thread; this thread
+	 * only reads the pack's bytes and uploads finished pixels.
+	 */
 	public static void tick() {
 		ClientConfig c = ArcticClient.config();
-		long now = System.currentTimeMillis();
 		MinecraftClient mc = MinecraftClient.getInstance();
-		if (c == null || mc == null || mc.getTextureManager() == null || now - checkedAt < CHECK_MS) {
+		if (c == null || mc == null || mc.getTextureManager() == null) {
+			return;
+		}
+		if (pending != null) {
+			if (!pending.isDone()) {
+				return;
+			}
+			finish(c.glintColor & 0xFFFFFF);
+		}
+		long now = System.currentTimeMillis();
+		if (now - checkedAt < CHECK_MS) {
 			return;
 		}
 		checkedAt = now;
@@ -44,49 +69,70 @@ public final class LegacyGlintTint {
 		if (want != 0 && want == applied && stillOurs) {
 			return;
 		}
+		if (want == failedWant && failures >= MAX_FAILURES) {
+			return;
+		}
+		byte[] source;
 		try (InputStream in = mc.getResourceManager().getResource(GLINT).getInputStream()) {
-			BufferedImage original = ImageIO.read(in);
-			BufferedImage image = want == 0 ? original : tinted(original, want);
-			if (LegacyTextures.register(GLINT, image)) {
-				ours = want == 0 ? null : mc.getTextureManager().getTexture(GLINT);
-				applied = want;
-			}
+			source = readAll(in);
 		} catch (Exception e) {
 			ArcticLegacy.LOG.warn("Arctic glint: {}", e.toString());
-			applied = want;
+			failures = failedWant == want ? failures + 1 : 1;
+			failedWant = want;
+			return;
+		}
+		if (want == cachedWant && Arrays.equals(source, cachedSource)) {
+			upload(cachedResult, want);
+			return;
+		}
+		final int target = want;
+		pendingWant = want;
+		pendingSource = source;
+		pending = GlintPaint.submit(() -> {
+			BufferedImage original = GlintPaint.decode(source);
+			return LegacyTextures.pixels(target == 0 ? original : GlintPaint.tint(original, target, true));
+		});
+	}
+
+	/** Takes the glint thread's finished work and uploads it if that color is still the one wanted. */
+	private static void finish(int want) {
+		CompletableFuture<LegacyTextures.Pixels> done = pending;
+		pending = null;
+		LegacyTextures.Pixels result;
+		try {
+			result = done.join();
+		} catch (Exception e) {
+			failures = failedWant == pendingWant ? failures + 1 : 1;
+			failedWant = pendingWant;
+			Throwable cause = e.getCause() != null ? e.getCause() : e;
+			ArcticLegacy.LOG.warn("Arctic glint: {}", cause.toString());
+			return;
+		}
+		failures = 0;
+		cachedWant = pendingWant;
+		cachedSource = pendingSource;
+		cachedResult = result;
+		if (want == pendingWant) {
+			upload(result, want);
+		} else {
+			checkedAt = 0; // the color changed meanwhile: start on the new one at once
 		}
 	}
 
-	private static BufferedImage tinted(BufferedImage image, int target) {
-		int w = image.getWidth();
-		int h = image.getHeight();
-		double total = 0;
-		for (int y = 0; y < h; y++) {
-			for (int x = 0; x < w; x++) {
-				total += luma(image.getRGB(x, y));
-			}
+	/** Uploads the pixels as the game's glint (render thread: a copy and a GL upload, no decoding). */
+	private static void upload(LegacyTextures.Pixels pixels, int want) {
+		if (LegacyTextures.register(GLINT, pixels)) {
+			ours = want == 0 ? null : MinecraftClient.getInstance().getTextureManager().getTexture(GLINT);
 		}
-		double mean = Math.max(1e-3, total / (w * h));
-		double[] base = new double[3];
-		for (int i = 0; i < 3; i++) {
-			base[i] = Math.min(1, (target >> (16 - 8 * i) & 0xFF) / 255.0 / GAME[i] * 0.6);
-		}
-		BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-		for (int y = 0; y < h; y++) {
-			for (int x = 0; x < w; x++) {
-				int argb = image.getRGB(x, y);
-				double t = luma(argb) / mean * 255.0;
-				out.setRGB(x, y, (argb & 0xFF000000) | clamp(t * base[0]) << 16 | clamp(t * base[1]) << 8 | clamp(t * base[2]));
-			}
-		}
-		return out;
+		applied = want;
 	}
 
-	private static double luma(int argb) {
-		return 0.299 * (argb >> 16 & 0xFF) + 0.587 * (argb >> 8 & 0xFF) + 0.114 * (argb & 0xFF);
-	}
-
-	private static int clamp(double v) {
-		return (int) Math.max(0, Math.min(255, Math.round(v)));
+	private static byte[] readAll(InputStream in) throws java.io.IOException {
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		byte[] buffer = new byte[8192];
+		for (int n; (n = in.read(buffer)) > 0;) {
+			out.write(buffer, 0, n);
+		}
+		return out.toByteArray();
 	}
 }
