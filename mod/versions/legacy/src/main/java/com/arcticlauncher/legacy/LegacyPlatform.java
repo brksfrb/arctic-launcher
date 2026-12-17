@@ -1042,20 +1042,13 @@ public final class LegacyPlatform implements Platform {
 		MinecraftClient mc = mc();
 		ClientPlayerEntity p = mc.player;
 		BlockHitResult hit = mc.result;
-		if (p == null || mc.world == null || hit == null || hit.type == BlockHitResult.Type.MISS) return Aim.HIDDEN;
+		if (p == null || mc.world == null || hit == null) return Aim.HIDDEN;
 		if (p.isSpectator()) return null;
-		if (hit.type == BlockHitResult.Type.BLOCK && mc.world.isAir(hit.getBlockPos())) return Aim.HIDDEN;
-		//#if MC >= 1.9
-		if (bow(p.getMainHandStack()) || bow(p.getOffHandStack())) {
-			// Active stack and elapsed use time (the remaining ticks are method_13065).
-			return Aim.ranged(bow(p.method_13064()) ? p.method_13066() / 20f : 0);
-		}
-		//#else
-		if (bow(p.getMainHandStack())) {
-			// Despite its mapped name this returns max use time minus ticks left.
-			return Aim.ranged(p.getRemainingUseTime() / 20f);
-		}
-		//#endif
+		boolean air = hit.type == BlockHitResult.Type.MISS
+				|| hit.type == BlockHitResult.Type.BLOCK && mc.world.isAir(hit.getBlockPos());
+		Aim ranged = ArcticClient.config().crosshair.dynamicRanged ? rangedAim(p) : null;
+		if (air) return ranged != null && !ArcticClient.config().crosshair.dynamicHideAir ? ranged : Aim.HIDDEN;
+		if (ranged != null) return ranged;
 		if (hit.type == BlockHitResult.Type.ENTITY) return Aim.ENTITY;
 		BlockPos pos = hit.getBlockPos();
 		net.minecraft.block.BlockState state = mc.world.getBlockState(pos);
@@ -1085,6 +1078,21 @@ public final class LegacyPlatform implements Platform {
 				&& (!present(stack) || stack.getMiningSpeedMultiplier(block) > 1 || stack.isEffectiveOn(block));
 		//#endif
 		return effective ? Aim.HARVEST : Aim.WRONG_TOOL;
+	}
+
+	private static Aim rangedAim(ClientPlayerEntity p) {
+		//#if MC >= 1.9
+		if (bow(p.getMainHandStack()) || bow(p.getOffHandStack())) {
+			// Active stack and elapsed use time (the remaining ticks are method_13065).
+			return Aim.ranged(bow(p.method_13064()) ? p.method_13066() / 20f : 0);
+		}
+		//#else
+		if (bow(p.getMainHandStack())) {
+			// Despite its mapped name this returns max use time minus ticks left.
+			return Aim.ranged(p.getRemainingUseTime() / 20f);
+		}
+		//#endif
+		return null;
 	}
 
 	private static boolean bow(ItemStack stack) {

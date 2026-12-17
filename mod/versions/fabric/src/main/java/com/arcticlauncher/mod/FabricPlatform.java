@@ -971,14 +971,14 @@ final class FabricPlatform implements Platform {
 		// A modern MISS can itself be a BlockHitResult. Check the type before the position.
 		//#if MC >= 1.14
 		HitResult.Type type = mc.hitResult.getType();
-		if (type == HitResult.Type.MISS) return Aim.HIDDEN;
+		if (type == HitResult.Type.MISS) return missAim(p);
 		boolean entity = type == HitResult.Type.ENTITY;
 		//#else
 		String type = String.valueOf(mc.hitResult.type);
-		if ("MISS".equals(type)) return Aim.HIDDEN; // i18n-ignore: enum name
+		if ("MISS".equals(type)) return missAim(p); // i18n-ignore: enum name
 		boolean entity = "ENTITY".equals(type); // i18n-ignore: enum name
 		//#endif
-		Aim ranged = rangedAim(p);
+		Aim ranged = rangedWanted() ? rangedAim(p) : null;
 		if (entity) return ranged != null ? ranged : Aim.ENTITY;
 		//#if MC >= 1.14
 		net.minecraft.core.BlockPos pos = ((net.minecraft.world.phys.BlockHitResult) mc.hitResult).getBlockPos();
@@ -986,7 +986,7 @@ final class FabricPlatform implements Platform {
 		net.minecraft.core.BlockPos pos = mc.hitResult.getBlockPos();
 		//#endif
 		BlockState state = mc.level.getBlockState(pos);
-		if (state.isAir()) return Aim.HIDDEN;
+		if (state.isAir()) return ranged != null && !hideAir() ? ranged : Aim.HIDDEN;
 		if (ranged != null) return ranged;
 		if (mc.gameMode == null || state.getDestroySpeed(mc.level, pos) < 0) return Aim.WRONG_TOOL;
 		ItemStack stack = p.getMainHandItem();
@@ -1016,6 +1016,21 @@ final class FabricPlatform implements Platform {
 				&& (stack.isEmpty() || stack.getDestroySpeed(state) > 1 || stack.canDestroySpecial(state));
 		//#endif
 		return effective ? Aim.HARVEST : Aim.WRONG_TOOL;
+	}
+
+	private static boolean rangedWanted() {
+		return ArcticClient.config().crosshair.dynamicRanged;
+	}
+
+	private static boolean hideAir() {
+		return ArcticClient.config().crosshair.dynamicHideAir;
+	}
+
+	/** Nothing in reach: hidden, unless air stays visible and a ranged weapon is held. */
+	private static Aim missAim(LocalPlayer p) {
+		if (hideAir() || !rangedWanted()) return Aim.HIDDEN;
+		Aim ranged = rangedAim(p);
+		return ranged != null ? ranged : Aim.HIDDEN;
 	}
 
 	private static Aim rangedAim(LocalPlayer p) {

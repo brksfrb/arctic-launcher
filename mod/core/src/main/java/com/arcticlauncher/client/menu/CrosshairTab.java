@@ -59,14 +59,16 @@ final class CrosshairTab implements MenuTab {
 				() -> c.targetColors, on -> c.targetColors = on);
 		f.section(Lang.t("mods.crosshair.dynamic_section"));
 		f.toggle(Lang.t("mods.crosshair.dynamic"), Lang.t("mods.crosshair.dynamic_hint"), () -> c.dynamic, on -> c.dynamic = on);
-		f.toggle(Lang.t("mods.crosshair.dynamic_hide_air"), Lang.t("mods.crosshair.dynamic_hide_air_hint"),
-				() -> c.dynamicHideAir, on -> c.dynamicHideAir = on);
-		f.toggle(Lang.t("mods.crosshair.dynamic_tool"), Lang.t("mods.crosshair.dynamic_tool_hint"),
-				() -> c.dynamicToolIndicator, on -> c.dynamicToolIndicator = on);
-		f.toggle(Lang.t("mods.crosshair.dynamic_brackets"), Lang.t("mods.crosshair.dynamic_brackets_hint"),
-				() -> c.dynamicEntityBrackets, on -> c.dynamicEntityBrackets = on);
-		f.toggle(Lang.t("mods.crosshair.dynamic_ranged"), Lang.t("mods.crosshair.dynamic_ranged_hint"),
-				() -> c.dynamicRanged, on -> c.dynamicRanged = on);
+		if (c.dynamic) {
+			f.toggle(Lang.t("mods.crosshair.dynamic_hide_air"), Lang.t("mods.crosshair.dynamic_hide_air_hint"),
+					() -> c.dynamicHideAir, on -> c.dynamicHideAir = on);
+			f.toggle(Lang.t("mods.crosshair.dynamic_tool"), Lang.t("mods.crosshair.dynamic_tool_hint"),
+					() -> c.dynamicToolIndicator, on -> c.dynamicToolIndicator = on);
+			f.toggle(Lang.t("mods.crosshair.dynamic_brackets"), Lang.t("mods.crosshair.dynamic_brackets_hint"),
+					() -> c.dynamicEntityBrackets, on -> c.dynamicEntityBrackets = on);
+			f.toggle(Lang.t("mods.crosshair.dynamic_ranged"), Lang.t("mods.crosshair.dynamic_ranged_hint"),
+					() -> c.dynamicRanged, on -> c.dynamicRanged = on);
+		}
 		f.done();
 		bx = x + w - PREVIEW;
 		by = top;
@@ -97,6 +99,6 @@ final class CrosshairTab implements MenuTab {
 
 	@Override
 	public String state() {
-		return String.valueOf(ShareService.busy());
+		return ShareService.busy() + "|" + ArcticClient.config().crosshair.dynamic;
 	}
 }
