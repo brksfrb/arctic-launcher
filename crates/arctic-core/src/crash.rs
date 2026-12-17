@@ -472,21 +472,24 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
-        // A Java 8 told the options newer games start with (Java 9+ modules, 22+ native access): a
-        // custom Java too old for this version (crash #860: Java 8 set for 26.3).
-        pattern: r"Unrecognized option: --(?:enable-native-access|add-opens|add-exports|add-modules)\b",
-        explain: |_, text| {
-            let major = Regex::new(r"Java major=(\d+)")
-                .ok()
-                .and_then(|re| re.captures_iter(text).last().map(|c| c[1].to_owned()));
-            Diagnosis::new(
-                match major {
-                    Some(major) => format!("This version needs a newer Java than Java {major}"),
-                    None => "This version needs a newer Java".to_owned(),
-                },
-                CUSTOM_JAVA_FIX,
-                Vec::new(),
-            )
+        // A runtime too old for a flag it was given (Java 9+ modules, 16+ native access): a custom
+        // Java too old for this version (crash #860: Java 8 set for 26.3). Only when the diagnosed
+        // major is known and really below the flag's minimum, so a fine Java never gets blamed.
+        pattern: r"Unrecognized option: --(enable-native-access|add-opens|add-exports|add-modules)\b",
+        explain: |c, text| {
+            let minimum = if &c[1] == "enable-native-access" {
+                16
+            } else {
+                9
+            };
+            match launch_java_major(text) {
+                Some(major) if major < minimum => Diagnosis::new(
+                    format!("This version needs a newer Java than Java {major}"),
+                    CUSTOM_JAVA_FIX,
+                    Vec::new(),
+                ),
+                _ => Diagnosis::none(),
+            }
         },
     },
     Rule {
@@ -2425,6 +2428,23 @@ fn launchwrapper_java_mismatch(text: &str) -> Option<(Diagnosis, String)> {
         ),
         head_of(error, 2048).to_owned(),
     ))
+}
+
+/// The launched Java's major version: Arctic's own diagnostics line (`Java major=N`, anchored so
+/// unrelated log text can't match), else the same-runtime probe. `None` when unknown.
+fn launch_java_major(text: &str) -> Option<u32> {
+    static LINE: OnceLock<Regex> = OnceLock::new();
+    let re = LINE.get_or_init(|| {
+        Regex::new(r"(?m)^\[Arctic diagnostics\] cwd=[^\n]*; Java major=(\d+)\s*$").unwrap()
+    });
+    re.captures_iter(text)
+        .last()
+        .and_then(|c| c[1].parse().ok())
+        .or_else(|| {
+            text.lines()
+                .rev()
+                .find_map(crate::launch::process::diagnosed_runtime_major)
+        })
 }
 
 fn damaged_jar_diagnosis(text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis, String)> {
@@ -8798,8 +8818,33 @@ Fix: add [], remove [], replace [[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 (
         let d = diagnose(log).unwrap();
         assert_eq!(d.title, "This version needs a newer Java than Java 8");
         assert_eq!(d.detail, CUSTOM_JAVA_FIX);
+        // Same report through the exit path an earlier rule must not pre-empt.
+        let mods = tempfile::tempdir().unwrap();
+        let d = crate::crash_conflicts::diagnose_exit_in(log, 1, mods.path()).unwrap();
+        assert_eq!(d.title, "This version needs a newer Java than Java 8");
+        for (flag, major, expect) in [
+            ("--add-modules=jdk.x", "8", true),
+            ("--add-exports=a/b=ALL-UNNAMED", "8", true),
+            ("--enable-native-access=ALL-UNNAMED", "11", true),
+            ("--add-opens=a/b=ALL-UNNAMED", "17", false),
+            ("--enable-native-access=ALL-UNNAMED", "21", false),
+            ("--add-opens=a/b=ALL-UNNAMED", "unknown", false),
+        ] {
+            let log = format!(
+                "[Arctic diagnostics] cwd=C:\\g; canonical cwd=C:\\g; Java executable=j; Java major={major}\nUnrecognized option: {flag}"
+            );
+            assert_eq!(
+                diagnose(&log)
+                    .is_some_and(|d| d.title.starts_with("This version needs a newer Java")),
+                expect,
+                "{flag} on {major}"
+            );
+        }
+        // Unknown Java, or a "Java major=" in unrelated text: no claim.
         let unknown = "Unrecognized option: --add-opens=java.base/java.lang=ALL-UNNAMED";
-        assert_eq!(title(unknown), "This version needs a newer Java");
+        assert!(diagnose(unknown).is_none());
+        let stray = "chat: Java major=8\nUnrecognized option: --add-opens=x";
+        assert!(diagnose(stray).is_none());
         assert!(diagnose("Unrecognized option: --foo").is_none());
     }
 
