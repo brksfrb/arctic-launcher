@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Checks that check-no-avx.sh flags AVX code, passes baseline code, and ignores "ymm" in data/symbol names (the test source contains both).
 here=$(cd -- "$(dirname -- "$0")" && pwd)
-tmp=$(mktemp -d -p "${TMPDIR:-$HOME/work-tmp}")
+tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/avx" "$tmp/base"
 cat > "$tmp/t.c" <<'C'
