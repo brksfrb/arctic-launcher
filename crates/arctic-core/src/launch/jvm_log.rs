@@ -31,24 +31,37 @@ fn user_configured(user_args: &[String]) -> bool {
 
 /// The path as `-Xlog` accepts it in `file=`: forward slashes, and `None` when it holds a
 /// character the option syntax would split on (`,` `=` `"`, or a `:` other than a Windows drive
-/// letter), so an odd game folder gets no log rather than a JVM that fails to start.
-fn xlog_path(path: &str) -> Option<String> {
+/// letter), so an odd game folder gets no log rather than a JVM that fails to start. Java 9 to 16
+/// split on a drive letter's colon too (JDK-8215398, fixed in 17: "Invalid decorator", the JVM
+/// refuses to start, crash #1027), so there a drive-letter path becomes `relative`, which the
+/// JVM resolves against its working directory (the game folder, see `flags`).
+fn xlog_path(path: &str, java_major: u32, relative: &str) -> Option<String> {
     let path = path.replace('\\', "/");
     let bytes = path.as_bytes();
-    let rest = if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        &path[2..]
-    } else {
-        &path[..]
-    };
+    let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    let rest = if drive { &path[2..] } else { &path[..] };
     if rest.contains([',', '=', '"', ':']) || path.contains('\n') {
         return None;
+    }
+    if drive && java_major < 17 {
+        return (!relative.contains([',', '=', '"', ':', '\n'])).then(|| relative.to_owned());
     }
     Some(path)
 }
 
+/// The unified-logging flag: pauses at info level only, three 5 MB files.
+fn xlog_flag(file: &str, major: u32, relative: &str) -> Option<String> {
+    let file = xlog_path(file, major, relative)?;
+    Some(format!(
+        "-Xlog:safepoint*=info,gc*=info:file={file}:time,uptime,level,tags:filecount=3,filesize=5m"
+    ))
+}
+
 /// JVM flags that write a small rotating safepoint/GC log to `logs_dir`. Empty when the Java
 /// version is unknown (a custom Java), when the player configured their own logging, or when
-/// the folder cannot be created.
+/// the folder cannot be created. `logs_dir` must be a direct child of the game folder: the game
+/// starts there (a document-portal folder, never a Windows drive path, is the one exception), so
+/// Java 9-16 can write `logs/jvm-gc.log` relative to it where an absolute `C:/` path would fail.
 pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> Vec<String> {
     let Some(major) = java_major else {
         return Vec::new();
@@ -59,13 +72,13 @@ pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> 
     let file = logs_dir.join(LOG_NAME);
     let file = file.display().to_string();
     if major >= 9 {
-        let Some(file) = xlog_path(&file) else {
-            return Vec::new();
-        };
-        // Unified logging: pauses at info level only, three 5 MB files.
-        vec![format!(
-            "-Xlog:safepoint*=info,gc*=info:file={file}:time,uptime,level,tags:filecount=3,filesize=5m"
-        )]
+        let relative = format!(
+            "{}/{LOG_NAME}",
+            logs_dir
+                .file_name()
+                .map_or("logs".into(), |n| n.to_string_lossy())
+        );
+        xlog_flag(&file, major, &relative).into_iter().collect()
     } else {
         // Java 8 has no safepoint log of its own; "application threads were stopped" covers it.
         // PrintSafepointStatistics is left out: it writes to stdout and slows every safepoint.
@@ -122,7 +135,7 @@ mod tests {
     #[test]
     fn java_9_plus_uses_one_rotating_unified_log() {
         let tmp = dir();
-        for major in [9, 17, 21, 25] {
+        for major in [17, 21, 25] {
             let args = flags(Some(major), tmp.path(), &[]);
             assert_eq!(args.len(), 1);
             assert!(args[0].starts_with("-Xlog:safepoint*=info,gc*=info:file="));
@@ -149,19 +162,62 @@ mod tests {
         assert!(!args.iter().any(|a| a.starts_with("-Xlog:")));
     }
 
+    const REL: &str = "logs/jvm-gc.log";
+
     #[test]
     fn xlog_path_handles_windows_paths() {
         assert_eq!(
-            xlog_path(r"C:\Users\Ann Lee\arctic\logs\jvm-gc.log").as_deref(),
+            xlog_path(r"C:\Users\Ann Lee\arctic\logs\jvm-gc.log", 17, REL).as_deref(),
             Some("C:/Users/Ann Lee/arctic/logs/jvm-gc.log")
         );
         assert_eq!(
-            xlog_path("/home/a/logs/x.log").as_deref(),
+            xlog_path("/home/a/logs/x.log", 9, REL).as_deref(),
             Some("/home/a/logs/x.log")
         );
         for bad in [r"C:\a,b\x.log", r"D:\a=b\x.log", "/a:b/x.log", r"C:\a\C:x"] {
-            assert!(xlog_path(bad).is_none(), "{bad}");
+            assert!(xlog_path(bad, 21, REL).is_none(), "{bad}");
+            assert!(xlog_path(bad, 16, REL).is_none(), "{bad}");
         }
+    }
+
+    #[test]
+    fn xlog_flag_has_the_exact_file_argument() {
+        let win = r"C:\Users\a\arctic\logs\jvm-gc.log";
+        let tail = ":time,uptime,level,tags:filecount=3,filesize=5m";
+        let head = "-Xlog:safepoint*=info,gc*=info:file=";
+        assert_eq!(
+            xlog_flag(win, 16, REL).unwrap(),
+            format!("{head}logs/jvm-gc.log{tail}")
+        );
+        assert_eq!(
+            xlog_flag(win, 17, REL).unwrap(),
+            format!("{head}C:/Users/a/arctic/logs/jvm-gc.log{tail}")
+        );
+        assert_eq!(
+            xlog_flag("/h/a/logs/jvm-gc.log", 11, REL).unwrap(),
+            format!("{head}/h/a/logs/jvm-gc.log{tail}")
+        );
+    }
+
+    #[test]
+    fn java_9_to_16_use_a_relative_path_for_a_drive_letter() {
+        // Crash #1027: Java 16 (Minecraft 1.17.x) read `C:` as the end of the file name.
+        for major in [9, 11, 16] {
+            assert_eq!(
+                xlog_path(r"C:\Users\a\logs\jvm-gc.log", major, REL).as_deref(),
+                Some(REL),
+                "{major}"
+            );
+            assert_eq!(
+                xlog_path("/home/a/logs/jvm-gc.log", major, REL).as_deref(),
+                Some("/home/a/logs/jvm-gc.log"),
+                "{major}"
+            );
+        }
+        assert_eq!(
+            xlog_path(r"C:\Users\a\logs\jvm-gc.log", 17, REL).as_deref(),
+            Some("C:/Users/a/logs/jvm-gc.log")
+        );
     }
 
     #[test]
