@@ -784,7 +784,7 @@ public final class ChatTranslate {
 		} else {
 			if (OUTGOING.matcher(plain).find()) return false;
 			int n = prefixLength(plain);
-			if (n == 0) return serverMessages;
+			if (n == 0) return serverMessages && !(me != null && !me.isEmpty() && clearlyOwn(plain, null, me));
 			Matcher direct = DIRECT.matcher(plain);
 			sender = direct.find() ? direct.group(1) : plain.substring(0, n);
 			if (serverMessages) {
@@ -802,8 +802,10 @@ public final class ChatTranslate {
 	private static boolean clearlyOwn(String plain, String directSender, String me) {
 		if (directSender != null) return strip(directSender).trim().equalsIgnoreCase(me);
 		String q = Pattern.quote(me);
-		return Pattern.compile("(?i)^(?:\\[[^\\]]{1,32}\\]\\s?)*(?:<" + q + ">|" + q
-				+ "\\s?(?::|：|»|>|->|➤|\\|)|From\\s+" + q + ":|" + q + " whispers(?: to you)?:)").matcher(plain).find();
+		String rank = "(?:[\\[［【][^\\]］】]{1,32}[\\]］】]\\s?)*";
+		String notWord = "(?<![A-Za-z0-9_])";
+		return Pattern.compile("(?i)^" + rank + "(?:<[^<>]{0,40}?" + notWord + q + ">|" + q
+				+ "\\s?(?::|：|»|❯|>|->|➤|\\|)|From\\s+" + q + ":|" + q + " whispers(?: to you)?:)").matcher(plain).find();
 	}
 
 	/** The button's size for a line this tall (GUI pixels). */

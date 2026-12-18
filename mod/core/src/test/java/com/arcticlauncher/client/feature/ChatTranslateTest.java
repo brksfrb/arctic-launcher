@@ -582,6 +582,22 @@ class ChatTranslateTest {
 	}
 
 	@Test
+	void ownMessagesInRankedFormsGetNoButton() {
+		for (String line : new String[] {"<[VIP] Alex> hi", "<VIP Alex> hi", "【VIP】Alex: hi", "［VIP］Alex: hi",
+				"Alex ❯ hi", "[VIP] Alex: hi", "<Alex> hi"}) {
+			assertEquals(false, ChatTranslate.eligible(line, null, "Alex", true), line);
+			assertEquals(false, ChatTranslate.eligible(line, null, "Alex", false), line);
+		}
+		assertTrue(ChatTranslate.eligible("<[VIP] Steve> hi", null, "Alex", true));
+		assertTrue(ChatTranslate.eligible("【VIP】Steve: hi", null, "Alex", true));
+		assertTrue(ChatTranslate.eligible("<VIP Alexander> hi", null, "Alex", true));
+		assertTrue(ChatTranslate.eligible("Welcome Alex: enjoy your stay", null, "Alex", true));
+		// Same shape as server text, so it keeps its button with the toggle on (and none with it off).
+		assertTrue(ChatTranslate.eligible("VIP Alex: hi", null, "Alex", true));
+		assertEquals(false, ChatTranslate.eligible("VIP Alex: hi", null, "Alex", false));
+	}
+
+	@Test
 	void buttonOnlyOnOtherPlayersMessages() {
 		assertEquals(true, ChatTranslate.fromOther("<Steve> hallo welt"));
 		assertEquals(true, ChatTranslate.fromOther("[VIP] Steve: hallo welt"));
