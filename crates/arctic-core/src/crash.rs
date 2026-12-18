@@ -2154,8 +2154,99 @@ fn jvm_frame_diagnosis(text: &str, report: &str, fatal: &str) -> Option<Diagnosi
     ))
 }
 
+/// The Java exception that took the game down just before a JVM fatal error (crash #1085). Vanilla
+/// logs "Unreported exception thrown!" (or "Reported exception thrown!") and then builds its crash
+/// report, which gathers slow system info on the render thread. A native crash during that hides the
+/// exception behind the JVM's own error, but the exception is what the player can act on.
+fn exception_before_fatal(text: &str, fatal_start: usize) -> Option<&str> {
+    const MARKERS: [&str; 2] = ["Unreported exception thrown", "Reported exception thrown"];
+    const MAX_LINES: usize = 400;
+    const MAX_BYTES: usize = 128 * 1024;
+    let before = &text[..fatal_start];
+    let lines: Vec<&str> = before.lines().collect();
+    let at = lines.iter().rposition(|line| {
+        line.starts_with('[')
+            && (line.contains("/ERROR]") || line.contains("/FATAL]"))
+            && MARKERS.iter().any(|marker| line.contains(marker))
+    })?;
+    if lines.len() - at > MAX_LINES {
+        return None;
+    }
+    let start = lines[..at].iter().map(|l| l.len() + 1).sum::<usize>();
+    let block = &before[start..];
+    if block.len() > MAX_BYTES {
+        return None;
+    }
+    // The record is the marker line and what follows until the next log entry or section.
+    let mut end = block.find('\n').map_or(block.len(), |n| n + 1);
+    for line in block[end..].split_inclusive('\n') {
+        if exception_record_boundary(line) {
+            break;
+        }
+        end += line.len();
+    }
+    let block = &block[..end];
+    block
+        .lines()
+        .skip(1)
+        .any(|line| line.trim_start().starts_with("at "))
+        .then_some(block)
+}
+
+/// Names the exception in `block` and notes the JVM crash that followed as a side effect.
+fn exception_before_fatal_diagnosis(
+    block: &str,
+    fatal: &str,
+    library: &str,
+) -> (Diagnosis, String) {
+    let signal = fatal
+        .strip_prefix("# ")
+        .and_then(|f| f.split_whitespace().next())
+        .unwrap_or("a fatal error");
+    let exception_line = block
+        .lines()
+        .skip(1)
+        .map(str::trim)
+        .find(|line| !line.is_empty() && !line.starts_with("at "))
+        .unwrap_or_default();
+    let name = exception_line
+        .split(|c: char| c == ':' || c.is_whitespace())
+        .next()
+        .unwrap_or_default();
+    let frame = block
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("at "))
+        .map(|line| line.replace("knot//", ""));
+    let note = format!(
+        "The Java runtime then crashed ({signal} in {library}) while the game was building its crash report. That crash is a side effect, not the cause."
+    );
+    if let Some((diagnosis, _)) = diagnose_log_rules(block, None, None) {
+        let detail = format!("{} {note}", diagnosis.detail);
+        return (
+            Diagnosis {
+                detail,
+                ..diagnosis
+            },
+            head_of(exception_line, 2048).to_owned(),
+        );
+    }
+    let at = frame.map_or_else(String::new, |f| format!(" It was thrown at {f}."));
+    let message = head_of(exception_line, 400);
+    (
+        Diagnosis::new(
+            format!("Minecraft crashed with {name}"),
+            format!("The game threw an unhandled exception: {message}.{at} {note}"),
+            Vec::new(),
+        ),
+        head_of(exception_line, 2048).to_owned(),
+    )
+}
+
 pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     let (report, fatal) = java_fatal_error(text)?;
+    // `report` is a slice of `text`: its offset is where the fatal error starts.
+    let fatal_start = (report.as_ptr() as usize).checked_sub(text.as_ptr() as usize);
     let compiler_thread = report.lines().any(|line| {
         line.trim_start().starts_with("Current thread ")
             && (line.contains("\"C2 CompilerThread") || line.contains("\"C1 CompilerThread"))
@@ -2186,6 +2277,16 @@ pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     } else if let Some(native) = native_library_diagnosis(text, report, fatal) {
         native
     } else if let Some(jvm) = jvm_frame_diagnosis(text, report, fatal) {
+        // A Java exception logged just before the JVM crash is the real cause.
+        if let Some(block) = fatal_start.and_then(|start| exception_before_fatal(text, start)) {
+            return Some(exception_before_fatal_diagnosis(
+                block,
+                fatal,
+                jvm.title
+                    .rsplit_once('(')
+                    .map_or("the Java runtime", |(_, l)| l.trim_end_matches(')')),
+            ));
+        }
         jvm
     } else {
         diagnose_log_rules(report, None, None).map_or_else(
@@ -10714,5 +10815,72 @@ mod jvm_fatal_tests {
         let d = crate::crash_conflicts::diagnose_exit_in(&log, 1, &mods).unwrap();
         assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
         assert!(referenced_hs_err("no report here", dir.path()).is_none());
+    }
+
+    const REAL_EXCEPTION: &str = "[20:09:37] [Render thread/INFO]: [System] [CHAT] hello\n[20:09:40] [Render thread/ERROR]: Unreported exception thrown!\njava.lang.ClassCastException: class net.minecraft.class_2680 cannot be cast to class java.lang.Byte (net.minecraft.class_2680 is in unnamed module of loader 'knot' @243c4f91; java.lang.Byte is in module java.base of loader 'bootstrap')\n\tat knot//net.minecraft.class_1297.method_5795(class_1297.java:3016)\n\tat knot//net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer.isEntityVisible(SodiumWorldRenderer.java:437)\n\tat knot//net.minecraft.class_310.method_1514(class_310.java:966)\n[20:09:40] [Render thread/WARN]: Failed retrieving info for group graphics\n";
+
+    #[test]
+    fn java_exception_before_a_jvm_crash_is_the_primary_cause() {
+        let text = format!(
+            "{LOG}{REAL_EXCEPTION}{}",
+            hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", "")
+        );
+        let (d, evidence) = java_fatal_diagnosis(&text).unwrap();
+        assert_eq!(
+            d.title,
+            "Minecraft crashed with java.lang.ClassCastException"
+        );
+        assert!(d.detail.contains("cannot be cast to class java.lang.Byte"));
+        assert!(d.detail.contains("SodiumWorldRenderer") || d.detail.contains("class_1297"));
+        assert!(d.detail.contains(
+            "EXCEPTION_ACCESS_VIOLATION in jvm.dll) while the game was building its crash report"
+        ));
+        assert!(d.detail.contains("side effect, not the cause"));
+        assert!(evidence.starts_with("java.lang.ClassCastException"));
+        let d = diagnose(&text).unwrap();
+        assert_eq!(
+            d.title,
+            "Minecraft crashed with java.lang.ClassCastException"
+        );
+    }
+
+    #[test]
+    fn a_jvm_crash_without_a_nearby_java_exception_stays_generic() {
+        // Not a crash-causing record: an ordinary logged error is not blamed for the JVM crash.
+        let ordinary = "[20:09:40] [Render thread/ERROR]: Failed to load thing\njava.io.IOException: nope\n\tat example.Foo.bar(Foo.java:1)\n";
+        let text = format!(
+            "{LOG}{ordinary}{}",
+            hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", "")
+        );
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
+        // The exception record is far from the fatal error.
+        let filler = "[20:10:00] [Render thread/INFO]: chat line\n".repeat(500);
+        let far = format!(
+            "{LOG}{REAL_EXCEPTION}{filler}{}",
+            hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", "")
+        );
+        let (d, _) = java_fatal_diagnosis(&far).unwrap();
+        assert_eq!(d.title, "The Java runtime crashed (jvm.dll)");
+    }
+
+    #[test]
+    fn a_matching_rule_names_the_exception_and_notes_the_jvm_crash() {
+        let exception = "[20:09:40] [Render thread/ERROR]: Unreported exception thrown!\njava.lang.OutOfMemoryError: Java heap space\n\tat example.Foo.bar(Foo.java:1)\n";
+        let text = format!(
+            "{LOG}{exception}{}",
+            hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", "")
+        );
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert!(
+            !d.title.starts_with("The Java runtime crashed"),
+            "{}",
+            d.title
+        );
+        assert!(
+            d.detail.contains("side effect, not the cause"),
+            "{}",
+            d.detail
+        );
     }
 }

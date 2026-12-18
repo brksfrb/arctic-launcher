@@ -15,8 +15,62 @@ public final class CrashDiagnostics {
     private static volatile boolean started;
     private static volatile boolean stopped;
     private static volatile boolean hung;
+    private static volatile boolean crashing;
+    /** Set (besides the field) because a javaagent and Fabric can see separate copies of this class. */
+    private static final String CRASHING_PROPERTY = "arctic.diagnostics.crashing";
+    /** Test seam: the all-threads dump. */
+    static volatile java.util.function.Supplier<Map<Thread, StackTraceElement[]>> allThreads = new java.util.function.Supplier<Map<Thread, StackTraceElement[]>>() {
+        public Map<Thread, StackTraceElement[]> get() {
+            return Thread.getAllStackTraces();
+        }
+    };
     private static Logger logger;
     private CrashDiagnostics() {}
+
+    /**
+     * Minecraft has started handling a crash (a crash report is being built). Every thread dump
+     * is a JVM safepoint operation, and one taken while the game is crashing and gathering system
+     * info has crashed the JVM natively (crash #1085), hiding the real Java exception. From here on
+     * no all-threads dump or all-thread query runs. Never throws; there is no way back.
+     */
+    public static void crashing() {
+        crashing = true;
+        try {
+            System.setProperty(CRASHING_PROPERTY, "true");
+        } catch (Throwable ignored) { }
+    }
+
+    public static boolean isCrashing() {
+        if (crashing) return true;
+        try {
+            return System.getProperty(CRASHING_PROPERTY) != null;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** The hang dump's other-threads section; a note instead while the game is crashing. */
+    static void otherThreads(java.io.PrintWriter dump, Thread clientThread) {
+        Map<Thread, StackTraceElement[]> all = null;
+        try {
+            all = allStackTraces();
+        } catch (Throwable ignored) { }
+        if (all == null) {
+            dump.println(PREFIX + "other threads skipped (game is crashing or dump failed)"); // i18n-ignore
+            return;
+        }
+        for (Map.Entry<Thread, StackTraceElement[]> entry : all.entrySet()) {
+            if (entry.getKey() == clientThread) continue;
+            dump.println(PREFIX + "thread \"" + entry.getKey().getName() + "\" " + entry.getKey().getState());
+            for (StackTraceElement frame : entry.getValue()) dump.println("    at " + frame);
+        }
+    }
+
+    /** Every thread's stack, or null while the game is crashing (see {@link #crashing()}). */
+    static Map<Thread, StackTraceElement[]> allStackTraces() {
+        if (isCrashing()) return null;
+        return allThreads.get();
+    }
 
     public static synchronized void install() {
         // A javaagent and Fabric can see separate copies of core classes.
@@ -30,7 +84,12 @@ public final class CrashDiagnostics {
         Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
             public void run() {
                 OUT.println(PREFIX + "shutdown hook ran; " + identity + "; minecraft stop started=" + System.getProperty("arctic.diagnostics.stopping", "false") + "; minecraft stop complete=" + System.getProperty("arctic.diagnostics.stopped", "false")); // i18n-ignore
-                for (Map.Entry<Thread, StackTraceElement[]> entry : Thread.getAllStackTraces().entrySet()) {
+                Map<Thread, StackTraceElement[]> all = allStackTraces();
+                if (all == null) {
+                    OUT.println(PREFIX + "game was crashing; thread dump skipped"); // i18n-ignore
+                    all = java.util.Collections.emptyMap();
+                }
+                for (Map.Entry<Thread, StackTraceElement[]> entry : all.entrySet()) {
                     boolean exiting = false;
                     for (StackTraceElement frame : entry.getValue()) {
                         if ((frame.getClassName().equals("java.lang.Runtime") && frame.getMethodName().equals("exit"))
@@ -121,11 +180,7 @@ public final class CrashDiagnostics {
                             dump.println(PREFIX + "hang begin; no render progress for " + ((now - last) / 1_000_000) + " ms"); // i18n-ignore
                             dump.println(PREFIX + "thread \"" + clientThread.getName() + "\" " + clientThread.getState());
                             for (StackTraceElement frame : clientThread.getStackTrace()) dump.println("    at " + frame);
-                            for (Map.Entry<Thread, StackTraceElement[]> entry : Thread.getAllStackTraces().entrySet()) {
-                                if (entry.getKey() == clientThread) continue;
-                                dump.println(PREFIX + "thread \"" + entry.getKey().getName() + "\" " + entry.getKey().getState());
-                                for (StackTraceElement frame : entry.getValue()) dump.println("    at " + frame);
-                            }
+                            otherThreads(dump, clientThread);
                             dump.println(PREFIX + "hang end"); // i18n-ignore
                             dump.flush();
                             OUT.print(buffer.toString());

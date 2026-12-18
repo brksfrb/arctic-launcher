@@ -100,7 +100,7 @@ class FreezeWatchdogTest {
 		assertTrue(first.contains("screen: example.OptionsScreen"), first);
 		assertTrue(first.contains("Thread.sleep"), first);
 		assertTrue(first.contains("test event 7"), first);
-		assertTrue(first.contains("thread \""), first); // Other threads captured before the first write.
+		assertFalse(first.contains("== All other threads"), first); // The all-threads dump waits for a 10 s freeze.
 		assertTrue(lines.isEmpty(), lines.toString());
 		assertEquals(snapshot, awaitSnapshot(out, 6.0, 4500));
 		assertTrue(read(snapshot).contains("still frozen when written"));
@@ -282,5 +282,80 @@ class FreezeWatchdogTest {
 			Thread.sleep(50);
 		}
 		throw new AssertionError("No in-progress freeze snapshot after " + seconds + " s");
+	}
+
+	/** Runs one freeze's samples against a counting all-threads dump instead of a real freeze. */
+	private int[] dumpsAfter(long[] elapsedSeconds, boolean crashing, FreezeWatchdog.Freeze f) {
+		final int[] dumps = {0};
+		java.util.function.Supplier<java.util.Map<Thread, StackTraceElement[]>> saved = CrashDiagnostics.allThreads;
+		CrashDiagnostics.allThreads = new java.util.function.Supplier<java.util.Map<Thread, StackTraceElement[]>>() {
+			public java.util.Map<Thread, StackTraceElement[]> get() {
+				dumps[0]++;
+				return java.util.Collections.singletonMap(new Thread("other"), new StackTraceElement[0]);
+			}
+		};
+		try {
+			if (crashing) CrashDiagnostics.crashing();
+			FreezeWatchdog.Watch watch = new FreezeWatchdog.Watch(Thread.currentThread(), dir.toFile());
+			for (long s : elapsedSeconds) watch.sample(f, s * 1_000_000_000L, 500_000_000L);
+		} finally {
+			CrashDiagnostics.allThreads = saved;
+			System.clearProperty("arctic.diagnostics.crashing");
+			CrashDiagnosticsTest.resetCrashing();
+		}
+		return dumps;
+	}
+
+	@Test void aTwoSecondFreezeNeverDumpsAllThreads() {
+		FreezeWatchdog.Freeze f = new FreezeWatchdog.Freeze();
+		int[] dumps = dumpsAfter(new long[] {2, 3, 5, 9}, false, f);
+		assertEquals(0, dumps[0]);
+		assertEquals(4, f.samples);
+		assertTrue(f.others.isEmpty());
+		assertFalse(f.deepDone);
+		assertFalse(f.blocked.contains("Deadlocks:"), f.blocked); // no all-thread deadlock scan yet
+	}
+
+	@Test void aTenSecondFreezeDumpsAllThreadsExactlyOnce() {
+		FreezeWatchdog.Freeze f = new FreezeWatchdog.Freeze();
+		int[] dumps = dumpsAfter(new long[] {2, 3, 10, 11, 12, 30}, false, f);
+		assertEquals(1, dumps[0]);
+		assertTrue(f.deepDone);
+		assertTrue(f.others.contains("thread \"other\""), f.others);
+		assertTrue(f.blocked.contains("Deadlocks:"), f.blocked);
+		assertTrue(f.render(false, 0).contains("== All other threads"));
+	}
+
+	@Test void aNewFreezeGetsItsOwnLateDump() {
+		FreezeWatchdog.Freeze first = new FreezeWatchdog.Freeze();
+		FreezeWatchdog.Freeze second = new FreezeWatchdog.Freeze();
+		assertEquals(1, dumpsAfter(new long[] {10, 11}, false, first)[0]);
+		assertEquals(1, dumpsAfter(new long[] {10, 11}, false, second)[0]);
+	}
+
+	@Test void noThreadQueryRunsWhileTheGameIsCrashing() {
+		FreezeWatchdog.Freeze f = new FreezeWatchdog.Freeze();
+		int[] dumps = dumpsAfter(new long[] {2, 3, 10, 20}, true, f);
+		assertEquals(0, dumps[0]);
+		assertFalse(f.deepDone);
+		assertTrue(f.others.isEmpty());
+		assertEquals(4, f.samples); // the client's own stack is still sampled
+		assertTrue(f.blocked.contains("Skipped"), f.blocked);
+
+		final int[] beanCalls = {0};
+		ThreadMXBean bean = (ThreadMXBean) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {ThreadMXBean.class},
+				(proxy, method, args) -> {
+					beanCalls[0]++;
+					return null;
+				});
+		CrashDiagnostics.crashing();
+		try {
+			assertTrue(FreezeWatchdog.blockedOn(bean, 1L).contains("Skipped"));
+			assertEquals("", FreezeWatchdog.otherThreads(Thread.currentThread()));
+		} finally {
+			System.clearProperty("arctic.diagnostics.crashing");
+			CrashDiagnosticsTest.resetCrashing();
+		}
+		assertEquals(0, beanCalls[0]);
 	}
 }

@@ -12,6 +12,47 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CrashDiagnosticsTest {
     @Test
+    void noThreadDumpRunsWhileTheGameIsCrashing() {
+        final int[] dumps = {0};
+        java.util.function.Supplier<java.util.Map<Thread, StackTraceElement[]>> saved = CrashDiagnostics.allThreads;
+        CrashDiagnostics.allThreads = new java.util.function.Supplier<java.util.Map<Thread, StackTraceElement[]>>() {
+            public java.util.Map<Thread, StackTraceElement[]> get() {
+                dumps[0]++;
+                return java.util.Collections.singletonMap(new Thread("other"), new StackTraceElement[0]);
+            }
+        };
+        try {
+            java.io.StringWriter before = new java.io.StringWriter();
+            CrashDiagnostics.otherThreads(new java.io.PrintWriter(before), Thread.currentThread());
+            assertEquals(1, dumps[0]);
+            assertTrue(before.toString().contains("thread \"other\""), before.toString());
+
+            CrashDiagnostics.crashing();
+            assertTrue(CrashDiagnostics.isCrashing());
+            java.io.StringWriter during = new java.io.StringWriter();
+            CrashDiagnostics.otherThreads(new java.io.PrintWriter(during), Thread.currentThread());
+            assertNull(CrashDiagnostics.allStackTraces());
+            assertEquals(1, dumps[0], "the hang watchdog must not dump while crashing");
+            assertTrue(during.toString().contains("skipped (game is crashing"), during.toString());
+        } finally {
+            CrashDiagnostics.allThreads = saved;
+            System.clearProperty("arctic.diagnostics.crashing");
+            resetCrashing();
+        }
+        assertFalse(CrashDiagnostics.isCrashing());
+    }
+
+    static void resetCrashing() {
+        try {
+            Field f = CrashDiagnostics.class.getDeclaredField("crashing");
+            f.setAccessible(true);
+            f.setBoolean(null, false);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
     void recoverySurvivesOutsideTheLogBuffer(@TempDir Path directory) throws Exception {
         String classpath = new File(CrashDiagnostics.class.getProtectionDomain().getCodeSource().getLocation().toURI())
                 + File.pathSeparator
