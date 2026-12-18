@@ -311,8 +311,12 @@ impl ArcticApp {
         } else {
             Stroke::new(1.0, p.card_stroke)
         };
-        let mut join = false;
-        let mut add = false;
+        let (mut join, mut add) = (false, false);
+        let uri = self
+            .discover
+            .icons
+            .get(&s.address)
+            .or_else(|| self.servers.icons.get(&s.address));
         egui::Frame::new()
             .fill(p.card_fill)
             .stroke(stroke)
@@ -320,80 +324,8 @@ impl ArcticApp {
             .inner_margin(10.0)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    join = widgets::button(ui, p, Some(Icon::Play), t!("instances.join"), true)
-                        .clicked();
-                    add = widgets::icon_button(
-                        ui,
-                        p,
-                        Icon::Plus,
-                        t!("instances.add_to_your_server_list"),
-                    )
-                    .clicked();
-                    ui.add_space(6.0);
-                    ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                        ui.label(
-                            RichText::new(format!("{} / {}", s.players, s.max_players))
-                                .color(p.text),
-                        );
-                        // Only the exception is tagged: a Microsoft account is the normal case.
-                        if s.cracked == Some(true) {
-                            ui.label(RichText::new("cracked").small().color(p.muted))
-                                .on_hover_text(t!(
-                                    "instances.lets_any_name_in_works_with_offline_accounts"
-                                ));
-                        }
-                    });
-                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        let uri = self
-                            .discover
-                            .icons
-                            .get(&s.address)
-                            .or_else(|| self.servers.icons.get(&s.address));
-                        server_icon(ui, p, uri);
-                        ui.vertical(|ui| {
-                            ui.set_max_width(ui.available_width());
-                            ui.add(
-                                egui::Label::new(RichText::new(&s.name).strong().color(p.text))
-                                    .truncate(),
-                            );
-                            ui.add(
-                                egui::Label::new(RichText::new(&s.address).small().color(p.muted))
-                                    .truncate(),
-                            );
-                            if !s.partner.is_empty() {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(&s.partner).small().color(p.accent),
-                                    )
-                                    .truncate(),
-                                )
-                                .on_hover_text(t!("instances.a_partner_of_arctic_launcher"));
-                            }
-                            let mut detail = Vec::new();
-                            if !s.tags.is_empty() {
-                                detail.push(s.tags.join(" · "));
-                            }
-                            if !s.version.is_empty() {
-                                detail.push(s.version.clone());
-                            }
-                            if !detail.is_empty() {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(detail.join("  |  ")).small().color(p.muted),
-                                    )
-                                    .truncate(),
-                                );
-                            }
-                            if !s.description.is_empty() {
-                                ui.add(
-                                    egui::Label::new(RichText::new(&s.description).color(p.muted))
-                                        .truncate(),
-                                );
-                            }
-                        });
-                    });
-                });
+                let card = card_contents(ui, p, s, uri);
+                (join, add) = (card.join, card.add);
             });
         if add {
             let instance = self.selected_instance().clone();
@@ -599,6 +531,144 @@ impl ArcticApp {
     }
 }
 
+/// What `card_contents` reports: the clicks and where the three vertically-centred parts ended up.
+struct Card {
+    join: bool,
+    add: bool,
+    icon: egui::Rect,
+    text: egui::Rect,
+    buttons: egui::Rect,
+    count: egui::Rect,
+}
+
+impl Default for Card {
+    fn default() -> Self {
+        Self {
+            join: false,
+            add: false,
+            icon: egui::Rect::NOTHING,
+            text: egui::Rect::NOTHING,
+            buttons: egui::Rect::NOTHING,
+            count: egui::Rect::NOTHING,
+        }
+    }
+}
+
+/// The inside of a card: icon + text column on the left; Join, add and the player count on the
+/// right.
+fn card_contents(
+    ui: &mut egui::Ui,
+    p: &crate::theme::Palette,
+    s: &PublicServer,
+    uri: Option<&String>,
+) -> Card {
+    let mut card = Card::default();
+    let layout = egui::Layout::right_to_left(egui::Align::Center);
+    // `pad`: how far to push the text column down to centre it (a `vertical` child is anchored
+    // at the top of the row, unlike the icon and buttons, which are placed by the layout).
+    let mut add_all = |ui: &mut egui::Ui, pad: f32| -> f32 {
+        let join = widgets::button(ui, p, Some(Icon::Play), t!("instances.join"), true);
+        let add = widgets::icon_button(ui, p, Icon::Plus, t!("instances.add_to_your_server_list"));
+        card.join = join.clicked();
+        card.add = add.clicked();
+        card.buttons = join.rect | add.rect;
+        ui.add_space(6.0);
+        card.count = player_count_column(ui, p, s);
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            card.icon = server_icon(ui, p, uri);
+            let mut rect = ui.available_rect_before_wrap();
+            rect.min.y += pad;
+            card.text = ui
+                .scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                    |ui| text_column(ui, p, s),
+                )
+                .response
+                .rect;
+        });
+        card.text.height()
+    };
+    // Natural height first: top-aligned in a zero-height rect the row is as tall as its tallest part.
+    let mut rect = ui.available_rect_before_wrap();
+    rect.max.y = rect.min.y;
+    let mut probe = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("probe")
+            .max_rect(rect)
+            .layout(layout)
+            .invisible(),
+    );
+    let text_height = add_all(&mut probe, 0.0);
+    let height = probe.min_rect().height();
+    rect.max.y = rect.min.y + height;
+    let pad = ((height - text_height) / 2.0).max(0.0);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui| {
+        add_all(ui, pad)
+    });
+    card
+}
+
+/// Name, address and the optional partner / tags / version / description lines.
+fn text_column(ui: &mut egui::Ui, p: &crate::theme::Palette, s: &PublicServer) {
+    ui.set_max_width(ui.available_width());
+    ui.add(egui::Label::new(RichText::new(&s.name).strong().color(p.text)).truncate());
+    ui.add(egui::Label::new(RichText::new(&s.address).small().color(p.muted)).truncate());
+    if !s.partner.is_empty() {
+        ui.add(egui::Label::new(RichText::new(&s.partner).small().color(p.accent)).truncate())
+            .on_hover_text(t!("instances.a_partner_of_arctic_launcher"));
+    }
+    let mut detail = Vec::new();
+    if !s.tags.is_empty() {
+        detail.push(s.tags.join(" · "));
+    }
+    if !s.version.is_empty() {
+        detail.push(s.version.clone());
+    }
+    if !detail.is_empty() {
+        ui.add(
+            egui::Label::new(RichText::new(detail.join("  |  ")).small().color(p.muted)).truncate(),
+        );
+    }
+    if !s.description.is_empty() {
+        ui.add(egui::Label::new(RichText::new(&s.description).color(p.muted)).truncate());
+    }
+}
+
+/// The right-aligned "players / max" column (plus the "cracked" tag).
+fn player_count_column(
+    ui: &mut egui::Ui,
+    p: &crate::theme::Palette,
+    s: &PublicServer,
+) -> egui::Rect {
+    // One right-aligned label: a layout child (`with_layout` / `vertical`) in this right-to-left
+    // row would take the row's whole height (or width) instead of its own size.
+    let mut job = egui::text::LayoutJob {
+        halign: egui::Align::Max,
+        ..Default::default()
+    };
+    let body = egui::TextStyle::Body.resolve(ui.style());
+    job.append(
+        &format!("{} / {}", s.players, s.max_players),
+        0.0,
+        egui::TextFormat::simple(body, p.text),
+    );
+    // Only the exception is tagged: a Microsoft account is the normal case.
+    let cracked = s.cracked == Some(true);
+    if cracked {
+        let small = egui::TextStyle::Small.resolve(ui.style());
+        job.append("\ncracked", 0.0, egui::TextFormat::simple(small, p.muted));
+    }
+    let label = ui.label(job);
+    if cracked {
+        label.on_hover_text(t!("instances.lets_any_name_in_works_with_offline_accounts"))
+    } else {
+        label
+    }
+    .rect
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -630,5 +700,113 @@ mod tests {
         assert_eq!(names(Sort::MostPlayers), "a,D,b,c");
         assert_eq!(names(Sort::FewestPlayers), "b,D,a,c");
         assert_eq!(names(Sort::Name), "a,b,c,D");
+    }
+
+    /// Where the parts of each card in a 380px scroll area ended up, laid out like `public_row`.
+    fn cards(servers: &[PublicServer], font_scale: f32) -> Vec<(egui::Rect, Card)> {
+        let p = crate::theme::palette(arctic_core::settings::ThemeMode::Dark);
+        let ctx = egui::Context::default();
+        crate::fonts::install_ui(&ctx);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                vec2(800.0, 800.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = Vec::new();
+        // Two passes so any layout settling is included.
+        for _ in 0..3 {
+            out.clear();
+            let mut full = ctx.run_ui(input.clone(), |ui| {
+                crate::theme::apply(ui.ctx(), p);
+                for font in ui.style_mut().text_styles.values_mut() {
+                    font.size *= font_scale;
+                }
+                egui::ScrollArea::vertical()
+                    .max_height(LIST_HEIGHT)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        for s in servers {
+                            let mut card = Card::default();
+                            let r = egui::Frame::new().inner_margin(10.0).show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                card = card_contents(ui, p, s, None);
+                            });
+                            out.push((r.response.rect, std::mem::take(&mut card)));
+                        }
+                    });
+            });
+            full.textures_delta.clear();
+        }
+        out
+    }
+
+    fn rich(name: &str) -> PublicServer {
+        let mut s = server(name, 10, true);
+        s.cracked = Some(true);
+        s.partner = "Partner".into();
+        s.tags = vec!["pvp".into(), "survival".into()];
+        s.version = "1.8.9".into();
+        s.description = "A long description line".into();
+        s
+    }
+
+    /// The row is as tall as its tallest part plus the 10px margins, the same for every row, and
+    /// the vertical centres of the row, icon, text column, buttons and player count coincide.
+    fn assert_rows(servers: &[PublicServer], font_scale: f32) -> Vec<(egui::Rect, Card)> {
+        let rows = cards(servers, font_scale);
+        assert_eq!(rows.len(), servers.len());
+        let first = rows[0].0.height();
+        for (rect, c) in &rows {
+            let h = rect.height();
+            assert!(h < LIST_HEIGHT - 20.0, "row stretched: {h}");
+            assert!((h - first).abs() < 0.5, "rows differ: {h} vs {first}");
+            let content = c.icon.height().max(c.text.height());
+            assert!(
+                (h - (content + 20.0)).abs() < 1.0,
+                "row {h}, content {content}"
+            );
+            assert!(
+                rect.min.x >= -0.5 && rect.max.x <= 800.5,
+                "row overflows: {rect:?}"
+            );
+            let mid = rect.center().y;
+            for (what, r) in [
+                ("icon", c.icon),
+                ("text", c.text),
+                ("buttons", c.buttons),
+                ("count", c.count),
+            ] {
+                assert!(
+                    (r.center().y - mid).abs() <= 1.0,
+                    "{what} centre {} vs row centre {mid}",
+                    r.center().y
+                );
+            }
+        }
+        rows
+    }
+
+    #[test]
+    fn plain_rows_are_icon_high_and_centred() {
+        let servers: Vec<_> = (0..4).map(|i| server(&format!("s{i}"), 10, true)).collect();
+        assert_rows(&servers, 1.0);
+    }
+
+    /// Smaller fonts (as on other platforms) leave the text column shorter than the icon.
+    #[test]
+    fn short_text_is_centred_against_the_icon() {
+        let servers: Vec<_> = (0..3).map(|i| server(&format!("s{i}"), 10, true)).collect();
+        let rows = assert_rows(&servers, 0.8);
+        assert!(rows.iter().all(|(_, c)| c.text.height() < c.icon.height()));
+    }
+
+    #[test]
+    fn detailed_rows_are_content_high_and_centred() {
+        let servers: Vec<_> = (0..4).map(|i| rich(&format!("s{i}"))).collect();
+        // Five text lines are taller than the 40px icon on any font: the text sets the height.
+        let rows = assert_rows(&servers, 1.0);
+        assert!(rows.iter().all(|(_, c)| c.text.height() > c.icon.height()));
     }
 }

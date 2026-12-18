@@ -652,7 +652,12 @@ pub(super) fn set_server_icon(
     icons.insert(address.to_owned(), uri);
 }
 
-pub(super) fn server_icon(ui: &mut egui::Ui, p: &crate::theme::Palette, uri: Option<&String>) {
+/// The server icon (or a placeholder); returns where it was drawn.
+pub(super) fn server_icon(
+    ui: &mut egui::Ui,
+    p: &crate::theme::Palette,
+    uri: Option<&String>,
+) -> egui::Rect {
     let (rect, _) = ui.allocate_exact_size(vec2(ICON, ICON), egui::Sense::hover());
     if ui.is_rect_visible(rect) {
         if let Some(uri) = uri {
@@ -664,13 +669,14 @@ pub(super) fn server_icon(ui: &mut egui::Ui, p: &crate::theme::Palette, uri: Opt
                 egui::Image::from_texture(texture)
                     .corner_radius(CornerRadius::same(6))
                     .paint_at(ui, rect);
-                return;
+                return rect;
             }
         }
         ui.painter()
             .rect_filled(rect, CornerRadius::same(6), p.surface_hover);
         icons::draw(ui.painter(), Icon::Friends, rect.shrink(11.0), p.muted);
     }
+    rect
 }
 
 /// "Alice, Bob, Carol, Dan +3 more" from the player sample.
