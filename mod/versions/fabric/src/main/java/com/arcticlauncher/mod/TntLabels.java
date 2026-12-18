@@ -28,14 +28,24 @@ final class TntLabels {
 			NAMED.clear();
 			return;
 		}
-		if (!on && NAMED.isEmpty()) {
+		if (!on) {
+			if (!NAMED.isEmpty()) {
+				for (Integer id : NAMED.keySet()) {
+					Entity e = mc.level.getEntity(id);
+					if (e != null) {
+						e.setCustomName(null);
+						e.setCustomNameVisible(false);
+					}
+				}
+				NAMED.clear();
+			}
 			return;
 		}
 		Entity viewer = mc.player;
 		double px = viewer != null ? Compat.x(viewer) : 0.0;
 		double py = viewer != null ? Compat.y(viewer) : 0.0;
 		double pz = viewer != null ? Compat.z(viewer) : 0.0;
-		Map<Integer, String> nextNamed = on ? new HashMap<Integer, String>(Math.min(NAMED.size() + 8, MAX_LABELED * 2)) : null;
+		Map<Integer, String> nextNamed = new HashMap<Integer, String>(Math.min(NAMED.size() + 8, MAX_LABELED * 2));
 		int labeled = 0;
 		//#if MC >= 1.14
 		for (Entity e : mc.level.entitiesForRendering()) {
@@ -45,7 +55,6 @@ final class TntLabels {
 			if (!(e instanceof net.minecraft.world.entity.item.PrimedTnt)) {
 				continue;
 			}
-			int id = e.getId();
 			int fuse = ((net.minecraft.world.entity.item.PrimedTnt) e).getFuse();
 			boolean removed;
 			//#if MC >= 1.17
@@ -53,40 +62,48 @@ final class TntLabels {
 			//#else
 			removed = e.removed;
 			//#endif
-			boolean active = on && !removed && fuse > 0 && labeled < MAX_LABELED;
-			if (active && viewer != null) {
+			if (removed || fuse <= 0) {
+				continue;
+			}
+			if (viewer != null) {
 				double dx = Compat.x(e) - px;
 				double dy = Compat.y(e) - py;
 				double dz = Compat.z(e) - pz;
 				if (dx * dx + dy * dy + dz * dz > MAX_RANGE_SQ) {
-					active = false;
+					continue;
 				}
 			}
-			if (active) {
-				String text = (fuse <= 20 ? "\u00a7c" : "\u00a7e") + (Math.round(fuse / 2.0) / 10.0) + "s";
-				String prev = NAMED.get(id);
-				if (!text.equals(prev) || !e.isCustomNameVisible()) {
-					Component comp = COMPONENTS.get(text);
-					if (comp == null) {
-						comp = Compat.literal(text);
-						if (COMPONENTS.size() < 256) {
-							COMPONENTS.put(text, comp);
-						}
+			int id = e.getId();
+			String text = (fuse <= 20 ? "\u00a7c" : "\u00a7e") + (Math.round(fuse / 2.0) / 10.0) + "s";
+			String prev = NAMED.remove(id);
+			if (!text.equals(prev) || !e.isCustomNameVisible()) {
+				Component comp = COMPONENTS.get(text);
+				if (comp == null) {
+					comp = Compat.literal(text);
+					if (COMPONENTS.size() < 256) {
+						COMPONENTS.put(text, comp);
 					}
-					e.setCustomName(comp);
-					e.setCustomNameVisible(true);
 				}
-				nextNamed.put(id, text);
-				labeled++;
-			} else if (NAMED.containsKey(id)) {
-				e.setCustomName(null);
-				e.setCustomNameVisible(false);
+				e.setCustomName(comp);
+				e.setCustomNameVisible(true);
+			}
+			nextNamed.put(id, text);
+			if (++labeled >= MAX_LABELED) {
+				break;
 			}
 		}
-		NAMED.clear();
-		if (nextNamed != null) {
-			NAMED.putAll(nextNamed);
+		// Clear any previously named TNT that expired, moved out of range, or fell past the cap.
+		if (!NAMED.isEmpty()) {
+			for (Integer id : NAMED.keySet()) {
+				Entity e = mc.level.getEntity(id);
+				if (e != null) {
+					e.setCustomName(null);
+					e.setCustomNameVisible(false);
+				}
+			}
+			NAMED.clear();
 		}
+		NAMED.putAll(nextNamed);
 	}
 }
 //#endif
