@@ -446,7 +446,7 @@ public final class ChatTranslate {
 		String text = data.text;
 		Entry e = ENTRIES.get(data);
 		if (e == null || e.state == State.PENDING || e.state == State.SAME || e.state == State.EMPTY) return null;
-		if (data.source != null && !fromOther(text, data.source, playerName())) return null;
+		if (!fromOther(text, data.source, playerName())) return null;
 		ClientConfig c = ArcticClient.config();
 		if (c == null || !c.chatTranslate || !e.target.equals(target(c))) return null;
 		if (e.state == State.FAILED) return note(runs, text, data.source, e.error);
@@ -778,6 +778,8 @@ public final class ChatTranslate {
 		String sender;
 		if (source != null) {
 			if (source == Source.OUTGOING) return false;
+			// No player sender in the metadata: a server or system line, like one without a prefix.
+			if (source.sender == null || source.sender.trim().isEmpty()) return serverMessages;
 			sender = source.sender;
 		} else {
 			if (OUTGOING.matcher(plain).find()) return false;
@@ -785,10 +787,23 @@ public final class ChatTranslate {
 			if (n == 0) return serverMessages;
 			Matcher direct = DIRECT.matcher(plain);
 			sender = direct.find() ? direct.group(1) : plain.substring(0, n);
+			if (serverMessages) {
+				// The prefix may be server text ("Welcome Alex: ..."): only the name as the sender token counts as own.
+				if (me == null || me.isEmpty()) return true;
+				return !clearlyOwn(plain, direct.find(0) ? direct.group(1) : null, me);
+			}
 		}
 		if (me == null || me.isEmpty()) return true;
 		return !Pattern.compile("(?<![A-Za-z0-9_])" + Pattern.quote(me) + "(?![A-Za-z0-9_])", Pattern.CASE_INSENSITIVE)
 				.matcher(sender).find();
+	}
+
+	/** Whether the line starts with the player's own name as the sender token (not just somewhere in the prefix). */
+	private static boolean clearlyOwn(String plain, String directSender, String me) {
+		if (directSender != null) return strip(directSender).trim().equalsIgnoreCase(me);
+		String q = Pattern.quote(me);
+		return Pattern.compile("(?i)^(?:\\[[^\\]]{1,32}\\]\\s?)*(?:<" + q + ">|" + q
+				+ "\\s?(?::|：|»|>|->|➤|\\|)|From\\s+" + q + ":|" + q + " whispers(?: to you)?:)").matcher(plain).find();
 	}
 
 	/** The button's size for a line this tall (GUI pixels). */

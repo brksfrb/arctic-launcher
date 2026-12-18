@@ -1,6 +1,7 @@
 package com.arcticlauncher.client.feature;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -657,6 +658,62 @@ class ChatTranslateTest {
 		ChatCopy.Data chat = new ChatCopy.Data("<Steve> hola\namigos", false);
 		ChatTranslate.index(runs(chat.text, "chat"), chat);
 		assertEquals("hola amigos", ChatTranslate.payload(chat.translationPieces));
+		for (boolean on : new boolean[] {true, false}) {
+			assertTrue(ChatTranslate.eligible("<Steve> hola\namigos", null, "Alex", on));
+		}
+	}
+
+	@Test
+	void sourceWithoutSenderIsAServerLine() {
+		ChatTranslate.Source blank = new ChatTranslate.Source("", 0, 5);
+		ChatTranslate.Source spaces = new ChatTranslate.Source("§7  ", 0, 5);
+		assertTrue(ChatTranslate.eligible("Server restarting", blank, "Alex", true));
+		assertTrue(ChatTranslate.eligible("Server restarting", spaces, "Alex", true));
+		assertEquals(false, ChatTranslate.eligible("Server restarting", blank, "Alex", false));
+		assertEquals(false, ChatTranslate.eligible("Server restarting", spaces, "Alex", false));
+		assertEquals(false, ChatTranslate.eligible("Server restarting", blank, "", false));
+		assertEquals(false, ChatTranslate.eligible("hola", ChatTranslate.Source.OUTGOING, "Alex", true));
+		assertEquals(false, ChatTranslate.eligible("hola", ChatTranslate.Source.OUTGOING, "Alex", false));
+		assertTrue(ChatTranslate.eligible("<Steve> hola", new ChatTranslate.Source("Steve", 8, 12), "Alex", false));
+	}
+
+	@Test
+	void serverTextWithOurNameInThePrefixStillGetsAButton() {
+		for (String line : new String[] {"Welcome Alex: enjoy your stay", "Welcome back Alex > have fun",
+				"Hello Alex: rules below"}) {
+			assertTrue(ChatTranslate.eligible(line, null, "Alex", true), line);
+		}
+		for (String line : new String[] {"<Alex> hola", "[VIP] Alex: hola", "Alex: hola", "Alex » hola", "From Alex: hola",
+				"Alex whispers: hola", "[Alex -> Steve] hola", "[Guild] [MVP+] alex: hola", "To Steve: hola"}) {
+			assertEquals(false, ChatTranslate.eligible(line, null, "Alex", true), line);
+			assertEquals(false, ChatTranslate.eligible(line, null, "Alex", false), line);
+		}
+		// Off keeps the old behaviour: the name anywhere in the matched prefix counts as own.
+		assertEquals(false, ChatTranslate.eligible("Welcome Alex: enjoy", null, "Alex", false));
+		assertTrue(ChatTranslate.eligible("Welcome Steve: enjoy", null, "Alex", true));
+	}
+
+	@Test
+	void applyRechecksEligibilityForLinesWithoutSource() throws Exception {
+		java.lang.reflect.Field field = com.arcticlauncher.client.ArcticClient.class.getDeclaredField("config");
+		field.setAccessible(true);
+		Object previous = field.get(null);
+		com.arcticlauncher.client.config.ClientConfig config = new com.arcticlauncher.client.config.ClientConfig();
+		field.set(null, config);
+		try {
+			ChatTranslate.useService((body, target) -> new TranslationService.Result("Server restarting soon", "es"));
+			String line = "Servidor reiniciando pronto";
+			ChatCopy.Data data = new ChatCopy.Data(line, false);
+			ChatTranslate.index(runs(line, "s"), data);
+			ChatTranslate.toggle(data);
+			waitFor(() -> ChatTranslate.entry(data).state == ChatTranslate.State.DONE);
+			config.chatTranslateServerMessages = true;
+			assertNotNull(ChatTranslate.apply(runs(line, "s"), data));
+			config.chatTranslateServerMessages = false;
+			assertNull(ChatTranslate.apply(runs(line, "s"), data));
+		} finally {
+			field.set(null, previous);
+		}
 	}
 
 	@Test
