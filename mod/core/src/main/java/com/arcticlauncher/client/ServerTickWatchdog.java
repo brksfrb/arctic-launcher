@@ -172,7 +172,7 @@ final class ServerTickWatchdog {
                         nextWrite = now + FreezeWatchdog.REWRITE_NANOS;
                         signal = null;
                     } else if (now >= nextWrite) {
-                        freeze.add(watchedServer.getStackTrace(), watchedServer.getState());
+                        freeze.add(FreezeWatchdog.stackOf(watchedServer), watchedServer.getState());
                         output.write(freeze, false);
                         nextWrite = now + FreezeWatchdog.REWRITE_NANOS;
                     }
@@ -227,7 +227,7 @@ final class ServerTickWatchdog {
 
     private static void captureThreads(FreezeWatchdog.Freeze sample, Thread target, Thread client,
                                        boolean fatal) {
-        StackTraceElement[] stack = target == null ? new StackTraceElement[0] : target.getStackTrace();
+        StackTraceElement[] stack = target == null ? new StackTraceElement[0] : FreezeWatchdog.stackOf(target);
         if (target != null) sample.add(stack, target.getState());
         sample.pairedThreads = pairedThreads(target, stack, client);
         if (target != null) {
@@ -243,7 +243,7 @@ final class ServerTickWatchdog {
         } else {
             appendStack(text, server, stack, 60);
         }
-        appendStack(text, client, client.getStackTrace(), 60);
+        appendStack(text, client, FreezeWatchdog.stackOf(client), 60);
         return text.toString();
     }
 
