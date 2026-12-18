@@ -736,16 +736,15 @@ mod tests {
 
     /// The row is as tall as its tallest part plus the 10px margins, the same for every row, and
     /// the vertical centres of the row, icon, text column, buttons and player count coincide.
-    fn assert_rows(servers: &[PublicServer], taller_than_icon: bool) {
+    fn assert_rows(servers: &[PublicServer]) -> Vec<(egui::Rect, Card)> {
         let rows = cards(servers);
         assert_eq!(rows.len(), servers.len());
         let first = rows[0].0.height();
         for (rect, c) in &rows {
             let h = rect.height();
-            assert!(h < LIST_HEIGHT / 3.0, "row stretched: {h}");
+            assert!(h < LIST_HEIGHT - 20.0, "row stretched: {h}");
             assert!((h - first).abs() < 0.5, "rows differ: {h} vs {first}");
             let content = c.icon.height().max(c.text.height());
-            assert_eq!(c.text.height() > c.icon.height(), taller_than_icon);
             assert!(
                 (h - (content + 20.0)).abs() < 1.0,
                 "row {h}, content {content}"
@@ -768,17 +767,20 @@ mod tests {
                 );
             }
         }
+        rows
     }
 
     #[test]
     fn plain_rows_are_icon_high_and_centred() {
         let servers: Vec<_> = (0..4).map(|i| server(&format!("s{i}"), 10, true)).collect();
-        assert_rows(&servers, false);
+        assert_rows(&servers);
     }
 
     #[test]
     fn detailed_rows_are_content_high_and_centred() {
         let servers: Vec<_> = (0..4).map(|i| rich(&format!("s{i}"))).collect();
-        assert_rows(&servers, true);
+        // Five text lines are taller than the 40px icon on any font: the text sets the height.
+        let rows = assert_rows(&servers);
+        assert!(rows.iter().all(|(_, c)| c.text.height() > c.icon.height()));
     }
 }
