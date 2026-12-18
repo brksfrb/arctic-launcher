@@ -564,7 +564,9 @@ fn card_contents(
 ) -> Card {
     let mut card = Card::default();
     let layout = egui::Layout::right_to_left(egui::Align::Center);
-    let mut add_all = |ui: &mut egui::Ui| {
+    // `pad`: how far to push the text column down to centre it (a `vertical` child is anchored
+    // at the top of the row, unlike the icon and buttons, which are placed by the layout).
+    let mut add_all = |ui: &mut egui::Ui, pad: f32| -> f32 {
         let join = widgets::button(ui, p, Some(Icon::Play), t!("instances.join"), true);
         let add = widgets::icon_button(ui, p, Icon::Plus, t!("instances.add_to_your_server_list"));
         card.join = join.clicked();
@@ -574,8 +576,19 @@ fn card_contents(
         card.count = player_count_column(ui, p, s);
         ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
             card.icon = server_icon(ui, p, uri);
-            card.text = ui.vertical(|ui| text_column(ui, p, s)).response.rect;
+            let mut rect = ui.available_rect_before_wrap();
+            rect.min.y += pad;
+            card.text = ui
+                .scope_builder(
+                    egui::UiBuilder::new()
+                        .max_rect(rect)
+                        .layout(egui::Layout::top_down(egui::Align::Min)),
+                    |ui| text_column(ui, p, s),
+                )
+                .response
+                .rect;
         });
+        card.text.height()
     };
     // Natural height first: top-aligned in a zero-height rect the row is as tall as its tallest part.
     let mut rect = ui.available_rect_before_wrap();
@@ -587,10 +600,12 @@ fn card_contents(
             .layout(layout)
             .invisible(),
     );
-    add_all(&mut probe);
-    rect.max.y = rect.min.y + probe.min_rect().height();
+    let text_height = add_all(&mut probe, 0.0);
+    let height = probe.min_rect().height();
+    rect.max.y = rect.min.y + height;
+    let pad = ((height - text_height) / 2.0).max(0.0);
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect).layout(layout), |ui| {
-        add_all(ui)
+        add_all(ui, pad)
     });
     card
 }
@@ -688,7 +703,7 @@ mod tests {
     }
 
     /// Where the parts of each card in a 380px scroll area ended up, laid out like `public_row`.
-    fn cards(servers: &[PublicServer]) -> Vec<(egui::Rect, Card)> {
+    fn cards(servers: &[PublicServer], font_scale: f32) -> Vec<(egui::Rect, Card)> {
         let p = crate::theme::palette(arctic_core::settings::ThemeMode::Dark);
         let ctx = egui::Context::default();
         crate::fonts::install_ui(&ctx);
@@ -705,6 +720,9 @@ mod tests {
             out.clear();
             let mut full = ctx.run_ui(input.clone(), |ui| {
                 crate::theme::apply(ui.ctx(), p);
+                for font in ui.style_mut().text_styles.values_mut() {
+                    font.size *= font_scale;
+                }
                 egui::ScrollArea::vertical()
                     .max_height(LIST_HEIGHT)
                     .auto_shrink([false, false])
@@ -736,8 +754,8 @@ mod tests {
 
     /// The row is as tall as its tallest part plus the 10px margins, the same for every row, and
     /// the vertical centres of the row, icon, text column, buttons and player count coincide.
-    fn assert_rows(servers: &[PublicServer]) -> Vec<(egui::Rect, Card)> {
-        let rows = cards(servers);
+    fn assert_rows(servers: &[PublicServer], font_scale: f32) -> Vec<(egui::Rect, Card)> {
+        let rows = cards(servers, font_scale);
         assert_eq!(rows.len(), servers.len());
         let first = rows[0].0.height();
         for (rect, c) in &rows {
@@ -773,14 +791,22 @@ mod tests {
     #[test]
     fn plain_rows_are_icon_high_and_centred() {
         let servers: Vec<_> = (0..4).map(|i| server(&format!("s{i}"), 10, true)).collect();
-        assert_rows(&servers);
+        assert_rows(&servers, 1.0);
+    }
+
+    /// Smaller fonts (as on other platforms) leave the text column shorter than the icon.
+    #[test]
+    fn short_text_is_centred_against_the_icon() {
+        let servers: Vec<_> = (0..3).map(|i| server(&format!("s{i}"), 10, true)).collect();
+        let rows = assert_rows(&servers, 0.8);
+        assert!(rows.iter().all(|(_, c)| c.text.height() < c.icon.height()));
     }
 
     #[test]
     fn detailed_rows_are_content_high_and_centred() {
         let servers: Vec<_> = (0..4).map(|i| rich(&format!("s{i}"))).collect();
         // Five text lines are taller than the 40px icon on any font: the text sets the height.
-        let rows = assert_rows(&servers);
+        let rows = assert_rows(&servers, 1.0);
         assert!(rows.iter().all(|(_, c)| c.text.height() > c.icon.height()));
     }
 }
