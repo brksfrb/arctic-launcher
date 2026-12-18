@@ -15,9 +15,18 @@ public final class CrashDiagnostics {
     private static volatile boolean started;
     private static volatile boolean stopped;
     private static volatile boolean hung;
-    private static volatile boolean crashing;
-    /** Set (besides the field) because a javaagent and Fabric can see separate copies of this class. */
-    private static final String CRASHING_PROPERTY = "arctic.diagnostics.crashing";
+    /** nanoTime of the latest crash report; 0 when none (a real nanoTime of exactly 0 is not worth handling). */
+    private static volatile long crashingAt;
+    /** How long after a crash report the game counts as crashing; a non-fatal report must not end freeze dumps for good. */
+    static final long CRASHING_WINDOW_NANOS = 120_000_000_000L;
+    /** Holds the nanoTime of the latest crash report; a javaagent and Fabric can see separate copies of this class. */
+    static final String CRASHING_PROPERTY = "arctic.diagnostics.crashing";
+    /** Test seam: the clock. */
+    static volatile java.util.function.LongSupplier clock = new java.util.function.LongSupplier() {
+        public long getAsLong() {
+            return System.nanoTime();
+        }
+    };
     /** Test seam: the all-threads dump. */
     static volatile java.util.function.Supplier<Map<Thread, StackTraceElement[]>> allThreads = new java.util.function.Supplier<Map<Thread, StackTraceElement[]>>() {
         public Map<Thread, StackTraceElement[]> get() {
@@ -30,23 +39,35 @@ public final class CrashDiagnostics {
     /**
      * Minecraft has started handling a crash (a crash report is being built). Every thread dump
      * is a JVM safepoint operation, and one taken while the game is crashing and gathering system
-     * info has crashed the JVM natively (crash #1085), hiding the real Java exception. From here on
-     * no all-threads dump or all-thread query runs. Never throws; there is no way back.
+     * info has crashed the JVM natively (crash #1085), hiding the real Java exception. For
+     * {@link #CRASHING_WINDOW_NANOS} after the latest report no all-threads dump or all-thread
+     * query runs. Never throws.
      */
     public static void crashing() {
-        crashing = true;
+        long now = clock.getAsLong();
+        crashingAt = now;
         try {
-            System.setProperty(CRASHING_PROPERTY, "true");
+            System.setProperty(CRASHING_PROPERTY, Long.toString(now));
         } catch (Throwable ignored) { }
     }
 
     public static boolean isCrashing() {
-        if (crashing) return true;
+        long at = crashingAt;
         try {
-            return System.getProperty(CRASHING_PROPERTY) != null;
-        } catch (Throwable e) {
-            return false;
-        }
+            String shared = System.getProperty(CRASHING_PROPERTY);
+            if (shared != null) {
+                long other = Long.parseLong(shared);
+                // Same JVM, same clock; the copy that saw the report last wins.
+                if (at == 0 || other - at > 0) at = other;
+            }
+        } catch (Throwable ignored) { }
+        return at != 0 && clock.getAsLong() - at < CRASHING_WINDOW_NANOS;
+    }
+
+    /** Test hook: forget any crash report. */
+    static void resetCrashing() {
+        crashingAt = 0;
+        System.clearProperty(CRASHING_PROPERTY);
     }
 
     /** The hang dump's other-threads section; a note instead while the game is crashing. */

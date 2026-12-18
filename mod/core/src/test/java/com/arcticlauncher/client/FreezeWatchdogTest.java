@@ -358,4 +358,61 @@ class FreezeWatchdogTest {
 		}
 		assertEquals(0, beanCalls[0]);
 	}
+
+	/** Drives the real freeze loop on a virtual clock: 500 ms per pause, the freeze ends after {@code endAfterMs}. */
+	private String runLoop(String sub, long endAfterMs, java.util.List<Long> dumpTimesMs, long crashAtMs) throws Exception {
+		final long beat = System.nanoTime();
+		final long[] now = {beat};
+		final long[] progress = {beat};
+		java.util.function.Supplier<java.util.Map<Thread, StackTraceElement[]>> saved = CrashDiagnostics.allThreads;
+		java.util.function.LongSupplier savedClock = CrashDiagnostics.clock;
+		CrashDiagnostics.clock = new java.util.function.LongSupplier() {
+			public long getAsLong() { return now[0]; }
+		};
+		CrashDiagnostics.allThreads = new java.util.function.Supplier<java.util.Map<Thread, StackTraceElement[]>>() {
+			public java.util.Map<Thread, StackTraceElement[]> get() {
+				dumpTimesMs.add((now[0] - beat) / 1_000_000L);
+				return java.util.Collections.singletonMap(new Thread("other"), new StackTraceElement[0]);
+			}
+		};
+		FreezeWatchdog.Watch watch = new FreezeWatchdog.Watch(Thread.currentThread(), dir.resolve(sub).toFile()) {
+			@Override long progress() { return progress[0]; }
+			@Override long nanoTime() { return now[0]; }
+			@Override void pause(long ms) {
+				now[0] += ms * 1_000_000L;
+				long elapsedMs = (now[0] - beat) / 1_000_000L;
+				if (crashAtMs >= 0 && elapsedMs >= crashAtMs) CrashDiagnostics.crashing();
+				if (elapsedMs >= endAfterMs) progress[0] = now[0];
+			}
+		};
+		try {
+			watch.freeze(beat);
+			File[] files = dir.resolve(sub).toFile().listFiles((d, n) -> n.startsWith("freeze-") && n.endsWith(".txt"));
+			assertEquals(1, files.length);
+			return read(files[0].toPath());
+		} finally {
+			CrashDiagnostics.allThreads = saved;
+			CrashDiagnostics.clock = savedClock;
+			CrashDiagnosticsTest.resetCrashing();
+		}
+	}
+
+	@Test void theFreezeLoopSamplesAtTwoSecondsAndDumpsAllThreadsOnceAtTenSeconds() throws Exception {
+		java.util.List<Long> dumps = new java.util.ArrayList<Long>();
+		String shortFreeze = runLoop("short", 6_000, dumps, -1);
+		assertTrue(dumps.isEmpty(), dumps.toString());
+		assertFalse(shortFreeze.contains("== All other threads"), shortFreeze);
+
+		String longFreeze = runLoop("long", 25_000, dumps, -1);
+		assertEquals(1, dumps.size(), dumps.toString());
+		assertTrue(dumps.get(0) >= 10_000 && dumps.get(0) < 11_000, dumps.toString());
+		assertTrue(longFreeze.contains("== All other threads"), longFreeze);
+	}
+
+	@Test void theFreezeLoopNeverDumpsOnceTheGameStartsCrashing() throws Exception {
+		java.util.List<Long> dumps = new java.util.ArrayList<Long>();
+		String text = runLoop("crash", 25_000, dumps, 4_000); // a crash report is built 4 s into the freeze
+		assertTrue(dumps.isEmpty(), dumps.toString());
+		assertFalse(text.contains("== All other threads"), text);
+	}
 }

@@ -1962,6 +1962,11 @@ const JAVA_FATAL_HEADER: &str =
     "# A fatal error has been detected by the Java Runtime Environment:";
 
 fn java_fatal_error(text: &str) -> Option<(&str, &str)> {
+    java_fatal_error_at(text).map(|(_, report, fatal)| (report, fatal))
+}
+
+/// Like [`java_fatal_error`], with the byte offset in `text` where the fatal report starts.
+fn java_fatal_error_at(text: &str) -> Option<(usize, &str, &str)> {
     // HotSpot can print the header to stderr as well as writing the fuller hs_err file.
     // The file is appended after the process output.
     let (start, _) = text
@@ -1974,7 +1979,7 @@ fn java_fatal_error(text: &str) -> Option<(&str, &str)> {
         .skip(1)
         .map(str::trim)
         .find(|line| !line.is_empty() && *line != "#")?;
-    fatal.starts_with("# ").then_some((report, fatal))
+    fatal.starts_with("# ").then_some((start, report, fatal))
 }
 
 fn native_library_owner<'a>(
@@ -2125,7 +2130,8 @@ fn native_library_diagnosis(text: &str, report: &str, fatal: &str) -> Option<Dia
 
 /// The crash is inside the Java runtime itself (`jvm.dll`, `libjvm.so`). The Java frames name only
 /// what was running at the time, so a mod found there is mentioned but never blamed.
-fn jvm_frame_diagnosis(text: &str, report: &str, fatal: &str) -> Option<Diagnosis> {
+/// The diagnosis and the name of the JVM library (jvm.dll, libjvm.so...) the fatal error was in.
+fn jvm_frame_diagnosis(text: &str, report: &str, fatal: &str) -> Option<(Diagnosis, String)> {
     let signal = fatal.strip_prefix("# ")?.split_whitespace().next()?;
     if !signal.starts_with("SIG") && !signal.starts_with("EXCEPTION_") {
         return None;
@@ -2145,13 +2151,14 @@ fn jvm_frame_diagnosis(text: &str, report: &str, fatal: &str) -> Option<Diagnosi
     let running = java_frame_owner(report, &inventory).map_or_else(String::new, |id| {
         format!(" It was running {id}'s code at the time, which does not make {id} the cause.")
     });
-    Some(Diagnosis::new(
+    let diagnosis = Diagnosis::new(
         format!("The Java runtime crashed ({library})"),
         format!(
             "The game stopped with {signal} inside {library}, the Java runtime itself.{running} Try the Java runtime Arctic recommends for this Minecraft version, update your graphics driver, and turn off overlays. If it keeps happening, test your RAM."
         ),
         Vec::new(),
-    ))
+    );
+    Some((diagnosis, library))
 }
 
 /// The Java exception that took the game down just before a JVM fatal error (crash #1085). Vanilla
@@ -2203,19 +2210,25 @@ fn exception_before_fatal_diagnosis(
         .strip_prefix("# ")
         .and_then(|f| f.split_whitespace().next())
         .unwrap_or("a fatal error");
-    let exception_line = block
-        .lines()
-        .skip(1)
-        .map(str::trim)
+    let lines: Vec<&str> = block.lines().skip(1).map(str::trim).collect();
+    let top_line = lines
+        .iter()
+        .copied()
         .find(|line| !line.is_empty() && !line.starts_with("at "))
         .unwrap_or_default();
+    // The last "Caused by:" is the root cause of the chain; name that rather than a wrapper.
+    let root = lines
+        .iter()
+        .rposition(|line| line.starts_with("Caused by: "));
+    let exception_line = root
+        .and_then(|n| lines[n].strip_prefix("Caused by: "))
+        .map_or(top_line, str::trim);
     let name = exception_line
         .split(|c: char| c == ':' || c.is_whitespace())
         .next()
         .unwrap_or_default();
-    let frame = block
-        .lines()
-        .map(str::trim)
+    let frame = lines[root.unwrap_or(0)..]
+        .iter()
         .find(|line| line.starts_with("at "))
         .map(|line| line.replace("knot//", ""));
     let note = format!(
@@ -2244,9 +2257,7 @@ fn exception_before_fatal_diagnosis(
 }
 
 pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
-    let (report, fatal) = java_fatal_error(text)?;
-    // `report` is a slice of `text`: its offset is where the fatal error starts.
-    let fatal_start = (report.as_ptr() as usize).checked_sub(text.as_ptr() as usize);
+    let (fatal_start, report, fatal) = java_fatal_error_at(text)?;
     let compiler_thread = report.lines().any(|line| {
         line.trim_start().starts_with("Current thread ")
             && (line.contains("\"C2 CompilerThread") || line.contains("\"C1 CompilerThread"))
@@ -2276,16 +2287,10 @@ pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         )
     } else if let Some(native) = native_library_diagnosis(text, report, fatal) {
         native
-    } else if let Some(jvm) = jvm_frame_diagnosis(text, report, fatal) {
+    } else if let Some((jvm, library)) = jvm_frame_diagnosis(text, report, fatal) {
         // A Java exception logged just before the JVM crash is the real cause.
-        if let Some(block) = fatal_start.and_then(|start| exception_before_fatal(text, start)) {
-            return Some(exception_before_fatal_diagnosis(
-                block,
-                fatal,
-                jvm.title
-                    .rsplit_once('(')
-                    .map_or("the Java runtime", |(_, l)| l.trim_end_matches(')')),
-            ));
+        if let Some(block) = exception_before_fatal(text, fatal_start) {
+            return Some(exception_before_fatal_diagnosis(block, fatal, &library));
         }
         jvm
     } else {
@@ -10882,5 +10887,29 @@ mod jvm_fatal_tests {
             "{}",
             d.detail
         );
+    }
+
+    #[test]
+    fn the_root_cause_of_a_caused_by_chain_is_named() {
+        let exception = "[20:09:40] [Render thread/ERROR]: Unreported exception thrown!\njava.lang.RuntimeException: Rendering entity\n\tat example.Wrapper.render(Wrapper.java:9)\nCaused by: java.lang.NullPointerException: Cannot invoke \"Object.hashCode()\"\n\tat example.Root.cause(Root.java:42)\n\t... 3 more\n";
+        let text = format!(
+            "{LOG}{exception}{}",
+            hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", "")
+        );
+        let (d, evidence) = java_fatal_diagnosis(&text).unwrap();
+        assert_eq!(
+            d.title,
+            "Minecraft crashed with java.lang.NullPointerException"
+        );
+        assert!(d.detail.contains("example.Root.cause"), "{}", d.detail);
+        assert!(evidence.starts_with("java.lang.NullPointerException"));
+    }
+
+    #[test]
+    fn the_fatal_error_offset_is_found_without_pointer_arithmetic() {
+        let text = format!("{LOG}{}", hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", ""));
+        let (start, report, _) = java_fatal_error_at(&text).unwrap();
+        assert_eq!(&text[start..start + report.len()], report);
+        assert!(text[start..].starts_with(JAVA_FATAL_HEADER));
     }
 }

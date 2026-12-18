@@ -43,12 +43,51 @@ class CrashDiagnosticsTest {
     }
 
     static void resetCrashing() {
+        CrashDiagnostics.resetCrashing();
+    }
+
+    @Test
+    void crashingExpiresSoANonFatalReportDoesNotDisableDumpsForTheSession() {
+        final long[] now = {5_000_000_000L};
+        java.util.function.LongSupplier saved = CrashDiagnostics.clock;
+        CrashDiagnostics.clock = new java.util.function.LongSupplier() {
+            public long getAsLong() { return now[0]; }
+        };
         try {
-            Field f = CrashDiagnostics.class.getDeclaredField("crashing");
-            f.setAccessible(true);
-            f.setBoolean(null, false);
-        } catch (ReflectiveOperationException e) {
-            throw new AssertionError(e);
+            assertFalse(CrashDiagnostics.isCrashing());
+            CrashDiagnostics.crashing();
+            assertTrue(CrashDiagnostics.isCrashing());
+            now[0] += CrashDiagnostics.CRASHING_WINDOW_NANOS - 1;
+            assertTrue(CrashDiagnostics.isCrashing());
+            now[0] += 1;
+            assertFalse(CrashDiagnostics.isCrashing(), "window over");
+            assertNotNull(CrashDiagnostics.allStackTraces());
+            CrashDiagnostics.crashing(); // a later report starts a new window
+            assertTrue(CrashDiagnostics.isCrashing());
+            assertNull(CrashDiagnostics.allStackTraces());
+        } finally {
+            CrashDiagnostics.clock = saved;
+            resetCrashing();
+        }
+    }
+
+    @Test
+    void anotherClassLoadersStampCountsAndTheNewestStampWins() {
+        final long[] now = {1_000_000_000_000L};
+        java.util.function.LongSupplier saved = CrashDiagnostics.clock;
+        CrashDiagnostics.clock = new java.util.function.LongSupplier() {
+            public long getAsLong() { return now[0]; }
+        };
+        try {
+            System.setProperty(CrashDiagnostics.CRASHING_PROPERTY, Long.toString(now[0])); // e.g. the javaagent hook
+            assertTrue(CrashDiagnostics.isCrashing());
+            now[0] += CrashDiagnostics.CRASHING_WINDOW_NANOS + 1;
+            assertFalse(CrashDiagnostics.isCrashing());
+            System.setProperty(CrashDiagnostics.CRASHING_PROPERTY, "not a number");
+            assertFalse(CrashDiagnostics.isCrashing());
+        } finally {
+            CrashDiagnostics.clock = saved;
+            resetCrashing();
         }
     }
 

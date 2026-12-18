@@ -139,7 +139,7 @@ public final class FreezeWatchdog {
 		t.start();
 	}
 
-	static final class Watch {
+	static class Watch {
 		final Thread client;
 		final File dir;
 		final List<GarbageCollectorMXBean> gcs = new ArrayList<GarbageCollectorMXBean>();
@@ -170,29 +170,42 @@ public final class FreezeWatchdog {
 			}
 		}
 
+		/** Test seams: the loop's progress beat, clock and sleep. */
+		long progress() {
+			return CrashDiagnostics.progressNanos();
+		}
+
+		long nanoTime() {
+			return System.nanoTime();
+		}
+
+		void pause(long ms) throws InterruptedException {
+			Thread.sleep(ms);
+		}
+
 		void freeze(long beat) throws InterruptedException {
 			Freeze f = begin(beat);
 			long nextWrite = beat + REWRITE_NANOS;
 			long lastSample = 0;
 			while (true) {
-				long current = CrashDiagnostics.progressNanos();
+				long current = progress();
 				if (current != beat) {
 					f.end = current;
 					break;
 				}
-				long now = System.nanoTime();
+				long now = nanoTime();
 				if (f.samples < MAX_SAMPLES || (!f.deepDone && now - beat >= DEEP_DUMP_NANOS)) {
 					long gap = lastSample == 0 ? 0 : now - lastSample;
 					lastSample = now;
 					if (sample(f, now - beat, gap)) nextWrite = 0;
-					now = System.nanoTime();
+					now = nanoTime();
 				}
 				if (now >= nextWrite) {
 					nextWrite = now + REWRITE_NANOS;
 					f.end = 0;
 					write(f, false);
 				}
-				Thread.sleep(500);
+				pause(500);
 			}
 			f.gcAfter = gc();
 			f.heapAfter = heap();
@@ -339,6 +352,7 @@ public final class FreezeWatchdog {
 
 	/** Read only the sampled thread's lock details on the fatal logging path. */
 	static String waitedOn(long id) {
+		if (CrashDiagnostics.isCrashing()) return CRASHING_NOTE;
 		try {
 			ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(id, 0);
 			if (info == null) return "  Sampled thread exited before lock capture.\n"; // i18n-ignore
@@ -373,7 +387,7 @@ public final class FreezeWatchdog {
 
 	/** {@code scanDeadlocks} asks the JVM about every thread, so only the late dump does it. */
 	static String blockedOn(ThreadMXBean bean, long clientId, boolean scanDeadlocks) {
-		if (CrashDiagnostics.isCrashing()) return "  Skipped: the game is crashing, no thread queries.\n"; // i18n-ignore: diagnostics
+		if (CrashDiagnostics.isCrashing()) return CRASHING_NOTE;
 		StringBuilder sb = new StringBuilder();
 		ThreadInfo owner = null;
 		try {
@@ -399,6 +413,8 @@ public final class FreezeWatchdog {
 					sb.append("  No waited-on lock reported by JVM.\n"); // i18n-ignore: diagnostics
 				}
 			}
+		} catch (Crashing crashing) {
+			return CRASHING_NOTE;
 		} catch (Throwable unavailable) {
 			sb.append("  Lock diagnostics unavailable: ").append(unavailable.getClass().getSimpleName()).append('\n'); // i18n-ignore: diagnostics
 		}
@@ -420,7 +436,20 @@ public final class FreezeWatchdog {
 		return sb.toString();
 	}
 
+	private static final String CRASHING_NOTE = "  Skipped: the game is crashing, no thread queries.\n"; // i18n-ignore: diagnostics
+
+	/** Thrown right before a thread query when the game started crashing meanwhile. */
+	private static final class Crashing extends RuntimeException {
+		Crashing() { super(null, null, false, false); }
+	}
+
+	/** Every ThreadMXBean query that can stop the world goes through here or {@link #deadlocks}. */
+	private static void checkNotCrashing() {
+		if (CrashDiagnostics.isCrashing()) throw new Crashing();
+	}
+
 	private static ThreadInfo[] threadInfo(ThreadMXBean bean, long[] ids, StringBuilder sb) {
+		checkNotCrashing();
 		try {
 			// The array overload is available on Java 8, unlike newer depth-limited overloads.
 			boolean monitors = bean.isObjectMonitorUsageSupported();
@@ -431,6 +460,7 @@ public final class FreezeWatchdog {
 			return bean.getThreadInfo(ids, monitors, synchronizers);
 		} catch (Throwable unsupported) {
 			sb.append("  Locked monitor/synchronizer details unavailable; using basic thread info.\n"); // i18n-ignore: diagnostics
+			checkNotCrashing();
 			return bean.getThreadInfo(ids, Integer.MAX_VALUE);
 		}
 	}
@@ -439,10 +469,12 @@ public final class FreezeWatchdog {
 		long[] ids;
 		boolean monitorsOnly = false;
 		try {
+			checkNotCrashing();
 			try {
 				ids = bean.findDeadlockedThreads();
 			} catch (Throwable unsupported) {
 				monitorsOnly = true;
+				checkNotCrashing();
 				ids = bean.findMonitorDeadlockedThreads();
 			}
 			sb.append(monitorsOnly ? "  Deadlocks (monitors only): " : "  Deadlocks: "); // i18n-ignore: diagnostics
@@ -459,6 +491,8 @@ public final class FreezeWatchdog {
 				sb.append("      waits on ").append(t.getLockInfo()).append(" -> owner \"") // i18n-ignore: diagnostics
 						.append(t.getLockOwnerName()).append("\" id=").append(t.getLockOwnerId()).append('\n');
 			}
+		} catch (Crashing crashing) {
+			sb.append("  Deadlock scan skipped: the game is crashing.\n"); // i18n-ignore: diagnostics
 		} catch (Throwable unavailable) {
 			sb.append("  Deadlock detection unavailable: ").append(unavailable.getClass().getSimpleName()).append('\n'); // i18n-ignore: diagnostics
 		}
