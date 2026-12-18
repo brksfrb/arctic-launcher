@@ -49,6 +49,7 @@ public final class FreezeWatchdog {
 	private static volatile String screenClass = "unknown";
 	private static volatile boolean started;
 	private static volatile java.util.function.Consumer<String> logger;
+	private static volatile java.util.function.Consumer<String> notesLogger;
 	private static volatile boolean devDone;
 	private static long startedAt;
 
@@ -79,7 +80,28 @@ public final class FreezeWatchdog {
 
 	/** One-line summaries go here (the game log). */
 	public static void logTo(java.util.function.Consumer<String> sink) {
-		logger = sink;
+		logTo(sink, sink);
+	}
+
+	/**
+	 * Summaries of freezes that may be normal (window unfocused, menu or loading screen, see
+	 * {@link Freeze#tag()}) go to {@code notes} instead of {@code warnings}: a slow world load on a slow PC
+	 * is not worth a warning in every log.
+	 */
+	public static void logTo(java.util.function.Consumer<String> warnings, java.util.function.Consumer<String> notes) {
+		logger = warnings;
+		notesLogger = notes;
+	}
+
+	/** Hands the finished freeze's summary to the right sink (stderr before the game set one). */
+	static void report(Freeze f) {
+		String line = f.summary();
+		java.util.function.Consumer<String> sink = f.tag().isEmpty() ? logger : notesLogger;
+		if (sink != null) {
+			sink.accept(line);
+		} else {
+			System.err.println("[Arctic] " + line);
+		}
 	}
 
 	/** Per frame on the client thread; only does anything with the dev flag. */
@@ -184,13 +206,7 @@ public final class FreezeWatchdog {
 			f.gcAfter = gc();
 			f.heapAfter = heap();
 			write(f, true);
-			String line = f.summary();
-			java.util.function.Consumer<String> sink = logger;
-			if (sink != null) {
-				sink.accept(line);
-			} else {
-				System.err.println("[Arctic] " + line);
-			}
+			report(f);
 		}
 
 		Freeze begin(long beat) {

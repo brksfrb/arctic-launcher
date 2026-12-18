@@ -8,12 +8,16 @@ package com.arcticlauncher.mod;
  * mod depends on the other.
  */
 public final class PolariumLightState implements java.util.function.BiConsumer<Object, Object> {
+	// Polarium calls this in its frame work without a guard of its own: a failure must stay here.
+	private static final com.arcticlauncher.client.ForeignCallGuard GUARD = new com.arcticlauncher.client.ForeignCallGuard(
+			e -> ArcticMod.LOG.warn("Arctic: the speaker badge in Polarium's light-state hook failed (logged once, the badge is skipped)", e));
+
 	@Override
 	public void accept(Object entity, Object state) {
 		//#if MC >= 26.1
 		if (entity instanceof net.minecraft.world.entity.Avatar avatar
 				&& state instanceof net.minecraft.client.renderer.entity.state.AvatarRenderState avatarState) {
-			com.arcticlauncher.mod.cosmetic.SpeakerBadge.apply(avatar, avatarState);
+			GUARD.run(() -> com.arcticlauncher.mod.cosmetic.SpeakerBadge.apply(avatar, avatarState));
 		}
 		//#endif
 	}

@@ -60,6 +60,9 @@ public final class ArcticClient {
 		// Certificate parsing is independent of local settings and HUD construction.
 		java.util.concurrent.CompletableFuture<Void> trust = new java.util.concurrent.CompletableFuture<>();
 		Thread trustWorker = new Thread(() -> {
+			// ImageIO's streams cache through temp files by default; closing one took seconds on a player's
+			// machine (crash #1057, antivirus). Every picture decoded here is small: keep them in memory.
+			try { javax.imageio.ImageIO.setUseCache(false); } catch (Throwable ignored) { }
 			try { com.arcticlauncher.client.looks.OsTrust.installDefault(); trust.complete(null); }
 			catch (Throwable failure) { trust.completeExceptionally(failure); }
 		}, "Arctic system certificates");
@@ -70,6 +73,10 @@ public final class ArcticClient {
 		FreezeWatchdog.logTo(new java.util.function.Consumer<String>() {
 			public void accept(String line) {
 				p.log(true, line);
+			}
+		}, new java.util.function.Consumer<String>() {
+			public void accept(String line) {
+				p.log(false, line);
 			}
 		});
 		com.arcticlauncher.client.config.RunningLock.hold(p.configDir());

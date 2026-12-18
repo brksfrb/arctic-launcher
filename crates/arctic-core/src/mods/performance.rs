@@ -2391,4 +2391,209 @@ mod tests {
         .unwrap();
         assert!(left_out_applicable(game, "26.3").is_empty());
     }
+
+    mod crash_1074 {
+        use super::*;
+        use crate::mods::performance::dependencies::shelf::{Shelf, jar};
+        use serde_json::json;
+
+        const FZZY: &str = "fzzy_config-0.7.7+fix3+26.3.jar";
+        const KOTLIN: &str = "fabric-language-kotlin-1.13.11.jar";
+
+        fn shelf_263() -> Shelf {
+            Shelf::default()
+                .add(
+                    "root",
+                    "root-263",
+                    "26.3",
+                    "rootmod-2.0+26.3.jar",
+                    &["fzzy"],
+                    jar("rootmod", "2.0", json!({"fzzy_config": "*"})),
+                )
+                .add(
+                    "fzzy",
+                    "fzzy-263",
+                    "26.3",
+                    FZZY,
+                    &["flk"],
+                    jar(
+                        "fzzy_config",
+                        "0.7.7+fix3+26.3",
+                        json!({"fabric-language-kotlin": ">=1.13.11"}),
+                    ),
+                )
+                .add(
+                    "flk",
+                    "flk-263",
+                    "26.3",
+                    KOTLIN,
+                    &[],
+                    jar("fabric-language-kotlin", "1.13.11", json!({})),
+                )
+        }
+
+        fn track(game: &Path, entries: &[(&str, &str, bool, Vec<u8>)], state: State) {
+            let mods = game.join("mods");
+            fs::create_dir_all(&mods).unwrap();
+            let mut index = ModIndex::default();
+            for (project, file, dependency, bytes) in entries {
+                fs::write(mods.join(file), bytes).unwrap();
+                index = index.with(InstalledMod {
+                    project_id: (*project).into(),
+                    file_name: (*file).into(),
+                    dependency: *dependency,
+                    ..tracked(file)
+                });
+            }
+            index.save(&index_path(game)).unwrap();
+            save_json(&state_path(game), &state).unwrap();
+        }
+
+        fn state(game_version: &str, update_waiting: bool) -> State {
+            State {
+                game_version: game_version.into(),
+                checked: crate::auth::now_secs(),
+                update_waiting,
+                ..State::default()
+            }
+        }
+
+        fn sync(game: &Path, shelf: &Shelf) {
+            sync_with_install(vanilla_target(game, "26.3"), true, false, &[], |t, _| {
+                install_wanted_with(t, &["root"], shelf, shelf, |plan, current| {
+                    shelf.install(plan, current, game)
+                })
+            })
+            .unwrap();
+        }
+
+        /// The reported case, and what the next start does for an instance it already broke:
+        /// the 26.2 set moves to 26.3 while Fzzy Config's 26.3 jar is already in the folder,
+        /// untracked. It is left as it is and Fabric Language Kotlin, which it now needs, is
+        /// installed with the rest of the set.
+        #[test]
+        fn moving_to_26_3_over_a_left_fzzy_config_jar_installs_kotlin() {
+            let dir = tempfile::tempdir().unwrap();
+            let game = dir.path();
+            track(
+                game,
+                &[
+                    (
+                        "root",
+                        "rootmod-2.0+26.2.jar",
+                        false,
+                        jar("rootmod", "2.0", json!({"fzzy_config": "*"})),
+                    ),
+                    (
+                        "fzzy",
+                        "fzzy_config-0.7.6+26.2.jar",
+                        true,
+                        jar("fzzy_config", "0.7.6+26.2", json!({})),
+                    ),
+                ],
+                state("26.2", false),
+            );
+            let shelf = shelf_263();
+            fs::write(game.join("mods").join(FZZY), &shelf.releases[1].bytes).unwrap();
+
+            sync(game, &shelf);
+            assert_eq!(on_disk(game), [KOTLIN, FZZY, "rootmod-2.0+26.3.jar"]);
+            assert_eq!(shelf.fetched(), ["rootmod-2.0+26.3.jar", KOTLIN]);
+            let index = ModIndex::load(&index_path(game)).unwrap();
+            assert_eq!(index.mods.len(), 2);
+            assert!(index.by_file(FZZY).is_none(), "not ours, not taken over");
+            assert!(index.by_project("flk").unwrap().dependency);
+            // The loader would find everything it needs.
+            assert!(
+                dependencies::check(game, "26.3", LoaderKind::Fabric, &|_| {}).unwrap(),
+                "nothing missing"
+            );
+        }
+
+        /// The weekly update check found a new build whose new required dependency the set
+        /// doesn't have yet: the update brings it.
+        #[test]
+        fn an_update_brings_the_dependency_its_new_build_requires() {
+            let dir = tempfile::tempdir().unwrap();
+            let game = dir.path();
+            track(
+                game,
+                &[
+                    (
+                        "root",
+                        "rootmod-1.0+26.3.jar",
+                        false,
+                        jar("rootmod", "1.0", json!({})),
+                    ),
+                    (
+                        "fzzy",
+                        "fzzy_config-0.7.6+26.3.jar",
+                        true,
+                        jar("fzzy_config", "0.7.6+26.3", json!({})),
+                    ),
+                ],
+                state("26.3", true),
+            );
+            // The new root build needs Kotlin itself.
+            let shelf = Shelf::default()
+                .add(
+                    "root",
+                    "root-2",
+                    "26.3",
+                    "rootmod-2.0+26.3.jar",
+                    &["fzzy", "flk"],
+                    jar(
+                        "rootmod",
+                        "2.0",
+                        json!({"fzzy_config": "*", "fabric-language-kotlin": "*"}),
+                    ),
+                )
+                .add(
+                    "flk",
+                    "flk-263",
+                    "26.3",
+                    KOTLIN,
+                    &[],
+                    jar("fabric-language-kotlin", "1.13.11", json!({})),
+                );
+            sync(game, &shelf);
+            assert_eq!(
+                on_disk(game),
+                [KOTLIN, "fzzy_config-0.7.6+26.3.jar", "rootmod-2.0+26.3.jar"]
+            );
+            let index = ModIndex::load(&index_path(game)).unwrap();
+            assert!(index.by_project("flk").unwrap().dependency);
+            assert!(index.by_file("rootmod-1.0+26.3.jar").is_none());
+        }
+
+        /// The instance's mod updater and the version switch (`install_many`) plan a mod's new
+        /// required dependencies with it.
+        #[test]
+        fn updating_a_mod_plans_its_new_required_dependency() {
+            let dir = tempfile::tempdir().unwrap();
+            let shelf = shelf_263();
+            let installed: std::collections::HashSet<String> =
+                ["fzzy".to_owned(), "root".to_owned()].into();
+            let target = crate::mods::resolve::Target {
+                loaders: &["fabric"],
+                game_version: "26.3",
+                loader_name: "Fabric",
+            };
+            let (plan, failed, dropped) = crate::mods::plan_many_with(
+                &["fzzy"],
+                target,
+                &installed,
+                &[],
+                dir.path(),
+                &shelf,
+                &shelf,
+            );
+            assert!(failed.is_empty() && dropped.is_empty());
+            let planned: Vec<(&str, bool)> = plan
+                .iter()
+                .map(|p| (p.version.project_id.as_str(), p.dependency))
+                .collect();
+            assert_eq!(planned, [("fzzy", false), ("flk", true)]);
+        }
+    }
 }

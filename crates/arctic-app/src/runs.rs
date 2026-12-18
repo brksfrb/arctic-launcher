@@ -417,10 +417,13 @@ fn freeze_snapshot(text: &str) -> String {
     if let Some((_, section)) = blocked {
         append_snapshot_part(&mut snapshot, section, budget);
     }
+    // A JVM-wide stall header names the client's last frame instead of where it mostly was.
     let parked = header.lines().next().is_some_and(|line| {
-        line.split_once(", mostly in ").is_some_and(|(_, frame)| {
-            frame.contains(".Unsafe.park(") || frame.contains(".LockSupport.park")
-        })
+        line.split_once(", mostly in ")
+            .or_else(|| line.split_once("; client thread last seen in "))
+            .is_some_and(|(_, frame)| {
+                frame.contains(".Unsafe.park(") || frame.contains(".LockSupport.park")
+            })
     });
     let owner_known = blocked.is_some_and(|(_, section)| section.contains("\n  Owner \""));
     if parked
@@ -480,15 +483,18 @@ fn awaited_worker_stacks(others: &str) -> Vec<&str> {
         else {
             continue;
         };
-        let kind = if name.starts_with("Worker-Main") {
+        // Polarium's helpers first: the render thread waits for them in Workers.join (crash 1061).
+        let kind = if name == "Polarium Worker" {
             0
-        } else if name == "Server thread" {
+        } else if name.starts_with("Worker-Main") {
             1
+        } else if name == "Server thread" {
+            2
         } else if name.starts_with("Download")
             || name.starts_with("IO-Worker")
             || name.starts_with("Worker-IO")
         {
-            2
+            3
         } else {
             continue;
         };
@@ -496,13 +502,15 @@ fn awaited_worker_stacks(others: &str) -> Vec<&str> {
             || ["ForkJoinPool.awaitWork(", "ThreadPoolExecutor.getTask("]
                 .iter()
                 .any(|idle| frames.contains(idle))
+            // An idle Polarium helper parks in its run loop; a busy one is inside a batch.
+            || (kind == 0 && !frames.contains("Workers$Batch.drain("))
         {
             continue;
         }
         workers.push((state != "RUNNABLE", kind, name, stack));
     }
     workers.sort_unstable();
-    let mut seen = [false; 3];
+    let mut seen = [false; 4];
     let mut selected = Vec::new();
     // Keep one from each pool first, then use any slots left for additional workers.
     workers.retain(|&(_, kind, _, stack)| {
@@ -515,7 +523,7 @@ fn awaited_worker_stacks(others: &str) -> Vec<&str> {
     selected.extend(
         workers
             .into_iter()
-            .take(3 - selected.len())
+            .take(3usize.saturating_sub(selected.len()))
             .map(|(_, _, _, stack)| stack),
     );
     selected
@@ -1706,6 +1714,45 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
         // A freeze from an earlier run is not this run's.
         let after = SystemTime::now() + std::time::Duration::from_secs(60);
         assert!(fresh_freeze_files(dir.path(), after).is_empty());
+    }
+
+    #[test]
+    fn freeze_snapshot_keeps_the_busy_polarium_worker_of_a_stalled_join() {
+        let dir = tempfile::tempdir().unwrap();
+        let freezes = dir.path().join("logs/arctic-freezes");
+        std::fs::create_dir_all(&freezes).unwrap();
+        let fixture =
+            include_str!("../../arctic-core/tests/fixtures/crash-1061-polarium-extract-hang.log");
+        // Crash 1061: the freeze file as written, with enough other threads that it must be cut.
+        let freeze = fixture
+            .split_once("---- logs/arctic-freezes/freeze-20261217-064347-333.txt ----\n")
+            .unwrap()
+            .1
+            .split_once("\nHang at exit:")
+            .unwrap()
+            .0;
+        let full = format!(
+            "{freeze}{}",
+            "thread \"Reference Handler\" RUNNABLE\n    at java.base/java.lang.ref.Reference.waitForReferencePendingList(Native Method)\n".repeat(40),
+        );
+        assert!(full.len() > 4 * 1024);
+        std::fs::write(freezes.join("freeze-20261217-064347-333.txt"), full).unwrap();
+
+        let snapshots = fresh_freeze_files(dir.path(), SystemTime::now() - Duration::from_secs(60));
+        let (_, snapshot) = snapshots[0].split_once('\n').unwrap();
+        assert!(snapshot.len() <= 3 * 1024);
+        assert!(snapshot.contains("== Likely awaited threads"), "{snapshot}");
+        assert!(
+            snapshot.contains("thread \"Polarium Worker\" RUNNABLE"),
+            "{snapshot}"
+        );
+        assert!(
+            snapshot.contains("handler$bpd000$healthindicators$onExtractRenderState"),
+            "{snapshot}"
+        );
+        // The idle helper is left out.
+        assert_eq!(snapshot.matches("thread \"Polarium Worker\"").count(), 1);
+        assert!(!snapshot.contains("Reference Handler"));
     }
 
     #[test]

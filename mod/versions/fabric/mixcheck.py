@@ -255,6 +255,55 @@ def callback_problems(jar, cls, src, imports, consts):
     return problems
 
 
+def constant_patterns(kind, value):
+    """javap -c spellings of a constant @ModifyConstant looks for (ldc comment or short opcode)."""
+    if kind == "floatValue":
+        number = float(value.rstrip("fF"))
+        text = repr(number)
+        found = [rf"// float {re.escape(text)}f\b"]
+        if number in (0.0, 1.0, 2.0):
+            found.append(rf"\bfconst_{int(number)}\b")
+        return found
+    if kind == "doubleValue":
+        number = float(value.rstrip("dD"))
+        found = [rf"// double {re.escape(repr(number))}d\b"]
+        if number in (0.0, 1.0):
+            found.append(rf"\bdconst_{int(number)}\b")
+        return found
+    if kind == "intValue":
+        number = int(value, 0)
+        found = [rf"// int {number}\b", rf"\b[bs]ipush\s+{number}\b"]
+        if -1 <= number <= 5:
+            found.append(r"\biconst_" + ("m1" if number < 0 else str(number)) + r"\b")
+        return found
+    if kind == "longValue":
+        number = int(value.rstrip("lL"), 0)
+        found = [rf"// long {number}l\b"]
+        if number in (0, 1):
+            found.append(rf"\blconst_{number}\b")
+        return found
+    if kind == "stringValue":
+        return [rf"// String {re.escape(value.strip(chr(34)))}\s*$"]
+    return []
+
+
+def constant_problems(jar, cls, method, annotation):
+    """@ModifyConstant whose constant the hooked method doesn't have: Mixin then changes nothing
+    (silently, with require = 0), as LoadingFadeMixin did on 26.4 when the fade moved to fadeOutAnim()."""
+    problems = []
+    body = jar.body(cls, method)
+    if not body:
+        return problems
+    for kind, value in re.findall(r"@Constant\(\s*(floatValue|doubleValue|intValue|longValue|stringValue)\s*=\s*(\"[^\"]*\"|[-\w.]+)", annotation):
+        try:
+            patterns = constant_patterns(kind, value)
+        except ValueError:
+            continue
+        if patterns and not any(re.search(p, body, re.M) for p in patterns):
+            problems.append(f"{method} has no constant {kind} = {value} (@ModifyConstant)")
+    return problems
+
+
 def check(version):
     jar_path = jar_for(version)
     src_dir = os.path.join(build_dir(version), "build", "preprocessed", version, "java", "com", "arcticlauncher", "mod", "mixin")
@@ -284,9 +333,11 @@ def check(version):
             for cls in targets:
                 problems.extend(f"{f}: {p}" for p in callback_problems(jar, cls, src, imports, consts))
         m = re.search(r"@Mixin\(\s*(?:value\s*=\s*)?([\w.]+)\.class(?:,\s*priority\s*=\s*\d+)?\s*\)", src)
-        if not m:
+        # A single game class named as a string (targets = "..."): checked the same way.
+        named = re.search(r'@Mixin\(\s*targets\s*=\s*"((?:net\.minecraft|com\.mojang)\.[\w.$]+)"(?:,\s*priority\s*=\s*\d+)?\s*\)', src)
+        if not m and not named:
             continue
-        cls = target_class(m.group(1), imports)
+        cls = target_class(m.group(1), imports) if m else named.group(1).replace("/", ".")
         if not jar.members(cls):
             problems.append(f"{f}: target class missing {cls}")
             continue
@@ -334,6 +385,10 @@ def check(version):
                           for p in re.findall(r"\n  [^\n]*[ .]" + re.escape(hooked) + r"\(([^)]*)\)", jar.members(c))]
                 if params and not any(re.search(r"(^|[.$ ,])" + re.escape(simple) + r"($|[ ,])", p) for p in params):
                     problems.append(f"{f}: {hooked} takes no {simple} argument (@Local argsOnly)")
+            if ann.group(0).startswith("@ModifyConstant(") and mm:
+                hooked = mm.group(1) or consts.get(mm.group(2), "?")
+                for problem in constant_problems(jar, cls, hooked, a):
+                    problems.append(f"{f}: {problem}")
             tm = re.search(r'value\s*=\s*"INVOKE"[^)]*?target\s*=\s*(?:"([^"]+)"|(\w+))', a, re.S)
             if not mm or not tm:
                 continue

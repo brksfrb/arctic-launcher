@@ -12,10 +12,15 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
  */
 @Mixin(targets = "net.minecraft.client.gui.screens.LoadingOverlay")
 abstract class LoadingFadeMixin {
+	//#if MC >= 26.4
+	// 26.4 moved the fade's length into fadeOutAnim(); extractRenderState no longer has the constant.
+	@ModifyConstant(method = "fadeOutAnim", constant = @Constant(floatValue = 1000.0F), require = 0)
+	//#else
 	//#if MC >= 26.1
 	@ModifyConstant(method = "extractRenderState", constant = @Constant(floatValue = 1000.0F), require = 0)
 	//#else
 	@ModifyConstant(method = "render", constant = @Constant(floatValue = 1000.0F), require = 0)
+	//#endif
 	//#endif
 	private float arctic$shorterFade(float fadeMillis) {
 		return 150.0F;

@@ -17,7 +17,7 @@ abstract class HostedBanCommandsMixin {
 	@Inject(method = "registerVanillaCommands", at = @At("RETURN"))
 	private static void arctic$register(com.mojang.brigadier.CommandDispatcher<net.minecraft.commands.CommandSourceStack> dispatcher,
 			Commands.CommandSelection selection, CommandBuildContext context, CallbackInfo ci) {
-		if (selection == Commands.CommandSelection.INTEGRATED) IntegratedBanCommands.register(dispatcher);
+		if (selection == Commands.CommandSelection.INTEGRATED) IntegratedBanCommands.registerSafely(dispatcher);
 	}
 	//#else
 	@Inject(method = "<init>", at = @At("RETURN"))
@@ -36,7 +36,7 @@ abstract class HostedBanCommandsMixin {
 		//#else
 		if (!dedicated) {
 		//#endif
-			IntegratedBanCommands.register(((Commands) (Object) this).getDispatcher());
+			IntegratedBanCommands.registerSafely(((Commands) (Object) this).getDispatcher());
 		}
 	}
 	//#endif
