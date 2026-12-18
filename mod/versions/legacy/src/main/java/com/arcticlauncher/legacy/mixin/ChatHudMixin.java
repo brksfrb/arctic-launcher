@@ -36,6 +36,9 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 	@Unique
 	private boolean arctic$loading;
 
+	/** Vanilla can call scroll while it is still iterating the message list. */
+	@Unique private boolean arctic$rewrapping;
+
 	@Unique
 	private static final int ARCTIC_PAGE = 200;
 
@@ -93,7 +96,7 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 	@Inject(method = "scroll", at = @At("RETURN"))
 	private void arctic$older(int amount, CallbackInfo ci) {
 		com.arcticlauncher.client.feature.PersistentChat history = ArcticClient.persistentChat();
-		if (amount <= 0 || history == null || arctic$loading || history.restoring() || !history.hasOlder()
+		if (amount <= 0 || arctic$rewrapping || history == null || arctic$loading || history.restoring() || !history.hasOlder()
 				|| visibleMessages.size() - scrolledLines > getVisibleLineCount() * 3) {
 			return;
 		}
@@ -140,11 +143,13 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 	private final com.arcticlauncher.client.feature.ChatStacker arctic$stacker = new com.arcticlauncher.client.feature.ChatStacker();
 
 	@Unique private boolean arctic$emojiWasOn = true;
+	@Unique private int arctic$translateSeen;
 
 	@WrapOperation(method = "addMessage(Lnet/minecraft/text/Text;IIZ)V",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/Texts;wrapLines(Lnet/minecraft/text/Text;ILnet/minecraft/client/font/TextRenderer;ZZ)Ljava/util/List;"))
 	private List<Text> arctic$layout(Text message, int width, TextRenderer font, boolean trimSpace, boolean colors,
 			Operation<List<Text>> wrap) {
+		message = com.arcticlauncher.legacy.LegacyChatTranslate.apply(message);
 		List<Text> parts = message.getSiblings();
 		Text stamp = parts.isEmpty() ? null : parts.get(0);
 		ChatCopy.Data data = stamp == null ? null : ChatCopy.data(stamp.getStyle());
@@ -181,7 +186,28 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 		boolean fontChanged = arctic$fontSeen && probe != arctic$fontProbe;
 		arctic$fontSeen = font != null;
 		arctic$fontProbe = probe;
-		if (on != arctic$emojiWasOn || fontChanged) { arctic$emojiWasOn = on; reset(); }
+		// A translation landed or was switched back: the lines are wrapped again with it.
+		int translated = com.arcticlauncher.client.feature.ChatTranslate.generation();
+		boolean translateChanged = translated != arctic$translateSeen;
+		arctic$translateSeen = translated;
+		if (on == arctic$emojiWasOn && !fontChanged && !translateChanged) return;
+		arctic$emojiWasOn = on;
+		arctic$rewrap();
+	}
+
+	@Unique
+	private void arctic$rewrap() {
+		int scroll = scrolledLines;
+		boolean unread = hasUnreadNewMessages;
+		arctic$rewrapping = true;
+		try {
+			scrolledLines = 0;
+			reset();
+		} finally {
+			arctic$rewrapping = false;
+			scrolledLines = Math.max(0, Math.min(scroll, visibleMessages.size() - getVisibleLineCount()));
+			hasUnreadNewMessages = scrolledLines > 0 && unread;
+		}
 	}
 
 	/** The width of a probe string when the visible lines were last wrapped (0 before the first frame). */
@@ -241,28 +267,31 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 			arctic$stacker.reset();
 			return message;
 		}
-		if (ArcticClient.persistentChat() != null) {
-			if (ArcticClient.persistentChat().restoring()) {
-				return LegacyHooks.restoredChat(message, ArcticClient.persistentChat().restoringTime());
+		String source = message.asUnformattedString();
+		PersistentChat history = ArcticClient.persistentChat();
+		ChatCopy.Data data = history != null && history.restoringSource() != null
+				? new ChatCopy.Data(source, false, false, history.restoringSource()) : com.arcticlauncher.legacy.LegacyChatCopy.data(message, source);
+		if (history != null) {
+			if (history.restoring()) {
+				return LegacyHooks.restoredChat(message, history.restoringTime(), data);
 			}
-			if (!ArcticClient.chatHidden(message.asUnformattedString())) {
-				ArcticClient.persistentChat().message(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(message.asFormattedString()));
+			if (!ArcticClient.chatHidden(source)) {
+				history.message(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(message.asFormattedString()), data.source);
 			}
 		}
 		com.arcticlauncher.client.config.ClientConfig c = com.arcticlauncher.client.ArcticClient.config();
-		String source = message.asUnformattedString();
 		Text base = message;
 		if (c != null && c.chatStack) {
 			int count = arctic$stacker.next(message.asUnformattedString(), c);
 			if (count > 1 && !messages.isEmpty()) {
 				// The newest message is first: replace it with a counted copy.
 				messages.remove(0);
-				reset();
+				arctic$rewrap();
 				base = message.copy().append(new net.minecraft.text.LiteralText("§7 (x" + count + ")"));
 			}
 		} else {
 			arctic$stacker.reset();
 		}
-		return LegacyHooks.chat(base, source);
+		return LegacyHooks.chat(base, data);
 	}
 }

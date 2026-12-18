@@ -490,6 +490,16 @@ public final class ClientConfig {
 	public int chatHistory = 10_000;
 	/** Type ":heart:" and it sends the symbol. */
 	public boolean chatEmoji = true;
+	/** A translate button on chat messages (chat open, under the mouse). */
+	public boolean chatTranslate = true;
+	/** Language to translate into, a Google code ("de", "zh-CN"); "" follows the game's language. */
+	public String chatTranslateTarget = "";
+	/** 0: the translation replaces the message (click for the original); 1: it shows on a line under it. */
+	public int chatTranslateMode;
+	/** The translate button also shows on server and system messages (no player name in front). */
+	public boolean chatTranslateServerMessages = true;
+	/** Optional translation URL override. Blank uses the launcher’s Arctic server (/v1/translate). */
+	public String chatTranslateEndpoint = "";
 	/** Saved chat filters (the History tab and the filtered-chat HUD widget). */
 	public java.util.List<ChatFilter> chatFilters = new java.util.ArrayList<ChatFilter>();
 	/** The filter the filtered-chat widget shows (a name from {@link #chatFilters}). */

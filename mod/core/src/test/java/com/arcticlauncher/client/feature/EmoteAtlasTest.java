@@ -68,10 +68,12 @@ class EmoteAtlasTest {
 		ClientConfig config = new ClientConfig();
 		EmojiPicker.closed();
 		assertEquals("", EmojiPicker.click(config, 630, 349, 640, 360));
+		assertFalse(EmojiPicker.captures(config, 5, 5, 640, 360));
 		assertEquals(64, EmojiPicker.layout().size());
 		for (EmojiPicker.Cell cell : EmojiPicker.layout()) {
 			int x = 640 - EmojiPicker.panelWidth() - 4 + cell.x + 2;
 			int y = 360 - 11 - 3 - EmojiPicker.panelHeight() - 4 + cell.y + 2;
+			assertTrue(EmojiPicker.captures(config, x, y, 640, 360));
 			assertEquals(cell.emote.shortcode(), EmojiPicker.click(config, x, y, 640, 360));
 		}
 		EmojiPicker.closed();

@@ -21,6 +21,7 @@ abstract class ChatEmojiLegacyMixin {
 	@Inject(method = "render", at = @At("TAIL"))
 	private void arctic$emoji(int mouseX, int mouseY, float delta, CallbackInfo ci) {
 		Screen screen = (Screen) (Object) this;
+		com.arcticlauncher.legacy.LegacyChatTranslate.render(mouseX, mouseY, screen.width, screen.height);
 		LegacyHooks.drawEmoji(mouseX, mouseY, screen.width, screen.height);
 	}
 
@@ -35,6 +36,8 @@ abstract class ChatEmojiLegacyMixin {
 			if (!symbol.isEmpty()) {
 				chatField.write(symbol);
 			}
+			ci.cancel();
+		} else if (com.arcticlauncher.client.feature.ChatTranslate.click(x, y, button)) {
 			ci.cancel();
 		}
 	}
