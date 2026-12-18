@@ -1095,10 +1095,13 @@ fn current_launch(text: &str) -> &str {
     &text[start..]
 }
 
-/// Whether the crash that ended the launch is only a result of a failed world/level load: a null
-/// pointer on the client's level, player or connection inside vanilla code, or no exception at
-/// all. A crash with a stack of its own (a mod's frames on top, another kind of error) is not.
-fn follow_on_crash(text: &str) -> bool {
+/// Whether the crash that ended the launch is only a result of a failed world/level load. With a
+/// crash report: a null pointer on the client's level, player or connection, thrown in vanilla
+/// code (a stack with a mod's frames on top, or another kind of error, is not). Without one
+/// (exit -1, a killed process): only a positive signal counts, a level-null NPE line that the log
+/// printed after the mixin failure (`after`). A log that merely ends after the failure (out of
+/// memory, a driver crash, the user closing the game) is not blamed on it.
+fn follow_on_crash(session: &str, after: &[&str]) -> bool {
     static LEVEL_NULL: OnceLock<Regex> = OnceLock::new();
     let level_null = LEVEL_NULL.get_or_init(|| {
         Regex::new(
@@ -1106,12 +1109,11 @@ fn follow_on_crash(text: &str) -> bool {
         )
         .unwrap()
     });
-    let Some(stack) = crate::crash::crash_exception(text) else {
-        // No report: the log's own last exception, if it names a null level.
-        return text
-            .lines()
+    let Some(stack) = crate::crash::crash_exception(session) else {
+        return after
+            .iter()
             .rfind(|l| l.contains("NullPointerException: "))
-            .is_none_or(|l| level_null.is_match(l));
+            .is_some_and(|l| level_null.is_match(l));
     };
     let first = stack.lines().next().unwrap_or_default();
     level_null.is_match(first)
@@ -1126,6 +1128,51 @@ fn follow_on_crash(text: &str) -> bool {
             })
 }
 
+/// Said in the detail of every earlier-mixin-failure diagnosis; the report builder recognises the
+/// diagnosis by it rather than by its title.
+pub(crate) const EARLIER_MIXIN_MARKER: &str =
+    "the \"level is null\" error is only a result of that";
+
+/// Words that are mod ids but also ordinary package names: never taken as the patched mod.
+const COMMON_ID_WORDS: &[&str] = &[
+    "minecraft",
+    "java",
+    "fabricloader",
+    "client",
+    "server",
+    "render",
+    "renderer",
+    "chunk",
+    "core",
+    "api",
+    "common",
+    "compat",
+    "mixin",
+    "mixins",
+    "lib",
+    "libs",
+    "library",
+    "util",
+    "utils",
+    "base",
+    "main",
+    "data",
+    "gui",
+    "config",
+    "fabric",
+    "forge",
+    "neoforge",
+    "world",
+    "mod",
+    "mods",
+    "game",
+    "engine",
+    "impl",
+    "internal",
+    "platform",
+    "loader",
+];
+
 fn normalized_id(id: &str) -> String {
     id.chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -1138,6 +1185,10 @@ fn normalized_id(id: &str) -> String {
 /// only the result. Names the mod whose mixin failed and the mod it was patching (crash #1097: Iris
 /// 1.12.3 into Sodium 0.9.3-beta.4, #533 the same shape). No answer unless the failure is in the
 /// launch's own log and the final crash is such a follow-on (see `follow_on_crash`).
+///
+/// The failure line is the Fabric form ("Critical injection failure: ... from mod <id>"): this
+/// rule covers Fabric logs only. Forge/NeoForge failure lines don't name the owning mod that way
+/// and are not matched.
 pub(crate) fn diagnose_earlier_mixin_failure(
     text: &str,
     installed: &[InstalledMod],
@@ -1153,9 +1204,6 @@ pub(crate) fn diagnose_earlier_mixin_failure(
         .unwrap()
     });
     let session = current_launch(text);
-    if !follow_on_crash(session) {
-        return None;
-    }
     // The failure is logged before the crash report, never inside it.
     let log = session
         .split_once("---- Minecraft Crash Report ----")
@@ -1165,6 +1213,9 @@ pub(crate) fn diagnose_earlier_mixin_failure(
         .iter()
         .enumerate()
         .find_map(|(i, l)| critical.captures(l).map(|c| (i, c)))?;
+    if !follow_on_crash(session, &lines[at + 1..]) {
+        return None;
+    }
     let (cfg, patcher) = (caps[1].to_owned(), caps[2].to_lowercase());
     let class = lines[at.saturating_sub(12)..(at + 3).min(lines.len())]
         .iter()
@@ -1213,27 +1264,55 @@ pub(crate) fn diagnose_earlier_mixin_failure(
     };
     let name_of = |id: &str| find(id).map_or_else(|| id.to_owned(), |m| m.name.clone());
 
-    // The mod being patched: a package segment of the target class, else a word of the config.
-    let words = |s: &str| {
-        s.split(|c: char| !c.is_ascii_alphanumeric())
-            .map(str::to_lowercase)
-            .filter(|w| !w.is_empty())
-            .collect::<Vec<_>>()
+    // The mod being patched: a mod id in the target class's package (the root, right after
+    // `mods`/`mod`, or the first name after a domain and author), else, only when the class is
+    // unknown, a word of the patcher's config name. A vanilla class has no mod behind it.
+    let candidates = || {
+        known.iter().filter(|m| {
+            let id = normalized_id(&m.id);
+            id.len() >= 3
+                && !m.id.eq_ignore_ascii_case(&patcher)
+                && !COMMON_ID_WORDS.contains(&id.as_str())
+        })
     };
-    let class_words = class.as_deref().map(words).unwrap_or_default();
-    let config_words = words(&cfg);
-    let target = [&class_words, &config_words].into_iter().find_map(|ws| {
-        known
-            .iter()
-            .filter(|m| {
-                let id = normalized_id(&m.id);
-                id.len() >= 3
-                    && !m.id.eq_ignore_ascii_case(&patcher)
-                    && !matches!(id.as_str(), "minecraft" | "java" | "fabricloader")
-                    && ws.contains(&id)
-            })
-            .max_by_key(|m| m.id.len())
-    });
+    let target = match class.as_deref() {
+        Some(c) if c.starts_with("net.minecraft.") || c.starts_with("com.mojang.") => None,
+        Some(c) => {
+            let mut segments: Vec<String> = c.split('.').map(normalized_id).collect();
+            segments.pop(); // the class itself
+
+            let mut slots = vec![0];
+            if matches!(
+                segments.first().map(String::as_str),
+                Some("com" | "net" | "org" | "me" | "dev" | "io" | "de" | "fr" | "xyz")
+            ) {
+                slots.push(2);
+            }
+            slots.extend(
+                segments
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, s)| matches!(s.as_str(), "mods" | "mod"))
+                    .map(|(i, _)| i + 1),
+            );
+            candidates()
+                .filter(|m| {
+                    let id = normalized_id(&m.id);
+                    slots.iter().any(|&i| segments.get(i) == Some(&id))
+                })
+                .max_by_key(|m| m.id.len())
+        }
+        None => {
+            let words = cfg
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .map(str::to_lowercase)
+                .filter(|w| !w.is_empty())
+                .collect::<Vec<_>>();
+            candidates()
+                .filter(|m| words.contains(&normalized_id(&m.id)))
+                .max_by_key(|m| m.id.len())
+        }
+    };
     let simple = class
         .as_deref()
         .map(|c| c.rsplit(['.', '$']).next().unwrap_or(c).to_owned());
@@ -1244,7 +1323,7 @@ pub(crate) fn diagnose_earlier_mixin_failure(
         (
             format!("{an} failed to patch {bn}: mismatched mod versions"),
             format!(
-                "{a} tried to change {b}'s code, but that code is not what {an} expects, so the world could not load and the game crashed afterwards (the \"level is null\" error is only a result of that). This usually means {an} and {bn} are versions that were not made for each other. Update {an} and {bn} to versions that support each other, or remove {an}."
+                "{a} tried to change {b}'s code, but that code is not what {an} expects, so the world could not load and the game crashed afterwards ({EARLIER_MIXIN_MARKER}). This usually means {an} and {bn} are versions that were not made for each other. Update {an} and {bn} to versions that support each other, or remove {an}."
             ),
             vec![patcher.clone(), t.id.clone()],
         )
@@ -1253,7 +1332,7 @@ pub(crate) fn diagnose_earlier_mixin_failure(
         (
             format!("{patcher_name} failed to patch {what}"),
             format!(
-                "{} tried to change {what}, but that code is not what {patcher_name} expects, so the world could not load and the game crashed afterwards (the \"level is null\" error is only a result of that). The mod or game version it patches does not match. Update {patcher_name} and the mod it patches to versions that support each other, or remove {patcher_name}.",
+                "{} tried to change {what}, but that code is not what {patcher_name} expects, so the world could not load and the game crashed afterwards ({EARLIER_MIXIN_MARKER}). The mod or game version it patches does not match. Update {patcher_name} and the mod it patches to versions that support each other, or remove {patcher_name}.",
                 label(&patcher)
             ),
             vec![patcher.clone()],
