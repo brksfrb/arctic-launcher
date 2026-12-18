@@ -1068,6 +1068,200 @@ pub(crate) fn diagnose_mixin(text: &str, mods: &[InstalledMod]) -> Option<Diagno
     ))
 }
 
+/// The part of `text` that belongs to the launch that ended the log: from the last launch marker
+/// before the final crash report (or the end of the log). A log kept across launches holds the
+/// earlier launches' errors too, and those never explain this one.
+fn current_launch(text: &str) -> &str {
+    let limit = text
+        .rfind("---- Minecraft Crash Report ----")
+        .unwrap_or(text.len());
+    let mut start = 0;
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        if offset >= limit {
+            break;
+        }
+        let marker = line.starts_with("[Arctic diagnostics] exit trace installed")
+            || line.starts_with("[Arctic diagnostics] launch id=")
+            // The launcher's own lines come after the game's: only a "launching:" line that the
+            // game's log follows starts a launch.
+            || (line.trim_start().starts_with("launching:")
+                && text[offset + line.len()..].lines().any(log_entry_start));
+        if marker {
+            start = offset;
+        }
+        offset += line.len();
+    }
+    &text[start..]
+}
+
+/// Whether the crash that ended the launch is only a result of a failed world/level load: a null
+/// pointer on the client's level, player or connection inside vanilla code, or no exception at
+/// all. A crash with a stack of its own (a mod's frames on top, another kind of error) is not.
+fn follow_on_crash(text: &str) -> bool {
+    static LEVEL_NULL: OnceLock<Regex> = OnceLock::new();
+    let level_null = LEVEL_NULL.get_or_init(|| {
+        Regex::new(
+            r#"NullPointerException: Cannot (?:invoke|read|assign|load|store)[^\r\n]*because (?:the return value of )?"?(?:\w+\.)*(?:level|player|connection|world|gameMode|multiPlayerGameMode)(?:\(\))?"? is null"#,
+        )
+        .unwrap()
+    });
+    let Some(stack) = crate::crash::crash_exception(text) else {
+        // No report: the log's own last exception, if it names a null level.
+        return text
+            .lines()
+            .rfind(|l| l.contains("NullPointerException: "))
+            .is_none_or(|l| level_null.is_match(l));
+    };
+    let first = stack.lines().next().unwrap_or_default();
+    level_null.is_match(first)
+        && stack
+            .lines()
+            .filter(|l| l.trim_start().starts_with("at "))
+            .take(1)
+            .all(|l| {
+                let l = l.trim_start().trim_start_matches("at ");
+                let l = l.strip_prefix("knot//").unwrap_or(l);
+                l.starts_with("net.minecraft.") || l.starts_with("com.mojang.")
+            })
+}
+
+fn normalized_id(id: &str) -> String {
+    id.chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_lowercase()
+}
+
+/// An earlier, logged mixin injection failure that left the game without a world: the level
+/// never loaded, so the crash that ended the launch (a null level in vanilla's renderer, say) is
+/// only the result. Names the mod whose mixin failed and the mod it was patching (crash #1097: Iris
+/// 1.12.3 into Sodium 0.9.3-beta.4, #533 the same shape). No answer unless the failure is in the
+/// launch's own log and the final crash is such a follow-on (see `follow_on_crash`).
+pub(crate) fn diagnose_earlier_mixin_failure(
+    text: &str,
+    installed: &[InstalledMod],
+) -> Option<(Diagnosis, String)> {
+    static TRANSFORM: OnceLock<Regex> = OnceLock::new();
+    static CRITICAL: OnceLock<Regex> = OnceLock::new();
+    let transform =
+        TRANSFORM.get_or_init(|| Regex::new(r"Mixin transformation of ([\w.$]+) failed").unwrap());
+    let critical = CRITICAL.get_or_init(|| {
+        Regex::new(&format!(
+            r"Critical injection failure:[^\r\n]*?\bin ({MIXIN_CONFIG_PATTERN}):[\w$.]+[^\r\n]*?\bfrom mod ([\w-]+)"
+        ))
+        .unwrap()
+    });
+    let session = current_launch(text);
+    if !follow_on_crash(session) {
+        return None;
+    }
+    // The failure is logged before the crash report, never inside it.
+    let log = session
+        .split_once("---- Minecraft Crash Report ----")
+        .map_or(session, |(log, _)| log);
+    let lines = failure_lines(log);
+    let (at, caps) = lines
+        .iter()
+        .enumerate()
+        .find_map(|(i, l)| critical.captures(l).map(|c| (i, c)))?;
+    let (cfg, patcher) = (caps[1].to_owned(), caps[2].to_lowercase());
+    let class = lines[at.saturating_sub(12)..(at + 3).min(lines.len())]
+        .iter()
+        .find_map(|l| transform.captures(l))
+        .map(|c| c[1].to_owned());
+    let evidence = lines[at.saturating_sub(12)..=at]
+        .iter()
+        .rev()
+        .find(|l| l.contains("Mixin transformation of ") || l.contains("Failed to handle packet"))
+        .map_or_else(
+            || lines[at].to_owned(),
+            |first| format!("{first}\n{}", lines[at]),
+        );
+
+    // Names and versions: the folder's mods, the crash report's Fabric list, the loader's list.
+    let mut known = installed.to_vec();
+    for m in crate::crash_conflicts::from_crash_report(text) {
+        if !known.iter().any(|k| k.id.eq_ignore_ascii_case(&m.id)) {
+            known.push(m);
+        }
+    }
+    for line in crate::crash::compact_mod_inventory(session, text).lines() {
+        if let Some((id, version)) = line.split_once(' ')
+            && !known.iter().any(|k| k.id.eq_ignore_ascii_case(id))
+        {
+            known.push(InstalledMod {
+                id: id.to_owned(),
+                name: id.to_owned(),
+                version: version.to_owned(),
+                ..InstalledMod::default()
+            });
+        }
+    }
+    let find = |id: &str| known.iter().find(|m| m.id.eq_ignore_ascii_case(id));
+    let label = |id: &str| {
+        let Some(m) = find(id) else {
+            return id.to_owned();
+        };
+        let name = if m.name.is_empty() { &m.id } else { &m.name };
+        let version = m.version.split('+').next().unwrap_or_default().trim();
+        if version.is_empty() || name.contains(version) {
+            name.clone()
+        } else {
+            format!("{name} {version}")
+        }
+    };
+    let name_of = |id: &str| find(id).map_or_else(|| id.to_owned(), |m| m.name.clone());
+
+    // The mod being patched: a package segment of the target class, else a word of the config.
+    let words = |s: &str| {
+        s.split(|c: char| !c.is_ascii_alphanumeric())
+            .map(str::to_lowercase)
+            .filter(|w| !w.is_empty())
+            .collect::<Vec<_>>()
+    };
+    let class_words = class.as_deref().map(words).unwrap_or_default();
+    let config_words = words(&cfg);
+    let target = [&class_words, &config_words].into_iter().find_map(|ws| {
+        known
+            .iter()
+            .filter(|m| {
+                let id = normalized_id(&m.id);
+                id.len() >= 3
+                    && !m.id.eq_ignore_ascii_case(&patcher)
+                    && !matches!(id.as_str(), "minecraft" | "java" | "fabricloader")
+                    && ws.contains(&id)
+            })
+            .max_by_key(|m| m.id.len())
+    });
+    let simple = class
+        .as_deref()
+        .map(|c| c.rsplit(['.', '$']).next().unwrap_or(c).to_owned());
+    let patcher_name = name_of(&patcher);
+    let (title, detail, mods) = if let Some(t) = target {
+        let (a, b) = (label(&patcher), label(&t.id));
+        let (an, bn) = (name_of(&patcher), name_of(&t.id));
+        (
+            format!("{an} failed to patch {bn}: mismatched mod versions"),
+            format!(
+                "{a} tried to change {b}'s code, but that code is not what {an} expects, so the world could not load and the game crashed afterwards (the \"level is null\" error is only a result of that). This usually means {an} and {bn} are versions that were not made for each other. Update {an} and {bn} to versions that support each other, or remove {an}."
+            ),
+            vec![patcher.clone(), t.id.clone()],
+        )
+    } else {
+        let what = simple.unwrap_or_else(|| "the game".to_owned());
+        (
+            format!("{patcher_name} failed to patch {what}"),
+            format!(
+                "{} tried to change {what}, but that code is not what {patcher_name} expects, so the world could not load and the game crashed afterwards (the \"level is null\" error is only a result of that). The mod or game version it patches does not match. Update {patcher_name} and the mod it patches to versions that support each other, or remove {patcher_name}.",
+                label(&patcher)
+            ),
+            vec![patcher.clone()],
+        )
+    };
+    Some((Diagnosis::new(title, detail, mods), evidence))
+}
+
 pub(crate) const CONFIG_CORRUPT: &str = "config file is corrupt or empty";
 
 /// Use a config parser's cause stack. A fatal report limits the search to that exception,
@@ -1325,6 +1519,18 @@ mod tests {
     use std::io::Write;
 
     const REPORT_443: &str = include_str!("../tests/fixtures/crash-443-config.log");
+
+    #[test]
+    fn report_1097_exit_diagnosis_blames_the_earlier_mixin_failure() {
+        let text = include_str!("../tests/fixtures/crash-1097-iris-sodium-injection.log");
+        let dir = tempfile::tempdir().unwrap();
+        let d = diagnose_exit_in(text, -1, dir.path()).unwrap();
+        assert_eq!(
+            d.title,
+            "Iris failed to patch Sodium: mismatched mod versions"
+        );
+        assert_eq!(d.mods, ["iris", "sodium"]);
+    }
 
     #[test]
     fn report_451_attributes_the_unassigned_entity_to_the_cutscene() {
