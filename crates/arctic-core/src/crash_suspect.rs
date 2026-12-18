@@ -1373,10 +1373,16 @@ Details:\n\
         // Without the parse failure the new rule stays silent.
         let without = log
             .replace("JsonSyntaxException", "Other")
-            .replace("Expected BEGIN_OBJECT", "x");
-        assert!(
-            diagnose_exit_in(&without, 1, dir.path())
-                .is_none_or(|d| d.title != "Sodium's settings file is corrupted")
+            .replace("MalformedJsonException", "Other");
+        assert_ne!(
+            diagnose_exit_in(&without, 1, dir.path()).map(|d| d.title),
+            Some("Sodium's settings file is corrupted".to_owned())
+        );
+        // A JSON error from elsewhere in the log doesn't count either.
+        let unrelated = log.replace("SodiumOptions.loadFromDisk", "Other.load");
+        assert_ne!(
+            diagnose_exit_in(&unrelated, 1, dir.path()).map(|d| d.title),
+            Some("Sodium's settings file is corrupted".to_owned())
         );
     }
 

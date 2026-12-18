@@ -2893,9 +2893,14 @@ fn sodium_options_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         line.contains("SodiumOptions.loadFromDisk")
             || (line.contains("JsonSyntaxException") && line.contains("sodium"))
     })?;
-    let has_parse_failure = text.contains("JsonSyntaxException")
-        || text.contains("MalformedJsonException")
-        || text.contains("Expected BEGIN_OBJECT");
+    // The JSON error must be followed by a SodiumOptions.loadFromDisk frame, not be any JSON error.
+    let lines: Vec<&str> = text.lines().collect();
+    let has_parse_failure = lines.iter().enumerate().any(|(i, line)| {
+        (line.contains("JsonSyntaxException") || line.contains("MalformedJsonException"))
+            && lines[i..lines.len().min(i + 8)]
+                .iter()
+                .any(|l| l.contains("SodiumOptions.loadFromDisk"))
+    });
     if !has_parse_failure {
         return None;
     }
