@@ -913,6 +913,8 @@
   "mods.chat_translate_original": "원문 보기",
   "mods.chat_translate_mode_replace": "클릭해서 전환",
   "mods.chat_translate_mode_below": "아래 줄에 표시",
+  "mods.chat_translate_server_messages": "서버 및 시스템 메시지",
+  "mods.chat_translate_server_messages_hint": "공지와 플레이어 이름이 없는 줄에도 버튼 표시",
   "mods.chat_translate_note": "버튼을 클릭할 때만 메시지가 번역 서비스로 전송됩니다.",
   "mods.chat_translate_button": "번역",
   "mods.chat_translate_working": "번역 중…",

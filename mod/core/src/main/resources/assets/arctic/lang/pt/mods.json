@@ -913,6 +913,8 @@
   "mods.chat_translate_original": "Mostrar original",
   "mods.chat_translate_mode_replace": "Clique para alternar",
   "mods.chat_translate_mode_below": "Linha abaixo",
+  "mods.chat_translate_server_messages": "Mensagens do servidor e do sistema",
+  "mods.chat_translate_server_messages_hint": "Mostrar o botão também em avisos e linhas sem nome de jogador",
   "mods.chat_translate_note": "Uma mensagem só é enviada ao tradutor quando você clica no botão dela.",
   "mods.chat_translate_button": "Traduzir",
   "mods.chat_translate_working": "Traduzindo…",

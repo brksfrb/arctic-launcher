@@ -913,6 +913,8 @@
   "mods.chat_translate_original": "原文の表示",
   "mods.chat_translate_mode_replace": "クリックで切り替え",
   "mods.chat_translate_mode_below": "下の行に表示",
+  "mods.chat_translate_server_messages": "サーバーとシステムのメッセージ",
+  "mods.chat_translate_server_messages_hint": "お知らせやプレイヤー名のない行にもボタンを表示",
   "mods.chat_translate_note": "メッセージはボタンをクリックしたときだけ翻訳サービスに送られます。",
   "mods.chat_translate_button": "翻訳",
   "mods.chat_translate_working": "翻訳中…",

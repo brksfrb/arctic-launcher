@@ -913,6 +913,8 @@
   "mods.chat_translate_original": "Показ оригинала",
   "mods.chat_translate_mode_replace": "Переключать нажатием",
   "mods.chat_translate_mode_below": "Строкой ниже",
+  "mods.chat_translate_server_messages": "Сообщения сервера и системы",
+  "mods.chat_translate_server_messages_hint": "Показывать кнопку также у объявлений и строк без имени игрока",
   "mods.chat_translate_note": "Сообщение отправляется переводчику, только когда вы нажимаете его кнопку.",
   "mods.chat_translate_button": "Перевести",
   "mods.chat_translate_working": "Перевод…",
