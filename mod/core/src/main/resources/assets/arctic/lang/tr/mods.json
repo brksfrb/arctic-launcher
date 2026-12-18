@@ -890,6 +890,8 @@
   "mods.chat_translate_original": "Orijinali göster",
   "mods.chat_translate_mode_replace": "Tıklayarak değiştir",
   "mods.chat_translate_mode_below": "Altında bir satır",
+  "mods.chat_translate_server_messages": "Sunucu ve sistem mesajları",
+  "mods.chat_translate_server_messages_hint": "Düğmeyi duyurularda ve oyuncu adı olmayan satırlarda da göster",
   "mods.chat_translate_note": "Bir mesaj yalnızca düğmesine tıkladığında çevirmene gönderilir.",
   "mods.chat_translate_button": "Çevir",
   "mods.chat_translate_working": "Çevriliyor…",

@@ -584,8 +584,79 @@ class ChatTranslateTest {
 	void buttonOnlyOnOtherPlayersMessages() {
 		assertEquals(true, ChatTranslate.fromOther("<Steve> hallo welt"));
 		assertEquals(true, ChatTranslate.fromOther("[VIP] Steve: hallo welt"));
-		assertEquals(false, ChatTranslate.fromOther("Server restarting soon"));
+		assertEquals(false, ChatTranslate.eligible("Server restarting soon", null, "Alex", false));
 		assertEquals(false, ChatTranslate.fromOther(""));
+	}
+
+	@Test
+	void serverMessagesToggleOn() {
+		for (String line : new String[] {"Server restarting soon", "§6§lSale! §fAll ranks half price", "Welcome back, Alex",
+				"[Quest] Bring me ten apples", "§e[NPC] Guard§f: Halt!"}) {
+			assertTrue(ChatTranslate.eligible(line, null, "Alex", true), line);
+		}
+		// Player messages still work, own messages and non-text lines never do.
+		assertTrue(ChatTranslate.eligible("<Steve> hallo welt", null, "Alex", true));
+		assertEquals(false, ChatTranslate.eligible("<Alex> hallo welt", null, "Alex", true));
+		assertEquals(false, ChatTranslate.eligible("hola", ChatTranslate.Source.OUTGOING, "Alex", true));
+		assertEquals(false, ChatTranslate.eligible("§7To Steve: hola", null, "Alex", true));
+		assertEquals(false, ChatTranslate.eligible("You whisper to Steve: hola", null, "Alex", true));
+		assertEquals(false, ChatTranslate.eligible("[me -> Steve] hola", null, "Alex", true));
+		assertEquals(false, ChatTranslate.eligible("[Alex -> Steve] hola", null, "Alex", true));
+		for (String line : new String[] {"", "   ", "--------", "§8========", "§7¤ ¤ ¤", "12345", "-----\n=====", null}) {
+			assertEquals(false, ChatTranslate.eligible(line, null, "Alex", true), String.valueOf(line));
+		}
+		assertEquals(false, ChatTranslate.eligible("--------", FORMATS.flattened("--------"), "Alex", true));
+	}
+
+	@Test
+	void serverMessagesToggleOff() {
+		for (String line : new String[] {"Server restarting soon", "§6§lSale! §fAll ranks half price", "Welcome back, Alex"}) {
+			assertEquals(false, ChatTranslate.eligible(line, null, "Alex", false), line);
+		}
+		assertTrue(ChatTranslate.eligible("<Steve> hallo welt", null, "Alex", false));
+		assertTrue(ChatTranslate.eligible("[VIP] Steve: hallo welt", null, "Alex", false));
+		assertTrue(ChatTranslate.eligible("From Steve: hola", null, "Alex", false));
+		assertEquals(false, ChatTranslate.eligible("<Alex> hallo welt", null, "Alex", false));
+		assertEquals(false, ChatTranslate.eligible("§7To Steve: hola", null, "Alex", false));
+		assertEquals(false, ChatTranslate.eligible("hola", ChatTranslate.Source.OUTGOING, "Alex", false));
+		assertEquals(false, ChatTranslate.eligible("--------", null, "Alex", false));
+	}
+
+	@Test
+	void configDefaultsToServerMessagesOn() {
+		assertTrue(new com.arcticlauncher.client.config.ClientConfig().chatTranslateServerMessages);
+		// An old saved file without the key keeps the default.
+		com.arcticlauncher.client.config.ClientConfig old = new com.google.gson.Gson()
+				.fromJson("{\"chatTranslate\":true}", com.arcticlauncher.client.config.ClientConfig.class);
+		assertTrue(old.chatTranslateServerMessages);
+	}
+
+	@Test
+	void multiLineMessages() {
+		// A server box: several lines in one message, a divider among them.
+		String text = "§8--------\n§6Event starts in five minutes\n§7Join with /event\n§8--------";
+		assertTrue(ChatTranslate.eligible(text, null, "Alex", true));
+		String[] pieces = null;
+		ChatCopy.Data data = new ChatCopy.Data(text, false);
+		ChatTranslate.index(runs(text, "gold"), data);
+		pieces = data.translationPieces;
+		String body = ChatTranslate.payload(pieces);
+		assertTrue(body.contains("Event starts in five minutes") && body.contains("Join with /event"), body);
+		assertEquals(false, body.contains("--"), body);
+		assertEquals(pieces.length, body.split("\n", -1).length, body);
+		// A newline inside one piece never splits the request.
+		assertEquals("a b\nc", ChatTranslate.payload(new String[] {"a\nb", "c"}));
+		// Rewriting keeps the lines and does not throw.
+		String out = join(ChatTranslate.rewrite(runs(text, "gold"), text, new String[] {"Event in 5 min", "Join: /event"},
+				ChatTranslate.MODE_REPLACE));
+		assertTrue(out.contains("Event in 5 min") && out.contains("Join: /event"), out);
+		out = join(ChatTranslate.rewrite(runs(text, "gold"), text, new String[] {"Event in 5 min", "Join: /event"},
+				ChatTranslate.MODE_BELOW));
+		assertTrue(out.contains("Event starts in five minutes") && out.contains("Event in 5 min"), out);
+		// A player message with a line break in it.
+		ChatCopy.Data chat = new ChatCopy.Data("<Steve> hola\namigos", false);
+		ChatTranslate.index(runs(chat.text, "chat"), chat);
+		assertEquals("hola amigos", ChatTranslate.payload(chat.translationPieces));
 	}
 
 	@Test

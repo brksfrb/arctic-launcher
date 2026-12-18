@@ -890,6 +890,8 @@
   "mods.chat_translate_original": "Origineel tonen",
   "mods.chat_translate_mode_replace": "Klik om te wisselen",
   "mods.chat_translate_mode_below": "Regel eronder",
+  "mods.chat_translate_server_messages": "Server- en systeemberichten",
+  "mods.chat_translate_server_messages_hint": "Toon de knop ook bij mededelingen en regels zonder spelersnaam",
   "mods.chat_translate_note": "Een bericht gaat alleen naar de vertaler als je op de knop klikt.",
   "mods.chat_translate_button": "Vertalen",
   "mods.chat_translate_working": "Vertalen…",

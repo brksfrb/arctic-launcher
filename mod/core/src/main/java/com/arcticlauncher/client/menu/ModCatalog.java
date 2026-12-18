@@ -1096,6 +1096,11 @@ final class ModCatalog {
 								c.chatTranslateMode = i;
 								com.arcticlauncher.client.feature.ChatTranslate.changed();
 							});
+					f.toggle(Lang.t("mods.chat_translate_server_messages"), Lang.t("mods.chat_translate_server_messages_hint"),
+							() -> c.chatTranslateServerMessages, on -> {
+								c.chatTranslateServerMessages = on;
+								com.arcticlauncher.client.feature.ChatTranslate.changed();
+							});
 					f.note(Lang.t("mods.chat_translate_note"));
 				}));
 		out.add(new Mod("chathistory", Lang.t("mods.chat_history"), Lang.t("mods.search_every_line_filters_a_second_chat_and"), "search",

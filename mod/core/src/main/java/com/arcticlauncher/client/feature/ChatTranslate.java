@@ -757,17 +757,32 @@ public final class ChatTranslate {
 		return fromOther(text, null, playerName());
 	}
 
-	/** Prefer vanilla sender metadata. Only flattened server and archived lines need prefix matching. */
+	/** Whether the "server and system messages" setting is on (default on). */
+	private static boolean serverMessages() {
+		ClientConfig c = ArcticClient.config();
+		return c == null || c.chatTranslateServerMessages;
+	}
+
 	static boolean fromOther(String text, Source source, String me) {
+		return eligible(text, source, me, serverMessages());
+	}
+
+	/**
+	 * Whether a message gets the button. Lines with no letters and the player's own lines never do. Other
+	 * lines do when {@code serverMessages} is on; when it is off, only lines with another player's name in
+	 * front. Prefer vanilla sender metadata: only flattened server and archived lines need prefix matching.
+	 */
+	static boolean eligible(String text, Source source, String me, boolean serverMessages) {
+		String plain = strip(text == null ? "" : text);
+		if (!hasLetter(plain)) return false;
 		String sender;
 		if (source != null) {
 			if (source == Source.OUTGOING) return false;
 			sender = source.sender;
 		} else {
-			String plain = strip(text == null ? "" : text);
 			if (OUTGOING.matcher(plain).find()) return false;
 			int n = prefixLength(plain);
-			if (n == 0) return false;
+			if (n == 0) return serverMessages;
 			Matcher direct = DIRECT.matcher(plain);
 			sender = direct.find() ? direct.group(1) : plain.substring(0, n);
 		}

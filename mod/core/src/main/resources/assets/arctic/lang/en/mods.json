@@ -890,6 +890,8 @@
   "mods.chat_translate_original": "Show original",
   "mods.chat_translate_mode_replace": "Click to switch",
   "mods.chat_translate_mode_below": "Line under it",
+  "mods.chat_translate_server_messages": "Server and system messages",
+  "mods.chat_translate_server_messages_hint": "Also show the button on announcements and lines without a player name",
   "mods.chat_translate_note": "A message is only sent to the translator when you click its button.",
   "mods.chat_translate_button": "Translate",
   "mods.chat_translate_working": "Translating…",

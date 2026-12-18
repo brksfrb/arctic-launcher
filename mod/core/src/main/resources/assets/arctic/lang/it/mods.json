@@ -890,6 +890,8 @@
   "mods.chat_translate_original": "Mostra originale",
   "mods.chat_translate_mode_replace": "Clicca per alternare",
   "mods.chat_translate_mode_below": "Riga sotto",
+  "mods.chat_translate_server_messages": "Messaggi del server e di sistema",
+  "mods.chat_translate_server_messages_hint": "Mostra il pulsante anche su annunci e righe senza nome del giocatore",
   "mods.chat_translate_note": "Un messaggio viene inviato al traduttore solo quando clicchi il suo pulsante.",
   "mods.chat_translate_button": "Traduci",
   "mods.chat_translate_working": "Traduzione…",

@@ -890,6 +890,8 @@
   "mods.chat_translate_original": "Original anzeigen",
   "mods.chat_translate_mode_replace": "Per Klick wechseln",
   "mods.chat_translate_mode_below": "Zeile darunter",
+  "mods.chat_translate_server_messages": "Server- und Systemnachrichten",
+  "mods.chat_translate_server_messages_hint": "Den Knopf auch bei Ankündigungen und Zeilen ohne Spielernamen zeigen",
   "mods.chat_translate_note": "Eine Nachricht wird nur an den Übersetzer gesendet, wenn du ihren Knopf klickst.",
   "mods.chat_translate_button": "Übersetzen",
   "mods.chat_translate_working": "Wird übersetzt…",

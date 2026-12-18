@@ -890,6 +890,8 @@
   "mods.chat_translate_original": "显示原文",
   "mods.chat_translate_mode_replace": "点击切换",
   "mods.chat_translate_mode_below": "在下方另起一行",
+  "mods.chat_translate_server_messages": "服务器和系统消息",
+  "mods.chat_translate_server_messages_hint": "在公告和不带玩家名的消息上也显示按钮",
   "mods.chat_translate_note": "只有点击按钮时，消息才会发送给翻译服务。",
   "mods.chat_translate_button": "翻译",
   "mods.chat_translate_working": "翻译中…",
