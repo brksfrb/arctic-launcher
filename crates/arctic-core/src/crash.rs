@@ -39,6 +39,13 @@ pub struct Diagnosis {
     pub fix: Option<Fix>,
 }
 
+/// Whether this diagnosis is the "earlier mixin injection failure" one, recognised by its marker
+/// sentence rather than its title.
+fn is_earlier_mixin(d: &Diagnosis) -> bool {
+    d.detail
+        .contains(crate::crash_conflicts::EARLIER_MIXIN_MARKER)
+}
+
 pub const IRIS_SHADER_LOADING_TITLE: &str =
     "The game was closed while Iris was loading a shader pack";
 pub const IRIS_SHADER_LOADING_DETAIL: &str = "Shader packs can take a while to load, especially on slower graphics cards. Give Iris time to finish or try a lighter shader pack.";
@@ -2678,7 +2685,17 @@ fn diagnose_rules(
         return Some((config, head_of(evidence, 2048).to_owned()));
     }
 
-    diagnose_log_rules(text, java, mods_dir)
+    // Last: an earlier mixin injection failure behind a follow-on null-level crash. Every more
+    // specific rule above (and the log rules) answers first.
+    // With no crash report (exit -1) the generic log rule would blame the failing mixin's mod
+    // alone, so a level-null NPE logged after the failure (a positive signal) is checked first.
+    let earlier = || crate::crash_conflicts::diagnose_earlier_mixin_failure(text, mods);
+    if crash_exception(text).is_none()
+        && let Some(found) = earlier()
+    {
+        return Some(found);
+    }
+    diagnose_log_rules(text, java, mods_dir).or_else(earlier)
 }
 
 fn diagnose_log_rules(
@@ -4182,6 +4199,8 @@ impl Report {
         }
         // A consequence message is kept in the original stack, while the summary uses the cause.
         let java_error = first_java_error(&all, crash_report);
+        let earlier_mixin =
+            crate::crash_conflicts::diagnose_earlier_mixin_failure(&diagnosis_text, &[]);
         let sodium_driver = diagnosis
             .as_ref()
             .filter(|(d, _)| d.title == SODIUM_DRIVER_TITLE);
@@ -4196,6 +4215,12 @@ impl Report {
         let error = if let Some(error) = native_error.as_deref().or(sodium_error.as_deref()) {
             Some(error)
         } else if let Some((_, matched)) = wrong_java {
+            Some(matched.as_str())
+        } else if let Some((_, matched)) = earlier_mixin
+            .as_ref()
+            .filter(|_| diagnosis.as_ref().is_some_and(|(d, _)| is_earlier_mixin(d)))
+        {
+            // The crash that ended the launch is a follow-on of this earlier failure.
             Some(matched.as_str())
         } else if is_watchdog {
             diagnosis
@@ -4395,6 +4420,17 @@ impl Report {
                         && !title.ends_with(crate::crash_conflicts::CONFIG_CORRUPT))
             })
             .map_or(title, |(d, _)| d.title.clone());
+        let title = match &earlier_mixin {
+            Some(_)
+                if (title.is_empty()
+                    || title == "unknown"
+                    || title.starts_with("Game exited with code"))
+                    && diagnosis.as_ref().is_some_and(|(f, _)| is_earlier_mixin(f)) =>
+            {
+                diagnosis.as_ref().map_or(title, |(f, _)| f.title.clone())
+            }
+            _ => title,
+        };
         let title = if title == crate::crash_suspect::THREADING_TITLE {
             title
         } else {
@@ -9370,6 +9406,231 @@ Stacktrace:
                 assert_eq!(d.title, "Carpet clashes with Cursed Craft");
             }
         }
+    }
+
+    /// Crash #1097: Iris's mixin into Sodium failed while handling the login packet, so the level
+    /// never loaded; the report only has the later "this.level is null" NPE, exit -1.
+    const REPORT_1097: &str =
+        include_str!("../tests/fixtures/crash-1097-iris-sodium-injection.log");
+    const TITLE_1097: &str = "Iris failed to patch Sodium: mismatched mod versions";
+
+    /// The fixture without its logged mixin failure (the texture ERROR above it stays).
+    fn without_mixin_failure_1097() -> String {
+        let start = REPORT_1097.find("[21:03:33]").unwrap();
+        let end = REPORT_1097.find("[21:03:35]").unwrap();
+        format!("{}{}", &REPORT_1097[..start], &REPORT_1097[end..])
+    }
+
+    #[test]
+    fn report_1097_blames_the_earlier_mixin_failure_not_the_level_npe() {
+        for text in [REPORT_1097.to_owned(), REPORT_1097.replace('\n', "\r\n")] {
+            let d = diagnose(&text).unwrap();
+            assert_eq!(d.title, TITLE_1097);
+            assert_eq!(d.mods, ["iris", "sodium"]);
+            assert!(d.detail.contains("Iris 1.12.3"), "{}", d.detail);
+            assert!(d.detail.contains("Sodium 0.9.3-beta.4"), "{}", d.detail);
+            assert!(d.detail.contains("Update Iris and Sodium"), "{}", d.detail);
+            assert!(!d.repair);
+        }
+        let (log, report) = REPORT_1097.split_once("---- crash report ----\n").unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        let upload = Report::build(
+            "26.3",
+            "Fabric",
+            "Game exited with code -1 (0xFFFFFFFF)",
+            &lines,
+            &[],
+            Some(report),
+            None,
+        );
+        assert_eq!(upload.title, TITLE_1097);
+        let (_, after) = upload.log.split_once("---- first error ----\n").unwrap();
+        let first = after.split("\n\n").next().unwrap();
+        assert!(
+            first.contains("Mixin transformation of net.caffeinemc"),
+            "{first}"
+        );
+        assert!(first.contains("iris$traverseFix"), "{first}");
+        assert!(!first.contains("this.level"), "{first}");
+        assert!(upload.log.contains("matched: "));
+    }
+
+    #[test]
+    fn earlier_mixin_failure_names_the_class_when_the_target_mod_is_unknown() {
+        let text = REPORT_1097
+            .replace(
+                "net.caffeinemc.mods.sodium.client.render.chunk",
+                "com.example.hidden",
+            )
+            .replace("mixins.iris.compat.sodium.json", "mixins.iris.compat.json")
+            .replace("sodium 0.9.3-beta.4+mc26.3", "other 1.0.0")
+            .replace("sodium: Sodium 0.9.3-beta.4+mc26.3", "other: Other 1.0.0")
+            .replace("\t- sodium ", "\t- other ");
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "Iris failed to patch RenderSectionManager");
+        assert_eq!(d.mods, ["iris"]);
+    }
+
+    #[test]
+    fn a_level_npe_without_an_earlier_mixin_failure_is_unchanged() {
+        let text = without_mixin_failure_1097();
+        assert!(text.contains("this.level"));
+        // Only a texture ERROR above the crash: not promoted, and the level NPE keeps its old answer.
+        assert!(text.contains("Failed to load texture"));
+        assert_eq!(diagnose(&text), None);
+    }
+
+    /// The fixture as a log with no crash report: only the launcher's exit line after the game's.
+    fn no_report_1097(npe: bool) -> String {
+        let (log, _) = REPORT_1097.split_once("---- crash report ----\n").unwrap();
+        let start = log.find("[21:03:52]").unwrap();
+        let end = log.find("#@!@# Game crashed").unwrap();
+        let tail = if npe {
+            "[21:03:52] [Render thread/ERROR]: Unable to render\njava.lang.NullPointerException: Cannot invoke \"net.minecraft.client.multiplayer.ClientLevel.tickRateManager()\" because \"this.level\" is null\n\tat knot//net.minecraft.client.Camera.getCameraEntityPartialTicks(Camera.java:312)\n"
+        } else {
+            ""
+        };
+        format!("{}{tail}{}", &log[..start], &log[end..])
+    }
+
+    #[test]
+    fn exit_without_a_report_needs_a_later_level_npe_to_blame_the_mixin_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        // A later level-null NPE: diagnosed, by the exit path and the upload alike.
+        let with = no_report_1097(true);
+        let d = crate::crash_conflicts::diagnose_exit_in(&with, -1, dir.path()).unwrap();
+        // No mod list from a report: the names are the loader's ids.
+        assert_eq!(
+            d.title,
+            "iris failed to patch sodium: mismatched mod versions"
+        );
+        assert_eq!(d.mods, ["iris", "sodium"]);
+        let lines: Vec<&str> = with.lines().collect();
+        let upload = Report::build(
+            "26.3",
+            "Fabric",
+            "Game exited with code -1 (0xFFFFFFFF)",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        // No mod list from a report: the names are the loader's ids.
+        assert_eq!(
+            upload.title,
+            "iris failed to patch sodium: mismatched mod versions"
+        );
+        let (_, after) = upload.log.split_once("---- first error ----\n").unwrap();
+        assert!(
+            after
+                .split("\n\n")
+                .next()
+                .unwrap()
+                .contains("Mixin transformation of net.caffeinemc"),
+            "{after}"
+        );
+        // The log just ends after the failure (killed, driver crash, closed): not blamed on it.
+        let without = no_report_1097(false);
+        assert!(without.contains("Critical injection failure"));
+        let d = crate::crash_conflicts::diagnose_exit_in(&without, -1, dir.path());
+        assert!(
+            d.is_none_or(|d| !d.title.contains("failed to patch")),
+            "blamed without a follow-on signal"
+        );
+        let lines: Vec<&str> = without.lines().collect();
+        let upload = Report::build(
+            "26.3",
+            "Fabric",
+            "Game exited with code -1 (0xFFFFFFFF)",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(upload.title, "Game exited with code -1 (0xFFFFFFFF)");
+        // An unrelated NPE after the failure is no follow-on signal either.
+        let other = with.replace(
+            "because \"this.level\" is null",
+            "because \"stack\" is null",
+        );
+        assert_eq!(
+            crate::crash_conflicts::diagnose_earlier_mixin_failure(&other, &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_vanilla_target_class_does_not_borrow_the_patchers_config_words() {
+        let text = REPORT_1097.replace(
+            "net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager",
+            "net.minecraft.client.renderer.LevelRenderer",
+        );
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "Iris failed to patch LevelRenderer");
+        assert_eq!(d.mods, ["iris"]);
+    }
+
+    #[test]
+    fn a_common_word_mod_id_is_not_taken_as_the_target() {
+        // "client" is a middle segment and a common word.
+        let text = REPORT_1097
+            .replace(
+                "net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager",
+                "com.example.other.client.Thing",
+            )
+            .replace("mixins.iris.compat.sodium.json", "mixins.iris.compat.json")
+            .replace("\t- lithium ", "\t- client ");
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "Iris failed to patch Thing");
+        assert_eq!(d.mods, ["iris"]);
+        // An id with an underscore matches its package segment after a domain and author.
+        let text = REPORT_1097
+            .replace(
+                "net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager",
+                "com.example.particlecore.Thing",
+            )
+            .replace("mixins.iris.compat.sodium.json", "mixins.iris.compat.json")
+            .replace("\t- lithium ", "\t- particle_core ");
+        let d = diagnose(&text).unwrap();
+        assert!(d.title.starts_with("Iris failed to patch"), "{}", d.title);
+        assert_eq!(d.mods, ["iris", "particle_core"]);
+    }
+
+    #[test]
+    fn an_earlier_launchs_mixin_failure_is_not_used() {
+        let failure_start = REPORT_1097.find("[21:03:33]").unwrap();
+        let failure_end = REPORT_1097.find("[21:03:35]").unwrap();
+        let failure = &REPORT_1097[failure_start..failure_end];
+        let previous = format!(
+            "[Arctic diagnostics] exit trace installed; pid=100 launch=old-1; max heap=6144 MB\n{failure}[Arctic diagnostics] exit Runtime.exit() called with status: 1\n"
+        );
+        let both = format!("{previous}{}", without_mixin_failure_1097());
+        assert_eq!(diagnose(&both), None);
+        // The same failure inside the launch itself still counts.
+        let same = format!("{previous}{REPORT_1097}");
+        assert_eq!(diagnose(&same).unwrap().title, TITLE_1097);
+    }
+
+    #[test]
+    fn a_crash_with_its_own_cause_is_not_replaced_by_the_earlier_mixin_failure() {
+        let mod_stack = REPORT_1097.replace(
+            "java.lang.NullPointerException: Cannot invoke \"net.minecraft.client.multiplayer.ClientLevel.tickRateManager()\" because \"this.level\" is null\n\tat knot//net.minecraft.client.Camera.getCameraEntityPartialTicks(Camera.java:312)",
+            "java.lang.IllegalStateException: Bad state\n\tat knot//com.example.other.Thing.run(Thing.java:12)",
+        );
+        assert_ne!(mod_stack, REPORT_1097);
+        assert_eq!(diagnose(&mod_stack), None);
+        let oom = REPORT_1097.replace(
+            "java.lang.NullPointerException: Cannot invoke \"net.minecraft.client.multiplayer.ClientLevel.tickRateManager()\" because \"this.level\" is null",
+            "java.lang.OutOfMemoryError: Java heap space",
+        );
+        let d = diagnose(&oom).unwrap();
+        assert!(!d.title.contains("failed to patch"), "{}", d.title);
+        // A Fabric loader resolution error keeps its own answer.
+        let resolution = format!("{REPORT_1097}\n{VULKAN_SODIUM_CONFLICT}");
+        assert_eq!(
+            diagnose(&resolution).unwrap().title,
+            "Sodium and VulkanMod don't work together"
+        );
     }
 
     #[test]
