@@ -18,6 +18,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -353,14 +354,45 @@ fn stage_and_install(path: &Path, info: &UpdateInfo, progress: Progress) -> Resu
         .call()?;
     save_verified(&mut resp.body_mut().as_reader(), path, info, progress)
         .map_err(|e| permission_hint(e, info))?;
-    self_replace::self_replace(path).map_err(|e| install_error(path, e, info))
+    self_replace::self_replace(path).map_err(|e| install_error(e, info))
 }
 
-fn install_error(path: &Path, e: std::io::Error, info: &UpdateInfo) -> Error {
+/// Run `stage` (which writes `path`), then remove `path` whatever the outcome. The result of
+/// `stage` is returned unchanged.
+fn with_staging<T>(path: &Path, stage: impl FnOnce() -> Result<T>) -> Result<T> {
+    let result = stage();
+    let _ = fs::remove_file(path);
+    result
+}
+
+/// An install (self-replace) failure. The denied file is usually the launcher's own exe or install
+/// folder, not the staging file, so the staging path is left out of the message.
+fn install_error(e: std::io::Error, info: &UpdateInfo) -> Error {
     if e.kind() == std::io::ErrorKind::PermissionDenied {
-        permission_hint(Error::io(path, e), info)
+        let folder = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|p| p.display().to_string()))
+            .unwrap_or_else(|| "the launcher's install folder".into());
+        Error::Other(format!(
+            "could not install update: {e}. {} Check that the launcher's install folder \
+             ({folder}) is writable, or download version {} manually from {}.",
+            AV_HINT,
+            info.version,
+            release_page(info)
+        ))
     } else {
         Error::Other(format!("could not install update: {e}"))
+    }
+}
+
+const AV_HINT: &str =
+    "Antivirus or Windows Defender (or Controlled Folder Access) may be blocking the update.";
+
+fn release_page(info: &UpdateInfo) -> &str {
+    if info.page_url.is_empty() {
+        "the release page"
+    } else {
+        info.page_url.as_str()
     }
 }
 
@@ -369,26 +401,26 @@ fn install_error(path: &Path, e: std::io::Error, info: &UpdateInfo) -> Error {
 fn permission_hint(err: Error, info: &UpdateInfo) -> Error {
     match &err {
         Error::Io { source, .. } if source.kind() == std::io::ErrorKind::PermissionDenied => {
-            let page = if info.page_url.is_empty() {
-                "the release page"
-            } else {
-                info.page_url.as_str()
-            };
             Error::Other(format!(
-                "{err}. Antivirus or Windows Defender (or Controlled Folder Access) may be \
-                 blocking the update; check that the folder is writable, or download version {} \
-                 manually from {page}.",
-                info.version
+                "{err}. {AV_HINT} Check that the folder is writable, or download version {} \
+                 manually from {}.",
+                info.version,
+                release_page(info)
             ))
         }
         _ => err,
     }
 }
 
+/// Leftovers younger than this are left alone: they may belong to an update that is still running
+/// (another launcher process, or an overlapping attempt in this one).
+const STALE_AFTER: Duration = Duration::from_secs(60 * 60);
+
 /// Best-effort removal of what earlier update attempts left in `dir`: staging `.tmp` files and
-/// `arctic-launcher-*.exe` from older versions of the updater. Locked files and errors are
-/// ignored; anything else in the folder is left alone.
-fn sweep_stale_updates(dir: &Path) {
+/// `arctic-launcher-*.exe` from older versions of the updater. Only files last modified more than
+/// `min_age` ago go (a file whose age can't be read stays), and `keep` is never touched. Locked
+/// files and errors are ignored; anything else in the folder is left alone.
+fn sweep_stale_updates(dir: &Path, keep: &Path, min_age: Duration) {
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
@@ -397,7 +429,16 @@ fn sweep_stale_updates(dir: &Path) {
         let Some(name) = name.to_str() else { continue };
         let staged = name.starts_with(STAGE_PREFIX) && name.ends_with(".tmp");
         let old_exe = name.starts_with("arctic-launcher-") && name.ends_with(".exe");
-        if (staged || old_exe) && entry.file_type().is_ok_and(|kind| kind.is_file()) {
+        if !(staged || old_exe) || entry.path() == keep {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        let old_enough = meta
+            .modified()
+            .ok()
+            .and_then(|m| m.elapsed().ok())
+            .is_some_and(|age| age >= min_age);
+        if meta.is_file() && old_enough {
             let _ = fs::remove_file(entry.path());
         }
     }
@@ -418,12 +459,11 @@ pub fn download_and_apply(dirs: &DataDirs, info: &UpdateInfo, progress: Progress
     fs::create_dir_all(&dir)
         .at(&dir)
         .map_err(|e| permission_hint(e, info))?;
-    sweep_stale_updates(&dir);
     let path = staging_path(&dir, &info.version);
-    let result = stage_and_install(&path, info, progress);
+    sweep_stale_updates(&dir, &path, STALE_AFTER);
     // Never leave the staged copy behind, whatever happened.
-    let _ = fs::remove_file(&path);
-    sweep_stale_updates(&dir);
+    let result = with_staging(&path, || stage_and_install(&path, info, progress));
+    sweep_stale_updates(&dir, &path, STALE_AFTER);
     result?;
     if info.internal {
         internal::save_notes(dirs, info);
@@ -814,7 +854,7 @@ mod tests {
     }
 
     #[test]
-    fn staged_file_is_removed_after_failed_read() {
+    fn with_staging_removes_the_file_when_the_read_fails() {
         struct Broken;
         impl Read for Broken {
             fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
@@ -823,12 +863,31 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let path = staging_path(dir.path(), &v("0.7.2"));
-        let info = test_info(b"", b"");
-        let progress: &(dyn Fn(ProgressInfo) + Sync) = &|_| {};
-        assert!(save_verified(&mut Broken, &path, &info, progress).is_err());
-        // The caller (download_and_apply) removes whatever a failed write left behind.
-        let _ = std::fs::remove_file(&path);
+        let err = with_staging(&path, || -> Result<()> {
+            std::fs::write(&path, b"partial").unwrap();
+            Broken
+                .read(&mut [0u8; 4])
+                .map_err(|e| Error::io(&path, e))?;
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("connection reset"));
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn with_staging_removes_the_file_when_the_checksum_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = staging_path(dir.path(), &v("0.7.2"));
+        let err = with_staging(&path, || -> Result<()> {
+            std::fs::write(&path, b"complete").unwrap();
+            Err(Error::Checksum("mismatch".into()))
+        })
+        .unwrap_err();
+        assert!(matches!(err, Error::Checksum(_)));
+        assert!(!path.exists());
+        let ok = with_staging(&path, || Ok(7)).unwrap();
+        assert_eq!(ok, 7);
     }
 
     #[test]
@@ -848,7 +907,17 @@ mod tests {
             std::fs::write(dir.path().join(n), b"x").unwrap();
         }
         std::fs::create_dir(dir.path().join("arctic-launcher-dir.exe")).unwrap();
-        sweep_stale_updates(dir.path());
+        let none = dir.path().join("none");
+        // Fresh files belong to a possibly running update and stay.
+        sweep_stale_updates(dir.path(), &none, STALE_AFTER);
+        for n in stale {
+            assert!(dir.path().join(n).exists(), "{n} is too young to go");
+        }
+        // The current attempt's own file stays even when it is old enough.
+        let own = dir.path().join(stale[0]);
+        sweep_stale_updates(dir.path(), &own, Duration::ZERO);
+        assert!(own.exists());
+        sweep_stale_updates(dir.path(), &none, Duration::ZERO);
         for n in stale {
             assert!(!dir.path().join(n).exists(), "{n} should be gone");
         }
@@ -857,7 +926,7 @@ mod tests {
         }
         assert!(dir.path().join("arctic-launcher-dir.exe").is_dir());
         // A missing folder is not an error.
-        sweep_stale_updates(&dir.path().join("missing"));
+        sweep_stale_updates(&dir.path().join("missing"), &none, Duration::ZERO);
     }
 
     #[test]
@@ -879,11 +948,12 @@ mod tests {
         assert!(matches!(checksum, Error::Checksum(_)));
 
         let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
-        let text = install_error(Path::new("u.tmp"), denied, &info).to_string();
-        assert!(text.contains("u.tmp") && text.contains("Defender"));
+        let text = install_error(denied, &info).to_string();
+        assert!(text.contains("install folder") && text.contains("Defender"));
+        assert!(text.contains("https://example.invalid/release"));
         let busy = std::io::Error::other("busy");
         assert_eq!(
-            install_error(Path::new("u.tmp"), busy, &info).to_string(),
+            install_error(busy, &info).to_string(),
             "could not install update: busy"
         );
     }
