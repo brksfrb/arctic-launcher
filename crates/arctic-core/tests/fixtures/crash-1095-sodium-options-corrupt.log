@@ -1,0 +1,11 @@
+[12:00:01] [main/INFO]: Loading Minecraft 26.1 with Fabric Loader 0.18.1
+[12:00:03] [main/WARN] (Sodium) Could not load configuration file, using defaults
+com.google.gson.JsonSyntaxException: java.lang.IllegalStateException: Expected BEGIN_OBJECT but was STRING at line 1 column 1 path $
+	at com.google.gson.Gson.fromJson(Gson.java:1229) ~[gson-2.11.0.jar:?]
+	at net.caffeinemc.mods.sodium.client.gui.SodiumOptions.loadFromDisk(SodiumOptions.java:120) ~[sodium-fabric-0.8.0+mc26.1.jar:?]
+[12:00:04] [main/ERROR]: Unhandled exception in client initialization
+java.lang.IllegalStateException: Config file is read-only
+	at net.caffeinemc.mods.sodium.client.gui.SodiumOptions.writeToDisk(SodiumOptions.java:140) ~[sodium-fabric-0.8.0+mc26.1.jar:?]
+	at net.caffeinemc.mods.sodium.client.gui.SodiumOptions.setFullscreen(SodiumOptions.java:90) ~[sodium-fabric-0.8.0+mc26.1.jar:?]
+	at net.minecraft.client.Minecraft.<init>(Minecraft.java:500) ~[client.jar:?]
+	at net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer.init(SodiumWorldRenderer.java:10) ~[sodium-fabric-0.8.0+mc26.1.jar:?]
