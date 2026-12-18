@@ -219,9 +219,15 @@ public final class FreezeWatchdog {
 		 * the game is crashing. Returns true when that late dump ran and the file should be rewritten.
 		 */
 		boolean sample(Freeze f, long elapsedNanos, long gapNanos) {
+			if (CrashDiagnostics.isCrashing()) {
+				// Crashing was seen during this freeze: the late all-threads dump must never run for
+				// this episode, even once the crashing window expires while the freeze goes on.
+				f.deepDone = true;
+				if (f.blocked.isEmpty()) f.blocked = CRASHING_NOTE;
+			}
 			if (f.samples < MAX_SAMPLES) {
 				long before = System.nanoTime();
-				StackTraceElement[] stack = client.getStackTrace();
+				StackTraceElement[] stack = stackOf(client); // empty while the game is crashing
 				long took = System.nanoTime() - before;
 				Thread.State state = client.getState();
 				boolean first = f.samples == 0;
@@ -435,6 +441,18 @@ public final class FreezeWatchdog {
 		}
 		return sb.toString();
 	}
+
+	/**
+	 * Another thread's stack, or empty while the game is crashing: on JDK 8-17 even a single-thread
+	 * getStackTrace() is a VM_ThreadDump safepoint operation, the kind that killed the JVM in #1085.
+	 */
+	static StackTraceElement[] stackOf(Thread t) {
+		if (CrashDiagnostics.isCrashing()) return new StackTraceElement[0];
+		return stackSource.apply(t);
+	}
+
+	/** Test seam for the real stack capture. */
+	static java.util.function.Function<Thread, StackTraceElement[]> stackSource = Thread::getStackTrace;
 
 	private static final String CRASHING_NOTE = "  Skipped: the game is crashing, no thread queries.\n"; // i18n-ignore: diagnostics
 

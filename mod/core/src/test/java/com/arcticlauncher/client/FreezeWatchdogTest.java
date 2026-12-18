@@ -335,12 +335,29 @@ class FreezeWatchdogTest {
 
 	@Test void noThreadQueryRunsWhileTheGameIsCrashing() {
 		FreezeWatchdog.Freeze f = new FreezeWatchdog.Freeze();
-		int[] dumps = dumpsAfter(new long[] {2, 3, 10, 20}, true, f);
-		assertEquals(0, dumps[0]);
-		assertFalse(f.deepDone);
-		assertTrue(f.others.isEmpty());
-		assertEquals(4, f.samples); // the client's own stack is still sampled
-		assertTrue(f.blocked.contains("Skipped"), f.blocked);
+		final int[] stackCalls = {0};
+		java.util.function.Function<Thread, StackTraceElement[]> savedSource = FreezeWatchdog.stackSource;
+		FreezeWatchdog.stackSource = t -> {
+			stackCalls[0]++;
+			return t.getStackTrace();
+		};
+		int[] dumps;
+		try {
+			dumps = dumpsAfter(new long[] {2, 3, 10, 20}, true, f);
+			assertEquals(0, dumps[0]);
+			assertEquals(0, stackCalls[0]); // not even the render thread's own stack
+			assertTrue(f.deepDone); // this episode never gets the late dump
+			assertTrue(f.others.isEmpty());
+			assertEquals(4, f.samples);
+			assertTrue(f.blocked.contains("Skipped"), f.blocked);
+
+			// Outside the crashing state the stack is captured as before.
+			FreezeWatchdog.Freeze g = new FreezeWatchdog.Freeze();
+			dumpsAfter(new long[] {2}, false, g);
+			assertEquals(1, stackCalls[0]);
+		} finally {
+			FreezeWatchdog.stackSource = savedSource;
+		}
 
 		final int[] beanCalls = {0};
 		ThreadMXBean bean = (ThreadMXBean) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {ThreadMXBean.class},
@@ -357,6 +374,29 @@ class FreezeWatchdogTest {
 			CrashDiagnosticsTest.resetCrashing();
 		}
 		assertEquals(0, beanCalls[0]);
+	}
+
+	@Test void aFreezeThatSawCrashingNeverDumpsLaterEvenAfterTheWindowExpires() {
+		FreezeWatchdog.Freeze f = new FreezeWatchdog.Freeze();
+		final int[] dumps = {0};
+		java.util.function.Supplier<java.util.Map<Thread, StackTraceElement[]>> saved = CrashDiagnostics.allThreads;
+		CrashDiagnostics.allThreads = () -> {
+			dumps[0]++;
+			return java.util.Collections.singletonMap(new Thread("other"), new StackTraceElement[0]);
+		};
+		try {
+			FreezeWatchdog.Watch watch = new FreezeWatchdog.Watch(Thread.currentThread(), dir.toFile());
+			CrashDiagnostics.crashing();
+			watch.sample(f, 11_000_000_000L, 500_000_000L);
+			CrashDiagnosticsTest.resetCrashing(); // the crashing window expired, the freeze goes on
+			watch.sample(f, 130_000_000_000L, 500_000_000L);
+			assertEquals(0, dumps[0]);
+			assertTrue(f.others.isEmpty());
+		} finally {
+			CrashDiagnostics.allThreads = saved;
+			System.clearProperty("arctic.diagnostics.crashing");
+			CrashDiagnosticsTest.resetCrashing();
+		}
 	}
 
 	/** Drives the real freeze loop on a virtual clock: 500 ms per pause, the freeze ends after {@code endAfterMs}. */

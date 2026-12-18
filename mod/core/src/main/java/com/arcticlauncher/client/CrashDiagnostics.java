@@ -200,7 +200,8 @@ public final class CrashDiagnostics {
                             java.io.PrintWriter dump = new java.io.PrintWriter(buffer);
                             dump.println(PREFIX + "hang begin; no render progress for " + ((now - last) / 1_000_000) + " ms"); // i18n-ignore
                             dump.println(PREFIX + "thread \"" + clientThread.getName() + "\" " + clientThread.getState());
-                            for (StackTraceElement frame : clientThread.getStackTrace()) dump.println("    at " + frame);
+                            if (isCrashing()) dump.println(PREFIX + "stack skipped while the game is crashing"); // i18n-ignore
+                            else for (StackTraceElement frame : clientThread.getStackTrace()) dump.println("    at " + frame);
                             otherThreads(dump, clientThread);
                             dump.println(PREFIX + "hang end"); // i18n-ignore
                             dump.flush();

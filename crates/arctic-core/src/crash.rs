@@ -2170,8 +2170,17 @@ fn exception_before_fatal(text: &str, fatal_start: usize) -> Option<&str> {
     const MAX_LINES: usize = 400;
     const MAX_BYTES: usize = 128 * 1024;
     let before = &text[..fatal_start];
-    let lines: Vec<&str> = before.lines().collect();
-    let at = lines.iter().rposition(|line| {
+    // Byte-accurate offsets: split_inclusive keeps the "\r\n" or "\n" that lines() would drop.
+    let mut offset = 0;
+    let lines: Vec<(usize, &str)> = before
+        .split_inclusive('\n')
+        .map(|raw| {
+            let start = offset;
+            offset += raw.len();
+            (start, raw.trim_end())
+        })
+        .collect();
+    let at = lines.iter().rposition(|&(_, line)| {
         line.starts_with('[')
             && (line.contains("/ERROR]") || line.contains("/FATAL]"))
             && MARKERS.iter().any(|marker| line.contains(marker))
@@ -2179,7 +2188,7 @@ fn exception_before_fatal(text: &str, fatal_start: usize) -> Option<&str> {
     if lines.len() - at > MAX_LINES {
         return None;
     }
-    let start = lines[..at].iter().map(|l| l.len() + 1).sum::<usize>();
+    let start = lines[at].0;
     let block = &before[start..];
     if block.len() > MAX_BYTES {
         return None;
@@ -10887,6 +10896,28 @@ mod jvm_fatal_tests {
             "{}",
             d.detail
         );
+    }
+
+    #[test]
+    fn a_crlf_log_with_non_ascii_text_before_the_exception_is_diagnosed() {
+        let exception = "[20:09:40] [Render thread/ERROR]: Unreported exception thrown!\r\njava.lang.OutOfMemoryError: Java heap space\r\n\tat example.Foo.bar(Foo.java:1)\r\n";
+        let prefix = "[20:09:37] [Render thread/INFO]: \u{a7}6Gr\u{fc}\u{df}e \u{4f60}\u{597d}\r\n[20:09:38] [Render thread/INFO]: \u{a7}a\u{e9}\r\n";
+        let text = format!(
+            "{prefix}{exception}{}",
+            hs_err(ACCESS, "V  [jvm.dll+0x2a5e87]", "").replace('\n', "\r\n")
+        );
+        let (d, _) = java_fatal_diagnosis(&text).unwrap();
+        assert!(
+            d.detail.contains("side effect, not the cause"),
+            "{}",
+            d.detail
+        );
+        let at = text.find("[20:09:40]").unwrap();
+        let block =
+            exception_before_fatal(&text, text.find("# A fatal error").unwrap_or(text.len()))
+                .unwrap();
+        assert!(block.starts_with("[20:09:40]"), "{block:?}");
+        assert_eq!(&text[at..at + 10], "[20:09:40]");
     }
 
     #[test]
