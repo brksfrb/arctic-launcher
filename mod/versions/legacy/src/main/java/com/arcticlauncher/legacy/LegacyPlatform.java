@@ -1146,6 +1146,9 @@ public final class LegacyPlatform implements Platform {
 		if (mc.player == null || mc.interactionManager == null || !mc.interactionManager.hasStatusBars()) {
 			return false;
 		}
+		if (mc.player.abilities != null && mc.player.abilities.creativeMode) {
+			return false;
+		}
 		//#if MC >= 1.9
 		return mc.player.getVehicle() == null || !(mc.player.getVehicle() instanceof net.minecraft.entity.LivingEntity);
 		//#else
@@ -1511,27 +1514,33 @@ public final class LegacyPlatform implements Platform {
 		if (!on && tntNamed.isEmpty()) {
 			return;
 		}
+		java.util.Set<Integer> nextNamed = on ? new java.util.HashSet<Integer>() : null;
+		int labeled = 0;
 		for (Entity e : new ArrayList<Entity>(mc().world.loadedEntities)) {
 			if (!(e instanceof net.minecraft.entity.TntEntity)) {
 				continue;
 			}
-			if (on) {
-				int fuse;
-				//#if MC >= 1.9
-				fuse = ((net.minecraft.entity.TntEntity) e).getFuse();
-				//#else
-				fuse = ((net.minecraft.entity.TntEntity) e).fuseTimer;
-				//#endif
+			int fuse;
+			//#if MC >= 1.9
+			fuse = ((net.minecraft.entity.TntEntity) e).getFuse();
+			//#else
+			fuse = ((net.minecraft.entity.TntEntity) e).fuseTimer;
+			//#endif
+			boolean active = on && !e.removed && fuse > 0 && labeled < 64
+					&& (mc().player == null || e.squaredDistanceTo(mc().player) <= 48.0 * 48.0);
+			if (active) {
 				e.setCustomName((fuse <= 20 ? "\u00a7c" : "\u00a7e") + (Math.round(fuse / 2.0) / 10.0) + "s");
 				e.setCustomNameVisible(true);
-				tntNamed.add(e.getEntityId());
+				nextNamed.add(e.getEntityId());
+				labeled++;
 			} else if (tntNamed.contains(e.getEntityId())) {
 				e.setCustomName("");
 				e.setCustomNameVisible(false);
 			}
 		}
-		if (!on) {
-			tntNamed.clear();
+		tntNamed.clear();
+		if (nextNamed != null) {
+			tntNamed.addAll(nextNamed);
 		}
 	}
 

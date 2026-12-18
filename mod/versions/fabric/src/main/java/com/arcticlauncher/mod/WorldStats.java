@@ -137,8 +137,24 @@ final class WorldStats {
 
 	/** The game draws the hunger bar: survival or adventure, and not riding a mount (which shows its health instead). */
 	static boolean hungerBarShown() {
-		LocalPlayer p = Minecraft.getInstance().player;
-		return p != null && !p.isCreative() && !p.isSpectator() && !(p.getVehicle() instanceof net.minecraft.world.entity.LivingEntity);
+		Minecraft mc = Minecraft.getInstance();
+		LocalPlayer p = mc.player;
+		if (p == null || mc.gameMode == null || !mc.gameMode.canHurtPlayer()) {
+			return false;
+		}
+		if (p.isCreative() || p.isSpectator()) {
+			return false;
+		}
+		//#if MC >= 1.17
+		if (p.getAbilities().instabuild) {
+			return false;
+		}
+		//#else
+		if (p.abilities.instabuild) {
+			return false;
+		}
+		//#endif
+		return mc.getCameraEntity() == p && !(p.getVehicle() instanceof net.minecraft.world.entity.LivingEntity);
 	}
 
 	static float[] food() {
