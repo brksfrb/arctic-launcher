@@ -9774,18 +9774,9 @@ Stacktrace:
             "Arctic Client crashed the game"
         );
         // With nothing else logged, it is the memory diagnosis.
-        let only_oom = oom
-            .split_once("---- game log ----")
-            .unwrap()
-            .1
-            .replace("[11:02:41]", "[x]");
-        let only_oom = format!(
-            "{}\n{}",
-            only_oom.split_once("---- crash report ----").unwrap().1,
-            "java.lang.OutOfMemoryError: Java heap space"
-        );
+        let only_oom = "java.lang.OutOfMemoryError: Java heap space\n\tat com.arcticlauncher.mod.NameTagDecor.render(NameTagDecor.java:40)\n";
         assert_eq!(
-            diagnose(&only_oom).unwrap().title,
+            diagnose(only_oom).unwrap().title,
             "Minecraft ran out of memory"
         );
         let linkage = CRASH_1109.replace(

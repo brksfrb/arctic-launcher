@@ -325,6 +325,22 @@ class ReplayProtocolTest {
 		assertTrue(e.getCause() instanceof AssertionError);
 		assertTrue(e.getMessage().contains("bundle_delimiter"));
 	}
+
+	@Test void playbackSkipsADelimiterRatherThanHandlingIt() {
+		String name = ReplayCodec.name(delimiter());
+		assertTrue(ReplayPlayback.skipped(name, false));
+		assertTrue(ReplayPlayback.skipped(name, true));
+		assertFalse(ReplayPlayback.skipped("level_chunk_with_light", false));
+	}
+
+	@Test void aProtocolFailureReachesTheViewerUnwrappedEvenForANonHandoverPacket() {
+		Packet<?> delimiter = delimiter();
+		PacketListener listener = (PacketListener) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {ClientGamePacketListener.class}, (p, m, a) -> null);
+		assertFalse(ReplayCodec.changesPhase(ReplayCodec.name(delimiter)));
+		com.arcticlauncher.client.replay.ReplayBackend.ProtocolFailure e = assertThrows(com.arcticlauncher.client.replay.ReplayBackend.ProtocolFailure.class,
+				() -> ReplayPlayback.deliver(delimiter, ReplayCodec.name(delimiter), listener, "ctx"));
+		assertTrue(e.getCause() instanceof AssertionError);
+	}
 	//#endif
 
 	@Test void virtualMachineErrorsAreNotSwallowed() {

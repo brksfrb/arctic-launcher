@@ -1015,14 +1015,22 @@ pub(crate) fn diagnose_arctic_on_top(text: &str) -> Option<(Diagnosis, &str)> {
     let chain = fatal_chain(text)?;
     let block = chain.first()?;
     let header = block.first()?;
-    if NOT_BY_FRAME.iter().any(|name| header.contains(name)) {
+    // The exception class only: its message may mention anything.
+    let class = header.trim().trim_start_matches("Caused by:").trim();
+    let class = class.split(':').next().unwrap_or(class);
+    if NOT_BY_FRAME.iter().any(|name| class.contains(name)) {
         return None;
     }
     let mut owner = None;
     for f in block.iter().filter_map(|line| frame(line)) {
         // Another mod's mixin handler inside a game class is that mod's frame.
-        if mixin_owner(&f.method).is_some_and(|id| !is_arctic_id(id)) {
-            return None;
+        match mixin_owner(&f.method) {
+            Some(id) if !is_arctic_id(id) => return None,
+            Some(_) => {
+                owner = Some(f);
+                break;
+            }
+            None => {}
         }
         if !f.is_platform() {
             owner = Some(f);

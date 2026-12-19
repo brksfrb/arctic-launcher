@@ -193,7 +193,7 @@ public final class ReplayPlayback implements ReplayBackend {
 		} catch (RuntimeException e) {
 			throw new ReplayBackend.ProtocolFailure("Replay protocol barrier failed (" + ReplayCodec.context(protocol, bytes) + ")", e); // i18n-ignore: internal log/exception text, never shown
 		}
-		if (PacketSorter.dropped(name) || (jumping && PacketSorter.category(name) == Category.TRANSIENT)) {
+		if (skipped(name, jumping)) {
 			return;
 		}
 		packet = rewrite(packet, name);
@@ -204,21 +204,39 @@ public final class ReplayPlayback implements ReplayBackend {
 		if (listener == null) {
 			throw new ReplayBackend.ProtocolFailure("Replay has no packet listener (" + ReplayCodec.context(protocol, bytes) + ")", null); // i18n-ignore: internal log/exception text, never shown
 		}
+		String context = ReplayCodec.context(protocol, bytes);
+		if (!deliver(packet, name, listener, context)) return;
+		phase = ReplayCodec.afterHandle(protocol, packet, ((ReplayConnection) connection).arctic$inbound());
+		applied++;
+		if (ReplayCodec.changesPhase(name)) lastSwitch = name + " after " + applied + " packets, now " + ReplayCodec.phaseName(phase);
+	}
+
+	/** Packets playback never feeds to a handler (bundle delimiters; transient ones while jumping). */
+	static boolean skipped(String name, boolean jumping) {
+		return PacketSorter.dropped(name) || (jumping && PacketSorter.category(name) == Category.TRANSIENT);
+	}
+
+	/**
+	 * Hand one packet to the game's handler. False: the game queued it for its own thread, so the
+	 * caller must not advance the phase. A ProtocolFailure passes through unwrapped (the viewer
+	 * closes the replay on it); other handler exceptions are wrapped with the packet context.
+	 */
+	static boolean deliver(Packet<?> packet, String name, PacketListener listener, String context) {
 		try {
-			handleGuarded(packet, listener, ReplayCodec.context(protocol, bytes));
-			phase = ReplayCodec.afterHandle(protocol, packet, ((ReplayConnection) connection).arctic$inbound());
-			applied++;
-			if (ReplayCodec.changesPhase(name)) lastSwitch = name + " after " + applied + " packets, now " + ReplayCodec.phaseName(phase);
+			handleGuarded(packet, listener, context);
+			return true;
+		} catch (ReplayBackend.ProtocolFailure e) {
+			throw e;
 		} catch (RunningOnDifferentThreadException e) {
 			// Queued for the game thread by the game itself, except a handover: feeding the
 			// next phase before that handler runs would lose it.
-			if (!ReplayCodec.changesPhase(name)) return;
-			throw new ReplayBackend.ProtocolFailure("Replay packet handler left the game thread (" + ReplayCodec.context(protocol, bytes) + ")", e); // i18n-ignore: internal log/exception text, never shown
+			if (!ReplayCodec.changesPhase(name)) return false;
+			throw new ReplayBackend.ProtocolFailure("Replay packet handler left the game thread (" + context + ")", e); // i18n-ignore: internal log/exception text, never shown
 		} catch (RuntimeException e) {
 			if (ReplayCodec.changesPhase(name)) {
-				throw new ReplayBackend.ProtocolFailure("Replay protocol handover failed (" + ReplayCodec.context(protocol, bytes) + "): " + e, e); // i18n-ignore: internal log/exception text, never shown
+				throw new ReplayBackend.ProtocolFailure("Replay protocol handover failed (" + context + "): " + e, e); // i18n-ignore: internal log/exception text, never shown
 			}
-			throw new IllegalStateException("replay handler " + ReplayCodec.context(protocol, bytes) + " " + name, e);
+			throw new IllegalStateException("replay handler " + context + " " + name, e);
 		}
 	}
 
