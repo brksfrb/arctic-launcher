@@ -34,7 +34,7 @@ public final class PreInitGlfw {
 				}
 				drained++;
 				String text = errors.description();
-				warn.accept("Cleared GLFW error left by a mod before startup: [0x" + Integer.toHexString(code) + "]"
+				warn.accept("Cleared GLFW error left by a mod before startup: [0x" + Integer.toHexString(code) + "]" // i18n-ignore: log line
 						+ (text == null ? "" : text));
 			}
 		} catch (Throwable unavailable) {
