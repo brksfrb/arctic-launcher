@@ -132,6 +132,13 @@ class PacketSorterTest {
 	}
 
 	@Test
+	void bundleDelimitersAreDroppedButTheirInnerPacketsPlay() {
+		assertTrue(PacketSorter.dropped("bundle_delimiter"));
+		assertEquals(Category.DROP, PacketSorter.category("bundle_delimiter"));
+		assertFalse(PacketSorter.dropped("add_entity"));
+	}
+
+	@Test
 	void readsOldBlockPositions() {
 		PacketSorter s = new PacketSorter(new String[][] {{"login_finished"}, {}, PLAY}, false, false, true);
 		long[] key = new long[1];
