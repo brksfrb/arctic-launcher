@@ -4,7 +4,8 @@
 	"plugin": "com.arcticlauncher.mod.GlassRenderMixinPlugin",
 	"compatibilityLevel": "JAVA_${java}",
 	"client": [
-		"ServerTickDiagnosticsMixin",
+		"ServerTickDiagnosticsMixin",<% if (glfwPreInit) { %>
+		"GlfwPreInitMixin",<% } %>
 <% if (resolver) { %>		"MojangBlocklistMixin",
 <% } else { %>		"LegacyMojangBlocklistMixin",
 <% } %>
