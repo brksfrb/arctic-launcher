@@ -136,6 +136,11 @@ pub(super) fn spawn_with_session(
         cmd.spawn()
     };
     writeln!(log.lock().unwrap(), "{versions}").ok();
+    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis.
+    if let Some(probe) = super::display_probe::line_for(&plan.args) {
+        log::info!("{probe}");
+        writeln!(log.lock().unwrap(), "{probe}").ok();
+    }
     let started = std::time::Instant::now();
     let launched_at = std::time::SystemTime::now();
     let mut child = match start(&exe) {

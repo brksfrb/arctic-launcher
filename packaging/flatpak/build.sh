@@ -59,7 +59,20 @@ bash "$here/check-no-avx-selftest.sh"
 bash "$here/check-no-avx.sh" "$build/files/lib"
 # Legacy Fabric's LWJGL 2 checks for the xrandr executable before enabling its
 # display backend. The base runtime has the library but does not ship this tool.
+# The binary is copied from the build host, so its shared libraries and glibc must also exist in
+# the runtime: run it and check its linkage inside the runtime, and fail the build if it cannot.
 install -Dm755 /usr/bin/xrandr "$build/files/bin/xrandr"
+linkage=$(flatpak build "$build" ldd /app/bin/xrandr 2>&1) || { echo "$linkage" >&2; exit 1; }
+if grep -q 'not found' <<<"$linkage"; then
+  echo "Bundled xrandr has unresolved libraries in runtime $runtime:" >&2
+  echo "$linkage" >&2
+  exit 1
+fi
+flatpak build "$build" xrandr --version >/dev/null 2>&1 || {
+  echo "Bundled xrandr does not run inside runtime $runtime:" >&2
+  flatpak build "$build" xrandr --version >&2 || true
+  exit 1
+}
 install -Dm644 /usr/share/doc/x11-xserver-utils/copyright "$build/files/share/licenses/xrandr/copyright"
 mkdir -p "$build/files/share/metainfo"
 sed -e "s/@VERSION@/$version/g" -e "s/@DATE@/$date/g" \
