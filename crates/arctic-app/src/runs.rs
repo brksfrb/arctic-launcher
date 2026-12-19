@@ -371,17 +371,15 @@ fn fresh_gc_log(game_dir: &std::path::Path, since: SystemTime) -> Option<String>
 }
 
 /// Keep the header and lock/deadlock evidence before spending bytes on sampled stacks.
-/// For a parked client without a known owner, retain likely worker stacks alongside the hot frames.
+/// The first distinct stack (with its mod/Arctic caller chain) is reserved before the other
+/// sections spend the rest. For a parked client without a known owner, retain likely worker stacks.
 fn freeze_snapshot(text: &str) -> String {
     // The hang-at-exit snapshot is the last evidence of a hang the player gave up on (crash 1110),
     // so it gets a larger budget and keeps its full client stack.
-    let still_frozen = !text
-        .lines()
-        .any(|line| line.starts_with("server evidence: "))
-        && text
+    let still_frozen = still_frozen_duration(text).is_some()
+        && !text
             .lines()
-            .take(8)
-            .any(|line| line.starts_with("duration: ") && line.ends_with(STILL_FROZEN));
+            .any(|line| line.starts_with("server evidence: "));
     let limit = if still_frozen {
         STILL_FROZEN_SNAPSHOT_BYTES
     } else {
@@ -395,23 +393,65 @@ fn freeze_snapshot(text: &str) -> String {
 }
 
 const STILL_FROZEN: &str = " (still frozen when written)";
-const SNAPSHOT_BYTES: usize = 3 * 1024;
-const STILL_FROZEN_SNAPSHOT_BYTES: usize = 10 * 1024;
+const SNAPSHOT_BYTES: usize = arctic_core::crash::FREEZE_SNAPSHOT_BYTES;
+const STILL_FROZEN_SNAPSHOT_BYTES: usize = arctic_core::crash::FREEZE_STILL_FROZEN_BYTES;
+const DISTINCT_HEADING: &str = "\n== Distinct client-thread stacks";
 
-fn is_vanilla_frame(frame: &str) -> bool {
-    let call = frame.split('(').next().unwrap_or(frame);
-    let class = call.rsplit('/').next().unwrap_or(call);
-    ["java.", "jdk.", "javax.", "sun.", "net.minecraft."]
-        .iter()
-        .any(|prefix| class.starts_with(prefix))
+/// The `duration: ` of a snapshot that was written while the game was still frozen. Only the
+/// header (everything before the first `== ` section) is searched; FreezeWatchdog writes it there.
+fn still_frozen_duration(text: &str) -> Option<&str> {
+    text.lines()
+        .take_while(|line| !line.starts_with("== "))
+        .find_map(|line| line.strip_prefix("duration: ")?.strip_suffix(STILL_FROZEN))
 }
 
-/// The frame text of a stack line (`    at frame` or a `  100%  frame` hot-frame line).
+/// Runtime and library frames: the game, the JDK, and the loaders/libraries it runs on.
+fn is_runtime_frame(frame: &str) -> bool {
+    let call = frame.split('(').next().unwrap_or(frame);
+    let class = call.rsplit('/').next().unwrap_or(call);
+    // A mixin handler injected into a game class is mod code, whatever class it sits in.
+    let method = class.rsplit('.').next().unwrap_or(class);
+    if [
+        "handler$",
+        "redirect$",
+        "wrapOperation$",
+        "wrapWithCondition$",
+        "modifyArg$",
+        "modifyArgs$",
+        "modifyVariable$",
+        "modifyConstant$",
+        "modifyExpressionValue$",
+    ]
+    .iter()
+    .any(|prefix| method.starts_with(prefix))
+    {
+        return false;
+    }
+    [
+        "java.",
+        "jdk.",
+        "javax.",
+        "sun.",
+        "net.minecraft.",
+        "net.minecraftforge.",
+        "net.neoforged.",
+        "net.fabricmc.",
+        "cpw.mods.",
+        "com.mojang.",
+        "org.lwjgl.",
+        "org.spongepowered.",
+    ]
+    .iter()
+    .any(|prefix| class.starts_with(prefix))
+}
+
+/// The frame text of a stack line (`    at frame` or a `  %3d%%  frame` hot-frame line).
 fn stack_line_frame(line: &str) -> Option<&str> {
     if let Some(frame) = line.strip_prefix("    at ") {
         return Some(frame.trim_end());
     }
     let (percent, frame) = line.strip_prefix("  ")?.split_once("%  ")?;
+    let percent = percent.trim_start();
     (!percent.is_empty() && percent.bytes().all(|b| b.is_ascii_digit())).then(|| frame.trim_end())
 }
 
@@ -428,7 +468,7 @@ fn compact_frames(text: &str, keep_first_stack: bool) -> String {
     let flush = |out: &mut String, run: &mut Vec<&str>, whole: bool| {
         let first_mod = run
             .iter()
-            .position(|line| stack_line_frame(line).is_some_and(|f| !is_vanilla_frame(f)));
+            .position(|line| stack_line_frame(line).is_some_and(|f| !is_runtime_frame(f)));
         match first_mod {
             Some(first) if !whole && run.len() > TOP + AFTER_MOD => {
                 let keep_from = first.saturating_sub(1).max(TOP);
@@ -524,14 +564,18 @@ fn freeze_snapshot_limited(text: &str, limit: usize) -> String {
         let mut snapshot = String::with_capacity(limit);
         append_snapshot_part(&mut snapshot, header, 700);
         let (server, client) = paired.split_at(client_start);
-        let thread_budget = (budget - snapshot.len()) / 3;
-        let server_limit = snapshot.len() + thread_budget;
+        let locks = freeze_section(body, "\n== Blocked on ==").map_or("", |(_, locks)| locks);
+        // The client stack (with its mod/Arctic callers) outranks the server stack; both keep a
+        // share of the budget and the lock evidence keeps a quarter of what is left.
+        let avail = budget - snapshot.len();
+        let locks_reserve = locks.len().min(avail / 4);
+        let server_min = server.len().min(avail / 6);
+        let client_take = client.len().min(avail - locks_reserve - server_min);
+        let server_limit = snapshot.len() + (avail - locks_reserve - client_take);
         append_snapshot_lines(&mut snapshot, server, server_limit);
-        let client_limit = snapshot.len() + thread_budget;
+        let client_limit = snapshot.len() + client_take;
         append_snapshot_lines(&mut snapshot, client, client_limit);
-        if let Some((_, locks)) = freeze_section(body, "\n== Blocked on ==") {
-            append_snapshot_lines(&mut snapshot, locks, budget);
-        }
+        append_snapshot_lines(&mut snapshot, locks, budget);
         snapshot.push_str(TRUNCATED);
         return snapshot;
     }
@@ -548,6 +592,20 @@ fn freeze_snapshot_limited(text: &str, limit: usize) -> String {
     if let Some((_, section)) = blocked {
         append_snapshot_part(&mut snapshot, section, budget);
     }
+    // The first distinct stack (and its mod/Arctic chain) is reserved ahead of the hot frames
+    // and everything else, then written in its usual place.
+    let distinct = freeze_section(body, DISTINCT_HEADING).map(|(start, section)| {
+        let end = section
+            .match_indices("\n[")
+            .nth(1)
+            .map_or(section.len(), |(i, _)| i + 1);
+        (start, &section[..end])
+    });
+    let mut reserve = String::new();
+    if let Some((_, first)) = distinct {
+        append_snapshot_lines(&mut reserve, first, budget.saturating_sub(snapshot.len()));
+    }
+    let avail = budget - reserve.len();
     // A JVM-wide stall header names the client's last frame instead of where it mostly was.
     let parked = header.lines().next().is_some_and(|line| {
         line.split_once(", mostly in ")
@@ -559,32 +617,53 @@ fn freeze_snapshot_limited(text: &str, limit: usize) -> String {
     let owner_known = blocked.is_some_and(|(_, section)| section.contains("\n  Owner \""));
     if parked
         && !owner_known
-        && budget - snapshot.len() >= 2 * (WORKER_HEADING.len() + MIN_WORKER_BYTES)
+        && avail.saturating_sub(snapshot.len()) >= 2 * (WORKER_HEADING.len() + MIN_WORKER_BYTES)
         && let Some(workers) = freeze_section(body, "\n== All other threads")
             .map(|(_, others)| awaited_worker_stacks(others))
             .filter(|workers| !workers.is_empty())
     {
         let hot = freeze_section(body, "\n== Where the time went");
         if let Some((_, section)) = hot {
-            let hot_limit = snapshot.len() + (budget - snapshot.len()).div_ceil(2);
+            let hot_limit = snapshot.len() + (avail - snapshot.len()).div_ceil(2);
             append_snapshot_lines(&mut snapshot, section, hot_limit);
         }
         snapshot.push_str(WORKER_HEADING);
-        let worker_bytes = budget - snapshot.len();
+        let worker_bytes = avail.saturating_sub(snapshot.len());
         let worker_count = workers.len().min(worker_bytes / MIN_WORKER_BYTES);
-        let worker_budget = worker_bytes / worker_count;
-        for worker in workers.into_iter().take(worker_count) {
-            let limit = snapshot.len() + worker_budget;
-            append_snapshot_lines(&mut snapshot, worker, limit);
+        if let Some(worker_budget) = worker_bytes.checked_div(worker_count) {
+            for worker in workers.into_iter().take(worker_count) {
+                let limit = snapshot.len() + worker_budget;
+                append_snapshot_lines(&mut snapshot, worker, limit);
+            }
         }
-        if let Some((_, section)) = freeze_section(body, "\n== Distinct client-thread stacks") {
-            append_snapshot_part(&mut snapshot, section, budget);
-        }
-    } else if let Some((start, section)) = blocked {
-        append_snapshot_part(&mut snapshot, &body[..start], budget);
-        append_snapshot_part(&mut snapshot, &body[start + section.len()..], budget);
+        snapshot.push_str(&reserve);
     } else {
-        append_snapshot_part(&mut snapshot, body, budget);
+        // Everything except the lock section, with the reserved stack in its own place.
+        let mut cuts = Vec::new();
+        if let Some((start, section)) = blocked {
+            cuts.push((start, start + section.len(), false));
+        }
+        if let Some((start, first)) = distinct {
+            cuts.push((start, start + first.len(), true));
+        }
+        cuts.sort_unstable();
+        let mut pos = 0;
+        let mut complete = true;
+        for (start, end, is_distinct) in cuts {
+            if complete && start > pos {
+                let before = snapshot.len();
+                append_snapshot_lines(&mut snapshot, &body[pos..start], avail);
+                let piece = &body[pos..start];
+                complete = snapshot.len() - before >= piece.len();
+            }
+            if is_distinct {
+                snapshot.push_str(&reserve);
+            }
+            pos = end;
+        }
+        if complete {
+            append_snapshot_lines(&mut snapshot, &body[pos..], avail);
+        }
     }
     snapshot.push_str(TRUNCATED);
     snapshot
@@ -660,7 +739,16 @@ fn awaited_worker_stacks(others: &str) -> Vec<&str> {
     selected
 }
 
+/// Append whole lines of `part` that fit. Sections end where the next `\n== ` starts, so a
+/// section's last line has no newline of its own; it counts as a line unless it is cut off.
 fn append_snapshot_lines(snapshot: &mut String, part: &str, limit: usize) {
+    let terminated;
+    let part = if part.is_empty() || part.ends_with('\n') {
+        part
+    } else {
+        terminated = format!("{part}\n");
+        &terminated
+    };
     for line in part
         .split_inclusive('\n')
         .take_while(|line| line.ends_with('\n'))
@@ -690,10 +778,7 @@ fn freeze_at_exit(text: &str) -> Option<String> {
     {
         return None;
     }
-    let duration = text.lines().find_map(|line| {
-        line.strip_prefix("duration: ")?
-            .strip_suffix(" (still frozen when written)")
-    })?;
+    let duration = still_frozen_duration(text)?;
     let top = text.lines().find_map(|line| {
         line.strip_prefix("Arctic: game froze for ")?
             .split_once(", mostly in ")
@@ -1934,6 +2019,133 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
         assert!(snapshot.ends_with("[snapshot truncated; full file saved locally]"));
     }
 
+    /// FreezeWatchdog's real header lines (about 650 bytes), for the 3 KB path.
+    fn realistic_freeze_header(summary_tail: &str, extra: &str) -> String {
+        format!(
+            "Arctic: game froze for 20.0s{summary_tail}\nstarted: 2026-12-19 12:00:00.000\nduration: 20.00s\njvm uptime at start: 412.337s\ncontext: window focused, in a world, screen: net.minecraft.class_526\n{extra}samples: 40 client-thread stacks, one per ~500 ms; thread state at last sample RUNNABLE\nsampler: slowest getStackTrace 12 ms, largest gap between samples 640 ms\njvm stall: 3.2s of 20.0s lost to JVM-wide pauses (whole game paused)\ngc during freeze: 14 collections, 2210 ms\nheap: 3890 MB used of 4096 MB max, 3011 MB at end\n"
+        )
+    }
+
+    /// FreezeWatchdog's hot-frame lines (`  %3d%%  frame`, so under 100% they are space padded).
+    fn crash_1110_hot(stack: &str) -> String {
+        stack
+            .lines()
+            .take(12)
+            .enumerate()
+            .map(|(i, f)| format!("  {:3}%  {}", 100 - i * 2, f.trim_start_matches("    at ")))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn crash_1110_stack(depth: usize) -> String {
+        let text = crash_1110_snapshot("1.00s", depth);
+        let (_, rest) = text.split_once("[40x] stack 1\n").unwrap();
+        rest.split_once("\n\n== All other").unwrap().0.to_owned()
+    }
+
+    fn assert_mod_chain_kept(snapshot: &str) {
+        assert!(
+            snapshot.contains("com.arcticlauncher.overlay.WorldOverlay.fill"),
+            "{snapshot}"
+        );
+        assert!(
+            snapshot.contains("com.example.axiom.Gui.draw"),
+            "{snapshot}"
+        );
+        assert!(snapshot.contains("GuiRenderState.java:90"), "{snapshot}");
+    }
+
+    #[test]
+    fn hot_frame_lines_under_100_percent_are_stack_lines() {
+        assert_eq!(
+            stack_line_frame("   94%  a.B.c(B.java:1)"),
+            Some("a.B.c(B.java:1)")
+        );
+        assert_eq!(
+            stack_line_frame("  100%  a.B.c(B.java:1)"),
+            Some("a.B.c(B.java:1)")
+        );
+        assert_eq!(
+            stack_line_frame("    5%  a.B.c(B.java:1)"),
+            Some("a.B.c(B.java:1)")
+        );
+        assert_eq!(stack_line_frame("  x%  a.B.c"), None);
+    }
+
+    #[test]
+    fn runtime_libraries_and_mixin_handlers_are_classified_for_the_caller_chain() {
+        for frame in [
+            "com.mojang.blaze3d.systems.RenderSystem.flip(RenderSystem.java:1)",
+            "org.lwjgl.glfw.GLFW.glfwSwapBuffers(GLFW.java:1)",
+            "org.spongepowered.asm.mixin.injection.Foo.run(Foo.java:1)",
+            "knot//net.fabricmc.fabric.api.Event.invoke(Event.java:1)",
+            "net.minecraft.class_332.method_1(GuiGraphics.java:1)",
+        ] {
+            assert!(is_runtime_frame(frame), "{frame}");
+        }
+        for frame in [
+            "net.minecraft.class_332.handler$zzz000$mymod$onFill(GuiGraphics.java:1)",
+            "net.minecraft.class_332.redirect$zzz000$mymod$fill(GuiGraphics.java:1)",
+            "com.example.axiom.Gui.draw(Gui.java:1)",
+        ] {
+            assert!(!is_runtime_frame(frame), "{frame}");
+        }
+    }
+
+    #[test]
+    fn paired_server_client_snapshot_keeps_the_client_mod_chain() {
+        let stack = crash_1110_stack(120);
+        let server = "    at java.base/java.lang.Thread.sleep(Native Method)\n".repeat(30);
+        let text = format!(
+            "{}\n== Server and client threads ==\nthread \"Server thread\" RUNNABLE\n{server}\nthread \"Render thread\" RUNNABLE\n{stack}\n\n== Blocked on ==\n  Waiting on example.Lock@1\n  Owner unavailable\n\n== All other threads (captured once, at the first sample) ==\n{}",
+            realistic_freeze_header(", no stack", "server evidence: server tick stall for 20.0s\n"),
+            "thread \"Reference Handler\" RUNNABLE\n    at java.base/java.lang.ref.Reference.waitForReferencePendingList(Native Method)\n".repeat(100),
+        );
+        let snapshot = freeze_snapshot(&text);
+        assert!(snapshot.len() <= SNAPSHOT_BYTES, "{}", snapshot.len());
+        assert!(snapshot.contains("server evidence: "));
+        assert!(snapshot.contains("thread \"Render thread\""));
+        assert_mod_chain_kept(&snapshot);
+        assert!(snapshot.contains("== Blocked on =="), "{snapshot}");
+    }
+
+    #[test]
+    fn blocked_snapshot_with_a_realistic_header_keeps_the_mod_chain() {
+        let stack = crash_1110_stack(120);
+        let text = format!(
+            "{}\n== Blocked on ==\n  Waiting on example.SoundSystem@1234 (held by Sound worker)\n  Owner unavailable (no lock owner reported by the JVM)\n  Client thread state: RUNNABLE\n\n== Where the time went (frames present in the most samples) ==\n{}\n\n== Distinct client-thread stacks (count of samples) ==\n\n[38x] stack 1\n{stack}\n\n[2x] stack 2\n{stack}\n\n== All other threads (captured once, at the first sample) ==\n{}",
+            realistic_freeze_header(", mostly in net.minecraft.class_11228.method_70001", ""),
+            crash_1110_hot(&stack),
+            "thread \"Reference Handler\" RUNNABLE\n    at java.base/java.lang.ref.Reference.waitForReferencePendingList(Native Method)\n".repeat(100),
+        );
+        let snapshot = freeze_snapshot(&text);
+        assert!(snapshot.len() <= SNAPSHOT_BYTES, "{}", snapshot.len());
+        assert!(snapshot.contains("== Blocked on =="));
+        assert_mod_chain_kept(&snapshot);
+        assert!(snapshot.contains("frames omitted"), "{snapshot}");
+        assert!(snapshot.find("== Blocked on ==") < snapshot.find("== Distinct"));
+        assert!(snapshot.find("== Where the time went") < snapshot.find("== Distinct"));
+    }
+
+    #[test]
+    fn parked_worker_snapshot_with_a_realistic_header_keeps_the_mod_chain() {
+        let stack = crash_1110_stack(120);
+        let text = format!(
+            "{}\n== Blocked on ==\n  Waiting on example.Lock@1\n  Owner unavailable\n\n== Where the time went (frames present in the most samples) ==\n{}\n\n== Distinct client-thread stacks (count of samples) ==\n\n[40x] stack 1\n{stack}\n\n== All other threads (captured once, at the first sample) ==\nthread \"Polarium Worker\" RUNNABLE\n    at net.polarium.Workers$Batch.drain(Workers.java:1)\n    at example.Extract.run(Extract.java:1)\n{}",
+            realistic_freeze_header(
+                "; client thread last seen in jdk.internal.misc.Unsafe.park(Native Method)",
+                ""
+            ),
+            crash_1110_hot(&stack),
+            "thread \"Reference Handler\" RUNNABLE\n    at java.base/java.lang.ref.Reference.waitForReferencePendingList(Native Method)\n".repeat(100),
+        );
+        let snapshot = freeze_snapshot(&text);
+        assert!(snapshot.len() <= SNAPSHOT_BYTES, "{}", snapshot.len());
+        assert_mod_chain_kept(&snapshot);
+        assert!(snapshot.contains("== Distinct client-thread stacks"));
+        assert!(snapshot.find("== Where the time went") < snapshot.find("== Distinct"));
+    }
+
     #[test]
     fn still_frozen_snapshot_keeps_its_full_stack_and_is_bounded() {
         let still = crash_1110_snapshot("20.00s (still frozen when written)", 120);
@@ -2388,7 +2600,9 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
         assert!(
             large_report
                 .log
-                .contains("at example.Game.render(Game.java:42)")
+                .contains("at example.Game.render(Game.java:42)"),
+            "{}",
+            large_report.log
         );
         assert!(large_report.log.contains("snapshot truncated"));
         assert!(large_report.log.contains(lock_evidence));
