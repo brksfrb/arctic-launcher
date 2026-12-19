@@ -2694,6 +2694,8 @@ fn diagnose_rules(
         return Some((config, head_of(evidence, 2048).to_owned()));
     }
 
+    // The fallback reads the untrimmed log: the window line and the "shutdown hook" verdict sit
+    // far from the end of a long log, and the rule's own line budget bounds what follows them.
     diagnose_log_rules(text, java, mods_dir).or_else(|| startup_native_exit_diagnosis(full_text))
 }
 
@@ -2705,7 +2707,15 @@ const UNEXPECTED_SHUTDOWN: &str = "Detected unexpected shutdown during last game
 /// Last resort: the process died natively right after the window was created, with no Java or
 /// Minecraft crash report, no hs_err, and no shutdown hook. Mostly a graphics driver failing in
 /// context creation or its first frames.
+///
+/// Windows only: the #1105 evidence (SDL window, then the process vanishing with -1/NTSTATUS and
+/// no shutdown hook) is a Windows signature. Elsewhere an abrupt exit is far more often an
+/// OOM-killer SIGKILL or `kill -9`, which this rule would misname. Tests count as Windows.
 fn startup_native_exit_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    startup_native_exit_diagnosis_on(text, cfg!(any(windows, test)))
+}
+
+fn startup_native_exit_diagnosis_on(text: &str, windows: bool) -> Option<(Diagnosis, String)> {
     const GAMEPLAY: [&str; 9] = [
         " joined the game",
         "Loading world",
@@ -2714,15 +2724,26 @@ fn startup_native_exit_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         "Saving worlds",
         "Stopping!",
         "Connecting to ",
-        "Loaded ",
-        "Done (",
+        "! For help, type",
+        "Reloading ResourceManager",
     ];
-    if text.contains("---- Minecraft Crash Report ----")
+    // Server-load lines such as "Loaded 1234 recipes"; a bare "Loaded " also starts mod-loader
+    // lines during ordinary startup.
+    let loaded_world_data = |line: &str| {
+        line.starts_with("Loaded ") && (line.contains(" recipes") || line.contains(" advancements"))
+            || line.contains("]: Loaded ")
+                && (line.contains(" recipes") || line.contains(" advancements"))
+    };
+    if !windows
+        || text.contains("---- Minecraft Crash Report ----")
         || text.contains("---- crash report ----\n")
         || text.contains("A fatal error has been detected by the Java Runtime Environment")
         || text.contains(VANILLA_CRASH)
         || ShutdownHook::from_log(text) != ShutdownHook::DidNotRun
-        || reported_exit_code(text).is_none_or(|code| code == 0)
+        || has_exit_caller(text)
+        // Only exit -1 or an NTSTATUS failure (0x80000000+) means a native death. Exit 1, 137
+        // (SIGKILL) and the like are ordinary exits or external kills.
+        || reported_exit_code(text).is_none_or(|code| code != -1 && (code as u32) < 0x8000_0000)
     {
         return None;
     }
@@ -2739,7 +2760,7 @@ fn startup_native_exit_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         {
             continue;
         }
-        if GAMEPLAY.iter().any(|m| line.contains(m)) {
+        if GAMEPLAY.iter().any(|m| line.contains(m)) || loaded_world_data(line) {
             return None;
         }
         rest += 1;
@@ -7335,6 +7356,46 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
             "[Arctic diagnostics] vanilla crash",
         ] {
             assert!(startup_native_exit_diagnosis(&format!("{REPORT_1105}\n{marker}")).is_none());
+        }
+        // Exit codes that are not a native death, an exit caller, and non-Windows.
+        for code in ["137", "1", "255"] {
+            let other = REPORT_1105.replace(
+                "exit code -1 (0xFFFFFFFF; no known NTSTATUS name)",
+                &format!("exit code {code} (0x{code})"),
+            );
+            assert!(startup_native_exit_diagnosis(&other).is_none(), "{code}");
+        }
+        let nt = REPORT_1105.replace(
+            "exit code -1 (0xFFFFFFFF; no known NTSTATUS name)",
+            "exit code -1073741819 (0xC0000005)",
+        );
+        assert!(startup_native_exit_diagnosis(&nt).is_some());
+        let caller = format!(
+            "{REPORT_1105}\n[Arctic diagnostics] exit caller com.example.Mod.quit(Mod.java:9)"
+        );
+        assert!(startup_native_exit_diagnosis(&caller).is_none());
+        assert!(startup_native_exit_diagnosis_on(REPORT_1105, false).is_none());
+        assert!(startup_native_exit_diagnosis_on(REPORT_1105, true).is_some());
+        // Generic "Loaded "/"Done (" lines do not suppress a startup death; world-load lines do.
+        for generic in [
+            "[11:02:44] [main/INFO]: Loaded 12 mods",
+            "[11:02:44] [main/INFO]: Done (3 files)",
+        ] {
+            let t = REPORT_1105.replace(
+                "[Arctic diagnostics] process ended",
+                &format!("{generic}\n[Arctic diagnostics] process ended"),
+            );
+            assert!(startup_native_exit_diagnosis(&t).is_some(), "{generic}");
+        }
+        for world in [
+            "[11:02:44] [Server thread/INFO]: Loaded 1200 recipes",
+            "[11:02:44] [Server thread/INFO]: Done (4.1s)! For help, type \"help\"",
+        ] {
+            let t = REPORT_1105.replace(
+                "[Arctic diagnostics] process ended",
+                &format!("{world}\n[Arctic diagnostics] process ended"),
+            );
+            assert!(startup_native_exit_diagnosis(&t).is_none(), "{world}");
         }
         // A window line must exist.
         let no_window = REPORT_1105.replace("Created window using SDL video driver", "Created");

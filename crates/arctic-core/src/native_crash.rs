@@ -74,11 +74,9 @@ fn parse(text: &str, pid: u32, exe: &str) -> Option<Fault> {
                 .find_map(|line| line.trim().strip_prefix(name))
                 .map(str::trim)
         };
-        // The query already bounds the event time to the process exit window, so an event with
-        // no process id at all is matched by executable name alone. A different id never is.
-        if let Some(process) = field("Faulting process id:")
-            && process_id(process) != Some(pid)
-        {
+        // Real Application Error events always carry the process id; another instance of the
+        // same executable crashing inside the time window must not be attributed to this one.
+        if field("Faulting process id:").and_then(process_id) != Some(pid) {
             continue;
         }
         let Some(app) = field("Faulting application name:").and_then(|a| a.split(',').next())
@@ -339,22 +337,12 @@ mod tests {
     }
 
     #[test]
-    fn event_1000_without_a_process_id_matches_by_executable_only() {
+    fn event_1000_without_a_process_id_is_never_matched() {
         let pidless = AMD.replace("Faulting process id: 0x1c8c\n", "");
-        assert_eq!(
-            parse(&pidless, 1, "Arctic Client.exe").unwrap().module,
-            "atio6axx.dll"
-        );
-        assert!(
-            parse(
-                &pidless.replace("Arctic Client.exe, ", "other.exe, "),
-                1,
-                ""
-            )
-            .is_none()
-        );
-        // A mismatching id is never relaxed, even when a pidless event follows it.
-        let mixed = format!("{}{pidless}", AMD.replace("0x1c8c", "0x9"));
+        assert!(parse(&pidless, 1, "Arctic Client.exe").is_none());
+        assert!(parse(&pidless, 0x1c8c, "").is_none());
+        // A mismatching id is skipped, and a later event with the right id still matches.
+        let mixed = format!("{}{AMD}", AMD.replace("0x1c8c", "0x9"));
         assert_eq!(parse(&mixed, 0x1c8c, "").unwrap().module, "atio6axx.dll");
         assert!(parse(&AMD.replace("0x1c8c", "0x9"), 0x1c8c, "").is_none());
     }
