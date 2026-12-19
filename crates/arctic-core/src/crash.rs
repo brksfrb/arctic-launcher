@@ -3859,6 +3859,8 @@ fn is_report_summary(line: &str) -> bool {
 /// Leave room under the server's 48 KB cap.
 const REPORT_BYTES: usize = 47 * 1024;
 const REPORT_LOG_BYTES: usize = 8 * 1024;
+/// The freeze snapshots at the end of the log: a 10 KB hang-at-exit snapshot plus a 3 KB one.
+const REPORT_FREEZE_BYTES: usize = 14 * 1024;
 /// Usual size of the crash attachment. Its stacks may borrow from the rest of the upload.
 const REPORT_CRASH_BYTES: usize = 16 * 1024;
 /// Maximum crash excerpt, leaving at least 19 KiB for priority evidence and logs.
@@ -4309,7 +4311,7 @@ impl Report {
         let mut freeze_headers = tail.rmatch_indices(FREEZE_SECTION);
         let freeze_bytes = freeze_headers.next().map_or(0, |(last, _)| {
             let start = freeze_headers.next().map_or(last, |(start, _)| start);
-            (tail.len() - start).min(REPORT_LOG_BYTES)
+            (tail.len() - start).min(REPORT_FREEZE_BYTES)
         });
 
         // Reserve the completed priority sections first, and leave room for logs when stacks

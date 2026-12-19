@@ -310,8 +310,8 @@ fn fresh_diagnostic_sidecar(
     std::fs::read_to_string(path).ok()
 }
 
-/// The newest short-freeze files this run wrote. Two 3 KB snapshots leave room for the hang-at-exit
-/// summary in the report's 8 KB log tail; the full files remain in `logs/arctic-freezes/`.
+/// The newest short-freeze files this run wrote. Snapshots are 3 KB (10 KB for a still-frozen
+/// hang-at-exit one) and the report reserves room for them next to the hang-at-exit summary; the full files remain in `logs/arctic-freezes/`.
 fn fresh_freeze_files(game_dir: &std::path::Path, since: SystemTime) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(game_dir.join("logs").join("arctic-freezes")) else {
         return Vec::new();
@@ -373,15 +373,146 @@ fn fresh_gc_log(game_dir: &std::path::Path, since: SystemTime) -> Option<String>
 /// Keep the header and lock/deadlock evidence before spending bytes on sampled stacks.
 /// For a parked client without a known owner, retain likely worker stacks alongside the hot frames.
 fn freeze_snapshot(text: &str) -> String {
-    const LIMIT: usize = 3 * 1024;
+    // The hang-at-exit snapshot is the last evidence of a hang the player gave up on (crash 1110),
+    // so it gets a larger budget and keeps its full client stack.
+    let still_frozen = !text
+        .lines()
+        .any(|line| line.starts_with("server evidence: "))
+        && text
+            .lines()
+            .take(8)
+            .any(|line| line.starts_with("duration: ") && line.ends_with(STILL_FROZEN));
+    let limit = if still_frozen {
+        STILL_FROZEN_SNAPSHOT_BYTES
+    } else {
+        SNAPSHOT_BYTES
+    };
+    if text.len() <= limit {
+        return text.to_owned();
+    }
+    let compacted = compact_frames(text, still_frozen);
+    freeze_snapshot_limited(&compacted, limit)
+}
+
+const STILL_FROZEN: &str = " (still frozen when written)";
+const SNAPSHOT_BYTES: usize = 3 * 1024;
+const STILL_FROZEN_SNAPSHOT_BYTES: usize = 10 * 1024;
+
+fn is_vanilla_frame(frame: &str) -> bool {
+    let call = frame.split('(').next().unwrap_or(frame);
+    let class = call.rsplit('/').next().unwrap_or(call);
+    ["java.", "jdk.", "javax.", "sun.", "net.minecraft."]
+        .iter()
+        .any(|prefix| class.starts_with(prefix))
+}
+
+/// The frame text of a stack line (`    at frame` or a `  100%  frame` hot-frame line).
+fn stack_line_frame(line: &str) -> Option<&str> {
+    if let Some(frame) = line.strip_prefix("    at ") {
+        return Some(frame.trim_end());
+    }
+    let (percent, frame) = line.strip_prefix("  ")?.split_once("%  ")?;
+    (!percent.is_empty() && percent.bytes().all(|b| b.is_ascii_digit())).then(|| frame.trim_end())
+}
+
+/// Elide the middle of long stacks, keeping the top frames and the first non-vanilla caller chain
+/// (a mod or Arctic frame) so the report names who called into the game (crashes 725/747/879/1110).
+/// With `keep_first_stack`, the first distinct client-thread stack is left whole.
+fn compact_frames(text: &str, keep_first_stack: bool) -> String {
+    const TOP: usize = 6;
+    const AFTER_MOD: usize = 6;
+    let mut out = String::with_capacity(text.len());
+    let mut run: Vec<&str> = Vec::new();
+    let mut in_distinct = false;
+    let mut stacks_seen = 0;
+    let flush = |out: &mut String, run: &mut Vec<&str>, whole: bool| {
+        let first_mod = run
+            .iter()
+            .position(|line| stack_line_frame(line).is_some_and(|f| !is_vanilla_frame(f)));
+        match first_mod {
+            Some(first) if !whole && run.len() > TOP + AFTER_MOD => {
+                let keep_from = first.saturating_sub(1).max(TOP);
+                let keep_to = (first + AFTER_MOD).min(run.len());
+                let omitted = keep_from.saturating_sub(TOP);
+                for line in &run[..TOP.min(run.len())] {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+                if omitted > 1 {
+                    let indent = if run[0].starts_with("    at ") {
+                        "    "
+                    } else {
+                        "  "
+                    };
+                    out.push_str(&format!("{indent}... {omitted} frames omitted\n"));
+                    for line in &run[keep_from..keep_to] {
+                        out.push_str(line);
+                        out.push('\n');
+                    }
+                } else {
+                    for line in &run[TOP..keep_to] {
+                        out.push_str(line);
+                        out.push('\n');
+                    }
+                }
+                // Frames after the kept chain (and no later mod frame is lost: the first one
+                // plus its callers is what identifies the origin).
+                let rest = run.len() - keep_to;
+                if rest > 0 {
+                    let indent = if run[0].starts_with("    at ") {
+                        "    "
+                    } else {
+                        "  "
+                    };
+                    out.push_str(&format!("{indent}... {rest} frames omitted\n"));
+                }
+            }
+            _ => {
+                for line in run.iter() {
+                    out.push_str(line);
+                    out.push('\n');
+                }
+            }
+        }
+        run.clear();
+    };
+    for line in text.split_inclusive('\n') {
+        let Some(content) = line.strip_suffix('\n') else {
+            // An unterminated last line stays as written.
+            let whole = keep_first_stack && in_distinct && stacks_seen <= 1;
+            flush(&mut out, &mut run, whole);
+            out.push_str(line);
+            break;
+        };
+        if stack_line_frame(content).is_some() {
+            run.push(content);
+            continue;
+        }
+        let whole = keep_first_stack && in_distinct && stacks_seen <= 1;
+        flush(&mut out, &mut run, whole);
+        if content.starts_with("== ") {
+            in_distinct = content.starts_with("== Distinct client-thread stacks");
+            stacks_seen = 0;
+        } else if in_distinct && content.starts_with('[') && content.contains("x] stack") {
+            stacks_seen += 1;
+        }
+        out.push_str(content);
+        out.push('\n');
+    }
+    let whole = keep_first_stack && in_distinct && stacks_seen <= 1;
+    flush(&mut out, &mut run, whole);
+    out
+}
+
+fn freeze_snapshot_limited(text: &str, limit: usize) -> String {
     // i18n-ignore: crash-report diagnostic, not UI text
     const TRUNCATED: &str = "\n[snapshot truncated; full file saved locally]";
     const WORKER_HEADING: &str = "\n== Likely awaited threads (from the first sample) ==\n"; // i18n-ignore: diagnostics
     const MIN_WORKER_BYTES: usize = 128;
-    if text.len() <= LIMIT {
+    if text.len() <= limit {
         return text.to_owned();
     }
-    let budget = LIMIT - TRUNCATED.len();
+    let budget = limit - TRUNCATED.len();
     let header_end = text.find("\n== ").unwrap_or(text.len());
     let (header, body) = text.split_at(header_end);
     if let Some((_, paired)) = freeze_section(body, "\n== Server and client threads ==")
@@ -390,7 +521,7 @@ fn freeze_snapshot(text: &str) -> String {
             .nth(1)
             .map(|(i, _)| i + 1)
     {
-        let mut snapshot = String::with_capacity(LIMIT);
+        let mut snapshot = String::with_capacity(limit);
         append_snapshot_part(&mut snapshot, header, 700);
         let (server, client) = paired.split_at(client_start);
         let thread_budget = (budget - snapshot.len()) / 3;
@@ -405,7 +536,7 @@ fn freeze_snapshot(text: &str) -> String {
         return snapshot;
     }
     let blocked = freeze_section(body, "\n== Blocked on ==");
-    let mut snapshot = String::with_capacity(LIMIT);
+    let mut snapshot = String::with_capacity(limit);
     // Keep both in full whenever they fit; reserve lock evidence for oversized headers/stacks.
     let header_limit = if blocked.is_some_and(|(_, section)| header.len() + section.len() > budget)
     {
@@ -1731,6 +1862,8 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
             .split_once("\nHang at exit:")
             .unwrap()
             .0;
+        // These exercise the 3 KB budget of an ordinary snapshot, not the larger hang-at-exit one.
+        let freeze = freeze.replace(STILL_FROZEN, "");
         let full = format!(
             "{freeze}{}",
             "thread \"Reference Handler\" RUNNABLE\n    at java.base/java.lang.ref.Reference.waitForReferencePendingList(Native Method)\n".repeat(40),
@@ -1755,9 +1888,113 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
         assert!(!snapshot.contains("Reference Handler"));
     }
 
+    /// Crash 1110: vanilla frames at the top, the mod/Arctic callers far below them.
+    fn crash_1110_snapshot(duration: &str, vanilla_depth: usize) -> String {
+        let mut frames = vec![
+            "    at knot//net.minecraft.class_11228.method_70001(GuiRenderState.java:90)"
+                .to_owned(),
+            "    at knot//net.minecraft.class_332.method_25294(GuiGraphicsExtractor.java:55)"
+                .to_owned(),
+        ];
+        for i in 0..vanilla_depth {
+            frames.push(format!(
+                "    at knot//net.minecraft.class_{i}.method_{i}(Screen.java:{i})"
+            ));
+        }
+        frames.extend([
+            "    at knot//com.arcticlauncher.overlay.WorldOverlay.fill(WorldOverlay.java:77)"
+                .to_owned(),
+            "    at knot//com.example.axiom.Gui.draw(Gui.java:12)".to_owned(),
+            "    at knot//net.minecraft.class_310.method_1523(Minecraft.java:1)".to_owned(),
+        ]);
+        let stack = frames.join("\n");
+        let hot = frames
+            .iter()
+            .map(|f| format!("  100%  {}", f.trim_start_matches("    at ")))
+            .collect::<Vec<_>>()
+            .join("\n");
+        format!(
+            "Arctic: game froze for 20.0s, mostly in net.minecraft.class_11228.method_70001\nstarted: x\nduration: {duration}\ncontext: screen: class_526\nsamples: 40 client-thread stacks\n\n== Where the time went (frames present in the most samples) ==\n{hot}\n\n== Distinct client-thread stacks (count of samples) ==\n\n[40x] stack 1\n{stack}\n\n== All other threads (captured once, at the first sample) ==\n{}",
+            "thread \"Reference Handler\" RUNNABLE\n    at java.base/java.lang.ref.Reference.waitForReferencePendingList(Native Method)\n".repeat(300),
+        )
+    }
+
+    #[test]
+    fn freeze_snapshot_keeps_mod_callers_below_deep_vanilla_frames() {
+        let text = crash_1110_snapshot("20.00s", 120);
+        let snapshot = freeze_snapshot(&text);
+        assert!(snapshot.len() <= 3 * 1024, "{}", snapshot.len());
+        assert!(snapshot.contains("GuiRenderState.java:90"));
+        assert!(
+            snapshot.contains("com.arcticlauncher.overlay.WorldOverlay.fill"),
+            "{snapshot}"
+        );
+        assert!(snapshot.contains("com.example.axiom.Gui.draw"));
+        assert!(snapshot.contains("frames omitted"));
+        assert!(snapshot.ends_with("[snapshot truncated; full file saved locally]"));
+    }
+
+    #[test]
+    fn still_frozen_snapshot_keeps_its_full_stack_and_is_bounded() {
+        let still = crash_1110_snapshot("20.00s (still frozen when written)", 120);
+        let snapshot = freeze_snapshot(&still);
+        assert!(snapshot.len() <= STILL_FROZEN_SNAPSHOT_BYTES);
+        assert!(snapshot.len() > 3 * 1024);
+        for i in [0, 59, 119] {
+            assert!(snapshot.contains(&format!("method_{i}(Screen.java:{i})")));
+        }
+        assert!(snapshot.contains("com.example.axiom.Gui.draw"));
+        assert!(snapshot.contains("net.minecraft.class_310.method_1523"));
+        assert!(snapshot.ends_with("[snapshot truncated; full file saved locally]"));
+
+        // Huge multi-thread dumps and multi-byte text stay bounded and valid UTF-8.
+        let huge = format!(
+            "{still}{}",
+            "thread \"é\" RUNNABLE\n    at com.é.Mod.run(Mod.java:1)\n".repeat(50_000)
+        );
+        assert!(freeze_snapshot(&huge).len() <= STILL_FROZEN_SNAPSHOT_BYTES);
+        let huge = crash_1110_snapshot("1.00s", 5_000).replace("Mod", "é");
+        assert!(freeze_snapshot(&huge).len() <= 3 * 1024);
+    }
+
+    #[test]
+    fn report_keeps_mod_frames_of_freeze_snapshots_through_tail_trimming() {
+        let dir = tempfile::tempdir().unwrap();
+        let freezes = dir.path().join("logs/arctic-freezes");
+        std::fs::create_dir_all(&freezes).unwrap();
+        std::fs::write(
+            freezes.join("freeze-1110.txt"),
+            crash_1110_snapshot("20.00s (still frozen when written)", 120),
+        )
+        .unwrap();
+        let mut runs = Runs::default();
+        let id = runs.start("pack", "26.1.2", "Pack".into(), dir.path().into());
+        let run = runs.get_mut(id).unwrap();
+        run.started = SystemTime::now() - Duration::from_secs(60);
+        run.java = Some("Java 25".into());
+        run.push_log((0..400).map(|i| LogLine {
+            level: Level::Info,
+            text: format!(
+                "[12:00:00] [Render thread/INFO]: filler line {i} {}",
+                "x".repeat(60)
+            ),
+        }));
+        let code = Some(-805306369);
+        let diagnosis = run.exit_diagnosis(code, false).unwrap();
+        let report = run.crash_report(&diagnosis.title, code);
+        assert!(report.log.len() <= 47 * 1024);
+        assert!(
+            report
+                .log
+                .contains("com.arcticlauncher.overlay.WorldOverlay.fill")
+        );
+        assert!(report.log.contains("com.example.axiom.Gui.draw"));
+        assert!(report.log.contains("method_119(Screen.java:119)"));
+    }
+
     #[test]
     fn freeze_snapshot_prioritizes_lock_owner_and_deadlocks_over_sampled_stacks() {
-        let header = "Arctic: game froze for 27.0s\nduration: 27.00s (still frozen when written)\ncontext: screen: example.OptionsScreen\n";
+        let header = "Arctic: game froze for 27.0s\nduration: 27.00s\ncontext: screen: example.OptionsScreen\n";
         let blocked = "\n== Blocked on ==\n  Waiting on paulscode.sound.SoundSystem@1234\n  Owner \"Sound worker\" id=42 state=BLOCKED\n  Deadlocks: cycle(s) detected\n    client id=1 -> owner id=42\n    Sound worker id=42 -> owner id=1\n  Owner stack (full, with locked monitors):\n    at example.SoundWorker.run(SoundWorker.java:123)\n      - locked paulscode.sound.SoundSystem@1234\n";
         // Even an older/relocated section beyond the old 120-line and 3 KB limits survives.
         let text = format!(
@@ -1816,7 +2053,7 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
         let mut full = format!(
             "{client}{}\n== All other threads (captured once, at the first sample) ==\n{idle}{}",
             "    at example.Game.open(Game.java:42)\n".repeat(50),
-            "thread \"Reference Handler\" RUNNABLE\n    at java.base/java.lang.ref.Reference.waitForReferencePendingList(Native Method)\n".repeat(30),
+            "thread \"Reference Handler\" RUNNABLE\n    at java.base/java.lang.ref.Reference.waitForReferencePendingList(Native Method)\n".repeat(150),
         );
         for (name, frame) in workers {
             full.push_str(&format!("thread \"{name}\" RUNNABLE\n{frame}\n"));
@@ -1842,7 +2079,7 @@ C2:  13971 9500       4       org.objectweb.asm.tree.AnnotationNode::accept (134
 
         let snapshots = fresh_freeze_files(dir.path(), run.started);
         let (_, snapshot) = snapshots[0].split_once('\n').unwrap();
-        assert!(snapshot.len() <= 3 * 1024);
+        assert!(snapshot.len() <= STILL_FROZEN_SNAPSHOT_BYTES);
         assert!(snapshot.contains("Owner unavailable"));
         assert!(
             snapshot.find("== Likely awaited threads").unwrap()
