@@ -2211,12 +2211,16 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     }
     static EXIT: OnceLock<Regex> = OnceLock::new();
     let re = EXIT.get_or_init(|| Regex::new(r"(?i)exit code -?\d+ \(0x([0-9a-f]{8})").unwrap());
-    let matched = re.captures_iter(text).find(|c| {
-        u32::from_str_radix(&c[1], 16).is_ok_and(|n| crate::native_crash::is_native(n as i32))
-    })?;
     let fault = text
         .lines()
         .find_map(|line| line.strip_prefix("[Arctic diagnostics] native fault: module="));
+    // Exit -1 and other failure statuses are native-looking only when Windows named the
+    // faulting module; a "no matching Application Error" line never changes a diagnosis.
+    let matched = re.captures_iter(text).find(|c| {
+        u32::from_str_radix(&c[1], 16).is_ok_and(|n| {
+            crate::native_crash::is_native(n as i32) || (fault.is_some() && n >= 0x8000_0000)
+        })
+    })?;
     let module = fault.map(|s| s.split(';').next().unwrap_or(s));
     // Windows found the process heap damaged. The module it stopped in only noticed the damage.
     let heap = matched[1].eq_ignore_ascii_case("C0000374");
@@ -2233,11 +2237,7 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         title.push_str(&format!(" — {owner}"));
     }
     let advice = match module.map(str::to_ascii_lowercase) {
-        Some(m)
-            if m.starts_with("nvoglv")
-                || m.starts_with("atio6axx")
-                || (m.starts_with("ig") && m.contains("icd")) =>
-        {
+        Some(m) if gpu_driver_module(&m) => {
             "The faulting module is a graphics driver. Update your graphics driver and try without shaders."
         }
         Some(m) if m == "jvm.dll" => {
@@ -2271,6 +2271,21 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             |f| format!("[Arctic diagnostics] native fault: module={f}"),
         ),
     ))
+}
+
+/// A graphics driver DLL (lowercase file name): AMD, NVIDIA and Intel user-mode drivers.
+fn gpu_driver_module(module: &str) -> bool {
+    [
+        "nvoglv", "nvwgf2", "nvd3dum", "nvldumd", "atio6axx", "atig6pxx", "atioglxx",
+    ]
+    .iter()
+    .any(|p| module.starts_with(p))
+        || [
+            "amdvlk", "amdxc", "amdxx", "atidxx", "aticfx", "amdocl", "igvk", "igdrcl",
+        ]
+        .iter()
+        .any(|p| module.starts_with(p))
+        || (module.starts_with("ig") && (module.contains("icd") || module.contains("umd")))
 }
 
 /// A Minecraft mismatch is the cause even when the same report also lists
@@ -2647,6 +2662,7 @@ fn diagnose_rules(
     if let Some(mixinextras) = fabric_mixinextras_cast(text) {
         return Some(mixinextras);
     }
+    let full_text = text;
     let text = tail_of(text, MAX_TEXT);
 
     if let Some(quilt) = quilt_load_error(text) {
@@ -2678,7 +2694,81 @@ fn diagnose_rules(
         return Some((config, head_of(evidence, 2048).to_owned()));
     }
 
-    diagnose_log_rules(text, java, mods_dir)
+    diagnose_log_rules(text, java, mods_dir).or_else(|| startup_native_exit_diagnosis(full_text))
+}
+
+const STARTUP_NATIVE_TITLE: &str =
+    "The game closed right after its window opened (likely a graphics driver failure)";
+const WINDOW_CREATED: &str = "Created window using SDL video driver";
+const UNEXPECTED_SHUTDOWN: &str = "Detected unexpected shutdown during last game startup";
+
+/// Last resort: the process died natively right after the window was created, with no Java or
+/// Minecraft crash report, no hs_err, and no shutdown hook. Mostly a graphics driver failing in
+/// context creation or its first frames.
+fn startup_native_exit_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    const GAMEPLAY: [&str; 9] = [
+        " joined the game",
+        "Loading world",
+        "Preparing spawn",
+        "Starting integrated minecraft server",
+        "Saving worlds",
+        "Stopping!",
+        "Connecting to ",
+        "Loaded ",
+        "Done (",
+    ];
+    if text.contains("---- Minecraft Crash Report ----")
+        || text.contains("---- crash report ----\n")
+        || text.contains("A fatal error has been detected by the Java Runtime Environment")
+        || text.contains(VANILLA_CRASH)
+        || ShutdownHook::from_log(text) != ShutdownHook::DidNotRun
+        || reported_exit_code(text).is_none_or(|code| code == 0)
+    {
+        return None;
+    }
+    let after = &text[text.rfind(WINDOW_CREATED)?..];
+    let window = after.lines().next()?;
+    let previous_death = text.contains(UNEXPECTED_SHUTDOWN);
+    let mut rest = 0;
+    for line in after.lines().skip(1) {
+        let line = line.trim();
+        if line.is_empty()
+            || line.starts_with("[Arctic diagnostics]")
+            || line.starts_with("────")
+            || line.contains(UNEXPECTED_SHUTDOWN)
+        {
+            continue;
+        }
+        if GAMEPLAY.iter().any(|m| line.contains(m)) {
+            return None;
+        }
+        rest += 1;
+    }
+    // Without a previous failed startup, only a log that ends almost at window creation counts.
+    if rest > if previous_death { 60 } else { 12 } {
+        return None;
+    }
+    let (names, old) = adapter_names(text);
+    let mut detail = String::from(
+        "Minecraft's process ended abruptly about a second after its window opened. There is no Java error, Minecraft crash report or JVM fatal-error log, and Java's shutdown hook did not run, so the game was stopped from native code. At this point it starts using the graphics driver, which makes a failing driver the most likely cause.",
+    );
+    if previous_death {
+        detail.push_str(" The previous start ended the same way.");
+    }
+    if !names.is_empty() {
+        detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
+    }
+    detail.push_str(" Update your graphics driver from your GPU maker's website (not only through Windows Update), then try again.");
+    if old {
+        detail.push_str(" The driver is old; a newer Minecraft version may not run on this hardware, so you could also try an older Minecraft version or turn off shaders.");
+    }
+    detail.push_str(
+        " If it still fails, Arctic's game logs from this launch are the next thing to look at.",
+    );
+    Some((
+        Diagnosis::new(STARTUP_NATIVE_TITLE, detail, Vec::new()),
+        head_of(window, 2048).to_owned(),
+    ))
 }
 
 fn diagnose_log_rules(
@@ -3583,10 +3673,10 @@ fn forge_early_window_diagnosis(text: &str) -> Diagnosis {
     }
 }
 
-fn graphics_driver_hang_detail(text: &str) -> String {
+/// The detected GPUs with their driver dates, and whether every one has an old driver.
+fn adapter_names(text: &str) -> (Vec<String>, bool) {
     use chrono::{Months, Utc};
 
-    let mut detail = "The graphics driver hung while Minecraft was drawing.".to_owned();
     let adapters = display_adapters(text);
     let cutoff = Utc::now().date_naive().checked_sub_months(Months::new(60));
     // Windows reports display devices without identifying the adapter used by the game.
@@ -3602,6 +3692,12 @@ fn graphics_driver_hang_detail(text: &str) -> String {
             names.push(name);
         }
     }
+    (names, old_drivers)
+}
+
+fn graphics_driver_hang_detail(text: &str) -> String {
+    let mut detail = "The graphics driver hung while Minecraft was drawing.".to_owned();
+    let (names, old_drivers) = adapter_names(text);
     if !names.is_empty() {
         detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
     }
@@ -3992,11 +4088,7 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
             if !report
                 && at_tail_start
                 && !warning
-                && matches!(
-                    line.trim_start(),
-                    "com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401"
-                        | "com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401"
-                )
+                && authlib_401_exception(line)
                 && lines
                     .clone()
                     .take_while(|line| !exception_record_boundary(line))
@@ -4406,6 +4498,13 @@ impl Report {
             .or_else(|| runtime_diagnosis(&diagnosis_text))
             .or_else(|| native_diagnosis(&diagnosis_text))
             .map_or(title, |(d, _)| d.title);
+        let title =
+            if title.is_empty() || title == "unknown" || title.starts_with("Game exited with code")
+            {
+                startup_native_exit_diagnosis(&diagnosis_text).map_or(title, |(d, _)| d.title)
+            } else {
+                title
+            };
         let title = if crash_report.is_none()
             && (title.is_empty()
                 || title == "unknown"
@@ -4839,9 +4938,36 @@ fn services_key_failure(line: &str) -> bool {
         && (line.contains("com.mojang.authlib.exceptions.") || line.contains("Failed to request"))
 }
 
+fn status_401(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    line.contains("status=401") || line.contains("status: 401") || line.contains("status 401")
+}
+
 fn player_attributes_401(line: &str) -> bool {
-    line.contains("/player/attributes")
-        && (line.contains("status=401") || line.contains("Status: 401"))
+    line.contains("/player/attributes") && status_401(line)
+}
+
+/// The first line of authlib's 401 on the user-properties request (offline and guest sessions
+/// have no valid token), in any of its `Status: 401` / `[status=401, ...]` renderings.
+fn authlib_401_exception(line: &str) -> bool {
+    let line = line.trim_start();
+    let line = line.strip_prefix("Caused by: ").unwrap_or(line);
+    (line.starts_with("com.mojang.authlib.exceptions.InvalidCredentialsException")
+        || line.starts_with("com.mojang.authlib.exceptions.MinecraftClientHttpException"))
+        && status_401(line)
+}
+
+/// `(Minecraft) ` / `[logger/]: ` prefixes that Fabric and Forge put before the message.
+fn strip_logger_prefix(message: &str) -> &str {
+    let message = message.trim_start_matches([' ', ':', '\t']);
+    let rest = if let Some(rest) = message.strip_prefix('(') {
+        rest.split_once(')').map(|(_, r)| r)
+    } else if let Some(rest) = message.strip_prefix('[') {
+        rest.split_once(']').map(|(_, r)| r)
+    } else {
+        None
+    };
+    rest.map_or(message, |r| r.trim_start_matches([' ', ':', '\t']))
 }
 
 fn recipe_parse_header(line: &str) -> bool {
@@ -4860,7 +4986,7 @@ fn log_thread_message(header: &str) -> Option<(&str, &str)> {
     if let Some(next) = message.trim_start().strip_prefix('[') {
         (thread, message) = next.split_once(']')?;
     }
-    Some((thread, message.trim_start_matches([' ', ':', '\t'])))
+    Some((thread, strip_logger_prefix(message)))
 }
 
 fn offline_auth_header(header: &str) -> bool {
@@ -4891,16 +5017,19 @@ fn handled_log_record<'a>(header: &'a str, body: impl Iterator<Item = &'a str> +
             line.trim_start().starts_with("Caused by: ") && player_attributes_401(line)
         }))
         || services_key_failure(header)
-        || header.rsplit_once(']').is_some_and(|(_, message)| {
-            match message.trim_start_matches([' ', ':']) {
-                "Failed to fetch user properties" | "Failed to fetch Realms feature flags" => true,
-                "Failed to fetch player attributes" => {
-                    header.contains("/ERROR]")
-                        && (header.contains("[Worker-") || header.contains("[Download-"))
-                        && body.clone().any(player_attributes_401)
-                }
-                _ => false,
+        || log_thread_message(header).is_some_and(|(thread, message)| match message.trim_end() {
+            "Failed to fetch user properties" | "Failed to fetch Realms feature flags" => true,
+            "Failed to fetch player attributes" => {
+                (thread.ends_with("/ERROR") || thread.ends_with("/WARN"))
+                    && body.clone().any(|l| {
+                        player_attributes_401(l)
+                            || (authlib_401_exception(l)
+                                && body.clone().any(|f| {
+                                    f.contains(".YggdrasilUserApiService.fetchProperties(")
+                                }))
+                    })
             }
+            _ => false,
         })
     {
         return true;
@@ -7058,6 +7187,182 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
             "---- logs/latest.log ----\n[main/FATAL] Game crashed\n{fatal}\n    at example.Game.run(Game.java:1)\nCaused by: {auth}"
         );
         assert_eq!(first_java_error(&wrapped, None), Some(fatal));
+    }
+
+    const REPORT_1105: &str = include_str!("../tests/fixtures/crash-1105-sdl-native-exit.log");
+    const FAULT_1105: &str = "[Arctic diagnostics] native fault: module=atio6axx.dll; version=31.0.12031.1004; exception=0xc0000005; offset=0x00000000009f1e2a";
+
+    #[test]
+    fn authlib_401_variants_are_never_the_first_error() {
+        let frames = "\tat com.mojang.authlib.yggdrasil.YggdrasilUserApiService.fetchProperties(YggdrasilUserApiService.java:62)";
+        let attributes = "Caused by: com.mojang.authlib.exceptions.MinecraftClientHttpException[status=401, path=/player/attributes]";
+        let mut bad = Vec::new();
+        for header in [
+            "[12:00:01] [Worker-Main-1/ERROR] (Minecraft) Failed to fetch user properties",
+            "[12:00:01] [Worker-Main-1/ERROR]: Failed to fetch user properties",
+            "[12:00:01] [Worker-Main-1/ERROR] [net.minecraft.client.Minecraft/]: Failed to fetch user properties",
+            "[12:00:01] [Render thread/ERROR] (Minecraft) Failed to verify authentication",
+            "[12:00:01] [Render thread/ERROR]: Failed to verify authentication",
+            "[12:00:01] [Netty Client IO #0/ERROR] (Minecraft) Failed to fetch user properties",
+            "[12:00:01] [Thread-7/ERROR] (Minecraft) Failed to fetch user properties",
+            "[12:00:01] [pool-4-thread-1/ERROR] (Minecraft) Failed to fetch player attributes",
+            "[12:00:01] [Worker-Main-1/WARN] (Minecraft) Failed to fetch user properties",
+        ] {
+            for first in [
+                "com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401",
+                "com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401",
+                "com.mojang.authlib.exceptions.MinecraftClientHttpException[status=401, path=/player/attributes]",
+            ] {
+                for cause in [
+                    attributes,
+                    "Caused by: com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401 (https://api.minecraftservices.com/player/attributes)",
+                ] {
+                    let log = format!(
+                        "[12:00:00] [main/INFO]: Created window using SDL video driver\n{header}\n{first}\n{frames}\n{cause}\n\tat com.mojang.authlib.minecraft.client.MinecraftClient.readInputStream(MinecraftClient.java:1)\n[12:00:02] [main/INFO]: next"
+                    );
+                    if first_java_error(&log, None).is_some() || !first_exceptions(&log).is_empty()
+                    {
+                        bad.push(format!("{header} | {first} | {cause}"));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn genuine_auth_failures_are_still_reported() {
+        let real = "[12:00:01] [Render thread/FATAL] (Minecraft) Failed to verify authentication\n\
+            com.mojang.authlib.exceptions.AuthenticationUnavailableException: Cannot contact authentication server\n\
+            \tat net.minecraft.client.Minecraft.<init>(Minecraft.java:1)";
+        assert_eq!(
+            first_java_error(real, None),
+            Some(
+                "com.mojang.authlib.exceptions.AuthenticationUnavailableException: Cannot contact authentication server"
+            )
+        );
+        // A 401 from a different endpoint on the main thread stops the launch.
+        let session = "[12:00:01] [main/ERROR] (Minecraft) Failed to refresh session\n\
+            com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401\n\
+            \tat com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService.refresh(Service.java:1)\n\
+            Caused by: java.io.IOException: Status: 401 (https://sessionserver.mojang.com/session/minecraft/join)";
+        assert_eq!(
+            first_java_error(session, None),
+            Some("com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401")
+        );
+        assert!(first_exceptions(session).contains("sessionserver.mojang.com"));
+        // A fatal-level record is kept even with the attributes URL in its cause chain.
+        let fatal = "[12:00:01] [Render thread/FATAL] (Minecraft) Game crashed\n\
+            java.lang.IllegalStateException: boom\n\tat example.Game.run(Game.java:1)\n\
+            Caused by: com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401 (/player/attributes)";
+        assert_eq!(
+            first_java_error(fatal, None),
+            Some("java.lang.IllegalStateException: boom")
+        );
+    }
+
+    #[test]
+    fn report_1105_skips_authlib_and_diagnoses_a_startup_driver_failure() {
+        assert!(first_java_error(REPORT_1105, None).is_none());
+        assert!(first_exceptions(REPORT_1105).is_empty());
+        let d = diagnose(REPORT_1105).unwrap();
+        assert_eq!(d.title, STARTUP_NATIVE_TITLE);
+        assert!(d.detail.contains("Vega 8"));
+        assert!(d.detail.contains("3-14-2023") || d.detail.contains("2023"));
+        assert!(d.detail.contains("Update your graphics driver"));
+        assert!(d.detail.contains("previous start ended the same way"));
+        let report = Report::build("26.3", "Fabric", "unknown", &[REPORT_1105], &[], None, None);
+        assert_eq!(report.title, STARTUP_NATIVE_TITLE);
+        assert!(
+            !report
+                .log
+                .contains("---- first error ----\ncom.mojang.authlib")
+        );
+        assert!(
+            !report
+                .log
+                .contains("---- first error ----\nCaused by: com.mojang.authlib")
+        );
+    }
+
+    #[test]
+    fn a_faulting_module_after_exit_minus_one_is_a_driver_diagnosis_and_wins() {
+        let text = format!("{REPORT_1105}\n{FAULT_1105}");
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "Minecraft crashed in native code (atio6axx.dll)");
+        assert!(d.detail.contains("graphics driver"));
+        let report = Report::build("26.3", "Fabric", "unknown", &[&text], &[], None, None);
+        assert!(report.title.contains("atio6axx.dll"));
+        for module in [
+            "atig6pxx.dll",
+            "amdvlk64.dll",
+            "amdxc64.dll",
+            "nvoglv64.dll",
+            "ig9icd64.dll",
+        ] {
+            let text = text.replace("atio6axx.dll", module);
+            assert!(
+                diagnose(&text).unwrap().detail.contains("graphics driver"),
+                "{module}"
+            );
+        }
+        // No evidence line, or one that found nothing, never produces a native-module diagnosis.
+        let none = format!(
+            "{REPORT_1105}\n[Arctic diagnostics] native fault: no matching Application Error 1000 or WER report captured; cause unknown"
+        );
+        assert_eq!(diagnose(&none).unwrap().title, STARTUP_NATIVE_TITLE);
+        // Without the faulting module, exit -1 is not a native-code diagnosis by itself.
+        assert!(native_diagnosis(REPORT_1105).is_none());
+        assert!(native_diagnosis("exit code 1 (0x00000001)\n[Arctic diagnostics] native fault: module=a.dll; version=1; exception=1; offset=1").is_none());
+    }
+
+    #[test]
+    fn startup_native_rule_needs_all_of_its_evidence() {
+        assert!(startup_native_exit_diagnosis(REPORT_1105).is_some());
+        // Normal exits and the shutdown hook having run.
+        let ok = REPORT_1105.replace(
+            "exit code -1 (0xFFFFFFFF; no known NTSTATUS name)",
+            "exit code 0 (0x00000000)",
+        );
+        assert!(startup_native_exit_diagnosis(&ok).is_none());
+        let hooked = REPORT_1105.replace("shutdown hook: did not run", "shutdown hook: ran;");
+        assert!(startup_native_exit_diagnosis(&hooked).is_none());
+        // Crash reports, hs_err and Minecraft's own crash capture.
+        for marker in [
+            "---- Minecraft Crash Report ----",
+            "---- crash report ----\n",
+            "A fatal error has been detected by the Java Runtime Environment",
+            "[Arctic diagnostics] vanilla crash",
+        ] {
+            assert!(startup_native_exit_diagnosis(&format!("{REPORT_1105}\n{marker}")).is_none());
+        }
+        // A window line must exist.
+        let no_window = REPORT_1105.replace("Created window using SDL video driver", "Created");
+        assert!(startup_native_exit_diagnosis(&no_window).is_none());
+        // Later gameplay means this is not a startup death, even after a previous failed start.
+        let later = REPORT_1105.replace(
+            "[Arctic diagnostics] process ended",
+            "[11:03:10] [Server thread/INFO]: Player123 joined the game\n[Arctic diagnostics] process ended",
+        );
+        assert!(startup_native_exit_diagnosis(&later).is_none());
+        // A log that keeps going without a previous failure is not "right after window creation".
+        let mut long = REPORT_1105.replace(
+            "[11:02:43] [main/INFO]: Detected unexpected shutdown during last game startup\n",
+            "",
+        );
+        long = long.replace(
+            "[Arctic diagnostics] process ended",
+            &format!(
+                "{}[Arctic diagnostics] process ended",
+                "[11:03:00] [Render thread/INFO]: Reloading\n".repeat(30)
+            ),
+        );
+        assert!(startup_native_exit_diagnosis(&long).is_none());
+        // A more specific rule's diagnosis wins.
+        let oom = REPORT_1105.replace("[Arctic diagnostics] process ended", "[11:02:46] [main/ERROR]: java.lang.OutOfMemoryError: Java heap space\n[Arctic diagnostics] process ended");
+        if let Some(d) = diagnose(&oom) {
+            assert_ne!(d.title, STARTUP_NATIVE_TITLE);
+        }
     }
 
     #[test]
