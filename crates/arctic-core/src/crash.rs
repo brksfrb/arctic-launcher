@@ -3415,9 +3415,10 @@ fn graphics_driver_hang_frame<'a>(snapshot: &'a str, summary: &'a str) -> Option
 }
 
 const EXIT_SAVE_TITLE: &str = "The game was still saving your world when it closed";
-const EXIT_SAVE_DETAIL: &str = "You quit a singleplayer world, and Minecraft was still writing it to disk when Windows ended the unresponsive window. This usually means a slow disk. Next time, wait for the saving screen to finish. If it takes this long every time, move the instance to an SSD or a faster drive. This is not a graphics driver problem.";
+const EXIT_SAVE_DETAIL: &str = "You quit a singleplayer world, and Minecraft was still writing it to disk when the operating system ended the unresponsive window. This usually means a slow disk. Next time, wait for the saving screen to finish. If it takes this long every time, move the instance to an SSD or a faster drive. This is not a graphics driver problem.";
 /// Longest gap between "Stopping!" and a world-save line that still counts as the exit save.
 const EXIT_SAVE_WINDOW_SECS: u32 = 300;
+const SECONDS_PER_DAY: u32 = 86_400;
 
 fn log_seconds(line: &str) -> Option<u32> {
     let time = log_timestamp(line).0?;
@@ -3443,9 +3444,10 @@ fn exit_world_save(text: &str) -> Option<&str> {
             ]
             .iter()
             .any(|m| line.contains(m))
-                && stop_time
-                    .zip(log_seconds(line))
-                    .is_none_or(|(a, b)| b >= a && b - a <= EXIT_SAVE_WINDOW_SECS)
+                // Without both timestamps the line cannot be tied to this exit. Modular, for midnight.
+                && stop_time.zip(log_seconds(line)).is_some_and(|(a, b)| {
+                    (b + SECONDS_PER_DAY - a) % SECONDS_PER_DAY <= EXIT_SAVE_WINDOW_SECS
+                })
         })
         .copied()
 }
@@ -3460,6 +3462,8 @@ struct DisplayAdapter {
 
 /// Drivers older than this many months count as old.
 const OLD_DRIVER_MONTHS: u32 = 18;
+/// A display adapter whose driver is older than this many months is treated as old when naming drivers.
+const OLD_ADAPTER_DRIVER_MONTHS: u32 = 60;
 
 fn display_adapters(text: &str) -> Vec<DisplayAdapter> {
     static ADAPTER: OnceLock<Regex> = OnceLock::new();
@@ -3624,7 +3628,9 @@ fn graphics_driver_hang_detail(text: &str) -> String {
 
     let mut detail = "The graphics driver hung while Minecraft was drawing.".to_owned();
     let adapters = display_adapters(text);
-    let cutoff = Utc::now().date_naive().checked_sub_months(Months::new(60));
+    let cutoff = Utc::now()
+        .date_naive()
+        .checked_sub_months(Months::new(OLD_ADAPTER_DRIVER_MONTHS));
     // Windows reports display devices without identifying the adapter used by the game.
     let old_drivers = !adapters.is_empty() && adapters.iter().all(|a| is_old_driver(a, cutoff));
     let mut names: Vec<String> = Vec::new();
@@ -3781,15 +3787,16 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
             format!("{summary}\n{frame}"),
         ));
     }
+    // Independent of the GPU-wait check: the summary frame may be exitWorldAndClose or any other frame.
+    if (summary.contains("Hang at exit:") || text.contains("0xCFFFFFFF"))
+        && let Some(save) = exit_world_save(text)
+    {
+        return Some((
+            Diagnosis::new(EXIT_SAVE_TITLE, EXIT_SAVE_DETAIL, Vec::new()),
+            format!("{summary}\n{save}"),
+        ));
+    }
     if let Some(frame) = graphics_driver_hang_frame(snapshot, summary) {
-        if (summary.contains("Hang at exit:") || text.contains("0xCFFFFFFF"))
-            && let Some(save) = exit_world_save(text)
-        {
-            return Some((
-                Diagnosis::new(EXIT_SAVE_TITLE, EXIT_SAVE_DETAIL, Vec::new()),
-                format!("{summary}\n{save}"),
-            ));
-        }
         let matched = if summary.contains(frame) {
             summary.to_owned()
         } else {
@@ -6247,6 +6254,37 @@ mod tests {
         ] {
             assert_eq!(diagnose(&text).unwrap().title, GRAPHICS_DRIVER_HANG_TITLE);
         }
+    }
+
+    #[test]
+    fn exit_save_is_found_when_the_summary_frame_is_not_a_gpu_wait() {
+        let log = exit_hang_log(EXIT_SAVES, OLD_ADAPTER).replace(
+            "knot//org.lwjgl.opengl.GL32C.nglClientWaitSync(Native Method)",
+            "net.minecraft.client.Minecraft.exitWorldAndClose(Minecraft.java:1172)",
+        );
+        assert_eq!(diagnose(&log).unwrap().title, EXIT_SAVE_TITLE);
+        // Not an exit hang: the same save lines must not change an in-game freeze.
+        let in_game = log.replace("Hang at exit:", "Hang:").replace(
+            "(exit code -805306369 (0xCFFFFFFF; undocumented Windows exit code))",
+            "",
+        );
+        assert!(diagnose(&in_game).is_none_or(|d| d.title != EXIT_SAVE_TITLE));
+    }
+
+    #[test]
+    fn exit_save_window_handles_midnight_and_missing_timestamps() {
+        let log = exit_hang_log(
+            "[23:20:08] [Server thread/INFO]: Saving worlds\n",
+            OLD_ADAPTER,
+        )
+        .replace("[23:20:07]", "[23:59:50]")
+        .replace("[23:20:08]", "[00:00:05]");
+        assert_eq!(diagnose(&log).unwrap().title, EXIT_SAVE_TITLE);
+        let untimed = exit_hang_log(EXIT_SAVES, OLD_ADAPTER).replace("[23:20:07] ", "");
+        assert_eq!(
+            diagnose(&untimed).unwrap().title,
+            GRAPHICS_DRIVER_HANG_TITLE
+        );
     }
 
     #[test]
