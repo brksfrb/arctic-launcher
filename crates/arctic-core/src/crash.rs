@@ -2678,6 +2678,12 @@ fn diagnose_rules(
         return Some((config, head_of(evidence, 2048).to_owned()));
     }
 
+    // The fatal stack outranks anything logged before it: Arctic code on top of it is the cause,
+    // not an unrelated mod's earlier error.
+    if let Some((diagnosis, error)) = crate::crash_suspect::diagnose_arctic_on_top(text) {
+        return Some((diagnosis, head_of(error, 2048).to_owned()));
+    }
+
     diagnose_log_rules(text, java, mods_dir)
 }
 
@@ -9719,6 +9725,75 @@ Stacktrace:
 
         let text = format!("failure begin\nincomplete context\nfailure end\n{REPORT_310}");
         assert_eq!(diagnose(&text).unwrap().mods, ["particle_core", "sodium"]);
+    }
+
+    const CRASH_1109: &str =
+        include_str!("../tests/fixtures/crash-1109-replay-bundle-delimiter.log");
+
+    #[test]
+    fn crash_1109_arctic_replay_frames_beat_an_unrelated_earlier_mixin_error() {
+        let d = diagnose(CRASH_1109).unwrap();
+        assert_eq!(d.title, "Arctic Client crashed the game", "{d:?}");
+        assert_eq!(d.mods, ["Arctic Client"], "{d:?}");
+        assert!(d.detail.contains("part of Arctic"), "{d:?}");
+        // Without the stack, the earlier mixin error is all there is to go on.
+        let log_only = CRASH_1109.split_once("---- crash report ----").unwrap().0;
+        assert_eq!(
+            diagnose(log_only).unwrap().title,
+            "flashbackextras failed to load"
+        );
+    }
+
+    #[test]
+    fn arctic_as_a_passive_caller_does_not_take_the_blame() {
+        // Another mod's frame above Arctic's: that mod threw, Arctic only called it.
+        let passive = CRASH_1109.replace(
+            "\tat knot//net.minecraft.network.protocol.BundleDelimiterPacket.handle(BundleDelimiterPacket.java:11)\n\tat knot//com.arcticlauncher.mod.replay.ReplayPlayback.apply(ReplayPlayback.java:208)\n\tat knot//com.arcticlauncher.client.replay.ReplayViewer.skipBootstrap",
+            "\tat knot//me.example.othermod.Hook.onPacket(Hook.java:40)\n\tat knot//com.arcticlauncher.mod.replay.ReplayPlayback.apply(ReplayPlayback.java:208)\n\tat knot//com.arcticlauncher.client.replay.ReplayViewer.skipBootstrap",
+        );
+        assert_ne!(passive, CRASH_1109);
+        let d = diagnose(&passive).unwrap();
+        assert!(!d.title.starts_with("Arctic"), "{d:?}");
+        // A mixin handler of another mod above Arctic's frame is that mod's too.
+        let callback = passive.replace(
+            "me.example.othermod.Hook.onPacket",
+            "net.minecraft.client.Minecraft.handler$zzz000$othermod$onTick",
+        );
+        let d = diagnose(&callback).unwrap();
+        assert!(!d.title.starts_with("Arctic"), "{d:?}");
+    }
+
+    #[test]
+    fn arctic_frames_do_not_hide_memory_or_linkage_failures() {
+        let oom = CRASH_1109.replace(
+            "java.lang.AssertionError: This packet should be handled by pipeline",
+            "java.lang.OutOfMemoryError: Java heap space",
+        );
+        assert_ne!(
+            diagnose(&oom).unwrap().title,
+            "Arctic Client crashed the game"
+        );
+        // With nothing else logged, it is the memory diagnosis.
+        let only_oom = oom
+            .split_once("---- game log ----")
+            .unwrap()
+            .1
+            .replace("[11:02:41]", "[x]");
+        let only_oom = format!(
+            "{}\n{}",
+            only_oom.split_once("---- crash report ----").unwrap().1,
+            "java.lang.OutOfMemoryError: Java heap space"
+        );
+        assert_eq!(
+            diagnose(&only_oom).unwrap().title,
+            "Minecraft ran out of memory"
+        );
+        let linkage = CRASH_1109.replace(
+            "java.lang.AssertionError: This packet should be handled by pipeline",
+            "java.lang.NoSuchMethodError: 'void net.minecraft.class_1.foo()'",
+        );
+        let d = diagnose(&linkage).unwrap();
+        assert_ne!(d.title, "Arctic Client crashed the game", "{d:?}");
     }
 
     #[test]

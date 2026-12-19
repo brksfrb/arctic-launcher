@@ -205,7 +205,7 @@ public final class ReplayPlayback implements ReplayBackend {
 			throw new ReplayBackend.ProtocolFailure("Replay has no packet listener (" + ReplayCodec.context(protocol, bytes) + ")", null); // i18n-ignore: internal log/exception text, never shown
 		}
 		try {
-			((Packet) packet).handle(listener);
+			handleGuarded(packet, listener, ReplayCodec.context(protocol, bytes));
 			phase = ReplayCodec.afterHandle(protocol, packet, ((ReplayConnection) connection).arctic$inbound());
 			applied++;
 			if (ReplayCodec.changesPhase(name)) lastSwitch = name + " after " + applied + " packets, now " + ReplayCodec.phaseName(phase);
@@ -219,6 +219,21 @@ public final class ReplayPlayback implements ReplayBackend {
 				throw new ReplayBackend.ProtocolFailure("Replay protocol handover failed (" + ReplayCodec.context(protocol, bytes) + "): " + e, e); // i18n-ignore: internal log/exception text, never shown
 			}
 			throw new IllegalStateException("replay handler " + ReplayCodec.context(protocol, bytes) + " " + name, e);
+		}
+	}
+
+	/**
+	 * Run the game's handler, turning the Errors vanilla uses for "this packet must never get
+	 * here" (AssertionError, e.g. a bundle delimiter that skipped the pipeline; LinkageError from
+	 * a mod clashing with a handler) into a ProtocolFailure, so the replay closes with a message
+	 * rather than crashing the game. OutOfMemoryError and other VirtualMachineErrors pass through.
+	 */
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	static void handleGuarded(Packet<?> packet, PacketListener listener, String context) {
+		try {
+			((Packet) packet).handle(listener);
+		} catch (AssertionError | LinkageError e) {
+			throw new ReplayBackend.ProtocolFailure("Replay packet " + ReplayCodec.name(packet) + " cannot be handled (" + context + "): " + e, e); // i18n-ignore: internal log/exception text, never shown
 		}
 	}
 
