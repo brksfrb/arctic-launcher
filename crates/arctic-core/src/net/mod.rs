@@ -2,6 +2,7 @@
 
 mod download;
 mod download_transport;
+pub(crate) mod locked_file;
 pub mod offline;
 pub(crate) mod releases;
 mod resolver;
