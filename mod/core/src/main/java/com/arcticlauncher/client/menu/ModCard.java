@@ -98,14 +98,14 @@ final class ModCard extends Widget {
 		int ty = py0 + (PILL - 8) / 2 + 1;
 		if (mod.hasSwitch()) {
 			float lift = overBar ? hover : 0f;
-			int fill = Draw.mix(Draw.mix(Ice.DISABLED, 0xFF243142, lift), Draw.mix(Ice.ENABLED, Ice.ENABLED_HOVER, lift), toggle);
-			int stroke = Draw.mix(Draw.mix(Ice.EDGE, 0x909BD3F7, lift), 0x50FFFFFF, toggle);
-			Ice.pill(g, px0, py0, px1, py1, fill, stroke);
+			int fill = Draw.mix(Draw.mix(Ice.DISABLED, 0xFF243142, lift), Ice.enabled(lift), toggle);
+			int stroke = Draw.mix(Draw.mix(Ice.edge(), 0x909BD3F7, lift), 0x50FFFFFF, toggle);
+			Ice.tag(g, px0, py0, px1, py1, fill, stroke);
 			boolean shownOn = toggle >= 0.5f;
 			String label = Draw.fitCentered(g, shownOn ? enabledLabel : disabledLabel, px1 - px0 - 6, center, ty);
 			Draw.centered(g, label, center, ty, shownOn ? 0xFFFFFFFF : 0xFF8A99AB, false);
 		} else {
-			Ice.pill(g, px0, py0, px1, py1, Draw.mix(Ice.OPEN, 0xFF2B3A4D, hover), Draw.mix(0x709BD3F7, 0xB0A8D8F8, hover));
+			Ice.tag(g, px0, py0, px1, py1, Draw.mix(Ice.OPEN, 0xFF2B3A4D, hover), Draw.mix(Ice.frost() ? 0x709BD3F7 : Ice.edge(), 0xB0A8D8F8, hover));
 			String label = Draw.fit(g, openCaps, px1 - px0 - 18);
 			int lw = g.textWidth(label);
 			int lx = center - (lw + 9) / 2;

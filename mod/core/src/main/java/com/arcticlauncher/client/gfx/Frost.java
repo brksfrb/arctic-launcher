@@ -44,8 +44,8 @@ public final class Frost {
 	private static final int[] RASTER_R = new int[RASTERS];
 	private static final int[][] RASTER = new int[RASTERS][];
 	private static int rasterNext;
-	private static final int ICE = 0xFF5FB0E8;
-	private static final int RIME = 0xFFE4F5FF;
+	private static final int ICE = 0xFF9ACFF0;
+	private static final int RIME = 0xFFF4FBFF;
 
 	private Frost() {}
 
@@ -230,44 +230,57 @@ public final class Frost {
 				}
 				float a = Math.min(1f, 1f - clear);
 				if (a < 0.004f) continue;
-				float t = Math.min(1f, a * 1.35f);
-				int color = Draw.mix(ICE, RIME, (float) Math.sqrt(t));
+				int color = Draw.mix(ICE, RIME, Math.min(1f, a * 1.6f));
 				out[y * n + x] = Math.round(a * 255f) << 24 | color & 0xFFFFFF;
 			}
 		}
 		return out;
 	}
 
-	/** One edge's crystals: {@code 2c} along (repeating) by {@code c} deep, coverage 0..1. */
+	/**
+	 * One edge's crystals: {@code 2c} along (repeating) by {@code c} deep, coverage 0..1. A thin jagged
+	 * crust of rime right on the rim, branching needles growing in from it, grains of rime glinting
+	 * near the edge and (on big rims) fine cracks in the ice. No soft haze: the inside stays clear.
+	 */
 	private static float[] edge(int c, long seed) {
 		int band = 2 * c;
 		float[] a = new float[band * c];
 		Rng r = new Rng(seed);
-		// Rime haze hugging the edge, broken up by repeating noise.
-		Noise noise = new Noise(r, 6);
-		Noise fine = new Noise(r, 17);
-		Facets facets = new Facets(r, Math.max(4, band / Math.max(3, c / 5)), band);
-		float reach = c * 0.2f;
-		for (int d = 0; d < c; d++) {
-			float fall = (float) Math.exp(-d / reach);
-			for (int s = 0; s < band; s++) {
-				float u = s / (float) band;
-				float v = 0.55f * noise.at(u, d / (c * 0.35f)) + 0.45f * fine.at(u, d / (c * 0.15f));
-				float facet = facets.at(s, d);
-				a[d * band + s] = fall * (0.22f + 0.5f * v * v + 0.35f * facet);
+		Noise jag = new Noise(r, Math.max(6, band / 5));
+		Noise slow = new Noise(r, Math.max(3, band / 18));
+		Facets cracks = c >= 40 ? new Facets(r, Math.max(4, band / 22), band) : null;
+		for (int s = 0; s < band; s++) {
+			float u = s / (float) band;
+			// The crust: one to about four pixels thick, never the same twice along the edge.
+			float j = jag.at(u, 0.5f), k = slow.at(u, 0.5f);
+			float thick = 0.7f + 2.6f * j * j * (0.35f + 0.65f * k);
+			for (int d = 0; d < c; d++) {
+				float v = 0f;
+				if (d < thick) v = 0.82f - 0.3f * d / thick;
+				else if (d < thick + 1f) v = (0.55f) * (thick + 1f - d);
+				// Just a breath of frost behind the crust, gone a few pixels in.
+				v = Math.max(v, 0.16f * (float) Math.exp(-d / Math.max(1.5f, c * 0.09f)));
+				if (cracks != null) {
+					float gone = 1f - d / (float) c;
+					v = Math.max(v, 0.62f * cracks.at(s, d) * (float) Math.exp(-d / (c * 0.55f)) * gone);
+				}
+				a[d * band + s] = v;
 			}
 		}
+		Canvas canvas = new Canvas(a, band, c, true, 0.95f);
 		// Needles growing inward, branching off at 60 degrees like ice does.
-		int needles = Math.max(8, Math.round(band / Math.max(1.5f, c * 0.07f)));
-		Canvas canvas = new Canvas(a, band, c, true, 0.8f);
+		// Mostly short spikes and a few long feathery tendrils, unevenly spaced.
+		boolean big = c >= 40;
+		int needles = Math.max(8, Math.round(band / (big ? 5f : 3.6f)));
 		for (int i = 0; i < needles; i++) {
 			float s = r.next() * band;
-			float d = r.next() * c * 0.06f;
-			float angle = (float) Math.toRadians(90 + (r.next() * 2 - 1) * 60);
-			float length = c * (0.06f + 0.34f * r.next() * r.next());
-			canvas.crystal(r, s, d, angle, length, 0.3f + 0.35f * r.next(), 0);
+			float angle = (float) Math.toRadians(90 + (r.next() * 2 - 1) * 38);
+			float pick = r.next();
+			float length = c * (0.05f + (big ? 0.36f : 0.42f) * pick * pick * pick * pick + 0.07f * r.next());
+			float strength = big ? 0.35f + 0.3f * r.next() : 0.45f + 0.35f * r.next();
+			canvas.crystal(r, s, 0.5f + r.next(), angle, length, strength, length > c * 0.28f ? 0 : 1);
 		}
-		sparkle(r, canvas, band, c * 0.22f, needles / 2);
+		sparkle(r, canvas, band, c * (big ? 0.55f : 0.32f), Math.round(band * (big ? 1.6f : 1.4f)));
 		return a;
 	}
 
@@ -275,27 +288,25 @@ public final class Frost {
 	private static float[] corner(int c, long seed) {
 		float[] a = new float[c * c];
 		Rng r = new Rng(seed);
-		Noise noise = new Noise(r, 5);
-		Facets facets = new Facets(r, 5, c);
+		boolean big = c >= 40;
+		float tight = c * (big ? 0.11f : 0.22f);
 		for (int y = 0; y < c; y++) {
 			for (int x = 0; x < c; x++) {
-				// Thick rime along both edges near the corner, thinning further out.
-				float near = Math.min(x, y), far = Math.max(x, y);
-				float v = noise.at(x / (float) c, y / (float) c);
-				float body = (float) (Math.exp(-near / (c * 0.34f)) * Math.exp(-far / (c * 0.75f)));
-				float glow = (float) Math.exp(-(x * x + y * y) / (c * c * 0.3f));
-				a[y * c + x] = Math.min(0.94f, body * (0.45f + 0.4f * v + 0.45f * facets.at(x, y)) + 0.7f * glow);
+				// A small packed patch of rime right in the corner, not a glow.
+				a[y * c + x] = (big ? 0.55f : 0.7f) * (float) Math.exp(-(x * x + y * y) / (tight * tight));
 			}
 		}
-		Canvas canvas = new Canvas(a, c, c, false, 0.95f);
-		int ferns = 7 + Math.round(r.next() * 3);
+		Canvas canvas = new Canvas(a, c, c, false, 0.97f);
+		int ferns = 9 + Math.round(r.next() * 4);
 		for (int i = 0; i < ferns; i++) {
-			float angle = (float) Math.toRadians(8 + 74 * (i + r.next()) / ferns);
-			float start = r.next() * c * 0.08f;
-			float length = c * (0.5f + 0.45f * r.next());
-			canvas.crystal(r, start * (float) Math.cos(angle), start * (float) Math.sin(angle), angle, length, 0.75f + 0.25f * r.next(), 0);
+			float angle = (float) Math.toRadians(6 + 78 * (i + r.next()) / ferns);
+			float start = r.next() * c * 0.1f;
+			// The window's corners are big: shorter, fainter ferns there, so they stay out of its text.
+			float length = c * (big ? 0.28f + 0.37f * r.next() : 0.4f + 0.5f * r.next());
+			float strength = big ? 0.6f + 0.2f * r.next() : 0.85f + 0.15f * r.next();
+			canvas.crystal(r, start * (float) Math.cos(angle), start * (float) Math.sin(angle), angle, length, strength, 0);
 		}
-		sparkle(r, canvas, c, c * 0.45f, 4);
+		sparkle(r, canvas, c, c * (big ? 0.7f : 0.5f), Math.round(c * (big ? 0.9f : 1.3f)));
 		// Fade out before the square ends, where the edge bands take over.
 		for (int y = 0; y < c; y++) {
 			for (int x = 0; x < c; x++) {
@@ -312,15 +323,18 @@ public final class Frost {
 		return 1f - t * t * (3f - 2f * t);
 	}
 
+	/** Grains of rime: single bright pixels, thickest near the edge, the odd one a tiny cross. */
 	private static void sparkle(Rng r, Canvas canvas, int along, float depth, int count) {
 		for (int i = 0; i < count; i++) {
 			float s = r.next() * along, d = r.next() * r.next() * depth;
-			float v = 0.7f + 0.3f * r.next();
+			float v = 0.45f + 0.5f * r.next();
 			canvas.dot(s, d, v);
-			canvas.dot(s + 1, d, v * 0.45f);
-			canvas.dot(s - 1, d, v * 0.45f);
-			canvas.dot(s, d + 1, v * 0.45f);
-			canvas.dot(s, d - 1, v * 0.45f);
+			if (r.next() < 0.18f) {
+				canvas.dot(s + 1, d, v * 0.55f);
+				canvas.dot(s - 1, d, v * 0.55f);
+				canvas.dot(s, d + 1, v * 0.55f);
+				canvas.dot(s, d - 1, v * 0.55f);
+			}
 		}
 	}
 
@@ -342,13 +356,13 @@ public final class Frost {
 		/** A needle from (x, y) at {@code angle}, with side needles at ±60° that branch once more. */
 		void crystal(Rng r, float x, float y, float angle, float length, float strength, int level) {
 			float dx = (float) Math.cos(angle), dy = (float) Math.sin(angle);
-			float next = length * (0.18f + 0.12f * r.next());
-			for (float t = 0; t < length; t += 0.5f) {
-				float v = strength * (1f - 0.75f * t / length);
+			float next = length * (0.14f + 0.1f * r.next());
+			for (float t = 0; t < length; t += 0.35f) {
+				float v = strength * (1f - 0.6f * t / length);
 				line(x + dx * t, y + dy * t, v);
 				if (level < 2 && t >= next) {
-					next = t + length * (0.14f + 0.16f * r.next());
-					float rest = (length - t) * (level == 0 ? 0.5f : 0.4f) * (0.6f + 0.4f * r.next());
+					next = t + length * (0.1f + 0.14f * r.next());
+					float rest = (length - t) * (level == 0 ? 0.45f : 0.38f) * (0.6f + 0.4f * r.next());
 					if (rest < 1.5f) continue;
 					float side = (float) Math.toRadians(60) * (r.next() < 0.5f ? -1 : 1);
 					crystal(r, x + dx * t, y + dy * t, angle + side, rest, v * 0.8f, level + 1);
@@ -357,14 +371,13 @@ public final class Frost {
 			}
 		}
 
-		/** A soft one-pixel point at (x, y). */
+		/** A crisp one-pixel point at (x, y), a little spill into the nearest neighbour for smooth slopes. */
 		private void line(float x, float y, float v) {
-			int x0 = (int) Math.floor(x - 0.5f), y0 = (int) Math.floor(y - 0.5f);
-			float fx = x - 0.5f - x0, fy = y - 0.5f - y0;
-			put(x0, y0, v * (1 - fx) * (1 - fy));
-			put(x0 + 1, y0, v * fx * (1 - fy));
-			put(x0, y0 + 1, v * (1 - fx) * fy);
-			put(x0 + 1, y0 + 1, v * fx * fy);
+			int px = (int) Math.floor(x), py = (int) Math.floor(y);
+			put(px, py, v);
+			float fx = x - px - 0.5f, fy = y - py - 0.5f;
+			if (Math.abs(fx) > Math.abs(fy)) put(px + (fx > 0 ? 1 : -1), py, v * Math.abs(fx) * 0.6f);
+			else put(px, py + (fy > 0 ? 1 : -1), v * Math.abs(fy) * 0.6f);
 		}
 
 		void dot(float x, float y, float v) {
@@ -420,8 +433,9 @@ public final class Frost {
 					}
 				}
 			}
-			float edge = Math.max(0f, 1f - (f2 - f1) * 4f);
-			return edge * edge;
+			// About a pixel wide whatever the cell size: a crack, not a glow.
+			float edge = Math.max(0f, 1f - (f2 - f1) * size * 0.9f);
+			return edge;
 		}
 	}
 

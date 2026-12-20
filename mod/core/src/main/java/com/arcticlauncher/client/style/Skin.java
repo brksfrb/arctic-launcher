@@ -33,7 +33,7 @@ public final class Skin {
 	/** A filled accent button (the main action). */
 	public static void primary(Gfx g, Style s, int x, int y, int w, int h, boolean active, float hover) {
 		if (s == Style.D4) {
-			Ice.box(g, x, y, x + w, y + h, 4, active ? Draw.mix(Ice.ENABLED, Ice.ENABLED_HOVER, hover) : s.buttonOff,
+			Ice.box(g, x, y, x + w, y + h, 4, active ? Ice.enabled(hover) : s.buttonOff,
 					active ? Draw.alpha(0xFFBDE6FF, 0.25f + 0.4f * hover) : s.border);
 			return;
 		}
@@ -93,7 +93,7 @@ public final class Skin {
 	/** An on/off switch; {@code t} animates from off (0) to on (1). */
 	public static void toggle(Gfx g, Style s, int x, int y, int w, int h, float t, boolean hovered) {
 		if (s == Style.D4) {
-			Ice.pill(g, x, y, x + w, y + h, Draw.mix(Ice.DISABLED, Ice.ENABLED, t),
+			Ice.pill(g, x, y, x + w, y + h, Draw.mix(Ice.DISABLED, Ice.enabled(0f), t),
 					hovered ? Draw.alpha(0xFFBDE6FF, 0.75f) : Draw.mix(s.border, 0x50FFFFFF, t));
 			int knob = h - 4;
 			int kx = x + 2 + Math.round((w - 4 - knob) * t);

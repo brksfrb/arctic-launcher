@@ -60,6 +60,33 @@ class FrostTest {
 	}
 
 	@Test
+	void crispRimAndClearInsideNotAHaze() {
+		for (int c : new int[] {24, 68}) {
+			int n = 4 * c;
+			int[] p = Frost.raster(c, 8);
+			// Along the middle of the top band: a bright crust on the rim, next to nothing past halfway in.
+			long rim = 0, inner = 0, innerPixels = 0;
+			for (int x = c; x < 3 * c; x++) {
+				rim += alpha(p, n, x, 0);
+				for (int y = c / 2; y < c; y++, innerPixels++) inner += alpha(p, n, x, y);
+			}
+			assertTrue(rim / (2 * c) > 130, c + ": rim " + rim / (2 * c));
+			assertTrue(inner / (double) innerPixels < 22, c + ": inside " + inner / (double) innerPixels);
+			// Crystals, not fog: what is there is mostly either strong or nothing.
+			int faint = 0, total = 0;
+			for (int y = 0; y < c; y++) {
+				for (int x = c; x < 3 * c; x++) {
+					int a = alpha(p, n, x, y);
+					if (a == 0) continue;
+					total++;
+					if (a < 40) faint++;
+				}
+			}
+			assertTrue(faint < total * 0.75, c + ": faint " + faint + " of " + total);
+		}
+	}
+
+	@Test
 	void cornerSizesSnapToFewTextures() {
 		assertEquals(0, Frost.cornerPixels(2, 2f, 400, 400), "too small to frost");
 		assertEquals(24, Frost.cornerPixels(13, 2f, 400, 400));

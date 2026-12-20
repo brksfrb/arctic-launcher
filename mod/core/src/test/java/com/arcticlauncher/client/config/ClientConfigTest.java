@@ -47,6 +47,16 @@ class ClientConfigTest {
 	}
 
 	@Test
+	void frostedGuiDefaultsOnAndPersistsOff() throws Exception {
+		assertTrue(new ClientConfig().frostedGui);
+		ClientConfig c = load("{}");
+		assertTrue(c.frostedGui, "configs from before the setting get the ice");
+		c.frostedGui = false;
+		assertEquals(null, c.save());
+		assertFalse(ClientConfig.load(dir.toFile()).frostedGui);
+	}
+
+	@Test
 	void offlineFriendsDefaultOnForOldConfigsAndPersistOff() throws Exception {
 		assertTrue(new ClientConfig().allowOfflineFriends);
 		assertTrue(ClientConfig.load(dir.toFile()).allowOfflineFriends);

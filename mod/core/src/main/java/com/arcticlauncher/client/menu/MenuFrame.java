@@ -4,7 +4,6 @@ import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.Lang;
 import com.arcticlauncher.client.gfx.BrandMark;
 import com.arcticlauncher.client.gfx.Draw;
-import com.arcticlauncher.client.gfx.Frost;
 import com.arcticlauncher.client.gfx.Gfx;
 import com.arcticlauncher.client.style.Ice;
 import com.arcticlauncher.client.style.Skin;
@@ -250,7 +249,7 @@ final class MenuFrame {
 			Ice.box(g, x, y, x + w, y + h, 5, Ice.ACTIVE, Ice.CYAN);
 			Ice.glow(g, x + w - 9, y + h / 2, Ice.CYAN);
 		} else if (hover > 0f) {
-			Ice.box(g, x, y, x + w, y + h, 5, Draw.alpha(0xFF15263A, hover), Draw.alpha(Ice.EDGE, hover));
+			Ice.box(g, x, y, x + w, y + h, 5, Draw.alpha(0xFF15263A, hover), Draw.alpha(Ice.edge(), hover));
 		}
 		int size = Math.min(11, h - 4);
 		int ink = active ? Ice.TEXT : Draw.mix(0xFFA9BCD0, Ice.TEXT, hover);
@@ -261,7 +260,7 @@ final class MenuFrame {
 
 	/** The account card: the player's face, name and "Accounts". */
 	private static void accountCard(Gfx g, int x, int y, int w, int h, String player, String accounts, boolean active, float hover) {
-		Ice.box(g, x, y, x + w, y + h, 5, Draw.mix(0xF0111B28, 0xF4182638, hover), active ? Ice.CYAN : Draw.mix(Ice.EDGE, 0xA0A8D8F8, hover));
+		Ice.box(g, x, y, x + w, y + h, 5, Draw.mix(0xF0111B28, 0xF4182638, hover), active ? Ice.CYAN : Draw.mix(Ice.edge(), 0xA0A8D8F8, hover));
 		int size = h >= 30 ? 20 : 12;
 		int hx = x + 6, hy = y + (h - size) / 2;
 		face(g, player, hx, hy, size);
@@ -318,18 +317,12 @@ final class MenuFrame {
 
 	/** The frosted window: navy glass, a deeper sidebar, an ice rim and the brand. */
 	private void drawFrosted(Gfx g) {
-		Draw.smooth(g, x, y, right, bottom, 6, Ice.PANEL);
-		if (sidebar) {
-			Draw.smooth(g, x, y, divider, bottom, 6, Ice.SIDEBAR);
-			// Square on the right, where the content pane starts.
-			g.fill(divider - 6, y, divider, bottom, Ice.SIDEBAR);
-		}
-		Frost.rim(g, x, y, right, bottom, Math.min(34, Math.min(right - x, bottom - y) / 3), 6, 0xF2FFFFFF);
-		Draw.smoothOutline(g, x, y, right, bottom, 6, Ice.HAIRLINE);
+		Ice.window(g, x, y, right, bottom, divider, sidebar);
 		if (!sidebar) return;
-		g.fill(divider, top, divider + 1, bottom - 8, Ice.DIVIDER);
+		int line = Ice.divider();
+		g.fill(divider, top, divider + 1, bottom - 8, line);
 		int split = pagesTop() - SPLIT / 2 - 1;
-		g.fill(x + 10, split, divider - 10, split + 1, Ice.DIVIDER);
+		g.fill(x + 10, split, divider - 10, split + 1, line);
 		BrandMark.draw(g, x + 10, top + 2, 15);
 		int room = divider - x - 34;
 		g.text(Ice.bold(g, "ARCTIC CLIENT", room), x + 30, top + 2, Ice.TEXT, false); // i18n-ignore: brand

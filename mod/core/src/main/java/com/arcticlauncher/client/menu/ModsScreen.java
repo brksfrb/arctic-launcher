@@ -123,7 +123,7 @@ final class ModsScreen extends Page {
 			add(new Widget() {
 				@Override
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
-					Ice.pill(g, x, y, x + w, y + h, Draw.mix(0xC0142030, 0xE01C2C40, hover), Draw.mix(Ice.EDGE, Ice.CYAN, hover * 0.8f));
+					Ice.tag(g, x, y, x + w, y + h, Draw.mix(0xC0142030, 0xE01C2C40, hover), Draw.mix(Ice.edge(), Ice.CYAN, hover * 0.8f));
 					String text = Draw.fit(g, label, w - 26);
 					int tw = g.textWidth(text);
 					int ix = x + (w - tw - 14) / 2;
@@ -257,8 +257,8 @@ final class ModsScreen extends Page {
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 					boolean active = mod.id.equals(selectedId);
 					if (s == Style.D4) {
-						Ice.pill(g, x, y, x + w, y + h, Draw.mix(Ice.CHIP, 0xF41D2C3F, hover),
-								active ? Draw.alpha(Ice.CYAN, 0.85f) : Draw.mix(Ice.EDGE, 0xA0A8D8F8, hover));
+						Ice.tag(g, x, y, x + w, y + h, Draw.mix(Ice.CHIP, 0xF41D2C3F, hover),
+								active ? Draw.alpha(Ice.CYAN, 0.85f) : Draw.mix(Ice.edge(), 0xA0A8D8F8, hover));
 						g.textureTinted(mod.iconKey(), x + 6, y + 3, 10, 10, 0, 0, 32, 32, 32, 32, active ? 0xFF9ADCFF : 0xFFCFE2F3);
 						g.text(Draw.fit(g, mod.name, w - 23), x + 19, y + 4, Ice.TEXT, false);
 						return;
@@ -360,7 +360,7 @@ final class ModsScreen extends Page {
 			String title = "§l" + Lang.t("mods.mods").toUpperCase(java.util.Locale.ROOT);
 			g.text(title, frame.content + 2, frame.top + 5, Ice.TEXT, false);
 			Ice.glow(g, frame.content + 2 + g.textWidth(title) + 6, frame.top + 8, Ice.CYAN);
-			g.fill(frame.content, frame.top + HEADER + 6, frame.end(), frame.top + HEADER + 7, Ice.DIVIDER);
+			g.fill(frame.content, frame.top + HEADER + 6, frame.end(), frame.top + HEADER + 7, Ice.divider());
 		} else {
 			g.text(Lang.t("mods.mods"), frame.content, frame.top + 3, s.text, false);
 			g.fill(frame.content, frame.top + 20, frame.end(), frame.top + 21, s.border);

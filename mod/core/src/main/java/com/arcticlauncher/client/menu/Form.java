@@ -291,7 +291,7 @@ final class Form {
 			value.text(String.format(java.util.Locale.ROOT, format, get.getAsDouble()));
 			ArcticClient.saveConfig();
 		}), right - STEP_BTN * 2 - STEP_VALUE_W, by, STEP_BTN, STEP_BTN);
-		put(value, right - STEP_BTN - STEP_VALUE_W + 8, top, STEP_VALUE_W - 8, ROW);
+		put(value, right - STEP_BTN - STEP_VALUE_W + 4, top, STEP_VALUE_W - 5, ROW);
 		put(new com.arcticlauncher.client.ui.Button("+", () -> {
 			set.accept(Math.min(max, Math.round((get.getAsDouble() + step) / step) * step));
 			value.text(String.format(java.util.Locale.ROOT, format, get.getAsDouble()));

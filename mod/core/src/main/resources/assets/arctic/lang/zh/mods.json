@@ -230,6 +230,8 @@
   "mods.f3_group.targeted_block": "指向的方块",
   "mods.f3_group.version": "版本",
   "mods.fancy": "华丽",
+  "mods.frosted_gui": "冰霜界面",
+  "mods.frosted_gui_hint": "在 Arctic 菜单的窗口、卡片和弹窗上显示冰晶",
   "mods.faster_the_game_stops_working_out_light": "更快：游戏不再计算光照。关闭后需重新进入世界",
   "mods.feel": "手感",
   "mods.find_me_in_tab": "在 Tab 中找到我",

@@ -198,7 +198,7 @@ final class TabPage extends Page {
 		String status = tab.status();
 		String hint = status != null ? status : tab.hint();
 		g.text(Draw.fit(g, hint, room), tx, frame.top + 12, status != null ? s.accent : s.muted, false);
-		g.fill(frame.content, frame.top + 22, frame.end(), frame.top + 23, frosted ? com.arcticlauncher.client.style.Ice.DIVIDER : s.border);
+		g.fill(frame.content, frame.top + 22, frame.end(), frame.top + 23, frosted ? com.arcticlauncher.client.style.Ice.divider() : s.border);
 		tab.draw(g, s, mx, my);
 	}
 
