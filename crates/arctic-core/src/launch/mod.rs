@@ -5,6 +5,7 @@
 //! background threads.
 
 pub mod args;
+pub mod display_probe;
 pub mod exit_diagnostics;
 pub(crate) mod fabric_refresh;
 pub mod files;

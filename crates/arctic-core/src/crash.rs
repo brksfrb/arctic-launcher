@@ -2632,6 +2632,9 @@ fn diagnose_rules(
     if let Some(runtime) = runtime_diagnosis(text) {
         return Some(runtime);
     }
+    if let Some(modes) = lwjgl_no_display_modes_diagnosis(text) {
+        return Some(modes);
+    }
     if let Some(native) = native_diagnosis(text) {
         return Some(native);
     }
@@ -3045,6 +3048,37 @@ fn sodium_options_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
 }
 
 const SODIUM_DRIVER_TITLE: &str = "Sodium refused to start on this graphics driver";
+
+/// LWJGL 2 (Minecraft 1.12.2 and older) on Linux builds its display mode list from xrandr; with none
+/// it throws "No modes available" from `LinuxDisplay.init` and the game exits with code 255.
+fn lwjgl_no_display_modes_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    let matched = text.lines().find(|l| {
+        l.contains("org.lwjgl.LWJGLException: No modes available")
+            || (l.contains("LWJGLException") && l.contains("No modes available"))
+    })?;
+    let mut detail = String::from(
+        "Minecraft could not get any display modes from the display server (xrandr), so it could not open its window. ",
+    );
+    let probe = text
+        .lines()
+        .rev()
+        .find_map(|l| l.split_once(crate::launch::display_probe::LOG_PREFIX))
+        .map(|(_, rest)| rest.trim());
+    if let Some(probe) = probe {
+        detail.push_str(&format!(
+            "Arctic's check before the game started found: {probe}. "
+        ));
+    }
+    detail.push_str("This usually means xrandr does not work in this setup, which is most common with the Flatpak version or on Wayland (XWayland). Check that `xrandr -q` lists your screen (in Flatpak: `flatpak run --command=xrandr com.arcticlauncher.ArcticLauncher -q`), try an X11 session instead of Wayland, and make sure the Flatpak keeps its X11 permission (`--socket=x11`, not `--nosocket=x11`). Versions 1.13 and newer don't use xrandr.");
+    Some((
+        Diagnosis::new(
+            "Minecraft could not get display modes from the display server",
+            detail,
+            Vec::new(),
+        ),
+        head_of(matched.trim(), 2048).to_owned(),
+    ))
+}
 
 fn sodium_driver_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     fn sodium_call(frame: &str) -> Option<&str> {
@@ -3818,9 +3852,10 @@ fn graphics_driver_hang_detail(text: &str) -> String {
     if !names.is_empty() {
         detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
     }
-    let cutoff = Utc::now()
+    let adapters = display_adapters(text);
+    let cutoff = chrono::Utc::now()
         .date_naive()
-        .checked_sub_months(Months::new(OLD_DRIVER_MONTHS));
+        .checked_sub_months(chrono::Months::new(OLD_DRIVER_MONTHS));
     // Only real adapters count; a driver with no known date might be old, so advise the update.
     let real: Vec<&DisplayAdapter> = adapters
         .iter()
@@ -9799,6 +9834,31 @@ Fix: add [], remove [], replace [[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 (
     fn java_version() {
         let log = "java.lang.UnsupportedClassVersionError: x has been compiled by a more recent version of the Java Runtime (class file version 65.0), this version of the Java Runtime only recognizes class file versions up to 61.0";
         assert_eq!(title(log), "This needs Java 21");
+    }
+
+    #[test]
+    fn crash_1115_explains_lwjgl2_no_display_modes() {
+        let trace = "[stderr] Exception in thread \"main\" java.lang.ExceptionInInitializerError\n[stderr] Caused by: org.lwjgl.LWJGLException: No modes available\n[stderr] \tat org.lwjgl.opengl.LinuxDisplay.init(LinuxDisplay.java:740)\n[stderr] \tat org.lwjgl.opengl.Display.<clinit>(Display.java:138)";
+        let d = diagnose(trace).unwrap();
+        assert_eq!(
+            d.title,
+            "Minecraft could not get display modes from the display server"
+        );
+        assert!(d.detail.contains("xrandr") && d.detail.contains("Flatpak"));
+        assert!(!d.detail.contains("found:"));
+
+        let probe = "[Arctic] Linux display probe: session=wayland; DISPLAY=:0; WAYLAND_DISPLAY=wayland-0; xrandr -q: exit 1, output: Can't open display";
+        let with_probe = format!("{probe}\n{trace}");
+        let d = diagnose(&with_probe).unwrap();
+        assert!(d.detail.contains(
+            "found: session=wayland; DISPLAY=:0; WAYLAND_DISPLAY=wayland-0; xrandr -q: exit 1, output: Can't open display."
+        ));
+
+        // The exit-code path (code 255) must not fall back to the generic message.
+        let mods = tempfile::tempdir().unwrap();
+        let log = format!("{with_probe}\nGame exited with code 255");
+        let d = crate::crash_conflicts::diagnose_exit_in(&log, 255, mods.path()).unwrap();
+        assert!(d.title.contains("display modes"), "{}", d.title);
     }
 
     #[test]

@@ -136,6 +136,11 @@ pub(super) fn spawn_with_session(
         cmd.spawn()
     };
     writeln!(log.lock().unwrap(), "{versions}").ok();
+    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis.
+    if let Some(probe) = super::display_probe::line_for(&plan.args) {
+        log::info!("{probe}");
+        writeln!(log.lock().unwrap(), "{probe}").ok();
+    }
     let started = std::time::Instant::now();
     let launched_at = std::time::SystemTime::now();
     let mut child = match start(&exe) {
@@ -570,6 +575,11 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
         writeln!(log, "{}{id} {at}", runtime_repair::DETACHED).at(&plan.log_file)?;
     }
     writeln!(log, "{versions}").at(&plan.log_file)?;
+    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis.
+    if let Some(probe) = super::display_probe::line_for(&plan.args) {
+        log::info!("{probe}");
+        writeln!(log, "{probe}").at(&plan.log_file)?;
+    }
     let log_err = log.try_clone().at(&plan.log_file)?;
     let launch_id = super::instance_probe::new_launch_id();
     let (args, argfile) = command_args(plan, &launch_id)?;
