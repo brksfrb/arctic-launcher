@@ -24,6 +24,16 @@ publishing; the downloads are attached to the run (test builds, like a Mac app f
 Tags containing a `-` (e.g. `v0.3.0-beta.1`) are published as **pre-releases**, which only the
 **Beta** update channel sees.
 
+## Windows signing
+
+- **Stable tags** (no `-`): the release is a **draft** with unsigned Windows files. Sign and
+  publish it from the maintainer's PC with `packaging/windows/sign-release.ps1` (Certum).
+- **Pre-release tags** (a `-`): the `sign-windows` job signs both Windows `.exe` files with
+  Azure Artifact Signing (publisher Flash Hosting LLC, OIDC through the `release` environment,
+  no stored secret) and checks them with `signtool verify /pa /tw`. `publish` then makes a
+  **published** pre-release whose `SHA256SUMS.txt` lists the signed files
+  (`SHA256SUMS-unsigned.txt` keeps the CI build's hashes). If signing fails, nothing is published.
+
 ## Optional vs required updates
 
 Updates are **optional** by default: users see a dismissible banner (or, with automatic
@@ -71,4 +81,5 @@ updating" turns it off; the popup has "Don't show this again"). Write the notes 
 | `ARCTIC_MSA_CLIENT_ID` | Arctic's own Azure client ID, baked into release builds (sign-in works once Mojang approves it) |
 | `FLATPAK_GPG_PRIVATE_KEY` | Signs Flatpak app commits and the update repository; the public key is committed under `packaging/flatpak` |
 
-TODO: Authenticode code signing (keep the certificate in CI secrets; never commit `.pfx`).
+Pre-release Windows signing uses no secret: Azure login is OIDC (client, tenant and subscription IDs are
+configuration in `release.yml`). Never commit `.pfx` files.
