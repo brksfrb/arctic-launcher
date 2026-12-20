@@ -219,12 +219,102 @@ jobs:
           name: macos
           path: mac-dist/*
 
-  # Windows and Linux go out as soon as they're built (a draft, signed and published from the
-  # maintainer's PC); the Mac app is added when it's ready (mac-assets). Until then the Mac
-  # launcher sees no download for itself and doesn't offer the update.
-  publish:
-    if: startsWith(github.ref, 'refs/tags/')
+  # Pre-release tags (a "-" in the tag, the same rule publish uses for --prerelease) sign the Windows
+  # files here with Azure Artifact Signing, so a beta needs no manual step. Stable tags skip this job and
+  # keep the draft + Certum flow (packaging/windows/sign-release.ps1). OIDC only: no stored secret.
+  sign-windows:
+    if: startsWith(github.ref, 'refs/tags/') && contains(github.ref_name, '-')
     needs: [build]
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # Public configuration, not secrets.
+      EXPECTED_PUBLISHER: Flash Hosting LLC
+    steps:
+      # The build job's own artifact, downloaded directly: these are the bytes it attested.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows
+          path: unsigned
+
+      - name: List the files to sign
+        shell: pwsh
+        run: |
+          $exes = Get-ChildItem unsigned -File -Recurse | Where-Object { $_.Extension -in '.exe', '.msi' }
+          foreach ($need in 'arctic-launcher-windows-x64.exe', 'arctic-windows-x64.exe') {
+            if ($need -notin $exes.Name) { throw "$need is missing from the build job's windows artifact" }
+          }
+          # Sign a copy; unsigned/ stays as the build wrote it for the comparison below.
+          New-Item -ItemType Directory signed | Out-Null
+          foreach ($f in $exes) {
+            if (Test-Path (Join-Path signed $f.Name)) { throw "duplicate file name $($f.Name)" }
+            Copy-Item $f.FullName signed
+          }
+          Get-ChildItem signed | ForEach-Object { "$($_.Name) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())" }
+
+      - name: Azure login (OIDC)
+        uses: Azure/login@053f7285eb20bf5469ef084617b0b24d3cec53fc # v3.1.0
+        with:
+          client-id: 1f382d80-5809-4a9e-8819-b1a7e5fe89d6
+          tenant-id: f677ea6f-4811-4233-892c-8b474824de2f
+          subscription-id: a445a174-96c5-4896-b17c-d91e43d5d90f
+
+      - name: Sign with Azure Artifact Signing
+        uses: Azure/artifact-signing-action@208f8af4bf26cf2af8597424e3cb5582801523ba # v2.0.0
+        with:
+          endpoint: https://eus.codesigning.azure.net/
+          signing-account-name: flashhosting-signing
+          certificate-profile-name: flashhosting-public
+          files-folder: ${{ github.workspace }}\signed
+          files-folder-filter: exe,msi
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # Nothing is uploaded until every file verifies and was signed by the expected publisher.
+      - name: Verify the signatures
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found on the runner' }
+          $files = Get-ChildItem signed -File
+          if ($files.Count -eq 0) { throw 'nothing to verify' }
+          foreach ($f in $files) {
+            $before = (Get-FileHash (Join-Path unsigned $f.Name) -Algorithm SHA256).Hash
+            if ($before -eq (Get-FileHash $f.FullName -Algorithm SHA256).Hash) { throw "$($f.Name) was not changed by signing" }
+            & $signtool.FullName verify /pa /tw /v $f.FullName
+            if ($LASTEXITCODE -ne 0) { throw "signtool verify failed for $($f.Name)" }
+            $sig = Get-AuthenticodeSignature $f.FullName
+            if ($sig.Status -ne 'Valid') { throw "$($f.Name): signature status $($sig.Status)" }
+            if ($null -eq $sig.TimeStamperCertificate) { throw "$($f.Name): no timestamp" }
+            $subject = $sig.SignerCertificate.Subject
+            if ($subject -notmatch "(^|, )(CN|O)=$([regex]::Escape($env:EXPECTED_PUBLISHER))(,|$)") {
+              throw "$($f.Name): signed by '$subject', expected $env:EXPECTED_PUBLISHER"
+            }
+            "$($f.Name): ok, $subject"
+          }
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: windows-signed
+          path: signed/*
+          if-no-files-found: error
+
+  # Windows and Linux go out as soon as they're built; the Mac app is added when it's ready
+  # (mac-assets). Until then the Mac launcher sees no download for itself and doesn't offer the update.
+  # Stable tags: a DRAFT with unsigned Windows files, signed and published from the maintainer's PC.
+  # Pre-release tags: the Windows files come from sign-windows and the release is published
+  # right away; if signing failed this job doesn't run, so nothing unsigned goes out.
+  publish:
+    if: >-
+      ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.build.result == 'success'
+      && (!contains(github.ref_name, '-') || needs.sign-windows.result == 'success') }}
+    needs: [build, sign-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -237,14 +327,35 @@ jobs:
           pattern: "{windows,linux}"
           path: dist
           merge-multiple: true
-      - name: Create GitHub release draft
+      - name: Download the signed Windows files (pre-release)
+        if: contains(github.ref_name, '-')
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: windows-signed
+          path: signed
+      - name: Create GitHub release
         run: |
           chmod +x dist/*linux*
           # Checksums, so a download can be checked: a file next to the
           # downloads and a table at the top of the notes.
+          # SHA256SUMS-unsigned.txt always lists what CI built (the unsigned Windows files).
+          (cd dist && sha256sum -- *) > "$RUNNER_TEMP/unsigned.sums"
+          draft="--draft"
+          case "$GITHUB_REF_NAME" in
+            *-*)
+              # Pre-release: swap in the files sign-windows signed and checksum them afterwards.
+              # Same names as the unsigned ones, none added or missing, all really changed.
+              [ "$(cd signed && ls | LC_ALL=C sort)" = "$(cd dist && ls | grep -E '\.(exe|msi)$' | LC_ALL=C sort)" ] \
+                || { echo "signed files do not match the build's .exe files"; exit 1; }
+              for f in signed/*; do
+                ! cmp -s "$f" "dist/$(basename "$f")" || { echo "$f is not signed"; exit 1; }
+                cp "$f" "dist/$(basename "$f")"
+              done
+              draft="" ;;
+          esac
           (cd dist && sha256sum -- *) > SHA256SUMS.txt
           mv SHA256SUMS.txt dist/
-          cp dist/SHA256SUMS.txt dist/SHA256SUMS-unsigned.txt
+          mv "$RUNNER_TEMP/unsigned.sums" dist/SHA256SUMS-unsigned.txt
           {
             # What's new, written by hand (docs/release-notes/<tag>.md), above the checksums.
             if [ -f "docs/release-notes/$GITHUB_REF_NAME.md" ]; then
@@ -261,18 +372,20 @@ jobs:
           } > notes.md
           prerelease=""
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
-          # A draft: the Windows files are signed on the maintainer's PC (Certum's cloud certificate),
-          # which then publishes it: packaging/windows/sign-release.ps1.
+          # Stable: a draft; the Windows files are signed on the maintainer's PC (Certum's cloud
+          # certificate), which then publishes it: packaging/windows/sign-release.ps1.
+          # Pre-release: already signed above, published directly.
           # No --generate-notes: that appends GitHub's "What's Changed" PR list,
           # which we don't want in the notes or the Discord / website changelog.
-          gh release create "$GITHUB_REF_NAME" dist/* --title "Arctic Launcher $GITHUB_REF_NAME" --notes-file notes.md --draft $prerelease
-      - name: Verify draft checksums
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Arctic Launcher $GITHUB_REF_NAME" --notes-file notes.md $draft $prerelease
+      - name: Verify release checksums
         # Report only: a failure here must not stop mac-assets from adding the Mac app.
         continue-on-error: true
         run: bash .github/scripts/verify-release-checksums.sh "$GITHUB_REF_NAME"
 
-  # The Mac app, into the release made above (draft or already published): its checksums join
-  # the file and the notes' table.
+  # The Mac app, into the release made above (a stable draft, or an already published pre-release):
+  # its checksums join the file and the notes' table. Only Mac entries are replaced, so the signed
+  # Windows entries (pre-release) or the unsigned ones (stable, until sign-release.ps1) stay as they are.
   mac-assets:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [macos, publish]
@@ -314,5 +427,5 @@ jobs:
           python3 -c 'import re; b = open("body.md").read(); t = open("table.md").read(); open("notes.md", "w").write(re.sub(r"### SHA-256.*?(?=Check a download)", lambda _: t, b, count=1, flags=re.S))'
           gh release edit "$GITHUB_REF_NAME" --notes-file notes.md
       - name: Verify release checksums
-        # SHA256SUMS.txt is final after both this job and manual Windows signing finish.
+        # Pre-release: final now. Stable: SHA256SUMS.txt is final after both this job and manual Windows signing finish.
         run: bash .github/scripts/verify-release-checksums.sh "$GITHUB_REF_NAME" --with-macos
