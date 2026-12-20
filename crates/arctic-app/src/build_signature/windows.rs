@@ -10,8 +10,7 @@ use arctic_core::storage::DataDirs;
 use eframe::egui;
 use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, TRUST_E_NOSIGNATURE};
 use windows_sys::Win32::Security::Cryptography::{
-    CERT_SHA256_HASH_PROP_ID, CRYPT_INTEGER_BLOB, CertCompareCertificateName,
-    CertGetCertificateContextProperty, X509_ASN_ENCODING,
+    CERT_SHA256_HASH_PROP_ID, CertGetCertificateContextProperty,
 };
 use windows_sys::Win32::Security::WinTrust::{
     WINTRUST_ACTION_GENERIC_VERIFY_V2, WINTRUST_DATA, WINTRUST_DATA_0, WINTRUST_FILE_INFO,
@@ -20,23 +19,8 @@ use windows_sys::Win32::Security::WinTrust::{
     WinVerifyTrust,
 };
 
+use super::publisher::is_trusted_publisher;
 use super::{Banner, Verification, banner};
-
-// DER-encoded subject from the v0.6.6 signer. See CERTUM.md for renewal instructions.
-const PUBLISHER_SUBJECT: &[u8] = &[
-    0x30, 0x6b, 0x31, 0x0b, 0x30, 0x09, 0x06, 0x03, 0x55, 0x04, 0x06, 0x13, 0x02, 0x54, 0x52, 0x31,
-    0x0f, 0x30, 0x0d, 0x06, 0x03, 0x55, 0x04, 0x07, 0x0c, 0x06, 0x53, 0x61, 0x6d, 0x73, 0x75, 0x6e,
-    0x31, 0x1e, 0x30, 0x1c, 0x06, 0x03, 0x55, 0x04, 0x0a, 0x0c, 0x15, 0x4f, 0x70, 0x65, 0x6e, 0x20,
-    0x53, 0x6f, 0x75, 0x72, 0x63, 0x65, 0x20, 0x44, 0x65, 0x76, 0x65, 0x6c, 0x6f, 0x70, 0x65, 0x72,
-    0x31, 0x2b, 0x30, 0x29, 0x06, 0x03, 0x55, 0x04, 0x03, 0x0c, 0x22, 0x4f, 0x70, 0x65, 0x6e, 0x20,
-    0x53, 0x6f, 0x75, 0x72, 0x63, 0x65, 0x20, 0x44, 0x65, 0x76, 0x65, 0x6c, 0x6f, 0x70, 0x65, 0x72,
-    0x20, 0x4c, 0x65, 0x79, 0x6c, 0x61, 0x20, 0x42, 0x61, 0x72, 0x6c, 0x61, 0x6b,
-];
-// SHA-256 fingerprint of the Certum Code Signing 2021 CA certificate.
-const ISSUER_SHA256: [u8; 32] = [
-    0x5a, 0xc8, 0x2c, 0xbe, 0x9f, 0x28, 0x35, 0x1e, 0x85, 0xd5, 0x26, 0x22, 0x93, 0xbc, 0xfc, 0x8b,
-    0xac, 0xab, 0xea, 0xd1, 0x29, 0x4f, 0x24, 0x8c, 0x1d, 0xf1, 0x7f, 0x81, 0xce, 0x5a, 0xc3, 0xce,
-];
 
 pub(crate) struct BuildSignature {
     pending: Option<Receiver<(Verification, bool)>>,
@@ -163,7 +147,8 @@ fn verify_exe(exe: &Path) -> io::Result<Verification> {
 // Only called while the successfully verified WinVerifyTrust state is still open.
 unsafe fn matches_publisher(state: HANDLE) -> bool {
     // The provider owns all returned pointers. Inspect only the primary signer's
-    // verified chain, where index 0 is the leaf and index 1 is its immediate issuer.
+    // verified chain, where index 0 is the leaf, then its issuers up to the root
+    // (when the provider includes it). The rules live in `publisher`.
     unsafe {
         let provider = WTHelperProvDataFromStateData(state);
         if provider.is_null() {
@@ -176,34 +161,40 @@ unsafe fn matches_publisher(state: HANDLE) -> bool {
         if signer_info.csCertChain < 2 {
             return false;
         }
-        let leaf = WTHelperGetProvCertFromChain(signer, 0);
-        let issuer = WTHelperGetProvCertFromChain(signer, 1);
-        let (Some(leaf), Some(issuer)) = (leaf.as_ref(), issuer.as_ref()) else {
-            return false;
-        };
-        let Some(leaf_info) = leaf.pCert.as_ref().and_then(|cert| cert.pCertInfo.as_ref()) else {
-            return false;
-        };
-        let subject = CRYPT_INTEGER_BLOB {
-            cbData: PUBLISHER_SUBJECT.len() as u32,
-            pbData: PUBLISHER_SUBJECT.as_ptr().cast_mut(),
-        };
-        if CertCompareCertificateName(X509_ASN_ENCODING, &leaf_info.Subject, &subject) == 0
-            || issuer.pCert.is_null()
-        {
-            return false;
+        let mut fingerprints = Vec::new();
+        let mut leaf_subject: &[u8] = &[];
+        for index in 0..signer_info.csCertChain {
+            let Some(entry) = WTHelperGetProvCertFromChain(signer, index).as_ref() else {
+                return false;
+            };
+            let Some(cert) = entry.pCert.as_ref() else {
+                return false;
+            };
+            if index == 0 {
+                let Some(info) = cert.pCertInfo.as_ref() else {
+                    return false;
+                };
+                if info.Subject.pbData.is_null() {
+                    return false;
+                }
+                leaf_subject =
+                    std::slice::from_raw_parts(info.Subject.pbData, info.Subject.cbData as usize);
+            }
+            let mut fingerprint = [0u8; 32];
+            let mut size = fingerprint.len() as u32;
+            if CertGetCertificateContextProperty(
+                entry.pCert,
+                CERT_SHA256_HASH_PROP_ID,
+                fingerprint.as_mut_ptr().cast(),
+                &mut size,
+            ) == 0
+                || size as usize != fingerprint.len()
+            {
+                return false;
+            }
+            fingerprints.push(fingerprint);
         }
-
-        let mut fingerprint = [0u8; 32];
-        let mut size = fingerprint.len() as u32;
-        CertGetCertificateContextProperty(
-            issuer.pCert,
-            CERT_SHA256_HASH_PROP_ID,
-            fingerprint.as_mut_ptr().cast(),
-            &mut size,
-        ) != 0
-            && size as usize == fingerprint.len()
-            && fingerprint == ISSUER_SHA256
+        is_trusted_publisher(leaf_subject, &fingerprints)
     }
 }
 

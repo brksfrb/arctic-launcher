@@ -293,8 +293,11 @@ jobs:
             if ($sig.Status -ne 'Valid') { throw "$($f.Name): signature status $($sig.Status)" }
             if ($null -eq $sig.TimeStamperCertificate) { throw "$($f.Name): no timestamp" }
             $subject = $sig.SignerCertificate.Subject
-            if ($subject -notmatch "(^|, )(CN|O)=$([regex]::Escape($env:EXPECTED_PUBLISHER))(,|$)") {
-              throw "$($f.Name): signed by '$subject', expected $env:EXPECTED_PUBLISHER"
+            # Same rule as the launcher (build_signature/publisher.rs): O and CN both exact.
+            foreach ($attr in 'O', 'CN') {
+              if ($subject -notmatch "(^|, )$attr=$([regex]::Escape($env:EXPECTED_PUBLISHER))(,|$)") {
+                throw "$($f.Name): signed by '$subject', expected $attr=$env:EXPECTED_PUBLISHER"
+              }
             }
             $issuer = $sig.SignerCertificate.Issuer
             if ($issuer -notmatch 'Microsoft') { throw "$($f.Name): issued by '$issuer', expected a Microsoft Artifact Signing CA" }

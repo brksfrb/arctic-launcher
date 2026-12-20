@@ -28,3 +28,32 @@ DER subject from the leaf PEM, use Python's
 Use `openssl x509 -in issuer.pem -noout -sha256 -fingerprint` to get the issuer pin.
 Launch the newly signed build on Windows and check that About and the main window
 show no warning.
+
+## Azure Artifact Signing trusted publisher
+
+Pre-release Windows builds are signed with Azure Artifact Signing (profile
+`flashhosting-public`). The launcher (`build_signature/publisher.rs`) accepts them
+in addition to the Certum rule above, which is unchanged. Azure leaf certificates
+are reissued daily and valid for 72 hours, and the issuing CA rotates, so neither
+is pinned. A build is official when WinVerifyTrust succeeds and:
+
+- the leaf subject has exactly one `O` and exactly one `CN`, each exactly
+  `Flash Hosting LLC` (decoded value, case-sensitive, no substring match); and
+- the verified chain contains, above the leaf, the SHA-256 of either
+  `Microsoft Identity Verification Root Certificate Authority 2020`
+  (`5367F20C7ADE0E2BCA790915056D086B720C33C1FA2A2661ACF787E3292E1270`) or
+  `Microsoft ID Verified Code Signing PCA 2021`
+  (`3D29798CC5D3F0644A7E0DC9CB1CADE523EA5EC83B335109B605BFEAA7D5F5C1`). The PCA is
+  accepted too in case the provider's chain omits the self-signed root.
+
+Any other Authenticode signature, `Flash Hosting LLC` from another CA, or another
+Artifact Signing customer shows the red untrusted banner.
+
+The full subject DN (C/ST/L, serialNumber) and the profile EKU
+(`1.3.6.1.4.1.311.97.*`) were not available when this was written, so they are not
+pinned. On the first Azure-signed beta, run `signtool verify /pa /v` and
+`Get-AuthenticodeSignature` on Windows, record the leaf subject, the whole chain
+(confirm the root is present) and the EKU list, and confirm About shows no
+warning. If wanted, tighten the rule to the full subject and the profile EKU.
+If Microsoft moves to a newer PCA or root, add its fingerprint next to the
+existing ones.
