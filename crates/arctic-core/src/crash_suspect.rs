@@ -1364,6 +1364,29 @@ Details:\n\
     }
 
     #[test]
+    fn corrupt_sodium_options_beats_generic_sodium_crash() {
+        let dir = pack();
+        let log = include_str!("../tests/fixtures/crash-1095-sodium-options-corrupt.log");
+        let d = diagnose_exit_in(log, 1, dir.path()).unwrap();
+        assert_eq!(d.title, "Sodium's settings file is corrupted");
+        assert!(d.detail.contains("config/sodium-options.json"));
+        // Without the parse failure the new rule stays silent.
+        let without = log
+            .replace("JsonSyntaxException", "Other")
+            .replace("MalformedJsonException", "Other");
+        assert_ne!(
+            diagnose_exit_in(&without, 1, dir.path()).map(|d| d.title),
+            Some("Sodium's settings file is corrupted".to_owned())
+        );
+        // A JSON error from elsewhere in the log doesn't count either.
+        let unrelated = log.replace("SodiumOptions.loadFromDisk", "Other.load");
+        assert_ne!(
+            diagnose_exit_in(&unrelated, 1, dir.path()).map(|d| d.title),
+            Some("Sodium's settings file is corrupted".to_owned())
+        );
+    }
+
+    #[test]
     fn mixin_handler_frame_names_the_mixin_owner() {
         let dir = pack();
         let text = "Exception in thread \"Render thread\" java.lang.NullPointerException: Cannot invoke \"Object.hashCode()\"\n\

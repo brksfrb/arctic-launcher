@@ -1,0 +1,17 @@
+──── Launching Fabric 26.3 (26.3) as Guest ────
+[Arctic diagnostics] launch id=18f-2b-0; game=26.3; loader=Fabric
+[Arctic diagnostics] runtime: agent=true; executable=branded Arctic Client; high_performance_gpu=true; display adapters=1 [AMD Radeon(TM) Vega 8 Graphics (driver 27.20.21001.8003, 3-14-2023)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] exit trace installed
+[11:02:41] [main/INFO]: Loading Minecraft 26.3 with Fabric Loader 0.18.1
+[11:02:43] [main/INFO]: Detected unexpected shutdown during last game startup
+[11:02:44] [main/INFO]: Setting user: Player123
+[11:02:45] [Render thread/INFO]: Backend library: LWJGL version 3.4.0
+[11:02:45] [Render thread/INFO]: Created window using SDL video driver
+[11:02:45] [Worker-Main-1/ERROR] (Minecraft) Failed to fetch user properties
+com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401
+	at com.mojang.authlib.yggdrasil.YggdrasilUserApiService.fetchProperties(YggdrasilUserApiService.java:73)
+	at com.mojang.authlib.yggdrasil.YggdrasilUserApiService.<init>(YggdrasilUserApiService.java:55)
+Caused by: com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401 (https://api.minecraftservices.com/player/attributes)
+	at com.mojang.authlib.minecraft.client.MinecraftClient.readInputStream(MinecraftClient.java:90)
+	... 7 more
+[Arctic diagnostics] process ended after 4120 ms; exit code -1 (0xFFFFFFFF; no known NTSTATUS name); pid=7308 launch=18f-2b-0; shutdown hook: did not run (the process did not go through a normal Java shutdown: native exit or an external kill); window opened

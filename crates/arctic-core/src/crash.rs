@@ -39,6 +39,13 @@ pub struct Diagnosis {
     pub fix: Option<Fix>,
 }
 
+/// Whether this diagnosis is the "earlier mixin injection failure" one, recognised by its marker
+/// sentence rather than its title.
+fn is_earlier_mixin(d: &Diagnosis) -> bool {
+    d.detail
+        .contains(crate::crash_conflicts::EARLIER_MIXIN_MARKER)
+}
+
 pub const IRIS_SHADER_LOADING_TITLE: &str =
     "The game was closed while Iris was loading a shader pack";
 pub const IRIS_SHADER_LOADING_DETAIL: &str = "Shader packs can take a while to load, especially on slower graphics cards. Give Iris time to finish or try a lighter shader pack.";
@@ -2211,12 +2218,16 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     }
     static EXIT: OnceLock<Regex> = OnceLock::new();
     let re = EXIT.get_or_init(|| Regex::new(r"(?i)exit code -?\d+ \(0x([0-9a-f]{8})").unwrap());
-    let matched = re.captures_iter(text).find(|c| {
-        u32::from_str_radix(&c[1], 16).is_ok_and(|n| crate::native_crash::is_native(n as i32))
-    })?;
     let fault = text
         .lines()
         .find_map(|line| line.strip_prefix("[Arctic diagnostics] native fault: module="));
+    // Exit -1 and other failure statuses are native-looking only when Windows named the
+    // faulting module; a "no matching Application Error" line never changes a diagnosis.
+    let matched = re.captures_iter(text).find(|c| {
+        u32::from_str_radix(&c[1], 16).is_ok_and(|n| {
+            crate::native_crash::is_native(n as i32) || (fault.is_some() && n >= 0x8000_0000)
+        })
+    })?;
     let module = fault.map(|s| s.split(';').next().unwrap_or(s));
     // Windows found the process heap damaged. The module it stopped in only noticed the damage.
     let heap = matched[1].eq_ignore_ascii_case("C0000374");
@@ -2233,11 +2244,7 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         title.push_str(&format!(" — {owner}"));
     }
     let advice = match module.map(str::to_ascii_lowercase) {
-        Some(m)
-            if m.starts_with("nvoglv")
-                || m.starts_with("atio6axx")
-                || (m.starts_with("ig") && m.contains("icd")) =>
-        {
+        Some(m) if gpu_driver_module(&m) => {
             "The faulting module is a graphics driver. Update your graphics driver and try without shaders."
         }
         Some(m) if m == "jvm.dll" => {
@@ -2271,6 +2278,21 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             |f| format!("[Arctic diagnostics] native fault: module={f}"),
         ),
     ))
+}
+
+/// A graphics driver DLL (lowercase file name): AMD, NVIDIA and Intel user-mode drivers.
+fn gpu_driver_module(module: &str) -> bool {
+    [
+        "nvoglv", "nvwgf2", "nvd3dum", "nvldumd", "atio6axx", "atig6pxx", "atioglxx",
+    ]
+    .iter()
+    .any(|p| module.starts_with(p))
+        || [
+            "amdvlk", "amdxc", "amdxx", "atidxx", "aticfx", "amdocl", "igvk", "igdrcl",
+        ]
+        .iter()
+        .any(|p| module.starts_with(p))
+        || (module.starts_with("ig") && (module.contains("icd") || module.contains("umd")))
 }
 
 /// A Minecraft mismatch is the cause even when the same report also lists
@@ -2610,6 +2632,9 @@ fn diagnose_rules(
     if let Some(runtime) = runtime_diagnosis(text) {
         return Some(runtime);
     }
+    if let Some(modes) = lwjgl_no_display_modes_diagnosis(text) {
+        return Some(modes);
+    }
     if let Some(native) = native_diagnosis(text) {
         return Some(native);
     }
@@ -2644,9 +2669,13 @@ fn diagnose_rules(
     if let Some(driver) = sodium_driver_diagnosis(text) {
         return Some(driver);
     }
+    if let Some(corrupt) = sodium_options_diagnosis(text) {
+        return Some(corrupt);
+    }
     if let Some(mixinextras) = fabric_mixinextras_cast(text) {
         return Some(mixinextras);
     }
+    let full_text = text;
     let text = tail_of(text, MAX_TEXT);
 
     if let Some(quilt) = quilt_load_error(text) {
@@ -2678,7 +2707,114 @@ fn diagnose_rules(
         return Some((config, head_of(evidence, 2048).to_owned()));
     }
 
+    // Last: an earlier mixin injection failure behind a follow-on null-level crash. Every more
+    // specific rule above (and the log rules) answers first.
+    // With no crash report (exit -1) the generic log rule would blame the failing mixin's mod
+    // alone, so a level-null NPE logged after the failure (a positive signal) is checked first.
+    let earlier = || crate::crash_conflicts::diagnose_earlier_mixin_failure(text, mods);
+    if crash_exception(text).is_none()
+        && let Some(found) = earlier()
+    {
+        return Some(found);
+    }
+    // The fallback reads the untrimmed log: the window line and the "shutdown hook" verdict sit
+    // far from the end of a long log, and the rule's own line budget bounds what follows them.
     diagnose_log_rules(text, java, mods_dir)
+        .or_else(earlier)
+        .or_else(|| startup_native_exit_diagnosis(full_text))
+}
+
+const STARTUP_NATIVE_TITLE: &str =
+    "The game closed right after its window opened (likely a graphics driver failure)";
+const WINDOW_CREATED: &str = "Created window using SDL video driver";
+const UNEXPECTED_SHUTDOWN: &str = "Detected unexpected shutdown during last game startup";
+
+/// Last resort: the process died natively right after the window was created, with no Java or
+/// Minecraft crash report, no hs_err, and no shutdown hook. Mostly a graphics driver failing in
+/// context creation or its first frames.
+///
+/// Windows only: the #1105 evidence (SDL window, then the process vanishing with -1/NTSTATUS and
+/// no shutdown hook) is a Windows signature. Elsewhere an abrupt exit is far more often an
+/// OOM-killer SIGKILL or `kill -9`, which this rule would misname. Tests count as Windows.
+fn startup_native_exit_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    startup_native_exit_diagnosis_on(text, cfg!(any(windows, test)))
+}
+
+fn startup_native_exit_diagnosis_on(text: &str, windows: bool) -> Option<(Diagnosis, String)> {
+    const GAMEPLAY: [&str; 9] = [
+        " joined the game",
+        "Loading world",
+        "Preparing spawn",
+        "Starting integrated minecraft server",
+        "Saving worlds",
+        "Stopping!",
+        "Connecting to ",
+        "! For help, type",
+        "Reloading ResourceManager",
+    ];
+    // Server-load lines such as "Loaded 1234 recipes"; a bare "Loaded " also starts mod-loader
+    // lines during ordinary startup.
+    let loaded_world_data = |line: &str| {
+        line.starts_with("Loaded ") && (line.contains(" recipes") || line.contains(" advancements"))
+            || line.contains("]: Loaded ")
+                && (line.contains(" recipes") || line.contains(" advancements"))
+    };
+    if !windows
+        || text.contains("---- Minecraft Crash Report ----")
+        || text.contains("---- crash report ----\n")
+        || text.contains("A fatal error has been detected by the Java Runtime Environment")
+        || text.contains(VANILLA_CRASH)
+        || ShutdownHook::from_log(text) != ShutdownHook::DidNotRun
+        || has_exit_caller(text)
+        // Only exit -1 or an NTSTATUS failure (0x80000000+) means a native death. Exit 1, 137
+        // (SIGKILL) and the like are ordinary exits or external kills.
+        || reported_exit_code(text).is_none_or(|code| code != -1 && (code as u32) < 0x8000_0000)
+    {
+        return None;
+    }
+    let after = &text[text.rfind(WINDOW_CREATED)?..];
+    let window = after.lines().next()?;
+    let previous_death = text.contains(UNEXPECTED_SHUTDOWN);
+    let mut rest = 0;
+    for line in after.lines().skip(1) {
+        let line = line.trim();
+        if line.is_empty()
+            || line.starts_with("[Arctic diagnostics]")
+            || line.starts_with("────")
+            || line.contains(UNEXPECTED_SHUTDOWN)
+        {
+            continue;
+        }
+        if GAMEPLAY.iter().any(|m| line.contains(m)) || loaded_world_data(line) {
+            return None;
+        }
+        rest += 1;
+    }
+    // Without a previous failed startup, only a log that ends almost at window creation counts.
+    if rest > if previous_death { 60 } else { 12 } {
+        return None;
+    }
+    let (names, old) = adapter_names(text);
+    let mut detail = String::from(
+        "Minecraft's process ended abruptly about a second after its window opened. There is no Java error, Minecraft crash report or JVM fatal-error log, and Java's shutdown hook did not run, so the game was stopped from native code. At this point it starts using the graphics driver, which makes a failing driver the most likely cause.",
+    );
+    if previous_death {
+        detail.push_str(" The previous start ended the same way.");
+    }
+    if !names.is_empty() {
+        detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
+    }
+    detail.push_str(" Update your graphics driver from your GPU maker's website (not only through Windows Update), then try again.");
+    if old {
+        detail.push_str(" The driver is old; a newer Minecraft version may not run on this hardware, so you could also try an older Minecraft version or turn off shaders.");
+    }
+    detail.push_str(
+        " If it still fails, Arctic's game logs from this launch are the next thing to look at.",
+    );
+    Some((
+        Diagnosis::new(STARTUP_NATIVE_TITLE, detail, Vec::new()),
+        head_of(window, 2048).to_owned(),
+    ))
 }
 
 fn diagnose_log_rules(
@@ -2879,7 +3015,70 @@ pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     ))
 }
 
+const SODIUM_OPTIONS_TITLE: &str = "Sodium's settings file is corrupted";
+
+/// Crash #1095: Sodium couldn't parse `sodium-options.json`, kept it read-only, then crashed on save.
+fn sodium_options_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    if !text.contains("Config file is read-only") {
+        return None;
+    }
+    let parse_error = text.lines().find(|line| {
+        line.contains("SodiumOptions.loadFromDisk")
+            || (line.contains("JsonSyntaxException") && line.contains("sodium"))
+    })?;
+    // The JSON error must be followed by a SodiumOptions.loadFromDisk frame, not be any JSON error.
+    let lines: Vec<&str> = text.lines().collect();
+    let has_parse_failure = lines.iter().enumerate().any(|(i, line)| {
+        (line.contains("JsonSyntaxException") || line.contains("MalformedJsonException"))
+            && lines[i..lines.len().min(i + 8)]
+                .iter()
+                .any(|l| l.contains("SodiumOptions.loadFromDisk"))
+    });
+    if !has_parse_failure {
+        return None;
+    }
+    Some((
+        Diagnosis::new(
+            SODIUM_OPTIONS_TITLE,
+            "Sodium couldn't read its settings file, config/sodium-options.json, and then crashed when it tried to save it. Delete config/sodium-options.json in the instance's game folder; Sodium recreates it with default settings on the next launch.",
+            vec!["Sodium".to_owned()],
+        ),
+        parse_error.trim().to_owned(),
+    ))
+}
+
 const SODIUM_DRIVER_TITLE: &str = "Sodium refused to start on this graphics driver";
+
+/// LWJGL 2 (Minecraft 1.12.2 and older) on Linux builds its display mode list from xrandr; with none
+/// it throws "No modes available" from `LinuxDisplay.init` and the game exits with code 255.
+fn lwjgl_no_display_modes_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    let matched = text.lines().find(|l| {
+        l.contains("org.lwjgl.LWJGLException: No modes available")
+            || (l.contains("LWJGLException") && l.contains("No modes available"))
+    })?;
+    let mut detail = String::from(
+        "Minecraft could not get any display modes from the display server (xrandr), so it could not open its window. ",
+    );
+    let probe = text
+        .lines()
+        .rev()
+        .find_map(|l| l.split_once(crate::launch::display_probe::LOG_PREFIX))
+        .map(|(_, rest)| rest.trim());
+    if let Some(probe) = probe {
+        detail.push_str(&format!(
+            "Arctic's check before the game started found: {probe}. "
+        ));
+    }
+    detail.push_str("This usually means xrandr does not work in this setup, which is most common with the Flatpak version or on Wayland (XWayland). Check that `xrandr -q` lists your screen (in Flatpak: `flatpak run --command=xrandr com.arcticlauncher.ArcticLauncher -q`), try an X11 session instead of Wayland, and make sure the Flatpak keeps its X11 permission (`--socket=x11`, not `--nosocket=x11`). Versions 1.13 and newer don't use xrandr.");
+    Some((
+        Diagnosis::new(
+            "Minecraft could not get display modes from the display server",
+            detail,
+            Vec::new(),
+        ),
+        head_of(matched.trim(), 2048).to_owned(),
+    ))
+}
 
 fn sodium_driver_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     fn sodium_call(frame: &str) -> Option<&str> {
@@ -3414,6 +3613,44 @@ fn graphics_driver_hang_frame<'a>(snapshot: &'a str, summary: &'a str) -> Option
         .map(|(_, _, line)| line)
 }
 
+const EXIT_SAVE_TITLE: &str = "The game was still saving your world when it closed";
+const EXIT_SAVE_DETAIL: &str = "You quit a singleplayer world, and Minecraft was still writing it to disk when the operating system ended the unresponsive window. This usually means a slow disk. Next time, wait for the saving screen to finish. If it takes this long every time, move the instance to an SSD or a faster drive. This is not a graphics driver problem.";
+/// Longest gap between "Stopping!" and a world-save line that still counts as the exit save.
+const EXIT_SAVE_WINDOW_SECS: u32 = 300;
+const SECONDS_PER_DAY: u32 = 86_400;
+
+fn log_seconds(line: &str) -> Option<u32> {
+    let time = log_timestamp(line).0?;
+    let mut parts = time.split(':').map(|p| p.parse::<u32>().ok());
+    let (h, m, s) = (parts.next()??, parts.next()??, parts.next()??);
+    Some(h * 3600 + m * 60 + s)
+}
+
+/// The integrated server's world-save line written while the game was exiting: a save line after the
+/// last "Stopping!" and within a few minutes of it, so an earlier autosave never counts.
+fn exit_world_save(text: &str) -> Option<&str> {
+    let lines: Vec<&str> = text.lines().collect();
+    let stop = lines.iter().rposition(|l| l.contains("Stopping!"))?;
+    let stop_time = log_seconds(lines[stop]);
+    lines[stop + 1..]
+        .iter()
+        .find(|line| {
+            [
+                "Saving worlds",
+                "Saving chunks",
+                "All chunks are saved",
+                "All dimensions are saved",
+            ]
+            .iter()
+            .any(|m| line.contains(m))
+                // Without both timestamps the line cannot be tied to this exit. Modular, for midnight.
+                && stop_time.zip(log_seconds(line)).is_some_and(|(a, b)| {
+                    (b + SECONDS_PER_DAY - a) % SECONDS_PER_DAY <= EXIT_SAVE_WINDOW_SECS
+                })
+        })
+        .copied()
+}
+
 /// One entry of the launcher's "display adapters=" diagnostics line.
 struct DisplayAdapter {
     name: String,
@@ -3424,6 +3661,8 @@ struct DisplayAdapter {
 
 /// Drivers older than this many months count as old.
 const OLD_DRIVER_MONTHS: u32 = 18;
+/// A display adapter whose driver is older than this many months is treated as old when naming drivers.
+const OLD_ADAPTER_DRIVER_MONTHS: u32 = 60;
 
 fn display_adapters(text: &str) -> Vec<DisplayAdapter> {
     static ADAPTER: OnceLock<Regex> = OnceLock::new();
@@ -3583,12 +3822,14 @@ fn forge_early_window_diagnosis(text: &str) -> Diagnosis {
     }
 }
 
-fn graphics_driver_hang_detail(text: &str) -> String {
+/// The detected GPUs with their driver dates, and whether every one has an old driver.
+fn adapter_names(text: &str) -> (Vec<String>, bool) {
     use chrono::{Months, Utc};
 
-    let mut detail = "The graphics driver hung while Minecraft was drawing.".to_owned();
     let adapters = display_adapters(text);
-    let cutoff = Utc::now().date_naive().checked_sub_months(Months::new(60));
+    let cutoff = Utc::now()
+        .date_naive()
+        .checked_sub_months(Months::new(OLD_ADAPTER_DRIVER_MONTHS));
     // Windows reports display devices without identifying the adapter used by the game.
     let old_drivers = !adapters.is_empty() && adapters.iter().all(|a| is_old_driver(a, cutoff));
     let mut names: Vec<String> = Vec::new();
@@ -3602,10 +3843,33 @@ fn graphics_driver_hang_detail(text: &str) -> String {
             names.push(name);
         }
     }
+    (names, old_drivers)
+}
+
+fn graphics_driver_hang_detail(text: &str) -> String {
+    let mut detail = "The graphics driver hung while Minecraft was drawing.".to_owned();
+    let (names, old_drivers) = adapter_names(text);
     if !names.is_empty() {
         detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
     }
-    detail.push_str(" Update your graphics driver.");
+    let adapters = display_adapters(text);
+    let cutoff = chrono::Utc::now()
+        .date_naive()
+        .checked_sub_months(chrono::Months::new(OLD_DRIVER_MONTHS));
+    // Only real adapters count; a driver with no known date might be old, so advise the update.
+    let real: Vec<&DisplayAdapter> = adapters
+        .iter()
+        .filter(|a| !is_generic_adapter(&a.name))
+        .collect();
+    let recent_driver = !real.is_empty()
+        && real
+            .iter()
+            .all(|a| a.date.is_some() && !is_old_driver(a, cutoff));
+    if recent_driver {
+        detail.push_str(" The driver is recent, so updating it is unlikely to help. Close overlays and capture tools (Discord, Steam, GeForce Experience, MSI Afterburner, OBS), turn off shaders, or use fewer graphics-heavy mods.");
+    } else {
+        detail.push_str(" Update your graphics driver.");
+    }
     if old_drivers {
         detail.push_str(" Newer Minecraft versions may run poorly on this hardware. Try an older Minecraft version, use fewer graphics-heavy mods, turn off shaders, or close other GPU-heavy apps before playing.");
     }
@@ -3727,6 +3991,15 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
                 Vec::new(),
             ),
             format!("{summary}\n{frame}"),
+        ));
+    }
+    // Independent of the GPU-wait check: the summary frame may be exitWorldAndClose or any other frame.
+    if (summary.contains("Hang at exit:") || text.contains("0xCFFFFFFF"))
+        && let Some(save) = exit_world_save(text)
+    {
+        return Some((
+            Diagnosis::new(EXIT_SAVE_TITLE, EXIT_SAVE_DETAIL, Vec::new()),
+            format!("{summary}\n{save}"),
         ));
     }
     if let Some(frame) = graphics_driver_hang_frame(snapshot, summary) {
@@ -3859,6 +4132,13 @@ fn is_report_summary(line: &str) -> bool {
 /// Leave room under the server's 48 KB cap.
 const REPORT_BYTES: usize = 47 * 1024;
 const REPORT_LOG_BYTES: usize = 8 * 1024;
+/// Size of an ordinary freeze snapshot attached to a report (the launcher trims to this).
+pub const FREEZE_SNAPSHOT_BYTES: usize = 3 * 1024;
+/// Size of the still-frozen hang-at-exit snapshot, the last evidence of a hang the player gave up on.
+pub const FREEZE_STILL_FROZEN_BYTES: usize = 10 * 1024;
+/// The freeze snapshots at the end of the log: a hang-at-exit snapshot plus an ordinary one,
+/// with a little room for their `----` section headings.
+const REPORT_FREEZE_BYTES: usize = FREEZE_STILL_FROZEN_BYTES + FREEZE_SNAPSHOT_BYTES + 1024;
 /// Usual size of the crash attachment. Its stacks may borrow from the rest of the upload.
 const REPORT_CRASH_BYTES: usize = 16 * 1024;
 /// Maximum crash excerpt, leaving at least 19 KiB for priority evidence and logs.
@@ -3992,11 +4272,7 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
             if !report
                 && at_tail_start
                 && !warning
-                && matches!(
-                    line.trim_start(),
-                    "com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401"
-                        | "com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401"
-                )
+                && authlib_401_exception(line)
                 && lines
                     .clone()
                     .take_while(|line| !exception_record_boundary(line))
@@ -4182,6 +4458,8 @@ impl Report {
         }
         // A consequence message is kept in the original stack, while the summary uses the cause.
         let java_error = first_java_error(&all, crash_report);
+        let earlier_mixin =
+            crate::crash_conflicts::diagnose_earlier_mixin_failure(&diagnosis_text, &[]);
         let sodium_driver = diagnosis
             .as_ref()
             .filter(|(d, _)| d.title == SODIUM_DRIVER_TITLE);
@@ -4196,6 +4474,12 @@ impl Report {
         let error = if let Some(error) = native_error.as_deref().or(sodium_error.as_deref()) {
             Some(error)
         } else if let Some((_, matched)) = wrong_java {
+            Some(matched.as_str())
+        } else if let Some((_, matched)) = earlier_mixin
+            .as_ref()
+            .filter(|_| diagnosis.as_ref().is_some_and(|(d, _)| is_earlier_mixin(d)))
+        {
+            // The crash that ended the launch is a follow-on of this earlier failure.
             Some(matched.as_str())
         } else if is_watchdog {
             diagnosis
@@ -4309,7 +4593,7 @@ impl Report {
         let mut freeze_headers = tail.rmatch_indices(FREEZE_SECTION);
         let freeze_bytes = freeze_headers.next().map_or(0, |(last, _)| {
             let start = freeze_headers.next().map_or(last, |(start, _)| start);
-            (tail.len() - start).min(REPORT_LOG_BYTES)
+            (tail.len() - start).min(REPORT_FREEZE_BYTES)
         });
 
         // Reserve the completed priority sections first, and leave room for logs when stacks
@@ -4395,6 +4679,17 @@ impl Report {
                         && !title.ends_with(crate::crash_conflicts::CONFIG_CORRUPT))
             })
             .map_or(title, |(d, _)| d.title.clone());
+        let title = match &earlier_mixin {
+            Some(_)
+                if (title.is_empty()
+                    || title == "unknown"
+                    || title.starts_with("Game exited with code"))
+                    && diagnosis.as_ref().is_some_and(|(f, _)| is_earlier_mixin(f)) =>
+            {
+                diagnosis.as_ref().map_or(title, |(f, _)| f.title.clone())
+            }
+            _ => title,
+        };
         let title = if title == crate::crash_suspect::THREADING_TITLE {
             title
         } else {
@@ -4406,6 +4701,13 @@ impl Report {
             .or_else(|| runtime_diagnosis(&diagnosis_text))
             .or_else(|| native_diagnosis(&diagnosis_text))
             .map_or(title, |(d, _)| d.title);
+        let title =
+            if title.is_empty() || title == "unknown" || title.starts_with("Game exited with code")
+            {
+                startup_native_exit_diagnosis(&diagnosis_text).map_or(title, |(d, _)| d.title)
+            } else {
+                title
+            };
         let title = if crash_report.is_none()
             && (title.is_empty()
                 || title == "unknown"
@@ -4839,9 +5141,36 @@ fn services_key_failure(line: &str) -> bool {
         && (line.contains("com.mojang.authlib.exceptions.") || line.contains("Failed to request"))
 }
 
+fn status_401(line: &str) -> bool {
+    let line = line.to_ascii_lowercase();
+    line.contains("status=401") || line.contains("status: 401") || line.contains("status 401")
+}
+
 fn player_attributes_401(line: &str) -> bool {
-    line.contains("/player/attributes")
-        && (line.contains("status=401") || line.contains("Status: 401"))
+    line.contains("/player/attributes") && status_401(line)
+}
+
+/// The first line of authlib's 401 on the user-properties request (offline and guest sessions
+/// have no valid token), in any of its `Status: 401` / `[status=401, ...]` renderings.
+fn authlib_401_exception(line: &str) -> bool {
+    let line = line.trim_start();
+    let line = line.strip_prefix("Caused by: ").unwrap_or(line);
+    (line.starts_with("com.mojang.authlib.exceptions.InvalidCredentialsException")
+        || line.starts_with("com.mojang.authlib.exceptions.MinecraftClientHttpException"))
+        && status_401(line)
+}
+
+/// `(Minecraft) ` / `[logger/]: ` prefixes that Fabric and Forge put before the message.
+fn strip_logger_prefix(message: &str) -> &str {
+    let message = message.trim_start_matches([' ', ':', '\t']);
+    let rest = if let Some(rest) = message.strip_prefix('(') {
+        rest.split_once(')').map(|(_, r)| r)
+    } else if let Some(rest) = message.strip_prefix('[') {
+        rest.split_once(']').map(|(_, r)| r)
+    } else {
+        None
+    };
+    rest.map_or(message, |r| r.trim_start_matches([' ', ':', '\t']))
 }
 
 fn recipe_parse_header(line: &str) -> bool {
@@ -4860,7 +5189,7 @@ fn log_thread_message(header: &str) -> Option<(&str, &str)> {
     if let Some(next) = message.trim_start().strip_prefix('[') {
         (thread, message) = next.split_once(']')?;
     }
-    Some((thread, message.trim_start_matches([' ', ':', '\t'])))
+    Some((thread, strip_logger_prefix(message)))
 }
 
 fn offline_auth_header(header: &str) -> bool {
@@ -4891,16 +5220,19 @@ fn handled_log_record<'a>(header: &'a str, body: impl Iterator<Item = &'a str> +
             line.trim_start().starts_with("Caused by: ") && player_attributes_401(line)
         }))
         || services_key_failure(header)
-        || header.rsplit_once(']').is_some_and(|(_, message)| {
-            match message.trim_start_matches([' ', ':']) {
-                "Failed to fetch user properties" | "Failed to fetch Realms feature flags" => true,
-                "Failed to fetch player attributes" => {
-                    header.contains("/ERROR]")
-                        && (header.contains("[Worker-") || header.contains("[Download-"))
-                        && body.clone().any(player_attributes_401)
-                }
-                _ => false,
+        || log_thread_message(header).is_some_and(|(thread, message)| match message.trim_end() {
+            "Failed to fetch user properties" | "Failed to fetch Realms feature flags" => true,
+            "Failed to fetch player attributes" => {
+                (thread.ends_with("/ERROR") || thread.ends_with("/WARN"))
+                    && body.clone().any(|l| {
+                        player_attributes_401(l)
+                            || (authlib_401_exception(l)
+                                && body.clone().any(|f| {
+                                    f.contains(".YggdrasilUserApiService.fetchProperties(")
+                                }))
+                    })
             }
+            _ => false,
         })
     {
         return true;
@@ -6150,6 +6482,102 @@ mod tests {
         );
     }
 
+    /// Crash 1117 shape: quit a singleplayer world, the save outlasted the "not responding" window.
+    fn exit_hang_log(saving: &str, adapter: &str) -> String {
+        format!(
+            "[23:20:07] [Render thread/INFO]: Stopping!\n{saving}\
+             [23:20:25] [Render thread/INFO]: Stopping worker threads\n\
+             ---- logs/arctic-freezes/freeze-exit.txt ----\n\
+             duration: 20.00s (still frozen when written)\n\
+             == Where the time went (frames present in the most samples) ==\n\
+             100%  knot//org.lwjgl.opengl.GL32C.nglClientWaitSync(Native Method)\n\
+             Hang at exit: client hung for at least 20.00s in knot//org.lwjgl.opengl.GL32C.nglClientWaitSync(Native Method); still frozen at the last watchdog snapshot, no recovery recorded.\n\
+             [Arctic diagnostics] runtime: agent=true; display adapters=1 [{adapter}]\n\
+             (exit code -805306369 (0xCFFFFFFF; undocumented Windows exit code))"
+        )
+    }
+
+    const EXIT_SAVES: &str = "[23:20:08] [Server thread/INFO]: Saving worlds\n[23:20:23] [Server thread/INFO]: All chunks are saved\n";
+    const OLD_ADAPTER: &str = "Intel(R) HD Graphics 620 (driver 31.0.101.2130, 08-13-2019)";
+
+    #[test]
+    fn exit_hang_during_world_save_is_a_slow_disk_not_a_driver_fault() {
+        let log = exit_hang_log(EXIT_SAVES, OLD_ADAPTER);
+        let diagnosis = diagnose(&log).unwrap();
+        assert_eq!(diagnosis.title, EXIT_SAVE_TITLE);
+        assert!(diagnosis.detail.contains("SSD"));
+        assert!(!diagnosis.detail.contains("Update your graphics driver"));
+        // An autosave long before "Stopping!", or no save at all, is not the exit save.
+        let earlier = format!("{EXIT_SAVES}{}", exit_hang_log("", OLD_ADAPTER));
+        for text in [
+            exit_hang_log(
+                "[22:01:08] [Server thread/INFO]: Saving worlds\n",
+                OLD_ADAPTER,
+            ),
+            exit_hang_log("", OLD_ADAPTER),
+            earlier,
+        ] {
+            assert_eq!(diagnose(&text).unwrap().title, GRAPHICS_DRIVER_HANG_TITLE);
+        }
+    }
+
+    #[test]
+    fn exit_save_is_found_when_the_summary_frame_is_not_a_gpu_wait() {
+        let log = exit_hang_log(EXIT_SAVES, OLD_ADAPTER).replace(
+            "knot//org.lwjgl.opengl.GL32C.nglClientWaitSync(Native Method)",
+            "net.minecraft.client.Minecraft.exitWorldAndClose(Minecraft.java:1172)",
+        );
+        assert_eq!(diagnose(&log).unwrap().title, EXIT_SAVE_TITLE);
+        // Not an exit hang: the same save lines must not change an in-game freeze.
+        let in_game = log.replace("Hang at exit:", "Hang:").replace(
+            "(exit code -805306369 (0xCFFFFFFF; undocumented Windows exit code))",
+            "",
+        );
+        assert!(diagnose(&in_game).is_none_or(|d| d.title != EXIT_SAVE_TITLE));
+    }
+
+    #[test]
+    fn exit_save_window_handles_midnight_and_missing_timestamps() {
+        let log = exit_hang_log(
+            "[23:20:08] [Server thread/INFO]: Saving worlds\n",
+            OLD_ADAPTER,
+        )
+        .replace("[23:20:07]", "[23:59:50]")
+        .replace("[23:20:08]", "[00:00:05]");
+        assert_eq!(diagnose(&log).unwrap().title, EXIT_SAVE_TITLE);
+        let untimed = exit_hang_log(EXIT_SAVES, OLD_ADAPTER).replace("[23:20:07] ", "");
+        assert_eq!(
+            diagnose(&untimed).unwrap().title,
+            GRAPHICS_DRIVER_HANG_TITLE
+        );
+    }
+
+    #[test]
+    fn in_game_gpu_hang_with_world_saves_is_still_a_driver_hang() {
+        let (sampled, _) = HANG_489.split_once("\nHang at exit:").unwrap();
+        let text = format!("{EXIT_SAVES}{sampled}");
+        assert_eq!(diagnose(&text).unwrap().title, GRAPHICS_DRIVER_HANG_TITLE);
+    }
+
+    #[test]
+    fn driver_update_advice_depends_on_driver_age() {
+        let recent = chrono::Utc::now().format("%m-%d-%Y").to_string();
+        let advice = "Update your graphics driver";
+        let detail = |adapter: &str| diagnose(&exit_hang_log("", adapter)).unwrap().detail;
+        assert!(detail(OLD_ADAPTER).contains(advice));
+        assert!(detail("Intel(R) HD Graphics 620 (driver 31.0.101.2130)").contains(advice));
+        assert!(detail("Intel(R) HD Graphics 620").contains(advice));
+        let current = detail(&format!("Intel(R) UHD Graphics (driver 32.0.1, {recent})"));
+        assert!(!current.contains(advice));
+        assert!(current.contains("recent"));
+        assert!(current.contains("overlays"));
+        // A generic adapter's date says nothing about the real GPU.
+        let mixed = detail(&format!(
+            "Microsoft Basic Display Adapter (driver 10.0, {recent}), {OLD_ADAPTER}"
+        ));
+        assert!(mixed.contains(advice));
+    }
+
     #[test]
     fn report_489_explains_the_gl_fence_hang_and_skips_background_requests() {
         let (log, exit) = HANG_489.rsplit_once("\n(exit code ").unwrap();
@@ -7058,6 +7486,222 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
             "---- logs/latest.log ----\n[main/FATAL] Game crashed\n{fatal}\n    at example.Game.run(Game.java:1)\nCaused by: {auth}"
         );
         assert_eq!(first_java_error(&wrapped, None), Some(fatal));
+    }
+
+    const REPORT_1105: &str = include_str!("../tests/fixtures/crash-1105-sdl-native-exit.log");
+    const FAULT_1105: &str = "[Arctic diagnostics] native fault: module=atio6axx.dll; version=31.0.12031.1004; exception=0xc0000005; offset=0x00000000009f1e2a";
+
+    #[test]
+    fn authlib_401_variants_are_never_the_first_error() {
+        let frames = "\tat com.mojang.authlib.yggdrasil.YggdrasilUserApiService.fetchProperties(YggdrasilUserApiService.java:62)";
+        let attributes = "Caused by: com.mojang.authlib.exceptions.MinecraftClientHttpException[status=401, path=/player/attributes]";
+        let mut bad = Vec::new();
+        for header in [
+            "[12:00:01] [Worker-Main-1/ERROR] (Minecraft) Failed to fetch user properties",
+            "[12:00:01] [Worker-Main-1/ERROR]: Failed to fetch user properties",
+            "[12:00:01] [Worker-Main-1/ERROR] [net.minecraft.client.Minecraft/]: Failed to fetch user properties",
+            "[12:00:01] [Render thread/ERROR] (Minecraft) Failed to verify authentication",
+            "[12:00:01] [Render thread/ERROR]: Failed to verify authentication",
+            "[12:00:01] [Netty Client IO #0/ERROR] (Minecraft) Failed to fetch user properties",
+            "[12:00:01] [Thread-7/ERROR] (Minecraft) Failed to fetch user properties",
+            "[12:00:01] [pool-4-thread-1/ERROR] (Minecraft) Failed to fetch player attributes",
+            "[12:00:01] [Worker-Main-1/WARN] (Minecraft) Failed to fetch user properties",
+        ] {
+            for first in [
+                "com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401",
+                "com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401",
+                "com.mojang.authlib.exceptions.MinecraftClientHttpException[status=401, path=/player/attributes]",
+            ] {
+                for cause in [
+                    attributes,
+                    "Caused by: com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401 (https://api.minecraftservices.com/player/attributes)",
+                ] {
+                    let log = format!(
+                        "[12:00:00] [main/INFO]: Created window using SDL video driver\n{header}\n{first}\n{frames}\n{cause}\n\tat com.mojang.authlib.minecraft.client.MinecraftClient.readInputStream(MinecraftClient.java:1)\n[12:00:02] [main/INFO]: next"
+                    );
+                    if first_java_error(&log, None).is_some() || !first_exceptions(&log).is_empty()
+                    {
+                        bad.push(format!("{header} | {first} | {cause}"));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn genuine_auth_failures_are_still_reported() {
+        let real = "[12:00:01] [Render thread/FATAL] (Minecraft) Failed to verify authentication\n\
+            com.mojang.authlib.exceptions.AuthenticationUnavailableException: Cannot contact authentication server\n\
+            \tat net.minecraft.client.Minecraft.<init>(Minecraft.java:1)";
+        assert_eq!(
+            first_java_error(real, None),
+            Some(
+                "com.mojang.authlib.exceptions.AuthenticationUnavailableException: Cannot contact authentication server"
+            )
+        );
+        // A 401 from a different endpoint on the main thread stops the launch.
+        let session = "[12:00:01] [main/ERROR] (Minecraft) Failed to refresh session\n\
+            com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401\n\
+            \tat com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService.refresh(Service.java:1)\n\
+            Caused by: java.io.IOException: Status: 401 (https://sessionserver.mojang.com/session/minecraft/join)";
+        assert_eq!(
+            first_java_error(session, None),
+            Some("com.mojang.authlib.exceptions.InvalidCredentialsException: Status: 401")
+        );
+        assert!(first_exceptions(session).contains("sessionserver.mojang.com"));
+        // A fatal-level record is kept even with the attributes URL in its cause chain.
+        let fatal = "[12:00:01] [Render thread/FATAL] (Minecraft) Game crashed\n\
+            java.lang.IllegalStateException: boom\n\tat example.Game.run(Game.java:1)\n\
+            Caused by: com.mojang.authlib.exceptions.MinecraftClientHttpException: Status: 401 (/player/attributes)";
+        assert_eq!(
+            first_java_error(fatal, None),
+            Some("java.lang.IllegalStateException: boom")
+        );
+    }
+
+    #[test]
+    fn report_1105_skips_authlib_and_diagnoses_a_startup_driver_failure() {
+        assert!(first_java_error(REPORT_1105, None).is_none());
+        assert!(first_exceptions(REPORT_1105).is_empty());
+        let d = diagnose(REPORT_1105).unwrap();
+        assert_eq!(d.title, STARTUP_NATIVE_TITLE);
+        assert!(d.detail.contains("Vega 8"));
+        assert!(d.detail.contains("3-14-2023") || d.detail.contains("2023"));
+        assert!(d.detail.contains("Update your graphics driver"));
+        assert!(d.detail.contains("previous start ended the same way"));
+        let report = Report::build("26.3", "Fabric", "unknown", &[REPORT_1105], &[], None, None);
+        assert_eq!(report.title, STARTUP_NATIVE_TITLE);
+        assert!(
+            !report
+                .log
+                .contains("---- first error ----\ncom.mojang.authlib")
+        );
+        assert!(
+            !report
+                .log
+                .contains("---- first error ----\nCaused by: com.mojang.authlib")
+        );
+    }
+
+    #[test]
+    fn a_faulting_module_after_exit_minus_one_is_a_driver_diagnosis_and_wins() {
+        let text = format!("{REPORT_1105}\n{FAULT_1105}");
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "Minecraft crashed in native code (atio6axx.dll)");
+        assert!(d.detail.contains("graphics driver"));
+        let report = Report::build("26.3", "Fabric", "unknown", &[&text], &[], None, None);
+        assert!(report.title.contains("atio6axx.dll"));
+        for module in [
+            "atig6pxx.dll",
+            "amdvlk64.dll",
+            "amdxc64.dll",
+            "nvoglv64.dll",
+            "ig9icd64.dll",
+        ] {
+            let text = text.replace("atio6axx.dll", module);
+            assert!(
+                diagnose(&text).unwrap().detail.contains("graphics driver"),
+                "{module}"
+            );
+        }
+        // No evidence line, or one that found nothing, never produces a native-module diagnosis.
+        let none = format!(
+            "{REPORT_1105}\n[Arctic diagnostics] native fault: no matching Application Error 1000 or WER report captured; cause unknown"
+        );
+        assert_eq!(diagnose(&none).unwrap().title, STARTUP_NATIVE_TITLE);
+        // Without the faulting module, exit -1 is not a native-code diagnosis by itself.
+        assert!(native_diagnosis(REPORT_1105).is_none());
+        assert!(native_diagnosis("exit code 1 (0x00000001)\n[Arctic diagnostics] native fault: module=a.dll; version=1; exception=1; offset=1").is_none());
+    }
+
+    #[test]
+    fn startup_native_rule_needs_all_of_its_evidence() {
+        assert!(startup_native_exit_diagnosis(REPORT_1105).is_some());
+        // Normal exits and the shutdown hook having run.
+        let ok = REPORT_1105.replace(
+            "exit code -1 (0xFFFFFFFF; no known NTSTATUS name)",
+            "exit code 0 (0x00000000)",
+        );
+        assert!(startup_native_exit_diagnosis(&ok).is_none());
+        let hooked = REPORT_1105.replace("shutdown hook: did not run", "shutdown hook: ran;");
+        assert!(startup_native_exit_diagnosis(&hooked).is_none());
+        // Crash reports, hs_err and Minecraft's own crash capture.
+        for marker in [
+            "---- Minecraft Crash Report ----",
+            "---- crash report ----\n",
+            "A fatal error has been detected by the Java Runtime Environment",
+            "[Arctic diagnostics] vanilla crash",
+        ] {
+            assert!(startup_native_exit_diagnosis(&format!("{REPORT_1105}\n{marker}")).is_none());
+        }
+        // Exit codes that are not a native death, an exit caller, and non-Windows.
+        for code in ["137", "1", "255"] {
+            let other = REPORT_1105.replace(
+                "exit code -1 (0xFFFFFFFF; no known NTSTATUS name)",
+                &format!("exit code {code} (0x{code})"),
+            );
+            assert!(startup_native_exit_diagnosis(&other).is_none(), "{code}");
+        }
+        let nt = REPORT_1105.replace(
+            "exit code -1 (0xFFFFFFFF; no known NTSTATUS name)",
+            "exit code -1073741819 (0xC0000005)",
+        );
+        assert!(startup_native_exit_diagnosis(&nt).is_some());
+        let caller = format!(
+            "{REPORT_1105}\n[Arctic diagnostics] exit caller com.example.Mod.quit(Mod.java:9)"
+        );
+        assert!(startup_native_exit_diagnosis(&caller).is_none());
+        assert!(startup_native_exit_diagnosis_on(REPORT_1105, false).is_none());
+        assert!(startup_native_exit_diagnosis_on(REPORT_1105, true).is_some());
+        // Generic "Loaded "/"Done (" lines do not suppress a startup death; world-load lines do.
+        for generic in [
+            "[11:02:44] [main/INFO]: Loaded 12 mods",
+            "[11:02:44] [main/INFO]: Done (3 files)",
+        ] {
+            let t = REPORT_1105.replace(
+                "[Arctic diagnostics] process ended",
+                &format!("{generic}\n[Arctic diagnostics] process ended"),
+            );
+            assert!(startup_native_exit_diagnosis(&t).is_some(), "{generic}");
+        }
+        for world in [
+            "[11:02:44] [Server thread/INFO]: Loaded 1200 recipes",
+            "[11:02:44] [Server thread/INFO]: Done (4.1s)! For help, type \"help\"",
+        ] {
+            let t = REPORT_1105.replace(
+                "[Arctic diagnostics] process ended",
+                &format!("{world}\n[Arctic diagnostics] process ended"),
+            );
+            assert!(startup_native_exit_diagnosis(&t).is_none(), "{world}");
+        }
+        // A window line must exist.
+        let no_window = REPORT_1105.replace("Created window using SDL video driver", "Created");
+        assert!(startup_native_exit_diagnosis(&no_window).is_none());
+        // Later gameplay means this is not a startup death, even after a previous failed start.
+        let later = REPORT_1105.replace(
+            "[Arctic diagnostics] process ended",
+            "[11:03:10] [Server thread/INFO]: Player123 joined the game\n[Arctic diagnostics] process ended",
+        );
+        assert!(startup_native_exit_diagnosis(&later).is_none());
+        // A log that keeps going without a previous failure is not "right after window creation".
+        let mut long = REPORT_1105.replace(
+            "[11:02:43] [main/INFO]: Detected unexpected shutdown during last game startup\n",
+            "",
+        );
+        long = long.replace(
+            "[Arctic diagnostics] process ended",
+            &format!(
+                "{}[Arctic diagnostics] process ended",
+                "[11:03:00] [Render thread/INFO]: Reloading\n".repeat(30)
+            ),
+        );
+        assert!(startup_native_exit_diagnosis(&long).is_none());
+        // A more specific rule's diagnosis wins.
+        let oom = REPORT_1105.replace("[Arctic diagnostics] process ended", "[11:02:46] [main/ERROR]: java.lang.OutOfMemoryError: Java heap space\n[Arctic diagnostics] process ended");
+        if let Some(d) = diagnose(&oom) {
+            assert_ne!(d.title, STARTUP_NATIVE_TITLE);
+        }
     }
 
     #[test]
@@ -9193,6 +9837,31 @@ Fix: add [], remove [], replace [[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 (
     }
 
     #[test]
+    fn crash_1115_explains_lwjgl2_no_display_modes() {
+        let trace = "[stderr] Exception in thread \"main\" java.lang.ExceptionInInitializerError\n[stderr] Caused by: org.lwjgl.LWJGLException: No modes available\n[stderr] \tat org.lwjgl.opengl.LinuxDisplay.init(LinuxDisplay.java:740)\n[stderr] \tat org.lwjgl.opengl.Display.<clinit>(Display.java:138)";
+        let d = diagnose(trace).unwrap();
+        assert_eq!(
+            d.title,
+            "Minecraft could not get display modes from the display server"
+        );
+        assert!(d.detail.contains("xrandr") && d.detail.contains("Flatpak"));
+        assert!(!d.detail.contains("found:"));
+
+        let probe = "[Arctic] Linux display probe: session=wayland; DISPLAY=:0; WAYLAND_DISPLAY=wayland-0; xrandr -q: exit 1, output: Can't open display";
+        let with_probe = format!("{probe}\n{trace}");
+        let d = diagnose(&with_probe).unwrap();
+        assert!(d.detail.contains(
+            "found: session=wayland; DISPLAY=:0; WAYLAND_DISPLAY=wayland-0; xrandr -q: exit 1, output: Can't open display."
+        ));
+
+        // The exit-code path (code 255) must not fall back to the generic message.
+        let mods = tempfile::tempdir().unwrap();
+        let log = format!("{with_probe}\nGame exited with code 255");
+        let d = crate::crash_conflicts::diagnose_exit_in(&log, 255, mods.path()).unwrap();
+        assert!(d.title.contains("display modes"), "{}", d.title);
+    }
+
+    #[test]
     fn crash_860_explains_a_custom_java_too_old_for_the_version() {
         let log = "[Arctic diagnostics] cwd=C:\\g; canonical cwd=C:\\g; Java executable=C:\\jdk8\\bin\\javaw.exe; Java major=8\n[stderr] Unrecognized option: --enable-native-access=ALL-UNNAMED\n[stderr] Error: Could not create the Java Virtual Machine.";
         let d = diagnose(log).unwrap();
@@ -9370,6 +10039,231 @@ Stacktrace:
                 assert_eq!(d.title, "Carpet clashes with Cursed Craft");
             }
         }
+    }
+
+    /// Crash #1097: Iris's mixin into Sodium failed while handling the login packet, so the level
+    /// never loaded; the report only has the later "this.level is null" NPE, exit -1.
+    const REPORT_1097: &str =
+        include_str!("../tests/fixtures/crash-1097-iris-sodium-injection.log");
+    const TITLE_1097: &str = "Iris failed to patch Sodium: mismatched mod versions";
+
+    /// The fixture without its logged mixin failure (the texture ERROR above it stays).
+    fn without_mixin_failure_1097() -> String {
+        let start = REPORT_1097.find("[21:03:33]").unwrap();
+        let end = REPORT_1097.find("[21:03:35]").unwrap();
+        format!("{}{}", &REPORT_1097[..start], &REPORT_1097[end..])
+    }
+
+    #[test]
+    fn report_1097_blames_the_earlier_mixin_failure_not_the_level_npe() {
+        for text in [REPORT_1097.to_owned(), REPORT_1097.replace('\n', "\r\n")] {
+            let d = diagnose(&text).unwrap();
+            assert_eq!(d.title, TITLE_1097);
+            assert_eq!(d.mods, ["iris", "sodium"]);
+            assert!(d.detail.contains("Iris 1.12.3"), "{}", d.detail);
+            assert!(d.detail.contains("Sodium 0.9.3-beta.4"), "{}", d.detail);
+            assert!(d.detail.contains("Update Iris and Sodium"), "{}", d.detail);
+            assert!(!d.repair);
+        }
+        let (log, report) = REPORT_1097.split_once("---- crash report ----\n").unwrap();
+        let lines: Vec<&str> = log.lines().collect();
+        let upload = Report::build(
+            "26.3",
+            "Fabric",
+            "Game exited with code -1 (0xFFFFFFFF)",
+            &lines,
+            &[],
+            Some(report),
+            None,
+        );
+        assert_eq!(upload.title, TITLE_1097);
+        let (_, after) = upload.log.split_once("---- first error ----\n").unwrap();
+        let first = after.split("\n\n").next().unwrap();
+        assert!(
+            first.contains("Mixin transformation of net.caffeinemc"),
+            "{first}"
+        );
+        assert!(first.contains("iris$traverseFix"), "{first}");
+        assert!(!first.contains("this.level"), "{first}");
+        assert!(upload.log.contains("matched: "));
+    }
+
+    #[test]
+    fn earlier_mixin_failure_names_the_class_when_the_target_mod_is_unknown() {
+        let text = REPORT_1097
+            .replace(
+                "net.caffeinemc.mods.sodium.client.render.chunk",
+                "com.example.hidden",
+            )
+            .replace("mixins.iris.compat.sodium.json", "mixins.iris.compat.json")
+            .replace("sodium 0.9.3-beta.4+mc26.3", "other 1.0.0")
+            .replace("sodium: Sodium 0.9.3-beta.4+mc26.3", "other: Other 1.0.0")
+            .replace("\t- sodium ", "\t- other ");
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "Iris failed to patch RenderSectionManager");
+        assert_eq!(d.mods, ["iris"]);
+    }
+
+    #[test]
+    fn a_level_npe_without_an_earlier_mixin_failure_is_unchanged() {
+        let text = without_mixin_failure_1097();
+        assert!(text.contains("this.level"));
+        // Only a texture ERROR above the crash: not promoted, and the level NPE keeps its old answer.
+        assert!(text.contains("Failed to load texture"));
+        assert_eq!(diagnose(&text), None);
+    }
+
+    /// The fixture as a log with no crash report: only the launcher's exit line after the game's.
+    fn no_report_1097(npe: bool) -> String {
+        let (log, _) = REPORT_1097.split_once("---- crash report ----\n").unwrap();
+        let start = log.find("[21:03:52]").unwrap();
+        let end = log.find("#@!@# Game crashed").unwrap();
+        let tail = if npe {
+            "[21:03:52] [Render thread/ERROR]: Unable to render\njava.lang.NullPointerException: Cannot invoke \"net.minecraft.client.multiplayer.ClientLevel.tickRateManager()\" because \"this.level\" is null\n\tat knot//net.minecraft.client.Camera.getCameraEntityPartialTicks(Camera.java:312)\n"
+        } else {
+            ""
+        };
+        format!("{}{tail}{}", &log[..start], &log[end..])
+    }
+
+    #[test]
+    fn exit_without_a_report_needs_a_later_level_npe_to_blame_the_mixin_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        // A later level-null NPE: diagnosed, by the exit path and the upload alike.
+        let with = no_report_1097(true);
+        let d = crate::crash_conflicts::diagnose_exit_in(&with, -1, dir.path()).unwrap();
+        // No mod list from a report: the names are the loader's ids.
+        assert_eq!(
+            d.title,
+            "iris failed to patch sodium: mismatched mod versions"
+        );
+        assert_eq!(d.mods, ["iris", "sodium"]);
+        let lines: Vec<&str> = with.lines().collect();
+        let upload = Report::build(
+            "26.3",
+            "Fabric",
+            "Game exited with code -1 (0xFFFFFFFF)",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        // No mod list from a report: the names are the loader's ids.
+        assert_eq!(
+            upload.title,
+            "iris failed to patch sodium: mismatched mod versions"
+        );
+        let (_, after) = upload.log.split_once("---- first error ----\n").unwrap();
+        assert!(
+            after
+                .split("\n\n")
+                .next()
+                .unwrap()
+                .contains("Mixin transformation of net.caffeinemc"),
+            "{after}"
+        );
+        // The log just ends after the failure (killed, driver crash, closed): not blamed on it.
+        let without = no_report_1097(false);
+        assert!(without.contains("Critical injection failure"));
+        let d = crate::crash_conflicts::diagnose_exit_in(&without, -1, dir.path());
+        assert!(
+            d.is_none_or(|d| !d.title.contains("failed to patch")),
+            "blamed without a follow-on signal"
+        );
+        let lines: Vec<&str> = without.lines().collect();
+        let upload = Report::build(
+            "26.3",
+            "Fabric",
+            "Game exited with code -1 (0xFFFFFFFF)",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(upload.title, "Game exited with code -1 (0xFFFFFFFF)");
+        // An unrelated NPE after the failure is no follow-on signal either.
+        let other = with.replace(
+            "because \"this.level\" is null",
+            "because \"stack\" is null",
+        );
+        assert_eq!(
+            crate::crash_conflicts::diagnose_earlier_mixin_failure(&other, &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_vanilla_target_class_does_not_borrow_the_patchers_config_words() {
+        let text = REPORT_1097.replace(
+            "net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager",
+            "net.minecraft.client.renderer.LevelRenderer",
+        );
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "Iris failed to patch LevelRenderer");
+        assert_eq!(d.mods, ["iris"]);
+    }
+
+    #[test]
+    fn a_common_word_mod_id_is_not_taken_as_the_target() {
+        // "client" is a middle segment and a common word.
+        let text = REPORT_1097
+            .replace(
+                "net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager",
+                "com.example.other.client.Thing",
+            )
+            .replace("mixins.iris.compat.sodium.json", "mixins.iris.compat.json")
+            .replace("\t- lithium ", "\t- client ");
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "Iris failed to patch Thing");
+        assert_eq!(d.mods, ["iris"]);
+        // An id with an underscore matches its package segment after a domain and author.
+        let text = REPORT_1097
+            .replace(
+                "net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager",
+                "com.example.particlecore.Thing",
+            )
+            .replace("mixins.iris.compat.sodium.json", "mixins.iris.compat.json")
+            .replace("\t- lithium ", "\t- particle_core ");
+        let d = diagnose(&text).unwrap();
+        assert!(d.title.starts_with("Iris failed to patch"), "{}", d.title);
+        assert_eq!(d.mods, ["iris", "particle_core"]);
+    }
+
+    #[test]
+    fn an_earlier_launchs_mixin_failure_is_not_used() {
+        let failure_start = REPORT_1097.find("[21:03:33]").unwrap();
+        let failure_end = REPORT_1097.find("[21:03:35]").unwrap();
+        let failure = &REPORT_1097[failure_start..failure_end];
+        let previous = format!(
+            "[Arctic diagnostics] exit trace installed; pid=100 launch=old-1; max heap=6144 MB\n{failure}[Arctic diagnostics] exit Runtime.exit() called with status: 1\n"
+        );
+        let both = format!("{previous}{}", without_mixin_failure_1097());
+        assert_eq!(diagnose(&both), None);
+        // The same failure inside the launch itself still counts.
+        let same = format!("{previous}{REPORT_1097}");
+        assert_eq!(diagnose(&same).unwrap().title, TITLE_1097);
+    }
+
+    #[test]
+    fn a_crash_with_its_own_cause_is_not_replaced_by_the_earlier_mixin_failure() {
+        let mod_stack = REPORT_1097.replace(
+            "java.lang.NullPointerException: Cannot invoke \"net.minecraft.client.multiplayer.ClientLevel.tickRateManager()\" because \"this.level\" is null\n\tat knot//net.minecraft.client.Camera.getCameraEntityPartialTicks(Camera.java:312)",
+            "java.lang.IllegalStateException: Bad state\n\tat knot//com.example.other.Thing.run(Thing.java:12)",
+        );
+        assert_ne!(mod_stack, REPORT_1097);
+        assert_eq!(diagnose(&mod_stack), None);
+        let oom = REPORT_1097.replace(
+            "java.lang.NullPointerException: Cannot invoke \"net.minecraft.client.multiplayer.ClientLevel.tickRateManager()\" because \"this.level\" is null",
+            "java.lang.OutOfMemoryError: Java heap space",
+        );
+        let d = diagnose(&oom).unwrap();
+        assert!(!d.title.contains("failed to patch"), "{}", d.title);
+        // A Fabric loader resolution error keeps its own answer.
+        let resolution = format!("{REPORT_1097}\n{VULKAN_SODIUM_CONFLICT}");
+        assert_eq!(
+            diagnose(&resolution).unwrap().title,
+            "Sodium and VulkanMod don't work together"
+        );
     }
 
     #[test]
