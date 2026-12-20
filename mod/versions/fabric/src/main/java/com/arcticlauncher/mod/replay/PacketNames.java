@@ -241,6 +241,12 @@ final class PacketNames {
 	/** The packet's protocol name, or "" if it isn't one we know. */
 	static String of(Class<?> type) {
 		String name = NAMES.get(type);
+		//#if MC >= 1.19.4
+		// Before 1.20.5 the delimiter is an anonymous subclass, so it can't be listed by class.
+		if (name == null && net.minecraft.network.protocol.BundleDelimiterPacket.class.isAssignableFrom(type)) {
+			return "bundle_delimiter";
+		}
+		//#endif
 		return name == null ? "" : name;
 	}
 }
