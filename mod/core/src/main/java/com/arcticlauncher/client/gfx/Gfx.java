@@ -12,6 +12,12 @@ public interface Gfx {
 
 	int height();
 
+	/**
+	 * The game's own crosshair is centered on pixel {@code width / 2} (up to 1.12.2) rather than
+	 * {@code (width - 1) / 2} (1.13 on), which differ on even-sized screens.
+	 */
+	default boolean vanillaCrosshairAtHalf() { return false; }
+
 	/** Scope the test font to menu lettering. Returns the previous value. */
 	default boolean menuText(boolean on) { return false; }
 

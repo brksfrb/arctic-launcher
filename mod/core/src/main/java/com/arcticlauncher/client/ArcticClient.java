@@ -322,7 +322,7 @@ public final class ArcticClient {
 			return true;
 		}
 		if (config.rangeIndicator && platform.hasFeatures()) {
-			com.arcticlauncher.client.hud.Crosshair.range(g, g.width() / 2, g.height() / 2);
+			com.arcticlauncher.client.hud.Crosshair.range(g);
 		}
 		if (!config.crosshair.enabled || !platform.hasFeatures()) {
 			return false;
