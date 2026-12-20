@@ -670,3 +670,45 @@ fn mojang_alternates_rewrite_only_verified_host_and_path_pairs() {
         assert_eq!(mojang_alternate(url), None, "{url}");
     }
 }
+
+#[test]
+fn locked_destination_is_not_retried_across_attempts_or_mirrors() {
+    let server = Server::start(|_, _, stream| respond(stream, 200, DATA.len(), "", DATA));
+    let dir = tempfile::tempdir().unwrap();
+    let job = server.job(dir.path(), DATA);
+    fs::write(&job.dest, b"stale dll").unwrap();
+    let reporter = Reporter {
+        stage: "test",
+        progress: &|_| {},
+        start: Instant::now(),
+        last_ms: AtomicU64::new(0),
+        files_done: AtomicU64::new(0),
+        files_total: 1,
+        bytes_done: AtomicU64::new(0),
+        bytes_total: DATA.len() as u64,
+        all_sizes_known: true,
+        fast_batch: Default::default(),
+    };
+    let limits = Arc::new(TransferLimits::new(4));
+    // The destination can neither be replaced nor moved aside (os error 5).
+    crate::net::locked_file::tests::HOOK.with(|h| {
+        *h.borrow_mut() = Some(std::rc::Rc::new(|_, _| {
+            Err(crate::net::locked_file::tests::locked_error(5))
+        }));
+    });
+    let mirrors = [
+        format!("{}/mirror-a.jar", server.base),
+        format!("{}/mirror-b.jar", server.base),
+    ];
+    let result = download_with_alternates(&job, &reporter, &limits, mirrors, &policy(5));
+    crate::net::locked_file::tests::HOOK.with(|h| *h.borrow_mut() = None);
+    let error = result.unwrap_err();
+    assert!(matches!(error, Error::FileLocked { .. }), "{error:?}");
+    assert!(error.to_string().contains("client.jar"));
+    assert_eq!(
+        server.requests.lock().unwrap().len(),
+        1,
+        "one download, no retries or mirrors"
+    );
+    assert_eq!(fs::read(&job.dest).unwrap(), b"stale dll");
+}

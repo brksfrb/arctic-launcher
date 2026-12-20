@@ -155,6 +155,7 @@
 		"OverlayDoneMixin",<% } %><% if (startup) { %>
 		"CrashReportPreloadMixin",
 		"LoadingFadeMixin",<% } %>
+		"CrashReportFlagMixin",
 		"WindowMaximizeMixin",
 		"WindowTitleMixin",
 		"MinecraftMaximizeMixin",

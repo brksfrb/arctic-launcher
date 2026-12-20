@@ -159,7 +159,113 @@ fn snapshot(primary: &Path, game_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Sodium keeps its config read-only after failing to parse `sodium-options.json`, then crashes
+/// the game when it saves (crash #1095). Move a file that isn't a JSON object aside so Sodium
+/// writes fresh defaults. Valid files are untouched; any I/O trouble is only logged.
+pub(super) fn repair_sodium_options(config_dir: &Path) {
+    let path = config_dir.join("sodium-options.json");
+    let corrupt = match fs::read(&path) {
+        Ok(bytes) => !sodium_can_read(&bytes),
+        Err(e) if e.kind() == ErrorKind::NotFound => return,
+        Err(e) => {
+            log::warn!("couldn't check {}: {e}", path.display());
+            return;
+        }
+    };
+    if !corrupt {
+        return;
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    for n in 0u32..100 {
+        let suffix = if n == 0 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
+        let backup = config_dir.join(format!("sodium-options.json.corrupt-{stamp}{suffix}"));
+        if backup.symlink_metadata().is_ok() {
+            continue;
+        }
+        match fs::rename(&path, &backup) {
+            Ok(()) => log::warn!(
+                "{} isn't valid JSON; moved it to {} so Sodium recreates it",
+                path.display(),
+                backup.display()
+            ),
+            Err(e) => log::warn!("couldn't move aside corrupt {}: {e}", path.display()),
+        }
+        return;
+    }
+    log::warn!("too many backups of {}; leaving it", path.display());
+}
+
+/// Whether Sodium's Gson would read `bytes` as an options object: a leading UTF-8 BOM is skipped,
+/// and Gson's lenient reader allows comments and trailing commas. Trailing content after the
+/// object makes Gson fail ("not fully consumed"), as it does here. Other lenient forms (single
+/// quotes, unquoted names) are not recognised; such a file is moved aside, never lost.
+fn sodium_can_read(bytes: &[u8]) -> bool {
+    let bytes = bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(bytes);
+    let is_object =
+        |b: &[u8]| serde_json::from_slice::<serde_json::Value>(b).is_ok_and(|v| v.is_object());
+    if is_object(bytes) {
+        return true;
+    }
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    is_object(strip_lenient_json(text).as_bytes())
+}
+
+/// Drop `//`, `#` and `/* */` comments and commas before a closing bracket, outside strings.
+fn strip_lenient_json(text: &str) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let (mut i, mut in_string) = (0, false);
+    while i < chars.len() {
+        let c = chars[i];
+        if in_string {
+            out.push(c);
+            if c == '\\' && i + 1 < chars.len() {
+                out.push(chars[i + 1]);
+                i += 1;
+            } else if c == '"' {
+                in_string = false;
+            }
+        } else if c == '"' {
+            in_string = true;
+            out.push(c);
+        } else if c == '#' || (c == '/' && chars.get(i + 1) == Some(&'/')) {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        } else if c == '/' && chars.get(i + 1) == Some(&'*') {
+            i += 2;
+            while i < chars.len() && !(chars[i] == '*' && chars.get(i + 1) == Some(&'/')) {
+                i += 1;
+            }
+            i += 2;
+            out.push(' ');
+            continue;
+        } else if c == ','
+            && matches!(
+                chars[i + 1..].iter().find(|c| !c.is_whitespace()),
+                Some('}' | ']')
+            )
+        {
+            // trailing comma: dropped
+        } else {
+            out.push(c);
+        }
+        i += 1;
+    }
+    out
+}
+
 fn snapshot_config(from: &Path, to: &Path) -> Result<()> {
+    repair_sodium_options(from);
     fs::create_dir_all(to).at(to)?;
     for entry in fs::read_dir(from).at(from)? {
         let entry = entry.at(from)?;
@@ -181,6 +287,101 @@ fn snapshot_config(from: &Path, to: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn corrupt_backups(dir: &Path) -> Vec<PathBuf> {
+        fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| {
+                p.file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .starts_with("sodium-options.json.corrupt-")
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sodium_options_repair_moves_only_non_object_json() {
+        let valid = r#"{"quality":{"x":1}}"#;
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("sodium-options.json");
+        repair_sodium_options(temp.path()); // missing: no-op
+        assert!(corrupt_backups(temp.path()).is_empty());
+        fs::write(&file, valid).unwrap();
+        repair_sodium_options(temp.path());
+        assert_eq!(fs::read_to_string(&file).unwrap(), valid);
+        assert!(corrupt_backups(temp.path()).is_empty());
+
+        for (n, bad) in ["\"just a string\"", "{not json", "", "[1]", "null"]
+            .into_iter()
+            .enumerate()
+        {
+            fs::write(&file, bad).unwrap();
+            repair_sodium_options(temp.path());
+            assert!(!file.exists(), "{bad:?}");
+            let backups = corrupt_backups(temp.path());
+            assert_eq!(backups.len(), n + 1, "{bad:?}");
+            assert!(
+                backups
+                    .iter()
+                    .any(|b| fs::read_to_string(b).unwrap() == bad)
+            );
+        }
+    }
+
+    #[test]
+    fn sodium_options_bom_comments_and_trailing_content() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("sodium-options.json");
+        for ok in [
+            &b"\xEF\xBB\xBF{\"a\":1}"[..],
+            b"{\"a\":1,}",
+            b"// hi\n{\"a\":\"//x\", /* c */ \"b\":[1,2,],}",
+        ] {
+            fs::write(&file, ok).unwrap();
+            repair_sodium_options(temp.path());
+            assert_eq!(fs::read(&file).unwrap(), ok);
+            assert!(corrupt_backups(temp.path()).is_empty());
+        }
+        for (n, bad) in [
+            &b"{\"a\":1} extra"[..],
+            b"{\"a\":1}{\"b\":2}",
+            b"\xEF\xBB\xBF\"str\"",
+            b"\xFF\xFEgarbage",
+            b"   ",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            fs::write(&file, bad).unwrap();
+            repair_sodium_options(temp.path());
+            assert!(!file.exists(), "{bad:?}");
+            assert_eq!(corrupt_backups(temp.path()).len(), n + 1);
+        }
+    }
+
+    #[test]
+    fn snapshot_config_repairs_primary_and_copy() {
+        let temp = tempfile::tempdir().unwrap();
+        let from = temp.path().join("primary/config");
+        let to = temp.path().join("copy/config");
+        fs::create_dir_all(&from).unwrap();
+        fs::write(from.join("sodium-options.json"), "\"oops\"").unwrap();
+        fs::write(from.join("other.json"), "{}").unwrap();
+        snapshot_config(&from, &to).unwrap();
+        assert!(!from.join("sodium-options.json").exists());
+        assert!(!to.join("sodium-options.json").exists());
+        assert_eq!(corrupt_backups(&from).len(), 1);
+        assert!(to.join("other.json").exists());
+
+        // A corrupt file that reached a copy directory is repaired too.
+        fs::write(to.join("sodium-options.json"), "").unwrap();
+        repair_sodium_options(&to);
+        assert!(!to.join("sodium-options.json").exists());
+        // The earlier backup was copied along with the rest of the config.
+        assert_eq!(corrupt_backups(&to).len(), 2);
+    }
 
     #[test]
     fn copies_isolate_logs_and_mods_and_the_last_close_keeps_its_options() {

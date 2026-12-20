@@ -261,6 +261,9 @@ pub fn plan_runtime_for(dirs: &DataDirs, component: &str, rosetta: bool) -> Resu
         executables: Vec::new(),
         _lock: lock,
     };
+    // Copies of files that were in use when they were last replaced (see `net::locked_file`).
+    crate::net::locked_file::sweep_stale(&plan.dir, false);
+    crate::net::locked_file::sweep_stale(&plan.dir.join("bin"), false);
     let marker = plan.dir.join(MARKER);
     let installed = read_marker(&marker)?.unwrap_or_default();
     let (installed_sha, embedded_ack) = parse_marker(&installed);
@@ -296,6 +299,7 @@ pub fn plan_runtime_for(dirs: &DataDirs, component: &str, rosetta: bool) -> Resu
         build.version.name
     );
     let manifest: RuntimeManifest = get_mojang_json(&build.manifest.url)?;
+    crate::net::locked_file::sweep_stale(&plan.dir, true);
     // An interrupted install must no longer qualify for warm or offline reuse.
     write_marker(&marker, "")?;
     (plan.jobs, plan.executables) = collect_files(&plan.dir, manifest)?;
@@ -608,7 +612,8 @@ fn collect_files(
 fn verify_file(dest: PathBuf, downloads: FileDownloads) -> Result<Option<DownloadJob>> {
     if let Some(meta) = file_metadata(&dest).at(&dest)?
         && meta.len() == downloads.raw.size
-        && sha1_file(&dest)?.eq_ignore_ascii_case(&downloads.raw.sha1)
+        // A file that can't be read (locked) can't be proven good: let the download decide.
+        && sha1_file(&dest).is_ok_and(|sha| sha.eq_ignore_ascii_case(&downloads.raw.sha1))
     {
         return Ok(None);
     }
