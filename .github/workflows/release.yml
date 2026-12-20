@@ -50,10 +50,22 @@ jobs:
 
       - name: Toolchain and build folder
         run: |
-          rustup update stable --no-self-update
-          rustup target add x86_64-pc-windows-msvc
-          # Outside the checkout (which is cleaned each run), so later builds reuse it.
-          echo "CARGO_TARGET_DIR=$HOME/arctic-target" >> "$GITHUB_ENV"
+          # Pre-release tags (vX.Y.Z-something) build with the rustc-turbo toolchain.
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" == *-* ]]; then
+            rustup toolchain list | grep -q '^rustc-turbo' || { echo "rustc-turbo toolchain missing on this runner"; exit 1; }
+            TOOLCHAIN="+rustc-turbo"
+            # Separate folder so stable and turbo caches don't mix.
+            CARGO_TARGET_DIR="$HOME/arctic-target-turbo"
+          else
+            rustup update stable --no-self-update
+            rustup target add x86_64-pc-windows-msvc
+            TOOLCHAIN=""
+            # Outside the checkout (which is cleaned each run), so later builds reuse it.
+            CARGO_TARGET_DIR="$HOME/arctic-target"
+          fi
+          echo "TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
+          echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
+          rustc $TOOLCHAIN --version
 
       - name: Check tag matches Cargo version
         if: startsWith(github.ref, 'refs/tags/')
@@ -69,7 +81,7 @@ jobs:
           # Arctic's own Azure client ID (see docs/microsoft-auth.md). Minecraft
           # sign-in works once Mojang has approved it; no rebuild needed then.
           ARCTIC_MSA_CLIENT_ID: ${{ secrets.ARCTIC_MSA_CLIENT_ID }}
-        run: cargo build --release --locked -p arctic-app -p arctic-cli
+        run: cargo $TOOLCHAIN build --release --locked -p arctic-app -p arctic-cli
 
       - name: Build (Windows)
         env:
@@ -77,7 +89,7 @@ jobs:
         run: |
           # Use the target rustflags in .cargo/config.toml even on a shared runner.
           unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
-          cargo xwin build --release --locked --target x86_64-pc-windows-msvc -p arctic-app -p arctic-cli 2>&1 | tee xwin.log
+          cargo $TOOLCHAIN xwin build --release --locked --target x86_64-pc-windows-msvc -p arctic-app -p arctic-cli 2>&1 | tee xwin.log
           # build.rs only warns when the icon can't go in; a release must have it.
           if grep -q "could not embed exe icon" xwin.log; then echo "the Windows exe has no icon"; exit 1; fi
 
