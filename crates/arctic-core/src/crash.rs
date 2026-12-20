@@ -3934,6 +3934,19 @@ fn forge_early_window_failure(text: &str) -> Option<(Diagnosis, String)> {
     {
         return None;
     }
+    // Only a driver's own native code is a driver crash; jvm.dll, LWJGL/GLFW, overlay hooks and
+    // mod libraries keep their own diagnoses.
+    let module = crate::stability::problematic_frame(report)?
+        .strip_prefix("C ")?
+        .trim_start()
+        .strip_prefix('[')?
+        .split(['+', ']'])
+        .next()?
+        .trim()
+        .to_ascii_lowercase();
+    if !gpu_driver_module(&module) {
+        return None;
+    }
     let java_frames = report
         .split_once("\nJava frames:")?
         .1
@@ -8594,6 +8607,55 @@ Game exited with code 1 (0x00000001)";
         let segv =
             EARLY_1118_HS_ERR.replace("EXCEPTION_ACCESS_VIOLATION (0xc0000005)", "SIGSEGV (0xb)");
         assert!(forge_early_window_failure(&segv).is_some());
+    }
+
+    #[test]
+    fn forge_early_window_native_crash_needs_gpu_driver_frame() {
+        let frame = "# C  [ig75icd64.dll+0x1a3136]";
+        assert!(EARLY_1118_HS_ERR.contains(frame));
+        for other in [
+            "# V  [jvm.dll+0x4a1b2c]",
+            "# C  [lwjgl_opengl.dll+0x1a3136]",
+            "# C  [glfw.dll+0x1a3136]",
+            "# C  [RTSSHooks64.dll+0x1a3136]",
+            "# C  [DiscordHook64.dll+0x1a3136]",
+            "# C  [libjvm.so+0x1a3136]",
+        ] {
+            let text = EARLY_1118_HS_ERR.replace(frame, other);
+            assert!(forge_early_window_failure(&text).is_none(), "{other}");
+            let d = diagnose(&text).unwrap();
+            assert!(
+                !d.detail.contains("earlyWindowControl"),
+                "{other}: {}",
+                d.title
+            );
+            assert_eq!(
+                d.title,
+                java_fatal_diagnosis(&text).unwrap().0.title,
+                "{other}"
+            );
+        }
+        let jvm = EARLY_1118_HS_ERR.replace(frame, "# V  [jvm.dll+0x4a1b2c]");
+        assert!(diagnose(&jvm).unwrap().title.contains("jvm.dll"));
+    }
+
+    #[test]
+    fn forge_early_window_other_fatal_kinds_are_not_claimed() {
+        for kind in [
+            "EXCEPTION_STACK_OVERFLOW (0xc00000fd)",
+            "EXCEPTION_IN_PAGE_ERROR (0xc0000006)",
+            "SIGBUS (0x7)",
+        ] {
+            let text = EARLY_1118_HS_ERR.replace("EXCEPTION_ACCESS_VIOLATION (0xc0000005)", kind);
+            assert!(text.contains(kind));
+            assert!(forge_early_window_failure(&text).is_none(), "{kind}");
+            let d = diagnose(&text).unwrap();
+            assert!(
+                !d.detail.contains("earlyWindowControl"),
+                "{kind}: {}",
+                d.title
+            );
+        }
     }
 
     #[test]
