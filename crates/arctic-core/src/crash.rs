@@ -2400,29 +2400,42 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
 
 /// The Vulkan loader reported an invalid or missing physical device and the process then
 /// died in native code (crash #1130: "vkGetPhysicalDeviceProperties: Invalid physicalDevice",
-/// exit 0xC0000409). A Java exception or a VK_ERROR_* result is diagnosed by its own rule.
+/// exit 0xC0000409). Only loader ERROR output counts, and only when Windows named no faulting
+/// module or named vulkan-1.dll (#1008); a driver DLL, jvm.dll or a mod's native library keeps
+/// its own module-based diagnosis. An uncaught Java exception after the loader error or a VK_ERROR_*
+/// result is diagnosed by its own rule.
 fn vulkan_loader_diagnosis(text: &str, exit_code: &str) -> Option<Diagnosis> {
     if !(exit_code.eq_ignore_ascii_case("C0000409") || exit_code.eq_ignore_ascii_case("C0000005")) {
         return None;
     }
-    static LOADER: OnceLock<Regex> = OnceLock::new();
-    static JAVA_ERROR: OnceLock<Regex> = OnceLock::new();
-    let loader = LOADER.get_or_init(|| {
-        Regex::new(
-            r"vkGetPhysicalDeviceProperties\w*: Invalid physicalDevice|vkEnumeratePhysicalDevices|\[Vulkan Loader\]|VUID-vk\w+",
-        )
-        .unwrap()
-    });
-    if !loader.is_match(text) || text.contains("VK_ERROR_") || text.contains("vulkanmod") {
+    let module = text
+        .lines()
+        .find_map(|l| l.strip_prefix("[Arctic diagnostics] native fault: module="))
+        .map(|s| s.split(';').next().unwrap_or(s));
+    if module.is_some_and(|m| !m.eq_ignore_ascii_case("vulkan-1.dll")) {
         return None;
     }
-    let java_error = JAVA_ERROR.get_or_init(|| {
-        Regex::new(
-            r"(?m)^(?:\[std(?:out|err)\] )?\s*at [\w.$/]+\([\w$]+\.java:\d+\)|Exception in thread",
-        )
-        .unwrap()
-    });
-    if java_error.is_match(text) {
+    if text.contains("VK_ERROR_") || text.to_ascii_lowercase().contains("vulkanmod") {
+        return None;
+    }
+    // Byte offset just past the last loader error line.
+    let mut error_end = None;
+    let mut pos = 0;
+    for line in text.split_inclusive('\n') {
+        pos += line.len();
+        let named = line.contains("vkEnumeratePhysicalDevices") || line.contains("VUID-vk");
+        if (line.contains("vkGetPhysicalDeviceProperties")
+            && line.contains("Invalid physicalDevice"))
+            || line.contains("[Vulkan Loader] ERROR")
+            || (named && line.contains("ERROR:"))
+        {
+            error_end = Some(pos);
+        }
+    }
+    let error_end = error_end?;
+    // An uncaught Java exception after the loader error is a Java crash. Handled stack
+    // traces (auth retries and the like) are logged all the time and do not count.
+    if text[error_end..].contains("Exception in thread") {
         return None;
     }
     let adapters = display_adapters(text);
@@ -2446,26 +2459,31 @@ fn vulkan_loader_diagnosis(text: &str, exit_code: &str) -> Option<Diagnosis> {
         .map(|a| a.name.as_str())
         .filter(|n| {
             let l = n.to_ascii_lowercase();
-            l.contains("mumu") || l.contains("bluestacks") || is_generic_adapter(n)
+            [
+                "mumu",
+                "bluestacks",
+                "nox",
+                "ldplayer",
+                "memu",
+                "genymotion",
+                "gameloop",
+            ]
+            .iter()
+            .any(|e| l.contains(e))
         })
         .collect();
     if !virtual_adapters.is_empty() {
         detail.push_str(&format!(
-            " Virtual display adapters were found ({}); quit the emulator or remote-display tool that adds them and uninstall it if the crash continues.",
+            " Android emulator display adapters were found ({}); quit the emulator and uninstall it if the crash continues.",
             virtual_adapters.join(", ")
         ));
     }
-    // display_adapters() merges identical entries, so read the launcher's own count.
-    let raw_count = text.lines().rev().find_map(|l| {
-        l.split_once("display adapters=")?
-            .1
-            .split_whitespace()
-            .next()?
-            .parse::<usize>()
-            .ok()
-    });
+    // display_adapters() merges identical entries, so read the launcher's own count
+    // from the same line.
+    let raw_count =
+        adapter_line(text).and_then(|a| a.split_whitespace().next()?.parse::<usize>().ok());
     if raw_count.is_some_and(|n| n > adapters.len()) {
-        detail.push_str(" The same adapter is listed more than once, which can point to a broken driver install; a clean driver reinstall usually fixes that.");
+        detail.push_str(" The same adapter is listed more than once, which can happen with multiple identical GPUs or a duplicated driver entry; a clean driver reinstall is still worth trying.");
     }
     detail.push_str(
         " No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one.",
@@ -3867,13 +3885,21 @@ const OLD_DRIVER_MONTHS: u32 = 18;
 /// A display adapter whose driver is older than this many months is treated as old when naming drivers.
 const OLD_ADAPTER_DRIVER_MONTHS: u32 = 60;
 
+/// Text after "display adapters=" on the newest runtime diagnostics line.
+fn adapter_line(text: &str) -> Option<&str> {
+    text.lines().rev().find_map(|line| {
+        Some(
+            line.split_once("[Arctic diagnostics] runtime:")?
+                .1
+                .split_once("display adapters=")?
+                .1,
+        )
+    })
+}
+
 fn display_adapters(text: &str) -> Vec<DisplayAdapter> {
     static ADAPTER: OnceLock<Regex> = OnceLock::new();
-    let Some(list) = text.lines().rev().find_map(|line| {
-        let (_, adapters) = line
-            .split_once("[Arctic diagnostics] runtime:")?
-            .1
-            .split_once("display adapters=")?;
+    let Some(list) = adapter_line(text).and_then(|adapters| {
         let (_, entries) = adapters.split_once(" [")?;
         entries.rsplit_once(']').map(|(list, _)| list)
     }) else {
@@ -12025,13 +12051,31 @@ mod vulkan_loader_tests {
         );
         assert!(
             d.detail
-                .contains("Virtual display adapters were found (MuMuPlayer")
+                .contains("Android emulator display adapters were found (MuMuPlayer")
         );
         assert!(!d.detail.contains("listed more than once"));
         let access = text
             .replace("0xC0000409", "0xC0000005")
             .replace("-1073740791", "-1073741819");
         assert_eq!(diagnose(&access).unwrap().title, TITLE);
+    }
+
+    const LOADER_ERROR: &str = "[stderr] [Vulkan Loader] ERROR:          vkGetPhysicalDeviceProperties: Invalid physicalDevice [VUID-vkGetPhysicalDeviceProperties-physicalDevice-parameter]\n";
+    const LOADER_WARNING: &str = "[stderr] [Vulkan Loader] WARNING: loader_add_implicit_layer: layer manifest broken; vkEnumeratePhysicalDevices\n";
+
+    fn exit_text(prefix: &str, fault: &str) -> String {
+        format!(
+            "{prefix}[Arctic diagnostics] process ended after 1000 ms; exit code -1073741819 (0xC0000005; STATUS_ACCESS_VIOLATION)\n[Arctic diagnostics] native fault: {fault}\n"
+        )
+    }
+
+    #[test]
+    fn crash_1008_vulkan_dll_fault_gets_the_loader_diagnosis() {
+        let text = exit_text(
+            LOADER_ERROR,
+            "module=vulkan-1.dll; version=1; exception=0xc0000409; offset=0x1",
+        );
+        assert_eq!(diagnose(&text).unwrap().title, TITLE);
     }
 
     #[test]
@@ -12044,16 +12088,98 @@ mod vulkan_loader_tests {
         // Successful launch: no native exit code.
         let ok = "[stderr] [Vulkan Loader] ERROR: vkEnumeratePhysicalDevices warning\n[Arctic diagnostics] process ended after 90000 ms; exit code 0 (0x00000000)";
         assert!(native_diagnosis(ok).is_none());
-        assert!(diagnose(ok).is_none_or(|d| d.title != TITLE));
-        // A Java crash report or exception keeps its own diagnosis.
+        assert!(diagnose(ok).is_none());
+        // A Java crash report keeps its own diagnosis.
         let report = format!("{REPORT_1130}\n---- Minecraft Crash Report ----\n");
-        assert!(diagnose(&report).is_none_or(|d| d.title != TITLE));
+        assert!(native_diagnosis(&report).is_none());
+        assert_ne!(diagnose(&report).map(|d| d.title), Some(TITLE.to_owned()));
+        // A Java exception after the loader error keeps the generic native diagnosis.
         let java = format!(
             "{REPORT_1130}\nException in thread \"Render thread\" java.lang.IllegalStateException: x\n\tat net.minecraft.Foo.bar(Foo.java:12)\n"
         );
-        assert!(diagnose(&java).is_none_or(|d| d.title != TITLE));
+        assert_eq!(
+            diagnose(&java).unwrap().title,
+            "Minecraft crashed in native code"
+        );
         // VK_ERROR_* results are the driver rule's.
         let vk = format!("{REPORT_1130}\nVK_ERROR_DEVICE_LOST\n");
-        assert!(diagnose(&vk).is_none_or(|d| d.title != TITLE));
+        assert_eq!(
+            diagnose(&vk).unwrap().title,
+            "Minecraft crashed in native code"
+        );
+        let vkmod = format!("{REPORT_1130}\nnet.VulkanMod loaded\n");
+        assert_eq!(
+            diagnose(&vkmod).unwrap().title,
+            "Minecraft crashed in native code"
+        );
+    }
+
+    #[test]
+    fn handled_old_java_trace_does_not_suppress_the_diagnosis() {
+        let text = format!(
+            "[stderr] \tat net.minecraft.Foo.bar(Foo.java:12)\n{REPORT_1130}\n\tat net.minecraft.Foo.baz(Foo.java:13)\n"
+        );
+        assert_eq!(diagnose(&text).unwrap().title, TITLE);
+    }
+
+    #[test]
+    fn loader_warning_is_not_a_trigger() {
+        // Warning, then a fault in a different module: the module's diagnosis stays.
+        let t = exit_text(
+            LOADER_WARNING,
+            "module=foo_native.dll; version=1; exception=0xc0000005; offset=0x1",
+        );
+        assert_eq!(
+            diagnose(&t).unwrap().title,
+            "Minecraft crashed in native code (foo_native.dll)"
+        );
+        // Warning, then a fault with no known module.
+        let t = exit_text(
+            LOADER_WARNING,
+            "no matching Application Error 1000 or WER report captured",
+        );
+        assert_eq!(
+            diagnose(&t).unwrap().title,
+            "Minecraft crashed in native code"
+        );
+        // Warning, then a native crash in jvm.dll.
+        let t = exit_text(
+            LOADER_WARNING,
+            "module=jvm.dll; version=1; exception=0xc0000005; offset=0x1",
+        );
+        assert_eq!(
+            diagnose(&t).unwrap().title,
+            "Minecraft crashed in native code (jvm.dll)"
+        );
+    }
+
+    #[test]
+    fn loader_error_does_not_override_other_faulting_modules() {
+        for m in [
+            "nvoglv64.dll",
+            "atio6axx.dll",
+            "igxelpicd64.dll",
+            "jvm.dll",
+            "foo_native.dll",
+        ] {
+            let t = exit_text(
+                LOADER_ERROR,
+                &format!("module={m}; version=1; exception=0xc0000005; offset=0x1"),
+            );
+            assert_eq!(
+                diagnose(&t).unwrap().title,
+                format!("Minecraft crashed in native code ({m})")
+            );
+        }
+    }
+
+    #[test]
+    fn only_emulator_adapters_get_the_emulator_note() {
+        let text = "[Arctic diagnostics] runtime: agent=false; display adapters=2 [Microsoft Basic Display Adapter (driver 10.0, 1-1-2024), Hyper-V Video (driver 1.0, 1-1-2024)]\n".to_owned()
+            + LOADER_ERROR
+            + "[Arctic diagnostics] process ended after 1000 ms; exit code -1073740791 (0xC0000409; fail-fast)\n";
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, TITLE);
+        assert!(!d.detail.contains("emulator display adapters"));
     }
 }
