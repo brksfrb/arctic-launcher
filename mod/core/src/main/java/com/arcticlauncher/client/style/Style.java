@@ -61,11 +61,11 @@ public final class Style {
 
 	/** Arctic menu chrome shared by the catalog, editor and native title/pause controls. */
 	public static final Style D4 = new Builder("arctic", "Arctic", "mods.style.arctic.description") // i18n-ignore
-			.accent(0xFF7BD0F4, 0xFF061523)
+			.accent(0xFF38B2F6, 0xFFFFFFFF)
 			.sky(ARCTIC.skyTop, ARCTIC.skyBottom, ARCTIC.aurora)
 			.mountains(ARCTIC.mountainsBack, ARCTIC.mountainsFront)
-			.surfaces(0xE60F1929, 0x737BD0F4, 0xFF152236, 0xFF223B50, 0xFF111B29, 0xB80B1524)
-			.ink(0xFFE7F1FF, 0xFF8CA9C6, ARCTIC.hud)
+			.surfaces(0xF00D1520, 0x4C9BD3F7, 0xF015212F, 0xFF1F3348, 0xE0111A26, 0xE00B131D)
+			.ink(0xFFF2F8FF, 0xFF7F95AD, ARCTIC.hud)
 			.build();
 
 	public static final Style AURORA = new Builder("aurora", "Aurora", "mods.style.aurora.description") // i18n-ignore

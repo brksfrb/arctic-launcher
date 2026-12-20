@@ -192,11 +192,13 @@ final class TabPage extends Page {
 			tx += ICON + 3;
 		}
 		int room = frame.end() - tx - (mod != null && mod.hasSwitch() ? SWITCH_W + 8 : 0);
-		g.text(Draw.fit(g, tab.title(), room), tx, frame.top + 1, s.text, false);
+		boolean frosted = s == Style.D4;
+		g.text(frosted ? com.arcticlauncher.client.style.Ice.bold(g, tab.title(), room) : Draw.fit(g, tab.title(), room),
+				tx, frame.top + 1, s.text, false);
 		String status = tab.status();
 		String hint = status != null ? status : tab.hint();
 		g.text(Draw.fit(g, hint, room), tx, frame.top + 12, status != null ? s.accent : s.muted, false);
-		g.fill(frame.content, frame.top + 22, frame.end(), frame.top + 23, s.border);
+		g.fill(frame.content, frame.top + 22, frame.end(), frame.top + 23, frosted ? com.arcticlauncher.client.style.Ice.DIVIDER : s.border);
 		tab.draw(g, s, mx, my);
 	}
 
