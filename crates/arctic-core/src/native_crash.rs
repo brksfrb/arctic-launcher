@@ -13,6 +13,25 @@ pub(crate) fn is_native(code: i32) -> bool {
     )
 }
 
+/// Whether to look up Windows' crash record for this exit. Native exit statuses always qualify.
+/// Any other failure status (such as -1, which the fail-fast and TerminateProcess paths leave)
+/// qualifies only when the tracer saw the JVM skip its shutdown hook, so ordinary Java exits
+/// never pay for the lookup.
+#[cfg(any(windows, test))]
+pub(crate) fn should_collect(
+    code: i32,
+    hook: crate::crash::ShutdownHook,
+    killed: bool,
+    crash_files: bool,
+) -> bool {
+    if killed || crash_files || code == 0 {
+        return false;
+    }
+    is_native(code)
+        || (hook == crate::crash::ShutdownHook::DidNotRun
+            && (code == -1 || code as u32 >= 0x8000_0000))
+}
+
 #[cfg(any(windows, test))]
 #[derive(Debug, PartialEq, Eq)]
 struct Fault {
@@ -30,6 +49,11 @@ fn java_exe(name: &str) -> bool {
 }
 
 #[cfg(any(windows, test))]
+fn file_name(path: &str) -> &str {
+    path.rsplit(['\\', '/']).next().unwrap_or("").trim()
+}
+
+#[cfg(any(windows, test))]
 fn process_id(value: &str) -> Option<u32> {
     match value
         .strip_prefix("0x")
@@ -41,7 +65,7 @@ fn process_id(value: &str) -> Option<u32> {
 }
 
 #[cfg(any(windows, test))]
-fn parse(text: &str, pid: u32) -> Option<Fault> {
+fn parse(text: &str, pid: u32, exe: &str) -> Option<Fault> {
     // /l:en-US makes the rendered Application Error fields independent of OS language.
     for event in text.split("Event[") {
         let field = |name: &str| -> Option<&str> {
@@ -50,29 +74,40 @@ fn parse(text: &str, pid: u32) -> Option<Fault> {
                 .find_map(|line| line.trim().strip_prefix(name))
                 .map(str::trim)
         };
-        let Some(process) = field("Faulting process id:") else {
+        // Real Application Error events always carry the process id; another instance of the
+        // same executable crashing inside the time window must not be attributed to this one.
+        if field("Faulting process id:").and_then(process_id) != Some(pid) {
+            continue;
+        }
+        let Some(app) = field("Faulting application name:").and_then(|a| a.split(',').next())
+        else {
             continue;
         };
-        if process_id(process) != Some(pid) {
+        let app = app.trim();
+        if !(java_exe(app) || (!exe.is_empty() && app.eq_ignore_ascii_case(file_name(exe)))) {
             continue;
         }
-        let app = field("Faulting application name:")?
-            .split(',')
-            .next()?
-            .trim();
-        if !java_exe(app) {
+        let Some(module) = field("Faulting module name:") else {
             continue;
-        }
-        let module = field("Faulting module name:")?;
-        let (module, rest) = module.split_once(", version:")?;
-        let version = rest.split(',').next()?.trim();
+        };
+        let Some((module, rest)) = module.split_once(", version:") else {
+            continue;
+        };
+        let version = rest.split(',').next().unwrap_or("").trim();
         // Keep file names only: Windows event paths contain user names.
-        let module = module.rsplit(['\\', '/']).next()?.trim();
+        let module = file_name(module);
+        let (Some(exception), Some(offset)) = (field("Exception code:"), field("Fault offset:"))
+        else {
+            continue;
+        };
+        if module.is_empty() || module.contains(';') || module.chars().any(char::is_control) {
+            continue;
+        }
         return Some(Fault {
             module: module.into(),
             version: version.into(),
-            exception: field("Exception code:")?.into(),
-            offset: field("Fault offset:")?.into(),
+            exception: exception.into(),
+            offset: offset.into(),
         });
     }
     None
@@ -112,7 +147,13 @@ fn bundled_owner(mods: &std::path::Path, module: &str) -> Option<String> {
 }
 
 #[cfg(windows)]
-fn query_event(pid: u32, begin: SystemTime, end: SystemTime, deadline: Instant) -> Option<Fault> {
+fn query_event(
+    pid: u32,
+    exe: &str,
+    begin: SystemTime,
+    end: SystemTime,
+    deadline: Instant,
+) -> Option<Fault> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     let begin: chrono::DateTime<chrono::Utc> = begin.into();
@@ -168,7 +209,7 @@ fn query_event(pid: u32, begin: SystemTime, end: SystemTime, deadline: Instant) 
         return None;
     }
     let bytes = reader.join().ok()?;
-    parse(&String::from_utf8_lossy(&bytes), pid)
+    parse(&String::from_utf8_lossy(&bytes), pid, exe)
 }
 
 #[cfg(windows)]
@@ -183,6 +224,7 @@ pub(crate) fn collect(
     let budget = Duration::from_secs(10);
     let deadline = now + budget;
     let begin = start.max(exit - Duration::from_secs(15));
+    let exe_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
     // Absolute offsets keep retries spaced without accumulating sleeps after a slow query.
     let mut fault = None;
     for ms in [0, 500, 1500, 3000, 6000, 8000] {
@@ -195,7 +237,7 @@ pub(crate) fn collect(
             break;
         }
         let attempt = deadline.min(Instant::now() + Duration::from_secs(3));
-        if let Some(found) = query_event(pid, begin, SystemTime::now(), attempt) {
+        if let Some(found) = query_event(pid, exe_name, begin, SystemTime::now(), attempt) {
             fault = Some((found, ""));
             break;
         }
@@ -245,7 +287,7 @@ mod tests {
     #[test]
     fn application_error_1000() {
         let text = "Event[0]:\n  Event ID: 1000\n  Description:\nFaulting application name: Arctic Client.exe, version: 21.0.1.0, time stamp: 0x123\nFaulting module name: C:\\Users\\Alice\\nvoglv64.dll, version: 32.0.15.8266, time stamp: 0x456\nException code: 0xc0000409\nFault offset: 0x0000000000123456\nFaulting process id: 0x1234\nFaulting application path: C:\\Users\\Alice\\Arctic Client.exe";
-        let f = parse(text, 0x1234).unwrap();
+        let f = parse(text, 0x1234, "Arctic Client.exe").unwrap();
         assert_eq!(
             f,
             Fault {
@@ -255,10 +297,82 @@ mod tests {
                 offset: "0x0000000000123456".into()
             }
         );
-        assert!(parse(text, 99).is_none());
+        assert!(parse(text, 99, "Arctic Client.exe").is_none());
         let other = text.replace("0x1234", "0x9999");
-        assert_eq!(parse(&format!("{other}\n{text}"), 0x1234), Some(f));
-        assert!(parse(&text.replace("Arctic Client.exe", "other.exe"), 0x1234).is_none());
-        assert!(parse("unavailable", 0x1234).is_none());
+        assert_eq!(
+            parse(&format!("{other}\n{text}"), 0x1234, "Arctic Client.exe"),
+            Some(f)
+        );
+        assert!(
+            parse(
+                &text.replace("Arctic Client.exe", "other.exe"),
+                0x1234,
+                "Arctic Client.exe"
+            )
+            .is_none()
+        );
+        assert!(parse("unavailable", 0x1234, "").is_none());
+    }
+
+    const AMD: &str = "Event[3]:\n  Log Name: Application\n  Event ID: 1000\n  Description:\nFaulting application name: Arctic Client.exe, version: 21.0.8.0, time stamp: 0x6a1\nFaulting module name: C:\\Windows\\System32\\DriverStore\\FileRepository\\u0384.inf_amd64\\B384\\atio6axx.dll, version: 31.0.12031.1004, time stamp: 0x640f\nException code: 0xc0000005\nFault offset: 0x00000000009f1e2a\nFaulting process id: 0x1c8c\nFaulting application path: C:\\Users\\Burak\\AppData\\Arctic Client.exe\n";
+
+    #[test]
+    fn event_1000_for_a_gpu_driver_module_strips_paths() {
+        let f = parse(AMD, 0x1c8c, "Arctic Client.exe").unwrap();
+        assert_eq!(f.module, "atio6axx.dll");
+        assert_eq!(f.version, "31.0.12031.1004");
+        assert_eq!(f.exception, "0xc0000005");
+        assert_eq!(f.offset, "0x00000000009f1e2a");
+        // Decimal process ids are accepted too.
+        assert!(parse(&AMD.replace("0x1c8c", "7308"), 0x1c8c, "").is_some());
+    }
+
+    #[test]
+    fn event_1000_rejects_pid_and_executable_mismatches() {
+        assert!(parse(AMD, 0x1c8d, "Arctic Client.exe").is_none());
+        let other = AMD.replace("Arctic Client.exe, version", "notepad.exe, version");
+        assert!(parse(&other, 0x1c8c, "Arctic Client.exe").is_none());
+        // The launched executable's own name is accepted even if it is not a Java name.
+        assert!(parse(&other, 0x1c8c, r"C:\Games\notepad.exe").is_some());
+    }
+
+    #[test]
+    fn event_1000_without_a_process_id_is_never_matched() {
+        let pidless = AMD.replace("Faulting process id: 0x1c8c\n", "");
+        assert!(parse(&pidless, 1, "Arctic Client.exe").is_none());
+        assert!(parse(&pidless, 0x1c8c, "").is_none());
+        // A mismatching id is skipped, and a later event with the right id still matches.
+        let mixed = format!("{}{AMD}", AMD.replace("0x1c8c", "0x9"));
+        assert_eq!(parse(&mixed, 0x1c8c, "").unwrap().module, "atio6axx.dll");
+        assert!(parse(&AMD.replace("0x1c8c", "0x9"), 0x1c8c, "").is_none());
+    }
+
+    #[test]
+    fn event_1000_rejects_incomplete_or_hostile_fields() {
+        assert!(parse(&AMD.replace("Faulting module name", "Other"), 0x1c8c, "").is_none());
+        assert!(parse(&AMD.replace("Exception code:", "Code:"), 0x1c8c, "").is_none());
+        let semi = AMD.replace("atio6axx.dll,", "a;b.dll,");
+        assert!(parse(&semi, 0x1c8c, "").is_none());
+    }
+
+    #[test]
+    fn collection_is_gated_on_exit_evidence() {
+        use crate::crash::ShutdownHook::{DidNotRun, NotInstalled, Ran};
+        // Exit -1 with a hook that never ran, no crash files: look it up.
+        assert!(should_collect(-1, DidNotRun, false, false));
+        assert!(should_collect(0xC0000005u32 as i32, Ran, false, false));
+        // Ordinary exits, an existing crash report/hs_err, kills and unknown hooks: skip.
+        assert!(!should_collect(-1, Ran, false, false));
+        assert!(!should_collect(-1, NotInstalled, false, false));
+        assert!(!should_collect(1, DidNotRun, false, false));
+        assert!(!should_collect(0, DidNotRun, false, false));
+        assert!(!should_collect(-1, DidNotRun, true, false));
+        assert!(!should_collect(-1, DidNotRun, false, true));
+        assert!(!should_collect(
+            0xC0000005u32 as i32,
+            DidNotRun,
+            false,
+            true
+        ));
     }
 }

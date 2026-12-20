@@ -816,7 +816,7 @@ fn download_with_alternates(
     let Err(mut error) = retry_job(job, reporter, limits, policy, &mut segmented) else {
         return Ok(());
     };
-    if job.has_hash() {
+    if job.has_hash() && !super::locked_file::is_local_lock(&error) {
         let mut tried = HashSet::from([job.source().to_owned()]);
         for url in alternates {
             if !tried.insert(url.clone()) {
@@ -830,6 +830,10 @@ fn download_with_alternates(
                     if !matches!(error, Error::DownloadInterrupted(_)) =>
                 {
                     error = e;
+                }
+                Err(e) if super::locked_file::is_local_lock(&e) => {
+                    error = e;
+                    break;
                 }
                 Err(_) => {}
             }
@@ -907,7 +911,11 @@ fn retry_job(
             job.file_name(),
             host(job.source())
         );
-        if attempt >= policy.attempts || is_not_found(&e) || is_refused_offline(&e) {
+        if attempt >= policy.attempts
+            || is_not_found(&e)
+            || is_refused_offline(&e)
+            || super::locked_file::is_local_lock(&e)
+        {
             return Err(match e {
                 Error::Http(_) => interruption.unwrap_or(e),
                 _ => e,
@@ -1166,7 +1174,7 @@ fn download_one(
             return Err(e);
         }
     }
-    fs::rename(&raw_part, &job.dest).at(&job.dest)
+    super::locked_file::place_file(&raw_part, &job.dest, job.sha1.as_deref())
 }
 
 fn decompress(job: &DownloadJob, compressed: &Path, raw: &Path) -> Result<()> {
@@ -1228,7 +1236,7 @@ pub(crate) fn download_before(job: DownloadJob, deadline: Instant) -> Result<()>
             job.file_name()
         )));
     }
-    fs::rename(&job.dest, &dest).at(&dest)
+    super::locked_file::place_file(&job.dest, &dest, job.sha1.as_deref())
 }
 
 /// Detect a crawling final file on a batch that has already demonstrated fast throughput.
@@ -1535,7 +1543,7 @@ fn download_segmented(
         part.discard(job, &tmp)?;
         return Err(Error::Checksum(job.file_name().into_owned()).into());
     }
-    fs::rename(&tmp, &job.dest).at(&job.dest)?;
+    super::locked_file::place_file(&tmp, &job.dest, job.sha1.as_deref())?;
     Ok(())
 }
 

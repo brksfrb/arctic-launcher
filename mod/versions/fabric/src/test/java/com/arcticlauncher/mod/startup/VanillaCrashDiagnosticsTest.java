@@ -12,6 +12,20 @@ class VanillaCrashDiagnosticsTest {
         assertGuard(CrashReport.class, "arctic$captureSaveFailure", Object.class, Object.class);
     }
 
+    @Test
+    void minecraftCrashStampsTheSharedCrashingProperty() {
+        String key = VanillaCrashDiagnostics.CRASHING_PROPERTY;
+        System.clearProperty(key);
+        try {
+            long before = System.nanoTime();
+            VanillaCrashDiagnostics.markCrashing();
+            long stamp = Long.parseLong(System.getProperty(key));
+            assertTrue(stamp - before >= 0 && System.nanoTime() - stamp >= 0);
+        } finally {
+            System.clearProperty(key);
+        }
+    }
+
     private void assertGuard(Class<?> original, String guard, Class<?>... params) throws Exception {
         String name = original.getName().replace('.', '/');
         assertTrue(VanillaCrashDiagnostics.targets(name));
