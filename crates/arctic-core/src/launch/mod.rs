@@ -518,6 +518,8 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
     // once, so it uses what is on disk and never waits on timeouts. The answer belongs to this
     // launch alone and ends with its preparation.
     let _offline = crate::net::offline::OfflineLaunch::begin(req.dirs);
+    // Every launch path (GUI, CLI, examples) goes through here with its final game dir.
+    session::repair_sodium_options(&game_dir.join("config"));
     prepare_files(req, game_dir, progress).map_err(needs_internet_once)
 }
 
