@@ -3882,6 +3882,14 @@ enum EarlyWindowFailure {
     DriverCrash,
 }
 
+/// How many of the crashing thread's top Java frames may precede the early-window frame. The
+/// early window's own draw frame sits under a few LWJGL/GL call frames in real reports (#1118).
+const EARLY_WINDOW_FRAME_DEPTH: usize = 12;
+
+/// hs_err fatal-line markers of a native memory-access fault, the only fatal kind taken to be a
+/// driver crash. Out-of-memory and other fatals keep their own diagnoses.
+const EARLY_WINDOW_FATAL_KINDS: [&str; 2] = ["EXCEPTION_ACCESS_VIOLATION", "SIGSEGV"];
+
 /// Fatal early-window failures that must win over the generic exit-code and native-code
 /// diagnoses. Needs the failure itself, not just the early display being loaded: every Forge
 /// 1.20.x launch lists fmlearlydisplay on the classpath and logs "Loading ImmediateWindowProvider".
@@ -3912,14 +3920,26 @@ fn forge_early_window_failure(text: &str) -> Option<(Diagnosis, String)> {
             head_of(m.as_str(), 2048).to_owned(),
         ));
     }
-    // A native crash counts only when the crashing thread was in the early window's own code.
+    // A native crash counts only when it is a memory-access fault (not out-of-memory, a JIT
+    // compiler crash or other fatals with their own diagnosis) in the early window's own code.
     let (_, report, fatal) = java_fatal_error_at(text)?;
+    if !EARLY_WINDOW_FATAL_KINDS
+        .iter()
+        .any(|kind| fatal.contains(kind))
+        || report.lines().any(|line| {
+            let line = line.trim_start();
+            line.starts_with("Current CompileTask:")
+                || (line.starts_with("Current thread ") && line.contains("CompilerThread"))
+        })
+    {
+        return None;
+    }
     let java_frames = report
         .split_once("\nJava frames:")?
         .1
         .lines()
         .skip(1)
-        .take(12)
+        .take(EARLY_WINDOW_FRAME_DEPTH)
         .find(|line| frame.is_match(line))?;
     Some((
         forge_early_window_diagnosis(text, EarlyWindowFailure::DriverCrash),
@@ -3988,7 +4008,7 @@ fn forge_early_window_diagnosis(text: &str, failure: EarlyWindowFailure) -> Diag
             ),
             EarlyWindowFailure::DriverCrash => (
                 "The graphics driver crashed in Forge's loading window",
-                "crashed the graphics driver while drawing, so the game closed.",
+                "crashed natively while drawing, probably in the graphics driver, so the game closed.",
             ),
         };
         Diagnosis::new(
@@ -4001,8 +4021,10 @@ fn forge_early_window_diagnosis(text: &str, failure: EarlyWindowFailure) -> Diag
     } else {
         let reason = match failure {
             EarlyWindowFailure::NoContext => "the graphics driver reported no OpenGL context",
-            EarlyWindowFailure::Timeout => "the graphics driver did not set up its window in time",
-            EarlyWindowFailure::DriverCrash => "the graphics driver crashed while drawing it",
+            EarlyWindowFailure::Timeout => "it did not finish setting up its window in time",
+            EarlyWindowFailure::DriverCrash => {
+                "it crashed natively while drawing, in the graphics driver"
+            }
         };
         let mut vendors: Vec<&str> = old.iter().map(|a| gpu_vendor(&a.name)).collect();
         vendors.dedup();
@@ -8441,7 +8463,10 @@ Game exited with code 1 (0x00000001)";
             d.title,
             "The graphics driver is too old for Forge's loading window"
         );
-        assert!(d.detail.contains("did not set up its window in time"));
+        assert!(
+            d.detail
+                .contains("did not finish setting up its window in time")
+        );
         assert!(d.detail.contains("earlyWindowControl=false"));
     }
 
@@ -8452,10 +8477,7 @@ Game exited with code 1 (0x00000001)";
             d.title,
             "The graphics driver crashed in Forge's loading window"
         );
-        assert!(
-            d.detail
-                .contains("crashed the graphics driver while drawing")
-        );
+        assert!(d.detail.contains("crashed natively while drawing"));
         assert!(d.detail.contains("earlyWindowControl=false"));
         assert!(matched.contains("EXCEPTION_ACCESS_VIOLATION"));
         assert!(matched.contains("EarlyFramebuffer.draw"));
@@ -8473,7 +8495,10 @@ Game exited with code 1 (0x00000001)";
             d.title,
             "The graphics driver is too old for Forge's loading window"
         );
-        assert!(d.detail.contains("crashed while drawing it"));
+        assert!(
+            d.detail
+                .contains("crashed natively while drawing, in the graphics driver")
+        );
     }
 
     #[test]
@@ -8547,6 +8572,28 @@ Game exited with code 1 (0x00000001)";
                 .detail
                 .contains("earlyWindowControl")
         );
+    }
+
+    #[test]
+    fn forge_early_window_not_claimed_by_non_driver_fatals() {
+        let oom = EARLY_1118_HS_ERR.replace(
+            "#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x00007ffce02f3136, pid=6048, tid=9740\n#\n# Problematic frame:\n# C  [ig75icd64.dll+0x1a3136]",
+            "#  Out of Memory Error (os_windows.cpp:3500), pid=6048, tid=9740\n#\n# There is insufficient memory for the Java Runtime Environment to continue.\n# Native memory allocation (mmap) failed to map 4194304 bytes",
+        );
+        assert!(oom.contains("Native memory allocation (mmap) failed"));
+        let d = diagnose(&oom).unwrap();
+        assert!(!d.detail.contains("earlyWindowControl"), "{}", d.title);
+        assert_eq!(d.title, java_fatal_diagnosis(&oom).unwrap().0.title);
+        let jit = EARLY_1118_HS_ERR.replace(
+            "JavaThread \"Render thread\"",
+            "CompilerThread \"C2 CompilerThread0\"",
+        );
+        assert!(forge_early_window_failure(&jit).is_none());
+        let d = diagnose(&jit).unwrap();
+        assert_eq!(d.title, "Java's JIT compiler crashed");
+        let segv =
+            EARLY_1118_HS_ERR.replace("EXCEPTION_ACCESS_VIOLATION (0xc0000005)", "SIGSEGV (0xb)");
+        assert!(forge_early_window_failure(&segv).is_some());
     }
 
     #[test]
