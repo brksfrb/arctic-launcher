@@ -256,14 +256,14 @@ jobs:
           Get-ChildItem signed | ForEach-Object { "$($_.Name) $((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())" }
 
       - name: Azure login (OIDC)
-        uses: Azure/login@053f7285eb20bf5469ef084617b0b24d3cec53fc # v3.1.0
+        uses: Azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: 1f382d80-5809-4a9e-8819-b1a7e5fe89d6
           tenant-id: f677ea6f-4811-4233-892c-8b474824de2f
           subscription-id: a445a174-96c5-4896-b17c-d91e43d5d90f
 
       - name: Sign with Azure Artifact Signing
-        uses: Azure/artifact-signing-action@208f8af4bf26cf2af8597424e3cb5582801523ba # v2.0.0
+        uses: Azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: https://eus.codesigning.azure.net/
           signing-account-name: flashhosting-signing
@@ -296,7 +296,9 @@ jobs:
             if ($subject -notmatch "(^|, )(CN|O)=$([regex]::Escape($env:EXPECTED_PUBLISHER))(,|$)") {
               throw "$($f.Name): signed by '$subject', expected $env:EXPECTED_PUBLISHER"
             }
-            "$($f.Name): ok, $subject"
+            $issuer = $sig.SignerCertificate.Issuer
+            if ($issuer -notmatch 'Microsoft') { throw "$($f.Name): issued by '$issuer', expected a Microsoft Artifact Signing CA" }
+            "$($f.Name): ok, $subject (issuer $issuer)"
           }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
