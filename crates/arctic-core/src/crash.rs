@@ -2644,6 +2644,9 @@ fn diagnose_rules(
     if let Some(driver) = sodium_driver_diagnosis(text) {
         return Some(driver);
     }
+    if let Some(corrupt) = sodium_options_diagnosis(text) {
+        return Some(corrupt);
+    }
     if let Some(mixinextras) = fabric_mixinextras_cast(text) {
         return Some(mixinextras);
     }
@@ -2876,6 +2879,38 @@ pub(crate) fn runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             Vec::new(),
         ),
         head_of(line.trim(), 2048).to_owned(),
+    ))
+}
+
+const SODIUM_OPTIONS_TITLE: &str = "Sodium's settings file is corrupted";
+
+/// Crash #1095: Sodium couldn't parse `sodium-options.json`, kept it read-only, then crashed on save.
+fn sodium_options_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    if !text.contains("Config file is read-only") {
+        return None;
+    }
+    let parse_error = text.lines().find(|line| {
+        line.contains("SodiumOptions.loadFromDisk")
+            || (line.contains("JsonSyntaxException") && line.contains("sodium"))
+    })?;
+    // The JSON error must be followed by a SodiumOptions.loadFromDisk frame, not be any JSON error.
+    let lines: Vec<&str> = text.lines().collect();
+    let has_parse_failure = lines.iter().enumerate().any(|(i, line)| {
+        (line.contains("JsonSyntaxException") || line.contains("MalformedJsonException"))
+            && lines[i..lines.len().min(i + 8)]
+                .iter()
+                .any(|l| l.contains("SodiumOptions.loadFromDisk"))
+    });
+    if !has_parse_failure {
+        return None;
+    }
+    Some((
+        Diagnosis::new(
+            SODIUM_OPTIONS_TITLE,
+            "Sodium couldn't read its settings file, config/sodium-options.json, and then crashed when it tried to save it. Delete config/sodium-options.json in the instance's game folder; Sodium recreates it with default settings on the next launch.",
+            vec!["Sodium".to_owned()],
+        ),
+        parse_error.trim().to_owned(),
     ))
 }
 
