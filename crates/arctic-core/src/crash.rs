@@ -251,7 +251,7 @@ const RULES: &[Rule] = &[
         // Forge 1.20.x early loading window (fmlearlydisplay): glGetString finds no GL context.
         // Any vendor can hit this; only an old driver in the diagnostics line is blamed.
         pattern: r"(?is)No context is current.{0,3000}(?:fmlearlydisplay|DisplayWindow\.initRender)|(?:fmlearlydisplay|DisplayWindow\.initRender).{0,3000}No context is current",
-        explain: |_, text| forge_early_window_diagnosis(text),
+        explain: |_, text| forge_early_window_diagnosis(text, EarlyWindowFailure::NoContext),
     },
     Rule {
         pattern: r"OpenGL is not supported: Could not retrieve OpenGL functions",
@@ -2741,6 +2741,9 @@ fn diagnose_rules(
     mods_dir: Option<&Path>,
     mods: &[crate::crash_conflicts::InstalledMod],
 ) -> Option<(Diagnosis, String)> {
+    if let Some(early_window) = forge_early_window_failure(text) {
+        return Some(early_window);
+    }
     if let Some(fatal) = java_fatal_diagnosis(text) {
         return Some(fatal);
     }
@@ -3868,7 +3871,63 @@ fn is_generic_adapter(name: &str) -> bool {
     .any(|g| lower.contains(g))
 }
 
-fn forge_early_window_diagnosis(text: &str) -> Diagnosis {
+/// How Forge's early loading window (fmlearlydisplay) failed.
+#[derive(Clone, Copy)]
+enum EarlyWindowFailure {
+    /// `glGetString` found no OpenGL context.
+    NoContext,
+    /// Forge gave up waiting for the game window and aborted the launch.
+    Timeout,
+    /// The graphics driver crashed (hs_err) while the early window was drawing.
+    DriverCrash,
+}
+
+/// Fatal early-window failures that must win over the generic exit-code and native-code
+/// diagnoses. Needs the failure itself, not just the early display being loaded: every Forge
+/// 1.20.x launch lists fmlearlydisplay on the classpath and logs "Loading ImmediateWindowProvider".
+fn forge_early_window_failure(text: &str) -> Option<(Diagnosis, String)> {
+    static TIMEOUT: OnceLock<Regex> = OnceLock::new();
+    static DIED: OnceLock<Regex> = OnceLock::new();
+    static FRAME: OnceLock<Regex> = OnceLock::new();
+    // Forge's error dialog text, the early-display logger or an earlydisplay stack frame.
+    let timeout = TIMEOUT.get_or_init(|| {
+        Regex::new(
+            r#"(?is)Timed out trying to setup the Game Window.{0,1500}(?:early-display-errors|logger="EARLYDISPLAY"|earlydisplay\.DisplayWindow\.)|(?:early-display-errors|Failed to initialize graphics window with current settings|logger="EARLYDISPLAY"|earlydisplay\.DisplayWindow\.).{0,1500}Timed out trying to setup the Game Window"#,
+        )
+        .unwrap()
+    });
+    // The exception is thrown from DisplayWindow itself, so its first frame is an early-display one.
+    let died = DIED.get_or_init(|| {
+        Regex::new(
+            r"We died but didn't somehow\?[^\n]*\n\s*(?:\[\w+\]\s*)?at [^\n]*earlydisplay\.DisplayWindow\.",
+        )
+        .unwrap()
+    });
+    let frame = FRAME.get_or_init(|| {
+        Regex::new(r"^[JjVvC]\s.*earlydisplay\.(?:EarlyFramebuffer|DisplayWindow)\b").unwrap()
+    });
+    if let Some(m) = timeout.find(text).or_else(|| died.find(text)) {
+        return Some((
+            forge_early_window_diagnosis(text, EarlyWindowFailure::Timeout),
+            head_of(m.as_str(), 2048).to_owned(),
+        ));
+    }
+    // A native crash counts only when the crashing thread was in the early window's own code.
+    let (_, report, fatal) = java_fatal_error_at(text)?;
+    let java_frames = report
+        .split_once("\nJava frames:")?
+        .1
+        .lines()
+        .skip(1)
+        .take(12)
+        .find(|line| frame.is_match(line))?;
+    Some((
+        forge_early_window_diagnosis(text, EarlyWindowFailure::DriverCrash),
+        format!("{}\n{}", head_of(fatal, 1024), head_of(java_frames, 1024)),
+    ))
+}
+
+fn forge_early_window_diagnosis(text: &str, failure: EarlyWindowFailure) -> Diagnosis {
     use chrono::{Months, Utc};
 
     let adapters = display_adapters(text);
@@ -3918,14 +3977,33 @@ fn forge_early_window_diagnosis(text: &str) -> Diagnosis {
         )
     };
     if old.is_empty() {
+        let (title, problem) = match failure {
+            EarlyWindowFailure::NoContext => (
+                "Forge's loading window could not start",
+                "could not get an OpenGL context, so the game closed.",
+            ),
+            EarlyWindowFailure::Timeout => (
+                "Forge's loading window timed out",
+                "timed out while setting up the game window, so the game closed.",
+            ),
+            EarlyWindowFailure::DriverCrash => (
+                "The graphics driver crashed in Forge's loading window",
+                "crashed the graphics driver while drawing, so the game closed.",
+            ),
+        };
         Diagnosis::new(
-            "Forge's loading window could not start",
+            title,
             format!(
-                "Forge's early loading window (fmlearlydisplay) could not get an OpenGL context, so the game closed.{detected} This is not necessarily an old driver. {fix} (add the line or change it, save, then play again); the game then loads without the early window."
+                "Forge's early loading window (fmlearlydisplay) {problem}{detected} This is not necessarily an old driver. {fix} (add the line or change it, save, then play again); the game then loads without the early window."
             ),
             Vec::new(),
         )
     } else {
+        let reason = match failure {
+            EarlyWindowFailure::NoContext => "the graphics driver reported no OpenGL context",
+            EarlyWindowFailure::Timeout => "the graphics driver did not set up its window in time",
+            EarlyWindowFailure::DriverCrash => "the graphics driver crashed while drawing it",
+        };
         let mut vendors: Vec<&str> = old.iter().map(|a| gpu_vendor(&a.name)).collect();
         vendors.dedup();
         let vendor = match vendors[..] {
@@ -3935,7 +4013,7 @@ fn forge_early_window_diagnosis(text: &str) -> Diagnosis {
         Diagnosis::new(
             "The graphics driver is too old for Forge's loading window",
             format!(
-                "Forge's early loading window could not start because the graphics driver reported no OpenGL context.{detected} The driver is more than {OLD_DRIVER_MONTHS} months old: update {vendor} graphics driver. Or {}.",
+                "Forge's early loading window could not start because {reason}.{detected} The driver is more than {OLD_DRIVER_MONTHS} months old: update {vendor} graphics driver. Or {}.",
                 fix.replacen("Set", "set", 1)
             ),
             Vec::new(),
@@ -8267,6 +8345,213 @@ exit code 1 (0x00000001)";
 exit code 1 (0x00000001)";
         let d = diagnose(text);
         assert!(d.is_none_or(|d| !d.detail.contains("earlyWindowControl")));
+    }
+
+    const EARLY_1140_LOG: &str = "[23:00:54] [main/INFO]: Loading ImmediateWindowProvider fmlearlywindow\n\
+[23:00:54] [main/ERROR]: WARNING : glfwInit took 104.9685962 seconds to start.\n\
+[23:01:04] [pool-2-thread-1/ERROR]: ERROR DISPLAY\n\
+Failed to initialize graphics window with current settings.\n\n\n\
+Failure details:\n\
+Timed out trying to setup the Game Window.\n\n\
+If you click yes, we will try and open https://links.minecraftforge.net/early-display-errors in your default browser\n\
+[23:01:07] [main/ERROR]: Failed to call provider.initialize\n\
+java.lang.IllegalStateException: We died but didn't somehow?\n\
+\tat net.minecraftforge.fml.earlydisplay.DisplayWindow.initWindow(DisplayWindow.java:440) ~[fmlearlydisplay-1.20.1-47.4.20.jar:1.0]\n\
+\tat net.minecraftforge.fml.earlydisplay.DisplayWindow.start(DisplayWindow.java:291) ~[fmlearlydisplay-1.20.1-47.4.20.jar:1.0]\n\
+Game exited with code 1 (0x00000001)\n";
+
+    const EARLY_1118_HS_ERR: &str = "# A fatal error has been detected by the Java Runtime Environment:\n\
+#\n\
+#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x00007ffce02f3136, pid=6048, tid=9740\n\
+#\n\
+# Problematic frame:\n\
+# C  [ig75icd64.dll+0x1a3136]\n\
+#\n\
+Current thread (0x0000018e59c06270):  JavaThread \"Render thread\" [_thread_in_native, id=9740]\n\n\
+Native frames: (J=compiled Java code, j=interpreted, Vv=VM code, C=native code)\n\
+C  [ig75icd64.dll+0x1a3136]  (no source info available)\n\n\
+Java frames: (J=compiled Java code, j=interpreted, Vv=VM code)\n\
+J 4143  org.lwjgl.opengl.GL30C.glBlitFramebuffer(IIIIIIIIII)V org.lwjgl.opengl@3.3.1+7 (0 bytes) @ 0x0000018e64fb15a5\n\
+J 6608 c1 net.minecraftforge.fml.earlydisplay.EarlyFramebuffer.draw(II)V fmlearlydisplay@1.20.1-47.4.20 (252 bytes) @ 0x0000018e5def8234\n\
+J 5198 c1 net.minecraftforge.fml.earlydisplay.DisplayWindow.renderThreadFunc()V fmlearlydisplay@1.20.1-47.4.20 (286 bytes)\n\
+j  net.minecraftforge.fml.loading.ImmediateWindowHandler.renderTick()V+3 fmlloader@1.20.1-47.4.20\n\
+\n";
+
+    const FORGE_HEALTHY: &str = "-cp fmlearlydisplay-1.20.1-47.4.20.jar;fmlloader-1.20.1-47.4.20.jar\n\
+[19:01:41] [main/INFO]: Loading ImmediateWindowProvider fmlearlywindow\n\
+[19:01:53] [main/ERROR]: WARNING : glfwInit took 12.012332 seconds to start.\n\
+[19:02:00] [pool-2-thread-1/INFO]: GL info: Intel(R) HD Graphics 4400 GL version 4.3.0\n";
+
+    #[test]
+    fn forge_early_window_timeout_1140() {
+        let (d, matched) = diagnose_match(EARLY_1140_LOG, None).unwrap();
+        assert_eq!(d.title, "Forge's loading window timed out");
+        assert!(
+            d.detail
+                .contains("timed out while setting up the game window")
+        );
+        assert!(d.detail.contains("earlyWindowControl=false"));
+        assert!(!d.detail.contains("OpenGL context"));
+        assert!(matched.contains("Timed out trying to setup the Game Window"));
+    }
+
+    #[test]
+    fn forge_early_window_timeout_alone_with_marker() {
+        let text = "Failure details:\nTimed out trying to setup the Game Window.\nSee https://links.minecraftforge.net/early-display-errors\n";
+        assert_eq!(
+            diagnose(text).unwrap().title,
+            "Forge's loading window timed out"
+        );
+        let xml = "<log4j:Event logger=\"EARLYDISPLAY\" level=\"ERROR\">\nTimed out trying to setup the Game Window.\n";
+        assert_eq!(
+            diagnose(xml).unwrap().title,
+            "Forge's loading window timed out"
+        );
+    }
+
+    #[test]
+    fn forge_early_window_we_died_without_timeout_text() {
+        let text = "java.lang.IllegalStateException: We died but didn't somehow?\n\
+\tat net.minecraftforge.fml.earlydisplay.DisplayWindow.initWindow(DisplayWindow.java:440)\n\
+Game exited with code 1 (0x00000001)";
+        let d = diagnose(text).unwrap();
+        assert_eq!(d.title, "Forge's loading window timed out");
+        assert!(d.detail.contains("config/fml.toml"));
+    }
+
+    #[test]
+    fn forge_early_window_timeout_uses_game_dir() {
+        let text = format!(
+            "--gameDir C:\\\\Games\\\\inst\\\\minecraft --version 1.20.1-forge\n{EARLY_1140_LOG}"
+        );
+        let d = diagnose(&text).unwrap();
+        assert!(
+            d.detail
+                .contains("C:\\\\Games\\\\inst\\\\minecraft\\config\\fml.toml")
+        );
+    }
+
+    #[test]
+    fn forge_early_window_timeout_old_driver_blames_driver() {
+        let text = format!(
+            "[Arctic diagnostics] runtime: display adapters=1 [Intel(R) HD Graphics Family (driver 20.19.15.5070, 12-21-2016)]\n{EARLY_1140_LOG}"
+        );
+        let d = diagnose(&text).unwrap();
+        assert_eq!(
+            d.title,
+            "The graphics driver is too old for Forge's loading window"
+        );
+        assert!(d.detail.contains("did not set up its window in time"));
+        assert!(d.detail.contains("earlyWindowControl=false"));
+    }
+
+    #[test]
+    fn forge_early_window_native_crash_1118() {
+        let (d, matched) = diagnose_match(EARLY_1118_HS_ERR, None).unwrap();
+        assert_eq!(
+            d.title,
+            "The graphics driver crashed in Forge's loading window"
+        );
+        assert!(
+            d.detail
+                .contains("crashed the graphics driver while drawing")
+        );
+        assert!(d.detail.contains("earlyWindowControl=false"));
+        assert!(matched.contains("EXCEPTION_ACCESS_VIOLATION"));
+        assert!(matched.contains("EarlyFramebuffer.draw"));
+    }
+
+    #[test]
+    fn forge_early_window_native_crash_display_window_frame_and_old_driver() {
+        let text =
+            EARLY_1118_HS_ERR.replace("EarlyFramebuffer.draw(II)V", "DisplayWindow.initRender()V");
+        let text = format!(
+            "[Arctic diagnostics] runtime: display adapters=1 [Intel(R) HD Graphics Family (driver 10.18.14.4332, 01-02-2015)]\n{text}"
+        );
+        let d = diagnose(&text).unwrap();
+        assert_eq!(
+            d.title,
+            "The graphics driver is too old for Forge's loading window"
+        );
+        assert!(d.detail.contains("crashed while drawing it"));
+    }
+
+    #[test]
+    fn forge_early_window_wins_over_exit_code_and_native_diagnoses() {
+        let text = format!(
+            "{EARLY_1140_LOG}\n[Arctic diagnostics] native fault: module=ig75icd64.dll\nexit code -1073741819 (0xC0000005)"
+        );
+        assert_eq!(
+            diagnose(&text).unwrap().title,
+            "Forge's loading window timed out"
+        );
+        let text = format!("{EARLY_1118_HS_ERR}\nexit code -1073741819 (0xC0000005)");
+        assert_eq!(
+            diagnose(&text).unwrap().title,
+            "The graphics driver crashed in Forge's loading window"
+        );
+    }
+
+    #[test]
+    fn forge_early_window_failure_text_needs_early_display_marker() {
+        for text in [
+            "Failure details:\nTimed out trying to setup the Game Window.\nexit code 1 (0x00000001)",
+            "java.lang.IllegalStateException: We died but didn't somehow?\n\tat com.example.Mod.run(Mod.java:1)\nexit code 1 (0x00000001)",
+            // fmlearlydisplay only on the classpath is not an early-window frame
+            "-cp fmlearlydisplay-1.20.1-47.4.20.jar\nTimed out trying to setup the Game Window.\nexit code 1",
+            "-cp fmlearlydisplay-1.20.1-47.4.20.jar\njava.lang.IllegalStateException: We died but didn't somehow?\n\tat com.example.Mod.run(Mod.java:1)\nexit code 1",
+        ] {
+            let d = diagnose(text);
+            assert!(
+                d.is_none_or(|d| !d.detail.contains("earlyWindowControl")),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn forge_early_window_not_blamed_for_healthy_early_window() {
+        assert!(diagnose(FORGE_HEALTHY).is_none());
+        let exit = format!("{FORGE_HEALTHY}Game exited with code 1 (0x00000001)");
+        assert!(diagnose(&exit).is_none_or(|d| !d.detail.contains("earlyWindowControl")));
+        // A hang after a working early window (#1116) is not an early-window failure.
+        let hang = format!(
+            "{FORGE_HEALTHY}[19:02:17] [main/INFO] SpongePowered MIXIN Subsystem Version=0.8.5\n[Arctic diagnostics] process ended after 116221 ms; exit code -805306369 (0xCFFFFFFF; undocumented Windows exit code)\n"
+        );
+        assert!(diagnose(&hang).is_none_or(|d| !d.detail.contains("earlyWindowControl")));
+    }
+
+    #[test]
+    fn forge_early_window_native_crash_elsewhere_keeps_existing_diagnosis() {
+        let late = EARLY_1118_HS_ERR
+            .replace(
+                "net.minecraftforge.fml.earlydisplay.EarlyFramebuffer.draw(II)V fmlearlydisplay@1.20.1-47.4.20",
+                "net.minecraft.client.renderer.LevelRenderer.renderLevel()V minecraft@1.20.1",
+            )
+            .replace(
+                "net.minecraftforge.fml.earlydisplay.DisplayWindow.renderThreadFunc()V fmlearlydisplay@1.20.1-47.4.20",
+                "net.minecraft.client.Minecraft.runTick()V minecraft@1.20.1",
+            );
+        let text = format!("-cp fmlearlydisplay-1.20.1-47.4.20.jar\n{late}");
+        let d = diagnose(&text).unwrap();
+        assert!(!d.detail.contains("earlyWindowControl"));
+        assert!(d.title.contains("ig75icd64.dll"), "{}", d.title);
+        // The early display named only in a thread list or elsewhere in the report is not a frame.
+        let listed = late.replace(
+            "\n\n",
+            "\n\nDeferred note: net.minecraftforge.fml.earlydisplay.DisplayWindow was loaded\n\n",
+        );
+        assert!(
+            !diagnose(&listed)
+                .unwrap()
+                .detail
+                .contains("earlyWindowControl")
+        );
+    }
+
+    #[test]
+    fn forge_early_window_generic_exit_code_one_is_unchanged() {
+        assert!(diagnose("Game exited with code 1 (0x00000001)").is_none());
     }
 
     #[test]
