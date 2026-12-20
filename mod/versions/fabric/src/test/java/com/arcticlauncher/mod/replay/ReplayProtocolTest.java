@@ -300,5 +300,55 @@ class ReplayProtocolTest {
 				ConfigurationProtocols.CLIENTBOUND, ClientboundFinishConfigurationPacket.INSTANCE, ConfigurationProtocols.CLIENTBOUND));
 	}
 	//#endif
+
+	//#if MC >= 1.19.4
+	private static Packet<?> delimiter() {
+		//#if MC >= 1.20.5
+		return new net.minecraft.network.protocol.game.ClientboundBundleDelimiterPacket();
+		//#else
+		return new net.minecraft.network.protocol.BundleDelimiterPacket<ClientGamePacketListener>() {};
+		//#endif
+	}
+
+	@Test void bundleDelimitersAreNamedAndDroppedNotHandled() {
+		Packet<?> delimiter = delimiter();
+		assertEquals("bundle_delimiter", ReplayCodec.name(delimiter));
+		assertTrue(com.arcticlauncher.client.replay.PacketSorter.dropped(ReplayCodec.name(delimiter)));
+	}
+
+	@Test void aPacketThatAssertsClosesTheReplayInsteadOfCrashingTheGame() {
+		Packet<?> delimiter = delimiter();
+		PacketListener listener = (PacketListener) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {ClientGamePacketListener.class}, (p, m, a) -> null);
+		// Vanilla's handle() is "throw new AssertionError(This packet should be handled by pipeline)".
+		com.arcticlauncher.client.replay.ReplayBackend.ProtocolFailure e = assertThrows(com.arcticlauncher.client.replay.ReplayBackend.ProtocolFailure.class,
+				() -> ReplayPlayback.handleGuarded(delimiter, listener, "ctx"));
+		assertTrue(e.getCause() instanceof AssertionError);
+		assertTrue(e.getMessage().contains("bundle_delimiter"));
+	}
+
+	@Test void playbackSkipsADelimiterRatherThanHandlingIt() {
+		String name = ReplayCodec.name(delimiter());
+		assertTrue(ReplayPlayback.skipped(name, false));
+		assertTrue(ReplayPlayback.skipped(name, true));
+		assertFalse(ReplayPlayback.skipped("level_chunk_with_light", false));
+	}
+
+	@Test void aProtocolFailureReachesTheViewerUnwrappedEvenForANonHandoverPacket() {
+		Packet<?> delimiter = delimiter();
+		PacketListener listener = (PacketListener) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {ClientGamePacketListener.class}, (p, m, a) -> null);
+		assertFalse(ReplayCodec.changesPhase(ReplayCodec.name(delimiter)));
+		com.arcticlauncher.client.replay.ReplayBackend.ProtocolFailure e = assertThrows(com.arcticlauncher.client.replay.ReplayBackend.ProtocolFailure.class,
+				() -> ReplayPlayback.deliver(delimiter, ReplayCodec.name(delimiter), listener, "ctx"));
+		assertTrue(e.getCause() instanceof AssertionError);
+	}
+	//#endif
+
+	@Test void virtualMachineErrorsAreNotSwallowed() {
+		Packet<?> boom = (Packet<?>) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[] {Packet.class}, (p, m, a) -> {
+			if (m.getName().equals("handle")) throw new OutOfMemoryError("test");
+			return null;
+		});
+		assertThrows(OutOfMemoryError.class, () -> ReplayPlayback.handleGuarded(boom, null, "ctx"));
+	}
 }
 //#endif
