@@ -21,6 +21,11 @@ pub enum Error {
         source: std::io::Error,
     },
 
+    #[error(
+        "Could not replace {path} because another program is using it. Close Minecraft and any running Java (javaw.exe) processes, or allow Arctic Launcher in your antivirus, then try again. If it keeps happening, use Repair Java runtime."
+    )]
+    FileLocked { path: PathBuf },
+
     #[error("Could not open the game's working folder at {path}. {source}")]
     GameWorkingDirectory {
         path: PathBuf,

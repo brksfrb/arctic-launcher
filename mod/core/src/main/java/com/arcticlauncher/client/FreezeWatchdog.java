@@ -32,6 +32,11 @@ public final class FreezeWatchdog {
 	static final long THRESHOLD_NANOS = 2_000_000_000L;
 	private static final long POLL_MS = 250;
 	static final long REWRITE_NANOS = 3_000_000_000L;
+	/**
+	 * The all-threads dump (a JVM safepoint operation) waits until a freeze has lasted this long: at
+	 * 2 s a freeze may be the game crashing, and a dump then crashed the JVM natively (crash #1085).
+	 */
+	static final long DEEP_DUMP_NANOS = 10_000_000_000L;
 	private static final int MAX_SAMPLES = 2000;
 	private static final int MAX_DEPTH = 60;
 	private static final int KEEP_FILES = 30;
@@ -134,7 +139,7 @@ public final class FreezeWatchdog {
 		t.start();
 	}
 
-	static final class Watch {
+	static class Watch {
 		final Thread client;
 		final File dir;
 		final List<GarbageCollectorMXBean> gcs = new ArrayList<GarbageCollectorMXBean>();
@@ -165,48 +170,85 @@ public final class FreezeWatchdog {
 			}
 		}
 
+		/** Test seams: the loop's progress beat, clock and sleep. */
+		long progress() {
+			return CrashDiagnostics.progressNanos();
+		}
+
+		long nanoTime() {
+			return System.nanoTime();
+		}
+
+		void pause(long ms) throws InterruptedException {
+			Thread.sleep(ms);
+		}
+
 		void freeze(long beat) throws InterruptedException {
 			Freeze f = begin(beat);
 			long nextWrite = beat + REWRITE_NANOS;
-			boolean all = true;
 			long lastSample = 0;
 			while (true) {
-				long current = CrashDiagnostics.progressNanos();
+				long current = progress();
 				if (current != beat) {
 					f.end = current;
 					break;
 				}
-				if (f.samples < MAX_SAMPLES) {
-					long before = System.nanoTime();
-					StackTraceElement[] stack = client.getStackTrace();
-					long took = System.nanoTime() - before;
-					Thread.State state = client.getState();
-					f.add(stack, state);
-					if (all || state == Thread.State.BLOCKED || state == Thread.State.WAITING
-							|| state == Thread.State.TIMED_WAITING) {
-						String blocked = blockedOn(client.getId());
-						if (!blocked.isEmpty()) f.blocked = blocked;
-					}
-					f.sampled(lastSample == 0 ? 0 : before - lastSample, took);
-					lastSample = before;
-					if (all) {
-						all = false;
-						f.others = otherThreads(client);
-					}
+				long now = nanoTime();
+				if (f.samples < MAX_SAMPLES || (!f.deepDone && now - beat >= DEEP_DUMP_NANOS)) {
+					long gap = lastSample == 0 ? 0 : now - lastSample;
+					lastSample = now;
+					if (sample(f, now - beat, gap)) nextWrite = 0;
+					now = nanoTime();
 				}
-				// Always capture the first client stack and other threads before publishing evidence.
-				long now = System.nanoTime();
 				if (now >= nextWrite) {
 					nextWrite = now + REWRITE_NANOS;
 					f.end = 0;
 					write(f, false);
 				}
-				Thread.sleep(500);
+				pause(500);
 			}
 			f.gcAfter = gc();
 			f.heapAfter = heap();
 			write(f, true);
 			report(f);
+		}
+
+		/**
+		 * One sample of the client thread. Early on only that thread is touched (its own stack and
+		 * lock info); the dump of every thread comes once, after {@link #DEEP_DUMP_NANOS}, never while
+		 * the game is crashing. Returns true when that late dump ran and the file should be rewritten.
+		 */
+		boolean sample(Freeze f, long elapsedNanos, long gapNanos) {
+			if (CrashDiagnostics.isCrashing()) {
+				// Crashing was seen during this freeze: the late all-threads dump must never run for
+				// this episode, even once the crashing window expires while the freeze goes on.
+				f.deepDone = true;
+				if (f.blocked.isEmpty()) f.blocked = CRASHING_NOTE;
+			}
+			if (f.samples < MAX_SAMPLES) {
+				long before = System.nanoTime();
+				StackTraceElement[] stack = stackOf(client); // empty while the game is crashing
+				long took = System.nanoTime() - before;
+				Thread.State state = client.getState();
+				boolean first = f.samples == 0;
+				f.add(stack, state);
+				if (!f.deepDone && (first || state == Thread.State.BLOCKED || state == Thread.State.WAITING
+						|| state == Thread.State.TIMED_WAITING)) {
+					String blocked = blockedOn(client.getId(), false);
+					if (!blocked.isEmpty()) f.blocked = blocked;
+				}
+				f.sampled(gapNanos, took);
+			}
+			if (f.deepDone || elapsedNanos < DEEP_DUMP_NANOS || CrashDiagnostics.isCrashing()) return false;
+			f.deepDone = true; // once per freeze, even when it fails
+			try {
+				f.others = otherThreads(client);
+				String blocked = blockedOn(client.getId(), true);
+				if (!blocked.isEmpty()) f.blocked = blocked;
+				return true;
+			} catch (Throwable e) {
+				return false;
+			}
 		}
 
 		Freeze begin(long beat) {
@@ -299,9 +341,12 @@ public final class FreezeWatchdog {
 		return sb.toString();
 	}
 
-	private static String otherThreads(Thread client) {
+	/** Empty while the game is crashing: no all-threads dump then. */
+	static String otherThreads(Thread client) {
 		StringBuilder sb = new StringBuilder();
-		for (Map.Entry<Thread, StackTraceElement[]> e : Thread.getAllStackTraces().entrySet()) {
+		Map<Thread, StackTraceElement[]> all = CrashDiagnostics.allStackTraces();
+		if (all == null) return "";
+		for (Map.Entry<Thread, StackTraceElement[]> e : all.entrySet()) {
 			if (e.getKey() == client) continue;
 			Thread th = e.getKey();
 			sb.append("thread \"").append(th.getName()).append("\" ").append(th.getState()).append('\n');
@@ -313,6 +358,7 @@ public final class FreezeWatchdog {
 
 	/** Read only the sampled thread's lock details on the fatal logging path. */
 	static String waitedOn(long id) {
+		if (CrashDiagnostics.isCrashing()) return CRASHING_NOTE;
 		try {
 			ThreadInfo info = ManagementFactory.getThreadMXBean().getThreadInfo(id, 0);
 			if (info == null) return "  Sampled thread exited before lock capture.\n"; // i18n-ignore
@@ -330,14 +376,24 @@ public final class FreezeWatchdog {
 
 	/** Best effort: unsupported management features must never prevent the freeze file. */
 	static String blockedOn(long clientId) {
+		return blockedOn(clientId, true);
+	}
+
+	static String blockedOn(long clientId, boolean scanDeadlocks) {
 		try {
-			return blockedOn(ManagementFactory.getThreadMXBean(), clientId);
+			return blockedOn(ManagementFactory.getThreadMXBean(), clientId, scanDeadlocks);
 		} catch (Throwable unavailable) {
 			return "  Lock diagnostics unavailable: " + unavailable.getClass().getSimpleName() + '\n'; // i18n-ignore: diagnostics
 		}
 	}
 
 	static String blockedOn(ThreadMXBean bean, long clientId) {
+		return blockedOn(bean, clientId, true);
+	}
+
+	/** {@code scanDeadlocks} asks the JVM about every thread, so only the late dump does it. */
+	static String blockedOn(ThreadMXBean bean, long clientId, boolean scanDeadlocks) {
+		if (CrashDiagnostics.isCrashing()) return CRASHING_NOTE;
 		StringBuilder sb = new StringBuilder();
 		ThreadInfo owner = null;
 		try {
@@ -363,12 +419,18 @@ public final class FreezeWatchdog {
 					sb.append("  No waited-on lock reported by JVM.\n"); // i18n-ignore: diagnostics
 				}
 			}
+		} catch (Crashing crashing) {
+			return CRASHING_NOTE;
 		} catch (Throwable unavailable) {
 			sb.append("  Lock diagnostics unavailable: ").append(unavailable.getClass().getSimpleName()).append('\n'); // i18n-ignore: diagnostics
 		}
 		// Keep cycle edges ahead of potentially long stacks for bounded upload snapshots.
 		// Try this independently even when the client/owner information was denied or disappeared.
-		deadlocks(sb, bean);
+		if (scanDeadlocks) {
+			deadlocks(sb, bean);
+		} else {
+			sb.append("  Deadlock scan: only if the freeze lasts 10 s\n"); // i18n-ignore: diagnostics
+		}
 		if (owner != null) {
 			sb.append("  Owner stack (full, with locked monitors when supported):\n"); // i18n-ignore: diagnostics
 			try {
@@ -380,7 +442,32 @@ public final class FreezeWatchdog {
 		return sb.toString();
 	}
 
+	/**
+	 * Another thread's stack, or empty while the game is crashing: on JDK 8-17 even a single-thread
+	 * getStackTrace() is a VM_ThreadDump safepoint operation, the kind that killed the JVM in #1085.
+	 */
+	static StackTraceElement[] stackOf(Thread t) {
+		if (CrashDiagnostics.isCrashing()) return new StackTraceElement[0];
+		return stackSource.apply(t);
+	}
+
+	/** Test seam for the real stack capture. */
+	static java.util.function.Function<Thread, StackTraceElement[]> stackSource = Thread::getStackTrace;
+
+	private static final String CRASHING_NOTE = "  Skipped: the game is crashing, no thread queries.\n"; // i18n-ignore: diagnostics
+
+	/** Thrown right before a thread query when the game started crashing meanwhile. */
+	private static final class Crashing extends RuntimeException {
+		Crashing() { super(null, null, false, false); }
+	}
+
+	/** Every ThreadMXBean query that can stop the world goes through here or {@link #deadlocks}. */
+	private static void checkNotCrashing() {
+		if (CrashDiagnostics.isCrashing()) throw new Crashing();
+	}
+
 	private static ThreadInfo[] threadInfo(ThreadMXBean bean, long[] ids, StringBuilder sb) {
+		checkNotCrashing();
 		try {
 			// The array overload is available on Java 8, unlike newer depth-limited overloads.
 			boolean monitors = bean.isObjectMonitorUsageSupported();
@@ -391,6 +478,7 @@ public final class FreezeWatchdog {
 			return bean.getThreadInfo(ids, monitors, synchronizers);
 		} catch (Throwable unsupported) {
 			sb.append("  Locked monitor/synchronizer details unavailable; using basic thread info.\n"); // i18n-ignore: diagnostics
+			checkNotCrashing();
 			return bean.getThreadInfo(ids, Integer.MAX_VALUE);
 		}
 	}
@@ -399,10 +487,12 @@ public final class FreezeWatchdog {
 		long[] ids;
 		boolean monitorsOnly = false;
 		try {
+			checkNotCrashing();
 			try {
 				ids = bean.findDeadlockedThreads();
 			} catch (Throwable unsupported) {
 				monitorsOnly = true;
+				checkNotCrashing();
 				ids = bean.findMonitorDeadlockedThreads();
 			}
 			sb.append(monitorsOnly ? "  Deadlocks (monitors only): " : "  Deadlocks: "); // i18n-ignore: diagnostics
@@ -419,6 +509,8 @@ public final class FreezeWatchdog {
 				sb.append("      waits on ").append(t.getLockInfo()).append(" -> owner \"") // i18n-ignore: diagnostics
 						.append(t.getLockOwnerName()).append("\" id=").append(t.getLockOwnerId()).append('\n');
 			}
+		} catch (Crashing crashing) {
+			sb.append("  Deadlock scan skipped: the game is crashing.\n"); // i18n-ignore: diagnostics
 		} catch (Throwable unavailable) {
 			sb.append("  Deadlock detection unavailable: ").append(unavailable.getClass().getSimpleName()).append('\n'); // i18n-ignore: diagnostics
 		}
@@ -459,6 +551,7 @@ public final class FreezeWatchdog {
 		String activity = "", others = "", name = "", blocked = "", screenClass = "unknown";
 		String serverTrigger = "", pairedThreads = "";
 		int samples;
+		boolean deepDone;
 		long maxSampleNanos, maxGapNanos, stallNanos, uptimeStartMs;
 		final Map<String, Integer> stacks = new LinkedHashMap<String, Integer>();
 		final Map<String, Integer> tops = new HashMap<String, Integer>();
@@ -608,7 +701,7 @@ public final class FreezeWatchdog {
 			}
 			sb.append("\n== Recent Arctic feature activity before the freeze (oldest first) ==\n");
 			sb.append(activity.isEmpty() ? "  (none recorded)\n" : activity); // i18n-ignore
-			if (!others.isEmpty()) sb.append("\n== All other threads (captured once, at the first sample) ==\n").append(others);
+			if (!others.isEmpty()) sb.append("\n== All other threads (captured once, after 10 s of freeze) ==\n").append(others);
 			return sb.toString();
 		}
 

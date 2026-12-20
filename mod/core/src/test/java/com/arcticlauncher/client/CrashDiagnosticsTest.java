@@ -12,6 +12,86 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class CrashDiagnosticsTest {
     @Test
+    void noThreadDumpRunsWhileTheGameIsCrashing() {
+        final int[] dumps = {0};
+        java.util.function.Supplier<java.util.Map<Thread, StackTraceElement[]>> saved = CrashDiagnostics.allThreads;
+        CrashDiagnostics.allThreads = new java.util.function.Supplier<java.util.Map<Thread, StackTraceElement[]>>() {
+            public java.util.Map<Thread, StackTraceElement[]> get() {
+                dumps[0]++;
+                return java.util.Collections.singletonMap(new Thread("other"), new StackTraceElement[0]);
+            }
+        };
+        try {
+            java.io.StringWriter before = new java.io.StringWriter();
+            CrashDiagnostics.otherThreads(new java.io.PrintWriter(before), Thread.currentThread());
+            assertEquals(1, dumps[0]);
+            assertTrue(before.toString().contains("thread \"other\""), before.toString());
+
+            CrashDiagnostics.crashing();
+            assertTrue(CrashDiagnostics.isCrashing());
+            java.io.StringWriter during = new java.io.StringWriter();
+            CrashDiagnostics.otherThreads(new java.io.PrintWriter(during), Thread.currentThread());
+            assertNull(CrashDiagnostics.allStackTraces());
+            assertEquals(1, dumps[0], "the hang watchdog must not dump while crashing");
+            assertTrue(during.toString().contains("skipped (game is crashing"), during.toString());
+        } finally {
+            CrashDiagnostics.allThreads = saved;
+            System.clearProperty("arctic.diagnostics.crashing");
+            resetCrashing();
+        }
+        assertFalse(CrashDiagnostics.isCrashing());
+    }
+
+    static void resetCrashing() {
+        CrashDiagnostics.resetCrashing();
+    }
+
+    @Test
+    void crashingExpiresSoANonFatalReportDoesNotDisableDumpsForTheSession() {
+        final long[] now = {5_000_000_000L};
+        java.util.function.LongSupplier saved = CrashDiagnostics.clock;
+        CrashDiagnostics.clock = new java.util.function.LongSupplier() {
+            public long getAsLong() { return now[0]; }
+        };
+        try {
+            assertFalse(CrashDiagnostics.isCrashing());
+            CrashDiagnostics.crashing();
+            assertTrue(CrashDiagnostics.isCrashing());
+            now[0] += CrashDiagnostics.CRASHING_WINDOW_NANOS - 1;
+            assertTrue(CrashDiagnostics.isCrashing());
+            now[0] += 1;
+            assertFalse(CrashDiagnostics.isCrashing(), "window over");
+            assertNotNull(CrashDiagnostics.allStackTraces());
+            CrashDiagnostics.crashing(); // a later report starts a new window
+            assertTrue(CrashDiagnostics.isCrashing());
+            assertNull(CrashDiagnostics.allStackTraces());
+        } finally {
+            CrashDiagnostics.clock = saved;
+            resetCrashing();
+        }
+    }
+
+    @Test
+    void anotherClassLoadersStampCountsAndTheNewestStampWins() {
+        final long[] now = {1_000_000_000_000L};
+        java.util.function.LongSupplier saved = CrashDiagnostics.clock;
+        CrashDiagnostics.clock = new java.util.function.LongSupplier() {
+            public long getAsLong() { return now[0]; }
+        };
+        try {
+            System.setProperty(CrashDiagnostics.CRASHING_PROPERTY, Long.toString(now[0])); // e.g. the javaagent hook
+            assertTrue(CrashDiagnostics.isCrashing());
+            now[0] += CrashDiagnostics.CRASHING_WINDOW_NANOS + 1;
+            assertFalse(CrashDiagnostics.isCrashing());
+            System.setProperty(CrashDiagnostics.CRASHING_PROPERTY, "not a number");
+            assertFalse(CrashDiagnostics.isCrashing());
+        } finally {
+            CrashDiagnostics.clock = saved;
+            resetCrashing();
+        }
+    }
+
+    @Test
     void recoverySurvivesOutsideTheLogBuffer(@TempDir Path directory) throws Exception {
         String classpath = new File(CrashDiagnostics.class.getProtectionDomain().getCodeSource().getLocation().toURI())
                 + File.pathSeparator
