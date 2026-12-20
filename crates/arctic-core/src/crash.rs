@@ -3852,9 +3852,10 @@ fn graphics_driver_hang_detail(text: &str) -> String {
     if !names.is_empty() {
         detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
     }
-    let cutoff = Utc::now()
+    let adapters = display_adapters(text);
+    let cutoff = chrono::Utc::now()
         .date_naive()
-        .checked_sub_months(Months::new(OLD_DRIVER_MONTHS));
+        .checked_sub_months(chrono::Months::new(OLD_DRIVER_MONTHS));
     // Only real adapters count; a driver with no known date might be old, so advise the update.
     let real: Vec<&DisplayAdapter> = adapters
         .iter()
