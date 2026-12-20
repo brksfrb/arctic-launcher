@@ -46,7 +46,9 @@ public final class Crosshair {
 
 	/**
 	 * Brackets around the middle while a creature is within hit reach (the game only aims at one
-	 * that close), red for players, orange for hostile mobs, green for the rest.
+	 * that close), red for players, orange for hostile mobs, green for the rest. They share the
+	 * crosshair's exact center: an even-sized crosshair sits on a pixel edge, an odd-sized one on
+	 * a pixel, and the brackets follow whichever the crosshair in use does.
 	 */
 	public static void range(Gfx g, int cx, int cy) {
 		CrosshairConfig c = ArcticClient.config().crosshair;
@@ -64,14 +66,43 @@ public final class Crosshair {
 			default:
 				return;
 		}
+		int even = c.enabled ? evenAxes(c) : 0;
+		range(g, cx, cy, (even & 1) != 0, (even & 2) != 0, color);
+	}
+
+	/**
+	 * Which axes the crosshair {@link #render} draws is an even number of pixels wide on, so its
+	 * middle is a pixel edge rather than a pixel: bit 0 across, bit 1 down.
+	 */
+	public static int evenAxes(CrosshairConfig c) {
+		if ("image".equals(c.style)) {
+			int[] size = imageSize();
+			if (size != null) {
+				return (size[0] % 2 == 0 ? 1 : 0) | (size[1] % 2 == 0 ? 2 : 0);
+			}
+			return evenAxes(c, "cross");
+		}
+		return evenAxes(c, c.style);
+	}
+
+	static int evenAxes(CrosshairConfig c, String style) {
+		// The circle spans [-r, r) on both axes; the others a square of `thickness` pixels.
+		boolean even = "circle".equals(style) || Math.max(1, c.thickness) % 2 == 0;
+		return even ? 3 : 0;
+	}
+
+	/** The brackets around the middle of (cx, cy): a pixel centre per axis, or its edge when even. */
+	static void range(Gfx g, int cx, int cy, boolean evenX, boolean evenY, int color) {
 		int d = RANGE_DISTANCE;
+		int ex = evenX ? 1 : 0;
+		int ey = evenY ? 1 : 0;
 		for (int pass = 0; pass < 2; pass++) {
 			int grow = 1 - pass;
 			int paint = pass == 0 ? OUTLINE : color;
 			for (int sx = -1; sx <= 1; sx += 2) {
 				for (int sy = -1; sy <= 1; sy += 2) {
-					int x = cx + sx * d;
-					int y = cy + sy * d;
+					int x = cx + (sx < 0 ? -d : d - ex);
+					int y = cy + (sy < 0 ? -d : d - ey);
 					// Horizontal arm, then vertical arm, both pointing inward from the corner.
 					rect(g, Math.min(x, x - sx * RANGE_ARM) - grow, y - grow,
 							Math.max(x, x - sx * RANGE_ARM) + 1 + grow, y + 1 + grow, paint);
@@ -100,6 +131,16 @@ public final class Crosshair {
 
 	/** The player's own picture, reloaded when the file changes; false if none. */
 	private static boolean drawImage(Gfx g, int cx, int cy) {
+		int[] size = imageSize();
+		if (size == null) {
+			return false;
+		}
+		g.texture(imageKey, cx - size[0] / 2, cy - size[1] / 2, size[0], size[1], 0, 0, imageW, imageH, imageW, imageH);
+		return true;
+	}
+
+	/** The drawn size of the picture (GUI pixels), or null when there's none to draw yet. */
+	private static int[] imageSize() {
 		long now = System.currentTimeMillis();
 		if (now - imageCheckedAt > IMAGE_CHECK_MS) {
 			imageCheckedAt = now;
@@ -113,13 +154,10 @@ public final class Crosshair {
 		}
 		String key = imageKey;
 		if (key == null || !ArcticClient.looks().isReady(key.substring(5))) {
-			return false;
+			return null;
 		}
 		float scale = Math.min(1f, MAX_IMAGE / (float) Math.max(imageW, imageH));
-		int w = Math.max(1, Math.round(imageW * scale));
-		int h = Math.max(1, Math.round(imageH * scale));
-		g.texture(key, cx - w / 2, cy - h / 2, w, h, 0, 0, imageW, imageH, imageW, imageH);
-		return true;
+		return new int[] {Math.max(1, Math.round(imageW * scale)), Math.max(1, Math.round(imageH * scale))};
 	}
 
 	public static File imageFile() {
