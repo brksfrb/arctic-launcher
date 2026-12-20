@@ -56,7 +56,7 @@ python mod/build.py                 # every target, then the pack (or: python mo
 
 `check.py` is what CI runs for every target on each push: it compiles the adapter for that
 version and checks each mixin hook against that version's game jar, so a shared change
-that breaks an old version fails there instead of at someone's game start. Versions 1.8.9
+that breaks an old version fails there instead of at someone's game start. Versions 1.7.10
 to 1.12.2 build from `mod/versions/legacy` (Legacy Fabric) instead. 1.14.4 builds from the same
 adapter as the newer versions (Mojang names; a `PoseStack` shim and immediate-mode GL stand in for
 the pre-1.15 renderer). 1.13.2 builds from `mod/versions/fabric13` (Legacy Fabric loader): the same
@@ -69,6 +69,24 @@ and so on), `compat/GuiGraphics` (drawing before 1.20) and `compat/KeyCodes` (ke
 plus a few renames in `versions/fabric/build.gradle`. Use those rather than the game's API
 directly in shared code, and the older targets keep compiling. Features a version can't
 support are switched off per version in `build.gradle`'s mixin config properties.
+
+1.7.10 shares `mod/versions/legacy` with 1.8.9 - 1.12.2 (Legacy Fabric yarn build 603, set as
+`yarn_build_1.7.10` in its `gradle.properties`). What 1.7.10 lacks is bridged in three ways:
+
+- `src/mc17/java` (compiled only below 1.8): stand-ins for 1.8 classes the shared sources use
+  (`GlStateManager` as plain OpenGL calls) and small helpers for what 1.7.10's yarn leaves unnamed
+  (the tab list, resource pack entries, status effect and enchantment names).
+- `LegacyCompat` and the `renames` list in `build.gradle`: one call or one name for things that
+  only changed shape (the scaled window, item registry names, `mc.player` as `field_3805`).
+- Features port with `//#if MC >= 1.8 … //#else … //#endif` blocks inside the same source (connected
+  glass through 1.7.10's per-face block icons, replays on its packet tables, cosmetics and emotes from
+  the player renderer, F3 drawn by `mc17/DebugScreen17`...). Hooks with no 1.8 counterpart are
+  1.7.10-only mixins listed under the `mc17` flag in `arctic-legacy.mixins.json`. A source that only
+  exists for a 1.8+ engine part (baked models, the chunk builder's threads and buffers, the
+  feature-layer renderer, 1.7 Animations, Elytra) sits whole inside `//#if MC >= 1.8`. A mixin left
+  out that way is also dropped from `arctic-legacy.mixins.json` when the resources are processed, and
+  `mixcheck.py` reads the preprocessed sources, so each version is checked as it compiles.
+  The unit tests under `src/test` go through the same preprocessing.
 
 Launch an instance with `ARCTIC_COSMETICS_URL=http://127.0.0.1:8080` set to point the
 client and the launcher at a local cosmetics server. Adding

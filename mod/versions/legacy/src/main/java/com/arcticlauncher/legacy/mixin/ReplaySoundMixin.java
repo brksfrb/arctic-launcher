@@ -46,9 +46,14 @@ abstract class ReplaySoundMixin {
 			float volume = method_7100(s, sound, manager.get(s.getIdentifier()).getSoundCategory()), pitch = method_7099(s, sound);
 			//#endif
 			volume *= options.getSoundVolume(SoundCategory.MASTER);
+			//#if MC >= 1.8
+			boolean everywhere = s.getAttenuationType() == SoundInstance.AttenuationType.NONE;
+			//#else
+			boolean everywhere = s.method_7081() == net.minecraft.client.class_1901.NONE;
+			//#endif
 			arctic$audio.sound(s, path, volume, pitch, s.isRepeatable() && s.getRepeatDelay() == 0,
 					s.getX(), s.getY(), s.getZ(), false,
-					s.getAttenuationType() == SoundInstance.AttenuationType.NONE ? 0 : Math.max(1, s.getVolume()) * 16);
+					everywhere ? 0 : Math.max(1, s.getVolume()) * 16);
 		}
 		arctic$audio.end();
 	}

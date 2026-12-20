@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.LegacySmoothFont;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.screen.ingame.BookEditScreen;
@@ -19,3 +19,4 @@ abstract class BookHitMixin {
 		return LegacySmoothFont.aligned() ? LegacySmoothFont.lineHeight() : font.fontHeight;
 	}
 }
+//#endif

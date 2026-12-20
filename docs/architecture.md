@@ -192,7 +192,7 @@ game needs from it and copies it in (`arctic_mod::sync`).
 The client is split so it can cover many Minecraft versions:
 
 - `mod/core` holds everything that doesn't touch Minecraft, compiled for Java 8 so the same
-  code runs down to 1.8.9: a small UI toolkit drawn from rectangles and text (`ui`, `gfx`),
+  code runs down to 1.7.10: a small UI toolkit drawn from rectangles and text (`ui`, `gfx`),
   the menu styles and the widget skins (`style`), the animated Arctic backdrop, the title
   menu, the Arctic menu (Right Shift) and the HUD editor (`menu`), the HUD widgets (`hud`:
   unmoved widgets stack in a column, moved ones pin to the nearest screen edge), Zoom,

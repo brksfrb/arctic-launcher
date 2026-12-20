@@ -261,12 +261,14 @@ mod tests {
 
     #[test]
     fn old_minecraft_uses_legacy_fabric() {
+        assert!(is_legacy_fabric("1.7.10"));
         assert!(is_legacy_fabric("1.8.9"));
         assert!(is_legacy_fabric("1.12.2"));
         assert!(is_legacy_fabric("1.13.2"));
         assert!(!is_legacy_fabric("1.14"));
         assert!(!is_legacy_fabric("1.20.1"));
         assert!(!is_legacy_fabric("26.3"));
+        assert_eq!(meta(LoaderKind::Fabric, "1.7.10").0, LEGACY_FABRIC_META);
         assert_eq!(meta(LoaderKind::Fabric, "1.8.9").0, LEGACY_FABRIC_META);
         assert_eq!(meta(LoaderKind::Fabric, "1.21.4").0, FABRIC_META);
     }

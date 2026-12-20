@@ -26,7 +26,8 @@ public final class LegacyTeamBoxes {
 		double camY = eye.prevTickY + (eye.y - eye.prevTickY) * tickDelta;
 		double camZ = eye.prevTickZ + (eye.z - eye.prevTickZ) * tickDelta;
 		boolean any = false;
-		for (PlayerEntity other : mc.world.playerEntities) {
+		for (Object o : mc.world.playerEntities) {
+			PlayerEntity other = (PlayerEntity) o;
 			if (other == mc.player || other.getScoreboardTeam() != mc.player.getScoreboardTeam()) {
 				continue;
 			}

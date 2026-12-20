@@ -13,7 +13,7 @@ public final class EnchantTooltip {
 		//#if MC >= 1.9
 		Identifier id = Enchantment.REGISTRY.getIdentifier(enchantment);
 		boolean oldCombat = false;
-		//#else
+		//#elif MC >= 1.8
 		Identifier id = null;
 		for (Identifier candidate : Enchantment.getSet()) {
 			if (candidate.getNamespace().equals("minecraft") && Enchantment.getByName(candidate.toString()) == enchantment) {
@@ -21,6 +21,9 @@ public final class EnchantTooltip {
 				break;
 			}
 		}
+		boolean oldCombat = true;
+		//#else
+		Identifier id = com.arcticlauncher.legacy.mc17.Enchants17.id(enchantment);
 		boolean oldCombat = true;
 		//#endif
 		String line = EnchantDescriptions.text(id == null ? null : id.toString(), level, style, oldCombat,

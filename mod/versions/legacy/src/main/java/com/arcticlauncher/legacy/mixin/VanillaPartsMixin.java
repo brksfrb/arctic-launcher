@@ -13,8 +13,19 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** The scoreboard (and on 1.8.9 the boss bar) drawn where the HUD editor put them (see LegacyVanillaMove). */
 @Mixin(InGameHud.class)
 abstract class VanillaPartsMixin {
-	@Inject(method = "renderScoreboardObjective", at = @At("HEAD"), cancellable = true)
+	//#if MC >= 1.8
+	private static final String SIDEBAR = "renderScoreboardObjective";
+
+	@Inject(method = SIDEBAR, at = @At("HEAD"), cancellable = true)
 	private void arctic$scoreboardBegin(ScoreboardObjective objective, Window window, CallbackInfo ci) {
+	//#else
+	/** 1.7.10's sidebar drawing (renderScoreboardObjective) takes the screen size and the font. */
+	private static final String SIDEBAR = "method_4943";
+
+	@Inject(method = SIDEBAR, at = @At("HEAD"), cancellable = true)
+	private void arctic$scoreboardBegin(ScoreboardObjective objective, int height, int width,
+			net.minecraft.client.font.TextRenderer font, CallbackInfo ci) {
+	//#endif
 		// Turned off in the mods menu: ScoreboardHudMixin cancels it, so nothing may be moved here.
 		if (ci.isCancelled() || ArcticClient.config().scoreboardHidden) {
 			return;
@@ -24,8 +35,14 @@ abstract class VanillaPartsMixin {
 		}
 	}
 
-	@Inject(method = "renderScoreboardObjective", at = @At("RETURN"))
+	//#if MC >= 1.8
+	@Inject(method = SIDEBAR, at = @At("RETURN"))
 	private void arctic$scoreboardEnd(ScoreboardObjective objective, Window window, CallbackInfo ci) {
+	//#else
+	@Inject(method = SIDEBAR, at = @At("RETURN"))
+	private void arctic$scoreboardEnd(ScoreboardObjective objective, int height, int width,
+			net.minecraft.client.font.TextRenderer font, CallbackInfo ci) {
+	//#endif
 		LegacyVanillaMove.scoreboardEnd();
 	}
 

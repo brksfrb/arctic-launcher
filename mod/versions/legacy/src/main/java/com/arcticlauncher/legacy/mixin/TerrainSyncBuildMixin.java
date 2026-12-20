@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.TerrainWork;
 import net.minecraft.client.render.chunk.ChunkBuilder;
 import net.minecraft.client.world.BuiltChunk;
@@ -25,3 +25,5 @@ abstract class TerrainSyncBuildMixin {
 		}
 	}
 }
+// 1.8+ only: 1.7.10 meshes every section on the client thread into the one shared Tessellator (no per-layer buffers or meshing threads to tune).
+//#endif

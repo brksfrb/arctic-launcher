@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import net.minecraft.client.render.entity.LivingEntityRenderer;
 import net.minecraft.client.render.entity.feature.FeatureRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -12,3 +12,4 @@ public interface LivingEntityFeatureAccess {
 	@SuppressWarnings("rawtypes")
 	boolean arctic$addFeature(FeatureRenderer feature);
 }
+//#endif

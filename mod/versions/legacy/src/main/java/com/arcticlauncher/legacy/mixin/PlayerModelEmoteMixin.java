@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.looks.Animation;
 import com.arcticlauncher.client.looks.Cosmetics;
@@ -200,3 +200,211 @@ abstract class PlayerModelEmoteMixin {
 		}
 	}
 }
+//#else
+import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.looks.Animation;
+import com.arcticlauncher.client.looks.Cosmetics;
+import com.arcticlauncher.client.looks.Rig;
+import com.arcticlauncher.client.looks.SkinLimbs;
+import com.arcticlauncher.legacy.mc17.EmoteModel17;
+import net.minecraft.client.render.entity.model.BiPedModel;
+import net.minecraft.client.render.model.ModelPart;
+import net.minecraft.entity.Entity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+/**
+ * Emotes pose the player on 1.7.10 as on 1.8 (above). The player model there is the plain biped model
+ * (field_1476..field_1479 are the right arm, left arm, right leg, left leg) with no outer layers but the hat,
+ * shared by zombies and armor: only the model the player renderer marks is posed. Nothing in 1.7.10 shows a
+ * part again, so the limbs hidden for an expressive emote are shown again at the next pose.
+ */
+@Mixin(BiPedModel.class)
+abstract class PlayerModelEmoteMixin implements EmoteModel17 {
+	private static final float DEG = (float) (Math.PI / 180);
+
+	@Unique
+	private float[][] arctic$undo;
+	@Unique
+	private boolean arctic$player;
+	/** The limbs (SkinLimbs order) hidden last frame. */
+	@Unique
+	private boolean[] arctic$hidden;
+	@Unique
+	private Animation arctic$bending;
+	@Unique
+	private float arctic$bendingAt;
+
+	@Override
+	public void arctic$markPlayer() {
+		arctic$player = true;
+	}
+
+	@Override
+	public void arctic$forearm(float scale) {
+		SkinLimbs.Limb limb = SkinLimbs.Limb.RIGHT_ARM;
+		float[] bend = SkinLimbs.bend(arctic$bending, limb, arctic$bendingAt);
+		if (bend == null) {
+			return;
+		}
+		ModelPart arm = ((BiPedModel) (Object) this).field_1476;
+		if (!arm.visible) {
+			// Hidden for the bend, so the renderer's preRender of it just now did nothing: move to the arm here.
+			arm.visible = true;
+			arm.preRender(scale);
+			arm.visible = false;
+		}
+		float[] joint = SkinLimbs.joint(limb, false);
+		com.mojang.blaze3d.platform.GlStateManager.translate((joint[0] + bend[3]) * scale, (joint[1] + bend[4]) * scale, (joint[2] + bend[5]) * scale);
+		float deg = 180f / (float) Math.PI;
+		com.mojang.blaze3d.platform.GlStateManager.rotate(bend[2] * deg, 0f, 0f, 1f);
+		com.mojang.blaze3d.platform.GlStateManager.rotate(bend[1] * deg, 0f, 1f, 0f);
+		com.mojang.blaze3d.platform.GlStateManager.rotate(bend[0] * deg, 1f, 0f, 0f);
+		com.mojang.blaze3d.platform.GlStateManager.translate(-joint[0] * scale, -joint[1] * scale, -joint[2] * scale);
+	}
+
+	@Inject(method = "setAngles(FFFFFFLnet/minecraft/entity/Entity;)V", at = @At("HEAD"))
+	private void arctic$undoRig(float limbAngle, float limbDistance, float age, float headYaw, float headPitch, float scale, Entity entity,
+			CallbackInfo ci) {
+		if (arctic$undo != null) {
+			apply(parts(), arctic$undo);
+			arctic$undo = null;
+		}
+		if (arctic$hidden != null) {
+			ModelPart[] limbs = limbs();
+			for (int i = 0; i < limbs.length; i++) {
+				if (arctic$hidden[i]) {
+					limbs[i].visible = true;
+				}
+			}
+			arctic$hidden = null;
+		}
+	}
+
+	@Inject(method = "setAngles(FFFFFFLnet/minecraft/entity/Entity;)V", at = @At("TAIL"))
+	private void arctic$emote(float limbAngle, float limbDistance, float age, float headYaw, float headPitch, float scale, Entity entity,
+			CallbackInfo ci) {
+		arctic$bending = null;
+		if (!arctic$player || entity == null || ArcticClient.looks() == null) {
+			return;
+		}
+		Cosmetics.Playing playing = ArcticClient.looks().cosmetics().playingFor(entity.getUuid());
+		Animation animation = playing == null ? null : playing.emote.animation;
+		if (animation == null) {
+			return;
+		}
+		float t = playing.seconds();
+		arctic$bending = animation;
+		arctic$bendingAt = t;
+		BiPedModel model = (BiPedModel) (Object) this;
+		if (Rig.expressive(animation)) {
+			arctic$undo = rig(animation, t, parts());
+			hideBentLimbs(animation);
+		} else {
+			arctic$undo = snapshot(parts());
+			pose(animation, "head", model.head, t);
+			pose(animation, "body", model.body, t);
+			pose(animation, "rightArm", model.field_1476, t);
+			pose(animation, "leftArm", model.field_1477, t);
+			pose(animation, "rightLeg", model.field_1478, t);
+			pose(animation, "leftLeg", model.field_1479, t);
+		}
+		ModelPart hat = model.hat;
+		hat.posX = model.head.posX;
+		hat.posY = model.head.posY;
+		hat.posZ = model.head.posZ;
+		hat.pivotX = model.head.pivotX;
+		hat.pivotY = model.head.pivotY;
+		hat.pivotZ = model.head.pivotZ;
+	}
+
+	@Unique
+	private static float[][] snapshot(ModelPart[] parts) {
+		float[][] values = new float[parts.length][];
+		for (int i = 0; i < parts.length; i++) {
+			ModelPart p = parts[i];
+			values[i] = new float[] {p.pivotX, p.pivotY, p.pivotZ, p.posX, p.posY, p.posZ};
+		}
+		return values;
+	}
+
+	@Unique
+	private static float[][] rig(Animation animation, float t, ModelPart[] parts) {
+		float[][] before = snapshot(parts);
+		float[][] pivots = new float[Rig.PARTS][];
+		float[][] rotations = new float[Rig.PARTS][];
+		for (int i = 0; i < Rig.PARTS; i++) {
+			ModelPart p = parts[i];
+			pivots[i] = new float[] {p.pivotX, p.pivotY, p.pivotZ};
+			rotations[i] = new float[] {p.posX, p.posY, p.posZ};
+		}
+		Rig.pose(animation, t, pivots, rotations);
+		float[][] after = new float[Rig.PARTS][];
+		for (int i = 0; i < Rig.PARTS; i++) {
+			after[i] = new float[] {pivots[i][0], pivots[i][1], pivots[i][2], rotations[i][0], rotations[i][1], rotations[i][2]};
+		}
+		apply(parts, after);
+		return before;
+	}
+
+	/** A limb the emote bends is drawn in two halves by the cosmetics layer; the game's own one is hidden meanwhile. */
+	@Unique
+	private void hideBentLimbs(Animation animation) {
+		ModelPart[] limbs = limbs();
+		boolean[] hidden = new boolean[limbs.length];
+		for (SkinLimbs.Limb limb : SkinLimbs.Limb.values()) {
+			if (SkinLimbs.bends(animation, limb) && limbs[limb.ordinal()].visible) {
+				limbs[limb.ordinal()].visible = false;
+				hidden[limb.ordinal()] = true;
+			}
+		}
+		arctic$hidden = hidden;
+	}
+
+	/** The parts SkinLimbs.Limb names, in its order. */
+	@Unique
+	private ModelPart[] limbs() {
+		BiPedModel model = (BiPedModel) (Object) this;
+		return new ModelPart[] {model.field_1476, model.field_1477, model.field_1478, model.field_1479, model.body};
+	}
+
+	@Unique
+	private ModelPart[] parts() {
+		BiPedModel model = (BiPedModel) (Object) this;
+		return new ModelPart[] {model.head, model.body, model.field_1476, model.field_1477, model.field_1478, model.field_1479};
+	}
+
+	@Unique
+	private static void apply(ModelPart[] parts, float[][] values) {
+		for (int i = 0; i < parts.length; i++) {
+			ModelPart p = parts[i];
+			float[] v = values[i];
+			p.pivotX = v[0];
+			p.pivotY = v[1];
+			p.pivotZ = v[2];
+			p.posX = v[3];
+			p.posY = v[4];
+			p.posZ = v[5];
+		}
+	}
+
+	@Unique
+	private static void pose(Animation animation, String bone, ModelPart part, float t) {
+		float[] r = animation.rotation(bone, t);
+		if (r != null) {
+			part.posX = r[0] * DEG;
+			part.posY = r[1] * DEG;
+			part.posZ = r[2] * DEG;
+		}
+		float[] p = animation.position(bone, t);
+		if (p != null) {
+			part.pivotX += p[0];
+			part.pivotY -= p[1];
+			part.pivotZ += p[2];
+		}
+	}
+}
+//#endif

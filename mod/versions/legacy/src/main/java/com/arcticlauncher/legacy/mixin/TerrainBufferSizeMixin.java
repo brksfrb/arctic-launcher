@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.TerrainWork;
 import net.minecraft.client.render.BlockBufferBuilderStorage;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,3 +19,5 @@ abstract class TerrainBufferSizeMixin {
 		return Math.max(size, TerrainWork.TRANSLUCENT_INTS);
 	}
 }
+// 1.8+ only: 1.7.10 has no per-layer meshing buffers (BlockBufferBuilderStorage); it draws sections through the one shared Tessellator.
+//#endif

@@ -1,12 +1,15 @@
 """Check the legacy adapter's mixin hooks against one Minecraft version.
 
 Usage: python mod/versions/legacy/mixcheck.py 1.12.2
-(build that version once first, so Loom has its named jar cached; JDK on
-JAVA_HOME). Prints hooked methods, accessor fields and INVOKE targets that
-don't exist in that version: each would crash the game at startup. Exit code 1
-when anything is printed as a problem (mod/check.py runs it for the legacy
-targets). Members are looked up in the class and its superclasses; targets
-outside net.minecraft / com.mojang (LWJGL, the JDK) are not checked.
+(compile that version first: Loom caches its named jar, and the sources are
+read as that build preprocessed them; JDK on JAVA_HOME). Prints hooked methods
+(and their descriptors, when given), @Shadow and accessor members, mixin target
+classes and INVOKE targets that don't exist in that version: each would crash
+the game at startup. Exit code 1 when anything is printed as a problem
+(mod/check.py runs it for the legacy targets). Hooked methods must be the
+class's own (Mixin can't inject into an inherited one); other members are
+looked up in the class and its superclasses; targets outside net.minecraft /
+com.mojang (LWJGL, the JDK) are not checked.
 """
 import glob
 import os
@@ -28,9 +31,15 @@ if not os.environ.get("JAVA_HOME"):
     sys.exit("JAVA_HOME is not set (javap is needed)")
 J = os.path.join(os.environ["JAVA_HOME"], "bin", "javap")
 gradle_home = os.environ.get("GRADLE_USER_HOME", os.path.expanduser("~/.gradle"))
-JAR = glob.glob(gradle_home + f"/caches/fabric-loom/minecraftMaven/net/minecraft/minecraft-merged-legacy-intermediary-1-v2/{ver}-*/*.jar")[0]
+# Not the -sources.jar Loom's genSources leaves next to it.
+JAR = [j for j in glob.glob(gradle_home + f"/caches/fabric-loom/minecraftMaven/net/minecraft/minecraft-merged-legacy-intermediary-1-v2/{ver}-*/*.jar")
+       if not j.endswith("-sources.jar")][0]
 cache = {}
-os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), "src/main/java/com/arcticlauncher/legacy/mixin"))
+here = os.path.dirname(os.path.abspath(__file__))
+# The sources as this version compiles them (build.gradle's preprocessJava: //#if blocks resolved, 1.7.10's renames
+# applied), when the build made them; else the sources themselves, filtered by active() below.
+preprocessed = os.path.join(here, "build/preprocessed", ver, "java/com/arcticlauncher/legacy/mixin")
+os.chdir(preprocessed if os.path.isdir(preprocessed) else os.path.join(here, "src/main/java/com/arcticlauncher/legacy/mixin"))
 
 
 def members(cls):
@@ -39,8 +48,8 @@ def members(cls):
     return cache[cls]
 
 
-def declares(cls, name, depth=0):
-    """Whether cls, or a superclass/interface the jar knows, has a member called name."""
+def declares(cls, name, depth=0, inherited=True):
+    """Whether cls (or, with inherited, a superclass/interface the jar knows) has a member called name."""
     mem = members(cls)
     if name == "<clinit>":
         return "static {};" in mem
@@ -49,6 +58,8 @@ def declares(cls, name, depth=0):
         return re.search(r"[ .$]" + re.escape(cls.split(".")[-1].split("$")[-1]) + r"\(", mem) is not None
     if re.search(r"[ .]" + re.escape(name) + r"[(;]", mem):
         return True
+    if not inherited:
+        return False
     head = mem.split("{", 1)[0]
     # "public class A<T> extends B implements C, D": what follows the class name, split at the keywords.
     tail = re.sub(r"^.*?\b(?:class|interface|enum)\s+[\w.$]+(?:<[^>]*>)?\s*", "", head, flags=re.S)
@@ -56,6 +67,40 @@ def declares(cls, name, depth=0):
         if depth < 6 and parent.startswith(("net.minecraft", "com.mojang")) and declares(parent, name, depth + 1):
             return True
     return False
+
+
+def pairs(cls):
+    """{(name, descriptor)} of cls's members, from javap -s."""
+    out = set()
+    last = None
+    for line in members(cls).splitlines():
+        line = line.strip()
+        if line.startswith("descriptor:"):
+            if last:
+                out.add((last, line.split(":", 1)[1].strip()))
+            last = None
+            continue
+        m = re.search(r"([\w$<>]+)\(", line)
+        if m:
+            name = m.group(1)
+            # Constructors are listed by the class's own name.
+            last = "<init>" if name == cls.split(".")[-1].split("$")[-1] or name == cls else name
+        else:
+            last = None
+    return out
+
+
+def declares_desc(cls, name, desc):
+    """Whether cls itself declares the method name with exactly this descriptor."""
+    return (name, desc) in pairs(cls)
+
+
+def string_constants(src):
+    """String constants by name, a "a" + "b" concatenation joined."""
+    out = {}
+    for name, value in re.findall(r'String (\w+) = ((?:"[^"]*"\s*\+?\s*)+);', src):
+        out[name] = "".join(re.findall(r'"([^"]*)"', value))
+    return out
 
 
 def vt(s):
@@ -91,6 +136,12 @@ def active(src):
 for f in sorted(glob.glob("*.java")):
     src = active(open(f, encoding="utf-8").read())
     m = re.search(r"@Mixin\(\s*(?:value\s*=\s*)?([\w.]+)\.class(?:,\s*priority\s*=\s*\d+)?\s*\)", src)
+    named = re.search(r'@Mixin\(\s*targets\s*=\s*"([\w.$]+)"', src)
+    if not m and named:
+        # A class the source can't name (anonymous, private): only whether it exists is checked.
+        if named.group(1).startswith("net.minecraft") and not members(named.group(1)):
+            bad(f"{f}: CLASS MISSING {named.group(1)}")
+        continue
     if not m:
         print(f"({f}: not in {ver})")
         continue
@@ -100,15 +151,25 @@ for f in sorted(glob.glob("*.java")):
     if not mem:
         bad(f"{f}: CLASS MISSING {cls}")
         continue
-    consts = dict(re.findall(r'String (\w+) = "([^"]+)"', src))
+    consts = string_constants(src)
     targets = re.findall(r'method\s*=\s*"([^"]+)"', src)
-    for grp in re.findall(r"method\s*=\s*\{([^}]+)\}", src):
-        targets += re.findall(r'"([^"]+)"', grp)
     targets += [consts[c] for c in re.findall(r"method\s*=\s*(\w+)\s*[,)]", src) if c in consts]
-    for t in targets:
+    # In a {a, b} list one may be absent on purpose (an overload of another version): only the names are checked.
+    grouped = []
+    for grp in re.findall(r"method\s*=\s*\{([^}]+)\}", src):
+        grouped += re.findall(r'"([^"]+)"', grp)
+    for t in targets + grouped:
         n = t.split("(")[0]
-        if not declares(cls, n):
+        if not declares(cls, n, inherited=False):
+            # Injectors only reach methods the class declares itself (not ones it inherits).
             bad(f"{f}: method {t} missing in {cls}")
+        elif "(" in t and t not in grouped and n not in ("<init>", "<clinit>") and not declares_desc(cls, n, t[len(n):]):
+            # The name is there, but not with this descriptor (an overload that changed between versions).
+            bad(f"{f}: method {t} missing in {cls} (no such descriptor)")
+    # Fields and methods borrowed with @Shadow must exist (a missing one fails as the mixin is applied).
+    for sh in re.findall(r"@Shadow\s+(?:@Final\s+)?(?:@Mutable\s+)?(?:(?:public|protected|private|static|final|abstract)\s+)*[\w.$<>\[\], ?]+?\s+(\w+)\s*[;=(]", src):
+        if not declares(cls, sh):
+            bad(f"{f}: @Shadow {sh} missing in {cls}")
     for acc in re.findall(r'@Accessor\("(\w+)"\)', src):
         if not declares(cls, acc):
             bad(f"{f}: field {acc} missing in {cls}")
@@ -160,7 +221,7 @@ for f in sorted(glob.glob("*.java")):
         continue
     imports = dict((i.group(2), i.group(1) + "." + i.group(2)) for i in re.finditer(r"import ((?:net\.minecraft|com\.mojang)[\w.]*)\.(\w+);", src))
     cls = imports.get(m.group(1), m.group(1))
-    consts = dict(re.findall(r'String (\w+) = "([^"]+)"', src))
+    consts = string_constants(src)
     for ann in re.finditer(r"@(?:Inject|Redirect|ModifyArg|ModifyArgs|ModifyVariable|ModifyConstant)\((.*?)\)\n\s*(?:private|public|protected)", src, re.S):
         a = ann.group(1)
         mm = re.search(r'method\s*=\s*(?:"([^"]+)"|(\w+))', a)

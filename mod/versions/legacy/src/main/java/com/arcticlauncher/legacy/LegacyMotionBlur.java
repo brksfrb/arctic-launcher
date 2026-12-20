@@ -14,7 +14,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL20;
 
 /**
- * Motion blur for 1.8.9 to 1.12.2: after the world is drawn (and before the HUD, so the HUD stays sharp) a
+ * Motion blur for 1.7.10 to 1.12.2: after the world is drawn (and before the HUD, so the HUD stays sharp) a
  * copy of the frame is smeared along the way the picture moved since the last frame and drawn back (see
  * {@link MotionBlurView}). Mixing in the last frame, as this used to, showed as several copies of the
  * picture when the view turned fast.

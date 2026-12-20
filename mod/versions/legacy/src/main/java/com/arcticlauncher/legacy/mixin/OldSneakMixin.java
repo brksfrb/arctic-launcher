@@ -1,6 +1,6 @@
 //#if MC < 1.9
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import net.minecraft.client.render.GameRenderer;
 import net.minecraft.entity.Entity;
@@ -48,4 +48,5 @@ abstract class OldSneakMixin {
 		return arctic$eye;
 	}
 }
+//#endif
 //#endif

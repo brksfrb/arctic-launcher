@@ -1,6 +1,6 @@
 //#if MC < 1.9
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.feature.OldItemPose;
@@ -113,4 +113,5 @@ public final class LegacyOldItems {
 		return stack;
 	}
 }
+//#endif
 //#endif

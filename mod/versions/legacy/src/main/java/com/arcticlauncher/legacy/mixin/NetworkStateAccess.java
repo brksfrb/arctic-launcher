@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import java.util.Map;
 import net.minecraft.network.NetworkState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -11,3 +11,4 @@ public interface NetworkStateAccess {
 	@Accessor("packetClasses")
 	Map<?, ?> arctic$packetClasses();
 }
+//#endif

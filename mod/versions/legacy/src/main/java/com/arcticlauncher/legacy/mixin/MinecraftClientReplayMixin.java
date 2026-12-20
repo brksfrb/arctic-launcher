@@ -81,7 +81,12 @@ abstract class MinecraftClientReplayMixin {
 		}
 	}
 
+	//#if MC >= 1.8
 	@Inject(method = "updateDisplay", at = @At("HEAD"))
+	//#else
+	// 1.7.10's updateDisplay (Display.update and the frame limit) is unnamed.
+	@Inject(method = "method_6648", at = @At("HEAD"))
+	//#endif
 	private void arctic$replayFrameDone(CallbackInfo ci) {
 		Replays.afterFrame();
 	}

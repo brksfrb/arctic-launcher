@@ -9,7 +9,12 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /** {x} {y} {z} and friends are filled in when you send chat or a command. */
+//#if MC >= 1.8
 @Mixin(ClientPlayerEntity.class)
+//#else
+// 1.7.10 sends chat from the multiplayer player (ControllablePlayerEntity); its method_1262 is sendChatMessage.
+@Mixin(net.minecraft.entity.player.ControllablePlayerEntity.class)
+//#endif
 abstract class ClientPlayerEntityMixin {
 	@Inject(method = "sendChatMessage", at = @At("HEAD"), cancellable = true)
 	private void arctic$alias(String text, CallbackInfo ci) {
