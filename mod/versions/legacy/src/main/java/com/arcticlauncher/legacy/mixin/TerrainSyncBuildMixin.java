@@ -25,4 +25,5 @@ abstract class TerrainSyncBuildMixin {
 		}
 	}
 }
+// 1.8+ only: 1.7.10 meshes every section on the client thread into the one shared Tessellator (no per-layer buffers or meshing threads to tune).
 //#endif

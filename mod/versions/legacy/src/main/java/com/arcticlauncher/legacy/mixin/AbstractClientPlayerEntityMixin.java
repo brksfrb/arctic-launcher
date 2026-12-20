@@ -50,8 +50,10 @@ abstract class AbstractClientPlayerEntityMixin {
 			cir.setReturnValue(tex);
 		}
 		//#else
-		// 1.7.10 has no cosmetics layer and no elytra: an Arctic cape is the cape.
-		if (tex != null) {
+		// 1.7.10 has no elytra: an Arctic cape is the cape, unless a cosmetic cape (drawn by the cosmetics) replaces it.
+		if (look != null && ArcticClient.looks().cosmetics().wearsCape(look)) {
+			cir.setReturnValue(null);
+		} else if (tex != null) {
 			cir.setReturnValue(tex);
 		}
 		//#endif
@@ -70,7 +72,10 @@ abstract class AbstractClientPlayerEntityMixin {
 	@Inject(method = "canRenderCapeTexture", at = @At("RETURN"), cancellable = true)
 	private void arctic$hasCape(CallbackInfoReturnable<Boolean> cir) {
 		Look look = look();
-		if (!cir.getReturnValueZ() && look != null && LegacyHooks.ready(look.cape) != null) {
+		if (look != null && ArcticClient.looks().cosmetics().wearsCape(look)) {
+			// A cosmetic cape is drawn by the cosmetics, not as the game's cape.
+			cir.setReturnValue(false);
+		} else if (!cir.getReturnValueZ() && look != null && LegacyHooks.ready(look.cape) != null) {
 			cir.setReturnValue(true);
 		}
 	}

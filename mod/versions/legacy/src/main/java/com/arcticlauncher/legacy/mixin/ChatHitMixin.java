@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-//#if MC >= 1.8
+
 import com.arcticlauncher.legacy.LegacySmoothFont;
 import com.arcticlauncher.legacy.LegacyStampedLine;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -71,10 +71,18 @@ abstract class ChatHitMixin {
 		return LegacySmoothFont.aligned() ? LegacySmoothFont.lineHeight() : font.fontHeight;
 	}
 
+	//#if MC >= 1.8
 	@WrapOperation(method = "render", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/font/TextRenderer;drawWithShadow(Ljava/lang/String;FFI)I"))
 	private int arctic$drawStamp(TextRenderer font, String text, float x, float y, int color,
 			Operation<Integer> draw, @Local ChatHudLine row) {
+	//#else
+	// 1.7.10 draws chat lines with method_956 (drawWithShadow at whole pixels).
+	@WrapOperation(method = "render", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/font/TextRenderer;method_956(Ljava/lang/String;III)I"))
+	private int arctic$drawStamp(TextRenderer font, String text, int x, int y, int color,
+			Operation<Integer> draw, @Local ChatHudLine row) {
+	//#endif
 		if (!(row.getText() instanceof LegacyStampedLine)) return draw.call(font, text, x, y, color);
 		LegacyStampedLine line = (LegacyStampedLine) row.getText();
 		if (line.stamp != null) draw.call(font, line.stamp.asFormattedString(), x, y, color);
@@ -133,4 +141,3 @@ abstract class ChatHitMixin {
 		cir.setReturnValue(null);
 	}
 }
-//#endif

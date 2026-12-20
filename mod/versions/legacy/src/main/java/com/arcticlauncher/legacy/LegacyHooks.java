@@ -265,35 +265,34 @@ public final class LegacyHooks {
 		ArcticLegacy.PLATFORM.tick();
 		syncHitboxes();
 		syncChunkBorders();
-		//#if MC >= 1.8
 		com.arcticlauncher.legacy.replay.LegacyReplayRecording.tick();
-		//#endif
 		com.arcticlauncher.client.feature.ArmorHider.tick(MinecraftClient.getInstance().player,
 				MinecraftClient.getInstance().player == null ? 0 : MinecraftClient.getInstance().player.hurtTime);
 		ArcticClient.tick(screenOpen);
 		ArcticClient.finishCameraTick();
-		//#if MC >= 1.8
 		LegacyPanorama.tick(screenOpen);
-		//#endif
 		LegacyTextures.reapBadges();
 		// Features can reassert bindings (e.g. toggled sneak); release after those updates.
 		// Keep ticking in-world as well, so window events recover keys even without chat.
 		cursorGuard(screenOpen || MinecraftClient.getInstance().currentScreen != null, resized);
 	}
 
-	//#if MC >= 1.8
-	/** No terrain meshing is going on: nothing waits to be rebuilt or uploaded (for the panorama capture, not on 1.7.10). */
+	/** No terrain meshing is going on: nothing waits to be rebuilt or uploaded (for the panorama capture). */
 	public static boolean terrainIdle() {
 		net.minecraft.client.render.WorldRenderer renderer = MinecraftClient.getInstance().worldRenderer;
 		if (renderer == null) {
 			return true;
 		}
 		com.arcticlauncher.legacy.mixin.WorldRendererTerrainAccess access = (com.arcticlauncher.legacy.mixin.WorldRendererTerrainAccess) renderer;
+		//#if MC >= 1.8
 		net.minecraft.client.render.chunk.ChunkBuilder builder = access.arctic$chunkBuilder();
 		return access.arctic$chunksToRebuild().isEmpty()
 				&& (builder == null || ((com.arcticlauncher.legacy.mixin.ChunkBuilderUploadAccess) builder).arctic$uploadQueue().isEmpty());
+		//#else
+		// 1.7.10 builds and uploads each section on the client thread: only the waiting list counts.
+		return access.arctic$chunksToRebuild().isEmpty();
+		//#endif
 	}
-	//#endif
 
 	public static void drawArmorCheckboxes() {
 		ClientConfig config = ArcticClient.config();

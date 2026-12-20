@@ -34,9 +34,7 @@ abstract class MinecraftClientMixin {
 	@Inject(method = "tick", at = @At("TAIL"))
 	private void arctic$tick(CallbackInfo ci) {
 		LegacyHooks.tick(currentScreen != null);
-		//#if MC >= 1.8
 		com.arcticlauncher.legacy.LegacyGlassCtm.tick();
-		//#endif
 		com.arcticlauncher.legacy.ServerMenus.tick();
 		LegacyCapsLock.refresh();
 	}

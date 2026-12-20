@@ -19,4 +19,5 @@ abstract class TerrainBufferSizeMixin {
 		return Math.max(size, TerrainWork.TRANSLUCENT_INTS);
 	}
 }
+// 1.8+ only: 1.7.10 has no per-layer meshing buffers (BlockBufferBuilderStorage); it draws sections through the one shared Tessellator.
 //#endif

@@ -1,16 +1,20 @@
 package com.arcticlauncher.legacy;
-//#if MC >= 1.8
+
 import net.minecraft.block.Block;
+//#if MC >= 1.8
 import net.minecraft.block.BlockState;
+//#endif
 import net.minecraft.block.material.MaterialColor;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImageBackedTexture;
 import net.minecraft.client.world.ClientWorld;
+//#if MC >= 1.8
 import net.minecraft.util.math.BlockPos;
+//#endif
 import net.minecraft.world.chunk.Chunk;
 
 /**
- * The minimap's two halves for 1.8.9 to 1.12.2: the top block's map color for each column (like a
+ * The minimap's two halves for 1.7.10 to 1.12.2: the top block's map color for each column (like a
  * map item), and the texture the core's finished picture is shown from (core {@code MinimapView}).
  */
 final class LegacyMinimap {
@@ -41,7 +45,11 @@ final class LegacyMinimap {
 			for (int dz = 0; dz < h; dz++) {
 				int z = z0 + dz;
 				int y = top(world, x, z);
+				//#if MC >= 1.8
 				out[dz * w + dx] = y == Integer.MIN_VALUE ? 0 : color(world, new BlockPos(x, y, z), y, north);
+				//#else
+				out[dz * w + dx] = y == Integer.MIN_VALUE ? 0 : color(world, x, y, z, north);
+				//#endif
 				north = y;
 			}
 		}
@@ -67,6 +75,7 @@ final class LegacyMinimap {
 		return true;
 	}
 
+	//#if MC >= 1.8
 	/** Like a map: lighter where the ground rises from the north, darker where it falls; deeper water darker. */
 	private static int color(ClientWorld world, BlockPos pos, int y, int north) {
 		BlockState state = world.getBlockState(pos);
@@ -105,5 +114,27 @@ final class LegacyMinimap {
 		return state.getBlock().getMaterial().isFluid();
 		//#endif
 	}
+	//#else
+	/** 1.7.10 has no block states: the block and its data value at x, y, z give the color, by the same rules. */
+	private static int color(ClientWorld world, int x, int y, int z, int north) {
+		Block block = world.getBlock(x, y, z);
+		MaterialColor color = block.getMapColor(world.getBlockData(x, y, z));
+		if (color == null || color == MaterialColor.AIR) {
+			return 0;
+		}
+		int shade = NORMAL;
+		if (block.getMaterial().isFluid()) {
+			int depth = 0;
+			int below = y - 1;
+			while (depth < MAX_WATER_DEPTH && below >= 0 && world.getBlock(x, below, z).getMaterial().isFluid()) {
+				depth++;
+				below--;
+			}
+			shade = depth < WATER_DEPTH_STEP ? HIGH : depth < WATER_DEPTH_STEP * 3 ? NORMAL : LOW;
+		} else if (north != Integer.MIN_VALUE) {
+			shade = y > north ? HIGH : y < north ? LOW : NORMAL;
+		}
+		return 0xFF000000 | (color.getRenderColor(shade) & 0xFFFFFF);
+	}
+	//#endif
 }
-//#endif

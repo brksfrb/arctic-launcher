@@ -140,8 +140,8 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 
 	@Unique private boolean arctic$emojiWasOn = true;
 
-	// 1.7.10 wraps chat lines inside addMessage itself (no Texts.wrapLines to hold): its timestamps go in front of
-	// the line without a slot of their own, and chat emoji keep their shortcodes.
+	// Timestamps get a slot of their own and chat emoji become pictures in the lines a message is wrapped into
+	// (1.7.10 wraps inside addMessage itself: no Texts.wrapLines to hold, so it has its own hooks below).
 	//#if MC >= 1.8
 	@WrapOperation(method = "addMessage(Lnet/minecraft/text/Text;IIZ)V",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/Texts;wrapLines(Lnet/minecraft/text/Text;ILnet/minecraft/client/font/TextRenderer;ZZ)Ljava/util/List;"))
@@ -170,6 +170,72 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 			lines.add(new LegacyStampedLine(i == 0 ? displayedStamp : null, wrapped.get(i), slot, i == 0 ? stampWidth : 0));
 		}
 		return lines;
+	}
+	//#else
+	/** The message being added starts with a timestamp (or [Copy]) that gets a slot of its own: its text, and the slot. */
+	@Unique private Text arctic$stamp;
+	@Unique private int arctic$slot;
+	@Unique private int arctic$stampWidth;
+	/** The next display line of that message is its first (the one that shows the stamp). */
+	@Unique private boolean arctic$firstRow;
+
+	/**
+	 * 1.7.10 wraps the message inside addMessage, into this width: a stamped message's body wraps in what is left
+	 * beside the stamp's slot (as Texts.wrapLines is given on 1.8+).
+	 */
+	@WrapOperation(method = "addMessage(Lnet/minecraft/text/Text;IIZ)V",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/util/math/MathHelper;floor(F)I"))
+	private int arctic$bodyWidth(float exact, Operation<Integer> floor,
+			@com.llamalad7.mixinextras.sugar.Local(argsOnly = true) Text message) {
+		int width = floor.call(exact);
+		arctic$stamp = null;
+		List<?> parts = message.getSiblings();
+		Text stamp = parts.isEmpty() ? null : (Text) parts.get(0);
+		ChatCopy.Data data = stamp == null ? null : ChatCopy.data(stamp.getStyle());
+		if (data == null || !data.stamp || !(stamp instanceof LiteralText)) {
+			return width;
+		}
+		final TextRenderer font = net.minecraft.client.MinecraftClient.getInstance().textRenderer;
+		// The line's text as 1.7.10 shows it: without its colors when chat colors are off.
+		ChatStampWidth.Measure measure = text -> font.getStringWidth(com.arcticlauncher.legacy.LegacyCompat.renderChatText(text, false));
+		int stampWidth = (int) measure.width(((LiteralText) stamp).getRawString());
+		int slot = Math.max(stampWidth, ChatStampWidth.slot(ArcticClient.config(), font, measure));
+		if (slot >= width) {
+			return width;
+		}
+		arctic$stamp = new LiteralText(com.arcticlauncher.legacy.LegacyCompat.renderChatText(((LiteralText) stamp).getRawString(), false))
+				.setStyle(stamp.getStyle().deepCopy());
+		arctic$slot = slot;
+		arctic$stampWidth = stampWidth;
+		arctic$firstRow = true;
+		return width - slot;
+	}
+
+	/** What gets wrapped: without the stamp when it has a slot, and with chat emoji shown as pictures. */
+	@WrapOperation(method = "addMessage(Lnet/minecraft/text/Text;IIZ)V",
+			at = @At(value = "INVOKE", target = "Lcom/google/common/collect/Lists;newArrayList(Ljava/lang/Iterable;)Ljava/util/ArrayList;"))
+	private ArrayList<?> arctic$layout(Iterable<?> source, Operation<ArrayList<?>> list) {
+		Text message = (Text) source;
+		if (arctic$stamp != null) {
+			List<?> parts = message.getSiblings();
+			Text body = new LiteralText("");
+			for (int i = 1; i < parts.size(); i++) body.append(((Text) parts.get(i)).copy());
+			message = body;
+		}
+		return list.call(com.arcticlauncher.legacy.LegacyEmotes.layout(message));
+	}
+
+	/** Each display line of a stamped message: the stamp on the first, the body beside the slot on all. */
+	@org.spongepowered.asm.mixin.injection.ModifyArg(method = "addMessage(Lnet/minecraft/text/Text;IIZ)V",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/hud/ChatHudLine;<init>(ILnet/minecraft/text/Text;I)V", ordinal = 0),
+			index = 1)
+	private Text arctic$stampRow(Text row) {
+		if (arctic$stamp == null) {
+			return row;
+		}
+		boolean first = arctic$firstRow;
+		arctic$firstRow = false;
+		return new LegacyStampedLine(first ? arctic$stamp : null, row, arctic$slot, first ? arctic$stampWidth : 0);
 	}
 	//#endif
 

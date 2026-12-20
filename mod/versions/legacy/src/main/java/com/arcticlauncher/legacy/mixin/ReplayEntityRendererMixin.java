@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** A missing renderer must only suppress that entity, and only in a replay. */
+/** A missing renderer must only suppress that entity, and only in a replay (1.7.10 already just skips it). */
 @Mixin(EntityRenderDispatcher.class)
 abstract class ReplayEntityRendererMixin {
 	@Unique

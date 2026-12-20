@@ -78,9 +78,13 @@ support are switched off per version in `build.gradle`'s mixin config properties
   (the tab list, resource pack entries, status effect and enchantment names).
 - `LegacyCompat` and the `renames` list in `build.gradle`: one call or one name for things that
   only changed shape (the scaled window, item registry names, `mc.player` as `field_3805`).
-- A source whose feature needs 1.8 (baked models, the chunk builder, the replay codec, the
-  feature-layer player renderer...) sits whole inside `//#if MC >= 1.8`. A mixin left out that
-  way is also dropped from `arctic-legacy.mixins.json` when the resources are processed, and
+- Features port with `//#if MC >= 1.8 … //#else … //#endif` blocks inside the same source (connected
+  glass through 1.7.10's per-face block icons, replays on its packet tables, cosmetics and emotes from
+  the player renderer, F3 drawn by `mc17/DebugScreen17`...). Hooks with no 1.8 counterpart are
+  1.7.10-only mixins listed under the `mc17` flag in `arctic-legacy.mixins.json`. A source that only
+  exists for a 1.8+ engine part (baked models, the chunk builder's threads and buffers, the
+  feature-layer renderer, 1.7 Animations, Elytra) sits whole inside `//#if MC >= 1.8`. A mixin left
+  out that way is also dropped from `arctic-legacy.mixins.json` when the resources are processed, and
   `mixcheck.py` reads the preprocessed sources, so each version is checked as it compiles.
   The unit tests under `src/test` go through the same preprocessing.
 

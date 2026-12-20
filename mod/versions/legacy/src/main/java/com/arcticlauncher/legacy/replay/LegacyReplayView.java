@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-//#if MC >= 1.8
+
 /** What the replay asks of the game's view, read by mixins; and this version's name. */
 public final class LegacyReplayView {
 	/** The field of view the replay camera asks for (0: the player's setting). */
@@ -14,10 +14,11 @@ public final class LegacyReplayView {
 	static final String VERSION = "1.10.2";
 	//#elif MC >= 1.9
 	static final String VERSION = "1.9.4";
-	//#else
+	//#elif MC >= 1.8
 	static final String VERSION = "1.8.9";
+	//#else
+	static final String VERSION = "1.7.10";
 	//#endif
 
 	private LegacyReplayView() {}
 }
-//#endif

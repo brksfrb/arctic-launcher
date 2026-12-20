@@ -32,12 +32,10 @@ abstract class MinecraftClientReplayMixin {
         com.arcticlauncher.client.CrashDiagnostics.stopComplete();
     }
 
-	//#if MC >= 1.8
 	@Inject(method = "setScreen", at = @At("HEAD"), cancellable = true)
 	private void arctic$keepReplayView(net.minecraft.client.gui.screen.Screen screen, CallbackInfo ci) {
 		if (com.arcticlauncher.legacy.replay.LegacyReplayPlayback.INSTANCE.suppressSeekScreen(screen)) ci.cancel();
 	}
-	//#endif
 
 	@Inject(method = "runGameLoop", at = @At("HEAD"))
 	private void arctic$replayFrame(CallbackInfo ci) {

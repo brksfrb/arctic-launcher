@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-//#if MC >= 1.8
+
 import com.arcticlauncher.client.Lang;
 import com.arcticlauncher.client.feature.PanoramaCapture;
 import java.io.File;
@@ -12,7 +12,7 @@ import net.minecraft.text.LiteralText;
 import net.minecraft.text.Text;
 
 /**
- * The "Capture panorama" key on 1.8.9 to 1.12.2, which have no panorama screenshot of their own: the six faces are
+ * The "Capture panorama" key on 1.7.10 to 1.12.2, which have no panorama screenshot of their own: the six faces are
  * rendered in one go between two frames into a square off-screen framebuffer (90 degree field of view, no hand, no
  * HUD, first person; the player's own view is turned only inside this call and put back), then handed to the
  * ordinary screenshot writer, whose PNG encoding runs off the render thread (see {@link LegacyScreenshots}).
@@ -32,7 +32,11 @@ public final class LegacyPanorama {
 		public void saved(File folder) {
 			LiteralText link = new LiteralText(PanoramaCapture.shownPath(folder));
 			link.getStyle().setUnderline(true);
+			//#if MC >= 1.8
 			link.getStyle().setClickEvent(new ClickEvent(ClickEvent.Action.OPEN_FILE, folder.getAbsolutePath()));
+			//#else
+			link.getStyle().setClickEvent(new ClickEvent(net.minecraft.text.ClickEventAction.OPEN_FILE, folder.getAbsolutePath()));
+			//#endif
 			chat(new LiteralText(Lang.t("platform.panorama_saved")).append(link));
 		}
 
@@ -152,11 +156,22 @@ public final class LegacyPanorama {
 		while (true) {
 			target.bind(true);
 			mc.gameRenderer.renderWorld(1.0F, System.nanoTime() + 30_000_000L);
+			//#if MC >= 1.8
 			quiet = LegacyHooks.terrainIdle() ? quiet + 1 : 0;
+			//#else
+			quiet = terrainIdle(mc) ? quiet + 1 : 0;
+			//#endif
 			if (quiet >= 3 || System.nanoTime() > end) {
 				return;
 			}
 		}
 	}
+
+	//#if MC < 1.8
+	/** No chunk renderer waits to be rebuilt (1.7.10 builds them on this thread, inside renderWorld). */
+	private static boolean terrainIdle(MinecraftClient mc) {
+		return mc.worldRenderer == null
+				|| ((com.arcticlauncher.legacy.mixin.PanoramaTerrainLegacyAccess) mc.worldRenderer).arctic$chunksToUpdate().isEmpty();
+	}
+	//#endif
 }
-//#endif

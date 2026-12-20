@@ -131,12 +131,10 @@ public final class LegacyPlatform implements Platform {
 		//#endif
 	}
 
-	//#if MC >= 1.8
 	@Override
 	public boolean beginReplayInWorld() {
 		return com.arcticlauncher.legacy.replay.LegacyReplayRecording.beginInWorld();
 	}
-	//#endif
 
 	@Override
 	public boolean inWorld() {
@@ -531,11 +529,7 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean hitColorWorks() {
-		//#if MC >= 1.8
 		return true;
-		//#else
-		return false;
-		//#endif
 	}
 
 	@Override
@@ -550,20 +544,12 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean motionBlurWorks() {
-		//#if MC >= 1.8
 		return true;
-		//#else
-		return false;
-		//#endif
 	}
 
 	@Override
 	public boolean minimapWorks() {
-		//#if MC >= 1.8
 		return true;
-		//#else
-		return false;
-		//#endif
 	}
 
 	@Override
@@ -571,7 +557,6 @@ public final class LegacyPlatform implements Platform {
 		return true;
 	}
 
-	//#if MC >= 1.8
 	@Override
 	public boolean mapColumns(int x0, int z0, int w, int h, int[] out) {
 		return LegacyMinimap.columns(x0, z0, w, h, out);
@@ -581,7 +566,6 @@ public final class LegacyPlatform implements Platform {
 	public String minimapPixels(int[] argb, int size) {
 		return LegacyMinimap.upload(argb, size) ? "dyn:" + LegacyMinimap.KEY : null;
 	}
-	//#endif
 
 	@Override
 	public String pixels(String name, int[] argb, int w, int h) {
@@ -628,11 +612,7 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean fogWorks() {
-		//#if MC >= 1.8
 		return true;
-		//#else
-		return false;
-		//#endif
 	}
 
 	@Override
@@ -679,23 +659,19 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean chunkBordersWorks() {
-		//#if MC >= 1.8
 		return true;
-		//#else
-		return false;
-		//#endif
 	}
 
 	@Override
 	public boolean lightOverlayWorks() {
-		//#if MC >= 1.8 && MC < 1.9
+		//#if MC < 1.9
 		return true;
 		//#else
 		return false;
 		//#endif
 	}
 
-	//#if MC >= 1.8 && MC < 1.9
+	//#if MC < 1.9
 	@Override
 	public com.arcticlauncher.client.feature.LightOverlay.Probe lightProbe() {
 		return LegacyLightOverlay.probe();
@@ -704,11 +680,7 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean itemPhysicsWorks() {
-		//#if MC >= 1.8
 		return true;
-		//#else
-		return false;
-		//#endif
 	}
 
 	@Override
@@ -783,6 +755,7 @@ public final class LegacyPlatform implements Platform {
 			ArcticLegacy.LOG.info("vertex buffers switched on (Video Settings: Use VBOs)");
 		}
 		//#endif
+		// (1.7.10 has no vertex buffer option: it always draws terrain from display lists.)
 	}
 
 	// ---- Player and world ----------------------------------------------------------
@@ -1620,6 +1593,10 @@ public final class LegacyPlatform implements Platform {
 
 	/** The entities whose name this put on (so it can take it off). */
 	private final java.util.Set<Integer> tntNamed = new java.util.HashSet<Integer>();
+	//#if MC < 1.8
+	/** TNT Timer is on (1.7.10, where TntTimerLegacyMixin draws the label). */
+	public static volatile boolean tntTimer;
+	//#endif
 
 	@Override
 	public void tntLabels(boolean on) {
@@ -1627,8 +1604,10 @@ public final class LegacyPlatform implements Platform {
 			tntNamed.clear();
 			return;
 		}
-		// 1.7.10 only gives name tags to mobs: lit TNT has none to carry the seconds.
-		//#if MC >= 1.8
+		//#if MC < 1.8
+		// 1.7.10 only gives name tags to mobs: TntTimerLegacyMixin draws the seconds over lit TNT itself.
+		tntTimer = on;
+		//#else
 		if (!on && tntNamed.isEmpty()) {
 			return;
 		}
@@ -1770,12 +1749,10 @@ public final class LegacyPlatform implements Platform {
 		return new double[] {lastAttackX, lastAttackY, lastAttackZ, lastAttackHeight};
 	}
 
-	//#if MC >= 1.8
 	@Override
 	public void spawnKillEffect(int kind, int argb, int intensityPercent, double x, double y, double z, double height) {
 		LegacyKillEffectRenderer.spawn(kind, argb, intensityPercent, x, y, z, height);
 	}
-	//#endif
 
 	@Override
 	public float killAudioScale() {

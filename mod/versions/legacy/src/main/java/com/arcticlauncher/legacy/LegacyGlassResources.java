@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-//#if MC >= 1.8
+
 import com.arcticlauncher.client.ctm.GlassPacks;
 import java.io.IOException;
 import java.io.InputStream;
@@ -81,4 +81,3 @@ public final class LegacyGlassResources {
 		});
 	}
 }
-//#endif

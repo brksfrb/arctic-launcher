@@ -14,7 +14,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 abstract class GameRendererMixin {
 	@Inject(method = "getFov", at = @At("RETURN"), cancellable = true)
 	private void arctic$zoom(float tickDelta, boolean changing, CallbackInfoReturnable<Float> cir) {
-		//#if MC >= 1.8
 		if (com.arcticlauncher.legacy.LegacyPanorama.capturing) {
 			cir.setReturnValue(90.0F);
 			return;
@@ -23,7 +22,6 @@ abstract class GameRendererMixin {
 		if (replay > 0 && changing) {
 			cir.setReturnValue(replay);
 		}
-		//#endif
 		if (ArcticClient.features() != null) {
 			cir.setReturnValue(cir.getReturnValue() * ArcticClient.features().fovMultiplier());
 		}
@@ -44,12 +42,18 @@ abstract class GameRendererMixin {
 		LegacyHooks.refreshVisibleChunks();
 	}
 
-	//#if MC >= 1.8
 	/** Motion blur: after the world, before the HUD. */
+	//#if MC >= 1.8
 	@Inject(method = "render(FJ)V", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/render/WorldRenderer;drawEntityOutlineFramebuffer()V", shift = At.Shift.AFTER))
 	private void arctic$motionBlur(float tickDelta, long nanoTime, CallbackInfo ci) {
+	//#else
+	// 1.7.10 has no entity outline pass: right after the world (both of renderGui's renderWorld calls), before its
+	// own post shader and the HUD.
+	@Inject(method = "renderGui(F)V", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/render/GameRenderer;renderWorld(FJ)V", shift = At.Shift.AFTER))
+	private void arctic$motionBlur(float tickDelta, CallbackInfo ci) {
+	//#endif
 		com.arcticlauncher.legacy.LegacyMotionBlur.apply();
 	}
-	//#endif
 }

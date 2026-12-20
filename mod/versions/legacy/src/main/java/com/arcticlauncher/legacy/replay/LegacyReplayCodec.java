@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-//#if MC >= 1.8
+
 import com.arcticlauncher.client.replay.PacketSorter;
 import com.google.common.collect.BiMap;
 import io.netty.buffer.ByteBuf;
@@ -9,7 +9,9 @@ import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+//#if MC >= 1.8
 import net.minecraft.network.NetworkSide;
+//#endif
 import net.minecraft.network.NetworkState;
 import net.minecraft.network.Packet;
 import net.minecraft.util.PacketByteBuf;
@@ -32,13 +34,24 @@ public final class LegacyReplayCodec {
 		return 210;
 		//#elif MC >= 1.9
 		return 110;
-		//#else
+		//#elif MC >= 1.8
 		return 47;
+		//#else
+		return 5;
 		//#endif
 	}
 
 	public static PacketSorter sorter() {
 		return new PacketSorter(names(), false, false, true);
+	}
+
+	/** What sorts this version's recordings for jumping (1.7.10's packet bodies are laid out differently). */
+	public static com.arcticlauncher.client.replay.ReplayBackend.Classifier classifier() {
+		//#if MC >= 1.8
+		return sorter();
+		//#else
+		return new LegacyPacketSorter17(sorter());
+		//#endif
 	}
 
 	/** Packet names by id: login, (no configuration), play. */
@@ -48,9 +61,14 @@ public final class LegacyReplayCodec {
 
 	@SuppressWarnings({"rawtypes", "unchecked"})
 	private static String[] table(NetworkState state) {
+		//#if MC >= 1.8
 		Map<NetworkSide, BiMap<Integer, Class<?>>> classes = (Map) ((com.arcticlauncher.legacy.mixin.NetworkStateAccess) (Object) state).arctic$packetClasses();
 		List<String> out = new ArrayList<String>();
 		BiMap<Integer, Class<?>> ids = classes.get(NetworkSide.CLIENTBOUND);
+		//#else
+		List<String> out = new ArrayList<String>();
+		BiMap<Integer, Class<?>> ids = (BiMap) state.getServerToClient();
+		//#endif
 		if (ids == null) {
 			return new String[0];
 		}
@@ -65,7 +83,8 @@ public final class LegacyReplayCodec {
 	}
 
 	/** The packet's modern name ("" if the replay doesn't care). */
-	public static String name(Packet<?> packet) {
+	@SuppressWarnings("rawtypes")
+	public static String name(Packet packet) {
 		return LegacyPacketNames.of(packet.getClass());
 	}
 
@@ -76,13 +95,24 @@ public final class LegacyReplayCodec {
 		if (PacketSorter.dropped(name(packet))) {
 			return null;
 		}
+		//#if MC < 1.8
+		// Received over the network: exactly the bytes that came (some can't write themselves back).
+		byte[] wire = packet instanceof LegacyWirePacket ? ((LegacyWirePacket) packet).arctic$wire() : null;
+		if (wire != null) {
+			return wire;
+		}
+		//#endif
 		NetworkState state = NetworkState.getPacketHandlerState(packet);
 		if (state == null) {
 			return null;
 		}
 		ByteBuf raw = Unpooled.buffer(256);
 		try {
+			//#if MC >= 1.8
 			Integer id = state.getRawId(NetworkSide.CLIENTBOUND, packet);
+			//#else
+			Integer id = (Integer) state.getServerToClient().inverse().get(packet.getClass());
+			//#endif
 			if (id == null) {
 				return null;
 			}
@@ -105,11 +135,15 @@ public final class LegacyReplayCodec {
 		PacketByteBuf buf = new PacketByteBuf(Unpooled.wrappedBuffer(bytes));
 		int id = buf.readVarInt();
 		Packet packet;
+		//#if MC >= 1.8
 		try {
 			packet = state.createPacket(NetworkSide.CLIENTBOUND, id);
 		} catch (IllegalAccessException | InstantiationException e) {
 			throw new IOException("packet " + id + ": " + e);
 		}
+		//#else
+		packet = Packet.create(state.getServerToClient(), id);
+		//#endif
 		if (packet == null) {
 			throw new IOException("unknown packet " + id);
 		}
@@ -117,4 +151,3 @@ public final class LegacyReplayCodec {
 		return packet;
 	}
 }
-//#endif

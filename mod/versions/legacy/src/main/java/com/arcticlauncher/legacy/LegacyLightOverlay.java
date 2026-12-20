@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-//#if MC >= 1.8
+
 //#if MC < 1.9
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
@@ -7,46 +7,66 @@ import com.arcticlauncher.client.feature.LightOverlay;
 import com.mojang.blaze3d.platform.GlStateManager;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.entity.Entity;
+//#if MC >= 1.8
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.util.math.BlockPos;
+//#endif
 import net.minecraft.world.LightType;
 import net.minecraft.world.World;
 import org.lwjgl.opengl.GL11;
 
 /**
- * Light Overlay on 1.8.9: the world's light and the game's own spawn rule for the scan, and the finished mesh drawn
+ * Light Overlay on 1.7.10 and 1.8.9: the world's light and the game's own spawn rule for the scan, and the finished mesh drawn
  * as one cached display list (rebuilt only when the scan's result changes), in the world after the terrain.
  */
 public final class LegacyLightOverlay {
 	private static int list;
 	private static LightOverlay.Mesh listMesh;
 	private static int listVersion = -1;
+	//#if MC >= 1.8
 	private static final BlockPos.Mutable POS = new BlockPos.Mutable();
+	//#endif
 
 	/** Hostile mobs spawn at a combined light of 7 or less here (the game compares block and sky light together). */
 	static final LightOverlay.Probe PROBE = new LightOverlay.Probe() {
 		@Override
 		public boolean canSpawn(int x, int y, int z) {
 			World w = MinecraftClient.getInstance().world;
+			//#if MC >= 1.8
 			POS.setPosition(x, y, z);
 			return w != null && net.minecraft.entity.MobSpawnerHelper.isSpawnable(MobEntity.Location.ON_GROUND, w, POS);
+			//#else
+			return w != null && net.minecraft.entity.MobSpawnerHelper.canSpawnAt(net.minecraft.entity.EntityCategory.MONSTER, w, x, y, z);
+			//#endif
 		}
 
 		@Override
 		public int blockLight(int x, int y, int z) {
+			//#if MC >= 1.8
 			POS.setPosition(x, y, z);
 			return MinecraftClient.getInstance().world.getLightAtPos(LightType.BLOCK, POS);
+			//#else
+			return MinecraftClient.getInstance().world.method_3667(LightType.BLOCK, x, y, z);
+			//#endif
 		}
 
 		@Override
 		public int skyLight(int x, int y, int z) {
+			//#if MC >= 1.8
 			POS.setPosition(x, y, z);
 			return MinecraftClient.getInstance().world.getLightAtPos(LightType.SKY, POS);
+			//#else
+			return MinecraftClient.getInstance().world.method_3667(LightType.SKY, x, y, z);
+			//#endif
 		}
 
 		@Override
 		public int skyDarken() {
+			//#if MC >= 1.8
 			return MinecraftClient.getInstance().world.getAmbientDarkness();
+			//#else
+			return MinecraftClient.getInstance().world.ambientDarkness;
+			//#endif
 		}
 
 		@Override
@@ -131,5 +151,4 @@ public final class LegacyLightOverlay {
 		listVersion = mesh.version;
 	}
 }
-//#endif
 //#endif

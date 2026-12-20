@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-//#if MC >= 1.8
+
 import com.arcticlauncher.client.together.HostedBanCommands;
 import com.arcticlauncher.client.together.HostedBanCommands.Action;
 import com.arcticlauncher.client.together.WorldBanStore;
@@ -44,6 +44,14 @@ public final class LegacyBanCommands extends HostedBanCommands<ServerPlayerEntit
 			this.action = action;
 		}
 
+		//#if MC < 1.8
+		// 1.7.10's jar keeps no generics: the Comparable bridge AbstractCommand has is not visible to javac.
+		@Override
+		public int compareTo(Object other) {
+			return compareTo((net.minecraft.command.Command) other);
+		}
+		//#endif
+
 		@Override
 		public String getCommandName() {
 			return action.command;
@@ -79,7 +87,11 @@ public final class LegacyBanCommands extends HostedBanCommands<ServerPlayerEntit
 			if (address(player) instanceof LocalAddress) {
 				return true;
 			}
+			//#if MC >= 1.8
 			OperatorEntry op = server.getPlayerManager().getOpList().get(player.getGameProfile());
+			//#else
+			OperatorEntry op = (OperatorEntry) server.getPlayerManager().getOpList().get(player.getGameProfile());
+			//#endif
 			return op != null && op.getPermissionLevel() >= getPermissionLevel();
 		}
 
@@ -99,7 +111,11 @@ public final class LegacyBanCommands extends HostedBanCommands<ServerPlayerEntit
 			} else if (target == null || target.isEmpty() || !acceptsReason && args.length != 1) {
 				throw new IncorrectUsageException(getUsageTranslationKey(source));
 			}
+			//#if MC >= 1.8
 			String reason = args.length > 1 ? method_10706(args, 1) : null;
+			//#else
+			String reason = args.length > 1 ? method_8408(source, args, 1) : null;
+			//#endif
 			try {
 				commands.run(action, target, reason, message -> source.sendMessage(new LiteralText(message)));
 			} catch (Rejected ex) {
@@ -108,6 +124,15 @@ public final class LegacyBanCommands extends HostedBanCommands<ServerPlayerEntit
 		}
 
 		@Override
+		//#if MC < 1.8
+		// 1.7.10's completion (addTabCompletionOptions) has no block position.
+		public List method_3276(CommandSource source, String[] args) {
+			if (args.length != 1) {
+				return Collections.emptyList();
+			}
+			return method_2893(args, new LegacyBanCommands(server).suggestions(action));
+		}
+		//#else
 		//#if MC <= 1.8.9
 		public List<String> getAutoCompleteHints(CommandSource source, String[] args, BlockPos pos) {
 		//#else
@@ -118,6 +143,7 @@ public final class LegacyBanCommands extends HostedBanCommands<ServerPlayerEntit
 			}
 			return method_10708(args, new LegacyBanCommands(server).suggestions(action));
 		}
+		//#endif
 	}
 
 	private static SocketAddress address(ServerPlayerEntity player) {
@@ -126,7 +152,13 @@ public final class LegacyBanCommands extends HostedBanCommands<ServerPlayerEntit
 
 	@Override
 	protected List<ServerPlayerEntity> players() {
+		//#if MC >= 1.8
 		return server.getPlayerManager().getPlayers();
+		//#else
+		@SuppressWarnings("unchecked")
+		List<ServerPlayerEntity> players = server.getPlayerManager().players;
+		return players;
+		//#endif
 	}
 
 	@Override
@@ -164,4 +196,3 @@ public final class LegacyBanCommands extends HostedBanCommands<ServerPlayerEntit
 		//#endif
 	}
 }
-//#endif

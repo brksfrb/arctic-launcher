@@ -10,4 +10,5 @@ public interface ChunkBuilderUploadAccess {
 	@Accessor("uploadQueue")
 	java.util.Queue<?> arctic$uploadQueue();
 }
+// 1.8+ only: 1.7.10 has no ChunkBuilder; it builds and uploads each section on the client thread.
 //#endif

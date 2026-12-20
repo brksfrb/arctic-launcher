@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-//#if MC >= 1.8
+
 import com.arcticlauncher.legacy.LegacyScroll;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -13,9 +13,18 @@ import org.spongepowered.asm.mixin.injection.At;
 @Mixin(ListWidget.class)
 abstract class ListWheelLegacyMixin {
 	@Shadow @Final protected int entryHeight;
+	//#if MC >= 1.8
 	@Shadow protected float scrollAmount;
+	//#else
+	@Shadow private float scrollAmount;
+	//#endif
 
+	//#if MC >= 1.8
 	@WrapOperation(method = "handleMouse", at = @At(value = "INVOKE", target = "Lorg/lwjgl/input/Mouse;getEventDWheel()I"))
+	//#else
+	// 1.7.10 reads the wheel in the list's render, the same way.
+	@WrapOperation(method = "render", at = @At(value = "INVOKE", target = "Lorg/lwjgl/input/Mouse;getEventDWheel()I"))
+	//#endif
 	private int arctic$wheel(Operation<Integer> original) {
 		// Vanilla moves half an entry per sign-clamped notch. Use the shared
 		// amount (two modern units per notch) so a notch moves one full row,
@@ -24,4 +33,3 @@ abstract class ListWheelLegacyMixin {
 		return 0;
 	}
 }
-//#endif

@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-//#if MC >= 1.8
+
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -16,22 +16,37 @@ import com.mojang.blaze3d.platform.GLX;
 import com.mojang.blaze3d.platform.GlStateManager;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.AbstractClientPlayerEntity;
+//#if MC >= 1.8
 import net.minecraft.client.render.entity.PlayerEntityRenderer;
 import net.minecraft.client.render.entity.PlayerModelPart;
 import net.minecraft.client.render.entity.feature.FeatureRenderer;
+//#else
+import net.minecraft.client.render.entity.model.BiPedModel;
+//#endif
 import net.minecraft.client.render.model.ModelPart;
 import net.minecraft.util.Identifier;
 import org.lwjgl.opengl.GL11;
 
-/** Draws the Arctic cosmetics a player wears, attached to their model's parts. */
+/**
+ * Draws the Arctic cosmetics a player wears, attached to their model's parts. On 1.7.10, which has no feature
+ * layers, PlayerEntityRendererMixin calls {@link #render} where the player renderer draws what a player wears.
+ */
+//#if MC >= 1.8
 public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClientPlayerEntity> {
+//#else
+public final class LegacyCosmeticLayer {
+//#endif
 	/** Players' looks found a moment ago: asked for every frame, kept this long. */
 	private static final long LOOK_REFRESH_MS = 250;
 	/** A model part's pixels to blocks. */
 	private static final float SCALE = 0.0625f;
 	private static final int LIGHTMAP_FULL = 240;
 
+	//#if MC >= 1.8
 	private final PlayerEntityRenderer renderer;
+	//#else
+	private final BiPedModel model;
+	//#endif
 	private final Map<UUID, Found> found = new HashMap<UUID, Found>();
 
 	private static final class Found {
@@ -39,6 +54,7 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 		long at;
 	}
 
+	//#if MC >= 1.8
 	public LegacyCosmeticLayer(PlayerEntityRenderer renderer) {
 		this.renderer = renderer;
 	}
@@ -49,6 +65,12 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 	}
 
 	@Override
+	//#else
+	public LegacyCosmeticLayer(BiPedModel model) {
+		this.model = model;
+	}
+
+	//#endif
 	public void render(AbstractClientPlayerEntity player, float limbAngle, float limbDistance, float tickDelta, float age, float headYaw,
 			float headPitch, float scale) {
 		if (player.isInvisible() || ArcticClient.looks() == null) {
@@ -82,7 +104,7 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 					continue;
 				}
 				GlStateManager.pushMatrix();
-				part(piece.attach).preRender(SCALE);
+				place(piece.attach);
 				if (cape) {
 					placeCape(player, tickDelta);
 				}
@@ -136,6 +158,7 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 			return;
 		}
 		float t = playing.seconds();
+		//#if MC >= 1.8
 		boolean slim = "slim".equals(player.getModel());
 		// Null until the skin has loaded (the game then draws the default one, as here).
 		Identifier skin = LegacyHooks.skinOf(player);
@@ -144,13 +167,25 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 		}
 		PlayerModelPart[] outer = {PlayerModelPart.RIGHT_SLEEVE, PlayerModelPart.LEFT_SLEEVE, PlayerModelPart.RIGHT_PANTS_LEG,
 				PlayerModelPart.LEFT_PANTS_LEG, PlayerModelPart.JACKET};
+		//#else
+		// 1.7.10's model has wide arms and no outer layer; the halves take the 64x64 layout (see wideSkin).
+		boolean slim = false;
+		Identifier skin = wideSkin(player);
+		if (skin == null) {
+			return;
+		}
+		//#endif
 		for (SkinLimbs.Limb limb : SkinLimbs.Limb.values()) {
 			if (!SkinLimbs.bends(animation, limb)) {
 				continue;
 			}
+			//#if MC >= 1.8
 			CuboidModel.Piece piece = SkinLimbs.piece(limb, slim, player.isPartVisible(outer[limb.ordinal()]));
+			//#else
+			CuboidModel.Piece piece = SkinLimbs.piece(limb, slim, false);
+			//#endif
 			GlStateManager.pushMatrix();
-			part(limb.attach).preRender(SCALE);
+			place(limb.attach);
 			draw(skin, new Pass(piece, animation.only(limb.joint), t));
 			GlStateManager.popMatrix();
 		}
@@ -182,7 +217,7 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 				continue;
 			}
 			GlStateManager.pushMatrix();
-			part(group.attach).preRender(SCALE);
+			place(group.attach);
 			fit(fit);
 			for (int primitive : group.primitives) {
 				draw(mesh.textureOf(primitive), new Pass(mesh, primitive, group.attach, animate, false));
@@ -273,7 +308,12 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 	}
 
 	private static boolean showCape(AbstractClientPlayerEntity player) {
+		//#if MC >= 1.8
 		return player.isPartVisible(PlayerModelPart.CAPE) && !hasElytra(player);
+		//#else
+		// The Show Cape option (method_4577 is whether it is off).
+		return !player.method_4577();
+		//#endif
 	}
 
 	public static boolean hasElytra(AbstractClientPlayerEntity player) {
@@ -376,6 +416,7 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 		}
 	}
 
+	//#if MC >= 1.8
 	private ModelPart part(Attach attach) {
 		net.minecraft.client.render.entity.model.PlayerEntityModel model = renderer.getModel();
 		switch (attach) {
@@ -393,5 +434,118 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 				return model.body;
 		}
 	}
+
+	/** Into the part's space. */
+	private void place(Attach attach) {
+		part(attach).preRender(SCALE);
+	}
+	//#else
+	private ModelPart part(Attach attach) {
+		switch (attach) {
+			case HEAD:
+				return model.head;
+			case RIGHT_ARM:
+				return model.field_1476;
+			case LEFT_ARM:
+				return model.field_1477;
+			case RIGHT_LEG:
+				return model.field_1478;
+			case LEFT_LEG:
+				return model.field_1479;
+			default:
+				return model.body;
+		}
+	}
+
+	/**
+	 * Into the part's space, also for a limb an emote hid (PlayerModelEmoteMixin): preRender does nothing for a
+	 * hidden part, and nothing shows the part again until the model's next pose.
+	 */
+	private void place(Attach attach) {
+		ModelPart part = part(attach);
+		boolean visible = part.visible;
+		part.visible = true;
+		part.preRender(SCALE);
+		part.visible = visible;
+	}
+
+	/** Skins widened to 64x64 for the bent limbs, by the texture they were made from. */
+	private static final Map<Identifier, Wide> WIDE = new HashMap<Identifier, Wide>();
+	/** A downloading skin is shown as Steve until it arrives: look again this often. */
+	private static final long WIDE_REFRESH_MS = 2000;
+
+	private static final class Wide {
+		Identifier texture;
+		long at;
+	}
+
+	/**
+	 * The player's skin in the 64x64 layout the bent limbs (SkinLimbs) are cut from. An Arctic skin is 64x64 already;
+	 * the game's 64x32 one is widened the way 1.8 reads an old skin (the left arm and leg are the right ones
+	 * mirrored). Null when it can't be read.
+	 */
+	private Identifier wideSkin(AbstractClientPlayerEntity player) {
+		Look look = lookOf(player.getUuid());
+		Identifier arctic = look == null ? null : LegacyHooks.ready(look.skin);
+		if (arctic != null) {
+			return arctic;
+		}
+		Identifier skin = LegacyHooks.skinOf(player);
+		long now = System.currentTimeMillis();
+		Wide wide = WIDE.get(skin);
+		if (wide != null && now - wide.at < WIDE_REFRESH_MS) {
+			return wide.texture;
+		}
+		if (wide == null) {
+			if (WIDE.size() > 64) {
+				WIDE.clear();
+			}
+			wide = new Wide();
+			WIDE.put(skin, wide);
+		}
+		wide.at = now;
+		MinecraftClient.getInstance().getTextureManager().bindTexture(skin);
+		int w = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_WIDTH);
+		int h = GL11.glGetTexLevelParameteri(GL11.GL_TEXTURE_2D, 0, GL11.GL_TEXTURE_HEIGHT);
+		if (w != 64 || (h != 32 && h != 64)) {
+			return wide.texture;
+		}
+		java.nio.IntBuffer read = org.lwjgl.BufferUtils.createIntBuffer(w * h);
+		GL11.glGetTexImage(GL11.GL_TEXTURE_2D, 0, org.lwjgl.opengl.GL12.GL_BGRA, org.lwjgl.opengl.GL12.GL_UNSIGNED_INT_8_8_8_8_REV, read);
+		int[] pixels = new int[64 * 64];
+		read.get(pixels, 0, w * h);
+		if (h == 32) {
+			widen(pixels);
+		}
+		String name = LegacyPixels.upload("wideskin/" + Integer.toHexString(skin.toString().hashCode()), pixels, 64, 64);
+		wide.texture = name == null ? null : LegacyTextures.resolve(name);
+		return wide.texture;
+	}
+
+	/** 1.8's reading of a 64x32 skin into 64x64 (its DownloadedSkinParser): the left limbs from the right ones, mirrored. */
+	static void widen(int[] p) {
+		copy(p, 24, 48, 20, 52, 4, 16);
+		copy(p, 28, 48, 24, 52, 8, 16);
+		copy(p, 20, 52, 16, 64, 8, 20);
+		copy(p, 24, 52, 20, 64, 4, 20);
+		copy(p, 28, 52, 24, 64, 0, 20);
+		copy(p, 32, 52, 28, 64, 12, 20);
+		copy(p, 40, 48, 36, 52, 44, 16);
+		copy(p, 44, 48, 40, 52, 48, 16);
+		copy(p, 36, 52, 32, 64, 48, 20);
+		copy(p, 40, 52, 36, 64, 44, 20);
+		copy(p, 44, 52, 40, 64, 40, 20);
+		copy(p, 48, 52, 44, 64, 52, 20);
+	}
+
+	/** Graphics.drawImage(dx1, dy1, dx2, dy2, sx, sy, ...) with dx1 &gt; dx2: the block is mirrored left to right. */
+	private static void copy(int[] p, int dx1, int dy1, int dx2, int dy2, int sx, int sy) {
+		int width = dx1 - dx2;
+		for (int y = 0; y < dy2 - dy1; y++) {
+			for (int x = 0; x < width; x++) {
+				p[(dy1 + y) * 64 + dx1 - 1 - x] = p[(sy + y) * 64 + sx + x];
+			}
+		}
+	}
+	//#endif
 }
-//#endif

@@ -17,4 +17,5 @@ abstract class GlassLegacyModelMixin {
 	//#endif
 	private void arctic$quads(CallbackInfoReturnable<List<BakedQuad>> cir) { cir.setReturnValue(LegacyGlassCtm.quads(cir.getReturnValue())); }
 }
+// 1.8+ only: 1.7.10 has no baked models (its connected glass is chosen per face in GlassLegacyRenderMixin).
 //#endif

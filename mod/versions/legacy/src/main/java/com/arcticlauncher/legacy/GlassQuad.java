@@ -3,4 +3,5 @@ package com.arcticlauncher.legacy;
 public interface GlassQuad {
 	LegacyGlassCtm.Variants arctic$ctm();
 }
+// 1.8+ only: 1.7.10 has no baked quads (its connected glass is chosen per face in GlassLegacyRenderMixin).
 //#endif

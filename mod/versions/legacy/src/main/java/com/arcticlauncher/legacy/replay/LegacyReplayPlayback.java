@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-//#if MC >= 1.8
+
 import com.arcticlauncher.client.replay.Category;
 import com.arcticlauncher.client.replay.PacketSorter;
 import com.arcticlauncher.client.replay.ReplayBackend;
@@ -26,9 +26,13 @@ import net.minecraft.entity.player.OtherClientPlayerEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.ClientConnection;
+//#if MC >= 1.8
 import net.minecraft.network.NetworkSide;
+//#endif
 import net.minecraft.network.NetworkState;
+//#if MC >= 1.8
 import net.minecraft.network.OffThreadException;
+//#endif
 import net.minecraft.network.Packet;
 import net.minecraft.network.listener.PacketListener;
 import net.minecraft.network.packet.s2c.login.LoginSuccessS2CPacket;
@@ -56,9 +60,32 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 	//#if MC >= 1.10
 	private static final net.minecraft.world.GameMode SPECTATOR = net.minecraft.world.GameMode.SPECTATOR;
 	private static final net.minecraft.world.GameMode SURVIVAL = net.minecraft.world.GameMode.SURVIVAL;
-	//#else
+	//#elif MC >= 1.8
 	private static final net.minecraft.world.level.LevelInfo.GameMode SPECTATOR = net.minecraft.world.level.LevelInfo.GameMode.SPECTATOR;
 	private static final net.minecraft.world.level.LevelInfo.GameMode SURVIVAL = net.minecraft.world.level.LevelInfo.GameMode.SURVIVAL;
+	//#else
+	// 1.7.10 has no spectator mode: the free camera flies in creative (no hearts or hunger), and
+	// ReplayHandMixin keeps its hand out of view.
+	private static final net.minecraft.world.GameMode SPECTATOR = net.minecraft.world.GameMode.CREATIVE;
+	private static final net.minecraft.world.GameMode SURVIVAL = net.minecraft.world.GameMode.SURVIVAL;
+
+	/** The view is the free camera (not the recording player's eyes): no hand is drawn. */
+	public static volatile boolean freeCamera;
+
+	/** What a connection replaced by a fresh one tells its old world: nothing. */
+	public static final PacketListener QUIET = new PacketListener() {
+		@Override
+		public void onDisconnected(net.minecraft.text.Text reason) {
+		}
+
+		@Override
+		public void switchNetworkState(NetworkState from, NetworkState to) {
+		}
+
+		@Override
+		public void tick() {
+		}
+	};
 	//#endif
 
 	public static final LegacyReplayPlayback INSTANCE = new LegacyReplayPlayback();
@@ -86,7 +113,7 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 
 	@Override
 	public Classifier classifier(ReplayData data) {
-		return LegacyReplayCodec.sorter();
+		return LegacyReplayCodec.classifier();
 	}
 
 	@Override
@@ -145,7 +172,11 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 			bodyTime = Integer.MIN_VALUE;
 			following = null;
 			LegacyReplayView.fov = 0;
+			//#if MC >= 1.8
 			ClientConnection conn = new ClientConnection(NetworkSide.CLIENTBOUND);
+			//#else
+			ClientConnection conn = new ClientConnection(true);
+			//#endif
 			((LegacyReplayConnection) conn).arctic$markReplay();
 			// Named "packet_handler" like a real connection: Forge adds its handshake handler before that name.
 			channel = com.arcticlauncher.client.replay.ReplayChannel.open(conn);
@@ -182,7 +213,11 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 		while (channel.readOutbound() != null) {
 			// Whatever the game "sent": nobody's listening.
 		}
+		//#if MC >= 1.8
 		NetworkState state = channel.attr(ClientConnection.ATTR_KEY_PROTOCOL).get();
+		//#else
+		NetworkState state = (NetworkState) channel.attr(ClientConnection.ATTR_KEY_PROTOCOL).get();
+		//#endif
 		if (state == null) {
 			return;
 		}
@@ -212,8 +247,10 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 		}
 		try {
 			packet.apply(listener);
+		//#if MC >= 1.8
 		} catch (OffThreadException ignored) {
 			// Queued for the game thread by the game itself.
+		//#endif
 		} catch (RuntimeException e) {
 			// Still at the login handler after a failure: every later packet would fail too.
 			if (connection.getPacketListener() instanceof ClientLoginNetworkHandler) {
@@ -221,6 +258,13 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 			}
 			throw e;
 		}
+		//#if MC < 1.8
+		if ("game_profile".equals(name)) {
+			// 1.7.10 switches to the play handler when the connection next ticks (the real game ticks it
+			// from the connecting screen): do that now, so the join that follows finds it.
+			connection.tick();
+		}
+		//#endif
 		if ("game_profile".equals(name) && connection.getPacketListener() instanceof ClientLoginNetworkHandler) {
 			throw new Unusable("The game didn't accept the replay's login.");
 		}
@@ -236,8 +280,13 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 				if (seeking) MinecraftClient.getInstance().player = null;
 				selfId = p.getEntityId();
 				placed = false;
+				//#if MC >= 1.8
 				return new GameJoinS2CPacket(CAMERA_ID, SPECTATOR, p.isHardcore(), p.getChunkLoadDistance(), p.getDifficulty(),
 						p.getMaxPlayers(), p.getGeneratorType(), p.hasReducedDebugInfo());
+				//#else
+				return new GameJoinS2CPacket(CAMERA_ID, SPECTATOR, p.isHardcore(), p.getChunkLoadDistance(), p.getDifficulty(),
+						p.getMaxPlayers(), p.getGeneratorType());
+				//#endif
 			}
 			case "respawn": {
 				PlayerRespawnS2CPacket p = (PlayerRespawnS2CPacket) packet;
@@ -276,6 +325,9 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 	public void stop() {
 		seeking = false;
 		seekScreen = null;
+		//#if MC < 1.8
+		freeCamera = false;
+		//#endif
 		retire();
 		connection = null;
 		channel = null;
@@ -337,7 +389,11 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 			body.prevZ = body.prevTickZ = s.z;
 			bodyTime = s.time;
 		} else if (s.time - bodyTime >= BODY_STEP_MS) {
+			//#if MC >= 1.8
 			body.updateTrackedPositionAndAngles(s.x, s.y, s.z, s.yaw, s.pitch, 3, false);
+			//#else
+			body.method_2488(s.x, s.y, s.z, s.yaw, s.pitch, 3);
+			//#endif
 			bodyTime = s.time;
 		}
 		body.setHeadYaw(s.headYaw);
@@ -408,6 +464,12 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 			return;
 		}
 		mc.interactionManager.setGameMode(firstPerson ? SURVIVAL : SPECTATOR);
+		//#if MC < 1.8
+		freeCamera = !firstPerson;
+		// Creative only allows flying: without it the free camera falls between frames.
+		p.abilities.flying = !firstPerson;
+		p.noClip = !firstPerson;
+		//#endif
 		LegacyReplayView.fov = fov;
 		if (following != null) {
 			if (following.removed || following.world != mc.world) {
@@ -422,7 +484,12 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 			p.setHeadYaw(yaw);
 			p.bodyYaw = yaw;
 		}
+		//#if MC >= 1.8
 		double feet = y - p.getEyeHeight();
+		//#else
+		// 1.7.10 keeps your own player's y at eye level (its height offset); the view is drawn from y.
+		double feet = y - 1.62F + p.heightOffset;
+		//#endif
 		p.updatePosition(x, feet, z);
 		p.prevX = p.prevTickX = x;
 		p.prevY = p.prevTickY = feet;
@@ -440,8 +507,17 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 	public void follow(int entityId) {
 		MinecraftClient mc = MinecraftClient.getInstance();
 		Entity target = entityId < 0 || mc.world == null ? null : mc.world.getEntityById(entityId);
+		//#if MC >= 1.8
 		following = target;
 		mc.setCameraEntity(target != null ? target : mc.player);
+		//#else
+		// 1.7.10's camera can only be a living entity: anything else is watched from the free camera.
+		if (!(target instanceof net.minecraft.entity.LivingEntity)) {
+			target = null;
+		}
+		following = target;
+		mc.field_6279 = target != null ? (net.minecraft.entity.LivingEntity) target : mc.player;
+		//#endif
 	}
 
 	@Override
@@ -451,7 +527,8 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 		if (mc.world == null) {
 			return out;
 		}
-		for (PlayerEntity p : mc.world.playerEntities) {
+		for (Object o : mc.world.playerEntities) {
+			PlayerEntity p = (PlayerEntity) o;
 			if (p != mc.player) {
 				out.add(new Object[] {p.getEntityId(), p.getGameProfile().getName(), p.x, p.y, p.z});
 			}
@@ -491,4 +568,3 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 		if (!LiveFrames.capture(mc.width, mc.height, height, sink)) capture(sink);
 	}
 }
-//#endif

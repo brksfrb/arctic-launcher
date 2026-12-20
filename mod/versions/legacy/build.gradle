@@ -248,6 +248,8 @@ processResources {
 			recipeBook: atLeast('1.12'),
 			// 1.8-only fixes (sign update chat spam, key presses reaching new screens).
 			mc18: !atLeast('1.9'),
+			// 1.7.10's own mixins (hooks whose 1.8 counterparts are elsewhere or absent).
+			mc17: !atLeast('1.8'),
 			// 1.8.9 and 1.9.4 have no chunk border view of their own: Arctic draws it.
 			chunkOwn: !atLeast('1.10'),
 			// 1.9 and newer have the glow outline Team View uses.

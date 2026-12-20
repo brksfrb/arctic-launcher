@@ -66,4 +66,5 @@ class LegacyPackOptionsTest {
 		return packs.stream().map(ResourcePackLoader.Entry::getName).collect(Collectors.toList());
 	}
 }
+// 1.8+ only: 1.7.10 has no pack format check (no incompatible packs option); its packs go through mc17/Packs17.
 //#endif

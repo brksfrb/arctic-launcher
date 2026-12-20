@@ -40,7 +40,7 @@
 
 Arctic is the launcher and the Arctic Client together. Parallel downloads, and low CPU use while you play, are one part of it.
 
-Press Right Shift in game for the client menu. The client is on by default for Vanilla, and for Fabric and Quilt instances, from 1.7.10 through the current release (the builds are 1.7.10, 1.8.9, 1.9.4, 1.10.2, 1.11.2, 1.12.2, 1.13.2, 1.14.4 and 1.15.2 onward; 1.7.10 has the menus, HUD, chat and social features but not the 1.8+ rendering mods). Forge has it on 1.8.9. Turn it off per instance, or pick pure vanilla during setup.
+Press Right Shift in game for the client menu. The client is on by default for Vanilla, and for Fabric and Quilt instances, from 1.7.10 through the current release (the builds are 1.7.10, 1.8.9, 1.9.4, 1.10.2, 1.11.2, 1.12.2, 1.13.2, 1.14.4 and 1.15.2 onward; 1.7.10 has the same mods except the ones built on 1.8+ engine parts: 1.7 Animations, which 1.7.10 does natively, and Elytra). Forge has it on 1.8.9. Turn it off per instance, or pick pure vanilla during setup.
 
 ### Launcher
 

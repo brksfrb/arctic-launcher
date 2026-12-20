@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-//#if MC >= 1.8
+
 import com.arcticlauncher.client.replay.Recorder;
 import com.arcticlauncher.client.replay.Replays;
 import com.arcticlauncher.client.replay.SelfSample;
@@ -81,7 +81,8 @@ public final class LegacyReplayRecording {
 	}
 
 	/** A packet arrived (network thread). */
-	public static void record(Recorder.Take take, Packet<?> packet) {
+	@SuppressWarnings("rawtypes")
+	public static void record(Recorder.Take take, Packet packet) {
 		byte[] bytes = LegacyReplayCodec.encode(packet);
 		if (bytes != null) {
 			SNAPSHOT.live(take, bytes, take::packet);
@@ -112,7 +113,12 @@ public final class LegacyReplayRecording {
 		take.self(p.getEntityId(), p.getGameProfile().getName(), p.getUuid());
 		SelfSample s = new SelfSample();
 		s.x = p.x;
+		//#if MC >= 1.8
 		s.y = p.y;
+		//#else
+		// Where the feet are: 1.7.10 keeps your own player's y at eye level.
+		s.y = p.y - p.heightOffset;
+		//#endif
 		s.z = p.z;
 		s.yaw = p.yaw;
 		s.pitch = p.pitch;
@@ -130,4 +136,3 @@ public final class LegacyReplayRecording {
 		take.sample(s);
 	}
 }
-//#endif

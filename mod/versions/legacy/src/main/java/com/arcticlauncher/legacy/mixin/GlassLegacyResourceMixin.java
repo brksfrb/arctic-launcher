@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-//#if MC >= 1.8
+
 import com.arcticlauncher.legacy.LegacyGlassResources;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,4 +20,3 @@ abstract class GlassLegacyResourceMixin implements LegacyGlassResources.ActivePa
 	}
 	@Override public List<ResourcePack> arctic$packs() { return arctic$active; }
 }
-//#endif

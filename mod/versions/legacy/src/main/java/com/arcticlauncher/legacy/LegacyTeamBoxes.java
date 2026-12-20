@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-//#if MC >= 1.8
+
 //#if MC < 1.9
 import com.arcticlauncher.client.ArcticClient;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -26,7 +26,8 @@ public final class LegacyTeamBoxes {
 		double camY = eye.prevTickY + (eye.y - eye.prevTickY) * tickDelta;
 		double camZ = eye.prevTickZ + (eye.z - eye.prevTickZ) * tickDelta;
 		boolean any = false;
-		for (PlayerEntity other : mc.world.playerEntities) {
+		for (Object o : mc.world.playerEntities) {
+			PlayerEntity other = (PlayerEntity) o;
 			if (other == mc.player || other.getScoreboardTeam() != mc.player.getScoreboardTeam()) {
 				continue;
 			}
@@ -77,5 +78,4 @@ public final class LegacyTeamBoxes {
 		GL11.glVertex3d(bx, by, bz);
 	}
 }
-//#endif
 //#endif

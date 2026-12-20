@@ -19,9 +19,7 @@ public final class ArcticLegacy implements ClientModInitializer {
 	public void onInitializeClient() {
 		ArcticClient.init(PLATFORM);
 		com.arcticlauncher.client.feature.TitlePanorama.install(LegacyTitlePanorama.INSTANCE);
-		//#if MC >= 1.8
 		com.arcticlauncher.client.replay.Replays.backend(com.arcticlauncher.legacy.replay.LegacyReplayPlayback.INSTANCE);
-		//#endif
 		//#if DEV_SCENES
 		LegacySelfTest.maybeStart();
 		//#endif
