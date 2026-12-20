@@ -1,0 +1,66 @@
+[Arctic diagnostics] exit trace installed; pid=7312 launch=1a3b9c0f2d1-1c8-0; max heap=6144 MB
+[21:03:11] [main/INFO]: Loading Minecraft 26.3 with Fabric Loader 0.20.1
+[21:03:11] [main/INFO]: Loading 6 mods:
+	- arctic 1.0.0
+	- fabric-api 0.171.2+26.3
+	- iris 1.12.3+26.3
+	- lithium 0.27.1+mc26.3
+	- minecraft 26.3
+	- sodium 0.9.3-beta.4+mc26.3
+[21:03:19] [Render thread/INFO]: [Iris] Loaded shaderpack: (internal)
+[21:03:24] [Render thread/WARN]: Missing texture for sprite minecraft:block/example_missing, using the missing texture
+[21:03:26] [Render thread/ERROR]: Failed to load texture minecraft:textures/gui/sprites/example.png
+java.io.FileNotFoundException: minecraft:textures/gui/sprites/example.png
+	at knot//net.minecraft.server.packs.resources.ResourceManager.getResourceOrThrow(ResourceManager.java:41)
+[21:03:31] [Render thread/INFO]: Connecting to localhost, 25565
+[21:03:33] [Render thread/ERROR]: Failed to handle packet ClientboundLoginPacket, suppressing error
+java.lang.RuntimeException: Mixin transformation of net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager failed
+	at org.spongepowered.asm.mixin.transformer.MixinProcessor.applyMixins(MixinProcessor.java:363)
+	at net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getPostMixinClassByteArray(KnotClassDelegate.java:229)
+	at net.minecraft.client.multiplayer.ClientPacketListener.handleLogin(ClientPacketListener.java:300)
+	at net.minecraft.network.protocol.PacketUtils.lambda$ensureRunningOnSameThread$0(PacketUtils.java:29)
+Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: Callback method iris$traverseFix(Lnet/caffeinemc/mods/sodium/client/render/chunk/RenderSection;)V in mixins.iris.compat.sodium.json:MixinRenderSectionManagerShadow from mod iris failed injection check, (0/1) succeeded. Scanned 1 target(s). Using refmap mixins.iris.compat.sodium.refmap.json
+	at org.spongepowered.asm.mixin.injection.struct.InjectionInfo.postInject(InjectionInfo.java:468)
+	at org.spongepowered.asm.mixin.transformer.MixinTargetContext.applyInjections(MixinTargetContext.java:1402)
+[21:03:35] [Render thread/INFO]: Disconnected from server
+[21:03:52] [Render thread/ERROR]: Reported exception thrown!
+net.minecraft.ReportedException: Rendering screen
+	at net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:830)
+#@!@# Game crashed! Crash report saved to: #@!@# ./crash-reports/crash-2026-12-17_21.03.52-client.txt
+[Arctic diagnostics] exit Runtime.exit() called with status: -1
+(exit code -1)
+
+---- crash report ----
+---- Minecraft Crash Report ----
+// There are four lights!
+
+Time: 2026-12-17 21:03:52
+Description: Unexpected error
+
+java.lang.NullPointerException: Cannot invoke "net.minecraft.client.multiplayer.ClientLevel.tickRateManager()" because "this.level" is null
+	at knot//net.minecraft.client.Camera.getCameraEntityPartialTicks(Camera.java:312)
+	at knot//net.minecraft.client.renderer.GameRenderer.renderLevel(GameRenderer.java:712)
+	at knot//net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:503)
+	at knot//net.minecraft.client.Minecraft.renderFrame(Minecraft.java:1384)
+	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1288)
+	at knot//net.minecraft.client.main.Main.main(Main.java:243)
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Render thread
+Stacktrace:
+	at knot//net.minecraft.client.Camera.getCameraEntityPartialTicks(Camera.java:312)
+
+-- System Details --
+Details:
+	Minecraft Version: 26.3
+	Operating System: Windows 11 (amd64) version 10.0
+	Fabric Mods:
+		arctic: Arctic 1.0.0
+		fabric-api: Fabric API 0.171.2+26.3
+		iris: Iris 1.12.3+26.3
+		lithium: Lithium 0.27.1+mc26.3
+		minecraft: Minecraft 26.3
+		sodium: Sodium 0.9.3-beta.4+mc26.3

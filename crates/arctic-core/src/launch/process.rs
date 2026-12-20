@@ -136,6 +136,11 @@ pub(super) fn spawn_with_session(
         cmd.spawn()
     };
     writeln!(log.lock().unwrap(), "{versions}").ok();
+    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis.
+    if let Some(probe) = super::display_probe::line_for(&plan.args) {
+        log::info!("{probe}");
+        writeln!(log.lock().unwrap(), "{probe}").ok();
+    }
     let started = std::time::Instant::now();
     let launched_at = std::time::SystemTime::now();
     let mut child = match start(&exe) {
@@ -284,10 +289,14 @@ pub(super) fn spawn_with_session(
         }
         drain_readers([out_reader, err_reader].into_iter().flatten().collect());
         killed |= kill.load(Ordering::Relaxed);
-        if let Some(c) = code {
-            let hook = std::fs::read_to_string(&log_path)
+        let hook = if code.is_some() {
+            std::fs::read_to_string(&log_path)
                 .map(|log| crate::crash::ShutdownHook::from_log(&log))
-                .unwrap_or(crate::crash::ShutdownHook::NotInstalled);
+                .unwrap_or(crate::crash::ShutdownHook::NotInstalled)
+        } else {
+            crate::crash::ShutdownHook::NotInstalled
+        };
+        if let Some(c) = code {
             let summary = ended_line(
                 runtime.as_millis(),
                 c,
@@ -304,7 +313,7 @@ pub(super) fn spawn_with_session(
             }]));
         }
         #[cfg(windows)]
-        if !killed && code.is_some_and(crate::native_crash::is_native) {
+        if let Some(code) = code.filter(|&c| c != 0 && !killed) {
             let fresh = |dir: &std::path::Path, prefix: &str| {
                 std::fs::read_dir(dir)
                     .ok()
@@ -318,8 +327,9 @@ pub(super) fn spawn_with_session(
                                 .is_ok_and(|t| t >= launched_at)
                     })
             };
-            if !fresh(&game_dir, "hs_err_pid") && !fresh(&game_dir.join("crash-reports"), "crash-")
-            {
+            let crash_files =
+                fresh(&game_dir, "hs_err_pid") || fresh(&game_dir.join("crash-reports"), "crash-");
+            if crate::native_crash::should_collect(code, hook, killed, crash_files) {
                 // Finish on the watcher before Exited triggers the UI's diagnosis.
                 let evidence = crate::native_crash::collect(
                     child.id(),
@@ -565,6 +575,11 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
         writeln!(log, "{}{id} {at}", runtime_repair::DETACHED).at(&plan.log_file)?;
     }
     writeln!(log, "{versions}").at(&plan.log_file)?;
+    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis.
+    if let Some(probe) = super::display_probe::line_for(&plan.args) {
+        log::info!("{probe}");
+        writeln!(log, "{probe}").at(&plan.log_file)?;
+    }
     let log_err = log.try_clone().at(&plan.log_file)?;
     let launch_id = super::instance_probe::new_launch_id();
     let (args, argfile) = command_args(plan, &launch_id)?;

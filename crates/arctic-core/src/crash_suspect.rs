@@ -987,6 +987,74 @@ pub fn suspect(text: &str, mods: &[Known]) -> Option<Suspect> {
     game_library
 }
 
+/// Exceptions another rule reads better than "Arctic's frame is on top": memory, linkage and
+/// mixin failures say what is wrong whoever's code happened to be running.
+const NOT_BY_FRAME: &[&str] = &[
+    "OutOfMemoryError",
+    "StackOverflowError",
+    "LinkageError",
+    "NoClassDefFoundError",
+    "NoSuchMethodError",
+    "NoSuchFieldError",
+    "AbstractMethodError",
+    "IncompatibleClassChangeError",
+    "UnsatisfiedLinkError",
+    "ClassNotFoundException",
+    "VerifyError",
+    "ClassFormatError",
+    "Mixin",
+    "InjectionError",
+];
+
+/// A crash report whose fatal exception was thrown by (or straight under the game's frames
+/// called from) Arctic's own code: the first frame that is not Java or the game is ours.
+/// Another mod's frame above ours (Arctic only a passive caller) keeps that mod the suspect,
+/// and an earlier, unrelated mod error in the log must not outrank this stack.
+pub(crate) fn diagnose_arctic_on_top(text: &str) -> Option<(Diagnosis, &str)> {
+    crate::crash::crash_exception(text)?;
+    let chain = fatal_chain(text)?;
+    let block = chain.first()?;
+    let header = block.first()?;
+    // The exception class only: its message may mention anything.
+    let class = header.trim().trim_start_matches("Caused by:").trim();
+    let class = class.split(':').next().unwrap_or(class);
+    if NOT_BY_FRAME.iter().any(|name| class.contains(name)) {
+        return None;
+    }
+    let mut owner = None;
+    for f in block.iter().filter_map(|line| frame(line)) {
+        // Another mod's mixin handler inside a game class is that mod's frame.
+        match mixin_owner(&f.method) {
+            Some(id) if !is_arctic_id(id) => return None,
+            Some(_) => {
+                owner = Some(f);
+                break;
+            }
+            None => {}
+        }
+        if !f.is_platform() {
+            owner = Some(f);
+            break;
+        }
+    }
+    let owner = owner?;
+    let id = if owner.class.starts_with(POLARIUM_PACKAGE) {
+        "polarium"
+    } else if owner.class.starts_with(ARCTIC_PACKAGE) {
+        "arctic"
+    } else {
+        return None;
+    };
+    let name = arctic(id).name;
+    let detail = format!(
+        "The game crashed in {name}, which is part of Arctic. Please send the crash report so it can be fixed."
+    );
+    Some((
+        Diagnosis::new(title(&name), detail, vec![name]),
+        header.trim(),
+    ))
+}
+
 /// Ids named on the game's own "Suspected Mod(s): Name (id), ..." line.
 fn suspected_line(text: &str) -> Vec<(String, String)> {
     static LINE: OnceLock<Regex> = OnceLock::new();
@@ -1360,6 +1428,29 @@ Details:\n\
         assert_eq!(
             (found.id.as_str(), found.name.as_str()),
             ("ghost", "Ghost Mod")
+        );
+    }
+
+    #[test]
+    fn corrupt_sodium_options_beats_generic_sodium_crash() {
+        let dir = pack();
+        let log = include_str!("../tests/fixtures/crash-1095-sodium-options-corrupt.log");
+        let d = diagnose_exit_in(log, 1, dir.path()).unwrap();
+        assert_eq!(d.title, "Sodium's settings file is corrupted");
+        assert!(d.detail.contains("config/sodium-options.json"));
+        // Without the parse failure the new rule stays silent.
+        let without = log
+            .replace("JsonSyntaxException", "Other")
+            .replace("MalformedJsonException", "Other");
+        assert_ne!(
+            diagnose_exit_in(&without, 1, dir.path()).map(|d| d.title),
+            Some("Sodium's settings file is corrupted".to_owned())
+        );
+        // A JSON error from elsewhere in the log doesn't count either.
+        let unrelated = log.replace("SodiumOptions.loadFromDisk", "Other.load");
+        assert_ne!(
+            diagnose_exit_in(&unrelated, 1, dir.path()).map(|d| d.title),
+            Some("Sodium's settings file is corrupted".to_owned())
         );
     }
 

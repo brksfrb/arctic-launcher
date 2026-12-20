@@ -125,6 +125,7 @@
 		"ClientConnectionReplayMixin",
 		"ClientTickTrackerMixin",
 		"MinecraftClientReplayMixin",
+		"CrashReportFlagLegacyMixin",
 		"LoadingScreenReplayMixin",
 		"ReplaySoundMixin",
 		"ReplayEntityRendererMixin",

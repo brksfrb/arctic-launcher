@@ -1,3 +1,6 @@
+// Pure matching rules; compiled everywhere so they are tested on Linux too.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod publisher;
 #[cfg(windows)]
 mod windows;
 

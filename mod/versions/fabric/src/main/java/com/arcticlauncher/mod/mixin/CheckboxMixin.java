@@ -5,6 +5,8 @@ import com.arcticlauncher.mod.Compat;
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.style.Skin;
 import com.arcticlauncher.mod.GfxImpl;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 //#if MC >= 26.3
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 //#elif MC >= 1.21.6
@@ -18,13 +20,12 @@ import net.minecraft.client.gui.components.Checkbox;
 import net.minecraft.resources.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
 
 /** Vanilla checkboxes: Arctic box and check mark. */
 @Mixin(Checkbox.class)
 abstract class CheckboxMixin {
 	//#if MC >= 1.21.2
-	@Redirect(
+	@WrapOperation(
 			//#if MC >= 1.21.11
 			method = "extractContents",
 			//#else
@@ -32,12 +33,12 @@ abstract class CheckboxMixin {
 			//#endif
 			at = @At(value = "INVOKE", target = Compat.BLIT_SPRITE_TINTED, ordinal = 0))
 	//#if MC >= 1.21.6
-	private void arctic$box(GuiGraphicsExtractor g, RenderPipeline pipeline, Identifier sprite, int x, int y, int w, int h, int color) {
+	private void arctic$box(GuiGraphicsExtractor g, RenderPipeline pipeline, Identifier sprite, int x, int y, int w, int h, int color, Operation<Void> original) {
 	//#else
-	private void arctic$box(GuiGraphicsExtractor g, Function<Identifier, RenderType> pipeline, Identifier sprite, int x, int y, int w, int h, int color) {
+	private void arctic$box(GuiGraphicsExtractor g, Function<Identifier, RenderType> pipeline, Identifier sprite, int x, int y, int w, int h, int color, Operation<Void> original) {
 	//#endif
 		if (!ArcticClient.restyles()) {
-			g.blitSprite(pipeline, sprite, x, y, w, h, color);
+			original.call(g, pipeline, sprite, x, y, w, h, color);
 			return;
 		}
 		Checkbox box = (Checkbox) (Object) this;
@@ -45,10 +46,10 @@ abstract class CheckboxMixin {
 	}
 	//#elif MC >= 1.20.2
 	// 1.20.2 - 1.21.1: the checkbox sprite has no atlas lookup or tint at all.
-	@Redirect(method = "extractWidgetRenderState", at = @At(value = "INVOKE", target = Compat.BLIT_SPRITE, ordinal = 0))
-	private void arctic$box(GuiGraphicsExtractor g, Identifier sprite, int x, int y, int w, int h) {
+	@WrapOperation(method = "extractWidgetRenderState", at = @At(value = "INVOKE", target = Compat.BLIT_SPRITE, ordinal = 0))
+	private void arctic$box(GuiGraphicsExtractor g, Identifier sprite, int x, int y, int w, int h, Operation<Void> original) {
 		if (!ArcticClient.restyles()) {
-			g.blitSprite(sprite, x, y, w, h);
+			original.call(g, sprite, x, y, w, h);
 			return;
 		}
 		Checkbox box = (Checkbox) (Object) this;
@@ -56,13 +57,13 @@ abstract class CheckboxMixin {
 	}
 	//#elif MC >= 1.20
 	// Before 1.20.2 the checkbox has its own texture (no sprite atlas): one plain blit.
-	@Redirect(
+	@WrapOperation(
 			method = "extractWidgetRenderState",
 			at = @At(value = "INVOKE",
 					target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blit(Lnet/minecraft/resources/Identifier;IIFFIIII)V"))
-	private void arctic$box(GuiGraphicsExtractor g, Identifier sprite, int x, int y, float u, float v, int w, int h, int texW, int texH) {
+	private void arctic$box(GuiGraphicsExtractor g, Identifier sprite, int x, int y, float u, float v, int w, int h, int texW, int texH, Operation<Void> original) {
 		if (!ArcticClient.restyles()) {
-			g.blit(sprite, x, y, u, v, w, h, texW, texH);
+			original.call(g, sprite, x, y, u, v, w, h, texW, texH);
 			return;
 		}
 		Checkbox box = (Checkbox) (Object) this;
@@ -70,7 +71,7 @@ abstract class CheckboxMixin {
 	}
 	//#else
 	// Before 1.20 the checkbox is one static blit of its own texture (renderButton until 1.19.4 renamed it).
-	@Redirect(
+	@WrapOperation(
 			//#if MC >= 1.19.4
 			method = "extractWidgetRenderState",
 			//#else
@@ -83,18 +84,18 @@ abstract class CheckboxMixin {
 					target = "Lnet/minecraft/client/gui/components/Checkbox;blit(IIFFIIII)V"))
 					//#endif
 	//#if MC >= 1.16
-	private void arctic$box(com.mojang.blaze3d.vertex.PoseStack pose, int x, int y, float u, float v, int w, int h, int texW, int texH) {
+	private void arctic$box(com.mojang.blaze3d.vertex.PoseStack pose, int x, int y, float u, float v, int w, int h, int texW, int texH, Operation<Void> original) {
 		if (!ArcticClient.restyles()) {
-			net.minecraft.client.gui.GuiComponent.blit(pose, x, y, u, v, w, h, texW, texH);
+			original.call(pose, x, y, u, v, w, h, texW, texH);
 			return;
 		}
 		Checkbox box = (Checkbox) (Object) this;
 		Skin.checkbox(GfxImpl.of(pose), ArcticClient.style(), x, y, Math.min(w, h), box.selected(), Compat.widgetHovered(box));
 	}
 	//#else
-	private void arctic$box(int x, int y, float u, float v, int w, int h, int texW, int texH) {
+	private void arctic$box(int x, int y, float u, float v, int w, int h, int texW, int texH, Operation<Void> original) {
 		if (!ArcticClient.restyles()) {
-			net.minecraft.client.gui.GuiComponent.blit(x, y, u, v, w, h, texW, texH);
+			original.call(x, y, u, v, w, h, texW, texH);
 			return;
 		}
 		Checkbox box = (Checkbox) (Object) this;

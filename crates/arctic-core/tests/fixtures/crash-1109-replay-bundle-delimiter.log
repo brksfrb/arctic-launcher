@@ -1,0 +1,43 @@
+---- full mod list (id version) ----
+fabric-api 0.169.4+26.3
+flashbackextras 1.4.2
+sodium 0.9.4+mc26.3
+
+---- game log ----
+[11:02:41] [main/ERROR] (FabricLoader/Mixin) Mixin apply for mod flashbackextras failed flashbackextras.mixins.json:ReplayServerMixin from mod flashbackextras -> net.minecraft.class_3222: org.spongepowered.asm.mixin.injection.throwables.InvalidInjectionException @Inject annotation on flashbackextras$tick could not find any targets matching 'method_99999' in net.minecraft.class_3222. Using refmap flashbackextras.refmap.json
+[11:02:58] [Render thread/INFO]: Loaded replay session
+
+---- crash report ----
+---- Minecraft Crash Report ----
+// Why did you do that?
+
+Time: 2026-12-19 11:03:12
+Description: Unexpected error
+
+java.lang.AssertionError: This packet should be handled by pipeline
+	at knot//net.minecraft.network.protocol.BundleDelimiterPacket.handle(BundleDelimiterPacket.java:11)
+	at knot//com.arcticlauncher.mod.replay.ReplayPlayback.apply(ReplayPlayback.java:208)
+	at knot//com.arcticlauncher.client.replay.ReplayViewer.skipBootstrap(ReplayViewer.java:411)
+	at knot//com.arcticlauncher.client.replay.ReplayViewer.join(ReplayViewer.java:233)
+	at knot//com.arcticlauncher.client.replay.ReplayViewer.frame(ReplayViewer.java:188)
+	at knot//com.arcticlauncher.client.replay.Replays.frame(Replays.java:97)
+	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1210)
+	at knot//net.minecraft.client.main.Main.main(Main.java:250)
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Render thread
+Stacktrace:
+	at knot//net.minecraft.network.protocol.BundleDelimiterPacket.handle(BundleDelimiterPacket.java:11)
+	at knot//com.arcticlauncher.mod.replay.ReplayPlayback.apply(ReplayPlayback.java:208)
+
+-- System Details --
+Details:
+	Minecraft Version: 26.3
+	Operating System: Windows 11 (amd64) version 10.0
+	Java Version: 25.0.1, Eclipse Adoptium
+	Fabric Mods:
+		flashbackextras: Flashback Extras 1.4.2
+		sodium: Sodium 0.9.4+mc26.3

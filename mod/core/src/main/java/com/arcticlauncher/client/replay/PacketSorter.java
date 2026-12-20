@@ -70,7 +70,10 @@ public final class PacketSorter implements ReplayBackend.Classifier {
 				"server_links", "low_disk_space_warning", "player_rotation", "hello", "login_compression",
 				"key", "setup_compression", "apply_options",
 				"custom_query", "code_of_conduct", "pong_response", "container_ack", "player_combat",
-				"set_display_chat_preview"}) {
+				"set_display_chat_preview",
+				// Netty folds the packets between two delimiters into one bundle; replays record those
+				// flat, and the delimiter itself throws if handled, so it never plays.
+				"bundle_delimiter"}) {
 			DROPPED.add(n);
 			CATEGORY.put(n, Category.DROP);
 		}
