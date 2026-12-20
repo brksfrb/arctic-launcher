@@ -52,7 +52,8 @@ jobs:
         run: |
           # Pre-release tags (vX.Y.Z-something) build with the rustc-turbo toolchain.
           if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" == *-* ]]; then
-            rustup toolchain list | grep -q '^rustc-turbo' || { echo "rustc-turbo toolchain missing on this runner"; exit 1; }
+            tcs=$(rustup toolchain list)
+            grep -q '^rustc-turbo\( \|$\)' <<<"$tcs" || { echo "rustc-turbo toolchain missing on this runner"; exit 1; }
             TOOLCHAIN="+rustc-turbo"
             # Separate folder so stable and turbo caches don't mix.
             CARGO_TARGET_DIR="$HOME/arctic-target-turbo"
