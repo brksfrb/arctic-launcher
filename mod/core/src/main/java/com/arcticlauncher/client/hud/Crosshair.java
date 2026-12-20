@@ -47,10 +47,10 @@ public final class Crosshair {
 	/**
 	 * Brackets around the middle while a creature is within hit reach (the game only aims at one
 	 * that close), red for players, orange for hostile mobs, green for the rest. They share the
-	 * crosshair's exact center: an even-sized crosshair sits on a pixel edge, an odd-sized one on
-	 * a pixel, and the brackets follow whichever the crosshair in use does.
+	 * exact center of the crosshair on screen: Arctic's own (an even-sized one sits on a pixel
+	 * edge, an odd-sized one on a pixel) or, when that's off, the game's.
 	 */
-	public static void range(Gfx g, int cx, int cy) {
+	public static void range(Gfx g) {
 		CrosshairConfig c = ArcticClient.config().crosshair;
 		int color;
 		switch (ArcticClient.platform().aimKind()) {
@@ -66,8 +66,32 @@ public final class Crosshair {
 			default:
 				return;
 		}
-		int even = c.enabled ? evenAxes(c) : 0;
-		range(g, cx, cy, (even & 1) != 0, (even & 2) != 0, color);
+		range(g, c, "image".equals(c.style) ? imageSize() : null, g.width(), g.height(), g.vanillaCrosshairAtHalf(), color);
+	}
+
+	/**
+	 * The brackets for a screen of {@code w} by {@code h} GUI pixels. With Arctic's crosshair on
+	 * they sit on its middle ({@code w / 2}, {@code h / 2}), taking the parity {@code image} (its
+	 * picture size, if any) gives; with it off, on the middle pixel of the game's 15-pixel sprite
+	 * (see {@link #vanillaCenter}).
+	 */
+	static void range(Gfx g, CrosshairConfig c, int[] image, int w, int h, boolean vanillaAtHalf, int color) {
+		if (c.enabled) {
+			int even = evenAxes(c, image);
+			range(g, w / 2, h / 2, (even & 1) != 0, (even & 2) != 0, color);
+		} else {
+			range(g, vanillaCenter(w, vanillaAtHalf), vanillaCenter(h, vanillaAtHalf), false, false, color);
+		}
+	}
+
+	/**
+	 * The middle pixel of the game's own crosshair along a screen of {@code size} pixels. The
+	 * sprite's middle is pixel 7 of 15. Up to 1.12.2 it is drawn at {@code size / 2 - 7}, so the
+	 * middle is {@code size / 2}; since 1.13 at {@code (size - 15) / 2}, so the middle is
+	 * {@code (size - 1) / 2}, one pixel before {@code size / 2} when the screen is even.
+	 */
+	static int vanillaCenter(int size, boolean atHalf) {
+		return atHalf ? size / 2 : (size - 1) / 2;
 	}
 
 	/**
@@ -75,17 +99,22 @@ public final class Crosshair {
 	 * middle is a pixel edge rather than a pixel: bit 0 across, bit 1 down.
 	 */
 	public static int evenAxes(CrosshairConfig c) {
-		if ("image".equals(c.style)) {
-			int[] size = imageSize();
-			if (size != null) {
-				return (size[0] % 2 == 0 ? 1 : 0) | (size[1] % 2 == 0 ? 2 : 0);
-			}
-			return evenAxes(c, "cross");
-		}
-		return evenAxes(c, c.style);
+		return evenAxes(c, "image".equals(c.style) ? imageSize() : null);
 	}
 
-	static int evenAxes(CrosshairConfig c, String style) {
+	/** As {@link #evenAxes(CrosshairConfig)}, with the picture's drawn size (null: none yet). */
+	static int evenAxes(CrosshairConfig c, int[] image) {
+		if ("image".equals(c.style)) {
+			if (image != null) {
+				return (image[0] % 2 == 0 ? 1 : 0) | (image[1] % 2 == 0 ? 2 : 0);
+			}
+			// No picture yet: render() draws the cross.
+			return shapeAxes(c, "cross");
+		}
+		return shapeAxes(c, c.style);
+	}
+
+	static int shapeAxes(CrosshairConfig c, String style) {
 		// The circle spans [-r, r) on both axes; the others a square of `thickness` pixels.
 		boolean even = "circle".equals(style) || Math.max(1, c.thickness) % 2 == 0;
 		return even ? 3 : 0;

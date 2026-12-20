@@ -50,6 +50,12 @@ final class LegacyGfx implements Gfx, MenuFont.DrawGlyph {
 	}
 	private boolean filling;
 
+	/** Up to 1.12.2 the game draws its crosshair at width / 2 - 7. */
+	@Override
+	public boolean vanillaCrosshairAtHalf() {
+		return true;
+	}
+
 	@Override
 	public int width() {
 		return (int) window.getScaledWidth();
