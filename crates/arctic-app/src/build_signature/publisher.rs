@@ -23,7 +23,7 @@ const CERTUM_ISSUER_SHA256: Fingerprint = [
 ];
 
 // Azure Artifact Signing (Microsoft Public Trust) publisher.
-const AZURE_PUBLISHER: &str = "Flash Hosting LLC";
+const AZURE_PUBLISHER: &str = "Flash Hosting LLC"; // i18n-ignore: certificate subject, never shown
 // SHA-256 of "Microsoft Identity Verification Root Certificate Authority 2020"
 // (self-signed, valid to 2045).
 const MS_IDENTITY_ROOT_2020_SHA256: Fingerprint = [
