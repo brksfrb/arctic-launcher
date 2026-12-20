@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class LegacyMixinOwnersTest {
 	@Test
 	void mixinInvocationAndFieldOwnersAreLoadableClassNames() throws Exception {
-		Path classes = Paths.get(LegacyGlassCtm.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+		Path classes = Paths.get(LegacyHooks.class.getProtectionDomain().getCodeSource().getLocation().toURI());
 		Path mixins = classes.resolve("com/arcticlauncher/legacy/mixin");
 		List<Path> files;
 		try (Stream<Path> paths = Files.walk(mixins)) {

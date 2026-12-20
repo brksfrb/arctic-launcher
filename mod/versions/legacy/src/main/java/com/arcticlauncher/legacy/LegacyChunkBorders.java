@@ -9,7 +9,7 @@ import net.minecraft.entity.Entity;
 import org.lwjgl.opengl.GL11;
 
 /**
- * Chunk Borders on 1.8.9 and 1.9.4, which have no chunk border view of their own: the corners of the chunks around
+ * Chunk Borders on 1.7.10, 1.8.9 and 1.9.4, which have no chunk border view of their own: the corners of the chunks around
  * you as tall lines and the chunk you stand in outlined every 16 blocks, drawn in the world after everything else.
  */
 public final class LegacyChunkBorders {
@@ -64,7 +64,12 @@ public final class LegacyChunkBorders {
 		}
 		// And at your feet, whatever the height.
 		GL11.glColor4f(1f, 0.9f, 0.1f, 1f);
+		//#if MC >= 1.8
 		rectangle(chunkX, chunkZ, (int) Math.floor(eye.y));
+		//#else
+		// 1.7.10's player y is at eye level: the feet are the bottom of the box.
+		rectangle(chunkX, chunkZ, (int) Math.floor(eye.boundingBox.minY));
+		//#endif
 		GL11.glEnd();
 		GL11.glLineWidth(1f);
 		GL11.glColor4f(1f, 1f, 1f, 1f);

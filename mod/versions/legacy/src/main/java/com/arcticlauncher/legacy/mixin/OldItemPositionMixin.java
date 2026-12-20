@@ -1,6 +1,6 @@
 //#if MC < 1.9
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import java.nio.FloatBuffer;
 
 import com.arcticlauncher.legacy.LegacyHooks;
@@ -92,4 +92,5 @@ abstract class OldItemPositionMixin {
 		GlStateManager.cullFace(mirrored ? GL_FRONT : GL_BACK);
 	}
 }
+//#endif
 //#endif

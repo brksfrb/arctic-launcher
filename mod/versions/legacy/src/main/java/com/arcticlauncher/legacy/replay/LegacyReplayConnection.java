@@ -10,4 +10,9 @@ public interface LegacyReplayConnection {
 
 	/** Start recording this already-logged-in connection (null stops). */
 	void arctic$attach(com.arcticlauncher.client.replay.Recorder.Take take);
+	//#if MC < 1.8
+
+	/** A recording takes what this connection receives (its packets keep their bytes, see LegacyWirePacket). */
+	boolean arctic$recording();
+	//#endif
 }

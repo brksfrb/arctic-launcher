@@ -44,7 +44,14 @@ abstract class ClientConnectionProxyMixin implements PendingProxyConnection {
 		// the failure reason without sending Minecraft packets into the handshake.
 		if (channel == null && arctic$pendingProxy != null) channel = arctic$pendingProxy;
 	}
-	@WrapOperation(method = "connect(Ljava/net/InetAddress;IZ)Lnet/minecraft/network/ClientConnection;",
+	//#if MC >= 1.8
+	private static final String CONNECT = "connect(Ljava/net/InetAddress;IZ)Lnet/minecraft/network/ClientConnection;";
+	//#else
+	// 1.7.10's has no native-transport (epoll) switch.
+	private static final String CONNECT = "connect(Ljava/net/InetAddress;I)Lnet/minecraft/network/ClientConnection;";
+	//#endif
+
+	@WrapOperation(method = CONNECT,
 			at = @At(value = "INVOKE", target = "Lio/netty/bootstrap/Bootstrap;handler(Lio/netty/channel/ChannelHandler;)Lio/netty/bootstrap/AbstractBootstrap;"))
 	private static AbstractBootstrap<?, ?> arctic$proxyHandshake(Bootstrap bootstrap, ChannelHandler handler,
 			Operation<AbstractBootstrap<?, ?>> original, @Local(argsOnly = true) InetAddress target, @Local(argsOnly = true) int port,
@@ -66,7 +73,7 @@ abstract class ClientConnectionProxyMixin implements PendingProxyConnection {
 		});
 	}
 
-	@WrapOperation(method = "connect(Ljava/net/InetAddress;IZ)Lnet/minecraft/network/ClientConnection;",
+	@WrapOperation(method = CONNECT,
 			at = @At(value = "INVOKE", target = "Lio/netty/bootstrap/Bootstrap;connect(Ljava/net/InetAddress;I)Lio/netty/channel/ChannelFuture;"))
 	private static ChannelFuture arctic$toProxy(Bootstrap bootstrap, InetAddress address, int port,
 			Operation<ChannelFuture> original) throws UnknownHostException {

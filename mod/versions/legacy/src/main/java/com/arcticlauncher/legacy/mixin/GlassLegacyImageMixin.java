@@ -1,4 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
+
 import com.arcticlauncher.client.ctm.GlassTiles;
 import java.awt.image.BufferedImage;
 import net.minecraft.client.texture.Sprite;

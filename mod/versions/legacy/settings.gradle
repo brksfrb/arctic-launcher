@@ -13,6 +13,6 @@ pluginManagement {
 	}
 }
 
-// Arctic Client for old Minecraft (1.8.9 – 1.13.2) on Legacy Fabric. Build from mod/:
+// Arctic Client for old Minecraft (1.7.10 – 1.12.2) on Legacy Fabric. Build from mod/:
 // ./gradlew -p versions/legacy build -Pminecraft_version=1.8.9
 rootProject.name = 'arctic-mod-legacy'

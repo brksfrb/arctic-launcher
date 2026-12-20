@@ -17,8 +17,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 import org.spongepowered.asm.mixin.injection.invoke.arg.Args;
 
 /**
- * The smooth font on 1.8.9 - 1.12.2 (see {@link LegacySmoothFont}): characters are drawn and
+ * The smooth font on 1.7.10 - 1.12.2 (see {@link LegacySmoothFont}): characters are drawn and
  * measured from Inter, so colours, formatting codes, underlines and wrapping keep working.
+ * 1.7.10's renderer is the same one with integer positions: its string layer is method_957 and its
+ * character layer method_952 (which also takes the character's index in the bitmap font).
  */
 @Mixin(TextRenderer.class)
 abstract class SmoothTextRendererMixin {
@@ -43,6 +45,15 @@ abstract class SmoothTextRendererMixin {
 	private void arctic$shadowPass(String text, boolean shadow, CallbackInfo ci) {
 		arctic$emoteShadow = shadow;
 		arctic$boldSecond = false;
+		//#if MC < 1.8
+		// Shadows half a GUI pixel behind the text instead of a whole one: 1.7.10 hands the layer whole-pixel
+		// positions, so the pen it set for the shadow (one pixel over) moves back here.
+		if (shadow && arctic$smooth()) {
+			float back = 1f - LegacySmoothFont.shadowOffset();
+			x -= back;
+			y -= back;
+		}
+		//#endif
 	}
 
 	/** Which of a bold character's two draws this is (they alternate; the second draws nothing here). */
@@ -62,7 +73,11 @@ abstract class SmoothTextRendererMixin {
 	 * scoreboard's lines are white at ~12% alpha, most HUD text), Minecraft's own font ignores the
 	 * colour's alpha; so does this, or that text would come out faded. One driver query per string.
 	 */
+	//#if MC >= 1.8
 	@ModifyVariable(method = "drawLayer(Ljava/lang/String;FFIZ)I", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+	//#else
+	@ModifyVariable(method = "method_957(Ljava/lang/String;IIIZ)I", at = @At("HEAD"), argsOnly = true, ordinal = 2)
+	//#endif
 	private int arctic$blendString(int color) {
 		arctic$blendForString = false;
 		if (!arctic$smooth() || GL11.glIsEnabled(GL11.GL_BLEND)) {
@@ -75,8 +90,13 @@ abstract class SmoothTextRendererMixin {
 		return (color >>> 24) >= 26 ? color | 0xFF000000 : color;
 	}
 
+	//#if MC >= 1.8
 	@Inject(method = "drawLayer(Ljava/lang/String;FFIZ)I", at = @At("RETURN"))
 	private void arctic$blendStringDone(String text, float x, float y, int color, boolean shadow, CallbackInfoReturnable<Integer> cir) {
+	//#else
+	@Inject(method = "method_957(Ljava/lang/String;IIIZ)I", at = @At("RETURN"))
+	private void arctic$blendStringDone(String text, int x, int y, int color, boolean shadow, CallbackInfoReturnable<Integer> cir) {
+	//#endif
 		if (arctic$blendForString) {
 			arctic$blendForString = false;
 			GlStateManager.disableBlend();
@@ -90,20 +110,30 @@ abstract class SmoothTextRendererMixin {
 		return mc != null && mc.textRenderer == (Object) this && LegacySmoothFont.on() && !isUnicode();
 	}
 
+	//#if MC >= 1.8
 	@Inject(method = {"draw(Ljava/lang/String;FFIZ)I", "drawLayer(Ljava/lang/String;IIIIZ)I"}, at = @At("HEAD"))
+	//#else
+	@Inject(method = {"draw(Ljava/lang/String;IIIZ)I", "drawLayer(Ljava/lang/String;IIIIZ)I"}, at = @At("HEAD"))
+	//#endif
 	private void arctic$drawTransform(CallbackInfoReturnable<Integer> cir) {
 		if (arctic$smooth()) {
 			LegacySmoothFont.beginDraw();
 		}
 	}
 
+	//#if MC >= 1.8
 	@Inject(method = "drawLayer(Ljava/lang/String;FFIZ)I", at = @At("HEAD"))
 	private void arctic$pixelSize(String text, float x, float y, int color, boolean shadow, CallbackInfoReturnable<Integer> cir) {
+	//#else
+	@Inject(method = "method_957(Ljava/lang/String;IIIZ)I", at = @At("HEAD"))
+	private void arctic$pixelSize(String text, int x, int y, int color, boolean shadow, CallbackInfoReturnable<Integer> cir) {
+	//#endif
 		if (arctic$smooth()) {
 			LegacySmoothFont.preparing(x, y);
 		}
 	}
 
+	//#if MC >= 1.8
 	@Shadow
 	private float drawLayer(char c, boolean italic) {
 		throw new AssertionError();
@@ -113,6 +143,17 @@ abstract class SmoothTextRendererMixin {
 	@Redirect(method = "draw(Ljava/lang/String;Z)V", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/font/TextRenderer;drawLayer(CZ)F"))
 	private float arctic$draw(TextRenderer renderer, char c, boolean italic) {
+	//#else
+	/** 1.7.10's character layer: the bitmap font's index of the character (-1: none), the character, italic. */
+	@Shadow
+	private float method_952(int index, char c, boolean italic) {
+		throw new AssertionError();
+	}
+
+	@Redirect(method = "draw(Ljava/lang/String;Z)V", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/font/TextRenderer;method_952(ICZ)F"))
+	private float arctic$draw(TextRenderer renderer, int index, char c, boolean italic) {
+	//#endif
 		com.arcticlauncher.client.feature.EmoteAtlas.Emote emote = com.arcticlauncher.client.feature.EmoteAtlas.glyph(c);
 		if (emote != null) {
 			boolean second = bold && arctic$boldSecond;
@@ -124,8 +165,17 @@ abstract class SmoothTextRendererMixin {
 			return com.arcticlauncher.client.feature.EmoteAtlas.ADVANCE - (bold && arctic$smooth() ? 1 : 0);
 		}
 		if (!arctic$smooth()) {
+			//#if MC >= 1.8
 			return drawLayer(c, italic);
+			//#else
+			return method_952(index, c, italic);
+			//#endif
 		}
+		//#if MC < 1.8
+		if (obfuscated && index >= 0) {
+			c = arctic$obfuscated(c);
+		}
+		//#endif
 		// Bold: the game's way thickens a bitmap font with a second copy a whole pixel over, which on a
 		// thin font (and a big title) reads as two letters. One pass, thickened a little, instead.
 		boolean second = bold && arctic$boldSecond;
@@ -144,8 +194,33 @@ abstract class SmoothTextRendererMixin {
 			}
 			return arctic$returned(c);
 		}
+		//#if MC >= 1.8
 		return drawLayer(c, italic);
+		//#else
+		return method_952(index, c, italic);
+		//#endif
 	}
+
+	//#if MC < 1.8
+	@Shadow
+	public java.util.Random random;
+
+	/**
+	 * Obfuscated text (§k): 1.7.10 swaps only the bitmap font's index for one of a letter as wide in that font and
+	 * passes the real character on, so the swap is made here among letters as wide in Inter (as 1.8's renderer does
+	 * through getCharWidth).
+	 */
+	private char arctic$obfuscated(char c) {
+		int step = LegacySmoothFont.step(c);
+		for (int i = 0; i < 32; i++) {
+			char other = (char) ('!' + random.nextInt('~' - '!' + 1));
+			if (LegacySmoothFont.step(other) == step) {
+				return other;
+			}
+		}
+		return c;
+	}
+	//#endif
 
 	/**
 	 * What this glyph tells the renderer to add. The renderer keeps {@code (int) (returned + (bold ? 1 : 0))}.
@@ -229,15 +304,23 @@ abstract class SmoothTextRendererMixin {
 	}
 
 	/** Shadows half a GUI pixel behind the text instead of a whole one (the first draw is the shadow). */
+	//#if MC >= 1.8
 	@ModifyArgs(method = "draw(Ljava/lang/String;FFIZ)I",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/font/TextRenderer;drawLayer(Ljava/lang/String;FFIZ)I", ordinal = 0))
+	//#else
+	// (1.7.10 places it with whole pixels: arctic$shadowPass moves the pen back.)
+	@ModifyArgs(method = "draw(Ljava/lang/String;IIIZ)I",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/font/TextRenderer;method_957(Ljava/lang/String;IIIZ)I", ordinal = 0))
+	//#endif
 	private void arctic$softShadow(Args args) {
 		if (!arctic$smooth()) {
 			return;
 		}
+		//#if MC >= 1.8
 		float back = 1f - LegacySmoothFont.shadowOffset();
 		args.set(1, (float) args.get(1) - back);
 		args.set(2, (float) args.get(2) - back);
+		//#endif
 		// A solid shadow behind thin anti-aliased letters shows through their edges as gray: half the opacity.
 		int shadowColor = args.get(3);
 		int alpha = (shadowColor >>> 24) == 0 ? 255 : shadowColor >>> 24;

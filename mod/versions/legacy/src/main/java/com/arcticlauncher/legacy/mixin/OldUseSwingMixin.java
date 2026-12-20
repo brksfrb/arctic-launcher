@@ -1,6 +1,6 @@
 //#if MC < 1.9
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.feature.OldItemPose;
@@ -69,4 +69,5 @@ abstract class OldUseSwingMixin {
 		return on == null ? 0 : on.getAmplifier() + 1;
 	}
 }
+//#endif
 //#endif

@@ -14,8 +14,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(EntityRenderDispatcher.class)
 abstract class FreelookBillboardDispatcherMixin {
+	//#if MC >= 1.8
 	private static final String UPDATE = "updateCamera(Lnet/minecraft/world/World;Lnet/minecraft/client/font/TextRenderer;"
 			+ "Lnet/minecraft/entity/Entity;Lnet/minecraft/entity/Entity;Lnet/minecraft/client/option/GameOptions;F)V";
+	//#else
+	// 1.7.10's (cacheActiveRenderInfo) also takes the texture manager and a living camera entity.
+	private static final String UPDATE = "method_1523(Lnet/minecraft/world/World;Lnet/minecraft/client/texture/TextureManager;"
+			+ "Lnet/minecraft/client/font/TextRenderer;Lnet/minecraft/entity/LivingEntity;Lnet/minecraft/entity/Entity;"
+			+ "Lnet/minecraft/client/option/GameOptions;F)V";
+	//#endif
 
 	@Inject(method = UPDATE, at = @At("HEAD"))
 	private void arctic$freelookStart(CallbackInfo ci) {

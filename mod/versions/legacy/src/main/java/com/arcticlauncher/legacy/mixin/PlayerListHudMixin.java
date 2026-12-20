@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import net.minecraft.client.gui.hud.PlayerListHud;
 import net.minecraft.client.network.PlayerListEntry;
@@ -48,3 +48,72 @@ abstract class PlayerListHudMixin {
 		}
 	}
 }
+//#else
+import com.arcticlauncher.client.ArcticClient;
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import java.util.UUID;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.class_482;
+import net.minecraft.client.gui.hud.InGameHud;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.scoreboard.AbstractTeam;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Slice;
+
+/**
+ * The Arctic badge (drawn over a blank mark, see TextRendererMixin) before the names of players who are on Arctic
+ * too, their PvP tier, your own row marked, and the ping in milliseconds. 1.7.10 has no PlayerListHud: the HUD's
+ * render draws the tab list itself, and a row is only a name and a latency (class_482). A row's player id comes
+ * from you or the player's loaded entity (1.7.10's tab list carries none), so players out of view get no badge.
+ */
+@Mixin(InGameHud.class)
+abstract class PlayerListHudMixin {
+	/** The row's name with its team's prefix and suffix: the one string the row draws for the player. */
+	@WrapOperation(method = "render", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/scoreboard/Team;decorateName(Lnet/minecraft/scoreboard/AbstractTeam;Ljava/lang/String;)Ljava/lang/String;"),
+			slice = @Slice(from = @At(value = "CONSTANT", args = "stringValue=playerList")))
+	private String arctic$badge(AbstractTeam team, String name, Operation<String> decorate) {
+		String shown = decorate.call(team, name);
+		UUID id = arctic$id(name);
+		if (id == null) {
+			return shown;
+		}
+		if (ArcticClient.config().tierTab) {
+			com.arcticlauncher.client.tiers.Tiers.Tag tag = ArcticClient.tiers().tag(id, name);
+			if (tag != null) {
+				shown = tag.formatted() + shown;
+			}
+		}
+		if (com.arcticlauncher.client.feature.TabGlow.applies(id)) {
+			shown = com.arcticlauncher.client.feature.TabGlow.before() + shown + com.arcticlauncher.client.feature.TabGlow.after();
+		}
+		UUID wearer = com.arcticlauncher.client.feature.TabBadge.byProfile(id);
+		return wearer == null ? shown : com.arcticlauncher.client.feature.Badge.mark(true, wearer) + shown;
+	}
+
+	/** The ping in milliseconds, green to red, in the place of the game's ping bars (the tab list's only icon). */
+	@WrapWithCondition(method = "render", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/gui/hud/InGameHud;drawTexture(IIIIII)V"),
+			slice = @Slice(from = @At(value = "CONSTANT", args = "stringValue=playerList")))
+	private boolean arctic$ping(InGameHud hud, int x, int y, int u, int v, int width, int height, @Local class_482 row) {
+		// The bars are 10 wide; the number ends where they end, as on 1.8+.
+		return !(ArcticClient.config().tabPing && com.arcticlauncher.legacy.LegacyHooks.drawTabPing(width + 1, x, y, row.field_1680));
+	}
+
+	private static UUID arctic$id(String name) {
+		MinecraftClient mc = MinecraftClient.getInstance();
+		if (name == null || mc.world == null) {
+			return null;
+		}
+		if (mc.player != null && name.equals(mc.player.getGameProfile().getName())) {
+			return ArcticClient.platform().worldPlayerId();
+		}
+		PlayerEntity seen = mc.world.getPlayerByName(name);
+		return seen == null ? null : seen.getUuid();
+	}
+}
+//#endif

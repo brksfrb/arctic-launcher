@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.IdentityHashMap;
@@ -114,3 +114,82 @@ class LegacyGlassCtmTest {
 		Class<?> define(byte[] bytes) { return defineClass(null, bytes, 0, bytes.length); }
 	}
 }
+//#else
+import com.arcticlauncher.client.ctm.GlassTiles;
+import java.util.HashSet;
+import java.util.Set;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** 1.7.10's connected glass: the tile chosen in each face's texture directions, and the pane sheets found from their vertices. */
+class LegacyGlassCtmTest {
+	private static LegacyGlassCtm.Neighbours glassAt(int[]... offsets) {
+		Set<String> at = new HashSet<>();
+		for (int[] o : offsets) at.add(o[0] + "," + o[1] + "," + o[2]);
+		return (dx, dy, dz) -> at.contains(dx + "," + dy + "," + dz);
+	}
+
+	private static int mask(LegacyGlassCtm.Neighbours n, int side) {
+		int[] d = LegacyGlassCtm.SIDES[side];
+		return LegacyGlassCtm.mask(n, d[0], d[1], d[2], d[3], d[4], d[5]);
+	}
+
+	@Test
+	void loneGlassIsTheFramedTileAndSurroundedGlassTheOpenOne() {
+		for (int side = 0; side < 6; side++) {
+			assertEquals(0, GlassTiles.index(mask(glassAt(), side)));
+			int[][] all = new int[27][];
+			for (int i = 0; i < 27; i++) all[i] = new int[] {i % 3 - 1, i / 3 % 3 - 1, i / 9 - 1};
+			assertEquals(255, mask(glassAt(all), side));
+		}
+	}
+
+	@Test
+	void sideFacesJoinTheWayTheirTextureRuns() {
+		LegacyGlassCtm.Neighbours east = glassAt(new int[] {1, 0, 0});
+		// The south face's texture grows east, the north face's west (each is seen from outside).
+		assertEquals(16, mask(east, 3));
+		assertEquals(1, mask(east, 2));
+		LegacyGlassCtm.Neighbours south = glassAt(new int[] {0, 0, 1});
+		assertEquals(16, mask(south, 4));
+		assertEquals(1, mask(south, 5));
+		// v grows downwards on the sides: glass above joins the top edge.
+		assertEquals(64, mask(glassAt(new int[] {0, 1, 0}), 3));
+		// Top and bottom: u along x, v along z.
+		assertEquals(4, mask(south, 1));
+		assertEquals(4, mask(south, 0));
+	}
+
+	@Test
+	void cornersJoinOnlyWithBothEdges() {
+		assertEquals(16 | 64, mask(glassAt(new int[] {1, 0, 0}, new int[] {0, 1, 0}), 3));
+		assertEquals(16 | 64 | 32, mask(glassAt(new int[] {1, 0, 0}, new int[] {0, 1, 0}, new int[] {1, 1, 0}), 3));
+		assertEquals(16, mask(glassAt(new int[] {1, 0, 0}, new int[] {1, 1, 0}), 3));
+	}
+
+	@Test
+	void paneSheetsAreFoundAndTheNarrowEndsLeftAlone() {
+		// A sheet along x, as the pane renderer draws it: u grows east, v downwards.
+		double[][] sheet = {{1, 0.999, 0.4375, 0.2, 0.1}, {1, 0.001, 0.4375, 0.2, 0.2}, {0, 0.001, 0.4375, 0.1, 0.2}, {0, 0.999, 0.4375, 0.1, 0.1}};
+		assertEquals(0, LegacyGlassCtm.sheetAxis(sheet));
+		assertArrayEquals(new int[] {1, 0, 0, 0, -1, 0}, LegacyGlassCtm.sheetDirections(sheet, 0));
+		// The half sheet from the middle to the west, along z, with u growing north.
+		double[][] half = {{0.4375, 0.999, 0, 0.2, 0.1}, {0.4375, 0.001, 0, 0.2, 0.2}, {0.4375, 0.001, 0.5, 0.15, 0.2}, {0.4375, 0.999, 0.5, 0.15, 0.1}};
+		assertEquals(2, LegacyGlassCtm.sheetAxis(half));
+		assertArrayEquals(new int[] {0, 0, -1, 0, -1, 0}, LegacyGlassCtm.sheetDirections(half, 2));
+		// The pane's end, an eighth of a block wide.
+		double[][] end = {{0.4375, 0.999, 0.4375, 0.14, 0.1}, {0.4375, 0.001, 0.4375, 0.14, 0.2}, {0.4375, 0.001, 0.5625, 0.16, 0.2}, {0.4375, 0.999, 0.5625, 0.16, 0.1}};
+		assertEquals(-1, LegacyGlassCtm.sheetAxis(end));
+		// The top strip lies flat.
+		double[][] top = {{0, 1.01, 0.4, 0.1, 0.1}, {1, 1.01, 0.4, 0.2, 0.1}, {1, 1.01, 0.6, 0.2, 0.2}, {0, 1.01, 0.6, 0.1, 0.2}};
+		assertEquals(-1, LegacyGlassCtm.sheetAxis(top));
+	}
+
+	@Test
+	void remapKeepsThePlaceWithinTheTexture() {
+		assertEquals(0.55, LegacyGlassCtm.remap(0.15, 0.1f, 0.2f, 0.5f, 0.6f), 1e-6);
+		assertEquals(0.5, LegacyGlassCtm.remap(0.1, 0.1f, 0.2f, 0.5f, 0.6f), 1e-6);
+	}
+}
+//#endif

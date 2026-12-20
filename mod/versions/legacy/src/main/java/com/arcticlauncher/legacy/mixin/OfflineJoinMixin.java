@@ -69,9 +69,15 @@ abstract class OfflineJoinMixin {
 		SocketAddress remote = connection.getAddress();
 		boolean loopback = remote instanceof InetSocketAddress && OfflineJoin.loopback(((InetSocketAddress) remote).getAddress());
 		List<String> online = new ArrayList<>();
+		//#if MC >= 1.8
 		for (ServerPlayerEntity player : server.getPlayerManager().getPlayers()) {
 			online.add(player.getGameProfile().getName());
 		}
+		//#else
+		for (Object player : server.getPlayerManager().players) {
+			online.add(((ServerPlayerEntity) player).getGameProfile().getName());
+		}
+		//#endif
 		OfflineJoin.Verdict verdict = OfflineJoin.decide(config != null && config.allowOfflineFriends, true, loopback, false,
 				profile.getName(), MinecraftClient.getInstance().getSession().getUsername(), online);
 		if (verdict == OfflineJoin.Verdict.SAME_NAME || verdict == OfflineJoin.Verdict.DISABLED) {

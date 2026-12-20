@@ -43,9 +43,17 @@ abstract class GameRendererMixin {
 	}
 
 	/** Motion blur: after the world, before the HUD. */
+	//#if MC >= 1.8
 	@Inject(method = "render(FJ)V", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/render/WorldRenderer;drawEntityOutlineFramebuffer()V", shift = At.Shift.AFTER))
 	private void arctic$motionBlur(float tickDelta, long nanoTime, CallbackInfo ci) {
+	//#else
+	// 1.7.10 has no entity outline pass: right after the world (both of renderGui's renderWorld calls), before its
+	// own post shader and the HUD.
+	@Inject(method = "renderGui(F)V", at = @At(value = "INVOKE",
+			target = "Lnet/minecraft/client/render/GameRenderer;renderWorld(FJ)V", shift = At.Shift.AFTER))
+	private void arctic$motionBlur(float tickDelta, CallbackInfo ci) {
+	//#endif
 		com.arcticlauncher.legacy.LegacyMotionBlur.apply();
 	}
 }

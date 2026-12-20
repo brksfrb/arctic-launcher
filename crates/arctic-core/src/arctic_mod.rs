@@ -762,7 +762,7 @@ mod tests {
         sync(&mods, "26.3", false).unwrap();
         assert!(!path.exists());
         // Unsupported versions never get it.
-        sync(&mods, "1.7.10", true).unwrap();
+        sync(&mods, "1.6.4", true).unwrap();
         assert!(!path.exists());
     }
 
@@ -795,6 +795,44 @@ mod tests {
             serde_json::json!(["26.4"])
         );
         assert_eq!(metadata["depends"]["java"], ">=25");
+    }
+
+    #[test]
+    fn minecraft_1_7_10_gets_its_own_legacy_client() {
+        assert!(supports("1.7.10"));
+        assert!(!supports("1.7.2"));
+        assert_ne!(build_for("1.7.10"), build_for("1.8.9"));
+        assert!(loader_fits("1.7.10", "0.20.1"));
+        let jar = jar_for("1.7.10").unwrap();
+        let mut zip = zip::ZipArchive::new(Cursor::new(jar.as_slice())).unwrap();
+        let metadata: serde_json::Value =
+            serde_json::from_reader(zip.by_name("fabric.mod.json").unwrap()).unwrap();
+        assert_eq!(
+            metadata["depends"]["minecraft"],
+            serde_json::json!(["1.7.10"])
+        );
+        assert_eq!(
+            metadata["entrypoints"]["client"],
+            serde_json::json!(["com.arcticlauncher.legacy.ArcticLegacy"])
+        );
+        // 1.8+ mixins whose whole source is left out on 1.7.10 are not in its mixin config either.
+        let config: serde_json::Value =
+            serde_json::from_reader(zip.by_name("arctic-legacy.mixins.json").unwrap()).unwrap();
+        let mixins: Vec<&str> = config["client"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|m| m.as_str())
+            .collect();
+        assert!(mixins.contains(&"MinecraftClientMixin"));
+        assert!(!mixins.contains(&"GlassLegacyModelMixin"));
+        for mixin in mixins {
+            let class = format!("com/arcticlauncher/legacy/mixin/{mixin}.class");
+            assert!(
+                zip.by_name(&class).is_ok(),
+                "{class} is in the config but not the jar"
+            );
+        }
     }
 
     #[test]

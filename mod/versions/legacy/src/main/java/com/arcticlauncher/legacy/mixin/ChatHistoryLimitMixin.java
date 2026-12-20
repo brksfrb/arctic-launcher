@@ -1,7 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
 
-import com.arcticlauncher.client.ArcticClient;
-import com.arcticlauncher.client.config.ClientConfig;
 import com.arcticlauncher.client.feature.PersistentChat;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.fabricmc.loader.api.FabricLoader;
@@ -19,12 +17,5 @@ abstract class ChatHistoryLimitMixin {
 				? limit : ((PersistentChat.Hud) this).arctic$historyLimit(limit);
 	}
 
-	/** Keep a larger up-arrow history while chat is saved to disk. */
-	@ModifyExpressionValue(method = "addToMessageHistory", at = @At(value = "CONSTANT", args = "intValue=100"), require = 0)
-	private int arctic$sentLimit(int limit) {
-		ClientConfig c = ArcticClient.config();
-		return limit == 100 && c != null && c.chatPersistent
-				&& !FabricLoader.getInstance().isModLoaded("morechathistory")
-				? PersistentChat.MAX_HUD_LINES : limit;
-	}
+	// The up-arrow (sent) history needs no limit raised: 1.7.10 - 1.12.2's addToMessageHistory keeps every sent line.
 }

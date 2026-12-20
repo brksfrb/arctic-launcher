@@ -28,6 +28,7 @@ abstract class ClientCustomPayloadMixin {
 		String channel = packet.getChannel();
 		// The packet comes by twice: on the network thread (the game then queues it) and on the game's own.
 		// Take it on the second, and only the channels that are ours.
+		//#if MC >= 1.8
 		if (!LegacySvc.handles(channel) || !MinecraftClient.getInstance().isOnThread()) {
 			return;
 		}
@@ -38,6 +39,13 @@ abstract class ClientCustomPayloadMixin {
 			// The game releases the buffer after it has handled the packet; we are handling it instead.
 			data.release();
 		}
+		//#else
+		// 1.7.10 handles every packet on the game's thread, and the payload is a plain array.
+		if (!LegacySvc.handles(channel)) {
+			return;
+		}
+		LegacySvc.received(connection, channel, packet.getPayload());
+		//#endif
 		ci.cancel();
 	}
 }

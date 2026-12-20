@@ -1,6 +1,6 @@
 //#if MC < 1.9
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.legacy.LegacyOldItems;
 import net.minecraft.client.render.entity.FishingBobberEntityRenderer;
@@ -37,4 +37,5 @@ abstract class OldFishingLineMixin {
 		return ArcticClient.config().oldThirdPerson && LegacyOldItems.placing() ? 0.85 : ahead;
 	}
 }
+//#endif
 //#endif

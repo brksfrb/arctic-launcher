@@ -25,7 +25,12 @@ abstract class WindowSizeMixin {
 	@Shadow
 	public int height;
 
+	//#if MC >= 1.8
 	@Inject(method = "setDisplayBounds", at = @At("HEAD"))
+	//#else
+	// 1.7.10 sizes the window inside initializeGame: just before it makes the window's DisplayMode.
+	@Inject(method = "initializeGame", at = @At(value = "NEW", target = "org/lwjgl/opengl/DisplayMode", ordinal = 0))
+	//#endif
 	private void arctic$fillScreen(CallbackInfo ci) {
 		if (!Boolean.getBoolean("arctic.maximized") || !System.getProperty("os.name", "").startsWith("Mac")) {
 			return;
