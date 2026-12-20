@@ -3579,6 +3579,44 @@ fn graphics_driver_hang_frame<'a>(snapshot: &'a str, summary: &'a str) -> Option
         .map(|(_, _, line)| line)
 }
 
+const EXIT_SAVE_TITLE: &str = "The game was still saving your world when it closed";
+const EXIT_SAVE_DETAIL: &str = "You quit a singleplayer world, and Minecraft was still writing it to disk when the operating system ended the unresponsive window. This usually means a slow disk. Next time, wait for the saving screen to finish. If it takes this long every time, move the instance to an SSD or a faster drive. This is not a graphics driver problem.";
+/// Longest gap between "Stopping!" and a world-save line that still counts as the exit save.
+const EXIT_SAVE_WINDOW_SECS: u32 = 300;
+const SECONDS_PER_DAY: u32 = 86_400;
+
+fn log_seconds(line: &str) -> Option<u32> {
+    let time = log_timestamp(line).0?;
+    let mut parts = time.split(':').map(|p| p.parse::<u32>().ok());
+    let (h, m, s) = (parts.next()??, parts.next()??, parts.next()??);
+    Some(h * 3600 + m * 60 + s)
+}
+
+/// The integrated server's world-save line written while the game was exiting: a save line after the
+/// last "Stopping!" and within a few minutes of it, so an earlier autosave never counts.
+fn exit_world_save(text: &str) -> Option<&str> {
+    let lines: Vec<&str> = text.lines().collect();
+    let stop = lines.iter().rposition(|l| l.contains("Stopping!"))?;
+    let stop_time = log_seconds(lines[stop]);
+    lines[stop + 1..]
+        .iter()
+        .find(|line| {
+            [
+                "Saving worlds",
+                "Saving chunks",
+                "All chunks are saved",
+                "All dimensions are saved",
+            ]
+            .iter()
+            .any(|m| line.contains(m))
+                // Without both timestamps the line cannot be tied to this exit. Modular, for midnight.
+                && stop_time.zip(log_seconds(line)).is_some_and(|(a, b)| {
+                    (b + SECONDS_PER_DAY - a) % SECONDS_PER_DAY <= EXIT_SAVE_WINDOW_SECS
+                })
+        })
+        .copied()
+}
+
 /// One entry of the launcher's "display adapters=" diagnostics line.
 struct DisplayAdapter {
     name: String,
@@ -3589,6 +3627,8 @@ struct DisplayAdapter {
 
 /// Drivers older than this many months count as old.
 const OLD_DRIVER_MONTHS: u32 = 18;
+/// A display adapter whose driver is older than this many months is treated as old when naming drivers.
+const OLD_ADAPTER_DRIVER_MONTHS: u32 = 60;
 
 fn display_adapters(text: &str) -> Vec<DisplayAdapter> {
     static ADAPTER: OnceLock<Regex> = OnceLock::new();
@@ -3753,7 +3793,9 @@ fn adapter_names(text: &str) -> (Vec<String>, bool) {
     use chrono::{Months, Utc};
 
     let adapters = display_adapters(text);
-    let cutoff = Utc::now().date_naive().checked_sub_months(Months::new(60));
+    let cutoff = Utc::now()
+        .date_naive()
+        .checked_sub_months(Months::new(OLD_ADAPTER_DRIVER_MONTHS));
     // Windows reports display devices without identifying the adapter used by the game.
     let old_drivers = !adapters.is_empty() && adapters.iter().all(|a| is_old_driver(a, cutoff));
     let mut names: Vec<String> = Vec::new();
@@ -3776,7 +3818,23 @@ fn graphics_driver_hang_detail(text: &str) -> String {
     if !names.is_empty() {
         detail.push_str(&format!(" The launcher detected {}.", names.join(", ")));
     }
-    detail.push_str(" Update your graphics driver.");
+    let cutoff = Utc::now()
+        .date_naive()
+        .checked_sub_months(Months::new(OLD_DRIVER_MONTHS));
+    // Only real adapters count; a driver with no known date might be old, so advise the update.
+    let real: Vec<&DisplayAdapter> = adapters
+        .iter()
+        .filter(|a| !is_generic_adapter(&a.name))
+        .collect();
+    let recent_driver = !real.is_empty()
+        && real
+            .iter()
+            .all(|a| a.date.is_some() && !is_old_driver(a, cutoff));
+    if recent_driver {
+        detail.push_str(" The driver is recent, so updating it is unlikely to help. Close overlays and capture tools (Discord, Steam, GeForce Experience, MSI Afterburner, OBS), turn off shaders, or use fewer graphics-heavy mods.");
+    } else {
+        detail.push_str(" Update your graphics driver.");
+    }
     if old_drivers {
         detail.push_str(" Newer Minecraft versions may run poorly on this hardware. Try an older Minecraft version, use fewer graphics-heavy mods, turn off shaders, or close other GPU-heavy apps before playing.");
     }
@@ -3898,6 +3956,15 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
                 Vec::new(),
             ),
             format!("{summary}\n{frame}"),
+        ));
+    }
+    // Independent of the GPU-wait check: the summary frame may be exitWorldAndClose or any other frame.
+    if (summary.contains("Hang at exit:") || text.contains("0xCFFFFFFF"))
+        && let Some(save) = exit_world_save(text)
+    {
+        return Some((
+            Diagnosis::new(EXIT_SAVE_TITLE, EXIT_SAVE_DETAIL, Vec::new()),
+            format!("{summary}\n{save}"),
         ));
     }
     if let Some(frame) = graphics_driver_hang_frame(snapshot, summary) {
@@ -6378,6 +6445,102 @@ mod tests {
         assert!(
             diagnose(log).is_none_or(|diagnosis| diagnosis.title != GRAPHICS_DRIVER_HANG_TITLE)
         );
+    }
+
+    /// Crash 1117 shape: quit a singleplayer world, the save outlasted the "not responding" window.
+    fn exit_hang_log(saving: &str, adapter: &str) -> String {
+        format!(
+            "[23:20:07] [Render thread/INFO]: Stopping!\n{saving}\
+             [23:20:25] [Render thread/INFO]: Stopping worker threads\n\
+             ---- logs/arctic-freezes/freeze-exit.txt ----\n\
+             duration: 20.00s (still frozen when written)\n\
+             == Where the time went (frames present in the most samples) ==\n\
+             100%  knot//org.lwjgl.opengl.GL32C.nglClientWaitSync(Native Method)\n\
+             Hang at exit: client hung for at least 20.00s in knot//org.lwjgl.opengl.GL32C.nglClientWaitSync(Native Method); still frozen at the last watchdog snapshot, no recovery recorded.\n\
+             [Arctic diagnostics] runtime: agent=true; display adapters=1 [{adapter}]\n\
+             (exit code -805306369 (0xCFFFFFFF; undocumented Windows exit code))"
+        )
+    }
+
+    const EXIT_SAVES: &str = "[23:20:08] [Server thread/INFO]: Saving worlds\n[23:20:23] [Server thread/INFO]: All chunks are saved\n";
+    const OLD_ADAPTER: &str = "Intel(R) HD Graphics 620 (driver 31.0.101.2130, 08-13-2019)";
+
+    #[test]
+    fn exit_hang_during_world_save_is_a_slow_disk_not_a_driver_fault() {
+        let log = exit_hang_log(EXIT_SAVES, OLD_ADAPTER);
+        let diagnosis = diagnose(&log).unwrap();
+        assert_eq!(diagnosis.title, EXIT_SAVE_TITLE);
+        assert!(diagnosis.detail.contains("SSD"));
+        assert!(!diagnosis.detail.contains("Update your graphics driver"));
+        // An autosave long before "Stopping!", or no save at all, is not the exit save.
+        let earlier = format!("{EXIT_SAVES}{}", exit_hang_log("", OLD_ADAPTER));
+        for text in [
+            exit_hang_log(
+                "[22:01:08] [Server thread/INFO]: Saving worlds\n",
+                OLD_ADAPTER,
+            ),
+            exit_hang_log("", OLD_ADAPTER),
+            earlier,
+        ] {
+            assert_eq!(diagnose(&text).unwrap().title, GRAPHICS_DRIVER_HANG_TITLE);
+        }
+    }
+
+    #[test]
+    fn exit_save_is_found_when_the_summary_frame_is_not_a_gpu_wait() {
+        let log = exit_hang_log(EXIT_SAVES, OLD_ADAPTER).replace(
+            "knot//org.lwjgl.opengl.GL32C.nglClientWaitSync(Native Method)",
+            "net.minecraft.client.Minecraft.exitWorldAndClose(Minecraft.java:1172)",
+        );
+        assert_eq!(diagnose(&log).unwrap().title, EXIT_SAVE_TITLE);
+        // Not an exit hang: the same save lines must not change an in-game freeze.
+        let in_game = log.replace("Hang at exit:", "Hang:").replace(
+            "(exit code -805306369 (0xCFFFFFFF; undocumented Windows exit code))",
+            "",
+        );
+        assert!(diagnose(&in_game).is_none_or(|d| d.title != EXIT_SAVE_TITLE));
+    }
+
+    #[test]
+    fn exit_save_window_handles_midnight_and_missing_timestamps() {
+        let log = exit_hang_log(
+            "[23:20:08] [Server thread/INFO]: Saving worlds\n",
+            OLD_ADAPTER,
+        )
+        .replace("[23:20:07]", "[23:59:50]")
+        .replace("[23:20:08]", "[00:00:05]");
+        assert_eq!(diagnose(&log).unwrap().title, EXIT_SAVE_TITLE);
+        let untimed = exit_hang_log(EXIT_SAVES, OLD_ADAPTER).replace("[23:20:07] ", "");
+        assert_eq!(
+            diagnose(&untimed).unwrap().title,
+            GRAPHICS_DRIVER_HANG_TITLE
+        );
+    }
+
+    #[test]
+    fn in_game_gpu_hang_with_world_saves_is_still_a_driver_hang() {
+        let (sampled, _) = HANG_489.split_once("\nHang at exit:").unwrap();
+        let text = format!("{EXIT_SAVES}{sampled}");
+        assert_eq!(diagnose(&text).unwrap().title, GRAPHICS_DRIVER_HANG_TITLE);
+    }
+
+    #[test]
+    fn driver_update_advice_depends_on_driver_age() {
+        let recent = chrono::Utc::now().format("%m-%d-%Y").to_string();
+        let advice = "Update your graphics driver";
+        let detail = |adapter: &str| diagnose(&exit_hang_log("", adapter)).unwrap().detail;
+        assert!(detail(OLD_ADAPTER).contains(advice));
+        assert!(detail("Intel(R) HD Graphics 620 (driver 31.0.101.2130)").contains(advice));
+        assert!(detail("Intel(R) HD Graphics 620").contains(advice));
+        let current = detail(&format!("Intel(R) UHD Graphics (driver 32.0.1, {recent})"));
+        assert!(!current.contains(advice));
+        assert!(current.contains("recent"));
+        assert!(current.contains("overlays"));
+        // A generic adapter's date says nothing about the real GPU.
+        let mixed = detail(&format!(
+            "Microsoft Basic Display Adapter (driver 10.0, {recent}), {OLD_ADAPTER}"
+        ));
+        assert!(mixed.contains(advice));
     }
 
     #[test]
