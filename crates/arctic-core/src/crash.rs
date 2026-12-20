@@ -2343,6 +2343,9 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             crate::native_crash::is_native(n as i32) || (fault.is_some() && n >= 0x8000_0000)
         })
     })?;
+    if let Some(vulkan) = vulkan_loader_diagnosis(text, &matched[1]) {
+        return Some((vulkan, matched[0].to_owned()));
+    }
     let module = fault.map(|s| s.split(';').next().unwrap_or(s));
     // Windows found the process heap damaged. The module it stopped in only noticed the damage.
     let heap = matched[1].eq_ignore_ascii_case("C0000374");
@@ -2392,6 +2395,85 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             || matched[0].to_owned(),
             |f| format!("[Arctic diagnostics] native fault: module={f}"),
         ),
+    ))
+}
+
+/// The Vulkan loader reported an invalid or missing physical device and the process then
+/// died in native code (crash #1130: "vkGetPhysicalDeviceProperties: Invalid physicalDevice",
+/// exit 0xC0000409). A Java exception or a VK_ERROR_* result is diagnosed by its own rule.
+fn vulkan_loader_diagnosis(text: &str, exit_code: &str) -> Option<Diagnosis> {
+    if !(exit_code.eq_ignore_ascii_case("C0000409") || exit_code.eq_ignore_ascii_case("C0000005")) {
+        return None;
+    }
+    static LOADER: OnceLock<Regex> = OnceLock::new();
+    static JAVA_ERROR: OnceLock<Regex> = OnceLock::new();
+    let loader = LOADER.get_or_init(|| {
+        Regex::new(
+            r"vkGetPhysicalDeviceProperties\w*: Invalid physicalDevice|vkEnumeratePhysicalDevices|\[Vulkan Loader\]|VUID-vk\w+",
+        )
+        .unwrap()
+    });
+    if !loader.is_match(text) || text.contains("VK_ERROR_") || text.contains("vulkanmod") {
+        return None;
+    }
+    let java_error = JAVA_ERROR.get_or_init(|| {
+        Regex::new(
+            r"(?m)^(?:\[std(?:out|err)\] )?\s*at [\w.$/]+\([\w$]+\.java:\d+\)|Exception in thread",
+        )
+        .unwrap()
+    });
+    if java_error.is_match(text) {
+        return None;
+    }
+    let adapters = display_adapters(text);
+    let mut detail =
+        "The Vulkan graphics driver failed while the game was starting its renderer.".to_owned();
+    if !adapters.is_empty() {
+        let list: Vec<String> = adapters
+            .iter()
+            .map(|a| match &a.version {
+                Some(v) => format!("{} (driver {v})", a.name),
+                None => a.name.clone(),
+            })
+            .collect();
+        detail.push_str(&format!(" Display adapters: {}.", list.join(", ")));
+    }
+    detail.push_str(
+        " Update your graphics driver, or do a clean reinstall of it from the GPU maker's website. Turn off third-party Vulkan layers: Android emulators (MuMu, BlueStacks), overlays and screen-capture tools can install one.",
+    );
+    let virtual_adapters: Vec<&str> = adapters
+        .iter()
+        .map(|a| a.name.as_str())
+        .filter(|n| {
+            let l = n.to_ascii_lowercase();
+            l.contains("mumu") || l.contains("bluestacks") || is_generic_adapter(n)
+        })
+        .collect();
+    if !virtual_adapters.is_empty() {
+        detail.push_str(&format!(
+            " Virtual display adapters were found ({}); quit the emulator or remote-display tool that adds them and uninstall it if the crash continues.",
+            virtual_adapters.join(", ")
+        ));
+    }
+    // display_adapters() merges identical entries, so read the launcher's own count.
+    let raw_count = text.lines().rev().find_map(|l| {
+        l.split_once("display adapters=")?
+            .1
+            .split_whitespace()
+            .next()?
+            .parse::<usize>()
+            .ok()
+    });
+    if raw_count.is_some_and(|n| n > adapters.len()) {
+        detail.push_str(" The same adapter is listed more than once, which can point to a broken driver install; a clean driver reinstall usually fixes that.");
+    }
+    detail.push_str(
+        " No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one.",
+    );
+    Some(Diagnosis::new(
+        "Vulkan driver failed to initialise (GPU driver / Vulkan layer)",
+        detail,
+        Vec::new(),
     ))
 }
 
@@ -11902,5 +11984,76 @@ mod jvm_fatal_tests {
         let (start, report, _) = java_fatal_error_at(&text).unwrap();
         assert_eq!(&text[start..start + report.len()], report);
         assert!(text[start..].starts_with(JAVA_FATAL_HEADER));
+    }
+}
+
+#[cfg(test)]
+mod vulkan_loader_tests {
+    use super::*;
+
+    const REPORT_1130: &str = include_str!("../tests/fixtures/crash-1130-vulkan-loader.log");
+    const TITLE: &str = "Vulkan driver failed to initialise (GPU driver / Vulkan layer)";
+
+    #[test]
+    fn crash_1130_invalid_physical_device_is_a_vulkan_driver_failure() {
+        let d = diagnose(REPORT_1130).unwrap();
+        assert_eq!(d.title, TITLE);
+        assert!(
+            d.detail
+                .contains("Intel(R) HD Graphics 620 (driver 31.0.101.2140)")
+        );
+        // Three identical adapters are listed once, then called out.
+        assert_eq!(d.detail.matches("Intel(R) HD Graphics 620").count(), 1);
+        assert!(d.detail.contains("listed more than once"));
+        assert!(d.detail.contains("clean reinstall"));
+        assert!(d.detail.contains("MuMu"));
+        let t = native_diagnosis(REPORT_1130).unwrap().0.title;
+        assert_eq!(t, TITLE);
+    }
+
+    #[test]
+    fn loader_error_variant_with_emulator_adapter() {
+        let text = "[Arctic diagnostics] runtime: agent=false; display adapters=2 [NVIDIA GeForce GTX 1650 (driver 31.0.15.5222, 1-1-2025), MuMuPlayer Virtual Display Adapter (driver 1.0.0.1, 1-1-2024)]\n\
+            [stderr] [Vulkan Loader] ERROR:          vkGetPhysicalDeviceProperties: Invalid physicalDevice [VUID-vkGetPhysicalDeviceProperties-physicalDevice-parameter]\n\
+            [Arctic diagnostics] process ended after 1000 ms; exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast)\n\
+            [Arctic diagnostics] native fault: module=vulkan-1.dll; version=1; exception=0xc0000409; offset=0x1\n";
+        let d = diagnose(text).unwrap();
+        assert_eq!(d.title, TITLE);
+        assert!(
+            d.detail
+                .contains("NVIDIA GeForce GTX 1650 (driver 31.0.15.5222)")
+        );
+        assert!(
+            d.detail
+                .contains("Virtual display adapters were found (MuMuPlayer")
+        );
+        assert!(!d.detail.contains("listed more than once"));
+        let access = text
+            .replace("0xC0000409", "0xC0000005")
+            .replace("-1073740791", "-1073741819");
+        assert_eq!(diagnose(&access).unwrap().title, TITLE);
+    }
+
+    #[test]
+    fn other_cases_keep_their_own_diagnosis() {
+        let no_vulkan = REPORT_1130.replace("vkGetPhysicalDeviceProperties: Invalid physicalDevice [VUID-vkGetPhysicalDeviceProperties-physicalDevice-parameter]", "");
+        assert_eq!(
+            diagnose(&no_vulkan).unwrap().title,
+            "Minecraft crashed in native code"
+        );
+        // Successful launch: no native exit code.
+        let ok = "[stderr] [Vulkan Loader] ERROR: vkEnumeratePhysicalDevices warning\n[Arctic diagnostics] process ended after 90000 ms; exit code 0 (0x00000000)";
+        assert!(native_diagnosis(ok).is_none());
+        assert!(diagnose(ok).is_none_or(|d| d.title != TITLE));
+        // A Java crash report or exception keeps its own diagnosis.
+        let report = format!("{REPORT_1130}\n---- Minecraft Crash Report ----\n");
+        assert!(diagnose(&report).is_none_or(|d| d.title != TITLE));
+        let java = format!(
+            "{REPORT_1130}\nException in thread \"Render thread\" java.lang.IllegalStateException: x\n\tat net.minecraft.Foo.bar(Foo.java:12)\n"
+        );
+        assert!(diagnose(&java).is_none_or(|d| d.title != TITLE));
+        // VK_ERROR_* results are the driver rule's.
+        let vk = format!("{REPORT_1130}\nVK_ERROR_DEVICE_LOST\n");
+        assert!(diagnose(&vk).is_none_or(|d| d.title != TITLE));
     }
 }
