@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.replay.ReplayBackend;
 import com.arcticlauncher.client.replay.LiveVideo;
 import java.nio.ByteBuffer;
@@ -85,3 +85,4 @@ final class LiveFrames {
         return true;
     }
 }
+//#endif

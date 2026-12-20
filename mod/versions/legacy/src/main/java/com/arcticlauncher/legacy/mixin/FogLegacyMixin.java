@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.Fog;
 import com.mojang.blaze3d.platform.GlStateManager;
 import org.spongepowered.asm.mixin.Mixin;
@@ -24,3 +24,4 @@ abstract class FogLegacyMixin {
 		return Fog.stretch(end);
 	}
 }
+//#endif

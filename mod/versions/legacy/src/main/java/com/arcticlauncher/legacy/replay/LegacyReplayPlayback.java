@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.replay.Category;
 import com.arcticlauncher.client.replay.PacketSorter;
 import com.arcticlauncher.client.replay.ReplayBackend;
@@ -491,3 +491,4 @@ public final class LegacyReplayPlayback implements ReplayBackend {
 		if (!LiveFrames.capture(mc.width, mc.height, height, sink)) capture(sink);
 	}
 }
+//#endif

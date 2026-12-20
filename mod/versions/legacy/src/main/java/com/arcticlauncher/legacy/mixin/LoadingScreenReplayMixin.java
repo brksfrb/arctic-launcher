@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.replay.LegacyReplayPlayback;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -14,3 +14,4 @@ abstract class LoadingScreenReplayMixin {
 		if (LegacyReplayPlayback.INSTANCE.seeking()) ci.cancel();
 	}
 }
+//#endif

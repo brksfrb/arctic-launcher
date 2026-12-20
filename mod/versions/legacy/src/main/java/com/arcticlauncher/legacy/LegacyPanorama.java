@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.Lang;
 import com.arcticlauncher.client.feature.PanoramaCapture;
 import java.io.File;
@@ -159,3 +159,4 @@ public final class LegacyPanorama {
 		}
 	}
 }
+//#endif

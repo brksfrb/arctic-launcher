@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 //#if MC < 1.10
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
@@ -86,4 +86,5 @@ public final class LegacyChunkBorders {
 		GL11.glVertex3d(x, y, z);
 	}
 }
+//#endif
 //#endif

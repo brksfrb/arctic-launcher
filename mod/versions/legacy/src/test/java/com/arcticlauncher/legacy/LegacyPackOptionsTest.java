@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.awt.image.BufferedImage;
@@ -66,3 +66,4 @@ class LegacyPackOptionsTest {
 		return packs.stream().map(ResourcePackLoader.Entry::getName).collect(Collectors.toList());
 	}
 }
+//#endif

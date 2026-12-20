@@ -80,7 +80,7 @@ public final class LegacyVanillaMove {
 			bossMoved = false;
 			return true;
 		}
-		Window window = new Window(MinecraftClient.getInstance());
+		Window window = LegacyCompat.window(MinecraftClient.getInstance());
 		int w = (int) window.getScaledWidth();
 		int h = (int) window.getScaledHeight();
 		int shown = Math.max(1, Math.min(bars, (h / 3 - 12) / step + 1));

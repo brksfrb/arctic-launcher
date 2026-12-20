@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.feature.DebugStyle;
 import java.util.List;
@@ -22,3 +22,4 @@ abstract class DebugHudMixin {
 		cir.setReturnValue(DebugStyle.apply(cir.getReturnValue(), ArcticClient.config()));
 	}
 }
+//#endif

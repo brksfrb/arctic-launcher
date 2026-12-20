@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.replay.LegacyReplayRecording;
 import net.minecraft.entity.player.ClientPlayerEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -22,3 +22,4 @@ abstract class ClientPlayerSwingMixin {
 	}
 	//#endif
 }
+//#endif

@@ -32,10 +32,12 @@ abstract class MinecraftClientReplayMixin {
         com.arcticlauncher.client.CrashDiagnostics.stopComplete();
     }
 
+	//#if MC >= 1.8
 	@Inject(method = "setScreen", at = @At("HEAD"), cancellable = true)
 	private void arctic$keepReplayView(net.minecraft.client.gui.screen.Screen screen, CallbackInfo ci) {
 		if (com.arcticlauncher.legacy.replay.LegacyReplayPlayback.INSTANCE.suppressSeekScreen(screen)) ci.cancel();
 	}
+	//#endif
 
 	@Inject(method = "runGameLoop", at = @At("HEAD"))
 	private void arctic$replayFrame(CallbackInfo ci) {
@@ -81,7 +83,12 @@ abstract class MinecraftClientReplayMixin {
 		}
 	}
 
+	//#if MC >= 1.8
 	@Inject(method = "updateDisplay", at = @At("HEAD"))
+	//#else
+	// 1.7.10's updateDisplay (Display.update and the frame limit) is unnamed.
+	@Inject(method = "method_6648", at = @At("HEAD"))
+	//#endif
 	private void arctic$replayFrameDone(CallbackInfo ci) {
 		Replays.afterFrame();
 	}

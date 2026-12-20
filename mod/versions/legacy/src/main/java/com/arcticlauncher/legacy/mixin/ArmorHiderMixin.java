@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.feature.ArmorHider;
 import com.arcticlauncher.client.feature.ArmorHider.Piece;
 import net.minecraft.client.MinecraftClient;
@@ -47,3 +47,4 @@ abstract class ArmorHiderMixin {
 	}
 	//#endif
 }
+//#endif

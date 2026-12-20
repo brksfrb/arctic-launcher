@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-
+//#if MC >= 1.8
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
@@ -157,3 +157,4 @@ class LegacyScoreboardRepairTest {
 		assertEquals(Arrays.asList("SnakeStripe"), new ArrayList<String>(teamBack.getPlayerList()));
 	}
 }
+//#endif

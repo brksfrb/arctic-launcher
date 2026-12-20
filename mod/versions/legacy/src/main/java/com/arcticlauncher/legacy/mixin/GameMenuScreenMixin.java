@@ -40,7 +40,8 @@ abstract class GameMenuScreenMixin extends Screen {
 		arctic.visible = false;
 		if (ArcticClient.style() == com.arcticlauncher.client.style.Style.ARCTIC) {
 			ButtonWidget options = null, lan = null;
-			for (ButtonWidget button : buttons) {
+			for (Object buttonEntry : buttons) {
+				ButtonWidget button = (ButtonWidget) buttonEntry;
 				if (button.getClass() != ButtonWidget.class) continue;
 				if (button.id == 0) options = button;
 				if (button.id == 7) lan = button;
@@ -51,7 +52,8 @@ abstract class GameMenuScreenMixin extends Screen {
 				int right = lan.x + share.arctic$width();
 				int y = options.y - 24;
 				boolean free = true;
-				for (ButtonWidget other : buttons) {
+				for (Object otherEntry : buttons) {
+					ButtonWidget other = (ButtonWidget) otherEntry;
 					if (other == options || other == lan || !other.visible) continue;
 					com.arcticlauncher.legacy.LegacyButtonBounds bounds = (com.arcticlauncher.legacy.LegacyButtonBounds) other;
 					if (other.x < right && other.x + bounds.arctic$width() > options.x
@@ -103,7 +105,8 @@ abstract class GameMenuScreenMixin extends Screen {
 	private void arctic$layout(int mouseX, int mouseY, float delta, CallbackInfo ci) {
 		if (arctic$hubButton == null || arctic$d4Placed) return;
 		ButtonWidget back = null, leave = null;
-		for (ButtonWidget button : buttons) {
+		for (Object buttonEntry : buttons) {
+			ButtonWidget button = (ButtonWidget) buttonEntry;
 			if (!button.visible) continue;
 			if (button.id == BACK_ID) back = button;
 			if (button.id == LEAVE_ID) leave = button;
@@ -120,7 +123,8 @@ abstract class GameMenuScreenMixin extends Screen {
 		PauseMenuLayout layout = new PauseMenuLayout(x, rowWidth, hubBounds.arctic$height(), height);
 		// The heading is drawn separately from the buttons.
 		layout.avoid(x, 40, rowWidth, 9);
-		for (ButtonWidget button : buttons) {
+		for (Object buttonEntry : buttons) {
+			ButtonWidget button = (ButtonWidget) buttonEntry;
 			if (!button.visible || button == arctic$hubButton) continue;
 			LegacyButtonBounds bounds = (LegacyButtonBounds) button;
 			layout.avoid(button.x, button.y, bounds.arctic$width(), bounds.arctic$height());

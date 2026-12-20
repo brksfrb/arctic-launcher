@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.LegacySmoothFont;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
@@ -246,3 +246,4 @@ abstract class SmoothTextRendererMixin {
 		args.set(3, (Math.max(4, Math.round(alpha * 0.5f)) << 24) | (shadowColor & 0xFFFFFF));
 	}
 }
+//#endif

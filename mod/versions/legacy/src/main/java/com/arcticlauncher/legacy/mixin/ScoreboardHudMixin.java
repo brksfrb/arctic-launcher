@@ -16,14 +16,25 @@ abstract class ScoreboardHudMixin {
 	/** The red score in front of each line ("§c12"). */
 	private static final String SCORE_PREFIX = "§c";
 
-	@Inject(method = "renderScoreboardObjective", at = @At("HEAD"), cancellable = true)
+	//#if MC >= 1.8
+	private static final String SIDEBAR = "renderScoreboardObjective";
+
+	@Inject(method = SIDEBAR, at = @At("HEAD"), cancellable = true)
 	private void arctic$hide(ScoreboardObjective objective, Window window, CallbackInfo ci) {
+	//#else
+	/** 1.7.10's sidebar drawing (renderScoreboardObjective) takes the screen size and the font. */
+	private static final String SIDEBAR = "method_4943";
+
+	@Inject(method = SIDEBAR, at = @At("HEAD"), cancellable = true)
+	private void arctic$hide(ScoreboardObjective objective, int height, int width, net.minecraft.client.font.TextRenderer font,
+			CallbackInfo ci) {
+	//#endif
 		if (ArcticClient.config().scoreboardHidden) {
 			ci.cancel();
 		}
 	}
 
-	@ModifyArg(method = "renderScoreboardObjective", require = 0, at = @At(value = "INVOKE",
+	@ModifyArg(method = SIDEBAR, require = 0, at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/font/TextRenderer;draw(Ljava/lang/String;III)I"))
 	private String arctic$numbers(String text) {
 		if (!ArcticClient.config().scoreboardNumbers && text.startsWith(SCORE_PREFIX)
@@ -33,7 +44,7 @@ abstract class ScoreboardHudMixin {
 		return text;
 	}
 
-	@ModifyArg(method = "renderScoreboardObjective", require = 0, index = 4, at = @At(value = "INVOKE",
+	@ModifyArg(method = SIDEBAR, require = 0, index = 4, at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/gui/hud/InGameHud;fill(IIIII)V"))
 	private int arctic$background(int color) {
 		return ArcticClient.config().scoreboardBackground ? color : 0;

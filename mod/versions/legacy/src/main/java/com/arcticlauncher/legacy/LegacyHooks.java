@@ -12,10 +12,12 @@ import com.arcticlauncher.client.feature.Mentions;
 import com.arcticlauncher.client.feature.Streamer;
 import com.mojang.blaze3d.platform.GlStateManager;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.Tessellator;
+//#if MC >= 1.8
+import net.minecraft.client.render.BufferBuilder;
 import net.minecraft.client.render.VertexFormats;
 import net.minecraft.client.util.DefaultSkinHelper;
+//#endif
 import net.minecraft.entity.Entity;
 import net.minecraft.text.LiteralText;
 import net.minecraft.text.Text;
@@ -26,7 +28,11 @@ import com.arcticlauncher.client.Lang;
 /** What the 1.8.9 hooks call: small, so each mixin stays a one-liner. */
 public final class LegacyHooks {
 	/** The skin streamer mode shows for you. */
+	//#if MC >= 1.8
 	public static final Identifier STEVE = DefaultSkinHelper.getTexture();
+	//#else
+	public static final Identifier STEVE = net.minecraft.client.network.AbstractClientPlayerEntity.STEVE_TEXTURE;
+	//#endif
 
 	/** The player's real angles while the camera borrows Freelook's. */
 	private static float[] savedAngles;
@@ -75,7 +81,10 @@ public final class LegacyHooks {
 		float[] now = {free ? f.lookYaw() : 0f, free ? f.lookPitch() : 0f, worldFov};
 		if (now[0] != culledFor[0] || now[1] != culledFor[1] || now[2] != culledFor[2]) {
 			culledFor = now;
+			//#if MC >= 1.8
 			mc.worldRenderer.scheduleTerrainUpdate();
+			//#endif
+			// (1.7.10 works the visible chunks out again every frame.)
 		}
 	}
 
@@ -148,6 +157,7 @@ public final class LegacyHooks {
 
 	/** The Hitboxes mod: the game's F3+B flag, set while the switch is on (and only unset if this set it). */
 	private static void syncHitboxes() {
+		//#if MC >= 1.8
 		net.minecraft.client.render.entity.EntityRenderDispatcher dispatcher = MinecraftClient.getInstance().getEntityRenderManager();
 		if (dispatcher == null || ArcticClient.config() == null) {
 			return;
@@ -160,6 +170,20 @@ public final class LegacyHooks {
 			dispatcher.setRenderHitboxes(false);
 			hitboxesOurs = false;
 		}
+		//#else
+		// 1.7.10's F3+B flag is a static on the dispatcher.
+		if (ArcticClient.config() == null) {
+			return;
+		}
+		boolean want = ArcticClient.config().hitboxes;
+		if (want && !net.minecraft.client.render.entity.EntityRenderDispatcher.renderHitboxes) {
+			net.minecraft.client.render.entity.EntityRenderDispatcher.renderHitboxes = true;
+			hitboxesOurs = true;
+		} else if (!want && hitboxesOurs) {
+			net.minecraft.client.render.entity.EntityRenderDispatcher.renderHitboxes = false;
+			hitboxesOurs = false;
+		}
+		//#endif
 	}
 
 	private static final LegacyWindowSize WINDOW_SIZE = new LegacyWindowSize();
@@ -241,19 +265,24 @@ public final class LegacyHooks {
 		ArcticLegacy.PLATFORM.tick();
 		syncHitboxes();
 		syncChunkBorders();
+		//#if MC >= 1.8
 		com.arcticlauncher.legacy.replay.LegacyReplayRecording.tick();
+		//#endif
 		com.arcticlauncher.client.feature.ArmorHider.tick(MinecraftClient.getInstance().player,
 				MinecraftClient.getInstance().player == null ? 0 : MinecraftClient.getInstance().player.hurtTime);
 		ArcticClient.tick(screenOpen);
 		ArcticClient.finishCameraTick();
+		//#if MC >= 1.8
 		LegacyPanorama.tick(screenOpen);
+		//#endif
 		LegacyTextures.reapBadges();
 		// Features can reassert bindings (e.g. toggled sneak); release after those updates.
 		// Keep ticking in-world as well, so window events recover keys even without chat.
 		cursorGuard(screenOpen || MinecraftClient.getInstance().currentScreen != null, resized);
 	}
 
-	/** No terrain meshing is going on: nothing waits to be rebuilt or uploaded. */
+	//#if MC >= 1.8
+	/** No terrain meshing is going on: nothing waits to be rebuilt or uploaded (for the panorama capture, not on 1.7.10). */
 	public static boolean terrainIdle() {
 		net.minecraft.client.render.WorldRenderer renderer = MinecraftClient.getInstance().worldRenderer;
 		if (renderer == null) {
@@ -264,6 +293,7 @@ public final class LegacyHooks {
 		return access.arctic$chunksToRebuild().isEmpty()
 				&& (builder == null || ((com.arcticlauncher.legacy.mixin.ChunkBuilderUploadAccess) builder).arctic$uploadQueue().isEmpty());
 	}
+	//#endif
 
 	public static void drawArmorCheckboxes() {
 		ClientConfig config = ArcticClient.config();
@@ -403,6 +433,7 @@ public final class LegacyHooks {
 	}
 
 	private static void badgeQuad(float x, float y, float side) {
+		//#if MC >= 1.8
 		Tessellator tessellator = Tessellator.getInstance();
 		BufferBuilder buffer = tessellator.getBuffer();
 		buffer.begin(GL11.GL_QUADS, VertexFormats.POSITION_TEXTURE);
@@ -411,6 +442,15 @@ public final class LegacyHooks {
 		buffer.vertex(x + side, y, 0).texture(1, 0).next();
 		buffer.vertex(x, y, 0).texture(0, 0).next();
 		tessellator.draw();
+		//#else
+		Tessellator tessellator = Tessellator.INSTANCE;
+		tessellator.begin(GL11.GL_QUADS);
+		tessellator.vertex(x, y + side, 0, 0, 1);
+		tessellator.vertex(x + side, y + side, 0, 1, 1);
+		tessellator.vertex(x + side, y, 0, 1, 0);
+		tessellator.vertex(x, y, 0, 0, 0);
+		tessellator.end();
+		//#endif
 	}
 
 	/** RGBA chat glyph, using the same one-texture path as the badge. */
@@ -605,4 +645,19 @@ public final class LegacyHooks {
 		// Only once uploaded: before that Minecraft looks for it in the resource packs and fails the draw.
 		return ArcticClient.looks().texture(hash) ? LegacyTextures.resolve("look:" + ArcticClient.looks().frame(hash)) : null;
 	}
+
+	//#if MC < 1.8
+	/**
+	 * A skin for 1.7.10's player model, which maps a 64x32 texture: a 64x64 skin is drawn from its top half (its
+	 * 1.8 overlay layers and separate left limbs have no place there).
+	 */
+	public static Identifier readySkin(String hash) {
+		Identifier full = ready(hash);
+		if (full == null) {
+			return null;
+		}
+		Identifier top = LegacyTextures.resolve("look:" + ArcticClient.looks().frame(hash) + "/top");
+		return top != null ? top : full;
+	}
+	//#endif
 }

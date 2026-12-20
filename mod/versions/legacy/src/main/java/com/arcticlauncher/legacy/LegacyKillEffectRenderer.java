@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.feature.KillEffectPattern;
 import com.arcticlauncher.client.feature.KillEffectPattern.ParticleKind;
 import java.util.Random;
@@ -74,3 +74,4 @@ final class LegacyKillEffectRenderer {
 		return new double[] {r, g, b};
 	}
 }
+//#endif

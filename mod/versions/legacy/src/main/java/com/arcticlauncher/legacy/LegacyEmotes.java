@@ -14,7 +14,8 @@ public final class LegacyEmotes {
 		if (com.arcticlauncher.client.ArcticClient.config() == null || !com.arcticlauncher.client.ArcticClient.config().chatEmoji) return message;
 		StringBuilder text = new StringBuilder();
 		List<Style> styles = new ArrayList<Style>();
-		for (Text part : message) {
+		for (Object o : message) {
+			Text part = (Text) o;
 			String raw = part.asUnformattedString();
 			// Iteration includes siblings separately; raw content excludes them.
 			if (part instanceof LiteralText) raw = ((LiteralText) part).getRawString();
@@ -35,7 +36,7 @@ public final class LegacyEmotes {
 			if (emote == null) while (end < source.length() && styles.get(end) == styles.get(i) && EmoteAtlas.at(source, end) == null) end++;
 			String piece = emote == null ? source.substring(i, end) : String.valueOf(emote.glyph());
 			out.append(new LiteralText(formatting + piece).setStyle(style.deepCopy()));
-			formatting = net.minecraft.client.font.TextRenderer.getFormattingOnly(formatting + source.substring(i, end));
+			formatting = LegacyCompat.formattingOnly(formatting + source.substring(i, end));
 			previousStyle = style;
 			i = end;
 		}

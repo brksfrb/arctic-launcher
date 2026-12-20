@@ -1,6 +1,6 @@
 // i18n-ignore-file: shader code and GPU names, nothing people read.
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.MotionBlurView;
 import com.arcticlauncher.client.config.ClientConfig;
@@ -215,3 +215,4 @@ public final class LegacyMotionBlur {
 		GlStateManager.popMatrix();
 	}
 }
+//#endif

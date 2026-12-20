@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.feature.ParticleFilter;
 import net.minecraft.client.particle.Particle;
@@ -53,3 +53,4 @@ abstract class ParticleManagerMixin {
 		}
 	}
 }
+//#endif

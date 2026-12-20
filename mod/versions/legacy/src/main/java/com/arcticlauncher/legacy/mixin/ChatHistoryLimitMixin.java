@@ -19,7 +19,8 @@ abstract class ChatHistoryLimitMixin {
 				? limit : ((PersistentChat.Hud) this).arctic$historyLimit(limit);
 	}
 
-	/** Keep a larger up-arrow history while chat is saved to disk. */
+	//#if MC >= 1.8
+	/** Keep a larger up-arrow history while chat is saved to disk (1.7.10 keeps every sent line anyway). */
 	@ModifyExpressionValue(method = "addToMessageHistory", at = @At(value = "CONSTANT", args = "intValue=100"), require = 0)
 	private int arctic$sentLimit(int limit) {
 		ClientConfig c = ArcticClient.config();
@@ -27,4 +28,5 @@ abstract class ChatHistoryLimitMixin {
 				&& !FabricLoader.getInstance().isModLoaded("morechathistory")
 				? PersistentChat.MAX_HUD_LINES : limit;
 	}
+	//#endif
 }

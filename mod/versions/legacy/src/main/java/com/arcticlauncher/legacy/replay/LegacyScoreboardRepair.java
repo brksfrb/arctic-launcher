@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-
+//#if MC >= 1.8
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.network.Packet;
@@ -123,3 +123,4 @@ final class LegacyScoreboardRepair {
 		}
 	}
 }
+//#endif

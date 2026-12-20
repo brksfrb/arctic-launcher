@@ -3,7 +3,7 @@ plugins {
 	id 'legacy-looming' version "${loom_version}"
 }
 
-// One source tree for Legacy Fabric's Minecraft versions (1.8.9, 1.12.2…):
+// One source tree for Legacy Fabric's Minecraft versions (1.7.10, 1.8.9, 1.12.2…):
 // pick one with -Pminecraft_version=1.12.2; code that differs between
 // versions sits in //#if MC >= 1.12 … //#else … //#endif blocks, like the
 // modern adapter (versions/fabric).
@@ -102,6 +102,17 @@ def preprocessSource = { String text, String name ->
  * name then]: sources use 1.8.9's names.
  */
 def renames = [
+		// 1.7.10 has no GlStateManager: src/mc17's stand-in makes the same calls straight to OpenGL.
+		['MC < 1.8', 'com\\.mojang\\.blaze3d\\.platform\\.GlStateManager', 'com.arcticlauncher.legacy.mc17.GlStateManager'],
+		// Legacy Fabric's 1.7.10 yarn leaves MinecraftClient.player unnamed.
+		['MC < 1.8', '(?<!entity\\.)(?<=\\.)player', 'field_3805'],
+		// 1.7.10's getBoundingBox() is the collision box most entities leave null; the real box is the field.
+		['MC < 1.8', 'getBoundingBox\\(\\)', 'boundingBox'],
+		// The game thread's task queue (addScheduledTask) and the player's chat send, both unnamed in 1.7.10's yarn.
+		['MC < 1.8', '(?<=getInstance\\(\\)\\.|mc\\(\\)\\.|mc\\.)submit', 'method_6635'],
+		['MC < 1.8', 'sendChatMessage', 'method_1262'],
+		// The camera's entity (renderViewEntity).
+		['MC < 1.8', 'getCameraEntity\\(\\)', 'field_6279'],
 ]
 
 def applyRenames = { String text ->
@@ -119,6 +130,7 @@ def preprocessedJava = layout.buildDirectory.dir(forge ? "preprocessed-forge/${m
 
 tasks.register('preprocessJava') {
 	inputs.dir 'src/main/java'
+	inputs.dir 'src/mc17/java'
 	inputs.property 'minecraft_version', mc
 	outputs.dir preprocessedJava
 	// Cheap, and the rules above live in this script: always regenerate.
@@ -128,6 +140,8 @@ tasks.register('preprocessJava') {
 		project.delete(outDir)
 		// Proof harnesses are opt-in; mod/build.py always forces this off for releases.
 		def roots = ['src/main/java']
+		// 1.7.10's stand-ins for the 1.8 classes the shared sources use.
+		if (!atLeast('1.8')) roots += ['src/mc17/java']
 		if (project.findProperty('chatcopyDev') == 'true') roots += ['src/dev/java', '../../core/src/dev/java']
 		roots.each { source ->
 			def root = file(source)
@@ -154,6 +168,27 @@ tasks.register('preprocessJava') {
 	}
 }
 
+// The unit tests go through the same //#if blocks and renames (a test of a 1.8+ feature is off on 1.7.10).
+def preprocessedTestJava = layout.buildDirectory.dir(forge ? "preprocessed-forge/${mc}/test" : "preprocessed/${mc}/test")
+
+tasks.register('preprocessTestJava') {
+	inputs.dir 'src/test/java'
+	inputs.property 'minecraft_version', mc
+	outputs.dir preprocessedTestJava
+	outputs.upToDateWhen { false }
+	doLast {
+		def outDir = preprocessedTestJava.get().asFile
+		project.delete(outDir)
+		def root = file('src/test/java')
+		root.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+			def rel = root.toPath().relativize(f.toPath()).toString()
+			def target = new File(outDir, rel)
+			target.parentFile.mkdirs()
+			target.text = applyRenames(preprocessSource(f.getText('UTF-8'), rel))
+		}
+	}
+}
+
 base {
 	archivesName = forge ? "arctic-forge-${mc}" : "arctic-mod-${mc}"
 }
@@ -164,6 +199,13 @@ sourceSets {
 		java.srcDirs = [preprocessedJava, '../../core/src/main/java']
 		resources.srcDir '../../core/src/main/resources'
 	}
+	test {
+		java.srcDirs = [preprocessedTestJava]
+	}
+}
+
+tasks.named('compileTestJava') {
+	dependsOn 'preprocessTestJava'
 }
 
 tasks.named('compileJava') {
@@ -172,8 +214,14 @@ tasks.named('compileJava') {
 
 dependencies {
 	minecraft "com.mojang:minecraft:${mc}"
-	mappings(legacy.yarn(mc, project.yarn_build))
+	// A version whose newest yarn build differs from the rest names its own (yarn_build_1.7.10 in gradle.properties).
+	mappings(legacy.yarn(mc, project.findProperty("yarn_build_${mc}") ?: project.yarn_build))
 	modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	if (!atLeast('1.8')) {
+		// 1.8 brought JNA with the game; on 1.7.10 the core's Windows Caps Lock hook (JnaWindowsCapsLock) compiles
+		// against 1.8.9's JNA and, with none at run time, WindowsCapsLock catches the LinkageError and does without.
+		compileOnly 'net.java.dev.jna:jna:3.4.0'
+	}
 	testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
 	testImplementation 'org.ow2.asm:asm:9.9'
 	testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
@@ -217,6 +265,24 @@ processResources {
 	from('../fabric/src/main/resources/resourcepacks/smooth_font') {
 		include 'assets/arctic/font/inter.ttf', 'OFL.txt'
 		into 'smooth_font'
+	}
+	// A mixin whose whole source sits in an //#if this version leaves out (1.7.10 has no baked models, chunk
+	// builder, replay codec...) is not in the jar: take it out of the mixin config too, or Mixin would stop the
+	// game looking for it. The config is only rewritten when something was taken out.
+	dependsOn 'preprocessJava'
+	inputs.dir preprocessedJava
+	doLast {
+		def config = new File(destinationDir, 'arctic-legacy.mixins.json')
+		def mixinDir = new File(preprocessedJava.get().asFile, 'com/arcticlauncher/legacy/mixin')
+		def json = new groovy.json.JsonSlurper().parse(config)
+		def kept = json.client.findAll { name ->
+			def source = new File(mixinDir, name + '.java')
+			!source.exists() || source.getText('UTF-8').contains('@Mixin')
+		}
+		if (kept.size() != json.client.size()) {
+			json.client = kept
+			config.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(json)) + '\n', 'UTF-8')
+		}
 	}
 }
 

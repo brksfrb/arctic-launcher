@@ -1,4 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.LegacyGlassCtm;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.ChunkCache;
@@ -17,3 +18,4 @@ abstract class GlassLegacyChunkCacheMixin implements LegacyGlassCtm.Chunks {
 		return chunk == null || chunk.isEmpty();
 	}
 }
+//#endif

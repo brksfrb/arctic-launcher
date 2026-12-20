@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.together.HostedBanCommands;
 import com.arcticlauncher.client.together.WorldBanStore;
 import com.mojang.authlib.GameProfile;
@@ -37,3 +37,4 @@ abstract class HostedBanLoginMixin implements WorldBanStore.Holder {
 		}
 	}
 }
+//#endif

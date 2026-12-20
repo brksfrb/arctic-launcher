@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.replay.Replays;
 import java.util.HashSet;
 import java.util.Set;
@@ -34,3 +34,4 @@ abstract class ReplayEntityRendererMixin {
 		}
 	}
 }
+//#endif

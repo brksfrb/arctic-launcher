@@ -1,4 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
+//#if MC >= 1.8
 import com.arcticlauncher.client.ctm.GlassTiles;
 import com.arcticlauncher.client.ctm.GlassPacks;
 import com.arcticlauncher.legacy.LegacyGlassCtm;
@@ -48,3 +49,4 @@ abstract class GlassLegacyAtlasMixin {
 	@Inject(method = "method_7005", at = @At("RETURN"))
 	private void arctic$bind(CallbackInfo ci) { if (LegacyGlassCtm.available()) LegacyGlassCtm.bind(sprites); }
 }
+//#endif

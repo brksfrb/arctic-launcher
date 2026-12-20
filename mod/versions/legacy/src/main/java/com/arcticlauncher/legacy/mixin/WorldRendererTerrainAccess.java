@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import net.minecraft.client.render.WorldRenderer;
 import net.minecraft.client.render.chunk.ChunkBuilder;
 import org.spongepowered.asm.mixin.Mixin;
@@ -14,3 +14,4 @@ public interface WorldRendererTerrainAccess {
 	@Accessor("chunkBuilder")
 	ChunkBuilder arctic$chunkBuilder();
 }
+//#endif

@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import net.minecraft.client.render.entity.LivingEntityRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -49,3 +49,4 @@ abstract class LivingEntityRendererMixin {
 	}
 	//#endif
 }
+//#endif

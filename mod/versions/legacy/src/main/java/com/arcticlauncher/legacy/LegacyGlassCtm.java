@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.ctm.GlassTiles;
 import java.util.AbstractList;
@@ -308,3 +308,4 @@ public final class LegacyGlassCtm {
 		//#endif
 	}
 }
+//#endif

@@ -23,7 +23,9 @@ import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.client.gui.screen.multiplayer.MultiplayerScreen;
 import net.minecraft.client.gui.screen.options.LanguageOptionsScreen;
 import net.minecraft.client.gui.screen.world.SelectWorldScreen;
+//#if MC >= 1.8
 import net.minecraft.client.network.PlayerListEntry;
+//#endif
 import net.minecraft.client.network.ServerInfo;
 import net.minecraft.client.option.GameOptions;
 import net.minecraft.client.option.KeyBinding;
@@ -93,7 +95,7 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public int fps() {
-		return MinecraftClient.getCurrentFps();
+		return LegacyCompat.fps();
 	}
 
 	@Override
@@ -102,8 +104,13 @@ public final class LegacyPlatform implements Platform {
 		if (mc.getNetworkHandler() == null || mc.player == null || mc.isInSingleplayer()) {
 			return -1;
 		}
+		//#if MC >= 1.8
 		PlayerListEntry entry = mc.getNetworkHandler().getPlayerListEntry(mc.player.getUuid());
 		return com.arcticlauncher.client.net.MeasuredPing.value(server(), entry == null ? -1 : entry.getLatency());
+		//#else
+		return com.arcticlauncher.client.net.MeasuredPing.value(server(),
+				com.arcticlauncher.legacy.mc17.TabList17.latency(mc.player.getGameProfile().getName()));
+		//#endif
 	}
 
 	@Override
@@ -114,14 +121,22 @@ public final class LegacyPlatform implements Platform {
 		}
 		// Our own entry: the measured round trip, as the ping widget shows.
 		if (mc.player != null && player.equals(mc.player.getUuid())) return ping();
+		//#if MC >= 1.8
 		PlayerListEntry entry = mc.getNetworkHandler().getPlayerListEntry(player);
 		return entry == null ? -1 : entry.getLatency();
+		//#else
+		// 1.7.10's tab list is by name: a player in view gives the name.
+		PlayerEntity seen = mc.world == null ? null : mc.world.getPlayerByUuid(player);
+		return seen == null ? -1 : com.arcticlauncher.legacy.mc17.TabList17.latency(seen.getGameProfile().getName());
+		//#endif
 	}
 
+	//#if MC >= 1.8
 	@Override
 	public boolean beginReplayInWorld() {
 		return com.arcticlauncher.legacy.replay.LegacyReplayRecording.beginInWorld();
 	}
+	//#endif
 
 	@Override
 	public boolean inWorld() {
@@ -321,8 +336,11 @@ public final class LegacyPlatform implements Platform {
 		}
 		//#if MC >= 1.9
 		return mc.world.getBiome(mc.player.getBlockPos()).getName();
-		//#else
+		//#elif MC >= 1.8
 		return mc.world.getBiome(mc.player.getBlockPos()).name;
+		//#else
+		int[] at = LegacyCompat.blockPos(mc.player);
+		return mc.world.getBiome(at[0], at[2]).name;
 		//#endif
 	}
 
@@ -513,12 +531,17 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean hitColorWorks() {
+		//#if MC >= 1.8
 		return true;
+		//#else
+		return false;
+		//#endif
 	}
 
 	@Override
 	public boolean oldAnimationsWork() {
-		//#if MC < 1.9
+		// 1.7.10 animates the 1.7 way itself.
+		//#if MC >= 1.8 && MC < 1.9
 		return true;
 		//#else
 		return false;
@@ -527,12 +550,20 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean motionBlurWorks() {
+		//#if MC >= 1.8
 		return true;
+		//#else
+		return false;
+		//#endif
 	}
 
 	@Override
 	public boolean minimapWorks() {
+		//#if MC >= 1.8
 		return true;
+		//#else
+		return false;
+		//#endif
 	}
 
 	@Override
@@ -540,6 +571,7 @@ public final class LegacyPlatform implements Platform {
 		return true;
 	}
 
+	//#if MC >= 1.8
 	@Override
 	public boolean mapColumns(int x0, int z0, int w, int h, int[] out) {
 		return LegacyMinimap.columns(x0, z0, w, h, out);
@@ -549,6 +581,7 @@ public final class LegacyPlatform implements Platform {
 	public String minimapPixels(int[] argb, int size) {
 		return LegacyMinimap.upload(argb, size) ? "dyn:" + LegacyMinimap.KEY : null;
 	}
+	//#endif
 
 	@Override
 	public String pixels(String name, int[] argb, int w, int h) {
@@ -595,7 +628,11 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean fogWorks() {
+		//#if MC >= 1.8
 		return true;
+		//#else
+		return false;
+		//#endif
 	}
 
 	@Override
@@ -642,19 +679,23 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean chunkBordersWorks() {
-		return true;
-	}
-
-	@Override
-	public boolean lightOverlayWorks() {
-		//#if MC < 1.9
+		//#if MC >= 1.8
 		return true;
 		//#else
 		return false;
 		//#endif
 	}
 
-	//#if MC < 1.9
+	@Override
+	public boolean lightOverlayWorks() {
+		//#if MC >= 1.8 && MC < 1.9
+		return true;
+		//#else
+		return false;
+		//#endif
+	}
+
+	//#if MC >= 1.8 && MC < 1.9
 	@Override
 	public com.arcticlauncher.client.feature.LightOverlay.Probe lightProbe() {
 		return LegacyLightOverlay.probe();
@@ -663,7 +704,11 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean itemPhysicsWorks() {
+		//#if MC >= 1.8
 		return true;
+		//#else
+		return false;
+		//#endif
 	}
 
 	@Override
@@ -731,11 +776,13 @@ public final class LegacyPlatform implements Platform {
 		}
 		ArcticClient.config().legacyVboOn = true;
 		ArcticClient.saveConfig();
+		//#if MC >= 1.8
 		if (!options.vbo) {
 			options.vbo = true;
 			options.save();
 			ArcticLegacy.LOG.info("vertex buffers switched on (Video Settings: Use VBOs)");
 		}
+		//#endif
 	}
 
 	// ---- Player and world ----------------------------------------------------------
@@ -962,14 +1009,18 @@ public final class LegacyPlatform implements Platform {
 	@Override
 	public Object sampleItem(String id) {
 		String path = id.contains(":") ? id.substring(id.indexOf(':') + 1) : id;
-		net.minecraft.item.Item item = net.minecraft.item.Item.REGISTRY.get(new Identifier(path));
+		net.minecraft.item.Item item = LegacyCompat.item(path);
 		return item == null ? null : new ItemStack(item);
 	}
 
 	@Override
 	public Object effectSprite(String id) {
 		String path = id.contains(":") ? id.substring(id.indexOf(':') + 1) : id;
+		//#if MC >= 1.8
 		StatusEffect effect = StatusEffect.get(path);
+		//#else
+		StatusEffect effect = com.arcticlauncher.legacy.mc17.Effects17.byName(path);
+		//#endif
 		return effect != null && effect.hasIcon() ? Integer.valueOf(effect.getIconLevel()) : null;
 	}
 
@@ -1008,7 +1059,11 @@ public final class LegacyPlatform implements Platform {
 
 	private static Entity aimedEntity() {
 		BlockHitResult hit = mc().result;
+		//#if MC >= 1.8
 		return hit != null && hit.type == BlockHitResult.Type.ENTITY ? hit.entity : null;
+		//#else
+		return hit != null && hit.hitResult == net.minecraft.util.hit.HitResultType.ENTITY ? hit.entity : null;
+		//#endif
 	}
 
 	@Override
@@ -1017,12 +1072,21 @@ public final class LegacyPlatform implements Platform {
 		if (hit == null || mc().world == null) {
 			return null;
 		}
+		//#if MC >= 1.8
 		if (hit.type == BlockHitResult.Type.ENTITY && hit.entity != null) {
 			return hit.entity.getName().asUnformattedString();
 		}
 		if (hit.type == BlockHitResult.Type.BLOCK) {
 			return mc().world.getBlockState(hit.getBlockPos()).getBlock().getTranslatedName();
 		}
+		//#else
+		if (hit.hitResult == net.minecraft.util.hit.HitResultType.ENTITY && hit.entity != null) {
+			return hit.entity.getName().asUnformattedString();
+		}
+		if (hit.hitResult == net.minecraft.util.hit.HitResultType.BLOCK) {
+			return mc().world.getBlock(hit.x, hit.y, hit.z).getTranslatedName();
+		}
+		//#endif
 		return null;
 	}
 
@@ -1077,7 +1141,8 @@ public final class LegacyPlatform implements Platform {
 			return out;
 		}
 		UUID self = worldPlayerId();
-		for (PlayerEntity p : mc.world.playerEntities) {
+		for (Object o : mc.world.playerEntities) {
+			PlayerEntity p = (PlayerEntity) o;
 			if (!p.getUuid().equals(self)) {
 				out.add(new Object[] {p.getUuid(), p.getGameProfile().getName(), p.x, p.y, p.z, (double) p.yaw});
 			}
@@ -1091,8 +1156,13 @@ public final class LegacyPlatform implements Platform {
 		if (mc.world == null || mc.player == null) {
 			return null;
 		}
+		//#if MC >= 1.8
 		BlockPos pos = mc.player.getBlockPos();
 		return new int[] {mc.world.getLightAtPos(LightType.BLOCK, pos), mc.world.getLightAtPos(LightType.SKY, pos)};
+		//#else
+		int[] at = LegacyCompat.blockPos(mc.player);
+		return new int[] {mc.world.method_3667(LightType.BLOCK, at[0], at[1], at[2]), mc.world.method_3667(LightType.SKY, at[0], at[1], at[2])};
+		//#endif
 	}
 
 	@Override
@@ -1106,7 +1176,7 @@ public final class LegacyPlatform implements Platform {
 			if (!present(stack)) {
 				continue;
 			}
-			Identifier id = (Identifier) net.minecraft.item.Item.REGISTRY.getIdentifier(stack.getItem());
+			Identifier id = LegacyCompat.itemId(stack.getItem());
 			if (id == null || !id.getPath().endsWith("arrow")) {
 				continue;
 			}
@@ -1131,7 +1201,7 @@ public final class LegacyPlatform implements Platform {
 		int n = 0;
 		for (ItemStack stack : mainSlots(p)) {
 			if (present(stack)) {
-				Identifier id = (Identifier) net.minecraft.item.Item.REGISTRY.getIdentifier(stack.getItem());
+				Identifier id = LegacyCompat.itemId(stack.getItem());
 				if (id != null && id.getPath().contains(idPart)) {
 					n += count(stack);
 				}
@@ -1177,7 +1247,7 @@ public final class LegacyPlatform implements Platform {
 
 	private static void addDurability(List<Object[]> rows, ItemStack stack, String slot) {
 		if (present(stack) && stack.isDamageable()) {
-			Identifier id = (Identifier) net.minecraft.item.Item.REGISTRY.getIdentifier(stack.getItem());
+			Identifier id = LegacyCompat.itemId(stack.getItem());
 			rows.add(new Object[] {stack.getCustomName(), stack.getMaxDamage() - stack.getDamage(), stack.getMaxDamage(), slot,
 					id == null ? null : id.getPath()});
 		}
@@ -1185,7 +1255,7 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean hasItem(String path) {
-		return net.minecraft.item.Item.REGISTRY.get(new Identifier(path)) != null;
+		return LegacyCompat.item(path) != null;
 	}
 
 	@Override
@@ -1193,7 +1263,7 @@ public final class LegacyPlatform implements Platform {
 		List<String> out = new ArrayList<String>();
 		for (Object entry : net.minecraft.item.Item.REGISTRY) {
 			net.minecraft.item.Item item = (net.minecraft.item.Item) entry;
-			Identifier id = (Identifier) net.minecraft.item.Item.REGISTRY.getIdentifier(item);
+			Identifier id = LegacyCompat.itemId(item);
 			if (id != null && "minecraft".equals(id.getNamespace()) && new ItemStack(item).isDamageable()) {
 				out.add(id.getPath());
 			}
@@ -1208,6 +1278,7 @@ public final class LegacyPlatform implements Platform {
 		return p != null && p.getHealth() <= 0;
 	}
 
+	//#if MC >= 1.8
 	@Override
 	public String resourcePack() {
 		List<ResourcePackLoader.Entry> selected = mc().getResourcePackLoader().getSelectedResourcePacks();
@@ -1319,6 +1390,32 @@ public final class LegacyPlatform implements Platform {
 		options.incompatibleResourcePacks = incompatible;
 		return selected;
 	}
+	//#else
+	@Override
+	public String resourcePack() {
+		return com.arcticlauncher.legacy.mc17.Packs17.top();
+	}
+
+	@Override
+	public File resourcePackDir() {
+		return mc().getResourcePackLoader().getResourcePackDir();
+	}
+
+	@Override
+	public void enableResourcePack(String fileName) {
+		com.arcticlauncher.legacy.mc17.Packs17.enable(fileName);
+	}
+
+	@Override
+	public List<com.arcticlauncher.client.packs.PackInfo> resourcePacks() {
+		return com.arcticlauncher.legacy.mc17.Packs17.list();
+	}
+
+	@Override
+	public void setResourcePacks(List<String> enabledTopFirst) {
+		com.arcticlauncher.legacy.mc17.Packs17.set(enabledTopFirst);
+	}
+	//#endif
 
 	@Override
 	public String worldKey() {
@@ -1355,11 +1452,20 @@ public final class LegacyPlatform implements Platform {
 			return java.util.Collections.emptyList();
 		}
 		List<UUID> ids = new ArrayList<UUID>();
+		//#if MC >= 1.8
 		for (PlayerListEntry entry : mc().getNetworkHandler().getPlayerList()) {
 			if (entry.getProfile() != null && entry.getProfile().getId() != null) {
 				ids.add(entry.getProfile().getId());
 			}
 		}
+		//#else
+		// 1.7.10's tab list has names only: the players the world has loaded give their ids.
+		if (mc().world != null) {
+			for (Object o : mc().world.playerEntities) {
+				ids.add(((PlayerEntity) o).getUuid());
+			}
+		}
+		//#endif
 		return ids;
 	}
 
@@ -1369,11 +1475,20 @@ public final class LegacyPlatform implements Platform {
 		if (mc().getNetworkHandler() == null) {
 			return;
 		}
+		//#if MC >= 1.8
 		for (PlayerListEntry entry : mc().getNetworkHandler().getPlayerList()) {
 			if (entry.getProfile() != null && entry.getProfile().getId() != null) {
 				known.put(entry.getProfile().getId(), entry.getProfile().getName());
 			}
 		}
+		//#else
+		if (mc().world != null) {
+			for (Object o : mc().world.playerEntities) {
+				PlayerEntity p = (PlayerEntity) o;
+				known.put(p.getUuid(), p.getGameProfile().getName());
+			}
+		}
+		//#endif
 		UUID self = worldPlayerId();
 		if (self != null) {
 			known.put(self, playerName());
@@ -1382,7 +1497,11 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public int playerCount() {
+		//#if MC >= 1.8
 		return mc().getNetworkHandler() == null ? -1 : mc().getNetworkHandler().getPlayerList().size();
+		//#else
+		return mc().getNetworkHandler() == null ? -1 : com.arcticlauncher.legacy.mc17.TabList17.names().size();
+		//#endif
 	}
 
 	@Override
@@ -1471,7 +1590,7 @@ public final class LegacyPlatform implements Platform {
 		if (!present(stack)) {
 			return null;
 		}
-		Identifier id = (Identifier) net.minecraft.item.Item.REGISTRY.getIdentifier(stack.getItem());
+		Identifier id = LegacyCompat.itemId(stack.getItem());
 		return id == null ? null : id.getPath();
 	}
 
@@ -1508,6 +1627,8 @@ public final class LegacyPlatform implements Platform {
 			tntNamed.clear();
 			return;
 		}
+		// 1.7.10 only gives name tags to mobs: lit TNT has none to carry the seconds.
+		//#if MC >= 1.8
 		if (!on && tntNamed.isEmpty()) {
 			return;
 		}
@@ -1533,6 +1654,7 @@ public final class LegacyPlatform implements Platform {
 		if (!on) {
 			tntNamed.clear();
 		}
+		//#endif
 	}
 
 	@Override
@@ -1551,7 +1673,7 @@ public final class LegacyPlatform implements Platform {
 		if (!present(stack) || !stack.hasNbt()) {
 			return null;
 		}
-		Identifier id = (Identifier) net.minecraft.item.Item.REGISTRY.getIdentifier(stack.getItem());
+		Identifier id = LegacyCompat.itemId(stack.getItem());
 		if (id == null) {
 			return null;
 		}
@@ -1581,7 +1703,7 @@ public final class LegacyPlatform implements Platform {
 		if (!present(stack)) {
 			return 0;
 		}
-		Identifier id = (Identifier) net.minecraft.item.Item.REGISTRY.getIdentifier(stack.getItem());
+		Identifier id = LegacyCompat.itemId(stack.getItem());
 		return id == null ? 0 : com.arcticlauncher.client.feature.ContainerPeek.tintFor(id.getPath());
 	}
 	//#endif
@@ -1648,10 +1770,12 @@ public final class LegacyPlatform implements Platform {
 		return new double[] {lastAttackX, lastAttackY, lastAttackZ, lastAttackHeight};
 	}
 
+	//#if MC >= 1.8
 	@Override
 	public void spawnKillEffect(int kind, int argb, int intensityPercent, double x, double y, double z, double height) {
 		LegacyKillEffectRenderer.spawn(kind, argb, intensityPercent, x, y, z, height);
 	}
+	//#endif
 
 	@Override
 	public float killAudioScale() {
@@ -1785,7 +1909,7 @@ public final class LegacyPlatform implements Platform {
 			leave(mc);
 			WorldCleanup.deleteWorlds(new File(mc.runDirectory, "saves"), DUEL_PREFIX);
 			String name = DUEL_PREFIX + com.arcticlauncher.client.LocalClock.formatter("MM-dd HH.mm").format(new java.util.Date());
-			//#if MC >= 1.10
+			//#if MC >= 1.10 || MC < 1.8
 			net.minecraft.world.level.LevelInfo info = new net.minecraft.world.level.LevelInfo(System.currentTimeMillis(),
 					net.minecraft.world.GameMode.SURVIVAL, false, false, net.minecraft.world.level.LevelGeneratorType.FLAT)
 			//#else
@@ -1827,7 +1951,7 @@ public final class LegacyPlatform implements Platform {
 		if (server.isPublished()) {
 			return true;
 		}
-		//#if MC >= 1.10
+		//#if MC >= 1.10 || MC < 1.8
 		return server.openToLAN(net.minecraft.world.GameMode.SURVIVAL, cheats) != null;
 		//#else
 		return server.getPort(net.minecraft.world.level.LevelInfo.GameMode.SURVIVAL, cheats) != null;
@@ -1885,7 +2009,12 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public int protocol() {
+		//#if MC >= 1.8
 		return com.arcticlauncher.legacy.replay.LegacyReplayCodec.protocolVersion();
+		//#else
+		// 1.7.6 - 1.7.10's protocol.
+		return 5;
+		//#endif
 	}
 
 	@Override
@@ -1897,7 +2026,12 @@ public final class LegacyPlatform implements Platform {
 			ServerInfo server = new ServerInfo(name, address, false);
 			// The choice made for this server's resource packs (asked again when none was).
 			if (acceptPacks != null) {
+				//#if MC >= 1.8
 				server.setResourcePackState(acceptPacks ? ServerInfo.ResourcePackState.ENABLED : ServerInfo.ResourcePackState.DISABLED);
+				//#else
+				server.method_6846(acceptPacks ? net.minecraft.client.gui.screen.multiplayer.ServerResourcePackMode.ENABLED
+						: net.minecraft.client.gui.screen.multiplayer.ServerResourcePackMode.DISABLED);
+				//#endif
 			}
 			mc.setScreen(new ConnectScreen(new MultiplayerScreen(new TitleScreen()), mc, server));
 		});
@@ -1946,7 +2080,11 @@ public final class LegacyPlatform implements Platform {
 		String undashed = uuid.toString().replace("-", "");
 		((com.arcticlauncher.legacy.mixin.MinecraftClientAccountAccess) mc).arctic$setSession(
 				new net.minecraft.client.util.Session(name, undashed, accessToken, microsoft ? "mojang" : "legacy"));
+		//#if MC >= 1.8
 		mc.getSessionProperties().clear();
+		//#else
+		mc.method_6626().clear();
+		//#endif
 		ArcticLegacy.LOG.info("Now playing as {}", name);
 		return null;
 	}
@@ -1977,7 +2115,16 @@ public final class LegacyPlatform implements Platform {
 		}
 		int frames = cape ? Looks.capeFrames(pixels.width, pixels.height) : 1;
 		if (frames < 2) {
+			//#if MC < 1.8
+			// 1.7.10's player model maps a 64x32 skin: a 64x64 one is also kept as its top half (see LegacyHooks.readySkin).
+			LegacyTextures.Pixels top = !cape && pixels.width == pixels.height ? pixels.rows(0, pixels.height / 2) : null;
+			//#endif
 			com.arcticlauncher.client.gfx.RenderWork.post(() -> {
+				//#if MC < 1.8
+				if (top != null) {
+					LegacyTextures.register(LegacyTextures.look(hash + "/top"), top);
+				}
+				//#endif
 				if (LegacyTextures.register(LegacyTextures.look(hash), pixels)) {
 					ArcticClient.looks().textureReady(hash, 1);
 				}

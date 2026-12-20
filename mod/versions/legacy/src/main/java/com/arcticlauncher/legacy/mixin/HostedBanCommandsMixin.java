@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.LegacyBanCommands;
 import net.minecraft.server.command.CommandManager;
 import net.minecraft.server.integrated.IntegratedServer;
@@ -15,3 +15,4 @@ abstract class HostedBanCommandsMixin {
 		LegacyBanCommands.register(cir.getReturnValue(), (IntegratedServer) (Object) this);
 	}
 }
+//#endif

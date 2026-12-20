@@ -1,6 +1,6 @@
 //#if MC < 1.9
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.entity.player.ClientPlayerEntity;
 import net.minecraft.text.Text;
@@ -20,4 +20,5 @@ abstract class SignUpdateMixin {
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/entity/player/ClientPlayerEntity;sendMessage(Lnet/minecraft/text/Text;)V"))
 	private void arctic$quietMissingSign(ClientPlayerEntity player, Text message) {}
 }
+//#endif
 //#endif

@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -394,3 +394,4 @@ public final class LegacyCosmeticLayer implements FeatureRenderer<AbstractClient
 		}
 	}
 }
+//#endif

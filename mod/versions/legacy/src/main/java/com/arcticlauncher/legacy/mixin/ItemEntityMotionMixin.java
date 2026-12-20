@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.ItemPhysicsMotion;
 import net.minecraft.entity.ItemEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -50,3 +50,4 @@ abstract class ItemEntityMotionMixin implements ItemPhysicsMotion {
 		arctic$airAt = at;
 	}
 }
+//#endif

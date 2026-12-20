@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.material.MaterialColor;
@@ -106,3 +106,4 @@ final class LegacyMinimap {
 		//#endif
 	}
 }
+//#endif

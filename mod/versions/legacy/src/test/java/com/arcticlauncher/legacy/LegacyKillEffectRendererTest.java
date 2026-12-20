@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -28,3 +28,4 @@ class LegacyKillEffectRendererTest {
 		assertEquals(1.0, zeroRed[2], 1e-4);
 	}
 }
+//#endif

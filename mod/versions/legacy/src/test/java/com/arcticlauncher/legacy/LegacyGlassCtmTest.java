@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.util.IdentityHashMap;
@@ -114,3 +114,4 @@ class LegacyGlassCtmTest {
 		Class<?> define(byte[] bytes) { return defineClass(null, bytes, 0, bytes.length); }
 	}
 }
+//#endif

@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.replay.SoundCapture;
 import java.util.Map;
 import net.minecraft.client.option.GameOptions;
@@ -53,3 +53,4 @@ abstract class ReplaySoundMixin {
 		arctic$audio.end();
 	}
 }
+//#endif

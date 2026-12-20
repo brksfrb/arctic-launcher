@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.replay.ReplayClock;
 import com.arcticlauncher.client.replay.ReplayTicks;
 import net.minecraft.client.MinecraftClient;
@@ -44,3 +44,4 @@ abstract class ClientTickTrackerMixin {
 		ci.cancel();
 	}
 }
+//#endif

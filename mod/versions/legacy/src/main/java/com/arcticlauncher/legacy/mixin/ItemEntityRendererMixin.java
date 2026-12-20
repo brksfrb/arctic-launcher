@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -167,3 +167,4 @@ abstract class ItemEntityRendererMixin {
 		return count > 48 ? 5 : count > 32 ? 4 : count > 16 ? 3 : count > 1 ? 2 : 1;
 	}
 }
+//#endif

@@ -1,6 +1,6 @@
 //#if MC < 1.9
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.LegacyHooks;
 import com.arcticlauncher.legacy.LegacyOldItems;
 import net.minecraft.client.render.entity.feature.HeldItemRenderer;
@@ -37,4 +37,5 @@ abstract class OldHeldLayerMixin {
 		return LegacyOldItems.heldInThirdPerson(entity, stack);
 	}
 }
+//#endif
 //#endif

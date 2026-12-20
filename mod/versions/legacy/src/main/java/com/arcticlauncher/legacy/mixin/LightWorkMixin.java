@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.config.ClientConfig;
 import net.minecraft.world.World;
@@ -29,3 +29,4 @@ abstract class LightWorkMixin {
 		}
 	}
 }
+//#endif

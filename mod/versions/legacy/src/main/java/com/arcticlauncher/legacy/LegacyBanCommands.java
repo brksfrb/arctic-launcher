@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.together.HostedBanCommands;
 import com.arcticlauncher.client.together.HostedBanCommands.Action;
 import com.arcticlauncher.client.together.WorldBanStore;
@@ -164,3 +164,4 @@ public final class LegacyBanCommands extends HostedBanCommands<ServerPlayerEntit
 		//#endif
 	}
 }
+//#endif

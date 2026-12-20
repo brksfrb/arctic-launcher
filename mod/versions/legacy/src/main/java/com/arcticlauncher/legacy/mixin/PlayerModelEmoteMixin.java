@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.looks.Animation;
 import com.arcticlauncher.client.looks.Cosmetics;
@@ -200,3 +200,4 @@ abstract class PlayerModelEmoteMixin {
 		}
 	}
 }
+//#endif

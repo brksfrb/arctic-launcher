@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-
+//#if MC >= 1.8
 //#if MC < 1.9
 import com.arcticlauncher.client.replay.Recorder;
 import com.mojang.authlib.GameProfile;
@@ -160,3 +160,4 @@ final class LegacyReplaySnapshot {
 	}
 	//#endif
 }
+//#endif

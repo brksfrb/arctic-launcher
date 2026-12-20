@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.replay.Recorder;
 import com.arcticlauncher.legacy.replay.LegacyReplayConnection;
 import com.arcticlauncher.legacy.replay.LegacyReplayPlayback;
@@ -81,3 +81,4 @@ abstract class ClientConnectionReplayMixin implements LegacyReplayConnection {
 		arctic$retired = true;
 	}
 }
+//#endif

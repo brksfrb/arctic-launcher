@@ -1,4 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.LegacyGlassCtm;
 import net.minecraft.world.BlockView;
 import net.minecraft.block.BlockState;
@@ -28,3 +29,4 @@ abstract class GlassLegacyRenderMixin {
 	//#endif
 	private void arctic$end(CallbackInfoReturnable<Boolean> ci) { LegacyGlassCtm.end(); }
 }
+//#endif

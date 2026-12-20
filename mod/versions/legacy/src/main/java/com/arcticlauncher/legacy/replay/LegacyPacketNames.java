@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-
+//#if MC >= 1.8
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.network.packet.s2c.login.LoginCompressionS2CPacket;
@@ -97,3 +97,4 @@ final class LegacyPacketNames {
 		return name == null ? "" : name;
 	}
 }
+//#endif

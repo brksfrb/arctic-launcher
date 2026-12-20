@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.LegacySmoothFont;
 import com.arcticlauncher.legacy.LegacyStampedLine;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -10,7 +10,6 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.hud.ChatHud;
 import net.minecraft.client.gui.hud.ChatHudLine;
-import net.minecraft.client.util.Texts;
 import net.minecraft.client.util.Window;
 import net.minecraft.text.LiteralText;
 import net.minecraft.text.Text;
@@ -98,7 +97,7 @@ abstract class ChatHitMixin {
 			return;
 		}
 		MinecraftClient mc = MinecraftClient.getInstance();
-		int scale = new Window(mc).getScaleFactor();
+		int scale = com.arcticlauncher.legacy.LegacyCompat.window(mc).getScaleFactor();
 		float chatScale = getChatScale();
 		int x = (int) Math.floor((mouseX / (float) scale - RENDER_X) / chatScale);
 		int y = (int) Math.floor((mouseY / (float) scale - RENDER_Y) / chatScale);
@@ -119,12 +118,13 @@ abstract class ChatHitMixin {
 		}
 		int pen = 0;
 		TextRenderer font = mc.textRenderer;
-		for (Text part : visibleMessages.get(index).getText()) {
+		for (Object o : visibleMessages.get(index).getText()) {
+			Text part = (Text) o;
 			if (!(part instanceof LiteralText)) {
 				continue;
 			}
 			pen += part instanceof LegacyStampedLine.Gap ? ((LegacyStampedLine.Gap) part).width
-					: font.getStringWidth(Texts.getRenderChatMessage(((LiteralText) part).getRawString(), false));
+					: font.getStringWidth(com.arcticlauncher.legacy.LegacyCompat.renderChatText(((LiteralText) part).getRawString(), false));
 			if (pen > x) {
 				cir.setReturnValue(part);
 				return;
@@ -133,3 +133,4 @@ abstract class ChatHitMixin {
 		cir.setReturnValue(null);
 	}
 }
+//#endif

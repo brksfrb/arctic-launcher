@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.LegacyCosmeticLayer;
 import net.minecraft.client.render.entity.EntityRenderDispatcher;
 import net.minecraft.client.render.entity.PlayerEntityRenderer;
@@ -19,3 +19,4 @@ abstract class PlayerEntityRendererMixin {
 		((LivingEntityFeatureAccess) this).arctic$addFeature(new LegacyCosmeticLayer((PlayerEntityRenderer) (Object) this));
 	}
 }
+//#endif

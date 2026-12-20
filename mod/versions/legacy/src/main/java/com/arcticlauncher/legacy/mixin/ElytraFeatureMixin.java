@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 //#if MC >= 1.9
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.looks.ElytraPose;
@@ -46,4 +46,5 @@ abstract class ElytraFeatureMixin {
 		}
 	}
 }
+//#endif
 //#endif

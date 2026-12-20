@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 //#if MC < 1.10
 import net.minecraft.client.render.GameRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,4 +19,5 @@ abstract class ChunkBordersLegacyMixin {
 		//#endif
 	}
 }
+//#endif
 //#endif

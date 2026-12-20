@@ -10,7 +10,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.util.Texts;
 import net.minecraft.text.LiteralText;
 import net.minecraft.client.gui.hud.ChatHud;
 import net.minecraft.text.Text;
@@ -141,6 +140,9 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 
 	@Unique private boolean arctic$emojiWasOn = true;
 
+	// 1.7.10 wraps chat lines inside addMessage itself (no Texts.wrapLines to hold): its timestamps go in front of
+	// the line without a slot of their own, and chat emoji keep their shortcodes.
+	//#if MC >= 1.8
 	@WrapOperation(method = "addMessage(Lnet/minecraft/text/Text;IIZ)V",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/Texts;wrapLines(Lnet/minecraft/text/Text;ILnet/minecraft/client/font/TextRenderer;ZZ)Ljava/util/List;"))
 	private List<Text> arctic$layout(Text message, int width, TextRenderer font, boolean trimSpace, boolean colors,
@@ -151,7 +153,7 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 		if (data == null || !data.stamp) {
 			return wrap.call(com.arcticlauncher.legacy.LegacyEmotes.layout(message), width, font, trimSpace, colors);
 		}
-		ChatStampWidth.Measure measure = text -> font.getStringWidth(Texts.getRenderChatMessage(text, colors));
+		ChatStampWidth.Measure measure = text -> font.getStringWidth(com.arcticlauncher.legacy.LegacyCompat.renderChatText(text, colors));
 		int stampWidth = (int) measure.width(((LiteralText) stamp).getRawString());
 		int slot = Math.max(stampWidth, ChatStampWidth.slot(ArcticClient.config(), font, measure));
 		if (slot >= width) {
@@ -162,13 +164,14 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 		for (int i = 1; i < parts.size(); i++) body.append(parts.get(i).copy());
 		List<Text> wrapped = wrap.call(com.arcticlauncher.legacy.LegacyEmotes.layout(body), width - slot, font, trimSpace, colors);
 		List<Text> lines = new ArrayList<Text>(wrapped.size());
-		Text displayedStamp = new LiteralText(Texts.getRenderChatMessage(((LiteralText) stamp).getRawString(), colors))
+		Text displayedStamp = new LiteralText(com.arcticlauncher.legacy.LegacyCompat.renderChatText(((LiteralText) stamp).getRawString(), colors))
 				.setStyle(stamp.getStyle().deepCopy());
 		for (int i = 0; i < wrapped.size(); i++) {
 			lines.add(new LegacyStampedLine(i == 0 ? displayedStamp : null, wrapped.get(i), slot, i == 0 ? stampWidth : 0));
 		}
 		return lines;
 	}
+	//#endif
 
 	@Inject(method = "render", at = @At("HEAD"))
 	private void arctic$emojiSetting(CallbackInfo ci) {

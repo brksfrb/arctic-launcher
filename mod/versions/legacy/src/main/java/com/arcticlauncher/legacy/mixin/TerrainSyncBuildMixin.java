@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.TerrainWork;
 import net.minecraft.client.render.chunk.ChunkBuilder;
 import net.minecraft.client.world.BuiltChunk;
@@ -25,3 +25,4 @@ abstract class TerrainSyncBuildMixin {
 		}
 	}
 }
+//#endif

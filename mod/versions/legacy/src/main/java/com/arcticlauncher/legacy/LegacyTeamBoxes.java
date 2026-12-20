@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy;
-
+//#if MC >= 1.8
 //#if MC < 1.9
 import com.arcticlauncher.client.ArcticClient;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -77,4 +77,5 @@ public final class LegacyTeamBoxes {
 		GL11.glVertex3d(bx, by, bz);
 	}
 }
+//#endif
 //#endif

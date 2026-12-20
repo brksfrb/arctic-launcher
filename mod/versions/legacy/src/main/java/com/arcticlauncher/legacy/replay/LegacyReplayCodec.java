@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.replay.PacketSorter;
 import com.google.common.collect.BiMap;
 import io.netty.buffer.ByteBuf;
@@ -117,3 +117,4 @@ public final class LegacyReplayCodec {
 		return packet;
 	}
 }
+//#endif

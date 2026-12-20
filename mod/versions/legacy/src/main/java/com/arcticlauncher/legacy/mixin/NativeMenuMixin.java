@@ -66,7 +66,10 @@ abstract class NativeMenuMixin extends Screen {
 			arctic$reconnect.tickReconnect();
 		}
 		java.util.List<ButtonWidget> placed = new java.util.ArrayList<>();
-		for (ButtonWidget b : buttons) if (!arctic$actions.containsKey(b) && b.visible) placed.add(b);
+		for (Object o : buttons) {
+			ButtonWidget b = (ButtonWidget) o;
+			if (!arctic$actions.containsKey(b) && b.visible) placed.add(b);
+		}
 		for (ButtonWidget button : arctic$actions.keySet()) {
 			if (!button.visible) continue;
 			if (button == arctic$hud || button == arctic$replays) {

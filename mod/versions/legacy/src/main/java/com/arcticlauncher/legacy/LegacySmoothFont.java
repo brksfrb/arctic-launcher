@@ -198,6 +198,7 @@ public final class LegacySmoothFont {
 	}
 
 	public static boolean on() {
+		//#if MC >= 1.8
 		// Forge's loading screen draws text before the client has started: no config yet.
 		com.arcticlauncher.client.config.ClientConfig config = ArcticClient.config();
 		boolean on = config != null && config.fancy && !broken;
@@ -205,6 +206,10 @@ public final class LegacySmoothFont {
 			yieldPatcher();
 		}
 		return on;
+		//#else
+		// 1.7.10's text renderer lacks the layers the smooth font draws through (SmoothTextRendererMixin is 1.8+).
+		return false;
+		//#endif
 	}
 
 	private static long patcherCheckedAt;
@@ -360,7 +365,7 @@ public final class LegacySmoothFont {
 		}
 		long now = System.currentTimeMillis();
 		if (checkedScale == 0 || now - checkedAt > SCALE_RECHECK_MS) {
-			checkedScale = Math.max(1, new Window(MinecraftClient.getInstance()).getScaleFactor());
+			checkedScale = Math.max(1, LegacyCompat.window(MinecraftClient.getInstance()).getScaleFactor());
 			checkedAt = now;
 		}
 		if (checkedScale != scale || builtAntialias != antialias()) {

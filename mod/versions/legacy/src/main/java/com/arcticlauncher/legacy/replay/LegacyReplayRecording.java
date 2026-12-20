@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.replay;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.replay.Recorder;
 import com.arcticlauncher.client.replay.Replays;
 import com.arcticlauncher.client.replay.SelfSample;
@@ -130,3 +130,4 @@ public final class LegacyReplayRecording {
 		take.sample(s);
 	}
 }
+//#endif
