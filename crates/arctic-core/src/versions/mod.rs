@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 
-use crate::net::{DownloadJob, download_all, get_json};
+use crate::net::{DownloadJob, download_all};
 use crate::storage::{DataDirs, load_json, save_json};
 use crate::{Error, Progress, Result};
 
@@ -66,9 +66,11 @@ impl VersionManifest {
     /// Fetch the manifest, caching it; fall back to the cache when offline.
     pub fn fetch(dirs: &DataDirs) -> Result<Self> {
         let cache = dirs.meta().join(MANIFEST_CACHE);
-        match get_json::<Self>(MANIFEST_URL).or_else(|err| {
+        const STEP: crate::net::retry::Step =
+            crate::net::retry::Step::new("Request", "version manifest");
+        match crate::net::get_json_step::<Self>(MANIFEST_URL, STEP).or_else(|err| {
             log::warn!("primary version manifest fetch failed, trying Mojang fallback: {err}");
-            get_json::<Self>(MANIFEST_FALLBACK_URL)
+            crate::net::get_json_step::<Self>(MANIFEST_FALLBACK_URL, STEP)
         }) {
             Ok(manifest) => {
                 if let Err(e) = save_json(&cache, &manifest) {

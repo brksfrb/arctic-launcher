@@ -574,7 +574,14 @@ impl ArcticApp {
         let installed = self.hub_installed(ui.ctx(), section, target.as_ref());
         if let Some(kind) = section.pack_kind() {
             if let Some(target) = &target {
-                self.hub_card_grid(ui, kind, target, &hits, &installed);
+                self.hub_card_grid(
+                    ui,
+                    kind,
+                    target,
+                    &hits,
+                    &installed,
+                    super::hub_cards::GridMode::Discover,
+                );
             }
         } else {
             theme::card(p).show(ui, |ui| {

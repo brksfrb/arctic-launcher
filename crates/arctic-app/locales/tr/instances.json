@@ -433,5 +433,15 @@
   "instances.vanilla_stays_vanilla": "Vanilla, vanilla kalır: Arctic Client, performans modları ve gölgelendirici yok. Kozmetikler, rozetler ve Play Together istemciyi gerektirir: Arctic örneğini ya da Arctic Client açık bir Fabric örneğini oynayın.",
   "instances.vanilla_try_fabric": "Performans modları veya gölgelendiriciler mi istiyorsunuz? Bir Fabric örneği oluşturun.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Arctic örneğinde her zaman açık: oyunda Arctic'in menüleri, HUD'u ve görünümleri. Kendi modların için bir Fabric örneği oluştur.",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Gölgelendiriciler Minecraft {version} sürümünde kullanılamıyor: Iris'in bu sürüm için yapısı yok."
+  "instances.shaders_arent_available_on_this_version_iris_has": "Gölgelendiriciler Minecraft {version} sürümünde kullanılamıyor: Iris'in bu sürüm için yapısı yok.",
+  "instances.update": "Güncelle",
+  "instances.update_available_short": "Güncelleme var",
+  "instances.update_to": "{version} sürümüne güncelle",
+  "instances.not_from_modrinth": "Modrinth’ten değil",
+  "instances.not_from_modrinth_hint": "Bu paket Modrinth’te yok; önizlenemez ve güncellemeleri denetlenemez. Olduğu gibi bırakılır.",
+  "instances.packs_not_from_modrinth": "Modrinth’ten olmayan {count}: olduğu gibi bırakılır.",
+  "instances.all_your_packs_are_up_to_date": "Tüm paketlerin güncel.",
+  "instances.updating_packs": "Paketler güncelleniyor…",
+  "instances.could_not_update_packs": "Paketler güncellenemedi",
+  "instances.pack_update_failed": "{file}: {e}"
 }

@@ -72,6 +72,17 @@ impl PackGroups {
         }
     }
 
+    /// A pack file got a new name (an update): its group goes with it. Returns whether it had one.
+    pub fn rename(&mut self, kind: PackKind, old: &str, new: &str) -> bool {
+        match self.map_mut(kind).remove(old) {
+            Some(group) => {
+                self.map_mut(kind).insert(new.to_owned(), group);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// The group names in use, in alphabetical order.
     pub fn names(&self, kind: PackKind) -> Vec<String> {
         let mut names: Vec<String> = self.map(kind).values().cloned().collect();
