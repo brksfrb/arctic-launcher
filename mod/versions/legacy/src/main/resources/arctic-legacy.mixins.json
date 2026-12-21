@@ -59,6 +59,8 @@
 		"SoundVolumeMixin",
 		"MobSizeLegacyMixin",
 		"FogLegacyMixin",
+		"SkyRenderLegacyMixin",
+		"SkyGameRendererLegacyMixin",
 		"TooltipScrollLegacyMixin",
 		"ListWheelLegacyMixin",
 		"EnchantTooltipMixin",

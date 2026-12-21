@@ -466,6 +466,13 @@ public final class ClientConfig {
 	public int glintColorOff;
 	public boolean fogOff;
 	public double fogScale = 3.0;
+	/** Smooth Skies: sky and void fixes (on by default), each part with its own switch. */
+	public boolean smoothSkies = true;
+	public boolean skyFixClipping = true;
+	public boolean skyLowerVoid = true;
+	public boolean skySmoothFog = true;
+	public boolean skyClear;
+	public boolean skyRemoveInVoid;
 	public double mobSizeFactor = 1.5;
 	/** A pop-up with your coordinates when you die. */
 	public boolean deathNotice = true;
