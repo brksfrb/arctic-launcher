@@ -37,7 +37,7 @@ jobs:
       attestations: write
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     needs: [pack]
-    runs-on: [self-hosted, linux, x64, ryzen]
+    runs-on: blink
     defaults:
       run:
         shell: bash
@@ -50,23 +50,9 @@ jobs:
 
       - name: Toolchain and build folder
         run: |
-          # Pre-release tags (vX.Y.Z-something) build with the rustc-turbo toolchain.
-          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" == *-* ]]; then
-            tcs=$(rustup toolchain list)
-            grep -q '^rustc-turbo\( \|$\)' <<<"$tcs" || { echo "rustc-turbo toolchain missing on this runner"; exit 1; }
-            TOOLCHAIN="+rustc-turbo"
-            # Separate folder so stable and turbo caches don't mix.
-            CARGO_TARGET_DIR="$HOME/arctic-target-turbo"
-          else
-            rustup update stable --no-self-update
-            rustup target add x86_64-pc-windows-msvc
-            TOOLCHAIN=""
-            # Outside the checkout (which is cleaned each run), so later builds reuse it.
-            CARGO_TARGET_DIR="$HOME/arctic-target"
-          fi
-          echo "TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
-          rustc $TOOLCHAIN --version
+          # Blink CI pre-installs rustc-turbo (default) and mounts persistent NVMe at /cache/target.
+          echo "TOOLCHAIN=" >> "$GITHUB_ENV"
+          rustc --version
 
       - name: Check tag matches Cargo version
         if: startsWith(github.ref, 'refs/tags/')
