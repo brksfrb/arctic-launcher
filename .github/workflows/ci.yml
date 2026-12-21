@@ -72,9 +72,13 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $env:ARCTIC_SIGNED_EXE = Join-Path $env:RUNNER_TEMP "arctic-launcher-v0.6.6.exe"
-          curl.exe --fail --location --retry 3 --output $env:ARCTIC_SIGNED_EXE https://github.com/brksfrb/arctic-launcher/releases/download/v0.6.6/arctic-launcher-windows-x64.exe
-          if ($LASTEXITCODE -ne 0) { throw "Could not download the signed launcher fixture" }
+          $cacheDir = if (Test-Path "D:\") { "D:\fixtures" } else { $env:RUNNER_TEMP }
+          New-Item -ItemType Directory -Force -Path $cacheDir | Out-Null
+          $env:ARCTIC_SIGNED_EXE = Join-Path $cacheDir "arctic-launcher-v0.6.6.exe"
+          if (-not (Test-Path $env:ARCTIC_SIGNED_EXE)) {
+            curl.exe --fail --location --retry 3 --output $env:ARCTIC_SIGNED_EXE https://github.com/brksfrb/arctic-launcher/releases/download/v0.6.6/arctic-launcher-windows-x64.exe
+            if ($LASTEXITCODE -ne 0) { throw "Could not download the signed launcher fixture" }
+          }
           $digest = (Get-FileHash $env:ARCTIC_SIGNED_EXE -Algorithm SHA256).Hash
           if ($digest -ne "37fb8840325d67cd1ac319a463b1653b3af833bf4db087cea1125fe5891ec651") {
             throw "Signed launcher fixture checksum changed"
