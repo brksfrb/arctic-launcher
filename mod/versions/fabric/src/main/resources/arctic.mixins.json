@@ -206,6 +206,7 @@
 		"LevelWeatherMixin",
 		"SoundVolumeMixin",
 		"TitleHideMixin",
+		"TitleFitMixin",
 		"MobSizeMixin",
 		"OfflineLanMixin",
 		"OfflineJoinMixin",

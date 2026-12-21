@@ -497,7 +497,7 @@ mod tests {
         let key = "nav.see_all_features";
         assert_eq!(
             english().strings.get(key).copied(),
-            Some("See all features")
+            Some("See All Features")
         );
         for language in LANGUAGES {
             assert!(

@@ -433,5 +433,15 @@
   "instances.vanilla_stays_vanilla": "바닐라는 바닐라 그대로입니다. Arctic Client, 성능 모드, 셰이더가 없습니다. 치장, 배지, Play Together에는 클라이언트가 필요합니다. Arctic 인스턴스나 Arctic Client를 켠 Fabric 인스턴스로 플레이하세요.",
   "instances.vanilla_try_fabric": "성능 모드나 셰이더가 필요하세요? Fabric 인스턴스를 만드세요.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Arctic 인스턴스에서는 항상 켜져 있습니다: 게임 안에서 Arctic의 메뉴, HUD, 꾸미기를 사용합니다. 직접 모드를 쓰려면 Fabric 인스턴스를 만드세요.",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version}에서는 셰이더를 사용할 수 없습니다. 이 버전용 Iris가 없습니다."
+  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version}에서는 셰이더를 사용할 수 없습니다. 이 버전용 Iris가 없습니다.",
+  "instances.update": "업데이트",
+  "instances.update_available_short": "업데이트 있음",
+  "instances.update_to": "{version}(으)로 업데이트",
+  "instances.not_from_modrinth": "Modrinth 팩이 아님",
+  "instances.not_from_modrinth_hint": "이 팩은 Modrinth에 없어서 미리보기나 업데이트 확인을 할 수 없습니다. 그대로 유지됩니다.",
+  "instances.packs_not_from_modrinth": "Modrinth 팩이 아닌 {count}개: 그대로 유지됩니다.",
+  "instances.all_your_packs_are_up_to_date": "모든 팩이 최신입니다.",
+  "instances.updating_packs": "팩 업데이트 중…",
+  "instances.could_not_update_packs": "팩을 업데이트하지 못했습니다",
+  "instances.pack_update_failed": "{file}: {e}"
 }

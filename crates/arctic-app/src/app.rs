@@ -1492,6 +1492,13 @@ impl ArcticApp {
             Event::PackInstalled(instance, project, result) => {
                 self.on_pack_installed(instance, project, result)
             }
+            Event::PackInfo(done) => self.on_pack_info(ctx, done),
+            Event::PackUpdatesChecked(instance, kind, result) => {
+                self.on_pack_updates_checked(instance, kind, result)
+            }
+            Event::PackUpdatesApplied(instance, kind, result) => {
+                self.on_pack_updates_applied(instance, kind, result)
+            }
             Event::ServerList(request, list) => self.on_server_list(ctx, request, list),
             Event::DirectPing(address, status) => self.on_direct_ping(address, status),
             Event::ServerStatus(request, address, status) => {

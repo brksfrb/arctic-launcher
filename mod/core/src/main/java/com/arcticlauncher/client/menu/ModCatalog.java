@@ -1012,6 +1012,9 @@ final class ModCatalog {
 		out.add(new Mod("titles", Lang.t("mods.hide_titles"), Lang.t("mods.the_big_title_and_subtitle_in_the_middle_of"), "titles", Category.VISUAL,
 				"title subtitle screen text announcement hide")
 				.toggle(() -> c.hideTitles, on -> c.hideTitles = on));
+		out.add(new Mod("titlefixer", Lang.t("mods.title_fixer"), Lang.t("mods.title_fixer_help"), "titles", Category.VISUAL,
+				"title subtitle screen text fit long overflow shrink scale")
+				.toggle(() -> c.titleFixer, on -> c.titleFixer = on));
 		out.add(new Mod("soundchanger", Lang.t("mods.sound_changer"), Lang.t("mods.make_single_sounds_quieter_or_silent"), "sounds", Category.GAMEPLAY,
 				"sound volume mute footstep hurt quiet noise audio")
 				.toggle(() -> c.soundChanger, on -> c.soundChanger = on)
