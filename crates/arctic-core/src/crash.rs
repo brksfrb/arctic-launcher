@@ -2498,12 +2498,31 @@ fn file_starts_with_id(file: &str, id: &str) -> bool {
         .is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_ascii_alphabetic()))
 }
 
+fn alnum_lower(s: &str) -> String {
+    s.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
 /// The top-level mod a player can switch off for a nested Jar-in-Jar module id such as
 /// `optifabric-mixin`: its display name and, when known, its jar. `None` for a top-level mod.
+///
+/// Siblings such as `sodium` and `sodium-extra` share a prefix, so an id is only remapped when
+/// the instance's mod list is known and no installed jar carries the id itself (ignoring case
+/// and separators: `SodiumExtra-1.0.jar` is `sodium-extra`). Without that list nothing proves
+/// the module is nested, so it stays as reported.
 fn top_level_mod(text: &str, id: &str) -> Option<(String, Option<String>)> {
     static LISTED: OnceLock<Regex> = OnceLock::new();
     let jars = instance_jars(text);
-    if jars.iter().any(|jar| file_starts_with_id(jar, id)) {
+    if jars.is_empty() {
+        return None;
+    }
+    let id_flat = alnum_lower(id);
+    if jars
+        .iter()
+        .any(|jar| file_starts_with_id(jar, id) || alnum_lower(jar).starts_with(&id_flat))
+    {
         return None;
     }
     let jar_for = |parent: &str| {
@@ -8074,15 +8093,56 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
         assert!(top_level_mod("Mod 'X' (x-core) 1", "x-core").is_none());
     }
 
+    fn sibling_log(jars: Option<&str>) -> String {
+        let mut log = String::from(
+            "- Mod 'Sodium' (sodium) 0.5 requires any version between 1.21 (inclusive) and 1.21.1 (inclusive) of 'Minecraft' (minecraft), but only the wrong version is present: 1.20.1!\n- Mod 'Sodium Extra' (sodium-extra) 0.5 requires any version between 1.21 (inclusive) and 1.21.1 (inclusive) of 'Minecraft' (minecraft), but only the wrong version is present: 1.20.1!\n",
+        );
+        if let Some(jars) = jars {
+            log.push_str("---- instance mods (file name | mod version, when known) ----\n");
+            log.push_str(jars);
+        }
+        log
+    }
+
+    #[test]
+    fn sibling_mods_sharing_a_prefix_are_both_reported_and_disabled() {
+        for jars in [
+            Some("sodium-fabric-0.5.jar | 0.5\nsodium-extra-0.5.jar | 0.5\n"),
+            Some("sodium-fabric-0.5.jar | 0.5\nSodiumExtra-0.5.jar | 0.5\n"),
+            Some("sodium-fabric-0.5.jar | 0.5\nsodium_extra-0.5.jar | 0.5\n"),
+            None,
+        ] {
+            let log = sibling_log(jars);
+            assert!(top_level_mod(&log, "sodium-extra").is_none(), "{jars:?}");
+            let d = diagnose(&log).unwrap();
+            assert_eq!(d.mods, ["Sodium", "Sodium Extra"], "{jars:?}");
+            let Some(Fix::DisableMods(targets)) = d.fix else {
+                panic!("no disable fix for {jars:?}");
+            };
+            assert_eq!(targets.len(), 2, "{jars:?}");
+            assert!(
+                targets.iter().any(|t| t
+                    .to_ascii_lowercase()
+                    .replace(['-', '_'], "")
+                    .contains("sodiumextra")
+                    || t == "Sodium Extra"),
+                "{targets:?}"
+            );
+        }
+    }
+
     #[test]
     fn nested_wrong_minecraft_without_loader_lines_names_the_parent() {
-        let log = "- Mod 'OptiFabric' (optifabric) 2.3 requires version 1 or later of mod 'Foo' (foo), but only the wrong version is present: 0!\n- Mod 'OptiFabric Mixin' (optifabric-mixin) 2.3 requires any version between 1.6 (inclusive) and 1.7.10 (inclusive) of 'Minecraft' (minecraft), but only the wrong version is present: 1.5.2!";
+        let log = "- Mod 'OptiFabric' (optifabric) 2.3 requires version 1 or later of mod 'Foo' (foo), but only the wrong version is present: 0!\n- Mod 'OptiFabric Mixin' (optifabric-mixin) 2.3 requires any version between 1.6 (inclusive) and 1.7.10 (inclusive) of 'Minecraft' (minecraft), but only the wrong version is present: 1.5.2!\n---- instance mods (file name | mod version, when known) ----\noptifabric-2.3.jar | 2.3\n";
         let d = diagnose(log).unwrap();
         assert_eq!(
             d.title,
             "1 mod is for a different Minecraft version: OptiFabric"
         );
-        assert_eq!(d.fix, Some(Fix::DisableMods(vec!["OptiFabric".into()])));
+        assert_eq!(
+            d.fix,
+            Some(Fix::DisableMods(vec!["optifabric-2.3.jar".into()]))
+        );
     }
 
     const QUILT_LOADER_355: &str = "2 mods requires version [0.19.5, ∞) of fabricloader, which is missing! - <mods>/arctic-mod.jar - <mods>/fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar";
