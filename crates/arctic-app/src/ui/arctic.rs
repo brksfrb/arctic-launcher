@@ -565,6 +565,44 @@ fn field(
     )
 }
 
+/// Like [`field`], but outlines the field in `invalid` (the error color) when set.
+/// The stroke is painted inside the field's rect, so layout does not change.
+fn field_checked(
+    ui: &mut egui::Ui,
+    text: &mut String,
+    hint: &str,
+    password: bool,
+    limit: usize,
+    invalid: Option<egui::Color32>,
+) -> egui::Response {
+    let response = field(ui, text, hint, password, limit);
+    if let Some(color) = invalid {
+        let radius = ui.visuals().widgets.inactive.corner_radius;
+        ui.painter().rect_stroke(
+            response.rect,
+            radius,
+            egui::Stroke::new(1.5, color),
+            egui::StrokeKind::Inside,
+        );
+    }
+    response
+}
+
+/// A new password the user has started typing that `password_ok` rejects.
+fn password_too_short(password: &str) -> bool {
+    !password.is_empty() && !password_ok(password)
+}
+
+/// A username the user has started typing that `login_ok` rejects.
+fn login_invalid(login: &str) -> bool {
+    !login.is_empty() && !login_ok(login)
+}
+
+/// A confirmation the user has started typing that differs from the password.
+fn confirm_differs(password: &str, confirm: &str) -> bool {
+    !confirm.is_empty() && password != confirm
+}
+
 fn login_ok(login: &str) -> bool {
     let login = login.trim();
     (3..=24).contains(&login.len())
@@ -1344,35 +1382,55 @@ impl ArcticApp {
                 !a.login.trim().is_empty() && !a.password.is_empty()
             }
             ArcticStep::Create => {
-                field(ui, &mut a.login, t!("accounts.username"), false, 24);
+                let login_bad = login_invalid(&a.login).then_some(p.error);
+                field_checked(
+                    ui,
+                    &mut a.login,
+                    t!("accounts.username"),
+                    false,
+                    24,
+                    login_bad,
+                );
                 ui.label(RichText::new(t!("accounts.username_rules")).small().color(
-                    if a.login.is_empty() || login_ok(&a.login) {
-                        p.muted
+                    if login_invalid(&a.login) {
+                        p.error
                     } else {
-                        p.warn
+                        p.muted
                     },
                 ));
                 ui.add_space(6.0);
-                field(
+                let pw_bad = password_too_short(&a.password).then_some(p.error);
+                field_checked(
                     ui,
                     &mut a.password,
                     t!("accounts.password_at_least_8"),
                     true,
                     128,
+                    pw_bad,
                 );
+                if password_too_short(&a.password) {
+                    ui.label(
+                        RichText::new(t!("accounts.password_too_short"))
+                            .small()
+                            .color(p.error),
+                    );
+                }
                 ui.add_space(6.0);
-                field(
+                let differs = confirm_differs(&a.password, &a.password2);
+                let differs_color = differs.then_some(p.error);
+                field_checked(
                     ui,
                     &mut a.password2,
                     t!("accounts.password_again"),
                     true,
                     128,
+                    differs_color,
                 );
-                if !a.password2.is_empty() && a.password != a.password2 {
+                if differs {
                     ui.label(
                         RichText::new(t!("accounts.passwords_differ"))
                             .small()
-                            .color(p.warn),
+                            .color(p.error),
                     );
                 }
                 ui.add_space(6.0);
@@ -1420,13 +1478,22 @@ impl ArcticApp {
                 ui.add_space(6.0);
                 field(ui, &mut a.code, t!("accounts.code"), false, 8);
                 ui.add_space(6.0);
-                field(
+                let pw_bad = password_too_short(&a.password).then_some(p.error);
+                field_checked(
                     ui,
                     &mut a.password,
                     t!("accounts.new_password_at_least_8"),
                     true,
                     128,
+                    pw_bad,
                 );
+                if password_too_short(&a.password) {
+                    ui.label(
+                        RichText::new(t!("accounts.password_too_short"))
+                            .small()
+                            .color(p.error),
+                    );
+                }
                 a.code.trim().len() >= 6 && password_ok(&a.password)
             }
             ArcticStep::Name => {
@@ -1912,13 +1979,22 @@ impl ArcticApp {
                             128,
                         );
                         ui.add_space(6.0);
-                        field(
+                        let pw2_bad = password_too_short(&a.password2).then_some(p.error);
+                        field_checked(
                             ui,
                             &mut a.password2,
                             t!("accounts.new_password_at_least_8"),
                             true,
                             128,
+                            pw2_bad,
                         );
+                        if password_too_short(&a.password2) {
+                            ui.label(
+                                RichText::new(t!("accounts.password_too_short"))
+                                    .small()
+                                    .color(p.error),
+                            );
+                        }
                         ui.label(
                             RichText::new(t!("accounts.other_devices_sign_in_again"))
                                 .small()
@@ -2389,4 +2465,47 @@ fn a_sync_timeout_schedules_an_early_retry_even_without_setting_changes() {
     arctic.sync_timed_out(25.0);
     assert!(!arctic.sync_due(29.99));
     assert!(arctic.sync_due(30.0));
+}
+
+#[cfg(test)]
+mod validation_tests {
+    use super::*;
+
+    #[test]
+    fn empty_fields_stay_neutral() {
+        assert!(!password_too_short(""));
+        assert!(!login_invalid(""));
+        assert!(!confirm_differs("abc", ""));
+        assert!(!confirm_differs("", ""));
+    }
+
+    #[test]
+    fn password_length_boundaries_match_password_ok() {
+        for n in [1, 7, 8, 9, 127, 128, 129] {
+            let pw = "a".repeat(n);
+            assert_eq!(password_too_short(&pw), !password_ok(&pw), "len {n}");
+        }
+        assert!(password_too_short("1234567"));
+        assert!(!password_too_short("12345678"));
+        assert!(!password_too_short(&"a".repeat(128)));
+        assert!(password_too_short(&"a".repeat(129)));
+    }
+
+    #[test]
+    fn password_length_is_bytes() {
+        // 4 chars, 8 bytes: accepted by password_ok, so no warning.
+        assert!(!password_too_short("üüüü"));
+        // 2 chars, 6 bytes: still too short; 3 chars, 9 bytes: accepted.
+        assert!(password_too_short("日本"));
+        assert!(!password_too_short("日本語"));
+    }
+
+    #[test]
+    fn username_and_confirm() {
+        assert!(login_invalid("ab"));
+        assert!(login_invalid("bad name"));
+        assert!(!login_invalid("brksfrb"));
+        assert!(confirm_differs("password1", "password"));
+        assert!(!confirm_differs("password1", "password1"));
+    }
 }

@@ -62,6 +62,7 @@
   "accounts.password_again": "Senha de novo",
   "accounts.password_at_least_8": "Senha (pelo menos 8 caracteres)",
   "accounts.password_changed": "Senha alterada",
+  "accounts.password_too_short": "A palavra-passe deve ter pelo menos 8 caracteres.",
   "accounts.passwords_differ": "As duas senhas não são iguais.",
   "accounts.play_as_a_guest": "Jogar como convidado",
   "accounts.playing_as": "Jogando como {username}",

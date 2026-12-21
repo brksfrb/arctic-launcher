@@ -62,6 +62,7 @@
   "accounts.password_again": "Пароль ещё раз",
   "accounts.password_at_least_8": "Пароль (не меньше 8 символов)",
   "accounts.password_changed": "Пароль изменён",
+  "accounts.password_too_short": "Пароль должен содержать не менее 8 символов.",
   "accounts.passwords_differ": "Пароли не совпадают.",
   "accounts.play_as_a_guest": "Играть как гость",
   "accounts.playing_as": "Вы играете как {username}",
