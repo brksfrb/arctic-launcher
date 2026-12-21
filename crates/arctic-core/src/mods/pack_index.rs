@@ -48,6 +48,28 @@ pub(super) fn record(dir: &Path, entries: impl IntoIterator<Item = PackFile>) ->
     save_json(&path, &index)
 }
 
+/// Drop the entry of a file that was replaced or deleted.
+pub(super) fn forget(dir: &Path, file_name: &str) -> Result<()> {
+    let path = dir.join(INDEX);
+    let Some(mut index) = load_json::<Vec<PackFile>>(&path)? else {
+        return Ok(());
+    };
+    let before = index.len();
+    index.retain(|entry| entry.file_name != file_name);
+    if index.len() == before {
+        return Ok(());
+    }
+    save_json(&path, &index)
+}
+
+/// The files recorded as installed from Modrinth in a pack folder (empty when unreadable).
+pub fn tracked(dir: &Path) -> Vec<PackFile> {
+    load_json::<Vec<PackFile>>(&dir.join(INDEX))
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
 /// A cheap refresh immediately after installation. The slower scan also checks hashes.
 pub fn installed_by_name(
     kind: ProjectType,

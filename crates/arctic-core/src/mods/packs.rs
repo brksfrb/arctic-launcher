@@ -31,8 +31,8 @@ impl PackKind {
 
     pub fn label(self) -> &'static str {
         match self {
-            PackKind::Resource => "Resource packs",
-            PackKind::Shader => "Shaders",
+            PackKind::Resource => "Resource Packs",
+            PackKind::Shader => "Shader Packs",
         }
     }
 
@@ -220,7 +220,7 @@ pub(super) fn check_install_version(
     Ok(other_game)
 }
 
-fn download_version(
+pub(super) fn download_version(
     kind: PackKind,
     version: &modrinth::Version,
     used_fallback: bool,
@@ -438,7 +438,7 @@ pub fn set_active(
     update_active(kind, game_dir, game, file_name, on)
 }
 
-fn reserve_for_edit(game_dir: &Path) -> Result<std::fs::File> {
+pub(super) fn reserve_for_edit(game_dir: &Path) -> Result<std::fs::File> {
     if let Some(reservation) = crate::launch::session::try_reserve_dir(game_dir)?
         && !crate::sharing::client::in_use(game_dir)
     {
@@ -526,7 +526,7 @@ fn resource_packs(options: &str) -> Result<Option<Vec<String>>> {
 
 // The file repository introduced in 1.13 uses file/ IDs. Older releases
 // match the saved selection directly against the filename.
-fn uses_bare_pack_names(game: &str) -> bool {
+pub(super) fn uses_bare_pack_names(game: &str) -> bool {
     game.strip_prefix("1.")
         .and_then(|version| version.split(['.', '-']).next()?.parse::<u32>().ok())
         .is_some_and(|minor| minor < 13)
@@ -590,6 +590,93 @@ fn set_shader(game_dir: &Path, file_name: &str, on: bool) -> Result<()> {
         std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
     }
     std::fs::write(&path, props).map_err(|e| Error::io(&path, e))
+}
+
+const INCOMPATIBLE_PACKS_KEY: &str = "incompatibleResourcePacks:";
+
+/// A pack file that changed its name (an update): make the game keep using it. The new name
+/// takes the old one's place in the list, so a switched-on pack stays on at the same stacking
+/// position and a switched-off one stays off. Call with the edit reservation held.
+pub(super) fn rename_active(
+    kind: PackKind,
+    game_dir: &Path,
+    game: &str,
+    old: &str,
+    new: &str,
+) -> Result<()> {
+    match kind {
+        PackKind::Resource => {
+            let path = game_dir.join(OPTIONS);
+            let options = match std::fs::read_to_string(&path) {
+                Ok(options) => options,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(Error::io(&path, e)),
+            };
+            match renamed_in_options(&options, old, new, uses_bare_pack_names(game)) {
+                Some(text) => crate::storage::write_atomic(&path, text.as_bytes()),
+                None => Ok(()),
+            }
+        }
+        PackKind::Shader => {
+            let path = game_dir.join(IRIS_CONFIG);
+            let Ok(props) = std::fs::read_to_string(&path) else {
+                return Ok(());
+            };
+            match renamed_in_iris(&props, old, new) {
+                Some(text) => crate::storage::write_atomic(&path, text.as_bytes()),
+                None => Ok(()),
+            }
+        }
+    }
+}
+
+/// `options` with `old` replaced by `new` in the switched-on and the "incompatible" pack lists
+/// (`None` when neither lists it).
+pub(super) fn renamed_in_options(
+    options: &str,
+    old: &str,
+    new: &str,
+    bare_names: bool,
+) -> Option<String> {
+    let mut text = options.to_owned();
+    let mut changed = false;
+    for key in [RESOURCE_PACKS_KEY, INCOMPATIBLE_PACKS_KEY] {
+        let Some(list) = text.lines().rev().find_map(|l| l.strip_prefix(key)) else {
+            continue;
+        };
+        let Ok(mut list) = serde_json::from_str::<Vec<String>>(list) else {
+            continue;
+        };
+        let from = format!("file/{old}");
+        let mut hit = false;
+        for entry in &mut list {
+            if *entry == from || (bare_names && entry == old) {
+                *entry = if bare_names {
+                    new.to_owned()
+                } else {
+                    format!("file/{new}")
+                };
+                hit = true;
+            }
+        }
+        if !hit {
+            continue;
+        }
+        let mut seen = HashSet::new();
+        list.retain(|e| seen.insert(e.clone()));
+        let line = format!("{key}{}", serde_json::to_string(&list).ok()?);
+        text = replace_or_add(&text, key, &line);
+        changed = true;
+    }
+    changed.then_some(text)
+}
+
+/// Iris's config with the selected shader pack renamed (`None` when `old` isn't the selected
+/// one). Whether shaders are switched on is left as it was.
+pub(super) fn renamed_in_iris(props: &str, old: &str, new: &str) -> Option<String> {
+    let selected = props.lines().find_map(|l| l.strip_prefix("shaderPack="))?;
+    (unescape(selected.trim()) == old)
+        .then(|| replace_or_add(props, "shaderPack=", &format!("shaderPack={}", escape(new))))
 }
 
 /// `text` with the line starting `key` replaced by `line` (or added).

@@ -433,5 +433,15 @@
   "instances.vanilla_stays_vanilla": "Vanilla resta vanilla: senza Arctic Client, senza mod per le prestazioni e senza shader. Cosmetici, badge e Play Together lo richiedono: gioca l'istanza Arctic o un'istanza Fabric con l'Arctic Client attivo.",
   "instances.vanilla_try_fabric": "Vuoi mod per le prestazioni o shader? Crea un'istanza Fabric.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Sempre attivo nell'istanza Arctic: menu, HUD e look di Arctic in gioco. Per le tue mod, crea un'istanza Fabric.",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Gli shader non sono disponibili su Minecraft {version}: Iris non ha una versione per essa."
+  "instances.shaders_arent_available_on_this_version_iris_has": "Gli shader non sono disponibili su Minecraft {version}: Iris non ha una versione per essa.",
+  "instances.update": "Aggiorna",
+  "instances.update_available_short": "Aggiornamento disponibile",
+  "instances.update_to": "Aggiorna a {version}",
+  "instances.not_from_modrinth": "Non proviene da Modrinth",
+  "instances.not_from_modrinth_hint": "Questo pacchetto non è su Modrinth, quindi non può essere visualizzato in anteprima né controllato per aggiornamenti. Resta com’è.",
+  "instances.packs_not_from_modrinth": "{count} non provengono da Modrinth: restano come sono.",
+  "instances.all_your_packs_are_up_to_date": "Tutti i tuoi pacchetti sono aggiornati.",
+  "instances.updating_packs": "Aggiornamento dei pacchetti…",
+  "instances.could_not_update_packs": "Impossibile aggiornare i pacchetti",
+  "instances.pack_update_failed": "{file}: {e}"
 }

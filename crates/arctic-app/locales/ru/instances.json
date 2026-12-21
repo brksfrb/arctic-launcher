@@ -437,5 +437,15 @@
   "instances.vanilla_stays_vanilla": "Vanilla остаётся ванильной: без Arctic Client, модов производительности и шейдеров. Косметике, значкам и Play Together нужен клиент: играйте в экземпляре Arctic или в экземпляре Fabric с включённым Arctic Client.",
   "instances.vanilla_try_fabric": "Нужны моды производительности или шейдеры? Создайте экземпляр Fabric.",
   "instances.the_arctic_instance_always_plays_with_the_client": "В сборке Arctic всегда включён: меню, HUD и внешний вид Arctic в игре. Для своих модов создайте сборку Fabric.",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Шейдеры недоступны в Minecraft {version}: для неё нет сборки Iris."
+  "instances.shaders_arent_available_on_this_version_iris_has": "Шейдеры недоступны в Minecraft {version}: для неё нет сборки Iris.",
+  "instances.update": "Обновить",
+  "instances.update_available_short": "Доступно обновление",
+  "instances.update_to": "Обновить до {version}",
+  "instances.not_from_modrinth": "Не из Modrinth",
+  "instances.not_from_modrinth_hint": "Этого пакета нет на Modrinth, поэтому предпросмотр и проверка обновлений недоступны. Он остаётся как есть.",
+  "instances.packs_not_from_modrinth": "Не из Modrinth: {count}. Остаются как есть.",
+  "instances.all_your_packs_are_up_to_date": "Все твои пакеты обновлены.",
+  "instances.updating_packs": "Обновление пакетов…",
+  "instances.could_not_update_packs": "Не удалось обновить пакеты",
+  "instances.pack_update_failed": "{file}: {e}"
 }
