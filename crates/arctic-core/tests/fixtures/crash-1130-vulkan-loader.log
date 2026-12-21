@@ -1,0 +1,198 @@
+Exit signals:
+  launch id=1a293a0d9f0-7e4-5 pid=3484 heap=3584_MB; other game instance on this directory: none
+  game pid 3484, launch id 1a293a0d9f0-7e4-5
+  shutdown hook: exit tracer was not running, so this is unknown
+  exit trace (System.exit/Runtime.halt caller): none recorded
+
+
+---- diagnosis ----
+Minecraft crashed in native code
+matched: exit code -1073740791 (0xC0000409
+
+---- Java runtime ----
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; Java major=25
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 15514936 bytes @1797769689; lib/modules: 66229063 bytes @1797769904; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 15514936 bytes @1797769689; lib/modules: 66229063 bytes @1797769904
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; Java major=25
+
+---- Windows ----
+Windows 11 Home Single Language (version 10.0, build 26300)
+
+---- child stdout/stderr ----
+[stdout]   <log4j:Event logger="FabricLoader/GameProvider" timestamp="1797773124057" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading Minecraft 26.4.1 with Fabric Loader 0.20.1]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FabricLoader/Mappings" timestamp="1797773124063" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Mappings not present!]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FabricLoader" timestamp="1797773124275" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading 4 mods:
+[stdout] 	- fabricloader 0.20.1
+[stdout] 	   \-- mixinextras 0.5.5
+[stdout] 	- java 25
+[stdout] 	- minecraft 26.4.1]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FabricLoader/Mixin" timestamp="1797773124321" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/<home>/AppData/Local/ArcticLauncher/shared/libraries/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar Service=Knot/Fabric Env=CLIENT]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="com.mojang.datafixers.DataFixerBuilder" timestamp="1797773129401" level="INFO" thread="Datafixer Bootstrap #0">
+[stdout]     <log4j:Message><![CDATA[313 Datafixer optimizations took 1516 milliseconds]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="com.mojang.authlib.services.MinecraftServicesDiscoveryService" timestamp="1797773137746" level="INFO" thread="Render thread">
+[stdout]     <log4j:Message><![CDATA[Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="net.minecraft.client.Minecraft" timestamp="1797773137800" level="INFO" thread="Render thread">
+[stdout]     <log4j:Message><![CDATA[Setting user: <player>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="net.minecraft.client.Minecraft" timestamp="1797773138124" level="INFO" thread="Render thread">
+[stdout]     <log4j:Message><![CDATA[Backend library: LWJGL version 3.4.3-snapshot]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="net.minecraft.client.Minecraft" timestamp="1797773138125" level="WARN" thread="Render thread">
+[stdout]     <log4j:Message><![CDATA[Detected unexpected shutdown during last game startup: resetting fullscreen mode]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="com.mojang.blaze3d.platform.SdlDebug" timestamp="1797773138245" level="INFO" thread="Render thread">
+[stdout]     <log4j:Message><![CDATA[SDL [SYSTEM]: App name: Minecraft]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="com.mojang.blaze3d.platform.SdlDebug" timestamp="1797773138246" level="INFO" thread="Render thread">
+[stdout]     <log4j:Message><![CDATA[SDL [SYSTEM]: App version: 26.4.1]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="com.mojang.blaze3d.platform.SdlDebug" timestamp="1797773138246" level="INFO" thread="Render thread">
+[stdout]     <log4j:Message><![CDATA[SDL [SYSTEM]: App ID: com.mojang.minecraft]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="com.mojang.blaze3d.platform.SdlDebug" timestamp="1797773138246" level="INFO" thread="Render thread">
+[stdout]     <log4j:Message><![CDATA[SDL [SYSTEM]: SDL revision: SDL-3.4.14-62f10da]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stderr] ERROR:             vkGetPhysicalDeviceProperties: Invalid physicalDevice [VUID-vkGetPhysicalDeviceProperties-physicalDevice-parameter]
+---- full mod list (id version) ----
+fabricloader 0.20.1
+java 25
+minecraft 26.4.1
+mixinextras 0.5.5
+
+---- memory ----
+16269 MB total, 10364 MB free
+
+──── Launching Fabric 26.4.1 (26.4.1) as Harwatech ────
+[Arctic diagnostics] launch id=1a293a0d9f0-7e4-5 pid=3484 heap=3584_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; Java major=25
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=false; GPU registry preference for spawned exe: Ok(None); display adapters=3 [Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025), Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025), Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025)] (display devices, not a physical GPU inventory)
+[09:25:24] [main/INFO] Loading Minecraft 26.4.1 with Fabric Loader 0.20.1
+[09:25:24] [main/INFO] Mappings not present!
+[09:25:24] [main/INFO] Loading 4 mods:
+	- fabricloader 0.20.1
+	   \-- mixinextras 0.5.5
+	- java 25
+	- minecraft 26.4.1
+[09:25:24] [main/INFO] SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/<home>/AppData/Local/ArcticLauncher/shared/libraries/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar Service=Knot/Fabric Env=CLIENT
+[09:25:29] [Datafixer Bootstrap #0/INFO] 313 Datafixer optimizations took 1516 milliseconds
+[09:25:37] [Render thread/INFO] Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[09:25:37] [Render thread/INFO] Setting user: <player>
+[09:25:38] [Render thread/INFO] Backend library: LWJGL version 3.4.3-snapshot
+[09:25:38] [Render thread/WARN] Detected unexpected shutdown during last game startup: resetting fullscreen mode
+[09:25:38] [Render thread/INFO] SDL [SYSTEM]: App name: Minecraft
+[09:25:38] [Render thread/INFO] SDL [SYSTEM]: App version: 26.4.1
+[09:25:38] [Render thread/INFO] SDL [SYSTEM]: App ID: com.mojang.minecraft
+[09:25:38] [Render thread/INFO] SDL [SYSTEM]: SDL revision: SDL-3.4.14-62f10da
+ERROR:             vkGetPhysicalDeviceProperties: Invalid physicalDevice [VUID-vkGetPhysicalDeviceProperties-physicalDevice-parameter]
+[Arctic diagnostics] process ended after 19653 ms; exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast); pid=3484 launch=1a293a0d9f0-7e4-5; shutdown hook: exit tracer was not running, so this is unknown; window opened
+[Arctic diagnostics] native fault: no matching Application Error 1000 or WER report captured; cause unknown
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 15514936 bytes @1797769689; lib/modules: 66229063 bytes @1797769904; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 15514936 bytes @1797769689; lib/modules: 66229063 bytes @1797769904
+[Arctic diagnostics] launch id=1a293a0d9f0-7e4-5 pid=3484 heap=3584_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; Java major=25
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=false; GPU registry preference for spawned exe: Ok(None); display adapters=3 [Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025), Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025), Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025)] (display devices, not a physical GPU inventory)
+  <log4j:Event logger="FabricLoader/GameProvider" timestamp="1797773124057" level="INFO" thread="main">
+    <log4j:Message><![CDATA[Loading Minecraft 26.4.1 with Fabric Loader 0.20.1]]></log4j:Message>
+  </log4j:Event>
+  <log4j:Event logger="FabricLoader/Mappings" timestamp="1797773124063" level="INFO" thread="main">
+    <log4j:Message><![CDATA[Mappings not present!]]></log4j:Message>
+  </log4j:Event>
+  <log4j:Event logger="FabricLoader" timestamp="1797773124275" level="INFO" thread="main">
+[Arctic diagnostics] process ended after 19653 ms; exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast); pid=3484 launch=1a293a0d9f0-7e4-5; shutdown hook: exit tracer was not running, so this is unknown; window opened
+[Arctic diagnostics] native fault: no matching Application Error 1000 or WER report captured; cause unknown
+
+──── Arctic: Minecraft crashed in native code — The cause is unknown. The native exit code and game logs were captured, but no matching Windows faulting module was available. A driver, overlay, mod native library, or Java runtime may be involved. No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one. ────
+Need help with this crash? Join our Discord: https://discord.arcticlauncher.com
+---- logs/latest.log ----
+[09:25:24] [main/INFO]: Loading Minecraft 26.4.1 with Fabric Loader 0.20.1
+[09:25:24] [main/INFO]: Mappings not present!
+[09:25:24] [main/INFO]: Loading 4 mods:
+	- fabricloader 0.20.1
+	   \-- mixinextras 0.5.5
+	- java 25
+	- minecraft 26.4.1
+[09:25:24] [main/INFO]: SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/<home>/AppData/Local/ArcticLauncher/shared/libraries/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar Service=Knot/Fabric Env=CLIENT
+[09:25:29] [Datafixer Bootstrap #0/INFO]: 313 Datafixer optimizations took 1516 milliseconds
+[09:25:37] [Render thread/INFO]: Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[09:25:37] [Render thread/INFO]: Setting user: <player>
+[09:25:38] [Render thread/INFO]: Backend library: LWJGL version 3.4.3-snapshot
+[09:25:38] [Render thread/WARN]: Detected unexpected shutdown during last game startup: resetting fullscreen mode
+[09:25:38] [Render thread/INFO]: SDL [SYSTEM]: App name: Minecraft
+[09:25:38] [Render thread/INFO]: SDL [SYSTEM]: App version: 26.4.1
+[09:25:38] [Render thread/INFO]: SDL [SYSTEM]: App ID: com.mojang.minecraft
+[09:25:38] [Render thread/INFO]: SDL [SYSTEM]: SDL revision: SDL-3.4.14-62f10da
+
+---- initial output ----
+──── Launching Fabric 26.4.1 (26.4.1) as Harwatech ────
+[Arctic diagnostics] launch id=1a293a0d9f0-7e4-5 pid=3484 heap=3584_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; Java major=25
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=false; GPU registry preference for spawned exe: Ok(None); display adapters=3 [Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025), Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025), Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025)] (display devices, not a physical GPU inventory)
+[09:25:24] [main/INFO] Loading Minecraft 26.4.1 with Fabric Loader 0.20.1
+[09:25:24] [main/INFO] Mappings not present!
+[09:25:24] [main/INFO] Loading 4 mods:
+	- fabricloader 0.20.1
+	   \-- mixinextras 0.5.5
+	- java 25
+	- minecraft 26.4.1
+[09:25:24] [main/INFO] SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/<home>/AppData/Local/ArcticLauncher/shared/libraries/net/fabricmc/sponge-mixin/0.17.5+mixin.0.8.7/sponge-mixin-0.17.5+mixin.0.8.7.jar Service=Knot/Fabric Env=CLIENT
+[09:25:29] [Datafixer Bootstrap #0/INFO] 313 Datafixer optimizations took 1516 milliseconds
+[09:25:37] [Render thread/INFO] Environment: Environment[discoveryUrl=https://discovery.minecraftservices.com/minecraft/client, name=PROD]
+[09:25:37] [Render thread/INFO] Setting user: <player>
+[09:25:38] [Render thread/INFO] Backend library: LWJGL version 3.4.3-snapshot
+[09:25:38] [Render thread/WARN] Detected unexpected shutdown during last game startup: resetting fullscreen mode
+[09:25:38] [Render thread/INFO] SDL [SYSTEM]: App name: Minecraft
+[09:25:38] [Render thread/INFO] SDL [S
+
+---- diagnostics ----
+[Arctic diagnostics] launch id=1a293a0d9f0-7e4-5 pid=3484 heap=3584_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; Java major=25
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=false; GPU registry preference for spawned exe: Ok(None); display adapters=3 [Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025), Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025), Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] process ended after 19653 ms; exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast); pid=3484 launch=1a293a0d9f0-7e4-5; shutdown hook: exit tracer was not running, so this is unknown; window opened
+[Arctic diagnostics] native fault: no matching Application Error 1000 or WER report captured; cause unknown
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 15514936 bytes @1797769689; lib/modules: 66229063 bytes @1797769904; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 15514936 bytes @1797769689; lib/modules: 66229063 bytes @1797769904
+[Arctic diagnostics] launch id=1a293a0d9f0-7e4-5 pid=3484 heap=3584_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; Java major=25
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=false; GPU registry preference for spawned exe: Ok(None); display adapters=3 [Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025), Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025), Intel(R) HD Graphics 620 (driver 31.0.101.2140, 11-5-2025)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] process ended after 19653 ms; exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast); pid=3484 launch=1a293a0d9f0-7e4-5; shutdown hook: exit tracer was not running, so this is unknown; window opened
+[Arctic diagnostics] native fault: no matching Application Error 1000 or WER report captured; cause unknown
+
+
+---- launcher log ----
+c Client.exe: before=None; requested high performance=false
+[ 3688.80s] [INFO] [Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 15514936 bytes @1797769689; lib/modules: 66229063 bytes @1797769904; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 15514936 bytes @1797769689; lib/modules: 66229063 bytes @1797769904
+[ 3688.82s] [INFO] [startup] Java process started in 83 ms (pid 17000)
+[ 3688.82s] [INFO] [startup] Play to Java process: 242 ms
+[ 3710.50s] [INFO] [Arctic diagnostics] process ended after 21668 ms; exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast); pid=17000 launch=1a293a04cf9-7e4-4; shutdown hook: exit tracer was not running, so this is unknown; window opened (game folder <home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft)
+[ 3724.73s] [INFO] [startup] Asset index: checked 1 files in 0 ms, 0 downloads needed
+[ 3724.74s] [INFO] [startup] Loader libraries: checked 7 files in 2 ms, 0 downloads needed
+[ 3724.75s] [INFO] install: runtime and asset plan done at 17 ms
+[ 3724.76s] [INFO] [startup] Downloading game files: checked 77 files in 14 ms, 0 downloads needed
+[ 3724.76s] [INFO] install: files checked at 32 ms
+[ 3724.76s] [INFO] install: done at 33 ms
+[ 3724.77s] [INFO] [startup] Asset index: checked 1 files in 0 ms, 0 downloads needed
+[ 3724.78s] [INFO] install: runtime and asset plan done at 11 ms
+[ 3724.79s] [INFO] library check: 6 checksummed (6 unchanged since an earlier check), 0 fetched again
+[ 3724.81s] [INFO] [startup] Downloading game files: checked 84 files in 14 ms, 0 downloads needed
+[ 3724.82s] [INFO] install: files checked at 50 ms
+[ 3724.82s] [INFO] install: done at 51 ms
+[ 3724.82s] [INFO] ready to start in 97ms: default settings 0ms, shared files sync 4ms, read version 1ms, vanilla files 35ms, during vanilla files: pick loader 0ms, during vanilla files: loader profile 0ms, during vanilla files: arctic client 0ms, during vanilla files: performance mods 2ms, waiting for loader and mods 0ms, game files + arctic session 54ms, JVM arguments + startup cache 1ms
+[ 3724.82s] [INFO] launching: <home>\AppData\Local\ArcticLauncher\runtimes\java-runtime-epsilon\bin\javaw.exe -Xms512M -Xmx3584M -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -Darctic.launcher=0.7.3 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=-14400 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -Xlog:safepoint*=info,gc*=info:file=<home>/AppData/Local/ArcticLauncher/profiles/default/instances/fabric-26-4-1/minecraft/logs/jvm-gc.log:time,uptime,level,tags:filecount=3,filesize=5m -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump -XX:StackShadowPages=32 --enable-native-access=ALL-UNNAMED --add-exports java.base/jdk.internal.misc=ALL-UNNAMED -Djava.library.path=<home>\AppData\Local\ArcticLauncher\shared\versions\fabric-loader-0.20.1-26.4.1\natives/java -Djna.tmpdir=<home>\AppData\Local\ArcticLauncher\shared\versions\fabric-loader-0.20.1-26.4.1\natives/jna -Dorg.lwjgl.system.SharedLibraryExtractPath=<home>\AppData\Local\ArcticLauncher\shared\versions\fabric-loader-0.20.1-26.4.1\natives/lwjgl -Dio.netty.native.workdir=<home>\AppData\Local\ArcticLauncher\shared\versions\fabric-loader-0.20.1-26.4.1\natives/netty -Dminecraft.launcher.brand=arctic-launcher -Dminecraft.launcher.version=0.7.3 -cp <classpath> -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -DFabricMcEmu= net.minecraft.client.main.Main  -Dlog4j.configurationFile=<home>\AppData\Local\ArcticLauncher\shared\assets\log_configs\client-1.21.2.xml net.fabricmc.loader.impl.launch.knot.KnotClient --username <hidden> --version fabric-loader-0.20.1-26.4.1 --gameDir <home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft --assetsDir <home>\AppData\Local\ArcticLauncher\shared\assets --assetIndex 36 --uuid <hidden> --accessToken <hidden> --clientId <hidden> --xuid <hidden> --versionType release --width 854 --height 480
+[ 3724.89s] [INFO] [startup] named Java runtime checked in 61 ms
+[ 3724.89s] [INFO] GPU preference for <home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe: before=None; requested high performance=false
+[ 3724.89s] [INFO] [Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-epsilon\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 15514936 bytes @1797769689; lib/modules: 66229063 bytes @1797769904; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 15514936 bytes @1797769689; lib/modules: 66229063 bytes @1797769904
+[ 3724.91s] [INFO] [startup] Java process started in 82 ms (pid 3484)
+[ 3724.91s] [INFO] [startup] Play to Java process: 233 ms
+[ 3744.56s] [INFO] [Arctic diagnostics] process ended after 19653 ms; exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast); pid=3484 launch=1a293a0d9f0-7e4-5; shutdown hook: exit tracer was not running, so this is unknown; window opened (game folder <home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-26-4-1\minecraft)
+
+---- java ----
+Java java-runtime-epsilon, flags: -Xms512M -Xmx3584M -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -Darctic.launcher=0.7.3 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=-14400 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -Xlog:jvm-gc.log:time,uptime,level,tags:filecount=3,filesize=5m -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump -XX:StackShadowPages=32 --enable-native-access=ALL-UNNAMED --add-exports -Djava.library.path=java -Djna.tmpdir=jna -Dorg.lwjgl.system.SharedLibraryExtractPath=lwjgl -Dio.netty.native.workdir=netty -Dminecraft.launcher.brand=arctic-launcher -Dminecraft.launcher.version=0.7.3 -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -DFabricMcEmu= net.minecraft.client.main.Main  -Dlog4j.configurationFile=client-1.21.2.xml | classpath: asm-9.10.1.jar, asm-analysis-9.10.1.jar, asm-commons-9.10.1.jar, asm-tree-9.10.1.jar, asm-util-9.10.1.jar, sponge-mixin-0.17.5+mixin.0.8.7.jar, fabric-loader-0.20.1.jar, lz4-java-1.12.1-mojang.jar, azure-json-1.4.0.jar, oshi-common-7.7.2.jar, oshi-core-ffm-7.7.2.jar, gson-2.15.0.jar, failureaccess-1.0.3.jar, guava-33.8.0-jre.jar, icu4j-78.3.jar, msal4j-1.24.1.jar, authlib-13.0.85.jar, blocklist-1.0.10.jar, brigadier-1.3.11.jar, datafixerupper-11.0.22.jar, jtracy-1.14.42.jar, jtracy-1.14.42-natives-windows.jar, logging-1.7.12.jar, patchy-2.2.10.jar, text2speech-1.19.12.jar, commons-codec-1.23.0.jar, commons-io-2.22.0.jar, netty-buffer-4.2.19.Final.jar, netty-codec-base-4.2.19.Final.jar, netty-codec-compression-4.2.19.Final.jar, netty-codec-http-4.2.19.Final.jar, netty-common-4.2.19.Final.jar, netty-handler-4.2.19.Final.jar, netty-resolver-4.2.19.Final.jar, netty-transport-classes-epoll-4.2.19.Final.jar, netty-transport-classes-kqueue-4.2.19.Final.jar, netty-transport-native-unix-common-4.2.19.Final.jar, netty-transport-4.2.19.Final.jar, fastutil-8.5.19.jar, jna-platform-5.19.1-mojang.jar, jna-5.19.1-mojang.jar, jopt-simple-5.0.4.jar, commons-compress-1.28.0.jar, commons-lang3-3.22.0.jar, log4j-api-2.26.0.jar, log4j-core-2.26.0.jar, log4j-slf4j2-impl-2.26.0.jar, jorbis-0.0.17.jar, joml-1.10.9.jar, jspecify-1.0.1.jar, lwjgl-freetype-3.4.3-mojang-2.15.0.jar, lwjgl-freetype-3.4.3-mojang-2.15.0-natives-windows.jar, lwjgl-freetype-3.4.3-mojang-2.15.0-natives-windows-arm64.jar, lwjgl-jemalloc-3.4.3-mojang.jar, lwjgl-jemalloc-3.4.3-mojang-natives-windows.jar, lwjgl-jemalloc-3.4.3-mojang-natives-windows-arm64.jar, lwjgl-openal-3.4.3-mojang.jar, lwjgl-openal-3.4.3-mojang-natives-windows.jar, lwjgl-openal-3.4.3-mojang-natives-windows-arm64.jar, lwjgl-opengl-3.4.3-mojang.jar, lwjgl-opengl-3.4.3-mojang-natives-windows.jar, lwjgl-opengl-3.4.3-mojang-natives-windows-arm64.jar, lwjgl-sdl-3.4.3-mojang.jar, lwjgl-sdl-3.4.3-mojang-natives-windows.jar, lwjgl-sdl-3.4.3-mojang-natives-windows-arm64.jar, lwjgl-shaderc-3.4.3-mojang.jar, lwjgl-shaderc-3.4.3-mojang-natives-windows.jar, lwjgl-shaderc-3.4.3-mojang-natives-windows-arm64.jar, lwjgl-spvc-3.4.3-mojang.jar, lwjgl-spvc-3.4.3-mojang-natives-windows.jar, lwjgl-spvc-3.4.3-mojang-natives-windows-arm64.jar, lwjgl-stb-3.4.3-mojang.jar, lwjgl-stb-3.4.3-mojang-natives-windows.jar, lwjgl-stb-3.4.3-mojang-natives-windows-arm64.jar, lwjgl-vma-3.4.3-mojang.jar, lwjgl-vma-3.4.3-mojang-natives-windows.jar, lwjgl-vma-3.4.3-mojang-natives-windows-arm64.jar, lwjgl-vulkan-3.4.3-mojang.jar, lwjgl-3.4.3-mojang.jar, lwjgl-3.4.3-mojang-natives-windows.jar, lwjgl-3.4.3-mojang-natives-windows-arm64.jar, slf4j-api-2.0.20.jar, 26.4.1.jar
+(exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast))
+run: ended after 27 s; 44 lines printed; logs/latest.log: 1282 bytes; crash report or hs_err: none
