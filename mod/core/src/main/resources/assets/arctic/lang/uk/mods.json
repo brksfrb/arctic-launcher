@@ -414,6 +414,8 @@
   "mods.name": "Ім'я",
   "mods.name_optional": "Ім'я (необов'язково)",
   "mods.name_tags": "Ніки над головами",
+  "mods.nbt_autocomplete": "Автодоповнення NBT",
+  "mods.nbt_autocomplete_description": "Підказує NBT-теги та значення під час введення команд на кшталт /summon і /give",
   "mods.new_category": "Нове",
   "mods.new": "НОВЕ",
   "mods.new_to_try": "Новинок для проби: {0}",

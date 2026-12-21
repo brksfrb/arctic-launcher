@@ -414,6 +414,8 @@
   "mods.name": "Name",
   "mods.name_optional": "Name (optional)",
   "mods.name_tags": "Namensschilder",
+  "mods.nbt_autocomplete": "NBT-Autovervollständigung",
+  "mods.nbt_autocomplete_description": "Schlägt NBT-Tags und Werte beim Tippen von Befehlen wie /summon und /give vor",
   "mods.new_category": "Neu",
   "mods.new": "NEU",
   "mods.new_to_try": "{0} neu zum Ausprobieren",

@@ -414,6 +414,8 @@
   "mods.name": "Name",
   "mods.name_optional": "Name (optional)",
   "mods.name_tags": "Name tags",
+  "mods.nbt_autocomplete": "NBT Autocomplete",
+  "mods.nbt_autocomplete_description": "Suggests NBT tags and values as you type commands like /summon and /give",
   "mods.new_category": "New",
   "mods.new": "NEW",
   "mods.new_to_try": "{0} new to try",

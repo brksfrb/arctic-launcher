@@ -414,6 +414,8 @@
   "mods.name": "Nazwa",
   "mods.name_optional": "Nazwa (opcjonalna)",
   "mods.name_tags": "Nazwy nad głowami",
+  "mods.nbt_autocomplete": "Podpowiedzi NBT",
+  "mods.nbt_autocomplete_description": "Podpowiada tagi i wartości NBT podczas wpisywania komend takich jak /summon i /give",
   "mods.new_category": "Nowe",
   "mods.new": "NOWE",
   "mods.new_to_try": "Nowości do wypróbowania: {0}",

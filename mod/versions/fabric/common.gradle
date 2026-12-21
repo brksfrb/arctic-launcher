@@ -433,6 +433,9 @@ processResources {
 			// The F3 screen's two text lists (Debug Screen mod); from 1.21.9 it is a list of entries.
 			debugText: atLeast('1.14'),
 			slotLocks: atLeast('1.14'),
+			// NBT Autocomplete: command suggestions live in CommandSuggestions from 1.15, in the chat screen before.
+			nbtSuggestions: atLeast('1.15'),
+			nbtChatSuggestions: atLeast('1.13') && !atLeast('1.15'),
 			// No Hurt Shake hooks GameRenderer.bobHurt (every version; 26.1 changed its arguments).
 			hurtCam: atLeast('1.13'),
 			// Dynamic FPS: the frame rate limit lives in Minecraft before 1.21.2, in the limit tracker after.

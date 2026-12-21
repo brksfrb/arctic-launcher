@@ -112,6 +112,7 @@
 <% } %>		"ClientPlayerPortalMixin",
 		"OwnNametagLegacyMixin",
 		"ChatEmojiLegacyMixin",
+		"NbtTabLegacyMixin",
 		"ScreenNoticesLegacyMixin",
 		"DebugScaleLegacyMixin",
 		"NoHurtCamLegacyMixin",

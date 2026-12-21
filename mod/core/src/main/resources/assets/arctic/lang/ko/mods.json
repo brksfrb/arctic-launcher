@@ -414,6 +414,8 @@
   "mods.name": "이름",
   "mods.name_optional": "이름 (선택)",
   "mods.name_tags": "이름표",
+  "mods.nbt_autocomplete": "NBT 자동 완성",
+  "mods.nbt_autocomplete_description": "/summon, /give 같은 명령어를 입력할 때 NBT 태그와 값을 제안합니다",
   "mods.new_category": "새 기능",
   "mods.new": "신규",
   "mods.new_to_try": "새로 써 볼 기능 {0}개",

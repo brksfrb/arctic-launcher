@@ -414,6 +414,8 @@
   "mods.name": "Naam",
   "mods.name_optional": "Naam (optioneel)",
   "mods.name_tags": "Naamlabels",
+  "mods.nbt_autocomplete": "NBT-aanvulling",
+  "mods.nbt_autocomplete_description": "Stelt NBT-tags en -waarden voor terwijl je commando's als /summon en /give typt",
   "mods.new_category": "Nieuw",
   "mods.new": "NIEUW",
   "mods.new_to_try": "{0} nieuw om te proberen",

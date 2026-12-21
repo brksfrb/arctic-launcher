@@ -1125,6 +1125,9 @@ final class ModCatalog {
 				"unicode emoji symbols heart star shortcode")
 				.toggle(() -> c.chatEmoji, on -> c.chatEmoji = on)
 				.page(EmojiTab::new));
+		out.add(new Mod("nbtautocomplete", Lang.t("mods.nbt_autocomplete"), Lang.t("mods.nbt_autocomplete_description"), "palette", Category.CHAT,
+				"nbt snbt tag data command summon give setblock tab complete suggestions entity item block")
+				.toggle(() -> c.nbtAutocomplete, on -> c.nbtAutocomplete = on));
 		out.add(new Mod("messages", Lang.t("mods.quick_messages"), Lang.t("mods.keys_that_send_a_line_or_a_command"), "messages", Category.CHAT,
 				"macro bind auto text autotext hotkey keybind key chat message command send spam gg quick messages") // i18n-ignore
 				.settings(ChatForms::quickMessages));

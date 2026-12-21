@@ -414,6 +414,8 @@
   "mods.name": "Ad",
   "mods.name_optional": "Ad (isteğe bağlı)",
   "mods.name_tags": "İsim etiketleri",
+  "mods.nbt_autocomplete": "NBT Otomatik Tamamlama",
+  "mods.nbt_autocomplete_description": "/summon ve /give gibi komutları yazarken NBT etiketlerini ve değerlerini önerir",
   "mods.new_category": "Yeni",
   "mods.new": "YENİ",
   "mods.new_to_try": "Denenecek {0} yenilik",

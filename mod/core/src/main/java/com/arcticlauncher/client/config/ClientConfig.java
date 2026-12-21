@@ -509,6 +509,8 @@ public final class ClientConfig {
 	public int chatHistory = 10_000;
 	/** Type ":heart:" and it sends the symbol. */
 	public boolean chatEmoji = true;
+	/** NBT Autocomplete: suggest NBT tags (and some values) while typing them in a command. */
+	public boolean nbtAutocomplete = true;
 	/** Saved chat filters (the History tab and the filtered-chat HUD widget). */
 	public java.util.List<ChatFilter> chatFilters = new java.util.ArrayList<ChatFilter>();
 	/** The filter the filtered-chat widget shows (a name from {@link #chatFilters}). */
