@@ -143,6 +143,10 @@ fn match_updates(
     titles: &HashMap<String, String>,
 ) -> UpdateCheck {
     let mut out = UpdateCheck::default();
+    // Copies of one file (same SHA-1) and files that would update to the same new name are
+    // offered once: the extra copies would only fail when the first one is already updated.
+    let mut seen_sha1 = std::collections::HashSet::new();
+    let mut seen_new = std::collections::HashSet::new();
     for pack in hashed {
         let Some(have) = current.get(&pack.sha1) else {
             out.not_on_modrinth += 1;
@@ -159,6 +163,15 @@ fn match_updates(
             .primary_file()
             .map(|f| f.filename.clone())
             .unwrap_or_default();
+        if !seen_sha1.insert(pack.sha1.clone())
+            || (new_file_name != pack.file_name && !seen_new.insert(new_file_name.clone()))
+        {
+            log::info!(
+                "pack update check: {} is a duplicate, skipped",
+                pack.file_name
+            );
+            continue;
+        }
         out.updates.push(PackUpdate {
             file_name: pack.file_name.clone(),
             project_id: have.project_id.clone(),
@@ -266,37 +279,82 @@ fn apply_one(
             "a file called {to} is already in the folder"
         )));
     }
-    packs::download_version(kind, &update.version, false, game_dir, progress)?;
     if !renamed {
-        return Ok(());
+        // Same name: the new file replaces the old one in place once it is downloaded and
+        // verified, and nothing else refers to a different name.
+        return packs::download_replacing(&update.version, kind, game_dir, progress);
     }
-    let moved = (|| -> Result<()> {
+    packs::download_version(kind, &update.version, false, game_dir, progress)?;
+    swap_in(kind, game_dir, game, update)
+}
+
+/// The new file `update.new_file_name` is in the folder: point the game's settings, the pack's
+/// group and Iris's per-pack settings at it and remove the old file. If any step fails,
+/// everything is put back and the new file is removed, so the pack stays exactly as it was.
+fn swap_in(kind: PackKind, game_dir: &Path, game: &str, update: &PackUpdate) -> Result<()> {
+    let dir = game_dir.join(kind.folder());
+    let (from, to) = (update.file_name.as_str(), update.new_file_name.as_str());
+    let old = dir.join(from);
+    let config = packs::active_config_path(kind, game_dir);
+    let config_before = match std::fs::read(&config) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            discard_new(&dir, to);
+            return Err(Error::io(&config, e));
+        }
+    };
+    let groups_before = PackGroups::load(game_dir);
+    let (old_options, new_options) = (
+        dir.join(format!("{from}.txt")),
+        dir.join(format!("{to}.txt")),
+    );
+    let (mut config_done, mut options_done, mut groups_done) = (false, false, false);
+    let result = (|| -> Result<()> {
+        config_done = true;
         packs::rename_active(kind, game_dir, game, from, to)?;
-        let mut groups = PackGroups::load(game_dir);
+        if kind == PackKind::Shader && old_options.is_file() && !new_options.exists() {
+            // Iris keeps a pack's chosen options in a file named after it.
+            std::fs::rename(&old_options, &new_options).map_err(|e| Error::io(&old_options, e))?;
+            options_done = true;
+        }
+        let mut groups = groups_before.clone();
         if groups.rename(kind, from, to) {
+            groups_done = true;
             groups.save(game_dir)?;
         }
-        Ok(())
+        std::fs::remove_file(&old).map_err(|e| Error::io(&old, e))
     })();
-    if let Err(e) = moved {
-        // Keep the old pack as it was rather than leaving two.
-        let _ = std::fs::remove_file(dir.join(to));
-        let _ = pack_index::forget(&dir, to);
+    if let Err(e) = result {
+        if groups_done && let Err(e) = groups_before.save(game_dir) {
+            log::warn!("pack update: can't restore the pack groups: {e}");
+        }
+        if options_done && let Err(e) = std::fs::rename(&new_options, &old_options) {
+            log::warn!("pack update: can't restore {from}.txt: {e}");
+        }
+        if config_done {
+            let restored = match &config_before {
+                Some(bytes) => crate::storage::write_atomic(&config, bytes),
+                None => Ok(()),
+            };
+            if let Err(e) = restored {
+                log::warn!("pack update: can't restore {}: {e}", config.display());
+            }
+        }
+        discard_new(&dir, to);
         return Err(e);
     }
-    if kind == PackKind::Shader {
-        // Iris keeps a pack's chosen options in a file named after it.
-        let (old_options, new_options) = (
-            dir.join(format!("{from}.txt")),
-            dir.join(format!("{to}.txt")),
-        );
-        if old_options.is_file() && !new_options.exists() {
-            let _ = std::fs::rename(&old_options, &new_options);
-        }
+    // The old file is gone for good; a stale index entry is harmless.
+    if let Err(e) = pack_index::forget(&dir, from) {
+        log::info!("pack update: can't drop {from} from the pack index: {e}");
     }
-    std::fs::remove_file(&old).map_err(|e| Error::io(&old, e))?;
-    pack_index::forget(&dir, from)?;
     Ok(())
+}
+
+/// Throw away a downloaded file that wasn't taken into use.
+fn discard_new(dir: &Path, name: &str) {
+    let _ = std::fs::remove_file(dir.join(name));
+    let _ = pack_index::forget(dir, name);
 }
 
 #[cfg(test)]
@@ -512,5 +570,139 @@ mod tests {
         pack_index::forget(dir.path(), "a.zip").unwrap();
         let left = pack_index::tracked(dir.path());
         assert_eq!(left, vec![entry("b.zip")]);
+    }
+
+    fn update(from: &str, to: &str) -> PackUpdate {
+        PackUpdate {
+            file_name: from.into(),
+            project_id: "P".into(),
+            title: "Fancy".into(),
+            current: "v1".into(),
+            latest: "v2".into(),
+            new_file_name: to.into(),
+            sha1: String::new(),
+            version: version("v2", "P", to, "release", "2024-06-01T00:00:00Z"),
+        }
+    }
+
+    /// A game folder with both pack files, `options.txt` and a group on the old name.
+    fn game_with_packs() -> tempfile::TempDir {
+        let game = tempfile::tempdir().unwrap();
+        let packs = game.path().join("resourcepacks");
+        fs::create_dir(&packs).unwrap();
+        fs::write(packs.join("Fancy-1.zip"), b"old").unwrap();
+        fs::write(packs.join("Fancy-2.zip"), b"new").unwrap();
+        fs::write(game.path().join("options.txt"), OPTIONS).unwrap();
+        let mut groups = PackGroups::default();
+        groups.set(PackKind::Resource, "Fancy-1.zip", Some("PvP"));
+        groups.save(game.path()).unwrap();
+        game
+    }
+
+    #[test]
+    fn swap_in_moves_everything_to_the_new_name() {
+        let game = game_with_packs();
+        swap_in(
+            PackKind::Resource,
+            game.path(),
+            "1.21.1",
+            &update("Fancy-1.zip", "Fancy-2.zip"),
+        )
+        .unwrap();
+        let packs = game.path().join("resourcepacks");
+        assert!(!packs.join("Fancy-1.zip").exists() && packs.join("Fancy-2.zip").is_file());
+        let options = fs::read_to_string(game.path().join("options.txt")).unwrap();
+        assert!(options.contains("file/Fancy-2.zip") && !options.contains("Fancy-1"));
+        let groups = PackGroups::load(game.path());
+        assert_eq!(
+            groups.group_of(PackKind::Resource, "Fancy-2.zip"),
+            Some("PvP")
+        );
+    }
+
+    #[test]
+    fn failing_to_remove_the_old_file_rolls_everything_back() {
+        let game = game_with_packs();
+        let packs = game.path().join("resourcepacks");
+        // A non-empty folder can't be removed as a file.
+        fs::remove_file(packs.join("Fancy-1.zip")).unwrap();
+        fs::create_dir(packs.join("Fancy-1.zip")).unwrap();
+        fs::write(packs.join("Fancy-1.zip/pack.mcmeta"), b"{}").unwrap();
+        let err = swap_in(
+            PackKind::Resource,
+            game.path(),
+            "1.21.1",
+            &update("Fancy-1.zip", "Fancy-2.zip"),
+        );
+        assert!(err.is_err());
+        assert_eq!(
+            fs::read_to_string(game.path().join("options.txt")).unwrap(),
+            OPTIONS
+        );
+        assert!(packs.join("Fancy-1.zip").is_dir() && !packs.join("Fancy-2.zip").exists());
+        let groups = PackGroups::load(game.path());
+        assert_eq!(
+            groups.group_of(PackKind::Resource, "Fancy-1.zip"),
+            Some("PvP")
+        );
+        assert_eq!(groups.group_of(PackKind::Resource, "Fancy-2.zip"), None);
+    }
+
+    #[test]
+    fn failing_to_save_the_groups_restores_the_settings() {
+        let game = game_with_packs();
+        // The groups file's folder can't be written to; options.txt lives elsewhere.
+        let config = game.path().join("config");
+        let mut perms = fs::metadata(&config).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(true);
+        fs::set_permissions(&config, perms.clone()).unwrap();
+        if fs::write(config.join("probe"), b"").is_ok() {
+            // Running as a user that ignores permissions (root): can't make the save fail.
+            return;
+        }
+        let result = swap_in(
+            PackKind::Resource,
+            game.path(),
+            "1.21.1",
+            &update("Fancy-1.zip", "Fancy-2.zip"),
+        );
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        fs::set_permissions(&config, perms).unwrap();
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_to_string(game.path().join("options.txt")).unwrap(),
+            OPTIONS
+        );
+        let packs = game.path().join("resourcepacks");
+        assert!(packs.join("Fancy-1.zip").is_file() && !packs.join("Fancy-2.zip").exists());
+    }
+
+    #[test]
+    fn unreadable_iris_properties_is_an_error_not_a_skip() {
+        let game = tempfile::tempdir().unwrap();
+        fs::create_dir_all(game.path().join("config/iris.properties")).unwrap();
+        let r = packs::rename_active(PackKind::Shader, game.path(), "1.21.1", "a.zip", "b.zip");
+        assert!(r.is_err());
+    }
+
+    #[test]
+    fn copies_and_name_clashes_are_offered_once() {
+        let old = version("v1", "P", "Fancy-1.zip", "release", "2024-01-01T00:00:00Z");
+        let new = version("v2", "P", "Fancy-2.zip", "release", "2024-06-01T00:00:00Z");
+        let check = run(
+            PackKind::Resource,
+            "1.21.1",
+            &[
+                pack("Fancy-1.zip", "h1"),
+                pack("Fancy-1 (copy).zip", "h1"),
+                pack("Other.zip", "h2"),
+            ],
+            &[("h1", old.clone()), ("h2", old)],
+            &[("h1", new.clone()), ("h2", new)],
+        );
+        assert_eq!(check.updates.len(), 1);
+        assert_eq!(check.updates[0].file_name, "Fancy-1.zip");
     }
 }

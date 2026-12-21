@@ -245,6 +245,28 @@ pub(super) fn download_version(
     })
 }
 
+/// Download `version` over the installed file of the same name. The download goes to a
+/// `.part` file, is checked against the published SHA-1 and only then moved over the old file,
+/// so a failed download leaves the installed pack alone. (`download_version` would skip a file
+/// of the same size, so this one always fetches.)
+pub(super) fn download_replacing(
+    version: &modrinth::Version,
+    kind: PackKind,
+    game_dir: &Path,
+    progress: Progress,
+) -> Result<()> {
+    let dest = game_dir.join(kind.folder());
+    let (job, entry) = prepare_archive(version, &dest)?;
+    if job.sha1.is_none() {
+        return Err(Error::Other(
+            "Modrinth gave no checksum for the new file".into(),
+        ));
+    }
+    let _lock = pack_index::lock(&dest)?;
+    crate::net::download_all_with_replacements("Downloading", Vec::new(), vec![job], progress)?;
+    pack_index::record(&dest, [entry])
+}
+
 fn prepare_archive(
     version: &modrinth::Version,
     dir: &Path,
@@ -592,6 +614,14 @@ fn set_shader(game_dir: &Path, file_name: &str, on: bool) -> Result<()> {
     std::fs::write(&path, props).map_err(|e| Error::io(&path, e))
 }
 
+/// The game file that records which packs of `kind` are in use.
+pub(super) fn active_config_path(kind: PackKind, game_dir: &Path) -> PathBuf {
+    game_dir.join(match kind {
+        PackKind::Resource => OPTIONS,
+        PackKind::Shader => IRIS_CONFIG,
+    })
+}
+
 const INCOMPATIBLE_PACKS_KEY: &str = "incompatibleResourcePacks:";
 
 /// A pack file that changed its name (an update): make the game keep using it. The new name
@@ -619,8 +649,10 @@ pub(super) fn rename_active(
         }
         PackKind::Shader => {
             let path = game_dir.join(IRIS_CONFIG);
-            let Ok(props) = std::fs::read_to_string(&path) else {
-                return Ok(());
+            let props = match std::fs::read_to_string(&path) {
+                Ok(props) => props,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(e) => return Err(Error::io(&path, e)),
             };
             match renamed_in_iris(&props, old, new) {
                 Some(text) => crate::storage::write_atomic(&path, text.as_bytes()),

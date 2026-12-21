@@ -351,12 +351,13 @@ impl ArcticApp {
                 .on_hover_text(t!("instances.preview_project"))
                 .clicked();
         }
-        // The text, between the picture and the buttons.
+        // The text, between the picture and the buttons (which give way on a narrow window).
+        let controls_width = CONTROLS_WIDTH.min((rect.width() - THUMB.x - 140.0).max(160.0));
         let text_left = thumb.right() + 12.0;
         let text_rect = egui::Rect::from_min_max(
             egui::pos2(text_left, rect.top()),
             egui::pos2(
-                (rect.right() - CONTROLS_WIDTH).max(text_left + 120.0),
+                (rect.right() - controls_width).max(text_left + 120.0),
                 rect.bottom(),
             ),
         );
@@ -417,7 +418,7 @@ impl ArcticApp {
         // The buttons, right-aligned and centered on the row.
         let controls = egui::Rect::from_min_max(
             egui::pos2(
-                (rect.right() - CONTROLS_WIDTH).max(text_rect.right()),
+                (rect.right() - controls_width).max(text_rect.right()),
                 rect.top(),
             ),
             rect.max,
