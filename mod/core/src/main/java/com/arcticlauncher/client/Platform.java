@@ -554,6 +554,16 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
+	/** The Smooth Skies hooks work on this version. */
+	default boolean smoothSkiesWorks() {
+		return false;
+	}
+
+	/** This version still draws the dark void disc Smooth Skies lowers (26.4 does not). */
+	default boolean smoothSkiesDarkDiscWorks() {
+		return true;
+	}
+
 	/** The horse you ride or aim at: {speed in blocks per second, jump height in blocks, health, max health}, or null. */
 	default float[] horseStats() {
 		return null;

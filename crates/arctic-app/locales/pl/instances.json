@@ -437,5 +437,15 @@
   "instances.vanilla_stays_vanilla": "Vanilla zostaje vanilla: bez Arctic Client, bez modów wydajnościowych i bez shaderów. Kosmetyki, odznaki i Play Together wymagają klienta: graj w instancji Arctic albo w instancji Fabric z włączonym Arctic Client.",
   "instances.vanilla_try_fabric": "Chcesz mody wydajnościowe lub shadery? Utwórz instancję Fabric.",
   "instances.the_arctic_instance_always_plays_with_the_client": "W instancji Arctic zawsze włączony: menu, HUD i wygląd Arctic w grze. Do własnych modów utwórz instancję Fabric.",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Shadery nie są dostępne w Minecrafcie {version}: Iris nie ma dla niego wersji."
+  "instances.shaders_arent_available_on_this_version_iris_has": "Shadery nie są dostępne w Minecrafcie {version}: Iris nie ma dla niego wersji.",
+  "instances.update": "Aktualizuj",
+  "instances.update_available_short": "Dostępna aktualizacja",
+  "instances.update_to": "Zaktualizuj do {version}",
+  "instances.not_from_modrinth": "Nie pochodzi z Modrinth",
+  "instances.not_from_modrinth_hint": "Ten pakiet nie jest na Modrinth, więc nie można go podejrzeć ani sprawdzić pod kątem aktualizacji. Zostaje bez zmian.",
+  "instances.packs_not_from_modrinth": "{count} spoza Modrinth: zostają bez zmian.",
+  "instances.all_your_packs_are_up_to_date": "Wszystkie twoje pakiety są aktualne.",
+  "instances.updating_packs": "Aktualizowanie pakietów…",
+  "instances.could_not_update_packs": "Nie udało się zaktualizować pakietów",
+  "instances.pack_update_failed": "{file}: {e}"
 }

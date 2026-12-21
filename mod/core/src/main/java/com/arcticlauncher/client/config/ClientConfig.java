@@ -312,6 +312,8 @@ public final class ClientConfig {
 	public boolean chatOff;
 	/** Hide titles: the big title and subtitle never show. */
 	public boolean hideTitles;
+	/** Title Fixer: a title or subtitle too wide for the screen is shrunk to fit (on unless turned off). */
+	public boolean titleFixer = true;
 	/** Sound Changer: single sounds quieter or louder. */
 	public boolean soundChanger;
 	public java.util.List<SoundRule> soundRules = new java.util.ArrayList<SoundRule>();
@@ -452,6 +454,10 @@ public final class ClientConfig {
 	public int enchantDescriptionStyle;
 	public boolean enchantDescriptionsShiftOnly;
 	public boolean enchantDescriptionsAllItems;
+	/** Fuel Info: furnace, smoker, blast furnace and brewing stand hovers (see FuelInfo). */
+	public boolean fuelInfo = true;
+	/** Fuel Info: how many items a fuel smelts, in its tooltip. */
+	public boolean fuelInfoTooltip = true;
 	public boolean armorHider;
 	public boolean hideHelmet = true;
 	public boolean hideChestplate = true;
@@ -464,11 +470,24 @@ public final class ClientConfig {
 	public int glintColorOff;
 	public boolean fogOff;
 	public double fogScale = 3.0;
+	/** Smooth Skies: sky and void fixes (on by default), each part with its own switch. */
+	public boolean smoothSkies = true;
+	public boolean skyFixClipping = true;
+	public boolean skyLowerVoid = true;
+	public boolean skySmoothFog = true;
+	public boolean skyClear;
+	public boolean skyRemoveInVoid;
 	public double mobSizeFactor = 1.5;
 	/** A pop-up with your coordinates when you die. */
 	public boolean deathNotice = true;
 	/** New screenshots go straight onto the clipboard. */
 	public boolean copyScreenshots;
+	/** Key that saves a high-resolution screenshot ("key.keyboard.unknown" = not bound). */
+	public String hiresScreenshotKey = "key.keyboard.unknown";
+	/** High-res screenshot size, a {@code HiresScreenshot.Resolution} id: 1080p, 1440p, 4k or 8k. */
+	public String hiresScreenshotResolution = "4k";
+	/** The HUD is left out of high-res screenshots. */
+	public boolean hiresScreenshotHideHud;
 	/** The HUD style preset last applied to every widget (see HudStyles). */
 	public String hudStyle = "clean";
 	/** Waypoints drawn where they are in the world (not just on the Compass). */
@@ -698,6 +717,10 @@ public final class ClientConfig {
 		if (chatFeedFilter == null) {
 			chatFeedFilter = "";
 		}
+		if (hiresScreenshotKey == null) {
+			hiresScreenshotKey = "key.keyboard.unknown";
+		}
+		hiresScreenshotResolution = com.arcticlauncher.client.feature.HiresScreenshot.Resolution.parse(hiresScreenshotResolution).id();
 		if (replayKey == null) {
 			replayKey = "key.keyboard.f9";
 		}

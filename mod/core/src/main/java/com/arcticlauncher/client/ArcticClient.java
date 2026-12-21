@@ -527,6 +527,7 @@ public final class ArcticClient {
 			com.arcticlauncher.client.servers.QuickJoin.tick(platform);
 			STOPWATCH.tick(!screenOpen && platform.isKeyDown(config.stopwatchKey));
 			LIGHT_OVERLAY.tick(platform, config, screenOpen);
+			com.arcticlauncher.client.feature.HiresScreenshot.tick(platform, config, screenOpen);
 		}
 	}
 
