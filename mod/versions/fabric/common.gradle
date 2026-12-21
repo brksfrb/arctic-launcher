@@ -318,6 +318,9 @@ processResources {
 			// Fog: stretching the fog distance has a simple hook from 1.14 up to 1.21.4 (1.21.5 sends the fog to the GPU as a buffer).
 			fogHook: atLeast('1.13') && !atLeast('1.21.5'),
 			fogBuffer: atLeast('1.21.5'),
+			// Smooth Skies: the sky renderer of 26.1 and newer (the dark disc is gone in 26.4).
+			smoothSkies: atLeast('26.1'),
+			smoothSkyDisc: atLeast('26.1') && !atLeast('26.4'),
 			recipeBookPeek: atLeast('1.21.6'),
 			recipeBookScreen: atLeast('1.21.2'),
 			chunkOwn13: atLeast('1.13') && !atLeast('1.14'),
