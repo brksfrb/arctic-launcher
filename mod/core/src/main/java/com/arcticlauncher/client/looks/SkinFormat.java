@@ -40,7 +40,7 @@ public final class SkinFormat {
 	static BufferedImage modern(BufferedImage in) {
 		int w = in.getWidth();
 		int h = in.getHeight();
-		if (w % BASE != 0 || (h != w && h * 2 != w)) {
+		if (w % BASE != 0 || (h != w && w / 2 != h)) {
 			return null;
 		}
 		int s = w / BASE;
@@ -48,7 +48,7 @@ public final class SkinFormat {
 		// Copied as is (drawing would drop the colour of see-through pixels).
 		out.setRGB(0, 0, w, h, in.getRGB(0, 0, w, h, null, 0, w), 0, w);
 		Graphics2D g = out.createGraphics();
-		if (h * 2 == w) {
+		if (w / 2 == h) {
 			// The left leg and arm are the right ones mirrored (as Minecraft does it).
 			int[][] copies = {
 					{24, 48, 20, 52, 4, 16, 8, 20}, {28, 48, 24, 52, 8, 16, 12, 20},

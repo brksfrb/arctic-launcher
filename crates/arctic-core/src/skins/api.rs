@@ -85,9 +85,14 @@ pub fn profile(token: &str) -> Result<Profile> {
     read_profile(resp)
 }
 
-/// Upload a skin PNG and make it active.
+/// Upload a skin PNG and make it active. Minecraft's own services take only 64×64 and 64×32 skins; HD skins
+/// live in the Arctic library and on the Arctic server.
 pub fn upload_skin(token: &str, variant: Variant, png: &[u8]) -> Result<Profile> {
-    super::decode(png)?;
+    if super::decode(png)?.is_hd() {
+        return Err(Error::Other(
+            "Minecraft only takes 64×64 or 64×32 skins; HD skins work with Arctic".into(),
+        ));
+    }
     let boundary = format!("----arctic{}", uuid::Uuid::new_v4().simple());
     let body = multipart(&boundary, variant, png);
     let resp = agent()

@@ -616,6 +616,11 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public boolean smoothSkiesWorks() {
+		return true;
+	}
+
+	@Override
 	public boolean horseStatsWorks() {
 		return true;
 	}

@@ -153,6 +153,8 @@ def renames = [
 		['MC < 1.14', 'AbstractWidget', 'ButtonWidget'],
 		['MC < 1.14', 'Button', 'ButtonWidget'],
 		['MC < 1.15', 'setShiftKeyDown', 'setSneaking'],
+		// SkyRenderer.extractRenderState has that name from 1.21.9 (the rename above is for the other render states).
+		['MC >= 1.21.9', 'SKY_EXTRACT_STATE', 'extractRenderState'],
 ]
 
 /** Rewrites that need a pattern, as [condition, regex, replacement], applied after the names above. */
@@ -318,7 +320,20 @@ processResources {
 			// Fog: stretching the fog distance has a simple hook from 1.14 up to 1.21.4 (1.21.5 sends the fog to the GPU as a buffer).
 			fogHook: atLeast('1.13') && !atLeast('1.21.5'),
 			fogBuffer: atLeast('1.21.5'),
+			// Smooth Skies: far plane (camera 26.1+, GameRenderer.getDepthFar 1.17+, projection call 1.13-1.16), the sky pass
+			// (LevelRenderer up to 1.21.8, SkyRenderer from 1.21.9), the dark disc (gone in 26.4) and the fog (three shapes).
+			smoothSkies: atLeast('26.1'),
+			skyDepthFar: atLeast('1.17') && !atLeast('26.1'),
+			skyProjectionOld: atLeast('1.13') && !atLeast('1.17'),
+			skyLevel: atLeast('1.13') && !atLeast('1.21.9'),
+			skyRenderer: atLeast('1.21.9'),
+			smoothSkyDisc: atLeast('1.21.9') && !atLeast('26.4'),
+			skyFogData: atLeast('1.21.6'),
+			skyFogParams: atLeast('1.21.2') && !atLeast('1.21.6'),
+			skyFogOld: atLeast('1.13') && !atLeast('1.21.2'),
 			recipeBookPeek: atLeast('1.21.6'),
+			// Fuel Info's furnace and brewing stand hovers and fuel tooltip need 1.14's furnace menu.
+			fuelInfo: atLeast('1.14'),
 			recipeBookScreen: atLeast('1.21.2'),
 			chunkOwn13: atLeast('1.13') && !atLeast('1.14'),
 			// Light Overlay draws through 1.21.11's debug-quad pipeline (the render API changes from 26.1).

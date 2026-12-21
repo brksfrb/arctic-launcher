@@ -30,6 +30,9 @@ public final class ContainerOverlay {
 		if (ArcticClient.config().shulkerPeek && hovered != null && hovered.hasItem()) {
 			ContainerPeek.hover(g, mouseX, mouseY, hovered.getItem());
 		}
+		//#if MC >= 1.14
+		FuelHover.draw(g, mouseX, mouseY);
+		//#endif
 	}
 }
 //#endif

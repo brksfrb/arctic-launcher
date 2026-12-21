@@ -433,5 +433,15 @@
   "instances.vanilla_stays_vanilla": "Vanillaはそのままのバニラです。Arctic Client、パフォーマンスMod、シェーダーはありません。コスメ、バッジ、Play TogetherにはClientが必要です。Arctic インスタンス、またはArctic ClientをオンにしたFabricインスタンスで遊んでください。",
   "instances.vanilla_try_fabric": "パフォーマンスModやシェーダーを使いたい場合は、Fabricインスタンスを作成してください。",
   "instances.the_arctic_instance_always_plays_with_the_client": "Arctic インスタンスでは常にオン：ゲーム内で Arctic のメニュー、HUD、見た目が使えます。自分の MOD を使うなら Fabric インスタンスを作成してください。",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version} ではシェーダーを利用できません。この版向けの Iris がありません。"
+  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version} ではシェーダーを利用できません。この版向けの Iris がありません。",
+  "instances.update": "更新",
+  "instances.update_available_short": "アップデートあり",
+  "instances.update_to": "{version} に更新",
+  "instances.not_from_modrinth": "Modrinth のものではありません",
+  "instances.not_from_modrinth_hint": "このパックは Modrinth にないため、プレビューも更新確認もできません。そのまま残されます。",
+  "instances.packs_not_from_modrinth": "Modrinth のものではない {count} 件: そのまま残されます。",
+  "instances.all_your_packs_are_up_to_date": "すべてのパックが最新です。",
+  "instances.updating_packs": "パックを更新中…",
+  "instances.could_not_update_packs": "パックを更新できませんでした",
+  "instances.pack_update_failed": "{file}: {e}"
 }

@@ -11,17 +11,35 @@ use super::Load;
 use super::hub::{project_tags, stats_counts};
 use super::mods_page::{ICON, mod_icon, visible_rows_with_height};
 use crate::app::ArcticApp;
+use crate::art::icons::Icon;
 use crate::tasks::Tasks;
 use crate::{t, tf, theme, widgets};
 
 const MIN_CARD_WIDTH: f32 = 250.0;
 const CARD_SPACING: f32 = 6.0;
 
+/// Where a card grid is shown: Discover installs through its selection and install dialogs; the
+/// instance's own Packs tab installs straight into that instance.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum GridMode {
+    Discover,
+    InstanceTab,
+}
+
+/// What a card shows besides the project itself.
+struct CardOpts<'a> {
+    shader_note: Option<&'a str>,
+    installed: bool,
+    mode: GridMode,
+}
+
 #[derive(Default)]
 pub(super) struct HubBanners {
     /// A missing value also covers a pending lookup or a project with no gallery.
     sources: HashMap<String, Option<String>>,
     images: HashMap<String, Load<BannerImage>>,
+    /// The images drawn since the last [`Self::end_frame`].
+    seen: HashSet<String>,
 }
 
 struct BannerImage {
@@ -36,18 +54,15 @@ impl Drop for BannerImage {
 }
 
 impl HubBanners {
-    fn source(&mut self, tasks: &Tasks, hit: &ProjectHit) -> Option<&str> {
-        let url = self
-            .sources
-            .entry(hit.project_id.clone())
-            .or_insert_with(|| {
-                if hit.featured_gallery.is_none() {
-                    tasks.hub_banner(hit.project_id.clone());
-                }
-                hit.featured_gallery.clone()
-            });
-        if hit.featured_gallery.is_some() && *url != hit.featured_gallery {
-            url.clone_from(&hit.featured_gallery);
+    fn source(&mut self, tasks: &Tasks, project: &str, featured: Option<&str>) -> Option<&str> {
+        let url = self.sources.entry(project.to_owned()).or_insert_with(|| {
+            if featured.is_none() {
+                tasks.hub_banner(project.to_owned());
+            }
+            featured.map(str::to_owned)
+        });
+        if featured.is_some() && url.as_deref() != featured {
+            *url = featured.map(str::to_owned);
         }
         url.as_deref()
     }
@@ -79,10 +94,24 @@ impl HubBanners {
         }
     }
 
-    fn paint(&mut self, ui: &egui::Ui, tasks: &Tasks, hit: &ProjectHit, rect: egui::Rect) {
-        let Some(url) = self.source(tasks, hit).map(str::to_owned) else {
-            return;
+    /// Draw a project's featured image cropped to `rect`, asking for it the first time it is
+    /// on screen. Returns whether an image was drawn (not yet loaded, or none: the caller
+    /// keeps its placeholder).
+    pub(super) fn paint_project(
+        &mut self,
+        ui: &egui::Ui,
+        tasks: &Tasks,
+        project: &str,
+        featured: Option<&str>,
+        rect: egui::Rect,
+    ) -> bool {
+        let Some(url) = self.source(tasks, project, featured).map(str::to_owned) else {
+            return false;
         };
+        let mut painted = false;
+        if !self.seen.contains(&url) {
+            self.seen.insert(url.clone());
+        }
         match self.images.entry(url) {
             Entry::Vacant(entry) => {
                 tasks.mod_gallery_image(entry.key().clone());
@@ -99,6 +128,7 @@ impl HubBanners {
                                 .uv(egui::Rect::from_center_size(egui::pos2(0.5, 0.5), uv))
                                 .corner_radius(8)
                                 .paint_at(ui, rect);
+                            painted = true;
                         }
                         Ok(egui::load::TexturePoll::Pending { .. }) => {}
                         Err(e) => {
@@ -108,10 +138,46 @@ impl HubBanners {
                 }
             }
         }
+        painted
+    }
+
+    /// Release decoded images and textures of cards that weren't drawn this frame (a later
+    /// visit reads the disk cache). Call once per frame, after every card was drawn.
+    pub(super) fn end_frame(&mut self) {
+        let seen = std::mem::take(&mut self.seen);
+        self.images
+            .retain(|url, state| !matches!(state, Load::Ready(_)) || seen.contains(url));
     }
 }
 
 impl ArcticApp {
+    /// "Install" (or a spinner while it installs) on an instance-tab card.
+    fn pack_install_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        instance: &Instance,
+        kind: PackKind,
+        hit: &ProjectHit,
+        installed: bool,
+    ) {
+        let p = self.palette();
+        if self.inst.packs.installing.contains(&hit.project_id) {
+            ui.spinner();
+        } else if widgets::button(ui, p, Some(Icon::Plus), t!("instances.install"), true).clicked()
+        {
+            self.inst.packs.installing.insert(hit.project_id.clone());
+            self.tasks.pack_install(
+                instance.clone(),
+                kind,
+                hit.project_id.clone(),
+                self.pack_game(instance),
+            );
+        }
+        if installed {
+            ui.label(RichText::new(t!("instances.installed")).color(p.accent));
+        }
+    }
+
     pub(super) fn hub_card_grid(
         &mut self,
         ui: &mut egui::Ui,
@@ -119,10 +185,11 @@ impl ArcticApp {
         target: &Instance,
         hits: &[ProjectHit],
         installed: &HashSet<String>,
+        mode: GridMode,
     ) {
         let p = self.palette();
         let game = self.pack_game(target);
-        let shader_note = (kind == PackKind::Shader)
+        let shader_note = (kind == PackKind::Shader && mode == GridMode::Discover)
             .then(|| self.shader_note(target))
             .flatten();
         let gap = ui.spacing().item_spacing.x;
@@ -154,7 +221,6 @@ impl ArcticApp {
             + (sections - 1) as f32 * CARD_SPACING;
         let card_height = content_height + margin.y;
         let row_height = card_height + ui.spacing().item_spacing.y;
-        let mut visible = HashSet::new();
         visible_rows_with_height(ui, hits.len().div_ceil(columns), row_height, |ui, row| {
             let first = row * columns;
             let end = (first + columns).min(hits.len());
@@ -178,15 +244,17 @@ impl ArcticApp {
                             target,
                             kind,
                             hit,
-                            shader_note.as_deref(),
-                            installed.contains(&hit.project_id),
+                            CardOpts {
+                                shader_note: shader_note.as_deref(),
+                                installed: installed.contains(&hit.project_id),
+                                mode,
+                            },
                         )
                     })
                     .inner;
-                if let Some(Some(url)) = self.inst.hub.banners.sources.get(&hit.project_id) {
-                    visible.insert(url.clone());
-                }
-                if open {
+                if open && mode == GridMode::InstanceTab {
+                    self.open_project_preview(ui.ctx(), hit.clone(), Some(kind));
+                } else if open {
                     self.open_discover_project(
                         ui.ctx(),
                         target,
@@ -198,11 +266,9 @@ impl ArcticApp {
             }
         });
         // Release decoded images and textures as their cards scroll away. A later visit uses disk.
-        self.inst
-            .hub
-            .banners
-            .images
-            .retain(|url, state| !matches!(state, Load::Ready(_)) || visible.contains(url));
+        if mode == GridMode::Discover {
+            self.inst.hub.banners.end_frame();
+        }
     }
 
     fn hub_image_card(
@@ -211,9 +277,13 @@ impl ArcticApp {
         target: &Instance,
         kind: PackKind,
         hit: &ProjectHit,
-        shader_note: Option<&str>,
-        installed: bool,
+        opts: CardOpts,
     ) -> bool {
+        let CardOpts {
+            shader_note,
+            installed,
+            mode,
+        } = opts;
         let p = self.palette();
         let game = self.pack_game(target);
         let width = ui.available_width();
@@ -224,9 +294,15 @@ impl ArcticApp {
         let mut open = preview_click(response);
         if ui.is_rect_visible(banner) {
             ui.painter().rect_filled(banner, 8, p.surface_hover);
-            self.inst.hub.banners.paint(ui, &self.tasks, hit, banner);
+            self.inst.hub.banners.paint_project(
+                ui,
+                &self.tasks,
+                &hit.project_id,
+                hit.featured_gallery.as_deref(),
+                banner,
+            );
         }
-        open |= self.hub_card_heading(ui, hit);
+        open |= self.hub_card_heading(ui, hit, mode);
         ui.scope(|ui| {
             ui.set_min_height(2.0 * ui.text_style_height(&egui::TextStyle::Body));
             short_label(ui, &hit.description, egui::TextStyle::Body, p.muted, 2);
@@ -255,18 +331,27 @@ impl ArcticApp {
         ui.add_space((ui.available_height() - widgets::BUTTON_HEIGHT).max(0.0));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.set_min_height(widgets::BUTTON_HEIGHT);
-            self.hub_install_button(ui, kind.project_type(), target, hit, installed);
+            match mode {
+                GridMode::Discover => {
+                    self.hub_install_button(ui, kind.project_type(), target, hit, installed)
+                }
+                GridMode::InstanceTab => self.pack_install_button(ui, target, kind, hit, installed),
+            }
         });
         open
     }
 
-    fn hub_card_heading(&mut self, ui: &mut egui::Ui, hit: &ProjectHit) -> bool {
+    fn hub_card_heading(&mut self, ui: &mut egui::Ui, hit: &ProjectHit, mode: GridMode) -> bool {
         let p = self.palette();
         ui.horizontal(|ui| {
             let icon = ui.scope(|ui| mod_icon(ui, self, hit.icon_url.as_deref()));
             let icon_clicked = preview_click(icon.response.interact(Sense::click()));
             // Keep the title clear of the select checkbox pinned to the card's right edge.
-            let reserved = ui.spacing().icon_width + 2.0 * ui.spacing().item_spacing.x;
+            let reserved = if mode == GridMode::Discover {
+                ui.spacing().icon_width + 2.0 * ui.spacing().item_spacing.x
+            } else {
+                0.0
+            };
             let title_width = (ui.available_width() - reserved).max(0.0);
             let title_clicked = ui
                 .scope(|ui| {
@@ -289,9 +374,11 @@ impl ArcticApp {
                     .inner
                 })
                 .inner;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                super::content_install::select_content(ui, &mut self.inst.search.selected, hit);
-            });
+            if mode == GridMode::Discover {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    super::content_install::select_content(ui, &mut self.inst.search.selected, hit);
+                });
+            }
             icon_clicked || title_clicked
         })
         .inner
@@ -305,7 +392,7 @@ fn preview_click(response: egui::Response) -> bool {
         .clicked()
 }
 
-fn short_label(
+pub(super) fn short_label(
     ui: &mut egui::Ui,
     text: &str,
     style: egui::TextStyle,

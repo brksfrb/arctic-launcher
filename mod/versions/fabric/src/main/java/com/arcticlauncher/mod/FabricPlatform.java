@@ -1596,6 +1596,20 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public boolean smoothSkiesWorks() {
+		return true;
+	}
+
+	@Override
+	public boolean smoothSkiesDarkDiscWorks() {
+		//#if MC >= 26.4
+		return false;
+		//#else
+		return true;
+		//#endif
+	}
+
+	@Override
 	public boolean cooldownsWork() {
 		return true;
 	}

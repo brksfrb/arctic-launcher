@@ -433,5 +433,15 @@
   "instances.vanilla_stays_vanilla": "Vanilla blijft vanilla: geen Arctic Client, geen prestatiemods en geen shaders. Cosmetica, badges en Play Together hebben de client nodig: speel de Arctic-instantie of een Fabric-instantie met de Arctic Client aan.",
   "instances.vanilla_try_fabric": "Prestatiemods of shaders nodig? Maak een Fabric-instantie.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Altijd aan in de Arctic-instantie: de menu's, HUD en looks van Arctic in het spel. Voor je eigen mods maak je een Fabric-instantie.",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Shaders zijn niet beschikbaar in Minecraft {version}: Iris heeft er geen versie voor."
+  "instances.shaders_arent_available_on_this_version_iris_has": "Shaders zijn niet beschikbaar in Minecraft {version}: Iris heeft er geen versie voor.",
+  "instances.update": "Bijwerken",
+  "instances.update_available_short": "Update beschikbaar",
+  "instances.update_to": "Bijwerken naar {version}",
+  "instances.not_from_modrinth": "Niet van Modrinth",
+  "instances.not_from_modrinth_hint": "Dit pakket staat niet op Modrinth, dus er is geen voorbeeld en het wordt niet op updates gecontroleerd. Het blijft zoals het is.",
+  "instances.packs_not_from_modrinth": "{count} niet van Modrinth: blijven zoals ze zijn.",
+  "instances.all_your_packs_are_up_to_date": "Al je pakketten zijn up-to-date.",
+  "instances.updating_packs": "Pakketten bijwerken…",
+  "instances.could_not_update_packs": "Kon pakketten niet bijwerken",
+  "instances.pack_update_failed": "{file}: {e}"
 }
