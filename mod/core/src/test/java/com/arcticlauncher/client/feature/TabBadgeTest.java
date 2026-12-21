@@ -99,4 +99,104 @@ class TabBadgeTest {
 		TabBadge.reset();
 		assertSame(TabBadge.UNKNOWN, TabBadge.cachedByText(row));
 	}
+
+	private static final UUID J = new UUID(0, 3);
+
+	private static void java() {
+		TabBadge.setKnown(Arrays.asList(J, B), Arrays.asList("Akivxy", "brksfrb2"));
+	}
+
+	@Test
+	void dotBeforeNameIsNotABoundary() {
+		assertFalse(TabBadge.containsToken(".Akivxy", "Akivxy"));
+		assertFalse(TabBadge.containsToken("[VIP] .Akivxy", "Akivxy"));
+		assertFalse(TabBadge.containsToken("..Akivxy", "Akivxy"));
+		assertFalse(TabBadge.containsToken("§7.§cAkivxy", "Akivxy"));
+		assertFalse(TabBadge.containsToken("§c.Akivxy", "Akivxy"));
+		assertFalse(TabBadge.containsToken(".§cAkivxy", "Akivxy"));
+		assertTrue(TabBadge.containsToken(".Akivxy", ".Akivxy"));
+	}
+
+	@Test
+	void javaFormattingStillMatches() {
+		for (String t : new String[] {"Akivxy", "[VIP] Akivxy", "Akivxy.", "Akivxy [AFK]", "Akivxy:", "[V.I.P] Akivxy",
+				"[VIP.] Akivxy", "§c[VIP] §fAkivxy", "Akivxy...", "Akivxy.Akivxy_x"}) {
+			assertTrue(TabBadge.containsToken(t, "Akivxy"), t);
+		}
+		assertFalse(TabBadge.containsToken("Akivxy_x", "Akivxy"));
+	}
+
+	@Test
+	void bedrockRowIsNotTheJavaPlayer() {
+		java();
+		for (String t : new String[] {".Akivxy", "[VIP] .Akivxy", "..Akivxy", "§a.Akivxy §7(AFK)"}) {
+			assertNull(TabBadge.byText(".Akivxy", t, id -> true), "guard " + t);
+			// Even a fake-profile row (plugin tab list) showing the dotted text is not the Java player.
+			assertNull(TabBadge.byText("Slot_1", t, id -> true), "text " + t);
+		}
+	}
+
+	@Test
+	void javaRowsStillBadged() {
+		java();
+		for (String t : new String[] {"Akivxy", "[VIP] Akivxy", "Akivxy.", "Akivxy [AFK]", "Akivxy:"}) {
+			assertEquals(J, TabBadge.byText("Slot_1", t, id -> true), t);
+		}
+	}
+
+	@Test
+	void bedrockAndJavaSideBySide() {
+		java();
+		// Both on the list: the dotted row is Bedrock, the plain one is Java.
+		assertNull(TabBadge.byText(".Akivxy", ".Akivxy", id -> true));
+		assertNull(TabBadge.byText("Akivxy", "[VIP] Akivxy", id -> true)); // real Java row: the profile settles it
+		assertNull(TabBadge.byText("Akivxy", "Akivxy", id -> true));
+	}
+
+	@Test
+	void bedrockRowWithPrefixStrippedDisplay() {
+		java();
+		// A plugin that hides the prefix still shows a Bedrock row, which the profile name settles.
+		assertNull(TabBadge.byText(".Akivxy", "[VIP] Akivxy", id -> true));
+		// Custom Floodgate prefix.
+		assertNull(TabBadge.byText("*Akivxy", "*Akivxy", id -> true));
+		assertNull(TabBadge.byText("*Akivxy", "Akivxy", id -> true));
+	}
+
+	@Test
+	void bedrockPrefixes() {
+		assertEquals(1, TabBadge.bedrockPrefix(".Akivxy"));
+		assertEquals(1, TabBadge.bedrockPrefix("*Akivxy"));
+		assertEquals(2, TabBadge.bedrockPrefix("..Akivxy"));
+		assertEquals(1, TabBadge.bedrockPrefix(".Akivxy_12345678"));
+		assertEquals(0, TabBadge.bedrockPrefix(".Akivxy_123456789")); // over 16
+		assertEquals(0, TabBadge.bedrockPrefix("."));
+		assertEquals(0, TabBadge.bedrockPrefix(".a"));
+		assertEquals(0, TabBadge.bedrockPrefix("!a"));
+		assertEquals(0, TabBadge.bedrockPrefix("Akivxy"));
+		assertEquals(0, TabBadge.bedrockPrefix("Akivxy."));
+		assertEquals(0, TabBadge.bedrockPrefix("...Akivxy"));
+		assertEquals(0, TabBadge.bedrockPrefix(". Akivxy"));
+		assertEquals(0, TabBadge.bedrockPrefix(".Aki.vxy"));
+		assertEquals(0, TabBadge.bedrockPrefix(""));
+		assertFalse(TabBadge.validName(".Akivxy"));
+	}
+
+	@Test
+	void dotEdgeCases() {
+		java();
+		assertNull(TabBadge.byText("Slot_1", ".", id -> true));
+		assertNull(TabBadge.byText("Slot_1", ". .", id -> true));
+		assertNull(TabBadge.byText("Slot_1", "Name. ...", id -> true));
+		// Java name shown twice, once dotted: still the Java player through the plain mention.
+		assertEquals(J, TabBadge.byText("Slot_1", "Akivxy (.Akivxy)", id -> true));
+		// Two Arctic names, one dotted: only the plain one counts.
+		assertEquals(J, TabBadge.byText("Slot_1", "Akivxy .brksfrb2", id -> true));
+		// A suffix of a longer Java name never matches.
+		assertNull(TabBadge.byText("Slot_1", "xAkivxy", id -> true));
+		// Duplicate known entries do not make a row ambiguous.
+		TabBadge.setKnown(Arrays.asList(J, J), Arrays.asList("Akivxy", "akivxy"));
+		assertEquals(J, TabBadge.byText("Slot_1", "[VIP] Akivxy", id -> true));
+		assertNull(TabBadge.byText("Slot_1", "[VIP] .Akivxy", id -> true));
+	}
 }

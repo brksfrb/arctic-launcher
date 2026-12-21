@@ -102,6 +102,12 @@ public final class TabBadge {
 		if (rowName != null && validName(rowName) && containsToken(text, rowName)) {
 			return null;
 		}
+		// Bedrock (Geyser/Floodgate) rows are real rows too: ".Akivxy" is its own player, never the Java "Akivxy".
+		// Some setups show the name without its prefix, so the bare name settles it as well.
+		if (rowName != null && bedrockPrefix(rowName) > 0
+				&& (containsToken(text, rowName) || containsToken(text, rowName.substring(bedrockPrefix(rowName))))) {
+			return null;
+		}
 		int at = firstToken(text, names);
 		if (at < 0) {
 			return null;
@@ -177,6 +183,35 @@ public final class TabBadge {
 		return true;
 	}
 
+	/**
+	 * Length of the Floodgate-style prefix of a Bedrock player's name (default ".", configurable, so any 1-2 ASCII
+	 * punctuation characters) when the rest is a valid Java-style name of at least 3 characters and the whole fits
+	 * in 16; else 0. The length floor keeps short filler profile names like "!a" from counting.
+	 */
+	static int bedrockPrefix(String name) {
+		int n = name.length();
+		if (n < 4 || n > 16) {
+			return 0;
+		}
+		int p = 0;
+		while (p < 2 && p < n && punct(name.charAt(p))) {
+			p++;
+		}
+		if (p == 0 || n - p < 3) {
+			return 0;
+		}
+		for (int i = p; i < n; i++) {
+			if (!nameChar(name.charAt(i))) {
+				return 0;
+			}
+		}
+		return p;
+	}
+
+	private static boolean punct(char c) {
+		return c > 32 && c < 127 && !nameChar(c);
+	}
+
 	private static boolean nameChar(char c) {
 		return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_';
 	}
@@ -193,7 +228,7 @@ public final class TabBadge {
 
 	/**
 	 * Whether {@code name} appears in {@code text} as a whole token (case-insensitive): not next to
-	 * another letter, digit or underscore. Section-sign formatting codes are not text and, between
+	 * another letter, digit or underscore, and not right after a dot (a Bedrock player's ".Name"). Section-sign formatting codes are not text and, between
 	 * the name's letters, neither break nor end a token. No allocation.
 	 */
 	static boolean containsToken(CharSequence text, String name) {
@@ -242,7 +277,8 @@ public final class TabBadge {
 		while (i >= 1 && text.charAt(i - 1) == '§') {
 			i -= 2;
 		}
-		return i >= 0 && nameChar(text.charAt(i));
+		// A dot right before the name marks a Bedrock/Floodgate player (".Akivxy"), not a word boundary.
+		return i >= 0 && (nameChar(text.charAt(i)) || text.charAt(i) == '.');
 	}
 
 	private static boolean tokenAfter(CharSequence text, int at) {
