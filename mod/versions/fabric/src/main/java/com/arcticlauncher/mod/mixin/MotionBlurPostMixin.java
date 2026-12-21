@@ -36,6 +36,9 @@ abstract class MotionBlurPostMixin {
 			target = "Lnet/minecraft/client/renderer/LevelRenderer;doEntityOutline()V", shift = At.Shift.AFTER))
 	private void arctic$blur(net.minecraft.client.DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
 		ClientConfig config = ArcticClient.config();
+		if (com.arcticlauncher.client.feature.HiresScreenshot.capturing()) {
+			return;
+		}
 		if (!VulkanCompat.postBlur() || config == null || !config.motionBlur || minecraft.level == null) {
 			return;
 		}

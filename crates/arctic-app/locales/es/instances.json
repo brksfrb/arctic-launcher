@@ -433,5 +433,15 @@
   "instances.vanilla_stays_vanilla": "Vanilla sigue siendo vanilla: sin Arctic Client, sin mods de rendimiento y sin shaders. Los cosméticos, las insignias y Play Together lo necesitan: juega la instancia Arctic o una instancia Fabric con el Arctic Client activado.",
   "instances.vanilla_try_fabric": "¿Quieres mods de rendimiento o shaders? Crea una instancia Fabric.",
   "instances.the_arctic_instance_always_plays_with_the_client": "Siempre activo en la instancia Arctic: los menús, el HUD y el aspecto de Arctic en el juego. Para tus propios mods, crea una instancia Fabric.",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Los shaders no están disponibles en Minecraft {version}: Iris no tiene versión para ella."
+  "instances.shaders_arent_available_on_this_version_iris_has": "Los shaders no están disponibles en Minecraft {version}: Iris no tiene versión para ella.",
+  "instances.update": "Actualizar",
+  "instances.update_available_short": "Actualización disponible",
+  "instances.update_to": "Actualizar a {version}",
+  "instances.not_from_modrinth": "No es de Modrinth",
+  "instances.not_from_modrinth_hint": "Este paquete no está en Modrinth, así que no se puede previsualizar ni buscar actualizaciones. Se deja tal cual.",
+  "instances.packs_not_from_modrinth": "{count} no son de Modrinth: se dejan tal cual.",
+  "instances.all_your_packs_are_up_to_date": "Todos tus paquetes están al día.",
+  "instances.updating_packs": "Actualizando paquetes…",
+  "instances.could_not_update_packs": "No se pudieron actualizar los paquetes",
+  "instances.pack_update_failed": "{file}: {e}"
 }

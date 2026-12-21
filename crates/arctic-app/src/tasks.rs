@@ -283,6 +283,20 @@ pub enum Event {
     PackSearch(u64, Outcome<SearchPage>),
     /// (instance id, project id, result)
     PackInstalled(String, String, Outcome<crate::pack_tasks::PackDone>),
+    /// Which Modrinth projects an instance's listed packs are.
+    PackInfo(crate::pack_tasks::PackInfoDone),
+    /// "Look for updates" for an instance's packs: (instance id, kind, result).
+    PackUpdatesChecked(
+        String,
+        arctic_core::mods::packs::PackKind,
+        Outcome<arctic_core::mods::pack_updates::UpdateCheck>,
+    ),
+    /// "Update" / "Update all" finished: (instance id, kind, result).
+    PackUpdatesApplied(
+        String,
+        arctic_core::mods::packs::PackKind,
+        Outcome<arctic_core::mods::pack_updates::UpdateReport>,
+    ),
     /// The selected instance's server list (refresh request id).
     ServerList(u64, Outcome<Vec<arctic_core::servers::Server>>),
     /// (request id, address, status)
