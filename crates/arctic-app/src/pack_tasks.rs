@@ -1,6 +1,10 @@
 //! Background jobs for resource packs and shaders.
 
+use std::path::PathBuf;
+
 use arctic_core::instances::Instance;
+use arctic_core::mods::pack_info::{self, PackInfo};
+use arctic_core::mods::pack_updates::{self, PackUpdate};
 use arctic_core::mods::packs::{self, PackKind};
 use arctic_core::mods::{self, SearchQuery};
 use arctic_core::{Error, Progress, ProgressInfo, Result};
@@ -17,7 +21,82 @@ pub struct PackDone {
     pub shaders_switched_on: bool,
 }
 
+/// Which Modrinth projects the listed packs are (for their preview cards).
+#[derive(Debug, Clone)]
+pub struct PackInfoDone {
+    pub game_dir: PathBuf,
+    pub kind: PackKind,
+    /// The packs asked about: file name and size.
+    pub requested: Vec<(String, u64)>,
+    pub result: std::result::Result<Vec<PackInfo>, String>,
+    /// A resource pack's own `pack.png`, by file name.
+    pub local_icons: Vec<(String, Vec<u8>)>,
+}
+
 impl Tasks {
+    /// Find the Modrinth project of each pack (names, icons) and read the packs' own icons.
+    pub fn pack_info(&self, game_dir: PathBuf, kind: PackKind, requested: Vec<(String, u64)>) {
+        self.run(move |t| {
+            let names: Vec<String> = requested.iter().map(|(name, _)| name.clone()).collect();
+            let result = pack_info::identify(kind, &game_dir, &names).map_err(|e| e.to_string());
+            let known: std::collections::HashSet<&str> = result
+                .iter()
+                .flatten()
+                .map(|info| info.file_name.as_str())
+                .collect();
+            let local_icons = if kind == PackKind::Resource {
+                names
+                    .iter()
+                    .filter(|name| !known.contains(name.as_str()))
+                    .filter_map(|name| {
+                        Some((name.clone(), pack_info::local_icon(&game_dir, kind, name)?))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            t.send(Event::PackInfo(PackInfoDone {
+                game_dir,
+                kind,
+                requested,
+                result,
+                local_icons,
+            }));
+        });
+    }
+
+    /// "Look for updates" for an instance's resource packs or shaders.
+    pub fn pack_updates_check(&self, instance: Instance, kind: PackKind, game: String) {
+        self.run(move |t| {
+            let result = pack_updates::check(kind, &instance.game_dir(t.dirs()), &game)
+                .map_err(|e| e.to_string());
+            t.send(Event::PackUpdatesChecked(instance.id, kind, result));
+        });
+    }
+
+    /// Install the newer files (each replacing its old one, keeping it switched on or off).
+    pub fn pack_updates_apply(
+        &self,
+        instance: Instance,
+        kind: PackKind,
+        game: String,
+        updates: Vec<PackUpdate>,
+    ) {
+        self.run(move |t| {
+            let _guard = t.content_lock();
+            let progress = |p: ProgressInfo| t.send(Event::ModProgress(ProgressSnapshot::from(p)));
+            let result = pack_updates::apply(
+                kind,
+                &instance.game_dir(t.dirs()),
+                &game,
+                &updates,
+                &progress,
+            )
+            .map_err(|e| e.to_string());
+            t.send(Event::PackUpdatesApplied(instance.id, kind, result));
+        });
+    }
+
     pub fn pack_search(&self, request: u64, query: SearchQuery) {
         self.run(move |t| {
             let result = mods::search(&query).map_err(|e| e.to_string());

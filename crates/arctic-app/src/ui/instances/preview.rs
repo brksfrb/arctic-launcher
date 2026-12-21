@@ -427,10 +427,13 @@ impl ArcticApp {
                     ui.vertical(|ui| {
                         ui.set_max_width((ui.available_width() - 120.0).max(100.0));
                         ui.heading(title);
-                        ui.label(
-                            RichText::new(tf!("common.by_author", author = preview.hit.author))
-                                .color(p.muted),
-                        );
+                        // Packs opened from the installed list have no author to show.
+                        if !preview.hit.author.trim().is_empty() {
+                            ui.label(
+                                RichText::new(tf!("common.by_author", author = preview.hit.author))
+                                    .color(p.muted),
+                            );
+                        }
                         ui.label(tf!(
                             "instances.downloads_2",
                             value = compact(detail.map_or(preview.hit.downloads, |d| d.downloads))
