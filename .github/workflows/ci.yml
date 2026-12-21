@@ -60,7 +60,14 @@ jobs:
         if: ${{ !startsWith(matrix.os, 'blink') }}
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --no-fail-fast --locked
+      - name: Run tests (Blink nextest per-test cache)
+        if: matrix.os == 'blink'
+        run: |
+          cargo nextest run --workspace --no-fail-fast --locked
+          cargo test --workspace --doc --locked
+      - name: Run tests
+        if: matrix.os != 'blink'
+        run: cargo test --workspace --no-fail-fast --locked
       - name: Verify the signed launcher with Windows Authenticode
         if: runner.os == 'Windows'
         shell: pwsh
