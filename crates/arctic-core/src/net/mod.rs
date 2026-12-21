@@ -42,10 +42,32 @@ pub(crate) struct Pair {
 }
 
 impl Pair {
-    fn build(proxy: Option<ureq::Proxy>) -> Self {
+    /// `bypass`: the OS proxy's skip list and a direct pair to send those hosts through, so every
+    /// request made with these agents (not only the ones using [`retry::run`]) honors it.
+    fn build(proxy: Option<ureq::Proxy>, bypass: Option<(&sysproxy::SystemProxy, &Pair)>) -> Self {
+        let mut any = agent_builder(proxy.clone());
+        let mut ipv4 = agent_builder(proxy);
+        if let Some((system, direct)) = bypass {
+            any = any.middleware(bypass_middleware(system, direct.any.clone()));
+            ipv4 = ipv4.middleware(bypass_middleware(system, direct.ipv4.clone()));
+        }
         Self {
-            any: build_agent(proxy.clone()),
-            ipv4: build_agent_with(proxy, resolver::Ipv4Only::default()),
+            any: finish_agent(any, resolver::FallbackResolver::default()),
+            ipv4: finish_agent(ipv4, resolver::Ipv4Only::default()),
+        }
+    }
+}
+
+/// Runs requests to hosts on the OS proxy's skip list with `direct` (an agent with no proxy).
+fn bypass_middleware(
+    system: &sysproxy::SystemProxy,
+    direct: ureq::Agent,
+) -> impl ureq::middleware::Middleware {
+    let system = system.clone();
+    move |request: ureq::http::Request<ureq::SendBody>, next: ureq::middleware::MiddlewareNext| {
+        match request.uri().host() {
+            Some(host) if system.bypasses(host) => direct.run(request),
+            _ => next.handle(request),
         }
     }
 }
@@ -65,10 +87,12 @@ impl Route {
         system: Option<sysproxy::SystemProxy>,
     ) -> Self {
         let source = proxy.as_ref().map(|(s, _)| *s);
+        // Only the OS proxy has a skip list; the launcher's own and the environment's do not use it.
         let system = system.filter(|_| source == Some(sysproxy::ProxySource::System));
+        let direct = system.is_some().then(|| Pair::build(None, None));
         Self {
-            main: Pair::build(proxy.map(|(_, p)| p)),
-            direct: system.is_some().then(|| Pair::build(None)),
+            main: Pair::build(proxy.map(|(_, p)| p), system.as_ref().zip(direct.as_ref())),
+            direct,
             source,
             system,
         }
@@ -150,6 +174,13 @@ pub fn set_dns_memory(file: std::path::PathBuf) {
 /// Invalid proxy settings are refused rather than silently ignored, so
 /// traffic never goes direct when a proxy was asked for.
 pub fn set_proxy(proxy: Option<&crate::proxy::ProxySettings>) -> Result<()> {
+    let (route, result) = route_for(proxy);
+    *ROUTE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(route));
+    result
+}
+
+/// The route for the launcher's proxy setting, and whether the setting was usable.
+fn route_for(proxy: Option<&crate::proxy::ProxySettings>) -> (Route, Result<()>) {
     let built = proxy.map(to_ureq_proxy).transpose();
     let route = match &built {
         Ok(Some(p)) => Route::new(Some((sysproxy::ProxySource::Arctic, p.clone())), None),
@@ -164,8 +195,7 @@ pub fn set_proxy(proxy: Option<&crate::proxy::ProxySettings>) -> Result<()> {
             None,
         ),
     };
-    *ROUTE.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(route));
-    built.map(|_| ())
+    (route, built.map(|_| ()))
 }
 
 /// Where traffic goes when a proxy was asked for but can't be used.
@@ -190,19 +220,18 @@ fn to_ureq_proxy(proxy: &crate::proxy::ProxySettings) -> Result<ureq::Proxy> {
 /// Uses the OS certificate store (not bundled roots) so machines behind
 /// corporate proxies or antivirus HTTPS scanning still work.
 fn build_agent(proxy: Option<ureq::Proxy>) -> ureq::Agent {
-    build_agent_with(proxy, resolver::FallbackResolver::default())
+    finish_agent(agent_builder(proxy), resolver::FallbackResolver::default())
 }
 
-fn build_agent_with(
+fn agent_builder(
     proxy: Option<ureq::Proxy>,
-    names: impl ureq::unversioned::resolver::Resolver,
-) -> ureq::Agent {
+) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build();
     // ureq keeps only 3 idle connections per host by default, which made
     // most parallel downloads redo a TLS handshake. Keep one per worker.
-    let config = ureq::Agent::config_builder()
+    ureq::Agent::config_builder()
         .tls_config(tls)
         // Always explicit: the route decides between Arctic, environment and OS proxies.
         .proxy(proxy)
@@ -212,7 +241,13 @@ fn build_agent_with(
         .timeout_recv_response(Some(RESPONSE_TIMEOUT))
         .timeout_recv_body(Some(BODY_TIMEOUT))
         .user_agent(format!("{}/{}", crate::LAUNCHER_BRAND, crate::APP_VERSION))
-        .build();
+}
+
+fn finish_agent(
+    builder: ureq::config::ConfigBuilder<ureq::typestate::AgentScope>,
+    names: impl ureq::unversioned::resolver::Resolver,
+) -> ureq::Agent {
+    let config = builder.build();
     use ureq::unversioned::transport::{Connector, DefaultConnector};
     // Names the system cannot find are looked up over HTTPS instead (see `resolver`).
     ureq::Agent::with_parts(
@@ -288,4 +323,128 @@ pub(crate) fn read_json_any_status<T: DeserializeOwned>(
 
 fn read_json<T: DeserializeOwned>(body: &mut ureq::Body) -> std::result::Result<T, ureq::Error> {
     body.with_config().limit(MAX_JSON_BYTES).read_json()
+}
+
+#[cfg(test)]
+mod route_tests {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// A tiny HTTP server answering 200 to everything; the counter says how many requests came.
+    fn server() -> (u16, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let hits = Arc::new(AtomicUsize::new(0));
+        let seen = hits.clone();
+        std::thread::spawn(move || {
+            for mut s in listener.incoming().flatten() {
+                let mut buf = [0u8; 2048];
+                if s.read(&mut buf).unwrap_or(0) > 0 {
+                    seen.fetch_add(1, Ordering::SeqCst);
+                }
+                let _ = s.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+                );
+            }
+        });
+        (port, hits)
+    }
+
+    fn system(proxy_port: u16, overrides: &str) -> sysproxy::SystemProxy {
+        sysproxy::SystemProxy {
+            url: format!("http://127.0.0.1:{proxy_port}"),
+            overrides: overrides.into(),
+        }
+    }
+
+    fn route_with(proxy: &sysproxy::SystemProxy) -> Route {
+        let p = ureq::Proxy::new(&proxy.url).unwrap();
+        Route::new(
+            Some((sysproxy::ProxySource::System, p)),
+            Some(proxy.clone()),
+        )
+    }
+
+    #[test]
+    fn a_bypassed_host_goes_direct_with_every_agent_and_picks_the_direct_pair() {
+        let (origin, origin_hits) = server();
+        let (proxy_port, proxy_hits) = server();
+        let route = route_with(&system(proxy_port, "127.0.0.1"));
+        assert!(route.bypassed("127.0.0.1"));
+        assert!(std::ptr::eq(
+            route.pair_for("127.0.0.1"),
+            route.direct.as_ref().unwrap()
+        ));
+        assert!(std::ptr::eq(route.pair_for("example.com"), &route.main));
+        assert_eq!(route.proxy_for("127.0.0.1"), None);
+        // The plain agents (what `agent()` hands out) bypass too, without `retry::run`.
+        for agent in [&route.main.any, &route.main.ipv4] {
+            let url = format!("http://127.0.0.1:{origin}/");
+            assert_eq!(agent.get(&url).call().unwrap().status(), 200);
+        }
+        assert_eq!(origin_hits.load(Ordering::SeqCst), 2);
+        assert_eq!(proxy_hits.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn a_host_not_on_the_list_uses_the_system_proxy() {
+        let (proxy_port, proxy_hits) = server();
+        let route = route_with(&system(proxy_port, "10.*"));
+        assert_eq!(
+            route.proxy_for("localhost"),
+            Some(sysproxy::ProxySource::System)
+        );
+        // `localhost` is not on the list: the (fake) proxy gets the request.
+        let url = "http://localhost:9/x";
+        // The fake proxy tunnels nothing, so the call itself fails; only the hit matters.
+        let _ = route.main.any.get(url).call();
+        assert!(proxy_hits.load(Ordering::SeqCst) >= 1);
+    }
+
+    #[test]
+    fn the_arctic_proxy_ignores_the_system_skip_list() {
+        let (proxy_port, proxy_hits) = server();
+        let sys = system(1, "*");
+        let arctic = ureq::Proxy::new(&format!("http://127.0.0.1:{proxy_port}")).unwrap();
+        let route = Route::new(Some((sysproxy::ProxySource::Arctic, arctic)), Some(sys));
+        assert!(route.direct.is_none() && !route.bypassed("127.0.0.1"));
+        assert_eq!(
+            route.proxy_for("127.0.0.1"),
+            Some(sysproxy::ProxySource::Arctic)
+        );
+        assert!(std::ptr::eq(route.pair_for("127.0.0.1"), &route.main));
+        let url = "http://127.0.0.1:9/x";
+        // The fake proxy tunnels nothing, so the call itself fails; only the hit matters.
+        let _ = route.main.any.get(url).call();
+        assert!(proxy_hits.load(Ordering::SeqCst) >= 1);
+    }
+
+    #[test]
+    fn set_proxy_builds_a_route_with_both_agents_on_the_new_proxy() {
+        let (proxy_port, proxy_hits) = server();
+        let settings = crate::proxy::ProxySettings {
+            enabled: true,
+            kind: crate::proxy::ProxyKind::Http,
+            host: "127.0.0.1".into(),
+            port: proxy_port,
+            ..Default::default()
+        };
+        let (r, result) = route_for(Some(&settings));
+        assert!(result.is_ok());
+        assert_eq!(r.source, Some(sysproxy::ProxySource::Arctic));
+        // The IPv4 agent was replaced too: its request reaches the new proxy.
+        let url = "http://127.0.0.1:9/x";
+        let _ = r.main.ipv4.get(url).call();
+        assert!(proxy_hits.load(Ordering::SeqCst) >= 1);
+        // Unusable settings are refused and everything is sent to the closed port.
+        let bad = crate::proxy::ProxySettings {
+            host: String::new(),
+            ..settings
+        };
+        let (blocked, result) = route_for(Some(&bad));
+        assert!(result.is_err());
+        assert_eq!(blocked.source, Some(sysproxy::ProxySource::Arctic));
+    }
 }

@@ -116,19 +116,40 @@ pub(crate) fn parse_proxy_server(value: &str) -> Option<String> {
     if value.is_empty() {
         return None;
     }
-    if !value.contains('=') {
-        return entry_url(value, "http");
-    }
+    // Entries are split on `;` or whitespace; one with a protocol name before its first `=` is
+    // per-protocol, anything else (a bare `host:port`, possibly with `=` in credentials) is for
+    // every protocol. A bare entry is the fallback after the named ones.
+    let parts: Vec<&str> = value
+        .split([';', ' '])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect();
+    let named = |part: &str| -> Option<(String, String)> {
+        let (k, v) = part.split_once('=')?;
+        let k = k.trim();
+        let is_name = !k.is_empty() && k.chars().all(|c| c.is_ascii_alphanumeric());
+        // `user=x@host:80` has `@`/`:` handling below; a protocol name never contains them.
+        is_name.then(|| (k.to_ascii_lowercase(), v.trim().to_owned()))
+    };
     let find = |key: &str| {
-        value.split([';', ' ']).find_map(|part| {
-            let (k, v) = part.split_once('=')?;
-            k.trim().eq_ignore_ascii_case(key).then(|| v.trim())
-        })
+        parts
+            .iter()
+            .find_map(|p| named(p).filter(|(k, _)| k == key).map(|(_, v)| v))
+    };
+    let bare = || {
+        parts
+            .iter()
+            .find(|p| {
+                named(p)
+                    .is_none_or(|(k, _)| !matches!(k.as_str(), "http" | "https" | "ftp" | "socks"))
+            })
+            .and_then(|p| entry_url(p, "http"))
     };
     find("https")
-        .and_then(|v| entry_url(v, "http"))
-        .or_else(|| find("http").and_then(|v| entry_url(v, "http")))
-        .or_else(|| find("socks").and_then(|v| entry_url(v, "socks5")))
+        .and_then(|v| entry_url(&v, "http"))
+        .or_else(|| find("http").and_then(|v| entry_url(&v, "http")))
+        .or_else(|| find("socks").and_then(|v| entry_url(&v, "socks5")))
+        .or_else(bare)
 }
 
 fn entry_url(entry: &str, default_scheme: &str) -> Option<String> {
@@ -297,6 +318,27 @@ mod tests {
         assert_eq!(
             parse_proxy_server("HTTPS=h2:443").as_deref(),
             Some("http://h2:443")
+        );
+    }
+
+    #[test]
+    fn credentials_with_equals_and_mixed_lists() {
+        assert_eq!(
+            parse_proxy_server("user:pa=ss@proxy.corp:8080").as_deref(),
+            Some("http://user:pa=ss@proxy.corp:8080")
+        );
+        assert_eq!(
+            parse_proxy_server("http=h1:80;https=u:p=q@h2:443").as_deref(),
+            Some("http://u:p=q@h2:443")
+        );
+        // A bare entry next to named ones is the fallback.
+        assert_eq!(
+            parse_proxy_server("ftp=h4:21;proxy.corp:8080").as_deref(),
+            Some("http://proxy.corp:8080")
+        );
+        assert_eq!(
+            parse_proxy_server("proxy.corp:8080;socks=h3:1080").as_deref(),
+            Some("socks5://h3:1080")
         );
     }
 

@@ -155,16 +155,22 @@ pub(crate) fn final_message(
     retries: usize,
     ipv4: bool,
 ) -> String {
-    let tried = match (retries, ipv4) {
+    format!(
+        "{} failed at {host} ({}): {cause}{}",
+        step.service,
+        step.name,
+        tried(retries, ipv4)
+    )
+}
+
+/// "; retried 2x and over IPv4" and the like (empty when nothing was retried).
+fn tried(retries: usize, ipv4: bool) -> String {
+    match (retries, ipv4) {
         (0, false) => String::new(),
         (0, true) => "; retried over IPv4".to_owned(),
         (n, false) => format!("; retried {n}x"),
         (n, true) => format!("; retried {n}x and over IPv4"),
-    };
-    format!(
-        "{} failed at {host} ({}): {cause}{tried}",
-        step.service, step.name
-    )
+    }
 }
 
 /// Send a request with the retry rules above. `send` runs the request (and, for GETs, reads the
@@ -199,7 +205,7 @@ pub(crate) fn run_with<T>(
             Err(e) => e,
         };
         let Some(failure) = classify(&e) else {
-            return Err(plain_error(step, &host, e));
+            return Err(plain_error(step, &host, e, &state));
         };
         let (kind, os) = io_facts(&e);
         let next = if super::offline::is_offline() {
@@ -246,7 +252,7 @@ pub(crate) fn run_with<T>(
 
 /// Errors that are not path problems keep their old text, plus the host for the ones that fail to
 /// reach it.
-fn plain_error(step: Step, host: &str, e: ureq::Error) -> Error {
+fn plain_error(step: Step, host: &str, e: ureq::Error, state: &State) -> Error {
     let named = matches!(
         e,
         ureq::Error::Io(_)
@@ -257,8 +263,9 @@ fn plain_error(step: Step, host: &str, e: ureq::Error) -> Error {
     let error = super::download::request_error(e);
     match error {
         // A refusal while offline keeps its exact text (the launch looks for it).
+        // After a retry the text says what was tried (an IPv4-only retry can end in "host not found").
         Error::Http(cause) if named && !cause.contains(super::offline::REFUSED) => Error::Http(
-            format!("{} failed at {host} ({}): {cause}", step.service, step.name),
+            final_message(step, host, &cause, state.backoffs_used, state.ipv4_used),
         ),
         other => other,
     }
@@ -358,6 +365,25 @@ mod tests {
     }
 
     #[test]
+    fn a_connect_failure_costs_at_most_two_attempts() {
+        // A host with IPv6 whose connections cannot be made: the default try, then one IPv4 try
+        // (no pauses for connect failures), so at most 2 x CONNECT_TIMEOUT (20 s) in the worst case.
+        let mut s = State::default();
+        let mut attempts = 1;
+        while let next @ (Next::Ipv4 | Next::After(_)) =
+            decide(Transport::Connect, true, false, s, &policy())
+        {
+            attempts += 1;
+            match next {
+                Next::Ipv4 => s.ipv4_used = true,
+                _ => s.backoffs_used += 1,
+            }
+        }
+        assert_eq!(attempts, 2);
+        assert!(attempts * super::super::CONNECT_TIMEOUT <= Duration::from_secs(20));
+    }
+
+    #[test]
     fn the_added_wait_is_bounded() {
         let total: Duration = policy().backoffs.iter().sum();
         assert!(total <= Duration::from_secs(1));
@@ -410,16 +436,31 @@ mod tests {
     fn plain_errors_keep_status_and_refusal_text() {
         let step = Step::new("Request", "metadata");
         assert!(
-            plain_error(step, "h", ureq::Error::StatusCode(404))
+            plain_error(step, "h", ureq::Error::StatusCode(404), &State::default())
                 .to_string()
                 .contains("404")
         );
         let refused = ureq::Error::Io(super::super::offline::refused());
-        let text = plain_error(step, "h", refused).to_string();
+        let text = plain_error(step, "h", refused, &State::default()).to_string();
         assert!(text.contains(super::super::offline::REFUSED));
         assert!(!text.contains("failed at"));
-        let timeout = plain_error(step, "mojang.example", ureq::Error::HostNotFound).to_string();
+        let timeout = plain_error(
+            step,
+            "mojang.example",
+            ureq::Error::HostNotFound,
+            &State::default(),
+        )
+        .to_string();
         assert!(timeout.contains("failed at mojang.example"));
+        assert!(!timeout.contains("retried"));
+        // An IPv4-only retry that ends in "host not found" still says it was retried.
+        let after = State {
+            backoffs_used: 0,
+            ipv4_used: true,
+        };
+        let text =
+            plain_error(step, "mojang.example", ureq::Error::HostNotFound, &after).to_string();
+        assert!(text.ends_with("; retried over IPv4"), "{text}");
     }
 
     /// A server that accepts and drops every connection without answering.
