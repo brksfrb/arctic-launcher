@@ -686,6 +686,8 @@ mod tests {
             body("ab", &skin),
             body("a3f9c2e81b", &skin),
             body("Ice Knight", &skin_png(32, 32)),
+            body("Ice Knight", &skin_png(1024, 1024)),
+            body("Ice Knight", &skin_png(128, 96)),
             body("Ice Knight", b"not a png"),
             r#"{"name":"Ice Knight"}"#.to_owned(),
         ] {
@@ -693,6 +695,13 @@ mod tests {
             assert!(refused.starts_with("HTTP/1.1 400"), "{refused}");
         }
         assert_eq!(added.lock().unwrap().len(), 1);
+        // HD skins arrive untouched.
+        for (w, h) in [(128, 128), (256, 128), (512, 512)] {
+            let hd = skin_png(w, h);
+            let ok = post(&info, "/v1/skins/add", &body("Ice Knight", &hd));
+            assert!(ok.starts_with("HTTP/1.1 200"), "{w}x{h}: {ok}");
+            assert_eq!(added.lock().unwrap().last().unwrap().1, hd.len());
+        }
         // A skin file larger than the 32 KB other requests may be still fits.
         let big = format!(
             r#"{{"name":"Ice Knight","png":"{}","pad":"{}"}}"#,
