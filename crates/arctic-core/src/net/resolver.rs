@@ -219,6 +219,7 @@ impl Resolver for FallbackResolver {
                         super::offline::note_success();
                     }
                     let found: Vec<IpAddr> = addrs.iter().map(SocketAddr::ip).collect();
+                    note_families(authority.host(), &found);
                     self.remember(authority.host(), &found);
                 }
                 return Ok(addrs);
@@ -270,9 +271,67 @@ impl Resolver for FallbackResolver {
     }
 }
 
+/// Whether the system gave `host` IPv6 addresses the last time it was looked up.
+static IPV6_HOSTS: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
+
+fn note_families(host: &str, found: &[IpAddr]) {
+    let v6 = found.iter().any(IpAddr::is_ipv6);
+    IPV6_HOSTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get_or_insert_with(HashMap::new)
+        .insert(host.to_owned(), v6);
+}
+
+/// True when `host` was resolved to at least one IPv6 address (so an IPv4-only retry differs).
+pub(crate) fn has_ipv6(host: &str) -> bool {
+    IPV6_HOSTS
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .and_then(|m| m.get(host).copied())
+        .unwrap_or(false)
+}
+
+/// The same lookups as [`FallbackResolver`] (system, then DNS over HTTPS, then last known), keeping
+/// only IPv4 addresses. Used by the agent that retries a request over IPv4.
+#[derive(Debug, Default)]
+pub(crate) struct Ipv4Only(FallbackResolver);
+
+impl Resolver for Ipv4Only {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let all = self.0.resolve(uri, config, timeout)?;
+        let mut out = self.empty();
+        for addr in all.iter().filter(|a| a.is_ipv4()) {
+            out.push(*addr);
+        }
+        if out.is_empty() {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(out)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ipv6_is_remembered_per_host() {
+        note_families(
+            "v6.example",
+            &["2001:db8::1".parse().unwrap(), "192.0.2.1".parse().unwrap()],
+        );
+        note_families("v4.example", &["192.0.2.2".parse().unwrap()]);
+        assert!(has_ipv6("v6.example"));
+        assert!(!has_ipv6("v4.example"));
+        assert!(!has_ipv6("never.seen"));
+    }
 
     #[test]
     fn a_reply_keeps_only_ipv4_answers() {
