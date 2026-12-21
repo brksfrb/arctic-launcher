@@ -18,6 +18,8 @@
   "platform.edit_hud": "HUD bearbeiten",
   "platform.hires_failed": "Der hochauflösende Screenshot ist fehlgeschlagen (siehe Spielprotokoll).",
   "platform.hires_memory": "Nicht genug Grafikspeicher für diese Größe. Wähle unter Mods > Screenshots eine niedrigere Auflösung.",
+  "platform.hires_heap": "Nicht genug Arbeitsspeicher für diese Größe. Wähle unter Mods > Screenshots eine niedrigere Auflösung oder gib dem Spiel mehr Speicher.",
+  "platform.hires_legacy_capped": "Diese Minecraft-Version begrenzt hochauflösende Screenshots auf {0}x{1}.",
   "platform.hires_shader_capped": "Ein Shader-Pack ist aktiv, daher ist der Screenshot auf {0}x{1} begrenzt.",
   "platform.items": "Gegenstände",
   "platform.none": "Keine",

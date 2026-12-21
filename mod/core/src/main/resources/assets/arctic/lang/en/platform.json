@@ -18,6 +18,8 @@
   "platform.edit_hud": "Edit HUD",
   "platform.hires_failed": "Could not take the high-res screenshot (see the game log).",
   "platform.hires_memory": "Not enough graphics memory for that size. Pick a lower resolution in Mods > Screenshots.",
+  "platform.hires_heap": "Not enough game memory (RAM) for that size. Pick a lower resolution in Mods > Screenshots, or give the game more memory.",
+  "platform.hires_legacy_capped": "This Minecraft version limits high-res screenshots to {0}x{1}.",
   "platform.hires_shader_capped": "A shader pack is on, so the screenshot is limited to {0}x{1}.",
   "platform.items": "Items",
   "platform.none": "None",

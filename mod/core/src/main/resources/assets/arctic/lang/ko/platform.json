@@ -18,6 +18,8 @@
   "platform.edit_hud": "HUD 편집",
   "platform.hires_failed": "고해상도 스크린샷을 찍지 못했습니다(게임 로그 확인).",
   "platform.hires_memory": "이 크기에 필요한 그래픽 메모리가 부족합니다. 모드 > 스크린샷에서 더 낮은 해상도를 고르세요.",
+  "platform.hires_heap": "이 크기에 필요한 메모리(RAM)가 부족합니다. 모드 > 스크린샷에서 더 낮은 해상도를 고르거나 게임에 메모리를 더 할당하세요.",
+  "platform.hires_legacy_capped": "이 마인크래프트 버전은 고해상도 스크린샷을 {0}x{1}로 제한합니다.",
   "platform.hires_shader_capped": "셰이더 팩이 켜져 있어 스크린샷이 {0}x{1}(으)로 제한됩니다.",
   "platform.items": "아이템",
   "platform.none": "없음",

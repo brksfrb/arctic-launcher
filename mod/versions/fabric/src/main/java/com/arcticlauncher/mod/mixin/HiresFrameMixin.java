@@ -15,12 +15,26 @@ abstract class HiresFrameMixin {
 	private void arctic$hires(CallbackInfo ci) {
 		if (HiresScreenshot.state() == HiresScreenshot.State.REQUESTED) {
 			GameRenderer self = (GameRenderer) (Object) this;
-			net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+			net.minecraft.client.DeltaTracker tracker = net.minecraft.client.Minecraft.getInstance().getDeltaTracker();
 			HiresScreenshot.frame(() -> {
-				// The frame's state was extracted at the window's size: do it again at the enlarged one.
-				self.extract(mc.getDeltaTracker(), false);
+				// The frame's state was extracted at the window's size: do it again at the enlarged one (vanilla passes renderLevel).
+				self.extract(tracker, true);
 				self.render();
 			});
+			arctic$reextract(self, tracker, true);
+		}
+	}
+	//#elif MC >= 26.1
+	@Inject(method = "render", at = @At("HEAD"))
+	private void arctic$hires(net.minecraft.client.DeltaTracker tracker, boolean renderLevel, CallbackInfo ci) {
+		if (HiresScreenshot.state() == HiresScreenshot.State.REQUESTED) {
+			GameRenderer self = (GameRenderer) (Object) this;
+			HiresScreenshot.frame(() -> {
+				// render() draws the state extract() made, and resizes the target to its window size: extract at the enlarged size.
+				self.extract(tracker, renderLevel);
+				self.render(tracker, renderLevel);
+			});
+			arctic$reextract(self, tracker, renderLevel);
 		}
 	}
 	//#elif MC >= 1.21
@@ -37,6 +51,18 @@ abstract class HiresFrameMixin {
 		if (HiresScreenshot.state() == HiresScreenshot.State.REQUESTED) {
 			GameRenderer self = (GameRenderer) (Object) this;
 			HiresScreenshot.frame(() -> self.render(partialTick, nanoTime, renderLevel));
+		}
+	}
+	//#endif
+
+	//#if MC >= 26.1
+	/** The capture frame overwrote the extracted state with the enlarged one: put the normal frame's back (size already restored). */
+	@org.spongepowered.asm.mixin.Unique
+	private static void arctic$reextract(GameRenderer self, net.minecraft.client.DeltaTracker tracker, boolean renderLevel) {
+		try {
+			self.extract(tracker, renderLevel);
+		} catch (Throwable e) {
+			e.printStackTrace();
 		}
 	}
 	//#endif

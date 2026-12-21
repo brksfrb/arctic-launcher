@@ -18,6 +18,8 @@
   "platform.edit_hud": "HUD bewerken",
   "platform.hires_failed": "De screenshot in hoge resolutie is mislukt (zie het spellogboek).",
   "platform.hires_memory": "Niet genoeg videogeheugen voor die grootte. Kies een lagere resolutie bij Mods > Screenshots.",
+  "platform.hires_heap": "Niet genoeg geheugen (RAM) voor die grootte. Kies een lagere resolutie bij Mods > Screenshots of geef het spel meer geheugen.",
+  "platform.hires_legacy_capped": "Deze Minecraft-versie beperkt hoge-resolutie screenshots tot {0}x{1}.",
   "platform.hires_shader_capped": "Een shaderpack staat aan, dus de screenshot is beperkt tot {0}x{1}.",
   "platform.items": "Voorwerpen",
   "platform.none": "Geen",

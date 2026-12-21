@@ -1,6 +1,8 @@
 package com.arcticlauncher.legacy;
 
 import com.arcticlauncher.client.feature.HiresScreenshot;
+import com.arcticlauncher.legacy.mixin.MinecraftClientFramebufferAccess;
+import com.mojang.blaze3d.platform.GLX;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gl.Framebuffer;
 import net.minecraft.client.util.ScreenshotUtils;
@@ -40,6 +42,12 @@ final class LegacyHires implements HiresScreenshot.Backend {
 		}
 	}
 
+	/** The vanilla screenshot writer keeps static pixel buffers as big as the largest shot ever taken: 4K stays near 130 MB, 8K would hold 260 MB. */
+	@Override
+	public int edgeCap() {
+		return 3840;
+	}
+
 	@Override
 	public int windowWidth() {
 		return MinecraftClient.getInstance().width;
@@ -67,7 +75,7 @@ final class LegacyHires implements HiresScreenshot.Backend {
 	@Override
 	public boolean ready() {
 		MinecraftClient mc = MinecraftClient.getInstance();
-		return mc.world != null && mc.player != null && mc.currentScreen == null;
+		return mc.world != null && mc.player != null && mc.currentScreen == null && GLX.supportsFbo() && mc.getFramebuffer() != null;
 	}
 
 	@Override
@@ -81,16 +89,19 @@ final class LegacyHires implements HiresScreenshot.Backend {
 		int windowWidth = mc.width;
 		int windowHeight = mc.height;
 		boolean hud = mc.options.hudHidden;
-		int perspective = mc.options.perspective;
 		int guiScale = mc.options.guiScale;
 		Framebuffer target = null;
+		Framebuffer window = mc.getFramebuffer();
+		boolean swapped = false;
 		try {
 			// Make the enlarged framebuffer first: when it can't be had nothing else has been touched yet.
 			while (GL11.glGetError() != GL11.GL_NO_ERROR) {
 				// clear errors left by others, so ours is ours
 			}
 			try {
-				target = new Framebuffer(width, height, true);
+				// A tiny one first, then resized: if the big allocation fails half way, the object is still here to delete.
+				target = new Framebuffer(1, 1, true);
+				target.resize(width, height);
 				target.bind(true);
 				int error = GL11.glGetError();
 				if (error == GL_OUT_OF_MEMORY || !complete()) {
@@ -102,13 +113,15 @@ final class LegacyHires implements HiresScreenshot.Backend {
 			if (hideHud) {
 				mc.options.hudHidden = true;
 			}
-			mc.options.perspective = 0;
 			// A fixed GUI scale keeps the proportions it has in the window; automatic (0) fits the new size by itself.
 			if (guiScale > 0) {
 				mc.options.guiScale = Math.max(1, (int) Math.round(guiScale * (double) width / Math.max(1, windowWidth)));
 			}
 			mc.width = width;
 			mc.height = height;
+			// Passes that bind the game's framebuffer again mid-frame (outlines, post effects) must land in ours too.
+			((MinecraftClientFramebufferAccess) mc).arctic$setFramebuffer(target);
+			swapped = true;
 			target.bind(true);
 			renderFrame.run();
 			final Framebuffer shot = target;
@@ -125,8 +138,14 @@ final class LegacyHires implements HiresScreenshot.Backend {
 			mc.height = windowHeight;
 			try {
 				mc.options.guiScale = guiScale;
-				mc.options.perspective = perspective;
 				mc.options.hudHidden = hud;
+			} catch (Throwable e) {
+				e.printStackTrace();
+			}
+			try {
+				if (swapped) {
+					((MinecraftClientFramebufferAccess) mc).arctic$setFramebuffer(window);
+				}
 			} catch (Throwable e) {
 				e.printStackTrace();
 			}
@@ -138,7 +157,7 @@ final class LegacyHires implements HiresScreenshot.Backend {
 				e.printStackTrace();
 			}
 			try {
-				mc.getFramebuffer().bind(true);
+				window.bind(true);
 			} catch (Throwable e) {
 				e.printStackTrace();
 			}

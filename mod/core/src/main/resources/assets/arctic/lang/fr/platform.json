@@ -18,6 +18,8 @@
   "platform.edit_hud": "Modifier le HUD",
   "platform.hires_failed": "Impossible de faire la capture haute résolution (voir le journal du jeu).",
   "platform.hires_memory": "Pas assez de mémoire graphique pour cette taille. Choisis une résolution plus basse dans Mods > Captures.",
+  "platform.hires_heap": "Pas assez de mémoire (RAM) pour cette taille. Choisis une résolution plus basse dans Mods > Captures ou donne plus de mémoire au jeu.",
+  "platform.hires_legacy_capped": "Cette version de Minecraft limite les captures haute résolution à {0}x{1}.",
   "platform.hires_shader_capped": "Un pack de shaders est actif : la capture est limitée à {0}x{1}.",
   "platform.items": "Objets",
   "platform.none": "Aucun",

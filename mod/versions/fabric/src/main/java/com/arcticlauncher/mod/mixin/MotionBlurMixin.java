@@ -73,8 +73,18 @@ abstract class MotionBlurMixin {
 	/** The effects are about to run: this frame's numbers go into the blur's buffer. */
 	@Inject(method = "applyPostEffects", at = @At("HEAD"))
 	private void arctic$blurNumbers(CallbackInfo ci) {
-		Identifier blur = arctic$blur();
+		boolean capture = com.arcticlauncher.client.feature.HiresScreenshot.capturing();
+		Identifier blur = capture ? Identifier.fromNamespaceAndPath("arctic", "motion_blur_smear") : arctic$blur();
 		if (blur == null || minecraft.player == null) {
+			return;
+		}
+		if (capture) {
+			// The high-res screenshot frame is not blurred, and the blur's history stays where it was.
+			for (PostChain chain : appliedPostEffects) {
+				if (blur.equals(chain.id())) {
+					MotionBlurUniforms.write(chain, false);
+				}
+			}
 			return;
 		}
 		boolean turning = MotionBlurUniforms.prepare((GameRenderer) (Object) this, minecraft);
@@ -93,6 +103,9 @@ abstract class MotionBlurMixin {
 	@Inject(method = "render", at = @At(value = "INVOKE",
 			target = "Lnet/minecraft/client/renderer/LevelRenderer;doEntityOutline()V", shift = At.Shift.AFTER))
 	private void arctic$applyBlur(net.minecraft.client.DeltaTracker deltaTracker, boolean advanceGameTime, CallbackInfo ci) {
+		if (com.arcticlauncher.client.feature.HiresScreenshot.capturing()) {
+			return;
+		}
 		Identifier blur = arctic$blur();
 		if (blur == null) {
 			return;

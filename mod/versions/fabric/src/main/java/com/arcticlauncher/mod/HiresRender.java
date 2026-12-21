@@ -18,29 +18,69 @@ final class HiresRender implements HiresScreenshot.Backend {
 
 	@Override
 	public int maxTextureSize() {
+		int max = 0;
 		try {
 			//#if MC >= 26.2
-			return com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize();
+			max = com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().limits().maxTextureSize();
 			//#elif MC >= 26.1
-			return com.mojang.blaze3d.systems.RenderSystem.getDevice().getMaxTextureSize();
+			max = com.mojang.blaze3d.systems.RenderSystem.getDevice().getMaxTextureSize();
 			//#else
-			int max = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_MAX_TEXTURE_SIZE);
-			int[] viewport = new int[2];
-			org.lwjgl.opengl.GL11.glGetIntegerv(org.lwjgl.opengl.GL11.GL_MAX_VIEWPORT_DIMS, viewport);
-			if (viewport[0] > 0) {
-				max = Math.min(max, viewport[0]);
-			}
-			if (viewport[1] > 0) {
-				max = Math.min(max, viewport[1]);
-			}
-			int renderbuffer = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_MAX_RENDERBUFFER_SIZE);
-			if (renderbuffer > 0) {
-				max = Math.min(max, renderbuffer);
-			}
-			return max;
+			max = org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL11.GL_MAX_TEXTURE_SIZE);
 			//#endif
 		} catch (Throwable e) {
-			return 0;
+			// unknown: 0
+		}
+		// The viewport and renderbuffer limits bound the picture as well (GL only; a missing context just skips them).
+		try {
+			int[] viewport = new int[2];
+			org.lwjgl.opengl.GL11.glGetIntegerv(org.lwjgl.opengl.GL11.GL_MAX_VIEWPORT_DIMS, viewport);
+			max = limit(max, viewport[0]);
+			max = limit(max, viewport[1]);
+			max = limit(max, org.lwjgl.opengl.GL11.glGetInteger(org.lwjgl.opengl.GL30.GL_MAX_RENDERBUFFER_SIZE));
+		} catch (Throwable e) {
+			// not an OpenGL context
+		}
+		return max;
+	}
+
+	/** The smaller of two limits, where 0 or less means unknown. */
+	private static int limit(int a, int b) {
+		return a <= 0 ? Math.max(0, b) : b <= 0 ? a : Math.min(a, b);
+	}
+
+	private static final int GL_OUT_OF_MEMORY = 0x0505;
+	private static final int GL_FRAMEBUFFER = 0x8D40;
+	private static final int GL_FRAMEBUFFER_COMPLETE = 0x8CD5;
+
+	/** Clears the GL error flags, so the next one read is the resize's own. */
+	private static void drainGlErrors() {
+		try {
+			for (int i = 0; i < 64 && org.lwjgl.opengl.GL11.glGetError() != org.lwjgl.opengl.GL11.GL_NO_ERROR; i++) {
+				// each read clears one flag
+			}
+		} catch (Throwable ignored) {
+			// not an OpenGL context
+		}
+	}
+
+	/** A failed texture allocation raises no Java exception from 1.21.2 on: out of memory shows only as a GL error (or an incomplete framebuffer). */
+	private static void checkAllocation(boolean checkFramebuffer) {
+		int error;
+		try {
+			error = org.lwjgl.opengl.GL11.glGetError();
+			if (error == GL_OUT_OF_MEMORY) {
+				throw new IllegalStateException("GL_OUT_OF_MEMORY");
+			}
+			if (checkFramebuffer) {
+				int status = org.lwjgl.opengl.GL30.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+				if (status != GL_FRAMEBUFFER_COMPLETE) {
+					throw new IllegalStateException("framebuffer incomplete (status " + status + ")");
+				}
+			}
+		} catch (IllegalStateException e) {
+			throw e;
+		} catch (Throwable ignored) {
+			// not an OpenGL context (or no such call): nothing to check
 		}
 	}
 
@@ -95,6 +135,20 @@ final class HiresRender implements HiresScreenshot.Backend {
 		//#endif
 	}
 
+	/** The window's GUI scale and the scaled size that follows from it (the window's pixel size is already set). */
+	private static void setGuiScale(Window window, int scale) {
+		//#if MC >= 1.14
+		window.setGuiScale(scale);
+		//#else
+		com.arcticlauncher.mod.mixin.WindowSizeAccess access = (com.arcticlauncher.mod.mixin.WindowSizeAccess) (Object) window;
+		double wide = (double) window.getWidth() / scale;
+		double high = (double) window.getHeight() / scale;
+		access.arctic$guiScale(scale);
+		access.arctic$guiScaledWidth(wide > (int) wide ? (int) wide + 1 : (int) wide);
+		access.arctic$guiScaledHeight(high > (int) high ? (int) high + 1 : (int) high);
+		//#endif
+	}
+
 	private static int guiScale(Window window) {
 		return (int) Math.round((double) window.getGuiScale());
 	}
@@ -110,21 +164,26 @@ final class HiresRender implements HiresScreenshot.Backend {
 		int targetHeight = target.height;
 		int scale = guiScale(window);
 		boolean hud = Compat.hudHidden();
-		boolean allocated = false;
 		try {
 			if (hideHud) {
 				Compat.setHudHidden(true);
 			}
 			try {
+				drainGlErrors();
 				PanoramaRender.resizeWindow(mc, width, height);
 				resizeTarget(target, width, height);
 				resizeRenderer(mc, width, height);
-				allocated = true;
+				//#if MC < 1.21.2
+				target.bindWrite(true);
+				checkAllocation(true);
+				//#else
+				checkAllocation(false);
+				//#endif
 			} catch (Throwable e) {
 				throw new HiresScreenshot.AllocationException("Could not make a " + width + "x" + height + " framebuffer", e); // i18n-ignore: log text
 			}
 			// The HUD keeps the proportions it has in the window.
-			window.setGuiScale(Math.max(1, (int) Math.round(scale * (double) width / Math.max(1, windowWidth))));
+			setGuiScale(window, Math.max(1, (int) Math.round(scale * (double) width / Math.max(1, windowWidth))));
 			//#if MC < 1.21.2
 			target.bindWrite(true);
 			//#endif
@@ -142,7 +201,7 @@ final class HiresRender implements HiresScreenshot.Backend {
 				e.printStackTrace();
 			}
 			try {
-				window.setGuiScale(scale);
+				setGuiScale(window, scale);
 			} catch (Throwable e) {
 				e.printStackTrace();
 			}

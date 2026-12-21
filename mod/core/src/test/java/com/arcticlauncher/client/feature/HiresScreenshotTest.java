@@ -203,4 +203,130 @@ class HiresScreenshotTest {
 		assertFalse(c.edge(false));
 		assertTrue(c.edge(true));
 	}
+
+	@Test
+	void aRequestThatNobodyPicksUpTimesOut() {
+		Controller c = new Controller();
+		assertTrue(c.request(true, false, true, 1_000));
+		assertFalse(c.poll(1_000 + HiresScreenshot.REQUESTED_TIMEOUT_NANOS));
+		assertEquals(State.REQUESTED, c.state());
+		assertTrue(c.poll(1_001 + HiresScreenshot.REQUESTED_TIMEOUT_NANOS));
+		assertEquals(State.IDLE, c.state());
+	}
+
+	@Test
+	void aVersionCapLowersTheLongestEdgeAndIsReported() {
+		Plan plan = HiresScreenshot.plan(Resolution.P8K, 1920, 1080, 0, false, 3840);
+		assertEquals(3840, plan.width);
+		assertEquals(2160, plan.height);
+		assertTrue(plan.edgeCapped);
+		assertFalse(HiresScreenshot.plan(Resolution.P1440, 1920, 1080, 0, false, 3840).edgeCapped);
+	}
+
+	/** A backend whose steps can be made to throw, recording what the game was told. */
+	private static final class FakeBackend implements HiresScreenshot.Backend {
+		Throwable captureError;
+		Throwable readyError;
+		boolean ready = true;
+		int captures;
+		final java.util.List<String> chat = new java.util.ArrayList<>();
+
+		@Override public int maxTextureSize() { return 16384; }
+		@Override public int windowWidth() { return 1920; }
+		@Override public int windowHeight() { return 1080; }
+		@Override public boolean shaderPackActive() { return false; }
+
+		@Override
+		public boolean ready() {
+			if (readyError != null) {
+				throw sneaky(readyError);
+			}
+			return ready;
+		}
+
+		@Override
+		public void capture(int width, int height, boolean hideHud, Runnable renderFrame) {
+			captures++;
+			if (captureError != null) {
+				throw sneaky(captureError);
+			}
+		}
+
+		@Override public void chat(String message) { chat.add(message); }
+
+		@SuppressWarnings("unchecked")
+		private static <T extends Throwable> RuntimeException sneaky(Throwable t) throws T {
+			throw (T) t;
+		}
+	}
+
+	@Test
+	void aBackendThatThrowsResetsToIdleAndTellsThePlayer() {
+		FakeBackend b = new FakeBackend();
+		HiresScreenshot.backend(b);
+		try {
+			b.captureError = new HiresScreenshot.AllocationException("no framebuffer", new IllegalStateException("GL_OUT_OF_MEMORY"));
+			assertTrue(HiresScreenshot.request(true, false));
+			HiresScreenshot.frame(() -> {});
+			assertEquals(State.IDLE, HiresScreenshot.state());
+			assertEquals(java.util.Collections.singletonList(com.arcticlauncher.client.Lang.t("platform.hires_memory")), b.chat);
+
+			b.chat.clear();
+			b.captureError = new HiresScreenshot.AllocationException("heap", new OutOfMemoryError());
+			assertTrue(HiresScreenshot.request(true, false));
+			HiresScreenshot.frame(() -> {});
+			assertEquals(State.IDLE, HiresScreenshot.state());
+			assertEquals(java.util.Collections.singletonList(com.arcticlauncher.client.Lang.t("platform.hires_heap")), b.chat);
+
+			b.chat.clear();
+			b.captureError = new IllegalStateException("boom");
+			assertTrue(HiresScreenshot.request(true, false));
+			HiresScreenshot.frame(() -> {});
+			assertEquals(State.IDLE, HiresScreenshot.state());
+			assertEquals(java.util.Collections.singletonList(com.arcticlauncher.client.Lang.t("platform.hires_failed")), b.chat);
+
+			b.chat.clear();
+			b.captureError = null;
+			b.readyError = new IllegalStateException("no world");
+			assertTrue(HiresScreenshot.request(true, false), "the next press works after a failure");
+			HiresScreenshot.frame(() -> {});
+			assertEquals(State.IDLE, HiresScreenshot.state());
+			assertEquals(java.util.Collections.singletonList(com.arcticlauncher.client.Lang.t("platform.hires_failed")), b.chat);
+		} finally {
+			HiresScreenshot.backend(null);
+		}
+	}
+
+	@Test
+	void aBackendThatIsNotReadyTakesNoFrameAndStaysQuiet() {
+		FakeBackend b = new FakeBackend();
+		b.ready = false;
+		HiresScreenshot.backend(b);
+		try {
+			assertTrue(HiresScreenshot.request(true, false));
+			HiresScreenshot.frame(() -> {});
+			assertEquals(State.IDLE, HiresScreenshot.state());
+			assertEquals(0, b.captures);
+			assertTrue(b.chat.isEmpty());
+		} finally {
+			HiresScreenshot.backend(null);
+		}
+	}
+
+	@Test
+	void aSuccessfulCaptureWaitsForTheWriterBeforeGoingIdle() {
+		FakeBackend b = new FakeBackend();
+		HiresScreenshot.backend(b);
+		try {
+			assertTrue(HiresScreenshot.request(true, false));
+			HiresScreenshot.frame(() -> {});
+			assertEquals(State.SAVING, HiresScreenshot.state());
+			assertFalse(HiresScreenshot.request(true, false), "one capture at a time");
+			HiresScreenshot.saved();
+			assertEquals(State.IDLE, HiresScreenshot.state());
+			assertEquals(1, b.captures);
+		} finally {
+			HiresScreenshot.backend(null);
+		}
+	}
 }
