@@ -312,6 +312,8 @@ public final class ClientConfig {
 	public boolean chatOff;
 	/** Hide titles: the big title and subtitle never show. */
 	public boolean hideTitles;
+	/** Title Fixer: a title or subtitle too wide for the screen is shrunk to fit (on unless turned off). */
+	public boolean titleFixer = true;
 	/** Sound Changer: single sounds quieter or louder. */
 	public boolean soundChanger;
 	public java.util.List<SoundRule> soundRules = new java.util.ArrayList<SoundRule>();

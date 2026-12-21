@@ -1,10 +1,17 @@
 package com.arcticlauncher.legacy.mixin;
 
+import com.arcticlauncher.client.feature.TitleFit;
+import com.arcticlauncher.legacy.LegacyCompat;
 import com.arcticlauncher.legacy.LegacyHooks;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.hud.InGameHud;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -24,6 +31,34 @@ abstract class InGameHudMixin {
 	@Inject(method = "render", at = @At("TAIL"))
 	private void arctic$hud(float tickDelta, CallbackInfo ci) {
 		LegacyHooks.renderHud();
+	}
+
+	@Shadow
+	private String title;
+	@Shadow
+	private String subtitle;
+
+	@Shadow
+	public abstract TextRenderer getFontRenderer();
+
+	/** Title Fixer: the title is drawn at 4x in render (the only 4.0 there); a long one shrinks to fit. */
+	@ModifyConstant(method = "render", constant = @Constant(floatValue = 4.0F))
+	private float arctic$titleScale(float vanilla) {
+		return arctic$fit(vanilla, title);
+	}
+
+	/** Title Fixer: the subtitle is drawn at 2x in render (the only 2.0 there). */
+	@ModifyConstant(method = "render", constant = @Constant(floatValue = 2.0F))
+	private float arctic$subtitleScale(float vanilla) {
+		return arctic$fit(vanilla, subtitle);
+	}
+
+	private float arctic$fit(float vanilla, String text) {
+		if (text == null || !TitleFit.enabled()) {
+			return vanilla;
+		}
+		int screen = (int) LegacyCompat.window(MinecraftClient.getInstance()).getScaledWidth();
+		return TitleFit.fit(vanilla, getFontRenderer().getStringWidth(text), screen);
 	}
 	//#else
 	@Inject(method = "render", at = @At("TAIL"))
