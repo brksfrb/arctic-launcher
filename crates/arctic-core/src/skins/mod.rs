@@ -59,8 +59,8 @@ fn gallery_name_problem(
     None
 }
 
-/// Largest skin file accepted (real skins are a few KB).
-pub const MAX_SKIN_BYTES: usize = 256 * 1024;
+/// Largest skin file accepted: 1 MiB, like the server (HD skins are up to 512×512).
+pub const MAX_SKIN_BYTES: usize = 1024 * 1024;
 const LIBRARY_FILE: &str = "library.json";
 
 /// Arm width: Classic (Steve, 4 px) or Slim (Alex, 3 px).
@@ -103,14 +103,19 @@ pub struct Library {
     pub skins: Vec<SkinEntry>,
 }
 
-/// A decoded skin: 64×64 RGBA (legacy 64×32 skins are expanded).
+/// A decoded skin, normalized to 64×64 RGBA for preview (legacy 64×32 skins are expanded, HD skins are sampled
+/// down). The file itself is never re-encoded: the library and the server keep the original bytes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkinImage {
     pub rgba: Vec<u8>,
-    /// Legacy 64×32 source (no second layer on body and limbs).
+    /// Legacy source (half as tall as wide: no second layer on body and limbs).
     pub legacy: bool,
     /// The outer arm columns were transparent in the file (slim arms).
     slim_arms: bool,
+    /// Width of the source file (64, 128, 256 or 512).
+    pub source_width: u32,
+    /// Hash of the full-resolution pixels, so two HD skins that only differ in detail are not "the same".
+    fingerprint: u64,
 }
 
 impl SkinImage {
@@ -126,6 +131,18 @@ impl SkinImage {
         ]
     }
 
+    /// Source is bigger than 64 wide.
+    pub fn is_hd(&self) -> bool {
+        self.source_width > 64
+    }
+
+    /// Whether both decoded skins have the same pixels, at full resolution.
+    pub fn same_pixels(&self, other: &SkinImage) -> bool {
+        self.source_width == other.source_width
+            && self.fingerprint == other.fingerprint
+            && self.rgba == other.rgba
+    }
+
     /// Slim skins leave the outer arm columns transparent.
     pub fn guess_variant(&self) -> Variant {
         if self.slim_arms {
@@ -136,7 +153,12 @@ impl SkinImage {
     }
 }
 
-/// Decode and check a skin PNG (64×64 or legacy 64×32).
+/// Is `w`×`h` a skin size: 64, 128, 256 or 512 wide, as tall (modern) or half as tall (legacy)?
+pub fn is_skin_size(w: u32, h: u32) -> bool {
+    matches!(w, 64 | 128 | 256 | 512) && (h == w || h * 2 == w)
+}
+
+/// Decode and check a skin PNG (64, 128, 256 or 512 square, or the legacy half-height layout of each).
 pub fn decode(png_bytes: &[u8]) -> Result<SkinImage> {
     let bad = |e: String| Error::Other(format!("Not a Minecraft skin: {e}"));
     if png_bytes.len() > MAX_SKIN_BYTES {
@@ -147,34 +169,63 @@ pub fn decode(png_bytes: &[u8]) -> Result<SkinImage> {
     let mut reader = decoder.read_info().map_err(|e| bad(e.to_string()))?;
     // Check the declared size before allocating for it: a tiny file can
     // claim to be gigapixels.
-    let (w, h) = (reader.info().width as usize, reader.info().height as usize);
-    if w != 64 || (h != 64 && h != 32) {
-        return Err(bad(format!("it is {w}×{h}, skins are 64×64")));
+    let (w, h) = (reader.info().width, reader.info().height);
+    if !is_skin_size(w, h) {
+        return Err(bad(format!(
+            "it is {w}×{h}, skins are 64×64 up to 512×512 (or 64×32)"
+        )));
     }
+    let (w, h) = (w as usize, h as usize);
     let mut buf = vec![0; reader.output_buffer_size().unwrap_or(0)];
     let info = reader
         .next_frame(&mut buf)
         .map_err(|e| bad(e.to_string()))?;
-    let (w, h) = (info.width as usize, info.height as usize);
-    if buf.len() < w * h * info.color_type.samples() {
+    if info.width as usize != w || info.height as usize != h {
         return Err(bad("the image is damaged".into()));
     }
     let channels = info.color_type.samples();
     if !(3..=4).contains(&channels) {
         return Err(bad("unsupported color format".into()));
     }
-    let mut rgba = vec![0u8; 64 * 64 * 4];
-    for y in 0..h {
-        for x in 0..w {
-            let s = (y * w + x) * channels;
-            let d = (y * 64 + x) * 4;
-            rgba[d..d + 3].copy_from_slice(&buf[s..s + 3]);
-            rgba[d + 3] = if channels == 4 { buf[s + 3] } else { 255 };
+    if buf.len() < w * h * channels {
+        return Err(bad("the image is damaged".into()));
+    }
+    // Full-resolution RGBA, kept for the slim check and the fingerprint.
+    let mut full = vec![255u8; w * h * 4];
+    for (i, src) in buf.chunks_exact(channels).take(w * h).enumerate() {
+        let dst = &mut full[i * 4..i * 4 + 4];
+        dst[..3].copy_from_slice(&src[..3]);
+        if channels == 4 {
+            dst[3] = src[3];
         }
     }
-    let legacy = h == 32;
-    let alpha = |x: usize, y: usize| rgba[(y * 64 + x) * 4 + 3];
-    let slim_arms = !legacy && alpha(54, 20) == 0 && alpha(55, 31) == 0;
+    let scale = w / 64;
+    let legacy = h * 2 == w;
+    // Slim arms: the two outer arm columns (54,20) and (55,31) at 64 wide are transparent. At HD, check the whole
+    // block of source pixels each of them covers.
+    let block_clear = |bx: usize, by: usize| {
+        (by * scale..(by + 1) * scale)
+            .all(|y| (bx * scale..(bx + 1) * scale).all(|x| full[(y * w + x) * 4 + 3] == 0))
+    };
+    let slim_arms = !legacy && block_clear(54, 20) && block_clear(55, 31);
+    let fingerprint = {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (w, h).hash(&mut hasher);
+        full.hash(&mut hasher);
+        hasher.finish()
+    };
+    // Normalize for the preview: 64 wide, the same height ratio. HD pixels are sampled from the middle of each
+    // block, which is exact for 64 wide.
+    let out_h = if legacy { 32 } else { 64 };
+    let mut rgba = vec![0u8; 64 * 64 * 4];
+    for y in 0..out_h {
+        for x in 0..64 {
+            let s = ((y * scale + scale / 2) * w + x * scale + scale / 2) * 4;
+            let d = (y * 64 + x) * 4;
+            rgba[d..d + 4].copy_from_slice(&full[s..s + 4]);
+        }
+    }
     if legacy {
         expand_legacy(&mut rgba);
         clear_opaque_hat(&mut rgba);
@@ -191,6 +242,8 @@ pub fn decode(png_bytes: &[u8]) -> Result<SkinImage> {
         rgba,
         legacy,
         slim_arms,
+        source_width: w as u32,
+        fingerprint,
     })
 }
 
@@ -247,7 +300,7 @@ impl Library {
     /// Remove skins with the same pixels as an earlier one (older versions
     /// could add copies). Returns how many were removed.
     pub fn dedupe(&mut self, dir: &Path) -> Result<usize> {
-        let mut seen: Vec<Vec<u8>> = Vec::new();
+        let mut seen: Vec<SkinImage> = Vec::new();
         let mut copies = Vec::new();
         for entry in &self.skins {
             let Some(image) = Self::read_png(dir, &entry.id)
@@ -256,10 +309,10 @@ impl Library {
             else {
                 continue;
             };
-            if seen.contains(&image.rgba) {
+            if seen.iter().any(|other| image.same_pixels(other)) {
                 copies.push(entry.id.clone());
             } else {
-                seen.push(image.rgba);
+                seen.push(image);
             }
         }
         for id in &copies {
@@ -279,7 +332,7 @@ impl Library {
             Self::read_png(dir, &entry.id)
                 .ok()
                 .and_then(|bytes| decode(&bytes).ok())
-                .is_some_and(|image| image.rgba == wanted.rgba)
+                .is_some_and(|image| image.same_pixels(wanted))
         })
     }
 

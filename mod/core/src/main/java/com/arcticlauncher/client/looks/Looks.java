@@ -73,7 +73,7 @@ public final class Looks {
 	/** {@link #putLook} cape argument prefix: publish this texture hash (an animated cape's still). */
 	private static final String HASH_PREFIX = "\u0000hash:";
 	private static final int SKIN_SIZE = 64;
-	private static final int LEGACY_SKIN_HEIGHT = 32;
+	private static final int MAX_SKIN_SIZE = 512;
 	private static final int HASH_LENGTH = 40;
 	private static final int MAX_NAME = 32;
 	private static final int MAX_PRESETS = 200;
@@ -1421,7 +1421,8 @@ public final class Looks {
 	}
 
 	/**
-	 * Whether a PNG's header says skin size (64×64, 64×32) or cape size
+	 * Whether a PNG's header says skin size (64, 128, 256 or 512 square, or half as tall: the old 64×32 and its
+	 * HD versions) or cape size
 	 * (2:1 frames, 64 to 1024 wide, up to 32 stacked, at most 8192 tall), checked before any
 	 * pixels are decoded: a tiny file can claim to be gigapixels.
 	 */
@@ -1433,10 +1434,18 @@ public final class Looks {
 		int w = size[0];
 		int h = size[1];
 		if (!cape) {
-			return w == SKIN_SIZE && (h == SKIN_SIZE || h == LEGACY_SKIN_HEIGHT);
+			return isSkinSize(w, h);
 		}
 		boolean powerOfTwo = (w & (w - 1)) == 0;
 		return w >= MIN_CAPE_WIDTH && w <= MAX_CAPE_WIDTH && powerOfTwo && capeFrames(w, h) > 0;
+	}
+
+	/** 64, 128, 256 or 512 wide and as tall, or half as tall (legacy layout). */
+	static boolean isSkinSize(int w, int h) {
+		if (w < SKIN_SIZE || w > MAX_SKIN_SIZE || (w & (w - 1)) != 0) {
+			return false;
+		}
+		return h == w || h * 2 == w;
 	}
 
 	private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};
