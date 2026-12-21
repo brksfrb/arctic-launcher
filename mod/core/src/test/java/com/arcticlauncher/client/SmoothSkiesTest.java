@@ -188,6 +188,33 @@ class SmoothSkiesTest {
 	}
 
 	@Test
+	void only_the_plain_sky_fog_is_sky_fog() {
+		float view = 256f;
+		// the sky pass at the view distance: sky fog
+		assertTrue(SmoothSkies.isPlainSkyFog(true, 0f, view, view));
+		// lava with Fire Resistance (0..5), powder snow (0..2), blindness (0..~4): start 0 too, but not sky fog
+		assertFalse(SmoothSkies.isPlainSkyFog(true, 0f, 5f, view));
+		assertFalse(SmoothSkies.isPlainSkyFog(true, 0f, 2f, view));
+		assertFalse(SmoothSkies.isPlainSkyFog(true, 0f, 4f, view));
+		// the same numbers in the terrain pass, or a non-zero start, are never sky fog
+		assertFalse(SmoothSkies.isPlainSkyFog(false, 0f, view, view));
+		assertFalse(SmoothSkies.isPlainSkyFog(true, 0.25f, view, view));
+		assertFalse(SmoothSkies.isPlainSkyFog(true, 0f, view, Float.NaN));
+		assertFalse(SmoothSkies.isPlainSkyFog(true, 0f, 0f, 0f));
+	}
+
+	@Test
+	void smooth_fog_leaves_lava_powder_snow_water_and_blindness_alone() {
+		ClientConfig c = only(false, false, true, true, false);
+		float[][] specials = {{0f, 5f}, {0f, 2f}, {0.25f, 1f}, {-8f, 96f}, {-8f, 24f}, {0f, 4f}, {1.25f, 5f}, {0.05f, 96f}};
+		for (float[] f : specials) {
+			assertEquals(f[0], SmoothSkies.fogStart(f[0], f[1], c));
+			// legacy hooks pass the view distance as the end: a start this close never moves either
+			assertEquals(f[0], SmoothSkies.fogStart(f[0], 512f, c));
+		}
+	}
+
+	@Test
 	void without_iris_there_is_no_shader_pack() {
 		assertFalse(SmoothSkies.shadersActive());
 	}

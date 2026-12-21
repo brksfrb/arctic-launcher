@@ -168,6 +168,7 @@
 <% } %><% if (skyLevel) { %>		"SkyLevelRendererMixin",
 <% } %><% if (skyRenderer) { %>		"SkyRendererMixin",
 <% } %><% if (skyFogData) { %>		"SkyFogMixin",
+		"SkyAtmosphericFogMixin",
 <% } %><% if (skyFogParams) { %>		"SkyFogParamsMixin",
 <% } %><% if (skyFogOld) { %>		"SkyFogOldMixin",
 <% } %><% if (smoothSkyDisc) { %>		"SkyVoidDiscMixin",

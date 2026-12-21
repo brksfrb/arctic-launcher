@@ -138,6 +138,16 @@ public final class SmoothSkies {
 		return skyFogEnd(vanillaEnd, ArcticClient.config());
 	}
 
+	/**
+	 * Whether a fog setup is the plain sky's fog, and so the only one Clear Skies may push out of sight. The sky is
+	 * identified explicitly, never by a start of 0: lava with Fire Resistance, powder snow, blindness and darkness also
+	 * start at 0 (and end a few blocks out). The game's sky fog is the one that starts at 0 and ends exactly at the view
+	 * distance, in the sky pass; every special fog ends far short of it. Any other combination is not sky fog.
+	 */
+	public static boolean isPlainSkyFog(boolean skyPass, float start, float end, float viewDistance) {
+		return skyPass && start == 0f && end == viewDistance && viewDistance > 0f && Float.isFinite(viewDistance);
+	}
+
 	/** Whether Iris has a shader pack loaded (it then draws the sky itself). Never throws; false when Iris is absent. */
 	public static boolean shadersActive() {
 		if (forceShaders) {

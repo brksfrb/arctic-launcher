@@ -27,9 +27,12 @@ abstract class SkyFogParamsMixin {
 		}
 		float start = fog.start();
 		float end = fog.end();
-		if (mode == FogRenderer.FogMode.FOG_SKY) {
+		boolean sky = mode == FogRenderer.FogMode.FOG_SKY;
+		if (SmoothSkies.isPlainSkyFog(sky, start, end, distance)) {
+			// only the open air's sky fog (it ends at the view distance): lava, powder snow, blindness and darkness
+			// also come back in the sky pass, start at 0 and end a few blocks out, and stay as they are
 			end = SmoothSkies.skyFogEnd(end);
-		} else {
+		} else if (!sky) {
 			start = SmoothSkies.fogStart(start, end);
 		}
 		if (start != fog.start() || end != fog.end()) {

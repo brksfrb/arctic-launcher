@@ -12,7 +12,8 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /**
  * Smooth Skies, Smooth Sky Fog (the terrain fog starts earlier on a long view, so it no longer ends in a hard
- * edge) and Clear Skies (the sky's own fog is pushed out of sight). Runs at the same point as Fog's FogBufferMixin,
+ * edge; fogs that start close, like water, lava, powder snow and blindness, never move). Clear Skies is in
+ * {@link SkyAtmosphericFogMixin}, which only touches the plain sky's fog. Runs at the same point as Fog's FogBufferMixin,
  * first: both only scale or move distances of the same FogData, and Fog's stretch keeps the start/end ratio.
  */
 @Mixin(value = FogRenderer.class, priority = 900)
@@ -23,7 +24,6 @@ abstract class SkyFogMixin {
 		if (data != null && SmoothSkies.on(c)) {
 			data.renderDistanceStart = SmoothSkies.fogStart(data.renderDistanceStart, data.renderDistanceEnd, c);
 			data.environmentalStart = SmoothSkies.fogStart(data.environmentalStart, data.environmentalEnd, c);
-			data.skyEnd = SmoothSkies.skyFogEnd(data.skyEnd, c);
 		}
 		return data;
 	}

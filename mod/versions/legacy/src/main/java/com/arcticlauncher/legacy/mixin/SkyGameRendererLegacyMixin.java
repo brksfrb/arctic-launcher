@@ -12,6 +12,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 //#if MC < 1.8
 import org.lwjgl.opengl.GL11;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 //#endif
 
 /**
@@ -41,17 +43,34 @@ abstract class SkyGameRendererLegacyMixin {
 		return SmoothSkies.fogStart(start, viewDistance);
 	}
 	//#else
-	/** The start the game last handed to GL: the sky's fog starts at 0 (everything else further out). */
+	/** The start the game last handed to GL, waiting for its end. NaN when there is none. */
 	private static float arctic$lastStart = Float.NaN;
+	/** True while the fog being set is the sky pass's (a negative mode: -1). */
+	private static boolean arctic$sky;
+
+	/** The sky is recognised by the pass (the mode argument), not by a start of 0: blindness and the mode-999 fog start there too. */
+	@Inject(method = "renderFog(IF)V", at = @At("HEAD"), require = 1)
+	private void arctic$enter(int mode, float partial, CallbackInfo ci) {
+		arctic$sky = mode < 0;
+		arctic$lastStart = Float.NaN;
+	}
+
+	@Inject(method = "renderFog(IF)V", at = @At("RETURN"), require = 1)
+	private void arctic$leave(int mode, float partial, CallbackInfo ci) {
+		arctic$sky = false;
+		arctic$lastStart = Float.NaN;
+	}
 
 	/** 1.7.10 sets the fog with glFogf itself: the start is moved for the terrain, the end of the sky's fog out of sight. */
 	@WrapOperation(method = "renderFog(IF)V", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glFogf(IF)V", remap = false), require = 1)
 	private void arctic$fog(int name, float value, Operation<Void> original) {
 		if (name == GL11.GL_FOG_START) {
 			arctic$lastStart = value;
-			value = SmoothSkies.fogStart(value, viewDistance);
+			if (!arctic$sky) {
+				value = SmoothSkies.fogStart(value, viewDistance);
+			}
 		} else if (name == GL11.GL_FOG_END) {
-			if (arctic$lastStart == 0f) {
+			if (SmoothSkies.isPlainSkyFog(arctic$sky, arctic$lastStart, value, viewDistance)) {
 				value = SmoothSkies.skyFogEnd(value);
 			}
 			arctic$lastStart = Float.NaN;
