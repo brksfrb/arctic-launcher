@@ -39,6 +39,47 @@ class MenuKeyScreensTest {
 	}
 
 	@Test
+	void deathAndDisconnectedScreensTakeTheKeys() {
+		assertTrue(MenuKeyScreens.takesKeys(net.minecraft.client.gui.screens.DeathScreen.class, false));
+		assertTrue(MenuKeyScreens.takesKeys(net.minecraft.client.gui.screens.DisconnectedScreen.class, false));
+	}
+
+	//#if MC >= 1.13 && MC < 1.16
+	@Test
+	void legacyResourcePackScreenTakesTheKeys() {
+		assertTrue(MenuKeyScreens.takesKeys(net.minecraft.client.gui.screens.resourcepacks.ResourcePackSelectScreen.class, false));
+	}
+	//#endif
+
+	//#if MC >= 1.21
+	@Test
+	void fontOptionsTakesTheKeys() {
+		assertTrue(MenuKeyScreens.takesKeys(net.minecraft.client.gui.screens.options.FontOptionsScreen.class, false));
+	}
+	//#endif
+
+	//#if MC >= 1.20.6 && MC < 1.21
+	@Test
+	void fontOptionsTakesTheKeysBeforeTheOptionsPackage() {
+		assertTrue(MenuKeyScreens.takesKeys(net.minecraft.client.gui.screens.FontOptionsScreen.class, false));
+	}
+	//#endif
+
+	//#if MC >= 26.3
+	@Test
+	void worldOptionsTakesTheKeys() {
+		assertTrue(MenuKeyScreens.takesKeys(net.minecraft.client.gui.screens.WorldOptionsScreen.class, false));
+	}
+	//#endif
+
+	//#if MC >= 26.1 && MC < 26.3
+	@Test
+	void worldOptionsTakesTheKeysInTheOptionsPackage() {
+		assertTrue(MenuKeyScreens.takesKeys(net.minecraft.client.gui.screens.options.WorldOptionsScreen.class, false));
+	}
+	//#endif
+
+	@Test
 	void subclassesOfNavigationScreensKeepVanillaNavigation() {
 		assertTrue(MenuKeyScreens.takesKeys(ModTitle.class, false));
 		assertTrue(MenuKeyScreens.takesKeys(ModServers.class, false));
@@ -59,5 +100,7 @@ class MenuKeyScreensTest {
 		assertFalse(MenuKeyScreens.takesKeys(CreateWorldScreen.class, false));
 		assertFalse(MenuKeyScreens.takesKeys(SelectWorldScreen.class, false));
 		assertFalse(MenuKeyScreens.takesKeys(AbstractContainerScreen.class, false));
+		assertFalse(MenuKeyScreens.takesKeys(net.minecraft.client.gui.screens.ConfirmScreen.class, false));
+		assertFalse(MenuKeyScreens.takesKeys(net.minecraft.client.gui.screens.ProgressScreen.class, false));
 	}
 }

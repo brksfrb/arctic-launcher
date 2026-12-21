@@ -160,7 +160,8 @@ abstract class KeyboardHandlerMixin {
 			return ArcticClient.keyPressed(Input.key(key));
 		}
 		// Only Minecraft's own navigation screens; any other screen may be taking text.
-		return MenuKeyScreens.takesKeys(screen.getClass(), CapsLockInput.context(screen) == Context.TEXT)
+		return MenuKeyScreens.navigation(screen.getClass())
+				&& MenuKeyScreens.takesKeys(screen.getClass(), CapsLockInput.context(screen) == Context.TEXT)
 				&& ArcticClient.screenKeyPressed(Input.key(key));
 	}
 }

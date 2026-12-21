@@ -12,6 +12,7 @@ import net.minecraft.client.gui.screens.options.SoundOptionsScreen;
 import net.minecraft.client.gui.screens.options.VideoSettingsScreen;
 import net.minecraft.client.gui.screens.options.controls.ControlsScreen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import net.minecraft.client.gui.screens.options.FontOptionsScreen;
 //#else
 //#if MC >= 1.14
 import net.minecraft.client.gui.screens.AccessibilityOptionsScreen;
@@ -32,7 +33,12 @@ import net.minecraft.client.gui.screens.SoundOptionsScreen;
 import net.minecraft.client.gui.screens.VideoSettingsScreen;
 import net.minecraft.client.gui.screens.controls.ControlsScreen;
 import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
+//#if MC >= 1.20.6
+import net.minecraft.client.gui.screens.FontOptionsScreen;
 //#endif
+//#endif
+import net.minecraft.client.gui.screens.DeathScreen;
+import net.minecraft.client.gui.screens.DisconnectedScreen;
 import net.minecraft.client.gui.screens.PauseScreen;
 //#if MC < 26.2
 import net.minecraft.client.gui.screens.ShareToLanScreen;
@@ -49,6 +55,16 @@ import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 //#if MC >= 1.16
 import net.minecraft.client.gui.screens.packs.PackSelectionScreen;
 import net.minecraft.client.gui.screens.social.SocialInteractionsScreen;
+//#endif
+//#if MC >= 1.13 && MC < 1.16
+import net.minecraft.client.gui.screens.resourcepacks.ResourcePackSelectScreen;
+//#endif
+//#if MC >= 26.3
+import net.minecraft.client.gui.screens.WorldOptionsScreen;
+//#else
+//#if MC >= 26.1
+import net.minecraft.client.gui.screens.options.WorldOptionsScreen;
+//#endif
 //#endif
 //#if MC >= 1.19.3
 import net.minecraft.client.gui.screens.telemetry.TelemetryInfoScreen;
@@ -87,7 +103,17 @@ public final class MenuKeyScreens {
 			//#if MC >= 1.19.4
 			CreditsAndAttributionScreen.class,
 			//#endif
+			//#if MC >= 1.20.6
+			FontOptionsScreen.class,
+			//#endif
+			//#if MC >= 1.13 && MC < 1.16
+			ResourcePackSelectScreen.class,
+			//#endif
+			//#if MC >= 26.1
+			WorldOptionsScreen.class,
+			//#endif
 			StatsScreen.class, AdvancementsScreen.class, WinScreen.class,
+			DeathScreen.class, DisconnectedScreen.class,
 	};
 
 	/** A listed vanilla navigation screen, or a subclass of one. */
