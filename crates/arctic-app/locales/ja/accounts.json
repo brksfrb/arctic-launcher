@@ -62,6 +62,7 @@
   "accounts.password_again": "パスワードをもう一度",
   "accounts.password_at_least_8": "パスワード（8文字以上）",
   "accounts.password_changed": "パスワードを変更しました",
+  "accounts.password_too_short": "パスワードは8文字以上にしてください。",
   "accounts.passwords_differ": "2つのパスワードが一致しません。",
   "accounts.play_as_a_guest": "ゲストとしてプレイ",
   "accounts.playing_as": "{username} としてプレイ中",

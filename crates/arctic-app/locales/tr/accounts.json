@@ -62,6 +62,7 @@
   "accounts.password_again": "Parola (tekrar)",
   "accounts.password_at_least_8": "Parola (en az 8 karakter)",
   "accounts.password_changed": "Parola değiştirildi",
+  "accounts.password_too_short": "Parola en az 8 karakter olmalıdır.",
   "accounts.passwords_differ": "İki parola aynı değil.",
   "accounts.play_as_a_guest": "Misafir olarak oyna",
   "accounts.playing_as": "{username} olarak oynanıyor",

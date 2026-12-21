@@ -62,6 +62,7 @@
   "accounts.password_again": "Powtórz hasło",
   "accounts.password_at_least_8": "Hasło (co najmniej 8 znaków)",
   "accounts.password_changed": "Hasło zmienione",
+  "accounts.password_too_short": "Hasło musi mieć co najmniej 8 znaków.",
   "accounts.passwords_differ": "Hasła nie są takie same.",
   "accounts.play_as_a_guest": "Graj jako gość",
   "accounts.playing_as": "Grasz jako {username}",

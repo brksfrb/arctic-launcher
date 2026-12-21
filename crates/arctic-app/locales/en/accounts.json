@@ -62,6 +62,7 @@
   "accounts.password_again": "Password again",
   "accounts.password_at_least_8": "Password (at least 8 characters)",
   "accounts.password_changed": "Password changed",
+  "accounts.password_too_short": "Password must be at least 8 characters.",
   "accounts.passwords_differ": "The two passwords are not the same.",
   "accounts.play_as_a_guest": "Play as a guest",
   "accounts.playing_as": "Playing as {username}",

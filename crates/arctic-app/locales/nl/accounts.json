@@ -62,6 +62,7 @@
   "accounts.password_again": "Wachtwoord nogmaals",
   "accounts.password_at_least_8": "Wachtwoord (minstens 8 tekens)",
   "accounts.password_changed": "Wachtwoord gewijzigd",
+  "accounts.password_too_short": "Het wachtwoord moet minstens 8 tekens lang zijn.",
   "accounts.passwords_differ": "De twee wachtwoorden zijn niet hetzelfde.",
   "accounts.play_as_a_guest": "Als gast spelen",
   "accounts.playing_as": "Speelt als {username}",

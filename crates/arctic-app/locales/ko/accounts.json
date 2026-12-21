@@ -62,6 +62,7 @@
   "accounts.password_again": "비밀번호 다시 입력",
   "accounts.password_at_least_8": "비밀번호 (8자 이상)",
   "accounts.password_changed": "비밀번호 변경됨",
+  "accounts.password_too_short": "비밀번호는 8자 이상이어야 합니다.",
   "accounts.passwords_differ": "두 비밀번호가 일치하지 않습니다.",
   "accounts.play_as_a_guest": "게스트로 플레이",
   "accounts.playing_as": "{username}(으)로 플레이 중",
