@@ -2421,14 +2421,30 @@ fn fabric_wrong_game(text: &str) -> Option<(Diagnosis, String)> {
     let first = matches.peek()?;
     let have = first.get(3)?.as_str();
     let matched = first.get(0)?.as_str();
+    // An old loader is what Fabric's own fix line says to change, and nested modules then
+    // report the same loader requirement plus a Minecraft range they can't satisfy.
+    if let Some(old_loader) = fabric_loader_too_old(text, have) {
+        return Some((old_loader, head_of(matched, 2048).to_owned()));
+    }
     let vanilla = text.contains("Launching Vanilla (") || text.contains("-Darctic.brand=vanilla");
     let mut seen = std::collections::HashSet::new();
     let mut names = Vec::new();
+    let mut targets = Vec::new();
     let mut performance = Vec::new();
     for m in matches {
         let (name, id) = (m.get(1)?.as_str(), m.get(2)?.as_str());
         if seen.insert(id) {
-            names.push(name.to_owned());
+            let (shown, target) = top_level_mod(text, id).map_or_else(
+                || (name.to_owned(), name.to_owned()),
+                |(shown, jar)| {
+                    let target = jar.unwrap_or_else(|| shown.clone());
+                    (shown, target)
+                },
+            );
+            if !names.contains(&shown) {
+                names.push(shown);
+                targets.push(target);
+            }
             if vanilla && crate::mods::performance::is_performance_mod(id) {
                 performance.push(name);
             }
@@ -2453,11 +2469,153 @@ fn fabric_wrong_game(text: &str) -> Option<(Diagnosis, String)> {
     }
     Some((
         Diagnosis {
-            fix: Some(Fix::DisableMods(names.clone())),
+            fix: Some(Fix::DisableMods(targets)),
             ..Diagnosis::new(format!("{summary}: {}", names.join(", ")), detail, names)
         },
         head_of(matched, 2048).to_owned(),
     ))
+}
+
+/// File names from the report's "instance mods" section.
+fn instance_jars(text: &str) -> Vec<&str> {
+    let Some((_, rest)) =
+        text.split_once("---- instance mods (file name | mod version, when known) ----")
+    else {
+        return Vec::new();
+    };
+    rest.lines()
+        .skip(1)
+        .take_while(|line| !line.trim().is_empty() && !line.starts_with("----"))
+        .filter_map(|line| line.split(" | ").next())
+        .map(str::trim)
+        .filter(|file| file.to_ascii_lowercase().ends_with(".jar"))
+        .collect()
+}
+
+fn file_starts_with_id(file: &str, id: &str) -> bool {
+    let (file, id) = (file.to_ascii_lowercase(), id.to_ascii_lowercase());
+    file.strip_prefix(&id)
+        .is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_ascii_alphabetic()))
+}
+
+fn alnum_lower(s: &str) -> String {
+    s.chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+/// The top-level mod a player can switch off for a nested Jar-in-Jar module id such as
+/// `optifabric-mixin`: its display name and, when known, its jar. `None` for a top-level mod.
+///
+/// Siblings such as `sodium` and `sodium-extra` share a prefix, so an id is only remapped when
+/// the instance's mod list is known and no installed jar carries the id itself (ignoring case
+/// and separators: `SodiumExtra-1.0.jar` is `sodium-extra`). Without that list nothing proves
+/// the module is nested, so it stays as reported.
+fn top_level_mod(text: &str, id: &str) -> Option<(String, Option<String>)> {
+    static LISTED: OnceLock<Regex> = OnceLock::new();
+    let jars = instance_jars(text);
+    if jars.is_empty() {
+        return None;
+    }
+    let id_flat = alnum_lower(id);
+    if jars
+        .iter()
+        .any(|jar| file_starts_with_id(jar, id) || alnum_lower(jar).starts_with(&id_flat))
+    {
+        return None;
+    }
+    let jar_for = |parent: &str| {
+        let mut found = jars.iter().filter(|jar| file_starts_with_id(jar, parent));
+        match (found.next(), found.next()) {
+            (Some(jar), None) => Some((*jar).to_owned()),
+            _ => None,
+        }
+    };
+    // The parent is listed too: its id is the nested id minus a module suffix.
+    let listed =
+        LISTED.get_or_init(|| Regex::new(r"(?:Mod|mod) '([^'\r\n]+)' \(([^)\s]+)\)").unwrap());
+    let id_lower = id.to_ascii_lowercase();
+    let parent = listed
+        .captures_iter(text)
+        .filter(|c| {
+            let parent = c[2].to_ascii_lowercase();
+            id_lower.len() > parent.len()
+                && id_lower.starts_with(&parent)
+                && id_lower[parent.len()..].starts_with(['-', '_', '.'])
+        })
+        .max_by_key(|c| c[2].len());
+    if let Some(c) = parent {
+        return Some((c[1].to_owned(), jar_for(&c[2])));
+    }
+    // No parent listed: the one installed jar that starts with the nested id's first word.
+    let stem = id.split(['-', '_']).next().filter(|s| s.len() >= 3)?;
+    if stem.len() == id.len() {
+        return None;
+    }
+    let jar = jar_for(stem)?;
+    Some((jar.clone(), Some(jar)))
+}
+
+/// Fabric's "requires version X or later of mod 'Fabric Loader'" failure, with the installed
+/// and required loader versions, ahead of any wrong-Minecraft-version noise from nested modules.
+fn fabric_loader_too_old(text: &str, minecraft: &str) -> Option<Diagnosis> {
+    static NEEDS: OnceLock<Regex> = OnceLock::new();
+    static REPLACE: OnceLock<Regex> = OnceLock::new();
+    let needs = NEEDS.get_or_init(|| Regex::new(
+        r"Mod '([^\r\n]+?)' \(([\w.-]+)\) \S+ requires version (\S+) or later of mod 'Fabric Loader' \(fabricloader\), but only the wrong version is present: ([^!\s]+)"
+    ).unwrap());
+    let replace = REPLACE.get_or_init(|| {
+        Regex::new(
+            r"Replace mod 'Fabric Loader' \(fabricloader\) (\S+) with version (\S+) or later",
+        )
+        .unwrap()
+    });
+    let mut required: Option<String> = None;
+    let mut installed: Option<String> = None;
+    let mut owners: Vec<String> = Vec::new();
+    for c in needs.captures_iter(text) {
+        if required
+            .as_deref()
+            .is_none_or(|r| compare_versions(&c[3], r).is_gt())
+        {
+            required = Some(c[3].to_owned());
+        }
+        installed.get_or_insert_with(|| c[4].to_owned());
+        let owner = top_level_mod(text, &c[2]).map_or_else(|| c[1].to_owned(), |(n, _)| n);
+        if !owners.contains(&owner) {
+            owners.push(owner);
+        }
+    }
+    if let Some(c) = replace.captures(text) {
+        installed = Some(c[1].to_owned());
+        if required
+            .as_deref()
+            .is_none_or(|r| compare_versions(&c[2], r).is_gt())
+        {
+            required = Some(c[2].to_owned());
+        }
+    }
+    let required = required?;
+    let installed = installed
+        .or_else(|| fabric_loader_startup(text).map(|(_, v)| v.to_owned()))
+        .unwrap_or_else(|| "an older version".to_owned());
+    let who = if owners.is_empty() {
+        "Some mods".to_owned()
+    } else {
+        owners.join(", ")
+    };
+    let also = also_update(text, &resolver_updates(text), Some("fabricloader"));
+    Some(Diagnosis {
+        fix: Some(Fix::UpdateLoader),
+        ..Diagnosis::new(
+            format!("Fabric Loader too old ({installed}; needs {required} or later)"),
+            format!(
+                "{who} need Fabric Loader {required} or later, but this instance has {installed} (Minecraft {minecraft}). Update Fabric Loader in the instance's settings (Loader). The Minecraft-version complaints in the same log come from modules bundled inside those mods and are not the cause to fix first.{also}"
+            ),
+            owners,
+        )
+    })
 }
 
 fn fabric_loader_startup(text: &str) -> Option<(&str, &str)> {
@@ -7910,6 +8068,83 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
     const REPORT_314: &str = include_str!("../tests/fixtures/crash-314-registry-sync.log");
 
     const QUILT_DUPLICATE_355: &str = "Duplicate mandatory mod ids [fabric-api, fabric] - <mods>/fabric-api-0.141.3+1.21.11.jar - <mods>/fabric-api-0.141.6+1.21.11.jar";
+    const OPTIFABRIC_OLD_LOADER_1153: &str =
+        include_str!("../tests/fixtures/crash-1153-optifabric-old-loader.log");
+
+    #[test]
+    fn report_1153_blames_the_old_loader_not_nested_optifabric_mixin() {
+        let d = diagnose(OPTIFABRIC_OLD_LOADER_1153).unwrap();
+        assert!(d.title.starts_with("Fabric Loader too old"), "{}", d.title);
+        assert!(d.title.contains("0.14.9") && d.title.contains("0.15.4"));
+        assert_eq!(d.fix, Some(Fix::UpdateLoader));
+        assert!(d.detail.contains("instance's settings"));
+        assert_eq!(d.mods, ["OptiFabric"]);
+        assert!(!d.detail.contains("OptiFabric Mixin") && !d.title.contains("OptiFabric Mixin"));
+    }
+
+    #[test]
+    fn nested_modules_map_to_their_parent_jar() {
+        let text = OPTIFABRIC_OLD_LOADER_1153;
+        let (name, jar) = top_level_mod(text, "optifabric-mixin").unwrap();
+        assert_eq!(name, "OptiFabric");
+        assert_eq!(jar.as_deref(), Some("optifabric-2.3.6+1.3.1-1.13.2.jar"));
+        assert!(top_level_mod(text, "optifabric").is_none());
+        // Without the mod list or the parent in the listing there is nothing to map to.
+        assert!(top_level_mod("Mod 'X' (x-core) 1", "x-core").is_none());
+    }
+
+    fn sibling_log(jars: Option<&str>) -> String {
+        let mut log = String::from(
+            "- Mod 'Sodium' (sodium) 0.5 requires any version between 1.21 (inclusive) and 1.21.1 (inclusive) of 'Minecraft' (minecraft), but only the wrong version is present: 1.20.1!\n- Mod 'Sodium Extra' (sodium-extra) 0.5 requires any version between 1.21 (inclusive) and 1.21.1 (inclusive) of 'Minecraft' (minecraft), but only the wrong version is present: 1.20.1!\n",
+        );
+        if let Some(jars) = jars {
+            log.push_str("---- instance mods (file name | mod version, when known) ----\n");
+            log.push_str(jars);
+        }
+        log
+    }
+
+    #[test]
+    fn sibling_mods_sharing_a_prefix_are_both_reported_and_disabled() {
+        for jars in [
+            Some("sodium-fabric-0.5.jar | 0.5\nsodium-extra-0.5.jar | 0.5\n"),
+            Some("sodium-fabric-0.5.jar | 0.5\nSodiumExtra-0.5.jar | 0.5\n"),
+            Some("sodium-fabric-0.5.jar | 0.5\nsodium_extra-0.5.jar | 0.5\n"),
+            None,
+        ] {
+            let log = sibling_log(jars);
+            assert!(top_level_mod(&log, "sodium-extra").is_none(), "{jars:?}");
+            let d = diagnose(&log).unwrap();
+            assert_eq!(d.mods, ["Sodium", "Sodium Extra"], "{jars:?}");
+            let Some(Fix::DisableMods(targets)) = d.fix else {
+                panic!("no disable fix for {jars:?}");
+            };
+            assert_eq!(targets.len(), 2, "{jars:?}");
+            assert!(
+                targets.iter().any(|t| t
+                    .to_ascii_lowercase()
+                    .replace(['-', '_'], "")
+                    .contains("sodiumextra")
+                    || t == "Sodium Extra"),
+                "{targets:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn nested_wrong_minecraft_without_loader_lines_names_the_parent() {
+        let log = "- Mod 'OptiFabric' (optifabric) 2.3 requires version 1 or later of mod 'Foo' (foo), but only the wrong version is present: 0!\n- Mod 'OptiFabric Mixin' (optifabric-mixin) 2.3 requires any version between 1.6 (inclusive) and 1.7.10 (inclusive) of 'Minecraft' (minecraft), but only the wrong version is present: 1.5.2!\n---- instance mods (file name | mod version, when known) ----\noptifabric-2.3.jar | 2.3\n";
+        let d = diagnose(log).unwrap();
+        assert_eq!(
+            d.title,
+            "1 mod is for a different Minecraft version: OptiFabric"
+        );
+        assert_eq!(
+            d.fix,
+            Some(Fix::DisableMods(vec!["optifabric-2.3.jar".into()]))
+        );
+    }
+
     const QUILT_LOADER_355: &str = "2 mods requires version [0.19.5, ∞) of fabricloader, which is missing! - <mods>/arctic-mod.jar - <mods>/fabric-language-kotlin-1.14.2+kotlin.2.4.21.jar";
 
     #[test]
