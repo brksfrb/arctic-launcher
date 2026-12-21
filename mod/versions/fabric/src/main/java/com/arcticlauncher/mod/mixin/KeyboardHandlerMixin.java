@@ -9,7 +9,7 @@ import com.arcticlauncher.client.WindowsCapsLock;
 import com.arcticlauncher.mod.CapsLockInput;
 import com.arcticlauncher.mod.Compat;
 import com.arcticlauncher.mod.Input;
-import com.arcticlauncher.mod.PageScreen;
+import com.arcticlauncher.mod.MenuKeyScreens;
 import com.arcticlauncher.mod.compat.KeyCodes;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
@@ -21,12 +21,6 @@ import net.minecraft.client.KeyMapping;
 import org.spongepowered.asm.mixin.injection.Slice;
 //#endif
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-//#if MC >= 1.21
-import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
-//#else
-import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
-//#endif
 import net.minecraft.client.KeyboardHandler;
 //#if MC >= 1.21.9
 import net.minecraft.client.input.KeyEvent;
@@ -38,7 +32,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Arctic's keys: while playing, and Right Shift (the Arctic menu) over
- * Minecraft's own screens too, unless you're typing or in an inventory.
+ * Minecraft's own navigation screens ({@link MenuKeyScreens}) too, unless you're typing.
  * Arctic's pages get their keys through {@link com.arcticlauncher.mod.PageScreen}.
  */
 @Mixin(KeyboardHandler.class)
@@ -165,10 +159,8 @@ abstract class KeyboardHandlerMixin {
 		if (screen == null) {
 			return ArcticClient.keyPressed(Input.key(key));
 		}
-		if (screen instanceof PageScreen || screen instanceof AbstractContainerScreen
-				|| screen instanceof KeyBindsScreen || CapsLockInput.context(screen) == Context.TEXT) {
-			return false;
-		}
-		return ArcticClient.screenKeyPressed(Input.key(key));
+		// Only Minecraft's own navigation screens; any other screen may be taking text.
+		return MenuKeyScreens.takesKeys(screen.getClass(), CapsLockInput.context(screen) == Context.TEXT)
+				&& ArcticClient.screenKeyPressed(Input.key(key));
 	}
 }
