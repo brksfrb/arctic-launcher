@@ -259,43 +259,71 @@ impl ArcticApp {
         all.extend(self.custom_instances.iter().cloned());
         let mut pick = None;
         let mut create = false;
+        let list_height = instance_list_max_height(
+            ui.ctx().content_rect().bottom() - response.rect.bottom(),
+            ui.ctx().content_rect().height(),
+        );
         Popup::from_toggle_button_response(&response)
-            .close_behavior(PopupCloseBehavior::CloseOnClick)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .width(300.0)
             .gap(6.0)
             .show(|ui| {
-                for option in &all {
-                    let (rect, row) =
-                        ui.allocate_exact_size(vec2(ui.available_width(), 44.0), Sense::click());
-                    if row.hovered() || option.id == instance.id {
-                        ui.painter()
-                            .rect_filled(rect, CornerRadius::same(8), p.surface_hover);
-                    }
-                    let emblem = egui::Rect::from_center_size(
-                        rect.left_center() + vec2(22.0, 0.0),
-                        vec2(32.0, 32.0),
-                    );
-                    widgets::paint_emblem(ui.painter(), p, &option.icon, emblem, 0.0);
-                    ui.painter().text(
-                        rect.left_center() + vec2(46.0, -8.0),
-                        Align2::LEFT_CENTER,
-                        &option.name,
-                        FontId::proportional(14.5),
-                        p.text,
-                    );
-                    ui.painter().text(
-                        rect.left_center() + vec2(46.0, 10.0),
-                        Align2::LEFT_CENTER,
-                        Self::instance_subtitle(option),
-                        FontId::proportional(11.5),
-                        p.muted,
-                    );
-                    if row.clicked() {
-                        pick = Some(option.id.clone());
-                    }
-                }
+                // Long lists scroll instead of running off the window. The
+                // scrollbar matches the nav list's subtle floating style.
+                ui.spacing_mut().scroll = egui::style::ScrollStyle {
+                    bar_width: 4.0,
+                    floating: true,
+                    ..ui.spacing().scroll
+                };
+                egui::ScrollArea::vertical()
+                    .max_height(list_height)
+                    .auto_shrink([false, true])
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::VisibleWhenNeeded,
+                    )
+                    .show(ui, |ui| {
+                        for option in &all {
+                            let (rect, row) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 44.0),
+                                Sense::click(),
+                            );
+                            if row.hovered() || option.id == instance.id {
+                                ui.painter().rect_filled(
+                                    rect,
+                                    CornerRadius::same(8),
+                                    p.surface_hover,
+                                );
+                            }
+                            let emblem = egui::Rect::from_center_size(
+                                rect.left_center() + vec2(22.0, 0.0),
+                                vec2(32.0, 32.0),
+                            );
+                            widgets::paint_emblem(ui.painter(), p, &option.icon, emblem, 0.0);
+                            ui.painter().text(
+                                rect.left_center() + vec2(46.0, -8.0),
+                                Align2::LEFT_CENTER,
+                                &option.name,
+                                FontId::proportional(14.5),
+                                p.text,
+                            );
+                            ui.painter().text(
+                                rect.left_center() + vec2(46.0, 10.0),
+                                Align2::LEFT_CENTER,
+                                Self::instance_subtitle(option),
+                                FontId::proportional(11.5),
+                                p.muted,
+                            );
+                            if row.clicked() {
+                                pick = Some(option.id.clone());
+                                ui.close();
+                            }
+                        }
+                    });
                 ui.separator();
                 create = ui.button(t!("play.new_instance")).clicked();
+                if create {
+                    ui.close();
+                }
             });
         if let Some(id) = pick {
             self.settings.last_instance = (id != self.instance.id).then_some(id);
@@ -746,5 +774,30 @@ impl ArcticApp {
             .last_version
             .as_ref()
             .is_some_and(|v| self.installed.contains(v))
+    }
+}
+
+/// Room kept below the open instance list for the "new instance" footer,
+/// the popup frame and a margin to the window edge.
+const INSTANCE_LIST_RESERVED: f32 = 90.0;
+
+/// Max height of the scrolling instance list: what fits between the switcher
+/// and the bottom of the window (`room_below`), never taller than 520 or the
+/// window itself, and at least two rows so it stays usable in tiny windows.
+fn instance_list_max_height(room_below: f32, window_height: f32) -> f32 {
+    (room_below - INSTANCE_LIST_RESERVED)
+        .min(window_height - INSTANCE_LIST_RESERVED)
+        .clamp(88.0, 520.0)
+}
+
+#[cfg(test)]
+mod instance_list_tests {
+    use super::instance_list_max_height;
+
+    #[test]
+    fn bounded_by_room_and_cap() {
+        assert_eq!(instance_list_max_height(2000.0, 2000.0), 520.0);
+        assert_eq!(instance_list_max_height(400.0, 800.0), 310.0);
+        assert_eq!(instance_list_max_height(50.0, 300.0), 88.0);
     }
 }
