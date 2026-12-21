@@ -52,6 +52,8 @@
 <% } %><% if (debugText) { %>		"DebugTextMixin",
 <% } %><% if (fontShadow) { %>		"FontShadowMixin",
 <% } %><% if (fontSharpStb) { %>		"FontSharpMixin",
+<% } %><% if (nbtSuggestions) { %>		"NbtSuggestionsMixin",
+<% } %><% if (nbtChatSuggestions) { %>		"NbtChatSuggestionsMixin",
 <% } %><% if (slotLocks) { %>		"SlotAccess",
 		"SlotClickMixin",
 		"SlotLockDrawMixin",

@@ -395,6 +395,8 @@
   "mods.name": "Nome",
   "mods.name_optional": "Nome (opcional)",
   "mods.name_tags": "Etiquetas de nome",
+  "mods.nbt_autocomplete": "Autocompletar NBT",
+  "mods.nbt_autocomplete_description": "Sugere tags e valores NBT enquanto você digita comandos como /summon e /give",
   "mods.new_category": "Novo",
   "mods.new": "NOVO",
   "mods.new_to_try": "{0} novidades para testar",

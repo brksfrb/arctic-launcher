@@ -1,0 +1,142 @@
+{
+  "_comment": "Tags and names from Minecraft 1.8-1.12 that vanilla-mcdoc (1.13+) never described. Merged by gen_nbt_schema.py; every field ends before the version that dropped it.",
+  "fields": {
+    "EntityBase": {
+      "Riding": [["{AnyEntity}", null, "1.9"]],
+      "CommandStats": [["{CommandStats}", null, "1.13"]],
+      "Dimension": [["int", null, "1.16"]]
+    },
+    "LivingEntity": {
+      "HealF": [["float", null, "1.9"]],
+      "AttackTime": [["short", null, "1.9"]]
+    },
+    "MobBase": {
+      "Equipment": [["[{ItemStack}", null, "1.9"]],
+      "DropChances": [["[float", null, "1.9"]],
+      "Leashed": [["boolean", null, "1.20.5"]]
+    },
+    "Villager": {
+      "Profession": [["int", null, "1.14"]],
+      "Career": [["int", null, "1.14"]],
+      "CareerLevel": [["int", null, "1.14"]],
+      "Riches": [["int", null, "1.14"]],
+      "Willing": [["boolean", null, "1.14"]]
+    },
+    "Skeleton": {
+      "SkeletonType": [["<LegacySkeletonType>", null, "1.11"]]
+    },
+    "Zombie": {
+      "IsVillager": [["boolean", null, "1.9"]],
+      "ZombieType": [["int", "1.10", "1.11"]],
+      "VillagerProfession": [["int", "1.9", "1.11"]],
+      "ConversionTime": [["int", null, "1.13"]]
+    },
+    "Enderman": {
+      "carried": [["short", null, "1.13"]],
+      "carriedData": [["short", null, "1.13"]]
+    },
+    "Horse": {
+      "Type": [["<LegacyHorseType>", null, "1.11"]],
+      "ArmorItem": [["{ItemStack}", null, "1.14"]],
+      "ChestedHorse": [["boolean", null, "1.11"]],
+      "Items": [["[{ItemStack}", null, "1.11"]]
+    },
+    "FallingBlock": {
+      "Block": [["string", null, "1.13"]],
+      "Data": [["byte", null, "1.13"]],
+      "Tile": [["byte", null, "1.13"]],
+      "TileID": [["int", null, "1.13"]]
+    },
+    "Spawner": {
+      "EntityId": [["string", null, "1.9"]]
+    },
+    "Banner": {
+      "Base": [["int", null, "1.13"]]
+    },
+    "Jukebox": {
+      "Record": [["int", null, "1.13"]]
+    }
+  },
+  "since": {
+    "EntityBase": {"Passengers": "1.9", "Glowing": "1.9"},
+    "MobBaseBase": {"HandItems": "1.9", "ArmorItems": "1.9", "HandDropChances": "1.9", "ArmorDropChances": "1.9"},
+    "MobBase": {"LeftHanded": "1.9"},
+    "ArmorStand": {"HandItems": "1.9", "ArmorItems": "1.9"}
+  },
+  "structs": {
+    "CommandStats": {"f": {
+      "SuccessCountName": "string", "SuccessCountObjective": "string",
+      "AffectedBlocksName": "string", "AffectedBlocksObjective": "string",
+      "AffectedEntitiesName": "string", "AffectedEntitiesObjective": "string",
+      "AffectedItemsName": "string", "AffectedItemsObjective": "string",
+      "QueryResultName": "string", "QueryResultObjective": "string"
+    }},
+    "LegacySkull": {"s": ["BlockEntity"], "f": {
+      "SkullType": "<LegacySkullType>", "Rot": "byte", "ExtraType": "string", "Owner": "{SkullOwner}"
+    }},
+    "LegacyNoteBlock": {"s": ["BlockEntity"], "f": {"note": "byte"}},
+    "LegacyFlowerPot": {"s": ["BlockEntity"], "f": {"Item": "string", "Data": "int"}}
+  },
+  "enums": {
+    "LegacySkeletonType": {"t": "byte", "v": ["0", "1"]},
+    "LegacyHorseType": {"t": "int", "v": ["0", "1", "2", "3", "4"]},
+    "LegacySkullType": {"t": "byte", "v": ["0", "1", "2", "3", "4", "5"]}
+  },
+  "dispatch": {
+    "block": {
+      "skull": [["{LegacySkull}", null, "1.13"]],
+      "noteblock": [["{LegacyNoteBlock}", null, "1.13"]],
+      "flower_pot": [["{LegacyFlowerPot}", null, "1.13"]],
+      "mob_spawner": [["{Spawner}", null, "1.13"]],
+      "standing_sign": [["{OldSign}", null, "1.13"]],
+      "wall_sign": [["{OldSign}", null, "1.13"]],
+      "standing_banner": [["{Banner}", null, "1.13"]],
+      "wall_banner": [["{Banner}", null, "1.13"]],
+      "lit_furnace": [["{Furnace}", null, "1.13"]],
+      "unpowered_comparator": [["{Comparator}", null, "1.13"]],
+      "powered_comparator": [["{Comparator}", null, "1.13"]],
+      "daylight_detector_inverted": [["{BlockEntity}", null, "1.13"]],
+      "piston_extension": [["{MovingPiston}", null, "1.13"]],
+      "repeating_command_block": [["{CommandBlock}", "1.9", null]],
+      "chain_command_block": [["{CommandBlock}", "1.9", null]]
+    },
+    "item": {
+      "fireworks": [["{FireworkRocket}", null, "1.13"]],
+      "firework_charge": [["{FireworkStar}", null, "1.13"]],
+      "skull": [["{PlayerHead}", null, "1.13"]],
+      "spawn_egg": [["{SpawnItem}", "1.9", "1.13"]],
+      "mob_spawner": [["{BlockItem}", null, "1.13"]],
+      "banner": [["{BlockItem}", null, "1.13"]]
+    }
+  },
+  "entities": {
+    "Item": "item", "XPOrb": "experience_orb", "LeashKnot": "leash_knot", "Painting": "painting",
+    "Arrow": "arrow", "Snowball": "snowball", "Fireball": "fireball", "SmallFireball": "small_fireball",
+    "ThrownEnderpearl": "ender_pearl", "EyeOfEnderSignal": "eye_of_ender", "ThrownPotion": "potion",
+    "ThrownExpBottle": "experience_bottle", "ItemFrame": "item_frame", "WitherSkull": "wither_skull",
+    "PrimedTnt": "tnt", "FallingSand": "falling_block", "FireworksRocketEntity": "firework_rocket",
+    "SpectralArrow": "spectral_arrow", "ShulkerBullet": "shulker_bullet", "DragonFireball": "dragon_fireball",
+    "ArmorStand": "armor_stand", "Boat": "boat", "MinecartRideable": "minecart", "MinecartChest": "chest_minecart",
+    "MinecartFurnace": "furnace_minecart", "MinecartTNT": "tnt_minecart", "MinecartHopper": "hopper_minecart",
+    "MinecartSpawner": "spawner_minecart", "MinecartCommandBlock": "command_block_minecart",
+    "Mob": "zombie", "Monster": "zombie", "Creeper": "creeper", "Skeleton": "skeleton", "Spider": "spider",
+    "Giant": "giant", "Zombie": "zombie", "Slime": "slime", "Ghast": "ghast", "PigZombie": "zombie_pigman",
+    "Enderman": "enderman", "CaveSpider": "cave_spider", "Silverfish": "silverfish", "Blaze": "blaze",
+    "LavaSlime": "magma_cube", "EnderDragon": "ender_dragon", "WitherBoss": "wither", "Bat": "bat",
+    "Witch": "witch", "Endermite": "endermite", "Guardian": "guardian", "Shulker": "shulker", "Pig": "pig",
+    "Sheep": "sheep", "Cow": "cow", "Chicken": "chicken", "Squid": "squid", "Wolf": "wolf",
+    "MushroomCow": "mooshroom", "SnowMan": "snow_golem", "Ozelot": "ocelot", "VillagerGolem": "iron_golem",
+    "EntityHorse": "horse", "Rabbit": "rabbit", "PolarBear": "polar_bear", "Villager": "villager",
+    "EnderCrystal": "end_crystal", "AreaEffectCloud": "area_effect_cloud",
+    "ThrownEgg": "egg"
+  },
+  "blocks": {
+    "mob_spawner": "spawner", "standing_sign": "oak_sign", "wall_sign": "oak_wall_sign", "skull": "skeleton_skull",
+    "standing_banner": "white_banner", "wall_banner": "white_wall_banner", "lit_furnace": "furnace",
+    "unpowered_comparator": "comparator", "powered_comparator": "comparator",
+    "daylight_detector_inverted": "daylight_detector", "piston_extension": "moving_piston"
+  },
+  "items": {
+    "fireworks": "firework_rocket", "firework_charge": "firework_star", "skull": "player_head", "spawn_egg": "pig_spawn_egg"
+  }
+}

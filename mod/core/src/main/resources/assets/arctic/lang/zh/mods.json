@@ -395,6 +395,8 @@
   "mods.name": "名称",
   "mods.name_optional": "名称（可选）",
   "mods.name_tags": "名牌",
+  "mods.nbt_autocomplete": "NBT 自动补全",
+  "mods.nbt_autocomplete_description": "输入 /summon、/give 等命令时提示 NBT 标签和值",
   "mods.new_category": "新增",
   "mods.new": "新",
   "mods.new_to_try": "{0} 项新功能可试用",

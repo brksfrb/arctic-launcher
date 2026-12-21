@@ -39,6 +39,10 @@ The chat emotes (`NOTICE-EMOTES.md`) use Twemoji graphics, Copyright Twitter, In
 and other contributors, licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/),
 project https://github.com/twitter/twemoji.
 
+Arctic Client's NBT Autocomplete schema (`mod/core/src/main/resources/assets/arctic/nbt/schema.json`)
+is generated from vanilla-mcdoc, MIT License, Copyright (c) 2022 SpyglassMC
+(https://github.com/SpyglassMC/vanilla-mcdoc); the license text ships next to it (`LICENSE-vanilla-mcdoc.txt`).
+
 ## 2. Bundled fonts and icons
 
 | Component | License | Where |

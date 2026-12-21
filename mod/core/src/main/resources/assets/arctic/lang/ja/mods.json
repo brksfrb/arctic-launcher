@@ -395,6 +395,8 @@
   "mods.name": "名前",
   "mods.name_optional": "名前（任意）",
   "mods.name_tags": "ネームタグ",
+  "mods.nbt_autocomplete": "NBT入力補完",
+  "mods.nbt_autocomplete_description": "/summon や /give などのコマンド入力中に NBT タグと値を候補表示します",
   "mods.new_category": "新着",
   "mods.new": "新",
   "mods.new_to_try": "試せる新機能 {0} 件",
