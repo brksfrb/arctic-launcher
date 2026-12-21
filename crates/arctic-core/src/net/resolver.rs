@@ -252,7 +252,11 @@ impl Resolver for FallbackResolver {
                 return Err(ureq::Error::Timeout(timeout.reason));
             }
             None => match self.last_known(host) {
-                Some(ips) => (ips, "the address it had last time"),
+                Some(ips) => {
+                    // The remembered list may include IPv6 addresses: keep the family note right.
+                    note_families(host, &ips);
+                    (ips, "the address it had last time")
+                }
                 None => {
                     log::warn!(
                         "{host}: the system could not find it ({system_error}) and DNS over HTTPS \
@@ -271,7 +275,9 @@ impl Resolver for FallbackResolver {
     }
 }
 
-/// Whether the system gave `host` IPv6 addresses the last time it was looked up.
+/// Whether the system gave `host` IPv6 addresses the last time it was looked up (or the
+/// remembered addresses had some). DNS-over-HTTPS answers are IPv4 (type A) only, so a host found
+/// that way is reported as having no IPv6: the IPv4-only retry would not differ for it anyway.
 static IPV6_HOSTS: Mutex<Option<HashMap<String, bool>>> = Mutex::new(None);
 
 fn note_families(host: &str, found: &[IpAddr]) {
