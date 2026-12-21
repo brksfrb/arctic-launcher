@@ -270,7 +270,7 @@ final class PanoramaRender {
 		//#endif
 	}
 
-	private static void resizeWindow(Minecraft mc, int width, int height) {
+	static void resizeWindow(Minecraft mc, int width, int height) {
 		//#if MC >= 1.17
 		mc.getWindow().setWidth(width);
 		mc.getWindow().setHeight(height);

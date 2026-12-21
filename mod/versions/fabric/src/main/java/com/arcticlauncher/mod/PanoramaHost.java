@@ -56,7 +56,7 @@ public final class PanoramaHost {
 	}
 
 	/** A client-side-only chat line. */
-	private static void chat(Component message) {
+	static void chat(Component message) {
 		net.minecraft.client.player.LocalPlayer player = Minecraft.getInstance().player;
 		if (player == null) {
 			return;

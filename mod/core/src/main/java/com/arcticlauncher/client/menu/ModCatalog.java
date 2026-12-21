@@ -464,6 +464,21 @@ final class ModCatalog {
 							on -> c.copyScreenshots = on);
 					f.note(Lang.t("mods.when_its_off_the_pop_up_has_a_copy_button"));
 					f.note(Lang.t("mods.inventory_to_free_the_mouse_then_click_it"));
+					if (com.arcticlauncher.client.feature.HiresScreenshot.supported()) {
+						f.section(Lang.t("mods.high_res_screenshots"));
+						f.key(Lang.t("mods.high_res_screenshot_key"), Lang.t("mods.saves_a_big_picture_at_the_size_below"),
+								Form.key(() -> c.hiresScreenshotKey, k -> c.hiresScreenshotKey = k));
+						com.arcticlauncher.client.feature.HiresScreenshot.Resolution[] sizes = com.arcticlauncher.client.feature.HiresScreenshot.Resolution.values();
+						String[] labels = new String[sizes.length];
+						for (int i = 0; i < sizes.length; i++) {
+							labels[i] = sizes[i].label();
+						}
+						f.choice(Lang.t("mods.resolution"), labels, () -> com.arcticlauncher.client.feature.HiresScreenshot.Resolution.parse(c.hiresScreenshotResolution).ordinal(),
+								i -> c.hiresScreenshotResolution = sizes[Math.max(0, Math.min(sizes.length - 1, i))].id());
+						f.toggle(Lang.t("mods.hide_hud_in_high_res_screenshots"), Lang.t("mods.leaves_the_hotbar_chat_and_other_hud_out_of_the_picture"),
+								() -> c.hiresScreenshotHideHud, on -> c.hiresScreenshotHideHud = on);
+						f.note(Lang.t("mods.with_a_shader_pack_the_longest_edge_is_capped_at_4k"));
+					}
 				}));
 		// The panorama key lives in the game's Controls (under Arctic); this card shows it, rebinds it and opens the folder.
 		if (p.panoramaKeyBinding() != null) {

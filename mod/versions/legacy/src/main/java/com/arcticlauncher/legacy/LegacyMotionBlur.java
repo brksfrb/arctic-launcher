@@ -81,6 +81,10 @@ public final class LegacyMotionBlur {
 
 	/** Right after the world is drawn into the main framebuffer. */
 	public static void apply() {
+		// The high-res screenshot frame is not blurred and doesn't move the blur's history.
+		if (com.arcticlauncher.client.feature.HiresScreenshot.capturing()) {
+			return;
+		}
 		ClientConfig config = ArcticClient.config();
 		if (config == null || !config.motionBlur || broken || !GLX.supportsFbo()) {
 			release();
