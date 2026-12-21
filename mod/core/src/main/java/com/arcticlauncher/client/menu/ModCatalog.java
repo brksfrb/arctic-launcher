@@ -1002,6 +1002,21 @@ final class ModCatalog {
 						f.slider(Lang.t("mods.distance"), () -> c.fogScale, v -> c.fogScale = v, 1.0, 10.0, 0.5, "%.1fx");
 					}));
 		}
+		if (p.smoothSkiesWorks()) {
+			out.add(new Mod("smoothskies", Lang.t("mods.smooth_skies"), Lang.t("mods.fixes_sky_holes_the_black_void_and_the_hard"), "fog", Category.VISUAL,
+					"sky void fog horizon clipping skybox darkness clear smooth")
+					.toggle(() -> c.smoothSkies, on -> c.smoothSkies = on)
+					.settings((host, f) -> {
+						f.section(Lang.t("mods.smooth_skies"));
+						f.toggle(Lang.t("mods.fix_skybox_clipping"), Lang.t("mods.keeps_the_sky_from_tearing_open_at_low_render"), () -> c.skyFixClipping, on -> c.skyFixClipping = on);
+						if (p.smoothSkiesDarkDiscWorks()) {
+							f.toggle(Lang.t("mods.lower_sky_void_darkness"), Lang.t("mods.the_dark_void_starts_at_the_bottom_of_the"), () -> c.skyLowerVoid, on -> c.skyLowerVoid = on);
+						}
+						f.toggle(Lang.t("mods.smooth_sky_fog"), Lang.t("mods.softens_the_hard_fog_edge_at_the_horizon_on"), () -> c.skySmoothFog, on -> c.skySmoothFog = on);
+						f.toggle(Lang.t("mods.clear_skies"), Lang.t("mods.no_fog_blending_at_the_horizon_one_clean_sky"), () -> c.skyClear, on -> c.skyClear = on);
+						f.toggle(Lang.t("mods.remove_sky_in_the_void"), Lang.t("mods.hides_the_sky_when_you_are_below_the_bottom"), () -> c.skyRemoveInVoid, on -> c.skyRemoveInVoid = on);
+					}));
+		}
 		out.add(new Mod("mobsize", Lang.t("mods.mob_size"), Lang.t("mods.draw_every_creature_but_the_players_bigger"), "mobsize", Category.VISUAL,
 				"mob size scale big small tiny giant creatures animals")
 				.toggle(() -> c.mobSize, on -> c.mobSize = on)
@@ -1012,6 +1027,9 @@ final class ModCatalog {
 		out.add(new Mod("titles", Lang.t("mods.hide_titles"), Lang.t("mods.the_big_title_and_subtitle_in_the_middle_of"), "titles", Category.VISUAL,
 				"title subtitle screen text announcement hide")
 				.toggle(() -> c.hideTitles, on -> c.hideTitles = on));
+		out.add(new Mod("titlefixer", Lang.t("mods.title_fixer"), Lang.t("mods.title_fixer_help"), "titles", Category.VISUAL,
+				"title subtitle screen text fit long overflow shrink scale")
+				.toggle(() -> c.titleFixer, on -> c.titleFixer = on));
 		out.add(new Mod("soundchanger", Lang.t("mods.sound_changer"), Lang.t("mods.make_single_sounds_quieter_or_silent"), "sounds", Category.GAMEPLAY,
 				"sound volume mute footstep hurt quiet noise audio")
 				.toggle(() -> c.soundChanger, on -> c.soundChanger = on)

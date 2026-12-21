@@ -1160,10 +1160,10 @@ mod discover_alignment_tests {
                 field_row_wrapped(ui, |ui| {
                     for (i, name) in [
                         "Mods",
-                        "Resource packs",
-                        "Shaders",
+                        "Resource Packs",
+                        "Shader Packs",
                         "Modpacks",
-                        "Data packs",
+                        "Data Packs",
                     ]
                     .into_iter()
                     .enumerate()

@@ -312,6 +312,8 @@ public final class ClientConfig {
 	public boolean chatOff;
 	/** Hide titles: the big title and subtitle never show. */
 	public boolean hideTitles;
+	/** Title Fixer: a title or subtitle too wide for the screen is shrunk to fit (on unless turned off). */
+	public boolean titleFixer = true;
 	/** Sound Changer: single sounds quieter or louder. */
 	public boolean soundChanger;
 	public java.util.List<SoundRule> soundRules = new java.util.ArrayList<SoundRule>();
@@ -464,6 +466,13 @@ public final class ClientConfig {
 	public int glintColorOff;
 	public boolean fogOff;
 	public double fogScale = 3.0;
+	/** Smooth Skies: sky and void fixes (on by default), each part with its own switch. */
+	public boolean smoothSkies = true;
+	public boolean skyFixClipping = true;
+	public boolean skyLowerVoid = true;
+	public boolean skySmoothFog = true;
+	public boolean skyClear;
+	public boolean skyRemoveInVoid;
 	public double mobSizeFactor = 1.5;
 	/** A pop-up with your coordinates when you die. */
 	public boolean deathNotice = true;

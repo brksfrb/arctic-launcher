@@ -433,5 +433,15 @@
   "instances.vanilla_stays_vanilla": "原版就是纯原版：没有 Arctic Client、性能模组和光影。装饰、徽章和 Play Together 需要客户端：请使用 Arctic 实例，或开启 Arctic Client 的 Fabric 实例。",
   "instances.vanilla_try_fabric": "想要性能模组或光影？请创建 Fabric 实例。",
   "instances.the_arctic_instance_always_plays_with_the_client": "在 Arctic 实例中始终开启：游戏内的 Arctic 菜单、HUD 和外观。如需使用自己的模组，请创建 Fabric 实例。",
-  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version} 不支持光影：Iris 没有对应的版本。"
+  "instances.shaders_arent_available_on_this_version_iris_has": "Minecraft {version} 不支持光影：Iris 没有对应的版本。",
+  "instances.update": "更新",
+  "instances.update_available_short": "有可用更新",
+  "instances.update_to": "更新到 {version}",
+  "instances.not_from_modrinth": "不是来自 Modrinth",
+  "instances.not_from_modrinth_hint": "此资源包不在 Modrinth 上，因此无法预览或检查更新。它会保持原样。",
+  "instances.packs_not_from_modrinth": "{count} 个不是来自 Modrinth：保持原样。",
+  "instances.all_your_packs_are_up_to_date": "你的所有资源包都是最新的。",
+  "instances.updating_packs": "正在更新资源包…",
+  "instances.could_not_update_packs": "无法更新资源包",
+  "instances.pack_update_failed": "{file}: {e}"
 }

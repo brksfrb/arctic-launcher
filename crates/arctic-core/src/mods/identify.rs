@@ -104,7 +104,43 @@ pub(super) fn lookup_retrying(hashes: &[String]) -> Result<HashMap<String, Versi
 
 /// `POST /version_files`: hash → version, for the hashes Modrinth knows.
 fn lookup(hashes: &[String]) -> Result<HashMap<String, Version>> {
-    let url = format!("{}/version_files", modrinth::API);
+    post_hashes(
+        "version_files",
+        json!({ "hashes": hashes, "algorithm": "sha1" }),
+        "mod lookup",
+    )
+}
+
+/// `POST /version_files/update`: hash → the newest version of that file's project for these
+/// loaders and game versions (a hash with none is missing from the answer).
+pub(super) fn latest_for_retrying(
+    hashes: &[String],
+    loaders: &[&str],
+    game_versions: &[&str],
+) -> Result<HashMap<String, Version>> {
+    let mut body = json!({ "hashes": hashes, "algorithm": "sha1", "loaders": loaders });
+    if !game_versions.is_empty() {
+        body["game_versions"] = json!(game_versions);
+    }
+    let mut attempt = 1;
+    loop {
+        match post_hashes("version_files/update", body.clone(), "update lookup") {
+            Ok(found) => return Ok(found),
+            Err(_) if attempt < TRIES => {
+                std::thread::sleep(RETRY_WAIT * attempt);
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+fn post_hashes(
+    path: &str,
+    body: serde_json::Value,
+    what: &str,
+) -> Result<HashMap<String, Version>> {
+    let url = format!("{}/{path}", modrinth::API);
     let mut resp = agent()
         .post(&url)
         .header("User-Agent", modrinth::user_agent())
@@ -113,8 +149,8 @@ fn lookup(hashes: &[String]) -> Result<HashMap<String, Version>> {
         .timeout_recv_response(Some(modrinth::SLOW_API))
         .timeout_recv_body(Some(modrinth::SLOW_API))
         .build()
-        .send_json(json!({ "hashes": hashes, "algorithm": "sha1" }))?;
-    if let Some(e) = modrinth::status_error(resp.status().as_u16(), "mod lookup") {
+        .send_json(body)?;
+    if let Some(e) = modrinth::status_error(resp.status().as_u16(), what) {
         return Err(e);
     }
     Ok(resp
