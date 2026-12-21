@@ -264,7 +264,11 @@ pub(super) fn download_replacing(
     }
     let _lock = pack_index::lock(&dest)?;
     crate::net::download_all_with_replacements("Downloading", Vec::new(), vec![job], progress)?;
-    pack_index::record(&dest, [entry])
+    // The file is already replaced; a missing index entry only loses the project link.
+    if let Err(e) = pack_index::record(&dest, [entry]) {
+        log::warn!("pack update: replaced the file but can't record it in the pack index: {e}");
+    }
+    Ok(())
 }
 
 fn prepare_archive(
@@ -499,7 +503,7 @@ fn pack_path(kind: PackKind, game_dir: &Path, file_name: &str) -> Result<PathBuf
     }
 }
 
-fn active_names(kind: PackKind, game_dir: &Path, game: &str) -> Vec<String> {
+pub(super) fn active_names(kind: PackKind, game_dir: &Path, game: &str) -> Vec<String> {
     match kind {
         PackKind::Resource => resource_packs(&read(&game_dir.join(OPTIONS)))
             .ok()

@@ -9,7 +9,7 @@
 //! pack list (and the "incompatible" list) of `options.txt`, Iris's selected shader pack, the
 //! pack's group and Iris's per-pack settings file all follow the new name.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use super::modrinth::{self, Version};
@@ -127,7 +127,10 @@ pub fn check(kind: PackKind, game_dir: &Path, game: &str) -> Result<UpdateCheck>
             Err(e) => log::info!("pack update check: project names: {e}"),
         }
     }
-    let mut check = match_updates(kind, game, &hashed, &current, &latest, &titles);
+    let active: HashSet<String> = packs::active_names(kind, game_dir, game)
+        .into_iter()
+        .collect();
+    let mut check = match_updates(kind, game, &hashed, &active, &current, &latest, &titles);
     check.not_on_modrinth += other;
     Ok(check)
 }
@@ -138,6 +141,7 @@ fn match_updates(
     kind: PackKind,
     game: &str,
     hashed: &[Hashed],
+    active: &HashSet<String>,
     current: &HashMap<String, Version>,
     latest: &HashMap<String, Version>,
     titles: &HashMap<String, String>,
@@ -145,9 +149,18 @@ fn match_updates(
     let mut out = UpdateCheck::default();
     // Copies of one file (same SHA-1) and files that would update to the same new name are
     // offered once: the extra copies would only fail when the first one is already updated.
-    let mut seen_sha1 = std::collections::HashSet::new();
-    let mut seen_new = std::collections::HashSet::new();
-    for pack in hashed {
+    // The one offered is the pack in use (`active`), else the shortest name, then the
+    // alphabetically first, whatever order `hashed` is in. The others stay as they are.
+    let mut seen_sha1 = HashSet::new();
+    let mut seen_new = HashSet::new();
+    let mut ordered: Vec<&Hashed> = hashed.iter().collect();
+    ordered.sort_by(|a, b| {
+        let key = |h: &Hashed| (!active.contains(&h.file_name), h.file_name.len());
+        key(a)
+            .cmp(&key(b))
+            .then_with(|| a.file_name.cmp(&b.file_name))
+    });
+    for pack in ordered {
         let Some(have) = current.get(&pack.sha1) else {
             out.not_on_modrinth += 1;
             continue;
@@ -170,6 +183,7 @@ fn match_updates(
                 "pack update check: {} is a duplicate, skipped",
                 pack.file_name
             );
+            out.up_to_date += 1;
             continue;
         }
         out.updates.push(PackUpdate {
@@ -332,16 +346,21 @@ fn swap_in(kind: PackKind, game_dir: &Path, game: &str, update: &PackUpdate) -> 
         if options_done && let Err(e) = std::fs::rename(&new_options, &old_options) {
             log::warn!("pack update: can't restore {from}.txt: {e}");
         }
+        let mut config_restored = true;
         if config_done {
             let restored = match &config_before {
                 Some(bytes) => crate::storage::write_atomic(&config, bytes),
                 None => Ok(()),
             };
             if let Err(e) = restored {
+                config_restored = false;
                 log::warn!("pack update: can't restore {}: {e}", config.display());
             }
         }
-        discard_new(&dir, to);
+        // If the settings still point at the new name, the new file has to stay.
+        if config_restored {
+            discard_new(&dir, to);
+        }
         return Err(e);
     }
     // The old file is gone for good; a stale index entry is harmless.
@@ -397,7 +416,16 @@ mod tests {
                 .collect::<HashMap<_, _>>()
         };
         let titles = HashMap::from([("P".to_owned(), "Fancy Pack".to_owned())]);
-        match_updates(kind, game, hashed, &map(current), &map(latest), &titles)
+        let active = HashSet::new();
+        match_updates(
+            kind,
+            game,
+            hashed,
+            &active,
+            &map(current),
+            &map(latest),
+            &titles,
+        )
     }
 
     #[test]
@@ -703,6 +731,44 @@ mod tests {
             &[("h1", new.clone()), ("h2", new)],
         );
         assert_eq!(check.updates.len(), 1);
+        // Shortest name wins when none of them is in use.
+        assert_eq!(check.updates[0].file_name, "Other.zip");
+        assert_eq!(check.up_to_date, 2, "both skipped duplicates are counted");
+    }
+
+    /// `check()` hands `match_updates` the packs sorted by file name, where a space sorts
+    /// before the dot of "Fancy-1.zip".
+    fn copy_case(active: &[&str]) -> UpdateCheck {
+        let old = version("v1", "P", "Fancy-1.zip", "release", "2024-01-01T00:00:00Z");
+        let new = version("v2", "P", "Fancy-2.zip", "release", "2024-06-01T00:00:00Z");
+        let mut hashed = vec![pack("Fancy-1.zip", "h1"), pack("Fancy-1 (copy).zip", "h1")];
+        hashed.sort_by(|a, b| a.file_name.cmp(&b.file_name));
+        assert_eq!(hashed[0].file_name, "Fancy-1 (copy).zip");
+        let map = |v: Version| HashMap::from([("h1".to_owned(), v)]);
+        let active = active.iter().map(|s| (*s).to_owned()).collect();
+        match_updates(
+            PackKind::Resource,
+            "1.21.1",
+            &hashed,
+            &active,
+            &map(old),
+            &map(new),
+            &HashMap::new(),
+        )
+    }
+
+    #[test]
+    fn the_original_is_offered_over_its_sorted_first_copy() {
+        let check = copy_case(&[]);
+        assert_eq!(check.updates.len(), 1);
         assert_eq!(check.updates[0].file_name, "Fancy-1.zip");
+        assert_eq!(check.up_to_date, 1, "the skipped copy is counted");
+    }
+
+    #[test]
+    fn the_enabled_copy_is_offered_over_the_original() {
+        let check = copy_case(&["Fancy-1 (copy).zip"]);
+        assert_eq!(check.updates.len(), 1);
+        assert_eq!(check.updates[0].file_name, "Fancy-1 (copy).zip");
     }
 }
