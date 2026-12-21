@@ -325,3 +325,31 @@ fn mojang_upload_refuses_hd_skins_before_any_request() {
     let err = api::upload_skin("token", Variant::Classic, &hd).unwrap_err();
     assert!(err.to_string().contains("64×64"), "{err}");
 }
+
+/// A PNG with the IHDR size patched (and its CRC recomputed), so the header claims `w`×`h`.
+fn png_with_header_size(w: u32, h: u32) -> Vec<u8> {
+    let mut data = png(64, 64, |_, _| [0; 4]);
+    data[16..20].copy_from_slice(&w.to_be_bytes());
+    data[20..24].copy_from_slice(&h.to_be_bytes());
+    let mut crc = u32::MAX;
+    for &b in &data[12..29] {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    data[29..33].copy_from_slice(&(!crc).to_be_bytes());
+    data
+}
+
+#[test]
+fn header_heights_that_wrap_when_doubled_are_refused() {
+    for (w, h) in [(512, 0x8000_0100), (64, 0x8000_0020)] {
+        assert!(!is_skin_size(w, h), "{w}x{h}");
+        assert!(decode(&png_with_header_size(w, h)).is_err(), "{w}x{h}");
+    }
+}

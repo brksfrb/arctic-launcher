@@ -1445,7 +1445,7 @@ public final class Looks {
 		if (w < SKIN_SIZE || w > MAX_SKIN_SIZE || (w & (w - 1)) != 0) {
 			return false;
 		}
-		return h == w || h * 2 == w;
+		return h == w || w / 2 == h;
 	}
 
 	private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'};

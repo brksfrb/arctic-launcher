@@ -155,7 +155,7 @@ impl SkinImage {
 
 /// Is `w`×`h` a skin size: 64, 128, 256 or 512 wide, as tall (modern) or half as tall (legacy)?
 pub fn is_skin_size(w: u32, h: u32) -> bool {
-    matches!(w, 64 | 128 | 256 | 512) && (h == w || h * 2 == w)
+    matches!(w, 64 | 128 | 256 | 512) && (h == w || w / 2 == h)
 }
 
 /// Decode and check a skin PNG (64, 128, 256 or 512 square, or the legacy half-height layout of each).
@@ -172,7 +172,7 @@ pub fn decode(png_bytes: &[u8]) -> Result<SkinImage> {
     let (w, h) = (reader.info().width, reader.info().height);
     if !is_skin_size(w, h) {
         return Err(bad(format!(
-            "it is {w}×{h}, skins are 64×64 up to 512×512 (or 64×32)"
+            "it is {w}×{h}, skins are 64, 128, 256 or 512 wide and as tall or half as tall"
         )));
     }
     let (w, h) = (w as usize, h as usize);
@@ -200,7 +200,7 @@ pub fn decode(png_bytes: &[u8]) -> Result<SkinImage> {
         }
     }
     let scale = w / 64;
-    let legacy = h * 2 == w;
+    let legacy = w / 2 == h;
     // Slim arms: the two outer arm columns (54,20) and (55,31) at 64 wide are transparent. At HD, check the whole
     // block of source pixels each of them covers.
     let block_clear = |bx: usize, by: usize| {

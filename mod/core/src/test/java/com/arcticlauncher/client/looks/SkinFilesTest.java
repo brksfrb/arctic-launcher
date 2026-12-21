@@ -84,6 +84,15 @@ class SkinFilesTest {
 	}
 
 	@Test
+	void doubledHeightsThatWrapAreNotSkinSizes() {
+		assertFalse(Looks.isSkinSize(512, 0x80000100));
+		assertFalse(Looks.isSkinSize(64, 0x80000020));
+		assertFalse(Looks.isSkinSize(64, -1));
+		assertTrue(Looks.isSkinSize(512, 256));
+		assertTrue(Looks.isSkinSize(512, 512));
+	}
+
+	@Test
 	void theByteCapIsOneMiB() {
 		assertEquals(1024 * 1024, SkinFiles.MAX_BYTES);
 	}
