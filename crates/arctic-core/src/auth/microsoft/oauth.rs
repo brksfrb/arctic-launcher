@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 use serde::Deserialize;
 
 use super::MsaConfig;
-use crate::net::{agent, read_json_any_status};
+use crate::net::read_json_any_status;
+use crate::net::retry::{Step, run};
 use crate::{Error, Result};
 
 pub(super) const AUTHORIZE_URL: &str =
@@ -69,13 +70,19 @@ enum TokenResponse {
     },
 }
 
-fn post_token_form(url: &str, form: &[(&str, &str)]) -> Result<TokenResponse> {
-    let mut resp = agent()
-        .post(url)
-        .config()
-        .http_status_as_error(false)
-        .build()
-        .send_form(form.iter().copied())?;
+const SERVICE: &str = "Microsoft sign-in";
+
+/// POST a form. Only a failure before any answer is retried (see `net::retry`); the answer is read
+/// once, here.
+fn post_token_form(url: &str, step: &'static str, form: &[(&str, &str)]) -> Result<TokenResponse> {
+    let mut resp = run(Step::new(SERVICE, step), url, |agent| {
+        agent
+            .post(url)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .send_form(form.iter().copied())
+    })?;
     read_json_any_status(&mut resp)
 }
 
@@ -89,7 +96,9 @@ pub(super) fn request_device_code(cfg: &MsaConfig) -> Result<DeviceCode> {
     if cfg.is_live() {
         form.push(("response_type", "device_code"));
     }
-    let mut resp = agent().post(url).send_form(form)?;
+    let mut resp = run(Step::new(SERVICE, "device code"), url, |agent| {
+        agent.post(url).send_form(form.iter().copied())
+    })?;
     Ok(resp.body_mut().read_json()?)
 }
 
@@ -113,7 +122,7 @@ pub(super) fn poll_device_code(
             ("client_id", cfg.client_id.as_str()),
             ("device_code", code.device_code.as_str()),
         ];
-        match post_token_form(token_url, &form)? {
+        match post_token_form(token_url, "device code poll", &form)? {
             TokenResponse::Ok(tokens) => return Ok(tokens),
             TokenResponse::Err { error, .. } if error == "authorization_pending" => {}
             TokenResponse::Err { error, .. } if error == "slow_down" => interval += SLOW_DOWN_EXTRA,
@@ -141,7 +150,7 @@ pub(super) fn exchange_code(
         ("redirect_uri", redirect_uri),
         ("code_verifier", verifier),
     ];
-    match post_token_form(TOKEN_URL, &form)? {
+    match post_token_form(TOKEN_URL, "token exchange", &form)? {
         TokenResponse::Ok(tokens) => Ok(tokens),
         TokenResponse::Err {
             error,
@@ -158,7 +167,7 @@ pub(super) fn refresh(cfg: &MsaConfig, refresh_token: &str) -> Result<MsaTokens>
         ("scope", scope),
         ("refresh_token", refresh_token),
     ];
-    match post_token_form(token_url, &form)? {
+    match post_token_form(token_url, "token refresh", &form)? {
         TokenResponse::Ok(tokens) => Ok(tokens),
         TokenResponse::Err {
             error,
