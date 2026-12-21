@@ -324,6 +324,32 @@ class NbtAutocompleteTest {
 	// ---------------------------------------------------------------- /execute and /data
 
 	@Test
+	void commandsWithoutNbtGiveNothing() {
+		String[] lines = {"/say hello{|", "/tag @a add foo{|", "/scoreboard players set x{|", "/execute as @a run say a{|", "/tellraw @a {|",
+				"/execute as @a at @s tag @s add x{|", "/me hi{|", "/title @a title foo{|"};
+		for (String version : new String[] {"1.7.10", LEGACY, "1.12.2", "1.16.5", PRE_COMPONENTS, MODERN, NEWEST}) {
+			for (String line : lines) {
+				assertTrue(at(version, line).isEmpty(), version + " " + line);
+			}
+		}
+		assertTrue(at(LEGACY, "/execute @p ~ ~ ~ say a{|").isEmpty());
+		assertTrue(at(MODERN, "/execute if entity @s say{|").isEmpty());
+	}
+
+	@Test
+	void legacyExecuteChains() {
+		assertTrue(texts("1.12.2", "/execute @p ~ ~ ~ summon Creeper ~ ~ ~ {|").contains("Fuse:"));
+		assertTrue(texts("1.8.9", "/execute @a ~ ~ ~ detect ~ ~-1 ~ stone 0 give @p stone{|").contains("display:"));
+		assertTrue(texts("1.8.9", "/execute @a ~ ~ ~ entitydata @e[type=Creeper] {|").contains("Fuse:"));
+	}
+
+	@Test
+	void executeIfBlockKeepsWorking() {
+		assertTrue(texts(MODERN, "/execute if block ~ ~ ~ chest{|").contains("Items:"));
+		assertTrue(texts(MODERN, "/execute as @a unless block ~ ~ ~ beacon{|").size() > 0);
+	}
+
+	@Test
 	void executeRunChains() {
 		assertTrue(texts(MODERN, "/execute as @a at @s run summon creeper ~ ~ ~ {|").contains("Fuse:"));
 		assertTrue(texts(MODERN, "/execute as @a run execute at @s run summon zombie ~ ~ ~ {No|").contains("NoAI:"));

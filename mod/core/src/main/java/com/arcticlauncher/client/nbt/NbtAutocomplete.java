@@ -200,13 +200,19 @@ public final class NbtAutocomplete {
 			// /execute ... run <command>, as often as it's chained.
 			while (!words.isEmpty() && "execute".equals(command(words.get(0)))) {
 				int run = -1;
-				for (int i = 1; i < index && i < words.size(); i++) {
-					if ("run".equals(words.get(i))) {
-						run = i;
+				if (NbtVersion.atLeast(version, "1.13")) {
+					for (int i = 1; i < index && i < words.size(); i++) {
+						if ("run".equals(words.get(i))) {
+							run = i;
+						}
 					}
+				} else {
+					// Before 1.13: /execute <entity> <x> <y> <z> [detect <x> <y> <z> <block> <data>] <command>
+					int at = "detect".equals(word(words, 5)) ? 11 : 5;
+					run = at < index && at < words.size() ? at - 1 : -1;
 				}
 				if (run < 0) {
-					return byHead(head, words, index);
+					return executeBlock(head, words, index);
 				}
 				words = new ArrayList<String>(words.subList(run + 1, words.size()));
 				index -= run + 1;
@@ -248,7 +254,7 @@ public final class NbtAutocomplete {
 				case "data":
 					return data(words, index);
 				default:
-					return byHead(head, words, index);
+					return Collections.emptyList();
 			}
 		}
 
@@ -310,19 +316,16 @@ public final class NbtAutocomplete {
 			return types;
 		}
 
-		/** A compound right after a word that names something: an entity, a block or an item. */
-		private List<String> byHead(String head, List<String> words, int index) {
-			if (head.isEmpty()) {
+		/** {@code execute if|unless block <x> <y> <z> <block>{...}} (1.13+): the one /execute test that takes block NBT. */
+		private List<String> executeBlock(String head, List<String> words, int index) {
+			if (head.isEmpty() || !NbtVersion.atLeast(version, "1.13") || index < 5 || index >= words.size()) {
 				return Collections.emptyList();
 			}
-			String id = normalize(head);
-			if (schema.entry("entity", id) != null || schema.legacyEntities.containsKey(head)) {
-				return entity(head);
+			String test = strip(word(words, index - 5));
+			if (!"block".equals(word(words, index - 4)) || !("if".equals(test) || "unless".equals(test))) {
+				return Collections.emptyList();
 			}
-			if (schema.entry("block", id) != null || schema.entry("block_entity", id) != null || schema.legacyBlocks.containsKey(id)) {
-				return block(head);
-			}
-			return item(head);
+			return block(head);
 		}
 
 		private List<String> entity(String id) {
