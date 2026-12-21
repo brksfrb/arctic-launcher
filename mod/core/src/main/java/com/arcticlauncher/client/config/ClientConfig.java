@@ -469,6 +469,12 @@ public final class ClientConfig {
 	public boolean deathNotice = true;
 	/** New screenshots go straight onto the clipboard. */
 	public boolean copyScreenshots;
+	/** Key that saves a high-resolution screenshot ("key.keyboard.unknown" = not bound). */
+	public String hiresScreenshotKey = "key.keyboard.unknown";
+	/** High-res screenshot size, a {@code HiresScreenshot.Resolution} id: 1080p, 1440p, 4k or 8k. */
+	public String hiresScreenshotResolution = "4k";
+	/** The HUD is left out of high-res screenshots. */
+	public boolean hiresScreenshotHideHud;
 	/** The HUD style preset last applied to every widget (see HudStyles). */
 	public String hudStyle = "clean";
 	/** Waypoints drawn where they are in the world (not just on the Compass). */
@@ -698,6 +704,10 @@ public final class ClientConfig {
 		if (chatFeedFilter == null) {
 			chatFeedFilter = "";
 		}
+		if (hiresScreenshotKey == null) {
+			hiresScreenshotKey = "key.keyboard.unknown";
+		}
+		hiresScreenshotResolution = com.arcticlauncher.client.feature.HiresScreenshot.Resolution.parse(hiresScreenshotResolution).id();
 		if (replayKey == null) {
 			replayKey = "key.keyboard.f9";
 		}

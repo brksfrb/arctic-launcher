@@ -489,6 +489,17 @@ public final class Compat {
 		//#endif
 	}
 
+	/** Shows or hides the vanilla HUD (F1), as the key would. */
+	public static void setHudHidden(boolean hidden) {
+		//#if MC >= 26.2
+		if (mc().gui.hud.isHidden() != hidden) {
+			mc().gui.hud.toggle();
+		}
+		//#else
+		mc().options.hideGui = hidden;
+		//#endif
+	}
+
 	/** F3 is on (the debug overlay is showing). */
 	public static boolean debugScreenShowing() {
 		//#if MC >= 1.21.11

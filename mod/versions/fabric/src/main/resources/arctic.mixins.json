@@ -10,6 +10,7 @@
 <% } else { %>		"LegacyMojangBlocklistMixin",
 <% } %>
 		"ScreenshotMixin",
+		"HiresFrameMixin",
 		"CubeMapMixin",<% if (panoramaFog) { %>
 		"PanoramaFogMixin",<% } %><% if (panoramaFogEnvironment) { %>
 		"PanoramaFogEnvironmentMixin",<% } %><% if (panoramaAccess) { %>

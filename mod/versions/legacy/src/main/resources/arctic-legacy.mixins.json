@@ -8,6 +8,7 @@
 		"ServerTickDiagnosticsMixin",
 		"LegacyMojangBlocklistMixin",
 		"ScreenshotMixin",
+		"HiresFrameLegacyMixin",
 		"PanoramaFogLegacyMixin",
 <% if (mc17) { %>		"PanoramaTerrainLegacyAccess",
 <% } %>		"WorldRendererTerrainAccess",
