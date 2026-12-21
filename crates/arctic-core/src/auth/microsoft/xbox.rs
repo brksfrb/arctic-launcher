@@ -3,7 +3,8 @@
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::net::{agent, read_json_any_status};
+use crate::net::read_json_any_status;
+use crate::net::retry::{Step, run};
 use crate::{Error, Result};
 
 const XBL_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
@@ -85,13 +86,19 @@ pub(super) fn xbox_live(msa_access_token: &str, live: bool) -> Result<XboxToken>
             "RelyingParty": "http://auth.xboxlive.com",
             "TokenType": "JWT",
         });
-        let mut resp = agent()
-            .post(XBL_URL)
-            .header("Accept", "application/json")
-            .config()
-            .http_status_as_error(false)
-            .build()
-            .send_json(&body)?;
+        let mut resp = run(
+            Step::new("Xbox Live sign-in", "xbox live"),
+            XBL_URL,
+            |agent| {
+                agent
+                    .post(XBL_URL)
+                    .header("Accept", "application/json")
+                    .config()
+                    .http_status_as_error(false)
+                    .build()
+                    .send_json(&body)
+            },
+        )?;
         let status = resp.status().as_u16();
         if (200..300).contains(&status) {
             let parsed: XboxResponse = resp.body_mut().read_json()?;
@@ -111,13 +118,15 @@ pub(super) fn xsts(xbl_token: &str) -> Result<XboxToken> {
         "RelyingParty": "rp://api.minecraftservices.com/",
         "TokenType": "JWT",
     });
-    let mut resp = agent()
-        .post(XSTS_URL)
-        .header("Accept", "application/json")
-        .config()
-        .http_status_as_error(false)
-        .build()
-        .send_json(&body)?;
+    let mut resp = run(Step::new("Xbox Live sign-in", "xsts"), XSTS_URL, |agent| {
+        agent
+            .post(XSTS_URL)
+            .header("Accept", "application/json")
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .send_json(&body)
+    })?;
     if resp.status() == 401 {
         let err: XstsError = read_json_any_status(&mut resp).unwrap_or(XstsError { xerr: None });
         return Err(Error::Auth(xsts_error_message(err.xerr)));
@@ -161,12 +170,18 @@ fn xsts_error_message(xerr: Option<u64>) -> String {
 
 pub(super) fn minecraft_login(user_hash: &str, xsts_token: &str) -> Result<McLogin> {
     let body = json!({ "identityToken": format!("XBL3.0 x={user_hash};{xsts_token}") });
-    let mut resp = agent()
-        .post(MC_LOGIN_URL)
-        .config()
-        .http_status_as_error(false)
-        .build()
-        .send_json(&body)?;
+    let mut resp = run(
+        Step::new("Minecraft sign-in", "minecraft login"),
+        MC_LOGIN_URL,
+        |agent| {
+            agent
+                .post(MC_LOGIN_URL)
+                .config()
+                .http_status_as_error(false)
+                .build()
+                .send_json(&body)
+        },
+    )?;
     match resp.status().as_u16() {
         200 => read_json_any_status(&mut resp),
         403 => Err(Error::Auth(
@@ -179,13 +194,19 @@ pub(super) fn minecraft_login(user_hash: &str, xsts_token: &str) -> Result<McLog
 }
 
 pub(super) fn profile(mc_access_token: &str) -> Result<McProfile> {
-    let mut resp = agent()
-        .get(MC_PROFILE_URL)
-        .header("Authorization", format!("Bearer {mc_access_token}"))
-        .config()
-        .http_status_as_error(false)
-        .build()
-        .call()?;
+    let mut resp = run(
+        Step::new("Minecraft sign-in", "profile"),
+        MC_PROFILE_URL,
+        |agent| {
+            agent
+                .get(MC_PROFILE_URL)
+                .header("Authorization", format!("Bearer {mc_access_token}"))
+                .config()
+                .http_status_as_error(false)
+                .build()
+                .call()
+        },
+    )?;
     match resp.status().as_u16() {
         200 => read_json_any_status(&mut resp),
         404 => Err(Error::Auth(
