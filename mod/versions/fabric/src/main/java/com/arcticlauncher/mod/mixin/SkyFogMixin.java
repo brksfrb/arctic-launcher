@@ -1,6 +1,6 @@
 package com.arcticlauncher.mod.mixin;
 
-//#if MC >= 26.1
+//#if MC >= 1.21.6
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.SmoothSkies;
 import com.arcticlauncher.client.config.ClientConfig;
@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
  */
 @Mixin(value = FogRenderer.class, priority = 900)
 abstract class SkyFogMixin {
-	@ModifyVariable(method = "setupFog", at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/fog/FogData;renderDistanceEnd:F", opcode = 181, shift = At.Shift.AFTER), ordinal = 0, require = 0)
+	@ModifyVariable(method = "setupFog", at = @At(value = "FIELD", target = "Lnet/minecraft/client/renderer/fog/FogData;renderDistanceEnd:F", opcode = 181, shift = At.Shift.AFTER), ordinal = 0, require = 1)
 	private FogData arctic$smoothSky(FogData data) {
 		ClientConfig c = ArcticClient.config();
 		if (data != null && SmoothSkies.on(c)) {

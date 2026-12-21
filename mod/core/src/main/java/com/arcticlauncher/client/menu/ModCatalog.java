@@ -994,7 +994,9 @@ final class ModCatalog {
 					.settings((host, f) -> {
 						f.section(Lang.t("mods.smooth_skies"));
 						f.toggle(Lang.t("mods.fix_skybox_clipping"), Lang.t("mods.keeps_the_sky_from_tearing_open_at_low_render"), () -> c.skyFixClipping, on -> c.skyFixClipping = on);
-						f.toggle(Lang.t("mods.lower_sky_void_darkness"), Lang.t("mods.the_dark_void_starts_at_the_bottom_of_the"), () -> c.skyLowerVoid, on -> c.skyLowerVoid = on);
+						if (p.smoothSkiesDarkDiscWorks()) {
+							f.toggle(Lang.t("mods.lower_sky_void_darkness"), Lang.t("mods.the_dark_void_starts_at_the_bottom_of_the"), () -> c.skyLowerVoid, on -> c.skyLowerVoid = on);
+						}
 						f.toggle(Lang.t("mods.smooth_sky_fog"), Lang.t("mods.softens_the_hard_fog_edge_at_the_horizon_on"), () -> c.skySmoothFog, on -> c.skySmoothFog = on);
 						f.toggle(Lang.t("mods.clear_skies"), Lang.t("mods.no_fog_blending_at_the_horizon_one_clean_sky"), () -> c.skyClear, on -> c.skyClear = on);
 						f.toggle(Lang.t("mods.remove_sky_in_the_void"), Lang.t("mods.hides_the_sky_when_you_are_below_the_bottom"), () -> c.skyRemoveInVoid, on -> c.skyRemoveInVoid = on);

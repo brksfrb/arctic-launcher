@@ -617,11 +617,7 @@ public final class LegacyPlatform implements Platform {
 
 	@Override
 	public boolean smoothSkiesWorks() {
-		//#if MC >= 1.8
 		return true;
-		//#else
-		return false;
-		//#endif
 	}
 
 	@Override
