@@ -45,19 +45,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, blink, macos-latest]
+        os: [blink-windows, blink, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
-        if: matrix.os != 'blink'
+        if: ${{ !startsWith(matrix.os, 'blink') }}
         with:
           components: clippy, rustfmt
       - name: Linux libraries (voice chat's ALSA)
         if: runner.os == 'Linux' && matrix.os != 'blink'
         run: bash .github/scripts/apt-install.sh libasound2-dev
       - uses: Swatinem/rust-cache@v2
-        if: matrix.os != 'blink'
+        if: ${{ !startsWith(matrix.os, 'blink') }}
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --no-fail-fast --locked
