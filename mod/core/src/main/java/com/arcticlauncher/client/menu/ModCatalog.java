@@ -62,7 +62,7 @@ final class ModCatalog {
 
 	static {
 		group(Category.COMBAT, "combatfx", "tnttimer", "hitboxes", "rangeindicator", "durability", "hitcolor");
-		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll");
+		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll", "fuelinfo");
 		group(Category.MOVEMENT, "zoom", "freelook", "boatrotation", "snaplook", "sprint", "sneak", "portalscreens", "controller");
 		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "panorama", "replays", "death", "leave", "reconnect");
 		group(Category.PLAYERS, "pingtags", "badgetags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
@@ -924,6 +924,12 @@ final class ModCatalog {
 					f.cycle(Lang.t("mods.enchant_apply_to"), Lang.all("mods.enchant_books", "mods.enchant_all_items"),
 							() -> c.enchantDescriptionsAllItems ? 1 : 0, i -> c.enchantDescriptionsAllItems = i == 1);
 				}));
+		out.add(new Mod("fuelinfo", Lang.t("mods.fuel_info"), Lang.t("mods.fuel_info_description"), "items", Category.GAMEPLAY,
+				"furnace smoker blast brewing stand fuel coal blaze powder smelt burn time tooltip")
+				.toggle(() -> c.fuelInfo, on -> c.fuelInfo = on)
+				.inlineSettings()
+				.settings((host, f) -> f.toggle(Lang.t("mods.fuel_info_tooltip"), Lang.t("mods.fuel_info_tooltip_hint"),
+						() -> c.fuelInfoTooltip, on -> c.fuelInfoTooltip = on)));
 		Mod armorHider = new Mod("armorhider", Lang.t("mods.armor_hider"), Lang.t("mods.armor_hider_help"),
 				"armor", Category.VISUAL, "armor hide helmet chestplate leggings boots")
 				.toggle(() -> c.armorHider, on -> c.armorHider = on)

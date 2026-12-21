@@ -73,10 +73,18 @@ abstract class HandledScreenLockMixin {
 	@Shadow
 	private Slot focusedSlot;
 
+	@Shadow
+	protected int x;
+
+	@Shadow
+	protected int y;
+
 	@Inject(method = "render", at = @At("TAIL"))
 	private void arctic$searchLine(int mouseX, int mouseY, float delta, CallbackInfo ci) {
 		LegacyHooks.drawSearch();
 		LegacyHooks.drawPeek(focusedSlot, mouseX, mouseY);
+		HandledScreen self = (HandledScreen) (Object) this;
+		com.arcticlauncher.legacy.LegacyFuel.draw(self, self.screenHandler, x, y, mouseX, mouseY);
 	}
 
 	@Inject(method = "drawSlot", at = @At("TAIL"))
