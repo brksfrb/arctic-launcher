@@ -454,6 +454,10 @@ public final class ClientConfig {
 	public int enchantDescriptionStyle;
 	public boolean enchantDescriptionsShiftOnly;
 	public boolean enchantDescriptionsAllItems;
+	/** Fuel Info: furnace, smoker, blast furnace and brewing stand hovers (see FuelInfo). */
+	public boolean fuelInfo = true;
+	/** Fuel Info: how many items a fuel smelts, in its tooltip. */
+	public boolean fuelInfoTooltip = true;
 	public boolean armorHider;
 	public boolean hideHelmet = true;
 	public boolean hideChestplate = true;
