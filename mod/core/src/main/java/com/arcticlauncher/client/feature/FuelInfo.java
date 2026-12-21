@@ -68,9 +68,22 @@ public final class FuelInfo {
 
 	// --- arithmetic ------------------------------------------------------------------------------
 
-	/** Ticks one item takes: the furnace's own number when it has synced one, else the kind's default. */
-	public static int cookTicks(boolean fast, int synced) {
-		return synced > 0 ? synced : fast ? FAST_COOK_TICKS : COOK_TICKS;
+	/**
+	 * Ticks one item takes. The game recomputes the furnace's synced total whenever the input slot
+	 * changes, and falls back to 200 for every furnace kind when there is no recipe (also for an empty
+	 * slot), so the synced number only means something with an item in the input slot; a smoker or blast
+	 * furnace showing 200 while idle is that fallback, not a recipe, and gets its own default (100).
+	 * While an item is actually cooking ({@code cookTime > 0}) the synced number is trusted.
+	 */
+	public static int cookTicks(boolean fast, int synced, int cookTime, int inputCount) {
+		int def = fast ? FAST_COOK_TICKS : COOK_TICKS;
+		if (synced <= 0 || inputCount <= 0) {
+			return def;
+		}
+		if (fast && synced == COOK_TICKS && cookTime <= 0) {
+			return def;
+		}
+		return synced;
 	}
 
 	/**
@@ -172,13 +185,16 @@ public final class FuelInfo {
 	 * The flame's text: how many items the flame and the fuel slot can still smelt, and for how long.
 	 * Empty when there is nothing to burn.
 	 */
-	public static String[] flameLines(boolean fast, int litTime, int rawBurnTicks, int fuelCount, int cookSynced,
-			boolean raw) {
+	public static String[] flameLines(boolean fast, int litTime, int rawBurnTicks, int fuelCount, int cookTime,
+			int cookSynced, int inputCount, boolean raw) {
 		long burn = totalBurn(litTime, rawBurnTicks, fuelCount, fast);
 		if (burn <= 0) {
 			return new String[0];
 		}
-		long items = itemsFor(burn, cookTicks(fast, cookSynced));
+		int total = cookTicks(fast, cookSynced, cookTime, inputCount);
+		// Progress already made on the item being cooked is not burned again.
+		long done = cookTime > 0 && inputCount > 0 ? Math.min(cookTime, total) : 0;
+		long items = itemsFor(burn + done, total);
 		List<String> out = new ArrayList<String>();
 		out.add(items == 0 ? Lang.t("mods.fuel_info.less_than_one") : Lang.t("mods.fuel_info.can_smelt", countText(items, raw)));
 		out.add(Lang.t("mods.fuel_info.burns_for", timeText(burn)));
@@ -196,7 +212,7 @@ public final class FuelInfo {
 		if (cookTime <= 0 && inputCount <= 0) {
 			return new String[0];
 		}
-		int total = cookTicks(fast, cookSynced);
+		int total = cookTicks(fast, cookSynced, cookTime, inputCount);
 		long current = cookTime > 0 ? Math.max(0, total - cookTime) : total;
 		long items = Math.max(1, inputCount);
 		long all = current + (items - 1) * total;
@@ -258,7 +274,7 @@ public final class FuelInfo {
 			return new String[0];
 		}
 		if (hit == FLAME) {
-			return flameLines(fast, litTime, rawBurnTicks, fuelCount, cookSynced, raw);
+			return flameLines(fast, litTime, rawBurnTicks, fuelCount, cookTime, cookSynced, inputCount, raw);
 		}
 		if (hit == ARROW) {
 			return arrowLines(fast, cookTime, cookSynced, inputCount, litTime > 0 || fuelCount > 0);

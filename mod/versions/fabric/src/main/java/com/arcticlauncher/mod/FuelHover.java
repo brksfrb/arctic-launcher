@@ -117,7 +117,14 @@ public final class FuelHover {
 		if (stack == null || stack.isEmpty()) {
 			return 0;
 		}
-		//#if MC >= 1.21.2
+		//#if MC >= 26.3
+		// 26.3 moved fuel onto the item (the cooking_fuel component). A fixed burn time is read here; one that
+		// names a context provider needs a server loot context the client does not have, so it reads as no fuel.
+		net.minecraft.world.item.component.CookingFuel fuel = stack.get(net.minecraft.core.component.DataComponents.COOKING_FUEL);
+		return fuel != null && fuel.burnTime() instanceof net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt.Constant
+				? Math.max(0, ((net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt.Constant) fuel.burnTime()).value())
+				: 0;
+		//#elif MC >= 1.21.2
 		net.minecraft.world.level.Level level = Minecraft.getInstance().level;
 		return level == null ? 0 : Math.max(0, level.fuelValues().burnDuration(stack));
 		//#else

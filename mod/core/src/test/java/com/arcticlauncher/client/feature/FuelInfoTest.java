@@ -66,14 +66,14 @@ class FuelInfoTest {
 	@Test
 	void flameCountsTheBurningFuelAndTheFuelSlot() {
 		// 1000 ticks left + 1 coal (1600) = 2600 ticks = 13 items (200 each); 13 * 200 = 2600.
-		String[] lines = FuelInfo.flameLines(false, 1000, COAL, 1, 0, false);
+		String[] lines = FuelInfo.flameLines(false, 1000, COAL, 1, 0, 0, 0, false);
 		assertArrayEquals(new String[] {"Can smelt: 13 items", "Burns for: 2m 10s"}, lines);
 	}
 
 	@Test
 	void flameShowsStacksAndTheShiftHint() {
 		// 97 items: 8 coal = 12800 ticks = 64 items; + 33 * 200 = 6600 in the flame.
-		String[] lines = FuelInfo.flameLines(false, 6600, COAL, 8, 0, false);
+		String[] lines = FuelInfo.flameLines(false, 6600, COAL, 8, 0, 0, 0, false);
 		assertEquals("Can smelt: 1 stack and 33 items", lines[0]);
 		assertEquals("Burns for: 16m 10s", lines[1]);
 		assertEquals(MUTED + "Hold Shift for the exact count", lines[2]);
@@ -82,7 +82,7 @@ class FuelInfoTest {
 
 	@Test
 	void flameWithShiftShowsRawItemsAndNoHint() {
-		String[] lines = FuelInfo.flameLines(false, 6600, COAL, 8, 0, true);
+		String[] lines = FuelInfo.flameLines(false, 6600, COAL, 8, 0, 0, 0, true);
 		assertArrayEquals(new String[] {"Can smelt: 97 items", "Burns for: 16m 10s"}, lines);
 	}
 
@@ -91,49 +91,79 @@ class FuelInfoTest {
 		// A smoker's flame counts in half units: coal gives 800, an item takes 100: 8 items, 40 s (not 80).
 		assertEquals(800, FuelInfo.burnUnits(COAL, true));
 		assertEquals(COAL, FuelInfo.burnUnits(COAL, false));
-		String[] furnace = FuelInfo.flameLines(false, 0, COAL, 1, 200, false);
-		String[] smoker = FuelInfo.flameLines(true, 0, COAL, 1, 100, false);
+		String[] furnace = FuelInfo.flameLines(false, 0, COAL, 1, 0, 200, 1, false);
+		String[] smoker = FuelInfo.flameLines(true, 0, COAL, 1, 0, 100, 1, false);
 		assertArrayEquals(new String[] {"Can smelt: 8 items", "Burns for: 1m 20s"}, furnace);
 		assertArrayEquals(new String[] {"Can smelt: 8 items", "Burns for: 40s"}, smoker);
 	}
 
 	@Test
 	void unsyncedCookTimeFallsBackToTheKindsDefault() {
-		assertEquals(200, FuelInfo.cookTicks(false, 0));
-		assertEquals(100, FuelInfo.cookTicks(true, 0));
-		assertEquals(100, FuelInfo.cookTicks(true, -1));
-		assertEquals(300, FuelInfo.cookTicks(false, 300));
+		assertEquals(200, FuelInfo.cookTicks(false, 0, 0, 1));
+		assertEquals(100, FuelInfo.cookTicks(true, 0, 0, 1));
+		assertEquals(100, FuelInfo.cookTicks(true, -1, 0, 1));
+		assertEquals(300, FuelInfo.cookTicks(false, 300, 0, 1));
 		// a datapack recipe that takes 300 ticks: 1600 / 300 = 5 items
-		assertEquals("Can smelt: 5 items", FuelInfo.flameLines(false, 0, COAL, 1, 300, false)[0]);
+		assertEquals("Can smelt: 5 items", FuelInfo.flameLines(false, 0, COAL, 1, 0, 300, 1, false)[0]);
 		// a blast furnace with nothing synced yet
-		assertEquals("Can smelt: 8 items", FuelInfo.flameLines(true, 0, COAL, 1, 0, false)[0]);
+		assertEquals("Can smelt: 8 items", FuelInfo.flameLines(true, 0, COAL, 1, 0, 0, 0, false)[0]);
+	}
+
+	@Test
+	void smokerWithTheGamesNoRecipeFallbackOf200UsesItsOwnDefault() {
+		// The game syncs 200 for every furnace kind with an empty or recipe-less input slot.
+		assertEquals(100, FuelInfo.cookTicks(true, 200, 0, 0));
+		assertEquals(100, FuelInfo.cookTicks(true, 200, 0, 1));
+		assertEquals(200, FuelInfo.cookTicks(false, 200, 0, 0));
+		// coal in a smoker / blast furnace with an empty input: 8 items, not 4
+		assertEquals("Can smelt: 8 items", FuelInfo.flameLines(true, 0, COAL, 1, 0, 200, 0, false)[0]);
+		assertEquals("Can smelt: 8 items", FuelInfo.flameLines(true, 0, COAL, 1, 0, 200, 1, false)[0]);
+		assertArrayEquals(new String[] {"Current item: 5s"}, FuelInfo.arrowLines(true, 0, 200, 1, true));
+	}
+
+	@Test
+	void smokerWithAnActiveRecipeTrustsTheSyncedTime() {
+		assertEquals(100, FuelInfo.cookTicks(true, 100, 10, 1));
+		assertEquals(100, FuelInfo.cookTicks(true, 100, 0, 1));
+		// a datapack recipe taking 200 that is cooking right now
+		assertEquals(200, FuelInfo.cookTicks(true, 200, 40, 1));
+		// a stale total from an emptied slot is ignored
+		assertEquals(100, FuelInfo.cookTicks(true, 300, 40, 0));
+		assertArrayEquals(new String[] {"Current item: 4s"}, FuelInfo.arrowLines(true, 20, 100, 1, true));
+	}
+
+	@Test
+	void flameCountsProgressAlreadyMadeOnTheCurrentItem() {
+		// 150 ticks left, 100 of 200 already cooked: 250 / 200 = 1 item; without progress 0.
+		assertEquals("Can smelt: 1 item", FuelInfo.flameLines(false, 150, 0, 0, 100, 200, 1, false)[0]);
+		assertEquals("Can smelt less than 1 item", FuelInfo.flameLines(false, 150, 0, 0, 0, 200, 1, false)[0]);
 	}
 
 	@Test
 	void flameWithLessThanOneItemSaysSo() {
-		String[] lines = FuelInfo.flameLines(false, 150, 0, 0, 0, false);
+		String[] lines = FuelInfo.flameLines(false, 150, 0, 0, 0, 0, 0, false);
 		assertEquals("Can smelt less than 1 item", lines[0]);
 		assertEquals("Burns for: 8s", lines[1]);
 	}
 
 	@Test
 	void flameOnlyBurningFuelCounts() {
-		assertEquals("Can smelt: 5 items", FuelInfo.flameLines(false, 1000, 0, 0, 0, false)[0]);
+		assertEquals("Can smelt: 5 items", FuelInfo.flameLines(false, 1000, 0, 0, 0, 0, 0, false)[0]);
 		// a non-fuel in the fuel slot (burn time 0) adds nothing
-		assertEquals("Can smelt: 5 items", FuelInfo.flameLines(false, 1000, 0, 16, 0, false)[0]);
+		assertEquals("Can smelt: 5 items", FuelInfo.flameLines(false, 1000, 0, 16, 0, 0, 0, false)[0]);
 	}
 
 	@Test
 	void flameIsEmptyWithNothingToBurn() {
-		assertArrayEquals(none(), FuelInfo.flameLines(false, 0, COAL, 0, 0, false));
-		assertArrayEquals(none(), FuelInfo.flameLines(false, 0, 0, 0, 0, true));
-		assertArrayEquals(none(), FuelInfo.flameLines(true, -4, -1, -3, 0, false));
+		assertArrayEquals(none(), FuelInfo.flameLines(false, 0, COAL, 0, 0, 0, 0, false));
+		assertArrayEquals(none(), FuelInfo.flameLines(false, 0, 0, 0, 0, 0, 0, true));
+		assertArrayEquals(none(), FuelInfo.flameLines(true, -4, -1, -3, 0, 0, 0, false));
 	}
 
 	@Test
 	void flameHandlesHugeFuelStacksWithoutOverflow() {
 		// 64 lava buckets (20000 each) in a furnace: 1_280_000 ticks = 6400 items.
-		String[] lines = FuelInfo.flameLines(false, 0, 20000, 64, 0, false);
+		String[] lines = FuelInfo.flameLines(false, 0, 20000, 64, 0, 0, 0, false);
 		assertEquals("Can smelt: 100 stacks", lines[0]);
 		assertEquals("Burns for: 17h 46m 40s", lines[1]);
 		assertEquals(6400, FuelInfo.itemsFor(FuelInfo.totalBurn(0, 20000, 64, false), 200));
