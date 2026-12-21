@@ -57,6 +57,31 @@ fn marker_path(dirs: &DataDirs, source: &InstallerSource) -> PathBuf {
     dirs.meta().join("loaders").join(format!("{stem}.json"))
 }
 
+/// The files an installer left for the profile `profile_id` that no download can restore
+/// (extracted and patched jars), with the record that lists them. `None` when no record of an
+/// install of that profile can be read.
+pub(crate) fn installed_outputs(dirs: &DataDirs, profile_id: &str) -> Option<Vec<PathBuf>> {
+    let shared = dirs.shared();
+    for entry in std::fs::read_dir(dirs.meta().join("loaders"))
+        .ok()?
+        .flatten()
+    {
+        let path = entry.path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let Ok(Some(marker)) = load_json::<Marker>(&path) else {
+            continue;
+        };
+        if marker.profile_id == profile_id {
+            let mut files: Vec<PathBuf> = marker.files.iter().map(|f| shared.join(f)).collect();
+            files.push(path);
+            return Some(files);
+        }
+    }
+    None
+}
+
 /// The installed profile, if a previous install is still intact.
 fn installed(dirs: &DataDirs, source: &InstallerSource) -> Option<VersionJson> {
     let marker: Marker = load_json(&marker_path(dirs, source)).ok().flatten()?;
