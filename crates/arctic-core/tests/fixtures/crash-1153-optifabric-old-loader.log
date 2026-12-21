@@ -1,0 +1,159 @@
+Exit signals:
+  launch id=1a299b7c397-1100-0 pid=5196 heap=2048_MB; other game instance on this directory: none
+  game pid 5196, launch id 1a299b7c397-1100-0
+  shutdown hook: exit tracer was not running, so this is unknown
+  exit trace (System.exit/Runtime.halt caller): none recorded
+
+
+---- first error ----
+net.fabricmc.loader.impl.FormattedException: Mod resolution encountered an incompatible mod set!
+
+---- diagnosis ----
+1 mod is for a different Minecraft version: OptiFabric Mixin
+matched: Mod 'OptiFabric Mixin' (optifabric-mixin) 2.3.6+1.6-1.7.10 requires any version between 1.6 (inclusive) and 1.7.10 (inclusive) of 'Minecraft' (minecraft), but only the wrong version is present: 1.5.2
+
+---- Java runtime ----
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=true; rebuild reason=different Java build: release file differs (JAVA_RUNTIME_VERSION unknown vs unknown): <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1797875211; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1797875211; lib/modules: missing
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+
+---- Windows ----
+Windows 10 Home (version 10.0, build 19045)
+
+---- child stdout/stderr ----
+[stdout] [14:48:18] [INFO] [FabricLoader/GameProvider]: Loading Minecraft 1.5.2 with Fabric Loader 0.14.9
+[stdout] [14:48:20] [INFO] [FabricLoader/GameRemap]: Fabric is preparing JARs on first launch, this may take a few seconds...
+[stdout] [14:48:49] [WARN] [FabricLoader/Metadata]: Mod fpsplus uses the version Ver-D-LF which isn't compatible with Loader's extended semantic version format (Could not parse version number component 'Ver'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version
+[stdout] [14:48:50] [WARN] [FabricLoader/Resolution]: Mod resolution failed
+[stdout] [14:48:50] [INFO] [FabricLoader/Resolution]: Immediate reason: [HARD_DEP_NO_CANDIDATE optifabric 2.3.6+1.3.1-1.13.2 {depends fabricloader @ [>=0.15.4]}, ROOT_FORCELOAD_SINGLE optifabric 2.3.6+1.3.1-1.13.2]
+[stdout] [14:48:50] [INFO] [FabricLoader/Resolution]: Reason: [HARD_DEP optifabric 2.3.6+1.3.1-1.13.2 {depends fabricloader @ [>=0.15.4]}, HARD_DEP optifabric-mixin 2.3.6+1.6-1.7.10 {depends fabricloader @ [>=0.15.4]}, HARD_DEP optifabric-mixin 2.3.6+1.6-1.7.10 {depends minecraft @ [>=1.6 <=1.7.10]}]
+[stdout] [14:48:50] [INFO] [FabricLoader/Resolution]: Fix: add [], remove [], replace [[fabricloader 0.14.9] -> add:fabricloader 0.15.4 ([[0.15.4,?)])]
+[stderr] [14:48:50] [ERROR] [FabricLoader/]: Incompatible mod set!
+[stderr] net.fabricmc.loader.impl.FormattedException: Mod resolution encountered an incompatible mod set!
+[stderr] A potential solution has been determined:
+[stderr] 	 - Replace mod 'Fabric Loader' (fabricloader) 0.14.9 with version 0.15.4 or later.
+[stderr] Unmet dependency listing:
+[stderr] 	 - Mod 'OptiFabric' (optifabric) 2.3.6+1.3.1-1.13.2 requires version 0.15.4 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.14.9!
+[stderr] 	 - Mod 'OptiFabric Mixin' (optifabric-mixin) 2.3.6+1.6-1.7.10 requires version 0.15.4 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.14.9!
+[stderr] 	 - Mod 'OptiFabric Mixin' (optifabric-mixin) 2.3.6+1.6-1.7.10 requires any version between 1.6 (inclusive) and 1.7.10 (inclusive) of 'Minecraft' (minecraft), but only the wrong version is present: 1.5.2!
+[stderr] 	at net.fabricmc.loader.impl.FabricLoaderImpl.load(FabricLoaderImpl.java:190)
+[stderr] 	at net.fabricmc.loader.impl.launch.knot.Knot.init(Knot.java:148)
+[stderr] 	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:68)
+[stderr] 	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+---- instance mods (file name | mod version, when known) ----
+WindowsPriorityBoost-1.0.0.jar | 1.0.0
+fpsplus-Ver-D.jar | Ver-D-LF
+optifabric-2.3.6+1.3.1-1.13.2.jar | 2.3.6+1.3.1-1.13.2
+
+---- memory ----
+7932 MB total, 5858 MB free
+
+──── Launching Fabric 1.5.2 (1.5.2) as brksfrb ────
+[Arctic diagnostics] launch id=1a299b7c397-1100-0 pid=5196 heap=2048_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=2 [AMD Radeon HD 6310 Graphics (driver 15.201.1151.0, 8-21-2015), AMD Radeon HD 6310 Graphics (driver 15.201.1151.0, 8-21-2015)] (display devices, not a physical GPU inventory)
+[14:48:18] [INFO] [FabricLoader/GameProvider]: Loading Minecraft 1.5.2 with Fabric Loader 0.14.9
+[14:48:20] [INFO] [FabricLoader/GameRemap]: Fabric is preparing JARs on first launch, this may take a few seconds...
+[14:48:49] [WARN] [FabricLoader/Metadata]: Mod fpsplus uses the version Ver-D-LF which isn't compatible with Loader's extended semantic version format (Could not parse version number component 'Ver'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version
+[14:48:50] [WARN] [FabricLoader/Resolution]: Mod resolution failed
+[14:48:50] [INFO] [FabricLoader/Resolution]: Immediate reason: [HARD_DEP_NO_CANDIDATE optifabric 2.3.6+1.3.1-1.13.2 {depends fabricloader @ [>=0.15.4]}, ROOT_FORCELOAD_SINGLE optifabric 2.3.6+1.3.1-1.13.2]
+[14:48:50] [INFO] [FabricLoader/Resolution]: Reason: [HARD_DEP optifabric 2.3.6+1.3.1-1.13.2 {depends fabricloader @ [>=0.15.4]}, HARD_DEP optifabric-mixin 2.3.6+1.6-1.7.10 {depends fabricloader @ [>=0.15.4]}, HARD_DEP optifabric-mixin 2.3.6+1.6-1.7.10 {depends minecraft @ [>=1.6 <=1.7.10]}]
+[14:48:50] [INFO] [FabricLoader/Resolution]: Fix: add [], remove [], replace [[fabricloader 0.14.9] -> add:fabricloader 0.15.4 ([[0.15.4,?)])]
+[14:48:50] [ERROR] [FabricLoader/]: Incompatible mod set!
+net.fabricmc.loader.impl.FormattedException: Mod resolution encountered an incompatible mod set!
+A potential solution has been determined:
+	 - Replace mod 'Fabric Loader' (fabricloader) 0.14.9 with version 0.15.4 or later.
+Unmet dependency listing:
+	 - Mod 'OptiFabric' (optifabric) 2.3.6+1.3.1-1.13.2 requires version 0.15.4 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.14.9!
+	 - Mod 'OptiFabric Mixin' (optifabric-mixin) 2.3.6+1.6-1.7.10 requires version 0.15.4 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.14.9!
+	 - Mod 'OptiFabric Mixin' (optifabric-mixin) 2.3.6+1.6-1.7.10 requires any version between 1.6 (inclusive) and 1.7.10 (inclusive) of 'Minecraft' (minecraft), but only the wrong version is present: 1.5.2!
+	at net.fabricmc.loader.impl.FabricLoaderImpl.load(FabricLoaderImpl.java:190)
+	at net.fabricmc.loader.impl.launch.knot.Knot.init(Knot.java:148)
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:68)
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+[Arctic diagnostics] process ended after 69830 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=5196 launch=1a299b7c397-1100-0; shutdown hook: exit tracer was not running, so this is unknown; window not opened
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=true; rebuild reason=different Java build: release file differs (JAVA_RUNTIME_VERSION unknown vs unknown): <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1797875211; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1797875211; lib/modules: missing
+[Arctic diagnostics] launch id=1a299b7c397-1100-0 pid=5196 heap=2048_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=2 [AMD Radeon HD 6310 Graphics (driver 15.201.1151.0, 8-21-2015), AMD Radeon HD 6310 Graphics (driver 15.201.1151.0, 8-21-2015)] (display devices, not a physical GPU inventory)
+[14:48:18] [INFO] [FabricLoader/GameProvider]: Loading Minecraft 1.5.2 with Fabric Loader 0.14.9
+[14:48:20] [INFO] [FabricLoader/GameRemap]: Fabric is preparing JARs on first launch, this may take a few seconds...
+[14:48:49] [WARN] [FabricLoader/Metadata]: Mod fpsplus uses the version Ver-D-LF which isn't compatible with Loader's extended semantic version format (Could not parse version number component 'Ver'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version
+[Arctic diagnostics] process ended after 69830 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=5196 launch=1a299b7c397-1100-0; shutdown hook: exit tracer was not running, so this is unknown; window not opened
+
+──── Arctic: 1 mod is for a different Minecraft version: OptiFabric Mixin — Minecraft 1.5.2 cannot load these mods: OptiFabric Mixin. Switch them off, or update them from the instance's Mods page. ────
+Need help with this crash? Join our Discord: https://discord.arcticlauncher.com
+
+---- initial output ----
+──── Launching Fabric 1.5.2 (1.5.2) as brksfrb ────
+[Arctic diagnostics] launch id=1a299b7c397-1100-0 pid=5196 heap=2048_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=2 [AMD Radeon HD 6310 Graphics (driver 15.201.1151.0, 8-21-2015), AMD Radeon HD 6310 Graphics (driver 15.201.1151.0, 8-21-2015)] (display devices, not a physical GPU inventory)
+[14:48:18] [INFO] [FabricLoader/GameProvider]: Loading Minecraft 1.5.2 with Fabric Loader 0.14.9
+[14:48:20] [INFO] [FabricLoader/GameRemap]: Fabric is preparing JARs on first launch, this may take a few seconds...
+[14:48:49] [WARN] [FabricLoader/Metadata]: Mod fpsplus uses the version Ver-D-LF which isn't compatible with Loader's extended semantic version format (Could not parse version number component 'Ver'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version
+[14:48:50] [WARN] [FabricLoader/Resolution]: Mod resolution failed
+[14:48:50] [INFO] [FabricLoader/Resolution]: Immediate reason: [HARD_DEP_NO_CANDIDATE optifabric 2.3.6+1.3.1-1.13.2 {depends fabricloader @ [>=0.15.4]}, ROOT_FORCELOAD_SINGLE optifabric 2.3.6+1.3.1-1.13.2]
+[14:48:50] [INFO] [FabricLoader/Resolution]: Reason: [HARD_DEP optifabric 2.3.6+1.3.1-1.13.2 {depends fabricloader @ [>=0.15.4]}, HARD_DEP optifabric-mixin 2.3.6+1.6-1.7.10 {depends fabricloader @ [>=0.15.4]}, HARD_DEP optifabric-mixin 2.3.6+1.6-1.7.10 {depends minecraft @ [>=1.6 <=1.7.10]}]
+[14:48:50] [INFO] [FabricLoader/Resolution]: Fi
+
+---- diagnostics ----
+[Arctic diagnostics] launch id=1a299b7c397-1100-0 pid=5196 heap=2048_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=2 [AMD Radeon HD 6310 Graphics (driver 15.201.1151.0, 8-21-2015), AMD Radeon HD 6310 Graphics (driver 15.201.1151.0, 8-21-2015)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] process ended after 69830 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=5196 launch=1a299b7c397-1100-0; shutdown hook: exit tracer was not running, so this is unknown; window not opened
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=true; rebuild reason=different Java build: release file differs (JAVA_RUNTIME_VERSION unknown vs unknown): <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1797875211; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1797875211; lib/modules: missing
+[Arctic diagnostics] launch id=1a299b7c397-1100-0 pid=5196 heap=2048_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=2 [AMD Radeon HD 6310 Graphics (driver 15.201.1151.0, 8-21-2015), AMD Radeon HD 6310 Graphics (driver 15.201.1151.0, 8-21-2015)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] process ended after 69830 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=5196 launch=1a299b7c397-1100-0; shutdown hook: exit tracer was not running, so this is unknown; window not opened
+
+
+---- launcher log ----
+ro\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft --assetsDir <home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft\resources --width 854 --height 480
+[ 2310.35s] [INFO] rebuilding named Java runtime <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client: different Java build: release file differs (JAVA_RUNTIME_VERSION unknown vs unknown): <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client
+[ 2313.21s] [INFO] [startup] named Java runtime rebuilt in 2872 ms
+[ 2313.21s] [INFO] GPU preference for <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe: before=Some("GpuPreference=2;"); requested high performance=true
+[ 2313.22s] [INFO] [Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=true; rebuild reason=different Java build: release file differs (JAVA_RUNTIME_VERSION unknown vs unknown): <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1797875211; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1797875211; lib/modules: missing
+[ 2313.63s] [INFO] [startup] Java process started in 6215 ms (pid 5196)
+[ 2313.66s] [INFO] [startup] Play to Java process: 112293 ms
+[ 2320.50s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2320.52s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2320.52s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2320.53s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2320.69s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2320.74s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2320.75s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2321.02s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2321.90s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2321.93s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2321.94s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2321.95s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2321.95s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2321.95s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2321.95s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2321.95s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2324.14s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2324.15s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2324.16s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2324.20s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2324.28s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2324.30s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2324.70s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2324.76s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2330.81s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2330.81s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2330.81s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2331.05s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2331.08s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2331.21s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2332.98s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2332.99s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2332.99s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2332.99s] [INFO] cosmetics.arcticlauncher.com: the system could not find it (timeout: global); using DNS over HTTPS
+[ 2383.12s] [INFO] [Arctic diagnostics] process ended after 69830 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=5196 launch=1a299b7c397-1100-0; shutdown hook: exit tracer was not running, so this is unknown; window not opened (game folder <home>\AppData\Local\ArcticLauncher\profiles\default\instances\fabric-1-5-2\minecraft)
+
+---- java ----
+Java jre-legacy, flags: -Xms512M -Xmx2048M -Darctic.launcher=0.7.4 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=-10800 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -Xloggc:jvm-gc.log -XX:+PrintGCDetails -XX:+PrintGCDateStamps -XX:+PrintGCApplicationStoppedTime -XX:+UseGCLogFileRotation -XX:NumberOfGCLogFiles=3 -XX:GCLogFileSize=5M -Djavax.net.ssl.trustStore=java8-truststore.jks -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=JKS -Djava.library.path=natives | classpath: tiny-mappings-parser-0.3.0+build.17.jar, sponge-mixin-0.11.4+mixin.0.8.5.jar, tiny-remapper-0.8.2.jar, access-widener-2.1.0.jar, asm-9.3.jar, asm-analysis-9.3.jar, asm-commons-9.3.jar, asm-tree-9.3.jar, asm-util-9.3.jar, intermediary-1.5.2.jar, fabric-loader-0.14.9.jar, lwjgl-2.9.4+legacyfabric.18.jar, lwjgl_util-2.9.4+legacyfabric.18.jar, launchwrapper-1.5.jar, jopt-simple-4.5.jar, jinput-2.0.5.jar, jutils-1.0.0.jar, 1.5.2.jar
+(exit code 1 (0x00000001; no known NTSTATUS name))
+run: ended after 70 s; 19 lines printed; logs/latest.log: none; crash report or hs_err: none
