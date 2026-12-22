@@ -1219,40 +1219,89 @@ fn non_ansi_launch_diagnosis(text: &str, code: i32) -> Option<Diagnosis> {
     ))
 }
 
-/// Java started but could not read its own runtime folder: its module image failed to load
-/// (`SystemModuleFinders$SystemImage`) or the same-runtime `java -version` exited with code 2, on a PC where
-/// the launcher had to rewrite non-ANSI paths. The game's own follow-up errors (the loader's main class
-/// "not found") are a result of it, so this goes before them and never asks for a repair: reinstalling
-/// files changes nothing. Without the launcher's non-ANSI line a `SystemImage` failure keeps its usual
-/// diagnosis.
+/// Java started but could not read its own files on a PC where the launcher had to rewrite non-ANSI paths:
+/// the module image failed to load (`SystemModuleFinders$SystemImage`), the same-runtime `java -version`
+/// exited with code 2, the class path could not be opened (`Error decoding percent encoded characters` out of
+/// `URLClassPath` / `FileURLMapper` / `ParseUtil`), or the loader's main class was "not found" within seconds.
+/// The game's own follow-up errors are a result of it, so this goes before them and never asks for a repair:
+/// reinstalling files changes nothing. What the same-runtime probe said does not matter (exit 2, timed out,
+/// failed, missing): it runs the same Java. Without the launcher's non-ANSI line the old diagnoses stay,
+/// except for the class-path decode failure, which names itself by its stack.
+///
+/// Why the decode error needs the stack or the launcher line (plus an early exit): the message alone also
+/// comes from any code that decodes a URL, a mod's included. `URLClassPath$JarLoader` / `FileURLMapper` /
+/// `ParseUtil.decode` is the JDK opening a class path file by a path it could not turn into a URL, and Java
+/// builds that URL from the canonical path, which turns an 8.3 name back into the real one. A supplementary
+/// character (an emoji) in it is encoded per UTF-16 unit and can't be decoded again. That happens in any
+/// code page, so the stack alone is enough, and the UTF-8 advice goes only with the launcher's line.
 fn non_ansi_runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     let line = text
         .lines()
-        .find(|l| l.starts_with(crate::launch::ansi_paths::LOG_PREFIX))?;
-    let evidence = if text.contains("SystemModuleFinders$SystemImage") {
+        .find(|l| l.starts_with(crate::launch::ansi_paths::LOG_PREFIX));
+    let early = early_exit(text);
+    let decode_error = text.contains("Error decoding percent encoded characters");
+    let class_path_stack = [
+        "URLClassPath$JarLoader",
+        "FileURLMapper",
+        "ParseUtil.decode",
+    ]
+    .iter()
+    .any(|frame| text.contains(frame));
+    let evidence = if decode_error && (class_path_stack || (line.is_some() && early)) {
+        "Error decoding percent encoded characters"
+    } else if line.is_some() && text.contains("SystemModuleFinders$SystemImage") {
         "SystemModuleFinders$SystemImage"
-    } else if text.lines().any(|l| {
-        l.starts_with("[Arctic diagnostics] same-runtime java -version: ")
-            && l.contains("status=exit code: 2")
-    }) {
+    } else if line.is_some()
+        && text.lines().any(|l| {
+            l.starts_with("[Arctic diagnostics] same-runtime java -version: ")
+                && l.contains("status=exit code: 2")
+        })
+    {
         "same-runtime java -version: status=exit code: 2"
+    } else if line.is_some() && early && text.contains("Could not find or load main class") {
+        "Could not find or load main class"
     } else {
         return None;
     };
-    let page = line
-        .split_once("ANSI code page ")
-        .and_then(|(_, rest)| rest.split(';').next())
-        .unwrap_or("?");
+    let fix = if line.is_some() {
+        "Fix: move the data folder to a plain path like C:\\ArcticData (Settings > Storage), or switch on \"Beta: Use Unicode UTF-8 for worldwide language support\" in Windows' Administrative language settings and restart the PC."
+    } else {
+        "Fix: move the data folder to a plain path like C:\\ArcticData (Settings > Storage)."
+    };
+    let cause = match line.and_then(|l| l.split_once("ANSI code page ")) {
+        Some((_, rest)) => format!(
+            "a folder name on this PC (often an emoji or another special character in the Windows user folder name) can't be written in Windows' ANSI code page {}, which Java reads its file paths in",
+            rest.split(';').next().unwrap_or("?")
+        ),
+        None => "a folder name on this PC (often an emoji in the Windows user folder name) is one Java can't turn into a file address".to_owned(),
+    };
     Some((
         Diagnosis::new(
-            "Java can't read its own folder because of the Windows folder name".to_owned(),
+            "Java can't read its files because of the Windows folder name".to_owned(),
             format!(
-                "Java started but could not read its runtime files: a folder name on this PC (often an emoji or another special character in the Windows user folder name) can't be written in Windows' ANSI code page {page}, which Java reads its own location in. The game files are not damaged and Arctic will not repair anything. Fix: move the data folder to a plain path like C:\\ArcticData (Settings > Storage), or switch on \"Beta: Use Unicode UTF-8 for worldwide language support\" in Windows' Administrative language settings and restart the PC."
+                "Java started but could not read its own files: {cause}. The game files are not damaged and Arctic will not repair anything. {fix}"
             ),
             Vec::new(),
         ),
         evidence.to_owned(),
     ))
+}
+
+/// Whether the launcher's exit line says the game ended within [`NON_ANSI_EARLY_EXIT_MS`].
+fn early_exit(text: &str) -> bool {
+    ran_ms(text).is_some_and(|ms| ms <= NON_ANSI_EARLY_EXIT_MS)
+}
+
+/// "process ended after 2431 ms" from the launcher's exit line.
+fn ran_ms(text: &str) -> Option<u64> {
+    text.lines().find_map(|l| {
+        l.split_once("process ended after ")?
+            .1
+            .split(" ms")
+            .next()?
+            .parse::<u64>()
+            .ok()
+    })
 }
 
 /// How soon after its start a silent exit still counts toward the non-ANSI-path diagnosis.
@@ -11810,7 +11859,7 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         let d = diagnose(&log).unwrap();
         assert_eq!(
             d.title,
-            "Java can't read its own folder because of the Windows folder name"
+            "Java can't read its files because of the Windows folder name"
         );
         assert!(!d.repair);
         assert!(d.detail.contains("C:\\ArcticData"), "{}", d.detail);
@@ -11822,7 +11871,7 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         // Either sign alone, with the launcher's line, is enough.
         for sign in [SYSTEM_IMAGE_LINE, PROBE_LINE] {
             let d = diagnose(&format!("{NON_ANSI_LINE}{sign}{KNOT_LINE}")).unwrap();
-            assert!(d.title.starts_with("Java can't read its own folder"));
+            assert!(d.title.starts_with("Java can't read its files"));
             assert!(!d.repair);
         }
         // Survives the report's redaction: the evidence lines hold no path.
@@ -11845,7 +11894,7 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         ] {
             assert!(non_ansi_runtime_diagnosis(&log).is_none(), "{log}");
             if let Some(d) = diagnose(&log) {
-                assert!(!d.title.starts_with("Java can't read its own folder"));
+                assert!(!d.title.starts_with("Java can't read its files"));
             }
         }
         // A damaged loader with no sign of an unreadable runtime keeps its repair.
@@ -11860,6 +11909,100 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert!(d.repair);
         let d = diagnose(&format!("{NON_ANSI_LINE}{KNOT_LINE}")).unwrap();
         assert_eq!(d.title, "A game file was damaged (the Fabric loader)");
+    }
+
+    const ENDED_LINE: &str = "[Arctic diagnostics] process ended after 2036 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=1 launch=x; shutdown hook: not installed; window not opened\n";
+    const DECODE_LOG: &str = "Exception in thread \"main\" java.lang.IllegalArgumentException: Error decoding percent encoded characters\n\tat java.base/sun.net.www.ParseUtil.decode(ParseUtil.java:218)\n\tat java.base/jdk.internal.loader.FileURLMapper.getPath(FileURLMapper.java:66)\n\tat java.base/jdk.internal.loader.URLClassPath$JarLoader.getJarFile(URLClassPath.java:823)\n";
+
+    fn assert_non_ansi_runtime(log: &str) {
+        let d = diagnose(log).unwrap();
+        assert!(
+            d.title.starts_with("Java can't read its files"),
+            "{}",
+            d.title
+        );
+        assert!(!d.repair, "{log}");
+        assert!(d.detail.contains("C:\\ArcticData"), "{}", d.detail);
+        assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn a_class_path_decode_failure_is_the_non_ansi_folder_problem() {
+        // The pattern of log ARC-CAQG6P (Java 17, 8.3 names that Java expanded again).
+        let log = format!(
+            "──── Launching test-instance (1.20.1) as brksfrb ────\n{DECODE_LOG}{ENDED_LINE}{NON_ANSI_LINE}"
+        );
+        assert_non_ansi_runtime(&log);
+        let d = diagnose(&log).unwrap();
+        assert!(d.detail.contains("Unicode UTF-8") && d.detail.contains("code page 1252"));
+        // The stack alone (a UTF-8 code page has no launcher line) names it too, without the UTF-8 advice.
+        let d = diagnose(DECODE_LOG).unwrap();
+        assert!(
+            !d.repair && !d.detail.contains("Unicode UTF-8"),
+            "{}",
+            d.detail
+        );
+        assert!(d.detail.contains("C:\\ArcticData"));
+        // The launcher line plus an early exit is enough when the stack was cut off.
+        let cut = "java.lang.IllegalArgumentException: Error decoding percent encoded characters\n";
+        assert_non_ansi_runtime(&format!("{cut}{ENDED_LINE}{NON_ANSI_LINE}"));
+        // Survives redaction.
+        assert!(diagnose(&scrub(&log, &test_own())).is_some_and(|d| !d.repair));
+    }
+
+    #[test]
+    fn an_unrelated_percent_decoding_error_is_not_misdiagnosed() {
+        let cut = "java.lang.IllegalArgumentException: Error decoding percent encoded characters\n\tat some.mod.Url.read(Url.java:5)\n";
+        for log in [
+            cut.to_owned(),
+            // The launcher line but a long run: not an early exit.
+            format!(
+                "{cut}{NON_ANSI_LINE}{}",
+                ENDED_LINE.replace("2036", "90000")
+            ),
+            // An early exit but no launcher line.
+            format!("{cut}{ENDED_LINE}"),
+        ] {
+            assert!(non_ansi_runtime_diagnosis(&log).is_none(), "{log}");
+        }
+    }
+
+    #[test]
+    fn a_probe_timeout_or_any_probe_result_does_not_hide_the_non_ansi_cause() {
+        // The pattern of crash #1167: SystemImage, loader main class, probe "timed out", line after the exit.
+        let tail = format!("{SYSTEM_IMAGE_LINE}{KNOT_LINE}{ENDED_LINE}{NON_ANSI_LINE}");
+        for probe in [
+            "[Arctic diagnostics] same-runtime java -version: timed out after 3 s\n",
+            "[Arctic diagnostics] same-runtime java -version: failed to start: x\n",
+            "[Arctic diagnostics] same-runtime java -version: Java 25; status=exit code: 0; openjdk\n",
+            PROBE_LINE,
+            "",
+        ] {
+            assert_non_ansi_runtime(&format!("{probe}{tail}"));
+        }
+        // Without the SystemImage line, the loader's main class within seconds on a non-ANSI PC is the same.
+        for probe in [
+            "[Arctic diagnostics] same-runtime java -version: timed out after 3 s\n",
+            "",
+        ] {
+            assert_non_ansi_runtime(&format!("{probe}{KNOT_LINE}{ENDED_LINE}{NON_ANSI_LINE}"));
+        }
+        // No launcher line, a long run or no exit line: the usual diagnosis (and repair) stays.
+        let d = diagnose(&format!("{KNOT_LINE}{ENDED_LINE}")).unwrap();
+        assert!(d.repair && d.title.contains("Fabric loader"));
+        let late = ENDED_LINE.replace("2036", "90000");
+        let d = diagnose(&format!("{KNOT_LINE}{late}{NON_ANSI_LINE}")).unwrap();
+        assert!(d.repair);
+        let d = diagnose(&format!("{NON_ANSI_LINE}{KNOT_LINE}")).unwrap();
+        assert!(d.repair);
+        // The line in its new shape (junction counts) is still the evidence.
+        let junction = NON_ANSI_LINE.replace(
+            "94 path(s) rewritten (94 to 8.3 short names, 0 relative to the game folder)",
+            "94 path(s) rewritten (93 through a directory junction, 1 to 8.3 short names, 0 relative to the game folder)",
+        );
+        assert_non_ansi_runtime(&format!(
+            "{SYSTEM_IMAGE_LINE}{KNOT_LINE}{ENDED_LINE}{junction}"
+        ));
     }
 
     #[test]

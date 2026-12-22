@@ -7,15 +7,23 @@
 //! exits with code 2 before it logs anything. Rust hands the arguments over as UTF-16 (`CreateProcessW`), so
 //! the loss happens inside Java. A UTF-8 code page (65001, "Beta: Use Unicode UTF-8") represents everything.
 //!
-//! Only paths that the code page can't represent are touched: first their 8.3 short name, then a path
-//! relative to the game folder (Java resolves it against its working directory, which it gets as UTF-16),
-//! and when neither is possible the launch is refused before Java starts. The Java executable has one more
-//! step, because Java finds its own runtime (`java.home`, `lib/modules`) from the path it was started with:
-//! when 8.3 names are off, a directory junction to the runtime under an ANSI-safe folder (`%PUBLIC%`,
-//! `%ProgramData%`). A junction needs no administrator rights. The decisions are pure functions
-//! over [`AnsiPaths`], so they are tested on every platform; the Windows API sits behind `cfg(windows)`.
+//! Only paths that the code page can't represent are touched. The first choice is a directory junction
+//! under an ANSI-safe folder (`%PUBLIC%`, `%ProgramData%`; no administrator rights) to the deepest folder
+//! whose own name Java can't read: the path then starts with the junction's name and the rest is plain. A
+//! junction is preferred over an 8.3 short name because Java canonicalizes class path entries and its own
+//! home (`File.getCanonicalFile`, `canonicalize_md.c`): that walks the path with `FindFirstFileW` and
+//! appends the real (long) name of every part, so a short name comes back as the emoji folder (and an emoji,
+//! a surrogate pair, can't be turned into a `file:` URL: "Error decoding percent encoded characters"),
+//! while `FindFirstFileW` on a junction answers with the junction's own name. Fallbacks, in order: the 8.3
+//! short name, then a path relative to the game folder (Java resolves it against its working directory,
+//! which it gets as UTF-16), and when nothing works the launch is refused before Java starts. The Java
+//! executable and the working directory go through a junction the same way (the executable's 8.3 name
+//! is the last resort, a working directory that can't be linked stays as it is). The decisions are pure
+//! functions over [`AnsiPaths`], so they are tested on every platform; the Windows API sits behind
+//! `cfg(windows)`.
 
 use crate::{Error, Result};
+use std::collections::HashMap;
 
 /// What the platform says about the active ANSI code page.
 pub(crate) trait AnsiPaths {
@@ -52,6 +60,10 @@ pub(crate) trait AnsiPaths {
     }
     /// Whether the file `path` exists.
     fn exists(&self, _path: &str) -> bool {
+        true
+    }
+    /// Whether `path` is an existing folder (a junction needs one to point at).
+    fn is_dir(&self, _path: &str) -> bool {
         true
     }
 }
@@ -194,6 +206,10 @@ impl AnsiPaths for Native {
     fn exists(&self, path: &str) -> bool {
         std::path::Path::new(path).exists()
     }
+
+    fn is_dir(&self, path: &str) -> bool {
+        std::path::Path::new(path).is_dir()
+    }
 }
 
 /// What was rewritten, for the launcher log. Holds counts only, never a path.
@@ -202,7 +218,7 @@ pub(crate) struct Rewrites {
     pub code_page: u32,
     pub shortened: usize,
     pub relative: usize,
-    /// Java folders reached through a directory junction (at most the executable's runtime).
+    /// Paths (the executable and the working directory included) reached through a directory junction.
     pub junctioned: usize,
 }
 
@@ -221,19 +237,11 @@ impl Rewrites {
     }
 
     pub(crate) fn log_line(&self) -> String {
-        // The junction count is appended only when there is one, so the line keeps its old shape otherwise.
-        let junction = if self.junctioned > 0 {
-            format!(
-                ", {} Java folder(s) through a directory junction",
-                self.junctioned
-            )
-        } else {
-            String::new()
-        };
         format!(
-            "{LOG_PREFIX}ANSI code page {}; {} path(s) rewritten ({} to 8.3 short names, {} relative to the game folder{junction})",
+            "{LOG_PREFIX}ANSI code page {}; {} path(s) rewritten ({} through a directory junction, {} to 8.3 short names, {} relative to the game folder)",
             self.code_page,
             self.shortened + self.relative + self.junctioned,
+            self.junctioned,
             self.shortened,
             self.relative
         )
@@ -375,8 +383,60 @@ fn relative(path: &str, base: &str) -> Option<String> {
 }
 
 enum Fix {
+    Junction(String),
     Short(String),
     Relative(String),
+}
+
+/// Junctions made or found during one pass, by target folder (lowercased): the same folder is linked once.
+type Links = HashMap<String, Option<String>>;
+
+/// `path` split at the deepest folder whose own name is lost: the folder to link and the rest of the path
+/// (`\a\b`, plain). `None` for a path with a drive that has no lost part, a UNC or device path, or one with
+/// `.` / `..` in it. The last part may be the lost one (a folder named with an emoji, linked as a whole).
+fn link_split(path: &str, env: &dyn AnsiPaths, in_argfile: bool) -> Option<(String, String)> {
+    let p = path.strip_prefix("\\\\?\\").unwrap_or(path);
+    let b = p.as_bytes();
+    if b.len() < 3 || !b[0].is_ascii_alphabetic() || b[1] != b':' || !is_separator(b[2] as char) {
+        return None;
+    }
+    let parts: Vec<&str> = p[3..]
+        .split(is_separator)
+        .filter(|c| !c.is_empty())
+        .collect();
+    if parts.iter().any(|c| *c == "." || *c == "..") {
+        return None;
+    }
+    let lost = parts.iter().rposition(|c| !fits(env, c, in_argfile))?;
+    let join = |items: &[&str]| items.iter().map(|c| format!("\\{c}")).collect::<String>();
+    let target = format!("{}{}", &p[..2], join(&parts[..=lost]));
+    let mut rest = join(&parts[lost + 1..]);
+    if p.ends_with(is_separator) && !parts[lost + 1..].is_empty() {
+        rest.push('\\');
+    }
+    Some((target, rest))
+}
+
+/// `path` through a directory junction to its lost part, when one can be made and the result is readable.
+fn through_junction(
+    path: &str,
+    env: &dyn AnsiPaths,
+    in_argfile: bool,
+    links: &mut Links,
+) -> Option<String> {
+    let (target, rest) = link_split(path, env, in_argfile)?;
+    let link = links
+        .entry(target.to_lowercase())
+        .or_insert_with(|| {
+            if env.is_dir(&target) {
+                junction_to(&target, env)
+            } else {
+                None
+            }
+        })
+        .clone()?;
+    let through = format!("{link}{rest}");
+    fits(env, &through, in_argfile).then_some(through)
 }
 
 fn fix_path(
@@ -385,7 +445,11 @@ fn fix_path(
     env: &dyn AnsiPaths,
     in_argfile: bool,
     allow_relative: bool,
+    links: &mut Links,
 ) -> std::result::Result<Fix, ()> {
+    if let Some(through) = through_junction(path, env, in_argfile, links) {
+        return Ok(Fix::Junction(through));
+    }
     if let Some(short) = shorten(path, env)
         && fits(env, &short, in_argfile)
     {
@@ -413,6 +477,7 @@ pub(crate) fn rewrite_args(
         ..Rewrites::default()
     };
     let mut out = Vec::with_capacity(args.len());
+    let mut links = Links::new();
     for arg in args {
         if fits(env, arg, in_argfile) {
             out.push(arg.clone());
@@ -427,7 +492,11 @@ pub(crate) fn rewrite_args(
             }
             // A `file:///` URI can't hold a relative path.
             let uri = arg[..start].ends_with("file:///");
-            match fix_path(path, base, env, in_argfile, !uri) {
+            match fix_path(path, base, env, in_argfile, !uri, &mut links) {
+                Ok(Fix::Junction(p)) => {
+                    done.junctioned += 1;
+                    text.replace_range(start..end, &p);
+                }
                 Ok(Fix::Short(p)) => {
                     done.shortened += 1;
                     text.replace_range(start..end, &p);
@@ -450,15 +519,15 @@ pub(crate) fn rewrite_args(
     Ok((out, total))
 }
 
-/// A stable name for a folder (FNV-1a 64 of its lowercased path), so the same runtime always gets the same
-/// junction and two runtimes never share one.
+/// A stable name for a folder (FNV-1a 64 of its lowercased path), so the same folder always gets the same
+/// junction and two folders never share one.
 fn link_name(dir: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in dir.trim_end_matches(is_separator).to_lowercase().bytes() {
         hash ^= u64::from(if byte == b'/' { b'\\' } else { byte });
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    format!("jre-{hash:016x}")
+    format!("dir-{hash:016x}")
 }
 
 /// Whether two Windows folder paths name the same place (case, separators, `\\?\` prefix, trailing `\`).
@@ -504,9 +573,9 @@ fn junction_to(dir: &str, env: &dyn AnsiPaths) -> Option<String> {
 }
 
 /// The Java executable as a path Java can find its own runtime from (it locates it by its own file name,
-/// read through the ANSI API): the path itself, or its 8.3 form, or the same file through a directory
-/// junction (8.3 names off, or a short name that is still not representable), or a refusal. The junction
-/// goes to the runtime folder (the parent of `bin`), so `java.home` is ANSI-safe too.
+/// read through the ANSI API, and canonicalizes it): the path itself, or the same file through a directory
+/// junction to its lost folder (so `java.home` is ANSI-safe and survives canonicalization), or its 8.3 form,
+/// or a refusal.
 pub(crate) fn rewrite_exe(exe: &str, env: &dyn AnsiPaths) -> Result<(String, Rewrites)> {
     let mut rewrites = Rewrites {
         code_page: env.code_page(),
@@ -515,33 +584,39 @@ pub(crate) fn rewrite_exe(exe: &str, env: &dyn AnsiPaths) -> Result<(String, Rew
     if env.representable(exe) {
         return Ok((exe.to_owned(), rewrites));
     }
+    // A file name Java can't read can't be rescued by linking its folder: the link must leave a rest.
+    if let Some((_, rest)) = link_split(exe, env, false)
+        && !rest.is_empty()
+        && let Some(through) = through_junction(exe, env, false, &mut Links::new())
+        && env.exists(&through)
+    {
+        rewrites.junctioned = 1;
+        return Ok((through, rewrites));
+    }
     if let Some(short) = shorten(exe, env)
         && env.representable(&short)
     {
         rewrites.shortened = 1;
         return Ok((short, rewrites));
     }
-    let trimmed = exe.trim_end_matches(is_separator);
-    if let Some((bin, file)) = trimmed.rsplit_once(is_separator)
-        && !file.is_empty()
-        && env.representable(file)
-    {
-        // `<runtime>\bin\java.exe`: link the runtime; any other layout: link the exe's own folder.
-        let (target, rest) = match bin.rsplit_once(is_separator) {
-            Some((home, last)) if last.eq_ignore_ascii_case("bin") => {
-                (home, format!("{last}\\{file}"))
-            }
-            _ => (bin, file.to_owned()),
-        };
-        if let Some(link) = junction_to(target, env) {
-            let through = format!("{link}\\{rest}");
-            if env.representable(&through) && env.exists(&through) {
-                rewrites.junctioned = 1;
-                return Ok((through, rewrites));
-            }
-        }
-    }
     Err(refusal(rewrites.code_page))
+}
+
+/// The folder Java is started in, through a junction when its path is lost (relative paths and `user.dir`
+/// then stay readable). Unchanged when it is fine or can't be linked; an 8.3 name is no use here, Java
+/// canonicalizes it back.
+pub(crate) fn rewrite_dir(dir: &str, env: &dyn AnsiPaths) -> (String, Rewrites) {
+    let mut rewrites = Rewrites {
+        code_page: env.code_page(),
+        ..Rewrites::default()
+    };
+    if !env.representable(dir)
+        && let Some(through) = through_junction(dir, env, false, &mut Links::new())
+    {
+        rewrites.junctioned = 1;
+        return (through, rewrites);
+    }
+    (dir.to_owned(), rewrites)
 }
 
 #[cfg(test)]
@@ -650,7 +725,6 @@ mod tests {
     }
 
     const RT_EXE: &str = "C:\\Users\\TestUser🌹\\AppData\\Local\\ArcticLauncher\\runtimes\\.named\\java-runtime-epsilon\\Arctic Client\\bin\\Arctic Client.exe";
-    const RT_HOME: &str = "C:\\Users\\TestUser🌹\\AppData\\Local\\ArcticLauncher\\runtimes\\.named\\java-runtime-epsilon\\Arctic Client";
     const PUBLIC: &str = "C:\\Users\\Public";
 
     #[test]
@@ -673,13 +747,21 @@ mod tests {
     }
 
     #[test]
-    fn the_short_name_wins_over_a_junction() {
+    fn a_junction_wins_over_a_short_name_because_java_expands_short_names() {
         let mut env = Linking::new(&[PUBLIC]);
         env.base = Fake::latin(&[(RT_EXE, "C:\\Users\\TESTUS~1\\x\\ARCTIC~1.EXE")]);
         let (exe, rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
+        assert!(exe.starts_with(PUBLIC), "{exe}");
+        assert_eq!((rewrites.shortened, rewrites.junctioned), (0, 1));
+        // No junction possible: the short name is the fallback.
+        let mut locked = Linking {
+            locked: vec![PUBLIC],
+            ..Linking::new(&[PUBLIC])
+        };
+        locked.base = Fake::latin(&[(RT_EXE, "C:\\Users\\TESTUS~1\\x\\ARCTIC~1.EXE")]);
+        let (exe, rewrites) = rewrite_exe(RT_EXE, &locked).unwrap();
         assert_eq!(exe, "C:\\Users\\TESTUS~1\\x\\ARCTIC~1.EXE");
         assert_eq!((rewrites.shortened, rewrites.junctioned), (1, 0));
-        assert!(env.made.borrow().is_empty());
     }
 
     #[test]
@@ -687,34 +769,27 @@ mod tests {
         let env = Linking::new(&[PUBLIC]);
         let (exe, rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
         assert!(
-            exe.starts_with("C:\\Users\\Public\\ArcticLauncher\\jre-"),
+            exe.starts_with("C:\\Users\\Public\\ArcticLauncher\\dir-"),
             "{exe}"
         );
         assert!(exe.ends_with("\\bin\\Arctic Client.exe"), "{exe}");
         assert!(env.representable(&exe));
         assert_eq!((rewrites.shortened, rewrites.junctioned), (0, 1));
-        // The link points at the runtime folder (the parent of bin), so java.home is ANSI-safe too.
+        // The link points at the deepest folder with a lost name (the user folder), so java.home is ANSI-safe too.
         let made = env.made.borrow();
         assert_eq!(made.len(), 1);
         assert_eq!(
             env.link_state(&made[0]),
-            LinkState::Junction(RT_HOME.to_owned())
+            LinkState::Junction(HOME.to_owned())
         );
+        assert!(exe.contains("\\runtimes\\.named\\java-runtime-epsilon\\Arctic Client\\bin\\"));
         let line = rewrites.log_line();
         assert!(
             line.starts_with(LOG_PREFIX)
-                && line.contains("1 Java folder(s) through a directory junction")
+                && line
+                    .contains("(1 through a directory junction, 0 to 8.3 short names, 0 relative")
         );
         assert!(line.contains("1 path(s) rewritten") && !line.contains("TestUser"));
-    }
-
-    #[test]
-    fn a_short_name_that_is_still_unrepresentable_falls_back_to_a_junction() {
-        let mut env = Linking::new(&[PUBLIC]);
-        env.base = Fake::latin(&[(RT_EXE, "C:\\Users\\TESTUS~1🌹\\a.exe")]);
-        let (exe, rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
-        assert!(exe.starts_with(PUBLIC));
-        assert_eq!(rewrites.junctioned, 1);
     }
 
     #[test]
@@ -733,14 +808,11 @@ mod tests {
         let (third, _) = rewrite_exe(RT_EXE, &env).unwrap();
         assert_eq!(third, first);
         assert_eq!(*env.removed.borrow(), [link.clone()]);
-        assert_eq!(
-            env.link_state(&link),
-            LinkState::Junction(RT_HOME.to_owned())
-        );
+        assert_eq!(env.link_state(&link), LinkState::Junction(HOME.to_owned()));
         // Case, separators and the \\?\ prefix of the stored target don't make it "stale".
         env.links.borrow_mut().insert(
             link,
-            LinkState::Junction(RT_HOME.to_uppercase().replace('\\', "/")),
+            LinkState::Junction(HOME.to_uppercase().replace('\\', "/")),
         );
         env.removed.borrow_mut().clear();
         rewrite_exe(RT_EXE, &env).unwrap();
@@ -756,7 +828,7 @@ mod tests {
         // The link name in the first folder is taken by something real: the second folder name is used.
         let (next, rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
         assert_ne!(next, first);
-        assert!(next.contains("ArcticLauncher-jre-"), "{next}");
+        assert!(next.contains("ArcticLauncher-dir-"), "{next}");
         assert_eq!(rewrites.junctioned, 1);
         assert!(env.removed.borrow().is_empty());
     }
@@ -764,7 +836,7 @@ mod tests {
     #[test]
     fn two_runtimes_get_two_junctions() {
         let env = Linking::new(&[PUBLIC]);
-        let other = RT_EXE.replace("epsilon", "delta");
+        let other = RT_EXE.replace("TestUser", "Other");
         let (a, _) = rewrite_exe(RT_EXE, &env).unwrap();
         let (b, _) = rewrite_exe(&other, &env).unwrap();
         assert_ne!(a, b);
@@ -777,7 +849,7 @@ mod tests {
         env.locked = vec![PUBLIC];
         let (exe, rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
         assert!(
-            exe.starts_with("C:\\ProgramData\\ArcticLauncher\\jre-"),
+            exe.starts_with("C:\\ProgramData\\ArcticLauncher\\dir-"),
             "{exe}"
         );
         assert_eq!(rewrites.junctioned, 1);
@@ -1037,6 +1109,208 @@ mod tests {
         assert_eq!(same, "C:\\jre\\bin\\javaw.exe");
         assert!(rewrites.is_empty());
         assert!(rewrite_exe(java, &Fake::latin(&[])).is_err());
+    }
+
+    #[test]
+    fn lost_paths_go_through_one_junction_to_the_lost_folder() {
+        let env = Linking::new(&[PUBLIC]);
+        let h = "C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic";
+        let args = strings(&[
+            &format!("-javaagent:{h}\\a\\arctic.jar=port=1,x=C:\\plain"),
+            &format!("-Djava.library.path={h}\\natives\\"),
+            "-cp",
+            &format!("{h}\\libraries\\a.jar;D:\\plain\\b.jar;{h}\\libraries\\b.jar"),
+            "--gameDir",
+            &format!("C:/Users/TestUser🌹/game"),
+            &format!("-Dx={h}\\a,{h}\\b"),
+            &format!("-Dlog4j.configurationFile=file:///C:/Users/TestUser🌹/log.xml"),
+            "--assetsDir",
+            "\\\\?\\C:\\Users\\TestUser🌹\\assets",
+        ]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        // One folder, one junction.
+        assert_eq!(env.made.borrow().len(), 1);
+        let link = env.made.borrow()[0].clone();
+        assert!(
+            link.starts_with("C:\\Users\\Public\\ArcticLauncher\\dir-"),
+            "{link}"
+        );
+        assert_eq!(env.link_state(&link), LinkState::Junction(HOME.to_owned()));
+        let want = strings(&[
+            &format!(
+                "-javaagent:{link}\\AppData\\Roaming\\Arctic\\a\\arctic.jar=port=1,x=C:\\plain"
+            ),
+            &format!("-Djava.library.path={link}\\AppData\\Roaming\\Arctic\\natives\\"),
+            "-cp",
+            &format!(
+                "{link}\\AppData\\Roaming\\Arctic\\libraries\\a.jar;D:\\plain\\b.jar;{link}\\AppData\\Roaming\\Arctic\\libraries\\b.jar"
+            ),
+            "--gameDir",
+            &format!("{link}\\game"),
+            &format!("-Dx={link}\\AppData\\Roaming\\Arctic\\a,{link}\\AppData\\Roaming\\Arctic\\b"),
+            &format!("-Dlog4j.configurationFile=file:///{link}\\log.xml"),
+            "--assetsDir",
+            &format!("{link}\\assets"),
+        ]);
+        assert_eq!(out, want);
+        assert!(out.iter().all(|a| env.representable(a)));
+        assert_eq!(
+            (rewrites.junctioned, rewrites.shortened, rewrites.relative),
+            (9, 0, 0)
+        );
+        let line = rewrites.log_line();
+        assert!(line.starts_with(LOG_PREFIX) && line.contains("ANSI code page 1252;"));
+        assert!(
+            line.contains("9 path(s) rewritten (9 through a directory junction, 0 to 8.3"),
+            "{line}"
+        );
+        assert!(!line.contains("TestUser"));
+    }
+
+    #[test]
+    fn an_argfile_junction_path_is_ascii_and_a_lost_folder_below_the_user_folder_is_linked_itself()
+    {
+        let env = Linking::new(&[PUBLIC]);
+        // "é" is fine on the command line but not in an argfile: the deepest lost folder is linked.
+        let args = strings(&["-cp", "C:\\Users\\José\\x\\Spiele🌹\\lib\\a.jar"]);
+        let (out, _) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert!(out[1].starts_with("C:\\Users\\Public\\") && out[1].ends_with("\\lib\\a.jar"));
+        assert_eq!(
+            env.link_state(&env.made.borrow()[0]),
+            LinkState::Junction("C:\\Users\\José\\x\\Spiele🌹".to_owned())
+        );
+        let env = Linking::new(&[PUBLIC]);
+        let args = strings(&["-cp", "C:\\Users\\José\\lib\\a.jar"]);
+        let (out, _) = rewrite_args(&args, BASE, &env, true).unwrap();
+        assert!(
+            out[1].is_ascii() && out[1].starts_with("C:\\Users\\Public\\"),
+            "{out:?}"
+        );
+        assert_eq!(
+            env.link_state(&env.made.borrow()[0]),
+            LinkState::Junction("C:\\Users\\José".to_owned())
+        );
+    }
+
+    #[test]
+    fn without_a_junction_paths_fall_back_to_short_names_then_relative_then_refusal() {
+        let args = strings(&["-cp", "C:\\Users\\TestUser🌹\\lib\\a.jar"]);
+        // Junction impossible (locked), short name there.
+        let mut env = Linking {
+            locked: vec![PUBLIC],
+            ..Linking::new(&[PUBLIC])
+        };
+        env.base = Fake::latin(&[(HOME, HOME_SHORT)]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(out[1], "C:\\Users\\TESTUS~1\\lib\\a.jar");
+        assert_eq!((rewrites.junctioned, rewrites.shortened), (0, 1));
+        // The target is not a folder: no junction either.
+        struct NotAFolder(Linking);
+        impl AnsiPaths for NotAFolder {
+            fn code_page(&self) -> u32 {
+                1252
+            }
+            fn is_unicode(&self) -> bool {
+                false
+            }
+            fn representable(&self, t: &str) -> bool {
+                self.0.representable(t)
+            }
+            fn short_path(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn link_roots(&self) -> Vec<String> {
+                self.0.link_roots()
+            }
+            fn ensure_folder(&self, p: &str) -> bool {
+                self.0.ensure_folder(p)
+            }
+            fn link_state(&self, p: &str) -> LinkState {
+                self.0.link_state(p)
+            }
+            fn create_junction(&self, l: &str, t: &str) -> bool {
+                self.0.create_junction(l, t)
+            }
+            fn is_dir(&self, _: &str) -> bool {
+                false
+            }
+        }
+        let env = NotAFolder(Linking::new(&[PUBLIC]));
+        let under = strings(&["--assetsDir", &format!("{BASE}\\assets")]);
+        let (out, rewrites) = rewrite_args(&under, BASE, &env, false).unwrap();
+        assert_eq!(out[1], "assets");
+        assert_eq!((rewrites.junctioned, rewrites.relative), (0, 1));
+        assert!(env.0.made.borrow().is_empty());
+        // Nothing at all: refused, with the advice and no path.
+        let bare = Linking::new(&[]);
+        let err = rewrite_args(
+            &strings(&["-cp", "D:\\Spiele🌹\\a.jar"]),
+            BASE,
+            &bare,
+            false,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("C:\\ArcticData") && !err.contains("Spiele"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn unc_and_device_paths_are_not_linked_and_representable_paths_are_untouched() {
+        let env = Linking::new(&[PUBLIC]);
+        let unc = strings(&["-cp", "\\\\srv🌹\\share\\a.jar"]);
+        assert!(rewrite_args(&unc, BASE, &env, false).is_err());
+        assert!(env.made.borrow().is_empty());
+        let fine = strings(&[
+            "-cp",
+            "C:\\José\\a.jar;\\\\srv\\share\\b.jar",
+            "--gameDir",
+            "D:\\g/",
+        ]);
+        let (out, rewrites) = rewrite_args(&fine, BASE, &env, false).unwrap();
+        assert_eq!(out, fine);
+        assert!(rewrites.is_empty() && env.made.borrow().is_empty());
+        // A UTF-8 code page links nothing.
+        let utf8 = Linking {
+            base: Fake {
+                unicode: true,
+                short: HashMap::new(),
+            },
+            ..Linking::new(&[PUBLIC])
+        };
+        let lost = strings(&["-cp", "C:\\Users\\TestUser🌹\\a.jar"]);
+        assert_eq!(rewrite_args(&lost, BASE, &utf8, false).unwrap().0, lost);
+        assert!(utf8.made.borrow().is_empty());
+    }
+
+    #[test]
+    fn the_working_directory_goes_through_the_junction_and_keeps_relative_paths_readable() {
+        let env = Linking::new(&[PUBLIC]);
+        let (cwd, rewrites) = rewrite_dir(BASE, &env);
+        assert!(
+            cwd.starts_with("C:\\Users\\Public\\ArcticLauncher\\dir-"),
+            "{cwd}"
+        );
+        assert!(
+            cwd.ends_with("\\AppData\\Roaming\\Arctic\\instances\\one"),
+            "{cwd}"
+        );
+        assert_eq!(rewrites.junctioned, 1);
+        // A game path below it is made through the same junction (one link in all), so a path relative to the
+        // junction working directory would be ANSI-safe too.
+        let args = strings(&["--gameDir", &format!("{BASE}\\game")]);
+        let (out, _) = rewrite_args(&args, &cwd, &env, false).unwrap();
+        assert_eq!(env.made.borrow().len(), 1);
+        assert_eq!(out[1], format!("{cwd}\\game"));
+        // Unchanged: a readable folder, no place for a junction (the real folder is kept), the folder itself lost.
+        let (same, rewrites) = rewrite_dir("C:\\g", &env);
+        assert_eq!((same.as_str(), rewrites.is_empty()), ("C:\\g", true));
+        let (same, rewrites) = rewrite_dir(BASE, &Linking::new(&[]));
+        assert_eq!((same.as_str(), rewrites.is_empty()), (BASE, true));
+        let (whole, _) = rewrite_dir(HOME, &env);
+        assert!(whole.starts_with("C:\\Users\\Public\\") && !whole.contains("TestUser"));
     }
 
     #[test]
