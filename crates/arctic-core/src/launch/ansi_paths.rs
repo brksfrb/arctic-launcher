@@ -306,6 +306,11 @@ pub(crate) fn rewrite_args(
                 Err(()) => return Err(refusal(total.code_page)),
             }
         }
+        // Text the spans missed (a relative path, a path in the middle of a value) is still lost in Java if
+        // it holds a separator: refuse. Without one it is a name or title, where a `?` does no harm.
+        if !fits(env, &text, in_argfile) && text.contains(is_separator) {
+            return Err(refusal(total.code_page));
+        }
         total.merge(&done);
         out.push(text);
     }
@@ -511,6 +516,15 @@ mod tests {
         let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
         assert_eq!(out, args);
         assert!(rewrites.is_empty());
+    }
+
+    #[test]
+    fn a_path_the_scan_missed_is_refused_but_a_plain_name_is_not() {
+        let env = Fake::latin(&[]);
+        let missed = strings(&["-Dx=mods\\Wörld🌹\\a.jar"]);
+        assert!(rewrite_args(&missed, BASE, &env, false).is_err());
+        let name = strings(&["--username", "Wörld🌹"]);
+        assert_eq!(rewrite_args(&name, BASE, &env, false).unwrap().0, name);
     }
 
     #[test]
