@@ -1219,6 +1219,42 @@ fn non_ansi_launch_diagnosis(text: &str, code: i32) -> Option<Diagnosis> {
     ))
 }
 
+/// Java started but could not read its own runtime folder: its module image failed to load
+/// (`SystemModuleFinders$SystemImage`) or the same-runtime `java -version` exited with code 2, on a PC where
+/// the launcher had to rewrite non-ANSI paths. The game's own follow-up errors (the loader's main class
+/// "not found") are a result of it, so this goes before them and never asks for a repair: reinstalling
+/// files changes nothing. Without the launcher's non-ANSI line a `SystemImage` failure keeps its usual
+/// diagnosis.
+fn non_ansi_runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    let line = text
+        .lines()
+        .find(|l| l.starts_with(crate::launch::ansi_paths::LOG_PREFIX))?;
+    let evidence = if text.contains("SystemModuleFinders$SystemImage") {
+        "SystemModuleFinders$SystemImage"
+    } else if text.lines().any(|l| {
+        l.starts_with("[Arctic diagnostics] same-runtime java -version: ")
+            && l.contains("status=exit code: 2")
+    }) {
+        "same-runtime java -version: status=exit code: 2"
+    } else {
+        return None;
+    };
+    let page = line
+        .split_once("ANSI code page ")
+        .and_then(|(_, rest)| rest.split(';').next())
+        .unwrap_or("?");
+    Some((
+        Diagnosis::new(
+            "Java can't read its own folder because of the Windows folder name".to_owned(),
+            format!(
+                "Java started but could not read its runtime files: a folder name on this PC (often an emoji or another special character in the Windows user folder name) can't be written in Windows' ANSI code page {page}, which Java reads its own location in. The game files are not damaged and Arctic will not repair anything. Fix: move the data folder to a plain path like C:\\ArcticData (Settings > Storage), or switch on \"Beta: Use Unicode UTF-8 for worldwide language support\" in Windows' Administrative language settings and restart the PC."
+            ),
+            Vec::new(),
+        ),
+        evidence.to_owned(),
+    ))
+}
+
 /// How soon after its start a silent exit still counts toward the non-ANSI-path diagnosis.
 const NON_ANSI_EARLY_EXIT_MS: u64 = 10_000;
 
@@ -3036,6 +3072,9 @@ fn diagnose_rules(
     mods_dir: Option<&Path>,
     mods: &[crate::crash_conflicts::InstalledMod],
 ) -> Option<(Diagnosis, String)> {
+    if let Some(unreadable) = non_ansi_runtime_diagnosis(text) {
+        return Some(unreadable);
+    }
     if let Some(fatal) = java_fatal_diagnosis(text) {
         return Some(fatal);
     }
@@ -11755,6 +11794,72 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert_eq!(head_of_lines(text, 6), "abc\n");
         assert_eq!(head_of_lines(text, 8), "abc\ndefg");
         assert_eq!(head_of_lines("one long line", 5), "one l");
+    }
+
+    const NON_ANSI_LINE: &str = "[Arctic diagnostics] non-ANSI launch paths: ANSI code page 1252; 94 path(s) rewritten (94 to 8.3 short names, 0 relative to the game folder)\n";
+    const SYSTEM_IMAGE_LINE: &str = "Runtime.exit(1) logging failed: Could not initialize class jdk.internal.module.SystemModuleFinders$SystemImage\n";
+    const PROBE_LINE: &str = "[Arctic diagnostics] same-runtime java -version: status=exit code: 2; Error: Could not create the Java Virtual Machine.\n";
+    const KNOT_LINE: &str = "Error: Could not find or load main class net.fabricmc.loader.impl.launch.knot.KnotClient\n(exit code 1)\n";
+
+    #[test]
+    fn an_unreadable_java_runtime_on_a_non_ansi_pc_beats_the_damaged_loader_diagnosis() {
+        // The pattern of log ARC-6UPQ4R (names scrubbed).
+        let log = format!(
+            "──── Launching test-instance (26.4.1) as brksfrb ────\n{NON_ANSI_LINE}[Arctic diagnostics] cwd=C:\\g; canonical cwd=C:\\g; Java executable=C:\\r\\bin\\Arctic Client.exe; Java major=25\n{SYSTEM_IMAGE_LINE}{KNOT_LINE}{PROBE_LINE}"
+        );
+        let d = diagnose(&log).unwrap();
+        assert_eq!(
+            d.title,
+            "Java can't read its own folder because of the Windows folder name"
+        );
+        assert!(!d.repair);
+        assert!(d.detail.contains("C:\\ArcticData"), "{}", d.detail);
+        assert!(d.detail.contains("Settings > Storage"), "{}", d.detail);
+        assert!(d.detail.contains("Unicode UTF-8"), "{}", d.detail);
+        assert!(d.detail.contains("code page 1252"), "{}", d.detail);
+        assert!(!d.detail.contains("repair it"), "{}", d.detail);
+        assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
+        // Either sign alone, with the launcher's line, is enough.
+        for sign in [SYSTEM_IMAGE_LINE, PROBE_LINE] {
+            let d = diagnose(&format!("{NON_ANSI_LINE}{sign}{KNOT_LINE}")).unwrap();
+            assert!(d.title.starts_with("Java can't read its own folder"));
+            assert!(!d.repair);
+        }
+        // Survives the report's redaction: the evidence lines hold no path.
+        let kept = scrub(&log, &test_own());
+        assert!(
+            diagnose(&kept)
+                .unwrap()
+                .title
+                .starts_with("Java can't read")
+        );
+    }
+
+    #[test]
+    fn the_unreadable_runtime_diagnosis_needs_the_non_ansi_evidence() {
+        // SystemImage or a probe failure alone is not this.
+        for log in [
+            format!("{SYSTEM_IMAGE_LINE}{KNOT_LINE}"),
+            format!("{PROBE_LINE}{KNOT_LINE}"),
+            format!("{SYSTEM_IMAGE_LINE}"),
+        ] {
+            assert!(non_ansi_runtime_diagnosis(&log).is_none(), "{log}");
+            if let Some(d) = diagnose(&log) {
+                assert!(!d.title.starts_with("Java can't read its own folder"));
+            }
+        }
+        // A damaged loader with no sign of an unreadable runtime keeps its repair.
+        let d = diagnose(KNOT_LINE).unwrap();
+        assert_eq!(d.title, "A game file was damaged (the Fabric loader)");
+        assert!(d.repair);
+        // The non-ANSI line plus a loader failure but no Java failure (or a probe that worked) keeps it too.
+        let d = diagnose(&format!(
+            "{NON_ANSI_LINE}[Arctic diagnostics] same-runtime java -version: Java 25; status=exit code: 0; openjdk\n{KNOT_LINE}"
+        ))
+        .unwrap();
+        assert!(d.repair);
+        let d = diagnose(&format!("{NON_ANSI_LINE}{KNOT_LINE}")).unwrap();
+        assert_eq!(d.title, "A game file was damaged (the Fabric loader)");
     }
 
     #[test]

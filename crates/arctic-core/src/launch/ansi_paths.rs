@@ -9,7 +9,10 @@
 //!
 //! Only paths that the code page can't represent are touched: first their 8.3 short name, then a path
 //! relative to the game folder (Java resolves it against its working directory, which it gets as UTF-16),
-//! and when neither is possible the launch is refused before Java starts. The decisions are pure functions
+//! and when neither is possible the launch is refused before Java starts. The Java executable has one more
+//! step, because Java finds its own runtime (`java.home`, `lib/modules`) from the path it was started with:
+//! when 8.3 names are off, a directory junction to the runtime under an ANSI-safe folder (`%PUBLIC%`,
+//! `%ProgramData%`). A junction needs no administrator rights. The decisions are pure functions
 //! over [`AnsiPaths`], so they are tested on every platform; the Windows API sits behind `cfg(windows)`.
 
 use crate::{Error, Result};
@@ -25,6 +28,43 @@ pub(crate) trait AnsiPaths {
     fn representable(&self, text: &str) -> bool;
     /// The 8.3 short form of an existing path, if there is one.
     fn short_path(&self, path: &str) -> Option<String>;
+
+    /// Folders that may hold a directory link, best first (`%PUBLIC%`, `%ProgramData%`); none by default.
+    fn link_roots(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// Creates `path` as a folder if it is missing (one level, the parent must exist). `true` when it is a
+    /// folder afterwards.
+    fn ensure_folder(&self, _path: &str) -> bool {
+        false
+    }
+    /// What `path` is, without following it.
+    fn link_state(&self, _path: &str) -> LinkState {
+        LinkState::Other
+    }
+    /// Creates the directory junction `link` pointing at the existing folder `target`.
+    fn create_junction(&self, _link: &str, _target: &str) -> bool {
+        false
+    }
+    /// Removes the junction `link` itself (never what it points at, never a real folder).
+    fn remove_junction(&self, _link: &str) -> bool {
+        false
+    }
+    /// Whether the file `path` exists.
+    fn exists(&self, _path: &str) -> bool {
+        true
+    }
+}
+
+/// What a path is, for the junction fallback (only Windows creates one; the tests do everywhere).
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LinkState {
+    Missing,
+    /// A directory junction and the folder it points at.
+    Junction(String),
+    /// Anything else (a real folder, a file, a symbolic link): never touched.
+    Other,
 }
 
 /// The real thing: Windows' code page and short names. Elsewhere nothing is ever lost.
@@ -108,6 +148,52 @@ impl AnsiPaths for Native {
         }
         String::from_utf16(&buffer[..written as usize]).ok()
     }
+
+    fn link_roots(&self) -> Vec<String> {
+        ["PUBLIC", "ProgramData"]
+            .iter()
+            .filter_map(|name| std::env::var(name).ok())
+            .filter(|v| !v.is_empty())
+            .collect()
+    }
+
+    fn ensure_folder(&self, path: &str) -> bool {
+        match std::fs::create_dir(path) {
+            Ok(()) => true,
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                std::fs::symlink_metadata(path)
+                    .is_ok_and(|m| m.is_dir() && !junction::exists(path).unwrap_or(true))
+            }
+            Err(_) => false,
+        }
+    }
+
+    fn link_state(&self, path: &str) -> LinkState {
+        match std::fs::symlink_metadata(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => LinkState::Missing,
+            Err(_) => LinkState::Other,
+            Ok(_) => match junction::exists(path) {
+                Ok(true) => junction::get_target(path)
+                    .map(|t| LinkState::Junction(t.to_string_lossy().into_owned()))
+                    .unwrap_or(LinkState::Other),
+                _ => LinkState::Other,
+            },
+        }
+    }
+
+    fn create_junction(&self, link: &str, target: &str) -> bool {
+        junction::create(target, link).is_ok()
+    }
+
+    fn remove_junction(&self, link: &str) -> bool {
+        // Removes the reparse point (not the target), then the empty folder it leaves: `remove_dir` fails
+        // on a folder with anything in it, so a real folder is never emptied.
+        junction::delete(link).is_ok() && std::fs::remove_dir(link).is_ok()
+    }
+
+    fn exists(&self, path: &str) -> bool {
+        std::path::Path::new(path).exists()
+    }
 }
 
 /// What was rewritten, for the launcher log. Holds counts only, never a path.
@@ -116,6 +202,8 @@ pub(crate) struct Rewrites {
     pub code_page: u32,
     pub shortened: usize,
     pub relative: usize,
+    /// Java folders reached through a directory junction (at most the executable's runtime).
+    pub junctioned: usize,
 }
 
 /// The log line that records it: the fact the crash report's diagnosis looks for.
@@ -123,19 +211,29 @@ pub(crate) const LOG_PREFIX: &str = "[Arctic diagnostics] non-ANSI launch paths:
 
 impl Rewrites {
     pub(crate) fn is_empty(&self) -> bool {
-        self.shortened + self.relative == 0
+        self.shortened + self.relative + self.junctioned == 0
     }
 
     pub(crate) fn merge(&mut self, other: &Self) {
         self.shortened += other.shortened;
         self.relative += other.relative;
+        self.junctioned += other.junctioned;
     }
 
     pub(crate) fn log_line(&self) -> String {
+        // The junction count is appended only when there is one, so the line keeps its old shape otherwise.
+        let junction = if self.junctioned > 0 {
+            format!(
+                ", {} Java folder(s) through a directory junction",
+                self.junctioned
+            )
+        } else {
+            String::new()
+        };
         format!(
-            "{LOG_PREFIX}ANSI code page {}; {} path(s) rewritten ({} to 8.3 short names, {} relative to the game folder)",
+            "{LOG_PREFIX}ANSI code page {}; {} path(s) rewritten ({} to 8.3 short names, {} relative to the game folder{junction})",
             self.code_page,
-            self.shortened + self.relative,
+            self.shortened + self.relative + self.junctioned,
             self.shortened,
             self.relative
         )
@@ -352,8 +450,63 @@ pub(crate) fn rewrite_args(
     Ok((out, total))
 }
 
+/// A stable name for a folder (FNV-1a 64 of its lowercased path), so the same runtime always gets the same
+/// junction and two runtimes never share one.
+fn link_name(dir: &str) -> String {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in dir.trim_end_matches(is_separator).to_lowercase().bytes() {
+        hash ^= u64::from(if byte == b'/' { b'\\' } else { byte });
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("jre-{hash:016x}")
+}
+
+/// Whether two Windows folder paths name the same place (case, separators, `\\?\` prefix, trailing `\`).
+fn same_folder(a: &str, b: &str) -> bool {
+    let norm = |s: &str| {
+        s.trim_start_matches("\\\\?\\")
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_lowercase()
+    };
+    norm(a) == norm(b)
+}
+
+/// An ANSI-safe junction to the folder `dir`, created or reused. `None` when there is no place for one. A
+/// junction that points elsewhere is replaced; a real folder or file in the way is left alone and skipped.
+fn junction_to(dir: &str, env: &dyn AnsiPaths) -> Option<String> {
+    let name = link_name(dir);
+    for root in env.link_roots() {
+        // A second folder name per runtime: the first may be one another Windows user made and we can't write in.
+        for folder in [
+            "ArcticLauncher".to_owned(),
+            format!("ArcticLauncher-{name}"),
+        ] {
+            let folder = format!("{}\\{folder}", root.trim_end_matches(is_separator));
+            let link = format!("{folder}\\{name}");
+            if !env.representable(&link) || !env.ensure_folder(&folder) {
+                continue;
+            }
+            match env.link_state(&link) {
+                LinkState::Junction(target) if same_folder(&target, dir) => return Some(link),
+                LinkState::Junction(_) if !env.remove_junction(&link) => continue,
+                LinkState::Junction(_) | LinkState::Missing => {}
+                LinkState::Other => continue,
+            }
+            if env.create_junction(&link, dir)
+                && matches!(env.link_state(&link), LinkState::Junction(t) if same_folder(&t, dir))
+            {
+                return Some(link);
+            }
+        }
+    }
+    None
+}
+
 /// The Java executable as a path Java can find its own runtime from (it locates it by its own file name,
-/// read through the ANSI API): the path itself, or its 8.3 form, or a refusal.
+/// read through the ANSI API): the path itself, or its 8.3 form, or the same file through a directory
+/// junction (8.3 names off, or a short name that is still not representable), or a refusal. The junction
+/// goes to the runtime folder (the parent of `bin`), so `java.home` is ANSI-safe too.
 pub(crate) fn rewrite_exe(exe: &str, env: &dyn AnsiPaths) -> Result<(String, Rewrites)> {
     let mut rewrites = Rewrites {
         code_page: env.code_page(),
@@ -362,13 +515,33 @@ pub(crate) fn rewrite_exe(exe: &str, env: &dyn AnsiPaths) -> Result<(String, Rew
     if env.representable(exe) {
         return Ok((exe.to_owned(), rewrites));
     }
-    match shorten(exe, env) {
-        Some(short) if env.representable(&short) => {
-            rewrites.shortened = 1;
-            Ok((short, rewrites))
-        }
-        _ => Err(refusal(rewrites.code_page)),
+    if let Some(short) = shorten(exe, env)
+        && env.representable(&short)
+    {
+        rewrites.shortened = 1;
+        return Ok((short, rewrites));
     }
+    let trimmed = exe.trim_end_matches(is_separator);
+    if let Some((bin, file)) = trimmed.rsplit_once(is_separator)
+        && !file.is_empty()
+        && env.representable(file)
+    {
+        // `<runtime>\bin\java.exe`: link the runtime; any other layout: link the exe's own folder.
+        let (target, rest) = match bin.rsplit_once(is_separator) {
+            Some((home, last)) if last.eq_ignore_ascii_case("bin") => {
+                (home, format!("{last}\\{file}"))
+            }
+            _ => (bin, file.to_owned()),
+        };
+        if let Some(link) = junction_to(target, env) {
+            let through = format!("{link}\\{rest}");
+            if env.representable(&through) && env.exists(&through) {
+                rewrites.junctioned = 1;
+                return Ok((through, rewrites));
+            }
+        }
+    }
+    Err(refusal(rewrites.code_page))
 }
 
 #[cfg(test)]
@@ -406,6 +579,239 @@ mod tests {
                 .get(path.replace('/', "\\").as_str())
                 .map(|s| (*s).to_owned())
         }
+    }
+
+    use std::cell::RefCell;
+
+    /// [`Fake`] plus a volume where junctions can be made under `C:\\Users\\Public`.
+    struct Linking {
+        base: Fake,
+        roots: Vec<&'static str>,
+        /// Folders that can't be written in (create fails).
+        locked: Vec<&'static str>,
+        links: RefCell<HashMap<String, LinkState>>,
+        made: RefCell<Vec<String>>,
+        removed: RefCell<Vec<String>>,
+    }
+
+    impl Linking {
+        fn new(roots: &[&'static str]) -> Self {
+            Self {
+                base: Fake::latin(&[]),
+                roots: roots.to_vec(),
+                locked: Vec::new(),
+                links: RefCell::new(HashMap::new()),
+                made: RefCell::new(Vec::new()),
+                removed: RefCell::new(Vec::new()),
+            }
+        }
+    }
+
+    impl AnsiPaths for Linking {
+        fn code_page(&self) -> u32 {
+            self.base.code_page()
+        }
+        fn is_unicode(&self) -> bool {
+            self.base.is_unicode()
+        }
+        fn representable(&self, text: &str) -> bool {
+            self.base.representable(text)
+        }
+        fn short_path(&self, path: &str) -> Option<String> {
+            self.base.short_path(path)
+        }
+        fn link_roots(&self) -> Vec<String> {
+            self.roots.iter().map(|r| (*r).to_owned()).collect()
+        }
+        fn ensure_folder(&self, path: &str) -> bool {
+            !self.locked.iter().any(|l| path.starts_with(l))
+        }
+        fn link_state(&self, path: &str) -> LinkState {
+            self.links
+                .borrow()
+                .get(path)
+                .cloned()
+                .unwrap_or(LinkState::Missing)
+        }
+        fn create_junction(&self, link: &str, target: &str) -> bool {
+            if self.locked.iter().any(|l| link.starts_with(l)) {
+                return false;
+            }
+            self.made.borrow_mut().push(link.to_owned());
+            self.links
+                .borrow_mut()
+                .insert(link.to_owned(), LinkState::Junction(target.to_owned()));
+            true
+        }
+        fn remove_junction(&self, link: &str) -> bool {
+            self.removed.borrow_mut().push(link.to_owned());
+            self.links.borrow_mut().remove(link).is_some()
+        }
+    }
+
+    const RT_EXE: &str = "C:\\Users\\TestUser🌹\\AppData\\Local\\ArcticLauncher\\runtimes\\.named\\java-runtime-epsilon\\Arctic Client\\bin\\Arctic Client.exe";
+    const RT_HOME: &str = "C:\\Users\\TestUser🌹\\AppData\\Local\\ArcticLauncher\\runtimes\\.named\\java-runtime-epsilon\\Arctic Client";
+    const PUBLIC: &str = "C:\\Users\\Public";
+
+    #[test]
+    fn a_representable_java_path_is_left_alone_even_with_links_available() {
+        let env = Linking::new(&[PUBLIC]);
+        let (exe, rewrites) = rewrite_exe("C:\\jre\\bin\\javaw.exe", &env).unwrap();
+        assert_eq!(exe, "C:\\jre\\bin\\javaw.exe");
+        assert!(rewrites.is_empty());
+        assert!(env.made.borrow().is_empty());
+        let utf8 = Linking {
+            base: Fake {
+                unicode: true,
+                short: HashMap::new(),
+            },
+            ..Linking::new(&[PUBLIC])
+        };
+        let (exe, rewrites) = rewrite_exe(RT_EXE, &utf8).unwrap();
+        assert_eq!(exe, RT_EXE);
+        assert!(rewrites.is_empty() && utf8.made.borrow().is_empty());
+    }
+
+    #[test]
+    fn the_short_name_wins_over_a_junction() {
+        let mut env = Linking::new(&[PUBLIC]);
+        env.base = Fake::latin(&[(RT_EXE, "C:\\Users\\TESTUS~1\\x\\ARCTIC~1.EXE")]);
+        let (exe, rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
+        assert_eq!(exe, "C:\\Users\\TESTUS~1\\x\\ARCTIC~1.EXE");
+        assert_eq!((rewrites.shortened, rewrites.junctioned), (1, 0));
+        assert!(env.made.borrow().is_empty());
+    }
+
+    #[test]
+    fn without_a_short_name_the_runtime_is_reached_through_a_junction() {
+        let env = Linking::new(&[PUBLIC]);
+        let (exe, rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
+        assert!(
+            exe.starts_with("C:\\Users\\Public\\ArcticLauncher\\jre-"),
+            "{exe}"
+        );
+        assert!(exe.ends_with("\\bin\\Arctic Client.exe"), "{exe}");
+        assert!(env.representable(&exe));
+        assert_eq!((rewrites.shortened, rewrites.junctioned), (0, 1));
+        // The link points at the runtime folder (the parent of bin), so java.home is ANSI-safe too.
+        let made = env.made.borrow();
+        assert_eq!(made.len(), 1);
+        assert_eq!(
+            env.link_state(&made[0]),
+            LinkState::Junction(RT_HOME.to_owned())
+        );
+        let line = rewrites.log_line();
+        assert!(
+            line.starts_with(LOG_PREFIX)
+                && line.contains("1 Java folder(s) through a directory junction")
+        );
+        assert!(line.contains("1 path(s) rewritten") && !line.contains("TestUser"));
+    }
+
+    #[test]
+    fn a_short_name_that_is_still_unrepresentable_falls_back_to_a_junction() {
+        let mut env = Linking::new(&[PUBLIC]);
+        env.base = Fake::latin(&[(RT_EXE, "C:\\Users\\TESTUS~1🌹\\a.exe")]);
+        let (exe, rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
+        assert!(exe.starts_with(PUBLIC));
+        assert_eq!(rewrites.junctioned, 1);
+    }
+
+    #[test]
+    fn a_correct_junction_is_reused_and_a_stale_one_replaced() {
+        let env = Linking::new(&[PUBLIC]);
+        let (first, _) = rewrite_exe(RT_EXE, &env).unwrap();
+        let (second, _) = rewrite_exe(RT_EXE, &env).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(env.made.borrow().len(), 1);
+        assert!(env.removed.borrow().is_empty());
+        // The same name pointing elsewhere (a moved data folder, a hash clash) is replaced, once.
+        let link = env.made.borrow()[0].clone();
+        env.links
+            .borrow_mut()
+            .insert(link.clone(), LinkState::Junction("D:\\old".into()));
+        let (third, _) = rewrite_exe(RT_EXE, &env).unwrap();
+        assert_eq!(third, first);
+        assert_eq!(*env.removed.borrow(), [link.clone()]);
+        assert_eq!(
+            env.link_state(&link),
+            LinkState::Junction(RT_HOME.to_owned())
+        );
+        // Case, separators and the \\?\ prefix of the stored target don't make it "stale".
+        env.links.borrow_mut().insert(
+            link,
+            LinkState::Junction(RT_HOME.to_uppercase().replace('\\', "/")),
+        );
+        env.removed.borrow_mut().clear();
+        rewrite_exe(RT_EXE, &env).unwrap();
+        assert!(env.removed.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_real_folder_in_the_way_is_never_touched() {
+        let env = Linking::new(&[PUBLIC]);
+        let (first, _) = rewrite_exe(RT_EXE, &env).unwrap();
+        let link = env.made.borrow()[0].clone();
+        env.links.borrow_mut().insert(link, LinkState::Other);
+        // The link name in the first folder is taken by something real: the second folder name is used.
+        let (next, rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
+        assert_ne!(next, first);
+        assert!(next.contains("ArcticLauncher-jre-"), "{next}");
+        assert_eq!(rewrites.junctioned, 1);
+        assert!(env.removed.borrow().is_empty());
+    }
+
+    #[test]
+    fn two_runtimes_get_two_junctions() {
+        let env = Linking::new(&[PUBLIC]);
+        let other = RT_EXE.replace("epsilon", "delta");
+        let (a, _) = rewrite_exe(RT_EXE, &env).unwrap();
+        let (b, _) = rewrite_exe(&other, &env).unwrap();
+        assert_ne!(a, b);
+        assert_eq!(env.made.borrow().len(), 2);
+    }
+
+    #[test]
+    fn an_unwritable_first_location_falls_through_to_the_next() {
+        let mut env = Linking::new(&[PUBLIC, "C:\\ProgramData"]);
+        env.locked = vec![PUBLIC];
+        let (exe, rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
+        assert!(
+            exe.starts_with("C:\\ProgramData\\ArcticLauncher\\jre-"),
+            "{exe}"
+        );
+        assert_eq!(rewrites.junctioned, 1);
+    }
+
+    #[test]
+    fn no_place_for_a_junction_is_the_refusal_with_the_move_advice() {
+        for env in [
+            Linking::new(&[]),
+            // The location itself is not ANSI-safe.
+            Linking::new(&["C:\\Users\\TestUser🌹\\Public"]),
+            Linking {
+                locked: vec![PUBLIC],
+                ..Linking::new(&[PUBLIC])
+            },
+        ] {
+            let err = rewrite_exe(RT_EXE, &env).unwrap_err().to_string();
+            assert!(
+                err.contains("C:\\ArcticData") && err.contains("1252"),
+                "{err}"
+            );
+            assert!(!err.contains("TestUser"), "{err}");
+            assert!(env.made.borrow().is_empty());
+        }
+        // The defaults of the trait (a platform without links) refuse too.
+        assert!(rewrite_exe(RT_EXE, &Fake::latin(&[])).is_err());
+    }
+
+    #[test]
+    fn a_junction_name_that_is_not_ansi_safe_is_refused() {
+        let env = Linking::new(&[PUBLIC]);
+        // A file name Java can't read can't be rescued by linking its folder.
+        let exe = "C:\\Users\\TestUser🌹\\rt\\bin\\java🌹.exe";
+        assert!(rewrite_exe(exe, &env).is_err());
     }
 
     const HOME: &str = "C:\\Users\\TestUser🌹";
@@ -642,6 +1048,39 @@ mod tests {
         let agent = "-javaagent:C:\\a\\arctic.JAR=a=C:\\b";
         let spans = path_spans(agent);
         assert_eq!(&agent[spans[0].0..spans[0].1], "C:\\a\\arctic.JAR");
+    }
+
+    /// Real junctions in a temp folder: no administrator rights, removal leaves the target alone.
+    #[cfg(windows)]
+    #[test]
+    fn a_real_junction_is_created_checked_replaced_and_removed_without_touching_the_target() {
+        let env = Native;
+        let temp = tempfile::tempdir().unwrap();
+        let (a, b) = (temp.path().join("a"), temp.path().join("b"));
+        for dir in [&a, &b] {
+            std::fs::create_dir_all(dir.join("bin")).unwrap();
+            std::fs::write(dir.join("bin").join("java.exe"), b"x").unwrap();
+        }
+        let link = temp.path().join("link");
+        let (link_s, a_s, b_s) = (
+            link.to_str().unwrap(),
+            a.to_str().unwrap(),
+            b.to_str().unwrap(),
+        );
+        assert_eq!(env.link_state(link_s), LinkState::Missing);
+        assert!(env.create_junction(link_s, a_s));
+        assert!(matches!(env.link_state(link_s), LinkState::Junction(t) if same_folder(&t, a_s)));
+        assert!(link.join("bin").join("java.exe").exists());
+        // A stale junction is replaced; a real folder is never a junction and can't be removed by it.
+        assert!(env.remove_junction(link_s));
+        assert_eq!(env.link_state(link_s), LinkState::Missing);
+        assert!(env.create_junction(link_s, b_s));
+        assert!(matches!(env.link_state(link_s), LinkState::Junction(t) if same_folder(&t, b_s)));
+        assert!(env.remove_junction(link_s));
+        assert!(a.join("bin").join("java.exe").exists() && b.join("bin").join("java.exe").exists());
+        assert_eq!(env.link_state(a_s), LinkState::Other);
+        assert!(!env.remove_junction(a_s));
+        assert!(a.join("bin").join("java.exe").exists());
     }
 
     #[cfg(windows)]
