@@ -6,7 +6,7 @@
 
 pub(super) type Fingerprint = [u8; 32];
 
-// DER-encoded subject from the v0.6.6 signer. See CERTUM.md for renewal instructions.
+// DER-encoded subject from the v0.6.6 signer. Kept so older Certum-signed builds still verify.
 const CERTUM_SUBJECT: &[u8] = &[
     0x30, 0x6b, 0x31, 0x0b, 0x30, 0x09, 0x06, 0x03, 0x55, 0x04, 0x06, 0x13, 0x02, 0x54, 0x52, 0x31,
     0x0f, 0x30, 0x0d, 0x06, 0x03, 0x55, 0x04, 0x07, 0x0c, 0x06, 0x53, 0x61, 0x6d, 0x73, 0x75, 0x6e,
@@ -63,7 +63,7 @@ fn is_certum(leaf_subject: &[u8], chain: &[Fingerprint]) -> bool {
 // identity before issuing, so no other Artifact Signing customer can obtain this
 // O/CN. Issuing CAs may rotate freely. The profile EKU (1.3.6.1.4.1.311.97.*) and
 // the remaining subject fields are not pinned because they are unknown until the
-// first Azure-signed build is inspected; see CERTUM.md.
+// first Azure-signed build is inspected.
 fn is_azure_artifact_signing(leaf_subject: &[u8], chain: &[Fingerprint]) -> bool {
     let anchored = chain
         .iter()
