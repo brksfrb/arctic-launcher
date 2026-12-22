@@ -2375,6 +2375,9 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     let owner_advice = owner
         .map(|o| format!("The DLL is bundled with {o}; update that mod or try without it. "))
         .unwrap_or_default();
+    let driver_hint = old_only_adapter_hint(text)
+        .map(|h| format!(" {h}"))
+        .unwrap_or_default();
     let heap_advice = if heap {
         "Windows stopped the game because native code damaged its memory (heap corruption, 0xC0000374). The library Windows stopped in is often not the one that did the damage. "
     } else {
@@ -2384,7 +2387,7 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         Diagnosis::new(
             title,
             format!(
-                "{heap_advice}{owner_advice}{advice} No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one."
+                "{heap_advice}{owner_advice}{advice}{driver_hint} No Java fatal-error log or Minecraft crash report was found; fail-fast exits can prevent Java from writing one."
             ),
             Vec::new(),
         ),
@@ -2392,6 +2395,31 @@ pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             || matched[0].to_owned(),
             |f| format!("[Arctic diagnostics] native fault: module={f}"),
         ),
+    ))
+}
+
+/// A hint when the only real graphics adapter has a driver older than five years. Generic and
+/// virtual adapters are ignored; an adapter with no known driver date never triggers it.
+fn old_only_adapter_hint(text: &str) -> Option<String> {
+    let cutoff = chrono::Utc::now()
+        .date_naive()
+        .checked_sub_months(chrono::Months::new(OLD_ADAPTER_DRIVER_MONTHS));
+    let adapters = display_adapters(text);
+    let real: Vec<_> = adapters
+        .iter()
+        .filter(|a| !is_generic_adapter(&a.name))
+        .collect();
+    let only = real.first()?;
+    // The same device can be listed twice with different driver entries; every one must be old.
+    if real
+        .iter()
+        .any(|a| a.name != only.name || !is_old_driver(a, cutoff))
+    {
+        return None;
+    }
+    Some(format!(
+        "The graphics driver for {} is very old (from {}). Update it from the GPU or PC maker, because an outdated driver can crash Minecraft in native code.",
+        only.name, only.date?
     ))
 }
 
@@ -7963,6 +7991,51 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
         // Without the faulting module, exit -1 is not a native-code diagnosis by itself.
         assert!(native_diagnosis(REPORT_1105).is_none());
         assert!(native_diagnosis("exit code 1 (0x00000001)\n[Arctic diagnostics] native fault: module=a.dll; version=1; exception=1; offset=1").is_none());
+    }
+
+    #[test]
+    fn old_only_adapter_gets_a_driver_hint() {
+        let log = |adapters: &str| {
+            format!(
+                "exit code -1073740791 (0xC0000409)\n[Arctic diagnostics] runtime: java=21; display adapters=2 [{adapters}]"
+            )
+        };
+        let detail = |adapters: &str| native_diagnosis(&log(adapters)).unwrap().0.detail;
+        let old = "Intel(R) HD Graphics 620 (driver 20.19.15.4835, 08-04-2017)";
+        assert!(detail(old).contains("is very old (from 2017-08-04)"));
+        assert!(
+            detail(&format!(
+                "Microsoft Basic Display Adapter (driver 10.0, 06-21-2006), {old}"
+            ))
+            .contains("very old")
+        );
+        // A recent driver, a second real adapter, or a missing date: no hint.
+        let recent = chrono::Utc::now().format("%m-%d-%Y");
+        assert!(
+            !detail(&format!(
+                "NVIDIA GeForce RTX 3060 (driver 31.0.15.5222, {recent})"
+            ))
+            .contains("very old")
+        );
+        assert!(
+            !detail(&format!(
+                "{old}, NVIDIA GeForce RTX 3060 (driver 31.0.15.5222, {recent})"
+            ))
+            .contains("very old")
+        );
+        assert!(!detail("Intel(R) HD Graphics 620 (driver 20.19.15.4835)").contains("very old"));
+        assert!(
+            !detail("Microsoft Basic Display Adapter (driver 10.0, 06-21-2006)")
+                .contains("very old")
+        );
+        assert!(
+            !native_diagnosis("exit code -1073740791 (0xC0000409)")
+                .unwrap()
+                .0
+                .detail
+                .contains("very old")
+        );
+        assert!(!detail(old).contains('\u{2014}'));
     }
 
     #[test]

@@ -368,6 +368,8 @@ processResources {
 			emoteOldGlyph: !atLeast('1.19'),
 			emoteLayout: true,
 			chatLine111: atLeast('1.21.11') && !atLeast('26.1'),
+			// 26.4's RenderPearl GlDevice reads the GL strings; 26.3 has RenderPearl but not that constructor.
+			glRendererLog: atLeast('26.4'),
 			// Motion blur as a post effect (and its pack) before 26.1, for VulkanMod.
 			postBlur: atLeast('1.21.6') && !atLeast('26.1'),
 			// Before 26.1 the smooth font is put into the default font by code (SmoothFont): through

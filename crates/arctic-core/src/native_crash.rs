@@ -113,6 +113,102 @@ fn parse(text: &str, pid: u32, exe: &str) -> Option<Fault> {
     None
 }
 
+/// Evidence from the Application log: Application Error 1000 (carries the PID) or, when
+/// there is none, Windows Error Reporting 1001 (no PID).
+#[cfg(any(windows, test))]
+fn parse_events(text: &str, pid: u32, exe: &str) -> Option<(Fault, &'static str)> {
+    if let Some(fault) = parse(text, pid, exe) {
+        return Some((fault, ""));
+    }
+    parse_1001(text, pid, exe).map(|fault| (fault, "; source=Event1001"))
+}
+
+/// Event 1001 has no process id, so it is used only when the executable matches, the query
+/// window already limits the time, and nothing else could have produced it: a single distinct
+/// signature, and no Application Error 1000 from another process of the same executable.
+#[cfg(any(windows, test))]
+fn parse_1001(text: &str, pid: u32, exe: &str) -> Option<Fault> {
+    let wanted = |app: &str| {
+        let app = app.trim();
+        java_exe(app) || (!exe.is_empty() && app.eq_ignore_ascii_case(file_name(exe)))
+    };
+    let mut found: Vec<Fault> = Vec::new();
+    for event in text.split("Event[") {
+        let field = |name: &str| -> Option<&str> {
+            event
+                .lines()
+                .find_map(|line| line.trim().strip_prefix(name))
+                .map(str::trim)
+        };
+        if let Some(app) = field("Faulting application name:") {
+            // Another instance of the same program crashed in the window.
+            let other = field("Faulting process id:").and_then(process_id) != Some(pid);
+            if other && wanted(app.split(',').next().unwrap_or("")) {
+                return None;
+            }
+            continue;
+        }
+        if field("Event Name:").is_none_or(|n| !n.eq_ignore_ascii_case("APPCRASH")) {
+            continue;
+        }
+        let (Some(app), Some(module)) = (field("P1:"), field("P4:")) else {
+            continue;
+        };
+        if !wanted(app) {
+            continue;
+        }
+        let module = file_name(module);
+        if module.is_empty() || module.contains(';') || module.chars().any(char::is_control) {
+            continue;
+        }
+        let hex = |name: &str| {
+            field(name)
+                .map(|v| v.trim_start_matches("0x").trim_start_matches("0X"))
+                .filter(|v| !v.is_empty() && u64::from_str_radix(v, 16).is_ok())
+                .map_or_else(|| "unknown".to_owned(), |v| format!("0x{v}"))
+        };
+        let version = field("P5:")
+            .filter(|v| !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.'))
+            .unwrap_or("unknown");
+        let fault = Fault {
+            module: module.into(),
+            version: version.into(),
+            exception: hex("P7:"),
+            offset: hex("P8:"),
+        };
+        if !found.contains(&fault) {
+            found.push(fault);
+        }
+    }
+    // Two different signatures could belong to different processes.
+    if found.len() == 1 { found.pop() } else { None }
+}
+
+/// Moments after process exit, relative to the start of collection, at which the Application
+/// log is queried. Windows often writes events a second or two after the process is gone.
+#[cfg(any(windows, test))]
+const ATTEMPTS_MS: [u64; 6] = [0, 500, 1500, 3000, 6000, 8000];
+#[cfg(any(windows, test))]
+const BUDGET: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// How long to wait before an attempt. A late attempt (after a slow query) is skipped, except
+/// the first one, so retries stay spaced without accumulating sleeps.
+#[cfg(any(windows, test))]
+fn attempt_wait(
+    offset_ms: u64,
+    elapsed: std::time::Duration,
+    budget: std::time::Duration,
+) -> Option<std::time::Duration> {
+    let at = std::time::Duration::from_millis(offset_ms);
+    if (offset_ms > 0 && at < elapsed) || at >= budget || elapsed >= budget {
+        return None;
+    }
+    Some(at.saturating_sub(elapsed))
+}
+
+#[cfg(any(windows, test))]
+const UNKNOWN: &str = "[Arctic diagnostics] native fault: no matching Application Error 1000, Windows Error Reporting 1001 or WER report captured (checked Application events 1000 and 1001 and the WER ReportArchive and ReportQueue folders); cause unknown";
+
 // Only attribute a DLL to a mod when exactly one enabled jar actually bundles it.
 #[cfg(any(windows, test))]
 fn bundled_owner(mods: &std::path::Path, module: &str) -> Option<String> {
@@ -153,7 +249,7 @@ fn query_event(
     begin: SystemTime,
     end: SystemTime,
     deadline: Instant,
-) -> Option<Fault> {
+) -> Option<(Fault, &'static str)> {
     use std::os::windows::process::CommandExt;
     use std::process::{Command, Stdio};
     let begin: chrono::DateTime<chrono::Utc> = begin.into();
@@ -161,7 +257,7 @@ fn query_event(
     // Older Windows event schemas have unnamed EventData fields. Match PID and
     // executable in the rendered parser rather than relying on that schema.
     let filter = format!(
-        "/q:*[System[Provider[@Name='Application Error'] and EventID=1000 and TimeCreated[@SystemTime>='{}' and @SystemTime<='{}']]]",
+        "/q:*[System[((Provider[@Name='Application Error'] and EventID=1000) or (Provider[@Name='Windows Error Reporting'] and EventID=1001)) and TimeCreated[@SystemTime>='{}' and @SystemTime<='{}']]]",
         begin.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         end.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
     );
@@ -170,7 +266,7 @@ fn query_event(
             "qe",
             "Application",
             &filter,
-            "/c:5",
+            "/c:30",
             "/rd:true",
             "/f:text",
             "/l:en-US",
@@ -187,7 +283,7 @@ fn query_event(
     let reader = std::thread::spawn(move || {
         use std::io::Read;
         let mut bytes = Vec::new();
-        let _ = stdout.take(64 * 1024).read_to_end(&mut bytes);
+        let _ = stdout.take(256 * 1024).read_to_end(&mut bytes);
         bytes
     });
     loop {
@@ -209,7 +305,7 @@ fn query_event(
         return None;
     }
     let bytes = reader.join().ok()?;
-    parse(&String::from_utf8_lossy(&bytes), pid, exe)
+    parse_events(&String::from_utf8_lossy(&bytes), pid, exe)
 }
 
 #[cfg(windows)]
@@ -221,32 +317,42 @@ pub(crate) fn collect(
     mods: &std::path::Path,
 ) -> String {
     let now = Instant::now();
-    let budget = Duration::from_secs(10);
-    let deadline = now + budget;
+    let deadline = now + BUDGET;
     let begin = start.max(exit - Duration::from_secs(15));
     let exe_name = exe.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    // Absolute offsets keep retries spaced without accumulating sleeps after a slow query.
     let mut fault = None;
-    for ms in [0, 500, 1500, 3000, 6000, 8000] {
-        let at = now + Duration::from_millis(ms);
-        if ms > 0 && at < Instant::now() {
+    for ms in ATTEMPTS_MS {
+        let Some(wait) = attempt_wait(ms, now.elapsed(), BUDGET) else {
             continue;
-        }
-        std::thread::sleep(at.saturating_duration_since(Instant::now()));
-        if Instant::now() >= deadline {
-            break;
-        }
+        };
+        std::thread::sleep(wait);
         let attempt = deadline.min(Instant::now() + Duration::from_secs(3));
         if let Some(found) = query_event(pid, exe_name, begin, SystemTime::now(), attempt) {
-            fault = Some((found, ""));
+            fault = Some(found);
+            break;
+        }
+        // The report folder can appear a moment after the event log entry, so look every round
+        // from the second on rather than once at the very end.
+        if ms >= 1500
+            && let Some(found) = exe
+                .to_str()
+                .and_then(|e| wer::collect(e, pid, start, exit, deadline))
+        {
+            fault = Some((found, "; source=WER"));
             break;
         }
     }
-    let fault = fault.or_else(|| {
-        wer::collect(exe.to_str()?, pid, start, exit).map(|found| (found, "; source=WER"))
-    });
+    // WER is only tried on the later rounds above, so make sure it was looked at at least once.
+    if fault.is_none()
+        && Instant::now() < deadline
+        && let Some(found) = exe
+            .to_str()
+            .and_then(|e| wer::collect(e, pid, start, exit, deadline))
+    {
+        fault = Some((found, "; source=WER"));
+    }
     let Some((fault, source)) = fault else {
-        return "[Arctic diagnostics] native fault: no matching Application Error 1000 or WER report captured; cause unknown".into();
+        return UNKNOWN.into();
     };
     let owner = bundled_owner(mods, &fault.module)
         .map(|name| format!("; bundled mod={name}"))
@@ -353,6 +459,109 @@ mod tests {
         assert!(parse(&AMD.replace("Exception code:", "Code:"), 0x1c8c, "").is_none());
         let semi = AMD.replace("atio6axx.dll,", "a;b.dll,");
         assert!(parse(&semi, 0x1c8c, "").is_none());
+    }
+
+    const E1001: &str = "Event[1]:\n  Log Name: Application\n  Source: Windows Error Reporting\n  Event ID: 1001\n  Description:\nFault bucket 1234567, type 5\nEvent Name: APPCRASH\nResponse: Not available\nCab Id: 0\n\nProblem signature:\nP1: Arctic Client.exe\nP2: 21.0.8.0\nP3: 6a1\nP4: C:\\Windows\\System32\\ntdll.dll\nP5: 10.0.19041.1\nP6: 0abc\nP7: c0000409\nP8: 000000000009f1e2\nP9: 0000000000000007\nP10: \n\nAttached files:\nC:\\Users\\Alice\\x.txt\n";
+
+    #[test]
+    fn event_1001_is_used_only_without_a_pid_match() {
+        let (f, source) = parse_events(E1001, 0x1c8c, "Arctic Client.exe").unwrap();
+        assert_eq!(source, "; source=Event1001");
+        assert_eq!(f.module, "ntdll.dll");
+        assert_eq!(f.version, "10.0.19041.1");
+        assert_eq!(f.exception, "0xc0000409");
+        assert_eq!(f.offset, "0x000000000009f1e2");
+        // A 1000 with the right PID wins over 1001.
+        let both = format!("{E1001}{AMD}");
+        let (f, source) = parse_events(&both, 0x1c8c, "").unwrap();
+        assert_eq!((f.module.as_str(), source), ("atio6axx.dll", ""));
+    }
+
+    #[test]
+    fn event_1001_rejects_ambiguity_and_other_programs() {
+        // Another process of the same executable crashed in the window.
+        let both = format!("{E1001}{AMD}");
+        assert!(parse_events(&both, 0x1c8d, "Arctic Client.exe").is_none());
+        // Different executable, different event name, or two distinct signatures.
+        assert!(
+            parse_1001(
+                &E1001.replace("P1: Arctic Client.exe", "P1: notepad.exe"),
+                1,
+                ""
+            )
+            .is_none()
+        );
+        assert!(parse_1001(&E1001.replace("APPCRASH", "AppHangB1"), 1, "").is_none());
+        let two = format!("{E1001}{}", E1001.replace("ntdll.dll", "other.dll"));
+        assert!(parse_1001(&two, 1, "").is_none());
+        // The same signature logged twice is not ambiguous.
+        assert!(parse_1001(&format!("{E1001}{E1001}"), 1, "").is_some());
+        // A 1000 from an unrelated program does not block it.
+        let unrelated = AMD.replace("Arctic Client.exe, version", "notepad.exe, version");
+        assert!(parse_1001(&format!("{unrelated}{E1001}"), 1, "").is_some());
+        assert!(parse_1001("unavailable", 1, "").is_none());
+    }
+
+    #[test]
+    fn event_1001_strips_paths_and_bad_fields() {
+        assert!(parse_1001(&E1001.replace("ntdll.dll", "a;b.dll"), 1, "").is_none());
+        assert!(
+            parse_1001(
+                &E1001.replace("P4: C:\\Windows\\System32\\ntdll.dll", "P4: "),
+                1,
+                ""
+            )
+            .is_none()
+        );
+        let odd = E1001
+            .replace("P7: c0000409", "P7: zz")
+            .replace("P5: 10.0.19041.1", "P5: x\\y");
+        let f = parse_1001(&odd, 1, "").unwrap();
+        assert_eq!(
+            (f.exception.as_str(), f.version.as_str()),
+            ("unknown", "unknown")
+        );
+        // P1 must not match P10.
+        assert!(
+            parse_1001(
+                &E1001.replace("P1: Arctic Client.exe", "P10: Arctic Client.exe"),
+                1,
+                ""
+            )
+            .is_none()
+        );
+    }
+
+    #[test]
+    fn retry_schedule_stays_inside_the_budget() {
+        use std::time::Duration as D;
+        assert!(ATTEMPTS_MS.windows(2).all(|w| w[0] < w[1]));
+        assert!(ATTEMPTS_MS.iter().all(|&m| D::from_millis(m) < BUDGET));
+        assert_eq!(attempt_wait(0, D::ZERO, BUDGET), Some(D::ZERO));
+        assert_eq!(attempt_wait(0, D::from_secs(2), BUDGET), Some(D::ZERO));
+        assert_eq!(
+            attempt_wait(1500, D::from_millis(500), BUDGET),
+            Some(D::from_secs(1))
+        );
+        // A slow query that overran an attempt skips it instead of stacking sleeps.
+        assert_eq!(attempt_wait(1500, D::from_secs(2), BUDGET), None);
+        assert_eq!(attempt_wait(8000, D::from_secs(10), BUDGET), None);
+        assert_eq!(attempt_wait(12_000, D::ZERO, BUDGET), None);
+    }
+
+    #[test]
+    fn unknown_line_lists_what_was_checked() {
+        assert!(
+            UNKNOWN.starts_with(
+                "[Arctic diagnostics] native fault: no matching Application Error 1000"
+            )
+        );
+        assert!(
+            UNKNOWN.contains("1001")
+                && UNKNOWN.contains("ReportArchive")
+                && UNKNOWN.ends_with("cause unknown")
+        );
+        assert!(!UNKNOWN.contains("module="));
     }
 
     #[test]
