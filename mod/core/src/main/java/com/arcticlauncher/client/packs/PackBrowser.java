@@ -134,13 +134,22 @@ public final class PackBrowser {
 
 	/** A picture from a project's gallery. */
 	public static final class Shot {
+		/** What to load: the original picture when Modrinth gives one, else the thumbnail. */
 		public final String url;
+		/** The (smaller) thumbnail, tried when the original can't be loaded; may equal {@link #url}. */
+		public final String thumb;
 		public final String title;
 
-		Shot(String url, String title) {
+		Shot(String url, String thumb, String title) {
 			this.url = url;
+			this.thumb = thumb;
 			this.title = title;
 		}
+	}
+
+	/** The original picture's address when it is an allowed one, else the thumbnail's. */
+	static String pick(String raw, String thumb) {
+		return ModrinthUrls.allowed(raw) ? raw : thumb;
 	}
 
 	/** A project's own page: text, pictures and versions. */
@@ -162,9 +171,10 @@ public final class PackBrowser {
 			List<Shot> shots = new ArrayList<Shot>();
 			if (project.has("gallery") && project.get("gallery").isJsonArray()) {
 				for (JsonElement e : project.getAsJsonArray("gallery")) {
-					String url = str(e.getAsJsonObject(), "url");
+					JsonObject shot = e.getAsJsonObject();
+					String url = str(shot, "url");
 					if (ModrinthUrls.allowed(url) && shots.size() < MAX_SHOTS) {
-						shots.add(new Shot(url, str(e.getAsJsonObject(), "title")));
+						shots.add(new Shot(pick(str(shot, "raw_url"), url), url, str(shot, "title")));
 					}
 				}
 			}

@@ -2089,6 +2089,25 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public void registerPicture(String hash, byte[] png, boolean smooth) {
+		LegacyTextures.Pixels pixels = LegacyTextures.pixels(LegacyTextures.decode(png));
+		if (pixels == null) {
+			return;
+		}
+		com.arcticlauncher.client.gfx.RenderWork.post(() -> {
+			if (LegacyTextures.register(LegacyTextures.look(hash), pixels)) {
+				// Set either way: the slot's id is reused by every picture.
+				if (smooth) {
+					LegacyTextures.linear(LegacyTextures.look(hash));
+				} else {
+					LegacyTextures.nearest(LegacyTextures.look(hash));
+				}
+				ArcticClient.looks().textureReady(hash, 1);
+			}
+		});
+	}
+
+	@Override
 	public void registerTexture(String hash, byte[] png, boolean cape) {
 		// Decoded and read out here (a download thread); the render thread only uploads.
 		LegacyTextures.Pixels pixels = LegacyTextures.pixels(LegacyTextures.decode(png));
