@@ -1185,14 +1185,16 @@ pub fn silent_exit(text: &str, code: i32) -> Option<Diagnosis> {
 }
 
 /// A game that stopped within seconds without a word, on a PC where launch paths hold characters the
-/// ANSI code page lacks: Java reads its command line in that code page, so its paths were garbled.
-/// Needs the launcher's own line about it ([`crate::launch::ansi_paths::LOG_PREFIX`]); it has counts and the
-/// code page, no path, so it survives redaction.
+/// ANSI code page lacks: Java reads its command line in that code page, so its paths may have been garbled.
+/// Needs the launcher's own line about it ([`crate::launch::ansi_paths::LOG_PREFIX`]) and the exit line that
+/// says the game ended within [`NON_ANSI_EARLY_EXIT_MS`]; the first line has counts and the code page, no
+/// path, so it survives redaction. It is a likely cause, not a proven one: antivirus or a bad Java option
+/// look the same from outside, so the text says so.
 fn non_ansi_launch_diagnosis(text: &str, code: i32) -> Option<Diagnosis> {
     let line = text
         .lines()
         .find(|l| l.starts_with(crate::launch::ansi_paths::LOG_PREFIX))?;
-    // "process ended after 2431 ms": a game that ran for long did start, so this is not the cause.
+    // "process ended after 2431 ms": without it, or for a game that ran longer, this is not the evidence.
     let ran_ms = text.lines().find_map(|l| {
         l.split_once("process ended after ")?
             .1
@@ -1200,8 +1202,8 @@ fn non_ansi_launch_diagnosis(text: &str, code: i32) -> Option<Diagnosis> {
             .next()?
             .parse::<u64>()
             .ok()
-    });
-    if ran_ms.is_some_and(|ms| ms > 30_000) {
+    })?;
+    if ran_ms > NON_ANSI_EARLY_EXIT_MS {
         return None;
     }
     let page = line
@@ -1209,13 +1211,16 @@ fn non_ansi_launch_diagnosis(text: &str, code: i32) -> Option<Diagnosis> {
         .and_then(|(_, rest)| rest.split(';').next())
         .unwrap_or("?");
     Some(Diagnosis::new(
-        "Java can't read the Windows user folder name".to_owned(),
+        "Java may not be able to read the Windows user folder name".to_owned(),
         format!(
-            "Java ended right after it started (exit code {code}) without a message. Some folder names on this PC (usually an emoji or another special character in the Windows user folder name) can't be written in Windows' ANSI code page {page}, which Java reads its file paths in, so Java could not find its own files. Arctic already used short folder names where Windows has them, but Java still stopped. Try: move the data folder to a plain path like C:\\ArcticData (Settings > Storage), or switch on \"Beta: Use Unicode UTF-8 for worldwide language support\" in Windows' Administrative language settings and restart the PC."
+            "Java ended within seconds of starting (exit code {code}) without a message, and some folder names on this PC (often an emoji or another special character in the Windows user folder name) can't be written in Windows' ANSI code page {page}, which Java reads its file paths in. Arctic already used short folder names or relative paths where it could, so this may not be the cause: antivirus or a security tool blocking Java, a damaged Java runtime or too high a memory setting end the same way. Try: move the data folder to a plain path like C:\\ArcticData (Settings > Storage), switch on \"Beta: Use Unicode UTF-8 for worldwide language support\" in Windows' Administrative language settings and restart the PC, and add the Arctic folder to your antivirus' exceptions."
         ),
         Vec::new(),
     ))
 }
+
+/// How soon after its start a silent exit still counts toward the non-ANSI-path diagnosis.
+const NON_ANSI_EARLY_EXIT_MS: u64 = 10_000;
 
 const TRACE_INSTALLED: &str = "[Arctic diagnostics] exit trace installed";
 const HOOK_RAN: &str = "[Arctic diagnostics] shutdown hook ran";
@@ -5935,10 +5940,12 @@ fn head_of_lines(text: &str, max: usize) -> &str {
     head
 }
 
-/// The end of `text` (at most `max` bytes), with names and tokens taken out. The names go first, over the
-/// whole text, so a cut can't leave half of one.
+/// The end of `text` (at most `max` bytes), with names and tokens taken out. Only a window of whole lines
+/// at the end is scrubbed (the full child output can be large), cut at a line start so a home path is not
+/// sliced; then the result is trimmed to size.
 pub fn scrubbed_tail(text: &str, max: usize) -> String {
-    tail_of(&scrub(text, &Own::this_pc()), max).to_owned()
+    let window = tail_of_lines(text, max.saturating_mul(2).saturating_add(4096));
+    tail_of(&scrub(window, &Own::this_pc()), max).to_owned()
 }
 
 /// How much of the start of a log goes along with it (the version, loader and mod list).
@@ -11751,21 +11758,38 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
     }
 
     #[test]
-    fn a_silent_exit_with_non_ansi_launch_paths_names_the_user_folder() {
+    fn a_silent_exit_with_non_ansi_launch_paths_names_the_user_folder_as_a_likely_cause() {
         let log = "──── Launching Fabric 26.3 (26.3) as Steve ────\n\
                    [Arctic diagnostics] non-ANSI launch paths: ANSI code page 1252; 6 path(s) rewritten (6 to 8.3 short names, 0 relative to the game folder)\n\
                    [Arctic diagnostics] process ended after 2519 ms; exit code 2 (0x00000002; no known NTSTATUS name); pid=1 launch=x; shutdown hook: not installed; window not opened\n";
         let d = silent_exit(log, 2).unwrap();
-        assert_eq!(d.title, "Java can't read the Windows user folder name");
+        assert_eq!(
+            d.title,
+            "Java may not be able to read the Windows user folder name"
+        );
         assert!(d.detail.contains("exit code 2"), "{}", d.detail);
         assert!(d.detail.contains("code page 1252"), "{}", d.detail);
         assert!(d.detail.contains("C:\\ArcticData"), "{}", d.detail);
+        assert!(d.detail.contains("may not be the cause"), "{}", d.detail);
+        assert!(d.detail.contains("antivirus"), "{}", d.detail);
         // The evidence line has no name in it, so it is still there after redaction.
         let kept = scrub(log, &test_own());
         assert!(kept.contains("non-ANSI launch paths: ANSI code page 1252"));
         // A run that lasted is not this, and a plain silent exit keeps the generic text.
         let long = log.replace("2519 ms", "90000 ms");
         assert!(!silent_exit(&long, 2).unwrap().title.contains("user folder"));
+        // No "process ended after N ms" line: nothing says the game stopped early.
+        let unknown: String = log
+            .lines()
+            .filter(|l| !l.contains("process ended after"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        assert!(
+            !silent_exit(&unknown, 2)
+                .unwrap()
+                .title
+                .contains("user folder")
+        );
         let plain = "──── Launching Fabric 26.3 (26.3) as Steve ────\n";
         assert!(
             silent_exit(plain, 2)

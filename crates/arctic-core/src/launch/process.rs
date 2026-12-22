@@ -115,16 +115,17 @@ pub(super) fn spawn_with_session(
     log::info!("launching: {}", plan.redacted_command());
     let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
     let runtime_lock = lock_launch_runtime(plan)?;
+    // Before the log is rotated and before the argfile (it holds the access token) exists: a refusal must
+    // leave neither an empty log nor a token file behind.
+    let (mut exe, versions) = game_exe(plan)?;
+    let exe_rewrites = ansi_exe(&exe)?.1;
     if let Some(parent) = plan.log_file.parent() {
         std::fs::create_dir_all(parent).at(parent)?;
     }
     rotate_game_log(&plan.log_file);
     let log = Arc::new(Mutex::new(File::create(&plan.log_file).at(&plan.log_file)?));
     let launch_id = super::instance_probe::new_launch_id();
-    // Before the argfile (it holds the access token) exists: a refusal must leave none behind.
-    let (mut exe, versions) = game_exe(plan)?;
-    let exe_rewrites = ansi_exe(&exe)?.1;
-    let (args, argfile, mut ansi) = command_line(plan, &launch_id, &ansi_paths::Native)?;
+    let (args, argfile, mut ansi) = command_line(plan, &cwd, &launch_id, &ansi_paths::Native)?;
     ansi.merge(&exe_rewrites);
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
@@ -567,13 +568,14 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     log::info!("launching (detached): {}", plan.redacted_command());
     let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
     let runtime_lock = lock_launch_runtime(plan)?;
+    // A refusal for the Java path comes before the log is rotated and created.
+    let (exe, versions) = game_exe(plan)?;
+    let exe_rewrites = ansi_exe(&exe)?.1;
     if let Some(parent) = plan.log_file.parent() {
         std::fs::create_dir_all(parent).at(parent)?;
     }
     rotate_game_log(&plan.log_file);
     let mut log = File::create(&plan.log_file).at(&plan.log_file)?;
-    let (exe, versions) = game_exe(plan)?;
-    let exe_rewrites = ansi_exe(&exe)?.1;
     if plan.managed_runtime.is_some() {
         let id = uuid::Uuid::new_v4();
         let at = std::time::UNIX_EPOCH
@@ -590,7 +592,7 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     }
     let log_err = log.try_clone().at(&plan.log_file)?;
     let launch_id = super::instance_probe::new_launch_id();
-    let (args, argfile, mut ansi) = command_line(plan, &launch_id, &ansi_paths::Native)?;
+    let (args, argfile, mut ansi) = command_line(plan, &cwd, &launch_id, &ansi_paths::Native)?;
     ansi.merge(&exe_rewrites);
     if !ansi.is_empty() {
         writeln!(log, "{}", ansi.log_line()).at(&plan.log_file)?;
@@ -765,13 +767,15 @@ fn ansi_exe_or_same(exe: &Path) -> PathBuf {
 
 #[cfg(test)]
 fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Option<PathBuf>)> {
-    command_line(plan, launch_id, &ansi_paths::Native).map(|(args, file, _)| (args, file))
+    command_line(plan, &plan.game_dir, launch_id, &ansi_paths::Native)
+        .map(|(args, file, _)| (args, file))
 }
 
 /// [`command_args`] with the paths Java can't read (see [`ansi_paths`]) made readable, and a log line
 /// saying so when any were.
 fn command_line(
     plan: &LaunchPlan,
+    cwd: &Path,
     launch_id: &str,
     env: &dyn ansi_paths::AnsiPaths,
 ) -> Result<(Vec<String>, Option<PathBuf>, ansi_paths::Rewrites)> {
@@ -791,7 +795,10 @@ fn command_line(
         ));
     }
     args.extend_from_slice(&plan.args);
-    let base = dir.to_string_lossy();
+    // Relative paths are resolved by Java against the directory it is started in: the very `cwd` passed to
+    // `current_dir` (not the game folder, which differs when the game starts in the home folder).
+    let base_dir = std::path::absolute(cwd).at(cwd)?;
+    let base = base_dir.to_string_lossy();
     // Before the argfile (it holds the access token) is written: a refusal leaves none behind.
     let (direct, mut rewrites) = ansi_paths::rewrite_args(&args, &base, env, false)?;
     let length =
@@ -809,6 +816,7 @@ fn command_line(
     let file = plan.log_file.with_extension("args");
     // Java reads the file's bytes in the ANSI code page: its text must be ASCII (or the code page UTF-8).
     let (in_file, file_rewrites) = ansi_paths::rewrite_args(&args, &base, env, true)?;
+    // Only this pass is applied (the direct one is dropped), so its counts replace the earlier ones.
     rewrites = file_rewrites;
     let token = format!("@{}", file.display());
     let (token, token_rewrites) =
@@ -1497,7 +1505,7 @@ mod tests {
                 "secret-token".into(),
             ],
         );
-        let err = command_line(&plan, "test-launch", &AsciiOnly).unwrap_err();
+        let err = command_line(&plan, temp.path(), "test-launch", &AsciiOnly).unwrap_err();
         let text = err.to_string();
         assert!(text.contains("C:\\ArcticData"), "{text}");
         assert!(text.contains("Settings > Storage"), "{text}");
@@ -1512,7 +1520,8 @@ mod tests {
             temp.path(),
             vec!["-cp".into(), "D:\\Games\\lib\\a.jar".into()],
         );
-        let (args, file, rewrites) = command_line(&plan, "test-launch", &AsciiOnly).unwrap();
+        let (args, file, rewrites) =
+            command_line(&plan, temp.path(), "test-launch", &AsciiOnly).unwrap();
         assert!(file.is_none());
         assert!(rewrites.is_empty());
         assert_eq!(args[args.len() - 1], "D:\\Games\\lib\\a.jar");
@@ -1525,6 +1534,20 @@ mod tests {
         let (out, rewrites) = ansi_paths::rewrite_args(&args, base, &AsciiOnly, false).unwrap();
         assert_eq!(out[0], "--assetsDir=assets");
         assert_eq!(rewrites.relative, 1);
+    }
+
+    /// Relative paths are measured from the directory Java is started in, not from the game folder.
+    #[cfg(windows)]
+    #[test]
+    fn relative_paths_start_from_the_directory_java_runs_in() {
+        let game = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let assets = format!("{}\\assets\u{1F339}", game.path().display());
+        let plan = plain_plan(game.path(), vec![format!("--assetsDir={assets}")]);
+        let (args, _, _) = command_line(&plan, home.path(), "test-launch", &AsciiOnly).unwrap();
+        let last = args.last().unwrap();
+        assert!(last.starts_with("--assetsDir=..\\"), "{last}");
+        assert!(!last.contains('\u{1F339}'), "{last}");
     }
 
     #[test]

@@ -54,6 +54,9 @@ impl AnsiPaths for Native {
     }
 
     fn is_unicode(&self) -> bool {
+        // Only these two hold all of Unicode. For every other code page `WC_NO_BEST_FIT_CHARS` is valid
+        // and `representable` asks Windows; where a code page rejects the flag the call fails (0 written)
+        // and the text counts as lost, which errs on the safe side (a rewrite or a refusal).
         matches!(self.code_page(), 65001 | 54936)
     }
 
@@ -142,9 +145,9 @@ impl Rewrites {
 /// The error for a path nothing can make readable. No path in it.
 pub(crate) fn refusal(code_page: u32) -> Error {
     Error::Other(format!(
-        "Java can't read this PC's file paths: your Windows user folder name contains characters \
-         that Windows' ANSI code page {code_page} can't hold, and Windows has no short name for it. Move the \
-         data folder to a plain path like C:\\ArcticData (Settings > Storage), then press Play again."
+        "Java can't read one of this PC's file paths: a folder name in it (usually the Windows user \
+         folder) contains characters that Windows' ANSI code page {code_page} can't hold, and Windows has no \
+         short name for it. Move the data folder to a plain path like C:\\ArcticData (Settings > Storage), then press Play again."
     ))
 }
 
@@ -162,25 +165,49 @@ fn fits(env: &dyn AnsiPaths, text: &str, in_argfile: bool) -> bool {
     }
 }
 
+/// Whether `text` reads as a file path: a drive or UNC prefix, or a piece that ends in `.jar` or `.dll`.
+fn looks_like_path(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let prefixed = (0..bytes.len())
+        .any(|i| (i == 0 || !bytes[i - 1].is_ascii_alphanumeric()) && starts_path(bytes, i));
+    prefixed
+        || text.split([';', ',']).any(|piece| {
+            let piece = piece.trim_end_matches(['"', '\'']).to_ascii_lowercase();
+            piece.ends_with(".jar") || piece.ends_with(".dll")
+        })
+}
+
+/// Whether a path (drive `C:\` or UNC `\\`) starts at byte `i`.
+fn starts_path(bytes: &[u8], i: usize) -> bool {
+    let drive = bytes[i].is_ascii_alphabetic()
+        && bytes.get(i + 1) == Some(&b':')
+        && bytes.get(i + 2).is_some_and(|c| matches!(c, b'\\' | b'/'));
+    drive || (bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'\\'))
+}
+
 /// Byte ranges of the absolute Windows paths in one argument: `C:\...`, `\\server\...`, found at the start
-/// or after `=`, `:`, `;`, `@` or a quote, and running to the next `;` (a classpath separator). A
-/// `-javaagent:` value stops after `.jar`, where the agent's options start.
+/// or after `=`, `:`, `;`, `,`, `@`, a quote or `file:///`, and running to the next `;` (a classpath
+/// separator) or to a `,` that starts another path (a list of paths). A `-javaagent:` value stops after
+/// `.jar`, where the agent's options start.
 fn path_spans(arg: &str) -> Vec<(usize, usize)> {
     let bytes = arg.as_bytes();
     let agent = arg.starts_with("-javaagent:");
     let mut spans = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
-        let after_boundary = i == 0 || matches!(bytes[i - 1], b'=' | b':' | b';' | b'@' | b'"');
-        let drive = bytes[i].is_ascii_alphabetic()
-            && bytes.get(i + 1) == Some(&b':')
-            && bytes.get(i + 2).is_some_and(|c| matches!(c, b'\\' | b'/'));
-        let unc = bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'\\');
-        if !(after_boundary && (drive || unc)) {
+        let after_boundary = i == 0
+            || matches!(bytes[i - 1], b'=' | b':' | b';' | b',' | b'@' | b'"')
+            || bytes[..i].ends_with(b"file:///");
+        if !(after_boundary && starts_path(bytes, i)) {
             i += 1;
             continue;
         }
-        let mut end = arg[i..].find(';').map_or(arg.len(), |n| i + n);
+        let mut end = (i..bytes.len())
+            .find(|&j| {
+                bytes[j] == b';'
+                    || (bytes[j] == b',' && j + 1 < bytes.len() && starts_path(bytes, j + 1))
+            })
+            .unwrap_or(arg.len());
         if agent && let Some(n) = arg[i..end].to_ascii_lowercase().find(".jar=") {
             end = i + n + ".jar".len();
         }
@@ -235,7 +262,11 @@ fn relative(path: &str, base: &str) -> Option<String> {
     let common = path
         .iter()
         .zip(&base)
-        .take_while(|(a, b)| a.to_lowercase() == b.to_lowercase())
+        // NTFS folds case with its own table: count a part as shared only when both foldings agree, so a
+        // doubtful letter yields a longer (still correct) path, never a wrong one.
+        .take_while(|(a, b)| {
+            a.to_lowercase() == b.to_lowercase() && a.to_uppercase() == b.to_uppercase()
+        })
         .count();
     let mut out: Vec<&str> = vec![".."; base.len() - common];
     out.extend(path[common..].iter().map(String::as_str));
@@ -255,13 +286,15 @@ fn fix_path(
     base: &str,
     env: &dyn AnsiPaths,
     in_argfile: bool,
+    allow_relative: bool,
 ) -> std::result::Result<Fix, ()> {
     if let Some(short) = shorten(path, env)
         && fits(env, &short, in_argfile)
     {
         return Ok(Fix::Short(short));
     }
-    if let Some(relative) = relative(path, base)
+    if allow_relative
+        && let Some(relative) = relative(path, base)
         && fits(env, &relative, in_argfile)
     {
         return Ok(Fix::Relative(relative));
@@ -294,7 +327,9 @@ pub(crate) fn rewrite_args(
             if fits(env, path, in_argfile) {
                 continue;
             }
-            match fix_path(path, base, env, in_argfile) {
+            // A `file:///` URI can't hold a relative path.
+            let uri = arg[..start].ends_with("file:///");
+            match fix_path(path, base, env, in_argfile, !uri) {
                 Ok(Fix::Short(p)) => {
                     done.shortened += 1;
                     text.replace_range(start..end, &p);
@@ -307,8 +342,8 @@ pub(crate) fn rewrite_args(
             }
         }
         // Text the spans missed (a relative path, a path in the middle of a value) is still lost in Java if
-        // it holds a separator: refuse. Without one it is a name or title, where a `?` does no harm.
-        if !fits(env, &text, in_argfile) && text.contains(is_separator) {
+        // it looks like a path: refuse. A name, title or JSON with a slash in it is not one; a `?` does no harm.
+        if !fits(env, &text, in_argfile) && looks_like_path(&text) {
             return Err(refusal(total.code_page));
         }
         total.merge(&done);
@@ -525,6 +560,64 @@ mod tests {
         assert!(rewrite_args(&missed, BASE, &env, false).is_err());
         let name = strings(&["--username", "Wörld🌹"]);
         assert_eq!(rewrite_args(&name, BASE, &env, false).unwrap().0, name);
+    }
+
+    #[test]
+    fn a_non_path_with_a_slash_and_an_accent_is_not_refused_in_an_argfile() {
+        let env = Fake::latin(&[]);
+        let args = strings(&[
+            "-Dsome.value=Wörld/Städte",
+            "{\"name\":\"Zoë\",\"url\":\"a/b\"}",
+        ]);
+        for in_file in [false, true] {
+            let (out, rewrites) = rewrite_args(&args, BASE, &env, in_file).unwrap();
+            assert_eq!(out, args);
+            assert!(rewrites.is_empty());
+        }
+        // Still refused: a drive path, a UNC path and a jar the scan did not find at a boundary.
+        for bad in ["x C:\\Wörld🌹\\a", "x \\\\srv🌹\\a", "-Dx=Wörld🌹/a.jar"] {
+            assert!(
+                rewrite_args(&strings(&[bad]), BASE, &env, true).is_err(),
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_comma_list_and_a_file_uri_are_handled_per_path() {
+        let env = Fake::latin(&[(HOME, HOME_SHORT)]);
+        let list = "-Dx=C:\\Users\\TestUser🌹\\a,C:\\Users\\TestUser🌹\\b";
+        let spans = path_spans(list);
+        assert_eq!(spans.len(), 2, "{spans:?}");
+        let (out, rewrites) = rewrite_args(&strings(&[list]), BASE, &env, false).unwrap();
+        assert_eq!(out[0], "-Dx=C:\\Users\\TESTUS~1\\a,C:\\Users\\TESTUS~1\\b");
+        assert_eq!(rewrites.shortened, 2);
+        let uri = "-Dlog4j.configurationFile=file:///C:/Users/TestUser🌹/log.xml";
+        let (out, _) = rewrite_args(&strings(&[uri]), BASE, &env, false).unwrap();
+        assert_eq!(
+            out[0],
+            "-Dlog4j.configurationFile=file:///C:\\Users\\TESTUS~1\\log.xml"
+        );
+        // No short name: a URI is never made relative, the launch is refused.
+        let bare = Fake::latin(&[]);
+        assert!(rewrite_args(&strings(&[uri]), BASE, &bare, false).is_err());
+    }
+
+    #[test]
+    fn the_launchers_own_path_arguments_are_rewritten() {
+        let env = Fake::latin(&[(HOME, HOME_SHORT)]);
+        let h = "C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic";
+        let args = strings(&[
+            &format!("-Dlog4j.configurationFile={h}\\log4j2.xml"),
+            "-DFabricMcEmu= net.minecraft.client.main.Main "
+                .to_owned()
+                .as_str(),
+            &format!("-Dfabric.gameJarPath={h}\\versions\\1.21\\1.21.jar"),
+            &format!("-Djava.library.path={h}\\natives"),
+            &format!("-Darctic.diagnostics.hangFile={h}\\instances\\one\\arctic-hang.txt"),
+        ]);
+        let (out, _) = rewrite_args(&args, BASE, &env, true).unwrap();
+        assert!(out.iter().all(|a| a.is_ascii()), "{out:?}");
     }
 
     #[test]
