@@ -546,8 +546,20 @@ fn mixin_config_stem(config: &str) -> &str {
         .unwrap_or(config)
 }
 
+/// Words that name a part of a mod or a loader rather than a mod: never enough to attribute a
+/// mixin config through one segment of its stem.
+const GENERIC_SEGMENTS: &[&str] = &[
+    "api", "core", "mod", "mods", "lib", "libs", "render", "client", "server", "common", "main",
+    "fabric", "forge", "neoforge", "quilt", "mixin", "mixins", "compat", "base", "util", "utils",
+    "game", "data", "gui", "config", "test", "debug", "impl", "internal", "platform", "loader",
+    "plugin", "addon", "extra", "extras", "world", "entity", "item", "block", "network", "video",
+    "audio", "sound", "input", "event", "events", "hooks", "patch", "patches", "fixes", "fix",
+];
+
 /// Which installed mod owns mixin config `config`: the log's own answer, else the jar that lists
-/// the config, else the mod whose id starts the config's stem ("noisiumed-common").
+/// the config, else the mod whose id starts the config's stem ("noisiumed-common"), else (a mod
+/// that registers configs at runtime, "render.replaymod") the mod whose id is a whole segment of
+/// the stem.
 fn owner_of<'a>(
     config: Option<&str>,
     said: Option<&str>,
@@ -570,6 +582,58 @@ fn owner_of<'a>(
                 })
                 .max_by_key(|m| m.id.len())
         })
+        .or_else(|| {
+            let stem = mixin_config_stem(config).to_lowercase();
+            let segments: Vec<&str> = stem.split(['.', '-', '_']).collect();
+            mods.iter()
+                .filter(|m| {
+                    let id = m.id.to_lowercase();
+                    id.len() >= 4
+                        && !GENERIC_SEGMENTS.contains(&id.as_str())
+                        && segments.contains(&id.as_str())
+                })
+                .max_by_key(|m| m.id.len())
+        })
+}
+
+/// The Minecraft version a mod version names: an explicit `mc` marker ("1.8.3+mc1.21.4",
+/// "_MC1.20.1") or a Minecraft version leading the string ("26.2-2.6.27", "1.21.4-fabric-1.0").
+/// Plain semver ("2.6.27") is not one.
+fn minecraft_version_of(version: &str) -> Option<String> {
+    static MARKED: OnceLock<Regex> = OnceLock::new();
+    static LEADING: OnceLock<Regex> = OnceLock::new();
+    let marked = MARKED.get_or_init(|| {
+        Regex::new(r"(?i)(?:^|[^a-z0-9])mc[-_]?((?:1\.(?:[7-9]|1\d|2[01])|2\d\.\d+)(?:\.\d+)?)(?:[^0-9.]|\.?$)").unwrap()
+    });
+    let leading = LEADING.get_or_init(|| {
+        Regex::new(r"^v?((?:1\.(?:[7-9]|1\d|2[01])|2\d\.\d+)(?:\.\d+)?)(?:[-+_]|$)").unwrap()
+    });
+    marked
+        .captures(version)
+        .or_else(|| leading.captures(version))
+        .map(|c| c[1].to_owned())
+}
+
+/// The Minecraft version of the launch the log ends with.
+fn running_minecraft_version(text: &str) -> Option<String> {
+    static GAME: OnceLock<Regex> = OnceLock::new();
+    let game = GAME.get_or_init(|| {
+        Regex::new(
+            r"(?:Loading Minecraft |minecraft: Minecraft |Minecraft Version: |Launching \S+ (?:\S+ )?\()((?:1|2\d)\.\d+(?:\.\d+)?)\b",
+        )
+        .unwrap()
+    });
+    game.captures_iter(current_launch(text))
+        .last()
+        .map(|c| c[1].to_owned())
+}
+
+/// Two Minecraft versions that clearly differ: 1.21 and 1.21.1 share their mods, 1.21.4 does not.
+fn minecraft_versions_differ(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Vec<u32> { v.split('.').filter_map(|p| p.parse().ok()).collect() };
+    let (a, b) = (parts(a), parts(b));
+    let at = |p: &[u32], i: usize| p.get(i).copied().unwrap_or(0);
+    at(&a, 0) != at(&b, 0) || at(&a, 1) != at(&b, 1) || at(&a, 2).abs_diff(at(&b, 2)) > 1
 }
 
 /// Which side of a conflict to switch off: the mod whose mixin failed, else the fork, the older of
@@ -1051,6 +1115,22 @@ pub(crate) fn diagnose_mixin(text: &str, mods: &[InstalledMod]) -> Option<Diagno
                 "{name}'s mixin doesn't fit this version of Minecraft or a mod it changes. Update or remove {bundler}, or install a newer {name} build for this Minecraft version to override the bundled copy."
             ),
             vec![id.to_owned(), bundler.to_owned()],
+        ));
+    }
+    if let Some(m) = owner
+        && failure.line.contains("@Mixin target")
+        && failure.line.contains("was not found")
+        && let Some(built_for) = minecraft_version_of(&m.version)
+        && let Some(game) = running_minecraft_version(text)
+        && minecraft_versions_differ(&built_for, &game)
+    {
+        return Some(Diagnosis::new(
+            format!("{name} is built for Minecraft {built_for}, not {game}"),
+            format!(
+                "{name} {} is made for Minecraft {built_for}, but this game is {game}, so the game code it changes isn't there. Install the {game} build of {name} (the instance's Mods page, Look for updates), or remove {name}.",
+                m.version
+            ),
+            vec![id.to_owned()],
         ));
     }
     Some(Diagnosis::new(
@@ -2448,5 +2528,89 @@ mod tests {
         assert!(in_range("=1.0", "1.0.0"));
         // Unreadable: matches nothing.
         assert!(!in_range("<banana", "1.0"));
+    }
+
+    fn replay_mod(version: &str) -> InstalledMod {
+        InstalledMod {
+            id: "replaymod".into(),
+            name: "Replay Mod".into(),
+            version: version.into(),
+            mixins: vec!["mixins.jgui.json".into()],
+            ..InstalledMod::default()
+        }
+    }
+
+    fn crash_1166(game: &str) -> String {
+        format!(
+            "[12:00:00] [main/INFO] (FabricLoader) Loading Minecraft {game} with Fabric Loader 0.18.4\n\
+             InvalidMixinException: @Mixin target com.mojang.blaze3d.opengl.GlCommandEncoder was not found mixins.render.replaymod.json:Mixin_FixCopyTextureToBuffer_DepthTexture from mod (unknown)\n"
+        )
+    }
+
+    #[test]
+    fn crash_1166_names_replay_mod_and_its_minecraft_version() {
+        let text = crash_1166("26.3");
+        let mods = [replay_mod("26.2-2.6.27")];
+        let d = refine(crate::crash::diagnose(&text), &text, &mods).unwrap();
+        assert_eq!(d.title, "Replay Mod is built for Minecraft 26.2, not 26.3");
+        assert!(d.detail.contains("26.3 build") && d.detail.contains("remove"));
+        assert_eq!(d.mods, ["replaymod"]);
+    }
+
+    #[test]
+    fn matching_minecraft_version_is_not_a_mismatch() {
+        let text = crash_1166("26.2");
+        let mods = [replay_mod("26.2-2.6.27")];
+        let d = refine(crate::crash::diagnose(&text), &text, &mods).unwrap();
+        assert_eq!(d.title, "Replay Mod failed to change the game");
+        let text = crash_1166("1.21.1");
+        let d = diagnose_mixin(&text, &[replay_mod("1.21-2.6.27")]).unwrap();
+        assert_eq!(d.title, "Replay Mod failed to change the game");
+    }
+
+    #[test]
+    fn plain_semver_is_not_a_minecraft_version() {
+        for v in ["2.6.27", "0.6.0", "3.0.6", "5.1-beta", "1.0.0-alpha"] {
+            assert_eq!(minecraft_version_of(v), None, "{v}");
+        }
+        assert_eq!(
+            minecraft_version_of("1.8.3+mc1.21.4").as_deref(),
+            Some("1.21.4")
+        );
+        assert_eq!(
+            minecraft_version_of("2.0_MC1.20.1").as_deref(),
+            Some("1.20.1")
+        );
+        assert_eq!(minecraft_version_of("1.0-mc26.2").as_deref(), Some("26.2"));
+        assert_eq!(
+            minecraft_version_of("1.21.4-fabric-1.0").as_deref(),
+            Some("1.21.4")
+        );
+        assert_eq!(minecraft_version_of("beta-26.2-1"), None);
+        let text = crash_1166("26.3");
+        let d = diagnose_mixin(&text, &[replay_mod("2.6.27")]).unwrap();
+        assert_eq!(d.title, "Replay Mod failed to change the game");
+    }
+
+    #[test]
+    fn stem_segment_owner_prefers_the_longest_id_and_skips_generic_ids() {
+        let m = |id: &str| InstalledMod {
+            id: id.into(),
+            name: id.into(),
+            ..InstalledMod::default()
+        };
+        let mods = [m("replay"), m("replaymod"), m("core")];
+        let owner = owner_of(Some("mixins.render.replaymod.json"), None, &mods).unwrap();
+        assert_eq!(owner.id, "replaymod");
+        let mods = [m("render"), m("core"), m("abc")];
+        assert!(owner_of(Some("mixins.foo.render.core.abc.json"), None, &mods).is_none());
+        // The prefix rule still goes first.
+        let mods = [m("replaymod"), m("render")];
+        assert_eq!(
+            owner_of(Some("render-replaymod.mixins.json"), None, &mods)
+                .unwrap()
+                .id,
+            "render"
+        );
     }
 }
