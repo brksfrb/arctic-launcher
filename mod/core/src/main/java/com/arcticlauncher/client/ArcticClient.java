@@ -379,6 +379,13 @@ public final class ArcticClient {
 		return LIGHT_OVERLAY;
 	}
 
+	private static final com.arcticlauncher.client.feature.DistanceCounter DISTANCE_COUNTER = new com.arcticlauncher.client.feature.DistanceCounter();
+
+	/** Distance Counter's point and marker box. */
+	public static com.arcticlauncher.client.feature.DistanceCounter distanceCounter() {
+		return DISTANCE_COUNTER;
+	}
+
 	public static com.arcticlauncher.client.feature.Stopwatch stopwatch() {
 		return STOPWATCH;
 	}
@@ -481,6 +488,8 @@ public final class ArcticClient {
 			knownBuffer.clear();
 			if (looks != null) looks.leftWorld();
 		}
+		// Every tick, in a world or not (leaving it clears the point); keys do nothing while a replay plays.
+		DISTANCE_COUNTER.tick(platform, config, screenOpen || watching);
 		if (watching) {
 			return;
 		}

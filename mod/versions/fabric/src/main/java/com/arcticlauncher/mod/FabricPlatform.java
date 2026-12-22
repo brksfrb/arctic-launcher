@@ -1651,6 +1651,26 @@ final class FabricPlatform implements Platform {
 	//#endif
 
 	@Override
+	public boolean distanceCounterWorks() {
+		return true;
+	}
+
+	@Override
+	public int[] targetedBlock() {
+		return DistanceCounterDraw.targetedBlock();
+	}
+
+	@Override
+	public Object levelKey() {
+		return mc().level;
+	}
+
+	@Override
+	public void actionBar(String text) {
+		DistanceCounterDraw.actionBar(text);
+	}
+
+	@Override
 	public boolean itemPhysicsWorks() {
 		return true;
 	}

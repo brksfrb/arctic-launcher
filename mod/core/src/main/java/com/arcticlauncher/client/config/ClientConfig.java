@@ -444,6 +444,29 @@ public final class ClientConfig {
 	public boolean lightShowSafe = true;
 	/** Key that switches the overlay on and off. */
 	public String lightKey = "key.keyboard.unknown";
+	/** Distance Counter: a point placed by a key, a box on it and a HUD readout of how far away you are (off by default). */
+	public boolean distanceCounter;
+	/** Key that puts the point on the block under the crosshair (the block at your feet when none is). */
+	public String distanceTargetKey = "key.keyboard.unknown";
+	/** Key that puts the point on the block you stand in. */
+	public String distanceFeetKey = "key.keyboard.unknown";
+	/** Key that clears the point. */
+	public String distanceClearKey = "key.keyboard.unknown";
+	/** The box drawn on the point. */
+	public boolean distanceMarker = true;
+	/** 0 fill, 1 outline, 2 fill and outline. */
+	public int distanceMarkerStyle = 2;
+	/** The box's color (RGB, the alpha byte is ignored) and opacity in percent. */
+	public int distanceMarkerColor = 0xFF22D3EE;
+	public int distanceMarkerOpacity = 40;
+	/** Decimals of the distances (0 or 1). */
+	public int distanceDecimals;
+	/** The horizontal (XZ) distance line. */
+	public boolean distanceShowHorizontal = true;
+	/** The X / Y / Z deltas line. */
+	public boolean distanceShowAxes = true;
+	/** Keep the readout on screen with no point set ("Distance: --"). */
+	public boolean distanceShowIdle;
 	/** Mob Size: creatures other than players drawn at this scale (0.25 to 3). */
 	public boolean mobSize;
 	/** Fog: stretch (1 to 10 times) or remove the fog. */
@@ -675,6 +698,18 @@ public final class ClientConfig {
 		}
 		lightRange = Math.max(4, Math.min(32, lightRange));
 		lightStyle = Math.max(0, Math.min(2, lightStyle));
+		if (distanceTargetKey == null) {
+			distanceTargetKey = "key.keyboard.unknown";
+		}
+		if (distanceFeetKey == null) {
+			distanceFeetKey = "key.keyboard.unknown";
+		}
+		if (distanceClearKey == null) {
+			distanceClearKey = "key.keyboard.unknown";
+		}
+		distanceMarkerStyle = com.arcticlauncher.client.feature.DistanceCounter.clampStyle(distanceMarkerStyle);
+		distanceMarkerOpacity = com.arcticlauncher.client.feature.DistanceCounter.clampOpacity(distanceMarkerOpacity);
+		distanceDecimals = com.arcticlauncher.client.feature.DistanceCounter.clampDecimals(distanceDecimals);
 		if (stopwatchKey == null) {
 			stopwatchKey = "key.keyboard.unknown";
 		}

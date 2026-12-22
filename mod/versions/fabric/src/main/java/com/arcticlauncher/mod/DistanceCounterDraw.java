@@ -1,0 +1,288 @@
+package com.arcticlauncher.mod;
+
+import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.feature.DistanceCounter;
+import net.minecraft.client.Minecraft;
+import net.minecraft.world.phys.Vec3;
+//#if MC < 1.17
+import org.lwjgl.opengl.GL11;
+//#elif MC < 1.19.4
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.Tesselator;
+import com.mojang.blaze3d.vertex.VertexFormat;
+import net.minecraft.client.renderer.GameRenderer;
+//#elif MC < 26.2
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.minecraft.client.renderer.MultiBufferSource;
+//#else
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+//#endif
+//#if MC >= 1.21.11
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+//#elif MC >= 1.19.4
+import net.minecraft.client.renderer.RenderType;
+//#endif
+
+/**
+ * Distance Counter on every Fabric version: the crosshair's block, the world's identity, the action bar note, and the
+ * marker box drawn in the world pass of each version (depth tested against the terrain, not writing depth):
+ * <ul>
+ * <li>1.13 - 1.14: before the weather, one cached GL display list (the camera's rotation is set up, not its place);
+ * <li>1.15 - 1.16: with the debug renderers (chunk borders), the same display list;
+ * <li>1.17 - 1.19.3: with the debug renderers, the game's position-color shader through the Tesselator;
+ * <li>1.19.4 - 1.21.10: with the debug renderers, the game's debug-quad render type;
+ * <li>1.21.11 - 26.1: as the gizmos are finalized (after the block outline), the debug-quad render type;
+ * <li>26.2+: submitted as custom geometry with the gizmos, the debug-quad render type.
+ * </ul>
+ */
+public final class DistanceCounterDraw {
+	private DistanceCounterDraw() {}
+
+	/** The block under the crosshair as the game picked it (its own reach), or null for air, a creature or nothing. */
+	static int[] targetedBlock() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null || mc.hitResult == null) {
+			return null;
+		}
+		//#if MC >= 1.14
+		if (mc.hitResult.getType() != net.minecraft.world.phys.HitResult.Type.BLOCK
+				|| !(mc.hitResult instanceof net.minecraft.world.phys.BlockHitResult)) {
+			return null;
+		}
+		net.minecraft.core.BlockPos pos = ((net.minecraft.world.phys.BlockHitResult) mc.hitResult).getBlockPos();
+		//#else
+		if (!"BLOCK".equals(String.valueOf(mc.hitResult.type))) { // i18n-ignore: enum name
+			return null;
+		}
+		net.minecraft.core.BlockPos pos = mc.hitResult.getBlockPos();
+		//#endif
+		return new int[] {pos.getX(), pos.getY(), pos.getZ()};
+	}
+
+	/** The note above the hotbar. */
+	static void actionBar(String text) {
+		Minecraft mc = Minecraft.getInstance();
+		//#if MC >= 26.1
+		if (mc.player != null) {
+			mc.player.sendOverlayMessage(Compat.literal(text));
+		}
+		//#else
+		if (mc.gui != null) {
+			mc.gui.setOverlayMessage(Compat.literal(text), false);
+		}
+		//#endif
+	}
+
+	/** The box to draw this frame, or null for none. */
+	private static DistanceCounter.Mesh mesh() {
+		if (Minecraft.getInstance().level == null || ArcticClient.config() == null || !ArcticClient.config().distanceCounter) {
+			return null;
+		}
+		DistanceCounter.Mesh mesh = ArcticClient.distanceCounter().mesh();
+		return mesh == null || mesh.vertices == 0 ? null : mesh;
+	}
+
+	//#if MC < 1.17
+	private static int list;
+	private static int listVersion = -1;
+
+	/**
+	 * Fixed-function GL (1.13 - 1.16): the model-view holds the camera's rotation, positions are drawn relative to the
+	 * camera. Everything changed is put back with the attribute stack, so the game's cached GL state stays true.
+	 */
+	public static void drawGl(double camX, double camY, double camZ) {
+		DistanceCounter.Mesh mesh = mesh();
+		if (mesh == null) {
+			return;
+		}
+		if (list == 0) {
+			list = GL11.glGenLists(1);
+		}
+		if (mesh.version != listVersion) {
+			GL11.glNewList(list, GL11.GL_COMPILE);
+			GL11.glBegin(GL11.GL_QUADS);
+			float[] pos = mesh.pos;
+			int[] color = mesh.color;
+			for (int v = 0, n = mesh.vertices; v < n; v++) {
+				int argb = color[v];
+				GL11.glColor4ub((byte) (argb >> 16), (byte) (argb >> 8), (byte) argb, (byte) (argb >>> 24));
+				GL11.glVertex3f(pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+			}
+			GL11.glEnd();
+			GL11.glEndList();
+			listVersion = mesh.version;
+		}
+		GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_COLOR_BUFFER_BIT | GL11.GL_DEPTH_BUFFER_BIT | GL11.GL_POLYGON_BIT
+				| GL11.GL_CURRENT_BIT | GL11.GL_LIGHTING_BIT | GL11.GL_FOG_BIT);
+		GL11.glPushMatrix();
+		GL11.glTranslated(mesh.originX - camX, mesh.originY - camY, mesh.originZ - camZ);
+		GL11.glDisable(GL11.GL_TEXTURE_2D);
+		GL11.glDisable(GL11.GL_LIGHTING);
+		GL11.glDisable(GL11.GL_FOG);
+		GL11.glDisable(GL11.GL_CULL_FACE);
+		GL11.glDisable(GL11.GL_ALPHA_TEST);
+		GL11.glShadeModel(GL11.GL_FLAT);
+		GL11.glEnable(GL11.GL_DEPTH_TEST);
+		GL11.glDepthFunc(GL11.GL_LEQUAL);
+		GL11.glDepthMask(false);
+		GL11.glEnable(GL11.GL_BLEND);
+		GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
+		GL11.glEnable(GL11.GL_POLYGON_OFFSET_FILL);
+		GL11.glPolygonOffset(-1f, -2f);
+		GL11.glCallList(list);
+		GL11.glPopMatrix();
+		GL11.glPopAttrib();
+	}
+
+	/** 1.13 - 1.14, before the weather: the camera (1.13: the view entity's feet, 1.14: the camera's place) to draw from. */
+	public static void drawBeforeWeather(float partial) {
+		Minecraft mc = Minecraft.getInstance();
+		//#if MC >= 1.14
+		Vec3 cam = mc.gameRenderer.getMainCamera().getPosition();
+		drawGl(cam.x, cam.y, cam.z);
+		//#else
+		net.minecraft.world.entity.Entity eye = mc.getCameraEntity();
+		if (eye != null) {
+			drawGl(eye.xOld + (eye.x - eye.xOld) * partial, eye.yOld + (eye.y - eye.yOld) * partial, eye.zOld + (eye.z - eye.zOld) * partial);
+		}
+		//#endif
+	}
+	//#elif MC < 1.19.4
+
+	/**
+	 * 1.17 - 1.19.3: the game's position-color shader, the model-view (camera rotation) set up by the game around the
+	 * debug renderers, positions relative to the camera; one Tesselator batch.
+	 */
+	public static void drawShader(double camX, double camY, double camZ) {
+		DistanceCounter.Mesh mesh = mesh();
+		if (mesh == null) {
+			return;
+		}
+		float ox = (float) (mesh.originX - camX);
+		float oy = (float) (mesh.originY - camY);
+		float oz = (float) (mesh.originZ - camZ);
+		RenderSystem.setShader(GameRenderer::getPositionColorShader);
+		RenderSystem.disableTexture();
+		RenderSystem.enableBlend();
+		RenderSystem.defaultBlendFunc();
+		RenderSystem.enableDepthTest();
+		RenderSystem.depthMask(false);
+		RenderSystem.disableCull();
+		RenderSystem.enablePolygonOffset();
+		RenderSystem.polygonOffset(-1f, -2f);
+		Tesselator tesselator = Tesselator.getInstance();
+		BufferBuilder out = tesselator.getBuilder();
+		out.begin(VertexFormat.Mode.QUADS, DefaultVertexFormat.POSITION_COLOR);
+		float[] pos = mesh.pos;
+		int[] color = mesh.color;
+		for (int v = 0, n = mesh.vertices; v < n; v++) {
+			int argb = color[v];
+			out.vertex(pos[v * 3] + ox, pos[v * 3 + 1] + oy, pos[v * 3 + 2] + oz)
+					.color((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, argb >>> 24).endVertex();
+		}
+		tesselator.end();
+		RenderSystem.polygonOffset(0f, 0f);
+		RenderSystem.disablePolygonOffset();
+		RenderSystem.enableCull();
+		RenderSystem.depthMask(true);
+		RenderSystem.enableTexture();
+	}
+	//#elif MC < 26.2
+
+	/**
+	 * 1.19.4 - 26.1: through the game's debug-quad render type (translucent, no culling), positions relative to the
+	 * camera transformed by {@code pose} (null: the identity, as at the gizmos).
+	 */
+	public static void draw(PoseStack pose, MultiBufferSource.BufferSource source, double camX, double camY, double camZ) {
+		DistanceCounter.Mesh mesh = mesh();
+		if (mesh == null) {
+			return;
+		}
+		float ox = (float) (mesh.originX - camX);
+		float oy = (float) (mesh.originY - camY);
+		float oz = (float) (mesh.originZ - camZ);
+		//#if MC >= 1.21.11
+		VertexConsumer out = source.getBuffer(RenderTypes.debugQuads());
+		//#else
+		VertexConsumer out = source.getBuffer(RenderType.debugQuads());
+		//#endif
+		float[] pos = mesh.pos;
+		int[] color = mesh.color;
+		//#if MC >= 1.21
+		if (pose == null) {
+			for (int v = 0, n = mesh.vertices; v < n; v++) {
+				out.addVertex(pos[v * 3] + ox, pos[v * 3 + 1] + oy, pos[v * 3 + 2] + oz).setColor(color[v]);
+			}
+		} else {
+			org.joml.Matrix4f m = pose.last().pose();
+			for (int v = 0, n = mesh.vertices; v < n; v++) {
+				out.addVertex(m, pos[v * 3] + ox, pos[v * 3 + 1] + oy, pos[v * 3 + 2] + oz).setColor(color[v]);
+			}
+		}
+		//#else
+		org.joml.Matrix4f m = pose.last().pose();
+		for (int v = 0, n = mesh.vertices; v < n; v++) {
+			int argb = color[v];
+			out.vertex(m, pos[v * 3] + ox, pos[v * 3 + 1] + oy, pos[v * 3 + 2] + oz)
+					.color((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF, argb >>> 24).endVertex();
+		}
+		//#endif
+		//#if MC >= 1.21.11
+		source.endBatch(RenderTypes.debugQuads());
+		//#else
+		source.endBatch(RenderType.debugQuads());
+		//#endif
+	}
+
+	//#if MC >= 1.21.11
+	/** At the gizmos (1.21.11 - 26.1): the world pass's buffers, no pose (positions relative to the camera). */
+	public static void drawAtGizmos() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mesh() == null) {
+			return;
+		}
+		Vec3 cam = mc.gameRenderer.getMainCamera().position();
+		draw(null, mc.renderBuffers().bufferSource(), cam.x, cam.y, cam.z);
+	}
+	//#endif
+	//#else
+
+	private static final PoseStack POSE = new PoseStack();
+	private static DistanceCounter.Mesh submitted;
+	private static float subX, subY, subZ;
+	/** Writes the submitted box when the frame's features are drawn (one instance: nothing allocated per frame). */
+	private static final SubmitNodeCollector.CustomGeometryRenderer GEOMETRY = (pose, out) -> {
+		DistanceCounter.Mesh mesh = submitted;
+		if (mesh == null) {
+			return;
+		}
+		float ox = subX;
+		float oy = subY;
+		float oz = subZ;
+		float[] pos = mesh.pos;
+		int[] color = mesh.color;
+		for (int v = 0, n = mesh.vertices; v < n; v++) {
+			out.addVertex(pose, pos[v * 3] + ox, pos[v * 3 + 1] + oy, pos[v * 3 + 2] + oz).setColor(color[v]);
+		}
+	};
+
+	/** 26.2+: submitted with the gizmos as custom geometry in the debug-quad render type, relative to the camera. */
+	public static void submit(SubmitNodeCollector collector) {
+		DistanceCounter.Mesh mesh = mesh();
+		if (mesh == null) {
+			submitted = null;
+			return;
+		}
+		Vec3 cam = Minecraft.getInstance().gameRenderer.mainCamera().position();
+		submitted = mesh;
+		subX = (float) (mesh.originX - cam.x);
+		subY = (float) (mesh.originY - cam.y);
+		subZ = (float) (mesh.originZ - cam.z);
+		collector.submitCustomGeometry(POSE, RenderTypes.debugQuads(), GEOMETRY);
+	}
+	//#endif
+}

@@ -48,6 +48,7 @@
 <% if (chunkOwn) { %>		"ChunkBordersLegacyMixin",
 <% } %><% if (teamGlow) { %>		"TeamViewLegacyMixin",
 <% } %>		"ShinyPotsLegacyMixin",
+		"DistanceCounterLegacyMixin",
 		"DynamicFovLegacyMixin",
 		"ClientPlayNetworkHandlerMixin",
 		"ClientCustomPayloadMixin",

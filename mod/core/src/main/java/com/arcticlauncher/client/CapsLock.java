@@ -31,7 +31,7 @@ public final class CapsLock {
 				|| KEY.equals(config.fullbrightKey) || KEY.equals(config.emoteKey) || KEY.equals(config.streamerKey)
 				|| KEY.equals(config.waypointKey) || KEY.equals(config.stopwatchKey) || KEY.equals(config.voiceKey)
 				|| KEY.equals(config.inventorySortKey) || KEY.equals(config.slotLockKey) || KEY.equals(config.shulkerPeekKey)
-				|| KEY.equals(config.shulkerPeekFullKey) || KEY.equals(config.lightKey) || KEY.equals(config.replayKey) || KEY.equals(config.hiresScreenshotKey)
+				|| KEY.equals(config.shulkerPeekFullKey) || KEY.equals(config.lightKey) || KEY.equals(config.distanceTargetKey) || KEY.equals(config.distanceFeetKey) || KEY.equals(config.distanceClearKey) || KEY.equals(config.replayKey) || KEY.equals(config.hiresScreenshotKey)
 				|| KEY.equals(config.replayRecordKey) || config.toggleKeys.containsValue(KEY)) {
 			return true;
 		}
