@@ -1,0 +1,241 @@
+Exit signals:
+  launch id=1a29bbc156c-2d34-4 pid=7620 heap=2048_MB; other game instance on this directory: none
+  game pid 7620, launch id 1a29bbc156c-2d34-4
+  shutdown hook: ran
+  exit trace (System.exit/Runtime.halt caller): none recorded
+
+
+---- first error ----
+net.fabricmc.loader.impl.util.ExceptionUtil$WrappedException: java.io.IOException: error opening <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\.fabric\remappedJars\minecraft-1.20.1-0.20.1\client-intermediary.jar: java.util.zip.ZipException: zip END header not found
+
+---- Java runtime ----
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-gamma\Arctic Client\bin\Arctic Client.exe; Java major=17
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-gamma\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 12768608 bytes @1797908435; lib/modules: 58007087 bytes @1797908438; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 12768608 bytes @1797908435; lib/modules: 58007087 bytes @1797908438
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-gamma\Arctic Client\bin\Arctic Client.exe; Java major=17
+
+---- Windows ----
+Windows 11 Pro (version 10.0, build 26200)
+
+---- child stdout/stderr ----
+[stderr] [Arctic diagnostics] exit trace installed; pid=7620 launch=1a29bbc156c-2d34-4; max heap=2048 MB
+[stderr] [Arctic mixin] agent installed; cache=off; preloader requested=false; replay requested=false
+[stdout]   <log4j:Event logger="FabricLoader/GameProvider" timestamp="1797909129854" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading Minecraft 1.20.1 with Fabric Loader 0.20.1]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FabricLoader" timestamp="1797909129898" level="ERROR" thread="main">
+[stdout]     <log4j:Message><![CDATA[Uncaught exception in thread "main"]]></log4j:Message>
+[stdout]     <log4j:Throwable><![CDATA[net.fabricmc.loader.impl.util.ExceptionUtil$WrappedException: java.io.IOException: error opening <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\.fabric\remappedJars\minecraft-1.20.1-0.20.1\client-intermediary.jar: java.util.zip.ZipException: zip END header not found
+[stdout] 	at net.fabricmc.loader.impl.util.ExceptionUtil.wrap(ExceptionUtil.java:51)
+[stdout] 	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:113)
+[stdout] 	at net.fabricmc.loader.impl.game.patch.GameTransformer.lambda$locateEntrypoints$0(GameTransformer.java:78)
+[stdout] 	at net.fabricmc.loader.impl.game.minecraft.patch.EntrypointPatch.process(EntrypointPatch.java:76)
+[stdout] 	at net.fabricmc.loader.impl.game.patch.GameTransformer.locateEntrypoints(GameTransformer.java:82)
+[stdout] 	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.initialize(MinecraftGameProvider.java:396)
+[stdout] 	at net.fabricmc.loader.impl.launch.knot.Knot.init(Knot.java:141)
+[stdout] 	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:66)
+[stdout] 	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+[stdout] Caused by: java.io.IOException: error opening <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\.fabric\remappedJars\minecraft-1.20.1-0.20.1\client-intermediary.jar: java.util.zip.ZipException: zip END header not found
+[stdout] 	at net.fabricmc.loader.impl.util.SimpleClassPath.getEntry(SimpleClassPath.java:80)
+[stdout] 	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:104)
+[stdout] 	... 7 more
+[stdout] Caused by: java.util.zip.ZipException: zip END header not found
+[stdout] 	at java.base/java.util.zip.ZipFile$Source.findEND(ZipFile.java:1645)
+[stdout] 	at java.base/java.util.zip.ZipFile$Source.initCEN(ZipFile.java:1653)
+[stdout] 	at java.base/java.util.zip.ZipFile$Source.<init>(ZipFile.java:1491)
+[stdout] 	at java.base/java.util.zip.ZipFile$Source.get(ZipFile.java:1453)
+[stdout] 	at java.base/java.util.zip.ZipFile$CleanableResource.<init>(ZipFile.java:717)
+[stdout] 	at java.base/java.util.zip.ZipFile.<init>(ZipFile.java:251)
+[stdout] 	at java.base/java.util.zip.ZipFile.<init>(ZipFile.java:180)
+[stdout] 	at java.base/java.util.zip.ZipFile.<init>(ZipFile.java:194)
+[stdout] 	at net.fabricmc.loader.impl.util.SimpleClassPath.getEntry(SimpleClassPath.java:78)
+[stdout] 	... 8 more
+[stdout] ]]></log4j:Throwable>
+[stdout]   </log4j:Event>
+[stderr] [Arctic diagnostics] shutdown hook ran; pid=7620 launch=1a29bbc156c-2d34-4; minecraft stop started=false; minecraft stop complete=false
+[stderr] [Arctic diagnostics] exit thread DestroyJavaVM
+[stderr] [Arctic diagnostics]     at java.base@<ip>/java.lang.Object.wait(Native Method)
+[stderr] [Arctic diagnostics]     at java.base@<ip>/java.lang.Thread.join(Thread.java:1313)
+[stderr] [Arctic diagnostics]     at java.base@<ip>/java.lang.Thread.join(Thread.java:1381)
+[stderr] [Arctic diagnostics]     at java.base@<ip>/java.lang.ApplicationShutdownHooks.runHooks(ApplicationShutdownHooks.java:107)
+[stderr] [Arctic diagnostics]     at java.base@<ip>/java.lang.ApplicationShutdownHooks$1.run(ApplicationShutdownHooks.java:46)
+[stderr] [Arctic diagnostics]     at java.base@<ip>/java.lang.Shutdown.runHooks(Shutdown.java:130)
+[stderr] [Arctic diagnostics]     at java.base@<ip>/java.lang.Shutdown.shutdown(Shutdown.java:185)
+---- instance mods (file name | mod version, when known) ----
+BadOptimizations-3.0.1-1.20.1.jar | 3.0.1
+ImmediatelyFast-Fabric-1.5.6+1.20.4.jar | 1.5.6+1.20.4
+arctic-mod.jar | 1.0.0
+entityculling-fabric-1.12.3-mc1.20.1.jar | 1.12.3
+fabric-api-0.92.13+1.20.1.jar | 0.92.13+1.20.1
+fabric-language-kotlin-1.14.4+kotlin.2.5.0.jar | 1.14.4+kotlin.2.5.0
+ferritecore-6.0.1-fabric.jar | 6.0.1
+fzzy_config-0.7.7+1.20.1.jar | 0.7.7+1.20.1
+lithium-fabric-mc1.20.1-0.11.4.jar | 0.11.4
+modernfix-fabric-5.25.2+mc1.20.1.jar | 5.25.2+mc1.20.1
+particle_core-0.3.3+1.20.1.jar | 0.3.3+1.20.1
+sodium-fabric-0.5.13+mc1.20.1.jar | 0.5.13+mc1.20.1
+
+---- mixin failure context ----
+agent installed; cache=off; preloader requested=false; replay requested=false
+
+---- first exceptions ----
+[00:12:09] [main/ERROR] Uncaught exception in thread "main"
+    net.fabricmc.loader.impl.util.ExceptionUtil$WrappedException: java.io.IOException: error opening <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\.fabric\remappedJars\minecraft-1.20.1-0.20.1\client-intermediary.jar: java.util.zip.ZipException: zip END header not found
+    	at net.fabricmc.loader.impl.util.ExceptionUtil.wrap(ExceptionUtil.java:51)
+    	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:113)
+    	at net.fabricmc.loader.impl.game.patch.GameTransformer.lambda$locateEntrypoints$0(GameTransformer.java:78)
+    	at net.fabricmc.loader.impl.game.minecraft.patch.EntrypointPatch.process(EntrypointPatch.java:76)
+    	at net.fabricmc.loader.impl.game.patch.GameTransformer.locateEntrypoints(GameTransformer.java:82)
+    	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.initialize(MinecraftGameProvider.java:396)
+    	at net.fabricmc.loader.impl.launch.knot.Knot.init(Knot.java:141)
+    	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:66)
+    	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+    Caused by: java.io.IOException: error opening <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\.fabric\remappedJars\minecraft-1.20.1-0.20.1\client-intermediary.jar: java.util.zip.ZipException: zip END header not found
+    	at net.fabricmc.loader.impl.util.SimpleClassPath.getEntry(SimpleClassPath.java:80)
+    	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:104)
+    Caused by: java.util.zip.ZipException: zip END header not found
+    	at java.base/java.util.zip.ZipFile$Source.findEND(ZipFile.java:1645)
+    	at java.base/java.util.zip.ZipFile$Source.initCEN(ZipFile.java:1653)
+    	at java.base/java.util.zip.ZipFile$Source.<init>(ZipFile.java:1491)
+    	at java.base/java.util.zip.ZipFile$Source.get(ZipFile.java:1453)
+    	at java.base/java.util.zip.ZipFile$CleanableResource.<init>(ZipFile.java:717)
+    	at java.base/java.util.zip.ZipFile.<init>(ZipFile.java:251)
+    	at java.base/java.util.zip.ZipFile.<init>(ZipFile.java:180)
+    	at java.base/java.util.zip.ZipFile.<init>(ZipFile.java:194)
+    	at net.fabricmc.loader.impl.util.SimpleClassPath.getEntry(SimpleClassPath.java:78)
+[00:12:09] [main/ERROR]: Uncaught exception in thread "main"
+net.fabricmc.loader.impl.util.ExceptionUtil$WrappedException: java.io.IOException: error opening <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\.fabric\remappedJars\minecraft-1.20.1-0.20.1\client-intermediary.jar: java.util.zip.ZipException: zip END header not found
+	at net.fabricmc.loader.impl.util.ExceptionUtil.wrap(ExceptionUtil.java:51) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:113) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.patch.GameTransformer.lambda$locateEntrypoints$0(GameTransformer.java:78) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.minecraft.patch.EntrypointPatch.process(EntrypointPatch.java:76) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.patch.GameTransformer.locateEntrypoints(GameTransformer.java:82) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.initialize(MinecraftGameProvider.java:396) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.launch.knot.Knot.init(Knot.java:141) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:66) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23) ~[fabric-loader-0.20.1.jar:?]
+Caused by: java.io.IOException: error opening <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\.fabric\remappedJars\minecraft-1.20.1-0.20.1\client-intermediary.jar: java.util.zip.ZipException: zip END header not found
+	at net.fabricmc.loader.impl.util.SimpleClassPath.getEntry(SimpleClassPath.java:80) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:104) ~[fabric-loader-0.20.1.jar:?]
+Caused by: java.util.zip.ZipException: zip END header not found
+	at java.util.zip.ZipFile$Source.findEND(ZipFile.java:1645) ~[?:?]
+	at java.util.zip.ZipFile$Source.initCEN(ZipFile.java:1653) ~[?:?]
+	at java.util.zip.ZipFile$Source.<init>(ZipFile.java:1491) ~[?:?]
+	at java.util.zip.ZipFile$Source.get(ZipFile.java:1453) ~[?:?]
+	at java.util.zip.ZipFile$CleanableResource.<init>(ZipFile.java:717) ~[?:?]
+	at java.util.zip.ZipFile.<init>(ZipFile.java:251) ~[?:?]
+	at java.util.zip.ZipFile.<init>(ZipFile.java:180) ~[?:?]
+	at java.util.zip.ZipFile.<init>(ZipFile.java:194) ~[?:?]
+	at net.fabricmc.loader.impl.util.SimpleClassPath.getEntry(SimpleClassPath.java:78) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:104) ~[fabric-loader-0.20.1.jar:?]
+
+---- memory ----
+8077 MB total, 5050 MB free
+
+help with this crash? Join our Discord: https://discord.arcticlauncher.com
+---- logs/latest.log ----
+[00:12:09] [main/INFO]: Loading Minecraft 1.20.1 with Fabric Loader 0.20.1
+[00:12:09] [main/ERROR]: Uncaught exception in thread "main"
+net.fabricmc.loader.impl.util.ExceptionUtil$WrappedException: java.io.IOException: error opening <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\.fabric\remappedJars\minecraft-1.20.1-0.20.1\client-intermediary.jar: java.util.zip.ZipException: zip END header not found
+	at net.fabricmc.loader.impl.util.ExceptionUtil.wrap(ExceptionUtil.java:51) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:113) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.patch.GameTransformer.lambda$locateEntrypoints$0(GameTransformer.java:78) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.minecraft.patch.EntrypointPatch.process(EntrypointPatch.java:76) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.patch.GameTransformer.locateEntrypoints(GameTransformer.java:82) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.initialize(MinecraftGameProvider.java:396) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.launch.knot.Knot.init(Knot.java:141) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:66) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23) ~[fabric-loader-0.20.1.jar:?]
+Caused by: java.io.IOException: error opening <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\.fabric\remappedJars\minecraft-1.20.1-0.20.1\client-intermediary.jar: java.util.zip.ZipException: zip END header not found
+	at net.fabricmc.loader.impl.util.SimpleClassPath.getEntry(SimpleClassPath.java:80) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:104) ~[fabric-loader-0.20.1.jar:?]
+	... 7 more
+Caused by: java.util.zip.ZipException: zip END header not found
+	at java.util.zip.ZipFile$Source.findEND(ZipFile.java:1645) ~[?:?]
+	at java.util.zip.ZipFile$Source.initCEN(ZipFile.java:1653) ~[?:?]
+	at java.util.zip.ZipFile$Source.<init>(ZipFile.java:1491) ~[?:?]
+	at java.util.zip.ZipFile$Source.get(ZipFile.java:1453) ~[?:?]
+	at java.util.zip.ZipFile$CleanableResource.<init>(ZipFile.java:717) ~[?:?]
+	at java.util.zip.ZipFile.<init>(ZipFile.java:251) ~[?:?]
+	at java.util.zip.ZipFile.<init>(ZipFile.java:180) ~[?:?]
+	at java.util.zip.ZipFile.<init>(ZipFile.java:194) ~[?:?]
+	at net.fabricmc.loader.impl.util.SimpleClassPath.getEntry(SimpleClassPath.java:78) ~[fabric-loader-0.20.1.jar:?]
+	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:104) ~[fabric-loader-0.20.1.jar:?]
+	... 7 more
+
+---- initial output ----
+──── Launching 6777767 lol skibidi tralaleritos (1.20.1) as Eldylu ────
+[Arctic diagnostics] launch id=1a29bbc156c-2d34-4 pid=7620 heap=2048_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-gamma\Arctic Client\bin\Arctic Client.exe; Java major=17
+[Arctic diagnostics] runtime: agent=true; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=2 [Intel(R) HD Graphics (driver 9.17.10.4459, 5-19-2016), Intel(R) HD Graphics (driver 9.17.10.4459, 5-19-2016)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] exit trace installed; pid=7620 launch=1a29bbc156c-2d34-4; max heap=2048 MB
+[Arctic mixin] agent installed; cache=off; preloader requested=false; replay requested=false
+[00:12:09] [main/INFO] Loading Minecraft 1.20.1 with Fabric Loader 0.20.1
+[00:12:09] [main/ERROR] Uncaught exception in thread "main"
+    net.fabricmc.loader.impl.util.ExceptionUtil$WrappedException: java.io.IOException: error opening <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\.fabric\remappedJars\minecraft-1.20.1-0.20.1\client-intermediary.jar: java.util.zip.ZipException: zip END header not found
+    	at net.fabricmc.loader.impl.util.ExceptionUtil.wrap(ExceptionUtil.java:51)
+    	at net.fabricmc.loader.impl.game.patch.GameTransformer.readClassNode(GameTransformer.java:113)
+    	at net.fabricmc.loader.impl.game.patch.GameTransformer.lambda$locateEntrypoints$0(GameTransformer.java:78)
+    	at net.fabricmc.loader.impl.game.minecraft.patch.EntrypointPatch.process(EntrypointPatch.java:76)
+    	at net.fabricmc.loader.impl.game.pa
+
+---- diagnostics ----
+[Arctic diagnostics] launch id=1a29bbc156c-2d34-4 pid=7620 heap=2048_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-gamma\Arctic Client\bin\Arctic Client.exe; Java major=17
+[Arctic diagnostics] runtime: agent=true; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=2 [Intel(R) HD Graphics (driver 9.17.10.4459, 5-19-2016), Intel(R) HD Graphics (driver 9.17.10.4459, 5-19-2016)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] exit trace installed; pid=7620 launch=1a29bbc156c-2d34-4; max heap=2048 MB
+[Arctic diagnostics] shutdown hook ran; pid=7620 launch=1a29bbc156c-2d34-4; minecraft stop started=false; minecraft stop complete=false
+[Arctic diagnostics]     at java.base@<ip>/java.lang.Object.wait(Native Method)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.Thread.join(Thread.java:1313)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.Thread.join(Thread.java:1381)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.ApplicationShutdownHooks.runHooks(ApplicationShutdownHooks.java:107)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.ApplicationShutdownHooks$1.run(ApplicationShutdownHooks.java:46)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.Shutdown.runHooks(Shutdown.java:130)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.Shutdown.shutdown(Shutdown.java:185)
+[Arctic diagnostics] process ended after 21376 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=7620 launch=1a29bbc156c-2d34-4; shutdown hook: ran; window not opened
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-gamma\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 12768608 bytes @1797908435; lib/modules: 58007087 bytes @1797908438; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 12768608 bytes @1797908435; lib/modules: 58007087 bytes @1797908438
+[Arctic diagnostics] launch id=1a29bbc156c-2d34-4 pid=7620 heap=2048_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-gamma\Arctic Client\bin\Arctic Client.exe; Java major=17
+[Arctic diagnostics] runtime: agent=true; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=2 [Intel(R) HD Graphics (driver 9.17.10.4459, 5-19-2016), Intel(R) HD Graphics (driver 9.17.10.4459, 5-19-2016)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] exit trace installed; pid=7620 launch=1a29bbc156c-2d34-4; max heap=2048 MB
+[Arctic diagnostics] shutdown hook ran; pid=7620 launch=1a29bbc156c-2d34-4; minecraft stop started=false; minecraft stop complete=false
+[Arctic diagnostics]     at java.base@<ip>/java.lang.Object.wait(Native Method)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.Thread.join(Thread.java:1313)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.Thread.join(Thread.java:1381)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.ApplicationShutdownHooks.runHooks(ApplicationShutdownHooks.java:107)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.ApplicationShutdownHooks$1.run(ApplicationShutdownHooks.java:46)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.Shutdown.runHooks(Shutdown.java:130)
+[Arctic diagnostics]     at java.base@<ip>/java.lang.Shutdown.shutdown(Shutdown.java:185)
+[Arctic diagnostics] process ended after 21376 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=7620 launch=1a29bbc156c-2d34-4; shutdown hook: ran; window not opened
+
+
+---- launcher log ----
+craft/.arctic-startup/classes.txt -Darctic.classkey=d9b6696048f2889c85cb95e8 -Xlog:safepoint*=info,gc*=info:file=<home>/AppData/Local/ArcticLauncher/profiles/default/instances/test-instance/minecraft/logs/jvm-gc.log:time,uptime,level,tags:filecount=3,filesize=5m -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump -Djava.library.path=<home>\AppData\Local\ArcticLauncher\shared\versions\fabric-loader-0.20.1-1.20.1\natives -Djna.tmpdir=<home>\AppData\Local\ArcticLauncher\shared\versions\fabric-loader-0.20.1-1.20.1\natives -Dorg.lwjgl.system.SharedLibraryExtractPath=<home>\AppData\Local\ArcticLauncher\shared\versions\fabric-loader-0.20.1-1.20.1\natives -Dio.netty.native.workdir=<home>\AppData\Local\ArcticLauncher\shared\versions\fabric-loader-0.20.1-1.20.1\natives -Dminecraft.launcher.brand=arctic-launcher -Dminecraft.launcher.version=0.7.4 -cp <classpath> -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -DFabricMcEmu= net.minecraft.client.main.Main  -Dlog4j.configurationFile=<home>\AppData\Local\ArcticLauncher\shared\assets\log_configs\client-1.12.xml net.fabricmc.loader.impl.launch.knot.KnotClient --username <hidden> --version fabric-loader-0.20.1-1.20.1 --gameDir <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft --assetsDir <home>\AppData\Local\ArcticLauncher\shared\assets --assetIndex 5 --uuid <hidden> --accessToken <hidden> --clientId <hidden> --xuid <hidden> --userType legacy --versionType release --width 854 --height 480
+[  458.88s] [INFO] [startup] named Java runtime checked in 218 ms
+[  458.88s] [INFO] GPU preference for <home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-gamma\Arctic Client\bin\Arctic Client.exe: before=Some("GpuPreference=2;"); requested high performance=true
+[  458.89s] [INFO] [Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-gamma\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 12768608 bytes @1797908435; lib/modules: 58007087 bytes @1797908438; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 12768608 bytes @1797908435; lib/modules: 58007087 bytes @1797908438
+[  458.93s] [INFO] [startup] Java process started in 269 ms (pid 7620)
+[  458.93s] [INFO] [startup] Play to Java process: 38949 ms
+[  461.18s] [INFO] [startup] Music and languages: 14 of 72 files, 94081338 bytes received
+[  464.17s] [INFO] [startup] Music and languages: 108 of 151 files, 106136190 bytes received
+[  464.89s] [WARN] download attempt 1 for fd8db6a4ceb400e6abafb2a6b3ac53d871910b42 from resources.download.minecraft.net failed: network error: could not download fd8db6a4ceb400e6abafb2a6b3ac53d871910b42 from resources.download.minecraft.net: io: Peer disconnected
+[  465.61s] [INFO] [startup] Music and languages: 3 of 34 files, 82353350 bytes received
+[  467.10s] [WARN] chunk 2 attempt 1 for eb065c510ad0810a1096f04c2a6fe692c415bc88 from resources.download.minecraft.net failed: network error: io: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof
+[  467.46s] [WARN] chunk 5 attempt 1 for 473768ad0df67d518b3bd4cfe1c380d6d84bddbf from resources.download.minecraft.net failed: network error: io: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof
+[  467.46s] [INFO] download interruptions reduced concurrency to 14
+[  467.46s] [WARN] chunk 4 attempt 1 for 473768ad0df67d518b3bd4cfe1c380d6d84bddbf from resources.download.minecraft.net failed: network error: io: peer closed connection without sending TLS close_notify: https://docs.rs/rustls/latest/rustls/manual/_03_howto/index.html#unexpected-eof
+[  467.46s] [INFO] download interruptions reduced concurrency to 7
+[  467.68s] [INFO] [startup] Music and languages: 0 of 28 files, 80824500 bytes received
+[  470.40s] [WARN] download attempt 1 for cab779f1a15d9fe49bcc975d077717ebd1f87cda from resources.download.minecraft.net failed: network error: could not download cab779f1a15d9fe49bcc975d077717ebd1f87cda from resources.download.minecraft.net: io: Peer disconnected
+[  471.19s] [INFO] [startup] Music and languages: 14 of 72 files, 87594329 bytes received
+[  474.02s] [WARN] download attempt 1 for 3fe4c878450d4dc2bf3ac304e547f20d4efabad8 from resources.download.minecraft.net failed: I/O error at <home>\AppData\Local\ArcticLauncher\shared\assets\objects\3f\3fe4c878450d4dc2bf3ac304e547f20d4efabad8: El sistema no puede encontrar el archivo especificado. (os error 2)
+[  474.20s] [INFO] [startup] Music and languages: 108 of 151 files, 106381950 bytes received
+[  475.62s] [INFO] [startup] Music and languages: 3 of 34 files, 85187782 bytes received
+[  475.79s] [WARN] download attempt 1 for c1c3b7233b080ffc17389af8b68a46b2df798ef1 from resources.download.minecraft.net failed: network error: could not download c1c3b7233b080ffc17389af8b68a46b2df798ef1 from resources.download.minecraft.net: io: Peer disconnected
+[  477.70s] [INFO] [startup] Music and languages: 1 of 28 files, 80739451 bytes received
+[  478.78s] [WARN] download attempt 1 for 574ee01c1617c1cd9d2111822637f3da9d5a34f0 from resources.download.minecraft.net failed: network error: could not download 574ee01c1617c1cd9d2111822637f3da9d5a34f0 from resources.download.minecraft.net: io: Peer disconnected
+[  480.28s] [INFO] [Arctic diagnostics] process ended after 21376 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=7620 launch=1a29bbc156c-2d34-4; shutdown hook: ran; window not opened (game folder <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft)
+
+---- java ----
+Java java-runtime-gamma, flags: -Xms512M -Xmx2048M -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -Darctic.launcher=0.7.4 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=-10800 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -javaagent:arctic-mod.jar -Xlog:class-load-1797909123433.log -Darctic.classlog=class-load-1797909123433.log -Darctic.classlist=classes.txt -Darctic.classkey=d9b6696048f2889c85cb95e8 -Xlog:jvm-gc.log:time,uptime,level,tags:filecount=3,filesize=5m -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump -Djava.library.path=natives -Djna.tmpdir=natives -Dorg.lwjgl.system.SharedLibraryExtractPath=natives -Dio.netty.native.workdir=natives -Dminecraft.launcher.brand=arctic-launcher -Dminecraft.launcher.version=0.7.4 -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -DFabricMcEmu= net.minecraft.client.main.Main  -Dlog4j.configurationFile=client-1.12.xml | classpath: asm-9.10.1.jar, asm-analysis-9.10.1.jar, asm-commons-9.10.1.jar, asm-tree-9.10.1.jar, asm-util-9.10.1.jar, sponge-mixin-0.17.5+mixin.0.8.7.jar, intermediary-1.20.1.jar, fabric-loader-0.20.1.jar, oshi-core-6.2.2.jar, gson-2.10.jar, failureaccess-1.0.1.jar, guava-31.1-jre.jar, icu4j-71.1.jar, authlib-4.0.43.jar, blocklist-1.0.10.jar, brigadier-1.1.8.jar, datafixerupper-6.0.8.jar, logging-1.1.1.jar, patchy-2.2.10.jar, text2speech-1.17.9.jar, commons-codec-1.15.jar, commons-io-2.11.0.jar, commons-logging-1.2.jar, netty-buffer-4.1.82.Final.jar, netty-codec-4.1.82.Final.jar, netty-common-4.1.82.Final.jar, netty-handler-4.1.82.Final.jar, netty-resolver-4.1.82.Final.jar, netty-transport-classes-epoll-4.1.82.Final.jar, netty-transport-native-unix-common-4.1.82.Final.jar, netty-transport-4.1.82.Final.jar, fastutil-8.5.9.jar, jna-platform-5.12.1.jar, jna-5.12.1.jar, jopt-simple-5.0.4.jar, commons-compress-1.21.jar, commons-lang3-3.12.0.jar, httpclient-4.5.13.jar, httpcore-4.4.15.jar, log4j-api-2.19.0.jar, log4j-core-2.19.0.jar, log4j-slf4j2-impl-2.19.0.jar, joml-1.10.5.jar, lwjgl-glfw-3.3.1.jar, lwjgl-glfw-3.3.1-natives-windows.jar, lwjgl-glfw-3.3.1-natives-windows-arm64.jar, lwjgl-glfw-3.3.1-natives-windows-x86.jar, lwjgl-jemalloc-3.3.1.jar, lwjgl-jemalloc-3.3.1-natives-windows.jar, lwjgl-jemalloc-3.3.1-natives-windows-arm64.jar, lwjgl-jemalloc-3.3.1-natives-windows-x86.jar, lwjgl-openal-3.3.1.jar, lwjgl-openal-3.3.1-natives-windows.jar, lwjgl-openal-3.3.1-natives-windows-arm64.jar, lwjgl-openal-3.3.1-natives-windows-x86.jar, lwjgl-opengl-3.3.1.jar, lwjgl-opengl-3.3.1-natives-windows.jar, lwjgl-opengl-3.3.1-natives-windows-arm64.jar, lwjgl-opengl-3.3.1-natives-windows-x86.jar, lwjgl-stb-3.3.1.jar, lwjgl-stb-3.3.1-natives-windows.jar, lwjgl-stb-3.3.1-natives-windows-arm64.jar, lwjgl-stb-3.3.1-natives-windows-x86.jar, lwjgl-tinyfd-3.3.1.jar, lwjgl-tinyfd-3.3.1-natives-windows.jar, lwjgl-tinyfd-3.3.1-natives-windows-arm64.jar, lwjgl-tinyfd-3.3.1-natives-windows-x86.jar, lwjgl-3.3.1.jar, lwjgl-3.3.1-natives-windows.jar, lwjgl-3.3.1-natives-windows-arm64.jar, lwjgl-3.3.1-natives-windows-x86.jar, slf4j-api-2.0.1.jar, 1.20.1.jar
+(exit code 1 (0x00000001; no known NTSTATUS name))
+run: ended after 21 s; 43 lines printed; logs/latest.log: 2915 bytes; crash report or hs_err: none

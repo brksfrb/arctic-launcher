@@ -2805,6 +2805,50 @@ fn damaged_jar_diagnosis(text: &str, mods_dir: Option<&Path>) -> Option<(Diagnos
     None
 }
 
+/// Fabric's own remap/processed-mods cache holds a truncated jar. Arctic deletes it before the
+/// next launch (`launch::fabric_cache`), so this needs no library repair.
+fn fabric_cache_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    static OPENING: OnceLock<Regex> = OnceLock::new();
+    static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
+    let opening = OPENING.get_or_init(|| {
+        Regex::new(
+            r"(?i)\berror (?:opening|reading)[ \t]+[^\r\n]*?[/\\]\.fabric[/\\](?:remappedJars|processedMods)[/\\][^\r\n]*?\.jar",
+        )
+        .unwrap()
+    });
+    let broken_zip = BROKEN_ZIP.get_or_init(|| {
+        Regex::new(
+            r"(?i)\bZipException\b|\bzip END header not found|\binvalid (?:LOC|CEN) header|\bzip file is empty",
+        )
+        .unwrap()
+    });
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        let Some(m) = opening.find(line) else {
+            continue;
+        };
+        // The zip error is on the same line (`error opening X.jar: java.util.zip.ZipException: ...`)
+        // or in the `Caused by:` lines right after it.
+        let same = broken_zip.is_match(&line[m.end()..]);
+        let next = lines
+            .iter()
+            .skip(i + 1)
+            .take(3)
+            .any(|l| broken_zip.is_match(l));
+        if same || next {
+            return Some((
+                Diagnosis::new(
+                    "Fabric's remapped game cache is damaged",
+                    "Fabric's cached remapped jar (in the instance's .fabric folder) is damaged, most likely because an earlier launch was stopped while writing it. Arctic clears it automatically on the next launch: press Play again.",
+                    Vec::new(),
+                ),
+                head_of(line, 2048).to_owned(),
+            ));
+        }
+    }
+    None
+}
+
 /// A damaged game jar that the log doesn't name with an "error reading" line: the loader's
 /// remapping of the client jar, or a library class that can't be read from its (broken) jar.
 fn damaged_game_jar_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
@@ -2916,6 +2960,9 @@ fn diagnose_rules(
     }
     if let Some(dependency) = forge_dependency_diagnosis(text) {
         return Some(dependency);
+    }
+    if let Some(damaged) = fabric_cache_diagnosis(tail_of(text, MAX_TEXT)) {
+        return Some(damaged);
     }
     if let Some(damaged) = damaged_jar_diagnosis(tail_of(text, MAX_TEXT), mods_dir) {
         return Some(damaged);
@@ -9369,6 +9416,52 @@ USERNAME=someone
         ] {
             assert!(damaged_jar_diagnosis(&report, None).is_none());
         }
+    }
+
+    #[test]
+    fn fabric_remap_cache_zip_error_is_diagnosed() {
+        const LOG: &str = include_str!("../tests/fixtures/crash-1155-fabric-remap-cache.log");
+        let diagnosis = diagnose(LOG).unwrap();
+        assert_eq!(diagnosis.title, "Fabric's remapped game cache is damaged");
+        assert!(diagnosis.detail.contains("press Play again"));
+        assert!(!diagnosis.repair);
+        for dir in ["remappedJars", "processedMods"] {
+            for (sep, reason) in [
+                ("/", "java.util.zip.ZipException: zip END header not found"),
+                (
+                    "\\",
+                    "java.util.zip.ZipException: invalid LOC header (bad signature)",
+                ),
+                ("/", "java.util.zip.ZipException: zip file is empty"),
+            ] {
+                let path = format!("/home/u/instances/x/minecraft/.fabric/{dir}/a/b.jar")
+                    .replace('/', sep);
+                let one = format!("java.io.IOException: error opening {path}: {reason}\n");
+                assert_eq!(
+                    diagnose(&one).unwrap().title,
+                    "Fabric's remapped game cache is damaged"
+                );
+                let two = format!(
+                    "java.io.IOException: error reading {path}\nCaused by: {reason}\n\tat java.base/java.util.zip.ZipFile.<init>(ZipFile.java:1)\n"
+                );
+                assert_eq!(
+                    diagnose(&two).unwrap().title,
+                    "Fabric's remapped game cache is damaged"
+                );
+            }
+        }
+        // Unrelated paths and non-zip failures stay unclaimed by this rule.
+        assert!(
+            fabric_cache_diagnosis(
+                "error opening /x/mods/a.jar: java.util.zip.ZipException: zip END header not found"
+            )
+            .is_none()
+        );
+        assert!(fabric_cache_diagnosis("error opening /x/.fabric/remappedJars/v/a.jar: java.io.IOException: Access is denied").is_none());
+        // Existing damaged-file diagnoses still win for their own cases.
+        let shared = "java.io.IOException: error reading /data/shared/libraries/example.jar: java.util.zip.ZipException: zip END header not found\n";
+        assert_eq!(diagnose(shared).unwrap().title, "A game file was damaged");
+        assert!(diagnose(shared).unwrap().repair);
     }
 
     #[test]
