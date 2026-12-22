@@ -76,7 +76,13 @@ final class FreezeChatTest {
 		//#endif
 	}
 
-	private static void add(String text) { chat().addMessage(Compat.literal(text)); }
+	private static void add(String text) {
+		//#if MC >= 26.1
+		chat().addClientSystemMessage(Compat.literal(text));
+		//#else
+		chat().addMessage(Compat.literal(text));
+		//#endif
+	}
 
 	private static void flood(Minecraft mc) {
 		Random r = new Random(1);

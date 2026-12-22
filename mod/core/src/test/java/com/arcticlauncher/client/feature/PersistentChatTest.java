@@ -120,6 +120,41 @@ class PersistentChatTest {
 		assertTrue(restart.messages.contains("new session"));
 	}
 
+	@Test void localizedChatMetadataSurvivesRestartAndPaging() {
+		PersistentChat first = open();
+		first.restore(new View());
+		String line = "Steve te murmure « hola »";
+		int start = line.indexOf("hola");
+		first.message("§7" + line, new ChatTranslate.Source("Steve", start, start + 4));
+		first.message("À Steve: hola", ChatTranslate.Source.OUTGOING);
+		first.message("old format");
+		first.message("§7Steve vous chuchote : §ahola");
+		first.flush();
+		PersistentChat next = open();
+		List<ChatTranslate.Source> sources = new ArrayList<>();
+		PersistentChat.View view = new PersistentChat.View() {
+			public void message(String text, long time) {
+				if (time > 0) sources.add(next.restoringSource());
+			}
+			public void sent(String text, int index) {}
+		};
+		next.restore(view);
+		assertEquals(4, sources.size());
+		assertEquals("Steve", sources.get(0).sender);
+		assertEquals("hola", line.substring(sources.get(0).start, sources.get(0).end));
+		assertFalse(ChatTranslate.fromOther(line, sources.get(0), "Steve"));
+		assertSame(ChatTranslate.Source.OUTGOING, sources.get(1));
+		assertNull(sources.get(2));
+		assertEquals("Steve", sources.get(3).sender);
+		assertEquals("hola", "Steve vous chuchote : hola".substring(sources.get(3).start, sources.get(3).end));
+		assertNull(next.restoringSource());
+		next.replay(java.util.Arrays.asList(new PersistentChat.Entry(1, null, line, false, sources.get(0)),
+				new PersistentChat.Entry(2, null, "Vous chuchotez à Steve : hola", false)), view);
+		assertSame(sources.get(0), sources.get(4));
+		assertSame(ChatTranslate.Source.OUTGOING, sources.get(5));
+		assertNull(next.restoringSource());
+	}
+
 	@Test void restartRestoresMessagesWithTimesAndSentHistoryWithoutRearchiving() throws Exception {
 		PersistentChat first = open();
 		first.restore(new View());

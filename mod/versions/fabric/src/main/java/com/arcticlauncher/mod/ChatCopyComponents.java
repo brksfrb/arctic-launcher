@@ -1,6 +1,7 @@
 package com.arcticlauncher.mod;
 
 import com.arcticlauncher.client.feature.ChatCopy;
+import com.arcticlauncher.client.feature.ChatTranslate;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
@@ -8,6 +9,22 @@ import net.minecraft.network.chat.Style;
 /** Attach source text before wrapping, without replacing any server click/hover/insertion events. */
 public final class ChatCopyComponents {
 	private ChatCopyComponents() {}
+
+	public static ChatCopy.Data data(Component message, String text) {
+		String key = Compat.translationKey(message);
+		Object[] args = null;
+		if (key != null) {
+			//#if MC >= 1.19
+			args = ((net.minecraft.network.chat.contents.TranslatableContents) message.getContents()).getArgs();
+			//#else
+			args = ((net.minecraft.network.chat.TranslatableComponent) message).getArgs();
+			//#endif
+		}
+		ChatTranslate.Source source = ChatTranslate.formats((k, a) -> Compat.translatable(k, a).getString()).source(text, key, args,
+				arg -> arg instanceof Component ? ((Component) arg).getString() : String.valueOf(arg),
+				arg -> arg instanceof Component ? ((Component) arg).getStyle().getInsertion() : null);
+		return new ChatCopy.Data(text, false, false, source);
+	}
 
 	public static MutableComponent tag(Component message, String text, boolean target) {
 		return tag(message, new ChatCopy.Data(text, target));

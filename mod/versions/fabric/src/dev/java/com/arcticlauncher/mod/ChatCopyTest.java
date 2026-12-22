@@ -137,7 +137,12 @@ final class ChatCopyTest {
 		add(Compat.literal("Split :s").append(Compat.literal("ob: styled")));
 		//#if MC >= 1.16
 		net.minecraft.network.chat.FormattedText layout = EmoteComponents.layout(Compat.literal(":sob:"));
-		if (layout.getString().length() != 1 || mc.font.width(layout) != 10) throw new AssertionError("sprite metrics " + mc.font.width(layout));
+		//#if MC >= 26.4
+		String rendered = layout.getString(2);
+		//#else
+		String rendered = layout.getString();
+		//#endif
+		if (rendered.length() != 1 || mc.font.width(layout) != 10) throw new AssertionError("sprite metrics " + mc.font.width(layout));
 		//#endif
 		ArcticClient.platform().sendChat(com.arcticlauncher.client.feature.QuickMessages.fillTyped(":sob:"));
 		log.println("PASS shortcode layout is one 10px glyph; sent literal :sob: to offline integrated server");
