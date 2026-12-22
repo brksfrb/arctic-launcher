@@ -81,7 +81,7 @@ jobs:
   game:
     needs: build
     if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.build_run != '') }}
-    runs-on: blink
+    runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5

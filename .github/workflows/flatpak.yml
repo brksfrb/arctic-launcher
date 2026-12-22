@@ -59,7 +59,7 @@ jobs:
 
   package:
     needs: native
-    runs-on: blink
+    runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v5
