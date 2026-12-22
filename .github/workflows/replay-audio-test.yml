@@ -93,7 +93,8 @@ jobs:
           run-id: ${{ inputs.build_run || github.run_id }}
       - name: Test tools
         run: |
-          bash .github/scripts/apt-install.sh --no-recommends xvfb xauth x11-xserver-utils libgl1-mesa-dri mesa-vulkan-drivers vulkan-tools mesa-utils libasound2t64 pulseaudio libflite1 ffmpeg
+          bash .github/scripts/apt-install.sh --no-recommends xvfb xauth x11-xserver-utils libgl1-mesa-dri mesa-vulkan-drivers vulkan-tools mesa-utils libasound2t64 pulseaudio libflite1
+          bash .github/scripts/install-ffmpeg.sh
           chmod +x audio-test-bin/arctic
       - name: Record and export audible clips
         env:

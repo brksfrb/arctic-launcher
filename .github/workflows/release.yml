@@ -424,12 +424,26 @@ jobs:
           chmod +x mac/arctic-launcher-macos mac/arctic-macos
           (cd mac && sha256sum -- *) > mac.sums
           gh release upload "$GITHUB_REF_NAME" mac/* --clobber
-          # Read the current manifests after uploading the Mac files to pick up any signing changes.
-          gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS.txt --pattern SHA256SUMS-unsigned.txt --dir current --clobber
-          for sums in SHA256SUMS.txt SHA256SUMS-unsigned.txt; do
-            # Replace any existing Mac entries if this job is retried.
-            awk 'NR == FNR { mac[substr($0, 67)] = 1; print; next } !(substr($0, 67) in mac)' mac.sums "current/$sums" \
-              | LC_ALL=C sort -k2 > "$sums"
+          # Merge the Mac entries into the release's current manifests. sign-release.ps1 may upload
+          # signed files and a new SHA256SUMS.txt while this runs, so re-read SHA256SUMS.txt right
+          # before writing it back; if it changed since the merge was built, merge again from the
+          # new copy. Signed Windows entries are therefore kept; only a change landing in the
+          # seconds between that last read and the upload can still be lost (docs/releasing.md).
+          fetch_sums() { gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS.txt --pattern SHA256SUMS-unsigned.txt --dir current --clobber; }
+          merge_sums() {
+            for sums in SHA256SUMS.txt SHA256SUMS-unsigned.txt; do
+              # Replace any existing Mac entries if this job is retried.
+              awk 'NR == FNR { mac[substr($0, 67)] = 1; print; next } !(substr($0, 67) in mac)' mac.sums "current/$sums" \
+                | LC_ALL=C sort -k2 > "$sums"
+            done
+          }
+          fetch_sums
+          for attempt in 1 2 3 4 5; do
+            merge_sums
+            cp current/SHA256SUMS.txt base.txt
+            fetch_sums
+            if cmp -s base.txt current/SHA256SUMS.txt; then break; fi
+            echo "SHA256SUMS.txt changed while merging (attempt $attempt); merging again"
           done
           gh release upload "$GITHUB_REF_NAME" SHA256SUMS.txt SHA256SUMS-unsigned.txt --clobber
           # The notes' checksum table, rebuilt from the file (as sign-release.ps1 does).

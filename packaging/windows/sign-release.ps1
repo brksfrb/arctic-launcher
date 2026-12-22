@@ -76,7 +76,7 @@ try {
 
 	# Checksums of every download, as the workflow writes them (sha256sum format).
 	$sums = Join-Path $work "SHA256SUMS.txt"
-	$lines = Get-ChildItem $work -File | Where-Object { $_.Name -notin $checksumFiles } | Sort-Object Name | ForEach-Object {
+	$lines = Get-ChildItem $work -File | Where-Object { $_.Name -notin $checksumFiles } | ForEach-Object {
 		"{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
 	}
 	# The Mac app can be attached while this runs (mac-assets, after macOS finishes): keep any Mac
@@ -88,7 +88,13 @@ try {
 	$have = @($lines | ForEach-Object { ($_ -split "  ", 2)[1] })
 	$lines = @($lines) + @(Get-Content (Join-Path $remoteDir "SHA256SUMS.txt") | Where-Object {
 		$_ -match '^[0-9a-f]{64}  (.*-macos.*)$' -and $Matches[1] -notin $have
-	}) | Sort-Object { ($_ -split "  ", 2)[1] }
+	})
+	# Byte order of the file name, like LC_ALL=C sort -k2 in the release workflow.
+	$names = @($lines | ForEach-Object { ($_ -split "  ", 2)[1] })
+	$keys = [string[]]$names
+	$items = [string[]]$lines
+	[Array]::Sort($keys, $items, [StringComparer]::Ordinal)
+	$lines = $items
 	[IO.File]::WriteAllText($sums, ($lines -join "`n") + "`n")
 
 	gh release upload $Tag @($exes.FullName) $sums --clobber

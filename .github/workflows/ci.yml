@@ -200,6 +200,20 @@ jobs:
           gradle_args=(-I "$GITHUB_WORKSPACE/.github/scripts/resolve-gradle.init.gradle" resolveCiDependencies)
           targets=$(jq -r '.[] | [.project // "fabric", .build] | @tsv' mod/targets.json)
           complete=true
+          # Resolving 30+ Loom targets leaves game jars, mapped jars and project build state
+          # behind. The default Blink disk is small, so drop everything but the Maven artifacts
+          # (and the 26.4 downloads cached above) after each target.
+          loom="$HOME/.gradle/caches/fabric-loom"
+          trim_disk() {
+            mod/gradlew --stop >/dev/null 2>&1 || true
+            if [ -d "$loom" ]; then
+              find "$loom" -mindepth 1 -maxdepth 1 ! -name mojang_versions_manifest.json ! -name 26.4 -exec rm -rf {} +
+              find "$loom/26.4" -mindepth 1 -maxdepth 1 ! -name mojang_minecraft_info.json ! -name minecraft-client.jar ! -name minecraft-server.jar -exec rm -rf {} + 2>/dev/null || true
+            fi
+            find mod -type d \( -name .gradle -o -name build -o -name .loom-cache \) -not -path '*/src/*' -prune -exec rm -rf {} + 2>/dev/null || true
+            rm -rf "$HOME/.gradle/caches/transforms-"* "$HOME/.gradle/caches/jars-"* "$HOME/.gradle/caches/build-cache-"* "$HOME/.gradle/daemon"
+          }
+          df -h "$HOME" "$GITHUB_WORKSPACE" || true
           if ! mod/gradlew -p mod/core "${gradle_args[@]}"; then
             echo '::warning::Could not warm Gradle dependencies for mod/core'
             complete=false
@@ -209,7 +223,9 @@ jobs:
               echo "::warning::Could not warm Gradle dependencies for $version ($project)"
               complete=false
             fi
+            trim_disk
           done 3<<< "$targets"
+          df -h "$HOME" || true
           mod/gradlew --stop
           echo "complete=$complete" >> "$GITHUB_OUTPUT"
       - name: Save Loom downloads for 26.4
@@ -302,7 +318,7 @@ jobs:
           restore-keys: ${{ steps.gradle-keys.outputs.warm-prefix }}
       - *gradle-network
       - name: Live video integration tools
-        run: bash .github/scripts/apt-install.sh --no-recommends ffmpeg
+        run: bash .github/scripts/install-ffmpeg.sh
       - run: python3 -m unittest discover -s mod/tools -p 'test_mixin*.py'
       - run: python3 -m unittest discover -s mod/tools -p 'test_pack_select.py'
       - run: python3 -m unittest discover -s mod/tools -p 'test_check.py'

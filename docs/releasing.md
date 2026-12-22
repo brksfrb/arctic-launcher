@@ -22,6 +22,12 @@ feed using this repository's GitHub Pages site.
    done. GitHub stores a `sha256:` digest for every asset, and the updater refuses assets
    without one.
 
+   `mac-assets` and `sign-release.ps1` both rewrite `SHA256SUMS.txt`. Each keeps the other's
+   entries, and `mac-assets` re-reads the file right before writing and merges again if it
+   changed. The only remaining race is a signing upload landing in the few seconds between that
+   last read and the upload: the Windows hashes would be unsigned ones, and the job's `verify
+   --with-macos` step fails loudly. If that happens, re-run `sign-release.ps1`.
+
 Running the workflow by hand (Actions → Release → Run workflow) builds everything without
 publishing; the downloads are attached to the run (test builds, like a Mac app for a tester).
 
