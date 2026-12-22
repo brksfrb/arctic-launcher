@@ -1,4 +1,5 @@
-//! Pre-launch repair of Fabric's own jar caches (`.fabric/remappedJars`, `.fabric/processedMods`).
+//! Pre-launch repair of the loader's own jar caches (`.fabric/remappedJars`, `.fabric/processedMods`
+//! for Fabric; `.cache/quilt_loader/...` and the older `.quilt_loader/...` for Quilt).
 //!
 //! Fabric Loader writes remapped jars there and reuses them on every later launch without
 //! checking them. A launch killed mid-write leaves a truncated jar, and every launch after that
@@ -13,18 +14,37 @@ use std::time::{Duration, SystemTime};
 const RECENT: Duration = Duration::from_secs(10);
 const MAX_DEPTH: usize = 4;
 
-/// Delete damaged jars in Fabric's caches under `game_dir`. Best effort: never fails the launch.
+/// Cache roots under the game dir, as path components: Fabric / Legacy Fabric, current Quilt
+/// (`.cache/quilt_loader`) and older Quilt (`.quilt_loader`).
+const CACHE_ROOTS: [&[&str]; 3] = [
+    &[".fabric"],
+    &[".cache", "quilt_loader"],
+    &[".quilt_loader"],
+];
+
+/// Delete damaged jars in the loader caches under `game_dir`. Best effort: never fails the launch.
+/// Every path component is checked with `symlink_metadata`; a symlink is never followed.
 pub(super) fn repair(game_dir: &Path) -> usize {
-    let fabric = game_dir.join(".fabric");
-    if !is_real_dir(&fabric) {
-        return 0;
-    }
     let now = SystemTime::now();
     let mut removed = 0;
-    for name in ["remappedJars", "processedMods"] {
-        let dir = fabric.join(name);
-        if is_real_dir(&dir) {
-            removed += scan(&dir, now, 0);
+    for components in CACHE_ROOTS {
+        let mut root = game_dir.to_path_buf();
+        let mut real = true;
+        for c in components {
+            root.push(c);
+            if !is_real_dir(&root) {
+                real = false;
+                break;
+            }
+        }
+        if !real {
+            continue;
+        }
+        for name in ["remappedJars", "processedMods"] {
+            let dir = root.join(name);
+            if is_real_dir(&dir) {
+                removed += scan(&dir, now, 0);
+            }
         }
     }
     removed
@@ -79,7 +99,7 @@ fn remove_if_damaged(path: &Path, now: SystemTime) -> bool {
         .is_some_and(|age| age < RECENT)
     {
         log::debug!(
-            "skipped Fabric cache jar {}: modified in the last {} s",
+            "skipped loader cache jar {}: modified in the last {} s",
             path.display(),
             RECENT.as_secs()
         );
@@ -95,14 +115,14 @@ fn remove_if_damaged(path: &Path, now: SystemTime) -> bool {
     match fs::remove_file(path) {
         Ok(()) => {
             log::warn!(
-                "removed damaged Fabric cache jar {} so Fabric regenerates it",
+                "removed damaged loader cache jar {} so the loader regenerates it",
                 path.display()
             );
             true
         }
         Err(e) => {
             log::warn!(
-                "could not remove damaged Fabric cache jar {}: {e}",
+                "could not remove damaged loader cache jar {}: {e}",
                 path.display()
             );
             false
@@ -217,5 +237,60 @@ mod tests {
         fs::create_dir_all(&game2).unwrap();
         symlink(game.join(".fabric"), game2.join(".fabric")).unwrap();
         assert_eq!(repair(&game2), 0);
+    }
+
+    #[test]
+    fn quilt_caches_are_repaired() {
+        let t = tempfile::tempdir().unwrap();
+        let q = t.path().join(".cache/quilt_loader");
+        let old = t.path().join(".quilt_loader");
+        let bad1 = q.join("remappedJars/minecraft-1.20.1/client.jar");
+        let bad2 = q.join("processedMods/m.jar");
+        let bad3 = old.join("remappedJars/v/client.jar");
+        let good1 = q.join("remappedJars/minecraft-1.20.1/ok.jar");
+        let good2 = old.join("processedMods/ok.jar");
+        let other = q.join("other/broken.jar");
+        let cache_other = t.path().join(".cache/remappedJars/broken.jar");
+        for p in [&bad1, &bad2, &bad3, &other, &cache_other] {
+            broken(p);
+        }
+        valid_jar(&good1);
+        valid_jar(&good2);
+        for p in [&bad1, &bad2, &bad3, &good1, &good2, &other, &cache_other] {
+            age(p);
+        }
+        assert_eq!(repair(t.path()), 3);
+        assert!(!bad1.exists() && !bad2.exists() && !bad3.exists());
+        assert!(good1.exists() && good2.exists() && other.exists() && cache_other.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symlinked_quilt_dirs_are_not_followed() {
+        use std::os::unix::fs::symlink;
+        let t = tempfile::tempdir().unwrap();
+        let outside = t.path().join("outside");
+        let a = outside.join("quilt_loader/remappedJars/a.jar");
+        let b = outside.join("remappedJars/b.jar");
+        broken(&a);
+        broken(&b);
+        age(&a);
+        age(&b);
+        // `.cache` itself is a symlink.
+        let g1 = t.path().join("g1");
+        fs::create_dir_all(&g1).unwrap();
+        symlink(&outside, g1.join(".cache")).unwrap();
+        assert_eq!(repair(&g1), 0);
+        // `.cache/quilt_loader` is a symlink.
+        let g2 = t.path().join("g2");
+        fs::create_dir_all(g2.join(".cache")).unwrap();
+        symlink(outside.join("quilt_loader"), g2.join(".cache/quilt_loader")).unwrap();
+        assert_eq!(repair(&g2), 0);
+        // `.quilt_loader` is a symlink.
+        let g3 = t.path().join("g3");
+        fs::create_dir_all(&g3).unwrap();
+        symlink(&outside, g3.join(".quilt_loader")).unwrap();
+        assert_eq!(repair(&g3), 0);
+        assert!(a.exists() && b.exists());
     }
 }

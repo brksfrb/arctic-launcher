@@ -2817,14 +2817,14 @@ fn is_continuation(line: &str) -> bool {
         || t.starts_with('<')
 }
 
-/// Fabric's own remap/processed-mods cache holds a truncated jar. Arctic deletes it before the
+/// Fabric's or Quilt's own remap/processed-mods cache holds a truncated jar. Arctic deletes it before the
 /// next launch (`launch::fabric_cache`), so this needs no library repair.
 fn fabric_cache_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     static OPENING: OnceLock<Regex> = OnceLock::new();
     static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
     let opening = OPENING.get_or_init(|| {
         Regex::new(
-            r"(?i)\berror (?:opening|reading)[ \t]+[^\r\n]*?[/\\]\.fabric[/\\](?:remappedJars|processedMods)[/\\][^\r\n]*?\.jar",
+            r"(?i)\berror (?:opening|reading)[ \t]+[^\r\n]*?[/\\](\.fabric|\.cache[/\\]quilt_loader|\.quilt_loader)[/\\](?:remappedJars|processedMods)[/\\][^\r\n]*?\.jar",
         )
         .unwrap()
     });
@@ -2836,9 +2836,11 @@ fn fabric_cache_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     });
     let lines: Vec<&str> = text.lines().collect();
     for (i, line) in lines.iter().enumerate() {
-        let Some(m) = opening.find(line) else {
+        let Some(caps) = opening.captures(line) else {
             continue;
         };
+        let m = caps.get(0).unwrap();
+        let fabric = caps.get(1).is_some_and(|c| c.as_str() == ".fabric");
         // The zip error is on the same line (`error opening X.jar: java.util.zip.ZipException: ...`)
         // or in the `Caused by:` lines right after it.
         let same = broken_zip.is_match(&line[m.end()..]);
@@ -2851,12 +2853,19 @@ fn fabric_cache_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             .take_while(|l| is_continuation(l))
             .any(|l| broken_zip.is_match(l));
         if same || next {
-            return Some((
-                Diagnosis::new(
+            let (title, detail) = if fabric {
+                (
                     "Fabric's remapped game cache is damaged",
                     "Fabric's cached remapped jar (in the instance's .fabric folder) is damaged, most likely because an earlier launch was stopped while writing it. Arctic clears it automatically on the next launch: press Play again.",
-                    Vec::new(),
-                ),
+                )
+            } else {
+                (
+                    "The loader's remapped game cache is damaged",
+                    "The loader's cached remapped jar (in the instance's .cache/quilt_loader folder) is damaged, most likely because an earlier launch was stopped while writing it. Arctic clears it automatically on the next launch: press Play again.",
+                )
+            };
+            return Some((
+                Diagnosis::new(title, detail, Vec::new()),
                 head_of(line, 2048).to_owned(),
             ));
         }
@@ -9465,6 +9474,21 @@ USERNAME=someone
                 );
             }
         }
+        // Quilt's caches (current and older layout), Windows and Unix separators.
+        for base in ["/g/.cache/quilt_loader", "/g/.quilt_loader"] {
+            for dir in ["remappedJars", "processedMods"] {
+                for sep in ["/", "\\"] {
+                    let path = format!("{base}/{dir}/v/a.jar").replace('/', sep);
+                    let log = format!(
+                        "java.io.IOException: error reading {path}\nCaused by: java.util.zip.ZipException: zip END header not found\n"
+                    );
+                    let d = diagnose(&log).unwrap();
+                    assert_eq!(d.title, "The loader's remapped game cache is damaged");
+                    assert!(d.detail.contains("press Play again") && !d.repair);
+                }
+            }
+        }
+        assert!(fabric_cache_diagnosis("error opening /g/.cache/other/remappedJars/v/a.jar: java.util.zip.ZipException: zip END header not found").is_none());
         // The zip error may sit up to 8 stack-trace lines below the "error reading" line...
         let frames = "\tat a.b.C.d(C.java:1)\n".repeat(6);
         let deep = format!(
