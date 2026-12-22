@@ -31,6 +31,9 @@ final class ModCatalog {
 	private static final int[] POINTER_COLORS = {0xFF7DD3FC, 0xFFFFFFFF, 0xFF86EFAC, 0xFFFDE047, 0xFFF87171, 0xFFE879F9};
 	private static final int[] DAMAGE_COLORS = {0xFFE11D48, 0xFFF97316, 0xFFFDE047, 0xFF7DD3FC, 0xFFA78BFA, 0xFFFFFFFF};
 	private static final int[] HIT_COLORS = {0xFFFFFFFF, 0xFF7DD3FC, 0xFF86EFAC, 0xFFFDE047, 0xFFF97316, 0xFFE879F9};
+	private static final int[] WATER_COLORS = {0xFF3B8BFF, 0xFF22D3EE, 0xFF7DD3FC, 0xFF86EFAC, 0xFFFFFFFF, 0xFFE879F9};
+	private static final int[] LAVA_COLORS = {0xFFFF7A1A, 0xFFF87171, 0xFFFDE047, 0xFFE11D48, 0xFFFFFFFF, 0xFFE879F9};
+	private static final int[] ARROW_COLORS = {0xFFFFFFFF, 0xFF7DD3FC, 0xFF86EFAC, 0xFFFDE047, 0xFFF87171, 0xFF000000};
 	private static final String[] TIMES = {"mods.time.day", "mods.time.noon", "mods.time.sunset", "mods.time.night", "mods.time.midnight"};
 	private static final int[] TIME_TICKS = {1000, 6000, 12500, 13500, 18000};
 	private static final String[] WIDTHS = {"mods.width.thin", "mods.width.normal", "mods.width.thick"};
@@ -926,6 +929,35 @@ final class ModCatalog {
 							final HudSlot slot = ArcticClient.hud().slot(readout);
 							f.toggle(Lang.t("mods.light_readout"), Lang.t("mods.keep_the_light_8_sky_0_line_on_screen"), () -> slot.enabled, on -> slot.enabled = on);
 						}
+					}));
+		}
+		if (p.liquidSourceWorks()) {
+			out.add(new Mod("liquidsource", Lang.t("mods.liquid_source"), Lang.t("mods.liquid_source_help"),
+					"liquidsource", Category.GAMEPLAY, "water lava source block flow arrow bucket fluid liquid")
+					.toggle(() -> c.liquidSource, on -> c.liquidSource = on)
+					.settings((host, f) -> {
+						f.section(Lang.t("mods.overlay"));
+						f.slider(Lang.t("mods.range"), () -> c.liquidRange, v -> c.liquidRange = (int) v,
+								com.arcticlauncher.client.feature.LiquidSource.MIN_RANGE, com.arcticlauncher.client.feature.LiquidSource.MAX_RANGE, 1, "%.0f");
+						f.choice(Lang.t("mods.liquid_mode"), Lang.all(com.arcticlauncher.client.feature.LiquidSource.MODES), () -> c.liquidMode,
+								i -> c.liquidMode = i);
+						f.key(Lang.t("mods.toggle_key"), Lang.t("mods.liquid_key_help"), Form.key(() -> c.liquidKey, k -> c.liquidKey = k));
+						f.section(Lang.t("mods.liquid_water"));
+						f.toggle(Lang.t("mods.liquid_show_water"), Lang.t("mods.liquid_show_water_help"), () -> c.liquidWater, on -> c.liquidWater = on);
+						f.swatches(Lang.t("mods.liquid_water_color"), WATER_COLORS, () -> 0xFF000000 | c.liquidWaterColor, v -> c.liquidWaterColor = 0xFF000000 | v);
+						f.slider(Lang.t("mods.opacity"), () -> c.liquidWaterOpacity, v -> c.liquidWaterOpacity = (int) v, 0, 100, 5, "%.0f%%");
+						f.section(Lang.t("mods.liquid_lava"));
+						f.toggle(Lang.t("mods.liquid_show_lava"), Lang.t("mods.liquid_show_lava_help"), () -> c.liquidLava, on -> c.liquidLava = on);
+						f.swatches(Lang.t("mods.liquid_lava_color"), LAVA_COLORS, () -> 0xFF000000 | c.liquidLavaColor, v -> c.liquidLavaColor = 0xFF000000 | v);
+						f.slider(Lang.t("mods.opacity"), () -> c.liquidLavaOpacity, v -> c.liquidLavaOpacity = (int) v, 0, 100, 5, "%.0f%%");
+						f.section(Lang.t("mods.liquid_flow"));
+						f.toggle(Lang.t("mods.liquid_arrows"), Lang.t("mods.liquid_arrows_help"), () -> c.liquidArrows, on -> c.liquidArrows = on);
+						f.swatches(Lang.t("mods.liquid_arrow_color"), ARROW_COLORS, () -> 0xFF000000 | c.liquidArrowColor, v -> c.liquidArrowColor = 0xFF000000 | v);
+						f.slider(Lang.t("mods.opacity"), () -> c.liquidArrowOpacity, v -> c.liquidArrowOpacity = (int) v, 0, 100, 5, "%.0f%%");
+						f.slider(Lang.t("mods.liquid_arrow_size"), () -> c.liquidArrowScale, v -> c.liquidArrowScale = (int) v,
+								com.arcticlauncher.client.feature.LiquidSource.MIN_SCALE, com.arcticlauncher.client.feature.LiquidSource.MAX_SCALE, 5, "%.0f%%");
+						f.section(Lang.t("mods.liquid_bucket"));
+						f.toggle(Lang.t("mods.liquid_bucket_check"), Lang.t("mods.liquid_bucket_check_help"), () -> c.liquidBucket, on -> c.liquidBucket = on);
 					}));
 		}
 		out.add(new Mod("enchantdescriptions", Lang.t("mods.enchant_descriptions"),

@@ -278,6 +278,9 @@ public final class ArcticClient {
 				features.combatFx().render(g, config, platform);
 			}
 			hud.render(g, style(), false);
+			if (config.liquidSource && config.liquidBucket && LIQUID_SOURCE.pickUpReady()) {
+				com.arcticlauncher.client.feature.LiquidSource.drawCheck(g, g.width() / 2, g.height() / 2);
+			}
 			if (com.arcticlauncher.client.replay.Replays.recording()) {
 				String recording = Lang.t("mods.rec") + com.arcticlauncher.client.replay.Replays.recordingStatus();
 				g.text(recording, 6, 6, 0xFFFF6767, true);
@@ -377,6 +380,13 @@ public final class ArcticClient {
 	/** The Light Overlay's scan and mesh. */
 	public static com.arcticlauncher.client.feature.LightOverlay lightOverlay() {
 		return LIGHT_OVERLAY;
+	}
+
+	private static final com.arcticlauncher.client.feature.LiquidSource LIQUID_SOURCE = new com.arcticlauncher.client.feature.LiquidSource();
+
+	/** Liquid Source's scan, mesh and bucket check. */
+	public static com.arcticlauncher.client.feature.LiquidSource liquidSource() {
+		return LIQUID_SOURCE;
 	}
 
 	public static com.arcticlauncher.client.feature.Stopwatch stopwatch() {
@@ -527,6 +537,7 @@ public final class ArcticClient {
 			com.arcticlauncher.client.servers.QuickJoin.tick(platform);
 			STOPWATCH.tick(!screenOpen && platform.isKeyDown(config.stopwatchKey));
 			LIGHT_OVERLAY.tick(platform, config, screenOpen);
+			LIQUID_SOURCE.tick(platform, config, screenOpen);
 			com.arcticlauncher.client.feature.HiresScreenshot.tick(platform, config, screenOpen);
 		}
 	}

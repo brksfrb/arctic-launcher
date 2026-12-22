@@ -444,6 +444,32 @@ public final class ClientConfig {
 	public boolean lightShowSafe = true;
 	/** Key that switches the overlay on and off. */
 	public String lightKey = "key.keyboard.unknown";
+	/** Liquid Source: water and lava source blocks highlighted, flow arrows on moving liquid, the bucket check mark. */
+	public boolean liquidSource;
+	/** How far around you it looks, in blocks (4 to 32). */
+	public int liquidRange = 16;
+	/** 0 fill, 1 outline, 2 fill and outline. */
+	public int liquidMode = 2;
+	/** Highlight water (sources, and its arrows). */
+	public boolean liquidWater = true;
+	/** Highlight lava (sources, and its arrows). */
+	public boolean liquidLava = true;
+	/** Water's highlight color (RGB, the alpha byte is ignored) and opacity in percent. */
+	public int liquidWaterColor = 0xFF3B8BFF;
+	public int liquidWaterOpacity = 35;
+	/** Lava's highlight color and opacity. */
+	public int liquidLavaColor = 0xFFFF7A1A;
+	public int liquidLavaOpacity = 40;
+	/** Arrows on flowing (not source) liquid, pointing the way it flows. */
+	public boolean liquidArrows = true;
+	public int liquidArrowColor = 0xFFFFFFFF;
+	public int liquidArrowOpacity = 85;
+	/** Arrow size in percent (10 to 200). */
+	public int liquidArrowScale = 100;
+	/** The green check next to the crosshair when an empty bucket would pick up the source you aim at. */
+	public boolean liquidBucket = true;
+	/** Key that switches Liquid Source on and off (none by default). */
+	public String liquidKey = "key.keyboard.unknown";
 	/** Mob Size: creatures other than players drawn at this scale (0.25 to 3). */
 	public boolean mobSize;
 	/** Fog: stretch (1 to 10 times) or remove the fog. */
@@ -675,6 +701,15 @@ public final class ClientConfig {
 		}
 		lightRange = Math.max(4, Math.min(32, lightRange));
 		lightStyle = Math.max(0, Math.min(2, lightStyle));
+		if (liquidKey == null) {
+			liquidKey = "key.keyboard.unknown";
+		}
+		liquidRange = com.arcticlauncher.client.feature.LiquidSource.clampRange(liquidRange);
+		liquidMode = com.arcticlauncher.client.feature.LiquidSource.clampMode(liquidMode);
+		liquidArrowScale = com.arcticlauncher.client.feature.LiquidSource.clampScale(liquidArrowScale);
+		liquidWaterOpacity = com.arcticlauncher.client.feature.LiquidSource.clampOpacity(liquidWaterOpacity);
+		liquidLavaOpacity = com.arcticlauncher.client.feature.LiquidSource.clampOpacity(liquidLavaOpacity);
+		liquidArrowOpacity = com.arcticlauncher.client.feature.LiquidSource.clampOpacity(liquidArrowOpacity);
 		if (stopwatchKey == null) {
 			stopwatchKey = "key.keyboard.unknown";
 		}

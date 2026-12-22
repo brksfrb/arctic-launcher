@@ -1651,6 +1651,26 @@ final class FabricPlatform implements Platform {
 	//#endif
 
 	@Override
+	public boolean liquidSourceWorks() {
+		return true;
+	}
+
+	@Override
+	public com.arcticlauncher.client.feature.LiquidSource.Probe liquidProbe() {
+		return LiquidSourceDraw.probe();
+	}
+
+	@Override
+	public int liquidAimed() {
+		return LiquidSourceDraw.aimed();
+	}
+
+	@Override
+	public void actionBar(String text) {
+		LiquidSourceDraw.actionBar(text);
+	}
+
+	@Override
 	public boolean itemPhysicsWorks() {
 		return true;
 	}

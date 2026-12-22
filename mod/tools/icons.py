@@ -165,6 +165,14 @@ CUSTOM = {
         <path d="M8.5 14l-2 3.5 1.5 3.5"/>
         <path d="M11 11l4 2 1.5 3"/>
     """,
+    # A water drop (a source block) with a flow arrow beside it.
+    "liquidsource": """
+        <g transform="translate(-2.5 1) scale(0.8)">
+          <path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>
+        </g>
+        <path d="M15.5 12h6"/>
+        <path d="M19 9.5l2.5 2.5-2.5 2.5"/>
+    """,
     # A lower flame with a down arrow.
     "fire": """
         <g transform="translate(-1.5 4.5) scale(0.8)">

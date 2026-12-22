@@ -684,6 +684,26 @@ public final class LegacyPlatform implements Platform {
 	//#endif
 
 	@Override
+	public boolean liquidSourceWorks() {
+		return true;
+	}
+
+	@Override
+	public com.arcticlauncher.client.feature.LiquidSource.Probe liquidProbe() {
+		return LegacyLiquidSource.probe();
+	}
+
+	@Override
+	public int liquidAimed() {
+		return LegacyLiquidSource.aimed();
+	}
+
+	@Override
+	public void actionBar(String text) {
+		LegacyLiquidSource.actionBar(text);
+	}
+
+	@Override
 	public boolean itemPhysicsWorks() {
 		return true;
 	}

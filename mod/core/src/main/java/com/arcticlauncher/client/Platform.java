@@ -588,6 +588,28 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return null;
 	}
 
+	/** Liquid Source works on this version. */
+	default boolean liquidSourceWorks() {
+		return false;
+	}
+
+	/** The world's liquids for Liquid Source, or null (not in a world). */
+	default com.arcticlauncher.client.feature.LiquidSource.Probe liquidProbe() {
+		return null;
+	}
+
+	/**
+	 * What an empty bucket would hit if used now, as a {@link com.arcticlauncher.client.feature.LiquidSource#code} fluid
+	 * code (the game's own bucket ray: your reach, through flowing liquid where the game does), or 0 for no liquid.
+	 */
+	default int liquidAimed() {
+		return 0;
+	}
+
+	/** Show a short note above the hotbar (the game's action bar), like "Liquid Source: ON". */
+	default void actionBar(String text) {
+	}
+
 	/** Item physics works on this version. */
 	default boolean itemPhysicsWorks() {
 		return false;
