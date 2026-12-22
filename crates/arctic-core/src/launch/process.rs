@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use super::LaunchPlan;
+use super::ansi_paths;
 use super::exit_diagnostics::{ChildOutput, ExitDiagnostics};
 use super::logparse::{LogLine, LogParser};
 use super::session::GameSession;
@@ -122,10 +123,12 @@ pub(super) fn spawn_with_session(
     let launch_id = super::instance_probe::new_launch_id();
     // Before the argfile (it holds the access token) exists: a refusal must leave none behind.
     let (mut exe, versions) = game_exe(plan)?;
-    let (args, argfile) = command_args(plan, &launch_id)?;
+    let exe_rewrites = ansi_exe(&exe)?.1;
+    let (args, argfile, mut ansi) = command_line(plan, &launch_id, &ansi_paths::Native)?;
+    ansi.merge(&exe_rewrites);
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
-        let mut cmd = Command::new(exe);
+        let mut cmd = Command::new(ansi_exe_or_same(exe));
         cmd.args(&args)
             .envs(crate::gpu_preference::env(plan.high_performance_gpu))
             .current_dir(&cwd)
@@ -136,6 +139,10 @@ pub(super) fn spawn_with_session(
         cmd.spawn()
     };
     writeln!(log.lock().unwrap(), "{versions}").ok();
+    if !ansi.is_empty() {
+        log::info!("{}", ansi.log_line());
+        writeln!(log.lock().unwrap(), "{}", ansi.log_line()).ok();
+    }
     // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis.
     if let Some(probe) = super::display_probe::line_for(&plan.args) {
         log::info!("{probe}");
@@ -566,6 +573,7 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     rotate_game_log(&plan.log_file);
     let mut log = File::create(&plan.log_file).at(&plan.log_file)?;
     let (exe, versions) = game_exe(plan)?;
+    let exe_rewrites = ansi_exe(&exe)?.1;
     if plan.managed_runtime.is_some() {
         let id = uuid::Uuid::new_v4();
         let at = std::time::UNIX_EPOCH
@@ -582,11 +590,15 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     }
     let log_err = log.try_clone().at(&plan.log_file)?;
     let launch_id = super::instance_probe::new_launch_id();
-    let (args, argfile) = command_args(plan, &launch_id)?;
+    let (args, argfile, mut ansi) = command_line(plan, &launch_id, &ansi_paths::Native)?;
+    ansi.merge(&exe_rewrites);
+    if !ansi.is_empty() {
+        writeln!(log, "{}", ansi.log_line()).at(&plan.log_file)?;
+    }
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
         writeln!(&log, "{}", game_cwd_diagnostics(&cwd, &canonical_cwd, exe))?;
-        Command::new(exe)
+        Command::new(ansi_exe_or_same(exe))
             .args(&args)
             .envs(crate::gpu_preference::env(plan.high_performance_gpu))
             .current_dir(&cwd)
@@ -735,7 +747,34 @@ fn ended_line(
     )
 }
 
+/// `exe` as Java can find its own runtime from it (see [`ansi_paths`]), or a refusal.
+fn ansi_exe(exe: &Path) -> Result<(PathBuf, ansi_paths::Rewrites)> {
+    let (path, rewrites) = ansi_paths::rewrite_exe(&exe.to_string_lossy(), &ansi_paths::Native)?;
+    let path = if rewrites.is_empty() {
+        exe.to_path_buf()
+    } else {
+        PathBuf::from(path)
+    };
+    Ok((path, rewrites))
+}
+
+/// [`ansi_exe`] for the fallback Java, where a refusal is not wanted: the plain path then.
+fn ansi_exe_or_same(exe: &Path) -> PathBuf {
+    ansi_exe(exe).map_or_else(|_| exe.to_path_buf(), |(path, _)| path)
+}
+
+#[cfg(test)]
 fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Option<PathBuf>)> {
+    command_line(plan, launch_id, &ansi_paths::Native).map(|(args, file, _)| (args, file))
+}
+
+/// [`command_args`] with the paths Java can't read (see [`ansi_paths`]) made readable, and a log line
+/// saying so when any were.
+fn command_line(
+    plan: &LaunchPlan,
+    launch_id: &str,
+    env: &dyn ansi_paths::AnsiPaths,
+) -> Result<(Vec<String>, Option<PathBuf>, ansi_paths::Rewrites)> {
     // Portal instances run with home as cwd; keep diagnostics in the instance.
     let dir = std::path::absolute(&plan.game_dir).at(&plan.game_dir)?;
     let mut args = vec![
@@ -752,10 +791,13 @@ fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Opti
         ));
     }
     args.extend_from_slice(&plan.args);
+    let base = dir.to_string_lossy();
+    // Before the argfile (it holds the access token) is written: a refusal leaves none behind.
+    let (direct, mut rewrites) = ansi_paths::rewrite_args(&args, &base, env, false)?;
     let length =
-        args.iter().map(|a| a.chars().count() + 3).sum::<usize>() + plan.java.as_os_str().len();
+        direct.iter().map(|a| a.chars().count() + 3).sum::<usize>() + plan.java.as_os_str().len();
     if !cfg!(windows) || length <= MAX_COMMAND_CHARS {
-        return Ok((args, None));
+        return Ok((direct, None, rewrites));
     }
     if !java_reads_argfiles(&plan.java) {
         return Err(crate::Error::Other(format!(
@@ -765,12 +807,19 @@ fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Opti
         )));
     }
     let file = plan.log_file.with_extension("args");
-    std::fs::write(&file, argfile_text(&args)).at(&file)?;
+    // Java reads the file's bytes in the ANSI code page: its text must be ASCII (or the code page UTF-8).
+    let (in_file, file_rewrites) = ansi_paths::rewrite_args(&args, &base, env, true)?;
+    rewrites = file_rewrites;
+    let token = format!("@{}", file.display());
+    let (token, token_rewrites) =
+        ansi_paths::rewrite_args(std::slice::from_ref(&token), &base, env, false)?;
+    rewrites.merge(&token_rewrites);
+    std::fs::write(&file, argfile_text(&in_file)).at(&file)?;
     log::info!(
         "command line of {length} characters: arguments passed in {}",
         file.display()
     );
-    Ok((vec![format!("@{}", file.display())], Some(file)))
+    Ok((token, Some(file), rewrites))
 }
 
 /// One quoted argument per line; inside quotes a backslash starts an escape, so paths need theirs doubled.
@@ -1401,6 +1450,81 @@ mod tests {
                 "net.minecraft.client.Main"
             ]
         );
+    }
+
+    /// Windows-style paths on a code page that holds only ASCII, with no 8.3 names.
+    struct AsciiOnly;
+
+    impl ansi_paths::AnsiPaths for AsciiOnly {
+        fn code_page(&self) -> u32 {
+            1252
+        }
+        fn is_unicode(&self) -> bool {
+            false
+        }
+        fn representable(&self, text: &str) -> bool {
+            text.is_ascii()
+        }
+        fn short_path(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+
+    fn plain_plan(game_dir: &Path, args: Vec<String>) -> LaunchPlan {
+        LaunchPlan {
+            java: PathBuf::from("java"),
+            args,
+            game_dir: game_dir.to_path_buf(),
+            log_file: game_dir.join("game.log"),
+            high_performance_gpu: false,
+            maximize_window: false,
+            managed_runtime: None,
+            custom_max_heap: false,
+            shaders_switched_on: false,
+            secrets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_unreadable_path_stops_the_launch_before_any_argfile_exists() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = plain_plan(
+            temp.path(),
+            vec![
+                "-cp".into(),
+                "D:\\Games\u{1F339}\\lib\\a.jar".into(),
+                "--accessToken".into(),
+                "secret-token".into(),
+            ],
+        );
+        let err = command_line(&plan, "test-launch", &AsciiOnly).unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("C:\\ArcticData"), "{text}");
+        assert!(text.contains("Settings > Storage"), "{text}");
+        assert!(!text.contains("Games"), "{text}");
+        assert!(!temp.path().join("game.args").exists());
+    }
+
+    #[test]
+    fn readable_launch_paths_are_not_rewritten() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = plain_plan(
+            temp.path(),
+            vec!["-cp".into(), "D:\\Games\\lib\\a.jar".into()],
+        );
+        let (args, file, rewrites) = command_line(&plan, "test-launch", &AsciiOnly).unwrap();
+        assert!(file.is_none());
+        assert!(rewrites.is_empty());
+        assert_eq!(args[args.len() - 1], "D:\\Games\\lib\\a.jar");
+    }
+
+    #[test]
+    fn a_path_under_the_game_folder_is_passed_relative_when_it_has_no_short_name() {
+        let base = "C:\\Users\\Test\u{1F339}\\inst";
+        let args = vec![format!("--assetsDir={base}\\assets")];
+        let (out, rewrites) = ansi_paths::rewrite_args(&args, base, &AsciiOnly, false).unwrap();
+        assert_eq!(out[0], "--assetsDir=assets");
+        assert_eq!(rewrites.relative, 1);
     }
 
     #[test]

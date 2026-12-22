@@ -1,0 +1,555 @@
+//! Windows: paths Java can't read.
+//!
+//! `java.exe` takes its command line (and the text of an `@argfile`) from Windows as UTF-16 and converts it to
+//! `char*` with the active ANSI code page (`WideCharToMultiByte(CP_ACP, ...)` in OpenJDK's `JLI_Launch` /
+//! `args.c`). A character the code page lacks (an emoji in the user folder under code page 1252, say) becomes
+//! `?`, the classpath, `-javaagent`, `-D...` paths and `--gameDir` no longer name real files, and the JVM
+//! exits with code 2 before it logs anything. Rust hands the arguments over as UTF-16 (`CreateProcessW`), so
+//! the loss happens inside Java. A UTF-8 code page (65001, "Beta: Use Unicode UTF-8") represents everything.
+//!
+//! Only paths that the code page can't represent are touched: first their 8.3 short name, then a path
+//! relative to the game folder (Java resolves it against its working directory, which it gets as UTF-16),
+//! and when neither is possible the launch is refused before Java starts. The decisions are pure functions
+//! over [`AnsiPaths`], so they are tested on every platform; the Windows API sits behind `cfg(windows)`.
+
+use crate::{Error, Result};
+
+/// What the platform says about the active ANSI code page.
+pub(crate) trait AnsiPaths {
+    /// The active ANSI code page (`GetACP()`); 0 where there is none.
+    fn code_page(&self) -> u32;
+    /// Whether the code page holds every Unicode character (UTF-8, GB18030).
+    fn is_unicode(&self) -> bool;
+    /// Whether `text` converts to the code page with no replacement character and no best-fit
+    /// substitution (so "é" to "e" counts as lost too).
+    fn representable(&self, text: &str) -> bool;
+    /// The 8.3 short form of an existing path, if there is one.
+    fn short_path(&self, path: &str) -> Option<String>;
+}
+
+/// The real thing: Windows' code page and short names. Elsewhere nothing is ever lost.
+pub(crate) struct Native;
+
+#[cfg(not(windows))]
+impl AnsiPaths for Native {
+    fn code_page(&self) -> u32 {
+        0
+    }
+    fn is_unicode(&self) -> bool {
+        true
+    }
+    fn representable(&self, _: &str) -> bool {
+        true
+    }
+    fn short_path(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+#[cfg(windows)]
+impl AnsiPaths for Native {
+    fn code_page(&self) -> u32 {
+        // SAFETY: no arguments, no pointers.
+        unsafe { windows_sys::Win32::Globalization::GetACP() }
+    }
+
+    fn is_unicode(&self) -> bool {
+        matches!(self.code_page(), 65001 | 54936)
+    }
+
+    fn representable(&self, text: &str) -> bool {
+        use windows_sys::Win32::Globalization::{WC_NO_BEST_FIT_CHARS, WideCharToMultiByte};
+        if self.is_unicode() || text.is_ascii() {
+            return true;
+        }
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let (Ok(len), Some(capacity)) = (i32::try_from(wide.len()), wide.len().checked_mul(4))
+        else {
+            return false;
+        };
+        let Ok(capacity_i32) = i32::try_from(capacity) else {
+            return false;
+        };
+        let mut out = vec![0u8; capacity];
+        let mut used_default = 0i32;
+        // SAFETY: `wide` and `out` are live for the call and their lengths are passed with them.
+        let written = unsafe {
+            WideCharToMultiByte(
+                self.code_page(),
+                WC_NO_BEST_FIT_CHARS,
+                wide.as_ptr(),
+                len,
+                out.as_mut_ptr(),
+                capacity_i32,
+                std::ptr::null(),
+                &mut used_default,
+            )
+        };
+        written > 0 && used_default == 0
+    }
+
+    fn short_path(&self, path: &str) -> Option<String> {
+        use windows_sys::Win32::Storage::FileSystem::GetShortPathNameW;
+        let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: `wide` is NUL-terminated; a null buffer of length 0 asks for the size.
+        let needed = unsafe { GetShortPathNameW(wide.as_ptr(), std::ptr::null_mut(), 0) };
+        if needed == 0 {
+            return None;
+        }
+        let mut buffer = vec![0u16; needed as usize];
+        // SAFETY: `buffer` holds `needed` units.
+        let written =
+            unsafe { GetShortPathNameW(wide.as_ptr(), buffer.as_mut_ptr(), buffer.len() as u32) };
+        if written == 0 || written as usize >= buffer.len() {
+            return None;
+        }
+        String::from_utf16(&buffer[..written as usize]).ok()
+    }
+}
+
+/// What was rewritten, for the launcher log. Holds counts only, never a path.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct Rewrites {
+    pub code_page: u32,
+    pub shortened: usize,
+    pub relative: usize,
+}
+
+/// The log line that records it: the fact the crash report's diagnosis looks for.
+pub(crate) const LOG_PREFIX: &str = "[Arctic diagnostics] non-ANSI launch paths: ";
+
+impl Rewrites {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.shortened + self.relative == 0
+    }
+
+    pub(crate) fn merge(&mut self, other: &Self) {
+        self.shortened += other.shortened;
+        self.relative += other.relative;
+    }
+
+    pub(crate) fn log_line(&self) -> String {
+        format!(
+            "{LOG_PREFIX}ANSI code page {}; {} path(s) rewritten ({} to 8.3 short names, {} relative to the game folder)",
+            self.code_page,
+            self.shortened + self.relative,
+            self.shortened,
+            self.relative
+        )
+    }
+}
+
+/// The error for a path nothing can make readable. No path in it.
+pub(crate) fn refusal(code_page: u32) -> Error {
+    Error::Other(format!(
+        "Java can't read this PC's file paths: your Windows user folder name contains characters \
+         that Windows' ANSI code page {code_page} can't hold, and Windows has no short name for it. Move the \
+         data folder to a plain path like C:\\ArcticData (Settings > Storage), then press Play again."
+    ))
+}
+
+fn is_separator(c: char) -> bool {
+    c == '\\' || c == '/'
+}
+
+/// Whether `text` can go to Java as it is. In an `@argfile` the bytes are UTF-8 whatever the code page,
+/// and Java reads them in the code page, so only ASCII (or a UTF-8 code page) survives there.
+fn fits(env: &dyn AnsiPaths, text: &str, in_argfile: bool) -> bool {
+    if in_argfile {
+        text.is_ascii() || env.is_unicode()
+    } else {
+        env.representable(text)
+    }
+}
+
+/// Byte ranges of the absolute Windows paths in one argument: `C:\...`, `\\server\...`, found at the start
+/// or after `=`, `:`, `;`, `@` or a quote, and running to the next `;` (a classpath separator). A
+/// `-javaagent:` value stops after `.jar`, where the agent's options start.
+fn path_spans(arg: &str) -> Vec<(usize, usize)> {
+    let bytes = arg.as_bytes();
+    let agent = arg.starts_with("-javaagent:");
+    let mut spans = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let after_boundary = i == 0 || matches!(bytes[i - 1], b'=' | b':' | b';' | b'@' | b'"');
+        let drive = bytes[i].is_ascii_alphabetic()
+            && bytes.get(i + 1) == Some(&b':')
+            && bytes.get(i + 2).is_some_and(|c| matches!(c, b'\\' | b'/'));
+        let unc = bytes[i] == b'\\' && bytes.get(i + 1) == Some(&b'\\');
+        if !(after_boundary && (drive || unc)) {
+            i += 1;
+            continue;
+        }
+        let mut end = arg[i..].find(';').map_or(arg.len(), |n| i + n);
+        if agent && let Some(n) = arg[i..end].to_ascii_lowercase().find(".jar=") {
+            end = i + n + ".jar".len();
+        }
+        spans.push((i, end));
+        i = end;
+    }
+    spans
+}
+
+/// `path` as the short form of its longest existing part plus the rest (a file about to be written has no
+/// short name of its own).
+fn shorten(path: &str, env: &dyn AnsiPaths) -> Option<String> {
+    let mut rest: Vec<&str> = Vec::new();
+    let mut current = path.trim_end_matches(is_separator);
+    loop {
+        if let Some(short) = env.short_path(current) {
+            let mut out = short.trim_end_matches(is_separator).to_owned();
+            for part in rest.iter().rev() {
+                out.push('\\');
+                out.push_str(part);
+            }
+            return Some(out);
+        }
+        let at = current.rfind(is_separator)?;
+        rest.push(&current[at + 1..]);
+        current = &current[..at];
+        if current.is_empty() || current.ends_with(':') {
+            return None;
+        }
+    }
+}
+
+/// `path` relative to the directory `base` (both absolute, on the same drive, no `.` or `..` inside).
+fn relative(path: &str, base: &str) -> Option<String> {
+    let split = |s: &str| -> Vec<String> {
+        s.split(is_separator)
+            .filter(|p| !p.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let drive = |s: &str| s.len() >= 3 && s.as_bytes()[1] == b':';
+    if !drive(path) || !drive(base) {
+        return None;
+    }
+    let (path, base) = (split(path), split(base));
+    if path.iter().chain(&base).any(|p| p == "." || p == "..") {
+        return None;
+    }
+    if !path[0].eq_ignore_ascii_case(&base[0]) {
+        return None;
+    }
+    let common = path
+        .iter()
+        .zip(&base)
+        .take_while(|(a, b)| a.to_lowercase() == b.to_lowercase())
+        .count();
+    let mut out: Vec<&str> = vec![".."; base.len() - common];
+    out.extend(path[common..].iter().map(String::as_str));
+    if out.is_empty() {
+        out.push(".");
+    }
+    Some(out.join("\\"))
+}
+
+enum Fix {
+    Short(String),
+    Relative(String),
+}
+
+fn fix_path(
+    path: &str,
+    base: &str,
+    env: &dyn AnsiPaths,
+    in_argfile: bool,
+) -> std::result::Result<Fix, ()> {
+    if let Some(short) = shorten(path, env)
+        && fits(env, &short, in_argfile)
+    {
+        return Ok(Fix::Short(short));
+    }
+    if let Some(relative) = relative(path, base)
+        && fits(env, &relative, in_argfile)
+    {
+        return Ok(Fix::Relative(relative));
+    }
+    Err(())
+}
+
+/// `args` with every path the code page can't represent made readable. `base` is the game folder Java runs
+/// in. Arguments that are fine come back untouched.
+pub(crate) fn rewrite_args(
+    args: &[String],
+    base: &str,
+    env: &dyn AnsiPaths,
+    in_argfile: bool,
+) -> Result<(Vec<String>, Rewrites)> {
+    let mut total = Rewrites {
+        code_page: env.code_page(),
+        ..Rewrites::default()
+    };
+    let mut out = Vec::with_capacity(args.len());
+    for arg in args {
+        if fits(env, arg, in_argfile) {
+            out.push(arg.clone());
+            continue;
+        }
+        let mut text = arg.clone();
+        let mut done = Rewrites::default();
+        for (start, end) in path_spans(arg).into_iter().rev() {
+            let path = &arg[start..end];
+            if fits(env, path, in_argfile) {
+                continue;
+            }
+            match fix_path(path, base, env, in_argfile) {
+                Ok(Fix::Short(p)) => {
+                    done.shortened += 1;
+                    text.replace_range(start..end, &p);
+                }
+                Ok(Fix::Relative(p)) => {
+                    done.relative += 1;
+                    text.replace_range(start..end, &p);
+                }
+                Err(()) => return Err(refusal(total.code_page)),
+            }
+        }
+        total.merge(&done);
+        out.push(text);
+    }
+    Ok((out, total))
+}
+
+/// The Java executable as a path Java can find its own runtime from (it locates it by its own file name,
+/// read through the ANSI API): the path itself, or its 8.3 form, or a refusal.
+pub(crate) fn rewrite_exe(exe: &str, env: &dyn AnsiPaths) -> Result<(String, Rewrites)> {
+    let mut rewrites = Rewrites {
+        code_page: env.code_page(),
+        ..Rewrites::default()
+    };
+    if env.representable(exe) {
+        return Ok((exe.to_owned(), rewrites));
+    }
+    match shorten(exe, env) {
+        Some(short) if env.representable(&short) => {
+            rewrites.shortened = 1;
+            Ok((short, rewrites))
+        }
+        _ => Err(refusal(rewrites.code_page)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    /// A code page holding ASCII and "é" only, and a volume with the given short names.
+    struct Fake {
+        unicode: bool,
+        short: HashMap<&'static str, &'static str>,
+    }
+
+    impl Fake {
+        fn latin(short: &[(&'static str, &'static str)]) -> Self {
+            Self {
+                unicode: false,
+                short: short.iter().copied().collect(),
+            }
+        }
+    }
+
+    impl AnsiPaths for Fake {
+        fn code_page(&self) -> u32 {
+            if self.unicode { 65001 } else { 1252 }
+        }
+        fn is_unicode(&self) -> bool {
+            self.unicode
+        }
+        fn representable(&self, text: &str) -> bool {
+            self.unicode || text.chars().all(|c| c.is_ascii() || c == 'é')
+        }
+        fn short_path(&self, path: &str) -> Option<String> {
+            self.short
+                .get(path.replace('/', "\\").as_str())
+                .map(|s| (*s).to_owned())
+        }
+    }
+
+    const HOME: &str = "C:\\Users\\TestUser🌹";
+    const HOME_SHORT: &str = "C:\\Users\\TESTUS~1";
+    const BASE: &str = "C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic\\instances\\one";
+
+    fn strings(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_representable_check_tells_ascii_accents_and_emoji_apart() {
+        let env = Fake::latin(&[]);
+        assert!(env.representable("C:\\Users\\Jane"));
+        assert!(env.representable("C:\\Users\\José"));
+        assert!(!env.representable("C:\\Users\\Jane Doe🌹"));
+    }
+
+    #[test]
+    fn a_utf8_code_page_changes_nothing() {
+        let env = Fake {
+            unicode: true,
+            short: HashMap::new(),
+        };
+        let args = strings(&[
+            "-cp",
+            "C:\\Users\\TestUser🌹\\lib\\a.jar",
+            "--gameDir",
+            BASE,
+        ]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(out, args);
+        assert!(rewrites.is_empty());
+    }
+
+    #[test]
+    fn representable_paths_are_left_as_they_are() {
+        let env = Fake::latin(&[]);
+        let args = strings(&[
+            "-cp",
+            "C:\\Users\\José\\lib\\a.jar;C:\\Users\\José\\lib\\b.jar",
+            "-Dfoo=C:\\Users\\José\\x",
+        ]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(out, args);
+        assert!(rewrites.is_empty());
+    }
+
+    #[test]
+    fn an_unrepresentable_user_folder_goes_through_its_short_name() {
+        let env = Fake::latin(&[(HOME, HOME_SHORT)]);
+        let args = strings(&[
+            "-javaagent:C:\\Users\\TestUser🌹\\a\\arctic.jar=port=1",
+            "-Djava.library.path=C:\\Users\\TestUser🌹\\natives",
+            "-cp",
+            "C:\\Users\\TestUser🌹\\lib\\a.jar;D:\\plain\\b.jar",
+            "--gameDir",
+            "C:/Users/TestUser🌹/game",
+        ]);
+        // Nothing but the home folder has a short name: the parts below it are found by walking up.
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(
+            out,
+            strings(&[
+                "-javaagent:C:\\Users\\TESTUS~1\\a\\arctic.jar=port=1",
+                "-Djava.library.path=C:\\Users\\TESTUS~1\\natives",
+                "-cp",
+                "C:\\Users\\TESTUS~1\\lib\\a.jar;D:\\plain\\b.jar",
+                "--gameDir",
+                "C:\\Users\\TESTUS~1\\game",
+            ])
+        );
+        assert_eq!((rewrites.shortened, rewrites.relative), (4, 0));
+        assert_eq!(rewrites.code_page, 1252);
+        assert!(!rewrites.log_line().contains("TestUser"));
+        assert!(rewrites.log_line().starts_with(LOG_PREFIX));
+    }
+
+    #[test]
+    fn a_short_name_that_is_itself_unrepresentable_is_not_used() {
+        let env = Fake::latin(&[(HOME, "C:\\Users\\TESTUS~1🌹")]);
+        let args = strings(&[
+            "--gameDir",
+            "C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic\\instances\\one\\game",
+        ]);
+        // Falls back to the path relative to the game folder (the game folder's own parent chain).
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(out, strings(&["--gameDir", "game"]));
+        assert_eq!((rewrites.shortened, rewrites.relative), (0, 1));
+    }
+
+    #[test]
+    fn without_short_names_paths_become_relative_to_the_game_folder() {
+        let env = Fake::latin(&[]);
+        let args = strings(&[
+            "-cp",
+            "C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic\\libraries\\a.jar;C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic\\instances\\one\\mods\\m.jar",
+        ]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(out[1], "..\\..\\libraries\\a.jar;mods\\m.jar");
+        assert_eq!((rewrites.shortened, rewrites.relative), (0, 2));
+    }
+
+    #[test]
+    fn a_path_on_another_drive_with_no_short_name_is_refused() {
+        let env = Fake::latin(&[]);
+        let args = strings(&["-cp", "D:\\Spiele🌹\\lib\\a.jar"]);
+        let err = rewrite_args(&args, BASE, &env, false)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("C:\\ArcticData"), "{err}");
+        assert!(err.contains("Settings > Storage"), "{err}");
+        assert!(err.contains("1252"), "{err}");
+        assert!(!err.contains("Spiele") && !err.contains("🌹"), "{err}");
+    }
+
+    #[test]
+    fn a_new_file_is_shortened_through_its_folder() {
+        let env = Fake::latin(&[(HOME, HOME_SHORT)]);
+        let args = strings(&["-XX:ErrorFile=C:\\Users\\TestUser🌹\\g\\hs_err_pid%p.log"]);
+        let (out, _) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(
+            out[0],
+            "-XX:ErrorFile=C:\\Users\\TESTUS~1\\g\\hs_err_pid%p.log"
+        );
+    }
+
+    #[test]
+    fn an_argfile_needs_ascii_even_where_the_code_page_has_the_accent() {
+        let env = Fake::latin(&[("C:\\Users\\José", "C:\\Users\\JOS~1")]);
+        let args = strings(&["-cp", "C:\\Users\\José\\lib\\a.jar"]);
+        let (direct, _) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(direct, args);
+        let (in_file, rewrites) = rewrite_args(&args, BASE, &env, true).unwrap();
+        assert_eq!(in_file[1], "C:\\Users\\JOS~1\\lib\\a.jar");
+        assert_eq!(rewrites.shortened, 1);
+    }
+
+    #[test]
+    fn non_path_arguments_are_not_mistaken_for_paths() {
+        let env = Fake::latin(&[]);
+        let args = strings(&["--version", "1.21", "--title", "Wörld🌹 C:", "--x=a:b🌹"]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(out, args);
+        assert!(rewrites.is_empty());
+    }
+
+    #[test]
+    fn the_java_executable_is_shortened_or_refused() {
+        let java = "C:\\Users\\TestUser🌹\\rt\\bin\\javaw.exe";
+        let env = Fake::latin(&[(HOME, HOME_SHORT)]);
+        let (exe, rewrites) = rewrite_exe(java, &env).unwrap();
+        assert_eq!(exe, "C:\\Users\\TESTUS~1\\rt\\bin\\javaw.exe");
+        assert_eq!(rewrites.shortened, 1);
+        let (same, rewrites) = rewrite_exe("C:\\jre\\bin\\javaw.exe", &env).unwrap();
+        assert_eq!(same, "C:\\jre\\bin\\javaw.exe");
+        assert!(rewrites.is_empty());
+        assert!(rewrite_exe(java, &Fake::latin(&[])).is_err());
+    }
+
+    #[test]
+    fn path_spans_find_classpath_entries_and_agent_options() {
+        let arg = "C:\\a b\\x.jar;\\\\srv\\share\\y.jar;rel\\z.jar";
+        let spans = path_spans(arg);
+        let found: Vec<&str> = spans.iter().map(|&(s, e)| &arg[s..e]).collect();
+        assert_eq!(found, ["C:\\a b\\x.jar", "\\\\srv\\share\\y.jar"]);
+        let agent = "-javaagent:C:\\a\\arctic.JAR=a=C:\\b";
+        let spans = path_spans(agent);
+        assert_eq!(&agent[spans[0].0..spans[0].1], "C:\\a\\arctic.JAR");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn the_real_code_page_check_agrees_with_windows() {
+        let env = Native;
+        assert!(env.representable("C:\\Users\\Jane"));
+        let cp = env.code_page();
+        assert!(cp != 0);
+        // An emoji is lost in every single-byte and double-byte code page; only UTF-8/GB18030 hold it.
+        assert_eq!(env.representable("Jane Doe🌹"), env.is_unicode());
+        // A folder that exists has a short path (or none when 8.3 names are off); it is never wrong.
+        let temp = std::env::temp_dir();
+        if let Some(short) = env.short_path(temp.to_str().unwrap()) {
+            assert!(std::path::Path::new(&short).exists());
+        }
+    }
+}
