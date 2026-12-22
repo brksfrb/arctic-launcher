@@ -28,6 +28,10 @@ public final class ArcticMod implements ClientModInitializer {
 		//#if MC >= 1.13
 		com.arcticlauncher.client.replay.Replays.backend(com.arcticlauncher.mod.replay.ReplayPlayback.INSTANCE);
 		//#endif
+		//#if MC >= 1.21.11
+		// Chat spacing uses Inter's line box; load the AWT font library off the render thread.
+		FancyFontMetrics.prewarm();
+		//#endif
 		//#if DEV_SCENES
 		SelfTest.maybeStart();
 		//#endif
