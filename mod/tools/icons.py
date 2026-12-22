@@ -165,6 +165,16 @@ CUSTOM = {
         <path d="M8.5 14l-2 3.5 1.5 3.5"/>
         <path d="M11 11l4 2 1.5 3"/>
     """,
+    # A map pin (the point) and you (a dot), with a dotted line between: how far away it is.
+    "distancecounter": """
+        <g transform="translate(9.5 0.5) scale(0.58)">
+          <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/>
+          <circle cx="12" cy="10" r="3"/>
+        </g>
+        <circle cx="4.5" cy="19.5" r="1.8"/>
+        <path d="M9.4 16.9h.01"/>
+        <path d="M12.9 15.1h.01"/>
+    """,
     # A lower flame with a down arrow.
     "fire": """
         <g transform="translate(-1.5 4.5) scale(0.8)">

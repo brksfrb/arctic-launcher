@@ -684,6 +684,26 @@ public final class LegacyPlatform implements Platform {
 	//#endif
 
 	@Override
+	public boolean distanceCounterWorks() {
+		return true;
+	}
+
+	@Override
+	public int[] targetedBlock() {
+		return LegacyDistanceCounter.targetedBlock();
+	}
+
+	@Override
+	public Object levelKey() {
+		return mc().world;
+	}
+
+	@Override
+	public void actionBar(String text) {
+		LegacyDistanceCounter.actionBar(text);
+	}
+
+	@Override
 	public boolean itemPhysicsWorks() {
 		return true;
 	}

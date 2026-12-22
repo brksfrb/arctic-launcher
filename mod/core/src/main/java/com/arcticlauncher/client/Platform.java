@@ -588,6 +588,25 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return null;
 	}
 
+	/** Distance Counter (its keys, marker box and readout) works on this version. */
+	default boolean distanceCounterWorks() {
+		return false;
+	}
+
+	/** The block under the crosshair as the game picked it (within your reach) as {x, y, z}, or null (air, a creature). */
+	default int[] targetedBlock() {
+		return null;
+	}
+
+	/** The world loaded now (compared by identity: a new one on every join, server switch and dimension change), or null. */
+	default Object levelKey() {
+		return null;
+	}
+
+	/** Show a short note above the hotbar (the game's action bar), like "Point set (4, 64, -2)". */
+	default void actionBar(String text) {
+	}
+
 	/** Item physics works on this version. */
 	default boolean itemPhysicsWorks() {
 		return false;

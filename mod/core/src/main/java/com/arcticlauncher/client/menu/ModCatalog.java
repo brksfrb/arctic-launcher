@@ -30,6 +30,7 @@ final class ModCatalog {
 	private static final int[] WATERMARK_COLORS = {0xFFFFFFFF, 0xFF7DD3FC, 0xFF86EFAC, 0xFFFDE047, 0xFFFB923C, 0xFFF87171, 0xFFE879F9, 0xFFC4B5FD};
 	private static final int[] POINTER_COLORS = {0xFF7DD3FC, 0xFFFFFFFF, 0xFF86EFAC, 0xFFFDE047, 0xFFF87171, 0xFFE879F9};
 	private static final int[] DAMAGE_COLORS = {0xFFE11D48, 0xFFF97316, 0xFFFDE047, 0xFF7DD3FC, 0xFFA78BFA, 0xFFFFFFFF};
+	private static final int[] DISTANCE_COLORS = {0xFF22D3EE, 0xFF86EFAC, 0xFFFDE047, 0xFFF97316, 0xFFF87171, 0xFFE879F9, 0xFFFFFFFF};
 	private static final int[] HIT_COLORS = {0xFFFFFFFF, 0xFF7DD3FC, 0xFF86EFAC, 0xFFFDE047, 0xFFF97316, 0xFFE879F9};
 	private static final String[] TIMES = {"mods.time.day", "mods.time.noon", "mods.time.sunset", "mods.time.night", "mods.time.midnight"};
 	private static final int[] TIME_TICKS = {1000, 6000, 12500, 13500, 18000};
@@ -299,6 +300,7 @@ final class ModCatalog {
 			for (Mod existing : out) {
 				// Merge semantic pairs by stable ids so the card set is the same in every locale.
 				if (("scoreboard".equals(w.id) && "scoreboard".equals(existing.id))
+						|| ("distance".equals(w.id) && "distancecounter".equals(existing.id))
 						|| ("held".equals(w.id) && "helditem".equals(existing.id) && p.hasScreenHooks())) feature = existing;
 			}
 			if (feature == null) {
@@ -928,6 +930,9 @@ final class ModCatalog {
 						}
 					}));
 		}
+		if (p.distanceCounterWorks()) {
+			out.add(distanceCounter(c));
+		}
 		out.add(new Mod("enchantdescriptions", Lang.t("mods.enchant_descriptions"),
 				Lang.t("mods.enchant_descriptions_help"), "tooltips", Category.GAMEPLAY, "enchant book tooltip")
 				.toggle(() -> c.enchantDescriptions, on -> c.enchantDescriptions = on)
@@ -1225,6 +1230,65 @@ final class ModCatalog {
 		f.toggle(Lang.t("mods.name_tags"), Lang.t("mods.above_players_heads"), () -> c.tierNametags, on -> c.tierNametags = on);
 		f.toggle(Lang.t("mods.tab_list"), Lang.t("mods.in_the_player_list"), () -> c.tierTab, on -> c.tierTab = on);
 		f.note(Lang.t("mods.players_are_looked_up_on") + source.label() + Lang.t("mods.by_their_account_untested_players_show"));
+	}
+
+	/**
+	 * The Distance Counter card: on and off, its three keys, the marker box, and the readout's lines. Its HUD widget
+	 * ("distance") is merged in below, so the card also has the readout's Show switch, preview and look.
+	 */
+	private static Mod distanceCounter(final ClientConfig c) {
+		Mod m = new Mod("distancecounter", Lang.t("mods.distance_counter"), Lang.t("mods.distance_counter_help"), "distancecounter",
+				Category.HUD, "distance counter point anchor marker blocks away how far measure ruler range")
+				.toggle(() -> c.distanceCounter, on -> {
+					c.distanceCounter = on;
+					HudWidget readout = hudWidget("distance");
+					if (readout != null && on) {
+						// Switching the mod on shows its readout; hiding the readout alone is the Show switch's job.
+						ArcticClient.hud().slot(readout).enabled = true;
+					}
+					if (!on) {
+						ArcticClient.distanceCounter().clear();
+					}
+				})
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.distance_keys"));
+					f.key(Lang.t("mods.distance_target_key"), Lang.t("mods.distance_target_key_help"),
+							Form.key(() -> c.distanceTargetKey, k -> c.distanceTargetKey = k));
+					f.key(Lang.t("mods.distance_feet_key"), Lang.t("mods.distance_feet_key_help"),
+							Form.key(() -> c.distanceFeetKey, k -> c.distanceFeetKey = k));
+					f.key(Lang.t("mods.distance_clear_key"), Lang.t("mods.distance_clear_key_help"),
+							Form.key(() -> c.distanceClearKey, k -> c.distanceClearKey = k));
+					f.note(Lang.t("mods.distance_keys_note"));
+					f.section(Lang.t("mods.distance_marker"));
+					f.toggle(Lang.t("mods.distance_marker_show"), Lang.t("mods.distance_marker_show_help"), () -> c.distanceMarker,
+							on -> c.distanceMarker = on);
+					f.choice(Lang.t("mods.style"), Lang.all(com.arcticlauncher.client.feature.DistanceCounter.STYLES), () -> c.distanceMarkerStyle,
+							i -> c.distanceMarkerStyle = i);
+					f.swatches(Lang.t("mods.color"), DISTANCE_COLORS, () -> 0xFF000000 | c.distanceMarkerColor,
+							v -> c.distanceMarkerColor = 0xFF000000 | v);
+					f.slider(Lang.t("mods.opacity"), () -> c.distanceMarkerOpacity, v -> c.distanceMarkerOpacity = (int) v, 0, 100, 5, "%.0f%%");
+					f.section(Lang.t("mods.readout"));
+					f.stepper(Lang.t("mods.decimals"), () -> c.distanceDecimals, v -> c.distanceDecimals = (int) v, 0,
+							com.arcticlauncher.client.feature.DistanceCounter.MAX_DECIMALS, 1, "%.0f");
+					f.toggle(Lang.t("mods.distance_show_horizontal"), Lang.t("mods.distance_show_horizontal_help"), () -> c.distanceShowHorizontal,
+							on -> c.distanceShowHorizontal = on);
+					f.toggle(Lang.t("mods.distance_show_axes"), Lang.t("mods.distance_show_axes_help"), () -> c.distanceShowAxes,
+							on -> c.distanceShowAxes = on);
+					f.toggle(Lang.t("mods.distance_show_idle"), Lang.t("mods.distance_show_idle_help"), () -> c.distanceShowIdle,
+							on -> c.distanceShowIdle = on);
+				});
+		m.group = "mods.hud_group.world";
+		return m;
+	}
+
+	/** A HUD widget by id, or null. */
+	private static HudWidget hudWidget(String id) {
+		for (HudWidget w : ArcticClient.hud().widgets()) {
+			if (id.equals(w.id)) {
+				return w;
+			}
+		}
+		return null;
 	}
 
 	private static Mod hudStyle(final ClientConfig c) {
