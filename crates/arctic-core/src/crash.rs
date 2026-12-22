@@ -2805,6 +2805,74 @@ fn damaged_jar_diagnosis(text: &str, mods_dir: Option<&Path>) -> Option<(Diagnos
     None
 }
 
+/// A line that continues the error above it: an indented or `at` stack frame, `... N more`,
+/// a `Caused by:` / `Suppressed:` line, or an XML-style tag line.
+fn is_continuation(line: &str) -> bool {
+    let t = line.trim_start();
+    line.starts_with([' ', '\t'])
+        || t.starts_with("at ")
+        || t.starts_with("... ")
+        || t.starts_with("Caused by:")
+        || t.starts_with("Suppressed:")
+        || t.starts_with('<')
+}
+
+/// Fabric's or Quilt's own remap/processed-mods cache holds a truncated jar. Arctic deletes it before the
+/// next launch (`launch::fabric_cache`), so this needs no library repair.
+fn fabric_cache_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    static OPENING: OnceLock<Regex> = OnceLock::new();
+    static BROKEN_ZIP: OnceLock<Regex> = OnceLock::new();
+    let opening = OPENING.get_or_init(|| {
+        Regex::new(
+            r"(?i)\berror (?:opening|reading)[ \t]+[^\r\n]*?[/\\](\.fabric|\.cache[/\\]quilt_loader|\.quilt_loader)[/\\](?:remappedJars|processedMods)[/\\][^\r\n]*?\.jar",
+        )
+        .unwrap()
+    });
+    let broken_zip = BROKEN_ZIP.get_or_init(|| {
+        Regex::new(
+            r"(?i)\bZipException\b|\bzip END header not found|\binvalid (?:LOC|CEN) header|\bzip file is empty",
+        )
+        .unwrap()
+    });
+    let lines: Vec<&str> = text.lines().collect();
+    for (i, line) in lines.iter().enumerate() {
+        let Some(caps) = opening.captures(line) else {
+            continue;
+        };
+        let m = caps.get(0).unwrap();
+        let fabric = caps.get(1).is_some_and(|c| c.as_str() == ".fabric");
+        // The zip error is on the same line (`error opening X.jar: java.util.zip.ZipException: ...`)
+        // or in the `Caused by:` lines right after it.
+        let same = broken_zip.is_match(&line[m.end()..]);
+        // Look a few lines further, but only across the stack trace / `Caused by` / XML-ish
+        // continuation lines, so an unrelated later error is not matched.
+        let next = lines
+            .iter()
+            .skip(i + 1)
+            .take(8)
+            .take_while(|l| is_continuation(l))
+            .any(|l| broken_zip.is_match(l));
+        if same || next {
+            let (title, detail) = if fabric {
+                (
+                    "Fabric's remapped game cache is damaged",
+                    "Fabric's cached remapped jar (in the instance's .fabric folder) is damaged, most likely because an earlier launch was stopped while writing it. Arctic clears it automatically on the next launch: press Play again.",
+                )
+            } else {
+                (
+                    "The loader's remapped game cache is damaged",
+                    "The loader's cached remapped jar (in the instance's .cache/quilt_loader folder) is damaged, most likely because an earlier launch was stopped while writing it. Arctic clears it automatically on the next launch: press Play again.",
+                )
+            };
+            return Some((
+                Diagnosis::new(title, detail, Vec::new()),
+                head_of(line, 2048).to_owned(),
+            ));
+        }
+    }
+    None
+}
+
 /// A damaged game jar that the log doesn't name with an "error reading" line: the loader's
 /// remapping of the client jar, or a library class that can't be read from its (broken) jar.
 fn damaged_game_jar_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
@@ -2916,6 +2984,9 @@ fn diagnose_rules(
     }
     if let Some(dependency) = forge_dependency_diagnosis(text) {
         return Some(dependency);
+    }
+    if let Some(damaged) = fabric_cache_diagnosis(tail_of(text, MAX_TEXT)) {
+        return Some(damaged);
     }
     if let Some(damaged) = damaged_jar_diagnosis(tail_of(text, MAX_TEXT), mods_dir) {
         return Some(damaged);
@@ -9369,6 +9440,76 @@ USERNAME=someone
         ] {
             assert!(damaged_jar_diagnosis(&report, None).is_none());
         }
+    }
+
+    #[test]
+    fn fabric_remap_cache_zip_error_is_diagnosed() {
+        const LOG: &str = include_str!("../tests/fixtures/crash-1155-fabric-remap-cache.log");
+        let diagnosis = diagnose(LOG).unwrap();
+        assert_eq!(diagnosis.title, "Fabric's remapped game cache is damaged");
+        assert!(diagnosis.detail.contains("press Play again"));
+        assert!(!diagnosis.repair);
+        for dir in ["remappedJars", "processedMods"] {
+            for (sep, reason) in [
+                ("/", "java.util.zip.ZipException: zip END header not found"),
+                (
+                    "\\",
+                    "java.util.zip.ZipException: invalid LOC header (bad signature)",
+                ),
+                ("/", "java.util.zip.ZipException: zip file is empty"),
+            ] {
+                let path = format!("/home/u/instances/x/minecraft/.fabric/{dir}/a/b.jar")
+                    .replace('/', sep);
+                let one = format!("java.io.IOException: error opening {path}: {reason}\n");
+                assert_eq!(
+                    diagnose(&one).unwrap().title,
+                    "Fabric's remapped game cache is damaged"
+                );
+                let two = format!(
+                    "java.io.IOException: error reading {path}\nCaused by: {reason}\n\tat java.base/java.util.zip.ZipFile.<init>(ZipFile.java:1)\n"
+                );
+                assert_eq!(
+                    diagnose(&two).unwrap().title,
+                    "Fabric's remapped game cache is damaged"
+                );
+            }
+        }
+        // Quilt's caches (current and older layout), Windows and Unix separators.
+        for base in ["/g/.cache/quilt_loader", "/g/.quilt_loader"] {
+            for dir in ["remappedJars", "processedMods"] {
+                for sep in ["/", "\\"] {
+                    let path = format!("{base}/{dir}/v/a.jar").replace('/', sep);
+                    let log = format!(
+                        "java.io.IOException: error reading {path}\nCaused by: java.util.zip.ZipException: zip END header not found\n"
+                    );
+                    let d = diagnose(&log).unwrap();
+                    assert_eq!(d.title, "The loader's remapped game cache is damaged");
+                    assert!(d.detail.contains("press Play again") && !d.repair);
+                }
+            }
+        }
+        assert!(fabric_cache_diagnosis("error opening /g/.cache/other/remappedJars/v/a.jar: java.util.zip.ZipException: zip END header not found").is_none());
+        // The zip error may sit up to 8 stack-trace lines below the "error reading" line...
+        let frames = "\tat a.b.C.d(C.java:1)\n".repeat(6);
+        let deep = format!(
+            "java.io.IOException: error reading /g/.fabric/remappedJars/v/a.jar\n{frames}Caused by: java.util.zip.ZipException: zip END header not found\n"
+        );
+        assert!(fabric_cache_diagnosis(&deep).is_some());
+        // ...but not past an unrelated, non-continuation line.
+        let unrelated = "java.io.IOException: error reading /g/.fabric/remappedJars/v/a.jar\nSomething else failed\nCaused by: java.util.zip.ZipException: zip END header not found\n";
+        assert!(fabric_cache_diagnosis(unrelated).is_none());
+        // Unrelated paths and non-zip failures stay unclaimed by this rule.
+        assert!(
+            fabric_cache_diagnosis(
+                "error opening /x/mods/a.jar: java.util.zip.ZipException: zip END header not found"
+            )
+            .is_none()
+        );
+        assert!(fabric_cache_diagnosis("error opening /x/.fabric/remappedJars/v/a.jar: java.io.IOException: Access is denied").is_none());
+        // Existing damaged-file diagnoses still win for their own cases.
+        let shared = "java.io.IOException: error reading /data/shared/libraries/example.jar: java.util.zip.ZipException: zip END header not found\n";
+        assert_eq!(diagnose(shared).unwrap().title, "A game file was damaged");
+        assert!(diagnose(shared).unwrap().repair);
     }
 
     #[test]
