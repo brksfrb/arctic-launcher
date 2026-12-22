@@ -26,7 +26,7 @@ feed using this repository's GitHub Pages site.
    entries, and `mac-assets` re-reads the file right before writing and merges again if it
    changed. The only remaining race is a signing upload landing in the few seconds between that
    last read and the upload: the Windows hashes would be unsigned ones, and the job's `verify
-   --with-macos` step fails loudly. If that happens, re-run `sign-release.ps1`.
+   --with-macos` step fails loudly. If that happens, run `powershell -File packaging\windows\sign-release.ps1 vX.Y.Z -RepairChecksums`: it needs no SimplySign, checks that the Windows files carry the Certum signature and every other file matches `SHA256SUMS-unsigned.txt`, then rewrites only `SHA256SUMS.txt` and the notes table.
 
 Running the workflow by hand (Actions → Release → Run workflow) builds everything without
 publishing; the downloads are attached to the run (test builds, like a Mac app for a tester).
