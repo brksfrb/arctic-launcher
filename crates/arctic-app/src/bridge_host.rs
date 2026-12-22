@@ -402,8 +402,8 @@ impl bridge::Accounts for AppAccounts {
         serde_json::json!({ "state": "downloading", "progress": 0.0 }).to_string()
     }
 
-    fn icon(&self, url: &str, size: u32) -> arctic_core::Result<Vec<u8>> {
-        let size = size.clamp(16, 640);
+    fn icon(&self, url: &str, size: u32, shrink_only: bool) -> arctic_core::Result<Vec<u8>> {
+        let size = size.clamp(16, bridge::MAX_ICON_REPLY);
         if !url.starts_with("https://cdn.modrinth.com/") {
             return Err(arctic_core::Error::Other(
                 t!("tasks.only_modrinth_icons").into(),
@@ -426,11 +426,12 @@ impl bridge::Accounts for AppAccounts {
         limits.max_image_height = Some(MAX_ICON_SIDE);
         limits.max_alloc = Some(64 * 1024 * 1024);
         reader.limits(limits);
-        let img = reader.decode().map_err(unreadable)?.resize(
-            size,
-            size,
-            image::imageops::FilterType::Triangle,
-        );
+        let img = reader.decode().map_err(unreadable)?;
+        // Lanczos keeps a shrunk screenshot sharp; a small one is never enlarged when asked.
+        let img = match bridge::icon_fit(img.width(), img.height(), size, shrink_only) {
+            Some((w, h)) => img.resize_exact(w, h, image::imageops::FilterType::Lanczos3),
+            None => img,
+        };
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, image::ImageFormat::Png)
             .map_err(|e| arctic_core::Error::Other(e.to_string()))?;

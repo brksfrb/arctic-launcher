@@ -242,7 +242,7 @@ final class LegacyTextures {
 		reapBadges();
 	}
 
-	private static void linear(Identifier id) {
+	static void linear(Identifier id) {
 		MinecraftClient.getInstance().getTextureManager().bindTexture(id);
 		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
 		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);

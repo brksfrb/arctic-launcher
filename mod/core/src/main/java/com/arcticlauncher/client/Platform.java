@@ -343,6 +343,15 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	 */
 	void registerTexture(String hash, byte[] png, boolean cape);
 
+	/**
+	 * Like {@link #registerTexture(String, byte[], boolean)} for a plain picture;
+	 * {@code smooth} filters it linearly (a big picture drawn smaller), else
+	 * nearest (a small one drawn bigger stays crisp). Default: the usual filter.
+	 */
+	default void registerPicture(String hash, byte[] png, boolean smooth) {
+		registerTexture(hash, png, false);
+	}
+
 	/** Mojang session join, to prove who we are to the Arctic server. */
 	void joinServer(String serverId) throws Exception;
 

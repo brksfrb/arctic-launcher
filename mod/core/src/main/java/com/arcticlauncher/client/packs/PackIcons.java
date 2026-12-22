@@ -27,7 +27,9 @@ import com.google.gson.JsonObject;
  */
 public final class PackIcons {
 	private static final int MAX_ICON_BYTES = 512 * 1024;
-	private static final int GALLERY_SIZE = 640;
+	private static final int GALLERY_SIZE = 1024;
+	/** Pictures up to this side are drawn bigger than they are: nearest keeps them crisp; bigger ones are filtered linearly. */
+	static final int CRISP_SIDE = 512;
 	private static final int GALLERY_SLOTS = 12;
 	private static final int MAX_SIDE = 1024;
 	private static final String PACK_PNG = "pack.png";
@@ -76,21 +78,42 @@ public final class PackIcons {
 		});
 	}
 
-	/** A gallery picture: texture and size once loaded, else null (starts loading, one at a time). */
-	public Image gallery(final String url) {
+	/** Whether a picture of this size is drawn smoothed (a big one shrunk) rather than nearest (a small one magnified). */
+	static boolean smooth(int w, int h) {
+		return Math.max(w, h) > CRISP_SIDE;
+	}
+
+	/**
+	 * A gallery picture: texture and size once loaded, else null (starts loading, one at a time).
+	 * {@code url} is the original, {@code thumb} the fallback when the original can't be fetched or read.
+	 */
+	public Image gallery(final String url, final String thumb) {
 		if (!ModrinthUrls.allowed(url) || bridgeUrl == null) {
 			return null;
 		}
 		String source = "gallery:" + url;
 		String key = lookup(source, galleryTexture(source), galleryWorker, () -> {
-			JsonObject body = new JsonObject();
-			body.addProperty("url", url);
-			body.addProperty("size", GALLERY_SIZE);
-			JsonObject reply = gson.fromJson(Http.send("POST", bridgeUrl + "/v1/icon", secret, body.toString()), JsonObject.class);
-			return java.util.Base64.getDecoder().decode(reply.get("png").getAsString());
+			try {
+				return galleryPng(url);
+			} catch (Exception e) {
+				if (thumb == null || thumb.equals(url) || !ModrinthUrls.allowed(thumb)) {
+					throw e;
+				}
+				return galleryPng(thumb);
+			}
 		});
 		int[] size = key == null ? null : sizes.get(key);
 		return size == null ? null : new Image(key, size[0], size[1]);
+	}
+
+	/** A gallery picture as a PNG from the launcher: shrunk to fit {@link #GALLERY_SIZE}, never enlarged. */
+	private byte[] galleryPng(String url) throws Exception {
+		JsonObject body = new JsonObject();
+		body.addProperty("url", url);
+		body.addProperty("size", GALLERY_SIZE);
+		body.addProperty("shrink_only", true);
+		JsonObject reply = gson.fromJson(Http.send("POST", bridgeUrl + "/v1/icon", secret, body.toString()), JsonObject.class);
+		return java.util.Base64.getDecoder().decode(reply.get("png").getAsString());
 	}
 
 	/** A loaded picture. */
@@ -183,7 +206,11 @@ public final class PackIcons {
 					return;
 				}
 				sizes.put("look:" + texture, size);
-				platform.registerTexture(texture, png, false);
+				if (source.startsWith("gallery:")) {
+					platform.registerPicture(texture, png, smooth(size[0], size[1]));
+				} else {
+					platform.registerTexture(texture, png, false);
+				}
 			} catch (Exception e) {
 				names.put(source, "");
 			}

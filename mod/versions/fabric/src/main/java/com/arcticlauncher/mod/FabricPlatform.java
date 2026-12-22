@@ -867,10 +867,31 @@ final class FabricPlatform implements Platform {
 		}
 	}
 
-	/** Upload on the render thread; a failure is logged, never thrown into the game loop. */
-	private static boolean register(String key, NativeImage image) {
+	@Override
+	public void registerPicture(String hash, byte[] png, boolean smooth) {
+		NativeImage image;
 		try {
-			Compat.registerTexture(GfxImpl.look(key), Compat.texture("Arctic " + key, image));
+			image = NativeImage.read(new java.io.ByteArrayInputStream(png));
+		} catch (Exception e) {
+			ArcticMod.LOG.debug("picture {}: {}", hash, e.toString());
+			return;
+		}
+		com.arcticlauncher.client.gfx.RenderWork.post(() -> {
+			if (register(hash, image, smooth)) {
+				ArcticClient.looks().textureReady(hash, 1);
+			}
+		});
+	}
+
+	private static boolean register(String key, NativeImage image) {
+		return register(key, image, false);
+	}
+
+	/** Upload on the render thread (linearly filtered when {@code smooth}); a failure is logged, never thrown into the game loop. */
+	private static boolean register(String key, NativeImage image, boolean smooth) {
+		try {
+			Compat.registerTexture(GfxImpl.look(key), smooth
+					? Compat.smoothTexture("Arctic " + key, image) : Compat.texture("Arctic " + key, image));
 			return true;
 		} catch (Exception e) {
 			image.close();
