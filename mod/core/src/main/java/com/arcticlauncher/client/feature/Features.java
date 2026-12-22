@@ -160,6 +160,7 @@ public final class Features {
 		}
 		fullbrightKeyWasDown = fullbrightDown;
 		com.arcticlauncher.client.menu.ToggleKeys.tick(platform, config, !inGame);
+		com.arcticlauncher.client.menu.PackKeys.tick(platform, config, !inGame);
 		boolean streamerDown = inGame && down(config.streamerKey);
 		if (streamerDown && !streamerKeyWasDown) {
 			config.streamerMode = !config.streamerMode;

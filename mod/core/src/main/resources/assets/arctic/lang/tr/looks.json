@@ -163,5 +163,6 @@
   "looks.packs.no_versions": "Bu paket için sürüm listelenmemiş.",
   "looks.k_downloads": "%dB indirme",
   "looks.n_downloads": "%d indirme",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.group_keybind": "Grup tuşu: "
 }

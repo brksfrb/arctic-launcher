@@ -163,5 +163,6 @@
   "looks.packs.no_versions": "이 팩에 등록된 버전이 없습니다.",
   "looks.k_downloads": "%dk 다운로드",
   "looks.n_downloads": "%d 다운로드",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.group_keybind": "그룹 키: "
 }

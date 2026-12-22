@@ -163,5 +163,6 @@
   "looks.packs.no_versions": "Для цього пакета версії не вказано.",
   "looks.k_downloads": "%dk завантажень",
   "looks.n_downloads": "%d завантажень",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.group_keybind": "Клавіша групи: "
 }
