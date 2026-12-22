@@ -190,6 +190,8 @@ public final class DistanceCounterDraw {
 		RenderSystem.enableCull();
 		RenderSystem.depthMask(true);
 		RenderSystem.enableTexture();
+		// The game's default is blending off here (the debug renderers run with it off), so restore that.
+		RenderSystem.disableBlend();
 	}
 	//#elif MC < 26.2
 
@@ -268,6 +270,9 @@ public final class DistanceCounterDraw {
 		for (int v = 0, n = mesh.vertices; v < n; v++) {
 			out.addVertex(pose, pos[v * 3] + ox, pos[v * 3 + 1] + oy, pos[v * 3 + 2] + oz).setColor(color[v]);
 		}
+		// Written once per submit: drop the reference so a mesh isn't kept alive after leaving the world or turning the mod off
+		// (the next frame's submit sets it again).
+		submitted = null;
 	};
 
 	/** 26.2+: submitted with the gizmos as custom geometry in the debug-quad render type, relative to the camera. */

@@ -196,12 +196,19 @@ public final class DistanceCounter {
 	/** Each game tick (in a world or not: leaving the world clears the point). */
 	public void tick(Platform p, ClientConfig c, boolean screenOpen) {
 		boolean works = p != null && c != null && c.distanceCounter && p.distanceCounterWorks();
-		int action = keys(works && down(p, c.distanceTargetKey), works && down(p, c.distanceFeetKey), works && down(p, c.distanceClearKey),
+		// The edge state follows the keys even while the mod isn't working, so a key already held when it turns on
+		// (or when you join a world) isn't a fresh press.
+		boolean live = p != null && c != null;
+		int action = keys(live && down(p, c.distanceTargetKey), live && down(p, c.distanceFeetKey), live && down(p, c.distanceClearKey),
 				screenOpen);
+		if (!works) {
+			action = NONE;
+		}
 		if (!works || !p.inWorld()) {
 			clear();
 			return;
 		}
+		// A respawn in the same dimension keeps the point: the level, connection and dimension are all unchanged.
 		if (active && movedWorld(p.levelKey(), p.connectionKey(), p.dimension())) {
 			clear();
 		}

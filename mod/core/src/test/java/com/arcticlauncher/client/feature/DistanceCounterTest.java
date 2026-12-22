@@ -228,6 +228,32 @@ class DistanceCounterTest {
 	}
 
 	@Test
+	void keyHeldWhileTheModIsOffIsNotAPress() {
+		FakeGame game = new FakeGame();
+		game.works = false;
+		game.down.add("key.keyboard.f");
+		game.tick();
+		game.works = true;
+		game.tick();
+		assertFalse(game.counter.active());
+		// Released and pressed again, it is a press.
+		game.down.remove("key.keyboard.f");
+		game.tick();
+		game.press("key.keyboard.f");
+		assertTrue(game.counter.active());
+	}
+
+	@Test
+	void respawnInTheSameDimensionKeepsThePoint() {
+		FakeGame game = new FakeGame();
+		game.press("key.keyboard.f");
+		// A respawn keeps the level, the connection and the dimension: the point stays.
+		game.position = new double[] {100.5, 70, 100.5, 0, 0};
+		game.tick();
+		assertTrue(game.counter.active());
+	}
+
+	@Test
 	void changingDimensionClearsThePoint() {
 		FakeGame game = new FakeGame();
 		game.press("key.keyboard.f");
