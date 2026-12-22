@@ -23,4 +23,4 @@ Do not add Arctic names or logos in a way that implies your build is the officia
 
 ## Bugs and feature requests
 
-Report bugs and suggest features in [GitHub issues](../../issues). For security problems, see [SECURITY.md](SECURITY.md) instead.
+Report bugs and suggest features in [GitHub issues](https://github.com/brksfrb/arctic-launcher/issues). For security problems, see [SECURITY.md](SECURITY.md) instead.
