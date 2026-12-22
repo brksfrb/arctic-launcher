@@ -2096,8 +2096,11 @@ public final class LegacyPlatform implements Platform {
 		}
 		com.arcticlauncher.client.gfx.RenderWork.post(() -> {
 			if (LegacyTextures.register(LegacyTextures.look(hash), pixels)) {
+				// Set either way: the slot's id is reused by every picture.
 				if (smooth) {
 					LegacyTextures.linear(LegacyTextures.look(hash));
+				} else {
+					LegacyTextures.nearest(LegacyTextures.look(hash));
 				}
 				ArcticClient.looks().textureReady(hash, 1);
 			}

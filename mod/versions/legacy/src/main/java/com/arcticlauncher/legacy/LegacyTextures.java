@@ -243,9 +243,18 @@ final class LegacyTextures {
 	}
 
 	static void linear(Identifier id) {
+		filter(id, GL11.GL_LINEAR);
+	}
+
+	/** Explicit nearest, so a slot reused for a small picture never keeps an earlier picture's linear filter. */
+	static void nearest(Identifier id) {
+		filter(id, GL11.GL_NEAREST);
+	}
+
+	private static void filter(Identifier id, int mode) {
 		MinecraftClient.getInstance().getTextureManager().bindTexture(id);
-		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
-		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, mode);
+		GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, mode);
 	}
 
 	private static Identifier asset(String name) {

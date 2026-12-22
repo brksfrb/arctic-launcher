@@ -8,6 +8,24 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 /// Widest or tallest remote icon decoded, in pixels.
 const MAX_ICON_SIDE: u32 = 4096;
+/// Gallery originals can be wide screenshots (5760x2400 and more): decoded here, shrunk before the game sees them.
+const MAX_GALLERY_SIDE: u32 = 16384;
+const MAX_ICON_ALLOC: u64 = 64 * 1024 * 1024;
+const MAX_GALLERY_ALLOC: u64 = 256 * 1024 * 1024;
+
+/// Decode limits: pack icons stay small, gallery originals (`shrink_only`) get more room, still bounded.
+fn decode_limits(gallery: bool) -> image::Limits {
+    let (side, alloc) = if gallery {
+        (MAX_GALLERY_SIDE, MAX_GALLERY_ALLOC)
+    } else {
+        (MAX_ICON_SIDE, MAX_ICON_ALLOC)
+    };
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(side);
+    limits.max_image_height = Some(side);
+    limits.max_alloc = Some(alloc);
+    limits
+}
 
 use arctic_core::auth::{Account, AccountKind, AccountStore};
 use arctic_core::bridge::{self, AccountEntry, BridgeInfo, SessionGrant};
@@ -415,17 +433,18 @@ impl bridge::Accounts for AppAccounts {
             .unwrap_or_else(PoisonError::into_inner)
             .tasks
             .clone();
-        let bytes = arctic_core::mods::icon(url, &tasks.dirs().cache().join("icons"))?;
+        // Gallery originals are several MB: a larger download limit and a size-capped cache.
+        let bytes = if shrink_only {
+            arctic_core::mods::gallery_image(url, &tasks.dirs().cache().join("gallery"))?
+        } else {
+            arctic_core::mods::icon(url, &tasks.dirs().cache().join("icons"))?
+        };
         let unreadable =
             |e: image::ImageError| arctic_core::Error::Other(tf!("tasks.unreadable_icon", e = e));
         let mut reader = image::ImageReader::new(std::io::Cursor::new(&bytes))
             .with_guessed_format()
             .map_err(|e| arctic_core::Error::Other(tf!("tasks.unreadable_icon", e = e)))?;
-        let mut limits = image::Limits::default();
-        limits.max_image_width = Some(MAX_ICON_SIDE);
-        limits.max_image_height = Some(MAX_ICON_SIDE);
-        limits.max_alloc = Some(64 * 1024 * 1024);
-        reader.limits(limits);
+        reader.limits(decode_limits(shrink_only));
         let img = reader.decode().map_err(unreadable)?;
         // Lanczos keeps a shrunk screenshot sharp; a small one is never enlarged when asked.
         let img = match bridge::icon_fit(img.width(), img.height(), size, shrink_only) {
@@ -717,5 +736,41 @@ fn retry<T, E>(mut f: impl FnMut() -> Result<T, E>) -> Result<T, E> {
                 std::thread::sleep(COPY_RETRY);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod icon_limit_tests {
+    use super::*;
+
+    fn decode(png: &[u8], gallery: bool) -> image::ImageResult<image::DynamicImage> {
+        let mut reader = image::ImageReader::new(std::io::Cursor::new(png))
+            .with_guessed_format()
+            .unwrap();
+        reader.limits(decode_limits(gallery));
+        reader.decode()
+    }
+
+    #[test]
+    fn gallery_limits_take_wide_originals_icons_do_not() {
+        // A 5760x2400 screenshot (Iris gallery size) is a few KB as a flat PNG.
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(5760, 2400)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
+        assert!(decode(&png, false).is_err());
+        let img = decode(&png, true).unwrap();
+        assert_eq!((img.width(), img.height()), (5760, 2400));
+    }
+
+    #[test]
+    fn gallery_limits_stay_bounded() {
+        let limits = decode_limits(true);
+        assert_eq!(limits.max_image_width, Some(16384));
+        assert_eq!(limits.max_alloc, Some(256 * 1024 * 1024));
+        let icons = decode_limits(false);
+        assert_eq!(icons.max_image_width, Some(4096));
+        assert_eq!(icons.max_alloc, Some(64 * 1024 * 1024));
     }
 }
