@@ -15,6 +15,7 @@ import com.arcticlauncher.client.packs.PackInfo;
 import com.arcticlauncher.client.packs.ShaderPacks;
 import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.ui.Button;
+import com.arcticlauncher.client.ui.KeyButton;
 import com.arcticlauncher.client.ui.Scroll;
 import com.arcticlauncher.client.ui.TextField;
 import com.arcticlauncher.client.ui.Toggle;
@@ -47,6 +48,8 @@ final class PacksTab implements MenuTab {
 	private static String groupFilter = "";
 	private static final String NO_GROUP = "\u0000none";
 	private static final int GROUP_W = 44;
+	private static final int KEY_W = 40;
+	private static final int GROUP_KEY_W = 170;
 	private static final String[] QUERIES = {"", ""};
 	private static final int[] SORT = {0, 0}, CATEGORY = {0, 0}, DETAIL = {0, 0};
 	private static final boolean[] THIS_VERSION = {true, true};
@@ -74,6 +77,8 @@ final class PacksTab implements MenuTab {
 	/** A new group's name, typed before its first pack's Group button is clicked. */
 	private final TextField newGroup = new TextField(Lang.t("looks.new_group_name"), 24, TextField.ANY);
 	private PackGroups groups;
+	/** The key buttons on the page now: no rebuilds while one waits for a key. */
+	private final List<KeyButton> keyButtons = new ArrayList<KeyButton>();
 	private long typedAt;
 	/** Your packs as the game has them now. */
 	private List<PackInfo> packs = new ArrayList<PackInfo>();
@@ -157,6 +162,7 @@ final class PacksTab implements MenuTab {
 	public void build(final Host host, int x, int top, int w, int bottom) {
 		this.x = x;
 		this.w = w;
+		keyButtons.clear();
 		for (int i = 0; i < 2; i++) {
 			final boolean shaders = i == 1;
 			host.add(new Button(shaders ? Lang.t("looks.shaders") : Lang.t("looks.resource_packs"), () -> {
@@ -293,7 +299,45 @@ final class PacksTab implements MenuTab {
 			}).selected(groupFilter.equals(id))).bounds(x + i * (cw + GAP), y, cw, CHIP_H);
 		}
 		host.add(newGroup).bounds(x + w - field, y, field, CHIP_H);
-		return y + CHIP_H + GAP;
+		y += CHIP_H + GAP;
+		if (!shader) {
+			PackKeys.pruneGroups(names);
+			if (!groupFilter.isEmpty() && !NO_GROUP.equals(groupFilter)) {
+				// A group is chosen: its key sits right under the bar.
+				final String group = groupFilter;
+				host.add(keyButton(host, () -> PackKeys.getGroup(group), k -> PackKeys.setGroup(group, k))
+						.prefix(Lang.t("looks.group_keybind"))).bounds(x, y, Math.min(GROUP_KEY_W, w - 8), CHIP_H);
+				y += CHIP_H + GAP;
+			}
+		}
+		return y;
+	}
+
+	/** A key button the page forwards key presses to. */
+	private KeyButton keyButton(Host host, final java.util.function.Supplier<String> get, final java.util.function.Consumer<String> set) {
+		KeyButton button = new KeyButton(Form.key(get, set));
+		keyButtons.add(button);
+		host.listenKeys(button);
+		return button;
+	}
+
+	/** Something else switched packs with a key: carry the same change into unapplied ones. */
+	static void keepPending(com.arcticlauncher.client.packs.PackKeyLogic.Change change) {
+		if (pending == null) {
+			return;
+		}
+		List<String> next = new ArrayList<String>(pending);
+		for (PackInfo p : change.affected) {
+			next.remove(p.id);
+		}
+		if (change.enabling) {
+			List<String> on = new ArrayList<String>();
+			for (PackInfo p : change.affected) {
+				on.add(p.id);
+			}
+			next.addAll(0, on);
+		}
+		pending = next;
 	}
 
 	/** The row's Group button: moves the pack to the next group, or to the one typed in the box. */
@@ -358,7 +402,8 @@ final class PacksTab implements MenuTab {
 			final int at = wanted.indexOf(p.id);
 			final String group = p.file == null ? null : groups.groupOf(PackGroups.RESOURCE, p.file.getName());
 			int arrows = on ? (ARROW_W + 2) * 2 : 0;
-			int right = SWITCH_W + arrows + (p.file == null ? 0 : GROUP_W + 2) + 4;
+			boolean keyed = p.file != null && !p.required;
+			int right = SWITCH_W + arrows + (p.file == null ? 0 : GROUP_W + 2) + (keyed ? KEY_W + 2 : 0) + 4;
 			String line = (group == null ? "" : "[" + group + "] ") + p.description.replace('\n', ' ');
 			scroll.add(host.add(new PackRow(p.title, line, () -> icons.local(p.file), right, !on)
 					.bounds(x, ry, rowW, PackRow.H)));
@@ -366,6 +411,11 @@ final class PacksTab implements MenuTab {
 				int gx = x + rowW - SWITCH_W - arrows - GROUP_W - 2;
 				scroll.add(host.add(groupButton(host, p.file.getName(), group)
 						.bounds(gx, ry + (PackRow.H - BTN_H) / 2, GROUP_W, BTN_H)));
+				if (keyed) {
+					final String fileName = p.file.getName();
+					scroll.add(host.add(keyButton(host, () -> PackKeys.getPack(fileName), k -> PackKeys.setPack(fileName, k))
+							.bounds(gx - KEY_W - 2, ry + (PackRow.H - BTN_H) / 2, KEY_W, BTN_H)));
+				}
 			}
 			Toggle t = new Toggle("", null, Form.binding(() -> on, v -> {
 				List<String> next = new ArrayList<String>(wanted);
@@ -611,10 +661,19 @@ final class PacksTab implements MenuTab {
 			resetScroll();
 			browser().search(query, filters());
 		}
-		if (view == 0 && System.currentTimeMillis() - refreshedAt > 2000) {
+		if (view == 0 && System.currentTimeMillis() - refreshedAt > 2000 && !listeningForKey()) {
 			refreshedAt = System.currentTimeMillis();
 			host.rebuild();
 		}
+	}
+
+	private boolean listeningForKey() {
+		for (KeyButton b : keyButtons) {
+			if (b.listening()) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	@Override
