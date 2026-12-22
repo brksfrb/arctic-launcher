@@ -118,21 +118,25 @@ pub(super) fn spawn_with_session(
     // Before the log is rotated and before the argfile (it holds the access token) exists: a refusal must
     // leave neither an empty log nor a token file behind.
     let (mut exe, versions) = game_exe(plan)?;
-    let exe_rewrites = ansi_exe(&exe)?.1;
+    // What Java is started as: the path itself, its short name or a junction (or a refusal, before anything is written).
+    let (mut run, mut exe_rewrites) = ansi_exe(&exe)?;
+    // The folder Java starts in: through a junction when its path is non-ANSI (relative paths follow it).
+    let (run_cwd, cwd_rewrites) = ansi_cwd(&cwd);
+    exe_rewrites.merge(&cwd_rewrites);
     if let Some(parent) = plan.log_file.parent() {
         std::fs::create_dir_all(parent).at(parent)?;
     }
     rotate_game_log(&plan.log_file);
     let log = Arc::new(Mutex::new(File::create(&plan.log_file).at(&plan.log_file)?));
     let launch_id = super::instance_probe::new_launch_id();
-    let (args, argfile, mut ansi) = command_line(plan, &cwd, &launch_id, &ansi_paths::Native)?;
+    let (args, argfile, mut ansi) = command_line(plan, &run_cwd, &launch_id, &ansi_paths::Native)?;
     ansi.merge(&exe_rewrites);
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
-    let start = |exe: &Path| {
-        let mut cmd = Command::new(ansi_exe_or_same(exe));
+    let start = |run: &Path| {
+        let mut cmd = Command::new(run);
         cmd.args(&args)
             .envs(crate::gpu_preference::env(plan.high_performance_gpu))
-            .current_dir(&cwd)
+            .current_dir(&run_cwd)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -151,7 +155,7 @@ pub(super) fn spawn_with_session(
     }
     let started = std::time::Instant::now();
     let launched_at = std::time::SystemTime::now();
-    let mut child = match start(&exe) {
+    let mut child = match start(&run) {
         Ok(child) => child,
         // The branded copy would not start: run the runtime's own Java.
         Err(e) if exe != plan.java => {
@@ -162,7 +166,9 @@ pub(super) fn spawn_with_session(
             );
             exe = plan.java.clone();
             crate::gpu_preference::apply(&exe, plan.high_performance_gpu);
-            match start(&plan.java) {
+            // The runtime's own Java gets the same treatment (it is a different path from the branded copy's).
+            run = ansi_exe_or_same(&exe);
+            match start(&run) {
                 Ok(child) => child,
                 Err(e) => {
                     if let Some(file) = &argfile {
@@ -181,7 +187,7 @@ pub(super) fn spawn_with_session(
         }
     };
     drop(runtime_lock);
-    let cwd_diagnostics = game_cwd_diagnostics(&cwd, &canonical_cwd, &exe);
+    let cwd_diagnostics = game_cwd_diagnostics(&cwd, &canonical_cwd, &exe, &run, &run_cwd);
     log::info!(
         "[startup] Java process started in {} ms (pid {})",
         spawn_started.elapsed().as_millis(),
@@ -453,7 +459,9 @@ fn drain_readers(readers: Vec<std::thread::JoinHandle<()>>) {
 
 /// Bounded and invisible: same executable, no game or account arguments.
 fn runtime_probe(exe: &Path) -> io::Result<Option<(ExitStatus, String)>> {
-    runtime_probe_command(Command::new(exe))
+    // The same path the game was started with: a probe through the plain path fails (exit code 2) on a PC
+    // where only the short name or junction works, and says nothing about the game.
+    runtime_probe_command(Command::new(ansi_exe_or_same(exe)))
 }
 
 pub(super) fn runtime_probe_command(mut cmd: Command) -> io::Result<Option<(ExitStatus, String)>> {
@@ -570,7 +578,9 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     let runtime_lock = lock_launch_runtime(plan)?;
     // A refusal for the Java path comes before the log is rotated and created.
     let (exe, versions) = game_exe(plan)?;
-    let exe_rewrites = ansi_exe(&exe)?.1;
+    let mut exe_rewrites = ansi_exe(&exe)?.1;
+    let (run_cwd, cwd_rewrites) = ansi_cwd(&cwd);
+    exe_rewrites.merge(&cwd_rewrites);
     if let Some(parent) = plan.log_file.parent() {
         std::fs::create_dir_all(parent).at(parent)?;
     }
@@ -592,18 +602,24 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     }
     let log_err = log.try_clone().at(&plan.log_file)?;
     let launch_id = super::instance_probe::new_launch_id();
-    let (args, argfile, mut ansi) = command_line(plan, &cwd, &launch_id, &ansi_paths::Native)?;
+    let (args, argfile, mut ansi) = command_line(plan, &run_cwd, &launch_id, &ansi_paths::Native)?;
     ansi.merge(&exe_rewrites);
     if !ansi.is_empty() {
         writeln!(log, "{}", ansi.log_line()).at(&plan.log_file)?;
     }
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
-        writeln!(&log, "{}", game_cwd_diagnostics(&cwd, &canonical_cwd, exe))?;
-        Command::new(ansi_exe_or_same(exe))
+        // The same resolved path for the log line and the process (the fallback Java is resolved on its own).
+        let run = ansi_exe_or_same(exe);
+        writeln!(
+            &log,
+            "{}",
+            game_cwd_diagnostics(&cwd, &canonical_cwd, exe, &run, &run_cwd)
+        )?;
+        Command::new(&run)
             .args(&args)
             .envs(crate::gpu_preference::env(plan.high_performance_gpu))
-            .current_dir(&cwd)
+            .current_dir(&run_cwd)
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log_err.try_clone()?)
@@ -760,8 +776,19 @@ fn ansi_exe(exe: &Path) -> Result<(PathBuf, ansi_paths::Rewrites)> {
     Ok((path, rewrites))
 }
 
+/// The folder to start Java in (see [`ansi_paths::rewrite_dir`]): the same folder, through a junction when
+/// its own path is non-ANSI.
+fn ansi_cwd(cwd: &Path) -> (PathBuf, ansi_paths::Rewrites) {
+    let (path, rewrites) = ansi_paths::rewrite_dir(&cwd.to_string_lossy(), &ansi_paths::Native);
+    if rewrites.is_empty() {
+        (cwd.to_path_buf(), rewrites)
+    } else {
+        (PathBuf::from(path), rewrites)
+    }
+}
+
 /// [`ansi_exe`] for the fallback Java, where a refusal is not wanted: the plain path then.
-fn ansi_exe_or_same(exe: &Path) -> PathBuf {
+pub(crate) fn ansi_exe_or_same(exe: &Path) -> PathBuf {
     ansi_exe(exe).map_or_else(|_| exe.to_path_buf(), |(path, _)| path)
 }
 
@@ -920,7 +947,13 @@ fn listable_canonical_dir(path: &Path) -> Result<PathBuf> {
     Ok(canonical)
 }
 
-fn game_cwd_diagnostics(cwd: &Path, canonical: &Path, exe: &Path) -> String {
+fn game_cwd_diagnostics(
+    cwd: &Path,
+    canonical: &Path,
+    exe: &Path,
+    run: &Path,
+    run_cwd: &Path,
+) -> String {
     let major = exe
         .canonicalize()
         .ok()
@@ -929,8 +962,20 @@ fn game_cwd_diagnostics(cwd: &Path, canonical: &Path, exe: &Path) -> String {
         .or_else(|| read_release(exe))
         .and_then(|release| java_major(&release))
         .map_or_else(|| "unknown".to_owned(), |major| major.to_string());
+    // `started as` is the path Java really got (it differs from `exe` when that is not ANSI-safe); it
+    // comes before `Java major` because the major-version line is matched to its end.
+    let started = if run == exe {
+        String::new()
+    } else {
+        format!("; started as={}", run.display())
+    };
+    let started_in = if run_cwd == cwd {
+        String::new()
+    } else {
+        format!("; started in={}", run_cwd.display())
+    };
     format!(
-        "[Arctic diagnostics] cwd={}; canonical cwd={}; Java executable={}; Java major={major}",
+        "[Arctic diagnostics] cwd={}; canonical cwd={}; Java executable={}{started}{started_in}; Java major={major}",
         cwd.display(),
         canonical.display(),
         exe.display()
@@ -1371,6 +1416,30 @@ mod tests {
         );
         second.kill();
         assert_eq!(process_exit(&second_rx), (Some(137), true));
+    }
+
+    #[test]
+    fn the_startup_diagnostics_line_names_the_path_java_was_started_as() {
+        let (cwd, exe) = (Path::new("/g"), Path::new("/rt/bin/java"));
+        let same = game_cwd_diagnostics(cwd, cwd, exe, exe, cwd);
+        assert!(!same.contains("started as"), "{same}");
+        let short = game_cwd_diagnostics(cwd, cwd, exe, Path::new("/short/bin/java"), cwd);
+        assert!(
+            short.contains("Java executable=/rt/bin/java; started as=/short/bin/java; Java major="),
+            "{short}"
+        );
+        // The line keeps ending in the major version, which the crash report reads back.
+        assert!(short.ends_with("Java major=unknown"), "{short}");
+    }
+
+    #[test]
+    fn an_ansi_safe_java_path_is_started_as_it_is() {
+        // The probe and the game take the path through the same function: unchanged where it is readable.
+        let exe = Path::new("/rt/bin/java");
+        assert_eq!(ansi_exe_or_same(exe), exe);
+        let (path, rewrites) = ansi_exe(exe).unwrap();
+        assert_eq!(path, exe);
+        assert!(rewrites.is_empty());
     }
 
     #[cfg(unix)]
