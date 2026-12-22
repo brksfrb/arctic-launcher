@@ -11,12 +11,16 @@ feed using this repository's GitHub Pages site.
 
 1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and commit.
 2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
-3. `.github/workflows/release.yml` builds on Windows, Linux and macOS and publishes the
-   release: `arctic-launcher-windows-x64.exe`, `arctic-launcher-linux-x64`,
-   `arctic-launcher-macos.zip` (the app), `arctic-launcher-macos` (the program an update
-   replaces), the command line tools `arctic-windows-x64.exe`, `arctic-linux-x64` and
-   `arctic-macos`, and `SHA256SUMS.txt`. GitHub stores a `sha256:` digest for every asset,
-   and the updater refuses assets without one.
+3. `.github/workflows/release.yml` builds on Windows, Linux and macOS. Windows and Linux are
+   published as soon as they are built (`publish` does not wait for macOS), with
+   `arctic-launcher-windows-x64.exe`, `arctic-launcher-linux-x64`, the command line tools
+   `arctic-windows-x64.exe` and `arctic-linux-x64`, and `SHA256SUMS.txt`. The Mac app
+   (`arctic-launcher-macos.zip` and `arctic-launcher-macos`, the program an update replaces,
+   plus `arctic-macos`) is added by the `mac-assets` job when macOS finishes, and its checksums
+   join `SHA256SUMS.txt` and the notes. Until then Mac launchers see no update. You don't need
+   to wait for the macOS job, for stable tags either: run `sign-release.ps1` once `publish` is
+   done. GitHub stores a `sha256:` digest for every asset, and the updater refuses assets
+   without one.
 
 Running the workflow by hand (Actions → Release → Run workflow) builds everything without
 publishing; the downloads are attached to the run (test builds, like a Mac app for a tester).

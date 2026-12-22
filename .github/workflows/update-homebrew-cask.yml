@@ -13,7 +13,7 @@ permissions:
 jobs:
   update:
     if: ${{ !github.event.release.prerelease }}
-    runs-on: ubuntu-latest
+    runs-on: blink
     steps:
       - name: Wait for the Mac zip, then bump the Homebrew cask
         env:

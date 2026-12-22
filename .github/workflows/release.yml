@@ -238,7 +238,7 @@ jobs:
   sign-windows:
     if: startsWith(github.ref, 'refs/tags/') && contains(github.ref_name, '-')
     needs: [build]
-    runs-on: windows-latest
+    runs-on: blink-windows
     environment: release
     permissions:
       contents: read
@@ -333,7 +333,7 @@ jobs:
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.build.result == 'success'
       && (!contains(github.ref_name, '-') || needs.sign-windows.result == 'success') }}
     needs: [build, sign-windows]
-    runs-on: ubuntu-latest
+    runs-on: blink
     permissions:
       contents: write
     env:
@@ -407,7 +407,7 @@ jobs:
   mac-assets:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [macos, publish]
-    runs-on: ubuntu-latest
+    runs-on: blink
     permissions:
       contents: write
     env:

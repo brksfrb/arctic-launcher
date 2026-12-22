@@ -79,6 +79,16 @@ try {
 	$lines = Get-ChildItem $work -File | Where-Object { $_.Name -notin $checksumFiles } | Sort-Object Name | ForEach-Object {
 		"{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
 	}
+	# The Mac app can be attached while this runs (mac-assets, after macOS finishes): keep any Mac
+	# entries the release's SHA256SUMS.txt gained since the download above, so uploading this file
+	# doesn't drop them. mac-assets, in turn, keeps the Windows entries it finds in the release.
+	$remoteDir = Join-Path $work "remote-sums"
+	gh release download $Tag --pattern SHA256SUMS.txt --dir $remoteDir --clobber
+	if ($LASTEXITCODE -ne 0) { throw "couldn't re-read SHA256SUMS.txt from the release" }
+	$have = @($lines | ForEach-Object { ($_ -split "  ", 2)[1] })
+	$lines = @($lines) + @(Get-Content (Join-Path $remoteDir "SHA256SUMS.txt") | Where-Object {
+		$_ -match '^[0-9a-f]{64}  (.*-macos.*)$' -and $Matches[1] -notin $have
+	}) | Sort-Object { ($_ -split "  ", 2)[1] }
 	[IO.File]::WriteAllText($sums, ($lines -join "`n") + "`n")
 
 	gh release upload $Tag @($exes.FullName) $sums --clobber

@@ -45,7 +45,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [blink-windows, blink, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
@@ -76,7 +76,7 @@ jobs:
   # writes (security tools flag that). Prove Java still starts from the named copy without them.
   named-runtime:
     if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (inputs.only == '') }}
-    runs-on: windows-latest
+    runs-on: blink-windows
     strategy:
       fail-fast: false
       matrix:
@@ -124,14 +124,14 @@ jobs:
   # Every text the launcher and the Arctic Client show is localized, every language complete.
   i18n:
     if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') }}
-    runs-on: ubuntu-latest
+    runs-on: blink
     steps:
       - uses: actions/checkout@v5
       - run: python3 tools/i18n_check.py
 
   gradle-warm:
     if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (inputs.only == '') }}
-    runs-on: ubuntu-latest
+    runs-on: blink
     steps:
       - uses: actions/checkout@v5
       - &gradle-cache-keys
@@ -249,7 +249,7 @@ jobs:
   mod-core:
     needs: gradle-warm
     if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (!cancelled() && inputs.only == '') }}
-    runs-on: ubuntu-latest
+    runs-on: blink
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v4
@@ -318,7 +318,7 @@ jobs:
 
   mod-targets:
     if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') }}
-    runs-on: ubuntu-latest
+    runs-on: blink
     outputs:
       versions: ${{ steps.list.outputs.versions }}
     steps:
@@ -347,7 +347,7 @@ jobs:
       fail-fast: false
       matrix:
         version: ${{ fromJSON(needs.mod-targets.outputs.versions) }}
-    runs-on: ubuntu-latest
+    runs-on: blink
     env:
       GRADLE_CACHE_TARGET: ${{ matrix.version }}
     steps:
@@ -399,7 +399,7 @@ jobs:
   forge:
     needs: gradle-warm
     if: ${{ (github.event.action != 'labeled' || github.event.label.name == 'ready') && (!cancelled() && inputs.only == '') }}
-    runs-on: ubuntu-latest
+    runs-on: blink
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v4
@@ -433,7 +433,7 @@ jobs:
   # Fails open otherwise: a non-draft PR that touches mod/** only gets the partial build until it is
   # labelled "ready". Make this a required check. No-op everywhere but pull requests.
   full-build-gate:
-    runs-on: ubuntu-latest
+    runs-on: blink
     steps:
       - uses: actions/checkout@v5
         if: github.event_name == 'pull_request'

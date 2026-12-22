@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   lock:
-    runs-on: ubuntu-latest
+    runs-on: blink
     steps:
       - uses: actions/checkout@v5
       # No third-party action here: this job can push.
