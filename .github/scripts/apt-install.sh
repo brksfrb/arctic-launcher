@@ -22,11 +22,19 @@ if [ "${#missing[@]}" -eq 0 ]; then
 fi
 
 SUDO=""; [ "$(id -u)" -eq 0 ] || SUDO="sudo"
-$SUDO tee /etc/apt/apt.conf.d/80-ci-retries >/dev/null <<'CONF'
-Acquire::Retries "5";
-Acquire::http::Timeout "20";
-Acquire::https::Timeout "20";
-CONF
+
+# Some runners (Blink) mount the root filesystem read-only, so apt cannot install anything.
+# Say so plainly instead of failing on a write to /etc.
+for d in /etc/apt /var/lib/dpkg; do
+  if findmnt -no OPTIONS -T "$d" 2>/dev/null | tr ',' '\n' | grep -qx ro; then
+    echo "apt-install: $d is on a read-only filesystem; cannot install: ${missing[*]}" >&2
+    echo "apt-install: bake these packages into the runner image or install them in a user-writable dir." >&2
+    exit 1
+  fi
+done
+
+# Retry settings go on the command line, not into /etc, so no config file is written.
+APT_OPTS=(-o Acquire::Retries=5 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20)
 
 use_mirror() {
   echo "apt-install: switching apt sources to $MIRROR"
@@ -43,9 +51,9 @@ for h in azure.archive.ubuntu.com archive.ubuntu.com security.ubuntu.com; do
 done
 
 [ "$dns_ok" -eq 1 ] || use_mirror
-if ! $SUDO apt-get update; then
+if ! $SUDO apt-get "${APT_OPTS[@]}" update; then
   echo "apt-install: apt-get update failed; retrying via fallback mirror"
   use_mirror
-  $SUDO apt-get update
+  $SUDO apt-get "${APT_OPTS[@]}" update
 fi
-$SUDO apt-get install "${flags[@]}" "${missing[@]}"
+$SUDO apt-get "${APT_OPTS[@]}" install "${flags[@]}" "${missing[@]}"

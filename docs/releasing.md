@@ -11,12 +11,22 @@ feed using this repository's GitHub Pages site.
 
 1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and commit.
 2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
-3. `.github/workflows/release.yml` builds on Windows, Linux and macOS and publishes the
-   release: `arctic-launcher-windows-x64.exe`, `arctic-launcher-linux-x64`,
-   `arctic-launcher-macos.zip` (the app), `arctic-launcher-macos` (the program an update
-   replaces), the command line tools `arctic-windows-x64.exe`, `arctic-linux-x64` and
-   `arctic-macos`, and `SHA256SUMS.txt`. GitHub stores a `sha256:` digest for every asset,
-   and the updater refuses assets without one.
+3. `.github/workflows/release.yml` builds on Windows, Linux and macOS. Windows and Linux are
+   published as soon as they are built (`publish` does not wait for macOS), with
+   `arctic-launcher-windows-x64.exe`, `arctic-launcher-linux-x64`, the command line tools
+   `arctic-windows-x64.exe` and `arctic-linux-x64`, and `SHA256SUMS.txt`. The Mac app
+   (`arctic-launcher-macos.zip` and `arctic-launcher-macos`, the program an update replaces,
+   plus `arctic-macos`) is added by the `mac-assets` job when macOS finishes, and its checksums
+   join `SHA256SUMS.txt` and the notes. Until then Mac launchers see no update. You don't need
+   to wait for the macOS job, for stable tags either: run `sign-release.ps1` once `publish` is
+   done. GitHub stores a `sha256:` digest for every asset, and the updater refuses assets
+   without one.
+
+   `mac-assets` and `sign-release.ps1` both rewrite `SHA256SUMS.txt`. Each keeps the other's
+   entries, and `mac-assets` re-reads the file right before writing and merges again if it
+   changed. The only remaining race is a signing upload landing in the few seconds between that
+   last read and the upload: the Windows hashes would be unsigned ones, and the job's `verify
+   --with-macos` step fails loudly. If that happens, run `powershell -File packaging\windows\sign-release.ps1 vX.Y.Z -RepairChecksums`: it needs no SimplySign, checks that the Windows files carry the Certum signature and every other file matches `SHA256SUMS-unsigned.txt`, then rewrites only `SHA256SUMS.txt` and the notes table.
 
 Running the workflow by hand (Actions → Release → Run workflow) builds everything without
 publishing; the downloads are attached to the run (test builds, like a Mac app for a tester).
