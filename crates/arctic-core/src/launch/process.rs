@@ -1540,11 +1540,17 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn relative_paths_start_from_the_directory_java_runs_in() {
-        let game = tempfile::tempdir().unwrap();
-        let home = tempfile::tempdir().unwrap();
-        let assets = format!("{}\\assets\u{1F339}", game.path().display());
-        let plan = plain_plan(game.path(), vec![format!("--assetsDir={assets}")]);
-        let (args, _, _) = command_line(&plan, home.path(), "test-launch", &AsciiOnly).unwrap();
+        // The unreadable character sits in a folder above both the game folder and the working
+        // directory, so a path relative to the working directory no longer contains it.
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().join("TestUser\u{1F339}");
+        let game = user.join("game");
+        let home = user.join("home");
+        std::fs::create_dir_all(game.join("assets")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let assets = format!("{}\\assets", game.display());
+        let plan = plain_plan(&game, vec![format!("--assetsDir={assets}")]);
+        let (args, _, _) = command_line(&plan, &home, "test-launch", &AsciiOnly).unwrap();
         let last = args.last().unwrap();
         assert!(last.starts_with("--assetsDir=..\\"), "{last}");
         assert!(!last.contains('\u{1F339}'), "{last}");
