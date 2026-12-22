@@ -67,7 +67,8 @@ public final class LegacyChatTranslate {
 	}
 
 	private static ChatCopy.Data lineData(Text line) {
-		for (Text part : line) {
+		for (Object each : line) {
+			Text part = (Text) each; // 1.7.10's Text is a raw Iterable
 			ChatCopy.Data d = ChatCopy.data(part.getStyle());
 			if (d != null && !d.target && !d.stamp) return d;
 		}
@@ -83,7 +84,8 @@ public final class LegacyChatTranslate {
 		if (!ChatTranslate.enabled()) return message;
 		List<ChatTranslate.Run<Style>> runs = new ArrayList<ChatTranslate.Run<Style>>();
 		ChatCopy.Data data = null;
-		for (Text part : message) {
+		for (Object each : message) {
+			Text part = (Text) each; // 1.7.10's Text is a raw Iterable
 			String raw = part instanceof LiteralText ? ((LiteralText) part).getRawString() : part.asUnformattedString();
 			if (part instanceof LegacyStampedLine.Gap || raw.isEmpty()) continue;
 			ChatCopy.Data d = ChatCopy.data(part.getStyle());

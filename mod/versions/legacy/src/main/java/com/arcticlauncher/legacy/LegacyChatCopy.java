@@ -14,7 +14,11 @@ public final class LegacyChatCopy {
 		ChatTranslate.Source source = ChatTranslate.formats((k, a) -> new net.minecraft.text.TranslatableText(k, a).asUnformattedString())
 				.source(text, translated == null ? null : translated.getKey(), translated == null ? null : translated.getArgs(),
 						arg -> arg instanceof Text ? ((Text) arg).asUnformattedString() : String.valueOf(arg),
+						//#if MC >= 1.8
 						arg -> arg instanceof Text ? ((Text) arg).getStyle().getInsertion() : null);
+						//#else
+						arg -> null); // 1.7.10 has no insertions
+						//#endif
 		return new ChatCopy.Data(text, false, false, source);
 	}
 
