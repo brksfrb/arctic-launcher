@@ -69,12 +69,20 @@ fn remove_if_damaged(path: &Path, now: SystemTime) -> bool {
     if !meta.file_type().is_file() {
         return false;
     }
+    // Trade-off: a jar written in the last few seconds may belong to a game that is running right
+    // now (a second instance on this directory), and deleting it would break that game. The cost
+    // is that a jar truncated by a crash seconds ago is only repaired on the launch after this one.
     if meta
         .modified()
         .ok()
         .and_then(|m| now.duration_since(m).ok())
         .is_some_and(|age| age < RECENT)
     {
+        log::debug!(
+            "skipped Fabric cache jar {}: modified in the last {} s",
+            path.display(),
+            RECENT.as_secs()
+        );
         return false;
     }
     let Ok(file) = fs::File::open(path) else {

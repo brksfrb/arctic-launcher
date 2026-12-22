@@ -2805,6 +2805,18 @@ fn damaged_jar_diagnosis(text: &str, mods_dir: Option<&Path>) -> Option<(Diagnos
     None
 }
 
+/// A line that continues the error above it: an indented or `at` stack frame, `... N more`,
+/// a `Caused by:` / `Suppressed:` line, or an XML-style tag line.
+fn is_continuation(line: &str) -> bool {
+    let t = line.trim_start();
+    line.starts_with([' ', '\t'])
+        || t.starts_with("at ")
+        || t.starts_with("... ")
+        || t.starts_with("Caused by:")
+        || t.starts_with("Suppressed:")
+        || t.starts_with('<')
+}
+
 /// Fabric's own remap/processed-mods cache holds a truncated jar. Arctic deletes it before the
 /// next launch (`launch::fabric_cache`), so this needs no library repair.
 fn fabric_cache_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
@@ -2830,10 +2842,13 @@ fn fabric_cache_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
         // The zip error is on the same line (`error opening X.jar: java.util.zip.ZipException: ...`)
         // or in the `Caused by:` lines right after it.
         let same = broken_zip.is_match(&line[m.end()..]);
+        // Look a few lines further, but only across the stack trace / `Caused by` / XML-ish
+        // continuation lines, so an unrelated later error is not matched.
         let next = lines
             .iter()
             .skip(i + 1)
-            .take(3)
+            .take(8)
+            .take_while(|l| is_continuation(l))
             .any(|l| broken_zip.is_match(l));
         if same || next {
             return Some((
@@ -9450,6 +9465,15 @@ USERNAME=someone
                 );
             }
         }
+        // The zip error may sit up to 8 stack-trace lines below the "error reading" line...
+        let frames = "\tat a.b.C.d(C.java:1)\n".repeat(6);
+        let deep = format!(
+            "java.io.IOException: error reading /g/.fabric/remappedJars/v/a.jar\n{frames}Caused by: java.util.zip.ZipException: zip END header not found\n"
+        );
+        assert!(fabric_cache_diagnosis(&deep).is_some());
+        // ...but not past an unrelated, non-continuation line.
+        let unrelated = "java.io.IOException: error reading /g/.fabric/remappedJars/v/a.jar\nSomething else failed\nCaused by: java.util.zip.ZipException: zip END header not found\n";
+        assert!(fabric_cache_diagnosis(unrelated).is_none());
         // Unrelated paths and non-zip failures stay unclaimed by this rule.
         assert!(
             fabric_cache_diagnosis(
