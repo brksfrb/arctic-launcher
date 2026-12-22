@@ -103,6 +103,10 @@ public final class ClientConfig {
 	public String fullbrightKey = "key.keyboard.unknown";
 	/** Keys that switch a feature on and off, by the feature's id in the Mods list (unbound ones are left out). */
 	public Map<String, String> toggleKeys = new LinkedHashMap<String, String>();
+	/** Keys that turn a resource pack on and off, by the pack's file name. Several packs may share a key. */
+	public Map<String, String> packKeys = new LinkedHashMap<String, String>();
+	/** Keys that turn every pack of a resource pack group on and off, by the group's name in lower case. */
+	public Map<String, String> packGroupKeys = new LinkedHashMap<String, String>();
 	/** Opens the emote wheel. */
 	public String emoteKey = "key.keyboard.b";
 	/** The emote wheel stays open while its key is held (let go to play); off: press to open, click to play. */
@@ -633,6 +637,12 @@ public final class ClientConfig {
 		}
 		if (toggleKeys == null) {
 			toggleKeys = new LinkedHashMap<String, String>();
+		}
+		if (packKeys == null) {
+			packKeys = new LinkedHashMap<String, String>();
+		}
+		if (packGroupKeys == null) {
+			packGroupKeys = new LinkedHashMap<String, String>();
 		}
 		if (style == null) {
 			style = "arctic";

@@ -163,5 +163,6 @@
   "looks.packs.no_versions": "Aucune version listée pour ce pack.",
   "looks.k_downloads": "%dk téléchargements",
   "looks.n_downloads": "%d téléchargements",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.group_keybind": "Touche du groupe : "
 }
