@@ -342,6 +342,15 @@ pub(crate) fn collect(
             break;
         }
     }
+    // WER is only tried on the later rounds above, so make sure it was looked at at least once.
+    if fault.is_none()
+        && Instant::now() < deadline
+        && let Some(found) = exe
+            .to_str()
+            .and_then(|e| wer::collect(e, pid, start, exit, deadline))
+    {
+        fault = Some((found, "; source=WER"));
+    }
     let Some((fault, source)) = fault else {
         return UNKNOWN.into();
     };

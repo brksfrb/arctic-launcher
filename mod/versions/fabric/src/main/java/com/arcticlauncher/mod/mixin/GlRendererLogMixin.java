@@ -14,14 +14,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(targets = "com.mojang.renderpearl.backend.opengl.GlDevice")
 abstract class GlRendererLogMixin {
-	private static boolean arctic$logged;
+	private static final java.util.concurrent.atomic.AtomicBoolean arctic$logged = new java.util.concurrent.atomic.AtomicBoolean();
 
-	@Inject(method = "<init>", at = @At("TAIL"))
+	@Inject(method = "<init>", at = @At("TAIL"), require = 1)
 	private void arctic$logRenderer(CallbackInfo ci) {
-		if (arctic$logged) {
+		if (!arctic$logged.compareAndSet(false, true)) {
 			return;
 		}
-		arctic$logged = true;
 		try {
 			// GL_VENDOR, GL_RENDERER, GL_VERSION: the device's context is current at the end of its constructor.
 			String vendor = org.lwjgl.opengl.GL11C.glGetString(0x1F00);
