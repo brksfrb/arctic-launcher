@@ -11890,7 +11890,7 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         for log in [
             format!("{SYSTEM_IMAGE_LINE}{KNOT_LINE}"),
             format!("{PROBE_LINE}{KNOT_LINE}"),
-            format!("{SYSTEM_IMAGE_LINE}"),
+            SYSTEM_IMAGE_LINE.to_string(),
         ] {
             assert!(non_ansi_runtime_diagnosis(&log).is_none(), "{log}");
             if let Some(d) = diagnose(&log) {

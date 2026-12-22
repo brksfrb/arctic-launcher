@@ -807,7 +807,7 @@ mod tests {
             .insert(link.clone(), LinkState::Junction("D:\\old".into()));
         let (third, _) = rewrite_exe(RT_EXE, &env).unwrap();
         assert_eq!(third, first);
-        assert_eq!(*env.removed.borrow(), [link.clone()]);
+        assert_eq!(*env.removed.borrow(), [link.as_str()]);
         assert_eq!(env.link_state(&link), LinkState::Junction(HOME.to_owned()));
         // Case, separators and the \\?\ prefix of the stored target don't make it "stale".
         env.links.borrow_mut().insert(
@@ -1121,9 +1121,9 @@ mod tests {
             "-cp",
             &format!("{h}\\libraries\\a.jar;D:\\plain\\b.jar;{h}\\libraries\\b.jar"),
             "--gameDir",
-            &format!("C:/Users/TestUser🌹/game"),
+            "C:/Users/TestUser🌹/game",
             &format!("-Dx={h}\\a,{h}\\b"),
-            &format!("-Dlog4j.configurationFile=file:///C:/Users/TestUser🌹/log.xml"),
+            "-Dlog4j.configurationFile=file:///C:/Users/TestUser🌹/log.xml",
             "--assetsDir",
             "\\\\?\\C:\\Users\\TestUser🌹\\assets",
         ]);
