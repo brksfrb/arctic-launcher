@@ -27,9 +27,10 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/pack-fresh.yml
 
-  # Windows and Linux, both on the Ryzen 9 runner (Debian 13; Windows through cargo-xwin). It's a
-  # Flash Hosting node: builds get its spare CPU only. Tags and runs by hand only: it never takes
-  # branch, schedule or pull request jobs (the cache there persists between runs anyway).
+  # Windows and Linux, both on Blink (Windows through the preinstalled cargo-xwin). Blink brings its
+  # own Rust toolchain and the default CARGO_TARGET_DIR (/cache/target, persistent NVMe): we don't
+  # install, update or pick a toolchain and don't set a target dir. Tags and runs by hand only: it
+  # never takes branch, schedule or pull request jobs.
   build:
     permissions:
       contents: read
@@ -37,7 +38,7 @@ jobs:
       attestations: write
     if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     needs: [pack]
-    runs-on: [self-hosted, linux, x64, ryzen]
+    runs-on: blink
     defaults:
       run:
         shell: bash
@@ -46,27 +47,18 @@ jobs:
 
       - name: Check runner tools
         # cargo-xwin supplies its clang-cl alias and can source LLVM tools from Rust's toolchain.
-        run: bash .github/scripts/preflight.sh ar as bash cargo cargo-xwin cc chmod clang cmake cp curl cut dirname env file git grep install ld llvm-rc make mkdir mktemp ninja pkg-config python3 ranlib readlink realpath rm rustc rustup sh sha256sum tar tee
+        run: bash .github/scripts/preflight.sh ar as bash cargo cargo-xwin cc chmod clang cmake cp curl cut dirname env file git grep install ld llvm-rc make mkdir mktemp ninja pkg-config python3 ranlib readlink realpath rm rustc sh sha256sum tar tee
 
       - name: Toolchain and build folder
         run: |
-          # Pre-release tags (vX.Y.Z-something) build with the rustc-turbo toolchain.
-          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" == *-* ]]; then
-            tcs=$(rustup toolchain list)
-            grep -q '^rustc-turbo\( \|$\)' <<<"$tcs" || { echo "rustc-turbo toolchain missing on this runner"; exit 1; }
-            TOOLCHAIN="+rustc-turbo"
-            # Separate folder so stable and turbo caches don't mix.
-            CARGO_TARGET_DIR="$HOME/arctic-target-turbo"
-          else
-            rustup update stable --no-self-update
-            rustup target add x86_64-pc-windows-msvc
-            TOOLCHAIN=""
-            # Outside the checkout (which is cleaned each run), so later builds reuse it.
-            CARGO_TARGET_DIR="$HOME/arctic-target"
-          fi
-          echo "TOOLCHAIN=$TOOLCHAIN" >> "$GITHUB_ENV"
-          echo "CARGO_TARGET_DIR=$CARGO_TARGET_DIR" >> "$GITHUB_ENV"
-          rustc $TOOLCHAIN --version
+          # Blink: use its preinstalled toolchain and default CARGO_TARGET_DIR (/cache/target).
+          # No rustup update, no +rustc-turbo (pre-release tags build with the same toolchain now).
+          echo "TOOLCHAIN=" >> "$GITHUB_ENV"
+          rustc --version
+          # Where the outputs land (the repo's .cargo/config.toml sets no target-dir).
+          target=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+          echo "BUILD_TARGET_DIR=$target" >> "$GITHUB_ENV"
+          echo "target dir: $target"
 
       - name: Check tag matches Cargo version
         if: startsWith(github.ref, 'refs/tags/')
@@ -97,10 +89,10 @@ jobs:
       - name: Stage assets
         run: |
           mkdir -p dist/windows dist/linux
-          cp "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic-launcher.exe" dist/windows/arctic-launcher-windows-x64.exe
-          cp "$CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic.exe" dist/windows/arctic-windows-x64.exe
-          cp "$CARGO_TARGET_DIR/release/arctic-launcher" dist/linux/arctic-launcher-linux-x64
-          cp "$CARGO_TARGET_DIR/release/arctic" dist/linux/arctic-linux-x64
+          cp "$BUILD_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic-launcher.exe" dist/windows/arctic-launcher-windows-x64.exe
+          cp "$BUILD_TARGET_DIR/x86_64-pc-windows-msvc/release/arctic.exe" dist/windows/arctic-windows-x64.exe
+          cp "$BUILD_TARGET_DIR/release/arctic-launcher" dist/linux/arctic-launcher-linux-x64
+          cp "$BUILD_TARGET_DIR/release/arctic" dist/linux/arctic-linux-x64
           # The AppImage is an extra download; the plain binaries above stay the update source for
           # existing installs. Built from the same launcher binary (tools pinned by SHA-256).
           # Scratch goes in the workspace (disk), never the runner's RAM-backed /tmp.
@@ -333,7 +325,7 @@ jobs:
       ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.build.result == 'success'
       && (!contains(github.ref_name, '-') || needs.sign-windows.result == 'success') }}
     needs: [build, sign-windows]
-    runs-on: ubuntu-latest
+    runs-on: blink
     permissions:
       contents: write
     env:
@@ -407,7 +399,7 @@ jobs:
   mac-assets:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [macos, publish]
-    runs-on: ubuntu-latest
+    runs-on: blink
     permissions:
       contents: write
     env:
@@ -424,12 +416,26 @@ jobs:
           chmod +x mac/arctic-launcher-macos mac/arctic-macos
           (cd mac && sha256sum -- *) > mac.sums
           gh release upload "$GITHUB_REF_NAME" mac/* --clobber
-          # Read the current manifests after uploading the Mac files to pick up any signing changes.
-          gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS.txt --pattern SHA256SUMS-unsigned.txt --dir current --clobber
-          for sums in SHA256SUMS.txt SHA256SUMS-unsigned.txt; do
-            # Replace any existing Mac entries if this job is retried.
-            awk 'NR == FNR { mac[substr($0, 67)] = 1; print; next } !(substr($0, 67) in mac)' mac.sums "current/$sums" \
-              | LC_ALL=C sort -k2 > "$sums"
+          # Merge the Mac entries into the release's current manifests. sign-release.ps1 may upload
+          # signed files and a new SHA256SUMS.txt while this runs, so re-read SHA256SUMS.txt right
+          # before writing it back; if it changed since the merge was built, merge again from the
+          # new copy. Signed Windows entries are therefore kept; only a change landing in the
+          # seconds between that last read and the upload can still be lost (docs/releasing.md).
+          fetch_sums() { gh release download "$GITHUB_REF_NAME" --pattern SHA256SUMS.txt --pattern SHA256SUMS-unsigned.txt --dir current --clobber; }
+          merge_sums() {
+            for sums in SHA256SUMS.txt SHA256SUMS-unsigned.txt; do
+              # Replace any existing Mac entries if this job is retried.
+              awk 'NR == FNR { mac[substr($0, 67)] = 1; print; next } !(substr($0, 67) in mac)' mac.sums "current/$sums" \
+                | LC_ALL=C sort -k2 > "$sums"
+            done
+          }
+          fetch_sums
+          for attempt in 1 2 3 4 5; do
+            merge_sums
+            cp current/SHA256SUMS.txt base.txt
+            fetch_sums
+            if cmp -s base.txt current/SHA256SUMS.txt; then break; fi
+            echo "SHA256SUMS.txt changed while merging (attempt $attempt); merging again"
           done
           gh release upload "$GITHUB_REF_NAME" SHA256SUMS.txt SHA256SUMS-unsigned.txt --clobber
           # The notes' checksum table, rebuilt from the file (as sign-release.ps1 does).
