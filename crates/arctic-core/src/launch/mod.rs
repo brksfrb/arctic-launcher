@@ -4,6 +4,7 @@
 //! `process::spawn` starts Minecraft as a child process and watches it from
 //! background threads.
 
+pub(crate) mod ansi_paths;
 pub mod args;
 pub mod display_probe;
 pub mod exit_diagnostics;
