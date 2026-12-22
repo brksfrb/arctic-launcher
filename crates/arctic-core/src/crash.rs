@@ -1169,6 +1169,9 @@ pub fn silent_exit(text: &str, code: i32) -> Option<Diagnosis> {
     if wrote_something {
         return None;
     }
+    if let Some(diagnosis) = non_ansi_launch_diagnosis(text, code) {
+        return Some(diagnosis);
+    }
     Some(Diagnosis::new(
         format!(
             "The game stopped before it wrote anything (exit {})",
@@ -1176,6 +1179,39 @@ pub fn silent_exit(text: &str, code: i32) -> Option<Diagnosis> {
         ),
         format!(
             "Java ended right after it started (exit code {code}) without a message. Usually antivirus or a security tool blocked Java or a game file, the Java runtime is damaged, or the memory setting is more than the computer can give. Try: add the Arctic folder to your antivirus' exceptions, lower Maximum memory in Settings, and use Repair on the instance."
+        ),
+        Vec::new(),
+    ))
+}
+
+/// A game that stopped within seconds without a word, on a PC where launch paths hold characters the
+/// ANSI code page lacks: Java reads its command line in that code page, so its paths were garbled.
+/// Needs the launcher's own line about it ([`crate::launch::ansi_paths::LOG_PREFIX`]); it has counts and the
+/// code page, no path, so it survives redaction.
+fn non_ansi_launch_diagnosis(text: &str, code: i32) -> Option<Diagnosis> {
+    let line = text
+        .lines()
+        .find(|l| l.starts_with(crate::launch::ansi_paths::LOG_PREFIX))?;
+    // "process ended after 2431 ms": a game that ran for long did start, so this is not the cause.
+    let ran_ms = text.lines().find_map(|l| {
+        l.split_once("process ended after ")?
+            .1
+            .split(" ms")
+            .next()?
+            .parse::<u64>()
+            .ok()
+    });
+    if ran_ms.is_some_and(|ms| ms > 30_000) {
+        return None;
+    }
+    let page = line
+        .split_once("ANSI code page ")
+        .and_then(|(_, rest)| rest.split(';').next())
+        .unwrap_or("?");
+    Some(Diagnosis::new(
+        "Java can't read the Windows user folder name".to_owned(),
+        format!(
+            "Java ended right after it started (exit code {code}) without a message. Some folder names on this PC (usually an emoji or another special character in the Windows user folder name) can't be written in Windows' ANSI code page {page}, which Java reads its file paths in, so Java could not find its own files. Arctic already used short folder names where Windows has them, but Java still stopped. Try: move the data folder to a plain path like C:\\ArcticData (Settings > Storage), or switch on \"Beta: Use Unicode UTF-8 for worldwide language support\" in Windows' Administrative language settings and restart the PC."
         ),
         Vec::new(),
     ))
@@ -4760,8 +4796,30 @@ impl Report {
         crash_report: Option<&str>,
         run: ReportRun<'_>,
     ) -> Self {
+        Self::build_for(
+            game,
+            loader,
+            title,
+            lines,
+            launcher_lines,
+            crash_report,
+            run,
+            Own::this_pc(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_for(
+        game: &str,
+        loader: &str,
+        title: &str,
+        lines: &[&str],
+        launcher_lines: &[&str],
+        crash_report: Option<&str>,
+        run: ReportRun<'_>,
+        own: Own,
+    ) -> Self {
         let java = run.java;
-        let own = Own::this_pc();
         let raw_log = lines.join("\n");
         // Imported reports carry earlier summaries alongside the original evidence.
         let all = if raw_log.lines().any(is_report_summary) {
@@ -4989,9 +5047,9 @@ impl Report {
             .saturating_sub(early.len())
             .max(REPORT_LOG_BYTES / 4)
             .max(freeze_bytes);
-        let mut text = format!("\n{}", tail_of(&tail, tail_bytes));
+        let mut text = format!("\n{}", tail_of_lines(&tail, tail_bytes));
         text.push_str("\n\n---- initial output ----\n");
-        text.push_str(head_of(&raw_log, 2 * 1024));
+        text.push_str(head_of_lines(&raw_log, 2 * 1024));
         let launcher_compact = launcher_lines
             .iter()
             .rev()
@@ -5006,15 +5064,19 @@ impl Report {
         let evidence = diagnostic_evidence(&all, evidence_budget);
         if !evidence.is_empty() {
             text.push_str("\n\n---- diagnostics ----\n");
-            text.push_str(head_of(&evidence, evidence_budget));
+            text.push_str(head_of_lines(&evidence, evidence_budget));
         }
         if !launcher_lines.is_empty() {
             text.push_str("\n\n---- launcher log ----\n");
-            text.push_str(tail_of(&launcher_compact, REPORT_LAUNCHER_BYTES));
+            // Redacted before the cut: a tail starting mid-line has lost the `C:\Users\` in front of a name.
+            text.push_str(tail_of_lines(
+                &scrub(&launcher_compact, &own),
+                REPORT_LAUNCHER_BYTES,
+            ));
         }
         if let Some(java) = java {
             text.push_str("\n\n---- java ----\n");
-            text.push_str(head_of(java, REPORT_JAVA_BYTES));
+            text.push_str(head_of_lines(java, REPORT_JAVA_BYTES));
         }
         // Imported bundles can contain an older first-error summary inside the log excerpts.
         // Preserve its text under a separate header so it cannot be read as this report's summary.
@@ -5846,9 +5908,37 @@ fn tail_of(text: &str, max: usize) -> &str {
     &text[start..]
 }
 
-/// The end of `text` (at most `max` bytes), with names and tokens taken out.
+/// [`tail_of`] that starts on a line start when the text has one to start on: a cut that begins mid-line
+/// would show only the end of a path, and the redaction could not tell whose home it was.
+fn tail_of_lines(text: &str, max: usize) -> &str {
+    let tail = tail_of(text, max);
+    let start = text.len() - tail.len();
+    if start > 0
+        && text.as_bytes()[start - 1] != b'\n'
+        && let Some((_, rest)) = tail.split_once('\n')
+        && !rest.is_empty()
+    {
+        return rest;
+    }
+    tail
+}
+
+/// [`head_of`] that ends on a line end when the text has one to end on.
+fn head_of_lines(text: &str, max: usize) -> &str {
+    let head = head_of(text, max);
+    if head.len() < text.len()
+        && text.as_bytes()[head.len()] != b'\n'
+        && let Some(end) = head.rfind('\n')
+    {
+        return &head[..=end];
+    }
+    head
+}
+
+/// The end of `text` (at most `max` bytes), with names and tokens taken out. The names go first, over the
+/// whole text, so a cut can't leave half of one.
 pub fn scrubbed_tail(text: &str, max: usize) -> String {
-    scrub(tail_of(text, max), &Own::this_pc())
+    tail_of(&scrub(text, &Own::this_pc()), max).to_owned()
 }
 
 /// How much of the start of a log goes along with it (the version, loader and mod list).
@@ -6226,6 +6316,48 @@ impl Own {
     }
 }
 
+/// The shortest piece of a cut home path worth redacting: fewer characters would hit ordinary words.
+const MIN_CUT_HOME_CHARS: usize = 4;
+
+/// A home folder that a cut sliced through: the text (or a line) starting with the END of the path
+/// (`rs🌹\AppData\...`, `C:\Users\TestUse` cut off at the front) or ending with its START
+/// (`...C:\Users\TestUs`, cut off at the back). The tail piece needs a path separator after it, the head piece
+/// must reach the end of its line, and both need [`MIN_CUT_HOME_CHARS`] characters, so ordinary words that
+/// merely end like the user name stay.
+fn scrub_cut_home(text: &str, home: &str) -> String {
+    let starts: Vec<usize> = home.char_indices().map(|(i, _)| i).collect();
+    let mut out = text.to_owned();
+    // Longest first: the alternation takes the first branch that fits.
+    let tails: Vec<String> = starts
+        .iter()
+        .skip(1)
+        .map(|&i| &home[i..])
+        .filter(|piece| piece.chars().count() >= MIN_CUT_HOME_CHARS)
+        .map(regex::escape)
+        .collect();
+    if !tails.is_empty()
+        && let Ok(re) = Regex::new(&format!(r"(?im)^(?:{})([\\/])", tails.join("|")))
+    {
+        out = re.replace_all(&out, "<home>${1}").into_owned();
+    }
+    // A piece of the folder in front of the user's own (`C:\Users\`) says nothing about whose it is.
+    let own_part = home.rfind(['\\', '/']).map_or(0, |i| i + 1);
+    let heads: Vec<String> = starts
+        .iter()
+        .skip(MIN_CUT_HOME_CHARS)
+        .filter(|&&i| i > own_part)
+        .rev()
+        .map(|&i| &home[..i])
+        .map(regex::escape)
+        .collect();
+    if !heads.is_empty()
+        && let Ok(re) = Regex::new(&format!(r"(?im)(?:{})(\r?)$", heads.join("|")))
+    {
+        out = re.replace_all(&out, "<home>${1}").into_owned();
+    }
+    out
+}
+
 /// Take out what a stranger shouldn't read: the home folder and user name,
 /// sign-in tokens, e-mail addresses and IP addresses.
 pub fn scrub(text: &str, own: &Own) -> String {
@@ -6263,12 +6395,22 @@ pub fn scrub(text: &str, own: &Own) -> String {
             if let Ok(re) = Regex::new(&format!("(?i){}", regex::escape(&variant))) {
                 out = re.replace_all(&out, "<home>").into_owned();
             }
+            out = scrub_cut_home(&out, &variant);
         }
     }
-    if let Some(user) = own.user.as_deref().filter(|u| u.len() >= 3)
-        && let Ok(re) = Regex::new(&format!(r"(?i)\b{}\b", regex::escape(user)))
-    {
-        out = re.replace_all(&out, "<user>").into_owned();
+    if let Some(user) = own.user.as_deref().filter(|u| u.len() >= 3) {
+        // `\b` only where the name's edge is a word character (a name ending in an emoji has no boundary).
+        let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+        let edge = |on: bool| if on { r"\b" } else { "" };
+        let pattern = format!(
+            "(?i){}{}{}",
+            edge(word(user.chars().next())),
+            regex::escape(user),
+            edge(word(user.chars().next_back()))
+        );
+        if let Ok(re) = Regex::new(&pattern) {
+            out = re.replace_all(&out, "<user>").into_owned();
+        }
     }
     for (re, replacement) in patterns {
         out = re.replace_all(&out, *replacement).into_owned();
@@ -11489,6 +11631,148 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         let log = "[16:35:00] Java 21\r\n[16:35:01] GL renderer loaded\r\n[bad time] An error";
         assert_eq!(shared_log(log, log.len(), &ANONYMOUS_PC), log);
         assert_eq!(scrubbed_shared_log("", SHARED_LOG_LIMIT), "");
+    }
+
+    fn test_own() -> Own {
+        Own {
+            home: Some("C:\\Users\\TestUser\u{1F339}".into()),
+            user: Some("TestUser\u{1F339}".into()),
+        }
+    }
+
+    #[test]
+    fn a_username_ending_in_an_emoji_is_still_redacted() {
+        let own = Own {
+            home: None,
+            ..test_own()
+        };
+        let clean = scrub("hello TestUser\u{1F339}, welcome", &own);
+        assert_eq!(clean, "hello <user>, welcome");
+    }
+
+    #[test]
+    fn a_home_cut_at_the_front_of_the_text_or_a_line_is_redacted() {
+        let own = test_own();
+        for text in [
+            "tUser\u{1F339}\\AppData\\Roaming\\x.jar",
+            "Users\\TestUser\u{1F339}\\AppData\\x",
+            "ser\u{1F339}/AppData/x",
+            "first line\nser\u{1F339}\\AppData\\x\nlast",
+        ] {
+            let clean = scrub(text, &own);
+            assert!(clean.contains("<home>"), "{text:?} -> {clean:?}");
+            assert!(!clean.contains("ser\u{1F339}"), "{text:?} -> {clean:?}");
+        }
+        assert_eq!(
+            scrub("tUser\u{1F339}\\AppData\\x", &own),
+            "<home>\\AppData\\x"
+        );
+    }
+
+    #[test]
+    fn a_home_cut_at_the_back_of_a_line_is_redacted() {
+        let own = test_own();
+        let clean = scrub(
+            "opened C:\\Users\\TestUs\r\nnext\nC:\\Users\\TestUser",
+            &own,
+        );
+        assert_eq!(clean, "opened <home>\r\nnext\n<home>");
+        assert_eq!(scrub("see C:/Users/TestU", &own), "see <home>");
+    }
+
+    #[test]
+    fn a_cut_home_does_not_hit_ordinary_words() {
+        let own = test_own();
+        for text in [
+            "Users of the game\nuser/",
+            "ser is a word\n",
+            "a cat\\b\nTest\\x",
+            "Please sign in on C:\\Users",
+            "the file is\\here",
+            "ser\\x",
+        ] {
+            assert_eq!(scrub(text, &own), text, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_launcher_log_cut_mid_line_does_not_leak_the_user_name() {
+        let own = test_own();
+        let home_line =
+            "[Arctic] cwd=C:\\Users\\TestUser\u{1F339}\\AppData\\Roaming\\Arctic\\instances\\one";
+        let launcher: Vec<String> = (0..60).map(|_| home_line.to_owned()).collect();
+        let launcher_refs: Vec<&str> = launcher.iter().map(String::as_str).collect();
+        let report = Report::build_for(
+            "1.21.11",
+            "Fabric",
+            "",
+            &["[12:00:00] [main/INFO] Loading Minecraft"],
+            &launcher_refs,
+            None,
+            ReportRun::default(),
+            test_own(),
+        );
+        assert!(report.log.contains("---- launcher log ----"));
+        assert!(!report.log.contains("TestUser"), "{}", report.log);
+        assert!(!report.log.contains("User\u{1F339}"), "{}", report.log);
+        // Every cut size, not just this one: the tail text itself is never cut inside a home path.
+        let compact = launcher.join("\n");
+        for max in 1..home_line.len() * 2 {
+            let sliced = scrub(tail_of(&compact, max), &own);
+            assert!(!sliced.contains("User\u{1F339}"), "{max}: {sliced}");
+            let lined = scrub(tail_of_lines(&compact, max), &own);
+            assert!(!lined.contains("User\u{1F339}"), "{max}: {lined}");
+        }
+    }
+
+    #[test]
+    fn scrubbed_tail_redacts_before_it_cuts() {
+        // `scrubbed_tail` reads this PC's own names; cut a line that holds them at every size.
+        let own = Own::this_pc();
+        let Some(home) = own.home.clone().filter(|h| h.len() > 8) else {
+            return;
+        };
+        let text = format!("start\n{home}\\AppData\\x\n");
+        for max in 1..text.len() {
+            let sliced = scrubbed_tail(&text, max);
+            assert!(!sliced.contains(&home), "{max}: {sliced}");
+        }
+    }
+
+    #[test]
+    fn tail_and_head_of_lines_move_to_line_edges() {
+        let text = "abc\ndefg\nhij";
+        assert_eq!(tail_of_lines(text, 7), "hij");
+        assert_eq!(tail_of_lines(text, 9), "defg\nhij");
+        assert_eq!(tail_of_lines("one long line", 4), "line");
+        assert_eq!(head_of_lines(text, 6), "abc\n");
+        assert_eq!(head_of_lines(text, 8), "abc\ndefg");
+        assert_eq!(head_of_lines("one long line", 5), "one l");
+    }
+
+    #[test]
+    fn a_silent_exit_with_non_ansi_launch_paths_names_the_user_folder() {
+        let log = "──── Launching Fabric 26.3 (26.3) as Steve ────\n\
+                   [Arctic diagnostics] non-ANSI launch paths: ANSI code page 1252; 6 path(s) rewritten (6 to 8.3 short names, 0 relative to the game folder)\n\
+                   [Arctic diagnostics] process ended after 2519 ms; exit code 2 (0x00000002; no known NTSTATUS name); pid=1 launch=x; shutdown hook: not installed; window not opened\n";
+        let d = silent_exit(log, 2).unwrap();
+        assert_eq!(d.title, "Java can't read the Windows user folder name");
+        assert!(d.detail.contains("exit code 2"), "{}", d.detail);
+        assert!(d.detail.contains("code page 1252"), "{}", d.detail);
+        assert!(d.detail.contains("C:\\ArcticData"), "{}", d.detail);
+        // The evidence line has no name in it, so it is still there after redaction.
+        let kept = scrub(log, &test_own());
+        assert!(kept.contains("non-ANSI launch paths: ANSI code page 1252"));
+        // A run that lasted is not this, and a plain silent exit keeps the generic text.
+        let long = log.replace("2519 ms", "90000 ms");
+        assert!(!silent_exit(&long, 2).unwrap().title.contains("user folder"));
+        let plain = "──── Launching Fabric 26.3 (26.3) as Steve ────\n";
+        assert!(
+            silent_exit(plain, 2)
+                .unwrap()
+                .title
+                .contains("stopped before")
+        );
     }
 
     #[test]
