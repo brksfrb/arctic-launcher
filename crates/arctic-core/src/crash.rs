@@ -11968,6 +11968,26 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
     const KNOT_LINE: &str = "Error: Could not find or load main class net.fabricmc.loader.impl.launch.knot.KnotClient\n(exit code 1)\n";
 
     #[test]
+    fn the_hard_link_log_line_and_a_healthy_probe_still_name_the_folder_problem() {
+        // The shape of log ARC-ZQHUA8 (names scrubbed): junctions and hard links, the probe passes, the
+        // loader's main class is "not found" 3 s in, and Runtime.exit logging fails.
+        let line = "[Arctic diagnostics] non-ANSI launch paths: ANSI code page 1252; 95 path(s) rewritten (2 through a directory junction, 0 to 8.3 short names, 0 relative to the game folder, 93 hard-linked or copied into an ANSI-safe folder); exe rewritten=junction; cwd rewritten=junction\n";
+        let probe = "[Arctic diagnostics] same-runtime java -version: Java 25; status=exit code: 0; openjdk version\n";
+        let end = "[Arctic diagnostics] process ended after 3012 ms; exit code 1; pid=1 launch=x; shutdown hook: none; window not opened\n";
+        let log = format!("{line}{probe}{KNOT_LINE}{SYSTEM_IMAGE_LINE}{end}");
+        let d = diagnose(&log).unwrap();
+        assert_eq!(
+            d.title,
+            "Java can't read its files because of the Windows folder name"
+        );
+        assert!(
+            !d.repair && d.detail.contains("code page 1252"),
+            "{}",
+            d.detail
+        );
+    }
+
+    #[test]
     fn an_unreadable_java_runtime_on_a_non_ansi_pc_beats_the_damaged_loader_diagnosis() {
         // The pattern of log ARC-6UPQ4R (names scrubbed).
         let log = format!(

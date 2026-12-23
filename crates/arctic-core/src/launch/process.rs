@@ -1625,6 +1625,199 @@ mod tests {
         assert!(!last.contains('\u{1F339}'), "{last}");
     }
 
+    /// The real thing on Windows, with an emoji in the user folder: every path Java gets is ASCII, the file
+    /// arguments are hard links in a real folder (no junction on the way, so `GetFinalPathNameByHandleW`, which
+    /// Java 24+ uses in `File.getCanonicalFile`, answers with the ASCII name), and, when a Java is installed,
+    /// Java really loads a class from the prepared class path.
+    #[cfg(windows)]
+    #[test]
+    fn emoji_user_folder_launch_paths_are_ascii_hard_links_that_survive_canonicalization() {
+        use super::ansi_paths::AnsiPaths;
+        if ansi_paths::Native.is_unicode() {
+            eprintln!("UTF-8 ANSI code page: nothing is rewritten; skipped");
+            return;
+        }
+        let ascii = |p: &str| p.is_ascii();
+        // No link on the way: the file and every folder above it up to the ANSI-safe root are real.
+        let assert_real = |p: &Path| {
+            let mut cur = Some(p);
+            while let Some(c) = cur {
+                if c.ends_with("ArcticLauncher") {
+                    break;
+                }
+                let t = std::fs::symlink_metadata(c).unwrap().file_type();
+                assert!(!t.is_symlink(), "{} is a link", c.display());
+                assert!(
+                    !junction::exists(c).unwrap_or(false),
+                    "{} is a junction",
+                    c.display()
+                );
+                cur = c.parent();
+            }
+            // What Java 24+ does to every class path entry.
+            let canonical = std::fs::canonicalize(p).unwrap();
+            let text = canonical.to_string_lossy().into_owned();
+            assert!(ascii(&text), "canonical path is not ASCII: {text}");
+        };
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().join("TestUser\u{1F339}");
+        let game = user
+            .join("AppData")
+            .join("Roaming")
+            .join("Arctic")
+            .join("instances")
+            .join("test-instance");
+        let libs = user
+            .join("AppData")
+            .join("Roaming")
+            .join("Arctic")
+            .join("libraries");
+        let natives = user
+            .join("AppData")
+            .join("Roaming")
+            .join("Arctic")
+            .join("natives");
+        let bin = user
+            .join("AppData")
+            .join("Local")
+            .join("runtimes")
+            .join("Arctic Client")
+            .join("bin");
+        for d in [&game, &libs, &natives, &bin] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        // A Java to run, when there is one: `lib/jrt-fs.jar` holds a class, `JrtFileSystemProvider`, with no `main`.
+        let home = std::env::var_os("JAVA_HOME")
+            .map(PathBuf::from)
+            .filter(|h| h.join("bin").join("java.exe").is_file());
+        let jar_source = home
+            .as_ref()
+            .map(|h| h.join("lib").join("jrt-fs.jar"))
+            .filter(|j| j.is_file());
+        let jar = libs.join("jrt-fs.jar");
+        match &jar_source {
+            Some(src) => {
+                std::fs::copy(src, &jar).unwrap();
+            }
+            None => std::fs::write(&jar, b"not a jar").unwrap(),
+        }
+        let agent = libs.join("agent.jar");
+        std::fs::write(&agent, b"agent").unwrap();
+        std::fs::write(natives.join("lwjgl.dll"), b"dll").unwrap();
+        let exe = bin.join("Arctic Client.exe");
+        std::fs::write(&exe, b"exe").unwrap();
+
+        let (run, exe_rewrites) = ansi_exe(&exe).unwrap();
+        let (run_cwd, cwd_rewrites) = ansi_cwd(&game);
+        let run_s = run.to_string_lossy().into_owned();
+        assert!(ascii(&run_s) && run.is_file(), "{run_s}");
+        assert!(ascii(&run_cwd.to_string_lossy()) && run_cwd.is_dir());
+        assert_eq!(
+            (exe_rewrites.exe, cwd_rewrites.cwd),
+            (Some("junction"), Some("junction"))
+        );
+
+        let class_path = format!("{};{}", jar.display(), agent.display());
+        let plan = plain_plan(
+            &game,
+            vec![
+                format!("-javaagent:{}=x=1", agent.display()),
+                format!("-Djava.library.path={}", natives.display()),
+                "-cp".into(),
+                class_path,
+                "jdk.internal.jrtfs.JrtFileSystemProvider".into(),
+            ],
+        );
+        let (args, _, mut rewrites) =
+            command_line(&plan, &run_cwd, "test-launch", &ansi_paths::Native).unwrap();
+        rewrites.merge(&exe_rewrites);
+        rewrites.merge(&cwd_rewrites);
+        for a in &args {
+            assert!(ascii(a), "{a}");
+        }
+        let line = rewrites.log_line();
+        assert!(
+            line.contains("exe rewritten=junction; cwd rewritten=junction"),
+            "{line}"
+        );
+        assert!(rewrites.linked >= 4, "{line}");
+        let at = args.iter().position(|a| a == "-cp").unwrap();
+        let prepared: Vec<PathBuf> = args[at + 1].split(';').map(PathBuf::from).collect();
+        let agent_arg = args
+            .iter()
+            .find_map(|a| a.strip_prefix("-javaagent:"))
+            .unwrap();
+        let natives_dir = args
+            .iter()
+            .find_map(|a| a.strip_prefix("-Djava.library.path="))
+            .unwrap();
+        for file in prepared
+            .iter()
+            .cloned()
+            .chain([PathBuf::from(agent_arg.split('=').next().unwrap())])
+            .chain([Path::new(natives_dir).join("lwjgl.dll")])
+        {
+            assert!(file.is_file(), "{}", file.display());
+            assert_real(&file);
+        }
+        // Content is the original's, and the original is untouched.
+        assert_eq!(std::fs::read(&prepared[1]).unwrap(), b"agent");
+        assert_eq!(std::fs::read(&agent).unwrap(), b"agent");
+        // A second launch reuses the links (nothing changes, nothing fails).
+        let (again, _, _) =
+            command_line(&plan, &run_cwd, "test-launch", &ansi_paths::Native).unwrap();
+        assert_eq!(again, args);
+        // The original jar replaced (an update): the link follows it.
+        std::fs::write(&agent, b"agent v2 longer").unwrap();
+        let (newer, _, _) =
+            command_line(&plan, &run_cwd, "test-launch", &ansi_paths::Native).unwrap();
+        assert_eq!(newer, args);
+        assert_eq!(std::fs::read(&prepared[1]).unwrap(), b"agent v2 longer");
+
+        if let (Some(home), Some(_)) = (&home, &jar_source) {
+            let out = Command::new(home.join("bin").join("java.exe"))
+                .args([
+                    "-cp",
+                    &args[at + 1],
+                    "jdk.internal.jrtfs.JrtFileSystemProvider",
+                ])
+                .current_dir(&run_cwd)
+                .output()
+                .unwrap();
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(
+                !text.contains("Could not find or load main class"),
+                "{text}"
+            );
+            assert!(!text.contains("ClassNotFoundException"), "{text}");
+            assert!(
+                text.contains("Main method not found") || text.contains("main"),
+                "{text}"
+            );
+        } else {
+            eprintln!("no JAVA_HOME with lib/jrt-fs.jar: Java was not run");
+        }
+        // Clean the ANSI-safe folders this test made (links only; the originals live in the temp folder).
+        let mirror = Path::new(natives_dir).ancestors().find(|a| {
+            a.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("files-"))
+        });
+        if let Some(mirror) = mirror {
+            let _ = std::fs::remove_dir_all(mirror);
+        }
+        let junction_root = run.ancestors().find(|a| {
+            a.file_name()
+                .is_some_and(|n| n.to_string_lossy().starts_with("dir-"))
+        });
+        if let Some(link) = junction_root {
+            let _ = ansi_paths::Native.remove_junction(&link.to_string_lossy());
+        }
+    }
+
     #[test]
     fn a_damaged_runtime_leaves_no_argfile_with_the_token_behind() {
         let temp = tempfile::tempdir().unwrap();

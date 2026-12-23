@@ -21,6 +21,17 @@
 //! is the last resort, a working directory that can't be linked stays as it is). The decisions are pure
 //! functions over [`AnsiPaths`], so they are tested on every platform; the Windows API sits behind
 //! `cfg(windows)`.
+//!
+//! Files that Java canonicalizes (class path jars, `-javaagent` jars, the libraries in the natives folder)
+//! are the exception: since Java 24 (JDK-8003887) `File.getCanonicalFile` also resolves junctions and
+//! symbolic links (`GetFinalPathNameByHandleW`), so a jar reached through a junction becomes the real path
+//! with the emoji again, and `URLClassPath` can't turn that into a URL (it drops the entry, and the game
+//! dies with "Could not find or load main class"). `GetFinalPathNameByHandleW` answers with the name the
+//! file was opened by when it has several hard links, and a hard link is no reparse point. So such a file is
+//! exposed as a hard link (a copy when that fails: other volume, FAT) in a REAL folder tree under the same
+//! ANSI-safe roots, mirroring its place below the lost folder (a manifest `Class-Path` of relative sibling
+//! names keeps working). The originals are never touched; a link whose size or time differs from the
+//! original (the jar was replaced) is replaced. Folders that the game writes into stay junctions.
 
 use crate::{Error, Result};
 use std::collections::HashMap;
@@ -65,6 +76,30 @@ pub(crate) trait AnsiPaths {
     /// Whether `path` is an existing folder (a junction needs one to point at).
     fn is_dir(&self, _path: &str) -> bool {
         true
+    }
+    /// Whether `path` is an existing regular file (hard links are made for these).
+    fn is_file(&self, _path: &str) -> bool {
+        false
+    }
+    /// Size and last-write time of the file `path` (followed), if it exists.
+    fn file_stamp(&self, _path: &str) -> Option<(u64, u64)> {
+        None
+    }
+    /// Makes `link` a hard link to the file `source` (the folder of `link` exists).
+    fn hard_link(&self, _link: &str, _source: &str) -> bool {
+        false
+    }
+    /// Makes `link` a copy of the file `source` (keeping its write time).
+    fn copy_file(&self, _link: &str, _source: &str) -> bool {
+        false
+    }
+    /// Removes the regular file `link` (never a folder, never a link to a folder, never what a link points at).
+    fn remove_file(&self, _link: &str) -> bool {
+        false
+    }
+    /// The entries of the folder `path` (name, is a real folder), links to folders left out.
+    fn list_dir(&self, _path: &str) -> Vec<(String, bool)> {
+        Vec::new()
     }
 }
 
@@ -210,6 +245,64 @@ impl AnsiPaths for Native {
     fn is_dir(&self, path: &str) -> bool {
         std::path::Path::new(path).is_dir()
     }
+
+    fn is_file(&self, path: &str) -> bool {
+        std::path::Path::new(path).is_file()
+    }
+
+    fn file_stamp(&self, path: &str) -> Option<(u64, u64)> {
+        let meta = std::fs::metadata(path).ok()?;
+        if !meta.is_file() {
+            return None;
+        }
+        let nanos = meta
+            .modified()
+            .ok()?
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_nanos();
+        Some((meta.len(), u64::try_from(nanos).ok()?))
+    }
+
+    fn hard_link(&self, link: &str, source: &str) -> bool {
+        std::fs::hard_link(source, link).is_ok()
+    }
+
+    fn copy_file(&self, link: &str, source: &str) -> bool {
+        // Next to the destination, then renamed: a launch that reads the half-written copy never happens.
+        let part = format!("{link}.part");
+        let _ = std::fs::remove_file(&part);
+        if std::fs::copy(source, &part).is_err() {
+            let _ = std::fs::remove_file(&part);
+            return false;
+        }
+        if std::fs::rename(&part, link).is_err() {
+            let _ = std::fs::remove_file(&part);
+            return false;
+        }
+        true
+    }
+
+    fn remove_file(&self, link: &str) -> bool {
+        // symlink_metadata does not follow: a symbolic link (a reparse point) is not a regular file here.
+        std::fs::symlink_metadata(link).is_ok_and(|m| m.file_type().is_file())
+            && std::fs::remove_file(link).is_ok()
+    }
+
+    fn list_dir(&self, path: &str) -> Vec<(String, bool)> {
+        let Ok(entries) = std::fs::read_dir(path) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|e| {
+                let kind = e.file_type().ok()?;
+                let name = e.file_name().into_string().ok()?;
+                // `is_dir` is false for a junction or a symbolic link: those are skipped.
+                (kind.is_dir() || kind.is_file()).then_some((name, kind.is_dir()))
+            })
+            .collect()
+    }
 }
 
 /// What was rewritten, for the launcher log. Holds counts only, never a path.
@@ -220,6 +313,11 @@ pub(crate) struct Rewrites {
     pub relative: usize,
     /// Paths (the executable and the working directory included) reached through a directory junction.
     pub junctioned: usize,
+    /// Files exposed as a hard link or a copy in a real ANSI-safe folder.
+    pub linked: usize,
+    /// How the Java executable / the working directory were rewritten (`junction`, `8.3 short name`).
+    pub exe: Option<&'static str>,
+    pub cwd: Option<&'static str>,
 }
 
 /// The log line that records it: the fact the crash report's diagnosis looks for.
@@ -227,23 +325,29 @@ pub(crate) const LOG_PREFIX: &str = "[Arctic diagnostics] non-ANSI launch paths:
 
 impl Rewrites {
     pub(crate) fn is_empty(&self) -> bool {
-        self.shortened + self.relative + self.junctioned == 0
+        self.shortened + self.relative + self.junctioned + self.linked == 0
     }
 
     pub(crate) fn merge(&mut self, other: &Self) {
         self.shortened += other.shortened;
         self.relative += other.relative;
         self.junctioned += other.junctioned;
+        self.linked += other.linked;
+        self.exe = self.exe.or(other.exe);
+        self.cwd = self.cwd.or(other.cwd);
     }
 
     pub(crate) fn log_line(&self) -> String {
         format!(
-            "{LOG_PREFIX}ANSI code page {}; {} path(s) rewritten ({} through a directory junction, {} to 8.3 short names, {} relative to the game folder)",
+            "{LOG_PREFIX}ANSI code page {}; {} path(s) rewritten ({} through a directory junction, {} to 8.3 short names, {} relative to the game folder, {} hard-linked or copied into an ANSI-safe folder); exe rewritten={}; cwd rewritten={}",
             self.code_page,
-            self.shortened + self.relative + self.junctioned,
+            self.shortened + self.relative + self.junctioned + self.linked,
             self.junctioned,
             self.shortened,
-            self.relative
+            self.relative,
+            self.linked,
+            self.exe.unwrap_or("no"),
+            self.cwd.unwrap_or("no")
         )
     }
 }
@@ -384,6 +488,7 @@ fn relative(path: &str, base: &str) -> Option<String> {
 
 enum Fix {
     Junction(String),
+    Linked(String),
     Short(String),
     Relative(String),
 }
@@ -439,14 +544,53 @@ fn through_junction(
     fits(env, &through, in_argfile).then_some(through)
 }
 
+/// What Java does with a path argument, which decides how it is made readable.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// A jar, zip or library file Java canonicalizes: needs a hard link or a copy.
+    File,
+    /// A folder of native libraries (read only): a real folder of hard links.
+    Natives,
+    /// Anything else (the game's folders, files it writes): a junction keeps writes in the real folder.
+    Other,
+}
+
+/// Properties whose value is a folder of native libraries; Java loads each library by its canonical path.
+const NATIVES_KEYS: [&str; 4] = [
+    "-Djava.library.path=",
+    "-Dorg.lwjgl.librarypath=",
+    "-Djna.boot.library.path=",
+    "-Djna.library.path=",
+];
+
+fn kind_of(arg: &str, path: &str) -> Kind {
+    let lower = path.to_ascii_lowercase();
+    if [".jar", ".zip", ".dll"].iter().any(|e| lower.ends_with(e)) {
+        Kind::File
+    } else if NATIVES_KEYS.iter().any(|k| arg.starts_with(k)) {
+        Kind::Natives
+    } else {
+        Kind::Other
+    }
+}
+
 fn fix_path(
     path: &str,
     base: &str,
     env: &dyn AnsiPaths,
     in_argfile: bool,
     allow_relative: bool,
+    kind: Kind,
     links: &mut Links,
 ) -> std::result::Result<Fix, ()> {
+    let linked = match kind {
+        Kind::File => through_hard_link(path, env, in_argfile),
+        Kind::Natives => through_mirror(path, env, in_argfile),
+        Kind::Other => None,
+    };
+    if let Some(linked) = linked {
+        return Ok(Fix::Linked(linked));
+    }
     if let Some(through) = through_junction(path, env, in_argfile, links) {
         return Ok(Fix::Junction(through));
     }
@@ -492,7 +636,12 @@ pub(crate) fn rewrite_args(
             }
             // A `file:///` URI can't hold a relative path.
             let uri = arg[..start].ends_with("file:///");
-            match fix_path(path, base, env, in_argfile, !uri, &mut links) {
+            let kind = kind_of(arg, path);
+            match fix_path(path, base, env, in_argfile, !uri, kind, &mut links) {
+                Ok(Fix::Linked(p)) => {
+                    done.linked += 1;
+                    text.replace_range(start..end, &p);
+                }
                 Ok(Fix::Junction(p)) => {
                     done.junctioned += 1;
                     text.replace_range(start..end, &p);
@@ -522,12 +671,16 @@ pub(crate) fn rewrite_args(
 /// A stable name for a folder (FNV-1a 64 of its lowercased path), so the same folder always gets the same
 /// junction and two folders never share one.
 fn link_name(dir: &str) -> String {
+    format!("dir-{}", dir_hash(dir))
+}
+
+fn dir_hash(dir: &str) -> String {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in dir.trim_end_matches(is_separator).to_lowercase().bytes() {
         hash ^= u64::from(if byte == b'/' { b'\\' } else { byte });
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    format!("dir-{hash:016x}")
+    format!("{hash:016x}")
 }
 
 /// Whether two Windows folder paths name the same place (case, separators, `\\?\` prefix, trailing `\`).
@@ -572,6 +725,148 @@ fn junction_to(dir: &str, env: &dyn AnsiPaths) -> Option<String> {
     None
 }
 
+/// Real folders for the mirror of `dir`'s lost part: `<root>\ArcticLauncher[-dir-<hash>]\files-<hash>`, each
+/// created if missing. Never a junction (see [`AnsiPaths::ensure_folder`]).
+fn mirror_bases(dir: &str, env: &dyn AnsiPaths) -> Vec<String> {
+    let hash = dir_hash(dir);
+    let mut out = Vec::new();
+    for root in env.link_roots() {
+        for folder in [
+            "ArcticLauncher".to_owned(),
+            format!("ArcticLauncher-dir-{hash}"),
+        ] {
+            let folder = format!("{}\\{folder}", root.trim_end_matches(is_separator));
+            let base = format!("{folder}\\files-{hash}");
+            if env.representable(&base) && env.ensure_folder(&folder) && env.ensure_folder(&base) {
+                out.push(base);
+            }
+        }
+    }
+    out
+}
+
+/// Makes `dest`'s parent folders (below `base`) real folders. `false` when one is in the way.
+fn ensure_parents(base: &str, rest: &str, env: &dyn AnsiPaths) -> bool {
+    let parts: Vec<&str> = rest.split(is_separator).filter(|p| !p.is_empty()).collect();
+    let mut current = base.to_owned();
+    for part in parts.iter().take(parts.len().saturating_sub(1)) {
+        current = format!("{current}\\{part}");
+        if !env.ensure_folder(&current) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `link` is a current hard link (or copy) of the file `source` afterwards. A link whose size or time
+/// differs (the original was replaced by an update or a repair) is removed, only if it is a regular file,
+/// and made again; one that matches is left alone. The original is only ever read.
+fn place_file(link: &str, source: &str, env: &dyn AnsiPaths) -> bool {
+    let Some(stamp) = env.file_stamp(source) else {
+        return false;
+    };
+    let current = env.file_stamp(link);
+    if current == Some(stamp) {
+        return true;
+    }
+    if current.is_some() && !env.remove_file(link) {
+        return false;
+    }
+    (env.hard_link(link, source) || env.copy_file(link, source))
+        && env.file_stamp(link) == Some(stamp)
+}
+
+/// The existing file `path` as a hard link (or copy) in a real ANSI-safe folder that mirrors its place below
+/// the deepest lost folder, so `File.getCanonicalFile` keeps the ANSI-safe name.
+fn through_hard_link(path: &str, env: &dyn AnsiPaths, in_argfile: bool) -> Option<String> {
+    let (target, rest) = link_split(path, env, in_argfile)?;
+    if rest.is_empty() || !env.is_file(path) {
+        return None;
+    }
+    for base in mirror_bases(&target, env) {
+        let dest = format!("{base}{rest}");
+        if fits(env, &dest, in_argfile)
+            && ensure_parents(&base, &rest, env)
+            && place_file(&dest, path, env)
+        {
+            return Some(dest);
+        }
+    }
+    None
+}
+
+/// Files (relative paths, at most three folders deep, at most 512) under `dir`.
+fn walk_files(dir: &str, env: &dyn AnsiPaths) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    let mut todo = vec![(String::new(), 0usize)];
+    while let Some((rel, depth)) = todo.pop() {
+        let here = if rel.is_empty() {
+            dir.trim_end_matches(is_separator).to_owned()
+        } else {
+            format!("{}\\{rel}", dir.trim_end_matches(is_separator))
+        };
+        for (name, is_folder) in env.list_dir(&here) {
+            let item = if rel.is_empty() {
+                name
+            } else {
+                format!("{rel}\\{name}")
+            };
+            if is_folder {
+                if depth < 3 {
+                    todo.push((item.clone(), depth + 1));
+                }
+                out.push((item, true));
+            } else {
+                out.push((item, false));
+            }
+        }
+        if out.len() > 512 {
+            break;
+        }
+    }
+    out
+}
+
+/// A folder of native libraries as a real ANSI-safe folder holding hard links (or copies) of its files:
+/// Java loads each library by `File.getCanonicalPath`, which a junction would turn back into the lost folder.
+/// Only for folders the game reads from. `None` for an empty folder or when a file can't be placed.
+fn through_mirror(path: &str, env: &dyn AnsiPaths, in_argfile: bool) -> Option<String> {
+    let (target, rest) = link_split(path, env, in_argfile)?;
+    if !env.is_dir(path) {
+        return None;
+    }
+    let entries = walk_files(path, env);
+    if !entries.iter().any(|(_, folder)| !folder) {
+        return None;
+    }
+    for base in mirror_bases(&target, env) {
+        let dest = format!("{base}{rest}");
+        if !fits(env, &dest, in_argfile) {
+            continue;
+        }
+        let root = dest.trim_end_matches(is_separator);
+        let mut ok = ensure_parents(&base, &format!("{rest}\\x"), env);
+        let mut sorted = entries.clone();
+        sorted.sort();
+        for (item, folder) in &sorted {
+            if !ok {
+                break;
+            }
+            let to = format!("{root}\\{item}");
+            let from = format!("{}\\{item}", path.trim_end_matches(is_separator));
+            ok = if *folder {
+                env.ensure_folder(&to)
+            } else {
+                fits(env, &to, in_argfile) && place_file(&to, &from, env)
+            };
+        }
+        if ok {
+            return Some(dest);
+        }
+    }
+    None
+}
+
 /// The Java executable as a path Java can find its own runtime from (it locates it by its own file name,
 /// read through the ANSI API, and canonicalizes it): the path itself, or the same file through a directory
 /// junction to its lost folder (so `java.home` is ANSI-safe and survives canonicalization), or its 8.3 form,
@@ -591,12 +886,14 @@ pub(crate) fn rewrite_exe(exe: &str, env: &dyn AnsiPaths) -> Result<(String, Rew
         && env.exists(&through)
     {
         rewrites.junctioned = 1;
+        rewrites.exe = Some("junction");
         return Ok((through, rewrites));
     }
     if let Some(short) = shorten(exe, env)
         && env.representable(&short)
     {
         rewrites.shortened = 1;
+        rewrites.exe = Some("8.3 short name");
         return Ok((short, rewrites));
     }
     Err(refusal(rewrites.code_page))
@@ -614,6 +911,7 @@ pub(crate) fn rewrite_dir(dir: &str, env: &dyn AnsiPaths) -> (String, Rewrites) 
         && let Some(through) = through_junction(dir, env, false, &mut Links::new())
     {
         rewrites.junctioned = 1;
+        rewrites.cwd = Some("junction");
         return (through, rewrites);
     }
     (dir.to_owned(), rewrites)
@@ -1322,6 +1620,280 @@ mod tests {
         let agent = "-javaagent:C:\\a\\arctic.JAR=a=C:\\b";
         let spans = path_spans(agent);
         assert_eq!(&agent[spans[0].0..spans[0].1], "C:\\a\\arctic.JAR");
+    }
+
+    /// [`Linking`] plus a file system with files (size, time), folders and a choice of what can be linked.
+    struct Filing {
+        base: Linking,
+        files: RefCell<HashMap<String, (u64, u64)>>,
+        folders: RefCell<Vec<String>>,
+        hard: bool,
+        copy: bool,
+        hard_made: RefCell<Vec<String>>,
+        copied: RefCell<Vec<String>>,
+        removed_files: RefCell<Vec<String>>,
+        listing: HashMap<String, Vec<(String, bool)>>,
+    }
+
+    impl Filing {
+        fn new(sources: &[(&str, (u64, u64))]) -> Self {
+            Self {
+                base: Linking::new(&[PUBLIC]),
+                files: RefCell::new(sources.iter().map(|(p, s)| ((*p).to_owned(), *s)).collect()),
+                folders: RefCell::new(Vec::new()),
+                hard: true,
+                copy: true,
+                hard_made: RefCell::new(Vec::new()),
+                copied: RefCell::new(Vec::new()),
+                removed_files: RefCell::new(Vec::new()),
+                listing: HashMap::new(),
+            }
+        }
+    }
+
+    impl AnsiPaths for Filing {
+        fn code_page(&self) -> u32 {
+            1252
+        }
+        fn is_unicode(&self) -> bool {
+            false
+        }
+        fn representable(&self, t: &str) -> bool {
+            self.base.representable(t)
+        }
+        fn short_path(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn link_roots(&self) -> Vec<String> {
+            self.base.link_roots()
+        }
+        fn ensure_folder(&self, p: &str) -> bool {
+            self.folders.borrow_mut().push(p.to_owned());
+            self.base.ensure_folder(p)
+        }
+        fn link_state(&self, p: &str) -> LinkState {
+            self.base.link_state(p)
+        }
+        fn create_junction(&self, l: &str, t: &str) -> bool {
+            self.base.create_junction(l, t)
+        }
+        fn is_file(&self, p: &str) -> bool {
+            p.starts_with("C:\\Users\\TestUser") && self.files.borrow().contains_key(p)
+        }
+        fn is_dir(&self, p: &str) -> bool {
+            self.listing.contains_key(p) || !self.files.borrow().contains_key(p)
+        }
+        fn file_stamp(&self, p: &str) -> Option<(u64, u64)> {
+            self.files.borrow().get(p).copied()
+        }
+        fn hard_link(&self, link: &str, source: &str) -> bool {
+            let stamp = self.files.borrow().get(source).copied();
+            if let (true, Some(stamp)) = (self.hard, stamp) {
+                self.files.borrow_mut().insert(link.to_owned(), stamp);
+                self.hard_made.borrow_mut().push(link.to_owned());
+                return true;
+            }
+            false
+        }
+        fn copy_file(&self, link: &str, source: &str) -> bool {
+            let stamp = self.files.borrow().get(source).copied();
+            if let (true, Some(stamp)) = (self.copy, stamp) {
+                self.files.borrow_mut().insert(link.to_owned(), stamp);
+                self.copied.borrow_mut().push(link.to_owned());
+                return true;
+            }
+            false
+        }
+        fn remove_file(&self, link: &str) -> bool {
+            self.removed_files.borrow_mut().push(link.to_owned());
+            self.files.borrow_mut().remove(link).is_some()
+        }
+        fn list_dir(&self, p: &str) -> Vec<(String, bool)> {
+            self.listing.get(p).cloned().unwrap_or_default()
+        }
+    }
+
+    const LIB: &str = "C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic\\libraries\\a\\a.jar";
+    const CLIENT: &str =
+        "C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic\\versions\\1.21\\1.21.jar";
+
+    fn cp_args() -> Vec<String> {
+        strings(&["-cp", &format!("{LIB};D:\\plain\\b.jar;{CLIENT}")])
+    }
+
+    #[test]
+    fn class_path_jars_are_hard_links_in_a_real_ascii_folder_not_junctions() {
+        let env = Filing::new(&[(LIB, (10, 1)), (CLIENT, (20, 2))]);
+        let (out, rewrites) = rewrite_args(&cp_args(), BASE, &env, false).unwrap();
+        let entries: Vec<&str> = out[1].split(';').collect();
+        let root = "C:\\Users\\Public\\ArcticLauncher\\files-";
+        assert!(entries[0].starts_with(root), "{entries:?}");
+        assert!(entries[0].ends_with("\\AppData\\Roaming\\Arctic\\libraries\\a\\a.jar"));
+        assert_eq!(entries[1], "D:\\plain\\b.jar");
+        assert!(entries[2].ends_with("\\versions\\1.21\\1.21.jar"));
+        // Both come from one lost folder, so they share one mirror tree (relative layout kept).
+        let tree = |e: &str| e.split("\\AppData").next().unwrap().to_owned();
+        assert_eq!(tree(entries[0]), tree(entries[2]));
+        assert!(out[1].is_ascii());
+        // Hard links, never a junction.
+        assert!(env.base.made.borrow().is_empty());
+        assert_eq!(env.hard_made.borrow().len(), 2);
+        assert!(env.copied.borrow().is_empty());
+        assert_eq!((rewrites.linked, rewrites.junctioned), (2, 0));
+        assert!(rewrites.log_line().contains("2 hard-linked or copied"));
+        // The mirror folders were made one level at a time (real folders).
+        let folders = env.folders.borrow();
+        assert!(
+            folders
+                .iter()
+                .any(|f| f.ends_with("\\AppData\\Roaming\\Arctic\\libraries\\a"))
+        );
+        // The original is never touched.
+        assert_eq!(env.files.borrow().get(LIB), Some(&(10, 1)));
+        assert!(env.removed_files.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_current_link_is_kept_and_a_stale_one_is_made_again() {
+        let env = Filing::new(&[(LIB, (10, 1)), (CLIENT, (20, 2))]);
+        let (first, _) = rewrite_args(&cp_args(), BASE, &env, false).unwrap();
+        let made = env.hard_made.borrow().len();
+        // Same launch again: nothing is linked or removed.
+        let (second, _) = rewrite_args(&cp_args(), BASE, &env, false).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(env.hard_made.borrow().len(), made);
+        assert!(env.removed_files.borrow().is_empty());
+        // The jar was replaced by an update: the link at the same ASCII name follows the new file.
+        env.files.borrow_mut().insert(LIB.to_owned(), (11, 5));
+        let (third, _) = rewrite_args(&cp_args(), BASE, &env, false).unwrap();
+        assert_eq!(first, third);
+        let link = first[1].split(';').next().unwrap().to_owned();
+        assert_eq!(*env.removed_files.borrow(), [link.clone()]);
+        assert_eq!(env.hard_made.borrow().len(), made + 1);
+        assert_eq!(env.files.borrow().get(&link), Some(&(11, 5)));
+        assert_eq!(env.files.borrow().get(LIB), Some(&(11, 5)));
+    }
+
+    #[test]
+    fn a_copy_replaces_the_hard_link_when_linking_fails_and_is_refreshed() {
+        let mut env = Filing::new(&[(LIB, (10, 1))]);
+        env.hard = false;
+        let args = strings(&["-cp", LIB]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert!(out[1].starts_with("C:\\Users\\Public\\ArcticLauncher\\files-"));
+        assert_eq!(env.copied.borrow().len(), 1);
+        assert_eq!((rewrites.linked, rewrites.junctioned), (1, 0));
+        // Unchanged source: no second copy.
+        rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(env.copied.borrow().len(), 1);
+        // Changed source: copied again.
+        env.files.borrow_mut().insert(LIB.to_owned(), (12, 9));
+        rewrite_args(&args, BASE, &env, false).unwrap();
+        assert_eq!(env.copied.borrow().len(), 2);
+    }
+
+    #[test]
+    fn without_links_or_copies_the_junction_path_is_still_the_fallback() {
+        let mut env = Filing::new(&[(LIB, (10, 1))]);
+        env.hard = false;
+        env.copy = false;
+        let (out, rewrites) = rewrite_args(&strings(&["-cp", LIB]), BASE, &env, false).unwrap();
+        assert!(
+            out[1].starts_with("C:\\Users\\Public\\ArcticLauncher\\dir-"),
+            "{out:?}"
+        );
+        assert_eq!((rewrites.linked, rewrites.junctioned), (0, 1));
+        // A file that does not exist (a classpath entry yet to be made) is not linked either.
+        let missing = Filing::new(&[]);
+        let (out, rewrites) = rewrite_args(&strings(&["-cp", LIB]), BASE, &missing, false).unwrap();
+        assert!(out[1].contains("\\dir-"));
+        assert_eq!(rewrites.linked, 0);
+    }
+
+    #[test]
+    fn agent_jars_keep_their_options_and_representable_jars_are_untouched() {
+        let agent = "C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic\\a\\arctic.jar";
+        let env = Filing::new(&[(agent, (5, 5)), ("D:\\plain\\b.jar", (1, 1))]);
+        let args = strings(&[
+            &format!("-javaagent:{agent}=port=1"),
+            "-cp",
+            "D:\\plain\\b.jar",
+        ]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, true).unwrap();
+        assert!(out[0].starts_with("-javaagent:C:\\Users\\Public\\ArcticLauncher\\files-"));
+        assert!(out[0].ends_with("\\a\\arctic.jar=port=1"), "{}", out[0]);
+        assert!(out[0].is_ascii());
+        assert_eq!(out[2], "D:\\plain\\b.jar");
+        assert_eq!(rewrites.linked, 1);
+        assert_eq!(env.hard_made.borrow().len(), 1);
+    }
+
+    #[test]
+    fn written_files_and_game_folders_stay_junctions() {
+        let hang =
+            "C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic\\instances\\one\\arctic-hang.txt";
+        let env = Filing::new(&[(hang, (1, 1))]);
+        let args = strings(&[
+            &format!("-Darctic.diagnostics.hangFile={hang}"),
+            "--gameDir",
+            BASE,
+        ]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        assert!(out[0].contains("\\ArcticLauncher\\dir-") && out[2].contains("\\dir-"));
+        assert_eq!((rewrites.linked, rewrites.junctioned), (0, 2));
+        assert!(env.hard_made.borrow().is_empty() && env.copied.borrow().is_empty());
+    }
+
+    #[test]
+    fn the_natives_folder_becomes_a_real_folder_of_links() {
+        let natives = "C:\\Users\\TestUser🌹\\AppData\\Roaming\\Arctic\\natives\\1.21";
+        let mut env = Filing::new(&[
+            (&format!("{natives}\\lwjgl.dll"), (9, 9)),
+            (&format!("{natives}\\sub\\x.dll"), (8, 8)),
+        ]);
+        env.listing.insert(
+            natives.to_owned(),
+            vec![("lwjgl.dll".into(), false), ("sub".into(), true)],
+        );
+        env.listing
+            .insert(format!("{natives}\\sub"), vec![("x.dll".into(), false)]);
+        let args = strings(&[&format!("-Djava.library.path={natives}")]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &env, false).unwrap();
+        let dir = out[0].strip_prefix("-Djava.library.path=").unwrap();
+        assert!(
+            dir.starts_with("C:\\Users\\Public\\ArcticLauncher\\files-"),
+            "{dir}"
+        );
+        assert!(dir.ends_with("\\natives\\1.21"));
+        assert_eq!(env.hard_made.borrow().len(), 2);
+        let files = env.files.borrow();
+        assert!(files.contains_key(&format!("{dir}\\lwjgl.dll")));
+        assert!(files.contains_key(&format!("{dir}\\sub\\x.dll")));
+        assert_eq!((rewrites.linked, rewrites.junctioned), (1, 0));
+        // An empty natives folder keeps the junction.
+        let empty = Filing::new(&[]);
+        let (out, rewrites) = rewrite_args(&args, BASE, &empty, false).unwrap();
+        assert!(out[0].contains("\\dir-"));
+        assert_eq!((rewrites.linked, rewrites.junctioned), (0, 1));
+    }
+
+    #[test]
+    fn the_log_line_names_how_the_exe_and_the_cwd_were_rewritten() {
+        let env = Linking::new(&[PUBLIC]);
+        let (_, mut rewrites) = rewrite_exe(RT_EXE, &env).unwrap();
+        let (_, cwd) = rewrite_dir(BASE, &env);
+        rewrites.merge(&cwd);
+        let line = rewrites.log_line();
+        assert!(line.starts_with(LOG_PREFIX) && line.contains("ANSI code page 1252;"));
+        assert!(
+            line.ends_with("; exe rewritten=junction; cwd rewritten=junction"),
+            "{line}"
+        );
+        assert!(
+            Rewrites::default()
+                .log_line()
+                .ends_with("exe rewritten=no; cwd rewritten=no")
+        );
     }
 
     /// Real junctions in a temp folder: no administrator rights, removal leaves the target alone.
