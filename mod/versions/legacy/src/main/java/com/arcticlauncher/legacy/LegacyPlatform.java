@@ -528,6 +528,16 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public boolean hitboxLinesWork() {
+		// 1.7.10 draws the box alone.
+		//#if MC >= 1.8
+		return true;
+		//#else
+		return false;
+		//#endif
+	}
+
+	@Override
 	public boolean hitColorWorks() {
 		return true;
 	}
