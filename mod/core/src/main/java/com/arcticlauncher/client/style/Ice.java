@@ -108,6 +108,10 @@ public final class Ice {
 	}
 
 	/** A mod card: dark glass with ice creeping in from every edge, stronger on hover. */
+	public static int cardRadius() {
+		return frost() ? 4 : 5;
+	}
+
 	public static void card(Gfx g, int x0, int y0, int x1, int y1, float hover) {
 		if (!frost()) {
 			box(g, x0, y0, x1, y1, 5, Draw.mix(PLAIN_CARD, PLAIN_CARD_HOVER, hover), Draw.mix(PLAIN_BORDER, PLAIN_BORDER_HOVER, hover));

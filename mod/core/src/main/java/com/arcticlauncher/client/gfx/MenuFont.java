@@ -134,11 +134,16 @@ public final class MenuFont {
 					at++;
 					shift = 0;
 				}
-				target.glyph(at - 1, y - 1, glyph.width, CELL, glyph.u - shift, glyph.v, scale,
+				target.glyph(at - 1, y - 1, glyph.width, CELL, glyph.u - atlasShift(glyph.u, shift), glyph.v, scale,
 						image.getWidth(), image.getHeight(), color);
 			}
 			cursor += glyph.advance;
 		}
+	}
+
+	/** The atlas shift limited to the glyph's left edge, so column-0 glyphs never sample at a negative u. */
+	static int atlasShift(int u, int shift) {
+		return Math.max(0, Math.min(shift, u));
 	}
 
 	private static final class Glyph {

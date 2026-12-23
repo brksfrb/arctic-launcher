@@ -84,6 +84,7 @@ final class ModCard extends Widget {
 	/** The Arctic style's card: frosted glass, the icon and name, a pill to switch or open. */
 	private void drawFrosted(Gfx g, Style s, int mx, int my, float dt) {
 		Ice.card(g, x, y, x + w, y + h, hover);
+		int r = Ice.cardRadius();
 		int center = x + w / 2;
 		int icon = h >= 74 ? 24 : 20;
 		int iconY = y + (h >= 74 ? 11 : 8);
@@ -100,12 +101,12 @@ final class ModCard extends Widget {
 			float lift = overBar ? hover : 0f;
 			int fill = Draw.mix(Draw.mix(Ice.DISABLED, 0xFF243142, lift), Ice.enabled(lift), toggle);
 			int stroke = Draw.mix(Draw.mix(Ice.edge(), 0x909BD3F7, lift), 0x50FFFFFF, toggle);
-			Ice.tag(g, px0, py0, px1, py1, fill, stroke);
+			Ice.box(g, px0, py0, px1, py1, r, fill, stroke);
 			boolean shownOn = toggle >= 0.5f;
 			String label = Draw.fitCentered(g, shownOn ? enabledLabel : disabledLabel, px1 - px0 - 6, center, ty);
 			Draw.centered(g, label, center, ty, shownOn ? 0xFFFFFFFF : 0xFF8A99AB, false);
 		} else {
-			Ice.tag(g, px0, py0, px1, py1, Draw.mix(Ice.OPEN, 0xFF2B3A4D, hover), Draw.mix(Ice.frost() ? 0x709BD3F7 : Ice.edge(), 0xB0A8D8F8, hover));
+			Ice.box(g, px0, py0, px1, py1, r, Draw.mix(Ice.OPEN, 0xFF2B3A4D, hover), Draw.mix(Ice.frost() ? 0x709BD3F7 : Ice.edge(), 0xB0A8D8F8, hover));
 			String label = Draw.fit(g, openCaps, px1 - px0 - 18);
 			int lw = g.textWidth(label);
 			int lx = center - (lw + 9) / 2;
