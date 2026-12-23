@@ -3416,7 +3416,7 @@ fn vulkan_warning(line: &str) -> bool {
     level.iter().any(|l| lower.contains(l))
         && !lower.contains("exception")
         && !lower.contains("caused by")
-        && !lower.contains("error:")
+        && !lower.replace("vk_error", "").contains("error:")
 }
 
 fn diagnose_log_rules(
@@ -9849,6 +9849,9 @@ USERNAME=someone
         let warn = "[mvk-warn] VK_ERROR_FEATURE_NOT_PRESENT: Metal does not support disabling primitive restart.";
         assert!(diagnose(warn).is_none_or(|d| d.title != "The graphics driver failed"));
         assert!(diagnose(&format!("matched: {warn}")).is_none());
+        // A WARN-level line from a non-MoltenVK logger is ignored too; an exception line is not.
+        let slf4j = "[12:00:01] [Render thread/WARN] (Vulkan) VK_ERROR_DEVICE_LOST: queue submit reported a lost device";
+        assert!(diagnose(slf4j).is_none_or(|d| d.title != "The graphics driver failed"));
         let both = format!(
             "{warn}\nCaused by: com.mojang.renderpearl.api.device.GpuDeviceLossException: VK_ERROR_DEVICE_LOST: Failed to wait for semaphore\n\tat knot//com.mojang.renderpearl.backend.vulkan.VulkanUtils.crashIfFailure(VulkanUtils.java:37)"
         );

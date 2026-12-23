@@ -594,6 +594,7 @@ pub(crate) fn diagnose_foreign_render_pass<'a>(
     text: &'a str,
     installed: &[InstalledMod],
 ) -> Option<(Diagnosis, &'a str)> {
+    let installed = &with_report_mods(installed, text)[..];
     const SUBPASS: &str = "not compatible with active Subpass";
     const LEFT_OPEN: &str = "Render pass had debug groups left open";
     // Fatal: the frame died on the open debug group, or the refused pipeline itself is in the report.
@@ -638,6 +639,17 @@ pub(crate) fn diagnose_foreign_render_pass<'a>(
     Some((Diagnosis::new(title, detail, mods), error.trim()))
 }
 
+/// The scanned mods plus the ones the report's own "Fabric Mods:" list names (id and display name).
+fn with_report_mods(installed: &[InstalledMod], text: &str) -> Vec<InstalledMod> {
+    let mut mods = installed.to_vec();
+    for m in crate::crash_conflicts::from_crash_report(text) {
+        if !mods.iter().any(|i| i.id == m.id) {
+            mods.push(m);
+        }
+    }
+    mods
+}
+
 /// The name of the render pass layout the refused pipeline hit ("Decocraft level, 1 outputs").
 fn render_pass_layout(text: &str) -> Option<String> {
     static LAYOUT: OnceLock<Regex> = OnceLock::new();
@@ -649,8 +661,17 @@ fn render_pass_layout(text: &str) -> Option<String> {
             .unwrap()
         })
         .captures(text)
-        .map(|c| c[1].trim().to_owned())
+        .map(|c| trim_output_count(c[1].trim()).to_owned())
         .filter(|l| !l.is_empty())
+}
+
+/// "Decocraft level, 1 outputs" is the layout's name plus its attachment count: drop the count.
+fn trim_output_count(layout: &str) -> &str {
+    static COUNT: OnceLock<Regex> = OnceLock::new();
+    let count = COUNT.get_or_init(|| Regex::new(r"(?i),\s*\d+\s+outputs?$").unwrap());
+    count
+        .find(layout)
+        .map_or(layout, |m| layout[..m.start()].trim_end())
 }
 
 /// The mod a render pass layout is named after: an installed mod, or a mod id from the log's list.
@@ -1724,6 +1745,7 @@ java.lang.IllegalStateException: Failed to create window\n\
     fn assert_1182_names_both_mods(d: &Diagnosis) {
         assert_eq!(d.title, "hmioutline clashed with Decocraft's rendering");
         assert_eq!(d.mods, ["hmioutline", "Decocraft"]);
+        assert!(d.detail.contains("(\"Decocraft level\")"), "{}", d.detail);
         assert!(!d.title.contains("graphics driver") && !d.title.contains("VulkanMod"));
         assert!(
             d.detail.contains("Update hmioutline and Decocraft"),
@@ -1751,6 +1773,31 @@ java.lang.IllegalStateException: Failed to create window\n\
         assert_1182_names_both_mods(&crate::crash::diagnose(&without).unwrap());
         let dir = pack();
         assert_1182_names_both_mods(&diagnose_exit_in(&without, 255, dir.path()).unwrap());
+    }
+
+    #[test]
+    fn crash_1182_uses_the_installed_mods_display_name() {
+        let dir = tempfile::tempdir().unwrap();
+        jar(
+            dir.path(),
+            "outline-effects.jar",
+            "hmioutline",
+            "Outline Effects",
+            &["net.hmioutline.render"],
+            "",
+        );
+        let d = diagnose_exit_in(REPORT_1182, 255, dir.path()).unwrap();
+        assert_eq!(
+            d.title,
+            "Outline Effects clashed with Decocraft's rendering"
+        );
+        assert!(
+            d.detail.contains("Update Outline Effects and Decocraft"),
+            "{}",
+            d.detail
+        );
+        assert!(d.detail.contains("(\"Decocraft level\")"), "{}", d.detail);
+        assert_eq!(d.mods, ["Outline Effects", "Decocraft"]);
     }
 
     #[test]
