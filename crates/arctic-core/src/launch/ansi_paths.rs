@@ -1768,7 +1768,7 @@ mod tests {
         let (third, _) = rewrite_args(&cp_args(), BASE, &env, false).unwrap();
         assert_eq!(first, third);
         let link = first[1].split(';').next().unwrap().to_owned();
-        assert_eq!(*env.removed_files.borrow(), [link.clone()]);
+        assert_eq!(*env.removed_files.borrow(), std::slice::from_ref(&link));
         assert_eq!(env.hard_made.borrow().len(), made + 1);
         assert_eq!(env.files.borrow().get(&link), Some(&(11, 5)));
         assert_eq!(env.files.borrow().get(LIB), Some(&(11, 5)));
