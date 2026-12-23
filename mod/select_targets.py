@@ -4,7 +4,8 @@ Usage:  git diff --name-only BASE HEAD | python mod/select_targets.py
 Prints the builds, space-separated, for build.py --versions (or "all").
 
 Always 1.8.9 and 26.2. Plus every target of a project
-whose own folder changed (versions/legacy, versions/fabric13). versions/fabric and core
+whose own folder changed (versions/legacy, versions/fabric13), and the Forge flavours when
+forge/ or versions/legacy did. versions/fabric and core
 are shared by ~25 targets, so they add nothing beyond the two: the full build runs when
 the PR is ready (label "ready", not a draft) and on main. A change to the build itself
 (build.py, targets.json, gradle/) selects "all".
@@ -25,7 +26,12 @@ def select(targets, changed):
     projects = {p for f in changed for p in ("legacy", "fabric13") if f.startswith(f"mod/versions/{p}/")}
     chosen = {t["build"] for t in targets if t.get("project", "fabric") in projects} | set(ALWAYS)
     names = [t["build"] for t in targets if t["build"] in chosen]
-    return " ".join(names + (["forge-1.8.9"] if forge else []))
+    # The Forge flavours are made from the legacy sources too, so those rebuild them as well.
+    forges = [f"forge-{v}" for v in ("1.8.9", "1.7.10")] if forge or "legacy" in projects else []
+    # Each is remapped against the game jar its Legacy Fabric target leaves in Gradle's cache.
+    if forges and "1.7.10" not in names:
+        names.append("1.7.10")
+    return " ".join(names + forges)
 
 
 if __name__ == "__main__":

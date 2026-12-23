@@ -14,7 +14,7 @@ launcher only reads such a pack when built with ARCTIC_DEV_PACK=1.
 `--versions "1.8.9 26.2"` is the fast route for testing: only
 those targets are built, and every other target in the pack is copied from a base pack
 (`--base-pack PATH`; default: mod/dist/arctic-client.pack as on origin/main), so the pack
-still holds every version. Name `forge-1.8.9` to rebuild the Forge jar too. Without it,
+still holds every version. Name `forge-1.8.9` or `forge-1.7.10` to rebuild the Forge jars too. Without it,
 everything is built. Do the full build as the last step before merging.
 `--pack` only packs the jars already in dist/. `--offline` builds from
 Gradle's cache (when a Maven is refusing Gradle).
@@ -50,6 +50,9 @@ WORKERS = MOD / "build" / "workers"
 SKIP = {"build", ".gradle", "dist", "out", "run", ".idea", "tools"}
 # Extra Gradle flags ("--offline").
 OFFLINE = []
+# The Forge flavours (forge/build_forge.py): names of their own, not in targets.json. Each is remapped against the
+# game jar its Legacy Fabric target leaves in Gradle's cache, so that is built first.
+FORGE = {"forge-1.8.9": "1.8.9", "forge-1.7.10": "1.7.10"}
 # Set by --scenes-pack: a test-only build with the self-tests compiled in.
 SCENES = False
 
@@ -160,8 +163,8 @@ def base_pack_bytes(path):
 
 def select(targets, wanted):
     """Names to build for --versions. An unknown one is an error (a typo must not
-    silently build nothing). forge-1.8.9 is a name of its own, not in targets.json."""
-    known = {t["build"] for t in targets} | {"forge-1.8.9"}
+    silently build nothing)."""
+    known = {t["build"] for t in targets} | set(FORGE)
     unknown = sorted(set(wanted) - known)
     if unknown:
         sys.exit(f"unknown versions: {' '.join(unknown)}")
@@ -174,10 +177,10 @@ def pack(targets, fresh=None, base=None):
     files. Index: {"jars": {build: [[name, file number or -1 for a folder], ...]},
     "sizes": [bytes of each file]}."""
     files, sizes, numbers, jars = [], [], {}, {}
-    # The Forge flavour of 1.8.9 (forge/build_forge.py) travels in the pack under its own key.
+    # The Forge flavours (forge/build_forge.py) travel in the pack under their own keys.
     built = [(t["build"], DIST / f"arctic-mod-{t['build']}.jar") for t in targets]
     if not SCENES:
-        built.append(("forge-1.8.9", DIST / "arctic-forge-1.8.9.jar"))
+        built += [(name, DIST / f"arctic-{name}.jar") for name in FORGE]
     older = read_pack(base) if base else {}
 
     def add(name, data):
@@ -280,8 +283,9 @@ def main() -> None:
             for f in failed:
                 print(f, file=sys.stderr)
             sys.exit(1)
-        if not SCENES and (not wanted or "forge-1.8.9" in wanted):
-            forge = subprocess.run([sys.executable, str(MOD / "forge" / "build_forge.py"), *OFFLINE], cwd=MOD)
+        forges = [version for name, version in FORGE.items() if not wanted or name in wanted]
+        if not SCENES and forges:
+            forge = subprocess.run([sys.executable, str(MOD / "forge" / "build_forge.py"), *forges, *OFFLINE], cwd=MOD)
             if forge.returncode != 0:
                 sys.exit(1)
     pack(targets, partial, base)

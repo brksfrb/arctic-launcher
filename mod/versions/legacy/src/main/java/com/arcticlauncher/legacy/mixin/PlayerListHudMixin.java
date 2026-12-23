@@ -54,11 +54,8 @@ import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
-import java.util.UUID;
-import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.class_482;
 import net.minecraft.client.gui.hud.InGameHud;
-import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.scoreboard.AbstractTeam;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -77,22 +74,7 @@ abstract class PlayerListHudMixin {
 			target = "Lnet/minecraft/scoreboard/Team;decorateName(Lnet/minecraft/scoreboard/AbstractTeam;Ljava/lang/String;)Ljava/lang/String;"),
 			slice = @Slice(from = @At(value = "CONSTANT", args = "stringValue=playerList")))
 	private String arctic$badge(AbstractTeam team, String name, Operation<String> decorate) {
-		String shown = decorate.call(team, name);
-		UUID id = arctic$id(name);
-		if (id == null) {
-			return shown;
-		}
-		if (ArcticClient.config().tierTab) {
-			com.arcticlauncher.client.tiers.Tiers.Tag tag = ArcticClient.tiers().tag(id, name);
-			if (tag != null) {
-				shown = tag.formatted() + shown;
-			}
-		}
-		if (com.arcticlauncher.client.feature.TabGlow.applies(id)) {
-			shown = com.arcticlauncher.client.feature.TabGlow.before() + shown + com.arcticlauncher.client.feature.TabGlow.after();
-		}
-		UUID wearer = com.arcticlauncher.client.feature.TabBadge.byProfile(id);
-		return wearer == null ? shown : com.arcticlauncher.client.feature.Badge.mark(true, wearer) + shown;
+		return com.arcticlauncher.legacy.mc17.TabRow17.decorate(name, decorate.call(team, name));
 	}
 
 	/** The ping in milliseconds, green to red, in the place of the game's ping bars (the tab list's only icon). */
@@ -102,18 +84,6 @@ abstract class PlayerListHudMixin {
 	private boolean arctic$ping(InGameHud hud, int x, int y, int u, int v, int width, int height, @Local class_482 row) {
 		// The bars are 10 wide; the number ends where they end, as on 1.8+.
 		return !(ArcticClient.config().tabPing && com.arcticlauncher.legacy.LegacyHooks.drawTabPing(width + 1, x, y, row.field_1680));
-	}
-
-	private static UUID arctic$id(String name) {
-		MinecraftClient mc = MinecraftClient.getInstance();
-		if (name == null || mc.world == null) {
-			return null;
-		}
-		if (mc.player != null && name.equals(mc.player.getGameProfile().getName())) {
-			return ArcticClient.platform().worldPlayerId();
-		}
-		PlayerEntity seen = mc.world.getPlayerByName(name);
-		return seen == null ? null : seen.getUuid();
 	}
 }
 //#endif

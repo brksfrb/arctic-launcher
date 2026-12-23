@@ -1,0 +1,13 @@
+Arctic Client for Forge 1.7.10 keeps the following components in META-INF/arctic. They are only used when no other
+mod brings Mixin (MixinExtras: always, in Arctic's own package).
+
+SpongePowered Mixin 0.8.7, the UniMix 0.15.6 build of UniMixins 0.3.2 for Minecraft 1.7.10 (with ASM, https://asm.ow2.io/license.html)
+https://github.com/SpongePowered/Mixin/tree/0.8.7
+https://github.com/LegacyModdingMC/UniMix
+https://github.com/LegacyModdingMC/UniMixins/tree/0.3.2
+
+Google Guava 21.0, repackaged in a private namespace by Mixin
+https://github.com/google/guava/tree/v21.0
+
+MixinExtras 0.3.5
+https://github.com/LlamaLad7/MixinExtras/tree/0.3.5
