@@ -164,5 +164,6 @@
   "looks.k_downloads": "%dk na download",
   "looks.n_downloads": "%d na download",
   "looks.packs.iris": "Iris",
-  "looks.group_keybind": "Keybind ng grupo: "
+  "looks.group_keybind": "Keybind ng grupo: ",
+  "looks.auto_enable": "Kusang i-on"
 }

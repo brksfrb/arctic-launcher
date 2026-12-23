@@ -462,9 +462,11 @@ public final class PackBrowser {
 						// Iris is added at the next start: say so where it can't be missed.
 						Notices.post(pack.title, Lang.t(ShaderPacks.READY_RESTART));
 					}
-				} else {
+				} else if (com.arcticlauncher.client.ArcticClient.config().autoEnableInstalledPacks) {
 					platform.runOnGameThread(() -> platform.enableResourcePack(name));
 					status = pack.title + Lang.t("looks.is_on_the_game_is_loading_it");
+				} else {
+					status = Lang.t("looks.pack_installed", pack.title) + Lang.t("looks.select_turn_on_to_use_it");
 				}
 			} catch (IOException | RuntimeException e) {
 				status = Lang.t("looks.couldnt_install") + pack.title + ": " + e.getMessage();

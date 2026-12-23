@@ -206,6 +206,7 @@ public final class ClientConfig {
 	public boolean totemCounterChat = true;
 	public boolean totemCounterNametag = true;
 	public boolean totemCounterSelf;
+	public boolean autoEnableInstalledPacks = true;
 	/** Screens (inventory, chat, menus) stay open while standing in a nether portal. */
 	public boolean portalScreens = true;
 	/** The Arctic badge in front of Arctic players' name tags too (it is always in the player list). */

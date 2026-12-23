@@ -164,5 +164,6 @@
   "looks.k_downloads": "%dk pobrań",
   "looks.n_downloads": "%d pobrań",
   "looks.packs.iris": "Iris",
-  "looks.group_keybind": "Klawisz grupy: "
+  "looks.group_keybind": "Klawisz grupy: ",
+  "looks.auto_enable": "Auto-włączanie"
 }

@@ -108,12 +108,116 @@ fn fetch(id: String, ctx: egui::Context) -> Receiver<DetailResult> {
 /// No web view is used. HTML is converted to inert text; markdown links only
 /// open HTTP(S). Inline images are represented by placeholders: gallery
 /// images use our bounded, lazy, cached loader instead of arbitrary file URIs.
+fn strip_inline_html(input: &str) -> String {
+    // Strip HTML comments first.
+    let mut no_comments = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find("<!--") {
+        no_comments.push_str(&rest[..start]);
+        if let Some(end) = rest[start + 4..].find("-->") {
+            rest = &rest[start + 4 + end + 3..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    no_comments.push_str(rest);
+
+    // Walk outside fenced code blocks and sanitize inline/block HTML tags that
+    // CommonMarkViewer otherwise prints verbatim (<br>, <img .../>, <center>, <details>, etc.).
+    let mut out = String::with_capacity(no_comments.len());
+    let mut in_fence = false;
+    for raw_line in no_comments.split('\n') {
+        let trimmed = raw_line.trim_start();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+            out.push_str(raw_line);
+            out.push('\n');
+            continue;
+        }
+        if in_fence {
+            out.push_str(raw_line);
+            out.push('\n');
+            continue;
+        }
+        // Avoid 4-space indented HTML lines turning into unintentional code blocks.
+        let line = if raw_line.starts_with("    ") || raw_line.starts_with('\t') {
+            let t = raw_line.trim_start();
+            if t.starts_with('<') { t } else { raw_line }
+        } else {
+            raw_line
+        };
+        let mut s = line;
+        while let Some(lt) = s.find('<') {
+            out.push_str(&s[..lt]);
+            let after = &s[lt + 1..];
+            let Some(gt) = after.find('>') else {
+                out.push('<');
+                s = after;
+                continue;
+            };
+            let tag_body = after[..gt].trim();
+            // Only treat as HTML tag if it starts with ASCII letter or '/' (keep `<3`, `<=`, etc.).
+            let is_tag = tag_body
+                .as_bytes()
+                .first()
+                .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'/');
+            if !is_tag {
+                out.push('<');
+                s = after;
+                continue;
+            }
+            let lower = tag_body.to_ascii_lowercase();
+            let name = lower
+                .trim_start_matches('/')
+                .split(|c: char| c.is_ascii_whitespace() || c == '/')
+                .next()
+                .unwrap_or("");
+            match name {
+                "br" => out.push_str("  \n"),
+                "hr" => out.push_str("\n---\n"),
+                "p" | "div" | "center" | "details" | "summary" | "tr" | "li"
+                | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                    if !out.ends_with('\n') {
+                        out.push('\n');
+                    }
+                }
+                "b" | "strong" => out.push_str("**"),
+                "i" | "em" => out.push('*'),
+                // Strip <img>, <a>, <span>, <font>, <u>, <sub>, <sup>, etc. cleanly.
+                _ => {}
+            }
+            s = &after[gt + 1..];
+        }
+        out.push_str(s);
+        out.push('\n');
+    }
+
+    // Collapse runs of 3+ blank lines left behind by stripped banner/image blocks.
+    let mut compact = String::with_capacity(out.len());
+    let mut blanks = 0usize;
+    for line in out.lines() {
+        if line.trim().is_empty() {
+            blanks += 1;
+            if blanks <= 2 {
+                compact.push('\n');
+            }
+        } else {
+            blanks = 0;
+            compact.push_str(line);
+            compact.push('\n');
+        }
+    }
+    compact
+}
+
 fn prepare_description(body: &str, cache: &mut CommonMarkCache) -> String {
+    let cleaned = strip_inline_html(body);
     let mut images: Vec<std::ops::Range<usize>> = Vec::new();
     // Share the viewer's extension options so footnotes and definition lists
     // cannot hide active images or links from sanitization. The viewer below
     // leaves its optional math and heading-attribute parsing disabled.
-    for (event, range) in Parser::new_ext(body, parser_options()).into_offset_iter() {
+    for (event, range) in Parser::new_ext(&cleaned, parser_options()).into_offset_iter() {
         match event {
             Event::Start(Tag::Link { dest_url, .. }) if !safe_url(&dest_url) => {
                 cache.add_link_hook(dest_url.to_string());
@@ -128,9 +232,9 @@ fn prepare_description(body: &str, cache: &mut CommonMarkCache) -> String {
             _ => {}
         }
     }
-    let mut body = body.to_owned();
+    let mut body = cleaned;
     for range in images.into_iter().rev() {
-        body.replace_range(range, " [Image — see project gallery] ");
+        body.replace_range(range, "");
     }
     body
 }

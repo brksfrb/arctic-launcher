@@ -164,5 +164,6 @@
   "looks.k_downloads": "%dk descargas",
   "looks.n_downloads": "%d descargas",
   "looks.packs.iris": "Iris",
-  "looks.group_keybind": "Tecla del grupo: "
+  "looks.group_keybind": "Tecla del grupo: ",
+  "looks.auto_enable": "Activar al instalar"
 }

@@ -164,5 +164,6 @@
   "looks.k_downloads": "%dk 次下载",
   "looks.n_downloads": "%d 次下载",
   "looks.packs.iris": "Iris",
-  "looks.group_keybind": "分组按键: "
+  "looks.group_keybind": "分组按键: ",
+  "looks.auto_enable": "安装后自动启用"
 }

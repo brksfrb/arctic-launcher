@@ -164,5 +164,6 @@
   "looks.k_downloads": "%dk téléchargements",
   "looks.n_downloads": "%d téléchargements",
   "looks.packs.iris": "Iris",
-  "looks.group_keybind": "Touche du groupe : "
+  "looks.group_keybind": "Touche du groupe : ",
+  "looks.auto_enable": "Activer auto"
 }
