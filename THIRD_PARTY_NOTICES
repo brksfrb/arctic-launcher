@@ -35,6 +35,14 @@ The Forge 1.8.9 build bundles (see `mod/forge/NOTICE`):
   https://github.com/google/guava/tree/v21.0
 - MixinExtras 0.3.5, MIT: https://github.com/LlamaLad7/MixinExtras/tree/0.3.5
 
+The Forge 1.7.10 build keeps, for games where no other mod brings Mixin (see `mod/forge/NOTICE-1.7.10`):
+
+- SpongePowered Mixin 0.8.7, MIT, in the UniMix 0.15.6 build of UniMixins 0.3.2 (Unlicense), with ASM
+  (BSD-3-Clause): https://github.com/SpongePowered/Mixin/tree/0.8.7,
+  https://github.com/LegacyModdingMC/UniMixins/tree/0.3.2 and https://asm.ow2.io/license.html
+- Google Guava 21.0, Apache-2.0, repackaged by Mixin: https://github.com/google/guava/tree/v21.0
+- MixinExtras 0.3.5, MIT: https://github.com/LlamaLad7/MixinExtras/tree/0.3.5
+
 The chat emotes (`NOTICE-EMOTES.md`) use Twemoji graphics, Copyright Twitter, Inc.
 and other contributors, licensed CC-BY-4.0 (https://creativecommons.org/licenses/by/4.0/),
 project https://github.com/twitter/twemoji.

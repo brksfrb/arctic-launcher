@@ -41,10 +41,9 @@ def check(path):
 
 def main():
     jars = sorted((MOD / 'dist').glob('arctic-mod-*.jar'))
-    forge = MOD / 'dist/arctic-forge-1.8.9.jar'
-    if forge.exists():
-        jars.append(forge)
-    assert len(jars) == len(json.loads((MOD / 'targets.json').read_text())) + 1, 'Build all targets and Forge first'
+    forges = sorted((MOD / 'dist').glob('arctic-forge-*.jar'))
+    jars += forges
+    assert len(jars) == len(json.loads((MOD / 'targets.json').read_text())) + 2, 'Build all targets and Forge first'
     for jar in jars:
         check(jar)
     print(f'All {len(jars)} jars have current badge assets in every applicable resource path')

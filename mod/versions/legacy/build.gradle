@@ -10,8 +10,8 @@ plugins {
 def mc = project.minecraft_version
 // The CTM development scene and its startup call are opt-in (-Pdevelopment_scenes=true).
 def developmentScenes = project.findProperty('development_scenes') == 'true'
-// -Pforge=true: the Forge 1.8.9 flavour (mod/forge/build_forge.py remaps it to Forge's names). Mixins that
-// use Fabric-specific hooks are replaced by the ones in src/forge.
+// -Pforge=true: the Forge flavour of 1.8.9 or 1.7.10 (mod/forge/build_forge.py remaps it to Forge's names). Mixins
+// that use Fabric-specific hooks are replaced by the ones in src/forge (1.8.9) or src/forge17 (1.7.10).
 def forge = project.findProperty('forge') == 'true'
 
 /** Minecraft version as numbers, for comparing (26.1.2 → [26, 1, 2]). */
@@ -121,10 +121,29 @@ def applyRenames = { String text ->
 	}
 }
 
-/** The mixins the Forge flavour replaces (Fabric hooks, or vanilla calls Forge's RenderItem no longer has). */
-def forgeReplaced = ['ClientConnectionProxyMixin.java', 'LoginSessionMixin.java', 'TitleScreenMixin.java']
-/** Left out of the Forge flavour: Forge loads ClientBrandRetriever before Mixin can patch it (and says "forge" itself); Mixin 0.7 builds invalid bytecode for ServerAddressMixin's array return (VerifyError). */
-def forgeSkipped = ['ClientBrandMixin.java', 'ServerAddressMixin.java']
+def forge17 = forge && !atLeast('1.8')
+def forgeSources = forge17 ? 'src/forge17/java' : 'src/forge/java'
+/** The mixins the Forge flavour replaces (Fabric hooks, or vanilla calls Forge's own classes no longer make): the ones forgeSources has its own of. */
+def forgeReplaced = forge ? fileTree(forgeSources).files.collect { it.name } : []
+/** Left out of the Forge flavour: Forge loads ClientBrandRetriever before Mixin can patch it (and says "forge" itself); on 1.8.9 Mixin 0.7 builds invalid bytecode for ServerAddressMixin's array return (VerifyError); on 1.7.10 the HUD and F3 hooks sit in a render method Forge's own HUD replaces (ArcticForge draws through its events). */
+def forgeSkipped = forge17 ? ['ClientBrandMixin.java', 'InGameHudMixin.java', 'DebugHudMixin.java'] : ['ClientBrandMixin.java', 'ServerAddressMixin.java']
+
+/**
+ * Forge 1.7.10 runs in modpacks full of other mods' mixins. Of two @Redirects (or @ModifyConstants, the same to Mixin)
+ * on one call only the one with the higher priority is applied, at equal priority the first; the other mod's is
+ * usually required and stops the game when it loses. So there Arctic's mixins that have one go below everyone's (1000).
+ * And a hook another mod left no place for must not stop the game: whether hooks are required is up to the mixin config
+ * alone (build_forge.py packs a strict one for tests and one for players).
+ */
+def yieldToOtherMods = { String text, String name ->
+	if (!forge17) return text
+	text = text.replaceAll(/,\s*require = [1-9]\d*/, '').replaceAll(/\brequire = [1-9]\d*,\s*/, '')
+	if (!(text =~ /@(Redirect|ModifyConstant)\(/) || !text.contains('@Mixin(') || text.contains('priority = ')) return text
+	def out = text.replaceFirst(/@Mixin\((\w+(?:\.\w+)*\.class)\)/, '@Mixin(value = $1, priority = 500)')
+			.replaceFirst(/@Mixin\((targets = "[^"]+")\)/, '@Mixin($1, priority = 500)')
+	if (out == text) throw new GradleException("${name}: no priority for its @Redirect (what form is its @Mixin?)")
+	return out
+}
 
 def preprocessedJava = layout.buildDirectory.dir(forge ? "preprocessed-forge/${mc}/java" : "preprocessed/${mc}/java")
 
@@ -153,11 +172,11 @@ tasks.register('preprocessJava') {
 					return
 				}
 				target.parentFile.mkdirs()
-				target.text = applyRenames(preprocessSource(f.getText('UTF-8'), rel))
+				target.text = yieldToOtherMods(applyRenames(preprocessSource(f.getText('UTF-8'), rel)), rel)
 			}
 		}
 		if (forge) {
-			def forgeRoot = file('src/forge/java')
+			def forgeRoot = file(forgeSources)
 			forgeRoot.eachFileRecurse(groovy.io.FileType.FILES) { f ->
 				def rel = forgeRoot.toPath().relativize(f.toPath()).toString()
 				def target = new File(outDir, rel)
@@ -256,6 +275,8 @@ processResources {
 			teamGlow: atLeast('1.9'),
 			// The Forge flavour leaves out the client brand mixin.
 			forge: forge,
+			// Forge 1.7.10: the Mixin (and its MixinExtras) can be another mod's, so its own plugin looks after them.
+			forge17: forge17,
 	]
 	inputs.properties props
 	filesMatching(['fabric.mod.json', 'arctic-legacy.mixins.json']) {

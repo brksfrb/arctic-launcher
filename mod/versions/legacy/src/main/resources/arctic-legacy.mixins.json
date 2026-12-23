@@ -1,7 +1,9 @@
 {
 	"required": <% if (forge) { %>false<% } else { %>true<% } %>,
 	"package": "com.arcticlauncher.legacy.mixin",
-	"compatibilityLevel": "JAVA_8",<% if (forge) { %>
+	"compatibilityLevel": "JAVA_8",<% if (forge17) { %>
+	"minVersion": "0.8",
+	"plugin": "com.arcticlauncher.legacy.forge.Forge17MixinPlugin",<% } else if (forge) { %>
 	"minVersion": "0.8.7",
 	"plugin": "com.arcticlauncher.legacy.forge.ForgeMixinPlugin",<% } %>
 	"client": [
@@ -33,11 +35,11 @@
 		"CapsLockScreenMixin",
 		"WindowSizeMixin",
 <% if (!forge) { %>		"ClientBrandMixin",
-<% } %>		"DebugHudMixin",
-		"KeyBindingMixin",
+<% } %><% if (!forge17) { %>		"DebugHudMixin",
+<% } %>		"KeyBindingMixin",
 		"GameOptionsMixin",
-		"InGameHudMixin",
-		"ChatHudMixin",
+<% if (!forge17) { %>		"InGameHudMixin",
+<% } %>		"ChatHudMixin",
 		"ChatHistoryLimitMixin",
 		"ChatSentHistoryMixin",
 		"ChatCopyStyleMixin",
@@ -142,7 +144,7 @@
 <% } %>		"ClientConnectionProxyMixin",
 		"ServerLookupMixin",
 		"ServerListPingerProxyMixin",
-<% if (!forge) { %>		"ServerAddressMixin",
+<% if (!forge || forge17) { %>		"ServerAddressMixin",
 <% } %>		"LoginSessionMixin",
 		"OfflineJoinMixin",
 		"HostedBanCommandsMixin",

@@ -1442,8 +1442,10 @@ impl ArcticApp {
             )
         );
         let client = if forge {
-            arctic_core::arctic_mod::supports_forge(version_id)
-                && instance.loader.kind() == Some(arctic_core::loaders::LoaderKind::Forge)
+            instance.loader.kind() == Some(arctic_core::loaders::LoaderKind::Forge)
+                && instance.loader.version().is_some_and(|forge| {
+                    arctic_core::arctic_mod::supports_forge_version(version_id, forge)
+                })
         } else {
             arctic_core::arctic_mod::supports(version_id)
         };

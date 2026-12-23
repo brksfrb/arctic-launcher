@@ -27,7 +27,13 @@ abstract class MinecraftClientReplayMixin {
         com.arcticlauncher.client.CrashDiagnostics.stopStarted();
     }
 
+    //#if FABRIC || MC >= 1.8
     @Inject(method = "stop", at = @At(value = "INVOKE", target = "Ljava/lang/System;exit(I)V"), require = 0)
+    //#else
+    // Forge's class transformer has put its own call in the place of System.exit.
+    @Inject(method = "stop", at = @At(value = "INVOKE", remap = false,
+            target = "Lcpw/mods/fml/common/asm/transformers/TerminalTransformer$ExitVisitor;systemExitCalled(I)V"))
+    //#endif
     private void arctic$stopComplete(CallbackInfo ci) {
         com.arcticlauncher.client.CrashDiagnostics.stopComplete();
     }

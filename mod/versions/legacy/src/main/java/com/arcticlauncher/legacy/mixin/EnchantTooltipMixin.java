@@ -25,8 +25,14 @@ abstract class EnchantTooltipMixin {
 	}
 
 	@WrapOperation(method = "getTooltip", slice = @Slice(from = @At(value = "INVOKE", target = NAME)),
+	//#if FABRIC || MC >= 1.8
 			at = @At(value = "INVOKE", target = "Ljava/util/List;add(Ljava/lang/Object;)Z", ordinal = 0))
 	private boolean arctic$append(List<String> lines, Object name, Operation<Boolean> original,
+	//#else
+	// Forge 1.7.10 compiled its ItemStack anew: the lines are an ArrayList there, not a List.
+			at = @At(value = "INVOKE", target = "Ljava/util/ArrayList;add(Ljava/lang/Object;)Z", ordinal = 0))
+	private boolean arctic$append(java.util.ArrayList<String> lines, Object name, Operation<Boolean> original,
+	//#endif
 			@Share("description") LocalRef<String> description) {
 		boolean added = original.call(lines, name);
 		if (added && description.get() != null) lines.add(description.get());

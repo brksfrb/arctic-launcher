@@ -20,7 +20,7 @@ class SelectTargets(unittest.TestCase):
 
     def test_legacy_project_adds_its_targets(self):
         got = select_targets.select(TARGETS, ["mod/versions/legacy/src/X.java"]).split()
-        self.assertEqual(set(got), {"26.2", "1.12.2", "1.11.2", "1.10.2", "1.9.4", "1.8.9", "1.7.10"})
+        self.assertEqual(set(got), {"26.2", "1.12.2", "1.11.2", "1.10.2", "1.9.4", "1.8.9", "1.7.10", "forge-1.8.9", "forge-1.7.10"})
 
     def test_build_changes_select_all(self):
         self.assertEqual(select_targets.select(TARGETS, ["mod/build.py"]), "all")
@@ -28,12 +28,13 @@ class SelectTargets(unittest.TestCase):
         self.assertEqual(build.select(TARGETS, ["26.4"]), {"26.4"})
 
     def test_forge_changes_select_forge(self):
-        self.assertEqual(select_targets.select(TARGETS, ["mod/forge/build_forge.py"]), "26.2 1.8.9 forge-1.8.9")
+        self.assertEqual(select_targets.select(TARGETS, ["mod/forge/build_forge.py"]), "26.2 1.8.9 1.7.10 forge-1.8.9 forge-1.7.10")
 
     def test_unknown_version_is_an_error(self):
         with self.assertRaises(SystemExit):
             build.select(TARGETS, ["1.8.99"])
         self.assertEqual(build.select(TARGETS, ["1.8.9", "forge-1.8.9"]), {"1.8.9", "forge-1.8.9"})
+        self.assertEqual(build.select(TARGETS, ["forge-1.7.10"]), {"forge-1.7.10"})
 
 
 class Args(unittest.TestCase):
@@ -73,8 +74,9 @@ class FillFromBase(unittest.TestCase):
                         z.writestr("dir/", "")
                         z.writestr("f.txt", text)
                 jar("a", "old a"), jar("b", "old b")
-                with zipfile.ZipFile(dist / "arctic-forge-1.8.9.jar", "w") as z:
-                    z.writestr("f.txt", "forge")
+                for forge in ("1.8.9", "1.7.10"):
+                    with zipfile.ZipFile(dist / f"arctic-forge-{forge}.jar", "w") as z:
+                        z.writestr("f.txt", f"forge {forge}")
                 build.pack(targets)
                 base = build.PACK.read_bytes()
                 jar("a", "new a"), jar("b", "stale b")  # b is lying around in dist but not built now
@@ -82,7 +84,8 @@ class FillFromBase(unittest.TestCase):
                 got = build.read_pack(build.PACK.read_bytes())
             finally:
                 build.DIST, build.PACK = old_dist, old_pack
-        self.assertEqual(set(got), {"a", "b", "forge-1.8.9"})
+        self.assertEqual(set(got), {"a", "b", "forge-1.8.9", "forge-1.7.10"})
+        self.assertEqual(dict(got["forge-1.7.10"])["f.txt"], b"forge 1.7.10")
         self.assertEqual(dict(got["a"])["f.txt"], b"new a")
         self.assertEqual(dict(got["b"])["f.txt"], b"old b")
         self.assertIsNone(dict(got["b"])["dir/"])

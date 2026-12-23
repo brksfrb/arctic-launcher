@@ -248,7 +248,7 @@ mod tests {
         // attach; the damaged-jar rewrite puts the Forge build back, not the Fabric one.
         assert!(crate::arctic_mod::agent_allowed(Some(Forge), "1.8.9"));
         let forge = tempfile::tempdir().unwrap();
-        crate::arctic_mod::sync_forge(forge.path(), "1.8.9", true).unwrap();
+        crate::arctic_mod::sync_forge(forge.path(), "1.8.9", "11.15.1.2318", true).unwrap();
         let want = fs::read(forge.path().join(crate::arctic_mod::FILE_NAME)).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let mods = dir.path().join("mods");

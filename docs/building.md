@@ -88,6 +88,22 @@ support are switched off per version in `build.gradle`'s mixin config properties
   `mixcheck.py` reads the preprocessed sources, so each version is checked as it compiles.
   The unit tests under `src/test` go through the same preprocessing.
 
+Forge 1.8.9 and 1.7.10 are the same sources again: `mod/forge/build_forge.py` builds the legacy project
+with `-Pforge=true` (mixins in `src/forge`, or `src/forge17` for 1.7.10, take the place of the same-named
+ones) and remaps it to Forge's names. `python3 mod/check.py forge-1.7.10` builds and checks one.
+1.8.9's jar carries Mixin; 1.7.10's must not, because modpacks bring their own:
+
+- `mod/forge/boot17` (`ArcticTweaker`, the jar's TweakClass) uses the Mixin another mod put on the class
+  path, whatever its version from 0.8 on, and else the copy in `META-INF/arctic/mixin.jar`. MixinExtras
+  sits next to it in Arctic's own package, once for each package the 1.7.10 Mixins keep their ASM in.
+  When none of it can work (Mixin 0.7, Forge older than 10.13.2.1300) the client is off, with a line
+  in the log, and the game starts without it.
+- In a player's game no hook is required: one another mod left no place for is logged and that part is
+  off. Mixins with a `@Redirect` get priority 500 there, so another mod's on the same call wins.
+- For tests, `-Darctic.mixin.strict=true` makes every hook required. With
+  `-Dmixin.debug.countInjections=true` and a mod that calls `MixinEnvironment.audit()`, a hook that no
+  longer fits Forge's classes shows as an error in the log.
+
 Launch an instance with `ARCTIC_COSMETICS_URL=http://127.0.0.1:8080` set to point the
 client and the launcher at a local cosmetics server. Adding
 `-Darctic.selftest=true` to the instance's JVM arguments makes the client screenshot each

@@ -208,6 +208,14 @@ abstract class ItemEntityRendererMixin {
 	@Unique
 	private static final float COPY_SPACING = 0.0211f;
 
+	/** Where a flat item is drawn. */
+	//#if FABRIC
+	private static final String SPRITE = "method_4335(Lnet/minecraft/entity/ItemEntity;Lnet/minecraft/client/Texture;IFFFF)V";
+	//#else
+	// Forge's own, with the render pass: method_4335 only calls it. The same calls are in it, in the same order.
+	private static final String SPRITE = "renderDroppedItem";
+	//#endif
+
 	@Unique
 	private static ItemEntity arctic$item;
 	@Unique
@@ -299,14 +307,14 @@ abstract class ItemEntityRendererMixin {
 	}
 
 	/** A fancy sprite's spin. */
-	@Redirect(method = "method_4335(Lnet/minecraft/entity/ItemEntity;Lnet/minecraft/client/Texture;IFFFF)V",
+	@Redirect(method = SPRITE,
 			at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glRotatef(FFFF)V", ordinal = 1, remap = false))
 	private void arctic$spriteAngle(float angle, float axisX, float axisY, float axisZ) {
 		arctic$turn(angle, axisX, axisY, axisZ);
 	}
 
 	/** Fast graphics: each copy faces the camera; with item physics it lies down instead. */
-	@Redirect(method = "method_4335(Lnet/minecraft/entity/ItemEntity;Lnet/minecraft/client/Texture;IFFFF)V",
+	@Redirect(method = SPRITE,
 			at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL11;glRotatef(FFFF)V", ordinal = 4, remap = false))
 	private void arctic$fastAngle(float angle, float axisX, float axisY, float axisZ) {
 		ItemEntity item = arctic$item;

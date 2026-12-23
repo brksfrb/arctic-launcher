@@ -523,6 +523,17 @@ pub fn resolve_before_launch(
     let mut blocked: Vec<(&str, Vec<&str>)> = Vec::new();
     let mut losers: Vec<&str> = Vec::new();
     for ((id, _), copies) in by_id.into_iter().filter(|(_, c)| c.len() > 1) {
+        // The launcher's own Arctic Client was just put there and fits this game: a copy the player
+        // added by hand (of any version, or for another game) makes way for it.
+        if id == "arctic"
+            && copies
+                .iter()
+                .any(|j| j.name == crate::arctic_mod::FILE_NAME)
+        {
+            let others = copies.iter().map(|j| j.name.as_str());
+            losers.extend(others.filter(|name| *name != crate::arctic_mod::FILE_NAME));
+            continue;
+        }
         match settle(mods_dir, &copies) {
             Some(out) => losers.extend(out.into_iter().map(|j| j.name.as_str())),
             None => blocked.push((id, copies.iter().map(|j| j.name.as_str()).collect())),
@@ -814,6 +825,33 @@ mod tests {
         }
         assert!(!err.contains("z.jar"), "{err}");
         assert_eq!(names(d).len(), 5, "nothing moved when unclear");
+    }
+
+    #[test]
+    fn launch_keeps_the_launchers_arctic_client_over_one_added_by_hand() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mods, root) = (dir.path().join("mods"), dir.path().join("backup"));
+        fs::create_dir_all(&mods).unwrap();
+        let info = |mc: &str, note: &str| {
+            format!(
+                r#"[{{"modid":"arctic","version":"1.0.0","mcversion":"{mc}","description":"{note}"}}]"#
+            )
+        };
+        // The same version, other bytes; and the 1.8.9 build: neither says which one to keep.
+        for (file, mc, note) in [
+            (crate::arctic_mod::FILE_NAME, "1.7.10", "current"),
+            ("arctic-forge-1.7.10.jar", "1.7.10", "older"),
+            ("arctic-forge-1.8.9.jar", "1.8.9", ""),
+        ] {
+            zip_with(&mods, file, &[("mcmod.info", &info(mc, note))]);
+        }
+        let removed = resolve_before_launch(&mods, &root, LoaderKind::Forge).unwrap();
+        assert_eq!(names(&mods), [crate::arctic_mod::FILE_NAME]);
+        assert_eq!(
+            removed.files,
+            ["arctic-forge-1.7.10.jar", "arctic-forge-1.8.9.jar"]
+        );
+        assert_eq!(backed_up(&root).len(), 2);
     }
 
     #[test]
