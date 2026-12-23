@@ -1208,38 +1208,40 @@ fn non_ansi_launch_diagnosis(text: &str, code: i32) -> Option<Diagnosis> {
     if ran_ms > NON_ANSI_EARLY_EXIT_MS {
         return None;
     }
-    let page = line
-        .split_once("ANSI code page ")
-        .and_then(|(_, rest)| rest.split(';').next())
-        .unwrap_or("?");
+    let cause = non_ansi_cause(Some(line));
     Some(Diagnosis::new(
         "Java may not be able to read the Windows user folder name".to_owned(),
         format!(
-            "Java ended within seconds of starting (exit code {code}) without a message, and some folder names on this PC (often an emoji or another special character in the Windows user folder name) can't be written in Windows' ANSI code page {page}, which Java reads its file paths in. Arctic already used short folder names or relative paths where it could, so this may not be the cause: antivirus or a security tool blocking Java, a damaged Java runtime or too high a memory setting end the same way. Try: move the data folder to a plain path like C:\\ArcticData (Settings > Storage), switch on \"Beta: Use Unicode UTF-8 for worldwide language support\" in Windows' Administrative language settings and restart the PC, and add the Arctic folder to your antivirus' exceptions."
+            "Java ended within seconds of starting (exit code {code}) without a message, and {cause}. Arctic already gave Java plain paths to its files where it could, so this may not be the cause: antivirus or a security tool blocking Java, a damaged Java runtime or too high a memory setting end the same way. Try: move the data folder to a plain path like C:\\ArcticData (Settings > Storage), and add the Arctic folder to your antivirus' exceptions."
         ),
         Vec::new(),
     ))
 }
 
-/// Java started but could not read its own files on a PC where the launcher had to rewrite non-ANSI paths:
-/// the module image failed to load (`SystemModuleFinders$SystemImage`), the same-runtime `java -version`
-/// exited with code 2, the class path could not be opened (`Error decoding percent encoded characters` out of
-/// `URLClassPath` / `FileURLMapper` / `ParseUtil`), or the loader's main class was "not found" within seconds.
-/// The game's own follow-up errors are a result of it, so this goes before them and never asks for a repair:
-/// reinstalling files changes nothing. What the same-runtime probe said does not matter (exit 2, timed out,
-/// failed, missing): it runs the same Java. Without the launcher's non-ANSI line the old diagnoses stay,
+/// Java started but could not read its own files because of a non-ANSI folder: the module image failed to load
+/// (`SystemModuleFinders$SystemImage`), the same-runtime `java -version` exited with code 2, the class path
+/// could not be opened (`Error decoding percent encoded characters` out of `URLClassPath` / `FileURLMapper` /
+/// `ParseUtil`), or the loader's main class was "not found" within seconds. The game's own follow-up errors
+/// are a result of it, so this goes before them and never asks for a repair: reinstalling files changes nothing.
+/// What the same-runtime probe said does not matter (exit 2, timed out, passed, missing): `-version` loads
+/// neither the class path nor Java's own libraries.
+///
+/// That the PC has such a folder is known from the launcher's non-ANSI line, or, in a log of a launcher that
+/// wrote none (it took the paths for readable, as on a UTF-8 code page: ARC-QC9ZED), from the raw paths in its
+/// start-up line ([`raw_path_evidence`]). A redacted log holds neither then, and keeps the old diagnoses,
 /// except for the class-path decode failure, which names itself by its stack.
 ///
-/// Why the decode error needs the stack or the launcher line (plus an early exit): the message alone also
+/// Why the decode error needs the stack or that evidence (plus an early exit): the message alone also
 /// comes from any code that decodes a URL, a mod's included. `URLClassPath$JarLoader` / `FileURLMapper` /
 /// `ParseUtil.decode` is the JDK opening a class path file by a path it could not turn into a URL, and Java
 /// builds that URL from the canonical path, which turns an 8.3 name back into the real one. A supplementary
 /// character (an emoji) in it is encoded per UTF-16 unit and can't be decoded again. That happens in any
-/// code page, so the stack alone is enough, and the UTF-8 advice goes only with the launcher's line.
+/// code page, so the UTF-8 setting is not offered as a fix.
 fn non_ansi_runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     let line = text
         .lines()
         .find(|l| l.starts_with(crate::launch::ansi_paths::LOG_PREFIX));
+    let known = line.is_some() || raw_path_evidence(text);
     let early = early_exit(text);
     let decode_error = text.contains("Error decoding percent encoded characters");
     let class_path_stack = [
@@ -1249,44 +1251,79 @@ fn non_ansi_runtime_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     ]
     .iter()
     .any(|frame| text.contains(frame));
-    let evidence = if decode_error && (class_path_stack || (line.is_some() && early)) {
+    let evidence = if decode_error && (class_path_stack || (known && early)) {
         "Error decoding percent encoded characters"
-    } else if line.is_some() && text.contains("SystemModuleFinders$SystemImage") {
+    } else if known && text.contains("SystemModuleFinders$SystemImage") {
         "SystemModuleFinders$SystemImage"
-    } else if line.is_some()
+    } else if known
         && text.lines().any(|l| {
             l.starts_with("[Arctic diagnostics] same-runtime java -version: ")
                 && l.contains("status=exit code: 2")
         })
     {
         "same-runtime java -version: status=exit code: 2"
-    } else if line.is_some() && early && text.contains("Could not find or load main class") {
+    } else if known && early && text.contains("Could not find or load main class") {
         "Could not find or load main class"
     } else {
         return None;
     };
-    let fix = if line.is_some() {
-        "Fix: move the data folder to a plain path like C:\\ArcticData (Settings > Storage), or switch on \"Beta: Use Unicode UTF-8 for worldwide language support\" in Windows' Administrative language settings and restart the PC."
-    } else {
-        "Fix: move the data folder to a plain path like C:\\ArcticData (Settings > Storage)."
-    };
-    let cause = match line.and_then(|l| l.split_once("ANSI code page ")) {
-        Some((_, rest)) => format!(
-            "a folder name on this PC (often an emoji or another special character in the Windows user folder name) can't be written in Windows' ANSI code page {}, which Java reads its file paths in",
-            rest.split(';').next().unwrap_or("?")
-        ),
-        None => "a folder name on this PC (often an emoji in the Windows user folder name) is one Java can't turn into a file address".to_owned(),
-    };
+    let cause = non_ansi_cause(line);
     Some((
         Diagnosis::new(
             "Java can't read its files because of the Windows folder name".to_owned(),
             format!(
-                "Java started but could not read its own files: {cause}. The game files are not damaged and Arctic will not repair anything. {fix}"
+                "Java started but could not read its own files: {cause}. The game files are not damaged and Arctic will not repair anything. Fix: move the data folder to a plain path like C:\\ArcticData (Settings > Storage)."
             ),
             Vec::new(),
         ),
         evidence.to_owned(),
     ))
+}
+
+/// Why Java can't use the folder, from the launcher's non-ANSI line (its code page), if there is one.
+fn non_ansi_cause(line: Option<&str>) -> String {
+    let page = line
+        .and_then(|l| l.split_once("ANSI code page "))
+        .and_then(|(_, rest)| rest.split(';').next())
+        .filter(|page| *page != "65001");
+    match page {
+        Some(page) => format!(
+            "a folder name on this PC (often an emoji or another special character in the Windows user folder name) can't be written in Windows' ANSI code page {page}, which Java reads its file paths in"
+        ),
+        None => "a folder name on this PC (often an emoji in the Windows user folder name) is one Java can't turn into a file address".to_owned(),
+    }
+}
+
+/// Whether the launcher's start-up line shows that Java got its files by a path it can't use: a drive path
+/// with a character outside the Basic Multilingual Plane (an emoji), or with one already lost to a replacement
+/// (`?` is not allowed in a Windows file name). Looked for in the Java executable and in the part of the game
+/// folder above `profiles` or `instances`, which is the data folder that holds the libraries too; a game folder
+/// or instance with such a name of its own says nothing about them.
+fn raw_path_evidence(text: &str) -> bool {
+    let lost = |path: &str| {
+        let bytes = path.as_bytes();
+        bytes.len() > 2
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && path
+                .chars()
+                .any(|c| u32::from(c) > 0xFFFF || matches!(c, '?' | '\u{FFFD}'))
+    };
+    text.lines()
+        .filter_map(|l| l.strip_prefix("[Arctic diagnostics] cwd="))
+        .any(|line| {
+            let data_folder = line.split("; ").next().and_then(|cwd| {
+                let at = ["\\profiles\\", "\\instances\\"]
+                    .iter()
+                    .filter_map(|dir| cwd.find(dir))
+                    .min()?;
+                Some(&cwd[..at])
+            });
+            let java = line
+                .split_once("; Java executable=")
+                .and_then(|(_, rest)| rest.split("; ").next());
+            data_folder.is_some_and(lost) || java.is_some_and(lost)
+        })
 }
 
 /// Whether the launcher's exit line says the game ended within [`NON_ANSI_EARLY_EXIT_MS`].
@@ -12001,7 +12038,8 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert!(!d.repair);
         assert!(d.detail.contains("C:\\ArcticData"), "{}", d.detail);
         assert!(d.detail.contains("Settings > Storage"), "{}", d.detail);
-        assert!(d.detail.contains("Unicode UTF-8"), "{}", d.detail);
+        // The UTF-8 code page does not help an emoji folder (ARC-QC9ZED), so it is not advised.
+        assert!(!d.detail.contains("UTF-8"), "{}", d.detail);
         assert!(d.detail.contains("code page 1252"), "{}", d.detail);
         assert!(!d.detail.contains("repair it"), "{}", d.detail);
         assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
@@ -12071,14 +12109,10 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         );
         assert_non_ansi_runtime(&log);
         let d = diagnose(&log).unwrap();
-        assert!(d.detail.contains("Unicode UTF-8") && d.detail.contains("code page 1252"));
-        // The stack alone (a UTF-8 code page has no launcher line) names it too, without the UTF-8 advice.
+        assert!(d.detail.contains("code page 1252"));
+        // The stack alone (an older launcher wrote no line on a UTF-8 code page) names it too.
         let d = diagnose(DECODE_LOG).unwrap();
-        assert!(
-            !d.repair && !d.detail.contains("Unicode UTF-8"),
-            "{}",
-            d.detail
-        );
+        assert!(!d.repair && !d.detail.contains("code page"), "{}", d.detail);
         assert!(d.detail.contains("C:\\ArcticData"));
         // The launcher line plus an early exit is enough when the stack was cut off.
         let cut = "java.lang.IllegalArgumentException: Error decoding percent encoded characters\n";
@@ -12140,6 +12174,84 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert_non_ansi_runtime(&format!(
             "{SYSTEM_IMAGE_LINE}{KNOT_LINE}{ENDED_LINE}{junction}"
         ));
+    }
+
+    /// The start-up line of a launcher that took the paths for readable, with these two folders.
+    fn startup_line(cwd: &str, java: &str) -> String {
+        format!(
+            "[Arctic diagnostics] cwd={cwd}; canonical cwd=\\\\?\\{cwd}; Java executable={java}; Java major=25\n"
+        )
+    }
+
+    #[test]
+    fn a_lost_main_class_on_an_emoji_path_without_the_launcher_line_is_the_folder_problem() {
+        // The shape of log ARC-QC9ZED: UTF-8 code page, nothing rewritten, a probe that passed.
+        let probe = "[Arctic diagnostics] same-runtime java -version: Java 25; status=exit code: 0; openjdk version\n";
+        let end = "[Arctic diagnostics] process ended after 1794 ms; exit code 1; pid=1 launch=x; shutdown hook: none; window not opened\n";
+        let game = "\\AppData\\Local\\ArcticLauncher\\profiles\\default\\instances\\test-instance\\minecraft";
+        let java = "\\AppData\\Local\\ArcticLauncher\\runtimes\\x\\bin\\Arctic Client.exe";
+        for home in [
+            "C:\\Users\\brksfrb\u{1F339}",
+            "C:\\Users\\brksfrb\u{FFFD}",
+            "C:\\Users\\brksfrb??",
+        ] {
+            let line = startup_line(&format!("{home}{game}"), &format!("{home}{java}"));
+            let log = format!("{line}{KNOT_LINE}{end}{probe}");
+            assert_non_ansi_runtime(&log);
+            assert!(!diagnose(&log).unwrap().detail.contains("code page"));
+            // Another loader's main class too, and a Java of its own on a plain path.
+            let line = startup_line(&format!("{home}{game}"), "C:\\jre\\bin\\javaw.exe");
+            assert_non_ansi_runtime(&format!(
+                "{line}Error: Could not find or load main class cpw.mods.bootstraplauncher.BootstrapLauncher\n{end}"
+            ));
+            // A long run is something else.
+            let late = end.replace("1794", "90000");
+            assert!(
+                diagnose(&format!("{line}{KNOT_LINE}{late}"))
+                    .unwrap()
+                    .repair
+            );
+        }
+        // The new launcher's line on a UTF-8 code page names no code page as the cause.
+        let line = NON_ANSI_LINE.replace("1252", "65001");
+        let log = format!("{line}{KNOT_LINE}{end}");
+        assert_non_ansi_runtime(&log);
+        assert!(!diagnose(&log).unwrap().detail.contains("65001"));
+    }
+
+    #[test]
+    fn a_damaged_loader_on_a_path_java_can_read_is_still_repaired() {
+        let end = "[Arctic diagnostics] process ended after 1794 ms; exit code 1; pid=1 launch=x; shutdown hook: none; window not opened\n";
+        let root = "\\ArcticLauncher\\profiles\\default\\instances\\test-instance\\minecraft";
+        let java = "\\ArcticLauncher\\runtimes\\x\\bin\\Arctic Client.exe";
+        let readable = "[Arctic diagnostics] launch paths: ANSI code page 1252; not all ASCII, but Java can read them: unchanged\n";
+        for (cwd, exe) in [
+            (
+                format!("C:\\Users\\brksfrb{root}"),
+                format!("C:\\Users\\brksfrb{java}"),
+            ),
+            // Accents and other letters of the code page, and a redacted home.
+            (
+                format!("C:\\Users\\José{root}"),
+                format!("C:\\Users\\José{java}"),
+            ),
+            (format!("<home>{root}"), format!("<home>{java}")),
+            // Only the game folder or the instance has the emoji: the libraries are elsewhere.
+            ("D:\\Games\u{1F339}\\pack".to_owned(), format!("C:{java}")),
+            (
+                format!("C:{}", root.replace("test-instance", "test\u{1F339}")),
+                format!("C:{java}"),
+            ),
+            (
+                "/home/brksfrb\u{1F339}/instances/x".to_owned(),
+                "/usr/bin/java".to_owned(),
+            ),
+        ] {
+            let line = startup_line(&cwd, &exe);
+            let d = diagnose(&format!("{line}{readable}{KNOT_LINE}{end}")).unwrap();
+            assert!(d.repair, "{line}");
+            assert_eq!(d.title, "A game file was damaged (the Fabric loader)");
+        }
     }
 
     #[test]

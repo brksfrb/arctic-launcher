@@ -157,11 +157,12 @@ fn main() {
     }
 
     log::info!(
-        "{} {} started {} — data dir {}",
+        "{} {} started {} — data dir {} ({})",
         arctic_core::APP_NAME,
         arctic_core::APP_VERSION,
         logbook::started_at(),
-        dirs.root().display()
+        dirs.root().display(),
+        arctic_core::storage::root_source().map_or("unknown", |source| source.kind())
     );
 
     let icon = egui::IconData {

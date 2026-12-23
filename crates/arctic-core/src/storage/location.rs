@@ -86,6 +86,19 @@ impl RootSource {
         }
     }
 
+    /// Which of these it is, for a log (no path).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Env(_) => "set by ARCTIC_DATA_DIR",
+            Self::Portable(_) => "portable",
+            Self::Chosen(_) => "chosen in Settings",
+            Self::ChosenMissing { .. } => {
+                "the chosen folder is not available, using the default one"
+            }
+            Self::Default(_) => "default",
+        }
+    }
+
     /// The player can move it from the launcher (not with the env var or portable mode).
     pub fn movable(&self) -> bool {
         matches!(
