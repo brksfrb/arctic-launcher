@@ -199,7 +199,7 @@
   "play.show_server_in_discord_status": "Показувати сервер у статусі Discord",
   "play.show_what_youre_playing_on_discord": "Показувати в Discord, у що ти граєш",
   "play.sign_in_failed": "Не вдалося ввійти",
-  "play.sign_in_with_the_microsoft_account_that_owns": "Увійди в обліковий запис Microsoft, якому належить Minecraft.",
+  "play.sign_in_with_the_microsoft_account_that_owns": "Потрібен обліковий запис Microsoft, якому належить Minecraft: Java Edition.",
   "play.sign_in_with_your_browser_recommended": "Вхід через браузер. Рекомендовано.",
   "play.signed_in_as": "Ти ввійшов як {name}",
   "play.singleplayer_and_offline_mode_servers": "Одиночна гра й сервери в офлайн-режимі.",

@@ -197,7 +197,7 @@
   "play.show_server_in_discord_status": "Discord のステータスにサーバーを表示",
   "play.show_what_youre_playing_on_discord": "プレイ中のゲームをDiscordに表示",
   "play.sign_in_failed": "サインインに失敗しました",
-  "play.sign_in_with_the_microsoft_account_that_owns": "Minecraftを所有しているMicrosoftアカウントでサインインしてください。",
+  "play.sign_in_with_the_microsoft_account_that_owns": "Minecraft: Java Editionを所有しているMicrosoftアカウントが必要です。",
   "play.sign_in_with_your_browser_recommended": "ブラウザーでサインイン。おすすめ。",
   "play.signed_in_as": "{name} としてサインイン中",
   "play.singleplayer_and_offline_mode_servers": "シングルプレイとオフラインモードのサーバー。",

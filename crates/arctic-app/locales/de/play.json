@@ -197,7 +197,7 @@
   "play.show_server_in_discord_status": "Server im Discord-Status anzeigen",
   "play.show_what_youre_playing_on_discord": "Auf Discord zeigen, was du spielst",
   "play.sign_in_failed": "Anmeldung fehlgeschlagen",
-  "play.sign_in_with_the_microsoft_account_that_owns": "Melde dich mit dem Microsoft-Konto an, dem Minecraft gehört.",
+  "play.sign_in_with_the_microsoft_account_that_owns": "Erfordert ein Microsoft-Konto, dem Minecraft: Java Edition gehört.",
   "play.sign_in_with_your_browser_recommended": "Mit dem Browser anmelden. Empfohlen.",
   "play.signed_in_as": "Angemeldet als {name}",
   "play.singleplayer_and_offline_mode_servers": "Einzelspieler und Server im Offline-Modus.",
