@@ -919,10 +919,10 @@ pub fn refine(base: Option<Diagnosis>, text: &str, mods: &[InstalledMod]) -> Opt
         .as_ref()
         .and_then(|f| owner_of(f.config, f.owner.as_deref(), mods));
     // Only the generic mixin answers give way: any other log rule found a more specific cause.
-    if base.is_none() || base == diagnose_mixin(text, &[]) || base == diagnose_mixin(text, mods) {
-        if let Some(d) = diagnose_optifine_renderer_clash(text, failure.as_ref(), failed, mods) {
-            return Some(d);
-        }
+    if (base.is_none() || base == diagnose_mixin(text, &[]) || base == diagnose_mixin(text, mods))
+        && let Some(d) = diagnose_optifine_renderer_clash(text, failure.as_ref(), failed, mods)
+    {
+        return Some(d);
     }
     if let Some(f) = failed {
         let involved = conflicts.iter().find(|c| {
