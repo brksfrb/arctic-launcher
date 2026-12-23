@@ -28,6 +28,7 @@ import org.spongepowered.asm.util.Annotations;
 public final class GlassRenderMixinPlugin implements IMixinConfigPlugin {
 	private final AtomicBoolean warned = new AtomicBoolean();
 	private final AtomicBoolean boatWarned = new AtomicBoolean();
+	private final AtomicBoolean fadeWarned = new AtomicBoolean();
 
 	/**
 	 * BoatView360 has a required @Redirect on the same boat clamp call. Mixin lets only one redirect
@@ -37,8 +38,20 @@ public final class GlassRenderMixinPlugin implements IMixinConfigPlugin {
 		return mixinClassName.equals("com.arcticlauncher.mod.mixin.BoatRotationMixin") && modLoaded.test("boatview360");
 	}
 
+	/** 22MOD has a required @ModifyConstant on the loading overlay's fade constant; Arctic's fade shortening steps aside. */
+	static boolean skipsLoadingFade(String mixinClassName, Predicate<String> modLoaded) {
+		return mixinClassName.equals("com.arcticlauncher.mod.mixin.LoadingFadeMixin")
+			&& (modLoaded.test("mod22") || modLoaded.test("22mod"));
+	}
+
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+		if (skipsLoadingFade(mixinClassName, FabricLoader.getInstance()::isModLoaded)) {
+			if (fadeWarned.compareAndSet(false, true)) {
+				LogManager.getLogger("Arctic").info("22MOD is installed: leaving the loading fade to it");
+			}
+			return false;
+		}
 		if (skipsBoatRotation(mixinClassName, FabricLoader.getInstance()::isModLoaded)) {
 			if (boatWarned.compareAndSet(false, true)) {
 				LogManager.getLogger("Arctic").info("BoatView360 is installed: leaving boat rotation to it");
