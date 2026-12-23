@@ -9,8 +9,11 @@ import org.spongepowered.asm.mixin.injection.ModifyConstant;
  * When everything is loaded the game fades its loading screen out over a full second before the title
  * screen can be used, though the title screen is already there underneath. A short fade shows the
  * same thing and hands the screen over about 0.85 s sooner.
+ *
+ * Optional QoL: the late priority lets other mods rewrite the same 1000.0F constant first, and require = 0 makes
+ * Arctic yield quietly when it is already gone (22MOD's required injection used to fail behind this one).
  */
-@Mixin(targets = "net.minecraft.client.gui.screens.LoadingOverlay")
+@Mixin(targets = "net.minecraft.client.gui.screens.LoadingOverlay", priority = 1500)
 abstract class LoadingFadeMixin {
 	//#if MC >= 26.4
 	// 26.4 moved the fade's length into fadeOutAnim(); extractRenderState no longer has the constant.
