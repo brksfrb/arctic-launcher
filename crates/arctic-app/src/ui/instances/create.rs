@@ -22,6 +22,8 @@ pub struct CreateForm {
     pub own_settings: bool,
     /// Without the Arctic Client (or the Arctic mod): pure vanilla or just the other mods.
     pub arctic_off: bool,
+    /// Without bundled performance mods (Sodium, Lithium, FerriteCore, Polarium, etc.).
+    pub performance_off: bool,
 }
 
 impl ArcticApp {
@@ -168,6 +170,28 @@ impl ArcticApp {
                     {
                         form.arctic_off = !arctic;
                     }
+                    let forge_perf = form.loader == Some(LoaderKind::Forge)
+                        && form
+                            .game
+                            .as_deref()
+                            .is_some_and(arctic_core::mods::performance::forge_supported);
+                    let supports_perf = forge_perf
+                        || matches!(form.loader, Some(LoaderKind::Fabric | LoaderKind::Quilt));
+                    if supports_perf {
+                        let mut perf = !form.performance_off;
+                        let hint = if forge_perf {
+                            t!("instances.adds_entity_culling_for_higher_fps")
+                        } else {
+                            t!("instances.adds_sodium_lithium_ferritecore_2")
+                        };
+                        if ui
+                            .checkbox(&mut perf, t!("instances.boost_fps_with_performance_mods"))
+                            .on_hover_text(hint)
+                            .changed()
+                        {
+                            form.performance_off = !perf;
+                        }
+                    }
                 } else {
                     // Vanilla stays vanilla: no hidden switch that would run it on Fabric.
                     ui.label(
@@ -307,6 +331,11 @@ impl ArcticApp {
             i.own_settings = form.own_settings;
             if i.has_arctic_switch() {
                 i.arctic_mod = !form.arctic_off;
+            }
+            let forge_perf = form.loader == Some(LoaderKind::Forge)
+                && arctic_core::mods::performance::forge_supported(&game);
+            if forge_perf || matches!(form.loader, Some(LoaderKind::Fabric | LoaderKind::Quilt)) {
+                i.performance = !form.performance_off;
             }
             i.save(&self.dirs).map(|()| i)
         }) {
