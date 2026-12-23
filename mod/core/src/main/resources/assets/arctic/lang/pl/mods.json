@@ -1008,5 +1008,17 @@
   "mods.chat_translate_failed": "Nie udało się przetłumaczyć",
   "mods.chat_translate_timed_out": "tłumacz odpowiadał zbyt długo",
   "mods.chat_translate_offline": "brak połączenia z tłumaczem",
-  "mods.chat_translate_busy": "Osiągnięto limit tłumaczeń. Spróbuj ponownie później."
+  "mods.chat_translate_busy": "Osiągnięto limit tłumaczeń. Spróbuj ponownie później.",
+  "mods.totem_counter": "Licznik totemów",
+  "mods.count_totem_of_undying_pops_for_players_around": "Zlicza użycia Totemu Nieśmiertelności na gracza i resetuje po śmierci",
+  "mods.totem_chat_alerts": "Powiadomienia na czacie",
+  "mods.announce_totem_pops_and_deaths_in_chat": "Pokazuje lokalną wiadomość, gdy gracz użyje totemu lub zginie",
+  "mods.totem_nametag": "Licznik przy nicku",
+  "mods.show_the_pop_count_next_to_players_names": "Pokazuje liczbę użyć obok nicku gracza",
+  "mods.totem_count_self": "Licz siebie",
+  "mods.also_count_your_own_totem_pops": "Zliczaj także własne totemy",
+  "mods.totem_pop_one": "użył {count} totemu",
+  "mods.totem_pop_many": "użył {count} totemów",
+  "mods.totem_died_one": "zginął po użyciu {count} totemu",
+  "mods.totem_died_many": "zginął po użyciu {count} totemów"
 }

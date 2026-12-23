@@ -35,11 +35,11 @@ public final class ChatTranslate {
 
 	/** Targets offered in the settings ("" = the game's language). Google's codes. */
 	public static final String[] TARGETS = {"", "en", "tr", "de", "fr", "es", "pt", "it", "nl", "pl", "ru", "uk",
-			"zh-CN", "zh-TW", "ja", "ko", "ar", "cs", "sv", "id", "vi", "hi"};
+			"zh-CN", "zh-TW", "ja", "ko", "ar", "cs", "sv", "id", "vi", "hi", "tl"};
 	/** Each target's name in its own language. */
 	private static final String[] NAMES = {"", "English", "Türkçe", "Deutsch", "Français", "Español", "Português", // i18n-ignore
 			"Italiano", "Nederlands", "Polski", "Русский", "Українська", "简体中文", "繁體中文", "日本語", "한국어", // i18n-ignore
-			"العربية", "Čeština", "Svenska", "Bahasa Indonesia", "Tiếng Việt", "हिन्दी"}; // i18n-ignore
+			"العربية", "Čeština", "Svenska", "Bahasa Indonesia", "Tiếng Việt", "हिन्दी", "Filipino"}; // i18n-ignore
 
 	public enum State { PENDING, DONE, SAME, EMPTY, FAILED }
 

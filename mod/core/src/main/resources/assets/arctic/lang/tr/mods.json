@@ -1008,5 +1008,17 @@
   "mods.chat_translate_failed": "Çevrilemedi",
   "mods.chat_translate_timed_out": "çevirmen çok uzun sürdü",
   "mods.chat_translate_offline": "çevirmene bağlantı yok",
-  "mods.chat_translate_busy": "Çeviri sınırına ulaşıldı. Daha sonra tekrar dene."
+  "mods.chat_translate_busy": "Çeviri sınırına ulaşıldı. Daha sonra tekrar dene.",
+  "mods.totem_counter": "Totem Sayacı",
+  "mods.count_totem_of_undying_pops_for_players_around": "Oyuncuların patlattığı Ölümsüzlük Totemlerini sayar ve ölünce sıfırlar",
+  "mods.totem_chat_alerts": "Sohbet bildirimleri",
+  "mods.announce_totem_pops_and_deaths_in_chat": "Bir oyuncu totem patlattığında veya öldüğünde sohbette yerel bildirim göster",
+  "mods.totem_nametag": "İsim etiketi sayacı",
+  "mods.show_the_pop_count_next_to_players_names": "Patlatılan totem sayısını oyuncuların adının yanında göster",
+  "mods.totem_count_self": "Kendini de say",
+  "mods.also_count_your_own_totem_pops": "Kendi totem patlatmalarını da say",
+  "mods.totem_pop_one": "{count} totem patlattı",
+  "mods.totem_pop_many": "{count} totem patlattı",
+  "mods.totem_died_one": "{count} totem patlattıktan sonra öldü",
+  "mods.totem_died_many": "{count} totem patlattıktan sonra öldü"
 }

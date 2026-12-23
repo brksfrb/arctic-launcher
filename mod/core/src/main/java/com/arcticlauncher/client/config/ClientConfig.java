@@ -202,6 +202,10 @@ public final class ClientConfig {
 	public int coordDecimals;
 	/** Lit TNT shows its seconds left above it. */
 	public boolean tntTimer;
+	public boolean totemCounter;
+	public boolean totemCounterChat = true;
+	public boolean totemCounterNametag = true;
+	public boolean totemCounterSelf;
 	/** Screens (inventory, chat, menus) stay open while standing in a nether portal. */
 	public boolean portalScreens = true;
 	/** The Arctic badge in front of Arctic players' name tags too (it is always in the player list). */

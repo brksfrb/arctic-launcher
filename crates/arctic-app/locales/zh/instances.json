@@ -443,5 +443,7 @@
   "instances.all_your_packs_are_up_to_date": "你的所有资源包都是最新的。",
   "instances.updating_packs": "正在更新资源包…",
   "instances.could_not_update_packs": "无法更新资源包",
-  "instances.pack_update_failed": "{file}: {e}"
+  "instances.pack_update_failed": "{file}: {e}",
+  "instances.preview.overview": "概览",
+  "instances.preview.view_all_gallery": "在图库中查看全部 {count} 张截图"
 }

@@ -30,7 +30,7 @@ public final class Lang {
 	/** The files each language is split into (one per part of the client). */
 	public static final String[] AREAS = {"common", "mods", "hud", "social", "looks", "servers", "replay", "platform"};
 	/** The languages the client speaks, by their folder under {@code assets/arctic/lang}. */
-	public static final String[] CODES = {"en", "tr", "de", "fr", "es", "pt", "it", "nl", "pl", "ru", "uk", "zh", "ja", "ko"};
+	public static final String[] CODES = {"en", "tr", "de", "fr", "es", "pt", "it", "nl", "pl", "ru", "uk", "zh", "ja", "ko", "fil"};
 
 	private static final Map<String, String> EMPTY = Collections.emptyMap();
 	private static volatile Map<String, String> english = EMPTY;
@@ -119,6 +119,9 @@ public final class Lang {
 			return null;
 		}
 		String primary = tag.trim().toLowerCase(Locale.ROOT).split("[-_.@]")[0];
+		if ("tl".equals(primary)) {
+			primary = "fil";
+		}
 		for (String c : CODES) {
 			if (c.equals(primary)) {
 				return c;

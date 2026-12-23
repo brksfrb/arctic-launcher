@@ -24,6 +24,13 @@ type VersionsResult = Result<Vec<VersionInfo>, String>;
 /// Number of versions revealed at a time.
 const VERSIONS_SHOWN: usize = 30;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PreviewTab {
+    Overview,
+    Versions,
+    Gallery,
+}
+
 pub struct Preview {
     instance_id: String,
     hit: ProjectHit,
@@ -44,6 +51,7 @@ pub struct Preview {
     gallery: HashMap<String, IconState>,
     body: String,
     html: Arc<HashMap<String, String>>,
+    tab: PreviewTab,
 }
 
 impl Drop for Preview {
@@ -292,6 +300,7 @@ impl ArcticApp {
             gallery: HashMap::new(),
             body: String::new(),
             html: Arc::default(),
+            tab: PreviewTab::Overview,
         });
     }
 
@@ -395,7 +404,7 @@ impl ArcticApp {
         if escape {
             preview.enlarged = None;
         }
-        egui::Modal::new(egui::Id::new(("project_preview", &preview.hit.project_id)))
+        let modal = egui::Modal::new(egui::Id::new(("project_preview", &preview.hit.project_id)))
             .frame(super::dialog_frame(p))
             .show(ctx, |ui| {
                 ui.set_width((ctx.content_rect().width() - 100.0).clamp(280.0, 900.0));
@@ -551,25 +560,25 @@ impl ArcticApp {
                         self.open_pack_preview(&preview.hit.project_id, &preview.hit.title, None);
                     }
                 });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    for (tab, label) in [
+                        (PreviewTab::Overview, t!("instances.preview.overview")),
+                        (PreviewTab::Versions, t!("instances.versions")),
+                        (PreviewTab::Gallery, t!("instances.gallery")),
+                    ] {
+                        if ui.selectable_label(preview.tab == tab, label).clicked() {
+                            preview.tab = tab;
+                        }
+                    }
+                });
                 ui.separator();
                 egui::ScrollArea::vertical()
-                    .id_salt(("project_content", &preview.hit.project_id))
-                    .max_height((ctx.content_rect().height() - 250.0).max(200.0))
-                    .min_scrolled_height((ctx.content_rect().height() - 250.0).max(200.0))
-                    .show(ui, |ui| match &preview.detail {
-                        None => {
-                            ui.spinner();
-                            ui.label(t!("instances.loading_project_from_modrinth"));
-                        }
-                        Some(Err(error)) => {
-                            ui.colored_label(p.error, error);
-                            if ui.button(t!("instances.retry")).clicked() {
-                                preview.receiver =
-                                    fetch(preview.hit.project_id.clone(), ctx.clone());
-                                preview.detail = None;
-                            }
-                        }
-                        Some(Ok(detail)) => {
+                    .id_salt(("project_content", &preview.hit.project_id, preview.tab as u8))
+                    .max_height((ctx.content_rect().height() - 270.0).max(200.0))
+                    .min_scrolled_height((ctx.content_rect().height() - 270.0).max(200.0))
+                    .show(ui, |ui| match preview.tab {
+                        PreviewTab::Versions => {
                             let list = self.project_version_list(ui, &preview, instance);
                             preview.versions_shown = list.shown;
                             preview.confirm_version = list.confirm;
@@ -578,70 +587,145 @@ impl ArcticApp {
                                     fetch_versions(preview.hit.project_id.clone(), ctx.clone());
                                 preview.versions = None;
                             }
-                            ui.separator();
-                            ui.label(RichText::new(t!("instances.gallery")).strong());
-                            if detail.gallery.is_empty() {
-                                ui.label(
-                                    RichText::new(t!(
-                                        "instances.this_project_has_no_gallery_screenshots_yet"
-                                    ))
-                                    .color(p.muted),
-                                );
-                            }
-                            for image in &detail.gallery {
-                                let url = image.raw_url.as_deref().unwrap_or(&image.url);
-                                if self
-                                    .preview_image(ui, &mut preview.gallery, url, 360.0)
-                                    .clicked()
-                                {
-                                    preview.enlarged = Some(url.to_owned());
-                                }
-                                if let Some(title) = &image.title {
-                                    ui.label(RichText::new(title).strong());
-                                }
-                                if let Some(description) = &image.description {
-                                    ui.label(description);
-                                }
-                                ui.add_space(8.0);
-                            }
-                            ui.separator();
-                            ui.label(
-                                RichText::new(t!("instances.supported_minecraft_versions"))
-                                    .strong(),
-                            );
-                            ui.label(detail.game_versions.join(", "));
-                            ui.label(RichText::new(t!("instances.loaders_platforms")).strong());
-                            ui.label(detail.loaders.join(", "));
-                            if !detail.categories.is_empty() {
-                                ui.label(RichText::new(t!("instances.hub.categories")).strong());
-                                ui.label(
-                                    detail
-                                        .categories
-                                        .iter()
-                                        .map(|c| mods::discovery::pretty_name(c))
-                                        .collect::<Vec<_>>()
-                                        .join(", "),
-                                );
-                            }
-                            ui.separator();
-                            ui.heading(t!("instances.about_this_project"));
-                            let prepared_html = Arc::clone(&preview.html);
-                            let render_html = move |ui: &mut egui::Ui, html: &str| {
-                                ui.label(
-                                    prepared_html
-                                        .get(html)
-                                        .map(String::as_str)
-                                        .unwrap_or_default(),
-                                );
-                            };
-                            CommonMarkViewer::new()
-                                .render_html_fn(Some(&render_html))
-                                .show(ui, &mut preview.markdown, &preview.body);
                         }
+                        PreviewTab::Overview => match &preview.detail {
+                            None => {
+                                ui.spinner();
+                                ui.label(t!("instances.loading_project_from_modrinth"));
+                            }
+                            Some(Err(error)) => {
+                                ui.colored_label(p.error, error);
+                                if ui.button(t!("instances.retry")).clicked() {
+                                    preview.receiver =
+                                        fetch(preview.hit.project_id.clone(), ctx.clone());
+                                    preview.detail = None;
+                                }
+                            }
+                            Some(Ok(detail)) => {
+                                if !detail.gallery.is_empty() {
+                                    let count = detail.gallery.len().min(2);
+                                    let cols = count.max(1);
+                                    let avail = ui.available_width();
+                                    let thumb_w = ((avail - 12.0 * (cols as f32 - 1.0)) / cols as f32).max(160.0);
+                                    ui.horizontal_top(|ui| {
+                                        for image in detail.gallery.iter().take(2) {
+                                            let url = image.raw_url.as_deref().unwrap_or(&image.url);
+                                            ui.allocate_ui_with_layout(
+                                                egui::vec2(thumb_w, 210.0),
+                                                egui::Layout::top_down(egui::Align::Center),
+                                                |ui| {
+                                                    if self
+                                                        .preview_image(ui, &mut preview.gallery, url, 200.0)
+                                                        .clicked()
+                                                    {
+                                                        preview.enlarged = Some(url.to_owned());
+                                                    }
+                                                },
+                                            );
+                                        }
+                                    });
+                                    if detail.gallery.len() > 2 {
+                                        ui.add_space(4.0);
+                                        if widgets::button(
+                                            ui,
+                                            p,
+                                            None,
+                                            &tf!(
+                                                "instances.preview.view_all_gallery",
+                                                count = detail.gallery.len()
+                                            ),
+                                            false,
+                                        )
+                                        .clicked()
+                                        {
+                                            preview.tab = PreviewTab::Gallery;
+                                        }
+                                    }
+                                    ui.add_space(6.0);
+                                    ui.separator();
+                                }
+                                ui.heading(t!("instances.about_this_project"));
+                                let prepared_html = Arc::clone(&preview.html);
+                                let render_html = move |ui: &mut egui::Ui, html: &str| {
+                                    ui.label(
+                                        prepared_html
+                                            .get(html)
+                                            .map(String::as_str)
+                                            .unwrap_or_default(),
+                                    );
+                                };
+                                CommonMarkViewer::new()
+                                    .render_html_fn(Some(&render_html))
+                                    .show(ui, &mut preview.markdown, &preview.body);
+                                ui.add_space(8.0);
+                                ui.separator();
+                                ui.label(
+                                    RichText::new(t!("instances.supported_minecraft_versions"))
+                                        .strong(),
+                                );
+                                ui.label(detail.game_versions.join(", "));
+                                ui.label(RichText::new(t!("instances.loaders_platforms")).strong());
+                                ui.label(detail.loaders.join(", "));
+                                if !detail.categories.is_empty() {
+                                    ui.label(RichText::new(t!("instances.hub.categories")).strong());
+                                    ui.label(
+                                        detail
+                                            .categories
+                                            .iter()
+                                            .map(|c| mods::discovery::pretty_name(c))
+                                            .collect::<Vec<_>>()
+                                            .join(", "),
+                                    );
+                                }
+                            }
+                        },
+                        PreviewTab::Gallery => match &preview.detail {
+                            None => {
+                                ui.spinner();
+                                ui.label(t!("instances.loading_project_from_modrinth"));
+                            }
+                            Some(Err(error)) => {
+                                ui.colored_label(p.error, error);
+                                if ui.button(t!("instances.retry")).clicked() {
+                                    preview.receiver =
+                                        fetch(preview.hit.project_id.clone(), ctx.clone());
+                                    preview.detail = None;
+                                }
+                            }
+                            Some(Ok(detail)) => {
+                                if detail.gallery.is_empty() {
+                                    ui.label(
+                                        RichText::new(t!(
+                                            "instances.this_project_has_no_gallery_screenshots_yet"
+                                        ))
+                                        .color(p.muted),
+                                    );
+                                }
+                                for image in &detail.gallery {
+                                    let url = image.raw_url.as_deref().unwrap_or(&image.url);
+                                    if self
+                                        .preview_image(ui, &mut preview.gallery, url, 360.0)
+                                        .clicked()
+                                    {
+                                        preview.enlarged = Some(url.to_owned());
+                                    }
+                                    if let Some(title) = &image.title {
+                                        ui.label(RichText::new(title).strong());
+                                    }
+                                    if let Some(description) = &image.description {
+                                        ui.label(description);
+                                    }
+                                    ui.add_space(8.0);
+                                }
+                            }
+                        },
                     });
             });
+        if preview.enlarged.is_none() && modal.should_close() {
+            close = true;
+        }
         if let Some(url) = preview.enlarged.clone() {
-            egui::Modal::new(egui::Id::new("gallery_enlarged"))
+            let enlarged_modal = egui::Modal::new(egui::Id::new("gallery_enlarged"))
                 .frame(super::dialog_frame(p))
                 .show(ctx, |ui| {
                     ui.set_width((ctx.content_rect().width() - 90.0).max(280.0));
@@ -655,6 +739,9 @@ impl ArcticApp {
                         (ctx.content_rect().height() - 150.0).max(200.0),
                     );
                 });
+            if enlarged_modal.should_close() {
+                preview.enlarged = None;
+            }
         }
         if !close {
             self.inst.preview = Some(preview);

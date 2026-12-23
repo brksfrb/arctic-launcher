@@ -447,5 +447,7 @@
   "instances.all_your_packs_are_up_to_date": "Усі твої пакети оновлені.",
   "instances.updating_packs": "Оновлення пакетів…",
   "instances.could_not_update_packs": "Не вдалося оновити пакети",
-  "instances.pack_update_failed": "{file}: {e}"
+  "instances.pack_update_failed": "{file}: {e}",
+  "instances.preview.overview": "Огляд",
+  "instances.preview.view_all_gallery": "Переглянути всі {count} знімків у галереї"
 }
