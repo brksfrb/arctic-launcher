@@ -617,9 +617,31 @@ pub(crate) fn diagnose_foreign_render_pass<'a>(
             .filter_map(|l| frame(l))
             .any(|f| f.class.starts_with(POLARIUM_PACKAGE));
         polarium.then_some(*line)
-    })?;
+    });
+    let Some(error) = error else {
+        return diagnose_other_mods_render_pass(text, report, installed);
+    };
+    let layout = render_pass_layout(text);
+    let other = render_pass_layout_owner(text, layout.as_deref(), installed);
+    let who = other.as_deref().unwrap_or(FOREIGN_PASS_UNKNOWN);
+    let pass = layout.map_or_else(String::new, |l| format!(" (\"{l}\")"));
+    let polarium = crate::mods::polarium::NAME;
+    let mut mods = vec![polarium.to_owned()];
+    mods.extend(other.clone());
+    let title = match &other {
+        Some(name) => format!("{polarium} clashed with {name}'s rendering"),
+        None => format!("{polarium} clashed with {FOREIGN_PASS_UNKNOWN}'s rendering"),
+    };
+    let detail = format!(
+        "{polarium} drew models inside a render pass that {who} set up for its own drawing{pass}, which the game refuses, and the frame failed. This is a {polarium} bug. To play, turn off Performance for this instance, or remove {who} from it."
+    );
+    Some((Diagnosis::new(title, detail, mods), error.trim()))
+}
+
+/// The name of the render pass layout the refused pipeline hit ("Decocraft level, 1 outputs").
+fn render_pass_layout(text: &str) -> Option<String> {
     static LAYOUT: OnceLock<Regex> = OnceLock::new();
-    let layout = LAYOUT
+    LAYOUT
         .get_or_init(|| {
             Regex::new(
                 r"(?m)active Subpass\s+'[^'\r\n]*'\s+from RenderPassLayout\s+'?([^'\r\n]*?)'?\s*$",
@@ -628,8 +650,16 @@ pub(crate) fn diagnose_foreign_render_pass<'a>(
         })
         .captures(text)
         .map(|c| c[1].trim().to_owned())
-        .filter(|l| !l.is_empty());
-    let other = layout.as_deref().and_then(|layout| {
+        .filter(|l| !l.is_empty())
+}
+
+/// The mod a render pass layout is named after: an installed mod, or a mod id from the log's list.
+fn render_pass_layout_owner(
+    text: &str,
+    layout: Option<&str>,
+    installed: &[InstalledMod],
+) -> Option<String> {
+    layout.and_then(|layout| {
         let wanted = norm(layout);
         installed
             .iter()
@@ -645,32 +675,107 @@ pub(crate) fn diagnose_foreign_render_pass<'a>(
             .or_else(|| {
                 // Not in the mods folder (or no folder given): a word of the layout's name that is a
                 // mod id from the log's mod list, spelled as the layout spells it ("TaCZ").
-                let inventory = crate::crash::compact_mod_inventory(text, "");
-                let ids: Vec<String> = inventory
-                    .lines()
-                    .chain(uploaded_mod_inventory(text).lines())
-                    .filter_map(|line| line.split_whitespace().next())
-                    .filter(|id| !is_arctic_id(id) && !is_library(id, false) && *id != "minecraft")
-                    .map(norm)
-                    .collect();
+                let ids: Vec<String> = listed_mod_ids(text).iter().map(|id| norm(id)).collect();
                 layout
                     .split(|c: char| !c.is_alphanumeric() && c != '_' && c != '-')
                     .find(|word| word.len() >= 3 && ids.contains(&norm(word)))
                     .map(str::to_owned)
             })
-    });
-    let who = other.as_deref().unwrap_or(FOREIGN_PASS_UNKNOWN);
-    let pass = layout.map_or_else(String::new, |l| format!(" (\"{l}\")"));
-    let polarium = crate::mods::polarium::NAME;
-    let mut mods = vec![polarium.to_owned()];
-    mods.extend(other.clone());
-    let title = match &other {
-        Some(name) => format!("{polarium} clashed with {name}'s rendering"),
-        None => format!("{polarium} clashed with {FOREIGN_PASS_UNKNOWN}'s rendering"),
+    })
+}
+
+/// A mod id from the log's own mod list.
+fn listed_mod_ids(text: &str) -> Vec<String> {
+    let inventory = crate::crash::compact_mod_inventory(text, "");
+    inventory
+        .lines()
+        .chain(uploaded_mod_inventory(text).lines())
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|id| !is_arctic_id(id) && !is_library(id, false) && *id != "minecraft")
+        .map(str::to_owned)
+        .collect()
+}
+
+/// A game that died because a mod drew with a pipeline made for another render pass than the one a
+/// second mod left open (crash #1182: Outline Effects at Iris's frame end, Decocraft's pass active).
+/// Polarium is not involved, so neither mod is Polarium.
+fn diagnose_other_mods_render_pass<'a>(
+    text: &'a str,
+    report: Option<&'a str>,
+    installed: &[InstalledMod],
+) -> Option<(Diagnosis, &'a str)> {
+    const SUBPASS: &str = "not compatible with active Subpass";
+    // Fatal only: the refusal is the report's own exception, or the stack of an exception that ended the game.
+    let scope = match report {
+        Some(report) => report,
+        None => {
+            fatal_chain(text)?;
+            text
+        }
     };
-    let detail = format!(
-        "{polarium} drew models inside a render pass that {who} set up for its own drawing{pass}, which the game refuses, and the frame failed. This is a {polarium} bug. To play, turn off Performance for this instance, or remove {who} from it."
-    );
+    let lines: Vec<&str> = scope.lines().collect();
+    let at = lines.iter().position(|l| l.contains(SUBPASS))?;
+    let error = lines[at];
+    let culprit = lines[at + 1..]
+        .iter()
+        .take_while(|l| l.trim_start().starts_with("at "))
+        .filter_map(|l| frame(l))
+        .find(|f| {
+            !f.is_platform()
+                && !f.class.starts_with(POLARIUM_PACKAGE)
+                && !f.class.starts_with("net.irisshaders.")
+                && !f.class.starts_with("net.fabricmc.")
+                && !f.class.contains("mixinextras")
+        });
+    let ids = listed_mod_ids(text);
+    let culprit = culprit.and_then(|f| {
+        if let Some(owner) = f.config_owner(installed) {
+            return Some((owner.id.clone(), owner.name.clone()));
+        }
+        let (package, _) = f.class.rsplit_once('.')?;
+        let id = package
+            .rsplit('.')
+            .find_map(|part| ids.iter().find(|id| norm(id) == norm(part)))
+            .cloned()
+            .or_else(|| mixin_owner(&f.method).map(str::to_owned))?;
+        (!is_library(&id, false) && !is_arctic_id(&id)).then(|| (id.clone(), id))
+    });
+    let layout = render_pass_layout(text);
+    let owner = render_pass_layout_owner(text, layout.as_deref(), installed);
+    let same = match (&culprit, &owner) {
+        (Some((id, name)), Some(owner)) => norm(owner) == norm(name) || norm(owner) == norm(id),
+        _ => false,
+    };
+    let pass = layout.map_or_else(String::new, |l| format!(" (\"{l}\")"));
+    let (title, detail, mods) = if same {
+        let name = &culprit.as_ref()?.1;
+        (
+            format!("{name} drew into its own render pass wrongly"),
+            format!(
+                "{name} drew with a pipeline made for a different render pass than the one it had open{pass}, which the game refuses, and the frame failed. Update {name}, or remove it from this instance."
+            ),
+            vec![name.clone()],
+        )
+    } else {
+        let drew = culprit.as_ref().map(|(_, name)| name.as_str());
+        let open = owner.as_deref();
+        let title = match (drew, open) {
+            (Some(a), Some(b)) => format!("{a} clashed with {b}'s rendering"),
+            (Some(a), None) => format!("{a} clashed with {FOREIGN_PASS_UNKNOWN}'s rendering"),
+            (None, Some(b)) => format!("{FOREIGN_PASS_UNKNOWN} clashed with {b}'s rendering"),
+            (None, None) => "Two mods clashed in their rendering".to_owned(),
+        };
+        let a = drew.unwrap_or(FOREIGN_PASS_UNKNOWN);
+        let b = open.unwrap_or(FOREIGN_PASS_UNKNOWN);
+        let detail = format!(
+            "{a} drew with a pipeline made for a different render pass while {b} still had its own render pass open{pass}, which the game refuses, and the frame failed. Update {a} and {b}, or remove one of them from this instance."
+        );
+        (
+            title,
+            detail,
+            drew.into_iter().chain(open).map(str::to_owned).collect(),
+        )
+    };
     Some((Diagnosis::new(title, detail, mods), error.trim()))
 }
 
@@ -1610,6 +1715,69 @@ java.lang.IllegalStateException: Failed to create window\n\
         assert!(
             crate::crash::diagnose(&survived)
                 .is_none_or(|d| !d.title.starts_with("Polarium clashed"))
+        );
+    }
+
+    const REPORT_1182: &str =
+        include_str!("../tests/fixtures/crash-1182-outline-decocraft-subpass.log");
+
+    fn assert_1182_names_both_mods(d: &Diagnosis) {
+        assert_eq!(d.title, "hmioutline clashed with Decocraft's rendering");
+        assert_eq!(d.mods, ["hmioutline", "Decocraft"]);
+        assert!(!d.title.contains("graphics driver") && !d.title.contains("VulkanMod"));
+        assert!(
+            d.detail.contains("Update hmioutline and Decocraft"),
+            "{}",
+            d.detail
+        );
+        assert!(
+            !d.title.contains(['\u{2014}', '\u{2013}'])
+                && !d.detail.contains(['\u{2014}', '\u{2013}'])
+        );
+    }
+
+    #[test]
+    fn crash_1182_names_the_mod_that_left_its_pass_open_and_the_one_that_drew() {
+        let d = crate::crash::diagnose(REPORT_1182).unwrap();
+        assert_1182_names_both_mods(&d);
+        // The uploaded report's own (wrong) diagnosis header is not evidence.
+        let (_, rest) = REPORT_1182.split_once("---- diagnosis ----").unwrap();
+        let (_, rest) = rest.split_once("---- child stdout/stderr ----").unwrap();
+        let without = format!(
+            "{}---- child stdout/stderr ----{rest}",
+            REPORT_1182.split_once("---- diagnosis ----").unwrap().0
+        );
+        assert!(!without.contains("[mvk-warn]"));
+        assert_1182_names_both_mods(&crate::crash::diagnose(&without).unwrap());
+        let dir = pack();
+        assert_1182_names_both_mods(&diagnose_exit_in(&without, 255, dir.path()).unwrap());
+    }
+
+    #[test]
+    fn crash_1182_edge_cases_do_not_guess() {
+        // The layout names no mod: "another mod".
+        let unknown = REPORT_1182.replace("Decocraft level, 1 outputs", "Mystery pass");
+        let d = crate::crash::diagnose(&unknown).unwrap();
+        assert_eq!(d.title, "hmioutline clashed with another mod's rendering");
+        assert_eq!(d.mods, ["hmioutline"]);
+        // The drawing mod is not one the log lists.
+        let unlisted = REPORT_1182.replace("net.hmioutline.", "org.nobody.");
+        let d = crate::crash::diagnose(&unlisted).unwrap();
+        assert_eq!(d.title, "another mod clashed with Decocraft's rendering");
+        // The same mod on both sides.
+        let same = REPORT_1182.replace("Decocraft level, 1 outputs", "hmioutline level, 1 outputs");
+        let d = crate::crash::diagnose(&same).unwrap();
+        assert_eq!(d.mods, ["hmioutline"]);
+        assert!(d.title.starts_with("hmioutline "), "{}", d.title);
+        // No crash report section: the logged refusal alone is not fatal.
+        let log_only = REPORT_1182.split_once("---- crash report ----").unwrap().0;
+        assert!(crate::crash::diagnose(log_only).is_none_or(|d| !d.title.contains("hmioutline")));
+        // Not Polarium's.
+        assert!(
+            !crate::crash::diagnose(REPORT_1182)
+                .unwrap()
+                .title
+                .contains("Polarium")
         );
     }
 

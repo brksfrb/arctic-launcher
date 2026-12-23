@@ -3405,6 +3405,20 @@ fn startup_native_exit_diagnosis_on(text: &str, windows: bool) -> Option<(Diagno
     ))
 }
 
+/// A log line that only warns about a Vulkan code: MoltenVK's `[mvk-warn]` (or the `matched:` line a
+/// report repeats it in), or a WARN-level log line that is not an exception.
+fn vulkan_warning(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    if lower.contains("mvk-warn") || lower.contains("mvk-info") {
+        return true;
+    }
+    let level = ["[warn]", "/warn]", "] warn ", " warn:", "level=\"warn\""];
+    level.iter().any(|l| lower.contains(l))
+        && !lower.contains("exception")
+        && !lower.contains("caused by")
+        && !lower.contains("error:")
+}
+
 fn diagnose_log_rules(
     text: &str,
     java: Option<&str>,
@@ -3422,6 +3436,14 @@ fn diagnose_log_rules(
             if class_loading_warning(line)
                 || secondary_mod_failure(line)
                 || (secondary_report && line.trim_start().starts_with("Suspected Mod"))
+            {
+                continue;
+            }
+            // A Vulkan code in a logged warning (MoltenVK's "[mvk-warn] VK_ERROR_FEATURE_NOT_PRESENT:
+            // Metal does not support ...", crash #1182) is not a failure.
+            if rule.pattern.starts_with("VK_ERROR_")
+                && c[0].starts_with("VK_ERROR")
+                && vulkan_warning(line)
             {
                 continue;
             }
@@ -9823,6 +9845,16 @@ USERNAME=someone
             ),
             "VulkanMod crashed"
         );
+        // #1182: MoltenVK's logged warning is not a driver failure; a real VK_ERROR still is.
+        let warn = "[mvk-warn] VK_ERROR_FEATURE_NOT_PRESENT: Metal does not support disabling primitive restart.";
+        assert!(diagnose(warn).is_none_or(|d| d.title != "The graphics driver failed"));
+        assert!(diagnose(&format!("matched: {warn}")).is_none());
+        let both = format!(
+            "{warn}\nCaused by: com.mojang.renderpearl.api.device.GpuDeviceLossException: VK_ERROR_DEVICE_LOST: Failed to wait for semaphore\n\tat knot//com.mojang.renderpearl.backend.vulkan.VulkanUtils.crashIfFailure(VulkanUtils.java:37)"
+        );
+        let d = diagnose(&both).unwrap();
+        assert_eq!(d.title, "The graphics driver failed");
+        assert!(d.detail.contains("VK_ERROR_DEVICE_LOST"), "{}", d.detail);
         // #1034: the game's own Vulkan renderer (26.x) without VulkanMod is the driver, not VulkanMod.
         let own = "Caused by: com.mojang.renderpearl.api.device.GpuDeviceLossException: VK_ERROR_DEVICE_LOST: Failed to wait for semaphore\n\tat knot//com.mojang.renderpearl.backend.vulkan.VulkanUtils.crashIfFailure(VulkanUtils.java:37)";
         let d = diagnose(own).unwrap();

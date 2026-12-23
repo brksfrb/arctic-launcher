@@ -1,0 +1,583 @@
+Exit signals:
+  launch id=launch-test pid=51727 heap=4096_MB; other game instance on this directory: none
+  game pid 51727, launch id launch-test
+  shutdown hook: exit tracer was not running, so this is unknown
+  exit trace (System.exit/Runtime.halt caller): none recorded
+
+
+---- first error ----
+java.lang.IllegalArgumentException: Pipeline was compiled for Subpass 'Color Only' from RenderPassLayout 'Color Only' which is not compatible with active Subpass 'Level' from RenderPassLayout Decocraft level, 1 outputs'
+
+---- diagnosis ----
+VulkanMod crashed
+matched: [mvk-warn] VK_ERROR_FEATURE_NOT_PRESENT: Metal does not support disabling primitive restart.
+
+---- child stdout/stderr ----
+[stdout]   <log4j:Event logger="FabricLoader/GameProvider" timestamp="1798049757023" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading Minecraft 26.4 with Fabric Loader 0.20.1]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FabricLoader/Mappings" timestamp="1798049757028" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Mappings not present!]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FabricLoader/Metadata" timestamp="1798049757089" level="WARN" thread="ForkJoinPool-1-worker-6">
+[stdout]     <log4j:Message><![CDATA[Mod punchy uses the version 3.2d which isn't compatible with Loader's extended semantic version format (Could not parse version number component '2d'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FabricLoader" timestamp="1798049757294" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading 106 mods:
+[stdout] 	- connectedglass 1.1.14
+[stdout] 	- create 6.0.10-2
+[stdout] 	   \-- fabric-api-base 2.1.2+59cb0b3b72
+[stdout] 	- decocraft 4.0.6
+[stdout] 	- effortless 4.1.1
+[stdout] 	- fabric-api 0.169.5+26.4.1
+[stdout] 	   |-- fabric-advancement-api-v1 1.0.11+766e951b6b
+[stdout] 	   |-- fabric-api-lookup-api-v1 2.0.31+24b2efa96b
+[stdout] 	   |-- fabric-biome-api-v1 20.2.10+2519ef366b
+[stdout] 	   |-- fabric-block-api-v1 3.2.0+766e951b6b
+[stdout] 	   |-- fabric-block-getter-api-v2 2.0.15+42ae23a16b
+[stdout] 	   |-- fabric-command-api-v2 4.0.5+327018c56b
+[stdout] 	   |-- fabric-content-registries-v0 16.0.2+eac8ed806b
+[stdout] 	   |-- fabric-convention-tags-v2 4.12.5+333dd3436b
+[stdout] 	   |-- fabric-crash-report-info-v1 1.0.11+24b2efa96b
+[stdout] 	   |-- fabric-creative-tab-api-v1 5.0.32+766e951b6b
+[stdout] 	   |-- fabric-data-attachment-api-v1 2.2.54+69b044596b
+[stdout] 	   |-- fabric-data-generation-api-v1 28.0.16+a28767016b
+[stdout] 	   |-- fabric-debug-api-v1 1.0.12+dc58e4066b
+[stdout] 	   |-- fabric-dimensions-v1 5.1.29+766e951b6b
+[stdout] 	   |-- fabric-entity-events-v1 6.0.11+766e951b6b
+[stdout] 	   |-- fabric-events-interaction-v0 5.3.23+766e951b6b
+[stdout] 	   |-- fabric-game-rule-api-v1 5.0.4+a28767016b
+[stdout] 	   |-- fabric-item-api-v1 15.0.6+766e951b6b
+[stdout] 	   |-- fabric-key-mapping-api-v1 2.1.4+438221026b
+[stdout] 	   |-- fabric-lifecycle-events-v1 4.1.15+766e951b6b
+[stdout] 	   |-- fabric-loot-api-v3 4.0.19+766e951b6b
+[stdout] 	   |-- fabric-menu-api-v1 2.0.49+a28767016b
+[stdout] 	   |-- fabric-message-api-v1 7.1.4+766e951b6b
+[stdout] 	   |-- fabric-mod-protocol-api-v1 1.0.6+745974926b
+[stdout] 	   |-- fabric-model-loading-api-v1 8.1.5+676b821d6b
+[stdout] 	   |-- fabric-networking-api-v1 6.4.10+204f39456b
+[stdout] 	   |-- fabric-object-builder-api-v1 25.0.19+766e951b6b
+[stdout] 	   |-- fabric-particles-v1 5.0.42+766e951b6b
+[stdout] 	   |-- fabric-permission-api-v1 2.0.6+25a25de16b
+[stdout] 	   |-- fabric-recipe-api-v1 10.0.25+766e951b6b
+[stdout] 	   |-- fabric-registry-sync-v0 8.1.15+43b704bd6b
+[stdout] 	   |-- fabric-renderer-api-v1 18.0.4+8eb818006b
+[stdout] 	   |-- fabric-renderer-indigo 10.0.4+767737676b
+[stdout] 	   |-- fabric-rendering-fluids-v1 7.0.2+974537976b
+[stdout] 	   |-- fabric-rendering-v1 30.0.3+766e951b6b
+[stdout] 	   |-- fabric-resource-conditions-api-v1 7.0.3+a28767016b
+[stdout] 	   |-- fabric-resource-loader-v0 3.3.36+4fc5413f6b
+[stdout] 	   |-- fabric-resource-loader-v1 3.1.8+3a2781436b
+[stdout] 	   |-- fabric-screen-api-v1 6.0.8+766e951b6b
+[stdout] 	   |-- fabric-serialization-api-v1 2.0.13+c31dc0466b
+[stdout] 	   |-- fabric-sound-api-v1 2.0.11+24b2efa96b
+[stdout] 	   |-- fabric-tag-api-v1 2.1.20+24b2efa96b
+[stdout] 	   |-- fabric-transfer-api-v1 8.0.40+e9f573276b
+[stdout] 	   \-- fabric-transitive-access-wideners-v1 9.0.8+fae1020b6b
+[stdout] 	- fabric-language-kotlin 1.14.4+kotlin.2.5.0
+[stdout] 	   |-- org_jetbrains_kotlin_kotlin-reflect 2.5.0
+[stdout] 	   |-- org_jetbrains_kotlin_kotlin-stdlib 2.5.0
+[869 lines omitted]
+[stdout] 	Graphics Backend: Vulkan
+[stdout] 	Graphics Vendor: APPLE
+[stdout] 	Graphics Drivers: 1.2.350 MoltenVK 1.4.2
+[stdout] 	Graphics Device Extensions: VK_KHR_portability_subset (D), VK_EXT_calibrated_timestamps (D), VK_KHR_synchronization2 (D), VK_EXT_metal_surface (I), VK_EXT_vertex_attribute_divisor (D), VK_KHR_swapchain (D), VK_KHR_surface (I), VK_EXT_debug_utils (I)
+[stdout] 	Graphics Device Type: INTEGRATED
+[stdout] 	Graphics Device Features: DeviceFeatures[dxgiSurface=false, wireframeFillMode=true, shaderDrawParameters=true, multiDrawDirectInterleaved=false, multiDrawDirectSeparate=false, multiDrawIndirect=true, drawIndirect=true, nonZeroFirstInstance=true, persistentMapping=true]
+[stdout] 	GL debug messages: 
+[stdout] 	Is Modded: Definitely; Client brand changed to 'fabric'
+[stdout] 	Universe: 400921fb54442d18
+[stdout] 	Type: Client
+[stdout] 	Transparency: regular
+[stdout] 	Render Distance: 7/7 chunks
+[stdout] 	Narrator config: OFF
+[stdout] 	Narrator status: true
+[stdout] 	Resource Packs: vanilla, connectedglass, create, decocraft (incompatible), effortless (incompatible), fabric-advancement-api-v1, fabric-api, fabric-api-base, fabric-api-lookup-api-v1, fabric-biome-api-v1, fabric-block-api-v1, fabric-block-getter-api-v2, fabric-command-api-v2, fabric-content-registries-v0, fabric-convention-tags-v2, fabric-crash-report-info-v1, fabric-creative-tab-api-v1, fabric-data-attachment-api-v1, fabric-data-generation-api-v1, fabric-debug-api-v1, fabric-dimensions-v1, fabric-entity-events-v1, fabric-events-interaction-v0, fabric-game-rule-api-v1, fabric-item-api-v1, fabric-key-mapping-api-v1, fabric-language-kotlin, fabric-lifecycle-events-v1, fabric-loot-api-v3, fabric-menu-api-v1, fabric-message-api-v1, fabric-mod-protocol-api-v1, fabric-model-loading-api-v1, fabric-networking-api-v1, fabric-object-builder-api-v1, fabric-particles-v1, fabric-permission-api-v1, fabric-recipe-api-v1, fabric-registry-sync-v0, fabric-renderer-api-v1, fabric-renderer-indigo, fabric-rendering-fluids-v1, fabric-rendering-v1, fabric-resource-conditions-api-v1, fabric-resource-loader-v0, fabric-resource-loader-v1, fabric-screen-api-v1, fabric-serialization-api-v1, fabric-sound-api-v1, fabric-tag-api-v1, fabric-transfer-api-v1, fabric-transitive-access-wideners-v1, fabricloader, firstt, fusion, hmioutline, iris, modmenu, placeholder-api, punchy, punchy_expressions (incompatible), punchy_moves, skinshuffle, sodium, supermartijn642corelib, vanadium, veinminer, yet_another_config_lib_v3 (incompatible), decocraft_dynamic_assets, punchy:punchy, file/Fluid & Foolish 1.0.1 (1).zip (incompatible)
+[stdout] 	Sound Cache: 0 bytes in 0 buffers
+[stdout] 	Current Language: tr_tr
+[stdout] 	Locale: tr_TR
+[stdout] 	System encoding: UTF-8
+[stdout] 	File encoding: UTF-8
+[stdout] 	CPU: 8x Apple M2
+[stdout] 	Server Running: true
+[stdout] 	All players: 1 / 8; ServerPlayer{name=brksfrb, id=22, pos=[49.24,74.37,48.69], mode=CREATIVE, permission=owner, level=ServerLevel[New World], debug=fabric(0 mods)}
+[stdout] 	Active Data Packs: vanilla, connectedglass, create, decocraft (incompatible), fabric-convention-tags-v2, skinshuffle, supermartijn642corelib, create:compat (incompatible), decocraft_dynamic_assets
+[stdout] 	Available Data Packs: connectedglass, create, create:compat (incompatible), decocraft (incompatible), decocraft_dynamic_assets, fabric-convention-tags-v2, minecart_improvements, redstone_experiments, skinshuffle, supermartijn642corelib, trade_rebalance, vanilla
+[stdout] 	Enabled Feature Flags: minecraft:vanilla
+[stdout] 	World Generation: Stable
+[stdout] 	World Seed: 7195034346921277130
+[stdout] 	Suppressed Exceptions: ~~NONE~~
+[stdout] 	Type: Integrated Server
+[stdout] 	Is Modded: Definitely; Client brand changed to 'fabric'; Server brand changed to 'fabric'
+[stdout] 	Launched Version: fabric-loader-0.20.1-26.4
+[stdout] #@!@# Game crashed! Crash report saved to: #@!@# <home>/Library/Application Support/ArcticLauncher/profiles/arctic/instances/test-instance/minecraft/crash-reports/crash-2026-12-23_21.16.44-client.txt
+---- full mod list (id version) ----
+com_drewnoakes_metadata-extractor 2.19.0
+com_konghq_unirest-java_standalone 3.11.9
+com_twelvemonkeys_common_common-image 3.12.0
+com_twelvemonkeys_common_common-io 3.12.0
+com_twelvemonkeys_common_common-lang 3.12.0
+com_twelvemonkeys_imageio_imageio-core 3.12.0
+com_twelvemonkeys_imageio_imageio-metadata 3.12.0
+com_twelvemonkeys_imageio_imageio-webp 3.12.0
+commons-validator_commons-validator 1.7
+connectedglass 1.1.14
+create 6.0.10-2
+de_miraculixx_core 2.14.1
+de_miraculixx_veinminer-common 2.14.1
+decocraft 4.0.6
+effortless 4.1.1
+fabric-advancement-api-v1 1.0.11+766e951b6b
+fabric-api 0.169.5+26.4.1
+fabric-api-base 2.1.2+59cb0b3b72
+fabric-api-lookup-api-v1 2.0.31+24b2efa96b
+fabric-biome-api-v1 20.2.10+2519ef366b
+fabric-block-api-v1 3.2.0+766e951b6b
+fabric-block-getter-api-v2 2.0.15+42ae23a16b
+fabric-command-api-v2 4.0.5+327018c56b
+fabric-content-registries-v0 16.0.2+eac8ed806b
+fabric-convention-tags-v2 4.12.5+333dd3436b
+fabric-crash-report-info-v1 1.0.11+24b2efa96b
+fabric-creative-tab-api-v1 5.0.32+766e951b6b
+fabric-data-attachment-api-v1 2.2.54+69b044596b
+fabric-data-generation-api-v1 28.0.16+a28767016b
+fabric-debug-api-v1 1.0.12+dc58e4066b
+fabric-dimensions-v1 5.1.29+766e951b6b
+fabric-entity-events-v1 6.0.11+766e951b6b
+fabric-events-interaction-v0 5.3.23+766e951b6b
+fabric-game-rule-api-v1 5.0.4+a28767016b
+fabric-item-api-v1 15.0.6+766e951b6b
+fabric-key-mapping-api-v1 2.1.4+438221026b
+fabric-language-kotlin 1.14.4+kotlin.2.5.0
+fabric-lifecycle-events-v1 4.1.15+766e951b6b
+fabric-loot-api-v3 4.0.19+766e951b6b
+fabric-menu-api-v1 2.0.49+a28767016b
+fabric-message-api-v1 7.1.4+766e951b6b
+fabric-mod-protocol-api-v1 1.0.6+745974926b
+fabric-model-loading-api-v1 8.1.5+676b821d6b
+fabric-networking-api-v1 6.4.10+204f39456b
+fabric-object-builder-api-v1 25.0.19+766e951b6b
+fabric-particles-v1 5.0.42+766e951b6b
+fabric-permission-api-v1 2.0.6+25a25de16b
+fabric-recipe-api-v1 10.0.25+766e951b6b
+fabric-registry-sync-v0 8.1.15+43b704bd6b
+fabric-renderer-api-v1 18.0.4+8eb818006b
+fabric-renderer-indigo 10.0.4+767737676b
+fabric-rendering-fluids-v1 7.0.2+974537976b
+fabric-rendering-v1 30.0.3+766e951b6b
+fabric-resource-conditions-api-v1 7.0.3+a28767016b
+fabric-resource-loader-v0 3.3.36+4fc5413f6b
+fabric-resource-loader-v1 3.1.8+3a2781436b
+fabric-screen-api-v1 6.0.8+766e951b6b
+fabric-serialization-api-v1 2.0.13+c31dc0466b
+fabric-sound-api-v1 2.0.11+24b2efa96b
+fabric-tag-api-v1 2.1.20+24b2efa96b
+fabric-transfer-api-v1 8.0.40+e9f573276b
+fabric-transitive-access-wideners-v1 9.0.8+fae1020b6b
+fabricloader 0.20.1
+ferritecore 9.0.0
+firstt 4.4.1-mc26.4
+fusion 1.3.17.2
+hmioutline 2.4.11-iris.7+mc26.4
+io_github_douira_glsl-transformer 3.0.0-pre3
+iris 1.12.4+mc26.4
+java 25
+minecraft 26.4
+mixinextras 0.5.5
+modmenu 22.0.0-rc.1
+mousetweaks 2.32
+org_anarres_jcpp 1.4.14
+org_antlr_antlr4-runtime 4.13.1
+org_jetbrains_kotlin_kotlin-reflect 2.5.0
+org_jetbrains_kotlin_kotlin-stdlib 2.5.0
+org_jetbrains_kotlin_kotlin-stdlib-jdk7 2.5.0
+org_jetbrains_kotlin_kotlin-stdlib-jdk8 2.5.0
+org_jetbrains_kotlinx_atomicfu-jvm 0.33.0
+org_jetbrains_kotlinx_kotlinx-coroutines-core-jvm 1.11.0
+org_jetbrains_kotlinx_kotlinx-coroutines-jdk8 1.11.0
+org_jetbrains_kotlinx_kotlinx-datetime-jvm 0.8.0
+org_jetbrains_kotlinx_kotlinx-io-bytestring-jvm 0.9.3
+org_jetbrains_kotlinx_kotlinx-io-core-jvm 0.9.3
+org_jetbrains_kotlinx_kotlinx-serialization-cbor-jvm 1.13.0
+org_jetbrains_kotlinx_kotlinx-serialization-core-jvm 1.13.0
+org_jetbrains_kotlinx_kotlinx-serialization-json-jvm 1.13.0
+org_jsoup_jsoup 1.16.1
+org_quiltmc_parsers_gson 0.2.1
+org_quiltmc_parsers_json 0.2.1
+placeholder-api 3.2.0+26.3
+punchy 3.2d
+punchy_expressions 1.1.0
+punchy_moves 1.1+d
+skinshuffle 2.16.0
+sodium 0.9.4+mc26.4
+supermartijn642corelib 1.1.28.1
+vanadium 1.2.1-mc26.1
+veinminer 2.14.1
+yet_another_config_lib_v3 3.9.12+26.4-fabric
+yumi_commons_collections 2.0.0
+yumi_commons_core 2.0.0
+yumi_commons_event 2.0.0
+yumi_mc_core 1.2.2+26.4
+---- instance mods (file names) ----
+MouseTweaks-fabric-mc26.4-2.32.jar
+connectedglass-1.1.14-fabric-mc26.4 (1).jar
+create-beta-fabric-26.4-6.0.10-2 (1).jar
+decocraft-4.0.6-26.4-fabric.jar
+effortless-26.4-4.1.1.jar
+fabric-api-0.169.5+26.4.1.jar
+fabric-language-kotlin-1.14.4+kotlin.2.5.0.jar
+ferritecore-9.0.0-fabric.jar
+fusion-1.3.17.2-fabric-mc26.4.jar
+iris-fabric-1.12.4+mc26.4.jar
+modmenu-22.0.0-rc.1.jar
+outline-effects-fabric-2.4.11-iris.7+mc26.4.jar
+punchy-3.2d-fabric-26.4-26.4.1.jar
+punchy-moves-1.1d-fabric-26.4.jar
+simple-crosshair-editor-4.4.1-mc26.4.jar
+skinshuffle-2.16.0+26.4-fabric.jar
+sodium-fabric-0.9.4+mc26.4.jar
+supermartijn642corelib-1.1.28.1-fabric-mc26.4.jar
+veinminer-fabric-2.14.1.jar
+
+---- first exceptions ----
+[21:16:41] [Render thread/ERROR] Reported exception thrown!
+    net.minecraft.ReportedException: Render Frame
+    	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1301)
+    	at knot//net.minecraft.client.Minecraft.run(Minecraft.java:984)
+    	at knot//net.minecraft.client.main.Main.main(Main.java:292)
+    	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)
+    	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)
+    	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+    Caused by: java.lang.IllegalArgumentException: Pipeline was compiled for Subpass 'Color Only' from RenderPassLayout 'Color Only' which is not compatible with active Subpass 'Level' from RenderPassLayout Decocraft level, 1 outputs'
+    	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline$mixinextras$wrapped$48(FrontendRenderPass.java:151)
+    	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.mixinextras$bridge$setPipeline$mixinextras$wrapped$48$49(FrontendRenderPass.java)
+    	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.wrapMethod$cmc000$iris$checkPipeline(FrontendRenderPass.java:2692)
+    	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline(FrontendRenderPass.java)
+    	at knot//net.hmioutline.render.GlowHalo.composite(GlowHalo.java:320)
+    	at knot//net.hmioutline.render.GlowHalo.blurAndComposite(GlowHalo.java:236)
+    	at knot//net.hmioutline.render.GlowHalo.finishIrisFrame(GlowHalo.java:180)
+    	at knot//net.hmioutline.render.OutlineSurface.finishIrisFrame(OutlineSurface.java:145)
+    	at knot//net.irisshaders.iris.pipeline.IrisRenderingPipeline.handler$chb000$hmioutline$compositeIrisOutline(IrisRenderingPipeline.java:1502)
+    	at knot//net.irisshaders.iris.pipeline.IrisRenderingPipeline.finalizeLevelRendering(IrisRenderingPipeline.java:1107)
+    	at knot//net.minecraft.client.renderer.LevelRenderer.handler$cji000$iris$endLevelRender(LevelRenderer.java:7110)
+    	at knot//net.minecraft.client.renderer.LevelRenderer.render(LevelRenderer.java:299)
+    	at knot//net.minecraft.client.renderer.GameRenderer.mixinextras$bridge$render$104(GameRenderer.java)
+    	at knot//net.minecraft.client.renderer.GameRenderer.wrapOperation$cjp000$iris$renderLevel(GameRenderer.java:3978)
+    	at knot//net.minecraft.client.renderer.GameRenderer.renderLevel(GameRenderer.java:686)
+    	at knot//net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:491)
+    	at knot//net.minecraft.client.Minecraft.renderFrame(Minecraft.java:1401)
+    	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1295)
+[21:16:41] [Render thread/ERROR]: Reported exception thrown!
+net.minecraft.ReportedException: Render Frame
+	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1301)
+	at knot//net.minecraft.client.Minecraft.run(Minecraft.java:984)
+	at knot//net.minecraft.client.main.Main.main(Main.java:292)
+	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+Caused by: java.lang.IllegalArgumentException: Pipeline was compiled for Subpass 'Color Only' from RenderPassLayout 'Color Only' which is not compatible with active Subpass 'Level' from RenderPassLayout Decocraft level, 1 outputs'
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline$mixinextras$wrapped$48(FrontendRenderPass.java:151)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.mixinextras$bridge$setPipeline$mixinextras$wrapped$48$49(FrontendRenderPass.java)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.wrapMethod$cmc000$iris$checkPipeline(FrontendRenderPass.java:2692)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline(FrontendRenderPass.java)
+	at knot//net.hmioutline.render.GlowHalo.composite(GlowHalo.java:320)
+	at knot//net.hmioutline.render.GlowHalo.blurAndComposite(GlowHalo.java:236)
+	at knot//net.hmioutline.render.GlowHalo.finishIrisFrame(GlowHalo.java:180)
+	at knot//net.hmioutline.render.OutlineSurface.finishIrisFrame(OutlineSurface.java:145)
+	at knot//net.irisshaders.iris.pipeline.IrisRenderingPipeline.handler$chb000$hmioutline$compositeIrisOutline(IrisRenderingPipeline.java:1502)
+	at knot//net.irisshaders.iris.pipeline.IrisRenderingPipeline.finalizeLevelRendering(IrisRenderingPipeline.java:1107)
+	at knot//net.minecraft.client.renderer.LevelRenderer.handler$cji000$iris$endLevelRender(LevelRenderer.java:7110)
+	at knot//net.minecraft.client.renderer.LevelRenderer.render(LevelRenderer.java:299)
+	at knot//net.minecraft.client.renderer.GameRenderer.mixinextras$bridge$render$104(GameRenderer.java)
+	at knot//net.minecraft.client.renderer.GameRenderer.wrapOperation$cjp000$iris$renderLevel(GameRenderer.java:3978)
+	at knot//net.minecraft.client.renderer.GameRenderer.renderLevel(GameRenderer.java:686)
+	at knot//net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:491)
+	at knot//net.minecraft.client.Minecraft.renderFrame(Minecraft.java:1401)
+	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1295)
+
+---- memory ----
+16384 MB total, 10166 MB free
+
+
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+Caused by: java.lang.IllegalArgumentException: Pipeline was compiled for Subpass 'Color Only' from RenderPassLayout 'Color Only' which is not compatible with active Subpass 'Level' from RenderPassLayout Decocraft level, 1 outputs'
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline$mixinextras$wrapped$48(FrontendRenderPass.java:151)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.mixinextras$bridge$setPipeline$mixinextras$wrapped$48$49(FrontendRenderPass.java)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.wrapMethod$cmc000$iris$checkPipeline(FrontendRenderPass.java:2692)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline(FrontendRenderPass.java)
+	at knot//net.hmioutline.render.GlowHalo.composite(GlowHalo.java:320)
+	at knot//net.hmioutline.render.GlowHalo.blurAndComposite(GlowHalo.java:236)
+	at knot//net.hmioutline.render.GlowHalo.finishIrisFrame(GlowHalo.java:180)
+	at knot//net.hmioutline.render.OutlineSurface.finishIrisFrame(OutlineSurface.java:145)
+	at knot//net.irisshaders.iris.pipeline.IrisRenderingPipeline.handler$chb000$hmioutline$compositeIrisOutline(IrisRenderingPipeline.java:1502)
+	at knot//net.irisshaders.iris.pipeline.IrisRenderingPipeline.finalizeLevelRendering(IrisRenderingPipeline.java:1107)
+	at knot//net.minecraft.client.renderer.LevelRenderer.handler$cji000$iris$endLevelRender(LevelRenderer.java:7110)
+	at knot//net.minecraft.client.renderer.LevelRenderer.render(LevelRenderer.java:299)
+	at knot//net.minecraft.client.renderer.GameRenderer.mixinextras$bridge$render$104(GameRenderer.java)
+	at knot//net.minecraft.client.renderer.GameRenderer.wrapOperation$cjp000$iris$renderLevel(GameRenderer.java:3978)
+	at knot//net.minecraft.client.renderer.GameRenderer.renderLevel(GameRenderer.java:686)
+	at knot//net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:491)
+	at knot//net.minecraft.client.Minecraft.renderFrame(Minecraft.java:1401)
+	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1295)
+	... 5 more
+[21:16:44] [Server thread/INFO]: Stopping server
+[21:16:44] [Server thread/INFO]: Saving players
+[21:16:44] [Server thread/INFO]: brksfrb lost connection: Sunucu kapatıldı
+[21:16:44] [Server thread/INFO]: System chat: brksfrb oyundan ayrıldı
+[21:16:44] [Server thread/INFO]: Stopping singleplayer server as player logged out
+[21:16:44] [Server thread/INFO]: Saving worlds
+[21:16:44] [Server thread/INFO]: Saving chunks for level 'ServerLevel[New World]'/minecraft:overworld
+[21:16:44] [Server thread/INFO]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_end
+[21:16:44] [Server thread/INFO]: Saving chunks for level 'ServerLevel[New World]'/minecraft:the_nether
+[21:16:44] [Render thread/INFO]: Stopping worker threads
+
+---- initial output ----
+──── Launching test-instance (26.4) as brksfrb ────
+[Arctic diagnostics] launch id=launch-test pid=51727 heap=4096_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>/Library/Application Support/ArcticLauncher/profiles/arctic/instances/test-instance/minecraft; canonical cwd=<home>/Library/Application Support/ArcticLauncher/profiles/arctic/instances/test-instance/minecraft; Java executable=<home>/Library/Application Support/ArcticLauncher/runtimes/java-runtime-epsilon/jre.bundle/Contents/Home/bin/arctic-client; Java major=25
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference: not applicable
+[21:15:57] [main/INFO] Loading Minecraft 26.4 with Fabric Loader 0.20.1
+[21:15:57] [main/INFO] Mappings not present!
+[21:15:57] [ForkJoinPool-1-worker-6/WARN] Mod punchy uses the version 3.2d which isn't compatible with Loader's extended semantic version format (Could not parse version number component '2d'!), SemVer is recommended for reliably evaluating dependencies and prioritizing newer version
+[21:15:57] [main/INFO] Loading 106 mods:
+	- connectedglass 1.1.14
+	- create 6.0.10-2
+	   \-- fabric-api-base 2.1.2+59cb0b3b72
+	- decocraft 4.0.6
+	- effortless 4.1.1
+	- fabric-api 0.169.5+26.4.1
+	   |-- fabric-advancement-api-v1 1.0.11+766e951b6b
+	   |-- fabric-api-lookup-api-v1 2.0.31+24b2efa96b
+	   |-- fabric-biome-api-v1 20.2.10+2519ef366b
+	   |-- fabric-block-api-v1 3.2.0+766e951b6b
+	   |-- fabric-block-getter-api-v2 2.0.15+42ae23a16b
+	   |-- fabric-command-api-v2 4.0.5+327018c56b
+	   |-- fabric-content-registries-v0 16.0.2+eac8ed806b
+	   |-- fabric-convention-tags-v2 4.12.5+333dd3436b
+	   |-- fabric-crash-report-info-v1 1.0.11+24b2efa96b
+	   |-- fabric-creative-tab-api-v1 5.0.32+766e951b6b
+	   |-- fabric-data-attachment-api-v1 2.2.54+69b044596b
+	   |-- fabric-data-generation-api-v1 28.0.16+a28767016b
+	   |-- fabric-debug-api-v1 1.0.12+dc58e4066b
+	   |-- fabric-dimensions-v
+
+---- diagnostics ----
+[Arctic diagnostics] launch id=launch-test pid=51727 heap=4096_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>/Library/Application Support/ArcticLauncher/profiles/arctic/instances/test-instance/minecraft; canonical cwd=<home>/Library/Application Support/ArcticLauncher/profiles/arctic/instances/test-instance/minecraft; Java executable=<home>/Library/Application Support/ArcticLauncher/runtimes/java-runtime-epsilon/jre.bundle/Contents/Home/bin/arctic-client; Java major=25
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference: not applicable
+[Arctic diagnostics] process ended after 49872 ms; exit code 255 (0x000000FF; no known NTSTATUS name); pid=51727 launch=launch-test; shutdown hook: exit tracer was not running, so this is unknown; window opened
+[Arctic diagnostics] runtime release: source JAVA_VERSION=<ip>; named JAVA_VERSION=none; named rebuilt=false
+[Arctic diagnostics] launch id=launch-test pid=51727 heap=4096_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>/Library/Application Support/ArcticLauncher/profiles/arctic/instances/test-instance/minecraft; canonical cwd=<home>/Library/Application Support/ArcticLauncher/profiles/arctic/instances/test-instance/minecraft; Java executable=<home>/Library/Application Support/ArcticLauncher/runtimes/java-runtime-epsilon/jre.bundle/Contents/Home/bin/arctic-client; Java major=25
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference: not applicable
+[Arctic diagnostics] process ended after 49872 ms; exit code 255 (0x000000FF; no known NTSTATUS name); pid=51727 launch=launch-test; shutdown hook: exit tracer was not running, so this is unknown; window opened
+
+
+---- launcher log ----
+wjgl/lwjgl-freetype/3.4.3-mojang-2.15.0/lwjgl-freetype-3.4.3-mojang-2.15.0-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-freetype/3.4.3-mojang-2.15.0/lwjgl-freetype-3.4.3-mojang-2.15.0-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-jemalloc/3.4.3-mojang/lwjgl-jemalloc-3.4.3-mojang.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-jemalloc/3.4.3-mojang/lwjgl-jemalloc-3.4.3-mojang-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-jemalloc/3.4.3-mojang/lwjgl-jemalloc-3.4.3-mojang-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-openal/3.4.3-mojang/lwjgl-openal-3.4.3-mojang.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-openal/3.4.3-mojang/lwjgl-openal-3.4.3-mojang-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-openal/3.4.3-mojang/lwjgl-openal-3.4.3-mojang-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-opengl/3.4.3-mojang/lwjgl-opengl-3.4.3-mojang.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-opengl/3.4.3-mojang/lwjgl-opengl-3.4.3-mojang-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-opengl/3.4.3-mojang/lwjgl-opengl-3.4.3-mojang-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-sdl/3.4.3-mojang/lwjgl-sdl-3.4.3-mojang.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-sdl/3.4.3-mojang/lwjgl-sdl-3.4.3-mojang-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-sdl/3.4.3-mojang/lwjgl-sdl-3.4.3-mojang-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-shaderc/3.4.3-mojang/lwjgl-shaderc-3.4.3-mojang.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-shaderc/3.4.3-mojang/lwjgl-shaderc-3.4.3-mojang-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-shaderc/3.4.3-mojang/lwjgl-shaderc-3.4.3-mojang-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-spvc/3.4.3-mojang/lwjgl-spvc-3.4.3-mojang.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-spvc/3.4.3-mojang/lwjgl-spvc-3.4.3-mojang-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-spvc/3.4.3-mojang/lwjgl-spvc-3.4.3-mojang-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-stb/3.4.3-mojang/lwjgl-stb-3.4.3-mojang.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-stb/3.4.3-mojang/lwjgl-stb-3.4.3-mojang-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-stb/3.4.3-mojang/lwjgl-stb-3.4.3-mojang-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-vma/3.4.3-mojang/lwjgl-vma-3.4.3-mojang.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-vma/3.4.3-mojang/lwjgl-vma-3.4.3-mojang-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-vma/3.4.3-mojang/lwjgl-vma-3.4.3-mojang-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-vulkan/3.4.3-mojang/lwjgl-vulkan-3.4.3-mojang.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-vulkan/3.4.3-mojang/lwjgl-vulkan-3.4.3-mojang-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl-vulkan/3.4.3-mojang/lwjgl-vulkan-3.4.3-mojang-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl/3.4.3-mojang/lwjgl-3.4.3-mojang.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl/3.4.3-mojang/lwjgl-3.4.3-mojang-natives-macos.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/lwjgl/lwjgl/3.4.3-mojang/lwjgl-3.4.3-mojang-natives-macos-arm64.jar:<home>/Library/Application Support/ArcticLauncher/shared/libraries/org/slf4j/slf4j-api/2.0.20/slf4j-api-2.0.20.jar:<home>/Library/Application Support/ArcticLauncher/shared/versions/26.4/26.4.jar -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -DFabricMcEmu= net.minecraft.client.main.Main  -Dlog4j.configurationFile=<home>/Library/Application Support/ArcticLauncher/shared/assets/log_configs/client-1.21.2.xml net.fabricmc.loader.impl.launch.knot.KnotClient --username <hidden> --version fabric-loader-0.20.1-26.4 --gameDir <home>/Library/Application Support/ArcticLauncher/profiles/arctic/instances/test-instance/minecraft --assetsDir <home>/Library/Application Support/ArcticLauncher/shared/assets --assetIndex 36 --uuid <hidden> --accessToken <hidden> --clientId <hidden> --xuid <hidden> --versionType release --width 854 --height 480
+[68957.97s] [INFO] [Arctic diagnostics] runtime release: source JAVA_VERSION=<ip>; named JAVA_VERSION=none; named rebuilt=false
+[68957.97s] [INFO] [startup] Java process started in 4 ms (pid 51727)
+[68957.97s] [INFO] [startup] Play to Java process: 3554 ms
+[68974.43s] [WARN] find_pipe: could not find pipe
+[68994.43s] [WARN] find_pipe: could not find pipe
+
+---- java ----
+Java Home, flags: -Xms512M -Xmx4096M -Darctic.launcher=0.6.17 -Darctic.localUtcOffsetSeconds=10800 -XX:+UseZGC -Dorg.lwjgl.system.stackSize=1024 -XstartOnFirstThread -XX:StackShadowPages=32 --enable-native-access=ALL-UNNAMED --add-exports -Djava.library.path=java -Djna.tmpdir=jna -Dorg.lwjgl.system.SharedLibraryExtractPath=lwjgl -Dio.netty.native.workdir=netty -Dminecraft.launcher.brand=arctic-launcher -Dminecraft.launcher.version=0.6.17 -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -DFabricMcEmu= net.minecraft.client.main.Main  -Dlog4j.configurationFile=client-1.21.2.xml | classpath: asm-9.10.1.jar, asm-analysis-9.10.1.jar, asm-commons-9.10.1.jar, asm-tree-9.10.1.jar, asm-util-9.10.1.jar, sponge-mixin-0.17.5+mixin.0.8.7.jar, fabric-loader-0.20.1.jar, lz4-java-1.12.1-mojang.jar, java-objc-bridge-1.1.jar, azure-json-1.4.0.jar, oshi-common-7.7.2.jar, oshi-core-ffm-7.7.2.jar, gson-2.15.0.jar, failureaccess-1.0.3.jar, guava-33.8.0-jre.jar, icu4j-78.3.jar, msal4j-1.24.1.jar, authlib-13.0.85.jar, blocklist-1.0.10.jar, brigadier-1.3.11.jar, datafixerupper-11.0.22.jar, jtracy-1.14.42.jar, jtracy-1.14.42-natives-macos.jar, jtracy-1.14.42-natives-macos-arm64.jar, logging-1.7.12.jar, patchy-2.2.10.jar, text2speech-1.19.12.jar, commons-codec-1.23.0.jar, commons-io-2.22.0.jar, netty-buffer-4.2.19.Final.jar, netty-codec-base-4.2.19.Final.jar, netty-codec-compression-4.2.19.Final.jar, netty-codec-http-4.2.19.Final.jar, netty-common-4.2.19.Final.jar, netty-handler-4.2.19.Final.jar, netty-resolver-4.2.19.Final.jar, netty-transport-classes-epoll-4.2.19.Final.jar, netty-transport-classes-kqueue-4.2.19.Final.jar, netty-transport-native-kqueue-4.2.19.Final-osx-aarch_64.jar, netty-transport-native-kqueue-4.2.19.Final-osx-x86_64.jar, netty-transport-native-unix-common-4.2.19.Final.jar, netty-transport-4.2.19.Final.jar, fastutil-8.5.19.jar, jna-platform-5.19.1-mojang.jar, jna-5.19.1-mojang.jar, jopt-simple-5.0.4.jar, commons-compress-1.28.0.jar, commons-lang3-3.22.0.jar, log4j-api-2.26.0.jar, log4j-core-2.26.0.jar, log4j-slf4j2-impl-2.26.0.jar, jorbis-0.0.17.jar, joml-1.10.9.jar, jspecify-1.0.1.jar, lwjgl-freetype-3.4.3-mojang-2.15.0.jar, lwjgl-freetype-3.4.3-mojang-2.15.0-natives-macos.jar, lwjgl-freetype-3.4.3-mojang-2.15.0-natives-macos-arm64.jar, lwjgl-jemalloc-3.4.3-mojang.jar, lwjgl-jemalloc-3.4.3-mojang-natives-macos.jar, lwjgl-jemalloc-3.4.3-mojang-natives-macos-arm64.jar, lwjgl-openal-3.4.3-mojang.jar, lwjgl-openal-3.4.3-mojang-natives-macos.jar, lwjgl-openal-3.4.3-mojang-natives-macos-arm64.jar, lwjgl-opengl-3.4.3-mojang.jar, lwjgl-opengl-3.4.3-mojang-natives-macos.jar, lwjgl-opengl-3.4.3-mojang-natives-macos-arm64.jar, lwjgl-sdl-3.4.3-mojang.jar, lwjgl-sdl-3.4.3-mojang-natives-macos.jar, lwjgl-sdl-3.4.3-mojang-natives-macos-arm64.jar, lwjgl-shaderc-3.4.3-mojang.jar, lwjgl-shaderc-3.4.3-mojang-natives-macos.jar, lwjgl-shaderc-3.4.3-mojang-natives-macos-arm64.jar, lwjgl-spvc-3.4.3-mojang.jar, lwjgl-spvc-3.4.3-mojang-natives-macos.jar, lwjgl-spvc-3.4.3-mojang-natives-macos-arm64.jar, lwjgl-stb-3.4.3-mojang.jar, lwjgl-stb-3.4.3-mojang-natives-macos.jar, lwjgl-stb-3.4.3-mojang-natives-macos-arm64.jar, lwjgl-vma-3.4.3-mojang.jar, lwjgl-vma-3.4.3-mojang-natives-macos.jar, lwjgl-vma-3.4.3-mojang-natives-macos-arm64.jar, lwjgl-vulkan-3.4.3-mojang.jar, lwjgl-vulkan-3.4.3-mojang-natives-macos.jar, lwjgl-vulkan-3.4.3-mojang-natives-macos-arm64.jar, lwjgl-3.4.3-mojang.jar, lwjgl-3.4.3-mojang-natives-macos.jar, lwjgl-3.4.3-mojang-natives-macos-arm64.jar, slf4j-api-2.0.20.jar, 26.4.jar
+(exit code 255 (0x000000FF; no known NTSTATUS name))
+run: ended after 50 s; 966 lines printed; logs/latest.log: 31409 bytes; crash report or hs_err: yes
+
+---- crash report ----
+---- Minecraft Crash Report ----
+// I bet Cylons wouldn't have this problem.
+
+Time: 2026-12-23 21:16:44
+Description: Render Frame
+
+java.lang.IllegalArgumentException: Pipeline was compiled for Subpass 'Color Only' from RenderPassLayout 'Color Only' which is not compatible with active Subpass 'Level' from RenderPassLayout Decocraft level, 1 outputs'
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline$mixinextras$wrapped$48(FrontendRenderPass.java:151)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.mixinextras$bridge$setPipeline$mixinextras$wrapped$48$49(FrontendRenderPass.java)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.wrapMethod$cmc000$iris$checkPipeline(FrontendRenderPass.java:2692)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline(FrontendRenderPass.java)
+	at knot//net.hmioutline.render.GlowHalo.composite(GlowHalo.java:320)
+	at knot//net.hmioutline.render.GlowHalo.blurAndComposite(GlowHalo.java:236)
+	at knot//net.hmioutline.render.GlowHalo.finishIrisFrame(GlowHalo.java:180)
+	at knot//net.hmioutline.render.OutlineSurface.finishIrisFrame(OutlineSurface.java:145)
+	at knot//net.irisshaders.iris.pipeline.IrisRenderingPipeline.handler$chb000$hmioutline$compositeIrisOutline(IrisRenderingPipeline.java:1502)
+	at knot//net.irisshaders.iris.pipeline.IrisRenderingPipeline.finalizeLevelRendering(IrisRenderingPipeline.java:1107)
+	at knot//net.minecraft.client.renderer.LevelRenderer.handler$cji000$iris$endLevelRender(LevelRenderer.java:7110)
+	at knot//net.minecraft.client.renderer.LevelRenderer.render(LevelRenderer.java:299)
+	at knot//net.minecraft.client.renderer.GameRenderer.mixinextras$bridge$render$104(GameRenderer.java)
+	at knot//net.minecraft.client.renderer.GameRenderer.wrapOperation$cjp000$iris$renderLevel(GameRenderer.java:3978)
+	at knot//net.minecraft.client.renderer.GameRenderer.renderLevel(GameRenderer.java:686)
+	at knot//net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:491)
+	at knot//net.minecraft.client.Minecraft.renderFrame(Minecraft.java:1401)
+	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1295)
+	at knot//net.minecraft.client.Minecraft.run(Minecraft.java:984)
+	at knot//net.minecraft.client.main.Main.main(Main.java:292)
+	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Render thread
+Stacktrace:
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline$mixinextras$wrapped$48(FrontendRenderPass.java:151)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.mixinextras$bridge$setPipeline$mixinextras$wrapped$48$49(FrontendRenderPass.java)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.wrapMethod$cmc000$iris$checkPipeline(FrontendRenderPass.java:2692)
+	at knot//com.mojang.renderpearl.frontend.FrontendRenderPass.setPipeline(FrontendRenderPass.java)
+	at knot//net.hmioutline.render.GlowHalo.composite(GlowHalo.java:320)
+	at knot//net.hmioutline.render.GlowHalo.blurAndComposite(GlowHalo.java:236)
+	at knot//net.hmioutline.render.GlowHalo.finishIrisFrame(GlowHalo.java:180)
+	at knot//net.hmioutline.render.OutlineSurface.finishIrisFrame(OutlineSurface.java:145)
+	at knot//net.irisshaders.iris.pipeline.IrisRenderingPipeline.handler$chb000$hmioutline$compositeIrisOutline(IrisRenderingPipeline.java:1502)
+	at knot//net.irisshaders.iris.pipeline.IrisRenderingPipeline.finalizeLevelRendering(IrisRenderingPipeline.java:1107)
+	at knot//net.minecraft.client.renderer.LevelRenderer.handler$cji000$iris$endLevelRender(LevelRenderer.java:7110)
+	at knot//net.minecraft.client.renderer.LevelRenderer.render(LevelRenderer.java:299)
+	at knot//net.minecraft.client.renderer.GameRenderer.mixinextras$bridge$render$104(GameRenderer.java)
+	at knot//net.minecraft.client.renderer.GameRenderer.wrapOperation$cjp000$iris$renderLevel(GameRenderer.java:3978)
+	at knot//net.minecraft.client.renderer.GameRenderer.renderLevel(GameRenderer.java:686)
+	at knot//net.minecraft.client.renderer.GameRenderer.render(GameRenderer.java:491)
+
+
+-- Render Frame Details --
+Details:
+	Modules: 
+	Post effects: [minecraft:end_of_frame]
+Stacktrace:
+	at knot//net.minecraft.client.Minecraft.runTick(Minecraft.java:1295)
+	at knot//net.minecraft.client.Minecraft.run(Minecraft.java:984)
+	at knot//net.minecraft.client.main.Main.main(Main.java:292)
+	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+
+-- Uptime --
+Details:
+	JVM uptime: 48.171s
+	Wall uptime: 35.827s
+	High-res time: 31.198s
+	Client ticks: 229 ticks / 11.450s
+Stacktrace:
+	at knot//net.minecraft.client.Minecraft.fillReport(Minecraft.java:2574)
+	at knot//net.minecraft.client.Minecraft.emergencySaveAndCrash(Minecraft.java:1028)
+	at knot//net.minecraft.client.Minecraft.run(Minecraft.java:1005)
+	at knot//net.minecraft.client.main.Main.main(Main.java:292)
+	at net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)
+	at net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)
+	at net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)
+
+-- Window --
+Details:
+	Error section: Render
+
+-- Affected level --
+Details:
+	Players in level: 1 total; LocalPlayer{name=brksfrb, id=22, pos=[49.24,74.37,48.69], mode=CREATIVE, permission=owner}
+	Chunk stats: 729, 0
+	Level dimension: minecraft:overworld
+	Level time: 36013 game time, 59188 day time
+	Level spawn location: World: (32,65,-16), Section: (at 0,1,0 in 2,4,-1; chunk contains blocks 32,-64,-16 to 47,319,-1), Region: (0,-1; contains chunks 0,-32 to 31,-1, blocks 0,-64,-512 to 511,319,-1)
+	Server brand: fabric
+	Server type: Integrated singleplayer server
+	Tracked entity count: 14
+	Client weather: Raining: false, thundering: false
+
+-- Last reload --
+Details:
+	Reload number: 1
+	Reload reason: initial
+	Finished: Yes
+	Packs: vanilla, vanilla, connectedglass, create, decocraft, effortless, fabric-advancement-api-v1, fabric-api, fabric-api-base, fabric-api-lookup-api-v1, fabric-biome-api-v1, fabric-block-api-v1, fabric-block-getter-api-v2, fabric-command-api-v2, fabric-content-registries-v0, fabric-convention-tags-v2, fabric-crash-report-info-v1, fabric-creative-tab-api-v1, fabric-data-attachment-api-v1, fabric-data-generation-api-v1, fabric-debug-api-v1, fabric-dimensions-v1, fabric-entity-events-v1, fabric-events-interaction-v0, fabric-game-rule-api-v1, fabric-item-api-v1, fabric-key-mapping-api-v1, fabric-language-kotlin, fabric-lifecycle-events-v1, fabric-loot-api-v3, fabric-menu-api-v1, fabric-message-api-v1, fabric-mod-protocol-api-v1, fabric-model-loading-api-v1, fabric-networking-api-v1, fabric-object-builder-api-v1, fabric-particles-v1, fabric-permission-api-v1, fabric-recipe-api-v1, fabric-registry-sync-v0, fabric-renderer-api-v1, fabric-renderer-indigo, fabric-rendering-fluids-v1, fabric-rendering-v1, fabric-resource-conditions-api-v1, fabric-resource-loader-v0, fabric-resource-loader-v1, fabric-screen-api-v1, fabric-serialization-api-v1, fabric-sound-api-v1, fabric-tag-api-v1, fabric-transfer-api-v1, fabric-transitive-access-wideners-v1, fabricloader, firstt, fusion, hmioutline, iris, modmenu, placeholder-api, punchy, punchy_expressions, punchy_moves, skinshuffle, sodium, supermartijn642corelib, vanadium, veinminer, yet_another_config_lib_v3, decocraft_dynamic_assets, punchy:punchy, file/Fluid & Foolish 1.0.1 (1).zip
+
+-- System Details --
+Details:
+	Minecraft Version: 26.4
+	Minecraft Version ID: 26.4
+	Operating System: Mac OS X (aarch64) version 26.7.3
+	Java Version: <ip>, Microsoft
+	Java VM Version: OpenJDK 64-Bit Server VM (mixed mode), Microsoft
+	Memory: 1977614336 bytes (1886 MiB) / 4294967296 bytes (4096 MiB) up to 4294967296 bytes (4096 MiB)
+	Memory (heap): init: 512MiB, used: 2210MiB, committed: 4096MiB, max: 4096MiB
+	Memory (non-heap): init: 007MiB, used: 333MiB, committed: 338MiB, max: 000MiB
+	CPUs: 8
+	Processor Vendor: Apple Inc.
+	Processor Name: Apple M2
+	Identifier: Apple Inc. Family 0xda33d83d Model 0 Stepping 0
+	Microarchitecture: ARM64 SoC: Avalanche + Blizzard
+	Frequency (GHz): 3.50
+	Number of physical packages: 1
+	Number of physical CPUs: 8
+	Number of logical CPUs: 8
+	Graphics card #0 name: Apple M2
+	Graphics card #0 vendor: Apple (0x106b)
+	Graphics card #0 VRAM (MiB): 16384.00
+	Graphics card #0 deviceId: unknown
+	Graphics card #0 versionInfo: unknown
+	Memory slot #0 capacity (MiB): 16384.00
+	Memory slot #0 clockSpeed (GHz): 0.00
+	Memory slot #0 type: LPDDR5
+	Virtual memory max (MiB): 17408.00
+	Virtual memory used (MiB): 10834.11
+	Swap memory total (MiB): 1024.00
+	Swap memory used (MiB): 194.31
+	Space in storage for jna.tmpdir (MiB): available: 27050.59, total: 233752.44
+	Space in storage for org.lwjgl.system.SharedLibraryExtractPath (MiB): available: 27050.59, total: 233752.44
+	Space in storage for io.netty.native.workdir (MiB): available: 27050.59, total: 233752.44
+	Space in storage for java.io.tmpdir (MiB): available: 27050.59, total: 233752.44
+	Space in storage for workdir (MiB): available: 27050.59, total: 233752.44
+	Operating System Version: Apple macOS 26.7.3 (Tahoe) build 25G342
+	Process Elevated: false
+	Process Loads: Uptime: 45s, user: 151s (331.71%), kernel: 9s (20.34%), total: 160s (352.04%)
+	Process Virtual Size (MiB): 500413.44
+	Process Resident Size (MiB): 4959.27
+	Process Resident Private Size (MiB): 5721.37
+	JVM Flags: 7 total; -XX:ErrorFile=<home>/Library/Application Support/ArcticLauncher/profiles/arctic/instances/test-instance/minecraft/hs_err_pid%p.log -Xms512M -Xmx4096M -XX:+UseZGC -XX:StackShadowPages=32 -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics
+	Debug Flags: 0 total; 
+	Fabric Mods: 
+		connectedglass: Connected Glass 1.1.14
+		create: Create Beta 6.0.10-2
+			fabric-api-base: Fabric API Base 2.1.2+59cb0b3b72
+		decocraft: Decocraft 4.0.6
+		effortless: Effortless Structure 4.1.1
+		fabric-api: Fabric API 0.169.5+26.4.1
+			fabric-advancement-api-v1: Fabric Advancement API (v1) 1.0.11+766e951b6b
+			fabric-api-lookup-api-v1: Fabric API Lookup API (v1) 2.0.31+24b2efa96b
+			fabric-biome-api-v1: Fabric Biome API (v1) 20.2.10+2519ef366b
+			fabric-block-api-v1: Fabric Block API (v1) 3.2.0+766e951b6b
+			fabric-block-getter-api-v2: Fabric BlockGetter API (v2) 2.0.15+42ae23a16b
+			fabric-command-api-v2: Fabric Command API (v2) 4.0.5+327018c56b
+			fabric-content-registries-v0: Fabric Content Registries (v0) 16.0.2+eac8ed806b
+			fabric-convention-tags-v2: Fabric Convention Tags (v2) 4.12.5+333dd3436b
+			fabric-crash-report-info-v1: Fabric Crash Report Info (v1) 1.0.11+24b2efa96b
+			fabric-creative-tab-api-v1: Fabric Creative Tab API (v1) 5.0.32+766e951b6b
+			fabric-data-attachment-api-v1: Fabric Data Attachment API (v1) 2.2.54+69b044596b
+			fabric-data-generation-api-v1: Fabric Data Generation API (v1) 28.0.16+a28767016b
+			fabric-debug-api-v1: Fabric Debug API (v1) 1.0.12+dc58e4066b
+			fabric-dimensions-v1: Fabric Dimensions API (v1) 5.1.29+766e951b6b
+			fabric-entity-events-v1: Fabric Entity Events (v1) 6.0.11+766e951b6b
+			fabric-events-interaction-v0: Fabric Events Interaction (v0) 5.3.23+766e951b6b
+			fabric-game-rule-api-v1: Fabric Game Rule API (v1) 5.0.4+a28767016b
+			fabric-item-api-v1: Fabric Item API (v1) 15.0.6+766e951b6b
+			fabric-key-mapping-api-v1: Fabric Key Mapping API (v1) 2.1.4+438221026b
+			fabric-lifecycle-events-v1: Fabric Lifecycle Events (v1) 4.1.15+766e951b6b
+			fabric-loot-api-v3: Fabric Loot API (v3) 4.0.19+766e951b6b
+			fabric-menu-api-v1: Fabric Menu API (v1) 2.0.49+a28767016b
+			fabric-message-api-v1: Fabric Message API (v1) 7.1.4+766e951b6b
+			fabric-mod-protocol-api-v1: Fabric Mod Protocol API (v1) 1.0.6+745974926b
+			fabric-model-loading-api-v1: Fabric Model Loading API (v1) 8.1.5+676b821d6b
+			fabric-networking-api-v1: Fabric Networking API (v1) 6.4.10+204f39456b
+			fabric-object-builder-api-v1: Fabric Object Builder API (v1) 25.0.19+766e951b6b
+			fabric-particles-v1: Fabric Particles (v1) 5.0.42+766e951b6b
+			fabric-permission-api-v1: Fabric Permission API (v1) 2.0.6+25a25de16b
+			fabric-recipe-api-v1: Fabric Recipe API (v1) 10.0.25+766e951b6b
+			fabric-registry-sync-v0: Fabric Registry Sync (v0) 8.1.15+43b704bd6b
+			fabric-renderer-api-v1: Fabric Renderer API (v1) 18.0.4+8eb818006b
+			fabric-renderer-indigo: Fabric Renderer - Indigo 10.0.4+767737676b
+			fabric-rendering-fluids-v1: Fabric Rendering Fluids (v1) 7.0.2+974537976b
+			fabric-rendering-v1: Fabric Rendering (v1) 30.0.3+766e951b6b
+			fabric-resource-conditions-api-v1: Fabric Resource Conditions API (v1) 7.0.3+a28
