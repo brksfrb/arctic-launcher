@@ -109,6 +109,26 @@ public final class Draw {
 		out.add(x1 - inset - span, y, x1 - inset, y + 1, color);
 	}
 
+	private static float exactRadius(int radius, int w, int h) {
+		float max = Math.min(w, h) / 2f;
+		return radius >= PILL ? max : Math.min(max, radius);
+	}
+
+	/** {@link #round}, always anti-aliased at the screen's resolution (any radius, {@link #PILL} for round ends). */
+	public static void smooth(Gfx g, int x0, int y0, int x1, int y1, int radius, int color) {
+		Smooth.round(g, x0, y0, x1, y1, exactRadius(radius, x1 - x0, y1 - y0), color);
+	}
+
+	/** {@link #outline}, always anti-aliased; same radii as {@link #smooth}. */
+	public static void smoothOutline(Gfx g, int x0, int y0, int x1, int y1, int radius, int color) {
+		Smooth.outline(g, x0, y0, x1, y1, exactRadius(radius, x1 - x0, y1 - y0), color);
+	}
+
+	/** {@link #disc}, always anti-aliased. */
+	public static void smoothDisc(Gfx g, int cx, int cy, float radius, int color) {
+		Smooth.disc(g, cx, cy, radius, color);
+	}
+
 	/** A filled disc (pixel circle). */
 	public static void disc(Gfx g, int cx, int cy, int radius, int color) {
 		if (fancy) {

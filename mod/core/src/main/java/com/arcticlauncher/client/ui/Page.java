@@ -187,7 +187,8 @@ public abstract class Page {
 		boolean themed = arcticMenu();
 		boolean previousEdges = Draw.fancy;
 		Draw.fancy = ArcticClient.config().fancy || themed && Draw.TEST_MENU_FANCY;
-		boolean previousText = g.menuText(themed && Draw.TEST_MENU_FANCY);
+		// The Arctic menus are set in Inter: the game's font when Fancy made it Inter, else the menu's own atlas.
+		boolean previousText = g.menuText(themed && (Draw.TEST_MENU_FANCY || !ArcticClient.config().fancy));
 		try {
 			renderPage(g, mx, my, themed ? Style.D4 : style(), themed);
 		} finally {

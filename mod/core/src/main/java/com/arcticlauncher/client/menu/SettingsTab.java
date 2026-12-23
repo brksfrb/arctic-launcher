@@ -59,6 +59,7 @@ final class SettingsTab implements MenuTab {
 			c.fancy = on;
 			ArcticClient.platform().setSmoothFont(on);
 		});
+		f.toggle(Lang.t("mods.frosted_gui"), Lang.t("mods.frosted_gui_hint"), () -> c.frostedGui, on -> c.frostedGui = on);
 		f.toggle(Lang.t("mods.smooth_edges"), Lang.t("mods.anti_aliased_letter_edges_off_every_pixel_of"), () -> c.fontAntialias, on -> {
 			c.fontAntialias = on;
 			ArcticClient.platform().reloadFonts();

@@ -8,7 +8,7 @@ import java.awt.font.FontRenderContext;
 import java.awt.image.BufferedImage;
 import java.io.InputStream;
 
-/** Inter at GUI scale, in a bounded atlas that can be bound without changing the game's font. */
+/** Inter (regular and bold, after {@code §l}) at GUI scale, in a bounded atlas that can be bound without changing the game's font. */
 public final class MenuFont {
 	private static final int MAX_SCALE = 4;
 	private static final int COLUMNS = 32;
@@ -18,6 +18,7 @@ public final class MenuFont {
 	private static boolean unavailable;
 
 	private final Glyph[] glyphs = new Glyph[0x2040];
+	private final Glyph[] bold = new Glyph[0x2040];
 	private final BufferedImage image;
 	private final int scale;
 
@@ -26,30 +27,36 @@ public final class MenuFont {
 		int cell = CELL * scale;
 		int count = 0;
 		for (int i = 0; i < RANGES.length; i += 2) count += RANGES[i + 1] - RANGES[i] + 1;
-		image = new BufferedImage(COLUMNS * cell, ((count + COLUMNS - 1) / COLUMNS) * cell, BufferedImage.TYPE_INT_ARGB);
+		int rows = (count + COLUMNS - 1) / COLUMNS;
+		// Regular glyphs on top, bold ones (the font made heavier) below them.
+		image = new BufferedImage(COLUMNS * cell, 2 * rows * cell, BufferedImage.TYPE_INT_ARGB);
 		Graphics2D graphics = image.createGraphics();
 		try {
 			graphics.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
 			graphics.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON);
 			graphics.setColor(Color.WHITE);
-			Font sized = font.deriveFont(8.5f * scale);
 			FontRenderContext context = graphics.getFontRenderContext();
-			char[] input = new char[1];
-			int index = 0;
-			for (int i = 0; i < RANGES.length; i += 2) {
-				for (int c = RANGES[i]; c <= RANGES[i + 1]; c++, index++) {
-					input[0] = (char) c;
-					if (!sized.canDisplay(input[0])) continue;
-					java.awt.font.GlyphVector vector = sized.createGlyphVector(context, input);
-					int x = index % COLUMNS * cell + scale;
-					int y = index / COLUMNS * cell + 8 * scale;
-					graphics.drawGlyphVector(vector, x, y);
-					float width = vector.getGlyphMetrics(0).getAdvanceX() / scale;
-					glyphs[c] = new Glyph(x - scale, y - 8 * scale, Math.min(CELL, (int) Math.ceil(width) + 3), c == ' ' ? 2.5f : width);
-				}
-			}
+			bake(graphics, context, font.deriveFont(8.5f * scale), glyphs, 0, cell);
+			bake(graphics, context, font.deriveFont(Font.BOLD, 8.5f * scale), bold, rows * cell, cell);
 		} finally {
 			graphics.dispose();
+		}
+	}
+
+	private void bake(Graphics2D graphics, FontRenderContext context, Font sized, Glyph[] into, int top, int cell) {
+		char[] input = new char[1];
+		int index = 0;
+		for (int i = 0; i < RANGES.length; i += 2) {
+			for (int c = RANGES[i]; c <= RANGES[i + 1]; c++, index++) {
+				input[0] = (char) c;
+				if (!sized.canDisplay(input[0])) continue;
+				java.awt.font.GlyphVector vector = sized.createGlyphVector(context, input);
+				int x = index % COLUMNS * cell + scale;
+				int y = top + index / COLUMNS * cell + 8 * scale;
+				graphics.drawGlyphVector(vector, x, y);
+				float width = vector.getGlyphMetrics(0).getAdvanceX() / scale;
+				into[c] = new Glyph(x - scale, y - 8 * scale, Math.min(CELL, (int) Math.ceil(width) + 3), c == ' ' ? 2.5f : width);
+			}
 		}
 	}
 
@@ -78,12 +85,13 @@ public final class MenuFont {
 
 	public int width(String text) {
 		float width = 0;
+		Glyph[] set = glyphs;
 		for (int i = 0; i < text.length(); i++) {
 			char c = text.charAt(i);
 			if (format(text, i)) {
-				i++;
+				set = text.charAt(++i) == 'l' ? bold : glyphs;
 			} else {
-				Glyph glyph = c < glyphs.length ? glyphs[c] : null;
+				Glyph glyph = c < set.length ? set[c] : null;
 				if (glyph == null) return -1;
 				width += glyph.advance;
 			}
@@ -109,15 +117,24 @@ public final class MenuFont {
 
 	private void drawLine(DrawGlyph target, String text, int x, int y, int color) {
 		float cursor = x;
+		Glyph[] set = glyphs;
 		for (int i = 0; i < text.length(); i++) {
 			char c = text.charAt(i);
 			if (format(text, i)) {
-				i++;
+				set = text.charAt(++i) == 'l' ? bold : glyphs;
 				continue;
 			}
-			Glyph glyph = glyphs[c];
+			Glyph glyph = set[c];
 			if (c != ' ') {
-				target.glyph(Math.round(cursor) - 1, y - 1, glyph.width, CELL, glyph.u, glyph.v, scale,
+				// Placed to the screen pixel, not the GUI pixel: the whole-pixel part moves the quad, the rest
+				// slides the atlas window left (the cell before has room to spare there), so letters keep even gaps.
+				int at = (int) Math.floor(cursor);
+				int shift = Math.round((cursor - at) * scale);
+				if (shift >= scale) {
+					at++;
+					shift = 0;
+				}
+				target.glyph(at - 1, y - 1, glyph.width, CELL, glyph.u - shift, glyph.v, scale,
 						image.getWidth(), image.getHeight(), color);
 			}
 			cursor += glyph.advance;

@@ -5,6 +5,7 @@ import com.arcticlauncher.client.Lang;
 import com.arcticlauncher.client.gfx.BrandMark;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
+import com.arcticlauncher.client.style.Ice;
 import com.arcticlauncher.client.style.Skin;
 import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.Keys;
@@ -92,7 +93,7 @@ final class MenuFrame {
 		right = Math.max(x + 1, width - x);
 		bottom = Math.max(y + 1, height - y);
 		sidebar = width >= 400 && height >= 200;
-		divider = x + 114;
+		divider = x + (width >= 560 ? 124 : 114);
 		content = sidebar ? divider + 8 : x + 6;
 		top = y + 7;
 		// Rows as roomy as fit with the account card, then a slim card, then none.
@@ -152,6 +153,10 @@ final class MenuFrame {
 				@Override
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 					boolean active = page == null && selected == category;
+					if (s == Style.D4) {
+						row(g, x, y, w, h, icons[index], category.title(), active, hover, dot(category));
+						return;
+					}
 					if (active || hover > 0) {
 						int fill = active ? 0xFF153F56 : Draw.alpha(s.buttonHover, hover);
 						Draw.round(g, x, y, x + w, y + h, 2, fill);
@@ -184,6 +189,10 @@ final class MenuFrame {
 				@Override
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 					boolean active = id.equals(page);
+					if (s == Style.D4) {
+						row(g, x, y, w, h, icon, label, active, hover, false);
+						return;
+					}
 					// The pause-menu button, outlined in the accent while its page is open.
 					Skin.button(g, s, x, y, w, h, true, active ? 1f : hover);
 					if (active) Draw.outline(g, x, y, x + w, y + h, 2, s.accent);
@@ -207,6 +216,10 @@ final class MenuFrame {
 				@Override
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 					boolean active = ACCOUNTS.equals(page);
+					if (s == Style.D4) {
+						accountCard(g, x, y, w, h, player, accounts, active, hover);
+						return;
+					}
 					Skin.button(g, s, x, y, w, h, true, active ? 1f : hover);
 					if (active) Draw.outline(g, x, y, x + w, y + h, 2, s.accent);
 					int icon = h >= 30 ? 16 : 12;
@@ -230,7 +243,66 @@ final class MenuFrame {
 		return top + 24;
 	}
 
+	/** A sidebar row in the frosted style: icon and label, the open one a pill with a glowing dot. */
+	private static void row(Gfx g, int x, int y, int w, int h, String icon, String label, boolean active, float hover, boolean dot) {
+		if (active) {
+			Ice.box(g, x, y, x + w, y + h, 5, Ice.ACTIVE, Ice.CYAN);
+			Ice.glow(g, x + w - 9, y + h / 2, Ice.CYAN);
+		} else if (hover > 0f) {
+			Ice.box(g, x, y, x + w, y + h, 5, Draw.alpha(0xFF15263A, hover), Draw.alpha(Ice.edge(), hover));
+		}
+		int size = Math.min(11, h - 4);
+		int ink = active ? Ice.TEXT : Draw.mix(0xFFA9BCD0, Ice.TEXT, hover);
+		g.textureTinted(icon, x + 7, y + (h - size) / 2, size, size, 0, 0, 32, 32, 32, 32, active ? 0xFF9ADCFF : ink);
+		g.text(Draw.fit(g, label, w - 38), x + 23, y + (h - 8) / 2, ink, false);
+		if (dot && !active) Ice.glow(g, x + w - 9, y + h / 2, Ice.CYAN);
+	}
+
+	/** The account card: the player's face, name and "Accounts". */
+	private static void accountCard(Gfx g, int x, int y, int w, int h, String player, String accounts, boolean active, float hover) {
+		Ice.box(g, x, y, x + w, y + h, 5, Draw.mix(0xF0111B28, 0xF4182638, hover), active ? Ice.CYAN : Draw.mix(Ice.edge(), 0xA0A8D8F8, hover));
+		int size = h >= 30 ? 20 : 12;
+		int hx = x + 6, hy = y + (h - size) / 2;
+		face(g, player, hx, hy, size);
+		int tx = hx + size + 6;
+		if (h >= 30) {
+			g.text(Ice.bold(g, player, x + w - tx - 5), tx, y + h / 2 - 9, Ice.TEXT, false);
+			g.text(Draw.fit(g, accounts, x + w - tx - 4), tx, y + h / 2 + 2, Ice.MUTED, false);
+		} else {
+			g.text(Draw.fit(g, player, x + w - tx - 4), tx, y + (h - 8) / 2, Ice.TEXT, false);
+		}
+	}
+
+	/** The player's skin face (with its hat layer) when known, else their initial on an ice tile. */
+	private static void face(Gfx g, String player, int x, int y, int size) {
+		com.arcticlauncher.client.social.Social social = ArcticClient.social();
+		java.util.UUID id = ArcticClient.platform().playerId();
+		com.arcticlauncher.client.social.FriendHeads.Head head = social == null || id == null ? null
+				: social.heads().head(id.toString().replace("-", ""));
+		if (head != null) {
+			g.texture(head.key, x, y, size, size, 8, 8, 8, 8, head.texW, head.texH);
+			if (head.texH == 64) g.texture(head.key, x, y, size, size, 40, 8, 8, 8, head.texW, head.texH);
+			Draw.outline(g, x - 1, y - 1, x + size + 1, y + size + 1, 0, Ice.EDGE);
+			return;
+		}
+		Ice.box(g, x, y, x + size, y + size, 3, 0xFF1D4C6E, Ice.EDGE);
+		String initial = player == null || player.isEmpty() ? "?" : player.substring(0, 1).toUpperCase(java.util.Locale.ROOT);
+		Draw.centered(g, initial, x + size / 2 + 1, y + (size - 8) / 2, Ice.TEXT, true);
+	}
+
+	/** Under "ARCTIC CLIENT": the client's version (from the launcher), else the game's. */
+	private static String version() {
+		String version = System.getProperty("arctic.launcher");
+		if (version != null && !version.isEmpty()) return "v" + version; // i18n-ignore: version
+		String game = ArcticClient.platform().minecraftVersion();
+		return game == null ? "" : game;
+	}
+
 	void draw(Gfx g, Style s) {
+		if (s == Style.D4) {
+			drawFrosted(g);
+			return;
+		}
 		Skin.panel(g, s, x, y, right, bottom);
 		if (!sidebar) return;
 		g.fill(x + 1, y + 1, divider, bottom - 1, 0xBD070F1A);
@@ -241,5 +313,19 @@ final class MenuFrame {
 		BrandMark.draw(g, x + 9, top + 3, 14);
 		g.text("§lArctic", x + 29, top + 1, s.text, false); // i18n-ignore: brand
 		g.text(Lang.t("mods.client"), x + 29, top + 12, s.muted, false);
+	}
+
+	/** The frosted window: navy glass, a deeper sidebar, an ice rim and the brand. */
+	private void drawFrosted(Gfx g) {
+		Ice.window(g, x, y, right, bottom, divider, sidebar);
+		if (!sidebar) return;
+		int line = Ice.divider();
+		g.fill(divider, top, divider + 1, bottom - 8, line);
+		int split = pagesTop() - SPLIT / 2 - 1;
+		g.fill(x + 10, split, divider - 10, split + 1, line);
+		BrandMark.draw(g, x + 10, top + 2, 15);
+		int room = divider - x - 34;
+		g.text(Ice.bold(g, "ARCTIC CLIENT", room), x + 30, top + 2, Ice.TEXT, false); // i18n-ignore: brand
+		g.text(Draw.fit(g, version(), room), x + 30, top + 13, Ice.MUTED, false);
 	}
 }

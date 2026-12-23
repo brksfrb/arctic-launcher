@@ -203,7 +203,12 @@ public final class HudEditor extends Page {
 		int hw = g.textWidth(help) / 2 + HINT_PAD;
 		// Under the menu bar: at the bottom it would sit on the hotbar.
 		int hy = by + BAR_H + 10;
-		Draw.round(g, width / 2 - hw, hy - 5, width / 2 + hw, hy + 13, 4, Draw.alpha(0xC0000000, shown));
+		if (s == Style.D4) {
+			com.arcticlauncher.client.style.Ice.box(g, width / 2 - hw, hy - 5, width / 2 + hw, hy + 13, 6,
+					Draw.alpha(0xE00D1520, shown), Draw.alpha(com.arcticlauncher.client.style.Ice.edge(), shown));
+		} else {
+			Draw.round(g, width / 2 - hw, hy - 5, width / 2 + hw, hy + 13, 4, Draw.alpha(0xC0000000, shown));
+		}
 		Draw.centered(g, help, width / 2, hy, Draw.alpha(0xFFFFFFFF, shown), false);
 	}
 

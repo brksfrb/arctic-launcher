@@ -43,6 +43,8 @@ public class TextField extends Widget {
 	private final Filter filter;
 	private boolean password;
 	private boolean clearable;
+	/** A small picture at the left end (a search box's magnifier), or null. */
+	private String icon;
 	private String text = "";
 	boolean focused;
 	/** Where typing goes, in chars of {@link #text}. */
@@ -71,6 +73,17 @@ public class TextField extends Widget {
 	public TextField clearable() {
 		clearable = true;
 		return this;
+	}
+
+	/** A small icon ({@code asset:} key) at the left end, before the text. */
+	public TextField icon(String key) {
+		icon = key;
+		return this;
+	}
+
+	/** Where the text starts, from the box's left edge. */
+	private int pad() {
+		return icon == null ? 4 : 16;
 	}
 
 	/** The × is on screen now: the box is clearable and has text. */
@@ -136,11 +149,14 @@ public class TextField extends Widget {
 	@Override
 	protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 		Skin.field(g, s, x, y, w, h, focused);
+		if (icon != null) {
+			g.textureTinted(icon, x + 5, y + (h - 9) / 2, 9, 9, 0, 0, 32, 32, 32, 32, focused ? s.accent : s.muted);
+		}
 		boolean clear = showsClear();
-		int room = w - 8 - (clear ? ClearButton.WIDTH : 0);
+		int room = w - 4 - pad() - (clear ? ClearButton.WIDTH : 0);
 		int ty = y + (h - 8) / 2;
 		if (text.isEmpty() && !focused) {
-			g.text(Draw.fit(g, hint, room), x + 4, ty, s.muted, false);
+			g.text(Draw.fit(g, hint, room), x + pad(), ty, s.muted, false);
 			return;
 		}
 		String all = shown();
@@ -168,14 +184,14 @@ public class TextField extends Widget {
 			int from = Math.max(selStart(), scrollStart) - scrollStart;
 			int to = Math.min(selEnd(), end) - scrollStart;
 			if (to > from) {
-				g.fill(x + 4 + edges[from], ty - 1, x + 4 + edges[to], ty + 9, Draw.alpha(s.accent, 0.45f));
+				g.fill(x + pad() + edges[from], ty - 1, x + pad() + edges[to], ty + 9, Draw.alpha(s.accent, 0.45f));
 			}
 		}
-		g.text(visible, x + 4, ty, s.text, false);
+		g.text(visible, x + pad(), ty, s.text, false);
 		if (focused && !hasSelection() && (System.currentTimeMillis() / BLINK_MS) % 2 == 0) {
 			int at = Math.max(0, Math.min(cursor - scrollStart, visible.length()));
 			// A glyph's advance leaves a little room after the last letter: the cursor sits closer.
-			int cx = x + 4 + edges[at] - (at > 0 ? 1 : 0);
+			int cx = x + pad() + edges[at] - (at > 0 ? 1 : 0);
 			g.fill(cx, ty - 1, cx + 1, ty + 9, s.text);
 		}
 		if (clear) {
@@ -193,7 +209,7 @@ public class TextField extends Widget {
 
 	/** The char boundary nearest to a click at {@code mx}. */
 	private int indexAt(double mx) {
-		double rel = mx - (x + 4);
+		double rel = mx - (x + pad());
 		int best = 0;
 		for (int i = 0; i < edges.length; i++) {
 			if (Math.abs(edges[i] - rel) <= Math.abs(edges[best] - rel)) {

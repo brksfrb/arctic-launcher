@@ -8,6 +8,7 @@ import com.arcticlauncher.client.Keys;
 import com.arcticlauncher.client.Lang;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
+import com.arcticlauncher.client.style.Ice;
 import com.arcticlauncher.client.style.Skin;
 import com.arcticlauncher.client.style.Style;
 import com.arcticlauncher.client.ui.Button;
@@ -25,6 +26,10 @@ final class ModsScreen extends Page {
 	private static final int[] CARD_MIN = {54, 72, 104};
 	private static final int CARD_H = 63;
 	private static final int CARD_H_ROOMY = 71;
+	/** Frosted cards per tile size (small, medium, big): room for the icon, the name and the pill inside the rim. */
+	private static final int[] FROSTED_H = {66, 72, 80};
+	/** The frosted header's height (title, Edit HUD, search, close). */
+	private static final int HEADER = 18;
 	private static final int RECENT_MAX = 4;
 	private static final String[] FIRST = {
 			"armorhider", "zoom", "freelook", "sprint", "sneak", "waypoints", "screenshots",
@@ -46,6 +51,8 @@ final class ModsScreen extends Page {
 	private String emptyMessage;
 	private boolean resetGrid;
 	private int cards;
+	/** Built for the Arctic style's frosted look. */
+	private boolean frosted;
 
 	ModsScreen() {
 		this(null);
@@ -86,7 +93,63 @@ final class ModsScreen extends Page {
 		resetGrid = false;
 		keys.clear();
 		frame = new MenuFrame(width, height);
+		frosted = arcticMenu();
 		int x = frame.content, end = frame.end();
+		if (frosted) {
+			header(x, end);
+		} else {
+			plainHeader(x, end);
+		}
+		if (category == Mod.Category.NEW && !ModCatalog.hasLatest()) category = Mod.Category.ALL;
+		Host navigation = host();
+		int rows = frame.navigation(navigation, category, this::selectCategory, () -> Menus.open("account", this),
+				null, id -> Menus.open(id, this));
+		if (frosted) rows += 8;
+		grid(x, end, rows, offset);
+	}
+
+	/** Mods' own header in the frosted style: title on the left; Edit HUD, the search box and × on the right. */
+	private void header(int x, int end) {
+		int top = frame.top;
+		add(new Button("×", this::close)).bounds(end - HEADER, top, HEADER, HEADER);
+		int searchW = Math.min(150, Math.max(40, (end - x) / 3));
+		int searchX = end - HEADER - 6 - searchW;
+		search.icon("asset:icons/search");
+		add(search).bounds(searchX, top, searchW, HEADER);
+		String label = "§l" + Lang.t("mods.edit_hud").toUpperCase(java.util.Locale.ROOT);
+		int editW = 30 + Lang.t("mods.edit_hud").length() * 7;
+		if (ArcticClient.platform().hasFeatures() && searchX - x >= editW + 50) {
+			Runnable edit = () -> ArcticClient.platform().openPage(back instanceof HudEditor ? back : new HudEditor());
+			add(new Widget() {
+				@Override
+				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
+					Ice.tag(g, x, y, x + w, y + h, Draw.mix(0xC0142030, 0xE01C2C40, hover), Draw.mix(Ice.edge(), Ice.CYAN, hover * 0.8f));
+					String text = Draw.fit(g, label, w - 26);
+					int tw = g.textWidth(text);
+					int ix = x + (w - tw - 14) / 2;
+					grid(g, ix, y + (h - 9) / 2, Draw.mix(0xFFBFE6FF, 0xFFFFFFFF, hover));
+					g.text(text, ix + 14, y + (h - 8) / 2 + 1, Ice.TEXT, false);
+				}
+
+				@Override
+				public boolean click(double mx, double my, int button) {
+					if (button != Keys.MOUSE_LEFT) return false;
+					edit.run();
+					return true;
+				}
+			}).bounds(searchX - 6 - editW, top, editW, HEADER);
+		}
+	}
+
+	/** A 2×2 grid of rounded squares: the Edit HUD (layout) icon. */
+	private static void grid(Gfx g, int x, int y, int color) {
+		for (int i = 0; i < 4; i++) {
+			int cx = x + i % 2 * 5, cy = y + i / 2 * 5;
+			Draw.outline(g, cx, cy, cx + 4, cy + 4, 1, color);
+		}
+	}
+
+	private void plainHeader(int x, int end) {
 		int searchW = Math.min(120, Math.max(34, (end - x) / 3));
 		int searchX = end - 20 - searchW;
 		add(search).bounds(searchX, frame.top, searchW, 16);
@@ -96,10 +159,9 @@ final class ModsScreen extends Page {
 			add(new Button(Lang.t("mods.edit_hud"), () -> ArcticClient.platform().openPage(back instanceof HudEditor ? back : new HudEditor())))
 					.bounds(searchX - 62, frame.top, 56, 16);
 		}
-		if (category == Mod.Category.NEW && !ModCatalog.hasLatest()) category = Mod.Category.ALL;
-		Host navigation = host();
-		int rows = frame.navigation(navigation, category, this::selectCategory, () -> Menus.open("account", this),
-				null, id -> Menus.open(id, this));
+	}
+
+	private void grid(int x, int end, int rows, int offset) {
 		if (end - x >= 220 && ArcticClient.platform().hasFeatures() && category == Mod.Category.CLIENT) {
 			add(new Button(Lang.t("mods.presets"), () -> ArcticClient.platform().openPage(new Presets())))
 					.bounds(x, rows, 56, 16);
@@ -131,10 +193,11 @@ final class ModsScreen extends Page {
 		add(grid.bar());
 		int cols = columns(gridW, ArcticClient.config().modTileSize);
 		int cardW = (gridW - (cols - 1) * GAP) / cols;
-		int cardH = cols >= 4 ? CARD_H : CARD_H_ROOMY;
+		int tile = Math.max(0, Math.min(FROSTED_H.length - 1, ArcticClient.config().modTileSize));
+		int cardH = frosted ? FROSTED_H[tile] : cols >= 4 ? CARD_H : CARD_H_ROOMY;
 		for (int i = 0; i < mods.size(); i++) {
 			Mod mod = mods.get(i);
-			ModCard card = new ModCard(mod, () -> open(mod));
+			ModCard card = new ModCard(mod, () -> open(mod), () -> toggled(mod));
 			card.bounds(x + i % cols * (cardW + GAP), gridTop + i / cols * (cardH + GAP), cardW, cardH);
 			grid.add(add(card));
 		}
@@ -172,9 +235,11 @@ final class ModsScreen extends Page {
 
 	private int recent(int x, int y, int end) {
 		if (end - x < 160 || frame.bottom - y < 70) return y;
-		add(new com.arcticlauncher.client.ui.Label(Lang.t("mods.recent"), com.arcticlauncher.client.ui.Label.Kind.MUTED))
-				.bounds(x, y, 35, 16);
-		int cx = x + 36;
+		String recentLabel = Lang.t("mods.recent");
+		int labelW = frosted ? recentLabel.length() * 6 + 6 : 35;
+		add(new com.arcticlauncher.client.ui.Label(frosted ? recentLabel + ":" : recentLabel, com.arcticlauncher.client.ui.Label.Kind.MUTED))
+				.bounds(x, y, labelW, 16);
+		int cx = x + labelW + 1;
 		List<Mod> all = ModCatalog.all();
 		List<String> ids = new ArrayList<>(RECENT);
 		for (String id : new String[] {"armorhider", "zoom", "freelook", "waypoints"}) {
@@ -185,12 +250,19 @@ final class ModsScreen extends Page {
 			if (shown == RECENT_MAX) break;
 			Mod mod = find(all, id);
 			if (mod == null) continue;
-			int cw = Math.min(90, mod.name.length() * 5 + 22);
+			int cw = Math.min(frosted ? 100 : 90, mod.name.length() * 5 + (frosted ? 28 : 22));
 			if (cx + cw > end) break;
 			add(new Widget() {
 				@Override
 				protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 					boolean active = mod.id.equals(selectedId);
+					if (s == Style.D4) {
+						Ice.tag(g, x, y, x + w, y + h, Draw.mix(Ice.CHIP, 0xF41D2C3F, hover),
+								active ? Draw.alpha(Ice.CYAN, 0.85f) : Draw.mix(Ice.edge(), 0xA0A8D8F8, hover));
+						g.textureTinted(mod.iconKey(), x + 6, y + 3, 10, 10, 0, 0, 32, 32, 32, 32, active ? 0xFF9ADCFF : 0xFFCFE2F3);
+						g.text(Draw.fit(g, mod.name, w - 23), x + 19, y + 4, Ice.TEXT, false);
+						return;
+					}
 					int fill = active ? Draw.mix(s.button, s.buttonHover, 0.82f) : Draw.mix(s.field, s.buttonHover, hover);
 					Skin.outlined(g, x, y, x + w, y + h, 2, fill, active ? s.accent : s.border);
 					g.texture(mod.iconKey(), x + 4, y + 3, 10, 10, 0, 0, 32, 32, 32, 32);
@@ -229,6 +301,13 @@ final class ModsScreen extends Page {
 		RECENT.add(0, mod.id);
 		if (RECENT.size() > RECENT_MAX) RECENT.remove(RECENT_MAX);
 		ModCatalog.markSeen(mod.id);
+	}
+
+	/** A card's switch was used: it goes to the front of Recent. */
+	private void toggled(Mod mod) {
+		remember(mod);
+		selectedId = mod.id;
+		if (frosted) rebuild();
 	}
 
 	private void open(Mod mod) {
@@ -277,8 +356,15 @@ final class ModsScreen extends Page {
 
 	@Override
 	protected void drawBehind(Gfx g, Style s, int mx, int my) {
-		g.text(Lang.t("mods.mods"), frame.content, frame.top + 3, s.text, false);
-		g.fill(frame.content, frame.top + 20, frame.end(), frame.top + 21, s.border);
+		if (frosted) {
+			String title = "§l" + Lang.t("mods.mods").toUpperCase(java.util.Locale.ROOT);
+			g.text(title, frame.content + 2, frame.top + 5, Ice.TEXT, false);
+			Ice.glow(g, frame.content + 2 + g.textWidth(title) + 6, frame.top + 8, Ice.CYAN);
+			g.fill(frame.content, frame.top + HEADER + 6, frame.end(), frame.top + HEADER + 7, Ice.divider());
+		} else {
+			g.text(Lang.t("mods.mods"), frame.content, frame.top + 3, s.text, false);
+			g.fill(frame.content, frame.top + 20, frame.end(), frame.top + 21, s.border);
+		}
 		if (emptyMessage != null) {
 			Draw.centered(g, Draw.fit(g, emptyMessage, frame.end() - frame.content), (frame.content + frame.end()) / 2, gridTop + 20, s.muted, false);
 		}

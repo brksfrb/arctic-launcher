@@ -166,6 +166,8 @@ public final class ClientConfig {
 	public boolean itemPhysics;
 	/** Fancy style: smooth font and smooth rounded shapes. */
 	public boolean fancy;
+	/** Arctic style: ice crystals on the menu window, cards and popups (off: plain dark glass). */
+	public boolean frostedGui = true;
 	/** The smooth font keeps its anti-aliased (in-between shade) edges; off = every pixel fully on or off. */
 	public boolean fontAntialias;
 	/** How big the Mods screen tiles are: 0 small, 1 medium, 2 big (default). */
