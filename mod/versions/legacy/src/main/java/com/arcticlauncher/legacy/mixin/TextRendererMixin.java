@@ -16,7 +16,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(TextRenderer.class)
 abstract class TextRendererMixin {
-	@ModifyVariable(method = "draw(Ljava/lang/String;FFIZ)I", at = @At("HEAD"), argsOnly = true)
+	// The one draw every other text call ends in: 1.7.10 places text at whole pixels.
+	//#if MC >= 1.8
+	private static final String DRAW = "draw(Ljava/lang/String;FFIZ)I";
+	//#else
+	private static final String DRAW = "draw(Ljava/lang/String;IIIZ)I";
+	//#endif
+
+	@ModifyVariable(method = DRAW, at = @At("HEAD"), argsOnly = true)
 	private String arctic$maskDraw(String text) {
 		return Streamer.mask(text);
 	}
@@ -32,13 +39,22 @@ abstract class TextRendererMixin {
 		cir.setReturnValue(Badge.advance(Badge.markedTab(text)) + ((TextRenderer) (Object) this).getStringWidth(Badge.unmark(text)));
 	}
 
-	@Inject(method = "draw(Ljava/lang/String;FFIZ)I", at = @At("HEAD"), cancellable = true)
+	//#if MC >= 1.8
+	@Inject(method = DRAW, at = @At("HEAD"), cancellable = true)
 	private void arctic$badge(String text, float x, float y, int color, boolean shadow, CallbackInfoReturnable<Integer> cir) {
+	//#else
+	@Inject(method = DRAW, at = @At("HEAD"), cancellable = true)
+	private void arctic$badge(String text, int x, int y, int color, boolean shadow, CallbackInfoReturnable<Integer> cir) {
+	//#endif
 		if (!Badge.marked(text)) return;
 		boolean tab = Badge.markedTab(text);
 		TextRenderer renderer = (TextRenderer) (Object) this;
 		com.arcticlauncher.legacy.LegacyHooks.drawBadge(x, y, color, shadow, Badge.markedStyle(text),
 				Badge.roleIndex(Badge.markedRole(text)), tab, renderer.isUnicode());
+		//#if MC >= 1.8
 		cir.setReturnValue(renderer.draw(Badge.unmark(text), x + Badge.advance(tab), y, color, shadow));
+		//#else
+		cir.setReturnValue(renderer.draw(Badge.unmark(text), Math.round(x + Badge.advance(tab)), y, color, shadow));
+		//#endif
 	}
 }

@@ -22,7 +22,11 @@ final class PersistentChatTest {
 		Component restored = ChatHistoryText.decode(archive);
 		if (!message.getString().equals(restored.getString())) throw new AssertionError("Text changed");
 		final Style expected = custom.withInsertion(null);
+		//#if MC >= 26.4
+		restored.visitWithoutResult((style, text) -> {
+		//#else
 		restored.visit((style, text) -> {
+		//#endif
 			if ("\ue000".equals(text) && !expected.equals(style)) throw new AssertionError("Custom font/style lost: " + style);
 			if ("plain".equals(text) && !Style.EMPTY.getFont().equals(style.getFont())) throw new AssertionError("Font leaked to sibling");
 			if (style.getInsertion() != null || style.getClickEvent() != null || style.getHoverEvent() != null) throw new AssertionError("Unsafe style restored");

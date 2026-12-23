@@ -22,13 +22,13 @@ final class LegacyGfx implements Gfx, MenuFont.DrawGlyph {
 	private static final Gradient GRADIENT = new Gradient();
 
 	private final MinecraftClient mc = MinecraftClient.getInstance();
-	private Window window = new Window(mc);
+	private Window window = LegacyCompat.window(mc);
 	private boolean useMenuText;
 	private float opacity = 1f;
 	private static final Identifier[] MENU_ATLASES = new Identifier[4];
 
 	void init() {
-		window = new Window(mc);
+		window = LegacyCompat.window(mc);
 	}
 
 	@Override
@@ -49,6 +49,12 @@ final class LegacyGfx implements Gfx, MenuFont.DrawGlyph {
 		return opacity == 1f ? color : Draw.alpha(color, opacity);
 	}
 	private boolean filling;
+
+	/** Up to 1.12.2 the game draws its crosshair at width / 2 - 7. */
+	@Override
+	public boolean vanillaCrosshairAtHalf() {
+		return true;
+	}
 
 	@Override
 	public int width() {
@@ -186,7 +192,11 @@ final class LegacyGfx implements Gfx, MenuFont.DrawGlyph {
 		}
 		MenuFont menu = useMenuText ? MenuFont.at(pixelScale()) : null;
 		if (menu != null && menu.width(text) >= 0 && drawMenuText(menu, text, x, y, color, shadow)) return;
+		//#if MC >= 1.8
 		mc.textRenderer.draw(text, (float) x, (float) y, color, shadow);
+		//#else
+		mc.textRenderer.draw(text, x, y, color, shadow);
+		//#endif
 		GlStateManager.color(1f, 1f, 1f, 1f);
 	}
 
@@ -261,8 +271,15 @@ final class LegacyGfx implements Gfx, MenuFont.DrawGlyph {
 		GlStateManager.enableRescaleNormal();
 		//#if MC >= 1.9
 		mc.getItemRenderer().method_12461((ItemStack) stack, x, y);
-		//#else
+		//#elif MC >= 1.8
 		mc.getItemRenderer().renderInGuiWithOverrides((ItemStack) stack, x, y);
+		//#else
+		// 1.7.10's item renderer is the dropped-item one; method_6920 draws an item and its glint in a GUI.
+		GlStateManager.enableDepthTest();
+		((net.minecraft.client.render.item.ItemRenderer) net.minecraft.client.render.entity.EntityRenderDispatcher.INSTANCE
+				.getRenderer(net.minecraft.entity.ItemEntity.class))
+				.method_6920(mc.textRenderer, mc.getTextureManager(), (ItemStack) stack, x, y);
+		GlStateManager.disableDepthTest();
 		//#endif
 		DiffuseLighting.disable();
 		GlStateManager.disableRescaleNormal();

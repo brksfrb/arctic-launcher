@@ -130,14 +130,14 @@
   "looks.start_from_arctic_launcher_for_your_saved_skins": "Kayıtlı görünümlerini görmek için oyunu Arctic Launcher'dan başlat.",
   "looks.arms_by_the_file": "Otomatik",
   "looks.add_and_wear": "Ekle ve giy",
-  "looks.a_png_skin_file_64_64_or_64_32": "Ad ver, sonra aşağıdan bir .png görünüm dosyası (64×64 veya 64×32) seç ya da yolunu yapıştır.",
+  "looks.a_png_skin_file_64_64_or_64_32": "Ad ver, sonra aşağıdan bir .png görünüm dosyası (64×64–512×512 veya 64×32) seç ya da yolunu yapıştır.",
   "looks.no_skin_files_found_type_the_path": "İndirilenler, Masaüstü veya Resimler'de görünüm dosyası bulunamadı. Dosyanın yolunu yukarıya yapıştır.",
   "looks.name_at_least_3_letters": "En az 3 harfli bir ad ver",
   "looks.name_needs_letters": "Adda harf olmalı",
   "looks.name_is_a_file_code": "Bu bir dosya koduna benziyor: görünüme ne olduğunu anlatan bir ad ver",
   "looks.name_is_not_a_name": "Bu bir ada benzemiyor: görünüme ne olduğunu anlatan bir ad ver",
   "looks.no_such_file": "Önce bir görünüm dosyası seç",
-  "looks.not_a_skin_file": "Bu dosya bir görünüm değil (.png, 64×64 veya 64×32, en fazla 256 KB)",
+  "looks.not_a_skin_file": "Bu dosya bir görünüm değil (.png, 64×64–512×512 veya 64×32, en fazla 1 MB)",
   "looks.too_many_changes_wait_a_minute": "Aynı anda çok fazla değişiklik. Bir dakika bekleyip yeniden dene.",
   "looks.gallery": "Galeri",
   "looks.gallery_popular": "Popüler",
@@ -163,5 +163,6 @@
   "looks.packs.no_versions": "Bu paket için sürüm listelenmemiş.",
   "looks.k_downloads": "%dB indirme",
   "looks.n_downloads": "%d indirme",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.group_keybind": "Grup tuşu: "
 }

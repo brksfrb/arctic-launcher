@@ -130,14 +130,14 @@
   "looks.start_from_arctic_launcher_for_your_saved_skins": "Запустіть гру з Arctic Launcher, щоб побачити збережені скіни.",
   "looks.arms_by_the_file": "Авто",
   "looks.add_and_wear": "Додати й одягнути",
-  "looks.a_png_skin_file_64_64_or_64_32": "Дайте назву, потім виберіть нижче файл скіна .png (64×64 або 64×32) або вставте шлях до нього.",
+  "looks.a_png_skin_file_64_64_or_64_32": "Дайте назву, потім виберіть нижче файл скіна .png (64×64–512×512 або 64×32) або вставте шлях до нього.",
   "looks.no_skin_files_found_type_the_path": "Файли скінів не знайдено в «Завантаженнях», на робочому столі та в «Зображеннях». Вставте шлях до файлу вище.",
   "looks.name_at_least_3_letters": "Дайте назву щонайменше з 3 літер",
   "looks.name_needs_letters": "У назві мають бути літери",
   "looks.name_is_a_file_code": "Схоже на код файлу: назвіть скін за тим, що на ньому",
   "looks.name_is_not_a_name": "Не схоже на назву: назвіть скін за тим, що на ньому",
   "looks.no_such_file": "Спершу виберіть файл скіна",
-  "looks.not_a_skin_file": "Цей файл не скін (.png, 64×64 або 64×32, до 256 КБ)",
+  "looks.not_a_skin_file": "Цей файл не скін (.png, 64×64–512×512 або 64×32, до 1 МБ)",
   "looks.too_many_changes_wait_a_minute": "Забагато змін одночасно. Зачекайте хвилину та спробуйте ще раз.",
   "looks.gallery": "Галерея",
   "looks.gallery_popular": "Популярні",
@@ -163,5 +163,6 @@
   "looks.packs.no_versions": "Для цього пакета версії не вказано.",
   "looks.k_downloads": "%dk завантажень",
   "looks.n_downloads": "%d завантажень",
-  "looks.packs.iris": "Iris"
+  "looks.packs.iris": "Iris",
+  "looks.group_keybind": "Клавіша групи: "
 }

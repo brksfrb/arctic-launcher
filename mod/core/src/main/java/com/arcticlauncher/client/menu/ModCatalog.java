@@ -62,7 +62,7 @@ final class ModCatalog {
 
 	static {
 		group(Category.COMBAT, "combatfx", "tnttimer", "hitboxes", "rangeindicator", "durability", "hitcolor");
-		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll");
+		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll", "fuelinfo");
 		group(Category.MOVEMENT, "zoom", "freelook", "boatrotation", "snaplook", "sprint", "sneak", "portalscreens", "controller");
 		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "panorama", "replays", "death", "leave", "reconnect");
 		group(Category.PLAYERS, "pingtags", "badgetags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
@@ -464,6 +464,21 @@ final class ModCatalog {
 							on -> c.copyScreenshots = on);
 					f.note(Lang.t("mods.when_its_off_the_pop_up_has_a_copy_button"));
 					f.note(Lang.t("mods.inventory_to_free_the_mouse_then_click_it"));
+					if (com.arcticlauncher.client.feature.HiresScreenshot.supported()) {
+						f.section(Lang.t("mods.high_res_screenshots"));
+						f.key(Lang.t("mods.high_res_screenshot_key"), Lang.t("mods.saves_a_big_picture_at_the_size_below"),
+								Form.key(() -> c.hiresScreenshotKey, k -> c.hiresScreenshotKey = k));
+						com.arcticlauncher.client.feature.HiresScreenshot.Resolution[] sizes = com.arcticlauncher.client.feature.HiresScreenshot.Resolution.values();
+						String[] labels = new String[sizes.length];
+						for (int i = 0; i < sizes.length; i++) {
+							labels[i] = sizes[i].label();
+						}
+						f.choice(Lang.t("mods.resolution"), labels, () -> com.arcticlauncher.client.feature.HiresScreenshot.Resolution.parse(c.hiresScreenshotResolution).ordinal(),
+								i -> c.hiresScreenshotResolution = sizes[Math.max(0, Math.min(sizes.length - 1, i))].id());
+						f.toggle(Lang.t("mods.hide_hud_in_high_res_screenshots"), Lang.t("mods.leaves_the_hotbar_chat_and_other_hud_out_of_the_picture"),
+								() -> c.hiresScreenshotHideHud, on -> c.hiresScreenshotHideHud = on);
+						f.note(Lang.t("mods.with_a_shader_pack_the_longest_edge_is_capped_at_4k"));
+					}
 				}));
 		// The panorama key lives in the game's Controls (under Arctic); this card shows it, rebinds it and opens the folder.
 		if (p.panoramaKeyBinding() != null) {
@@ -924,6 +939,12 @@ final class ModCatalog {
 					f.cycle(Lang.t("mods.enchant_apply_to"), Lang.all("mods.enchant_books", "mods.enchant_all_items"),
 							() -> c.enchantDescriptionsAllItems ? 1 : 0, i -> c.enchantDescriptionsAllItems = i == 1);
 				}));
+		out.add(new Mod("fuelinfo", Lang.t("mods.fuel_info"), Lang.t("mods.fuel_info_description"), "items", Category.GAMEPLAY,
+				"furnace smoker blast brewing stand fuel coal blaze powder smelt burn time tooltip")
+				.toggle(() -> c.fuelInfo, on -> c.fuelInfo = on)
+				.inlineSettings()
+				.settings((host, f) -> f.toggle(Lang.t("mods.fuel_info_tooltip"), Lang.t("mods.fuel_info_tooltip_hint"),
+						() -> c.fuelInfoTooltip, on -> c.fuelInfoTooltip = on)));
 		Mod armorHider = new Mod("armorhider", Lang.t("mods.armor_hider"), Lang.t("mods.armor_hider_help"),
 				"armor", Category.VISUAL, "armor hide helmet chestplate leggings boots")
 				.toggle(() -> c.armorHider, on -> c.armorHider = on)
@@ -987,6 +1008,21 @@ final class ModCatalog {
 						f.slider(Lang.t("mods.distance"), () -> c.fogScale, v -> c.fogScale = v, 1.0, 10.0, 0.5, "%.1fx");
 					}));
 		}
+		if (p.smoothSkiesWorks()) {
+			out.add(new Mod("smoothskies", Lang.t("mods.smooth_skies"), Lang.t("mods.fixes_sky_holes_the_black_void_and_the_hard"), "fog", Category.VISUAL,
+					"sky void fog horizon clipping skybox darkness clear smooth")
+					.toggle(() -> c.smoothSkies, on -> c.smoothSkies = on)
+					.settings((host, f) -> {
+						f.section(Lang.t("mods.smooth_skies"));
+						f.toggle(Lang.t("mods.fix_skybox_clipping"), Lang.t("mods.keeps_the_sky_from_tearing_open_at_low_render"), () -> c.skyFixClipping, on -> c.skyFixClipping = on);
+						if (p.smoothSkiesDarkDiscWorks()) {
+							f.toggle(Lang.t("mods.lower_sky_void_darkness"), Lang.t("mods.the_dark_void_starts_at_the_bottom_of_the"), () -> c.skyLowerVoid, on -> c.skyLowerVoid = on);
+						}
+						f.toggle(Lang.t("mods.smooth_sky_fog"), Lang.t("mods.softens_the_hard_fog_edge_at_the_horizon_on"), () -> c.skySmoothFog, on -> c.skySmoothFog = on);
+						f.toggle(Lang.t("mods.clear_skies"), Lang.t("mods.no_fog_blending_at_the_horizon_one_clean_sky"), () -> c.skyClear, on -> c.skyClear = on);
+						f.toggle(Lang.t("mods.remove_sky_in_the_void"), Lang.t("mods.hides_the_sky_when_you_are_below_the_bottom"), () -> c.skyRemoveInVoid, on -> c.skyRemoveInVoid = on);
+					}));
+		}
 		out.add(new Mod("mobsize", Lang.t("mods.mob_size"), Lang.t("mods.draw_every_creature_but_the_players_bigger"), "mobsize", Category.VISUAL,
 				"mob size scale big small tiny giant creatures animals")
 				.toggle(() -> c.mobSize, on -> c.mobSize = on)
@@ -997,6 +1033,9 @@ final class ModCatalog {
 		out.add(new Mod("titles", Lang.t("mods.hide_titles"), Lang.t("mods.the_big_title_and_subtitle_in_the_middle_of"), "titles", Category.VISUAL,
 				"title subtitle screen text announcement hide")
 				.toggle(() -> c.hideTitles, on -> c.hideTitles = on));
+		out.add(new Mod("titlefixer", Lang.t("mods.title_fixer"), Lang.t("mods.title_fixer_help"), "titles", Category.VISUAL,
+				"title subtitle screen text fit long overflow shrink scale")
+				.toggle(() -> c.titleFixer, on -> c.titleFixer = on));
 		out.add(new Mod("soundchanger", Lang.t("mods.sound_changer"), Lang.t("mods.make_single_sounds_quieter_or_silent"), "sounds", Category.GAMEPLAY,
 				"sound volume mute footstep hurt quiet noise audio")
 				.toggle(() -> c.soundChanger, on -> c.soundChanger = on)
@@ -1079,6 +1118,30 @@ final class ModCatalog {
 					chatField(f, Lang.t("mods.muted_players"), Lang.t("mods.steve_alex"), () -> c.chatMuted, v -> c.chatMuted = v);
 					chatField(f, Lang.t("mods.hidden_words"), "spam, lag", () -> c.chatHiddenWords, v -> c.chatHiddenWords = v);
 				}));
+		out.add(new Mod("chattranslate", Lang.t("mods.chat_translator"), Lang.t("mods.chat_translate_card_hint"), "translate", Category.CHAT,
+				"translate translation language google foreign") // i18n-ignore
+				.toggle(() -> c.chatTranslate, on -> { c.chatTranslate = on; com.arcticlauncher.client.feature.ChatTranslate.changed(); })
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.chat_translator"));
+					f.note(Lang.t("mods.chat_translate_toggle_hint"));
+					f.dropdown(Lang.t("mods.chat_translate_target"), com.arcticlauncher.client.feature.ChatTranslate.targetNames(),
+							() -> com.arcticlauncher.client.feature.ChatTranslate.targetIndex(c.chatTranslateTarget),
+							i -> {
+								c.chatTranslateTarget = com.arcticlauncher.client.feature.ChatTranslate.TARGETS[i];
+								com.arcticlauncher.client.feature.ChatTranslate.changed();
+							});
+					f.choice(Lang.t("mods.chat_translate_original"), new String[] {Lang.t("mods.chat_translate_mode_replace"),
+							Lang.t("mods.chat_translate_mode_below")}, () -> c.chatTranslateMode, i -> {
+								c.chatTranslateMode = i;
+								com.arcticlauncher.client.feature.ChatTranslate.changed();
+							});
+					f.toggle(Lang.t("mods.chat_translate_server_messages"), Lang.t("mods.chat_translate_server_messages_hint"),
+							() -> c.chatTranslateServerMessages, on -> {
+								c.chatTranslateServerMessages = on;
+								com.arcticlauncher.client.feature.ChatTranslate.changed();
+							});
+					f.note(Lang.t("mods.chat_translate_note"));
+				}));
 		out.add(new Mod("chathistory", Lang.t("mods.chat_history"), Lang.t("mods.search_every_line_filters_a_second_chat_and"), "search",
 				Category.CHAT, "search find filter log scrollback unlimited keyword second chat")
 				.page(ChatTab::new));
@@ -1086,6 +1149,9 @@ final class ModCatalog {
 				"unicode emoji symbols heart star shortcode")
 				.toggle(() -> c.chatEmoji, on -> c.chatEmoji = on)
 				.page(EmojiTab::new));
+		out.add(new Mod("nbtautocomplete", Lang.t("mods.nbt_autocomplete"), Lang.t("mods.nbt_autocomplete_description"), "palette", Category.CHAT,
+				"nbt snbt tag data command summon give setblock tab complete suggestions entity item block")
+				.toggle(() -> c.nbtAutocomplete, on -> c.nbtAutocomplete = on));
 		out.add(new Mod("messages", Lang.t("mods.quick_messages"), Lang.t("mods.keys_that_send_a_line_or_a_command"), "messages", Category.CHAT,
 				"macro bind auto text autotext hotkey keybind key chat message command send spam gg quick messages") // i18n-ignore
 				.settings(ChatForms::quickMessages));

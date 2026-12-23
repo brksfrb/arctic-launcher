@@ -40,7 +40,64 @@
 
 Arctic is the launcher and the Arctic Client together. Parallel downloads, and low CPU use while you play, are one part of it.
 
-Press Right Shift in game for the client menu. The client is on by default for Vanilla, and for Fabric and Quilt instances, from 1.8.9 through the current release (the builds are 1.8.9, 1.9.4, 1.10.2, 1.11.2, 1.12.2, 1.13.2, 1.14.4 and 1.15.2 onward). Forge has it on 1.8.9. Turn it off per instance, or pick pure vanilla during setup.
+Press Right Shift in game for the client menu. The client is on by default for Vanilla, and for Fabric and Quilt instances, from 1.7.10 through the current release (the builds are 1.7.10, 1.8.9, 1.9.4, 1.10.2, 1.11.2, 1.12.2, 1.13.2, 1.14.4 and 1.15.2 onward; 1.7.10 has the same mods except the ones built on 1.8+ engine parts: 1.7 Animations, which 1.7.10 does natively, and Elytra). Forge has it on 1.8.9. Turn it off per instance, or pick pure vanilla during setup.
+
+## Install
+
+### Windows
+
+1. Download **`arctic-launcher-windows-x64.exe`** from the
+   [latest release](https://github.com/brksfrb/arctic-launcher/releases/latest).
+2. Run it. There is no installer; put it wherever you like.
+
+To check which source commit built your download, see [Verify a download](VERIFY.md).
+
+### macOS
+
+1. Download **`arctic-launcher-macos.zip`** from the
+   [latest release](https://github.com/brksfrb/arctic-launcher/releases/latest) and unzip it.
+2. Move **Arctic Launcher** to Applications and open it. It runs on Apple Silicon and Intel
+   Macs.
+
+### Linux
+
+For software-manager installation and updates, use the
+[official Arctic Flatpak](https://brksfrb.github.io/arctic-launcher/). Download the
+install file and open it with your software manager. Enable automatic updates there
+if you want updates installed automatically. This supports x86_64 Linux.
+
+For the standalone download:
+
+1. Download **`arctic-launcher-linux-x64`** from the
+   [latest release](https://github.com/brksfrb/arctic-launcher/releases/latest).
+2. Make it executable and run it:
+
+   ```sh
+   chmod +x arctic-launcher-linux-x64
+   ./arctic-launcher-linux-x64
+   ```
+
+Works on X11 and Wayland desktops with OpenGL.
+
+### Command line tool (optional)
+
+Grab `arctic-windows-x64.exe`, `arctic-macos` or `arctic-linux-x64` from the same release and put it on
+your `PATH` as `arctic`. See the [command line guide](docs/cli.md).
+
+## Getting started
+
+The first time you open Arctic, a short setup picks your theme, account, memory and
+first instance. After that:
+
+1. On **Play**, pick a version or an instance. The picker shows which versions are
+   already installed.
+2. Press **Play**.
+
+For mods, open **Instances**, create a Fabric instance and use **Browse mods**. To play
+with friends, open **Play together**. Memory, window size, theme and more are under
+**Settings**. To keep a separate setup,
+for example for testing or family members, create a **profile** from the switcher under
+the logo.
 
 ### Launcher
 
@@ -124,63 +181,6 @@ Skins from your library, or a copy of a player's skin by name. Capes from the sh
 
 The skin gallery is skins other players shared. Search by name or creator, wear one, or share one from your library.
 
-## Install
-
-### Windows
-
-1. Download **`arctic-launcher-windows-x64.exe`** from the
-   [latest release](https://github.com/brksfrb/arctic-launcher/releases/latest).
-2. Run it. There is no installer; put it wherever you like.
-
-To check which source commit built your download, see [Verify a download](VERIFY.md).
-
-### macOS
-
-1. Download **`arctic-launcher-macos.zip`** from the
-   [latest release](https://github.com/brksfrb/arctic-launcher/releases/latest) and unzip it.
-2. Move **Arctic Launcher** to Applications and open it. It runs on Apple Silicon and Intel
-   Macs.
-
-### Linux
-
-For software-manager installation and updates, use the
-[official Arctic Flatpak](https://brksfrb.github.io/arctic-launcher/). Download the
-install file and open it with your software manager. Enable automatic updates there
-if you want updates installed automatically. This supports x86_64 Linux.
-
-For the standalone download:
-
-1. Download **`arctic-launcher-linux-x64`** from the
-   [latest release](https://github.com/brksfrb/arctic-launcher/releases/latest).
-2. Make it executable and run it:
-
-   ```sh
-   chmod +x arctic-launcher-linux-x64
-   ./arctic-launcher-linux-x64
-   ```
-
-Works on X11 and Wayland desktops with OpenGL.
-
-### Command line tool (optional)
-
-Grab `arctic-windows-x64.exe`, `arctic-macos` or `arctic-linux-x64` from the same release and put it on
-your `PATH` as `arctic`. See the [command line guide](docs/cli.md).
-
-## Getting started
-
-The first time you open Arctic, a short setup picks your theme, account, memory and
-first instance. After that:
-
-1. On **Play**, pick a version or an instance. The picker shows which versions are
-   already installed.
-2. Press **Play**.
-
-For mods, open **Instances**, create a Fabric instance and use **Browse mods**. To play
-with friends, open **Play together**. Memory, window size, theme and more are under
-**Settings**. To keep a separate setup,
-for example for testing or family members, create a **profile** from the switcher under
-the logo.
-
 ## Command line
 
 ```sh
@@ -262,10 +262,7 @@ keeps your world up when you're not.
 
 ## License
 
-[GPL-3.0-or-later](LICENSE). "Minecraft" is a trademark of Mojang Synergies AB.
-
-## License and branding
-
 - The code is licensed under [GPL-3.0-or-later](LICENSE).
 - The names "Arctic", "Arctic Launcher", "Arctic Client" and "Polarium" and the Arctic logos are not. See [TRADEMARK.md](TRADEMARK.md) for what forks may and may not do.
 - Contributions are accepted under the [Contributor License Agreement](CLA.md). You sign it through CLA Assistant on your pull request.
+- "Minecraft" is a trademark of Mojang Synergies AB.

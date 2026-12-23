@@ -11,18 +11,35 @@ feed using this repository's GitHub Pages site.
 
 1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and commit.
 2. Tag and push: `git tag v0.2.0 && git push origin v0.2.0`.
-3. `.github/workflows/release.yml` builds on Windows, Linux and macOS and publishes the
-   release: `arctic-launcher-windows-x64.exe`, `arctic-launcher-linux-x64`,
-   `arctic-launcher-macos.zip` (the app), `arctic-launcher-macos` (the program an update
-   replaces), the command line tools `arctic-windows-x64.exe`, `arctic-linux-x64` and
-   `arctic-macos`, and `SHA256SUMS.txt`. GitHub stores a `sha256:` digest for every asset,
-   and the updater refuses assets without one.
+3. `.github/workflows/release.yml` builds on Windows, Linux and macOS. Windows and Linux are
+   published as soon as they are built (`publish` does not wait for macOS), with
+   `arctic-launcher-windows-x64.exe`, `arctic-launcher-linux-x64`, the command line tools
+   `arctic-windows-x64.exe` and `arctic-linux-x64`, and `SHA256SUMS.txt`. The Mac app
+   (`arctic-launcher-macos.zip` and `arctic-launcher-macos`, the program an update replaces,
+   plus `arctic-macos`) is added by the `mac-assets` job when macOS finishes, and its checksums
+   join `SHA256SUMS.txt` and the notes. Until then Mac launchers see no update. You don't need
+   to wait for the macOS job: `publish` already publishes the signed Windows and Linux files.
+   GitHub stores a `sha256:` digest for every asset, and the updater refuses assets
+   without one.
+
+   Only `mac-assets` rewrites `SHA256SUMS.txt` after `publish`, and it replaces Mac entries
+   only, so the signed Windows entries stay as `publish` wrote them.
 
 Running the workflow by hand (Actions → Release → Run workflow) builds everything without
 publishing; the downloads are attached to the run (test builds, like a Mac app for a tester).
 
 Tags containing a `-` (e.g. `v0.3.0-beta.1`) are published as **pre-releases**, which only the
 **Beta** update channel sees.
+
+## Windows signing
+
+- **All tags** (stable and pre-release): the `sign-windows` job signs both Windows `.exe` files
+  with Azure Artifact Signing (publisher Flash Hosting LLC, OIDC through the `release`
+  environment, no stored secret) and checks them with `signtool verify /pa /tw`. `publish`
+  (on `ubuntu-latest`, which has the `gh` CLI) then makes a **published** release, marked
+  pre-release only for tags with a `-`, whose `SHA256SUMS.txt` lists the signed files
+  (`SHA256SUMS-unsigned.txt` keeps the CI build's hashes). If signing fails, nothing is published.
+  No manual signing step or draft is needed any more.
 
 ## Optional vs required updates
 
@@ -71,4 +88,5 @@ updating" turns it off; the popup has "Don't show this again"). Write the notes 
 | `ARCTIC_MSA_CLIENT_ID` | Arctic's own Azure client ID, baked into release builds (sign-in works once Mojang approves it) |
 | `FLATPAK_GPG_PRIVATE_KEY` | Signs Flatpak app commits and the update repository; the public key is committed under `packaging/flatpak` |
 
-TODO: Authenticode code signing (keep the certificate in CI secrets; never commit `.pfx`).
+Windows signing uses no secret: Azure login is OIDC (client, tenant and subscription IDs are
+configuration in `release.yml`). Never commit `.pfx` files.

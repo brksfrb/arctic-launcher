@@ -62,6 +62,7 @@
   "accounts.password_again": "Mot de passe (encore)",
   "accounts.password_at_least_8": "Mot de passe (au moins 8 caractères)",
   "accounts.password_changed": "Mot de passe changé",
+  "accounts.password_too_short": "Le mot de passe doit contenir au moins 8 caractères.",
   "accounts.passwords_differ": "Les deux mots de passe ne sont pas identiques.",
   "accounts.play_as_a_guest": "Jouer en invité",
   "accounts.playing_as": "Tu joues en tant que {username}",

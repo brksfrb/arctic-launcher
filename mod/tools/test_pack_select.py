@@ -20,7 +20,7 @@ class SelectTargets(unittest.TestCase):
 
     def test_legacy_project_adds_its_targets(self):
         got = select_targets.select(TARGETS, ["mod/versions/legacy/src/X.java"]).split()
-        self.assertEqual(set(got), {"26.2", "1.12.2", "1.11.2", "1.10.2", "1.9.4", "1.8.9"})
+        self.assertEqual(set(got), {"26.2", "1.12.2", "1.11.2", "1.10.2", "1.9.4", "1.8.9", "1.7.10"})
 
     def test_build_changes_select_all(self):
         self.assertEqual(select_targets.select(TARGETS, ["mod/build.py"]), "all")

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use super::LaunchPlan;
+use super::ansi_paths;
 use super::exit_diagnostics::{ChildOutput, ExitDiagnostics};
 use super::logparse::{LogLine, LogParser};
 use super::session::GameSession;
@@ -114,21 +115,28 @@ pub(super) fn spawn_with_session(
     log::info!("launching: {}", plan.redacted_command());
     let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
     let runtime_lock = lock_launch_runtime(plan)?;
+    // Before the log is rotated and before the argfile (it holds the access token) exists: a refusal must
+    // leave neither an empty log nor a token file behind.
+    let (mut exe, versions) = game_exe(plan)?;
+    // What Java is started as: the path itself, its short name or a junction (or a refusal, before anything is written).
+    let (mut run, mut exe_rewrites) = ansi_exe(&exe)?;
+    // The folder Java starts in: through a junction when its path is non-ANSI (relative paths follow it).
+    let (run_cwd, cwd_rewrites) = ansi_cwd(&cwd);
+    exe_rewrites.merge(&cwd_rewrites);
     if let Some(parent) = plan.log_file.parent() {
         std::fs::create_dir_all(parent).at(parent)?;
     }
     rotate_game_log(&plan.log_file);
     let log = Arc::new(Mutex::new(File::create(&plan.log_file).at(&plan.log_file)?));
     let launch_id = super::instance_probe::new_launch_id();
-    // Before the argfile (it holds the access token) exists: a refusal must leave none behind.
-    let (mut exe, versions) = game_exe(plan)?;
-    let (args, argfile) = command_args(plan, &launch_id)?;
+    let (args, argfile, mut ansi) = command_line(plan, &run_cwd, &launch_id, &ansi_paths::Native)?;
+    ansi.merge(&exe_rewrites);
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
-    let start = |exe: &Path| {
-        let mut cmd = Command::new(exe);
+    let start = |run: &Path| {
+        let mut cmd = Command::new(run);
         cmd.args(&args)
             .envs(crate::gpu_preference::env(plan.high_performance_gpu))
-            .current_dir(&cwd)
+            .current_dir(&run_cwd)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -136,9 +144,18 @@ pub(super) fn spawn_with_session(
         cmd.spawn()
     };
     writeln!(log.lock().unwrap(), "{versions}").ok();
+    if !ansi.is_empty() {
+        log::info!("{}", ansi.log_line());
+        writeln!(log.lock().unwrap(), "{}", ansi.log_line()).ok();
+    }
+    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis.
+    if let Some(probe) = super::display_probe::line_for(&plan.args) {
+        log::info!("{probe}");
+        writeln!(log.lock().unwrap(), "{probe}").ok();
+    }
     let started = std::time::Instant::now();
     let launched_at = std::time::SystemTime::now();
-    let mut child = match start(&exe) {
+    let mut child = match start(&run) {
         Ok(child) => child,
         // The branded copy would not start: run the runtime's own Java.
         Err(e) if exe != plan.java => {
@@ -149,7 +166,9 @@ pub(super) fn spawn_with_session(
             );
             exe = plan.java.clone();
             crate::gpu_preference::apply(&exe, plan.high_performance_gpu);
-            match start(&plan.java) {
+            // The runtime's own Java gets the same treatment (it is a different path from the branded copy's).
+            run = ansi_exe_or_same(&exe);
+            match start(&run) {
                 Ok(child) => child,
                 Err(e) => {
                     if let Some(file) = &argfile {
@@ -168,7 +187,7 @@ pub(super) fn spawn_with_session(
         }
     };
     drop(runtime_lock);
-    let cwd_diagnostics = game_cwd_diagnostics(&cwd, &canonical_cwd, &exe);
+    let cwd_diagnostics = game_cwd_diagnostics(&cwd, &canonical_cwd, &exe, &run, &run_cwd);
     log::info!(
         "[startup] Java process started in {} ms (pid {})",
         spawn_started.elapsed().as_millis(),
@@ -284,10 +303,14 @@ pub(super) fn spawn_with_session(
         }
         drain_readers([out_reader, err_reader].into_iter().flatten().collect());
         killed |= kill.load(Ordering::Relaxed);
-        if let Some(c) = code {
-            let hook = std::fs::read_to_string(&log_path)
+        let hook = if code.is_some() {
+            std::fs::read_to_string(&log_path)
                 .map(|log| crate::crash::ShutdownHook::from_log(&log))
-                .unwrap_or(crate::crash::ShutdownHook::NotInstalled);
+                .unwrap_or(crate::crash::ShutdownHook::NotInstalled)
+        } else {
+            crate::crash::ShutdownHook::NotInstalled
+        };
+        if let Some(c) = code {
             let summary = ended_line(
                 runtime.as_millis(),
                 c,
@@ -304,7 +327,7 @@ pub(super) fn spawn_with_session(
             }]));
         }
         #[cfg(windows)]
-        if !killed && code.is_some_and(crate::native_crash::is_native) {
+        if let Some(code) = code.filter(|&c| c != 0 && !killed) {
             let fresh = |dir: &std::path::Path, prefix: &str| {
                 std::fs::read_dir(dir)
                     .ok()
@@ -318,8 +341,9 @@ pub(super) fn spawn_with_session(
                                 .is_ok_and(|t| t >= launched_at)
                     })
             };
-            if !fresh(&game_dir, "hs_err_pid") && !fresh(&game_dir.join("crash-reports"), "crash-")
-            {
+            let crash_files =
+                fresh(&game_dir, "hs_err_pid") || fresh(&game_dir.join("crash-reports"), "crash-");
+            if crate::native_crash::should_collect(code, hook, killed, crash_files) {
                 // Finish on the watcher before Exited triggers the UI's diagnosis.
                 let evidence = crate::native_crash::collect(
                     child.id(),
@@ -435,7 +459,9 @@ fn drain_readers(readers: Vec<std::thread::JoinHandle<()>>) {
 
 /// Bounded and invisible: same executable, no game or account arguments.
 fn runtime_probe(exe: &Path) -> io::Result<Option<(ExitStatus, String)>> {
-    runtime_probe_command(Command::new(exe))
+    // The same path the game was started with: a probe through the plain path fails (exit code 2) on a PC
+    // where only the short name or junction works, and says nothing about the game.
+    runtime_probe_command(Command::new(ansi_exe_or_same(exe)))
 }
 
 pub(super) fn runtime_probe_command(mut cmd: Command) -> io::Result<Option<(ExitStatus, String)>> {
@@ -550,12 +576,16 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
     log::info!("launching (detached): {}", plan.redacted_command());
     let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
     let runtime_lock = lock_launch_runtime(plan)?;
+    // A refusal for the Java path comes before the log is rotated and created.
+    let (exe, versions) = game_exe(plan)?;
+    let mut exe_rewrites = ansi_exe(&exe)?.1;
+    let (run_cwd, cwd_rewrites) = ansi_cwd(&cwd);
+    exe_rewrites.merge(&cwd_rewrites);
     if let Some(parent) = plan.log_file.parent() {
         std::fs::create_dir_all(parent).at(parent)?;
     }
     rotate_game_log(&plan.log_file);
     let mut log = File::create(&plan.log_file).at(&plan.log_file)?;
-    let (exe, versions) = game_exe(plan)?;
     if plan.managed_runtime.is_some() {
         let id = uuid::Uuid::new_v4();
         let at = std::time::UNIX_EPOCH
@@ -565,16 +595,31 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
         writeln!(log, "{}{id} {at}", runtime_repair::DETACHED).at(&plan.log_file)?;
     }
     writeln!(log, "{versions}").at(&plan.log_file)?;
+    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis.
+    if let Some(probe) = super::display_probe::line_for(&plan.args) {
+        log::info!("{probe}");
+        writeln!(log, "{probe}").at(&plan.log_file)?;
+    }
     let log_err = log.try_clone().at(&plan.log_file)?;
     let launch_id = super::instance_probe::new_launch_id();
-    let (args, argfile) = command_args(plan, &launch_id)?;
+    let (args, argfile, mut ansi) = command_line(plan, &run_cwd, &launch_id, &ansi_paths::Native)?;
+    ansi.merge(&exe_rewrites);
+    if !ansi.is_empty() {
+        writeln!(log, "{}", ansi.log_line()).at(&plan.log_file)?;
+    }
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |exe: &Path| {
-        writeln!(&log, "{}", game_cwd_diagnostics(&cwd, &canonical_cwd, exe))?;
-        Command::new(exe)
+        // The same resolved path for the log line and the process (the fallback Java is resolved on its own).
+        let run = ansi_exe_or_same(exe);
+        writeln!(
+            &log,
+            "{}",
+            game_cwd_diagnostics(&cwd, &canonical_cwd, exe, &run, &run_cwd)
+        )?;
+        Command::new(&run)
             .args(&args)
             .envs(crate::gpu_preference::env(plan.high_performance_gpu))
-            .current_dir(&cwd)
+            .current_dir(&run_cwd)
             .stdin(Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log_err.try_clone()?)
@@ -720,7 +765,47 @@ fn ended_line(
     )
 }
 
+/// `exe` as Java can find its own runtime from it (see [`ansi_paths`]), or a refusal.
+fn ansi_exe(exe: &Path) -> Result<(PathBuf, ansi_paths::Rewrites)> {
+    let (path, rewrites) = ansi_paths::rewrite_exe(&exe.to_string_lossy(), &ansi_paths::Native)?;
+    let path = if rewrites.is_empty() {
+        exe.to_path_buf()
+    } else {
+        PathBuf::from(path)
+    };
+    Ok((path, rewrites))
+}
+
+/// The folder to start Java in (see [`ansi_paths::rewrite_dir`]): the same folder, through a junction when
+/// its own path is non-ANSI.
+fn ansi_cwd(cwd: &Path) -> (PathBuf, ansi_paths::Rewrites) {
+    let (path, rewrites) = ansi_paths::rewrite_dir(&cwd.to_string_lossy(), &ansi_paths::Native);
+    if rewrites.is_empty() {
+        (cwd.to_path_buf(), rewrites)
+    } else {
+        (PathBuf::from(path), rewrites)
+    }
+}
+
+/// [`ansi_exe`] for the fallback Java, where a refusal is not wanted: the plain path then.
+pub(crate) fn ansi_exe_or_same(exe: &Path) -> PathBuf {
+    ansi_exe(exe).map_or_else(|_| exe.to_path_buf(), |(path, _)| path)
+}
+
+#[cfg(test)]
 fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Option<PathBuf>)> {
+    command_line(plan, &plan.game_dir, launch_id, &ansi_paths::Native)
+        .map(|(args, file, _)| (args, file))
+}
+
+/// [`command_args`] with the paths Java can't read (see [`ansi_paths`]) made readable, and a log line
+/// saying so when any were.
+fn command_line(
+    plan: &LaunchPlan,
+    cwd: &Path,
+    launch_id: &str,
+    env: &dyn ansi_paths::AnsiPaths,
+) -> Result<(Vec<String>, Option<PathBuf>, ansi_paths::Rewrites)> {
     // Portal instances run with home as cwd; keep diagnostics in the instance.
     let dir = std::path::absolute(&plan.game_dir).at(&plan.game_dir)?;
     let mut args = vec![
@@ -737,10 +822,16 @@ fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Opti
         ));
     }
     args.extend_from_slice(&plan.args);
+    // Relative paths are resolved by Java against the directory it is started in: the very `cwd` passed to
+    // `current_dir` (not the game folder, which differs when the game starts in the home folder).
+    let base_dir = std::path::absolute(cwd).at(cwd)?;
+    let base = base_dir.to_string_lossy();
+    // Before the argfile (it holds the access token) is written: a refusal leaves none behind.
+    let (direct, mut rewrites) = ansi_paths::rewrite_args(&args, &base, env, false)?;
     let length =
-        args.iter().map(|a| a.chars().count() + 3).sum::<usize>() + plan.java.as_os_str().len();
+        direct.iter().map(|a| a.chars().count() + 3).sum::<usize>() + plan.java.as_os_str().len();
     if !cfg!(windows) || length <= MAX_COMMAND_CHARS {
-        return Ok((args, None));
+        return Ok((direct, None, rewrites));
     }
     if !java_reads_argfiles(&plan.java) {
         return Err(crate::Error::Other(format!(
@@ -750,12 +841,20 @@ fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Opti
         )));
     }
     let file = plan.log_file.with_extension("args");
-    std::fs::write(&file, argfile_text(&args)).at(&file)?;
+    // Java reads the file's bytes in the ANSI code page: its text must be ASCII (or the code page UTF-8).
+    let (in_file, file_rewrites) = ansi_paths::rewrite_args(&args, &base, env, true)?;
+    // Only this pass is applied (the direct one is dropped), so its counts replace the earlier ones.
+    rewrites = file_rewrites;
+    let token = format!("@{}", file.display());
+    let (token, token_rewrites) =
+        ansi_paths::rewrite_args(std::slice::from_ref(&token), &base, env, false)?;
+    rewrites.merge(&token_rewrites);
+    std::fs::write(&file, argfile_text(&in_file)).at(&file)?;
     log::info!(
         "command line of {length} characters: arguments passed in {}",
         file.display()
     );
-    Ok((vec![format!("@{}", file.display())], Some(file)))
+    Ok((token, Some(file), rewrites))
 }
 
 /// One quoted argument per line; inside quotes a backslash starts an escape, so paths need theirs doubled.
@@ -848,7 +947,13 @@ fn listable_canonical_dir(path: &Path) -> Result<PathBuf> {
     Ok(canonical)
 }
 
-fn game_cwd_diagnostics(cwd: &Path, canonical: &Path, exe: &Path) -> String {
+fn game_cwd_diagnostics(
+    cwd: &Path,
+    canonical: &Path,
+    exe: &Path,
+    run: &Path,
+    run_cwd: &Path,
+) -> String {
     let major = exe
         .canonicalize()
         .ok()
@@ -857,8 +962,20 @@ fn game_cwd_diagnostics(cwd: &Path, canonical: &Path, exe: &Path) -> String {
         .or_else(|| read_release(exe))
         .and_then(|release| java_major(&release))
         .map_or_else(|| "unknown".to_owned(), |major| major.to_string());
+    // `started as` is the path Java really got (it differs from `exe` when that is not ANSI-safe); it
+    // comes before `Java major` because the major-version line is matched to its end.
+    let started = if run == exe {
+        String::new()
+    } else {
+        format!("; started as={}", run.display())
+    };
+    let started_in = if run_cwd == cwd {
+        String::new()
+    } else {
+        format!("; started in={}", run_cwd.display())
+    };
     format!(
-        "[Arctic diagnostics] cwd={}; canonical cwd={}; Java executable={}; Java major={major}",
+        "[Arctic diagnostics] cwd={}; canonical cwd={}; Java executable={}{started}{started_in}; Java major={major}",
         cwd.display(),
         canonical.display(),
         exe.display()
@@ -1301,6 +1418,30 @@ mod tests {
         assert_eq!(process_exit(&second_rx), (Some(137), true));
     }
 
+    #[test]
+    fn the_startup_diagnostics_line_names_the_path_java_was_started_as() {
+        let (cwd, exe) = (Path::new("/g"), Path::new("/rt/bin/java"));
+        let same = game_cwd_diagnostics(cwd, cwd, exe, exe, cwd);
+        assert!(!same.contains("started as"), "{same}");
+        let short = game_cwd_diagnostics(cwd, cwd, exe, Path::new("/short/bin/java"), cwd);
+        assert!(
+            short.contains("Java executable=/rt/bin/java; started as=/short/bin/java; Java major="),
+            "{short}"
+        );
+        // The line keeps ending in the major version, which the crash report reads back.
+        assert!(short.ends_with("Java major=unknown"), "{short}");
+    }
+
+    #[test]
+    fn an_ansi_safe_java_path_is_started_as_it_is() {
+        // The probe and the game take the path through the same function: unchanged where it is readable.
+        let exe = Path::new("/rt/bin/java");
+        assert_eq!(ansi_exe_or_same(exe), exe);
+        let (path, rewrites) = ansi_exe(exe).unwrap();
+        assert_eq!(path, exe);
+        assert!(rewrites.is_empty());
+    }
+
     #[cfg(unix)]
     #[test]
     fn launcher_shutdown_is_also_a_requested_stop() {
@@ -1386,6 +1527,102 @@ mod tests {
                 "net.minecraft.client.Main"
             ]
         );
+    }
+
+    /// Windows-style paths on a code page that holds only ASCII, with no 8.3 names.
+    struct AsciiOnly;
+
+    impl ansi_paths::AnsiPaths for AsciiOnly {
+        fn code_page(&self) -> u32 {
+            1252
+        }
+        fn is_unicode(&self) -> bool {
+            false
+        }
+        fn representable(&self, text: &str) -> bool {
+            text.is_ascii()
+        }
+        fn short_path(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+
+    fn plain_plan(game_dir: &Path, args: Vec<String>) -> LaunchPlan {
+        LaunchPlan {
+            java: PathBuf::from("java"),
+            args,
+            game_dir: game_dir.to_path_buf(),
+            log_file: game_dir.join("game.log"),
+            high_performance_gpu: false,
+            maximize_window: false,
+            managed_runtime: None,
+            custom_max_heap: false,
+            shaders_switched_on: false,
+            secrets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn an_unreadable_path_stops_the_launch_before_any_argfile_exists() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = plain_plan(
+            temp.path(),
+            vec![
+                "-cp".into(),
+                "D:\\Games\u{1F339}\\lib\\a.jar".into(),
+                "--accessToken".into(),
+                "secret-token".into(),
+            ],
+        );
+        let err = command_line(&plan, temp.path(), "test-launch", &AsciiOnly).unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("C:\\ArcticData"), "{text}");
+        assert!(text.contains("Settings > Storage"), "{text}");
+        assert!(!text.contains("Games"), "{text}");
+        assert!(!temp.path().join("game.args").exists());
+    }
+
+    #[test]
+    fn readable_launch_paths_are_not_rewritten() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = plain_plan(
+            temp.path(),
+            vec!["-cp".into(), "D:\\Games\\lib\\a.jar".into()],
+        );
+        let (args, file, rewrites) =
+            command_line(&plan, temp.path(), "test-launch", &AsciiOnly).unwrap();
+        assert!(file.is_none());
+        assert!(rewrites.is_empty());
+        assert_eq!(args[args.len() - 1], "D:\\Games\\lib\\a.jar");
+    }
+
+    #[test]
+    fn a_path_under_the_game_folder_is_passed_relative_when_it_has_no_short_name() {
+        let base = "C:\\Users\\Test\u{1F339}\\inst";
+        let args = vec![format!("--assetsDir={base}\\assets")];
+        let (out, rewrites) = ansi_paths::rewrite_args(&args, base, &AsciiOnly, false).unwrap();
+        assert_eq!(out[0], "--assetsDir=assets");
+        assert_eq!(rewrites.relative, 1);
+    }
+
+    /// Relative paths are measured from the directory Java is started in, not from the game folder.
+    #[cfg(windows)]
+    #[test]
+    fn relative_paths_start_from_the_directory_java_runs_in() {
+        // The unreadable character sits in a folder above both the game folder and the working
+        // directory, so a path relative to the working directory no longer contains it.
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().join("TestUser\u{1F339}");
+        let game = user.join("game");
+        let home = user.join("home");
+        std::fs::create_dir_all(game.join("assets")).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let assets = format!("{}\\assets", game.display());
+        let plan = plain_plan(&game, vec![format!("--assetsDir={assets}")]);
+        let (args, _, _) = command_line(&plan, &home, "test-launch", &AsciiOnly).unwrap();
+        let last = args.last().unwrap();
+        assert!(last.starts_with("--assetsDir=..\\"), "{last}");
+        assert!(!last.contains('\u{1F339}'), "{last}");
     }
 
     #[test]

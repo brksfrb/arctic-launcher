@@ -1,5 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.client.feature.DebugStyle;
 import com.mojang.blaze3d.platform.GlStateManager;
@@ -52,3 +52,4 @@ abstract class DebugScaleLegacyMixin {
 		arctic$finish();
 	}
 }
+//#endif

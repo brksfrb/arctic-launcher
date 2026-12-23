@@ -15,8 +15,8 @@ import java.util.List;
  * first, and the checks a file must pass, the same as the launcher's library makes.
  */
 public final class SkinFiles {
-	/** Largest skin file accepted (real skins are a few KB); the launcher's limit. */
-	public static final int MAX_BYTES = 256 * 1024;
+	/** Largest skin file accepted (HD skins go up to 512×512); the launcher's and the server's limit. */
+	public static final int MAX_BYTES = 1024 * 1024;
 	private static final int MAX_FOUND = 40;
 	private static final int MAX_LISTED = 2000;
 
@@ -80,7 +80,7 @@ public final class SkinFiles {
 		return bytes;
 	}
 
-	/** A PNG of skin size (64×64, or the old 64×32), by its header. */
+	/** A PNG of skin size (64×64 up to 512×512, or the old half-height layout), by its header. */
 	public static boolean isSkin(byte[] png) {
 		return Looks.fitsTexture(png, false);
 	}
@@ -88,10 +88,24 @@ public final class SkinFiles {
 	/** Slim skins leave the outer arm columns transparent (the launcher's guess). False for anything unreadable. */
 	public static boolean guessSlim(byte[] png) {
 		Pixels p = isSkin(png) ? Pixels.decode(png) : null;
-		if (p == null || p.width != 64 || p.height != 64) {
+		// Legacy (half-height) skins have no slim variant. HD skins check the whole block of pixels the 64-wide
+		// coordinates (54, 20) and (55, 31) cover.
+		if (p == null || p.width < 64 || p.height != p.width) {
 			return false;
 		}
-		return p.argb[20 * 64 + 54] >>> 24 == 0 && p.argb[31 * 64 + 55] >>> 24 == 0;
+		int s = p.width / 64;
+		return clear(p, 54, 20, s) && clear(p, 55, 31, s);
+	}
+
+	private static boolean clear(Pixels p, int bx, int by, int s) {
+		for (int y = by * s; y < (by + 1) * s; y++) {
+			for (int x = bx * s; x < (bx + 1) * s; x++) {
+				if (p.argb[y * p.width + x] >>> 24 != 0) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	/** A name for a file: its name without ".png", cut to what a skin name may be. */

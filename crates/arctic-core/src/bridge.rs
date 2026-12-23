@@ -104,7 +104,7 @@ pub trait Accounts: Send + Sync + 'static {
 
     /// A small PNG of a web image (Modrinth icons are often WebP, which the
     /// game can't read). Only Modrinth's CDN is fetched.
-    fn icon(&self, _url: &str, _size: u32) -> Result<Vec<u8>> {
+    fn icon(&self, _url: &str, _size: u32, _shrink_only: bool) -> Result<Vec<u8>> {
         Err(crate::Error::Other(
             "icons come from Arctic Launcher".into(),
         ))
@@ -174,6 +174,24 @@ pub trait Accounts: Send + Sync + 'static {
 /// What a session request fails with while the player has not answered the launcher's question
 /// yet. The bridge replies `202 {"pending":true}` and the game asks again.
 pub const WAITING: &str = "waiting for the player's answer in the launcher";
+
+/// Longest side of an icon / gallery picture handed to the game (it reads at most 1024).
+pub const MAX_ICON_REPLY: u32 = 1024;
+
+/// The size a `w`x`h` picture is scaled to so it fits `size`x`size`, or `None` to
+/// leave it as it is (`shrink_only` never enlarges: a small picture stays sharp).
+pub fn icon_fit(w: u32, h: u32, size: u32, shrink_only: bool) -> Option<(u32, u32)> {
+    if w == 0 || h == 0 || size == 0 || (shrink_only && w <= size && h <= size) {
+        return None;
+    }
+    let (w, h, size) = (u64::from(w), u64::from(h), u64::from(size));
+    let (nw, nh) = if w >= h {
+        (size, (h * size / w).max(1))
+    } else {
+        ((w * size / h).max(1), size)
+    };
+    Some((nw as u32, nh as u32))
+}
 
 const READ_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_HEADER_LINES: usize = 64;
@@ -372,12 +390,18 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
             let url = serde_json::from_slice::<serde_json::Value>(&request.body)
                 .ok()
                 .and_then(|v| v.get("url").and_then(|u| u.as_str()).map(str::to_owned));
-            // Icons are 64 px; the in-game pack page asks for bigger gallery images (capped).
-            let size = serde_json::from_slice::<serde_json::Value>(&request.body)
-                .ok()
+            // Icons are 64 px; the in-game pack page asks for bigger gallery images (capped),
+            // and with `shrink_only` keeps small ones at their own size (no blurry upscale).
+            let body = serde_json::from_slice::<serde_json::Value>(&request.body).ok();
+            let size = body
+                .as_ref()
                 .and_then(|v| v.get("size").and_then(|n| n.as_u64()))
-                .map_or(64, |n| n.clamp(16, 640) as u32);
-            match url.map(|u| accounts.icon(&u, size)) {
+                .map_or(64, |n| n.clamp(16, MAX_ICON_REPLY as u64) as u32);
+            let shrink_only = body
+                .as_ref()
+                .and_then(|v| v.get("shrink_only").and_then(|b| b.as_bool()))
+                .unwrap_or(false);
+            match url.map(|u| accounts.icon(&u, size, shrink_only)) {
                 Some(Ok(png)) => {
                     use base64::Engine as _;
                     let data = base64::engine::general_purpose::STANDARD.encode(png);
@@ -505,6 +529,16 @@ fn skin_to_add(body: &[u8]) -> std::result::Result<(String, Vec<u8>, Option<bool
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn icon_fit_keeps_small_pictures_when_shrink_only() {
+        assert_eq!(super::icon_fit(259, 136, 1024, true), None);
+        assert_eq!(super::icon_fit(259, 136, 64, false), Some((64, 33)));
+        assert_eq!(super::icon_fit(32, 32, 64, false), Some((64, 64)));
+        assert_eq!(super::icon_fit(2048, 1024, 1024, true), Some((1024, 512)));
+        assert_eq!(super::icon_fit(1000, 2000, 1024, true), Some((512, 1024)));
+        assert_eq!(super::icon_fit(0, 5, 64, false), None);
+    }
+
     use super::*;
 
     #[derive(Default)]
@@ -686,6 +720,8 @@ mod tests {
             body("ab", &skin),
             body("a3f9c2e81b", &skin),
             body("Ice Knight", &skin_png(32, 32)),
+            body("Ice Knight", &skin_png(1024, 1024)),
+            body("Ice Knight", &skin_png(128, 96)),
             body("Ice Knight", b"not a png"),
             r#"{"name":"Ice Knight"}"#.to_owned(),
         ] {
@@ -693,6 +729,13 @@ mod tests {
             assert!(refused.starts_with("HTTP/1.1 400"), "{refused}");
         }
         assert_eq!(added.lock().unwrap().len(), 1);
+        // HD skins arrive untouched.
+        for (w, h) in [(128, 128), (256, 128), (512, 512)] {
+            let hd = skin_png(w, h);
+            let ok = post(&info, "/v1/skins/add", &body("Ice Knight", &hd));
+            assert!(ok.starts_with("HTTP/1.1 200"), "{w}x{h}: {ok}");
+            assert_eq!(added.lock().unwrap().last().unwrap().1, hd.len());
+        }
         // A skin file larger than the 32 KB other requests may be still fits.
         let big = format!(
             r#"{{"name":"Ice Knight","png":"{}","pad":"{}"}}"#,

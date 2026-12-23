@@ -6,6 +6,10 @@ on:
   # attached yet (mac-assets can finish after publish).
   release:
     types: [published]
+  # Called by release.yml after publish on stable tags: a release published with
+  # GITHUB_TOKEN does not start the release: published trigger. This job waits
+  # for the Mac zip itself, so it doesn't need mac-assets to finish first.
+  workflow_call: {}
 
 permissions:
   contents: read
@@ -19,7 +23,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || github.ref_name }}
         run: |
           set -euo pipefail
           if [ -z "${HOMEBREW_TAP_TOKEN:-}" ]; then

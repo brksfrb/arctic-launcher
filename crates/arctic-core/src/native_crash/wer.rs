@@ -166,7 +166,7 @@ fn read_report(
     exit: SystemTime,
 ) -> Option<Report> {
     let meta = path.symlink_metadata().ok()?;
-    let created = meta.created().ok()?;
+    let created = meta.created().or(meta.modified()).ok()?;
     let latest = SystemTime::now();
     if !meta.is_file() || meta.len() > MAX_BYTES || created < start || created > latest {
         return None;
@@ -209,15 +209,13 @@ fn scan(
             if Instant::now() >= deadline {
                 return None;
             }
-            if !entry
-                .file_name()
-                .to_string_lossy()
-                .to_ascii_lowercase()
-                .starts_with("appcrash_")
-                || !entry.metadata().is_ok_and(|m| {
-                    m.is_dir() && !m.is_symlink() && m.created().is_ok_and(|t| t >= start)
-                })
-            {
+            // Any folder name: fail-fast and kernel-mode reports are not always "AppCrash_*".
+            // parse() still requires EventType=APPCRASH and a matching executable.
+            if !entry.metadata().is_ok_and(|m| {
+                m.is_dir()
+                    && !m.is_symlink()
+                    && m.created().or(m.modified()).is_ok_and(|t| t >= start)
+            }) {
                 continue;
             }
             if let Some(report) =
@@ -237,9 +235,15 @@ fn scan(
 }
 
 #[cfg(windows)]
-pub(super) fn collect(exe: &str, pid: u32, start: SystemTime, exit: SystemTime) -> Option<Fault> {
+pub(super) fn collect(
+    exe: &str,
+    pid: u32,
+    start: SystemTime,
+    exit: SystemTime,
+    overall: Instant,
+) -> Option<Fault> {
     let exe = exe.to_owned();
-    let deadline = Instant::now() + SCAN_TIME;
+    let deadline = overall.min(Instant::now() + SCAN_TIME);
     let (tx, rx) = std::sync::mpsc::channel();
     // Even a stalled filesystem read must not hold up the crash report.
     std::thread::Builder::new()
@@ -363,6 +367,18 @@ AppPath=C:\Users\Renée\Arctic Client.exe
         assert_eq!(scan_dir(start, exit).unwrap().module, "ig9icd64.dll");
         assert!(scan_dir(exit + Duration::from_secs(2), exit + Duration::from_secs(3)).is_none());
         assert!(scan_dir(start, exit + Duration::from_secs(30)).is_none());
+        // Reports whose folder is not named AppCrash_* are read too.
+        std::fs::rename(
+            dir.path().join("AppCrash_Arctic Client.exe_one"),
+            dir.path().join("Critical_Arctic Client.exe_one"),
+        )
+        .unwrap();
+        assert_eq!(scan_dir(start, exit).unwrap().module, "ig9icd64.dll");
+        std::fs::rename(
+            dir.path().join("Critical_Arctic Client.exe_one"),
+            dir.path().join("AppCrash_Arctic Client.exe_one"),
+        )
+        .unwrap();
         write(
             "AppCrash_Arctic Client.exe_two",
             &pidless.replace("ig9icd64.dll", "other.dll"),

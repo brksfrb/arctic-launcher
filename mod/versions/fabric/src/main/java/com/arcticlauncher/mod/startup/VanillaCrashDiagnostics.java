@@ -23,6 +23,7 @@ public final class VanillaCrashDiagnostics {
     private static final String DIAGNOSTICS = "com/arcticlauncher/mod/startup/VanillaCrashDiagnostics";
     private static final String CRASH_GUARD = "arctic$captureCrash";
     private static final String SAVE_GUARD = "arctic$captureSaveFailure";
+    static final String CRASHING_PROPERTY = "arctic.diagnostics.crashing";
     private static final String PREFIX = "[Arctic diagnostics] "; // i18n-ignore: log
 
     private VanillaCrashDiagnostics() {}
@@ -120,6 +121,7 @@ public final class VanillaCrashDiagnostics {
     }
 
     public static void captureCrash(Object report) throws ReflectiveOperationException {
+        markCrashing();
         for (Class<?> type = report.getClass(); type != null; type = type.getSuperclass()) {
             boolean intermediary = INTERMEDIARY_REPORT.replace('/', '.').equals(type.getName());
             if (!intermediary && !REPORT.replace('/', '.').equals(type.getName())) continue;
@@ -130,6 +132,19 @@ public final class VanillaCrashDiagnostics {
                         (Throwable) exception.get(report), 80, 8192);
             }
             return;
+        }
+    }
+
+    /**
+     * Minecraft.crash ran: tell the watchdogs to stop taking thread dumps (crash #1085). This class
+     * is loaded by the javaagent and the watchdogs may live in another class loader, so it goes
+     * through the system property CrashDiagnostics also reads (a nanoTime stamp).
+     */
+    static void markCrashing() {
+        try {
+            System.setProperty(CRASHING_PROPERTY, Long.toString(System.nanoTime()));
+        } catch (Throwable ignored) {
+            // A diagnostic must never change how the game crashes.
         }
     }
 

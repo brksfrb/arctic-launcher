@@ -177,7 +177,7 @@ fn run_one(ctx: &Context, p: &Processor, args: &[String], jvm_flags: &[&str]) ->
     }
     let classpath = std::env::join_paths(&classpath)
         .map_err(|e| Error::Other(format!("invalid installer classpath: {e}")))?;
-    let mut cmd = Command::new(&ctx.java);
+    let mut cmd = Command::new(crate::launch::process::ansi_exe_or_same(&ctx.java));
     cmd.args(jvm_flags)
         .arg("-cp")
         .arg(classpath)

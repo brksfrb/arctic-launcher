@@ -5,7 +5,7 @@ Usage (from anywhere, JDK 25 on JAVA_HOME):  python mod/check.py [version ...] [
 
 For each target: compile it (with its preprocessed sources and expanded
 mixin config) and check every mixin hook against that version's game jar
-(versions/fabric/mixcheck.py; versions/legacy/mixcheck.py for 1.8.9-1.12.2). A shared change that breaks
+(versions/fabric/mixcheck.py; versions/legacy/mixcheck.py for 1.7.10-1.12.2). A shared change that breaks
 an old version fails here, long before anyone launches it. Exit code 1 if any
 target fails.
 """

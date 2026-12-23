@@ -134,9 +134,15 @@ public final class LegacySvc {
 		}
 	}
 
+	//#if MC >= 1.8
 	private static Packet<?> packet(String channel, byte[] data) {
 		return new CustomPayloadC2SPacket(channel, new PacketByteBuf(Unpooled.wrappedBuffer(data)));
 	}
+	//#else
+	private static Packet packet(String channel, byte[] data) {
+		return new CustomPayloadC2SPacket(channel, data);
+	}
+	//#endif
 
 	/**
 	 * The one message Arctic sends a server that asked for it: the mod's version and that the

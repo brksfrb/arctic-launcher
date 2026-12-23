@@ -13,6 +13,8 @@ public final class Http {
 	private static final int CONNECT_MS = 8000;
 	private static final int READ_MS = 10000;
 	private static final int MAX_BYTES = 4 * 1024 * 1024;
+	/** The launcher's bridge on this PC answers with whole pictures (a 1024 px PNG in base64 can pass 4 MiB). */
+	static final int MAX_LOCAL_BYTES = 16 * 1024 * 1024;
 	/** A server that refused or could not be found is left alone briefly, doubling per failure up to a low maximum. */
 	static final long DOWN_BASE_MS = 2000;
 	static final long DOWN_MAX_MS = 6000;
@@ -90,6 +92,11 @@ public final class Http {
 	}
 
 	/** Send requests through this proxy (null = directly). */
+	/** The route requests take (the proxy setting, or direct). */
+	public static java.net.Proxy proxy() {
+		return proxy;
+	}
+
 	public static void useProxy(com.arcticlauncher.client.config.ProxyConfig p) {
 		proxy = p == null ? java.net.Proxy.NO_PROXY
 				: new java.net.Proxy(p.isHttp() ? java.net.Proxy.Type.HTTP : java.net.Proxy.Type.SOCKS, java.net.InetSocketAddress.createUnresolved(p.host(), p.port));
@@ -239,7 +246,7 @@ public final class Http {
 			if (status / 100 != 2) {
 				throw new Failed(status, errorOf(c, status));
 			}
-			return read(c.getInputStream());
+			return read(c.getInputStream(), maxBytes(target));
 		} finally {
 			c.disconnect();
 		}
@@ -250,7 +257,7 @@ public final class Http {
 		try {
 			InputStream err = c.getErrorStream();
 			if (err != null) {
-				String text = new String(read(err), StandardCharsets.UTF_8);
+				String text = new String(read(err, MAX_BYTES), StandardCharsets.UTF_8);
 				com.google.gson.JsonObject o = new com.google.gson.Gson().fromJson(text, com.google.gson.JsonObject.class);
 				if (o != null && o.has("error")) {
 					return o.get("error").getAsString();
@@ -262,13 +269,17 @@ public final class Http {
 		return "HTTP " + status;
 	}
 
-	private static byte[] read(InputStream in) throws IOException {
+	static int maxBytes(URL u) {
+		return local(u) ? MAX_LOCAL_BYTES : MAX_BYTES;
+	}
+
+	private static byte[] read(InputStream in, int max) throws IOException {
 		try {
 			ByteArrayOutputStream out = new ByteArrayOutputStream();
 			byte[] buf = new byte[8192];
 			int n;
 			while ((n = in.read(buf)) != -1) {
-				if (out.size() + n > MAX_BYTES) {
+				if (out.size() + n > max) {
 					throw new IOException("response too large");
 				}
 				out.write(buf, 0, n);

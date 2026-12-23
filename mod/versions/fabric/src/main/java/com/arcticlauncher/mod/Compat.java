@@ -369,10 +369,22 @@ public final class Compat {
 	}
 
 	public static String keyLabel(String name) {
-		return keyLabel(name, InputConstants::getKey);
+		return keyLabel(name, InputConstants::getKey, windowReady());
 	}
 
 	static String keyLabel(String name, java.util.function.Function<String, InputConstants.Key> lookup) {
+		return keyLabel(name, lookup, true);
+	}
+
+	/**
+	 * Until the game's window exists, GLFW is not initialized: asking it for a key's layout name
+	 * (getDisplayName, glfwGetKeyName) leaves "library is not initialized" pending, and the game
+	 * then stops at startup (crash #1050). Before that, the plain name is shown ("RIGHT.SHIFT").
+	 */
+	static String keyLabel(String name, java.util.function.Function<String, InputConstants.Key> lookup, boolean windowReady) {
+		if (!windowReady) {
+			return plainKeyLabel(name);
+		}
 		InputConstants.Key key = knownKey(name, lookup);
 		if (key == null) {
 			return name;
@@ -388,6 +400,26 @@ public final class Compat {
 		String letter = org.lwjgl.glfw.GLFW.glfwGetKeyName(key.getValue(), 0);
 		return letter != null ? letter.toUpperCase(java.util.Locale.ROOT) : key.getName();
 		//#endif
+	}
+
+	/** A key's name without the game's prefix, upper case: the label to show where the game can't be asked. */
+	static String plainKeyLabel(String name) {
+		if (name == null) {
+			return "";
+		}
+		for (String prefix : new String[] {"key.keyboard.", "key.mouse."}) {
+			if (name.startsWith(prefix)) {
+				name = name.substring(prefix.length());
+				break;
+			}
+		}
+		return name.toUpperCase(java.util.Locale.ROOT);
+	}
+
+	/** Has the game made its window (so GLFW is up)? False while mods are still initializing. */
+	static boolean windowReady() {
+		Minecraft game = Minecraft.getInstance();
+		return game != null && game.getWindow() != null;
 	}
 
 	// ---- World -------------------------------------------------------------------
@@ -454,6 +486,17 @@ public final class Compat {
 		return mc().gui.hud.isHidden();
 		//#else
 		return mc().options.hideGui;
+		//#endif
+	}
+
+	/** Shows or hides the vanilla HUD (F1), as the key would. */
+	public static void setHudHidden(boolean hidden) {
+		//#if MC >= 26.2
+		if (mc().gui.hud.isHidden() != hidden) {
+			mc().gui.hud.toggle();
+		}
+		//#else
+		mc().options.hideGui = hidden;
 		//#endif
 	}
 

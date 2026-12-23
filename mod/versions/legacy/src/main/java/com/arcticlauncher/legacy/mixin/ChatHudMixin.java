@@ -10,7 +10,6 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.font.TextRenderer;
-import net.minecraft.client.util.Texts;
 import net.minecraft.text.LiteralText;
 import net.minecraft.client.gui.hud.ChatHud;
 import net.minecraft.text.Text;
@@ -35,6 +34,9 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 	/** True while saved lines are put into the chat (the history limit is lifted for that). */
 	@Unique
 	private boolean arctic$loading;
+
+	/** Vanilla can call scroll while it is still iterating the message list. */
+	@Unique private boolean arctic$rewrapping;
 
 	@Unique
 	private static final int ARCTIC_PAGE = 200;
@@ -93,7 +95,7 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 	@Inject(method = "scroll", at = @At("RETURN"))
 	private void arctic$older(int amount, CallbackInfo ci) {
 		com.arcticlauncher.client.feature.PersistentChat history = ArcticClient.persistentChat();
-		if (amount <= 0 || history == null || arctic$loading || history.restoring() || !history.hasOlder()
+		if (amount <= 0 || arctic$rewrapping || history == null || arctic$loading || history.restoring() || !history.hasOlder()
 				|| visibleMessages.size() - scrolledLines > getVisibleLineCount() * 3) {
 			return;
 		}
@@ -140,18 +142,23 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 	private final com.arcticlauncher.client.feature.ChatStacker arctic$stacker = new com.arcticlauncher.client.feature.ChatStacker();
 
 	@Unique private boolean arctic$emojiWasOn = true;
+	@Unique private int arctic$translateSeen;
 
+	// Timestamps get a slot of their own and chat emoji become pictures in the lines a message is wrapped into
+	// (1.7.10 wraps inside addMessage itself: no Texts.wrapLines to hold, so it has its own hooks below).
+	//#if MC >= 1.8
 	@WrapOperation(method = "addMessage(Lnet/minecraft/text/Text;IIZ)V",
 			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/util/Texts;wrapLines(Lnet/minecraft/text/Text;ILnet/minecraft/client/font/TextRenderer;ZZ)Ljava/util/List;"))
 	private List<Text> arctic$layout(Text message, int width, TextRenderer font, boolean trimSpace, boolean colors,
 			Operation<List<Text>> wrap) {
+		message = com.arcticlauncher.legacy.LegacyChatTranslate.apply(message);
 		List<Text> parts = message.getSiblings();
 		Text stamp = parts.isEmpty() ? null : parts.get(0);
 		ChatCopy.Data data = stamp == null ? null : ChatCopy.data(stamp.getStyle());
 		if (data == null || !data.stamp) {
 			return wrap.call(com.arcticlauncher.legacy.LegacyEmotes.layout(message), width, font, trimSpace, colors);
 		}
-		ChatStampWidth.Measure measure = text -> font.getStringWidth(Texts.getRenderChatMessage(text, colors));
+		ChatStampWidth.Measure measure = text -> font.getStringWidth(com.arcticlauncher.legacy.LegacyCompat.renderChatText(text, colors));
 		int stampWidth = (int) measure.width(((LiteralText) stamp).getRawString());
 		int slot = Math.max(stampWidth, ChatStampWidth.slot(ArcticClient.config(), font, measure));
 		if (slot >= width) {
@@ -162,13 +169,80 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 		for (int i = 1; i < parts.size(); i++) body.append(parts.get(i).copy());
 		List<Text> wrapped = wrap.call(com.arcticlauncher.legacy.LegacyEmotes.layout(body), width - slot, font, trimSpace, colors);
 		List<Text> lines = new ArrayList<Text>(wrapped.size());
-		Text displayedStamp = new LiteralText(Texts.getRenderChatMessage(((LiteralText) stamp).getRawString(), colors))
+		Text displayedStamp = new LiteralText(com.arcticlauncher.legacy.LegacyCompat.renderChatText(((LiteralText) stamp).getRawString(), colors))
 				.setStyle(stamp.getStyle().deepCopy());
 		for (int i = 0; i < wrapped.size(); i++) {
 			lines.add(new LegacyStampedLine(i == 0 ? displayedStamp : null, wrapped.get(i), slot, i == 0 ? stampWidth : 0));
 		}
 		return lines;
 	}
+	//#else
+	/** The message being added starts with a timestamp (or [Copy]) that gets a slot of its own: its text, and the slot. */
+	@Unique private Text arctic$stamp;
+	@Unique private int arctic$slot;
+	@Unique private int arctic$stampWidth;
+	/** The next display line of that message is its first (the one that shows the stamp). */
+	@Unique private boolean arctic$firstRow;
+
+	/**
+	 * 1.7.10 wraps the message inside addMessage, into this width: a stamped message's body wraps in what is left
+	 * beside the stamp's slot (as Texts.wrapLines is given on 1.8+).
+	 */
+	@WrapOperation(method = "addMessage(Lnet/minecraft/text/Text;IIZ)V",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/util/math/MathHelper;floor(F)I"))
+	private int arctic$bodyWidth(float exact, Operation<Integer> floor,
+			@com.llamalad7.mixinextras.sugar.Local(argsOnly = true) Text message) {
+		int width = floor.call(exact);
+		arctic$stamp = null;
+		List<?> parts = message.getSiblings();
+		Text stamp = parts.isEmpty() ? null : (Text) parts.get(0);
+		ChatCopy.Data data = stamp == null ? null : ChatCopy.data(stamp.getStyle());
+		if (data == null || !data.stamp || !(stamp instanceof LiteralText)) {
+			return width;
+		}
+		final TextRenderer font = net.minecraft.client.MinecraftClient.getInstance().textRenderer;
+		// The line's text as 1.7.10 shows it: without its colors when chat colors are off.
+		ChatStampWidth.Measure measure = text -> font.getStringWidth(com.arcticlauncher.legacy.LegacyCompat.renderChatText(text, false));
+		int stampWidth = (int) measure.width(((LiteralText) stamp).getRawString());
+		int slot = Math.max(stampWidth, ChatStampWidth.slot(ArcticClient.config(), font, measure));
+		if (slot >= width) {
+			return width;
+		}
+		arctic$stamp = new LiteralText(com.arcticlauncher.legacy.LegacyCompat.renderChatText(((LiteralText) stamp).getRawString(), false))
+				.setStyle(stamp.getStyle().deepCopy());
+		arctic$slot = slot;
+		arctic$stampWidth = stampWidth;
+		arctic$firstRow = true;
+		return width - slot;
+	}
+
+	/** What gets wrapped: without the stamp when it has a slot, and with chat emoji shown as pictures. */
+	@WrapOperation(method = "addMessage(Lnet/minecraft/text/Text;IIZ)V",
+			at = @At(value = "INVOKE", target = "Lcom/google/common/collect/Lists;newArrayList(Ljava/lang/Iterable;)Ljava/util/ArrayList;"))
+	private ArrayList<?> arctic$layout(Iterable<?> source, Operation<ArrayList<?>> list) {
+		Text message = (Text) source;
+		if (arctic$stamp != null) {
+			List<?> parts = message.getSiblings();
+			Text body = new LiteralText("");
+			for (int i = 1; i < parts.size(); i++) body.append(((Text) parts.get(i)).copy());
+			message = body;
+		}
+		return list.call(com.arcticlauncher.legacy.LegacyEmotes.layout(message));
+	}
+
+	/** Each display line of a stamped message: the stamp on the first, the body beside the slot on all. */
+	@org.spongepowered.asm.mixin.injection.ModifyArg(method = "addMessage(Lnet/minecraft/text/Text;IIZ)V",
+			at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/hud/ChatHudLine;<init>(ILnet/minecraft/text/Text;I)V", ordinal = 0),
+			index = 1)
+	private Text arctic$stampRow(Text row) {
+		if (arctic$stamp == null) {
+			return row;
+		}
+		boolean first = arctic$firstRow;
+		arctic$firstRow = false;
+		return new LegacyStampedLine(first ? arctic$stamp : null, row, arctic$slot, first ? arctic$stampWidth : 0);
+	}
+	//#endif
 
 	@Inject(method = "render", at = @At("HEAD"))
 	private void arctic$emojiSetting(CallbackInfo ci) {
@@ -181,7 +255,28 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 		boolean fontChanged = arctic$fontSeen && probe != arctic$fontProbe;
 		arctic$fontSeen = font != null;
 		arctic$fontProbe = probe;
-		if (on != arctic$emojiWasOn || fontChanged) { arctic$emojiWasOn = on; reset(); }
+		// A translation landed or was switched back: the lines are wrapped again with it.
+		int translated = com.arcticlauncher.client.feature.ChatTranslate.generation();
+		boolean translateChanged = translated != arctic$translateSeen;
+		arctic$translateSeen = translated;
+		if (on == arctic$emojiWasOn && !fontChanged && !translateChanged) return;
+		arctic$emojiWasOn = on;
+		arctic$rewrap();
+	}
+
+	@Unique
+	private void arctic$rewrap() {
+		int scroll = scrolledLines;
+		boolean unread = hasUnreadNewMessages;
+		arctic$rewrapping = true;
+		try {
+			scrolledLines = 0;
+			reset();
+		} finally {
+			arctic$rewrapping = false;
+			scrolledLines = Math.max(0, Math.min(scroll, visibleMessages.size() - getVisibleLineCount()));
+			hasUnreadNewMessages = scrolledLines > 0 && unread;
+		}
 	}
 
 	/** The width of a probe string when the visible lines were last wrapped (0 before the first frame). */
@@ -241,28 +336,31 @@ abstract class ChatHudMixin implements PersistentChat.Hud {
 			arctic$stacker.reset();
 			return message;
 		}
-		if (ArcticClient.persistentChat() != null) {
-			if (ArcticClient.persistentChat().restoring()) {
-				return LegacyHooks.restoredChat(message, ArcticClient.persistentChat().restoringTime());
+		String source = message.asUnformattedString();
+		PersistentChat history = ArcticClient.persistentChat();
+		ChatCopy.Data data = history != null && history.restoringSource() != null
+				? new ChatCopy.Data(source, false, false, history.restoringSource()) : com.arcticlauncher.legacy.LegacyChatCopy.data(message, source);
+		if (history != null) {
+			if (history.restoring()) {
+				return LegacyHooks.restoredChat(message, history.restoringTime(), data);
 			}
-			if (!ArcticClient.chatHidden(message.asUnformattedString())) {
-				ArcticClient.persistentChat().message(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(message.asFormattedString()));
+			if (!ArcticClient.chatHidden(source)) {
+				history.message(com.arcticlauncher.client.feature.ChatArchiveText.toLegacy(message.asFormattedString()), data.source);
 			}
 		}
 		com.arcticlauncher.client.config.ClientConfig c = com.arcticlauncher.client.ArcticClient.config();
-		String source = message.asUnformattedString();
 		Text base = message;
 		if (c != null && c.chatStack) {
 			int count = arctic$stacker.next(message.asUnformattedString(), c);
 			if (count > 1 && !messages.isEmpty()) {
 				// The newest message is first: replace it with a counted copy.
 				messages.remove(0);
-				reset();
+				arctic$rewrap();
 				base = message.copy().append(new net.minecraft.text.LiteralText("§7 (x" + count + ")"));
 			}
 		} else {
 			arctic$stacker.reset();
 		}
-		return LegacyHooks.chat(base, source);
+		return LegacyHooks.chat(base, data);
 	}
 }

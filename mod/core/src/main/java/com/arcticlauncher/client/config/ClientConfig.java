@@ -103,6 +103,10 @@ public final class ClientConfig {
 	public String fullbrightKey = "key.keyboard.unknown";
 	/** Keys that switch a feature on and off, by the feature's id in the Mods list (unbound ones are left out). */
 	public Map<String, String> toggleKeys = new LinkedHashMap<String, String>();
+	/** Keys that turn a resource pack on and off, by the pack's file name. Several packs may share a key. */
+	public Map<String, String> packKeys = new LinkedHashMap<String, String>();
+	/** Keys that turn every pack of a resource pack group on and off, by the group's name in lower case. */
+	public Map<String, String> packGroupKeys = new LinkedHashMap<String, String>();
 	/** Opens the emote wheel. */
 	public String emoteKey = "key.keyboard.b";
 	/** The emote wheel stays open while its key is held (let go to play); off: press to open, click to play. */
@@ -312,6 +316,8 @@ public final class ClientConfig {
 	public boolean chatOff;
 	/** Hide titles: the big title and subtitle never show. */
 	public boolean hideTitles;
+	/** Title Fixer: a title or subtitle too wide for the screen is shrunk to fit (on unless turned off). */
+	public boolean titleFixer = true;
 	/** Sound Changer: single sounds quieter or louder. */
 	public boolean soundChanger;
 	public java.util.List<SoundRule> soundRules = new java.util.ArrayList<SoundRule>();
@@ -452,6 +458,10 @@ public final class ClientConfig {
 	public int enchantDescriptionStyle;
 	public boolean enchantDescriptionsShiftOnly;
 	public boolean enchantDescriptionsAllItems;
+	/** Fuel Info: furnace, smoker, blast furnace and brewing stand hovers (see FuelInfo). */
+	public boolean fuelInfo = true;
+	/** Fuel Info: how many items a fuel smelts, in its tooltip. */
+	public boolean fuelInfoTooltip = true;
 	public boolean armorHider;
 	public boolean hideHelmet = true;
 	public boolean hideChestplate = true;
@@ -464,11 +474,24 @@ public final class ClientConfig {
 	public int glintColorOff;
 	public boolean fogOff;
 	public double fogScale = 3.0;
+	/** Smooth Skies: sky and void fixes (on by default), each part with its own switch. */
+	public boolean smoothSkies = true;
+	public boolean skyFixClipping = true;
+	public boolean skyLowerVoid = true;
+	public boolean skySmoothFog = true;
+	public boolean skyClear;
+	public boolean skyRemoveInVoid;
 	public double mobSizeFactor = 1.5;
 	/** A pop-up with your coordinates when you die. */
 	public boolean deathNotice = true;
 	/** New screenshots go straight onto the clipboard. */
 	public boolean copyScreenshots;
+	/** Key that saves a high-resolution screenshot ("key.keyboard.unknown" = not bound). */
+	public String hiresScreenshotKey = "key.keyboard.unknown";
+	/** High-res screenshot size, a {@code HiresScreenshot.Resolution} id: 1080p, 1440p, 4k or 8k. */
+	public String hiresScreenshotResolution = "4k";
+	/** The HUD is left out of high-res screenshots. */
+	public boolean hiresScreenshotHideHud;
 	/** The HUD style preset last applied to every widget (see HudStyles). */
 	public String hudStyle = "clean";
 	/** Waypoints drawn where they are in the world (not just on the Compass). */
@@ -490,6 +513,18 @@ public final class ClientConfig {
 	public int chatHistory = 10_000;
 	/** Type ":heart:" and it sends the symbol. */
 	public boolean chatEmoji = true;
+	/** NBT Autocomplete: suggest NBT tags (and some values) while typing them in a command. */
+	public boolean nbtAutocomplete = true;
+	/** A translate button on chat messages (chat open, under the mouse). */
+	public boolean chatTranslate = true;
+	/** Language to translate into, a Google code ("de", "zh-CN"); "" follows the game's language. */
+	public String chatTranslateTarget = "";
+	/** 0: the translation replaces the message (click for the original); 1: it shows on a line under it. */
+	public int chatTranslateMode;
+	/** The translate button also shows on server and system messages (no player name in front). */
+	public boolean chatTranslateServerMessages = true;
+	/** Optional translation URL override. Blank uses the launcher’s Arctic server (/v1/translate). */
+	public String chatTranslateEndpoint = "";
 	/** Saved chat filters (the History tab and the filtered-chat HUD widget). */
 	public java.util.List<ChatFilter> chatFilters = new java.util.ArrayList<ChatFilter>();
 	/** The filter the filtered-chat widget shows (a name from {@link #chatFilters}). */
@@ -603,6 +638,12 @@ public final class ClientConfig {
 		if (toggleKeys == null) {
 			toggleKeys = new LinkedHashMap<String, String>();
 		}
+		if (packKeys == null) {
+			packKeys = new LinkedHashMap<String, String>();
+		}
+		if (packGroupKeys == null) {
+			packGroupKeys = new LinkedHashMap<String, String>();
+		}
 		if (style == null) {
 			style = "arctic";
 		}
@@ -698,6 +739,10 @@ public final class ClientConfig {
 		if (chatFeedFilter == null) {
 			chatFeedFilter = "";
 		}
+		if (hiresScreenshotKey == null) {
+			hiresScreenshotKey = "key.keyboard.unknown";
+		}
+		hiresScreenshotResolution = com.arcticlauncher.client.feature.HiresScreenshot.Resolution.parse(hiresScreenshotResolution).id();
 		if (replayKey == null) {
 			replayKey = "key.keyboard.f9";
 		}

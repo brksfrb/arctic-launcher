@@ -35,7 +35,11 @@ abstract class ChatCopyStyleMixin implements ChatCopy.Tagged {
 			cir.setReturnValue(null);
 			return;
 		}
+		//#if MC >= 1.8
 		cir.setReturnValue(new net.minecraft.text.HoverEvent(net.minecraft.text.HoverEvent.Action.SHOW_TEXT,
+		//#else
+		cir.setReturnValue(new net.minecraft.text.HoverEvent(net.minecraft.text.HoverEventAction.SHOW_TEXT,
+		//#endif
 				new net.minecraft.text.LiteralText(Lang.t("platform.click_to_copy"))));
 	}
 

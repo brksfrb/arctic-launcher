@@ -27,7 +27,11 @@ abstract class AbstractClientPlayerEntityMixin {
 			return;
 		}
 		Look look = look();
+		//#if MC >= 1.8
 		Identifier tex = look == null ? null : LegacyHooks.ready(look.skin);
+		//#else
+		Identifier tex = look == null ? null : LegacyHooks.readySkin(look.skin);
+		//#endif
 		if (tex != null) {
 			cir.setReturnValue(tex);
 		}
@@ -38,14 +42,24 @@ abstract class AbstractClientPlayerEntityMixin {
 	private void arctic$cape(CallbackInfoReturnable<Identifier> cir) {
 		Look look = look();
 		Identifier tex = look == null ? null : LegacyHooks.ready(look.cape);
+		//#if MC >= 1.8
 		if (look != null && ArcticClient.looks().cosmetics().wearsCape(look)) {
 			cir.setReturnValue(null);
 		} else if (tex != null && (ArcticClient.looks().externalCape(look.cape)
 				|| !com.arcticlauncher.legacy.LegacyCosmeticLayer.hasElytra((AbstractClientPlayerEntity) (Object) this))) {
 			cir.setReturnValue(tex);
 		}
+		//#else
+		// 1.7.10 has no elytra: an Arctic cape is the cape, unless a cosmetic cape (drawn by the cosmetics) replaces it.
+		if (look != null && ArcticClient.looks().cosmetics().wearsCape(look)) {
+			cir.setReturnValue(null);
+		} else if (tex != null) {
+			cir.setReturnValue(tex);
+		}
+		//#endif
 	}
 
+	//#if MC >= 1.8
 	@Inject(method = "getModel", at = @At("RETURN"), cancellable = true)
 	private void arctic$model(CallbackInfoReturnable<String> cir) {
 		Look look = look();
@@ -53,6 +67,19 @@ abstract class AbstractClientPlayerEntityMixin {
 			cir.setReturnValue(look.slim ? "slim" : "default");
 		}
 	}
+	//#else
+	/** 1.7.10 draws a cape only when the player has one of Mojang's: an Arctic cape counts too. */
+	@Inject(method = "canRenderCapeTexture", at = @At("RETURN"), cancellable = true)
+	private void arctic$hasCape(CallbackInfoReturnable<Boolean> cir) {
+		Look look = look();
+		if (look != null && ArcticClient.looks().cosmetics().wearsCape(look)) {
+			// A cosmetic cape is drawn by the cosmetics, not as the game's cape.
+			cir.setReturnValue(false);
+		} else if (!cir.getReturnValueZ() && look != null && LegacyHooks.ready(look.cape) != null) {
+			cir.setReturnValue(true);
+		}
+	}
+	//#endif
 
 	private Look look() {
 		return ArcticClient.looks() == null ? null

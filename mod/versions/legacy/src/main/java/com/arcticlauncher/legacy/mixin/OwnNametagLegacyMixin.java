@@ -12,7 +12,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /** Own Name Tag: the game never draws your own name tag; in third person it is drawn above your head like anyone's. */
 @Mixin(LivingEntityRenderer.class)
 abstract class OwnNametagLegacyMixin {
-	@Inject(method = "hasLabel(Lnet/minecraft/entity/LivingEntity;)Z", at = @At("RETURN"), cancellable = true)
+	//#if MC >= 1.8
+	private static final String HAS_LABEL = "hasLabel(Lnet/minecraft/entity/LivingEntity;)Z";
+	//#else
+	private static final String HAS_LABEL = "method_5781(Lnet/minecraft/entity/LivingEntity;)Z";
+	//#endif
+
+	@Inject(method = HAS_LABEL, at = @At("RETURN"), cancellable = true)
 	private void arctic$own(LivingEntity entity, CallbackInfoReturnable<Boolean> cir) {
 		MinecraftClient client = MinecraftClient.getInstance();
 		if (!cir.getReturnValueZ() && entity == client.player && ArcticClient.config() != null && ArcticClient.config().ownNametag

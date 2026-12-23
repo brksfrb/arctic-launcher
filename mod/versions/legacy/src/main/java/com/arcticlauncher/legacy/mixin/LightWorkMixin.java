@@ -18,10 +18,17 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(World.class)
 abstract class LightWorkMixin {
 	@Shadow
+	//#if MC >= 1.8
 	@Final
+	//#endif
 	public boolean isClient;
 
+	//#if MC >= 1.8
 	@Inject(method = "calculateLightAtPos", at = @At("HEAD"), cancellable = true, require = 0)
+	//#else
+	// 1.7.10's updateLightByType(LightType, x, y, z).
+	@Inject(method = "method_3678", at = @At("HEAD"), cancellable = true)
+	//#endif
 	private void arctic$skipLight(CallbackInfoReturnable<Boolean> cir) {
 		ClientConfig config = ArcticClient.config();
 		if (isClient && config != null && config.fullbright && config.fullbrightSkipLight) {

@@ -195,7 +195,7 @@ final class LegacyChatHitTest {
 
 	private static void check(Probe probe) {
 		MinecraftClient mc = MinecraftClient.getInstance();
-		Window window = new Window(mc);
+		Window window = LegacyCompat.window(mc);
 		int gui = window.getScaleFactor();
 		double scaledHeight = window.getScaledHeight();
 		ChatHud chat = mc.inGameHud.getChatHud();

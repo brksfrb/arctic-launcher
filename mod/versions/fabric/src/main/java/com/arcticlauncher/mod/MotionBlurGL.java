@@ -69,6 +69,10 @@ public final class MotionBlurGL {
 
 	/** After the world is drawn, before the HUD. */
 	public static void apply() {
+		// The high-res screenshot frame is not blurred and doesn't move the blur's history.
+		if (com.arcticlauncher.client.feature.HiresScreenshot.capturing()) {
+			return;
+		}
 		ClientConfig c = ArcticClient.config();
 		Minecraft mc = Minecraft.getInstance();
 		if (c == null || !c.motionBlur || mc.level == null || broken || VULKAN_MOD || VulkanCompat.postBlur()) {

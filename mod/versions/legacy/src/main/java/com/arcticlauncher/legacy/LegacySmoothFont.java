@@ -19,7 +19,7 @@ import org.lwjgl.opengl.GL11;
 
 import com.arcticlauncher.client.Lang;
 /**
- * The smooth font (Inter) on 1.8.9 - 1.12.2, which have no TrueType fonts: with Fancy on, Inter's
+ * The smooth font (Inter) on 1.7.10 - 1.12.2, which have no TrueType fonts: with Fancy on, Inter's
  * glyphs are drawn into one texture at the GUI scale (so each texel lands on one screen pixel),
  * and the text renderer draws and measures characters from it (see SmoothTextRendererMixin).
  * Characters Inter lacks keep Minecraft's own font. Text the game draws scaled up (titles, a scaled
@@ -360,7 +360,7 @@ public final class LegacySmoothFont {
 		}
 		long now = System.currentTimeMillis();
 		if (checkedScale == 0 || now - checkedAt > SCALE_RECHECK_MS) {
-			checkedScale = Math.max(1, new Window(MinecraftClient.getInstance()).getScaleFactor());
+			checkedScale = Math.max(1, LegacyCompat.window(MinecraftClient.getInstance()).getScaleFactor());
 			checkedAt = now;
 		}
 		if (checkedScale != scale || builtAntialias != antialias()) {

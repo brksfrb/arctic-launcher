@@ -322,7 +322,7 @@ public final class ArcticClient {
 			return true;
 		}
 		if (config.rangeIndicator && platform.hasFeatures()) {
-			com.arcticlauncher.client.hud.Crosshair.range(g, g.width() / 2, g.height() / 2);
+			com.arcticlauncher.client.hud.Crosshair.range(g);
 		}
 		if (!config.crosshair.enabled || !platform.hasFeatures()) {
 			return false;
@@ -527,6 +527,7 @@ public final class ArcticClient {
 			com.arcticlauncher.client.servers.QuickJoin.tick(platform);
 			STOPWATCH.tick(!screenOpen && platform.isKeyDown(config.stopwatchKey));
 			LIGHT_OVERLAY.tick(platform, config, screenOpen);
+			com.arcticlauncher.client.feature.HiresScreenshot.tick(platform, config, screenOpen);
 		}
 	}
 

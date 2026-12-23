@@ -62,6 +62,7 @@
   "accounts.password_again": "Ripeti la password",
   "accounts.password_at_least_8": "Password (almeno 8 caratteri)",
   "accounts.password_changed": "Password cambiata",
+  "accounts.password_too_short": "La password deve contenere almeno 8 caratteri.",
   "accounts.passwords_differ": "Le due password non sono uguali.",
   "accounts.play_as_a_guest": "Gioca come ospite",
   "accounts.playing_as": "Stai giocando come {username}",

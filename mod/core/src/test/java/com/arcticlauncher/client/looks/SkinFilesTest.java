@@ -23,11 +23,12 @@ import org.junit.jupiter.api.io.TempDir;
 /** Adding a skin from inside the game: which files count, the arm model guessed from the file, the launcher request. */
 class SkinFilesTest {
 	static byte[] png(int w, int h, boolean slim) throws Exception {
+		int scale = Math.max(1, w / 64);
 		BufferedImage image = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
 		for (int y = 0; y < h; y++) {
 			for (int x = 0; x < w; x++) {
 				// Slim skins leave the outer arm columns see-through.
-				boolean outerArm = slim && (x == 54 || x == 55) && y >= 16 && y < 32;
+				boolean outerArm = slim && x >= 54 * scale && x < 56 * scale && y >= 16 * scale && y < 32 * scale;
 				image.setRGB(x, y, outerArm ? 0 : 0xFF336699);
 			}
 		}
@@ -40,7 +41,15 @@ class SkinFilesTest {
 	void onlySkinSizedPngsAreSkins() throws Exception {
 		assertTrue(SkinFiles.isSkin(png(64, 64, false)));
 		assertTrue(SkinFiles.isSkin(png(64, 32, false)));
-		assertFalse(SkinFiles.isSkin(png(128, 128, false)));
+		for (int w : new int[] {128, 256, 512}) {
+			assertTrue(SkinFiles.isSkin(png(w, w, false)), "HD " + w);
+			assertTrue(SkinFiles.isSkin(png(w, w / 2, false)), "legacy HD " + w);
+		}
+		assertFalse(SkinFiles.isSkin(png(1024, 1024, false)));
+		assertFalse(SkinFiles.isSkin(png(192, 192, false)));
+		assertFalse(SkinFiles.isSkin(png(128, 96, false)));
+		assertFalse(SkinFiles.isSkin(png(64, 128, false)));
+		assertFalse(SkinFiles.isSkin(png(32, 32, false)));
 		assertFalse(SkinFiles.isSkin(png(64, 48, false)));
 		assertFalse(SkinFiles.isSkin("not a png".getBytes(StandardCharsets.UTF_8)));
 		assertFalse(SkinFiles.isSkin(null));
@@ -55,6 +64,52 @@ class SkinFilesTest {
 	}
 
 	@Test
+	void armsAreGuessedOnHdSkinsByScalingTheCoordinates() throws Exception {
+		for (int w : new int[] {128, 256, 512}) {
+			assertTrue(SkinFiles.guessSlim(png(w, w, true)), "slim " + w);
+			assertFalse(SkinFiles.guessSlim(png(w, w, false)), "classic " + w);
+			assertFalse(SkinFiles.guessSlim(png(w, w / 2, true)), "legacy HD has classic arms " + w);
+		}
+		// One opaque pixel inside the block the 64-wide pixel (54, 20) covers: classic.
+		BufferedImage image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB);
+		for (int y = 0; y < 128; y++) {
+			for (int x = 0; x < 128; x++) {
+				image.setRGB(x, y, y < 64 && x < 64 || (x >= 108 && x < 112 && y >= 32 && y < 64) ? 0 : 0xFF336699);
+			}
+		}
+		image.setRGB(109, 41, 0xFF336699);
+		ByteArrayOutputStream out = new ByteArrayOutputStream();
+		ImageIO.write(image, "png", out);
+		assertFalse(SkinFiles.guessSlim(out.toByteArray()));
+	}
+
+	@Test
+	void doubledHeightsThatWrapAreNotSkinSizes() {
+		assertFalse(Looks.isSkinSize(512, 0x80000100));
+		assertFalse(Looks.isSkinSize(64, 0x80000020));
+		assertFalse(Looks.isSkinSize(64, -1));
+		assertTrue(Looks.isSkinSize(512, 256));
+		assertTrue(Looks.isSkinSize(512, 512));
+	}
+
+	@Test
+	void theByteCapIsOneMiB() {
+		assertEquals(1024 * 1024, SkinFiles.MAX_BYTES);
+	}
+
+	@Test
+	void aSkinOverTheByteCapIsNotRead(@TempDir Path dir) throws Exception {
+		File big = new File(dir.toFile(), "big.png");
+		byte[] skin = png(512, 512, false);
+		byte[] padded = java.util.Arrays.copyOf(skin, SkinFiles.MAX_BYTES + 1);
+		Files.write(big.toPath(), padded);
+		assertEquals("looks.not_a_skin_file", assertThrows(java.io.IOException.class, () -> SkinFiles.read(big)).getMessage());
+		File hd = new File(dir.toFile(), "hd.png");
+		Files.write(hd.toPath(), skin);
+		assertTrue(java.util.Arrays.equals(skin, SkinFiles.read(hd)), "HD bytes are passed through untouched");
+	}
+
+	@Test
 	void findsSkinFilesNewestFirstAndReadsOnlyThose(@TempDir Path dir) throws Exception {
 		File game = dir.toFile();
 		File old = new File(game, "old-knight.png");
@@ -64,7 +119,7 @@ class SkinFilesTest {
 		fresh.getParentFile().mkdirs();
 		Files.write(fresh.toPath(), png(64, 32, false));
 		fresh.setLastModified(2_000_000L);
-		Files.write(new File(game, "screenshot.png").toPath(), png(128, 64, false));
+		Files.write(new File(game, "screenshot.png").toPath(), png(128, 96, false));
 		Files.write(new File(game, "notes.txt").toPath(), new byte[] {1});
 		Files.write(new File(game, "broken.png").toPath(), new byte[] {1, 2, 3});
 		List<String> names = new ArrayList<String>();

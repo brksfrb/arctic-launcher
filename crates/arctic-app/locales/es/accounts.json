@@ -62,6 +62,7 @@
   "accounts.password_again": "Repite la contraseña",
   "accounts.password_at_least_8": "Contraseña (al menos 8 caracteres)",
   "accounts.password_changed": "Contraseña cambiada",
+  "accounts.password_too_short": "La contraseña debe tener al menos 8 caracteres.",
   "accounts.passwords_differ": "Las dos contraseñas no coinciden.",
   "accounts.play_as_a_guest": "Jugar como invitado",
   "accounts.playing_as": "Jugando como {username}",

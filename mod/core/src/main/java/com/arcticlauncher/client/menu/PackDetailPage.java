@@ -74,8 +74,8 @@ final class PackDetailPage {
 			int cw = (rowW - (cols - 1) * GAP) / cols;
 			int ch = cw * 9 / 16;
 			for (int i = 0; i < d.gallery.size(); i++) {
-				final String url = d.gallery.get(i).url;
-				put(host, scroll, new GalleryBox(icons, url), x + (i % cols) * (cw + GAP), y + (i / cols) * (ch + GAP), cw, ch);
+				final PackBrowser.Shot shot = d.gallery.get(i);
+				put(host, scroll, new GalleryBox(icons, shot.url, shot.thumb), x + (i % cols) * (cw + GAP), y + (i / cols) * (ch + GAP), cw, ch);
 			}
 			y += (d.gallery.size() + cols - 1) / cols * (ch + GAP) + GAP;
 		}
@@ -203,17 +203,19 @@ final class PackDetailPage {
 	private static final class GalleryBox extends Widget {
 		private final PackIcons icons;
 		private final String url;
+		private final String thumb;
 
-		GalleryBox(PackIcons icons, String url) {
+		GalleryBox(PackIcons icons, String url, String thumb) {
 			this.icons = icons;
 			this.url = url;
+			this.thumb = thumb;
 			enabled = false;
 		}
 
 		@Override
 		protected void draw(Gfx g, Style s, int mx, int my, float dt) {
 			Draw.round(g, x, y, x + w, y + h, 3, Draw.alpha(s.accent, 0.12f));
-			PackIcons.Image img = icons.gallery(url);
+			PackIcons.Image img = icons.gallery(url, thumb);
 			if (img == null) {
 				Draw.centered(g, Lang.t("looks.loading"), x + w / 2, y + (h - 8) / 2, s.muted, false);
 				return;

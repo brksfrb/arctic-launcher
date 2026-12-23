@@ -4,8 +4,11 @@
 //! `process::spawn` starts Minecraft as a child process and watches it from
 //! background threads.
 
+pub(crate) mod ansi_paths;
 pub mod args;
+pub mod display_probe;
 pub mod exit_diagnostics;
+mod fabric_cache;
 pub(crate) mod fabric_refresh;
 pub mod files;
 mod game_window;
@@ -517,6 +520,15 @@ fn prepare_in(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Resul
     // once, so it uses what is on disk and never waits on timeouts. The answer belongs to this
     // launch alone and ends with its preparation.
     let _offline = crate::net::offline::OfflineLaunch::begin(req.dirs);
+    // Every launch path (GUI, CLI, examples) goes through here with its final game dir.
+    session::repair_sodium_options(&game_dir.join("config"));
+    // Fabric reuses a truncated remap cache jar forever (crash #1155). Legacy Fabric is a Fabric loader.
+    if matches!(
+        req.instance.loader,
+        crate::instances::Loader::Fabric { .. } | crate::instances::Loader::Quilt { .. }
+    ) {
+        fabric_cache::repair(game_dir);
+    }
     prepare_files(req, game_dir, progress).map_err(needs_internet_once)
 }
 

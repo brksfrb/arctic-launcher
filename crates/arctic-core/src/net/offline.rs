@@ -241,13 +241,15 @@ pub fn detect_recent(_dirs: &crate::storage::DataDirs) -> bool {
 }
 
 /// The proxy to check instead of the internet: the launcher's own setting, else one from the
-/// environment (`ALL_PROXY`, `HTTPS_PROXY`) that the HTTP client also honors.
+/// environment (`ALL_PROXY`, `HTTPS_PROXY`) or the OS that the HTTP client also honors.
 pub fn proxy_address(settings: Option<&crate::proxy::ProxySettings>) -> Option<String> {
     if let Some(proxy) = settings.and_then(crate::proxy::ProxySettings::active) {
         return Some(format!("{}:{}", proxy.host.trim(), proxy.port));
     }
-    let env = ureq::Proxy::try_from_env()?;
-    Some(format!("{}:{}", env.host(), env.port()))
+    if let Some(env) = ureq::Proxy::try_from_env() {
+        return Some(format!("{}:{}", env.host(), env.port()));
+    }
+    super::sysproxy::host_port()
 }
 
 /// True only when EVERY item is [`Probe::Down`] within `budget`. One that answers, one that is

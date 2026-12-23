@@ -1,4 +1,5 @@
 package com.arcticlauncher.legacy.mixin;
+//#if MC >= 1.8
 import com.arcticlauncher.legacy.LegacyGlassCtm;
 import com.arcticlauncher.legacy.GlassQuad;
 import com.arcticlauncher.legacy.ArcticLegacy;
@@ -25,3 +26,5 @@ abstract class GlassLegacyBakedQuadMixin implements GlassQuad {
 	}
 	@Override public LegacyGlassCtm.Variants arctic$ctm() { return arctic$variants; }
 }
+// 1.8+ only: 1.7.10 has no baked quads (its connected glass is chosen per face in GlassLegacyRenderMixin).
+//#endif

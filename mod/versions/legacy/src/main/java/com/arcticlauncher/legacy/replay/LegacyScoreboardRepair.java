@@ -48,7 +48,13 @@ final class LegacyScoreboardRepair {
 		}
 		if (packet instanceof ScoreboardPlayerUpdateS2CPacket) {
 			ScoreboardPlayerUpdateS2CPacket p = (ScoreboardPlayerUpdateS2CPacket) packet;
-			if (SCORE_CHANGE.equals(p.getType().name())) {
+			//#if MC >= 1.8
+			boolean change = SCORE_CHANGE.equals(p.getType().name());
+			//#else
+			// 1.7.10 numbers it: 0 sets the score, 1 removes the player's scores.
+			boolean change = p.method_7897() == 0;
+			//#endif
+			if (change) {
 				// A score for an objective that isn't there would hang on a null objective.
 				ensureObjective(board, p.getObjectiveName());
 				// Still missing (an empty name, or one over 16 characters that the game refuses to

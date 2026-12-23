@@ -58,7 +58,7 @@ Java 8u202, Legacy Fabric Loader 0.20.1, and no user mods.
 | 1.5.1, Knot | Not run | Main menu, `en_US` |
 | 1.5.2, pure vanilla LaunchWrapper | Not run | Main menu, `en_US` |
 
-Arctic Client currently has no target below 1.8.9 (`mod/targets.json`),
+Arctic Client currently has no target below 1.7.10 (`mod/targets.json`),
 so there is no separate 1.5.2 Arctic mod to validate. No versions were
 removed. Other pre-1.6 releases use the same resource-layout detection;
 the live matrix is representative, not an exhaustive test of every release

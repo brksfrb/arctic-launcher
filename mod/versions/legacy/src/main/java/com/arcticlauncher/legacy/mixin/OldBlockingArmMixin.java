@@ -1,6 +1,6 @@
 //#if MC < 1.9
 package com.arcticlauncher.legacy.mixin;
-
+//#if MC >= 1.8
 import com.arcticlauncher.client.ArcticClient;
 import com.arcticlauncher.legacy.LegacyOldItems;
 import net.minecraft.client.render.entity.model.BiPedModel;
@@ -21,4 +21,5 @@ abstract class OldBlockingArmMixin {
 		return ArcticClient.config().oldThirdPerson && LegacyOldItems.placing() ? 0f : inward;
 	}
 }
+//#endif
 //#endif
