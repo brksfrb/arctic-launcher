@@ -517,6 +517,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 		return false;
 	}
 
+	/** The game draws the eye height and look direction lines with the hitbox (not 1.7.10, which draws only the box). */
+	default boolean hitboxLinesWork() {
+		return true;
+	}
+
 	/** The 1.7 animations (swing while blocking) work on this version: only where swords block (1.8.9). */
 	default boolean oldAnimationsWork() {
 		return false;

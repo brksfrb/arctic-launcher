@@ -14,6 +14,7 @@ import com.arcticlauncher.client.feature.FolderOpener;
 import com.arcticlauncher.client.feature.KillAudio;
 import com.arcticlauncher.client.feature.KillEffects;
 import com.arcticlauncher.client.feature.DebugStyle;
+import com.arcticlauncher.client.feature.HitboxStyle;
 import com.arcticlauncher.client.feature.DurabilityWatch;
 import com.arcticlauncher.client.feature.QuickMessages;
 import com.arcticlauncher.client.feature.TitlePanorama;
@@ -30,6 +31,7 @@ final class ModCatalog {
 	private static final int[] WATERMARK_COLORS = {0xFFFFFFFF, 0xFF7DD3FC, 0xFF86EFAC, 0xFFFDE047, 0xFFFB923C, 0xFFF87171, 0xFFE879F9, 0xFFC4B5FD};
 	private static final int[] POINTER_COLORS = {0xFF7DD3FC, 0xFFFFFFFF, 0xFF86EFAC, 0xFFFDE047, 0xFFF87171, 0xFFE879F9};
 	private static final int[] DAMAGE_COLORS = {0xFFE11D48, 0xFFF97316, 0xFFFDE047, 0xFF7DD3FC, 0xFFA78BFA, 0xFFFFFFFF};
+	private static final int[] HITBOX_COLORS = {0xFFFFFFFF, 0xFFF87171, 0xFFF97316, 0xFFFDE047, 0xFF86EFAC, 0xFF7DD3FC, 0xFFE879F9};
 	private static final int[] HIT_COLORS = {0xFFFFFFFF, 0xFF7DD3FC, 0xFF86EFAC, 0xFFFDE047, 0xFFF97316, 0xFFE879F9};
 	private static final String[] TIMES = {"mods.time.day", "mods.time.noon", "mods.time.sunset", "mods.time.night", "mods.time.midnight"};
 	private static final int[] TIME_TICKS = {1000, 6000, 12500, 13500, 18000};
@@ -544,8 +546,9 @@ final class ModCatalog {
 				Category.GAMEPLAY, "pickup picked up item loot feed hud collect")
 				.toggle(() -> c.pickupFeed, on -> c.pickupFeed = on));
 		out.add(new Mod("hitboxes", Lang.t("mods.hitboxes"), Lang.t("mods.every_players_and_mobs_hitbox_as_a_box_like"), "hitboxes",
-				Category.GAMEPLAY, "hitbox combat box f3 reach")
-				.toggle(() -> c.hitboxes, on -> c.hitboxes = on));
+				Category.GAMEPLAY, "hitbox combat box f3 reach color colour team eye look line direction player hostile")
+				.toggle(() -> c.hitboxes, on -> c.hitboxes = on)
+				.settings((host, f) -> hitboxSettings(host, f, c, p)));
 		out.add(new Mod("debugscreen", Lang.t("mods.debug_screen"), Lang.t("mods.a_colorful_f3_screen_labels_and_values_in"), "debugscreen",
 				Category.VISUAL, "f3 debug betterf3 coordinates info")
 				.toggle(() -> c.debugStyle, on -> c.debugStyle = on)
@@ -1060,6 +1063,36 @@ final class ModCatalog {
 		}
 		out.add(new Mod("packs", Lang.t("mods.packs_shaders"), Lang.t("mods.resource_packs_and_shaders_from_modrinth"), "packs", Category.VISUAL,
 				"texture resource pack shader iris modrinth").page(PacksTab::new));
+	}
+
+	/** Hitboxes: colors (all, per kind of entity), the parts that are drawn, players and teams. */
+	private static void hitboxSettings(Host host, Form f, final ClientConfig c, Platform p) {
+		f.section(Lang.t("mods.colors"));
+		f.swatches(Lang.t("mods.hitbox_default_color"), HITBOX_COLORS, () -> 0xFF000000 | c.hitboxColor, v -> c.hitboxColor = v & 0xFFFFFF);
+		for (int i = 0; i < HitboxStyle.LABELS.length; i++) {
+			final int kind = i;
+			final String label = Lang.t(HitboxStyle.LABELS[i]);
+			final boolean own = HitboxStyle.kindColor(c, HitboxStyle.Kind.values()[i]) != HitboxStyle.DEFAULT;
+			f.choice(label, Lang.all("mods.hitbox_use_default", "mods.hitbox_use_color"), () -> own ? 1 : 0,
+					choice -> HitboxStyle.setKindColor(c, kind, choice == 0 ? HitboxStyle.DEFAULT : c.hitboxColor));
+			if (own) {
+				f.swatches(Lang.t("mods.hitbox_color_of", label), HITBOX_COLORS,
+						() -> 0xFF000000 | HitboxStyle.kindColor(c, HitboxStyle.Kind.values()[kind]),
+						v -> HitboxStyle.setKindColor(c, kind, v & 0xFFFFFF));
+			}
+		}
+		f.note(Lang.t("mods.hitbox_f3_note"));
+		f.section(Lang.t("mods.hitbox_parts"));
+		f.toggle(Lang.t("mods.hitbox_box"), Lang.t("mods.hitbox_box_hint"), () -> c.hitboxBox, on -> c.hitboxBox = on);
+		if (p.hitboxLinesWork()) {
+			f.toggle(Lang.t("mods.hitbox_eye_line"), Lang.t("mods.hitbox_eye_line_hint"), () -> c.hitboxEyeLine, on -> c.hitboxEyeLine = on);
+			f.toggle(Lang.t("mods.hitbox_look_line"), Lang.t("mods.hitbox_look_line_hint"), () -> c.hitboxLookLine, on -> c.hitboxLookLine = on);
+		}
+		f.section(Lang.t(HitboxStyle.LABELS[0]));
+		f.toggle(Lang.t("mods.hitbox_team_colors"), Lang.t("mods.hitbox_team_colors_hint"), () -> c.hitboxTeamColors, on -> c.hitboxTeamColors = on);
+		chatField(f, Lang.t("mods.hitbox_player_colors"), "brksfrb=#FF0000, brksfrb2=#00FF00", () -> c.hitboxPlayerColors,
+				text -> c.hitboxPlayerColors = text);
+		f.note(Lang.t("mods.hitbox_player_colors_note"));
 	}
 
 	private static void chatField(Form f, String label, String hint, java.util.function.Supplier<String> get,

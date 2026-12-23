@@ -432,6 +432,11 @@ processResources {
 			resolver: atLeast('1.17'),
 			// 26.1+ keep the hitbox switch in the debug screen's entry list.
 			debugEntries: atLeast('1.21.9'),
+			// Hitboxes mod colors and parts: the game's hitbox drawing by version (see the Hitbox*Mixin classes).
+			hitboxGl: atLeast('1.13') && !atLeast('1.15'),
+			hitboxLines: atLeast('1.15') && !atLeast('1.21.5'),
+			hitboxExtract: atLeast('1.21.5') && !atLeast('1.21.11'),
+			hitboxGizmo: atLeast('1.21.11'),
 			// The F3 screen's two text lists (Debug Screen mod); from 1.21.9 it is a list of entries.
 			debugText: atLeast('1.14'),
 			slotLocks: atLeast('1.14'),

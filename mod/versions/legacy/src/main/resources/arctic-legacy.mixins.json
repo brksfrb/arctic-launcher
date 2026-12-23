@@ -60,6 +60,7 @@
 		"WorldMixin",
 		"SoundVolumeMixin",
 		"MobSizeLegacyMixin",
+		"HitboxLegacyMixin",
 		"FogLegacyMixin",
 		"SkyRenderLegacyMixin",
 		"SkyGameRendererLegacyMixin",

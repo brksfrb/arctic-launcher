@@ -436,6 +436,23 @@ public final class ClientConfig {
 	public boolean saturationBar;
 	/** Every entity's hitbox box drawn (like F3+B), from one switch. */
 	public boolean hitboxes;
+	/** Hitboxes: the color of every box (RGB; white is the game's). */
+	public int hitboxColor = 0xFFFFFF;
+	/** Hitboxes: a color per kind of entity (RGB), or -1 to use {@link #hitboxColor}. */
+	public int hitboxColorPlayers = -1;
+	public int hitboxColorHostile = -1;
+	public int hitboxColorPassive = -1;
+	public int hitboxColorProjectiles = -1;
+	public int hitboxColorItems = -1;
+	public int hitboxColorOther = -1;
+	/** Hitboxes: which parts are drawn (all of them, like the game). */
+	public boolean hitboxBox = true;
+	public boolean hitboxEyeLine = true;
+	public boolean hitboxLookLine = true;
+	/** Hitboxes: a player on a scoreboard team gets the team's color. */
+	public boolean hitboxTeamColors;
+	/** Hitboxes: a color for single players, "name=#RRGGBB" separated by commas. */
+	public String hitboxPlayerColors = "";
 	/** Chunk Borders: the chunk edges as lines, like F3+G in one click. */
 	public boolean chunkBorders;
 	/** Light Overlay: markers on the ground where hostile mobs can spawn (red now, yellow at night, green safe). */
@@ -608,6 +625,7 @@ public final class ClientConfig {
 			titlePanorama = "";
 		}
 		// A file from before the setting has no value (the field keeps 10); a hand-edited one may be nonsense.
+		com.arcticlauncher.client.feature.HitboxStyle.sanitize(this);
 		durabilityPercent = com.arcticlauncher.client.feature.DurabilityWatch.clampPercent(durabilityPercent);
 		if (durabilityTypes == null) {
 			durabilityTypes = new java.util.ArrayList<String>();
