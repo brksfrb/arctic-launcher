@@ -59,6 +59,21 @@ pub fn read(dir: &Path, hash: &str) -> Result<Vec<u8>> {
     std::fs::read(&path).map_err(|e| Error::io(&path, e))
 }
 
+/// The kept capes for the in-game Cosmetics menu: `[{"hash": "...", "png": "<base64>"}, ...]`, newest first.
+pub fn for_game(dir: &Path) -> Result<String> {
+    use base64::Engine as _;
+    let mut out = Vec::new();
+    for hash in list(dir).into_iter().take(32) {
+        if let Ok(bytes) = read(dir, &hash) {
+            out.push(serde_json::json!({
+                "hash": hash,
+                "png": base64::engine::general_purpose::STANDARD.encode(&bytes),
+            }));
+        }
+    }
+    serde_json::to_string(&out).map_err(|e| Error::Other(e.to_string()))
+}
+
 /// Forget one (what's worn stays worn).
 pub fn remove(dir: &Path, hash: &str) -> Result<()> {
     if !is_hash(hash) {

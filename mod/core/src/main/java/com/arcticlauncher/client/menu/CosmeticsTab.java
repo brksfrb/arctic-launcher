@@ -553,17 +553,35 @@ final class CosmeticsTab implements MenuTab {
 				}
 			});
 		}
-		if (worn != null && looks.presetFor(worn) == null && Wardrobe.matches(Lang.t("looks.your_cape"), search)) {
-			// A cape of your own (made in the launcher): kept on the list while it is worn.
-			cards.add(new Card(Lang.t("looks.your_cape"), null, true, Card.CAPE, worn, null) {
+		List<String> ownCapes = new ArrayList<String>(ArcticClient.launcherSkins().capes());
+		if (worn != null && looks.presetFor(worn) == null && !ownCapes.contains(worn)) {
+			ownCapes.add(0, worn);
+		}
+		String yourCapeLabel = Lang.t("looks.your_cape");
+		for (int i = 0; i < ownCapes.size(); i++) {
+			final String hash = ownCapes.get(i);
+			final boolean isWorn = hash.equals(worn);
+			String label = ownCapes.size() > 1 ? yourCapeLabel + " #" + (i + 1) : yourCapeLabel;
+			if (!Wardrobe.matches(label, search) || (equippedOnly && !isWorn)) {
+				continue;
+			}
+			cards.add(new Card(label, null, isWorn, Card.CAPE, hash, null) {
 				@Override
 				DollStudio.Spec onYou(DollStudio.Spec now) {
-					return now;
+					List<String> kept = Wardrobe.withoutCapes(entries, now.cosmetics);
+					DollStudio.Spec with = now.withCape(hash);
+					return kept == null ? with : with.withCosmetics(kept);
 				}
 
 				@Override
 				void pick() {
-					looks.apply(LookEdit.noCape());
+					if (isWorn) {
+						looks.apply(LookEdit.noCape());
+						return;
+					}
+					LookEdit edit = LookEdit.capeHash(hash);
+					List<String> kept = Wardrobe.withoutCapes(entries, wornIds());
+					looks.apply(kept == null ? edit : edit.then(LookEdit.cosmetics(kept)));
 				}
 			});
 		}
@@ -745,7 +763,7 @@ final class CosmeticsTab implements MenuTab {
 		state.append('|').append(mine == null ? null : mine.skin).append('|').append(mine != null && mine.slim);
 		state.append('|').append(mine == null ? null : mine.cape).append('|').append(mine == null ? null : mine.cosmetics);
 		state.append('|').append(looks.presets().size()).append('|').append(looks.cosmetics().items().size()).append('|').append(looks.cosmetics().loaded());
-		state.append('|').append(library.skins().size()).append('|').append(library.loaded()).append('|').append(library.problem());
+		state.append('|').append(library.skins().size()).append('|').append(library.capes().size()).append('|').append(library.loaded()).append('|').append(library.problem());
 		state.append('|').append(looks.presets().isEmpty() && looks.busy()).append('|').append(looks.studio().ownSkinSlim());
 		if (GalleryView.SECTION.equals(section)) {
 			state.append('|').append(gallery.state());

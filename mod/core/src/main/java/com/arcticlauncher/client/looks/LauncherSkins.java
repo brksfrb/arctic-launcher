@@ -43,6 +43,7 @@ public final class LauncherSkins {
 	private final String bridgeUrl;
 	private final String secret;
 	private volatile List<Skin> skins = Collections.emptyList();
+	private volatile List<String> capes = Collections.emptyList();
 	private volatile boolean loading;
 	private volatile boolean loaded;
 	private volatile String problem;
@@ -59,6 +60,11 @@ public final class LauncherSkins {
 
 	public List<Skin> skins() {
 		return skins;
+	}
+
+	/** Your uploaded capes from the launcher (texture hashes, newest first). */
+	public List<String> capes() {
+		return capes;
 	}
 
 	public boolean loaded() {
@@ -78,6 +84,7 @@ public final class LauncherSkins {
 		Thread t = new Thread(() -> {
 			try {
 				skins = parse(GSON.fromJson(Http.getText(bridgeUrl + "/v1/skins", secret), JsonElement.class));
+				refreshCapes();
 				problem = null;
 			} catch (Exception e) {
 				problem = Lang.t("looks.couldnt_reach_arctic_launcher");
@@ -218,6 +225,42 @@ public final class LauncherSkins {
 			}
 			JsonElement slim = o.get("slim");
 			out.add(new Skin(id, name, slim != null && slim.isJsonPrimitive() && slim.getAsBoolean(), texture));
+		}
+		return Collections.unmodifiableList(out);
+	}
+
+	private void refreshCapes() {
+		try {
+			JsonElement reply = GSON.fromJson(Http.getText(bridgeUrl + "/v1/capes", secret), JsonElement.class);
+			capes = parseCapes(reply);
+		} catch (Exception ignored) {
+			// Older launchers without /v1/capes simply keep the empty list.
+		}
+	}
+
+	private List<String> parseCapes(JsonElement reply) {
+		List<String> out = new ArrayList<String>();
+		if (reply == null || !reply.isJsonArray()) {
+			return out;
+		}
+		for (JsonElement e : reply.getAsJsonArray()) {
+			if (!e.isJsonObject() || out.size() >= 32) {
+				continue;
+			}
+			JsonObject o = e.getAsJsonObject();
+			String hash = Looks.stringField(o, "hash");
+			String png = Looks.stringField(o, "png");
+			if (hash == null || hash.length() != 40 || png == null) {
+				continue;
+			}
+			byte[] bytes;
+			try {
+				bytes = Base64.getDecoder().decode(png);
+			} catch (IllegalArgumentException bad) {
+				continue;
+			}
+			ArcticClient.looks().registerOwnCape(hash, bytes);
+			out.add(hash);
 		}
 		return Collections.unmodifiableList(out);
 	}

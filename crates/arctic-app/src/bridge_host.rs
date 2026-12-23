@@ -322,6 +322,19 @@ impl bridge::Accounts for AppAccounts {
         ))
     }
 
+    fn capes(&self) -> arctic_core::Result<String> {
+        let dirs = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .tasks
+            .dirs()
+            .clone();
+        arctic_core::skins::capes::for_game(&arctic_core::skins::capes::dir(
+            dirs.profile_root(),
+        ))
+    }
+
     fn wear_skin(&self, id: Option<&str>) -> arctic_core::Result<()> {
         let tasks = self
             .0
