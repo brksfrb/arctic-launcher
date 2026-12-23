@@ -518,13 +518,15 @@ const RULES: &[Rule] = &[
     Rule {
         // The system couldn't give Java the memory it was told to take (Windows: the paging file is
         // too small for it; "errno=1455").
-        pattern: r"There is insufficient memory for the Java Runtime Environment|Native memory allocation \(mmap\) failed|errno=1455",
-        explain: |_, _| {
-            Diagnosis::new(
-                "Not enough memory for the memory setting",
-                "Minecraft was told to take more memory than this computer could give it. Lower the Maximum in Settings → Memory (or the instance's own setting), or close other programs.",
-                Vec::new(),
-            )
+        pattern: JVM_MEMORY_FAILURE,
+        explain: |_, text| {
+            let mut detail = "Minecraft was told to take more memory than this computer could give it. Lower the Maximum in Settings → Memory (or the instance's own setting), or close other programs.".to_owned();
+            if paging_file_full(text) {
+                detail.push_str(
+                    " Windows' paging file is full: close other programs, let Windows manage the page file size, or restart the PC.",
+                );
+            }
+            Diagnosis::new(MEMORY_SETTING_TITLE, detail, Vec::new())
         },
     },
     Rule {
@@ -2450,7 +2452,49 @@ pub(crate) fn java_fatal_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     Some((diagnosis, head_of(fatal, 2048).to_owned()))
 }
 
+/// The JVM could not get memory from the system (Windows: the paging file is too small, errno 1455).
+const JVM_MEMORY_FAILURE: &str = r"There is insufficient memory for the Java Runtime Environment|Native memory allocation \(mmap\) failed|errno=1455";
+
+const MEMORY_SETTING_TITLE: &str = "Not enough memory for the memory setting";
+
+fn jvm_memory_failure_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(JVM_MEMORY_FAILURE).unwrap())
+}
+
+fn paging_file_full(text: &str) -> bool {
+    text.contains("errno=1455")
+        || text
+            .to_ascii_lowercase()
+            .contains("paging file is too small")
+}
+
+fn has_jvm_memory_failure(text: &str) -> bool {
+    jvm_memory_failure_re().is_match(text) || paging_file_full(text)
+}
+
+/// The line that names a fatal JVM memory failure, for the report's first error. Keeps the `# `
+/// prefix of the hs_err line, which the server recognizes.
+fn jvm_memory_failure_line(text: &str) -> Option<&str> {
+    let hs_err = |needle: &str| {
+        text.lines()
+            .find(|l| l.contains(needle))
+            .and_then(|l| l.find("# ").map(|i| &l[i..]))
+    };
+    hs_err("# Native memory allocation (mmap) failed")
+        .or_else(|| hs_err("# There is insufficient memory for the Java Runtime Environment"))
+        .or_else(|| {
+            text.lines()
+                .find(|l| l.contains("os::commit_memory") && l.contains("failed"))
+        })
+        .or_else(|| text.lines().find(|l| jvm_memory_failure_re().is_match(l)))
+}
+
 pub(crate) fn native_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    // A JVM that could not get memory exits with a native code, but memory is the cause.
+    if has_jvm_memory_failure(text) {
+        return None;
+    }
     if text.contains("---- Minecraft Crash Report ----")
         || text.contains("---- crash report ----\n")
         || text.contains("A fatal error has been detected by the Java Runtime Environment")
@@ -5000,7 +5044,13 @@ impl Report {
         let native_error = crash_report
             .and_then(native_first_error)
             .or_else(|| native_first_error(&all));
-        let error = if let Some(error) = native_error.as_deref().or(sodium_error.as_deref()) {
+        let memory_error = diagnosis
+            .as_ref()
+            .filter(|(d, _)| d.title == MEMORY_SETTING_TITLE)
+            .and_then(|_| jvm_memory_failure_line(&diagnosis_text));
+        let error = if let Some(error) = memory_error {
+            Some(error)
+        } else if let Some(error) = native_error.as_deref().or(sodium_error.as_deref()) {
             Some(error)
         } else if let Some((_, matched)) = wrong_java {
             Some(matched.as_str())
@@ -5210,6 +5260,17 @@ impl Report {
                     || d.title == crate::crash_suspect::THREADING_TITLE
                     || (d.title.ends_with(crate::crash_conflicts::CONFIG_CORRUPT)
                         && !title.ends_with(crate::crash_conflicts::CONFIG_CORRUPT))
+            })
+            .map_or(title, |(d, _)| d.title.clone());
+        // A JVM that could not get memory ends with a native exit code: memory is the cause.
+        let title = diagnosis
+            .as_ref()
+            .filter(|(d, _)| {
+                d.title == MEMORY_SETTING_TITLE
+                    && (title.is_empty()
+                        || title == "unknown"
+                        || title.starts_with("Game exited with code")
+                        || title.starts_with("Minecraft crashed in native code"))
             })
             .map_or(title, |(d, _)| d.title.clone());
         let title = match &earlier_mixin {
@@ -9646,6 +9707,62 @@ USERNAME=someone
 
     fn title(text: &str) -> String {
         diagnose(text).map(|d| d.title).unwrap_or_default()
+    }
+
+    const PAGING_FILE_LOG: &str = "[21:20:08] [Render thread/ERROR] Couldn't load mru pack metadata: com.google.gson.stream.MalformedJsonException: Use JsonReader.setStrictness(Strictness.LENIENT) to accept malformed JSON at line 4 column 24 path $.pack.pack_format
+    net.minecraft.class_4355: Realms authentication error with message 'java.lang.RuntimeException: Failed to parse into SignedJWT: 0'
+[stderr] OpenJDK 64-Bit Server VM warning: INFO: os::commit_memory(0x00000000cc000000, 33554432, 0) failed; error='The paging file is too small for this operation to complete' (DOS error/errno=1455)
+[stdout] # There is insufficient memory for the Java Runtime Environment to continue.
+[stdout] # Native memory allocation (mmap) failed to map 33554432 bytes. Error detail: G1 virtual space
+[Arctic diagnostics] process ended after 322085 ms; exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast); pid=16648 launch=test-instance; shutdown hook: did not run (the process did not go through a normal Java shutdown: native exit or an external kill); window opened";
+    const MEMORY_TITLE: &str = "Not enough memory for the memory setting";
+
+    #[test]
+    fn paging_file_failure_beats_the_native_exit_code() {
+        assert!(native_diagnosis(PAGING_FILE_LOG).is_none());
+        let diagnosis = diagnose(PAGING_FILE_LOG).unwrap();
+        assert_eq!(diagnosis.title, MEMORY_TITLE);
+        assert!(diagnosis.detail.ends_with(
+            " Windows' paging file is full: close other programs, let Windows manage the page file size, or restart the PC."
+        ));
+        // Without the Windows markers the detail is unchanged.
+        let plain = diagnose(
+            "# There is insufficient memory for the Java Runtime Environment to continue.\n# Native memory allocation (mmap) failed to map 1 bytes.",
+        )
+        .unwrap();
+        assert!(!plain.detail.contains("paging file"));
+
+        let report = Report::build(
+            "1.21.11",
+            "Fabric",
+            "Minecraft crashed in native code",
+            &[PAGING_FILE_LOG],
+            &[],
+            None,
+            None,
+        );
+        assert_eq!(report.title, MEMORY_TITLE);
+        let first = report
+            .log
+            .split_once("---- first error ----\n")
+            .unwrap()
+            .1
+            .lines()
+            .next()
+            .unwrap();
+        assert!(
+            first.starts_with("# Native memory allocation (mmap) failed"),
+            "{first}"
+        );
+        assert!(!first.contains("SignedJWT") && !first.contains("pack metadata"));
+
+        // A native exit without memory lines is still a native crash.
+        let native = "[Arctic diagnostics] process ended after 5 ms; exit code -1073740791 (0xC0000409; STATUS_STACK_BUFFER_OVERRUN / fail-fast); pid=1";
+        assert_eq!(
+            native_diagnosis(native).unwrap().0.title,
+            "Minecraft crashed in native code"
+        );
+        assert_eq!(title(native), "Minecraft crashed in native code");
     }
 
     #[test]
