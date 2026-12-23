@@ -412,7 +412,6 @@ fn repair_pending(dir: &Path, request: &str, embedded_ack: &str) -> Result<bool>
         && read_marker(&dir.join(REPAIR_ACK))?.as_deref() != Some(request))
 }
 
-#[cfg(any(windows, test))]
 pub(crate) fn is_runtime_control_file(name: &std::ffi::OsStr) -> bool {
     [MARKER, REPAIR, REPAIR_ACK]
         .iter()

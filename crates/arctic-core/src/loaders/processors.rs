@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::error::IoContext;
-use crate::launch::{args::java4shell_flags, process::runtime_major_version};
+use crate::launch::{ansi_paths, args::java4shell_flags, process::runtime_major_version};
 use crate::net::{DownloadJob, download_all, sha1_file};
 use crate::storage::load_json;
 use crate::versions::maven_path;
@@ -177,12 +177,24 @@ fn run_one(ctx: &Context, p: &Processor, args: &[String], jvm_flags: &[&str]) ->
     }
     let classpath = std::env::join_paths(&classpath)
         .map_err(|e| Error::Other(format!("invalid installer classpath: {e}")))?;
-    let mut cmd = Command::new(crate::launch::process::ansi_exe_or_same(&ctx.java));
-    cmd.args(jvm_flags)
-        .arg("-cp")
-        .arg(classpath)
-        .arg(&main)
-        .args(args);
+    let (java, _) = crate::launch::process::ansi_exe(&ctx.java)?;
+    let mut cmd = Command::new(java);
+    cmd.args(jvm_flags).arg("-cp");
+    if cfg!(windows) {
+        // Paths Java can't read (see `ansi_paths`): the tool's jars as links, its own arguments (some are
+        // files it writes) through a junction.
+        let base = std::env::current_dir().unwrap_or_default();
+        let base = base.to_string_lossy();
+        let jars = [classpath.to_string_lossy().into_owned()];
+        let rewrite = |args: &[String], usage| {
+            ansi_paths::rewrite_args(args, &base, &ansi_paths::Native, usage).map(|(args, _)| args)
+        };
+        cmd.args(rewrite(&jars, ansi_paths::Use::Launch)?)
+            .arg(&main)
+            .args(rewrite(args, ansi_paths::Use::Tool)?);
+    } else {
+        cmd.arg(classpath).arg(&main).args(args);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
