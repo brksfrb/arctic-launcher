@@ -1,11 +1,15 @@
 //! Linux pre-launch display probe for LWJGL 2 versions (<= 1.12.2).
 //!
 //! LWJGL 2 reads its display modes from `xrandr`; when that yields nothing the game dies with
-//! "No modes available". The probe runs `xrandr -q` once with a short timeout and returns one
-//! log line (`LOG_PREFIX ...`) that the crash diagnosis reads back. It runs nothing else, sends
-//! nothing anywhere and logs only the session type, whether the display variables are set (a
-//! plain `:0` style name is kept, anything else is just "set") and a few truncated lines of
-//! xrandr output.
+//! "No modes available", or with an `ArrayIndexOutOfBoundsException` in
+//! `LinuxDisplay.getAvailableDisplayModes` (LWJGL takes `XRandR.getScreenNames()[0]` and the
+//! list is empty when `xrandr -q` prints no `connected` output). The probe runs `xrandr -q` once
+//! with a short timeout and returns one log line (`LOG_PREFIX ...`) that the crash diagnosis
+//! reads back. When xrandr gives LWJGL nothing to work with, it also names the JVM flag that
+//! makes LWJGL skip xrandr (it then uses XF86VidMode or the current screen size). It runs
+//! nothing else, sends nothing anywhere and logs only the session type, whether the display
+//! variables are set (a plain `:0` style name is kept, anything else is just "set") and a few
+//! truncated lines of xrandr output.
 
 use std::io::Read;
 use std::process::{Command, Stdio};
@@ -13,6 +17,12 @@ use std::time::{Duration, Instant};
 
 /// Stable prefix of the log line; `crash.rs` looks for it.
 pub const LOG_PREFIX: &str = "[Arctic] Linux display probe:";
+
+/// The privileged boolean LWJGL 2's `LinuxDisplay.isXrandrSupported` reads; true skips xrandr.
+pub const DISABLE_XRANDR_PROPERTY: &str = "LWJGL_DISABLE_XRANDR";
+/// Marker in the probe line when [`DISABLE_XRANDR_FLAG`] was added to the launch.
+pub const FALLBACK_NOTE: &str = "LWJGL xrandr switched off";
+pub const DISABLE_XRANDR_FLAG: &str = "-DLWJGL_DISABLE_XRANDR=true";
 
 const TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_LINES: usize = 4;
@@ -39,18 +49,73 @@ pub fn uses_lwjgl2(args: &[String]) -> bool {
     })
 }
 
-/// The probe line, or `None` when it does not apply (not Linux, or not LWJGL 2).
-pub fn line_for(args: &[String]) -> Option<String> {
+/// What the probe found.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Probe {
+    /// The log line for the launch log and the crash report.
+    pub line: String,
+    /// Extra JVM flags the launch needs because xrandr is unusable (empty when the display works).
+    pub jvm_flags: Vec<String>,
+}
+
+/// The probe, or `None` when it does not apply (not Linux, or not LWJGL 2).
+pub fn probe_for(args: &[String]) -> Option<Probe> {
     if !cfg!(target_os = "linux") || !uses_lwjgl2(args) {
         return None;
     }
     let outcome = run("xrandr", &["-q"], TIMEOUT);
-    Some(format_line(
+    Some(build_probe(
+        args,
         std::env::var("XDG_SESSION_TYPE").ok().as_deref(),
         std::env::var("DISPLAY").ok().as_deref(),
         std::env::var("WAYLAND_DISPLAY").ok().as_deref(),
         &outcome,
     ))
+}
+
+pub(crate) fn build_probe(
+    args: &[String],
+    session: Option<&str>,
+    display: Option<&str>,
+    wayland: Option<&str>,
+    outcome: &Outcome,
+) -> Probe {
+    let flags = fallback_flags(args, outcome);
+    let mut line = format_line(session, display, wayland, outcome);
+    if !flags.is_empty() {
+        line.push_str(&format!("; {FALLBACK_NOTE} ({DISABLE_XRANDR_FLAG})"));
+    }
+    Probe {
+        line,
+        jvm_flags: flags,
+    }
+}
+
+/// Whether LWJGL 2 would find a screen in this xrandr run. It parses stdout whatever the exit
+/// code: a line whose second word is `connected` names a screen (`disconnected` does not).
+pub(crate) fn lists_connected_screen(stdout: &str) -> bool {
+    stdout
+        .lines()
+        .any(|l| l.split_whitespace().nth(1) == Some("connected"))
+}
+
+/// `-DLWJGL_DISABLE_XRANDR=true` when xrandr runs but gives LWJGL no screen (it would index an
+/// empty list), or hangs. Not when xrandr is not installed (LWJGL then skips it by itself), when
+/// it lists a screen, or when the player set the property themselves (either way).
+pub(crate) fn fallback_flags(args: &[String], outcome: &Outcome) -> Vec<String> {
+    let unusable = match outcome {
+        Outcome::Exited { stdout, .. } => !lists_connected_screen(stdout),
+        Outcome::TimedOut => true,
+        Outcome::SpawnFailed(_) => false,
+    };
+    let own = args
+        .iter()
+        .any(|a| a.starts_with(&format!("-D{DISABLE_XRANDR_PROPERTY}")));
+    if unusable && !own {
+        vec![DISABLE_XRANDR_FLAG.to_owned()]
+    } else {
+        Vec::new()
+    }
 }
 
 /// Run `program`, kill it after `timeout`. Never blocks longer and never panics.
@@ -287,5 +352,98 @@ mod tests {
         assert!(format_line(None, None, None, &ok).contains("exit 0, output: Screen 0"));
         let empty = run("sh", &["-c", "exit 0"], Duration::from_secs(5));
         assert!(format_line(None, None, None, &empty).ends_with("exit 0, no output"));
+    }
+
+    fn exited(code: i32, stdout: &str) -> Outcome {
+        Outcome::Exited {
+            code: Some(code),
+            stdout: stdout.to_owned(),
+            stderr: String::new(),
+        }
+    }
+
+    /// The libraries the launcher resolves for 1.8.9 + Legacy Fabric (LWJGL 2.9.4+legacyfabric.17).
+    fn legacy_fabric_args() -> Vec<String> {
+        args(&[
+            "-Xmx2G",
+            "-cp",
+            "/d/libraries/net/fabricmc/sponge-mixin/0.12.5+mixin.0.8.5/sponge-mixin-0.12.5+mixin.0.8.5.jar:/d/libraries/org/lwjgl/lwjgl/lwjgl/2.9.4+legacyfabric.17/lwjgl-2.9.4+legacyfabric.17.jar:/d/libraries/org/lwjgl/lwjgl/lwjgl_util/2.9.4+legacyfabric.17/lwjgl_util-2.9.4+legacyfabric.17.jar:/d/versions/1.8.9/1.8.9.jar",
+            "net.fabricmc.loader.impl.launch.knot.KnotClient",
+        ])
+    }
+
+    #[test]
+    fn legacy_fabric_lwjgl_coordinates_count_as_lwjgl2() {
+        assert!(uses_lwjgl2(&legacy_fabric_args()));
+        assert!(uses_lwjgl2(&args(&[
+            "-cp",
+            "/d/libraries/org/lwjgl/lwjgl/lwjgl/2.9.4-nightly-20150209/lwjgl-2.9.4-nightly-20150209.jar"
+        ])));
+        assert!(!uses_lwjgl2(&args(&[
+            "-Xmx2G",
+            "net.minecraft.client.main.Main"
+        ])));
+    }
+
+    #[test]
+    fn connected_screens_are_what_lwjgl_needs() {
+        let ok = "Screen 0: minimum 16 x 16, current 1920 x 1080, maximum 32767 x 32767\nXWAYLAND0 connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 527mm x 296mm\n   1920x1080     60.00*+\n";
+        assert!(lists_connected_screen(ok));
+        let none = "Screen 0: minimum 16 x 16, current 1920 x 1080, maximum 32767 x 32767\nHDMI-1 disconnected (normal left inverted right x axis y axis)\n";
+        assert!(!lists_connected_screen(none));
+        assert!(!lists_connected_screen(""));
+    }
+
+    #[test]
+    fn xrandr_is_switched_off_only_when_it_gives_no_screen() {
+        let a = legacy_fabric_args();
+        let flag = vec![DISABLE_XRANDR_FLAG.to_owned()];
+        let good = exited(0, "Screen 0: x\nDP-1 connected primary 1920x1080+0+0\n");
+        assert!(fallback_flags(&a, &good).is_empty());
+        // Non-zero exit but a screen listed: Java reads stdout either way.
+        assert!(fallback_flags(&a, &exited(1, "DP-1 connected 1920x1080+0+0\n")).is_empty());
+        assert_eq!(
+            fallback_flags(&a, &exited(0, "Screen 0: minimum 16 x 16\n")),
+            flag
+        );
+        assert_eq!(fallback_flags(&a, &exited(1, "")), flag);
+        assert_eq!(fallback_flags(&a, &Outcome::TimedOut), flag);
+        // Not installed: LWJGL skips xrandr itself.
+        assert!(fallback_flags(&a, &Outcome::SpawnFailed(std::io::ErrorKind::NotFound)).is_empty());
+        // The player's own choice wins, true or false.
+        for own in [
+            "-DLWJGL_DISABLE_XRANDR=false",
+            "-DLWJGL_DISABLE_XRANDR=true",
+        ] {
+            let mut a = a.clone();
+            a.insert(0, own.to_owned());
+            assert!(fallback_flags(&a, &exited(0, "")).is_empty());
+        }
+    }
+
+    #[test]
+    fn probe_line_names_the_fallback_it_applied() {
+        let a = legacy_fabric_args();
+        let p = build_probe(
+            &a,
+            Some("wayland"),
+            Some(":0"),
+            None,
+            &exited(0, "Screen 0: x\n"),
+        );
+        assert!(p.line.starts_with(LOG_PREFIX));
+        assert!(
+            p.line
+                .ends_with(&format!("{FALLBACK_NOTE} ({DISABLE_XRANDR_FLAG})"))
+        );
+        assert_eq!(p.jvm_flags, vec![DISABLE_XRANDR_FLAG.to_owned()]);
+        let ok = build_probe(&a, None, None, None, &exited(0, "DP-1 connected 1x1+0+0\n"));
+        assert!(!ok.line.contains(FALLBACK_NOTE) && ok.jvm_flags.is_empty());
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    #[test]
+    fn other_systems_are_never_probed() {
+        assert!(probe_for(&legacy_fabric_args()).is_none());
     }
 }

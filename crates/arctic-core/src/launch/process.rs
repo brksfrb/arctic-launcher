@@ -129,7 +129,19 @@ pub(super) fn spawn_with_session(
     rotate_game_log(&plan.log_file);
     let log = Arc::new(Mutex::new(File::create(&plan.log_file).at(&plan.log_file)?));
     let launch_id = super::instance_probe::new_launch_id();
-    let (args, argfile, mut ansi) = command_line(plan, &run_cwd, &launch_id, &ansi_paths::Native)?;
+    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis, and
+    // switch xrandr off for LWJGL when it would find no screen.
+    let display_probe = super::display_probe::probe_for(&plan.args);
+    let display_flags = display_probe
+        .as_ref()
+        .map_or(&[][..], |p| p.jvm_flags.as_slice());
+    let (args, argfile, mut ansi) = command_line(
+        plan,
+        &run_cwd,
+        &launch_id,
+        &ansi_paths::Native,
+        display_flags,
+    )?;
     ansi.merge(&exe_rewrites);
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
     let start = |run: &Path| {
@@ -148,10 +160,9 @@ pub(super) fn spawn_with_session(
         log::info!("{}", ansi.log_line());
         writeln!(log.lock().unwrap(), "{}", ansi.log_line()).ok();
     }
-    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis.
-    if let Some(probe) = super::display_probe::line_for(&plan.args) {
-        log::info!("{probe}");
-        writeln!(log.lock().unwrap(), "{probe}").ok();
+    if let Some(probe) = &display_probe {
+        log::info!("{}", probe.line);
+        writeln!(log.lock().unwrap(), "{}", probe.line).ok();
     }
     let started = std::time::Instant::now();
     let launched_at = std::time::SystemTime::now();
@@ -226,9 +237,11 @@ pub(super) fn spawn_with_session(
         crate::gpu_preference::diagnostics(&exe)
     );
     writeln!(log.lock().unwrap(), "{cwd_diagnostics}\n{launch_context}").ok();
+    // The probe line goes to the app's log too: the crash report is built from it, not from the log file.
     on_event(GameEvent::Output(
         [cwd_diagnostics, launch_context]
             .into_iter()
+            .chain(display_probe.map(|p| p.line))
             .map(|text| LogLine {
                 level: super::logparse::Level::Info,
                 text,
@@ -595,14 +608,25 @@ pub fn spawn_detached(plan: &LaunchPlan) -> Result<u32> {
         writeln!(log, "{}{id} {at}", runtime_repair::DETACHED).at(&plan.log_file)?;
     }
     writeln!(log, "{versions}").at(&plan.log_file)?;
-    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis.
-    if let Some(probe) = super::display_probe::line_for(&plan.args) {
-        log::info!("{probe}");
-        writeln!(log, "{probe}").at(&plan.log_file)?;
+    // LWJGL 2 on Linux: record what xrandr says (bounded by a 2 s timeout) for crash diagnosis, and
+    // switch xrandr off for LWJGL when it would find no screen.
+    let display_probe = super::display_probe::probe_for(&plan.args);
+    if let Some(probe) = &display_probe {
+        log::info!("{}", probe.line);
+        writeln!(log, "{}", probe.line).at(&plan.log_file)?;
     }
+    let display_flags = display_probe
+        .as_ref()
+        .map_or(&[][..], |p| p.jvm_flags.as_slice());
     let log_err = log.try_clone().at(&plan.log_file)?;
     let launch_id = super::instance_probe::new_launch_id();
-    let (args, argfile, mut ansi) = command_line(plan, &run_cwd, &launch_id, &ansi_paths::Native)?;
+    let (args, argfile, mut ansi) = command_line(
+        plan,
+        &run_cwd,
+        &launch_id,
+        &ansi_paths::Native,
+        display_flags,
+    )?;
     ansi.merge(&exe_rewrites);
     if !ansi.is_empty() {
         writeln!(log, "{}", ansi.log_line()).at(&plan.log_file)?;
@@ -794,7 +818,7 @@ pub(crate) fn ansi_exe_or_same(exe: &Path) -> PathBuf {
 
 #[cfg(test)]
 fn command_args(plan: &LaunchPlan, launch_id: &str) -> Result<(Vec<String>, Option<PathBuf>)> {
-    command_line(plan, &plan.game_dir, launch_id, &ansi_paths::Native)
+    command_line(plan, &plan.game_dir, launch_id, &ansi_paths::Native, &[])
         .map(|(args, file, _)| (args, file))
 }
 
@@ -805,6 +829,7 @@ fn command_line(
     cwd: &Path,
     launch_id: &str,
     env: &dyn ansi_paths::AnsiPaths,
+    extra_jvm: &[String],
 ) -> Result<(Vec<String>, Option<PathBuf>, ansi_paths::Rewrites)> {
     // Portal instances run with home as cwd; keep diagnostics in the instance.
     let dir = std::path::absolute(&plan.game_dir).at(&plan.game_dir)?;
@@ -821,6 +846,8 @@ fn command_line(
             dir.join("hs_err_pid%p.log").display()
         ));
     }
+    // Launch-time flags (the Linux display probe's fallback) come before the player's own, which win.
+    args.extend_from_slice(extra_jvm);
     args.extend_from_slice(&plan.args);
     // Relative paths are resolved by Java against the directory it is started in: the very `cwd` passed to
     // `current_dir` (not the game folder, which differs when the game starts in the home folder).
@@ -1574,7 +1601,7 @@ mod tests {
                 "secret-token".into(),
             ],
         );
-        let err = command_line(&plan, temp.path(), "test-launch", &AsciiOnly).unwrap_err();
+        let err = command_line(&plan, temp.path(), "test-launch", &AsciiOnly, &[]).unwrap_err();
         let text = err.to_string();
         assert!(text.contains("C:\\ArcticData"), "{text}");
         assert!(text.contains("Settings > Storage"), "{text}");
@@ -1590,7 +1617,7 @@ mod tests {
             vec!["-cp".into(), "D:\\Games\\lib\\a.jar".into()],
         );
         let (args, file, rewrites) =
-            command_line(&plan, temp.path(), "test-launch", &AsciiOnly).unwrap();
+            command_line(&plan, temp.path(), "test-launch", &AsciiOnly, &[]).unwrap();
         assert!(file.is_none());
         assert!(rewrites.is_empty());
         assert_eq!(args[args.len() - 1], "D:\\Games\\lib\\a.jar");
@@ -1619,10 +1646,25 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         let assets = format!("{}\\assets", game.display());
         let plan = plain_plan(&game, vec![format!("--assetsDir={assets}")]);
-        let (args, _, _) = command_line(&plan, &home, "test-launch", &AsciiOnly).unwrap();
+        let (args, _, _) = command_line(&plan, &home, "test-launch", &AsciiOnly, &[]).unwrap();
         let last = args.last().unwrap();
         assert!(last.starts_with("--assetsDir=..\\"), "{last}");
         assert!(!last.contains('\u{1F339}'), "{last}");
+    }
+
+    #[test]
+    fn launch_time_jvm_flags_come_before_the_players_own_arguments() {
+        let temp = tempfile::tempdir().unwrap();
+        let plan = plain_plan(
+            temp.path(),
+            vec!["-Xmx2G".into(), "-cp".into(), "a.jar".into()],
+        );
+        let flag = vec!["-DLWJGL_DISABLE_XRANDR=true".to_owned()];
+        let (args, _, _) = command_line(&plan, temp.path(), "t", &AsciiOnly, &flag).unwrap();
+        let at = |a: &str| args.iter().position(|x| x == a).unwrap();
+        assert!(at("-DLWJGL_DISABLE_XRANDR=true") < at("-Xmx2G"));
+        let (none, _, _) = command_line(&plan, temp.path(), "t", &AsciiOnly, &[]).unwrap();
+        assert!(!none.iter().any(|a| a.contains("LWJGL_DISABLE_XRANDR")));
     }
 
     #[test]

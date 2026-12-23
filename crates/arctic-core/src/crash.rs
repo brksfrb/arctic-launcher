@@ -3600,16 +3600,34 @@ fn sodium_options_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
 
 const SODIUM_DRIVER_TITLE: &str = "Sodium refused to start on this graphics driver";
 
-/// LWJGL 2 (Minecraft 1.12.2 and older) on Linux builds its display mode list from xrandr; with none
-/// it throws "No modes available" from `LinuxDisplay.init` and the game exits with code 255.
+/// LWJGL 2 (Minecraft 1.12.2 and older) on Linux builds its display mode list from xrandr. With none it
+/// throws "No modes available" from `LinuxDisplay.init`; when xrandr prints no connected screen at all,
+/// `LinuxDisplay.getAvailableDisplayModes` indexes an empty list and dies with an
+/// `ArrayIndexOutOfBoundsException`. Either way the game exits with code 255 before its window opens.
 fn lwjgl_no_display_modes_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
-    let matched = text.lines().find(|l| {
-        l.contains("org.lwjgl.LWJGLException: No modes available")
-            || (l.contains("LWJGLException") && l.contains("No modes available"))
-    })?;
-    let mut detail = String::from(
-        "Minecraft could not get any display modes from the display server (xrandr), so it could not open its window. ",
-    );
+    let matched = text
+        .lines()
+        .find(|l| {
+            l.contains("org.lwjgl.LWJGLException: No modes available")
+                || (l.contains("LWJGLException") && l.contains("No modes available"))
+        })
+        .or_else(|| {
+            // The exception line, then (within its first frames) the one that names LWJGL's mode list.
+            let lines: Vec<&str> = text.lines().collect();
+            lines.iter().enumerate().find_map(|(i, line)| {
+                (line.contains("java.lang.ArrayIndexOutOfBoundsException")
+                    && lines[i..lines.len().min(i + 4)].iter().any(|f| {
+                        f.contains("org.lwjgl.opengl.LinuxDisplay.getAvailableDisplayModes")
+                    }))
+                .then_some(*line)
+            })
+        })?;
+    let index_error = matched.contains("ArrayIndexOutOfBounds");
+    let mut detail = String::from(if index_error {
+        "Minecraft's display library (LWJGL 2) found no screen in the output of xrandr, so it could not open its window. "
+    } else {
+        "Minecraft could not get any display modes from the display server (xrandr), so it could not open its window. "
+    });
     let probe = text
         .lines()
         .rev()
@@ -3620,7 +3638,15 @@ fn lwjgl_no_display_modes_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
             "Arctic's check before the game started found: {probe}. "
         ));
     }
-    detail.push_str("This usually means xrandr does not work in this setup, which is most common with the Flatpak version or on Wayland (XWayland). Check that `xrandr -q` lists your screen (in Flatpak: `flatpak run --command=xrandr com.arcticlauncher.ArcticLauncher -q`), try an X11 session instead of Wayland, and make sure the Flatpak keeps its X11 permission (`--socket=x11`, not `--nosocket=x11`). Versions 1.13 and newer don't use xrandr.");
+    let fallback = probe.is_some_and(|p| p.contains(crate::launch::display_probe::FALLBACK_NOTE));
+    if fallback {
+        detail.push_str("Arctic already told the game to skip xrandr for this launch, so if it still fails the display server itself is the problem. ");
+    }
+    detail.push_str("This usually means xrandr does not work in this setup, which is most common with the Flatpak version or on Wayland (XWayland). Check that `xrandr -q` lists your screen (in Flatpak: `flatpak run --command=xrandr com.arcticlauncher.ArcticLauncher -q`), try an X11 session instead of Wayland, and make sure the Flatpak keeps its X11 permission (`--socket=x11`, not `--nosocket=x11`).");
+    if !fallback {
+        detail.push_str(" You can also add `-DLWJGL_DISABLE_XRANDR=true` to the instance's Java arguments to make the game skip xrandr.");
+    }
+    detail.push_str(" Versions 1.13 and newer don't use xrandr.");
     Some((
         Diagnosis::new(
             "Minecraft could not get display modes from the display server",
@@ -10783,6 +10809,40 @@ Fix: add [], remove [], replace [[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 (
         let log = format!("{with_probe}\nGame exited with code 255");
         let d = crate::crash_conflicts::diagnose_exit_in(&log, 255, mods.path()).unwrap();
         assert!(d.title.contains("display modes"), "{}", d.title);
+    }
+
+    #[test]
+    fn crash_mnymf6_explains_lwjgl2_empty_screen_list() {
+        let trace = "[stderr] Exception in thread \"main\" java.lang.ExceptionInInitializerError\n[stderr] Caused by: java.lang.ArrayIndexOutOfBoundsException: 0\n[stderr] \tat org.lwjgl.opengl.LinuxDisplay.getAvailableDisplayModes(LinuxDisplay.java:978)\n[stderr] \tat org.lwjgl.opengl.Display.<clinit>(Display.java:138)";
+        let d = diagnose(trace).unwrap();
+        assert_eq!(
+            d.title,
+            "Minecraft could not get display modes from the display server"
+        );
+        assert!(d.detail.contains("found no screen") && d.detail.contains("Flatpak"));
+        assert!(d.detail.contains("-DLWJGL_DISABLE_XRANDR=true"));
+        assert!(!d.detail.contains('\u{2014}'));
+
+        // With the probe line, and the flag Arctic already added.
+        let probe = "[Arctic] Linux display probe: session=wayland; DISPLAY=:0; WAYLAND_DISPLAY=wayland-0; xrandr -q: exit 0, output: Screen 0: minimum 16 x 16; LWJGL xrandr switched off (-DLWJGL_DISABLE_XRANDR=true)";
+        let d = diagnose(&format!("{probe}\n{trace}")).unwrap();
+        assert!(d.detail.contains("found: session=wayland"));
+        assert!(d.detail.contains("already told the game to skip xrandr"));
+        assert!(!d.detail.contains("add `-DLWJGL"));
+
+        // Exit-code path (255) and the "Game exited" log.
+        let mods = tempfile::tempdir().unwrap();
+        let d = crate::crash_conflicts::diagnose_exit_in(
+            &format!("{trace}\nGame exited with code 255"),
+            255,
+            mods.path(),
+        )
+        .unwrap();
+        assert!(d.title.contains("display modes"), "{}", d.title);
+
+        // An unrelated index error elsewhere is not this.
+        let other = "[stderr] Caused by: java.lang.ArrayIndexOutOfBoundsException: 0\n[stderr] \tat com.example.Mod.run(Mod.java:3)";
+        assert!(diagnose(other).is_none_or(|d| !d.title.contains("display modes")));
     }
 
     #[test]
