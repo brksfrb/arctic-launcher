@@ -21,9 +21,14 @@ pub const COSMETICS_URL_ENV: &str = "ARCTIC_COSMETICS_URL";
 // mod/dist/arctic-client.pack.
 include!(concat!(env!("OUT_DIR"), "/arctic_jars.rs"));
 
-/// The Forge build (remapped to Forge's names: mod/forge/build_forge.py) is in the pack under
-/// `forge-<game version>`; only 1.8.9 has one so far.
-pub(crate) const FORGE_BUILDS: &[(&str, &str)] = &[("1.8.9", "forge-1.8.9")];
+/// The Forge builds (remapped to Forge's names: mod/forge/build_forge.py) are in the pack under
+/// `forge-<game version>`: 1.7.10 and 1.8.9.
+pub(crate) const FORGE_BUILDS: &[(&str, &str)] =
+    &[("1.7.10", "forge-1.7.10"), ("1.8.9", "forge-1.8.9")];
+
+/// The oldest Forge the 1.7.10 build runs on: the first whose class transformers read Java 8
+/// classes. An older one would stop at the client's (so does the jar itself, which stays off there).
+const OLDEST_FORGE_1_7_10: &str = "10.13.2.1300";
 
 /// The Forge build for `game_version`, if there is one.
 fn forge_build_for(game_version: &str) -> Option<&'static str> {
@@ -38,6 +43,19 @@ pub fn supports_forge(game_version: &str) -> bool {
     forge_build_for(game_version)
         .zip(pack())
         .is_some_and(|(build, pack)| pack.jars.contains_key(build))
+}
+
+/// [`supports_forge`], and Forge `forge_version` ("10.13.4.1614-1.7.10") is one it runs on.
+pub fn supports_forge_version(game_version: &str, forge_version: &str) -> bool {
+    supports_forge(game_version)
+        && (game_version != "1.7.10" || at_least(forge_version, OLDEST_FORGE_1_7_10))
+}
+
+/// True if the Forge build has to be on the game's class path from the start, not only in `mods/`:
+/// 1.8.9's carries Mixin loose, and it must be found before another mod's older one. 1.7.10's uses
+/// the Mixin the other mods bring, so there it must not be in front of theirs.
+pub(crate) fn forge_jar_on_classpath(game_version: &str) -> bool {
+    game_version == "1.8.9"
 }
 
 /// Mixin 0.8 needs ASM 5.2 on Forge 1.8.9. Change the launch profile in memory
@@ -347,11 +365,17 @@ pub fn sync_cached(mods_dir: &Path, game_version: &str, enabled: bool, kept: &Pa
     sync_build(mods_dir, build_for(game_version), enabled, Some(kept))
 }
 
-/// The same for a Forge instance: the Forge build of the mod.
-pub fn sync_forge(mods_dir: &Path, game_version: &str, enabled: bool) -> Result<()> {
+/// The same for a Forge instance: the Forge build of the mod, if it runs on Forge `forge_version`.
+pub fn sync_forge(
+    mods_dir: &Path,
+    game_version: &str,
+    forge_version: &str,
+    enabled: bool,
+) -> Result<()> {
     sync_build(
         mods_dir,
-        forge_build_for(game_version).filter(|_| supports_forge(game_version)),
+        forge_build_for(game_version)
+            .filter(|_| supports_forge_version(game_version, forge_version)),
         enabled,
         None,
     )
@@ -411,19 +435,20 @@ pub fn jar_usable(path: &Path) -> bool {
 }
 
 /// Put the mod's jar in again whatever the stamp says (it was found damaged). `forge`: the
-/// Forge build (1.8.9), not the Fabric one.
+/// Forge build (it was in `mods_dir`, so it runs on that Forge), not the Fabric one.
 pub fn rewrite(mods_dir: &Path, game_version: &str, forge: bool) -> Result<()> {
     let _ = fs::remove_file(mods_dir.join(STAMP_NAME));
     if forge {
-        sync_forge(mods_dir, game_version, true)
+        let build = forge_build_for(game_version).filter(|_| supports_forge(game_version));
+        sync_build(mods_dir, build, true, None)
     } else {
         sync(mods_dir, game_version, true)
     }
 }
 
 /// True if the launcher may attach the client's jar as a Java agent for this loader
-/// (`None`: no loader, Fabric underneath): Fabric, Quilt and Forge 1.8.9, the only places it has
-/// a build. Never NeoForge or newer Forge, whatever sits in `mods/`.
+/// (`None`: no loader, Fabric underneath): Fabric, Quilt, Forge 1.7.10 and 1.8.9, the only places
+/// it has a build. Never NeoForge or newer Forge, whatever sits in `mods/`.
 pub fn agent_allowed(loader: Option<crate::loaders::LoaderKind>, game_version: &str) -> bool {
     use crate::loaders::LoaderKind;
     match loader {
@@ -833,6 +858,148 @@ mod tests {
                 "{class} is in the config but not the jar"
             );
         }
+    }
+
+    fn forge_jar(game: &str) -> zip::ZipArchive<Cursor<Vec<u8>>> {
+        let jar = pack().unwrap().jar(forge_build_for(game).unwrap()).unwrap();
+        zip::ZipArchive::new(Cursor::new(jar)).unwrap()
+    }
+
+    /// What is in `mods/arctic-mod.jar`: the build whose bytes it has, or `None` without one.
+    fn installed(mods: &Path) -> Option<&'static str> {
+        let bytes = fs::read(mods.join(FILE_NAME)).ok()?;
+        ["1.7.10", "1.8.9", "forge-1.7.10", "forge-1.8.9"]
+            .into_iter()
+            .find(|build| pack().unwrap().jar(build).unwrap() == bytes)
+            .or(Some("another jar"))
+    }
+
+    const FORGE_1710: &str = "10.13.4.1614-1.7.10";
+    const FORGE_189: &str = "11.15.1.2318-1.8.9";
+
+    #[test]
+    fn forge_1_7_10_gets_its_own_build_on_every_forge_that_can_run_it() {
+        assert!(supports_forge("1.7.10"));
+        for version in [FORGE_1710, "10.13.4.1614", "10.13.4.1558", "10.13.2.1300"] {
+            assert!(supports_forge_version("1.7.10", version), "{version}");
+        }
+        // Before Forge could read Java 8 classes.
+        for version in ["10.13.2.1291", "10.13.0.1150", ""] {
+            assert!(!supports_forge_version("1.7.10", version), "{version}");
+        }
+        assert!(supports_forge_version("1.8.9", FORGE_189));
+        // No Forge build of these, though there is a Fabric one.
+        for game in ["1.12.2", "1.7.2", "1.8", "1.20.1"] {
+            assert!(!supports_forge_version(game, "14.23.5.2859"), "{game}");
+        }
+    }
+
+    #[test]
+    fn the_jar_follows_the_loader_and_the_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        // Legacy Fabric to Forge and back, on 1.7.10.
+        sync(&mods, "1.7.10", true).unwrap();
+        assert_eq!(installed(&mods), Some("1.7.10"));
+        sync_forge(&mods, "1.7.10", FORGE_1710, true).unwrap();
+        assert_eq!(installed(&mods), Some("forge-1.7.10"));
+        sync(&mods, "1.7.10", true).unwrap();
+        assert_eq!(installed(&mods), Some("1.7.10"));
+        // Forge 1.7.10 to Forge 1.8.9 and back.
+        sync_forge(&mods, "1.8.9", FORGE_189, true).unwrap();
+        assert_eq!(installed(&mods), Some("forge-1.8.9"));
+        sync_forge(&mods, "1.7.10", FORGE_1710, true).unwrap();
+        assert_eq!(installed(&mods), Some("forge-1.7.10"));
+        // Current: left alone.
+        let written = || {
+            fs::metadata(mods.join(FILE_NAME))
+                .unwrap()
+                .modified()
+                .unwrap()
+        };
+        let before = written();
+        sync_forge(&mods, "1.7.10", FORGE_1710, true).unwrap();
+        assert_eq!(written(), before);
+        // To a Forge that can't run it, one without a build, off: taken out, with the stamp.
+        for (game, version, enabled) in [
+            ("1.7.10", "10.13.0.1150", true),
+            ("1.12.2", "14.23.5.2859", true),
+            ("1.7.10", FORGE_1710, false),
+        ] {
+            sync_forge(&mods, "1.7.10", FORGE_1710, true).unwrap();
+            assert_eq!(installed(&mods), Some("forge-1.7.10"));
+            sync_forge(&mods, game, version, enabled).unwrap();
+            assert_eq!(installed(&mods), None, "{game} {version} {enabled}");
+            assert!(!mods.join(STAMP_NAME).exists());
+        }
+    }
+
+    #[test]
+    fn a_stale_jar_of_another_loader_is_replaced_whatever_its_stamp_says() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        // Left there without a stamp (copied from another instance).
+        fs::write(mods.join(FILE_NAME), pack().unwrap().jar("1.7.10").unwrap()).unwrap();
+        sync_forge(&mods, "1.7.10", FORGE_1710, true).unwrap();
+        assert_eq!(installed(&mods), Some("forge-1.7.10"));
+        // The Fabric jar put over the Forge one: its stamp names another size.
+        fs::write(mods.join(FILE_NAME), pack().unwrap().jar("1.7.10").unwrap()).unwrap();
+        sync_forge(&mods, "1.7.10", FORGE_1710, true).unwrap();
+        assert_eq!(installed(&mods), Some("forge-1.7.10"));
+        // Found damaged: the Forge build again, not the Fabric one.
+        fs::write(mods.join(FILE_NAME), b"half").unwrap();
+        rewrite(&mods, "1.7.10", true).unwrap();
+        assert_eq!(installed(&mods), Some("forge-1.7.10"));
+    }
+
+    #[test]
+    fn the_forge_1_7_10_jar_brings_no_loose_mixin() {
+        let mut zip = forge_jar("1.7.10");
+        let names: Vec<String> = zip.file_names().map(str::to_owned).collect();
+        assert!(!names.iter().any(|n| n == "fabric.mod.json"));
+        // A second copy of these next to a modpack's own stops the game.
+        for package in [
+            "org/spongepowered/",
+            "org/objectweb/",
+            "com/llamalad7/",
+            "com/google/",
+            "META-INF/services/",
+        ] {
+            let loose = names.iter().find(|n| n.starts_with(package));
+            assert_eq!(loose, None, "{package}");
+        }
+        let mut text = |name: &str| {
+            let mut out = String::new();
+            zip.by_name(name).unwrap().read_to_string(&mut out).unwrap();
+            out
+        };
+        assert!(
+            text("META-INF/MANIFEST.MF")
+                .contains("TweakClass: com.arcticlauncher.forge.boot.ArcticTweaker")
+        );
+        let info: serde_json::Value = serde_json::from_str(&text("mcmod.info")).unwrap();
+        assert_eq!(info[0]["modid"], "arctic");
+        assert_eq!(info[0]["mcversion"], "1.7.10");
+        for name in [
+            "mixin",
+            "mixinextras-lib",
+            "mixinextras-libraries",
+            "mixinextras-asm",
+        ] {
+            assert!(
+                names.contains(&format!("META-INF/arctic/{name}.jar")),
+                "{name}"
+            );
+        }
+        assert!(!forge_jar_on_classpath("1.7.10"));
+        assert!(forge_jar_on_classpath("1.8.9"));
+        // 1.8.9's does carry it.
+        assert!(
+            forge_jar("1.8.9")
+                .file_names()
+                .any(|n| n.starts_with("org/spongepowered/"))
+        );
     }
 
     #[test]

@@ -868,14 +868,16 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                 )?;
                 timer.step("loader profile");
                 if kind == loaders::LoaderKind::Forge {
-                    // Forge instances: the Arctic Client's Forge build, where there is one (1.8.9).
+                    // Forge instances: the Arctic Client's Forge build, where there is one
+                    // (1.7.10 and 1.8.9).
                     arctic_mod::sync_forge(
                         &game_dir.join("mods"),
                         &vanilla.id,
+                        loader_version,
                         req.instance.arctic_mod,
                     )?;
-                    share_session =
-                        req.instance.arctic_mod && arctic_mod::supports_forge(&vanilla.id);
+                    share_session = req.instance.arctic_mod
+                        && arctic_mod::supports_forge_version(&vanilla.id, loader_version);
                     if share_session {
                         arctic_mod::update_forge_asm(&vanilla.id, &mut profile);
                     }
@@ -973,7 +975,10 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             background.push(later);
         }
     }
-    if share_session && matches!(loader, Some((loaders::LoaderKind::Forge, _))) {
+    if share_session
+        && matches!(loader, Some((loaders::LoaderKind::Forge, _)))
+        && arctic_mod::forge_jar_on_classpath(&req.version.id)
+    {
         // Make Arctic's Mixin available before Forge discovers mods that embed an
         // older version. Forge still discovers the mod at the same path.
         installation

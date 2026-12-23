@@ -448,7 +448,7 @@ impl ArcticApp {
         });
     }
 
-    /// Toggle for Arctic's companion mod (Fabric, Quilt and Forge 1.8.9). The Arctic instance
+    /// Toggle for Arctic's companion mod (Fabric, Quilt, Forge 1.7.10 and 1.8.9). The Arctic instance
     /// always has it and Vanilla ones never do, so they get a line saying so instead.
     fn arctic_mod_card(&mut self, ui: &mut egui::Ui, instance: &Instance) {
         use arctic_core::arctic_mod;
@@ -506,13 +506,17 @@ impl ArcticApp {
             instance.loader.kind(),
             Some(LoaderKind::Fabric | LoaderKind::Quilt)
         );
-        // Forge has the Arctic mod too where there's a Forge build (1.8.9).
+        // Forge has the Arctic mod too where there's a Forge build (1.7.10 and 1.8.9).
+        let on_forge = |game: &str| {
+            let forge = instance.loader.version().unwrap_or_default();
+            arctic_mod::supports_forge_version(game, forge)
+        };
         let forge_like = matches!(instance.loader.kind(), Some(LoaderKind::Forge))
             && instance
                 .version
                 .as_deref()
                 .or(self.settings.last_version.as_deref())
-                .is_some_and(arctic_mod::supports_forge);
+                .is_some_and(on_forge);
         if !fabric_like && !forge_like {
             // NeoForge, and Forge versions without a build: say why there's no switch, instead of leaving it a mystery.
             ui.add_space(12.0);
@@ -534,7 +538,7 @@ impl ArcticApp {
         let version = instance.version.clone();
         let supported = version.as_deref().is_some_and(|v| {
             if forge_like {
-                arctic_mod::supports_forge(v)
+                on_forge(v)
             } else {
                 arctic_mod::supports(v)
             }

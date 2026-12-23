@@ -151,7 +151,7 @@ pub const FORGE_189: &[(&str, &str, &[&str])] = &[(
     &["entityculling", "entity_culling", "entity-culling"],
 )];
 
-/// The only Forge game version with these mods (and with the Arctic Client for Forge).
+/// The only Forge game version with these mods.
 pub fn forge_supported(game_version: &str) -> bool {
     game_version == "1.8.9"
 }
