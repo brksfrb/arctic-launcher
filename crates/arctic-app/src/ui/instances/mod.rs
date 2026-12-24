@@ -205,6 +205,13 @@ pub struct InstancesUi {
 }
 
 impl InstancesUi {
+    /// Close image viewers and the like, so a window hidden to the tray comes back without one.
+    pub(crate) fn close_transient_overlays(&mut self) {
+        if let Some(preview) = &mut self.preview {
+            preview.close_transient();
+        }
+    }
+
     /// Dismiss the innermost open view before leaving the Instances or Discover tab.
     pub(crate) fn go_back(&mut self, discover: bool) -> bool {
         if self.content.close_picker() || self.preview.take().is_some() {

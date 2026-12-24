@@ -1136,6 +1136,7 @@ impl ArcticApp {
                 self.close_prompt = false;
                 self.settings.tray_asked = true;
                 self.persist_settings();
+                self.inst.close_transient_overlays();
                 crate::window::hide();
                 self.trim_now(ctx);
             }
@@ -1222,6 +1223,7 @@ impl ArcticApp {
             self.settings.tray = true;
             self.settings.tray_asked = true;
             self.persist_settings();
+            self.inst.close_transient_overlays();
             crate::window::hide();
             self.trim_now(ctx);
         } else if quit {

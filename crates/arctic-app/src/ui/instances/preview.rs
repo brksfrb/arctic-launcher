@@ -65,6 +65,18 @@ impl Drop for Preview {
 }
 
 impl Preview {
+    /// Whether `url` is one of this project's gallery images. The enlarged viewer only opens
+    /// for these, so an unknown or stale URL can never leave a blank full-screen overlay.
+    fn has_gallery_url(&self, url: &str) -> bool {
+        matches!(&self.detail, Some(Ok(d))
+            if d.gallery.iter().any(|g| g.raw_url.as_deref().unwrap_or(&g.url) == url))
+    }
+
+    /// Drop the enlarged image viewer (the project page stays).
+    pub(super) fn close_transient(&mut self) {
+        self.enlarged = None;
+    }
+
     pub(super) fn gallery_result(&mut self, url: String, result: Result<Arc<[u8]>, String>) {
         if !matches!(self.gallery.get(&url), Some(IconState::Loading)) {
             return;
@@ -237,6 +249,12 @@ fn prepare_description(body: &str, cache: &mut CommonMarkCache) -> String {
         body.replace_range(range, "");
     }
     body
+}
+
+/// What Esc does: `(close the project page, close only the enlarged image)`. The image
+/// viewer is always dismissed first, the page only when no viewer is open.
+fn escape_action(escape: bool, enlarged_open: bool) -> (bool, bool) {
+    (escape && !enlarged_open, escape && enlarged_open)
 }
 
 fn safe_url(url: &str) -> bool {
@@ -504,8 +522,15 @@ impl ArcticApp {
         }
         let p = self.palette();
         let escape = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let mut close = escape && preview.enlarged.is_none();
-        if escape {
+        if preview
+            .enlarged
+            .as_deref()
+            .is_some_and(|url| !preview.has_gallery_url(url))
+        {
+            preview.enlarged = None;
+        }
+        let (mut close, close_enlarged) = escape_action(escape, preview.enlarged.is_some());
+        if close_enlarged {
             preview.enlarged = None;
         }
         let modal = egui::Modal::new(egui::Id::new(("project_preview", &preview.hit.project_id)))
@@ -856,17 +881,27 @@ impl ArcticApp {
             let enlarged_modal = egui::Modal::new(egui::Id::new("gallery_enlarged"))
                 .frame(super::dialog_frame(p))
                 .show(ctx, |ui| {
-                    ui.set_width((ctx.content_rect().width() - 90.0).max(280.0));
+                    let screen = ctx.content_rect();
+                    ui.set_width((screen.width() - 90.0).max(280.0));
+                    // The way out comes first, outside the image, so it is always on screen.
                     if ui.button(t!("instances.back_to_preview_esc")).clicked() {
                         preview.enlarged = None;
                     }
-                    self.preview_image(
-                        ui,
-                        &mut preview.gallery,
-                        &url,
-                        (ctx.content_rect().height() - 150.0).max(200.0),
-                    );
+                    let height = (screen.height() - 150.0).max(200.0);
+                    let image = egui::ScrollArea::vertical()
+                        .max_height(height)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            self.preview_image(ui, &mut preview.gallery, &url, height)
+                        })
+                        .inner;
+                    // A click on the picture itself also closes the viewer.
+                    if image.clicked() {
+                        preview.enlarged = None;
+                    }
                 });
+            // This modal is the newest, so it must be the top one, whatever the frame order.
+            ctx.move_to_top(enlarged_modal.response.layer_id);
             if enlarged_modal.should_close() {
                 preview.enlarged = None;
             }
@@ -1262,6 +1297,30 @@ mod tests {
             tab: PreviewTab::Overview,
             discover_kind: None,
         }
+    }
+
+    #[test]
+    fn escape_closes_the_viewer_before_the_page() {
+        assert_eq!(escape_action(true, true), (false, true));
+        assert_eq!(escape_action(true, false), (true, false));
+        assert_eq!(escape_action(false, true), (false, false));
+        assert_eq!(escape_action(false, false), (false, false));
+    }
+
+    #[test]
+    fn enlarged_viewer_only_opens_for_known_gallery_urls() {
+        let mut preview = preview_fixture();
+        assert!(!preview.has_gallery_url("https://example.com/a.png"));
+        preview.detail = Some(Err("offline".into()));
+        assert!(!preview.has_gallery_url("https://example.com/a.png"));
+    }
+
+    #[test]
+    fn closing_transient_overlays_drops_the_viewer_only() {
+        let mut preview = preview_fixture();
+        preview.enlarged = Some("https://example.com/a.png".into());
+        preview.close_transient();
+        assert!(preview.enlarged.is_none());
     }
 
     #[test]
