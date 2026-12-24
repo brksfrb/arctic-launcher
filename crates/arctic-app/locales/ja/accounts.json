@@ -113,5 +113,8 @@
   "accounts.waiting_for_previous_sign_in": "前回のサインインの応答を待っています…",
   "accounts.waiting_for_the_code_sent_to": "{email} に送ったコードを待っています。メールが見つからない場合は、迷惑メールフォルダーを確認してください。",
   "accounts.we_sent_a_code_to": "{email} にコードを送りました。10分間有効です。メールが見つからない場合は、迷惑メールフォルダーを確認してください。",
-  "accounts.your_password": "あなたのパスワード"
+  "accounts.your_password": "あなたのパスワード",
+  "accounts.offline_prompt_title": "無料の Arctic アカウントを連携",
+  "accounts.offline_prompt_body": "オフラインアカウントでも Arctic バッジ付きですぐにプレイできます。無料の Arctic アカウントを作成またはサインインすると、コスメティック、カスタムスキン・マント、フレンド、クラウド同期が使えます（Microsoft アカウントは自動で有効です）。",
+  "accounts.not_now": "あとで"
 }

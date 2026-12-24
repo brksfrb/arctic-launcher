@@ -113,5 +113,8 @@
   "accounts.waiting_for_previous_sign_in": "仍在等待上一次登录请求的结果…",
   "accounts.waiting_for_the_code_sent_to": "正在等待发送到 {email} 的代码。找不到邮件？请查看垃圾邮件文件夹。",
   "accounts.we_sent_a_code_to": "我们已向 {email} 发送代码。10 分钟内有效。找不到邮件？请查看垃圾邮件文件夹。",
-  "accounts.your_password": "你的密码"
+  "accounts.your_password": "你的密码",
+  "accounts.offline_prompt_title": "绑定免费 Arctic 账号",
+  "accounts.offline_prompt_body": "离线账号现已可直接携带 Arctic 徽章游玩。创建或登录免费 Arctic 账号即可解锁饰品、自定义皮肤与披风、好友及云同步——Microsoft 账号已自动包含这些功能。",
+  "accounts.not_now": "暂不"
 }

@@ -113,5 +113,8 @@
   "accounts.waiting_for_previous_sign_in": "Still waiting for the previous sign-in…",
   "accounts.waiting_for_the_code_sent_to": "Waiting for the code sent to {email}. Can't find it? Check your spam folder.",
   "accounts.we_sent_a_code_to": "We sent a code to {email}. It works for 10 minutes. Can't find it? Check your spam folder.",
-  "accounts.your_password": "Your password"
+  "accounts.your_password": "Your password",
+  "accounts.offline_prompt_title": "Link a free Arctic Account",
+  "accounts.offline_prompt_body": "Your offline account can play right away with the Arctic badge. Create or sign in to a free Arctic Account to unlock cosmetics, custom skins & capes, friends, and cloud sync — Microsoft accounts already include these automatically.",
+  "accounts.not_now": "Not now"
 }

@@ -113,5 +113,8 @@
   "accounts.waiting_for_previous_sign_in": "Всё ещё ждём завершения предыдущей попытки входа…",
   "accounts.waiting_for_the_code_sent_to": "Ждём код, отправленный на {email}. Не видите письма? Проверьте папку «Спам».",
   "accounts.we_sent_a_code_to": "Мы отправили код на {email}. Он действует 10 минут. Не видите письма? Проверьте папку «Спам».",
-  "accounts.your_password": "Ваш пароль"
+  "accounts.your_password": "Ваш пароль",
+  "accounts.offline_prompt_title": "Привяжите бесплатный аккаунт Arctic",
+  "accounts.offline_prompt_body": "Ваш офлайн-аккаунт уже может играть со значком Arctic. Создайте бесплатный аккаунт Arctic или войдите в него, чтобы открыть косметику, свои скины и плащи, друзей и облачную синхронизацию — для аккаунтов Microsoft всё это работает автоматически.",
+  "accounts.not_now": "Не сейчас"
 }

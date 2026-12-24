@@ -243,11 +243,11 @@ public final class Looks {
 			inWorld = listedAs;
 			snapshot = listed;
 		}
-		if (session == null) {
-			checkInResult = Lang.t("looks.not_signed_in_the_game_was_started_without");
+		String as = inWorld == null ? null : compact(inWorld);
+		if (session == null && as == null) {
+			checkInResult = Lang.t("looks.signed_off_not_in_a_world");
 			return;
 		}
-		String as = inWorld == null ? null : compact(inWorld);
 		long now = System.currentTimeMillis();
 		String tab = inWorld == null ? null : TabList.encode(inWorld, snapshot);
 		boolean joined = as != null && (reportedTab == null || !as.equals(playingAs));
@@ -257,18 +257,18 @@ public final class Looks {
 		}
 		try {
 			// Address resolution may block. Recheck after it, without holding the game thread up for HTTP.
-			String body = checkInBody(as, tab);
+			String body = checkInBody(as, tab, session != null);
 			// A replay still has a world and a camera player. A cleared snapshot can always sign off.
 			UUID current = inWorld != null && platform.inWorld() ? platform.worldPlayerId() : null;
 			synchronized (this) {
-				if (generation != worldGeneration || !session.equals(token)
+				if (generation != worldGeneration || !Objects.equals(session, token)
 						|| !Objects.equals(inWorld, current) || !Objects.equals(inWorld, listedAs)
 						|| !Objects.equals(snapshot, listed)) return;
 				lastCheckIn = now;
 			}
 			Http.send("POST", baseUrl + "/v1/online", session, body);
 			synchronized (this) {
-				if (!session.equals(token)) return;
+				if (!Objects.equals(session, token)) return;
 				// If we left during the POST, the next poll still needs to sign off.
 				playingAs = as;
 				if (as == null) lastCheckIn = 0;
@@ -276,7 +276,9 @@ public final class Looks {
 				reportedTab = tab;
 			}
 			checkInAt = now;
-			checkInResult = as == null ? Lang.t("looks.signed_off_not_in_a_world") : "ok, as " + as; // i18n-ignore: diagnostics, read by support
+			checkInResult = as == null
+					? Lang.t("looks.signed_off_not_in_a_world")
+					: (session == null ? "ok (guest badge), as " + as : "ok, as " + as); // i18n-ignore: diagnostics, read by support
 			if (joined) {
 				// The first lookup can beat our heartbeat. Retry offline rows now that the server knows us.
 				for (UUID id : snapshot) {
@@ -366,11 +368,11 @@ public final class Looks {
 	private volatile String marksFor;
 	private volatile List<String> marks = Collections.emptyList();
 
-	private String checkInBody(String as, String tab) {
+	private String checkInBody(String as, String tab, boolean signedIn) {
 		JsonObject body = new JsonObject();
 		body.addProperty("as", as);
 		if (tab != null) body.addProperty("tab", tab);
-		String server = as != null && shareServer ? platform.server() : null;
+		String server = signedIn && as != null && shareServer ? platform.server() : null;
 		if (server != null && !"Singleplayer".equals(server)) {
 			body.addProperty("server", server);
 		}
@@ -388,7 +390,7 @@ public final class Looks {
 
 	private void signOff(String session) {
 		try {
-			Http.send("POST", baseUrl + "/v1/online", session, checkInBody(null, null));
+			Http.send("POST", baseUrl + "/v1/online", session, checkInBody(null, null, true));
 		} catch (Exception e) {
 			// Best effort: the check-in expires on its own.
 		}

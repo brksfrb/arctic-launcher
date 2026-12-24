@@ -65,6 +65,9 @@ pub struct Settings {
     pub launcher_version_seen: String,
     /// After an update, show what's new and what's fixed in a popup.
     pub show_release_notes: bool,
+    /// Already showed the one-time prompt explaining Arctic Account benefits to offline players.
+    #[serde(default)]
+    pub arctic_account_prompted: bool,
     /// The third-party client loaded into Bedrock when it is started from the launcher (`latite`,
     /// `flarial`), or none.
     pub bedrock_client: Option<String>,
@@ -349,6 +352,7 @@ impl Default for Settings {
             auto_install_updates: true,
             launcher_version_seen: String::new(),
             show_release_notes: true,
+            arctic_account_prompted: false,
             bedrock_client: None,
             animations: true,
             reduce_cape_motion: false,

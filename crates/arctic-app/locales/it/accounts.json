@@ -113,5 +113,8 @@
   "accounts.waiting_for_previous_sign_in": "Il tentativo di accesso precedente è ancora in corso…",
   "accounts.waiting_for_the_code_sent_to": "In attesa del codice inviato a {email}. Non trovi l'email? Controlla la cartella dello spam.",
   "accounts.we_sent_a_code_to": "Abbiamo inviato un codice a {email}. Vale per 10 minuti. Non trovi l'email? Controlla la cartella dello spam.",
-  "accounts.your_password": "La tua password"
+  "accounts.your_password": "La tua password",
+  "accounts.offline_prompt_title": "Collega un account Arctic gratuito",
+  "accounts.offline_prompt_body": "Il tuo account offline può giocare subito con il badge Arctic. Crea o accedi a un account Arctic gratuito per sbloccare cosmetici, skin e mantelli personalizzati, amici e sincronizzazione cloud — gli account Microsoft li includono già automaticamente.",
+  "accounts.not_now": "Non ora"
 }

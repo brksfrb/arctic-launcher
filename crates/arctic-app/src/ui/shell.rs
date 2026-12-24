@@ -182,6 +182,7 @@ impl ArcticApp {
         self.migrate_dialog(&ctx);
         self.storage_dialog(&ctx);
         self.whats_new_dialog(&ctx);
+        self.offline_arctic_prompt_dialog(&ctx);
         self.close_prompt_dialog(&ctx);
         self.join_confirm_dialog(&ctx);
         self.mod_malware_dialog(&ctx);
