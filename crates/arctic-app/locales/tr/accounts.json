@@ -113,5 +113,8 @@
   "accounts.waiting_for_previous_sign_in": "Önceki oturum açma isteği hâlâ beklemede…",
   "accounts.waiting_for_the_code_sent_to": "{email} adresine gönderilen kod bekleniyor. E-postayı bulamıyor musun? Spam klasörünü kontrol et.",
   "accounts.we_sent_a_code_to": "{email} adresine bir kod gönderdik. 10 dakika geçerli. E-postayı bulamıyor musun? Spam klasörünü kontrol et.",
-  "accounts.your_password": "Parolan"
+  "accounts.your_password": "Parolan",
+  "accounts.offline_prompt_title": "Ücretsiz Arctic Hesabı Bağla",
+  "accounts.offline_prompt_body": "Çevrimdışı hesabınla Arctic rozetiyle hemen oynayabilirsin. Kozmetikler, özel skin ve pelerinler, arkadaşlar ve bulut eşitleme için ücretsiz bir Arctic Hesabı oluştur veya giriş yap — Microsoft hesaplarında bunlar zaten otomatik olarak açıktır.",
+  "accounts.not_now": "Şimdi değil"
 }

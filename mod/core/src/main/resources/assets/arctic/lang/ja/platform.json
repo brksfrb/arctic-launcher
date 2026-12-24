@@ -32,5 +32,13 @@
   "platform.reconnect_2": "再接続 ",
   "platform.replays": "リプレイ",
   "platform.server": "サーバー",
-  "platform.videos_cant_be_made_while_vulkanmod_draws": "VulkanModがゲームを描画している間は動画を作れません: 作るにはオフにしてください。"
+  "platform.videos_cant_be_made_while_vulkanmod_draws": "VulkanModがゲームを描画している間は動画を作れません: 作るにはオフにしてください。",
+  "platform.import_world": "ワールドをインポート",
+  "platform.import_world_zip": ".zip から",
+  "platform.import_world_folder": "フォルダから",
+  "platform.choose_world_zip": "ワールドのアーカイブを選択",
+  "platform.choose_world_folder": "ワールドのフォルダを選択",
+  "platform.world_imported": "ワールドをインポートしました",
+  "platform.import_world_failed": "ワールドをインポートできませんでした",
+  "platform.no_file_picker": "代わりに .zip またはフォルダをこの画面にドラッグ＆ドロップしてください"
 }

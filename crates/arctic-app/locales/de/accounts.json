@@ -113,5 +113,8 @@
   "accounts.waiting_for_previous_sign_in": "Wir warten noch auf die vorherige Anmeldung …",
   "accounts.waiting_for_the_code_sent_to": "Warte auf den Code, der an {email} ging. Du findest die E-Mail nicht? Schau im Spam-Ordner nach.",
   "accounts.we_sent_a_code_to": "Wir haben einen Code an {email} geschickt. Er gilt 10 Minuten. Du findest die E-Mail nicht? Schau im Spam-Ordner nach.",
-  "accounts.your_password": "Dein Passwort"
+  "accounts.your_password": "Dein Passwort",
+  "accounts.offline_prompt_title": "Kostenloses Arctic-Konto verknüpfen",
+  "accounts.offline_prompt_body": "Dein Offline-Konto kann sofort mit dem Arctic-Abzeichen spielen. Erstelle ein kostenloses Arctic-Konto oder melde dich an, um Kosmetika, eigene Skins & Umhänge, Freunde und Cloud-Sync freizuschalten — Microsoft-Konten erhalten dies automatisch.",
+  "accounts.not_now": "Nicht jetzt"
 }

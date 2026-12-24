@@ -294,6 +294,54 @@ impl ArcticApp {
             self.whats_new = None;
         }
     }
+
+    /// One-time prompt after updating for existing guest offline accounts, explaining
+    /// that cosmetics, custom skins/capes, friends, and cloud sync use a free Arctic Account
+    /// (while Microsoft accounts get these automatically and the Arctic badge always works).
+    pub(crate) fn offline_arctic_prompt_dialog(&mut self, ctx: &egui::Context) {
+        if self.update_required()
+            || self.whats_new.is_some()
+            || self.onboarding.is_some()
+            || !matches!(self.add_account, crate::app::AddAccount::Closed)
+            || self.settings.arctic_account_prompted
+            || self.arctic.info.is_some()
+            || !self.accounts.accounts.iter().any(|a| !a.on_arctic())
+        {
+            return;
+        }
+        let p = self.palette();
+        let mut create = false;
+        let mut sign_in = false;
+        let mut dismiss = false;
+        let modal = Modal::new(Id::new("offline_arctic_prompt"))
+            .frame(dialog_frame(p))
+            .show(ctx, |ui| {
+                ui.set_width(440.0);
+                ui.label(
+                    RichText::new(t!("accounts.offline_prompt_title"))
+                        .font(crate::fonts::heading(20.0))
+                        .color(p.text),
+                );
+                ui.add_space(8.0);
+                ui.label(RichText::new(t!("accounts.offline_prompt_body")).color(p.muted));
+                ui.add_space(14.0);
+                widgets::row(ui, |ui| {
+                    create =
+                        widgets::button(ui, p, None, t!("accounts.create_account"), true).clicked();
+                    sign_in = widgets::button(ui, p, None, t!("accounts.sign_in"), false).clicked();
+                    dismiss = widgets::button(ui, p, None, t!("accounts.not_now"), false).clicked();
+                });
+            });
+        if create || sign_in || dismiss || modal.should_close() {
+            self.settings.arctic_account_prompted = true;
+            self.persist_settings();
+        }
+        if create {
+            self.open_arctic_auth(crate::ui::ArcticStep::Create);
+        } else if sign_in {
+            self.open_arctic_auth(crate::ui::ArcticStep::SignIn);
+        }
+    }
 }
 
 fn notes_body(ui: &mut egui::Ui, p: &Palette, notes: &ReleaseNotes) {

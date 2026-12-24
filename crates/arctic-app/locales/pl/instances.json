@@ -100,6 +100,7 @@
   "instances.downloads": "Pobrania: {compact}",
   "instances.downloads_2": "{value} pobrań",
   "instances.drop_to_add_these_mods": "Upuść, aby dodać te mody",
+  "instances.drop_to_add_these_worlds": "Upuść, aby dodać te światy",
   "instances.duplicate": "Duplikuj",
   "instances.duplicate_instance": "Duplikuj instancję",
   "instances.every_server": "Każdy serwer",

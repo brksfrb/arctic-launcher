@@ -113,5 +113,8 @@
   "accounts.waiting_for_previous_sign_in": "Aún estamos esperando el intento de inicio de sesión anterior…",
   "accounts.waiting_for_the_code_sent_to": "Esperando el código enviado a {email}. ¿No encuentras el correo? Revisa la carpeta de correo no deseado.",
   "accounts.we_sent_a_code_to": "Enviamos un código a {email}. Vale durante 10 minutos. ¿No encuentras el correo? Revisa la carpeta de correo no deseado.",
-  "accounts.your_password": "Tu contraseña"
+  "accounts.your_password": "Tu contraseña",
+  "accounts.offline_prompt_title": "Vincula una cuenta gratuita de Arctic",
+  "accounts.offline_prompt_body": "Tu cuenta sin conexión puede jugar de inmediato con la insignia de Arctic. Crea o inicia sesión en una cuenta gratuita de Arctic para desbloquear cosméticos, skins y capas personalizadas, amigos y sincronización en la nube; las cuentas de Microsoft ya los incluyen automáticamente.",
+  "accounts.not_now": "Ahora no"
 }

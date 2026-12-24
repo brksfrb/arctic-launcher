@@ -32,5 +32,13 @@
   "platform.reconnect_2": "重新连接 ",
   "platform.replays": "回放",
   "platform.server": "服务器",
-  "platform.videos_cant_be_made_while_vulkanmod_draws": "VulkanMod 绘制游戏时无法制作视频：请先关闭它。"
+  "platform.videos_cant_be_made_while_vulkanmod_draws": "VulkanMod 绘制游戏时无法制作视频：请先关闭它。",
+  "platform.import_world": "导入世界",
+  "platform.import_world_zip": "从 .zip",
+  "platform.import_world_folder": "从文件夹",
+  "platform.choose_world_zip": "选择世界压缩包",
+  "platform.choose_world_folder": "选择世界文件夹",
+  "platform.world_imported": "世界已导入",
+  "platform.import_world_failed": "无法导入世界",
+  "platform.no_file_picker": "请直接将 .zip 或文件夹拖放到此界面"
 }

@@ -100,6 +100,7 @@
   "instances.downloads": "{compact} 次下载",
   "instances.downloads_2": "{value} 次下载",
   "instances.drop_to_add_these_mods": "松开以添加这些模组",
+  "instances.drop_to_add_these_worlds": "拖放以添加这些世界",
   "instances.duplicate": "复制",
   "instances.duplicate_instance": "复制实例",
   "instances.every_server": "每个服务器",

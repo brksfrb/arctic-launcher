@@ -124,16 +124,47 @@ pub fn import_folder(world: &Path, saves_dir: &Path) -> Result<String> {
             world.display()
         )));
     }
-    let wanted = world
+    import_world_dir(world, saves_dir)
+}
+
+/// Copy a dropped world folder (with `level.dat` at its root or inside a single
+/// wrapper subfolder, e.g. from Windows "Extract All") into `saves_dir`.
+pub fn import_dropped_folder(world: &Path, saves_dir: &Path) -> Result<String> {
+    let source = resolve_world_folder(world)
+        .ok_or_else(|| Error::Other(format!("{} is not a Minecraft world", world.display())))?;
+    import_world_dir(&source, saves_dir)
+}
+
+fn import_world_dir(source: &Path, saves_dir: &Path) -> Result<String> {
+    let wanted = source
         .file_name()
         .map_or("World".into(), |n| n.to_string_lossy().into_owned());
     let name = free_name(saves_dir, &wanted);
     let target = saves_dir.join(&name);
     let partial = saves_dir.join(format!(".{name}.importing"));
     let _ = fs::remove_dir_all(&partial);
-    copy_dir(world, &partial)?;
+    copy_dir(source, &partial)?;
     fs::rename(&partial, &target).at(&target)?;
     Ok(name)
+}
+
+fn resolve_world_folder(world: &Path) -> Option<PathBuf> {
+    if world.join("level.dat").is_file() {
+        return Some(world.to_path_buf());
+    }
+    let mut dirs = fs::read_dir(world).ok()?.flatten().filter_map(|e| {
+        let name = e.file_name();
+        let s = name.to_string_lossy();
+        if s.starts_with('.') || s == "__MACOSX" {
+            return None;
+        }
+        e.file_type().ok()?.is_dir().then(|| e.path())
+    });
+    let only = dirs.next()?;
+    if dirs.next().is_some() {
+        return None;
+    }
+    only.join("level.dat").is_file().then_some(only)
 }
 
 fn copy_dir(from: &Path, to: &Path) -> Result<()> {

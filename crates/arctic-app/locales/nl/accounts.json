@@ -113,5 +113,8 @@
   "accounts.waiting_for_previous_sign_in": "De vorige aanmeldpoging is nog bezig…",
   "accounts.waiting_for_the_code_sent_to": "Wachten op de code die naar {email} is gestuurd. Kun je de e-mail niet vinden? Kijk in je spammap.",
   "accounts.we_sent_a_code_to": "We hebben een code naar {email} gestuurd. Die werkt 10 minuten. Kun je de e-mail niet vinden? Kijk in je spammap.",
-  "accounts.your_password": "Je wachtwoord"
+  "accounts.your_password": "Je wachtwoord",
+  "accounts.offline_prompt_title": "Koppel een gratis Arctic-account",
+  "accounts.offline_prompt_body": "Je offline account kan direct spelen met de Arctic-badge. Maak een gratis Arctic-account aan of log in om cosmetica, eigen skins en capes, vrienden en cloudsynchronisatie te ontgrendelen — Microsoft-accounts hebben dit automatisch.",
+  "accounts.not_now": "Niet nu"
 }

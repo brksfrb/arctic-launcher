@@ -113,5 +113,8 @@
   "accounts.waiting_for_previous_sign_in": "Naghihintay pa sa nakaraang sign-in…",
   "accounts.waiting_for_the_code_sent_to": "Hinihintay ang code na ipinadala sa {email}. Hindi mahanap? Tingnan ang iyong spam folder.",
   "accounts.we_sent_a_code_to": "Nagpadala kami ng code sa {email}. Gumagana ito sa loob ng 10 minuto. Hindi mahanap? Tingnan ang iyong spam folder.",
-  "accounts.your_password": "Iyong password"
+  "accounts.your_password": "Iyong password",
+  "accounts.offline_prompt_title": "Mag-link ng libreng Arctic Account",
+  "accounts.offline_prompt_body": "Makakapaglaro agad ang offline account mo na may Arctic badge. Gumawa o mag-sign in sa libreng Arctic Account para ma-unlock ang mga cosmetic, custom na skin at cape, kaibigan, at cloud sync — awtomatiko na itong kasama sa mga Microsoft account.",
+  "accounts.not_now": "Hindi muna"
 }

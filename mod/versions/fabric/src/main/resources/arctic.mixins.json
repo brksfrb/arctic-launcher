@@ -96,6 +96,8 @@
 		"PauseScreenMixin"<% if (panoramaHook) { %>,
 		"ScreenMixin"<% } %>,
 		"TitleScreenMixin",
+<% if (restyleWidgets) { %>		"SelectWorldScreenMixin",
+<% } %>
 <% if (widgetAlpha) { %>		"WidgetAlphaAccess",
 <% } %>		"ServerTimeMixin",
 		"TotemPopMixin",

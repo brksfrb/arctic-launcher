@@ -100,6 +100,7 @@
   "instances.downloads": "Загрузок: {compact}",
   "instances.downloads_2": "{value} загрузок",
   "instances.drop_to_add_these_mods": "Отпустите, чтобы добавить эти моды",
+  "instances.drop_to_add_these_worlds": "Перетащите, чтобы добавить эти миры",
   "instances.duplicate": "Дублировать",
   "instances.duplicate_instance": "Дублировать сборку",
   "instances.every_server": "Все серверы",

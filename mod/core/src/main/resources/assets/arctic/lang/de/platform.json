@@ -32,5 +32,13 @@
   "platform.reconnect_2": "Neu verbinden ",
   "platform.replays": "Replays",
   "platform.server": "Server",
-  "platform.videos_cant_be_made_while_vulkanmod_draws": "Videos sind nicht möglich, solange VulkanMod das Spiel zeichnet: schalte es dafür aus."
+  "platform.videos_cant_be_made_while_vulkanmod_draws": "Videos sind nicht möglich, solange VulkanMod das Spiel zeichnet: schalte es dafür aus.",
+  "platform.import_world": "Welt importieren",
+  "platform.import_world_zip": "Aus .zip",
+  "platform.import_world_folder": "Aus Ordner",
+  "platform.choose_world_zip": "Welt-Archiv wählen",
+  "platform.choose_world_folder": "Welt-Ordner wählen",
+  "platform.world_imported": "Welt importiert",
+  "platform.import_world_failed": "Welt konnte nicht importiert werden",
+  "platform.no_file_picker": "Ziehe die .zip oder den Ordner stattdessen auf diesen Bildschirm"
 }

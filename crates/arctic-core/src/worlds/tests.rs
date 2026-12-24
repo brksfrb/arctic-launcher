@@ -278,3 +278,18 @@ fn a_favorite_world_cannot_be_trashed_until_unstarred() {
     assert!(!saves.path().join("Keep").exists());
     assert_eq!(list_trash(saves.path()).len(), 1);
 }
+
+#[test]
+fn import_folder_unwraps_single_wrapper_subfolder() {
+    let dir = tempfile::tempdir().unwrap();
+    let saves = dir.path().join("saves");
+    let wrapper = dir.path().join("ExtractedMap");
+    let inner = wrapper.join("SkyBlock");
+    fs::create_dir_all(&inner).unwrap();
+    fs::write(inner.join("level.dat"), b"nbt").unwrap();
+    fs::create_dir_all(wrapper.join("__MACOSX")).unwrap();
+
+    let name = import_dropped_folder(&wrapper, &saves).unwrap();
+    assert_eq!(name, "SkyBlock");
+    assert!(saves.join("SkyBlock").join("level.dat").is_file());
+}

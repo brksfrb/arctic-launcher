@@ -32,5 +32,13 @@
   "platform.reconnect_2": "Opnieuw verbinden ",
   "platform.replays": "Replays",
   "platform.server": "Server",
-  "platform.videos_cant_be_made_while_vulkanmod_draws": "Video's maken kan niet terwijl VulkanMod het spel tekent: zet het uit om er een te maken."
+  "platform.videos_cant_be_made_while_vulkanmod_draws": "Video's maken kan niet terwijl VulkanMod het spel tekent: zet het uit om er een te maken.",
+  "platform.import_world": "Wereld importeren",
+  "platform.import_world_zip": "Uit .zip",
+  "platform.import_world_folder": "Uit map",
+  "platform.choose_world_zip": "Kies een wereldarchief",
+  "platform.choose_world_folder": "Kies een wereldmap",
+  "platform.world_imported": "Wereld geïmporteerd",
+  "platform.import_world_failed": "Kon wereld niet importeren",
+  "platform.no_file_picker": "Sleep de .zip of map in plaats daarvan naar dit scherm"
 }

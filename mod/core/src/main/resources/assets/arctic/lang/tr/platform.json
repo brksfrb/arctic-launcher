@@ -32,5 +32,13 @@
   "platform.reconnect_2": "Yeniden bağlan ",
   "platform.replays": "Tekrarlar",
   "platform.server": "Sunucu",
-  "platform.videos_cant_be_made_while_vulkanmod_draws": "VulkanMod oyunu çizerken video yapılamaz: video yapmak için onu kapat."
+  "platform.videos_cant_be_made_while_vulkanmod_draws": "VulkanMod oyunu çizerken video yapılamaz: video yapmak için onu kapat.",
+  "platform.import_world": "Dünya İçe Aktar",
+  "platform.import_world_zip": ".zip'ten",
+  "platform.import_world_folder": "Klasörden",
+  "platform.choose_world_zip": "Bir dünya arşivi seçin",
+  "platform.choose_world_folder": "Bir dünya klasörü seçin",
+  "platform.world_imported": "Dünya içe aktarıldı",
+  "platform.import_world_failed": "Dünya içe aktarılamadı",
+  "platform.no_file_picker": "Bunun yerine .zip veya klasörü bu ekrana sürükleyip bırakın"
 }

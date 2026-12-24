@@ -100,6 +100,7 @@
   "instances.downloads": "다운로드 {compact}회",
   "instances.downloads_2": "{value}회 다운로드",
   "instances.drop_to_add_these_mods": "놓으면 이 모드들을 추가합니다",
+  "instances.drop_to_add_these_worlds": "드롭하여 이 월드 추가",
   "instances.duplicate": "복제",
   "instances.duplicate_instance": "인스턴스 복제",
   "instances.every_server": "모든 서버",
