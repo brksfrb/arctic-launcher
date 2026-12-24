@@ -191,7 +191,10 @@ pub fn supported(code: &str) -> Option<&'static str> {
     let lower = code.trim().to_ascii_lowercase();
     let primary = lower.split(['-', '_', '.', '@']).next().unwrap_or("");
     let canonical = if primary == "tl" { "fil" } else { primary };
-    LANGUAGES.iter().find(|l| l.code == canonical).map(|l| l.code)
+    LANGUAGES
+        .iter()
+        .find(|l| l.code == canonical)
+        .map(|l| l.code)
 }
 
 /// Use this language from now on: a code from [`LANGUAGES`], or [`SYSTEM`].

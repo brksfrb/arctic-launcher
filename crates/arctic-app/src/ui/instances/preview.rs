@@ -176,8 +176,8 @@ fn strip_inline_html(input: &str) -> String {
             match name {
                 "br" => out.push_str("  \n"),
                 "hr" => out.push_str("\n---\n"),
-                "p" | "div" | "center" | "details" | "summary" | "tr" | "li"
-                | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
+                "p" | "div" | "center" | "details" | "summary" | "tr" | "li" | "h1" | "h2"
+                | "h3" | "h4" | "h5" | "h6" => {
                     if !out.ends_with('\n') {
                         out.push('\n');
                     }
@@ -678,7 +678,11 @@ impl ArcticApp {
                 });
                 ui.separator();
                 egui::ScrollArea::vertical()
-                    .id_salt(("project_content", &preview.hit.project_id, preview.tab as u8))
+                    .id_salt((
+                        "project_content",
+                        &preview.hit.project_id,
+                        preview.tab as u8,
+                    ))
                     .max_height((ctx.content_rect().height() - 270.0).max(200.0))
                     .min_scrolled_height((ctx.content_rect().height() - 270.0).max(200.0))
                     .show(ui, |ui| match preview.tab {
@@ -710,16 +714,24 @@ impl ArcticApp {
                                     let count = detail.gallery.len().min(2);
                                     let cols = count.max(1);
                                     let avail = ui.available_width();
-                                    let thumb_w = ((avail - 12.0 * (cols as f32 - 1.0)) / cols as f32).max(160.0);
+                                    let thumb_w = ((avail - 12.0 * (cols as f32 - 1.0))
+                                        / cols as f32)
+                                        .max(160.0);
                                     ui.horizontal_top(|ui| {
                                         for image in detail.gallery.iter().take(2) {
-                                            let url = image.raw_url.as_deref().unwrap_or(&image.url);
+                                            let url =
+                                                image.raw_url.as_deref().unwrap_or(&image.url);
                                             ui.allocate_ui_with_layout(
                                                 egui::vec2(thumb_w, 210.0),
                                                 egui::Layout::top_down(egui::Align::Center),
                                                 |ui| {
                                                     if self
-                                                        .preview_image(ui, &mut preview.gallery, url, 200.0)
+                                                        .preview_image(
+                                                            ui,
+                                                            &mut preview.gallery,
+                                                            url,
+                                                            200.0,
+                                                        )
                                                         .clicked()
                                                     {
                                                         preview.enlarged = Some(url.to_owned());
@@ -771,7 +783,9 @@ impl ArcticApp {
                                 ui.label(RichText::new(t!("instances.loaders_platforms")).strong());
                                 ui.label(detail.loaders.join(", "));
                                 if !detail.categories.is_empty() {
-                                    ui.label(RichText::new(t!("instances.hub.categories")).strong());
+                                    ui.label(
+                                        RichText::new(t!("instances.hub.categories")).strong(),
+                                    );
                                     ui.label(
                                         detail
                                             .categories

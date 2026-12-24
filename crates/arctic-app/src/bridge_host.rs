@@ -330,9 +330,7 @@ impl bridge::Accounts for AppAccounts {
             .tasks
             .dirs()
             .clone();
-        arctic_core::skins::capes::for_game(&arctic_core::skins::capes::dir(
-            dirs.profile_root(),
-        ))
+        arctic_core::skins::capes::for_game(&arctic_core::skins::capes::dir(dirs.profile_root()))
     }
 
     fn wear_skin(&self, id: Option<&str>) -> arctic_core::Result<()> {
