@@ -247,6 +247,30 @@ public final class ArcticClient {
 
 	private static final LauncherNotice LAUNCHER_NOTICE = new LauncherNotice(System.getProperty("arctic.launcher"));
 
+	/** Draw the Arctic watermark in the foreground over open in-game menus when "Only in menus" is on. */
+	public static void renderMenuWatermark(Gfx g) {
+		if (config == null || !config.watermarkGuiOnly || hud == null || platform == null || !platform.inWorld() || platform.hudHidden()) {
+			return;
+		}
+		for (com.arcticlauncher.client.hud.HudWidget w : hud.widgets()) {
+			if ("watermark".equals(w.id)) {
+				com.arcticlauncher.client.config.HudSlot slot = hud.slot(w);
+				if (!slot.enabled) {
+					return;
+				}
+				int[] r = hud.layout(g).get(w);
+				if (r == null) {
+					r = w.home(g);
+				}
+				if (r != null && r[2] > 0 && r[3] > 0) {
+					com.arcticlauncher.client.gfx.Draw.fancy = config.fancy;
+					hud.draw(g, style(), w, r, false);
+				}
+				return;
+			}
+		}
+	}
+
 	/** Draw notices above the title screen's own artwork and buttons. */
 	public static void renderTitleNotices(Gfx g) {
 		com.arcticlauncher.client.gfx.Draw.fancy = config.fancy;

@@ -84,7 +84,7 @@ public final class Watermark extends HudWidget {
 			return true;
 		}
 		ClientConfig c = config();
-		return c == null || !c.watermarkGuiOnly || ArcticClient.screenOpen();
+		return c == null || !c.watermarkGuiOnly;
 	}
 
 	@Override

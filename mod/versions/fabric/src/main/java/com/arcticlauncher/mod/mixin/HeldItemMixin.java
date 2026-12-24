@@ -43,6 +43,67 @@ abstract class HeldItemMixin {
 		}
 		return pose;
 	}
+
+	//#if MC >= 26.4
+	@org.spongepowered.asm.mixin.injection.Inject(
+			method = "submitArmWithItem",
+			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER),
+			require = 0)
+	private void arctic$lowShield(
+			net.minecraft.client.renderer.state.level.PlayerRenderState player,
+			net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState state,
+			float partial, float pitch, net.minecraft.world.InteractionHand hand, float swing,
+			net.minecraft.world.item.ItemStack stack, float equip, PoseStack pose,
+			net.minecraft.client.renderer.SubmitNodeCollector collector, int light,
+			org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		arctic$applyLowShield(stack, pose);
+	}
+	//#elif MC >= 26.1
+	@org.spongepowered.asm.mixin.injection.Inject(
+			method = "submitArmWithItem",
+			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER),
+			require = 0)
+	private void arctic$lowShield(
+			net.minecraft.client.player.AbstractClientPlayer player, float partial, float pitch,
+			net.minecraft.world.InteractionHand hand, float swing, net.minecraft.world.item.ItemStack stack,
+			float equip, PoseStack pose, net.minecraft.client.renderer.SubmitNodeCollector collector, int light,
+			org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		arctic$applyLowShield(stack, pose);
+	}
+	//#elif MC >= 1.21.9
+	@org.spongepowered.asm.mixin.injection.Inject(
+			method = "renderArmWithItem",
+			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER),
+			require = 0)
+	private void arctic$lowShield(
+			net.minecraft.client.player.AbstractClientPlayer player, float partial, float pitch,
+			net.minecraft.world.InteractionHand hand, float swing, net.minecraft.world.item.ItemStack stack,
+			float equip, PoseStack pose, net.minecraft.client.renderer.SubmitNodeCollector collector, int light,
+			org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		arctic$applyLowShield(stack, pose);
+	}
+	//#else
+	@org.spongepowered.asm.mixin.injection.Inject(
+			method = "renderArmWithItem",
+			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER),
+			require = 0)
+	private void arctic$lowShield(
+			net.minecraft.client.player.AbstractClientPlayer player, float partial, float pitch,
+			net.minecraft.world.InteractionHand hand, float swing, net.minecraft.world.item.ItemStack stack,
+			float equip, PoseStack pose, net.minecraft.client.renderer.MultiBufferSource buffer, int light,
+			org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
+		arctic$applyLowShield(stack, pose);
+	}
+	//#endif
+
+	@org.spongepowered.asm.mixin.Unique
+	private static void arctic$applyLowShield(net.minecraft.world.item.ItemStack stack, PoseStack pose) {
+		com.arcticlauncher.client.config.ClientConfig c = ArcticClient.config();
+		if (c != null && c.lowShield && stack != null && stack.getItem() == net.minecraft.world.item.Items.SHIELD) {
+			float drop = Math.max(5, Math.min(60, c.lowShieldHeight)) / 100f;
+			pose.translate(0.0, -drop, 0.0);
+		}
+	}
 	//#else
 	@Inject(method = "renderArmWithItem", at = @At("HEAD"), require = 0)
 	private void arctic$start(AbstractClientPlayer player, float partial, float pitch, InteractionHand hand, float swing,

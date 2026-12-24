@@ -82,6 +82,9 @@ final class VanillaPart extends HudWidget {
 		if (VanillaParts.BOSSBAR.equals(id)) {
 			return room(new int[] {(g.width() - sampleW) / 2, 3, sampleW, sampleH});
 		}
+		if (VanillaParts.TABLIST.equals(id)) {
+			return new int[] {(g.width() - sampleW) / 2, 10, sampleW, sampleH};
+		}
 		return new int[] {g.width() - sampleW - 1, (g.height() - sampleH) / 2, sampleW, sampleH};
 	}
 
@@ -101,6 +104,19 @@ final class VanillaPart extends HudWidget {
 			g.fill(1, 10, 1 + fill, 13, 0xFFEF4FB5);
 			g.fill(1, 10, 1 + fill, 11, 0xFFF9A6DC);
 			g.fill(1, 12, 1 + fill, 13, 0xFFB93388);
+			return;
+		}
+		if (VanillaParts.TABLIST.equals(id)) {
+			g.fill(0, 0, sampleW, sampleH, 0x80000000);
+			Draw.centered(g, Lang.t("hud.tab_list"), sampleW / 2, 2, 0xFFFFFFFF, false);
+			for (int i = 0; i < 3; i++) {
+				int ry = 12 + i * 9;
+				g.fill(2, ry, sampleW - 2, ry + 8, 0x33FFFFFF);
+				g.text("Player" + (i + 1), 6, ry, 0xFFEAF2FA, false); // i18n-ignore
+				g.fill(sampleW - 14, ry + 4, sampleW - 12, ry + 7, 0xFF55FF55);
+				g.fill(sampleW - 11, ry + 3, sampleW - 9, ry + 7, 0xFF55FF55);
+				g.fill(sampleW - 8, ry + 1, sampleW - 6, ry + 7, 0xFF55FF55);
+			}
 			return;
 		}
 		g.fill(0, 0, sampleW, 10, 0x66000000);

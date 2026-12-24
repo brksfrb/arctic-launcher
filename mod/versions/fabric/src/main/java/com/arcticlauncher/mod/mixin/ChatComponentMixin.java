@@ -392,6 +392,11 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 							com.arcticlauncher.mod.Compat.literal("» ").withStyle(ChatFormatting.YELLOW), data)).append(out);
 			ArcticClient.platform().mentionSound();
 		}
+		//#if MC >= 1.21.9
+		if (c.chatHeads) {
+			out = arctic$withHead(out, text, data);
+		}
+		//#endif
 		return arctic$stamped(out, text, new java.util.Date());
 	}
 
@@ -417,4 +422,42 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 		}
 		return out;
 	}
+
+	//#if MC >= 1.21.9
+	@Unique
+	private static Component arctic$withHead(Component out, String text, ChatCopy.Data data) {
+		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+		if (mc == null || mc.getConnection() == null) {
+			return out;
+		}
+		java.util.Collection<net.minecraft.client.multiplayer.PlayerInfo> players = mc.getConnection().getOnlinePlayers();
+		if (players == null || players.isEmpty()) {
+			return out;
+		}
+		java.util.Map<String, net.minecraft.client.multiplayer.PlayerInfo> byName = new java.util.HashMap<>();
+		for (net.minecraft.client.multiplayer.PlayerInfo info : players) {
+			if (info != null && info.getProfile() != null) {
+				String name = com.arcticlauncher.mod.Compat.profileName(info.getProfile());
+				if (name != null && !name.isEmpty()) {
+					byName.put(name, info);
+				}
+			}
+		}
+		String sender = com.arcticlauncher.client.feature.ChatHeadMatcher.findSender(text, byName.keySet());
+		if (sender == null) {
+			return out;
+		}
+		net.minecraft.client.multiplayer.PlayerInfo info = byName.get(sender);
+		if (info == null || info.getProfile() == null) {
+			return out;
+		}
+		net.minecraft.world.item.component.ResolvableProfile rp =
+				net.minecraft.world.item.component.ResolvableProfile.createResolved(info.getProfile());
+		Component head = Component.object(new net.minecraft.network.chat.contents.objects.PlayerSprite(rp, true));
+		return com.arcticlauncher.mod.Compat.empty()
+				.append(ChatCopyComponents.tag(head, data))
+				.append(ChatCopyComponents.tag(com.arcticlauncher.mod.Compat.literal(" "), data))
+				.append(out);
+	}
+	//#endif
 }

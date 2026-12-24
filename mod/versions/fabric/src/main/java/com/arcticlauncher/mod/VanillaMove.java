@@ -23,6 +23,12 @@ public final class VanillaMove {
 	/** Whether the call being drawn was moved (so its end undoes it). */
 	private static boolean scoreboardMoved;
 	private static boolean bossMoved;
+	/** The tab list's box as last drawn {x, y, w, h}, or null. */
+	private static int[] tablist;
+	private static boolean tabCapturing;
+	private static long tabCapStarted;
+	private static int tabCapX0, tabCapY0, tabCapX1, tabCapY1;
+	private static boolean tabMoved;
 
 	private VanillaMove() {}
 
@@ -67,7 +73,55 @@ public final class VanillaMove {
 	}
 
 	/** A background fill the game drew (while drawing the scoreboard, it's the scoreboard's). */
+	public static boolean tabBegin(Object graphics) {
+		tabCapturing = true;
+		tabCapStarted = System.nanoTime();
+		tabCapX0 = Integer.MAX_VALUE;
+		tabCapY0 = Integer.MAX_VALUE;
+		tabCapX1 = Integer.MIN_VALUE;
+		tabCapY1 = Integer.MIN_VALUE;
+		float[] p = tablist == null ? null
+				: ArcticClient.hud().vanillaPlacement(VanillaParts.TABLIST, tablist[0], tablist[1], tablist[2], tablist[3]);
+		if (p != null && p.length > 0 && tablist != null) {
+			// Anchor to top-center so a growing/shrinking player list stays centered where placed.
+			float[] anchored = {p[0] + tablist[2] * p[2] / 2f, p[1], p[2]};
+			tabMoved = move(graphics, anchored, new int[] {tablist[0] + tablist[2] / 2, tablist[1]});
+		} else {
+			tabMoved = false;
+		}
+		if (p != null && p.length == 0) {
+			tabCapturing = false;
+			return false;
+		}
+		return true;
+	}
+
+	public static void tabEnd(Object graphics) {
+		tabCapturing = false;
+		int w = Minecraft.getInstance().getWindow().getGuiScaledWidth();
+		int h = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+		if (tabCapX1 > tabCapX0 && tabCapY1 > tabCapY0 && tabCapX1 - tabCapX0 <= w && tabCapY1 - tabCapY0 <= h) {
+			tablist = new int[] {tabCapX0, tabCapY0, tabCapX1 - tabCapX0, tabCapY1 - tabCapY0};
+		}
+		if (tabMoved) {
+			pop(graphics);
+			tabMoved = false;
+		}
+	}
+
 	public static void filled(int x0, int y0, int x1, int y1) {
+		if (tabCapturing) {
+			if (System.nanoTime() - tabCapStarted > CAPTURE_NANOS) {
+				tabCapturing = false;
+			} else {
+				int lx = Math.min(x0, x1), rx = Math.max(x0, x1);
+				int ty = Math.min(y0, y1), by = Math.max(y0, y1);
+				if (lx < tabCapX0) tabCapX0 = lx;
+				if (ty < tabCapY0) tabCapY0 = ty;
+				if (rx > tabCapX1) tabCapX1 = rx;
+				if (by > tabCapY1) tabCapY1 = by;
+			}
+		}
 		// Drawing the scoreboard takes well under 5 ms: a capture still open after that never got its end
 		// (another mod cancelled the draw), and later fills belong to other parts.
 		if (!capturing || System.nanoTime() - capStarted > CAPTURE_NANOS) {

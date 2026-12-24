@@ -132,6 +132,8 @@ public final class ClientConfig {
 	public boolean hotbarScrollStop;
 	/** View: chat timestamps, stacked repeats, lower fire, no rain. */
 	public boolean chatTimestamps;
+	/** Chat Heads: show the sender's player head next to chat messages. */
+	public boolean chatHeads;
 	/** Copy real in-game chat using the timestamp/copy target or Shift + right-click. */
 	public boolean chatCopy = true;
 	public boolean chatStack = true;
@@ -423,6 +425,12 @@ public final class ClientConfig {
 	public String shulkerPeekFullKey = "key.keyboard.left.alt";
 	/** Held Item: where your hands and the item in them sit in first person (see HeldItemTweak). */
 	public boolean heldItem;
+	/** Low Shield: lowers shields in first person so they block less of your view. */
+	public boolean lowShield;
+	/** How far to lower shields (5-60, in hundredths of a block). */
+	public int lowShieldHeight = 25;
+	/** Fast Server Pings: parallelizes server list pings and caches results (SWR) for instant refreshes. */
+	public boolean fastServerPings = true;
 	public int heldX;
 	public int heldY;
 	public int heldZ;
@@ -469,7 +477,7 @@ public final class ClientConfig {
 	/** Fuel Info: how many items a fuel smelts, in its tooltip. */
 	public boolean fuelInfoTooltip = true;
 	/** Chest Counter: side panel showing total item counts inside open containers. */
-	public boolean containerCounter = true;
+	public boolean containerCounter;
 	/** Chest Counter: show counts in stacks (e.g. 54s+12) instead of raw totals. */
 	public boolean containerCounterStacks;
 	public boolean armorHider;

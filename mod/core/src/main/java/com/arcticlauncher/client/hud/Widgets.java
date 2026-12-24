@@ -145,6 +145,8 @@ final class Widgets {
 					90, 40));
 			all.add(new VanillaPart(VanillaParts.BOSSBAR, Lang.t("hud.boss_bar"), Lang.t("hud.boss_health_bars_move_them_resize_them_or"),
 					VanillaParts.BOSSBAR_WIDTH, 14));
+			all.add(new VanillaPart(VanillaParts.TABLIST, Lang.t("hud.tab_list"), Lang.t("hud.the_player_list_move_it_resize_it_or"),
+					170, 40));
 		}
 		return all;
 	}

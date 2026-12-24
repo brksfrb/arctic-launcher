@@ -1001,6 +1001,16 @@ final class ModCatalog {
 					f.cycle(Lang.t("mods.enchant_apply_to"), Lang.all("mods.enchant_books", "mods.enchant_all_items"),
 							() -> c.enchantDescriptionsAllItems ? 1 : 0, i -> c.enchantDescriptionsAllItems = i == 1);
 				}));
+		out.add(new Mod("lowshield", Lang.t("mods.low_shield"), Lang.t("mods.low_shield_description"), "items", Category.VISUAL,
+				"low shield offhand blocking pvp height viewmodel")
+				.toggle(() -> c.lowShield, on -> c.lowShield = on)
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.low_shield"));
+					f.slider(Lang.t("mods.low_shield_height"), () -> c.lowShieldHeight, v -> c.lowShieldHeight = (int) Math.round(v), 5, 60, 1, "%");
+				}));
+		out.add(new Mod("fastserverpings", Lang.t("mods.fast_server_pings"), Lang.t("mods.fast_server_pings_description"), "ping", Category.CLIENT,
+				"fast server pings multiplayer list refresh swr cache parallel")
+				.toggle(() -> c.fastServerPings, on -> c.fastServerPings = on));
 		out.add(new Mod("chestcounter", Lang.t("mods.chest_counter"), Lang.t("mods.chest_counter_description"), "items", Category.GAMEPLAY,
 				"chest counter container barrel shulker hopper count total stacks inventory")
 				.toggle(() -> c.containerCounter, on -> c.containerCounter = on)
@@ -1143,12 +1153,16 @@ final class ModCatalog {
 	}
 
 	private static void chat(List<Mod> out, final ClientConfig c) {
+		out.add(new Mod("chatheads", Lang.t("mods.chat_heads"), Lang.t("mods.chat_heads_description"), "chat", Category.CHAT,
+				"chat heads head avatar face skin player messages")
+				.toggle(() -> c.chatHeads, on -> c.chatHeads = on));
 		out.add(new Mod("chat", Lang.t("mods.chat"), Lang.t("mods.timestamps_stacked_lines_mentions"), "chat", Category.CHAT,
-				"timestamp stack mention ping copy clipboard")
+				"timestamp stack mention ping copy clipboard chat heads head avatar face skin")
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.chat"));
 					f.toggle(Lang.t("mods.copy_chat_messages"), Lang.t("mods.click_the_timestamp_or_copy_shift_right"), () -> c.chatCopy, on -> c.chatCopy = on);
 					f.toggle(Lang.t("mods.timestamps"), Lang.t("mods.the_time_in_front_of_every_line"), () -> c.chatTimestamps, on -> c.chatTimestamps = on);
+					f.toggle(Lang.t("mods.chat_heads"), Lang.t("mods.chat_heads_description"), () -> c.chatHeads, on -> c.chatHeads = on);
 					f.toggle(Lang.t("mods.stack_repeated_lines"), Lang.t("mods.show_x3_instead_of_the_same_line_again"), () -> c.chatStack, on -> c.chatStack = on);
 					f.toggle(Lang.t("mods.mentions"), Lang.t("mods.highlight_lines_that_say_your_name_with_a"), () -> c.chatMentions,
 							on -> c.chatMentions = on);

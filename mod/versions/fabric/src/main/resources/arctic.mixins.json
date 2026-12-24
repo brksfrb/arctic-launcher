@@ -97,6 +97,9 @@
 		"ScreenMixin"<% } %>,
 		"TitleScreenMixin",
 <% if (restyleWidgets) { %>		"SelectWorldScreenMixin",
+		//#if MC >= 1.20
+		"ServerSelectionListMixin",
+		//#endif
 <% } %>
 <% if (widgetAlpha) { %>		"WidgetAlphaAccess",
 <% } %>		"ServerTimeMixin",

@@ -48,6 +48,9 @@ abstract class ScreenNoticesMixin {
 		// In the game the HUD shows them; these screens cover it (loading the world is already "in the game").
 		String name = self.getClass().getSimpleName();
 		boolean covers = name.equals("ReceivingLevelScreen") || name.equals("LevelLoadingScreen") || name.equals("ProgressScreen");
+		if (ArcticClient.platform().inWorld() && !covers) {
+			ArcticClient.renderMenuWatermark(g);
+		}
 		if (!ArcticClient.platform().inWorld() || covers) {
 			com.arcticlauncher.client.gfx.Draw.fancy = ArcticClient.config().fancy;
 			Notices.render(g, ArcticClient.style());

@@ -85,4 +85,54 @@ abstract class PlayerTabOverlayMixin {
 			cir.setReturnValue(Compat.empty().append(Compat.arcticBadgeWithGap(wearer, true)).append(cir.getReturnValue()));
 		}
 	}
+
+	//#if MC >= 26.4
+	@Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
+	private void arctic$tabBegin(GuiGraphicsExtractor g, CallbackInfo ci) {
+		if (!com.arcticlauncher.mod.VanillaMove.tabBegin(g)) {
+			ci.cancel();
+		}
+	}
+
+	@Inject(method = "extractRenderState", at = @At("RETURN"))
+	private void arctic$tabEnd(GuiGraphicsExtractor g, CallbackInfo ci) {
+		com.arcticlauncher.mod.VanillaMove.tabEnd(g);
+	}
+	//#elif MC >= 26.1
+	@Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
+	private void arctic$tabBegin(GuiGraphicsExtractor g, int width, net.minecraft.world.scores.Scoreboard scoreboard, net.minecraft.world.scores.Objective objective, CallbackInfo ci) {
+		if (!com.arcticlauncher.mod.VanillaMove.tabBegin(g)) {
+			ci.cancel();
+		}
+	}
+
+	@Inject(method = "extractRenderState", at = @At("RETURN"))
+	private void arctic$tabEnd(GuiGraphicsExtractor g, int width, net.minecraft.world.scores.Scoreboard scoreboard, net.minecraft.world.scores.Objective objective, CallbackInfo ci) {
+		com.arcticlauncher.mod.VanillaMove.tabEnd(g);
+	}
+	//#elif MC >= 1.20
+	@Inject(method = "render", at = @At("HEAD"), cancellable = true)
+	private void arctic$tabBegin(GuiGraphicsExtractor g, int width, net.minecraft.world.scores.Scoreboard scoreboard, net.minecraft.world.scores.Objective objective, CallbackInfo ci) {
+		if (!com.arcticlauncher.mod.VanillaMove.tabBegin(g)) {
+			ci.cancel();
+		}
+	}
+
+	@Inject(method = "render", at = @At("RETURN"))
+	private void arctic$tabEnd(GuiGraphicsExtractor g, int width, net.minecraft.world.scores.Scoreboard scoreboard, net.minecraft.world.scores.Objective objective, CallbackInfo ci) {
+		com.arcticlauncher.mod.VanillaMove.tabEnd(g);
+	}
+	//#elif MC >= 1.16
+	@Inject(method = "render", at = @At("HEAD"), cancellable = true)
+	private void arctic$tabBegin(com.mojang.blaze3d.vertex.PoseStack pose, int width, net.minecraft.world.scores.Scoreboard scoreboard, net.minecraft.world.scores.Objective objective, CallbackInfo ci) {
+		if (!com.arcticlauncher.mod.VanillaMove.tabBegin(pose)) {
+			ci.cancel();
+		}
+	}
+
+	@Inject(method = "render", at = @At("RETURN"))
+	private void arctic$tabEnd(com.mojang.blaze3d.vertex.PoseStack pose, int width, net.minecraft.world.scores.Scoreboard scoreboard, net.minecraft.world.scores.Objective objective, CallbackInfo ci) {
+		com.arcticlauncher.mod.VanillaMove.tabEnd(pose);
+	}
+	//#endif
 }
