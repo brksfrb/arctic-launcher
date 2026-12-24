@@ -163,7 +163,7 @@ pub enum Event {
     /// The newer builds of an instance's mods (from `mod_updates_check`).
     ModUpdatesChecked(String, Outcome<Vec<arctic_core::mods::ModUpdate>>),
     /// Mods brought up to date: how many were installed, and the projects that couldn't be.
-    ModUpdatesApplied(String, Outcome<(usize, Vec<String>)>),
+    ModUpdatesApplied(String, Outcome<(usize, Vec<String>, Vec<String>)>),
     RetargetChecked(
         String,
         String,
@@ -997,18 +997,31 @@ impl Tasks {
             let result = match instance.loader.kind() {
                 Some(loader) => {
                     let refs: Vec<&str> = projects.iter().map(String::as_str).collect();
-                    mods::install_many(
+                    let game_version = instance.version.clone().unwrap_or_default();
+                    // Updates that need a newer Java than the instance runs are left out.
+                    let java = mods::java_guard::instance_major(
+                        &game_version,
+                        instance.java_path.as_deref().filter(|p| p.is_file()),
+                    );
+                    mods::install_many_for_java(
                         &refs,
-                        &instance.version.clone().unwrap_or_default(),
+                        &game_version,
                         loader,
                         &instance.game_dir(&t.dirs).join("mods"),
                         &mods::index_path(&t.dirs.instance_dir(&instance.id)),
+                        java,
                         &progress,
                     )
                     .map(|(installed, failed)| {
                         (
                             installed.len(),
-                            failed.into_iter().map(|(project, _)| project).collect(),
+                            failed.iter().map(|(project, _)| project.clone()).collect(),
+                            // Why an update was left out on purpose (the old file stays).
+                            failed
+                                .iter()
+                                .filter(|(_, e)| matches!(e, arctic_core::Error::UpdateSkipped(_)))
+                                .map(|(_, e)| e.to_string())
+                                .collect(),
                         )
                     })
                     .map_err(|e| e.to_string())

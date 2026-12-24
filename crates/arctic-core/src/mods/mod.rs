@@ -17,6 +17,7 @@ pub mod history;
 mod identify;
 mod index;
 pub mod iris_auto;
+pub mod java_guard;
 pub mod malware;
 pub mod modpack;
 mod modrinth;
@@ -397,10 +398,33 @@ pub fn install_many(
     index: &Path,
     progress: Progress,
 ) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
+    install_many_for_java(
+        projects,
+        game_version,
+        loader,
+        mods_dir,
+        index,
+        java_guard::default_major(game_version),
+        progress,
+    )
+}
+
+/// [`install_many`] for an instance whose Java major is `java_major` (`None`: unknown, so no
+/// guard). An update that needs a newer Java than that is not installed: the old file stays and
+/// the project is listed as failed.
+pub fn install_many_for_java(
+    projects: &[&str],
+    game_version: &str,
+    loader: LoaderKind,
+    mods_dir: &Path,
+    index: &Path,
+    java_major: Option<u32>,
+    progress: Progress,
+) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
     progress(ProgressInfo::stage("Finding mods"));
     let current = ModIndex::load(index)?;
     let installed = installed_projects(&current, mods_dir);
-    let (plan, failed, dropped) = plan_many(
+    let (plan, mut failed, dropped) = plan_many(
         projects,
         game_version,
         loader,
@@ -414,9 +438,155 @@ pub fn install_many(
     }
     let (mods, jobs) = prepare(&plan, mods_dir)?;
     let mods = with_project_info(mods);
-    download_all("Downloading mods", jobs, progress)?;
+    let mods = match java_major {
+        None => {
+            download_all("Downloading mods", jobs, progress)?;
+            mods
+        }
+        Some(java) => {
+            let staging = index
+                .parent()
+                .unwrap_or(mods_dir)
+                .join(format!("mod-staging-{}", std::process::id()));
+            let result = stage_checked(
+                &plan, mods, jobs, &current, &staging, mods_dir, java, progress,
+            );
+            let _ = std::fs::remove_dir_all(&staging);
+            let (kept, rejected) = result?;
+            failed.extend(rejected);
+            kept
+        }
+    };
+    if mods.is_empty() {
+        return Ok((mods, failed));
+    }
     finish_install(&current, &mods, mods_dir, index, progress)?;
     Ok((mods, failed))
+}
+
+/// Download `jobs` next to the instance (never into the mods folder), drop the updates whose jar
+/// needs more than Java `java`, and move the rest into `mods_dir`. Returns what was installed and
+/// the projects left out. A failure leaves `mods_dir` as it was.
+#[allow(clippy::too_many_arguments)]
+fn stage_checked(
+    plan: &[Planned],
+    mods: Vec<InstalledMod>,
+    mut jobs: Vec<DownloadJob>,
+    current: &ModIndex,
+    staging: &Path,
+    mods_dir: &Path,
+    java: u32,
+    progress: Progress,
+) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
+    std::fs::create_dir_all(staging).map_err(|e| Error::io(staging, e))?;
+    for job in &mut jobs {
+        job.dest = staging.join(job.dest.file_name().unwrap_or_default());
+    }
+    let staged: Vec<PathBuf> = jobs.iter().map(|j| j.dest.clone()).collect();
+    download_all("Downloading mods", jobs, progress)?;
+
+    let mut rejected: Vec<(String, String)> = Vec::new();
+    for (m, jar) in mods.iter().zip(&staged) {
+        let Some(old) = current.by_project(&m.project_id) else {
+            continue;
+        };
+        if let Some(need) = java_guard::required_major(jar).filter(|need| *need > java) {
+            rejected.push((
+                m.project_id.clone(),
+                format!(
+                    "{} {} needs Java {need}, but this instance runs Java {java}. Kept {}.",
+                    m.title, m.version_number, old.file_name
+                ),
+            ));
+        }
+    }
+    // A new file must not replace another mod's jar.
+    for m in &mods {
+        let taken = current
+            .mods
+            .iter()
+            .any(|o| o.file_name == m.file_name && o.project_id != m.project_id);
+        if taken && !rejected.iter().any(|(id, _)| *id == m.project_id) {
+            rejected.push((
+                m.project_id.clone(),
+                format!(
+                    "{} {} uses the file name {} of another mod, so it was left as it is.",
+                    m.title, m.version_number, m.file_name
+                ),
+            ));
+        }
+    }
+    // An update that requires a left-out project can't work either.
+    loop {
+        let more: Vec<(String, String)> = plan
+            .iter()
+            .zip(&mods)
+            .filter(|(_, m)| !rejected.iter().any(|(id, _)| *id == m.project_id))
+            .filter(|(p, m)| {
+                current.by_project(&m.project_id).is_some()
+                    && p.version.dependencies.iter().any(|d| {
+                        d.dependency_type == "required"
+                            && d.project_id
+                                .as_ref()
+                                .is_some_and(|id| rejected.iter().any(|(r, _)| r == id))
+                    })
+            })
+            .map(|(_, m)| {
+                (
+                    m.project_id.clone(),
+                    format!(
+                        "{} {} needs a mod that needs a newer Java, so it was left as it is.",
+                        m.title, m.version_number
+                    ),
+                )
+            })
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        rejected.extend(more);
+    }
+
+    // Files replaced by a move are set aside first, so a failure can put them back.
+    let backup = staging.join("replaced");
+    let mut kept = Vec::new();
+    let mut moved: Vec<PathBuf> = Vec::new();
+    let mut set_aside: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for (m, jar) in mods.into_iter().zip(&staged) {
+        if rejected.iter().any(|(id, _)| *id == m.project_id) {
+            continue;
+        }
+        let dest = mods_dir.join(&m.file_name);
+        let step = (|| -> std::io::Result<()> {
+            if dest.exists() {
+                std::fs::create_dir_all(&backup)?;
+                let aside = backup.join(set_aside.len().to_string());
+                std::fs::rename(&dest, &aside)?;
+                set_aside.push((dest.clone(), aside));
+            }
+            moved.push(dest.clone());
+            std::fs::rename(jar, &dest).or_else(|_| std::fs::copy(jar, &dest).map(|_| ()))
+        })();
+        if let Err(e) = step {
+            for f in &moved {
+                let _ = std::fs::remove_file(f);
+            }
+            for (to, from) in set_aside.iter().rev() {
+                let _ = std::fs::rename(from, to);
+            }
+            return Err(Error::io(dest, e));
+        }
+        kept.push(m);
+    }
+    let failed = rejected
+        .into_iter()
+        .map(|(id, note)| {
+            log::warn!("{note}");
+            progress(ProgressInfo::stage(&note));
+            (id, Error::UpdateSkipped(note))
+        })
+        .collect();
+    Ok((kept, failed))
 }
 
 /// Would [`install_many`] change anything? Looks the projects up without
