@@ -1,0 +1,52 @@
+Launching test-instance (26.3) as brksfrb
+[Render thread/ERROR]: Unhandled exception
+		at knot//com.yuriscat.echowarrior.client.JapaneseSamuraiEchoRenderer.<clinit>(JapaneseSamuraiEchoRenderer.java:72)
+		at knot//com.yuriscat.echowarrior.fabric.client.EchoWarriorFabricClient.onInitializeClient(EchoWarriorFabricClient.java:82)
+		at net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:414)
+		... 6 more
+	Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.IllegalArgumentException: Cannot assign shadow shader SHADOW_TRANSLUCENT to main pipeline shouldersurfing:pipeline/glint_translucent [in thread "Render thread"]
+		at knot//net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline(IrisPipelines.java:347)
+		at knot//com.github.exopandora.shouldersurfing.compat.iris.IrisCompat.assignPipelines(IrisCompat.java:15)
+		at knot//net.minecraft.client.renderer.RenderPipelines.handler$hjb00a$shouldersurfing$init(RenderPipelines.java:2986)
+		at knot//net.minecraft.client.renderer.RenderPipelines.<clinit>(RenderPipelines.java:1385)
+		at knot//net.archers.client.render.ArcherRenderLayers.<clinit>(ArcherRenderLayers.java:53)
+		at knot//net.archers.client.compatibility.IrisCompat$Iris.assign(IrisCompat.java:48)
+		at knot//net.archers.client.compatibility.IrisCompat.assignPipelines(IrisCompat.java:25)
+		at knot//net.archers.client.ArchersClientMod.init(ArchersClientMod.java:18)
+		at knot//net.archers.fabric.client.FabricClientMod.onInitializeClient(FabricClientMod.java:20)
+		... 7 more
+	Suppressed: java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.client.renderer.RenderPipelines
+		at knot//net.penumbra.enderscape.registry.renderer.EnderscapeRenderPipelines.<clinit>(EnderscapeRenderPipelines.java:13)
+		at java.base/java.lang.Class.forName0(Native Method)
+		at java.base/java.lang.Class.forName(Class.java:547)
+		at knot//com.google.common.reflect.Reflection.initialize(Reflection.java:63)
+		at knot//net.penumbra.enderscape.EnderscapeClient.onInitializeClient(EnderscapeClient.java:47)
+		at net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:414)
+		... 6 more
+	Caused by: [CIRCULAR REFERENCE: java.lang.ExceptionInInitializerError: Exception java.lang.IllegalArgumentException: Cannot assign shadow shader SHADOW_TRANSLUCENT to main pipeline shouldersurfing:pipeline/glint_translucent [in thread "Render thread"]]
+	Suppressed: java.lang.NoClassDefFoundError: Could not initialize class net.spell_engine.api.render.CustomLayers
+		at knot//net.paladins.client.effect.DivineProtectionRenderer.<clinit>(DivineProtectionRenderer.java:19)
+		at knot//net.paladins.client.PaladinsClientMod.init(PaladinsClientMod.java:24)
+		at knot//net.paladins.fabric.client.FabricModClient.onInitializeClient(FabricModClient.java:19)
+		at net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:414)
+		... 6 more
+	Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.client.renderer.RenderPipelines [in thread "Render thread"]
+		at knot//net.spell_engine.api.render.CustomLayers.<clinit>(CustomLayers.java:84)
+		at knot//net.archers.client.effect.HuntersMarkRenderer.<clinit>(HuntersMarkRenderer.java:18)
+		at knot//net.archers.client.ArchersClientMod.init(ArchersClientMod.java:20)
+		at knot//net.archers.fabric.client.FabricClientMod.onInitializeClient(FabricClientMod.java:20)
+		... 7 more
+	Suppressed: java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.client.renderer.RenderPipelines
+		at knot//net.diebuddies.render.shader.PhysicsShaders.<clinit>(PhysicsShaders.java:60)
+		at knot//net.diebuddies.physics.StarterClient.onInitializeClient(StarterClient.java:226)
+		at knot//net.diebuddies.physics.ModExecutorClient.onInitializeClient(ModExecutorClient.java:9)
+		at net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:414)
+		... 6 more
+	Caused by: [CIRCULAR REFERENCE: java.lang.ExceptionInInitializerError: Exception java.lang.IllegalArgumentException: Cannot assign shadow shader SHADOW_TRANSLUCENT to main pipeline shouldersurfing:pipeline/glint_translucent [in thread "Render thread"]]
+	Suppressed: java.lang.NoClassDefFoundError: Could not initialize class net.spell_engine.api.render.CustomLayers
+		at knot//net.skill_tree_rpgs.client.effect.HolyChargeEffectRenderer.<clinit>(HolyChargeEffectRenderer.java:15)
+		at knot//net.skill_tree_rpgs.client.SkillTreeClientMod.registerEffectRenderers(SkillTreeClientMod.java:212)
+---- full mod list (id version) ----
+iris 1.12.3+mc26.3
+shouldersurfing 5.3.1
+sodium 0.9.4+mc26.3
