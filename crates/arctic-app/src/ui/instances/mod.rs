@@ -655,11 +655,14 @@ impl ArcticApp {
                             }
                             note.push_str(&reason);
                         }
-                        self.toasts.push(
-                            Kind::Success,
-                            tn!("instances.updated_file", installed),
-                            note,
-                        );
+                        // Nothing installed and something left out is not a success.
+                        let kind = if installed == 0 && !failed.is_empty() {
+                            Kind::Info
+                        } else {
+                            Kind::Success
+                        };
+                        self.toasts
+                            .push(kind, tn!("instances.updated_file", installed), note);
                     }
                     Err(e) => {
                         self.toasts

@@ -32,6 +32,7 @@ pub mod polarium;
 mod resolve;
 pub mod retarget;
 pub mod slim_api;
+mod staging;
 #[cfg(test)]
 mod tests;
 
@@ -444,15 +445,11 @@ pub fn install_many_for_java(
             mods
         }
         Some(java) => {
-            let staging = index
-                .parent()
-                .unwrap_or(mods_dir)
-                .join(format!("mod-staging-{}", std::process::id()));
-            let result = stage_checked(
-                &plan, mods, jobs, &current, &staging, mods_dir, java, progress,
-            );
-            let _ = std::fs::remove_dir_all(&staging);
-            let (kept, rejected) = result?;
+            let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
+            let staging = staging::Staging::open(mods_dir, &backup)?;
+            let (kept, rejected) = stage_checked(
+                &plan, mods, jobs, &current, &staging, mods_dir, &backup, java, progress,
+            )?;
             failed.extend(rejected);
             kept
         }
@@ -464,7 +461,7 @@ pub fn install_many_for_java(
     Ok((mods, failed))
 }
 
-/// Download `jobs` next to the instance (never into the mods folder), drop the updates whose jar
+/// Download `jobs` into `staging` (next to the mods folder, never in it), drop the updates whose jar
 /// needs more than Java `java`, and move the rest into `mods_dir`. Returns what was installed and
 /// the projects left out. A failure leaves `mods_dir` as it was.
 #[allow(clippy::too_many_arguments)]
@@ -473,14 +470,16 @@ fn stage_checked(
     mods: Vec<InstalledMod>,
     mut jobs: Vec<DownloadJob>,
     current: &ModIndex,
-    staging: &Path,
+    staging: &staging::Staging,
     mods_dir: &Path,
+    backup: &Path,
     java: u32,
     progress: Progress,
 ) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
-    std::fs::create_dir_all(staging).map_err(|e| Error::io(staging, e))?;
     for job in &mut jobs {
-        job.dest = staging.join(job.dest.file_name().unwrap_or_default());
+        job.dest = staging
+            .path()
+            .join(job.dest.file_name().unwrap_or_default());
     }
     let staged: Vec<PathBuf> = jobs.iter().map(|j| j.dest.clone()).collect();
     download_all("Downloading mods", jobs, progress)?;
@@ -547,37 +546,25 @@ fn stage_checked(
         rejected.extend(more);
     }
 
-    // Files replaced by a move are set aside first, so a failure can put them back.
-    let backup = staging.join("replaced");
     let mut kept = Vec::new();
-    let mut moved: Vec<PathBuf> = Vec::new();
-    let mut set_aside: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut puts = Vec::new();
     for (m, jar) in mods.into_iter().zip(&staged) {
         if rejected.iter().any(|(id, _)| *id == m.project_id) {
             continue;
         }
-        let dest = mods_dir.join(&m.file_name);
-        let step = (|| -> std::io::Result<()> {
-            if dest.exists() {
-                std::fs::create_dir_all(&backup)?;
-                let aside = backup.join(set_aside.len().to_string());
-                std::fs::rename(&dest, &aside)?;
-                set_aside.push((dest.clone(), aside));
-            }
-            moved.push(dest.clone());
-            std::fs::rename(jar, &dest).or_else(|_| std::fs::copy(jar, &dest).map(|_| ()))
-        })();
-        if let Err(e) = step {
-            for f in &moved {
-                let _ = std::fs::remove_file(f);
-            }
-            for (to, from) in set_aside.iter().rev() {
-                let _ = std::fs::rename(from, to);
-            }
-            return Err(Error::io(dest, e));
-        }
+        // Only the file of this project's own earlier version may be dropped; any other file
+        // with that name (a hand-added jar) is kept in the backup folder.
+        let replaces_own = current
+            .by_project(&m.project_id)
+            .is_some_and(|o| o.file_name == m.file_name);
+        puts.push(staging::Put {
+            from: jar.clone(),
+            dest: mods_dir.join(&m.file_name),
+            replaces_own,
+        });
         kept.push(m);
     }
+    staging::put_all(&puts, &staging.replaced(), backup).map_err(|(dest, e)| Error::io(dest, e))?;
     let failed = rejected
         .into_iter()
         .map(|(id, note)| {

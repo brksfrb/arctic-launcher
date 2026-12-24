@@ -61,7 +61,7 @@ pub(crate) fn annotate(
     };
     let installed = mods
         .iter()
-        .find(|m| in_class(&class, &m.id) || in_class(&class, &stem(&m.file)))
+        .find(|m| in_class(&class, &m.id) || in_class(&class, stem(&m.file)))
         .or_else(|| {
             // An exact `.jar` name in the log is the strongest hint.
             mods.iter()
