@@ -13,9 +13,6 @@ public final class Menus {
 
 	/** What the menu key opens right now. */
 	public static Page home() {
-		if (ArcticClient.platform().inWorld() && ArcticClient.platform().hasFeatures()) {
-			return new HudEditor();
-		}
 		return new ModsScreen();
 	}
 

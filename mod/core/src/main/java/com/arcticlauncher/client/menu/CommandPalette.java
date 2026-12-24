@@ -72,6 +72,9 @@ public final class CommandPalette extends Page {
 		all.add(new Entry(Lang.t("mods.edit_hud"), Lang.t("mods.action"), Lang.t("mods.move_and_resize_your_hud_widgets"), "layout widgets", // i18n-ignore
 				() -> ArcticClient.platform().openPage(new HudEditor())));
 		all.add(new Entry(Lang.t("mods.mods"), Lang.t("mods.action"), Lang.t("mods.all_arctic_mods"), "menu", Menus::mods)); // i18n-ignore
+		all.add(new Entry(Lang.t("mods.accounts"), Lang.t("mods.action"), Lang.t("mods.switch_accounts_or_use_a_proxy"),
+				"accounts account switch login microsoft offline profile", // i18n-ignore: search keywords
+				() -> Menus.open(MenuFrame.ACCOUNTS)));
 		all.add(new Entry(Lang.t("mods.settings"), Lang.t("mods.action"), Lang.t("mods.settings_hint"),
 				"settings client menu style theme font fancy tile size layout menu key controls command palette", // i18n-ignore: search keywords
 				() -> ArcticClient.platform().openPage(Menus.settingsPage(null))));
