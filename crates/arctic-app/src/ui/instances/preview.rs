@@ -1259,6 +1259,7 @@ mod tests {
             gallery: HashMap::new(),
             body: String::new(),
             html: Arc::default(),
+            tab: PreviewTab::Overview,
             discover_kind: None,
         }
     }
