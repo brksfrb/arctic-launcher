@@ -162,6 +162,8 @@ struct Rule {
 pub const COOKIE_REQUEST_TITLE: &str = "The server runs a different Minecraft version";
 pub const COOKIE_REQUEST_DETAIL: &str = "The server sent a packet this Minecraft version can't read (cookie_request), which usually means it runs a different version. Pick the server's Minecraft version in the launcher and join again.";
 
+const SOUND_ENGINE_TITLE: &str = "Sound engine crashed while the audio device changed";
+
 const OUT_OF_MEMORY: &str = r"java\.lang\.OutOfMemoryError";
 const LINKAGE_ERROR: &str = r"java\.lang\.(NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|ClassNotFoundException|AbstractMethodError)";
 
@@ -181,6 +183,18 @@ const RULES: &[Rule] = &[
                     &c[1]
                 ),
                 missing,
+            )
+        },
+    },
+    Rule {
+        // The sound engine thread's task queue was emptied under it, e.g. while the sound system
+        // reloaded after the audio output device changed (crash #1211).
+        pattern: r"NoSuchElementException[^\n]*\n(?:[^\n]*\n){0,6}?[^\n]*SoundEngineExecutor\.run\(",
+        explain: |_, _| {
+            Diagnosis::new(
+                SOUND_ENGINE_TITLE,
+                "Minecraft's sound engine thread failed, usually after the audio output device changed or the sound system reloaded. Restart the game. If it keeps happening, check that your audio output device is connected and set as the default in Windows sound settings, then start the game again.",
+                Vec::new(),
             )
         },
     },
@@ -5554,6 +5568,16 @@ impl Report {
                         || title.starts_with("Minecraft crashed in native code"))
             })
             .map_or(title, |(d, _)| d.title.clone());
+        // A crashed sound engine thread ends the game with a generic exit code.
+        let title = diagnosis
+            .as_ref()
+            .filter(|(d, _)| {
+                d.title == SOUND_ENGINE_TITLE
+                    && (title.is_empty()
+                        || title == "unknown"
+                        || title.starts_with("Game exited with code"))
+            })
+            .map_or(title, |(d, _)| d.title.clone());
         let title = match &earlier_mixin {
             Some(_)
                 if (title.is_empty()
@@ -6077,7 +6101,21 @@ fn offline_auth_header(header: &str) -> bool {
     )
 }
 
+/// The game logs a resource pack asset it could not parse (`Failed to load blockstate definition
+/// X from pack file/Y.zip`) and skips that asset: a broken pack file, never a crash.
+fn pack_asset_load_warning(header: &str) -> bool {
+    header.starts_with('[')
+        && (header.contains("/ERROR]") || header.contains("/WARN]"))
+        && header
+            .split_once("] Failed to load ")
+            .or_else(|| header.split_once("]: Failed to load "))
+            .is_some_and(|(_, rest)| rest.contains(" from pack "))
+}
+
 fn handled_log_record<'a>(header: &'a str, body: impl Iterator<Item = &'a str> + Clone) -> bool {
+    if pack_asset_load_warning(header) {
+        return true;
+    }
     if recipe_parse_header(header)
         && body
             .clone()
@@ -13613,5 +13651,69 @@ mod jvm_fatal_tests {
         assert_eq!(d.title, "A mod touches rendering too early during startup");
         assert!(d.detail.contains("net.java.h"), "{}", d.detail);
         assert!(d.detail.contains("injected or cheat client"));
+    }
+
+    // Crash #1211: a harmless resource-pack JSON warning early in the log, then the sound engine
+    // thread dying with a vanilla crash report.
+    const PACK_WARNING_1211: &str = "[11:51:47] [Worker-Main-1/ERROR] Failed to load blockstate definition minecraft:nether_brick_stairs from pack file/GuidePack_26.1.zip\n\
+    com.google.gson.JsonSyntaxException: com.google.gson.stream.MalformedJsonException: Use JsonReader.setStrictness(Strictness.LENIENT) to accept malformed JSON at line 45 column 2 path $\n\
+    \tat knot//net.minecraft.util.StrictJsonParser.parse(StrictJsonParser.java:33)\n\
+    \tat knot//net.minecraft.client.resources.model.BlockStateModelLoader.lambda$loadBlockStates$2(BlockStateModelLoader.java:53)\n\
+    Caused by: com.google.gson.stream.MalformedJsonException: Use JsonReader.setStrictness(Strictness.LENIENT) to accept malformed JSON at line 45 column 2 path $\n\
+    \tat knot//com.google.gson.stream.JsonReader.syntaxError(JsonReader.java:1817)\n\
+    [11:52:00] [Render thread/INFO]: Reloading ResourceManager\n";
+
+    const SOUND_REPORT_1211: &str = "---- Minecraft Crash Report ----\n// This doesn't make any sense!\n\n\
+Time: 2026-12-24 12:21:09\nDescription: Uncaught exception on thread: Sound engine\n\n\
+java.util.NoSuchElementException\n\
+\tat java.base/java.util.AbstractQueue.remove(AbstractQueue.java:117)\n\
+\tat knot//net.minecraft.util.thread.BlockableEventLoop.pollTask(BlockableEventLoop.java:147)\n\
+\tat knot//net.minecraft.util.thread.BlockableEventLoop.managedBlock(BlockableEventLoop.java:156)\n\
+\tat knot//net.minecraft.client.sounds.SoundEngineExecutor.run(SoundEngineExecutor.java:52)\n\
+\tat java.base/java.lang.Thread.run(Thread.java:1474)\n\n\
+A detailed walkthrough of the error, its code path and all known details is as follows:\n";
+
+    #[test]
+    fn crash_1211_pack_warning_is_not_a_first_exception() {
+        assert!(first_exceptions(PACK_WARNING_1211).is_empty());
+        assert_eq!(first_java_error(PACK_WARNING_1211, None), None);
+    }
+
+    #[test]
+    fn crash_1211_sound_engine_crash_is_diagnosed_over_pack_warning() {
+        let d = diagnose(SOUND_REPORT_1211).unwrap();
+        assert_eq!(d.title, SOUND_ENGINE_TITLE);
+        assert!(d.detail.contains("audio output device"));
+        assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
+        let log = format!("{PACK_WARNING_1211}{PACK_WARNING_1211}\n{SOUND_REPORT_1211}");
+        assert_eq!(diagnose(&log).unwrap().title, SOUND_ENGINE_TITLE);
+        assert_eq!(
+            first_java_error(&log, Some(SOUND_REPORT_1211)),
+            Some("java.util.NoSuchElementException")
+        );
+        let uploaded = Report::build(
+            "26.1.2",
+            "fabric",
+            "Game exited with code -1 (0xFFFFFFFF)",
+            &PACK_WARNING_1211.lines().collect::<Vec<_>>(),
+            &[],
+            Some(SOUND_REPORT_1211),
+            None,
+        );
+        assert_eq!(uploaded.title, SOUND_ENGINE_TITLE);
+        assert!(
+            uploaded
+                .log
+                .contains("---- first error ----\njava.util.NoSuchElementException\n")
+        );
+        // The harmless pack warning is not promoted into the priority sections.
+        assert!(!uploaded.log.contains("---- first exceptions ----"));
+        assert!(!uploaded.log.contains("---- first error ----\nCaused by:"));
+    }
+
+    #[test]
+    fn crash_1211_other_pack_load_failures_stay_visible_when_not_pack_assets() {
+        let real = "[12:00:00] [Render thread/ERROR]: Failed to load shader example\n\tat example.Game.load(Game.java:1)\nCaused by: java.lang.IllegalStateException: real\n\tat example.Game.load(Game.java:2)\n";
+        assert!(first_exceptions(real).contains("real"));
     }
 }
