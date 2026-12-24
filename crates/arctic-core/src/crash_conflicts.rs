@@ -1683,6 +1683,18 @@ pub fn diagnose_exit_in_with_java(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crash_1198_java_requirement_survives_refine_without_update_advice() {
+        let log = "Loading Minecraft 1.16.5 with Fabric Loader 0.16.9
+Reason: [HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}]
+Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])]
+ - Mod 'Better Fight' (better_fight) 1.1.6 requires version 16 or later of 'Java' (java), but only the wrong version is present: 8!";
+        let d = refine(crate::crash::diagnose(log), log, &[]).unwrap();
+        assert_eq!(d.title, "Better Fight needs Java 16");
+        assert!(d.detail.contains("runs Java 8"), "{}", d.detail);
+        assert!(!d.detail.contains("Also update") && !d.title.contains("updating together"));
+    }
     use std::io::Write;
 
     const REPORT_443: &str = include_str!("../tests/fixtures/crash-443-config.log");
