@@ -183,6 +183,9 @@ mod tests {
         let jar = mods.join(FILE_NAME);
         assert_eq!(fs::read(&jar).unwrap(), jar_for("26.4").unwrap());
         assert_eq!(minecraft_requirement(&jar).as_deref(), Some("26.4"));
+        // That jar only accepts 26.4: on 26.4.1 (no build yet) it must go, or Fabric refuses to start.
+        sync(&mods, "26.4.1", true).unwrap();
+        assert!(!installed(&mods));
     }
 
     #[test]
