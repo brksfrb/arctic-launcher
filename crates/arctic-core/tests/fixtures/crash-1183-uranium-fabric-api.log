@@ -1,0 +1,650 @@
+Exit signals:
+  launch id=1a2a5bb4254-2ef4-8 pid=9724 heap=1636_MB; other game instance on this directory: none
+  game pid 9724, launch id 1a2a5bb4254-2ef4-8
+  shutdown hook: ran
+  exit trace (System.exit/Runtime.halt caller): vanilla net.minecraft.class_310.method_1565(class_310.java:1068)
+
+
+---- first error ----
+Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
+
+---- diagnosis ----
+A mod needs Fabric API
+matched: [Arctic diagnostics] vanilla crash trace Caused by: java.lang.NoClassDefFoundError: net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents
+
+---- Java runtime ----
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; Java major=21
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 14056800 bytes @1798062903; lib/modules: 62149462 bytes @1798062923; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 14056800 bytes @1798062903; lib/modules: 62149462 bytes @1798062923
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; Java major=21
+
+---- Windows ----
+Windows 11 Home Single Language (version 10.0, build 26300)
+
+---- child stdout/stderr ----
+[stderr] [Arctic diagnostics] exit trace installed; pid=9724 launch=1a2a5bb4254-2ef4-8; max heap=1664 MB
+[stderr] [Arctic mixin] agent installed; cache=off; preloader requested=false; replay requested=false
+[stdout]   <log4j:Event logger="Quilt Loader/GameProvider" timestamp="1798076847003" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading Minecraft 1.21.11 with Quilt Loader 0.30.2]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="Quilt Loader/Mappings" timestamp="1798076847011" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading mappings: jar:file:/<home>/AppData/Local/ArcticLauncher/shared/libraries/org/quiltmc/hashed/1.21.11/hashed-1.21.11.jar!/mappings/mappings.tiny]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="Quilt Loader/Mappings" timestamp="1798076847011" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Skipping mappings: Missing namespace 'intermediary']]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="Quilt Loader/Mappings" timestamp="1798076847012" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading mappings: jar:file:/<home>/AppData/Local/ArcticLauncher/shared/libraries/net/fabricmc/intermediary/1.21.11/intermediary-1.21.11.jar!/mappings/mappings.tiny]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="Quilt Loader/Mappings" timestamp="1798076847012" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loaded mapping namespaces: [official, intermediary]]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="Quilt Loader/Mappings" timestamp="1798076847013" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Target namespace: intermediary]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="Quilt Loader/Cache" timestamp="1798076856448" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Not reusing previous transform cache since it's missing]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="Quilt Loader" timestamp="1798076873973" level="WARN" thread="main">
+[stdout]     <log4j:Message><![CDATA[ReflectiveFixer: Unknown / new Class.forName descriptor: (Ljava/lang/Module;Ljava/lang/String;)Ljava/lang/Class;]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout] transform-cache took 48751ms
+[stdout] zip sub copy took 141ms
+[stdout] tmp jar copy took 0ms
+[stdout] mod adding took 23ms
+[stdout]   <log4j:Event logger="Quilt Loader" timestamp="1798076904274" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading 191 mods:
+[stdout] | Index | Mod                                    | ID                                                       | Version              | Type    | File Hash (SHA-1)                        | File(s)                                                                                                      | Sub-File                                                                                    |
+[stdout] |------:|----------------------------------------|----------------------------------------------------------|----------------------|---------|------------------------------------------|--------------------------------------------------------------------------------------------------------------|---------------------------------------------------------------------------------------------|
+[stdout] |    40 | 3d-Skin-Layers                         | skinlayers3d                                             | 1.12.0               | Fabric  | a59368a41f14e99230bf0130f88ad2e5cb745e54 | <mods>\skinlayers3d-fabric-1.12.0-mc1.21.11.jar                                                              |                                                                                             |
+[1768 lines omitted]
+[stdout] 			fabric-rendering-fluids-v1: Fabric Rendering Fluids (v1) 3.1.43+4ebb5c083e
+[stdout] 		sodiumfpscapfix: Sodium FPS Cap Fix 1.0.37
+[stdout] 		stablefps: Stable FPS 1.1.0
+[stdout] 		stringperfomance: StringPerformance 1.0
+[stdout] 		subtick-input-engine: SubTick Input Engine 1.0.0
+[stdout] 		titanium: Titanium 1.1.0
+[stdout] 		totemcounter: TotemCounter 1.11.2+mc1.21.11
+[stdout] 		totemtweaks: Totem Tweaks 1.3.0
+[stdout] 		txfullbright: TxFullbright 1.0.0
+[stdout] 		ukulib: ukulib 1.10.2+1.21.11
+[stdout] 			com_moandjiezana_toml_toml4j: toml4j 0.7.2
+[stdout] 		uranium: Uranium 1.0.0
+[stdout] 		voicechat: Simple Voice Chat 1.21.11-2.6.22
+[stdout] 			fabric-api-base: Fabric API Base 1.0.5+4ebb5c0853
+[stdout] 			fabric-key-binding-api-v1: Fabric Key Binding API (v1) 1.1.7+4fc5413f53
+[stdout] 			fabric-lifecycle-events-v1: Fabric Lifecycle Events (v1) 2.6.15+4ebb5c0853
+[stdout] 			voicechat_api: Simple Voice Chat API 2.6.20
+[stdout] 		widgets: Widgets 2.6.0-1.21.11-fabric
+[stdout] 		yet_another_config_lib_v3: YetAnotherConfigLib 3.8.2+1.21.11-fabric
+[stdout] 			com_twelvemonkeys_common_common-image: common-image 3.12.0
+[stdout] 			com_twelvemonkeys_common_common-io: common-io 3.12.0
+[stdout] 			com_twelvemonkeys_common_common-lang: common-lang 3.12.0
+[stdout] 			com_twelvemonkeys_imageio_imageio-core: imageio-core 3.12.0
+[stdout] 			com_twelvemonkeys_imageio_imageio-metadata: imageio-metadata 3.12.0
+[stdout] 			com_twelvemonkeys_imageio_imageio-webp: imageio-webp 3.12.0
+[stdout] 			org_quiltmc_parsers_gson: gson 0.2.1
+[stdout] 			org_quiltmc_parsers_json: json 0.2.1
+[stdout] 	Launched Version: quilt-loader-0.30.2-1.21.11
+[stdout] 	Launcher name: arctic-launcher
+[stdout] 	Backend library: LWJGL version 3.3.3-snapshot
+[stdout] 	Backend API: Unknown
+[stdout] 	Window size: <not initialized>
+[stdout] 	GFLW Platform: <error>
+[stdout] 	Render Extensions: ERR
+[stdout] 	GL debug messages: <no renderer available>
+[stdout] 	Is Modded: Definitely; Client brand changed to 'quilt'
+[stdout] 	Universe: 404
+[stdout] 	Type: Client (map_client.txt)
+[stdout] 	Locale: pt_BR
+[stdout] 	System encoding: Cp1252
+[stdout] 	File encoding: UTF-8
+[stdout] 	CPU: 8x AMD Ryzen 5 7520U with Radeon Graphics 
+[stdout] #@!@# Game crashed! Crash report saved to: #@!@# <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\crash-reports\crash-2026-12-23_22.49.22-client.txt
+[stderr] [Arctic diagnostics] exit Runtime.exit() called with status: -1
+[stderr] [Arctic diagnostics] java.lang.Throwable: Runtime.exit(-1)
+[stderr] [Arctic diagnostics] exit stack
+[stderr] [Arctic diagnostics] exit caller vanilla net.minecraft.class_310.method_1565(class_310.java:1068)
+[stderr] [Arctic diagnostics]     at java.base/java.lang.Shutdown.logRuntimeExit(Shutdown.java:179)
+[stderr] [Arctic diagnostics]     at java.base/java.lang.Shutdown.exit(Shutdown.java:160)
+[stderr] [Arctic diagnostics]     at java.base/java.lang.Runtime.exit(Runtime.java:188)
+[stderr] [Arctic diagnostics]     at java.base/java.lang.System.exit(System.java:1921)
+[stderr] [Arctic diagnostics]     at net.minecraft.class_310.method_1565(class_310.java:1068)
+[stderr] [Arctic diagnostics]     at net.minecraft.client.main.Main.main(Main.java:244)
+[stderr] [Arctic diagnostics]     at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+[stderr] [Arctic diagnostics]     at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+[stderr] [Arctic diagnostics]     at org.quiltmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:603)
+[stderr] [Arctic diagnostics]     at org.quiltmc.loader.impl.launch.knot.Knot.launch(Knot.java:85)
+[stderr] [Arctic diagnostics]     at org.quiltmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:28)
+[stderr] [Arctic diagnostics] shutdown hook ran; pid=9724 launch=1a2a5bb4254-2ef4-8; minecraft stop started=false; minecraft stop complete=false
+[stderr] [Arctic diagnostics] game was crashing; thread dump skipped
+
+---- vanilla crash ----
+[Arctic diagnostics] vanilla crash: Initializing game
+[Arctic diagnostics] vanilla crash trace java.lang.RuntimeException: Could not execute entrypoint stage 'client' due to errors, provided by 'uranium' at 'jasiek.uranium.UraniumClient'!
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.lambda$invoke0$2(EntrypointUtils.java:66)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.util.ExceptionUtil.gatherExceptions(ExceptionUtil.java:34)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke0(EntrypointUtils.java:64)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invokeContainer(EntrypointUtils.java:49)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke(EntrypointUtils.java:36)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.game.minecraft.Hooks.startClient(Hooks.java:56)
+[Arctic diagnostics] vanilla crash trace 	at net.minecraft.class_310.<init>(class_310.java:475)
+[Arctic diagnostics] vanilla crash trace 	at net.minecraft.client.main.Main.main(Main.java:234)
+[Arctic diagnostics] vanilla crash trace 	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+[Arctic diagnostics] vanilla crash trace 	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:603)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.launch.knot.Knot.launch(Knot.java:85)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:28)
+[Arctic diagnostics] vanilla crash trace Caused by: java.lang.NoClassDefFoundError: net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents
+[Arctic diagnostics] vanilla crash trace 	at jasiek.uranium.UraniumClient.onInitializeClient(UraniumClient.java:18)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.game.minecraft.Hooks.lambda$startClient$1(Hooks.java:56)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.lambda$invoke$0(EntrypointUtils.java:36)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke0(EntrypointUtils.java:62)
+[Arctic diagnostics] vanilla crash trace 	... 10 more
+[Arctic diagnostics] vanilla crash trace Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
+[Arctic diagnostics] vanilla crash trace 	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+[Arctic diagnostics] vanilla crash trace 	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+[Arctic diagnostics] vanilla crash trace 	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.launch.knot.KnotClassDelegate.loadClassOnly(KnotClassDelegate.java:205)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.launch.knot.KnotClassDelegate.loadClass(KnotClassDelegate.java:177)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.launch.knot.KnotClassLoader.loadClass(KnotClassLoader.java:249)
+[Arctic diagnostics] vanilla crash trace 	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+[Arctic diagnostics] vanilla crash trace 	... 14 more
+[Arctic diagnostics] vanilla crash: Initializing game
+[Arctic diagnostics] vanilla crash trace java.lang.RuntimeException: Could not execute entrypoint stage 'client' due to errors, provided by 'uranium' at 'jasiek.uranium.UraniumClient'!
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.lambda$invoke0$2(EntrypointUtils.java:66)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.util.ExceptionUtil.gatherExceptions(ExceptionUtil.java:34)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke0(EntrypointUtils.java:64)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invokeContainer(EntrypointUtils.java:49)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke(EntrypointUtils.java:36)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.game.minecraft.Hooks.startClient(Hooks.java:56)
+[Arctic diagnostics] vanilla crash trace 	at net.minecraft.class_310.<init>(class_310.java:475)
+[Arctic diagnostics] vanilla crash trace 	at net.minecraft.client.main.Main.main(Main.java:234)
+[Arctic diagnostics] vanilla crash trace 	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+[Arctic diagnostics] vanilla crash trace 	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:603)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.launch.knot.Knot.launch(Knot.java:85)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:28)
+[Arctic diagnostics] vanilla crash trace Caused by: java.lang.NoClassDefFoundError: net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents
+[Arctic diagnostics] vanilla crash trace 	at jasiek.uranium.UraniumClient.onInitializeClient(UraniumClient.java:18)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.game.minecraft.Hooks.lambda$startClient$1(Hooks.java:56)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.lambda$invoke$0(EntrypointUtils.java:36)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke0(EntrypointUtils.java:62)
+[Arctic diagnostics] vanilla crash trace 	... 10 more
+[Arctic diagnostics] vanilla crash trace Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
+[Arctic diagnostics] vanilla crash trace 	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+[Arctic diagnostics] vanilla crash trace 	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+[Arctic diagnostics] vanilla crash trace 	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.launch.knot.KnotClassDelegate.loadClassOnly(KnotClassDelegate.java:205)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.launch.knot.KnotClassDelegate.loadClass(KnotClassDelegate.java:177)
+[Arctic diagnostics] vanilla crash trace 	at org.quiltmc.loader.impl.launch.knot.KnotClassLoader.loadClass(KnotClassLoader.java:249)
+[Arctic diagnostics] vanilla crash trace 	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+[Arctic diagnostics] vanilla crash trace 	... 14 more
+---- full mod list (id version) ----
+accuratefpsplus 1.4-r2
+adaptive_performance_tweaks 12.10.0
+appleskin 3.0.8+mc1.21.11
+architectury 19.0.1
+arctic 1.0.0
+auracords 1.0.0
+autotune_core 0.2.3
+autotune_fps 0.2.3
+badoptimizations 3.0.1
+blue_endless_jankson 1.2.3
+boatfpsuncapper 1.0.0
+bossclient 2.3.4
+bura 0.2.0
+clearwaterlava 1
+cloth-basic-math 0.6.1
+cloth-config 21.11.169
+clumps 29.0.0.1
+com_electronwill_night-config_core 3.8.3
+com_electronwill_night-config_toml 3.8.3
+com_fasterxml_jackson_core_jackson-annotations 2.20
+com_fasterxml_jackson_core_jackson-core 2.20.0
+com_fasterxml_jackson_core_jackson-databind 2.20.0
+com_fasterxml_jackson_dataformat_jackson-dataformat-toml 2.20.0
+com_github_kdl-org_kdl4j 1.0.1
+com_googlecode_soundlibs_jlayer 1.0.1.4
+com_googlecode_soundlibs_mp3spi 1.9.5.4
+com_googlecode_soundlibs_tritonus-share 0.3.7.4
+com_googlecode_soundlibs_vorbisspi 1.0.3.3
+com_moandjiezana_toml_toml4j 0.7.2
+com_twelvemonkeys_common_common-image 3.12.0
+com_twelvemonkeys_common_common-io 3.12.0
+com_twelvemonkeys_common_common-lang 3.12.0
+com_twelvemonkeys_imageio_imageio-core 3.12.0
+com_twelvemonkeys_imageio_imageio-metadata 3.12.0
+com_twelvemonkeys_imageio_imageio-webp 3.12.0
+com_velocitypowered_velocity-native 3.4.0-SNAPSHOT
+combatlog 2.8.8
+conditional-mixin 0.6.4
+continuity 3.0.1-beta.1+1.21.11
+cookeymod 1.7.14+1.21.11
+cookiefpsinspector 1.0.1+1.21.11
+debugify 1.21.11+1.2
+entityculling 1.12.3
+entitystacking 2.0.0
+eternal-fps 4.0.0
+extrapvp 2.8.1-1.21.11
+fabric-api 0.141.7+1.21.11
+fabric-api-base 1.0.5+4ebb5c0853
+fabric-api-lookup-api-v1 1.6.114+20dc27073e
+fabric-biome-api-v1 17.1.1+4fc5413f3e
+fabric-block-api-v1 1.1.10+4ebb5c083e
+fabric-block-view-api-v2 1.0.39+4ebb5c083e
+fabric-command-api-v2 2.4.7+6b42a6003e
+fabric-content-registries-v0 10.2.15+4fc5413f3e
+fabric-convention-tags-v1 2.1.55+7f945d5b3e
+fabric-convention-tags-v2 2.17.3+8ef948ba3e
+fabric-crash-report-info-v1 0.3.23+4ebb5c083e
+fabric-data-attachment-api-v1 1.8.49+eed0806f3e
+fabric-data-generation-api-v1 23.5.1+88d7da613e
+fabric-dimensions-v1 4.0.28+4fc5413f3e
+fabric-entity-events-v1 3.1.1+1d0ab4303e
+fabric-events-interaction-v0 4.1.1+3b89ecf63e
+fabric-game-rule-api-v1 2.0.3+4fc5413f3e
+fabric-item-api-v1 11.6.1+67f17bb43e
+fabric-item-group-api-v1 4.2.37+4fc5413f3e
+fabric-key-binding-api-v1 1.1.7+4fc5413f53
+fabric-language-kotlin 1.14.4+kotlin.2.5.0
+fabric-lifecycle-events-v1 2.6.15+4ebb5c0853
+fabric-loot-api-v2 3.0.74+3f89f5a53e
+fabric-loot-api-v3 2.0.21+78c8b4663e
+fabric-message-api-v1 6.1.12+4ebb5c083e
+fabric-model-loading-api-v1 6.0.15+4fc5413f3e
+fabric-networking-api-v1 5.1.6+6b6d71a53e
+fabric-object-builder-api-v1 21.1.41+4fc5413f3e
+fabric-particles-v1 4.2.12+4fc5413f3e
+fabric-permissions-api-v0 0.6.1
+fabric-recipe-api-v1 8.2.4+4ebb5c083e
+fabric-registry-sync-v0 6.2.6+1718722b3e
+fabric-renderer-api-v1 8.0.3+f4ffd2e53e
+fabric-renderer-indigo 5.0.3+f4ffd2e53e
+fabric-rendering-fluids-v1 3.1.43+4ebb5c083e
+fabric-rendering-v1 16.2.10+0290ad933e
+fabric-resource-conditions-api-v1 5.0.35+4fc5413f3e
+fabric-resource-loader-v0 3.3.5+4fc5413f3e
+fabric-resource-loader-v1 1.0.11+41ac47f03e
+fabric-screen-api-v1 3.1.7+4ebb5c083e
+fabric-screen-handler-api-v1 1.3.162+4fc5413f3e
+fabric-serialization-api-v1 1.0.5+4ebb5c083e
+fabric-sound-api-v1 1.0.51+4fc5413f3e
+fabric-tag-api-v1 1.3.1+88d7da613e
+fabric-transfer-api-v1 6.0.25+4fc5413f3e
+fabric-transitive-access-wideners-v1 7.1.0+014c8cec3e
+fallingleaves 2.0.9
+fastchestrevived 2.0
+ferritecore 8.2.0
+fps 1.0-SNAPSHOT
+fps-booster 1.1.1
+fps_overlay 5.5
+fpsdisplay 4.5.1+1.21.11
+fpsflow 1.8.3
+fpshud 1.1.3+1.21.11
+fpsmaster 1.0.3-beta.2
+fpsreducer 1.21.11-2.15
+framepacer 1.2
+fzzy_config 0.7.7+1.21.11
+gravel_fps_fix 1.5.7
+iceberg 1.4.0.2
+immediatelyfast 1.14.4+1.21.11
+inputbooster 3.1.5-mc12111
+io_github_douira_glsl-transformer 3.0.0-pre3
+io_wispforest_endec 0.1.12
+io_wispforest_endec_gson 0.1.7
+io_wispforest_endec_jankson 0.1.7
+io_wispforest_endec_netty 0.1.6
+iris 1.10.8+mc1.21.11
+item-render-optimizer 1.0.0
+java 21
+jei 27.55.0.122
+krypton 0.2.10
+languagereload 1.7.7+1.21.11
+libipn 6.6.3
+lightcore 0.0.1
+litematica 0.26.17
+lithium 0.21.4+mc1.21.11
+loadshift 0.4.11+1.21.11
+lunartweaks 2.4-1.21.11
+malilib 0.27.21
+mezz_config 0.7.6
+minecraft 1.21.11
+mixinextras 0.5.5
+mixinsquared 0.2.0
+modmenu 17.0.1
+moreculling 1.6.2
+motorassistancemod 3.0.0
+mousetweaks 2.30
+net_lenni0451_reflect 1.6.2
+net_peanuuutz_tomlkt_tomlkt-jvm 0.3.7
+optiframes 3.1.0
+optigui 2.3.0-beta.10+1.21.9
+optileaves 2.0.1
+optimalaim 2.0.0
+org_anarres_jcpp 1.4.14
+org_antlr_antlr4-runtime 4.13.1
+org_apache_commons_commons-text 1.12.0
+org_ini4j_ini4j 0.5.4
+org_jetbrains_kotlin_kotlin-reflect 2.5.0
+org_jetbrains_kotlin_kotlin-stdlib 2.5.0
+org_jetbrains_kotlin_kotlin-stdlib-jdk7 2.5.0
+org_jetbrains_kotlin_kotlin-stdlib-jdk8 2.5.0
+org_jetbrains_kotlinx_atomicfu-jvm 0.33.0
+org_jetbrains_kotlinx_kotlinx-coroutines-core-jvm 1.11.0
+org_jetbrains_kotlinx_kotlinx-coroutines-jdk8 1.11.0
+org_jetbrains_kotlinx_kotlinx-datetime-jvm 0.8.0
+org_jetbrains_kotlinx_kotlinx-io-bytestring-jvm 0.9.3
+org_jetbrains_kotlinx_kotlinx-io-core-jvm 0.9.3
+org_jetbrains_kotlinx_kotlinx-serialization-cbor-jvm 1.13.0
+org_jetbrains_kotlinx_kotlinx-serialization-core-jvm 1.13.0
+org_jetbrains_kotlinx_kotlinx-serialization-json-jvm 1.13.0
+org_quiltmc_parsers_gson 0.2.1
+org_quiltmc_parsers_json 0.2.1
+owo 0.13.0+1.21.11
+particle_core 0.3.2+1.21.11
+performancehud 1.5.0
+ping-overlay 1.21.11+1.0.1
+placeholder-api 2.8.2+1.21.10
+pvp-essentials-refined 3.0.0
+pvpoptimizer 1.6.1
+quick-f3 1.0.0
+quilt_loader 0.30.2
+resolutionscaler 5.2.5+mc1.21.11
+seamlessreload 0.3.7+1.21.11
+showfps 1.7.0
+skinlayers3d 1.12.0
+smartoptimizarion 1.0.0
+sodium 0.8.15+mc1.21.11
+sodiumfpscapfix 1.0.37
+stablefps 1.1.0
+stringperfomance 1.0
+subtick-input-engine 1.0.0
+titanium 1.1.0
+totemcounter 1.11.2+mc1.21.11
+totemtweaks 1.3.0
+transition 1.0.29
+trender 1.0.18
+txfullbright 1.0.0
+ukulib 1.10.2+1.21.11
+uranium 1.0.0
+voicechat 1.21.11-2.6.22
+voicechat_api 2.6.20
+widgets 2.6.0-1.21.11-fabric
+yet_another_config_lib_v3 3.8.2+1.21.11-fabric
+---- instance mods (file name | mod version, when known) ----
+AutoTune Core v0.2.3-Fabric-1.21-1.21.11.jar | 0.2.3
+AutoTune FPS v0.2.3-Fabric-1.21-1.21.11.jar | 0.2.3
+BadOptimizations-3.0.1-1.21.10-11.jar | 3.0.1
+BossClient-2.3.4+1.21.11-modrinth.jar | 2.3.4
+ClearWaterLava-Fabric-1.21.11.jar | 1
+ClickOptimizer-1.21.9+.jar | 1.0.0
+Clumps-fabric-1.21.11-29.0.0.1.jar | 29.0.0.1
+Entity Render Stacking 1.2 - 1.21.11.jar | 2.0.0
+Eternal-FPS-4.0.0-MC-1.21.10.jar | 4.0.0
+FpsOverlay-fabric-5.5.jar | 5.5
+FpsReducer2-fabric-1.21.11-2.15.jar | 1.21.11-2.15
+GGTU-5.2.5+mc1.21.11.jar | 5.2.5+mc1.21.11
+Iceberg-1.21.11-fabric-1.4.0.2.jar | 1.4.0.2
+ImmediatelyFast-Fabric-1.14.4+1.21.11.jar | 1.14.4+1.21.11
+Lunartweaks-2.4-1.21.11.jar | 2.4-1.21.11
+MouseTweaks-fabric-mc1.21.11-2.30.jar | 2.30
+OptiLeaves-fabric-1.21.11-2.0.1.jar | 2.0.1
+ShowFPS-1.7.0.jar | 1.7.0
+Titanium-mc1.21.1-1.1.0.jar | 1.1.0
+accuratefpsplus-1.21.11-1.4-r2-fabric.jar | 1.4-r2
+adaptive_performance_tweaks-fabric-1.21.11-12.10.0.jar | 12.10.0
+appleskin-fabric-mc1.21.11-3.0.8.jar | 3.0.8+mc1.21.11
+architectury-19.0.1-fabric.jar | 19.0.1
+arctic-mod.jar | 1.0.0
+aurahud-1.0.0.jar | 1.0.0
+boat-fps-uncapper-mc1.21.11-1.0.0.jar | 1.0.0
+bura-0.2.0.jar | 0.2.0
+cloth-config-21.11.169-fabric.jar | 21.11.169
+combatlog-2.8.8-fabric+1.21.11.jar | 2.8.8
+continuity-3.0.1-beta.1+1.21.11.jar | 3.0.1-beta.1+1.21.11
+cookeymod-vanilla-1.7.14+1.21.11.jar | 1.7.14+1.21.11
+cookiefpsinspector-1.0.1+1.21.11.jar | 1.0.1+1.21.11
+debugify-1.21.11+1.2.jar | 1.21.11+1.2
+entityculling-fabric-1.12.3-mc1.21.11.jar | 1.12.3
+extrapvp-2.8.1-1.21.11.jar | 2.8.1-1.21.11
+fabric-api-0.141.7+1.21.11.jar | 0.141.7+1.21.11
+fabric-language-kotlin-1.14.4+kotlin.2.5.0.jar | 1.14.4+kotlin.2.5.0
+fallingleaves-2.0.9+1.21.11.jar | 2.0.9
+fastchestrevived-fabric-2.0.jar | 2.0
+ferritecore-8.2.0-fabric.jar | 8.2.0
+fps-booster-1.1.1.jar | 1.1.1
+fps_shower.jar | 1.0-SNAPSHOT
+fpsdisplay-4.5.1+1.21.11.jar | 4.5.1+1.21.11
+fpsflow-1.8.3-mc1.21.11-java21.jar | 1.8.3
+fpshud-1.1.3+1.21.11.jar | 1.1.3+1.21.11
+fpsmaster-nova-1.21.11-1.0.3-beta.2.jar | 1.0.3-beta.2
+framepacer-1.2-1.15-1.21.11-multiloader.jar | 1.2
+fzzy_config-0.7.7+1.21.11.jar | 0.7.7+1.21.11
+gravel_fps_fix-fabric 1.21.11-1.5.7.jar | 1.5.7
+inputbooster-3.1.5-mc12111.jar | 3.1.5-mc12111
+iris-fabric-1.10.8+mc1.21.11.jar | 1.10.8+mc1.21.11
+item-render-optimizer1.21.11.jar | 1.0.0
+jei-1.21.11-fabric-27.55.0.122.jar | 27.55.0.122
+krypton-0.2.10.jar | 0.2.10
+language-reload-1.7.7+1.21.11.jar | 1.7.7+1.21.11
+libIPN-fabric-1.21.11-6.6.3.jar | 6.6.3
+light-core-0.0.1.jar | 0.0.1
+litematica-fabric-1.21.11-0.26.17.jar | 0.26.17
+lithium-fabric-0.21.4+mc1.21.11.jar | 0.21.4+mc1.21.11
+loadshift-0.4.11+1.21.11.jar | 0.4.11+1.21.11
+malilib-fabric-1.21.11-0.27.21.jar | 0.27.21
+mezz_config-1.21.11-fabric-0.7.6.jar | 0.7.6
+modmenu-17.0.1.jar | 17.0.1
+moreculling-fabric-1.21.11-1.6.2.jar | 1.6.2
+motorassistancemod-fabric-3.0.0-MC1.21.11+.jar | 3.0.0
+optiframes-mc1.21.11-3.1.0.jar | 3.1.0
+optigui-2.3.0-beta.10+1.21.9.jar | 2.3.0-beta.10+1.21.9
+optimalAim-1.1.4.jar | 2.0.0
+owo-lib-0.13.0+1.21.11.jar | 0.13.0+1.21.11
+particle_core-0.3.2+1.21.11.jar | 0.3.2+1.21.11
+performancehud-fabric-1.21.11-1.5.0.jar | 1.5.0
+ping-overlay-1.21.11+1.0.1.jar | 1.21.11+1.0.1
+placeholder-api-2.8.2+1.21.10.jar | 2.8.2+1.21.10
+pvp-essentials-refined-3.0.0.jar | 3.0.0
+pvpoptimizer-1.6.1+mc1.21.11.jar | 1.6.1
+quick-f3-1.0.6.jar | 1.0.0
+skinlayers3d-fabric-1.12.0-mc1.21.11.jar | 1.12.0
+smartoptimizarion-1.0.0.jar | 1.0.0
+sodium-fabric-0.8.15+mc1.21.11.jar | 0.8.15+mc1.21.11
+sodiumfpscapfix-fabric-1.21.11-1.0.37.jar | 1.0.37
+stablefps-1.1.0+fabric-1.21.11.jar | 1.1.0
+stringperfomance-1.1.jar | 1.0
+totemcounter-1.11.2+mc1.21.11.jar | 1.11.2+mc1.21.11
+totemtweaks-1.3.0+mc1.21.6-1.21.11-fabric.jar | 1.3.0
+txfullbright-1.21.11-1.0.0.jar | 1.0.0
+ukulib-1.10.2+1.21.11.jar | 1.10.2+1.21.11
+uranium-1.0.0.jar | 1.0.0
+voicechat-fabric-1.21.11-2.6.22.jar | 1.21.11-2.6.22
+widgets-2.6.0-1.21.11-fabric.jar | 2.6.0-1.21.11-fabric
+yet_another_config_lib_v3-3.8.2+1.21.11-fabric.jar | 3.8.2+1.21.11-fabric
+
+---- mixin failure context ----
+agent installed; cache=off; preloader requested=false; replay requested=false
+
+---- first exceptions ----
+[22:48:34] [main/ERROR] #fpsmaster:fpsmaster.mixins.json:MixinChatGraphicsAccess from mod fpsmaster: Found a remappable @Shadow annotation on field_63876 in org.spongepowered.asm.mixin.transformer.MixinInfo$State@7f97ebe9
+    org.spongepowered.asm.mixin.transformer.throwables.InvalidMixinException: Found a remappable @Shadow annotation on field_63876 in org.spongepowered.asm.mixin.transformer.MixinInfo$State@7f97ebe9
+    	at org.spongepowered.asm.mixin.transformer.MixinInfo$State.validateRemappable(MixinInfo.java:375)
+    	at org.spongepowered.asm.mixin.transformer.MixinInfo$State.validateRemappables(MixinInfo.java:360)
+    	at org.spongepowered.asm.mixin.transformer.MixinInfo$State.validate(MixinInfo.java:321)
+    	at org.spongepowered.asm.mixin.transformer.MixinInfo.validate(MixinInfo.java:935)
+    	at org.spongepowered.asm.mixin.transformer.MixinConfig.postInitialise(MixinConfig.java:884)
+    	at org.spongepowered.asm.mixin.transformer.MixinProcessor.prepareConfigs(MixinProcessor.java:615)
+    	at org.spongepowered.asm.mixin.transformer.MixinProcessor.select(MixinProcessor.java:509)
+    	at org.spongepowered.asm.mixin.transformer.MixinProcessor.checkSelect(MixinProcessor.java:485)
+    	at org.spongepowered.asm.mixin.transformer.MixinProcessor.lockAndSelect(MixinProcessor.java:437)
+    	at org.spongepowered.asm.mixin.transformer.MixinProcessor.couldTransformClass(MixinProcessor.java:397)
+    	at org.spongepowered.asm.mixin.transformer.MixinTransformer.couldTransformClass(MixinTransformer.java:265)
+    	at org.spongepowered.asm.mixin.transformer.MixinTransformer.transformClass(MixinTransformer.java:233)
+    	at org.spongepowered.asm.mixin.transformer.MixinTransformer.transformClassBytes(MixinTransformer.java:202)
+    	at org.quiltmc.loader.impl.launch.knot.KnotClassDelegate.getPostMixinClassByteArray(KnotClassDelegate.java:539)
+    	at org.quiltmc.loader.impl.launch.knot.KnotClassDelegate.tryLoadClass(KnotClassDelegate.java:312)
+    	at org.quiltmc.loader.impl.launch.knot.KnotClassLoader.loadIntoTarget(KnotClassLoader.java:264)
+    	at org.quiltmc.loader.impl.launch.knot.Knot.init(Knot.java:170)
+    	at org.quiltmc.loader.impl.launch.knot.Knot.launch(Knot.java:79)
+    	at org.quiltmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:28)
+
+---- memory ----
+7455 MB total, 2134 MB free
+
+[22:49:12] [Render thread/INFO]: optiframe initialized
+[22:49:12] [Render thread/INFO]: [startup] diagnostics + trust worker: 36 ms
+[22:49:13] [Render thread/INFO]: [startup] session + language + settings: 273 ms
+[22:49:13] [Render thread/INFO]: [startup] HUD + features: 170 ms
+[22:49:15] [Render thread/INFO]: [startup] trust wait: 1840 ms
+[22:49:15] [Render thread/INFO]: [startup] looks + social + voice: 69 ms
+[22:49:15] [Render thread/INFO]: [startup] packs + replay + bridge: 112 ms
+[22:49:15] [Render thread/INFO]: [startup] Arctic init total: 2502 ms
+[22:49:15] [Render thread/INFO]: Arctic Client ready: style aurora, looks from https://cosmetics.arcticlauncher.com
+[22:49:15] [Render thread/INFO]: Arctic: listening for server channels through Fabric API (C2SPlayChannelEvents)
+[22:49:15] [Render thread/INFO]: Loaded config :particle_core_config in 12ms
+[22:49:16] [Render thread/INFO]: Registering S2C receiver with id architectury:spawn_entity_packet
+[22:49:16] [Render thread/INFO]: [SubTickConfig] Yapılandırma dosyası kaydedildi: <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\config\subtick-input-engine.json
+[22:49:16] [Render thread/INFO]: ╔══════════════════════════════════════════════════╗
+[22:49:16] [Render thread/INFO]: ║     SubTick Input Engine v1.0.0 — Loaded        ║
+[22:49:16] [Render thread/INFO]: ║  Frame-aligned input capture system active.     ║
+[22:49:16] [Render thread/INFO]: ║  Debug: OFF | HUD: ON  | Keyboard: ON            ║
+[22:49:16] [Render thread/INFO]: ╚══════════════════════════════════════════════════╝
+[22:49:17] [Render thread/INFO]: [FPSFlow] Compact sine table initialized (64 KB LUT)
+[22:49:17] [Render thread/INFO]: [FPSFlow] Client subsystems ready
+[22:49:17] [Render thread/INFO]: Performance HUD initialized
+[22:49:18] [ForkJoinPool.commonPool-worker-1/INFO]: [FPSFlow] Update available: 1.8.3 -> 1.8.4
+[22:49:18] [Render thread/INFO]: Checking mod updates...
+[22:49:18] [Render thread/INFO]: Seamless Shader Reload ready: MESH_SKIP=ACTIVE, ASYNC_RELOAD=ACTIVE, MENU_APPLY=ACTIVE, TRANSFORM_PREWARM=ACTIVE, GL_PREWARM=ACTIVE, LOD_QUIET=NOT_INSTALLED, VOXY_PREWARM=NOT_INSTALLED, VOXY_PIPELINE_SWAP=NOT_INSTALLED, RENDER_DISTANCE=ACTIVE, SOFT_REBUILD=ACTIVE
+[22:49:18] [Render thread/INFO]: OptiLeaves 2.0 ready: enabled=true, depth=2
+[22:49:18] [Render thread/INFO]: AutoTune Core 0.2.3 initialized
+[22:49:18] [Render thread/INFO]: FPShud initialized
+[22:49:19] [Render thread/INFO]: Registering leaf particles.
+[22:49:19] [Render thread/INFO]: Initializing PvP Essentials: Refined Client
+[22:49:19] [Render thread/INFO]: [AUTOTUNE_ENGINE] module=particle_reduction initialized; enabled=true; optimizedBudget=140; aggressiveBudget=55; compatibilityMods=Sodium, Iris, Entity Culling, ImmediatelyFast, Lithium
+[22:49:19] [Render thread/INFO]: [AUTOTUNE_ENGINE] module=block_entity_limiter initialized; enabled=true; optimizedDistance=80 blocks; aggressiveDistance=48 blocks; compatibilityMods=Sodium, Iris, Entity Culling, ImmediatelyFast, Lithium
+[22:49:19] [Render thread/INFO]: [AUTOTUNE_ENGINE] initialized; mode=Off; modules=2; detectedMods=Sodium, Iris, Entity Culling, ImmediatelyFast, Lithium
+[22:49:19] [Render thread/INFO]: [AUTOTUNE_ENGINE] compatibility mode active; Particle Reduction has no ownership overlap with detected mods
+[22:49:19] [Render thread/INFO]: AutoTune FPS initialized
+[22:49:19] [Render thread/INFO]: [Запуск] Инициализация клиента; Java=<ip>, ОС=Windows 11
+[22:49:19] [Render thread/INFO]: [Настройки] Пресет=BALANCED, апскейл=false, алгоритм=TEMPORAL, генерация кадров=OFF, множитель=1, цвет=OFF, Iris=true, первичная настройка=true
+[22:49:19] [Render thread/INFO]: [fpsdisplay] Couldn't load configuration file, reverting to defaults!
+[22:49:19] [Render thread/INFO]: Config file '<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\config\yacl.json5' does not exist. Creating it with default values.
+[22:49:19] [Render thread/INFO]: Serializing class dev.isxander.yacl3.platform.YACLConfig to '<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\config\yacl.json5'
+[22:49:22] [Render thread/WARN]: @Redirect conflict. Skipping #sodium:sodium-common.mixins.json:workarounds.context_creation.WindowMixin from mod sodium->@Redirect::wrapGlfwCreateWindow(IILjava/lang/CharSequence;JJ)J with priority 1000, already redirected by #stablefps:stablefps.mixins.json:WindowMixin from mod stablefps->@Redirect::glfwCreateWindow(IILjava/lang/CharSequence;JJ)J with priority 1000
+[22:49:22] [Render thread/WARN]: Failed to get system info for Render Extensions
+java.lang.IllegalStateException: Can't getDevice() before it was initialized
+	at com.mojang.blaze3d.systems.RenderSystem.getDevice(RenderSystem.java:299)
+	at net.minecraft.class_310.method_68671(class_310.java:2527)
+	at net.minecraft.class_6396.method_37123(class_6396.java:78)
+	at net.minecraft.class_310.method_37274(class_310.java:2527)
+	at net.minecraft.class_310.method_22681(class_310.java:2497)
+	at net.minecraft.client.main.Main.main(Main.java:243)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.quiltmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:603)
+	at org.quiltmc.loader.impl.launch.knot.Knot.launch(Knot.java:85)
+	at org.quiltmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:28)
+
+---- initial output ----
+──── Launching Quilt 1.21.11 (1.21.11) as brksfrb ────
+──── Arctic: Minecraft is starting with 1.6 GB (this computer has 7.3 GB) for 90 mod files. A large modpack may need more memory. If it runs out, try fewer mods or close other programs. ────
+[Arctic diagnostics] launch id=1a2a5bb4254-2ef4-8 pid=9724 heap=1636_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; Java major=21
+[Arctic diagnostics] runtime: agent=true; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=3 [AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026), AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026), AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] exit trace installed; pid=9724 launch=1a2a5bb4254-2ef4-8; max heap=1664 MB
+[Arctic mixin] agent installed; cache=off; preloader requested=false; replay requested=false
+[22:47:27] [main/INFO] Loading Minecraft 1.21.11 with Quilt Loader 0.30.2
+[22:47:27] [main/INFO] Loading mappings: jar:file:/<home>/AppData/Local/ArcticLauncher/shared/libraries/org/quiltmc/hashed/1.21.11/hashed-1.21.11.jar!/mappings/mappings.tiny
+[22:47:27] [main/INFO] Skipping mappings: Missing namespace 'intermediary'
+[22:47:27] [main/INFO] Loading mappings: jar:file:/<home>/AppData/Local/ArcticLauncher/shared/libraries/net/fabricmc/intermediary/1.21.11/intermediary-1.21.11.jar!/mappings/mappings.tiny
+[22:47:27] [main/INFO] Loaded mapping namespaces: [official, intermediary]
+[22:47:27] [main/INFO] Target namespace: intermediary
+
+
+---- launcher log ----
+[14664.75s] [INFO] [startup] Asset index: checked 1 files in 0 ms, 0 downloads needed
+[14664.76s] [INFO] [startup] Checking Quilt compatibility: checked 1 files in 0 ms, 0 downloads needed
+[14664.78s] [INFO] install: runtime and asset plan done at 27 ms
+[14664.81s] [INFO] [startup] Downloading game files: checked 77 files in 26 ms, 0 downloads needed
+[14664.81s] [INFO] install: files checked at 56 ms
+[14664.81s] [INFO] install: done at 58 ms
+[14666.09s] [INFO] Sodium: the instance already has it (or a mod in its place); not added
+[14666.09s] [INFO] Lithium: the instance already has it (or a mod in its place); not added
+[14666.09s] [INFO] FerriteCore: the instance already has it (or a mod in its place); not added
+[14666.09s] [INFO] ImmediatelyFast: the instance already has it (or a mod in its place); not added
+[14666.09s] [INFO] EntityCulling: the instance already has it (or a mod in its place); not added
+[14666.09s] [INFO] BadOptimizations: the instance already has it (or a mod in its place); not added
+[14668.71s] [INFO] performance mods took 3907 ms: Modrinth set and its dependencies 2605, Polarium 1302, Fabric API 0
+[14670.02s] [INFO] [startup] Asset index: checked 1 files in 0 ms, 0 downloads needed
+[14670.04s] [INFO] install: runtime and asset plan done at 29 ms
+[14670.08s] [INFO] library check: 0 checksummed (0 unchanged since an earlier check), 0 fetched again
+[14670.12s] [INFO] [startup] Downloading game files: checked 88 files in 32 ms, 0 downloads needed
+[14670.16s] [INFO] install: files checked at 150 ms
+[14670.17s] [INFO] install: done at 153 ms
+[14670.20s] [INFO] 90 mods: giving the game 5120 MB (more than the 2048 MB setting)
+[14670.20s] [WARN] memory setting 5120 MB is more than this computer can spare: using 1636 MB
+[14670.21s] [INFO] ready to start in 5490ms: default settings 0ms, shared files sync 30ms, read version 5ms, vanilla files 64ms, during vanilla files: pick loader 0ms, during vanilla files: loader profile 2ms, during vanilla files: arctic client 45ms, during vanilla files: performance mods 4552ms, waiting for loader and mods 4537ms, game files + arctic session 818ms, JVM arguments + startup cache 34ms
+[14670.30s] [INFO] launching: <home>\AppData\Local\ArcticLauncher\runtimes\java-runtime-delta\bin\javaw.exe -Xms512M -Xmx1636M -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -Darctic.launcher=0.7.6 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=-10800 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -javaagent:<home>/AppData/Local/ArcticLauncher/profiles/default/instances/test-instance/minecraft/mods/arctic-mod.jar -Xlog:class+load=info:file=<home>/AppData/Local/ArcticLauncher/profiles/default/instances/test-instance/minecraft/.arctic-startup/class-load-1798076842128.log -Darctic.classlog=<home>/AppData/Local/ArcticLauncher/profiles/default/instances/test-instance/minecraft/.arctic-startup/class-load-1798076842128.log -Darctic.classlist=<home>/AppData/Local/ArcticLauncher/profiles/default/instances/test-instance/minecraft/.arctic-startup/classes.txt -Darctic.classkey=<redacted> -Xlog:safepoint*=info,gc*=info:file=<home>/AppData/Local/ArcticLauncher/profiles/default/instances/test-instance/minecraft/logs/jvm-gc.log:time,uptime,level,tags:filecount=3,filesize=5m -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump -Djava.library.path=<home>\AppData\Local\ArcticLauncher\shared\versions\quilt-loader-0.30.2-1.21.11\natives -Djna.tmpdir=<home>\AppData\Local\ArcticLauncher\shared\versions\quilt-loader-0.30.2-1.21.11\natives -Dorg.lwjgl.system.SharedLibraryExtractPath=<home>\AppData\Local\ArcticLauncher\shared\versions\quilt-loader-0.30.2-1.21.11\natives -Dio.netty.native.workdir=<home>\AppData\Local\ArcticLauncher\shared\versions\quilt-loader-0.30.2-1.21.11\natives -Dminecraft.launcher.brand=arctic-launcher -Dminecraft.launcher.version=0.7.6 -cp <classpath> -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -Dlog4j.configurationFile=<home>\AppData\Local\ArcticLauncher\shared\assets\log_configs\client-1.21.2.xml org.quiltmc.loader.impl.launch.knot.KnotClient --username <hidden> --version quilt-loader-0.30.2-1.21.11 --gameDir <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft --assetsDir <home>\AppData\Local\ArcticLauncher\shared\assets --assetIndex 29 --uuid <hidden> --accessToken <hidden> --clientId <hidden> --xuid <hidden> --versionType release --width 854 --height 480
+[14670.65s] [INFO] [startup] named Java runtime checked in 346 ms
+[14670.65s] [INFO] GPU preference for <home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe: before=Some("GpuPreference=2;"); requested high performance=true
+[14670.65s] [INFO] [Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=<ip>; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=<ip>; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\java-runtime-delta\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 14056800 bytes @1798062903; lib/modules: 62149462 bytes @1798062923; used build: JAVA_VERSION=<ip>; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 14056800 bytes @1798062903; lib/modules: 62149462 bytes @1798062923
+[14670.69s] [INFO] [startup] Java process started in 394 ms (pid 9724)
+[14670.69s] [INFO] [startup] Play to Java process: 6720 ms
+[14791.16s] [INFO] [Arctic diagnostics] process ended after 120489 ms; exit code -1 (0xFFFFFFFF; no known NTSTATUS name); pid=9724 launch=1a2a5bb4254-2ef4-8; shutdown hook: exit tracer was not running, so this is unknown; window opened (game folder <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft)
+
+---- java ----
+Java java-runtime-delta, flags: -Xms512M -Xmx1636M -XX:+UnlockDiagnosticVMOptions -XX:-UseBASE64Intrinsics -Darctic.launcher=0.7.6 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=-10800 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -javaagent:arctic-mod.jar -Xlog:class-load-1798076842128.log -Darctic.classlog=class-load-1798076842128.log -Darctic.classlist=classes.txt -Darctic.classkey=<redacted> -Xlog:jvm-gc.log:time,uptime,level,tags:filecount=3,filesize=5m -XX:HeapDumpPath=MojangTricksIntelDriversForPerformance_javaw.exe_minecraft.exe.heapdump -Djava.library.path=natives -Djna.tmpdir=natives -Dorg.lwjgl.system.SharedLibraryExtractPath=natives -Dio.netty.native.workdir=nativ
+
+---- crash report ----
+---- Minecraft Crash Report ----
+// Daisy, daisy...
+
+Time: 2026-12-23 22:49:22
+Description: Initializing game
+
+java.lang.RuntimeException: Could not execute entrypoint stage 'client' due to errors, provided by 'uranium' at 'jasiek.uranium.UraniumClient'!
+	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.lambda$invoke0$2(EntrypointUtils.java:66)
+	at org.quiltmc.loader.impl.util.ExceptionUtil.gatherExceptions(ExceptionUtil.java:34)
+	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke0(EntrypointUtils.java:64)
+	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invokeContainer(EntrypointUtils.java:49)
+	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke(EntrypointUtils.java:36)
+	at org.quiltmc.loader.impl.game.minecraft.Hooks.startClient(Hooks.java:56)
+	at net.minecraft.class_310.<init>(class_310.java:475)
+	at net.minecraft.client.main.Main.main(Main.java:234)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.quiltmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:603)
+	at org.quiltmc.loader.impl.launch.knot.Knot.launch(Knot.java:85)
+	at org.quiltmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:28)
+Caused by: java.lang.NoClassDefFoundError: net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents
+	at jasiek.uranium.UraniumClient.onInitializeClient(UraniumClient.java:18)
+	at org.quiltmc.loader.impl.game.minecraft.Hooks.lambda$startClient$1(Hooks.java:56)
+	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.lambda$invoke$0(EntrypointUtils.java:36)
+	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke0(EntrypointUtils.java:62)
+	... 10 more
+Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents
+	at java.base/jdk.internal.loader.BuiltinClassLoader.loadClass(BuiltinClassLoader.java:641)
+	at java.base/jdk.internal.loader.ClassLoaders$AppClassLoader.loadClass(ClassLoaders.java:188)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	at org.quiltmc.loader.impl.launch.knot.KnotClassDelegate.loadClassOnly(KnotClassDelegate.java:205)
+	at org.quiltmc.loader.impl.launch.knot.KnotClassDelegate.loadClass(KnotClassDelegate.java:177)
+	at org.quiltmc.loader.impl.launch.knot.KnotClassLoader.loadClass(KnotClassLoader.java:249)
+	at java.base/java.lang.ClassLoader.loadClass(ClassLoader.java:526)
+	... 14 more
+
+
+A detailed walkthrough of the error, its code path and all known details is as follows:
+---------------------------------------------------------------------------------------
+
+-- Head --
+Thread: Render thread
+Stacktrace:
+	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.lambda$invoke0$2(EntrypointUtils.java:66)
+	at org.quiltmc.loader.impl.util.ExceptionUtil.gatherExceptions(ExceptionUtil.java:34)
+	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke0(EntrypointUtils.java:64)
+	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invokeContainer(EntrypointUtils.java:49)
+	at org.quiltmc.loader.impl.entrypoint.EntrypointUtils.invoke(EntrypointUtils.java:36)
+	at org.quiltmc.loader.impl.game.minecraft.Hooks.startClient(Hooks.java:56)
+	at net.minecraft.class_310.<init>(class_310.java:475)
+
