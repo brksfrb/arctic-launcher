@@ -3358,6 +3358,9 @@ fn diagnose_rules(
     if let Some(dependency) = forge_dependency_diagnosis(text) {
         return Some(dependency);
     }
+    if let Some(version) = crate::crash_conflicts::diagnose_mixin_subsystem_version(text, mods) {
+        return Some(version);
+    }
     if let Some(damaged) = fabric_cache_diagnosis(tail_of(text, MAX_TEXT)) {
         return Some(damaged);
     }
