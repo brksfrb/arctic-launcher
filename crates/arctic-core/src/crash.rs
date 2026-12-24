@@ -363,6 +363,13 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
+        // A mod built for a newer Java than the game runs (crash #1198, better_fight on 1.16.5):
+        //  "HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}"
+        //  "Mod 'Better Fight' (better_fight) 1.1.6 requires version 16 or later of 'Java' (java), but only the wrong version is present: 8!"
+        pattern: r"\{depends java @|requires [^\r\n]*? of (?:(?:mod )?'[^'\r\n]*' \(java\)|java), but only the wrong version is present",
+        explain: |_, text| java_mismatch(text),
+    },
+    Rule {
         // Fabric's resolver also logs this in English whatever language the game runs in (the quoted
         // "Mod 'X' ... requires" lines above are translated, and then match nothing):
         //  "Reason: [HARD_DEP nuit_interop 1.0.0-beta.5 {depends nuit @ [1.0.0-beta.5]}, HARD_DEP macos_fix 1.16+1.21.11 {depends minecraft @ [<26.1]}]"
@@ -1110,6 +1117,10 @@ fn resolver_updates(text: &str) -> Vec<(String, String)> {
             continue;
         }
         let id = &m[1];
+        // Java is not a mod: the runtime is chosen by the game version, never "updated" here.
+        if id == "java" {
+            continue;
+        }
         if let Some((_, required)) = updates.iter_mut().find(|(updated, _)| updated == id) {
             // Build metadata doesn't affect version precedence.
             let candidate = version.split_once('+').map_or(version, |(base, _)| base);
@@ -1521,6 +1532,129 @@ fn resolver_causes(text: &str) -> impl Iterator<Item = &str> {
         .filter(move |line| !has_reason || !line.contains("Immediate reason: ["))
 }
 
+/// The first whole number in a Java requirement ("[>=16]", "16 or later", "[1.8,)" gives 1.8 -> 8).
+fn java_major(version: &str) -> Option<u32> {
+    static NUMBER: OnceLock<Regex> = OnceLock::new();
+    let first = NUMBER
+        .get_or_init(|| Regex::new(r"\d+(?:\.\d+)?").unwrap())
+        .find(version)?
+        .as_str();
+    let (major, minor) = first.split_once('.').unwrap_or((first, ""));
+    let major: u32 = major.parse().ok()?;
+    // Java 8 and older call themselves "1.8".
+    if major == 1 && !minor.is_empty() {
+        minor.parse().ok()
+    } else {
+        Some(major)
+    }
+}
+
+/// `(mod name or id, Java it needs, Java the game has)` for every mod whose Java requirement is not met.
+fn java_requirements(text: &str) -> Vec<(String, u32, Option<u32>)> {
+    static HARD: OnceLock<Regex> = OnceLock::new();
+    static LINE: OnceLock<Regex> = OnceLock::new();
+    let hard = HARD.get_or_init(|| {
+        Regex::new(r"HARD_DEP(?:_NO_CANDIDATE)? (\S+) \S+ \{depends java @ ([^}\r\n]+)\}").unwrap()
+    });
+    let line = LINE.get_or_init(|| {
+        Regex::new(r"Mod '([^'\r\n]+)' \([^)\r\n]+\) \S+ requires (?:any version|version)? ?([^\r\n]*?) of (?:(?:mod )?'[^'\r\n]*' \(java\)|java), but only the wrong version is present: ([^!\s]+)").unwrap()
+    });
+    let mut out: Vec<(String, u32, Option<u32>)> = Vec::new();
+    let mut add = |name: String, needed: Option<u32>, have: Option<u32>| {
+        let Some(needed) = needed else { return };
+        match out.iter_mut().find(|(n, ..)| *n == name) {
+            Some(entry) => entry.2 = entry.2.or(have),
+            None => out.push((name, needed, have)),
+        }
+    };
+    for m in resolver_causes(text).flat_map(|l| hard.captures_iter(l)) {
+        add(
+            resolver_update_name(text, &m[1]).to_owned(),
+            java_major(&m[2]),
+            None,
+        );
+    }
+    for m in line.captures_iter(text) {
+        add(m[1].to_owned(), java_major(&m[2]), java_major(&m[3]));
+    }
+    // The HARD_DEP lines carry no installed version; the mod lines (if any) do.
+    let known = out.iter().find_map(|(.., have)| *have);
+    for entry in &mut out {
+        entry.2 = entry.2.or(known);
+    }
+    out
+}
+
+/// Whether Fabric reports a problem with something other than Java (a loader, Minecraft or mod).
+fn non_java_mod_line(text: &str) -> bool {
+    static LINE: OnceLock<Regex> = OnceLock::new();
+    LINE.get_or_init(|| {
+        Regex::new(r"Mod '[^'\r\n]+' \([^)\r\n]+\) \S+ (?:requires|is incompatible with) [^\r\n]*?(?:\(([^)\r\n]+)\)|of (minecraft|java)), (?:but only|yet a conflicting)").unwrap()
+    })
+    .captures_iter(text)
+    .any(|c| {
+        let id = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str());
+        id != "java"
+    })
+}
+
+fn java_mismatch(text: &str) -> Diagnosis {
+    let wanted = java_requirements(text);
+    if wanted.is_empty() {
+        return Diagnosis::none();
+    }
+    // Other mods' version problems keep their own diagnosis (the rules below report them).
+    if non_java_mod_line(text) {
+        return Diagnosis::none();
+    }
+    // Real missing or mismatched dependencies are reported as such; the Java mismatch follows.
+    let other = Some(resolution_log(text)).filter(|d| !d.title.is_empty());
+    let game = Regex::new(r"Loading Minecraft (\S+) with")
+        .ok()
+        .and_then(|re| re.captures(text).map(|c| c[1].to_owned()));
+    let build = match &game {
+        Some(game) => format!("a build made for {game}"),
+        None => "a build made for this Minecraft version".to_owned(),
+    };
+    let sentences: Vec<String> = wanted
+        .iter()
+        .map(|(name, needed, have)| match have {
+            Some(have) => {
+                format!("{name} needs Java {needed}, but this Minecraft version runs Java {have}.")
+            }
+            None => format!(
+                "{name} needs Java {needed}, but this Minecraft version runs an older Java."
+            ),
+        })
+        .collect();
+    let names: Vec<String> = wanted.iter().map(|(name, ..)| name.clone()).collect();
+    let advice = format!("Remove it or install {build}.");
+    let advice_many = format!("Remove them or install {build} of each.");
+    let java_detail = format!(
+        "{} {}",
+        sentences.join(" "),
+        if names.len() == 1 {
+            advice
+        } else {
+            advice_many
+        }
+    );
+    if let Some(mut other) = other {
+        other.detail = format!("{} {java_detail}", other.detail);
+        for name in names {
+            if !other.mods.contains(&name) {
+                other.mods.push(name);
+            }
+        }
+        return other;
+    }
+    let title = match wanted.as_slice() {
+        [(name, needed, _)] => format!("{name} needs Java {needed}"),
+        _ => format!("{} mods need a newer Java", wanted.len()),
+    };
+    Diagnosis::new(title, java_detail, names)
+}
+
 /// What Fabric's English resolver lines say is wrong with the mods (see the rule that calls this).
 fn resolution_log(text: &str) -> Diagnosis {
     let updates = resolver_updates(text);
@@ -1538,6 +1672,7 @@ fn resolution_log(text: &str) -> Diagnosis {
                 }
                 "minecraft" => {}
                 "fabricloader" => needs_newer_loader = true,
+                "java" => {}
                 // A concrete replacement identifies an installed dependency with the wrong version.
                 id if updates.iter().any(|(updated, _)| updated == id) => {}
                 _ => {
@@ -10672,6 +10807,70 @@ Fix: add [], remove [], replace [[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 (
         assert_eq!(d.title, "Some mods need updating together");
         assert!(d.detail.contains("update sodium to 0.8.12"));
         assert!(!d.detail.contains("isn't installed"));
+    }
+
+    const CRASH_1198: &str = "[10:00:00] [main/INFO]: Loading Minecraft 1.16.5 with Fabric Loader 0.16.9
+[10:00:01] [main/INFO]: Reason: [HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}]
+[10:00:01] [main/INFO]: Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])]
+[10:00:01] [main/ERROR]: Incompatible mods found!
+ - Mod 'Better Fight' (better_fight) 1.1.6 requires version 16 or later of 'Java' (java), but only the wrong version is present: 8!";
+
+    #[test]
+    fn crash_1198_names_the_java_mismatch_not_a_mod_update() {
+        let d = diagnose(CRASH_1198).unwrap();
+        assert_eq!(d.title, "Better Fight needs Java 16");
+        assert_eq!(
+            d.detail,
+            "Better Fight needs Java 16, but this Minecraft version runs Java 8. Remove it or install a build made for 1.16.5."
+        );
+        assert!(!d.detail.contains("Also update") && !d.title.contains("updating together"));
+        assert_eq!(d.mods, vec!["Better Fight".to_owned()]);
+    }
+
+    #[test]
+    fn a_hard_dep_java_line_alone_does_not_say_also_update_java() {
+        let log = "Reason: [HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}]
+Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])]";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "better_fight needs Java 16");
+        assert!(d.detail.contains("runs an older Java"), "{}", d.detail);
+        assert!(d.detail.contains("this Minecraft version."), "{}", d.detail);
+        assert!(!d.detail.contains("Also update") && !d.detail.contains("  "));
+        assert!(!d.detail.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn java_next_to_a_missing_dependency_keeps_them_apart() {
+        let log = "Loading Minecraft 1.16.5 with Fabric Loader 0.16.9
+Reason: [HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}, HARD_DEP_NO_CANDIDATE other 1.0 {depends lib @ [>=2]}]
+Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])]";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "A mod dependency is missing");
+        assert!(d.detail.contains("other needs lib"), "{}", d.detail);
+        assert!(
+            d.detail.contains("better_fight needs Java 16"),
+            "{}",
+            d.detail
+        );
+        assert!(!d.detail.contains("Also update"), "{}", d.detail);
+    }
+
+    #[test]
+    fn a_real_update_next_to_java_is_not_mixed_with_java() {
+        let log = "Reason: [HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}, HARD_DEP betterblockentities 1.2.1 {depends sodium @ [>=0.8.12]}]
+Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])], replace [[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 ([[0.8.12,\u{221e})])]";
+        let d = diagnose(log).unwrap();
+        assert!(
+            d.detail.contains("Also update sodium to 0.8.12"),
+            "{}",
+            d.detail
+        );
+        assert!(!d.detail.contains("update java") && !d.detail.contains("Also update java"));
+        assert!(
+            d.detail.contains("better_fight needs Java 16"),
+            "{}",
+            d.detail
+        );
     }
 
     #[test]
