@@ -999,9 +999,17 @@ impl Tasks {
                     let refs: Vec<&str> = projects.iter().map(String::as_str).collect();
                     let game_version = instance.version.clone().unwrap_or_default();
                     // Updates that need a newer Java than the instance runs are left out.
+                    // Same pick as the launcher: instance Java, else the global override.
+                    let global = arctic_core::settings::Settings::load(&t.dirs)
+                        .ok()
+                        .and_then(|s| s.java_override);
                     let java = mods::java_guard::instance_major(
                         &game_version,
-                        instance.java_path.as_deref().filter(|p| p.is_file()),
+                        instance
+                            .java_path
+                            .as_deref()
+                            .or(global.as_deref())
+                            .filter(|p| p.is_file()),
                     );
                     mods::install_many_for_java(
                         &refs,
