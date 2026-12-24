@@ -429,6 +429,8 @@ impl ArcticApp {
                 .max_rect(controls)
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
             |ui| {
+                // Match ComboBox height to BUTTON_HEIGHT so On/Off, Group, and Delete sit on one line.
+                ui.spacing_mut().interact_size.y = widgets::BUTTON_HEIGHT;
                 if widgets::icon_button(ui, p, Icon::Trash, t!("instances.delete")).clicked() {
                     match packs::remove(kind, &game_dir, game, &pack.file_name) {
                         Ok(()) => self.refresh_packs(instance),

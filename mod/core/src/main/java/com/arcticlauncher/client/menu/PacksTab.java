@@ -539,6 +539,15 @@ final class PacksTab implements MenuTab {
 				host.rebuild();
 			}).selected(THIS_VERSION[k] == compatible)).bounds(x + i * (CHIP_W + GAP), y, CHIP_W, CHIP_H);
 		}
+		if (!shader) {
+			boolean autoOn = ArcticClient.config().autoEnableInstalledPacks;
+			int autoW = Math.min(130, Math.max(88, w - 2 * (CHIP_W + GAP)));
+			host.add(new Button(Lang.t("looks.auto_enable"), () -> {
+				ArcticClient.config().autoEnableInstalledPacks = !ArcticClient.config().autoEnableInstalledPacks;
+				ArcticClient.saveConfig();
+				host.rebuild();
+			}).selected(autoOn)).bounds(x + w - autoW, y, autoW, CHIP_H);
+		}
 		listTop = y + CHIP_H + GAP;
 		Scroll scroll = currentScroll = host.scroll(x, listTop, x + w, bottom);
 		int ry = listTop;

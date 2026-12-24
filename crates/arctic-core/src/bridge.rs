@@ -136,6 +136,11 @@ pub trait Accounts: Send + Sync + 'static {
         Err(crate::Error::Other("skins live in Arctic Launcher".into()))
     }
 
+    /// The player's uploaded capes (JSON): `[{"hash", "png"}]`, newest first.
+    fn capes(&self) -> Result<String> {
+        Err(crate::Error::Other("capes live in Arctic Launcher".into()))
+    }
+
     /// Wear a library skin (`None`: back to the Minecraft skin) as the
     /// Arctic look, the same as picking it in the launcher.
     fn wear_skin(&self, _id: Option<&str>) -> Result<()> {
@@ -420,6 +425,10 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
             Err(e) => error("501 Not Implemented", &e.to_string()),
         },
         ("GET", "/v1/skins") => match accounts.skins() {
+            Ok(list) => ("200 OK", list),
+            Err(e) => error("501 Not Implemented", &e.to_string()),
+        },
+        ("GET", "/v1/capes") => match accounts.capes() {
             Ok(list) => ("200 OK", list),
             Err(e) => error("501 Not Implemented", &e.to_string()),
         },

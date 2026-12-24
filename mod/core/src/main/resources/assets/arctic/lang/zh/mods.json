@@ -1008,5 +1008,17 @@
   "mods.chat_translate_failed": "翻译失败",
   "mods.chat_translate_timed_out": "翻译服务响应超时",
   "mods.chat_translate_offline": "无法连接翻译服务",
-  "mods.chat_translate_busy": "已达到翻译次数上限，请稍后再试。"
+  "mods.chat_translate_busy": "已达到翻译次数上限，请稍后再试。",
+  "mods.totem_counter": "图腾计数",
+  "mods.count_totem_of_undying_pops_for_players_around": "实时统计每位玩家触发不死图腾的次数并在死亡时重置",
+  "mods.totem_chat_alerts": "聊天提示",
+  "mods.announce_totem_pops_and_deaths_in_chat": "玩家触发图腾或死亡时在本地聊天中提示",
+  "mods.totem_nametag": "名牌计数",
+  "mods.show_the_pop_count_next_to_players_names": "在玩家名牌旁显示触发次数",
+  "mods.totem_count_self": "统计自己",
+  "mods.also_count_your_own_totem_pops": "同时统计自己触发的图腾次数",
+  "mods.totem_pop_one": "触发了 {count} 个图腾",
+  "mods.totem_pop_many": "触发了 {count} 个图腾",
+  "mods.totem_died_one": "在触发 {count} 个图腾后死亡",
+  "mods.totem_died_many": "在触发 {count} 个图腾后死亡"
 }

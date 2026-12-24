@@ -1008,5 +1008,17 @@
   "mods.chat_translate_failed": "Не вдалося перекласти",
   "mods.chat_translate_timed_out": "перекладач відповідав надто довго",
   "mods.chat_translate_offline": "немає з'єднання з перекладачем",
-  "mods.chat_translate_busy": "Досягнуто ліміту перекладів. Спробуйте пізніше."
+  "mods.chat_translate_busy": "Досягнуто ліміту перекладів. Спробуйте пізніше.",
+  "mods.totem_counter": "Лічильник тотемів",
+  "mods.count_totem_of_undying_pops_for_players_around": "Рахує спрацювання тотема безсмертя для гравців і скидає після смерті",
+  "mods.totem_chat_alerts": "Сповіщення в чаті",
+  "mods.announce_totem_pops_and_deaths_in_chat": "Показувати локальне повідомлення при спрацюванні тотема або смерті гравця",
+  "mods.totem_nametag": "Лічильник біля ніку",
+  "mods.show_the_pop_count_next_to_players_names": "Показувати кількість спрацювань поруч із ніком гравця",
+  "mods.totem_count_self": "Рахувати себе",
+  "mods.also_count_your_own_totem_pops": "Також рахувати власні тотеми",
+  "mods.totem_pop_one": "використав {count} тотем",
+  "mods.totem_pop_many": "використав {count} тотемів",
+  "mods.totem_died_one": "загинув після {count} тотема",
+  "mods.totem_died_many": "загинув після {count} тотемів"
 }

@@ -1008,5 +1008,17 @@
   "mods.chat_translate_failed": "翻訳できませんでした",
   "mods.chat_translate_timed_out": "翻訳サービスの応答が遅すぎます",
   "mods.chat_translate_offline": "翻訳サービスに接続できません",
-  "mods.chat_translate_busy": "翻訳の上限に達しました。しばらくしてからもう一度お試しください。"
+  "mods.chat_translate_busy": "翻訳の上限に達しました。しばらくしてからもう一度お試しください。",
+  "mods.totem_counter": "トーテムポップカウンター",
+  "mods.count_totem_of_undying_pops_for_players_around": "プレイヤーごとの不死のトーテム発動数を数え、死亡時にリセットします",
+  "mods.totem_chat_alerts": "チャット通知",
+  "mods.announce_totem_pops_and_deaths_in_chat": "プレイヤーがトーテムを発動または死亡したときにチャットに表示します",
+  "mods.totem_nametag": "ネームタグ表示",
+  "mods.show_the_pop_count_next_to_players_names": "プレイヤー名の横に発動数を表示します",
+  "mods.totem_count_self": "自分もカウント",
+  "mods.also_count_your_own_totem_pops": "自分のトーテム発動もカウントします",
+  "mods.totem_pop_one": "がトーテムを {count} 回発動しました",
+  "mods.totem_pop_many": "がトーテムを {count} 回発動しました",
+  "mods.totem_died_one": "がトーテム {count} 回発動後に死亡しました",
+  "mods.totem_died_many": "がトーテム {count} 回発動後に死亡しました"
 }

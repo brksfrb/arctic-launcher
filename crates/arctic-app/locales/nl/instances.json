@@ -443,5 +443,7 @@
   "instances.all_your_packs_are_up_to_date": "Al je pakketten zijn up-to-date.",
   "instances.updating_packs": "Pakketten bijwerken…",
   "instances.could_not_update_packs": "Kon pakketten niet bijwerken",
-  "instances.pack_update_failed": "{file}: {e}"
+  "instances.pack_update_failed": "{file}: {e}",
+  "instances.preview.overview": "Overzicht",
+  "instances.preview.view_all_gallery": "Alle {count} screenshots bekijken in Galerij"
 }

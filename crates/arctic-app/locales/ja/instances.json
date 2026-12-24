@@ -443,5 +443,7 @@
   "instances.all_your_packs_are_up_to_date": "すべてのパックが最新です。",
   "instances.updating_packs": "パックを更新中…",
   "instances.could_not_update_packs": "パックを更新できませんでした",
-  "instances.pack_update_failed": "{file}: {e}"
+  "instances.pack_update_failed": "{file}: {e}",
+  "instances.preview.overview": "概要",
+  "instances.preview.view_all_gallery": "ギャラリーで全 {count} 枚のスクリーンショットを見る"
 }

@@ -1008,5 +1008,17 @@
   "mods.chat_translate_failed": "번역하지 못했습니다",
   "mods.chat_translate_timed_out": "번역 서비스 응답이 너무 늦습니다",
   "mods.chat_translate_offline": "번역 서비스에 연결할 수 없습니다",
-  "mods.chat_translate_busy": "번역 한도에 도달했습니다. 잠시 후 다시 시도하세요."
+  "mods.chat_translate_busy": "번역 한도에 도달했습니다. 잠시 후 다시 시도하세요.",
+  "mods.totem_counter": "토템 팝 카운터",
+  "mods.count_totem_of_undying_pops_for_players_around": "플레이어별 불사의 토템 발동 횟수를 세고 사망 시 초기화합니다",
+  "mods.totem_chat_alerts": "채팅 알림",
+  "mods.announce_totem_pops_and_deaths_in_chat": "플레이어가 토템을 발동하거나 사망할 때 로컬 채팅으로 알립니다",
+  "mods.totem_nametag": "이름표 카운터",
+  "mods.show_the_pop_count_next_to_players_names": "플레이어 이름 옆에 발동 횟수를 표시합니다",
+  "mods.totem_count_self": "본인 포함",
+  "mods.also_count_your_own_totem_pops": "자신의 토템 발동도 함께 셉니다",
+  "mods.totem_pop_one": "토템 {count}회 발동",
+  "mods.totem_pop_many": "토템 {count}회 발동",
+  "mods.totem_died_one": "토템 {count}회 발동 후 사망",
+  "mods.totem_died_many": "토템 {count}회 발동 후 사망"
 }

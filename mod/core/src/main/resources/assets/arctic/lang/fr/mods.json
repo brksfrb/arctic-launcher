@@ -1008,5 +1008,17 @@
   "mods.chat_translate_failed": "Traduction impossible",
   "mods.chat_translate_timed_out": "le traducteur a mis trop de temps",
   "mods.chat_translate_offline": "pas de connexion au traducteur",
-  "mods.chat_translate_busy": "Limite de traductions atteinte. Réessaie plus tard."
+  "mods.chat_translate_busy": "Limite de traductions atteinte. Réessaie plus tard.",
+  "mods.totem_counter": "Compteur de totems",
+  "mods.count_totem_of_undying_pops_for_players_around": "Compte les totems déclenchés par joueur et réinitialise à la mort",
+  "mods.totem_chat_alerts": "Alertes dans le chat",
+  "mods.announce_totem_pops_and_deaths_in_chat": "Affiche un message local lorsqu'un joueur utilise un totem ou meurt",
+  "mods.totem_nametag": "Compteur sur le pseudo",
+  "mods.show_the_pop_count_next_to_players_names": "Affiche le nombre à côté du pseudo des joueurs",
+  "mods.totem_count_self": "Vous compter",
+  "mods.also_count_your_own_totem_pops": "Compter aussi vos propres totems",
+  "mods.totem_pop_one": "a utilisé {count} totem",
+  "mods.totem_pop_many": "a utilisé {count} totems",
+  "mods.totem_died_one": "est mort après {count} totem",
+  "mods.totem_died_many": "est mort après {count} totems"
 }

@@ -123,6 +123,11 @@ pub const LANGUAGES: &[Language] = &[
         name: "한국어",
         sample: "한",
     },
+    Language {
+        code: "fil",
+        name: "Filipino",
+        sample: "",
+    },
 ];
 
 /// One language's text, loaded once and kept for the rest of the run.
@@ -185,7 +190,11 @@ fn current() -> Option<&'static Catalog> {
 pub fn supported(code: &str) -> Option<&'static str> {
     let lower = code.trim().to_ascii_lowercase();
     let primary = lower.split(['-', '_', '.', '@']).next().unwrap_or("");
-    LANGUAGES.iter().find(|l| l.code == primary).map(|l| l.code)
+    let canonical = if primary == "tl" { "fil" } else { primary };
+    LANGUAGES
+        .iter()
+        .find(|l| l.code == canonical)
+        .map(|l| l.code)
 }
 
 /// Use this language from now on: a code from [`LANGUAGES`], or [`SYSTEM`].

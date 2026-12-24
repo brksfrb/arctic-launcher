@@ -22,6 +22,7 @@ lto = "fat"
 codegen-units = 1
 strip = true
 opt-level = "z"
+panic = "abort"
 
 [profile.release.package]
 sha1 = { opt-level = 3 }

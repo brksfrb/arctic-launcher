@@ -444,6 +444,21 @@ final class ModCatalog {
 		out.add(new Mod("tnttimer", Lang.t("mods.tnt_timer"), Lang.t("mods.the_seconds_left_on_a_lit_tnt_floating_above"), "tnt", Category.GAMEPLAY,
 				"tnt explosion fuse countdown timer bomb")
 				.toggle(() -> c.tntTimer, on -> c.tntTimer = on));
+		out.add(new Mod("totemcounter", Lang.t("mods.totem_counter"), Lang.t("mods.count_totem_of_undying_pops_for_players_around"), "combatfx", Category.GAMEPLAY,
+				"totem pop counter crystal pvp undying")
+				.toggle(() -> c.totemCounter, on -> {
+					c.totemCounter = on;
+					if (!on) com.arcticlauncher.client.feature.TotemPopCounter.reset();
+				})
+				.inlineSettings()
+				.settings((host, f) -> {
+					f.toggle(Lang.t("mods.totem_chat_alerts"), Lang.t("mods.announce_totem_pops_and_deaths_in_chat"),
+							() -> c.totemCounterChat, on -> c.totemCounterChat = on);
+					f.toggle(Lang.t("mods.totem_nametag"), Lang.t("mods.show_the_pop_count_next_to_players_names"),
+							() -> c.totemCounterNametag, on -> c.totemCounterNametag = on);
+					f.toggle(Lang.t("mods.totem_count_self"), Lang.t("mods.also_count_your_own_totem_pops"),
+							() -> c.totemCounterSelf, on -> c.totemCounterSelf = on);
+				}));
 		out.add(new Mod("hotbarscroll", Lang.t("mods.hotbar_scroll_stop"), Lang.t("mods.scrolling_stops_at_slot_1_and_9_instead_of"), "items", Category.GAMEPLAY,
 				"hotbar scroll wheel slot wrap around inventory")
 				.toggle(() -> c.hotbarScrollStop, on -> c.hotbarScrollStop = on));

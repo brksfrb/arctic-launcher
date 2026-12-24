@@ -164,5 +164,6 @@
   "looks.k_downloads": "%dk загрузок",
   "looks.n_downloads": "%d загрузок",
   "looks.packs.iris": "Iris",
-  "looks.group_keybind": "Клавиша группы: "
+  "looks.group_keybind": "Клавиша группы: ",
+  "looks.auto_enable": "Автовключение"
 }

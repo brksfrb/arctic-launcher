@@ -443,5 +443,7 @@
   "instances.all_your_packs_are_up_to_date": "Tüm paketlerin güncel.",
   "instances.updating_packs": "Paketler güncelleniyor…",
   "instances.could_not_update_packs": "Paketler güncellenemedi",
-  "instances.pack_update_failed": "{file}: {e}"
+  "instances.pack_update_failed": "{file}: {e}",
+  "instances.preview.overview": "Genel Bakış",
+  "instances.preview.view_all_gallery": "Galerideki tüm {count} ekran görüntüsünü gör"
 }

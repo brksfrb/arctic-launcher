@@ -424,6 +424,16 @@ public final class Looks {
 		platform.registerTexture(hash, png, false);
 	}
 
+	/** Register one of the player's own uploaded capes from the launcher library. */
+	public void registerOwnCape(String hash, byte[] png) {
+		capes.add(hash);
+		if (!ready.containsKey(hash)) {
+			platform.registerTexture(hash, CapeFormat.withElytra(png), true);
+			ready.put(hash, 1);
+		}
+		studio().remember(hash, png);
+	}
+
 	private volatile java.util.List<String> tryOn;
 	private volatile String tryCapeHash;
 	private volatile long tryCapeUntil;

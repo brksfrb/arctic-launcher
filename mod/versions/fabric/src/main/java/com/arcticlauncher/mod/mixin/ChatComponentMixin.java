@@ -360,13 +360,27 @@ abstract class ChatComponentMixin implements PersistentChat.Hud {
 			//#else
 			allMessages.remove(0);
 			//#endif
-			// Rebuilding every visible line costs time in proportion to the history: a burst of the
-			// same line rebuilds at most a few times a second (the lines catch up on the next one).
+			// Pop only the previous top message's wrapped lines in O(1) instead of re-wrapping the whole history.
+			//#if MC >= 1.19
+			int removed = 0;
+			if (!trimmedMessages.isEmpty()) {
+				trimmedMessages.remove(0);
+				removed++;
+				while (!trimmedMessages.isEmpty() && !((GuiMessage.Line) trimmedMessages.get(0)).endOfEntry()) {
+					trimmedMessages.remove(0);
+					removed++;
+				}
+			}
+			if (chatScrollbarPos > 0 && removed > 0) {
+				chatScrollbarPos = Math.max(0, chatScrollbarPos - removed);
+			}
+			//#else
 			long now = System.currentTimeMillis();
-			if (allMessages.size() <= STACK_REFRESH_ALWAYS || now - arctic$stackRefreshAt >= STACK_REFRESH_MS) {
+			if (now - arctic$stackRefreshAt >= STACK_REFRESH_MS) {
 				arctic$stackRefreshAt = now;
 				arctic$rewrap();
 			}
+			//#endif
 			out = ChatCopyComponents.tag(message, data).append(ChatCopyComponents.tag(
 					com.arcticlauncher.mod.Compat.literal(" (x" + arctic$repeats + ")").withStyle(ChatFormatting.GRAY), data));
 		}

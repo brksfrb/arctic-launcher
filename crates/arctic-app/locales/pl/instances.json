@@ -447,5 +447,7 @@
   "instances.all_your_packs_are_up_to_date": "Wszystkie twoje pakiety są aktualne.",
   "instances.updating_packs": "Aktualizowanie pakietów…",
   "instances.could_not_update_packs": "Nie udało się zaktualizować pakietów",
-  "instances.pack_update_failed": "{file}: {e}"
+  "instances.pack_update_failed": "{file}: {e}",
+  "instances.preview.overview": "Przegląd",
+  "instances.preview.view_all_gallery": "Zobacz wszystkie {count} zrzutów ekranu w Galerii"
 }
