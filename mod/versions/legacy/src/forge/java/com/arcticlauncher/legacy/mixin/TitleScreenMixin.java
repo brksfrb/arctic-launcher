@@ -15,6 +15,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Forge flavour of TitleScreenMixin (src/main): Forge's Mixin has no MixinExtras, so the "draw unless
@@ -43,6 +44,14 @@ abstract class TitleScreenMixin extends Screen {
 	private boolean arctic$panoramaTint(TitleScreen screen, int x0, int y0, int x1, int y1, int top, int bottom) {
 		return ArcticClient.style() != com.arcticlauncher.client.style.Style.ARCTIC;
 	}
+
+	//#if MC >= 1.8
+	/** The Realms news icons show beside the Realms button's usual place: not once the player moved or hid it. */
+	@Inject(method = "areRealmsNotificationsEnabled", at = @At("RETURN"), cancellable = true)
+	private void arctic$realmsNews(CallbackInfoReturnable<Boolean> cir) {
+		if (cir.getReturnValueZ() && com.arcticlauncher.client.menu.MenuCustomizer.realmsMoved()) cir.setReturnValue(false);
+	}
+	//#endif
 
 	@Inject(method = "render", at = @At("TAIL"))
 	private void arctic$branding(int mx, int my, float delta, CallbackInfo ci) {

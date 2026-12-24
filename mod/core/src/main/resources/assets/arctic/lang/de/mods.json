@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "hat {count} Totem ausgelöst",
   "mods.totem_pop_many": "hat {count} Totems ausgelöst",
   "mods.totem_died_one": "starb nach {count} Totem",
-  "mods.totem_died_many": "starb nach {count} Totems"
+  "mods.totem_died_many": "starb nach {count} Totems",
+  "mods.menu_editor": "Menü-Editor",
+  "mods.menu_editor_hint": "Knopf „Menü bearb.“ im Titel- und Pausenbildschirm",
+  "mods.menu_editor_help": "Ziehen: verschieben, Ecke ziehen: Größe ändern, Rechtsklick: umbenennen oder ausblenden",
+  "mods.edit_menu": "Menü bearb.",
+  "mods.edit_menu_detail": "Knöpfe im Titel- und Pausenbildschirm umbenennen, verschieben, skalieren oder ausblenden",
+  "mods.menu_reset_all": "Alles zurück",
+  "mods.menu_layouts": "Layouts",
+  "mods.menu_layouts_hint": "Speichere das aktuelle Aussehen beider Bildschirme unter einem Namen.",
+  "mods.menu_load": "Laden",
+  "mods.menu_hide": "Ausblenden",
+  "mods.pause_screen": "Pausenbildschirm",
+  "mods.title_screen": "Titelbildschirm"
 }

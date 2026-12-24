@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "ha usato {count} totem",
   "mods.totem_pop_many": "ha usato {count} totem",
   "mods.totem_died_one": "è morto dopo {count} totem",
-  "mods.totem_died_many": "è morto dopo {count} totem"
+  "mods.totem_died_many": "è morto dopo {count} totem",
+  "mods.menu_editor": "Editor dei menu",
+  "mods.menu_editor_hint": "Pulsante Modifica menu nelle schermate titolo e pausa",
+  "mods.menu_editor_help": "Trascina per spostare, trascina un angolo per ridimensionare, clic destro per rinominare o nascondere",
+  "mods.edit_menu": "Modifica menu",
+  "mods.edit_menu_detail": "Rinomina, sposta, ridimensiona o nascondi i pulsanti delle schermate titolo e pausa",
+  "mods.menu_reset_all": "Reimp. tutto",
+  "mods.menu_layouts": "Layout",
+  "mods.menu_layouts_hint": "Salva con un nome l'aspetto attuale delle due schermate.",
+  "mods.menu_load": "Carica",
+  "mods.menu_hide": "Nascondi",
+  "mods.pause_screen": "Schermata pausa",
+  "mods.title_screen": "Schermata titolo"
 }

@@ -233,7 +233,9 @@ abstract class AbstractButtonMixin {
 	/** Only plain buttons and sliders: other widgets that reach AbstractWidget.renderButton keep their look. */
 	private boolean restyled() {
 		Object self = this;
-		return ArcticClient.restyles() && (self instanceof AbstractButton || self instanceof AbstractSliderButton);
+		return ArcticClient.restyles() && (self instanceof AbstractButton || self instanceof AbstractSliderButton)
+				// The game's button texture is 20 high: at another height it would show the ones below it too.
+				|| com.arcticlauncher.mod.MenuTweaks.resized(self);
 	}
 
 	private void drawWidget(GfxImpl gfx, int x, int y, int height) {

@@ -7,6 +7,7 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.PauseScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
+import com.arcticlauncher.client.menu.MenuCustomizer;
 import com.arcticlauncher.client.menu.PauseMenuLayout;
 import net.minecraft.client.gui.components.Button;
 
@@ -19,6 +20,8 @@ public final class ArcticButton {
 	private static final java.util.Set<Button> MAIN = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Button, Boolean>());
 	/** Arctic's title corner buttons, nearest the corner first (0 = Replays, 1 = Edit HUD). */
 	private static final java.util.Map<Button, Integer> TITLE_CORNERS = new java.util.WeakHashMap<>();
+	/** The Menu Editor's button: placed last, where the player's changes leave room. */
+	private static final java.util.Set<Object> EDIT = java.util.Collections.newSetFromMap(new java.util.WeakHashMap<Object, Boolean>());
 	private static final java.util.Map<Screen, Long> LAYOUTS = new java.util.WeakHashMap<>();
 	/** The original width of an Options button that was split for Arctic. */
 	private static final java.util.Map<AbstractWidget, OptionsSplit> OPTIONS_SPLITS = new java.util.WeakHashMap<>();
@@ -27,6 +30,24 @@ public final class ArcticButton {
 
 	public static boolean owns(Object button) {
 		return OWN.contains(button);
+	}
+
+	static boolean edits(Object button) {
+		return EDIT.contains(button);
+	}
+
+	/** What the Menu Editor calls one of Arctic's buttons, or null for the game's (and other mods'). */
+	static String id(Object button) {
+		if (MAIN.contains(button)) return MenuCustomizer.HUB;
+		Integer corner = TITLE_CORNERS.get(button);
+		return corner == null ? null : corner == 0 ? MenuCustomizer.REPLAYS : MenuCustomizer.EDIT_HUD;
+	}
+
+	/** Opens the Menu Editor on this screen. */
+	public static Button createEdit(Screen screen) {
+		Button button = create(Lang.t("mods.edit_menu"), () -> MenuTweaks.edit(screen));
+		EDIT.add(button);
+		return button;
 	}
 
 	public static Button create() {
@@ -55,6 +76,7 @@ public final class ArcticButton {
 
 	public static void addActions(net.minecraft.client.gui.screens.Screen screen, java.util.function.Consumer<Button> add) {
 		add.accept(create());
+		if (screen instanceof TitleScreen && MenuCustomizer.enabled()) add.accept(createEdit(screen));
 		if (screen.getClass() == TitleScreen.class && ArcticClient.style() == Style.ARCTIC) {
 			if (ArcticClient.platform().hasFeatures()) {
 				Button hud = create(Lang.t("mods.edit_hud"), () -> ArcticClient.platform().openPage(new com.arcticlauncher.client.menu.HudEditor()));
@@ -93,9 +115,22 @@ public final class ArcticButton {
 	public static void layout(net.minecraft.client.gui.screens.Screen screen) {
 		Runnable tick = TICKS.get(screen); if (tick != null) tick.run();
 		java.util.List<?> children = Compat.widgets(screen);
+		String menu = MenuTweaks.menu(screen);
 		long stamp = layoutStamp(screen, children);
 		Long previous = LAYOUTS.get(screen);
-		if (previous != null && stamp == previous.longValue()) return;
+		if (previous == null || stamp != previous.longValue()) {
+			if (menu != null) MenuTweaks.restore(children);
+			arrange(screen, children);
+			if (menu != null) {
+				MenuTweaks.apply(screen, menu, children);
+				placeEdit(screen, children);
+			}
+			LAYOUTS.put(screen, layoutStamp(screen, children));
+		}
+		if (menu != null && MenuCustomizer.asked()) MenuTweaks.edit(screen);
+	}
+
+	private static void arrange(Screen screen, java.util.List<?> children) {
 		boolean foundAction = false;
 		for (int i = 0; i < children.size(); i++) {
 			if (owns(children.get(i))) {
@@ -103,13 +138,11 @@ public final class ArcticButton {
 				break;
 			}
 		}
-		if (!foundAction) {
-			LAYOUTS.put(screen, stamp);
-			return;
-		}
+		if (!foundAction) return;
 		java.util.List<AbstractWidget> placed = new java.util.ArrayList<>();
 		java.util.List<Button> ours = new java.util.ArrayList<>();
 		for (Object child : children) {
+			if (edits(child)) continue;
 			if (child instanceof Button && owns(child)) ours.add((Button) child);
 			else if (child instanceof AbstractWidget && Compat.visible((AbstractWidget) child)) placed.add((AbstractWidget) child);
 		}
@@ -151,30 +184,40 @@ public final class ArcticButton {
 					&& MAIN.contains(button) && centerTitleAction(screen, button, placed)) {
 				placed.add(button); continue;
 			}
-			button.setWidth(76);
-			boolean found = false;
-			for (int y = 4; y + 20 <= screen.height - 4 && !found; y += 24) {
-				for (int x = 4; x + 76 <= screen.width - 4; x += 80) {
-					boolean free = true;
-					for (net.minecraft.client.gui.components.AbstractWidget other : placed) {
-						int ox = Compat.widgetX(other), oy = Compat.widgetY(other);
-						if (x < ox + Compat.widgetWidth(other) + 3 && x + 79 > ox && y < oy + Compat.widgetHeight(other) + 3 && y + 23 > oy) { free = false; break; }
-					}
-					if (!free) continue;
-					//#if MC >= 1.19.3
-					button.setX(x); button.setY(y);
-					//#else
-					button.x = x; button.y = y;
-					//#endif
-					placed.add(button); found = true; break;
-				}
+			if (anywhere(screen, button, placed)) placed.add(button);
+		}
+	}
+
+	/** The first free place, from the top left. */
+	private static boolean anywhere(Screen screen, Button button, java.util.List<AbstractWidget> placed) {
+		button.setWidth(76);
+		for (int y = 4; y + 20 <= screen.height - 4; y += 24) {
+			for (int x = 4; x + 76 <= screen.width - 4; x += 80) {
+				if (!free(x, y, 76, placed, null, null)) continue;
+				bounds(button, x, y, 76);
+				return true;
 			}
 		}
-		LAYOUTS.put(screen, layoutStamp(screen, children));
+		return false;
+	}
+
+	/** The Edit Menu button goes in the top right corner, beside whatever is there: it always shows, to undo the rest. */
+	private static void placeEdit(Screen screen, java.util.List<?> children) {
+		java.util.List<AbstractWidget> placed = new java.util.ArrayList<>();
+		Button edit = null;
+		for (Object child : children) {
+			if (edits(child)) edit = (Button) child;
+			else if (child instanceof AbstractWidget && Compat.visible((AbstractWidget) child)) placed.add((AbstractWidget) child);
+		}
+		if (edit == null) return;
+		for (int slot = 0; slot < 4; slot++) {
+			if (titleCorner(screen, edit, slot, placed)) return;
+		}
+		if (!anywhere(screen, edit, placed)) bounds(edit, Math.max(0, screen.width - 82), 6, 76);
 	}
 
 	private static long layoutStamp(Screen screen, java.util.List<?> children) {
-		long stamp = ((long) screen.width << 32) ^ screen.height ^ ArcticClient.style().id.hashCode();
+		long stamp = ((long) screen.width << 32) ^ screen.height ^ ArcticClient.style().id.hashCode() ^ ((long) MenuCustomizer.revision() << 16);
 		for (int i = 0; i < children.size(); i++) {
 			Object child = children.get(i);
 			if (!(child instanceof AbstractWidget)) continue;

@@ -5,4 +5,5 @@ public interface LegacyButtonBounds {
 	int arctic$width();
 	void arctic$width(int width);
 	int arctic$height();
+	void arctic$height(int height);
 }

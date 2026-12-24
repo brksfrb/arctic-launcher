@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "использовал {count} тотем",
   "mods.totem_pop_many": "использовал {count} тотемов",
   "mods.totem_died_one": "погиб после {count} тотема",
-  "mods.totem_died_many": "погиб после {count} тотемов"
+  "mods.totem_died_many": "погиб после {count} тотемов",
+  "mods.menu_editor": "Редактор меню",
+  "mods.menu_editor_hint": "Кнопка «Ред. меню» на главном экране и в паузе",
+  "mods.menu_editor_help": "Тяните, чтобы двигать; тяните угол, чтобы менять размер; правый клик: имя или скрытие",
+  "mods.edit_menu": "Ред. меню",
+  "mods.edit_menu_detail": "Переименовывайте, двигайте, масштабируйте и скрывайте кнопки главного экрана и паузы",
+  "mods.menu_reset_all": "Сбросить всё",
+  "mods.menu_layouts": "Макеты",
+  "mods.menu_layouts_hint": "Сохраните текущий вид обоих экранов под именем.",
+  "mods.menu_load": "Загрузить",
+  "mods.menu_hide": "Скрыть",
+  "mods.pause_screen": "Экран паузы",
+  "mods.title_screen": "Главный экран"
 }

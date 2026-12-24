@@ -1,7 +1,9 @@
 package com.arcticlauncher.legacy.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.menu.MenuCustomizer;
 import com.arcticlauncher.legacy.LegacyDisconnectText;
+import com.arcticlauncher.legacy.LegacyMenuTweaks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.TitleScreen;
@@ -24,16 +26,25 @@ abstract class NativeMenuMixin extends Screen {
 	@Unique private ButtonWidget arctic$main;
 	@Unique private ButtonWidget arctic$hud;
 	@Unique private ButtonWidget arctic$replays;
+	/** Opens the Menu Editor; placed after the player's changes (LegacyMenuTweaks). */
+	@Unique private ButtonWidget arctic$edit;
 	@Inject(method = "init", at = @At("TAIL"))
 	private void arctic$init(CallbackInfo ci) {
 		arctic$actions.clear(); arctic$reconnect = null; arctic$cancel = null;
 		arctic$main = arctic$add(ArcticClient.hubLabel(), () -> ArcticClient.platform().openPage(ArcticClient.hub()));
+		LegacyMenuTweaks.own(arctic$main, MenuCustomizer.HUB);
+		arctic$edit = null;
+		if ((Object) this instanceof TitleScreen && MenuCustomizer.enabled()) {
+			arctic$edit = LegacyMenuTweaks.editButton(arctic$add(Lang.t("mods.edit_menu"), () -> LegacyMenuTweaks.edit((Screen) (Object) this, buttons)));
+		}
 		arctic$hud = null;
 		arctic$replays = null;
 		if ((Object) this instanceof TitleScreen && ArcticClient.style() == com.arcticlauncher.client.style.Style.ARCTIC) {
-			arctic$hud = arctic$add(Lang.t("mods.edit_hud"), () -> ArcticClient.platform().openPage(new com.arcticlauncher.client.menu.HudEditor()));
+			arctic$hud = LegacyMenuTweaks.own(arctic$add(Lang.t("mods.edit_hud"),
+					() -> ArcticClient.platform().openPage(new com.arcticlauncher.client.menu.HudEditor())), MenuCustomizer.EDIT_HUD);
 			if (com.arcticlauncher.client.replay.Replays.canWatch()) {
-				arctic$replays = arctic$add(Lang.t("mods.replays"), () -> com.arcticlauncher.client.menu.Menus.open("replays"));
+				arctic$replays = LegacyMenuTweaks.own(arctic$add(Lang.t("mods.replays"),
+						() -> com.arcticlauncher.client.menu.Menus.open("replays")), MenuCustomizer.REPLAYS);
 			}
 		}
 		if ((Object) this instanceof MultiplayerScreen) {
@@ -65,13 +76,23 @@ abstract class NativeMenuMixin extends Screen {
 			if (arctic$cancel != null) arctic$cancel.visible = arctic$reconnect.autoOn();
 			arctic$reconnect.tickReconnect();
 		}
+		if ((Object) this instanceof TitleScreen) {
+			LegacyMenuTweaks.before(buttons);
+			arctic$place();
+			LegacyMenuTweaks.after((Screen) (Object) this, MenuCustomizer.TITLE, buttons);
+		} else {
+			arctic$place();
+		}
+	}
+
+	@Unique private void arctic$place() {
 		java.util.List<ButtonWidget> placed = new java.util.ArrayList<>();
 		for (Object o : buttons) {
 			ButtonWidget b = (ButtonWidget) o;
 			if (!arctic$actions.containsKey(b) && b.visible) placed.add(b);
 		}
 		for (ButtonWidget button : arctic$actions.keySet()) {
-			if (!button.visible) continue;
+			if (!button.visible || button == arctic$edit) continue;
 			if (button == arctic$hud || button == arctic$replays) {
 				// Nearest the corner first: Replays, then Edit HUD; only the ones present take a place.
 				int x = width - 82 - 80 * (button == arctic$hud && arctic$replays != null && arctic$replays.visible ? 1 : 0);

@@ -1849,6 +1849,14 @@ public final class LegacyPlatform implements Platform {
 	}
 
 	@Override
+	public void openGameMenu() {
+		Screen now = mc().currentScreen;
+		if (!(inWorld() ? now instanceof net.minecraft.client.gui.screen.GameMenuScreen : now instanceof TitleScreen)) {
+			mc().setScreen(inWorld() ? new net.minecraft.client.gui.screen.GameMenuScreen() : new TitleScreen());
+		}
+	}
+
+	@Override
 	public void action(MenuAction action) {
 		MinecraftClient mc = mc();
 		Screen parent = mc.currentScreen;

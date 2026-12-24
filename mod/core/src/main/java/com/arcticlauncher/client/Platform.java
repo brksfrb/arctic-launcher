@@ -325,6 +325,9 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Close the current page, back to where it was opened from. */
 	void closePage();
 
+	/** Show the title screen, or the pause screen in a world (nothing when it's already showing). */
+	default void openGameMenu() {}
+
 	/** Open a vanilla screen or do a vanilla action from the title menu. */
 	void action(MenuAction action);
 
