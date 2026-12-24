@@ -4955,6 +4955,22 @@ fn native_first_error(text: &str) -> Option<Cow<'_, str>> {
     Some(summary.into())
 }
 
+/// Whether a `<log4j:Event ... level="...">` open tag is INFO/DEBUG/TRACE; `None` for other lines.
+fn log4j_event_quiet(line: &str) -> Option<bool> {
+    let (_, tag) = line.split_once("<log4j:Event ")?;
+    let level = tag.split_once("level=\"")?.1.split('"').next()?;
+    Some(matches!(
+        level.to_ascii_uppercase().as_str(),
+        "INFO" | "DEBUG" | "TRACE"
+    ))
+}
+
+/// Arctic's friends poll logs its failed connections; they never explain a crash.
+fn harmless_network_noise(line: &str) -> bool {
+    line.contains("Arctic friends: ")
+        && (line.contains("timed out") || line.contains("SocketTimeoutException"))
+}
+
 /// Prefer the captured exception or a crash document. In ordinary logs, require an exception
 /// followed by a Java stack frame in the same log record.
 fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&'a str> {
@@ -4984,8 +5000,20 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
     let select = |text: &'a str, report: bool| {
         let mut warning = false;
         let mut at_tail_start = true;
+        let mut quiet_event = false;
         let mut lines = text.lines();
         while let Some(line) = lines.next() {
+            if let Some(quiet) = log4j_event_quiet(line) {
+                quiet_event = quiet;
+            } else if line.starts_with('[')
+                && !line.starts_with("[stdout]")
+                && !line.starts_with("[stderr]")
+            {
+                quiet_event = false;
+            }
+            if !report && (quiet_event || harmless_network_noise(line)) {
+                continue;
+            }
             if !report && exception_record_boundary(line) {
                 at_tail_start = line.starts_with("---- logs/") && line.ends_with(" ----");
                 warning = line.contains("/WARN]")
@@ -5251,6 +5279,12 @@ impl Report {
         } else {
             java_error
         };
+        // Without a real error, name the exit instead of leaving harmless network noise (the
+        // friends poll's timeouts) as the only exception-looking line for the report to pick up.
+        let noise_only = error.is_none()
+            && title.starts_with("Game exited with code")
+            && all.lines().any(harmless_network_noise);
+        let error = error.or(noise_only.then_some(title));
         if let Some(error) = error {
             priority.push_str(&format!(
                 "\n{FIRST_ERROR_HEADER}\n{}\n",
@@ -8342,6 +8376,52 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
 
     const REPORT_1105: &str = include_str!("../tests/fixtures/crash-1105-sdl-native-exit.log");
     const FAULT_1105: &str = "[Arctic diagnostics] native fault: module=atio6axx.dll; version=31.0.12031.1004; exception=0xc0000005; offset=0x00000000009f1e2a";
+
+    const FRIENDS_1205: &str = "[stdout]   <log4j:Event logger=\"Arctic\" timestamp=\"1798130766095\" level=\"INFO\" thread=\"arctic-social\">\n[stdout]     <log4j:Message><![CDATA[Arctic friends: java.net.SocketTimeoutException: Connect timed out]]></log4j:Message>\n[stdout]   </log4j:Event>";
+
+    #[test]
+    fn friends_timeout_is_not_the_first_error_1205() {
+        let log = format!("{FRIENDS_1205}\n{FRIENDS_1205}");
+        assert_eq!(first_java_error(&log, None), None);
+        let lines: Vec<&str> = [
+            "──── Launching test-instance (26.4) as brksfrb ────",
+            "[22:08:44] [main/INFO] Loading Minecraft 26.4 with Fabric Loader 0.20.1",
+        ]
+        .into_iter()
+        .chain(FRIENDS_1205.lines())
+        .chain(FRIENDS_1205.lines())
+        .collect();
+        let report = Report::build(
+            "26.4",
+            "Fabric",
+            "Game exited with code 1 (0x00000001)",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        let first = report.log.split_once(FIRST_ERROR_HEADER).unwrap().1;
+        let first = first.trim_start().lines().next().unwrap();
+        assert_eq!(first, "Game exited with code 1 (0x00000001)");
+        assert!(!first.contains("Arctic friends"));
+    }
+
+    #[test]
+    fn info_events_are_skipped_but_warn_and_error_events_stay_eligible() {
+        let body = "    <log4j:Message><![CDATA[boom]]></log4j:Message>\n    java.lang.IllegalStateException: boom\n\tat example.Game.run(Game.java:1)\n";
+        let event = |level: &str| {
+            format!(
+                "  <log4j:Event logger=\"x\" timestamp=\"1\" level=\"{level}\" thread=\"main\">\n{body}  </log4j:Event>\n"
+            )
+        };
+        for quiet in ["INFO", "DEBUG"] {
+            assert_eq!(first_java_error(&event(quiet), None), None, "{quiet}");
+        }
+        for loud in ["WARN", "ERROR", "FATAL"] {
+            let text = event(loud);
+            assert!(first_java_error(&text, None).is_some(), "{loud}");
+        }
+    }
 
     #[test]
     fn authlib_401_variants_are_never_the_first_error() {
