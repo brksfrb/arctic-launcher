@@ -1863,7 +1863,7 @@ pub(crate) fn diagnose_mixin_subsystem_version(
         )
     };
     let detail = format!(
-        "{owner} needs Mixin version {need} or newer, but only one Mixin can run in the game and another mod loaded its own first. {older}, so {owner}'s mixin config {config} was refused and the game stopped at startup. {advice}"
+        "{owner} needs Mixin version {need} or newer, but only one Mixin can run in the game and another mod loaded its own first. {older}, so the mixin config {config} from {owner} was refused and the game stopped at startup. {advice}"
     );
     let mut involved = vec![owner];
     if let Some(jar) = jar
