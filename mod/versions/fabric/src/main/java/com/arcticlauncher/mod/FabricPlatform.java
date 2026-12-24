@@ -1881,4 +1881,25 @@ final class FabricPlatform implements Platform {
 	public void smoothCamera(boolean on) {
 		Minecraft.getInstance().options.smoothCamera = on;
 	}
+
+	@Override
+	public boolean canUploadSchematic() {
+		return com.arcticlauncher.mod.svc.SchemUploader.available();
+	}
+
+	@Override
+	public void pickAndUploadSchematic() {
+		com.arcticlauncher.mod.svc.SchemUploader.pickAndUpload(() -> Compat.setScreen(null));
+	}
+
+	@Override
+	public void uploadSchematic(java.io.File file) {
+		com.arcticlauncher.mod.svc.SchemUploader.uploadFile(file, () -> Compat.setScreen(null));
+	}
+
+	@Override
+	public java.io.File schematicsFolder() {
+		net.minecraft.client.Minecraft mc = mc();
+		return (mc != null && mc.gameDirectory != null) ? new java.io.File(mc.gameDirectory, "schematics") : null;
+	}
 }

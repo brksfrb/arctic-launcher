@@ -840,4 +840,20 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 
 	/** Turn the game's smooth (cinematic) camera on or off. */
 	default void smoothCamera(boolean on) {}
+
+	/** Whether the current server announced {@code arctic:schem} schematic uploads. */
+	default boolean canUploadSchematic() {
+		return false;
+	}
+
+	/** Opens the native file picker for a {@code .schem} file and uploads it to the server. */
+	default void pickAndUploadSchematic() {}
+
+	/** Uploads a local {@code .schem} file to the current server. */
+	default void uploadSchematic(java.io.File file) {}
+
+	/** The instance's local {@code schematics/} folder, or {@code null} if unknown. */
+	default java.io.File schematicsFolder() {
+		return null;
+	}
 }

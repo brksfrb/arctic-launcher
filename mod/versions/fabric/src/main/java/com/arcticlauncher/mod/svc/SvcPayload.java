@@ -100,6 +100,8 @@ public final class SvcPayload {
 	public static final Identifier HELLO = Identifier.fromNamespaceAndPath("arctic", "hello");
 	/** The same for Polarium, which relies on Arctic to say it when both are installed. */
 	public static final Identifier POLARIUM_HELLO = Identifier.fromNamespaceAndPath("polarium", "hello");
+	/** Uploads a local .schem file to a server that announced arctic:schem. */
+	public static final Identifier SCHEM = Identifier.fromNamespaceAndPath("arctic", "schem");
 	//#else
 	// Before 1.21 there was no fromNamespaceAndPath/withDefaultNamespace, just constructors.
 	public static final Identifier SECRET = new Identifier("voicechat", "secret");
@@ -107,6 +109,7 @@ public final class SvcPayload {
 	public static final Identifier REGISTER = new Identifier("register");
 	public static final Identifier HELLO = new Identifier("arctic", "hello");
 	public static final Identifier POLARIUM_HELLO = new Identifier("polarium", "hello");
+	public static final Identifier SCHEM = new Identifier("arctic", "schem");
 	//#endif
 	/** Anything bigger isn't a secret. */
 	private static final int MAX = 4096;
@@ -121,7 +124,7 @@ public final class SvcPayload {
 	/** Whether Arctic reads and writes this payload itself. */
 	public static boolean handles(Identifier id) {
 		// The hello and the server's channel list are Arctic's own, whether or not voice chat is.
-		return HELLO.equals(id) || POLARIUM_HELLO.equals(id) || (OWN_REGISTER && REGISTER.equals(id)) || (ENABLED && (SECRET.equals(id) || REQUEST.equals(id)));
+		return HELLO.equals(id) || POLARIUM_HELLO.equals(id) || SCHEM.equals(id) || (OWN_REGISTER && REGISTER.equals(id)) || (ENABLED && (SECRET.equals(id) || REQUEST.equals(id)));
 	}
 
 	/** The channels a server announced in its {@code minecraft:register}, separated by NUL characters. */
@@ -186,6 +189,11 @@ public final class SvcPayload {
 	 * {@code arctic:hello} among its channels): the mod's version and that the
 	 * launcher is Arctic, as UTF-8 JSON. Nothing about the player or the PC.
 	 */
+	/** One chunk of a local schematic upload on {@code arctic:schem}. */
+	public static SvcPayload schem(byte[] data) {
+		return of(SCHEM, data);
+	}
+
 	public static SvcPayload hello() {
 		String version = FabricLoader.getInstance().getModContainer("arctic")
 				.map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("unknown");

@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "Pumili ng folder ng mundo",
   "platform.world_imported": "Na-import ang mundo",
   "platform.import_world_failed": "Hindi ma-import ang mundo",
-  "platform.no_file_picker": "I-drag at i-drop na lang ang .zip o folder sa screen na ito"
+  "platform.no_file_picker": "I-drag at i-drop na lang ang .zip o folder sa screen na ito",
+  "platform.load_schematic": "Mag-load ng Schematic",
+  "platform.choose_schematic": "Pumili ng schematic (.schem)",
+  "platform.uploading_schematic": "Ina-upload ang schematic",
+  "platform.schem_failed": "Hindi ma-load ang schematic",
+  "platform.schem_unsupported": "Hindi sinusuportahan ng server na ito ang Arctic schematic upload",
+  "platform.schem_too_large": "Walang laman o lagpas 8 MB ang schematic file"
 }

@@ -164,8 +164,10 @@ public final class FilePicker {
 					+ "$d.Description = '" + psTitle + "'; " // i18n-ignore
 					+ "$d.UseDescriptionForTitle = $true; " // i18n-ignore
 					+ psInit
-					+ "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { " // i18n-ignore
-					+ "[System.IO.File]::WriteAllText('" + psOut + "', $d.SelectedPath, [System.Text.Encoding]::UTF8) }"; // i18n-ignore
+					+ "$f = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }; " // i18n-ignore
+					+ "try { if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { " // i18n-ignore
+					+ "[System.IO.File]::WriteAllText('" + psOut + "', $d.SelectedPath, [System.Text.Encoding]::UTF8) } } " // i18n-ignore
+					+ "finally { $f.Dispose() }"; // i18n-ignore
 			String encoded = Base64.getEncoder().encodeToString(psBody.getBytes(StandardCharsets.UTF_16LE));
 			String vbs = buildWindowsVbs("powershell -NoProfile -NonInteractive -STA -EncodedCommand " + encoded); // i18n-ignore
 			byte[] text = vbs.getBytes(StandardCharsets.UTF_16LE);
@@ -319,8 +321,10 @@ public final class FilePicker {
 				+ "$d.Title = '" + psTitle + "'; "
 				+ "$d.Filter = '" + psFilter + "'; " // i18n-ignore
 				+ psInit
-				+ "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { " // i18n-ignore
-				+ "[System.IO.File]::WriteAllText('" + psOut + "', $d.FileName, [System.Text.Encoding]::UTF8) }"; // i18n-ignore
+				+ "$f = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }; " // i18n-ignore
+				+ "try { if ($d.ShowDialog($f) -eq [System.Windows.Forms.DialogResult]::OK) { " // i18n-ignore
+				+ "[System.IO.File]::WriteAllText('" + psOut + "', $d.FileName, [System.Text.Encoding]::UTF8) } } " // i18n-ignore
+				+ "finally { $f.Dispose() }"; // i18n-ignore
 	}
 
 	static String buildWindowsCommand(

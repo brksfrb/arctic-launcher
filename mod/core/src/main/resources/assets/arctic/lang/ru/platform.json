@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "Выберите папку мира",
   "platform.world_imported": "Мир импортирован",
   "platform.import_world_failed": "Не удалось импортировать мир",
-  "platform.no_file_picker": "Перетащите .zip или папку прямо на этот экран"
+  "platform.no_file_picker": "Перетащите .zip или папку прямо на этот экран",
+  "platform.load_schematic": "Загрузить схему",
+  "platform.choose_schematic": "Выберите схему (.schem)",
+  "platform.uploading_schematic": "Загрузка схемы",
+  "platform.schem_failed": "Не удалось загрузить схему",
+  "platform.schem_unsupported": "Этот сервер не поддерживает загрузку схем Arctic",
+  "platform.schem_too_large": "Файл пуст или превышает 8 МБ"
 }

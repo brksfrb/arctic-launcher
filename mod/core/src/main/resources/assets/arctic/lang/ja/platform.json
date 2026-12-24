@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "ワールドのフォルダを選択",
   "platform.world_imported": "ワールドをインポートしました",
   "platform.import_world_failed": "ワールドをインポートできませんでした",
-  "platform.no_file_picker": "代わりに .zip またはフォルダをこの画面にドラッグ＆ドロップしてください"
+  "platform.no_file_picker": "代わりに .zip またはフォルダをこの画面にドラッグ＆ドロップしてください",
+  "platform.load_schematic": "スキーマティック読込",
+  "platform.choose_schematic": "スキーマティックを選択 (.schem)",
+  "platform.uploading_schematic": "スキーマティックをアップロード中",
+  "platform.schem_failed": "スキーマティックを読み込めませんでした",
+  "platform.schem_unsupported": "このサーバーは Arctic スキーマティックに対応していません",
+  "platform.schem_too_large": "ファイルが空か 8 MB を超えています"
 }

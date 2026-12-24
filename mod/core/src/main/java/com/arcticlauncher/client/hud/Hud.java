@@ -395,7 +395,7 @@ public final class Hud {
 			damageTint(g);
 		}
 		for (Map.Entry<HudWidget, int[]> e : lastSorted) {
-			if (tab && slot(e.getKey()).hideOnTab) {
+			if ((tab && slot(e.getKey()).hideOnTab) || !e.getKey().shown(preview)) {
 				continue;
 			}
 			draw(g, s, e.getKey(), e.getValue(), preview);

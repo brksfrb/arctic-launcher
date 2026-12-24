@@ -64,7 +64,7 @@ final class ModCatalog {
 		group(Category.COMBAT, "combatfx", "tnttimer", "hitboxes", "rangeindicator", "durability", "hitcolor");
 		group(Category.INVENTORY, "slotlocks", "invsearch", "invsort", "pickupfeed", "shulkerpeek", "hotbarscroll", "fuelinfo");
 		group(Category.MOVEMENT, "zoom", "freelook", "boatrotation", "snaplook", "sprint", "sneak", "portalscreens", "controller");
-		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "panorama", "replays", "death", "leave", "reconnect");
+		group(Category.TOOLS, "quickplay", "waypoints", "screenshots", "panorama", "replays", "schematics", "death", "leave", "reconnect");
 		group(Category.PLAYERS, "pingtags", "badgetags", "ownnametag", "ofcapes", "tabping", "tabglow", "tiers");
 		widgets("mods.hud_group.performance", "fps", "ping", "tps", "frametime", "lows", "cpu", "syscpu", "sysram", "alloc", "gpu", "vram", "memory",
 				"entities");
@@ -141,6 +141,51 @@ final class ModCatalog {
 						root.mkdirs();
 						FolderOpener.open(root);
 					}});
+				});
+	}
+
+	private static Mod schematics(final Platform p) {
+		return new Mod("schematics", Lang.t("mods.schematics"), Lang.t("mods.schematics_description"), "items", Category.TOOLS,
+				"schematic schem worldedit paste build upload creative plot")
+				.settings((host, f) -> {
+					final boolean ready = p.canUploadSchematic();
+					final File dir = p.schematicsFolder();
+					f.section(Lang.t("mods.schematics"));
+					if (ready) {
+						f.actions(Lang.t("mods.schematics_choose"), new String[] {Lang.t("mods.schematics_pick_file")},
+								new Runnable[] {() -> {
+									p.pickAndUploadSchematic();
+								}});
+						f.note(Lang.t("mods.schematics_paste_hint"));
+					} else {
+						f.note(Lang.t("mods.schematics_server_note"));
+					}
+					if (dir != null) {
+						f.actions(Lang.t("mods.schematics_folder"), new String[] {Lang.t("looks.open_folder")},
+								new Runnable[] {() -> {
+									dir.mkdirs();
+									FolderOpener.open(dir);
+								}});
+						File[] files = dir.isDirectory()
+								? dir.listFiles((d, name) -> name.toLowerCase(java.util.Locale.ROOT).endsWith(".schem"))
+								: null;
+						if (files != null && files.length > 0) {
+							java.util.Arrays.sort(files, java.util.Comparator.comparing(File::getName, String.CASE_INSENSITIVE_ORDER));
+							f.section(Lang.t("mods.schematics_saved"));
+							int shown = Math.min(files.length, 20);
+							for (int i = 0; i < shown; i++) {
+								final File file = files[i];
+								if (ready) {
+									f.actions(file.getName(), new String[] {Lang.t("mods.schematics_load")},
+											new Runnable[] {() -> {
+															p.uploadSchematic(file);
+											}});
+								} else {
+									f.note(file.getName());
+								}
+							}
+						}
+					}
 				});
 	}
 
@@ -257,6 +302,7 @@ final class ModCatalog {
 							f.toggle(Lang.t("mods.name"), Lang.t("mods.arctic_beside_the_snowflake"), () -> c.watermarkName, on -> c.watermarkName = on);
 							f.toggle(Lang.t("mods.version"), Lang.t("mods.the_launchers_version_after_the_snowflake"), () -> c.watermarkVersion, on -> c.watermarkVersion = on);
 							f.swatches(Lang.t("mods.text_color"), WATERMARK_COLORS, () -> c.watermarkColor, v -> c.watermarkColor = v);
+							f.toggle(Lang.t("mods.watermark_gui_only"), Lang.t("mods.watermark_gui_only_description"), () -> c.watermarkGuiOnly, on -> c.watermarkGuiOnly = on);
 						}
 						if ("minimap".equals(w.id)) {
 							f.section(Lang.t("mods.map"));
@@ -498,6 +544,7 @@ final class ModCatalog {
 		// The panorama key lives in the game's Controls (under Arctic); this card shows it, rebinds it and opens the folder.
 		if (p.panoramaKeyBinding() != null) {
 			out.add(panorama(p));
+		out.add(schematics(p));
 		}
 		// Only where this version can record and play replays.
 		if (com.arcticlauncher.client.replay.Replays.canWatch()) {
@@ -953,6 +1000,14 @@ final class ModCatalog {
 							() -> c.enchantDescriptionsShiftOnly ? 1 : 0, i -> c.enchantDescriptionsShiftOnly = i == 1);
 					f.cycle(Lang.t("mods.enchant_apply_to"), Lang.all("mods.enchant_books", "mods.enchant_all_items"),
 							() -> c.enchantDescriptionsAllItems ? 1 : 0, i -> c.enchantDescriptionsAllItems = i == 1);
+				}));
+		out.add(new Mod("chestcounter", Lang.t("mods.chest_counter"), Lang.t("mods.chest_counter_description"), "items", Category.GAMEPLAY,
+				"chest counter container barrel shulker hopper count total stacks inventory")
+				.toggle(() -> c.containerCounter, on -> c.containerCounter = on)
+				.settings((host, f) -> {
+					f.section(Lang.t("mods.chest_counter"));
+					f.toggle(Lang.t("mods.chest_counter_stacks"), Lang.t("mods.chest_counter_stacks_description"),
+							() -> c.containerCounterStacks, on -> c.containerCounterStacks = on);
 				}));
 		out.add(new Mod("fuelinfo", Lang.t("mods.fuel_info"), Lang.t("mods.fuel_info_description"), "items", Category.GAMEPLAY,
 				"furnace smoker blast brewing stand fuel coal blaze powder smelt burn time tooltip")

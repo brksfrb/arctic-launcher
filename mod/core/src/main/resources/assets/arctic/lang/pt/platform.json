@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "Escolha uma pasta de mundo",
   "platform.world_imported": "Mundo importado",
   "platform.import_world_failed": "Não foi possível importar o mundo",
-  "platform.no_file_picker": "Arraste e solte o .zip ou a pasta nesta tela"
+  "platform.no_file_picker": "Arraste e solte o .zip ou a pasta nesta tela",
+  "platform.load_schematic": "Carregar esquemático",
+  "platform.choose_schematic": "Escolha um esquemático (.schem)",
+  "platform.uploading_schematic": "Enviando esquemático",
+  "platform.schem_failed": "Não foi possível carregar o esquemático",
+  "platform.schem_unsupported": "Este servidor não suporta esquemáticos do Arctic",
+  "platform.schem_too_large": "O arquivo está vazio ou excede 8 MB"
 }

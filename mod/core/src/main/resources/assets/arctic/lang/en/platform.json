@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "Choose a world folder",
   "platform.world_imported": "World imported",
   "platform.import_world_failed": "Couldn't import world",
-  "platform.no_file_picker": "Drag and drop the .zip or folder onto this screen instead"
+  "platform.no_file_picker": "Drag and drop the .zip or folder onto this screen instead",
+  "platform.load_schematic": "Load Schematic",
+  "platform.choose_schematic": "Choose a schematic (.schem)",
+  "platform.uploading_schematic": "Uploading schematic",
+  "platform.schem_failed": "Couldn't load schematic",
+  "platform.schem_unsupported": "This server does not support Arctic schematic uploads",
+  "platform.schem_too_large": "Schematic file is empty or larger than 8 MB"
 }

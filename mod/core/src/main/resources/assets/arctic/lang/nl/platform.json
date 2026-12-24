@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "Kies een wereldmap",
   "platform.world_imported": "Wereld geïmporteerd",
   "platform.import_world_failed": "Kon wereld niet importeren",
-  "platform.no_file_picker": "Sleep de .zip of map in plaats daarvan naar dit scherm"
+  "platform.no_file_picker": "Sleep de .zip of map in plaats daarvan naar dit scherm",
+  "platform.load_schematic": "Schematic laden",
+  "platform.choose_schematic": "Kies een schematic (.schem)",
+  "platform.uploading_schematic": "Schematic uploaden",
+  "platform.schem_failed": "Kon schematic niet laden",
+  "platform.schem_unsupported": "Deze server ondersteunt geen Arctic-schematics",
+  "platform.schem_too_large": "Het bestand is leeg of groter dan 8 MB"
 }

@@ -13,5 +13,8 @@ public interface ContainerPosAccess {
 
 	@Accessor("topPos")
 	int arctic$top();
+
+	@Accessor("imageWidth")
+	int arctic$imageWidth();
 }
 //#endif

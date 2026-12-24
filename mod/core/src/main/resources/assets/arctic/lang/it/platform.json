@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "Scegli una cartella mondo",
   "platform.world_imported": "Mondo importato",
   "platform.import_world_failed": "Impossibile importare il mondo",
-  "platform.no_file_picker": "Trascina invece il file .zip o la cartella in questa schermata"
+  "platform.no_file_picker": "Trascina invece il file .zip o la cartella in questa schermata",
+  "platform.load_schematic": "Carica schematica",
+  "platform.choose_schematic": "Scegli una schematica (.schem)",
+  "platform.uploading_schematic": "Caricamento schematica",
+  "platform.schem_failed": "Impossibile caricare la schematica",
+  "platform.schem_unsupported": "Questo server non supporta le schematiche Arctic",
+  "platform.schem_too_large": "Il file è vuoto o supera gli 8 MB"
 }

@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "Bir dünya klasörü seçin",
   "platform.world_imported": "Dünya içe aktarıldı",
   "platform.import_world_failed": "Dünya içe aktarılamadı",
-  "platform.no_file_picker": "Bunun yerine .zip veya klasörü bu ekrana sürükleyip bırakın"
+  "platform.no_file_picker": "Bunun yerine .zip veya klasörü bu ekrana sürükleyip bırakın",
+  "platform.load_schematic": "Şematik Yükle",
+  "platform.choose_schematic": "Bir şematik seçin (.schem)",
+  "platform.uploading_schematic": "Şematik yükleniyor",
+  "platform.schem_failed": "Şematik yüklenemedi",
+  "platform.schem_unsupported": "Bu sunucu Arctic şematik yüklemeyi desteklemiyor",
+  "platform.schem_too_large": "Şematik dosyası boş veya 8 MB'tan büyük"
 }

@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "Welt-Ordner wählen",
   "platform.world_imported": "Welt importiert",
   "platform.import_world_failed": "Welt konnte nicht importiert werden",
-  "platform.no_file_picker": "Ziehe die .zip oder den Ordner stattdessen auf diesen Bildschirm"
+  "platform.no_file_picker": "Ziehe die .zip oder den Ordner stattdessen auf diesen Bildschirm",
+  "platform.load_schematic": "Schematic laden",
+  "platform.choose_schematic": "Schematic wählen (.schem)",
+  "platform.uploading_schematic": "Schematic wird hochgeladen",
+  "platform.schem_failed": "Schematic konnte nicht geladen werden",
+  "platform.schem_unsupported": "Dieser Server unterstützt keine Arctic-Schematics",
+  "platform.schem_too_large": "Schematic-Datei ist leer oder größer als 8 MB"
 }

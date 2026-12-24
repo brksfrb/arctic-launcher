@@ -61,8 +61,47 @@ abstract class PauseScreenMixin extends Screen {
 			Button button = ArcticButton.create();
 			com.arcticlauncher.mod.Compat.visible(button, false);
 			addRenderableWidget(button);
+			//#if MC >= 1.14
+			if (com.arcticlauncher.mod.svc.SchemUploader.available()) {
+				int sw = 108;
+				int sx = Math.max(4, this.width - sw - 8);
+				String label = com.arcticlauncher.client.Lang.t("platform.load_schematic");
+				Runnable run = () -> com.arcticlauncher.mod.svc.SchemUploader.pickAndUpload(
+						() -> com.arcticlauncher.mod.Compat.setScreen(null));
+				Button schemBtn;
+				//#if MC >= 1.19.3
+				schemBtn = Button.builder(com.arcticlauncher.mod.Compat.literal(label), b -> run.run()).bounds(sx, 8, sw, 20).build();
+				//#elif MC >= 1.16
+				schemBtn = new Button(sx, 8, sw, 20, com.arcticlauncher.mod.Compat.literal(label), b -> run.run());
+				//#else
+				schemBtn = new Button(sx, 8, sw, 20, label, b -> run.run());
+				//#endif
+				//#if MC >= 1.17
+				addRenderableWidget(schemBtn);
+				//#else
+				addButton(schemBtn);
+				//#endif
+			}
+			//#endif
 		}
 	}
+
+	//#if MC >= 1.16
+	@Override
+	public void onFilesDrop(java.util.List<java.nio.file.Path> paths) {
+		if (com.arcticlauncher.mod.svc.SchemUploader.available() && paths != null) {
+			for (java.nio.file.Path path : paths) {
+				if (path != null && java.nio.file.Files.isRegularFile(path)
+						&& path.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".schem")) {
+					com.arcticlauncher.mod.svc.SchemUploader.uploadFile(
+							path.toFile(), () -> com.arcticlauncher.mod.Compat.setScreen(null));
+					return;
+				}
+			}
+		}
+		super.onFilesDrop(paths);
+	}
+	//#endif
 	//#if MC >= 26.1
 	@WrapOperation(method = "init", at = @At(value = "NEW", target = "(IIIILnet/minecraft/network/chat/Component;Lnet/minecraft/client/gui/Font;)Lnet/minecraft/client/gui/components/StringWidget;"))
 	private StringWidget arctic$heading(int x, int y, int w, int h, Component title, Font font, Operation<StringWidget> original) {

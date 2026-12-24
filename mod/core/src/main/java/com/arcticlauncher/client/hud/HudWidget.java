@@ -138,5 +138,10 @@ public abstract class HudWidget {
 	 * Draw at (0, 0). {@code preview} is true in the layout editor, where
 	 * widgets show sample values when there's nothing live to show.
 	 */
+	/** Whether this widget should be drawn right now (always true in editor/card preview). */
+	public boolean shown(boolean preview) {
+		return true;
+	}
+
 	public abstract void render(Gfx g, Style s, boolean preview);
 }

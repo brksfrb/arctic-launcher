@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "Choisir un dossier de monde",
   "platform.world_imported": "Monde importé",
   "platform.import_world_failed": "Impossible d'importer le monde",
-  "platform.no_file_picker": "Glissez-déposez plutôt le .zip ou le dossier sur cet écran"
+  "platform.no_file_picker": "Glissez-déposez plutôt le .zip ou le dossier sur cet écran",
+  "platform.load_schematic": "Charger un schéma",
+  "platform.choose_schematic": "Choisir un schéma (.schem)",
+  "platform.uploading_schematic": "Envoi du schéma",
+  "platform.schem_failed": "Impossible de charger le schéma",
+  "platform.schem_unsupported": "Ce serveur ne prend pas en charge les schémas Arctic",
+  "platform.schem_too_large": "Le fichier est vide ou dépasse 8 Mo"
 }

@@ -435,8 +435,16 @@ public final class ArcticClient {
 		return CONTROLLER;
 	}
 
+	private static boolean screenOpen;
+
+	/** Whether an in-game GUI/screen (inventory, chest, pause menu, etc.) is currently open. */
+	public static boolean screenOpen() {
+		return screenOpen;
+	}
+
 	/** Each frame, before it's drawn (the game thread). */
 	public static void frame(boolean screenOpen) {
+		ArcticClient.screenOpen = screenOpen;
 		if (shaders != null) {
 			shaders.frame();
 		}
@@ -454,6 +462,7 @@ public final class ArcticClient {
 	private static final java.util.Map<java.util.UUID, String> knownBuffer = new java.util.HashMap<java.util.UUID, String>();
 
 	public static void tick(boolean screenOpen) {
+		ArcticClient.screenOpen = screenOpen;
 		com.arcticlauncher.client.menu.ModsBench.tick(platform);
 		if (Lang.follow() && hud != null) {
 			// The widgets' names were worked out in the old language.

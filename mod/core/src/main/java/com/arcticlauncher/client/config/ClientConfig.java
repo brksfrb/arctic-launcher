@@ -232,6 +232,7 @@ public final class ClientConfig {
 	/** "ARCTIC" beside the snowflake, and the color of that text (ARGB; the opacity setting applies on top). */
 	public boolean watermarkName;
 	public int watermarkColor = 0xFFFFFFFF;
+	public boolean watermarkGuiOnly;
 	/** 1.8.9 - 1.12.2: vertex buffers were switched on once (they're off in Minecraft's defaults). */
 	public boolean legacyVboOn;
 	/** 1.8.9 - 1.12.2: the brightness slider value from before Fullbright raised it (negative: not recorded). */
@@ -467,6 +468,10 @@ public final class ClientConfig {
 	public boolean fuelInfo = true;
 	/** Fuel Info: how many items a fuel smelts, in its tooltip. */
 	public boolean fuelInfoTooltip = true;
+	/** Chest Counter: side panel showing total item counts inside open containers. */
+	public boolean containerCounter = true;
+	/** Chest Counter: show counts in stacks (e.g. 54s+12) instead of raw totals. */
+	public boolean containerCounterStacks;
 	public boolean armorHider;
 	public boolean hideHelmet = true;
 	public boolean hideChestplate = true;

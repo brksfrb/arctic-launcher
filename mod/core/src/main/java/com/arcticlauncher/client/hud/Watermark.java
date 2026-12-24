@@ -79,6 +79,15 @@ public final class Watermark extends HudWidget {
 	}
 
 	@Override
+	public boolean shown(boolean preview) {
+		if (preview) {
+			return true;
+		}
+		ClientConfig c = config();
+		return c == null || !c.watermarkGuiOnly || ArcticClient.screenOpen();
+	}
+
+	@Override
 	public void render(Gfx g, Style s, boolean preview) {
 		ClientConfig c = config();
 		int level = c == null ? 1 : Math.max(0, Math.min(2, c.watermarkOpacity));

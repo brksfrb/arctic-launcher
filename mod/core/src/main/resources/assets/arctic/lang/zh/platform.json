@@ -40,5 +40,11 @@
   "platform.choose_world_folder": "选择世界文件夹",
   "platform.world_imported": "世界已导入",
   "platform.import_world_failed": "无法导入世界",
-  "platform.no_file_picker": "请直接将 .zip 或文件夹拖放到此界面"
+  "platform.no_file_picker": "请直接将 .zip 或文件夹拖放到此界面",
+  "platform.load_schematic": "加载原理图",
+  "platform.choose_schematic": "选择原理图 (.schem)",
+  "platform.uploading_schematic": "正在上传原理图",
+  "platform.schem_failed": "无法加载原理图",
+  "platform.schem_unsupported": "此服务器不支持 Arctic 原理图上传",
+  "platform.schem_too_large": "原理图文件为空或超过 8 MB"
 }

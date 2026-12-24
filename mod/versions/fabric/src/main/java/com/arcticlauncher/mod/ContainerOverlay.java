@@ -31,6 +31,7 @@ public final class ContainerOverlay {
 			ContainerPeek.hover(g, mouseX, mouseY, hovered.getItem());
 		}
 		//#if MC >= 1.14
+		ContainerCounterOverlay.draw(g);
 		FuelHover.draw(g, mouseX, mouseY);
 		//#endif
 	}

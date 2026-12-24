@@ -28,6 +28,7 @@ public final class Greeter {
 	private static final org.apache.logging.log4j.Logger LOG = org.apache.logging.log4j.LogManager.getLogger("Arctic");
 	//#endif
 	private static Connection greeted;
+	private static boolean schemSupported;
 	private static final Set<String> GREETINGS = new HashSet<>();
 
 	private Greeter() {}
@@ -44,7 +45,11 @@ public final class Greeter {
 		}
 		if (connection != greeted) {
 			greeted = connection;
+			schemSupported = false;
 			GREETINGS.clear();
+		}
+		if (channels.contains(SvcPayload.SCHEM.toString())) {
+			schemSupported = true;
 		}
 		if (channels.contains(SvcPayload.HELLO.toString()) && GREETINGS.add("arctic")) {
 			connection.send(SvcPayload.hello().toPacket());
@@ -59,6 +64,11 @@ public final class Greeter {
 				LOG.info("Arctic: the server asks for polarium:hello but Polarium isn't loaded");
 			}
 		}
+	}
+
+	/** Active connection if the current server announced {@code arctic:schem}, else {@code null}. */
+	public static synchronized Connection schemConnection() {
+		return (schemSupported && greeted != null && greeted.isConnected()) ? greeted : null;
 	}
 
 	/** With Fabric API's networking installed, its channel events carry the server's channel list. */
