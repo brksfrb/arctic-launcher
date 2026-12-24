@@ -10543,7 +10543,6 @@ Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.even
     #[test]
     fn partial_fabric_api_missing_a_module_keeps_the_module_diagnosis() {
         let log = CRASH_1183
-            .replace("fabric-api 0.141.7+1.21.11", "fabric-api 0.141.7+1.21.11")
             .replace(
                 "net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents",
                 "net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents",
