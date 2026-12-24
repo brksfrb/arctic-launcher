@@ -568,6 +568,14 @@ impl ArcticApp {
         ) {
             self.start_login(true);
         }
+        if self.msa_configured {
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(t!("play.sign_in_with_the_microsoft_account_that_owns"))
+                    .small()
+                    .color(p.muted),
+            );
+        }
         #[cfg(feature = "offline-accounts")]
         {
             ui.add_space(6.0);

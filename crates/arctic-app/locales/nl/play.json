@@ -197,7 +197,7 @@
   "play.show_server_in_discord_status": "Server tonen in Discord-status",
   "play.show_what_youre_playing_on_discord": "Op Discord tonen wat je speelt",
   "play.sign_in_failed": "Aanmelden mislukt",
-  "play.sign_in_with_the_microsoft_account_that_owns": "Meld je aan met het Microsoft-account waar Minecraft op staat.",
+  "play.sign_in_with_the_microsoft_account_that_owns": "Vereist een Microsoft-account waar Minecraft: Java Edition op staat.",
   "play.sign_in_with_your_browser_recommended": "Aanmelden met je browser. Aanbevolen.",
   "play.signed_in_as": "Aangemeld als {name}",
   "play.singleplayer_and_offline_mode_servers": "Singleplayer en servers in offlinemodus.",

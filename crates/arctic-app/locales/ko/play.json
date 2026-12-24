@@ -197,7 +197,7 @@
   "play.show_server_in_discord_status": "Discord 상태에 서버 표시",
   "play.show_what_youre_playing_on_discord": "Discord에 플레이 중인 게임 표시",
   "play.sign_in_failed": "로그인 실패",
-  "play.sign_in_with_the_microsoft_account_that_owns": "Minecraft를 소유한 Microsoft 계정으로 로그인하세요.",
+  "play.sign_in_with_the_microsoft_account_that_owns": "Minecraft: Java Edition을 소유한 Microsoft 계정이 필요합니다.",
   "play.sign_in_with_your_browser_recommended": "브라우저로 로그인. 권장.",
   "play.signed_in_as": "{name}(으)로 로그인됨",
   "play.singleplayer_and_offline_mode_servers": "싱글플레이와 오프라인 모드 서버.",
