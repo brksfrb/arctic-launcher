@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "popped {count} totem",
   "mods.totem_pop_many": "popped {count} totems",
   "mods.totem_died_one": "died after popping {count} totem",
-  "mods.totem_died_many": "died after popping {count} totems"
+  "mods.totem_died_many": "died after popping {count} totems",
+  "mods.menu_editor": "Menu Editor",
+  "mods.menu_editor_hint": "Edit Menu button on the title and pause screens",
+  "mods.menu_editor_help": "Drag to move, drag a corner to resize, right-click to rename or hide",
+  "mods.edit_menu": "Edit Menu",
+  "mods.edit_menu_detail": "Rename, move, resize or hide title and pause screen buttons",
+  "mods.menu_reset_all": "Reset All",
+  "mods.menu_layouts": "Layouts",
+  "mods.menu_layouts_hint": "Save how both screens look now under a name.",
+  "mods.menu_load": "Load",
+  "mods.menu_hide": "Hide",
+  "mods.pause_screen": "Pause Screen",
+  "mods.title_screen": "Title Screen"
 }

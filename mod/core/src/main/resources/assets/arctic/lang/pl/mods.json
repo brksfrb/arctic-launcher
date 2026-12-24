@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "użył {count} totemu",
   "mods.totem_pop_many": "użył {count} totemów",
   "mods.totem_died_one": "zginął po użyciu {count} totemu",
-  "mods.totem_died_many": "zginął po użyciu {count} totemów"
+  "mods.totem_died_many": "zginął po użyciu {count} totemów",
+  "mods.menu_editor": "Edytor menu",
+  "mods.menu_editor_hint": "Przycisk Edytuj menu na ekranie tytułowym i pauzy",
+  "mods.menu_editor_help": "Przeciągnij, aby przesunąć; przeciągnij róg, aby skalować; prawy klik: zmień nazwę lub ukryj",
+  "mods.edit_menu": "Edytuj menu",
+  "mods.edit_menu_detail": "Zmieniaj nazwy, przesuwaj, skaluj lub ukrywaj przyciski ekranu tytułowego i pauzy",
+  "mods.menu_reset_all": "Resetuj wsz.",
+  "mods.menu_layouts": "Układy",
+  "mods.menu_layouts_hint": "Zapisz obecny wygląd obu ekranów pod nazwą.",
+  "mods.menu_load": "Wczytaj",
+  "mods.menu_hide": "Ukryj",
+  "mods.pause_screen": "Ekran pauzy",
+  "mods.title_screen": "Ekran tytułowy"
 }

@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "activó {count} tótem",
   "mods.totem_pop_many": "activó {count} tótems",
   "mods.totem_died_one": "murió tras activar {count} tótem",
-  "mods.totem_died_many": "murió tras activar {count} tótems"
+  "mods.totem_died_many": "murió tras activar {count} tótems",
+  "mods.menu_editor": "Editor de menús",
+  "mods.menu_editor_hint": "Botón Editar menú en las pantallas de título y pausa",
+  "mods.menu_editor_help": "Arrastra para mover, arrastra una esquina para redimensionar, clic derecho para renombrar u ocultar",
+  "mods.edit_menu": "Editar menú",
+  "mods.edit_menu_detail": "Renombra, mueve, redimensiona u oculta botones de las pantallas de título y pausa",
+  "mods.menu_reset_all": "Borrar todo",
+  "mods.menu_layouts": "Diseños",
+  "mods.menu_layouts_hint": "Guarda con un nombre el aspecto actual de ambas pantallas.",
+  "mods.menu_load": "Cargar",
+  "mods.menu_hide": "Ocultar",
+  "mods.pause_screen": "Pantalla de pausa",
+  "mods.title_screen": "Pantalla de título"
 }

@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "gebruikte {count} totem",
   "mods.totem_pop_many": "gebruikte {count} totems",
   "mods.totem_died_one": "stierf na {count} totem",
-  "mods.totem_died_many": "stierf na {count} totems"
+  "mods.totem_died_many": "stierf na {count} totems",
+  "mods.menu_editor": "Menu-editor",
+  "mods.menu_editor_hint": "Knop Bewerk menu op het titel- en pauzescherm",
+  "mods.menu_editor_help": "Sleep om te verplaatsen, sleep een hoek om te schalen, rechtsklik om te hernoemen of verbergen",
+  "mods.edit_menu": "Bewerk menu",
+  "mods.edit_menu_detail": "Knoppen van het titel- en pauzescherm hernoemen, verplaatsen, schalen of verbergen",
+  "mods.menu_reset_all": "Alles resetten",
+  "mods.menu_layouts": "Indelingen",
+  "mods.menu_layouts_hint": "Sla op hoe beide schermen er nu uitzien, onder een naam.",
+  "mods.menu_load": "Laden",
+  "mods.menu_hide": "Verbergen",
+  "mods.pause_screen": "Pauzescherm",
+  "mods.title_screen": "Titelscherm"
 }

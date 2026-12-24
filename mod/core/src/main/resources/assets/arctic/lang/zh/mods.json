@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "触发了 {count} 个图腾",
   "mods.totem_pop_many": "触发了 {count} 个图腾",
   "mods.totem_died_one": "在触发 {count} 个图腾后死亡",
-  "mods.totem_died_many": "在触发 {count} 个图腾后死亡"
+  "mods.totem_died_many": "在触发 {count} 个图腾后死亡",
+  "mods.menu_editor": "菜单编辑器",
+  "mods.menu_editor_hint": "在标题画面和暂停画面显示“编辑菜单”按钮",
+  "mods.menu_editor_help": "拖动以移动，拖动角落以缩放，右键点击以重命名或隐藏",
+  "mods.edit_menu": "编辑菜单",
+  "mods.edit_menu_detail": "重命名、移动、缩放或隐藏标题画面和暂停画面的按钮",
+  "mods.menu_reset_all": "全部重置",
+  "mods.menu_layouts": "布局",
+  "mods.menu_layouts_hint": "将两个画面当前的样子以名称保存。",
+  "mods.menu_load": "加载",
+  "mods.menu_hide": "隐藏",
+  "mods.pause_screen": "暂停画面",
+  "mods.title_screen": "标题画面"
 }

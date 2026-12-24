@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "a utilisé {count} totem",
   "mods.totem_pop_many": "a utilisé {count} totems",
   "mods.totem_died_one": "est mort après {count} totem",
-  "mods.totem_died_many": "est mort après {count} totems"
+  "mods.totem_died_many": "est mort après {count} totems",
+  "mods.menu_editor": "Éditeur de menus",
+  "mods.menu_editor_hint": "Bouton « Modif. menu » sur les écrans titre et pause",
+  "mods.menu_editor_help": "Glisse pour déplacer, glisse un coin pour redimensionner, clic droit pour renommer ou masquer",
+  "mods.edit_menu": "Modif. menu",
+  "mods.edit_menu_detail": "Renomme, déplace, redimensionne ou masque les boutons des écrans titre et pause",
+  "mods.menu_reset_all": "Tout effacer",
+  "mods.menu_layouts": "Dispositions",
+  "mods.menu_layouts_hint": "Enregistre l'aspect actuel des deux écrans sous un nom.",
+  "mods.menu_load": "Charger",
+  "mods.menu_hide": "Masquer",
+  "mods.pause_screen": "Écran de pause",
+  "mods.title_screen": "Écran titre"
 }

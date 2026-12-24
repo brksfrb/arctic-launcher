@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "{count} totem patlattı",
   "mods.totem_pop_many": "{count} totem patlattı",
   "mods.totem_died_one": "{count} totem patlattıktan sonra öldü",
-  "mods.totem_died_many": "{count} totem patlattıktan sonra öldü"
+  "mods.totem_died_many": "{count} totem patlattıktan sonra öldü",
+  "mods.menu_editor": "Menü Düzenleyici",
+  "mods.menu_editor_hint": "Ana ekranda ve duraklatma ekranında Menü Düzenle düğmesi",
+  "mods.menu_editor_help": "Taşımak için sürükle, boyutlandırmak için köşeyi sürükle, ad değiştirmek veya gizlemek için sağ tıkla",
+  "mods.edit_menu": "Menü Düzenle",
+  "mods.edit_menu_detail": "Ana ekran ve duraklatma ekranı düğmelerini adlandır, taşı, boyutlandır veya gizle",
+  "mods.menu_reset_all": "Tümünü Sıfırla",
+  "mods.menu_layouts": "Düzenler",
+  "mods.menu_layouts_hint": "İki ekranın şu anki görünümünü bir adla kaydet.",
+  "mods.menu_load": "Yükle",
+  "mods.menu_hide": "Gizle",
+  "mods.pause_screen": "Duraklatma Ekranı",
+  "mods.title_screen": "Ana Ekran"
 }

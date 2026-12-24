@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "nag-pop ng {count} totem",
   "mods.totem_pop_many": "nag-pop ng {count} na totem",
   "mods.totem_died_one": "namatay pagkatapos mag-pop ng {count} totem",
-  "mods.totem_died_many": "namatay pagkatapos mag-pop ng {count} na totem"
+  "mods.totem_died_many": "namatay pagkatapos mag-pop ng {count} na totem",
+  "mods.menu_editor": "Menu Editor",
+  "mods.menu_editor_hint": "\"I-edit ang Menu\" button sa title at pause screen",
+  "mods.menu_editor_help": "I-drag para ilipat, i-drag ang sulok para baguhin ang laki, i-right-click para palitan ang pangalan o itago",
+  "mods.edit_menu": "I-edit ang Menu",
+  "mods.edit_menu_detail": "Palitan ang pangalan, ilipat, baguhin ang laki o itago ang mga button ng title at pause screen",
+  "mods.menu_reset_all": "I-reset Lahat",
+  "mods.menu_layouts": "Mga Layout",
+  "mods.menu_layouts_hint": "I-save sa isang pangalan ang itsura ngayon ng dalawang screen.",
+  "mods.menu_load": "I-load",
+  "mods.menu_hide": "Itago",
+  "mods.pause_screen": "Pause Screen",
+  "mods.title_screen": "Title Screen"
 }

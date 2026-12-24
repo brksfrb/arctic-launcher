@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "ativou {count} totem",
   "mods.totem_pop_many": "ativou {count} totens",
   "mods.totem_died_one": "morreu após ativar {count} totem",
-  "mods.totem_died_many": "morreu após ativar {count} totens"
+  "mods.totem_died_many": "morreu após ativar {count} totens",
+  "mods.menu_editor": "Editor de menus",
+  "mods.menu_editor_hint": "Botão Editar menu nas telas de título e pausa",
+  "mods.menu_editor_help": "Arraste para mover, arraste um canto para redimensionar, clique direito para renomear ou ocultar",
+  "mods.edit_menu": "Editar menu",
+  "mods.edit_menu_detail": "Renomeie, mova, redimensione ou oculte botões das telas de título e pausa",
+  "mods.menu_reset_all": "Limpar tudo",
+  "mods.menu_layouts": "Layouts",
+  "mods.menu_layouts_hint": "Salve com um nome a aparência atual das duas telas.",
+  "mods.menu_load": "Carregar",
+  "mods.menu_hide": "Ocultar",
+  "mods.pause_screen": "Tela de pausa",
+  "mods.title_screen": "Tela de título"
 }

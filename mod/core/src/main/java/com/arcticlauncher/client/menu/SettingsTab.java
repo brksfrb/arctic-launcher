@@ -64,6 +64,11 @@ final class SettingsTab implements MenuTab {
 			ArcticClient.platform().reloadFonts();
 		});
 
+		f.toggle(Lang.t("mods.menu_editor"), Lang.t("mods.menu_editor_hint"), () -> c.menuEditor, on -> {
+			c.menuEditor = on;
+			MenuCustomizer.changed();
+		});
+
 		f.section(Lang.t("mods.controls"));
 		f.key(Lang.t("mods.menu_key"), Lang.t("mods.also_in_minecrafts_controls_under_arctic_esc_restores"),
 				Form.key(MenuKey::current, MenuKey::set));

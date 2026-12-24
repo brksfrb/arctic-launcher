@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "がトーテムを {count} 回発動しました",
   "mods.totem_pop_many": "がトーテムを {count} 回発動しました",
   "mods.totem_died_one": "がトーテム {count} 回発動後に死亡しました",
-  "mods.totem_died_many": "がトーテム {count} 回発動後に死亡しました"
+  "mods.totem_died_many": "がトーテム {count} 回発動後に死亡しました",
+  "mods.menu_editor": "メニューエディター",
+  "mods.menu_editor_hint": "タイトル画面とポーズ画面に「メニュー編集」ボタンを表示",
+  "mods.menu_editor_help": "ドラッグで移動、角をドラッグでサイズ変更、右クリックで名前変更・非表示",
+  "mods.edit_menu": "メニュー編集",
+  "mods.edit_menu_detail": "タイトル画面とポーズ画面のボタンの名前変更・移動・サイズ変更・非表示",
+  "mods.menu_reset_all": "すべてリセット",
+  "mods.menu_layouts": "レイアウト",
+  "mods.menu_layouts_hint": "今の両画面の見た目に名前を付けて保存します。",
+  "mods.menu_load": "読み込む",
+  "mods.menu_hide": "非表示",
+  "mods.pause_screen": "ポーズ画面",
+  "mods.title_screen": "タイトル画面"
 }

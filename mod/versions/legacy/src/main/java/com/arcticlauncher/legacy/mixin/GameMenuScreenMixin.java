@@ -1,9 +1,12 @@
 package com.arcticlauncher.legacy.mixin;
 
 import com.arcticlauncher.client.ArcticClient;
+import com.arcticlauncher.client.Lang;
+import com.arcticlauncher.client.menu.MenuCustomizer;
 import com.arcticlauncher.client.menu.PauseMenuLayout;
 import com.arcticlauncher.legacy.LegacyButtonBounds;
 import com.arcticlauncher.legacy.LegacyHooks;
+import com.arcticlauncher.legacy.LegacyMenuTweaks;
 import com.arcticlauncher.client.gfx.Draw;
 import com.arcticlauncher.client.gfx.Gfx;
 import com.arcticlauncher.client.style.Style;
@@ -22,6 +25,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(GameMenuScreen.class)
 abstract class GameMenuScreenMixin extends Screen {
 	private static final int ARCTIC_ID = 950;
+	private static final int EDIT_ID = 951;
 	private static final int BACK_ID = 4;
 	/** Minecraft's "Disconnect" / "Save and Quit to Title" button. */
 	private static final int LEAVE_ID = 1;
@@ -34,7 +38,7 @@ abstract class GameMenuScreenMixin extends Screen {
 	private void arctic$button(CallbackInfo ci) {
 		LegacyHooks.disarmLeave();
 		ButtonWidget arctic = new ButtonWidget(ARCTIC_ID, 0, 0, ArcticClient.hubLabel());
-		arctic$hubButton = arctic;
+		arctic$hubButton = LegacyMenuTweaks.own(arctic, MenuCustomizer.HUB);
 		arctic$d4Placed = false;
 		// D4 puts Arctic next to Options; otherwise the render-time full-width row below places it.
 		arctic.visible = false;
@@ -77,6 +81,9 @@ abstract class GameMenuScreenMixin extends Screen {
 			}
 		}
 		buttons.add(arctic);
+		if (MenuCustomizer.enabled()) {
+			buttons.add(LegacyMenuTweaks.editButton(new ButtonWidget(EDIT_ID, 4, 4, 76, 20, Lang.t("mods.edit_menu"))));
+		}
 	}
 
 	@WrapWithCondition(method = "render", at = @At(value = "INVOKE",
@@ -103,6 +110,13 @@ abstract class GameMenuScreenMixin extends Screen {
 
 	@Inject(method = "render", at = @At("HEAD"))
 	private void arctic$layout(int mouseX, int mouseY, float delta, CallbackInfo ci) {
+		LegacyMenuTweaks.before(buttons);
+		arctic$placeHub();
+		LegacyMenuTweaks.after(this, MenuCustomizer.PAUSE, buttons);
+	}
+
+	@Unique
+	private void arctic$placeHub() {
 		if (arctic$hubButton == null || arctic$d4Placed) return;
 		ButtonWidget back = null, leave = null;
 		for (Object buttonEntry : buttons) {
@@ -147,6 +161,9 @@ abstract class GameMenuScreenMixin extends Screen {
 	private void arctic$click(ButtonWidget button, CallbackInfo ci) {
 		if (button.id == ARCTIC_ID) {
 			ArcticClient.platform().openPage(ArcticClient.hub());
+			ci.cancel();
+		} else if (button.id == EDIT_ID) {
+			LegacyMenuTweaks.edit(this, buttons);
 			ci.cancel();
 		} else if (button.id == LEAVE_ID && !LegacyHooks.confirmLeave(button)) {
 			ci.cancel();

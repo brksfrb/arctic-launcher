@@ -1020,5 +1020,17 @@
   "mods.totem_pop_one": "토템 {count}회 발동",
   "mods.totem_pop_many": "토템 {count}회 발동",
   "mods.totem_died_one": "토템 {count}회 발동 후 사망",
-  "mods.totem_died_many": "토템 {count}회 발동 후 사망"
+  "mods.totem_died_many": "토템 {count}회 발동 후 사망",
+  "mods.menu_editor": "메뉴 편집기",
+  "mods.menu_editor_hint": "타이틀 화면과 일시정지 화면에 메뉴 편집 버튼 표시",
+  "mods.menu_editor_help": "끌어서 이동, 모서리를 끌어 크기 조절, 우클릭으로 이름 변경 또는 숨기기",
+  "mods.edit_menu": "메뉴 편집",
+  "mods.edit_menu_detail": "타이틀 및 일시정지 화면 버튼의 이름 변경, 이동, 크기 조절, 숨기기",
+  "mods.menu_reset_all": "모두 초기화",
+  "mods.menu_layouts": "레이아웃",
+  "mods.menu_layouts_hint": "지금 두 화면의 모습을 이름을 붙여 저장하세요.",
+  "mods.menu_load": "불러오기",
+  "mods.menu_hide": "숨기기",
+  "mods.pause_screen": "일시정지 화면",
+  "mods.title_screen": "타이틀 화면"
 }

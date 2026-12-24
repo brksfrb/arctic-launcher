@@ -99,6 +99,7 @@
 <% if (restyleWidgets) { %>		"SelectWorldScreenMixin",
 <% } %>
 <% if (widgetAlpha) { %>		"WidgetAlphaAccess",
+<% } %><% if (widgetHeight) { %>		"WidgetHeightAccess",
 <% } %>		"ServerTimeMixin",
 		"TotemPopMixin",
 		"ChatPlaceholderMixin",
