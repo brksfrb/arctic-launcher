@@ -100,6 +100,7 @@
   "instances.downloads": "{compact} descargas",
   "instances.downloads_2": "{value} descargas",
   "instances.drop_to_add_these_mods": "Suelta para añadir estos mods",
+  "instances.drop_to_add_these_worlds": "Suelta para añadir estos mundos",
   "instances.duplicate": "Duplicar",
   "instances.duplicate_instance": "Duplicar instancia",
   "instances.every_server": "Todos los servidores",

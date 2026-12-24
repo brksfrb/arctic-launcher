@@ -32,5 +32,13 @@
   "platform.reconnect_2": "Переподключиться ",
   "platform.replays": "Повторы",
   "platform.server": "Сервер",
-  "platform.videos_cant_be_made_while_vulkanmod_draws": "Видео нельзя записывать, пока игру рисует VulkanMod: выключите его, чтобы записать."
+  "platform.videos_cant_be_made_while_vulkanmod_draws": "Видео нельзя записывать, пока игру рисует VulkanMod: выключите его, чтобы записать.",
+  "platform.import_world": "Импорт мира",
+  "platform.import_world_zip": "Из .zip",
+  "platform.import_world_folder": "Из папки",
+  "platform.choose_world_zip": "Выберите архив мира",
+  "platform.choose_world_folder": "Выберите папку мира",
+  "platform.world_imported": "Мир импортирован",
+  "platform.import_world_failed": "Не удалось импортировать мир",
+  "platform.no_file_picker": "Перетащите .zip или папку прямо на этот экран"
 }

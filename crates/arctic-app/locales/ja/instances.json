@@ -100,6 +100,7 @@
   "instances.downloads": "{compact} ダウンロード",
   "instances.downloads_2": "{value} ダウンロード",
   "instances.drop_to_add_these_mods": "ドロップしてこれらのModを追加",
+  "instances.drop_to_add_these_worlds": "ドロップしてワールドを追加",
   "instances.duplicate": "複製",
   "instances.duplicate_instance": "インスタンスを複製",
   "instances.every_server": "すべてのサーバー",

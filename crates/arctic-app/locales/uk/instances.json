@@ -100,6 +100,7 @@
   "instances.downloads": "Завантажень: {compact}",
   "instances.downloads_2": "{value} завантажень",
   "instances.drop_to_add_these_mods": "Відпусти, щоб додати ці моди",
+  "instances.drop_to_add_these_worlds": "Перетягніть, щоб додати ці світи",
   "instances.duplicate": "Дублювати",
   "instances.duplicate_instance": "Дублювати збірку",
   "instances.every_server": "Усі сервери",

@@ -100,15 +100,53 @@ impl ArcticApp {
                     ui.add_space(10.0);
                 });
             });
-            return;
+        } else {
+            theme::card(p).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                for world in &list {
+                    self.world_row(ui, instance, world);
+                    ui.add_space(4.0);
+                }
+            });
         }
-        theme::card(p).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            for world in &list {
-                self.world_row(ui, instance, world);
-                ui.add_space(4.0);
-            }
+        self.world_drop_zone(ui, instance, &saves);
+    }
+
+    fn world_drop_zone(&mut self, ui: &egui::Ui, instance: &Instance, saves: &std::path::Path) {
+        let is_world_drop = |p: &std::path::Path| {
+            p.is_dir() || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+        };
+        if ui.input(|i| {
+            i.raw
+                .hovered_files
+                .iter()
+                .any(|f| f.path.as_deref().is_none_or(is_world_drop))
+        }) {
+            let p = self.palette();
+            let rect = ui.max_rect();
+            ui.painter()
+                .rect_filled(rect, 10.0, p.accent.gamma_multiply(0.12));
+            ui.painter().text(
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                t!("instances.drop_to_add_these_worlds"),
+                egui::FontId::proportional(18.0),
+                p.text,
+            );
+        }
+        let dropped: Vec<PathBuf> = ui.input(|i| {
+            i.raw
+                .dropped_files
+                .iter()
+                .map(|f| f.path().to_path_buf())
+                .filter(|p| is_world_drop(p))
+                .collect()
         });
+        if !dropped.is_empty() && !self.inst.worlds_busy {
+            self.tasks
+                .import_world_paths(instance.id.clone(), dropped, saves.to_path_buf());
+            self.inst.worlds_busy = true;
+        }
     }
 
     fn world_row(&mut self, ui: &mut egui::Ui, instance: &Instance, world: &World) {

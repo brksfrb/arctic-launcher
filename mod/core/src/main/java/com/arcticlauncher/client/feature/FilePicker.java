@@ -65,6 +65,133 @@ public final class FilePicker {
 		worker.start();
 	}
 
+	/**
+	 * Prompt the user to pick a directory, delivering the result on the render thread
+	 * via {@link RenderWork#post(Runnable)}.
+	 */
+	public static void pickFolder(
+			final String title,
+			final File initialDir,
+			final Consumer<File> onPicked,
+			final Runnable onUnavailable) {
+		if (onPicked == null || !OPEN.compareAndSet(false, true)) {
+			return;
+		}
+		Thread worker = new Thread(() -> {
+			try {
+				Result result = pickFolderBlocking(title, initialDir);
+				if (result.unavailable) {
+					if (onUnavailable != null) {
+						RenderWork.post(onUnavailable);
+					}
+				} else if (result.file != null) {
+					final File chosen = result.file;
+					RenderWork.post(() -> onPicked.accept(chosen));
+				}
+			} catch (Exception e) {
+				if (ArcticClient.platform() != null) {
+					ArcticClient.platform().log(true, "folder picker: " + e.getMessage());
+				}
+			} finally {
+				OPEN.set(false);
+			}
+		}, "Arctic Folder Picker");
+		worker.setDaemon(true);
+		worker.start();
+	}
+
+	static Result pickFolderBlocking(String title, File initialDir) throws IOException, InterruptedException {
+		String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+		if (os.contains("win")) {
+			return pickFolderWindows(title, initialDir);
+		}
+		if (os.contains("mac")) {
+			return pickFolderMac(title);
+		}
+		return pickFolderLinux(title, initialDir);
+	}
+
+	private static Result pickFolderLinux(String title, File initialDir) throws IOException, InterruptedException {
+		File zenity = findTool("zenity");
+		if (zenity != null) {
+			List<String> cmd = new ArrayList<>();
+			cmd.add(zenity.getAbsolutePath());
+			cmd.add("--file-selection");
+			cmd.add("--directory");
+			if (title != null && !title.isEmpty()) {
+				cmd.add("--title=" + title);
+			}
+			if (initialDir != null && initialDir.isDirectory()) {
+				cmd.add("--filename=" + initialDir.getAbsolutePath() + File.separator);
+			}
+			return parseToolOutput(runTool(cmd));
+		}
+		File kdialog = findTool("kdialog");
+		if (kdialog != null) {
+			List<String> cmd = new ArrayList<>();
+			cmd.add(kdialog.getAbsolutePath());
+			cmd.add("--getexistingdirectory");
+			cmd.add(initialDir != null && initialDir.isDirectory() ? initialDir.getAbsolutePath() : System.getProperty("user.home", "."));
+			if (title != null && !title.isEmpty()) {
+				cmd.add("--title");
+				cmd.add(title);
+			}
+			return parseToolOutput(runTool(cmd));
+		}
+		return Result.noPicker();
+	}
+
+	private static Result pickFolderMac(String title) throws IOException, InterruptedException {
+		File osascript = findTool("osascript");
+		if (osascript == null) {
+			return Result.noPicker();
+		}
+		String prompt = title == null ? "" : title.replace("\\", "\\\\").replace("\"", "\\\"");
+		String script = "POSIX path of (choose folder with prompt \"" + prompt + "\")"; // i18n-ignore
+		return parseToolOutput(runTool(java.util.Arrays.asList(osascript.getAbsolutePath(), "-e", script)));
+	}
+
+	private static Result pickFolderWindows(String title, File initialDir) throws IOException, InterruptedException {
+		File out = File.createTempFile("arctic-pick-dir-", ".txt");
+		File script = File.createTempFile("arctic-pick-dir-", ".vbs");
+		try {
+			String psTitle = psSingleQuote(title == null ? "" : title);
+			String psOut = psSingleQuote(out.getAbsolutePath());
+			String psInit = (initialDir != null && initialDir.isDirectory())
+					? "$d.SelectedPath = '" + psSingleQuote(initialDir.getAbsolutePath()) + "'; " : ""; // i18n-ignore
+			String psBody = "Add-Type -AssemblyName System.Windows.Forms; " // i18n-ignore
+					+ "$d = New-Object System.Windows.Forms.FolderBrowserDialog; " // i18n-ignore
+					+ "$d.Description = '" + psTitle + "'; " // i18n-ignore
+					+ "$d.UseDescriptionForTitle = $true; " // i18n-ignore
+					+ psInit
+					+ "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { " // i18n-ignore
+					+ "[System.IO.File]::WriteAllText('" + psOut + "', $d.SelectedPath, [System.Text.Encoding]::UTF8) }"; // i18n-ignore
+			String encoded = Base64.getEncoder().encodeToString(psBody.getBytes(StandardCharsets.UTF_16LE));
+			String vbs = buildWindowsVbs("powershell -NoProfile -NonInteractive -STA -EncodedCommand " + encoded); // i18n-ignore
+			byte[] text = vbs.getBytes(StandardCharsets.UTF_16LE);
+			byte[] withBom = new byte[text.length + 2];
+			withBom[0] = (byte) 0xFF;
+			withBom[1] = (byte) 0xFE;
+			System.arraycopy(text, 0, withBom, 2, text.length);
+			Files.write(script.toPath(), withBom);
+			Process p = new ProcessBuilder("wscript", "//B", "//Nologo", script.getAbsolutePath())
+					.redirectErrorStream(true).start();
+			if (!p.waitFor(DIALOG_TIMEOUT_MIN, TimeUnit.MINUTES)) {
+				p.destroyForcibly();
+				return Result.cancelled();
+			}
+			String raw = out.isFile() ? new String(Files.readAllBytes(out.toPath()), StandardCharsets.UTF_8) : "";
+			return parsePickedPath(raw);
+		} finally {
+			if (!out.delete()) {
+				out.deleteOnExit();
+			}
+			if (!script.delete()) {
+				script.deleteOnExit();
+			}
+		}
+	}
+
 	static final class Result {
 		final File file;
 		final boolean unavailable;

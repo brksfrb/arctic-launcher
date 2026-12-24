@@ -32,5 +32,13 @@
   "platform.reconnect_2": "다시 연결 ",
   "platform.replays": "리플레이",
   "platform.server": "서버",
-  "platform.videos_cant_be_made_while_vulkanmod_draws": "VulkanMod가 게임을 그리는 동안에는 동영상을 만들 수 없습니다: 만들려면 끄세요."
+  "platform.videos_cant_be_made_while_vulkanmod_draws": "VulkanMod가 게임을 그리는 동안에는 동영상을 만들 수 없습니다: 만들려면 끄세요.",
+  "platform.import_world": "월드 가져오기",
+  "platform.import_world_zip": ".zip에서",
+  "platform.import_world_folder": "폴더에서",
+  "platform.choose_world_zip": "월드 압축 파일 선택",
+  "platform.choose_world_folder": "월드 폴더 선택",
+  "platform.world_imported": "월드를 가져왔습니다",
+  "platform.import_world_failed": "월드를 가져올 수 없습니다",
+  "platform.no_file_picker": "대신 .zip 또는 폴더를 이 화면으로 끌어다 놓으세요"
 }

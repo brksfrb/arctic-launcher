@@ -49,6 +49,32 @@ impl Tasks {
         });
     }
 
+    /// Import dropped world folders and .zip archives into `saves`.
+    pub fn import_world_paths(&self, instance_id: String, paths: Vec<PathBuf>, saves: PathBuf) {
+        self.run(move |t| {
+            let mut imported: Vec<String> = Vec::new();
+            let mut error: Option<String> = None;
+            for path in &paths {
+                let res = if path.is_dir() {
+                    worlds::import_dropped_folder(path, &saves)
+                } else {
+                    worlds::import_zip(path, &saves)
+                };
+                match res {
+                    Ok(name) => imported.push(name),
+                    Err(e) => error = Some(crate::i18n::core_error(&e.to_string())),
+                }
+            }
+            let result = match (imported.len(), error) {
+                (0, Some(e)) => Err(e),
+                (0, None) => Ok(t!("tasks.no_file_chosen").to_owned()),
+                (1, _) => Ok(tf!("tasks.imported", name = &imported[0])),
+                (n, _) => Ok(tf!("tasks.imported_worlds", n_value = n)),
+            };
+            t.send(Event::WorldsDone(instance_id, result));
+        });
+    }
+
     /// Ask for a .zip and unpack the world in it into `saves`.
     pub fn import_world_zip(&self, instance_id: String, saves: PathBuf) {
         self.run(move |t| {

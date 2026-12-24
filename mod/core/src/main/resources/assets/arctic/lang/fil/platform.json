@@ -32,5 +32,13 @@
   "platform.reconnect_2": "Kumonekta muli ",
   "platform.replays": "Mga Replay",
   "platform.server": "Server",
-  "platform.videos_cant_be_made_while_vulkanmod_draws": "Hindi makakagawa ng video habang ang VulkanMod ang nagre-render ng laro: i-off ito para makagawa."
+  "platform.videos_cant_be_made_while_vulkanmod_draws": "Hindi makakagawa ng video habang ang VulkanMod ang nagre-render ng laro: i-off ito para makagawa.",
+  "platform.import_world": "Mag-import ng Mundo",
+  "platform.import_world_zip": "Mula sa .zip",
+  "platform.import_world_folder": "Mula sa Folder",
+  "platform.choose_world_zip": "Pumili ng archive ng mundo",
+  "platform.choose_world_folder": "Pumili ng folder ng mundo",
+  "platform.world_imported": "Na-import ang mundo",
+  "platform.import_world_failed": "Hindi ma-import ang mundo",
+  "platform.no_file_picker": "I-drag at i-drop na lang ang .zip o folder sa screen na ito"
 }
