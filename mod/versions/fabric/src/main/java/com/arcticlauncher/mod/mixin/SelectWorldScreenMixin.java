@@ -88,7 +88,7 @@ abstract class SelectWorldScreenMixin extends Screen {
 		//#endif
 	}
 
-	//#if MC >= 1.19.4
+	//#if MC >= 1.21.9
 	@Inject(method = "repositionElements", at = @At("TAIL"))
 	private void arctic$repositionImportButtons(CallbackInfo ci) {
 		int w = 96;
