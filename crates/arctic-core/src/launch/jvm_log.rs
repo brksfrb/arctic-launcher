@@ -78,7 +78,17 @@ pub fn flags(java_major: Option<u32>, logs_dir: &Path, user_args: &[String]) -> 
                 .file_name()
                 .map_or("logs".into(), |n| n.to_string_lossy())
         );
-        xlog_flag(&file, major, &relative).into_iter().collect()
+        let Some(flag) = xlog_flag(&file, major, &relative) else {
+            return Vec::new();
+        };
+        // Java 17+ supports asynchronous unified logging (-Xlog:async): without it,
+        // synchronous writes during Stop-The-World safepoints or class loading can stall
+        // the entire JVM for seconds when antivirus or OS flushes touch the log file.
+        if major >= 17 {
+            vec!["-Xlog:async".into(), flag]
+        } else {
+            vec![flag]
+        }
     } else {
         // Java 8 has no safepoint log of its own; "application threads were stopped" covers it.
         // PrintSafepointStatistics is left out: it writes to stdout and slows every safepoint.
@@ -135,12 +145,16 @@ mod tests {
     #[test]
     fn java_9_plus_uses_one_rotating_unified_log() {
         let tmp = dir();
+        let java11 = flags(Some(11), tmp.path(), &[]);
+        assert_eq!(java11.len(), 1);
+        assert!(java11[0].starts_with("-Xlog:safepoint*=info,gc*=info:file="));
         for major in [17, 21, 25] {
             let args = flags(Some(major), tmp.path(), &[]);
-            assert_eq!(args.len(), 1);
-            assert!(args[0].starts_with("-Xlog:safepoint*=info,gc*=info:file="));
-            assert!(args[0].contains(LOG_NAME));
-            assert!(args[0].ends_with(":time,uptime,level,tags:filecount=3,filesize=5m"));
+            assert_eq!(args.len(), 2);
+            assert_eq!(args[0], "-Xlog:async");
+            assert!(args[1].starts_with("-Xlog:safepoint*=info,gc*=info:file="));
+            assert!(args[1].contains(LOG_NAME));
+            assert!(args[1].ends_with(":time,uptime,level,tags:filecount=3,filesize=5m"));
         }
     }
 
