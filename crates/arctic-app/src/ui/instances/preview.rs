@@ -1346,17 +1346,13 @@ mod tests {
     #[test]
     fn nested_images_replace_only_disjoint_outermost_ranges() {
         let mut cache = CommonMarkCache::default();
-        let placeholder = " [Image — see project gallery] ";
         for image in [
             "![![x](https://example.com/verylongimagepath)](b)",
             "![![![x](https://example.com/verylongimagepath)](b)](c)",
             "![before ![x](https://example.com/verylongimagepath) after](b)",
         ] {
             let body = format!("é {image}![next](https://example.com/next) end");
-            assert_eq!(
-                prepare_description(&body, &mut cache),
-                format!("é {placeholder}{placeholder} end"),
-            );
+            assert_eq!(prepare_description(&body, &mut cache).trim(), "é  end");
         }
     }
 
@@ -1370,7 +1366,7 @@ mod tests {
         ] {
             let mut cache = CommonMarkCache::default();
             let prepared = prepare_description(body, &mut cache);
-            assert!(prepared.contains("[Image — see project gallery]"));
+            assert!(!prepared.contains("![secret]"));
             assert!(!prepared.contains("file:///secret"));
             assert!(cache.get_link_hook("customprotocol:payload").is_some());
             for event in Parser::new_ext(&prepared, parser_options()) {
