@@ -61,6 +61,7 @@ final class Widgets {
 			}
 		});
 		all.add(new Watermark());
+		all.add(new NowPlayingWidget());
 		all.add(new TextWidget("cps", "CPS", Lang.t("hud.clicks_per_second_left_right"), true) {
 			@Override
 			protected String value(boolean preview) {

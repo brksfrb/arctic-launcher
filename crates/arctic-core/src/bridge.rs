@@ -169,6 +169,12 @@ pub trait Accounts: Send + Sync + 'static {
 
     /// A captured panorama from the game: `{"dir": <its folder>, "action": "export"}` opens it on the
     /// launcher's Panoramas page, ready to make a video. Only folders that are captures are taken.
+    fn media(&self, _spotify_only: bool) -> serde_json::Value {
+        serde_json::json!({ "active": false })
+    }
+    fn media_art(&self) -> Option<String> {
+        None
+    }
     fn panorama(&self, _request: &[u8]) -> Result<()> {
         Err(crate::Error::Other(
             "panorama videos are made in Arctic Launcher".into(),
@@ -459,6 +465,12 @@ fn respond(request: &Request, accounts: &dyn Accounts) -> (&'static str, String)
         ("POST", "/v1/together") => match accounts.together(&request.body) {
             Ok(reply) => ("200 OK", reply),
             Err(e) => error("501 Not Implemented", &e.to_string()),
+        },
+        ("GET", "/v1/media") => ("200 OK", accounts.media(false).to_string()),
+        ("GET", "/v1/media?spotify=1") => ("200 OK", accounts.media(true).to_string()),
+        ("GET", "/v1/media/art") => match accounts.media_art() {
+            Some(png) => ("200 OK", serde_json::json!({ "png": png }).to_string()),
+            None => ("404 Not Found", serde_json::json!({ "error": "no art" }).to_string()),
         },
         ("POST", "/v1/panorama") => match accounts.panorama(&request.body) {
             Ok(()) => ("200 OK", "{}".to_owned()),

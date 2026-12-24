@@ -48,6 +48,9 @@
 <% } %>		"ServerStatusPingerMixin",
 		"ServerPingPoolMixin",
 		"PlayerTabOverlayMixin",
+		//#if MC >= 1.21.9
+		"PlayerHeadAlignMixin",
+		//#endif
 		"PlayerTierMixin",
 <% if (lightEngine) { %>		"LightEngineMixin",
 <% } %><% if (debugEntries) { %>		"DebugEntriesMixin",

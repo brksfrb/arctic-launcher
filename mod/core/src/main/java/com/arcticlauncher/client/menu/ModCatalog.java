@@ -302,7 +302,16 @@ final class ModCatalog {
 							f.toggle(Lang.t("mods.name"), Lang.t("mods.arctic_beside_the_snowflake"), () -> c.watermarkName, on -> c.watermarkName = on);
 							f.toggle(Lang.t("mods.version"), Lang.t("mods.the_launchers_version_after_the_snowflake"), () -> c.watermarkVersion, on -> c.watermarkVersion = on);
 							f.swatches(Lang.t("mods.text_color"), WATERMARK_COLORS, () -> c.watermarkColor, v -> c.watermarkColor = v);
-							f.toggle(Lang.t("mods.watermark_gui_only"), Lang.t("mods.watermark_gui_only_description"), () -> c.watermarkGuiOnly, on -> c.watermarkGuiOnly = on);
+							f.toggle(Lang.t("mods.watermark_in_game"), Lang.t("mods.watermark_in_game_description"), () -> c.watermarkInGame, on -> c.watermarkInGame = on);
+							f.toggle(Lang.t("mods.watermark_in_menus"), Lang.t("mods.watermark_in_menus_description"), () -> c.watermarkInMenus, on -> c.watermarkInMenus = on);
+						}
+						if ("nowplaying".equals(w.id)) {
+							f.section(Lang.t("mods.music"));
+							f.choice(Lang.t("mods.music_layout"), Lang.all(com.arcticlauncher.client.hud.NowPlayingWidget.STYLES), () -> c.musicStyle, i -> c.musicStyle = i);
+							f.toggle(Lang.t("mods.music_art"), Lang.t("mods.music_art_description"), () -> c.musicArt, on -> c.musicArt = on);
+							f.toggle(Lang.t("mods.music_artist"), Lang.t("mods.music_artist_description"), () -> c.musicArtist, on -> c.musicArtist = on);
+							f.toggle(Lang.t("mods.music_progress"), Lang.t("mods.music_progress_description"), () -> c.musicProgress, on -> c.musicProgress = on);
+							f.toggle(Lang.t("mods.music_spotify_only"), Lang.t("mods.music_spotify_only_description"), () -> c.musicSpotifyOnly, on -> c.musicSpotifyOnly = on);
 						}
 						if ("minimap".equals(w.id)) {
 							f.section(Lang.t("mods.map"));
@@ -1006,7 +1015,7 @@ final class ModCatalog {
 				.toggle(() -> c.lowShield, on -> c.lowShield = on)
 				.settings((host, f) -> {
 					f.section(Lang.t("mods.low_shield"));
-					f.slider(Lang.t("mods.low_shield_height"), () -> c.lowShieldHeight, v -> c.lowShieldHeight = (int) Math.round(v), 5, 60, 1, "%");
+					f.slider(Lang.t("mods.low_shield_height"), () -> c.lowShieldHeight, v -> c.lowShieldHeight = (int) Math.round(v), 5, 60, 1, "%.0f%%");
 				}));
 		out.add(new Mod("fastserverpings", Lang.t("mods.fast_server_pings"), Lang.t("mods.fast_server_pings_description"), "ping", Category.CLIENT,
 				"fast server pings multiplayer list refresh swr cache parallel")
@@ -1153,9 +1162,6 @@ final class ModCatalog {
 	}
 
 	private static void chat(List<Mod> out, final ClientConfig c) {
-		out.add(new Mod("chatheads", Lang.t("mods.chat_heads"), Lang.t("mods.chat_heads_description"), "chat", Category.CHAT,
-				"chat heads head avatar face skin player messages")
-				.toggle(() -> c.chatHeads, on -> c.chatHeads = on));
 		out.add(new Mod("chat", Lang.t("mods.chat"), Lang.t("mods.timestamps_stacked_lines_mentions"), "chat", Category.CHAT,
 				"timestamp stack mention ping copy clipboard chat heads head avatar face skin")
 				.settings((host, f) -> {
@@ -1360,6 +1366,7 @@ final class ModCatalog {
 			case "keystrokes": return " wasd keys cps";
 			case "arrows": return " bow ammo"; // i18n-ignore
 			case "blocking": return " shield sword block parry pvp";
+			case "nowplaying": return " music spotify song track media smtc now playing audio bar";
 			case "falldamage": return " fall damage height safe landing";
 			case "pearl": return " ender pearl cooldown throw";
 			case "tnt": return " fuse explode explosion countdown timer";

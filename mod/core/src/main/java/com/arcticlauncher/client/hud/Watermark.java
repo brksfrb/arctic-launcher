@@ -83,8 +83,12 @@ public final class Watermark extends HudWidget {
 		if (preview) {
 			return true;
 		}
+		if (ArcticClient.screenOpen()) {
+			// Drawn in the foreground by ArcticClient.renderMenuWatermark when watermarkInMenus is on.
+			return false;
+		}
 		ClientConfig c = config();
-		return c == null || !c.watermarkGuiOnly;
+		return c == null || c.watermarkInGame;
 	}
 
 	@Override

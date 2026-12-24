@@ -525,6 +525,14 @@ impl bridge::Accounts for AppAccounts {
         game.join.take()
     }
 
+    fn media(&self, spotify_only: bool) -> serde_json::Value {
+        crate::media::query(spotify_only)
+    }
+
+    fn media_art(&self) -> Option<String> {
+        crate::media::art_base64()
+    }
+
     fn panorama(&self, request: &[u8]) -> arctic_core::Result<()> {
         #[derive(serde::Deserialize)]
         struct Body {

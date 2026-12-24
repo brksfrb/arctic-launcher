@@ -119,6 +119,7 @@ public final class ArcticClient {
 		packIcons = new com.arcticlauncher.client.packs.PackIcons(p, session.bridgePort, session.bridgeSecret);
 		screenshotCopy = new com.arcticlauncher.client.feature.ScreenshotCopy(session.bridgePort, session.bridgeSecret);
 		com.arcticlauncher.client.feature.TitlePanorama.bridge(session.bridgePort, session.bridgeSecret);
+		com.arcticlauncher.client.feature.NowPlaying.bridge(p, session.bridgePort, session.bridgeSecret);
 		com.arcticlauncher.client.replay.Replays.init(p, session.bridgePort, session.bridgeSecret);
 		com.arcticlauncher.client.together.TogetherLink together =
 				new com.arcticlauncher.client.together.TogetherLink(session.bridgePort, session.bridgeSecret);
@@ -249,7 +250,7 @@ public final class ArcticClient {
 
 	/** Draw the Arctic watermark in the foreground over open in-game menus when "Only in menus" is on. */
 	public static void renderMenuWatermark(Gfx g) {
-		if (config == null || !config.watermarkGuiOnly || hud == null || platform == null || !platform.inWorld() || platform.hudHidden()) {
+		if (config == null || !config.watermarkInMenus || hud == null || platform == null || !platform.inWorld() || platform.hudHidden()) {
 			return;
 		}
 		for (com.arcticlauncher.client.hud.HudWidget w : hud.widgets()) {
