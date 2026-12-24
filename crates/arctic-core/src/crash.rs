@@ -684,6 +684,13 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
+        // A mod's entrypoint touched rendering before the GPU device exists (crash #1206). The
+        // failed class initializer then surfaces as a NoClassDefFoundError that would otherwise
+        // read as "A mod is for a different version".
+        pattern: EARLY_GET_DEVICE,
+        explain: |_, text| early_render_diagnosis(text),
+    },
+    Rule {
         // A class of the game's or loader's own libraries can't be found. Damaged or unreadable
         // files are possible, but the exception alone does not prove corruption or low memory.
         // "NoClassDefFoundError: org/spongepowered/asm/mixin/throwables/MixinError" from Fabric's
@@ -730,6 +737,70 @@ const RULES: &[Rule] = &[
         },
     },
 ];
+
+const EARLY_GET_DEVICE: &str = r"getDevice\(\) before it was initialized";
+
+/// The entrypoint class (and whether the frames look injected) when a `getDevice()` failure
+/// trace goes through a mod's `onInitialize*` via `invokeEntrypoints`.
+fn early_render_diagnosis(text: &str) -> Diagnosis {
+    static FRAME: OnceLock<Regex> = OnceLock::new();
+    let frame =
+        FRAME.get_or_init(|| Regex::new(r"\bat (?:[\w.$-]+//)?([\w$.]+)\.([\w$<>]+)\(").unwrap());
+    let mut found = None;
+    let mut start = 0;
+    while let Some(at) = text[start..].find("before it was initialized") {
+        let from = start + at;
+        start = from + 1;
+        let window: Vec<&str> = text[from..].lines().skip(1).take(120).collect();
+        let Some(end) = window.iter().position(|l| l.contains("invokeEntrypoints")) else {
+            continue;
+        };
+        let trace = &window[..end];
+        // Only the frames of this one trace: stop at the next report section.
+        if trace.iter().any(|l| l.contains("---- ")) {
+            continue;
+        }
+        let entry = trace
+            .iter()
+            .rev()
+            .find_map(|l| frame.captures(l))
+            .filter(|c| c[2].starts_with("onInitialize"))
+            .map(|c| c[1].to_owned());
+        let strange = trace.iter().any(|l| {
+            l.contains("Native Method")
+                || l.chars().any(|c| c.is_control() && c != '\t' && c != '\r')
+        });
+        match entry {
+            Some(entry) => {
+                let short = entry.split('.').any(|s| s.len() == 1);
+                found = Some((entry, strange || short));
+            }
+            None if strange => found = Some((String::new(), true)),
+            None => continue,
+        }
+        break;
+    }
+    let Some((entry, injected)) = found else {
+        return Diagnosis::none();
+    };
+    let who = if entry.is_empty() {
+        "A mod".to_owned()
+    } else {
+        format!("A mod (entrypoint {entry})")
+    };
+    let note = if injected {
+        " It looks like an injected or cheat client."
+    } else {
+        ""
+    };
+    Diagnosis::new(
+        "A mod touches rendering too early during startup",
+        format!(
+            "{who} used the graphics system before the game had set it up, so the game could not start.{note} Remove the mod or update it to a version made for this Minecraft version."
+        ),
+        Vec::new(),
+    )
+}
 
 fn missing_fabric_api_class(c: &regex::Captures, text: &str) -> Diagnosis {
     let class = c[1].replace('/', ".");
@@ -13359,5 +13430,108 @@ mod jvm_fatal_tests {
         let (start, report, _) = java_fatal_error_at(&text).unwrap();
         assert_eq!(&text[start..start + report.len()], report);
         assert!(text[start..].starts_with(JAVA_FATAL_HEADER));
+    }
+
+    const EARLY_TAIL: &str = "Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.IllegalStateException: Can't getDevice() before it was initialized [in thread \"Render thread\"]\n\tat knot//com.mojang.blaze3d.systems.RenderSystem.getDevice(RenderSystem.java:299)\n\tat knot//net.minecraft.class_11228.<clinit>(class_11228.java:87)\n";
+
+    fn early_trace(frames: &str) -> String {
+        format!(
+            "[Arctic diagnostics] vanilla crash: Initializing game\n\
+             java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.class_11228\n\
+             \tat knot//net.minecraft.class_757.<init>(class_757.java:176)\n\
+             {EARLY_TAIL}{frames}\
+             \tat net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:414)\n\
+             \tat net.fabricmc.loader.impl.game.minecraft.Hooks.startClient(Hooks.java:52)\n"
+        )
+    }
+
+    #[test]
+    fn early_get_device_from_injected_client_is_named_and_flagged() {
+        // Shape of crash #1206: obfuscated frames with control characters and native methods.
+        let text = early_trace(
+            "\tat u\u{12}\u{1c}\u{6}.\n4\u{18}r\u{1d}c2.\u{10}c(Native Method)\n\
+             \tat knot//net.java.l.n(Native Method)\n\
+             \tat knot//net.java.l.a(Unknown Source)\n\
+             \tat knot//net.java.h.onInitialize(Unknown Source)\n",
+        );
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "A mod touches rendering too early during startup");
+        assert!(d.detail.contains("net.java.h"), "{}", d.detail);
+        assert!(d.detail.contains("injected or cheat client"));
+        assert!(!d.detail.contains('\u{2013}') && !d.detail.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn early_get_device_from_normal_mod_is_named_without_cheat_note() {
+        let text = early_trace(
+            "\tat knot//com.example.nicemod.NiceModClient.onInitializeClient(NiceModClient.java:21)\n",
+        );
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "A mod touches rendering too early during startup");
+        assert!(d.detail.contains("com.example.nicemod.NiceModClient"));
+        assert!(!d.detail.contains("cheat"));
+    }
+
+    #[test]
+    fn early_get_device_without_entrypoint_is_not_claimed() {
+        let text =
+            format!("{EARLY_TAIL}\tat knot//net.minecraft.class_310.<init>(class_310.java:475)\n");
+        assert_ne!(
+            diagnose(&text).map(|d| d.title),
+            Some("A mod touches rendering too early during startup".to_owned())
+        );
+    }
+
+    #[test]
+    fn missing_class_without_getdevice_is_still_a_version_mismatch() {
+        let d = diagnose(
+            "java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.class_11228\n\
+             \tat knot//net.minecraft.class_757.<init>(class_757.java:176)\n",
+        )
+        .unwrap();
+        assert_eq!(d.title, "A mod is for a different version");
+    }
+
+    #[test]
+    fn crash_1206_real_trace_names_the_injected_entrypoint() {
+        let text = "---- vanilla crash ----\n\
+    [Arctic diagnostics] vanilla crash: Initializing game\n\
+    [Arctic diagnostics] vanilla crash trace java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.class_11228\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.minecraft.class_757.<init>(class_757.java:176)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.minecraft.class_310.<init>(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.minecraft.client.main.Main.main(Main.java:234)\n\
+    [Arctic diagnostics] vanilla crash trace \tat net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)\n\
+    [Arctic diagnostics] vanilla crash trace \tat net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)\n\
+    [Arctic diagnostics] vanilla crash trace \tat net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)\n\
+    [Arctic diagnostics] vanilla crash trace Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.IllegalStateException: Can't getDevice() before it was initialized [in thread \"Render thread\"]\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//com.mojang.blaze3d.systems.RenderSystem.getDevice(RenderSystem.java:299)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.minecraft.class_11228.<clinit>(class_11228.java:87)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.\n\
+    [Arctic diagnostics] vanilla crash trace 4\u{18}r\u{1d}\u{1a}c2\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}3\u{19}.\u{10}c\u{c}51\u{19}pkwztsze\u{1}d(Native Method)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.\n\
+    [Arctic diagnostics] vanilla crash trace 4\u{18}r\u{1d}\u{1a}c2\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}3\u{19}.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.zhi\u{6}a\u{15}qp\u{14}\u{7f}\u{16}f\u{17}\u{1e}se\u{1d}\u{1a}jtc\u{14}\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}\u{16}\u{19}.\u{b}\u{1f}g\u{13}\u{3}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.zhi\u{6}a\u{15}qp\u{14}\u{7f}\u{16}f\u{17}\u{1e}se\u{1d}\u{1a}jtc\u{14}\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}\u{16}\u{19}.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.4\u{1}2gx\u{1e}seb\u{6}\u{17}k\u{c}\u{19}0\u{4}\u{2}cj\u{f}\u{12}b\u{1d}\u{6}\u{16}\u{6}\u{13}c.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.um\u{4}n\u{4}y\u{f}l\u{f}cq\u{f}\u{12}b\u{1d}\u{6}\u{16}\u{6}rc.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.cu\u{5}cw\u{f}\u{13}b\u{1d}\u{6}\u{16}\u{6}f\u{8}.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.ijn\u{1c}wu\u{5}\u{8}g\u{7f}\u{16}f\u{18}\u{2}3\u{11}s\u{f}h\u{14}\u{b}\u{7}c2\u{15}n\tvocn\u{f}ab\u{1d}\u{6}\u{16}\u{6}dn.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.ijn\u{1c}wu\u{5}\u{8}g\u{7f}\u{16}f\u{18}\u{2}3\u{11}s\u{f}h\u{14}\u{b}\u{7}c2\u{15}n\tvocn\u{f}ab\u{1d}\u{6}\u{16}\u{6}dn.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.\n\
+    [Arctic diagnostics] vanilla crash trace 4\u{18}r\u{1d}\u{1a}c2\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}3\u{19}.\u{b}\u{1f}g\u{13}\u{16}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.\n\
+    [Arctic diagnostics] vanilla crash trace 4\u{18}r\u{1d}\u{1a}c2\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}3\u{19}.<init>(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.java.l.n(Native Method)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.java.l.a(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.java.h.onInitialize(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:414)\n\
+    [Arctic diagnostics] vanilla crash trace \tat net.fabricmc.loader.impl.game.minecraft.Hooks.startClient(Hooks.java:52)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.minecraft.class_310.<init>(class_310.java:475)\n\
+    [Arctic diagnostics] vanilla crash trace \t... 4 more\n\
+    ";
+        let d = diagnose(text).unwrap();
+        assert_eq!(d.title, "A mod touches rendering too early during startup");
+        assert!(d.detail.contains("net.java.h"), "{}", d.detail);
+        assert!(d.detail.contains("injected or cheat client"));
     }
 }
