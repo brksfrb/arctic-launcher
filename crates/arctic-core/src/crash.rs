@@ -2180,6 +2180,183 @@ fn forge_language_provider_diagnosis(text: &str) -> Option<(Diagnosis, String)> 
     ))
 }
 
+/// Percent-decodes a URL path piece (`%20`, `%21`); malformed escapes stay as written.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let escaped = bytes
+            .get(i + 1..i + 3)
+            .filter(|_| bytes[i] == b'%')
+            .and_then(|hex| std::str::from_utf8(hex).ok())
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match escaped {
+            Some(byte) => {
+                out.push(byte);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The jar file name in a Mixin `Source=` value (`file:/C:/x/mods/y.jar`, `jar:file:/x/y.jar!/z`,
+/// a Windows or Unix path), URL-decoded.
+fn mixin_source_jar(source: &str) -> Option<String> {
+    let source = source.trim();
+    let source = source.strip_prefix("jar:").unwrap_or(source);
+    let source = source.split("!/").next().unwrap_or(source);
+    let decoded = percent_decode(source);
+    let name = decoded.rsplit(['/', '\\']).next()?.trim();
+    (name.len() > ".jar".len() && name.to_ascii_lowercase().ends_with(".jar"))
+        .then(|| name.to_owned())
+}
+
+/// Only one Mixin runs in a LaunchWrapper game (legacy Forge). A mod that provides Mixin and starts
+/// it in its coremod (MixinBooter, UniMixins) calls into its own copy; when another jar's bundled
+/// Mixin loaded first and lacks what it calls, the game stops at startup. Crash #1209: MixinBooter
+/// 12.8 against the Mixin bundled in the Arctic Client's Forge 1.8.9 jar.
+fn mixin_provider_clash_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
+    static ERROR: OnceLock<Regex> = OnceLock::new();
+    static SOURCE: OnceLock<Regex> = OnceLock::new();
+    static FRAME: OnceLock<Regex> = OnceLock::new();
+    let error = ERROR.get_or_init(|| {
+        Regex::new(
+            r"java\.lang\.(NoSuchMethodError|AbstractMethodError|IncompatibleClassChangeError|NoClassDefFoundError): ([^\r\n]*?\borg[./]spongepowered[./]asm[./][^\r\n]*)",
+        )
+        .unwrap()
+    });
+    let source = SOURCE.get_or_init(|| {
+        Regex::new(
+            r"SpongePowered MIXIN Subsystem Version=([0-9][\w.\-]*) Source=(\S[^\r\n]*?)(?: Service=|\]\]>|\s*$)",
+        )
+        .unwrap()
+    });
+    let frame = FRAME.get_or_init(|| {
+        Regex::new(r"\bat ([\w$]+(?:\.[\w$]+)+)\.[\w$<>]+\([^)\r\n]*\)(?:\s*~?\[([^\]:\r\n]+):)?")
+            .unwrap()
+    });
+    let infrastructure = |class: &str| {
+        [
+            "org.spongepowered.",
+            "net.minecraftforge.",
+            "net.minecraft.launchwrapper.",
+            "cpw.mods.",
+            "java.",
+            "javax.",
+            "sun.",
+            "jdk.",
+        ]
+        .iter()
+        .any(|p| class.starts_with(p))
+    };
+
+    // The first report of the error with its stack: the code that called into Mixin is the first
+    // frame below it outside Mixin and the loader. (A summary line can name the error alone.)
+    let (kind, message, evidence, caller) = error.captures_iter(text).find_map(|found| {
+        let error_at = found.get(0)?.start();
+        let line_start = text[..error_at].rfind('\n').map_or(0, |n| n + 1);
+        let line_end = text[error_at..]
+            .find('\n')
+            .map_or(text.len(), |n| error_at + n);
+        let caller = text[line_end..]
+            .lines()
+            .take(40)
+            .filter_map(|line| frame.captures(line))
+            .map(|f| f[1].to_owned())
+            .find(|class| !infrastructure(class))?;
+        Some((
+            found.get(1)?.as_str(),
+            found.get(2)?.as_str().trim(),
+            head_of(text[line_start..line_end].trim(), 2048).to_owned(),
+            caller,
+        ))
+    })?;
+    // The jar a frame of that class names anywhere in the log (`~[!mixinbooter-12.8.jar:?]`).
+    let caller_jar = frame
+        .captures_iter(text)
+        .filter(|f| f[1] == caller)
+        .find_map(|f| f.get(2).map(|jar| jar.as_str().trim().to_owned()))
+        .filter(|jar| jar.to_ascii_lowercase().ends_with(".jar"));
+
+    let (version, loaded_from) = source
+        .captures(text)
+        .map(|s| (s[1].to_owned(), mixin_source_jar(&s[2])))?;
+    if let (Some(from), Some(jar)) = (&loaded_from, &caller_jar)
+        && from.eq_ignore_ascii_case(jar)
+    {
+        // The caller's own Mixin was the one loaded: not a clash between two copies.
+        return None;
+    }
+    let provider = crate::arctic_mod::mixin_provider::provider_of_class(&caller);
+    let caller_name = provider
+        .map(str::to_owned)
+        .or_else(|| caller_jar.clone())
+        .unwrap_or_else(|| caller.clone());
+    let caller_file = match &caller_jar {
+        Some(jar) => format!("{caller_name} ({jar})"),
+        None => caller_name.clone(),
+    };
+    let what = match kind {
+        "NoSuchMethodError" => {
+            static MEMBER: OnceLock<Regex> = OnceLock::new();
+            let member = MEMBER.get_or_init(|| {
+                Regex::new(r"org\.spongepowered\.asm\.(?:[\w$]+\.)*([\w$]+\.[\w$<>]+)\(").unwrap()
+            });
+            member.captures(message).map_or_else(
+                || "a part of Mixin".to_owned(),
+                |m| format!("the Mixin method {}", &m[1]),
+            )
+        }
+        _ => "a part of Mixin".to_owned(),
+    };
+
+    let arctic = loaded_from
+        .as_deref()
+        .is_some_and(|jar| jar.eq_ignore_ascii_case(crate::arctic_mod::FILE_NAME));
+    let (title, detail, mut involved) = if arctic {
+        let advice = match provider {
+            Some(name) => format!(
+                "Start the game again: this version of Arctic Launcher installs the Arctic Client without its own Mixin when {name} is in the instance, so the Mixin of {name} runs for both. If it still stops, remove {name} from the instance's mods (if no other mod needs it) or turn off the Arctic Client for this instance."
+            ),
+            None => format!(
+                "Arctic Launcher does not recognise {caller_name} as a mod that provides Mixin. Remove it from the instance's mods (if no other mod needs it) or turn off the Arctic Client for this instance, and report this crash so a later version can recognise it."
+            ),
+        };
+        (
+            format!("{caller_name} can't start because the Arctic Client's Mixin loaded first"),
+            format!(
+                "Only one copy of Mixin can run in the game. The Arctic Client (arctic-mod.jar) loaded its own Mixin {version} before {caller_file} started its own, and {caller_name} needs {what}, which that copy does not have, so the game stopped at startup. {advice}"
+            ),
+            vec!["arctic".to_owned()],
+        )
+    } else {
+        let other = loaded_from
+            .clone()
+            .unwrap_or_else(|| "Another mod".to_owned());
+        let other_ref = loaded_from.clone().unwrap_or_else(|| "that mod".to_owned());
+        (
+            match &loaded_from {
+                Some(jar) => {
+                    format!("{caller_name} can't start because {jar} loaded its own Mixin first")
+                }
+                None => format!("{caller_name} can't start because another Mixin loaded first"),
+            },
+            format!(
+                "Only one copy of Mixin can run in the game. {other} bundles Mixin {version}, which loaded before {caller_file} started its own, and {caller_name} needs {what}, which that copy does not have, so the game stopped at startup. Update {other_ref} to a version that works with {caller_name}, or remove one of the two mods."
+            ),
+            loaded_from.into_iter().collect(),
+        )
+    };
+    involved.insert(0, caller_name);
+    Some((Diagnosis::new(title, detail, involved), evidence))
+}
+
 /// Forge can already have rejected the mod list before the client throws its fatal exception.
 pub(crate) fn forge_dependency_diagnosis(text: &str) -> Option<(Diagnosis, String)> {
     const MANDATORY: &str = "Missing or unsupported mandatory dependencies";
@@ -3428,6 +3605,9 @@ fn diagnose_rules(
     }
     if let Some(dependency) = forge_dependency_diagnosis(text) {
         return Some(dependency);
+    }
+    if let Some(clash) = mixin_provider_clash_diagnosis(tail_of(text, MAX_TEXT)) {
+        return Some(clash);
     }
     if let Some(damaged) = fabric_cache_diagnosis(tail_of(text, MAX_TEXT)) {
         return Some(damaged);
@@ -11593,6 +11773,172 @@ Stacktrace:
             assert!(!d.repair);
             assert!(d.fix.is_none());
         }
+    }
+
+    /// Crash #1209: Forge 1.8.9 with MixinBooter 12.8 and the Arctic Client. The Mixin bundled in
+    /// arctic-mod.jar loaded first, and MixinBooter called a method only its own fork has.
+    const FORGE_MIXINBOOTER_CLASH: &str =
+        include_str!("../tests/fixtures/crash-1209-forge189-mixinbooter.log");
+
+    const MIXINBOOTER_TITLE: &str =
+        "MixinBooter can't start because the Arctic Client's Mixin loaded first";
+
+    /// The lines of Crash #1209 that matter, with the Mixin `Source=` given as `source`.
+    fn mixin_clash_log(source: &str, caller: &str, caller_jar: &str) -> String {
+        format!(
+            "[16:59:11] [main/WARN] The coremod {caller}Plugin does not have a MCVersion annotation, it may cause issues with this version of Minecraft\n\
+             [16:59:11] [main/INFO] SpongePowered MIXIN Subsystem Version=0.8.7 Source={source} Service=LaunchWrapper Env=CLIENT\n\
+             [16:59:12] [main/INFO] Compatibility level set to JAVA_8\n\
+             [16:59:12] [main/ERROR]: An error occurred trying to configure the minecraft home at <home>/x for Forge Mod Loader\n\
+             java.lang.NoSuchMethodError: org.spongepowered.asm.mixin.transformer.IMixinTransformer.couldTransformClass(Lorg/spongepowered/asm/mixin/MixinEnvironment;Ljava/lang/String;)Z\n\
+             \tat {caller}Plugin.initialize({caller}Plugin.java:100) ~[{caller_jar}:?]\n\
+             \tat {caller}Plugin.<init>({caller}Plugin.java:31) ~[{caller_jar}:?]\n\
+             \tat sun.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method) ~[?:1.8.0_51]\n\
+             \tat net.minecraftforge.fml.relauncher.CoreModManager.loadCoreMod(CoreModManager.java:577) ~[forge-1.8.9-11.15.1.2318-1.8.9.jar:?]\n\
+             \tat net.minecraft.launchwrapper.Launch.main(Launch.java:28) [launchwrapper-1.12.jar:?]\n"
+        )
+    }
+
+    #[test]
+    fn mixin_provider_clash_with_the_arctic_client_is_named() {
+        for text in [
+            FORGE_MIXINBOOTER_CLASH.to_owned(),
+            FORGE_MIXINBOOTER_CLASH.replace('\n', "\r\n"),
+        ] {
+            let (d, matched) = diagnose_match(&text, None).unwrap();
+            assert_eq!(d.title, MIXINBOOTER_TITLE);
+            assert!(d.detail.contains("arctic-mod.jar"), "{}", d.detail);
+            assert!(d.detail.contains("Mixin 0.8.7"));
+            assert!(
+                d.detail.contains("MixinBooter (!mixinbooter-12.8.jar)"),
+                "{}",
+                d.detail
+            );
+            assert!(d.detail.contains("IMixinTransformer.couldTransformClass"));
+            assert!(d.detail.contains("Start the game again"));
+            assert!(d.detail.contains("turn off the Arctic Client"));
+            assert_eq!(d.mods, ["MixinBooter", "arctic"]);
+            assert!(matched.contains("NoSuchMethodError"), "{matched}");
+            assert!(!d.repair);
+            assert!(d.fix.is_none());
+        }
+        // The launcher's exit diagnosis (what the player saw as "Game exited with code 1").
+        let dir = tempfile::tempdir().unwrap();
+        let d = crate::crash_conflicts::diagnose_exit_in(FORGE_MIXINBOOTER_CLASH, 1, dir.path())
+            .unwrap();
+        assert_eq!(d.title, MIXINBOOTER_TITLE);
+    }
+
+    #[test]
+    fn mixin_provider_clash_reads_windows_unix_and_encoded_sources() {
+        let caller = "zone.rong.mixinbooter.MixinBooter";
+        for source in [
+            "file:/C:/Users/brksfrb/AppData/Local/ArcticLauncher/profiles/default/instances/forge-1/minecraft/mods/arctic-mod.jar",
+            "file:/C:/Users/brksfrb/My%20Games/mods/arctic-mod.jar",
+            "file:/home/brksfrb/.local/share/ArcticLauncher/instances/a%20b/minecraft/mods/arctic-mod.jar",
+            r"C:\Users\brksfrb\mods\arctic-mod.jar",
+            "jar:file:/home/brksfrb/mods/arctic-mod.jar!/",
+        ] {
+            let text = mixin_clash_log(source, caller, "!mixinbooter-12.8.jar");
+            let d = diagnose(&text).unwrap();
+            assert_eq!(d.title, MIXINBOOTER_TITLE, "{source}");
+            assert!(!d.detail.contains('\u{2014}') && !d.title.contains('\u{2014}'));
+        }
+        assert_eq!(
+            mixin_source_jar("file:/C:/a%20b/mods/%21mixinbooter-12.8.jar").as_deref(),
+            Some("!mixinbooter-12.8.jar")
+        );
+        assert_eq!(
+            mixin_source_jar("jar:file:/x/outer%2B1.jar!/META-INF/inner.jar").as_deref(),
+            Some("outer+1.jar")
+        );
+        assert_eq!(mixin_source_jar("file:/x/mods/"), None);
+        assert_eq!(mixin_source_jar("file:/x/mods/notes.txt"), None);
+        assert_eq!(percent_decode("a%zzb%2"), "a%zzb%2");
+    }
+
+    #[test]
+    fn mixin_provider_clash_with_another_mod_names_that_mod() {
+        let text = mixin_clash_log(
+            "file:/home/brksfrb/mods/oldmixin-mod-2.0.jar",
+            "io.github.legacymoddingmc.unimixins.all.AllCore",
+            "+unimixins-all-1.7.10-0.3.1.jar",
+        );
+        let d = diagnose(&text).unwrap();
+        assert_eq!(
+            d.title,
+            "UniMixins can't start because oldmixin-mod-2.0.jar loaded its own Mixin first"
+        );
+        assert!(
+            d.detail
+                .contains("oldmixin-mod-2.0.jar bundles Mixin 0.8.7"),
+            "{}",
+            d.detail
+        );
+        assert!(d.detail.contains("Update oldmixin-mod-2.0.jar"));
+        assert!(!d.detail.contains("Arctic"));
+        assert_eq!(d.mods, ["UniMixins", "oldmixin-mod-2.0.jar"]);
+
+        // A provider Arctic doesn't know: named by its jar, with advice to report it.
+        let unknown = mixin_clash_log(
+            "file:/C:/m/mods/arctic-mod.jar",
+            "com.example.mixinloader.Loader",
+            "examplemixinloader-1.0.jar",
+        );
+        let d = diagnose(&unknown).unwrap();
+        assert_eq!(
+            d.title,
+            "examplemixinloader-1.0.jar can't start because the Arctic Client's Mixin loaded first"
+        );
+        assert!(
+            d.detail
+                .contains("does not recognise examplemixinloader-1.0.jar")
+        );
+        assert!(!d.detail.contains("Start the game again"));
+    }
+
+    #[test]
+    fn mixin_errors_that_are_not_a_clash_are_left_alone() {
+        let caller = "zone.rong.mixinbooter.MixinBooter";
+        // The provider's own Mixin was the one loaded.
+        let own = mixin_clash_log(
+            "file:/m/mods/!mixinbooter-12.8.jar",
+            caller,
+            "!mixinbooter-12.8.jar",
+        );
+        assert_ne!(
+            diagnose_match(&own, None).map(|(d, _)| d.title),
+            Some(MIXINBOOTER_TITLE.to_owned())
+        );
+        assert!(mixin_provider_clash_diagnosis(&own).is_none());
+        // No Source line: nothing says which jar's Mixin ran.
+        let unsourced = mixin_clash_log("x", caller, "!mixinbooter-12.8.jar")
+            .lines()
+            .filter(|l| !l.contains("SpongePowered MIXIN Subsystem"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(mixin_provider_clash_diagnosis(&unsourced).is_none());
+        // Only Mixin and loader frames below the error: no mod to name.
+        let internal = "SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/m/mods/arctic-mod.jar Service=LaunchWrapper Env=CLIENT\njava.lang.NoSuchMethodError: org.spongepowered.asm.mixin.transformer.IMixinTransformer.couldTransformClass(Lorg/spongepowered/asm/mixin/MixinEnvironment;Ljava/lang/String;)Z\n\tat org.spongepowered.asm.mixin.transformer.MixinTransformer.x(MixinTransformer.java:1)\n\tat net.minecraft.launchwrapper.Launch.main(Launch.java:28)\n";
+        assert!(mixin_provider_clash_diagnosis(internal).is_none());
+        // A missing method that isn't Mixin's.
+        let other = mixin_clash_log(
+            "file:/m/mods/arctic-mod.jar",
+            caller,
+            "!mixinbooter-12.8.jar",
+        )
+        .replace(
+            "org.spongepowered.asm.mixin.transformer.IMixinTransformer",
+            "com.example.Thing",
+        )
+        .replace("Lorg/spongepowered/asm/mixin/MixinEnvironment;", "");
+        assert!(mixin_provider_clash_diagnosis(&other).is_none());
+    }
+
+    /// The Forge 1.8.9 OptiFine fixture still gets its Arctic mixin diagnosis, not this one.
+    #[test]
+    fn mixin_provider_clash_does_not_take_over_the_optifine_fixture() {
+        assert!(mixin_provider_clash_diagnosis(FORGE_ARCTIC_MIXIN).is_none());
     }
 
     /// A real run: Forge 1.8.9 (11.15.1.2318) with OptiFine HD U M5 and the Arctic Client, whose

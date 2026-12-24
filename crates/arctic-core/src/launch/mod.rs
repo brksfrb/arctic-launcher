@@ -832,6 +832,8 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     let assets_checked = base.asset_index.clone();
     let mut vanilla_client = None;
     let mut share_session = false;
+    // The Forge build of the Arctic Client goes on the class path only with its own Mixin.
+    let mut forge_jar_on_class_path = false;
     // The vanilla installation is the whole game when there is no loader.
     let mut installed = None;
     let version = match loader.as_ref() {
@@ -869,11 +871,12 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                 timer.step("loader profile");
                 if kind == loaders::LoaderKind::Forge {
                     // Forge instances: the Arctic Client's Forge build, where there is one (1.8.9).
-                    arctic_mod::sync_forge(
+                    let forge_jar = arctic_mod::sync_forge(
                         &game_dir.join("mods"),
                         &vanilla.id,
                         req.instance.arctic_mod,
                     )?;
+                    forge_jar_on_class_path = forge_jar.on_class_path();
                     share_session =
                         req.instance.arctic_mod && arctic_mod::supports_forge(&vanilla.id);
                     if share_session {
@@ -973,9 +976,14 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             background.push(later);
         }
     }
-    if share_session && matches!(loader, Some((loaders::LoaderKind::Forge, _))) {
+    if share_session
+        && forge_jar_on_class_path
+        && matches!(loader, Some((loaders::LoaderKind::Forge, _)))
+    {
         // Make Arctic's Mixin available before Forge discovers mods that embed an
-        // older version. Forge still discovers the mod at the same path.
+        // older version. Forge still discovers the mod at the same path. Not when a Mixin
+        // provider (MixinBooter and the like) is in the instance: the jar then has no Mixin, and
+        // the provider's has to be the only one (Crash #1209).
         installation
             .classpath
             .push(game_dir.join("mods").join(arctic_mod::FILE_NAME));

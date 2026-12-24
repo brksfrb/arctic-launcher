@@ -12,6 +12,9 @@ use sha2::{Digest, Sha256};
 use crate::Result;
 use crate::error::IoContext;
 
+pub mod mixin_provider;
+include!("arctic_mod/forge_strip.rs");
+
 /// File name inside an instance's `mods` folder.
 pub const FILE_NAME: &str = "arctic-mod.jar";
 /// Overrides the cosmetics server the mod talks to (for testing).
@@ -131,12 +134,24 @@ impl Pack {
     /// The jar, rebuilt the same way every time (so an unchanged one in an
     /// instance is left alone).
     fn jar(&self, build: &str) -> Option<Vec<u8>> {
+        self.jar_without(build, ForgeStrip::Nothing)
+    }
+
+    /// True if the build bundles Mixin (the Forge 1.8.9 build does): see [`ForgeStrip`].
+    fn bundles_mixin(&self, build: &str) -> bool {
+        self.jars
+            .get(build)
+            .is_some_and(|entries| entries.iter().any(|(name, _)| name == FORGE_MIXIN_ENTRY))
+    }
+
+    /// [`Pack::jar`] with what `strip` leaves out taken out.
+    fn jar_without(&self, build: &str, strip: ForgeStrip) -> Option<Vec<u8>> {
         let entries = self.jars.get(build)?;
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated)
             .last_modified_time(zip::DateTime::default());
-        for (name, file) in entries {
+        for (name, file) in entries.iter().filter(|(name, _)| strip.keeps(name)) {
             match file {
                 None => zip.add_directory(name.as_str(), options).ok()?,
                 Some(n) => {
@@ -170,10 +185,11 @@ fn pack() -> Option<&'static Pack> {
 
 /// Match the exact ZIP bytes the installer rebuilds from the embedded pack.
 pub(crate) fn matches_bundled_sha256(entries: usize, sha256: &str) -> bool {
-    // The entry count narrows the candidates so a scan needn't rebuild the whole pack.
+    // The entry count narrows the candidates so a scan needn't rebuild the whole pack. A Forge
+    // jar without its Mixin (see [`ForgeStrip`]) is one of them too.
     let candidates = BUNDLED_ENTRY_COUNTS
         .iter()
-        .filter(|(_, count)| *count == entries);
+        .filter(|(_, _, count)| *count == entries);
     if candidates.clone().next().is_none() {
         return false;
     }
@@ -189,7 +205,7 @@ pub(crate) fn matches_bundled_sha256(entries: usize, sha256: &str) -> bool {
                 return Vec::new();
             };
             candidates
-                .filter_map(|(build, _)| pack.jar(build))
+                .filter_map(|(build, strip, _)| pack.jar_without(build, *strip))
                 .map(|jar| hex::encode(Sha256::digest(jar)))
                 .collect()
         })
@@ -237,27 +253,31 @@ fn dev_pack() -> Option<Pack> {
     pack
 }
 
-/// Jars rebuilt so far, by build target.
-type JarCache = Mutex<HashMap<&'static str, Arc<Vec<u8>>>>;
+/// Jars rebuilt so far, by build target and what was left out.
+type JarCache = Mutex<HashMap<(&'static str, ForgeStrip), Arc<Vec<u8>>>>;
 
 /// The mod's jar for `game_version` (built once per target).
 #[cfg(test)]
 fn jar_for(game_version: &str) -> Option<Arc<Vec<u8>>> {
-    jar_of(build_for(game_version)?, None)
+    jar_of(build_for(game_version)?, ForgeStrip::Nothing, None)
 }
 
-/// The jar of build target `build` (built once). With `kept` (a folder in the launcher's cache),
-/// a jar built by an earlier run is read from there instead of unpacking the pack again, which
-/// is most of a second of every first Play on another game version.
-fn jar_of(build: &'static str, kept: Option<&Path>) -> Option<Arc<Vec<u8>>> {
+/// The jar of build target `build` without what `strip` leaves out (built once). With `kept` (a
+/// folder in the launcher's cache), a whole jar built by an earlier run is read from there instead
+/// of unpacking the pack again, which is most of a second of every first Play on another game
+/// version.
+fn jar_of(build: &'static str, strip: ForgeStrip, kept: Option<&Path>) -> Option<Arc<Vec<u8>>> {
     static JARS: OnceLock<JarCache> = OnceLock::new();
     let mut jars = JARS.get_or_init(Default::default).lock().ok()?;
-    if let Some(jar) = jars.get(build) {
+    if let Some(jar) = jars.get(&(build, strip)) {
         return Some(jar.clone());
     }
-    let jar = kept_or_built(kept, pack_id(), build, || pack()?.jar(build))?;
+    let jar = match strip {
+        ForgeStrip::Nothing => kept_or_built(kept, pack_id(), build, || pack()?.jar(build))?,
+        _ => pack()?.jar_without(build, strip)?,
+    };
     let jar = Arc::new(jar);
-    jars.insert(build, jar.clone());
+    jars.insert((build, strip), jar.clone());
     Some(jar)
 }
 
@@ -339,27 +359,78 @@ const STAMP_NAME: &str = ".arctic-mod.stamp";
 
 /// Put the mod in `mods_dir` (when enabled and available) or take it out.
 pub fn sync(mods_dir: &Path, game_version: &str, enabled: bool) -> Result<()> {
-    sync_build(mods_dir, build_for(game_version), enabled, None)
-}
-
-/// [`sync`], with the rebuilt jar kept in (and taken from) `kept`: see [`JAR_CACHE`].
-pub fn sync_cached(mods_dir: &Path, game_version: &str, enabled: bool, kept: &Path) -> Result<()> {
-    sync_build(mods_dir, build_for(game_version), enabled, Some(kept))
-}
-
-/// The same for a Forge instance: the Forge build of the mod.
-pub fn sync_forge(mods_dir: &Path, game_version: &str, enabled: bool) -> Result<()> {
     sync_build(
         mods_dir,
-        forge_build_for(game_version).filter(|_| supports_forge(game_version)),
+        build_for(game_version),
+        ForgeStrip::Nothing,
         enabled,
         None,
     )
 }
 
+/// [`sync`], with the rebuilt jar kept in (and taken from) `kept`: see [`JAR_CACHE`].
+pub fn sync_cached(mods_dir: &Path, game_version: &str, enabled: bool, kept: &Path) -> Result<()> {
+    sync_build(
+        mods_dir,
+        build_for(game_version),
+        ForgeStrip::Nothing,
+        enabled,
+        Some(kept),
+    )
+}
+
+/// What [`sync_forge`] left in `mods/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForgeJar {
+    /// No jar: the client is off, or has no Forge build for this version.
+    Absent,
+    /// The whole jar. The launcher also puts it on the class path, so its Mixin loads before
+    /// older ones other mods bundle.
+    Whole,
+    /// The jar without its Mixin, because `provider` brings one (and starts it itself): it must
+    /// stay off the class path, so the provider's Mixin is the only one.
+    OnProviderMixin(mixin_provider::MixinProvider),
+}
+
+impl ForgeJar {
+    /// True if the launcher puts the jar on the class path ahead of the mods.
+    pub fn on_class_path(&self) -> bool {
+        matches!(self, ForgeJar::Whole)
+    }
+}
+
+/// The same for a Forge instance: the Forge build of the mod. Decided again on every start: with a
+/// Mixin provider in `mods/` (MixinBooter and the like: see [`mixin_provider`]) the jar goes in
+/// without its own Mixin, and once the provider is gone the whole jar comes back.
+pub fn sync_forge(mods_dir: &Path, game_version: &str, enabled: bool) -> Result<ForgeJar> {
+    let build = forge_build_for(game_version).filter(|_| enabled && supports_forge(game_version));
+    let provider = build
+        .filter(|build| pack().is_some_and(|pack| pack.bundles_mixin(build)))
+        .and_then(|_| mixin_provider::find(mods_dir, game_version));
+    let strip = match &provider {
+        None => ForgeStrip::Nothing,
+        Some(p) if p.mixin_extras => ForgeStrip::MixinAndExtras,
+        Some(_) => ForgeStrip::Mixin,
+    };
+    sync_build(mods_dir, build, strip, enabled, None)?;
+    Ok(match (build, provider) {
+        (None, _) => ForgeJar::Absent,
+        (Some(_), None) => ForgeJar::Whole,
+        (Some(_), Some(provider)) => {
+            log::info!(
+                "{} ({}) provides Mixin: the Arctic Client goes in without its own and runs on that one",
+                provider.file,
+                provider.name
+            );
+            ForgeJar::OnProviderMixin(provider)
+        }
+    })
+}
+
 fn sync_build(
     mods_dir: &Path,
     build: Option<&'static str>,
+    strip: ForgeStrip,
     enabled: bool,
     kept: Option<&Path>,
 ) -> Result<()> {
@@ -373,13 +444,14 @@ fn sync_build(
         };
     };
     let id = pack_id();
-    let stamp = |len: u64| format!("{id:016x} {build} {len}");
+    let variant = strip.suffix();
+    let stamp = |len: u64| format!("{id:016x} {build}{variant} {len}");
     if let Ok(meta) = fs::metadata(&path)
         && fs::read_to_string(&stamp_path).is_ok_and(|s| s == stamp(meta.len()))
     {
         return Ok(());
     }
-    let Some(jar) = jar_of(build, kept) else {
+    let Some(jar) = jar_of(build, strip, kept) else {
         return Ok(());
     };
     fs::create_dir_all(mods_dir).at(mods_dir)?;
@@ -415,7 +487,7 @@ pub fn jar_usable(path: &Path) -> bool {
 pub fn rewrite(mods_dir: &Path, game_version: &str, forge: bool) -> Result<()> {
     let _ = fs::remove_file(mods_dir.join(STAMP_NAME));
     if forge {
-        sync_forge(mods_dir, game_version, true)
+        sync_forge(mods_dir, game_version, true).map(|_| ())
     } else {
         sync(mods_dir, game_version, true)
     }
@@ -646,6 +718,225 @@ mod tests {
         let asm = &profile.libraries[0];
         assert_eq!(asm.name, "org.ow2.asm:asm-all:5.2");
         assert!(asm.downloads.is_none());
+    }
+
+    fn entries(path: &Path) -> Vec<String> {
+        let zip = zip::ZipArchive::new(fs::File::open(path).unwrap()).unwrap();
+        zip.file_names().map(str::to_owned).collect()
+    }
+
+    /// Crash #1209: MixinBooter in a Forge 1.8.9 instance. The jar goes in without Arctic's Mixin
+    /// (and off the class path) while a provider is there, and whole again once it is gone.
+    #[test]
+    fn forge_jar_leaves_its_mixin_out_while_a_provider_is_in_mods() {
+        if !supports_forge("1.8.9") {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        let path = mods.join(FILE_NAME);
+        let provider = mods.join("!mixinbooter-12.8.jar");
+
+        assert_eq!(sync_forge(&mods, "1.8.9", true).unwrap(), ForgeJar::Whole);
+        let whole = fs::read(&path).unwrap();
+        let whole_entries = entries(&path);
+        assert!(whole_entries.iter().any(|n| n == FORGE_MIXIN_ENTRY));
+        assert!(
+            whole_entries
+                .iter()
+                .any(|n| n.starts_with("com/llamalad7/"))
+        );
+        assert!(ForgeJar::Whole.on_class_path());
+
+        fs::write(&provider, mixin_provider::tests::mixinbooter()).unwrap();
+        let jar = sync_forge(&mods, "1.8.9", true).unwrap();
+        let ForgeJar::OnProviderMixin(found) = &jar else {
+            panic!("{jar:?}");
+        };
+        assert_eq!(found.file, "!mixinbooter-12.8.jar");
+        assert_eq!(found.name, "MixinBooter");
+        assert!(!jar.on_class_path());
+        let stripped = entries(&path);
+        for gone in [
+            "org/spongepowered/",
+            "gg/essential/",
+            "META-INF/services/org.spongepowered.",
+            "com/llamalad7/",
+        ] {
+            assert!(!stripped.iter().any(|n| n.starts_with(gone)), "{gone}");
+        }
+        // Everything else stays: the client, its mixin config and the manifest that names it.
+        let kept: Vec<_> = whole_entries
+            .iter()
+            .filter(|n| ForgeStrip::MixinAndExtras.keeps(n))
+            .cloned()
+            .collect();
+        assert_eq!(stripped, kept);
+        for name in [
+            "META-INF/MANIFEST.MF",
+            "mcmod.info",
+            "arctic-legacy.mixins.json",
+        ] {
+            assert!(stripped.iter().any(|n| n == name), "{name}");
+        }
+        assert!(
+            stripped
+                .iter()
+                .any(|n| n.starts_with("com/arcticlauncher/"))
+        );
+        let stamp = fs::read_to_string(mods.join(STAMP_NAME)).unwrap();
+        assert!(stamp.contains("forge-1.8.9+no-mixin-extras "), "{stamp}");
+        // An unchanged start leaves it alone.
+        let before = fs::metadata(&path).unwrap().modified().unwrap();
+        assert!(matches!(
+            sync_forge(&mods, "1.8.9", true).unwrap(),
+            ForgeJar::OnProviderMixin(_)
+        ));
+        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), before);
+
+        // A provider without MixinExtras: the client keeps its own.
+        fs::write(
+            &provider,
+            mixin_provider::tests::jar(
+                &[
+                    "zone/rong/mixinbooter/MixinBooterPlugin.class",
+                    "org/spongepowered/asm/mixin/transformer/IMixinTransformer.class",
+                    "org/spongepowered/asm/launch/MixinTweaker.class",
+                ],
+                None,
+            ),
+        )
+        .unwrap();
+        assert!(matches!(
+            sync_forge(&mods, "1.8.9", true).unwrap(),
+            ForgeJar::OnProviderMixin(_)
+        ));
+        let without_mixin = entries(&path);
+        assert!(
+            without_mixin
+                .iter()
+                .any(|n| n.starts_with("com/llamalad7/"))
+        );
+        assert!(
+            !without_mixin
+                .iter()
+                .any(|n| n.starts_with("org/spongepowered/"))
+        );
+
+        // Switched off on the Mods page, then removed: the whole jar is back, byte for byte.
+        let disabled = mods.join("!mixinbooter-12.8.jar.disabled");
+        fs::rename(&provider, &disabled).unwrap();
+        assert_eq!(sync_forge(&mods, "1.8.9", true).unwrap(), ForgeJar::Whole);
+        assert_eq!(fs::read(&path).unwrap(), whole);
+        fs::rename(&disabled, &provider).unwrap();
+        assert!(matches!(
+            sync_forge(&mods, "1.8.9", true).unwrap(),
+            ForgeJar::OnProviderMixin(_)
+        ));
+        fs::remove_file(&provider).unwrap();
+        assert_eq!(sync_forge(&mods, "1.8.9", true).unwrap(), ForgeJar::Whole);
+        assert_eq!(fs::read(&path).unwrap(), whole);
+
+        // A mod that only bundles Mixin (with the MixinTweaker) is not a provider: as before.
+        fs::write(
+            mods.join("examplemod.jar"),
+            mixin_provider::tests::jar(
+                &[
+                    "com/example/Mod.class",
+                    "org/spongepowered/asm/mixin/transformer/IMixinTransformer.class",
+                    "org/spongepowered/asm/launch/MixinTweaker.class",
+                ],
+                Some("Manifest-Version: 1.0\r\nTweakClass: org.spongepowered.asm.launch.MixinTweaker\r\n\r\n"),
+            ),
+        )
+        .unwrap();
+        assert_eq!(sync_forge(&mods, "1.8.9", true).unwrap(), ForgeJar::Whole);
+
+        // Switched off: no jar at all, provider or not.
+        fs::write(&provider, mixin_provider::tests::mixinbooter()).unwrap();
+        assert_eq!(sync_forge(&mods, "1.8.9", false).unwrap(), ForgeJar::Absent);
+        assert!(!path.exists());
+        assert!(!mods.join(STAMP_NAME).exists());
+        // Versions without a Forge build never look.
+        assert_eq!(sync_forge(&mods, "1.12.2", true).unwrap(), ForgeJar::Absent);
+    }
+
+    /// The mod scan trusts the exact bytes the launcher writes, in every variant.
+    #[test]
+    fn forge_jars_without_mixin_are_recognised_as_bundled() {
+        let Some(pack) = pack() else {
+            return;
+        };
+        for &(_, build) in FORGE_BUILDS {
+            if !pack.jars.contains_key(build) {
+                continue;
+            }
+            let variants: &[ForgeStrip] = if pack.bundles_mixin(build) {
+                &[
+                    ForgeStrip::Nothing,
+                    ForgeStrip::Mixin,
+                    ForgeStrip::MixinAndExtras,
+                ]
+            } else {
+                &[ForgeStrip::Nothing]
+            };
+            for &strip in variants {
+                let jar = pack.jar_without(build, strip).unwrap();
+                let count = zip::ZipArchive::new(Cursor::new(&jar)).unwrap().len();
+                let sha = hex::encode(Sha256::digest(&jar));
+                if option_env!("ARCTIC_DEV_PACK").is_none() {
+                    assert!(matches_bundled_sha256(count, &sha), "{build} {strip:?}");
+                }
+                let mut changed = jar.clone();
+                let last = changed.len() - 1;
+                changed[last] ^= 1;
+                assert!(!matches_bundled_sha256(
+                    count,
+                    &hex::encode(Sha256::digest(&changed))
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn strip_rules_keep_the_client_and_drop_mixin() {
+        for name in [
+            "com/arcticlauncher/client/A.class",
+            "mcmod.info",
+            "META-INF/MANIFEST.MF",
+            "arctic-legacy.mixins.json",
+            "LICENSE_MixinExtras",
+            "net/fabricmc/loader/api/FabricLoader.class",
+        ] {
+            for strip in [
+                ForgeStrip::Nothing,
+                ForgeStrip::Mixin,
+                ForgeStrip::MixinAndExtras,
+            ] {
+                assert!(strip.keeps(name), "{name} {strip:?}");
+            }
+        }
+        for name in [
+            "org/spongepowered/asm/launch/MixinTweaker.class",
+            "gg/essential/lib/guava21/X.class",
+            "gg/essential/CompatShadow.class",
+            "META-INF/services/org.spongepowered.asm.service.IMixinService",
+        ] {
+            assert!(ForgeStrip::Nothing.keeps(name));
+            assert!(!ForgeStrip::Mixin.keeps(name), "{name}");
+            assert!(!ForgeStrip::MixinAndExtras.keeps(name), "{name}");
+        }
+        let extras = "com/llamalad7/mixinextras/MixinExtrasBootstrap.class";
+        assert!(ForgeStrip::Mixin.keeps(extras));
+        assert!(!ForgeStrip::MixinAndExtras.keeps(extras));
+        let suffixes: std::collections::HashSet<_> = [
+            ForgeStrip::Nothing,
+            ForgeStrip::Mixin,
+            ForgeStrip::MixinAndExtras,
+        ]
+        .map(ForgeStrip::suffix)
+        .into();
+        assert_eq!(suffixes.len(), 3);
     }
 
     #[test]

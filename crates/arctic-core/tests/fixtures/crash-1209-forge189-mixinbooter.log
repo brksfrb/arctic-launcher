@@ -1,0 +1,245 @@
+Exit signals:
+  launch id=1a2a9a2d23c-18e8-1 pid=10472 heap=4096_MB; other game instance on this directory: none
+  game pid 10472, launch id 1a2a9a2d23c-18e8-1
+  shutdown hook: exit tracer was not running, so this is unknown
+  exit trace (System.exit/Runtime.halt caller): none recorded
+
+
+---- first error ----
+java.lang.NoSuchMethodError: org.spongepowered.asm.mixin.transformer.IMixinTransformer.couldTransformClass(Lorg/spongepowered/asm/mixin/MixinEnvironment;Ljava/lang/String;)Z
+
+---- Java runtime ----
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798142301; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798142301; lib/modules: missing
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+
+---- Windows ----
+Windows 11 Home Single Language (version 10.0, build 26300)
+
+---- child stdout/stderr ----
+[stdout]   <log4j:Event logger="LaunchWrapper" timestamp="1798142351205" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Loading tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="LaunchWrapper" timestamp="1798142351364" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Using primary tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="LaunchWrapper" timestamp="1798142351364" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Calling tweak class net.minecraftforge.fml.common.launcher.FMLTweaker]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798142351412" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Forge Mod Loader version 11.15.1.2318 for Minecraft 1.8.9 loading]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798142351412" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Java is Java HotSpot(TM) 64-Bit Server VM, version 1.8.0_51, running on Windows 8.1:amd64:6.3, installed at <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="FML" timestamp="1798142351515" level="WARN" thread="main">
+[stdout]     <log4j:Message><![CDATA[The coremod zone.rong.mixinbooter.MixinBooterPlugin does not have a MCVersion annotation, it may cause issues with this version of Minecraft]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="mixin" timestamp="1798142351752" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/<home>/AppData/Local/ArcticLauncher/profiles/default/instances/forge-1/minecraft/mods/arctic-mod.jar Service=LaunchWrapper Env=CLIENT]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="mixin" timestamp="1798142352450" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Compatibility level set to JAVA_8]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="mixin" timestamp="1798142352499" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[Initialised Mixin FML Remapper Adapter with net.minecraftforge.fml.common.asm.transformers.deobf.FMLDeobfuscatingRemapper@2a4fb17b]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352499" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[net.minecraftforge.fml.relauncher.FMLLaunchHandler:setupHome:99]: java.lang.NoSuchMethodError: org.spongepowered.asm.mixin.transformer.IMixinTransformer.couldTransformClass(Lorg/spongepowered/asm/mixin/MixinEnvironment;Ljava/lang/String;)Z]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352499" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[net.minecraftforge.fml.relauncher.FMLLaunchHandler:setupHome:99]: 	at zone.rong.mixinbooter.MixinBooterPlugin.initialize(MixinBooterPlugin.java:100)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352499" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[net.minecraftforge.fml.relauncher.FMLLaunchHandler:setupHome:99]: 	at zone.rong.mixinbooter.MixinBooterPlugin.<init>(MixinBooterPlugin.java:31)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352499" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[net.minecraftforge.fml.relauncher.FMLLaunchHandler:setupHome:99]: 	at sun.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352499" level="INFO" thread="main">
+[70 lines omitted]
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352521" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at sun.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:62)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352521" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at sun.reflect.DelegatingConstructorAccessorImpl.newInstance(DelegatingConstructorAccessorImpl.java:45)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352521" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at java.lang.reflect.Constructor.newInstance(Constructor.java:422)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352521" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at java.lang.Class.newInstance(Class.java:442)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352521" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.CoreModManager.loadCoreMod(CoreModManager.java:577)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352521" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.CoreModManager.discoverCoreMods(CoreModManager.java:416)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352523" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.CoreModManager.handleLaunch(CoreModManager.java:246)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352525" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.setupHome(FMLLaunchHandler.java:95)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352525" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.setupClient(FMLLaunchHandler.java:72)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352525" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.configureForClientLaunch(FMLLaunchHandler.java:34)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352528" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.common.launcher.FMLTweaker.injectIntoClassLoader(FMLTweaker.java:119)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352530" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraft.launchwrapper.Launch.launch(Launch.java:115)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stdout]   <log4j:Event logger="STDERR" timestamp="1798142352531" level="INFO" thread="main">
+[stdout]     <log4j:Message><![CDATA[[java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraft.launchwrapper.Launch.main(Launch.java:28)]]></log4j:Message>
+[stdout]   </log4j:Event>
+[stderr] Exception in thread "main" 
+---- instance mods (file name | mod version, when known) ----
+!mixinbooter-12.8.jar | 12.8
+arctic-mod.jar | 1.0.0
+basichud-3.7.0.jar | 3.7.0
+entityculling-forge-mc1.8.9-1.5.0.jar | 1.5.0
+frostclient-1.5.0.jar | 1.5.0
+microoptimizations-1.0.0.jar | 1.0.0
+nohurtcam-1.0.0.jar | 1.0.0
+
+---- first exceptions ----
+[16:59:12] [main/ERROR] An error occurred trying to configure the minecraft home at <home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft for Forge Mod Loader
+    java.lang.NoSuchMethodError: org.spongepowered.asm.mixin.transformer.IMixinTransformer.couldTransformClass(Lorg/spongepowered/asm/mixin/MixinEnvironment;Ljava/lang/String;)Z
+    	at zone.rong.mixinbooter.MixinBooterPlugin.initialize(MixinBooterPlugin.java:100)
+    	at zone.rong.mixinbooter.MixinBooterPlugin.<init>(MixinBooterPlugin.java:31)
+    	at sun.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method)
+    	at sun.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:62)
+    	at sun.reflect.DelegatingConstructorAccessorImpl.newInstance(DelegatingConstructorAccessorImpl.java:45)
+    	at java.lang.reflect.Constructor.newInstance(Constructor.java:422)
+    	at java.lang.Class.newInstance(Class.java:442)
+    	at net.minecraftforge.fml.relauncher.CoreModManager.loadCoreMod(CoreModManager.java:577)
+    	at net.minecraftforge.fml.relauncher.CoreModManager.discoverCoreMods(CoreModManager.java:416)
+    	at net.minecraftforge.fml.relauncher.CoreModManager.handleLaunch(CoreModManager.java:246)
+    	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.setupHome(FMLLaunchHandler.java:95)
+    	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.setupClient(FMLLaunchHandler.java:72)
+    	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.configureForClientLaunch(FMLLaunchHandler.java:34)
+    	at net.minecraftforge.fml.common.launcher.FMLTweaker.injectIntoClassLoader(FMLTweaker.java:119)
+    	at net.minecraft.launchwrapper.Launch.launch(Launch.java:115)
+    	at net.minecraft.launchwrapper.Launch.main(Launch.java:28)
+[16:59:12] [main/ERROR]: An error occurred trying to configure the minecraft home at <home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft for Forge Mod Loader
+java.lang.NoSuchMethodError: org.spongepowered.asm.mixin.transformer.IMixinTransformer.couldTransformClass(Lorg/spongepowered/asm/mixin/MixinEnvironment;Ljava/lang/String;)Z
+	at zone.rong.mixinbooter.MixinBooterPlugin.initialize(MixinBooterPlugin.java:100) ~[!mixinbooter-12.8.jar:?]
+	at zone.rong.mixinbooter.MixinBooterPlugin.<init>(MixinBooterPlugin.java:31) ~[!mixinbooter-12.8.jar:?]
+	at sun.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method) ~[?:1.8.0_51]
+	at sun.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:62) ~[?:1.8.0_51]
+	at sun.reflect.DelegatingConstructorAccessorImpl.newInstance(DelegatingConstructorAccessorImpl.java:45) ~[?:1.8.0_51]
+	at java.lang.reflect.Constructor.newInstance(Constructor.java:422) ~[?:1.8.0_51]
+	at java.lang.Class.newInstance(Class.java:442) ~[?:1.8.0_51]
+	at net.minecraftforge.fml.relauncher.CoreModManager.loadCoreMod(CoreModManager.java:577) ~[forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.relauncher.CoreModManager.discoverCoreMods(CoreModManager.java:416) ~[forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.relauncher.CoreModManager.handleLaunch(CoreModManager.java:246) ~[forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.setupHome(FMLLaunchHandler.java:95) [forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.setupClient(FMLLaunchHandler.java:72) [forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.configureForClientLaunch(FMLLaunchHandler.java:34) [forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.common.launcher.FMLTweaker.injectIntoClassLoader(FMLTweaker.java:119) [forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraft.launchwrapper.Launch.launch(Launch.java:115) [launchwrapper-1.12.jar:?]
+	at net.minecraft.launchwrapper.Launch.main(Launch.java:28) [launchwrapper-1.12.jar:?]
+
+---- memory ----
+7455 MB total, 1260 MB free
+
+	at sun.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:62) ~[?:1.8.0_51]
+	at sun.reflect.DelegatingConstructorAccessorImpl.newInstance(DelegatingConstructorAccessorImpl.java:45) ~[?:1.8.0_51]
+	at java.lang.reflect.Constructor.newInstance(Constructor.java:422) ~[?:1.8.0_51]
+	at java.lang.Class.newInstance(Class.java:442) ~[?:1.8.0_51]
+	at net.minecraftforge.fml.relauncher.CoreModManager.loadCoreMod(CoreModManager.java:577) ~[forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.relauncher.CoreModManager.discoverCoreMods(CoreModManager.java:416) ~[forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.relauncher.CoreModManager.handleLaunch(CoreModManager.java:246) ~[forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.setupHome(FMLLaunchHandler.java:95) [forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.setupClient(FMLLaunchHandler.java:72) [forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.configureForClientLaunch(FMLLaunchHandler.java:34) [forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraftforge.fml.common.launcher.FMLTweaker.injectIntoClassLoader(FMLTweaker.java:119) [forge-1.8.9-11.15.1.2318-1.8.9.jar:?]
+	at net.minecraft.launchwrapper.Launch.launch(Launch.java:115) [launchwrapper-1.12.jar:?]
+	at net.minecraft.launchwrapper.Launch.main(Launch.java:28) [launchwrapper-1.12.jar:?]
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: java.lang.NoSuchMethodError: org.spongepowered.asm.mixin.transformer.IMixinTransformer.couldTransformClass(Lorg/spongepowered/asm/mixin/MixinEnvironment;Ljava/lang/String;)Z
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at zone.rong.mixinbooter.MixinBooterPlugin.initialize(MixinBooterPlugin.java:100)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at zone.rong.mixinbooter.MixinBooterPlugin.<init>(MixinBooterPlugin.java:31)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at sun.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at sun.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:62)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at sun.reflect.DelegatingConstructorAccessorImpl.newInstance(DelegatingConstructorAccessorImpl.java:45)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at java.lang.reflect.Constructor.newInstance(Constructor.java:422)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at java.lang.Class.newInstance(Class.java:442)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.CoreModManager.loadCoreMod(CoreModManager.java:577)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.CoreModManager.discoverCoreMods(CoreModManager.java:416)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.CoreModManager.handleLaunch(CoreModManager.java:246)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.setupHome(FMLLaunchHandler.java:95)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.setupClient(FMLLaunchHandler.java:72)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.FMLLaunchHandler.configureForClientLaunch(FMLLaunchHandler.java:34)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.common.launcher.FMLTweaker.injectIntoClassLoader(FMLTweaker.java:119)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraft.launchwrapper.Launch.launch(Launch.java:115)
+[16:59:12] [main/INFO]: [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraft.launchwrapper.Launch.main(Launch.java:28)
+
+---- initial output ----
+──── Launching test-instance (1.8.9) as brksfrb ────
+[Arctic diagnostics] launch id=1a2a9a2d23c-18e8-1 pid=10472 heap=4096_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=3 [AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026), AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026), AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026)] (display devices, not a physical GPU inventory)
+[16:59:11] [main/INFO] Loading tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker
+[16:59:11] [main/INFO] Using primary tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker
+[16:59:11] [main/INFO] Calling tweak class net.minecraftforge.fml.common.launcher.FMLTweaker
+[16:59:11] [main/INFO] Forge Mod Loader version 11.15.1.2318 for Minecraft 1.8.9 loading
+[16:59:11] [main/INFO] Java is Java HotSpot(TM) 64-Bit Server VM, version 1.8.0_51, running on Windows 8.1:amd64:6.3, installed at <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client
+[16:59:11] [main/WARN] The coremod zone.rong.mixinbooter.MixinBooterPlugin does not have a MCVersion annotation, it may cause issues with this version of Minecraft
+[16:59:11] [main/INFO] SpongePowered MIXIN Subsystem Version=0.8.7 Source=file:/<home>/AppData/Local/ArcticLauncher/profiles/default/instances/forge-1/minecraft/mods/arctic-mod.jar Service=LaunchWrapper Env=CLIENT
+[16:59:12] [main/INFO] Compatibility level set to JAVA_8
+
+
+---- diagnostics ----
+[Arctic diagnostics] launch id=1a2a9a2d23c-18e8-1 pid=10472 heap=4096_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=3 [AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026), AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026), AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] process ended after 2773 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=10472 launch=1a2a9a2d23c-18e8-1; shutdown hook: exit tracer was not running, so this is unknown; window not opened
+[Arctic diagnostics] same-runtime java -version: Java 8; status=exit code: 0; java version "1.8.0_51" | Java(TM) SE Runtime Environment (build 1.8.0_51-b16) | Java HotSpot(TM) 64-Bit Server VM (build 25.51-b03, mixed mode) | 
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798142301; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798142301; lib/modules: missing
+[Arctic diagnostics] launch id=1a2a9a2d23c-18e8-1 pid=10472 heap=4096_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=3 [AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026), AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026), AMD Radeon(TM) Graphics (driver 32.0.21044.1004, 9-9-2026)] (display devices, not a physical GPU inventory)
+[Arctic diagnostics] same-runtime java -version: Java 8; status=exit code: 0; java version "1.8.0_51" | Java(TM) SE Runtime Environment (build 1.8.0_51-b16) | Java HotSpot(TM) 64-Bit Server VM (build 25.51-b03, mixed mode) | 
+
+
+---- launcher log ----
+[  217.01s] [INFO] [startup] named Java runtime rebuilt in 197 ms
+[  217.01s] [INFO] GPU preference for <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe: before=None; requested high performance=true
+[  217.01s] [INFO] GPU preference for <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe: write GpuPreference=2 result=Ok(())
+[  217.01s] [INFO] [Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=true; rebuild reason=different Java build: release file differs (JAVA_RUNTIME_VERSION unknown vs unknown): <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798142301; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798142301; lib/modules: missing
+[  217.24s] [INFO] [startup] Java process started in 432 ms (pid 24960)
+[  217.24s] [INFO] [startup] Play to Java process: 38036 ms
+[  220.53s] [INFO] [Arctic diagnostics] process ended after 3487 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=24960 launch=1a2a9a2922b-18e8-0; shutdown hook: exit tracer was not running, so this is unknown; window not opened (game folder <home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft)
+[  224.17s] [INFO] [startup] Music and languages: 29 of 183 files, 90392210 bytes received
+[  227.72s] [INFO] Music and languages: 183 of 183 files, 100.7 MB in 13.6 s (7.4 MB/s)
+[  233.03s] [INFO] [startup] Asset index: checked 1 files in 0 ms, 0 downloads needed
+[  233.04s] [INFO] install: runtime and asset plan done at 6 ms
+[  233.05s] [INFO] [startup] Downloading game files: checked 37 files in 10 ms, 0 downloads needed
+[  233.05s] [INFO] install: files checked at 17 ms
+[  233.06s] [INFO] install: done at 25 ms
+[  233.06s] [INFO] EntityCulling: the instance already has it; not added
+[  233.29s] [INFO] [startup] Asset index: checked 1 files in 0 ms, 0 downloads needed
+[  233.29s] [INFO] install: runtime and asset plan done at 4 ms
+[  233.30s] [INFO] library check: 1 checksummed (0 unchanged since an earlier check), 0 fetched again
+[  233.31s] [INFO] [startup] Downloading game files: checked 53 files in 10 ms, 0 downloads needed
+[  233.31s] [INFO] install: files checked at 21 ms
+[  233.32s] [INFO] install: done at 26 ms
+[  233.32s] [INFO] ready to start in 333ms: default settings 0ms, shared files sync 43ms, read version 2ms, pick loader 0ms, vanilla files 26ms, loader profile 3ms, arctic client 0ms, performance mods 0ms, game files + arctic session 254ms, JVM arguments + startup cache 1ms
+[  233.39s] [INFO] launching: <home>\AppData\Local\ArcticLauncher\runtimes\jre-legacy\bin\javaw.exe -Xms512M -Xmx4096M -Darctic.launcher=0.7.6 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=-10800 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -Xloggc:<home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft\logs\jvm-gc.log -XX:+PrintGCDetails -XX:+PrintGCDateStamps -XX:+PrintGCApplicationStoppedTime -XX:+UseGCLogFileRotation -XX:NumberOfGCLogFiles=3 -XX:GCLogFileSize=5M -Djavax.net.ssl.trustStore=<home>\AppData\Local\ArcticLauncher\cache\java8-truststore.jks -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=JKS -Djava.library.path=<home>\AppData\Local\ArcticLauncher\shared\versions\1.8.9-forge1.8.9-11.15.1.2318-1.8.9\natives -cp <classpath> -Dlog4j.configurationFile=<home>\AppData\Local\ArcticLauncher\shared\assets\log_configs\client-1.7.xml net.minecraft.launchwrapper.Launch --username <hidden> --version 1.8.9-forge1.8.9-11.15.1.2318-1.8.9 --gameDir <home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft --assetsDir <home>\AppData\Local\ArcticLauncher\shared\assets --assetIndex 1.8 --uuid <hidden> --accessToken <hidden> --userProperties {} --userType legacy --tweakClass net.minecraftforge.fml.common.launcher.FMLTweaker --width 854 --height 480
+[  233.41s] [INFO] [startup] named Java runtime checked in 18 ms
+[  233.41s] [INFO] GPU preference for <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe: before=Some("GpuPreference=2;"); requested high performance=true
+[  233.41s] [INFO] [Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798142301; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798142301; lib/modules: missing
+[  233.43s] [INFO] [startup] Java process started in 40 ms (pid 10472)
+[  233.43s] [INFO] [startup] Play to Java process: 467 ms
+[  236.20s] [INFO] [Arctic diagnostics] process ended after 2773 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=10472 launch=1a2a9a2d23c-18e8-1; shutdown hook: exit tracer was not running, so this is unknown; window not opened (game folder <home>\AppData\Local\ArcticLauncher\profiles\default\instances\forge-1\minecraft)
+
+---- java ----
+Java jre-legacy, flags: -Xms512M -Xmx4096M -Darctic.launcher=0.7.6 -Darctic.iris=0 -Darctic.localUtcOffsetSeconds=-10800 -XX:+UnlockExperimentalVMOptions -XX:+UseG1GC -XX:G1NewSizePercent=20 -XX:G1ReservePercent=20 -XX:MaxGCPauseMillis=50 -XX:G1HeapRegionSize=32M -Dorg.lwjgl.system.stackSize=1024 -Xloggc:jvm-gc.log -XX:+PrintGCDetails -XX:+PrintGCDateStamps -XX:+PrintGCApplicationStoppedTime -XX:+UseGCLogFileRotation -XX:NumberOfGCLogFiles=3 -XX:GCLogFileSize=5M -Djavax.net.ssl.trustStore=java8-truststore.jks -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=JKS -Djava.library.path=natives -Dlog4j.configurationFile=client-1.7.xml | classpath: forge-1.8.9-11.15.1.2318-1.8.9.jar, launchwrapper-1.12.jar, asm-all-5.2.jar, akka-actor_2.11-2.3.3.jar, config-1.2.1.jar, scala-actors-migration_2.11-1.1.0.jar, scala-compiler-2.11.1.jar, scala-continuations-library_2.11-1.0.2.jar, scala-continuations-plugin_2.11.1-1.0.2.jar, scala-library-2.11.1.jar, scala-parser-combinators_2.11-1.0.1.jar, scala-reflect-2.11.1.jar, scala-swing_2.11-1.0.1.jar, scala-xml_2.11-1.0.2.jar, lzma-0.0.1.jar, jopt-simple-4.6.jar, vecmath-1.5.2.jar, trove4j-3.0.3.jar, netty-1.8.8.jar, oshi-core-1.1.jar, jna-3.4.0.jar, platform-3.4.0.jar, icu4j-core-mojang-51.2.jar, codecjorbis-20101023.jar, codecwav-20101023.jar, libraryjavasound-20101123.jar, librarylwjglopenal-20100824.jar, soundsystem-20120107.jar, netty-all-4.0.23.Final.jar, guava-17.0.jar, commons-lang3-3.3.2.jar, commons-io-2.4.jar, commons-codec-1.9.jar, jinput-2.0.5.jar, jutils-1.0.0.jar, gson-2.2.4.jar, authlib-1.5.21.jar, realms-1.7.59.jar, commons-compress-1.8.1.jar, httpclient-4.3.3.jar, commons-logging-1.1.3.jar, httpcore-4.3.2.jar, log4j-api-2.0-beta9.jar, log4j-core-2.0-beta9.jar, lwjgl-2.9.4-nightly-20150209.jar, lwjgl_util-2.9.4-nightly-20150209.jar, lwjgl-platform-2.9.4-nightly-20150209.jar, twitch-6.5.jar, 1.8.9-forge1.8.9-11.15.1.2318-1.8.9.jar, arctic-mod.jar
+(exit code 1 (0x00000001; no known NTSTATUS name))
+run: ended after 3 s; 151 lines printed; logs/latest.log: 9209 bytes; crash report or hs_err: none

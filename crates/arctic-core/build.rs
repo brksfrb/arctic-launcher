@@ -5,6 +5,8 @@
 use std::fmt::Write as _;
 use std::path::Path;
 
+include!("src/arctic_mod/forge_strip.rs");
+
 fn main() {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mod_dir = manifest.join("../../mod");
@@ -26,7 +28,7 @@ fn main() {
     );
     for target in targets.as_array().expect("a list of targets") {
         let build = target["build"].as_str().expect("build version");
-        if !packed.iter().any(|(b, _, _)| b == build) {
+        if !packed.iter().any(|(b, _, _, _)| b == build) {
             assert!(
                 !release,
                 "Arctic Client {build} isn't in {} (run python mod/build.py)",
@@ -46,15 +48,23 @@ fn main() {
         "/// (build target, oldest Fabric Loader its fabric.mod.json accepts).\n\
          const MIN_LOADER: &[(&str, &str)] = &[\n",
     );
-    for (build, loader, _) in &packed {
+    for (build, loader, _, _) in &packed {
         if let Some(loader) = loader {
             writeln!(code, "    ({build:?}, {loader:?}),").unwrap();
         }
     }
     code.push_str("];\n");
-    code.push_str("const BUNDLED_ENTRY_COUNTS: &[(&str, usize)] = &[\n");
-    for (build, _, count) in &packed {
-        writeln!(code, "    ({build:?}, {count}),").unwrap();
+    // (build target, what is left out, ZIP entry count): Forge builds that bundle Mixin are also
+    // installed without it (src/arctic_mod/forge_strip.rs), and the mod scan knows those jars too.
+    code.push_str("const BUNDLED_ENTRY_COUNTS: &[(&str, ForgeStrip, usize)] = &[\n");
+    for (build, _, count, names) in &packed {
+        writeln!(code, "    ({build:?}, ForgeStrip::Nothing, {count}),").unwrap();
+        if names.iter().any(|name| name == FORGE_MIXIN_ENTRY) {
+            for strip in ForgeStrip::STRIPPED {
+                let count = names.iter().filter(|name| strip.keeps(name)).count();
+                writeln!(code, "    ({build:?}, ForgeStrip::{strip:?}, {count}),").unwrap();
+            }
+        }
     }
     code.push_str("];\n");
     // Names this pack: an instance's jar stamped with it is already current.
@@ -79,8 +89,8 @@ fn fnv1a(bytes: &[u8]) -> u64 {
     })
 }
 
-/// The builds in the pack, with their minimum Fabric Loader and ZIP entry count.
-fn packed_builds(path: &Path) -> Vec<(String, Option<String>, usize)> {
+/// The builds in the pack, with their minimum Fabric Loader, ZIP entry count and entry names.
+fn packed_builds(path: &Path) -> Vec<(String, Option<String>, usize, Vec<String>)> {
     let Ok(bytes) = std::fs::read(path) else {
         return Vec::new();
     };
@@ -118,7 +128,11 @@ fn packed_builds(path: &Path) -> Vec<(String, Option<String>, usize)> {
                         .and_then(|v| v.as_str())
                         .map(|r| r.trim_start_matches(">=").trim().to_owned())
                 });
-            (build.clone(), loader, entries.len())
+            let names = entries
+                .iter()
+                .filter_map(|e| e[0].as_str().map(str::to_owned))
+                .collect();
+            (build.clone(), loader, entries.len(), names)
         })
         .collect()
 }
