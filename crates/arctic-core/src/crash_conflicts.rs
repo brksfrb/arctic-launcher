@@ -1672,6 +1672,208 @@ pub fn diagnose_exit_in_with_java(
     Some(diagnosis)
 }
 
+/// Percent-decodes a path piece (`%20` and friends); malformed escapes stay as written.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%'
+            && i + 2 < b.len()
+            && let Some(v) = std::str::from_utf8(&b[i + 1..i + 3])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok())
+        {
+            out.push(v);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The jar file name inside a `Source=` value (`file:/C:/x/y.jar`, `jar:file:/x/y.jar!/z`).
+fn mixin_source_jar(source: &str) -> Option<String> {
+    let source = source.trim();
+    let source = source.strip_prefix("jar:").unwrap_or(source);
+    let source = source.split("!/").next().unwrap_or(source);
+    let decoded = percent_decode(source);
+    let name = decoded.rsplit(['/', '\\']).next()?.trim();
+    (name.len() > ".jar".len() && name.to_ascii_lowercase().ends_with(".jar"))
+        .then(|| name.to_owned())
+}
+
+/// A friendly name for jars known to bundle an old Mixin; otherwise the file name.
+fn mixin_jar_display(jar: &str) -> String {
+    if jar.to_ascii_lowercase().starts_with("malisiscore") {
+        "MalisisCore".to_owned()
+    } else {
+        jar.to_owned()
+    }
+}
+
+/// A class that belongs to Mixin, the loader or the JDK rather than to a mod.
+fn is_infrastructure_class(class: &str) -> bool {
+    [
+        "org.spongepowered.",
+        "net.minecraft.",
+        "net.minecraftforge.",
+        "cpw.mods.",
+        "java.",
+        "javax.",
+        "sun.",
+        "jdk.",
+        "org.objectweb.asm.",
+        "com.google.",
+        "org.apache.",
+    ]
+    .iter()
+    .any(|p| class.starts_with(p))
+}
+
+/// A mod needs a newer Mixin than the one another mod loaded first, and the launch stopped on it.
+/// A warning alone (the game survived) is not diagnosed.
+pub(crate) fn diagnose_mixin_subsystem_version(
+    text: &str,
+    mods: &[InstalledMod],
+) -> Option<(Diagnosis, String)> {
+    static FATAL: OnceLock<Regex> = OnceLock::new();
+    static WARN: OnceLock<Regex> = OnceLock::new();
+    static SOURCE: OnceLock<Regex> = OnceLock::new();
+    static TWEAKER: OnceLock<Regex> = OnceLock::new();
+    static COREMOD: OnceLock<Regex> = OnceLock::new();
+    static FRAME: OnceLock<Regex> = OnceLock::new();
+    let fatal = FATAL.get_or_init(|| {
+        Regex::new(r"MixinInitialisationError: Required mixin config (\S+) requires mixin subsystem version ([0-9][\w.\-]*)").unwrap()
+    });
+    let warn = WARN.get_or_init(|| {
+        Regex::new(r"Mixin config (\S+) requires mixin subsystem version ([0-9][\w.\-]*) but ([0-9][\w.\-]*) was found").unwrap()
+    });
+    let source = SOURCE.get_or_init(|| {
+        Regex::new(
+            r"SpongePowered MIXIN Subsystem Version=([0-9][\w.\-]*) Source=(.+?)(?: Service=|\s*$)",
+        )
+        .unwrap()
+    });
+    let tweaker = TWEAKER.get_or_init(|| {
+        Regex::new(r"Loading tweaker org\.spongepowered\.asm\.launch\.MixinTweaker from (\S[^\r\n]*?\.jar)\s*$").unwrap()
+    });
+    let coremod = COREMOD
+        .get_or_init(|| Regex::new(r"The coremod (.+?) \(([\w.$]+)\) is not signed").unwrap());
+    let frame = FRAME.get_or_init(|| Regex::new(r"\bat ([\w.$]+)\.[\w$<>]+\(").unwrap());
+
+    let c = fatal.captures(text)?;
+    let config = c.get(1)?.as_str().trim_end_matches('.');
+    let need = c.get(2)?.as_str().trim_end_matches('.');
+    let error_at = c.get(0)?.start();
+    let error_line_end = text[error_at..]
+        .find('\n')
+        .map_or(text.len(), |n| error_at + n);
+    let evidence = {
+        let start = text[..error_at].rfind('\n').map_or(0, |n| n + 1);
+        text[start..error_line_end].trim_end().to_owned()
+    };
+
+    // The version of the Mixin that was actually loaded.
+    let have = warn
+        .captures_iter(text)
+        .find(|w| &w[1] == config)
+        .map(|w| w[3].to_owned())
+        .or_else(|| source.captures(text).map(|s| s[1].to_owned()));
+    let have_ref = have.as_deref();
+
+    // The jar that supplied the older Mixin.
+    let jar = source
+        .captures_iter(text)
+        .filter(|s| have_ref.is_none_or(|h| &s[1] == h))
+        .find_map(|s| mixin_source_jar(&s[2]))
+        .or_else(|| {
+            text.lines()
+                .find_map(|l| tweaker.captures(l))
+                .and_then(|t| mixin_source_jar(&t[1]))
+        })
+        .map(|j| mixin_jar_display(&j));
+
+    // The mod that owns the config: its stack frames, named by the log's coremod lines.
+    let coremods: Vec<(String, String)> = coremod
+        .captures_iter(text)
+        .map(|m| (m[1].to_owned(), m[2].to_owned()))
+        .collect();
+    let owner_frame = text[error_line_end..]
+        .lines()
+        .take(60)
+        .filter_map(|l| frame.captures(l).map(|f| f[1].to_owned()))
+        .find(|class| !is_infrastructure_class(class));
+    let shared_segments = |a: &str, b: &str| {
+        a.split('.')
+            .zip(b.split('.'))
+            .take_while(|(x, y)| x == y)
+            .count()
+    };
+    let from_frames = owner_frame.as_deref().and_then(|class| {
+        coremods
+            .iter()
+            .filter(|(_, plugin)| {
+                let package = plugin.rsplit_once('.').map_or(plugin.as_str(), |p| p.0);
+                package.split('.').count() >= 3 && shared_segments(package, class) >= 3
+            })
+            .max_by_key(|(_, plugin)| shared_segments(plugin, class))
+            .map(|(name, _)| name.clone())
+    });
+    let owner = from_frames
+        .or_else(|| owner_of(Some(config), None, mods).map(|m| m.name.clone()))
+        .unwrap_or_else(|| {
+            let stem = mixin_config_stem(config);
+            if stem.is_empty() { config } else { stem }.to_owned()
+        });
+
+    let title = match (&jar, have_ref) {
+        (Some(jar), Some(have)) => {
+            format!("{owner} needs Mixin {need}, but {jar} loaded older Mixin {have} first")
+        }
+        (Some(jar), None) => {
+            format!("{owner} needs Mixin {need}, but {jar} loaded an older Mixin first")
+        }
+        (None, Some(have)) => {
+            format!("{owner} needs Mixin {need}, but an older Mixin {have} was loaded first")
+        }
+        (None, None) => format!("{owner} needs Mixin {need}, but an older Mixin was loaded first"),
+    };
+    let older = match (&jar, have_ref) {
+        (Some(jar), Some(have)) => format!("{jar} brought Mixin {have}"),
+        (Some(jar), None) => format!("{jar} brought an older Mixin"),
+        (None, Some(have)) => format!("An older Mixin {have} was loaded"),
+        (None, None) => "An older Mixin was loaded".to_owned(),
+    };
+    let bundler = jar
+        .clone()
+        .unwrap_or_else(|| "the mod that bundles the older Mixin".to_owned());
+    let legacy = (text.contains("Service=LaunchWrapper")
+        || text.contains("net.minecraft.launchwrapper.Launch"))
+        && !text.contains("for Minecraft 1.7.");
+    let advice = if legacy {
+        format!(
+            "Install MixinBooter, which gives every mod a newer Mixin. If that does not help, update or remove {bundler}, or update {owner}."
+        )
+    } else {
+        format!(
+            "Update {bundler}, or update {owner} to a version that works with the Mixin already in the game. Removing one of them also fixes it."
+        )
+    };
+    let detail = format!(
+        "{owner} needs Mixin version {need} or newer, but only one Mixin can run in the game and another mod loaded its own first. {older}, so {owner}'s mixin config {config} was refused and the game stopped at startup. {advice}"
+    );
+    let mut involved = vec![owner];
+    if let Some(jar) = jar
+        && !involved.contains(&jar)
+    {
+        involved.push(jar);
+    }
+    Some((Diagnosis::new(title, detail, involved), evidence))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2612,5 +2814,116 @@ mod tests {
                 .id,
             "render"
         );
+    }
+
+    const MIXIN_VERSION_FIXTURE: &str =
+        include_str!("../tests/fixtures/crash-arc-r4dnct-mixin-subsystem-version.log");
+
+    fn version_log(source: &str, frame: &str, coremod: &str) -> String {
+        format!(
+            "[07:03:01] [main/WARN]: {coremod}\n[07:03:01] [main/INFO]: Loading tweaker org.spongepowered.asm.launch.MixinTweaker from oldmixin-1.0.jar\n{source}\n[07:03:04] [main/WARN]: Mixin config mixins.foo.json requires mixin subsystem version 0.8.5 but 0.7.11 was found. The mixin config will not be applied.\n[07:03:04] [main/INFO]: org.spongepowered.asm.launch.MixinInitialisationError: Required mixin config mixins.foo.json requires mixin subsystem version 0.8.5\n\tat org.spongepowered.asm.mixin.transformer.MixinConfig.checkVersion(MixinConfig.java:417)\n\tat {frame}\n\tat net.minecraft.launchwrapper.Launch.launch(Launch.java:115)\n"
+        )
+    }
+
+    #[test]
+    fn mixin_subsystem_version_fixture_is_diagnosed() {
+        let d = crate::crash::diagnose(MIXIN_VERSION_FIXTURE).unwrap();
+        assert_eq!(
+            d.title,
+            "Dynamic Surroundings needs Mixin 0.8, but MalisisCore loaded older Mixin 0.7.11 first"
+        );
+        assert!(d.detail.contains("MixinBooter"), "{}", d.detail);
+        assert!(!d.detail.contains(['\u{2014}', '\u{2013}']));
+        assert!(!d.title.contains(['\u{2014}', '\u{2013}']));
+        assert_eq!(d.mods, ["Dynamic Surroundings", "MalisisCore"]);
+    }
+
+    #[test]
+    fn mixin_subsystem_version_unix_source_and_other_mod() {
+        let text = version_log(
+            "[main/INFO]: SpongePowered MIXIN Subsystem Version=0.7.11 Source=file:/home/u/My%20Games/mods/oldmixin-1.0.jar Service=LaunchWrapper Env=CLIENT",
+            "com.example.cool.launch.Setup.add(Setup.java:1)",
+            "The coremod Cool Mod (com.example.cool.launch.CoolPlugin) is not signed!",
+        );
+        let (d, _) = diagnose_mixin_subsystem_version(&text, &[]).unwrap();
+        assert_eq!(
+            d.title,
+            "Cool Mod needs Mixin 0.8.5, but oldmixin-1.0.jar loaded older Mixin 0.7.11 first"
+        );
+        assert!(d.detail.contains("MixinBooter"));
+    }
+
+    #[test]
+    fn mixin_subsystem_version_nested_jar_source() {
+        let text = version_log(
+            "[main/INFO]: SpongePowered MIXIN Subsystem Version=0.7.11 Source=jar:file:/C:/a%20b/mods/outer-2.jar!/META-INF/jars/inner.jar Service=LaunchWrapper",
+            "com.example.cool.launch.Setup.add(Setup.java:1)",
+            "x",
+        );
+        let (d, _) = diagnose_mixin_subsystem_version(&text, &[]).unwrap();
+        assert!(
+            d.title.contains("outer-2.jar loaded older Mixin 0.7.11"),
+            "{}",
+            d.title
+        );
+    }
+
+    #[test]
+    fn mixin_subsystem_version_falls_back_without_source_line() {
+        let text = version_log(
+            "",
+            "com.example.cool.launch.Setup.add(Setup.java:1)",
+            "The coremod Cool Mod (com.example.cool.launch.CoolPlugin) is not signed!",
+        );
+        let (d, _) = diagnose_mixin_subsystem_version(&text, &[]).unwrap();
+        assert_eq!(
+            d.title,
+            "Cool Mod needs Mixin 0.8.5, but oldmixin-1.0.jar loaded older Mixin 0.7.11 first"
+        );
+    }
+
+    #[test]
+    fn mixin_subsystem_version_names_nothing_it_cannot_identify() {
+        let text = "[main/INFO]: org.spongepowered.asm.launch.MixinInitialisationError: Required mixin config mixins.foo.json requires mixin subsystem version 0.8\n\tat org.spongepowered.asm.mixin.transformer.MixinConfig.checkVersion(MixinConfig.java:417)\n\tat net.minecraft.launchwrapper.Launch.launch(Launch.java:115)\n";
+        let (d, _) = diagnose_mixin_subsystem_version(text, &[]).unwrap();
+        assert_eq!(
+            d.title,
+            "foo needs Mixin 0.8, but an older Mixin was loaded first"
+        );
+        assert_eq!(d.mods, ["foo"]);
+        let warned = "[main/INFO]: SpongePowered MIXIN Subsystem Version=0.7.11 Source=file:/x/y.dat Service=LaunchWrapper\n".to_owned() + text;
+        let (d, _) = diagnose_mixin_subsystem_version(&warned, &[]).unwrap();
+        assert_eq!(
+            d.title,
+            "foo needs Mixin 0.8, but an older Mixin 0.7.11 was loaded first"
+        );
+    }
+
+    #[test]
+    fn mixin_subsystem_version_unknown_coremod_uses_config_name() {
+        let text = version_log(
+            "[main/INFO]: SpongePowered MIXIN Subsystem Version=0.7.11 Source=file:/m/oldmixin-1.0.jar Service=LaunchWrapper",
+            "com.example.cool.launch.Setup.add(Setup.java:1)",
+            "The coremod Other (org.other.thing.launch.OtherPlugin) is not signed!",
+        );
+        let (d, _) = diagnose_mixin_subsystem_version(&text, &[]).unwrap();
+        assert!(d.title.starts_with("foo needs Mixin 0.8.5"), "{}", d.title);
+    }
+
+    #[test]
+    fn mixin_subsystem_version_warning_alone_is_not_diagnosed() {
+        let text = MIXIN_VERSION_FIXTURE
+            .lines()
+            .filter(|l| !l.contains("MixinInitialisationError") && !l.contains("uncaughtException"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("requires mixin subsystem version 0.8 but"));
+        assert!(diagnose_mixin_subsystem_version(&text, &[]).is_none());
+    }
+
+    #[test]
+    fn mixin_subsystem_version_leaves_other_mixin_crashes_alone() {
+        let text = "[main/ERROR]: Mixin apply failed foo.mixins.json:BarMixin -> net.minecraft.client.Minecraft: InvalidInjectionException\n";
+        assert!(diagnose_mixin_subsystem_version(text, &[]).is_none());
     }
 }

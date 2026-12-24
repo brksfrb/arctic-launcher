@@ -1,0 +1,110 @@
+[07:03:00] [main/INFO]: Loading tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker
+[07:03:00] [main/INFO]: Using primary tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker
+[07:03:00] [main/INFO]: Calling tweak class net.minecraftforge.fml.common.launcher.FMLTweaker
+[07:03:00] [main/INFO]: Forge Mod Loader version 14.23.5.2860 for Minecraft 1.12.2 loading
+[07:03:00] [main/INFO]: Java is Java HotSpot(TM) 64-Bit Server VM, version 1.8.0_51, running on Windows 8.1:amd64:6.3, installed at <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client
+[07:03:01] [main/INFO]: Searching <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\mods for mods
+[07:03:01] [main/WARN]: Found FMLCorePluginContainsFMLMod marker in dynamicsurroundings-forge-1.12.2-4.0.1.jar. This is not recommended, @Mods should be in a separate jar from the coremod.
+[07:03:01] [main/WARN]: The coremod Dynamic Surroundings (org.orecruncher.dsurround.launch.DSurroundLoadingPlugin) is not signed!
+[07:03:01] [main/INFO]: Loading tweaker org.spongepowered.asm.launch.MixinTweaker from malisiscore-1.12.2-6.5.1.jar
+[07:03:01] [main/INFO]: Loading tweaker optifine.OptiFineForgeTweaker from OptiFine_1.12.2_HD_U_G5.jar
+[07:03:01] [main/WARN]: Found FMLCorePluginContainsFMLMod marker in xaerolib-forge-1.12.2-1.7.3.jar. This is not recommended, @Mods should be in a separate jar from the coremod.
+[07:03:01] [main/WARN]: The coremod CorePlugin (xaero.lib.core.CorePlugin) is not signed!
+[07:03:01] [main/WARN]: Found FMLCorePluginContainsFMLMod marker in xaerominimap-forge-1.12.2-26.6.0.jar. This is not recommended, @Mods should be in a separate jar from the coremod.
+[07:03:01] [main/WARN]: The coremod XaeroMinimapPlugin (xaero.common.core.XaeroMinimapPlugin) is not signed!
+[07:03:01] [main/WARN]: Found FMLCorePluginContainsFMLMod marker in xaeroworldmap-forge-1.12.2-1.47.0.jar. This is not recommended, @Mods should be in a separate jar from the coremod.
+[07:03:01] [main/WARN]: The coremod XaeroWorldMapPlugin (xaero.map.core.XaeroWorldMapPlugin) is not signed!
+[07:03:01] [main/INFO]: Loading tweak class name net.minecraftforge.fml.common.launcher.FMLInjectionAndSortingTweaker
+[07:03:01] [main/INFO]: Loading tweak class name org.spongepowered.asm.launch.MixinTweaker
+[07:03:01] [main/INFO]: SpongePowered MIXIN Subsystem Version=0.7.11 Source=file:/<home>/AppData/Local/ArcticLauncher/profiles/default/instances/test-instance/minecraft/mods/malisiscore-1.12.2-6.5.1.jar Service=LaunchWrapper Env=CLIENT
+[07:03:01] [main/DEBUG]: Instantiating coremod class MalisisCorePlugin
+--- Arctic: the start of this log was no longer in memory, the first lines of the instance's latest.log are above ---
+──── Launching test-instance (1.12.2) as brksfrb ────
+[Arctic diagnostics] launch id=1a2a55bb1d7-220c-4 pid=6008 heap=5368_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=3 [Intel(R) UHD Graphics 620 (driver 26.20.100.7925, 2-19-2020), Intel(R) UHD Graphics 620 (driver 26.20.100.7925, 2-19-2020), Intel(R) UHD Graphics 620 (driver 26.20.100.7925, 2-19-2020)] (display devices, not a physical GPU inventory)
+[07:03:00] [main/INFO] Loading tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker
+[07:03:00] [main/INFO] Using primary tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker
+[07:03:00] [main/INFO] Calling tweak class net.minecraftforge.fml.common.launcher.FMLTweaker
+[07:03:00] [main/INFO] Forge Mod Loader version 14.23.5.2860 for Minecraft 1.12.2 loading
+[07:03:00] [main/INFO] Java is Java HotSpot(TM) 64-Bit Server VM, version 1.8.0_51, running on Windows 8.1:amd64:6.3, installed at <home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client
+[07:03:01] [main/INFO] Searching <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\mods for mods
+[07:03:01] [main/WARN] Found FMLCorePluginContainsFMLMod marker in dynamicsurroundings-forge-1.12.2-4.0.1.jar. This is not recommended, @Mods should be in a separate jar from the coremod.
+[07:03:01] [main/WARN] The coremod Dynamic Surroundings (org.orecruncher.dsurround.launch.DSurroundLoadingPlugin) is not signed!
+[07:03:01] [main/INFO] Loading tweaker org.spongepowered.asm.launch.MixinTweaker from malisiscore-1.12.2-6.5.1.jar
+[07:03:01] [main/INFO] Loading tweaker optifine.OptiFineForgeTweaker from OptiFine_1.12.2_HD_U_G5.jar
+[07:03:01] [main/WARN] Found FMLCorePluginContainsFMLMod marker in xaerolib-forge-1.12.2-1.7.3.jar. This is not recommended, @Mods should be in a separate jar from the coremod.
+[07:03:01] [main/WARN] The coremod CorePlugin (xaero.lib.core.CorePlugin) is not signed!
+[07:03:01] [main/WARN] Found FMLCorePluginContainsFMLMod marker in xaerominimap-forge-1.12.2-26.6.0.jar. This is not recommended, @Mods should be in a separate jar from the coremod.
+[07:03:01] [main/WARN] The coremod XaeroMinimapPlugin (xaero.common.core.XaeroMinimapPlugin) is not signed!
+[07:03:01] [main/WARN] Found FMLCorePluginContainsFMLMod marker in xaeroworldmap-forge-1.12.2-1.47.0.jar. This is not recommended, @Mods should be in a separate jar from the coremod.
+[07:03:01] [main/WARN] The coremod XaeroWorldMapPlugin (xaero.map.core.XaeroWorldMapPlugin) is not signed!
+[07:03:01] [main/INFO] Loading tweak class name net.minecraftforge.fml.common.launcher.FMLInjectionAndSortingTweaker
+[07:03:01] [main/INFO] Loading tweak class name org.spongepowered.asm.launch.MixinTweaker
+[07:03:01] [main/INFO] SpongePowered MIXIN Subsystem Version=0.7.11 Source=file:/<home>/AppData/Local/ArcticLauncher/profiles/default/instances/test-instance/minecraft/mods/malisiscore-1.12.2-6.5.1.jar Service=LaunchWrapper Env=CLIENT
+[07:03:01] [main/DEBUG] Instantiating coremod class MalisisCorePlugin
+[07:03:01] [main/WARN] The coremod net.malisis.core.asm.MalisisCorePlugin does not have a MCVersion annotation, it may cause issues with this version of Minecraft
+[07:03:01] [main/WARN] The coremod MalisisCorePlugin (net.malisis.core.asm.MalisisCorePlugin) is not signed!
+[07:03:01] [main/INFO] Compatibility level set to JAVA_8
+[07:03:01] [main/DEBUG] Enqueued coremod MalisisCorePlugin
+[07:03:01] [main/INFO] Loading tweak class name optifine.OptiFineForgeTweaker
+[07:03:01] [main/INFO] Loading tweak class name net.minecraftforge.fml.common.launcher.FMLDeobfTweaker
+[07:03:01] [main/INFO] Calling tweak class net.minecraftforge.fml.common.launcher.FMLInjectionAndSortingTweaker
+... repeated 1 more times (until 07:03:01)
+[07:03:01] [main/INFO] Calling tweak class optifine.OptiFineForgeTweaker
+[07:03:01] [main/INFO] [optifine.OptiFineForgeTweaker:dbg:56]: OptiFineForgeTweaker: acceptOptions
+[07:03:01] [main/INFO] [optifine.OptiFineForgeTweaker:dbg:56]: OptiFineForgeTweaker: injectIntoClassLoader
+[07:03:01] [main/INFO] [optifine.OptiFineClassTransformer:dbg:242]: OptiFine ClassTransformer
+[07:03:01] [main/INFO] [optifine.OptiFineClassTransformer:dbg:242]: OptiFine ZIP file: <home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft\mods\OptiFine_1.12.2_HD_U_G5.jar
+[07:03:01] [main/INFO] Calling tweak class net.minecraftforge.fml.relauncher.CoreModManager$FMLPluginWrapper
+[07:03:01] [main/DEBUG] Injecting coremod FMLCorePlugin \{net.minecraftforge.fml.relauncher.FMLCorePlugin\} class transformers
+[07:03:01] [main/DEBUG] Registering transformer net.minecraftforge.fml.common.asm.transformers.SideTransformer
+[07:03:01] [main/DEBUG] Registering transformer net.minecraftforge.fml.common.asm.transformers.EventSubscriptionTransformer
+[07:03:01] [main/DEBUG] Registering transformer net.minecraftforge.fml.common.asm.transformers.EventSubscriberTransformer
+[07:03:01] [main/DEBUG] Registering transformer net.minecraftforge.fml.common.asm.transformers.SoundEngineFixTransformer
+[07:03:01] [main/DEBUG] Injection complete
+[07:03:01] [main/DEBUG] Running coremod plugin for FMLCorePlugin \{net.minecraftforge.fml.relauncher.FMLCorePlugin\}
+[07:03:01] [main/DEBUG] Running coremod plugin FMLCorePlugin
+2026-12-24 07:03:03,363 main WARN Error parsing URI <home>\AppData\Local\ArcticLauncher\shared\assets\log_configs\client-1.12.xml
+[07:03:04] [main/INFO] Found valid fingerprint for Minecraft Forge. Certificate fingerprint e3c3d50c7c986df74c645c0ac54639741c90a557
+[07:03:04] [main/INFO] Found valid fingerprint for Minecraft. Certificate fingerprint cd99959656f753dc28d863b46769f7f8fbaefcfc
+[07:03:04] [main/DEBUG] Coremod plugin class FMLCorePlugin run successfully
+[07:03:04] [main/INFO] Calling tweak class net.minecraftforge.fml.relauncher.CoreModManager$FMLPluginWrapper
+[07:03:04] [main/DEBUG] Injecting coremod FMLForgePlugin \{net.minecraftforge.classloading.FMLForgePlugin\} class transformers
+[07:03:04] [main/DEBUG] Injection complete
+[07:03:04] [main/DEBUG] Running coremod plugin for FMLForgePlugin \{net.minecraftforge.classloading.FMLForgePlugin\}
+[07:03:04] [main/DEBUG] Running coremod plugin FMLForgePlugin
+[07:03:04] [main/DEBUG] Coremod plugin class FMLForgePlugin run successfully
+[07:03:04] [main/INFO] Calling tweak class net.minecraftforge.fml.relauncher.CoreModManager$FMLPluginWrapper
+[07:03:04] [main/DEBUG] Injecting coremod Dynamic Surroundings \{org.orecruncher.dsurround.launch.DSurroundLoadingPlugin\} class transformers
+[07:03:04] [main/DEBUG] Injection complete
+[07:03:04] [main/DEBUG] Running coremod plugin for Dynamic Surroundings \{org.orecruncher.dsurround.launch.DSurroundLoadingPlugin\}
+[07:03:04] [main/DEBUG] Running coremod plugin Dynamic Surroundings
+[07:03:04] [main/WARN] Mixin config mixins.dsurround.json requires mixin subsystem version 0.8 but 0.7.11 was found. The mixin config will not be applied.
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: org.spongepowered.asm.launch.MixinInitialisationError: Required mixin config mixins.dsurround.json requires mixin subsystem version 0.8
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at org.spongepowered.asm.mixin.transformer.MixinConfig.checkVersion(MixinConfig.java:417)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at org.spongepowered.asm.mixin.transformer.MixinConfig.onLoad(MixinConfig.java:331)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at org.spongepowered.asm.mixin.transformer.MixinConfig.create(MixinConfig.java:894)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at org.spongepowered.asm.mixin.transformer.Config.create(Config.java:116)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at org.spongepowered.asm.mixin.Mixins.createConfiguration(Mixins.java:91)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at org.spongepowered.asm.mixin.Mixins.addConfiguration(Mixins.java:78)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at org.orecruncher.dsurround.launch.MixinSetup$Adder.add(MixinSetup.java:84)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at org.orecruncher.dsurround.launch.MixinSetup.addConfiguration(MixinSetup.java:62)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at org.orecruncher.dsurround.launch.DSurroundLoadingPlugin.injectData(DSurroundLoadingPlugin.java:62)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraftforge.fml.relauncher.CoreModManager$FMLPluginWrapper.injectIntoClassLoader(CoreModManager.java:151)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraft.launchwrapper.Launch.launch(Launch.java:115)
+[07:03:04] [main/INFO] [java.lang.ThreadGroup:uncaughtException:1052]: 	at net.minecraft.launchwrapper.Launch.main(Launch.java:28)
+Exception in thread "main" 
+[Arctic diagnostics] process ended after 5377 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=6008 launch=1a2a55bb1d7-220c-4; shutdown hook: exit tracer was not running, so this is unknown; window not opened
+[Arctic diagnostics] runtime release: managed=true; source JAVA_VERSION=1.8.0_51; source JAVA_RUNTIME_VERSION=unknown; named JAVA_VERSION=1.8.0_51; named JAVA_RUNTIME_VERSION=unknown; named rebuilt=false; rebuild reason=none; java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; source build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798039939; lib/modules: missing; used build: JAVA_VERSION=1.8.0_51; JAVA_RUNTIME_VERSION=unknown; IMPLEMENTOR_VERSION=unknown; jvm library: 8728160 bytes @1798039939; lib/modules: missing
+[Arctic diagnostics] launch id=1a2a55bb1d7-220c-4 pid=6008 heap=5368_MB; other game instance on this directory: none
+[Arctic diagnostics] cwd=<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; canonical cwd=\\?\<home>\AppData\Local\ArcticLauncher\profiles\default\instances\test-instance\minecraft; Java executable=<home>\AppData\Local\ArcticLauncher\runtimes\.named\jre-legacy\Arctic Client\bin\Arctic Client.exe; Java major=8
+[Arctic diagnostics] runtime: agent=false; executable=branded Arctic Client; high_performance_gpu=true; GPU registry preference for spawned exe: Ok(Some("GpuPreference=2;")); display adapters=3 [Intel(R) UHD Graphics 620 (driver 26.20.100.7925, 2-19-2020), Intel(R) UHD Graphics 620 (driver 26.20.100.7925, 2-19-2020), Intel(R) UHD Graphics 620 (driver 26.20.100.7925, 2-19-2020)] (display devices, not a physical GPU inventory)
+  <log4j:Event logger="LaunchWrapper" timestamp="1798070580837" level="INFO" thread="main">
+    <log4j:Message><![CDATA[Loading tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker]]></log4j:Message>
+  </log4j:Event>
+  <log4j:Event logger="LaunchWrapper" timestamp="1798070580942" level="INFO" thread="main">
+    <log4j:Message><![CDATA[Using primary tweak class name net.minecraftforge.fml.common.launcher.FMLTweaker]]></log4j:Message>
+Exception in thread "main" [Arctic diagnostics] process ended after 5377 ms; exit code 1 (0x00000001; no known NTSTATUS name); pid=6008 launch=1a2a55bb1d7-220c-4; shutdown hook: exit tracer was not running, so this is unknown; window not opened
+
+Need help with this crash? Join our Discord: https://discord.arcticlauncher.com
