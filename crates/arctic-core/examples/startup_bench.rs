@@ -3,12 +3,13 @@
 //!
 //! `cargo run -p arctic-core --features offline-accounts --example startup_bench -- <root> <version>
 //!  [--performance] [--without-client] [--profile vanilla|fabric|arctic] [--spawn]
-//!  [--window <seconds>] [--command-out <file>] [--prefetch-fabric]`
+//!  [--window <seconds>] [--command-out <file>] [--prefetch-fabric] [--no-class-cache]`
 //!
 //! `--profile` picks what the player would have: `vanilla` (no client, no performance mods),
 //! `fabric` (a Fabric instance with nothing in it) or `arctic` (the default instance: Arctic
 //! Client and performance mods on Fabric underneath). Without it the instance is Fabric 0.20.1.
 //! `--prefetch-fabric` lets launcher startup prefetch finish before timing Play.
+//! `--no-class-cache` turns off Settings' class cache (Java 25 and newer; on by default).
 //! `--window` (with `--spawn`) waits for the game window and needs a display (Xvfb).
 //! `tools/launchbench/run.py` runs first installs, repeat launches and version switches with it.
 //!
@@ -72,7 +73,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     instance.max_memory_mb = Some(2048);
     instance.java_path = std::env::var_os("ARCTIC_BENCH_JAVA").map(PathBuf::from);
     let account = offline::create("StartupOffline")?;
-    let settings = Settings::default();
+    let settings = Settings {
+        class_cache: !flag("--no-class-cache"),
+        ..Settings::default()
+    };
     if flag("--prefetch-fabric") {
         instance.version = Some(entry.id.clone());
         launch::prefetch_fabric_loaders(&dirs, std::slice::from_ref(&instance), Some(&entry.id));
@@ -92,6 +96,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &|_| {},
     )?;
     println!("BENCH prepare_ms={}", started.elapsed().as_millis());
+    // A runtime's class archive is made in the background for the next start: let it finish
+    // (the launcher itself keeps running), outside the timing.
+    launch::wait_for_archives(std::time::Duration::from_secs(30));
     if let Some(i) = args.iter().position(|a| a == "--command-out") {
         let out = args.get(i + 1).ok_or("--command-out needs a file")?;
         let mut command = vec![plan.java.display().to_string()];

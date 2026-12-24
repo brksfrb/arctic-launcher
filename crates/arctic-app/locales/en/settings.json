@@ -76,6 +76,8 @@
   "settings.game_window": "Game Window",
   "settings.gb_to_copy": "{value} GB to copy",
   "settings.gentle_launch": "Gentle launch",
+  "settings.class_cache": "Faster game start (class cache)",
+  "settings.class_cache_hint": "For 26.1 and newer: keeps the Java classes a start loads ready for the next start of the same instance. The first start saves them as the game closes, which takes a few seconds and about 150 MB of disk. Not used on PCs with less than 6 GB of memory.",
   "settings.group.data": "Data",
   "settings.group.game": "Game",
   "settings.group.general": "General",

@@ -1165,6 +1165,7 @@ const LOCAL_SETTINGS: &[&str] = &[
     "fullscreen",
     "game_maximized",
     "gentle_launch",
+    "class_cache",
     "extra_jvm_args",
     "java_override",
     "last_version",

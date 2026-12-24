@@ -31,6 +31,9 @@ pub struct Settings {
     /// Prepare and start the game without using everything the PC has: a few downloads at a
     /// time and the game starting at low priority, for computers that freeze under load.
     pub gentle_launch: bool,
+    /// Keep the classes a start loads ready-made for the next one (Java's AOT class cache,
+    /// Java 25 and newer, so 26.1 and up). On by default; see `launch::aot_cache`.
+    pub class_cache: bool,
     /// On by default: a launcher waiting in the tray restarts into an installed update by itself.
     /// Off: use the update on the next launch, or with "Restart now" in Settings.
     pub restart_hidden_for_updates: bool,
@@ -336,6 +339,7 @@ impl Default for Settings {
             fullscreen: false,
             game_maximized: false,
             gentle_launch: false,
+            class_cache: true,
             restart_hidden_for_updates: true,
             quiet_updates_migrated: true,
             panorama_backdrop_migrated: true,

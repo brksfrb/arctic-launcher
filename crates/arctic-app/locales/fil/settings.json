@@ -76,6 +76,8 @@
   "settings.game_window": "Game Window",
   "settings.gb_to_copy": "{value} GB ang kokopyahin",
   "settings.gentle_launch": "Banayad na pag-launch",
+  "settings.class_cache": "Mas mabilis na pagsisimula ng laro (class cache)",
+  "settings.class_cache_hint": "Para sa 26.1 at mas bago: inihahanda ang mga Java class na nilo-load ng isang pagsisimula para sa susunod na pagsisimula ng parehong instance. Sine-save ito ng unang pagsisimula habang nagsasara ang laro, na tumatagal nang ilang segundo at gumagamit ng mga 150 MB na disk. Hindi ginagamit sa mga PC na may memory na mas mababa sa 6 GB.",
   "settings.group.data": "Data",
   "settings.group.game": "Laro",
   "settings.group.general": "Pangkalahatan",
