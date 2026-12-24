@@ -12,6 +12,7 @@ pub mod bridge;
 pub mod cosmetic_models;
 pub mod cosmetics;
 pub mod crash;
+mod crash_class_version;
 pub mod crash_conflicts;
 pub mod crash_fix;
 pub mod crash_suspect;

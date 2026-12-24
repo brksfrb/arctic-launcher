@@ -93,6 +93,20 @@ pub(super) fn record(index: &Path, before: &[InstalledMod], installed: &[Install
     }
 }
 
+/// The changes of the last two weeks recorded in the history file in `instance_dir` (oldest first).
+pub fn recent(instance_dir: &Path) -> Vec<Change> {
+    let history: History = load_json(&history_path(instance_dir))
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let now = now();
+    history
+        .changes
+        .into_iter()
+        .filter(|c| now.saturating_sub(c.at) <= REPORT_SECS)
+        .collect()
+}
+
 /// The report section's lines (oldest first) from the history file in `instance_dir`.
 pub fn report_lines(instance_dir: &Path) -> String {
     let history: History = load_json(&history_path(instance_dir))

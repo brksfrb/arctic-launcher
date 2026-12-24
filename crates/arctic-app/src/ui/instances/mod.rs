@@ -640,20 +640,29 @@ impl ArcticApp {
                 self.inst.mod_updates.remove(&instance);
                 self.inst.install_progress = None;
                 match result {
-                    Ok((installed, failed)) => {
+                    Ok((installed, failed, skipped)) => {
                         if installed > 0 {
                             self.note_mod_change(&instance);
                         }
-                        let note = if failed.is_empty() {
+                        let mut note = if failed.is_empty() {
                             String::new()
                         } else {
                             tf!("instances.could_not_be_updated", count = failed.len())
                         };
-                        self.toasts.push(
-                            Kind::Success,
-                            tn!("instances.updated_file", installed),
-                            note,
-                        );
+                        for reason in skipped {
+                            if !note.is_empty() {
+                                note.push('\n');
+                            }
+                            note.push_str(&reason);
+                        }
+                        // Nothing installed and something left out is not a success.
+                        let kind = if installed == 0 && !failed.is_empty() {
+                            Kind::Info
+                        } else {
+                            Kind::Success
+                        };
+                        self.toasts
+                            .push(kind, tn!("instances.updated_file", installed), note);
                     }
                     Err(e) => {
                         self.toasts

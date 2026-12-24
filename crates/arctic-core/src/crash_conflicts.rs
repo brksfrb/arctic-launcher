@@ -1595,6 +1595,14 @@ fn diagnose_with_mods(
             }
         }
     }
+    let base = base.map(|d| {
+        crate::crash_class_version::annotate(
+            d,
+            text,
+            mods,
+            &crate::crash_class_version::history_near(mods_dir),
+        )
+    });
     refine(base, text, mods)
 }
 
