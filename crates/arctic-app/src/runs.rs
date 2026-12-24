@@ -1,6 +1,7 @@
 //! Games started from the launcher, tracked by launch ID. Each copy keeps its
 //! own log, can be stopped on its own, and gets its crash explained when it ends badly.
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::time::{Instant, SystemTime};
@@ -374,6 +375,7 @@ fn fresh_gc_log(game_dir: &std::path::Path, since: SystemTime) -> Option<String>
 /// The first distinct stack (with its mod/Arctic caller chain) is reserved before the other
 /// sections spend the rest. For a parked client without a known owner, retain likely worker stacks.
 fn freeze_snapshot(text: &str) -> String {
+    let text = &*without_minor_arctic_attribution(text);
     // The hang-at-exit snapshot is the last evidence of a hang the player gave up on (crash 1110),
     // so it gets a larger budget and keeps its full client stack.
     let still_frozen = still_frozen_duration(text).is_some()
@@ -542,6 +544,72 @@ fn compact_frames(text: &str, keep_first_stack: bool) -> String {
     let whole = keep_first_stack && in_distinct && stacks_seen <= 1;
     flush(&mut out, &mut run, whole);
     out
+}
+
+/// Fewest percent of the samples that must contain an Arctic frame before the headline may name it.
+const ARCTIC_CODE_MIN_SHARE: usize = 25;
+
+/// The headline's `(Arctic code: ...)` is the most common Arctic frame, however rare it is. Drop it
+/// when that frame is in under a quarter of the samples, so a stack that dominates the freeze (here
+/// OpenAL's `alcDestroyContext`) is not blamed on a handful of unrelated Arctic samples.
+fn without_minor_arctic_attribution(text: &str) -> Cow<'_, str> {
+    const MARKER: &str = " (Arctic code: ";
+    let Some(headline) = text.lines().next() else {
+        return Cow::Borrowed(text);
+    };
+    let Some((before, rest)) = headline.split_once(MARKER) else {
+        return Cow::Borrowed(text);
+    };
+    // The frame itself ends in `(File.java:N)`; the attribution's own `)` is the last one before the tag.
+    let close = rest.find(") [").map_or_else(|| rest.rfind(')'), Some);
+    let Some((frame, after)) = close.map(|i| (&rest[..i], &rest[i + 1..])) else {
+        return Cow::Borrowed(text);
+    };
+    let total = text
+        .lines()
+        .find_map(|line| {
+            line.strip_prefix("samples: ")?
+                .split_whitespace()
+                .next()?
+                .parse::<usize>()
+                .ok()
+        })
+        .unwrap_or(0);
+    let mut with_frame = 0usize;
+    let mut current: Option<(usize, bool)> = None;
+    let mut in_distinct = false;
+    for line in text.lines().skip(1) {
+        if line.starts_with("== ") {
+            in_distinct = line.starts_with("== Distinct client-thread stacks");
+        } else if in_distinct && line.starts_with('[') {
+            if let Some((count, true)) = current.take() {
+                with_frame += count;
+            }
+            current = line
+                .strip_prefix('[')
+                .and_then(|l| l.split_once("x]"))
+                .and_then(|(n, _)| n.parse().ok())
+                .map(|n| (n, false));
+        } else if let Some((_, found)) = current.as_mut()
+            && in_distinct
+            && line.trim_start().strip_prefix("at ") == Some(frame)
+        {
+            *found = true;
+        }
+    }
+    if let Some((count, true)) = current {
+        with_frame += count;
+    }
+    // Only the first 50 distinct stacks are listed, so the count is a lower bound; a frame that is
+    // really common still shows up in them.
+    if total > 0 && with_frame * 100 >= total * ARCTIC_CODE_MIN_SHARE {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    out.push_str(before);
+    out.push_str(after);
+    out.push_str(&text[headline.len()..]);
+    Cow::Owned(out)
 }
 
 fn freeze_snapshot_limited(text: &str, limit: usize) -> String {
@@ -1472,6 +1540,36 @@ impl Tasks {
 
 #[cfg(test)]
 mod tests {
+    fn freeze_1205(arctic_samples: usize) -> String {
+        const GFX: &str = "knot//com.arcticlauncher.mod.GfxImpl.clearTextWidths(GfxImpl.java:345)";
+        format!(
+            "Arctic: game froze for 162.8s, mostly in knot//org.lwjgl.system.JNI.invokePV(JNI.java:1740) (Arctic code: {GFX}) [not in a world (menu/loading) - may be normal]\nstarted: 2026-12-24 22:12:31.348\nduration: 162.82s\nsamples: 198 client-thread stacks, one per ~500 ms; thread state at last sample RUNNABLE\n\n== Distinct client-thread stacks (count of samples) ==\n\n[44x] stack 1\n    at knot//org.lwjgl.system.JNI.invokePV(JNI.java:1740)\n    at knot//org.lwjgl.openal.ALC10.alcDestroyContext(ALC10.java:158)\n    at knot//net.minecraft.client.sounds.SoundEngine.reload(SoundEngine.java:108)\n\n[{arctic_samples}x] stack 2\n    at knot//org.lwjgl.system.JNI.invokePV(JNI.java:1740)\n    at knot//{}\n",
+            GFX.trim_start_matches("knot//")
+        )
+    }
+
+    #[test]
+    fn rare_arctic_frame_does_not_hijack_the_freeze_headline_1205() {
+        let fixed = freeze_snapshot(&freeze_1205(3));
+        let headline = fixed.lines().next().unwrap();
+        assert!(!headline.contains("Arctic code"), "{headline}");
+        assert!(headline.contains(
+            "mostly in knot//org.lwjgl.system.JNI.invokePV(JNI.java:1740) [not in a world"
+        ));
+        assert!(fixed.contains("alcDestroyContext"));
+    }
+
+    #[test]
+    fn common_arctic_frame_stays_in_the_freeze_headline() {
+        let kept = freeze_snapshot(&freeze_1205(60));
+        assert!(
+            kept.lines()
+                .next()
+                .unwrap()
+                .contains("(Arctic code: knot//com.arcticlauncher.mod.GfxImpl.clearTextWidths")
+        );
+    }
+
     use super::*;
     use std::time::Duration;
 
