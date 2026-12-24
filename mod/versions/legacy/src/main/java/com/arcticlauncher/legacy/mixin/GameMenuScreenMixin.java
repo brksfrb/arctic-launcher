@@ -138,11 +138,6 @@ abstract class GameMenuScreenMixin extends Screen {
 		}
 	}
 
-	@Inject(method = "render", at = @At("TAIL"))
-	private void arctic$badge(int mouseX, int mouseY, float delta, CallbackInfo ci) {
-		com.arcticlauncher.client.menu.Badge.drawCorner(LegacyHooks.gfx(), width, height);
-	}
-
 	@Inject(method = "buttonClicked", at = @At("HEAD"), cancellable = true)
 	private void arctic$click(ButtonWidget button, CallbackInfo ci) {
 		if (button.id == ARCTIC_ID) {
