@@ -790,6 +790,97 @@ fn clash_mattered(text: &str, c: &Conflict, mods: &[InstalledMod]) -> bool {
     !rejection.is_match(text) && loading.is_match(text) && !progressed.is_match(text)
 }
 
+/// Mod ids of the Sodium family and the shader mods built on it: they rewrite the same renderer
+/// code that OptiFine replaces.
+const RENDERER_MODS: &[&str] = &[
+    "sodium",
+    "embeddium",
+    "rubidium",
+    "iris",
+    "oculus",
+    "indium",
+];
+
+/// OptiFine's jars carry no `fabric.mod.json` or `mods.toml`, so it is found by id, name or file.
+fn is_optifine(m: &InstalledMod) -> bool {
+    [&m.id, &m.name, &m.file]
+        .iter()
+        .any(|s| s.to_ascii_lowercase().starts_with("optifine"))
+}
+
+/// A mod jar named like OptiFine in `mods_dir` that `scan` could not read (no mod metadata), as an
+/// inventory entry.
+pub(crate) fn optifine_in(mods_dir: &Path, mods: &[InstalledMod]) -> Option<InstalledMod> {
+    if mods.iter().any(is_optifine) {
+        return None;
+    }
+    let file = std::fs::read_dir(mods_dir)
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|f| {
+            let f = f.to_ascii_lowercase();
+            f.starts_with("optifine") && f.ends_with(".jar")
+        })
+        .min()?;
+    Some(InstalledMod {
+        version: file
+            .trim_end_matches(".jar")
+            .trim_start_matches("OptiFine_")
+            .to_owned(),
+        file,
+        id: "optifine".to_owned(),
+        name: "OptiFine".to_owned(),
+        ..InstalledMod::default()
+    })
+}
+
+/// OptiFine installed next to a Sodium-family or shader mod whose own mixin failed: both rewrite
+/// the renderer (crash #1180: Oculus's `oculus-batched-entity-rendering.mixins.json` found no
+/// target on 1.16.5 with OptiFine G8 and Rubidium). The failure must be that renderer mod's: an
+/// unrelated mod's failed mixin, or a failure with no known owner, is not this clash. A failure
+/// with no owner still counts when the stack shows OptiFine's `Reflector` and exactly one
+/// renderer mod is installed.
+fn diagnose_optifine_renderer_clash(
+    text: &str,
+    failure: Option<&MixinFailure<'_>>,
+    failed: Option<&InstalledMod>,
+    mods: &[InstalledMod],
+) -> Option<Diagnosis> {
+    let failure = failure?;
+    mods.iter().find(|m| is_optifine(m))?;
+    let renderer = |m: &&InstalledMod| RENDERER_MODS.contains(&m.id.to_ascii_lowercase().as_str());
+    let clashing = match failed {
+        Some(m) => Some(m).filter(renderer),
+        None if failure.owner.is_none()
+            && text.contains("net.optifine.reflect.Reflector")
+            && failure
+                .config
+                .is_none_or(|c| owner_of(Some(c), None, mods).is_none()) =>
+        {
+            let mut found = mods.iter().filter(renderer);
+            found.next().filter(|_| found.clone().next().is_none())
+        }
+        None => None,
+    }?;
+    let shaders = mods
+        .iter()
+        .any(|m| matches!(m.id.to_ascii_lowercase().as_str(), "iris" | "oculus"));
+    let advice = if shaders {
+        " (Iris/Oculus already gives shaders)"
+    } else {
+        ""
+    };
+    let name = &clashing.name;
+    Some(Diagnosis::new(
+        format!("OptiFine clashes with {name}"),
+        format!(
+            "OptiFine clashes with {name}: they change the same rendering code. Remove OptiFine{advice} or remove {name}."
+        ),
+        vec!["optifine".to_owned(), clashing.id.clone()],
+    ))
+}
+
 /// `base` (what the log rules found) improved with what the installed mods say. A failed mixin
 /// owned by a clashing mod gets the clash explanation; other clashes require evidence from the
 /// run before they can explain an otherwise unknown crash.
@@ -827,6 +918,12 @@ pub fn refine(base: Option<Diagnosis>, text: &str, mods: &[InstalledMod]) -> Opt
     let failed = failure
         .as_ref()
         .and_then(|f| owner_of(f.config, f.owner.as_deref(), mods));
+    // Only the generic mixin answers give way: any other log rule found a more specific cause.
+    if (base.is_none() || base == diagnose_mixin(text, &[]) || base == diagnose_mixin(text, mods))
+        && let Some(d) = diagnose_optifine_renderer_clash(text, failure.as_ref(), failed, mods)
+    {
+        return Some(d);
+    }
     if let Some(f) = failed {
         let involved = conflicts.iter().find(|c| {
             mods[c.a].id.eq_ignore_ascii_case(&f.id) || mods[c.b].id.eq_ignore_ascii_case(&f.id)
@@ -1595,7 +1692,15 @@ fn diagnose_with_mods(
             }
         }
     }
-    refine(base, text, mods)
+    // OptiFine has no mod metadata, so `scan` skips it: add it by file name.
+    match optifine_in(mods_dir, mods) {
+        Some(optifine) => {
+            let mut with_optifine = mods.to_vec();
+            with_optifine.push(optifine);
+            refine(base, text, &with_optifine)
+        }
+        None => refine(base, text, mods),
+    }
 }
 
 /// The exit diagnosis, with incidental folder clashes kept as advice in the details. The UI has
@@ -2612,5 +2717,103 @@ mod tests {
                 .id,
             "render"
         );
+    }
+
+    fn forge_jar(dir: &Path, file: &str, mod_id: &str, display: &str, mixin: &str) {
+        let toml = format!(
+            "modLoader=\"javafml\"\n[[mods]]\nmodId=\"{mod_id}\"\nversion=\"1.0\"\ndisplayName=\"{display}\"\n[[mixins]]\nconfig=\"{mixin}\"\n"
+        );
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(dir.join(file)).unwrap());
+        zip.start_file(
+            "META-INF/mods.toml",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(toml.as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
+
+    /// Crash #1180 (Forge 1.16.5): OptiFine G8, Rubidium and Oculus; Oculus's mixin found no target.
+    fn crash_1180_dir() -> tempfile::TempDir {
+        let game = tempfile::tempdir().unwrap();
+        let mods = game.path().join("mods");
+        std::fs::create_dir(&mods).unwrap();
+        // OptiFine jars carry no mod metadata.
+        std::fs::write(mods.join("OptiFine_1.16.5_HD_U_G8.jar"), b"not a mod jar").unwrap();
+        forge_jar(
+            &mods,
+            "rubidium-mc1.16.5-0.2.13.jar",
+            "rubidium",
+            "Rubidium",
+            "rubidium.mixins.json",
+        );
+        forge_jar(
+            &mods,
+            "oculus-mc1.16.5-1.4.8.jar",
+            "oculus",
+            "Oculus",
+            "oculus-batched-entity-rendering.mixins.json",
+        );
+        game
+    }
+
+    const LOG_1180: &str = "[12:00:00] [main/INFO] [mixin/]: Launching test-instance (1.16.5) as brksfrb\n\
+        [12:00:05] [main/ERROR] [mixin/]: Mixin apply failed oculus-batched-entity-rendering.mixins.json:MixinLevelRenderer_EntityListSorting -> net.minecraft.client.renderer.WorldRenderer\n\
+        org.spongepowered.asm.mixin.injection.throwables.InjectionError: Critical injection failure: @Inject annotation on onSort could not find any targets matching 'render' in net.minecraft.client.renderer.WorldRenderer. Using refmap oculus.refmap.json (0/1) in oculus-batched-entity-rendering.mixins.json:MixinLevelRenderer_EntityListSorting\n\
+        \tat org.spongepowered.asm.mixin.injection.struct.InjectionInfo.postInject(InjectionInfo.java:468)\n";
+
+    #[test]
+    fn crash_1180_optifine_with_oculus_and_rubidium_names_the_renderer_clash() {
+        let game = crash_1180_dir();
+        let mods = game.path().join("mods");
+        let d = diagnose_exit_in(LOG_1180, 1, &mods).unwrap();
+        assert_eq!(d.title, "OptiFine clashes with Oculus");
+        assert_eq!(
+            d.detail,
+            "OptiFine clashes with Oculus: they change the same rendering code. Remove OptiFine (Iris/Oculus already gives shaders) or remove Oculus."
+        );
+        assert_eq!(d.mods, ["optifine", "oculus"]);
+        assert!(!d.detail.contains('\u{2014}'));
+        assert_eq!(diagnose_in(LOG_1180, &mods), Some(d));
+    }
+
+    #[test]
+    fn optifine_clash_with_sodium_family_alone_does_not_mention_shaders() {
+        let game = crash_1180_dir();
+        let mods = game.path().join("mods");
+        std::fs::remove_file(mods.join("oculus-mc1.16.5-1.4.8.jar")).unwrap();
+        let log = LOG_1180.replace("oculus-batched-entity-rendering", "rubidium");
+        let d = diagnose_exit_in(&log, 1, &mods).unwrap();
+        assert_eq!(d.title, "OptiFine clashes with Rubidium");
+        assert_eq!(
+            d.detail,
+            "OptiFine clashes with Rubidium: they change the same rendering code. Remove OptiFine or remove Rubidium."
+        );
+    }
+
+    #[test]
+    fn optifine_does_not_take_the_blame_for_an_unrelated_mods_mixin_failure() {
+        let game = crash_1180_dir();
+        let mods = game.path().join("mods");
+        forge_jar(
+            &mods,
+            "other-1.0.jar",
+            "othermod",
+            "Other Mod",
+            "othermod.mixins.json",
+        );
+        let log = LOG_1180.replace("oculus-batched-entity-rendering", "othermod");
+        let d = diagnose_exit_in(&log, 1, &mods).unwrap();
+        assert!(!d.title.contains("OptiFine"), "{}", d.title);
+        assert!(!d.detail.contains("OptiFine clashes"), "{}", d.detail);
+    }
+
+    #[test]
+    fn renderer_mixin_failure_without_optifine_is_not_an_optifine_clash() {
+        let game = crash_1180_dir();
+        let mods = game.path().join("mods");
+        std::fs::remove_file(mods.join("OptiFine_1.16.5_HD_U_G8.jar")).unwrap();
+        let d = diagnose_exit_in(LOG_1180, 1, &mods).unwrap();
+        assert!(!d.title.contains("OptiFine"), "{}", d.title);
     }
 }
