@@ -3239,6 +3239,10 @@ fn diagnose_rules(
     {
         return Some((diagnosis, head_of(error, 2048).to_owned()));
     }
+    if let Some((diagnosis, error)) = crate::crash_suspect::diagnose_iris_pipeline_clash(text, mods)
+    {
+        return Some((diagnosis, head_of(error, 2048).to_owned()));
+    }
     if let Some((diagnosis, error)) = crate::crash_suspect::diagnose_threading(text, mods_dir, mods)
     {
         return Some((diagnosis, head_of(error, 2048).to_owned()));

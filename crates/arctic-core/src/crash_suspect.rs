@@ -674,6 +674,92 @@ pub(crate) fn diagnose_foreign_render_pass<'a>(
     Some((Diagnosis::new(title, detail, mods), error.trim()))
 }
 
+/// Iris refuses a mod's render pipeline ("Cannot assign shadow shader X to main pipeline
+/// <modid>:pipeline/..."). That runs inside `RenderPipelines.<clinit>`, so the crash then reads as
+/// `NoClassDefFoundError: Could not initialize class ...RenderPipelines` in every later mod
+/// ("A mod is for a different version"). Names the mod whose pipeline Iris refused.
+pub(crate) fn diagnose_iris_pipeline_clash<'a>(
+    text: &'a str,
+    installed: &[InstalledMod],
+) -> Option<(Diagnosis, &'a str)> {
+    const FRAME: &str = "net.irisshaders.iris.pipeline.IrisPipelines.assignPipeline";
+    static MESSAGE: OnceLock<Regex> = OnceLock::new();
+    static NAMESPACE: OnceLock<Regex> = OnceLock::new();
+    let message = MESSAGE.get_or_init(|| {
+        Regex::new(r"IllegalArgumentException: Cannot assign [^\r\n]*? to main pipeline\b").unwrap()
+    });
+    let namespace =
+        NAMESPACE.get_or_init(|| Regex::new(r"\bpipeline ([A-Za-z0-9_.-]+):[^\s\[]*").unwrap());
+    let lines: Vec<&str> = text.lines().collect();
+    let line = lines.iter().enumerate().find_map(|(i, line)| {
+        if !line.contains("IllegalArgumentException") {
+            return None;
+        }
+        let frame = lines[i + 1..]
+            .iter()
+            .take(3)
+            .any(|l| l.trim_start().contains(FRAME));
+        (message.is_match(line) || (frame && line.contains("pipeline"))).then_some(*line)
+    })?;
+    let id = namespace
+        .captures(line)
+        .map(|c| c[1].to_ascii_lowercase())
+        .filter(|id| id != "minecraft" && id != "iris");
+    let inventory = crate::crash::compact_mod_inventory(text, "");
+    let listed = crate::crash_conflicts::from_crash_report(text);
+    let find = |id: &str| -> (Option<String>, Option<String>) {
+        let known = [
+            installed.iter().find(|m| m.id == id),
+            listed.iter().find(|m| m.id == id),
+        ];
+        let name = known
+            .into_iter()
+            .flatten()
+            .map(|m| m.name.trim())
+            .find(|n| !n.is_empty())
+            .map(str::to_owned);
+        let version = known
+            .into_iter()
+            .flatten()
+            .map(|m| m.version.trim())
+            .find(|v| !v.is_empty())
+            .map(str::to_owned)
+            .or_else(|| {
+                inventory
+                    .lines()
+                    .chain(uploaded_mod_inventory(text).lines())
+                    .find_map(|l| {
+                        let (i, v) = l.split_once(' ')?;
+                        (i == id).then(|| v.trim().to_owned())
+                    })
+                    .filter(|v| !v.is_empty())
+            });
+        (name, version)
+    };
+    let with_version = |name: &str, version: Option<String>| match version {
+        Some(v) => format!("{name} {v}"),
+        None => name.to_owned(),
+    };
+    let (other_name, other_version) = id.as_deref().map_or((None, None), find);
+    let other_name = other_name.or(id);
+    let other = other_name.as_deref().map_or_else(
+        || "Another mod".to_owned(),
+        |n| with_version(n, other_version),
+    );
+    let iris = with_version("Iris", find("iris").1);
+    let mods = other_name
+        .iter()
+        .cloned()
+        .chain(["Iris".to_owned()])
+        .collect();
+    let title = format!("{other} clashes with {iris}");
+    let detail = format!(
+        "{other} adds a render pipeline that {iris} refuses, so the game stops while it starts. Update {} or Iris, or remove one of them.",
+        other_name.as_deref().unwrap_or("that mod"),
+    );
+    Some((Diagnosis::new(title, detail, mods), line.trim()))
+}
+
 pub(crate) fn diagnose_threading<'a>(
     text: &'a str,
     mods_dir: Option<&Path>,
@@ -1653,5 +1739,108 @@ java.lang.RuntimeException: boom\n\
         let hint = "Exception in thread \"main\" java.lang.RuntimeException: x\n\
 \tat knot//com.unknown.pkg.Thing.run(Thing.java:3) ~[lithium-0.11.jar:?]\n";
         assert_eq!(suspect(hint, &scan(dir.path())).unwrap().id, "lithium");
+    }
+}
+
+#[cfg(test)]
+mod iris_pipeline_tests {
+    use super::*;
+    use crate::crash::diagnose;
+
+    const RAW: &str =
+        include_str!("../tests/fixtures/crash-1187-shouldersurfing-iris-pipeline.log");
+    const VERSION_MISMATCH: &str = "A mod is for a different version";
+    const TITLE: &str = "shouldersurfing 5.3.1 clashes with Iris 1.12.3+mc26.3";
+
+    fn uploaded(text: &str) -> String {
+        let (trace, list) = text.split_once("---- full mod list").unwrap();
+        let trace: String = trace
+            .lines()
+            .map(|l| format!("[Arctic diagnostics] vanilla crash trace {l}\n"))
+            .collect();
+        format!("{trace}---- full mod list{list}")
+    }
+
+    #[test]
+    fn without_the_rule_the_follow_on_error_reads_as_a_version_mismatch() {
+        let no_iris = RAW
+            .replace("irisshaders.iris.pipeline.IrisPipelines", "x.Y")
+            .replace(
+                "IllegalArgumentException: Cannot assign shadow shader SHADOW_TRANSLUCENT to main pipeline",
+                "IllegalArgumentException: bad",
+            );
+        // The uploaded form is what players send: it is the one the generic rule answers.
+        assert_eq!(
+            diagnose(&uploaded(&no_iris)).unwrap().title,
+            VERSION_MISMATCH
+        );
+    }
+
+    #[test]
+    fn names_the_mod_and_iris_from_the_mod_list() {
+        for text in [RAW.to_owned(), uploaded(RAW)] {
+            let d = diagnose(&text).unwrap();
+            assert_eq!(d.title, TITLE);
+            assert_eq!(d.mods, ["shouldersurfing", "Iris"]);
+            assert!(
+                d.detail
+                    .contains("Update shouldersurfing or Iris, or remove one")
+            );
+            assert!(!format!("{} {}", d.title, d.detail).contains(['\u{2013}', '\u{2014}']));
+        }
+    }
+
+    #[test]
+    fn uses_display_name_from_the_crash_report_and_the_mods_folder() {
+        let report = format!(
+            "{RAW}\n---- Minecraft Crash Report ----\n\tFabric Mods:\n\t\tshouldersurfing: Shoulder Surfing Reloaded 5.3.1\n"
+        );
+        let d = diagnose(&report).unwrap();
+        assert_eq!(
+            d.title,
+            "Shoulder Surfing Reloaded 5.3.1 clashes with Iris 1.12.3+mc26.3"
+        );
+        assert_eq!(d.mods, ["Shoulder Surfing Reloaded", "Iris"]);
+        let installed = [InstalledMod {
+            id: "shouldersurfing".into(),
+            name: "Shoulder Surfing".into(),
+            version: "5.3.1".into(),
+            ..InstalledMod::default()
+        }];
+        let (d, _) = diagnose_iris_pipeline_clash(RAW, &installed).unwrap();
+        assert_eq!(d.mods[0], "Shoulder Surfing");
+    }
+
+    #[test]
+    fn missing_versions_are_left_out() {
+        let no_iris = RAW.replace("iris 1.12.3+mc26.3\n", "");
+        assert_eq!(
+            diagnose(&no_iris).unwrap().title,
+            "shouldersurfing 5.3.1 clashes with Iris"
+        );
+        let no_mod = RAW.replace("shouldersurfing 5.3.1\n", "");
+        assert_eq!(
+            diagnose(&no_mod).unwrap().title,
+            "shouldersurfing clashes with Iris 1.12.3+mc26.3"
+        );
+    }
+
+    #[test]
+    fn a_minecraft_namespace_does_not_blame_minecraft() {
+        let text = RAW.replace("shouldersurfing:pipeline", "minecraft:pipeline");
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "Another mod clashes with Iris 1.12.3+mc26.3");
+        assert_eq!(d.mods, ["Iris"]);
+    }
+
+    #[test]
+    fn unrelated_exceptions_and_plain_linkage_errors_do_not_match() {
+        let other = RAW
+            .replace("irisshaders.iris.pipeline.IrisPipelines", "x.Y")
+            .replace("Cannot assign shadow shader", "Cannot assign thing")
+            .replace("to main pipeline", "to main widget");
+        assert!(diagnose_iris_pipeline_clash(&other, &[]).is_none());
+        let linkage = "java.lang.NoClassDefFoundError: com/example/Missing\n\tat com.example.Foo.run(Foo.java:1)\n";
+        assert_eq!(diagnose(linkage).unwrap().title, VERSION_MISMATCH);
     }
 }
