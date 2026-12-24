@@ -774,15 +774,25 @@ fn missing_fabric_api_class(c: &regex::Captures, text: &str) -> Diagnosis {
         .captures_iter(context)
         .last()
         .and_then(|m| m.get(1))
-        .map(|m| m.as_str());
+        .map(|m| m.as_str())
+        .or_else(|| entrypoint_owning_class(entrypoint, text, &class));
+    let mods = FabricModList::scan(text);
+    let id = id.or_else(|| mods.owner_of_frame_after(text, c.get(0).unwrap().end()));
+    if mods.fabric_api_present() {
+        let module_absent =
+            module.is_some_and(|(_, module_id)| mods.lacks_fabric_module(module_id));
+        if !module_absent {
+            return outdated_fabric_api_user(id, &mods);
+        }
+    }
     let performance_name = id.and_then(crate::mods::performance::performance_mod_name);
     let name = performance_name.map(str::to_owned).or_else(|| {
         let id = id?;
         Some(
-            crate::crash_conflicts::from_crash_report(text)
-                .into_iter()
-                .find(|m| m.id == id)
-                .map_or_else(|| id.to_owned(), |m| m.name),
+            mods.names
+                .iter()
+                .find(|(i, _)| i == id)
+                .map_or_else(|| id.to_owned(), |(_, n)| n.clone()),
         )
     });
     let name = name.as_deref().unwrap_or("A mod");
@@ -810,6 +820,148 @@ fn missing_fabric_api_class(c: &regex::Captures, text: &str) -> Diagnosis {
             " Arctic installed {name} through Performance for this Vanilla instance."
         ));
     }
+    Diagnosis::new(title, detail, id.into_iter().map(str::to_owned).collect())
+}
+
+/// The entrypoint provider whose own trace names `class`, for reports where the first match of
+/// the class sits in a summary line ("first error") away from the entrypoint line.
+fn entrypoint_owning_class<'a>(entrypoint: &Regex, text: &'a str, class: &str) -> Option<&'a str> {
+    let slashed = class.replace('.', "/");
+    entrypoint.captures_iter(text).find_map(|m| {
+        let end = m.get(0)?.end();
+        let mut stop = (end + 3000).min(text.len());
+        while !text.is_char_boundary(stop) {
+            stop -= 1;
+        }
+        let window = &text[end..stop];
+        (window.contains(class) || window.contains(&slashed)).then(|| m.get(1).unwrap().as_str())
+    })
+}
+
+/// The mods a crash report lists, read from every list format Arctic saves: the launcher's
+/// "full mod list", the loader's mod tree, "id: Name version" lines and instance jar names.
+struct FabricModList {
+    /// (id, version) in order of appearance.
+    ids: Vec<(String, String)>,
+    names: Vec<(String, String)>,
+    jar_fabric_api: bool,
+}
+
+impl FabricModList {
+    fn scan(text: &str) -> Self {
+        static TREE: OnceLock<Regex> = OnceLock::new();
+        static NAMED: OnceLock<Regex> = OnceLock::new();
+        static JAR: OnceLock<Regex> = OnceLock::new();
+        let tree = TREE.get_or_init(|| {
+            Regex::new(r"(?m)^[ \t|\\\-]*([a-z][a-z0-9_\-]*) (\d\S*)[ \t]*\r?$").unwrap()
+        });
+        let named = NAMED.get_or_init(|| {
+            Regex::new(r"(?m)^(?:\[stdout\] ?)?[\t ]+([a-z][a-z0-9_\-]*): (.+) (\S+)\r?$").unwrap()
+        });
+        let jar = JAR
+            .get_or_init(|| Regex::new(r"(?mi)^[ \t]*(?:quilted-)?fabric-api-\S*\.jar\b").unwrap());
+        let mut ids: Vec<(String, String)> = Vec::new();
+        let mut names: Vec<(String, String)> = Vec::new();
+        for m in tree.captures_iter(text) {
+            if !ids.iter().any(|(id, _)| id == &m[1]) {
+                ids.push((m[1].to_owned(), m[2].to_owned()));
+            }
+        }
+        for m in named.captures_iter(text) {
+            if !names.iter().any(|(id, _)| id == &m[1]) {
+                names.push((m[1].to_owned(), m[2].to_owned()));
+            }
+            if !ids.iter().any(|(id, _)| id == &m[1]) {
+                ids.push((m[1].to_owned(), m[3].to_owned()));
+            }
+        }
+        for m in crate::crash_conflicts::from_crash_report(text) {
+            if !names.iter().any(|(id, _)| id == &m.id) {
+                names.push((m.id.clone(), m.name.clone()));
+            }
+            if !ids.iter().any(|(id, _)| id == &m.id) {
+                ids.push((m.id, m.version));
+            }
+        }
+        Self {
+            ids,
+            names,
+            jar_fabric_api: jar.is_match(text),
+        }
+    }
+
+    fn has(&self, id: &str) -> bool {
+        self.ids.iter().any(|(i, _)| i == id)
+    }
+
+    /// Fabric API (or Quilted Fabric API) itself is installed, not just some of its modules.
+    fn fabric_api_present(&self) -> bool {
+        self.jar_fabric_api
+            || ["fabric-api", "fabric", "quilted_fabric_api"]
+                .iter()
+                .any(|id| self.has(id))
+    }
+
+    /// The report lists Fabric API modules, and this one is not among them: a slimmed or partial
+    /// Fabric API. Without module ids in the list, the absence proves nothing.
+    fn lacks_fabric_module(&self, module_id: &str) -> bool {
+        !self.has(module_id)
+            && self
+                .ids
+                .iter()
+                .any(|(id, _)| id.starts_with("fabric-") && id != "fabric-api" && id.contains("-v"))
+    }
+
+    /// The mod whose id appears as a package segment of the first stack frame after `at`.
+    fn owner_of_frame_after(&self, text: &str, at: usize) -> Option<&str> {
+        let rest = &text[at..];
+        let frame = rest.lines().find_map(|l| l.trim().strip_prefix("at "))?;
+        let package = frame.split('(').next()?;
+        let mut segments = package.split('.');
+        segments.by_ref().find_map(|seg| {
+            self.ids
+                .iter()
+                .map(|(id, _)| id.as_str())
+                .find(|id| id.len() > 2 && id.replace(['-', '_'], "") == seg.to_lowercase())
+        })
+    }
+
+    fn display(&self, id: &str) -> String {
+        let name = self.names.iter().find(|(i, _)| i == id).map_or_else(
+            || {
+                let spaced = id.replace(['-', '_'], " ");
+                let mut chars = spaced.chars();
+                chars
+                    .next()
+                    .map(|f| f.to_uppercase().chain(chars).collect())
+                    .unwrap_or_default()
+            },
+            |(_, n)| n.clone(),
+        );
+        match self.ids.iter().find(|(i, _)| i == id) {
+            Some((_, version)) if !name.ends_with(version.as_str()) => format!("{name} {version}"),
+            _ => name,
+        }
+    }
+}
+
+/// Fabric API is installed and complete, yet a mod asks for a class it no longer has: the mod
+/// was built for an older Minecraft version, where that class lived elsewhere.
+fn outdated_fabric_api_user(id: Option<&str>, mods: &FabricModList) -> Diagnosis {
+    let name = id.map_or_else(|| "A mod".to_owned(), |id| mods.display(id));
+    let (title, detail) = if id.is_some() {
+        (
+            format!("{name} is for an older Minecraft version"),
+            format!(
+                "{name} was made for an older Minecraft version and uses a Fabric API part that no longer exists. Update or remove it."
+            ),
+        )
+    } else {
+        (
+            "A mod is for an older Minecraft version".to_owned(),
+            "A mod was made for an older Minecraft version and uses a Fabric API part that no longer exists. Update or remove it.".to_owned(),
+        )
+    };
     Diagnosis::new(title, detail, id.into_iter().map(str::to_owned).collect())
 }
 
@@ -10327,6 +10479,88 @@ Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.even
         assert!(
             diagnose("[main/WARN]: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents")
                 .is_none()
+        );
+    }
+
+    const CRASH_1183: &str = include_str!("../tests/fixtures/crash-1183-uranium-fabric-api.log");
+
+    fn without_fabric_api(log: &str) -> String {
+        log.lines()
+            .filter(|l| !l.contains("fabric-api") && !l.contains("fabric_api"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn crash_1183_blames_the_outdated_mod_not_a_missing_fabric_api() {
+        let d = diagnose(CRASH_1183).unwrap();
+        assert_eq!(d.title, "Uranium 1.0.0 is for an older Minecraft version");
+        assert_eq!(
+            d.detail,
+            "Uranium 1.0.0 was made for an older Minecraft version and uses a Fabric API part that no longer exists. Update or remove it."
+        );
+        assert_eq!(d.mods, ["uranium"]);
+        for text in [&d.title, &d.detail] {
+            assert!(!text.contains("needs Fabric API"));
+            assert!(!text.contains("missing or too old"));
+            assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'));
+        }
+    }
+
+    #[test]
+    fn crash_1183_without_fabric_api_still_needs_fabric_api() {
+        let d = diagnose(&without_fabric_api(CRASH_1183)).unwrap();
+        assert!(d.title.contains("needs Fabric API"), "{}", d.title);
+        assert!(d.title.starts_with("Uranium"), "{}", d.title);
+        assert!(d.detail.contains("missing or too old"));
+        assert_eq!(d.mods, ["uranium"]);
+    }
+
+    #[test]
+    fn outdated_fabric_api_user_without_a_known_mod_falls_back() {
+        let log = "---- full mod list (id version) ----\nfabric-api 0.141.7+1.21.11\nfabric-api-base 1.0.5\n\n---- crash report ----\nCaused by: java.lang.NoClassDefFoundError: net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents\n";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "A mod is for an older Minecraft version");
+        assert_eq!(
+            d.detail,
+            "A mod was made for an older Minecraft version and uses a Fabric API part that no longer exists. Update or remove it."
+        );
+        assert!(d.mods.is_empty());
+    }
+
+    #[test]
+    fn quilted_fabric_api_counts_as_fabric_api_present() {
+        let log = CRASH_1183.replace("fabric-api 0.141.7+1.21.11", "quilted_fabric_api 11.0.0");
+        let log = log
+            .lines()
+            .filter(|l| !l.contains("fabric-api-0.141"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let d = diagnose(&log).unwrap();
+        assert_eq!(d.title, "Uranium 1.0.0 is for an older Minecraft version");
+    }
+
+    #[test]
+    fn partial_fabric_api_missing_a_module_keeps_the_module_diagnosis() {
+        let log = CRASH_1183
+            .replace("fabric-api 0.141.7+1.21.11", "fabric-api 0.141.7+1.21.11")
+            .replace(
+                "net/fabricmc/fabric/api/client/rendering/v1/WorldRenderEvents",
+                "net/fabricmc/fabric/api/client/event/lifecycle/v1/ClientTickEvents",
+            )
+            .replace(
+                "net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents",
+                "net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents",
+            )
+            .lines()
+            .filter(|l| !l.contains("fabric-lifecycle-events-v1"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let d = diagnose(&log).unwrap();
+        assert!(
+            d.title.contains("needs Fabric API's lifecycle events"),
+            "{}",
+            d.title
         );
     }
 
