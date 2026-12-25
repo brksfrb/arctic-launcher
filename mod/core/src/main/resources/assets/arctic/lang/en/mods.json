@@ -72,6 +72,8 @@
   "mods.item_types": "Item types",
   "mods.chosen_items": "Chosen items",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "Keeps the sky from tearing open at low render distances",
+  "mods.loading_screen": "Arctic loading screen",
+  "mods.loading_screen_hint": "Aurora and snow to play with instead of the red Mojang screen",
   "mods.lower_sky_void_darkness": "Lower Sky Void Darkness",
   "mods.material": "Material",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "No fog blending at the horizon: one clean sky color",

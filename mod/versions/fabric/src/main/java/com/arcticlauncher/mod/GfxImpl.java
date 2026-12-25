@@ -357,10 +357,20 @@ public final class GfxImpl implements Gfx, MenuFont.DrawGlyph {
 	public void textureTinted(String key, int x, int y, int w, int h, float u, float v, int regionW, int regionH, int texW, int texH, int color) {
 		Identifier id = key.startsWith("look:") ? look(key.substring(5))
 				: key.startsWith("asset:") ? assetKey(key)
-				: key.startsWith("dyn:") ? dynamic(key.substring(4)) : icon();
+				: key.startsWith("dyn:") ? dynamic(key.substring(4))
+				//#if MC >= 1.18
+				: key.startsWith(LoadingPixels.PREFIX) ? LoadingPixels.INSTANCE.id(key)
+				//#endif
+				: icon();
 		if (id == null) {
 			return;
 		}
+		//#if MC >= 1.20 && MC < 1.21.2
+		// Every fill switches blending off again when it is done, and a blit here takes it as it finds it.
+		if (key.startsWith(LoadingPixels.PREFIX)) {
+			com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+		}
+		//#endif
 		blitTinted(id, x, y, w, h, u, v, regionW, regionH, texW, texH, tinted(color));
 	}
 

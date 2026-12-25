@@ -63,6 +63,9 @@ final class SettingsTab implements MenuTab {
 			c.fontAntialias = on;
 			ArcticClient.platform().reloadFonts();
 		});
+		if (ArcticClient.platform().hasLoadingScreen()) {
+			f.toggle(Lang.t("mods.loading_screen"), Lang.t("mods.loading_screen_hint"), () -> c.arcticLoadingScreen, on -> c.arcticLoadingScreen = on);
+		}
 
 		f.section(Lang.t("mods.controls"));
 		f.key(Lang.t("mods.menu_key"), Lang.t("mods.also_in_minecrafts_controls_under_arctic_esc_restores"),

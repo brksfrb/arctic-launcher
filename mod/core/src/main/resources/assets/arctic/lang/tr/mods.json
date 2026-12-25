@@ -72,6 +72,8 @@
   "mods.item_types": "Eşya türleri",
   "mods.chosen_items": "Seçilen eşyalar",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "Düşük çizim mesafesinde gökyüzünün yırtılmasını önler",
+  "mods.loading_screen": "Arctic yükleme ekranı",
+  "mods.loading_screen_hint": "Kırmızı Mojang ekranı yerine kuzey ışıkları ve oynayabileceğin kar",
   "mods.lower_sky_void_darkness": "Boşluk Karanlığını Alçalt",
   "mods.material": "Malzeme",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "Ufukta sis karışımı yok: tek bir temiz gökyüzü rengi",

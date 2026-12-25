@@ -24,10 +24,19 @@ import org.spongepowered.asm.service.IClassBytecodeProvider;
 import org.spongepowered.asm.service.MixinService;
 import org.spongepowered.asm.util.Annotations;
 
-/** Check the two connected-glass hooks together before Mixin applies either one; skip boat rotation next to BoatView360. */
+/** Check the two connected-glass hooks together before Mixin applies either one; skip boat rotation next to BoatView360, and the loading screen next to another mod's. */
 public final class GlassRenderMixinPlugin implements IMixinConfigPlugin {
 	private final AtomicBoolean warned = new AtomicBoolean();
 	private final AtomicBoolean boatWarned = new AtomicBoolean();
+	private final AtomicBoolean loadingWarned = new AtomicBoolean();
+	/** Mods with a loading screen of their own (or that rewrite the game's), by the ids they have used. */
+	private static final List<String> LOADING_SCREEN_MODS = Arrays.asList(
+			"dark-loading-screen", "dark_loading_screen", "darkloadingscreen",
+			"fancymenu",
+			"drippyloadingscreen", "drippy_loading_screen",
+			"22mod", "mod22",
+			"bhmenu",
+			"custom-splash-screen", "custom_splash_screen", "customsplashscreen");
 
 	/**
 	 * BoatView360 has a required @Redirect on the same boat clamp call. Mixin lets only one redirect
@@ -37,8 +46,24 @@ public final class GlassRenderMixinPlugin implements IMixinConfigPlugin {
 		return mixinClassName.equals("com.arcticlauncher.mod.mixin.BoatRotationMixin") && modLoaded.test("boatview360");
 	}
 
+	/** Another mod draws the loading screen: Arctic's leaves it alone completely. */
+	static boolean skipsLoadingScreen(String mixinClassName, Predicate<String> modLoaded) {
+		return mixinClassName.equals("com.arcticlauncher.mod.mixin.LoadingOverlayMixin")
+			&& otherLoadingScreen(modLoaded);
+	}
+
+	static boolean otherLoadingScreen(Predicate<String> modLoaded) {
+		return LOADING_SCREEN_MODS.stream().anyMatch(modLoaded);
+	}
+
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
+		if (skipsLoadingScreen(mixinClassName, FabricLoader.getInstance()::isModLoaded)) {
+			if (loadingWarned.compareAndSet(false, true)) {
+				LogManager.getLogger("Arctic").info("Another loading screen mod is installed: leaving the loading screen to it");
+			}
+			return false;
+		}
 		if (skipsBoatRotation(mixinClassName, FabricLoader.getInstance()::isModLoaded)) {
 			if (boatWarned.compareAndSet(false, true)) {
 				LogManager.getLogger("Arctic").info("BoatView360 is installed: leaving boat rotation to it");

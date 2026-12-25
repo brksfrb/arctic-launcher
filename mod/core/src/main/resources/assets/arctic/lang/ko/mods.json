@@ -72,6 +72,8 @@
   "mods.item_types": "아이템 종류",
   "mods.chosen_items": "선택한 아이템",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "렌더 거리가 짧을 때 하늘이 찢어지는 것을 막습니다",
+  "mods.loading_screen": "Arctic 로딩 화면",
+  "mods.loading_screen_hint": "빨간 Mojang 화면 대신 오로라와 가지고 놀 수 있는 눈을 표시합니다",
   "mods.lower_sky_void_darkness": "하늘 공허 어둠 낮추기",
   "mods.material": "재질",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "지평선에서 안개를 섞지 않고 하늘을 한 가지 색으로 합니다",

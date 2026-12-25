@@ -72,6 +72,8 @@
   "mods.item_types": "Типы предметов",
   "mods.chosen_items": "Выбранные предметы",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "Не даёт небу рваться при малой дальности прорисовки",
+  "mods.loading_screen": "Экран загрузки Arctic",
+  "mods.loading_screen_hint": "Северное сияние и снег, с которым можно играть, вместо красного экрана Mojang",
   "mods.lower_sky_void_darkness": "Тьма бездны ниже",
   "mods.material": "Материал",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "Без смешивания тумана на горизонте: один чистый цвет неба",

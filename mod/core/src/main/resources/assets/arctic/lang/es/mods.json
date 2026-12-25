@@ -72,6 +72,8 @@
   "mods.item_types": "Tipos de objeto",
   "mods.chosen_items": "Objetos elegidos",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "Evita que el cielo se abra con distancias de renderizado bajas",
+  "mods.loading_screen": "Pantalla de carga de Arctic",
+  "mods.loading_screen_hint": "Aurora y nieve para jugar en lugar de la pantalla roja de Mojang",
   "mods.lower_sky_void_darkness": "Oscuridad del vacío más baja",
   "mods.material": "Material",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "Sin mezcla de niebla en el horizonte: un solo color de cielo limpio",

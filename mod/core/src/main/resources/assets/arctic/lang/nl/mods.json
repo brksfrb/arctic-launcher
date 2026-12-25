@@ -72,6 +72,8 @@
   "mods.item_types": "Soorten voorwerpen",
   "mods.chosen_items": "Gekozen voorwerpen",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "Voorkomt dat de lucht openscheurt bij een lage weergaveafstand",
+  "mods.loading_screen": "Arctic-laadscherm",
+  "mods.loading_screen_hint": "Noorderlicht en sneeuw om mee te spelen in plaats van het rode Mojang-scherm",
   "mods.lower_sky_void_darkness": "Lagere leegtedonkerte",
   "mods.material": "Materiaal",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "Geen mistmenging aan de horizon: één schone luchtkleur",

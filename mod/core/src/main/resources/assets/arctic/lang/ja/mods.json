@@ -72,6 +72,8 @@
   "mods.item_types": "アイテムの種類",
   "mods.chosen_items": "選んだアイテム",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "描画距離が短いときに空が裂けるのを防ぎます",
+  "mods.loading_screen": "Arcticの読み込み画面",
+  "mods.loading_screen_hint": "赤いMojang画面の代わりに、オーロラと遊べる雪を表示します",
   "mods.lower_sky_void_darkness": "奈落の暗さを下げる",
   "mods.material": "素材",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "地平線で霧を混ぜず、空を一色にします",

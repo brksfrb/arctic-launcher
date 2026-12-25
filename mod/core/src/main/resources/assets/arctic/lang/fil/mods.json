@@ -72,6 +72,8 @@
   "mods.item_types": "Mga uri ng item",
   "mods.chosen_items": "Mga napiling item",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "Pinipigilan ang pagkapunit ng langit sa mababang render distance",
+  "mods.loading_screen": "Arctic loading screen",
+  "mods.loading_screen_hint": "Aurora at niyebeng mapaglalaruan sa halip na pulang Mojang screen",
   "mods.lower_sky_void_darkness": "Ibaba ang Dilim ng Sky Void",
   "mods.material": "Materyales",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "Walang halo ng fog sa abot-tanaw: isang malinis na kulay ng langit",
