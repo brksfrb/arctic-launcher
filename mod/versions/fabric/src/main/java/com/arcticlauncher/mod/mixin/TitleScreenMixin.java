@@ -22,6 +22,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /** Restyle the native title's artwork; keep its widgets and every mod's render hooks. */
 @Mixin(TitleScreen.class)
@@ -142,6 +143,12 @@ abstract class TitleScreenMixin extends Screen {
 	//#endif
 	private String arctic$clientName(String text) {
 		return ArcticClient.restyles() && text.startsWith("Minecraft ") ? "Arctic Client" : text;
+	}
+
+	/** The Realms news icons show beside the Realms button's usual place: not once the player moved or hid it. */
+	@Inject(method = "realmsNotificationsEnabled", at = @At("RETURN"), cancellable = true)
+	private void arctic$realmsNews(CallbackInfoReturnable<Boolean> cir) {
+		if (cir.getReturnValueZ() && com.arcticlauncher.client.menu.MenuCustomizer.realmsMoved()) cir.setReturnValue(false);
 	}
 
 	//#if MC < 1.20.6

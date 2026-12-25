@@ -766,6 +766,17 @@ final class FabricPlatform implements Platform {
 	}
 
 	@Override
+	public void openGameMenu() {
+		Screen now = Compat.screen();
+		if (inWorld() ? now instanceof net.minecraft.client.gui.screens.PauseScreen : now instanceof net.minecraft.client.gui.screens.TitleScreen) return;
+		//#if MC >= 1.14
+		Compat.setScreen(inWorld() ? new net.minecraft.client.gui.screens.PauseScreen(true) : new net.minecraft.client.gui.screens.TitleScreen());
+		//#else
+		Compat.setScreen(inWorld() ? new net.minecraft.client.gui.screens.PauseScreen() : new net.minecraft.client.gui.screens.TitleScreen());
+		//#endif
+	}
+
+	@Override
 	public void action(MenuAction action) {
 		Minecraft mc = mc();
 		Screen parent = Compat.screen();

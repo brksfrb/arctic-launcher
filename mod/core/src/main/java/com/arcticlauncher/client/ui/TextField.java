@@ -89,6 +89,13 @@ public class TextField extends Widget {
 		return this;
 	}
 
+	/** Everything selected, so typing replaces it (a name to change). */
+	public TextField selectAll() {
+		anchor = 0;
+		cursor = text.length();
+		return this;
+	}
+
 	public TextField onChange(Runnable r) {
 		onChange = r;
 		return this;

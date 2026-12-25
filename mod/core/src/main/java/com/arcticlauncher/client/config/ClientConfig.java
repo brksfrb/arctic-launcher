@@ -455,6 +455,13 @@ public final class ClientConfig {
 	public String searchKey = "ctrl+key.keyboard.k";
 	/** The search (command palette) for mods, servers, friends. */
 	public boolean commandPalette = true;
+
+	/** The Menu Editor: an Edit Menu button on the title and pause screens, and the changes made with it. */
+	public boolean menuEditor;
+	/** What was changed on each menu ("title", "pause"), by button (see MenuCustomizer). */
+	public Map<String, Map<String, MenuTweak>> menuButtons = new LinkedHashMap<String, Map<String, MenuTweak>>();
+	/** Saved menu layouts, by name. */
+	public Map<String, Map<String, Map<String, MenuTweak>>> menuLayouts = new LinkedHashMap<String, Map<String, Map<String, MenuTweak>>>();
 	/** Saturation (the hidden part of hunger) drawn on the hunger bar. */
 	public boolean saturationBar;
 	/** Every entity's hitbox box drawn (like F3+B), from one switch. */
@@ -670,6 +677,13 @@ public final class ClientConfig {
 		}
 		if (packGroupKeys == null) {
 			packGroupKeys = new LinkedHashMap<String, String>();
+		}
+		menuButtons = MenuTweak.cleaned(menuButtons);
+		if (menuLayouts == null) {
+			menuLayouts = new LinkedHashMap<String, Map<String, Map<String, MenuTweak>>>();
+		}
+		for (Map.Entry<String, Map<String, Map<String, MenuTweak>>> layout : menuLayouts.entrySet()) {
+			layout.setValue(MenuTweak.cleaned(layout.getValue()));
 		}
 		if (style == null) {
 			style = "arctic";

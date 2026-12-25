@@ -134,8 +134,25 @@ public final class Compat {
 		//#if MC >= 1.16
 		return w.getHeight();
 		//#else
-		// No getter before 1.16; vanilla buttons are 20 high.
-		return 20;
+		// No getter before 1.16.
+		return ((com.arcticlauncher.mod.mixin.WidgetHeightAccess) w).arctic$height();
+		//#endif
+	}
+
+	/** Move and size a widget (its height has a setter from 1.20.2, see WidgetHeightAccess). */
+	public static void widgetBounds(net.minecraft.client.gui.components.AbstractWidget w, int x, int y, int width, int height) {
+		//#if MC >= 1.19.3
+		w.setX(x);
+		w.setY(y);
+		//#else
+		w.x = x;
+		w.y = y;
+		//#endif
+		w.setWidth(width);
+		//#if MC >= 1.20.2
+		w.setHeight(height);
+		//#else
+		((com.arcticlauncher.mod.mixin.WidgetHeightAccess) w).arctic$setHeight(height);
 		//#endif
 	}
 
@@ -741,6 +758,9 @@ public final class Compat {
 
 	/** The button label's translation key (null if none; before 1.16 matched against {@code candidates}). */
 	public static String labelKey(net.minecraft.client.gui.components.AbstractWidget w, java.util.Collection<String> candidates) {
+		// A button renamed in the Menu Editor is still the same button.
+		String renamed = MenuTweaks.renamedKey(w);
+		if (renamed != null) return renamed;
 		//#if MC >= 1.16
 		return translationKey(w.getMessage());
 		//#else

@@ -489,6 +489,7 @@ public final class ArcticClient {
 	public static void tick(boolean screenOpen) {
 		ArcticClient.screenOpen = screenOpen;
 		com.arcticlauncher.client.menu.ModsBench.tick(platform);
+		com.arcticlauncher.client.menu.MenuCustomizer.tick();
 		if (Lang.follow() && hud != null) {
 			// The widgets' names were worked out in the old language.
 			hud = new Hud(config);
