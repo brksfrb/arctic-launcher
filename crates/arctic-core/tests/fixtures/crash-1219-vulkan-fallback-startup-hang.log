@@ -1,0 +1,28 @@
+──── Launching test-instance (26.2) as brksfrb ────
+Memory: 3985 MB total, 253 MB free, -Xmx2048M
+[20:41:02] [main/INFO] (FabricLoader) Loading Minecraft 26.2 with Fabric Loader 0.20.1
+[20:41:19] [Render thread/WARN] (Minecraft) Failed to create backend Vulkan
+com.mojang.blaze3d.systems.BackendCreationException: VK_ERROR_INCOMPATIBLE_DRIVER
+	at knot//com.mojang.blaze3d.vulkan.VulkanBackend.createDevice(VulkanBackend.java:118)
+	at knot//com.mojang.blaze3d.systems.GpuBackend.tryCreate(GpuBackend.java:41)
+	at knot//net.minecraft.client.Minecraft.<init>(Minecraft.java:640)
+[20:41:21] [Render thread/INFO] (Minecraft) Using graphics backend OpenGL
+[20:41:22] [Render thread/INFO] (Minecraft) Using graphics device: Intel(R) HD Graphics 520
+[20:42:10] [Render thread/INFO] (Minecraft) Reloading ResourceManager: vanilla, fabric
+[20:42:40] [Render thread/ERROR] (FabricLoader/ModMenu) badoptimizations provides a broken implementation of ModMenuApi
+java.lang.NoClassDefFoundError: net/minecraft/class_437
+	at java.base/java.lang.ClassLoader.defineClass1(Native Method)
+	at knot//net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getRawClassByteArray(KnotClassDelegate.java:333)
+	at knot//com.terraformersmc.modmenu.util.mod.fabric.FabricMod.<init>(FabricMod.java:60)
+Caused by: java.lang.ClassNotFoundException: net.minecraft.class_437
+	at knot//net.fabricmc.loader.impl.launch.knot.KnotClassLoader.loadClass(KnotClassLoader.java:119)
+[20:42:55] [Worker-Main-1/INFO] (jade) Loading Jade plugins
+[Arctic diagnostics] hang begin; no render progress for 30115 ms
+[Arctic diagnostics] thread "Render thread" RUNNABLE
+    at java.base/java.io.RandomAccessFile.readBytes0(Native Method)
+    at java.base/java.io.RandomAccessFile.readBytes(RandomAccessFile.java:411)
+    at java.base/java.io.RandomAccessFile.read(RandomAccessFile.java:456)
+    at knot//net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.getRawClassByteArray(KnotClassDelegate.java:321)
+    at knot//net.fabricmc.loader.impl.launch.knot.KnotClassDelegate.tryLoadClass(KnotClassDelegate.java:201)
+    at knot//net.minecraft.client.Minecraft.<init>(Minecraft.java:662)
+(exit code -805306369 (0xCFFFFFFF))
