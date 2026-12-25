@@ -546,6 +546,8 @@
   "mods.lines": "Líneas",
   "mods.lines_in_the_glass": "Líneas en el cristal",
   "mods.lines_like_are_never_stacked": "Las líneas como ------- nunca se apilan",
+  "mods.loading_screen": "Pantalla de carga de Arctic",
+  "mods.loading_screen_hint": "Aurora y nieve para jugar en lugar de la pantalla roja de Mojang",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Bloquea casillas del inventario para que sus objetos no se muevan ni se tiren por accidente",
   "mods.lock_key": "Tecla de bloqueo",
   "mods.lock_slots": "Bloquear casillas",

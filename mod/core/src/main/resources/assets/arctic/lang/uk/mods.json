@@ -546,6 +546,8 @@
   "mods.lines": "Рядки",
   "mods.lines_in_the_glass": "Лінії у склі",
   "mods.lines_like_are_never_stacked": "Рядки на кшталт ------- ніколи не об'єднуються",
+  "mods.loading_screen": "Екран завантаження Arctic",
+  "mods.loading_screen_hint": "Північне сяйво та сніг, з яким можна гратися, замість червоного екрана Mojang",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Блокуй слоти інвентаря, щоб їхні предмети не можна було випадково перемістити чи викинути",
   "mods.lock_key": "Клавіша блокування",
   "mods.lock_slots": "Блокування слотів",

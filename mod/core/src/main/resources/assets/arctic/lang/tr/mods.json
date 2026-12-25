@@ -546,6 +546,8 @@
   "mods.lines": "Satırlar",
   "mods.lines_in_the_glass": "Camdaki çizgiler",
   "mods.lines_like_are_never_stacked": "------- gibi satırlar asla birleştirilmez",
+  "mods.loading_screen": "Arctic yükleme ekranı",
+  "mods.loading_screen_hint": "Kırmızı Mojang ekranı yerine kuzey ışıkları ve oynayabileceğin kar",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Eşyaları yanlışlıkla taşınmasın veya atılmasın diye envanter yuvalarını kilitle",
   "mods.lock_key": "Kilit tuşu",
   "mods.lock_slots": "Yuva Kilidi",

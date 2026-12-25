@@ -363,6 +363,13 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
+        // A mod built for a newer Java than the game runs (crash #1198, better_fight on 1.16.5):
+        //  "HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}"
+        //  "Mod 'Better Fight' (better_fight) 1.1.6 requires version 16 or later of 'Java' (java), but only the wrong version is present: 8!"
+        pattern: r"\{depends java @|requires [^\r\n]*? of (?:(?:mod )?'[^'\r\n]*' \(java\)|java), but only the wrong version is present",
+        explain: |_, text| java_mismatch(text),
+    },
+    Rule {
         // Fabric's resolver also logs this in English whatever language the game runs in (the quoted
         // "Mod 'X' ... requires" lines above are translated, and then match nothing):
         //  "Reason: [HARD_DEP nuit_interop 1.0.0-beta.5 {depends nuit @ [1.0.0-beta.5]}, HARD_DEP macos_fix 1.16+1.21.11 {depends minecraft @ [<26.1]}]"
@@ -677,6 +684,13 @@ const RULES: &[Rule] = &[
         },
     },
     Rule {
+        // A mod's entrypoint touched rendering before the GPU device exists (crash #1206). The
+        // failed class initializer then surfaces as a NoClassDefFoundError that would otherwise
+        // read as "A mod is for a different version".
+        pattern: EARLY_GET_DEVICE,
+        explain: |_, text| early_render_diagnosis(text),
+    },
+    Rule {
         // A class of the game's or loader's own libraries can't be found. Damaged or unreadable
         // files are possible, but the exception alone does not prove corruption or low memory.
         // "NoClassDefFoundError: org/spongepowered/asm/mixin/throwables/MixinError" from Fabric's
@@ -723,6 +737,70 @@ const RULES: &[Rule] = &[
         },
     },
 ];
+
+const EARLY_GET_DEVICE: &str = r"getDevice\(\) before it was initialized";
+
+/// The entrypoint class (and whether the frames look injected) when a `getDevice()` failure
+/// trace goes through a mod's `onInitialize*` via `invokeEntrypoints`.
+fn early_render_diagnosis(text: &str) -> Diagnosis {
+    static FRAME: OnceLock<Regex> = OnceLock::new();
+    let frame =
+        FRAME.get_or_init(|| Regex::new(r"\bat (?:[\w.$-]+//)?([\w$.]+)\.([\w$<>]+)\(").unwrap());
+    let mut found = None;
+    let mut start = 0;
+    while let Some(at) = text[start..].find("before it was initialized") {
+        let from = start + at;
+        start = from + 1;
+        let window: Vec<&str> = text[from..].lines().skip(1).take(120).collect();
+        let Some(end) = window.iter().position(|l| l.contains("invokeEntrypoints")) else {
+            continue;
+        };
+        let trace = &window[..end];
+        // Only the frames of this one trace: stop at the next report section.
+        if trace.iter().any(|l| l.contains("---- ")) {
+            continue;
+        }
+        let entry = trace
+            .iter()
+            .rev()
+            .find_map(|l| frame.captures(l))
+            .filter(|c| c[2].starts_with("onInitialize"))
+            .map(|c| c[1].to_owned());
+        let strange = trace.iter().any(|l| {
+            l.contains("Native Method")
+                || l.chars().any(|c| c.is_control() && c != '\t' && c != '\r')
+        });
+        match entry {
+            Some(entry) => {
+                let short = entry.split('.').any(|s| s.len() == 1);
+                found = Some((entry, strange || short));
+            }
+            None if strange => found = Some((String::new(), true)),
+            None => continue,
+        }
+        break;
+    }
+    let Some((entry, injected)) = found else {
+        return Diagnosis::none();
+    };
+    let who = if entry.is_empty() {
+        "A mod".to_owned()
+    } else {
+        format!("A mod (entrypoint {entry})")
+    };
+    let note = if injected {
+        " It looks like an injected or cheat client."
+    } else {
+        ""
+    };
+    Diagnosis::new(
+        "A mod touches rendering too early during startup",
+        format!(
+            "{who} used the graphics system before the game had set it up, so the game could not start.{note} Remove the mod or update it to a version made for this Minecraft version."
+        ),
+        Vec::new(),
+    )
+}
 
 fn missing_fabric_api_class(c: &regex::Captures, text: &str) -> Diagnosis {
     let class = c[1].replace('/', ".");
@@ -994,17 +1072,36 @@ fn split_package(a: &str, b: &str, package: &str) -> Diagnosis {
 /// Minecraft version says so ("1.8.3+mc1.21.4"): (the mod's version, the Minecraft version it is
 /// built for, the game's) when that is more than a patch release away from the game.
 fn built_for_another_game(id: &str, text: &str) -> Option<(String, String, String)> {
+    // The report's mod list ("minecraft: Minecraft 26.1.2"), else the loader's log
+    // ("Loading Minecraft 26.1.2 with Fabric Loader", "- minecraft 26.1.2"): a mixin failure at
+    // startup can end the game before any report with a mod list is written (crash #1221).
     let game = Regex::new(r"(?m)^\s+minecraft: Minecraft (\S+)")
         .ok()?
-        .captures(text)?[1]
+        .captures(text)
+        .or_else(|| {
+            Regex::new(r"(?m)Loading Minecraft (\S+) with ")
+                .ok()?
+                .captures(text)
+        })
+        .or_else(|| {
+            Regex::new(r"(?m)^[ \t|\\]*- minecraft (\S+)[ \t]*$")
+                .ok()?
+                .captures(text)
+        })?[1]
         .to_owned();
-    let entry = Regex::new(&format!(
-        r"(?m)^\s+{}: .*? (\S+\+mc([0-9][0-9.]*))\s*$",
-        regex::escape(id)
-    ))
-    .ok()?;
-    let found = entry.captures(text)?;
-    let (version, built_for) = (found[1].to_owned(), found[2].to_owned());
+    let version = Regex::new(&format!(r"(?m)^\s+{}: .*? (\S+)\s*$", regex::escape(id)))
+        .ok()?
+        .captures(text)
+        .or_else(|| {
+            Regex::new(&format!(
+                r"(?mi)^[ \t|\\]*- {} (\S+)[ \t]*$",
+                regex::escape(id)
+            ))
+            .ok()?
+            .captures(text)
+        })?[1]
+        .to_owned();
+    let built_for = crate::crash_conflicts::minecraft_version_of(&version)?;
     let parts = |v: &str| -> Vec<u32> { v.split('.').filter_map(|p| p.parse().ok()).collect() };
     let (have, want) = (parts(&game), parts(&built_for));
     let at = |p: &[u32], i: usize| p.get(i).copied().unwrap_or(0);
@@ -1110,6 +1207,10 @@ fn resolver_updates(text: &str) -> Vec<(String, String)> {
             continue;
         }
         let id = &m[1];
+        // Java is not a mod: the runtime is chosen by the game version, never "updated" here.
+        if id == "java" {
+            continue;
+        }
         if let Some((_, required)) = updates.iter_mut().find(|(updated, _)| updated == id) {
             // Build metadata doesn't affect version precedence.
             let candidate = version.split_once('+').map_or(version, |(base, _)| base);
@@ -1521,6 +1622,129 @@ fn resolver_causes(text: &str) -> impl Iterator<Item = &str> {
         .filter(move |line| !has_reason || !line.contains("Immediate reason: ["))
 }
 
+/// The first whole number in a Java requirement ("[>=16]", "16 or later", "[1.8,)" gives 1.8 -> 8).
+fn java_major(version: &str) -> Option<u32> {
+    static NUMBER: OnceLock<Regex> = OnceLock::new();
+    let first = NUMBER
+        .get_or_init(|| Regex::new(r"\d+(?:\.\d+)?").unwrap())
+        .find(version)?
+        .as_str();
+    let (major, minor) = first.split_once('.').unwrap_or((first, ""));
+    let major: u32 = major.parse().ok()?;
+    // Java 8 and older call themselves "1.8".
+    if major == 1 && !minor.is_empty() {
+        minor.parse().ok()
+    } else {
+        Some(major)
+    }
+}
+
+/// `(mod name or id, Java it needs, Java the game has)` for every mod whose Java requirement is not met.
+fn java_requirements(text: &str) -> Vec<(String, u32, Option<u32>)> {
+    static HARD: OnceLock<Regex> = OnceLock::new();
+    static LINE: OnceLock<Regex> = OnceLock::new();
+    let hard = HARD.get_or_init(|| {
+        Regex::new(r"HARD_DEP(?:_NO_CANDIDATE)? (\S+) \S+ \{depends java @ ([^}\r\n]+)\}").unwrap()
+    });
+    let line = LINE.get_or_init(|| {
+        Regex::new(r"Mod '([^'\r\n]+)' \([^)\r\n]+\) \S+ requires (?:any version|version)? ?([^\r\n]*?) of (?:(?:mod )?'[^'\r\n]*' \(java\)|java), but only the wrong version is present: ([^!\s]+)").unwrap()
+    });
+    let mut out: Vec<(String, u32, Option<u32>)> = Vec::new();
+    let mut add = |name: String, needed: Option<u32>, have: Option<u32>| {
+        let Some(needed) = needed else { return };
+        match out.iter_mut().find(|(n, ..)| *n == name) {
+            Some(entry) => entry.2 = entry.2.or(have),
+            None => out.push((name, needed, have)),
+        }
+    };
+    for m in resolver_causes(text).flat_map(|l| hard.captures_iter(l)) {
+        add(
+            resolver_update_name(text, &m[1]).to_owned(),
+            java_major(&m[2]),
+            None,
+        );
+    }
+    for m in line.captures_iter(text) {
+        add(m[1].to_owned(), java_major(&m[2]), java_major(&m[3]));
+    }
+    // The HARD_DEP lines carry no installed version; the mod lines (if any) do.
+    let known = out.iter().find_map(|(.., have)| *have);
+    for entry in &mut out {
+        entry.2 = entry.2.or(known);
+    }
+    out
+}
+
+/// Whether Fabric reports a problem with something other than Java (a loader, Minecraft or mod).
+fn non_java_mod_line(text: &str) -> bool {
+    static LINE: OnceLock<Regex> = OnceLock::new();
+    LINE.get_or_init(|| {
+        Regex::new(r"Mod '[^'\r\n]+' \([^)\r\n]+\) \S+ (?:requires|is incompatible with) [^\r\n]*?(?:\(([^)\r\n]+)\)|of (minecraft|java)), (?:but only|yet a conflicting)").unwrap()
+    })
+    .captures_iter(text)
+    .any(|c| {
+        let id = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str());
+        id != "java"
+    })
+}
+
+fn java_mismatch(text: &str) -> Diagnosis {
+    let wanted = java_requirements(text);
+    if wanted.is_empty() {
+        return Diagnosis::none();
+    }
+    // Other mods' version problems keep their own diagnosis (the rules below report them).
+    if non_java_mod_line(text) {
+        return Diagnosis::none();
+    }
+    // Real missing or mismatched dependencies are reported as such; the Java mismatch follows.
+    let other = Some(resolution_log(text)).filter(|d| !d.title.is_empty());
+    let game = Regex::new(r"Loading Minecraft (\S+) with")
+        .ok()
+        .and_then(|re| re.captures(text).map(|c| c[1].to_owned()));
+    let build = match &game {
+        Some(game) => format!("a build made for {game}"),
+        None => "a build made for this Minecraft version".to_owned(),
+    };
+    let sentences: Vec<String> = wanted
+        .iter()
+        .map(|(name, needed, have)| match have {
+            Some(have) => {
+                format!("{name} needs Java {needed}, but this Minecraft version runs Java {have}.")
+            }
+            None => format!(
+                "{name} needs Java {needed}, but this Minecraft version runs an older Java."
+            ),
+        })
+        .collect();
+    let names: Vec<String> = wanted.iter().map(|(name, ..)| name.clone()).collect();
+    let advice = format!("Remove it or install {build}.");
+    let advice_many = format!("Remove them or install {build} of each.");
+    let java_detail = format!(
+        "{} {}",
+        sentences.join(" "),
+        if names.len() == 1 {
+            advice
+        } else {
+            advice_many
+        }
+    );
+    if let Some(mut other) = other {
+        other.detail = format!("{} {java_detail}", other.detail);
+        for name in names {
+            if !other.mods.contains(&name) {
+                other.mods.push(name);
+            }
+        }
+        return other;
+    }
+    let title = match wanted.as_slice() {
+        [(name, needed, _)] => format!("{name} needs Java {needed}"),
+        _ => format!("{} mods need a newer Java", wanted.len()),
+    };
+    Diagnosis::new(title, java_detail, names)
+}
+
 /// What Fabric's English resolver lines say is wrong with the mods (see the rule that calls this).
 fn resolution_log(text: &str) -> Diagnosis {
     let updates = resolver_updates(text);
@@ -1538,6 +1762,7 @@ fn resolution_log(text: &str) -> Diagnosis {
                 }
                 "minecraft" => {}
                 "fabricloader" => needs_newer_loader = true,
+                "java" => {}
                 // A concrete replacement identifies an installed dependency with the wrong version.
                 id if updates.iter().any(|(updated, _)| updated == id) => {}
                 _ => {
@@ -3429,6 +3654,13 @@ fn diagnose_log_rules(
             {
                 continue;
             }
+            // Crash #1219: a Vulkan backend that failed to start and then fell back to OpenGL
+            // explains nothing about a later failure.
+            if rule.pattern.starts_with("VK_ERROR_[A-Z_]+")
+                && recovered_backend_failure(text, matched.start())
+            {
+                continue;
+            }
             // A WARN line, or a mixin target probe, never proves a mod failed.
             if (matches!(
                 rule.pattern,
@@ -4483,6 +4715,77 @@ fn jvm_stall_diagnosis(snapshot: &str, text: &str, summary: &str) -> Option<(Dia
     })
 }
 
+pub(crate) const STARTUP_HANG_TITLE: &str =
+    "The game stopped responding while starting and Windows closed it";
+
+/// `<total> MB total, <free> MB free` from the launch's memory line, last one wins.
+fn memory_line_mb(text: &str) -> Option<(u64, u64)> {
+    static MEMORY: OnceLock<Regex> = OnceLock::new();
+    let memory = MEMORY.get_or_init(|| Regex::new(r"(\d+) MB total, (\d+) MB free").unwrap());
+    let c = memory.captures_iter(text).last()?;
+    Some((c[1].parse().ok()?, c[2].parse().ok()?))
+}
+
+/// The watchdog's `hang begin` plus Windows' 0xCFFFFFFF exit, with no native fault and no world
+/// joined yet: Windows ended a game that was still starting (crash #1219). When the stuck frame is
+/// a file or class read and the PC is short on memory, say what to do about that.
+fn startup_hang_closed_diagnosis(text: &str, summary: &str) -> Option<(Diagnosis, String)> {
+    let (_, dump) = text.rsplit_once("[Arctic diagnostics] hang begin")?;
+    if !text.contains("0xCFFFFFFF")
+        || text.contains("hs_err_pid")
+        || text.lines().any(|line| {
+            line.contains("[Arctic diagnostics] native fault: ") && !line.contains("no matching")
+        })
+        || [
+            "Joining world",
+            "Starting integrated minecraft server",
+            "Preparing spawn area",
+            "logged in with entity id",
+        ]
+        .iter()
+        .any(|joined| text.contains(joined))
+    {
+        return None;
+    }
+    let dump = dump.split("\n---- ").next().unwrap_or(dump);
+    let io_frame = dump.lines().find(|line| {
+        [
+            "RandomAccessFile.read",
+            "KnotClassDelegate.getRawClassByteArray",
+            "JarFile.",
+            "ZipFile.",
+            "ZipFile$",
+            "FileInputStream.read",
+        ]
+        .iter()
+        .any(|needle| line.contains(needle))
+    });
+    let mut detail =
+        "Windows closed the game because it stopped responding while it was still loading. "
+            .to_owned();
+    if let Some(frame) = io_frame {
+        let low_memory =
+            memory_line_mb(text).is_some_and(|(total, free)| free < 500 || total <= 4096);
+        detail.push_str("It was reading a file from disk when it got stuck. ");
+        if low_memory {
+            detail.push_str("This computer is short on memory, so the disk is slow or Windows is swapping. Close other apps, use fewer mods or a lighter pack, then try again.");
+        } else {
+            detail.push_str("The disk may be slow. Close other apps and try again.");
+        }
+        return Some((
+            Diagnosis::new(STARTUP_HANG_TITLE, detail, Vec::new()),
+            format!("{summary}\n{}", frame.trim()),
+        ));
+    }
+    detail.push_str(
+        "Close other apps and try again; if it keeps happening, remove recently added mods.",
+    );
+    Some((
+        Diagnosis::new(STARTUP_HANG_TITLE, detail, Vec::new()),
+        summary.to_owned(),
+    ))
+}
+
 /// A heap at 90% or more of its maximum, or a freeze with heavy GC: the matched line.
 fn memory_pressure(text: &str) -> Option<&str> {
     let heap =
@@ -4669,6 +4972,9 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
                             || call.contains(".CreateWorldScreen.")
                     })
             });
+        if !create_world && let Some(diagnosis) = startup_hang_closed_diagnosis(text, summary) {
+            return Some(diagnosis);
+        }
         let title = if create_world {
             "The game was closed while the Create World screen was loading"
         } else {
@@ -4820,6 +5126,54 @@ fn native_first_error(text: &str) -> Option<Cow<'_, str>> {
     Some(summary.into())
 }
 
+/// Whether a `<log4j:Event ... level="...">` open tag is INFO/DEBUG/TRACE; `None` for other lines.
+fn log4j_event_quiet(line: &str) -> Option<bool> {
+    let (_, tag) = line.split_once("<log4j:Event ")?;
+    let level = tag.split_once("level=\"")?.1.split('"').next()?;
+    Some(matches!(
+        level.to_ascii_uppercase().as_str(),
+        "INFO" | "DEBUG" | "TRACE"
+    ))
+}
+
+/// A Vulkan backend creation failure at `at` that the game recovered from: the failure is a
+/// `BackendCreationException` / "Failed to create backend" record and `Using graphics backend
+/// OpenGL` is logged after it (crash #1219). A failure with no OpenGL fallback is not recovered.
+fn recovered_backend_failure(text: &str, at: usize) -> bool {
+    const FALLBACK: &str = "Using graphics backend OpenGL";
+    let Some(fallback) = text.rfind(FALLBACK) else {
+        return false;
+    };
+    if fallback <= at {
+        return false;
+    }
+    let before = &text[..at];
+    let start = before.rfind("\n[").map_or(0, |n| n + 1);
+    let record_end = text[at..]
+        .find("\n[")
+        .map_or(text.len(), |n| at + n)
+        .min(fallback);
+    let record = &text[start..record_end];
+    record.contains("BackendCreationException") || record.contains("Failed to create backend")
+}
+
+/// Offset of `line` (a slice of `text`) in `text`.
+fn offset_in(text: &str, line: &str) -> usize {
+    (line.as_ptr() as usize).saturating_sub(text.as_ptr() as usize)
+}
+
+/// BadOptimizations ships a ModMenu entry that cannot load on some versions; Mod Menu logs it
+/// and carries on, so it never explains a crash (crash #1219).
+fn harmless_modmenu_noise(line: &str) -> bool {
+    line.contains("provides a broken implementation of ModMenuApi")
+}
+
+/// Arctic's friends poll logs its failed connections; they never explain a crash.
+fn harmless_network_noise(line: &str) -> bool {
+    line.contains("Arctic friends: ")
+        && (line.contains("timed out") || line.contains("SocketTimeoutException"))
+}
+
 /// Prefer the captured exception or a crash document. In ordinary logs, require an exception
 /// followed by a Java stack frame in the same log record.
 fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&'a str> {
@@ -4849,8 +5203,27 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
     let select = |text: &'a str, report: bool| {
         let mut warning = false;
         let mut at_tail_start = true;
+        let mut quiet_event = false;
         let mut lines = text.lines();
         while let Some(line) = lines.next() {
+            if let Some(quiet) = log4j_event_quiet(line) {
+                quiet_event = quiet;
+            } else if line.starts_with('[')
+                && !line.starts_with("[stdout]")
+                && !line.starts_with("[stderr]")
+            {
+                quiet_event = false;
+            }
+            if !report && (quiet_event || harmless_network_noise(line)) {
+                continue;
+            }
+            if !report
+                && !line.starts_with('\t')
+                && line.contains("BackendCreationException")
+                && recovered_backend_failure(text, offset_in(text, line))
+            {
+                continue;
+            }
             if !report && exception_record_boundary(line) {
                 at_tail_start = line.starts_with("---- logs/") && line.ends_with(" ----");
                 warning = line.contains("/WARN]")
@@ -4892,7 +5265,7 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
             {
                 warning = true;
             }
-            if !report && services_key_failure(line) {
+            if !report && (services_key_failure(line) || harmless_modmenu_noise(line)) {
                 warning = true;
             }
             // A log tail may also start inside a recipe reload error.
@@ -5116,6 +5489,12 @@ impl Report {
         } else {
             java_error
         };
+        // Without a real error, name the exit instead of leaving harmless network noise (the
+        // friends poll's timeouts) as the only exception-looking line for the report to pick up.
+        let noise_only = error.is_none()
+            && title.starts_with("Game exited with code")
+            && all.lines().any(harmless_network_noise);
+        let error = error.or(noise_only.then_some(title));
         if let Some(error) = error {
             priority.push_str(&format!(
                 "\n{FIRST_ERROR_HEADER}\n{}\n",
@@ -5908,6 +6287,8 @@ fn first_exceptions(text: &str) -> String {
             body.push(next);
         }
         if handled_log_record(line, body.iter().copied())
+            || harmless_modmenu_noise(line)
+            || recovered_backend_failure(text, offset_in(text, line) + 1)
             || !body.iter().any(|l| l.trim_start().starts_with("at "))
         {
             continue;
@@ -8207,6 +8588,52 @@ J  7821 c2 net.vulkanmod.vulkan.Renderer.drawIndexed(I)V (74 bytes) @ 0x000001f9
 
     const REPORT_1105: &str = include_str!("../tests/fixtures/crash-1105-sdl-native-exit.log");
     const FAULT_1105: &str = "[Arctic diagnostics] native fault: module=atio6axx.dll; version=31.0.12031.1004; exception=0xc0000005; offset=0x00000000009f1e2a";
+
+    const FRIENDS_1205: &str = "[stdout]   <log4j:Event logger=\"Arctic\" timestamp=\"1798130766095\" level=\"INFO\" thread=\"arctic-social\">\n[stdout]     <log4j:Message><![CDATA[Arctic friends: java.net.SocketTimeoutException: Connect timed out]]></log4j:Message>\n[stdout]   </log4j:Event>";
+
+    #[test]
+    fn friends_timeout_is_not_the_first_error_1205() {
+        let log = format!("{FRIENDS_1205}\n{FRIENDS_1205}");
+        assert_eq!(first_java_error(&log, None), None);
+        let lines: Vec<&str> = [
+            "──── Launching test-instance (26.4) as brksfrb ────",
+            "[22:08:44] [main/INFO] Loading Minecraft 26.4 with Fabric Loader 0.20.1",
+        ]
+        .into_iter()
+        .chain(FRIENDS_1205.lines())
+        .chain(FRIENDS_1205.lines())
+        .collect();
+        let report = Report::build(
+            "26.4",
+            "Fabric",
+            "Game exited with code 1 (0x00000001)",
+            &lines,
+            &[],
+            None,
+            None,
+        );
+        let first = report.log.split_once(FIRST_ERROR_HEADER).unwrap().1;
+        let first = first.trim_start().lines().next().unwrap();
+        assert_eq!(first, "Game exited with code 1 (0x00000001)");
+        assert!(!first.contains("Arctic friends"));
+    }
+
+    #[test]
+    fn info_events_are_skipped_but_warn_and_error_events_stay_eligible() {
+        let body = "    <log4j:Message><![CDATA[boom]]></log4j:Message>\n    java.lang.IllegalStateException: boom\n\tat example.Game.run(Game.java:1)\n";
+        let event = |level: &str| {
+            format!(
+                "  <log4j:Event logger=\"x\" timestamp=\"1\" level=\"{level}\" thread=\"main\">\n{body}  </log4j:Event>\n"
+            )
+        };
+        for quiet in ["INFO", "DEBUG"] {
+            assert_eq!(first_java_error(&event(quiet), None), None, "{quiet}");
+        }
+        for loud in ["WARN", "ERROR", "FATAL"] {
+            let text = event(loud);
+            assert!(first_java_error(&text, None).is_some(), "{loud}");
+        }
+    }
 
     #[test]
     fn authlib_401_variants_are_never_the_first_error() {
@@ -10674,6 +11101,70 @@ Fix: add [], remove [], replace [[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 (
         assert!(!d.detail.contains("isn't installed"));
     }
 
+    const CRASH_1198: &str = "[10:00:00] [main/INFO]: Loading Minecraft 1.16.5 with Fabric Loader 0.16.9
+[10:00:01] [main/INFO]: Reason: [HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}]
+[10:00:01] [main/INFO]: Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])]
+[10:00:01] [main/ERROR]: Incompatible mods found!
+ - Mod 'Better Fight' (better_fight) 1.1.6 requires version 16 or later of 'Java' (java), but only the wrong version is present: 8!";
+
+    #[test]
+    fn crash_1198_names_the_java_mismatch_not_a_mod_update() {
+        let d = diagnose(CRASH_1198).unwrap();
+        assert_eq!(d.title, "Better Fight needs Java 16");
+        assert_eq!(
+            d.detail,
+            "Better Fight needs Java 16, but this Minecraft version runs Java 8. Remove it or install a build made for 1.16.5."
+        );
+        assert!(!d.detail.contains("Also update") && !d.title.contains("updating together"));
+        assert_eq!(d.mods, vec!["Better Fight".to_owned()]);
+    }
+
+    #[test]
+    fn a_hard_dep_java_line_alone_does_not_say_also_update_java() {
+        let log = "Reason: [HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}]
+Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])]";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "better_fight needs Java 16");
+        assert!(d.detail.contains("runs an older Java"), "{}", d.detail);
+        assert!(d.detail.contains("this Minecraft version."), "{}", d.detail);
+        assert!(!d.detail.contains("Also update") && !d.detail.contains("  "));
+        assert!(!d.detail.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn java_next_to_a_missing_dependency_keeps_them_apart() {
+        let log = "Loading Minecraft 1.16.5 with Fabric Loader 0.16.9
+Reason: [HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}, HARD_DEP_NO_CANDIDATE other 1.0 {depends lib @ [>=2]}]
+Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])]";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "A mod dependency is missing");
+        assert!(d.detail.contains("other needs lib"), "{}", d.detail);
+        assert!(
+            d.detail.contains("better_fight needs Java 16"),
+            "{}",
+            d.detail
+        );
+        assert!(!d.detail.contains("Also update"), "{}", d.detail);
+    }
+
+    #[test]
+    fn a_real_update_next_to_java_is_not_mixed_with_java() {
+        let log = "Reason: [HARD_DEP better_fight 1.1.6 {depends java @ [>=16]}, HARD_DEP betterblockentities 1.2.1 {depends sodium @ [>=0.8.12]}]
+Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])], replace [[sodium 0.6.13+mc1.21.1] -> add:sodium 0.8.12 ([[0.8.12,\u{221e})])]";
+        let d = diagnose(log).unwrap();
+        assert!(
+            d.detail.contains("Also update sodium to 0.8.12"),
+            "{}",
+            d.detail
+        );
+        assert!(!d.detail.contains("update java") && !d.detail.contains("Also update java"));
+        assert!(
+            d.detail.contains("better_fight needs Java 16"),
+            "{}",
+            d.detail
+        );
+    }
+
     #[test]
     fn wrong_minecraft_version() {
         let log = "- Mod 'Old Mod' (old) 1.0 requires version 1.20.1 of minecraft, but only the wrong version is present: 1.21.6!";
@@ -11803,6 +12294,38 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
             	sodium: Sodium 0.8.13+mc1.21.1
 ";
         assert_eq!(diagnose(near).unwrap().title, "sodium failed to load");
+    }
+
+    /// Crash #1221: only the loader's log lists the mods ("- iris 1.12.3+mc26.3"), and the mixin
+    /// failure is an `@Shadow` that is "not located", not an injection error.
+    #[test]
+    fn a_shadow_miss_in_a_mod_built_for_another_minecraft_version_says_so() {
+        let log = "[10:00:00] [main/INFO] (FabricLoader) Loading Minecraft 26.1.2 with Fabric Loader 0.18.1
+[10:00:00] [main/INFO] (FabricLoader) Loading 3 mods:
+\t- fabric-api 0.150.0+26.1
+\t- iris 1.12.3+mc26.3
+\t- sodium 0.8.9+mc26.1.2
+[10:00:05] [main/ERROR] (mixin) Mixin apply for mod iris failed iris.mixins.json:MixinSystemReport -> net.minecraft.SystemReport: org.spongepowered.asm.mixin.transformer.throwables.InvalidMixinException @Shadow method setDetail in iris.mixins.json:MixinSystemReport from mod iris was not located in the target class net.minecraft.SystemReport. No refMap loaded.
+";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "iris is for another Minecraft version");
+        assert!(
+            d.detail
+                .contains("iris 1.12.3+mc26.3 is built for Minecraft 26.3"),
+            "{}",
+            d.detail
+        );
+        assert!(d.detail.contains("this game is 26.1.2"), "{}", d.detail);
+        assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
+        // The same crash with the version written "+26.3" (Modrinth's own number).
+        let plain = log.replace("1.12.3+mc26.3", "1.12.3+26.3");
+        assert_eq!(
+            diagnose(&plain).unwrap().title,
+            "iris is for another Minecraft version"
+        );
+        // A build for this very game is not blamed on its version.
+        let same = log.replace("1.12.3+mc26.3", "1.11.4+mc26.1.2");
+        assert_eq!(diagnose(&same).unwrap().title, "iris failed to load");
     }
 
     #[test]
@@ -13160,5 +13683,199 @@ mod jvm_fatal_tests {
         let (start, report, _) = java_fatal_error_at(&text).unwrap();
         assert_eq!(&text[start..start + report.len()], report);
         assert!(text[start..].starts_with(JAVA_FATAL_HEADER));
+    }
+
+    const EARLY_TAIL: &str = "Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.IllegalStateException: Can't getDevice() before it was initialized [in thread \"Render thread\"]\n\tat knot//com.mojang.blaze3d.systems.RenderSystem.getDevice(RenderSystem.java:299)\n\tat knot//net.minecraft.class_11228.<clinit>(class_11228.java:87)\n";
+
+    fn early_trace(frames: &str) -> String {
+        format!(
+            "[Arctic diagnostics] vanilla crash: Initializing game\n\
+             java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.class_11228\n\
+             \tat knot//net.minecraft.class_757.<init>(class_757.java:176)\n\
+             {EARLY_TAIL}{frames}\
+             \tat net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:414)\n\
+             \tat net.fabricmc.loader.impl.game.minecraft.Hooks.startClient(Hooks.java:52)\n"
+        )
+    }
+
+    #[test]
+    fn early_get_device_from_injected_client_is_named_and_flagged() {
+        // Shape of crash #1206: obfuscated frames with control characters and native methods.
+        let text = early_trace(
+            "\tat u\u{12}\u{1c}\u{6}.\n4\u{18}r\u{1d}c2.\u{10}c(Native Method)\n\
+             \tat knot//net.java.l.n(Native Method)\n\
+             \tat knot//net.java.l.a(Unknown Source)\n\
+             \tat knot//net.java.h.onInitialize(Unknown Source)\n",
+        );
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "A mod touches rendering too early during startup");
+        assert!(d.detail.contains("net.java.h"), "{}", d.detail);
+        assert!(d.detail.contains("injected or cheat client"));
+        assert!(!d.detail.contains('\u{2013}') && !d.detail.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn early_get_device_from_normal_mod_is_named_without_cheat_note() {
+        let text = early_trace(
+            "\tat knot//com.example.nicemod.NiceModClient.onInitializeClient(NiceModClient.java:21)\n",
+        );
+        let d = diagnose(&text).unwrap();
+        assert_eq!(d.title, "A mod touches rendering too early during startup");
+        assert!(d.detail.contains("com.example.nicemod.NiceModClient"));
+        assert!(!d.detail.contains("cheat"));
+    }
+
+    #[test]
+    fn early_get_device_without_entrypoint_is_not_claimed() {
+        let text =
+            format!("{EARLY_TAIL}\tat knot//net.minecraft.class_310.<init>(class_310.java:475)\n");
+        assert_ne!(
+            diagnose(&text).map(|d| d.title),
+            Some("A mod touches rendering too early during startup".to_owned())
+        );
+    }
+
+    #[test]
+    fn missing_class_without_getdevice_is_still_a_version_mismatch() {
+        let d = diagnose(
+            "java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.class_11228\n\
+             \tat knot//net.minecraft.class_757.<init>(class_757.java:176)\n",
+        )
+        .unwrap();
+        assert_eq!(d.title, "A mod is for a different version");
+    }
+
+    #[test]
+    fn crash_1206_real_trace_names_the_injected_entrypoint() {
+        let text = "---- vanilla crash ----\n\
+    [Arctic diagnostics] vanilla crash: Initializing game\n\
+    [Arctic diagnostics] vanilla crash trace java.lang.NoClassDefFoundError: Could not initialize class net.minecraft.class_11228\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.minecraft.class_757.<init>(class_757.java:176)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.minecraft.class_310.<init>(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.minecraft.client.main.Main.main(Main.java:234)\n\
+    [Arctic diagnostics] vanilla crash trace \tat net.fabricmc.loader.impl.game.minecraft.MinecraftGameProvider.launch(MinecraftGameProvider.java:517)\n\
+    [Arctic diagnostics] vanilla crash trace \tat net.fabricmc.loader.impl.launch.knot.Knot.launch(Knot.java:72)\n\
+    [Arctic diagnostics] vanilla crash trace \tat net.fabricmc.loader.impl.launch.knot.KnotClient.main(KnotClient.java:23)\n\
+    [Arctic diagnostics] vanilla crash trace Caused by: java.lang.ExceptionInInitializerError: Exception java.lang.IllegalStateException: Can't getDevice() before it was initialized [in thread \"Render thread\"]\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//com.mojang.blaze3d.systems.RenderSystem.getDevice(RenderSystem.java:299)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.minecraft.class_11228.<clinit>(class_11228.java:87)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.\n\
+    [Arctic diagnostics] vanilla crash trace 4\u{18}r\u{1d}\u{1a}c2\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}3\u{19}.\u{10}c\u{c}51\u{19}pkwztsze\u{1}d(Native Method)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.\n\
+    [Arctic diagnostics] vanilla crash trace 4\u{18}r\u{1d}\u{1a}c2\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}3\u{19}.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.zhi\u{6}a\u{15}qp\u{14}\u{7f}\u{16}f\u{17}\u{1e}se\u{1d}\u{1a}jtc\u{14}\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}\u{16}\u{19}.\u{b}\u{1f}g\u{13}\u{3}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.zhi\u{6}a\u{15}qp\u{14}\u{7f}\u{16}f\u{17}\u{1e}se\u{1d}\u{1a}jtc\u{14}\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}\u{16}\u{19}.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.4\u{1}2gx\u{1e}seb\u{6}\u{17}k\u{c}\u{19}0\u{4}\u{2}cj\u{f}\u{12}b\u{1d}\u{6}\u{16}\u{6}\u{13}c.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.um\u{4}n\u{4}y\u{f}l\u{f}cq\u{f}\u{12}b\u{1d}\u{6}\u{16}\u{6}rc.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.cu\u{5}cw\u{f}\u{13}b\u{1d}\u{6}\u{16}\u{6}f\u{8}.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.ijn\u{1c}wu\u{5}\u{8}g\u{7f}\u{16}f\u{18}\u{2}3\u{11}s\u{f}h\u{14}\u{b}\u{7}c2\u{15}n\tvocn\u{f}ab\u{1d}\u{6}\u{16}\u{6}dn.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.ijn\u{1c}wu\u{5}\u{8}g\u{7f}\u{16}f\u{18}\u{2}3\u{11}s\u{f}h\u{14}\u{b}\u{7}c2\u{15}n\tvocn\u{f}ab\u{1d}\u{6}\u{16}\u{6}dn.\u{b}\u{1f}g\u{13}\u{2}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.\n\
+    [Arctic diagnostics] vanilla crash trace 4\u{18}r\u{1d}\u{1a}c2\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}3\u{19}.\u{b}\u{1f}g\u{13}\u{16}c\u{1d}\u{16}(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat u\u{12}\u{1c}\u{6}.\n\
+    [Arctic diagnostics] vanilla crash trace 4\u{18}r\u{1d}\u{1a}c2\u{f}\u{19}b\u{1d}\u{6}\u{16}\u{6}3\u{19}.<init>(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.java.l.n(Native Method)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.java.l.a(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.java.h.onInitialize(Unknown Source)\n\
+    [Arctic diagnostics] vanilla crash trace \tat net.fabricmc.loader.impl.FabricLoaderImpl.invokeEntrypoints(FabricLoaderImpl.java:414)\n\
+    [Arctic diagnostics] vanilla crash trace \tat net.fabricmc.loader.impl.game.minecraft.Hooks.startClient(Hooks.java:52)\n\
+    [Arctic diagnostics] vanilla crash trace \tat knot//net.minecraft.class_310.<init>(class_310.java:475)\n\
+    [Arctic diagnostics] vanilla crash trace \t... 4 more\n\
+    ";
+        let d = diagnose(text).unwrap();
+        assert_eq!(d.title, "A mod touches rendering too early during startup");
+        assert!(d.detail.contains("net.java.h"), "{}", d.detail);
+        assert!(d.detail.contains("injected or cheat client"));
+    }
+
+    const VULKAN_FALLBACK_1219: &str =
+        include_str!("../tests/fixtures/crash-1219-vulkan-fallback-startup-hang.log");
+
+    #[test]
+    fn recovered_vulkan_failure_with_startup_hang_is_not_a_driver_failure_1219() {
+        let (d, matched) = diagnose_match(VULKAN_FALLBACK_1219, None).unwrap();
+        assert_eq!(d.title, STARTUP_HANG_TITLE);
+        assert_eq!(
+            d.title,
+            "The game stopped responding while starting and Windows closed it"
+        );
+        assert!(d.detail.contains("Close other apps"), "{}", d.detail);
+        assert!(d.detail.contains("lighter pack"), "{}", d.detail);
+        assert!(d.detail.contains("swapping"), "{}", d.detail);
+        assert!(!d.title.contains("graphics driver"));
+        assert!(!d.detail.contains('\u{2014}'));
+        assert!(matched.contains("RandomAccessFile.readBytes0"), "{matched}");
+        assert_eq!(first_java_error(VULKAN_FALLBACK_1219, None), None);
+
+        // The same failure logged as an ERROR record is still a recovered one.
+        let loud = VULKAN_FALLBACK_1219.replace("Render thread/WARN", "Render thread/ERROR");
+        assert_eq!(first_java_error(&loud, None), None);
+        assert_eq!(diagnose(&loud).unwrap().title, STARTUP_HANG_TITLE);
+
+        let vulkan_error = "[20:41:19] [Render thread/ERROR] (Minecraft) Failed to create backend Vulkan\ncom.mojang.blaze3d.systems.BackendCreationException: VK_ERROR_INCOMPATIBLE_DRIVER\n\tat knot//com.mojang.blaze3d.vulkan.VulkanBackend.createDevice(VulkanBackend.java:118)\n";
+        let loud_log = format!("{vulkan_error}{VULKAN_FALLBACK_1219}");
+        for log in [VULKAN_FALLBACK_1219, loud_log.as_str(), loud.as_str()] {
+            let lines: Vec<&str> = log.lines().collect();
+            let report = Report::build(
+                "26.2",
+                "Fabric",
+                "Game exited with code -805306369 (0xCFFFFFFF)",
+                &lines,
+                &[],
+                None,
+                None,
+            );
+            assert_eq!(report.title, STARTUP_HANG_TITLE);
+            for header in [FIRST_ERROR_HEADER, "---- first exceptions ----"] {
+                if let Some((_, rest)) = report.log.split_once(header) {
+                    let section = rest.split("\n---- ").next().unwrap_or(rest);
+                    assert!(
+                        !section.contains("class_437") && !section.contains("VK_ERROR"),
+                        "{header}: {}",
+                        report.log
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unrecovered_vulkan_failure_stays_in_first_exceptions_1219() {
+        let log = "[20:41:19] [Render thread/ERROR] (Minecraft) Failed to create backend Vulkan\ncom.mojang.blaze3d.systems.BackendCreationException: VK_ERROR_INCOMPATIBLE_DRIVER\n\tat knot//com.mojang.blaze3d.vulkan.VulkanBackend.createDevice(VulkanBackend.java:118)\n";
+        assert!(first_exceptions(log).contains("VK_ERROR_INCOMPATIBLE_DRIVER"));
+    }
+
+    #[test]
+    fn startup_hang_without_low_memory_or_file_frame_keeps_a_plain_hint_1219() {
+        let roomy = VULKAN_FALLBACK_1219
+            .replace("3985 MB total, 253 MB free", "16384 MB total, 8000 MB free");
+        let d = diagnose(&roomy).unwrap();
+        assert_eq!(d.title, STARTUP_HANG_TITLE);
+        assert!(!d.detail.contains("swapping"), "{}", d.detail);
+    }
+
+    #[test]
+    fn vulkan_failure_without_opengl_fallback_keeps_the_driver_diagnosis_1219() {
+        let log = "[20:41:19] [Render thread/ERROR] (Minecraft) Failed to create backend Vulkan\ncom.mojang.blaze3d.systems.BackendCreationException: VK_ERROR_INCOMPATIBLE_DRIVER\n\tat knot//com.mojang.blaze3d.vulkan.VulkanBackend.createDevice(VulkanBackend.java:118)\n";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "The graphics driver failed");
+        assert!(d.detail.contains("VK_ERROR_INCOMPATIBLE_DRIVER"));
+        assert!(
+            first_java_error(log, None).is_some_and(|e| e.contains("BackendCreationException"))
+        );
+        // A fallback logged BEFORE the failure does not recover it.
+        let before = format!(
+            "[20:41:00] [Render thread/INFO] (Minecraft) Using graphics backend OpenGL\n{log}"
+        );
+        assert_eq!(
+            diagnose(&before).unwrap().title,
+            "The graphics driver failed"
+        );
+    }
+
+    #[test]
+    fn modmenu_badoptimizations_error_is_never_the_first_error_1219() {
+        let log = "[20:42:40] [Render thread/ERROR] (FabricLoader/ModMenu) badoptimizations provides a broken implementation of ModMenuApi\njava.lang.NoClassDefFoundError: net/minecraft/class_437\n\tat knot//example.Foo.bar(Foo.java:1)\n";
+        assert_eq!(first_java_error(log, None), None);
     }
 }

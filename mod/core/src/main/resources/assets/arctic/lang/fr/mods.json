@@ -546,6 +546,8 @@
   "mods.lines": "Lignes",
   "mods.lines_in_the_glass": "Lignes dans le verre",
   "mods.lines_like_are_never_stacked": "Les lignes comme ------- ne sont jamais empilées",
+  "mods.loading_screen": "Écran de chargement Arctic",
+  "mods.loading_screen_hint": "Une aurore et de la neige pour jouer, à la place de l'écran rouge de Mojang",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Verrouille des emplacements d'inventaire pour que leurs objets ne soient pas déplacés ou jetés par accident",
   "mods.lock_key": "Touche de verrouillage",
   "mods.lock_slots": "Verrouillage d'emplacements",

@@ -546,6 +546,8 @@
   "mods.lines": "行",
   "mods.lines_in_the_glass": "ガラスの中の線",
   "mods.lines_like_are_never_stacked": "------- のような行はまとめません",
+  "mods.loading_screen": "Arcticの読み込み画面",
+  "mods.loading_screen_hint": "赤いMojang画面の代わりに、オーロラと遊べる雪を表示します",
   "mods.lock_inventory_slots_so_their_items_cant_be": "インベントリのスロットをロックして、アイテムを誤って動かしたり捨てたりしないようにします",
   "mods.lock_key": "ロックキー",
   "mods.lock_slots": "スロットロック",

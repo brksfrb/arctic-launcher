@@ -546,6 +546,8 @@
   "mods.lines": "Lines",
   "mods.lines_in_the_glass": "Lines in the glass",
   "mods.lines_like_are_never_stacked": "Lines like ------- are never stacked",
+  "mods.loading_screen": "Arctic loading screen",
+  "mods.loading_screen_hint": "Aurora and snow to play with instead of the red Mojang screen",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Lock inventory slots so their items can't be moved or dropped by accident",
   "mods.lock_key": "Lock key",
   "mods.lock_slots": "Lock Slots",

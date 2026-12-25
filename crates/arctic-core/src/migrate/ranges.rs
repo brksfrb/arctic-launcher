@@ -66,7 +66,7 @@ pub(crate) fn version_matches(pred: &str, version: &str) -> Option<bool> {
 /// The numbers of a release version (`1.21.4` → [1, 21, 4]); `None` for
 /// snapshots and anything else that doesn't order simply.
 fn numbers(v: &str) -> Option<Vec<u64>> {
-    let core = v.split(['-', '+']).next()?;
+    let core = v.trim().trim_start_matches('v').split(['-', '+']).next()?;
     let parts: Option<Vec<u64>> = core.split('.').map(|p| p.parse().ok()).collect();
     parts.filter(|p| !p.is_empty())
 }

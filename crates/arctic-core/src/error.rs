@@ -42,6 +42,10 @@ pub enum Error {
     #[error("authentication failed: {0}")]
     Auth(String),
 
+    /// An update left out on purpose; the old file stays. The text says why.
+    #[error("{0}")]
+    UpdateSkipped(String),
+
     #[error("the Arctic account session has ended")]
     ArcticSignedOut,
 

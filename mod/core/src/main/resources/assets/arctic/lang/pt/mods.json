@@ -546,6 +546,8 @@
   "mods.lines": "Linhas",
   "mods.lines_in_the_glass": "Linhas no vidro",
   "mods.lines_like_are_never_stacked": "Linhas como ------- nunca são empilhadas",
+  "mods.loading_screen": "Tela de carregamento do Arctic",
+  "mods.loading_screen_hint": "Aurora e neve para brincar no lugar da tela vermelha da Mojang",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Trave espaços do inventário para que os itens não sejam movidos ou largados por acidente",
   "mods.lock_key": "Tecla de trava",
   "mods.lock_slots": "Travar espaços",

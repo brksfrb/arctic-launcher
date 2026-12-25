@@ -546,6 +546,8 @@
   "mods.lines": "Regels",
   "mods.lines_in_the_glass": "Lijnen in het glas",
   "mods.lines_like_are_never_stacked": "Regels zoals ------- worden nooit gestapeld",
+  "mods.loading_screen": "Arctic-laadscherm",
+  "mods.loading_screen_hint": "Noorderlicht en sneeuw om mee te spelen in plaats van het rode Mojang-scherm",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Vergrendel inventarisvakken zodat hun voorwerpen niet per ongeluk worden verplaatst of weggegooid",
   "mods.lock_key": "Vergrendeltoets",
   "mods.lock_slots": "Vakken vergrendelen",

@@ -546,6 +546,8 @@
   "mods.lines": "Righe",
   "mods.lines_in_the_glass": "Linee nel vetro",
   "mods.lines_like_are_never_stacked": "Le righe come ------- non vengono mai impilate",
+  "mods.loading_screen": "Schermata di caricamento Arctic",
+  "mods.loading_screen_hint": "Aurora e neve con cui giocare al posto della schermata rossa di Mojang",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Blocca gli slot dell'inventario così i loro oggetti non vengono spostati o gettati per sbaglio",
   "mods.lock_key": "Tasto di blocco",
   "mods.lock_slots": "Blocco slot",

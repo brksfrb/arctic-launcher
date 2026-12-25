@@ -546,6 +546,8 @@
   "mods.lines": "줄",
   "mods.lines_in_the_glass": "유리 안의 선",
   "mods.lines_like_are_never_stacked": "------- 같은 줄은 절대 합치지 않습니다",
+  "mods.loading_screen": "Arctic 로딩 화면",
+  "mods.loading_screen_hint": "빨간 Mojang 화면 대신 오로라와 가지고 놀 수 있는 눈을 표시합니다",
   "mods.lock_inventory_slots_so_their_items_cant_be": "인벤토리 칸을 잠가 아이템이 실수로 옮겨지거나 버려지지 않게 합니다",
   "mods.lock_key": "잠금 키",
   "mods.lock_slots": "칸 잠금",

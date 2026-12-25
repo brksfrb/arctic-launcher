@@ -546,6 +546,8 @@
   "mods.lines": "Linie",
   "mods.lines_in_the_glass": "Linie w szkle",
   "mods.lines_like_are_never_stacked": "Wiersze takie jak ------- nigdy nie są łączone",
+  "mods.loading_screen": "Ekran ładowania Arctic",
+  "mods.loading_screen_hint": "Zorza i śnieg do zabawy zamiast czerwonego ekranu Mojang",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Zablokuj sloty ekwipunku, aby ich przedmioty nie zostały przypadkiem przeniesione lub wyrzucone",
   "mods.lock_key": "Klawisz blokady",
   "mods.lock_slots": "Blokada slotów",

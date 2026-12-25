@@ -546,6 +546,8 @@
   "mods.lines": "Строки",
   "mods.lines_in_the_glass": "Линии в стекле",
   "mods.lines_like_are_never_stacked": "Строки вроде ------- никогда не объединяются",
+  "mods.loading_screen": "Экран загрузки Arctic",
+  "mods.loading_screen_hint": "Северное сияние и снег, с которым можно играть, вместо красного экрана Mojang",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Блокируйте слоты инвентаря, чтобы их предметы нельзя было случайно переместить или выбросить",
   "mods.lock_key": "Клавиша блокировки",
   "mods.lock_slots": "Блокировка слотов",

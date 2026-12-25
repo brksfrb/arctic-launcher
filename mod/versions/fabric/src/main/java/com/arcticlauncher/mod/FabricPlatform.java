@@ -435,6 +435,13 @@ final class FabricPlatform implements Platform {
 		return Compat.FEATURES;
 	}
 
+	//#if MC >= 1.18
+	@Override
+	public boolean hasLoadingScreen() {
+		return !GlassRenderMixinPlugin.otherLoadingScreen(net.fabricmc.loader.api.FabricLoader.getInstance()::isModLoaded);
+	}
+	//#endif
+
 	@Override
 	public boolean boatRotationWorks() {
 		return true;

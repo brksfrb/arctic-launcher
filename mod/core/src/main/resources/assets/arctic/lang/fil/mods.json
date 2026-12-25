@@ -546,6 +546,8 @@
   "mods.lines": "Mga Linya",
   "mods.lines_in_the_glass": "Mga linya sa salamin",
   "mods.lines_like_are_never_stacked": "Ang mga linyang gaya ng ------- ay hindi kailanman pinagsasama",
+  "mods.loading_screen": "Arctic loading screen",
+  "mods.loading_screen_hint": "Aurora at niyebeng mapaglalaruan sa halip na pulang Mojang screen",
   "mods.lock_inventory_slots_so_their_items_cant_be": "I-lock ang mga slot sa inventory para hindi aksidenteng mailipat o maitapon ang mga item",
   "mods.lock_key": "Lock key",
   "mods.lock_slots": "Lock Slots",

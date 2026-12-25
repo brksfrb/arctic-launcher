@@ -17,6 +17,7 @@ pub mod history;
 mod identify;
 mod index;
 pub mod iris_auto;
+pub mod java_guard;
 pub mod malware;
 pub mod modpack;
 mod modrinth;
@@ -31,6 +32,7 @@ pub mod polarium;
 mod resolve;
 pub mod retarget;
 pub mod slim_api;
+mod staging;
 #[cfg(test)]
 mod tests;
 
@@ -397,10 +399,90 @@ pub fn install_many(
     index: &Path,
     progress: Progress,
 ) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
+    install_many_for_java(
+        projects,
+        game_version,
+        loader,
+        mods_dir,
+        index,
+        java_guard::default_major(game_version),
+        progress,
+    )
+}
+
+/// [`install_many`] for an instance whose Java major is `java_major` (`None`: unknown, so no
+/// guard). An update that needs a newer Java than that is not installed: the old file stays and
+/// the project is listed as failed.
+pub fn install_many_for_java(
+    projects: &[&str],
+    game_version: &str,
+    loader: LoaderKind,
+    mods_dir: &Path,
+    index: &Path,
+    java_major: Option<u32>,
+    progress: Progress,
+) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
+    install_many_inner(
+        projects,
+        game_version,
+        loader,
+        mods_dir,
+        index,
+        java_major,
+        false,
+        progress,
+    )
+}
+
+/// [`install_many`] for a game-version switch (crash #1221): the projects being moved are not
+/// "already installed" for the pinned required dependencies of the others. Iris 1.11.4 pins
+/// Sodium 0.9.2; with Sodium tracked that pin was ignored, Sodium stayed at 0.9.4, which breaks
+/// Iris, and Iris was left out. As for an untracked Sodium, the pin is followed and the mods that
+/// need another Sodium move along.
+pub(super) fn install_many_retarget(
+    projects: &[&str],
+    game_version: &str,
+    loader: LoaderKind,
+    mods_dir: &Path,
+    index: &Path,
+    progress: Progress,
+) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
+    install_many_inner(
+        projects,
+        game_version,
+        loader,
+        mods_dir,
+        index,
+        java_guard::default_major(game_version),
+        true,
+        progress,
+    )
+}
+
+/// `installed` without the `moving` projects (see [`install_many_retarget`]).
+fn not_moving(mut installed: HashSet<String>, moving: &[&str]) -> HashSet<String> {
+    installed.retain(|p| !moving.contains(&p.as_str()));
+    installed
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install_many_inner(
+    projects: &[&str],
+    game_version: &str,
+    loader: LoaderKind,
+    mods_dir: &Path,
+    index: &Path,
+    java_major: Option<u32>,
+    retarget: bool,
+    progress: Progress,
+) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
     progress(ProgressInfo::stage("Finding mods"));
     let current = ModIndex::load(index)?;
-    let installed = installed_projects(&current, mods_dir);
-    let (plan, failed, dropped) = plan_many(
+    let mut installed = installed_projects(&current, mods_dir);
+    if retarget {
+        installed = not_moving(installed, projects);
+    }
+    let (plan, mut failed, dropped) = plan_many(
         projects,
         game_version,
         loader,
@@ -414,9 +496,141 @@ pub fn install_many(
     }
     let (mods, jobs) = prepare(&plan, mods_dir)?;
     let mods = with_project_info(mods);
-    download_all("Downloading mods", jobs, progress)?;
+    let mods = match java_major {
+        None => {
+            download_all("Downloading mods", jobs, progress)?;
+            mods
+        }
+        Some(java) => {
+            let backup = duplicates::backup_root(index.parent().unwrap_or(mods_dir));
+            let staging = staging::Staging::open(mods_dir, &backup)?;
+            let (kept, rejected) = stage_checked(
+                &plan, mods, jobs, &current, &staging, mods_dir, &backup, java, progress,
+            )?;
+            failed.extend(rejected);
+            kept
+        }
+    };
+    if mods.is_empty() {
+        return Ok((mods, failed));
+    }
     finish_install(&current, &mods, mods_dir, index, progress)?;
     Ok((mods, failed))
+}
+
+/// Download `jobs` into `staging` (next to the mods folder, never in it), drop the updates whose jar
+/// needs more than Java `java`, and move the rest into `mods_dir`. Returns what was installed and
+/// the projects left out. A failure leaves `mods_dir` as it was.
+#[allow(clippy::too_many_arguments)]
+fn stage_checked(
+    plan: &[Planned],
+    mods: Vec<InstalledMod>,
+    mut jobs: Vec<DownloadJob>,
+    current: &ModIndex,
+    staging: &staging::Staging,
+    mods_dir: &Path,
+    backup: &Path,
+    java: u32,
+    progress: Progress,
+) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
+    for job in &mut jobs {
+        job.dest = staging
+            .path()
+            .join(job.dest.file_name().unwrap_or_default());
+    }
+    let staged: Vec<PathBuf> = jobs.iter().map(|j| j.dest.clone()).collect();
+    download_all("Downloading mods", jobs, progress)?;
+
+    let mut rejected: Vec<(String, String)> = Vec::new();
+    for (m, jar) in mods.iter().zip(&staged) {
+        let Some(old) = current.by_project(&m.project_id) else {
+            continue;
+        };
+        if let Some(need) = java_guard::required_major(jar).filter(|need| *need > java) {
+            rejected.push((
+                m.project_id.clone(),
+                format!(
+                    "{} {} needs Java {need}, but this instance runs Java {java}. Kept {}.",
+                    m.title, m.version_number, old.file_name
+                ),
+            ));
+        }
+    }
+    // A new file must not replace another mod's jar.
+    for m in &mods {
+        let taken = current
+            .mods
+            .iter()
+            .any(|o| o.file_name == m.file_name && o.project_id != m.project_id);
+        if taken && !rejected.iter().any(|(id, _)| *id == m.project_id) {
+            rejected.push((
+                m.project_id.clone(),
+                format!(
+                    "{} {} uses the file name {} of another mod, so it was left as it is.",
+                    m.title, m.version_number, m.file_name
+                ),
+            ));
+        }
+    }
+    // An update that requires a left-out project can't work either.
+    loop {
+        let more: Vec<(String, String)> = plan
+            .iter()
+            .zip(&mods)
+            .filter(|(_, m)| !rejected.iter().any(|(id, _)| *id == m.project_id))
+            .filter(|(p, m)| {
+                current.by_project(&m.project_id).is_some()
+                    && p.version.dependencies.iter().any(|d| {
+                        d.dependency_type == "required"
+                            && d.project_id
+                                .as_ref()
+                                .is_some_and(|id| rejected.iter().any(|(r, _)| r == id))
+                    })
+            })
+            .map(|(_, m)| {
+                (
+                    m.project_id.clone(),
+                    format!(
+                        "{} {} needs a mod that needs a newer Java, so it was left as it is.",
+                        m.title, m.version_number
+                    ),
+                )
+            })
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        rejected.extend(more);
+    }
+
+    let mut kept = Vec::new();
+    let mut puts = Vec::new();
+    for (m, jar) in mods.into_iter().zip(&staged) {
+        if rejected.iter().any(|(id, _)| *id == m.project_id) {
+            continue;
+        }
+        // Only the file of this project's own earlier version may be dropped; any other file
+        // with that name (a hand-added jar) is kept in the backup folder.
+        let replaces_own = current
+            .by_project(&m.project_id)
+            .is_some_and(|o| o.file_name == m.file_name);
+        puts.push(staging::Put {
+            from: jar.clone(),
+            dest: mods_dir.join(&m.file_name),
+            replaces_own,
+        });
+        kept.push(m);
+    }
+    staging::put_all(&puts, &staging.replaced(), backup).map_err(|(dest, e)| Error::io(dest, e))?;
+    let failed = rejected
+        .into_iter()
+        .map(|(id, note)| {
+            log::warn!("{note}");
+            progress(ProgressInfo::stage(&note));
+            (id, Error::UpdateSkipped(note))
+        })
+        .collect();
+    Ok((kept, failed))
 }
 
 /// Would [`install_many`] change anything? Looks the projects up without

@@ -546,6 +546,8 @@
   "mods.lines": "行",
   "mods.lines_in_the_glass": "玻璃中的线条",
   "mods.lines_like_are_never_stacked": "类似 ------- 的行从不合并",
+  "mods.loading_screen": "Arctic 加载画面",
+  "mods.loading_screen_hint": "用极光和可以玩的雪花代替红色的 Mojang 画面",
   "mods.lock_inventory_slots_so_their_items_cant_be": "锁定物品栏格子，防止其中的物品被误移或误丢",
   "mods.lock_key": "锁定按键",
   "mods.lock_slots": "格子锁定",

@@ -546,6 +546,8 @@
   "mods.lines": "Zeilen",
   "mods.lines_in_the_glass": "Linien im Glas",
   "mods.lines_like_are_never_stacked": "Zeilen wie ------- werden nie gestapelt",
+  "mods.loading_screen": "Arctic-Ladebildschirm",
+  "mods.loading_screen_hint": "Polarlicht und Schnee zum Spielen statt des roten Mojang-Bildschirms",
   "mods.lock_inventory_slots_so_their_items_cant_be": "Inventarslots sperren, damit ihre Items nicht versehentlich bewegt oder fallen gelassen werden",
   "mods.lock_key": "Sperrtaste",
   "mods.lock_slots": "Slots sperren",
