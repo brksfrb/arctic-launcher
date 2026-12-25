@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 
 class NbtAutocompleteTest {
 	private static final String MODERN = "1.21.11";
-	private static final String NEWEST = "26.4";
+	private static final String NEWEST = "26.4.1";
 	private static final String LEGACY = "1.8.9";
 	private static final String PRE_COMPONENTS = "1.20.4";
 

@@ -784,15 +784,19 @@ mod tests {
     #[test]
     fn minecraft_26_4_gets_its_own_java_25_client() {
         assert!(supports("26.4"));
+        assert!(supports("26.4.1"));
         assert!(loader_fits("26.4", "0.20.1"));
+        assert!(loader_fits("26.4.1", "0.20.1"));
         assert_ne!(build_for("26.3"), build_for("26.4"));
+        // 26.4.1 changes nothing the client uses: one jar serves both.
+        assert_eq!(jar_for("26.4"), jar_for("26.4.1"));
         let jar = jar_for("26.4").unwrap();
         let mut zip = zip::ZipArchive::new(Cursor::new(jar.as_slice())).unwrap();
         let metadata: serde_json::Value =
             serde_json::from_reader(zip.by_name("fabric.mod.json").unwrap()).unwrap();
         assert_eq!(
             metadata["depends"]["minecraft"],
-            serde_json::json!(["26.4"])
+            serde_json::json!(["26.4", "26.4.1"])
         );
         assert_eq!(metadata["depends"]["java"], ">=25");
     }
