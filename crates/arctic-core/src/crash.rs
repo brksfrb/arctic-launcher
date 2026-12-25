@@ -3635,6 +3635,13 @@ fn diagnose_log_rules(
             {
                 continue;
             }
+            // Crash #1219: a Vulkan backend that failed to start and then fell back to OpenGL
+            // explains nothing about a later failure.
+            if rule.pattern.starts_with("VK_ERROR_[A-Z_]+")
+                && recovered_backend_failure(text, matched.start())
+            {
+                continue;
+            }
             // A WARN line, or a mixin target probe, never proves a mod failed.
             if (matches!(
                 rule.pattern,
@@ -4689,6 +4696,77 @@ fn jvm_stall_diagnosis(snapshot: &str, text: &str, summary: &str) -> Option<(Dia
     })
 }
 
+pub(crate) const STARTUP_HANG_TITLE: &str =
+    "The game stopped responding while starting and Windows closed it";
+
+/// `<total> MB total, <free> MB free` from the launch's memory line, last one wins.
+fn memory_line_mb(text: &str) -> Option<(u64, u64)> {
+    static MEMORY: OnceLock<Regex> = OnceLock::new();
+    let memory = MEMORY.get_or_init(|| Regex::new(r"(\d+) MB total, (\d+) MB free").unwrap());
+    let c = memory.captures_iter(text).last()?;
+    Some((c[1].parse().ok()?, c[2].parse().ok()?))
+}
+
+/// The watchdog's `hang begin` plus Windows' 0xCFFFFFFF exit, with no native fault and no world
+/// joined yet: Windows ended a game that was still starting (crash #1219). When the stuck frame is
+/// a file or class read and the PC is short on memory, say what to do about that.
+fn startup_hang_closed_diagnosis(text: &str, summary: &str) -> Option<(Diagnosis, String)> {
+    let (_, dump) = text.rsplit_once("[Arctic diagnostics] hang begin")?;
+    if !text.contains("0xCFFFFFFF")
+        || text.contains("hs_err_pid")
+        || text.lines().any(|line| {
+            line.contains("[Arctic diagnostics] native fault: ") && !line.contains("no matching")
+        })
+        || [
+            "Joining world",
+            "Starting integrated minecraft server",
+            "Preparing spawn area",
+            "logged in with entity id",
+        ]
+        .iter()
+        .any(|joined| text.contains(joined))
+    {
+        return None;
+    }
+    let dump = dump.split("\n---- ").next().unwrap_or(dump);
+    let io_frame = dump.lines().find(|line| {
+        [
+            "RandomAccessFile.read",
+            "KnotClassDelegate.getRawClassByteArray",
+            "JarFile.",
+            "ZipFile.",
+            "ZipFile$",
+            "FileInputStream.read",
+        ]
+        .iter()
+        .any(|needle| line.contains(needle))
+    });
+    let mut detail =
+        "Windows closed the game because it stopped responding while it was still loading. "
+            .to_owned();
+    if let Some(frame) = io_frame {
+        let low_memory =
+            memory_line_mb(text).is_some_and(|(total, free)| free < 500 || total <= 4096);
+        detail.push_str("It was reading a file from disk when it got stuck. ");
+        if low_memory {
+            detail.push_str("This computer is short on memory, so the disk is slow or Windows is swapping. Close other apps, use fewer mods or a lighter pack, then try again.");
+        } else {
+            detail.push_str("The disk may be slow. Close other apps and try again.");
+        }
+        return Some((
+            Diagnosis::new(STARTUP_HANG_TITLE, detail, Vec::new()),
+            format!("{summary}\n{}", frame.trim()),
+        ));
+    }
+    detail.push_str(
+        "Close other apps and try again; if it keeps happening, remove recently added mods.",
+    );
+    Some((
+        Diagnosis::new(STARTUP_HANG_TITLE, detail, Vec::new()),
+        summary.to_owned(),
+    ))
+}
+
 /// A heap at 90% or more of its maximum, or a freeze with heavy GC: the matched line.
 fn memory_pressure(text: &str) -> Option<&str> {
     let heap =
@@ -4875,6 +4953,9 @@ fn hang_diagnosis(full_text: &str, mods_dir: Option<&Path>) -> Option<(Diagnosis
                             || call.contains(".CreateWorldScreen.")
                     })
             });
+        if !create_world && let Some(diagnosis) = startup_hang_closed_diagnosis(text, summary) {
+            return Some(diagnosis);
+        }
         let title = if create_world {
             "The game was closed while the Create World screen was loading"
         } else {
@@ -5036,6 +5117,38 @@ fn log4j_event_quiet(line: &str) -> Option<bool> {
     ))
 }
 
+/// A Vulkan backend creation failure at `at` that the game recovered from: the failure is a
+/// `BackendCreationException` / "Failed to create backend" record and `Using graphics backend
+/// OpenGL` is logged after it (crash #1219). A failure with no OpenGL fallback is not recovered.
+fn recovered_backend_failure(text: &str, at: usize) -> bool {
+    const FALLBACK: &str = "Using graphics backend OpenGL";
+    let Some(fallback) = text.rfind(FALLBACK) else {
+        return false;
+    };
+    if fallback <= at {
+        return false;
+    }
+    let before = &text[..at];
+    let start = before.rfind("\n[").map_or(0, |n| n + 1);
+    let record_end = text[at..]
+        .find("\n[")
+        .map_or(text.len(), |n| at + n)
+        .min(fallback);
+    let record = &text[start..record_end];
+    record.contains("BackendCreationException") || record.contains("Failed to create backend")
+}
+
+/// Offset of `line` (a slice of `text`) in `text`.
+fn offset_in(text: &str, line: &str) -> usize {
+    (line.as_ptr() as usize).saturating_sub(text.as_ptr() as usize)
+}
+
+/// BadOptimizations ships a ModMenu entry that cannot load on some versions; Mod Menu logs it
+/// and carries on, so it never explains a crash (crash #1219).
+fn harmless_modmenu_noise(line: &str) -> bool {
+    line.contains("provides a broken implementation of ModMenuApi")
+}
+
 /// Arctic's friends poll logs its failed connections; they never explain a crash.
 fn harmless_network_noise(line: &str) -> bool {
     line.contains("Arctic friends: ")
@@ -5085,6 +5198,13 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
             if !report && (quiet_event || harmless_network_noise(line)) {
                 continue;
             }
+            if !report
+                && !line.starts_with('\t')
+                && line.contains("BackendCreationException")
+                && recovered_backend_failure(text, offset_in(text, line))
+            {
+                continue;
+            }
             if !report && exception_record_boundary(line) {
                 at_tail_start = line.starts_with("---- logs/") && line.ends_with(" ----");
                 warning = line.contains("/WARN]")
@@ -5126,7 +5246,7 @@ fn first_java_error<'a>(log: &'a str, crash_report: Option<&'a str>) -> Option<&
             {
                 warning = true;
             }
-            if !report && services_key_failure(line) {
+            if !report && (services_key_failure(line) || harmless_modmenu_noise(line)) {
                 warning = true;
             }
             // A log tail may also start inside a recipe reload error.
@@ -6148,6 +6268,8 @@ fn first_exceptions(text: &str) -> String {
             body.push(next);
         }
         if handled_log_record(line, body.iter().copied())
+            || harmless_modmenu_noise(line)
+            || recovered_backend_failure(text, offset_in(text, line) + 1)
             || !body.iter().any(|l| l.trim_start().starts_with("at "))
         {
             continue;
@@ -13613,5 +13735,96 @@ mod jvm_fatal_tests {
         assert_eq!(d.title, "A mod touches rendering too early during startup");
         assert!(d.detail.contains("net.java.h"), "{}", d.detail);
         assert!(d.detail.contains("injected or cheat client"));
+    }
+
+    const VULKAN_FALLBACK_1219: &str =
+        include_str!("../tests/fixtures/crash-1219-vulkan-fallback-startup-hang.log");
+
+    #[test]
+    fn recovered_vulkan_failure_with_startup_hang_is_not_a_driver_failure_1219() {
+        let (d, matched) = diagnose_match(VULKAN_FALLBACK_1219, None).unwrap();
+        assert_eq!(d.title, STARTUP_HANG_TITLE);
+        assert_eq!(
+            d.title,
+            "The game stopped responding while starting and Windows closed it"
+        );
+        assert!(d.detail.contains("Close other apps"), "{}", d.detail);
+        assert!(d.detail.contains("lighter pack"), "{}", d.detail);
+        assert!(d.detail.contains("swapping"), "{}", d.detail);
+        assert!(!d.title.contains("graphics driver"));
+        assert!(!d.detail.contains('\u{2014}'));
+        assert!(matched.contains("RandomAccessFile.readBytes0"), "{matched}");
+        assert_eq!(first_java_error(VULKAN_FALLBACK_1219, None), None);
+
+        // The same failure logged as an ERROR record is still a recovered one.
+        let loud = VULKAN_FALLBACK_1219.replace("Render thread/WARN", "Render thread/ERROR");
+        assert_eq!(first_java_error(&loud, None), None);
+        assert_eq!(diagnose(&loud).unwrap().title, STARTUP_HANG_TITLE);
+
+        let vulkan_error = "[20:41:19] [Render thread/ERROR] (Minecraft) Failed to create backend Vulkan\ncom.mojang.blaze3d.systems.BackendCreationException: VK_ERROR_INCOMPATIBLE_DRIVER\n\tat knot//com.mojang.blaze3d.vulkan.VulkanBackend.createDevice(VulkanBackend.java:118)\n";
+        let loud_log = format!("{vulkan_error}{VULKAN_FALLBACK_1219}");
+        for log in [VULKAN_FALLBACK_1219, loud_log.as_str(), loud.as_str()] {
+            let lines: Vec<&str> = log.lines().collect();
+            let report = Report::build(
+                "26.2",
+                "Fabric",
+                "Game exited with code -805306369 (0xCFFFFFFF)",
+                &lines,
+                &[],
+                None,
+                None,
+            );
+            assert_eq!(report.title, STARTUP_HANG_TITLE);
+            for header in [FIRST_ERROR_HEADER, "---- first exceptions ----"] {
+                if let Some((_, rest)) = report.log.split_once(header) {
+                    let section = rest.split("\n---- ").next().unwrap_or(rest);
+                    assert!(
+                        !section.contains("class_437") && !section.contains("VK_ERROR"),
+                        "{header}: {}",
+                        report.log
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unrecovered_vulkan_failure_stays_in_first_exceptions_1219() {
+        let log = "[20:41:19] [Render thread/ERROR] (Minecraft) Failed to create backend Vulkan\ncom.mojang.blaze3d.systems.BackendCreationException: VK_ERROR_INCOMPATIBLE_DRIVER\n\tat knot//com.mojang.blaze3d.vulkan.VulkanBackend.createDevice(VulkanBackend.java:118)\n";
+        assert!(first_exceptions(log).contains("VK_ERROR_INCOMPATIBLE_DRIVER"));
+    }
+
+    #[test]
+    fn startup_hang_without_low_memory_or_file_frame_keeps_a_plain_hint_1219() {
+        let roomy = VULKAN_FALLBACK_1219
+            .replace("3985 MB total, 253 MB free", "16384 MB total, 8000 MB free");
+        let d = diagnose(&roomy).unwrap();
+        assert_eq!(d.title, STARTUP_HANG_TITLE);
+        assert!(!d.detail.contains("swapping"), "{}", d.detail);
+    }
+
+    #[test]
+    fn vulkan_failure_without_opengl_fallback_keeps_the_driver_diagnosis_1219() {
+        let log = "[20:41:19] [Render thread/ERROR] (Minecraft) Failed to create backend Vulkan\ncom.mojang.blaze3d.systems.BackendCreationException: VK_ERROR_INCOMPATIBLE_DRIVER\n\tat knot//com.mojang.blaze3d.vulkan.VulkanBackend.createDevice(VulkanBackend.java:118)\n";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "The graphics driver failed");
+        assert!(d.detail.contains("VK_ERROR_INCOMPATIBLE_DRIVER"));
+        assert!(
+            first_java_error(log, None).is_some_and(|e| e.contains("BackendCreationException"))
+        );
+        // A fallback logged BEFORE the failure does not recover it.
+        let before = format!(
+            "[20:41:00] [Render thread/INFO] (Minecraft) Using graphics backend OpenGL\n{log}"
+        );
+        assert_eq!(
+            diagnose(&before).unwrap().title,
+            "The graphics driver failed"
+        );
+    }
+
+    #[test]
+    fn modmenu_badoptimizations_error_is_never_the_first_error_1219() {
+        let log = "[20:42:40] [Render thread/ERROR] (FabricLoader/ModMenu) badoptimizations provides a broken implementation of ModMenuApi\njava.lang.NoClassDefFoundError: net/minecraft/class_437\n\tat knot//example.Foo.bar(Foo.java:1)\n";
+        assert_eq!(first_java_error(log, None), None);
     }
 }
