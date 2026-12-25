@@ -76,6 +76,8 @@
   "settings.game_window": "Oyun penceresi",
   "settings.gb_to_copy": "Kopyalanacak {value} GB",
   "settings.gentle_launch": "Nazik başlatma",
+  "settings.class_cache": "Daha hızlı oyun başlatma (sınıf önbelleği)",
+  "settings.class_cache_hint": "26.1 ve sonrası için: bir başlatmanın yüklediği Java sınıflarını aynı kurulumun bir sonraki başlatması için hazır tutar. İlk başlatma bunları oyun kapanırken kaydeder; bu birkaç saniye sürer ve yaklaşık 150 MB disk kullanır. 6 GB'tan az belleği olan bilgisayarlarda kullanılmaz.",
   "settings.group.data": "Veri",
   "settings.group.game": "Oyun",
   "settings.group.general": "Genel",

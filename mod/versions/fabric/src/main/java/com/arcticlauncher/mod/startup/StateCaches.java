@@ -13,9 +13,15 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 public final class StateCaches {
 	private static final List<BlockState> PENDING = new ArrayList<>(32768);
-	/** Mods that are known to leave this alone. */
+	/**
+	 * Mods that are known to leave this alone: the launcher's own Performance set and what it brings
+	 * along. Particle Core and BadOptimizations only change rendering; Fzzy Config (Particle Core's
+	 * library) has no mixins. Without them here the launcher's own set made every start take the
+	 * slow one-by-one path.
+	 */
 	private static final java.util.Set<String> KNOWN = java.util.Set.of("minecraft", "java", "fabricloader", "mixinextras", "arctic",
-			"sodium", "lithium", "ferritecore", "immediatelyfast", "entityculling", "modernfix", "polarium");
+			"sodium", "lithium", "ferritecore", "immediatelyfast", "entityculling", "modernfix", "polarium",
+			"particle_core", "badoptimizations", "fzzy_config");
 
 	private StateCaches() {}
 

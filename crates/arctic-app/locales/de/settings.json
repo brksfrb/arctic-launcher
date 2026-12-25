@@ -76,6 +76,8 @@
   "settings.game_window": "Spielfenster",
   "settings.gb_to_copy": "{value} GB zu kopieren",
   "settings.gentle_launch": "Schonender Start",
+  "settings.class_cache": "Schnellerer Spielstart (Klassen-Cache)",
+  "settings.class_cache_hint": "Für 26.1 und neuer: Hält die Java-Klassen, die ein Start lädt, für den nächsten Start derselben Instanz bereit. Der erste Start speichert sie beim Schließen des Spiels; das dauert ein paar Sekunden und braucht etwa 150 MB Speicherplatz. Auf PCs mit weniger als 6 GB Arbeitsspeicher nicht verwendet.",
   "settings.group.data": "Daten",
   "settings.group.game": "Spiel",
   "settings.group.general": "Allgemein",

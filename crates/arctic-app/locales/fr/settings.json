@@ -76,6 +76,8 @@
   "settings.game_window": "Fenêtre du jeu",
   "settings.gb_to_copy": "{value} Go à copier",
   "settings.gentle_launch": "Lancement en douceur",
+  "settings.class_cache": "Démarrage du jeu plus rapide (cache de classes)",
+  "settings.class_cache_hint": "Pour 26.1 et plus récent : garde les classes Java chargées par un démarrage prêtes pour le prochain démarrage de la même instance. Le premier démarrage les enregistre à la fermeture du jeu, ce qui prend quelques secondes et environ 150 Mo de disque. Non utilisé sur les PC avec moins de 6 Go de mémoire.",
   "settings.group.data": "Données",
   "settings.group.game": "Jeu",
   "settings.group.general": "Général",

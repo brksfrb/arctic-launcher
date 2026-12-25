@@ -76,6 +76,8 @@
   "settings.game_window": "ゲームウィンドウ",
   "settings.gb_to_copy": "コピー容量 {value} GB",
   "settings.gentle_launch": "やさしく起動",
+  "settings.class_cache": "ゲーム起動の高速化（クラスキャッシュ）",
+  "settings.class_cache_hint": "26.1 以降: 起動時に読み込まれる Java クラスを、同じインスタンスの次回起動用に準備しておきます。最初の起動ではゲーム終了時に保存されるため、数秒かかり、約 150 MB のディスクを使います。メモリが 6 GB 未満の PC では使われません。",
   "settings.group.data": "データ",
   "settings.group.game": "ゲーム",
   "settings.group.general": "一般",
