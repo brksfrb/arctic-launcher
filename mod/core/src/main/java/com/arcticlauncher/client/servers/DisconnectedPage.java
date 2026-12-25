@@ -55,6 +55,7 @@ public final class DisconnectedPage extends Page {
 	private boolean cancelled;
 	private boolean refreshingSession;
 	private boolean refreshFailed;
+	private boolean autoFixAttempted;
 	private String nativeHint;
 	private int reconnectAttempt;
 	/** Lines the reason takes (known once drawn: the page lays itself out again if it changes). */
@@ -204,6 +205,12 @@ public final class DisconnectedPage extends Page {
 			}
 			nativeHint = hint;
 		}
+		if (invalidSession && !autoFixAttempted && !cancelled && !refreshingSession && !refreshFailed
+				&& address != null && tries == 0 && !offlineSession()) {
+			autoFixAttempted = true;
+			reconnect(true);
+			return;
+		}
 		if (autoOn() && millisLeft() == 0) {
 			reconnect(true);
 		}
@@ -273,7 +280,10 @@ public final class DisconnectedPage extends Page {
 		int left = width / 2 - BUTTON_W / 2;
 		int y = layout()[4];
 		if (address != null) {
-			Button reconnect = new Button(Lang.t("servers.reconnect"), this::reconnect).primary();
+			String label = invalidSession && !offlineSession()
+					? (refreshingSession ? Lang.t("servers.refreshing_session") : Lang.t("servers.refresh_and_reconnect"))
+					: Lang.t("servers.reconnect");
+			Button reconnect = new Button(label, this::reconnect).primary();
 			reconnect.enabled = !refreshingSession;
 			add(reconnect).bounds(left, y, BUTTON_W, BUTTON_H);
 			y += BUTTON_H + GAP;

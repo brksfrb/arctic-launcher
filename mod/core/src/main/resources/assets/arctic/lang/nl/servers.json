@@ -1,6 +1,6 @@
 {
-  "servers.add_to_list": "Aan lijst toevoegen",
   "servers.add_server": "Server toevoegen",
+  "servers.add_to_list": "Aan lijst toevoegen",
   "servers.add_to_my_servers": "Toevoegen aan mijn servers",
   "servers.and_more": "... en nog {0}",
   "servers.back": "Terug",
@@ -42,6 +42,8 @@
   "servers.reconnect": "Opnieuw verbinden",
   "servers.reconnecting_in": "Opnieuw verbinden over ",
   "servers.refresh": "Vernieuwen",
+  "servers.refresh_and_reconnect": "Sessie vernieuwen & opnieuw verbinden",
+  "servers.refreshing_session": "Sessie vernieuwen…",
   "servers.see_a_misleading_listing_or_own_this_server": "Zie je een misleidende vermelding, of is deze server van jou en wil je hem laten aanpassen? Mail abuse@arcticlauncher.com",
   "servers.server_address": "Serveradres",
   "servers.server_name": "servernaam",

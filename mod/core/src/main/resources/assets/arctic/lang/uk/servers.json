@@ -1,6 +1,6 @@
 {
-  "servers.add_to_list": "Додати до списку",
   "servers.add_server": "Додати сервер",
+  "servers.add_to_list": "Додати до списку",
   "servers.add_to_my_servers": "Додати до моїх серверів",
   "servers.and_more": "... і ще {0}",
   "servers.back": "Назад",
@@ -42,6 +42,8 @@
   "servers.reconnect": "Перепідключитися",
   "servers.reconnecting_in": "Перепідключення через ",
   "servers.refresh": "Оновити",
+  "servers.refresh_and_reconnect": "Оновити сесію та перепідключитися",
+  "servers.refreshing_session": "Оновлення сесії…",
   "servers.see_a_misleading_listing_or_own_this_server": "Бачиш оманливий запис або це твій сервер і ти хочеш його змінити? Напиши на abuse@arcticlauncher.com",
   "servers.server_address": "Адреса сервера",
   "servers.server_name": "назва сервера",

@@ -1,6 +1,6 @@
 {
-  "servers.add_to_list": "Listeye ekle",
   "servers.add_server": "Sunucu Ekle",
+  "servers.add_to_list": "Listeye ekle",
   "servers.add_to_my_servers": "Sunucularıma Ekle",
   "servers.and_more": "... ve {0} kişi daha",
   "servers.back": "Geri",
@@ -42,6 +42,8 @@
   "servers.reconnect": "Yeniden bağlan",
   "servers.reconnecting_in": "Yeniden bağlanılıyor: ",
   "servers.refresh": "Yenile",
+  "servers.refresh_and_reconnect": "Oturumu Yenile ve Yeniden Bağlan",
+  "servers.refreshing_session": "Oturum yenileniyor…",
   "servers.see_a_misleading_listing_or_own_this_server": "Yanıltıcı bir kayıt mı gördün ya da bu sunucunun sahibi misin ve değiştirilmesini mi istiyorsun? abuse@arcticlauncher.com adresine e-posta gönder",
   "servers.server_address": "Sunucu Adresi",
   "servers.server_name": "sunucu adı",

@@ -1,6 +1,6 @@
 {
-  "servers.add_to_list": "リストに追加",
   "servers.add_server": "サーバーを追加",
+  "servers.add_to_list": "リストに追加",
   "servers.add_to_my_servers": "マイサーバーに追加",
   "servers.and_more": "... ほか {0} 人",
   "servers.back": "戻る",
@@ -42,6 +42,8 @@
   "servers.reconnect": "再接続",
   "servers.reconnecting_in": "再接続まで ",
   "servers.refresh": "更新",
+  "servers.refresh_and_reconnect": "セッションを更新して再接続",
+  "servers.refreshing_session": "セッションを更新中…",
   "servers.see_a_misleading_listing_or_own_this_server": "誤解を招く掲載を見つけましたか？このサーバーの所有者で変更を希望しますか？abuse@arcticlauncher.com までメールしてください",
   "servers.server_address": "サーバーアドレス",
   "servers.server_name": "サーバー名",

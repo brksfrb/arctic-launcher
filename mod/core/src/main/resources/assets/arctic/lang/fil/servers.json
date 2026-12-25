@@ -1,6 +1,6 @@
 {
-  "servers.add_to_list": "Idagdag sa listahan",
   "servers.add_server": "Magdagdag ng Server",
+  "servers.add_to_list": "Idagdag sa listahan",
   "servers.add_to_my_servers": "Idagdag sa Aking mga Server",
   "servers.and_more": "... at {0} pa",
   "servers.back": "Bumalik",
@@ -42,6 +42,8 @@
   "servers.reconnect": "Kumonekta muli",
   "servers.reconnecting_in": "Kokonekta muli sa ",
   "servers.refresh": "I-refresh",
+  "servers.refresh_and_reconnect": "I-refresh ang Session at Kumonekta Muli",
+  "servers.refreshing_session": "Nire-refresh ang session…",
   "servers.see_a_misleading_listing_or_own_this_server": "May nakitang maling impormasyon, o pagmamay-ari mo ang server na ito at gustong ipabago? Mag-email sa abuse@arcticlauncher.com",
   "servers.server_address": "Address ng Server",
   "servers.server_name": "pangalan ng server",

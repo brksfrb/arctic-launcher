@@ -1,6 +1,6 @@
 {
-  "servers.add_to_list": "Añadir a la lista",
   "servers.add_server": "Añadir servidor",
+  "servers.add_to_list": "Añadir a la lista",
   "servers.add_to_my_servers": "Añadir a mis servidores",
   "servers.and_more": "... y {0} más",
   "servers.back": "Atrás",
@@ -42,6 +42,8 @@
   "servers.reconnect": "Reconectar",
   "servers.reconnecting_in": "Reconectando en ",
   "servers.refresh": "Actualizar",
+  "servers.refresh_and_reconnect": "Actualizar sesión y reconectar",
+  "servers.refreshing_session": "Actualizando sesión…",
   "servers.see_a_misleading_listing_or_own_this_server": "¿Ves una ficha engañosa, o este servidor es tuyo y quieres que se cambie? Escribe a abuse@arcticlauncher.com",
   "servers.server_address": "Dirección del servidor",
   "servers.server_name": "nombre del servidor",

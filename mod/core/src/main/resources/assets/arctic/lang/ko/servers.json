@@ -1,6 +1,6 @@
 {
-  "servers.add_to_list": "목록에 추가",
   "servers.add_server": "서버 추가",
+  "servers.add_to_list": "목록에 추가",
   "servers.add_to_my_servers": "내 서버에 추가",
   "servers.and_more": "... 외 {0}명",
   "servers.back": "뒤로",
@@ -42,6 +42,8 @@
   "servers.reconnect": "다시 연결",
   "servers.reconnecting_in": "다시 연결까지 ",
   "servers.refresh": "새로 고침",
+  "servers.refresh_and_reconnect": "세션 새로고침 및 재연결",
+  "servers.refreshing_session": "세션 새로고침 중…",
   "servers.see_a_misleading_listing_or_own_this_server": "오해를 부르는 등록 정보를 보셨나요, 아니면 이 서버의 소유자이고 변경을 원하시나요? abuse@arcticlauncher.com 으로 메일을 보내세요",
   "servers.server_address": "서버 주소",
   "servers.server_name": "서버 이름",

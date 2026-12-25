@@ -40,6 +40,7 @@ final class AccountPage implements MenuTab {
 	private int pagerY;
 	private String pagerLabel;
 	private boolean addOfflineAllowed;
+	private boolean refreshingSession;
 	/** Which screenful of accounts shows (the list pages when it doesn't fit). */
 	private int accountPage;
 
@@ -171,7 +172,27 @@ final class AccountPage implements MenuTab {
 			}
 		}).primary();
 		add.enabled = !switcher.signingIn();
-		host.add(add).bounds(x, y, Math.min(w, ADD_W), FIELD_H + 2);
+		int addW = Math.min(w, ADD_W);
+		host.add(add).bounds(x, y, addW, FIELD_H + 2);
+		if (!switcher.offlineSession() && w - addW - GAP >= 96) {
+			Button fix = new Button(refreshingSession ? Lang.t("servers.refreshing_session") : Lang.t("accounts.refresh_session"), new Runnable() {
+				@Override
+				public void run() {
+					if (refreshingSession) return;
+					refreshingSession = true;
+					host.rebuild();
+					switcher.renewSession(ok -> {
+						refreshingSession = false;
+						com.arcticlauncher.client.notice.Notices.post(
+								Lang.t("mods.accounts"),
+								ok ? Lang.t("accounts.session_refreshed") : Lang.t("servers.invalid_session_refresh_failed"));
+						host.rebuild();
+					});
+				}
+			});
+			fix.enabled = !refreshingSession && !switcher.busy();
+			host.add(fix).bounds(x + addW + GAP, y, Math.min(w - addW - GAP, 130), FIELD_H + 2);
+		}
 		y += ROW;
 		if (addOfflineAllowed) {
 			// An offline account: just a name (the launcher keeps it).

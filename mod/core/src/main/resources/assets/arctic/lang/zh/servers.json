@@ -1,6 +1,6 @@
 {
-  "servers.add_to_list": "添加到列表",
   "servers.add_server": "添加服务器",
+  "servers.add_to_list": "添加到列表",
   "servers.add_to_my_servers": "添加到我的服务器",
   "servers.and_more": "... 还有 {0} 人",
   "servers.back": "返回",
@@ -42,6 +42,8 @@
   "servers.reconnect": "重新连接",
   "servers.reconnecting_in": "重新连接倒计时 ",
   "servers.refresh": "刷新",
+  "servers.refresh_and_reconnect": "刷新会话并重新连接",
+  "servers.refreshing_session": "正在刷新会话…",
   "servers.see_a_misleading_listing_or_own_this_server": "发现误导性的条目，或者你是这个服务器的所有者并希望更改？请发邮件至 abuse@arcticlauncher.com",
   "servers.server_address": "服务器地址",
   "servers.server_name": "服务器名称",
