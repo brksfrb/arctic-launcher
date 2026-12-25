@@ -398,6 +398,7 @@ fn spawn_in(
         }
         if !killed && code.is_some_and(|c| c != 0) {
             super::startup_cache::drop_pack(&game_dir);
+            super::aot_cache::drop_after_fatal_error(&game_dir, launched_at);
             if let Some(runtime) = &managed_runtime
                 && let Some(line) =
                     runtime_repair::mark_after_crash(runtime, &log_path, &game_dir, launched_at)

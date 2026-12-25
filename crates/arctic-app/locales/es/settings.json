@@ -76,6 +76,8 @@
   "settings.game_window": "Ventana del juego",
   "settings.gb_to_copy": "{value} GB por copiar",
   "settings.gentle_launch": "Inicio suave",
+  "settings.class_cache": "Inicio del juego más rápido (caché de clases)",
+  "settings.class_cache_hint": "Para 26.1 y posteriores: guarda las clases de Java que carga un inicio para el siguiente inicio de la misma instancia. El primer inicio las guarda al cerrar el juego, lo que tarda unos segundos y ocupa unos 150 MB de disco. No se usa en PC con menos de 6 GB de memoria.",
   "settings.group.data": "Datos",
   "settings.group.game": "Juego",
   "settings.group.general": "General",

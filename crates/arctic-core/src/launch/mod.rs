@@ -5,7 +5,11 @@
 //! background threads.
 
 pub(crate) mod ansi_paths;
+mod aot_cache;
 pub mod args;
+mod base_cds;
+pub use base_cds::wait_for_archives;
+mod client_jar;
 pub mod display_probe;
 pub mod exit_diagnostics;
 mod fabric_cache;
@@ -997,6 +1001,17 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             background.push(later);
         }
     }
+    // A signed client jar (26.1 and newer) is put on the class path as an unsigned copy, so Java
+    // doesn't check every class the game loads from it (see client_jar). Forge and NeoForge
+    // find and patch the client jar themselves: theirs is left alone.
+    if matches!(
+        loader,
+        None | Some((loaders::LoaderKind::Fabric | loaders::LoaderKind::Quilt, _))
+    ) && let Some(client) = installation.classpath.last_mut()
+    {
+        *client = client_jar::for_classpath(client);
+    }
+    timer.step("unsigned client jar");
     if share_session && matches!(loader, Some((loaders::LoaderKind::Forge, _))) {
         // Make Arctic's Mixin available before Forge discovers mods that embed an
         // older version. Forge still discovers the mod at the same path.
@@ -1644,6 +1659,39 @@ pub fn plan(req: &LaunchRequest, inst: &Installation) -> LaunchPlan {
         resolution: (settings.window_width, settings.window_height),
         game_extra,
     };
+    // Java's class cache: only where the class path is the launcher's own plain one (vanilla,
+    // Fabric, Quilt). Forge and NeoForge build their own module layers at start.
+    let class_cache = aot_cache::flags(
+        settings.class_cache
+            && matches!(
+                req.instance.loader.kind(),
+                None | Some(crate::loaders::LoaderKind::Fabric | crate::loaders::LoaderKind::Quilt)
+            )
+            && aot_cache::suits_this_pc(crate::system::total_memory_mb()),
+        &aot_cache::Start {
+            game_dir: &inst.game_dir,
+            java: &inst.java,
+            java_major,
+            classpath: &inst.classpath,
+            jvm_flags: &opts.extra,
+        },
+    );
+    // Without that cache (older Java, or it is off), Java's own classes from an archive of the
+    // runtime's (the fuller cache already holds them).
+    let base_archive = if class_cache.is_empty() {
+        base_cds::flags(&base_cds::Start {
+            cache_dir: &req.dirs.cache(),
+            java: &inst.java,
+            java_major,
+            managed: java::managed_runtime(req.dirs, &inst.java).is_some(),
+            jvm_flags: &opts.extra,
+        })
+    } else {
+        Vec::new()
+    };
+    let mut opts = opts;
+    opts.extra.extend(class_cache);
+    opts.extra.extend(base_archive);
     LaunchPlan {
         java: inst.java.clone(),
         args: args::build(&inst.version, &env, &vars, &opts),

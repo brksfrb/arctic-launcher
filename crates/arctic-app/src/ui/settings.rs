@@ -274,6 +274,8 @@ impl ArcticApp {
         section(ui, p, "settings.launching", |ui| {
             ui.checkbox(&mut s.gentle_launch, t!("settings.gentle_launch"))
                 .on_hover_text(t!("settings.downloads_a_few_files_at_a_time_and_starts"));
+            ui.checkbox(&mut s.class_cache, t!("settings.class_cache"))
+                .on_hover_text(t!("settings.class_cache_hint"));
         });
 
         section(ui, p, "settings.memory", |ui| {
