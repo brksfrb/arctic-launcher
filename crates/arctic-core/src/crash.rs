@@ -6268,6 +6268,8 @@ fn first_exceptions(text: &str) -> String {
             body.push(next);
         }
         if handled_log_record(line, body.iter().copied())
+            || harmless_modmenu_noise(line)
+            || recovered_backend_failure(text, offset_in(text, line) + 1)
             || !body.iter().any(|l| l.trim_start().starts_with("at "))
         {
             continue;
@@ -13759,26 +13761,37 @@ mod jvm_fatal_tests {
         assert_eq!(first_java_error(&loud, None), None);
         assert_eq!(diagnose(&loud).unwrap().title, STARTUP_HANG_TITLE);
 
-        let lines: Vec<&str> = VULKAN_FALLBACK_1219.lines().collect();
-        let report = Report::build(
-            "26.2",
-            "Fabric",
-            "Game exited with code -805306369 (0xCFFFFFFF)",
-            &lines,
-            &[],
-            None,
-            None,
-        );
-        assert_eq!(report.title, STARTUP_HANG_TITLE);
-        let first = report.log.split_once(FIRST_ERROR_HEADER);
-        assert!(
-            first.is_none_or(|(_, rest)| !rest
-                .lines()
-                .nth(1)
-                .is_some_and(|l| l.contains("class_437") || l.contains("VK_ERROR"))),
-            "{}",
-            report.log
-        );
+        let vulkan_error = "[20:41:19] [Render thread/ERROR] (Minecraft) Failed to create backend Vulkan\ncom.mojang.blaze3d.systems.BackendCreationException: VK_ERROR_INCOMPATIBLE_DRIVER\n\tat knot//com.mojang.blaze3d.vulkan.VulkanBackend.createDevice(VulkanBackend.java:118)\n";
+        let loud_log = format!("{vulkan_error}{VULKAN_FALLBACK_1219}");
+        for log in [VULKAN_FALLBACK_1219, loud_log.as_str(), loud.as_str()] {
+            let lines: Vec<&str> = log.lines().collect();
+            let report = Report::build(
+                "26.2",
+                "Fabric",
+                "Game exited with code -805306369 (0xCFFFFFFF)",
+                &lines,
+                &[],
+                None,
+                None,
+            );
+            assert_eq!(report.title, STARTUP_HANG_TITLE);
+            for header in [FIRST_ERROR_HEADER, "---- first exceptions ----"] {
+                if let Some((_, rest)) = report.log.split_once(header) {
+                    let section = rest.split("\n---- ").next().unwrap_or(rest);
+                    assert!(
+                        !section.contains("class_437") && !section.contains("VK_ERROR"),
+                        "{header}: {}",
+                        report.log
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn unrecovered_vulkan_failure_stays_in_first_exceptions_1219() {
+        let log = "[20:41:19] [Render thread/ERROR] (Minecraft) Failed to create backend Vulkan\ncom.mojang.blaze3d.systems.BackendCreationException: VK_ERROR_INCOMPATIBLE_DRIVER\n\tat knot//com.mojang.blaze3d.vulkan.VulkanBackend.createDevice(VulkanBackend.java:118)\n";
+        assert!(first_exceptions(log).contains("VK_ERROR_INCOMPATIBLE_DRIVER"));
     }
 
     #[test]
