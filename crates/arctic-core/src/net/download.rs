@@ -237,7 +237,70 @@ impl DownloadJob {
                 .dest
                 .extension()
                 .is_some_and(|ext| ext.eq_ignore_ascii_case("jar"))
-                || jar_has_zip_headers(&self.dest).unwrap_or(false))
+                || jar_checks::whole(&self.dest))
+    }
+}
+
+/// Jars found whole at earlier launches ([`jar_has_zip_headers`]). Every launch asks about a
+/// hundred libraries, twice; on Windows opening each is an antivirus scan, and on a cold hard
+/// disk it took seconds.
+pub(crate) mod jar_checks {
+    use std::path::Path;
+    use std::sync::{Mutex, MutexGuard};
+    use std::time::Duration;
+
+    use crate::storage::DataDirs;
+    use crate::storage::stamp::{FileStamp, StampCache};
+
+    /// A jar written this recently is looked into again next time: its last bytes may still be
+    /// on their way to the disk, and a power cut would leave zeros under the same size and time.
+    const SETTLE: Duration = Duration::from_secs(120);
+
+    static WHOLE: Mutex<Option<StampCache<bool>>> = Mutex::new(None);
+
+    fn known() -> MutexGuard<'static, Option<StampCache<bool>>> {
+        WHOLE.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Go by what earlier launches found from now on (read once per launcher run).
+    pub(crate) fn load(dirs: &DataDirs) {
+        let file = dirs.cache().join("jar-checks.json");
+        let mut known = known();
+        if known.as_ref().is_none_or(|known| known.file() != file) {
+            *known = Some(StampCache::load(file, "1", SETTLE));
+        }
+    }
+
+    /// Keep what was found since for later launches.
+    pub(crate) fn save() {
+        if let Some(known) = known().as_mut() {
+            known.save();
+        }
+    }
+
+    /// Take nothing on trust any more (a crash pointed at a damaged file).
+    pub(crate) fn forget() {
+        if let Some(known) = known().as_mut() {
+            known.clear();
+        }
+    }
+
+    pub(super) fn whole(path: &Path) -> bool {
+        let stamp = FileStamp::of(path);
+        if let Some(stamp) = &stamp
+            && let Some(known) = known().as_ref()
+            && known.get(path, stamp).is_some()
+        {
+            return true;
+        }
+        let whole = super::jar_has_zip_headers(path).unwrap_or(false);
+        if whole
+            && let Some(stamp) = stamp
+            && let Some(known) = known().as_mut()
+        {
+            known.insert(path, stamp, true);
+        }
+        whole
     }
 }
 

@@ -1,19 +1,74 @@
 //! The Windows runtime path that recorders use to name their clips.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::runtime_identity::Identity;
 use crate::java::{
     ensure_directory, file_metadata, is_link, is_runtime_control_file, require_directory,
 };
+use crate::storage::stamp::{FileStamp, StampCache};
 
 pub(super) const FOLDER: &str = "Arctic Client";
 const EXE: &str = "Arctic Client.exe";
 const STAGING: &str = ".staging-";
+/// Next to the named copy: pairs of files (not hard links of each other, like the branded
+/// executable and the runtime's own) whose contents were compared and found the same.
+const COMPARED: &str = "compared.json";
+/// A pair with a file written more recently than this is compared again next time.
+const SETTLE: Duration = Duration::from_secs(120);
+
+/// By the named file: the runtime's file it was the same as.
+struct Compared(RefCell<StampCache<FileStamp>>);
+
+impl Compared {
+    fn load(parent: &Path) -> Self {
+        Self::with_settle(parent, SETTLE)
+    }
+
+    fn with_settle(parent: &Path, settle: Duration) -> Self {
+        Self(RefCell::new(StampCache::load(
+            parent.join(COMPARED),
+            "1",
+            settle,
+        )))
+    }
+
+    /// Whether `a` and `b` have the same bytes: read only if one of them is not the file it was
+    /// when they were last compared.
+    fn same(
+        &self,
+        a: &Path,
+        b: &Path,
+        compare: impl FnOnce() -> io::Result<bool>,
+    ) -> io::Result<bool> {
+        let stamps = || FileStamp::of(a).zip(FileStamp::of(b));
+        let before = stamps();
+        if let Some((a, b_stamp)) = &before
+            && self.0.borrow().get(b, b_stamp) == Some(a)
+        {
+            return Ok(true);
+        }
+        let same = compare()?;
+        if same
+            && let Some((a, b_stamp)) = before
+            && stamps() == before
+            && a.settled(self.0.borrow().settle())
+        {
+            self.0.borrow_mut().insert(b, b_stamp, a);
+        }
+        Ok(same)
+    }
+
+    fn save(&self) {
+        self.0.borrow_mut().save();
+    }
+}
 
 /// Keep the existing copy until a complete replacement has been staged. The caller holds the
 /// runtime lock, so the source won't be updated and another launch can't publish at the same time.
@@ -66,8 +121,13 @@ fn prepare_detailed(
     let named = parent.join(FOLDER);
     let branded = Path::new("bin").join(EXE);
     remove_control_stamps(&named);
-    let why = match check_mirror(runtime, &named, java, &branded, omit_system_dlls) {
-        Ok(()) => return Ok((named.join(branded), None)),
+    let compared = Compared::load(&parent);
+    let checked = check_mirror(runtime, &named, java, &branded, omit_system_dlls, &compared);
+    let why = match checked {
+        Ok(()) => {
+            compared.save();
+            return Ok((named.join(branded), None));
+        }
         Err(e) => {
             log::info!("rebuilding named Java runtime {}: {e}", named.display());
             e.to_string()
@@ -80,7 +140,14 @@ fn prepare_detailed(
     copy_tree(runtime, &replacement, true, omit_system_dlls)?;
     let source = replacement.join(java.strip_prefix(runtime).unwrap());
     copy_with_mtime(&source, &replacement.join(&branded))?;
-    check_mirror(runtime, &replacement, java, &branded, omit_system_dlls)?;
+    check_mirror(
+        runtime,
+        &replacement,
+        java,
+        &branded,
+        omit_system_dlls,
+        &compared,
+    )?;
 
     let previous = staging.path().join("previous");
     // Renaming a junction or symlink moves the link itself. Removal of the temporary tree
@@ -151,6 +218,7 @@ fn check_mirror(
     java: &Path,
     branded: &Path,
     omit_system_dlls: bool,
+    compared: &Compared,
 ) -> io::Result<()> {
     // The build first: the same JAVA_VERSION can be another build, and its name says which.
     let (source_build, copy_build) = (
@@ -164,10 +232,10 @@ fn check_mirror(
         ));
     }
     // Validate the bin directory before accessing the branded executable.
-    check_tree(src, dst, true, omit_system_dlls)?;
+    check_tree(src, dst, true, omit_system_dlls, compared)?;
     let exe = dst.join(branded);
     if let Some(source) = file_metadata(java)?
-        && same_file(java, &source, &exe)?
+        && same_file(java, &source, &exe, compared)?
     {
         return Ok(());
     }
@@ -181,7 +249,13 @@ fn mismatch(path: &Path, reason: &str) -> io::Error {
     io::Error::other(format!("{reason}: {}", path.display()))
 }
 
-fn check_tree(src: &Path, dst: &Path, root: bool, omit_system_dlls: bool) -> io::Result<()> {
+fn check_tree(
+    src: &Path,
+    dst: &Path,
+    root: bool,
+    omit_system_dlls: bool,
+    compared: &Compared,
+) -> io::Result<()> {
     require_directory(src)?;
     require_directory(dst).map_err(|e| mismatch(dst, &e.to_string()))?;
     let mut remaining: HashSet<_> = fs::read_dir(dst)?
@@ -212,8 +286,8 @@ fn check_tree(src: &Path, dst: &Path, root: bool, omit_system_dlls: bool) -> io:
             return Err(mismatch(&from, "source entry is a link"));
         }
         if meta.is_dir() {
-            check_tree(&from, &to, false, omit_system_dlls)?;
-        } else if !meta.is_file() || !same_file(&from, &meta, &to)? {
+            check_tree(&from, &to, false, omit_system_dlls, compared)?;
+        } else if !meta.is_file() || !same_file(&from, &meta, &to, compared)? {
             return Err(mismatch(&to, "file size, mtime or contents changed"));
         }
     }
@@ -445,7 +519,7 @@ fn matching_metadata(a: &fs::Metadata, b: &fs::Metadata) -> io::Result<bool> {
     Ok(a.len() == b.len() && a.modified()? == b.modified()?)
 }
 
-fn same_file(a: &Path, a_meta: &fs::Metadata, b: &Path) -> io::Result<bool> {
+fn same_file(a: &Path, a_meta: &fs::Metadata, b: &Path, compared: &Compared) -> io::Result<bool> {
     let Some(b_meta) = file_metadata(b)? else {
         return Ok(false);
     };
@@ -459,6 +533,10 @@ fn same_file(a: &Path, a_meta: &fs::Metadata, b: &Path) -> io::Result<bool> {
             return Ok(true);
         }
     }
+    compared.same(a, b, || same_content(a, b, a_meta.len()))
+}
+
+fn same_content(a: &Path, b: &Path, len: u64) -> io::Result<bool> {
     #[cfg(test)]
     OPENED.with(|opened| opened.set(opened.get() + 1));
     let (mut a, mut b) = (File::open(a)?, File::open(b)?);
@@ -468,7 +546,7 @@ fn same_file(a: &Path, a_meta: &fs::Metadata, b: &Path) -> io::Result<bool> {
     }
     // Ordinary copies and filesystems without IDs still need content comparison.
     let (mut left, mut right) = ([0; 64 * 1024], [0; 64 * 1024]);
-    let mut remaining = a_meta.len();
+    let mut remaining = len;
     while remaining > 0 {
         let chunk = remaining.min(left.len() as u64) as usize;
         a.read_exact(&mut left[..chunk])?;
@@ -536,6 +614,36 @@ mod tests {
         OPENED.with(|opened| opened.set(0));
         assert!(!prepare(&runtime, &java).unwrap().1);
         assert_eq!(OPENED.with(|opened| opened.get()), 1);
+    }
+
+    #[test]
+    fn a_compared_pair_is_opened_again_only_after_a_change() {
+        let temp = tempfile::tempdir().unwrap();
+        let (a, b) = (temp.path().join("a.exe"), temp.path().join("b.exe"));
+        fs::write(&a, b"java").unwrap();
+        copy_with_mtime(&a, &b).unwrap();
+        // What a launch does: load, compare, save. Whether the files were opened, and the answer.
+        let check = |settle| {
+            OPENED.with(|opened| opened.set(0));
+            let compared = Compared::with_settle(temp.path(), settle);
+            let same = same_file(&a, &fs::metadata(&a).unwrap(), &b, &compared).unwrap();
+            compared.save();
+            (OPENED.with(|opened| opened.get()), same)
+        };
+        // Written just now: not taken on trust yet.
+        assert_eq!(check(SETTLE), (1, true));
+        assert_eq!(check(Duration::ZERO), (1, true));
+        assert_eq!(check(Duration::ZERO), (0, true));
+        // Other bytes with the size and time of before, in either file.
+        let modified = fs::metadata(&a).unwrap().modified().unwrap();
+        for file in [&b, &a] {
+            std::thread::sleep(Duration::from_millis(30));
+            fs::write(file, b"evil").unwrap();
+            let open = File::options().write(true).open(file).unwrap();
+            open.set_modified(modified).unwrap();
+            drop(open);
+            assert_eq!(check(Duration::ZERO), (1, file == &a));
+        }
     }
 
     #[cfg(windows)]

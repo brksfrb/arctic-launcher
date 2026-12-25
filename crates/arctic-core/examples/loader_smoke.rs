@@ -111,6 +111,7 @@ fn run_case(dirs: &DataDirs, manifest: &VersionManifest, case: &str) -> BoxResul
             version: entry,
             instance: &instance,
             account: &account,
+            late_account: None,
             settings: &settings,
             bridge: None,
             copy: 0,

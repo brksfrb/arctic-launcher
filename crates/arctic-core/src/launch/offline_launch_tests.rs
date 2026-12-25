@@ -38,7 +38,8 @@ fn cached_fabric_instance() -> Cached {
     let version = "1.21.4";
     let vanilla = json!({
         "id": version, "mainClass": "net.minecraft.client.main.Main",
-        "arguments": {"jvm": ["-cp", "${classpath}"], "game": []},
+        "arguments": {"jvm": ["-cp", "${classpath}"],
+                      "game": ["--username", "${auth_player_name}"]},
         "javaVersion": {"component": "java-runtime-delta", "majorVersion": 21},
         "assetIndex": {"id": "test", "url": REMOTE, "sha1": sha1(index), "size": index.len()},
         "downloads": {"client": {"url": REMOTE, "sha1": sha1(&client), "size": client.len()}},
@@ -106,6 +107,13 @@ fn cached_fabric_instance() -> Cached {
 }
 
 fn prepare_offline(cached: &Cached) -> Result<LaunchPlan> {
+    prepare_offline_with(cached, None)
+}
+
+fn prepare_offline_with(
+    cached: &Cached,
+    late_account: Option<&dyn LateAccount>,
+) -> Result<LaunchPlan> {
     let account = crate::auth::offline::create("OfflineTest").unwrap();
     let settings = Settings::default();
     prepare(
@@ -114,6 +122,7 @@ fn prepare_offline(cached: &Cached) -> Result<LaunchPlan> {
             version: &cached.entry,
             instance: &cached.instance,
             account: &account,
+            late_account,
             settings: &settings,
             bridge: None,
             copy: 0,
@@ -155,4 +164,48 @@ fn a_file_never_downloaded_says_to_connect_once() {
     let result = prepare_offline(&cached);
     drop(offline);
     assert!(matches!(result, Err(Error::NeedsInternet)), "{result:?}");
+}
+
+/// A login refresh that ends only once the game's files have been gone through.
+struct Late<'a> {
+    cached: &'a Cached,
+    ok: bool,
+    asked: std::sync::atomic::AtomicU32,
+}
+
+impl LateAccount for Late<'_> {
+    fn wait(&self) -> Result<Account> {
+        self.asked
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let installed = crate::versions::installed_versions(&self.cached.dirs);
+        assert!(installed.contains(&self.cached.entry.id), "asked too early");
+        match self.ok {
+            true => crate::auth::offline::create("Refreshed"),
+            false => Err(Error::Auth("sign in again".into())),
+        }
+    }
+}
+
+#[test]
+fn files_are_prepared_while_the_login_is_refreshed() {
+    let cached = cached_fabric_instance();
+    let prepare = |ok| {
+        let late = Late {
+            cached: &cached,
+            ok,
+            asked: Default::default(),
+        };
+        let offline = crate::net::offline::assume_offline();
+        let plan = prepare_offline_with(&cached, Some(&late));
+        drop(offline);
+        assert_eq!(late.asked.into_inner(), 1);
+        plan
+    };
+    // The game gets the refreshed login, never the one the launch began with.
+    let args = prepare(true).unwrap().args;
+    let name = args.iter().position(|arg| arg == "--username").unwrap();
+    assert_eq!(args[name + 1], "Refreshed");
+    // A refresh that failed ends the launch, however ready the files are.
+    let failed = prepare(false);
+    assert!(matches!(failed, Err(Error::Auth(_))), "{failed:?}");
 }

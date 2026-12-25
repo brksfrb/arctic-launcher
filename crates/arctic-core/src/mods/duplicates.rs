@@ -12,8 +12,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
+use sha1::{Digest, Sha1};
 
 use super::index::ModIndex;
+use super::performance::settled;
 use super::{InstalledMod, files, identify};
 use crate::error::IoContext;
 use crate::loaders::LoaderKind;
@@ -560,6 +562,34 @@ pub fn resolve_before_launch(
     )))
 }
 
+/// [`resolve_before_launch`] for the game folder `game_dir`, skipped when it found nothing to do
+/// there before and `mods/` holds exactly the same files since (by name, size and time): telling
+/// takes no more than listing the folder, where the check itself opens every jar.
+pub fn resolve_before_launch_in(
+    game_dir: &Path,
+    backup_root: &Path,
+    loader: LoaderKind,
+) -> Result<Removed> {
+    let mods_dir = game_dir.join("mods");
+    let clean = game_dir.join(".arctic").join("duplicates-clean");
+    let folder = || {
+        let mut text = format!("1\n{loader:?}\n{}\n", settled::launcher()?);
+        settled::listing(&mods_dir, &mut text)?;
+        Some(hex::encode(Sha1::digest(text.as_bytes())))
+    };
+    let before = folder();
+    if before.is_some() && fs::read_to_string(&clean).ok() == before {
+        return Ok(Removed::default());
+    }
+    let removed = resolve_before_launch(&mods_dir, backup_root, loader)?;
+    // Best effort: a record that can't be written means the jars are opened again next time.
+    let _ = match before.filter(|before| removed.is_empty() && folder().as_ref() == Some(before)) {
+        Some(digest) => crate::storage::write_atomic(&clean, digest.as_bytes()),
+        None => fs::remove_file(&clean).at(&clean),
+    };
+    Ok(removed)
+}
+
 /// The copies to move away, or `None` when it isn't clear which one to keep.
 fn settle<'a>(mods_dir: &Path, copies: &[&'a Jar]) -> Option<Vec<&'a Jar>> {
     use std::cmp::Ordering;
@@ -776,6 +806,39 @@ mod tests {
             backed_up(&bk),
             ["fabric-api-0.100.jar", "fabric-api-0.50.jar"]
         );
+    }
+
+    #[test]
+    fn a_clean_folder_is_not_gone_through_again_until_it_changes() {
+        let game = tempfile::tempdir().unwrap();
+        let mods = game.path().join("mods");
+        fs::create_dir(&mods).unwrap();
+        let root = game.path().join("backup");
+        let resolve = |loader| resolve_before_launch_in(game.path(), &root, loader);
+        jar(&mods, "a-1.jar", "a", "1.0.0");
+        let record = game.path().join(".arctic/duplicates-clean");
+        assert!(resolve(LoaderKind::Fabric).unwrap().is_empty());
+        let clean = fs::read_to_string(&record).unwrap();
+        assert!(resolve(LoaderKind::Fabric).unwrap().is_empty());
+        // Another loader reads other descriptors: checked for itself.
+        assert!(resolve(LoaderKind::Forge).unwrap().is_empty());
+        assert_ne!(fs::read_to_string(&record).unwrap(), clean);
+        assert!(resolve(LoaderKind::Fabric).unwrap().is_empty());
+        // A second copy added since is found, and that start isn't remembered as clean.
+        jar(&mods, "a-2.jar", "a", "2.0.0");
+        assert!(!resolve(LoaderKind::Fabric).unwrap().is_empty());
+        assert_eq!(names(&mods), ["a-2.jar"]);
+        assert!(!record.exists());
+        // Copies that need the player are reported at every start.
+        jar(&mods, "a-3.jar", "a", "2.0.0");
+        fs::write(mods.join("a-3.jar"), {
+            let mut bytes = fs::read(mods.join("a-3.jar")).unwrap();
+            bytes[10] ^= 1;
+            bytes
+        })
+        .unwrap();
+        assert!(resolve(LoaderKind::Fabric).is_err());
+        assert!(resolve(LoaderKind::Fabric).is_err());
     }
 
     #[test]
