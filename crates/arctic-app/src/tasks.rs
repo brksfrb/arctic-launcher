@@ -948,7 +948,35 @@ impl Tasks {
 
     pub fn mod_search(&self, request: u64, query: SearchQuery) {
         self.run(move |t| {
-            let result = mods::search(&query).map_err(|e| e.to_string());
+            let result = mods::search(&query)
+                .map(|mut page| {
+                    // When searching by name with a game version filter, append incompatible
+                    // matches below compatible ones so mods like HeroBot show as "Incompatible"
+                    // instead of disappearing as "not found".
+                    if !query.text.trim().is_empty()
+                        && !query.game_version.trim().is_empty()
+                        && query.offset == 0
+                        && page.hits.len() < query.limit
+                    {
+                        let mut broad = query.clone();
+                        broad.game_version.clear();
+                        if let Ok(extra) = mods::search(&broad) {
+                            let mut seen: std::collections::HashSet<String> =
+                                page.hits.iter().map(|h| h.project_id.clone()).collect();
+                            for hit in extra.hits {
+                                if page.hits.len() >= query.limit {
+                                    break;
+                                }
+                                if seen.insert(hit.project_id.clone()) {
+                                    page.hits.push(hit);
+                                }
+                            }
+                            page.total = page.total.max(page.hits.len());
+                        }
+                    }
+                    page
+                })
+                .map_err(|e| e.to_string());
             t.send(Event::ModSearch(request, result));
         });
     }

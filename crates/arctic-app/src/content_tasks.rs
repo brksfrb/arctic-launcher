@@ -112,7 +112,10 @@ fn choose_version(
     let allow_other_game = !bulk
         && matches!(
             kind,
-            ProjectType::ResourcePack | ProjectType::Shader | ProjectType::DataPack
+            ProjectType::Mod
+                | ProjectType::ResourcePack
+                | ProjectType::Shader
+                | ProjectType::DataPack
         );
     let selected = match exact {
         Some(id) => versions.iter().find(|v| v.id == id).and_then(|version| {
@@ -339,5 +342,38 @@ mod tests {
         assert_eq!(choices[0].as_ref().unwrap().version.id, "stable");
         assert!(choices[1].is_err());
         assert_eq!(choices[2].as_ref().err().unwrap(), "network failed");
+    }
+
+    #[test]
+    fn single_mod_allows_other_game_fallback_with_warning_flag() {
+        let request = ContentRequest {
+            kind: ProjectType::Mod,
+            hits: vec![ProjectHit {
+                project_id: "herobot".into(),
+                slug: "herobot".into(),
+                title: "HeroBot".into(),
+                description: String::new(),
+                author: String::new(),
+                downloads: 0,
+                follows: 0,
+                icon_url: None,
+                featured_gallery: None,
+                categories: vec![],
+                game_versions: vec!["1.21.11".into()],
+            }],
+            version: None,
+            bulk: false,
+        };
+        let versions = vec![Ok(vec![version(
+            "hb-1.21.11",
+            "release",
+            "fabric",
+            "1.21.11",
+            "2026-10-05",
+        )])];
+        let choices = request.choices_with_loader(&versions, Some(LoaderKind::Fabric), "26.2");
+        let chosen = choices[0].as_ref().unwrap();
+        assert_eq!(chosen.version.id, "hb-1.21.11");
+        assert!(chosen.other_game);
     }
 }

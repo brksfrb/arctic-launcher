@@ -683,15 +683,28 @@ impl ArcticApp {
                 )
                 .clicked();
             if hit.is_incompatible(&game) {
+                let reason = if hit.game_versions.is_empty() {
+                    tf!(
+                        "instances.no_file_is_tagged_for_minecraft_you_can",
+                        game = game
+                    )
+                } else {
+                    let supported = super::preview::short_game_list(&hit.game_versions);
+                    format!(
+                        "{}\n({})",
+                        tf!(
+                            "instances.no_file_is_tagged_for_minecraft_you_can",
+                            game = game
+                        ),
+                        supported
+                    )
+                };
                 ui.label(
                     RichText::new(t!("instances.incompatible"))
                         .small()
                         .color(p.error),
                 )
-                .on_hover_text(tf!(
-                    "instances.no_file_is_tagged_for_minecraft_you_can",
-                    game = game
-                ));
+                .on_hover_text(reason);
             }
             ui.label(RichText::new(stats_line(hit)).small().color(p.muted));
         });
