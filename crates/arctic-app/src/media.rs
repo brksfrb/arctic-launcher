@@ -1,10 +1,11 @@
 //! Reads the active OS media session (Windows SMTC, Linux playerctl/MPRIS) for the in-game Now Playing HUD.
 
+use serde_json::{Value, json};
 use std::sync::{Mutex, OnceLock};
-use serde_json::{json, Value};
 
 #[derive(Clone, Default)]
 struct ArtCache {
+    #[allow(dead_code)]
     hash: String,
     png_b64: String,
 }
@@ -74,7 +75,9 @@ fn query_windows(spotify_only: bool) -> Value {
                 let playing = s
                     .GetPlaybackInfo()
                     .and_then(|p| p.PlaybackStatus())
-                    .map(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
+                    .map(|st| {
+                        st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing
+                    })
                     .unwrap_or(false);
                 if playing && is_spotify {
                     return Some(s);
@@ -99,7 +102,10 @@ fn query_windows(spotify_only: bool) -> Value {
         return json!({ "active": false });
     };
 
-    let props = match session.TryGetMediaPropertiesAsync().and_then(|op| op.join()) {
+    let props = match session
+        .TryGetMediaPropertiesAsync()
+        .and_then(|op| op.join())
+    {
         Ok(p) => p,
         Err(_) => return json!({ "active": false }),
     };
@@ -124,9 +130,18 @@ fn query_windows(spotify_only: bool) -> Value {
     let (position_ms, duration_ms) = session
         .GetTimelineProperties()
         .map(|tl| {
-            let pos = tl.Position().map(|d| (d.Duration / 10_000).max(0)).unwrap_or(0);
-            let end = tl.EndTime().map(|d| (d.Duration / 10_000).max(0)).unwrap_or(0);
-            let start = tl.StartTime().map(|d| (d.Duration / 10_000).max(0)).unwrap_or(0);
+            let pos = tl
+                .Position()
+                .map(|d| (d.Duration / 10_000).max(0))
+                .unwrap_or(0);
+            let end = tl
+                .EndTime()
+                .map(|d| (d.Duration / 10_000).max(0))
+                .unwrap_or(0);
+            let start = tl
+                .StartTime()
+                .map(|d| (d.Duration / 10_000).max(0))
+                .unwrap_or(0);
             let dur = (end - start).max(0);
             let cur = (pos - start).clamp(0, if dur > 0 { dur } else { pos.max(0) });
             (cur, dur)
@@ -155,9 +170,16 @@ fn query_windows(spotify_only: bool) -> Value {
                         let mut raw = vec![0u8; loaded as usize];
                         if reader.ReadBytes(&mut raw).is_ok() {
                             if let Ok(img) = image::load_from_memory(&raw) {
-                                let resized = img.resize_to_fill(64, 64, image::imageops::FilterType::Triangle);
+                                let resized = img.resize_to_fill(
+                                    64,
+                                    64,
+                                    image::imageops::FilterType::Triangle,
+                                );
                                 let mut png_out = std::io::Cursor::new(Vec::new());
-                                if resized.write_to(&mut png_out, image::ImageFormat::Png).is_ok() {
+                                if resized
+                                    .write_to(&mut png_out, image::ImageFormat::Png)
+                                    .is_ok()
+                                {
                                     let b64 = b64_encode(&png_out.into_inner());
                                     if let Ok(mut g) = art_cache().lock() {
                                         g.hash = track_key.clone();
@@ -194,7 +216,11 @@ fn query_linux(spotify_only: bool) -> Value {
     if spotify_only {
         cmd.arg("--player=spotify");
     }
-    cmd.args(["metadata", "--format", "{{status}}\t{{title}}\t{{artist}}\t{{position}}\t{{mpris:length}}"]);
+    cmd.args([
+        "metadata",
+        "--format",
+        "{{status}}\t{{title}}\t{{artist}}\t{{position}}\t{{mpris:length}}",
+    ]);
     let Ok(out) = cmd.output() else {
         return json!({ "active": false });
     };
@@ -207,8 +233,16 @@ fn query_linux(spotify_only: bool) -> Value {
         return json!({ "active": false });
     }
     let playing = parts[0].eq_ignore_ascii_case("Playing");
-    let pos_ms = parts.get(3).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0) / 1000;
-    let dur_ms = parts.get(4).and_then(|s| s.parse::<i64>().ok()).unwrap_or(0) / 1000;
+    let pos_ms = parts
+        .get(3)
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0)
+        / 1000;
+    let dur_ms = parts
+        .get(4)
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(0)
+        / 1000;
     json!({
         "active": true,
         "playing": playing,
@@ -242,8 +276,16 @@ fn b64_encode(input: &[u8]) -> String {
         let n = (b0 << 16) | (b1 << 8) | b2;
         out.push(TABLE[((n >> 18) & 63) as usize] as char);
         out.push(TABLE[((n >> 12) & 63) as usize] as char);
-        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
-        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            TABLE[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(n & 63) as usize] as char
+        } else {
+            '='
+        });
     }
     out
 }

@@ -374,6 +374,11 @@ impl ArcticApp {
             .wrap(),
         );
         ui.add_space(4.0);
+        ui.add(
+            egui::Label::new(RichText::new(t!("instances.discover_247_note")).color(p.muted))
+                .wrap(),
+        );
+        ui.add_space(4.0);
         ui.label(RichText::new(t!(ABUSE)).small().color(p.muted));
         ui.add_space(10.0);
         let Some(key) = self.active_player_session() else {
@@ -441,7 +446,18 @@ impl ArcticApp {
                 ui.end_row();
             });
         ui.add_space(8.0);
+        let sleep_host = is_sleep_host(&form.fields.address);
+        if sleep_host {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(t!("instances.discover_sleep_host_blocked")).color(p.error),
+                )
+                .wrap(),
+            );
+            ui.add_space(4.0);
+        }
         let ready = form.pending.is_none()
+            && !sleep_host
             && !form.fields.address.trim().is_empty()
             && !form.fields.name.trim().is_empty();
         let failed = form.message.as_ref().is_some_and(|(error, _)| *error);
@@ -669,6 +685,31 @@ fn player_count_column(
     .rect
 }
 
+const SLEEP_HOST_DOMAINS: &[&str] = &[
+    "aternos.me",
+    "minehut.gg",
+    "minehut.com",
+    "falixsrv.me",
+    "falix.gg",
+    "ploudos.me",
+    "minekeep.gg",
+    "freemcserver.net",
+];
+
+/// Rejects free sleep-host domains that shut down when empty.
+fn is_sleep_host(address: &str) -> bool {
+    let host = address
+        .trim()
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    SLEEP_HOST_DOMAINS
+        .iter()
+        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -808,5 +849,15 @@ mod tests {
         // Five text lines are taller than the 40px icon on any font: the text sets the height.
         let rows = assert_rows(&servers, 1.0);
         assert!(rows.iter().all(|(_, c)| c.text.height() > c.icon.height()));
+    }
+
+    #[test]
+    fn sleep_host_domain_check_matches_free_hosts_with_optional_port() {
+        assert!(is_sleep_host("myserver.aternos.me"));
+        assert!(is_sleep_host("MyServer.ATERNOS.ME:25565"));
+        assert!(is_sleep_host("cool.minehut.gg."));
+        assert!(is_sleep_host("play.falixsrv.me:19132"));
+        assert!(!is_sleep_host("play.hypixel.net"));
+        assert!(!is_sleep_host("notaternos.me"));
     }
 }

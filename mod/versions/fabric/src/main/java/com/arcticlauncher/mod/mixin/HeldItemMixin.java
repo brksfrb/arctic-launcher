@@ -44,7 +44,7 @@ abstract class HeldItemMixin {
 		return pose;
 	}
 
-	//#if MC >= 26.4
+	//#if MC >= 26.3
 	@org.spongepowered.asm.mixin.injection.Inject(
 			method = "submitArmWithItem",
 			at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V", shift = At.Shift.AFTER),
