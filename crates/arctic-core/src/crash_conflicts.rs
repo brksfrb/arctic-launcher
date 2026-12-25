@@ -599,11 +599,11 @@ fn owner_of<'a>(
 /// The Minecraft version a mod version names: an explicit `mc` marker ("1.8.3+mc1.21.4",
 /// "_MC1.20.1") or a Minecraft version leading the string ("26.2-2.6.27", "1.21.4-fabric-1.0").
 /// Plain semver ("2.6.27") is not one.
-fn minecraft_version_of(version: &str) -> Option<String> {
+pub(crate) fn minecraft_version_of(version: &str) -> Option<String> {
     static MARKED: OnceLock<Regex> = OnceLock::new();
     static LEADING: OnceLock<Regex> = OnceLock::new();
     let marked = MARKED.get_or_init(|| {
-        Regex::new(r"(?i)(?:^|[^a-z0-9])mc[-_]?((?:1\.(?:[7-9]|1\d|2[01])|2\d\.\d+)(?:\.\d+)?)(?:[^0-9.]|\.?$)").unwrap()
+        Regex::new(r"(?i)(?:(?:^|[^a-z0-9])mc[-_]?|\+)((?:1\.(?:[7-9]|1\d|2[01])|2\d\.\d+)(?:\.\d+)?)(?:[^0-9.]|\.?$)").unwrap()
     });
     let leading = LEADING.get_or_init(|| {
         Regex::new(r"^v?((?:1\.(?:[7-9]|1\d|2[01])|2\d\.\d+)(?:\.\d+)?)(?:[-+_]|$)").unwrap()
@@ -612,6 +612,27 @@ fn minecraft_version_of(version: &str) -> Option<String> {
         .captures(version)
         .or_else(|| leading.captures(version))
         .map(|c| c[1].to_owned())
+}
+
+/// The Minecraft version after an explicit `mc` marker only ("1.12.3+mc26.3", "iris-1.0_MC1.20.1.jar"):
+/// never a bare "+26.3", a leading version or a plain build suffix.
+pub(crate) fn marked_minecraft_version_of(text: &str) -> Option<String> {
+    static MARKED: OnceLock<Regex> = OnceLock::new();
+    MARKED
+        .get_or_init(|| {
+            Regex::new(r"(?i)(?:^|[^a-z0-9])mc[-_]?((?:1\.(?:[7-9]|1\d|2[01])|2\d\.\d+)(?:\.\d+)?)(?:[^0-9.]|\.?$)").unwrap()
+        })
+        .captures(text)
+        .map(|c| c[1].to_owned())
+}
+
+/// Do two Minecraft versions name different game releases? Only a different major.minor counts
+/// (1.21 and 1.21.1, 26.1 and 26.1.2 share their mods; 26.1 and 26.3 do not).
+pub(crate) fn minecraft_release_differs(a: &str, b: &str) -> bool {
+    let parts = |v: &str| -> Vec<u32> { v.split('.').filter_map(|p| p.parse().ok()).collect() };
+    let (a, b) = (parts(a), parts(b));
+    let at = |p: &[u32], i: usize| p.get(i).copied().unwrap_or(0);
+    !a.is_empty() && !b.is_empty() && (at(&a, 0) != at(&b, 0) || at(&a, 1) != at(&b, 1))
 }
 
 /// The Minecraft version of the launch the log ends with.
@@ -1118,8 +1139,8 @@ pub(crate) fn diagnose_mixin(text: &str, mods: &[InstalledMod]) -> Option<Diagno
         ));
     }
     if let Some(m) = owner
-        && failure.line.contains("@Mixin target")
-        && failure.line.contains("was not found")
+        && ((failure.line.contains("@Mixin target") && failure.line.contains("was not found"))
+            || (failure.line.contains("@Shadow") && failure.line.contains("was not located")))
         && let Some(built_for) = minecraft_version_of(&m.version)
         && let Some(game) = running_minecraft_version(text)
         && minecraft_versions_differ(&built_for, &game)
@@ -2607,6 +2628,23 @@ Fix: add [], remove [], replace [[java 8] -> add:java 16 ([[16,\u{221e})])]
             Some("1.21.4")
         );
         assert_eq!(minecraft_version_of("beta-26.2-1"), None);
+        for (v, want) in [
+            ("1.12.3+26.3-fabric", Some("26.3")),
+            ("1.12.3+mc26.3", Some("26.3")),
+            ("1.0+build.5", None),
+            ("1.0+fabric", None),
+        ] {
+            assert_eq!(minecraft_version_of(v).as_deref(), want, "{v}");
+        }
+        assert_eq!(marked_minecraft_version_of("1.12.3+26.3-fabric"), None);
+        assert_eq!(
+            marked_minecraft_version_of("a-1.0+mc26.3").as_deref(),
+            Some("26.3")
+        );
+        assert!(minecraft_release_differs("26.3", "26.1.2"));
+        assert!(!minecraft_release_differs("26.1", "26.1.2"));
+        assert!(!minecraft_release_differs("1.21", "1.21.1"));
+        assert!(minecraft_release_differs("1.20.1", "1.21"));
         let text = crash_1166("26.3");
         let d = diagnose_mixin(&text, &[replay_mod("2.6.27")]).unwrap();
         assert_eq!(d.title, "Replay Mod failed to change the game");
