@@ -2,12 +2,16 @@
 //! with an offline account. Never point it at a real launcher data directory.
 //!
 //! `cargo run -p arctic-core --features offline-accounts --example startup_bench -- <root> <version>
-//!  [--performance] [--without-client] [--profile vanilla|fabric|arctic] [--spawn]
-//!  [--window <seconds>] [--command-out <file>] [--prefetch-fabric]`
+//!  [--performance] [--without-client] [--profile vanilla|fabric|arctic|modded] [--spawn]
+//!  [--window <seconds>] [--command-out <file>] [--prefetch-fabric] [--mods-from <folder>] [--scan]`
 //!
 //! `--profile` picks what the player would have: `vanilla` (no client, no performance mods),
 //! `fabric` (a Fabric instance with nothing in it) or `arctic` (the default instance: Arctic
 //! Client and performance mods on Fabric underneath). Without it the instance is Fabric 0.20.1.
+//! `modded` is a player's own Fabric instance with Arctic Client and performance mods on; its
+//! mods come from `--mods-from <folder>` (copied once, while the instance has none).
+//! `--scan` adds the malware check the app does between preparing and starting, and reports how
+//! many bytes the whole launch read (Linux).
 //! `--prefetch-fabric` lets launcher startup prefetch finish before timing Play.
 //! `--window` (with `--spawn`) waits for the game window and needs a display (Xvfb).
 //! `tools/launchbench/run.py` runs first installs, repeat launches and version switches with it.
@@ -21,6 +25,7 @@ use std::time::Instant;
 use arctic_core::auth::offline;
 use arctic_core::instances::{self, Loader};
 use arctic_core::launch::{self, LaunchRequest};
+use arctic_core::mods::malware;
 use arctic_core::settings::Settings;
 use arctic_core::storage::DataDirs;
 use arctic_core::versions::VersionManifest;
@@ -67,6 +72,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             instance.performance = true;
             instance.arctic_mod = true;
         }
+        Some("modded") => {
+            instance = match instances::find(&dirs, "bench") {
+                Ok(found) => found,
+                Err(_) => {
+                    let loader = arctic_core::arctic_mod::client_loader(&dirs, &entry.id)
+                        .ok_or("no Fabric loader for this version")?;
+                    let loader = Loader::Fabric { version: loader };
+                    instances::create(&dirs, "bench", &entry.id, loader)?
+                }
+            };
+            instance.performance = true;
+            instance.arctic_mod = true;
+            let mods = instance.game_dir(&dirs).join("mods");
+            if let Some(from) = value("--mods-from")
+                && std::fs::read_dir(&mods).map_or(0, Iterator::count) == 0
+            {
+                std::fs::create_dir_all(&mods)?;
+                for jar in std::fs::read_dir(from)? {
+                    let jar = jar?;
+                    std::fs::copy(jar.path(), mods.join(jar.file_name()))?;
+                }
+            }
+        }
         Some(other) => return Err(format!("unknown profile {other}").into()),
     }
     instance.max_memory_mb = Some(2048);
@@ -77,7 +105,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         instance.version = Some(entry.id.clone());
         launch::prefetch_fabric_loaders(&dirs, std::slice::from_ref(&instance), Some(&entry.id));
     }
+    let read_before = bytes_read();
     let started = Instant::now();
+    let mut mod_check = flag("--scan").then(|| malware::LaunchScan::begin(&dirs));
     let plan = launch::prepare(
         &LaunchRequest {
             dirs: &dirs,
@@ -93,6 +123,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &|_| {},
     )?;
     println!("BENCH prepare_ms={}", started.elapsed().as_millis());
+    if let Some(mod_check) = &mut mod_check {
+        let scan = Instant::now();
+        let findings = mod_check.findings(&plan.game_dir.join("mods"), false);
+        println!(
+            "BENCH scan_ms={} findings={} play_ms={} read_kb={}",
+            scan.elapsed().as_millis(),
+            findings.len(),
+            started.elapsed().as_millis(),
+            (bytes_read() - read_before) / 1024
+        );
+    }
     if let Some(i) = args.iter().position(|a| a == "--command-out") {
         let out = args.get(i + 1).ok_or("--command-out needs a file")?;
         let mut command = vec![plan.java.display().to_string()];
@@ -143,4 +184,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+/// Everything this process has read so far, from the disk or its cache (0 where that isn't told).
+fn bytes_read() -> u64 {
+    std::fs::read_to_string("/proc/self/io")
+        .ok()
+        .and_then(|io| {
+            io.lines()
+                .find_map(|l| l.strip_prefix("rchar: ")?.parse().ok())
+        })
+        .unwrap_or(0)
 }
