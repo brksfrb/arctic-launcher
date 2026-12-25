@@ -921,4 +921,101 @@ mod tests {
         assert!(!old.exists());
         assert!(old.with_file_name("mod-facts.json").is_file());
     }
+
+    /// Crash #1221, Iris 26.3 -> 26.1.2 with Sodium, Sodium Extra and Reese's tracked: Iris 1.11.4
+    /// pins Sodium 0.9.2, which a tracked Sodium used to hide, so Sodium stayed at 0.9.4 (which
+    /// breaks Iris 1.11.4) and Iris was dropped. Moving mods now follow the pin.
+    #[test]
+    fn retarget_switches_iris_with_tracked_sodium_and_its_dependents() {
+        use crate::mods::{not_moving, plan_many_with};
+        let dep = |p: &str, v: Option<&str>| json!({"project_id": p, "version_id": v, "dependency_type": "required"});
+        let with = |mut v: Version, deps: serde_json::Value| {
+            v.dependencies = serde_json::from_value(deps).unwrap();
+            v
+        };
+        let iris = with(
+            version("i1114", "iris", "2026-11-15T00:00:00Z", "release"),
+            json!([dep("sodium", Some("s092"))]),
+        );
+        let s4 = version("s094", "sodium", "2026-12-01T00:00:00Z", "release");
+        let s2 = version("s092", "sodium", "2026-11-10T00:00:00Z", "release");
+        let extra6 = with(
+            version("e096", "extra", "2026-12-02T00:00:00Z", "release"),
+            json!([dep("sodium", None)]),
+        );
+        let extra5 = with(
+            version("e095", "extra", "2026-11-12T00:00:00Z", "release"),
+            json!([dep("sodium", None)]),
+        );
+        let reese = with(
+            version("r229", "reese", "2026-12-03T00:00:00Z", "release"),
+            json!([dep("sodium", None)]),
+        );
+        let reese6 = with(
+            version("r226", "reese", "2026-11-13T00:00:00Z", "release"),
+            json!([dep("sodium", None)]),
+        );
+        let jars = Jars(HashMap::from([
+            (
+                "s094".into(),
+                jar("sodium", "0.9.4+mc26.1.2", &[("iris", "<=1.11.4")]),
+            ),
+            (
+                "s092".into(),
+                jar("sodium", "0.9.2+mc26.1.2", &[("iris", "<=1.11.3")]),
+            ),
+            (
+                "i1114".into(),
+                needs(jar("iris", "1.11.4+mc26.1.2", &[]), "sodium", ">=0.9.0"),
+            ),
+            (
+                "e096".into(),
+                needs(
+                    jar("sodium-extra", "0.9.6", &[]),
+                    "sodium",
+                    "0.9.4+mc26.1.2",
+                ),
+            ),
+            (
+                "e095".into(),
+                needs(
+                    jar("sodium-extra", "0.9.5", &[]),
+                    "sodium",
+                    "0.9.2+mc26.1.2",
+                ),
+            ),
+            (
+                "r229".into(),
+                needs(jar("reeses", "2.2.9", &[]), "sodium", "0.9.4+mc26.1.2"),
+            ),
+            (
+                "r226".into(),
+                needs(jar("reeses", "2.2.6", &[]), "sodium", "0.9.2+mc26.1.2"),
+            ),
+        ]));
+        let mut all = vec![iris, s4, s2, extra6, extra5, reese, reese6];
+        for v in &mut all {
+            v.game_versions = vec!["26.1.2".into()];
+        }
+        let source = Fake(all);
+        let target = Target {
+            game_version: "26.1.2",
+            ..TARGET
+        };
+        let roots = ["iris", "sodium", "extra", "reese"];
+        let tracked: std::collections::HashSet<String> =
+            roots.iter().map(|p| (*p).to_owned()).collect();
+        let dir = tempfile::tempdir().unwrap();
+        let installed = not_moving(tracked, &roots);
+        assert!(installed.is_empty());
+        let (plan, failed, dropped) =
+            plan_many_with(&roots, target, &installed, &[], dir.path(), &source, &jars);
+        assert!(
+            failed.is_empty() && dropped.is_empty(),
+            "{failed:?} {dropped:?}"
+        );
+        let mut got = picked(&plan);
+        got.sort_unstable();
+        assert_eq!(got, ["e095", "i1114", "r226", "s092"]);
+    }
 }

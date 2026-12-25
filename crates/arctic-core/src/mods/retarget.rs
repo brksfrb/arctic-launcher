@@ -148,8 +148,14 @@ pub fn apply(
         .filter_map(|c| c.project_id.clone())
         .collect();
     if !projects.is_empty() {
-        let (installed, failed) =
-            super::install_many(&projects, game_version, loader, mods_dir, index, progress)?;
+        let (installed, failed) = super::install_many_retarget(
+            &projects,
+            game_version,
+            loader,
+            mods_dir,
+            index,
+            progress,
+        )?;
         applied.installed = installed;
         applied.failed = failed;
         // Installed side by side they all count as chosen: keep what were dependencies so.
@@ -217,9 +223,16 @@ pub fn disable_incompatible(
         let jar = mods_dir.join(&name);
         let fits = match crate::migrate::ranges::game_fits(&jar, game_version, loader) {
             Some(fits) => fits,
-            // No Minecraft range (Iris's own jar has none): an explicit `+mc26.3` in the mod's
-            // version or the file name says it.
-            None => !names_another_game(&jar, &name, game_version),
+            // No Minecraft range at all (Iris's own jar has none): an explicit `+mc26.3` in the
+            // mod's version or the file name says it. A range that is there but can't be read
+            // says nothing, and the jar stays on.
+            None => {
+                let meta = fabric_json(&jar);
+                let ranged = meta
+                    .as_ref()
+                    .is_none_or(|m| m.pointer("/depends/minecraft").is_some());
+                ranged || !names_another_game(&jar, &name, game_version)
+            }
         };
         if fits {
             continue;
@@ -242,8 +255,8 @@ fn names_another_game(jar: &Path, file_name: &str, game: &str) -> bool {
     marker.is_some_and(|m| minecraft_release_differs(&m, game))
 }
 
-/// The `version` of a jar's `fabric.mod.json`.
-fn fabric_version(jar: &Path) -> Option<String> {
+/// A jar's parsed `fabric.mod.json`.
+fn fabric_json(jar: &Path) -> Option<serde_json::Value> {
     use std::io::Read;
     let mut zip = zip::ZipArchive::new(std::fs::File::open(jar).ok()?).ok()?;
     let mut text = String::new();
@@ -252,9 +265,15 @@ fn fabric_version(jar: &Path) -> Option<String> {
         .take(4 << 20)
         .read_to_string(&mut text)
         .ok()?;
-    let json: serde_json::Value =
-        serde_json::from_str(&text.replace(['\n', '\r', '\t'], " ")).ok()?;
-    json.get("version")?.as_str().map(str::to_owned)
+    serde_json::from_str(&text.replace(['\n', '\r', '\t'], " ")).ok()
+}
+
+/// The `version` of a jar's `fabric.mod.json`.
+fn fabric_version(jar: &Path) -> Option<String> {
+    fabric_json(jar)?
+        .get("version")?
+        .as_str()
+        .map(str::to_owned)
 }
 
 /// The `name` of a jar's `fabric.mod.json`, else its `id`.
@@ -457,6 +476,17 @@ mod tests {
         ] {
             assert!(!disabled_on(game, range.clone()), "{game} vs {range}");
         }
+    }
+
+    #[test]
+    fn a_range_that_is_present_but_unreadable_beats_the_mc_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut meta = fabric("iris", Some(serde_json::json!("banana")));
+        meta["version"] = "1.12.3+mc26.3".into();
+        jar(dir.path(), "iris-1.12.3+mc26.3.jar", Some(meta));
+        let out = disable_incompatible(dir.path(), "26.1.2", LoaderKind::Fabric).unwrap();
+        assert!(out.is_empty(), "{out:?}");
+        assert!(dir.path().join("iris-1.12.3+mc26.3.jar").is_file());
     }
 
     #[test]

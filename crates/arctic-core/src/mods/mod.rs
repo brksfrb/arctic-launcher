@@ -422,9 +422,66 @@ pub fn install_many_for_java(
     java_major: Option<u32>,
     progress: Progress,
 ) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
+    install_many_inner(
+        projects,
+        game_version,
+        loader,
+        mods_dir,
+        index,
+        java_major,
+        false,
+        progress,
+    )
+}
+
+/// [`install_many`] for a game-version switch (crash #1221): the projects being moved are not
+/// "already installed" for the pinned required dependencies of the others. Iris 1.11.4 pins
+/// Sodium 0.9.2; with Sodium tracked that pin was ignored, Sodium stayed at 0.9.4, which breaks
+/// Iris, and Iris was left out. As for an untracked Sodium, the pin is followed and the mods that
+/// need another Sodium move along.
+pub(super) fn install_many_retarget(
+    projects: &[&str],
+    game_version: &str,
+    loader: LoaderKind,
+    mods_dir: &Path,
+    index: &Path,
+    progress: Progress,
+) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
+    install_many_inner(
+        projects,
+        game_version,
+        loader,
+        mods_dir,
+        index,
+        java_guard::default_major(game_version),
+        true,
+        progress,
+    )
+}
+
+/// `installed` without the `moving` projects (see [`install_many_retarget`]).
+fn not_moving(mut installed: HashSet<String>, moving: &[&str]) -> HashSet<String> {
+    installed.retain(|p| !moving.contains(&p.as_str()));
+    installed
+}
+
+#[allow(clippy::too_many_arguments)]
+fn install_many_inner(
+    projects: &[&str],
+    game_version: &str,
+    loader: LoaderKind,
+    mods_dir: &Path,
+    index: &Path,
+    java_major: Option<u32>,
+    retarget: bool,
+    progress: Progress,
+) -> Result<(Vec<InstalledMod>, Vec<Failed>)> {
     progress(ProgressInfo::stage("Finding mods"));
     let current = ModIndex::load(index)?;
-    let installed = installed_projects(&current, mods_dir);
+    let mut installed = installed_projects(&current, mods_dir);
+    if retarget {
+        installed = not_moving(installed, projects);
+    }
     let (plan, mut failed, dropped) = plan_many(
         projects,
         game_version,
