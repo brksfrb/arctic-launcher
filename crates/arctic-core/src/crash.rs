@@ -1072,17 +1072,36 @@ fn split_package(a: &str, b: &str, package: &str) -> Diagnosis {
 /// Minecraft version says so ("1.8.3+mc1.21.4"): (the mod's version, the Minecraft version it is
 /// built for, the game's) when that is more than a patch release away from the game.
 fn built_for_another_game(id: &str, text: &str) -> Option<(String, String, String)> {
+    // The report's mod list ("minecraft: Minecraft 26.1.2"), else the loader's log
+    // ("Loading Minecraft 26.1.2 with Fabric Loader", "- minecraft 26.1.2"): a mixin failure at
+    // startup can end the game before any report with a mod list is written (crash #1221).
     let game = Regex::new(r"(?m)^\s+minecraft: Minecraft (\S+)")
         .ok()?
-        .captures(text)?[1]
+        .captures(text)
+        .or_else(|| {
+            Regex::new(r"(?m)Loading Minecraft (\S+) with ")
+                .ok()?
+                .captures(text)
+        })
+        .or_else(|| {
+            Regex::new(r"(?m)^[ \t|\\]*- minecraft (\S+)[ \t]*$")
+                .ok()?
+                .captures(text)
+        })?[1]
         .to_owned();
-    let entry = Regex::new(&format!(
-        r"(?m)^\s+{}: .*? (\S+\+mc([0-9][0-9.]*))\s*$",
-        regex::escape(id)
-    ))
-    .ok()?;
-    let found = entry.captures(text)?;
-    let (version, built_for) = (found[1].to_owned(), found[2].to_owned());
+    let version = Regex::new(&format!(r"(?m)^\s+{}: .*? (\S+)\s*$", regex::escape(id)))
+        .ok()?
+        .captures(text)
+        .or_else(|| {
+            Regex::new(&format!(
+                r"(?mi)^[ \t|\\]*- {} (\S+)[ \t]*$",
+                regex::escape(id)
+            ))
+            .ok()?
+            .captures(text)
+        })?[1]
+        .to_owned();
+    let built_for = crate::crash_conflicts::minecraft_version_of(&version)?;
     let parts = |v: &str| -> Vec<u32> { v.split('.').filter_map(|p| p.parse().ok()).collect() };
     let (have, want) = (parts(&game), parts(&built_for));
     let at = |p: &[u32], i: usize| p.get(i).copied().unwrap_or(0);
@@ -12275,6 +12294,38 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
             	sodium: Sodium 0.8.13+mc1.21.1
 ";
         assert_eq!(diagnose(near).unwrap().title, "sodium failed to load");
+    }
+
+    /// Crash #1221: only the loader's log lists the mods ("- iris 1.12.3+mc26.3"), and the mixin
+    /// failure is an `@Shadow` that is "not located", not an injection error.
+    #[test]
+    fn a_shadow_miss_in_a_mod_built_for_another_minecraft_version_says_so() {
+        let log = "[10:00:00] [main/INFO] (FabricLoader) Loading Minecraft 26.1.2 with Fabric Loader 0.18.1
+[10:00:00] [main/INFO] (FabricLoader) Loading 3 mods:
+\t- fabric-api 0.150.0+26.1
+\t- iris 1.12.3+mc26.3
+\t- sodium 0.8.9+mc26.1.2
+[10:00:05] [main/ERROR] (mixin) Mixin apply for mod iris failed iris.mixins.json:MixinSystemReport -> net.minecraft.SystemReport: org.spongepowered.asm.mixin.transformer.throwables.InvalidMixinException @Shadow method setDetail in iris.mixins.json:MixinSystemReport from mod iris was not located in the target class net.minecraft.SystemReport. No refMap loaded.
+";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "iris is for another Minecraft version");
+        assert!(
+            d.detail
+                .contains("iris 1.12.3+mc26.3 is built for Minecraft 26.3"),
+            "{}",
+            d.detail
+        );
+        assert!(d.detail.contains("this game is 26.1.2"), "{}", d.detail);
+        assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
+        // The same crash with the version written "+26.3" (Modrinth's own number).
+        let plain = log.replace("1.12.3+mc26.3", "1.12.3+26.3");
+        assert_eq!(
+            diagnose(&plain).unwrap().title,
+            "iris is for another Minecraft version"
+        );
+        // A build for this very game is not blamed on its version.
+        let same = log.replace("1.12.3+mc26.3", "1.11.4+mc26.1.2");
+        assert_eq!(diagnose(&same).unwrap().title, "iris failed to load");
     }
 
     #[test]

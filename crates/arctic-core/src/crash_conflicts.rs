@@ -599,11 +599,11 @@ fn owner_of<'a>(
 /// The Minecraft version a mod version names: an explicit `mc` marker ("1.8.3+mc1.21.4",
 /// "_MC1.20.1") or a Minecraft version leading the string ("26.2-2.6.27", "1.21.4-fabric-1.0").
 /// Plain semver ("2.6.27") is not one.
-fn minecraft_version_of(version: &str) -> Option<String> {
+pub(crate) fn minecraft_version_of(version: &str) -> Option<String> {
     static MARKED: OnceLock<Regex> = OnceLock::new();
     static LEADING: OnceLock<Regex> = OnceLock::new();
     let marked = MARKED.get_or_init(|| {
-        Regex::new(r"(?i)(?:^|[^a-z0-9])mc[-_]?((?:1\.(?:[7-9]|1\d|2[01])|2\d\.\d+)(?:\.\d+)?)(?:[^0-9.]|\.?$)").unwrap()
+        Regex::new(r"(?i)(?:(?:^|[^a-z0-9])mc[-_]?|\+)((?:1\.(?:[7-9]|1\d|2[01])|2\d\.\d+)(?:\.\d+)?)(?:[^0-9.]|\.?$)").unwrap()
     });
     let leading = LEADING.get_or_init(|| {
         Regex::new(r"^v?((?:1\.(?:[7-9]|1\d|2[01])|2\d\.\d+)(?:\.\d+)?)(?:[-+_]|$)").unwrap()
@@ -1118,8 +1118,8 @@ pub(crate) fn diagnose_mixin(text: &str, mods: &[InstalledMod]) -> Option<Diagno
         ));
     }
     if let Some(m) = owner
-        && failure.line.contains("@Mixin target")
-        && failure.line.contains("was not found")
+        && ((failure.line.contains("@Mixin target") && failure.line.contains("was not found"))
+            || (failure.line.contains("@Shadow") && failure.line.contains("was not located")))
         && let Some(built_for) = minecraft_version_of(&m.version)
         && let Some(game) = running_minecraft_version(text)
         && minecraft_versions_differ(&built_for, &game)

@@ -173,5 +173,247 @@ pub fn apply(
             applied.disabled.push(c.title.clone());
         }
     }
+    // Whatever is still on must say it runs on the target: a mod that was tracked but left out of
+    // the install (settled away, rejected, or never recognized) is still the old build.
+    applied
+        .disabled
+        .extend(disable_incompatible(mods_dir, game_version, loader)?);
     Ok(applied)
+}
+
+/// Turn off (never delete) every enabled Fabric/Quilt jar in `mods_dir` whose `fabric.mod.json`
+/// says it can't run on `game_version` (`depends.minecraft`; crash #1221: Iris built for 26.3 left
+/// on in a 26.1.2 instance). A jar with no range, a `*`, a range that can't be read, no
+/// `fabric.mod.json`, or an Arctic-managed file is left alone. Returns the mods' display names.
+pub fn disable_incompatible(
+    mods_dir: &Path,
+    game_version: &str,
+    loader: LoaderKind,
+) -> Result<Vec<String>> {
+    if !matches!(loader, LoaderKind::Fabric | LoaderKind::Quilt) {
+        return Ok(Vec::new());
+    }
+    let entries = match std::fs::read_dir(mods_dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(crate::Error::io(mods_dir, e)),
+    };
+    let mut names: Vec<String> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| {
+            n.ends_with(".jar")
+                && !matches!(
+                    n.as_str(),
+                    crate::arctic_mod::FILE_NAME | super::polarium::FILE_NAME
+                )
+                && files::check_file_name(n).is_ok()
+        })
+        .collect();
+    names.sort();
+    let mut disabled = Vec::new();
+    for name in names {
+        let jar = mods_dir.join(&name);
+        if crate::migrate::ranges::game_fits(&jar, game_version, loader) != Some(false) {
+            continue;
+        }
+        let title = fabric_display_name(&jar).unwrap_or_else(|| name.clone());
+        files::set_enabled(mods_dir, &name, false)?;
+        disabled.push(title);
+    }
+    Ok(disabled)
+}
+
+/// The `name` of a jar's `fabric.mod.json`, else its `id`.
+fn fabric_display_name(jar: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(jar).ok()?).ok()?;
+    let mut text = String::new();
+    zip.by_name("fabric.mod.json")
+        .ok()?
+        .take(4 << 20)
+        .read_to_string(&mut text)
+        .ok()?;
+    let json: serde_json::Value =
+        serde_json::from_str(&text.replace(['\n', '\r', '\t'], " ")).ok()?;
+    ["name", "id"]
+        .iter()
+        .find_map(|k| json.get(k)?.as_str().filter(|s| !s.is_empty()))
+        .map(str::to_owned)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Cursor, Write};
+
+    use super::*;
+
+    fn jar(dir: &Path, name: &str, meta: Option<serde_json::Value>) {
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        if let Some(meta) = meta {
+            zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())
+                .unwrap();
+            zip.write_all(meta.to_string().as_bytes()).unwrap();
+        } else {
+            zip.start_file(
+                "META-INF/mods.toml",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+            zip.write_all(b"[[dependencies.x]]\nmodId=\"minecraft\"\nversionRange=\"[1.20,1.21)\"")
+                .unwrap();
+        }
+        std::fs::write(dir.join(name), zip.finish().unwrap().into_inner()).unwrap();
+    }
+
+    fn fabric(id: &str, minecraft: Option<serde_json::Value>) -> serde_json::Value {
+        let mut m = serde_json::json!({"schemaVersion": 1, "id": id, "name": id.to_uppercase(), "version": "1"});
+        if let Some(range) = minecraft {
+            m["depends"] = serde_json::json!({ "minecraft": range });
+        }
+        m
+    }
+
+    fn disabled_on(game: &str, range: serde_json::Value) -> bool {
+        let dir = tempfile::tempdir().unwrap();
+        jar(dir.path(), "m.jar", Some(fabric("m", Some(range))));
+        let out = disable_incompatible(dir.path(), game, LoaderKind::Fabric).unwrap();
+        let off = dir.path().join("m.jar.disabled").is_file();
+        assert_eq!(off, !out.is_empty());
+        assert_eq!(off, !dir.path().join("m.jar").exists());
+        off
+    }
+
+    /// Crash #1221: Iris 1.12.3 for 26.3 stayed on in a 26.1.2 instance because nothing in the
+    /// index pointed at it, so `apply` never looked at it.
+    #[test]
+    fn an_untracked_jar_built_for_another_game_is_turned_off_by_apply() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path().join("mods");
+        std::fs::create_dir(&mods).unwrap();
+        let name = "iris-fabric-1.12.3+mc26.3.jar";
+        let mut meta = fabric("iris", Some(serde_json::json!(">=26.3")));
+        meta["name"] = "Iris".into();
+        jar(&mods, name, Some(meta));
+        jar(
+            &mods,
+            "fine.jar",
+            Some(fabric("fine", Some("26.1.x".into()))),
+        );
+        let index = dir.path().join("mods.json");
+        let applied = apply(&mods, &index, &[], "26.1.2", LoaderKind::Fabric, &|_| {}).unwrap();
+        assert_eq!(applied.disabled, ["Iris"]);
+        assert!(mods.join(format!("{name}.disabled")).is_file());
+        assert!(mods.join("fine.jar").is_file());
+    }
+
+    #[test]
+    fn ranges_that_exclude_the_target_disable_the_jar() {
+        use serde_json::json;
+        for (game, range) in [
+            ("26.1.2", json!(">=26.3")),
+            ("26.1.2", json!("26.3")),
+            ("26.1.2", json!("26.3.x")),
+            ("26.1.2", json!("~26.3")),
+            ("26.1.2", json!("^26.3")),
+            ("26.1.2", json!(">26.1.2")),
+            ("26.3", json!("<=26.1.2")),
+            ("26.3", json!("<26.2")),
+            ("26.1.2", json!(["26.3", "26.4"])),
+            ("26.1.2", json!(">=26.3 <26.4")),
+            ("26.1.2", json!(">=v26.3")),
+            ("1.21.1", json!(">=1.21.11")),
+            ("1.21.11", json!("1.21.1")),
+            ("1.21.1", json!("~1.21.4")),
+            ("1.21.1", json!("1.21.2-pre1")),
+            ("1.21.1", json!("1.20.x")),
+        ] {
+            assert!(disabled_on(game, range.clone()), "{game} vs {range}");
+        }
+    }
+
+    #[test]
+    fn ranges_that_include_the_target_keep_the_jar() {
+        use serde_json::json;
+        for (game, range) in [
+            ("26.1.2", json!("*")),
+            ("26.1.2", json!(">=26.1")),
+            ("26.1.2", json!("26.1.x")),
+            ("26.1.2", json!("26.x")),
+            ("26.1.2", json!("26.1.X")),
+            ("26.1.2", json!("~26.1")),
+            ("26.1.2", json!("^26.1")),
+            ("26.1.2", json!("=26.1.2")),
+            ("26.1.2", json!("v26.1.2")),
+            ("26.1.2", json!(["26.3", ">=26.1 <26.2"])),
+            ("26.1.2", json!(">=26.1-rc-1")),
+            ("26.3", json!(">=26.3")),
+            ("1.21.11", json!("1.21.x")),
+            ("1.21.11", json!(">=1.21.9-pre1")),
+            ("1.21.11", json!("~1.21")),
+            ("1.21.1", json!(">=1.21 <1.21.2")),
+            // Unreadable ranges say nothing.
+            ("26.1.2", json!("banana")),
+            ("26.1.2", json!(">=")),
+            ("26.1.2", json!(["26.3", "banana"])),
+            ("26.1.2", json!(42)),
+            ("26.1.2", json!(null)),
+        ] {
+            assert!(!disabled_on(game, range.clone()), "{game} vs {range}");
+        }
+    }
+
+    #[test]
+    fn jars_without_a_range_or_not_fabric_or_off_already_are_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let mods = dir.path();
+        jar(mods, "norange.jar", Some(fabric("norange", None)));
+        jar(mods, "forge.jar", None);
+        jar(
+            mods,
+            "off.jar.disabled",
+            Some(fabric("off", Some(">=26.3".into()))),
+        );
+        jar(
+            mods,
+            "arctic-mod.jar",
+            Some(fabric("arctic", Some(">=26.3".into()))),
+        );
+        std::fs::write(mods.join("junk.jar"), b"not a zip").unwrap();
+        std::fs::write(mods.join("notes.txt"), b"x").unwrap();
+        let out = disable_incompatible(mods, "26.1.2", LoaderKind::Fabric).unwrap();
+        assert!(out.is_empty(), "{out:?}");
+        for f in [
+            "norange.jar",
+            "forge.jar",
+            "off.jar.disabled",
+            "arctic-mod.jar",
+            "junk.jar",
+        ] {
+            assert!(mods.join(f).exists(), "{f}");
+        }
+        assert!(!mods.join("off.jar").exists());
+    }
+
+    #[test]
+    fn forge_instances_and_missing_folders_are_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        jar(
+            dir.path(),
+            "m.jar",
+            Some(fabric("m", Some(">=26.3".into()))),
+        );
+        assert!(
+            disable_incompatible(dir.path(), "26.1.2", LoaderKind::Forge)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(dir.path().join("m.jar").is_file());
+        assert!(
+            disable_incompatible(&dir.path().join("nope"), "26.1.2", LoaderKind::Fabric)
+                .unwrap()
+                .is_empty()
+        );
+    }
 }
