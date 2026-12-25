@@ -838,6 +838,38 @@ mod tests {
         assert_eq!(picked(&plan), ["s093", "i1123"]);
     }
 
+    /// Crash #1221, retarget to 26.1.2: Sodium 0.9.4 breaks iris <=1.11.4 and 1.11.4 is the newest
+    /// Iris there, so Sodium moves to 0.9.2 and Iris stays, whatever order the plan came in.
+    #[test]
+    fn sodium_moves_off_the_newest_iris_in_either_plan_order() {
+        let s4 = version("s094", "sodium", "2026-12-01T00:00:00Z", "release");
+        let s2 = version("s092", "sodium", "2026-11-10T00:00:00Z", "release");
+        let iris = version("i1114", "iris", "2026-11-15T00:00:00Z", "release");
+        let jars = Jars(HashMap::from([
+            (
+                "s094".into(),
+                jar("sodium", "0.9.4+mc26.1.2", &[("iris", "<=1.11.4")]),
+            ),
+            (
+                "s092".into(),
+                jar("sodium", "0.9.2+mc26.1.2", &[("iris", "<=1.11.3")]),
+            ),
+            (
+                "i1114".into(),
+                needs(jar("iris", "1.11.4+mc26.1.2", &[]), "sodium", ">=0.9.0"),
+            ),
+        ]));
+        let source = Fake(vec![s4.clone(), s2, iris.clone()]);
+        for order in [[&s4, &iris], [&iris, &s4]] {
+            let mut plan: Vec<_> = order.iter().map(|v| planned(v)).collect();
+            let dropped = settle(&mut plan, &[], TARGET, &source, &jars);
+            assert!(dropped.is_empty(), "{dropped:?}");
+            let mut got = picked(&plan);
+            got.sort_unstable();
+            assert_eq!(got, ["i1114", "s092"]);
+        }
+    }
+
     #[test]
     fn a_broken_pair_is_repaired_with_the_older_iris_or_the_newer_sodium() {
         // Sodium 0.9.2 + Iris 1.12.3 (the crash): Iris 1.11.7 exists, it is the pair.

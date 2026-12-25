@@ -215,7 +215,13 @@ pub fn disable_incompatible(
     let mut disabled = Vec::new();
     for name in names {
         let jar = mods_dir.join(&name);
-        if crate::migrate::ranges::game_fits(&jar, game_version, loader) != Some(false) {
+        let fits = match crate::migrate::ranges::game_fits(&jar, game_version, loader) {
+            Some(fits) => fits,
+            // No Minecraft range (Iris's own jar has none): an explicit `+mc26.3` in the mod's
+            // version or the file name says it.
+            None => !names_another_game(&jar, &name, game_version),
+        };
+        if fits {
             continue;
         }
         let title = fabric_display_name(&jar).unwrap_or_else(|| name.clone());
@@ -223,6 +229,32 @@ pub fn disable_incompatible(
         disabled.push(title);
     }
     Ok(disabled)
+}
+
+/// Does the jar say, with an explicit `mc` marker in its `fabric.mod.json` version or its file
+/// name, that it is built for another Minecraft release than `game`? Only called when the jar has
+/// no readable `depends.minecraft`, which decides when it exists.
+fn names_another_game(jar: &Path, file_name: &str, game: &str) -> bool {
+    use crate::crash_conflicts::{marked_minecraft_version_of, minecraft_release_differs};
+    let version = fabric_version(jar).and_then(|v| marked_minecraft_version_of(&v));
+    let marker =
+        version.or_else(|| marked_minecraft_version_of(file_name.trim_end_matches(".jar")));
+    marker.is_some_and(|m| minecraft_release_differs(&m, game))
+}
+
+/// The `version` of a jar's `fabric.mod.json`.
+fn fabric_version(jar: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(jar).ok()?).ok()?;
+    let mut text = String::new();
+    zip.by_name("fabric.mod.json")
+        .ok()?
+        .take(4 << 20)
+        .read_to_string(&mut text)
+        .ok()?;
+    let json: serde_json::Value =
+        serde_json::from_str(&text.replace(['\n', '\r', '\t'], " ")).ok()?;
+    json.get("version")?.as_str().map(str::to_owned)
 }
 
 /// The `name` of a jar's `fabric.mod.json`, else its `id`.
@@ -306,6 +338,69 @@ mod tests {
         assert_eq!(applied.disabled, ["Iris"]);
         assert!(mods.join(format!("{name}.disabled")).is_file());
         assert!(mods.join("fine.jar").is_file());
+    }
+
+    fn real_iris(dir: &Path, name: &str, version: &str) {
+        let mut meta = fabric("iris", None);
+        meta["name"] = "Iris".into();
+        meta["version"] = version.into();
+        meta["depends"] = serde_json::json!({"fabricloader": ">=0.19.0", "sodium": [">=0.9.3-"]});
+        jar(dir, name, Some(meta));
+    }
+
+    /// Crash #1221: the real Iris jar has no `minecraft` dependency, only `+mc26.3` in its version.
+    #[test]
+    fn a_jar_without_a_minecraft_range_is_judged_by_its_explicit_mc_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        real_iris(dir.path(), "iris-fabric-1.12.3+mc26.3.jar", "1.12.3+mc26.3");
+        let out = disable_incompatible(dir.path(), "26.1.2", LoaderKind::Fabric).unwrap();
+        assert_eq!(out, ["Iris"]);
+        assert!(
+            dir.path()
+                .join("iris-fabric-1.12.3+mc26.3.jar.disabled")
+                .is_file()
+        );
+
+        // The marker names the target (or a patch of it): kept.
+        for (game, version) in [
+            ("26.3", "1.12.3+mc26.3"),
+            ("26.1.2", "1.11.4+mc26.1"),
+            ("26.1", "1.11.4+mc26.1.2"),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            real_iris(dir.path(), "iris.jar", version);
+            let out = disable_incompatible(dir.path(), game, LoaderKind::Fabric).unwrap();
+            assert!(out.is_empty(), "{game} vs {version}");
+            assert!(dir.path().join("iris.jar").is_file());
+        }
+    }
+
+    #[test]
+    fn the_file_name_marker_is_a_fallback_and_a_bare_plus_says_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        // No marker in the version: the file name's.
+        real_iris(dir.path(), "iris-1.12.3+mc26.3.jar", "1.12.3");
+        // Bare "+26.3", build suffixes, nothing at all: untouched.
+        real_iris(dir.path(), "a.jar", "1.12.3+26.3-fabric");
+        real_iris(dir.path(), "b.jar", "1.0+build.5");
+        real_iris(dir.path(), "c.jar", "1.0+fabric");
+        real_iris(dir.path(), "d.jar", "1.0");
+        let out = disable_incompatible(dir.path(), "26.1.2", LoaderKind::Fabric).unwrap();
+        assert_eq!(out.len(), 1);
+        for f in ["a.jar", "b.jar", "c.jar", "d.jar"] {
+            assert!(dir.path().join(f).is_file(), "{f}");
+        }
+        assert!(dir.path().join("iris-1.12.3+mc26.3.jar.disabled").is_file());
+    }
+
+    #[test]
+    fn a_readable_minecraft_range_beats_the_file_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut meta = fabric("m", Some(">=26.1 <26.2".into()));
+        meta["version"] = "1.0+mc26.3".into();
+        jar(dir.path(), "m-1.0+mc26.3.jar", Some(meta));
+        let out = disable_incompatible(dir.path(), "26.1.2", LoaderKind::Fabric).unwrap();
+        assert!(out.is_empty());
     }
 
     #[test]
