@@ -9,6 +9,7 @@ mod resolver;
 pub(crate) mod retry;
 mod sysproxy;
 
+pub(crate) use download::jar_checks;
 pub use download::{Compressed, DownloadJob, download_all, set_gentle, sha1_file};
 pub(crate) use download::{
     DownloadAlternates, Policy, body_timeout, download_all_with_alternates,

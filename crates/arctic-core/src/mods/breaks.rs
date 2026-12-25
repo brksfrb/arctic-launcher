@@ -61,12 +61,18 @@ pub(super) fn clashes(a: &InstalledMod, b: &InstalledMod) -> bool {
 /// Jars in `mods_dir` that declare a break against another jar there. Local only, no network.
 #[cfg(test)]
 pub(super) fn declaring_conflicts(mods_dir: &Path) -> Vec<InstalledMod> {
-    conflicting(mods_dir, &[])
+    let all = crash_conflicts::scan(mods_dir);
+    all.iter()
+        .filter(|a| all.iter().any(|b| a.file != b.file && declares(a, b)))
+        .cloned()
+        .collect()
 }
 
 /// Jars in `mods_dir` that declare a break against another jar there, or that need a version of
-/// another jar there that isn't what is installed. The second kind only counts between the jars
-/// of `managed` (the files the launcher put there): a player's own jars are never judged.
+/// another jar there that isn't what is installed. The first kind counts when one of the two is
+/// of `managed` (the files the launcher put there), the second only between those: a player's
+/// own jars are never judged, and nothing the launcher installs could settle two of them (a pack
+/// whose mods declare a mere `conflicts` had its performance mods planned anew at every start).
 /// Local only, no network.
 pub(super) fn conflicting(mods_dir: &Path, managed: &[String]) -> Vec<InstalledMod> {
     let all = crash_conflicts::scan(mods_dir);
@@ -74,7 +80,8 @@ pub(super) fn conflicting(mods_dir: &Path, managed: &[String]) -> Vec<InstalledM
     all.iter()
         .filter(|a| {
             all.iter().any(|b| {
-                a.file != b.file && (declares(a, b) || (ours(a) && ours(b) && unmet(a, b)))
+                a.file != b.file
+                    && ((ours(a) || ours(b)) && declares(a, b) || ours(a) && ours(b) && unmet(a, b))
             })
         })
         .cloned()

@@ -69,6 +69,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             version: entry,
             instance: &instance,
             account: &account,
+            late_account: None,
             settings: &settings,
             bridge: None,
             copy: 0,

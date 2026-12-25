@@ -279,7 +279,13 @@ pub fn plan_runtime_for(dirs: &DataDirs, component: &str, rosetta: bool) -> Resu
         None
     };
 
-    let build = match fetch_index(dirs) {
+    let index = match reason {
+        // A sound runtime starts the game with the index there is: Mojang's newer one, when it is
+        // time to look, is for the next launch.
+        None => saved_index_refreshing(dirs).map_or_else(|| fetch_index(dirs), Ok),
+        Some(_) => fetch_index(dirs),
+    };
+    let build = match index {
         Ok(index) => find_build(&index, component, rosetta)?,
         Err(e) if reason.is_none() => {
             log::warn!("runtime index unavailable, using installed {component}: {e}");
@@ -502,6 +508,22 @@ pub(crate) fn ensure_directory(path: &Path) -> io::Result<()> {
         }),
         result => result,
     }
+}
+
+/// The index kept from an earlier launch, whatever its age. One that is due is fetched again on
+/// a thread of its own.
+fn saved_index_refreshing(dirs: &DataDirs) -> Option<RuntimeIndex> {
+    let cache = dirs.meta().join(INDEX_CACHE);
+    let index = load_json(&cache).ok()??;
+    if !is_fresh(&cache, INDEX_MAX_AGE) && !crate::net::offline::is_offline() {
+        let dirs = dirs.clone();
+        std::thread::spawn(move || {
+            if let Err(e) = fetch_index(&dirs) {
+                log::info!("Java runtime index not refreshed: {e}");
+            }
+        });
+    }
+    Some(index)
 }
 
 /// Mojang's runtime index changes rarely; re-check it at most daily so

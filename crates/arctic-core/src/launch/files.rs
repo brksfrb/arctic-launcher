@@ -1,7 +1,7 @@
 //! Resolving and downloading everything a version needs: client jar,
 //! libraries, natives, assets and the logging config.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -220,6 +220,7 @@ impl LibraryRepair {
         let (mut checked, mut replaced, mut unchanged) = (0, 0, 0);
         let mut known = if self.request.is_some() {
             // After a crash nothing is taken on trust.
+            crate::net::jar_checks::forget();
             let _ = fs::remove_file(&self.checked);
             None
         } else {
@@ -455,6 +456,60 @@ pub fn mark_assets_verified(dirs: &DataDirs, index_name: &str) {
     let _ = fs::write(assets_stamp(dirs, index_name), b"ok");
 }
 
+impl AssetPlan {
+    /// The needed assets that are not known to be in place.
+    ///
+    /// Their folders' listings tell the sizes of a few hundred files at a time, where asking for
+    /// each of the thousands of files took up to ten seconds from a cold hard disk. What the
+    /// listings don't show as it should be is left for the usual check.
+    pub fn jobs_to_check(&self) -> Vec<DownloadJob> {
+        let mut folders: Vec<&Path> = self.jobs.iter().filter_map(|j| j.dest.parent()).collect();
+        folders.sort_unstable();
+        folders.dedup();
+        let chunk = folders.len().div_ceil(MAX_LISTERS).max(1);
+        let listed: HashMap<PathBuf, u64> = std::thread::scope(|scope| {
+            let listers: Vec<_> = folders
+                .chunks(chunk)
+                .map(|folders| {
+                    scope.spawn(|| {
+                        folders
+                            .iter()
+                            .flat_map(|f| file_sizes(f))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            listers
+                .into_iter()
+                .flat_map(|lister| lister.join().unwrap_or_default())
+                .collect()
+        });
+        self.jobs
+            .iter()
+            .filter(|job| job.size.is_none() || listed.get(&job.dest) != job.size.as_ref())
+            .cloned()
+            .collect()
+    }
+}
+
+/// Asset folders listed at the same time.
+const MAX_LISTERS: usize = 4;
+
+/// The regular files of `dir` with their sizes. On Windows this comes with the listing itself.
+fn file_sizes(dir: &Path) -> Vec<(PathBuf, u64)> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            // Not through links: those are left for the usual check.
+            let meta = entry.metadata().ok().filter(fs::Metadata::is_file)?;
+            Some((entry.path(), meta.len()))
+        })
+        .collect()
+}
+
 /// Fetch the asset index (small, verified) and list every object.
 pub fn plan_assets(dirs: &DataDirs, version: &VersionJson, game_dir: &Path) -> Result<AssetPlan> {
     let index_ref = version
@@ -625,6 +680,49 @@ mod tests {
             arch: "x86_64",
             features: Set::new(),
         }
+    }
+
+    #[test]
+    fn assets_in_place_are_told_from_missing_and_damaged_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let job = |name: &str, size: u64| DownloadJob {
+            url: "u".into(),
+            dest: dir.path().join(&name[..2]).join(name),
+            sha1: Some(name.into()),
+            size: Some(size),
+            lzma: None,
+            md5: None,
+        };
+        let jobs = vec![
+            job("aa-whole", 3),
+            job("aa-short", 3),
+            job("bb-missing", 3),
+            job("cc-folder", 3),
+            job("dd-whole", 5),
+        ];
+        for (name, bytes) in [
+            ("aa-whole", "abc"),
+            ("aa-short", "ab"),
+            ("dd-whole", "hello"),
+        ] {
+            fs::create_dir_all(dir.path().join(&name[..2])).unwrap();
+            fs::write(dir.path().join(&name[..2]).join(name), bytes).unwrap();
+        }
+        fs::create_dir_all(dir.path().join("cc/cc-folder")).unwrap();
+        let plan = AssetPlan {
+            jobs,
+            later: Vec::new(),
+            index_name: "1".into(),
+            game_assets: PathBuf::new(),
+            index: serde_json::from_str(r#"{"objects":{}}"#).unwrap(),
+            objects: PathBuf::new(),
+        };
+        let left: Vec<_> = plan
+            .jobs_to_check()
+            .into_iter()
+            .filter_map(|j| j.sha1)
+            .collect();
+        assert_eq!(left, ["aa-short", "bb-missing", "cc-folder"]);
     }
 
     #[test]

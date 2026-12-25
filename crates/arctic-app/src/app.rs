@@ -338,6 +338,9 @@ impl ArcticApp {
         );
         bridge.set_voice(voice.clone());
         tasks.load_manifest();
+        if data.settings.check_mods_for_malware {
+            arctic_core::mods::malware::refresh_blocklist(&dirs);
+        }
         // Use the instances already loaded for this profile. The cached manifest
         // supplies the default only if Play has no saved selection yet.
         let prefetch_dirs = dirs.clone();

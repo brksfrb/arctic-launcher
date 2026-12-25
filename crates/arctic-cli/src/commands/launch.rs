@@ -48,6 +48,7 @@ pub fn run(ctx: &Ctx, args: &LaunchArgs) -> Result<i32> {
         version: &entry,
         instance: &instance,
         account: &account,
+        late_account: None,
         settings: &settings,
         bridge: bridge.as_ref(),
         copy: 0,
