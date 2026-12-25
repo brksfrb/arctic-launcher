@@ -72,6 +72,8 @@
   "mods.item_types": "物品类型",
   "mods.chosen_items": "选中的物品",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "防止在低渲染距离下天空被撕开",
+  "mods.loading_screen": "Arctic 加载画面",
+  "mods.loading_screen_hint": "用极光和可以玩的雪花代替红色的 Mojang 画面",
   "mods.lower_sky_void_darkness": "降低天空虚空黑暗",
   "mods.material": "材质",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "地平线不混合雾：只有一种干净的天空颜色",

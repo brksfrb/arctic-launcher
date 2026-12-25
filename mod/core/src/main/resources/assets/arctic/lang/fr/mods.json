@@ -72,6 +72,8 @@
   "mods.item_types": "Types d'objet",
   "mods.chosen_items": "Objets choisis",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "Évite que le ciel ne se déchire à faible distance d'affichage",
+  "mods.loading_screen": "Écran de chargement Arctic",
+  "mods.loading_screen_hint": "Une aurore et de la neige pour jouer, à la place de l'écran rouge de Mojang",
   "mods.lower_sky_void_darkness": "Obscurité du vide plus basse",
   "mods.material": "Matériau",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "Aucun mélange de brouillard à l'horizon : une seule couleur de ciel",

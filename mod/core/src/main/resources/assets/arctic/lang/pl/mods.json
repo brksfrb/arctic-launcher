@@ -72,6 +72,8 @@
   "mods.item_types": "Rodzaje przedmiotów",
   "mods.chosen_items": "Wybrane przedmioty",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "Chroni niebo przed rozrywaniem przy małym zasięgu renderowania",
+  "mods.loading_screen": "Ekran ładowania Arctic",
+  "mods.loading_screen_hint": "Zorza i śnieg do zabawy zamiast czerwonego ekranu Mojang",
   "mods.lower_sky_void_darkness": "Niższe zaciemnienie pustki",
   "mods.material": "Materiał",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "Bez mieszania mgły na horyzoncie: jeden czysty kolor nieba",

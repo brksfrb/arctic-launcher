@@ -344,6 +344,11 @@ public final class Compat {
 		}
 	}
 
+	/** Is this mouse button down right now, whatever is on the screen? */
+	static boolean mouseHeld(int button) {
+		return button >= 0 && button < MOUSE_BUTTONS.length && MOUSE_BUTTONS[button];
+	}
+
 	/** The Minecraft name of a keyboard key code, like "key.keyboard.c". */
 	public static String keyName(int code) {
 		//#if MC >= 26.3

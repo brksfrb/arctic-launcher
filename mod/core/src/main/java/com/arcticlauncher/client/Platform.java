@@ -745,6 +745,11 @@ public interface Platform extends com.arcticlauncher.client.controller.GamepadHo
 	/** Lit TNT shows the seconds left above it ("2.4"); with {@code on} false the names are put back. Each tick. */
 	default void tntLabels(boolean on) {}
 
+	/** Arctic's own loading screen can be shown here: a version with it (1.18.2 on), and no other mod's in its place. */
+	default boolean hasLoadingScreen() {
+		return false;
+	}
+
 	/** The screen, particle and hand hooks of Lock Slots, Inventory Search, Particle Control and Held Item exist on this version (not on 1.13.2). */
 	default boolean hasScreenHooks() {
 		return true;

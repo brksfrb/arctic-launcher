@@ -72,6 +72,8 @@
   "mods.item_types": "Типи предметів",
   "mods.chosen_items": "Вибрані предмети",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "Не дає небу рватися за малої дальності промальовування",
+  "mods.loading_screen": "Екран завантаження Arctic",
+  "mods.loading_screen_hint": "Північне сяйво та сніг, з яким можна гратися, замість червоного екрана Mojang",
   "mods.lower_sky_void_darkness": "Темрява порожнечі нижче",
   "mods.material": "Матеріал",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "Без змішування туману на горизонті: один чистий колір неба",

@@ -161,7 +161,8 @@
 		"WindowMarkMixin",
 		"OverlayDoneMixin",<% } %><% if (startup) { %>
 		"CrashReportPreloadMixin",
-		"LoadingFadeMixin",<% } %>
+		"LoadingFadeMixin",
+		"LoadingOverlayMixin",<% } %>
 		"CrashReportFlagMixin",
 		"WindowMaximizeMixin",
 		"WindowTitleMixin",

@@ -72,6 +72,8 @@
   "mods.item_types": "Gegenstandstypen",
   "mods.chosen_items": "Gewählte Gegenstände",
   "mods.keeps_the_sky_from_tearing_open_at_low_render": "Verhindert Risse im Himmel bei geringer Sichtweite",
+  "mods.loading_screen": "Arctic-Ladebildschirm",
+  "mods.loading_screen_hint": "Polarlicht und Schnee zum Spielen statt des roten Mojang-Bildschirms",
   "mods.lower_sky_void_darkness": "Himmels-Leere später abdunkeln",
   "mods.material": "Material",
   "mods.no_fog_blending_at_the_horizon_one_clean_sky": "Keine Nebelmischung am Horizont: eine saubere Himmelsfarbe",
