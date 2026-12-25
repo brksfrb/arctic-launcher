@@ -35,6 +35,7 @@ use crate::error::IoContext;
 use crate::{Error, Result};
 
 pub mod location;
+pub(crate) mod stamp;
 pub use location::RootSource;
 
 /// Env var to relocate all launcher data (handy for development).

@@ -7,7 +7,7 @@
 
 mod dependencies;
 mod retired;
-mod settled;
+pub(super) mod settled;
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
@@ -436,14 +436,32 @@ pub fn sync(
     .map(|_| ())
 }
 
-/// [`sync`] for a start. `Ok(true)`: everything wanted was already there and in order, found
-/// without asking Modrinth (so the same folder and settings give the same answer again).
+/// What a sync found, as far as the next start with the same folder and settings goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Synced {
+    /// Everything wanted was already there and in order, found without asking Modrinth: the
+    /// next start would find the same.
+    InOrder,
+    /// Modrinth was asked, answered everything, and had nothing to add: the same answer can be
+    /// expected for as long as answers are kept.
+    NothingToAdd,
+    /// Something was changed, is due, or could not be found out: the next start runs again.
+    Open,
+}
+
+impl Synced {
+    fn in_order(yes: bool) -> Self {
+        if yes { Self::InOrder } else { Self::Open }
+    }
+}
+
+/// [`sync`] for a start.
 pub(crate) fn sync_for_launch(
     game_dir: &Path,
     game_version: &str,
     instance: &crate::instances::Instance,
     progress: Progress,
-) -> Result<bool> {
+) -> Result<Synced> {
     let loader = instance.loader.kind();
     sync_with_install(
         SyncTarget {
@@ -482,14 +500,14 @@ pub(crate) fn prepare_for_launch(
         log::debug!("performance mods: nothing changed since the last start");
         return Ok(());
     }
-    // Only a run that needed nothing from Modrinth gives the same answer next time.
-    let mut complete = match sync_for_launch(game_dir, game_version, instance, progress) {
-        Ok(in_order) => in_order,
+    let found = match sync_for_launch(game_dir, game_version, instance, progress) {
+        Ok(found) => found,
         Err(e) => {
             log::warn!("performance mods: {e}");
-            false
+            Synced::Open
         }
     };
+    let mut complete = found != Synced::Open;
     let synced = started.elapsed();
     let mods_dir = game_dir.join("mods");
     if instance.shaders && !super::iris_auto::shader_loader_installed(game_dir) {
@@ -526,7 +544,15 @@ pub(crate) fn prepare_for_launch(
         );
     }
     if complete {
-        settled.remember(before);
+        let answer_for = (found == Synced::NothingToAdd).then(|| {
+            // As in the sync: a missing Iris is looked for again after hours.
+            if instance.shaders && !super::iris_auto::shader_loader_installed(game_dir) {
+                IRIS_RETRY_SECS
+            } else {
+                RECHECK_SECS
+            }
+        });
+        settled.remember(before, answer_for);
     }
     Ok(())
 }
@@ -551,7 +577,7 @@ fn sync_with_install(
         &SyncTarget<'_>,
         &[&str],
     ) -> Result<(Vec<super::InstalledMod>, Vec<super::Failed>)>,
-) -> Result<bool> {
+) -> Result<Synced> {
     let SyncTarget {
         game_dir,
         game_version,
@@ -583,7 +609,7 @@ fn sync_with_install(
         .collect::<Vec<_>>()
         .join("+");
     if wanted.is_empty() {
-        return remove_all(game_dir).map(|()| true);
+        return remove_all(game_dir).map(|()| Synced::InOrder);
     }
     let modded = loader.is_some();
     let loader = loader.unwrap_or(LoaderKind::Fabric);
@@ -637,7 +663,7 @@ fn sync_with_install(
         leave_players_mods(game_dir, &mut wanted)?;
     }
     if restored || wanted.is_empty() {
-        return Ok(check()? && !restored);
+        return Ok(Synced::in_order(check()? && !restored));
     }
     // A set on disk that declares its own break (Sodium 0.9.3 next to Iris 1.11.7) is not
     // settled, however fresh the check: it goes through the install, which swaps it.
@@ -659,22 +685,22 @@ fn sync_with_install(
             let ids: Vec<String> = wanted.iter().map(|(id, _)| (*id).to_owned()).collect();
             recheck_later(game_dir.to_path_buf(), ids, game_version.to_owned(), state);
         }
-        return Ok(check()? && !due);
+        return Ok(Synced::in_order(check()? && !due));
     }
     // New or changed mods are about to be written: Fabric API goes back to the whole one first.
     super::slim_api::undo(&mods_dir)?;
     if modded {
         leave_players_mods(game_dir, &mut wanted)?;
         if wanted.is_empty() {
-            check()?;
-            return Ok(false);
+            // The player has all of it: nothing here depends on Modrinth.
+            return Ok(Synced::in_order(check()?));
         }
     }
     let ids: Vec<&str> = wanted.iter().map(|(id, _)| *id).collect();
     let install = install(&target, &ids);
     let checked = check();
     let (installed, failed) = install?;
-    checked?;
+    let complete = checked?;
     let mut reached = !installed.is_empty();
     let mut only_no_build = true;
     for (id, e) in failed {
@@ -711,7 +737,11 @@ fn sync_with_install(
             },
         )?;
     }
-    Ok(false)
+    Ok(if complete && installed.is_empty() && only_no_build {
+        Synced::NothingToAdd
+    } else {
+        Synced::Open
+    })
 }
 
 /// Jars of the set that can't run next to another jar there: one declares a break, or one of the
@@ -1335,7 +1365,8 @@ mod tests {
         // Neither the settled record nor the fast path may hold a conflicting set.
         let instance = crate::instances::Instance::arctic_default();
         let settled = settled::Settled::new(game, "26.3", &instance, true);
-        assert!(settled.inputs().is_none());
+        settled.remember(settled.inputs(), None);
+        assert!(!settled.holds(settled.inputs().as_ref()));
 
         let mut installed = false;
         sync_with_install(vanilla_target(game, "26.3"), true, true, &[], |_, ids| {
@@ -1353,6 +1384,29 @@ mod tests {
         assert!(installed, "the conflicting set must not take the fast path");
         assert!(mods.join("sodium-0.9.2.jar").exists());
         assert!(crate::mods::breaks::declaring_conflicts(&mods).is_empty());
+    }
+
+    #[test]
+    fn mods_of_the_player_that_conflict_do_not_keep_the_set_from_settling() {
+        use serde_json::json;
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        let mods = game.join("mods");
+        installed_set(game, "26.3", "sodium.jar");
+        let write = |file: &str, bytes| fs::write(mods.join(file), bytes).unwrap();
+        write("sodium.jar", versioned_jar("sodium", "0.9.3", json!({})));
+        write("a.jar", versioned_jar("a", "1.0", json!({"b": "*"})));
+        write("b.jar", versioned_jar("b", "1.0", json!({})));
+        assert!(managed_conflicts(game).is_empty());
+        // One of the pair is the launcher's: that it can do something about, either way round.
+        write("a.jar", versioned_jar("a", "1.0", json!({"sodium": "*"})));
+        assert_eq!(managed_conflicts(game).len(), 1);
+        write("a.jar", versioned_jar("a", "1.0", json!({})));
+        write(
+            "sodium.jar",
+            versioned_jar("sodium", "0.9.3", json!({"a": "*"})),
+        );
+        assert_eq!(managed_conflicts(game).len(), 1);
     }
 
     #[test]
@@ -1392,11 +1446,9 @@ mod tests {
         save_json(&state_path(game), &state).unwrap();
         assert_eq!(managed_conflicts(game).len(), 1);
         let instance = crate::instances::Instance::arctic_default();
-        assert!(
-            settled::Settled::new(game, "26.3", &instance, true)
-                .inputs()
-                .is_none()
-        );
+        let settled = settled::Settled::new(game, "26.3", &instance, true);
+        settled.remember(settled.inputs(), None);
+        assert!(!settled.holds(settled.inputs().as_ref()));
 
         let mut installed = false;
         sync_with_install(vanilla_target(game, "26.3"), true, true, &[], |_, ids| {
@@ -2155,6 +2207,7 @@ mod tests {
             -> Result<(Vec<super::super::InstalledMod>, Vec<super::super::Failed>)>;
         let run = |version, shaders, install: Install| {
             sync_with_install(vanilla_target(game, version), true, shaders, &[], install)
+                .map(|found| found == Synced::InOrder)
         };
         // Asking Modrinth is never "everything was in order already".
         assert!(!run("1.8.9", false, no_build).unwrap());
@@ -2333,12 +2386,85 @@ mod tests {
         state.checked = crate::auth::now_secs() - RECHECK_SECS + 3600;
         save_json(&state_path(game), &state).unwrap();
         let settled = settled::Settled::new(game, "0.0-test", &instance, true);
-        settled.remember(settled.inputs());
+        settled.remember(settled.inputs(), None);
         assert!(settled.holds(settled.inputs().as_ref()));
         state.checked -= 7200;
         save_json(&state_path(game), &state).unwrap();
-        settled.remember(settled.inputs());
+        settled.remember(settled.inputs(), None);
         assert!(!settled.holds(settled.inputs().as_ref()));
+    }
+
+    #[test]
+    fn modrinth_having_nothing_to_add_counts_until_the_weekly_look_or_a_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let game = dir.path();
+        fs::create_dir_all(game.join("mods")).unwrap();
+        fs::write(game.join("mods/own.jar"), b"the player's").unwrap();
+        let none = |_: &SyncTarget<'_>, _: &[&str]| Ok((Vec::new(), Vec::new()));
+        let found = sync_with_install(
+            SyncTarget {
+                loader: Some(LoaderKind::Fabric),
+                launcher_owned_vanilla: false,
+                ..vanilla_target(game, "26.3")
+            },
+            true,
+            false,
+            &[],
+            none,
+        );
+        assert_eq!(found.unwrap(), Synced::NothingToAdd);
+        // With the whole set among the player's own mods it isn't asked at all.
+        let own = tempfile::tempdir().unwrap();
+        fs::create_dir_all(own.path().join("mods")).unwrap();
+        for (project, _) in supported_mods("26.3") {
+            let id = provided_by(project).0[0];
+            fs::write(
+                own.path().join(format!("mods/{id}.jar")),
+                versioned_jar(id, "1.0", serde_json::json!({})),
+            )
+            .unwrap();
+        }
+        let found = sync_with_install(
+            SyncTarget {
+                loader: Some(LoaderKind::Fabric),
+                launcher_owned_vanilla: false,
+                ..vanilla_target(own.path(), "26.3")
+            },
+            true,
+            false,
+            &[],
+            |_, _| panic!("asked for mods the player has"),
+        );
+        assert_eq!(found.unwrap(), Synced::InOrder);
+        // Out of reach, or an answer that can't be read, is no answer.
+        for e in [
+            crate::Error::Http("offline".into()),
+            crate::Error::Other("bad JSON".into()),
+        ] {
+            let failed =
+                |_: &SyncTarget<'_>, ids: &[&str]| Ok((Vec::new(), vec![(ids[0].to_owned(), e)]));
+            let target = vanilla_target(game, "26.3");
+            let found = sync_with_install(target, true, false, &[], failed).unwrap();
+            assert_eq!(found, Synced::Open);
+        }
+
+        let mut instance = crate::instances::Instance::arctic_default();
+        instance.loader = crate::instances::Loader::Fabric {
+            version: "0.20.1".into(),
+        };
+        let settled = settled::Settled::new(game, "26.3", &instance, false);
+        let holds = || settled.holds(settled.inputs().as_ref());
+        settled.remember(settled.inputs(), Some(RECHECK_SECS));
+        assert!(holds());
+        fs::write(game.join("mods/another.jar"), b"added").unwrap();
+        assert!(!holds());
+        settled.remember(settled.inputs(), Some(0));
+        assert!(!holds(), "the answer is too old");
+        // Something changed during the run: the next start runs again.
+        let before = settled.inputs();
+        fs::write(game.join("mods/third.jar"), b"added").unwrap();
+        settled.remember(before, Some(RECHECK_SECS));
+        assert!(!holds());
     }
 
     #[test]

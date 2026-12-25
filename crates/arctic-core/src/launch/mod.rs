@@ -30,6 +30,7 @@ mod runtime_repair;
 pub(crate) mod session;
 pub mod startup;
 pub mod startup_cache;
+pub mod timing;
 mod truststore;
 
 pub use fabric_refresh::prefetch_fabric_loaders;
@@ -52,6 +53,7 @@ use crate::{
 };
 
 use self::args::{JvmOptions, Placeholders, split_jvm_args, substitute};
+use self::timing::StepTimer;
 
 /// Everything needed to launch one version for one account.
 #[derive(Clone)]
@@ -59,8 +61,11 @@ pub struct LaunchRequest<'a> {
     pub dirs: &'a DataDirs,
     pub version: &'a VersionEntry,
     pub instance: &'a Instance,
-    /// Must already be refreshed if it is a Microsoft account.
+    /// Must already be refreshed if it is a Microsoft account, unless `late_account` is set.
     pub account: &'a Account,
+    /// The login is being refreshed while the files are prepared: asked for the result right
+    /// before it is needed.
+    pub late_account: Option<&'a dyn LateAccount>,
     pub settings: &'a Settings,
     /// Where the game can switch accounts (a running launcher), if anywhere.
     pub bridge: Option<&'a crate::bridge::BridgeInfo>,
@@ -69,6 +74,12 @@ pub struct LaunchRequest<'a> {
     pub copy: u32,
     /// Where the game goes straight after starting, if anywhere.
     pub quick_play: Option<QuickPlay>,
+}
+
+/// An account whose login refresh runs alongside the preparation of a launch.
+pub trait LateAccount: Sync {
+    /// The refreshed account (or why there is none, which ends the launch). Called once.
+    fn wait(&self) -> Result<Account>;
 }
 
 /// Skip the title screen: join a server or open a world right away.
@@ -406,7 +417,7 @@ fn install_with_repair(
     let assets_fresh = assets_checked == Some(assets.index_name.as_str())
         || files::assets_verified_recently(dirs, &assets.index_name);
     if !assets_fresh {
-        jobs.extend(assets.jobs.iter().cloned());
+        jobs.extend(assets.jobs_to_check());
     }
     crate::net::download_all_with_replacements(
         "Downloading game files",
@@ -618,6 +629,7 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             version: req.version,
             instance: &instance,
             account: req.account,
+            late_account: req.late_account,
             settings: req.settings,
             bridge: req.bridge,
             copy: req.copy,
@@ -678,6 +690,7 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     let dirs = req.dirs;
     let repair = files::LibraryRepair::new(dirs)?;
     let mut timer = StepTimer::new();
+    crate::net::jar_checks::load(dirs);
     // First start of this game folder: the profile's default game settings.
     match crate::game_defaults::Defaults::load(dirs)
         .and_then(|d| d.apply_if_new(game_dir, Some(&req.version.id)))
@@ -805,7 +818,7 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                     }
                     _ => None,
                 };
-                Ok::<_, Error>((loader, done, timer.steps))
+                Ok::<_, Error>((loader, done, timer))
             });
             let base = install_vanilla(&mut timer);
             if base.is_ok() {
@@ -820,8 +833,8 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
                 .unwrap_or_else(|_| Err(Error::Other("preparing the loader crashed".into())));
             // The vanilla files' error first, as when they were checked first.
             let base = base?;
-            let (loader, done, steps) = alongside?;
-            timer.alongside("vanilla files", steps, "waiting for loader and mods");
+            let (loader, done, other) = alongside?;
+            timer.alongside("vanilla files", other, "waiting for loader and mods");
             Ok::<_, Error>((Ok(base), loader, done))
         })?
     };
@@ -933,8 +946,8 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
     // Two jars of one mod stop Fabric/Forge at startup: settle them now, or say which files.
     if let Some((kind, _)) = &loader {
         let instance_dir = req.dirs.instance_dir(&req.instance.id);
-        let removed = crate::mods::duplicates::resolve_before_launch(
-            &game_dir.join("mods"),
+        let removed = crate::mods::duplicates::resolve_before_launch_in(
+            game_dir,
             &crate::mods::duplicates::backup_root(&instance_dir),
             *kind,
         )?;
@@ -947,6 +960,17 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             }
             progress(ProgressInfo::stage(&removed.notice()));
         }
+    }
+    timer.step("duplicate mods");
+    // From here on the login itself is needed.
+    let refreshed = req.late_account.map(LateAccount::wait).transpose()?;
+    let req = &LaunchRequest {
+        account: refreshed.as_ref().unwrap_or(req.account),
+        late_account: None,
+        ..req.clone()
+    };
+    if refreshed.is_some() {
+        timer.step("waiting for the login");
     }
     // The Arctic sign-in (a network round trip) runs while the game files are checked.
     let session = share_session.then(|| start_cosmetics_session(req, game_dir));
@@ -980,18 +1004,20 @@ fn prepare_files(req: &LaunchRequest, game_dir: &Path, progress: Progress) -> Re
             .classpath
             .push(game_dir.join("mods").join(arctic_mod::FILE_NAME));
     }
+    timer.step("game files");
     if let Some(finished) = session {
         let _ = finished.recv_timeout(SESSION_WAIT);
+        timer.step("waiting for the arctic session");
     }
-    timer.step("game files + arctic session");
     if proxy.active().is_some() {
         let hosts = game_dir.join(crate::proxy::HOSTS_FILE);
         std::fs::write(&hosts, proxy.hosts_file()).map_err(|e| crate::Error::io(&hosts, e))?;
     }
     let plan = plan(req, &installation);
     repair.finish();
+    crate::net::jar_checks::save();
     timer.step("JVM arguments + startup cache");
-    timer.done();
+    timer.done("ready to start");
     Ok(plan)
 }
 
@@ -1183,50 +1209,6 @@ impl<'a> HeldProgress<'a> {
     }
 }
 
-/// How long each part of getting ready took, logged when done (to find slow starts).
-struct StepTimer {
-    start: std::time::Instant,
-    last: std::time::Instant,
-    steps: Vec<String>,
-}
-
-impl StepTimer {
-    fn new() -> Self {
-        let now = std::time::Instant::now();
-        Self {
-            start: now,
-            last: now,
-            steps: Vec::new(),
-        }
-    }
-
-    fn step(&mut self, name: &str) {
-        let now = std::time::Instant::now();
-        self.steps
-            .push(format!("{name} {}ms", (now - self.last).as_millis()));
-        self.last = now;
-    }
-
-    /// Steps that ran on another thread while `during` did: listed after it, with how long this
-    /// thread then still waited for them (`waiting`).
-    fn alongside(&mut self, during: &str, steps: Vec<String>, waiting: &str) {
-        self.steps.extend(
-            steps
-                .into_iter()
-                .map(|step| format!("during {during}: {step}")),
-        );
-        self.step(waiting);
-    }
-
-    fn done(&self) {
-        log::info!(
-            "ready to start in {}ms: {}",
-            self.start.elapsed().as_millis(),
-            self.steps.join(", ")
-        );
-    }
-}
-
 /// Imports and shares keep the chosen Quilt loader; check its actual compatibility at launch.
 fn arctic_mod_fits(
     dirs: &DataDirs,
@@ -1386,8 +1368,9 @@ fn gc_flags<'a>(
 
 /// How long Play waits for the Arctic sign-in after the game files are ready. A slow or unreachable Arctic
 /// server must not hold the game back; the sign-in goes on in the background and the game picks the token
-/// up from the session file when it lands.
-const SESSION_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+/// up from the session file when it lands (it looks every few seconds). A saved token takes a few
+/// milliseconds; this wait is only there so that a quick sign-in is in before the game starts.
+const SESSION_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// Start telling the Arctic mod its menu style and letting it publish looks as this player, on a thread of
 /// its own. The receiver gets a message when the session file is final.
@@ -2037,6 +2020,7 @@ mod tests {
                 version: &version,
                 instance: &instance,
                 account: &account,
+                late_account: None,
                 settings: &settings,
                 bridge: None,
                 copy: 0,

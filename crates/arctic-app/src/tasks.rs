@@ -16,13 +16,14 @@ use arctic_core::auth::{self, Account, now_secs};
 use arctic_core::cosmetics::{self, SuggestionReceipt, SuggestionReplies};
 use arctic_core::instances::Instance;
 use arctic_core::launch::progress::{LaunchProgress, LaunchSteps};
+use arctic_core::launch::timing::StepTimer;
 use arctic_core::launch::{self, GameEvent, GameHandle, LaunchRequest};
 use arctic_core::loaders::{self, LoaderKind, LoaderVersion};
 use arctic_core::mods::{self, InstalledMod, SearchPage, SearchQuery, malware};
 use arctic_core::settings::Settings;
 use arctic_core::storage::DataDirs;
 use arctic_core::update::{self, UpdateChannel, UpdateInfo};
-use arctic_core::versions::{VersionEntry, VersionManifest};
+use arctic_core::versions::{VersionEntry, VersionManifest, installed_versions};
 use arctic_core::{ProgressInfo, Result};
 use eframe::egui;
 /// Translate compatibility failures from the exact-version install paths.
@@ -405,6 +406,20 @@ pub struct Tasks {
     pub(crate) sync_generation: arctic_core::arctic_account::Generation,
 }
 
+/// A login refresh running next to the preparation of a launch.
+struct RefreshingAccount<'scope>(
+    Mutex<Option<std::thread::ScopedJoinHandle<'scope, Result<Account>>>>,
+);
+
+impl launch::LateAccount for RefreshingAccount<'_> {
+    fn wait(&self) -> Result<Account> {
+        let refresh = self.0.lock().unwrap_or_else(|e| e.into_inner()).take();
+        refresh
+            .and_then(|refresh| refresh.join().ok())
+            .unwrap_or_else(|| Err(arctic_core::Error::Auth("login refresh crashed".into()))) // i18n-ignore: only after a panic
+    }
+}
+
 /// How a game starts beyond its instance: which copy it is, and where it
 /// goes right away.
 #[derive(Debug, Clone, Default)]
@@ -722,8 +737,14 @@ impl Tasks {
         settings: &Settings,
         start: StartAt,
     ) -> Result<Option<(GameHandle, PathBuf, String)>> {
+        let mut timer = StepTimer::new();
+        // Asked for now, needed once the mods folder is ready.
+        let mut mod_check = settings
+            .check_mods_for_malware
+            .then(|| malware::LaunchScan::begin(&self.dirs));
         // Launches can share installer caches, and a new copy snapshots the instance's mods.
         let mut content = self.content_lock();
+        timer.step("waiting for other installs");
         let tracker = Mutex::new(LaunchProgress::new(LaunchSteps::from_instance(instance)));
         let progress = |p: ProgressInfo| {
             let percent = tracker
@@ -738,30 +759,59 @@ impl Tasks {
         // files are used as they are. Only this launch's requests are affected, until it is
         // prepared.
         let offline = arctic_core::net::offline::OfflineLaunch::begin(&self.dirs);
-        if offline.is_offline() {
+        timer.step("connection check");
+        let is_offline = offline.is_offline();
+        let refresh_due = account.needs_refresh(now_secs());
+        if is_offline {
             progress(ProgressInfo::stage(t!("tasks.offline_using_saved_files")));
             self.send(Event::OfflineLaunch);
-        } else if account.needs_refresh(now_secs()) {
+        } else if refresh_due {
             progress(ProgressInfo::stage(t!("tasks.refreshing_microsoft_login")));
         }
-        let account = self.fresh_account(account)?;
+        // An installed game is prepared while the login is refreshed. Before a first download
+        // the login goes first: if it fails, nothing was downloaded in vain.
+        let alongside = refresh_due && installed_versions(&self.dirs).contains(&version.id);
+        let saved = account.clone();
+        let account = if alongside {
+            account
+        } else {
+            self.fresh_account(account)?
+        };
+        timer.step("login");
         let req = LaunchRequest {
             dirs: &self.dirs,
             version,
             instance,
             account: &account,
+            late_account: None,
             settings,
             bridge: start.bridge.as_ref().or(self.bridge.as_deref()),
             copy: start.copy,
             quick_play: start.quick_play,
         };
-        let prepared = launch::prepare_watched(&req, &progress)?;
+        let prepared = if alongside {
+            let context = arctic_core::net::offline::context();
+            std::thread::scope(|scope| {
+                let late = RefreshingAccount(Mutex::new(Some(scope.spawn(move || {
+                    let _offline = context.enter();
+                    self.fresh_account(saved)
+                }))));
+                let req = LaunchRequest {
+                    late_account: Some(&late),
+                    ..req.clone()
+                };
+                launch::prepare_watched(&req, &progress)
+            })?
+        } else {
+            launch::prepare_watched(&req, &progress)?
+        };
         drop(offline);
-        if settings.check_mods_for_malware {
+        timer.step("preparing files");
+        if let Some(mod_check) = &mut mod_check {
             progress(ProgressInfo::stage(t!("tasks.checking_mods_for_malware")));
             let mods = prepared.plan.game_dir.join("mods");
             let instance_mods = instance.game_dir(&self.dirs).join("mods");
-            let mut findings = malware::scan_for_launch(&self.dirs, &mods);
+            let mut findings = mod_check.findings(&mods, is_offline);
             let mut disable_error = None;
             let mut dismiss_error = None;
             if !findings.is_empty() {
@@ -797,7 +847,7 @@ impl Tasks {
                             .err()
                             .map(|err| err.to_string());
                     }
-                    let current = malware::scan_for_launch(&self.dirs, &mods);
+                    let current = mod_check.findings(&mods, is_offline);
                     if matches!(action, MalwareAction::Dismiss(_)) && current.is_empty() {
                         break;
                     }
@@ -810,6 +860,7 @@ impl Tasks {
                 }
             }
         }
+        timer.step("mod check");
         if prepared.plan.shaders_switched_on {
             self.send(Event::ShadersSwitchedOn(instance.id.clone()));
         }
@@ -821,6 +872,8 @@ impl Tasks {
             ctx.request_repaint();
         })?;
         drop(content);
+        timer.step("starting Java");
+        timer.done("[startup] pre-launch finished");
         // Every stage finished and the process started. A failure above never sends 100%.
         let percent = tracker
             .lock()
@@ -1344,4 +1397,30 @@ pub(crate) fn file_picker_available() -> bool {
         ]
         .iter()
         .any(|p| std::path::Path::new(p).is_file())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use arctic_core::launch::LateAccount;
+
+    #[test]
+    fn a_refresh_next_to_the_preparation_hands_over_its_result_or_ends_the_launch() {
+        let wait = |refresh: fn() -> Result<Account>| {
+            std::thread::scope(|scope| {
+                RefreshingAccount(Mutex::new(Some(scope.spawn(refresh)))).wait()
+            })
+        };
+        let refused = || Err(arctic_core::Error::Auth("sign in again".into()));
+        let error = wait(refused).unwrap_err().to_string();
+        assert!(error.contains("sign in again"), "{error}");
+        assert!(wait(|| panic!("a bug in the refresh")).is_err());
+        #[cfg(feature = "offline-accounts")]
+        assert_eq!(
+            wait(|| arctic_core::auth::offline::create("Alex"))
+                .unwrap()
+                .username,
+            "Alex"
+        );
+    }
 }

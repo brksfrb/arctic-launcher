@@ -121,13 +121,15 @@ fn spawn_in(
     on_event: impl Fn(GameEvent) + Send + Sync + 'static,
     paths: &dyn ansi_paths::AnsiPaths,
 ) -> Result<GameHandle> {
-    let spawn_started = std::time::Instant::now();
+    let mut timer = super::timing::StepTimer::new();
     log::info!("launching: {}", plan.redacted_command());
     let (cwd, canonical_cwd) = validated_game_cwd(&plan.game_dir)?;
     let runtime_lock = lock_launch_runtime(plan)?;
+    timer.step("game folder + runtime lock");
     // Before the log is rotated and before the argfile (it holds the access token) exists: a refusal must
     // leave neither an empty log nor a token file behind.
     let (mut exe, versions) = game_exe(plan)?;
+    timer.step("java runtime check");
     // What Java is started as: the path itself or a mirror of its runtime (or a refusal, before anything is written).
     let (mut run, mut exe_rewrites) = ansi_exe_in(&exe, paths)?;
     if run != exe {
@@ -145,7 +147,9 @@ fn spawn_in(
     let (args, argfile, mut ansi) = command_line(plan, &run_cwd, &launch_id, paths)?;
     ansi.merge(&exe_rewrites);
     let temp = ansi_temp(paths);
+    timer.step("paths + command line");
     let other_instance = super::instance_probe::running_on(&plan.game_dir);
+    timer.step("other game check");
     let start = |run: &Path| {
         let mut cmd = Command::new(run);
         cmd.args(&args)
@@ -168,6 +172,7 @@ fn spawn_in(
         log::info!("{probe}");
         writeln!(log.lock().unwrap(), "{probe}").ok();
     }
+    timer.step("diagnostics");
     let started = std::time::Instant::now();
     let launched_at = std::time::SystemTime::now();
     let mut child = match start(&run) {
@@ -206,9 +211,10 @@ fn spawn_in(
     };
     drop(runtime_lock);
     let cwd_diagnostics = game_cwd_diagnostics(&cwd, &canonical_cwd, &exe, &run, &run_cwd);
+    timer.step("creating the process");
     log::info!(
-        "[startup] Java process started in {} ms (pid {})",
-        spawn_started.elapsed().as_millis(),
+        "{} (pid {})",
+        timer.summary("[startup] Java process started"),
         child.id()
     );
     super::instance_probe::record(&plan.game_dir, child.id(), &launch_id);
