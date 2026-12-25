@@ -744,7 +744,7 @@ impl Tasks {
             .then(|| malware::LaunchScan::begin(&self.dirs));
         // Launches can share installer caches, and a new copy snapshots the instance's mods.
         let mut content = self.content_lock();
-        timer.step("waiting for other installs");
+        timer.step("waiting for other installs"); // i18n-ignore: log
         let tracker = Mutex::new(LaunchProgress::new(LaunchSteps::from_instance(instance)));
         let progress = |p: ProgressInfo| {
             let percent = tracker
@@ -759,7 +759,7 @@ impl Tasks {
         // files are used as they are. Only this launch's requests are affected, until it is
         // prepared.
         let offline = arctic_core::net::offline::OfflineLaunch::begin(&self.dirs);
-        timer.step("connection check");
+        timer.step("connection check"); // i18n-ignore: log
         let is_offline = offline.is_offline();
         let refresh_due = account.needs_refresh(now_secs());
         if is_offline {
@@ -777,7 +777,7 @@ impl Tasks {
         } else {
             self.fresh_account(account)?
         };
-        timer.step("login");
+        timer.step("login"); // i18n-ignore: log
         let req = LaunchRequest {
             dirs: &self.dirs,
             version,
@@ -806,7 +806,7 @@ impl Tasks {
             launch::prepare_watched(&req, &progress)?
         };
         drop(offline);
-        timer.step("preparing files");
+        timer.step("preparing files"); // i18n-ignore: log
         if let Some(mod_check) = &mut mod_check {
             progress(ProgressInfo::stage(t!("tasks.checking_mods_for_malware")));
             let mods = prepared.plan.game_dir.join("mods");
@@ -860,7 +860,7 @@ impl Tasks {
                 }
             }
         }
-        timer.step("mod check");
+        timer.step("mod check"); // i18n-ignore: log
         if prepared.plan.shaders_switched_on {
             self.send(Event::ShadersSwitchedOn(instance.id.clone()));
         }
@@ -872,8 +872,8 @@ impl Tasks {
             ctx.request_repaint();
         })?;
         drop(content);
-        timer.step("starting Java");
-        timer.done("[startup] pre-launch finished");
+        timer.step("starting Java"); // i18n-ignore: log
+        timer.done("[startup] pre-launch finished"); // i18n-ignore: log
         // Every stage finished and the process started. A failure above never sends 100%.
         let percent = tracker
             .lock()
