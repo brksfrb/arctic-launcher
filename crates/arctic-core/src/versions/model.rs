@@ -75,6 +75,8 @@ pub struct AssetIndexRef {
 #[derive(Debug, Clone, Deserialize)]
 pub struct VersionDownloads {
     pub client: Download,
+    /// Versions before 1.2.5 have none.
+    pub server: Option<Download>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

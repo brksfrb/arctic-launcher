@@ -81,6 +81,8 @@ pub enum Tab {
     Play,
     Accounts,
     Instances,
+    /// Minecraft servers that run on this PC.
+    Servers,
     Discover,
     Bedrock,
     Skins,
@@ -95,9 +97,10 @@ pub enum Tab {
 impl Tab {
     /// In the order the sidebar lists them, in sections (see `SECTION_STARTS` in the sidebar): playing, you and
     /// your friends, what the games made, then the launcher itself.
-    pub const ALL: [Tab; 12] = [
+    pub const ALL: [Tab; 13] = [
         Tab::Play,
         Tab::Instances,
+        Tab::Servers,
         Tab::Discover,
         Tab::Bedrock,
         Tab::Accounts,
@@ -266,6 +269,7 @@ pub struct ArcticApp {
     pub(crate) shots: crate::ui::ScreenshotsUi,
     pub(crate) panos: crate::ui::PanoramasUi,
     pub(crate) servers: crate::ui::ServersUi,
+    pub(crate) hosting: crate::ui::HostingUi,
     pub(crate) bedrock: crate::ui::BedrockUi,
     pub(crate) discover: crate::ui::DiscoverUi,
     pub(crate) friends: crate::ui::FriendsUi,
@@ -398,6 +402,7 @@ impl ArcticApp {
             shots: crate::ui::ScreenshotsUi::default(),
             panos: crate::ui::PanoramasUi::default(),
             servers: crate::ui::ServersUi::default(),
+            hosting: crate::ui::HostingUi::default(),
             bedrock: crate::ui::BedrockUi::default(),
             discover: crate::ui::DiscoverUi::default(),
             friends: crate::ui::FriendsUi::default(),
@@ -1047,7 +1052,8 @@ impl ArcticApp {
             self.settings.auto_install_updates,
             self.settings.restart_hidden_for_updates,
             self.settings.update_channel,
-            self.runs.any_active(),
+            // A local server would stop with the restart, under the people playing on it.
+            self.runs.any_active() || arctic_core::self_host::any_active(),
         );
         let playing = self.runs.any_active();
         if !playing {
@@ -1255,8 +1261,8 @@ impl ArcticApp {
             ctx.request_repaint_after(left);
             return;
         }
-        if self.runs.any_active() {
-            // A game or a launch is going: look again later.
+        if self.runs.any_active() || arctic_core::self_host::any_active() {
+            // A game, a launch or a local server is going: look again later.
             self.hidden_since = Some(std::time::Instant::now());
             return;
         }
@@ -1888,6 +1894,12 @@ impl eframe::App for ArcticApp {
         }
         if self.settings != self.saved_settings {
             let _ = self.settings.save(&self.dirs);
+        }
+        if arctic_core::self_host::any_active() {
+            // They save and stop, which can take a while: not behind a frozen window.
+            crate::single_instance::leave();
+            crate::window::hide();
+            self.hosting.shutdown();
         }
     }
 }

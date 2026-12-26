@@ -293,6 +293,16 @@ pub fn lookup(key: &str) -> Option<&'static str> {
     english().strings.get(key).copied()
 }
 
+/// Every text whose key starts with `prefix`, in the current language (English where it has none).
+pub fn area(prefix: &str) -> Vec<(&'static str, &'static str)> {
+    english()
+        .strings
+        .iter()
+        .filter(|(key, _)| key.starts_with(prefix))
+        .map(|(key, text)| (*key, lookup(key).unwrap_or(text)))
+        .collect()
+}
+
 /// Text for `key` with its `{name}` placeholders filled from `args`.
 pub fn format(key: &'static str, args: &[(&str, &dyn Display)]) -> String {
     substitute(text(key), args)

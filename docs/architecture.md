@@ -137,6 +137,27 @@ to games on the same PC with multicast TTL 0, so the world appears in the Multip
 list. Each Minecraft connection is one bidirectional QUIC stream. Only connections from the
 guest's own machine are accepted.
 
+## Local servers (`self_host`)
+
+`Host` runs Minecraft servers on this PC; the Servers page and the web panel both drive it. Each
+server lives in `local-servers/<id>/` with a `server.json` manifest. Jars come from PaperMC,
+Purpur, Fabric or Mojang, and Java from the launcher's own runtimes.
+
+- **Process:** one thread starts a server and stays until it has ended. It carries out orders and
+  samples CPU and memory. A stop sends `stop`, waits 15 s, then ends the process (SIGTERM first on
+  Linux and macOS). Quitting the launcher stops every server and waits for it to save.
+- **Limits (`guard`):** Windows uses a priority class and a job object (CPU rate cap, ends with the
+  launcher). Linux uses nice, a share of the CPU cores, a process group and a parent-death signal.
+  macOS uses nice, a process group and `ActiveProcessorCount`, so there the CPU limit is a hint.
+- **Web panel (`panel`):** a small HTTP server on 127.0.0.1 with a random port and token, serving
+  one embedded page, a JSON API and the console as server-sent events. It starts on first use.
+- **Join names (`tunnel`):** every server gets a `<word>-<word>-<nn>.arcticlauncher.com` name. The
+  relay does not exist yet, so `LocalOnly` stands in for it. A relay implements `TunnelClient`. The
+  name is made up on this PC and is not reserved anywhere until there is a relay to ask.
+
+`cargo run -p arctic-core --example self_host -- <folder>` runs a real server and prints the panel's
+address.
+
 ## Skins (`skins`)
 
 A per-profile library in `profiles/<id>/skins/` (`library.json` + PNGs). Skin changes use
