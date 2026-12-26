@@ -172,6 +172,9 @@ const RULES: &[Rule] = &[
         // Fabric: "- Mod 'Sodium Extra' (sodium-extra) 0.5 requires any version of fabric-api, which is missing!"
         pattern: r"Mod '([^']+)' \(([^)]+)\) \S+ requires (?:any version|version [^,]+?) of ([\w\-.]+), which is missing",
         explain: |c, text| {
+            if let Some(found) = left_out_or_old_loader(text) {
+                return found;
+            }
             let missing = collect(text, 3);
             let needs = missing.join(", ");
             Diagnosis::new(
@@ -1156,6 +1159,115 @@ fn collect(text: &str, group: usize) -> Vec<String> {
         }
     }
     out
+}
+
+/// Display name of mod `id`: the name Fabric printed for it, else a readable form of the id.
+fn mod_display_name(text: &str, id: &str) -> String {
+    let named = Regex::new(&format!(r"Mod '([^'\r\n]+)' \({}\)", regex::escape(id)))
+        .ok()
+        .and_then(|re| re.captures(text).map(|c| c[1].to_owned()));
+    named.unwrap_or_else(|| match id.to_ascii_lowercase().as_str() {
+        "vulkanmod" => "VulkanMod".to_owned(),
+        other => {
+            let mut chars = other.chars();
+            chars
+                .next()
+                .map(|first| first.to_uppercase().chain(chars).collect())
+                .unwrap_or_default()
+        }
+    })
+}
+
+/// Crash #1239: the dependency Fabric reports as missing is a mod Arctic left out on purpose
+/// (it can't run with another mod: "vulkanmod was left out: it can't run with sodium ..."), so
+/// "add it from Modrinth" would be wrong advice. Also names a mod that needs a newer Fabric Loader
+/// than the instance has, which the same resolution error reports. `None` when neither is the case
+/// (a genuinely missing dependency keeps its usual advice).
+fn left_out_or_old_loader(text: &str) -> Option<Diagnosis> {
+    static LEFT_OUT: OnceLock<Regex> = OnceLock::new();
+    static LOADER: OnceLock<Regex> = OnceLock::new();
+    let left_out = LEFT_OUT.get_or_init(|| {
+        Regex::new(r"(?m)(\S+) was left out: it can't run with (.+?) on Minecraft ").unwrap()
+    });
+    let loader = LOADER.get_or_init(|| {
+        Regex::new(
+            r"Mod '([^'\r\n]+)' \([^)\r\n]+\) (\S+) requires version (\S+) or later of mod 'Fabric Loader' \(fabricloader\), but only the wrong version is present: ([^!\s]+)",
+        )
+        .unwrap()
+    });
+    let left: Vec<(String, String)> = left_out
+        .captures_iter(text)
+        .map(|c| (c[1].to_ascii_lowercase(), c[2].trim().to_owned()))
+        .collect();
+    // (requiring mod, the id it needs that Arctic left out, what that conflicts with)
+    let mut blocked: Vec<(String, String, String)> = Vec::new();
+    for c in compiled()[0].captures_iter(text) {
+        let id = c[3].to_ascii_lowercase();
+        if let Some((_, by)) = left.iter().find(|(gone, _)| *gone == id)
+            && !blocked
+                .iter()
+                .any(|(who, need, _)| *who == c[1] && *need == id)
+        {
+            blocked.push((c[1].to_owned(), id, by.clone()));
+        }
+    }
+    let old: Option<(String, String, String, String)> = loader
+        .captures_iter(text)
+        .max_by(|a, b| compare_versions(&a[3], &b[3]))
+        .map(|c| {
+            (
+                c[1].to_owned(),
+                c[2].to_owned(),
+                c[3].to_owned(),
+                c[4].to_owned(),
+            )
+        });
+    if blocked.is_empty() && old.is_none() {
+        return None;
+    }
+    let mut sentences: Vec<String> = Vec::new();
+    let mut involved: Vec<String> = Vec::new();
+    let mut title = Vec::new();
+    for (who, id, by) in &blocked {
+        let needed = mod_display_name(text, id);
+        let by_name = if by.contains(' ') {
+            by.clone()
+        } else {
+            mod_display_name(text, &by.to_ascii_lowercase())
+        };
+        sentences.push(if by.contains(' ') {
+            format!(
+                "{who} needs {needed}, which can't run alongside {by_name}. Disable {who} or remove that mod."
+            )
+        } else {
+            format!(
+                "{who} needs {needed}, which can't run alongside {by_name}. Disable {who} or remove {by_name}."
+            )
+        });
+        title.push(format!(
+            "{who} needs {needed}, which can't run with {by_name}"
+        ));
+        for name in [who.clone(), by_name] {
+            if !involved.contains(&name) {
+                involved.push(name);
+            }
+        }
+    }
+    let mut fix = None;
+    if let Some((name, version, required, installed)) = &old {
+        sentences.push(format!(
+            "{name} {version} needs Fabric Loader {required} or newer, but this instance has {installed}. Update Fabric Loader in the instance's settings (Loader)."
+        ));
+        title.push(format!("{name} needs Fabric Loader {required} or newer"));
+        if !involved.contains(name) {
+            involved.push(name.clone());
+        }
+        fix = Some(Fix::UpdateLoader);
+    }
+    Some(Diagnosis {
+        fix,
+        ..Diagnosis::new(title.join("; "), sentences.join(" "), involved)
+    })
 }
 
 /// Fabric's missing-dependency reports give the id of the requiring mod.
@@ -10872,6 +10984,49 @@ Caused by: java.lang.ClassNotFoundException: net.fabricmc.fabric.api.client.even
     \t\t - vulkanmod 0.6.8+1.21.11
     More details:
     \t - Mod 'Sodium' (sodium) 0.8.14+mc1.21.11 is incompatible with any version of mod 'VulkanMod' (vulkanmod), yet a conflicting version is present: 0.6.8+1.21.11!";
+
+    // Crash #1239 (scrubbed): Arctic left VulkanMod out because of Sodium, Beryl needs it, and
+    // Fabric Language Kotlin needs a newer Fabric Loader than the instance has.
+    const LEFT_OUT_VULKAN: &str = "[   10.00s] [INFO] Launching test-instance (26.1.2) as brksfrb
+[  476.08s] [WARN] YL57xq9U: no version fits with it; leaving it out
+[  476.52s] [WARN] vulkanmod was left out: it can't run with sodium on Minecraft 26.1.2. These mods need vulkanmod and may not start: beryl.
+Loading Minecraft 26.1.2 with Fabric Loader 0.19.2
+Mod resolution failed
+Immediate reason: [HARD_DEP_NO_CANDIDATE beryl 0.2.1-alpha {depends vulkanmod @ [>=0.6.7]}, ROOT_FORCELOAD_SINGLE beryl 0.2.1-alpha]
+Reason: [HARD_DEP beryl 0.2.1-alpha {depends vulkanmod @ [>=0.6.7]}, HARD_DEP fabric-language-kotlin 1.14.4+kotlin.2.5.0 {depends fabricloader @ [>=0.19.5]}]
+Incompatible mods found!
+\t - Mod 'Beryl' (beryl) 0.2.1-alpha requires version 0.6.7 or later of vulkanmod, which is missing!
+\t - Mod 'Fabric Language Kotlin' (fabric-language-kotlin) 1.14.4+kotlin.2.5.0 requires version 0.19.5 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.19.2!";
+
+    #[test]
+    fn crash_1239_left_out_vulkanmod_is_not_advice_to_add_it_from_modrinth() {
+        let d = diagnose(LEFT_OUT_VULKAN).unwrap();
+        assert!(d.detail.contains(
+            "Beryl needs VulkanMod, which can't run alongside Sodium. Disable Beryl or remove Sodium."
+        ), "{}", d.detail);
+        assert!(!d.detail.contains("Modrinth"), "{}", d.detail);
+        assert!(!d.detail.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn crash_1239_names_the_fabric_loader_that_is_too_old() {
+        let d = diagnose(LEFT_OUT_VULKAN).unwrap();
+        assert!(d.detail.contains(
+            "Fabric Language Kotlin 1.14.4+kotlin.2.5.0 needs Fabric Loader 0.19.5 or newer, but this instance has 0.19.2."
+        ), "{}", d.detail);
+        assert_eq!(d.fix, Some(Fix::UpdateLoader));
+    }
+
+    #[test]
+    fn a_missing_dependency_arctic_did_not_leave_out_keeps_the_modrinth_advice() {
+        let log = "Incompatible mods found!\n\t - Mod 'Beryl' (beryl) 0.2.1-alpha requires version 0.6.7 or later of vulkanmod, which is missing!\n[WARN] iris was left out: it can't run with sodium on Minecraft 26.1.2.";
+        let d = diagnose(log).unwrap();
+        assert_eq!(
+            d.detail,
+            "Beryl needs vulkanmod, which isn't installed. Add it from Modrinth in the instance's Mods page."
+        );
+        assert_eq!(d.fix, None);
+    }
 
     #[test]
     fn sodium_and_vulkanmod_are_a_conflict_not_an_update() {

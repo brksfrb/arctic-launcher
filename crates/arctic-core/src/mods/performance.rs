@@ -425,6 +425,7 @@ pub fn sync(
             game_dir,
             game_version,
             loader,
+            loader_version: None,
             launcher_owned_vanilla: false,
             progress,
         },
@@ -450,6 +451,10 @@ pub(crate) fn sync_for_launch(
             game_dir,
             game_version,
             loader,
+            loader_version: instance
+                .loader
+                .version()
+                .filter(|_| loader == Some(LoaderKind::Fabric)),
             launcher_owned_vanilla: loader.is_none() && instance.game_folder.is_none(),
             progress,
         },
@@ -538,6 +543,8 @@ struct SyncTarget<'a> {
     game_dir: &'a Path,
     game_version: &'a str,
     loader: Option<LoaderKind>,
+    /// The instance's Fabric Loader version, when it is a Fabric instance.
+    loader_version: Option<&'a str>,
     launcher_owned_vanilla: bool,
     progress: Progress<'a>,
 }
@@ -556,6 +563,7 @@ fn sync_with_install(
         game_dir,
         game_version,
         loader,
+        loader_version: _,
         launcher_owned_vanilla,
         progress,
     } = target;
@@ -749,10 +757,15 @@ fn install_wanted_with(
         game_dir,
         game_version,
         loader,
+        loader_version,
         progress,
         ..
     } = *target;
     let mods_dir = game_dir.join("mods");
+    // Mods turned off for a mod that was left out come back once what they need is there again.
+    for file in super::conflict_dependents::reenable(game_dir, &mods_dir) {
+        log::info!("{file} was turned on again: what it needs is installed.");
+    }
     let current = ModIndex::load(&index_path(game_dir))?;
     let mut existing = super::installed_projects(&current, &mods_dir);
     // A jar that declares a break against another one is planned again, so a compatible
@@ -803,6 +816,7 @@ fn install_wanted_with(
         loaders: &loaders,
         game_version,
         loader_name: LoaderKind::Fabric.label(),
+        loader_version: loader_version.filter(|_| loader == Some(LoaderKind::Fabric)),
     };
     let (plan, failed, dropped) = super::plan_many_with(
         &ids,
@@ -1707,6 +1721,7 @@ mod tests {
             loaders,
             game_version: "26.3",
             loader_name: "Fabric",
+            loader_version: None,
         };
         let waiting = |game: &Path, world: &World, projects: &[&str]| {
             crate::mods::updates_waiting_with(
@@ -1898,6 +1913,7 @@ mod tests {
             game_dir,
             game_version,
             loader: None,
+            loader_version: None,
             launcher_owned_vanilla: true,
             progress: &|_| {},
         }
@@ -2578,6 +2594,7 @@ mod tests {
                 loaders: &["fabric"],
                 game_version: "26.3",
                 loader_name: "Fabric",
+                loader_version: None,
             };
             let (plan, failed, dropped) = crate::mods::plan_many_with(
                 &["fzzy"],

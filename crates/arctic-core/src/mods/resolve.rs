@@ -38,6 +38,9 @@ pub(super) struct Target<'a> {
     pub loaders: &'a [&'a str],
     pub game_version: &'a str,
     pub loader_name: &'a str,
+    /// The Fabric Loader the instance has, when known (Fabric instances only). A mod version
+    /// whose `depends.fabricloader` it doesn't meet is passed over for the newest one that does.
+    pub loader_version: Option<&'a str>,
 }
 
 /// A version chosen for installation.
@@ -255,6 +258,7 @@ mod tests {
         loaders: &["fabric"],
         game_version: "1.21.4",
         loader_name: "Fabric",
+        loader_version: None,
     };
 
     fn ids(plan: &[Planned]) -> Vec<(&str, bool)> {

@@ -53,6 +53,21 @@ pub(super) fn unmet(a: &InstalledMod, b: &InstalledMod) -> bool {
     })
 }
 
+/// The Fabric Loader as a mod (`fabricloader`), to hold a version's `depends` against.
+fn loader_mod(version: &str) -> InstalledMod {
+    InstalledMod {
+        id: "fabricloader".into(),
+        version: version.into(),
+        ..Default::default()
+    }
+}
+
+/// Does `a` need a Fabric Loader newer (or otherwise different) than `loader`? Only a hard
+/// `depends.fabricloader` range that can be read and isn't met counts. `None`: loader unknown.
+fn needs_other_loader(a: &InstalledMod, loader: Option<&str>) -> bool {
+    loader.is_some_and(|v| unmet(a, &loader_mod(v)))
+}
+
 /// `a` can't run next to `b`: it declares a break against it, or needs another version of it.
 pub(super) fn clashes(a: &InstalledMod, b: &InstalledMod) -> bool {
     declares(a, b) || unmet(a, b)
@@ -162,6 +177,49 @@ pub(super) fn settle_owned(
         .filter(|m| !planned.contains(&m.id.to_lowercase()))
         .cloned()
         .collect();
+    // Crash #1239: a version that needs a newer Fabric Loader than the instance has can't start
+    // the game. Move it to the newest version that fits the loader (and the rest); when no
+    // version does, it stays as planned (the old behavior; nothing working is taken away).
+    for i in 0..plan.len() {
+        let Some(fi) = facts[i].clone() else { continue };
+        if !needs_other_loader(&fi, target.loader_version) {
+            continue;
+        }
+        let planned_rest: Vec<&InstalledMod> = facts
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != i)
+            .filter_map(|(_, f)| f.as_ref())
+            .collect();
+        if let Some((version, f)) = alternative(
+            &plan[i].version.project_id,
+            &plan[i].version.id,
+            &planned_rest,
+            (&others, owned),
+            target,
+            source,
+            inspect,
+        )
+        .filter(|(_, f)| !needs_other_loader(f, target.loader_version))
+        {
+            log::info!(
+                "{}: using {} instead of {} (needs a newer Fabric Loader than {})",
+                plan[i].version.project_id,
+                version.version_number,
+                plan[i].version.version_number,
+                target.loader_version.unwrap_or_default()
+            );
+            plan[i].version = version;
+            facts[i] = Some(f);
+        } else {
+            log::warn!(
+                "{}: {} needs a newer Fabric Loader than {}, and no other version fits; keeping it",
+                plan[i].version.project_id,
+                plan[i].version.version_number,
+                target.loader_version.unwrap_or_default()
+            );
+        }
+    }
     for _ in 0..plan.len() * 2 + 4 {
         let Some(i) = victim(&facts, &others, owned) else {
             break;
@@ -364,22 +422,32 @@ fn alternative(
     inspect: &dyn Inspect,
 ) -> Option<(Version, InstalledMod)> {
     let versions = source.project_versions(project).ok()?;
-    modrinth::ranked_versions(&versions, target.loaders, target.game_version)
+    // The first version that fits the rest; one that also fits the Fabric Loader is preferred
+    // over it (and over any newer one that doesn't).
+    let mut fallback = None;
+    for v in modrinth::ranked_versions(&versions, target.loaders, target.game_version)
         .into_iter()
         .filter(|v| v.id != current)
         .take(MAX_CANDIDATES)
-        .find_map(|v| {
-            let f = inspect.facts(v)?;
-            // Needed versions are only judged among the planned mods, never against a jar
-            // the player has.
-            let fits = planned.iter().all(|r| !clashes(&f, r) && !clashes(r, &f))
-                && others.iter().all(|r| {
-                    !declares(&f, r)
-                        && !declares(r, &f)
-                        && !(owns(owned, r) && (unmet(&f, r) || unmet(r, &f)))
-                });
-            fits.then(|| (v.clone(), f))
-        })
+    {
+        let Some(f) = inspect.facts(v) else { continue };
+        // Needed versions are only judged among the planned mods, never against a jar
+        // the player has.
+        let fits = planned.iter().all(|r| !clashes(&f, r) && !clashes(r, &f))
+            && others.iter().all(|r| {
+                !declares(&f, r)
+                    && !declares(r, &f)
+                    && !(owns(owned, r) && (unmet(&f, r) || unmet(r, &f)))
+            });
+        if !fits {
+            continue;
+        }
+        if !needs_other_loader(&f, target.loader_version) {
+            return Some((v.clone(), f));
+        }
+        fallback.get_or_insert((v.clone(), f));
+    }
+    fallback
 }
 
 // ------------------------------------------------------------- production
@@ -525,6 +593,7 @@ mod tests {
         loaders: &["fabric"],
         game_version: "26.3",
         loader_name: "Fabric",
+        loader_version: None,
     };
 
     fn version(id: &str, project: &str, date: &str, kind: &str) -> Version {
@@ -1017,5 +1086,55 @@ mod tests {
         let mut got = picked(&plan);
         got.sort_unstable();
         assert_eq!(got, ["e095", "i1114", "r226", "s092"]);
+    }
+
+    /// Fabric Language Kotlin builds: the newest needs Fabric Loader 0.19.5 (crash #1239).
+    fn kotlin_world(newest_beta: bool) -> (Fake, Jars, Version) {
+        let kind = if newest_beta { "beta" } else { "release" };
+        let new = version("k14", "kotlin", "2026-12-01T00:00:00Z", kind);
+        let old = version("k13", "kotlin", "2026-11-01T00:00:00Z", "release");
+        let needs = |ver: &str, loader: &str| {
+            let mut m = jar("fabric-language-kotlin", ver, &[]);
+            m.depends = vec![("fabricloader".into(), vec![loader.into()])];
+            m
+        };
+        let jars = Jars(HashMap::from([
+            ("k14".into(), needs("1.14.4+kotlin.2.5.0", ">=0.19.5")),
+            ("k13".into(), needs("1.13.9+kotlin.2.3.0", ">=0.18.0")),
+        ]));
+        (Fake(vec![new.clone(), old]), jars, new)
+    }
+
+    fn with_loader(loader: Option<&'static str>) -> Target<'static> {
+        Target {
+            loader_version: loader,
+            ..TARGET
+        }
+    }
+
+    #[test]
+    fn a_version_that_needs_a_newer_fabric_loader_is_replaced_by_the_newest_that_fits() {
+        let (source, jars, new) = kotlin_world(false);
+        let mut plan = vec![planned(&new)];
+        settle(&mut plan, &[], with_loader(Some("0.19.2")), &source, &jars);
+        assert_eq!(picked(&plan), ["k13"]);
+    }
+
+    #[test]
+    fn the_newest_version_stays_when_the_loader_is_new_enough_or_unknown() {
+        for loader in [Some("0.19.5"), Some("0.20.0"), None] {
+            let (source, jars, new) = kotlin_world(false);
+            let mut plan = vec![planned(&new)];
+            settle(&mut plan, &[], with_loader(loader), &source, &jars);
+            assert_eq!(picked(&plan), ["k14"], "{loader:?}");
+        }
+    }
+
+    #[test]
+    fn when_no_version_fits_the_loader_the_plan_is_kept() {
+        let (source, jars, new) = kotlin_world(false);
+        let mut plan = vec![planned(&new)];
+        settle(&mut plan, &[], with_loader(Some("0.10.0")), &source, &jars);
+        assert_eq!(picked(&plan), ["k14"]);
     }
 }
