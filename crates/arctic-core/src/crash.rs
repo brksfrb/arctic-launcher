@@ -1352,10 +1352,33 @@ fn resolver_update_name<'a>(text: &'a str, id: &'a str) -> &'a str {
         .map_or(id, |name| name.as_str())
 }
 
+/// True when the resolver's target for `id` is not newer than every installed version it replaces
+/// (a downgrade or the same version), so it is no use as "update" advice. Build metadata is ignored.
+fn is_not_an_upgrade(text: &str, id: &str, target: &str) -> bool {
+    static PAIR: OnceLock<Regex> = OnceLock::new();
+    let re = PAIR.get_or_init(|| {
+        Regex::new(r"\[([^\s\[\]]+) ([^\s\]]+)\] -> add:\S+ \S+ \S+")
+            .expect("resolver pair pattern is valid")
+    });
+    let base = |v: &str| {
+        v.split_once('+')
+            .map_or(v.to_owned(), |(b, _)| b.to_owned())
+    };
+    let target = base(target);
+    let mut installed = re
+        .captures_iter(text)
+        .filter(|m| &m[1] == id)
+        .map(|m| base(&m[2]))
+        .peekable();
+    // Without an installed version to compare against, keep the advice.
+    installed.peek().is_some() && installed.all(|cur| !compare_versions(&target, &cur).is_gt())
+}
+
 fn also_update(text: &str, updates: &[(String, String)], skip: Option<&str>) -> String {
     let entries: Vec<String> = updates
         .iter()
         .filter(|(id, _)| Some(id.as_str()) != skip)
+        .filter(|(id, version)| !is_not_an_upgrade(text, id, version))
         .map(|(id, version)| format!("{} to {version}", resolver_update_name(text, id)))
         .collect();
     if entries.is_empty() {
@@ -11323,6 +11346,31 @@ Fix: add [], remove [], replace [[example 0.8.0] -> add:example 0.9.0 ([[0.9.0,�
             let (_, suffix) = d.detail.split_once(" Also update ").unwrap();
             assert_eq!(suffix, "Example Lib to 0.10.0.");
         }
+    }
+
+    #[test]
+    fn crash_1242_never_advises_a_downgrade() {
+        let log = "Loading Minecraft 1.21.10 with Fabric Loader 0.18.1
+ - Mod 'Fabric Language Kotlin' (fabric-language-kotlin) 1.14.4+kotlin.2.5.0 requires version 0.19.5 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.1!
+ - Mod 'Particle Core' (particle-core) 0.3.2 requires version 0.18.4 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.18.1!
+Fix: add [], remove [], replace [[fabric-language-kotlin 1.14.4+kotlin.2.5.0] -> add:fabric-language-kotlin 1.13.2+kotlin.2.1.20 ([[1.13.2+kotlin.2.1.20,∞)])]";
+        let d = diagnose(log).unwrap();
+        assert_eq!(d.title, "Fabric Loader is too old for these mods");
+        assert!(!d.detail.contains("Also update"), "{}", d.detail);
+        assert!(!d.detail.contains("1.13.2"), "{}", d.detail);
+    }
+
+    #[test]
+    fn also_update_skips_downgrades_and_equal_versions_but_keeps_upgrades() {
+        let log = "Fix: add [], remove [], replace [[kotlin-lib 1.14.4+a] -> add:kotlin-lib 1.13.2 ([[1.13.2,∞)])]
+Fix: add [], remove [], replace [[same-lib 2.0.0+x] -> add:same-lib 2.0.0+y ([[2.0.0,∞)])]
+Fix: add [], remove [], replace [[new-lib 1.0.0] -> add:new-lib 1.2.0 ([[1.2.0,∞)])]";
+        let updates = resolver_updates(log);
+        assert_eq!(updates.len(), 3);
+        assert_eq!(
+            also_update(log, &updates, None),
+            " Also update new-lib to 1.2.0."
+        );
     }
 
     #[test]
