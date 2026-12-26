@@ -1075,23 +1075,7 @@ fn split_package(a: &str, b: &str, package: &str) -> Diagnosis {
 /// Minecraft version says so ("1.8.3+mc1.21.4"): (the mod's version, the Minecraft version it is
 /// built for, the game's) when that is more than a patch release away from the game.
 fn built_for_another_game(id: &str, text: &str) -> Option<(String, String, String)> {
-    // The report's mod list ("minecraft: Minecraft 26.1.2"), else the loader's log
-    // ("Loading Minecraft 26.1.2 with Fabric Loader", "- minecraft 26.1.2"): a mixin failure at
-    // startup can end the game before any report with a mod list is written (crash #1221).
-    let game = Regex::new(r"(?m)^\s+minecraft: Minecraft (\S+)")
-        .ok()?
-        .captures(text)
-        .or_else(|| {
-            Regex::new(r"(?m)Loading Minecraft (\S+) with ")
-                .ok()?
-                .captures(text)
-        })
-        .or_else(|| {
-            Regex::new(r"(?m)^[ \t|\\]*- minecraft (\S+)[ \t]*$")
-                .ok()?
-                .captures(text)
-        })?[1]
-        .to_owned();
+    let game = running_game(text)?;
     let version = Regex::new(&format!(r"(?m)^\s+{}: .*? (\S+)\s*$", regex::escape(id)))
         .ok()?
         .captures(text)
@@ -1104,15 +1088,232 @@ fn built_for_another_game(id: &str, text: &str) -> Option<(String, String, Strin
             .captures(text)
         })?[1]
         .to_owned();
-    let built_for = crate::crash_conflicts::minecraft_version_of(&version)?;
+    let built_for = other_game_version(&version, &game)?;
+    Some((version, built_for, game))
+}
+
+/// The running Minecraft version: the report's mod list ("minecraft: Minecraft 26.1.2"), else the
+/// loader's log ("Loading Minecraft 26.1.2 with Fabric Loader", "- minecraft 26.1.2"): a failure at
+/// startup can end the game before any report with a mod list is written (crash #1221).
+fn running_game(text: &str) -> Option<String> {
+    Some(
+        Regex::new(r"(?m)^\s+minecraft: Minecraft (\S+)")
+            .ok()?
+            .captures(text)
+            .or_else(|| {
+                Regex::new(r"(?m)Loading Minecraft (\S+) with ")
+                    .ok()?
+                    .captures(text)
+            })
+            .or_else(|| {
+                Regex::new(r"(?m)^[ \t|\\]*- minecraft (\S+)[ \t]*$")
+                    .ok()?
+                    .captures(text)
+            })?[1]
+            .to_owned(),
+    )
+}
+
+/// The Minecraft version a mod version ("1.8.3+mc1.21.4") is built for, when that is more than a
+/// patch release away from `game`.
+fn other_game_version(version: &str, game: &str) -> Option<String> {
+    let built_for = crate::crash_conflicts::minecraft_version_of(version)?;
     let parts = |v: &str| -> Vec<u32> { v.split('.').filter_map(|p| p.parse().ok()).collect() };
-    let (have, want) = (parts(&game), parts(&built_for));
+    let (have, want) = (parts(game), parts(&built_for));
     let at = |p: &[u32], i: usize| p.get(i).copied().unwrap_or(0);
     // 1.21 and 1.21.1 share their mods; 1.21.4 does not.
     let other = at(&have, 0) != at(&want, 0)
         || at(&have, 1) != at(&want, 1)
         || at(&have, 2).abs_diff(at(&want, 2)) > 1;
-    other.then_some((version, built_for, game))
+    other.then_some(built_for)
+}
+
+/// Like [`other_game_version`], but only from the build suffix ("+mc1.21.11", "+26.1"): a mod's own
+/// number ("1.10.7") can look like a Minecraft version.
+fn other_game_version_in_suffix(version: &str, game: &str) -> Option<String> {
+    let (_, suffix) = version.split_once('+')?;
+    other_game_version(suffix, game)
+}
+
+/// Crash #1243: Fabric Loader refuses a class tweaker / access widener written for another
+/// namespace ("Namespace (intermediary) does not match current runtime namespace (official)"):
+/// a mod built for the obfuscated Minecraft 1.21.x on the unobfuscated 26.1+ (or the reverse).
+/// Fabric's dependency check misses it when the mod's `minecraft` range allows the game. The mod
+/// named is often a jar-in-jar module, so it is mapped to its top-level mod in the "Loading N mods:"
+/// tree, and every other top-level mod built for another Minecraft version is named with it.
+fn class_tweaker_namespace(text: &str) -> Option<(Diagnosis, String)> {
+    static NAMESPACE: OnceLock<Regex> = OnceLock::new();
+    static FROM_MOD: OnceLock<Regex> = OnceLock::new();
+    static TOP: OnceLock<Regex> = OnceLock::new();
+    static NESTED: OnceLock<Regex> = OnceLock::new();
+    let namespace = NAMESPACE.get_or_init(|| {
+        Regex::new(r"Namespace \((\w+)\) does not match current runtime namespace \((\w+)\)")
+            .unwrap()
+    });
+    let from_mod = FROM_MOD.get_or_init(|| {
+        Regex::new(r"(?i)Failed to read (?:classTweaker|class tweaker|accessWidener|access widener) file from mod (\S+)")
+            .unwrap()
+    });
+    let evidence = namespace.find(text)?;
+    let mut named: Vec<String> = Vec::new();
+    for c in from_mod.captures_iter(text) {
+        let id = c[1].trim_end_matches(['.', ',', ':']).to_owned();
+        if !named.contains(&id) {
+            named.push(id);
+        }
+    }
+    // The loader's tree: top-level "\t- id version", nested "\t   \\-- id version" / "|-- " / "+-- ".
+    let top = TOP.get_or_init(|| Regex::new(r"^\s*- (\S+) (\S+)\s*$").unwrap());
+    let nested = NESTED.get_or_init(|| Regex::new(r"^[\s|]*[\\+]-- (\S+)(?: (\S+))?\s*$").unwrap());
+    struct Entry {
+        id: String,
+        version: String,
+        children: Vec<String>,
+    }
+    let mut tree: Vec<Entry> = Vec::new();
+    let mut in_list = false;
+    for line in text.lines() {
+        if in_list {
+            if let Some(c) = top.captures(line) {
+                tree.push(Entry {
+                    id: c[1].to_owned(),
+                    version: c[2].to_owned(),
+                    children: Vec::new(),
+                });
+                continue;
+            }
+            if let Some(c) = nested.captures(line)
+                && let Some(parent) = tree.last_mut()
+            {
+                parent.children.push(c[1].to_owned());
+                continue;
+            }
+            in_list = false;
+        }
+        if is_mod_list_title(line.trim()) {
+            in_list = true;
+            tree.clear();
+        }
+    }
+    let game = running_game(text);
+    let parent_of = |id: &str| -> Option<usize> {
+        tree.iter()
+            .position(|e| e.id == id)
+            .or_else(|| tree.iter().position(|e| e.children.iter().any(|n| n == id)))
+    };
+    let mut offenders: Vec<(String, String)> = Vec::new();
+    for id in &named {
+        let (top_id, version) = parent_of(id).map_or_else(
+            || (id.clone(), String::new()),
+            |i| (tree[i].id.clone(), tree[i].version.clone()),
+        );
+        if !offenders.iter().any(|(t, _)| *t == top_id) {
+            offenders.push((top_id, version));
+        }
+    }
+    if offenders.is_empty() {
+        return None;
+    }
+    let shown = |id: &str, version: &str| {
+        let name = mod_display_name(text, id);
+        let version = version.split('+').next().unwrap_or("");
+        if version.is_empty() {
+            name
+        } else {
+            format!("{name} {version}")
+        }
+    };
+    let mut mismatched: Vec<(String, String)> = Vec::new(); // (shown, built for)
+    let mut unknown: Vec<String> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    for (id, version) in &offenders {
+        ids.push(id.clone());
+        match game
+            .as_deref()
+            .and_then(|g| other_game_version_in_suffix(version, g))
+        {
+            Some(built_for) => mismatched.push((shown(id, version), built_for)),
+            None => unknown.push(shown(id, version)),
+        }
+    }
+    // Other top-level mods built for another Minecraft version fail the same way next.
+    if let Some(game) = game.as_deref() {
+        for e in &tree {
+            if offenders.iter().any(|(id, _)| *id == e.id)
+                || e.id == "minecraft"
+                || !e.version.contains('+')
+            {
+                continue;
+            }
+            if let Some(built_for) = other_game_version_in_suffix(&e.version, game) {
+                ids.push(e.id.clone());
+                mismatched.push((shown(&e.id, &e.version), built_for));
+            }
+        }
+    }
+    let join = |names: &[String]| match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} and {b}"),
+        [init @ .., last] => format!("{}, and {last}", init.join(", ")),
+    };
+    let game_text = game.clone().unwrap_or_else(|| "this game".to_owned());
+    let title = if mismatched.is_empty() {
+        format!(
+            "{} ships code for another Minecraft version",
+            join(&unknown)
+        )
+    } else {
+        let mut built: Vec<&str> = mismatched.iter().map(|(_, v)| v.as_str()).collect();
+        built.dedup();
+        let names: Vec<String> = mismatched.iter().map(|(n, _)| n.clone()).collect();
+        let verb = if names.len() == 1 { "is" } else { "are" };
+        if built.len() == 1 {
+            format!(
+                "{} {verb} built for {}, not {game_text}",
+                join(&names),
+                built[0]
+            )
+        } else {
+            let each: Vec<String> = mismatched
+                .iter()
+                .map(|(n, v)| format!("{n} (for {v})"))
+                .collect();
+            format!(
+                "{} {verb} built for another Minecraft version than {game_text}",
+                join(&each)
+            )
+        }
+    };
+    let plural = ids.len() > 1;
+    let detail = if mismatched.is_empty() {
+        let what = if unknown.len() == 1 { "It" } else { "They" };
+        format!(
+            "{} contains code for another Minecraft version's mappings (its class tweaker or access widener file is for the {} namespace, but the game uses {}), and the game can't load it. {what} must be updated to a {game_text} version, or removed. Use the instance's Mods page, Look for updates.",
+            join(&unknown),
+            &namespace.captures(text)?[1],
+            &namespace.captures(text)?[2]
+        )
+    } else {
+        let mut detail = format!(
+            "{title}. Get the {game_text} version{} (the instance's Mods page, Look for updates), or remove {}.",
+            if plural { "s" } else { "" },
+            if plural { "them" } else { "it" }
+        );
+        if !unknown.is_empty() {
+            detail.push_str(&format!(
+                " {} also ships code for another Minecraft version's mappings.",
+                join(&unknown)
+            ));
+        }
+        detail
+    };
+    let mut names = ids;
+    names.dedup();
+    Some((
+        Diagnosis::new(title, detail, names),
+        head_of(evidence.as_str(), 2048).to_owned(),
+    ))
 }
 
 fn broken_mod(c: &regex::Captures, text: &str) -> Diagnosis {
@@ -3671,6 +3872,10 @@ fn diagnose_rules(
         ));
     }
 
+    if let Some(namespace) = class_tweaker_namespace(text) {
+        return Some(namespace);
+    }
+
     if let Some(wrong_game) = fabric_wrong_game(text) {
         return Some(wrong_game);
     }
@@ -5834,6 +6039,14 @@ impl Report {
                 } else {
                     quilt_load_error(&diagnosis_text).map_or(title, |(d, _)| d.title)
                 }
+            } else {
+                title
+            };
+        // Crash #1243: a startup failure with no crash report ends as only an exit code.
+        let title =
+            if title.is_empty() || title == "unknown" || title.starts_with("Game exited with code")
+            {
+                class_tweaker_namespace(&diagnosis_text).map_or(title, |(d, _)| d.title)
             } else {
                 title
             };
@@ -12560,6 +12773,82 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         // A build for this very game is not blamed on its version.
         let same = log.replace("1.12.3+mc26.3", "1.11.4+mc26.1.2");
         assert_eq!(diagnose(&same).unwrap().title, "iris failed to load");
+    }
+
+    const CLASS_TWEAKER_LOG: &str = "[10:00:00] [main/INFO] (FabricLoader) Loading Minecraft 26.1 with Fabric Loader 0.18.1
+[10:00:00] [main/INFO] (FabricLoader) Loading 5 mods:
+\t- arctic 0.7.11
+\t- fabric-api 0.145.0+26.1
+\t- iris 1.10.7+mc1.21.11
+\t- minecraft 26.1
+\t- sodium 0.8.6+mc1.21.11
+\t   \\-- fabric-lifecycle-events-v1 2.6.15
+\t   +-- fabric-rendering-fluids-v1 3.1.0
+[10:00:02] [main/ERROR] (FabricLoader) Uncaught exception in thread \"main\"
+java.lang.RuntimeException: Failed to read classTweaker file from mod fabric-lifecycle-events-v1
+\tat net.fabricmc.loader.impl.FabricLoaderImpl.setup(FabricLoaderImpl.java:200)
+Caused by: net.fabricmc.loader.impl.lib.classtweaker.api.ClassTweakerFormatException: line 1: Namespace (intermediary) does not match current runtime namespace (official)
+";
+
+    /// Crash #1243: Sodium and Iris for 1.21.11 in a 26.1 instance; the class tweaker belongs to a
+    /// module nested in Sodium.
+    #[test]
+    fn a_class_tweaker_namespace_mismatch_names_the_top_level_mods() {
+        let d = diagnose(CLASS_TWEAKER_LOG).unwrap();
+        assert_eq!(
+            d.title,
+            "Sodium 0.8.6 and Iris 1.10.7 are built for 1.21.11, not 26.1"
+        );
+        assert!(d.detail.contains("Get the 26.1 versions"), "{}", d.detail);
+        assert_eq!(d.mods, vec!["sodium".to_owned(), "iris".to_owned()]);
+        assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
+        // The failure was the only output of the run: the report title is not an exit code.
+        let log = format!("{CLASS_TWEAKER_LOG}Game exited with code 1");
+        let report = Report::build("26.1", "fabric", "unknown", &[&log], &[], None, None);
+        assert!(
+            report.title.contains("built for 1.21.11, not 26.1"),
+            "{}",
+            report.title
+        );
+        // A mod that is its own top-level entry maps to itself.
+        let top =
+            CLASS_TWEAKER_LOG.replace("from mod fabric-lifecycle-events-v1", "from mod sodium");
+        assert!(
+            diagnose(&top)
+                .unwrap()
+                .title
+                .starts_with("Sodium 0.8.6 and Iris")
+        );
+        // The reverse direction reads the same.
+        let reverse = CLASS_TWEAKER_LOG.replace(
+            "Namespace (intermediary) does not match current runtime namespace (official)",
+            "Namespace (official) does not match current runtime namespace (intermediary)",
+        );
+        assert!(
+            diagnose(&reverse)
+                .unwrap()
+                .title
+                .contains("built for 1.21.11")
+        );
+    }
+
+    #[test]
+    fn a_class_tweaker_namespace_mismatch_without_a_minecraft_suffix_names_the_mod() {
+        let log = CLASS_TWEAKER_LOG
+            .replace("sodium 0.8.6+mc1.21.11", "sodium 0.8.6")
+            .replace("iris 1.10.7+mc1.21.11", "iris 1.10.7+build.4");
+        let d = diagnose(&log).unwrap();
+        assert_eq!(
+            d.title,
+            "Sodium 0.8.6 ships code for another Minecraft version"
+        );
+        assert!(
+            d.detail.contains("update") || d.detail.contains("updated"),
+            "{}",
+            d.detail
+        );
+        assert!(!d.detail.contains("Iris"), "{}", d.detail);
+        assert!(!d.title.contains('\u{2014}') && !d.detail.contains('\u{2014}'));
     }
 
     #[test]
