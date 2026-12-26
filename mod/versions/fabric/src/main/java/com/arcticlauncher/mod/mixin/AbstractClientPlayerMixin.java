@@ -21,6 +21,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /** Shows the player's Arctic look: skin (with arm model) and cape/elytra. */
 @Mixin(AbstractClientPlayer.class)
 abstract class AbstractClientPlayerMixin {
+	@org.spongepowered.asm.mixin.Unique
+	private Object arctic$lastSkinTex;
 	/** Which default skin streamer mode shows (always the same one). */
 	private static final java.util.UUID STREAMER_SKIN = new java.util.UUID(0L, 0L);
 
@@ -40,7 +42,15 @@ abstract class AbstractClientPlayerMixin {
 		}
 		Look look = look();
 		if (look != null) {
+			Identifier skinTex = ready(look.skin);
+			if (skinTex != arctic$lastSkinTex) {
+				arctic$lastSkinTex = skinTex;
+				com.arcticlauncher.mod.SkinLayersCompat.invalidate(this);
+			}
 			cir.setReturnValue(withLook(cir.getReturnValue(), look, PlayerWings.hasElytra((AbstractClientPlayer) (Object) this)));
+		} else if (arctic$lastSkinTex != null) {
+			arctic$lastSkinTex = null;
+			com.arcticlauncher.mod.SkinLayersCompat.invalidate(this);
 		}
 	}
 
