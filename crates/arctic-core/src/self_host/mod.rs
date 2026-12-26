@@ -76,7 +76,7 @@ pub struct Host(Arc<Inner>);
 
 impl Host {
     pub fn new(dirs: DataDirs) -> Self {
-        Self::with_tunnel(dirs, Arc::new(tunnel::LocalOnly))
+        Self::with_tunnel(dirs, Arc::new(tunnel::RelayClient::default()))
     }
 
     pub fn with_tunnel(dirs: DataDirs, tunnel: Arc<dyn TunnelClient>) -> Self {
