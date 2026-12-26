@@ -28,8 +28,10 @@ public final class Preloader {
 		} catch (java.io.IOException | RuntimeException e) {
 			return;
 		}
-		final List<String> wanted = onlyCached(names);
-		int threads = Integer.getInteger("arctic.preload.threads", 2);
+		final List<String> wanted = onlyCached(withoutMixinPackages(names));
+		final java.util.Set<String> illegal = java.util.concurrent.ConcurrentHashMap.newKeySet();
+		final AtomicInteger running = new AtomicInteger(Math.max(threads0(), 0));
+		int threads = threads0();
 		if (threads > 0 && !wanted.isEmpty()) System.setProperty("arctic.diagnostics.preloader.started", "true");
 		AtomicInteger next = new AtomicInteger();
 		for (int i = 0; i < threads; i++) {
@@ -37,11 +39,13 @@ public final class Preloader {
 				for (;;) {
 					int at = next.getAndIncrement();
 					if (at >= wanted.size()) {
+						if (running.decrementAndGet() == 0 && !illegal.isEmpty()) dropFromList(Path.of(file), illegal);
 						return;
 					}
 					try {
 						Class.forName(wanted.get(at), false, loader);
-					} catch (Throwable ignored) {
+					} catch (Throwable error) {
+						if (isIllegalClassLoad(error)) illegal.add(wanted.get(at));
 						// A class that isn't there (a list from other mods) or can't load yet: the game finds out itself.
 					}
 				}
@@ -50,6 +54,42 @@ public final class Preloader {
 			thread.start();
 		}
 		Timeline.mark("preload x" + threads);
+	}
+
+	private static int threads0() {
+		return Integer.getInteger("arctic.preload.threads", 2);
+	}
+
+	/** Mixin's refusal to load a mixin class directly: expected for a list that names one, not a failure. */
+	static boolean isIllegalClassLoad(Throwable error) {
+		for (int depth = 0; error != null && depth < 8; depth++, error = error.getCause()) {
+			if ("IllegalClassLoadError".equals(error.getClass().getSimpleName())) return true; // i18n-ignore: class name
+		}
+		return false;
+	}
+
+	/** Names in a mod's mixin package can never be preloaded; leave them out. */
+	private static List<String> withoutMixinPackages(List<String> names) {
+		try {
+			return MixinPackages.without(names, MixinPackages.read(MixinPackages.modsDir()));
+		} catch (RuntimeException | LinkageError e) {
+			return names;
+		}
+	}
+
+	/** Rewrite the class list without {@code drop}, so the next start does not retry them. */
+	static void dropFromList(Path list, java.util.Set<String> drop) {
+		try {
+			List<String> kept = new java.util.ArrayList<>();
+			for (String name : Files.readAllLines(list)) {
+				if (!drop.contains(name)) kept.add(name);
+			}
+			Path temp = list.resolveSibling(list.getFileName() + ".tmp");
+			Files.write(temp, kept);
+			Files.move(temp, list, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+		} catch (java.io.IOException | RuntimeException ignored) {
+			// The list stays as it was; the next start skips them again.
+		}
 	}
 
 	/**
@@ -108,9 +148,15 @@ public final class Preloader {
 						names.add(name);
 					}
 				}
+				java.util.List<String> kept;
+				try {
+					kept = MixinPackages.without(new java.util.ArrayList<>(names), MixinPackages.read(MixinPackages.modsDir()));
+				} catch (RuntimeException | LinkageError e) {
+					kept = new java.util.ArrayList<>(names);
+				}
 				Path out = Path.of(list);
 				Path temp = out.resolveSibling(out.getFileName() + ".tmp");
-				Files.write(temp, names);
+				Files.write(temp, kept);
 				Files.move(temp, out, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
 				Files.writeString(out.resolveSibling("classes.key"), key);
 			} catch (java.io.IOException | RuntimeException | InterruptedException ignored) {

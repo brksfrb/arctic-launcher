@@ -1851,6 +1851,15 @@ pub(crate) fn diagnose_with_java(
 const VANILLA_CRASH: &str = "[Arctic diagnostics] vanilla crash";
 const VANILLA_CRASH_TRACE: &str = "[Arctic diagnostics] vanilla crash trace ";
 const DISK_FULL_TITLE: &str = "Your disk is full";
+const DH_VULKAN_TITLE: &str = "Distant Horizons doesn't support the Vulkan renderer: switch Minecraft's graphics API to OpenGL or remove Distant Horizons";
+
+/// Distant Horizons' fatal line when Minecraft renders with Vulkan but Distant Horizons is set to OpenGL.
+fn distant_horizons_vulkan_conflict(text: &str) -> bool {
+    text.lines().any(|line| {
+        line.contains("The rendering definition [OpenGL]-[OPEN_GL] cannot be used")
+            && line.contains("API doesn't match what Minecraft is currently set to use: [VULKAN]")
+    })
+}
 pub(crate) const SAVE_FAILED_TITLE: &str =
     "Minecraft crashed while starting and couldn't save its crash report";
 
@@ -5744,6 +5753,12 @@ impl Report {
         } else {
             title
         };
+        // Only a generic headline gives way: a specific diagnosis or crash report keeps its own.
+        let dh_vulkan = distant_horizons_vulkan_conflict(&diagnosis_text)
+            && (title.is_empty()
+                || title == "unknown"
+                || title.starts_with("Game exited with code")
+                || title == "The game froze and was closed");
         Self {
             launcher: crate::APP_VERSION.to_owned(),
             game: game.to_owned(),
@@ -5755,6 +5770,8 @@ impl Report {
                     .is_some_and(|(d, _)| d.title == DISK_FULL_TITLE)
                 {
                     DISK_FULL_TITLE
+                } else if dh_vulkan {
+                    DH_VULKAN_TITLE
                 } else if let Some(unclear) = unclear_exit.as_ref().filter(|_| {
                     crash_report.is_none()
                         && !failed_save
@@ -6001,6 +6018,14 @@ fn inventory_section(name: &str, what: &str, mods: &str, readable: usize) -> Str
     format!("---- {name} ({what}) ----\n{mods}")
 }
 
+/// The agent's preloader asking Mixin for one of its own mixin classes is refused by design.
+fn is_expected_preloader_skip(block: &str) -> bool {
+    block.contains("role=preloader")
+        && block
+            .lines()
+            .any(|l| l.starts_with("error=") && l.contains("IllegalClassLoadError"))
+}
+
 /// Deduplicate stderr/log/sidecar copies, preserving input method signatures and all target mixins.
 fn mixin_failure_evidence(output: &str) -> String {
     let mut blocks = Vec::new();
@@ -6028,6 +6053,7 @@ fn mixin_failure_evidence(output: &str) -> String {
     let mut seen = std::collections::HashSet::new();
     blocks
         .into_iter()
+        .filter(|block| !is_expected_preloader_skip(block))
         .filter(|block| seen.insert(block.clone()))
         .collect()
 }
@@ -13093,6 +13119,92 @@ Caused by: org.spongepowered.asm.mixin.injection.throwables.InjectionError: Crit
         assert!(report.log.contains("class=example.Item; role=main"));
         assert!(report.log.contains("tick()V"));
         assert!(!report.log.contains("user@example.com"));
+    }
+
+    fn illegal_preloader_block(class: &str) -> String {
+        format!(
+            "[Arctic mixin] failure begin\n[Arctic mixin] class={class}; thread=arctic-preload-1; role=preloader\n\
+             [Arctic mixin] error=org.spongepowered.asm.mixin.transformer.throwables.IllegalClassLoadError: Illegal classload request for {class}. Mixin is defined in mixins.iris.json and cannot be referenced directly\n\
+             [Arctic mixin] failure end"
+        )
+    }
+
+    #[test]
+    fn preloader_illegal_class_load_is_not_mixin_failure_evidence() {
+        let skip = illegal_preloader_block("net.irisshaders.iris.mixin.DimensionTypeAccessor");
+        let real = "[Arctic mixin] failure begin\n[Arctic mixin] class=example.Item; thread=arctic-preload-0; role=preloader\n\
+             [Arctic mixin] error=java.lang.Error: Critical injection failure\n[Arctic mixin] failure end";
+        let main_illegal =
+            illegal_preloader_block("example.Other").replace("role=preloader", "role=main");
+        let evidence = mixin_failure_evidence(&format!("{skip}\n{real}\n{main_illegal}"));
+        assert!(!evidence.contains("DimensionTypeAccessor"));
+        assert!(evidence.contains("Critical injection failure"));
+        // Only the preloader's expected refusal is dropped; the same error on the main thread stays.
+        assert!(evidence.contains("class=example.Other; thread=arctic-preload-1; role=main"));
+    }
+
+    const DH_VULKAN_LINE: &str = "[16:57:25] [DH-PostClientInit Thread/FATAL]: The rendering definition [OpenGL]-[OPEN_GL] cannot be used since it's API doesn't match what Minecraft is currently set to use: [VULKAN]. Please either change Minecraft's rendering API or Distant Horizons'.";
+
+    #[test]
+    fn distant_horizons_on_vulkan_gets_its_own_headline() {
+        let lines = [
+            "[16:57:25] [Render thread/INFO]: Running Delayed setup...",
+            "[16:57:25] [DH-PostClientInit Thread/INFO]: Setting DH Rendering Engine to: [OPEN_GL]...",
+            DH_VULKAN_LINE,
+        ];
+        let expected = "Distant Horizons doesn't support the Vulkan renderer: switch Minecraft's graphics API to OpenGL or remove Distant Horizons";
+        let report = Report::build(
+            "26.2",
+            "fabric",
+            "unknown",
+            &lines,
+            &[],
+            None,
+            Some("exit code -805306369 (0xCFFFFFFF)"),
+        );
+        assert_eq!(report.title, expected);
+        assert!(!report.title.contains('\u{2014}'));
+        // Not overridden by the generic freeze headline.
+        let frozen = [
+            "[Arctic diagnostics] hang begin",
+            "Render thread sleeping",
+            "[Arctic diagnostics] hang end",
+            DH_VULKAN_LINE,
+        ];
+        let report = Report::build(
+            "26.2",
+            "fabric",
+            "unknown",
+            &frozen,
+            &[],
+            None,
+            Some("java summary"),
+        );
+        assert_eq!(report.title, expected);
+    }
+
+    #[test]
+    fn distant_horizons_headline_needs_the_vulkan_line() {
+        let opengl = DH_VULKAN_LINE.replace("[VULKAN]", "[OPEN_GL]");
+        let frozen = [
+            "[Arctic diagnostics] hang begin",
+            "Render thread sleeping",
+            "[Arctic diagnostics] hang end",
+            opengl.as_str(),
+        ];
+        let report = Report::build(
+            "26.2",
+            "fabric",
+            "unknown",
+            &frozen,
+            &[],
+            None,
+            Some("java summary"),
+        );
+        assert_eq!(report.title, "The game froze and was closed");
+        assert!(!distant_horizons_vulkan_conflict(
+            "Using Vulkan with Sodium"
+        ));
     }
 
     #[test]
