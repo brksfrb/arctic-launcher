@@ -1,10 +1,12 @@
 {
   "core.Backing up the world": "Bina-back up ang mundo",
+  "core.Checking Java runtime": "Sinusuri ang Java",
   "core.Downloading plugins": "Dina-download ang mga plugin",
-  "core.Downloading the server": "Dina-download ang server",
+  "core.Downloading server jar": "Dina-download ang server jar",
   "core.Installing from Modrinth": "Nag-i-install mula sa Modrinth",
   "core.Java runtime": "Ini-install ang Java",
   "core.Looking up the server version": "Hinahanap ang bersyon ng server",
-  "core.Preparing the server": "Inihahanda ang server",
-  "core.Restoring the backup": "Nire-restore ang backup"
+  "core.Preparing files": "Inihahanda ang mga file",
+  "core.Restoring the backup": "Nire-restore ang backup",
+  "core.Starting server": "Sinisimulan ang server"
 }

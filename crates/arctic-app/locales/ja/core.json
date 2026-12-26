@@ -1,10 +1,12 @@
 {
   "core.Backing up the world": "ワールドをバックアップしています",
+  "core.Checking Java runtime": "Javaを確認しています",
   "core.Downloading plugins": "プラグインをダウンロードしています",
-  "core.Downloading the server": "サーバーをダウンロードしています",
+  "core.Downloading server jar": "サーバーのjarをダウンロードしています",
   "core.Installing from Modrinth": "Modrinthからインストールしています",
   "core.Java runtime": "Javaをインストールしています",
   "core.Looking up the server version": "サーバーのバージョンを確認しています",
-  "core.Preparing the server": "サーバーを準備しています",
-  "core.Restoring the backup": "バックアップを復元しています"
+  "core.Preparing files": "ファイルを準備しています",
+  "core.Restoring the backup": "バックアップを復元しています",
+  "core.Starting server": "サーバーを起動しています"
 }

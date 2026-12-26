@@ -1,10 +1,12 @@
 {
   "core.Backing up the world": "Dünya yedekleniyor",
+  "core.Checking Java runtime": "Java kontrol ediliyor",
   "core.Downloading plugins": "Eklentiler indiriliyor",
-  "core.Downloading the server": "Sunucu indiriliyor",
+  "core.Downloading server jar": "Sunucu jar dosyası indiriliyor",
   "core.Installing from Modrinth": "Modrinth'ten yükleniyor",
   "core.Java runtime": "Java yükleniyor",
   "core.Looking up the server version": "Sunucu sürümü aranıyor",
-  "core.Preparing the server": "Sunucu hazırlanıyor",
-  "core.Restoring the backup": "Yedek geri yükleniyor"
+  "core.Preparing files": "Dosyalar hazırlanıyor",
+  "core.Restoring the backup": "Yedek geri yükleniyor",
+  "core.Starting server": "Sunucu başlatılıyor"
 }

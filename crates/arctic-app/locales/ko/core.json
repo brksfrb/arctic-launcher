@@ -1,10 +1,12 @@
 {
   "core.Backing up the world": "월드 백업 중",
+  "core.Checking Java runtime": "Java 확인 중",
   "core.Downloading plugins": "플러그인 다운로드 중",
-  "core.Downloading the server": "서버 다운로드 중",
+  "core.Downloading server jar": "서버 jar 다운로드 중",
   "core.Installing from Modrinth": "Modrinth에서 설치 중",
   "core.Java runtime": "Java 설치 중",
   "core.Looking up the server version": "서버 버전 확인 중",
-  "core.Preparing the server": "서버 준비 중",
-  "core.Restoring the backup": "백업 복원 중"
+  "core.Preparing files": "파일 준비 중",
+  "core.Restoring the backup": "백업 복원 중",
+  "core.Starting server": "서버 시작 중"
 }

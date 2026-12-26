@@ -10,7 +10,7 @@ use arctic_core::mods::ProjectHit;
 use arctic_core::self_host::panel::Panel;
 use arctic_core::self_host::tunnel::TunnelState;
 use arctic_core::self_host::{
-    Addon, Backup, Fields, Host, ServerView, Software, State, any_active,
+    Activity, Addon, Backup, Fields, Host, ServerView, Software, State, any_active,
 };
 use arctic_core::versions::VersionManifest;
 use eframe::egui::{self, CursorIcon, RichText, Sense, vec2};
@@ -40,7 +40,7 @@ enum Page {
 /// What a background job came back with. A server's id tells late answers for another one apart.
 enum Done {
     Versions(Software, Outcome<Vec<String>>),
-    Created(Outcome<ServerView>),
+    Created(Outcome<Box<ServerView>>),
     /// Something was changed: a message (empty: none) or a problem; lists are read again.
     Changed(Outcome<String>),
     Addons(String, Outcome<Vec<Addon>>),
@@ -148,6 +148,25 @@ fn state_color(p: &Palette, state: State) -> egui::Color32 {
 fn clock(seconds: u64) -> String {
     let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     format!("{h:02}:{m:02}:{s:02}")
+}
+
+/// What is going on, e.g. `Downloading server jar (12.3 / 45.0 MB, 8.1 MB/s)`.
+fn activity_text(activity: &Activity) -> String {
+    let stage = crate::i18n::core_text(&activity.stage);
+    let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
+    if activity.bytes_total > 0 {
+        let speed = match activity.bytes_per_second {
+            0 => String::new(),
+            n => format!(", {:.1} MB/s", mb(n)),
+        };
+        let (done, total) = (mb(activity.bytes_done), mb(activity.bytes_total));
+        format!("{stage} ({done:.1} / {total:.1} MB{speed})")
+    } else {
+        match activity.percent {
+            Some(n) => format!("{stage} · {n}%"),
+            None => format!("{stage}…"),
+        }
+    }
 }
 
 impl ArcticApp {
@@ -374,15 +393,15 @@ impl ArcticApp {
                 ui.add_space(4.0);
                 widgets::row(ui, |ui| {
                     ui.spinner();
-                    let stage = crate::i18n::core_text(&activity.stage);
-                    ui.label(
-                        RichText::new(match activity.percent {
-                            Some(n) => format!("{stage} · {n}%"),
-                            None => stage,
-                        })
-                        .color(p.accent),
-                    );
+                    ui.label(RichText::new(activity_text(activity)).color(p.accent));
                 });
+                if let Some(percent) = activity.percent {
+                    ui.add(
+                        egui::ProgressBar::new(f32::from(percent) / 100.0)
+                            .desired_height(5.0)
+                            .fill(p.accent),
+                    );
+                }
             }
             if let Some(error) = &server.error {
                 ui.add_space(4.0);
@@ -511,35 +530,58 @@ impl ArcticApp {
                     format!("{} {}", t!("hosting.uptime"), clock(stats.uptime_seconds)),
                 );
             }
-            let copy = ui
-                .add(
-                    egui::Label::new(RichText::new(&server.join_address).small().color(p.accent))
-                        .selectable(false)
-                        .sense(Sense::click()),
-                )
-                .on_hover_text(t!("hosting.copy_address"))
-                .on_hover_cursor(CursorIcon::PointingHand);
-            if copy.clicked() {
-                ui.ctx().copy_text(server.join_address.clone());
-                self.toasts.push(
-                    Kind::Success,
-                    t!("hosting.address_copied"),
-                    server.join_address.clone(),
-                );
-            }
-            let name = &server.config.subdomain;
-            match &server.tunnel {
-                TunnelState::Connected => {
-                    small(ui, tf!("hosting.public_ready", address = name));
+        });
+        self.server_addresses(ui, server);
+    }
+
+    /// Where to join: this PC, the same network, and the public name once its relay works.
+    fn server_addresses(&mut self, ui: &mut egui::Ui, server: &ServerView) {
+        let p = self.palette();
+        let small = |ui: &mut egui::Ui, text: &str| {
+            ui.label(RichText::new(text).small().color(p.muted));
+        };
+        let public = server.tunnel == TunnelState::Connected;
+        let addresses = [
+            (
+                t!("hosting.address_local"),
+                Some(server.local_address.as_str()),
+            ),
+            (t!("hosting.address_lan"), server.lan_address.as_deref()),
+            (
+                t!("hosting.public_address"),
+                public.then_some(server.config.subdomain.as_str()),
+            ),
+        ];
+        ui.horizontal_wrapped(|ui| {
+            for (label, address) in addresses {
+                let Some(address) = address else { continue };
+                small(ui, label);
+                let copy = ui
+                    .add(
+                        egui::Label::new(RichText::new(address).small().color(p.accent))
+                            .selectable(false)
+                            .sense(Sense::click()),
+                    )
+                    .on_hover_text(t!("hosting.copy_address"))
+                    .on_hover_cursor(CursorIcon::PointingHand);
+                if copy.clicked() {
+                    ui.ctx().copy_text(address.to_owned());
+                    self.toasts
+                        .push(Kind::Success, t!("hosting.address_copied"), address);
                 }
-                TunnelState::Error(e) => {
-                    ui.label(RichText::new(e).small().color(p.warn));
-                }
-                TunnelState::LocalOnly | TunnelState::Connecting => {
-                    small(ui, tf!("hosting.public_soon", address = name));
-                }
+                ui.add_space(8.0);
             }
         });
+        if !public {
+            // Shown so it is known, but not offered for copying: it leads nowhere yet.
+            ui.horizontal_wrapped(|ui| {
+                small(ui, t!("hosting.public_address_soon"));
+                small(ui, &server.config.subdomain);
+                if let TunnelState::Error(e) = &server.tunnel {
+                    ui.label(RichText::new(e).small().color(p.warn));
+                }
+            });
+        }
     }
 
     /// The panel's server starts the first time it is wanted.
@@ -560,7 +602,7 @@ impl ArcticApp {
     /// which plays any version. Without one the address is copied.
     fn join_local(&mut self, ctx: &egui::Context, server: &ServerView) {
         let version = &server.config.mc_version;
-        let address = format!("127.0.0.1:{}", server.config.port);
+        let address = format!("127.0.0.1:{}", server.active_port);
         if self.runs.any_active() {
             self.join_server(&address);
             return;
@@ -715,6 +757,22 @@ mod tests {
         assert_eq!(clock(90_000), "25:00:00");
     }
 
+    #[test]
+    fn a_download_shows_how_far_and_how_fast_it_is() {
+        let mut activity = Activity {
+            stage: "Downloading server jar".into(),
+            percent: Some(50),
+            bytes_done: 10 << 20,
+            bytes_total: 20 << 20,
+            bytes_per_second: 0,
+        };
+        assert!(activity_text(&activity).ends_with(" (10.0 / 20.0 MB)"));
+        activity.bytes_per_second = 5 << 19;
+        assert!(activity_text(&activity).ends_with(" (10.0 / 20.0 MB, 2.5 MB/s)"));
+        activity.bytes_total = 0;
+        assert!(activity_text(&activity).ends_with(" · 50%"));
+    }
+
     /// Every text the web panel asks for by a fixed key is there (it shows the key otherwise).
     #[test]
     fn the_panel_has_all_its_texts() {
@@ -736,6 +794,16 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 50, "{seen}");
+        // Picked at run time.
+        for key in [
+            "address_local",
+            "address_lan",
+            "public_address",
+            "public_address_soon",
+        ] {
+            assert!(page.contains(&format!("\"{key}\"")), "{key}");
+            assert!(strings.get(format!("hosting.{key}")).is_some(), "{key}");
+        }
         for software in Software::ALL {
             let key = format!("hosting.software_{}", software.id());
             assert!(strings.get(key).is_some());

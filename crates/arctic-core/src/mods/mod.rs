@@ -78,6 +78,8 @@ pub enum ProjectType {
     ResourcePack,
     Shader,
     DataPack,
+    /// What Paper, Spigot and other servers load.
+    Plugin,
 }
 
 impl ProjectType {
@@ -87,7 +89,7 @@ impl ProjectType {
             ProjectType::Mod => Some("mods"),
             ProjectType::ResourcePack => Some("resourcepacks"),
             ProjectType::Shader => Some("shaderpacks"),
-            ProjectType::Modpack | ProjectType::DataPack => None,
+            ProjectType::Modpack | ProjectType::DataPack | ProjectType::Plugin => None,
         }
     }
 
@@ -98,6 +100,7 @@ impl ProjectType {
             ProjectType::ResourcePack => "resourcepack",
             ProjectType::Shader => "shader",
             ProjectType::DataPack => "datapack",
+            ProjectType::Plugin => "plugin",
         }
     }
 }

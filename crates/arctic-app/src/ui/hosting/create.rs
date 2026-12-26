@@ -231,7 +231,9 @@ impl ArcticApp {
                 port: None,
             };
             self.host_job(ctx, move |host| {
-                Some(Done::Created(host.create(&new).map_err(|e| e.to_string())))
+                Some(Done::Created(
+                    host.create(&new).map(Box::new).map_err(|e| e.to_string()),
+                ))
             });
         }
         self.hosting.create = Some(form);

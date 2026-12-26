@@ -114,6 +114,20 @@ fn modpack_search_still_requires_the_game_version() {
     assert!(url.contains(&encode(r#"[["project_type:modpack"],["versions:26.3"]]"#)));
 }
 
+/// Most plugins are no mods to Modrinth: LuckPerms and Chunky for Paper are only found as plugins.
+#[test]
+fn plugin_search_asks_for_plugins_of_the_game_version() {
+    let url = modrinth::search_url(&SearchQuery {
+        game_version: "1.21.8".into(),
+        project_type: ProjectType::Plugin,
+        loaders: vec!["paper".into(), "spigot".into()],
+        ..SearchQuery::default()
+    });
+    assert!(url.contains(&encode(
+        r#"[["project_type:plugin"],["versions:1.21.8"],["categories:paper","categories:spigot"]]"#
+    )));
+}
+
 #[test]
 fn search_url_encodes_query_facets_and_clamps_limit() {
     let q = SearchQuery {

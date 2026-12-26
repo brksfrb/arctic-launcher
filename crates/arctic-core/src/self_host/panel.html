@@ -34,6 +34,7 @@ nav{background:var(--nav);border-right:1px solid var(--line);padding:18px 12px;d
 .flash{color:var(--muted);font-size:12px;text-decoration:none;padding:10px 8px 0}
 .flash:hover{color:var(--accent)}
 main{overflow:auto;padding:26px 30px;display:flex;flex-direction:column;gap:16px;min-width:0}
+main>*{flex:none}
 .top{display:flex;flex-wrap:wrap;gap:12px 16px;align-items:center;justify-content:space-between}
 .title{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .title h1{font-size:25px;overflow-wrap:anywhere}
@@ -47,19 +48,41 @@ main{overflow:auto;padding:26px 30px;display:flex;flex-direction:column;gap:16px
 .danger:not(:disabled){color:var(--bad)}
 .danger:hover:not(:disabled){border-color:var(--bad)}
 .card{background:#121e31e6;border:1px solid var(--line);border-radius:13px;padding:16px}
-.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(0,.62fr) minmax(0,1.25fr);gap:12px}
+.stat{display:flex;flex-direction:column;min-width:0}
 .stat small,.label{color:var(--muted);font-size:12px}
-.stat div{font-size:21px;font-weight:620;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.stat .copy{font-size:15px;background:none;border:0;padding:4px 0;cursor:pointer;color:var(--accent);font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;display:block}
-.meter{height:4px;border-radius:9px;background:var(--line);margin-top:8px;overflow:hidden}
-.meter i{display:block;height:100%;width:0;background:var(--deep);transition:width .4s}
+.stat .value{font-size:21px;font-weight:620;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stat .value+small{margin-top:8px}
+.chart{position:relative;height:52px;margin-top:auto;border-bottom:1px solid var(--line);outline-offset:4px}
+.chart svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.chart path{fill:none;stroke:var(--deep);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.chart path.fill{fill:#38bdf824;stroke:none}
+.chart i{position:absolute;top:0;bottom:0;width:1px;background:var(--muted);pointer-events:none}
+.chart b{position:absolute;bottom:calc(100% + 4px);transform:translateX(-50%);background:var(--raised);border:1px solid var(--line);border-radius:7px;padding:2px 8px;font-size:12px;font-weight:550;white-space:nowrap;pointer-events:none;z-index:2}
+.scale{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;padding-top:4px}
+.addr{display:flex;flex-direction:column;gap:7px;margin-top:3px}
+.addr>div{min-width:0}
+.addr small{display:block;line-height:1.3}
+.copy{font-size:15px;background:none;border:0;padding:0;cursor:pointer;color:var(--accent);font-weight:600;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.copy:hover{text-decoration:underline}
+.meter{height:4px;border-radius:9px;background:#0b1320;margin-top:8px;overflow:hidden}
+.meter i{display:block;height:100%;width:0;background:var(--deep);transition:width .3s}
 .note{border-radius:10px;padding:9px 13px;background:#2b2440;border:1px solid #5b3a52;color:#ffc2cc;overflow-wrap:anywhere}
 .work{background:#13294a;border-color:#24507f;color:#bfe4ff}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
 .tabs button{border:0;background:none;padding:9px 13px;cursor:pointer;color:var(--muted);border-bottom:2px solid transparent;white-space:nowrap}
 .tabs button:hover{color:var(--text)}
 .tabs button[aria-selected=true]{color:var(--accent);border-color:var(--accent)}
-.console{display:flex;flex-direction:column;padding:0;overflow:hidden;height:max(340px,calc(100vh - 312px))}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px;align-items:start}
+.console{display:flex;flex-direction:column;padding:0;overflow:hidden;height:max(380px,calc(100vh - 372px))}
+.bar{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--line)}
+.bar input[type=search]{flex:1;min-width:130px;width:auto;padding:5px 10px}
+.bar .btn,.item .btn,.files .btn{padding:4px 10px;font-size:13px}
+.chips{display:flex;gap:6px;padding:8px 12px;border-top:1px solid var(--line);flex-wrap:wrap}
+.chip{border:1px solid var(--line);background:#0c1626;border-radius:99px;padding:2px 11px;font:12px/1.6 var(--mono);cursor:pointer;color:var(--muted)}
+.chip:hover:not(:disabled){border-color:var(--accent);color:var(--text)}
+.chip:disabled{opacity:.42;cursor:default}
+.check{display:inline-flex;gap:6px;align-items:center;font-size:13px;color:var(--muted);cursor:pointer}
 #log{flex:1;overflow:auto;padding:13px 16px;font:12.5px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;background:#080e18}
 #log div{min-height:1.55em}
 .cmd{display:flex;border-top:1px solid var(--line);align-items:center;padding-left:15px;color:var(--accent);font-family:var(--mono)}
@@ -70,6 +93,39 @@ main{overflow:auto;padding:26px 30px;display:flex;flex-direction:column;gap:16px
 .item b{display:block;font-weight:600;overflow-wrap:anywhere}
 .item small{color:var(--muted);overflow-wrap:anywhere}
 .off b{color:var(--muted)}
+.card>h3,.card .head h3{font-size:15px}
+.head{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:8px}
+.count{color:var(--muted);font-weight:500;margin-left:6px}
+.player{padding:10px 0;border-top:1px solid var(--line)}
+.player:first-child{border-top:0}
+.player .who{display:flex;gap:10px;align-items:center;margin-bottom:7px}
+.player .who b{overflow:hidden;text-overflow:ellipsis;font-weight:600;display:block}
+.player .btn,.player select{padding:3px 9px;font-size:12.5px;width:auto}
+.face{width:30px;height:30px;border-radius:8px;background:#1c3350;color:var(--accent);display:grid;place-items:center;font-weight:650;flex:none;overflow:hidden}
+.face img{width:100%;height:100%;object-fit:cover}
+.big.face{width:44px;height:44px;border-radius:10px}
+.lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;align-items:start}
+.add{display:flex;gap:8px;margin-bottom:6px}
+.add .btn{flex:none}
+.crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:2px;font-weight:600;min-width:0}
+.crumbs button,.link{border:0;background:none;padding:2px 5px;border-radius:6px;cursor:pointer;color:var(--accent);font-weight:inherit;overflow-wrap:anywhere;text-align:left}
+.crumbs button:hover,.link:hover{background:var(--raised)}
+.crumbs button:last-child{color:var(--text)}
+.files{width:100%;border-collapse:collapse}
+.files th{text-align:left;color:var(--muted);font-size:12px;font-weight:500;padding:4px 8px}
+.files td{padding:5px 8px;border-top:1px solid var(--line);vertical-align:middle}
+.files tr:hover td{background:#1a294266}
+.files .num{white-space:nowrap;color:var(--muted);font-variant-numeric:tabular-nums;font-size:13px}
+.files .link{display:flex;gap:9px;align-items:center;color:var(--text);font-weight:500}
+.files .acts{display:flex;gap:6px;justify-content:flex-end}
+.files svg{width:17px;height:17px;flex:none;fill:none;stroke:var(--muted);stroke-width:1.4;stroke-linejoin:round}
+.files .folder svg{stroke:var(--accent);fill:#38bdf826}
+dialog.editor{width:min(1080px,calc(100vw - 32px));height:min(820px,calc(100vh - 32px));max-height:none;padding:16px}
+dialog.editor[open]{display:flex;flex-direction:column;gap:12px}
+dialog.editor h2{margin:0;font-size:16px;font-family:var(--mono);overflow-wrap:anywhere}
+.code{flex:1;min-height:0;display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#080e18;font:12.5px/1.6 var(--mono)}
+.code pre{margin:0;padding:9px 10px;color:#53657f;text-align:right;overflow:hidden;user-select:none;font:inherit;flex:none;min-width:44px}
+.code textarea{flex:1;border:0;border-radius:0;background:none;resize:none;min-height:0;min-width:0;padding:9px 11px;white-space:pre;overflow:auto;outline:0;font:inherit;tab-size:4}
 .drop{border:1.5px dashed #345;border-radius:12px;padding:20px;text-align:center;color:var(--muted);cursor:pointer;width:100%;background:none}
 .drop:hover,.over{border-color:var(--accent);color:var(--text);background:#17375a55}
 .switch{appearance:none;width:42px;height:24px;border-radius:99px;background:var(--raised);border:1px solid var(--line);position:relative;cursor:pointer;flex:none;margin:0}
@@ -84,6 +140,8 @@ input[type=text],input[type=number],input[type=search],select,textarea{width:100
 input[type=range]{accent-color:var(--deep);width:100%}
 select option{background:#0c1626}
 textarea{font:12.5px/1.6 var(--mono);min-height:400px;resize:vertical}
+textarea.short{min-height:70px}
+@media(max-width:1180px) and (min-width:821px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.split{grid-template-columns:minmax(0,1fr)}}
 .warn{color:var(--warn);font-size:12.5px}
 .muted{color:var(--muted)}
 .stack{display:flex;flex-direction:column;gap:12px}
@@ -100,7 +158,7 @@ dialog h2{margin-bottom:14px;font-size:20px}
 .toast{background:var(--raised);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;padding:10px 14px;box-shadow:0 8px 24px #0008;overflow-wrap:anywhere}
 .toast.err{border-left-color:var(--bad)}
 @media(max-width:820px){body{display:block;overflow:auto}nav{border-right:0;border-bottom:1px solid var(--line)}#list{flex-direction:row;overflow:auto}
-.server{width:auto;min-width:160px}main{padding:18px 14px}.stats{grid-template-columns:1fr 1fr}.choices{grid-template-columns:1fr 1fr}.flash{padding-top:4px}}
+.server{width:auto;min-width:160px}main{padding:18px 14px}.stats,.split{grid-template-columns:minmax(0,1fr)}.files .when{display:none}.files .acts{flex-wrap:wrap}.choices{grid-template-columns:1fr 1fr}.flash{padding-top:4px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -134,9 +192,32 @@ async function api(method, path, body) {
     body: body === undefined ? undefined : file ? body : JSON.stringify(body),
   });
   const data = await answer.json();
-  if (!answer.ok) throw new Error(data.error || answer.statusText);
+  if (!answer.ok) throw Object.assign(new Error(data.error || answer.statusText), { status: answer.status });
   return data;
 }
+/** Sends a file and tells how far it is, which fetch can't. */
+const send = (path, file, progress) => new Promise((done, failed) => {
+  const request = new XMLHttpRequest();
+  request.open("POST", "/api/" + path);
+  request.setRequestHeader("Authorization", "Bearer " + token);
+  request.upload.onprogress = e => progress(e.total ? Math.floor(e.loaded / e.total * 100) : 0);
+  request.onerror = () => failed(new TypeError("network"));
+  request.onload = () => {
+    let data = {};
+    try { data = JSON.parse(request.responseText); } catch { /* the status says enough */ }
+    if (request.status < 300) done(data);
+    else failed(Object.assign(new Error(data.error || request.statusText), { status: request.status }));
+  };
+  request.send(file);
+});
+/** The browser saves it by itself, however large it is. */
+function save(href, name) {
+  const link = h("a", { href, download: name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+const download = (path, name) => save("/api/" + path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(token), name);
 const at = (path = "") => "servers/" + encodeURIComponent(current) + path;
 
 // ---------------------------------------------------------------- elements
@@ -149,6 +230,12 @@ function h(tag, props, ...children) {
     if (key in el && !key.startsWith("aria")) el[key] = value; else el.setAttribute(key, value);
   }
   el.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false));
+  return el;
+}
+function svg(tag, props, ...children) {
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(props)) el.setAttribute(key, value);
+  el.append(...children);
   return el;
 }
 const $ = id => document.getElementById(id);
@@ -182,11 +269,24 @@ function confirmed(text, yes) {
     box.addEventListener("close", () => done(false));
   });
 }
+/** Asks for one line of text; null when cancelled. */
+function ask(title, value, yes, label = t("common.name")) {
+  return new Promise(done => {
+    const input = h("input", { type: "text", value, "aria-label": label, placeholder: label, spellcheck: false });
+    const box = dialog(title, h("form.stack", { onsubmit: e => { e.preventDefault(); done(input.value.trim()); box.close(); } }, input,
+      h("div.row", { style: "justify-content:flex-end" },
+        h("button.btn", { type: "button", onclick: () => box.close() }, t("common.cancel")), h("button.btn.primary", null, yes))));
+    box.addEventListener("close", () => done(null));
+    // A file's name without its ending.
+    input.setSelectionRange(0, value.lastIndexOf(".") > 0 ? value.lastIndexOf(".") : value.length);
+  });
+}
 async function copy(text) {
   await navigator.clipboard.writeText(text);
   toast(t("address_copied") + ": " + text);
 }
 const size = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + " GB" : n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.ceil(n / 1024) + " KB";
+const mb = n => (n / 1048576).toFixed(1);
 const gb = mb => (mb / 1024).toFixed(1) + " GB";
 const time = s => new Date(s * 1000).toLocaleString(document.documentElement.lang);
 function uptime(s) {
@@ -197,6 +297,9 @@ function uptime(s) {
 
 // ---------------------------------------------------------------- state
 let servers = [], current = null, tab = "console", live = null, stream = null, lost = false;
+/** What the open tab does with every new look at the server. */
+let pageLive = null;
+let usage = null;
 const server = () => servers.find(s => s.id === current);
 
 let polling = false, again = false;
@@ -208,9 +311,12 @@ async function poll() {
     if (lost) { lost = false; show(); }
     if (!server() && (current || servers.length)) { current = servers.length ? servers[0].id : null; show(); }
     list();
-    if (live) live(server());
+    const now = server();
+    // Without history the charts are empty; the next look may have it.
+    usage = now && now.stats.state !== "offline" ? await api("GET", at("/stats")).catch(() => null) : null;
+    if (server() === now && now) { if (live) live(now); if (pageLive) pageLive(now); }
   } catch (e) {
-    if (!lost) { lost = true; closeStream(); live = null; gone(e); }
+    if (!lost) { lost = true; closeStream(); live = pageLive = null; gone(e); }
   }
   polling = false;
   if (again) { again = false; poll(); }
@@ -233,7 +339,7 @@ const label = id => (meta.software.find(s => s.id === id) || { label: id }).labe
 // ---------------------------------------------------------------- a server's page
 function show() {
   closeStream();
-  live = null;
+  live = pageLive = null;
   const s = server();
   if (!s) {
     $("main").replaceChildren(h("div.empty", null, h("h2", null, t("empty_title")), h("p", null, t("empty_text")),
@@ -241,15 +347,20 @@ function show() {
     return;
   }
   if (tab === "addons" && !s.addons_dir) tab = "console";
-  const state = h("span.badge"), work = h("div.note.work", { hidden: true }), error = h("div.note", { hidden: true });
+  const state = h("span.badge"), workText = h("span"), workBar = h("i"), work = h("div.note.work", { hidden: true, role: "status" }, workText, h("div.meter", null, workBar)), error = h("div.note", { hidden: true });
   const order = (name, kind) => button(t(name), () => api("POST", at("/" + name)), kind);
   const start = order("start", ".primary"), restart = order("restart"), stop = order("stop");
   const kill = button(t("kill"), async () => { if (await confirmed(t("kill_hint"), t("kill"))) await api("POST", at("/kill")); }, ".danger");
-  const cpu = h("div"), ram = h("div"), up = h("div"), cpuBar = h("i"), ramBar = h("i");
-  const address = h("button.copy", { title: t("copy_address"), onclick: () => act(() => copy(server().join_address)) });
-  const friends = h("small");
-  const names = { console: t("console"), addons: t(s.addons_dir === "mods" ? "addons_mods" : "addons_plugins"),
-    properties: t("properties"), backups: t("backups"), settings: t("settings") };
+  const cpu = chart(t("cpu"), n => n.toFixed(1) + " %"), ram = chart(t("memory"), n => Math.round(n) + " MB");
+  const up = h("div.value"), online = h("div.value");
+  const place = name => {
+    const small = h("small", null, t(name)), value = h("button.copy", { title: t("copy_address"), onclick: () => act(() => copy(value.textContent)) });
+    return { el: h("div", null, small, value), small, value };
+  };
+  const here = place("address_local"), lan = place("address_lan"), open = place("public_address"), soon = h("div.muted");
+  open.el.append(soon);
+  const names = { console: t("console"), players: t("players"), files: t("files"), addons: t(s.addons_dir === "mods" ? "addons_mods" : "addons_plugins"),
+    properties: t("properties"), backups: t("worlds_backups"), settings: t("startup") };
   const body = h("section");
   const tabs = h("div.tabs", { role: "tablist" }, Object.entries(names)
     .filter(([id]) => id !== "addons" || s.addons_dir)
@@ -259,34 +370,137 @@ function show() {
       h("div.row", null, start, restart, stop, kill)),
     work, error,
     h("div.stats", null,
-      h("div.card.stat", null, h("small", null, t("cpu")), cpu, h("div.meter", null, cpuBar)),
-      h("div.card.stat", null, h("small", null, t("memory")), ram, h("div.meter", null, ramBar)),
-      h("div.card.stat", null, h("small", null, t("uptime")), up),
-      h("div.card.stat", null, h("small", null, t("address")), address, friends)),
+      cpu.el, ram.el,
+      h("div.card.stat", null, h("small", null, t("uptime")), up, h("small", null, t("players_online")), online),
+      h("div.card.stat", null, h("small", null, t("address")), h("div.addr", null, here.el, lan.el, open.el))),
     tabs, body);
   live = s => {
     if (!s) return;
     const st = s.stats, off = st.state === "offline";
     state.replaceChildren(h("span.dot." + st.state), t("state_" + st.state));
     start.disabled = !off; stop.disabled = off || st.state === "stopping"; restart.disabled = off || st.state === "stopping"; kill.disabled = off;
-    cpu.textContent = off ? "–" : st.cpu_percent.toFixed(1) + " %";
-    cpuBar.style.width = (off ? 0 : st.cpu_percent) + "%";
-    ram.textContent = off ? "–" : st.ram_mb + " / " + s.ram_mb + " MB";
-    ramBar.style.width = (off ? 0 : Math.min(100, st.ram_mb / s.ram_mb * 100)) + "%";
+    const past = usage && !off ? usage.history : [];
+    const peak = Math.max(0, ...past.map(p => p.cpu_percent));
+    cpu.draw(past.map(p => p.cpu_percent), [10, 25, 50, 100].find(n => peak <= n) || 100, off ? null : st.cpu_percent);
+    ram.draw(past.map(p => p.ram_mb), Math.max(s.ram_mb, ...past.map(p => p.ram_mb)), off ? null : st.ram_mb);
     up.textContent = off ? "–" : uptime(st.uptime_seconds);
-    address.textContent = s.join_address;
-    friends.textContent = s.tunnel.state === "connected" ? t("public_ready", { address: s.subdomain })
-      : s.tunnel.state === "error" ? s.tunnel.message : t("public_soon", { address: s.subdomain });
-    work.hidden = !s.activity;
-    if (s.activity) work.textContent = (strings["core." + s.activity.stage] || s.activity.stage) + (s.activity.percent === null ? "…" : " · " + s.activity.percent + "%");
+    online.textContent = off ? "–" : s.players.length;
+    here.value.textContent = s.local_address;
+    lan.el.hidden = !s.lan_address;
+    lan.value.textContent = s.lan_address || "";
+    // The name leads nowhere until its relay is connected: shown, but not offered for copying.
+    const reachable = s.tunnel.state === "connected";
+    open.small.textContent = t(reachable ? "public_address" : "public_address_soon");
+    open.value.hidden = !reachable; soon.hidden = reachable;
+    open.value.textContent = s.subdomain;
+    soon.textContent = s.tunnel.state === "error" ? s.subdomain + " · " + s.tunnel.message : s.subdomain;
+    const a = s.activity;
+    work.hidden = !a;
+    if (a) {
+      const speed = a.bytes_per_second ? ", " + mb(a.bytes_per_second) + " MB/s" : "";
+      workText.textContent = (strings["core." + a.stage] || a.stage)
+        + (a.bytes_total ? " (" + mb(a.bytes_done) + " / " + mb(a.bytes_total) + " MB" + speed + ")" : a.percent === null ? "…" : " · " + a.percent + "%");
+      workBar.parentElement.hidden = a.percent === null;
+      workBar.style.width = (a.percent || 0) + "%";
+    }
     error.hidden = !s.error;
     error.textContent = s.error || "";
   };
   live(s);
-  act(() => pages[tab](body, s));
+  act(async () => { await pages[tab](body, s); });
+}
+
+/** The last 60 seconds of one number, newest on the right. */
+function chart(name, format) {
+  const SECONDS = 60;
+  const value = h("div.value"), top = h("span"), line = svg("path", {}), fill = svg("path", { class: "fill" });
+  const picture = svg("svg", { viewBox: `0 0 ${SECONDS - 1} 100`, preserveAspectRatio: "none", "aria-hidden": "true" }, fill, line);
+  const cross = h("i", { hidden: true }), tip = h("b", { hidden: true });
+  const plot = h("div.chart", { role: "img", tabIndex: 0 }, picture, cross, tip);
+  let points = [], pointed = null;
+  const point = () => {
+    const first = SECONDS - points.length;
+    const show = pointed !== null && points.length > 0;
+    cross.hidden = tip.hidden = !show;
+    if (!show) return;
+    const x = Math.max(first, Math.min(SECONDS - 1, pointed)), left = x / (SECONDS - 1) * 100;
+    cross.style.left = left + "%";
+    tip.style.left = Math.max(18, Math.min(82, left)) + "%";
+    tip.textContent = format(points[x - first]) + " · " + t("seconds_ago", { n: SECONDS - 1 - x });
+  };
+  plot.onpointermove = e => { const box = plot.getBoundingClientRect(); pointed = Math.round((e.clientX - box.left) / box.width * (SECONDS - 1)); point(); };
+  plot.onpointerleave = plot.onblur = () => { pointed = null; point(); };
+  plot.onkeydown = e => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    pointed = Math.max(0, Math.min(SECONDS - 1, (pointed === null ? SECONDS - 1 : pointed) + (e.key === "ArrowLeft" ? -1 : 1)));
+    point();
+  };
+  return {
+    el: h("div.card.stat", null, h("small", null, name), value, plot, h("div.scale", null, h("span", null, t("last_minute")), top)),
+    draw(all, max, now) {
+      points = all.slice(-SECONDS);
+      value.textContent = now === null ? "–" : format(now);
+      top.textContent = points.length ? "↑ " + format(max) : "";
+      plot.setAttribute("aria-label", name + ", " + t("last_minute") + ": " + value.textContent);
+      const first = SECONDS - points.length;
+      const path = points.map((p, i) => (i ? "L" : "M") + (first + i) + " " + (100 - Math.min(1, p / max) * 100).toFixed(2)).join("");
+      line.setAttribute("d", path);
+      fill.setAttribute("d", path && path + `L${SECONDS - 1} 100L${first} 100Z`);
+      point();
+    },
+  };
+}
+
+/** The players that are on, with what can be done about them. */
+function onlinePlayers() {
+  const count = h("span.count"), all = h("div");
+  let ops = [], shown = null;
+  const readOps = async () => {
+    // Old versions have no such list; the commands work all the same.
+    ops = await api("GET", at("/lists/ops")).catch(() => null);
+  };
+  const run = command => api("POST", at("/command"), { command });
+  const setOp = async (name, on) => {
+    if (ops) ops = await api(on ? "POST" : "DELETE", at("/lists/ops" + (on ? "" : "?name=" + encodeURIComponent(name))), on ? { name } : undefined);
+    else await run((on ? "op " : "deop ") + name);
+    shown = null;
+  };
+  const row = p => {
+    const isOp = ops && ops.some(o => o.name.toLowerCase() === p.name.toLowerCase());
+    const mode = h("select", { "aria-label": t("prop_gamemode"), onchange: () => { const to = mode.value; mode.value = ""; act(() => run("gamemode " + to + " " + p.name), mode); } },
+      h("option", { value: "" }, t("prop_gamemode")), ["survival", "creative", "adventure", "spectator"].map(m => h("option", { value: m }, t("gamemode_" + m))));
+    return h("div.player", null,
+      h("div.who", null, h("span.face", { "aria-hidden": "true" }, p.name.replace(/\W/g, "").charAt(0).toUpperCase()),
+        h("div", { style: "min-width:0;flex:1" }, h("b", null, p.name), h("small.muted", { title: time(p.since) }, new Date(p.since * 1000).toLocaleTimeString(document.documentElement.lang))),
+        isOp && h("span.badge", null, "OP")),
+      h("div.row", null,
+        !isOp && button("OP", () => setOp(p.name, true)), (isOp || !ops) && button("De-OP", () => setOp(p.name, false)),
+        button(t("kick"), () => run("kick " + p.name), ".danger"),
+        button(t("ban"), async () => {
+          const reason = await ask(t("ban") + ": " + p.name, "", t("ban"), t("reason"));
+          if (reason === null) return;
+          if (ops) await api("POST", at("/lists/banned"), { name: p.name, reason }); else await run(("ban " + p.name + " " + reason).trim());
+        }, ".danger"), mode));
+  };
+  let reading = false;
+  const update = async s => {
+    const key = JSON.stringify(s.players) + s.stats.state;
+    if (key === shown || reading) return;
+    // Someone in the middle of picking a game mode is not interrupted.
+    if (shown !== null && all.contains(document.activeElement) && document.activeElement.tagName === "SELECT") return;
+    reading = true;
+    if (s.players.length) await readOps();
+    reading = false;
+    shown = key;
+    count.textContent = s.players.length || "";
+    all.replaceChildren(...s.players.map(row));
+    if (!s.players.length) all.append(h("div.muted", null, t("players_none")));
+  };
+  return { el: h("div.card", null, h("div.head", null, h("h3", null, t("players_online"), count)), all), update };
 }
 const pages = {
-  console(body) {
+  console(body, s) {
     const log = h("div", { id: "log", role: "log", tabIndex: 0 }), input = h("input", { type: "text", placeholder: t("command_hint"), "aria-label": t("command_hint"), autocomplete: "off", spellcheck: false });
     const key = "history " + current, past = JSON.parse(sessionStorage.getItem(key) || "[]");
     let index = past.length, draft = "";
@@ -309,15 +523,41 @@ const pages = {
     };
     const empty = h("div.muted", null, t("console_empty"));
     log.append(empty);
-    body.replaceChildren(h("div.card.console", null, log, h("div.cmd", null, "›", input)));
+    const filter = h("input", { type: "search", placeholder: t("filter_console"), "aria-label": t("filter_console") });
+    const auto = h("input", { type: "checkbox", checked: true });
+    const toEnd = () => { if (auto.checked) log.scrollTop = log.scrollHeight; };
+    const fits = row => { row.hidden = !row.textContent.toLowerCase().includes(filter.value.toLowerCase()); };
+    filter.oninput = () => { for (const row of log.children) if (row !== empty) fits(row); toEnd(); };
+    auto.onchange = toEnd;
+    // Reading further up stops the following, going back down continues it.
+    log.onscroll = () => { auto.checked = log.scrollHeight - log.scrollTop - log.clientHeight < 40; };
+    const saveLog = () => {
+      const text = [...log.children].filter(row => row !== empty).map(row => row.textContent).join("\n") + "\n";
+      const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+      save(url, server().name.replace(/[^\p{L}\p{N}._-]+/gu, "-") + "-" + new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-") + ".log");
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    };
+    const chips = h("div.chips", null, ["list", "save-all", "time set day", "weather clear", "difficulty peaceful", "difficulty normal", "difficulty hard"]
+      .map(command => h("button.chip", { type: "button", onclick: e => act(() => api("POST", at("/command"), { command }), e.currentTarget).then(() => pageLive && pageLive(server())) }, command)));
+    const players = onlinePlayers();
+    body.replaceChildren(h("div.split", null, h("div.card.console", null,
+      h("div.bar", null, filter, h("label.check", null, auto, t("auto_scroll")), h("button.btn", { type: "button", onclick: saveLog }, t("download_log"))),
+      log, chips, h("div.cmd", null, "›", input)), players.el));
+    pageLive = s => {
+      for (const chip of chips.children) chip.disabled = s.stats.state !== "running";
+      input.disabled = s.stats.state === "offline";
+      players.update(s);
+    };
+    pageLive(s);
     // Lines arrive in bursts while a server starts: put them in once per frame.
     let waiting = [];
     const flush = () => {
-      const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
       empty.remove();
-      log.append(...waiting.splice(0).slice(-2000).map(ansi));
+      const rows = waiting.splice(0).slice(-2000).map(ansi);
+      if (filter.value) rows.forEach(fits);
+      log.append(...rows);
       while (log.childElementCount > 2000) log.firstChild.remove();
-      if (follow) log.scrollTop = log.scrollHeight;
+      toEnd();
     };
     stream = new EventSource("/api/" + at("/console/stream") + "?token=" + encodeURIComponent(token));
     stream.onmessage = e => { if (waiting.push(JSON.parse(e.data)) === 1) (document.hidden ? setTimeout : requestAnimationFrame)(flush); };
@@ -327,11 +567,12 @@ const pages = {
   async addons(body, s) {
     const files = h("input", { type: "file", accept: ".jar", multiple: true, hidden: true, onchange: () => { upload([...files.files]); files.value = ""; } });
     const drop = h("button.drop", { type: "button", onclick: () => files.click() }, t("drop_jar"));
+    let have = new Set();
     const mine = h("div.card"), found = h("div"), query = h("input", { type: "search", placeholder: t("search_modrinth"), "aria-label": t("search_modrinth") });
     const upload = list => act(async () => {
       for (const file of list) {
         drop.textContent = file.name + "…";
-        try { await api("POST", at("/addons/upload?name=" + encodeURIComponent(file.name)), file); toast(t("installed", { name: file.name })); }
+        try { await send(at("/addons/upload?name=" + encodeURIComponent(file.name)), file, n => { drop.textContent = file.name + " · " + n + "%"; }); toast(t("installed", { name: file.name })); }
         catch (e) { toast(file.name + ": " + e.message, true); }
       }
       drop.textContent = t("drop_jar");
@@ -342,6 +583,7 @@ const pages = {
     body.addEventListener("drop", e => upload([...e.dataTransfer.files]));
     const load = async () => {
       const all = await api("GET", at("/addons"));
+      have = new Set(all.map(a => a.project_id).filter(Boolean));
       mine.replaceChildren(...all.map(a => {
         const path = at("/addons/" + encodeURIComponent(a.file_name));
         return h(a.enabled ? "div.item" : "div.item.off", null,
@@ -352,24 +594,34 @@ const pages = {
       if (!all.length) mine.append(h("div.muted", null, t("addons_empty")));
     };
     let asked = 0;
-    const search = async () => {
+    const more = h("button.btn", { type: "button", hidden: true, onclick: () => act(() => search(true), more) }, t("common.show_more"));
+    const hit = p => {
+      const face = h("span.face.big", { "aria-hidden": "true" }, p.title.charAt(0).toUpperCase());
+      if (p.icon) face.replaceChildren(h("img", { src: p.icon, alt: "", loading: "lazy", referrerPolicy: "no-referrer", onerror: () => face.replaceChildren(p.title.charAt(0).toUpperCase()) }));
+      const install = button(t(have.has(p.project_id) ? "is_installed" : "install"), async () => {
+        const titles = await api("POST", at("/modrinth/install"), { project_id: p.project_id });
+        toast(t("installed", { name: titles.join(", ") }));
+        await load();
+        install.textContent = t("is_installed");
+      });
+      const number = new Intl.NumberFormat(document.documentElement.lang, { notation: "compact" }).format(p.downloads);
+      return h("div.item", null, face, h("div", null, h("b", null, p.title), h("small", null, p.description),
+        h("small", { style: "display:block" }, t("common.by_author", { author: p.author }) + " · " + t("downloads", { n: number }))), install);
+    };
+    const search = async add => {
       const mark = ++asked, text = query.value.trim();
-      if (!text) return found.replaceChildren();
-      const page = await api("GET", at("/addons/search?q=" + encodeURIComponent(text)));
+      const page = await api("GET", at("/modrinth/search?q=" + encodeURIComponent(text) + "&offset=" + (add ? found.childElementCount : 0)));
       if (mark !== asked) return;
-      found.replaceChildren(...page.hits.map(p => h("div.item", null,
-        h("div", null, h("b", null, p.title), h("small", null, p.author + " · " + p.description)),
-        button(t("install"), async () => {
-          const titles = await api("POST", at("/addons/install"), { project_id: p.project_id });
-          toast(t("installed", { name: titles.join(", ") }));
-          await load();
-        }))));
-      if (!page.hits.length) found.append(h("div.muted", null, t("no_results")));
+      if (!add) found.replaceChildren();
+      found.append(...page.hits.map(hit));
+      if (!found.childElementCount) found.append(h("div.muted", null, t("no_results")));
+      more.hidden = !page.hits.length || found.childElementCount >= page.total;
     };
     let timer;
-    query.oninput = () => { clearTimeout(timer); timer = setTimeout(() => act(search), 350); };
-    body.replaceChildren(h("div.stack", null, h("div.muted", null, t("settings_restart")), files, drop, mine, h("div.card.stack", null, query, found)));
+    query.oninput = () => { clearTimeout(timer); timer = setTimeout(() => act(() => search()), 350); };
+    body.replaceChildren(h("div.stack", null, h("div.muted", null, t("settings_restart")), files, drop, mine, h("div.card.stack", null, h("div.head", null, h("h3", null, "Modrinth"), h("span.badge", null, label(s.software) + " " + s.mc_version)), query, found, more)));
     await load();
+    await search();
   },
 
   async properties(body) {
@@ -406,38 +658,204 @@ const pages = {
   },
 
   async backups(body) {
-    const all = h("div.card");
+    const all = h("div.card"), worlds = h("div"), total = h("span.count"), hint = h("div.muted", null, t("restore_stopped"));
+    let restores = [];
     const load = async () => {
-      const found = await api("GET", at("/backups"));
-      all.replaceChildren(...found.map(b => {
+      const [found, folders] = await Promise.all([api("GET", at("/backups")), api("GET", at("/worlds"))]);
+      total.textContent = folders.length ? size(folders.reduce((sum, w) => sum + w.size, 0)) : "";
+      worlds.replaceChildren(...folders.map(w => h("div.item", null, h("div", null, h("b", null, w.name)), h("span.muted", null, size(w.size)))));
+      if (!folders.length) worlds.append(h("div.muted", null, t("worlds_empty")));
+      restores = [];
+      all.replaceChildren(h("div.head", null, h("h3", null, t("backups"), h("span.count", null, found.length || "")), hint), ...found.map(b => {
         const path = at("/backups/" + encodeURIComponent(b.name)), when = time(b.created_at);
+        const restore = button(t("restore"), async () => { if (await confirmed(t("restore_confirm", { time: when }), t("restore"))) { await api("POST", path + "/restore"); toast(t("restored")); await load(); } });
+        restores.push(restore);
         return h("div.item", null, h("div", null, h("b", null, when), h("small", null, b.name + " · " + size(b.size) + (b.auto ? " · " + t("backup_auto") : ""))),
-          button(t("restore"), async () => { if (await confirmed(t("restore_confirm", { time: when }), t("restore"))) { await api("POST", path + "/restore"); toast(t("restored")); } }),
+          restore, h("button.btn", { type: "button", onclick: () => download(path + "/download", b.name) }, t("download") + " .zip"),
           button(t("common.delete"), async () => { if (await confirmed(t("delete_confirm", { name: when }), t("common.delete"))) { await api("DELETE", path); await load(); } }, ".danger"));
       }));
       if (!found.length) all.append(h("div.muted", null, t("backups_empty")));
+      if (pageLive) pageLive(server());
     };
-    body.replaceChildren(h("div.stack", null, h("div.row", null,
-      button(t("backup_now"), async () => { await api("POST", at("/backups")); toast(t("backup_done")); await load(); }, ".primary")), all));
+    pageLive = s => {
+      const off = s.stats.state === "offline";
+      hint.hidden = off || !restores.length;
+      for (const restore of restores) restore.disabled = !off;
+    };
+    body.replaceChildren(h("div.stack", null,
+      h("div.card", null, h("div.head", null, h("h3", null, t("worlds"), total),
+        button(t("backup_now"), async () => { await api("POST", at("/backups")); toast(t("backup_done")); await load(); }, ".primary")), worlds), all));
     await load();
   },
 
-  settings(body, s) {
-    const name = h("input", { type: "text", value: s.name, maxLength: 48 });
-    const [memory, ram] = ramSlider(s.ram_mb), [cap, cpu] = cpuSlider(s.cpu_percent_cap);
-    const pick = (now, prefix, options) => h("select", null, options.map(o => h("option", { value: o, selected: o === now }, t(prefix + o))));
-    const priority = pick(s.cpu_priority, "priority_", ["low", "below_normal", "normal"]), jvm = pick(s.jvm_preset, "jvm_", ["aikar", "zgc", "basic"]);
-    const auto = h("input.switch", { type: "checkbox", checked: s.auto_backup });
+  async players(body, s) {
+    const online = onlinePlayers();
+    const card = (id, title, note) => {
+      const all = h("div"), count = h("span.count"), path = at("/lists/" + id);
+      const name = h("input", { type: "text", placeholder: t("player_name"), "aria-label": t("player_name"), maxLength: 32, spellcheck: false, autocomplete: "off" });
+      const reason = id === "banned" && h("input", { type: "text", placeholder: t("reason"), "aria-label": t("reason"), maxLength: 200 });
+      const draw = list => {
+        count.textContent = list.length || "";
+        all.replaceChildren(...list.map(p => h("div.item", null, h("span.face", { "aria-hidden": "true" }, p.name.charAt(0).toUpperCase()),
+          h("div", null, h("b", null, p.name), h("small", null, id === "ops" && p.level !== null ? t("op_level", { n: p.level }) : id === "banned" && p.reason || "")),
+          button(t("common.remove"), async () => draw(await api("DELETE", path + "?name=" + encodeURIComponent(p.name))), ".danger"))));
+        if (!list.length) all.append(h("div.muted", null, t("list_empty")));
+      };
+      const add = h("button.btn.primary", null, t("common.add"));
+      const form = h("form.stack", { onsubmit: e => {
+        e.preventDefault();
+        if (name.value.trim()) act(async () => { draw(await api("POST", path, { name: name.value.trim(), reason: reason ? reason.value : "" })); name.value = ""; if (reason) reason.value = ""; }, add);
+      } }, h("div.add", null, name, add), reason);
+      return { el: h("div.card", null, h("div.head", null, h("h3", null, title, count)), note, form, all), load: async () => draw(await api("GET", path)) };
+    };
+    const off = h("div.warn", { hidden: true }, t("whitelist_off"));
+    const lists = [card("ops", t("ops")), card("whitelist", t("prop_white_list"), off), card("banned", t("banned"))];
+    body.replaceChildren(h("div.stack", null, online.el, h("div.lists", null, lists.map(l => l.el))));
+    pageLive = online.update;
+    online.update(s);
+    const [properties] = await Promise.all([api("GET", at("/properties")), ...lists.map(l => l.load())]);
+    off.hidden = properties.fields["white-list"];
+  },
+
+  async files(body, s) {
+    let folder = folders[current] || "";
+    const crumbs = h("div.crumbs"), rows = h("tbody"), state = h("span.muted");
+    const picker = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { upload([...picker.files]); picker.value = ""; } });
+    const inside = name => folder ? folder + "/" + name : name;
+    const file = (path, what = "/file") => at(what + "?path=" + encodeURIComponent(path));
+    const go = path => act(async () => { const before = folder; folder = path; try { await load(); } catch (e) { folder = before; throw e; } });
+    const upload = list => act(async () => {
+      for (const f of list) {
+        const path = file(inside(f.name), "/files/upload"), progress = n => { state.textContent = f.name + " · " + n + "%"; };
+        try {
+          try { await send(path, f, progress); }
+          catch (e) {
+            if (e.status !== 409) throw e;
+            if (!await confirmed(t("replace_confirm", { name: f.name }), t("replace"))) continue;
+            await send(path + "&replace=1", f, progress);
+          }
+          toast(t("uploaded", { name: f.name }));
+        } catch (e) { toast(f.name + ": " + (e instanceof TypeError ? t("disconnected") : e.message), true); }
+      }
+      state.textContent = "";
+      await load();
+    });
+    const named = async (title, value, yes, work) => {
+      const name = await ask(title, value, yes);
+      if (!name || name === value) return;
+      await work(inside(name));
+      await load();
+    };
+    const icon = kind => svg("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, svg("path", { d: kind === "folder" ? "M1.5 3.5h4.5l1.5 2h7v7.5h-13z" : "M3.5 1.5h6l3 3v10h-9zM9.5 1.5v3h3" }));
+    const load = async () => {
+      const mine = folder, all = await api("GET", file(folder, "/files"));
+      if (mine !== folder) return;
+      folders[current] = folder;
+      const parts = folder ? folder.split("/") : [];
+      crumbs.replaceChildren(...[s.name, ...parts].flatMap((name, i) => [i > 0 && h("span.muted", null, "/"),
+        h("button", { type: "button", onclick: () => go(parts.slice(0, i).join("/")) }, name)]).filter(Boolean));
+      rows.replaceChildren(...all.map(f => {
+        const path = inside(f.name), get = () => download(file(path) + "&download=1", f.name);
+        const open = f.kind === "folder" ? () => go(path) : f.text ? () => act(() => edit(path)) : get;
+        return h("tr." + f.kind, null,
+          h("td", null, h("button.link", { type: "button", disabled: f.kind === "link", onclick: open }, icon(f.kind), f.name)),
+          h("td.num", null, f.kind === "file" ? size(f.size) : ""), h("td.num.when", null, f.modified ? time(f.modified) : ""),
+          h("td", null, h("div.acts", null,
+            f.text && h("button.btn", { type: "button", onclick: open }, t("common.edit")),
+            f.kind === "file" && h("button.btn", { type: "button", onclick: get }, t("download")),
+            button(t("common.rename"), () => named(t("common.rename"), f.name, t("common.rename"), to => api("POST", at("/files/rename"), { path, to }))),
+            button(t("common.delete"), async () => { if (await confirmed(t("delete_confirm", { name: f.name }), t("common.delete"))) { await api("DELETE", file(path, "/files")); await load(); } }, ".danger"))));
+      }));
+      if (!all.length) rows.append(h("tr", null, h("td.muted", { colSpan: 4 }, t("folder_empty"))));
+    };
+    const edit = async path => {
+      const { text } = await api("GET", file(path));
+      editor(path, text, now => api("PUT", file(path), new Blob([now])), () => act(load));
+    };
+    const card = h("div.card", null, h("div.head", { style: "flex-wrap:wrap" }, crumbs, h("div.row", null, state,
+      button(t("new_file"), () => named(t("new_file"), "", t("new_file"), async path => {
+        if ([...rows.querySelectorAll(".link")].some(l => inside(l.textContent) === path)) return edit(path);
+        await api("PUT", file(path), new Blob([]));
+      })),
+      button(t("new_folder"), () => named(t("new_folder"), "", t("new_folder"), path => api("POST", at("/files/mkdir"), { path }))),
+      h("button.btn.primary", { type: "button", onclick: () => picker.click() }, t("upload")), picker)),
+      h("table.files", null, h("thead", null, h("tr", null, h("th", null, t("common.name")), h("th", null, t("common.size")), h("th.when", null, t("modified")), h("th"))), rows),
+      h("p.muted", { style: "margin:12px 0 0" }, t("drop_files")));
+    for (const name of ["dragenter", "dragover"]) card.addEventListener(name, e => { e.preventDefault(); card.classList.add("over"); });
+    for (const name of ["dragleave", "drop"]) card.addEventListener(name, e => { e.preventDefault(); card.classList.remove("over"); });
+    card.addEventListener("drop", e => upload([...e.dataTransfer.files]));
+    body.replaceChildren(card);
+    try { await load(); } catch (e) { if (!folder) throw e; folder = ""; await load(); }
+  },
+
+  async settings(body) {
+    const now = await api("GET", at("/settings"));
+    const name = h("input", { type: "text", value: now.name, maxLength: 48 });
+    const port = h("input", { type: "number", min: 1024, max: 65535, value: now.port });
+    const [memory, ram] = ramSlider(now.ram_mb), [cap, cpu] = cpuSlider(now.cpu_percent_cap);
+    const pick = (chosen, prefix, options) => h("select", null, options.map(o => h("option", { value: o, selected: o === chosen }, t(prefix + o))));
+    const priority = pick(now.cpu_priority, "priority_", ["low", "below_normal", "normal"]), jvm = pick(now.jvm_preset, "jvm_", ["aikar", "zgc", "basic"]);
+    const args = h("textarea.short", { value: now.jvm_args, spellcheck: false, placeholder: "-Dexample=true" });
+    const auto = h("input.switch", { type: "checkbox", checked: now.auto_backup });
+    const flags = h("small.muted", { style: "font-family:var(--mono)" }), flag = () => { flags.textContent = `-Xms${ram.value}M -Xmx${ram.value}M`; };
+    ram.addEventListener("input", flag);
+    flag();
+    memory.append(flags);
     body.replaceChildren(h("div.card.stack", null, h("span.muted", null, t("settings_restart")),
-      h("div.form", null, h("label.field.wide", null, h("span.label", null, t("common.name")), name), memory, cap,
-        h("label.field", null, h("span.label", null, t("priority")), priority), h("label.field", null, h("span.label", null, t("jvm")), jvm),
+      h("div.form", null, h("label.field", null, h("span.label", null, t("common.name")), name), h("label.field", null, h("span.label", null, t("prop_server_port")), port),
+        memory, cap, h("label.field", null, h("span.label", null, t("jvm")), jvm), h("label.field", null, h("span.label", null, t("priority")), priority),
+        h("label.field.wide", null, h("span.label", null, t("jvm_args")), args, h("small.muted", null, t("jvm_args_hint"))),
         h("label.field.check.wide", null, h("span", null, t("auto_backup")), auto)),
       h("div.row", null, button(t("common.save"), async () => {
-        await api("PATCH", at(), { name: name.value, ram_mb: Number(ram.value), cpu_percent_cap: Number(cpu.value), cpu_priority: priority.value, jvm_preset: jvm.value, auto_backup: auto.checked });
+        const saved = await api("PUT", at("/settings"), { name: name.value, port: Number(port.value), ram_mb: Number(ram.value), cpu_percent_cap: Number(cpu.value),
+          cpu_priority: priority.value, jvm_preset: jvm.value, jvm_args: args.value, auto_backup: auto.checked });
+        document.querySelector(".title h1").textContent = saved.name;
+        args.value = saved.jvm_args;
         toast(t("saved"));
       }, ".primary"))));
   },
 };
+/** The folder that was open in each server's file manager. */
+const folders = {};
+/** Edits a text file in a large dialog. */
+function editor(path, text, store, closed) {
+  // A text field only knows "\n"; a file from Windows keeps its line ends.
+  const windows = text.includes("\r\n");
+  const area = h("textarea", { value: text, spellcheck: false, autocapitalize: "off", "aria-label": path });
+  let saved = area.value;
+  const numbers = h("pre", { "aria-hidden": "true" }), state = h("span.muted");
+  let lines = 0;
+  const count = () => {
+    const now = area.value.split("\n").length;
+    if (now !== lines) { lines = now; numbers.textContent = Array.from({ length: now }, (_, i) => i + 1).join("\n"); }
+    numbers.scrollTop = area.scrollTop;
+    state.textContent = area.value === saved ? "" : "●";
+  };
+  area.oninput = count;
+  area.onscroll = () => { numbers.scrollTop = area.scrollTop; };
+  const put = button(t("common.save"), async () => {
+    const now = area.value;
+    await store(windows ? now.replace(/\n/g, "\r\n") : now);
+    saved = now;
+    count();
+    toast(t("saved"));
+  }, ".primary");
+  const leave = async () => { if (area.value === saved || await confirmed(t("unsaved"), t("discard"))) box.close(); };
+  const box = dialog(path, h("div.code", null, numbers, area), h("div.row.between", null, h("span.muted", null, t("settings_restart")),
+    h("div.row", null, state, h("button.btn", { type: "button", onclick: leave }, t("common.close")), put)));
+  box.classList.add("editor");
+  box.addEventListener("cancel", e => { e.preventDefault(); leave(); });
+  box.addEventListener("close", closed);
+  box.addEventListener("keydown", e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); if (!put.disabled) put.click(); }
+    // Tab indents; Shift+Tab goes back to the buttons as usual.
+    if (e.key === "Tab" && !e.shiftKey && e.target === area) { e.preventDefault(); area.setRangeText("  ", area.selectionStart, area.selectionEnd, "end"); count(); }
+  });
+  count();
+  area.focus();
+  area.setSelectionRange(0, 0);
+  area.scrollTop = 0;
+}
 function closeStream() { if (stream) stream.close(); stream = null; }
 
 // ---------------------------------------------------------------- new server
@@ -549,6 +967,12 @@ function ansi(line) {
     }
   }
   put(line.slice(from));
+  // Servers leave the colors out when they don't write to a terminal.
+  if (!line.includes("\x1b[")) {
+    if (/^\S* ?[^\]]*\bWARN\]/.test(line)) row.style.color = PALETTE[3];
+    else if (/^\S* ?[^\]]*\b(ERROR|FATAL|SEVERE)\]/.test(line)) row.style.color = PALETTE[1];
+    else if (line.startsWith("> ")) row.style.color = PALETTE[6];
+  }
   return row;
 }
 
@@ -567,7 +991,7 @@ function ansi(line) {
   current = decodeURIComponent(location.hash.slice(1)) || null;
   await poll();
   show();
-  setInterval(() => { if (!document.hidden) poll(); }, 1500);
+  setInterval(() => { if (!document.hidden) poll(); }, 1000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
 })();
 </script>

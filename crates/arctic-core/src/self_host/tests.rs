@@ -85,6 +85,11 @@ while read -r line; do
     stop) echo "Stopping the server"; exit 0;;
     "save-all flush") echo "[12:00:00 INFO]: Saved the game";;
     crash) exit 3;;
+    join) echo "[12:00:00 INFO]: Steve[/127.0.0.1:5000] logged in with entity id 1 at (0, 0, 0)"
+      echo "[12:00:00 INFO]: Steve joined the game";;
+    leave) echo "[12:00:00 INFO]: Steve left the game";;
+    "op Steve") echo '[{"uuid":"u","name":"Steve","level":4}]' > ops.json;;
+    "deop Steve") echo '[]' > ops.json;;
     *) echo "got: $line";;
   esac
 done
@@ -190,6 +195,50 @@ done
         host.restore_backup(&id, &backup.name).unwrap();
         host.delete(&id).unwrap();
         assert!(host.start(&id).is_err());
+    }
+
+    #[test]
+    fn players_usage_and_lists_follow_the_running_server() {
+        let (dir, host) = offline_host();
+        let id = ready(&host, dir.path(), SERVER);
+        host.start(&id).unwrap();
+        wait_for(&host, &id, State::Running);
+        let names =
+            |v: &ServerView| -> Vec<String> { v.players.iter().map(|p| p.name.clone()).collect() };
+        host.command(&id, "join").unwrap();
+        wait(&host, &id, "joined", |v| names(v) == ["Steve"]);
+        host.command(&id, "leave").unwrap();
+        wait(&host, &id, "left", |v| v.players.is_empty());
+        wait(&host, &id, "sampled", |_| {
+            host.history(&id).unwrap().iter().any(|s| s.ram_mb > 0)
+        });
+
+        // The server changes its own list; the file is not written behind its back.
+        let ops = access::List::Ops;
+        host.change_list(&id, ops, "Steve", "", true).unwrap();
+        assert!(printed(&host, &id, "> op Steve"));
+        assert_eq!(host.listed(&id, ops).unwrap()[0].name, "Steve");
+        host.change_list(&id, ops, "Steve", "", false).unwrap();
+        assert!(host.listed(&id, ops).unwrap().is_empty());
+
+        // A new port counts from the next start; until then the old one is right.
+        let old = host.view(&id).unwrap().active_port;
+        let settings = Settings {
+            port: Some(26123),
+            ..Settings::default()
+        };
+        host.update(&id, &settings).unwrap();
+        let view = host.view(&id).unwrap();
+        assert_eq!((view.active_port, view.config.port), (old, 26123));
+        assert_eq!(view.join_address, format!("localhost:{old}"));
+
+        host.command(&id, "join").unwrap();
+        wait(&host, &id, "joined again", |v| names(v) == ["Steve"]);
+        host.kill(&id).unwrap();
+        wait_for(&host, &id, State::Offline);
+        let view = host.view(&id).unwrap();
+        assert!(view.players.is_empty() && host.history(&id).unwrap().is_empty());
+        assert_eq!(view.active_port, 26123);
     }
 
     #[test]
