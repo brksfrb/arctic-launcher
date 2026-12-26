@@ -21,7 +21,7 @@ final class LoadingArt {
 	static final float OVERSCAN = 30f;
 	static final float[] RIDGE_H = {460f, 420f, 230f};
 	private static final float[] RIDGE_DETAIL = {.6f, 1f, 1f};
-	private static final int MAX_RIDGE_W = 2560;
+	private static final int MAX_RIDGE_W = 1280;
 
 	final int width, height;
 	/** Pixels per design unit (1 on a 1080-high window). */

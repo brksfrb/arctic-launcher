@@ -30,6 +30,8 @@ public final class LoadingScene {
 	/** Opacity of what stands in front of the sky. */
 	private float front;
 	private long last;
+	private long lastFrameEnd;
+	private static final long MIN_FRAME_NS = 16_666_667L;
 	private float skyShown, artShown, progress, sweep, tiltX, tiltY, brandTurn, brandSpin;
 	private double time;
 	private boolean closed;
@@ -105,6 +107,15 @@ public final class LoadingScene {
 			gfx.pop();
 			gfx.opacity(before);
 			g = null;
+			// Pace the loading screen at 60 FPS (VSync rate) so VSync-off configs don't burn 100% iGPU during boot.
+			long nowNs = System.nanoTime();
+			if (lastFrameEnd != 0L) {
+				long remaining = MIN_FRAME_NS - (nowNs - lastFrameEnd);
+				if (remaining > 500_000L && remaining < MIN_FRAME_NS) {
+					java.util.concurrent.locks.LockSupport.parkNanos(remaining);
+				}
+			}
+			lastFrameEnd = System.nanoTime();
 		}
 	}
 
